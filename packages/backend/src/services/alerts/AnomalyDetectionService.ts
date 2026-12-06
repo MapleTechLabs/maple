@@ -1731,6 +1731,28 @@ const make: Effect.Effect<
 				: yield* dbExecute((db) =>
 						db.transaction(
 							Effect.gen(function* () {
+								// Lock the org claim row through commit and verify this tick still
+								// owns it so a retried transaction from an older tick cannot
+								// overwrite observations committed by a newer tick.
+								const [claimRow] = yield* db.run(
+									PG.from(AnomalyDetectorSettings)
+										.select("lastTickAt")
+										.where(($) => [$.orgId.eq(orgId)])
+										.forUpdate()
+										.limit(1),
+								)
+								if (claimRow === undefined || claimRow.lastTickAt !== nowMs) {
+									return {
+										txStats: {
+											incidentsOpened: 0,
+											incidentsAttached: 0,
+											incidentsReopened: 0,
+											incidentsContinued: 0,
+											incidentsResolved: 0,
+										},
+										pendingTriages: [] as ReadonlyArray<PendingTriage>,
+									}
+								}
 								const txStats = {
 									incidentsOpened: 0,
 									incidentsAttached: 0,
@@ -2493,49 +2515,66 @@ const make: Effect.Effect<
 		yield* Effect.forEach(
 			Array.from(triageQueue.values()),
 			Effect.fnUntraced(function* (entry) {
-				const triage = yield* maybeEnqueueTriage({
-					orgId,
-					incidentKind: "anomaly",
-					incidentId: entry.incidentId,
-					...(entry.errorIssueId == null ? undefined : { issueId: entry.errorIssueId }),
-					context: {
-						signalType: entry.signalType,
-						serviceName: entry.serviceName,
-						deploymentEnv: entry.deploymentEnv,
-						fingerprintHash: entry.fingerprintHash,
-						// Same two-scale mismatch as the alert path: unmapped, a `warning`
-						// anomaly reached the snapshot as an unclassified incident.
-						severity: issueSeverityFromAlert(entry.severity),
-						observedValue: entry.observedValue,
-						thresholdValue: entry.thresholdValue,
-						startedAtMs: entry.startedAtMs,
-					},
-				}).pipe(
-					Effect.provideService(Database, database),
-					Effect.provideService(InvestigationStarter, starter),
-				)
-				// A gate skip is recorded as `skipped`, not left at `none`: the
-				// incident was judged, and the hub should say so rather than
-				// read as one automation never reached.
-				const triageStatus = triage.enqueued
-					? "pending"
-					: isTriageSkipReason(triage.reason)
-						? "skipped"
-						: null
-				if (triageStatus !== null) {
-					yield* dbExecute((db) =>
-						db.run(
-							PG.update(AnomalyIncidents)
-								.set({ triageStatus, updatedAt: nowMs })
-								// Only from `none`: a run that already finished set its own status.
-								.where(($) => [
-									$.orgId.eq(orgId),
-									$.id.eq(entry.incidentId),
-									$.triageStatus.eq("none"),
-								]),
-						),
+				yield* Effect.gen(function* () {
+					const triage = yield* maybeEnqueueTriage({
+						orgId,
+						incidentKind: "anomaly",
+						incidentId: entry.incidentId,
+						...(entry.errorIssueId == null ? undefined : { issueId: entry.errorIssueId }),
+						context: {
+							signalType: entry.signalType,
+							serviceName: entry.serviceName,
+							deploymentEnv: entry.deploymentEnv,
+							fingerprintHash: entry.fingerprintHash,
+							// Same two-scale mismatch as the alert path: unmapped, a `warning`
+							// anomaly reached the snapshot as an unclassified incident.
+							severity: issueSeverityFromAlert(entry.severity),
+							observedValue: entry.observedValue,
+							thresholdValue: entry.thresholdValue,
+							startedAtMs: entry.startedAtMs,
+						},
+					}).pipe(
+						Effect.provideService(Database, database),
+						Effect.provideService(InvestigationStarter, starter),
 					)
-				}
+					// A gate skip is recorded as `skipped`, not left at `none`: the
+					// incident was judged, and the hub should say so rather than
+					// read as one automation never reached.
+					const triageStatus = triage.enqueued
+						? "pending"
+						: isTriageSkipReason(triage.reason)
+							? "skipped"
+							: null
+					if (triageStatus !== null) {
+						yield* dbExecute((db) =>
+							db.run(
+								PG.update(AnomalyIncidents)
+									.set({ triageStatus, updatedAt: nowMs })
+									// Only from `none`: a run that already finished set its own status.
+									.where(($) => [
+										$.orgId.eq(orgId),
+										$.id.eq(entry.incidentId),
+										$.triageStatus.eq("none"),
+									]),
+							),
+						)
+					}
+				}).pipe(
+					// Isolate per-incident triage failures so one incident cannot block
+					// triage enqueueing for remaining incidents in the same tick; any
+					// incident left at `triage_status = 'none'` is recovered next tick.
+					Effect.catchCauseIf(
+						(cause) => !Cause.hasInterruptsOnly(cause),
+						(cause) =>
+							Effect.logWarning("Anomaly triage enqueue failed; will retry next tick").pipe(
+								Effect.annotateLogs({
+									orgId,
+									incidentId: entry.incidentId,
+									cause: Cause.pretty(cause),
+								}),
+							),
+					),
+				)
 			}),
 			{ discard: true },
 		)
@@ -2607,6 +2646,9 @@ const make: Effect.Effect<
 				db.run(
 					PG.deleteFrom(AnomalyDetectorStates).where(($) => [
 						$.orgId.eq(orgId),
+						// Keep detector state for any incident still waiting in the bounded
+						// no-data sweep until the sweep resolves it and clears openIncidentId.
+						$.openIncidentId.isNull(),
 						$.lastEvaluatedAt.lt(nowMs - STATE_RETENTION_MS),
 					]),
 				),

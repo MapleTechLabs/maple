@@ -344,13 +344,17 @@ const eraseTarget = (claim: Claim, database: DatabaseApi) => {
  */
 const warehouseRowsToRun = (database: DatabaseApi, now: number) =>
 	Effect.gen(function* () {
-		// Count every job in flight (even backed-off or leased) so we never exceed MAX_WAREHOUSE_JOBS,
-		// while only returning due, unleased in-flight rows for polling this tick.
+		// Count every job in flight — both rows with a jobId and rows actively leased while awaiting
+		// their submission response — so concurrent ticks cannot exceed MAX_WAREHOUSE_JOBS, while
+		// only returning due, unleased in-flight rows for polling this tick.
 		const [inFlightCountRow] = yield* database.execute((db) =>
 			db.run(
 				PG.from(OrgErasures)
 					.select(() => ({ count: PG.count() }))
-					.where(($) => [$.kind.eq("warehouse"), $.jobId.isNotNull()]),
+					.where(($) => [
+						$.kind.eq("warehouse"),
+						PG.or($.jobId.isNotNull(), $.claimedUntil.gt(now)),
+					]),
 			),
 		)
 		const inFlightCount = Number(inFlightCountRow?.count ?? 0)

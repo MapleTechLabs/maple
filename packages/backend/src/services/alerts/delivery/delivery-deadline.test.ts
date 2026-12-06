@@ -1,6 +1,10 @@
 import type { AlertDestinationRow } from "@maple/db/tables"
 import { OrgId } from "@maple/primitives"
-import { AlertDeliveryError, AlertDestinationId } from "@maple/domain/http"
+import {
+	AlertDeliveryError,
+	AlertDeliveryRejectedError,
+	AlertDestinationId,
+} from "@maple/domain/http"
 import { assert, describe, it } from "@effect/vitest"
 import { Clock, Effect, Exit, Option, Schema } from "effect"
 import { FetchHttpClient } from "effect/http"
@@ -237,6 +241,38 @@ describe("HTTP delivery deadline", () => {
 		Effect.gen(function* () {
 			const { exit } = yield* run(contextFor(webhook), async () => new Response("", { status: 200 }))
 			assert.isTrue(Exit.isSuccess(exit))
+		}),
+	)
+
+	it.live("keeps transient redirect-walk errors retryable while host and method-downgrade rejections stay terminal", () =>
+		Effect.gen(function* () {
+			const { exit: loopExit } = yield* run(
+				contextFor(webhook),
+				async () =>
+					new Response("", {
+						status: 307,
+						headers: { location: "https://hooks.example.test/next" },
+					}),
+			)
+			assert.isTrue(Exit.isFailure(loopExit))
+			const loopErr = Exit.isFailure(loopExit)
+				? Option.getOrUndefined(Exit.findErrorOption(loopExit))
+				: undefined
+			assert.instanceOf(loopErr, AlertDeliveryError)
+
+			const { exit: downgradeExit } = yield* run(
+				contextFor(webhook),
+				async () =>
+					new Response("", {
+						status: 302,
+						headers: { location: "https://hooks.example.test/next" },
+					}),
+			)
+			assert.isTrue(Exit.isFailure(downgradeExit))
+			const downgradeErr = Exit.isFailure(downgradeExit)
+				? Option.getOrUndefined(Exit.findErrorOption(downgradeExit))
+				: undefined
+			assert.instanceOf(downgradeErr, AlertDeliveryRejectedError)
 		}),
 	)
 })
