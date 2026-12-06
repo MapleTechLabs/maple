@@ -1665,6 +1665,35 @@ describe("SecurityAuditStore org spend limit", () => {
 						assert.strictEqual(afterUsageRow.value.outputTokens, 50)
 						assert.closeTo(afterUsageRow.value.costUsd ?? 0, 1.45, 1e-6)
 					}
+
+					// Case 3: setUsage wrote invocations/tokens without costUsd, then finishRun(failed) runs —
+					// existing.costUsd is still null, so both priced agent events and failed-attempt spend roll in.
+					const unpricedUsageRun = yield* a.startRun({ targetId, kind: "manual", sourceRef: "ghi" })
+					yield* a.reserveOrgInvocation(unpricedUsageRun.id, "hunter-1", NO_SPEND_LIMIT)
+					yield* a.recordFailedAttemptCost(unpricedUsageRun.id, "hunter-1:fail:attempt-1", 1.25)
+					yield* a.recordEvent(unpricedUsageRun.id, {
+						_tag: "Agent",
+						role: "hunter",
+						agentId: "hunter-1",
+						outcome: "ok",
+						usage: { inputTokens: 100, outputTokens: 50, costUsd: 0.35 },
+					})
+					yield* a.setUsage(unpricedUsageRun.id, {
+						invocations: 1,
+						inputTokens: 100,
+						outputTokens: 50,
+					})
+					yield* a.finishRun(unpricedUsageRun.id, {
+						status: "failed",
+						error: "post-unpriced-usage",
+					})
+					const unpricedRow = yield* a.getRun(unpricedUsageRun.id)
+					assert.isTrue(Option.isSome(unpricedRow))
+					if (Option.isSome(unpricedRow)) {
+						assert.strictEqual(unpricedRow.value.status, "failed")
+						assert.strictEqual(unpricedRow.value.invocationsSpent, 1)
+						assert.closeTo(unpricedRow.value.costUsd ?? 0, 1.6, 1e-6)
+					}
 				}),
 			),
 	)

@@ -933,7 +933,14 @@ export const auditWithAgents = <E, R>(
 			)
 			return remainingUnresolved
 		})
-		const stillUnresolved = yield* durableStep("settle", settle, STEP_RETRY)
+		// Runs hibernating across this deploy may replay an earlier `settle` step whose recorded
+		// value was `undefined` (`void`); default to an empty list so replay never throws.
+		const replayedUnresolved: ReadonlyArray<PendingFailedAttempt> | undefined = yield* durableStep(
+			"settle",
+			settle,
+			STEP_RETRY,
+		)
+		const stillUnresolved = replayedUnresolved ?? []
 		// Retry any still-pending failed-attempt cost writes after the valid audit result is settled;
 		// SecurityAuditStore.recordFailedAttemptCost folds newly recorded attempts into finished runs.
 		if (stillUnresolved.length > 0) {

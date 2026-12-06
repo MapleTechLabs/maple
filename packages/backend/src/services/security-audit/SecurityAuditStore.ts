@@ -1400,8 +1400,8 @@ export class SecurityAuditStore extends Context.Service<SecurityAuditStore, Secu
 											...(errorUsage === undefined || !errorUsage.hasRecords
 												? undefined
 												: usageAlreadySet
-													? errorUsage.failedAttemptCostUsd > 0
-														? { costUsd: errorUsage.failedAttemptCostUsd }
+													? errorUsage.costUsd !== undefined
+														? { costUsd: errorUsage.costUsd }
 														: undefined
 													: {
 															invocationsSpent: errorUsage.invocationsSpent,

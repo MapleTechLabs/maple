@@ -1993,6 +1993,21 @@ describe("sandbox failures across a step", () => {
 			)
 		},
 	)
+
+	it.effect("replays a legacy void settle step across deploy without throwing", () =>
+		Effect.gen(function* () {
+			const { store, target } = yield* setup
+			const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
+			const recorded = new Map<string, unknown>([["settle", undefined]])
+			const result = yield* auditWithAgents(payloadFor(run.id), () =>
+				Effect.succeed(scriptedAgents([])),
+			).pipe(
+				Effect.provideService(RepoSandboxService, sandbox([])),
+				Effect.provideService(Cloudflare.WorkflowStep, replayingStep(recorded)),
+			)
+			assert.strictEqual(result.status, "complete")
+		}).pipe(Effect.provide(testLayer())),
+	)
 })
 
 /** The real store, whose `method` fails once with a transient error before it works. */
