@@ -75,6 +75,21 @@ import * as SecureRandom from "effect/crypto/SecureRandom"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 
+/**
+ * Marker embedded in `security_audit_org_reservations.agent_id` for spend accrued by a failed or
+ * timed-out agent attempt. Keeping failed attempts on separate rows preserves `cost_usd IS NULL`
+ * on the main `(runId, agentId)` reservation until the agent succeeds (so `reconcileRunCosts` still
+ * recovers lost success writes) and lets replays accumulate without in-memory state.
+ */
+const FAILED_ATTEMPT_AGENT_ID_MARKER = ":fail:"
+
+/** Reservation key for one failed/timed-out attempt of `agentId`. */
+export const failedAttemptAgentId = (agentId: string, attemptId: string): string =>
+	`${agentId}${FAILED_ATTEMPT_AGENT_ID_MARKER}${attemptId}`
+
+const isFailedAttemptReservation = (agentId: string): boolean =>
+	Str.includes(FAILED_ATTEMPT_AGENT_ID_MARKER)(agentId)
+
 export interface CreateTargetInput {
 	readonly repository: string
 	readonly branch: string
@@ -247,6 +262,19 @@ export interface SecurityAuditOrgStore extends AuditStoreApi {
 		agentId: string,
 		costUsd: number,
 	) => Effect.Effect<void, AuditStoreError>
+	/**
+	 * Records model spend from a failed or timed-out attempt under a distinct reservation row
+	 * (`failedAttemptAgentId(agentId, attemptId)`) so it is persisted across workflow replays,
+	 * counted toward org spend limits, and never masks an unpriced successful retry from
+	 * `reconcileRunCosts`.
+	 */
+	readonly recordFailedAttemptCost: (
+		runId: string,
+		attemptAgentId: string,
+		costUsd: number,
+	) => Effect.Effect<void, AuditStoreError>
+	/** Total model spend (in OpenRouter USD, pre-markup) recorded on failed attempts of `runId`. */
+	readonly failedAttemptSpendUsd: (runId: string) => Effect.Effect<number, AuditStoreError>
 	/** What the org's agents cost since `since` (epoch ms), billed as AI credits, in US dollars. */
 	readonly orgSpendUsd: (since: number) => Effect.Effect<number, AuditStoreError>
 	readonly getSettings: Effect.Effect<Option.Option<SecurityAuditOrgSettingsRow>, AuditStoreError>
@@ -1342,8 +1370,20 @@ export class SecurityAuditStore extends Context.Service<SecurityAuditStore, Secu
 								// is locked by the update, so neither can land after these reads.
 								const reserved = yield* db.run(
 									PG.from(SecurityAuditOrgReservations)
-										.select("agentId")
+										.select(($) => ({ agentId: $.agentId, costUsd: $.costUsd }))
 										.where(($) => [$.orgId.eq(orgId), $.runId.eq(runId)]),
+								)
+								const invocationsSpent = Arr.filter(
+									reserved,
+									(row) => !isFailedAttemptReservation(row.agentId),
+								).length
+								const failedAttemptCostUsd = Arr.reduce(
+									reserved,
+									0,
+									(total, row) =>
+										isFailedAttemptReservation(row.agentId) && row.costUsd !== null
+											? total + row.costUsd
+											: total,
 								)
 								const agents = yield* db.run(
 									PG.from(SecurityAuditEvents)
@@ -1366,10 +1406,12 @@ export class SecurityAuditStore extends Context.Service<SecurityAuditStore, Secu
 										),
 									),
 								)
+								const totalCostUsd =
+									Arr.reduce(costs, 0, (n, c) => n + c) + failedAttemptCostUsd
 								yield* db.run(
 									PG.update(SecurityAuditRuns)
 										.set({
-											invocationsSpent: reserved.length,
+											invocationsSpent,
 											inputTokens: Arr.reduce(
 												agents,
 												0,
@@ -1381,9 +1423,9 @@ export class SecurityAuditStore extends Context.Service<SecurityAuditStore, Secu
 												(n, a) => n + (a.outputTokens ?? 0),
 											),
 											costUsd:
-												costs.length === 0
+												costs.length === 0 && failedAttemptCostUsd === 0
 													? undefined
-													: Arr.reduce(costs, 0, (n, c) => n + c),
+													: totalCostUsd,
 										})
 										.where(($) => [$.orgId.eq(orgId), $.id.eq(runId)]),
 								)
@@ -1914,6 +1956,51 @@ export class SecurityAuditStore extends Context.Service<SecurityAuditStore, Secu
 					)
 				})
 
+				const recordFailedAttemptCost: SecurityAuditOrgStore["recordFailedAttemptCost"] = Effect.fn(
+					"SecurityAuditStore.recordFailedAttemptCost",
+				)(function* (rawRunId, attemptAgentId, costUsd) {
+					if (!(costUsd > 0)) return
+					const runId = yield* decodeRunId(rawRunId)
+					const now = yield* Clock.currentTimeMillis
+					let key = attemptAgentId
+					if (!isFailedAttemptReservation(attemptAgentId)) {
+						const attemptId = yield* random.uuidV4()
+						key = failedAttemptAgentId(attemptAgentId, attemptId)
+					}
+					yield* dbExecute((db) =>
+						db.run(
+							PG.insertInto(SecurityAuditOrgReservations)
+								.values({
+									runId,
+									agentId: key,
+									orgId,
+									costUsd,
+									sandboxFeeUsd: 0,
+									createdAt: now,
+								})
+								.onConflictDoNothing({ target: ["runId", "agentId"] }),
+						),
+					)
+				})
+
+				const failedAttemptSpendUsd: SecurityAuditOrgStore["failedAttemptSpendUsd"] = Effect.fn(
+					"SecurityAuditStore.failedAttemptSpendUsd",
+				)(function* (rawRunId) {
+					const runId = yield* decodeRunId(rawRunId)
+					const rows = yield* dbExecute((db) =>
+						db.run(
+							PG.from(SecurityAuditOrgReservations)
+								.select(($) => ({ agentId: $.agentId, costUsd: $.costUsd }))
+								.where(($) => [$.orgId.eq(orgId), $.runId.eq(runId)]),
+						),
+					)
+					return Arr.reduce(rows, 0, (total, row) =>
+						isFailedAttemptReservation(row.agentId) && row.costUsd !== null
+							? total + row.costUsd
+							: total,
+					)
+				})
+
 				const orgSpendUsd: SecurityAuditOrgStore["orgSpendUsd"] = Effect.fn(
 					"SecurityAuditStore.orgSpendUsd",
 				)(function* (since) {
@@ -1956,6 +2043,8 @@ export class SecurityAuditStore extends Context.Service<SecurityAuditStore, Secu
 
 				return {
 					recordAgentCost,
+					recordFailedAttemptCost,
+					failedAttemptSpendUsd,
 					orgSpendUsd,
 					getSettings,
 					saveSettings,

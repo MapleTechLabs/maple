@@ -1559,6 +1559,53 @@ describe("SecurityAuditStore org spend limit", () => {
 		),
 	)
 
+	it.effect(
+		"tracks failed-attempt spend separately so reconcileRunCosts still recovers a lost success write",
+		() =>
+			withStore((store) =>
+				Effect.gen(function* () {
+					const a = store.forOrg(orgA)
+					const { runId } = yield* seedRun(store, orgA, "abc")
+					yield* a.reserveOrgInvocation(runId, "hunter-1", NO_SPEND_LIMIT)
+					yield* a.recordFailedAttemptCost(runId, "hunter-1:fail:attempt-1", 1.25)
+					yield* a.recordFailedAttemptCost(runId, "hunter-1:fail:attempt-2", 0.75)
+					// Idempotent on the same attempt key.
+					yield* a.recordFailedAttemptCost(runId, "hunter-1:fail:attempt-2", 0.75)
+					assert.strictEqual(yield* a.failedAttemptSpendUsd(runId), 2)
+					// The agent then succeeded on retry, recorded its Agent event, and lost recordAgentCost.
+					yield* a.recordEvent(runId, {
+						_tag: "Agent",
+						role: "hunter",
+						agentId: "hunter-1",
+						outcome: "ok",
+						usage: { inputTokens: 100, outputTokens: 10, costUsd: 0.5 },
+					})
+					yield* a.finishRun(runId, { status: "complete" })
+					// Both failed attempts ($2.00) and reconciled success ($0.50) are in orgSpendUsd.
+					assert.strictEqual(yield* a.orgSpendUsd(0), aiCreditsUsd(2.5))
+				}),
+			),
+	)
+
+	it.effect(
+		"excludes failed-attempt rows from cancelled invocationsSpent while including their costUsd",
+		() =>
+			withStore((store) =>
+				Effect.gen(function* () {
+					const a = store.forOrg(orgA)
+					const { runId } = yield* seedRun(store, orgA, "abc")
+					yield* a.reserveOrgInvocation(runId, "hunter-1", NO_SPEND_LIMIT)
+					yield* a.recordFailedAttemptCost(runId, "hunter-1:fail:attempt-1", 1.25)
+					const cancelled = yield* a.cancelRun(runId, "user cancelled")
+					assert.isTrue(Option.isSome(cancelled))
+					if (Option.isSome(cancelled)) {
+						assert.strictEqual(cancelled.value.invocationsSpent, 1)
+						assert.strictEqual(cancelled.value.costUsd, 1.25)
+					}
+				}),
+			),
+	)
+
 	it.effect("saves an org's settings over its earlier ones, and never shows them to another org", () =>
 		withStore((store) =>
 			Effect.gen(function* () {

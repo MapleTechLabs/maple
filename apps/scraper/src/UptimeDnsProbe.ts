@@ -124,8 +124,13 @@ const isPublicAnswer = (recordType: UptimeDnsRecordType, answer: string): boolea
 			return !isPrivateAddress(trimmed)
 		case "TXT":
 			return true
+		case "MX": {
+			// RFC 7505 null MX ("0 .") advertises "accepts no mail" via the root label, which is public.
+			if (trimmed === "." || trimmed === "") return true
+			const stripped = stripTrailingDots(trimmed)
+			return stripped.length > 0 && Result.isSuccess(parseExternalUrl(`http://${stripped}/`))
+		}
 		case "CNAME":
-		case "MX":
 		case "NS": {
 			const stripped = stripTrailingDots(trimmed)
 			return stripped.length > 0 && Result.isSuccess(parseExternalUrl(`http://${stripped}/`))

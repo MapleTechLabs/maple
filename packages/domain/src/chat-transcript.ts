@@ -41,12 +41,75 @@ export interface ChatTranscript {
 	readonly seq: number
 }
 
-/** An empty transcript, ready to be fed a log replay or a live tail. */
-export const makeChatTranscript = (): ChatTranscript => {
+/** A persisted transcript snapshot that `makeChatTranscript` can resume folding from. */
+export interface ChatTranscriptSeed {
+	readonly messages: ReadonlyArray<ChatMessage>
+	readonly lastSeq: number
+}
+
+/**
+ * A transcript ready to be fed a log replay or a live tail, optionally seeded from a persisted
+ * snapshot folded through `seed.lastSeq`.
+ */
+export const makeChatTranscript = (seed?: ChatTranscriptSeed): ChatTranscript => {
 	const top = makeDrafts()
 	/** Nested transcripts by task call id, owned by this transcript. */
 	const nested = new Map<string, Drafts>()
-	let seq = 0
+	let seq = seed?.lastSeq ?? 0
+	if (seed !== undefined) {
+		for (const msg of seed.messages) {
+			const toolCalls: Array<ChatToolCall> = Arr.map(msg.toolCalls, (call) => {
+				if (call.task === undefined) return call
+				const child = makeDrafts()
+				for (const sub of call.task.messages) {
+					const subDraft: Draft = {
+						id: sub.id,
+						role: sub.role,
+						text: sub.text,
+						toolCalls: Arr.map(
+							sub.toolCalls,
+							(subCall) =>
+								new ChatToolCall({
+									id: subCall.id,
+									name: subCall.name,
+									input: subCall.input,
+									...(subCall.output === undefined ? undefined : { output: subCall.output }),
+									...(subCall.isError === undefined ? undefined : { isError: subCall.isError }),
+									...(subCall.stopped === undefined ? undefined : { stopped: subCall.stopped }),
+									...(subCall.textOffset === undefined
+										? undefined
+										: { textOffset: subCall.textOffset }),
+								}),
+						),
+						createdAt: sub.createdAt,
+						startSeq: 0,
+					}
+					child.byId.set(subDraft.id, subDraft)
+					child.messages.push(subDraft)
+				}
+				nested.set(call.id, child)
+				// @effect-diagnostics-next-line schemaClassObjectLiteral:off
+				return {
+					...call,
+					// @effect-diagnostics-next-line schemaClassObjectLiteral:off
+					task: {
+						...call.task,
+						messages: child.messages,
+					},
+				}
+			})
+			const draft: Draft = {
+				id: msg.id,
+				role: msg.role,
+				text: msg.text,
+				toolCalls,
+				createdAt: msg.createdAt,
+				startSeq: msg.startSeq,
+			}
+			top.byId.set(draft.id, draft)
+			top.messages.push(draft)
+		}
+	}
 	return {
 		messages: top.messages,
 		get seq() {

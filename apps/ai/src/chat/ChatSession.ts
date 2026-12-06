@@ -132,6 +132,14 @@ interface ColumnRow extends Record<string, SqlStorageValue> {
 export const EVENTS_PAGE_LIMIT = 500
 
 /**
+ * Cap persisted `history_snapshot` rows well under Cloudflare Durable Object SQLite's 2 MB row limit.
+ * When a transcript grows beyond this size, snapshot persistence is skipped and cold starts fall back
+ * to paginated event replay from the last valid snapshot.
+ */
+export const MAX_HISTORY_SNAPSHOT_BYTES = 1_500_000
+const snapshotEncoder = new TextEncoder()
+
+/**
  * Bring a `session` table that predates the migration files up to the baseline's shape, which
  * `CREATE TABLE IF NOT EXISTS` alone cannot do. A fresh object has no table, so nothing runs.
  */
@@ -1091,17 +1099,29 @@ export class ChatSession {
 		}
 	}
 
-	/** Persist the folded transcript up to its current seq for fast cold starts. */
+	/** Persist the folded transcript up to its current seq for fast cold starts. Best-effort only. */
 	private persistHistorySnapshot(): void {
 		if (this.erased || !this.snapshotTablePresent()) return
-		const transcript = this.ensureTranscript()
-		this.foldPendingInto(transcript)
-		const encoded = encodeHistorySnapshot(transcript.messages)
-		if (Option.isNone(encoded)) return
-		this.sql.exec(
-			"INSERT INTO history_snapshot (id, last_seq, messages) VALUES (1, ?, ?) ON CONFLICT (id) DO UPDATE SET last_seq = excluded.last_seq, messages = excluded.messages",
-			transcript.seq,
-			encoded.value,
+		Effect.runSync(
+			Effect.try({
+				try: () => {
+					const transcript = this.ensureTranscript()
+					this.foldPendingInto(transcript)
+					const encoded = encodeHistorySnapshot(transcript.messages)
+					if (Option.isNone(encoded)) return
+					if (snapshotEncoder.encode(encoded.value).byteLength > MAX_HISTORY_SNAPSHOT_BYTES) return
+					this.sql.exec(
+						"INSERT INTO history_snapshot (id, last_seq, messages) VALUES (1, ?, ?) ON CONFLICT (id) DO UPDATE SET last_seq = excluded.last_seq, messages = excluded.messages",
+						transcript.seq,
+						encoded.value,
+					)
+				},
+				catch: () => undefined,
+			}).pipe(
+				// Best-effort cache: oversized rows or transient SQLite errors must never fail
+				// `append()` notifications or `settleProposal()`; cold starts fold remaining events.
+				Effect.ignore,
+			),
 		)
 	}
 

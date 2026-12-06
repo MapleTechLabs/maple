@@ -50,7 +50,12 @@ export const settleRelayedTurn = Effect.fn("ChatBotRelay.settleTurn")(
 		const expired = (yield* Clock.currentTimeMillis) - checkpoint.recordedAt > CHECKPOINT_TTL_MS
 		if (expired || session === undefined) return done
 		const unreachable = sessionUnreachable(checkpoint.sessionId, "The chat session could not be read")
-		// Drain pages until a partial page returns: `ChatSession.since` caps each page at 500 events.
+		const isThisTurnEnd = (event: ChatEvent): boolean =>
+			event.type === "turn-end" &&
+			event.task === undefined &&
+			event.messageId === checkpoint.turnMessageId
+		// Drain pages until this turn's `turn-end` lands or a partial page returns: `ChatSession.since`
+		// caps each page at 500 events.
 		const readSince = (
 			cursor: number,
 			acc: ReadonlyArray<ChatEvent>,
@@ -63,7 +68,10 @@ export const settleRelayedTurn = Effect.fn("ChatBotRelay.settleTurn")(
 						Effect.flatMap((page) => {
 							const next = [...acc, ...page]
 							const last = page.at(-1)
-							return page.length < 500 || last === undefined || last.seq <= cursor
+							return page.length < 500 ||
+								last === undefined ||
+								last.seq <= cursor ||
+								Arr.some(page, isThisTurnEnd)
 								? Effect.succeed(next)
 								: readSince(last.seq, next, pagesLeft - 1)
 						}),
@@ -71,13 +79,7 @@ export const settleRelayedTurn = Effect.fn("ChatBotRelay.settleTurn")(
 		const events = yield* readSince(checkpoint.cursor, [], 200)
 		// Ended when its own `turn-end` is in the log — `running()` alone would also wait out a newer
 		// turn in the same session.
-		const ended = Arr.some(
-			events,
-			(event) =>
-				event.type === "turn-end" &&
-				event.task === undefined &&
-				event.messageId === checkpoint.turnMessageId,
-		)
+		const ended = Arr.some(events, isThisTurnEnd)
 		if (!ended && (yield* session.running().pipe(Effect.mapError(unreachable)))) {
 			const pending: SettleOutcome = "pending"
 			return pending

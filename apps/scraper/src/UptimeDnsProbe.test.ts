@@ -199,6 +199,21 @@ describe("UptimeDnsProbe", () => {
 		}),
 	)
 
+	it.effect("accepts RFC 7505 null MX records both without expected and with expected='.'", () =>
+		Effect.gen(function* () {
+			const nullMxLookup: DnsLookup = () => Effect.succeed(["."])
+			const emptyExchangeLookup: DnsLookup = () => Effect.succeed([""])
+			assert.isTrue((yield* probeWith(nullMxLookup, dnsConfig({ recordType: "MX" }))).ok)
+			assert.isTrue(
+				(yield* probeWith(nullMxLookup, dnsConfig({ recordType: "MX", expected: "." }))).ok,
+			)
+			assert.isTrue((yield* probeWith(emptyExchangeLookup, dnsConfig({ recordType: "MX" }))).ok)
+			assert.isTrue(
+				(yield* probeWith(emptyExchangeLookup, dnsConfig({ recordType: "MX", expected: "." }))).ok,
+			)
+		}),
+	)
+
 	it.effect("NXDOMAIN and a missing record type are different sentences", () =>
 		Effect.gen(function* () {
 			const nx = yield* probeWith(zoneLookup, dnsConfig({ hostname: "nope.example.org" }))

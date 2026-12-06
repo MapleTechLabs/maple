@@ -416,9 +416,6 @@ export const runChatSessionTurn = (
 					...rawToolExecutor,
 					execute: (t, name, params, surf) => withDbBurst(rawToolExecutor.execute(t, name, params, surf)),
 					listDataSources: (t) => withDbBurst(rawToolExecutor.listDataSources(t)),
-					prepareRepository: (t, target) => withDbBurst(rawToolExecutor.prepareRepository(t, target)),
-					prepareConnectedRepositories: (t) =>
-						withDbBurst(rawToolExecutor.prepareConnectedRepositories(t)),
 				}
 				const tags = {
 					surface,

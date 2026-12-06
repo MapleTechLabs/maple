@@ -1321,4 +1321,57 @@ describe("ChatSession pagination and history snapshots", () => {
 			],
 		)
 	})
+
+	it("skips oversized history snapshots without breaking turn completion, notify, or proposal settlement", async () => {
+		const { session, state } = makeSession()
+		session.append({ type: "user-message", id: "u1", text: "small" })
+		session.append({ type: "turn-start", messageId: "a1" })
+		session.append({ type: "text-delta", messageId: "a1", text: "ok" })
+		const firstEndSeq = session.append({ type: "turn-end", messageId: "a1", reason: "stop" })
+
+		// Build a second turn whose folded transcript exceeds MAX_HISTORY_SNAPSHOT_BYTES (1.5 MB).
+		session.append({ type: "user-message", id: "u2", text: "large" })
+		session.append({ type: "turn-start", messageId: "a2" })
+		const chunk = Str.repeat(200_000)("x")
+		for (let i = 0; i < 8; i++) {
+			session.append({ type: "text-delta", messageId: "a2", text: chunk })
+		}
+		session.append({
+			type: "tool-call",
+			messageId: "a2",
+			callId: "p-big",
+			name: "create_alert_rule",
+			input: { name: "big" },
+			proposed: true,
+		})
+		const secondEndSeq = session.append({ type: "turn-end", messageId: "a2", reason: "stop" })
+		assert.isAbove(secondEndSeq, firstEndSeq)
+
+		// Snapshot stayed at the last valid size-safe seq instead of throwing or writing >1.5 MB.
+		const snap = state.storage.sql
+			.exec<{ last_seq: number }>("SELECT last_seq FROM history_snapshot WHERE id = 1")
+			.one()
+		assert.strictEqual(snap.last_seq, firstEndSeq)
+
+		// Proposal settlement still succeeds and cold-start history still replays all events after firstEndSeq.
+		const revived = new ChatSession(state, {}, () =>
+			Effect.succeed({ output: "Approved.", isError: false }),
+		)
+		const outcome = await Effect.runPromise(
+			revived.settleProposal({
+				sessionId: "org_test:tab",
+				toolCallId: "p-big",
+				decision: "approve",
+				approver: { kind: "app" },
+				tenant: TENANT,
+			}),
+		)
+		assert.strictEqual(outcome, "decided")
+
+		const cold = new ChatSession(state, {})
+		const messages = cold.history()
+		assert.lengthOf(messages, 4)
+		assert.strictEqual(messages[3]?.text.length, 1_600_000)
+		assert.strictEqual(messages[3]?.toolCalls[0]?.output, "Approved.")
+	})
 })

@@ -1586,7 +1586,101 @@ describe("sandbox failures across a step", () => {
 			const spent = yield* store.orgSpendUsd(0)
 			// Even though the hunter failed, its $1.25 accrued spend was recorded (plus recon + synthesis).
 			assert.isAtLeast(spent, 1.25)
+			const row = yield* store.getRun(run.id)
+			assert.isTrue(Option.isSome(row))
+			if (Option.isSome(row)) {
+				// Settled run total includes both successful answers and the failed attempt's $1.25.
+				assert.isAtLeast(row.value.costUsd ?? 0, 1.25)
+			}
 		}).pipe(Effect.provide(testLayer())),
+	)
+
+	it.effect(
+		"retains failed-attempt spend in orgSpendUsd and settled run totals across a replay when a retry succeeds",
+		() =>
+			Effect.gen(function* () {
+				const { store, target } = yield* setup
+				const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
+				const recorded = new Map<string, unknown>()
+				const baseAgents = scriptedAgents([], 0.2)
+				let hunterFailedOnce = false
+				let evictedBeforeCharge = false
+				// Step wrapper that retries a failing agent step once (like Cloudflare Workflows) and
+				// simulates an eviction before the hunter's `agent-cost:*` and `settle` steps complete so
+				// they run on a replay with empty in-memory state.
+				const replayStep = (evictOnFirstPass: boolean): Cloudflare.WorkflowStep["Service"] => ({
+					do: <T, E>(options: Cloudflare.WorkflowTaskOptions<T, any, any, E>): Effect.Effect<T, E> =>
+						Effect.suspend(() => {
+							// SAFETY: a name is only ever recorded with the value its own step produced, as in Cloudflare.
+							if (recorded.has(options.name)) return Effect.succeed(recorded.get(options.name) as T)
+							if (evictOnFirstPass && Str.startsWith("agent-cost:hunter")(options.name)) {
+								evictedBeforeCharge = true
+								return Effect.die("evicted before charge")
+							}
+							if (evictOnFirstPass && options.name === "settle") {
+								return Effect.interrupt
+							}
+							// SAFETY: alchemy's own step wrapper makes the same narrowing before it runs the Effect.
+							const effect = options.effect as Effect.Effect<T, E>
+							const runOnce = effect.pipe(
+								Effect.tap((value) => Effect.sync(() => recorded.set(options.name, value))),
+							)
+							return Str.startsWith("agent:")(options.name)
+								? runOnce.pipe(Effect.catch(() => runOnce))
+								: runOnce
+						}),
+					sleep: () => Effect.void,
+					sleepUntil: () => Effect.void,
+					waitForEvent: () => Effect.die("unused"),
+				})
+				const makeAgents = (
+					_source: unknown,
+					_execution: unknown,
+					onFailureSpend?: (agentId: string, costUsd: number) => Effect.Effect<void>,
+				): Effect.Effect<AuditAgentsApi> =>
+					Effect.succeed({
+						run: (invocation: AgentInvocation) =>
+							Effect.suspend(() => {
+								if (invocation.role === "hunter" && !hunterFailedOnce) {
+									hunterFailedOnce = true
+									return Effect.andThen(
+										onFailureSpend?.(invocation.agentId, 1.25) ?? Effect.void,
+										Effect.fail(
+											new AuditAgentError({
+												message: "transient failure",
+												role: invocation.role,
+												agentId: invocation.agentId,
+											}),
+										),
+									)
+								}
+								return baseAgents.run(invocation)
+							}),
+					})
+				// Pass 1: hunter fails once ($1.25), retries and succeeds ($0.20), then workflow is evicted
+				// before `agent-cost:hunter*` runs.
+				const firstExit = yield* Effect.exit(
+					auditWithAgents(payloadFor(run.id), makeAgents).pipe(
+						Effect.provideService(RepoSandboxService, sandbox([])),
+						Effect.provideService(Cloudflare.WorkflowStep, replayStep(true)),
+					),
+				)
+				assert.isTrue(Exit.isFailure(firstExit) && Cause.hasInterruptsOnly(firstExit.cause))
+				assert.isTrue(evictedBeforeCharge)
+				// Pass 2: fresh workflow replay with cached agent answers runs `agent-cost` and `settle`.
+				const result = yield* auditWithAgents(payloadFor(run.id), makeAgents).pipe(
+					Effect.provideService(RepoSandboxService, sandbox([])),
+					Effect.provideService(Cloudflare.WorkflowStep, replayStep(false)),
+				)
+				const row = yield* store.getRun(run.id)
+				const spent = yield* store.orgSpendUsd(0)
+				const expectedModelUsd = result.invocations * 0.2 + 1.25
+				assert.isTrue(Option.isSome(row))
+				if (Option.isSome(row)) {
+					assert.closeTo(row.value.costUsd ?? 0, expectedModelUsd, 1e-6)
+				}
+				assert.isAtLeast(spent, aiCreditsUsd(expectedModelUsd) - 1e-6)
+			}).pipe(Effect.provide(testLayer())),
 	)
 })
 
