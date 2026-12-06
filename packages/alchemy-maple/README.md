@@ -272,8 +272,11 @@ export default Alchemy.Stack(
   updates or replaces nothing is not recorded: `alchemy dev`, `plan`, destroys, state commands, and
   a deploy with no changes. Run `maple deployments record` in CI if every release needs a marker.
 - `environment` is a name for every stage, or a function of the stage.
-- Needs `MAPLE_API_KEY` with the `deployments:write` scope (and `MAPLE_API_URL` for a self-hosted Maple).
-  Without a key, or when Maple cannot be reached, the deploy carries on with a warning.
+- Needs `MAPLE_API_KEY` with the `deployments:write` scope (and `MAPLE_API_URL` for a self-hosted Maple),
+  and the Deployments beta enabled for the workspace. Without a key, outside the beta, or when Maple
+  cannot be reached, the deploy carries on with a warning.
+- Each record carries when the run started and finished. A resource graph over 1 MB as JSON is
+  dropped with a warning and the deploy is recorded by its services alone.
 - The release defaults to the CI commit (`GITHUB_SHA`); pass `release` to set it. Resources that do
   not declare a `service.name` (Workers with `Maple.Telemetry` do) can be named with
   `services: { "<fqn>": "<service>" }`. `stages` limits recording to the stages you list.

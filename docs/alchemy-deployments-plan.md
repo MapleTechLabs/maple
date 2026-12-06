@@ -46,18 +46,17 @@ snapshot. Topology and release data are the same upload.
 Source maps have a CLI (`maple sourcemaps upload`) and an Alchemy resource (`Maple.SourceMaps`).
 Deployments get the same pair.
 
-### 1. CLI, runs after the deploy (first)
+### 1. CLI release markers, for any deploy
 
 ```bash
-alchemy deploy --stage prd
-alchemy state read my-app/prd --recursive \
-  | maple deployments record --from alchemy --stack my-app --stage prd --release "$GITHUB_SHA"
+maple deployments record --stack my-app --stage prd --service my-api --release "$GITHUB_SHA"
 ```
 
-Running after `alchemy deploy` exits means every resource has settled, with no ordering problem
-and no Alchemy change. `--from alchemy` parses Alchemy state; without it the command records a
-release only (`--service`, `--release`, `--environment`). That gives **release markers to every
-Maple user**, not only Alchemy users.
+The CLI records a release only (`--service`, `--release`, `--environment`), which gives **release
+markers to every Maple user**, not only Alchemy users. It never reads Alchemy state: an earlier
+`--from alchemy --file` path was removed because it wrote the full state, secrets included, to disk
+in CI, and read it after Alchemy's lease was released, so it could capture a later deploy's state.
+The wrapped state store below is the only Alchemy path.
 
 CI metadata (run URL, actor, branch) is read from the standard CI env vars when present.
 
@@ -151,7 +150,7 @@ recommendations.
 0. **Spike, no code shipped.** Dump Maple's own prd state, sanitize it by hand, draw it next to
    today's service map. Decides whether the graph adds enough edges to be worth it.
 1. **Record.** Snapshot schema, endpoint, table, `maple deployments record` (release-only and
-   `--from alchemy`). Run it in Maple's own deploy workflow. Behind a flag.
+   `recordDeploys`). Run it in Maple's own deploy workflow. Behind the `deployments` rollout flag.
 2. **Releases UI.** Deploy time, infra diff, rollout share, before and after. Hidden for orgs with
    no deployments.
 3. **Service map declared layer.** Replaces name matching where declared data exists.
@@ -211,9 +210,8 @@ Try it locally (no Docker or Clerk; real routes, auth and service on an embedded
 
 ```bash
 bun run --cwd apps/api deployments:local          # prints MAPLE_API_URL / MAPLE_API_TOKEN
-alchemy state read <stack>/<stage> --recursive > state.json   # use the alchemy version that deployed
-maple deployments record --stack <stack> --stage <stage> --from alchemy --file state.json --dry-run
-maple deployments record --stack <stack> --stage <stage> --from alchemy --file state.json
+# point a stack's recordDeploys at it (MAPLE_API_URL, MAPLE_API_KEY), then alchemy deploy
+maple deployments record --stack <stack> --stage <stage> --service <service> --dry-run
 maple deployments list
 maple deployments show <depl_id>
 ```

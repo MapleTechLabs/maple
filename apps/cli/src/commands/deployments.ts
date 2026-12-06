@@ -1,17 +1,9 @@
 import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
-import { Array as Arr, Console, Effect, Option, Redacted, Result, Schema, Stream } from "effect"
-import { FileSystem } from "effect/FileSystem"
-import { Stdio } from "effect/Stdio"
+import { Array as Arr, Console, Effect, Option, Redacted, Result, Schema } from "effect"
 import { MapleConfig } from "../core/config"
-import {
-	buildRecord,
-	type DeploymentRequestError,
-	deploymentsRequest,
-	parseAlchemyState,
-	parseServiceMap,
-} from "../core/deployments"
+import { buildRecord, type DeploymentRequestError, deploymentsRequest } from "../core/deployments"
 import { CliUsageError } from "../lib/errors"
 import { printJson, resolveFormat } from "../lib/output"
 import { ApiResponseError, ApiTransportError } from "./api"
@@ -44,43 +36,11 @@ const toCliError = (error: DeploymentRequestError) =>
 				})
 			: new ApiResponseError({ status: error.status, message: error.message })
 
-const readState = (source: string): Effect.Effect<string, CliUsageError, FileSystem | Stdio> =>
-	source === "-"
-		? Effect.gen(function* () {
-				const stdio = yield* Stdio
-				return yield* Stream.decodeText(stdio.stdin).pipe(Stream.mkString)
-			}).pipe(
-				Effect.mapError(
-					() => new CliUsageError({ message: "could not read the state from standard input" }),
-				),
-			)
-		: Effect.flatMap(FileSystem, (fs) => fs.readFileString(source)).pipe(
-				Effect.mapError(() => new CliUsageError({ message: `could not read --file ${source}` })),
-			)
-
 const record = Command.make("record", {
-	stack: Flag.String("stack").pipe(Flag.withDescription("The stack deployed (Alchemy's stack name)")),
+	stack: Flag.String("stack").pipe(Flag.withDescription("What was deployed: the app, stack or service")),
 	stage: Flag.String("stage").pipe(Flag.withDescription("The stage deployed, e.g. prd")),
-	from: Flag.optional(
-		Flag.Literals("from", ["alchemy"]).pipe(
-			Flag.withDescription("Read the resource graph from infrastructure state; needs --file"),
-		),
-	),
-	file: Flag.optional(
-		Flag.String("file").pipe(
-			Flag.withDescription(
-				"State file from `alchemy state read <stack>/<stage> --recursive`, or - for standard input",
-			),
-		),
-	),
 	service: Flag.String("service").pipe(
-		Flag.withDescription("Service this deploy shipped (OTel service.name), repeatable"),
-		Flag.atLeast(0),
-	),
-	map: Flag.String("map").pipe(
-		Flag.withDescription(
-			"Resource to service, repeatable: fqn=service, for resources that do not declare one",
-		),
+		Flag.withDescription("Service this deploy shipped (OTel service.name), repeatable; at least one"),
 		Flag.atLeast(0),
 	),
 	release: Flag.optional(
@@ -108,39 +68,15 @@ const record = Command.make("record", {
 	),
 }).pipe(
 	Command.withDescription(
-		"Record a deploy in the logged-in workspace: its release, outcome and, with --from alchemy, the resource graph it left (identity and wiring only, never values)",
+		"Record a deploy in the logged-in workspace: its release, outcome and the services it shipped. An Alchemy stack records its resource graph itself with recordDeploys from @maple/alchemy",
 	),
 	Command.withHandler((args) =>
 		Effect.gen(function* () {
-			if (Option.isSome(args.from) && Option.isNone(args.file))
-				return yield* new CliUsageError({
-					message: "--from alchemy needs --file",
-					hint: "alchemy state read <stack>/<stage> --recursive > state.json, then --file state.json",
-				})
-			if (Option.isNone(args.from) && args.map.length > 0)
-				return yield* new CliUsageError({
-					message: "--map needs --from alchemy",
-					hint: "--map names resources in the Alchemy state; without it, name what shipped with --service",
-				})
-			if (Option.isNone(args.from) && Option.isSome(args.file))
-				return yield* new CliUsageError({
-					message: "--file needs --from alchemy",
-					hint: "add --from alchemy so the state is read as an Alchemy stack's",
-				})
-			const state =
-				Option.isSome(args.from) && Option.isSome(args.file)
-					? yield* Effect.flatMap(readState(args.file.value), (text) =>
-							Effect.fromResult(parseAlchemyState(text)),
-						).pipe(Effect.asSome)
-					: Option.none()
-			const serviceMap = yield* Effect.fromResult(parseServiceMap(args.map))
-			const built = yield* Effect.fromResult(
+			const body = yield* Effect.fromResult(
 				buildRecord({
 					stack: args.stack,
 					stage: args.stage,
-					state,
 					services: args.service,
-					serviceMap,
 					release: args.release,
 					environment: args.environment,
 					outcome: args.outcome,
@@ -148,14 +84,9 @@ const record = Command.make("record", {
 					env: process.env,
 				}),
 			)
-			yield* Effect.forEach(built.warnings, (w) => Console.error(`warning: ${w}`), { discard: true })
-			const snapshot = built.body.snapshot
-			const summary =
-				snapshot === undefined
-					? `release only, services ${Arr.join(built.body.services ?? [], ", ")}`
-					: `${snapshot.resources.length} resources, ${snapshot.edges.length} edges, ${Arr.filter(snapshot.resources, (r) => r.service !== undefined).length} with a declared service`
+			const summary = `release ${body.release ?? "unknown"}, services ${Arr.join(body.services ?? [], ", ")}`
 			if (args.dryRun) {
-				yield* printJson(built.body)
+				yield* printJson(body)
 				return yield* Console.error(
 					`dry run: would record ${args.stack}/${args.stage} (${summary}); nothing uploaded`,
 				)
@@ -166,7 +97,7 @@ const record = Command.make("record", {
 				token,
 				method: "POST",
 				path: "",
-				body: built.body,
+				body,
 			}).pipe(Effect.mapError(toCliError))
 			const decoded = Schema.decodeUnknownResult(IdOnly)(saved)
 			if (Result.isFailure(decoded)) {

@@ -19,15 +19,18 @@
  * ```
  */
 import {
+	DEPLOYMENT_MAX_SNAPSHOT_BYTES,
 	type DeploymentOutcome,
 	deploymentRecordBody,
 	isSettledStatus,
+	snapshotBytes,
 	snapshotFromAlchemyState,
 } from "@maple/domain/deployments"
 import { AlchemyContext } from "alchemy"
 import * as State from "alchemy/State"
 import {
 	Array as Arr,
+	Clock,
 	Config,
 	Effect,
 	Exit,
@@ -86,12 +89,21 @@ const apiFromEnv: Effect.Effect<Option.Option<MapleApiContract>> = Effect.gen(fu
 	return Option.some(api)
 }).pipe(Effect.orElseSucceed(() => Option.none()))
 
+/** When the run opened the store and when it closed it, as epoch ms. */
+interface RunTimes {
+	readonly startedMs: number
+	readonly finishedMs: number
+}
+
+const iso = (ms: number) => new Date(ms).toISOString()
+
 const recordSession = (
 	api: MapleApiContract,
 	session: Session,
 	failed: boolean,
 	options: RecordDeploysOptions,
 	env: Readonly<Record<string, string | undefined>>,
+	times: RunTimes,
 ) =>
 	Effect.gen(function* () {
 		const { stack, stage, store } = session
@@ -106,7 +118,23 @@ const recordSession = (
 				),
 			)
 		}).pipe(Effect.timeout(READ_TIMEOUT))
-		const { snapshot } = snapshotFromAlchemyState(state, new Map(Rec.toEntries(options.services ?? {})))
+		const built = snapshotFromAlchemyState(state, new Map(Rec.toEntries(options.services ?? {})))
+		const tooLarge = snapshotBytes(built.snapshot) > DEPLOYMENT_MAX_SNAPSHOT_BYTES
+		if (tooLarge)
+			yield* Effect.logWarning(
+				`Maple: the resource graph of ${stack}/${stage} is over ${DEPLOYMENT_MAX_SNAPSHOT_BYTES} bytes; recording the release and services only`,
+			)
+		const { snapshot } = built
+		// Rows were written but nothing in them was read: Alchemy's state shape has likely moved.
+		if (
+			Rec.size(state) > 0 &&
+			snapshot.resources.length > 0 &&
+			snapshot.edges.length === 0 &&
+			Arr.every(snapshot.resources, (r) => r.service === undefined)
+		)
+			yield* Effect.logWarning(
+				`Maple: read ${snapshot.resources.length} resources of ${stack}/${stage} but no binding or service name; this Alchemy version's state may not be fully understood`,
+			)
 		const unsettled = Arr.some(snapshot.resources, (r) => !isSettledStatus(r.status))
 		const environment =
 			typeof options.environment === "function" ? options.environment(stage) : options.environment
@@ -117,15 +145,25 @@ const recordSession = (
 			stack,
 			stage,
 			outcome,
-			snapshot: snapshot.resources.length === 0 ? Option.none() : Option.some(snapshot),
-			services: [],
+			snapshot: snapshot.resources.length === 0 || tooLarge ? Option.none() : Option.some(snapshot),
+			services: tooLarge
+				? Arr.dedupe(
+						Arr.flatMap(snapshot.resources, (r) => (r.service === undefined ? [] : [r.service])),
+					)
+				: [],
 			release: Option.fromNullishOr(options.release),
 			environment: Option.fromNullishOr(environment),
 			idempotencyKey: Option.none(),
 			env,
 		})
 		if (body.snapshot === undefined && (body.services ?? []).length === 0) return
-		yield* api.post("/v2/deployments", body).pipe(Effect.timeout(POST_TIMEOUT))
+		yield* api
+			.post("/v2/deployments", {
+				...body,
+				started_at: iso(times.startedMs),
+				finished_at: iso(times.finishedMs),
+			})
+			.pipe(Effect.timeout(POST_TIMEOUT))
 		yield* Effect.logInfo(
 			`Maple: recorded the ${outcome} deploy of ${stack}/${stage} (${snapshot.resources.length} resources)`,
 		)
@@ -152,6 +190,8 @@ export const recordDeploysWith =
 				// @effect-diagnostics-next-line returnEffectInGen:off
 				if (Option.isSome(alchemy) && alchemy.value.dev) return innerStore
 				const sessions = new Map<string, Session>()
+				// The store opens as the run starts, so this is when the deploy began.
+				const startedMs = yield* Clock.currentTimeMillis
 				const recordable = (stage: string) =>
 					options.stages === undefined || Arr.contains(options.stages, stage)
 
@@ -162,6 +202,7 @@ export const recordDeploysWith =
 							(s) => s.deployed && !s.local && !s.destroyed && recordable(s.stage),
 						)
 						if (toRecord.length === 0) return
+						const finishedMs = yield* Clock.currentTimeMillis
 						const client = yield* api
 						if (Option.isNone(client)) {
 							return yield* Effect.logWarning(
@@ -171,7 +212,11 @@ export const recordDeploysWith =
 						const env = yield* Effect.sync(() => ({ ...process.env }))
 						yield* Effect.forEach(
 							toRecord,
-							(s) => recordSession(client.value, s, Exit.isFailure(exit), options, env),
+							(s) =>
+								recordSession(client.value, s, Exit.isFailure(exit), options, env, {
+									startedMs,
+									finishedMs,
+								}),
 							{ discard: true },
 						)
 					}),

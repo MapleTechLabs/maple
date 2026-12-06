@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "@effect/vitest"
 import { AlchemyContext } from "alchemy"
 import * as State from "alchemy/State"
-import { Context, Effect, Exit, Layer, Scope } from "effect"
+import { Context, Duration, Effect, Exit, Layer, Scope, String as Str } from "effect"
+import { TestClock } from "effect/testing"
 import type { MapleApiContract } from "../src/MapleApi"
 import { recordDeploysWith } from "../src/RecordDeploys"
 
@@ -169,6 +170,39 @@ describe("recordDeploys", () => {
 				expect(h.posted[0]).not.toHaveProperty("idempotency_key")
 				expect(h.posted[1]).not.toHaveProperty("idempotency_key")
 			}),
+	)
+
+	it.effect("sends when the run opened the store and when it closed it", () =>
+		Effect.gen(function* () {
+			const h = harness()
+			yield* deploy(recordDeploysWith(h.api)(State.inMemoryState()), (store) =>
+				Effect.andThen(write(store, "api", "created"), TestClock.adjust(Duration.minutes(4))),
+			)
+			expect(h.posted[0]).toMatchObject({
+				started_at: "1970-01-01T00:00:00.000Z",
+				finished_at: "1970-01-01T00:04:00.000Z",
+			})
+		}),
+	)
+
+	it.effect("records the services alone when the resource graph is over the size cap", () =>
+		Effect.gen(function* () {
+			const h = harness()
+			const big = (i: number) => ({
+				...worker(`w${i}`, "created"),
+				attr: { workerName: `${Str.repeat(1000)("w")}${i}` },
+			})
+			yield* deploy(recordDeploysWith(h.api)(State.inMemoryState()), (store) =>
+				Effect.forEach(
+					Array.from({ length: 1100 }, (_, i) => i),
+					(i) => store.set({ stack: "shop", stage: "prd", fqn: `w${i}`, value: big(i) as never }),
+					{ discard: true },
+				),
+			)
+			const body = h.posted[0] as Record<string, unknown>
+			expect(body).not.toHaveProperty("snapshot")
+			expect(body.services).toHaveLength(1100)
+		}),
 	)
 
 	it.effect("records nothing during alchemy dev", () =>
