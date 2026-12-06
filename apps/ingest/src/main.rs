@@ -10171,7 +10171,8 @@ async fn apply_ingest_rules(
     if stats.total.dropped > 0 || stats.total.redacted_values > 0 {
         // One walk, only when something changed. Redaction's size change is not tracked, so
         // `before` is after plus the dropped bytes: drops are discounted, redaction never bills more.
-        // Parsing's net size change is taken back out, so parsing never moves the bill.
+        // Parsing's net size change and the `maple.redacted.keys` notes are taken back out, so
+        // neither moves the bill.
         let encoded = i64::try_from(decoded.encoded_len()).unwrap_or(i64::MAX);
         let after = usize::try_from(encoded.saturating_sub(stats.parse_size_change)).unwrap_or(0);
         let dropped_bytes = usize::try_from(stats.total.dropped_bytes).unwrap_or(usize::MAX);

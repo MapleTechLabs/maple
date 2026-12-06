@@ -70,7 +70,7 @@ const Trail = (h: H, items: ReadonlyArray<TrailItem>) =>
 		}),
 	)
 
-export type TrailInputs = Readonly<{ orgName: string; hasPlan: boolean }>
+export type TrailInputs = Readonly<{ hasPlan: boolean }>
 
 const trailOf = (state: QuickStartState, inputs: TrailInputs, step: ScreenStep): ReadonlyArray<TrailItem> => {
 	const picks = state.stack.languages.length + state.stack.platforms.length
@@ -81,7 +81,6 @@ const trailOf = (state: QuickStartState, inputs: TrailInputs, step: ScreenStep):
 			? { answer, to: step === "region" ? null : id }
 			: { answer: null, to: null }
 	return [
-		{ label: "Name", answer: inputs.orgName, isCurrent: false, to: null },
 		// A held plan skips its step, so there is nothing to reopen.
 		{ label: "Plan", answer: inputs.hasPlan ? "Plan" : null, isCurrent: step === "plan", to: null },
 		{
@@ -116,19 +115,14 @@ const Backdrop = (h: H, reach: string, hasAside: boolean) =>
 			).attr("aria-hidden", "true"),
 		)
 
+/** Brand and account on one row, the trail on its own below: the column is too narrow to share one. */
 const Header = (h: H, options: ShellOptions) =>
-	HStack(h, {
-		gap: "4",
-		align: "center",
-		justify: "between",
-		as: "header",
-		className: HEADER_BAND_CLASS,
-	}).children(
-		OnboardingBrand(h, false),
-		HStack(h, { gap: "3" }).children(
-			Trail(h, trailOf(options.state, options.trail, options.step)),
+	VStack(h, { gap: "5", as: "header", className: HEADER_BAND_CLASS }).children(
+		HStack(h, { gap: "4", align: "center", justify: "between" }).children(
+			OnboardingBrand(h, false),
 			options.account,
 		),
+		Trail(h, trailOf(options.state, options.trail, options.step)),
 	)
 
 const Aside = (h: H, options: ShellOptions, aside: View.Input<QuickStartMessage>) =>

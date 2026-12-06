@@ -11,7 +11,6 @@ vi.hoisted(() => Object.assign(globalThis, { window: new EventTarget() }))
 
 import { documentTitleOf } from "../native/model/chrome"
 import { initCustomer } from "../native/model/onboarding/plan-gate"
-import { hasProfilingRollout } from "../data/trace-source"
 import { organizationFlagsOf } from "../platform/clerk"
 import { AppRoute, hrefOf } from "../route"
 import { ClerkPhase, type RootModel, Session } from "../native/root/model"
@@ -89,7 +88,5 @@ describe("a dashboard app other than Maple", () => {
 	test("turns its features on for every org, whatever the org's own flags say", () => {
 		expect(organizationFlagsOf({}).securityPosture).toBe(true)
 		expect(organizationFlagsOf({}).llmEvals).toBe(false)
-		// Span profiles read the flag on their own, outside the root.
-		expect(hasProfilingRollout(true, {})).toBe(true)
 	})
 })

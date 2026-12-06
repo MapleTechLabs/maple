@@ -5,7 +5,6 @@ import { GatedLinkButton } from "../../../kit/GatedControl"
 import { ListEmpty } from "../../../kit/ListEmpty"
 import { pluralize } from "@maple/ui/lib/format"
 import { Array as Arr } from "effect"
-import { nativeOption } from "@maple/views/ui/native-select.helpers"
 import { newMonitorHref } from "../../../model/kit/uptime/commands"
 import {
 	displayStatus,
@@ -21,7 +20,7 @@ import type { HubState as Model } from "./state"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Icon } from "@maple/views/kit/Icon"
-import { NativeSelect } from "@maple/views/kit/NativeSelect"
+import { SelectControl, selectOption } from "@maple/views/kit/SelectControl"
 import { SearchInput } from "@maple/views/kit/SearchInput"
 import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { HStack } from "@maple/views/kit/Stack"
@@ -128,16 +127,15 @@ export const toolbar = (h: H, model: Model, monitors: ReadonlyArray<UptimeMonito
 				onClear: Message.ChangedUptimeQuery({ value: "" }),
 				className: "w-64",
 			}),
-			NativeSelect(
-				h,
-				{ size: "sm", className: "w-36", defaultValue: model.model.uptimeKind },
-				Arr.map(KIND_FILTERS, (kind) => nativeOption(kind.value, kind.label)),
-			)
-				.attr("aria-label", "Monitor type")
-				.key(`uptime-kind-${model.model.uptimeKind}`)
-				.on("change", ({ value }) =>
-					Message.ChangedUptimeKind({ kind: isKindFilter(value) ? value : "all" }),
-				),
+			SelectControl(h, {
+				id: "uptime-kind",
+				value: model.model.uptimeKind,
+				size: "sm",
+				className: "w-36",
+				ariaLabel: "Monitor type",
+				entries: Arr.map(KIND_FILTERS, (kind) => selectOption(kind.value, kind.label)),
+				onChange: (value) => Message.ChangedUptimeKind({ kind: isKindFilter(value) ? value : "all" }),
+			}),
 			HStack(h, { gap: "3" }).children(readout(h, monitors)),
 		],
 	})

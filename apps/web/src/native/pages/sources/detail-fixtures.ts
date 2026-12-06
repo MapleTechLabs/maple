@@ -73,10 +73,7 @@ export const detailFixtureLayer = (answers: DetailAnswers) =>
 export const detailFixtureProps = (orgId: string, answers: DetailAnswers) => ({
 	sourceId: answers.source === null ? "nope" : toPublicSourceId(answers.source.id),
 	search: answers.tab === undefined ? {} : { tab: answers.tab },
-	context: {
-		...fixtureNativeContext({ orgId, timeZone: "UTC", requiresSession: answers.grants !== undefined }),
-		hasProfiling: answers.profiling === true,
-	},
+	context: fixtureNativeContext({ orgId, timeZone: "UTC", requiresSession: answers.grants !== undefined }),
 	media: DESKTOP_MEDIA,
 })
 
@@ -88,7 +85,7 @@ const seededSettings = (answers: DetailAnswers): typeof SettingsTab =>
 				...settingsTabImpl,
 				init: ($) =>
 					$.set({
-						...formOf($.props.source, $.props.hasProfiling),
+						...formOf($.props.source),
 						name: answers.editedName ?? "",
 						retention: initRetentionEdit(),
 						clockMs: null,

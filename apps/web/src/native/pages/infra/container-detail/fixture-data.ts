@@ -30,7 +30,8 @@ export const SUMMARY: NonNullable<ContainerSummary> = {
 	memoryPct: 0.64,
 	cpuLimitCores: 2,
 	uptimeSeconds: 86_400,
-	memoryBytesAvg: 512 * 1024 * 1024,
+	// The average bytes are the average share of the limit, as live data pairs them.
+	memoryBytesAvg: 0.64 * 1024 * 1024 * 1024,
 	memoryLimitBytes: 1024 * 1024 * 1024,
 	restartsDelta: 2,
 	pidsAvg: 14,

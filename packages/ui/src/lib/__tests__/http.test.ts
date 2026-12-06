@@ -48,6 +48,7 @@ describe("getHttpInfo", () => {
 			statusCode: 201,
 			isError: false,
 			kind: "server",
+			isPathRedacted: false,
 		})
 	})
 
@@ -67,6 +68,7 @@ describe("getHttpInfo", () => {
 			statusCode: 503,
 			isError: true,
 			kind: "server",
+			isPathRedacted: false,
 		})
 	})
 
@@ -77,6 +79,7 @@ describe("getHttpInfo", () => {
 			statusCode: null,
 			isError: false,
 			kind: "server",
+			isPathRedacted: false,
 		})
 	})
 
@@ -87,6 +90,7 @@ describe("getHttpInfo", () => {
 			statusCode: null,
 			isError: false,
 			kind: "server",
+			isPathRedacted: false,
 		})
 	})
 
@@ -110,6 +114,7 @@ describe("getHttpInfo", () => {
 			statusCode: 404,
 			isError: false,
 			kind: "server",
+			isPathRedacted: false,
 		})
 	})
 
@@ -129,6 +134,7 @@ describe("getHttpInfo", () => {
 			statusCode: 200,
 			isError: false,
 			kind: "client",
+			isPathRedacted: false,
 		})
 	})
 
@@ -147,6 +153,7 @@ describe("getHttpInfo", () => {
 			statusCode: null,
 			isError: false,
 			kind: "client",
+			isPathRedacted: false,
 		})
 	})
 
@@ -166,6 +173,7 @@ describe("getHttpInfo", () => {
 			statusCode: null,
 			isError: false,
 			kind: "client",
+			isPathRedacted: false,
 		})
 	})
 
@@ -176,6 +184,7 @@ describe("getHttpInfo", () => {
 			statusCode: null,
 			isError: false,
 			kind: "client",
+			isPathRedacted: false,
 		})
 	})
 
@@ -196,6 +205,7 @@ describe("getHttpInfo", () => {
 			statusCode: null,
 			isError: false,
 			kind: "client",
+			isPathRedacted: false,
 		})
 	})
 
@@ -215,6 +225,7 @@ describe("getHttpInfo", () => {
 			statusCode: null,
 			isError: false,
 			kind: "client",
+			isPathRedacted: false,
 		})
 	})
 
@@ -234,6 +245,7 @@ describe("getHttpInfo", () => {
 			statusCode: null,
 			isError: false,
 			kind: "server",
+			isPathRedacted: false,
 		})
 	})
 
@@ -259,6 +271,7 @@ describe("getHttpInfo", () => {
 			statusCode: null,
 			isError: false,
 			kind: "client",
+			isPathRedacted: false,
 		})
 	})
 
@@ -293,6 +306,7 @@ describe("getHttpInfo", () => {
 			statusCode: null,
 			isError: false,
 			kind: "server",
+			isPathRedacted: false,
 		})
 	})
 
@@ -313,6 +327,7 @@ describe("getHttpInfo", () => {
 			statusCode: null,
 			isError: false,
 			kind: "server",
+			isPathRedacted: false,
 		})
 	})
 
@@ -358,5 +373,128 @@ describe("getHttpInfo", () => {
 				spanAttributes: { "url.path": "/x" },
 			}),
 		).toMatchObject({ kind: "client" })
+	})
+
+	it("names a client route by url.template when the sender sends one", () => {
+		expect(
+			getHttpInfo({
+				spanName: "GET",
+				spanKind: "Client",
+				spanAttributes: {
+					"http.request.method": "GET",
+					"url.full": "https://api.github.com/[REDACTED]",
+					"url.template": "/search/issues",
+				},
+			}),
+		).toMatchObject({ route: "api.github.com/search/issues", isPathRedacted: false })
+	})
+
+	it("shows the host alone and says so when the sender hid the path", () => {
+		expect(
+			getHttpInfo({
+				spanName: "GET",
+				spanKind: "Client",
+				spanAttributes: {
+					"http.request.method": "GET",
+					"url.full": "https://api.github.com/[REDACTED]?q=[REDACTED]",
+				},
+			}),
+		).toMatchObject({ route: "api.github.com", isPathRedacted: true })
+		expect(
+			getHttpInfo({
+				spanName: "GET",
+				spanKind: "Client",
+				spanAttributes: {
+					"http.request.method": "GET",
+					"url.full": "https://api.github.com",
+					"maple.redacted.keys": '["url.path","url.query"]',
+				},
+			}),
+		).toMatchObject({ route: "api.github.com", isPathRedacted: true })
+	})
+
+	it("prefers url.template to the URL's own path on a client span with nothing hidden", () => {
+		expect(
+			getHttpInfo({
+				spanName: "GET",
+				spanKind: "Client",
+				spanAttributes: {
+					"http.request.method": "GET",
+					"url.full": "https://shop.example/orders/42",
+					"url.template": "/orders/{id}",
+				},
+			}),
+		).toMatchObject({ route: "shop.example/orders/{id}", isPathRedacted: false })
+	})
+
+	it("keeps the visible parts of a partly hidden path", () => {
+		expect(
+			getHttpInfo({
+				spanName: "GET",
+				spanKind: "Client",
+				spanAttributes: {
+					"http.request.method": "GET",
+					"url.full": "https://api.x.com/users/[REDACTED]/repos",
+				},
+			}),
+		).toMatchObject({ route: "api.x.com/users/{redacted}/repos", isPathRedacted: false })
+	})
+
+	it("ignores a route attribute the sender hid whole", () => {
+		expect(
+			getHttpInfo({
+				spanName: "GET",
+				spanKind: "Client",
+				spanAttributes: {
+					"http.request.method": "GET",
+					"url.full": "https://api.x.com/[REDACTED]",
+					"url.template": "[REDACTED]",
+				},
+			}),
+		).toMatchObject({ route: "api.x.com", isPathRedacted: true })
+	})
+
+	it("says a server span's path is redacted even when it sends a url.template, which only client routes read", () => {
+		expect(
+			getHttpInfo({
+				spanName: "GET",
+				spanKind: "Server",
+				spanAttributes: {
+					"http.request.method": "GET",
+					"url.path": "/[REDACTED]",
+					"url.template": "/orders/{id}",
+				},
+			}),
+		).toMatchObject({ isPathRedacted: true, route: "/" })
+		expect(
+			getHttpInfo({
+				spanName: "GET",
+				spanKind: "Server",
+				spanAttributes: {
+					"http.request.method": "GET",
+					"server.address": "api.example.com",
+					"url.path": "/[REDACTED]",
+				},
+			}),
+		).toMatchObject({ isPathRedacted: true, route: "api.example.com" })
+		// A client span with no host and a wholly hidden target reads as the root, query and all hidden.
+		expect(
+			getHttpInfo({
+				spanName: "GET",
+				spanKind: "Client",
+				spanAttributes: { "http.request.method": "GET", "http.target": "/[REDACTED]?q=1" },
+			}),
+		).toMatchObject({ isPathRedacted: true, route: "/" })
+		// With url.full, a server span takes the full-URL route, so its host still names it.
+		expect(
+			getHttpInfo({
+				spanName: "GET",
+				spanKind: "Server",
+				spanAttributes: {
+					"http.request.method": "GET",
+					"url.full": "https://api.example.com/[REDACTED]",
+				},
+			}),
+		).toMatchObject({ isPathRedacted: true, route: "api.example.com" })
 	})
 })

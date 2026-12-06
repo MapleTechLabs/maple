@@ -2,8 +2,13 @@ import { describe, expect, it } from "vitest"
 import {
 	capacityFraction,
 	deriveHostStatus,
+	formatBusyCores,
 	formatBytesOfAllocatable,
+	formatBytesUsedOfTotal,
 	formatCoresOfAllocatable,
+	formatCoresUsedOfLimit,
+	formatShareOfLimit,
+	podAbsolute,
 	formatUtilizationPercent,
 	severityLevel,
 } from "./format"
@@ -68,6 +73,34 @@ describe("node capacity", () => {
 	it("formats memory against allocatable", () => {
 		expect(formatBytesOfAllocatable(3 * 1024 ** 3, 16 * 1024 ** 3)).toBe("3.0 GB / 16.0 GB")
 		expect(formatBytesOfAllocatable(3 * 1024 ** 3, 0)).toBe("3.0 GB")
+	})
+})
+
+describe("figures beside the percents", () => {
+	it("give no figure for an absent core count or memory bytes", () => {
+		expect(formatBusyCores(0.94, 8)).toBe("7.52 / 8 cores")
+		expect(formatBusyCores(0.94, undefined)).toBeUndefined()
+		expect(formatBytesUsedOfTotal(9.9 * 1024 ** 3, 16 * 1024 ** 3)).toBe("9.9 GB / 16.0 GB")
+		expect(formatBytesUsedOfTotal(undefined, 16 * 1024 ** 3)).toBeUndefined()
+		expect(formatBytesUsedOfTotal(3 * 1024 ** 3, undefined)).toBe("3.0 GB")
+	})
+
+	// A pod name in two clusters: usage from one, the share and limit from the other. The figure follows the share.
+	it("read a share of a limit as that share of the limit, not as usage from other samples", () => {
+		const limit = 768 * 1024 ** 2
+		expect(formatShareOfLimit(0.5, limit, formatBytesUsedOfTotal, 36 * 1024 ** 2)).toBe("384 MB / 768 MB")
+		expect(formatShareOfLimit(0.25, 2, formatCoresUsedOfLimit, 0.9)).toBe("0.5 / 2 cores")
+		expect(formatShareOfLimit(0.5, 0, formatBytesUsedOfTotal, 36 * 1024 ** 2)).toBe("36.0 MB")
+		expect(formatShareOfLimit(0.5, undefined, formatCoresUsedOfLimit, 0)).toBeUndefined()
+	})
+
+	// A pod chart reads its divisor from the summary: none for usage, none for a divisor never derived.
+	it("give a pod chart the limit or request it divides by, and nothing it cannot", () => {
+		const summary = { cpuLimitCores: 2, memoryRequestBytes: 0 }
+		expect(podAbsolute("cpu_limit", summary)).toEqual({ unit: "cores", totals: { "*": 2 } })
+		expect(podAbsolute("memory_request", summary)).toBeUndefined()
+		expect(podAbsolute("cpu_usage", summary)).toBeUndefined()
+		expect(podAbsolute("cpu_limit", null)).toBeUndefined()
 	})
 })
 

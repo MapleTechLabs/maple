@@ -10,13 +10,17 @@ import {
 	fileDiffsDoc,
 	fileDiffsOutput,
 	pathsInDiffAnswer,
+	perRun,
 	renderChangedFiles,
 	renderFileDiffs,
 	renderPullRequestContext,
 	reviewablePathsInListing,
 } from "./pull-request"
-import { Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Schema, Array as Arr, String as Str } from "effect"
 import { PrChangedFilesOutput, PrFileDiffOutput } from "@maple/domain/mcp-outputs"
+import type { TenantContext } from "@maple/domain/http"
+import * as Policy from "@maple/domain/policy"
+import { OrgId, UserId } from "@maple/primitives"
 
 describe("annotatePatch", () => {
 	it("numbers additions and context on the new side and leaves deletions unnumbered", () => {
@@ -111,10 +115,14 @@ describe("classifyChangedFile", () => {
 		assert.equal(classifyChangedFile("ios/Localizable.xcstrings"), "source")
 	})
 
-	it("keeps developer tooling out of the review", () => {
+	it("classifies developer tooling as its own kind", () => {
 		assert.equal(classifyChangedFile("apps/ai/scripts/pr-review-local.ts"), "tooling")
 		assert.equal(classifyChangedFile("scripts/oxlint-plugins/maple.mjs"), "tooling")
 		assert.equal(classifyChangedFile("apps/web/vite.config.ts"), "tooling")
+		assert.equal(classifyChangedFile("tools/release.ts"), "tooling")
+		assert.equal(classifyChangedFile("apps/landing/tools/build-og.ts"), "tooling")
+		// An agent's tool handlers run in production.
+		assert.equal(classifyChangedFile("apps/ai/src/mcp/tools/pull-request.ts"), "source")
 		assert.equal(classifyChangedFile("apps/ai/src/chat/prompts.ts"), "source")
 	})
 
@@ -307,5 +315,47 @@ describe("the typed outputs", () => {
 		const next = rendered.next?.[0]
 		assert.equal(next?.tool, "pr_file_diff")
 		assert.deepEqual(next?.args, { repository: "octo/shop", number: 7, paths: ["c.ts", "d.ts"] })
+	})
+})
+
+const tenantOfRun = (): TenantContext => ({
+	orgId: Schema.decodeSync(OrgId)("org_test"),
+	userId: Schema.decodeSync(UserId)("user_test"),
+	roles: [],
+	permissions: Policy.grantsOf([]),
+	authMode: "self_hosted",
+})
+
+describe("perRun", () => {
+	const counted = (reads: { count: number }, fail = false) =>
+		Effect.suspend(() => {
+			reads.count += 1
+			return fail ? Effect.fail("upstream") : Effect.succeed(reads.count)
+		})
+
+	it("reads once per run and key, and again for another run", async () => {
+		const read = perRun<number, string>()
+		const reads = { count: 0 }
+		const run = tenantOfRun()
+		const answers = await Effect.runPromise(
+			Effect.all([
+				read(run, "o/r#1", counted(reads)),
+				read(run, "o/r#1", counted(reads)),
+				read(run, "o/r#2", counted(reads)),
+				read(tenantOfRun(), "o/r#1", counted(reads)),
+			]),
+		)
+		assert.deepStrictEqual(answers, [1, 1, 2, 3])
+		assert.equal(reads.count, 3)
+	})
+
+	it("does not keep a failed read", async () => {
+		const read = perRun<number, string>()
+		const reads = { count: 0 }
+		const run = tenantOfRun()
+		const first = await Effect.runPromise(Effect.flip(read(run, "k", counted(reads, true))))
+		const second = await Effect.runPromise(read(run, "k", counted(reads)))
+		assert.equal(first, "upstream")
+		assert.equal(second, 2)
 	})
 })

@@ -1721,6 +1721,59 @@ export const userActivityDaily = defineDatasource("user_activity_daily", {
 	}),
 })
 
+/** Where a `user_active_days` row's activity came from. */
+export const USER_ACTIVE_DAYS_ORIGINS = {
+	/** Spans and logs carrying `user.id`, by way of `user_activity_daily`. */
+	telemetry: "telemetry",
+	/** `product_events` rows with a `UserId`. These name a service and no namespace. */
+	events: "events",
+} as const
+
+/** The longest a `user_active_days` month is kept: a year of history, and the month it began in. */
+export const USER_ACTIVE_DAYS_TTL_DAYS = 400
+
+/**
+ * How many buckets `user_active_days` spreads users over, by a hash of the user id. A read of an
+ * org too large to count whole takes the first few: a fixed share of its users, every one with
+ * all of its days.
+ */
+export const USER_ACTIVE_DAYS_BUCKETS = 1024
+
+/**
+ * The UTC days each end user was active on, one row per user, month, service and origin: bit `n`
+ * of `Days` is the month's day `n + 1`. A year of a user's days is a dozen integers, where
+ * `user_activity_daily` and `product_events` hold a row per day and per event. Read by the Users
+ * page's Analytics tab (`user-analytics.ts`), which asks who was active on which days and nothing else.
+ *
+ * `Bucket` sits in the key before the user, so a read of `Bucket < k` seeks a fixed share of an
+ * org's users instead of reading them all: one org sends 40 million users a month.
+ */
+export const userActiveDays = defineDatasource("user_active_days", {
+	tenantColumn: "OrgId",
+	description:
+		"The UTC days each end user was active on, per month, service, service.namespace and origin ('telemetry' = spans and logs, 'events' = product events): bit n of Days is day n + 1 of Month. Bucket is a hash of the user id in 0..1023, for reading a fixed share of users. Populated by materialized views from user_activity_daily and product_events; keeps 400 days.",
+	jsonPaths: false,
+	schema: {
+		OrgId: t.string().lowCardinality().brand(OrgId),
+		Origin: t.string().lowCardinality(),
+		/** Empty on `events` rows: an event names a service and no namespace. */
+		ServiceNamespace: t.string().lowCardinality(),
+		/** Empty on events sent straight from a browser. */
+		ServiceName: t.string().lowCardinality(),
+		/** The month's first UTC day. */
+		Month: utcDateTime(),
+		/** `cityHash64(UserId) % USER_ACTIVE_DAYS_BUCKETS`. */
+		Bucket: t.uint16(),
+		UserId: t.string(),
+		Days: t.simpleAggregateFunction("groupBitOr", t.uint32()),
+	},
+	engine: engine.aggregatingMergeTree({
+		partitionKey: "toYYYYMM(Month)",
+		sortingKey: ["OrgId", "Month", "Origin", "ServiceNamespace", "ServiceName", "Bucket", "UserId"],
+		ttl: `toDate(Month) + INTERVAL ${USER_ACTIVE_DAYS_TTL_DAYS} DAY`,
+	}),
+})
+
 /** `service.name` of the CI traces the GitHub App's workflow webhooks become. */
 export const CI_SERVICE_NAME = "github-actions"
 
@@ -2169,6 +2222,51 @@ export const awsMetricsHourly = defineDatasource("aws_metrics_hourly", {
 })
 
 export type AwsMetricsHourlyRow = InferRow<typeof awsMetricsHourly>
+
+/**
+ * The infra pages' metrics (`INFRA_ROLLUP_METRICS`) per series, hour and retention period, keeping only the
+ * keys those pages read, so a host's per-core CPU points fold into one row. Bound: raw series x hours.
+ */
+export const infraMetricsHourly = defineDatasource("infra_metrics_hourly", {
+	tenantColumn: "OrgId",
+	description:
+		"Hourly per infra metric series (metric, table, kept resource and point attributes): sum, count, max, min, positive-only stats, first and last seen, earliest, latest and peak-time states of the host, Kubernetes and container metrics. Populated by materialized views from metrics_sum and metrics_gauge.",
+	jsonPaths: false,
+	schema: {
+		OrgId: t.string().lowCardinality().brand(OrgId),
+		// `sum` or `gauge`: the raw table the series came from.
+		MetricType: t.string().lowCardinality(),
+		MetricName: t.string().lowCardinality(),
+		Hour: utcDateTime(),
+		// `ResourceAttributes` and `Attributes` filtered to `INFRA_ROLLUP_RESOURCE_KEYS` / `_POINT_KEYS`.
+		Resource: t.map(t.string().lowCardinality(), t.string()),
+		Point: t.map(t.string().lowCardinality(), t.string()),
+		Total: t.simpleAggregateFunction("sum", t.float64()),
+		Samples: t.simpleAggregateFunction("sum", t.uint64()),
+		Peak: t.simpleAggregateFunction("max", t.float64()),
+		Floor: t.simpleAggregateFunction("min", t.float64()),
+		PositiveTotal: t.simpleAggregateFunction("sum", t.float64()),
+		PositiveSamples: t.simpleAggregateFunction("sum", t.uint64()),
+		// The smallest positive point; inf when the hour had none.
+		PositiveFloor: t.simpleAggregateFunction("min", t.float64()),
+		FirstSeen: t.simpleAggregateFunction("min", utcDateTime64(9)),
+		LastSeen: t.simpleAggregateFunction("max", utcDateTime64(9)),
+		// argMin / argMax of Value by TimeUnix (the value type rides in the function name, see LastValue).
+		Earliest: t.aggregateFunction("argMin, Float64", t.dateTime64(9)),
+		Latest: t.aggregateFunction("argMax, Float64", t.dateTime64(9)),
+		// When the series first reached its peak: argMax(TimeUnix, Value * 2^32 - toUnixTimestamp(TimeUnix)).
+		PeakAt: t.aggregateFunction("argMax, DateTime64(9)", t.float64()),
+		// The raw points' period, so an hour of a short-period source expires with its points.
+		RetentionDays: t.uint16().default(DEFAULT_RETENTION_DAYS.metrics),
+	},
+	...RETENTION_REPARTITION_FORWARD,
+	engine: engine.aggregatingMergeTree({
+		...rowRetentionStorage("Hour"),
+		sortingKey: ["OrgId", "MetricName", "Hour", "MetricType", "Resource", "Point", "RetentionDays"],
+	}),
+})
+
+export type InfraMetricsHourlyRow = InferRow<typeof infraMetricsHourly>
 
 /**
  * Pre-aggregated attribute keys with hourly usage counts.

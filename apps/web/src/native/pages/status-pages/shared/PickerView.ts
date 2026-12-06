@@ -10,12 +10,17 @@ import { Icon } from "@maple/views/kit/Icon"
 import { IconButton } from "@maple/views/kit/IconButton"
 import { Input } from "@maple/views/kit/Input"
 import { Label } from "@maple/views/kit/Label"
-import { NativeSelect, nativeOption } from "@maple/views/kit/NativeSelect"
+import { SelectControl, selectOption } from "@maple/views/kit/SelectControl"
 import { DividedList } from "@maple/views/kit/Rule"
+import { StatusDot } from "@maple/views/kit/StatusDot"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
-import { COMPONENT_STATUS_LABEL, COMPONENT_STATUS_OPTIONS } from "../../../model/status-pages/shared/derive"
+import {
+	COMPONENT_STATUS_LABEL,
+	COMPONENT_STATUS_OPTIONS,
+	COMPONENT_STATUS_TONE,
+} from "../../../model/status-pages/shared/derive"
 import { checkedRows, monitorTarget, type Picker, PickerMessage, type PickerRow, rowIssue } from "./picker"
 
 // The checklist view (Effect UI), as `page/status-pages/shared/picker-view` draws it: checked rows
@@ -115,21 +120,26 @@ const EditFields = <M>(h: Html.H<M>, options: PickerViewOptions<M>, row: PickerR
 }
 
 const StatusSelect = <M>(h: Html.H<M>, options: PickerViewOptions<M>, row: PickerRow, label: string) =>
-	NativeSelect(
-		h,
-		{
-			defaultValue: row.manualStatus,
-			size: "sm",
-			className: "w-36 shrink-0",
-			isDisabled: options.isDisabled,
-		},
-		Arr.map(COMPONENT_STATUS_OPTIONS, (status) => nativeOption(status, COMPONENT_STATUS_LABEL[status])),
-	)
-		.key(`${row.key}-${row.manualStatus}`)
-		.attr("aria-label", `Status of ${label}`)
-		.on("change", ({ value }) =>
-			options.toMessage(PickerMessage.PickedRowStatus({ key: row.key, value })),
-		)
+	SelectControl(h, {
+		id: rowId(options.idPrefix, row, "status"),
+		value: row.manualStatus,
+		size: "sm",
+		className: "w-36 shrink-0",
+		isDisabled: options.isDisabled,
+		ariaLabel: `Status of ${label}`,
+		entries: Arr.map(COMPONENT_STATUS_OPTIONS, (status) =>
+			selectOption(status, COMPONENT_STATUS_LABEL[status]),
+		),
+		optionIcon: (value) =>
+			Option.match(
+				Arr.findFirst(COMPONENT_STATUS_OPTIONS, (status) => status === value),
+				{
+					onNone: () => undefined,
+					onSome: (status) => StatusDot(h, { tone: COMPONENT_STATUS_TONE[status] }),
+				},
+			),
+		onChange: (value) => options.toMessage(PickerMessage.PickedRowStatus({ key: row.key, value })),
+	})
 
 const MonitorRow = <M>(
 	h: Html.H<M>,

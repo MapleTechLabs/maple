@@ -18,7 +18,6 @@ export const SettingsTabProps = Schema.Struct({
 	/** The page clock, for the expiry hint and the retention sentences. */
 	nowMs: Schema.Number,
 	timeZone: Schema.String,
-	hasProfiling: Schema.Boolean,
 	/** The page's write in flight: Pause and Resume spin on it. */
 	busy: BusyAction,
 })
@@ -36,10 +35,10 @@ export const SettingsTabModel = Schema.Struct({
 export type SettingsTabModel = typeof SettingsTabModel.Type
 
 /** The form built from `source`, as the Foldkit page's `settingsOf`. */
-export const formOf = (source: V2Source, hasProfiling: boolean) => ({
+export const formOf = (source: V2Source) => ({
 	name: source.name,
 	description: source.description ?? "",
-	rules: Rules.init(source, hasProfiling),
+	rules: Rules.init(source),
 	isSaving: false,
 })
 

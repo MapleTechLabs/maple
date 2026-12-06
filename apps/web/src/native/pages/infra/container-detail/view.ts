@@ -14,7 +14,7 @@ import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { HStack } from "@maple/views/kit/Stack"
 import { formatSeconds } from "@maple/views/lib/infra-chart-units"
 import { AsyncResult } from "effect/reactivity"
-import { severityLevel } from "../kit/format"
+import { absoluteOf, formatBytesUsedOfTotal, severityLevel } from "../kit/format"
 import { canWidenTimeRange } from "../../../model/kit/time-controls"
 import { AppRoute, hrefOf } from "../../../../route"
 import { K8sChart, type SeriesRead } from "../../../kit/InfraCharts"
@@ -77,6 +77,7 @@ const Stats = (h: H, summary: Summary) =>
 			eyebrow: "Memory vs limit",
 			value: formatPercent(summary.memoryPct),
 			tone: severityLevel(summary.memoryPct),
+			subline: formatBytesUsedOfTotal(summary.memoryBytesAvg, summary.memoryLimitBytes),
 			compact: true,
 		}),
 		StatRailItem(h, { eyebrow: "Memory", value: formatBytes(summary.memoryBytesAvg), compact: true }),
@@ -125,6 +126,8 @@ export const SummaryArea = (h: H, summary: SummaryRead, search: Search) => {
 
 export type MetricAreaInputs = Readonly<{
 	metric: ContainerMetric
+	/** The container's summary, for the memory limit its percent chart divides by. */
+	summary: Summary | null
 	series: SeriesRead
 	chart: Chart.Model
 	theme: ThemeColors | null
@@ -149,6 +152,11 @@ export const MetricArea = (h: H, inputs: MetricAreaInputs) => {
 			series: inputs.series,
 			chartId: `container-${metric}`,
 			seriesLabel: METRIC_LABELS.get(metric) ?? metric,
+			// Memory only: docker's CPU percent is not a share of a core count on every runtime.
+			absolute:
+				metric === "memory_percent"
+					? absoluteOf("bytes", inputs.summary?.memoryLimitBytes)
+					: undefined,
 			showThreshold: metric === "cpu" || metric === "memory_percent",
 			theme: inputs.theme,
 			runtime: inputs.runtime,

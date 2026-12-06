@@ -39,6 +39,7 @@ import * as sourceUsageQueries from "../ch/queries/source-usage"
 import * as logQueries from "../ch/queries/logs"
 import * as mcpQueries from "../ch/queries/mcp"
 import * as userQueries from "../ch/queries/users"
+import * as userAnalyticsQueries from "../ch/queries/user-analytics"
 import * as metricQueries from "../ch/queries/metrics"
 import * as serviceInfraQueries from "../ch/queries/service-infra"
 import * as serviceMapRollupQueries from "../ch/queries/service-map-rollup"
@@ -328,6 +329,7 @@ const QUERY_MODULES: Record<string, Record<string, unknown>> = {
 	"product-events-explore": productEventExploreQueries,
 	traces: traceQueries,
 	users: userQueries,
+	"user-analytics": userAnalyticsQueries,
 } satisfies Record<string, Record<string, unknown>>
 
 /**

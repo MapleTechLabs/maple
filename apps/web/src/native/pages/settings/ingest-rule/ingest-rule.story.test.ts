@@ -76,15 +76,15 @@ describe("ingest rule editor", () => {
 			run(
 				Effect.gen(function* () {
 					const before = yield* given(fresh("drop-debug-logs"))
-					before.expect(combobox("Condition 1 operator")).toHaveValue("lt")
+					before.expect(combobox("Condition 1 operator")).toHaveText("is below")
 					const s = yield* story(fresh("drop-debug-logs"))
 					const counted = queryArgs(s, "estimate")
 					edit(s, Msg.ChangedConditionField({ id: 1, field: "body" }))
 					// The edit asks for a fresh 24 hour count.
 					expect(queryArgs(s, "estimate")).not.toEqual(counted)
 					const v = yield* given({ ...fresh("drop-debug-logs"), model: s.model })
-					v.expect(combobox("Condition 1 field")).toHaveValue("body")
-					v.expect(combobox("Condition 1 operator")).toHaveValue("eq")
+					v.expect(combobox("Condition 1 field")).toHaveText("body")
+					v.expect(combobox("Condition 1 operator")).toHaveText("is")
 				}),
 			),
 		).resolves.toBeUndefined()
@@ -171,7 +171,7 @@ describe("ingest rule editor", () => {
 					edit(s, Msg.PickedAction({ actionType: "parse" }))
 					expect(s.model.draft?.signals).toEqual(["logs"])
 					const v = yield* given({ ...fresh("redact-pii"), model: s.model })
-					v.expect(combobox("Step 1 kind")).toHaveValue("json")
+					v.expect(combobox("Step 1 kind")).toHaveText("JSON")
 					v.expect(button("Move step 1 up")).toHaveAttribute("disabled", "")
 					v.expect(text("Ready to save")).toExist()
 				}),

@@ -104,7 +104,7 @@ const report = (title: string, rows: ReadonlyArray<{ pattern: string; count: num
 
 if (grew.length > 0 && !process.argv.includes("--allow-increase")) {
 	report(
-		"These class strings now repeat in more page files. Use the kit instead of copying them (see apps/web/CLAUDE.md):\n",
+		"These class strings now repeat in more page files. Call the kit component instead; if none fits, add one to packages/views/src/kit (or apps/web/src/native/kit for a page-level piece) and move every copy onto it (packages/views/src/ui/INDEX.md lists the kit):\n",
 		grew,
 	)
 	process.exit(1)

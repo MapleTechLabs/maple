@@ -11,13 +11,7 @@ import { AppRoute } from "../route"
 import { nativeShellLab } from "./native-shell-lab"
 
 /** The page on `answers` at `nowMs`, its route `search`, in the lab's shell. */
-export const serviceLabPage = (
-	serviceName: string,
-	search: Search,
-	answers: DetailAnswers,
-	nowMs: number,
-	hasProfiling = false,
-) =>
+export const serviceLabPage = (serviceName: string, search: Search, answers: DetailAnswers, nowMs: number) =>
 	defineNativePage(
 		"ServiceDetail",
 		ServiceDetailPageNoDeps.pipe(Component.provide(serviceDetailIslandLayers(answers, nowMs))),
@@ -27,7 +21,6 @@ export const serviceLabPage = (
 				serviceName,
 				search,
 				...envelope,
-				context: { ...envelope.context, hasProfiling },
 			}),
 		},
 	)

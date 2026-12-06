@@ -29,7 +29,6 @@ export const NativePageContext = Schema.Struct({
 	timeZone: Schema.String,
 	infra: Schema.NullOr(NativeInfraSurfaces),
 	audience: NavAudience,
-	hasProfiling: Schema.Boolean,
 	hasLlmEvals: Schema.Boolean,
 	/** The org is in the `securityPosture` rollout (All findings, Compliance, repository scans). */
 	hasSecurityPosture: Schema.Boolean,
@@ -89,7 +88,6 @@ export const toNativeContext = (context: PageContext): NativePageContext => ({
 					remembered: context.infra.remembered ?? null,
 				},
 	audience: context.audience ?? "operator",
-	hasProfiling: context.hasProfiling ?? false,
 	hasLlmEvals: context.hasLlmEvals ?? false,
 	hasSecurityPosture: context.hasSecurityPosture ?? false,
 	hasAlertFlows: context.hasAlertFlows ?? false,
@@ -113,7 +111,6 @@ export const fixtureNativeContext = (fields: {
 	timeZone: fields.timeZone,
 	infra: null,
 	audience: "operator",
-	hasProfiling: false,
 	hasLlmEvals: false,
 	hasSecurityPosture: fields.hasSecurityPosture ?? false,
 	hasAlertFlows: fields.hasAlertFlows ?? false,

@@ -125,6 +125,134 @@ describe("OnCallSchedulesService", () => {
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 
+	it.effect("ends a long override where a newer one cuts it, even weeks past the instant", () => {
+		const testDb = createTestDb(createdDbs)
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(at("2026-11-10T00:00:00Z"))
+			const schedules = yield* OnCallSchedulesService
+			const schedule = yield* schedules.create(ORG, ana, ADMIN, weekly)
+			// Ben covers 40 days; Chen, added later, takes two days 24 days in.
+			yield* schedules.createOverride(
+				ORG,
+				ana,
+				ADMIN,
+				schedule.id,
+				new OnCallOverrideCreateRequest({
+					userId: ben,
+					startsAt: at("2026-11-11T00:00:00Z"),
+					endsAt: at("2026-12-21T00:00:00Z"),
+				}),
+			)
+			yield* TestClock.adjust("1 second")
+			yield* schedules.createOverride(
+				ORG,
+				ana,
+				ADMIN,
+				schedule.id,
+				new OnCallOverrideCreateRequest({
+					userId: chen,
+					startsAt: at("2026-12-05T00:00:00Z"),
+					endsAt: at("2026-12-07T00:00:00Z"),
+				}),
+			)
+			const now = yield* schedules.onCallAt(ORG, schedule.id, at("2026-11-15T12:00:00Z"))
+			assert.strictEqual(now.shift?.userId, ben)
+			assert.strictEqual(now.shift?.startsAt, "2026-11-11T00:00:00.000Z")
+			assert.strictEqual(now.shift?.endsAt, "2026-12-05T00:00:00.000Z")
+
+			// The schedule page's "on call now" reads the same bounds.
+			yield* TestClock.setTime(at("2026-11-15T12:00:00Z"))
+			const read = yield* schedules.get(ORG, schedule.id)
+			assert.strictEqual(read.onCallNow?.userId, ben)
+			assert.strictEqual(read.onCallNow?.endsAt, "2026-12-05T00:00:00.000Z")
+		}).pipe(Effect.provide(makeLayer(testDb)))
+	})
+
+	it.effect("finds the override in force behind a thousand expired ones", () => {
+		const testDb = createTestDb(createdDbs)
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(at("2026-11-10T00:00:00Z"))
+			const schedules = yield* OnCallSchedulesService
+			const schedule = yield* schedules.create(ORG, ana, ADMIN, weekly)
+			yield* schedules.createOverride(
+				ORG,
+				ana,
+				ADMIN,
+				schedule.id,
+				new OnCallOverrideCreateRequest({
+					userId: ben,
+					startsAt: at("2026-11-11T00:00:00Z"),
+					endsAt: at("2026-12-21T00:00:00Z"),
+				}),
+			)
+			yield* TestClock.adjust("1 second")
+			yield* schedules.createOverride(
+				ORG,
+				ana,
+				ADMIN,
+				schedule.id,
+				new OnCallOverrideCreateRequest({
+					userId: chen,
+					startsAt: at("2026-12-05T00:00:00Z"),
+					endsAt: at("2026-12-07T00:00:00Z"),
+				}),
+			)
+			// Short covers that ended before Ben's began, enough to fill any capped read sorted by start.
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					`INSERT INTO oncall_overrides (id, org_id, schedule_id, user_id, starts_at, ends_at, created_by, created_at)
+					 SELECT gen_random_uuid()::text, $1, $2, 'user_chen',
+					        '2026-11-01T00:00:00Z'::timestamptz + n * interval '10 minutes',
+					        '2026-11-01T00:05:00Z'::timestamptz + n * interval '10 minutes', 'seed', now()
+					 FROM generate_series(1, 1200) AS n`,
+					[ORG, schedule.id],
+				),
+			)
+			const held = yield* schedules.onCallAt(ORG, schedule.id, at("2026-11-15T12:00:00Z"))
+			assert.strictEqual(held.shift?.userId, ben)
+			assert.strictEqual(held.shift?.endsAt, "2026-12-05T00:00:00.000Z")
+			yield* TestClock.setTime(at("2026-11-15T12:00:00Z"))
+			const read = yield* schedules.get(ORG, schedule.id)
+			assert.strictEqual(read.onCallNow?.userId, ben)
+			assert.strictEqual(read.onCallNow?.endsAt, "2026-12-05T00:00:00.000Z")
+		}).pipe(Effect.provide(makeLayer(testDb)))
+	})
+
+	it.effect("finds the newer override that cuts a short one behind a thousand expired ones", () => {
+		const testDb = createTestDb(createdDbs)
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(at("2026-11-10T00:00:00Z"))
+			const schedules = yield* OnCallSchedulesService
+			const schedule = yield* schedules.create(ORG, ana, ADMIN, weekly)
+			const cover = (userId: typeof ben, startsAt: string, endsAt: string) =>
+				schedules.createOverride(
+					ORG,
+					ana,
+					ADMIN,
+					schedule.id,
+					new OnCallOverrideCreateRequest({ userId, startsAt: at(startsAt), endsAt: at(endsAt) }),
+				)
+			yield* cover(ben, "2026-11-11T00:00:00Z", "2026-11-21T00:00:00Z")
+			yield* TestClock.adjust("1 second")
+			yield* cover(chen, "2026-11-18T00:00:00Z", "2026-11-19T00:00:00Z")
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					`INSERT INTO oncall_overrides (id, org_id, schedule_id, user_id, starts_at, ends_at, created_by, created_at)
+					 SELECT gen_random_uuid()::text, $1, $2, 'user_ana',
+					        '2026-11-01T00:00:00Z'::timestamptz + n * interval '10 minutes',
+					        '2026-11-01T00:05:00Z'::timestamptz + n * interval '10 minutes', 'seed', now()
+					 FROM generate_series(1, 1200) AS n`,
+					[ORG, schedule.id],
+				),
+			)
+			const held = yield* schedules.onCallAt(ORG, schedule.id, at("2026-11-15T12:00:00Z"))
+			assert.strictEqual(held.shift?.userId, ben)
+			assert.strictEqual(held.shift?.endsAt, "2026-11-18T00:00:00.000Z")
+		}).pipe(Effect.provide(makeLayer(testDb)))
+	})
+
 	it.effect("reports the next two weeks' coverage gaps, earliest first", () => {
 		const testDb = createTestDb(createdDbs)
 		// Tuesday 2026-11-10 00:00 UTC.

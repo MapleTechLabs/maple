@@ -22,7 +22,7 @@ import { setTimeout as sleep } from "node:timers/promises"
 import { Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import * as Materializations from "../packages/domain/src/tinybird/materializations"
 
-type Grain = "raw" | "minute" | "hour" | "day"
+type Grain = "raw" | "minute" | "hour" | "day" | "month"
 
 interface Target {
 	readonly name: string
@@ -46,6 +46,7 @@ const hour = (name: string, extra?: string): Target => ({
 	...(extra !== undefined && { extra }),
 })
 const day = (name: string): Target => ({ name, timeColumn: "Day", grain: "day" })
+const month = (name: string, extra: string): Target => ({ name, timeColumn: "Month", grain: "month", extra })
 
 const TRACE_SCOPES = "AttributeScope IN ('span', 'resource')"
 
@@ -70,6 +71,8 @@ const TARGETS: ReadonlyArray<Target> = [
 	// Shared with logs: the purged hours lose their log counts too.
 	hour("user_activity_hourly"),
 	day("user_activity_daily"),
+	// A user's days are one bitmask per month: the purged months lose every span and log day.
+	month("user_active_days", "Origin = 'telemetry'"),
 	hour("attribute_keys_hourly", TRACE_SCOPES),
 	hour("attribute_values_hourly", TRACE_SCOPES),
 	raw("product_events", "Source = 'trace'"),
@@ -154,21 +157,33 @@ const checkCoverage = () => {
 	}
 }
 
-const floorTo = (date: Date, ms: number) => new Date(Math.floor(date.getTime() / ms) * ms)
-const ceilTo = (date: Date, ms: number) => new Date(Math.ceil(date.getTime() / ms) * ms)
+const GRAIN_MS = { raw: 1, minute: 60_000, hour: 3_600_000, day: 86_400_000 } satisfies Record<
+	Exclude<Grain, "month">,
+	number
+>
 
-const GRAIN_MS = { raw: 1, minute: 60_000, hour: 3_600_000, day: 86_400_000 } satisfies Record<Grain, number>
+const monthStart = (date: Date, months: number) =>
+	new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + months, 1))
+
+const floorTo = (date: Date, grain: Grain) =>
+	grain === "month"
+		? monthStart(date, 0)
+		: new Date(Math.floor(date.getTime() / GRAIN_MS[grain]) * GRAIN_MS[grain])
+const ceilTo = (date: Date, grain: Grain) => {
+	const floor = floorTo(date, grain)
+	if (floor.getTime() === date.getTime()) return date
+	return grain === "month" ? monthStart(date, 1) : new Date(floor.getTime() + GRAIN_MS[grain])
+}
 
 const chTime = (date: Date) =>
 	`toDateTime64('${Str.replace("Z", "")(Str.replace("T", " ")(date.toISOString()))}', 3, 'UTC')`
 
 const conditionFor = (target: Target, orgId: string, from: Date, to: Date) => {
-	const grain = GRAIN_MS[target.grain]
 	return Arr.join(
 		[
 			`OrgId = '${orgId}'`,
-			`${target.timeColumn} >= ${chTime(floorTo(from, grain))}`,
-			`${target.timeColumn} < ${chTime(ceilTo(to, grain))}`,
+			`${target.timeColumn} >= ${chTime(floorTo(from, target.grain))}`,
+			`${target.timeColumn} < ${chTime(ceilTo(to, target.grain))}`,
 			...(target.extra === undefined ? [] : [target.extra]),
 		],
 		" AND ",

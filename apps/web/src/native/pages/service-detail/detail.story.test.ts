@@ -34,12 +34,8 @@ const SHA = "f8f3f66ef8f3f66ef8f3f66ef8f3f66ef8f3f66e"
 
 type Results = Readonly<Record<string, unknown>>
 
-const props = (search: Search = {}, extra: Readonly<{ hasProfiling?: boolean; serviceName?: string }> = {}) =>
-	serviceDetailFixtureProps("org_acme", {
-		serviceName: extra.serviceName ?? "payment-svc",
-		search,
-		...(extra.hasProfiling === true && { hasProfiling: true }),
-	})
+const props = (search: Search = {}, extra: Readonly<{ serviceName?: string }> = {}) =>
+	serviceDetailFixtureProps("org_acme", { serviceName: extra.serviceName ?? "payment-svc", search })
 
 /** The names of the reads the page asks for now (a `queryMany` with keys counts). */
 const enabled = (s: {
@@ -1009,7 +1005,7 @@ describe("service detail, Profiles tab", () => {
 			},
 		],
 	}
-	const IN_ROLLOUT = { hasProfiling: true, serviceName: "checkout-api" }
+	const CHECKOUT = { serviceName: "checkout-api" }
 
 	it("another environment names another profile, which opens whole; the same read keeps the view", () => {
 		const key = (search: Search) => profileInput("checkout-api", search, WINDOW)
@@ -1019,28 +1015,12 @@ describe("service detail, Profiles tab", () => {
 		)
 	})
 
-	it("an org outside the rollout has no Profiles tab, and its URL reads as Overview", () =>
+	it("reads the service's profile for the window when the tab opens", () =>
 		ok(
 			Effect.gen(function* () {
-				const s = yield* drawn({ tab: "profiles" }, {}, { serviceName: "checkout-api" })
-				assert.notInclude(enabled(s), "profile")
-				assert.include(enabled(s), "operations")
-				s.expect(HtmlLocator.role("link", { name: "Profiles" })).toBeAbsent()
-				s.expect(
-					Locator.and(
-						HtmlLocator.role("link", { name: "Overview" }),
-						Locator.attr("aria-current", "page"),
-					),
-				).toExist()
-			}),
-		))
-
-	it("an org in the rollout reads the service's profile for the window when the tab opens", () =>
-		ok(
-			Effect.gen(function* () {
-				const overview = yield* story({}, {}, IN_ROLLOUT)
+				const overview = yield* story({}, {}, CHECKOUT)
 				assert.notInclude(enabled(overview), "profile")
-				const s = yield* drawn({ tab: "profiles" }, {}, IN_ROLLOUT)
+				const s = yield* drawn({ tab: "profiles" }, {}, CHECKOUT)
 				assert.include(enabled(s), "profile")
 				assert.notInclude(enabled(s), "operations")
 				s.expect(
@@ -1055,7 +1035,7 @@ describe("service detail, Profiles tab", () => {
 	it("shows a busy skeleton, and no chart, while the first read is out", () =>
 		ok(
 			Effect.gen(function* () {
-				const s = yield* drawn({ tab: "profiles" }, {}, IN_ROLLOUT)
+				const s = yield* drawn({ tab: "profiles" }, {}, CHECKOUT)
 				s.expect(
 					Locator.and(HtmlLocator.label("Loading the profile"), Locator.attr("aria-busy", "true")),
 				).toExist()
@@ -1074,19 +1054,19 @@ describe("service detail, Profiles tab", () => {
 					startTime: WINDOW.startTime,
 					endTime: WINDOW.endTime,
 				}
-				assert.deepStrictEqual(inputOf(yield* story({ tab: "profiles" }, {}, IN_ROLLOUT)), every)
+				assert.deepStrictEqual(inputOf(yield* story({ tab: "profiles" }, {}, CHECKOUT)), every)
 				assert.deepStrictEqual(
 					inputOf(
 						yield* story(
 							{ tab: "profiles", environments: ["production", "staging"] },
 							{},
-							IN_ROLLOUT,
+							CHECKOUT,
 						),
 					),
 					every,
 				)
 				assert.deepStrictEqual(
-					inputOf(yield* story({ tab: "profiles", environments: ["production"] }, {}, IN_ROLLOUT)),
+					inputOf(yield* story({ tab: "profiles", environments: ["production"] }, {}, CHECKOUT)),
 					{
 						...every,
 						deploymentEnv: "production",
@@ -1098,7 +1078,7 @@ describe("service detail, Profiles tab", () => {
 	it("a service without profiles is told how to turn profiling on", () =>
 		ok(
 			Effect.gen(function* () {
-				const s = yield* drawn({ tab: "profiles" }, { profile: null }, IN_ROLLOUT)
+				const s = yield* drawn({ tab: "profiles" }, { profile: null }, CHECKOUT)
 				s.expect(Locator.text("No profiles in this window")).toExist()
 				s.expect(Locator.text("profiling: true")).toExist()
 				// The snippet's copy button is the CodeBlock's own component, drawn in its file header.
@@ -1110,7 +1090,7 @@ describe("service detail, Profiles tab", () => {
 	it("a service with profiles shows the flame chart's totals and its top functions", () =>
 		ok(
 			Effect.gen(function* () {
-				const s = yield* drawn({ tab: "profiles" }, { profile: PROFILE }, IN_ROLLOUT)
+				const s = yield* drawn({ tab: "profiles" }, { profile: PROFILE }, CHECKOUT)
 				s.expect(HtmlLocator.role("heading", { name: "Profile: cpu" })).toExist()
 				s.expect(Locator.text("9.00s on CPU, 0.15 cores on average, 2 distinct stacks")).toExist()
 				s.expect(HtmlLocator.role("table", { name: "Top functions" })).toExist()
@@ -1123,7 +1103,7 @@ describe("service detail, Profiles tab", () => {
 	it("a failed read offers Try again, which asks for the profile again", () =>
 		ok(
 			Effect.gen(function* () {
-				const s = yield* drawn({ tab: "profiles" }, {}, IN_ROLLOUT)
+				const s = yield* drawn({ tab: "profiles" }, {}, CHECKOUT)
 				s.loadFailed("profile", toLoadFailure("boom"))
 				s.expect(Locator.text("Couldn't load the profile")).toExist()
 				s.click(HtmlLocator.role("button", { name: "Try again" })).expectExact(RetryServiceDetail)

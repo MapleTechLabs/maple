@@ -7,7 +7,6 @@ import { Column, columnClass } from "@maple/views/kit/Column"
 import { Skeleton, SkeletonLine } from "@maple/views/kit/Skeleton"
 import { HStack } from "@maple/views/kit/Stack"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
-import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr, Schema } from "effect"
 import { capacityFraction, formatBytesOfAllocatable, formatCoresOfAllocatable } from "../kit/format"
@@ -21,7 +20,7 @@ import {
 	ROW_LINK_CLASS,
 	SkeletonRows,
 } from "../../../kit/DataTable"
-import { HostStatusBadge, MetaLine, MeterRows } from "../../../kit/InfraRowParts"
+import { CaptionedMeter, HostStatusBadge, MetaLine } from "../../../kit/InfraRowParts"
 import { ListRelativeTime } from "../../../kit/RelativeTime"
 import type { NodeRow } from "../../../queries/kubernetes"
 
@@ -83,17 +82,6 @@ export const NodesTableLoading = <M>(h: Html.H<M>) =>
 		]),
 	)
 
-/** The meter answers "is this node full", the caption says of what. */
-const CapacityCell = <M>(h: Html.H<M>, fraction: number, caption: string) =>
-	h.div
-		.class("space-y-1")
-		.children(
-			MeterRows(h, [{ label: "usage", fraction }], { hideLabels: true }),
-			Typography(h, { size: "2xs", tone: "muted", numeric: true, truncate: true, as: "div" }).children(
-				caption,
-			),
-		)
-
 export type NodesTableInputs<M> = Readonly<{
 	sort: SortState
 	isWaiting: boolean
@@ -133,7 +121,7 @@ const NodeLink = <M>(h: Html.H<M>, node: NodeRow, inputs: NodesTableInputs<M>) =
 				MetaLine(h, [node.kubeletVersion && `kubelet ${node.kubeletVersion}`]),
 			),
 			Column(h, { width: "44", from: "md" }).children(
-				CapacityCell(
+				CaptionedMeter(
 					h,
 					capacityFraction(node.cpuUtilization, node.cpuAllocatable),
 					formatCoresOfAllocatable(node.cpuUsage, node.cpuAllocatable),
@@ -142,7 +130,7 @@ const NodeLink = <M>(h: Html.H<M>, node: NodeRow, inputs: NodesTableInputs<M>) =
 			h.div
 				.class("hidden w-44 lg:block")
 				.children(
-					CapacityCell(
+					CaptionedMeter(
 						h,
 						capacityFraction(node.memoryUtilization, node.memoryAllocatable),
 						formatBytesOfAllocatable(node.memoryUsage, node.memoryAllocatable),

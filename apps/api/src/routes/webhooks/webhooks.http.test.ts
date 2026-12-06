@@ -430,6 +430,49 @@ describe("ClerkWebhookRouter", () => {
 		}),
 	)
 
+	it.live("writes the org's signup_email_class from its creator's join and from no later one", () =>
+		Effect.gen(function* () {
+			const events = recordingProductEvents()
+			const configured = HttpRouter.toWebHandler(
+				makeRouterLayer(
+					ClerkWebhookRoute,
+					{ CLERK_WEBHOOK_SECRET: CLERK_SECRET },
+					events.layer,
+					recordingRevocation().layer,
+					recordingAudit().layer,
+				),
+				{ disableLogger: true },
+			)
+			const join = (userId: string, identifier: string) =>
+				Effect.gen(function* () {
+					const body = JSON.stringify({
+						type: "organizationMembership.created",
+						timestamp: 1_700_000_000_000,
+						data: {
+							organization: { id: "org_42", created_by: "user_founder" },
+							public_user_data: { user_id: userId, identifier },
+							role: "org:admin",
+						},
+					})
+					const headers = yield* signedHeaders(CLERK_SECRET, body, yield* Clock.currentTimeMillis)
+					return yield* post(configured.handler, "/webhooks/clerk", body, headers)
+				})
+			yield* Effect.gen(function* () {
+				assert.strictEqual((yield* join("user_founder", "founder@gmail.com")).status, 200)
+				assert.strictEqual((yield* join("user_hire", "hire@acme.io")).status, 200)
+				assert.deepStrictEqual(
+					Arr.map(events.tracked, (event) => [event.userId, event.groupId, event.groupSetOnce]),
+					[
+						["user_founder", "org_42", { signup_email_class: "personal" }],
+						["user_hire", "org_42", undefined],
+					],
+				)
+				// Only the class leaves the webhook, never the address it was read from.
+				assert.notInclude(JSON.stringify(events.tracked), "founder@")
+			}).pipe(Effect.ensuring(Effect.promise(() => configured.dispose())))
+		}),
+	)
+
 	it.live("sweeps a removal that arrives after a rejoin only as a demotion to the new role", () =>
 		Effect.gen(function* () {
 			const deliver = (
@@ -744,7 +787,11 @@ describe("ClerkWebhookRouter", () => {
 							name: "signup_completed",
 							userId: "user_2abc",
 							timestamp: 1_700_000_000_000,
-							attributes: { sign_up_source: "github", email_domain: "example.com" },
+							attributes: {
+								sign_up_source: "github",
+								email_domain: "example.com",
+								email_class: "personal",
+							},
 						},
 					])
 

@@ -62,6 +62,7 @@
 		"@cloudflare/workers-types": "catalog:alchemy",
 		"@effect/vitest": "catalog:effect",
 		"@electric-sql/pglite": "^0.6.1",
+		"@maple/oracle": "workspace:*",
 		"@types/node": "catalog:tooling",
 		"fast-check": "^4.11.0",
 		"typescript": "catalog:tooling",

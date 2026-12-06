@@ -41,7 +41,7 @@ const JobResponse = Schema.Struct({ status: Schema.String, error: Schema.optiona
 
 const PENDING = new Set(["waiting", "working"])
 
-/** The `peer.service` registry name for the hosted warehouse (maple-telemetry-conventions). */
+/** The `peer.service` registry name for the hosted warehouse, as `executeSql` names it. */
 const PEER_SERVICE = "tinybird"
 
 const refused = (message: string) => new WarehouseDeleteError({ message, cause: undefined })

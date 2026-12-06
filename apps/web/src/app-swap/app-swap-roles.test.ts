@@ -56,7 +56,6 @@ describe("a dashboard app's redirect under role checks", () => {
 						dataSources: false,
 						deployments: false,
 						llmEvals: false,
-						profiling: false,
 						securityAudit: false,
 						securityPosture: true,
 					},

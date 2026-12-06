@@ -68,6 +68,7 @@ import {
 	withReviewStatus,
 } from "./PrReviewService"
 import { FEEDBACK_EXAMPLE_PAGE } from "./feedback"
+import { followUpScope, ignoredPathsInKickoff } from "./findings"
 import { FindingEmbedder, type FindingEmbedderApi, PrReviewEmbeddingError } from "./FindingEmbedder"
 import {
 	PrReviewTelemetryService,
@@ -897,6 +898,35 @@ describe("PrReviewService.onPullRequestEvent", () => {
 		},
 	)
 
+	it.effect("never asks for the files the repository's .gitattributes marks generated", () => {
+		const testDb = createTestDb(trackedDbs)
+		const begun: Array<Begun> = []
+		return Effect.gen(function* () {
+			const repositoryId = yield* seed(true)
+			const repo = yield* VcsRepository
+			yield* repo.setPrReviewConfig(
+				orgId,
+				repositoryId,
+				new PrReviewRepositoryConfig({ ignorePaths: ["vendor/"] }),
+			)
+			const reviews = yield* PrReviewService
+			const started = yield* reviews.onPullRequestEvent(orgId, job({ authorAssociation: "MEMBER" }))
+			assert.equal(started.outcome, "started")
+			const kickoff = begun[0]?.text ?? ""
+			assert.deepStrictEqual(ignoredPathsInKickoff(kickoff), ["vendor/", "**/__parity__/**"])
+			// The maintainers' own settings are left as they set them.
+			const config = yield* repo.getEffectivePrReviewConfig(orgId, repositoryId)
+			assert.deepStrictEqual(config.ignorePaths, ["vendor/"])
+		}).pipe(
+			Effect.provide(
+				layerFor(testDb, {
+					begun,
+					sourceFiles: { ".gitattributes": "**/__parity__/** linguist-generated=true\n" },
+				}),
+			),
+		)
+	})
+
 	it.effect("runs a private repository with Maple tools turned off as a public one", () => {
 		const testDb = createTestDb(trackedDbs)
 		const begun: Array<Begun> = []
@@ -1321,6 +1351,27 @@ describe("PrReviewService.submitReview", () => {
 			assert.include(comments.at(-1)!, PR_REVIEW_FAILURE_COPY.answered_in_prose)
 			assert.notInclude(comments.at(-1)!, PR_REVIEW_FAILURE_COPY.ended_early)
 		}).pipe(Effect.provide(layerFor(testDb, { published, comments })))
+	})
+
+	it.effect("carries the files a stored review left unread into the next push's scope", () => {
+		const testDb = createTestDb(trackedDbs)
+		const begun: Array<Begun> = []
+		return Effect.gen(function* () {
+			yield* seed(true)
+			const reviews = yield* PrReviewService
+			const first = yield* reviews.onPullRequestEvent(orgId, job())
+			yield* reviews.submitReview(
+				orgId,
+				first.reviewId!,
+				new SubmitPrReviewRequest({
+					report: new PrReviewReport({ ...report([]), unreviewed: ["src/skipped.ts"] }),
+				}),
+			)
+			yield* TestClock.adjust("1 minute")
+			yield* reviews.onPullRequestEvent(orgId, job({ action: "synchronize", headSha: HEAD_2 }))
+			// The stored report's list, read back through the history query, joins what changed since.
+			assert.deepStrictEqual(followUpScope(begun.at(-1)!.text), ["b.ts", "c.ts", "src/skipped.ts"])
+		}).pipe(Effect.provide(layerFor(testDb, { begun })))
 	})
 
 	// A fix holds confidence at 8 until a pass re-reads every file, so the push that may fix a defect
@@ -3032,11 +3083,26 @@ describe("PrReviewService auto-approve", () => {
 		}),
 	)
 
+	it.effect(
+		"does not approve a file the base's .gitattributes marks generated, which the pass skipped",
+		() =>
+			Effect.gen(function* () {
+				const approval = yield* approvalFor(
+					new SubmitPrReviewRequest({ ...SENT_CLEAN, report: lowRisk() }),
+					{
+						prFiles: [changed("src/orders/label.ts"), changed("src/orders/client.ts")],
+						sourceFiles: { ".gitattributes": "src/orders/client.ts linguist-generated\n" },
+					},
+				)
+				assert.include(refusedBecause(approval), "some files are under ignored paths")
+			}),
+	)
+
 	it.effect("does not approve a file of a kind the review never reads", () =>
 		Effect.gen(function* () {
 			const approval = yield* approvalFor(
 				new SubmitPrReviewRequest({ ...SENT_CLEAN, report: lowRisk() }),
-				{ prFiles: [changed("src/orders/label.ts"), changed("tools/release.ts")] },
+				{ prFiles: [changed("src/orders/label.ts"), changed("src/orders/schema.gen.ts")] },
 			)
 			assert.include(refusedBecause(approval), "a kind the review does not read")
 		}),

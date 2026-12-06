@@ -30,6 +30,7 @@ import * as Datasources from "@maple/domain/tinybird/datasources"
 import { orgIdParam } from "../tables"
 import { containerRuntimeExpr, deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
 import { avgIfOrZero, facetAttrExpr, maxIfOrZero, type FacetOutput } from "./query-helpers"
+import { finiteOrZero } from "./format"
 import type { SortDirection } from "./infra"
 import { Array as Arr } from "effect"
 
@@ -113,10 +114,50 @@ export interface ListContainersOutput {
 	readonly uptimeSeconds: number
 	/** greatest(cpuPctPeak, memoryPctPeak). */
 	readonly saturation: number
+	/**
+	 * `container.memory.usage.total` peak and `.limit` (the host's memory when none is set), the pair
+	 * `container.memory.percent` divides; both 0 when the counters were not sent, the limit 0 when it
+	 * changed within the window.
+	 */
+	readonly memoryBytesPeak: number
+	readonly memoryLimitBytes: number
 }
 
+/**
+ * The memory byte counters, per (name, host), over the samples the list's filters select (an image
+ * filter keeps a reused name's old image out); docker_stats sends them as sums. The limit is given
+ * only while it held still, so the peak usage over it is the peak percent beside it; a container whose
+ * limit changed within the window gets 0, no figure, rather than a limit paired with another sample's
+ * usage.
+ */
+const containerMemoryBytesQuery = (opts: ListContainersOpts) =>
+	from(Datasources.metricsSum)
+		.select(($) => {
+			const isLimit = $.MetricName.eq("container.memory.usage.limit")
+			const limitMax = maxIfOrZero($.Value, isLimit)
+			return {
+				containerName: $.ResourceAttributes.get("container.name"),
+				hostName: $.ResourceAttributes.get("host.name"),
+				memoryBytesPeak: maxIfOrZero($.Value, $.MetricName.eq("container.memory.usage.total")),
+				memoryLimitBytes: CH.if_(
+					limitMax.eq(CH.ifNotFinite(CH.minIf($.Value, isLimit), 0)),
+					limitMax,
+					CH.lit(0),
+				),
+			}
+		})
+		.where(($) => [
+			...containerBaseConditions($, ["container.memory.usage.total", "container.memory.usage.limit"]),
+			...containerFilterConditions($, opts),
+		])
+		.groupBy("containerName", "hostName")
+
+type MetricColumns =
+	| ColumnAccessor<typeof Datasources.metricsGauge.columns>
+	| ColumnAccessor<typeof Datasources.metricsSum.columns>
+
 const containerBaseConditions = (
-	$: ColumnAccessor<typeof Datasources.metricsGauge.columns>,
+	$: MetricColumns,
 	metricNames: ReadonlyArray<string> = CONTAINER_METRIC_NAMES,
 ): Array<CH.Condition | undefined> => [
 	$.OrgId.eq(orgIdParam),
@@ -146,7 +187,7 @@ const CONTAINER_FACETS = [
 }>
 
 const containerFilterConditions = (
-	$: ColumnAccessor<typeof Datasources.metricsGauge.columns>,
+	$: MetricColumns,
 	opts: ListContainersOpts,
 ): Array<CH.Condition | undefined> => [
 	CH.when(opts.search, (v: string) =>
@@ -202,6 +243,9 @@ export function listContainersQuery(opts: ListContainersOpts = {}) {
 	// and scoping both operate on aggregates, and one code path beats saving a
 	// subquery ClickHouse flattens anyway.
 	return fromQuery(grouped, "containers")
+		.leftJoinQuery(containerMemoryBytesQuery(opts), "bytes", (c, bytes) =>
+			c.containerName.eq(bytes.containerName).and(c.hostName.eq(bytes.hostName)),
+		)
 		.select(($) => ({
 			containerName: $.containerName,
 			hostName: $.hostName,
@@ -219,6 +263,8 @@ export function listContainersQuery(opts: ListContainersOpts = {}) {
 			cpuLimitCores: $.cpuLimitCores,
 			uptimeSeconds: $.uptimeSeconds,
 			saturation: $.saturation,
+			memoryBytesPeak: finiteOrZero($.bytes.memoryBytesPeak),
+			memoryLimitBytes: finiteOrZero($.bytes.memoryLimitBytes),
 		}))
 		.where(($) => [opts.scope ? containerScopeCondition($, opts.scope) : undefined])
 		.orderBy(...(orderBy as Array<[never, SortDirection]>))
@@ -367,7 +413,14 @@ export function containerCountersSummaryQuery(opts: ContainerCountersSummaryOpts
 		.select(($) => ({
 			hostName: $.ResourceAttributes.get("host.name"),
 			memoryBytesAvg: avgIfOrZero($.Value, $.MetricName.eq("container.memory.usage.total")),
-			memoryLimitBytes: maxIfOrZero($.Value, $.MetricName.eq("container.memory.usage.limit")),
+			// Given only while it held still, so the average bytes over it are the average percent.
+			memoryLimitBytes: CH.if_(
+				maxIfOrZero($.Value, $.MetricName.eq("container.memory.usage.limit")).eq(
+					CH.ifNotFinite(CH.minIf($.Value, $.MetricName.eq("container.memory.usage.limit")), 0),
+				),
+				maxIfOrZero($.Value, $.MetricName.eq("container.memory.usage.limit")),
+				CH.lit(0),
+			),
 			restartsDelta: CH.ifNotFinite(
 				CH.maxIf($.Value, $.MetricName.eq("container.restarts")).sub(
 					CH.minIf($.Value, $.MetricName.eq("container.restarts")),

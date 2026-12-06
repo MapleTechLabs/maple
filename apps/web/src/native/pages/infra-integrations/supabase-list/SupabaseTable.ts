@@ -11,6 +11,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr } from "effect"
 import { collectingLabel, SATURATION } from "../../../model/infra-integrations/supabase/health"
+import { formatBytesOfAllocatable } from "../../infra/kit/format"
 import type { ProjectView } from "./derive"
 import { AppRoute, hrefOf } from "../../../../route"
 import { ColumnHead, DataTable, NUMERIC_CELL, ROW_LINK_CLASS, SkeletonRows } from "../../../kit/DataTable"
@@ -20,8 +21,8 @@ const COLUMNS: ReadonlyArray<{ label: string; width: string; align?: "right"; hi
 	{ label: "Project", width: "w-0 flex-1 min-w-40" },
 	{ label: "Status", width: "w-20" },
 	{ label: "CPU", width: "w-24", hidden: "hidden lg:flex" },
-	{ label: "Memory", width: "w-24", hidden: "hidden lg:flex" },
-	{ label: "Disk", width: "w-24", hidden: "hidden lg:flex" },
+	{ label: "Memory", width: "w-44", hidden: "hidden lg:flex" },
+	{ label: "Disk", width: "w-44", hidden: "hidden lg:flex" },
 	{ label: "Connections", width: "w-20", align: "right" },
 	{ label: "Req / min", width: "w-16", align: "right", hidden: "hidden md:flex" },
 	{ label: "Issues", width: "w-14", align: "right", hidden: "hidden md:flex" },
@@ -61,9 +62,9 @@ export const SupabaseTableLoading = <M>(h: Html.H<M>) =>
 const MUTED = typographyClass({ size: "2xs", tone: "muted", mono: true })
 const NUMBER = cn(NUMERIC_CELL, typographyClass({ tone: "soft" }))
 
-/** A utilisation bar and its percent; a project without metrics shows an empty track. */
-const UsageCell = <M>(h: Html.H<M>, label: string, fraction: number | null) =>
-	h.div.class("hidden w-24 items-center gap-2 lg:flex").children(
+/** A utilisation bar, its percent and, given a size, the bytes; a project without metrics shows an empty track. */
+const UsageCell = <M>(h: Html.H<M>, label: string, fraction: number | null, total = 0) =>
+	h.div.class(cn("hidden items-center gap-2 lg:flex", label === "CPU" ? "w-24" : "w-44")).children(
 		Meter(h, {
 			value: fraction ?? 0,
 			tone: fraction !== null && fraction >= SATURATION ? "warn" : "ok",
@@ -78,6 +79,11 @@ const UsageCell = <M>(h: Html.H<M>, label: string, fraction: number | null) =>
 				),
 			)
 			.children(fraction === null ? EMPTY_VALUE : formatPercent(fraction)),
+		fraction !== null &&
+			total > 0 &&
+			Typography(h, { size: "2xs", tone: "muted", numeric: true, truncate: true }).children(
+				formatBytesOfAllocatable(fraction * total, total),
+			),
 	)
 
 const ConnectionsCell = <M>(h: Html.H<M>, view: ProjectView) => {
@@ -141,8 +147,8 @@ const Row = <M>(h: Html.H<M>, view: ProjectView) => {
 			),
 			h.div.class("w-20").children(HealthPill(h, view.health)),
 			UsageCell(h, "CPU", metrics?.cpuAvg ?? null),
-			UsageCell(h, "Memory", metrics?.memoryAvg ?? null),
-			UsageCell(h, "Disk", metrics?.diskUsedMax ?? null),
+			UsageCell(h, "Memory", metrics?.memoryAvg ?? null, metrics?.memoryTotal),
+			UsageCell(h, "Disk", metrics?.diskUsedMax ?? null, metrics?.diskSize),
 			HStack(h, { align: "stretch", justify: "end", className: "w-20" }).children(
 				ConnectionsCell(h, view),
 			),

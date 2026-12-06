@@ -30,7 +30,7 @@ come from its options, and a look the options lack becomes a new variant in the 
 the kit call (`maple/no-handrolled-kit-look`). These rules read Effect UI views
 (`h.div.class(…)`, `.attrs({ class })`, `.on("click", …)`) through
 `scripts/oxlint-plugins/markup.mjs` and name the kit component (`Button`, `Typography`, `HStack`). A class string repeated across 3+ page files is counted in `scripts/ui-class-patterns.json` and may
-only shrink (`bun run ui:patterns:check` in CI). The workflow is in `apps/web/CLAUDE.md`.
+only shrink (`bun run ui:patterns:check` in CI).
 
 ## Page layout
 

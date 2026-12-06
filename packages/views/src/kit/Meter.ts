@@ -57,6 +57,7 @@ export const Meter = <M>(h: Html.H<M>, options: MeterOptions) => {
 						"aria-valuenow": String(options.value),
 						"aria-valuemin": "0",
 						"aria-valuemax": String(max),
+						"aria-valuetext": options.valueText,
 					}
 				: { "aria-hidden": "true" }),
 		})

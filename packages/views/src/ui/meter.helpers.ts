@@ -28,6 +28,11 @@ export interface MeterOptions {
 	readonly className?: string | undefined
 	/** Accessible name; the bar is decorative without one. */
 	readonly label?: string | undefined
+	/**
+	 * What the bar's length means, read in place of `value` of `max`: a bar scaled against its
+	 * longest neighbour would otherwise announce its share of that neighbour, not its own figure.
+	 */
+	readonly valueText?: string | undefined
 }
 
 export interface BarSegment {

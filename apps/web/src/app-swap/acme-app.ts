@@ -15,5 +15,5 @@ export const APP: DashboardApp = {
 		Str.startsWith("Security")(route._tag)
 			? Option.none()
 			: Option.some({ url: FINDINGS, isReplace: true }),
-	enabledFeatures: { securityPosture: true, profiling: true },
+	enabledFeatures: { securityPosture: true },
 }

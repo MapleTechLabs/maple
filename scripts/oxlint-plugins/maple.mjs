@@ -212,6 +212,46 @@ const noOrDieCompiledQuery = {
 	},
 }
 
+const CH_ROW_NUMBER_MESSAGE =
+	"A ClickHouse row field uses `CH.CHNumber`, not `Schema.Number`: UInt64 and Decimal values arrive quoted, and `Schema.Number` rejects them at decode time."
+
+const isSchemaNumber = (node) =>
+	node?.type === "MemberExpression" &&
+	!node.computed &&
+	node.object.type === "Identifier" &&
+	node.object.name === "Schema" &&
+	node.property.type === "Identifier" &&
+	node.property.name === "Number"
+
+const isSchemaStructCall = (node) =>
+	node?.type === "CallExpression" &&
+	node.callee.type === "MemberExpression" &&
+	!node.callee.computed &&
+	node.callee.object.type === "Identifier" &&
+	node.callee.object.name === "Schema" &&
+	node.callee.property.type === "Identifier" &&
+	node.callee.property.name === "Struct"
+
+// Shape-matched: a `Schema.Number` written directly as a field of a `Schema.Struct`. A decode
+// target (`Schema.decodeTo(Schema.Number, …)`) or a union member is a different job and passes.
+const chRowNumber = {
+	meta: {
+		type: "problem",
+		docs: { description: "Require `CH.CHNumber` for numeric ClickHouse row fields." },
+		messages: { chRowNumber: CH_ROW_NUMBER_MESSAGE },
+	},
+	create(context) {
+		return {
+			Property(node) {
+				if (!isSchemaNumber(node.value)) return
+				const object = node.parent
+				if (object?.type !== "ObjectExpression" || !isSchemaStructCall(object.parent)) return
+				context.report({ node: node.value, messageId: "chRowNumber" })
+			},
+		}
+	},
+}
+
 const NO_TRY_CATCH_MESSAGE =
 	"Do not use `try`/`catch`. A thrown exception is invisible to the type system, so it escapes the typed error channel, and one `catch` block flattens every failure into a single branch. Use the Effect primitive: `Effect.try`/`Effect.tryPromise` for a throwing call, `Schema.fromJsonString` for JSON, `Schema.decodeUnknown{Effect,Option,Sync}` for decoding, `Effect.catch`/`catchTag`/`catchDefect` to handle a failure, and `Effect.ensuring`/`Effect.addFinalizer` for a `finally`."
 
@@ -664,6 +704,7 @@ import { designRules } from "./design-rules.mjs"
 import { consistencyRules } from "./consistency-rules.mjs"
 import { eventRules } from "./event-rules.mjs"
 import { uiKitRules } from "./ui-kit-rules.mjs"
+import { conventionRules } from "./convention-rules.mjs"
 
 export default {
 	meta: { name: "maple" },
@@ -672,6 +713,8 @@ export default {
 		...uiKitRules,
 		...consistencyRules,
 		...eventRules,
+		...conventionRules,
+		"ch-row-number": chRowNumber,
 		"dialog-body-padding": dialogBodyPadding,
 		"mcp-tracer-anticipated-errors": mcpTracerAnticipatedErrors,
 		"no-date-parse": noDateParse,

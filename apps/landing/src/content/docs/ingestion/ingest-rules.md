@@ -67,7 +67,7 @@ A drop rule removes the records its conditions match.
 
 ## Redact rules
 
-A redact rule replaces values. Pick what to redact, where to look, and how to replace it.
+A redact rule replaces values. Pick what to redact, where to look, and how to replace it. To hide values in your app before they are sent, see [Redaction and privacy](/docs/ingestion/redaction).
 
 **What to redact** (at least one of):
 
@@ -92,7 +92,7 @@ Arrays and maps are searched all the way down. Detectors and patterns scan at mo
 | ---------- | --------------------------------------------------- | --------------------------------------------------- |
 | **Mask**   | The value becomes `[REDACTED]`.                     | The text becomes `[REDACTED:email]` (or the detector's name), or `[REDACTED]` for a pattern. |
 | **Hash**   | A text value becomes `hash:<hex16>`. Other types are masked. | The text becomes `hash:<hex16>`.             |
-| **Remove** | The attribute is removed.                           | Same as **Mask**.                                   |
+| **Remove** | The attribute is removed. When it is a top-level span or log attribute as sent (not a resource or event attribute, a key inside a map, or a key a parse rule wrote), the rule's key pattern that matched it is listed in `maple.redacted.keys` (lower-cased, such as `user.*`, never the removed key's own name), so the trace shows something was removed. | Same as **Mask**.                                   |
 
 A hash is a keyed hash with a salt unique to your organization, so the same value always gives the same hash and you can still group and count by it. Hashing is pseudonymization: values with few possibilities, such as phone numbers, can be guessed.
 
