@@ -54,6 +54,7 @@ describe("a dashboard app's redirect under role checks", () => {
 						aiAutoTriage: false,
 						alertFlows: false,
 						dataSources: false,
+						deployments: false,
 						llmEvals: false,
 						securityAudit: false,
 						securityPosture: true,

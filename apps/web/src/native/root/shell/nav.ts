@@ -261,6 +261,8 @@ export type NavFlags = Readonly<{
 	security: boolean
 	/** Multi-step alert flows: the Flows row under Alerts. */
 	alertFlows: boolean
+	/** The org is in the `deployments` rollout and the reader holds `deployments:read`. */
+	deployments?: boolean | undefined
 }>
 
 const analystNavGroups = (): ReadonlyArray<NavGroup> => [
@@ -317,7 +319,14 @@ const operatorNavGroups = (flags: NavFlags): ReadonlyArray<NavGroup> => [
 	{
 		id: "monitor",
 		label: "Monitor",
-		items: [servicesItem, infrastructureItem, costItem],
+		items: [
+			servicesItem,
+			infrastructureItem,
+			...(flags.deployments === true
+				? [{ title: "Deployments", href: "/deployments", icon: "RocketIcon", badge: "Beta" } as const]
+				: []),
+			costItem,
+		],
 	},
 	{
 		id: "analyze",
