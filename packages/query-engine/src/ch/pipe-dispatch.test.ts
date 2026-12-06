@@ -483,8 +483,8 @@ describe("pipe parameter validation and bounds", () => {
 				}
 				const nowMinute = Str.slice(0, 16)(fmt(nowMs))
 
-				// Start 26 hours ago with no end_time: must fail validation instead of silently truncating to 24h.
-				const oldStart = fmt(nowMs - 26 * 3_600_000)
+				// Start >90 days ago with no end_time: must fail validation instead of silently truncating.
+				const oldStart = fmt(nowMs - 91 * 24 * 3_600_000)
 				const staleError = yield* Effect.flip(
 					lowerPipeQuery("list_logs", {
 						org_id: asOrgId("test-org"),
@@ -495,7 +495,7 @@ describe("pipe parameter validation and bounds", () => {
 				expect(staleError.code).toBe("InvalidLiteral")
 				expect(staleError.message).toContain("start_time")
 
-				// Future start_time with no end_time: must fail validation.
+				// Far-future start_time (>60s skew) with no end_time: must fail validation.
 				const futureStart = fmt(nowMs + 3_600_000)
 				const futureError = yield* Effect.flip(
 					lowerPipeQuery("list_logs", {
@@ -507,14 +507,22 @@ describe("pipe parameter validation and bounds", () => {
 				expect(futureError.code).toBe("InvalidLiteral")
 				expect(futureError.message).toContain("start_time")
 
-				// Recent start (2 hours ago) with no end_time: preserves caller's exact start_time and ends at ~now.
-				const recentStart = fmt(nowMs - 2 * 3_600_000)
-				const recentSql = compilePipeQuery("list_logs", {
+				// Multi-day start within 90 days (e.g. 3 days ago) and slight forward clock skew (5s):
+				// both preserve caller's exact start_time and end at max(now, start_time).
+				const threeDaysAgo = fmt(nowMs - 3 * 24 * 3_600_000)
+				const threeDaySql = compilePipeQuery("list_logs", {
 					org_id: asOrgId("test-org"),
-					start_time: recentStart,
+					start_time: threeDaysAgo,
 				})!.sql
-				expect(recentSql).toContain(recentStart)
-				expect(recentSql).toContain(nowMinute)
+				expect(threeDaySql).toContain(threeDaysAgo)
+				expect(threeDaySql).toContain(nowMinute)
+
+				const skewedStart = fmt(nowMs + 5_000)
+				const skewedSql = compilePipeQuery("list_logs", {
+					org_id: asOrgId("test-org"),
+					start_time: skewedStart,
+				})!.sql
+				expect(skewedSql).toContain(skewedStart)
 			}),
 	)
 })

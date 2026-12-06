@@ -129,6 +129,8 @@ type PipeCompiled = Effect.Effect<PipeCompiledQuery, QueryBuilderError>
 const METRIC_TYPES: ReadonlySet<string> = new Set(["sum", "gauge", "histogram", "exponential_histogram"])
 
 const DEFAULT_PIPE_WINDOW_MS = 24 * 60 * 60 * 1000
+const MAX_START_ONLY_PIPE_WINDOW_MS = 90 * 24 * 60 * 60 * 1000
+const START_ONLY_CLOCK_SKEW_MS = 60 * 1000
 const MAX_PIPE_LIMIT = 10_000
 const MAX_PIPE_OFFSET = 100_000
 const MAX_PIPE_BUCKET_SECONDS = 86_400 * 30
@@ -171,7 +173,7 @@ const resolvePipeTimeWindow = (
 				}),
 			)
 		}
-		if (parsedStart > nowMs) {
+		if (parsedStart > nowMs + START_ONLY_CLOCK_SKEW_MS) {
 			return Effect.fail(
 				new QueryBuilderError({
 					code: "InvalidLiteral",
@@ -179,17 +181,17 @@ const resolvePipeTimeWindow = (
 				}),
 			)
 		}
-		if (nowMs - parsedStart > DEFAULT_PIPE_WINDOW_MS) {
+		if (nowMs - parsedStart > MAX_START_ONLY_PIPE_WINDOW_MS) {
 			return Effect.fail(
 				new QueryBuilderError({
 					code: "InvalidLiteral",
-					message: `pipe \`${pipe}\` param \`start_time\` without \`end_time\` exceeds the default 24-hour window; pass an explicit \`end_time\``,
+					message: `pipe \`${pipe}\` param \`start_time\` without \`end_time\` exceeds the maximum 90-day window; pass an explicit \`end_time\``,
 				}),
 			)
 		}
 		return Effect.succeed({
 			startTime: rawStartTime,
-			endTime: formatWarehouseDateTime(nowMs),
+			endTime: formatWarehouseDateTime(Math.max(nowMs, parsedStart)),
 		})
 	}
 	return Effect.succeed({
