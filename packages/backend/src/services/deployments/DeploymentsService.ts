@@ -3,10 +3,12 @@ import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { Deployments, type DeploymentRow } from "@maple/db/tables"
 import {
+	DEPLOYMENT_MAX_EDGES,
+	DEPLOYMENT_MAX_RESOURCES,
 	DEPLOYMENT_MAX_SNAPSHOT_BYTES,
 	type DeploymentDiff,
 	diffSnapshots,
-	snapshotBytes,
+	snapshotFitsCaps,
 } from "@maple/domain/deployments"
 import {
 	DeploymentInvalidError,
@@ -149,12 +151,10 @@ export class DeploymentsService extends Context.Service<DeploymentsService, Depl
 						param: "services",
 					})
 				}
-				if (
-					input.snapshot !== undefined &&
-					snapshotBytes(input.snapshot) > DEPLOYMENT_MAX_SNAPSHOT_BYTES
-				) {
+				// The request schema already bounds the counts; this adds the byte cap in the same check.
+				if (input.snapshot !== undefined && !snapshotFitsCaps(input.snapshot)) {
 					return yield* new DeploymentInvalidError({
-						message: `The snapshot is over ${DEPLOYMENT_MAX_SNAPSHOT_BYTES} bytes as JSON.`,
+						message: `The snapshot is over a cap: ${DEPLOYMENT_MAX_RESOURCES} resources, ${DEPLOYMENT_MAX_EDGES} edges or ${DEPLOYMENT_MAX_SNAPSHOT_BYTES} bytes as JSON.`,
 						param: "snapshot",
 					})
 				}
@@ -162,6 +162,13 @@ export class DeploymentsService extends Context.Service<DeploymentsService, Depl
 				const latest = now + Duration.toMillis(CLOCK_SKEW)
 				const finishedAt = input.finished_at === undefined ? now : timestampMs(input.finished_at)
 				const startedAt = input.started_at === undefined ? null : timestampMs(input.started_at)
+				// An unparseable time is NaN, which every comparison lets through.
+				if (Number.isNaN(finishedAt) || (startedAt !== null && Number.isNaN(startedAt))) {
+					return yield* new DeploymentInvalidError({
+						message: "started_at and finished_at must be ISO-8601 UTC timestamps.",
+						param: Number.isNaN(finishedAt) ? "finished_at" : "started_at",
+					})
+				}
 				if (finishedAt > latest || (startedAt !== null && startedAt > finishedAt)) {
 					return yield* new DeploymentInvalidError({
 						message:

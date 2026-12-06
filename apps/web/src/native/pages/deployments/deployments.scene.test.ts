@@ -74,6 +74,27 @@ describe("deployments page", () => {
 			),
 		).resolves.toBeUndefined())
 
+	it("shows the denial, not an error, when the API refuses a session that named no permissions", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* HtmlScene.make(DeploymentsPageNoDeps, props())
+					s.resolve(ReadClock, DeploymentsMessage.ReadClock({ nowMs: DEPLOYMENTS_NOW_MS }))
+					s.loaded("grants", [])
+					s.loadFailed("list", {
+						_tag: "@maple/http/v2/InsufficientPermissionsError",
+						type: "permission_error",
+						code: "insufficient_permissions",
+						title: "Permission required",
+						message: "This needs the deployments:read permission.",
+						retryable: false,
+						recovery: "request_access",
+					})
+					s.expect(Locator.text("Your role can't see deployments")).toExist()
+				}),
+			),
+		).resolves.toBeUndefined())
+
 	it("shows how to record one when none is recorded", () =>
 		expect(
 			run(

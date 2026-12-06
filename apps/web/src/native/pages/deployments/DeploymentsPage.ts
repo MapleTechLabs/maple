@@ -115,7 +115,11 @@ export const DeploymentsPageNoDeps = DeploymentsDef.make({
 		if (access === "denied") return DashboardPage(h, { ...column, rails }, [NotAllowed(h)])
 		return AsyncResult.matchWithError(h.queries.list, {
 			onInitial: loading,
-			onError: failed,
+			// A session that could not say (or said nothing) leaves the API the last word: its 403 is the denial.
+			onError: (failure) =>
+				failure.code === "insufficient_permissions"
+					? DashboardPage(h, { ...column, rails }, [NotAllowed(h)])
+					: failed(failure),
 			onDefect: (defect) => failed(toLoadFailure(defect)),
 			onSuccess: ({ value }) => {
 				if (value.length === 0) return DashboardPage(h, { ...column, rails }, [OnRamp(h)])
