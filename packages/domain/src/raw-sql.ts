@@ -730,32 +730,85 @@ const aliasBindsTable = (masked: string, alias: string): boolean => {
 }
 
 const orgFilterIssue = (sql: string, masked: string): RawSqlIssue | null => {
-	for (const match of Str.matchAll(ORG_FILTER_MACRO_RE)(sql)) {
+	for (const match of Str.matchAll(ORG_FILTER_MACRO_RE)(masked)) {
+		const index = match.index ?? 0
+		const rawArg =
+			match[1] === undefined
+				? undefined
+				: Str.trim(Str.slice(index + "$__orgFilter(".length, index + match[0].length - 1)(sql))
 		const alias = match[1] === undefined ? undefined : Str.trim(match[1])
 		if (alias !== undefined && !TABLE_ALIAS_RE.test(alias)) {
 			return issue(
 				"InvalidMacro",
-				`$__orgFilter argument '${alias}' must be a table alias (letters, digits, underscores).`,
+				`$__orgFilter argument '${rawArg ?? alias}' must be a table alias (letters, digits, underscores).`,
 			)
 		}
-		// Offsets are shared with the masked text; a macro inside a literal or comment is inert.
-		if (Str.startsWith("$__orgFilter", match.index)(masked)) {
-			if (alias !== undefined && !aliasBindsTable(masked, alias)) {
-				return issue(
-					"InvalidMacro",
-					`$__orgFilter(${alias}) must name a table read in FROM or JOIN (e.g. \`FROM traces t ... $__orgFilter(t)\`), not a subquery, table function or CTE.`,
-				)
-			}
-			if (orgFilterEscapes(masked, match.index ?? 0, (match.index ?? 0) + match[0].length)) {
-				return issue(
-					"InvalidMacro",
-					"$__orgFilter is combined with OR (or negated), so rows outside your org could match. " +
-						"Keep it a top-level AND condition and parenthesise the rest: `WHERE $__orgFilter AND (a OR b)`.",
-				)
-			}
+		if (alias !== undefined && !aliasBindsTable(masked, alias)) {
+			return issue(
+				"InvalidMacro",
+				`$__orgFilter(${alias}) must name a table read in FROM or JOIN (e.g. \`FROM traces t ... $__orgFilter(t)\`), not a subquery, table function or CTE.`,
+			)
+		}
+		if (orgFilterEscapes(masked, index, index + match[0].length)) {
+			return issue(
+				"InvalidMacro",
+				"$__orgFilter is combined with OR (or negated), so rows outside your org could match. " +
+					"Keep it a top-level AND condition and parenthesise the rest: `WHERE $__orgFilter AND (a OR b)`.",
+			)
 		}
 	}
 	return null
+}
+
+const TOP_LEVEL_SET_OP_RE = /\b(UNION|INTERSECT|EXCEPT)\b(?:\s+(?:ALL|DISTINCT)\b)?/iy
+const SET_OP_RHS_RE = /^\s*(?:\(\s*)*(?:SELECT|WITH)\b/i
+
+/**
+ * Split masked SQL on top-level (paren-depth 0) `UNION`, `INTERSECT`, or `EXCEPT`
+ * operators so every branch of a compound query is validated independently for
+ * `$__orgFilter` and required time bounds.
+ *
+ * ClickHouse also uses `EXCEPT` as a column-exclusion modifier inside a `SELECT`
+ * projection list (`SELECT * EXCEPT (col)`), so `EXCEPT` only splits when its
+ * right-hand side starts a query (`SELECT`, `WITH`, or a parenthesized query).
+ */
+const splitTopLevelSetBranches = (maskedSql: string): ReadonlyArray<string> => {
+	const branches: Array<string> = []
+	let depth = 0
+	let branchStart = 0
+	let i = 0
+	while (i < maskedSql.length) {
+		const c = charAt(maskedSql, i)
+		if (c === "(") {
+			depth++
+			i++
+			continue
+		}
+		if (c === ")") {
+			depth--
+			i++
+			continue
+		}
+		if (depth === 0 && (i === 0 || !IDENT_PART_RE.test(charAt(maskedSql, i - 1)))) {
+			TOP_LEVEL_SET_OP_RE.lastIndex = i
+			const match = TOP_LEVEL_SET_OP_RE.exec(maskedSql)
+			if (match !== null) {
+				const opEnd = i + match[0].length
+				const isColumnExcept =
+					Str.toUpperCase(match[1] ?? "") === "EXCEPT" &&
+					!SET_OP_RHS_RE.test(Str.slice(opEnd)(maskedSql))
+				if (!isColumnExcept) {
+					branches.push(Str.slice(branchStart, i)(maskedSql))
+					i = opEnd
+					branchStart = i
+					continue
+				}
+			}
+		}
+		i++
+	}
+	branches.push(Str.slice(branchStart)(maskedSql))
+	return branches
 }
 
 // `$__startTime` counts only as a lower bound: `col >= $__startTime`, `col BETWEEN $__startTime ...`,
@@ -765,18 +818,22 @@ const DASHBOARD_TIME_BOUND_RE = /\$__timeFilter\(|(?:>=?|\bBETWEEN)\s*\$__startT
 /**
  * A dashboard widget reruns on every refresh, so its SQL must read only the
  * dashboard's range: `$__timeFilter(col)`, or a lower bound on `$__startTime`.
- * Checked on the masked text, so a macro inside a comment does not count.
+ * Checked on every top-level UNION/INTERSECT/EXCEPT branch of the masked text,
+ * so a macro inside a comment or only on one branch does not count.
  */
 export const dashboardTimeBoundIssue = (
 	sql: string,
 	maskedSql: string = maskLiteralsAndComments(sql),
 ): RawSqlIssue | null => {
-	if (DASHBOARD_TIME_BOUND_RE.test(maskedSql)) return null
+	const branches = splitTopLevelSetBranches(maskedSql)
+	if (Arr.every(branches, (branch) => DASHBOARD_TIME_BOUND_RE.test(branch))) return null
 	return issue(
 		"InvalidMacro",
-		DASHBOARD_TIME_BOUND_RE.test(sql)
-			? "$__timeFilter(...) must appear in the query itself, not inside a comment or string literal."
-			: "Dashboard widgets must reference $__timeFilter(...) (or compare a column directly against $__startTime, e.g. `Timestamp >= $__startTime`) so each refresh reads only the dashboard's time range, e.g. `WHERE $__orgFilter AND $__timeFilter(Timestamp)`.",
+		branches.length > 1 && DASHBOARD_TIME_BOUND_RE.test(maskedSql)
+			? "Every UNION/INTERSECT/EXCEPT branch in a dashboard widget must reference $__timeFilter(...) (or compare a column directly against $__startTime) so each branch reads only the dashboard's time range."
+			: DASHBOARD_TIME_BOUND_RE.test(sql)
+				? "$__timeFilter(...) must appear in the query itself, not inside a comment or string literal."
+				: "Dashboard widgets must reference $__timeFilter(...) (or compare a column directly against $__startTime, e.g. `Timestamp >= $__startTime`) so each refresh reads only the dashboard's time range, e.g. `WHERE $__orgFilter AND $__timeFilter(Timestamp)`.",
 	)
 }
 
@@ -800,34 +857,38 @@ export const rawSqlIssue = (
 	// Masking is offset-preserving, so it is safe to compute once here and share
 	// with the structural checks further down.
 	//
-	// The org filter is checked against the *masked* text on purpose: expansion is
-	// textual, so a `$__orgFilter` written inside a comment expands to a predicate
-	// that is still inside the comment — inert — while a raw `includes` reported
-	// the requirement as met. That turned the mandatory tenant predicate into an
-	// opt-out. The macro checks below stay on the raw text, which is the stricter
-	// input: `prepareRawSql` expands macros wherever they appear, literals
-	// included, so a macro hidden in a string still has to be a legal one.
+	// Macro presence and syntax checks run against the *masked* text: `prepareRawSql`
+	// only expands macros in unmasked spans, so a macro written inside a string
+	// literal or comment is inert and never expanded. Every top-level UNION/INTERSECT/
+	// EXCEPT branch must carry `$__orgFilter` (and required time bounds) on its own.
 	const maskedSql = maskLiteralsAndComments(sql)
 	const unlexable = unlexableSyntaxIssue(sql, maskedSql)
 	if (unlexable !== null) return issue("DisallowedStatement", unlexable)
-	if (!Str.includes("$__orgFilter")(maskedSql)) {
+	const branches = splitTopLevelSetBranches(maskedSql)
+	if (!Arr.every(branches, (branch) => Str.includes("$__orgFilter")(branch))) {
 		return issue(
 			"MissingOrgFilter",
-			Str.includes("$__orgFilter")(sql)
-				? "$__orgFilter must appear in the query itself, not inside a comment or string literal."
-				: "SQL must reference $__orgFilter so the query is scoped to your org.",
+			branches.length > 1 && Str.includes("$__orgFilter")(maskedSql)
+				? "Every UNION/INTERSECT/EXCEPT branch must reference $__orgFilter so each branch is scoped to your org."
+				: Str.includes("$__orgFilter")(sql)
+					? "$__orgFilter must appear in the query itself, not inside a comment or string literal."
+					: "SQL must reference $__orgFilter so the query is scoped to your org.",
 		)
 	}
-	// Masked, for the same reason as the org filter: an alert whose only
-	// `$__timeFilter(` sits in a comment expands to nothing and then rescans all
-	// of history on every evaluation, which is the cost the requirement exists to
-	// prevent.
-	if (options.workload === "alert" && !Str.includes("$__timeFilter(")(maskedSql)) {
+	// Masked and per-branch, for the same reason as the org filter: an alert whose
+	// `$__timeFilter(` sits in a comment or only on one UNION branch rescans all of
+	// history on every evaluation.
+	if (
+		options.workload === "alert" &&
+		!Arr.every(branches, (branch) => Str.includes("$__timeFilter(")(branch))
+	) {
 		return issue(
 			"InvalidMacro",
-			Str.includes("$__timeFilter(")(sql)
-				? "$__timeFilter(...) must appear in the query itself, not inside a comment or string literal."
-				: "Raw SQL alerts must reference $__timeFilter(...) to bound alert reads.",
+			branches.length > 1 && Str.includes("$__timeFilter(")(maskedSql)
+				? "Every UNION/INTERSECT/EXCEPT branch in a raw SQL alert must reference $__timeFilter(...) to bound alert reads."
+				: Str.includes("$__timeFilter(")(sql)
+					? "$__timeFilter(...) must appear in the query itself, not inside a comment or string literal."
+					: "Raw SQL alerts must reference $__timeFilter(...) to bound alert reads.",
 		)
 	}
 
@@ -836,19 +897,23 @@ export const rawSqlIssue = (
 
 	for (const macro of ["$__timeFilter", "$__timeGroup"] as const) {
 		const pattern = new RegExp(`\\${macro}\\(([^)]*)\\)`, "g")
-		for (const match of Str.matchAll(pattern)(sql)) {
+		for (const match of Str.matchAll(pattern)(maskedSql)) {
 			const column = Str.trim(match[1] ?? "")
 			if (!COLUMN_IDENT_RE.test(column)) {
+				const index = match.index ?? 0
+				const rawColumn = Str.trim(
+					Str.slice(index + macro.length + 1, index + match[0].length - 1)(sql),
+				)
 				return issue(
 					"InvalidMacro",
-					`${macro} argument '${column}' must be a column identifier (letters, digits, underscores, dots).`,
+					`${macro} argument '${rawColumn || column}' must be a column identifier (letters, digits, underscores, dots).`,
 				)
 			}
 		}
 	}
 
 	const unknownMacro = Arr.findFirst(
-		Arr.map(Arr.fromIterable(Str.matchAll(/\$__\w+/g)(sql)), (match) => match[0]),
+		Arr.map(Arr.fromIterable(Str.matchAll(/\$__\w+/g)(maskedSql)), (match) => match[0]),
 		(name) => !RAW_SQL_MACROS.includes(name as (typeof RAW_SQL_MACROS)[number]),
 	)
 	if (Option.isSome(unknownMacro)) {

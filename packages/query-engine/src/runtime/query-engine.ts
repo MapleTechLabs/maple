@@ -63,6 +63,7 @@ import {
 	maxBreakdownRangeSeconds,
 	MAX_LIST_RANGE_SECONDS,
 	MAX_QUERY_RANGE_SECONDS,
+	MAX_SPARKLINES_POINTS,
 	MAX_TIMESERIES_POINTS,
 	MAX_TIMESERIES_RANGE_SECONDS,
 	MAX_UNFILTERED_BREAKDOWN_RANGE_SECONDS,
@@ -605,18 +606,38 @@ const validatePointBudget = Effect.fn("QueryEngineService.validatePointBudget")(
 	request: QueryEngineExecuteRequest,
 	range: TimeRangeBounds,
 ): Effect.fn.Return<void, QueryEngineValidationError> {
-	if (request.query.kind !== "timeseries") return
-	const bucketSeconds = request.query.bucketSeconds ?? computeBucketSeconds(range.startMs, range.endMs)
-	const pointCount = Math.ceil(range.rangeSeconds / bucketSeconds)
-	if (pointCount <= MAX_TIMESERIES_POINTS) return
+	if (request.query.kind === "timeseries") {
+		const bucketSeconds = request.query.bucketSeconds ?? computeBucketSeconds(range.startMs, range.endMs)
+		const pointCount = Math.ceil(range.rangeSeconds / bucketSeconds)
+		if (pointCount <= MAX_TIMESERIES_POINTS) return
 
-	return yield* new QueryEngineValidationError({
-		message: "Timeseries query too expensive",
-		details: [
-			`Requested ${pointCount} points, maximum is ${MAX_TIMESERIES_POINTS}`,
-			"Increase bucketSeconds or reduce the time range",
-		],
-	})
+		return yield* new QueryEngineValidationError({
+			message: "Timeseries query too expensive",
+			details: [
+				`Requested ${pointCount} points, maximum is ${MAX_TIMESERIES_POINTS}`,
+				"Increase bucketSeconds or reduce the time range",
+			],
+		})
+	}
+
+	if (request.query.kind === "sparklines") {
+		const metricCount = new Set(request.query.metricNames).size
+		if (metricCount === 0) return
+		const bucketSeconds = request.query.bucketSeconds ?? computeBucketSeconds(range.startMs, range.endMs)
+		const bucketsPerMetric = Math.ceil(range.rangeSeconds / bucketSeconds)
+		const totalPoints = metricCount * bucketsPerMetric
+		if (bucketsPerMetric <= MAX_TIMESERIES_POINTS && totalPoints <= MAX_SPARKLINES_POINTS) return
+
+		return yield* new QueryEngineValidationError({
+			message: "Sparklines query too expensive",
+			details: [
+				bucketsPerMetric > MAX_TIMESERIES_POINTS
+					? `Requested ${bucketsPerMetric} buckets per metric, maximum is ${MAX_TIMESERIES_POINTS}`
+					: `Requested ${totalPoints} total sparkline points (${metricCount} metrics × ${bucketsPerMetric} buckets), maximum is ${MAX_SPARKLINES_POINTS}`,
+				"Increase bucketSeconds, reduce the time range, or request fewer metrics",
+			],
+		})
+	}
 })
 
 const validateListQuery = Effect.fn("QueryEngineService.validateListQuery")(function* (
@@ -839,7 +860,7 @@ const executeRangeCeiling = (query: QuerySpec): number =>
 			? Math.max(MAX_QUERY_RANGE_SECONDS, maxBreakdownRangeSeconds(query.source))
 			: MAX_QUERY_RANGE_SECONDS
 
-const validateExecute = Effect.fn("QueryEngineService.validateExecute")(function* (
+export const validateExecute = Effect.fn("QueryEngineService.validateExecute")(function* (
 	request: QueryEngineExecuteRequest,
 ): Effect.fn.Return<TimeRangeBounds, QueryEngineValidationError> {
 	const range = yield* validateTimeRange(request, executeRangeCeiling(request.query))

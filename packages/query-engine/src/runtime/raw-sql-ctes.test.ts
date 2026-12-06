@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest"
-import { String as Str } from "effect"
-import { inlineNestedCteReads } from "./raw-sql-ctes"
+import { Array as Arr, String as Str } from "effect"
+import { RawSqlValidationError } from "@maple/domain/http"
+import {
+	inlineNestedCteReads,
+	MAX_EXPANDED_RAW_SQL_LENGTH,
+	tryInlineNestedCteReads,
+} from "./raw-sql-ctes"
 
 const squash = (sql: string) => Str.trim(Str.replace(/\s+/g, " ")(sql))
 
@@ -58,5 +63,25 @@ SELECT x FROM c`),
 	it("ignores a CTE name inside a string literal", () => {
 		const sql = "WITH s AS (SELECT 1 AS x) SELECT x, (SELECT 'FROM s') AS label FROM s"
 		expect(inlineNestedCteReads(sql)).toBe(sql)
+	})
+
+	it("fails fast with a validation error on exponential doubling CTE chains", () => {
+		const ctes = ["c0 AS (SELECT 1 AS x FROM traces WHERE (OrgId = 'org_abc'))"]
+		for (let i = 1; i <= 25; i++) {
+			ctes.push(`c${i} AS (SELECT a.x FROM c${i - 1} a JOIN c${i - 1} b ON a.x = b.x)`)
+		}
+		const sql = `WITH ${Arr.join(ctes, ",\n")} SELECT * FROM c25`
+
+		const started = performance.now()
+		expect(tryInlineNestedCteReads(sql)).toBeNull()
+		expect(() => inlineNestedCteReads(sql)).toThrow(RawSqlValidationError)
+		try {
+			inlineNestedCteReads(sql)
+		} catch (error) {
+			expect(error).toBeInstanceOf(RawSqlValidationError)
+			expect((error as RawSqlValidationError).code).toBe("ResourceLimit")
+			expect((error as RawSqlValidationError).message).toContain(String(MAX_EXPANDED_RAW_SQL_LENGTH))
+		}
+		expect(performance.now() - started).toBeLessThan(1_000)
 	})
 })

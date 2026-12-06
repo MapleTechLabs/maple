@@ -14,9 +14,9 @@
 
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import {
+	AttributeFilter,
 	TRACES_NUMERIC_AGGREGATION_FNS,
 	type TracesMetric,
-	type AttributeFilter,
 	type MetricType,
 	type TracesNumericAggregation,
 } from "@maple/domain/query-engine"
@@ -29,9 +29,9 @@ import {
 	type CompiledQuery,
 } from "@maple-dev/effect-orm/clickhouse"
 import { compilePeriodCompare } from "./period-compare"
-import { Array as A, type DateTime, Effect, Match, Option, Result, String as Str } from "effect"
+import { Array as A, type DateTime, Effect, Match, Option, Result, Schema, String as Str } from "effect"
 import type * as CH from "@maple-dev/effect-orm/expr"
-import { parseUtc } from "../datetime"
+import { formatWarehouseDateTime, parseUtc, parseWarehouseDateTime } from "../datetime"
 import { exactDateTime64 } from "./tables"
 import {
 	attributeIndexMode,
@@ -128,6 +128,14 @@ type PipeCompiled = Effect.Effect<PipeCompiledQuery, QueryBuilderError>
 
 const METRIC_TYPES: ReadonlySet<string> = new Set(["sum", "gauge", "histogram", "exponential_histogram"])
 
+const DEFAULT_PIPE_WINDOW_MS = 24 * 60 * 60 * 1000
+const MAX_PIPE_LIMIT = 10_000
+const MAX_PIPE_OFFSET = 100_000
+const MAX_PIPE_BUCKET_SECONDS = 86_400 * 30
+const MAX_PIPE_APDEX_MS = 3_600_000
+
+const decodeAttributeFilters = Schema.decodeUnknownOption(Schema.Array(AttributeFilter))
+
 function parseMetricType(value: string | undefined): MetricType | undefined {
 	return value != null && METRIC_TYPES.has(value) ? (value as MetricType) : undefined
 }
@@ -151,8 +159,100 @@ export function compilePipeQuery(
 ): PipeCompiled | undefined {
 	const orgId = params.org_id
 	const str = (key: string) => paramText(params[key])
-	const startTime = str("start_time") ?? "2023-01-01 00:00:00"
-	const endTime = str("end_time") ?? "2099-12-31 23:59:59"
+	// Default omitted bounds to a bounded 24-hour window rather than a multi-decade full scan.
+	const rawStartTime = str("start_time")
+	const rawEndTime = str("end_time")
+	let startTime: string
+	let endTime: string
+	if (rawStartTime !== undefined && rawEndTime !== undefined) {
+		startTime = rawStartTime
+		endTime = rawEndTime
+	} else if (rawEndTime !== undefined) {
+		endTime = rawEndTime
+		const parsedEnd = parseWarehouseDateTime(rawEndTime)
+		startTime = formatWarehouseDateTime(
+			(Number.isNaN(parsedEnd) ? Date.now() : parsedEnd) - DEFAULT_PIPE_WINDOW_MS,
+		)
+	} else if (rawStartTime !== undefined) {
+		startTime = rawStartTime
+		const parsedStart = parseWarehouseDateTime(rawStartTime)
+		endTime = Number.isNaN(parsedStart)
+			? formatWarehouseDateTime(Date.now())
+			: formatWarehouseDateTime(parsedStart + DEFAULT_PIPE_WINDOW_MS)
+	} else {
+		const nowMs = Date.now()
+		endTime = formatWarehouseDateTime(nowMs)
+		startTime = formatWarehouseDateTime(nowMs - DEFAULT_PIPE_WINDOW_MS)
+	}
+
+	let paramError: QueryBuilderError | undefined
+	const recordParamError = (message: string) => {
+		paramError ??= new QueryBuilderError({ code: "InvalidLiteral", message })
+	}
+
+	const parseParamNumber = (key: string): number | undefined => {
+		const raw = params[key]
+		if (raw == null || raw === "") return undefined
+		if (typeof raw === "number") return raw
+		if (typeof raw === "string") {
+			const trimmed = Str.trim(raw)
+			return trimmed === "" ? undefined : Number(trimmed)
+		}
+		return Number.NaN
+	}
+
+	function validatedInt(
+		key: string,
+		opts: { readonly min: number; readonly max?: number; readonly allowFloat?: boolean },
+	): number | undefined
+	function validatedInt(
+		key: string,
+		opts: { readonly min: number; readonly max?: number; readonly allowFloat?: boolean },
+		def: number,
+	): number
+	function validatedInt(
+		key: string,
+		opts: { readonly min: number; readonly max?: number; readonly allowFloat?: boolean },
+		def?: number,
+	): number | undefined {
+		const parsed = parseParamNumber(key)
+		if (parsed === undefined) return def
+		if (
+			!Number.isFinite(parsed) ||
+			(!opts.allowFloat && !Number.isInteger(parsed)) ||
+			parsed < opts.min
+		) {
+			recordParamError(
+				`pipe \`${pipe}\` param \`${key}\` must be ${opts.allowFloat ? "a finite number" : "an integer"} >= ${opts.min}`,
+			)
+			return def
+		}
+		return opts.max === undefined ? parsed : Math.min(parsed, opts.max)
+	}
+
+	const limitParam = (def: number) => validatedInt("limit", { min: 1, max: MAX_PIPE_LIMIT }, def)
+	const offsetParam = (def: number) => validatedInt("offset", { min: 0, max: MAX_PIPE_OFFSET }, def)
+	const bucketSecondsParam = (def: number) =>
+		validatedInt("bucket_seconds", { min: 1, max: MAX_PIPE_BUCKET_SECONDS }, def)
+	const minDurationParam = () => validatedInt("min_duration_ms", { min: 0, allowFloat: true })
+	const maxDurationParam = () => validatedInt("max_duration_ms", { min: 0, allowFloat: true })
+	const minSeverityParam = () => validatedInt("min_severity", { min: 0, max: 24 })
+	const apdexThresholdParam = (def: number) =>
+		validatedInt("apdex_threshold_ms", { min: 1, max: MAX_PIPE_APDEX_MS, allowFloat: true }, def)
+
+	const attributeFilterArrayParam = (
+		key: "attribute_filters" | "resource_attribute_filters",
+	): ReadonlyArray<AttributeFilter> | undefined => {
+		const raw = params[key]
+		if (raw == null) return undefined
+		const decoded = decodeAttributeFilters(raw)
+		if (Option.isNone(decoded)) {
+			recordParamError(`pipe \`${pipe}\` param \`${key}\` must be an array of valid attribute filters`)
+			return undefined
+		}
+		return decoded.value
+	}
+
 	/**
 	 * Compiles with a param the pipe cannot run without, or fails before compiling.
 	 * No stand-in value: `""` reads as "no filter", and any other string could match.
@@ -167,14 +267,6 @@ export function compilePipeQuery(
 					}),
 				)
 			: f(value)
-	}
-	// Overloaded rather than `def?: number`: with an optional default every
-	// defaulted call still typed as `number | undefined` and every call site paid
-	// for it with a `!`.
-	function int(key: string): number | undefined
-	function int(key: string, def: number): number
-	function int(key: string, def?: number): number | undefined {
-		return params[key] != null ? Number(params[key]) : def
 	}
 	const bool = (key: string) => params[key] === true || params[key] === "1" || params[key] === "true"
 	// `has_error` feeds a tri-state filter where `false` means "exclude errors";
@@ -205,22 +297,26 @@ export function compilePipeQuery(
 
 	// Kept in four groups because Pipeable.pipe's typed overloads stop at 20 transformations.
 	// oxlint-disable-next-line effecttsgo/unnecessary-pipe-chain
-	return Match.value(pipe)
+	const compiled = Match.value(pipe)
 		.pipe(
-			Match.when("list_traces", () =>
-				eraseType(
+			Match.when("list_traces", () => {
+				const limit = limitParam(100)
+				const offset = offsetParam(0)
+				const minDurationMs = minDurationParam()
+				const maxDurationMs = maxDurationParam()
+				return eraseType(
 					Effect.flatMap(pipeCursor(str("cursor")), (cursor) =>
 						compile(
 							tracesRootListQuery({
 								attributeIndexMode: attributeIndexMode(capabilities, "traces"),
-								limit: int("limit", 100),
-								offset: int("offset", 0),
+								limit,
+								offset,
 								cursor,
 								serviceName: str("service"),
 								spanName: str("span_name"),
 								errorsOnly: spanListHasError,
-								minDurationMs: int("min_duration_ms"),
-								maxDurationMs: int("max_duration_ms"),
+								minDurationMs,
+								maxDurationMs,
 								environments: strList("deployment_env"),
 								traceId: str("trace_id"),
 								matchModes: {
@@ -244,8 +340,8 @@ export function compilePipeQuery(
 							{ orgId, startTime, endTime },
 						),
 					),
-				),
-			),
+				)
+			}),
 			Match.when("span_hierarchy", () =>
 				withParam("trace_id", (traceId) => {
 					// Caller may pass `start_time` / `end_time` (typically a tight ±1h
@@ -274,8 +370,8 @@ export function compilePipeQuery(
 							serviceName: str("service"),
 							spanName: str("span_name"),
 							hasError,
-							minDurationMs: int("min_duration_ms"),
-							maxDurationMs: int("max_duration_ms"),
+							minDurationMs: minDurationParam(),
+							maxDurationMs: maxDurationParam(),
 							httpMethod: str("http_method"),
 							httpStatusCode: str("http_status_code"),
 							deploymentEnv: str("deployment_env"),
@@ -300,8 +396,8 @@ export function compilePipeQuery(
 							serviceName: str("service"),
 							spanName: str("span_name"),
 							hasError,
-							minDurationMs: int("min_duration_ms"),
-							maxDurationMs: int("max_duration_ms"),
+							minDurationMs: minDurationParam(),
+							maxDurationMs: maxDurationParam(),
 							httpMethod: str("http_method"),
 							httpStatusCode: str("http_status_code"),
 							deploymentEnv: str("deployment_env"),
@@ -337,13 +433,13 @@ export function compilePipeQuery(
 							bodySearchMode: logBodySearchMode(capabilities),
 							serviceName: str("service"),
 							severity: str("severity"),
-							minSeverity: int("min_severity"),
+							minSeverity: minSeverityParam(),
 							traceId: str("trace_id"),
 							spanId: str("span_id"),
 							cursor: str("cursor"),
 							search: str("search"),
-							limit: int("limit", 50),
-							offset: int("offset", 0),
+							limit: limitParam(50),
+							offset: offsetParam(0),
 							order: str("order") === "asc" ? "asc" : undefined,
 							environments: strList("deployment_env"),
 							matchModes:
@@ -433,7 +529,7 @@ export function compilePipeQuery(
 			),
 			Match.when("service_releases_timeline", () =>
 				withParam("service_name", (serviceName) => {
-					const bucketSeconds = int("bucket_seconds", 300)
+					const bucketSeconds = bucketSecondsParam(300)
 					return eraseType(
 						compile(
 							serviceReleasesTimelineQuery({
@@ -447,13 +543,13 @@ export function compilePipeQuery(
 			),
 			Match.when("service_apdex_time_series", () =>
 				withParam("service_name", (serviceName) => {
-					const bucketSeconds = int("bucket_seconds", 60)
+					const bucketSeconds = bucketSecondsParam(60)
 					return eraseType(
 						compile(
 							serviceApdexTimeseriesQuery({
 								serviceName,
 								environments: strList("deployment_env"),
-								apdexThresholdMs: int("apdex_threshold_ms", 500),
+								apdexThresholdMs: apdexThresholdParam(500),
 								bucketSeconds,
 							}),
 							{ orgId, startTime, endTime, bucketSeconds },
@@ -516,7 +612,7 @@ export function compilePipeQuery(
 											markerLabels: UNEXPECTED_IDENTITY_MARKERS,
 										}
 									: undefined,
-							limit: int("limit", 50),
+							limit: limitParam(50),
 						}),
 						{ orgId, startTime, endTime },
 					),
@@ -530,7 +626,7 @@ export function compilePipeQuery(
 								fingerprintHash,
 								services: splitCsv(str("services")),
 							}),
-							{ orgId, startTime, endTime, bucketSeconds: int("bucket_seconds", 3600) },
+							{ orgId, startTime, endTime, bucketSeconds: bucketSecondsParam(3600) },
 						),
 					),
 				),
@@ -569,7 +665,7 @@ export function compilePipeQuery(
 								fingerprintHash,
 								rootOnly: bool("root_only"),
 								services: splitCsv(str("services")),
-								limit: int("limit", 10),
+								limit: limitParam(10),
 							}),
 							{ orgId, startTime, endTime },
 						),
@@ -584,7 +680,7 @@ export function compilePipeQuery(
 							deploymentEnvs: splitCsv(str("deployment_envs")),
 							fingerprintHashes: splitCsv(str("fingerprint_hashes")),
 							exceptionTypes: splitCsv(str("exception_types")),
-							limit: int("limit", 50),
+							limit: limitParam(50),
 						}),
 						{ orgId, startTime, endTime },
 					),
@@ -597,7 +693,7 @@ export function compilePipeQuery(
 							orgId,
 							startTime,
 							endTime,
-							bucketSeconds: int("bucket_seconds", 3600),
+							bucketSeconds: bucketSecondsParam(3600),
 						}),
 					),
 				),
@@ -609,7 +705,7 @@ export function compilePipeQuery(
 							// No `UserId`: the pipe has no fallback for a cluster without migration 0057.
 							errorIssueSampleTracesQuery({
 								fingerprintHashes: [fingerprintHash],
-								limit: int("limit", 25),
+								limit: limitParam(25),
 								withUserId: false,
 							}),
 							{
@@ -627,7 +723,7 @@ export function compilePipeQuery(
 						compile(
 							errorIssueEnvironmentsQuery({
 								fingerprintHashes: [fingerprintHash],
-								limit: int("limit", 20),
+								limit: limitParam(20),
 							}),
 							{
 								orgId,
@@ -645,8 +741,8 @@ export function compilePipeQuery(
 							serviceName: str("service"),
 							metricType: str("metric_type"),
 							search: str("search"),
-							limit: int("limit", 100),
-							offset: int("offset", 0),
+							limit: limitParam(100),
+							offset: offsetParam(0),
 						}),
 						{ orgId, startTime, endTime },
 					),
@@ -669,7 +765,7 @@ export function compilePipeQuery(
 				if (serviceName) {
 					return eraseType(
 						compile(
-							serviceScopedAttributeKeysQuery({ scope: "span", limit: int("limit", 200) }),
+							serviceScopedAttributeKeysQuery({ scope: "span", limit: limitParam(200) }),
 							{
 								orgId,
 								startTime,
@@ -680,7 +776,7 @@ export function compilePipeQuery(
 					)
 				}
 				return eraseType(
-					compile(attributeKeysQuery({ scope: "span", limit: int("limit", 200) }), {
+					compile(attributeKeysQuery({ scope: "span", limit: limitParam(200) }), {
 						orgId,
 						startTime,
 						endTime,
@@ -693,7 +789,7 @@ export function compilePipeQuery(
 				if (serviceName) {
 					return eraseType(
 						compile(
-							serviceScopedAttributeKeysQuery({ scope: "resource", limit: int("limit", 200) }),
+							serviceScopedAttributeKeysQuery({ scope: "resource", limit: limitParam(200) }),
 							{
 								orgId,
 								startTime,
@@ -704,7 +800,7 @@ export function compilePipeQuery(
 					)
 				}
 				return eraseType(
-					compile(attributeKeysQuery({ scope: "resource", limit: int("limit", 200) }), {
+					compile(attributeKeysQuery({ scope: "resource", limit: limitParam(200) }), {
 						orgId,
 						startTime,
 						endTime,
@@ -722,14 +818,14 @@ export function compilePipeQuery(
 							metricScopedAttributeKeysQuery({
 								metricType,
 								serviceName: str("service_name"),
-								limit: int("limit", 200),
+								limit: limitParam(200),
 							}),
 							{ orgId, startTime, endTime, metricName },
 						),
 					)
 				}
 				return eraseType(
-					compile(attributeKeysQuery({ scope: "metric", limit: int("limit", 200) }), {
+					compile(attributeKeysQuery({ scope: "metric", limit: limitParam(200) }), {
 						orgId,
 						startTime,
 						endTime,
@@ -745,7 +841,7 @@ export function compilePipeQuery(
 								serviceScopedAttributeValuesQuery({
 									scope: "span",
 									attributeKey,
-									limit: int("limit", 50),
+									limit: limitParam(50),
 								}),
 								{ orgId, startTime, endTime, serviceName },
 							),
@@ -755,7 +851,7 @@ export function compilePipeQuery(
 						compile(
 							spanAttributeValuesQuery({
 								attributeKey,
-								limit: int("limit", 50),
+								limit: limitParam(50),
 							}),
 							{ orgId, startTime, endTime },
 						),
@@ -771,7 +867,7 @@ export function compilePipeQuery(
 								serviceScopedAttributeValuesQuery({
 									scope: "resource",
 									attributeKey,
-									limit: int("limit", 50),
+									limit: limitParam(50),
 								}),
 								{ orgId, startTime, endTime, serviceName },
 							),
@@ -781,7 +877,7 @@ export function compilePipeQuery(
 						compile(
 							resourceAttributeValuesQuery({
 								attributeKey,
-								limit: int("limit", 50),
+								limit: limitParam(50),
 							}),
 							{ orgId, startTime, endTime },
 						),
@@ -799,7 +895,7 @@ export function compilePipeQuery(
 									metricType,
 									serviceName: str("service_name"),
 									attributeKey,
-									limit: int("limit", 50),
+									limit: limitParam(50),
 								}),
 								{ orgId, startTime, endTime, metricName },
 							),
@@ -809,7 +905,7 @@ export function compilePipeQuery(
 						compile(
 							metricAttributeValuesQuery({
 								attributeKey,
-								limit: int("limit", 50),
+								limit: limitParam(50),
 							}),
 							{ orgId, startTime, endTime },
 						),
@@ -818,7 +914,7 @@ export function compilePipeQuery(
 			),
 			Match.when("custom_traces_timeseries", () => {
 				const tsOpts = {
-					...pipeParamsToTracesTimeseriesOpts(params),
+					...pipeParamsToTracesTimeseriesOpts(params, apdexThresholdParam),
 					attributeIndexMode: attributeIndexMode(capabilities, "traces"),
 				}
 				return eraseType(
@@ -826,13 +922,13 @@ export function compilePipeQuery(
 						orgId,
 						startTime,
 						endTime,
-						bucketSeconds: int("bucket_seconds", 60),
+						bucketSeconds: bucketSecondsParam(60),
 					}),
 				)
 			}),
 			Match.when("custom_traces_breakdown", () => {
 				const bdOpts = {
-					...pipeParamsToTracesBreakdownOpts(params),
+					...pipeParamsToTracesBreakdownOpts(params, limitParam, apdexThresholdParam),
 					attributeIndexMode: attributeIndexMode(capabilities, "traces"),
 				}
 				return eraseType(compile(tracesBreakdownQuery(bdOpts), { orgId, startTime, endTime }))
@@ -840,7 +936,7 @@ export function compilePipeQuery(
 			Match.when("top_operations", () => {
 				const metric = (str("metric") ?? "count") as TracesMetric
 				const serviceName = str("service_name") ?? ""
-				const limit = int("limit", 20)
+				const limit = limitParam(20)
 				const environment = str("deployment_env") ?? str("environment")
 				// The rollups answer every metric but apdex; a cluster without them reads raw spans,
 				// as does an empty service name, which the raw edge branch would not filter on.
@@ -871,7 +967,7 @@ export function compilePipeQuery(
 						slowTracesQuery({
 							service: str("service"),
 							environment: str("deployment_env") ?? str("environment"),
-							limit: int("limit", 10),
+							limit: limitParam(10),
 						}),
 						{ orgId, startTime, endTime },
 					),
@@ -879,12 +975,10 @@ export function compilePipeQuery(
 			),
 			Match.when("span_search", () => {
 				const httpMethod = str("http_method")
-				const passedFilters = A.isArray(params.attribute_filters)
-					? (params.attribute_filters as AttributeFilter[])
-					: undefined
+				const passedFilters = attributeFilterArrayParam("attribute_filters")
 				// `--http-method` is just an equality filter on the `http.method`
 				// span attribute, so fold it into the attribute-filter list.
-				const attributeFilters: AttributeFilter[] | undefined = httpMethod
+				const attributeFilters: ReadonlyArray<AttributeFilter> | undefined = httpMethod
 					? [...(passedFilters ?? []), { key: "http.method", value: httpMethod, mode: "equals" }]
 					: passedFilters
 				return eraseType(
@@ -897,16 +991,14 @@ export function compilePipeQuery(
 									? { spanName: "contains" }
 									: undefined,
 							errorsOnly: spanListHasError,
-							minDurationMs: int("min_duration_ms"),
-							maxDurationMs: int("max_duration_ms"),
+							minDurationMs: minDurationParam(),
+							maxDurationMs: maxDurationParam(),
 							environments: strList("deployment_env"),
 							attributeFilters,
-							resourceAttributeFilters: A.isArray(params.resource_attribute_filters)
-								? (params.resource_attribute_filters as AttributeFilter[])
-								: undefined,
+							resourceAttributeFilters: attributeFilterArrayParam("resource_attribute_filters"),
 							traceId: str("trace_id"),
-							limit: int("limit", 20),
-							offset: int("offset", 0),
+							limit: limitParam(20),
+							offset: offsetParam(0),
 						}),
 						{ orgId, startTime, endTime },
 					),
@@ -914,6 +1006,10 @@ export function compilePipeQuery(
 			}),
 			Match.orElse(() => undefined),
 		)
+
+	if (compiled === undefined) return undefined
+	if (paramError !== undefined) return Effect.fail(paramError)
+	return compiled
 }
 
 /**
@@ -1002,9 +1098,11 @@ function numericAggregationParam(params: PipeParams): TracesNumericAggregation |
 	return key === "" || Option.isNone(fn) ? undefined : { key, fn: fn.value }
 }
 
-function pipeParamsToTracesTimeseriesOpts(params: PipeParams): TracesTimeseriesOpts {
+function pipeParamsToTracesTimeseriesOpts(
+	params: PipeParams,
+	apdexThresholdParam: (def: number) => number,
+): TracesTimeseriesOpts {
 	const str = (key: string) => paramText(params[key])
-	const int = (key: string, def: number) => (params[key] != null ? Number(params[key]) : def)
 
 	const groupBy: string[] = []
 	if (str("group_by_service")) groupBy.push("service")
@@ -1019,7 +1117,7 @@ function pipeParamsToTracesTimeseriesOpts(params: PipeParams): TracesTimeseriesO
 		needsSampling: true,
 		groupBy,
 		groupByAttributeKeys: splitCsv(str("group_by_attributes")),
-		apdexThresholdMs: int("apdex_threshold_ms", 500),
+		apdexThresholdMs: apdexThresholdParam(500),
 		serviceName: str("service_name"),
 		spanName: str("span_name"),
 		rootOnly: !!str("root_only"),
@@ -1034,9 +1132,12 @@ function pipeParamsToTracesTimeseriesOpts(params: PipeParams): TracesTimeseriesO
 	}
 }
 
-function pipeParamsToTracesBreakdownOpts(params: PipeParams): TracesBreakdownOpts {
+function pipeParamsToTracesBreakdownOpts(
+	params: PipeParams,
+	limitParam: (def: number) => number,
+	apdexThresholdParam: (def: number) => number,
+): TracesBreakdownOpts {
 	const str = (key: string) => paramText(params[key])
-	const int = (key: string, def: number) => (params[key] != null ? Number(params[key]) : def)
 
 	let groupBy = "service"
 	let groupByAttributeKey: string | undefined
@@ -1057,8 +1158,8 @@ function pipeParamsToTracesBreakdownOpts(params: PipeParams): TracesBreakdownOpt
 		allMetrics: true,
 		groupBy,
 		groupByAttributeKey,
-		limit: int("limit", 10),
-		apdexThresholdMs: int("apdex_threshold_ms", 500),
+		limit: limitParam(10),
+		apdexThresholdMs: apdexThresholdParam(500),
 		serviceName: str("service_name"),
 		spanName: str("span_name"),
 		rootOnly: !!str("root_only"),

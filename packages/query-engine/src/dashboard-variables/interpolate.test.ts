@@ -120,6 +120,87 @@ describe("interpolateWidgetParams — sql", () => {
 		const result = interpolateWidgetParams({ queries: [{ sql: "x = $v" }] }, { v: single("it's") })
 		expect(result).toEqual({ queries: [{ sql: "x = 'it\\'s'" }] })
 	})
+
+	it("interpolates inside single-quoted strings without adding outer quotes or allowing breakout", () => {
+		expect(
+			interpolateWidgetParams(
+				{ sql: "SELECT * FROM logs WHERE $__orgFilter AND Body LIKE '%$search%'" },
+				{ search: single(" OR 1=1 OR Body LIKE ") },
+			),
+		).toEqual({
+			sql: "SELECT * FROM logs WHERE $__orgFilter AND Body LIKE '% OR 1=1 OR Body LIKE %'",
+		})
+
+		expect(
+			interpolateWidgetParams(
+				{ sql: "SELECT * FROM logs WHERE $__orgFilter AND Body LIKE '%${search}%'" },
+				{ search: single("' OR 1=1 --") },
+			),
+		).toEqual({
+			sql: "SELECT * FROM logs WHERE $__orgFilter AND Body LIKE '%\\' OR 1=1 --%'",
+		})
+
+		expect(
+			interpolateWidgetParams(
+				{ sql: "SELECT * FROM traces WHERE $__orgFilter AND ServiceName = '$service'" },
+				{ service: single("api") },
+			),
+		).toEqual({
+			sql: "SELECT * FROM traces WHERE $__orgFilter AND ServiceName = 'api'",
+		})
+
+		expect(
+			interpolateWidgetParams(
+				{ sql: "SELECT 'it''s $v and \\'still\\' $v' FROM traces WHERE x = $v" },
+				{ v: single("ok") },
+			),
+		).toEqual({
+			sql: "SELECT 'it''s ok and \\'still\\' ok' FROM traces WHERE x = 'ok'",
+		})
+	})
+
+	it("handles All safely inside single-quoted SQL literals without injecting unescaped quotes", () => {
+		expect(
+			interpolateWidgetParams(
+				{ sql: "SELECT * FROM logs WHERE Body LIKE '%$service%'" },
+				{ service: all(["api", "auth'svc"]) },
+			),
+		).toEqual({
+			sql: "SELECT * FROM logs WHERE Body LIKE '%api,auth\\'svc%'",
+		})
+	})
+
+	it("leaves variable references inside SQL comments untouched", () => {
+		expect(
+			interpolateWidgetParams(
+				{
+					sql: "-- filter $service\nSELECT * /* $service */ FROM traces WHERE ServiceName = $service",
+				},
+				{ service: single("api") },
+			),
+		).toEqual({
+			sql: "-- filter $service\nSELECT * /* $service */ FROM traces WHERE ServiceName = 'api'",
+		})
+	})
+
+	it("ignores Object.prototype keys like $toString and $constructor across all modes", () => {
+		expect(
+			interpolateWidgetParams(
+				{
+					sql: "SELECT * FROM traces WHERE a = $toString AND b = '$constructor'",
+					whereClause: 'service.name = "$constructor" AND env = "$toString"',
+					plain: "$toString-$constructor",
+				},
+				{},
+			),
+		).toEqual({
+			sql: "SELECT * FROM traces WHERE a = $toString AND b = '$constructor'",
+			whereClause: 'service.name = "$constructor" AND env = "$toString"',
+			plain: "$toString-$constructor",
+		})
+		expect(interpolateDisplayText("$toString $constructor", {})).toBe("$toString $constructor")
+		expect(hasUnresolvedVariableRefs({ sql: "x = $toString" }, ["toString"], {})).toBe(true)
+	})
 })
 
 describe("interpolateWidgetParams — whereClause", () => {

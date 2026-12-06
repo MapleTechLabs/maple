@@ -423,6 +423,34 @@ describe("rawSqlIssue org filter review follow-ups", () => {
 	])("still rejects a comma item that is not a table: %s", (sql) => {
 		expect(rawSqlIssue(sql)?.code).toBe("InvalidMacro")
 	})
+
+	it.each([
+		"SELECT count() FROM traces WHERE $__orgFilter UNION ALL SELECT count() FROM logs",
+		"SELECT count() FROM traces UNION SELECT count() FROM logs WHERE $__orgFilter",
+		"SELECT TraceId FROM traces WHERE $__orgFilter INTERSECT SELECT TraceId FROM logs",
+		"SELECT TraceId FROM traces WHERE $__orgFilter EXCEPT DISTINCT SELECT TraceId FROM logs",
+		"(SELECT count() FROM traces WHERE $__orgFilter) UNION ALL (SELECT count() FROM logs)",
+	])("rejects compound queries where any top-level set branch lacks $__orgFilter: %s", (sql) => {
+		expect(rawSqlIssue(sql)?.code).toBe("MissingOrgFilter")
+	})
+
+	it.each([
+		"SELECT count() FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp) UNION ALL SELECT count() FROM logs WHERE $__orgFilter",
+		"SELECT TraceId FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp) INTERSECT SELECT TraceId FROM logs WHERE $__orgFilter",
+		"SELECT TraceId FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp) EXCEPT SELECT TraceId FROM logs WHERE $__orgFilter",
+	])("rejects compound alert and dashboard queries where a branch lacks a time bound: %s", (sql) => {
+		expect(rawSqlIssue(sql, { workload: "alert" })?.code).toBe("InvalidMacro")
+		expect(rawSqlIssue(sql, { workload: "dashboard" })?.code).toBe("InvalidMacro")
+		expect(rawSqlIssue(sql, { workload: "interactive" })).toBeNull()
+	})
+
+	it("accepts compound queries when every branch carries $__orgFilter and required time bounds", () => {
+		const sql =
+			"SELECT count() FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp) UNION ALL SELECT count() FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)"
+		expect(rawSqlIssue(sql, { workload: "interactive" })).toBeNull()
+		expect(rawSqlIssue(sql, { workload: "dashboard" })).toBeNull()
+		expect(rawSqlIssue(sql, { workload: "alert" })).toBeNull()
+	})
 })
 
 describe("rawAlertPerformanceHints", () => {

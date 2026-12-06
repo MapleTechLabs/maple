@@ -19,7 +19,7 @@
 
 import { escapeClickHouseString } from "@maple-dev/effect-orm/sql"
 import { parseWhereClause, splitWhereClause } from "@maple/domain/where-clause"
-import { Schema, Array as Arr, Record as Rec, String as Str, Predicate } from "effect"
+import { Option, Schema, Array as Arr, Record as Rec, String as Str, Predicate } from "effect"
 import { replaceWith } from "@maple/strings"
 import { collectPromqlVariableRefs, interpolatePromqlVariables } from "../promql-widget/variables"
 
@@ -41,8 +41,13 @@ export type VariableValues = Record<string, ResolvedVariable | undefined>
 // `${name}` first so the branch consumes the braces; both forms require a
 // leading letter, which is what keeps `$__` macros out of reach.
 const VAR_REF = /\$\{([A-Za-z][A-Za-z0-9_]*)\}|\$([A-Za-z][A-Za-z0-9_]*)/g
+const VAR_REF_STICKY = /\$\{([A-Za-z][A-Za-z0-9_]*)\}|\$([A-Za-z][A-Za-z0-9_]*)/y
 
 const WHERE_CLAUSE_KEY = /whereclause$/i
+
+/** Own-property lookup so `$constructor`, `$toString`, etc. never resolve on `Object.prototype`. */
+const lookupVariable = (values: VariableValues, name: string): ResolvedVariable | undefined =>
+	Option.getOrUndefined(Rec.get(values, name))
 
 function sqlLiteral(variable: ResolvedVariable): string {
 	if (variable.isAll) {
@@ -53,6 +58,107 @@ function sqlLiteral(variable: ResolvedVariable): string {
 		)
 	}
 	return `'${escapeClickHouseString(variable.value)}'`
+}
+
+/** Escaped value for interpolation inside an existing single-quoted SQL string literal (no outer quotes). */
+function sqlStringFragment(variable: ResolvedVariable): string {
+	if (variable.isAll) {
+		return escapeClickHouseString(Arr.join(variable.options, ","))
+	}
+	return escapeClickHouseString(variable.value)
+}
+
+/**
+ * Lex ClickHouse SQL into code spans, single-quoted string literals (`''` and `\'` escapes),
+ * and SQL comments (`-- ...`, `/* ... *\/`). Code spans get full `sqlLiteral(...)` quoting,
+ * single-quoted literals get escaped content without extra quotes (preventing quote breakout
+ * on patterns like `LIKE '%$search%'` or `= '$service'`), and comments stay untouched.
+ */
+function interpolateSql(input: string, values: VariableValues): string {
+	const out: Array<string> = []
+	const n = input.length
+	let i = 0
+	let codeStart = 0
+
+	const flushCode = (end: number) => {
+		if (end <= codeStart) return
+		const chunk = Str.slice(codeStart, end)(input)
+		out.push(
+			replaceRefs(chunk, (name) => {
+				const variable = lookupVariable(values, name)
+				return variable === undefined ? null : sqlLiteral(variable)
+			}),
+		)
+	}
+
+	while (i < n) {
+		const ch = input[i]
+		const next = input[i + 1]
+
+		if (ch === "-" && next === "-") {
+			flushCode(i)
+			const nl = Option.getOrUndefined(Str.indexOf("\n")(Str.slice(i + 2)(input)))
+			const end = nl === undefined ? n : i + 2 + nl + 1
+			out.push(Str.slice(i, end)(input))
+			i = end
+			codeStart = i
+			continue
+		}
+
+		if (ch === "/" && next === "*") {
+			flushCode(i)
+			const close = Option.getOrUndefined(Str.indexOf("*/")(Str.slice(i + 2)(input)))
+			const end = close === undefined ? n : i + 2 + close + 2
+			out.push(Str.slice(i, end)(input))
+			i = end
+			codeStart = i
+			continue
+		}
+
+		if (ch === "'") {
+			flushCode(i)
+			out.push("'")
+			i += 1
+			while (i < n) {
+				const c = input[i]
+				if (c === "\\" && i + 1 < n) {
+					out.push(Str.slice(i, i + 2)(input))
+					i += 2
+					continue
+				}
+				if (c === "'" && input[i + 1] === "'") {
+					out.push("''")
+					i += 2
+					continue
+				}
+				if (c === "'") {
+					out.push("'")
+					i += 1
+					break
+				}
+				if (c === "$") {
+					VAR_REF_STICKY.lastIndex = i
+					const match = VAR_REF_STICKY.exec(input)
+					if (match !== null) {
+						const name = match[1] ?? match[2] ?? ""
+						const variable = lookupVariable(values, name)
+						out.push(variable === undefined ? match[0] : sqlStringFragment(variable))
+						i += match[0].length
+						continue
+					}
+				}
+				out.push(c ?? "")
+				i += 1
+			}
+			codeStart = i
+			continue
+		}
+
+		i += 1
+	}
+
+	flushCode(n)
+	return Arr.join(out, "")
 }
 
 function replaceRefs(input: string, resolve: (name: string) => string | null): string {
@@ -97,7 +203,7 @@ export function collectExpandedVariableRefs(params: unknown): string[] {
 /** Each resolved reference replaced by its value, or by `placeholder` when given; unknown ones stay literal. */
 const substituteClause = (clause: string, values: VariableValues, placeholder?: string): string =>
 	replaceRefs(clause, (name) => {
-		const variable = values[name]
+		const variable = lookupVariable(values, name)
 		return variable === undefined ? null : (placeholder ?? variable.value)
 	})
 
@@ -193,7 +299,7 @@ function interpolateWhereClause(input: string, values: VariableValues): string {
 	const kept: string[] = []
 	for (const clause of splitWhereClause(input)) {
 		const refs = collectVariableRefs(clause)
-		const dropped = Arr.some(refs, (name) => values[name]?.isAll === true)
+		const dropped = Arr.some(refs, (name) => lookupVariable(values, name)?.isAll === true)
 		if (dropped) continue
 		kept.push(keepsClausePredicates(clause, values) ? substituteClause(clause, values) : clause)
 	}
@@ -213,16 +319,13 @@ function interpolateString(input: string, key: string | undefined, values: Varia
 	if (key === "promql") return interpolatePromqlVariables(input, values)
 	if (!Str.includes("$")(input)) return input
 	if (key === "sql") {
-		return replaceRefs(input, (name) => {
-			const variable = values[name]
-			return variable === undefined ? null : sqlLiteral(variable)
-		})
+		return interpolateSql(input, values)
 	}
 	if (key !== undefined && WHERE_CLAUSE_KEY.test(key)) {
 		return interpolateWhereClause(input, values)
 	}
 	return replaceRefs(input, (name) => {
-		const variable = values[name]
+		const variable = lookupVariable(values, name)
 		if (variable === undefined) return null
 		return variable.isAll ? Arr.join(variable.options, ",") : variable.value
 	})
@@ -265,7 +368,7 @@ export function interpolateWidgetParams(
 export function interpolateDisplayText(text: string, values: VariableValues): string {
 	if (!Str.includes("$")(text)) return text
 	return replaceRefs(text, (name) => {
-		const variable = values[name]
+		const variable = lookupVariable(values, name)
 		if (variable === undefined) return null
 		return variable.isAll ? "All" : variable.value
 	})
@@ -284,5 +387,8 @@ export function hasUnresolvedVariableRefs(
 	if (!params || definedNames.length === 0) return false
 	const encoded = encodeJson(params)
 	const refs = [...collectVariableRefs(encoded), ...collectPromqlVariableRefs(encoded)]
-	return Arr.some(refs, (name) => definedNames.includes(name) && values[name] === undefined)
+	return Arr.some(
+		refs,
+		(name) => definedNames.includes(name) && lookupVariable(values, name) === undefined,
+	)
 }

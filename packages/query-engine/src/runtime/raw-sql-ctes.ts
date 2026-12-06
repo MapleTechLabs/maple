@@ -1,5 +1,9 @@
-import { String as Str } from "effect"
+import { Array as Arr, String as Str } from "effect"
 import { maskLiteralsAndComments } from "@maple-dev/effect-orm/sql"
+import { RawSqlValidationError } from "@maple/domain/http"
+
+/** Hard character cap on the rewritten SQL produced by nested CTE inlining. */
+export const MAX_EXPANDED_RAW_SQL_LENGTH = 128_000
 
 // A warehouse token with row-level filters only sees a CTE in the query level that
 // declares it: a CTE read from another CTE, from a subquery, or through `IN cte`
@@ -154,13 +158,20 @@ const hasAlias = (masked: string, at: number): boolean => {
 /**
  * Write each body from `bodies` in place of a read of its CTE in `text`. `keepTopLevel`
  * keeps the reads at paren depth 0 of `text` (the final SELECT's own FROM and JOINs).
+ * Returns `null` before allocating when the result would exceed `maxLength` characters.
  */
-const inlineReads = (text: string, bodies: ReadonlyMap<string, string>, keepTopLevel: boolean): string => {
-	if (bodies.size === 0) return text
+const inlineReads = (
+	text: string,
+	bodies: ReadonlyMap<string, string>,
+	keepTopLevel: boolean,
+	maxLength: number,
+): string | null => {
+	if (bodies.size === 0) return text.length > maxLength ? null : text
 	const masked = maskLiteralsAndComments(text)
 	const depths = depthsOf(masked)
 	const read = /\b(FROM|JOIN|IN)(\s+)([A-Za-z_][A-Za-z0-9_]*)\b(?!\s*[.(])/gi
-	let out = ""
+	const parts: Array<string> = []
+	let outLength = 0
 	let last = 0
 	for (let m = read.exec(masked); m !== null; m = read.exec(masked)) {
 		const name = m[3] ?? ""
@@ -169,34 +180,82 @@ const inlineReads = (text: string, bodies: ReadonlyMap<string, string>, keepTopL
 		const isIn = Str.toUpperCase(m[1] ?? "") === "IN"
 		if (body === undefined || (keepTopLevel && !isIn && depths[m.index] === 0)) continue
 		const nameEnd = nameStart + name.length
-		const replacement = isIn || hasAlias(masked, nameEnd) ? `(${body})` : `(${body}) AS ${name}`
-		out += Str.slice(last, nameStart)(text) + replacement
+		const useAlias = !isIn && !hasAlias(masked, nameEnd)
+		const replacementLength = useAlias ? body.length + 6 + name.length : body.length + 2
+		const nextLength = outLength + (nameStart - last) + replacementLength
+		if (nextLength > maxLength) return null
+		parts.push(
+			Str.slice(last, nameStart)(text),
+			useAlias ? `(${body}) AS ${name}` : `(${body})`,
+		)
+		outLength = nextLength
 		last = nameEnd
 	}
-	return out + Str.slice(last)(text)
+	const tailLength = text.length - last
+	if (outLength + tailLength > maxLength) return null
+	parts.push(Str.slice(last)(text))
+	return Arr.join(parts, "")
 }
 
-/** Rewrite a raw query so no CTE is read outside the query level that declares it. */
-export const inlineNestedCteReads = (sql: string): string => {
+/**
+ * Rewrite a raw query so no CTE is read outside the query level that declares it.
+ * Returns `null` before allocating huge strings when cumulative expansion exceeds `maxLength`.
+ */
+export const tryInlineNestedCteReads = (
+	sql: string,
+	maxLength: number = MAX_EXPANDED_RAW_SQL_LENGTH,
+): string | null => {
 	const masked = maskLiteralsAndComments(sql)
 	const clause = parseWithClause(masked)
 	if (clause === null || clause.ctes.length === 0) return sql
 
 	// Each body only sees the CTEs declared before it, already self-contained.
+	// Track cumulative output length across all CTE bodies + non-body SQL + final SELECT
+	// so chained doubling CTEs fail fast before allocating large intermediate strings.
 	const bodies = new Map<string, string>()
 	const rewritten: Array<readonly [Cte, string]> = []
+	let cumulativeLength = 0
+	let lastGapEnd = 0
 	for (const cte of clause.ctes) {
-		const body = inlineReads(Str.slice(cte.bodyStart, cte.bodyEnd)(sql), bodies, false)
+		const gapLength = cte.bodyStart - lastGapEnd
+		const remaining = maxLength - cumulativeLength - gapLength
+		if (remaining < 0) return null
+		const body = inlineReads(Str.slice(cte.bodyStart, cte.bodyEnd)(sql), bodies, false, remaining)
+		if (body === null) return null
+		cumulativeLength += gapLength + body.length
+		if (cumulativeLength > maxLength) return null
+		lastGapEnd = cte.bodyEnd
 		rewritten.push([cte, body])
 		bodies.set(cte.name, body)
 	}
 
-	let out = ""
+	const selectGapLength = clause.selectStart - lastGapEnd
+	const selectRemaining = maxLength - cumulativeLength - selectGapLength
+	if (selectRemaining < 0) return null
+	const finalSelect = inlineReads(Str.slice(clause.selectStart)(sql), bodies, true, selectRemaining)
+	if (finalSelect === null) return null
+
+	const parts: Array<string> = []
 	let last = 0
 	for (const [cte, body] of rewritten) {
-		out += Str.slice(last, cte.bodyStart)(sql) + body
+		parts.push(Str.slice(last, cte.bodyStart)(sql), body)
 		last = cte.bodyEnd
 	}
-	out += Str.slice(last, clause.selectStart)(sql)
-	return out + inlineReads(Str.slice(clause.selectStart)(sql), bodies, true)
+	parts.push(Str.slice(last, clause.selectStart)(sql), finalSelect)
+	return Arr.join(parts, "")
+}
+
+/** Rewrite a raw query so no CTE is read outside the query level that declares it. */
+export const inlineNestedCteReads = (
+	sql: string,
+	maxLength: number = MAX_EXPANDED_RAW_SQL_LENGTH,
+): string => {
+	const result = tryInlineNestedCteReads(sql, maxLength)
+	if (result === null) {
+		throw new RawSqlValidationError({
+			code: "ResourceLimit",
+			message: `Expanded raw SQL exceeds the ${maxLength}-character limit (reduce nested CTE reuse)`,
+		})
+	}
+	return result
 }

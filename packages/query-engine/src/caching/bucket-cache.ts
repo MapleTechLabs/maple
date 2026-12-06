@@ -81,6 +81,8 @@ const BUCKET_CACHE_NAMESPACE = "qe-ts-buckets"
 const CACHE_VERSION = 2 as const
 const EMPTY_BUCKETS: ReadonlyArray<CachedBucket> = []
 
+const floorToBucketMs = (epochMs: number, bucketMs: number): number => Math.floor(epochMs / bucketMs) * bucketMs
+
 const sha256Hex = async (input: string): Promise<string> => {
 	const bytes = new TextEncoder().encode(input)
 	const digest = await crypto.subtle.digest("SHA-256", bytes)
@@ -457,7 +459,12 @@ export class BucketCacheService extends Context.Service<BucketCacheService, Buck
 			) {
 				const bucketMs = request.bucketSeconds * 1000
 				const segmentMs = bucketMs * segmentBucketCount
-				const fluxBoundaryMs = (yield* Clock.currentTimeMillis) - fluxSeconds * 1000
+				// Align down to a bucket boundary so `findMissingRanges` never splits a
+				// single bucket across the cachable prefix and the live-tail query.
+				const fluxBoundaryMs = floorToBucketMs(
+					(yield* Clock.currentTimeMillis) - fluxSeconds * 1000,
+					bucketMs,
+				)
 				const fingerprint = yield* Effect.promise(() =>
 					generateFingerprint(
 						request.orgId,
@@ -652,7 +659,10 @@ export class BucketCacheService extends Context.Service<BucketCacheService, Buck
 						{ concurrency: readConcurrency, discard: true },
 					)
 
+					const alignedRequestStartMs = floorToBucketMs(request.startMs, bucketMs)
 					const pointsByBucket = new Map<string, TimeseriesPoint>()
+					// Only reuse cached full buckets whose start is inside [request.startMs, request.endMs).
+					// An unaligned leading partial bucket is always fetched fresh by `findMissingRanges`.
 					for (const cachedPoint of slicePointsFromBuckets(
 						existingBuckets,
 						request.startMs,
@@ -660,14 +670,18 @@ export class BucketCacheService extends Context.Service<BucketCacheService, Buck
 					)) {
 						pointsByBucket.set(cachedPoint.bucket, cachedPoint)
 					}
-					for (const { points } of rangeResults) {
+					for (const { item, points } of rangeResults) {
+						// Clip each sub-range's points to its own bucket-aligned window within
+						// the request so an inclusive end-boundary point cannot overwrite an
+						// adjacent valid cached bucket.
+						const rangeStartMs = Math.max(
+							alignedRequestStartMs,
+							floorToBucketMs(item.range.startMs, bucketMs),
+						)
+						const rangeEndMs = Math.min(request.endMs, item.range.endMs)
 						for (const freshPoint of points) {
 							const pointMs = parseWarehouseDateTime(freshPoint.bucket)
-							if (
-								!Number.isNaN(pointMs) &&
-								pointMs >= request.startMs &&
-								pointMs < request.endMs
-							) {
+							if (!Number.isNaN(pointMs) && pointMs >= rangeStartMs && pointMs < rangeEndMs) {
 								pointsByBucket.set(freshPoint.bucket, freshPoint)
 							}
 						}

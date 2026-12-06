@@ -31,6 +31,7 @@ import { orgIdParam, utcSecondsParam } from "../tables"
 import { resolveMetricTable, metricsSelectExprs, timeseriesBucket, wholeRangeEnd } from "./query-helpers"
 import { deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
 import { buildAttrFilterCondition } from "../../traces-shared"
+import { MAX_SPARKLINES_POINTS, MAX_TIMESERIES_POINTS } from "../../limits"
 import { finalizeTimeseries } from "./series-cap"
 import { Array as Arr } from "effect"
 
@@ -1041,6 +1042,10 @@ export function metricExemplarsQuery(opts: MetricExemplarsOpts) {
 		}))
 		.where(($) => [$.exemplarRank.lte(opts.perBucket ?? METRIC_EXEMPLARS_PER_BUCKET)])
 	const limit = opts.limit ?? METRIC_EXEMPLARS_LIMIT
+	// Defensive ceiling for coverBuckets: a chart with at most MAX_TIMESERIES_POINTS
+	// buckets keeps every bucket winner while preventing unbounded result sets if a
+	// caller passes a tiny bucketSeconds over a wide range.
+	const coverLimit = Math.max(Math.floor(limit), MAX_TIMESERIES_POINTS)
 	// Bucket winners first, so the limit's share goes to them before any bucket's second.
 	const covered = fromQuery(perBucket, "per_bucket").select(($) => ({
 		bucket: $.bucket,
@@ -1064,6 +1069,8 @@ export function metricExemplarsQuery(opts: MetricExemplarsOpts) {
 						serviceName: $.serviceName,
 					}))
 					.where(() => [CH.rawCond(`exemplarRank = 1 OR coverRank <= ${Math.floor(limit)}`)])
+					.orderBy(($) => [[$.coverRank, "asc"]])
+					.limit(coverLimit)
 			: perBucket.orderBy(["value", "desc"]).limit(limit)
 	return fromQuery(kept, "kept")
 		.select(($) => ({
@@ -1489,6 +1496,7 @@ export function metricsSparklinesQuery(
 			}))
 			.where(($) => [$.observations.gt(0)])
 			.orderBy(["bucket", "asc"])
+			.limit(MAX_SPARKLINES_POINTS)
 			.format("JSON")
 	}
 
@@ -1511,6 +1519,7 @@ export function metricsSparklinesQuery(
 		])
 		.groupBy("bucket", "metricName")
 		.orderBy(["bucket", "asc"])
+		.limit(MAX_SPARKLINES_POINTS)
 		.format("JSON")
 }
 

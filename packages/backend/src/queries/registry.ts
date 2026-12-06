@@ -3,6 +3,7 @@ import * as CH from "@maple/query-engine/ch"
 import * as Integrations from "@maple/query-engine-integrations"
 import { defineQuery, windowParams } from "@maple/query-engine/registry"
 import { Queries as Core } from "@maple/query-engine/registry"
+import { timeRangeCache } from "@maple/query-engine/runtime"
 import type {
 	AwsInfraMetricsRequest,
 	AwsInfraPresenceRequest,
@@ -67,7 +68,7 @@ import type { OrgId } from "@maple/domain"
 const cloudflareInfraZoneCounters = defineQuery({
 	id: "cloudflareInfraZoneCounters",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: CloudflareInfraZonesRequest, orgId: OrgId) => {
 		const params = windowParams(payload, orgId)
 		// Counters (metrics_sum) + percentiles (metrics_gauge) run
@@ -80,7 +81,7 @@ const cloudflareInfraZoneCounters = defineQuery({
 const cloudflareInfraZoneLatency = defineQuery({
 	id: "cloudflareInfraZoneLatency",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: CloudflareInfraZonesRequest, orgId: OrgId) => {
 		const params = windowParams(payload, orgId)
 		// Zone-wide by design; the handler reports the filters as `ignoredFilters`.
@@ -91,7 +92,7 @@ const cloudflareInfraZoneLatency = defineQuery({
 const cloudflareInfraZoneFirewallTimeseries = defineQuery({
 	id: "cloudflareInfraZoneFirewallTimeseries",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: CloudflareInfraZoneSecurityRequest, orgId: OrgId) => {
 		const params = {
 			orgId: orgId,
@@ -110,7 +111,7 @@ const cloudflareInfraZoneFirewallTimeseries = defineQuery({
 const cloudflareInfraZoneFirewallTop = defineQuery({
 	id: "cloudflareInfraZoneFirewallTop",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: CloudflareInfraZoneSecurityRequest, orgId: OrgId) => {
 		const params = {
 			orgId: orgId,
@@ -126,7 +127,7 @@ const cloudflareInfraZoneFirewallTop = defineQuery({
 const cloudflareInfraZoneDnsTimeseries = defineQuery({
 	id: "cloudflareInfraZoneDnsTimeseries",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: CloudflareInfraZoneDnsRequest, orgId: OrgId) => {
 		const params = {
 			orgId: orgId,
@@ -145,7 +146,7 @@ const cloudflareInfraZoneDnsTimeseries = defineQuery({
 const cloudflareInfraZoneDnsBreakdown = defineQuery({
 	id: "cloudflareInfraZoneDnsBreakdown",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: CloudflareInfraZoneDnsRequest, orgId: OrgId) => {
 		const params = {
 			orgId: orgId,
@@ -161,7 +162,7 @@ const cloudflareInfraZoneDnsBreakdown = defineQuery({
 const cloudflareInfraWorkerCounters = defineQuery({
 	id: "cloudflareInfraWorkerCounters",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: CloudflareInfraWorkersRequest, orgId: OrgId) => {
 		const params = windowParams(payload, orgId)
 		return CH.compile(Integrations.cloudflareWorkerCountersSQL(), params)
@@ -171,7 +172,7 @@ const cloudflareInfraWorkerCounters = defineQuery({
 const cloudflareInfraWorkerLatency = defineQuery({
 	id: "cloudflareInfraWorkerLatency",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: CloudflareInfraWorkersRequest, orgId: OrgId) => {
 		const params = windowParams(payload, orgId)
 		return CH.compile(Integrations.cloudflareWorkerLatencySQL(), params)
@@ -181,7 +182,7 @@ const cloudflareInfraWorkerLatency = defineQuery({
 const cloudflareInfraQueueGauges = defineQuery({
 	id: "cloudflareInfraQueueGauges",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: CloudflareInfraPlatformResourcesRequest, orgId: OrgId) => {
 		const params = windowParams(payload, orgId)
 		return CH.compile(Integrations.cloudflareQueueGaugesSQL(), params)
@@ -191,7 +192,7 @@ const cloudflareInfraQueueGauges = defineQuery({
 const cloudflareInfraDurableObjects = defineQuery({
 	id: "cloudflareInfraDurableObjects",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: CloudflareInfraPlatformResourcesRequest, orgId: OrgId) => {
 		const params = windowParams(payload, orgId)
 		return CH.compile(Integrations.cloudflareDurableObjectCountersSQL(), params)
@@ -201,7 +202,7 @@ const cloudflareInfraDurableObjects = defineQuery({
 const cloudflareServiceCounters = defineQuery({
 	id: "cloudflareServiceCounters",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: ServiceCloudflareStatsRequest, orgId: OrgId) => {
 		const params = windowParams(payload, orgId)
 		// Counters (metrics_sum) + percentiles (metrics_gauge) run
@@ -215,7 +216,7 @@ const cloudflareServiceCounters = defineQuery({
 const cloudflareServiceLatency = defineQuery({
 	id: "cloudflareServiceLatency",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: ServiceCloudflareStatsRequest, orgId: OrgId) => {
 		const params = windowParams(payload, orgId)
 		// Counters (metrics_sum) + percentiles (metrics_gauge) run
@@ -229,7 +230,7 @@ const cloudflareServiceLatency = defineQuery({
 const planetscaleInfraTimeseries = defineQuery({
 	id: "planetscaleInfraTimeseries",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: PlanetScaleInfraTimeseriesRequest, orgId: OrgId) => {
 		const base = {
 			...windowParams(payload, orgId),
@@ -248,7 +249,7 @@ const planetscaleInfraTimeseries = defineQuery({
 const railwayInfraServices = defineQuery({
 	id: "railwayInfraServices",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: RailwayInfraServicesRequest, orgId: OrgId) =>
 		CH.compile(Integrations.railwayServicesSQL(), windowParams(payload, orgId)),
 })
@@ -256,7 +257,7 @@ const railwayInfraServices = defineQuery({
 const railwayInfraServiceTimeseries = defineQuery({
 	id: "railwayInfraServiceTimeseries",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: RailwayInfraServiceTimeseriesRequest, orgId: OrgId) =>
 		CH.compile(Integrations.railwayServiceTimeseriesSQL(), {
 			...windowParams(payload, orgId),
@@ -304,7 +305,7 @@ const vercelBucketed = (payload: VercelInfraTimeseriesRequest, orgId: OrgId) => 
 const vercelInfraProjectRequests = defineQuery({
 	id: "vercelInfraProjectRequests",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: VercelInfraProjectsRequest, orgId: OrgId) =>
 		CH.compile(Integrations.vercelProjectRequestsSQL(), vercelWindow(payload, orgId)),
 })
@@ -312,7 +313,7 @@ const vercelInfraProjectRequests = defineQuery({
 const vercelInfraProjectLatency = defineQuery({
 	id: "vercelInfraProjectLatency",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: VercelInfraProjectsRequest, orgId: OrgId) =>
 		CH.compile(Integrations.vercelProjectLatencySQL(), vercelWindow(payload, orgId)),
 })
@@ -320,7 +321,7 @@ const vercelInfraProjectLatency = defineQuery({
 const vercelInfraRequestTimeseries = defineQuery({
 	id: "vercelInfraRequestTimeseries",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: VercelInfraTimeseriesRequest, orgId: OrgId) =>
 		CH.compile(
 			Integrations.vercelRequestTimeseriesSQL({
@@ -334,7 +335,7 @@ const vercelInfraRequestTimeseries = defineQuery({
 const vercelInfraEdgeLatencyTimeseries = defineQuery({
 	id: "vercelInfraEdgeLatencyTimeseries",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: VercelInfraTimeseriesRequest, orgId: OrgId) =>
 		CH.compile(
 			Integrations.vercelEdgeLatencyTimeseriesSQL({ projectId: payload.projectId }),
@@ -345,7 +346,7 @@ const vercelInfraEdgeLatencyTimeseries = defineQuery({
 const vercelInfraFunctionTimeseries = defineQuery({
 	id: "vercelInfraFunctionTimeseries",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: VercelInfraTimeseriesRequest, orgId: OrgId) =>
 		CH.compile(
 			Integrations.vercelFunctionTimeseriesSQL({ projectId: payload.projectId }),
@@ -356,7 +357,7 @@ const vercelInfraFunctionTimeseries = defineQuery({
 const vercelInfraBreakdown = defineQuery({
 	id: "vercelInfraBreakdown",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: VercelInfraBreakdownRequest, orgId: OrgId) =>
 		CH.compile(
 			Integrations.vercelProjectBreakdownSQL(
@@ -374,7 +375,7 @@ const vercelInfraBreakdown = defineQuery({
 const vercelInfraTopPaths = defineQuery({
 	id: "vercelInfraTopPaths",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: VercelInfraProjectDetailRequest, orgId: OrgId) =>
 		CH.compile(Integrations.vercelProjectTopPathsSQL(), {
 			...vercelWindow(payload, orgId),
@@ -385,7 +386,7 @@ const vercelInfraTopPaths = defineQuery({
 const vercelInfraErrorLogs = defineQuery({
 	id: "vercelInfraErrorLogs",
 	profile: "list",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: VercelInfraProjectDetailRequest, orgId: OrgId) =>
 		CH.compile(Integrations.vercelProjectErrorLogsSQL(), {
 			...vercelWindow(payload, orgId),
@@ -396,7 +397,7 @@ const vercelInfraErrorLogs = defineQuery({
 const vercelAiGatewaySummary = defineQuery({
 	id: "vercelAiGatewaySummary",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: VercelInfraTimeseriesRequest, orgId: OrgId) =>
 		CH.compile(
 			Integrations.vercelAiGatewaySummarySQL({ projectId: payload.projectId }),
@@ -407,7 +408,7 @@ const vercelAiGatewaySummary = defineQuery({
 const vercelAiGatewayByModel = defineQuery({
 	id: "vercelAiGatewayByModel",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: VercelInfraTimeseriesRequest, orgId: OrgId) =>
 		CH.compile(
 			Integrations.vercelAiGatewayByModelSQL({ projectId: payload.projectId }),
@@ -418,7 +419,7 @@ const vercelAiGatewayByModel = defineQuery({
 const vercelAiGatewayByProject = defineQuery({
 	id: "vercelAiGatewayByProject",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: VercelInfraTimeseriesRequest, orgId: OrgId) =>
 		CH.compile(Integrations.vercelAiGatewayByProjectSQL(), vercelWindow(payload, orgId)),
 })
@@ -426,7 +427,7 @@ const vercelAiGatewayByProject = defineQuery({
 const vercelAiGatewayTimeseries = defineQuery({
 	id: "vercelAiGatewayTimeseries",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: VercelInfraTimeseriesRequest, orgId: OrgId) =>
 		CH.compile(
 			Integrations.vercelAiGatewayTimeseriesSQL({ projectId: payload.projectId }),
@@ -437,7 +438,7 @@ const vercelAiGatewayTimeseries = defineQuery({
 const vercelInfraProjectFunctions = defineQuery({
 	id: "vercelInfraProjectFunctions",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: VercelInfraProjectsRequest, orgId: OrgId) =>
 		CH.compile(Integrations.vercelProjectFunctionsSQL(), vercelWindow(payload, orgId)),
 })
@@ -445,7 +446,7 @@ const vercelInfraProjectFunctions = defineQuery({
 const vercelInfraFunctionRoutes = defineQuery({
 	id: "vercelInfraFunctionRoutes",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: VercelInfraProjectDetailRequest, orgId: OrgId) =>
 		CH.compile(Integrations.vercelFunctionRoutesSQL(), {
 			...vercelWindow(payload, orgId),
@@ -456,7 +457,7 @@ const vercelInfraFunctionRoutes = defineQuery({
 const vercelInfraRouteTimeseries = defineQuery({
 	id: "vercelInfraRouteTimeseries",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: VercelInfraFunctionTimeseriesRequest, orgId: OrgId) =>
 		CH.compile(
 			Integrations.vercelFunctionRouteTimeseriesSQL({ route: payload.route, host: payload.host }),
@@ -470,7 +471,7 @@ const vercelInfraRouteTimeseries = defineQuery({
 const vercelInfraDependencies = defineQuery({
 	id: "vercelInfraDependencies",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: VercelInfraProjectDetailRequest, orgId: OrgId) =>
 		CH.compile(Integrations.vercelProjectDependenciesSQL(), {
 			...vercelWindow(payload, orgId),
@@ -481,7 +482,7 @@ const vercelInfraDependencies = defineQuery({
 const vercelSpeedInsightsMetrics = defineQuery({
 	id: "vercelSpeedInsightsMetrics",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: VercelInfraWindowRequest, orgId: OrgId) =>
 		CH.compile(
 			Integrations.vercelSpeedInsightsSQL(
@@ -496,7 +497,7 @@ const vercelSpeedInsightsMetrics = defineQuery({
 const vercelSpeedInsightsRoutes = defineQuery({
 	id: "vercelSpeedInsightsRoutes",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: VercelInfraWindowRequest, orgId: OrgId) =>
 		CH.compile(
 			Integrations.vercelSpeedInsightsSQL(
@@ -511,7 +512,7 @@ const vercelSpeedInsightsRoutes = defineQuery({
 const vercelSpeedInsightsDevices = defineQuery({
 	id: "vercelSpeedInsightsDevices",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: VercelInfraWindowRequest, orgId: OrgId) =>
 		CH.compile(
 			Integrations.vercelSpeedInsightsSQL(
@@ -526,7 +527,7 @@ const vercelSpeedInsightsDevices = defineQuery({
 const vercelWebAnalyticsSummary = defineQuery({
 	id: "vercelWebAnalyticsSummary",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: VercelInfraWindowRequest, orgId: OrgId) =>
 		CH.compile(
 			Integrations.vercelWebAnalyticsSummarySQL(
@@ -541,7 +542,7 @@ const vercelWebAnalyticsTop = (id: string, dimension: Integrations.VercelWebAnal
 	defineQuery({
 		id,
 		profile: "aggregation",
-		cache: 15,
+		cache: timeRangeCache,
 		compile: (payload: VercelInfraWindowRequest, orgId: OrgId) =>
 			CH.compile(
 				Integrations.vercelWebAnalyticsTopSQL(
@@ -563,7 +564,7 @@ const vercelWebAnalyticsEvents = vercelWebAnalyticsTop("vercelWebAnalyticsEvents
 const supabaseInfraProjectGauges = defineQuery({
 	id: "supabaseInfraProjectGauges",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: SupabaseInfraProjectsRequest, orgId: OrgId) =>
 		CH.compile(Integrations.supabaseProjectGaugesSQL(), windowParams(payload, orgId)),
 })
@@ -571,7 +572,7 @@ const supabaseInfraProjectGauges = defineQuery({
 const supabaseInfraProjectCpu = defineQuery({
 	id: "supabaseInfraProjectCpu",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: SupabaseInfraProjectsRequest, orgId: OrgId) =>
 		CH.compile(Integrations.supabaseProjectCpuSQL(), windowParams(payload, orgId)),
 })
@@ -585,7 +586,7 @@ const supabaseProjectSeriesParams = (payload: SupabaseInfraProjectTimeseriesRequ
 const supabaseInfraProjectGaugeSeries = defineQuery({
 	id: "supabaseInfraProjectGaugeSeries",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: SupabaseInfraProjectTimeseriesRequest, orgId: OrgId) =>
 		CH.compile(Integrations.supabaseProjectGaugeSeriesSQL(), supabaseProjectSeriesParams(payload, orgId)),
 })
@@ -593,7 +594,7 @@ const supabaseInfraProjectGaugeSeries = defineQuery({
 const supabaseInfraProjectRateSeries = defineQuery({
 	id: "supabaseInfraProjectRateSeries",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: SupabaseInfraProjectTimeseriesRequest, orgId: OrgId) =>
 		CH.compile(Integrations.supabaseProjectRateSeriesSQL(), supabaseProjectSeriesParams(payload, orgId)),
 })
@@ -607,7 +608,7 @@ const supabaseProjectParams = (payload: SupabaseProjectWindowRequest, orgId: Org
 const supabaseLogsProjectsSummary = defineQuery({
 	id: "supabaseLogsProjectsSummary",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: SupabaseInfraProjectsRequest, orgId: OrgId) =>
 		CH.compile(Integrations.supabaseLogsProjectsSummarySQL(), windowParams(payload, orgId)),
 })
@@ -615,7 +616,7 @@ const supabaseLogsProjectsSummary = defineQuery({
 const supabaseApiTrafficSeries = defineQuery({
 	id: "supabaseApiTrafficSeries",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: SupabaseInfraProjectTimeseriesRequest, orgId: OrgId) =>
 		CH.compile(Integrations.supabaseApiTrafficSeriesSQL(), supabaseProjectSeriesParams(payload, orgId)),
 })
@@ -623,7 +624,7 @@ const supabaseApiTrafficSeries = defineQuery({
 const supabaseApiTrafficTotals = defineQuery({
 	id: "supabaseApiTrafficTotals",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: SupabaseProjectWindowRequest, orgId: OrgId) =>
 		CH.compile(Integrations.supabaseApiTrafficTotalsSQL(), supabaseProjectParams(payload, orgId)),
 })
@@ -631,7 +632,7 @@ const supabaseApiTrafficTotals = defineQuery({
 const supabaseApiTopPaths = defineQuery({
 	id: "supabaseApiTopPaths",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: SupabaseProjectWindowRequest, orgId: OrgId) =>
 		CH.compile(Integrations.supabaseApiTopPathsSQL(), supabaseProjectParams(payload, orgId)),
 })
@@ -639,7 +640,7 @@ const supabaseApiTopPaths = defineQuery({
 const supabaseProjectCallers = defineQuery({
 	id: "supabaseProjectCallers",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: SupabaseInfraProjectTimeseriesRequest, orgId: OrgId) =>
 		CH.compile(Integrations.supabaseProjectCallersSQL(), supabaseProjectParams(payload, orgId)),
 })
@@ -647,7 +648,7 @@ const supabaseProjectCallers = defineQuery({
 const supabaseProjectCallerSeries = defineQuery({
 	id: "supabaseProjectCallerSeries",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: SupabaseInfraProjectTimeseriesRequest, orgId: OrgId) =>
 		CH.compile(
 			Integrations.supabaseProjectCallerSeriesSQL(),
@@ -659,7 +660,7 @@ const supabaseProjectCallerSeries = defineQuery({
 const supabaseLogIssues = defineQuery({
 	id: "supabaseLogIssues",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: SupabaseLogIssuesRequest, orgId: OrgId) =>
 		payload.projectRef === undefined
 			? CH.compile(
@@ -684,7 +685,7 @@ const awsInfraPresence = defineQuery({
 const awsInfraMetrics = defineQuery({
 	id: "awsInfraMetrics",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: AwsInfraMetricsRequest, orgId: OrgId) =>
 		CH.compile(Integrations.awsInfraMetricsSQL(payload.kind, "hourly"), windowParams(payload, orgId)),
 })
@@ -693,7 +694,7 @@ const awsInfraMetrics = defineQuery({
 const awsInfraMetricsRaw = defineQuery({
 	id: "awsInfraMetricsRaw",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: AwsInfraMetricsRequest, orgId: OrgId) =>
 		CH.compile(Integrations.awsInfraMetricsSQL(payload.kind, "raw"), windowParams(payload, orgId)),
 })
@@ -701,7 +702,7 @@ const awsInfraMetricsRaw = defineQuery({
 const awsInfraSparklines = defineQuery({
 	id: "awsInfraSparklines",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: AwsInfraSparklinesRequest, orgId: OrgId) => {
 		// The stream sends one point per minute.
 		const bucketSeconds = Math.max(60, payload.bucketSeconds)
@@ -716,7 +717,7 @@ const awsInfraSparklines = defineQuery({
 const awsInfraTimeseries = defineQuery({
 	id: "awsInfraTimeseries",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: AwsInfraTimeseriesRequest, orgId: OrgId) =>
 		CH.compile(Integrations.awsInfraTimeseriesSQL(payload.kind, payload.keys), {
 			...windowParams(payload, orgId),
@@ -736,7 +737,7 @@ const gcpInfraPresence = defineQuery({
 const gcpInfraMetrics = defineQuery({
 	id: "gcpInfraMetrics",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: GcpInfraMetricsRequest, orgId: OrgId) =>
 		CH.compile(Integrations.gcpInfraMetricsSQL(payload.service), windowParams(payload, orgId)),
 })
@@ -744,7 +745,7 @@ const gcpInfraMetrics = defineQuery({
 const gcpInfraTimeseries = defineQuery({
 	id: "gcpInfraTimeseries",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: GcpInfraTimeseriesRequest, orgId: OrgId) =>
 		CH.compile(Integrations.gcpInfraTimeseriesSQL(payload.source, payload.keys), {
 			orgId,
@@ -758,7 +759,7 @@ const gcpInfraTimeseries = defineQuery({
 const gcpInfraSparklines = defineQuery({
 	id: "gcpInfraSparklines",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: GcpInfraSparklinesRequest, orgId: OrgId) =>
 		CH.compile(Integrations.gcpInfraSparklinesSQL(payload.service), {
 			orgId,
@@ -772,7 +773,7 @@ const gcpInfraSparklines = defineQuery({
 const gcpCloudSqlTopQueries = defineQuery({
 	id: "gcpCloudSqlTopQueries",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: GcpCloudSqlInstanceRequest, orgId: OrgId) =>
 		CH.compile(Integrations.gcpCloudSqlTopQueriesSQL(payload.keys), windowParams(payload, orgId)),
 })
@@ -780,7 +781,7 @@ const gcpCloudSqlTopQueries = defineQuery({
 const gcpCloudSqlDatabases = defineQuery({
 	id: "gcpCloudSqlDatabases",
 	profile: "list",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: GcpCloudSqlInstanceRequest, orgId: OrgId) =>
 		CH.compile(Integrations.gcpCloudSqlDatabasesSQL(payload.keys), windowParams(payload, orgId)),
 })
@@ -788,7 +789,7 @@ const gcpCloudSqlDatabases = defineQuery({
 const gcpCloudSqlStatementSpans = defineQuery({
 	id: "gcpCloudSqlStatementSpans",
 	profile: "list",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: GcpCloudSqlStatementSpansRequest, orgId: OrgId) =>
 		CH.compile(
 			CH.serviceDbQuerySpansQuery({
@@ -812,7 +813,7 @@ const zoneDetailParams = (payload: CloudflareInfraZoneDetailRequest, orgId: OrgI
 const cloudflareInfraZoneDetailStatus = defineQuery({
 	id: "cloudflareInfraZoneDetailStatus",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: CloudflareInfraZoneDetailRequest, orgId: OrgId) =>
 		CH.compile(
 			Integrations.cloudflareZoneStatusTimeseriesSQL(toCloudflareFilters(payload)),
@@ -823,7 +824,7 @@ const cloudflareInfraZoneDetailStatus = defineQuery({
 const cloudflareInfraZoneDetailCache = defineQuery({
 	id: "cloudflareInfraZoneDetailCache",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: CloudflareInfraZoneDetailRequest, orgId: OrgId) =>
 		CH.compile(
 			Integrations.cloudflareZoneCacheTimeseriesSQL(toCloudflareFilters(payload)),
@@ -835,7 +836,7 @@ const cloudflareInfraZoneDetailCache = defineQuery({
 const cloudflareInfraZoneDetailLatency = defineQuery({
 	id: "cloudflareInfraZoneDetailLatency",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: CloudflareInfraZoneDetailRequest, orgId: OrgId) =>
 		CH.compile(Integrations.cloudflareZoneLatencyTimeseriesSQL(), zoneDetailParams(payload, orgId)),
 })
@@ -858,7 +859,7 @@ const workerDetailOpts = (payload: CloudflareInfraWorkerDetailRequest) => ({
 const cloudflareInfraWorkerDetailOutcomes = defineQuery({
 	id: "cloudflareInfraWorkerDetailOutcomes",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: CloudflareInfraWorkerDetailRequest, orgId: OrgId) =>
 		CH.compile(
 			Integrations.cloudflareWorkerOutcomeTimeseriesSQL(workerDetailOpts(payload)),
@@ -869,7 +870,7 @@ const cloudflareInfraWorkerDetailOutcomes = defineQuery({
 const cloudflareInfraWorkerDetailLatency = defineQuery({
 	id: "cloudflareInfraWorkerDetailLatency",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: CloudflareInfraWorkerDetailRequest, orgId: OrgId) =>
 		CH.compile(
 			Integrations.cloudflareWorkerLatencyTimeseriesSQL(workerDetailOpts(payload)),
@@ -880,7 +881,7 @@ const cloudflareInfraWorkerDetailLatency = defineQuery({
 const cloudflareInfraWorkerDetailDurableObjects = defineQuery({
 	id: "cloudflareInfraWorkerDetailDurableObjects",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: CloudflareInfraWorkerDetailRequest, orgId: OrgId) =>
 		CH.compile(
 			Integrations.cloudflareWorkerDurableObjectTimeseriesSQL(workerDetailOpts(payload)),
@@ -895,7 +896,9 @@ const cloudflareInfraWorkerDetailDurableObjects = defineQuery({
 const planetscaleServiceGauges = defineQuery({
 	id: "planetscaleServiceGauges",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
+	rowSchemaVariant: (payload: ServicePlanetScaleStatsRequest) =>
+		payload.database !== undefined ? "branch" : "database",
 	compile: (payload: ServicePlanetScaleStatsRequest, orgId: OrgId) => {
 		const params = windowParams(payload, orgId)
 		return payload.database !== undefined
@@ -907,7 +910,9 @@ const planetscaleServiceGauges = defineQuery({
 const planetscaleServiceConnections = defineQuery({
 	id: "planetscaleServiceConnections",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
+	rowSchemaVariant: (payload: ServicePlanetScaleStatsRequest) =>
+		payload.database !== undefined ? "branch" : "database",
 	compile: (payload: ServicePlanetScaleStatsRequest, orgId: OrgId) => {
 		const params = windowParams(payload, orgId)
 		return payload.database !== undefined
@@ -922,7 +927,11 @@ const planetscaleServiceConnections = defineQuery({
 const planetscaleServiceStorage = defineQuery({
 	id: "planetscaleServiceStorage",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
+	rowSchema: (payload: ServicePlanetScaleStatsRequest) =>
+		payload.database !== undefined
+			? Integrations.planetscaleBranchStorageRowSchema
+			: Integrations.planetscaleStorageRowSchema,
 	compile: (payload: ServicePlanetScaleStatsRequest, orgId: OrgId) => {
 		const params = windowParams(payload, orgId)
 		return payload.database !== undefined
@@ -968,7 +977,7 @@ const cloudflareInfraZoneFacets = defineQuery({
 const hostInfraNetworkTimeseries = defineQuery({
 	id: "hostInfraTimeseries",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: HostInfraTimeseriesRequest, orgId: OrgId) =>
 		CH.compile(CH.hostNetworkTimeseriesQuery(payload), {
 			...windowParams(payload, orgId),
@@ -979,7 +988,7 @@ const hostInfraNetworkTimeseries = defineQuery({
 const hostInfraGaugeTimeseries = defineQuery({
 	id: "hostInfraTimeseries",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: HostInfraTimeseriesRequest, orgId: OrgId) => {
 		const spec = hostMetricSpec(payload.metric)
 		const params = {
@@ -1005,7 +1014,7 @@ const hostInfraGaugeTimeseries = defineQuery({
 const hostInfraFilesystemTotals = defineQuery({
 	id: "hostInfraFilesystemTotals",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: HostInfraTimeseriesRequest, orgId: OrgId) =>
 		CH.compile(CH.hostFilesystemTotalsQuery(payload), windowParams(payload, orgId)),
 })
@@ -1017,7 +1026,7 @@ const hostInfraFilesystemTotals = defineQuery({
 const containerInfraSumTimeseries = defineQuery({
 	id: "containerInfraTimeseries",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: ContainerInfraTimeseriesRequest, orgId: OrgId) => {
 		const spec = containerMetricSpec(payload.metric)
 		return CH.compile(
@@ -1042,7 +1051,7 @@ const containerInfraSumTimeseries = defineQuery({
 const containerInfraGaugeTimeseries = defineQuery({
 	id: "containerInfraTimeseries",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: ContainerInfraTimeseriesRequest, orgId: OrgId) => {
 		const spec = containerMetricSpec(payload.metric)
 		return CH.compile(
@@ -1070,7 +1079,7 @@ const zoneBreakdownParams = (payload: CloudflareInfraZoneBreakdownRequest, orgId
 const cloudflareInfraZoneBreakdownTotals = defineQuery({
 	id: "cloudflareInfraZoneBreakdownTotals",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: CloudflareInfraZoneBreakdownRequest, orgId: OrgId) => {
 		return CH.compile(
 			Integrations.cloudflareZoneBreakdownTotalsSQL(
@@ -1091,7 +1100,7 @@ const cloudflareInfraZoneBreakdownTotals = defineQuery({
 const cloudflareInfraZoneBreakdownCoverage = defineQuery({
 	id: "cloudflareInfraZoneBreakdownCoverage",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: CloudflareInfraZoneBreakdownRequest, orgId: OrgId) =>
 		CH.compile(
 			Integrations.cloudflareZoneBreakdownCoverageSQL(payload.dimension),
@@ -1102,7 +1111,7 @@ const cloudflareInfraZoneBreakdownCoverage = defineQuery({
 const cloudflareInfraZoneBreakdownZoneTotal = defineQuery({
 	id: "cloudflareInfraZoneBreakdownZoneTotal",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (payload: CloudflareInfraZoneBreakdownRequest, orgId: OrgId) =>
 		CH.compile(
 			Integrations.cloudflareZoneCountersSQL(toCloudflareFilters(payload)),
@@ -1124,7 +1133,7 @@ const cloudflareInfraZoneBreakdownZoneTotal = defineQuery({
 const cloudflareInfraZoneBreakdownTimeseries = defineQuery({
 	id: "cloudflareInfraZoneBreakdownTimeseries",
 	profile: "aggregation",
-	cache: 15,
+	cache: timeRangeCache,
 	compile: (
 		payload: CloudflareInfraZoneBreakdownRequest & { readonly topKeys: ReadonlyArray<string> },
 		orgId: OrgId,
@@ -1234,7 +1243,7 @@ export const Queries = {
 	podInfraTimeseries: defineQuery({
 		id: "podInfraTimeseries",
 		profile: "aggregation",
-		cache: 15,
+		cache: timeRangeCache,
 		compile: (payload: PodInfraTimeseriesRequest, orgId: OrgId) =>
 			CH.compile(
 				CH.podGaugeTimeseriesQuery({
@@ -1252,7 +1261,7 @@ export const Queries = {
 	nodeInfraTimeseries: defineQuery({
 		id: "nodeInfraTimeseries",
 		profile: "aggregation",
-		cache: 15,
+		cache: timeRangeCache,
 		compile: (payload: NodeInfraTimeseriesRequest, orgId: OrgId) =>
 			CH.compile(
 				CH.nodeGaugeTimeseriesQuery({
@@ -1269,7 +1278,7 @@ export const Queries = {
 	workloadInfraTimeseries: defineQuery({
 		id: "workloadInfraTimeseries",
 		profile: "aggregation",
-		cache: 15,
+		cache: timeRangeCache,
 		compile: (payload: WorkloadInfraTimeseriesRequest, orgId: OrgId) =>
 			CH.compile(
 				CH.workloadGaugeTimeseriesQuery({
@@ -1289,7 +1298,7 @@ export const Queries = {
 	cloudflareInfraZoneTimeseries: defineQuery({
 		id: "cloudflareInfraZoneTimeseries",
 		profile: "aggregation",
-		cache: 15,
+		cache: timeRangeCache,
 		compile: (payload: CloudflareInfraZoneTimeseriesRequest, orgId: OrgId) =>
 			CH.compile(Integrations.cloudflareZoneTimeseriesSQL(toCloudflareFilters(payload)), {
 				...windowParams(payload, orgId),

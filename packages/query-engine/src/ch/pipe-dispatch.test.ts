@@ -403,3 +403,61 @@ describe("buildAttributeFiltersFromParams", () => {
 		expect(result!.sql).toContain("http.method")
 	})
 })
+
+describe("pipe parameter validation and bounds", () => {
+	it.effect("rejects negative, zero, NaN, and non-integer limit/offset/bucket_seconds", () =>
+		Effect.gen(function* () {
+			for (const bad of [
+				{ pipe: "list_traces", extra: { limit: -1 } },
+				{ pipe: "list_traces", extra: { limit: 0 } },
+				{ pipe: "list_traces", extra: { limit: "abc" } },
+				{ pipe: "list_traces", extra: { limit: 1.5 } },
+				{ pipe: "list_logs", extra: { offset: -5 } },
+				{ pipe: "list_logs", extra: { offset: Number.NaN } },
+				{ pipe: "custom_traces_timeseries", extra: { bucket_seconds: 0 } },
+				{ pipe: "custom_traces_timeseries", extra: { bucket_seconds: -60 } },
+				{ pipe: "custom_traces_timeseries", extra: { bucket_seconds: 2.5 } },
+			]) {
+				const error = yield* Effect.flip(
+					lowerPipeQuery(bad.pipe, { ...baseParams(), ...bad.extra })!,
+				)
+				expect(error._tag).toBe("@maple-dev/effect-orm/QueryBuilderError")
+				expect(error.code).toBe("InvalidLiteral")
+			}
+		}),
+	)
+
+	it("clamps excessive limit and offset values", () => {
+		const sql = compilePipeQuery("list_logs", {
+			...baseParams(),
+			limit: 999_999,
+			offset: 999_999,
+		})!.sql
+		expect(sql).toContain("LIMIT 10000")
+		expect(sql).toContain("OFFSET 100000")
+	})
+
+	it.effect("rejects malformed attribute_filters and resource_attribute_filters cleanly", () =>
+		Effect.gen(function* () {
+			for (const bad of [
+				{ attribute_filters: [null] },
+				{ attribute_filters: [123] },
+				{ attribute_filters: [{ mode: "equals" }] },
+				{ attribute_filters: "not-an-array" },
+				{ resource_attribute_filters: [{ key: "k", mode: "bogus" }] },
+			]) {
+				const error = yield* Effect.flip(
+					lowerPipeQuery("span_search", { ...baseParams(), ...bad })!,
+				)
+				expect(error._tag).toBe("@maple-dev/effect-orm/QueryBuilderError")
+				expect(error.code).toBe("InvalidLiteral")
+			}
+		}),
+	)
+
+	it("defaults omitted start_time/end_time to a bounded 24-hour window", () => {
+		const sql = compilePipeQuery("list_logs", { org_id: asOrgId("test-org") })!.sql
+		expect(sql).not.toContain("2023-01-01")
+		expect(sql).not.toContain("2099-12-31")
+	})
+})
