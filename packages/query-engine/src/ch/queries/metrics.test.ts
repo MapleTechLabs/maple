@@ -672,6 +672,18 @@ describe("metricExemplars coarse sampling preserves requested bucket identity", 
 					"toStartOfInterval(metrics_histogram.TimeUnix, INTERVAL 60 SECOND)",
 				)
 				expect(compiled.sql).toContain("PARTITION BY toStartOfInterval(bucket, INTERVAL 120 SECOND)")
+				// Under coverBuckets, each requested 60s bucket keeps its own top exemplar (bucketRank = 1)
+				// even when sharing a coarser 120s sample interval with a busier bucket, while non-winners
+				// stay bounded by the coarse sample interval and overall coverLimit.
+				expect(compiled.sql).toContain(
+					"row_number() OVER (PARTITION BY bucket ORDER BY value DESC) AS bucketRank",
+				)
+				expect(compiled.sql).toContain("bucketRank = 1 OR exemplarRank <= 3")
+				expect(compiled.sql).toContain(
+					"row_number() OVER (ORDER BY if(bucketRank = 1, 0, 1) ASC, exemplarRank ASC, value DESC) AS coverRank",
+				)
+				expect(compiled.sql).toContain("bucketRank = 1 OR coverRank <= 500")
+				expect(compiled.sql).toContain("LIMIT 1500")
 				// When requested buckets already fit inside MAX_TIMESERIES_POINTS, no coarse partition is added.
 				const fine = yield* metricExemplars.compile(
 					MetricExemplarsRequest.make({
@@ -687,6 +699,7 @@ describe("metricExemplars coarse sampling preserves requested bucket identity", 
 					capabilities,
 				)
 				expect(fine.sql).toContain("PARTITION BY bucket ORDER BY value DESC")
+				expect(fine.sql).not.toContain("bucketRank")
 			}),
 	)
 })

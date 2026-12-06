@@ -568,6 +568,38 @@ describe("rawSqlIssue org filter review follow-ups", () => {
 				"WITH base AS (SELECT toStartOfMinute(Timestamp) AS bucket FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)) SELECT bucket FROM base ORDER BY bucket WITH FILL FROM toStartOfMinute($__startTime)",
 			),
 		).toBeNull()
+		// Derived tables that read only validated CTEs are accepted for both org-filter and dashboard time-bound checks.
+		expect(
+			rawSqlIssue(
+				"WITH base AS (SELECT Timestamp FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)) SELECT count() FROM (SELECT Timestamp FROM base) AS s",
+			),
+		).toBeNull()
+		expect(
+			dashboardTimeBoundIssue(
+				"WITH base AS (SELECT Timestamp FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)) SELECT count() FROM (SELECT Timestamp FROM base) AS s",
+			),
+		).toBeNull()
+		expect(
+			rawSqlIssue(
+				"WITH base AS (SELECT Timestamp FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)) SELECT count() FROM (FROM base SELECT Timestamp) AS s",
+			),
+		).toBeNull()
+		// Derived tables reading unbounded tables or followed by comma-separated unbounded tables are still rejected.
+		expect(
+			rawSqlIssue(
+				"WITH base AS (SELECT Timestamp FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)) SELECT count() FROM (SELECT Timestamp FROM base) AS s, traces",
+			)?.code,
+		).toBe("MissingOrgFilter")
+		expect(
+			dashboardTimeBoundIssue(
+				"WITH base AS (SELECT Timestamp FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)) SELECT count() FROM (SELECT Timestamp FROM base) AS s, traces",
+			)?.code,
+		).toBe("InvalidMacro")
+		expect(
+			rawSqlIssue(
+				"WITH base AS (SELECT Timestamp FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)) SELECT count() FROM (SELECT Timestamp FROM base UNION ALL SELECT Timestamp FROM traces) AS s",
+			)?.code,
+		).toBe("MissingOrgFilter")
 		// Unclassified FROM/comma items cannot hide a later unbounded table from CTE inheritance.
 		expect(
 			dashboardTimeBoundIssue(

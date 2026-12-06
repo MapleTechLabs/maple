@@ -1105,16 +1105,64 @@ const prevTwoWordsAre = (masked: string, pos: number, first: string, second: str
 	return prevWordIs(masked, secondSpan.start, first)
 }
 
+const findClosingParen = (masked: string, openPos: number): number => {
+	let depth = 1
+	for (let i = openPos + 1; i < masked.length; i++) {
+		const c = charAt(masked, i)
+		if (c === "(") depth++
+		else if (c === ")") {
+			depth--
+			if (depth === 0) return i
+		}
+	}
+	return -1
+}
+
+type ReadSourceItem =
+	| { readonly kind: "table"; readonly source: string; readonly end: number }
+	| { readonly kind: "derived"; readonly span: Span; readonly end: number }
+
+const readSourceOrDerived = (raw: string, masked: string, start: number): ReadSourceItem | null => {
+	const pos = skipWsAndComments(raw, masked, start)
+	if (pos < masked.length && charAt(masked, pos) === "(") {
+		if (!startsQueryParen(masked, pos + 1)) return null
+		const closePos = findClosingParen(masked, pos)
+		if (closePos === -1) return null
+		// Peel redundant outer parentheses around a single derived subquery so set-op splitting sees its body.
+		let subStart = pos + 1
+		let subEnd = closePos
+		for (;;) {
+			const innerStart = skipWsAndComments(raw, masked, subStart)
+			if (innerStart >= subEnd || charAt(masked, innerStart) !== "(") break
+			const innerClose = findClosingParen(masked, innerStart)
+			if (innerClose === -1 || innerClose >= subEnd) break
+			const afterInner = skipWsAndComments(raw, masked, innerClose + 1)
+			if (afterInner < subEnd) break
+			subStart = innerStart + 1
+			subEnd = innerClose
+		}
+		return { kind: "derived", span: { start: subStart, end: subEnd }, end: closePos + 1 }
+	}
+	const table = readTableSource(raw, masked, pos)
+	return table === null ? null : { kind: "table", source: table.source, end: table.end }
+}
+
 interface ExtractedSources {
 	readonly sources: ReadonlyArray<string>
-	/** True when any `FROM`/`JOIN` head or comma-separated `FROM` item could not be classified as a named table/CTE. */
+	readonly derivedSubqueries: ReadonlyArray<Span>
+	/** True when any `FROM`/`JOIN` head or comma-separated `FROM` item could not be classified as a named table/CTE or derived subquery. */
 	readonly hasUnclassified: boolean
 }
 
-/** Table/CTE names read in `FROM`/`JOIN` (including comma-separated `FROM` items and quoted names). */
+/** Table/CTE names and derived subqueries read in `FROM`/`JOIN` (including comma-separated `FROM` items and quoted names). */
 const extractReadSources = (rawBranch: string, maskedBranch: string): ExtractedSources => {
 	const sources: Array<string> = []
+	const derivedSubqueries: Array<Span> = []
 	let hasUnclassified = false
+	const recordItem = (item: ReadSourceItem) => {
+		if (item.kind === "table") sources.push(item.source)
+		else derivedSubqueries.push(item.span)
+	}
 	// Track whether each enclosing `(` opened a subquery (`SELECT`/`WITH`/`FROM`) vs an expression (e.g. `EXTRACT(... FROM ...)`).
 	const inQueryParen: Array<boolean> = []
 	for (let i = 0; i < maskedBranch.length; i++) {
@@ -1139,27 +1187,34 @@ const extractReadSources = (rawBranch: string, maskedBranch: string): ExtractedS
 			!prevWordIs(maskedBranch, i, "ARRAY")
 		if (!isFrom && !isJoin) continue
 		const afterKw = i + 4
-		const read = readTableSource(rawBranch, maskedBranch, afterKw)
+		const read = readSourceOrDerived(rawBranch, maskedBranch, afterKw)
 		if (read === null) {
 			hasUnclassified = true
 			continue
 		}
-		sources.push(read.source)
-		if (!isFrom) continue
+		recordItem(read)
+		if (!isFrom) {
+			// Skip past a derived subquery's body so it is validated recursively rather than rescanned inline.
+			if (read.kind === "derived") i = read.end - 1
+			continue
+		}
 		let cursor = skipOptionalTableAlias(rawBranch, maskedBranch, read.end)
 		for (;;) {
 			const nextPos = skipWsAndComments(rawBranch, maskedBranch, cursor)
 			if (nextPos >= maskedBranch.length || charAt(maskedBranch, nextPos) !== ",") break
-			const item = readTableSource(rawBranch, maskedBranch, nextPos + 1)
+			const item = readSourceOrDerived(rawBranch, maskedBranch, nextPos + 1)
 			if (item === null) {
 				hasUnclassified = true
 				break
 			}
-			sources.push(item.source)
+			recordItem(item)
 			cursor = skipOptionalTableAlias(rawBranch, maskedBranch, item.end)
 		}
+		// Advance past the entire parsed FROM list (including any derived subquery bodies) while
+		// leaving subsequent JOIN / WHERE / subquery clauses for the outer loop to inspect.
+		if (cursor > i) i = cursor - 1
 	}
-	return { sources, hasUnclassified }
+	return { sources, derivedSubqueries, hasUnclassified }
 }
 
 const MAX_CTE_NESTING_DEPTH = 32
@@ -1168,7 +1223,7 @@ const MAX_BRANCH_VALIDATION_WORK = 256_000
 /**
  * Whether every top-level `UNION`/`INTERSECT`/`EXCEPT` branch of `maskedSql` satisfies
  * `directCheck`, either directly or by reading exclusively from CTEs in a leading `WITH`
- * clause that themselves satisfy the same check.
+ * clause (including via derived-table subqueries) that themselves satisfy the same check.
  */
 const allBranchesSatisfy = (
 	rawSql: string,
@@ -1198,22 +1253,44 @@ const allBranchesSatisfy = (
 	const mainRaw = Str.slice(mainStart)(rawSql)
 	const mainMasked = Str.slice(mainStart)(maskedSql)
 	const branchSpans = splitTopLevelSetBranchSpans(mainMasked)
+	let budgetExceeded = false
 	const branchOk = (span: Span): boolean => {
 		const maskedBranch = Str.slice(span.start, span.end)(mainMasked)
 		if (directCheck(maskedBranch)) return true
 		if (validatedCtes.size === 0) return false
 		const rawBranch = Str.slice(span.start, span.end)(mainRaw)
 		const extracted = extractReadSources(rawBranch, maskedBranch)
-		return (
-			!extracted.hasUnclassified &&
-			extracted.sources.length > 0 &&
-			Arr.every(extracted.sources, (src) => validatedCtes.has(src))
-		)
+		if (
+			extracted.hasUnclassified ||
+			extracted.sources.length + extracted.derivedSubqueries.length === 0 ||
+			!Arr.every(extracted.sources, (src) => validatedCtes.has(src))
+		) {
+			return false
+		}
+		for (const sub of extracted.derivedSubqueries) {
+			const subRaw = Str.slice(sub.start, sub.end)(rawBranch)
+			const subMasked = Str.slice(sub.start, sub.end)(maskedBranch)
+			const subCheck = allBranchesSatisfy(
+				subRaw,
+				subMasked,
+				directCheck,
+				validatedCtes,
+				depth + 1,
+				budget,
+			)
+			if (subCheck.budgetExceeded) {
+				budgetExceeded = true
+				return false
+			}
+			if (!subCheck.ok) return false
+		}
+		return true
 	}
+	const ok = Arr.every(branchSpans, branchOk)
 	return {
-		ok: Arr.every(branchSpans, branchOk),
+		ok: !budgetExceeded && ok,
 		branchCount: branchSpans.length,
-		budgetExceeded: false,
+		budgetExceeded,
 	}
 }
 
