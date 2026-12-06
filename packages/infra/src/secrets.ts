@@ -173,6 +173,14 @@ export class MapleSourceMapsApiKey extends Secret<MapleSourceMapsApiKey>()("MAPL
 	environments: PRD_ONLY,
 }) {}
 
+// Records each prd deploy into Maple's own org from the state store (`deployments:write` only). Read
+// at deploy time, like the source maps key; dev and preview deploys record nothing.
+export class MapleDeploymentsApiKey extends Secret<MapleDeploymentsApiKey>()("MAPLE_DEPLOYMENTS_API_KEY", {
+	issuer: "maple",
+	consumers: ["web"],
+	environments: PRD_ONLY,
+}) {}
+
 export class ProductEventsIngestKey extends Secret<ProductEventsIngestKey>()(
 	"MAPLE_PRODUCT_EVENTS_INGEST_KEY",
 	// ai and alerting stamp an org's first data, which emits `first_data_received`.

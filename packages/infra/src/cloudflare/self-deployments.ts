@@ -1,0 +1,44 @@
+// Maple's own deploys, recorded into Maple's org from the stack's state store (`Maple.recordDeploys`).
+import * as Maple from "@maple-dev/alchemy"
+import type * as State from "alchemy/State"
+import { Effect, Layer, Option } from "effect"
+import { resolveAs } from "../secret-guard.ts"
+import { MapleDeploymentsApiKey } from "../secrets.ts"
+import { parseMapleDeployment, resolveDeploymentEnvironment } from "./stage.ts"
+
+/** The deploy's read of the recording key: absent outside prd, where nothing is recorded. */
+export const webDeploymentsApiKey = MapleDeploymentsApiKey.optionalValue
+
+/** The Maple client on the recording key; none without one, so the recorder posts nothing. */
+const selfApi: Effect.Effect<Option.Option<Maple.MapleApiContract>> = Effect.gen(function* () {
+	const key = yield* resolveAs("web", webDeploymentsApiKey)
+	if (Option.isNone(key)) return Option.none()
+	const api = yield* Maple.MapleApi.pipe(
+		// The state layer gets no HttpClient or Maple environment, so the recorder brings its own.
+		// @effect-diagnostics-next-line strictEffectProvide:off
+		Effect.provide(
+			Maple.MapleApiLive().pipe(
+				Layer.provide(
+					Layer.succeed(Maple.MapleEnvironment, {
+						baseUrl: Maple.DEFAULT_BASE_URL,
+						apiKey: key.value,
+					}),
+				),
+			),
+		),
+	)
+	return Option.some(api)
+}).pipe(Effect.orElseSucceed(() => Option.none()))
+
+/**
+ * The stack's state store, recording each prd deploy (stage `prd` or `prd-eu`) in Maple's own org.
+ * Writes go to the store unchanged; a missing key or an unreachable API never fails the deploy.
+ */
+export const selfRecordDeploys = <R>(
+	state: Layer.Layer<State.State, never, R>,
+): Layer.Layer<State.State, never, R> =>
+	Maple.recordDeploysWith(selfApi, {
+		stages: ["prd", "prd-eu"],
+		// The same `deployment.environment.name` Maple's telemetry reports, so records and spans line up.
+		environment: (stage) => resolveDeploymentEnvironment(parseMapleDeployment(stage).stage),
+	})(state)
