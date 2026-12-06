@@ -478,12 +478,8 @@ describe("rawSqlIssue org filter review follow-ups", () => {
 			),
 		).toBeNull()
 		// Column aliases named union/intersect must not be split as compound queries.
-		expect(
-			rawSqlIssue("SELECT count() AS union FROM logs WHERE $__orgFilter"),
-		).toBeNull()
-		expect(
-			rawSqlIssue("SELECT count() AS intersect FROM logs WHERE $__orgFilter"),
-		).toBeNull()
+		expect(rawSqlIssue("SELECT count() AS union FROM logs WHERE $__orgFilter")).toBeNull()
+		expect(rawSqlIssue("SELECT count() AS intersect FROM logs WHERE $__orgFilter")).toBeNull()
 		// Quoted CTE reads and trailing semicolons inherit the CTE's org/time filters.
 		expect(
 			rawSqlIssue(
@@ -545,6 +541,33 @@ describe("rawSqlIssue org filter review follow-ups", () => {
 				"WITH base AS (SELECT Timestamp FROM logs WHERE $__orgFilter) SELECT EXTRACT(DAY FROM (SELECT max(Timestamp) FROM traces)) FROM base",
 			)?.code,
 		).toBe("MissingOrgFilter")
+		// ClickHouse FROM-first subqueries and parenthesized UNION branches cannot bypass CTE validation.
+		expect(
+			rawSqlIssue(
+				"WITH base AS (SELECT Timestamp FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)) SELECT (FROM traces SELECT max(Timestamp)) FROM base",
+			)?.code,
+		).toBe("MissingOrgFilter")
+		expect(
+			dashboardTimeBoundIssue(
+				"WITH base AS (SELECT Timestamp FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)) SELECT (FROM traces SELECT max(Timestamp)) FROM base",
+			)?.code,
+		).toBe("InvalidMacro")
+		expect(
+			rawSqlIssue(
+				"SELECT Timestamp FROM logs WHERE $__orgFilter UNION ALL (FROM traces SELECT Timestamp)",
+			)?.code,
+		).toBe("MissingOrgFilter")
+		// WITH FILL FROM is an ORDER BY gap-fill expression, not a table source.
+		expect(
+			rawSqlIssue(
+				"WITH base AS (SELECT toStartOfMinute(Timestamp) AS bucket FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)) SELECT bucket FROM base ORDER BY bucket WITH FILL FROM toStartOfMinute($__startTime)",
+			),
+		).toBeNull()
+		expect(
+			dashboardTimeBoundIssue(
+				"WITH base AS (SELECT toStartOfMinute(Timestamp) AS bucket FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)) SELECT bucket FROM base ORDER BY bucket WITH FILL FROM toStartOfMinute($__startTime)",
+			),
+		).toBeNull()
 		// Unclassified FROM/comma items cannot hide a later unbounded table from CTE inheritance.
 		expect(
 			dashboardTimeBoundIssue(

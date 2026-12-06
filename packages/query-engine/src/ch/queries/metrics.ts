@@ -1029,7 +1029,7 @@ export function metricExemplarsQuery(opts: MetricExemplarsOpts) {
 	const partitionExpr =
 		sampleBucketSeconds === undefined
 			? "bucket"
-			: `toStartOfInterval(firstExportedAt, INTERVAL ${sampleBucketSeconds} SECOND)`
+			: `toStartOfInterval(bucket, INTERVAL ${sampleBucketSeconds} SECOND)`
 	const ranked = fromQuery(distinct, "distinct_exemplars")
 		.select(($) => ({
 			bucket: $.bucket,

@@ -652,8 +652,9 @@ describe("metricExemplars coarse sampling preserves requested bucket identity", 
 			Effect.gen(function* () {
 				const orgId = OrgId.make("org_1")
 				const capabilities = baselineWarehouseCapabilities()
-				// 2 days at 60s = 2881 buckets > MAX_TIMESERIES_POINTS (1500) -> coarsens ranking to 116s,
-				// while keeping the returned `bucket` on the requested 60s grid.
+				// 2 days at 60s = 2881 buckets > MAX_TIMESERIES_POINTS (1500) -> coarsens ranking up to
+				// an integer multiple of 60s (120s) over `bucket`, keeping returned `bucket` on the 60s grid
+				// without ever splitting a single requested bucket across two sample partitions.
 				const compiled = yield* metricExemplars.compile(
 					MetricExemplarsRequest.make({
 						startTime: "2026-01-01 00:00:00.000",
@@ -667,10 +668,10 @@ describe("metricExemplars coarse sampling preserves requested bucket identity", 
 					orgId,
 					capabilities,
 				)
-				expect(compiled.sql).toContain("toStartOfInterval(metrics_histogram.TimeUnix, INTERVAL 60 SECOND)")
 				expect(compiled.sql).toContain(
-					"PARTITION BY toStartOfInterval(firstExportedAt, INTERVAL 116 SECOND)",
+					"toStartOfInterval(metrics_histogram.TimeUnix, INTERVAL 60 SECOND)",
 				)
+				expect(compiled.sql).toContain("PARTITION BY toStartOfInterval(bucket, INTERVAL 120 SECOND)")
 				// When requested buckets already fit inside MAX_TIMESERIES_POINTS, no coarse partition is added.
 				const fine = yield* metricExemplars.compile(
 					MetricExemplarsRequest.make({

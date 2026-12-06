@@ -768,8 +768,7 @@ const skipWs = (text: string, start: number): number => {
 	return i
 }
 
-const isIdentStartChar = (c: string): boolean =>
-	(c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || c === "_"
+const isIdentStartChar = (c: string): boolean => (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || c === "_"
 
 const isIdentPartChar = (c: string): boolean => isIdentStartChar(c) || (c >= "0" && c <= "9")
 
@@ -783,14 +782,38 @@ const matchWordAt = (text: string, pos: number, word: string): boolean => {
 
 /**
  * Whether the text starting at `start` begins the RHS of a compound set operation:
- * optional opening parentheses followed by `SELECT` or `WITH`.
+ * optional opening parentheses followed by `SELECT` or `WITH`, or a parenthesized
+ * ClickHouse `FROM`-first query. (Bare `FROM` without `(` is excluded so column aliases
+ * like `SELECT x AS union FROM logs` are not split as set operations.)
  */
 const startsSetOpRhs = (maskedSql: string, start: number): boolean => {
+	let pos = skipWs(maskedSql, start)
+	let sawParen = false
+	while (pos < maskedSql.length && charAt(maskedSql, pos) === "(") {
+		sawParen = true
+		pos = skipWs(maskedSql, pos + 1)
+	}
+	return (
+		matchWordAt(maskedSql, pos, "SELECT") ||
+		matchWordAt(maskedSql, pos, "WITH") ||
+		(sawParen && matchWordAt(maskedSql, pos, "FROM"))
+	)
+}
+
+/**
+ * Whether the text right after `(` begins a subquery (`SELECT`, `WITH`, or ClickHouse
+ * `FROM`-first) rather than a scalar expression such as `EXTRACT(DAY FROM Timestamp)`.
+ */
+const startsQueryParen = (maskedSql: string, start: number): boolean => {
 	let pos = skipWs(maskedSql, start)
 	while (pos < maskedSql.length && charAt(maskedSql, pos) === "(") {
 		pos = skipWs(maskedSql, pos + 1)
 	}
-	return matchWordAt(maskedSql, pos, "SELECT") || matchWordAt(maskedSql, pos, "WITH")
+	return (
+		matchWordAt(maskedSql, pos, "SELECT") ||
+		matchWordAt(maskedSql, pos, "WITH") ||
+		matchWordAt(maskedSql, pos, "FROM")
+	)
 }
 
 interface Span {
@@ -1058,13 +1081,28 @@ const skipOptionalTableAlias = (raw: string, masked: string, start: number): num
 	return ident.end
 }
 
-const prevWordIs = (masked: string, pos: number, word: string): boolean => {
+const prevWordSpan = (
+	masked: string,
+	pos: number,
+): { readonly start: number; readonly end: number } | null => {
 	let end = pos
 	while (end > 0 && isAsciiSpace(charAt(masked, end - 1))) end--
 	let start = end
 	while (start > 0 && isIdentPartChar(charAt(masked, start - 1))) start--
-	if (end - start !== word.length) return false
-	return Str.toUpperCase(Str.slice(start, end)(masked)) === word
+	return start < end ? { start, end } : null
+}
+
+const prevWordIs = (masked: string, pos: number, word: string): boolean => {
+	const span = prevWordSpan(masked, pos)
+	if (span === null || span.end - span.start !== word.length) return false
+	return Str.toUpperCase(Str.slice(span.start, span.end)(masked)) === word
+}
+
+const prevTwoWordsAre = (masked: string, pos: number, first: string, second: string): boolean => {
+	const secondSpan = prevWordSpan(masked, pos)
+	if (secondSpan === null || secondSpan.end - secondSpan.start !== second.length) return false
+	if (Str.toUpperCase(Str.slice(secondSpan.start, secondSpan.end)(masked)) !== second) return false
+	return prevWordIs(masked, secondSpan.start, first)
 }
 
 interface ExtractedSources {
@@ -1077,12 +1115,12 @@ interface ExtractedSources {
 const extractReadSources = (rawBranch: string, maskedBranch: string): ExtractedSources => {
 	const sources: Array<string> = []
 	let hasUnclassified = false
-	// Track whether each enclosing `(` opened a subquery (`SELECT`/`WITH`) vs an expression (e.g. `EXTRACT(... FROM ...)`).
+	// Track whether each enclosing `(` opened a subquery (`SELECT`/`WITH`/`FROM`) vs an expression (e.g. `EXTRACT(... FROM ...)`).
 	const inQueryParen: Array<boolean> = []
 	for (let i = 0; i < maskedBranch.length; i++) {
 		const c = charAt(maskedBranch, i)
 		if (c === "(") {
-			inQueryParen.push(startsSetOpRhs(maskedBranch, i + 1))
+			inQueryParen.push(startsQueryParen(maskedBranch, i + 1))
 			continue
 		}
 		if (c === ")") {
@@ -1090,9 +1128,15 @@ const extractReadSources = (rawBranch: string, maskedBranch: string): ExtractedS
 			continue
 		}
 		const inQueryScope = inQueryParen.length === 0 || inQueryParen[inQueryParen.length - 1] === true
-		const isFrom = inQueryScope && matchWordAt(maskedBranch, i, "FROM")
+		const isFrom =
+			inQueryScope &&
+			matchWordAt(maskedBranch, i, "FROM") &&
+			!prevTwoWordsAre(maskedBranch, i, "WITH", "FILL")
 		const isJoin =
-			!isFrom && inQueryScope && matchWordAt(maskedBranch, i, "JOIN") && !prevWordIs(maskedBranch, i, "ARRAY")
+			!isFrom &&
+			inQueryScope &&
+			matchWordAt(maskedBranch, i, "JOIN") &&
+			!prevWordIs(maskedBranch, i, "ARRAY")
 		if (!isFrom && !isJoin) continue
 		const afterKw = i + 4
 		const read = readTableSource(rawBranch, maskedBranch, afterKw)
@@ -1283,9 +1327,7 @@ export const rawSqlIssue = (
 		const pattern = new RegExp(`\\${macro}\\(([^)]*)\\)`, "g")
 		for (const match of Str.matchAll(pattern)(maskedSql)) {
 			const index = match.index ?? 0
-			const rawColumn = Str.trim(
-				Str.slice(index + macro.length + 1, index + match[0].length - 1)(sql),
-			)
+			const rawColumn = Str.trim(Str.slice(index + macro.length + 1, index + match[0].length - 1)(sql))
 			if (!COLUMN_IDENT_RE.test(rawColumn)) {
 				const column = Str.trim(match[1] ?? "")
 				return issue(

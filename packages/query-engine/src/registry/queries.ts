@@ -340,9 +340,14 @@ const effectiveExemplarsBucketSeconds = (payload: MetricExemplarsRequest): numbe
 	const bucketMs = requested * 1000
 	const alignedBuckets = Math.floor(endMs / bucketMs) - Math.floor(startMs / bucketMs) + 1
 	if (alignedBuckets <= MAX_TIMESERIES_POINTS) return requested
-	// Coarsen buckets so `coverBuckets` keeps one winner per bucket inside the `coverLimit` cap.
+	// Coarsen sampling buckets upward to an integer multiple of `requested` so every requested
+	// bucket stays inside a single sample partition and `coverBuckets` stays inside `coverLimit`.
 	const spanSeconds = Math.ceil((endMs - startMs) / 1000)
-	return Math.max(requested, Math.ceil(spanSeconds / Math.max(1, MAX_TIMESERIES_POINTS - 1)))
+	const minSampleSeconds = Math.max(
+		requested,
+		Math.ceil(spanSeconds / Math.max(1, MAX_TIMESERIES_POINTS - 1)),
+	)
+	return Math.ceil(minSampleSeconds / requested) * requested
 }
 
 export const metricExemplars = defineQuery({
