@@ -13,4 +13,6 @@ test("no oracle or oracle model file disables a lint rule", () => {
 		},
 	)
 	expect(grep.stdout.split("\n").filter(Boolean)).toEqual([])
+	// git grep exits 1 for "no match"; anything else (a git error) must not read as a pass.
+	expect(grep.status).toBe(1)
 })
