@@ -141,8 +141,9 @@ const [deploymentInvalid, deploymentNotFound, deploymentStorage, deploymentsDisa
 	DeploymentsDisabledError,
 )
 
-// Recording needs `deployments:record` and reading `deployments:read`, so a CI key that records
-// cannot read the org's inventory back. Every endpoint is refused outside the `deployments` rollout.
+// Recording needs `deployments:record` and reading `deployments:read`, so a role can hold one
+// without the other. An API key's `deployments:write` scope also reads, as every write scope does.
+// Every endpoint is refused outside the `deployments` rollout.
 export class V2DeploymentsApiGroup extends HttpApiGroup.make("deployments")
 	.add(
 		HttpApiEndpoint.post("record", "/", {
