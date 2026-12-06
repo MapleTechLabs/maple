@@ -1760,7 +1760,8 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 						onSome: (found) => generatedPathsFromGitattributes(found.content),
 					})
 				}).pipe(
-					Effect.timeout("5 seconds"),
+					// Inside the rules read's own 5 seconds, so a slow read drops only these, not the rules.
+					Effect.timeout("3 seconds"),
 					Effect.withSpan("PrReviewService.generatedPathsAt"),
 					Effect.catchCause((cause) =>
 						Effect.logWarning("[PrReview] could not read the generated paths").pipe(

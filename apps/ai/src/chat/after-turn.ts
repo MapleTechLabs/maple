@@ -15,7 +15,15 @@ export const AfterTurnLive = Layer.effect(
 		// Added after the set's own release, so it runs first: drain, then interrupt what is left.
 		yield* Effect.addFinalizer(() =>
 			FiberSet.awaitEmpty(pending).pipe(
-				Effect.timeoutOrElse({ duration: DRAIN_TIMEOUT, orElse: () => Effect.void }),
+				Effect.timeoutOrElse({
+					duration: DRAIN_TIMEOUT,
+					orElse: () =>
+						Effect.flatMap(FiberSet.size(pending), (count) =>
+							Effect.logWarning(
+								"[ChatTurn] deferred work still pending at turn end; interrupting it",
+							).pipe(Effect.annotateLogs({ pending: count })),
+						),
+				}),
 			),
 		)
 		return (work: Effect.Effect<void>) => FiberSet.run(pending, work).pipe(Effect.asVoid)
