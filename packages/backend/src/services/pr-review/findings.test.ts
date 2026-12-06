@@ -395,7 +395,6 @@ describe("generatedPathsFromGitattributes", () => {
 					"*.snap linguist-generated",
 					"routeTree.gen.ts linguist-generated=true",
 					"docs/** linguist-documentation",
-					"vendor/** -linguist-generated",
 					"!keep.ts linguist-generated",
 					"*.ts text eol=lf",
 				],
@@ -418,6 +417,14 @@ describe("generatedPathsFromGitattributes", () => {
 		const long = `${Str.repeat(200)("a")}.json`
 		assert.deepStrictEqual(generatedPathsFromGitattributes(`src/${long} linguist-generated\n`), [])
 		assert.deepStrictEqual(generatedPathsFromGitattributes(`${long} linguist-generated\n`), [])
+	})
+
+	it("marks nothing when a later line unmarks a path", () => {
+		for (const unset of ["-linguist-generated", "linguist-generated=false", "!linguist-generated"])
+			assert.deepStrictEqual(
+				generatedPathsFromGitattributes(`src/** linguist-generated\nsrc/manual.ts ${unset}\n`),
+				[],
+			)
 	})
 
 	it("reads nothing from a file without generated paths", () => {

@@ -123,9 +123,12 @@ const programFailureText = (error: CodeMode.CodeModeFailure): string => {
 	)
 }
 
-// A program the executor parses as it is: an async arrow function or a function.
-const RUNNABLE_PROGRAM = /^\(?\s*(async\b|function\b|\(\s*\)\s*=>)/
-const CODE_FENCE = /^```[a-z]*\n([\s\S]*?)\n?```$/
+// A program the executor parses as it is: an async arrow function or a function, after any
+// leading comments and grouping parentheses.
+const RUNNABLE_PROGRAM =
+	/^(?:\s*(?:\/\/[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/))*\s*(?:\(\s*)*(?:async\b|function\b|\(\s*\)\s*=>)/
+// A closing fence may be longer than the opening one.
+const CODE_FENCE = /^```[a-z]*\n([\s\S]*?)\n?`{3,}$/
 
 /**
  * The `code` a model sent, as one async arrow function. Models often send a bare body

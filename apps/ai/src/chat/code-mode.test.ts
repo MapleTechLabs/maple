@@ -559,7 +559,17 @@ describe("asProgram", () => {
 			assert.equal(asProgram(`  ${program}\n`), program)
 	})
 
+	it("leaves a program behind leading comments or extra parentheses alone", () => {
+		for (const program of [
+			"// Read context\nasync () => { return await maple.pr_context({}) }",
+			"/* reads */ async () => 1",
+			"((async () => 1))",
+		])
+			assert.equal(asProgram(program), program)
+	})
+
 	it("strips a code fence", () => {
+		assert.equal(asProgram("```js\nasync () => 1\n````"), "async () => 1")
 		assert.equal(asProgram("```js\nasync () => { return 1 }\n```"), "async () => { return 1 }")
 		assert.equal(asProgram("```\nreturn 1\n```"), "async () => {\nreturn 1\n}")
 	})

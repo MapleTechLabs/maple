@@ -672,6 +672,11 @@ const globToRegExp = (pattern: string): RegExp => {
 }
 
 const LINGUIST_GENERATED = new Set(["linguist-generated", "linguist-generated=true"])
+const LINGUIST_NOT_GENERATED = new Set([
+	"-linguist-generated",
+	"linguist-generated=false",
+	"!linguist-generated",
+])
 /** `PrReviewRepositoryConfig.ignorePaths` caps each pattern here. */
 const MAX_IGNORE_PATTERN_CHARS = 200
 /** Kept short enough for the kickoff line that states them. */
@@ -681,9 +686,16 @@ const MAX_GENERATED_PATTERNS = 100
  * The paths a `.gitattributes` marks `linguist-generated`, as ignore patterns ({@link pathIgnored}).
  * A pattern without a slash matches in any directory, as git reads it; negations and patterns a
  * kickoff line or the settings schema cannot carry (quoted, with a comma, over 200 characters) are
- * left out, and at most 100 are kept.
+ * left out, and at most 100 are kept. A file that unmarks any path marks none.
  */
 export const generatedPathsFromGitattributes = (text: string): ReadonlyArray<string> =>
+	// A later line can unmark a path inside a broader generated one, which a prefix pattern cannot
+	// express: such a file marks nothing, so every file stays due rather than a handwritten one skipped.
+	Arr.some(Str.split(/\s+/)(text), (part) => LINGUIST_NOT_GENERATED.has(part))
+		? []
+		: generatedPatterns(text)
+
+const generatedPatterns = (text: string): ReadonlyArray<string> =>
 	Arr.dedupe(
 		Arr.flatMap(Str.split("\n")(text), (raw) => {
 			const [pattern, ...attributes] = Arr.filter(

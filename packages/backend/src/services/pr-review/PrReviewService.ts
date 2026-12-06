@@ -1712,14 +1712,14 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 					const target = yield* upstreamFor(orgId, repo)
 					if (Option.isNone(target)) return undefined
 					const { provider, installation, ref: repoRef } = target.value
-					const [files, attributes] = yield* Effect.all(
+					const [files, generated] = yield* Effect.all(
 						[
 							Effect.forEach(
 								PR_REVIEW_RULE_FILES,
 								(path) => provider.fetchSourceFile(installation, repoRef, path, ref),
 								{ concurrency: "unbounded" },
 							),
-							provider.fetchSourceFile(installation, repoRef, GITATTRIBUTES, ref),
+							generatedPathsAt(orgId, repo, ref),
 						],
 						{ concurrency: "unbounded" },
 					)
@@ -1729,10 +1729,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 								? [{ path: file.value.path, content: file.value.content }]
 								: [],
 						),
-						generated: Option.match(attributes, {
-							onNone: () => [],
-							onSome: (file) => generatedPathsFromGitattributes(file.content),
-						}),
+						generated: generated ?? [],
 					}
 				}).pipe(
 					// The review starts without them rather than late.
@@ -1742,6 +1739,31 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 						Effect.logWarning(
 							"[PrReview] could not read the repository rules; the agent reads them",
 						).pipe(
+							Effect.annotateLogs({ orgId, cause: summarizeCause(cause) }),
+							Effect.as(undefined),
+						),
+					),
+				)
+
+			/**
+			 * The paths the base's `.gitattributes` marks generated, which a pass never reads.
+			 * `undefined` when it could not be read; an absent file marks none.
+			 */
+			const generatedPathsAt = (orgId: OrgId, repo: VcsRepo, ref: string) =>
+				Effect.gen(function* () {
+					const target = yield* upstreamFor(orgId, repo)
+					if (Option.isNone(target)) return undefined
+					const { provider, installation, ref: repoRef } = target.value
+					const file = yield* provider.fetchSourceFile(installation, repoRef, GITATTRIBUTES, ref)
+					return Option.match(file, {
+						onNone: (): ReadonlyArray<string> => [],
+						onSome: (found) => generatedPathsFromGitattributes(found.content),
+					})
+				}).pipe(
+					Effect.timeout("5 seconds"),
+					Effect.withSpan("PrReviewService.generatedPathsAt"),
+					Effect.catchCause((cause) =>
+						Effect.logWarning("[PrReview] could not read the generated paths").pipe(
 							Effect.annotateLogs({ orgId, cause: summarizeCause(cause) }),
 							Effect.as(undefined),
 						),
@@ -3240,13 +3262,24 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 						Option.map((row) => row.heldBack),
 						Option.getOrUndefined,
 					) ?? 0) + heldBack
+				// The pass never read the generated paths, so approval counts them as ignored, which
+				// refuses it. Unknown generated paths refuse it too, as an unread diff does.
+				const generated =
+					config.autoApprove === true && Option.isSome(repository)
+						? yield* generatedPathsAt(
+								orgId,
+								repository.value,
+								review.baseSha ?? repository.value.defaultBranch,
+							)
+						: []
+				const approvalIgnores = [...(config.ignorePaths ?? []), ...(generated ?? [])]
 				const unignored = (paths: ReadonlyArray<string>) =>
-					Arr.filter(paths, (path) => !pathIgnored(path, config.ignorePaths))
+					Arr.filter(paths, (path) => !pathIgnored(path, approvalIgnores))
 				// Asked only when the repository approves: each costs a read the review itself does not need.
 				const authorLogin = config.autoApprove === true ? yield* authorLoginOf(orgId, reviewId) : null
 				const settledByWord = config.autoApprove === true ? wordSettledIssues(tracked) : []
 				const approvalSignals = {
-					diffUnavailable: read === undefined,
+					diffUnavailable: read === undefined || generated === undefined,
 					patchlessFiles: read === undefined ? 0 : unignored(read.patchless).length,
 					ignoredFiles: read === undefined ? 0 : read.paths.length - unignored(read.paths).length,
 					// From Maple's own read of the diff, never from what the model said it read.
@@ -3256,7 +3289,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 								diff: prReviewDiffSignals({
 									files: read.files,
 									truncated: read.truncated,
-									isIgnored: (path) => pathIgnored(path, config.ignorePaths),
+									isIgnored: (path) => pathIgnored(path, approvalIgnores),
 								}),
 							}),
 					...(request.submitted === undefined ? undefined : { submitted: request.submitted }),

@@ -3062,6 +3062,21 @@ describe("PrReviewService auto-approve", () => {
 		}),
 	)
 
+	it.effect(
+		"does not approve a file the base's .gitattributes marks generated, which the pass skipped",
+		() =>
+			Effect.gen(function* () {
+				const approval = yield* approvalFor(
+					new SubmitPrReviewRequest({ ...SENT_CLEAN, report: lowRisk() }),
+					{
+						prFiles: [changed("src/orders/label.ts"), changed("src/orders/client.ts")],
+						sourceFiles: { ".gitattributes": "src/orders/client.ts linguist-generated\n" },
+					},
+				)
+				assert.include(refusedBecause(approval), "some files are under ignored paths")
+			}),
+	)
+
 	it.effect("does not approve a file of a kind the review never reads", () =>
 		Effect.gen(function* () {
 			const approval = yield* approvalFor(
