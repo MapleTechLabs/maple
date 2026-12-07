@@ -151,6 +151,8 @@ export const VcsRepositories = PG.table("vcs_repositories", {
 	indexes: [
 		PG.uniqueIndex("vcs_repositories_org_repo_idx", ["orgId", "provider", "externalRepoId"]),
 		PG.index("vcs_repositories_org_idx", ["orgId"]),
+		// Source access checks look one repository up by its name, case-insensitively.
+		PG.index("vcs_repositories_org_full_name_idx", () => ["org_id", "lower(full_name)"]),
 		PG.index("vcs_repositories_installation_idx", ["installationId"]),
 	],
 	tenantColumn: "orgId",
