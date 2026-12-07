@@ -394,35 +394,38 @@ describe("serviceMap in local mode", () => {
 		}),
 	)
 
-	it.effect("passes deployment_env to list_log_pattern_samples when --env is set locally", () =>
-		Effect.gen(function* () {
-			const sqls: Array<string> = []
-			// SAFETY: focused fetch stub returning an empty log sample set.
-			const request = (async (_url: string | URL | Request, init?: RequestInit) => {
-				const raw = init?.body instanceof Uint8Array ? new TextDecoder().decode(init.body) : "{}"
-				// SAFETY: the local executor always posts a `{ sql }` JSON body.
-				const sql = (JSON.parse(raw) as { sql?: string }).sql ?? ""
-				sqls.push(sql)
-				return new Response(JSON.stringify([]), {
-					status: 200,
-					headers: { "content-type": "application/json" },
+	// Plain promise: `it.effect` hangs under `bun test` when `list_log_pattern_samples` forks a capability probe.
+	it("passes deployment_env to list_log_pattern_samples when --env is set locally", async () => {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const sqls: Array<string> = []
+				// SAFETY: focused fetch stub returning an empty log sample set.
+				const request = (async (_url: string | URL | Request, init?: RequestInit) => {
+					const raw = init?.body instanceof Uint8Array ? new TextDecoder().decode(init.body) : "{}"
+					// SAFETY: the local executor always posts a `{ sql }` JSON body.
+					const sql = (JSON.parse(raw) as { sql?: string }).sql ?? ""
+					sqls.push(sql)
+					return new Response(JSON.stringify([]), {
+						status: 200,
+						headers: { "content-type": "application/json" },
+					})
+				}) as unknown as typeof fetch
+				const modeLayer = Layer.succeed(Mode, {
+					resolve: Effect.succeed({ _tag: "local" as const, baseUrl: "http://127.0.0.1:4318" }),
 				})
-			}) as unknown as typeof fetch
-			const modeLayer = Layer.succeed(Mode, {
-				resolve: Effect.succeed({ _tag: "local" as const, baseUrl: "http://127.0.0.1:4318" }),
-			})
-			const httpLayer = FetchHttpClient.layer.pipe(
-				Layer.provide(Layer.succeed(FetchHttpClient.Fetch, request)),
-			)
-			yield* mineLogPatterns({ range: RANGE, environment: "production" }).pipe(
-				Effect.provide(
-					WarehouseExecutorFromMode.pipe(Layer.provideMerge(Layer.merge(modeLayer, httpLayer))),
-				),
-			)
-			const logSql = Arr.findFirst(sqls, (sql) => Str.includes("FROM logs")(sql))
-			assert.ok(Option.isSome(logSql))
-			assert.ok(Str.includes("deployment.environment.name")(logSql.value))
-			assert.ok(Str.includes("'production'")(logSql.value))
-		}),
-	)
+				const httpLayer = FetchHttpClient.layer.pipe(
+					Layer.provide(Layer.succeed(FetchHttpClient.Fetch, request)),
+				)
+				yield* mineLogPatterns({ range: RANGE, environment: "production" }).pipe(
+					Effect.provide(
+						WarehouseExecutorFromMode.pipe(Layer.provideMerge(Layer.merge(modeLayer, httpLayer))),
+					),
+				)
+				const logSql = Arr.findFirst(sqls, (sql) => Str.includes("FROM logs")(sql))
+				assert.ok(Option.isSome(logSql))
+				assert.ok(Str.includes("deployment.environment.name")(logSql.value))
+				assert.ok(Str.includes("'production'")(logSql.value))
+			}),
+		)
+	})
 })
