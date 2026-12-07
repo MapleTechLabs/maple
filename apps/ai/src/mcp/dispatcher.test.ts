@@ -18,6 +18,7 @@ import type { McpToolRuntimeRequirements } from "./tools/runtime-services"
 import { McpInvalidInputError } from "./tools/types"
 import type { TenantContext } from "@maple/domain/http"
 import { AuditLogService, makeMemoryAuditLog } from "@maple/backend/services/audit/AuditLogService"
+import { CurrentDataScope, effectiveDataScope } from "@maple/backend/services/warehouse/data-scope"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { WarehouseQueryError } from "@maple/domain"
@@ -612,6 +613,68 @@ describe("MCP dispatcher", () => {
 				)
 				assert.isDefined(dispatchSpan)
 				expect(dispatchSpan.attributes.get("result.isError")).toBe(false)
+			}),
+		)
+
+		it.effect("runs a namespace-scoped tenant's MCP read under Namespaces([its namespaces])", () =>
+			Effect.gen(function* () {
+				const observed: Array<{
+					readonly requestScope: Policy.DataScope
+					readonly effectiveScope: Policy.DataScope
+				}> = []
+				const warehouse = makeWarehouseServiceStub({
+					rawSqlQuery: (tenant) =>
+						Effect.gen(function* () {
+							observed.push({
+								requestScope: yield* CurrentDataScope,
+								effectiveScope: yield* effectiveDataScope(tenant),
+							})
+							return []
+						}),
+				})
+				const executor = yield* McpToolExecutor.make.pipe(
+					Effect.provide(
+						Context.make(AuditLogService, makeMemoryAuditLog()).pipe(
+							Context.add(WarehouseQueryService, warehouse),
+						) as Context.Context<McpToolRuntimeRequirements>,
+					),
+					Effect.provide(unusedRepositoryServices),
+				)
+				const scopedTenant: TenantContext = {
+					...TENANT,
+					permissions: [Policy.SCOPED_READ, "query:sql"],
+					namespaces: ["checkout"],
+				}
+				const scopedResult = yield* executor.execute(
+					scopedTenant,
+					"run_sql",
+					{ sql: "SELECT 1 FROM traces WHERE $__orgFilter" },
+					"mcp",
+				)
+				expect(scopedResult.isError).not.toBe(true)
+
+				const unlimitedTenant: TenantContext = {
+					...TENANT,
+					permissions: Policy.grantsOf(["org:analyst"]),
+				}
+				const unlimitedResult = yield* executor.execute(
+					unlimitedTenant,
+					"run_sql",
+					{ sql: "SELECT 1 FROM traces WHERE $__orgFilter" },
+					"mcp",
+				)
+				expect(unlimitedResult.isError).not.toBe(true)
+
+				expect(observed).toEqual([
+					{
+						requestScope: { _tag: "Namespaces", namespaces: ["checkout"] },
+						effectiveScope: { _tag: "Namespaces", namespaces: ["checkout"] },
+					},
+					{
+						requestScope: Policy.ALL_DATA,
+						effectiveScope: Policy.ALL_DATA,
+					},
+				])
 			}),
 		)
 	})

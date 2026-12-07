@@ -17,6 +17,7 @@ import {
 import { HttpRouter } from "effect/http"
 import { Env } from "@maple/backend/platform/Env"
 import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
+import { CurrentDataScope, effectiveDataScope } from "@maple/backend/services/warehouse/data-scope"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsService"
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
@@ -1379,5 +1380,78 @@ describe("MCP server spans", () => {
 		// Without a caller span the HTTP span is the parent, and not linked a second time.
 		const initialize = server[0]
 		expect(initialize?.links).toEqual([])
+	})
+
+	it("propagates a namespace-scoped API key's namespaces and CurrentDataScope into MCP tool calls", async () => {
+		const db = createTestDb(createdDbs)
+		const base = Layer.mergeAll(
+			db.layer,
+			Env.layer.pipe(Layer.provide(testConfig())),
+			EdgeCacheServiceLive,
+		)
+		let seenTenantNamespaces: ReadonlyArray<string> | undefined
+		let seenRequestScope: Policy.DataScope | undefined
+		let seenEffectiveScope: Policy.DataScope | undefined
+		const services = Layer.mergeAll(
+			ApiKeysService.layer,
+			ErrorActorsService.layer,
+			AuthService.layer,
+			makeMcpToolExecutorStubLayer((tenant) =>
+				Effect.gen(function* () {
+					seenTenantNamespaces = tenant.namespaces
+					seenRequestScope = yield* CurrentDataScope
+					seenEffectiveScope = yield* effectiveDataScope(tenant)
+					return { content: [{ type: "text" as const, text: "ok" }] }
+				}),
+			),
+			makeRateLimiterStubLayer(),
+		).pipe(Layer.provideMerge(base))
+
+		const orgId = Schema.decodeSync(OrgId)("org_test")
+		const userId = Schema.decodeSync(UserId)("user_test")
+		const key = await Effect.runPromise(
+			Effect.gen(function* () {
+				const apiKeys = yield* ApiKeysService
+				return yield* apiKeys.create(orgId, userId, {
+					name: "Namespace-scoped MCP key",
+					kind: "mcp",
+					metadataJson: {
+						source: "maple_mcp",
+						roles: ["org:custom"],
+						permissions: Policy.encodePermissions([Policy.SCOPED_READ]),
+						namespaces: ["checkout", "payments"],
+					},
+				})
+			}).pipe(Effect.provide(services)),
+		)
+		const routes = McpLive.pipe(Layer.provideMerge(services))
+		const { handler, dispose } = HttpRouter.toWebHandler(routes, { disableLogger: true })
+		try {
+			const response = await handler(
+				new Request("https://api.example.com/mcp", {
+					method: "POST",
+					headers: {
+						authorization: `Bearer ${key.secret}`,
+						accept: "application/json, text/event-stream",
+						"content-type": "application/json",
+						host: "api.example.com",
+						"x-forwarded-proto": "https",
+					},
+					body: JSON.stringify({
+						jsonrpc: "2.0",
+						id: 1,
+						method: "tools/call",
+						params: { name: "send_maple_feedback", arguments: {} },
+					}),
+				}),
+				Context.empty(),
+			)
+			expect(response.status).toBe(200)
+			expect(seenTenantNamespaces).toEqual(["checkout", "payments"])
+			expect(seenRequestScope).toEqual({ _tag: "Namespaces", namespaces: ["checkout", "payments"] })
+			expect(seenEffectiveScope).toEqual({ _tag: "Namespaces", namespaces: ["checkout", "payments"] })
+		} finally {
+			await dispose()
+		}
 	})
 })

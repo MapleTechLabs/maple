@@ -7,7 +7,6 @@ import { Clock, Effect, Record as Rec, Result, Schema } from "effect"
 import { parse, print, type QueryResult } from "@maple/promql"
 import { CurrentTenant, WarehouseQuotaExceededError } from "@maple/domain/http"
 import { MAX_PROMQL_QUERY_LENGTH } from "@maple/primitives"
-import { MAX_QUERY_RANGE_SECONDS } from "@maple/query-engine"
 import { MapleApiV2, type PrometheusParams } from "@maple/domain/http/v2"
 import { recordRenderedFailure } from "@maple/backend/http/rendered-failure"
 import { PromqlBadQueryError, PromqlQueryService } from "@maple/backend/services/promql/PromqlQueryService"
@@ -31,9 +30,6 @@ type Params = typeof PrometheusParams.Type
 export const PROMETHEUS_COMPAT_VERSION = "3.5.0"
 
 const HOUR_MS = 3_600_000
-
-/** Discovery reads at most this far back; a wider dashboard range is narrowed, never refused. */
-const MAX_DISCOVERY_MS = MAX_QUERY_RANGE_SECONDS * 1000
 
 /** The `timeout` parameter ran out before the query answered. Prometheus' `timeout`. */
 class PrometheusTimeoutError extends Schema.TaggedError<PrometheusTimeoutError>()(
@@ -202,8 +198,7 @@ const discoveryWindow = (params: Params, defaultMs: number) =>
 		const endMs = end === undefined ? now : yield* parseTime("end", end)
 		const startMs =
 			start === undefined ? Math.max(endMs - defaultMs, -MAX_DATE_MS) : yield* parseTime("start", start)
-		// Template-variable queries carry the dashboard range; read its most recent part.
-		return { startMs: Math.max(startMs, endMs - MAX_DISCOVERY_MS), endMs }
+		return { startMs, endMs }
 	})
 
 export const HttpV2PrometheusLive = HttpApiBuilder.group(MapleApiV2, "prometheus", (handlers) =>

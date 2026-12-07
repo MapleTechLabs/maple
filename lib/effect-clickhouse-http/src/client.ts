@@ -66,6 +66,7 @@ interface OpenQuery {
 }
 
 const reserved = new Set(["query", "query_id", "database", "user", "password", "default_format"])
+const reservedEndpointParams = new Set([...reserved, "session_id", "session_check", "session_timeout"])
 const validSettings = (settings: ClientConfig["settings"]) =>
 	Arr.every(
 		Rec.toEntries(settings ?? {}),
@@ -143,7 +144,7 @@ export const make = (
 			endpoint.username ||
 			endpoint.password ||
 			endpoint.hash ||
-			Arr.some([...endpoint.searchParams.keys()], (key) => reserved.has(key)) ||
+			Arr.some([...endpoint.searchParams.keys()], (key) => reservedEndpointParams.has(key)) ||
 			!validSettings(config.settings) ||
 			!validHeaders(config.headers) ||
 			Str.includes(":")(config.username ?? "default")
