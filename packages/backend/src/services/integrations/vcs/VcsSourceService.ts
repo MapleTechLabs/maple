@@ -74,6 +74,14 @@ export const CLONE_CREDENTIALS_REUSE = Duration.minutes(30)
 /** How long a SHA the provider confirmed is trusted without asking again. */
 export const KNOWN_COMMIT_REUSE = Duration.hours(1)
 
+/**
+ * How long one org's connected repositories are reused. A repository disconnected inside the
+ * window stays reachable until it ends; one connected inside it is found by a reload on miss.
+ */
+export const CONNECTED_REPOSITORIES_REUSE = Duration.seconds(30)
+
+const CONNECTED_REPOS_CACHE_ATTRIBUTE = "maple.vcs.connected_repos_cache"
+
 export interface ConnectedSourceRepository {
 	readonly provider: VcsRepo["provider"]
 	readonly fullName: string
@@ -205,21 +213,47 @@ export class VcsSourceService extends Context.Service<VcsSourceService, VcsSourc
 
 			// Both reads at once: every source and sandbox call checks access, and in sequence they
 			// were two round trips (one more per extra installation) in front of each call.
+			const loadConnectedRepositories = Effect.fn("VcsSourceService.loadConnectedRepositories")(
+				function* (orgId: OrgId) {
+					const [installations, repositories] = yield* Effect.all(
+						[
+							activeInstallations(orgId),
+							asPersistence(repoStore.listActiveRepositoriesByOrg(orgId)),
+						],
+						{ concurrency: 2 },
+					)
+					return Arr.flatMap(installations, (installation) =>
+						Arr.filterMap(repositories, (repository) =>
+							repository.installationId === installation.id
+								? Result.succeed({ installation, repository })
+								: Result.failVoid,
+						),
+					)
+				},
+			)
+
+			// An agent turn asks for the same org's repositories dozens of times; one read serves a
+			// short window. Failures (including "not connected") are never kept.
+			const connectedRepositoriesByOrg = yield* Cache.makeWith(loadConnectedRepositories, {
+				capacity: 64,
+				timeToLive: (exit) => (Exit.isSuccess(exit) ? CONNECTED_REPOSITORIES_REUSE : Duration.zero),
+			})
+
 			const connectedRepositories = Effect.fn("VcsSourceService.connectedRepositories")(function* (
 				orgId: OrgId,
 			) {
-				const [installations, repositories] = yield* Effect.all(
-					[activeInstallations(orgId), asPersistence(repoStore.listActiveRepositoriesByOrg(orgId))],
-					{ concurrency: 2 },
-				)
-				return Arr.flatMap(installations, (installation) =>
-					Arr.filterMap(repositories, (repository) =>
-						repository.installationId === installation.id
-							? Result.succeed({ installation, repository })
-							: Result.failVoid,
-					),
-				)
+				const hit = yield* Cache.has(connectedRepositoriesByOrg, orgId)
+				yield* Effect.annotateCurrentSpan(CONNECTED_REPOS_CACHE_ATTRIBUTE, hit ? "hit" : "miss")
+				return yield* Cache.get(connectedRepositoriesByOrg, orgId)
 			})
+
+			const reloadConnectedRepositories = Effect.fn("VcsSourceService.reloadConnectedRepositories")(
+				function* (orgId: OrgId) {
+					yield* Effect.annotateCurrentSpan(CONNECTED_REPOS_CACHE_ATTRIBUTE, "reload")
+					yield* Cache.invalidate(connectedRepositoriesByOrg, orgId)
+					return yield* Cache.get(connectedRepositoriesByOrg, orgId)
+				},
+			)
 
 			const cloneCredentials = yield* Cache.makeWith(
 				(key: {
@@ -273,12 +307,16 @@ export class VcsSourceService extends Context.Service<VcsSourceService, VcsSourc
 				orgId: OrgId,
 				fullName: string,
 			) {
-				const entries = yield* connectedRepositories(orgId)
+				const wanted = Str.toLowerCase(fullName)
+				const find = <T extends { readonly repository: { readonly fullName: string } }>(
+					entries: ReadonlyArray<T>,
+				) => Arr.findFirst(entries, (entry) => Str.toLowerCase(entry.repository.fullName) === wanted)
+				// A miss may be a repository connected after the cached read: reload once, then fail.
+				const cached = yield* connectedRepositories(orgId).pipe(Effect.map(find))
 				const found = Option.getOrUndefined(
-					Arr.findFirst(
-						entries,
-						(entry) => Str.toLowerCase(entry.repository.fullName) === Str.toLowerCase(fullName),
-					),
+					Option.isSome(cached)
+						? cached
+						: yield* reloadConnectedRepositories(orgId).pipe(Effect.map(find)),
 				)
 				if (found === undefined) {
 					return yield* new VcsSourceRepositoryNotFoundError({

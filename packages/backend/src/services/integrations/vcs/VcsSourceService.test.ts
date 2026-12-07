@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import { unusedVcsProvider } from "@maple/backend/testing/vcs-provider-test-support"
-import { type GitCommitSha, OrgId, VcsProviderError } from "@maple/domain/http"
+import { GitCommitSha, IntegrationsPersistenceError, OrgId, VcsProviderError } from "@maple/domain/http"
 import {
 	Cause,
 	Deferred,
@@ -10,6 +10,7 @@ import {
 	Layer,
 	Option,
 	Predicate,
+	Ref,
 	Schema,
 	Array as Arr,
 	String as Str,
@@ -17,7 +18,7 @@ import {
 import { TestClock } from "effect/testing"
 import { VcsProviderRegistry } from "./VcsProviderRegistry"
 import { VcsRepository } from "./VcsRepository"
-import { CLONE_CREDENTIALS_REUSE, VcsSourceService } from "./VcsSourceService"
+import { CLONE_CREDENTIALS_REUSE, CONNECTED_REPOSITORIES_REUSE, VcsSourceService } from "./VcsSourceService"
 import type { VcsProviderClient } from "./VcsProviderClient"
 
 const ORG = Schema.decodeSync(OrgId)("org_source_test")
@@ -121,6 +122,129 @@ const makeLayer = (
 	)
 }
 
+/** A repository store that counts installation reads per org and can fail or gain a repository later. */
+const countingStore = Effect.gen(function* () {
+	const loads = yield* Ref.make<ReadonlyArray<OrgId>>([])
+	const extra = yield* Ref.make<ReadonlyArray<typeof repository>>([])
+	const failing = yield* Ref.make(false)
+	const store = Layer.succeed(VcsRepository, {
+		listInstallationsByOrg: (orgId: OrgId) =>
+			Ref.update(loads, Arr.append(orgId)).pipe(
+				Effect.andThen(Ref.get(failing)),
+				Effect.flatMap((fail) =>
+					fail
+						? Effect.fail(new IntegrationsPersistenceError({ message: "db down" }))
+						: Effect.succeed([{ ...installation, orgId }]),
+				),
+			),
+		listActiveRepositoriesByOrg: (orgId: OrgId) =>
+			Ref.get(extra).pipe(Effect.map((added) => [{ ...repository, orgId }, ...added])),
+	} as never)
+	const registry = Layer.succeed(VcsProviderRegistry, {
+		ids: ["github"],
+		resolve: () =>
+			Effect.succeed({
+				...unusedVcsProvider,
+				resolveRef: () => Effect.succeedSome(Schema.decodeSync(GitCommitSha)(Str.repeat(40)("d"))),
+				fetchSourceFile: () => Effect.succeedNone,
+				fetchCloneCredentials: () =>
+					Effect.succeed({ remoteUrl: "https://github.test/octo/shop.git", token: "ghs_scoped" }),
+			}),
+	})
+	const layer = Layer.effect(VcsSourceService, VcsSourceService.make).pipe(
+		Layer.provide(Layer.mergeAll(store, registry)),
+	)
+	return { loads, extra, failing, layer }
+})
+
+const failureTag = <A, E>(exit: Exit.Exit<A, E>) => {
+	const error = Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined
+	return Predicate.hasProperty(error, "_tag") ? error._tag : undefined
+}
+
+describe("VcsSourceService connected repositories cache", () => {
+	it.effect("reads an org's repositories once for a run of checkouts, and per org", () =>
+		Effect.gen(function* () {
+			const { loads, layer } = yield* countingStore
+			yield* Effect.gen(function* () {
+				const source = yield* VcsSourceService
+				yield* Effect.forEach(Arr.range(1, 10), () => source.resolveCheckout(ORG, "octo/shop"), {
+					concurrency: 4,
+				})
+				yield* Effect.exit(source.readFile(ORG, "octo/shop", "src/a.ts"))
+				yield* source.resolveCheckout(OTHER_ORG, "octo/shop")
+				yield* source.resolveCheckout(OTHER_ORG, "octo/shop")
+			}).pipe(Effect.provide(layer))
+			assert.deepStrictEqual(yield* Ref.get(loads), [ORG, OTHER_ORG])
+		}),
+	)
+
+	it.effect("reads again once the reuse window ends", () =>
+		Effect.gen(function* () {
+			const { loads, layer } = yield* countingStore
+			yield* Effect.gen(function* () {
+				const source = yield* VcsSourceService
+				yield* source.resolveCheckout(ORG, "octo/shop")
+				yield* TestClock.adjust(Duration.sum(CONNECTED_REPOSITORIES_REUSE, Duration.seconds(1)))
+				yield* source.resolveCheckout(ORG, "octo/shop")
+			}).pipe(Effect.provide(layer))
+			assert.deepStrictEqual(yield* Ref.get(loads), [ORG, ORG])
+		}),
+	)
+
+	it.effect("finds a repository connected after the cached read with one reload", () =>
+		Effect.gen(function* () {
+			const { loads, extra, layer } = yield* countingStore
+			const checkout = yield* Effect.gen(function* () {
+				const source = yield* VcsSourceService
+				yield* source.resolveCheckout(ORG, "octo/shop")
+				yield* Ref.set(extra, [
+					{ ...repository, id: "00000000-0000-4000-8000-000000000009", fullName: "octo/api" },
+				])
+				const found = yield* source.resolveCheckout(ORG, "Octo/API")
+				// The reloaded list now serves both repositories.
+				yield* source.resolveCheckout(ORG, "octo/api")
+				yield* source.resolveCheckout(ORG, "octo/shop")
+				return found
+			}).pipe(Effect.provide(layer))
+			assert.deepStrictEqual([checkout.fullName, yield* Ref.get(loads)], ["octo/api", [ORG, ORG]])
+		}),
+	)
+
+	it.effect("fails a repository that is still missing after exactly one reload", () =>
+		Effect.gen(function* () {
+			const { loads, layer } = yield* countingStore
+			const exit = yield* Effect.gen(function* () {
+				const source = yield* VcsSourceService
+				yield* source.resolveCheckout(ORG, "octo/shop")
+				return yield* Effect.exit(source.resolveCheckout(ORG, "octo/missing"))
+			}).pipe(Effect.provide(layer))
+			assert.deepStrictEqual(
+				[failureTag(exit), yield* Ref.get(loads)],
+				["@maple/backend/vcs/VcsSourceRepositoryNotFoundError", [ORG, ORG]],
+			)
+		}),
+	)
+
+	it.effect("does not keep a failed read", () =>
+		Effect.gen(function* () {
+			const { loads, failing, layer } = yield* countingStore
+			const [first, second] = yield* Effect.gen(function* () {
+				const source = yield* VcsSourceService
+				yield* Ref.set(failing, true)
+				const failed = yield* Effect.exit(source.resolveCheckout(ORG, "octo/shop"))
+				yield* Ref.set(failing, false)
+				const recovered = yield* Effect.exit(source.resolveCheckout(ORG, "octo/shop"))
+				return [failed, recovered] as const
+			}).pipe(Effect.provide(layer))
+			assert.deepStrictEqual(
+				[failureTag(first), Exit.isSuccess(second), (yield* Ref.get(loads)).length],
+				["@maple/http/errors/IntegrationsPersistenceError", true, 2],
+			)
+		}),
+	)
+})
+
 describe("VcsSourceService", () => {
 	it.effect("uses only the current organization's active installation and tracked ref", () => {
 		const calls: string[] = []
@@ -197,8 +321,10 @@ describe("VcsSourceService", () => {
 			yield* source.resolveCheckout(ORG, "octo/shop", sha)
 			assert.deepStrictEqual(calls, [`resolve:octo/shop:${sha}`, "clone:octo/shop", "clone:octo/shop"])
 
-			// Disconnected inside the reuse window: the cached token is never handed out.
+			// Disconnected inside the token's reuse window: once the org's repository list is
+			// read again, the cached token is never handed out.
 			connected.value = false
+			yield* TestClock.adjust(Duration.sum(CONNECTED_REPOSITORIES_REUSE, Duration.seconds(1)))
 			const gone = yield* Effect.exit(source.resolveCheckout(ORG, "octo/shop", sha))
 			assert.isTrue(Exit.isFailure(gone))
 		}).pipe(Effect.provide(makeLayer(calls, connected)))
