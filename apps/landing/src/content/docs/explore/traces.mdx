@@ -1,8 +1,9 @@
 ---
-title: "Traces"
+title: "Search and inspect OpenTelemetry traces"
 description: "Search traces by service, route, status, duration, and any span or resource attribute, then open a trace to inspect its spans, logs, and session replay."
 group: "Explore"
 order: 1
+navLabel: "Traces"
 ---
 
 import LiveTraceFrame from "../../../components/live/LiveTraceFrame.astro"
@@ -25,8 +26,14 @@ See [OpenTelemetry conventions](/docs/concepts/otel-conventions) for the full li
 The table has these columns: **Trace ID**, **Root span** (with start time), **Services**, **Spans**, **Duration** and **Status**. **Status** shows the HTTP status code when the root span has one, otherwise the span status. The default order is newest first. Click **Duration** to sort by duration. More rows load as you scroll.
 
 <figure class="shot">
-  <img src="/screenshots/docs/traces-01-list.webp" alt="The Traces list with Trace ID, Root Span, Services, Spans, Duration and Status columns, and a filter sidebar with Has Error, Root Traces Only, environment, namespace, service and root span facets." loading="lazy" />
-  <figcaption>The trace list with its facet sidebar. Counts next to each facet value cover the selected time range.</figcaption>
+	<img
+		src="/screenshots/docs/traces-01-list.webp"
+		alt="The Traces list with Trace ID, Root Span, Services, Spans, Duration and Status columns, and a filter sidebar with Has Error, Root Traces Only, environment, namespace, service and root span facets."
+		loading="lazy"
+	/>
+	<figcaption>
+		The trace list with its facet sidebar. Counts next to each facet value cover the selected time range.
+	</figcaption>
 </figure>
 
 The default time range is the last 12 hours. Pick a preset from **Last 5 minutes** to **Last 1 month**, or set a custom range.
@@ -37,18 +44,18 @@ Click a row to open the trace in a side sheet. Use **Previous trace** and **Next
 
 ### Sidebar facets
 
-| Facet                      | What it does                                                                                                                                       |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Has error**              | Only traces with an error span.                                                                                                                    |
-| **Root traces only**       | Lists one row per trace, keyed on its entry span (a root span, or a Server or Consumer span). On by default. Turn it off to list individual spans. |
-| **Hide single-span noise** | Hides single-span traces that are not entry points, such as orphaned client spans. On by default, shown while **Root traces only** is on.          |
-| **Environment**            | Filter by `deployment.environment`.                                                                                                                |
-| **Namespace**              | Filter by `service.namespace`.                                                                                                                     |
-| **Service**                | Filter by `service.name`.                                                                                                                          |
-| **Root span**              | Filter by root span name.                                                                                                                          |
-| **Duration**               | A minimum and maximum duration range.                                                                                                              |
-| **HTTP method**            | Filter by request method.                                                                                                                          |
-| **Status code**            | Filter by HTTP response status code.                                                                                                               |
+| Facet                      | What it does                                                                                                                                                                                                               |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Has error**              | Only traces with an error span.                                                                                                                                                                                            |
+| **Root traces only**       | Lists one row per trace, keyed on its root span (a span with no parent). On by default. Turn it off to list individual spans, or see [Missing root spans](/docs/concepts/missing-root-spans) if traces are not showing up. |
+| **Hide single-span noise** | Hides single-span traces that are not entry points (not `Server` or `Consumer`), such as orphaned client spans. On by default, shown while **Root traces only** is on.                                                     |
+| **Environment**            | Filter by `deployment.environment.name` (or legacy `deployment.environment`).                                                                                                                                              |
+| **Namespace**              | Filter by `service.namespace`.                                                                                                                                                                                             |
+| **Service**                | Filter by `service.name`.                                                                                                                                                                                                  |
+| **Root span**              | Filter by root span name.                                                                                                                                                                                                  |
+| **Duration**               | A minimum and maximum duration range.                                                                                                                                                                                      |
+| **HTTP method**            | Filter by request method.                                                                                                                                                                                                  |
+| **Status code**            | Filter by HTTP response status code.                                                                                                                                                                                       |
 
 Every value facet can include or exclude a value.
 
@@ -88,8 +95,11 @@ Three views show the spans:
 - **Flow**: spans as a graph of nodes and edges, with repeated child spans combined into one card with a count.
 
 <figure class="shot">
-  <LiveTraceFrame />
-  <figcaption>A checkout trace on the Waterfall view. Click a span to select it, or the arrow beside a parent to collapse its children.</figcaption>
+	<LiveTraceFrame />
+	<figcaption>
+		A checkout trace on the Waterfall view. Click a span to select it, or the arrow beside a parent to
+		collapse its children.
+	</figcaption>
 </figure>
 
 Click a span to open the span panel. Press Esc to close it. The selected span is kept in the URL, so you can share a link to it.

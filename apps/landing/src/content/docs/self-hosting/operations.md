@@ -1,9 +1,12 @@
 ---
-title: "Operations"
-description: "Back up, upgrade and recover a self-hosted Maple, rotate its secrets, and know what it connects to."
+title: "Operate self-hosted Maple: backups"
+description: "Back up the /data volume, upgrade container images, recover from unclean shutdowns, rotate ingest and access secrets, and manage telemetry."
 group: "Self-hosting"
 order: 4
+navLabel: "Operations"
 ---
+
+Day-two operations for a [self-hosted Maple](/docs/self-hosting) container: backing up the `/data` volume, upgrading images, recovering from unclean shutdowns, and rotating secrets.
 
 ## Data and backups
 

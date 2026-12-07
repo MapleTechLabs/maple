@@ -22,13 +22,6 @@ import LedgerHead from "./LedgerHead.astro";
 const locale = Astro.currentLocale ?? "en";
 const l = (slug: string) => featurePath(locale, slug);
 
-// Sentence one of a longer description: a cell takes a line, not a paragraph.
-// Japanese puts no space after its full stop, so it ends a sentence on its own.
-const firstSentence = (text: string) => {
-	const end = text.search(/。|\.(\s|$)/);
-	return end === -1 ? text : text.slice(0, end + 1);
-};
-
 interface Surface {
 	key: string;
 	title: string;
@@ -54,7 +47,7 @@ const surfaces: Surface[] = [
 	},
 	{
 		key: "metrics",
-		title: headline("metrics-dashboards", m.platform_metrics_name()),
+		title: m.home_metrics_title(),
 		desc: m.platform_metrics_desc(),
 		href: l("metrics-dashboards"),
 		link: m.nav_metrics_dashboards(),
@@ -78,38 +71,38 @@ const surfaces: Surface[] = [
 		key: "analytics",
 		side: true,
 		title: m.analytics_title(),
-		desc: [m.analytics_lede(), m.analytics_point_1_body(), m.analytics_point_2_body(), m.analytics_point_3_body()].join(" "),
+		desc: m.home_analytics_desc(),
 		href: l("browser-sessions"),
-		link: m.nav_browser_sessions(),
+		link: m.home_analytics_link(),
 	},
 	{
 		key: "kubernetes",
 		title: m.k8s_title(),
-		desc: firstSentence(m.k8s_lede()),
+		desc: m.home_k8s_desc(),
 		href: l("kubernetes-monitoring"),
 		link: m.nav_kubernetes(),
 	},
 	{
 		key: "events",
 		title: m.pe_title(),
-		desc: firstSentence(m.pe_lede()),
+		desc: m.home_pe_desc(),
 		href: l("product-events"),
-		link: m.pe_eyebrow(),
+		link: m.nav_product_events(),
 	},
 	{
 		key: "uptime",
 		title: m.uptime_title(),
-		desc: firstSentence(m.uptime_lede()),
+		desc: m.home_uptime_desc(),
 		href: l("uptime-monitoring"),
-		link: m.uptime_eyebrow(),
-		also: { href: l("status-pages"), link: m.uptime_link_status_pages() },
+		link: m.nav_uptime(),
+		also: { href: l("status-pages"), link: m.nav_status_pages() },
 	},
 	{
 		key: "github",
 		title: m.home_github_title(),
 		desc: m.home_github_lede(),
 		href: l("github"),
-		link: m.home_github_link(),
+		link: m.nav_github(),
 	},
 ];
 

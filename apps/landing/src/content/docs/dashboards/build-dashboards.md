@@ -1,6 +1,6 @@
 ---
-title: "Build dashboards"
-description: "Create a Maple dashboard from scratch or a template, add charts, stats, tables and funnels over traces, logs, metrics and product events, add variables, and share it."
+title: "Build dashboards with SQL and PromQL"
+description: "Build Maple dashboards from templates, Grafana JSON imports, SQL, or PromQL over traces, logs, metrics, and product events, then share them."
 group: "Dashboards"
 order: 1
 navLabel: "Build dashboards"
@@ -151,7 +151,7 @@ Open **⋮ → Share…** and pick who can open the dashboard's link:
 
 **Replace** issues a new link and stops the old one from working.
 
-Shared views render query builder charts, raw SQL, notes, funnels, paths, and the errors, service and logs widgets. The dialog names any widget that will not render for viewers.
+Shared views render query builder charts, raw SQL, PromQL, notes, funnels, paths, and the errors, service, and logs widgets. The dialog names any widget that will not render for viewers.
 
 To put a single chart into another page, see [Embed dashboard charts](/docs/dashboards/embed-charts).
 
@@ -163,6 +163,7 @@ To put a single chart into another page, see [Embed dashboard charts](/docs/dash
 
 ## Next steps
 
-- [Embed dashboard charts](/docs/dashboards/embed-charts)
-- [Alert rules](/docs/alerting/alert-rules)
-- [SQL reference](/docs/reference/sql)
+- [Embed dashboard charts](/docs/dashboards/embed-charts): embed individual live charts in your product or admin panel.
+- [Alert rules](/docs/alerting/alert-rules): turn dashboard queries into alerts and incident notifications.
+- [ClickHouse SQL reference](/docs/reference/sql): write raw SQL widgets against Maple's telemetry tables.
+- [Prometheus API and Grafana](/docs/reference/prometheus): query Maple metrics with PromQL.

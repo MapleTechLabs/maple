@@ -20,8 +20,9 @@ import { chatSessionKind, type ChatTurnOrigin, type ChatTurnTenantEncoded } from
 import type { BillingCustomerId, PrReviewFailureReason, PrReviewId, TenantContext } from "@maple/domain/http"
 import type { PrReviewServiceApi } from "@maple/backend/services/pr-review/PrReviewService"
 import type { OrgId } from "@maple/primitives"
-import { CodeLoader } from "@maple/backend/platform/bindings"
+import { CodeLoader, MapleDbConnection } from "@maple/backend/platform/bindings"
 import { forkRequestScoped } from "@maple/backend/platform/fork-request-scoped"
+import { withPgConnectionScope } from "@maple/backend/platform/pg-connection-scope"
 import {
 	Clock,
 	Effect,
@@ -400,114 +401,34 @@ export const runChatSessionTurn = (
 
 		const turnBody = (orgKey: Option.Option<Redacted.Redacted>) =>
 			Effect.gen(function* () {
+				const dbConnection = yield* MapleDbConnection
+				// Each discrete DB burst (preflight, a tool call, progress write, settlement) opens at most
+				// one Postgres connection lazily and closes it before LLM streaming resumes.
+				const withDbBurst = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+					withPgConnectionScope(effect).pipe(Effect.provideService(MapleDbConnection, dbConnection))
 				const investigations = yield* InvestigationService
 				const reviews = yield* PrReviewService
 				const conversations = yield* PrReviewConversationService
 				// Shared by the kickoff's clone, every pass of the turn and its review_files children.
 				const mcpToolExecutor = yield* McpToolExecutor
-				const toolExecutor = yield* withSandboxBreaker(mcpToolExecutor)
-				const runTenant = yield* turnTenant(tenant, origin).pipe(
-					Effect.map((resolved): TenantContext => ({
-						...resolved,
-						chatMode: chatSessionKind(input.sessionId).mode,
-					})),
-					// The asker's linked Maple user may not read this org: nothing runs, and the message
-					// is the only thing that tells them why.
-					Effect.catchTag("@maple/ai/LinkedUserNotPermitted", (refusal) =>
-						Effect.sync(() => {
-							observability.outcome = "error"
-							observability.failureReason = `LinkedUserNotPermitted:${refusal.reason}`
-							input.session.endTurn(input.messageId, {
-								reason: "error",
-								error: refusal.message,
-							})
-							return undefined
-						}),
-					),
-				)
-				if (runTenant === undefined) return yield* annotateTurn()
-				if (input.abandoned !== undefined) {
-					observability.outcome = "abandoned"
-					const abandoned = input.abandoned
-					yield* annotateReviewAttempt(abandoned.attempts)
-					// Uninterruptible: a stop mid-filing would otherwise leave the row `running` for good.
-					yield* Effect.uninterruptible(
-						Effect.gen(function* () {
-							// A review the last attempt filed before the reset needs only its checkpoint dropped.
-							const active =
-								prReviewId === undefined
-									? false
-									: yield* reviews.getReview(tenant.orgId, prReviewId).pipe(
-											Effect.map(
-												Option.match({
-													onNone: () => false,
-													onSome: (review) =>
-														review.status === "queued" ||
-														review.status === "running",
-												}),
-											),
-											Effect.catchCause(() => Effect.succeed(true)),
-										)
-							// What the dead attempts found is filed as a partial; a review with nothing saved, or
-							// whose filing was itself reset, is failed as interrupted.
-							const filedPartial =
-								prReviewId !== undefined && active && abandoned.fileFindings
-									? yield* fileAbandonedReview({
-											checkpoint: yield* readCheckpoint,
-											submit: (request) =>
-												reviews.submitReview(tenant.orgId, prReviewId, request),
-										})
-									: false
-							if (prReviewId !== undefined) {
-								yield* Effect.annotateCurrentSpan(
-									"maple.pr_review.filed_abandoned_partial",
-									filedPartial,
-								)
-							}
-							yield* clearCheckpoint
-							yield* settleAbandonedTurn({
-								orgId: tenant.orgId,
-								prReviewId: filedPartial || !active ? undefined : prReviewId,
-								prReplyId,
-								reviewInterrupted: reviewFailureError("interrupted"),
-								failReview: (orgId, id, error) => reviews.failReview(orgId, id, error),
-								failReply: (orgId, id, error) => conversations.failReply(orgId, id, error),
-							})
-							// The settle run ends on what it posted, not on the session's generic failure.
-							if (filedPartial) input.session.endTurn(input.messageId, { reason: "stop" })
-						}),
-					)
-					yield* annotateTurn()
-					return
+				const rawToolExecutor = yield* withSandboxBreaker(mcpToolExecutor)
+				const toolExecutor: McpToolExecutorApi = {
+					...rawToolExecutor,
+					execute: (t, name, params, surf) => withDbBurst(rawToolExecutor.execute(t, name, params, surf)),
+					listDataSources: (t) => withDbBurst(rawToolExecutor.listDataSources(t)),
 				}
-				// The dead attempt may have filed its report, or a newer head superseded it, before the
-				// object went down: then there is nothing left to run.
-				if (prReviewId !== undefined && autonomous) {
-					yield* annotateReviewAttempt((input.resume?.attempt ?? 0) + 1)
+				const tags = {
+					surface,
+					orgId: tenant.orgId,
+					sessionId: input.sessionId,
+					turnId: input.messageId,
 				}
-				if (prReviewId !== undefined && input.resume !== undefined) {
-					// An unreadable row reviews anyway: the row's own guards still refuse a second report.
-					const current = yield* reviews
-						.getReview(tenant.orgId, prReviewId)
-						.pipe(
-							Effect.catchCause((cause) =>
-								Effect.logWarning(
-									"Could not read the review being resumed; reviewing anyway",
-									cause,
-								).pipe(Effect.as(Option.none())),
-							),
-						)
-					const settled = Option.match(current, {
-						onNone: () => false,
-						onSome: (review) => review.status !== "queued" && review.status !== "running",
-					})
-					if (settled) {
-						observability.outcome = "resume_skipped"
-						input.session.endTurn(input.messageId, { reason: "stop" })
-						yield* annotateTurn()
-						return
-					}
-				}
+				const deploySettings = yield* loadLlmSettings
+				// An org on its own OpenRouter key runs every model call of the turn on it.
+				const settings = Option.match(orgKey, {
+					onNone: () => deploySettings,
+					onSome: (apiKey) => withOrgOpenRouterKey(deploySettings, apiKey),
+				})
 				// Every phase's ending, recorded as it settles: the PR's reason and the final turn-end
 				// are read from all of them.
 				const outcome = makeAutonomousOutcome()
@@ -547,85 +468,240 @@ export const runChatSessionTurn = (
 								}),
 					},
 				})
-				// Out of AI credits or at its cap, nothing runs: the surface's own failure path says why.
-				// A resumed turn was admitted before it was evicted: it finishes rather than lose its work.
-				const refusal =
-					input.resume === undefined
-						? yield* turnCreditRefusal(tenant.orgId, Option.isSome(orgKey))
-						: Option.none<AiCreditsExhausted>()
-				if (Option.isSome(refusal)) {
-					observability.outcome = "error"
-					if (prReplyId !== undefined)
-						yield* settleRow(
-							conversations.failReply(
-								tenant.orgId,
-								prReplyId,
-								creditRefusalError(refusal.value),
-								creditRefusalNotice(refusal.value),
+
+				// Preflight DB burst: tenant resolution, abandoned/resume checks, credit check, target
+				// lookup, data-source list, and review model selection all share one connection scope that
+				// closes before any LLM streaming begins.
+				const preflight = yield* withDbBurst(
+					Effect.gen(function* () {
+						const runTenant = yield* turnTenant(tenant, origin).pipe(
+							Effect.map((resolved): TenantContext => ({
+								...resolved,
+								chatMode: chatSessionKind(input.sessionId).mode,
+							})),
+							// The asker's linked Maple user may not read this org: nothing runs, and the message
+							// is the only thing that tells them why.
+							Effect.catchTag("@maple/ai/LinkedUserNotPermitted", (refusal) =>
+								Effect.sync(() => {
+									observability.outcome = "error"
+									observability.failureReason = `LinkedUserNotPermitted:${refusal.reason}`
+									input.session.endTurn(input.messageId, {
+										reason: "error",
+										error: refusal.message,
+									})
+									return undefined
+								}),
 							),
-							"Could not record the refused reply",
 						)
-					// A reply's row is settled above, with the refusal's own notice.
-					else if (autonomous)
-						yield* failUnfinished("ai_credits_exhausted", creditRefusalError(refusal.value))
-					observability.failureReason = `AiCreditsExhausted:${refusal.value.reason}`
-					input.session.endTurn(input.messageId, { reason: "error", error: refusal.value.message })
-					return yield* annotateTurn()
-				}
-				// Read before the run: the diff and repository tools are held to it.
-				const target =
-					prReviewId === undefined
-						? Option.none()
-						: yield* reviews.reviewTarget(tenant.orgId, prReviewId).pipe(
-								Effect.catch((error) =>
-									Effect.logInfo("Could not read the review's target").pipe(
-										Effect.annotateLogs({
-											sessionId: input.sessionId,
-											error: error.message,
-										}),
-										Effect.as(Option.none()),
+						if (runTenant === undefined) {
+							yield* annotateTurn()
+							return undefined
+						}
+						if (input.abandoned !== undefined) {
+							observability.outcome = "abandoned"
+							const abandoned = input.abandoned
+							yield* annotateReviewAttempt(abandoned.attempts)
+							// Uninterruptible: a stop mid-filing would otherwise leave the row `running` for good.
+							yield* Effect.uninterruptible(
+								Effect.gen(function* () {
+									// A review the last attempt filed before the reset needs only its checkpoint dropped.
+									const active =
+										prReviewId === undefined
+											? false
+											: yield* reviews.getReview(tenant.orgId, prReviewId).pipe(
+													Effect.map(
+														Option.match({
+															onNone: () => false,
+															onSome: (review) =>
+																review.status === "queued" ||
+																review.status === "running",
+														}),
+													),
+													Effect.catchCause(() => Effect.succeed(true)),
+												)
+									// What the dead attempts found is filed as a partial; a review with nothing saved, or
+									// whose filing was itself reset, is failed as interrupted.
+									const filedPartial =
+										prReviewId !== undefined && active && abandoned.fileFindings
+											? yield* fileAbandonedReview({
+													checkpoint: yield* readCheckpoint,
+													submit: (request) =>
+														reviews.submitReview(tenant.orgId, prReviewId, request),
+												})
+											: false
+									if (prReviewId !== undefined) {
+										yield* Effect.annotateCurrentSpan(
+											"maple.pr_review.filed_abandoned_partial",
+											filedPartial,
+										)
+									}
+									yield* clearCheckpoint
+									yield* settleAbandonedTurn({
+										orgId: tenant.orgId,
+										prReviewId: filedPartial || !active ? undefined : prReviewId,
+										prReplyId,
+										reviewInterrupted: reviewFailureError("interrupted"),
+										failReview: (orgId, id, error) => reviews.failReview(orgId, id, error),
+										failReply: (orgId, id, error) => conversations.failReply(orgId, id, error),
+									})
+									// The settle run ends on what it posted, not on the session's generic failure.
+									if (filedPartial) input.session.endTurn(input.messageId, { reason: "stop" })
+								}),
+							)
+							yield* annotateTurn()
+							return undefined
+						}
+						// The dead attempt may have filed its report, or a newer head superseded it, before the
+						// object went down: then there is nothing left to run.
+						if (prReviewId !== undefined && autonomous) {
+							yield* annotateReviewAttempt((input.resume?.attempt ?? 0) + 1)
+						}
+						if (prReviewId !== undefined && input.resume !== undefined) {
+							// An unreadable row reviews anyway: the row's own guards still refuse a second report.
+							const current = yield* reviews
+								.getReview(tenant.orgId, prReviewId)
+								.pipe(
+									Effect.catchCause((cause) =>
+										Effect.logWarning(
+											"Could not read the review being resumed; reviewing anyway",
+											cause,
+										).pipe(Effect.as(Option.none())),
 									),
-								),
-							)
-				const replyTarget =
-					prReplyId === undefined
-						? Option.none()
-						: yield* conversations.replyTarget(tenant.orgId, prReplyId).pipe(
-								Effect.catch((error) =>
-									Effect.logInfo("Could not read the reply's target").pipe(
-										Effect.annotateLogs({
-											sessionId: input.sessionId,
-											error: error.message,
-										}),
-										Effect.as(Option.none()),
+								)
+							const settled = Option.match(current, {
+								onNone: () => false,
+								onSome: (review) => review.status !== "queued" && review.status !== "running",
+							})
+							if (settled) {
+								observability.outcome = "resume_skipped"
+								input.session.endTurn(input.messageId, { reason: "stop" })
+								yield* annotateTurn()
+								return undefined
+							}
+						}
+						// Out of AI credits or at its cap, nothing runs: the surface's own failure path says why.
+						// A resumed turn was admitted before it was evicted: it finishes rather than lose its work.
+						const refusal =
+							input.resume === undefined
+								? yield* turnCreditRefusal(tenant.orgId, Option.isSome(orgKey))
+								: Option.none<AiCreditsExhausted>()
+						if (Option.isSome(refusal)) {
+							observability.outcome = "error"
+							if (prReplyId !== undefined)
+								yield* settleRow(
+									conversations.failReply(
+										tenant.orgId,
+										prReplyId,
+										creditRefusalError(refusal.value),
+										creditRefusalNotice(refusal.value),
 									),
-								),
-							)
-				// A session about a pull request reads that repository, or none when it cannot be named.
-				const pullRequest: SessionRepositoryScope | undefined =
-					prReviewId === undefined && prReplyId === undefined
-						? undefined
-						: Option.match(
-								Option.orElse(target, () => replyTarget),
-								{
-									onNone: (): SessionRepositoryScope => "unreadable",
-									onSome: ({ repository, number }) => ({ repository, number }),
-								},
-							)
-				// An unattended pass that cannot name its pull request has nothing it may read.
-				if (pullRequest === "unreadable" && autonomous) {
-					observability.outcome = "error"
-					yield* failUnfinished("start_failed", PULL_REQUEST_UNREADABLE)
-					observability.failureReason = "PullRequestUnreadable"
-					input.session.endTurn(input.messageId, {
-						reason: "error",
-						error: PULL_REQUEST_UNREADABLE,
-					})
-					return yield* annotateTurn()
-				}
+									"Could not record the refused reply",
+								)
+							// A reply's row is settled above, with the refusal's own notice.
+							else if (autonomous)
+								yield* failUnfinished(
+									"ai_credits_exhausted",
+									creditRefusalError(refusal.value),
+								)
+							observability.failureReason = `AiCreditsExhausted:${refusal.value.reason}`
+							input.session.endTurn(input.messageId, {
+								reason: "error",
+								error: refusal.value.message,
+							})
+							yield* annotateTurn()
+							return undefined
+						}
+						// Read before the run: the diff and repository tools are held to it.
+						const target =
+							prReviewId === undefined
+								? Option.none()
+								: yield* reviews.reviewTarget(tenant.orgId, prReviewId).pipe(
+										Effect.catch((error) =>
+											Effect.logInfo("Could not read the review's target").pipe(
+												Effect.annotateLogs({
+													sessionId: input.sessionId,
+													error: error.message,
+												}),
+												Effect.as(Option.none()),
+											),
+										),
+									)
+						const replyTarget =
+							prReplyId === undefined
+								? Option.none()
+								: yield* conversations.replyTarget(tenant.orgId, prReplyId).pipe(
+										Effect.catch((error) =>
+											Effect.logInfo("Could not read the reply's target").pipe(
+												Effect.annotateLogs({
+													sessionId: input.sessionId,
+													error: error.message,
+												}),
+												Effect.as(Option.none()),
+											),
+										),
+									)
+						// A session about a pull request reads that repository, or none when it cannot be named.
+						const pullRequest: SessionRepositoryScope | undefined =
+							prReviewId === undefined && prReplyId === undefined
+								? undefined
+								: Option.match(
+										Option.orElse(target, () => replyTarget),
+										{
+											onNone: (): SessionRepositoryScope => "unreadable",
+											onSome: ({ repository, number }) => ({ repository, number }),
+										},
+									)
+						// An unattended pass that cannot name its pull request has nothing it may read.
+						if (pullRequest === "unreadable" && autonomous) {
+							observability.outcome = "error"
+							yield* failUnfinished("start_failed", PULL_REQUEST_UNREADABLE)
+							observability.failureReason = "PullRequestUnreadable"
+							input.session.endTurn(input.messageId, {
+								reason: "error",
+								error: PULL_REQUEST_UNREADABLE,
+							})
+							yield* annotateTurn()
+							return undefined
+						}
+						const dataSourcesSection = yield* dataSourcesContext(
+							agent,
+							origin,
+							rawToolExecutor,
+							runTenant,
+							{
+								sessionId: input.sessionId,
+								turnId: input.messageId,
+							},
+						)
+						const model = yield* Match.value(agent.model).pipe(
+							Match.when("triage", () =>
+								Effect.succeed(resolveTriageModel(settings, tags, autonomous)),
+							),
+							Match.when("review", () =>
+								reviews
+									.reviewModel(tenant.orgId)
+									.pipe(
+										Effect.map((chosen) =>
+											resolveReviewModel(
+												settings,
+												tags,
+												chosen,
+												autonomous && agent.autonomousReasoning === true,
+											),
+										),
+									),
+							),
+							Match.exhaustive,
+						)
+						return { runTenant, target, pullRequest, dataSourcesSection, model }
+					}),
+				)
+				if (preflight === undefined) return
+				const { runTenant, target, pullRequest, dataSourcesSection, model } = preflight
+
 				// Clone the commit while the model reads the diff, rather than when its first source tool
-				// asks and waits on it. A child of the turn (no request Scope here, so `forkRequestScoped`
-				// parents it on this fiber): a clone still running when the turn ends carries on in the container.
+				// asks and waits on it. Forked OUTSIDE the preflight connection scope so the background
+				// fiber gets its own scope via `toolExecutor` instead of inheriting a closed one.
 				if (Option.isSome(target)) {
 					yield* toolExecutor
 						.prepareRepository(runTenant, {
@@ -646,45 +722,9 @@ export const runChatSessionTurn = (
 				if (investigationId !== undefined) {
 					yield* forkRequestScoped(toolExecutor.prepareConnectedRepositories(runTenant))
 				}
-				const dataSourcesSection = yield* dataSourcesContext(agent, origin, toolExecutor, runTenant, {
-					sessionId: input.sessionId,
-					turnId: input.messageId,
-				})
 				const history = input.session.history()
-				const tags = {
-					surface,
-					orgId: tenant.orgId,
-					sessionId: input.sessionId,
-					turnId: input.messageId,
-				}
-				const deploySettings = yield* loadLlmSettings
-				// An org on its own OpenRouter key runs every model call of the turn on it.
-				const settings = Option.match(orgKey, {
-					onNone: () => deploySettings,
-					onSome: (apiKey) => withOrgOpenRouterKey(deploySettings, apiKey),
-				})
 				// Rebuilt from the turn's settings so the org's key, when there is one, replaces the runtime's.
 				const openRouterClient = layerOpenRouterClient(settings)
-				const model = yield* Match.value(agent.model).pipe(
-					Match.when("triage", () =>
-						Effect.succeed(resolveTriageModel(settings, tags, autonomous)),
-					),
-					Match.when("review", () =>
-						reviews
-							.reviewModel(tenant.orgId)
-							.pipe(
-								Effect.map((chosen) =>
-									resolveReviewModel(
-										settings,
-										tags,
-										chosen,
-										autonomous && agent.autonomousReasoning === true,
-									),
-								),
-							),
-					),
-					Match.exhaustive,
-				)
 
 				// The session recorded the user's message before the run started, so the transcript's tail is
 				// this run's input rather than part of its history.
@@ -752,7 +792,9 @@ export const runChatSessionTurn = (
 								label: stepLabel,
 								heartbeat: INVESTIGATION_PROGRESS_HEARTBEAT,
 								write: (record) =>
-									investigations.recordProgress(tenant.orgId, investigationId, record).pipe(
+									withDbBurst(
+										investigations.recordProgress(tenant.orgId, investigationId, record),
+									).pipe(
 										Effect.catch((error) =>
 											Effect.logWarning("Could not record investigation progress").pipe(
 												Effect.annotateLogs({
@@ -783,25 +825,31 @@ export const runChatSessionTurn = (
 					investigationId !== undefined
 						? diagnosisCompletion(origin, (request) =>
 								beforeReport(
-									investigations.submitDiagnosis(tenant.orgId, investigationId, request),
+									withDbBurst(
+										investigations.submitDiagnosis(tenant.orgId, investigationId, request),
+									),
 								),
 							)
 						: prReviewId !== undefined && review !== undefined
 							? reviewCompletion(origin, review, (request) =>
 									beforeReport(
-										reviews.submitReview(
-											tenant.orgId,
-											prReviewId,
-											withPartialReason(request, outcome.failure()),
+										withDbBurst(
+											reviews.submitReview(
+												tenant.orgId,
+												prReviewId,
+												withPartialReason(request, outcome.failure()),
+											),
 										),
 									).pipe(Effect.tap(() => clearCheckpoint)),
 								)
 							: prReplyId !== undefined
 								? replyCompletion(origin, {
 										submit: (body, settle) =>
-											conversations.submitReply(tenant.orgId, prReplyId, body, settle),
+											withDbBurst(
+												conversations.submitReply(tenant.orgId, prReplyId, body, settle),
+											),
 										stageEdit: (edit) =>
-											conversations.stageEdit(tenant.orgId, prReplyId, edit),
+											withDbBurst(conversations.stageEdit(tenant.orgId, prReplyId, edit)),
 									})
 								: undefined
 				const holdsTurn = () => input.session.holdsTurn(input.messageId)
@@ -881,22 +929,24 @@ export const runChatSessionTurn = (
 				}).pipe(Effect.andThen(closeFeeds))
 
 				// A turn that still holds its slot after the phases settles here, once (`runAutonomousTurn`).
-				const settleTurn = Effect.gen(function* () {
-					if (prReviewId !== undefined && review !== undefined) {
-						yield* fileSavedFindings({
-							outcome,
-							review,
-							modelName: model.name,
-							usage,
-							submit: (request) =>
-								reviews
-									.submitReview(tenant.orgId, prReviewId, request)
-									.pipe(Effect.tap(() => clearCheckpoint)),
-						})
-					}
-					yield* failUnfinished(outcome.failure() ?? "no_report", NO_DIAGNOSIS_ERROR)
-					input.session.endTurn(input.messageId, outcome.ending(rowCompletion.noReportMessage))
-				})
+				const settleTurn = withDbBurst(
+					Effect.gen(function* () {
+						if (prReviewId !== undefined && review !== undefined) {
+							yield* fileSavedFindings({
+								outcome,
+								review,
+								modelName: model.name,
+								usage,
+								submit: (request) =>
+									reviews
+										.submitReview(tenant.orgId, prReviewId, request)
+										.pipe(Effect.tap(() => clearCheckpoint)),
+							})
+						}
+						yield* failUnfinished(outcome.failure() ?? "no_report", NO_DIAGNOSIS_ERROR)
+						input.session.endTurn(input.messageId, outcome.ending(rowCompletion.noReportMessage))
+					}),
+				)
 
 				yield* runAutonomousTurn({ phases: autonomousTurn, settle: settleTurn, aborted, holdsTurn })
 				yield* annotateTurn()
@@ -904,23 +954,30 @@ export const runChatSessionTurn = (
 
 		const program = Effect.gen(function* () {
 			const reviews = yield* PrReviewService
-			const orgKey = yield* (yield* OrgOpenRouterKeyService).resolveForRun(tenant.orgId)
-			yield* Effect.annotateCurrentSpan("maple.llm.byok", Option.isSome(orgKey))
-			// Resolved before the turn so the finalizer has nothing left to look up. A failed lookup
-			// meters nothing rather than a guess: the org's own customer may be the wrong card.
-			const customerId = yield* (yield* BillingCustomerResolver).customerFor(tenant.orgId).pipe(
-				Effect.asSome,
-				Effect.catchTag("@maple/http/errors/BillingAccountPersistenceError", (error) =>
-					Effect.logError("Billing org lookup failed; this turn's AI usage is not metered").pipe(
-						Effect.annotateLogs({
-							orgId: tenant.orgId,
-							sessionId: input.sessionId,
-							messageId: input.messageId,
-							error: error.message,
-						}),
-						Effect.as(Option.none<BillingCustomerId>()),
-					),
-				),
+			const { orgKey, customerId } = yield* withPgConnectionScope(
+				Effect.gen(function* () {
+					const key = yield* (yield* OrgOpenRouterKeyService).resolveForRun(tenant.orgId)
+					yield* Effect.annotateCurrentSpan("maple.llm.byok", Option.isSome(key))
+					// Resolved before the turn so the finalizer has nothing left to look up. A failed lookup
+					// meters nothing rather than a guess: the org's own customer may be the wrong card.
+					const customer = yield* (yield* BillingCustomerResolver).customerFor(tenant.orgId).pipe(
+						Effect.asSome,
+						Effect.catchTag("@maple/http/errors/BillingAccountPersistenceError", (error) =>
+							Effect.logError(
+								"Billing org lookup failed; this turn's AI usage is not metered",
+							).pipe(
+								Effect.annotateLogs({
+									orgId: tenant.orgId,
+									sessionId: input.sessionId,
+									messageId: input.messageId,
+									error: error.message,
+								}),
+								Effect.as(Option.none<BillingCustomerId>()),
+							),
+						),
+					)
+					return { orgKey: key, customerId: customer }
+				}),
 			)
 			return yield* turnBody(orgKey).pipe(
 				interruptOnAbort(input.signal, observability),
@@ -934,7 +991,15 @@ export const runChatSessionTurn = (
 								onSome: (payer) =>
 									meterTurn(input, payer, origin, usage, { ownKey: Option.isSome(orgKey) }),
 							}),
-							recordReviewCost(reviews, tenant.orgId, prReviewId, usage, Option.isSome(orgKey)),
+							withPgConnectionScope(
+								recordReviewCost(
+									reviews,
+									tenant.orgId,
+									prReviewId,
+									usage,
+									Option.isSome(orgKey),
+								),
+							),
 						),
 					),
 				),
@@ -969,9 +1034,11 @@ export const runChatSessionTurn = (
 
 		// A turn that failed is ended by the session once this returns (`ChatSession.runTurn`), with
 		// stable copy: the detailed cause stays in server logs and the failed span. Run on the turn's
-		// own runtime, whose exit is dropped for that reason.
-		yield* Effect.promise(() => runtime.runPromiseExit(program))
-		yield* releaseChatRuntime(runtime, input.env)
+		// own runtime, whose exit is dropped for that reason. Always release inside `ensuring` so
+		// outer interruption still disposes the runtime and flushes telemetry.
+		yield* Effect.promise(() => runtime.runPromiseExit(program)).pipe(
+			Effect.ensuring(releaseChatRuntime(runtime, input.env)),
+		)
 	})
 
 /** The turn's code, loaded on first use for the startup-CPU reason `ChatSession.ts` gives. */

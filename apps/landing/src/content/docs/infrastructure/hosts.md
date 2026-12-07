@@ -1,8 +1,9 @@
 ---
-title: "Hosts"
-description: "Send host CPU, memory, disk, network and load metrics to Maple with the OpenTelemetry Collector host_metrics receiver, and read them on the Hosts page."
+title: "Host metrics monitoring (OpenTelemetry)"
+description: "Collect host CPU, memory, disk, network, and load metrics with the OpenTelemetry Collector host_metrics receiver and view them in Maple."
 group: "Infrastructure"
 order: 1
+navLabel: "Hosts"
 ---
 
 The **Hosts** page (**Infrastructure → Hosts**) lists every machine that sends OpenTelemetry host metrics to Maple, with its CPU, memory, disk and load. Each host has a detail page with charts over time and its platform metadata.

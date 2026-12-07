@@ -1,8 +1,9 @@
 ---
-title: "Docker infrastructure"
-description: "Run the Maple Docker agent as a single container to stream per-container CPU, memory, network, block I/O and logs, and correlate them with your app's traces."
+title: "Docker container monitoring and logs"
+description: "Run Maple's single-container Docker agent to collect per-container CPU, memory, network, disk I/O, and logs correlated with app traces."
 group: "Infrastructure"
 order: 3
+navLabel: "Docker"
 ---
 
 Maple's Docker agent is a single OpenTelemetry Collector container with read-only access to the Docker socket. Once it runs:

@@ -47,6 +47,7 @@ import {
 } from "./errors"
 import { WarehouseResponseLimitError, type WarehouseResponseLimits } from "./response-limits"
 import { RAW_SQL_ROW_CAP_MESSAGE } from "../runtime/raw-sql"
+import { canonicalJSON } from "../canonical-json"
 import {
 	SQL_LOG_MAX,
 	SQL_TRACE_MAX,
@@ -85,12 +86,14 @@ import {
 } from "../capabilities"
 
 const CLIENT_CACHE_TTL_MS = 30_000
+const MAX_CLIENT_CACHE_ENTRIES = 256
 /**
  * Only BYO ClickHouse is probed now, and its answer changes solely when the
  * user migrates their cluster. The cache is isolate-local (and there are two
  * per isolate), so the TTL — not the map — is what bounds probe volume.
  */
 const CAPABILITIES_CACHE_TTL_MS = 60 * 60_000
+const MAX_CAPABILITIES_CACHE_ENTRIES = 256
 const CAPABILITIES_INSPECTION_TIMEOUT = Duration.seconds(2)
 const WarehouseCapabilityMetadataTarget = Schema.Literals(["version", "indexes", "columns", "settings"])
 type WarehouseCapabilityMetadataTarget = typeof WarehouseCapabilityMetadataTarget.Type
@@ -145,8 +148,38 @@ const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
 
 const sqlClientCacheKey = (config: ResolvedWarehouseConfig): string =>
 	config.kind === "tinybird"
-		? `tinybird:${config.host}:${config.token}`
-		: `${config.kind}:${config.url}:${config.username}:${config.password}:${config.database}`
+		? canonicalJSON(["tinybird", config.host, config.token])
+		: canonicalJSON([
+				config.kind,
+				config.url,
+				config.username,
+				config.password,
+				config.database,
+				config.headers ?? {},
+			])
+
+const putBoundedCache = <V extends { readonly expiresAt: number }>(
+	cache: HashMap.HashMap<string, V>,
+	key: string,
+	value: V,
+	nowMs: number,
+	maxEntries: number,
+): HashMap.HashMap<string, V> => {
+	let next = HashMap.set(cache, key, value)
+	if (HashMap.size(next) <= maxEntries) return next
+	next = HashMap.filter(next, (entry, entryKey) => entryKey === key || entry.expiresAt > nowMs)
+	if (HashMap.size(next) <= maxEntries) return next
+	const evictable = Arr.filter(
+		Array.from(HashMap.entries(next)),
+		([entryKey]) => entryKey !== key,
+	).sort(([, a], [, b]) => a.expiresAt - b.expiresAt)
+	const excess = HashMap.size(next) - maxEntries
+	for (let i = 0; i < excess && i < evictable.length; i++) {
+		const victim = evictable[i]
+		if (victim !== undefined) next = HashMap.remove(next, victim[0])
+	}
+	return next
+}
 
 // Only retry transient upstream failures (5xx, 408, rate-limit 429s, network blips). Non-transient
 // errors (auth, config, schema_drift, query) re-fail immediately — there's nothing to
@@ -268,11 +301,17 @@ export const makeWarehouseExecutor = (deps: WarehouseExecutorDeps): WarehouseQue
 			}
 			const client = yield* deps.createClient(config)
 			yield* Ref.update(clientCache, (current) =>
-				HashMap.set(current, cacheKey, {
-					client,
-					cacheKey: configKey,
-					expiresAt: nowMs + CLIENT_CACHE_TTL_MS,
-				}),
+				putBoundedCache(
+					current,
+					cacheKey,
+					{
+						client,
+						cacheKey: configKey,
+						expiresAt: nowMs + CLIENT_CACHE_TTL_MS,
+					},
+					nowMs,
+					MAX_CLIENT_CACHE_ENTRIES,
+				),
 			)
 			return client
 		})
@@ -442,11 +481,17 @@ WHERE name = 'enable_full_text_index'`,
 		).pipe(
 			Effect.tap((result) =>
 				Ref.update(capabilitiesCache, (current) =>
-					HashMap.set(current, resolved.clientCacheKey, {
-						capabilities: result,
-						cacheKey: configKey,
-						expiresAt: nowMs + CAPABILITIES_CACHE_TTL_MS,
-					}),
+					putBoundedCache(
+						current,
+						resolved.clientCacheKey,
+						{
+							capabilities: result,
+							cacheKey: configKey,
+							expiresAt: nowMs + CAPABILITIES_CACHE_TTL_MS,
+						},
+						nowMs,
+						MAX_CAPABILITIES_CACHE_ENTRIES,
+					),
 				),
 			),
 			Effect.withSpan("WarehouseQueryService.inspectCapabilities", {
@@ -569,9 +614,10 @@ WHERE name = 'enable_full_text_index'`,
 		// Target identity, so a read joins the same service-map node the ingest
 		// gateway writes to instead of collapsing into a nameless per-system one.
 		yield* Effect.annotateCurrentSpan(warehouseTargetAttributes(resolved.config))
+		const resolvedSettings = resolveSettings(options)
 		const settings = dialect.stripTinybirdRestrictedSettings
-			? stripTinybirdRestrictedSettings(resolveSettings(options))
-			: resolveSettings(options)
+			? stripTinybirdRestrictedSettings(resolvedSettings)
+			: resolvedSettings
 		// Parsed once here and passed to the driver as a statement, so no driver
 		// re-derives from SQL text which terminal clauses it already carries.
 		const parsed = parseStatement(sql)
@@ -945,8 +991,9 @@ WHERE name = 'enable_full_text_index'`,
 			})
 		}
 
+		const normalizedOptions = withDefaultProfile(options)
 		const capabilities = CAPABILITY_AWARE_PIPES.has(payload.pipeName)
-			? yield* resolveCapabilities(tenant, options)
+			? yield* resolveCapabilities(tenant, normalizedOptions)
 			: undefined
 		if (capabilities) yield* annotateCapabilityPlan(capabilities)
 		const lowered = compilePipeQuery(
@@ -986,7 +1033,7 @@ WHERE name = 'enable_full_text_index'`,
 			compiled.sql,
 			compiled.tenantScope,
 			payload.pipeName,
-			withCapabilitySettings(capabilities, options),
+			withCapabilitySettings(capabilities, normalizedOptions),
 		)
 		const decodedRows = yield* compiled.decodeRows(rows).pipe(
 			Effect.mapError(

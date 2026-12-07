@@ -698,6 +698,24 @@ describe("billing writes over HTTP", () => {
 			forget: () => Effect.void,
 		})
 
+	const billingEnvLayer = Env.layer.pipe(
+		Layer.provide(
+			ConfigProvider.layer(
+				ConfigProvider.fromUnknown({
+					TINYBIRD_HOST: "https://api.tinybird.co",
+					TINYBIRD_TOKEN: "test-token",
+					MAPLE_AUTH_MODE: "self_hosted",
+					MAPLE_ROOT_PASSWORD: "test-root-password",
+					MAPLE_APP_BASE_URL: "https://maple.test",
+					MAPLE_API_BASE_URL: "https://api.maple.test",
+					MAPLE_ENVIRONMENT: "production",
+					MAPLE_INGEST_KEY_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString("base64"),
+					MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY: "maple-test-lookup-secret",
+				}),
+			),
+		),
+	)
+
 	const makeHarness = (
 		roles: ReadonlyArray<string>,
 		overrides: {
@@ -717,6 +735,7 @@ describe("billing writes over HTTP", () => {
 		const routes = HttpApiBuilder.layer(BillingOnlyApi).pipe(
 			Layer.provide(HttpBillingLive),
 			Layer.provide(ApiErrorBoundaryLive),
+			Layer.provideMerge(billingEnvLayer),
 			Layer.provideMerge(
 				Layer.succeed(
 					CurrentTenant.SessionAuthorization,
@@ -1297,5 +1316,51 @@ describe("billing writes over HTTP", () => {
 				await harness.dispose()
 			}
 		})
+	})
+
+	it("gates /internal/billing/account/usage on telemetry:read or billing:manage and rejects scoped roles", async () => {
+		const spend = new DailySpendResponse({ days: [], cycleStart: 1_000, cycleEnd: 2_000 })
+		const overrides = {
+			dailySpend: { get: () => Effect.succeed(spend) },
+			autumn: {
+				getOrCreateCustomer: () =>
+					Effect.succeed({ statusCode: 200, response: { id: ORG, subscriptions: [] } }),
+			},
+		}
+		const outcomes = []
+		for (const custom of [["telemetry:read"], ["billing:manage"], [Policy.SCOPED_READ], []] as const) {
+			const harness = makeHarness(["org:custom"], { ...overrides, custom })
+			try {
+				const response = await harness.get("/internal/billing/account/usage")
+				outcomes.push(response.status)
+			} finally {
+				await harness.dispose()
+			}
+		}
+		assert.deepStrictEqual(outcomes, [200, 200, 403, 403])
+	})
+
+	it("rejects untrusted redirect URLs on attach and customer portal without calling Autumn", async () => {
+		const harness = makeHarness(["org:admin"])
+		try {
+			for (const badUrl of [
+				"https://evil.example/phish",
+				"javascript:alert(1)",
+				"https://user:pass@maple.test/settings/billing",
+			]) {
+				const attach = await harness.post("/internal/billing/attach", {
+					planId: "startup",
+					successUrl: badUrl,
+				})
+				assert.strictEqual(attach.status, 400, badUrl)
+				assert.strictEqual(attach.body._tag, "@maple/http/errors/BillingRequestError")
+
+				const portal = await harness.post("/internal/billing/portal", { returnUrl: badUrl })
+				assert.strictEqual(portal.status, 400, badUrl)
+				assert.strictEqual(portal.body._tag, "@maple/http/errors/BillingRequestError")
+			}
+		} finally {
+			await harness.dispose()
+		}
 	})
 })

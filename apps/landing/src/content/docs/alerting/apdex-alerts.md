@@ -1,8 +1,9 @@
 ---
-title: "Apdex alerts"
-description: "How to set up an Apdex alert in Maple: pick the target latency T, choose the score worth paging for, scope and tune the rule, and create the same rule over the API."
+title: "Apdex latency alerts"
+description: "Set up Apdex alerts in Maple: choose a target latency T, pick a score threshold worth paging on, and configure the rule in the app or API."
 group: "Alerting"
 order: 3
+navLabel: "Apdex alerts"
 ---
 
 A p95 latency alert tells you that 5% of requests were slower than some number. It does not tell you whether that was 5 requests or 50,000, and it says nothing about the requests that failed outright.
@@ -121,25 +122,25 @@ The rule editor opens on **Start with a template**. Pick <span class="hl-t">Low 
 The **When** card also states the measurement boundary: built-in signals read entry-point spans only. A service that swallows failures on child spans and returns success from its entry point stays healthy here at any threshold. Use a **Query builder** or **SQL** rule for that case.
 
 <figure class="shot">
-  <img src="/screenshots/docs/apdex-02-signal.webp" alt="The Signal & threshold panel with the Apdex chip selected, Apdex target 500 ms, condition less-than, threshold 0.8 and severity Warning." loading="lazy" />
-  <figcaption>Apdex target 500&nbsp;ms, condition <code>&lt;</code>, threshold 0.8. (The decimal comma is the browser's locale, not a Maple setting.)</figcaption>
+  <img src="/screenshots/docs/apdex-02-signal.webp" alt="The When and Alert when cards with Apdex selected, Apdex target 500 ms, condition less-than, threshold 0.8, and severity Warning." loading="lazy" />
+  <figcaption>Apdex target 500&nbsp;ms, condition <code>&lt;</code>, threshold 0.8.</figcaption>
 </figure>
 
 ### 3. Scope it
 
-One T fits one class of traffic. If a rule covers many services or routes, set **Split by** to `service.name` or `attr.http.route` so each group is scored on its own and opens its own incident. **Services**, **Environment**, **Split by** and **Exclude** are described in [Alert rules](/docs/alerting/alert-rules#built-in).
+One T fits one class of traffic. If a rule covers many services or routes, set **Split by** to `service.name` or `attr.http.route` so each group is scored on its own and opens its own incident. **Services**, **Environment**, **Split by**, and **Exclude** are described in [Alert rules](/docs/alerting/alert-rules#built-in).
 
 <figure class="shot">
-  <img src="/screenshots/docs/apdex-03-scope.webp" alt="The Scope panel of the rule builder, with Services, Environments, Group by and Exclude services fields." loading="lazy" />
+  <img src="/screenshots/docs/apdex-03-scope.webp" alt="The scope fields in the rule editor: Services, Environment, Split by, and Exclude." loading="lazy" />
   <figcaption>Scope and grouping. Empty means every service and every environment.</figcaption>
 </figure>
 
 ### 4. Set the window and destinations
 
-Five minutes is the default window. Short windows on low-traffic services are noisy for Apdex in particular, because a handful of slow requests moves the ratio a long way. Keep **Minimum samples** at 50 or higher, and raise it on low-traffic services, so a service with 4 requests at 3am cannot post a score of 0.5 and page someone.
+Five minutes is the default window. Short windows on low-traffic services are noisy for Apdex in particular, because a handful of slow requests moves the ratio a long way. Keep **Minimum samples** at 50 or higher, and raise it on low-traffic services, so a service with 4 requests at 3:00 AM cannot post a score of 0.5 and page someone.
 
 <figure class="shot">
-  <img src="/screenshots/docs/apdex-04-timing.webp" alt="The severity toggle set to Warning, and the expanded evaluation timing row: window 5 minutes, 2 breaches to fire, 2 healthy checks to resolve, minimum 50 samples, renotify every 30 minutes." loading="lazy" />
+  <img src="/screenshots/docs/apdex-04-timing.webp" alt="The severity toggle set to Warning, and the expanded How it is checked timing row: window 5 minutes, 2 breaches to fire, 2 healthy checks to resolve, minimum 50 samples, renotify every 30 minutes." loading="lazy" />
   <figcaption>Severity and evaluation timing. The defaults shown are the ones the template sets.</figcaption>
 </figure>
 

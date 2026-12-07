@@ -1,6 +1,6 @@
 ---
-title: "Frontend tracing for TanStack Router and TanStack Start"
-description: "Trace TanStack Router navigations and loaders as OpenTelemetry traces linked to your backend, report route errors, and join TanStack Start's server render to the browser page load."
+title: "TanStack Router & Start frontend tracing"
+description: "Trace TanStack Router navigations, loaders, and route errors with OpenTelemetry, and join TanStack Start server renders to pageload traces."
 group: "Frontend"
 order: 1
 navLabel: "TanStack"
@@ -169,32 +169,33 @@ The page load joins the server's trace when the HTML response has a `Server-Timi
 
 1. Start the OpenTelemetry Node SDK from the [Node.js guide](/docs/guides/instrumentation-nodejs), preloaded with `--import` in front of your server. Its HTTP instrumentation opens a span per request, with the server-side loader fetches under it. In development:
 
-	```bash
-	NODE_OPTIONS="--import ./tracing.mjs" vite dev
-	```
+    ```bash
+    NODE_OPTIONS="--import ./tracing.mjs" vite dev
+    ```
 
-	Leave out the guide's `import-in-the-middle` `register()` call under `vite dev`: it breaks loading the Vite config, and the HTTP and undici instrumentations don't need it.
+    Leave out the guide's `import-in-the-middle` `register()` call under `vite dev`: it breaks loading the Vite config, and the HTTP and undici instrumentations don't need it.
 
 2. Write the active trace into HTML responses from a custom server entry:
 
-	```ts
-	// src/server.ts
-	import { context, propagation } from "@opentelemetry/api"
-	import handler, { createServerEntry } from "@tanstack/react-start/server-entry"
+    ```ts
+    // src/server.ts
+    import { context, propagation } from "@opentelemetry/api"
+    import handler, { createServerEntry } from "@tanstack/react-start/server-entry"
 
-	export default createServerEntry({
-		async fetch(request) {
-			const response = await handler.fetch(request)
-			// Hand the server's trace to the browser's pageload span (HTML responses only)
-			if (response.headers.get("content-type")?.startsWith("text/html")) {
-				const carrier: { traceparent?: string } = {}
-				propagation.inject(context.active(), carrier)
-				if (carrier.traceparent) response.headers.append("server-timing", `traceparent;desc="${carrier.traceparent}"`)
-			}
-			return response
-		},
-	})
-	```
+    export default createServerEntry({
+    	async fetch(request) {
+    		const response = await handler.fetch(request)
+    		// Hand the server's trace to the browser's pageload span (HTML responses only)
+    		if (response.headers.get("content-type")?.startsWith("text/html")) {
+    			const carrier: { traceparent?: string } = {}
+    			propagation.inject(context.active(), carrier)
+    			if (carrier.traceparent)
+    				response.headers.append("server-timing", `traceparent;desc="${carrier.traceparent}"`)
+    		}
+    		return response
+    	},
+    })
+    ```
 
 The `pageload` span becomes a child of the server's request span, in one trace with the server's fetches and your API's spans. Later navigations start their own traces. If a CDN caches your HTML, strip the header from cached responses, or every visitor's page load joins the same trace.
 

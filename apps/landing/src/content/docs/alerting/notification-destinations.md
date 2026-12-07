@@ -1,8 +1,9 @@
 ---
-title: "Notification destinations"
-description: "Route Maple alerts to Slack, email, PagerDuty, incident.io, Discord, Telegram, Google Chat, Microsoft Teams, Hazel, Linear or any HTTP endpoint. How to add a destination, send a test, and get the right credentials for each provider."
+title: "Alert notification destinations"
+description: "Route Maple alerts to Slack, email, PagerDuty, incident.io, Teams, Discord, Telegram, Google Chat, Hazel, Linear, or signed HTTP webhooks."
 group: "Alerting"
 order: 4
+navLabel: "Notification destinations"
 ---
 
 A **notification destination** is where Maple delivers an alert when one of your rules fires. You add a destination once and attach it to any number of [alert rules](/docs/alerting/alert-rules). When a rule opens an incident, Maple sends a `trigger`. When the incident resolves, it sends a `resolve`. See [Incidents](/docs/alerting/incidents) for when each is sent.

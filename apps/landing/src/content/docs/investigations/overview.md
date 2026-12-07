@@ -1,6 +1,6 @@
 ---
-title: "Investigations"
-description: "How Maple AI investigates an error, alert, anomaly or question: how one starts, what the agent reads, the diagnosis it returns, follow-up questions, AI credits, limits and permissions."
+title: "AI investigations and root-cause analysis"
+description: "Use Maple AI Investigations to diagnose errors, alerts, and anomalies from traces, logs, metrics, and GitHub source code with evidence."
 group: "Investigations"
 order: 1
 navLabel: "Overview"
@@ -14,14 +14,14 @@ An investigation is one agent pass. A run past 15 minutes that has recorded no p
 
 ## Start an investigation
 
-| From                   | How                                                                                                         |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------- |
-| **Investigations** page | Type a question in the box ("Why did checkout latency spike this afternoon?") and click **Investigate**.    |
-| An error issue         | Click **Start investigation** on the issue page. Shown for issues from exceptions.                          |
-| An alert incident      | Click **Investigate** on the incident page.                                                                 |
-| An anomaly             | Click **Open investigation** on the anomaly page.                                                           |
-| Automatically          | With [auto-triage](#automatic-investigations) on, Maple investigates new error, alert and anomaly incidents. |
-| A merged fix           | When [fix verification](/docs/errors/overview#fix-verification) cannot decide from occurrence counts alone, Maple runs a short investigation to check whether the fix holds. These show as **Fix check**. |
+| From                    | How                                                                                                                                                                                                       |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Investigations** page | Type a question in the box ("Why did checkout latency spike this afternoon?") and click **Investigate**.                                                                                                  |
+| An error issue          | Click **Start investigation** on the issue page. Shown for issues from exceptions.                                                                                                                        |
+| An alert incident       | Click **Investigate** on the incident page.                                                                                                                                                               |
+| An anomaly              | Click **Open investigation** on the anomaly page.                                                                                                                                                         |
+| Automatically           | With [auto-triage](#automatic-investigations) on, Maple investigates new error, alert and anomaly incidents.                                                                                              |
+| A merged fix            | When [fix verification](/docs/errors/overview#fix-verification) cannot decide from occurrence counts alone, Maple runs a short investigation to check whether the fix holds. These show as **Fix check**. |
 
 Once an incident has an investigation, the same button reads **Open investigation** and takes you to it. An incident has at most one investigation. To try again, open it and click **Run again**.
 
@@ -50,15 +50,15 @@ The investigation page has four tabs:
 
 The verdict leads the Overview:
 
-| Part                  | What it says                                                                                  |
-| --------------------- | --------------------------------------------------------------------------------------------- |
-| **Suspected cause**   | A one-line headline, then the cause and the mechanism that produces the symptoms.             |
-| **Confidence**        | High, medium or low. High only when several independent signals agree.                       |
-| **AI severity**       | The agent's severity assessment: critical, high, medium or low.                                |
-| **Time to diagnosis** | How long the pass took.                                                                       |
+| Part                  | What it says                                                                                          |
+| --------------------- | ----------------------------------------------------------------------------------------------------- |
+| **Suspected cause**   | A one-line headline, then the cause and the mechanism that produces the symptoms.                     |
+| **Confidence**        | High, medium or low. High only when several independent signals agree.                                |
+| **AI severity**       | The agent's severity assessment: critical, high, medium or low.                                       |
+| **Time to diagnosis** | How long the pass took.                                                                               |
 | **Suspect commit**    | The commit the agent holds responsible, when the cause is one change it could pin to a commit it saw. |
-| **What to do**        | Ordered, concrete next steps.                                                                  |
-| **Ruled out**         | Causes the agent tested and eliminated, each with the evidence that eliminated it.            |
+| **What to do**        | Ordered, concrete next steps.                                                                         |
+| **Ruled out**         | Causes the agent tested and eliminated, each with the evidence that eliminated it.                    |
 
 When the agent cannot establish a cause, the result is **Inconclusive**: a **Partial result** that says **No cause established**, lists what it **Ruled out**, and what it **Couldn't check** and why (for example, a metric your service does not emit). An honest "unknown" with its eliminations is a valid answer, not a failure.
 
@@ -78,13 +78,13 @@ Investigations do not open or attach pull requests themselves. Attach the fix's 
 
 ## Status
 
-| Status          | Meaning                                                                                  |
-| --------------- | ---------------------------------------------------------------------------------------- |
-| **In progress** | The agent is gathering evidence.                                                         |
-| **Diagnosed**   | The agent filed a diagnosis.                                                             |
-| **Inconclusive** | The agent finished without establishing a cause and filed a partial result.             |
-| **Failed**      | The pass broke or ended without a report.                                                |
-| **Resolved**    | Someone closed it.                                                                       |
+| Status           | Meaning                                                                     |
+| ---------------- | --------------------------------------------------------------------------- |
+| **In progress**  | The agent is gathering evidence.                                            |
+| **Diagnosed**    | The agent filed a diagnosis.                                                |
+| **Inconclusive** | The agent finished without establishing a cause and filed a partial result. |
+| **Failed**       | The pass broke or ended without a report.                                   |
+| **Resolved**     | Someone closed it.                                                          |
 
 From the header:
 
@@ -127,12 +127,12 @@ The daily auto-triage limits count manual starts too, but never refuse them. Whe
 
 ## Permissions
 
-| Action                                                   | Permission                               | Built-in roles                 |
-| -------------------------------------------------------- | ---------------------------------------- | ------------------------------ |
-| View investigations                                      | **Read telemetry** (`telemetry:read`)    | Every role                     |
-| Start, run again and ask follow-up questions             | **Run investigations** (`investigations:run`) | Member, Engineer, Admin   |
-| Approve changes the agent proposes                       | **Approve Maple AI actions** (`ai:act`)  | Member, Engineer, Admin        |
-| Change auto-triage settings                              | **Configure AI triage** (`ai_triage:configure`) | Engineer, Admin         |
+| Action                                       | Permission                                      | Built-in roles          |
+| -------------------------------------------- | ----------------------------------------------- | ----------------------- |
+| View investigations                          | **Read telemetry** (`telemetry:read`)           | Every role              |
+| Start, run again and ask follow-up questions | **Run investigations** (`investigations:run`)   | Member, Engineer, Admin |
+| Approve changes the agent proposes           | **Approve Maple AI actions** (`ai:act`)         | Member, Engineer, Admin |
+| Change auto-triage settings                  | **Configure AI triage** (`ai_triage:configure`) | Engineer, Admin         |
 
 See [Roles](/docs/reference/roles).
 
@@ -147,3 +147,10 @@ The [MCP server](/docs/reference/mcp) has `get_investigation`, which returns one
 - **An investigation failed.** Open it to see the reason, such as AI credits running out, then click **Run again**.
 - **Inconclusive results keep naming missing data.** Read **Couldn't check**. It names the instrumentation or access that would have let the agent answer, such as a metric your service does not emit or a repository that is not connected.
 - **The agent never looks at code.** Connect the [GitHub integration](/docs/integrations/github) and report `vcs.repository.url.full` and `vcs.ref.head.revision` on your resources so the agent knows which repository and commit to read.
+
+## Next steps
+
+- [Errors and issues](/docs/errors/overview): launch investigations directly from an error issue.
+- [GitHub integration](/docs/integrations/github): give Maple AI read access to source code and commits.
+- [Alert rules](/docs/alerting/alert-rules): investigate alert incidents and anomalies.
+- [Connect AI coding agents](/docs/getting-started/ai-agents): hand off fixes to Claude Code or Cursor via MCP.

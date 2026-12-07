@@ -10,6 +10,8 @@ interface Props {
     type?: "SoftwareApplication" | "WebPage";
     /** A `SoftwareApplication` that is not the hosted plan: its own name, and no charge. */
     freeApplication?: string;
+    /** Platforms this `SoftwareApplication` runs on. Defaults to `"Web"` for the hosted app. */
+    operatingSystem?: string;
     url?: string;
     includeOrganization?: boolean;
     competitorName?: string;
@@ -24,6 +26,7 @@ const {
     type = "WebPage",
     url,
     freeApplication,
+    operatingSystem = "Web",
     includeOrganization = false,
     competitorName,
     datePublished,
@@ -54,11 +57,21 @@ const jsonLd = {
     ...((dateModified) ? ({ dateModified }) : undefined),
     ...((type === "SoftwareApplication") ? ({
               applicationCategory: "DeveloperApplication",
-              operatingSystem: "Web",
+              operatingSystem,
               offers: {
                   "@type": "Offer",
                   price: String(offer?.price ?? 0),
                   priceCurrency: "USD",
+                  ...(offer?.interval === "/month"
+                      ? {
+                            priceSpecification: {
+                                "@type": "UnitPriceSpecification",
+                                price: String(offer.price),
+                                priceCurrency: "USD",
+                                unitCode: "MON",
+                            },
+                        }
+                      : undefined),
                   ...(offer && Astro.site ? { url: new URL("/pricing/", Astro.site).toString() } : undefined),
               },
           }) : undefined),

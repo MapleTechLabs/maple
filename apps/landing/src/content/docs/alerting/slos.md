@@ -1,8 +1,9 @@
 ---
-title: "SLOs"
-description: "Service level objectives in Maple: availability and latency objectives on a service's requests, how the error budget is computed, the multiwindow burn-rate alerts that page, where SLO status shows, and SLOs from the API and MCP."
+title: "Service level objectives (SLOs)"
+description: "Track availability and latency SLOs in Maple, monitor remaining error budgets over 7 to 30 days, and page automatically when burn rates spike."
 group: "Alerting"
 order: 1.8
+navLabel: "SLOs"
 ---
 
 A **service level objective** (SLO) sets the share of a service's requests that must be good over a rolling window, such as 99.9% over 30 days. The share left over is the **error budget**. Maple tracks how much of the budget is left and opens an [incident](/docs/alerting/incidents) when the budget burns too fast, instead of on every short spike.
@@ -11,11 +12,11 @@ SLOs live under **Alerts → SLOs**. Org admins and engineers can create, change
 
 ## What an SLO counts
 
-An SLO reads one service's **entry-point spans**: its server, consumer and root spans, the same requests the service overview counts. Each span is a good or a bad event:
+An SLO measures a **service level indicator (SLI)**—the share of good events—across one service's **entry-point spans** (its server, consumer, and root spans, the same requests the service overview counts). Each span is a good or a bad event:
 
-| Indicator    | A good event is                                                 |
-| ------------ | --------------------------------------------------------------- |
-| Availability | An entry-point span whose status is not `Error`                 |
+| Indicator    | A good event is                                                     |
+| ------------ | ------------------------------------------------------------------- |
+| Availability | An entry-point span whose status is not `Error`                     |
 | Latency      | An entry-point span faster than a threshold you pick, 50 ms to 10 s |
 
 The latency thresholds are fixed steps: 50 ms, 100 ms, 250 ms, 500 ms, 1 s, 2.5 s, 5 s and 10 s.
@@ -30,7 +31,7 @@ Counts are weighted by sampling rate, like the service overview's estimates. An 
 4. **Indicator**: pick **Availability** or **Latency**. For latency, pick the threshold.
 5. **Target**: pick 99%, 99.5%, 99.9%, 99.95% or 99.99%, or **Custom** for any value from 50% to 99.999%. The hint under it shows the error budget and how much full outage it allows over the window.
 6. **Window**: the rolling window the budget is measured over, 7, 28 or 30 days. The default is 30 days.
-7. **Alerting**: leave **Open incidents when the error budget burns too fast** on, and pick who each severity notifies. **Critical** pages; **Warning** opens a ticket. With nobody picked, the incident still opens in the inbox.
+7. **Alerting**: leave **Open incidents when the error budget burns too fast** on, and pick [notification destinations](/docs/alerting/notification-destinations) for each severity—for example, route **Critical** to a paging destination and **Warning** to Slack or Linear. (SLOs notify destinations directly rather than escalation chains.) With no destination picked, the incident still opens in the inbox.
 8. Click **Create SLO**.
 
 A new SLO defaults to availability, a 99.9% target, a 30-day window and alerting on.
@@ -54,9 +55,9 @@ When the budget is spent, the SLO opens a **warning** incident of its own, separ
 
 ## Burn-rate alerts
 
-The **burn rate** is how fast a window spends the budget. A burn rate of 1 spends exactly the whole budget over the SLO window. A burn rate of 14.4 spends 2% of a 30-day budget in one hour.
+The **burn rate** is how fast a window spends the budget. A burn rate of 1× spends the entire budget over the full SLO window. For example, on a 99.9% 30-day SLO, a **14.4×** burn rate means 1.44% of requests are failing—burning 2% of your monthly error budget in a single hour.
 
-Each tier below fires when both its long and its short window burn at least its factor. The long window shows the burn is real; the short window makes the alert resolve soon after the burn stops.
+Each tier below fires when *both* its long and short windows burn at least its factor (multi-window burn-rate alerting). The long window confirms the burn is sustained; the short window lets the alert resolve quickly once traffic recovers.
 
 | Severity | Burn rate | Long window | Short window |
 | -------- | --------- | ----------- | ------------ |

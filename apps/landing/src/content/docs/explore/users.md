@@ -1,8 +1,9 @@
 ---
-title: "Users"
-description: "One page per signed-in person: their sessions, requests, traces, logs, errors and events. How to identify users so they show up."
+title: "User tracking, profiles, and retention"
+description: "Identify signed-in users across browser and backend telemetry to inspect per-user traces, logs, and errors, plus DAU/WAU/MAU and retention."
 group: "Explore"
 order: 6
+navLabel: "Users"
 ---
 
 The **Users** page lists everyone your telemetry names and gives each person a page with their sessions, requests, traces, logs, errors, product events and MCP sessions. It stays empty until your SDKs tell Maple who is signed in.
@@ -89,3 +90,9 @@ Use the **Namespace** and **Service** filters to look at one app. A service filt
 ## Check it
 
 Sign in to your app, click around, and open **Users**. The person shows up within a minute. If the page is still empty, widen the time range, then open one of your traces and check that the root span carries `user.id`.
+
+## Next steps
+
+- [Browser SDK](/docs/session-replay/browser-sdk#identifying-users): pass user identity and traits from the browser.
+- [Product events](/docs/product-events/overview): track user actions and build conversion funnels.
+- [OpenTelemetry conventions](/docs/concepts/otel-conventions#user-identity): standard user identity attributes.

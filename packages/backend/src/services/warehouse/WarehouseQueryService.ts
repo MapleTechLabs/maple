@@ -127,6 +127,12 @@ const clickHouseSessionSettings = (kind: ClickHouseProtocolBackendConfig["kind"]
 	return {
 		...(dialect.unquote64BitIntegers ? { output_format_json_quote_64bit_integers: 0 } : undefined),
 		...(dialect.pinSessionTimezoneUtc ? { session_timezone: "UTC" } : undefined),
+		// Sent as an HTTP URL parameter so ClickHouse's HTTPHandler installs its
+		// disconnect callback before parsing SQL. Paired with `readonly=2` on compiled
+		// reads (or `readonly=1` on raw SQL) so inline `SETTINGS` remain allowed.
+		...(dialect.cancelOnClientClose
+			? { cancel_http_readonly_queries_on_client_close: 1 }
+			: undefined),
 	}
 }
 
@@ -184,25 +190,33 @@ const createClickHouseSqlClient = (
 						...(settings === undefined ? undefined : { settings }),
 					})
 				const limits = options?.readOnly?.settings
-				const query =
-					limits === undefined
-						? run()
-						: Effect.flatMap(Ref.get(profileIsReadOnly), (known) =>
-								known
-									? run(limits)
-									: run({ ...limits, readonly: 1 }).pipe(
-											Effect.catchIf(refusesReadOnlyChange, (error) =>
-												Effect.flatMap(profileForbidsWrites(client), (forbids) =>
-													forbids
-														? Effect.andThen(
-																Ref.set(profileIsReadOnly, true),
-																run(limits),
-															)
-														: Effect.fail(error),
-												),
-											),
+				const cancelOnClientClose = BackendDialect[config.kind].cancelOnClientClose
+				const runWithReadOnly = (
+					readOnlyLevel: 1 | 2,
+					baseSettings?: Readonly<Record<string, number>>,
+				) =>
+					Effect.flatMap(Ref.get(profileIsReadOnly), (known) =>
+						known
+							? run(baseSettings)
+							: run({ ...baseSettings, readonly: readOnlyLevel }).pipe(
+									Effect.catchIf(refusesReadOnlyChange, (error) =>
+										Effect.flatMap(profileForbidsWrites(client), (forbids) =>
+											forbids
+												? Effect.andThen(
+														Ref.set(profileIsReadOnly, true),
+														run(baseSettings),
+													)
+												: Effect.fail(error),
 										),
-							)
+									),
+								),
+					)
+				const query =
+					limits !== undefined
+						? runWithReadOnly(1, limits)
+						: cancelOnClientClose
+							? runWithReadOnly(2)
+							: run()
 				return query.pipe(
 					Effect.mapBoth({
 						onSuccess: ({ data }) => ({ data }),

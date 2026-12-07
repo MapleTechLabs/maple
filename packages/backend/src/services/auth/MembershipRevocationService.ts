@@ -27,7 +27,11 @@ import { openSecret, sealSecret, secretKeyringFromEnv } from "@maple/backend/pla
 import { alertDestinationSecretSlot } from "@maple/backend/platform/secret-slots"
 import { ORG_MEMBERSHIP_CACHE_BUCKET, forgetMembershipMemo } from "./OrgMembershipService"
 import * as Policy from "@maple/domain/policy"
-import { revokeFamiliesForAccessKeys, revokeRefreshFamiliesForMember } from "./mcp-oauth-family"
+import {
+	lockFamiliesForAccessKeys,
+	revokeFamiliesForAccessKeys,
+	revokeRefreshFamiliesForMember,
+} from "./mcp-oauth-family"
 import { PinnedPermissionCodes, pinnedGrants } from "./pinned-authority"
 
 /**
@@ -240,89 +244,109 @@ const make = Effect.gen(function* () {
 	 */
 	const stripFromEmailDestinations = Effect.fn("MembershipRevocationService.stripFromEmailDestinations")(
 		function* (orgId: OrgId | null, userId: UserId) {
-			const rows = yield* dbExecute((db) =>
+			const candidates = yield* dbExecute((db) =>
 				db.run(
 					PG.from(AlertDestinations)
-						.select()
+						.select("id", "orgId")
 						.where(($) => [orgId === null ? undefined : $.orgId.eq(orgId), $.type.eq("email")]),
 				),
 			)
-			const outcomes = yield* Effect.forEach(rows, (row) =>
-				Effect.gen(function* () {
-					const ref = { orgId: row.orgId, id: row.id }
-					const secretJson = yield* openSecret(
-						keyring,
-						alertDestinationSecretSlot,
-						ref,
-						{ ciphertext: row.secretCiphertext, iv: row.secretIv, tag: row.secretTag },
-						() =>
-							new MembershipRevocationError({
-								message: `Could not decrypt alert destination ${row.id}`,
-								...(orgId === null ? undefined : { orgId }),
-							}),
-					)
-					const secret = decodeSecretConfig(secretJson)
-					if (secret._tag === "None" || secret.value.type !== "email") return false
-					const remaining = Arr.filter(secret.value.members, (member) => member.userId !== userId)
-					if (remaining.length === secret.value.members.length) return false
+			const outcomes = yield* Effect.forEach(candidates, (candidate) =>
+				dbExecute((db) =>
+					db.transaction(
+						Effect.gen(function* () {
+							const [row] = yield* db.run(
+								PG.from(AlertDestinations)
+									.select()
+									.where(($) => [
+										$.id.eq(candidate.id),
+										$.orgId.eq(candidate.orgId),
+										$.type.eq("email"),
+									])
+									.forUpdate()
+									.limit(1),
+							)
+							if (row === undefined) return false
 
-					const nextSecret = { type: "email" as const, members: remaining }
-					const nextSecretJson = yield* encodeSecretConfig(nextSecret).pipe(
-						Effect.mapError(
-							() =>
-								new MembershipRevocationError({
-									message: `Could not encode alert destination ${row.id}`,
-									...(orgId === null ? undefined : { orgId }),
-								}),
-						),
-					)
-					const encrypted = yield* sealSecret(
-						keyring,
-						alertDestinationSecretSlot,
-						ref,
-						nextSecretJson,
-						(message) =>
-							new MembershipRevocationError({
-								message,
-								...(orgId === null ? undefined : { orgId }),
-							}),
-					)
-					const publicConfig = decodePublicConfig(row.configJson)
-					const first = remaining[0]
-					const nextPublic = {
-						...(publicConfig._tag === "Some" ? publicConfig.value : { channelLabel: null }),
-						summary:
-							first === undefined
-								? "Email"
-								: remaining.length === 1
-									? (first.name ?? first.email)
-									: `${first.name ?? first.email} +${remaining.length - 1} more`,
-						channelLabel: first?.email ?? null,
-						memberUserIds: Arr.map(remaining, (member) => member.userId),
-					}
-					const now = yield* Clock.currentTimeMillis
-					yield* dbExecute((db) =>
-						db.run(
-							PG.update(AlertDestinations)
-								.set({
-									configJson: nextPublic,
-									secretCiphertext: encrypted.ciphertext,
-									secretIv: encrypted.iv,
-									secretTag: encrypted.tag,
-									updatedAt: now,
-									...(remaining.length === 0
-										? {
-												enabled: false,
-												disabledAt: now,
-												disabledReason: "Last recipient left the organization",
-											}
-										: undefined),
-								})
-								.where(($) => [$.id.eq(row.id)]),
-						),
-					)
-					return true
-				}),
+							const ref = { orgId: row.orgId, id: row.id }
+							const secretJson = yield* openSecret(
+								keyring,
+								alertDestinationSecretSlot,
+								ref,
+								{ ciphertext: row.secretCiphertext, iv: row.secretIv, tag: row.secretTag },
+								() =>
+									new MembershipRevocationError({
+										message: `Could not decrypt alert destination ${row.id}`,
+										...(orgId === null ? undefined : { orgId }),
+									}),
+							)
+							const secret = decodeSecretConfig(secretJson)
+							if (secret._tag === "None" || secret.value.type !== "email") return false
+							const remaining = Arr.filter(
+								secret.value.members,
+								(member) => member.userId !== userId,
+							)
+							if (remaining.length === secret.value.members.length) return false
+
+							const nextSecret = { type: "email" as const, members: remaining }
+							const nextSecretJson = yield* encodeSecretConfig(nextSecret).pipe(
+								Effect.mapError(
+									() =>
+										new MembershipRevocationError({
+											message: `Could not encode alert destination ${row.id}`,
+											...(orgId === null ? undefined : { orgId }),
+										}),
+								),
+							)
+							const encrypted = yield* sealSecret(
+								keyring,
+								alertDestinationSecretSlot,
+								ref,
+								nextSecretJson,
+								(message) =>
+									new MembershipRevocationError({
+										message,
+										...(orgId === null ? undefined : { orgId }),
+									}),
+							)
+							const publicConfig = decodePublicConfig(row.configJson)
+							const first = remaining[0]
+							const nextPublic = {
+								...(publicConfig._tag === "Some"
+									? publicConfig.value
+									: { channelLabel: null }),
+								summary:
+									first === undefined
+										? "Email"
+										: remaining.length === 1
+											? (first.name ?? first.email)
+											: `${first.name ?? first.email} +${remaining.length - 1} more`,
+								channelLabel: first?.email ?? null,
+								memberUserIds: Arr.map(remaining, (member) => member.userId),
+							}
+							const now = yield* Clock.currentTimeMillis
+							yield* db.run(
+								PG.update(AlertDestinations)
+									.set({
+										configJson: nextPublic,
+										secretCiphertext: encrypted.ciphertext,
+										secretIv: encrypted.iv,
+										secretTag: encrypted.tag,
+										updatedAt: now,
+										...(remaining.length === 0
+											? {
+													enabled: false,
+													disabledAt: now,
+													disabledReason: "Last recipient left the organization",
+												}
+											: undefined),
+									})
+									.where(($) => [$.id.eq(row.id), $.orgId.eq(row.orgId)]),
+							)
+							return true
+						}),
+					),
+				),
 			)
 			return Arr.filter(outcomes, Boolean).length
 		},
@@ -586,6 +610,12 @@ const make = Effect.gen(function* () {
 								})
 							: Result.failVoid
 					})
+					// Lock any MCP refresh families BEFORE updating any `api_keys` rows (narrowed or stale)
+					// to preserve the global lock order and prevent AB-BA deadlocks with `McpOAuthService.refresh`.
+					yield* lockFamiliesForAccessKeys(
+						db,
+						Arr.map(outlived, (key) => key.id),
+					)
 					// A restricted key whose scopes the member could still grant keeps working: its pin
 					// narrows to what they hold now, the way a custom role pins permission codes.
 					const [narrowed, staleKeys] = Arr.partition(outlived, (key) =>

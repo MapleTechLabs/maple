@@ -12,7 +12,7 @@ import LanguageTab from "../../../components/docs/LanguageTab.astro"
 
 Strands Agents has a built-in OpenTelemetry tracer, and Maple reads its spans without an extra instrumentation library. You set one environment variable so the transcript is recorded, and pass your conversation id as `session.id` on each agent.
 
-You need `strands-agents` 1.51 or newer, or the TypeScript SDK `@strands-agents/sdk` 1.19 or newer.
+You need `strands-agents` 1.57 or newer, or the TypeScript SDK `@strands-agents/sdk` 1.19 or newer.
 
 ## Quick setup with a coding agent
 
@@ -197,6 +197,8 @@ try {
 }
 ```
 
+On AWS Lambda or other warm serverless runtimes, call `await provider.forceFlush()` at the end of each invocation and don't call `shutdown()`.
+
 </LanguageTab>
 </LanguageTabs>
 
@@ -216,3 +218,4 @@ Run a conversation of two or three messages, including one that calls a tool, th
 
 - [Agent Sessions overview](/docs/agent-sessions/overview)
 - [Strands Agents traces documentation](https://strandsagents.com/docs/user-guide/observability-evaluation/traces/)
+- [All agent tracing guides](/docs/agent-tracing): compare supported frameworks, provider SDKs, and gateways.

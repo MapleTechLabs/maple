@@ -137,11 +137,15 @@ export type ChatRole = typeof ChatRole.Type
 export class ChatSubToolCall extends Schema.Class<ChatSubToolCall>("@maple/ChatSubToolCall")({
 	id: Schema.String,
 	name: Schema.String,
+	/** The phrase its `tool-call` event carried, when it carried one. */
+	label: Schema.optionalKey(Schema.String),
 	input: Schema.Unknown,
 	output: Schema.optionalKey(Schema.Unknown),
 	isError: Schema.optionalKey(Schema.Boolean),
 	/** The turn ended before this call settled. */
 	stopped: Schema.optionalKey(Schema.Boolean),
+	/** True when this sub-agent call is an approval-gated mutation that it paused on. */
+	proposed: Schema.optionalKey(Schema.Boolean),
 	textOffset: Schema.optionalKey(Schema.Number),
 }) {}
 
@@ -151,6 +155,8 @@ export class ChatSubMessage extends Schema.Class<ChatSubMessage>("@maple/ChatSub
 	text: Schema.String,
 	toolCalls: Schema.Array(ChatSubToolCall),
 	createdAt: Schema.Number,
+	/** Seq of the event that opened this sub-message; optional for legacy snapshots that predated it. */
+	startSeq: Schema.optionalKey(Schema.Number),
 }) {}
 
 /** A sub-agent run, hanging off the `task` tool call that started it. */
@@ -209,6 +215,9 @@ export class ChatMessage extends Schema.Class<ChatMessage>("@maple/ChatMessage")
 	 */
 	startSeq: Schema.Number,
 }) {}
+
+/** Max events returned per `ChatSession.since(cursor)` page; shared across `apps/ai` and `apps/chat-bot`. */
+export const CHAT_EVENTS_PAGE_LIMIT = 500
 
 export class ChatHistoryResponse extends Schema.Class<ChatHistoryResponse>("@maple/ChatHistoryResponse")({
 	messages: Schema.Array(ChatMessage),

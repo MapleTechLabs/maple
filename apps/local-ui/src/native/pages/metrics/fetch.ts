@@ -1,4 +1,4 @@
-import { CH } from "@maple/query-engine"
+import { CH, MAX_SPARKLINES_POINTS, parseWarehouseDateTime } from "@maple/query-engine"
 import type { TimeBounds } from "../../../lib/time"
 import { isMetricType } from "../../../lib/units"
 import { DateTime, Effect, Schema, Array as Arr } from "effect"
@@ -72,7 +72,7 @@ export const fetchMetricsSummary = (service: string | undefined, bounds: TimeBou
 			})),
 	)
 
-/** Sparklines: one query per metric type, folded into points by metric. */
+/** Sparklines: chunked per metric type to stay inside the SQL row cap, folded into points by metric. */
 export const fetchSparklines = (
 	groups: ReadonlyArray<SparklineGroup>,
 	bounds: TimeBounds,
@@ -80,11 +80,29 @@ export const fetchSparklines = (
 	apiBase: string,
 ) =>
 	Effect.gen(function* () {
-		const params = { ...localParams(bounds), bucketSeconds }
+		const startMs = parseWarehouseDateTime(bounds.startTime)
+		const endMs = parseWarehouseDateTime(bounds.endTime)
+		const spanMs = Number.isNaN(startMs) || Number.isNaN(endMs) ? 0 : Math.max(0, endMs - startMs)
+		// If even a single metric would exceed MAX_SPARKLINES_POINTS buckets, coarsen bucketSeconds so
+		// no batch silently drops recent data at the SQL row cap.
+		const effectiveBucketSeconds = Math.max(
+			Math.max(1, bucketSeconds),
+			Math.ceil(spanMs / 1000 / Math.max(1, MAX_SPARKLINES_POINTS - 2)),
+		)
+		const params = { ...localParams(bounds), bucketSeconds: effectiveBucketSeconds }
+		// Account for both partial edge buckets when sizing each batch against the SQL cap.
+		const maxBucketsPerMetric = Math.max(1, Math.ceil(spanMs / (effectiveBucketSeconds * 1000)) + 2)
+		const maxMetricsPerBatch = Math.max(1, Math.floor(MAX_SPARKLINES_POINTS / maxBucketsPerMetric))
+		const batches = Arr.flatMap(groups, ([metricType, metricNames]) =>
+			isMetricType(metricType)
+				? Arr.map(Arr.chunksOf(metricNames, maxMetricsPerBatch), (chunk) => ({
+						metricType,
+						metricNames: chunk,
+					}))
+				: [],
+		)
 		const results = yield* Effect.forEach(
-			Arr.flatMap(groups, ([metricType, metricNames]) =>
-				isMetricType(metricType) ? [{ metricType, metricNames }] : [],
-			),
+			batches,
 			({ metricType, metricNames }) =>
 				queryRows(
 					CH.compile(
@@ -93,7 +111,7 @@ export const fetchSparklines = (
 					),
 					apiBase,
 				),
-			{ concurrency: "unbounded" },
+			{ concurrency: 4 },
 		)
 		const points = new Map<string, Array<SparklinePoint>>()
 		Arr.forEach(results.flat(), (row) => {

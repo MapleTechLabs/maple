@@ -171,6 +171,8 @@ describe("isTrustedCallbackOrigin", () => {
 			["http://api.maple.dev", production],
 			["https://evil.localhost", production],
 			["https://api.maple.dev", development],
+			["https://127.evil.com", development],
+			["https://127.0.0.1.attacker.test", development],
 			["https://app.acme.test.evil.com", production],
 			["https://evil.acme.test", production],
 			["http://app.acme.test", production],

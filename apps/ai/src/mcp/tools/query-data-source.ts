@@ -64,6 +64,7 @@ export function registerQueryDataSourceTool(server: McpToolRegistrar) {
 		hints: { readOnly: true, openWorld: true },
 		permission: "data_sources:query",
 		scopeFamily: "data_sources",
+		untrustedOutput: true,
 		phrases: ["Querying a data source", "Running a data source query"],
 		handler: Effect.fn("McpTool.queryDataSource")(function* (params) {
 			const sql = params.sql === undefined ? undefined : Str.trim(params.sql)

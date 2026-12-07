@@ -1,5 +1,5 @@
 ---
-title: "Monitor Apache Airflow 3"
+title: "Apache Airflow 3 OpenTelemetry setup"
 description: "Send Apache Airflow 3 metrics, DAG run traces and task logs to Maple with Airflow's built-in OpenTelemetry export, and keep several Airflow deployments apart."
 group: "Instrumentation"
 order: 7.5

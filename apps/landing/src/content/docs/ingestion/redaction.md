@@ -1,6 +1,6 @@
 ---
 title: "Redaction and privacy"
-description: "Hide values in your app before telemetry leaves it, and have Maple show them as redacted: the value markers, the maple.redacted.keys attribute, and url.template for span names that stay readable."
+description: "Redact sensitive telemetry in your app before export using Maple's value markers, maple.redacted.keys, and url.template so traces stay readable."
 group: "Ingestion"
 order: 2
 ---
@@ -21,7 +21,7 @@ Replace the value, or the part of it you hide, with one of these markers:
 | `[REDACTED]`        | A hidden value.                                        | Maple's ingest rules (**Mask**), your own code.                  |
 | `[REDACTED:<kind>]` | A hidden value of a known kind: `email`, `jwt`, `ipv4` | Maple's ingest rule detectors, your own code.                    |
 | `REDACTED`          | A hidden value (capitals only).                        | OpenTelemetry's convention for URL credentials and query values. |
-| `<redacted>`        | A hidden value.                                        | Effect's `Redacted` values.                                      |
+| `<redacted>`        | A hidden value.                                        | [Effect's `Redacted`](/docs/sdks/effect) values.                 |
 
 A marker can stand for a whole value or a part of one. Hide only what is private and keep the rest:
 
@@ -42,7 +42,7 @@ When you drop an attribute entirely, add its key to the span's or log's `maple.r
 maple.redacted.keys  ["url.path", "url.query", "server.address"]
 ```
 
-Maple shows each listed key as a row whose value reads **Removed before sending**, and hides `maple.redacted.keys` itself. Only key names go in it, never values.
+Maple shows each listed key as a row whose value reads **Removed before sending** (with tooltip *"Removed before Maple stored it; only its key was kept"*), and hides `maple.redacted.keys` itself. Only key names go in it, never values. (Gateway **Remove** [ingest rules](/docs/ingestion/ingest-rules#redact-rules) also write their matched key pattern to `maple.redacted.keys` so removed attributes display the same indicator.)
 
 ## Keep span names useful: send `url.template`
 
@@ -56,7 +56,7 @@ Maple names the span by it, such as `GET api.github.com/repos/{owner}/{repo}/iss
 
 ## Example: a scrubbing exporter
 
-Scrub at the last step before export, so every span, log and error message goes through it. This sketch walks an OTLP JSON payload: it drops some attributes and records them, and puts a marker in place of each URL's path and query.
+Scrub at the last step before export, so every span, log, and error message goes through it. This TypeScript example walks an OTLP JSON payload: it drops some attributes and records them, and puts a marker in place of each URL's path and query.
 
 ```ts
 type AnyValue = {
@@ -112,3 +112,9 @@ Run `scrubAttributes` over each span's, event's and log record's `attributes`, a
 - **Queries** see the stored text. `user.email = '[REDACTED:email]'` matches every hidden email, which is useful for counting how often a value was hidden.
 
 Maple never tries to recover a hidden value. What the sender removed was never stored.
+
+## Next steps
+
+- [Ingest rules](/docs/ingestion/ingest-rules): drop, redact, or parse telemetry at Maple's ingest gateway.
+- [OpenTelemetry conventions](/docs/concepts/otel-conventions): standard attributes Maple reads from spans and logs.
+- [Browser SDK](/docs/session-replay/browser-sdk): privacy, masking, consent, and cookieless options in the browser.

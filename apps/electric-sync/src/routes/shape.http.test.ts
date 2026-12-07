@@ -25,14 +25,12 @@ const routes = (options: {
 	readonly ensureConfigured?: Effect.Effect<void, ElectricNotConfigured>
 	readonly orgId?: string
 	readonly authenticated?: boolean
-	readonly tenantFailure?:
-		| UnauthorizedError
-		| OrganizationAccessDeniedError
-		| AuthorizationUnavailableError
+	readonly tenantFailure?: UnauthorizedError | OrganizationAccessDeniedError | AuthorizationUnavailableError
 	readonly permissions?: Policy.Grants
 	readonly tracer?: Tracer.Tracer
-}) =>
-	ElectricSyncRouter.pipe(
+}) => {
+	const { tenantFailure } = options
+	return ElectricSyncRouter.pipe(
 		Layer.provide(
 			recordingElectricClient({
 				calls: options.calls ?? [],
@@ -41,16 +39,44 @@ const routes = (options: {
 			}),
 		),
 		Layer.provide(
-			options.tenantFailure !== undefined
+			tenantFailure !== undefined
 				? Layer.succeed(TenantResolver, {
-						resolve: () => Effect.fail(options.tenantFailure!),
+						resolve: () => Effect.fail(tenantFailure),
 					} satisfies TenantResolverApi)
 				: options.authenticated === false
 					? noTenantLayer
 					: fixedTenantLayer(options.orgId ?? "org_live", options.permissions),
 		),
-		(layer) => (options.tracer ? Layer.merge(layer, Layer.succeed(Tracer.Tracer, options.tracer)) : layer),
+		(layer) =>
+			options.tracer ? Layer.merge(layer, Layer.succeed(Tracer.Tracer, options.tracer)) : layer,
 	)
+}
+
+const recordingTracer = () => {
+	const ended: Array<{
+		readonly name: string
+		readonly failed: boolean
+		readonly status?: unknown
+		readonly errorType?: unknown
+	}> = []
+	const tracer = Tracer.make({
+		span(options) {
+			const span = new Tracer.NativeSpan(options)
+			const origEnd = span.end.bind(span)
+			span.end = (endTime, exit) => {
+				ended.push({
+					name: span.name,
+					failed: Exit.isFailure(exit),
+					status: span.attributes.get("http.response.status_code"),
+					errorType: span.attributes.get("error.type"),
+				})
+				origEnd(endTime, exit)
+			}
+			return span
+		},
+	})
+	return { ended, tracer }
+}
 
 describe("shape route: a served shape", () => {
 	it.effect("returns the upstream body and status", () =>
@@ -140,27 +166,14 @@ describe("shape route: rejections", () => {
 	it.effect("403s when organization access is denied and keeps the span Ok", () =>
 		Effect.gen(function* () {
 			const calls: Array<ElectricCall> = []
-			const ended: Array<{ readonly name: string; readonly failed: boolean; readonly status?: unknown }> = []
-			const tracer = Tracer.make({
-				span(options) {
-					const span = new Tracer.NativeSpan(options)
-					const origEnd = span.end.bind(span)
-					span.end = (endTime, exit) => {
-						ended.push({
-							name: span.name,
-							failed: Exit.isFailure(exit),
-							status: span.attributes.get("http.response.status_code"),
-						})
-						origEnd(endTime, exit)
-					}
-					return span
-				},
-			})
+			const { ended, tracer } = recordingTracer()
 			const { status, body } = yield* syncRequest(
 				routes({
 					calls,
 					tracer,
-					tenantFailure: new OrganizationAccessDeniedError({ message: "Not a member of this organization" }),
+					tenantFailure: new OrganizationAccessDeniedError({
+						message: "Not a member of this organization",
+					}),
 				}),
 				"/api/sync/shape?shape=dashboards&offset=-1",
 			)
@@ -179,28 +192,7 @@ describe("shape route: rejections", () => {
 	it.effect("503s when authorization is unavailable and fails the electric_sync.shape span", () =>
 		Effect.gen(function* () {
 			const calls: Array<ElectricCall> = []
-			const ended: Array<{
-				readonly name: string
-				readonly failed: boolean
-				readonly status?: unknown
-				readonly errorType?: unknown
-			}> = []
-			const tracer = Tracer.make({
-				span(options) {
-					const span = new Tracer.NativeSpan(options)
-					const origEnd = span.end.bind(span)
-					span.end = (endTime, exit) => {
-						ended.push({
-							name: span.name,
-							failed: Exit.isFailure(exit),
-							status: span.attributes.get("http.response.status_code"),
-							errorType: span.attributes.get("error.type"),
-						})
-						origEnd(endTime, exit)
-					}
-					return span
-				},
-			})
+			const { ended, tracer } = recordingTracer()
 			const { status, body } = yield* syncRequest(
 				routes({
 					calls,

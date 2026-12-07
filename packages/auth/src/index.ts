@@ -221,23 +221,32 @@ const encodeBase64Url = (value: unknown): string => Buffer.from(encodeJson(value
 /** HKDF `info` for the session MAC key; bump the version to invalidate every session. */
 const SESSION_KEY_INFO = "maple/self-hosted-session-mac/v1"
 
+type SelfHostedSessionKeyEnv = Pick<AuthEnv, "MAPLE_ROOT_PASSWORD" | "MAPLE_SESSION_SIGNING_SECRET">
+
+const selfHostedSessionKeys = new WeakMap<SelfHostedSessionKeyEnv, Buffer>()
+
 /**
  * The HMAC key self-hosted sessions are signed with. With `MAPLE_SESSION_SIGNING_SECRET` set it is
  * HKDF-SHA256 over that secret (salted with the root password, so rotating either revokes every
  * session) and a captured token reveals nothing about the password. Without it the key is derived
  * from the password alone, which is only as strong as the password.
+ *
+ * Cached per `env` instance (matching `clerkVerifierFor`) so HKDF is not recomputed on every request.
  */
-const selfHostedSessionKey = (
-	env: Pick<AuthEnv, "MAPLE_ROOT_PASSWORD" | "MAPLE_SESSION_SIGNING_SECRET">,
-): Effect.Effect<Buffer> =>
-	Effect.map(requireSecret(env.MAPLE_ROOT_PASSWORD, "MAPLE_ROOT_PASSWORD"), (rootPassword) => {
+const selfHostedSessionKey = (env: SelfHostedSessionKeyEnv): Effect.Effect<Buffer> => {
+	const cached = selfHostedSessionKeys.get(env)
+	if (cached !== undefined) return Effect.succeed(cached)
+	return Effect.map(requireSecret(env.MAPLE_ROOT_PASSWORD, "MAPLE_ROOT_PASSWORD"), (rootPassword) => {
 		const signingSecret = getOptionalSecret(env.MAPLE_SESSION_SIGNING_SECRET ?? Option.none())
-		return Buffer.from(
+		const derived = Buffer.from(
 			signingSecret === undefined
 				? hkdfSync("sha256", rootPassword, "", SESSION_KEY_INFO, 32)
 				: hkdfSync("sha256", signingSecret, rootPassword, SESSION_KEY_INFO, 32),
 		)
+		selfHostedSessionKeys.set(env, derived)
+		return derived
 	})
+}
 
 const verifySelfHostedSessionToken = Effect.fn("AuthService.verifySelfHostedSessionToken")(function* (
 	token: string,

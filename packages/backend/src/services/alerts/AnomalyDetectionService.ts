@@ -338,9 +338,7 @@ const make: Effect.Effect<
 							$.orgId.eq(orgId),
 							$.id.eq(incidentId),
 							$.status.in_(...from),
-							...(guard.reopenCount === undefined
-								? []
-								: [$.reopenCount.eq(guard.reopenCount)]),
+							...(guard.reopenCount === undefined ? [] : [$.reopenCount.eq(guard.reopenCount)]),
 							...(guard.triggeredBefore === undefined
 								? []
 								: [$.lastTriggeredAt.lt(guard.triggeredBefore)]),
@@ -1712,22 +1710,39 @@ const make: Effect.Effect<
 			readonly evaluation: AnomalyEvaluation
 		}
 
+		interface TxStats {
+			incidentsOpened: number
+			incidentsAttached: number
+			incidentsReopened: number
+			incidentsContinued: number
+			incidentsResolved: number
+		}
+
+		interface PersistedDecisions {
+			readonly txStats: TxStats
+			readonly pendingTriages: ReadonlyArray<PendingTriage>
+		}
+
+		const emptyTxStats = (): TxStats => ({
+			incidentsOpened: 0,
+			incidentsAttached: 0,
+			incidentsReopened: 0,
+			incidentsContinued: 0,
+			incidentsResolved: 0,
+		})
+
+		const emptyPersisted = (): PersistedDecisions => ({
+			txStats: emptyTxStats(),
+			pendingTriages: [],
+		})
+
 		// Persist all incident transitions and detector-state writes for this org in one
 		// transaction so a mid-tick failure never leaves incidents and detector states diverged.
 		// All attempt state is cloned inside the transaction callback so contention retries start
 		// from the clean pre-transaction snapshot. AI triage enqueueing runs only after commit.
-		const persisted =
+		const persisted: PersistedDecisions =
 			orderedDecisions.length === 0
-				? {
-						txStats: {
-							incidentsOpened: 0,
-							incidentsAttached: 0,
-							incidentsReopened: 0,
-							incidentsContinued: 0,
-							incidentsResolved: 0,
-						},
-						pendingTriages: [] as ReadonlyArray<PendingTriage>,
-					}
+				? emptyPersisted()
 				: yield* dbExecute((db) =>
 						db.transaction(
 							Effect.gen(function* () {
@@ -1742,24 +1757,9 @@ const make: Effect.Effect<
 										.limit(1),
 								)
 								if (claimRow === undefined || claimRow.lastTickAt !== nowMs) {
-									return {
-										txStats: {
-											incidentsOpened: 0,
-											incidentsAttached: 0,
-											incidentsReopened: 0,
-											incidentsContinued: 0,
-											incidentsResolved: 0,
-										},
-										pendingTriages: [] as ReadonlyArray<PendingTriage>,
-									}
+									return emptyPersisted()
 								}
-								const txStats = {
-									incidentsOpened: 0,
-									incidentsAttached: 0,
-									incidentsReopened: 0,
-									incidentsContinued: 0,
-									incidentsResolved: 0,
-								}
+								const txStats = emptyTxStats()
 								let openBudget = MAX_OPENS_PER_TICK
 								const txIncidentById = new Map<string, IncidentRuntime>()
 								const txOpenSpikeByServiceEnv = new Map<string, IncidentRuntime>()
@@ -2076,7 +2076,10 @@ const make: Effect.Effect<
 										} else if (transition === "continue" && openIncidentId !== null) {
 											const incidentId = openIncidentId
 											const runtime = txIncidentById.get(incidentId)
-											if (runtime !== undefined && evaluation.fingerprintHash !== null) {
+											if (
+												runtime !== undefined &&
+												evaluation.fingerprintHash !== null
+											) {
 												const fingerprintHash = evaluation.fingerprintHash
 												const existing = Arr.findFirst(
 													runtime.entries,
@@ -2173,17 +2176,23 @@ const make: Effect.Effect<
 										) {
 											const incidentId = openIncidentId
 											const runtime = txIncidentById.get(incidentId)
-											if (runtime !== undefined && evaluation.fingerprintHash !== null) {
+											if (
+												runtime !== undefined &&
+												evaluation.fingerprintHash !== null
+											) {
 												const existing = Arr.findFirst(
 													runtime.entries,
 													(entry) =>
 														entry.fingerprintHash === evaluation.fingerprintHash,
 												)
 												if (Option.isSome(existing)) {
-													runtime.entries = upsertFingerprintEntry(runtime.entries, {
-														...existing.value,
-														lastValue: evaluation.value,
-													})
+													runtime.entries = upsertFingerprintEntry(
+														runtime.entries,
+														{
+															...existing.value,
+															lastValue: evaluation.value,
+														},
+													)
 												}
 											}
 											const isPrimary =
@@ -2222,17 +2231,23 @@ const make: Effect.Effect<
 										} else if (transition === "resolve" && openIncidentId !== null) {
 											const incidentId = openIncidentId
 											const runtime = txIncidentById.get(incidentId)
-											if (runtime !== undefined && evaluation.fingerprintHash !== null) {
+											if (
+												runtime !== undefined &&
+												evaluation.fingerprintHash !== null
+											) {
 												const existing = Arr.findFirst(
 													runtime.entries,
 													(entry) =>
 														entry.fingerprintHash === evaluation.fingerprintHash,
 												)
 												if (Option.isSome(existing)) {
-													runtime.entries = upsertFingerprintEntry(runtime.entries, {
-														...existing.value,
-														lastValue: evaluation.value,
-													})
+													runtime.entries = upsertFingerprintEntry(
+														runtime.entries,
+														{
+															...existing.value,
+															lastValue: evaluation.value,
+														},
+													)
 												}
 												runtime.entries = markFingerprintResolved(
 													runtime.entries,
@@ -2258,7 +2273,11 @@ const make: Effect.Effect<
 												PG.from(AnomalyDetectorStates)
 													// lastSampleCount is carried so the promotion below can write the
 													// incident's `last_sample_count` from the promoted series' own count.
-													.select("detectorKey", "fingerprintHash", "lastSampleCount")
+													.select(
+														"detectorKey",
+														"fingerprintHash",
+														"lastSampleCount",
+													)
 													.where(($) => [
 														$.orgId.eq(orgId),
 														$.openIncidentId.eq(incidentId),
@@ -2293,7 +2312,8 @@ const make: Effect.Effect<
 																}
 															: undefined),
 														updatedAt: nowMs,
-														...(runtime !== undefined && runtime.entries.length > 0
+														...(runtime !== undefined &&
+														runtime.entries.length > 0
 															? { fingerprintsJson: runtime.entries }
 															: undefined),
 													},
@@ -2436,102 +2456,27 @@ const make: Effect.Effect<
 		stats.incidentsResolved += persisted.txStats.incidentsResolved
 
 		// AI auto-triage (org opt-in) runs only after the incident + detector-state
-		// transaction has committed. Also recover any open incidents left at
-		// `triageStatus = "none"` (e.g. when a prior tick was interrupted at the lane
-		// deadline between commit and triage enqueueing) so committed anomalies never
-		// lose their automatic investigation.
-		const TRIAGE_RECOVERY_WINDOW_MS = 15 * 60_000
-		const TRIAGE_RECOVERY_LIMIT = 50
-		const unTriagedRows = yield* dbExecute((db) =>
-			db.run(
-				PG.from(AnomalyIncidents)
-					.select(($) => ({
-						id: $.id,
-						errorIssueId: $.errorIssueId,
-						signalType: $.signalType,
-						serviceName: $.serviceName,
-						deploymentEnv: $.deploymentEnv,
-						fingerprintHash: $.fingerprintHash,
-						severity: $.severity,
-						openedValue: $.openedValue,
-						thresholdValue: $.thresholdValue,
-						firstTriggeredAt: $.firstTriggeredAt,
-					}))
-					.where(($) => [
-						$.orgId.eq(orgId),
-						$.status.eq("open"),
-						$.triageStatus.eq("none"),
-						$.createdAt.gte(nowMs - TRIAGE_RECOVERY_WINDOW_MS),
-					])
-					.orderBy(($) => [[$.createdAt, "asc"]])
-					.limit(TRIAGE_RECOVERY_LIMIT),
-			),
-		)
-		const triageQueue = new Map<
-			AnomalyIncidentId,
-			{
-				readonly incidentId: AnomalyIncidentId
-				readonly errorIssueId: ErrorIssueId | null
-				readonly signalType: AnomalySignalType
-				readonly serviceName: string
-				readonly deploymentEnv: string
-				readonly fingerprintHash: string | null
-				readonly severity: AnomalyIncidentSeverity
-				readonly observedValue: number
-				readonly thresholdValue: number
-				readonly startedAtMs: number
-			}
-		>()
-		for (const item of persisted.pendingTriages) {
-			triageQueue.set(item.incidentId, {
-				incidentId: item.incidentId,
-				errorIssueId: item.errorIssueId,
-				signalType: item.evaluation.signalType,
-				serviceName: item.evaluation.serviceName,
-				deploymentEnv: item.evaluation.deploymentEnv,
-				fingerprintHash: item.evaluation.fingerprintHash,
-				severity: item.evaluation.severity,
-				observedValue: item.evaluation.value,
-				thresholdValue: item.evaluation.threshold,
-				startedAtMs: nowMs,
-			})
-		}
-		for (const row of unTriagedRows) {
-			if (!triageQueue.has(row.id)) {
-				triageQueue.set(row.id, {
-					incidentId: row.id,
-					errorIssueId: row.errorIssueId,
-					signalType: row.signalType,
-					serviceName: row.serviceName,
-					deploymentEnv: row.deploymentEnv,
-					fingerprintHash: row.fingerprintHash,
-					severity: row.severity,
-					observedValue: row.openedValue,
-					thresholdValue: row.thresholdValue,
-					startedAtMs: row.firstTriggeredAt,
-				})
-			}
-		}
+		// transaction has committed.
 		yield* Effect.forEach(
-			Array.from(triageQueue.values()),
-			Effect.fnUntraced(function* (entry) {
+			persisted.pendingTriages,
+			Effect.fnUntraced(function* ({ incidentId, errorIssueId, evaluation }) {
 				yield* Effect.gen(function* () {
 					const triage = yield* maybeEnqueueTriage({
 						orgId,
 						incidentKind: "anomaly",
-						incidentId: entry.incidentId,
-						...(entry.errorIssueId == null ? undefined : { issueId: entry.errorIssueId }),
+						incidentId,
+						...(errorIssueId == null ? undefined : { issueId: errorIssueId }),
 						context: {
-							signalType: entry.signalType,
-							serviceName: entry.serviceName,
-							deploymentEnv: entry.deploymentEnv,
-							fingerprintHash: entry.fingerprintHash,
+							signalType: evaluation.signalType,
+							serviceName: evaluation.serviceName,
+							deploymentEnv: evaluation.deploymentEnv,
+							fingerprintHash: evaluation.fingerprintHash,
 							// Same two-scale mismatch as the alert path: unmapped, a `warning`
 							// anomaly reached the snapshot as an unclassified incident.
-							severity: issueSeverityFromAlert(entry.severity),
-							observedValue: entry.observedValue,
-							thresholdValue: entry.thresholdValue,
-							startedAtMs: entry.startedAtMs,
+							severity: issueSeverityFromAlert(evaluation.severity),
+							observedValue: evaluation.value,
+							thresholdValue: evaluation.threshold,
+							startedAtMs: nowMs,
 						},
 					}).pipe(
 						Effect.provideService(Database, database),
@@ -2553,7 +2498,7 @@ const make: Effect.Effect<
 									// Only from `none`: a run that already finished set its own status.
 									.where(($) => [
 										$.orgId.eq(orgId),
-										$.id.eq(entry.incidentId),
+										$.id.eq(incidentId),
 										$.triageStatus.eq("none"),
 									]),
 							),
@@ -2561,15 +2506,14 @@ const make: Effect.Effect<
 					}
 				}).pipe(
 					// Isolate per-incident triage failures so one incident cannot block
-					// triage enqueueing for remaining incidents in the same tick; any
-					// incident left at `triage_status = 'none'` is recovered next tick.
+					// triage enqueueing for remaining incidents in the same tick.
 					Effect.catchCauseIf(
 						(cause) => !Cause.hasInterruptsOnly(cause),
 						(cause) =>
-							Effect.logWarning("Anomaly triage enqueue failed; will retry next tick").pipe(
+							Effect.logWarning("Anomaly triage enqueue failed").pipe(
 								Effect.annotateLogs({
 									orgId,
-									incidentId: entry.incidentId,
+									incidentId,
 									cause: Cause.pretty(cause),
 								}),
 							),

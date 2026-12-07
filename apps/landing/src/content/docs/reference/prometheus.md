@@ -23,7 +23,7 @@ Maple serves the Prometheus HTTP query API over your metrics. Grafana, and any o
 3. Set **Prometheus server URL** to `https://api.maple.dev/v2/metrics/prometheus` (or the EU URL).
 4. Add the key in one of two ways:
     - Under **HTTP headers**, add a header named `Authorization` with the value `Bearer <your API key>`.
-    - Or turn on **Basic authentication**, enter any user name, and paste the API key as the **Password**.
+    - Or turn on **Basic authentication**, enter any username, and paste the API key as the **Password**.
 5. Leave **HTTP method** on POST, or pick GET. Both work.
 6. Under **Performance**, set **Prometheus type** to Prometheus and **Prometheus version** to 3.x.
 7. Click **Save & test**.
@@ -77,7 +77,7 @@ datasources:
           basicAuthPassword: ${MAPLE_API_KEY}
 ```
 
-Basic auth is accepted only on the Prometheus API. The user name is ignored, and the password must be a Maple API key; a session token or a malformed header is refused with `401`.
+Basic auth is accepted only on the Prometheus API. The username is ignored, and the password must be a Maple API key; a session token or a malformed header is refused with `401`.
 
 ## Metric and label names
 
@@ -149,13 +149,13 @@ For `execution` and `timeout`, narrow the selector with more label matchers, agg
 
 This API only reads. To push metrics from a Prometheus server, point its `remote_write` at the ingest gateway, not at this URL:
 
-|                |                                                                                                                         |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| URL            | `https://ingest.maple.dev/v1/prometheus/write`, or your [region's](/docs/reference/regions) ingest host                 |
-| Auth           | An [ingest key](/docs/reference/authentication#ingest-keys) as a Bearer token, in `x-maple-ingest-key`, or as the basic-auth password (any username) |
-| Payload        | Remote write 1.0: a snappy-compressed `prometheus.WriteRequest` protobuf. Remote write 2.0 gets `415`                   |
-| Stored as      | OTLP gauges and cumulative sums, typed from the request's metadata or, without it, from the name (`_total`, `_count`, `_sum` and `_bucket` are sums) |
-| Not stored     | Staleness markers, NaN and infinite values, exemplars and native histograms                                             |
+|            |                                                                                                                                                      |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| URL        | `https://ingest.maple.dev/v1/prometheus/write`, or your [region's](/docs/reference/regions) ingest host                                              |
+| Auth       | An [ingest key](/docs/reference/authentication#ingest-keys) as a Bearer token, in `x-maple-ingest-key`, or as the basic-auth password (any username) |
+| Payload    | Remote write 1.0: a snappy-compressed `prometheus.WriteRequest` protobuf. Remote write 2.0 gets `415`                                                |
+| Stored as  | OTLP gauges and cumulative sums, typed from the request's metadata or, without it, from the name (`_total`, `_count`, `_sum` and `_bucket` are sums) |
+| Not stored | Staleness markers, NaN and infinite values, exemplars and native histograms                                                                          |
 
 Remote-written metrics are queried through this API like any other metric. [Prometheus remote write](/docs/integrations/prometheus#remote-write) has the full setup, and [Ingest API](/docs/reference/ingest) the status codes.
 

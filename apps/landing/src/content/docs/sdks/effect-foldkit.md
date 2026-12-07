@@ -1,8 +1,8 @@
 ---
 title: "Effect SDK for Foldkit"
-description: "Instrument a Foldkit app: Command spans grouped under page loads and navigations, scrubbed Command args, crash reports and slow-phase spans."
+description: "Instrument Foldkit apps with OpenTelemetry: Command spans grouped under page loads and navigations, scrubbed args, crash reports, and slow phases."
 group: "Instrumentation"
-order: 5
+order: 4.1
 navLabel: "Foldkit"
 sdk: "effect"
 ---
@@ -24,7 +24,7 @@ import type { Url } from "foldkit/url"
 const maple = MapleFoldkit.make({
 	serviceName: "acme-web",
 	ingestKey: "maple_pk_...",
-	region: "eu", // omit for the US region
+	// region: "eu", // uncomment for EU organizations
 })
 
 Runtime.run(
@@ -101,10 +101,6 @@ When the Foldkit runtime crashes, the SDK reports an exception named `foldkit.cr
 An `update` over 16ms, or a `view` or DOM patch over 50ms, becomes a `foldkit.update`, `foldkit.view` or `foldkit.patch` span under the open navigation. Each carries `maple.foldkit.phase`, `maple.foldkit.duration_ms`, `maple.foldkit.threshold_ms` and, where known, `maple.foldkit.message`. Slow phases are not recorded while the tab is hidden, because the browser throttles background tabs.
 
 Change the budgets with `slowPhases: { Update: 8 }` (`0` records every run), or turn the spans off with `slowPhases: false`. A `slow.thresholdOverrides` in your Foldkit config wins over `slowPhases`.
-
-### Navigation length
-
-A navigation ends 150ms after its last Command, and never runs past 30 seconds from its start. One that hits the cap, or that is still open when the page goes away, carries `maple.navigation.interrupted: true`.
 
 ### Web vitals
 

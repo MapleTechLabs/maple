@@ -9,6 +9,8 @@ sdk: "effect"
 
 The `/cloudflare` entry point of `@maple-dev/effect-sdk` is built for Cloudflare Workers. [Install the SDK](/docs/sdks/effect#install) first. A Worker has no long-running process: the isolate handles a request, returns a response, and the runtime may suspend it at any moment. A background export fiber does not run reliably between invocations, so this entry point buffers telemetry inside the isolate. It sends the buffer when you call `flush(env)`, which you schedule with `ctx.waitUntil`.
 
+> **Other Cloudflare Workers guides:** Deploying with Alchemy and want automatic source maps? See [Cloudflare Workers: Alchemy & source maps](/docs/guides/cloudflare-workers-alchemy). Not using Effect? See [native OTLP export](/docs/guides/instrumentation-cloudflare-workers) (zero-code) or [Wrangler + OTel SDK & source maps](/docs/guides/cloudflare-workers-wrangler).
+
 ## Why Workers are different
 
 - **No background fiber.** Spans, logs and metrics accumulate in memory inside the isolate and are only sent when you call `flush()`.

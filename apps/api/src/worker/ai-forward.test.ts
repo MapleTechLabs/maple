@@ -13,6 +13,7 @@ describe("forwardsToAi", () => {
 		for (const path of [
 			"/mcp",
 			"/mcp/",
+			"//MCP/anything",
 			"/mcp/anything",
 			"/api/chat/sessions/org:tab/history",
 			"/api/chat/sessions/org:tab/events",

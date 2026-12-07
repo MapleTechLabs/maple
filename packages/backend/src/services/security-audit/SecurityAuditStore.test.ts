@@ -1559,6 +1559,182 @@ describe("SecurityAuditStore org spend limit", () => {
 		),
 	)
 
+	it.effect(
+		"tracks failed-attempt spend separately so reconcileRunCosts still recovers a lost success write",
+		() =>
+			withStore((store) =>
+				Effect.gen(function* () {
+					const a = store.forOrg(orgA)
+					const { runId } = yield* seedRun(store, orgA, "abc")
+					yield* a.reserveOrgInvocation(runId, "hunter-1", NO_SPEND_LIMIT)
+					yield* a.recordFailedAttemptCost(runId, "hunter-1:fail:attempt-1", 1.25)
+					yield* a.recordFailedAttemptCost(runId, "hunter-1:fail:attempt-2", 0.75)
+					// Idempotent on the same attempt key.
+					yield* a.recordFailedAttemptCost(runId, "hunter-1:fail:attempt-2", 0.75)
+					assert.strictEqual(yield* a.failedAttemptSpendUsd(runId), 2)
+					// The agent then succeeded on retry, recorded its Agent event, and lost recordAgentCost.
+					yield* a.recordEvent(runId, {
+						_tag: "Agent",
+						role: "hunter",
+						agentId: "hunter-1",
+						outcome: "ok",
+						usage: { inputTokens: 100, outputTokens: 10, costUsd: 0.5 },
+					})
+					yield* a.finishRun(runId, { status: "complete" })
+					// Both failed attempts ($2.00) and reconciled success ($0.50) are in orgSpendUsd.
+					assert.strictEqual(yield* a.orgSpendUsd(0), aiCreditsUsd(2.5))
+				}),
+			),
+	)
+
+	it.effect(
+		"excludes failed-attempt rows from cancelled invocationsSpent while including their costUsd",
+		() =>
+			withStore((store) =>
+				Effect.gen(function* () {
+					const a = store.forOrg(orgA)
+					const { runId } = yield* seedRun(store, orgA, "abc")
+					yield* a.reserveOrgInvocation(runId, "hunter-1", NO_SPEND_LIMIT)
+					yield* a.recordFailedAttemptCost(runId, "hunter-1:fail:attempt-1", 1.25)
+					const cancelled = yield* a.cancelRun(runId, user)
+					assert.isTrue(Option.isSome(cancelled))
+					if (Option.isSome(cancelled)) {
+						assert.strictEqual(cancelled.value.invocationsSpent, 1)
+						assert.strictEqual(cancelled.value.costUsd, 1.25)
+					}
+					// A late failed-attempt cost recorded after cancellation folds into run.costUsd once
+					// without changing invocationsSpent, and duplicate retries with the same key are no-ops.
+					yield* a.recordFailedAttemptCost(runId, "hunter-1:fail:attempt-2", 0.75)
+					yield* a.recordFailedAttemptCost(runId, "hunter-1:fail:attempt-2", 0.75)
+					const afterLate = yield* a.getRun(runId)
+					assert.isTrue(Option.isSome(afterLate))
+					if (Option.isSome(afterLate)) {
+						assert.strictEqual(afterLate.value.invocationsSpent, 1)
+						assert.strictEqual(afterLate.value.costUsd, 2)
+					}
+					assert.strictEqual(yield* a.orgSpendUsd(0), aiCreditsUsd(2))
+				}),
+			),
+	)
+
+	it.effect(
+		"rolls existing failed-attempt spend into failed runs on error finalization without double-counting setUsage",
+		() =>
+			withStore((store) =>
+				Effect.gen(function* () {
+					const a = store.forOrg(orgA)
+					// Case 1: workflow errors before settle (setUsage never ran) — existing failed attempt is rolled in.
+					const { targetId, runId: errRunId } = yield* seedRun(store, orgA, "abc")
+					yield* a.reserveOrgInvocation(errRunId, "hunter-1", NO_SPEND_LIMIT)
+					yield* a.recordFailedAttemptCost(errRunId, "hunter-1:fail:attempt-1", 1.25)
+					yield* a.finishRun(errRunId, { status: "failed", error: "saveReports exhausted retries" })
+					const failedRow = yield* a.getRun(errRunId)
+					assert.isTrue(Option.isSome(failedRow))
+					if (Option.isSome(failedRow)) {
+						assert.strictEqual(failedRow.value.status, "failed")
+						assert.strictEqual(failedRow.value.invocationsSpent, 1)
+						assert.closeTo(failedRow.value.costUsd ?? 0, 1.25, 1e-6)
+					}
+					// Late failed-attempt insert after finishRun still folds into the finished run.
+					yield* a.recordFailedAttemptCost(errRunId, "hunter-1:fail:attempt-2", 0.5)
+					const afterLate = yield* a.getRun(errRunId)
+					assert.isTrue(Option.isSome(afterLate))
+					if (Option.isSome(afterLate)) {
+						assert.closeTo(afterLate.value.costUsd ?? 0, 1.75, 1e-6)
+					}
+
+					// Case 2: setUsage already ran during settle (including the $1.25 failed attempt), then a
+					// later failure calls finishRun(failed) — preserve setUsage without counting $1.25 twice.
+					const afterUsageRun = yield* a.startRun({ targetId, kind: "manual", sourceRef: "def" })
+					const afterUsageRunId = afterUsageRun.id
+					yield* a.reserveOrgInvocation(afterUsageRunId, "hunter-1", NO_SPEND_LIMIT)
+					yield* a.recordFailedAttemptCost(afterUsageRunId, "hunter-1:fail:attempt-1", 1.25)
+					yield* a.setUsage(afterUsageRunId, {
+						invocations: 1,
+						inputTokens: 100,
+						outputTokens: 50,
+						costUsd: 1.45,
+					})
+					yield* a.finishRun(afterUsageRunId, { status: "failed", error: "post-usage failure" })
+					const afterUsageRow = yield* a.getRun(afterUsageRunId)
+					assert.isTrue(Option.isSome(afterUsageRow))
+					if (Option.isSome(afterUsageRow)) {
+						assert.strictEqual(afterUsageRow.value.status, "failed")
+						assert.strictEqual(afterUsageRow.value.invocationsSpent, 1)
+						assert.strictEqual(afterUsageRow.value.inputTokens, 100)
+						assert.strictEqual(afterUsageRow.value.outputTokens, 50)
+						assert.closeTo(afterUsageRow.value.costUsd ?? 0, 1.45, 1e-6)
+					}
+
+					// Case 3: setUsage wrote invocations/tokens without costUsd, then finishRun(failed) runs —
+					// existing.costUsd is still null, so both priced agent events and failed-attempt spend roll in.
+					const unpricedUsageRun = yield* a.startRun({ targetId, kind: "manual", sourceRef: "ghi" })
+					yield* a.reserveOrgInvocation(unpricedUsageRun.id, "hunter-1", NO_SPEND_LIMIT)
+					yield* a.recordFailedAttemptCost(unpricedUsageRun.id, "hunter-1:fail:attempt-1", 1.25)
+					yield* a.recordEvent(unpricedUsageRun.id, {
+						_tag: "Agent",
+						role: "hunter",
+						agentId: "hunter-1",
+						outcome: "ok",
+						usage: { inputTokens: 100, outputTokens: 50, costUsd: 0.35 },
+					})
+					yield* a.setUsage(unpricedUsageRun.id, {
+						invocations: 1,
+						inputTokens: 100,
+						outputTokens: 50,
+					})
+					yield* a.finishRun(unpricedUsageRun.id, {
+						status: "failed",
+						error: "post-unpriced-usage",
+					})
+					const unpricedRow = yield* a.getRun(unpricedUsageRun.id)
+					assert.isTrue(Option.isSome(unpricedRow))
+					if (Option.isSome(unpricedRow)) {
+						assert.strictEqual(unpricedRow.value.status, "failed")
+						assert.strictEqual(unpricedRow.value.invocationsSpent, 1)
+						assert.closeTo(unpricedRow.value.costUsd ?? 0, 1.6, 1e-6)
+					}
+
+					// Case 4: priced non-failed reservation without an Agent event + an agent with both
+					// priced reservation and Agent event + an unpriced reservation with an Agent event +
+					// failed attempt — each agent counted once, none dropped.
+					const mixedRun = yield* a.startRun({ targetId, kind: "manual", sourceRef: "jkl" })
+					// hunter-1: priced reservation $0.20, missing Agent event (e.g. recordEvent failed)
+					yield* a.reserveOrgInvocation(mixedRun.id, "hunter-1", NO_SPEND_LIMIT)
+					yield* a.recordAgentCost(mixedRun.id, "hunter-1", 0.2)
+					yield* a.recordFailedAttemptCost(mixedRun.id, "hunter-1:fail:attempt-1", 1.25)
+					// hunter-2: both priced reservation ($0.40) and Agent event ($0.40) -> counted once
+					yield* a.reserveOrgInvocation(mixedRun.id, "hunter-2", NO_SPEND_LIMIT)
+					yield* a.recordAgentCost(mixedRun.id, "hunter-2", 0.4)
+					yield* a.recordEvent(mixedRun.id, {
+						_tag: "Agent",
+						role: "hunter",
+						agentId: "hunter-2",
+						outcome: "ok",
+						usage: { inputTokens: 80, outputTokens: 20, costUsd: 0.4 },
+					})
+					// hunter-3: unpriced reservation + Agent event ($0.30) -> falls back to event
+					yield* a.reserveOrgInvocation(mixedRun.id, "hunter-3", NO_SPEND_LIMIT)
+					yield* a.recordEvent(mixedRun.id, {
+						_tag: "Agent",
+						role: "hunter",
+						agentId: "hunter-3",
+						outcome: "ok",
+						usage: { inputTokens: 60, outputTokens: 15, costUsd: 0.3 },
+					})
+					yield* a.finishRun(mixedRun.id, { status: "failed", error: "event write failed" })
+					const mixedRow = yield* a.getRun(mixedRun.id)
+					assert.isTrue(Option.isSome(mixedRow))
+					if (Option.isSome(mixedRow)) {
+						assert.strictEqual(mixedRow.value.status, "failed")
+						assert.strictEqual(mixedRow.value.invocationsSpent, 3)
+						// 0.20 + 1.25 + 0.40 + 0.30 = 2.15
+						assert.closeTo(mixedRow.value.costUsd ?? 0, 2.15, 1e-6)
+					}
+				}),
+			),
+	)
+
 	it.effect("saves an org's settings over its earlier ones, and never shows them to another org", () =>
 		withStore((store) =>
 			Effect.gen(function* () {

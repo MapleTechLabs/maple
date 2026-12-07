@@ -1,6 +1,6 @@
 ---
-title: "Ruby instrumentation"
-description: "Instrument a Ruby or Rails application with OpenTelemetry and send traces, logs, and metrics to Maple."
+title: "Ruby OpenTelemetry instrumentation"
+description: "Instrument a Ruby, Rails, Sinatra, or Sidekiq app with OpenTelemetry to send traces (plus optional logs and metrics) to Maple."
 group: "Instrumentation"
 order: 14
 navLabel: "Ruby"

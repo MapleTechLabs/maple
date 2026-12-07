@@ -403,3 +403,159 @@ describe("buildAttributeFiltersFromParams", () => {
 		expect(result!.sql).toContain("http.method")
 	})
 })
+
+describe("pipe parameter validation and bounds", () => {
+	it.effect("rejects negative, zero, NaN, and non-integer limit/offset/bucket_seconds", () =>
+		Effect.gen(function* () {
+			for (const bad of [
+				{ pipe: "list_traces", extra: { limit: -1 } },
+				{ pipe: "list_traces", extra: { limit: 0 } },
+				{ pipe: "list_traces", extra: { limit: "abc" } },
+				{ pipe: "list_traces", extra: { limit: 1.5 } },
+				{ pipe: "list_logs", extra: { offset: -5 } },
+				{ pipe: "list_logs", extra: { offset: Number.NaN } },
+				{ pipe: "custom_traces_timeseries", extra: { bucket_seconds: 0 } },
+				{ pipe: "custom_traces_timeseries", extra: { bucket_seconds: -60 } },
+				{ pipe: "custom_traces_timeseries", extra: { bucket_seconds: 2.5 } },
+			]) {
+				const error = yield* Effect.flip(lowerPipeQuery(bad.pipe, { ...baseParams(), ...bad.extra })!)
+				expect(error._tag).toBe("@maple-dev/effect-orm/QueryBuilderError")
+				expect(error.code).toBe("InvalidLiteral")
+			}
+		}),
+	)
+
+	it("clamps excessive limit values", () => {
+		const sql = compilePipeQuery("list_logs", {
+			...baseParams(),
+			limit: 999_999,
+			offset: 100_000,
+		})!.sql
+		expect(sql).toContain("LIMIT 10000")
+		expect(sql).toContain("OFFSET 100000")
+	})
+
+	it.effect("rejects offset exceeding MAX_PIPE_OFFSET instead of silently clamping", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(
+				lowerPipeQuery("list_logs", {
+					...baseParams(),
+					offset: 100_001,
+				})!,
+			)
+			expect(error._tag).toBe("@maple-dev/effect-orm/QueryBuilderError")
+			expect(error.code).toBe("InvalidLiteral")
+			expect(error.message).toContain("offset")
+		}),
+	)
+
+	it.effect("rejects malformed attribute_filters and resource_attribute_filters cleanly", () =>
+		Effect.gen(function* () {
+			for (const bad of [
+				{ attribute_filters: [null] },
+				{ attribute_filters: [123] },
+				{ attribute_filters: [{ mode: "equals" }] },
+				{ attribute_filters: "not-an-array" },
+				{ resource_attribute_filters: [{ key: "k", mode: "bogus" }] },
+			]) {
+				const error = yield* Effect.flip(lowerPipeQuery("span_search", { ...baseParams(), ...bad })!)
+				expect(error._tag).toBe("@maple-dev/effect-orm/QueryBuilderError")
+				expect(error.code).toBe("InvalidLiteral")
+			}
+		}),
+	)
+
+	it("defaults omitted start_time/end_time to a bounded 24-hour window", () => {
+		const sql = compilePipeQuery("list_logs", { org_id: asOrgId("test-org") })!.sql
+		expect(sql).not.toContain("2023-01-01")
+		expect(sql).not.toContain("2099-12-31")
+	})
+
+	it.effect(
+		"rejects stale or future start_time without end_time, and accepts recent starts ending at now",
+		() =>
+			Effect.gen(function* () {
+				const nowMs = Date.now()
+				const pad = (n: number) => Str.padStart(2, "0")(String(n))
+				const fmt = (ms: number) => {
+					const d = new Date(ms)
+					return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`
+				}
+				const nowMinute = Str.slice(0, 16)(fmt(nowMs))
+
+				// Start >90 days ago with no end_time: must fail validation instead of silently truncating.
+				const oldStart = fmt(nowMs - 91 * 24 * 3_600_000)
+				const staleError = yield* Effect.flip(
+					lowerPipeQuery("list_logs", {
+						org_id: asOrgId("test-org"),
+						start_time: oldStart,
+					})!,
+				)
+				expect(staleError._tag).toBe("@maple-dev/effect-orm/QueryBuilderError")
+				expect(staleError.code).toBe("InvalidLiteral")
+				expect(staleError.message).toContain("start_time")
+
+				// Far-future start_time (>60s skew) with no end_time: must fail validation.
+				const futureStart = fmt(nowMs + 3_600_000)
+				const futureError = yield* Effect.flip(
+					lowerPipeQuery("list_logs", {
+						org_id: asOrgId("test-org"),
+						start_time: futureStart,
+					})!,
+				)
+				expect(futureError._tag).toBe("@maple-dev/effect-orm/QueryBuilderError")
+				expect(futureError.code).toBe("InvalidLiteral")
+				expect(futureError.message).toContain("start_time")
+
+				// Multi-day start within 90 days (e.g. 3 days ago) and slight forward clock skew (5s):
+				// both preserve caller's exact start_time and end at max(now, start_time).
+				const threeDaysAgo = fmt(nowMs - 3 * 24 * 3_600_000)
+				const threeDaySql = compilePipeQuery("list_logs", {
+					org_id: asOrgId("test-org"),
+					start_time: threeDaysAgo,
+				})!.sql
+				expect(threeDaySql).toContain(threeDaysAgo)
+				expect(threeDaySql).toContain(nowMinute)
+
+				const skewedStart = fmt(nowMs + 5_000)
+				const skewedSql = compilePipeQuery("list_logs", {
+					org_id: asOrgId("test-org"),
+					start_time: skewedStart,
+				})!.sql
+				expect(skewedSql).toContain(skewedStart)
+			}),
+	)
+
+	it.effect("rejects unparseable start_time or end_time across both-defined and end-only windows", () =>
+		Effect.gen(function* () {
+			const badBoth = yield* Effect.flip(
+				lowerPipeQuery("list_logs", {
+					org_id: asOrgId("test-org"),
+					start_time: "not-a-timestamp",
+					end_time: "2024-01-02 00:00:00",
+				})!,
+			)
+			expect(badBoth.code).toBe("InvalidLiteral")
+			expect(badBoth.message).toContain("start_time")
+
+			const badEndBoth = yield* Effect.flip(
+				lowerPipeQuery("list_logs", {
+					org_id: asOrgId("test-org"),
+					start_time: "2024-01-01 00:00:00",
+					end_time: "xyz",
+				})!,
+			)
+			expect(badEndBoth.code).toBe("InvalidLiteral")
+			expect(badEndBoth.message).toContain("end_time")
+
+			const badEndOnly = yield* Effect.flip(
+				lowerPipeQuery("list_logs", {
+					org_id: asOrgId("test-org"),
+					end_time: "xyz",
+				})!,
+			)
+			expect(badEndOnly.code).toBe("InvalidLiteral")
+			expect(badEndOnly.message).toContain("end_time")
+		}),
+	)
+})

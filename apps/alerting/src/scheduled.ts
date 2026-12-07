@@ -70,6 +70,7 @@ import { withPgConnectionScope } from "@maple/backend/platform/pg-connection-sco
 import {
 	EmailSender,
 	type EmailSenderClient,
+	type MapleDbConnection,
 	type ObjectStore,
 	SourceMapReadBucket,
 } from "@maple/backend/platform/bindings"
@@ -127,93 +128,205 @@ const stackSymbolicatorIfBound = (symbolicator: Option.Option<StackSymbolicatorA
 		onSome: (api) => Layer.succeed(StackSymbolicator, api),
 	})
 
-/** The secrets the ticks' services read. Unbound here, a secret reads as absent (`resources/env.ts`). */
-const TickSecretsLive = Layer.mergeAll(
-	ApnsPrivateKey.layer,
-	CloudflareOAuthClientSecret.layer,
-	GcpServiceAccountKey.layer,
+const GithubAppSecretsLive = Layer.mergeAll(
 	GithubAppClientSecret.layer,
 	GithubAppPrivateKey.layer,
 	GithubAppWebhookSecret.layer,
-	LinearOAuthClientSecret.layer,
-	PlanetScaleOAuthClientSecret.layer,
-	ProductEventsIngestKey.layer,
-	SearchConsoleClientSecret.layer,
-	StatusDomainsApiToken.layer,
-	SupabaseOAuthClientSecret.layer,
 )
 
-/**
- * The tick graph for one fire. Deliberately without a tracer or logger of its
- * own: those come from the SDK the Worker bridge builds into each fire's
- * scope (`WorkerTelemetry` on the shell's init), and a layer here that
- * provided either would shadow them — `worker-telemetry.test.ts` pins that
- * a tick's spans still reach the export.
- */
-export const layerTick = (
+const ProductEventsLive = ProductEventsService.layerFor("maple-alerting").pipe(
+	Layer.provide(ProductEventsIngestKey.layer),
+)
+
+const laneLayerFactories = (
 	env: AlertingWorkerEnv,
 	email: Option.Option<EmailSenderClient> = Option.none(),
 	chatSessions?: ChatSessionNamespace,
 	statusPages: Option.Option<StatusPageBindings> = Option.none(),
 	symbolicator: Option.Option<StackSymbolicatorApi> = Option.none(),
-) =>
-	Layer.mergeAll(
-		// One AlertsService for the rule tick and the flow runner's actions.
-		AlertFlowRunner.layer.pipe(Layer.provideMerge(AlertsService.layer)),
-		AlertMaintenanceWindowsService.layer,
-		AnomalyDetectionService.layer,
-		AnomalyAlertSource.layer,
-		CloudflareAnalyticsService.layer,
-		GcpMetricsService.layer,
-		PlanetScaleService.layer,
-		PlanetScaleMetricsService.layer,
-		RailwayMetricsService.layer,
-		VercelIntegrationService.layer,
-		SearchConsoleImportService.layer,
-		AwsConnectionService.layer,
-		CostSyncService.layer,
-		AwsSecurityFindingsService.layer,
-		GcpSecurityFindingsService.layer,
-		FleetAuditService.layer,
-		FleetFindingsService.layer,
-		SecretResealService.layer,
-		SupabaseConnectionService.layer,
-		SupabaseLogsService.layer,
-		SupabaseInsightsService.layer,
-		DigestService.layer,
-		WebAnalyticsDigestService.layer,
-		FirstDataSweepService.layer,
-		SecurityFindingOverdueService.layer,
-		SessionCheckScoresService.layer.pipe(Layer.provide(OrganizationFeatureFlagsService.layer)),
-		ErrorsService.layer.pipe(Layer.provide(stackSymbolicatorIfBound(symbolicator))),
-		FixVerificationTickService.layer,
-		EscalationService.layer,
-		ServiceMapRollupService.layer,
-		PrReviewPostMergeService.layer,
-		// Read by `maybeEnqueueTriage` when present; its absence means every
-		// incident opened here is investigated unclassified.
-		IncidentClassifier.layer,
-		statusPagesLayerIfBound(statusPages),
-	).pipe(
-		Layer.provide(ProductEventsService.layerFor("maple-alerting")),
-		Layer.provide(
-			Layer.mergeAll(
-				Env.layer,
-				TickSecretsLive,
-				DatabasePgLive,
-				EdgeCacheServiceLive,
-				FetchHttpClient.layer,
-			),
-		),
+) => {
+	const dbConnection = layerMapleDbConnection(env)
+	const base = Layer.mergeAll(Env.layer, DatabasePgLive, EdgeCacheServiceLive, FetchHttpClient.layer).pipe(
 		Layer.provideMerge(
 			Layer.mergeAll(
-				layerMapleDbConnection(env),
+				dbConnection,
 				envPorts(env),
 				chatSessionsLayerIfBound(chatSessions, env),
 				Layer.succeed(EmailSender, email),
 			),
 		),
 	)
+	return {
+		alert: () =>
+			Layer.mergeAll(AlertsService.layer, IncidentClassifier.layer).pipe(
+				Layer.provide(Layer.mergeAll(ApnsPrivateKey.layer, LinearOAuthClientSecret.layer)),
+				Layer.provide(base),
+				Layer.provideMerge(dbConnection),
+			),
+		alert_long_query: () =>
+			Layer.mergeAll(AlertsService.layer, IncidentClassifier.layer).pipe(
+				Layer.provide(Layer.mergeAll(ApnsPrivateKey.layer, LinearOAuthClientSecret.layer)),
+				Layer.provide(base),
+				Layer.provideMerge(dbConnection),
+			),
+		error: () =>
+			Layer.mergeAll(
+				ErrorsService.layer.pipe(Layer.provide(stackSymbolicatorIfBound(symbolicator))),
+				FixVerificationTickService.layer,
+				IncidentClassifier.layer,
+			).pipe(
+				Layer.provide(Layer.mergeAll(LinearOAuthClientSecret.layer, GithubAppSecretsLive)),
+				Layer.provide(base),
+				Layer.provideMerge(dbConnection),
+			),
+		escalation: () =>
+			Layer.mergeAll(
+				EscalationService.layer,
+				// One AlertsService for the flow runner's actions.
+				AlertFlowRunner.layer.pipe(Layer.provideMerge(AlertsService.layer)),
+				// Read by `maybeEnqueueTriage` when present.
+				IncidentClassifier.layer,
+				statusPagesLayerIfBound(statusPages),
+			).pipe(
+				Layer.provide(
+					Layer.mergeAll(
+						ApnsPrivateKey.layer,
+						LinearOAuthClientSecret.layer,
+						StatusDomainsApiToken.layer,
+					),
+				),
+				Layer.provide(base),
+				Layer.provideMerge(dbConnection),
+			),
+		anomaly: () =>
+			Layer.mergeAll(
+				AnomalyDetectionService.layer,
+				AnomalyAlertSource.layer,
+				IncidentClassifier.layer,
+			).pipe(Layer.provide(base), Layer.provideMerge(dbConnection)),
+		cloudflare_analytics: () =>
+			CloudflareAnalyticsService.layer.pipe(
+				Layer.provide(CloudflareOAuthClientSecret.layer),
+				Layer.provide(base),
+				Layer.provideMerge(dbConnection),
+			),
+		gcp_metrics: () =>
+			GcpMetricsService.layer.pipe(
+				Layer.provide(GcpServiceAccountKey.layer),
+				Layer.provide(base),
+				Layer.provideMerge(dbConnection),
+			),
+		planetscale: () =>
+			Layer.mergeAll(PlanetScaleService.layer, PlanetScaleMetricsService.layer).pipe(
+				Layer.provide(PlanetScaleOAuthClientSecret.layer),
+				Layer.provide(base),
+				Layer.provideMerge(dbConnection),
+			),
+		railway_metrics: () =>
+			RailwayMetricsService.layer.pipe(Layer.provide(base), Layer.provideMerge(dbConnection)),
+		pr_review_post_merge: () =>
+			PrReviewPostMergeService.layer.pipe(
+				Layer.provide(GithubAppSecretsLive),
+				Layer.provide(base),
+				Layer.provideMerge(dbConnection),
+			),
+		digest: () =>
+			Layer.mergeAll(DigestService.layer, WebAnalyticsDigestService.layer).pipe(
+				Layer.provide(base),
+				Layer.provideMerge(dbConnection),
+			),
+		service_map_rollup: () =>
+			ServiceMapRollupService.layer.pipe(Layer.provide(base), Layer.provideMerge(dbConnection)),
+		aws_connections: () =>
+			AwsConnectionService.layer.pipe(Layer.provide(base), Layer.provideMerge(dbConnection)),
+		secret_reseal: () =>
+			SecretResealService.layer.pipe(Layer.provide(base), Layer.provideMerge(dbConnection)),
+		supabase_discovery: () =>
+			SupabaseConnectionService.layer.pipe(
+				Layer.provide(SupabaseOAuthClientSecret.layer),
+				Layer.provide(base),
+				Layer.provideMerge(dbConnection),
+			),
+		supabase_logs: () =>
+			SupabaseLogsService.layer.pipe(
+				Layer.provide(SupabaseOAuthClientSecret.layer),
+				Layer.provide(base),
+				Layer.provideMerge(dbConnection),
+			),
+		supabase_insights: () =>
+			SupabaseInsightsService.layer.pipe(
+				Layer.provide(SupabaseOAuthClientSecret.layer),
+				Layer.provide(base),
+				Layer.provideMerge(dbConnection),
+			),
+		maintenance_windows: () =>
+			AlertMaintenanceWindowsService.layer.pipe(Layer.provide(base), Layer.provideMerge(dbConnection)),
+		search_console: () =>
+			SearchConsoleImportService.layer.pipe(
+				Layer.provide(SearchConsoleClientSecret.layer),
+				Layer.provide(base),
+				Layer.provideMerge(dbConnection),
+			),
+		session_checks: () =>
+			SessionCheckScoresService.layer.pipe(
+				Layer.provide(OrganizationFeatureFlagsService.layer),
+				Layer.provide(base),
+				Layer.provideMerge(dbConnection),
+			),
+		first_data: () =>
+			Layer.mergeAll(FirstDataSweepService.layer, SecurityFindingOverdueService.layer).pipe(
+				Layer.provide(Layer.mergeAll(ProductEventsLive, LinearOAuthClientSecret.layer)),
+				Layer.provide(base),
+				Layer.provideMerge(dbConnection),
+			),
+		cost_sync: () =>
+			CostSyncService.layer.pipe(
+				Layer.provide(
+					Layer.mergeAll(
+						GcpServiceAccountKey.layer,
+						GithubAppSecretsLive,
+						PlanetScaleOAuthClientSecret.layer,
+					),
+				),
+				Layer.provide(base),
+				Layer.provideMerge(dbConnection),
+			),
+		aws_security: () =>
+			AwsSecurityFindingsService.layer.pipe(Layer.provide(base), Layer.provideMerge(dbConnection)),
+		gcp_security: () =>
+			GcpSecurityFindingsService.layer.pipe(
+				Layer.provide(GcpServiceAccountKey.layer),
+				Layer.provide(base),
+				Layer.provideMerge(dbConnection),
+			),
+		fleet: () => FleetAuditService.layer.pipe(Layer.provide(base), Layer.provideMerge(dbConnection)),
+		fleet_findings: () =>
+			FleetFindingsService.layer.pipe(Layer.provide(base), Layer.provideMerge(dbConnection)),
+		vercel: () =>
+			VercelIntegrationService.layer.pipe(Layer.provide(base), Layer.provideMerge(dbConnection)),
+	}
+}
+
+type LaneLayerFactories = ReturnType<typeof laneLayerFactories>
+
+/**
+ * The tick graph for one placed lane. Deliberately without a tracer or logger of its
+ * own: those come from the SDK the Worker bridge builds into each fire's
+ * scope (`WorkerTelemetry` on the shell's init), and a layer here that
+ * provided either would shadow them — `worker-telemetry.test.ts` pins that
+ * a tick's spans still reach the export.
+ */
+export const layerTick = <L extends TickLane>(
+	lane: L,
+	env: AlertingWorkerEnv,
+	email: Option.Option<EmailSenderClient> = Option.none(),
+	chatSessions?: ChatSessionNamespace,
+	statusPages: Option.Option<StatusPageBindings> = Option.none(),
+	symbolicator: Option.Option<StackSymbolicatorApi> = Option.none(),
+): ReturnType<LaneLayerFactories[L]> =>
+	laneLayerFactories(env, email, chatSessions, statusPages, symbolicator)[lane]() as ReturnType<
+		LaneLayerFactories[L]
+	>
 
 /**
  * Standard tick failure isolation. A broken tick must not fail the whole scheduled
@@ -810,9 +923,6 @@ const scheduledTicks = {
 }
 
 export type ScheduledTickName = keyof typeof scheduledTicks
-type ScheduledServices = {
-	readonly [Name in ScheduledTickName]: Effect.Services<(typeof scheduledTicks)[Name]>
-}[ScheduledTickName]
 
 export type ScheduledTickPrograms<R = never> = {
 	readonly [Name in ScheduledTickName]: Effect.Effect<void, never, R>
@@ -865,8 +975,35 @@ const LANE_TICKS = {
 } as const satisfies Record<TickLane, ReadonlyArray<ScheduledTickName>>
 
 /** The program a lane runs: its ticks one after another. */
-const laneProgram = <R>(lane: TickLane, ticks: ScheduledTickPrograms<R>): Effect.Effect<void, never, R> =>
-	Effect.forEach(LANE_TICKS[lane], (name) => ticks[name], { discard: true })
+const laneProgram =
+	<L extends TickLane>(lane: L) =>
+	<R>(ticks: {
+		readonly [K in (typeof LANE_TICKS)[L][number]]: Effect.Effect<void, never, R>
+	}): Effect.Effect<void, never, R> =>
+		Effect.forEach(LANE_TICKS[lane], (name: (typeof LANE_TICKS)[L][number]) => ticks[name], {
+			discard: true,
+		})
+
+/** Bound a lane's effect by its cron deadline, logging and completing if it overruns. */
+const withLaneDeadline = <R>(
+	cron: string,
+	lane: TickLane,
+	deadline: `${number} ${"seconds" | "minutes"}`,
+	effect: Effect.Effect<void, never, R>,
+): Effect.Effect<void, never, R> =>
+	effect.pipe(
+		Effect.timeoutOrElse({
+			duration: deadline,
+			orElse: () =>
+				Effect.logError("Alerting lane exceeded its deadline and was interrupted").pipe(
+					Effect.annotateLogs({
+						"maple.alerting.cron": cron,
+						"maple.alerting.lane": lane,
+						"maple.alerting.deadline": deadline,
+					}),
+				),
+		}),
+	)
 
 /**
  * One lane of `cron`, bounded by the cron's deadline. Kept apart from the
@@ -885,26 +1022,95 @@ export const selectLaneProgram = <R>(
 			Effect.annotateLogs({ cron, lane }),
 		)
 	}
-	return laneProgram(lane, ticks).pipe(
-		Effect.timeoutOrElse({
-			duration: schedule.deadline,
-			orElse: () =>
-				Effect.logError("Alerting lane exceeded its deadline and was interrupted").pipe(
-					Effect.annotateLogs({
-						"maple.alerting.cron": cron,
-						"maple.alerting.lane": lane,
-						"maple.alerting.deadline": schedule.deadline,
-					}),
-				),
-		}),
-	)
+	return withLaneDeadline(cron, lane, schedule.deadline, laneProgram(lane)(ticks))
+}
+
+/** Run the exact ticks for `lane` with ONLY `lane`'s services and secret layers. */
+const runLane = (
+	cron: string,
+	lane: TickLane,
+	deadline: `${number} ${"seconds" | "minutes"}`,
+	env: AlertingWorkerEnv,
+	email: Option.Option<EmailSenderClient>,
+	chatSessions: ChatSessionNamespace,
+	statusPages: Option.Option<StatusPageBindings>,
+	symbolicator: Option.Option<StackSymbolicatorApi>,
+) => {
+	const runWith = <L extends TickLane, R, E>(
+		l: L,
+		layer: Layer.Layer<R | MapleDbConnection, E>,
+		ticks: { readonly [K in (typeof LANE_TICKS)[L][number]]: Effect.Effect<void, never, NoInfer<R>> },
+	) =>
+		withPgConnectionScope(withLaneDeadline(cron, l, deadline, laneProgram(l)(ticks))).pipe(
+			// One lane is one application run: the layer is built here and released
+			// with it, as the async entry's ManagedRuntime was.
+			// oxlint-disable-next-line effecttsgo/strict-effect-provide
+			Effect.provide(layer),
+		)
+	const layers = laneLayerFactories(env, email, chatSessions, statusPages, symbolicator)
+	switch (lane) {
+		case "alert":
+			return runWith(lane, layers.alert(), scheduledTicks)
+		case "alert_long_query":
+			return runWith(lane, layers.alert_long_query(), scheduledTicks)
+		case "error":
+			return runWith(lane, layers.error(), scheduledTicks)
+		case "escalation":
+			return runWith(lane, layers.escalation(), scheduledTicks)
+		case "anomaly":
+			return runWith(lane, layers.anomaly(), scheduledTicks)
+		case "cloudflare_analytics":
+			return runWith(lane, layers.cloudflare_analytics(), scheduledTicks)
+		case "gcp_metrics":
+			return runWith(lane, layers.gcp_metrics(), scheduledTicks)
+		case "planetscale":
+			return runWith(lane, layers.planetscale(), scheduledTicks)
+		case "railway_metrics":
+			return runWith(lane, layers.railway_metrics(), scheduledTicks)
+		case "pr_review_post_merge":
+			return runWith(lane, layers.pr_review_post_merge(), scheduledTicks)
+		case "digest":
+			return runWith(lane, layers.digest(), scheduledTicks)
+		case "service_map_rollup":
+			return runWith(lane, layers.service_map_rollup(), scheduledTicks)
+		case "aws_connections":
+			return runWith(lane, layers.aws_connections(), scheduledTicks)
+		case "secret_reseal":
+			return runWith(lane, layers.secret_reseal(), scheduledTicks)
+		case "supabase_discovery":
+			return runWith(lane, layers.supabase_discovery(), scheduledTicks)
+		case "supabase_logs":
+			return runWith(lane, layers.supabase_logs(), scheduledTicks)
+		case "supabase_insights":
+			return runWith(lane, layers.supabase_insights(), scheduledTicks)
+		case "maintenance_windows":
+			return runWith(lane, layers.maintenance_windows(), scheduledTicks)
+		case "search_console":
+			return runWith(lane, layers.search_console(), scheduledTicks)
+		case "session_checks":
+			return runWith(lane, layers.session_checks(), scheduledTicks)
+		case "first_data":
+			return runWith(lane, layers.first_data(), scheduledTicks)
+		case "cost_sync":
+			return runWith(lane, layers.cost_sync(), scheduledTicks)
+		case "aws_security":
+			return runWith(lane, layers.aws_security(), scheduledTicks)
+		case "gcp_security":
+			return runWith(lane, layers.gcp_security(), scheduledTicks)
+		case "fleet":
+			return runWith(lane, layers.fleet(), scheduledTicks)
+		case "fleet_findings":
+			return runWith(lane, layers.fleet_findings(), scheduledTicks)
+		case "vercel":
+			return runWith(lane, layers.vercel(), scheduledTicks)
+	}
 }
 
 /**
  * One lane of a cron fire, over the layer graph built from this invocation's
  * env and released when the lane completes. Each lane has its own Postgres
- * pool: lanes used to share one per fire, so one stalled statement held every
- * tick in it (alert, error and escalation together) for as long as it hung.
+ * pool and builds only the services and secrets its own ticks require, so one
+ * stalled statement or broken integration poller cannot affect unrelated lanes.
  * The deadline sits inside the scope, so an interrupted lane's pool is closed.
  */
 export const runScheduled = (
@@ -915,10 +1121,12 @@ export const runScheduled = (
 	chatSessions: ChatSessionNamespace,
 	statusPages: Option.Option<StatusPageBindings>,
 	symbolicator: Option.Option<StackSymbolicatorApi> = Option.none(),
-) =>
-	withPgConnectionScope(selectLaneProgram<ScheduledServices>(cron, lane, scheduledTicks)).pipe(
-		// One lane is one application run: the layer is built here and released
-		// with it, as the async entry's ManagedRuntime was.
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide
-		Effect.provide(layerTick(env, email, chatSessions, statusPages, symbolicator)),
-	)
+) => {
+	const schedule = scheduleFor(cron)
+	if (schedule === undefined || !isLaneOf(cron, lane)) {
+		return Effect.logWarning("Skipping unknown alerting cron lane").pipe(
+			Effect.annotateLogs({ cron, lane }),
+		)
+	}
+	return runLane(cron, lane, schedule.deadline, env, email, chatSessions, statusPages, symbolicator)
+}

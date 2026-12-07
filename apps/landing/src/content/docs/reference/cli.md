@@ -1,37 +1,40 @@
 ---
-title: "CLI reference"
-description: "Every maple command, argument and flag, plus the local server's endpoints, environment variables and a troubleshooting guide."
+title: "Maple CLI reference"
+description: "Reference for every maple CLI command: start a local server, query traces, logs, metrics, and SQL, inspect errors, manage archives, and upload source maps."
 group: "Reference"
 order: 6
+navLabel: "CLI"
 ---
 
-The `maple` binary is one CLI with two backends: the local server it starts itself (`maple start`) and a hosted Maple workspace (`maple auth login`). Every query command runs against whichever backend is [resolved](#auth-and-configuration) for that invocation. Output is JSON by default, clean enough to pipe into `jq` or an agent.
+The `maple` binary is one CLI with two backends: the local server it starts itself (`maple start`) and a Maple Cloud workspace (`maple auth login`). Every query command runs against whichever backend is [resolved](#auth-and-configuration) for that invocation. Output is JSON by default, clean enough to pipe into `jq` or an agent.
 
-If you are new to the CLI, start with the [Maple Local](/docs/local-mode) walkthrough, or [use the CLI with hosted Maple](#using-the-cli-with-hosted-maple). This page lists every command.
+If you are new to the CLI, start with the [Maple Local](/docs/local-mode) walkthrough, or [use the CLI with Maple Cloud](#using-the-cli-with-hosted-maple).
+
+**Jump to:** [Command index](#command-index) · [Global flags](#global-flags) · [Hosted Maple](#using-the-cli-with-hosted-maple) · [Auth & config](#auth-and-configuration) · [Server endpoints](#server-endpoints) · [Environment variables](#environment-variables) · [Troubleshooting](#troubleshooting)
 
 ## Command index
 
-| Command                                                                                                                                                           | What it does                                                 |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| [`maple start`](#maple-start) · [`stop`](#maple-stop) · [`reset`](#maple-reset)                                                                                   | Run the local server, stop it, or clear its live data        |
-| [`maple checkpoint`](#maple-checkpoint) · [`restore`](#maple-restore)                                                                                             | Take a restore point of the local store, or roll back to one |
-| [`maple archive …`](#maple-archive)                                                                                                                               | Export sealed days to Parquet and manage those archives      |
-| [`maple delete`](#maple-delete)                                                                                                                                   | Delete one service's or namespace's local telemetry          |
-| [`maple schema …`](#maple-schema)                                                                                                                                 | Inspect and migrate the local store's schema                 |
-| [`maple update`](#maple-update) · [`changelog`](#maple-changelog)                                                                                                 | Upgrade a script-installed binary, read the release notes    |
-| [`maple services`](#maple-services) · [`diagnose`](#maple-diagnose-service-name) · [`service-map`](#maple-service-map) · [`top-ops`](#maple-top-ops-service-name) | Services, their health, dependencies and hottest operations  |
-| [`maple traces`](#maple-traces) · [`trace`](#maple-trace-trace-id) · [`slow-traces`](#maple-slow-traces)                                                          | Search spans, inspect one trace, find the slowest            |
-| [`maple errors`](#maple-errors) · [`error`](#maple-error-fingerprint-hash)                                                                                        | Error groups by fingerprint, and one group in detail         |
-| [`maple sourcemaps inject`](#maple-sourcemaps-inject-dir) · [`upload`](#maple-sourcemaps-upload-dir)                                                              | Add debug ids to a build, upload its source maps             |
-| [`maple logs`](#maple-logs) · [`log-patterns`](#maple-log-patterns) · [`log-diff`](#maple-log-diff)                                                               | Search logs, or cluster them into templates                  |
-| [`maple attributes keys`](#maple-attributes-keys) · [`values`](#maple-attributes-values-key)                                                                      | Discover attribute keys and their values                     |
-| [`maple metrics`](#maple-metrics) · [`metrics show`](#maple-metrics-show-metric-name) · [`metrics exemplars`](#maple-metrics-exemplars-metric-name) · [`query`](#maple-query-sql) | List metrics, read one over time, find the traces behind its peaks, run read-only SQL |
-| [`maple promql`](#maple-promql-query) · [`promql metrics`](#maple-promql-metrics-filter)                                                                          | Run PromQL over metrics, list the names it can select        |
-| [`maple users`](#maple-users) · [`user`](#maple-user-user-id) · [`events`](#maple-events)                                                                         | Your apps' end users and product events (remote mode)        |
-| [`maple timeseries`](#maple-timeseries) · [`breakdown`](#maple-breakdown) · [`compare`](#maple-compare)                                                           | Bucketed metrics, top-N breakdowns, two windows side by side |
-| [`maple auth …`](#maple-auth-login) · [`whoami`](#maple-whoami) · [`use`](#maple-use-localremoteauto)                                                             | Sign in to a workspace, see the resolved backend, pin one    |
-| [`maple onboarding …`](#maple-onboarding)                                                                                                                         | Report a coding agent's Maple setup to the onboarding run    |
-| [`maple api <method> <path>`](#maple-api-method-path) · [`get`](#maple-api-method-path) · [`post`](#maple-api-method-path) · [`put`](#maple-api-method-path) · [`patch`](#maple-api-method-path) | Send any request to the Maple API as the signed-in user      |
+| Command                                                                                                                                                                                          | What it does                                                                          |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| [`maple start`](#maple-start) · [`stop`](#maple-stop) · [`reset`](#maple-reset)                                                                                                                  | Run the local server, stop it, or clear its live data                                 |
+| [`maple checkpoint`](#maple-checkpoint) · [`restore`](#maple-restore)                                                                                                                            | Take a restore point of the local store, or roll back to one                          |
+| [`maple archive …`](#maple-archive)                                                                                                                                                              | Export sealed days to Parquet and manage those archives                               |
+| [`maple delete`](#maple-delete)                                                                                                                                                                  | Delete one service's or namespace's local telemetry                                   |
+| [`maple schema …`](#maple-schema)                                                                                                                                                                | Inspect and migrate the local store's schema                                          |
+| [`maple update`](#maple-update) · [`changelog`](#maple-changelog)                                                                                                                                | Upgrade a script-installed binary, read the release notes                             |
+| [`maple services`](#maple-services) · [`diagnose`](#maple-diagnose-service-name) · [`service-map`](#maple-service-map) · [`top-ops`](#maple-top-ops-service-name)                                | Services, their health, dependencies and hottest operations                           |
+| [`maple traces`](#maple-traces) · [`trace`](#maple-trace-trace-id) · [`slow-traces`](#maple-slow-traces)                                                                                         | Search spans, inspect one trace, find the slowest                                     |
+| [`maple errors`](#maple-errors) · [`error`](#maple-error-fingerprint-hash)                                                                                                                       | Error groups by fingerprint, and one group in detail                                  |
+| [`maple sourcemaps inject`](#maple-sourcemaps-inject-dir) · [`upload`](#maple-sourcemaps-upload-dir)                                                                                             | Add debug ids to a build, upload its source maps                                      |
+| [`maple logs`](#maple-logs) · [`log-patterns`](#maple-log-patterns) · [`log-diff`](#maple-log-diff)                                                                                              | Search logs, or cluster them into templates                                           |
+| [`maple attributes keys`](#maple-attributes-keys) · [`values`](#maple-attributes-values-key)                                                                                                     | Discover attribute keys and their values                                              |
+| [`maple metrics`](#maple-metrics) · [`metrics show`](#maple-metrics-show-metric-name) · [`metrics exemplars`](#maple-metrics-exemplars-metric-name) · [`query`](#maple-query-sql)                | List metrics, read one over time, find the traces behind its peaks, run read-only SQL |
+| [`maple promql`](#maple-promql-query) · [`promql metrics`](#maple-promql-metrics-filter)                                                                                                         | Run PromQL over metrics, list the names it can select                                 |
+| [`maple users`](#maple-users) · [`user`](#maple-user-user-id) · [`events`](#maple-events)                                                                                                        | Your apps' end users and product events (remote mode)                                 |
+| [`maple timeseries`](#maple-timeseries) · [`breakdown`](#maple-breakdown) · [`compare`](#maple-compare)                                                                                          | Bucketed metrics, top-N breakdowns, two windows side by side                          |
+| [`maple auth …`](#maple-auth-login) · [`whoami`](#maple-whoami) · [`use`](#maple-use-localremoteauto)                                                                                            | Sign in to a workspace, see the resolved backend, pin one                             |
+| [`maple onboarding …`](#maple-onboarding)                                                                                                                                                        | Report a coding agent's Maple setup to the onboarding run                             |
+| [`maple api <method> <path>`](#maple-api-method-path) · [`get`](#maple-api-method-path) · [`post`](#maple-api-method-path) · [`put`](#maple-api-method-path) · [`patch`](#maple-api-method-path) | Send any request to the Maple API as the signed-in user                               |
 
 ## Global flags
 
@@ -76,7 +79,7 @@ Start the local ingest and query server.
 | `--checkpoint-interval <dur>`                | `30m`           | How often to refresh the restore point while running (`45s`, `2h`, or `off`)                                                                                                                                           |
 | `--on-dirty-store <policy>`                  | `fail`          | What to do when the store was not cleanly closed: `fail`, `wipe` or `restore-checkpoint`                                                                                                                               |
 | `--chdb-config-file <path>`                  |                 | Your own ClickHouse config for the embedded engine, instead of the generated one. Must keep backups enabled for checkpoints to work                                                                                    |
-| `--minimum-raw-telemetry-retention-days <n>` |                 | Persist a retention floor for the raw tables (at least 90 days). Survives reset and restore                                                                                                                            |
+| `--minimum-raw-telemetry-retention-days <n>` |                 | Persist a retention floor for the raw tables (90 to 3,650 days). Survives reset and restore                                                                                                                            |
 | `--in-memory`                                | `false`         | Keep telemetry for this run only, in a throwaway store deleted on exit, with no checkpoints. Cannot be combined with `-d`, `--data-dir`, `--reset`, `--checkpoint-interval`, `--on-dirty-store` or the retention floor |
 | `--projector-module <path>`                  |                 | Load a trusted local projector `.mjs` module. Repeatable. The module runs with Maple's permissions                                                                                                                     |
 
@@ -313,7 +316,7 @@ Cluster logs into templates to surface the noisiest patterns. Flags: `--since` /
 
 ### `maple log-diff`
 
-What changed in the logs between two windows: templates that are new, gone, or whose share of the logs at least doubled or halved. A rise in traffic alone flags nothing. Give the windows as `maple compare` does: `--around <time>` (30 minutes on each side) or all four of `--previous-start`, `--previous-end`, `--current-start`, `--current-end`. Also `--service`, `--env`, `--severity`, `--search`/`-q`, `--limit`.
+What changed in the logs between two windows: templates that are new, gone, or whose share of the logs at least doubled or halved. A rise in traffic alone flags nothing. Give the windows as [`maple compare`](#maple-compare) does: `--around <time>` (30 minutes on each side) or all four of `--previous-start`, `--previous-end`, `--current-start`, `--current-end`. Also `--service`, `--env`, `--severity`, `--search`/`-q`, `--limit`.
 
 ```bash
 maple log-diff --around "2026-09-25 22:00:00" --service checkout
@@ -636,7 +639,7 @@ maple api delete /v2/dashboards/dash_…
 **Ingest key** and **Access token** apply only when `MAPLE_LOCAL_INGEST_KEY` and `MAPLE_LOCAL_ACCESS_TOKEN` are set (each at least 16 characters; `openssl rand -hex 32` makes a good one). Unset, those routes check nothing, and on a non-loopback bind anyone who can reach the port can read all local telemetry through `/local/query` and write to it through OTLP. `maple start` warns when that is the case.
 
 - The ingest key goes in `Authorization: Bearer <key>` or `x-maple-ingest-key`, the same headers Maple's hosted ingest accepts, so an exporter configured for Maple only needs its endpoint changed. It never grants a read.
-- The access token signs browsers in through `/login` (a 30-day, HttpOnly session cookie; rotating the token signs everyone out) and is accepted as `Authorization: Bearer <token>` by scripts. CLI commands send it when `MAPLE_LOCAL_ACCESS_TOKEN` is set in their environment. Ten failed sign-ins within a minute lock the sign-in form for everyone until the minute passes; Bearer requests and existing sessions are unaffected.
+- The access token signs browsers in through `/login` (a 30-day, HttpOnly session cookie; rotating the token signs everyone out) and is accepted as `Authorization: Bearer <token>` by scripts. CLI commands send it when `MAPLE_LOCAL_ACCESS_TOKEN` is set in their environment. Ten failed attempts within a minute from one IP (including wrong Bearer tokens) return `429` until the minute passes, with a 100-attempt server-wide ceiling; existing sessions are unaffected.
 - With an access token set, the dashboard works on whatever hostname reaches it (a platform URL, a reverse proxy), without `--advertise-host`.
 
 The maintenance token is sent in `x-maple-maintenance-token` and the event consumer token in `x-maple-event-consumer-token`. `maple start` creates them on first run as `<data-dir>.maintenance-token` and `<data-dir>.event-consumer-token` (mode `0600`). Anyone who can read those files can call the token routes, including `/local/retention/retire`, which deletes data. The event routes are described in the [local event consumers design doc](https://github.com/MapleTechLabs/maple/blob/main/docs/local-event-consumers.md).

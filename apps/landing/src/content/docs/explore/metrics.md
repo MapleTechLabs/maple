@@ -1,8 +1,9 @@
 ---
-title: "Metrics"
+title: "Explore and chart OpenTelemetry metrics"
 description: "Browse every OpenTelemetry metric Maple has received, then chart one with an aggregation, a filter, and a breakdown by attribute."
 group: "Explore"
 order: 3
+navLabel: "Metrics"
 ---
 
 The **Metrics** page lists every metric Maple received in the selected time range, with its type, emitting service and data point count. Open a metric to chart it: choose an aggregation, filter by attribute, break it down by a dimension, and add the chart to a dashboard or turn it into an alert.
@@ -63,7 +64,7 @@ On a histogram or gauge, the line chart also draws a dot for the highest exempla
 
 A histogram or exponential histogram has a **Line** and **Distribution** toggle above the chart. **Distribution** replaces the line with a heatmap of the histogram's buckets:
 
-- Time runs across, and value buckets run up, labelled by their upper bound (for example `≤ 250ms`).
+- Time runs across, and value buckets run up, labeled by their upper bound (for example `≤ 250ms`).
 - Each cell's color is how many observations fell in that bucket in that time slot, on a log scale, so a few outliers stay visible next to the bulk of the traffic.
 
 Click a cell to list the exemplars recorded in it in the **Exemplars** panel. Click **Show all**, or the cell again, to go back to every exemplar.

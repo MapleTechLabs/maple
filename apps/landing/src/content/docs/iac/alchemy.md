@@ -1,6 +1,6 @@
 ---
-title: "Alchemy"
-description: "Send a Cloudflare Worker's traces, logs and metrics to Maple from your alchemy.run.ts, then declare alerts and dashboards next to the infrastructure they watch."
+title: "Maple Alchemy provider (IaC)"
+description: "Add zero-boilerplate tracing, logs, and metrics to Cloudflare Workers in alchemy.run.ts, and manage Maple alerts, dashboards, and keys as code."
 group: "Infrastructure as Code"
 order: 1
 icon: "alchemy"
@@ -211,16 +211,16 @@ export default Alchemy.Stack(
 
 Change a threshold and redeploy, and the rule is updated in place. Remove the rule from the stack and the next deploy deletes it.
 
-| Resource                                                                      | What it manages                                                                                   |
-| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| [`Maple.Dashboard`](/docs/iac/alchemy-resources#mapledashboard)               | Dashboards, their widgets, sections and variables                                                 |
-| [`Maple.AlertDestination`](/docs/iac/alchemy-resources#maplealertdestination) | PagerDuty, incident.io, webhook, Discord, Telegram, Google Chat, Teams, email and Linear channels |
-| [`Maple.AlertRule`](/docs/iac/alchemy-resources#maplealertrule)               | Alert rules on any signal, delivering to destinations                                             |
-| [`Maple.UptimeMonitor`](/docs/iac/alchemy-resources#mapleuptimemonitor)       | HTTP, TCP, DNS, multi-step and heartbeat monitors                                                 |
-| [`Maple.StatusPage`](/docs/iac/alchemy-resources#maplestatuspage)             | Status pages: settings, theme, components, visibility, password and custom domain                 |
+| Resource                                                                      | What it manages                                                                                                                                                            |
+| ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`Maple.Dashboard`](/docs/iac/alchemy-resources#mapledashboard)               | Dashboards, their widgets, sections and variables                                                                                                                          |
+| [`Maple.AlertDestination`](/docs/iac/alchemy-resources#maplealertdestination) | PagerDuty, incident.io, webhook, Discord, Telegram, Google Chat, Teams, email and Linear channels                                                                          |
+| [`Maple.AlertRule`](/docs/iac/alchemy-resources#maplealertrule)               | Alert rules on any signal, delivering to destinations                                                                                                                      |
+| [`Maple.UptimeMonitor`](/docs/iac/alchemy-resources#mapleuptimemonitor)       | HTTP, TCP, DNS, multi-step and heartbeat monitors                                                                                                                          |
+| [`Maple.StatusPage`](/docs/iac/alchemy-resources#maplestatuspage)             | Status pages: settings, theme, components, visibility, password and custom domain                                                                                          |
 | [`Maple.SourceMaps`](/docs/iac/alchemy-resources#maplesourcemaps)             | Source map uploads after the build when the maps or their upload settings (`service`, `release`, `urlPrefix`, `matchBy`) change, with the `@maple-dev/alchemy/vite` plugin |
-| [`Maple.ApiKey`](/docs/iac/alchemy-resources#mapleapikey)                     | Scoped API keys, with rotation                                                                    |
-| [`Maple.IngestKeys`](/docs/iac/alchemy-resources#mapleingestkeys)             | Your organization's ingest keys, as outputs (read-only)                                           |
+| [`Maple.ApiKey`](/docs/iac/alchemy-resources#mapleapikey)                     | Scoped API keys, with rotation                                                                                                                                             |
+| [`Maple.IngestKeys`](/docs/iac/alchemy-resources#mapleingestkeys)             | Your organization's ingest keys, as outputs (read-only)                                                                                                                    |
 
 Every prop and output is in [Alchemy resources](/docs/iac/alchemy-resources). The `microsoft-teams`, `incident-io` and `linear` destination types exist in Alchemy and the API, but not in the [Terraform](/docs/iac/terraform) or [Pulumi](/docs/iac/pulumi) providers.
 

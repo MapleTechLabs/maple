@@ -480,47 +480,48 @@ describe("dispatchDelivery", () => {
 		}),
 	)
 
-	it.effect("refuses a cross-origin 307 redirect on guarded webhook POSTs instead of treating a bodyless GET as delivered", () =>
-		Effect.gen(function* () {
-			const webhookContext: DispatchContext = {
-				...pagerdutyContext,
-				destination: {
-					...pagerdutyContext.destination,
-					type: "webhook",
-					name: "Redirecting webhook",
-				},
-				secretConfig: {
-					type: "webhook",
-					url: "https://hooks.example.com/alert",
-					signingSecret: "whsec_test_secret",
-				},
-			}
-			const hops: Array<{
-				readonly url: string
-				readonly method: string
-				readonly body: string | null
-				readonly headers: Headers
-			}> = []
-			const fetchFn: typeof fetch = async (input, init) => {
-				const req = input instanceof Request ? input : new Request(input, init)
-				const body = req.body ? await req.text() : null
-				hops.push({
-					url: req.url,
-					method: req.method,
-					body: body && body.length > 0 ? body : null,
-					headers: req.headers,
-				})
-				if (hops.length === 1) {
-					return new Response(null, {
-						status: 307,
-						headers: { location: "https://other-origin.example.net/sink" },
-					})
+	it.effect(
+		"follows cross-origin 307/308 redirects on guarded webhooks while stripping x-maple-signature and preserving POST body",
+		() =>
+			Effect.gen(function* () {
+				const webhookContext: DispatchContext = {
+					...pagerdutyContext,
+					destination: {
+						...pagerdutyContext.destination,
+						type: "webhook",
+						name: "Redirecting webhook",
+					},
+					secretConfig: {
+						type: "webhook",
+						url: "http://hooks.example.com/alert",
+						signingSecret: "whsec_test_secret",
+					},
 				}
-				return new Response("ok", { status: 200 })
-			}
+				const hops: Array<{
+					readonly url: string
+					readonly method: string
+					readonly body: string | null
+					readonly headers: Headers
+				}> = []
+				const fetchFn: typeof fetch = async (input, init) => {
+					const req = input instanceof Request ? input : new Request(input, init)
+					const body = req.body ? await req.text() : null
+					hops.push({
+						url: req.url,
+						method: req.method,
+						body: body && body.length > 0 ? body : null,
+						headers: req.headers,
+					})
+					if (hops.length === 1) {
+						return new Response(null, {
+							status: 308,
+							headers: { location: "https://www.hooks.example.com/alert" },
+						})
+					}
+					return new Response("ok", { status: 200 })
+				}
 
-			const error = yield* Effect.flip(
-				dispatchDelivery(
+				const result = yield* dispatchDelivery(
 					webhookContext,
 					JSON.stringify({ eventType: "test" }),
 					fetchFn,
@@ -528,18 +529,90 @@ describe("dispatchDelivery", () => {
 					LINK,
 					CHAT,
 					noEmailDeps,
-				),
-			)
+				)
 
-			assert.instanceOf(error, AlertDeliveryRejectedError)
-			assert.isFalse(error.error.retryable)
-			assert.include(error.message, "Refused redirect (307)")
-			// Never follows onto the second origin with a bodyless GET.
-			assert.lengthOf(hops, 1)
-			assert.strictEqual(hops[0]?.method, "POST")
-			assert.isNotNull(hops[0]?.body)
-			assert.isNotNull(hops[0]?.headers.get("x-maple-signature"))
-		}),
+				assert.strictEqual(result.responseCode, 200)
+				assert.lengthOf(hops, 2)
+				assert.strictEqual(hops[0]?.url, "http://hooks.example.com/alert")
+				assert.strictEqual(hops[0]?.method, "POST")
+				assert.isNotNull(hops[0]?.body)
+				assert.isNotNull(hops[0]?.headers.get("x-maple-signature"))
+				assert.strictEqual(hops[1]?.url, "https://www.hooks.example.com/alert")
+				assert.strictEqual(hops[1]?.method, "POST")
+				assert.strictEqual(hops[1]?.body, hops[0]?.body)
+				assert.strictEqual(hops[1]?.headers.get("content-type"), "application/json")
+				// Never forward the HMAC signature across origins.
+				assert.isNull(hops[1]?.headers.get("x-maple-signature"))
+			}),
+	)
+
+	it.effect(
+		"refuses 301/302/303 method downgrades and private-host 307 redirects on guarded webhook POSTs",
+		() =>
+			Effect.gen(function* () {
+				const webhookContext: DispatchContext = {
+					...pagerdutyContext,
+					destination: {
+						...pagerdutyContext.destination,
+						type: "webhook",
+						name: "Redirecting webhook",
+					},
+					secretConfig: {
+						type: "webhook",
+						url: "https://hooks.example.com/alert",
+						signingSecret: "whsec_test_secret",
+					},
+				}
+				for (const status of [301, 302, 303]) {
+					let calls = 0
+					const fetchFn: typeof fetch = async () => {
+						calls += 1
+						return new Response(null, {
+							status,
+							headers: { location: "https://hooks.example.com/sink" },
+						})
+					}
+					const error = yield* Effect.flip(
+						dispatchDelivery(
+							webhookContext,
+							JSON.stringify({ eventType: "test" }),
+							fetchFn,
+							5_000,
+							LINK,
+							CHAT,
+							noEmailDeps,
+						),
+					)
+					assert.instanceOf(error, AlertDeliveryRejectedError)
+					assert.isFalse(error.error.retryable)
+					assert.include(error.message, `Refused redirect (${status})`)
+					assert.strictEqual(calls, 1)
+				}
+
+				// SSRF validation still applies to 307/308 redirect targets.
+				let ssrfCalls = 0
+				const ssrfFetch: typeof fetch = async () => {
+					ssrfCalls += 1
+					return new Response(null, {
+						status: 307,
+						headers: { location: "http://127.0.0.1/internal" },
+					})
+				}
+				const ssrfError = yield* Effect.flip(
+					dispatchDelivery(
+						webhookContext,
+						JSON.stringify({ eventType: "test" }),
+						ssrfFetch,
+						5_000,
+						LINK,
+						CHAT,
+						noEmailDeps,
+					),
+				)
+				assert.instanceOf(ssrfError, AlertDeliveryRejectedError)
+				assert.isFalse(ssrfError.error.retryable)
+				assert.strictEqual(ssrfCalls, 1)
+			}),
 	)
 
 	it.effect("calls an unguarded transport's fetch as a bare function", () =>

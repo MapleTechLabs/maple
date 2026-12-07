@@ -1,19 +1,20 @@
 ---
-title: "Cloud cost"
-description: "Bring daily spend from AWS, Google Cloud, Cloudflare, Vercel, PlanetScale, GitHub, OpenRouter, Anthropic, OpenAI and Morph into Maple, break it down by service, provider, region, resource and account, and set budgets that open alert incidents."
+title: "Cloud and AI cost tracking & budgets"
+description: "Track daily billed spend across AWS, GCP, Cloudflare, Vercel, GitHub, and AI providers in Maple, break down costs, and set budget alerts."
 group: "Cost"
 order: 1
+navLabel: "Cloud cost"
 ---
 
 **Cloud cost** reads what your providers bill you each day and puts it next to your telemetry. Open it from **Cloud cost → Spend** in the sidebar (`/cost`). It is in beta and open to every organization.
 
 ## Who can do what
 
-| Action                               | Permission                                                      |
-| ------------------------------------ | --------------------------------------------------------------- |
-| Open the Cost and Budgets pages      | Read telemetry                                                  |
-| Add, replace or remove a cost source | Manage integrations                                             |
-| Create, edit or delete a budget      | Manage SLOs and budgets                                         |
+| Action                               | Permission              |
+| ------------------------------------ | ----------------------- |
+| Open the Cost and Budgets pages      | Read telemetry          |
+| Add, replace or remove a cost source | Manage integrations     |
+| Create, edit or delete a budget      | Manage SLOs and budgets |
 
 See [Roles and permissions](/docs/reference/roles) for which roles hold them.
 
@@ -32,18 +33,18 @@ If your provider is missing, click **Don't see your provider? Request it** in th
 
 ## Sources
 
-| Provider     | What Maple needs                                                  | Split by                                    | History on add     |
-| ------------ | ----------------------------------------------------------------- | ------------------------------------------- | ------------------ |
-| AWS          | The **Cost** module on an [AWS connection](/docs/integrations/aws) | Service, region, usage type                 | 13 months          |
-| Google Cloud | A [Google Cloud connection](/docs/integrations/gcp) and a BigQuery billing export | Project, service, SKU, region, resource | 13 months, as far as the export goes |
-| Cloudflare   | An API token with only **Billing: Read**                          | Product, plus plan fees                     | 11 months          |
-| Vercel       | The [Vercel connection](/docs/integrations/vercel)                | Product, project, region, plan fees         | 11 months          |
-| PlanetScale  | The [PlanetScale connection](/docs/integrations/planetscale), with invoice access | Database and branch          | 12 months          |
-| GitHub       | The [GitHub App](/docs/integrations/github), with organization **Administration: Read** | Product, SKU, repository | 3 months           |
-| OpenRouter   | A management key                                                  | Model and serving provider                  | 28 days            |
-| Anthropic    | An Admin API key                                                  | Model and workspace                         | 3 months           |
-| OpenAI       | An Admin API key                                                  | Model and project                           | 3 months           |
-| Morph        | An API key                                                        | Model                                       | 3 months           |
+| Provider     | What Maple needs                                                                        | Split by                                | History on add                       |
+| ------------ | --------------------------------------------------------------------------------------- | --------------------------------------- | ------------------------------------ |
+| AWS          | The **Cost** module on an [AWS connection](/docs/integrations/aws)                      | Service, region, usage type             | 13 months                            |
+| Google Cloud | A [Google Cloud connection](/docs/integrations/gcp) and a BigQuery billing export       | Project, service, SKU, region, resource | 13 months, as far as the export goes |
+| Cloudflare   | An API token with only **Billing: Read**                                                | Product, plus plan fees                 | 11 months                            |
+| Vercel       | The [Vercel connection](/docs/integrations/vercel)                                      | Product, project, region, plan fees     | 11 months                            |
+| PlanetScale  | The [PlanetScale connection](/docs/integrations/planetscale), with invoice access       | Database and branch                     | 12 months                            |
+| GitHub       | The [GitHub App](/docs/integrations/github), with organization **Administration: Read** | Product, SKU, repository                | 3 months                             |
+| OpenRouter   | A management key                                                                        | Model and serving provider              | 28 days                              |
+| Anthropic    | An Admin API key                                                                        | Model and workspace                     | 3 months                             |
+| OpenAI       | An Admin API key                                                                        | Model and project                       | 3 months                             |
+| Morph        | An API key                                                                              | Model                                   | 3 months                             |
 
 "History on add" is how far back Maple reads when you add the source: back to the first day of the month that many months ago (OpenRouter: days). Maple reads this month and the last first, then fills older months in the background.
 
@@ -145,14 +146,14 @@ A failed sync is retried after 15 minutes, with the wait doubling on each failur
 
 The **Sources** panel under the chart lists each source with its status, the day it is synced through, how far back its history goes and when it last synced. AWS rows also show the requests made this month and what they cost.
 
-| Status                 | Meaning                                                                                  |
-| ---------------------- | ---------------------------------------------------------------------------------------- |
-| Synced                 | Up to date                                                                               |
-| Syncing history        | Older months are still filling in                                                        |
-| Waiting for first sync | Added, not read yet                                                                      |
-| On hold                | Waiting on something that isn't a failure, such as AWS's monthly request budget          |
+| Status                 | Meaning                                                                                        |
+| ---------------------- | ---------------------------------------------------------------------------------------------- |
+| Synced                 | Up to date                                                                                     |
+| Syncing history        | Older months are still filling in                                                              |
+| Waiting for first sync | Added, not read yet                                                                            |
+| On hold                | Waiting on something that isn't a failure, such as AWS's monthly request budget                |
 | Paused                 | The connection no longer supplies cost (for example its Cost module is off). Its history stays |
-| Sync failing           | The last sync failed. The row shows the provider's error and what to do                  |
+| Sync failing           | The last sync failed. The row shows the provider's error and what to do                        |
 
 From the panel you can replace a pasted key or token (the source and its history stay), open the connection a source reads through, or remove the source. Removing a source takes its cost off the page. For sources that read through an integration, the integration itself stays connected.
 
@@ -166,14 +167,14 @@ The Cost page has a daily chart, a row of totals and a breakdown table for the t
 
 **Group by.** Split the chart and table by one of:
 
-| Group by          | What it is                                                                         |
-| ----------------- | ---------------------------------------------------------------------------------- |
-| Service           | The provider's own service or product (the default)                                |
-| Provider          | AWS, Vercel, OpenAI and so on                                                      |
-| Category          | The provider's category for the charge                                             |
-| Region            | Where the provider says the charge ran                                             |
+| Group by          | What it is                                                                                                                       |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Service           | The provider's own service or product (the default)                                                                              |
+| Provider          | AWS, Vercel, OpenAI and so on                                                                                                    |
+| Category          | The provider's category for the charge                                                                                           |
+| Region            | Where the provider says the charge ran                                                                                           |
 | Resource          | What a charge is billed for, where the provider names it (a Vercel project, for example). Cost without one reads **No resource** |
-| Connected account | The account the source reads. A management account includes its member accounts' cost |
+| Connected account | The account the source reads. A management account includes its member accounts' cost                                            |
 
 **Table.** Each row shows its **Cost**, **Share**, **Previous period** and **Change**. Sort by cost or by change. Select a row to drill into it: the page narrows to that row and splits by the next dimension (a service splits by region next, for example). Filters a drill-down adds show as chips beside **Group by**.
 
@@ -202,18 +203,27 @@ An organization can have up to 50 budgets.
 
 Each budget has up to two alerts, one per severity:
 
-| Alert    | Default                                       |
-| -------- | --------------------------------------------- |
-| Warning  | Opens at 100% of the amount, on the forecast  |
-| Critical | Opens at 100% of the amount, on spend so far  |
+| Alert    | Default                                      |
+| -------- | -------------------------------------------- |
+| Warning  | Opens at 100% of the amount, on the forecast |
+| Critical | Opens at 100% of the amount, on spend so far |
 
 For each one, turn **Open a warning incident** or **Open a critical incident** on or off, set the percent (1% to 1,000%), and choose what it watches:
 
 - **Spend so far**: the period's spend to date.
 - **Forecast**: the spend so far at its daily rate, projected to the end of the period. No forecast is made until 3 days of the period have passed.
 
-Pick the [notification destinations](/docs/alerting/notification-destinations) each alert notifies, up to 20. With none, the incident still opens and nobody is told.
+Pick the [notification destinations](/docs/alerting/notification-destinations) each alert notifies, up to 20 (budgets notify destinations directly rather than escalation chains). With none, the incident still opens and nobody is told.
 
 Maple checks each enabled budget every hour. Spend follows the cost sync, so a budget catches a period trending over, not a spike within the hour. A reached alert opens an [incident](/docs/alerting/incidents) and reminds once a day while it stays open. A forecast alert clears only once the forecast falls a little under its percent, so a run rate moving day to day doesn't open and close it repeatedly. A new period clears what the last one opened. Webhook payloads for budget incidents carry the signal type `cost_budget` (see [Webhooks](/docs/reference/webhooks)).
 
-The Budgets page shows each budget's spend this period, its forecast, its alerts and its state. Turn a budget off with its switch, or edit or delete it from its row. Deleting a budget also deletes the incidents it opened.
+The Budgets page shows each budget's spend this period, its forecast, its alerts, and its state. Turn a budget off with its switch, or edit or delete it from its row.
+
+> **Warning:** Deleting a budget permanently deletes the incidents it opened.
+
+## Next steps
+
+- [Incidents](/docs/alerting/incidents): acknowledge, silence, and track budget incidents.
+- [Notification destinations](/docs/alerting/notification-destinations): route budget alerts to Slack, email, or webhooks.
+- [Webhooks](/docs/reference/webhooks): handle `cost_budget` webhook payloads programmatically.
+- [Roles and permissions](/docs/reference/roles): who can manage budgets and billing settings.

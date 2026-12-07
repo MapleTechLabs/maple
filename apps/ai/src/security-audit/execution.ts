@@ -16,7 +16,7 @@ import {
 import { Effect, Ref, Schema, Semaphore, Array as Arr, String as Str } from "effect"
 import { Tool, Toolkit } from "effect/ai"
 import { type GenAiContent, toolHandlersWithContent } from "../platform/genai-spans"
-import { AUDIT_TOOLKIT, type SourceReaderApi, sourceHandlers, ToolFailure } from "./source"
+import { AUDIT_TOOLKIT, makeCallGuard, type SourceReaderApi, sourceHandlers, ToolFailure } from "./source"
 
 export class AuditExecutionError extends Schema.TaggedError<AuditExecutionError>()(
 	"@maple/ai/security-audit/ExecutionError",
@@ -163,55 +163,61 @@ export const executionToolHandlers = (
 ) => {
 	// One command at a time per agent: parallel tool calls would only queue in the executor's slots.
 	const oneAtATime = Semaphore.makeUnsafe(1)
+	const guard = makeCallGuard()
 	return toolHandlersWithContent(
 		EXECUTION_TOOLKIT,
 		EXECUTION_TOOLKIT.of({
 			...sourceHandlers(source, onCall),
-			run_in_sandbox: ({ command, cwd, timeout_seconds, promote }) =>
-				Effect.gen(function* () {
-					yield* onCall
-					const promotions = yield* Effect.forEach(promote ?? [], (entry) =>
-						decodeScratchPath(entry.path).pipe(
-							Effect.mapBoth({
-								onSuccess: (path) =>
-									new ExecutorPromotion({
-										path,
-										maxBytes: clamp(
-											entry.max_bytes ?? EXECUTOR_LIMITS.promotedFileBytes,
-											1,
-											EXECUTOR_LIMITS.promotedFileBytes,
-										),
+			run_in_sandbox: (params) =>
+				guard(
+					"run_in_sandbox",
+					params,
+					Effect.gen(function* () {
+						const { command, cwd, timeout_seconds, promote } = params
+						yield* onCall
+						const promotions = yield* Effect.forEach(promote ?? [], (entry) =>
+							decodeScratchPath(entry.path).pipe(
+								Effect.mapBoth({
+									onSuccess: (path) =>
+										new ExecutorPromotion({
+											path,
+											maxBytes: clamp(
+												entry.max_bytes ?? EXECUTOR_LIMITS.promotedFileBytes,
+												1,
+												EXECUTOR_LIMITS.promotedFileBytes,
+											),
+										}),
+									onFailure: (): ToolFailure => ({
+										message: `promote path ${entry.path} must be scratch-relative, with no empty, "." or ".." part`,
 									}),
-								onFailure: (): ToolFailure => ({
-									message: `promote path ${entry.path} must be scratch-relative, with no empty, "." or ".." part`,
 								}),
-							}),
-						),
-					)
-					if (promotions.length > EXECUTOR_LIMITS.promotedFiles)
-						return yield* Effect.fail<ToolFailure>({
-							message: `promote at most ${EXECUTOR_LIMITS.promotedFiles} files per command`,
-						})
-					const result = yield* oneAtATime
-						.withPermits(1)(
-							execution.run(agentId, {
-								command,
-								cwd: cwd ?? "checkout",
-								timeoutMs:
-									clamp(
-										timeout_seconds ?? EXECUTOR_LIMITS.defaultTimeoutMs / 1000,
-										1,
-										EXECUTOR_LIMITS.maxTimeoutMs / 1000,
-									) * 1000,
-								promote: promotions,
-							}),
+							),
 						)
-						.pipe(Effect.mapError((error): ToolFailure => ({ message: error.message })))
-					yield* onPromoted(
-						Arr.map(result.promoted, (artifact) => artifactPath(agentId, artifact.path)),
-					)
-					return renderRun(agentId, result)
-				}),
+						if (promotions.length > EXECUTOR_LIMITS.promotedFiles)
+							return yield* Effect.fail<ToolFailure>({
+								message: `promote at most ${EXECUTOR_LIMITS.promotedFiles} files per command`,
+							})
+						const result = yield* oneAtATime
+							.withPermits(1)(
+								execution.run(agentId, {
+									command,
+									cwd: cwd ?? "checkout",
+									timeoutMs:
+										clamp(
+											timeout_seconds ?? EXECUTOR_LIMITS.defaultTimeoutMs / 1000,
+											1,
+											EXECUTOR_LIMITS.maxTimeoutMs / 1000,
+										) * 1000,
+									promote: promotions,
+								}),
+							)
+							.pipe(Effect.mapError((error): ToolFailure => ({ message: error.message })))
+						yield* onPromoted(
+							Arr.map(result.promoted, (artifact) => artifactPath(agentId, artifact.path)),
+						)
+						return renderRun(agentId, result)
+					}),
+				),
 		}),
 		content,
 	)

@@ -1,8 +1,9 @@
 ---
-title: "On-call schedules"
-description: "Decide who Maple pages and when: rotations in layers, overrides for a swapped shift, what happens in a gap or when someone leaves, and a calendar feed of the shifts."
+title: "On-call schedules and rotations"
+description: "Set up on-call schedules in Maple with layered rotations, shift overrides, coverage-gap warnings, and subscribable calendar feeds."
 group: "Alerting"
 order: 4.3
+navLabel: "On-call schedules"
 ---
 
 An **on-call schedule** answers one question: who gets paged right now. People take turns in a rotation, and an [escalation chain](/docs/alerting/escalation-chains) pages whoever the schedule says is on call when its step comes up.

@@ -41,12 +41,47 @@ export interface ChatTranscript {
 	readonly seq: number
 }
 
-/** An empty transcript, ready to be fed a log replay or a live tail. */
-export const makeChatTranscript = (): ChatTranscript => {
-	const top = makeDrafts()
+/** A persisted transcript snapshot that `makeChatTranscript` can resume folding from. */
+export interface ChatTranscriptSeed {
+	readonly messages: ReadonlyArray<ChatMessage>
+	readonly lastSeq: number
+}
+
+/**
+ * A transcript ready to be fed a log replay or a live tail, optionally seeded from a persisted
+ * snapshot folded through `seed.lastSeq`.
+ */
+export const makeChatTranscript = (seed?: ChatTranscriptSeed): ChatTranscript => {
+	const top = makeDrafts<Draft>()
 	/** Nested transcripts by task call id, owned by this transcript. */
 	const nested = new Map<string, Drafts>()
-	let seq = 0
+	let seq = seed?.lastSeq ?? 0
+	if (seed !== undefined) {
+		for (const msg of seed.messages) {
+			const toolCalls: Array<ChatToolCall> = Arr.map(msg.toolCalls, (call) => {
+				if (call.task === undefined) return new ChatToolCall({ ...call })
+				const child = makeDrafts()
+				for (const sub of call.task.messages) {
+					seedSubDraft(
+						child,
+						sub,
+						Arr.map(sub.toolCalls, (subCall) => new ChatToolCall({ ...subCall })),
+					)
+				}
+				nested.set(call.id, child)
+				// @effect-diagnostics-next-line schemaClassObjectLiteral:off
+				return {
+					...call,
+					// @effect-diagnostics-next-line schemaClassObjectLiteral:off
+					task: {
+						...call.task,
+						messages: child.messages,
+					},
+				}
+			})
+			seedTopDraft(top, msg, toolCalls)
+		}
+	}
 	return {
 		messages: top.messages,
 		get seq() {
@@ -81,23 +116,64 @@ export const makeChatTranscript = (): ChatTranscript => {
  * wire type would force a copy per delta, which is exactly the form that used to desynchronise
  * `byId` from `messages`.
  */
-interface Draft {
+interface SubDraft {
 	id: string
 	role: ChatMessage["role"]
 	text: string
 	toolCalls: Array<ChatToolCall>
 	createdAt: number
+	/** Absent only on legacy sub-message snapshots written before `startSeq` was added to `ChatSubMessage`. */
+	startSeq?: number
+}
+
+interface Draft extends SubDraft {
 	startSeq: number
 }
 
-interface Drafts {
-	readonly messages: Array<Draft>
-	readonly byId: Map<string, Draft>
+interface Drafts<D extends SubDraft = SubDraft> {
+	readonly messages: Array<D>
+	readonly byId: Map<string, D>
 }
 
-const makeDrafts = (): Drafts => ({ messages: [], byId: new Map() })
+const makeDrafts = <D extends SubDraft = SubDraft>(): Drafts<D> => ({ messages: [], byId: new Map() })
 
-const openAssistant = (drafts: Drafts, id: string, createdAt: number, startSeq: number): Draft => {
+const seedTopDraft = (drafts: Drafts<Draft>, msg: ChatMessage, toolCalls: Array<ChatToolCall>): void => {
+	const draft: Draft = {
+		id: msg.id,
+		role: msg.role,
+		text: msg.text,
+		toolCalls,
+		createdAt: msg.createdAt,
+		startSeq: msg.startSeq,
+	}
+	drafts.byId.set(draft.id, draft)
+	drafts.messages.push(draft)
+}
+
+const seedSubDraft = (
+	drafts: Drafts,
+	msg: {
+		readonly id: string
+		readonly role: ChatMessage["role"]
+		readonly text: string
+		readonly createdAt: number
+		readonly startSeq?: number
+	},
+	toolCalls: Array<ChatToolCall>,
+): void => {
+	const draft: SubDraft = {
+		id: msg.id,
+		role: msg.role,
+		text: msg.text,
+		toolCalls,
+		createdAt: msg.createdAt,
+		...(msg.startSeq === undefined ? undefined : { startSeq: msg.startSeq }),
+	}
+	drafts.byId.set(draft.id, draft)
+	drafts.messages.push(draft)
+}
+
+const openAssistant = (drafts: Drafts, id: string, createdAt: number, startSeq: number): SubDraft => {
 	const existing = drafts.byId.get(id)
 	if (existing) return existing
 	const message: Draft = { id, role: "assistant", text: "", toolCalls: [], createdAt, startSeq }

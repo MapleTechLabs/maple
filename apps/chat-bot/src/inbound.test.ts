@@ -118,4 +118,14 @@ describe("handing an inbound event on", () => {
 		expect(fromBot.delivered).toEqual([])
 		expect(withoutText.delivered).toEqual([])
 	})
+
+	it("drops a message from another bot even when it mentions the bot", async () => {
+		const botMention = await handleAndRecord({
+			...testMessage,
+			mentionsBot: true,
+			author: { ...testMessage.author, isBot: true },
+		})
+
+		expect(botMention.delivered).toEqual([])
+	})
 })

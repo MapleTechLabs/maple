@@ -1,8 +1,9 @@
 ---
-title: "NixOS"
-description: "Run self-hosted Maple as a NixOS service from the flake in the Maple repository, with its secrets read from files."
+title: "Self-host Maple on NixOS"
+description: "Deploy self-hosted Maple on NixOS using the official flake and systemd module, with sops-nix or agenix secret files and checkpoint recovery."
 group: "Platforms"
 order: 3
+navLabel: "NixOS"
 ---
 
 The Maple repository is a Nix flake. It packages the released `maple` binary and ships a NixOS module, `services.maple`, which runs the same server as the [container image](/docs/self-hosting) under systemd.
@@ -76,3 +77,8 @@ The flake follows Maple releases. Run `nix flake update maple` and rebuild. `map
 `nix run github:MapleTechLabs/maple -- start` runs Maple Local on any Linux machine with Nix, and on Apple Silicon macOS when the pinned release has a bundle for it.
 
 Maple's license is the [FSL](https://fsl.software), which nixpkgs counts as unfree. The flake's own package builds without any setting, but the `overlays.default` overlay needs `maple` allowed in your `allowUnfreePredicate`.
+
+## Next steps
+
+- [Connect apps & CLI](/docs/self-hosting/connect): send OTLP telemetry and connect the `maple` CLI.
+- [Operate self-hosted Maple](/docs/self-hosting/operations): backups, upgrades, and secret rotation.

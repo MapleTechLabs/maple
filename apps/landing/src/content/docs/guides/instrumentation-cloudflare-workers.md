@@ -1,5 +1,5 @@
 ---
-title: "Cloudflare Workers instrumentation"
+title: "Cloudflare Workers native OTLP setup"
 description: "Send traces and logs from any Cloudflare Worker to Maple with Workers Observability OTLP destinations. No SDK or code changes."
 group: "Instrumentation"
 order: 4.5
@@ -9,7 +9,16 @@ icon: "cloudflare"
 
 Cloudflare Workers Observability can export a Worker's traces and logs over OTLP to any endpoint. This guide points that export at Maple. The Workers runtime records the spans itself, so there is no SDK to install, no exporter to flush in `ctx.waitUntil`, and no code to change. It works for any Worker, whatever language or framework it is written in.
 
-If your Worker is written with Effect, the [Effect SDK for Cloudflare Workers](/docs/sdks/effect-cloudflare) gives you your own spans, logs and metrics as well. Both can run on the same Worker.
+### Which Cloudflare Workers guide should I use?
+
+| Guide | Best for | Code changes? | Source-mapped errors? |
+| --- | --- | --- | --- |
+| **Native OTLP export** (this page) | Any Worker (JS/TS/Rust/Python) wanting zero-code runtime spans and logs | None | No |
+| [Wrangler + OTel SDK & source maps](/docs/guides/cloudflare-workers-wrangler) | Non-Effect Workers deployed with Wrangler that need custom spans and source maps | Yes (OTel JS SDK) | Yes |
+| [Effect SDK on Cloudflare Workers](/docs/sdks/effect-cloudflare) | Effect Workers wanting spans, logs, and metrics flushed in `ctx.waitUntil` | Yes (Effect SDK) | With source map upload |
+| [Alchemy + Effect & source maps](/docs/guides/cloudflare-workers-alchemy) | Effect Workers deployed with Alchemy for automated tracing + source map uploads | Yes (Alchemy + Effect) | Yes |
+
+Native export can run alongside an SDK guide if you also want Cloudflare's binding and subrequest spans.
 
 ## What you get
 
@@ -26,7 +35,7 @@ Metrics are not exported this way. For Worker request counts, error rates and CP
 
 ## Prerequisites
 
-- A Cloudflare account. Cloudflare's export docs name no plan requirement, as of November 29, 2026. From December 1, 2026, the logs and traces Cloudflare stores count toward the account's [Observability pricing](https://developers.cloudflare.com/observability/pricing/) on Free and Paid plans. Set `persist` to `false` (see [Optional settings](#optional-settings)) to export without storing them.
+- A Cloudflare account. Logs and traces that Cloudflare stores count toward your account's [Observability pricing](https://developers.cloudflare.com/observability/pricing/) on Free and Paid plans; set `persist` to `false` (see [Optional settings](#optional-settings)) to export to Maple without storing them in Cloudflare.
 - Permission to edit Workers Observability settings in the Cloudflare dashboard.
 - An ingest key from **Settings → Ingestion** in Maple. Use the private key (`maple_sk_…`). It is stored in Cloudflare and never reaches the browser.
 - Your organization's ingest endpoint: `https://ingest.maple.dev`, or `https://ingest.eu.maple.dev` for EU organizations.

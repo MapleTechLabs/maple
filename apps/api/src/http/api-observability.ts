@@ -15,17 +15,19 @@ import { VCS_SYNC_BATCH_PATH } from "../worker/vcs-sync-dispatch"
 // `/oauth/authorize` is deliberately NOT here: its query carries no bearer
 // credential, and `/oauth/token` + `/oauth/revoke` are POSTs (secrets in the body).
 const OAUTH_CALLBACK_PATH =
-	/^(?:\/api\/integrations\/[^/]+\/callback|\/oauth\/chat\/[^/]+(?:\/identity)?\/callback)(?:\?|$)/
+	/^\/+(?:api\/+integrations\/+[^/?#]+\/+callback|oauth\/+chat\/+[^/?#]+(?:\/+identity)?\/+callback)(?:[?#]|$)/i
 
 // The email unsubscribe link's `token` query is a signed, non-expiring credential
 // for opting a subscriber out; `DigestService.unsubscribeByToken` owns the span.
-const EMAIL_UNSUBSCRIBE_PATH = /^\/api\/email\/unsubscribe(?:\?|$)/
+const EMAIL_UNSUBSCRIBE_PATH = /^\/+api\/+email\/+unsubscribe(?:[?#]|$)/i
 
 // An uptime heartbeat ping's path segment is the monitor's secret token. The ping routes
 // (`UptimeHeartbeatRouter`: GET and POST on these two shapes) redact it. Any other method or path
 // under `/hb/` matches no route, so nothing would. Only a segment in the token alphabet counts as
 // routed: one with `%` can fail to decode before the router records the redacted path.
-const HEARTBEAT_PATH = /^\/hb\//
+// `HEARTBEAT_PING_ROUTE` intentionally stays stricter than `HEARTBEAT_PATH` (canonical lowercase
+// single-slash pings only) so mixed-case or repeated-slash spellings fail closed and stay untraced.
+const HEARTBEAT_PATH = /^\/+hb\/+/i
 const HEARTBEAT_PING_ROUTE = /^\/hb\/[A-Za-z0-9_-]+(?:\/fail)?(?:[?#]|$)/
 const isUnroutedHeartbeat = (request: { url: string; method: string }) =>
 	HEARTBEAT_PATH.test(request.url) &&
@@ -79,6 +81,8 @@ export const ApiObservabilityLive = Layer.mergeAll(
 		"x-hub-signature-256",
 		// Svix (Clerk / Autumn webhooks): replayable alongside its body within the tolerance window.
 		"svix-signature",
+		// PlanetScale webhook HMAC: replayable alongside its body within the tolerance window.
+		"x-planetscale-signature",
 		// RFC 9449 proofs: short-lived, but a captured one replays within its window.
 		"dpop",
 	]),

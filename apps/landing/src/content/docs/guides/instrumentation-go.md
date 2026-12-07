@@ -1,6 +1,6 @@
 ---
-title: "Go instrumentation"
-description: "Instrument a Go application with OpenTelemetry and send traces, logs, and metrics to Maple."
+title: "Go OpenTelemetry instrumentation"
+description: "Set up the OpenTelemetry Go SDK with otelhttp, otelgrpc, otelsql, and slog to send traces, logs, and metrics to Maple."
 group: "Instrumentation"
 order: 8
 navLabel: "Go"

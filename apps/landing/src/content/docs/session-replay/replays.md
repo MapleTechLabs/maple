@@ -1,8 +1,9 @@
 ---
-title: "Replays"
+title: "Session replays and user timelines"
 description: "Find a browser session on the Replays page, play it back next to its events and backend traces, and move between a trace and the replay that produced it."
 group: "Session Replay"
 order: 2
+navLabel: "Replays"
 ---
 
 The **Replays** page lists the browser sessions recorded by the [Browser SDK](/docs/session-replay/browser-sdk). Open a session to watch what the user saw, with the clicks, console messages, network requests, errors and backend traces from that session beside the player.
@@ -63,7 +64,7 @@ Masking happens in the browser, before anything is sent. A replay never contains
 - Elements with the `rr-block` class or `data-rr-block` attribute are recorded as placeholders.
 - URLs are redacted: the values of credential-shaped parameters such as `token` or `password` are replaced, and `privacy.sanitizeUrl` can rewrite the rest.
 
-See [Privacy and masking](/docs/session-replay/browser-sdk#privacy-and-masking) and [Consent](/docs/session-replay/browser-sdk#consent) for the options.
+See [Browser SDK privacy, consent & masking](/docs/session-replay/privacy-and-consent) for every masking, consent, and cookieless option.
 
 ## Verify
 
@@ -80,6 +81,8 @@ See [Privacy and masking](/docs/session-replay/browser-sdk#privacy-and-masking) 
 
 ## Next steps
 
-- [Browser SDK](/docs/session-replay/browser-sdk)
-- [Web analytics](/docs/product-events/web-analytics)
+- [Browser SDK](/docs/session-replay/browser-sdk): configuration for tracing, errors, sampling, and replay.
+- [Privacy, consent & masking](/docs/session-replay/privacy-and-consent): consent banners, cookieless mode, and DOM masking.
+- [Frontend tracing](/docs/frontend): route navigation spans, data loaders, and SSR trace joining.
+- [Web analytics](/docs/product-events/web-analytics): visitors, pages, and referrers from the same SDK.
 - [Traces](/docs/explore/traces)

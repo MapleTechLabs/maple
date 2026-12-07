@@ -1,8 +1,9 @@
 ---
-title: "Deploy"
-description: "Run the Maple image with Docker Compose or on a container platform, and put it behind TLS."
+title: "Deploy self-hosted Maple (Docker & TLS)"
+description: "Deploy self-hosted Maple with Docker Compose, a container platform, or Caddy reverse proxy TLS, with persistent volume and health checks."
 group: "Self-hosting"
 order: 2
+navLabel: "Deploy"
 ---
 
 Every deployment needs the same four things: the image `ghcr.io/mapletechlabs/maple`, a persistent volume at `/data`, the [two secrets](/docs/self-hosting#the-two-secrets), and exactly one instance. For a plain `docker run`, see the [quick start](/docs/self-hosting#quick-start).
@@ -55,12 +56,13 @@ Guides for a specific platform, with the service already configured:
 
 - [Render](/docs/self-hosting/platforms/render): one-click deploy from a blueprint.
 - [Railway](/docs/self-hosting/platforms/railway): one-click deploy from a template.
+- [NixOS](/docs/self-hosting/platforms/nixos): declarative flake and systemd module with secret files.
 
 ## Behind a reverse proxy
 
 Put anything reachable from the internet behind TLS. On your own server, run a reverse proxy in front of port 4318. With [Caddy](https://caddyserver.com), which gets a certificate for you, the whole config is:
 
-```
+```caddyfile
 maple.example.com {
 	reverse_proxy localhost:4318
 }

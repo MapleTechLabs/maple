@@ -335,6 +335,9 @@ export const ApiAuthorizationV2Live = Layer.effect(
 							userId: resolved.userId,
 							roles: resolved.roles ?? API_KEY_DEFAULT_ROLES,
 							permissions: resolved.permissions,
+							...(resolved.namespaces !== undefined
+								? { namespaces: resolved.namespaces }
+								: undefined),
 							authMode: "self_hosted",
 							...(resolved.scopes !== null ? { scopes: resolved.scopes } : undefined),
 						})

@@ -187,16 +187,27 @@ export const canManage = (props: Pick<BillingTabProps, "grants">): boolean =>
 	Policy.can(props.grants, "billing:manage")
 
 /**
+ * The viewer may read org-wide and billed-member-org warehouse usage (`billing:manage` or
+ * full `telemetry:read`; namespace-scoped roles only hold `telemetry:read_scoped`).
+ */
+export const canViewAccountUsage = (props: Pick<BillingTabProps, "grants">): boolean =>
+	Policy.can(props.grants, "billing:manage") || Policy.can(props.grants, "telemetry:read")
+
+/**
  * The reads the account allows: a member org's invoices and details are its billing org's, only a
- * billing org with members reads each org's volume, and only a standalone org's admin in Clerk mode
- * can link it (linking needs admin on both sides).
+ * billing org with members reads each org's volume (when the viewer has permission), and only a
+ * standalone org's admin in Clerk mode can link it (linking needs admin on both sides).
  */
 export const gatedReadsOf = (
 	account: BillingAccount | null,
 	props: Pick<BillingTabProps, "grants" | "isClerk">,
 ) => ({
 	records: account !== null && account.role !== "member",
-	accountUsage: account !== null && account.role === "billing_org" && account.members.length > 0,
+	accountUsage:
+		account !== null &&
+		account.role === "billing_org" &&
+		account.members.length > 0 &&
+		canViewAccountUsage(props),
 	orgChoices: account !== null && account.role === "standalone" && canManage(props) && props.isClerk,
 })
 

@@ -10,9 +10,12 @@ import { AuthService } from "@maple/backend/services/auth/AuthService"
 import { CliDeviceAuthService } from "@maple/backend/services/auth/CliDeviceAuthService"
 import { PreviewSignInService } from "@maple/backend/services/auth/PreviewSignInService"
 import {
+	SELF_HOSTED_LOGIN_GLOBAL_RATE_LIMIT_ATTEMPTS,
 	SELF_HOSTED_LOGIN_RATE_LIMIT_ATTEMPTS,
 	SelfHostedLoginRateLimiter,
 } from "@maple/backend/services/auth/SelfHostedLoginRateLimiter"
+import { PreviewSignInInvalidKeyError } from "@maple/domain/http"
+import { Effect } from "effect"
 import { HttpAuthPublicLive } from "./auth.http"
 
 class AuthPublicOnlyApi extends HttpApi.make("MapleApi")
@@ -47,7 +50,9 @@ const makeHarness = (extraConfig: Readonly<Record<string, string>> = {}) => {
 				AuthService.layer,
 				SelfHostedLoginRateLimiter.layer,
 				Layer.mock(CliDeviceAuthService)({}),
-				Layer.mock(PreviewSignInService)({}),
+				Layer.mock(PreviewSignInService)({
+					signIn: () => Effect.fail(new PreviewSignInInvalidKeyError({ message: "Invalid key" })),
+				}),
 			),
 		),
 		Layer.provide(Env.layer),
@@ -58,14 +63,36 @@ const makeHarness = (extraConfig: Readonly<Record<string, string>> = {}) => {
 		{ disableLogger: true },
 	)
 
-	const login = async (password: string, ip: string) => {
+	const login = async (password: string, headers: Record<string, string> | string) => {
+		const extraHeaders =
+			typeof headers === "string" ? { "cf-connecting-ip": headers, "cf-ray": "test-ray" } : headers
 		// SAFETY: the handler's second argument is the Worker environment context,
 		// and these routes read nothing out of it.
 		const response = await handler(
 			new Request("http://maple.test/api/auth/login", {
 				method: "POST",
-				headers: { "content-type": "application/json", "cf-connecting-ip": ip },
+				headers: { "content-type": "application/json", ...extraHeaders },
 				body: JSON.stringify({ password }),
+			}),
+			Context.empty(),
+		)
+		return {
+			status: response.status,
+			retryAfter: response.headers.get("retry-after"),
+			body: JSON.parse(await response.text()) as Record<string, unknown>,
+		}
+	}
+
+	const previewSignIn = async (key: string, ip: string) => {
+		const response = await handler(
+			new Request("http://maple.test/api/auth/preview/sign-in", {
+				method: "POST",
+				headers: {
+					"content-type": "application/json",
+					"cf-connecting-ip": ip,
+					"cf-ray": "test-ray",
+				},
+				body: JSON.stringify({ key }),
 			}),
 			Context.empty(),
 		)
@@ -85,7 +112,7 @@ const makeHarness = (extraConfig: Readonly<Record<string, string>> = {}) => {
 		}
 	}
 
-	return { login, products, dispose }
+	return { login, previewSignIn, products, dispose }
 }
 
 describe("POST /api/auth/login", () => {
@@ -116,6 +143,93 @@ describe("POST /api/auth/login", () => {
 			const response = await harness.login(ROOT_PASSWORD, "203.0.113.7")
 			expect(response.status).toBe(200)
 			expect(typeof response.body.token).toBe("string")
+		} finally {
+			await harness.dispose()
+		}
+	})
+
+	it("ignores spoofed cf-connecting-ip without cf-ray and leftmost x-forwarded-for", async () => {
+		const harness = makeHarness()
+		try {
+			// Rotating spoofed cf-connecting-ip without cf-ray collapses to the same bucket.
+			for (let attempt = 0; attempt < SELF_HOSTED_LOGIN_RATE_LIMIT_ATTEMPTS; attempt++) {
+				const response = await harness.login("wrong-password-guess", {
+					"cf-connecting-ip": `203.0.113.${attempt + 1}`,
+				})
+				expect(response.status).toBe(401)
+			}
+			const refused = await harness.login(ROOT_PASSWORD, { "cf-connecting-ip": "198.51.100.99" })
+			expect(refused.status).toBe(429)
+		} finally {
+			await harness.dispose()
+		}
+
+		const xffHarness = makeHarness()
+		try {
+			// Spoofing leftmost x-forwarded-for while behind the same proxy hop cannot bypass the limit.
+			for (let attempt = 0; attempt < SELF_HOSTED_LOGIN_RATE_LIMIT_ATTEMPTS; attempt++) {
+				const response = await xffHarness.login("wrong-password-guess", {
+					"x-forwarded-for": `192.0.2.${attempt + 1}, 203.0.113.50`,
+				})
+				expect(response.status).toBe(401)
+			}
+			const refused = await xffHarness.login(ROOT_PASSWORD, {
+				"x-forwarded-for": "198.51.100.200, 203.0.113.50",
+			})
+			expect(refused.status).toBe(429)
+		} finally {
+			await xffHarness.dispose()
+		}
+	})
+
+	it("enforces a global failed-attempt budget upfront across rotating IPs without debiting valid logins", async () => {
+		const validHarness = makeHarness()
+		try {
+			// Normal valid logins do not consume the global failure budget.
+			for (let attempt = 0; attempt < SELF_HOSTED_LOGIN_GLOBAL_RATE_LIMIT_ATTEMPTS; attempt++) {
+				const ok = await validHarness.login(ROOT_PASSWORD, `198.51.100.${attempt + 1}`)
+				expect(ok.status).toBe(200)
+			}
+			const stillOk = await validHarness.login(ROOT_PASSWORD, "198.51.100.251")
+			expect(stillOk.status).toBe(200)
+			expect(typeof stillOk.body.token).toBe("string")
+		} finally {
+			await validHarness.dispose()
+		}
+
+		const harness = makeHarness()
+		try {
+			for (let attempt = 0; attempt < SELF_HOSTED_LOGIN_GLOBAL_RATE_LIMIT_ATTEMPTS; attempt++) {
+				const response = await harness.login("wrong-password-guess", `203.0.113.${attempt + 1}`)
+				expect(response.status).toBe(401)
+			}
+			// Once the global failure budget is exhausted, further guesses from fresh IPs are
+			// rejected before credential verification so rotating IPs cannot continue guessing.
+			const refusedWrong = await harness.login("wrong-password-guess", "198.51.100.250")
+			expect(refusedWrong.status).toBe(429)
+			expect(refusedWrong.body._tag).toBe("@maple/http/errors/SelfHostedLoginRateLimitError")
+			expect(Number(refusedWrong.retryAfter)).toBeGreaterThan(0)
+
+			const refusedCorrect = await harness.login(ROOT_PASSWORD, "198.51.100.251")
+			expect(refusedCorrect.status).toBe(429)
+			expect(refusedCorrect.body._tag).toBe("@maple/http/errors/SelfHostedLoginRateLimitError")
+			expect(Number(refusedCorrect.retryAfter)).toBeGreaterThan(0)
+		} finally {
+			await harness.dispose()
+		}
+	})
+
+	it("rate-limits preview sign-in attempts with 429 and Retry-After", async () => {
+		const harness = makeHarness()
+		try {
+			for (let attempt = 0; attempt < SELF_HOSTED_LOGIN_RATE_LIMIT_ATTEMPTS; attempt++) {
+				const response = await harness.previewSignIn("wrong-key", "203.0.113.7")
+				expect(response.status).toBe(401)
+			}
+			const throttled = await harness.previewSignIn("wrong-key", "203.0.113.7")
+			expect(throttled.status).toBe(429)
+			expect(throttled.body._tag).toBe("@maple/http/errors/SelfHostedLoginRateLimitError")
+			expect(Number(throttled.retryAfter)).toBeGreaterThan(0)
 		} finally {
 			await harness.dispose()
 		}

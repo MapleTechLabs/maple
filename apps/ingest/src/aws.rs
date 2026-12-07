@@ -496,7 +496,7 @@ impl S3Client {
                 headers.push(("if-match".to_owned(), format!("\"{etag}\"")));
             }
         }
-        self.send_full("PUT", key, "", headers, body)
+        self.send_full("PUT", key, "", headers, body, false)
             .await
             .map(|response| response.etag)
     }
@@ -516,7 +516,10 @@ impl S3Client {
     }
 
     async fn delete_with(&self, key: &str, headers: Vec<(String, String)>) -> Result<(), S3Error> {
-        match self.send("DELETE", key, "", headers, Vec::new()).await {
+        match self
+            .send_full("DELETE", key, "", headers, Vec::new(), false)
+            .await
+        {
             // S3 answers 204 for a key that was never there; treat an explicit
             // 404 the same way so a re-run of a half-finished cleanup is a no-op.
             Err(S3Error::Status { status: 404, .. }) | Ok(_) => Ok(()),
@@ -565,7 +568,7 @@ impl S3Client {
         extra_headers: Vec<(String, String)>,
         body: Vec<u8>,
     ) -> Result<Vec<u8>, S3Error> {
-        self.send_full(method, key, canonical_query, extra_headers, body)
+        self.send_full(method, key, canonical_query, extra_headers, body, true)
             .await
             .map(|response| response.body)
     }
@@ -577,6 +580,7 @@ impl S3Client {
         canonical_query: &str,
         extra_headers: Vec<(String, String)>,
         body: Vec<u8>,
+        read_body: bool,
     ) -> Result<S3Response, S3Error> {
         let credentials = self
             .credentials
@@ -646,16 +650,32 @@ impl S3Client {
             .get("etag")
             .and_then(|value| value.to_str().ok())
             .map(normalize_etag);
-        let body = response.bytes().await.unwrap_or_default();
         if status.is_success() {
+            if !read_body {
+                // Best-effort drain for keep-alive reuse without turning a post-commit
+                // PUT/DELETE body read failure into an error that drops the ETag.
+                drop(response.bytes().await);
+                return Ok(S3Response {
+                    body: Vec::new(),
+                    etag,
+                });
+            }
+            let body = response
+                .bytes()
+                .await
+                .map_err(|error| S3Error::Transport(error.to_string()))?;
             return Ok(S3Response {
-                body: body.to_vec(),
+                body: body.into(),
                 etag,
             });
         }
+        let body = match response.bytes().await {
+            Ok(bytes) => String::from_utf8_lossy(&bytes).chars().take(512).collect(),
+            Err(error) => format!("<failed to read error body: {error}>"),
+        };
         Err(S3Error::Status {
             status: status.as_u16(),
-            body: String::from_utf8_lossy(&body).chars().take(512).collect(),
+            body,
         })
     }
 }
@@ -790,5 +810,94 @@ mod tests {
     fn query_encoding_escapes_slashes() {
         assert_eq!(uri_encode_query("wal/v1/a b"), "wal%2Fv1%2Fa%20b");
         assert_eq!(uri_encode_path("wal/v1/a b"), "wal/v1/a%20b");
+    }
+
+    #[tokio::test]
+    async fn send_full_propagates_body_stream_transport_error() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.expect("accept");
+            let mut req_buf = [0u8; 1024];
+            drop(stream.read(&mut req_buf).await);
+            // Claim a 1000-byte body, send 7 bytes, then drop the socket so reading the body fails.
+            drop(
+                stream
+                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\npartial")
+                    .await,
+            );
+        });
+
+        let creds = Arc::new(CredentialsProvider::from_static(
+            "AKIDEXAMPLE".to_owned(),
+            "secret".to_owned(),
+        ));
+        let client = S3Client::new(
+            reqwest::Client::new(),
+            &format!("http://{addr}"),
+            "bucket".to_owned(),
+            "us-east-1".to_owned(),
+            creds,
+            Duration::from_secs(5),
+        );
+
+        let err = client
+            .get("wal/v1/segments/owner/shard-000-tinybird/000000000001.seg")
+            .await
+            .expect_err("truncated response body must not return Ok(empty)");
+        assert!(
+            matches!(err, S3Error::Transport(_)),
+            "expected S3Error::Transport, got {err:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn put_with_returns_etag_when_response_body_stream_fails() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.expect("accept");
+            let mut req_buf = [0u8; 1024];
+            drop(stream.read(&mut req_buf).await);
+            // Commit 200 OK with an ETag, then drop the socket mid-body.
+            drop(
+                stream
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\nETag: \"committed-claim-etag\"\r\nContent-Length: 1000\r\n\r\npartial",
+                    )
+                    .await,
+            );
+        });
+
+        let creds = Arc::new(CredentialsProvider::from_static(
+            "AKIDEXAMPLE".to_owned(),
+            "secret".to_owned(),
+        ));
+        let client = S3Client::new(
+            reqwest::Client::new(),
+            &format!("http://{addr}"),
+            "bucket".to_owned(),
+            "us-east-1".to_owned(),
+            creds,
+            Duration::from_secs(5),
+        );
+
+        let etag = client
+            .put_with(
+                "wal/v1/claims/owner",
+                b"claim".to_vec(),
+                PutCondition::Absent,
+            )
+            .await
+            .expect("committed 2xx PUT must return ETag even if body read fails");
+        assert_eq!(etag.as_deref(), Some("committed-claim-etag"));
     }
 }

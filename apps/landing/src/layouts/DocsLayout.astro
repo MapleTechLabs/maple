@@ -33,7 +33,7 @@ interface Props {
 const { title, description, headings, currentSlug, image = "/og-docs.png", mdHref, editHref, wide = false, bleed = false, noindex = false } = Astro.props;
 const stars = await getGitHubStars();
 
-const pageTitle = currentSlug || noindex ? `${title} · Maple Docs` : "Maple Docs";
+const pageTitle = currentSlug || noindex ? `${title} · Maple Docs` : "Maple Docs · OpenTelemetry Observability Documentation";
 const canonicalUrl = new URL(Astro.url.pathname, Astro.site).toString();
 const absoluteImage = image.startsWith("http") ? image : new URL(image, Astro.site).toString();
 const hasToc = !wide && !bleed && headings.some((h) => h.depth >= 2 && h.depth <= 3);
@@ -58,7 +58,7 @@ const metaDescription = description.replaceAll("`", "");
         {mdHref && (
             <link rel="alternate" type="text/markdown" href={new URL(mdHref, Astro.site).toString()} />
         )}
-        <meta property="og:type" content="article" />
+        <meta property="og:type" content={currentSlug ? "article" : "website"} />
         <meta property="og:site_name" content="Maple" />
         <meta property="og:locale" content="en_US" />
         <meta property="og:title" content={pageTitle} />

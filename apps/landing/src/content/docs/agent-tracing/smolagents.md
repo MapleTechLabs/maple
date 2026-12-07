@@ -1,6 +1,6 @@
 ---
-title: "Trace Hugging Face smolagents with OpenTelemetry"
-description: "Send smolagents runs to Maple through the OpenInference instrumentor so each conversation shows up as one Agent Session."
+title: "Trace smolagents with OpenTelemetry"
+description: "Send Hugging Face smolagents runs to Maple via OpenInference and OpenTelemetry, grouped into one Agent Session per conversation."
 group: "AI Frameworks"
 order: 25
 navLabel: "smolagents"
@@ -146,3 +146,4 @@ Run two or three messages through `handle_message` with the same conversation id
 
 - [Agent Sessions overview](/docs/agent-sessions/overview)
 - [LiteLLM](/docs/agent-tracing/litellm) and [OpenRouter](/docs/agent-tracing/openrouter), if your models go through either gateway
+- [All agent tracing guides](/docs/agent-tracing): compare supported frameworks, provider SDKs, and gateways.

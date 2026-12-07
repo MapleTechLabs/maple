@@ -1,6 +1,6 @@
 ---
 title: "Embed dashboard charts in your own product"
-description: "Put a live Maple chart in your admin panel, internal tool or customer-facing page with a plain iframe. Make the dashboard public, copy the chart's embed snippet, and set theme, time range, refresh and variables in the URL."
+description: "Embed live Maple dashboard charts in your app or admin panel with an iframe. Configure theme, time range, refresh, and variables via URL parameters."
 group: "Dashboards"
 order: 2
 navLabel: "Embed charts"
@@ -127,7 +127,7 @@ A relative window, from `range` or from the dashboard, is recalculated on every 
 
 Only charts on a dashboard can be embedded. Pages such as Traces, Logs, Errors or the Service map can't be. Put the chart you need on a dashboard first.
 
-On a dashboard, every chart you can add today can be embedded except **Recent Traces**. That covers query builder charts, raw SQL charts, markdown, funnels, paths and the service, error and log presets.
+On a dashboard, every chart you can add today can be embedded except **Recent Traces**. That covers query builder charts, raw SQL charts, PromQL charts, markdown, funnels, paths, and the service, error, and log presets.
 
 Older dashboards can hold charts built on data sources Maple no longer offers, such as trace facets or metric summaries. Those can't be embedded either. For any chart that can't be embedded, **Embed chart** is grayed out, and hovering it says why.
 
@@ -137,9 +137,9 @@ Older dashboards can hold charts built on data sources Maple no longer offers, s
 
 Pick the option that matches how permanent you want it to be:
 
-- **Turn off every embed on the dashboard, reversibly.** Set the dashboard back to **Not shared** in its Share dialog. Every chart link on it stops working. Set it to **Anyone with the link** again and the same links, and the embeds using them, work again.
+- **Turn off every embed on the dashboard, reversibly.** Set the dashboard back to **Not shared** (or **Anyone in this organization**) in its Share dialog. Every chart link on it stops working. Set it to **Anyone with the link** again and the same links, and the embeds using them, work again.
 - **Kill one chart's link for good.** Open **Embed chart** on that chart and click **Replace**. The old link never works again, and the dialog shows a new one. Anyone still embedding the chart needs the new link.
-- **Remove one chart's link through the API, without replacing it.** Use a key that has `dashboards:write`:
+- **Remove one chart's link through the API, without replacing it.** Use a key that has `dashboards:write` (EU organizations use `https://api.eu.maple.dev`):
 
 ```bash
 curl -X DELETE \
@@ -174,3 +174,9 @@ The chart is a JavaScript app, so it won't render inside an iframe whose `sandbo
 ### Does the embed work when my app uses a light theme?
 
 Add `&theme=light` to the link. Without `theme`, first-time viewers see the dark theme and returning viewers see the theme they last chose. Set `theme` explicitly so every viewer sees the same chart. The embed has no background, so the chart's card sits on your page in either theme.
+
+## Next steps
+
+- [Build dashboards](/docs/dashboards/build-dashboards): create charts, funnels, variables, and public share links.
+- [Maple REST API](/docs/reference/api): manage dashboards and share links programmatically.
+- [Data regions](/docs/reference/regions): US and EU host URLs for embeds and API calls.

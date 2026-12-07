@@ -79,7 +79,7 @@ describe("alerting through alchemy's Worker bridge", () => {
 			// The shape of `runScheduled`: the tick graph provided around the tick,
 			// under the event context the bridge hands the cron listener.
 			yield* Effect.withSpan("alerting.scheduler_tick")(Effect.void).pipe(
-				Effect.provide(layerTick(workerEnv)),
+				Effect.provide(layerTick("alert", workerEnv)),
 				Effect.provide(services),
 			)
 			const flushedBeforeClose = recorded.length

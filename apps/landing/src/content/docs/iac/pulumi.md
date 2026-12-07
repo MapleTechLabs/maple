@@ -1,6 +1,6 @@
 ---
-title: "Pulumi"
-description: "Manage Maple dashboards, alert rules, notification destinations, uptime monitors, scrape targets and API keys from Pulumi programs in TypeScript or Go."
+title: "Maple Pulumi provider (TypeScript & Go)"
+description: "Manage Maple dashboards, alert rules, destinations, uptime monitors, status pages, scrape targets, and API keys with Pulumi in TypeScript or Go."
 group: "Infrastructure as Code"
 order: 5
 icon: "pulumi"
@@ -9,13 +9,13 @@ navLabel: "Pulumi"
 
 The Maple provider for [Pulumi](https://www.pulumi.com) manages Maple configuration from a Pulumi program: dashboards, alert rules and their destinations, uptime monitors, status pages, scrape targets and API keys. It is the [Terraform provider](/docs/iac/terraform) packaged for Pulumi, so it has the same resources and the same validation, and it talks to the same public [v2 API](/docs/reference/api).
 
-|            |                                                                                 |
-| ---------- | ------------------------------------------------------------------------------- |
+|            |                                                                                        |
+| ---------- | -------------------------------------------------------------------------------------- |
 | TypeScript | [`@maple-dev/pulumi`](https://www.npmjs.com/package/@maple-dev/pulumi), 0.3.0 or later |
-| Go         | `github.com/MapleTechLabs/pulumi-maple/sdk/go/maple`, 0.3.0 or later            |
-| Pulumi     | 3.0 or later                                                                    |
-| Source     | [MapleTechLabs/pulumi-maple](https://github.com/MapleTechLabs/pulumi-maple)     |
-| Fields     | [Terraform resources](/docs/iac/terraform-resources), with names in `camelCase` |
+| Go         | `github.com/MapleTechLabs/pulumi-maple/sdk/go/maple`, 0.3.0 or later                   |
+| Pulumi     | 3.0 or later                                                                           |
+| Source     | [MapleTechLabs/pulumi-maple](https://github.com/MapleTechLabs/pulumi-maple)            |
+| Fields     | [Terraform resources](/docs/iac/terraform-resources), with names in `camelCase`        |
 
 ## Quick start
 
@@ -194,4 +194,10 @@ Rotation is the one difference from Terraform, which rolls the key in place. Pul
 
 ## Removing things
 
-`pulumi destroy`, or deleting a resource from the program, deletes the dashboard, rule, destination, monitor or scrape target in Maple and revokes an API key. Removing an optional field clears it in Maple, except for the fields marked **default** in the [resource reference](/docs/iac/terraform-resources), which keep their last value (a few status page fields reset to a fixed default instead).
+`pulumi destroy`, or deleting a resource from the program, deletes the dashboard, rule, destination, monitor, status page, or scrape target in Maple and revokes an API key. Removing an optional field clears it in Maple, except for the fields marked **default** in the [resource reference](/docs/iac/terraform-resources), which keep their last value (a few status page fields reset to a fixed default instead).
+
+## Next steps
+
+- [Terraform resources](/docs/iac/terraform-resources): full field reference for every resource (use `camelCase` in Pulumi).
+- [Alert rules](/docs/alerting/alert-rules): configure signals, thresholds, and notification routing.
+- [Build dashboards](/docs/dashboards/build-dashboards): build charts, templates, and variables.

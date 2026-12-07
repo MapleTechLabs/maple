@@ -339,9 +339,10 @@ final class SessionController {
 	}
 
 	func signOut() async {
-		// While the token is still valid: the server keys the device on the
-		// org in the token, so this has to happen before Clerk drops it.
+		// While the token is still valid: the server keys the device and widget
+		// credentials on the org in the token, so both must complete before Clerk drops it.
 		await PushRegistrar.shared.unregisterAll(api: api, organizationIds: memberIds)
+		await WidgetPublisher.shared.revokeServerCredentials(api: api, organizationIds: memberIds)
 		// Same reason, plus one of its own: an activity left running would keep
 		// someone else's incident on this phone's Lock Screen after sign-out.
 		await LiveActivityController.shared.stop()
@@ -362,6 +363,7 @@ final class SessionController {
 	func deleteAccount() async throws {
 		guard let user = Clerk.shared.user else { return }
 		await PushRegistrar.shared.unregisterAll(api: api, organizationIds: memberIds)
+		await WidgetPublisher.shared.revokeServerCredentials(api: api, organizationIds: memberIds)
 		await LiveActivityController.shared.stop()
 		try await user.delete()
 		try? await Clerk.shared.auth.signOut()

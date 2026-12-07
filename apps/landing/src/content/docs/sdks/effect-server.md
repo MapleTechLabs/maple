@@ -1,6 +1,6 @@
 ---
 title: "Effect SDK on servers"
-description: "Set up the Effect SDK on Node.js, Bun, or Deno with environment-variable auto-detection."
+description: "Set up the Maple Effect SDK on Node.js, Bun, or Deno for OpenTelemetry traces, logs, metrics, and server-side track() events."
 group: "Instrumentation"
 order: 2
 navLabel: "Server"
@@ -36,7 +36,7 @@ Set `MAPLE_INGEST_KEY` to an ingest key from **Settings → Ingestion** (use the
 
 The server layer always exports. There is no disable switch. A missing ingest key does not turn export off, so a keyless app pointed at [Maple Local](/docs/local-mode) or your own OTLP collector still sends telemetry.
 
-A keyless app cannot send to Maple's hosted ingest: every request is rejected with `401`, and the SDK logs a one-time warning. For local development that exports nothing, point `MAPLE_ENDPOINT` at a sink you control, or use `MapleFlush.make`, which does nothing without a key.
+A keyless app cannot send to Maple Cloud ingest: every request is rejected with `401`, and the SDK logs a one-time warning. For local development that exports nothing without a key, point `MAPLE_ENDPOINT` at a sink you control, or import `MapleFlush` from `@maple-dev/effect-sdk/server` and call `MapleFlush.make(...)` (which buffers in memory and exports nothing when no key is set). See [Configuration reference](/docs/sdks/effect#configuration-reference) for every option.
 
 ## Environment variables
 
@@ -96,7 +96,7 @@ Some funnel steps only happen on the backend: a `signup_completed` in a webhook 
 
 ```typescript
 import { MapleEvents } from "@maple-dev/effect-sdk/server"
-import { Effect, Layer } from "effect"
+import { Effect } from "effect"
 
 const EventsLive = MapleEvents.layer({ serviceName: "billing" })
 
@@ -123,15 +123,17 @@ Outside an Effect runtime, `MapleEvents.makeHandle(config)` returns a plain `{ t
 You can send properties such as a user's plan or an account's seat count on any event, or on their own with `identify` and `groupIdentify`:
 
 ```typescript
-yield * events.track("plan_started", { userId, groupId: orgId, set: { plan }, groupSet: { plan } })
+const recordPlanStarted = Effect.gen(function* () {
+	const events = yield* MapleEvents.MapleEvents
+	yield* events.track("plan_started", { userId, groupId: orgId, set: { plan }, groupSet: { plan } })
 
-// After sign-in: the user's properties, and the device they used before it.
-yield *
-	events.identify(userId, {
+	// After sign-in: the user's properties, and the device they used before it.
+	yield* events.identify(userId, {
 		visitorId,
 		set: { role: "admin" },
 		setOnce: { signup_channel: "api" },
 	})
+})
 
 yield * events.groupIdentify(orgId, { seats: 12, industry: "fintech" })
 ```

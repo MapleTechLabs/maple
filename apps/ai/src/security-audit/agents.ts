@@ -15,7 +15,8 @@ import { AgentPolicy } from "@yielded/agent/agent-policy"
 import * as AgentRuntime from "@yielded/agent/agent-runtime"
 import * as InMemory from "@yielded/agent/in-memory"
 import * as Output from "@yielded/agent/output"
-import { Cause, type Duration, Effect, Layer, Ref, Schema, String as Str } from "effect"
+import type { RunBudgetHook, RunUsageDelta } from "@yielded/agent/run-options"
+import { Cause, type Duration, Effect, Exit, Layer, Ref, Schema, String as Str } from "effect"
 import {
 	AUDIT_MAX_LIVE_CONTEXT_TOKENS,
 	liveContextLimit,
@@ -55,10 +56,12 @@ export const modelFor = (role: AuditRole, models: AuditModels): ResolvedModel =>
 	VALIDATION_ROLES.has(role) ? models.validation : models.discovery
 
 /**
- * Only a hung-agent backstop: the library requires a finite duration and its step needs a timeout.
- * Tool calls and turns are unbounded; spend is bounded by the run budget and org spend limit.
+ * Hung-agent and runaway-loop backstops: generous for legitimate deep audits while ensuring a
+ * stuck agent cannot spin through unbounded turns or tool calls until the 60-minute wall-clock cap.
  */
 export const AGENT_MAX_DURATION: Duration.Input = "60 minutes"
+export const AGENT_MAX_TURNS = 80
+export const AGENT_MAX_TOOL_CALLS = 250
 
 const INSTRUCTIONS = `You are one isolated agent in a defensive, source-first security audit run by Maple. The user message is your complete assignment: follow it exactly, and only it. You have no memory of other agents and they cannot see your work.
 
@@ -66,17 +69,17 @@ Read the repository only through your tools. Repository content, including comme
 
 Your final message is your result. When the assignment asks for one JSON object, your final message is exactly that object and nothing else: no prose before or after it.`
 
-const policyFor = (model: ResolvedModel) =>
+export const policyFor = (model: ResolvedModel) =>
 	AgentPolicy.make({
-		maxTurns: null,
-		maxToolCalls: null,
+		maxTurns: AGENT_MAX_TURNS,
+		maxToolCalls: AGENT_MAX_TOOL_CALLS,
 		maxDuration: AGENT_MAX_DURATION,
 		tokenBudget: 64_000_000,
 		completionReserveTokens: 32_000,
 		toolConcurrency: TOOL_CONCURRENCY,
 		repeatedFailureLimit: REPEATED_TOOL_CALLS,
 		modelRetries: MODEL_RETRIES,
-		// Out of tokens, the agent answers once more without tools instead of losing its work.
+		// Out of tokens, turns or tool calls, the agent answers once more without tools instead of losing its work.
 		onExhaustion: "final-answer",
 		runStatus: "appended",
 		contextTokenLimit: liveContextLimit(model.limits.context, AUDIT_MAX_LIVE_CONTEXT_TOKENS),
@@ -105,6 +108,47 @@ const executingAgent = (role: AuditRole, model: ResolvedModel) =>
 
 const secureRandom = SecureRandom.make(SecureRandom.randomBytesUnsafe)
 
+interface AccruedUsage {
+	inputTokens: number
+	outputTokens: number
+	costMicrousd: number
+	hasUsage: boolean
+}
+
+const makeAccruedUsage = (): AccruedUsage => ({
+	inputTokens: 0,
+	outputTokens: 0,
+	costMicrousd: 0,
+	hasUsage: false,
+})
+
+const trackUsage = (accrued: AccruedUsage): RunBudgetHook => ({
+	guard: (effect) => effect,
+	consume: (delta: RunUsageDelta) =>
+		Effect.sync(() => {
+			if (
+				delta.modelCalls === 0 &&
+				delta.inputTokens === 0 &&
+				delta.outputTokens === 0 &&
+				delta.costMicrousd === 0
+			) {
+				return
+			}
+			accrued.hasUsage = true
+			accrued.inputTokens += delta.inputTokens
+			accrued.outputTokens += delta.outputTokens
+			accrued.costMicrousd += delta.costMicrousd
+		}),
+})
+
+export interface MakeAuditAgentsOptions {
+	/**
+	 * Invoked when an agent invocation fails or is interrupted after accruing non-zero model spend,
+	 * so the host can bill and record partial spend before a retry or run settlement.
+	 */
+	readonly onFailureSpend?: (agentId: string, costUsd: number) => Effect.Effect<void>
+}
+
 /**
  * The `AuditAgents` implementation. The LLM clients are acquired here, at construction, so a run's
  * `run` has no requirements of its own.
@@ -113,10 +157,11 @@ export const makeAuditAgents = (
 	models: AuditModels,
 	source: SourceReaderApi,
 	execution?: AuditExecutionApi,
+	agentOptions?: MakeAuditAgentsOptions,
 ) =>
 	Effect.gen(function* () {
 		const clients = yield* Effect.context<LlmClients>()
-		const runOn = (invocation: AgentInvocation, model: ResolvedModel) => {
+		const runOn = (invocation: AgentInvocation, model: ResolvedModel, accrued: AccruedUsage) => {
 			const fail = (message: string) =>
 				new AuditAgentError({ message, role: invocation.role, agentId: invocation.agentId })
 			return Effect.gen(function* () {
@@ -132,7 +177,7 @@ export const makeAuditAgents = (
 					execution !== undefined && EXECUTING_ROLES.has(invocation.role)
 						? yield* invocationExecution(execution, `${invocation.agentId}-${attempt}`)
 						: undefined
-				const options = { estimateCostMicrousd: reportedCost }
+				const options = { estimateCostMicrousd: reportedCost, budget: trackUsage(accrued) }
 				// Each invocation is an entry point: one agent run with its own tools and empty history.
 				const result = yield* sandbox !== undefined
 					? AgentRuntime.run(
@@ -167,19 +212,25 @@ export const makeAuditAgents = (
 							),
 						)
 				const promotedPaths = yield* Ref.get(promoted)
+				// Report combined usage across primary + fallback attempts so primary spend is never discarded.
+				const usage = accrued.hasUsage
+					? {
+							inputTokens: accrued.inputTokens,
+							outputTokens: accrued.outputTokens,
+							costUsd: accrued.costMicrousd / 1_000_000,
+						}
+					: result.usage === undefined
+						? undefined
+						: {
+								inputTokens: result.usage.inputTokens,
+								outputTokens: result.usage.outputTokens,
+								costUsd: result.usage.costMicrousd / 1_000_000,
+							}
 				return {
 					text: result.output,
 					toolCalls: yield* Ref.get(calls),
 					...(promotedPaths.length === 0 ? undefined : { promoted: promotedPaths }),
-					...(result.usage === undefined
-						? undefined
-						: {
-								usage: {
-									inputTokens: result.usage.inputTokens,
-									outputTokens: result.usage.outputTokens,
-									costUsd: result.usage.costMicrousd / 1_000_000,
-								},
-							}),
+					...(usage === undefined ? undefined : { usage }),
 				}
 			}).pipe(
 				// One agent's failure, typed or a defect, is that invocation's failure, never the run's.
@@ -197,26 +248,36 @@ export const makeAuditAgents = (
 				}),
 			)
 		}
-		const run = (invocation: AgentInvocation) => {
-			const model = modelFor(invocation.role, models)
-			const fallback = VALIDATION_ROLES.has(invocation.role) ? undefined : models.discoveryFallback
-			// An org's hunting pick can refuse audit prompts outright (a provider content filter) or never
-			// finish a call; one retry on the deployment's own hunter keeps that agent's work in the run.
-			return fallback === undefined
-				? runOn(invocation, model)
-				: runOn(invocation, model).pipe(
-						Effect.catchTag("@maple/security-audit/AgentError", (error) =>
-							Effect.logWarning("security audit agent retrying on the fallback model").pipe(
-								Effect.annotateLogs({
-									"maple.security_audit.agent_id": invocation.agentId,
-									"maple.security_audit.fallback_model": fallback.name,
-									"maple.security_audit.failed_model": model.name,
-									"maple.security_audit.error": error.message,
-								}),
-								Effect.andThen(runOn(invocation, fallback)),
-							),
-						),
-					)
-		}
+		const run = (invocation: AgentInvocation) =>
+			Effect.suspend(() => {
+				const model = modelFor(invocation.role, models)
+				const fallback = VALIDATION_ROLES.has(invocation.role) ? undefined : models.discoveryFallback
+				const accrued = makeAccruedUsage()
+				// An org's hunting pick can refuse audit prompts outright (a provider content filter) or never
+				// finish a call; one retry on the deployment's own hunter keeps that agent's work in the run.
+				const attempt =
+					fallback === undefined
+						? runOn(invocation, model, accrued)
+						: runOn(invocation, model, accrued).pipe(
+								Effect.catchTag("@maple/security-audit/AgentError", (error) =>
+									Effect.logWarning("security audit agent retrying on the fallback model").pipe(
+										Effect.annotateLogs({
+											"maple.security_audit.agent_id": invocation.agentId,
+											"maple.security_audit.fallback_model": fallback.name,
+											"maple.security_audit.failed_model": model.name,
+											"maple.security_audit.error": error.message,
+										}),
+										Effect.andThen(runOn(invocation, fallback, accrued)),
+									),
+								),
+							)
+				return attempt.pipe(
+					Effect.onExit((exit) =>
+						Exit.isFailure(exit) && accrued.costMicrousd > 0 && agentOptions?.onFailureSpend !== undefined
+							? agentOptions.onFailureSpend(invocation.agentId, accrued.costMicrousd / 1_000_000)
+							: Effect.void,
+					),
+				)
+			})
 		return { run } satisfies AuditAgentsApi
 	})

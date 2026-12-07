@@ -1,6 +1,6 @@
 ---
-title: "Rust instrumentation"
-description: "Instrument a Rust application with OpenTelemetry and send traces, logs, and metrics to Maple."
+title: "Rust OpenTelemetry instrumentation"
+description: "Instrument a Rust app with OpenTelemetry and the tracing crate (Axum, Tower, reqwest) to send traces, logs, and metrics to Maple."
 group: "Instrumentation"
 order: 9
 navLabel: "Rust"
@@ -317,6 +317,15 @@ async fn process_order(order_id: String) {
         error!(error = %e, "payment failed");
     }
 }
+```
+
+## Shutdown and flush
+
+Batch span, log, and metric exporters buffer telemetry in memory. Call `telemetry.shutdown()` before `main` returns (and in your `tokio::signal::ctrl_c()` / `SIGTERM` shutdown hook for servers) so queued data flushes before the process exits:
+
+```rust
+tokio::signal::ctrl_c().await?;
+telemetry.shutdown();
 ```
 
 ## Verify

@@ -1,6 +1,6 @@
 ---
-title: "AWS Lambda instrumentation"
-description: "Instrument Node.js and Python AWS Lambda functions with the OpenTelemetry Lambda layers and send traces, logs, and metrics to Maple."
+title: "AWS Lambda OpenTelemetry instrumentation"
+description: "Instrument Node.js and Python AWS Lambda functions with OpenTelemetry Lambda layers to send traces and metrics (plus Node.js logs) to Maple."
 group: "Instrumentation"
 order: 15
 navLabel: "AWS Lambda"
@@ -12,19 +12,19 @@ To have a coding agent do this setup, use the [maple-onboard](https://github.com
 
 ## Prerequisites
 
-- A Lambda function on a Node.js 18+ or Python 3.9+ managed runtime.
+- A Lambda function on a Node.js 18+ or Python 3.9+ managed runtime. (For Go, Java, .NET, or Rust Lambdas, use the language guide and flush the provider before returning.)
 - An ingest key from **Settings → Ingestion** in Maple. Use the private key (`maple_sk_…`).
 
 ## Add the layer
 
 The OpenTelemetry project publishes one layer per language in every AWS region, from AWS account `184161586896`. Each release has its own layer name, with the version in it:
 
-| Runtime | Layer ARN                                                                     |
-| ------- | ----------------------------------------------------------------------------- |
-| Node.js | `arn:aws:lambda:<region>:184161586896:layer:opentelemetry-nodejs-0_24_0:1`    |
-| Python  | `arn:aws:lambda:<region>:184161586896:layer:opentelemetry-python-0_22_0:1`    |
+| Runtime | Layer ARN                                                                  |
+| ------- | -------------------------------------------------------------------------- |
+| Node.js | `arn:aws:lambda:<region>:184161586896:layer:opentelemetry-nodejs-0_24_0:1` |
+| Python  | `arn:aws:lambda:<region>:184161586896:layer:opentelemetry-python-0_22_0:1` |
 
-Replace `<region>` with your function's region. A layer can only be used in the region it was published in. The versions above are the releases of October 2026. Check the [releases page](https://github.com/open-telemetry/opentelemetry-lambda/releases) for newer ones (`layer-nodejs/…` and `layer-python/…`).
+Replace `<region>` with your function's region. A layer can only be used in the region it was published in. Check the [OpenTelemetry Lambda releases](https://github.com/open-telemetry/opentelemetry-lambda/releases) for newer versions (`layer-nodejs/…` and `layer-python/…`).
 
 Add the layer to the function. The next step sets `AWS_LAMBDA_EXEC_WRAPPER`, which makes the runtime start your handler through the layer's wrapper.
 
@@ -93,34 +93,34 @@ Add a `collector.yaml` to your deployment package:
 
 ```yaml
 receivers:
-  otlp:
-    protocols:
-      http:
-        endpoint: "localhost:4318"
+    otlp:
+        protocols:
+            http:
+                endpoint: "localhost:4318"
 
 processors:
-  batch: {}
+    batch: {}
 
 exporters:
-  otlphttp:
-    endpoint: "https://ingest.maple.dev" # EU: https://ingest.eu.maple.dev
-    headers:
-      authorization: "Bearer ${env:MAPLE_INGEST_KEY}"
+    otlphttp:
+        endpoint: "https://ingest.maple.dev" # EU: https://ingest.eu.maple.dev
+        headers:
+            authorization: "Bearer ${env:MAPLE_INGEST_KEY}"
 
 service:
-  pipelines:
-    traces:
-      receivers: [otlp]
-      processors: [batch]
-      exporters: [otlphttp]
-    metrics:
-      receivers: [otlp]
-      processors: [batch]
-      exporters: [otlphttp]
-    logs:
-      receivers: [otlp]
-      processors: [batch]
-      exporters: [otlphttp]
+    pipelines:
+        traces:
+            receivers: [otlp]
+            processors: [batch]
+            exporters: [otlphttp]
+        metrics:
+            receivers: [otlp]
+            processors: [batch]
+            exporters: [otlphttp]
+        logs:
+            receivers: [otlp]
+            processors: [batch]
+            exporters: [otlphttp]
 ```
 
 The layer adds the `decouple` processor after `batch` on its own. Then change the function's variables: point the SDK at the local collector, and give the collector the key:
