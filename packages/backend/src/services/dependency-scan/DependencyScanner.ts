@@ -146,6 +146,8 @@ export interface DependencyScanRequest {
 	readonly trigger: DependencyScanTrigger
 	/** Scan this commit instead of the tracked branch head; it then never reconciles findings. */
 	readonly commitSha?: GitCommitSha | undefined
+	/** A scheduled scan's branch head, as a branch sync just listed it; used only when `ref` matches. */
+	readonly knownHead?: { readonly ref: string; readonly sha: GitCommitSha } | undefined
 }
 
 export type DependencyScanOutcome =
@@ -443,22 +445,36 @@ export class DependencyScanner extends Context.Service<DependencyScanner, Depend
 					const provider = yield* sources
 						.resolve(repository.provider)
 						.pipe(Effect.mapError(scanError("Could not use the repository's provider")))
+					// The scheduled sync lists branches right before, so its head saves a provider call.
+					const listedHead =
+						request.commitSha === undefined &&
+						request.trigger === "schedule" &&
+						request.knownHead?.ref === ref
+							? request.knownHead.sha
+							: undefined
+					if (request.commitSha === undefined)
+						yield* Effect.annotateCurrentSpan(
+							"maple.depscan.head_source",
+							listedHead === undefined ? "get_commit" : "branch_sync",
+						)
 					// A repository the provider refuses to show is an answer, not a failed scan.
 					const resolved =
-						request.commitSha === undefined
-							? yield* provider.resolveRef(installation, repo, ref).pipe(
-									Effect.map((head) => Result.succeed(head)),
-									Effect.catchTags({
-										"@maple/http/errors/VcsRepositoryBlockedError":
-											unreachable("blocked"),
-										"@maple/http/errors/VcsRepoUnavailableError":
-											unreachable("unavailable"),
-										"@maple/http/errors/VcsInstallationGoneError":
-											unreachable("installation_gone"),
-									}),
-									Effect.mapError(scanError(`Could not resolve ${ref}`)),
-								)
-							: Result.succeed(Option.some(request.commitSha))
+						listedHead !== undefined
+							? Result.succeed(Option.some(listedHead))
+							: request.commitSha === undefined
+								? yield* provider.resolveRef(installation, repo, ref).pipe(
+										Effect.map((head) => Result.succeed(head)),
+										Effect.catchTags({
+											"@maple/http/errors/VcsRepositoryBlockedError":
+												unreachable("blocked"),
+											"@maple/http/errors/VcsRepoUnavailableError":
+												unreachable("unavailable"),
+											"@maple/http/errors/VcsInstallationGoneError":
+												unreachable("installation_gone"),
+										}),
+										Effect.mapError(scanError(`Could not resolve ${ref}`)),
+									)
+								: Result.succeed(Option.some(request.commitSha))
 					if (Result.isFailure(resolved)) {
 						yield* Effect.annotateCurrentSpan({
 							"maple.depscan.outcome": "repository_unreachable",
@@ -737,14 +753,18 @@ export class DependencyScanner extends Context.Service<DependencyScanner, Depend
 }
 
 /** Binds the VCS sync's scan requests to the scanner. A failed scan is recorded on its row and logged; the job stands. */
-export const DependencyScanSinkLive = Layer.effect(
+export const DependencyScanSinkFromScanner = Layer.effect(
 	DependencyScanSink,
 	Effect.gen(function* () {
 		const scanner = yield* DependencyScanner
 		return {
 			onScanRequested: (installation, repository, job) =>
 				scanner
-					.scan(installation, repository, { trigger: job.trigger, commitSha: job.commitSha })
+					.scan(installation, repository, {
+						trigger: job.trigger,
+						commitSha: job.commitSha,
+						knownHead: job.knownHead,
+					})
 					.pipe(
 						Effect.asVoid,
 						// The scan row records the failure; a defect still fails the job so it shows.
@@ -761,4 +781,8 @@ export const DependencyScanSinkLive = Layer.effect(
 					),
 		}
 	}),
-).pipe(Layer.provide(DependencyScanner.layer))
+)
+
+export const DependencyScanSinkLive = DependencyScanSinkFromScanner.pipe(
+	Layer.provide(DependencyScanner.layer),
+)

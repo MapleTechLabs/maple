@@ -3836,6 +3836,169 @@ describe("VcsSyncService orchestrator", () => {
 		}).pipe(Effect.provide(orchestratorLayer(testDb, { sent, repos })))
 	})
 
+	describe("scheduled dependency scans", () => {
+		const scheduledSync: VcsSyncJob = {
+			kind: "installation-sync",
+			provider: "github",
+			externalInstallationId: "42",
+			reason: "scheduled",
+		}
+		const scansIn = (sent: ReadonlyArray<VcsSyncJob>) =>
+			Arr.filter(sent, (job) => job.kind === "dependency-scan")
+
+		/** Runs the scheduled sync, then the sync-branches job it queued, as the queue would. */
+		const syncThenListBranches = Effect.gen(function* () {
+			const svc = yield* VcsSyncService
+			const repo = yield* VcsRepository
+			yield* seedInstallation(repo, asOrgId("org_orch"))
+			return yield* svc.processMessage(Schema.encodeSync(VcsSyncJob)(scheduledSync))
+		})
+
+		it.effect("queues one scan per repository, after its branch sync, carrying the listed head", () => {
+			const testDb = createTestDb(trackedDbs)
+			const sent: Array<VcsSyncJob> = []
+			return Effect.gen(function* () {
+				const svc = yield* VcsSyncService
+				yield* syncThenListBranches
+				// The installation sync no longer queues the scan beside the branch sync.
+				assert.lengthOf(scansIn(sent), 0)
+				assert.deepStrictEqual(
+					Arr.map(sent, (job) => job.kind),
+					["sync-branches", "repo-scan"],
+				)
+				const branchSync = sent[0]
+				assert.ok(branchSync?.kind === "sync-branches" && branchSync.scanDependencies === true)
+				sent.length = 0
+				yield* svc.processMessage(Schema.encodeSync(VcsSyncJob)(branchSync))
+				assert.deepStrictEqual(scansIn(sent), [
+					{
+						kind: "dependency-scan",
+						provider: "github",
+						externalInstallationId: "42",
+						externalRepoId: "7",
+						trigger: "schedule",
+						knownHead: { ref: "main", sha: decodeGitCommitSha(SHA_A) },
+					},
+				])
+			}).pipe(
+				Effect.provide(
+					orchestratorLayer(testDb, {
+						sent,
+						repos: oneRepo,
+						scanRequests: [],
+						repoScanRequests: [],
+						branches: [
+							{ name: "main", headSha: SHA_A },
+							{ name: "feature/x", headSha: SHA_B },
+						],
+					}),
+				),
+			)
+		})
+
+		it.effect("still queues a scan, without a head, when the branch listing fails", () =>
+			Effect.forEach(
+				[
+					new VcsRepoUnavailableError({ message: "repo gone" }),
+					new VcsProviderError({ message: "GitHub is down" }),
+				],
+				(fetchBranchesError) => {
+					const testDb = createTestDb(trackedDbs)
+					const sent: Array<VcsSyncJob> = []
+					return Effect.gen(function* () {
+						const svc = yield* VcsSyncService
+						yield* syncThenListBranches
+						const branchSync = sent[0]
+						assert.ok(branchSync?.kind === "sync-branches")
+						sent.length = 0
+						yield* Effect.exit(svc.processMessage(Schema.encodeSync(VcsSyncJob)(branchSync)))
+						assert.deepStrictEqual(
+							scansIn(sent),
+							[
+								{
+									kind: "dependency-scan",
+									provider: "github",
+									externalInstallationId: "42",
+									externalRepoId: "7",
+									trigger: "schedule",
+								},
+							],
+							fetchBranchesError._tag,
+						)
+					}).pipe(
+						Effect.provide(
+							orchestratorLayer(testDb, {
+								sent,
+								repos: oneRepo,
+								scanRequests: [],
+								fetchBranchesError,
+							}),
+						),
+					)
+				},
+				{ discard: true },
+			),
+		)
+
+		it.effect("queues a scan without a head when the listing does not show the tracked branch", () => {
+			const testDb = createTestDb(trackedDbs)
+			const sent: Array<VcsSyncJob> = []
+			return Effect.gen(function* () {
+				const svc = yield* VcsSyncService
+				yield* syncThenListBranches
+				const branchSync = sent[0]
+				assert.ok(branchSync?.kind === "sync-branches")
+				sent.length = 0
+				yield* svc.processMessage(Schema.encodeSync(VcsSyncJob)(branchSync))
+				assert.deepStrictEqual(
+					Arr.map(scansIn(sent), (job) => "knownHead" in job),
+					[false],
+				)
+			}).pipe(
+				Effect.provide(
+					orchestratorLayer(testDb, {
+						sent,
+						repos: oneRepo,
+						scanRequests: [],
+						branches: [{ name: "feature/x", headSha: SHA_B }],
+						branchesTruncated: true,
+					}),
+				),
+			)
+		})
+
+		it.effect("a branch sync no scheduled sync asked for queues no scan", () => {
+			const testDb = createTestDb(trackedDbs)
+			const sent: Array<VcsSyncJob> = []
+			return Effect.gen(function* () {
+				const svc = yield* VcsSyncService
+				const repo = yield* VcsRepository
+				yield* seedInstallation(repo, asOrgId("org_orch"))
+				yield* upsertReposFor(repo, "42", oneRepo)
+				yield* svc.processMessage(
+					Schema.encodeSync(VcsSyncJob)({
+						kind: "sync-branches",
+						provider: "github",
+						externalInstallationId: "42",
+						externalRepoId: "7",
+						owner: "octo",
+						name: "repo",
+					}),
+				)
+				assert.lengthOf(scansIn(sent), 0)
+			}).pipe(
+				Effect.provide(
+					orchestratorLayer(testDb, {
+						sent,
+						repos: oneRepo,
+						scanRequests: [],
+						branches: [{ name: "main", headSha: SHA_A }],
+					}),
+				),
+			)
+		})
+	})
+
 	it.effect(
 		"repository discovery stays pending through a 20-second GitHub retry and completes after child jobs are queued",
 		() => {
