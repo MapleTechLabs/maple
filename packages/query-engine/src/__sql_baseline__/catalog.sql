@@ -6441,7 +6441,7 @@ SELECT
         LIMIT 500) AS kept
         ORDER BY value DESC
 
--- builder:metrics:metricExemplarsQuery:chart  [aeebe359]
+-- builder:metrics:metricExemplarsQuery:chart  [0ade86a6]
 SELECT
           kept.bucket AS bucket,
           kept.timestamp AS timestamp,
@@ -6507,7 +6507,9 @@ SELECT
         GROUP BY traceId, spanId, timestamp, value) AS distinct_exemplars
         WHERE distinct_exemplars.firstExportedAt >= '2026-01-01 10:30:00') AS ranked
         WHERE ranked.exemplarRank <= 3) AS per_bucket) AS covered
-        WHERE exemplarRank = 1 OR coverRank <= 500) AS kept
+        WHERE exemplarRank = 1 OR coverRank <= 500
+        ORDER BY covered.coverRank ASC
+        LIMIT 1500) AS kept
         ORDER BY value DESC
 
 -- builder:person-properties:personPropertyKeysQuery:user  [2e94188c]
@@ -24671,7 +24673,7 @@ SELECT
         ORDER BY bucket ASC, groupName ASC
         FORMAT JSON
 
--- spec:metrics-sparklines-histogram:baseline  [561aea4c]
+-- spec:metrics-sparklines-histogram:baseline  [11f27918]
 SELECT
           merged.bucket AS bucket,
           merged.metricName AS metricName,
@@ -24711,9 +24713,10 @@ SELECT
         GROUP BY bucket, metricName) AS merged
         WHERE merged.observations > 0
         ORDER BY bucket ASC
+        LIMIT 10000
         FORMAT JSON
 
--- spec:metrics-sparklines:baseline  [f220d493]
+-- spec:metrics-sparklines:baseline  [ba044f0b]
 SELECT
           toStartOfInterval(metrics_sum.TimeUnix, INTERVAL 3600 SECOND) AS bucket,
           metrics_sum.MetricName AS metricName,
@@ -24727,6 +24730,7 @@ SELECT
           AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
         GROUP BY bucket, metricName
         ORDER BY bucket ASC
+        LIMIT 10000
         FORMAT JSON
 
 -- spec:metrics-timeseries-exponential-histogram-percentile:baseline  [b17f56ac]

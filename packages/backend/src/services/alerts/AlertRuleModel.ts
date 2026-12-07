@@ -1074,6 +1074,7 @@ export const makeAlertRuleNormalizer = (runtime: AlertRuntimeApi) => {
 				startTime: "2000-01-01 00:00:00",
 				endTime: "2000-01-01 00:05:00",
 				granularitySeconds: 60,
+				wholeRange: true,
 				workload: "alert",
 			}).pipe(
 				Effect.mapError((error) =>

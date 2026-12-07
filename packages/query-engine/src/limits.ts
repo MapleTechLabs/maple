@@ -73,6 +73,9 @@ export const MIN_SPAN_ESTIMATE_RANGE_SECONDS = 60 * 60 * 3
 /** Point budget for a single timeseries response. */
 export const MAX_TIMESERIES_POINTS = 1_500
 
+/** Total point budget (metrics × buckets) for a batched metrics sparklines response. */
+export const MAX_SPARKLINES_POINTS = 10_000
+
 /**
  * Endpoints whose result is a raw-row list, and which therefore obey
  * `MAX_LIST_RANGE_SECONDS` rather than the chart ceilings.

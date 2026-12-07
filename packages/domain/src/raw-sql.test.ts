@@ -1,6 +1,12 @@
 import { Schema, Array as Arr, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
-import { rawAlertPerformanceHints, rawAlertSampleCountWarning, RawSqlText, rawSqlIssue } from "./raw-sql"
+import {
+	dashboardTimeBoundIssue,
+	rawAlertPerformanceHints,
+	rawAlertSampleCountWarning,
+	RawSqlText,
+	rawSqlIssue,
+} from "./raw-sql"
 
 const ok = "SELECT count() FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)"
 
@@ -422,6 +428,237 @@ describe("rawSqlIssue org filter review follow-ups", () => {
 		"WITH c AS (SELECT 1 AS OrgId) SELECT 1 FROM traces t, c l WHERE $__orgFilter(t) AND $__orgFilter(l)",
 	])("still rejects a comma item that is not a table: %s", (sql) => {
 		expect(rawSqlIssue(sql)?.code).toBe("InvalidMacro")
+	})
+
+	it.each([
+		"SELECT count() FROM traces WHERE $__orgFilter UNION ALL SELECT count() FROM logs",
+		"SELECT count() FROM traces UNION SELECT count() FROM logs WHERE $__orgFilter",
+		"SELECT TraceId FROM traces WHERE $__orgFilter INTERSECT SELECT TraceId FROM logs",
+		"SELECT TraceId FROM traces WHERE $__orgFilter EXCEPT DISTINCT SELECT TraceId FROM logs",
+		"(SELECT count() FROM traces WHERE $__orgFilter) UNION ALL (SELECT count() FROM logs)",
+	])("rejects compound queries where any top-level set branch lacks $__orgFilter: %s", (sql) => {
+		expect(rawSqlIssue(sql)?.code).toBe("MissingOrgFilter")
+	})
+
+	it.each([
+		"SELECT count() FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp) UNION ALL SELECT count() FROM logs WHERE $__orgFilter",
+		"SELECT TraceId FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp) INTERSECT SELECT TraceId FROM logs WHERE $__orgFilter",
+		"SELECT TraceId FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp) EXCEPT SELECT TraceId FROM logs WHERE $__orgFilter",
+	])("rejects compound alert and dashboard queries where a branch lacks a time bound: %s", (sql) => {
+		expect(rawSqlIssue(sql, { workload: "alert" })?.code).toBe("InvalidMacro")
+		expect(rawSqlIssue(sql, { workload: "dashboard" })?.code).toBe("InvalidMacro")
+		expect(rawSqlIssue(sql, { workload: "interactive" })).toBeNull()
+	})
+
+	it("accepts compound queries when every branch carries $__orgFilter and required time bounds", () => {
+		const sql =
+			"SELECT count() FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp) UNION ALL SELECT count() FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)"
+		expect(rawSqlIssue(sql, { workload: "interactive" })).toBeNull()
+		expect(rawSqlIssue(sql, { workload: "dashboard" })).toBeNull()
+		expect(rawSqlIssue(sql, { workload: "alert" })).toBeNull()
+		expect(
+			rawSqlIssue(
+				"WITH base AS (SELECT ServiceName FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)) SELECT ServiceName, count() FROM base WHERE ServiceName = 'a' UNION ALL SELECT ServiceName, count() FROM base WHERE ServiceName = 'b'",
+				{ workload: "alert" },
+			),
+		).toBeNull()
+		expect(
+			dashboardTimeBoundIssue(
+				"WITH base AS (SELECT ServiceName FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)) SELECT ServiceName, count() FROM base WHERE ServiceName = 'a' UNION ALL SELECT ServiceName, count() FROM base WHERE ServiceName = 'b'",
+			),
+		).toBeNull()
+		expect(
+			rawSqlIssue(
+				"WITH base AS (SELECT ServiceName FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)) SELECT ServiceName FROM base UNION ALL SELECT ServiceName FROM logs",
+			)?.code,
+		).toBe("MissingOrgFilter")
+		expect(
+			rawSqlIssue(
+				"SELECT * EXCEPT (DurationQuantiles) FROM service_operations_hourly WHERE $__orgFilter",
+			),
+		).toBeNull()
+		// Column aliases named union/intersect must not be split as compound queries.
+		expect(rawSqlIssue("SELECT count() AS union FROM logs WHERE $__orgFilter")).toBeNull()
+		expect(rawSqlIssue("SELECT count() AS intersect FROM logs WHERE $__orgFilter")).toBeNull()
+		// Quoted CTE reads and trailing semicolons inherit the CTE's org/time filters.
+		expect(
+			rawSqlIssue(
+				"WITH base AS (SELECT ServiceName FROM logs WHERE $__orgFilter) SELECT count() FROM `base`;",
+			),
+		).toBeNull()
+		expect(
+			rawSqlIssue(
+				'WITH base AS (SELECT ServiceName FROM logs WHERE $__orgFilter) SELECT count() FROM "base" UNION ALL SELECT count() FROM base;',
+			),
+		).toBeNull()
+		// ClickHouse scalar WITH entries keep preceding CTEs validated.
+		expect(
+			rawSqlIssue(
+				"WITH base AS (SELECT ServiceName FROM logs WHERE $__orgFilter), 1 AS n SELECT count() + n FROM base UNION ALL SELECT count() FROM base",
+			),
+		).toBeNull()
+		// Quoted literals after a column/alias inside macros must be rejected.
+		expect(
+			rawSqlIssue("SELECT $__timeGroup(Timestamp 'ignored') FROM logs WHERE $__orgFilter")?.code,
+		).toBe("InvalidMacro")
+		expect(
+			rawSqlIssue("SELECT count() FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp 'ignored')")
+				?.code,
+		).toBe("InvalidMacro")
+		expect(rawSqlIssue("SELECT count() FROM traces t WHERE $__orgFilter(t 'ignored')")?.code).toBe(
+			"InvalidMacro",
+		)
+		// Form feed / vertical tab separators and quoted CTE declarations.
+		expect(
+			rawSqlIssue(
+				"WITH\v base AS (SELECT ServiceName FROM logs WHERE $__orgFilter) SELECT ServiceName FROM base UNION ALL SELECT ServiceName FROM base",
+			),
+		).toBeNull()
+		expect(
+			rawSqlIssue(
+				'WITH "base" AS (SELECT ServiceName FROM logs WHERE $__orgFilter) SELECT ServiceName FROM "base" UNION ALL SELECT ServiceName FROM "base"',
+			),
+		).toBeNull()
+		// Expression FROM (EXTRACT) and ARRAY JOIN do not count as external table sources.
+		expect(
+			rawSqlIssue(
+				"WITH base AS (SELECT Timestamp FROM logs WHERE $__orgFilter) SELECT EXTRACT(DAY FROM Timestamp) FROM base",
+			),
+		).toBeNull()
+		expect(
+			rawSqlIssue(
+				"WITH base AS (SELECT tags FROM logs WHERE $__orgFilter) SELECT tag FROM base ARRAY JOIN tags AS tag",
+			),
+		).toBeNull()
+		expect(
+			rawSqlIssue(
+				"WITH base AS (SELECT tags FROM logs WHERE $__orgFilter) SELECT tag FROM base LEFT ARRAY JOIN tags AS tag",
+			),
+		).toBeNull()
+		// Subquery inside EXTRACT still counts as a table read and cannot inherit CTE filters.
+		expect(
+			rawSqlIssue(
+				"WITH base AS (SELECT Timestamp FROM logs WHERE $__orgFilter) SELECT EXTRACT(DAY FROM (SELECT max(Timestamp) FROM traces)) FROM base",
+			)?.code,
+		).toBe("MissingOrgFilter")
+		// ClickHouse FROM-first subqueries and parenthesized UNION branches cannot bypass CTE validation.
+		expect(
+			rawSqlIssue(
+				"WITH base AS (SELECT Timestamp FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)) SELECT (FROM traces SELECT max(Timestamp)) FROM base",
+			)?.code,
+		).toBe("MissingOrgFilter")
+		expect(
+			dashboardTimeBoundIssue(
+				"WITH base AS (SELECT Timestamp FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)) SELECT (FROM traces SELECT max(Timestamp)) FROM base",
+			)?.code,
+		).toBe("InvalidMacro")
+		expect(
+			rawSqlIssue(
+				"SELECT Timestamp FROM logs WHERE $__orgFilter UNION ALL (FROM traces SELECT Timestamp)",
+			)?.code,
+		).toBe("MissingOrgFilter")
+		// WITH FILL FROM is an ORDER BY gap-fill expression, not a table source.
+		expect(
+			rawSqlIssue(
+				"WITH base AS (SELECT toStartOfMinute(Timestamp) AS bucket FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)) SELECT bucket FROM base ORDER BY bucket WITH FILL FROM toStartOfMinute($__startTime)",
+			),
+		).toBeNull()
+		expect(
+			dashboardTimeBoundIssue(
+				"WITH base AS (SELECT toStartOfMinute(Timestamp) AS bucket FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)) SELECT bucket FROM base ORDER BY bucket WITH FILL FROM toStartOfMinute($__startTime)",
+			),
+		).toBeNull()
+		// Derived tables that read only validated CTEs are accepted for both org-filter and dashboard time-bound checks.
+		expect(
+			rawSqlIssue(
+				"WITH base AS (SELECT Timestamp FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)) SELECT count() FROM (SELECT Timestamp FROM base) AS s",
+			),
+		).toBeNull()
+		expect(
+			dashboardTimeBoundIssue(
+				"WITH base AS (SELECT Timestamp FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)) SELECT count() FROM (SELECT Timestamp FROM base) AS s",
+			),
+		).toBeNull()
+		expect(
+			rawSqlIssue(
+				"WITH base AS (SELECT Timestamp FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)) SELECT count() FROM (FROM base SELECT Timestamp) AS s",
+			),
+		).toBeNull()
+		// Derived tables reading unbounded tables or followed by comma-separated unbounded tables are still rejected.
+		expect(
+			rawSqlIssue(
+				"WITH base AS (SELECT Timestamp FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)) SELECT count() FROM (SELECT Timestamp FROM base) AS s, traces",
+			)?.code,
+		).toBe("MissingOrgFilter")
+		expect(
+			dashboardTimeBoundIssue(
+				"WITH base AS (SELECT Timestamp FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)) SELECT count() FROM (SELECT Timestamp FROM base) AS s, traces",
+			)?.code,
+		).toBe("InvalidMacro")
+		expect(
+			rawSqlIssue(
+				"WITH base AS (SELECT Timestamp FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)) SELECT count() FROM (SELECT Timestamp FROM base UNION ALL SELECT Timestamp FROM traces) AS s",
+			)?.code,
+		).toBe("MissingOrgFilter")
+		// Unclassified FROM/comma items cannot hide a later unbounded table from CTE inheritance.
+		expect(
+			dashboardTimeBoundIssue(
+				"WITH bounded_cte AS (SELECT 1 AS a FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)) SELECT * FROM bounded_cte, (SELECT 1 AS x) AS s, traces",
+			)?.code,
+		).toBe("InvalidMacro")
+		expect(
+			rawSqlIssue(
+				"WITH bounded_cte AS (SELECT 1 AS a FROM logs WHERE $__orgFilter) SELECT * FROM bounded_cte, (SELECT 1 AS x) AS s, traces",
+			)?.code,
+		).toBe("MissingOrgFilter")
+		// ClickHouse CTE names are case-sensitive: `WITH Traces AS (...)` does not shadow table `traces`.
+		expect(
+			rawSqlIssue("WITH Traces AS (SELECT TraceId FROM logs WHERE $__orgFilter) SELECT * FROM traces")
+				?.code,
+		).toBe("MissingOrgFilter")
+		expect(
+			dashboardTimeBoundIssue(
+				"WITH Traces AS (SELECT Timestamp FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)) SELECT * FROM traces",
+			)?.code,
+		).toBe("InvalidMacro")
+		expect(
+			rawSqlIssue(
+				"WITH Traces AS (SELECT Timestamp FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)) SELECT * FROM Traces",
+			),
+		).toBeNull()
+		// Unparenthesized `IN tableName` reads the named table and cannot bypass CTE validation.
+		expect(
+			rawSqlIssue(
+				"WITH base AS (SELECT TraceId FROM logs WHERE $__orgFilter) SELECT * FROM base WHERE TraceId IN traces",
+			)?.code,
+		).toBe("MissingOrgFilter")
+		expect(
+			dashboardTimeBoundIssue(
+				"WITH base AS (SELECT TraceId FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)) SELECT * FROM base WHERE TraceId IN traces",
+			)?.code,
+		).toBe("InvalidMacro")
+		expect(
+			rawSqlIssue(
+				"WITH base AS (SELECT TraceId FROM logs WHERE $__orgFilter) SELECT * FROM base WHERE (TraceId NOT IN traces)",
+			)?.code,
+		).toBe("MissingOrgFilter")
+		expect(
+			rawSqlIssue(
+				"WITH base AS (SELECT TraceId FROM logs WHERE $__orgFilter), ids AS (SELECT TraceId FROM traces WHERE $__orgFilter) SELECT * FROM base WHERE TraceId IN ids",
+			),
+		).toBeNull()
+		expect(
+			rawSqlIssue(
+				"WITH base AS (SELECT TraceId, Body FROM logs WHERE $__orgFilter) SELECT position('err' IN Body) FROM base WHERE TraceId IN ('a', 'b')",
+			),
+		).toBeNull()
+		// Deeply nested CTEs hit the cumulative validation budget instead of doing quadratic work.
+		let nested = "SELECT 1 FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)"
+		for (let i = 0; i < 40; i++) {
+			nested = `WITH c${i} AS (${nested}) SELECT * FROM c${i}`
+		}
+		expect(rawSqlIssue(nested)?.code).toBe("ResourceLimit")
+		expect(dashboardTimeBoundIssue(nested)?.code).toBe("ResourceLimit")
 	})
 })
 

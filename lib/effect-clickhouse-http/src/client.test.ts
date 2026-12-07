@@ -254,6 +254,20 @@ describe("response errors and resource ownership", () => {
 			"57",
 			"TABLE_ALREADY_EXISTS",
 		],
+		[
+			500,
+			"Code: 999. DB::Exception: Unknown table '(TIMEOUT_EXCEEDED)'. (UNKNOWN_TABLE) (version 25.8.40.3 (official build))",
+			{ "x-clickhouse-exception-code": "60" },
+			"60",
+			"UNKNOWN_TABLE",
+		],
+		[
+			500,
+			"Code: 47. DB::Exception: Unknown expression '(MEMORY_LIMIT_EXCEEDED)' in query. (UNKNOWN_IDENTIFIER) (query_id=abc-123)",
+			{},
+			"47",
+			"UNKNOWN_IDENTIFIER",
+		],
 	] as const) {
 		it.effect(`preserves HTTP ${status} and server identity ${expectedCode ?? "none"}`, () =>
 			withFetch(

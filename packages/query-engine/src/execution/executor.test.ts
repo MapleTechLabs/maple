@@ -1410,7 +1410,11 @@ describe("makeWarehouseExecutor read-only raw SQL", () => {
 			)
 			const call = Option.getOrThrow(Arr.head(calls))
 			assert.deepStrictEqual(call.options?.readOnly, {
-				settings: { max_execution_time: 10, max_memory_usage: 512_000_000, max_threads: 2 },
+				settings: {
+					max_execution_time: 10,
+					max_memory_usage: 512_000_000,
+					max_threads: 2,
+				},
 			})
 			// Read-only mode refuses a SETTINGS clause, so the statement must not carry one.
 			assert.isFalse(/\bSETTINGS\b/i.test(call.text))
@@ -1962,6 +1966,124 @@ describe("makeWarehouseExecutor pipe rows", () => {
 			).asExecutor(tenant)
 			const { data } = yield* executor.query<Record<string, unknown>>("span_search", window)
 			assert.strictEqual(typeof data[0]?.timestamp, "string")
+		}),
+	)
+
+	it.effect("applies the default aggregation cost profile on WarehouseQueryService.query", () =>
+		Effect.gen(function* () {
+			const sqls: Array<string> = []
+			const executor = makeWarehouseExecutor(
+				makeRecordingDeps({ config: clickhouseConfig, clientCacheKey: "read:org_test" }, sqls),
+			)
+			yield* executor.query(
+				tenant,
+				new WarehouseQueryRequest({
+					pipeName: "list_logs",
+					params: window,
+				}),
+			)
+			const sql = Option.getOrThrow(
+				Arr.findFirst(sqls, (candidate) => Str.includes("FROM logs")(candidate)),
+			)
+			assert.include(sql, "max_execution_time=30")
+			assert.include(sql, "max_memory_usage=4000000000")
+		}),
+	)
+})
+
+describe("makeWarehouseExecutor client cache keying, bounds, and dialect cancellation", () => {
+	it.effect("rebuilds cached clients when custom headers change, independent of key order", () =>
+		Effect.gen(function* () {
+			let created = 0
+			let currentHeaders: Record<string, string> | undefined = {
+				"CF-Access-Client-Id": "id-1",
+				"CF-Access-Client-Secret": "secret-1",
+			}
+			const executor = makeWarehouseExecutor({
+				createClient: () =>
+					Effect.sync(() => {
+						created++
+						return { sql: () => Effect.succeed({ data: [] }), insert: () => Effect.void }
+					}),
+				resolveRoute: () =>
+					Effect.succeed({
+						source: "org-byo" as const,
+						config: { ...clickhouseConfig, ...(currentHeaders ? { headers: currentHeaders } : undefined) },
+						clientCacheKey: "read:org_headers",
+					}),
+			})
+
+			yield* executor.compiledQuery(tenant, untaggedCompiled, { context: "headers-1" })
+			assert.strictEqual(created, 1)
+
+			// Same headers in different insertion order → cache hit.
+			currentHeaders = {
+				"CF-Access-Client-Secret": "secret-1",
+				"CF-Access-Client-Id": "id-1",
+			}
+			yield* executor.compiledQuery(tenant, untaggedCompiled, { context: "headers-2" })
+			assert.strictEqual(created, 1)
+
+			// Rotated header value → cache miss, new client created.
+			currentHeaders = {
+				"CF-Access-Client-Id": "id-1",
+				"CF-Access-Client-Secret": "secret-2",
+			}
+			yield* executor.compiledQuery(tenant, untaggedCompiled, { context: "headers-3" })
+			assert.strictEqual(created, 2)
+		}),
+	)
+
+	it.effect("evicts entries once clientCache exceeds its maximum capacity", () =>
+		Effect.gen(function* () {
+			let created = 0
+			let routeIndex = 0
+			const executor = makeWarehouseExecutor({
+				createClient: () =>
+					Effect.sync(() => {
+						created++
+						return { sql: () => Effect.succeed({ data: [] }), insert: () => Effect.void }
+					}),
+				resolveRoute: () =>
+					Effect.succeed({
+						source: "org-byo" as const,
+						config: { ...clickhouseConfig, database: `db_${routeIndex}` },
+						clientCacheKey: `read:org_${routeIndex}`,
+					}),
+			})
+
+			for (let i = 0; i < 260; i++) {
+				routeIndex = i
+				yield* TestClock.adjust(Duration.millis(1))
+				yield* executor.compiledQuery(tenant, untaggedCompiled, { context: `cap-${i}` })
+			}
+			assert.strictEqual(created, 260)
+
+			// Entry 0 was oldest-to-expire and should have been evicted.
+			routeIndex = 0
+			yield* executor.compiledQuery(tenant, untaggedCompiled, { context: "cap-evicted" })
+			assert.strictEqual(created, 261)
+
+			// Entry 259 is still warm and should hit cache.
+			routeIndex = 259
+			yield* executor.compiledQuery(tenant, untaggedCompiled, { context: "cap-warm" })
+			assert.strictEqual(created, 261)
+		}),
+	)
+
+	it.effect("does not inline cancel_http_readonly_queries_on_client_close into SQL text", () =>
+		Effect.gen(function* () {
+			for (const config of [clickhouseConfig, tinybirdConfig, tinybirdGatewayConfig, chdbConfig] as const) {
+				const sqls: Array<string> = []
+				const executor = makeWarehouseExecutor(
+					makeRecordingDeps({ config, clientCacheKey: `read:${config.kind}` }, sqls),
+				)
+				yield* executor.compiledQuery(tenant, untaggedCompiled, { context: "cancel-setting" })
+				assert.isFalse(
+					Str.includes("cancel_http_readonly_queries_on_client_close")(sqls[0] ?? ""),
+					config.kind,
+				)
+			}
 		}),
 	)
 })

@@ -61,6 +61,7 @@ import type {
 } from "@maple/domain/http"
 import { Match } from "effect"
 import { SESSION_LIVE_WINDOW_SECONDS } from "@maple/domain/query-engine"
+import { MAX_TIMESERIES_POINTS } from "../limits"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "../datetime"
 import { attributeIndexMode, logBodySearchMode } from "../capabilities"
 import * as CH from "../ch"
@@ -330,27 +331,55 @@ export const metricDistribution = defineQuery({
 		),
 })
 
+const effectiveExemplarsBucketSeconds = (payload: MetricExemplarsRequest): number => {
+	const requested = Math.max(1, Math.floor(payload.bucketSeconds))
+	if (payload.cell !== undefined) return requested
+	const startMs = parseWarehouseDateTime(payload.startTime)
+	const endMs = parseWarehouseDateTime(payload.endTime)
+	if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs <= startMs) return requested
+	const bucketMs = requested * 1000
+	const alignedBuckets = Math.floor(endMs / bucketMs) - Math.floor(startMs / bucketMs) + 1
+	if (alignedBuckets <= MAX_TIMESERIES_POINTS) return requested
+	// Coarsen sampling buckets upward to an integer multiple of `requested` so every requested
+	// bucket stays inside a single sample partition and `coverBuckets` stays inside `coverLimit`.
+	const spanSeconds = Math.ceil((endMs - startMs) / 1000)
+	const minSampleSeconds = Math.max(
+		requested,
+		Math.ceil(spanSeconds / Math.max(1, MAX_TIMESERIES_POINTS - 1)),
+	)
+	return Math.ceil(minSampleSeconds / requested) * requested
+}
+
 export const metricExemplars = defineQuery({
 	id: "metricExemplars",
 	profile: "list",
 	cache: timeRangeCache,
-	compile: (payload: MetricExemplarsRequest, orgId: OrgId) =>
-		CH.compile(
+	compile: (payload: MetricExemplarsRequest, orgId: OrgId) => {
+		const requestedBucketSeconds = Math.max(1, Math.floor(payload.bucketSeconds))
+		const effectiveBucketSeconds = effectiveExemplarsBucketSeconds(payload)
+		return CH.compile(
 			CH.metricExemplarsQuery({
 				...metricFilterOpts(payload.filters),
 				perBucket: payload.perBucket,
 				limit: payload.limit,
 				// The chart's read places one dot per bucket; a cell's read lists its highest values.
 				coverBuckets: payload.cell === undefined,
+				// Keep the requested bucket identity in returned rows while partitioning by a coarser
+				// sampling bucket when the window would otherwise exceed MAX_TIMESERIES_POINTS buckets.
+				...(effectiveBucketSeconds > requestedBucketSeconds
+					? { sampleBucketSeconds: effectiveBucketSeconds }
+					: undefined),
 				...(payload.cell === undefined
 					? undefined
 					: { cell: { lowerBound: payload.cell.lowerBound, upperBound: payload.cell.upperBound } }),
 			}),
 			{
 				...metricWindowParams(payload, orgId),
+				bucketSeconds: requestedBucketSeconds,
 				...(payload.cell === undefined ? undefined : { cellBucket: payload.cell.bucket }),
 			},
-		),
+		)
+	},
 })
 
 /**

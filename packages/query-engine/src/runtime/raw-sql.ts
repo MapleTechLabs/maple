@@ -5,13 +5,16 @@ import {
 	MAX_RAW_SQL_RESULT_ROWS,
 	RawSqlValidationError,
 } from "@maple/domain/http"
-import { ORG_FILTER_MACRO_RE, rawSqlIssue, type RawSqlWorkload } from "@maple/domain/raw-sql"
+import { rawSqlIssue, type RawSqlWorkload } from "@maple/domain/raw-sql"
 import type { QueryProfileName, WarehouseQuerySettings } from "../profiles"
 import { alertQueryLimits } from "../datetime"
-import { escapeClickHouseString, splitTerminalClauses } from "@maple-dev/effect-orm/sql"
+import {
+	escapeClickHouseString,
+	maskLiteralsAndComments,
+	splitTerminalClauses,
+} from "@maple-dev/effect-orm/sql"
 import type { OrgId } from "@maple/domain"
-import { replaceWith } from "@maple/strings"
-import { inlineNestedCteReads } from "./raw-sql-ctes"
+import { MAX_EXPANDED_RAW_SQL_LENGTH, tryInlineNestedCteReads } from "./raw-sql-ctes"
 
 // User-authored ClickHouse SQL: validation, macro expansion, and execution.
 //
@@ -100,11 +103,9 @@ const fail = (code: RawSqlValidationError["code"], message: string) =>
 const replaceAllLiteral = (text: string, search: string, replacement: string): string =>
 	Arr.join(Str.split(search)(text), replacement)
 
-const replaceFirstLiteral = (text: string, search: string, replacement: string): string =>
-	Option.match(Str.indexOf(search)(text), {
-		onNone: () => text,
-		onSome: (at) => Str.slice(0, at)(text) + replacement + Str.slice(at + search.length)(text),
-	})
+/** Matches every Maple raw-SQL macro in a single left-to-right pass over masked SQL. */
+const RAW_SQL_MACRO_RE =
+	/\$__orgFilter(?:\(([^)]*)\))?|\$__timeFilter\(([^)]*)\)|\$__timeGroup\(([^)]*)\)|\$__startTime\b|\$__endTime\b|\$__interval_s\b/g
 
 /**
  * Take `;` out of string literals and comments. Tinybird's SQL endpoint splits the text
@@ -167,53 +168,63 @@ export const prepareRawSql = Effect.fn("RawSql.prepare")(function* (input: Prepa
 	const issue = rawSqlIssue(input.sql, { workload: input.workload })
 	if (issue !== null) return yield* fail(issue.code, issue.message)
 
-	let sql = input.sql
 	const orgLiteral = `'${escapeClickHouseString(input.orgId)}'`
 	const startLiteral = `toDateTime('${escapeClickHouseString(input.startTime)}')`
 	const endLiteral = `toDateTime('${escapeClickHouseString(input.endTime)}')`
 	const granularity = Math.max(1, Math.round(input.granularitySeconds))
-
-	// Function-form replacements throughout: a `$&`, `` $` `` or `$'` in an
-	// interpolated value is a substitution pattern to `String.replace`, and
-	// `escapeClickHouseString` escapes quotes and backslashes but not `$`. With a
-	// string replacement, `$'` would splice the rest of the statement into the
-	// literal — quotes and all.
-	// Parenthesised so the predicate is one operand wherever it lands; `rawSqlIssue`
-	// already rejected an org filter that sits beside a top-level OR.
-	sql = replaceWith(sql, ORG_FILTER_MACRO_RE, (_match, alias: string | undefined) =>
-		alias === undefined ? `(OrgId = ${orgLiteral})` : `(${Str.trim(alias)}.OrgId = ${orgLiteral})`,
-	)
-	sql = replaceAllLiteral(sql, "$__startTime", startLiteral)
-	sql = replaceAllLiteral(sql, "$__endTime", endLiteral)
-	sql = replaceAllLiteral(sql, "$__interval_s", String(granularity))
-
 	// An alert window is half-open; interactive ranges keep their inclusive end.
 	const endOperator = input.wholeRange ? "<" : "<="
-	// Materialized before the loop mutates `sql`: the matches are positions in the
-	// text as it was when `matchAll` was called.
-	const timeFilterMatches = Arr.fromIterable(Str.matchAll(/\$__timeFilter\(([^)]*)\)/g)(sql))
-	for (const match of timeFilterMatches) {
-		const column = Str.trim(match[1] ?? "")
-		sql = replaceFirstLiteral(
-			sql,
-			match[0],
-			`${column} >= ${startLiteral} AND ${column} ${endOperator} ${endLiteral}`,
-		)
-	}
 
-	// Bucketing macro. An alert query that selects `$__timeGroup(Timestamp) AS bucket`
-	// returns one row per evaluation window, so the preview chart renders a real
-	// series instead of a single point; without it the whole range collapses into
-	// one synthetic bucket, which reduces to exactly the same scalar.
-	const timeGroupMatches = Arr.fromIterable(Str.matchAll(/\$__timeGroup\(([^)]*)\)/g)(sql))
-	for (const match of timeGroupMatches) {
-		const column = Str.trim(match[1] ?? "")
-		sql = replaceFirstLiteral(
-			sql,
-			match[0],
-			input.wholeRange
-				? rangeAlignedGroup(column, startLiteral, endLiteral)
-				: `toStartOfInterval(${column}, INTERVAL ${granularity} SECOND)`,
+	// Single-pass literal splice against the offset-preserving masked text:
+	// 1. Macros inside string literals or comments are never expanded.
+	// 2. Direct slicing never triggers `String.replace` `$'`/`$&` substitution
+	//    patterns and never re-expands an already-interpolated value (e.g. an
+	//    orgId containing `$__endTime`).
+	// 3. Both `$__orgFilter` and `$__timeFilter(col)` are parenthesised so each
+	//    predicates as a single operand regardless of surrounding boolean ops.
+	const masked = maskLiteralsAndComments(input.sql)
+	const parts: Array<string> = []
+	let last = 0
+	for (const match of Str.matchAll(RAW_SQL_MACRO_RE)(masked)) {
+		const index = match.index ?? 0
+		const token = match[0]
+		parts.push(Str.slice(last, index)(input.sql))
+		if (Str.startsWith("$__orgFilter")(token)) {
+			const alias = match[1] === undefined ? undefined : Str.trim(match[1])
+			parts.push(alias === undefined ? `(OrgId = ${orgLiteral})` : `(${alias}.OrgId = ${orgLiteral})`)
+		} else if (Str.startsWith("$__timeFilter(")(token)) {
+			const column = Str.trim(match[2] ?? "")
+			parts.push(`(${column} >= ${startLiteral} AND ${column} ${endOperator} ${endLiteral})`)
+		} else if (Str.startsWith("$__timeGroup(")(token)) {
+			// Bucketing macro. An alert query that selects `$__timeGroup(Timestamp) AS bucket`
+			// returns one row per evaluation window, so the preview chart renders a real
+			// series instead of a single point; without it the whole range collapses into
+			// one synthetic bucket, which reduces to exactly the same scalar.
+			const column = Str.trim(match[3] ?? "")
+			parts.push(
+				input.wholeRange
+					? rangeAlignedGroup(column, startLiteral, endLiteral)
+					: `toStartOfInterval(${column}, INTERVAL ${granularity} SECOND)`,
+			)
+		} else if (token === "$__startTime") {
+			parts.push(startLiteral)
+		} else if (token === "$__endTime") {
+			parts.push(endLiteral)
+		} else if (token === "$__interval_s") {
+			parts.push(String(granularity))
+		} else {
+			parts.push(token)
+		}
+		last = index + token.length
+	}
+	parts.push(Str.slice(last)(input.sql))
+	const sql = Arr.join(parts, "")
+
+	const inlined = tryInlineNestedCteReads(splitTerminalClauses(sql).body)
+	if (inlined === null) {
+		return yield* fail(
+			"ResourceLimit",
+			`Expanded raw SQL exceeds the ${MAX_EXPANDED_RAW_SQL_LENGTH}-character limit (reduce nested CTE reuse)`,
 		)
 	}
 
@@ -228,7 +239,7 @@ export const prepareRawSql = Effect.fn("RawSql.prepare")(function* (input: Prepa
 	// modifiers attached to the inner result (`WITH TOTALS`, `LIMIT BY`,
 	// `WITH FILL`) are discarded by the outer SELECT.
 	return {
-		sql: `SELECT * FROM (\n${Str.trim(escapeHiddenSemicolons(inlineNestedCteReads(splitTerminalClauses(sql).body)))}\n) AS maple_raw_sql_limited\nLIMIT ${input.truncateAtCap === true ? truncatedRowCap(input.rowCap) : RAW_SQL_FETCH_ROW_LIMIT}`,
+		sql: `SELECT * FROM (\n${Str.trim(escapeHiddenSemicolons(inlined))}\n) AS maple_raw_sql_limited\nLIMIT ${input.truncateAtCap === true ? truncatedRowCap(input.rowCap) : RAW_SQL_FETCH_ROW_LIMIT}`,
 		granularitySeconds: granularity,
 	} satisfies PreparedRawSql
 })

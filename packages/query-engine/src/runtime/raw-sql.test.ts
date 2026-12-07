@@ -309,6 +309,50 @@ it.effect("rejects an org filter a sibling OR escapes", () =>
 	}),
 )
 
+it.effect("wraps $__timeFilter expansion in outer parentheses", () =>
+	Effect.gen(function* () {
+		const prepared = yield* prepareOk(
+			"SELECT 1 FROM traces WHERE $__orgFilter AND ($__timeFilter(Timestamp) OR $__timeFilter(EndTime))",
+		)
+		assert.include(
+			prepared.sql,
+			"((Timestamp >= toDateTime('2026-05-14 00:00:00') AND Timestamp <= toDateTime('2026-05-14 06:00:00')) OR (EndTime >= toDateTime('2026-05-14 00:00:00') AND EndTime <= toDateTime('2026-05-14 06:00:00')))",
+		)
+	}),
+)
+
+it.effect("only expands raw SQL macros in unmasked spans (leaving literals and comments untouched)", () =>
+	Effect.gen(function* () {
+		const prepared = yield* prepareOk(
+			"SELECT '$__orgFilter' AS a, '$__startTime' AS b, '$__endTime' AS c, '$__timeFilter(Timestamp)' AS d, '$__timeGroup(Timestamp)' AS e FROM logs /* $__startTime */ WHERE $__orgFilter AND $__timeFilter(Timestamp) -- $__endTime",
+		)
+		assert.include(prepared.sql, "'$__orgFilter'")
+		assert.include(prepared.sql, "'$__startTime'")
+		assert.include(prepared.sql, "'$__endTime'")
+		assert.include(prepared.sql, "'$__timeFilter(Timestamp)'")
+		assert.include(prepared.sql, "'$__timeGroup(Timestamp)'")
+		assert.include(prepared.sql, "/* $__startTime */")
+		assert.include(prepared.sql, "-- $__endTime")
+		assert.include(
+			prepared.sql,
+			"WHERE (OrgId = 'org_abc') AND (Timestamp >= toDateTime('2026-05-14 00:00:00') AND Timestamp <= toDateTime('2026-05-14 06:00:00'))",
+		)
+	}),
+)
+
+it.effect("fails fast with ResourceLimit on 25 chained doubling CTEs", () =>
+	Effect.gen(function* () {
+		const ctes = ["c0 AS (SELECT 1 AS x FROM traces WHERE $__orgFilter)"]
+		for (let i = 1; i <= 25; i++) {
+			ctes.push(`c${i} AS (SELECT a.x FROM c${i - 1} a JOIN c${i - 1} b ON a.x = b.x)`)
+		}
+		const sql = `WITH ${Arr.join(ctes, ",\n")} SELECT * FROM c25`
+		const error = yield* prepareFail(sql)
+		assert.strictEqual(error.code, "ResourceLimit")
+		assert.include(error.message, "Expanded raw SQL exceeds")
+	}),
+)
+
 describe("makeExecuteRawSql", () => {
 	it.effect("accepts exactly 1,000 rows and returns metadata", () =>
 		Effect.gen(function* () {

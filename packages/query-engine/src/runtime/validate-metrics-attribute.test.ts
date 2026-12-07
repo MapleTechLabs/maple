@@ -1,8 +1,8 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Schema, Array as Arr } from "effect"
 import { MetricName } from "@maple/domain"
-import type { MetricsTimeseriesQuery } from "@maple/domain/query-engine"
-import { validateEvaluate, type AlertEvaluateRequest } from "./query-engine"
+import { QueryEngineExecuteRequest, type MetricsTimeseriesQuery } from "@maple/domain/query-engine"
+import { validateEvaluate, validateExecute, type AlertEvaluateRequest } from "./query-engine"
 
 const makeRequest = (query: MetricsTimeseriesQuery): AlertEvaluateRequest => ({
 	startTime: "2026-04-01 00:00:00",
@@ -158,6 +158,53 @@ describe("validateMetricsAttributeFilters", () => {
 			).pipe(Effect.flip)
 
 			assert.strictEqual(error._tag, "@maple/http/errors/QueryEngineValidationError")
+		}),
+	)
+})
+
+describe("validateExecute sparklines point budget", () => {
+	const sparklinesRequest = (
+		metricCount: number,
+		bucketSeconds: number,
+		endTime = "2026-04-02 00:00:00",
+	): QueryEngineExecuteRequest =>
+		new QueryEngineExecuteRequest({
+			startTime: "2026-04-01 00:00:00",
+			endTime,
+			query: {
+				kind: "sparklines",
+				source: "metrics",
+				metricType: "sum",
+				metricNames: Array.from({ length: metricCount }, (_, i) =>
+					Schema.decodeSync(MetricName)(`metric.${i}`),
+				),
+				bucketSeconds,
+			},
+		})
+
+	it.effect("rejects sparklines requests that exceed the total point budget", () =>
+		Effect.gen(function* () {
+			// 50 metrics × 288 buckets (5-min buckets over 24h) = 14,400 > 10,000
+			const error = yield* validateExecute(sparklinesRequest(50, 300)).pipe(Effect.flip)
+			assert.strictEqual(error._tag, "@maple/http/errors/QueryEngineValidationError")
+			assert.strictEqual(error.message, "Sparklines query too expensive")
+		}),
+	)
+
+	it.effect("rejects single-metric sparklines exceeding per-metric bucket ceiling", () =>
+		Effect.gen(function* () {
+			// 1 metric × 86,400 buckets (1s buckets over 24h) > 1,500
+			const error = yield* validateExecute(sparklinesRequest(1, 1)).pipe(Effect.flip)
+			assert.strictEqual(error._tag, "@maple/http/errors/QueryEngineValidationError")
+			assert.strictEqual(error.message, "Sparklines query too expensive")
+		}),
+	)
+
+	it.effect("accepts sparklines requests within the point budget", () =>
+		Effect.gen(function* () {
+			// 50 metrics × 96 buckets (15-min buckets over 24h) = 4,800 <= 10,000
+			const range = yield* validateExecute(sparklinesRequest(50, 900))
+			assert.strictEqual(range.rangeSeconds, 86_400)
 		}),
 	)
 })

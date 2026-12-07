@@ -1,5 +1,6 @@
 import { assert, describe, expect, it } from "@effect/vitest"
 import { ConfigProvider, Effect, Exit, Layer, Schema, Array as Arr } from "effect"
+import { TestClock } from "effect/testing"
 import { OrgId } from "@maple/domain"
 import type { TimeseriesPoint } from "@maple/domain/query-engine"
 import {
@@ -788,6 +789,134 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 			assert.strictEqual(computeCalls, 2)
 			assert.strictEqual(a.points.length, 3)
 			assert.strictEqual(b.points.length, 3)
+		}).pipe(Effect.provide(BucketTestLive))
+	})
+
+	it.effect("aligns mid-bucket fluxBoundaryMs down to bucketMs so the boundary bucket is never split", () => {
+		const computeCalls: Array<{ startMs: number; endMs: number }> = []
+		// Simulate ClickHouse aggregating only events in [startMs, endMs]:
+		// a full 60s bucket has value 60; a split half-bucket has value 30.
+		const compute = ({ startMs, endMs }: { startMs: number; endMs: number }) => {
+			computeCalls.push({ startMs, endMs })
+			const out: TimeseriesPoint[] = []
+			const first = Math.floor(startMs / MIN) * MIN
+			for (let t = first; t < endMs; t += MIN) {
+				const overlap = Math.min(endMs, t + MIN) - Math.max(startMs, t)
+				out.push(point(new Date(t).toISOString(), { v: overlap / 1000 }))
+			}
+			return Effect.succeed(out)
+		}
+
+		return Effect.gen(function* () {
+			// Now = 03:30, fluxSeconds = 60 → raw flux boundary is 02:30 (mid-bucket).
+			// Flooring fluxBoundaryMs to 02:00 keeps [02:00, 03:00) intact in the live tail.
+			yield* TestClock.setTime(3 * MIN + 30_000)
+			const svc = yield* BucketCacheService
+			const outcome = yield* svc.getOrComputeBuckets(
+				{
+					orgId,
+					dataScopeKey: "all",
+					query: { source: "traces", kind: "timeseries", midBucketFlux: true },
+					bucketSeconds: 60,
+					startMs: 0,
+					endMs: 3 * MIN + 30_000,
+				},
+				compute,
+			)
+
+			assert.deepStrictEqual(computeCalls, [
+				{ startMs: 0, endMs: 2 * MIN },
+				{ startMs: 2 * MIN, endMs: 3 * MIN + 30_000 },
+			])
+			assert.deepStrictEqual(
+				Arr.map(outcome.points, (p) => [p.bucket, p.series.v]),
+				[
+					[new Date(0).toISOString(), 60],
+					[new Date(MIN).toISOString(), 60],
+					[new Date(2 * MIN).toISOString(), 60],
+					[new Date(3 * MIN).toISOString(), 30],
+				],
+			)
+		}).pipe(
+			Effect.provide(BucketLive.pipe(Layer.provide(makeConfig({ QE_BUCKET_CACHE_FLUX_SECONDS: "60" })))),
+		)
+	})
+
+	it.live("does not let an inclusive sub-range end boundary clobber an adjacent cached bucket on backward pan", () => {
+		const base = {
+			orgId,
+			dataScopeKey: "all",
+			query: { source: "traces", kind: "timeseries", backwardPan: true },
+			bucketSeconds: 60,
+		}
+
+		return Effect.gen(function* () {
+			const svc = yield* BucketCacheService
+
+			// Step 1: warm [2m, 4m) with authoritative cached values.
+			yield* svc.getOrComputeBuckets({ ...base, startMs: 2 * MIN, endMs: 4 * MIN }, () =>
+				Effect.succeed([
+					point(new Date(2 * MIN).toISOString(), { v: 100 }),
+					point(new Date(3 * MIN).toISOString(), { v: 200 }),
+				]),
+			)
+
+			// Step 2: pan backward to [0, 4m). ClickHouse's inclusive `<= endTime` on
+			// missing range [0, 2m) emits a spurious/partial point at 2m ({ v: 1 }).
+			const panned = yield* svc.getOrComputeBuckets(
+				{ ...base, startMs: 0, endMs: 4 * MIN },
+				({ startMs, endMs }) => {
+					assert.deepStrictEqual({ startMs, endMs }, { startMs: 0, endMs: 2 * MIN })
+					return Effect.succeed([
+						point(new Date(0).toISOString(), { v: 10 }),
+						point(new Date(MIN).toISOString(), { v: 20 }),
+						point(new Date(2 * MIN).toISOString(), { v: 1 }),
+					])
+				},
+			)
+
+			assert.deepStrictEqual(
+				Arr.map(panned.points, (p) => [p.bucket, p.series.v]),
+				[
+					[new Date(0).toISOString(), 10],
+					[new Date(MIN).toISOString(), 20],
+					// Cached bucket at 2m must remain 100, never overwritten by the boundary point.
+					[new Date(2 * MIN).toISOString(), 100],
+					[new Date(3 * MIN).toISOString(), 200],
+				],
+			)
+		}).pipe(Effect.provide(BucketTestLive))
+	})
+
+	it.live("keeps the first partial bucket when request.startMs is not bucket-aligned", () => {
+		return Effect.gen(function* () {
+			const svc = yield* BucketCacheService
+			const outcome = yield* svc.getOrComputeBuckets(
+				{
+					orgId,
+					dataScopeKey: "all",
+					query: { source: "traces", kind: "timeseries", unalignedStart: true },
+					bucketSeconds: 60,
+					startMs: 30_000,
+					endMs: 3 * MIN,
+				},
+				() =>
+					Effect.succeed([
+						// ClickHouse `toStartOfInterval` buckets [00:30, 01:00) at 00:00.
+						point(new Date(0).toISOString(), { v: 5 }),
+						point(new Date(MIN).toISOString(), { v: 10 }),
+						point(new Date(2 * MIN).toISOString(), { v: 15 }),
+					]),
+			)
+
+			assert.deepStrictEqual(
+				Arr.map(outcome.points, (p) => [p.bucket, p.series.v]),
+				[
+					[new Date(0).toISOString(), 5],
+					[new Date(MIN).toISOString(), 10],
+					[new Date(2 * MIN).toISOString(), 15],
+				],
+			)
 		}).pipe(Effect.provide(BucketTestLive))
 	})
 })
