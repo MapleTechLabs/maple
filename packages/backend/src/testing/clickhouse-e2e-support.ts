@@ -11,7 +11,7 @@ import { existsSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { MAPLE_AI_STAMP_ATTRS } from "@maple/domain/gen-ai"
-import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Record as Rec, Schema, String as Str } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 
 export const clickhouseE2eEnabled = process.env.CLICKHOUSE_E2E === "1"
@@ -39,11 +39,15 @@ const findRepoRoot = (): string => {
 const repoRoot = findRepoRoot()
 const clickhouseTemplateDb = process.env.CLICKHOUSE_E2E_TEMPLATE_DB
 
-interface TemplateObject {
-	readonly name: string
-	readonly engine: string
-	readonly create_table_query: string
-}
+const TemplateObjectSchema = Schema.Struct({
+	name: Schema.String,
+	engine: Schema.String,
+	create_table_query: Schema.String,
+})
+
+type TemplateObject = Schema.Schema.Type<typeof TemplateObjectSchema>
+
+const decodeTemplateObject = Schema.decodeUnknownSync(Schema.fromJsonString(TemplateObjectSchema))
 
 let templateObjectsPromise: Promise<ReadonlyArray<TemplateObject>> | undefined
 
@@ -51,28 +55,15 @@ const loadTemplateObjects = (templateDb: string): Promise<ReadonlyArray<Template
 	templateObjectsPromise ??= clickhouseExec(
 		`SELECT name, engine, create_table_query FROM system.tables WHERE database = '${templateDb}' FORMAT JSONEachRow`,
 		"default",
-	).then((body) => {
-		const objects: Array<TemplateObject> = []
-		for (const line of Str.split("\n")(body)) {
-			const trimmed = Str.trim(line)
-			if (trimmed.length === 0) continue
-			const parsed: unknown = JSON.parse(trimmed)
-			if (typeof parsed !== "object" || parsed === null) continue
-			const name = Reflect.get(parsed, "name")
-			const engine = Reflect.get(parsed, "engine")
-			const create_table_query = Reflect.get(parsed, "create_table_query")
-			if (
-				typeof name !== "string" ||
-				typeof engine !== "string" ||
-				typeof create_table_query !== "string" ||
-				Str.startsWith(".inner")(name)
-			) {
-				continue
-			}
-			objects.push({ name, engine, create_table_query })
-		}
-		return objects
-	})
+	).then((body) =>
+		Arr.filter(
+			Arr.map(
+				Arr.filter(Str.split("\n")(body), (line) => Str.trim(line).length > 0),
+				(line) => decodeTemplateObject(Str.trim(line)),
+			),
+			(obj) => !Str.startsWith(".inner")(obj.name),
+		),
+	)
 	return templateObjectsPromise
 }
 
