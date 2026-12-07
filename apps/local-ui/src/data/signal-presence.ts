@@ -1,4 +1,4 @@
-import { CH } from "@maple/query-engine"
+import * as CH from "@maple/query-engine/ch"
 import { boundsForRange, parseClickHouseDateTime, snapToMinute, WIDEST_RANGE } from "../lib/time"
 import { Clock, Effect, Schema, Array as Arr, Record as Rec } from "effect"
 import type { HttpClient } from "effect/http"

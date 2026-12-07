@@ -1,5 +1,5 @@
 import { Array as Arr, DateTime, Effect, pipe, String as Str, Option } from "effect"
-import type { ErrorDetailTracesRow, ErrorsTimeseriesRow, ListLogsRow } from "../ch/pipe-rows"
+import type { ErrorDetailTracesRow, ListLogsRow } from "../ch/pipe-rows"
 import { parseWarehouseDateTime, formatWarehouseDateTime, warehouseDateTimeToIso } from "../datetime"
 import * as CH from "../ch"
 import { WarehouseExecutor } from "./WarehouseExecutor"
@@ -230,7 +230,7 @@ export const errorDetail = Effect.fn("Observability.errorDetail")(function* (inp
 
 	const fetchTracesAndCorrelated = (sampleRange: TimeRange) =>
 		Effect.gen(function* () {
-			const tracesResult = yield* executor.query<ErrorDetailTracesRow>(
+			const tracesResult = yield* executor.query(
 				"error_detail_traces",
 				{
 					fingerprint_hash: input.fingerprintHash,
@@ -249,7 +249,7 @@ export const errorDetail = Effect.fn("Observability.errorDetail")(function* (inp
 						Arr.take(3),
 						Effect.forEach(
 							(t) =>
-								executor.query<ListLogsRow>(
+								executor.query(
 									"list_logs",
 									{
 										trace_id: t.traceId,
@@ -275,7 +275,7 @@ export const errorDetail = Effect.fn("Observability.errorDetail")(function* (inp
 	const fetchTimeseries = (sampleRange: TimeRange) =>
 		input.includeTimeseries
 			? executor
-					.query<ErrorsTimeseriesRow>(
+					.query(
 						"errors_timeseries",
 						{
 							fingerprint_hash: input.fingerprintHash,

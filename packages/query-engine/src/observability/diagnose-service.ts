@@ -1,11 +1,4 @@
 import { Array as Arr, Effect, pipe } from "effect"
-import type {
-	ServiceOverviewRow,
-	ErrorsByTypeRow,
-	ListLogsRow,
-	ListTracesRow,
-	ServiceApdexTimeSeriesRow,
-} from "../ch/pipe-rows"
 import { WarehouseExecutor } from "./WarehouseExecutor"
 import type { TimeRange } from "./types"
 import { toLogEntry } from "./row-mappers"
@@ -25,7 +18,7 @@ export const diagnoseService = Effect.fn("Observability.diagnoseService")(functi
 
 	const [overviewResult, errorsResult, logsResult, tracesResult, apdexResult] = yield* Effect.all(
 		[
-			executor.query<ServiceOverviewRow>(
+			executor.query(
 				"service_overview",
 				{
 					start_time: input.timeRange.startTime,
@@ -34,7 +27,7 @@ export const diagnoseService = Effect.fn("Observability.diagnoseService")(functi
 				},
 				{ profile: "aggregation" },
 			),
-			executor.query<ErrorsByTypeRow>(
+			executor.query(
 				"errors_by_type",
 				{
 					start_time: input.timeRange.startTime,
@@ -45,7 +38,7 @@ export const diagnoseService = Effect.fn("Observability.diagnoseService")(functi
 				},
 				{ profile: "aggregation" },
 			),
-			executor.query<ListLogsRow>(
+			executor.query(
 				"list_logs",
 				{
 					start_time: input.timeRange.startTime,
@@ -56,7 +49,7 @@ export const diagnoseService = Effect.fn("Observability.diagnoseService")(functi
 				},
 				{ profile: "list" },
 			),
-			executor.query<ListTracesRow>(
+			executor.query(
 				"list_traces",
 				{
 					start_time: input.timeRange.startTime,
@@ -67,7 +60,7 @@ export const diagnoseService = Effect.fn("Observability.diagnoseService")(functi
 				},
 				{ profile: "list" },
 			),
-			executor.query<ServiceApdexTimeSeriesRow>(
+			executor.query(
 				"service_apdex_time_series",
 				{
 					service_name: input.serviceName,

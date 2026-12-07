@@ -1,5 +1,4 @@
 import { Array as Arr, Effect, pipe } from "effect"
-import type { TopOperationsOutput } from "../ch/queries/top-operations"
 import type { TracesMetric } from "@maple/domain/query-engine"
 import { WarehouseExecutor } from "./WarehouseExecutor"
 import type { TimeRange } from "./types"
@@ -25,7 +24,7 @@ export const topOperations = Effect.fn("Observability.topOperations")(function* 
 		"query.metric": input.metric,
 	})
 
-	const result = yield* executor.query<TopOperationsOutput>(
+	const result = yield* executor.query(
 		"top_operations",
 		{
 			service_name: input.serviceName,

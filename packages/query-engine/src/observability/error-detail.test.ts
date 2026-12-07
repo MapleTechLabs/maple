@@ -322,14 +322,14 @@ describe("errorDetail", () => {
 					Effect.sync(() => {
 						events.push(`compiled:${options?.context ?? ""}`)
 					}).pipe(Effect.andThen(base.compiledQuery(compiled, options))),
-				query: <T = unknown>(
-					pipe: Parameters<WarehouseExecutorApi["query"]>[0],
+				query: <P extends Parameters<WarehouseExecutorApi["query"]>[0]>(
+					pipe: P,
 					params: Record<string, unknown>,
 					options?: Parameters<WarehouseExecutorApi["query"]>[2],
 				) =>
 					Effect.sync(() => {
 						events.push(`query:${pipe}`)
-					}).pipe(Effect.andThen(base.query<T>(pipe, params, options))),
+					}).pipe(Effect.andThen(base.query(pipe, params, options))),
 			}
 
 			yield* errorDetail({ fingerprintHash: "123", timeRange, includeTimeseries: true }).pipe(

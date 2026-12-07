@@ -2,7 +2,7 @@ import { Context, type Effect, type Option } from "effect"
 import type { OrgId } from "@maple/domain"
 import type { WarehouseError } from "@maple/domain/http/warehouse-errors"
 import type { WarehouseQueryName } from "@maple/domain/warehouse-queries"
-import type { CompiledQueryInput } from "../ch"
+import type { CompiledQueryInput, PipeRowMap } from "../ch"
 import type { SqlQueryOptions } from "../profiles"
 
 /**
@@ -17,11 +17,11 @@ export interface WarehouseExecutorApi {
 	/** The org ID for the current tenant — needed for raw SQL queries. */
 	readonly orgId: OrgId
 
-	readonly query: <T = unknown>(
-		pipe: WarehouseQueryName,
+	readonly query: <P extends WarehouseQueryName>(
+		pipe: P,
 		params: Record<string, unknown>,
 		options?: SqlQueryOptions,
-	) => Effect.Effect<{ data: ReadonlyArray<T> }, WarehouseExecutorError>
+	) => Effect.Effect<{ data: ReadonlyArray<PipeRowMap[P]> }, WarehouseExecutorError>
 
 	/**
 	 * Execute a compiled query. The SQL MUST include an OrgId filter.

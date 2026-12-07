@@ -11,7 +11,7 @@ import type {
 	WarehouseSettingsRouteError,
 	WarehouseTokenRouteError,
 	WarehouseValidationError,
-} from "@maple/domain/http"
+} from "@maple/domain/http/warehouse"
 import type { ResolvedWarehouseConfig } from "./backend"
 import type { CompiledQuery, CompiledQueryInput, QueryBuilderError } from "../ch"
 import type { WarehouseCapabilities } from "../capabilities"
