@@ -37,7 +37,8 @@ import * as Datasources from "@maple/domain/tinybird/datasources"
 import { inTraces, orgIdParam, utcSecondsParam, utcTraceWindow } from "../tables"
 import { sessionActivityAggregateQuery, sessionEventMatchQuery } from "./session-events"
 import { sessionQualityExpr, sessionTagFacet, taggedSessionIds } from "./session-tags"
-import { ifNotFinite, ROOT_SPAN_ATTR_KEYS, type FacetOutput } from "./query-helpers"
+import { finiteOrZero } from "./format"
+import { ROOT_SPAN_ATTR_KEYS, type FacetOutput } from "./query-helpers"
 
 // argMax(value, ordering) — finalize a ReplacingMergeTree column to its latest
 // version. The builder's own, which keeps the value's type: this file finalizes
@@ -650,7 +651,7 @@ export function sessionReplaysFacetsQuery(
 		from(Datasources.sessionReplays)
 			.select(($) => ({
 				name: CH.lit(label),
-				count: CH.toUInt64(ifNotFinite(CH.round_(CH.quantile(q)(assumeNotNull($.DurationMs))), 0)),
+				count: CH.toUInt64(finiteOrZero(CH.round_(CH.quantile(q)(assumeNotNull($.DurationMs))))),
 				facetType: CH.lit("durationStat"),
 			}))
 			.where(($) => [...baseWhere($), $.DurationMs.gt(0)])

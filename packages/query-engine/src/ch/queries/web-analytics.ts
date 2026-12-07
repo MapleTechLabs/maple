@@ -15,7 +15,8 @@ import type { ColumnAccessor, CHQuery, ColumnDefs, CHUnionQuery } from "@maple-d
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { orgIdParam, utcSecondsParam } from "../tables"
 import { isBotCond } from "../user-agent"
-import { ifNotFinite, type FacetOutput } from "./query-helpers"
+import { finiteOrZero } from "./format"
+import type { FacetOutput } from "./query-helpers"
 import { SESSION_LIVE_WINDOW_SECONDS, WEB_ANALYTICS_UNSET } from "@maple/domain/query-engine"
 
 /**
@@ -522,9 +523,7 @@ export function webAnalyticsSummaryQuery(
 			botSessions: CH.uniqIf($.SessionId, isBotCond($.UserAgent)),
 			// avgIf over the ended rows only: the v1 row's DurationMs is NULL, and
 			// including it would average NULLs into the result.
-			avgDurationMs: CH.round_(
-				ifNotFinite(CH.avgIf(assumeNotNull($.DurationMs), $.DurationMs.gt(0)), 0),
-			),
+			avgDurationMs: CH.round_(finiteOrZero(CH.avgIf(assumeNotNull($.DurationMs), $.DurationMs.gt(0)))),
 		}))
 		.where(($) => replaysWhere($, filters))
 		.format("JSON")
@@ -634,9 +633,7 @@ export function webAnalyticsTimeseriesQuery(
 			),
 			// avgIf over the ended rows only — same as the summary: the v1 row's
 			// DurationMs is NULL and would average in as a NULL.
-			avgDurationMs: CH.round_(
-				ifNotFinite(CH.avgIf(assumeNotNull($.DurationMs), $.DurationMs.gt(0)), 0),
-			),
+			avgDurationMs: CH.round_(finiteOrZero(CH.avgIf(assumeNotNull($.DurationMs), $.DurationMs.gt(0)))),
 		}))
 		.where(($) => replaysWhere($, opts))
 		.groupBy("bucket")
