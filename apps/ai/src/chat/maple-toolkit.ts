@@ -8,7 +8,7 @@ import { evaluatePermission, type PermissionRuleset } from "@maple/domain/permis
 import type { TenantContext } from "@maple/domain/http"
 import type { McpToolSurface } from "@maple/domain/mcp-manifest"
 import type { McpToolExecutorApi } from "../mcp/dispatcher"
-import type { GenAiContent } from "../platform/genai-spans"
+import type { GenAiContent } from "@maple/ai-platform/genai-spans"
 import { buildMapleToolkit, type ToolUiPayload, type UiSource } from "../mcp/tools/llm-tools"
 
 /** The pull request a review or reply session is about: the one its tools read, whatever the model names. */

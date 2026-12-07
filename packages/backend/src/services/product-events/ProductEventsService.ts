@@ -72,7 +72,7 @@ export interface ProductEventInput {
 }
 
 /** The Worker that emitted the event. */
-export type ProductEventServiceName = "maple-api" | "maple-ai" | "maple-alerting"
+export type ProductEventServiceName = "maple-api" | "maple-ai" | "maple-alerting" | "maple-pollers"
 
 /** One NDJSON line as the ingest gateway expects it. Exported for tests. */
 export interface ProductEventLine {

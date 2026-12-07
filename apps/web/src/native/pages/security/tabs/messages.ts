@@ -10,7 +10,7 @@ import { Clock, Effect, Schema } from "effect"
 import { SEARCH_DEBOUNCE } from "@maple/views/data/timing.helpers"
 import { SeverityBucket } from "../kit/findings"
 import { startRun } from "../kit/api"
-import { MapleAiClient } from "../../../../platform/api-clients"
+import { MapleSecurityAuditClient } from "../../../../platform/api-clients"
 import { SecurityFindingStatusTab } from "../../../../route/search"
 import {
 	SecurityFindingsTag,
@@ -113,11 +113,11 @@ export class StartSecurityRun extends Command.Service<StartSecurityRun>()("secur
 }) {
 	static readonly layer = this.toLayer(
 		Effect.map(
-			MapleAiClient,
+			MapleSecurityAuditClient,
 			(client) =>
 				({ targetId }) =>
 					Effect.flatMap(startRun(targetId), (result) => Effect.fromResult(result)).pipe(
-						Effect.provideService(MapleAiClient, client),
+						Effect.provideService(MapleSecurityAuditClient, client),
 					),
 		),
 	)

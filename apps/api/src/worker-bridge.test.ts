@@ -26,7 +26,11 @@ import {
 } from "effect"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
-import { AiWorkerFetcher, MapleDbConnection } from "@maple/backend/platform/bindings"
+import {
+	AiWorkerFetcher,
+	MapleDbConnection,
+	SecurityAuditWorkerFetcher,
+} from "@maple/backend/platform/bindings"
 import { workerEnvLayer } from "@maple/infra/worker-runtime"
 import { cachedRecoverable } from "@maple/infra/cached-recoverable"
 import { recordRenderedFailure } from "@maple/backend/http/rendered-failure"
@@ -170,6 +174,7 @@ const env = {
 const noPorts = Layer.mergeAll(
 	Layer.succeed(MapleDbConnection, Option.none()),
 	Layer.succeed(AiWorkerFetcher, Option.none()),
+	Layer.succeed(SecurityAuditWorkerFetcher, Option.none()),
 	workerEnvLayer(env),
 )
 

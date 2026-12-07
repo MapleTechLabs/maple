@@ -16,6 +16,7 @@ import {
 	optionalPlain,
 	planetScaleOAuthEnv,
 	plainWithDefault,
+	searchConsoleOAuthEnv,
 	statusDomainsEnv,
 	supabaseOAuthEnv,
 } from "@maple/infra/env"
@@ -30,6 +31,8 @@ export const apiConfiguredEnv = (
 ) =>
 	merge(
 		mapleServerEnv(stage, region, domains),
+		Secrets.InternalServiceToken.optional,
+		searchConsoleOAuthEnv,
 		...(options.sandbox ? [Secrets.SandboxInternalServiceToken.required] : []),
 		statusDomainsEnv(stage, region),
 		devOrgOverrideEnv(stage),

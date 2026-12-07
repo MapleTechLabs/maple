@@ -238,8 +238,8 @@ export function resolvePlanetscaleDatabase(region: MapleRegion = DEFAULT_MAPLE_R
 	return `maple${regionSuffix(region)}`
 }
 
-/** Which worker is binding `MAPLE_DB`. prd gives each its own Hyperdrive config — see docs/infra.md. */
-export type MapleDbConsumer = "api" | "ai" | "alerting" | "chat-bot"
+/** Which worker is binding `MAPLE_DB`. prd gives background cron workers their own Hyperdrive config — see docs/infra.md. */
+export type MapleDbConsumer = "api" | "ai" | "alerting" | "pollers" | "security-audit" | "chat-bot"
 
 /** Dashboard-managed Hyperdrive config ids for the `"ref"` mode (US prd). Not secrets. */
 export function resolveHyperdriveRefId(stage: MapleStage, consumer: MapleDbConsumer): string | undefined {
@@ -248,7 +248,7 @@ export function resolveHyperdriveRefId(stage: MapleStage, consumer: MapleDbConsu
 			// Their `origin_connection_limit`s SUM against `main`'s `max_connections`.
 			// TODO(ai-worker): create a dedicated `maple-ai-prd` config before maple-ai
 			// serves prd traffic; sharing api's pool starves api.
-			return consumer === "alerting"
+			return consumer === "alerting" || consumer === "pollers"
 				? "f473167201af4d2cae494f9989f1d742" // `maple-alerting-prd`
 				: "ad4c487838594b89810b23e5fb14e129" // `maple-prd`
 		case "pr":

@@ -82,6 +82,11 @@ export class SandboxWorker extends Context.Service<SandboxWorker, Cloudflare.Wor
 /** The deployed AI Worker, for api's binding that forwards `/mcp` and chat (see {@link ApiWorker}). */
 export class AiWorker extends Context.Service<AiWorker, Cloudflare.Worker>()("@maple/infra/AiWorker") {}
 
+/** The deployed security-audit Worker, for api's binding that forwards `/api/security-audit/*` writes and settings (see {@link ApiWorker}). */
+export class SecurityAuditWorker extends Context.Service<SecurityAuditWorker, Cloudflare.Worker>()(
+	"@maple/infra/SecurityAuditWorker",
+) {}
+
 /**
  * This deploy's stage and region, read off alchemy's `Stage` (yieldable from a Worker init). The
  * root stack already failed typed on a bad stage, so here it is a defect.

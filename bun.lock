@@ -48,6 +48,7 @@
         "@effect/ai-openai-compat": "catalog:effect",
         "@effect/ai-openrouter": "catalog:effect",
         "@maple/agent-sessions": "workspace:*",
+        "@maple/ai-platform": "workspace:*",
         "@maple/backend": "workspace:*",
         "@maple/data-sources": "workspace:*",
         "@maple/domain": "workspace:*",
@@ -57,7 +58,6 @@
         "@maple/query-engine": "workspace:*",
         "@maple/query-engine-integrations": "workspace:*",
         "@maple/query-model": "workspace:*",
-        "@maple/security-audit": "workspace:*",
         "@maple/strings": "workspace:*",
         "@maple/widgets": "workspace:*",
         "@yielded/agent": "0.1.0-beta.192",
@@ -82,6 +82,7 @@
         "@maple/backend": "workspace:*",
         "@maple/chat-platform": "workspace:*",
         "@maple/infra": "workspace:*",
+        "alchemy": "catalog:alchemy",
         "effect": "catalog:effect",
       },
       "devDependencies": {
@@ -290,6 +291,25 @@
         "typescript": "catalog:tooling",
       },
     },
+    "apps/pollers": {
+      "name": "@maple/pollers",
+      "dependencies": {
+        "@alchemy.run/cloudflare": "catalog:alchemy",
+        "@maple/backend": "workspace:*",
+        "@maple/chat-platform": "workspace:*",
+        "@maple/infra": "workspace:*",
+        "alchemy": "catalog:alchemy",
+        "effect": "catalog:effect",
+      },
+      "devDependencies": {
+        "@cloudflare/workers-types": "catalog:alchemy",
+        "@effect/vitest": "catalog:effect",
+        "@maple-dev/effect-sdk": "workspace:*",
+        "@types/node": "catalog:tooling",
+        "typescript": "catalog:tooling",
+        "vitest": "catalog:",
+      },
+    },
     "apps/sandbox": {
       "name": "@maple/sandbox",
       "dependencies": {
@@ -325,6 +345,31 @@
         "@maple/primitives": "workspace:*",
         "@types/bun": "^1.4.5",
         "@types/node": "catalog:tooling",
+        "typescript": "catalog:tooling",
+        "vitest": "catalog:",
+      },
+    },
+    "apps/security-audit": {
+      "name": "@maple/security-audit-worker",
+      "dependencies": {
+        "@alchemy.run/cloudflare": "catalog:alchemy",
+        "@maple/ai-platform": "workspace:*",
+        "@maple/backend": "workspace:*",
+        "@maple/db": "workspace:*",
+        "@maple/domain": "workspace:*",
+        "@maple/infra": "workspace:*",
+        "@maple/primitives": "workspace:*",
+        "@maple/security-audit": "workspace:*",
+        "@yielded/agent": "0.1.0-beta.192",
+        "alchemy": "catalog:alchemy",
+        "effect": "catalog:effect",
+      },
+      "devDependencies": {
+        "@cloudflare/workers-types": "catalog:alchemy",
+        "@effect/vitest": "catalog:effect",
+        "@maple-dev/effect-sdk": "workspace:*",
+        "@types/node": "catalog:tooling",
+        "@yielded/agent-testing": "0.1.0-beta.192",
         "typescript": "catalog:tooling",
         "vitest": "catalog:",
       },
@@ -605,6 +650,23 @@
         "effect": "catalog:effect",
       },
       "devDependencies": {
+        "@types/node": "catalog:tooling",
+        "typescript": "catalog:tooling",
+        "vitest": "catalog:",
+      },
+    },
+    "packages/ai-platform": {
+      "name": "@maple/ai-platform",
+      "dependencies": {
+        "@effect/ai-openai-compat": "catalog:effect",
+        "@effect/ai-openrouter": "catalog:effect",
+        "@maple/backend": "workspace:*",
+        "@maple/domain": "workspace:*",
+        "@yielded/agent": "0.1.0-beta.192",
+        "effect": "catalog:effect",
+      },
+      "devDependencies": {
+        "@effect/vitest": "catalog:effect",
         "@types/node": "catalog:tooling",
         "typescript": "catalog:tooling",
         "vitest": "catalog:",
@@ -1655,6 +1717,8 @@
 
     "@maple/ai-model-catalog": ["@maple/ai-model-catalog@workspace:lib/ai-model-catalog"],
 
+    "@maple/ai-platform": ["@maple/ai-platform@workspace:packages/ai-platform"],
+
     "@maple/alchemy-portless": ["@maple/alchemy-portless@workspace:lib/alchemy-portless"],
 
     "@maple/alerting": ["@maple/alerting@workspace:apps/alerting"],
@@ -1713,6 +1777,8 @@
 
     "@maple/org-eraser": ["@maple/org-eraser@workspace:apps/org-eraser"],
 
+    "@maple/pollers": ["@maple/pollers@workspace:apps/pollers"],
+
     "@maple/primitives": ["@maple/primitives@workspace:packages/primitives"],
 
     "@maple/prometheus-otlp": ["@maple/prometheus-otlp@workspace:lib/prometheus-otlp"],
@@ -1734,6 +1800,8 @@
     "@maple/sdk-core": ["@maple/sdk-core@workspace:packages/sdk-core"],
 
     "@maple/security-audit": ["@maple/security-audit@workspace:packages/security-audit"],
+
+    "@maple/security-audit-worker": ["@maple/security-audit-worker@workspace:apps/security-audit"],
 
     "@maple/sourcemaps": ["@maple/sourcemaps@workspace:packages/sourcemaps"],
 

@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest"
 import type { AuditRole } from "@maple/security-audit"
-import { layerLlm, resolveSecurityAuditModel, type ResolvedModel } from "../platform/Llm"
+import { liveContextLimit } from "@maple/ai-platform/budgets"
+import { layerLlm, resolveSecurityAuditModel, type ResolvedModel } from "@maple/ai-platform/llm"
 import { EXECUTOR_INACTIVITY_TIMEOUT_MS } from "@maple/domain/executor"
 import {
 	AGENT_MAX_DURATION,
 	AGENT_MAX_TOOL_CALLS,
 	AGENT_MAX_TURNS,
+	AUDIT_MAX_LIVE_CONTEXT_TOKENS,
 	makeAuditAgents,
 	modelFor,
 	policyFor,
@@ -260,18 +262,15 @@ describe("discovery fallback", () => {
 		const reported: Array<{ agentId: string; costUsd: number }> = []
 
 		const exit = await Effect.runPromiseExit(
-			makeAuditAgents(
-				{ discovery: primary.model, validation: verifier.model },
-				noSource,
-				undefined,
-				{
-					onFailureSpend: (agentId, costUsd) =>
-						Effect.sync(() => {
-							reported.push({ agentId, costUsd })
-						}),
-				},
-			).pipe(
-				Effect.flatMap((agents) => agents.run({ role: "hunter", agentId: "hunter-1", prompt: "audit" })),
+			makeAuditAgents({ discovery: primary.model, validation: verifier.model }, noSource, undefined, {
+				onFailureSpend: (agentId, costUsd) =>
+					Effect.sync(() => {
+						reported.push({ agentId, costUsd })
+					}),
+			}).pipe(
+				Effect.flatMap((agents) =>
+					agents.run({ role: "hunter", agentId: "hunter-1", prompt: "audit" }),
+				),
 				Effect.provide(layerLlm({})),
 			),
 		)
@@ -280,5 +279,20 @@ describe("discovery fallback", () => {
 		expect(reported).toHaveLength(1)
 		expect(reported[0]?.agentId).toBe("hunter-1")
 		expect(reported[0]?.costUsd).toBeCloseTo(0.4, 6)
+	})
+})
+
+describe("liveContextLimit, security audit", () => {
+	/** `critic-w2-post`, 2026-11-04: its first prompt alone, before it read a file. */
+	const CRITIC_FIRST_PROMPT = 113_342
+
+	it("leaves a large-ledger critic room to read source on a million-token model", () => {
+		expect(liveContextLimit(1_000_000, AUDIT_MAX_LIVE_CONTEXT_TOKENS)).toBeGreaterThan(
+			CRITIC_FIRST_PROMPT * 4,
+		)
+	})
+
+	it("still leaves a small-window model room for its own output", () => {
+		expect(liveContextLimit(128_000, AUDIT_MAX_LIVE_CONTEXT_TOKENS)).toBe(liveContextLimit(128_000))
 	})
 })

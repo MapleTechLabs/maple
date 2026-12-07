@@ -35,8 +35,8 @@ import {
 	String as Str,
 } from "effect"
 import { FetchHttpClient } from "effect/http"
-import type { WorkersAiBinding } from "../platform/WorkersAiHttpClient"
-import { ReturnedToolFailuresOkLive } from "../platform/genai-spans"
+import type { WorkersAiBinding } from "@maple/ai-platform/workers-ai-http-client"
+import { ReturnedToolFailuresOkLive } from "@maple/ai-platform/genai-spans"
 import type { ChatSession } from "./ChatSession"
 import {
 	chatPlatformLayer,
@@ -294,7 +294,7 @@ export const runChatSessionTurn = (
 					input,
 					ReturnedToolFailuresOkLive.pipe(Layer.provideMerge(chatTelemetry.layer)),
 				),
-				import("../platform/Llm"),
+				import("@maple/ai-platform/llm"),
 				import("../mcp/dispatcher"),
 				import("./sandbox-breaker"),
 			]),
@@ -414,7 +414,8 @@ export const runChatSessionTurn = (
 				const rawToolExecutor = yield* withSandboxBreaker(mcpToolExecutor)
 				const toolExecutor: McpToolExecutorApi = {
 					...rawToolExecutor,
-					execute: (t, name, params, surf) => withDbBurst(rawToolExecutor.execute(t, name, params, surf)),
+					execute: (t, name, params, surf) =>
+						withDbBurst(rawToolExecutor.execute(t, name, params, surf)),
 					listDataSources: (t) => withDbBurst(rawToolExecutor.listDataSources(t)),
 				}
 				const tags = {
@@ -526,7 +527,11 @@ export const runChatSessionTurn = (
 											? yield* fileAbandonedReview({
 													checkpoint: yield* readCheckpoint,
 													submit: (request) =>
-														reviews.submitReview(tenant.orgId, prReviewId, request),
+														reviews.submitReview(
+															tenant.orgId,
+															prReviewId,
+															request,
+														),
 												})
 											: false
 									if (prReviewId !== undefined) {
@@ -541,11 +546,14 @@ export const runChatSessionTurn = (
 										prReviewId: filedPartial || !active ? undefined : prReviewId,
 										prReplyId,
 										reviewInterrupted: reviewFailureError("interrupted"),
-										failReview: (orgId, id, error) => reviews.failReview(orgId, id, error),
-										failReply: (orgId, id, error) => conversations.failReply(orgId, id, error),
+										failReview: (orgId, id, error) =>
+											reviews.failReview(orgId, id, error),
+										failReply: (orgId, id, error) =>
+											conversations.failReply(orgId, id, error),
 									})
 									// The settle run ends on what it posted, not on the session's generic failure.
-									if (filedPartial) input.session.endTurn(input.messageId, { reason: "stop" })
+									if (filedPartial)
+										input.session.endTurn(input.messageId, { reason: "stop" })
 								}),
 							)
 							yield* annotateTurn()
@@ -826,7 +834,11 @@ export const runChatSessionTurn = (
 						? diagnosisCompletion(origin, (request) =>
 								beforeReport(
 									withDbBurst(
-										investigations.submitDiagnosis(tenant.orgId, investigationId, request),
+										investigations.submitDiagnosis(
+											tenant.orgId,
+											investigationId,
+											request,
+										),
 									),
 								),
 							)
@@ -846,10 +858,17 @@ export const runChatSessionTurn = (
 								? replyCompletion(origin, {
 										submit: (body, settle) =>
 											withDbBurst(
-												conversations.submitReply(tenant.orgId, prReplyId, body, settle),
+												conversations.submitReply(
+													tenant.orgId,
+													prReplyId,
+													body,
+													settle,
+												),
 											),
 										stageEdit: (edit) =>
-											withDbBurst(conversations.stageEdit(tenant.orgId, prReplyId, edit)),
+											withDbBurst(
+												conversations.stageEdit(tenant.orgId, prReplyId, edit),
+											),
 									})
 								: undefined
 				const holdsTurn = () => input.session.holdsTurn(input.messageId)

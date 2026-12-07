@@ -9,9 +9,9 @@ import { Effect, Layer } from "effect"
 import * as AiModel from "effect/ai/Model"
 import { HttpApiBuilder } from "effect/http-api"
 import { readCancellation } from "../../cancellation/cancellation-reader"
-import { layerLlm, loadLlmSettings, resolveCancellationModel } from "../../platform/Llm"
+import { layerLlm, loadLlmSettings, resolveCancellationModel } from "@maple/ai-platform/llm"
 import { requireInternalServiceBearer } from "../../platform/internal-service-token"
-import { WorkersAiGateway } from "../../platform/WorkersAiHttpClient"
+import { WorkersAiGateway } from "@maple/ai-platform/workers-ai-http-client"
 
 /** The model the read runs on, built once per isolate on the Worker's AI Gateway binding. */
 export const CancellationModelLive = Layer.unwrap(

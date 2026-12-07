@@ -12,7 +12,7 @@ import { LoadFailure } from "@maple/views/data/load-failure"
 import * as Field from "@maple/views/kit/Field"
 import { Array as Arr, Clock, Effect, Option, Schema, String as Str } from "effect"
 import { updateFindingStatus } from "../kit/api"
-import { MapleAiClient } from "../../../../platform/api-clients"
+import { MapleSecurityAuditClient } from "../../../../platform/api-clients"
 import { SecurityFindingsTag, SecurityTargetsTag } from "../../../queries/security-code"
 
 export const FindingModel = Schema.Struct({
@@ -71,12 +71,12 @@ export class UpdateFindingStatus extends Command.Service<UpdateFindingStatus>()(
 ) {
 	static readonly layer = this.toLayer(
 		Effect.map(
-			MapleAiClient,
+			MapleSecurityAuditClient,
 			(client) =>
 				({ targetId, fingerprint, status, reason }) =>
 					Effect.flatMap(updateFindingStatus(targetId, fingerprint, status, reason), (result) =>
 						Effect.fromResult(result),
-					).pipe(Effect.provideService(MapleAiClient, client)),
+					).pipe(Effect.provideService(MapleSecurityAuditClient, client)),
 		),
 	)
 }

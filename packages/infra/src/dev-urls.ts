@@ -4,6 +4,8 @@ export const DEV_APPS = [
 	"api",
 	"ai",
 	"alerting",
+	"pollers",
+	"security-audit",
 	"chat-bot",
 	"electric-sync",
 	"status",

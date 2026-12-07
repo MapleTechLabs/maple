@@ -26,7 +26,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { vstackClass } from "@maple/views/ui/stack.helpers"
 import { Effect, Schema, String as Str } from "effect"
 import { updateSettings } from "./api"
-import { MapleAiClient } from "../../../../platform/api-clients"
+import { MapleSecurityAuditClient } from "../../../../platform/api-clients"
 import { formatUsd } from "./format"
 import { SecuritySettingsTag } from "../../../queries/security-code"
 import { ModelPicker } from "./ModelPicker"
@@ -76,11 +76,11 @@ export class SaveSecuritySettings extends Command.Service<SaveSecuritySettings>(
 ) {
 	static readonly layer = this.toLayer(
 		Effect.map(
-			MapleAiClient,
+			MapleSecurityAuditClient,
 			(client) =>
 				({ payload }) =>
 					Effect.flatMap(updateSettings(payload), (result) => Effect.fromResult(result)).pipe(
-						Effect.provideService(MapleAiClient, client),
+						Effect.provideService(MapleSecurityAuditClient, client),
 					),
 		),
 	)

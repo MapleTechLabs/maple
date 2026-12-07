@@ -6,7 +6,7 @@
 import { SKILL_REFERENCE_FILES } from "@maple/security-audit"
 import { Context, Effect, MutableHashMap, Option, Schema, Array as Arr, String as Str } from "effect"
 import { Tool, Toolkit } from "effect/ai"
-import { type GenAiContent, toolHandlersWithContent } from "../platform/genai-spans"
+import { type GenAiContent, toolHandlersWithContent } from "@maple/ai-platform/genai-spans"
 
 /** What the model sees from one read: the text, cut at the bound, and whether it was cut. */
 export interface SourceOutput {
@@ -283,7 +283,9 @@ export const sourceHandlers = (source: SourceReaderApi, onCall: Effect.Effect<vo
 				params,
 				Effect.andThen(
 					onCall,
-					Effect.flatMap(scopePath(params.path), (scope) => answer(source.grep(params.pattern, scope))),
+					Effect.flatMap(scopePath(params.path), (scope) =>
+						answer(source.grep(params.pattern, scope)),
+					),
 				),
 			),
 		list_files: (params) =>

@@ -43,7 +43,7 @@ import { HttpRouter, HttpServerRequest } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { HttpSecurityAuditLive } from "./security-audit.http"
 
-class SecurityAuditOnlyApi extends HttpApi.make("MapleAiApi")
+class SecurityAuditOnlyApi extends HttpApi.make("MapleSecurityAuditApi")
 	.add(SecurityAuditApiGroup)
 	.middleware(ApiSchemaErrors)
 	.middleware(ApiUnexpectedErrors) {}

@@ -18,14 +18,19 @@ import * as Output from "@yielded/agent/output"
 import type { RunBudgetHook, RunUsageDelta } from "@yielded/agent/run-options"
 import { Cause, type Duration, Effect, Exit, Layer, Ref, Schema, String as Str } from "effect"
 import {
-	AUDIT_MAX_LIVE_CONTEXT_TOKENS,
 	liveContextLimit,
 	MODEL_RETRIES,
 	REPEATED_TOOL_CALLS,
 	TOOL_CONCURRENCY,
-} from "../chat/budgets"
-import { reportedCost } from "../platform/reported-cost"
-import type { LlmClients, ResolvedModel } from "../platform/Llm"
+} from "@maple/ai-platform/budgets"
+import { reportedCost } from "@maple/ai-platform/reported-cost"
+import type { LlmClients, ResolvedModel } from "@maple/ai-platform/llm"
+
+/**
+ * The security audit's live context cap. Agents start from an empty history, but a coverage
+ * critic's first prompt carries the whole ledger (113k tokens on a large monorepo).
+ */
+export const AUDIT_MAX_LIVE_CONTEXT_TOKENS = 600_000
 import {
 	type AuditExecutionApi,
 	EXECUTION_TOOLKIT,
@@ -260,7 +265,9 @@ export const makeAuditAgents = (
 						? runOn(invocation, model, accrued)
 						: runOn(invocation, model, accrued).pipe(
 								Effect.catchTag("@maple/security-audit/AgentError", (error) =>
-									Effect.logWarning("security audit agent retrying on the fallback model").pipe(
+									Effect.logWarning(
+										"security audit agent retrying on the fallback model",
+									).pipe(
 										Effect.annotateLogs({
 											"maple.security_audit.agent_id": invocation.agentId,
 											"maple.security_audit.fallback_model": fallback.name,
@@ -273,8 +280,13 @@ export const makeAuditAgents = (
 							)
 				return attempt.pipe(
 					Effect.onExit((exit) =>
-						Exit.isFailure(exit) && accrued.costMicrousd > 0 && agentOptions?.onFailureSpend !== undefined
-							? agentOptions.onFailureSpend(invocation.agentId, accrued.costMicrousd / 1_000_000)
+						Exit.isFailure(exit) &&
+						accrued.costMicrousd > 0 &&
+						agentOptions?.onFailureSpend !== undefined
+							? agentOptions.onFailureSpend(
+									invocation.agentId,
+									accrued.costMicrousd / 1_000_000,
+								)
 							: Effect.void,
 					),
 				)

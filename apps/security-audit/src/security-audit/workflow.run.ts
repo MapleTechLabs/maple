@@ -73,7 +73,7 @@ import {
 	resolveSecurityAuditDiscoveryFallback,
 	resolveSecurityAuditModel,
 	withOrgOpenRouterKey,
-} from "../platform/Llm"
+} from "@maple/ai-platform/llm"
 import { makeAuditAgents } from "./agents"
 import { changedPaths } from "./changed-paths"
 import { inspectDependencies } from "./dependencies"

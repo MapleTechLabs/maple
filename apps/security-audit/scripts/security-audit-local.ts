@@ -68,7 +68,7 @@ import {
 	executionPolicy,
 } from "../src/security-audit/execution"
 import { AUDIT_TOOL_GUIDANCE, SourceReadError, type SourceReaderApi } from "../src/security-audit/source"
-import { layerLlm, loadLlmSettings, resolveSecurityAuditModel } from "../src/platform/Llm"
+import { layerLlm, loadLlmSettings, resolveSecurityAuditModel } from "@maple/ai-platform/llm"
 
 const MAX_OUTPUT_BYTES = 48 * 1024
 const decodeJson = Schema.decodeSync(Schema.fromJsonString(Schema.Unknown))

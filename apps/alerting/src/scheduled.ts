@@ -1,7 +1,7 @@
 /**
- * The alerting ticks and their cron routing, kept apart from the Worker shell
+ * The core alerting ticks and their cron routing, kept apart from the Worker shell
  * (`./worker.ts`) so the schedule and its concurrency groups can be
- * characterized without acquiring production drivers — and so the api layer
+ * characterized without acquiring production drivers — and so the backend layer
  * graph this file drags in is imported on the first fire, not at startup and
  * not in the deploy process, where the Worker's init also runs.
  */
@@ -9,54 +9,23 @@ import { AlertsService, type AlertSchedulerLane } from "@maple/backend/services/
 import { AnomalyDetectionService } from "@maple/backend/services/alerts/AnomalyDetectionService"
 import { AlertMaintenanceWindowsService } from "@maple/backend/services/alerts/AlertMaintenanceWindowsService"
 import { AnomalyAlertSource } from "@maple/backend/services/alerts/anomaly/AnomalyAlertSource"
-import { CloudflareAnalyticsService } from "@maple/backend/services/integrations/CloudflareAnalyticsService"
-import { DigestService } from "@maple/backend/services/digest/DigestService"
-import { FirstDataSweepService } from "@maple/backend/services/org/FirstDataSweepService"
-import { SecurityFindingOverdueService } from "@maple/backend/services/security/SecurityFindingOverdueService"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
-import { SessionCheckScoresService } from "@maple/backend/services/ai-evaluations/SessionCheckScoresService"
-import { ProductEventsService } from "@maple/backend/services/product-events/ProductEventsService"
-import { WebAnalyticsDigestService } from "@maple/backend/services/digest/WebAnalyticsDigestService"
 import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
 import { Env } from "@maple/backend/platform/Env"
 import {
 	ApnsPrivateKey,
-	CloudflareOAuthClientSecret,
-	GcpServiceAccountKey,
 	GithubAppClientSecret,
 	GithubAppPrivateKey,
 	GithubAppWebhookSecret,
 	LinearOAuthClientSecret,
-	PlanetScaleOAuthClientSecret,
-	ProductEventsIngestKey,
-	SearchConsoleClientSecret,
 	StatusDomainsApiToken,
-	SupabaseOAuthClientSecret,
 } from "@maple/infra/secrets"
 import { ErrorsService } from "@maple/backend/services/errors/ErrorsService"
 import { EscalationService } from "@maple/backend/services/alerts/EscalationService"
 import { AlertFlowRunner } from "@maple/backend/services/alerts/AlertFlowRunner"
 import { FixVerificationTickService } from "@maple/backend/services/errors/FixVerificationTickService"
-import { GcpMetricsService } from "@maple/backend/services/integrations/GcpMetricsService"
 import { IncidentClassifier } from "@maple/backend/services/errors/IncidentClassifier"
 import { DatabasePgLive } from "@maple/backend/platform/DatabasePgLive"
-import { PlanetScaleMetricsService } from "@maple/backend/services/integrations/PlanetScaleMetricsService"
-import { PlanetScaleService } from "@maple/backend/services/integrations/PlanetScaleService"
-import { PrReviewPostMergeService } from "@maple/backend/services/pr-review/PrReviewPostMergeService"
-import { RailwayMetricsService } from "@maple/backend/services/integrations/RailwayMetricsService"
-import { SearchConsoleImportService } from "@maple/backend/services/integrations/SearchConsoleImportService"
-import { AwsConnectionService } from "@maple/backend/services/integrations/AwsConnectionService"
-import { CostSyncService } from "@maple/backend/services/cost/CostSyncService"
-import { AwsSecurityFindingsService } from "@maple/backend/services/cloud-security/AwsSecurityFindingsService"
-import { GcpSecurityFindingsService } from "@maple/backend/services/cloud-security/GcpSecurityFindingsService"
-import { FleetAuditService } from "@maple/backend/services/integrations/FleetAuditService"
-import { FleetFindingsService } from "@maple/backend/services/integrations/FleetFindingsService"
-import { SecretResealService } from "@maple/backend/services/secrets/SecretResealService"
-import { SupabaseConnectionService } from "@maple/backend/services/integrations/SupabaseConnectionService"
-import { SupabaseInsightsService } from "@maple/backend/services/integrations/SupabaseInsightsService"
-import { SupabaseLogsService } from "@maple/backend/services/integrations/SupabaseLogsService"
 import { ServiceMapRollupService } from "@maple/backend/services/service-map/ServiceMapRollupService"
-import { VercelIntegrationService } from "@maple/backend/services/integrations/VercelIntegrationService"
 import { StatusPageCustomDomainsService } from "@maple/backend/services/status-pages/StatusPageCustomDomainsService"
 import { StatusPagePublisher } from "@maple/backend/services/status-pages/StatusPagePublisher"
 import { StatusPageReconciler } from "@maple/backend/services/status-pages/StatusPageReconciler"
@@ -134,10 +103,6 @@ const GithubAppSecretsLive = Layer.mergeAll(
 	GithubAppWebhookSecret.layer,
 )
 
-const ProductEventsLive = ProductEventsService.layerFor("maple-alerting").pipe(
-	Layer.provide(ProductEventsIngestKey.layer),
-)
-
 const laneLayerFactories = (
 	env: AlertingWorkerEnv,
 	email: Option.Option<EmailSenderClient> = Option.none(),
@@ -204,106 +169,10 @@ const laneLayerFactories = (
 				AnomalyAlertSource.layer,
 				IncidentClassifier.layer,
 			).pipe(Layer.provide(base), Layer.provideMerge(dbConnection)),
-		cloudflare_analytics: () =>
-			CloudflareAnalyticsService.layer.pipe(
-				Layer.provide(CloudflareOAuthClientSecret.layer),
-				Layer.provide(base),
-				Layer.provideMerge(dbConnection),
-			),
-		gcp_metrics: () =>
-			GcpMetricsService.layer.pipe(
-				Layer.provide(GcpServiceAccountKey.layer),
-				Layer.provide(base),
-				Layer.provideMerge(dbConnection),
-			),
-		planetscale: () =>
-			Layer.mergeAll(PlanetScaleService.layer, PlanetScaleMetricsService.layer).pipe(
-				Layer.provide(PlanetScaleOAuthClientSecret.layer),
-				Layer.provide(base),
-				Layer.provideMerge(dbConnection),
-			),
-		railway_metrics: () =>
-			RailwayMetricsService.layer.pipe(Layer.provide(base), Layer.provideMerge(dbConnection)),
-		pr_review_post_merge: () =>
-			PrReviewPostMergeService.layer.pipe(
-				Layer.provide(GithubAppSecretsLive),
-				Layer.provide(base),
-				Layer.provideMerge(dbConnection),
-			),
-		digest: () =>
-			Layer.mergeAll(DigestService.layer, WebAnalyticsDigestService.layer).pipe(
-				Layer.provide(base),
-				Layer.provideMerge(dbConnection),
-			),
 		service_map_rollup: () =>
 			ServiceMapRollupService.layer.pipe(Layer.provide(base), Layer.provideMerge(dbConnection)),
-		aws_connections: () =>
-			AwsConnectionService.layer.pipe(Layer.provide(base), Layer.provideMerge(dbConnection)),
-		secret_reseal: () =>
-			SecretResealService.layer.pipe(Layer.provide(base), Layer.provideMerge(dbConnection)),
-		supabase_discovery: () =>
-			SupabaseConnectionService.layer.pipe(
-				Layer.provide(SupabaseOAuthClientSecret.layer),
-				Layer.provide(base),
-				Layer.provideMerge(dbConnection),
-			),
-		supabase_logs: () =>
-			SupabaseLogsService.layer.pipe(
-				Layer.provide(SupabaseOAuthClientSecret.layer),
-				Layer.provide(base),
-				Layer.provideMerge(dbConnection),
-			),
-		supabase_insights: () =>
-			SupabaseInsightsService.layer.pipe(
-				Layer.provide(SupabaseOAuthClientSecret.layer),
-				Layer.provide(base),
-				Layer.provideMerge(dbConnection),
-			),
 		maintenance_windows: () =>
 			AlertMaintenanceWindowsService.layer.pipe(Layer.provide(base), Layer.provideMerge(dbConnection)),
-		search_console: () =>
-			SearchConsoleImportService.layer.pipe(
-				Layer.provide(SearchConsoleClientSecret.layer),
-				Layer.provide(base),
-				Layer.provideMerge(dbConnection),
-			),
-		session_checks: () =>
-			SessionCheckScoresService.layer.pipe(
-				Layer.provide(OrganizationFeatureFlagsService.layer),
-				Layer.provide(base),
-				Layer.provideMerge(dbConnection),
-			),
-		first_data: () =>
-			Layer.mergeAll(FirstDataSweepService.layer, SecurityFindingOverdueService.layer).pipe(
-				Layer.provide(Layer.mergeAll(ProductEventsLive, LinearOAuthClientSecret.layer)),
-				Layer.provide(base),
-				Layer.provideMerge(dbConnection),
-			),
-		cost_sync: () =>
-			CostSyncService.layer.pipe(
-				Layer.provide(
-					Layer.mergeAll(
-						GcpServiceAccountKey.layer,
-						GithubAppSecretsLive,
-						PlanetScaleOAuthClientSecret.layer,
-					),
-				),
-				Layer.provide(base),
-				Layer.provideMerge(dbConnection),
-			),
-		aws_security: () =>
-			AwsSecurityFindingsService.layer.pipe(Layer.provide(base), Layer.provideMerge(dbConnection)),
-		gcp_security: () =>
-			GcpSecurityFindingsService.layer.pipe(
-				Layer.provide(GcpServiceAccountKey.layer),
-				Layer.provide(base),
-				Layer.provideMerge(dbConnection),
-			),
-		fleet: () => FleetAuditService.layer.pipe(Layer.provide(base), Layer.provideMerge(dbConnection)),
-		fleet_findings: () =>
-			FleetFindingsService.layer.pipe(Layer.provide(base), Layer.provideMerge(dbConnection)),
-		vercel: () =>
-			VercelIntegrationService.layer.pipe(Layer.provide(base), Layer.provideMerge(dbConnection)),
 	}
 }
 
@@ -330,10 +199,9 @@ export const layerTick = <L extends TickLane>(
 
 /**
  * Standard tick failure isolation. A broken tick must not fail the whole scheduled
- * invocation (several ticks share one cron dispatch), so genuine failures are logged and
- * swallowed — but interrupt-only causes (isolate teardown) are re-raised so the shell can
- * treat them as a cancelled fire instead of logging a phantom tick failure. Mirrors the
- * per-org guards inside the tick services.
+ * invocation, so genuine failures are logged and swallowed — but interrupt-only causes
+ * (isolate teardown) are re-raised so the shell can treat them as a cancelled fire instead
+ * of logging a phantom tick failure. Mirrors the per-org guards inside the tick services.
  */
 export const catchTickFailure = (label: string) =>
 	Effect.catchCause((cause: Cause.Cause<unknown>) =>
@@ -447,35 +315,6 @@ const escalationTick = makeTick(
 			: undefined,
 )
 
-const opsDigestTick = makeTick(
-	DigestService.use((digest) => digest.runDigestTick()),
-	"digest",
-	(result) => ({
-		sentCount: result.sentCount,
-		errorCount: result.errorCount,
-		skipped: result.skipped,
-	}),
-)
-
-const webAnalyticsDigestTick = makeTick(
-	WebAnalyticsDigestService.use((digest) => digest.runTick()),
-	"web_analytics_digest",
-	(result) => ({
-		sentCount: result.sentCount,
-		errorCount: result.errorCount,
-		skipped: result.skipped,
-	}),
-)
-
-// Sequential: the ops digest tick runs the daily Clerk member sweep that seeds
-// the subscriber rows both emails read.
-const digestTick = Effect.andThen(opsDigestTick, webAnalyticsDigestTick)
-
-// The onboarding drip moved to maple-portal (`camp_onboarding`), which owns the
-// sequence, its send log and its suppression list. `org_onboarding_state` stays
-// here — the in-app checklist still uses the rest of that table — and so do its
-// four `*_email_sent_at` columns, which are what the portal's backfill reads.
-
 const serviceMapRollupTick = makeTick(
 	ServiceMapRollupService.use((rollup) => rollup.runRollupTick),
 	"service_map_rollup",
@@ -515,7 +354,6 @@ const anomalyDefaultRulesTick = makeTick(
 
 const anomalyTick = Effect.andThen(anomalyDetectionTick, anomalyDefaultRulesTick)
 
-// Its own lane, so a failure only logs and never touches the digest or another lane.
 const maintenanceWindowsTick = makeTick(
 	Effect.gen(function* () {
 		const nowMs = yield* Clock.currentTimeMillis
@@ -531,301 +369,6 @@ const maintenanceWindowsTick = makeTick(
 					maintenanceWindowFailures: result.failures,
 					maintenanceWindowPages: result.pages,
 					maintenanceWindowBudgetExhausted: result.budgetExhausted,
-				}
-			: undefined,
-)
-
-const cloudflareAnalyticsTick = makeTick(
-	CloudflareAnalyticsService.use((analytics) => analytics.pollAllOrgs),
-	"cloudflare_analytics",
-	(result) => ({
-		orgs: result.orgs,
-		rowsIngested: result.rowsIngested,
-		skipped: result.skipped,
-		failures: result.failures,
-		perOrg: result.perOrg,
-	}),
-)
-
-const gcpMetricsTick = makeTick(
-	GcpMetricsService.use((gcp) => gcp.pollAll),
-	"gcp_metrics",
-	(result) =>
-		result.polled + result.deferred > 0
-			? {
-					polled: result.polled,
-					deferred: result.deferred,
-					rowsIngested: result.rowsIngested,
-					failures: result.failures,
-					incompleteMetrics: result.incompleteMetrics,
-					calls: result.calls,
-				}
-			: undefined,
-)
-
-const planetScaleTick = makeTick(
-	PlanetScaleService.use((planetscale) => planetscale.pollAllOrgs),
-	"planetscale",
-	(result) =>
-		result.orgs > 0
-			? {
-					orgs: result.orgs,
-					refreshed: result.refreshed,
-					skipped: result.skipped,
-					failures: result.failures,
-					deployEvents: result.deployEvents,
-				}
-			: undefined,
-)
-
-const planetScaleMetricsTick = makeTick(
-	PlanetScaleMetricsService.use((metrics) => metrics.pollAll),
-	"planetscale_metrics",
-	(result) =>
-		result.polled > 0
-			? {
-					orgs: result.orgs,
-					polled: result.polled,
-					branches: result.branches,
-					rowsIngested: result.rowsIngested,
-					failures: result.failures,
-				}
-			: undefined,
-)
-
-const awsConnectionsTick = makeTick(
-	AwsConnectionService.use((aws) => aws.checkDue),
-	"aws_connections",
-	(result) =>
-		result.due > 0
-			? {
-					due: result.due,
-					checked: result.checked,
-					failures: result.failures,
-				}
-			: undefined,
-)
-
-const secretResealTick = makeTick(
-	SecretResealService.use((secrets) => secrets.resealDue),
-	"secret_reseal",
-	// Logged every pass, zeros included: a key is only retired once this reports nothing remaining.
-	(result) => ({
-		secretsResealed: result.resealed,
-		secretsResealFailed: result.failed,
-		secretsResealRemaining: result.remaining,
-	}),
-)
-
-const railwayMetricsTick = makeTick(
-	RailwayMetricsService.use((railway) => railway.pollAllOrgs),
-	"railway_metrics",
-	(result) =>
-		result.orgs > 0
-			? {
-					orgs: result.orgs,
-					rowsIngested: result.rowsIngested,
-					skipped: result.skipped,
-					failures: result.failures,
-				}
-			: undefined,
-)
-
-const costSyncTick = makeTick(
-	CostSyncService.use((cost) => cost.pollAllSources),
-	"cost_sync",
-	(result) =>
-		result.due > 0
-			? {
-					due: result.due,
-					synced: result.synced,
-					skipped: result.skipped,
-					failures: result.failures,
-					rowsWritten: result.rowsWritten,
-					requests: result.requests,
-				}
-			: undefined,
-)
-
-const gcpSecurityTick = makeTick(
-	GcpSecurityFindingsService.use((security) => security.pollAll),
-	"gcp_security",
-	(result) =>
-		result.connectors > 0
-			? {
-					connectors: result.connectors,
-					failedConnectors: result.failedConnectors,
-					findings: result.findings,
-					resolved: result.resolved,
-				}
-			: undefined,
-)
-
-const awsSecurityTick = makeTick(
-	AwsSecurityFindingsService.use((security) => security.pollAll),
-	"aws_security",
-	(result) =>
-		result.connections > 0
-			? {
-					connections: result.connections,
-					failedConnections: result.failedConnections,
-					reads: result.reads,
-					findings: result.findings,
-				}
-			: undefined,
-)
-
-const fleetTick = makeTick(
-	FleetAuditService.use((fleet) => fleet.pollAll),
-	"fleet",
-	(result) =>
-		result.connections > 0
-			? {
-					connections: result.connections,
-					failedConnections: result.failedConnections,
-					events: result.events,
-				}
-			: undefined,
-)
-
-const fleetFindingsTick = makeTick(
-	FleetFindingsService.use((fleet) => fleet.syncDue),
-	"fleet_findings",
-	(result) =>
-		result.connections > 0
-			? {
-					connections: result.connections,
-					failedConnections: result.failedConnections,
-					policies: result.policies,
-					vulnerabilities: result.vulnerabilities,
-				}
-			: undefined,
-)
-
-const vercelTick = makeTick(
-	VercelIntegrationService.use((vercel) => vercel.pollAllOrgs),
-	"vercel",
-	(result) =>
-		result.orgs > 0
-			? {
-					orgs: result.orgs,
-					deploymentsUpserted: result.deploymentsUpserted,
-					drainsRepaired: result.drainsRepaired,
-					skipped: result.skipped,
-					failures: result.failures,
-				}
-			: undefined,
-)
-
-const firstDataTick = makeTick(
-	FirstDataSweepService.use((sweep) => sweep.runTick()),
-	"first_data",
-	(result) =>
-		result.candidates > 0
-			? { candidates: result.candidates, stamped: result.stamped, failures: result.failures }
-			: undefined,
-)
-
-// Daily: the service acts only in its UTC hour of the hourly cron.
-const securityOverdueTick = makeTick(
-	SecurityFindingOverdueService.use((overdue) => overdue.runTick()),
-	"security_overdue",
-	(result) =>
-		result.skipped
-			? undefined
-			: {
-					orgs: result.orgs,
-					notified: result.notified,
-					orgFailures: result.orgFailures,
-					orgsDisabled: result.orgsDisabled,
-					failedDeliveries: result.failedDeliveries,
-				},
-)
-
-const sessionChecksTick = makeTick(
-	SessionCheckScoresService.use((scores) => scores.runTick()),
-	"session_checks",
-	(result) =>
-		result.orgs > 0
-			? {
-					orgs: result.orgs,
-					sessionsScored: result.sessionsScored,
-					orgsFailed: result.orgsFailed,
-					orgsDeferred: result.orgsDeferred,
-				}
-			: undefined,
-)
-
-const searchConsoleTick = makeTick(
-	SearchConsoleImportService.use((searchConsole) => searchConsole.pollAllSites),
-	"search_console",
-	(result) =>
-		result.due > 0
-			? {
-					due: result.due,
-					imported: result.imported,
-					skipped: result.skipped,
-					failures: result.failures,
-					rowsWritten: result.rowsWritten,
-					days: result.days,
-				}
-			: undefined,
-)
-
-const supabaseDiscoveryTick = makeTick(
-	SupabaseConnectionService.use((supabase) => supabase.discoverAllOrgs),
-	"supabase_discovery",
-	(result) =>
-		result.orgs > 0
-			? {
-					orgs: result.orgs,
-					discovered: result.discovered,
-					skipped: result.skipped,
-					failures: result.failures,
-				}
-			: undefined,
-)
-
-const supabaseLogsTick = makeTick(
-	SupabaseLogsService.use((supabase) => supabase.pollAllOrgs),
-	"supabase_logs",
-	(result) =>
-		result.orgs > 0
-			? {
-					orgs: result.orgs,
-					rows: result.rows,
-					skipped: result.skipped,
-					failures: result.failures,
-				}
-			: undefined,
-)
-
-const supabaseInsightsTick = makeTick(
-	SupabaseInsightsService.use((supabase) => supabase.pollAllOrgs),
-	"supabase_insights",
-	(result) =>
-		result.orgs > 0
-			? {
-					orgs: result.orgs,
-					advisorsRead: result.advisorsRead,
-					queriesRead: result.queriesRead,
-					skipped: result.skipped,
-					failures: result.failures,
-				}
-			: undefined,
-)
-
-const prReviewPostMergeTick = makeTick(
-	PrReviewPostMergeService.use((service) => service.runTick),
-	"pr_review_post_merge",
-	(result) =>
-		result.examined > 0
-			? {
-					examined: result.examined,
-					reported: result.reported,
-					waiting: result.waiting,
-					gaveUp: result.gaveUp,
-					failedRows: result.failedRows,
 				}
 			: undefined,
 )
@@ -891,35 +434,13 @@ const scheduledTicks = {
 	alert: schedulerTick("standard", "scheduler"),
 	alertLongQuery: schedulerTick("long_query", "scheduler_long_query"),
 	anomaly: anomalyTick,
-	awsConnections: awsConnectionsTick,
-	awsSecurity: awsSecurityTick,
-	gcpSecurity: gcpSecurityTick,
-	cloudflareAnalytics: cloudflareAnalyticsTick,
-	costSync: costSyncTick,
-	digest: digestTick,
 	error: errorTick,
 	escalation: escalationTick,
 	alertFlows: alertFlowsTick,
-	fleet: fleetTick,
-	fleetFindings: fleetFindingsTick,
-	firstData: firstDataTick,
 	fixVerification: fixVerificationTick,
-	gcpMetrics: gcpMetricsTick,
 	maintenanceWindows: maintenanceWindowsTick,
-	planetScale: planetScaleTick,
-	planetScaleMetrics: planetScaleMetricsTick,
-	prReviewPostMerge: prReviewPostMergeTick,
-	railwayMetrics: railwayMetricsTick,
-	searchConsole: searchConsoleTick,
-	secretReseal: secretResealTick,
-	securityOverdue: securityOverdueTick,
 	serviceMapRollup: serviceMapRollupTick,
-	sessionChecks: sessionChecksTick,
 	statusPages: statusPagesTick,
-	supabaseDiscovery: supabaseDiscoveryTick,
-	supabaseLogs: supabaseLogsTick,
-	supabaseInsights: supabaseInsightsTick,
-	vercel: vercelTick,
 }
 
 export type ScheduledTickName = keyof typeof scheduledTicks
@@ -942,36 +463,11 @@ const LANE_TICKS = {
 	// `fixVerification` is chained onto `error` rather than given its own lane: a window this
 	// minute's error tick just refuted must already be settled when the verification tick looks at it.
 	error: ["error", "fixVerification"],
-	// Status pages ride the escalation lane: the minute cron is one connection under its cap.
-	// Alert flow runs ride it too: their pages start escalation runs the next escalation tick sends.
+	// Status pages and alert flow runs ride the escalation lane.
 	escalation: ["escalation", "alertFlows", "statusPages"],
 	anomaly: ["anomaly"],
-	cloudflare_analytics: ["cloudflareAnalytics"],
-	gcp_metrics: ["gcpMetrics"],
-	// Metrics ride the inventory's lane: the 5-minute cron is at its six-connection cap, and
-	// they read the branch list the inventory just refreshed.
-	planetscale: ["planetScale", "planetScaleMetrics"],
-	railway_metrics: ["railwayMetrics"],
-	pr_review_post_merge: ["prReviewPostMerge"],
-	digest: ["digest"],
 	service_map_rollup: ["serviceMapRollup"],
-	aws_connections: ["awsConnections"],
-	// Moves stored credentials onto the current key (docs/secret-encryption.md).
-	secret_reseal: ["secretReseal"],
-	supabase_discovery: ["supabaseDiscovery"],
-	supabase_logs: ["supabaseLogs"],
-	supabase_insights: ["supabaseInsights"],
 	maintenance_windows: ["maintenanceWindows"],
-	search_console: ["searchConsole"],
-	session_checks: ["sessionChecks"],
-	// The security overdue check rides this lane: the hourly cron's other lanes are busier.
-	first_data: ["firstData", "securityOverdue"],
-	cost_sync: ["costSync"],
-	aws_security: ["awsSecurity"],
-	gcp_security: ["gcpSecurity"],
-	fleet: ["fleet"],
-	fleet_findings: ["fleetFindings"],
-	vercel: ["vercel"],
 } as const satisfies Record<TickLane, ReadonlyArray<ScheduledTickName>>
 
 /** The program a lane runs: its ticks one after another. */
@@ -1059,58 +555,17 @@ const runLane = (
 			return runWith(lane, layers.escalation(), scheduledTicks)
 		case "anomaly":
 			return runWith(lane, layers.anomaly(), scheduledTicks)
-		case "cloudflare_analytics":
-			return runWith(lane, layers.cloudflare_analytics(), scheduledTicks)
-		case "gcp_metrics":
-			return runWith(lane, layers.gcp_metrics(), scheduledTicks)
-		case "planetscale":
-			return runWith(lane, layers.planetscale(), scheduledTicks)
-		case "railway_metrics":
-			return runWith(lane, layers.railway_metrics(), scheduledTicks)
-		case "pr_review_post_merge":
-			return runWith(lane, layers.pr_review_post_merge(), scheduledTicks)
-		case "digest":
-			return runWith(lane, layers.digest(), scheduledTicks)
 		case "service_map_rollup":
 			return runWith(lane, layers.service_map_rollup(), scheduledTicks)
-		case "aws_connections":
-			return runWith(lane, layers.aws_connections(), scheduledTicks)
-		case "secret_reseal":
-			return runWith(lane, layers.secret_reseal(), scheduledTicks)
-		case "supabase_discovery":
-			return runWith(lane, layers.supabase_discovery(), scheduledTicks)
-		case "supabase_logs":
-			return runWith(lane, layers.supabase_logs(), scheduledTicks)
-		case "supabase_insights":
-			return runWith(lane, layers.supabase_insights(), scheduledTicks)
 		case "maintenance_windows":
 			return runWith(lane, layers.maintenance_windows(), scheduledTicks)
-		case "search_console":
-			return runWith(lane, layers.search_console(), scheduledTicks)
-		case "session_checks":
-			return runWith(lane, layers.session_checks(), scheduledTicks)
-		case "first_data":
-			return runWith(lane, layers.first_data(), scheduledTicks)
-		case "cost_sync":
-			return runWith(lane, layers.cost_sync(), scheduledTicks)
-		case "aws_security":
-			return runWith(lane, layers.aws_security(), scheduledTicks)
-		case "gcp_security":
-			return runWith(lane, layers.gcp_security(), scheduledTicks)
-		case "fleet":
-			return runWith(lane, layers.fleet(), scheduledTicks)
-		case "fleet_findings":
-			return runWith(lane, layers.fleet_findings(), scheduledTicks)
-		case "vercel":
-			return runWith(lane, layers.vercel(), scheduledTicks)
 	}
 }
 
 /**
  * One lane of a cron fire, over the layer graph built from this invocation's
  * env and released when the lane completes. Each lane has its own Postgres
- * pool and builds only the services and secrets its own ticks require, so one
- * stalled statement or broken integration poller cannot affect unrelated lanes.
+ * pool and builds only the services and secrets its own ticks require.
  * The deadline sits inside the scope, so an interrupted lane's pool is closed.
  */
 export const runScheduled = (

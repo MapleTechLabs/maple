@@ -15,7 +15,7 @@ import {
 } from "@maple/domain/executor"
 import { Effect, Ref, Schema, Semaphore, Array as Arr, String as Str } from "effect"
 import { Tool, Toolkit } from "effect/ai"
-import { type GenAiContent, toolHandlersWithContent } from "../platform/genai-spans"
+import { type GenAiContent, toolHandlersWithContent } from "@maple/ai-platform/genai-spans"
 import { AUDIT_TOOLKIT, makeCallGuard, type SourceReaderApi, sourceHandlers, ToolFailure } from "./source"
 
 export class AuditExecutionError extends Schema.TaggedError<AuditExecutionError>()(
