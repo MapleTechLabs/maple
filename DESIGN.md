@@ -1,21 +1,22 @@
 ---
 name: Maple
-description: Open-source OpenTelemetry observability platform — terminal-native, dark by default, monospace as the body voice.
+description: Open-source OpenTelemetry observability platform — terminal-native, dark by default, Geist for interface chrome and Geist Mono for machine text.
 colors:
-    primary: "oklch(0.714 0.154 59)"
-    primary-foreground: "oklch(0.207 0.008 67)"
-    primary-light: "oklch(0.66 0.16 59)"
-    primary-light-foreground: "oklch(0.21 0.008 67)"
-    background: "oklch(0.207 0.008 67)"
-    foreground: "oklch(0.91 0.016 74)"
-    card: "oklch(0.224 0.009 75)"
-    sidebar: "oklch(0.185 0.007 56)"
-    muted: "oklch(0.26 0.012 67)"
-    muted-foreground: "oklch(0.66 0.022 72)"
-    border: "oklch(0.268 0.012 67)"
-    input: "oklch(0.33 0.015 72)"
-    ring: "oklch(0.58 0.02 65)"
+    primary: "oklch(0.74 0.15 62)"
+    primary-foreground: "oklch(0.18 0.01 62)"
+    primary-light: "oklch(0.7 0.155 60)"
+    primary-light-foreground: "oklch(0.2 0.01 60)"
+    background: "oklch(0.19 0.005 70)"
+    foreground: "oklch(0.955 0.005 80)"
+    card: "oklch(0.21 0.005 70)"
+    sidebar: "oklch(0.155 0.004 70)"
+    muted: "oklch(0.245 0.005 70)"
+    muted-foreground: "oklch(0.7 0.009 75)"
+    border: "oklch(0.26 0.005 70)"
+    input: "oklch(0.3 0.006 70)"
+    ring: "oklch(0.6 0.01 70)"
     destructive: "oklch(0.654 0.176 30)"
+    destructive-solid: "oklch(0.56 0.18 28)"
     severity-trace: "oklch(0.603 0.023 72)"
     severity-debug: "oklch(0.693 0.165 254)"
     severity-info: "oklch(0.658 0.134 151)"
@@ -46,13 +47,19 @@ typography:
         lineHeight: 1.2
         letterSpacing: "-0.01em"
     body:
-        fontFamily: "Geist Mono Variable, ui-monospace, monospace"
+        fontFamily: "Geist Variable, ui-sans-serif, system-ui, sans-serif"
         fontSize: "0.875rem"
         fontWeight: 400
         lineHeight: 1.5
         letterSpacing: "normal"
+    chrome:
+        fontFamily: "Geist Variable, ui-sans-serif, system-ui, sans-serif"
+        fontSize: "0.8125rem"
+        fontWeight: 500
+        lineHeight: 1.385
+        letterSpacing: "normal"
     label:
-        fontFamily: "Geist Mono Variable, ui-monospace, monospace"
+        fontFamily: "Geist Variable, ui-sans-serif, system-ui, sans-serif"
         fontSize: "0.75rem"
         fontWeight: 500
         lineHeight: 1.333
@@ -105,15 +112,15 @@ components:
     card:
         backgroundColor: "{colors.card}"
         textColor: "{colors.foreground}"
-        rounded: "{rounded.lg}"
+        rounded: "{rounded.md}"
         padding: "16px"
     input:
-        backgroundColor: "{colors.input}"
+        backgroundColor: "{colors.background}"
         textColor: "{colors.foreground}"
-        rounded: "{rounded.md}"
+        rounded: "{rounded.lg}"
         height: "32px"
-        padding: "0 10px"
-        typography: "{typography.body}"
+        padding: "0 12px"
+        typography: "{typography.chrome}"
     sidebar:
         backgroundColor: "{colors.sidebar}"
         textColor: "{colors.foreground}"
@@ -131,7 +138,7 @@ components:
 
 **Creative North Star: "The Operator Terminal"**
 
-Maple is an observability dashboard built for the engineer in the dark room at 2am — the body font is monospace, the default theme is dark, the surfaces are flat and the motion is kept to things that move. The aesthetic descends from the operations console, not the SaaS marketing site. Confidence comes from precision: every datum carries its unit, every span its identifier, every error its exact failure mode. The dashboard does not flatter the operator. It works.
+Maple is an observability dashboard built for the engineer in the dark room at 2am — the default theme is dark, the surfaces are flat, the interface reads in Geist (13px chrome, tabular numerals for aligned metrics), machine text (log lines, span IDs, queries, hostnames) stays in Geist Mono, and motion is kept to things that move. The aesthetic descends from the operations console, not the SaaS marketing site. Confidence comes from precision: every datum carries its unit, every span its identifier, every error its exact failure mode. The dashboard does not flatter the operator. It works.
 
 The system explicitly rejects two reflexes. It rejects **Datadog product chrome** — gradient cards, upsell banners, top-nav clutter, hero-metric tiles. It rejects **AI-startup neon-on-black** — generic dark + electric accent + glow effects, the currently-saturated aesthetic that announces "AI tool" before the engineer has read a word. Maple's dark mode is warm-amber over warm-gray, not violet-cyan over black; its accents earn their saturation through severity meaning, not decorative chroma.
 
@@ -139,7 +146,7 @@ The shared visual posture is **Linear / Vercel / Axiom adjacent**: compact app s
 
 **Key Characteristics:**
 
-- Mono is the body voice. Geist Mono is the default `--font-sans`; Geist (proportional) is reserved for display.
+- Geist is the interface voice (`--font-sans`), with 13px (`text-ui`) for chrome and `tabular-nums` for numbers; Geist Mono (`--font-mono`) is reserved for machine text (log lines, IDs, code, queries, versions, hostnames).
 - Dark by default, light when ambient demands. Light theme is a peer, not a fallback.
 - Flat surfaces, tonal depth. Layering is done by lightness steps and the hairline; the few shadows are tokens (`docs/design-rules.md`).
 - Severity-as-meaning. The 6-step severity ramp (`trace → fatal`) is the most semantically loaded color in the system, not the brand accent.
@@ -147,7 +154,7 @@ The shared visual posture is **Linear / Vercel / Axiom adjacent**: compact app s
 
 ## 2. Colors: The Operator Palette
 
-The palette is **theme-tuned, same hue**. Both themes anchor on Maple's warm amber (hue ~59): dark mode uses `oklch(0.714 0.154 59)`, light mode the same hue tuned slightly deeper (`oklch(0.66 0.16 59)`) so it reads on a white canvas. The dark theme is canonical for the frontmatter (matches `<body class="dark">`); light tokens travel alongside in the `.dark` ↔ `:root` swap.
+The palette is **theme-tuned, same hue**. Both themes anchor on Maple's warm amber (hue ~60–62): dark mode uses `oklch(0.74 0.15 62)`, light mode the same hue tuned slightly deeper (`oklch(0.7 0.155 60)`) so it reads on a white canvas (and `--primary-ink` as text). The dark theme is canonical for the frontmatter (matches `<body class="dark">`); light tokens travel alongside in the `.dark` ↔ `:root` swap.
 
 ### Token source of truth
 
@@ -155,8 +162,8 @@ All shared design tokens (color, radius, fonts, severity/service/chart palettes,
 
 ### Primary
 
-- **Amber Signal** (`oklch(0.714 0.154 59)`, dark canonical): the accent used on primary actions, the active sidebar item, `chart-1` / `chart-p95`. Severity-warn is a separate yellow-amber (`oklch(0.8 0.15 84)`) so a WARN chip never reads as an action or a selected row. Warm enough to read at low ambient light without burning. (Note: `chart-throughput` used to share this hue, but was split to purple — `oklch(0.66 0.14 290)` — so the built-in alert signal chips can distinguish throughput from p95.)
-- **Amber Signal, daylight cut** (`oklch(0.66 0.16 59)`, light counterpart): the same role and hue under light theme, a touch deeper and more chromatic so it holds contrast on white. (An earlier draft used a blue light primary; it shipped briefly as stale shadcn tokens and was rebased to amber.)
+- **Amber Signal** (`oklch(0.74 0.15 62)`, dark canonical): the accent used on primary actions, the active sidebar item, `chart-1` / `chart-p95`. Severity-warn is a separate yellow-amber (`oklch(0.8 0.15 84)`) so a WARN chip never reads as an action or a selected row. Warm enough to read at low ambient light without burning. (Note: `chart-throughput` used to share this hue, but was split to purple — `oklch(0.66 0.14 290)` — so the built-in alert signal chips can distinguish throughput from p95.)
+- **Amber Signal, daylight cut** (`oklch(0.7 0.155 60)`, light counterpart): the same role and hue under light theme, tuned for white; text uses `--primary-ink` (`oklch(0.52 0.14 55)`). (An earlier draft used a blue light primary; it shipped briefly as stale shadcn tokens and was rebased to amber.)
 
 ### Secondary: Severity Ramp (the system's loudest semantic color)
 
@@ -181,17 +188,17 @@ The service map and per-service charts. Each hue is roughly 22° apart on the OK
 
 ### Neutral
 
-- **Background** (`oklch(0.207 0.008 67)`): warm dark gray, tinted toward amber — never `#000` or pure neutral. The base canvas.
-- **Card** (`oklch(0.224 0.009 75)`): one lightness step above background. Cards float by tone, not by shadow.
-- **Sidebar** (`oklch(0.185 0.007 56)`): one step _below_ background. The sidebar recedes; the canvas is the stage.
-- **Muted** (`oklch(0.26 0.012 67)`): hover backdrops, secondary button surface, inactive states.
-- **Foreground** (`oklch(0.91 0.016 74)`): warm-tinted near-white. Body text, dense data, monospace numerals.
-- **Muted Foreground** (`oklch(0.66 0.022 72)`): secondary text, axis labels, timestamps. Under it sit `foreground-subtle` (the last step that carries information, 4.5:1) and `foreground-faint` (separators and empty cells only).
-- **Border** (`oklch(0.268 0.012 67)`): hairline strokes. At 2× DPI, `--border-hairline` halves to 0.5px — never thicker by reflex.
+- **Background** (`oklch(0.19 0.005 70)`): warm dark gray, tinted toward amber — never `#000` or pure neutral. The base canvas.
+- **Card** (`oklch(0.21 0.005 70)`): one lightness step above background. Cards float by tone, not by shadow.
+- **Sidebar** (`oklch(0.155 0.004 70)`): one step _below_ background. The sidebar recedes; the canvas is the stage.
+- **Muted** (`oklch(0.245 0.005 70)`): hover backdrops, secondary button surface, inactive states.
+- **Foreground** (`oklch(0.955 0.005 80)`): warm-tinted near-white. Body text, dense data, tabular numerals.
+- **Muted Foreground** (`oklch(0.7 0.009 75)`): secondary text, axis labels, timestamps. Under it sit `foreground-subtle` (the last step that carries information, 4.5:1) and `foreground-faint` (separators and empty cells only).
+- **Border** (`oklch(0.26 0.005 70)`): hairline strokes. At 2× DPI, `--border-hairline` halves to 0.5px — never thicker by reflex.
 
 ### Named Rules
 
-**The Tonal-Depth Rule.** Surfaces stack via lightness steps — sidebar (0.185) ↘ background (0.207) ↘ card (0.224) ↘ muted (0.26). If you need to lift an element, raise its lightness by one step. The only shadows are the tokens in `docs/design-rules.md` (`shadow-raised`, `shadow-popup`, …); sizes and raw `box-shadow` values are lint errors.
+**The Tonal-Depth Rule.** Surfaces stack via lightness steps — sidebar (0.155) ↘ background (0.19) ↘ card (0.21) ↘ muted (0.245). If you need to lift an element, raise its lightness by one step. The only shadows are the tokens in `docs/design-rules.md` (`shadow-raised`, `shadow-popup`, …); sizes and raw `box-shadow` values are lint errors.
 
 **The Severity-Owns-Color Rule.** The severity ramp is the system's most legible semantic color. Do not use red for "delete" if it sits within 0.05 chroma of `--severity-error` in the same context — it dilutes the signal. Destructive actions get red only when the severity ramp is not on screen.
 
@@ -199,26 +206,24 @@ The service map and per-service charts. Each hue is roughly 22° apart on the OK
 
 ## 3. Typography
 
-**Display Font:** Geist Variable (proportional sans)
-**Body Font:** Geist Mono Variable
-**Label / Code Font:** Geist Mono Variable
+**Display & Interface Font:** Geist Variable (`--font-sans`, `--font-display`, `--font-prose`)
+**Machine Text / Code Font:** Geist Mono Variable (`--font-mono`)
 
-**Character:** Maple inverts the conventional sans-body / mono-code split. The body is monospace because the operator's daily diet is identifiers, timestamps, durations, span IDs, hostnames — strings that align better in fixed-width. Proportional Geist is reserved for headings (display) and any prose that benefits from variable letterforms (onboarding copy, long-form errors). This single choice does most of the work distinguishing Maple from generic SaaS dashboards.
+**Character:** The interface reads in Geist Variable so navigation, controls, prose and numeric columns stay crisp and scannable, with `tabular-nums` aligning numbers in tables and stat rows. Geist Mono is reserved for machine text — log lines, span IDs, code, SQL/PromQL queries, versions and hostnames — so data stands apart from chrome (`maple/no-mono-numbers` keeps numbers in Geist + `tabular-nums`, never `font-mono tabular-nums`).
 
 ### Hierarchy
 
-- **Display** (Geist Variable, 600, `tracking-tight`): the page title at 24px (`text-2xl`), a detail or card title at 20px.
-- **Body** (Geist Mono Variable, 400): 12px (`text-xs`) in tables, panels, meta and the sidebar, 14px (`text-sm`) for row titles and button labels.
-- **Label** (Geist Mono Variable, 500): chip text, status pills and compact metadata at 10 to 12px. Column heads and eyebrows are 10px uppercase at `tracking-overline` (0.12em). Sizes under 12px (`text-2xs`, `-3xs`, `-4xs`) are for labels and meta.
-- **Code** (Geist Mono Variable, 400, 0.8125rem / 13px): inline span IDs, query snippets, log payloads. Sugar High syntax tokens (`--sh-class`, `--sh-string`, etc.) live in OKLCH and respect theme.
+- **Display** (Geist Variable, 600, `tracking-tight`): the page title at 24px (`text-2xl`), a detail or card title at 15px (`text-title`) or 20px (`text-xl`).
+- **Chrome** (Geist Variable, 500): 13px (`text-ui`) for nav rows, buttons, inputs, selects, tabs and breadcrumbs.
+- **Body** (Geist Variable, 400): 12px (`text-xs`) in tables, panels and meta, 14px (`text-sm`) for row titles and descriptions.
+- **Label** (Geist Variable, 500): chip text, status pills and compact metadata at 10 to 12px. Eyebrows are sentence case with no tracking; uppercase is for machine tags (a badge `tag`, a log level, a `mono` eyebrow) at `tracking-caption` (0.08em) or `tracking-overline` (0.12em). Sizes under 12px (`text-2xs`, `-3xs`, `-4xs`) are for labels and meta.
+- **Code** (Geist Mono Variable, 400, `text-code` / `0.9em` inline or `text-xs` in blocks): span IDs, query snippets, log payloads. Sugar High syntax tokens (`--sh-class`, `--sh-string`, etc.) live in OKLCH and respect theme.
 
 Weights are 400, 500 and 600. Tracking is a token (`tracking-overline`, `tracking-caption`, `tracking-figure`) or `tracking-tight`. Sentences (descriptions, empty and error copy) read in `font-prose`.
 
 ### Named Rules
 
-**The Mono-As-Body Rule.** Geist Mono is `--font-sans`. The whole app body inherits it. Do not "fix" this by switching panels to proportional sans; the alignment of timestamps, IDs, and durations across rows is the point.
-
-**The Tabular-Numerals Rule.** Wherever numbers appear in dense rows (trace lists, log tables, percentiles), they must align. Geist Mono handles this natively — but in any proportional context (display sizes, dashboards), reach for `font-variant-numeric: tabular-nums` explicitly.
+**The Tabular-Numerals Rule.** Numbers stay in Geist and line up with `tabular-nums` (`numeric` on `Typography`). Reserve `font-mono` (`mono`) for machine text (IDs, hashes, versions, queries, log lines), never for counts, durations, percentages or money (`maple/no-mono-numbers`).
 
 ## 4. Elevation
 
@@ -226,13 +231,13 @@ Weights are 400, 500 and 600. Tracking is a token (`tracking-overline`, `trackin
 
 The lightness ladder in dark mode:
 
-| Layer         | Token                  | Lightness |
-| ------------- | ---------------------- | --------- |
-| Sidebar       | `--sidebar`            | 0.185     |
-| Background    | `--background`         | 0.207     |
-| Card          | `--card` / `--popover` | 0.224     |
-| Muted (hover) | `--muted` / `--accent` | 0.26      |
-| Input         | `--input`              | 0.33      |
+| Layer         | Token                  | Lightness    |
+| ------------- | ---------------------- | ------------ |
+| Sidebar       | `--sidebar`            | 0.155        |
+| Background    | `--background`         | 0.19         |
+| Card          | `--card` / `--popover` | 0.21 / 0.215 |
+| Muted (hover) | `--muted` / `--accent` | 0.245        |
+| Input         | `--input`              | 0.30         |
 
 Hover lands in the frame it happens, never eased: a row hovers `surface-sunken`, a control `accent`. Focus draws one `--ring` ring; an input takes the soft halo (`docs/design-rules.md`).
 
@@ -257,7 +262,7 @@ Hover lands in the frame it happens, never eased: a row hovers `surface-sunken`,
 
 - **Background:** `--card` (one tonal step above the canvas).
 - **Border:** 1px `--border` hairline (or 0.5px on Retina).
-- **Radius:** 8px (`--radius`).
+- **Radius:** 6px (`--radius-md`), matching panels and bordered boxes.
 - **Padding:** 16px default; 12px in compact panels (`data-size="sm"`).
 - **No shadow. No gradient. No accent stripe.** Cards earn their separation through tone and hairline.
 - **Nested cards are forbidden.** If you need a section inside a card, use a horizontal divider or change the inner background to `--background`.
@@ -293,8 +298,8 @@ Hover lands in the frame it happens, never eased: a row hovers `surface-sunken`,
 
 ### Do
 
-- **Do use Geist Mono as the default body voice.** It is `--font-sans`. The alignment of timestamps and identifiers across rows is load-bearing.
-- **Do convey depth through tonal layering** (sidebar 0.185 → background 0.207 → card 0.224 → muted 0.26), not shadows.
+- **Do use Geist (`--font-sans`) with `tabular-nums` for interface chrome and numbers**, and reserve Geist Mono (`--font-mono`) for machine text (IDs, log lines, code, queries, hostnames).
+- **Do convey depth through tonal layering** (sidebar 0.155 → background 0.19 → card 0.21 → muted 0.245), not shadows.
 - **Do reserve the amber primary for the single most important action per surface.** Rarity is the point.
 - **Do pair every severity color with an explicit label** ("ERROR", "WARN"). Color is never the only signal.
 - **Do respect `prefers-reduced-motion`.** New motion must disable itself under it. Nothing pulses.

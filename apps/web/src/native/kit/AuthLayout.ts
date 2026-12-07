@@ -13,8 +13,8 @@ import { Array as Arr } from "effect"
 const GRID_STYLE = styleText({
 	"background-image": Arr.join(
 		[
-			"linear-gradient(to right, oklch(0.91 0.016 74 / 8%) 1px, transparent 1px)",
-			"linear-gradient(to bottom, oklch(0.91 0.016 74 / 8%) 1px, transparent 1px)",
+			"linear-gradient(to right, color-mix(in oklab, var(--foreground) 8%, transparent) 1px, transparent 1px)",
+			"linear-gradient(to bottom, color-mix(in oklab, var(--foreground) 8%, transparent) 1px, transparent 1px)",
 		],
 		", ",
 	),

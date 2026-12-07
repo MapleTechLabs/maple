@@ -179,10 +179,16 @@
 				"maple/no-handrolled-kit-look": "off"
 			}
 		},
-		// Test fixtures assert on rendered colour values.
+		// Test fixtures assert on rendered colour values and exercise kit primitives directly.
 		{
 			"files": ["**/*.test.ts"],
-			"rules": { "maple/no-raw-color": "off", "maple/ui-copy": "off", "maple/empty-copy": "off" }
+			"rules": {
+				"maple/no-raw-color": "off",
+				"maple/ui-copy": "off",
+				"maple/empty-copy": "off",
+				"maple/single-tooltip-delay": "off",
+				"maple/one-save-bar": "off"
+			}
 		},
 		// Lab fixtures hold sample telemetry (log bodies, error messages), not UI copy.
 		{

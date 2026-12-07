@@ -61,6 +61,7 @@ describe("canGrantScopes", () => {
 		expect(canGrantScopes(engineer, ["billing:read"])).toBe(false)
 		expect(canGrantScopes(engineer, ["dashboards:admin"])).toBe(false)
 		expect(canGrantScopes(engineer, ["dashboards"])).toBe(false)
+		expect(canGrantScopes(engineer, ["dashboards:read:extra"])).toBe(false)
 		// Even beside scopes that are fine.
 		expect(canGrantScopes(engineer, ["dashboards:read", "dashboards:admin"])).toBe(false)
 		expect(canGrantScopes(engineer, ["dashboards:read", "billing:read"])).toBe(false)

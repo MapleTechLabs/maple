@@ -6,7 +6,7 @@
 	grid-template-columns: minmax(0, 1fr) minmax(460px, 46%);
 	background: var(--background);
 	color: var(--foreground);
-	font-family: "Geist Variable", sans-serif;
+	font-family: var(--font-sans);
 }
 .account-layout :is(button, input, a):focus-visible {
 	outline: 2px solid var(--ring);
@@ -52,7 +52,7 @@
 	margin: 56px 48px 24px;
 }
 .account-eyebrow {
-	font-family: "Geist Mono Variable", ui-monospace, monospace;
+	font-family: var(--font-mono);
 	font-size: 12px;
 	font-weight: 500;
 	letter-spacing: 0.02em;
@@ -84,15 +84,13 @@
 }
 .account-back,
 .account-footer {
-	font-family: "Geist Mono Variable", ui-monospace, monospace;
+	font-family: var(--font-mono);
 	font-size: 12px;
 	letter-spacing: 0.02em;
 	color: var(--muted-foreground);
 }
-.account-layout a {
-	transition: color 150ms;
-}
-.account-content a:hover {
+.account-content a:hover,
+.account-content a:active {
 	color: var(--foreground);
 }
 .account-mobile-wordmark {
@@ -121,9 +119,6 @@
  */
 .account-layout .account-form :is(.cl-formFieldInput, .cl-socialButtonsBlockButton, .cl-formButtonPrimary) {
 	box-shadow: none;
-	transition:
-		background-color 150ms,
-		border-color 150ms;
 }
 /* Clerk draws control edges as a shadow ring over a 0-width border; the system
  * forbids shadows in chrome, so the edge becomes a real hairline instead. */
@@ -156,18 +151,20 @@
 	color: color-mix(in oklch, var(--muted-foreground) 82%, var(--foreground));
 	opacity: 1;
 }
-.account-layout .account-form .cl-socialButtonsBlockButton:hover {
-	background-color: var(--muted);
-	border-color: var(--ring);
+.account-layout .account-form .cl-socialButtonsBlockButton:hover,
+.account-layout .account-form .cl-socialButtonsBlockButton:active {
+	background-color: var(--color-surface-sunken);
+	border-color: var(--color-border-strong);
 }
 .account-layout .account-form .cl-formFieldInput:hover:not(:focus) {
-	border-color: var(--ring);
+	border-color: var(--color-border-strong);
 }
 /* The eye toggle ships at 41% white — a control, so it needs to be readable. */
 .account-layout .account-form .cl-formFieldInputShowPasswordButton {
 	color: var(--muted-foreground);
 }
-.account-layout .account-form .cl-formFieldInputShowPasswordButton:hover {
+.account-layout .account-form .cl-formFieldInputShowPasswordButton:hover,
+.account-layout .account-form .cl-formFieldInputShowPasswordButton:active {
 	color: var(--foreground);
 }
 /* Mono is the card's base voice (clerk-appearance.ts); these are the label role
