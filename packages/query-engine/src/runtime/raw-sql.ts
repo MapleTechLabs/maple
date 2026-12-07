@@ -1,4 +1,4 @@
-import { Effect, Option, Schema, Record as Rec, String as Str, Array as Arr } from "effect"
+import { Brand, Effect, Option, Schema, Record as Rec, String as Str, Array as Arr } from "effect"
 import { RawSqlValidationError } from "@maple/domain/http/warehouse-errors"
 import {
 	MAX_RAW_SQL_CELL_LENGTH,
@@ -39,6 +39,16 @@ const truncatedRowCap = (rowCap: number | undefined): number =>
 
 export type { RawSqlWorkload }
 
+/**
+ * Validated, macro-expanded, row-capped SQL produced by `prepareRawSql`.
+ * Nominally branded so callers cannot pass raw unvalidated strings to `rawSqlQuery`.
+ */
+export type PreparedRawSqlSql = string & Brand.Brand<"PreparedRawSql">
+
+const makePreparedRawSqlSql = Brand.nominal<PreparedRawSqlSql>()
+
+const UTF8_ENCODER = new TextEncoder()
+
 export interface PrepareRawSqlInput {
 	readonly sql: string
 	readonly orgId: OrgId
@@ -55,7 +65,7 @@ export interface PrepareRawSqlInput {
 }
 
 export interface PreparedRawSql {
-	readonly sql: string
+	readonly sql: PreparedRawSqlSql
 	readonly granularitySeconds: number
 }
 
@@ -76,7 +86,7 @@ export interface ExecuteRawSqlResult {
 export interface RawSqlWarehouse<TTenant, E> {
 	readonly rawSqlQuery: (
 		tenant: TTenant,
-		sql: string,
+		sql: PreparedRawSqlSql,
 		options: {
 			readonly profile: QueryProfileName
 			readonly context: string
@@ -240,7 +250,9 @@ export const prepareRawSql = Effect.fn("RawSql.prepare")(function* (input: Prepa
 	// modifiers attached to the inner result (`WITH TOTALS`, `LIMIT BY`,
 	// `WITH FILL`) are discarded by the outer SELECT.
 	return {
-		sql: `SELECT * FROM (\n${Str.trim(escapeHiddenSemicolons(inlined))}\n) AS maple_raw_sql_limited\nLIMIT ${input.truncateAtCap === true ? truncatedRowCap(input.rowCap) : RAW_SQL_FETCH_ROW_LIMIT}`,
+		sql: makePreparedRawSqlSql(
+			`SELECT * FROM (\n${Str.trim(escapeHiddenSemicolons(inlined))}\n) AS maple_raw_sql_limited\nLIMIT ${input.truncateAtCap === true ? truncatedRowCap(input.rowCap) : RAW_SQL_FETCH_ROW_LIMIT}`,
+		),
 		granularitySeconds: granularity,
 	} satisfies PreparedRawSql
 })
@@ -264,7 +276,7 @@ const rawSqlResultLimitError = (rows: ReadonlyArray<Record<string, unknown>>): s
 		// the user that as a 400.
 		const encoded = encodeJsonOption(row)
 		if (Option.isNone(encoded)) return "Raw SQL results must be JSON serializable"
-		totalBytes += new TextEncoder().encode(encoded.value).byteLength + 1
+		totalBytes += UTF8_ENCODER.encode(encoded.value).byteLength + 1
 		if (totalBytes > MAX_RAW_SQL_RESULT_BYTES) {
 			return `Raw SQL results may contain at most ${MAX_RAW_SQL_RESULT_BYTES} encoded bytes`
 		}
