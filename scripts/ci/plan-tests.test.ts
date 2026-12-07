@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import {
+	affectedTargets,
 	affectedWorkspaces,
 	discoverWorkspaces,
 	MAX_LANES,
@@ -138,5 +139,26 @@ describe("affectedWorkspaces", () => {
 	test("ignores docs/ and root markdown, but not markdown a workspace owns", () => {
 		expect(affected(["docs/ci-performance.md", "README.md"])).toEqual([])
 		expect(affected(["apps/web/content/page.md"])).toEqual(["web"])
+	})
+
+	test("computes non-Vitest CI targets from the affected workspace set", () => {
+		expect(affectedTargets(undefined)).toEqual({ cli: true, workers: true })
+		expect(affectedTargets(new Set(["@maple/backend", "@maple/api"]))).toEqual({
+			cli: false,
+			workers: true,
+		})
+		expect(affectedTargets(new Set(["@maple/web"]))).toEqual({ cli: false, workers: false })
+		expect(affectedTargets(new Set(["@maple/local-ui"]))).toEqual({ cli: true, workers: false })
+	})
+
+	test("db and backend edits do not fan out into web or the native CLI", async () => {
+		const files = await trackedFiles()
+		const workspaces = await discoverWorkspaces(files)
+		const dbAffected = affectedWorkspaces(workspaces, ["packages/db/src/tables/vcs.ts"], [])
+		expect(dbAffected).toBeDefined()
+		expect(dbAffected?.has("@maple/web")).toBe(false)
+		expect(affectedTargets(dbAffected)).toEqual({ cli: false, workers: true })
+		const webAffected = affectedWorkspaces(workspaces, ["apps/web/src/boot.ts"], [])
+		expect(affectedTargets(webAffected)).toEqual({ cli: false, workers: false })
 	})
 })

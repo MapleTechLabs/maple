@@ -464,6 +464,21 @@ const countersReference = memorySource([
 	series({ __name__: "jobs_done_total", queue: "q", job: "api" }, (i) => 2 * (i + 1)),
 ])
 
+/** Optional `PROMQL_SHARD=<1..N>/<N>` splits the compliance corpus across parallel CI processes. */
+const parseShard = (): readonly [index: number, total: number] => {
+	const raw = process.env.PROMQL_SHARD
+	if (raw === undefined || raw === "") return [0, 1]
+	const parts = Str.split("/")(raw)
+	const index = parts.length === 2 ? Number.parseInt(parts[0], 10) : Number.NaN
+	const total = parts.length === 2 && parts[1] !== undefined ? Number.parseInt(parts[1], 10) : Number.NaN
+	if (!Number.isInteger(index) || !Number.isInteger(total) || total < 1 || index < 1 || index > total) {
+		throw new Error(`Invalid PROMQL_SHARD "${raw}": expected "<1..N>/<N>"`)
+	}
+	return [index - 1, total]
+}
+
+const [shardIndex, shardTotal] = parseShard()
+
 describeWithChdb("PromQL on the warehouse matches the reference", () => {
 	let root = ""
 	let db: Chdb
@@ -488,13 +503,15 @@ describeWithChdb("PromQL on the warehouse matches the reference", () => {
 			endTime: Str.slice(0, 19)(chTime(END + HOUR_MS)),
 		})
 		catalog = catalogFromRows(decodeCatalog(db.query(normalizeSqlForClickHouseClient(compiled.sql))))
-		insertOtelRows(db)
-		const otel = CH.compileUnsafe(catalogQuery(), {
-			orgId: OrgId.make(ORG_OTEL),
-			startTime: Str.slice(0, 19)(chTime(START - HOUR_MS)),
-			endTime: Str.slice(0, 19)(chTime(END + HOUR_MS)),
-		})
-		otelCatalog = catalogFromRows(decodeCatalog(db.query(normalizeSqlForClickHouseClient(otel.sql))))
+		if (shardIndex === 0) {
+			insertOtelRows(db)
+			const otel = CH.compileUnsafe(catalogQuery(), {
+				orgId: OrgId.make(ORG_OTEL),
+				startTime: Str.slice(0, 19)(chTime(START - HOUR_MS)),
+				endTime: Str.slice(0, 19)(chTime(END + HOUR_MS)),
+			})
+			otelCatalog = catalogFromRows(decodeCatalog(db.query(normalizeSqlForClickHouseClient(otel.sql))))
+		}
 	})
 
 	afterAll(() => {
@@ -521,9 +538,11 @@ describeWithChdb("PromQL on the warehouse matches the reference", () => {
 		},
 	]
 
-	for (const query of QUERIES) {
-		// `@` pins absolute times, which the shifted dataset does not keep.
-		if (Str.includes("@ ")(query)) continue
+	// `@` pins absolute times, which the shifted dataset does not keep.
+	const corpusQueries = Arr.filter(QUERIES, (query) => !Str.includes("@ ")(query))
+	const shardQueries = Arr.filter(corpusQueries, (_query, i) => i % shardTotal === shardIndex)
+
+	for (const query of shardQueries) {
 		test(query, () => {
 			for (const { name, params } of cases) {
 				const want = runQuery(query, params, reference)
@@ -542,8 +561,8 @@ describeWithChdb("PromQL on the warehouse matches the reference", () => {
 	}
 
 	test("pushes most of the corpus down", () => {
-		// Each corpus query runs four cases; dozens of them have a pushable subtree.
-		expect(pushedCount).toBeGreaterThan(100)
+		// Each corpus query runs five cases; dozens of them have a pushable subtree.
+		expect(pushedCount).toBeGreaterThan(Math.floor(100 / shardTotal))
 	})
 
 	test("every compiled read is single-tenant, as the warehouse requires", () => {
@@ -577,143 +596,145 @@ describeWithChdb("PromQL on the warehouse matches the reference", () => {
 		}
 	}
 
-	test("a quoted dotted attribute name is its underscore label on every path", () => {
-		const routeA = '{"http.route"="/a"}'
-		expectOtel(`api_requests_total${routeA}`, 'api_requests_total{http_route="/a"}')
-		expectOtel(`rate(api_requests_total${routeA}[5m])`, 'rate(api_requests_total{http_route="/a"}[5m])')
-		expectOtel(
-			`rate(api_requests_total${routeA}[5m]) * 1`,
-			'rate(api_requests_total{http_route="/a"}[5m])',
-		)
-		expectOtel(
-			'sum by ("http.route") (rate(api_requests_total[5m]))',
-			"sum by (http_route) (rate(api_requests_total[5m]))",
-		)
-		expectOtel('{"__name__"="api_requests_total", "service.name"="api"}', "api_requests_total")
-	}, 120_000)
-
-	test("service_name matches the service without its namespace", () => {
-		expectOtel(
-			'sum by (job) (api_requests_total{service_name="api"})',
-			"sum by (job) (api_requests_total)",
-		)
-		expectOtel(
-			'count(api_requests_total{service_name="shop/api"})',
-			'count(api_requests_total{job="nobody"})',
-		)
-	}, 120_000)
-
-	test("a delta sum is its deltas outside rate functions, so the query range does not change it", () => {
-		expectOtel("jobs_done_total")
-		expectOtel("max_over_time(jobs_done_total[1h])")
-		expectOtel("rate(jobs_done_total[5m])", "rate(jobs_done_total[5m])", countersReference)
-		expectOtel("increase(jobs_done_total[2m])", "increase(jobs_done_total[2m])", countersReference)
-		// A stale marker in a delta stream does not restart the counter rate reads.
-		expectOtel("rate(jobs_flaky_total[5m])", "rate(jobs_flaky_total[5m])", countersReference)
-	}, 120_000)
-
-	test("NaN and infinities are samples", () => {
-		for (const query of [
-			"weird_gauge",
-			"max_over_time(weird_gauge[1m])",
-			"min_over_time(weird_gauge[1m])",
-			"changes(weird_gauge[5m])",
-			"max(weird_gauge)",
-		])
-			expectOtel(query)
-	}, 120_000)
-
-	test("an exponential histogram has le buckets histogram_quantile reads", () => {
-		for (const query of [
-			'rpc_latency_milliseconds_bucket{rpc_method=~"get|put"}',
-			'histogram_quantile(0.9, sum by (le) (rate(rpc_latency_milliseconds_bucket{rpc_method=~"get|put"}[5m])))',
-		])
-			expectOtel(query, query, otelReference)
-		expectOtel(
-			'count(rate({"rpc.latency_bucket", rpc_method="get"}[5m]))',
-			'count(rate(rpc_latency_milliseconds_bucket{rpc_method="get"}[5m]))',
-		)
-	}, 120_000)
-
-	test("exponential bounds stay complete when the scale and offset shift between delta exports", () => {
-		const shift = 'rpc_latency_milliseconds_bucket{rpc_method="shift"}'
-		expectOtel(`rate(${shift}[5m])`, `rate(${shift}[5m])`, shiftReference)
-	}, 120_000)
-
-	test("series discovery lists an exponential series' aligned bounds and filters le before the limit", () => {
-		const matchers = [
-			{ name: "__name__", op: "=" as const, value: "rpc_latency_milliseconds_bucket" },
-			{ name: "rpc_method", op: "=" as const, value: "shift" },
-			{ name: "le", op: "=" as const, value: "8.0" },
-		]
-		const window = { startMs: T0, endMs: tick(79) }
-		const options = { orgId: OrgId.make(ORG_OTEL), limit: 1, maxNameFilter: 10, maxNameReads: 10 }
-		const plans = buildSeriesLabelsQueries(matchers, window, otelCatalog, options)
-		const decode = decodeJsonEachRow(promqlSeriesLabelsRowSchema)
-		const found = toSeriesLabels(
-			matchers,
-			Arr.map(plans, (plan) => ({
-				plan,
-				rows: decode(db.query(sqlOf(Effect.runSync(plan.compiled)))),
-			})),
-		)
-		expect(Arr.map(found, (labels) => labels.le)).toEqual(["8.0"])
-	})
-
-	test("a stale histogram export ends every bucket series, classic and exponential", () => {
-		const count = (query: string, t: number, pushdown: boolean) => {
-			const got = sqlRun(
-				db,
-				otelCatalog,
-				query,
-				{ startMs: t, endMs: t, stepMs: 0 },
-				pushdown,
-				ORG_OTEL,
+	if (shardIndex === 0) {
+		test("a quoted dotted attribute name is its underscore label on every path", () => {
+			const routeA = '{"http.route"="/a"}'
+			expectOtel(`api_requests_total${routeA}`, 'api_requests_total{http_route="/a"}')
+			expectOtel(`rate(api_requests_total${routeA}[5m])`, 'rate(api_requests_total{http_route="/a"}[5m])')
+			expectOtel(
+				`rate(api_requests_total${routeA}[5m]) * 1`,
+				'rate(api_requests_total{http_route="/a"}[5m])',
 			)
-			if (Result.isFailure(got)) throw new Error(got.failure)
-			return Arr.map(flatten(got.success), ([, , v]) => v)
-		}
-		const exponential = 'count(rpc_latency_milliseconds_bucket{rpc_method="flaky"})'
-		const classic = "count(lat_classic_seconds_bucket)"
-		for (const pushdown of [false, true]) {
-			expect(count(exponential, tick(39) + 10_000, pushdown)).toEqual([4])
-			expect(count(exponential, tick(41), pushdown)).toEqual([])
-			expect(count(classic, tick(39) + 10_000, pushdown)).toEqual([3])
-			expect(count(classic, tick(41), pushdown)).toEqual([])
-		}
-	}, 120_000)
+			expectOtel(
+				'sum by ("http.route") (rate(api_requests_total[5m]))',
+				"sum by (http_route) (rate(api_requests_total[5m]))",
+			)
+			expectOtel('{"__name__"="api_requests_total", "service.name"="api"}', "api_requests_total")
+		}, 120_000)
 
-	test("a no-recorded-value point ends the series instead of being looked back past", () => {
-		const at = (query: string, t: number, pushdown: boolean) => {
-			const got = sqlRun(
-				db,
-				otelCatalog,
-				query,
-				{ startMs: t, endMs: t, stepMs: 0 },
-				pushdown,
-				ORG_OTEL,
+		test("service_name matches the service without its namespace", () => {
+			expectOtel(
+				'sum by (job) (api_requests_total{service_name="api"})',
+				"sum by (job) (api_requests_total)",
 			)
-			if (Result.isFailure(got)) throw new Error(got.failure)
-			return Arr.map(flatten(got.success), ([, , v]) => v)
-		}
-		for (const pushdown of [false, true]) {
-			expect(at("flaky_gauge", tick(39) + 10_000, pushdown)).toEqual([39])
-			expect(at("flaky_gauge", tick(40), pushdown)).toEqual([])
-			expect(at("flaky_gauge", tick(45), pushdown)).toEqual([])
-			expect(at("flaky_gauge", tick(61), pushdown)).toEqual([61])
-			// Range functions skip the marker, as Prometheus drops it from range vectors.
-			expect(at("last_over_time(flaky_gauge[2m])", tick(45), pushdown)).toEqual([39])
-			expect(at("count_over_time(flaky_gauge[1m])", tick(41), pushdown)).toEqual([2])
-			const range = sqlRun(
-				db,
-				otelCatalog,
-				"flaky_gauge",
-				{ startMs: tick(36), endMs: tick(64), stepMs: 60_000 },
-				pushdown,
-				ORG_OTEL,
+			expectOtel(
+				'count(api_requests_total{service_name="shop/api"})',
+				'count(api_requests_total{job="nobody"})',
 			)
-			if (Result.isFailure(range)) throw new Error(range.failure)
-			expect(Arr.map(flatten(range.success), ([, t]) => (t - T0) / 15_000)).toEqual([36, 60, 64])
-		}
-	}, 120_000)
+		}, 120_000)
+
+		test("a delta sum is its deltas outside rate functions, so the query range does not change it", () => {
+			expectOtel("jobs_done_total")
+			expectOtel("max_over_time(jobs_done_total[1h])")
+			expectOtel("rate(jobs_done_total[5m])", "rate(jobs_done_total[5m])", countersReference)
+			expectOtel("increase(jobs_done_total[2m])", "increase(jobs_done_total[2m])", countersReference)
+			// A stale marker in a delta stream does not restart the counter rate reads.
+			expectOtel("rate(jobs_flaky_total[5m])", "rate(jobs_flaky_total[5m])", countersReference)
+		}, 120_000)
+
+		test("NaN and infinities are samples", () => {
+			for (const query of [
+				"weird_gauge",
+				"max_over_time(weird_gauge[1m])",
+				"min_over_time(weird_gauge[1m])",
+				"changes(weird_gauge[5m])",
+				"max(weird_gauge)",
+			])
+				expectOtel(query)
+		}, 120_000)
+
+		test("an exponential histogram has le buckets histogram_quantile reads", () => {
+			for (const query of [
+				'rpc_latency_milliseconds_bucket{rpc_method=~"get|put"}',
+				'histogram_quantile(0.9, sum by (le) (rate(rpc_latency_milliseconds_bucket{rpc_method=~"get|put"}[5m])))',
+			])
+				expectOtel(query, query, otelReference)
+			expectOtel(
+				'count(rate({"rpc.latency_bucket", rpc_method="get"}[5m]))',
+				'count(rate(rpc_latency_milliseconds_bucket{rpc_method="get"}[5m]))',
+			)
+		}, 120_000)
+
+		test("exponential bounds stay complete when the scale and offset shift between delta exports", () => {
+			const shift = 'rpc_latency_milliseconds_bucket{rpc_method="shift"}'
+			expectOtel(`rate(${shift}[5m])`, `rate(${shift}[5m])`, shiftReference)
+		}, 120_000)
+
+		test("series discovery lists an exponential series' aligned bounds and filters le before the limit", () => {
+			const matchers = [
+				{ name: "__name__", op: "=" as const, value: "rpc_latency_milliseconds_bucket" },
+				{ name: "rpc_method", op: "=" as const, value: "shift" },
+				{ name: "le", op: "=" as const, value: "8.0" },
+			]
+			const window = { startMs: T0, endMs: tick(79) }
+			const options = { orgId: OrgId.make(ORG_OTEL), limit: 1, maxNameFilter: 10, maxNameReads: 10 }
+			const plans = buildSeriesLabelsQueries(matchers, window, otelCatalog, options)
+			const decode = decodeJsonEachRow(promqlSeriesLabelsRowSchema)
+			const found = toSeriesLabels(
+				matchers,
+				Arr.map(plans, (plan) => ({
+					plan,
+					rows: decode(db.query(sqlOf(Effect.runSync(plan.compiled)))),
+				})),
+			)
+			expect(Arr.map(found, (labels) => labels.le)).toEqual(["8.0"])
+		})
+
+		test("a stale histogram export ends every bucket series, classic and exponential", () => {
+			const count = (query: string, t: number, pushdown: boolean) => {
+				const got = sqlRun(
+					db,
+					otelCatalog,
+					query,
+					{ startMs: t, endMs: t, stepMs: 0 },
+					pushdown,
+					ORG_OTEL,
+				)
+				if (Result.isFailure(got)) throw new Error(got.failure)
+				return Arr.map(flatten(got.success), ([, , v]) => v)
+			}
+			const exponential = 'count(rpc_latency_milliseconds_bucket{rpc_method="flaky"})'
+			const classic = "count(lat_classic_seconds_bucket)"
+			for (const pushdown of [false, true]) {
+				expect(count(exponential, tick(39) + 10_000, pushdown)).toEqual([4])
+				expect(count(exponential, tick(41), pushdown)).toEqual([])
+				expect(count(classic, tick(39) + 10_000, pushdown)).toEqual([3])
+				expect(count(classic, tick(41), pushdown)).toEqual([])
+			}
+		}, 120_000)
+
+		test("a no-recorded-value point ends the series instead of being looked back past", () => {
+			const at = (query: string, t: number, pushdown: boolean) => {
+				const got = sqlRun(
+					db,
+					otelCatalog,
+					query,
+					{ startMs: t, endMs: t, stepMs: 0 },
+					pushdown,
+					ORG_OTEL,
+				)
+				if (Result.isFailure(got)) throw new Error(got.failure)
+				return Arr.map(flatten(got.success), ([, , v]) => v)
+			}
+			for (const pushdown of [false, true]) {
+				expect(at("flaky_gauge", tick(39) + 10_000, pushdown)).toEqual([39])
+				expect(at("flaky_gauge", tick(40), pushdown)).toEqual([])
+				expect(at("flaky_gauge", tick(45), pushdown)).toEqual([])
+				expect(at("flaky_gauge", tick(61), pushdown)).toEqual([61])
+				// Range functions skip the marker, as Prometheus drops it from range vectors.
+				expect(at("last_over_time(flaky_gauge[2m])", tick(45), pushdown)).toEqual([39])
+				expect(at("count_over_time(flaky_gauge[1m])", tick(41), pushdown)).toEqual([2])
+				const range = sqlRun(
+					db,
+					otelCatalog,
+					"flaky_gauge",
+					{ startMs: tick(36), endMs: tick(64), stepMs: 60_000 },
+					pushdown,
+					ORG_OTEL,
+				)
+				if (Result.isFailure(range)) throw new Error(range.failure)
+				expect(Arr.map(flatten(range.success), ([, t]) => (t - T0) / 15_000)).toEqual([36, 60, 64])
+			}
+		}, 120_000)
+	}
 })

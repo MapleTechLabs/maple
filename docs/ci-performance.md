@@ -35,10 +35,21 @@ bun test scripts/ci/plan-tests.test.ts
 CHANGED_FILES='["packages/ui/src/index.ts"]' bun scripts/ci/plan-tests.ts
 ```
 
-Each runner executes one Turbo task at a time and at most two Vitest workers,
-which bounds CPU oversubscription and simultaneous PGlite instances. Bun-native
-suites pack into the same lanes, listed in `bun-filters`, and run in a second
-Turbo invocation without the Vitest flags `bun test` rejects.
+Each runner executes one Turbo task at a time and 3 Vitest workers for PGlite-heavy
+suites (`@maple/backend`, `@maple/api`) or 4 workers for pure-Node / light-DB suites
+(`@maple/web`, `@maple/ai`, small lanes) on the 4-vCPU / 16 GiB `ubuntu-latest` runners,
+keeping runner usage inside the org's 20-job concurrency cap while staying well below
+16 GiB RSS. Browser suites pack together first so Chromium is only restored on lanes
+that need it. Bun-native suites pack into the same lanes, listed in `bun-filters`, and
+run in a second Turbo invocation without the Vitest flags `bun test` rejects.
+
+`scripts/ci/plan-tests.ts --with-targets` also computes reachability for `cli`
+(`@maple/cli`, `@maple/local-ui`) and `workers` (`@maple/api`, `@maple/ai`) from the
+workspace dependency graph so backend/db/web edits skip `local-checkpoint-native`, and
+UI/browser/local-server edits skip `workers-e2e`. Inside `local-checkpoint-native`, the
+chDB-backed CLI test files and the PromQL compliance suite (`PROMQL_SHARD=1/4..4/4`
+plus `promql-source`) run 4-wide across the 4-vCPU runner, and the PromQL step runs only
+when PromQL, query-engine, or local-warehouse paths change.
 
 The lane step writes its elapsed time to the job summary and fails above 240s,
 cold dependency builds included, with a five-minute hard timeout. That catches

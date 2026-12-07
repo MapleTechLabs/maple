@@ -936,7 +936,6 @@
         "@maple-dev/alchemy": "workspace:*",
         "@maple-dev/effect-sdk": "workspace:*",
         "@maple/alchemy-portless": "workspace:*",
-        "@maple/db": "workspace:*",
         "@maple/domain": "workspace:*",
         "alchemy": "catalog:alchemy",
         "effect": "catalog:effect",
