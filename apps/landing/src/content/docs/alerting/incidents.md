@@ -1,11 +1,12 @@
 ---
-title: "Incidents"
-description: "What happens after a Maple alert rule fires: how an incident opens, renotifies, waits on missing data and resolves, what each notification contains, and where to see incidents."
+title: "Alert incidents and lifecycle"
+description: "How Maple alert incidents open, renotify, hold on missing data, and resolve—plus acknowledging, silencing, timelines, and payloads."
 group: "Alerting"
 order: 2
+navLabel: "Incidents"
 ---
 
-An **incident** is one period during which an [alert rule](/docs/alerting/alert-rules) is breaching. Maple opens it, notifies the rule's [destinations](/docs/alerting/notification-destinations), repeats the notification while the breach continues, and resolves it when the signal recovers.
+An **incident** tracks an active breach from an [alert rule](/docs/alerting/alert-rules), [SLO](/docs/alerting/slos), [uptime monitor](/docs/alerting/uptime-checks), [audit log detection](/docs/alerting/audit-log-detections), or [cost budget](/docs/cost/overview). Maple opens it, notifies the configured [destinations](/docs/alerting/notification-destinations) or [escalation chain](/docs/alerting/escalation-chains), repeats notifications while the breach continues, and resolves it when the signal recovers. (Customer-facing [status page incidents](/docs/alerting/status-pages) are managed separately.)
 
 A rule that evaluates several groups (several services, or a **Split by**) keeps a separate incident for each group. One slow route opens one incident. It does not open or resolve the others.
 
@@ -23,7 +24,7 @@ Skipped checks do not move the incident either way. The breach and healthy count
 
 An incident has two statuses, **open** and **resolved**. A resolved incident stays resolved. If the rule breaches again later, Maple opens a new incident.
 
-**Acknowledge**, in the **Inbox** or on the incident's page, marks an open incident as handled. Maple stops reminders and pending escalation chain steps for it, and the **Timeline** records who acknowledged it. An escalation from warning to critical clears the acknowledgement.
+**Acknowledge**, in the **Inbox** or on the incident's page, marks an open incident as handled. Maple stops reminders and pending escalation chain steps for it, and the **Timeline** records who acknowledged it. An escalation from warning to critical clears the acknowledgment.
 
 **Resolve**, on the incident's page, closes an open incident by hand. Everyone the incident notified gets the all-clear, which says who resolved it. The incident's [escalation chain](/docs/alerting/escalation-chains) stops. If the rule still breaches, Maple opens no new incident for that rule and group until a check reads healthy or reads no data, and for a day at most.
 

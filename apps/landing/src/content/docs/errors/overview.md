@@ -1,8 +1,9 @@
 ---
-title: "Errors and issues"
+title: "Error tracking, issues, and fix verification"
 description: "How Maple groups error spans into issues, how an issue moves from triage to done, and how to claim, prioritize, and get notified about them."
 group: "Errors"
 order: 1
+navLabel: "Errors and issues"
 ---
 
 Maple turns error spans into **issues**. Every error span is fingerprinted, and all occurrences with the same fingerprint belong to one issue. An issue is the durable record of a bug: it has a workflow state, a severity, a lease for whoever is working on it, and a history. The **Errors** page lists your issues. Each issue page shows its stack, its occurrences, and the traces behind them.
@@ -13,11 +14,11 @@ An issue can flare up many times. Each flare-up is an **incident** under the iss
 
 An error is a span with status `Error`. Log severity does not create errors.
 
-Maple reads the exception from the span in this order:
+Maple reads exception details from the span in this order:
 
 1. The first `exception` span event: `exception.type`, `exception.message`, and `exception.stacktrace`.
-2. The span's status message, when there is no exception event.
-3. The span attributes `exception.type`, `exception.message`, and `exception.stacktrace`, then `error.type` and `error.message`.
+2. The span's status message, when there is no `exception` event. (For [fingerprinting](/docs/errors/grouping#fingerprints), a non-empty span status message takes precedence over the exception message.)
+3. The span attributes `exception.type`, `exception.message`, and `exception.stacktrace`, then `error.type` and `error.message`—used only when the span has neither an `exception` event nor a status message.
 
 If none of these are set, the error is labeled **Unknown Error**. Record exceptions on the span (most SDKs have a `recordException` call) to get a useful title and stack.
 
@@ -85,7 +86,7 @@ A **Done** issue becomes **Regressed** when a new occurrence arrives more than 1
 
 Attach a GitHub pull request to an issue from the **Pull requests** panel (**Attach**). This requires the [GitHub integration](/docs/integrations/github). When the pull request merges, the issue moves to **Verifying** and a **Fix verification** card shows progress:
 
-- **Watching**: Maple is counting occurrences after the merge. The window is sized to see about 20 occurrences at the pre-merge rate, within a range set by severity: 30 minutes to 1 day for critical, 1 to 3 days for high, 4 hours to 7 days for medium, and 12 hours to 14 days for low or unset.
+- **Watching**: Maple is counting occurrences after the merge. The window is sized to see about 20 occurrences at the pre-merge rate, within a range set by severity: 30 minutes to 1 day for critical, 1 hour to 3 days for high, 4 hours to 7 days for medium, and 12 hours to 14 days for low or unset.
 - **Fix holds**: no occurrences from builds that postdate the merge. Issues with low, medium, or no severity close as **Done** automatically. High and critical issues show the verdict and wait for you to close them.
 - **Still broken**: the error kept firing. The issue returns to **In progress** or **In review**.
 - **Inconclusive**: the window ended without a clear answer. After a first inconclusive check, Maple watches for longer.
@@ -183,11 +184,12 @@ The list loads 50 issues at a time. Click **Load more** for the next page.
 
 ## The issue page
 
-The header shows the service, the error title, severity, state, and an **Open incident** marker while one is open. It has three tabs:
+The header shows the service, the error title, severity, state, and an **Open incident** marker while one is open. It has four tabs (alert-backed issues show **Overview** and **Activity** only):
 
 - **Overview**: **What broke**, with the exception and where it was **Raised at** (the top stack frame); the **All time** event count, **First seen** and **Last seen**; an occurrence chart; and an **Incidents** table with each incident's status, reason (**First seen**, **Regression**, or **Manual**), and event count.
 - **Occurrences**: **Latest occurrences**, with time, service, message, and a link to each trace. Shown for issues from spans.
 - **Activity**: a timeline of state changes, claims, and comments. Add a comment with **Comment**. Markdown is supported.
+- **Grouping**: the fingerprints grouped into this issue, why they matched, and controls to split a fingerprint out. Shown for issues from spans. See [Error grouping](/docs/errors/grouping).
 
 <figure class="shot">
   <img src="/screenshots/docs/errors-02-issue.webp" alt="An issue page for @maple/cli/ServerError: the error message, culprit and fingerprint, event counts with first and last seen, an occurrences chart, a linked investigation, and a details panel with status, severity, priority, scope and pull requests." loading="lazy" />

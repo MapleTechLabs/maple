@@ -1,6 +1,6 @@
 ---
-title: "C# / .NET instrumentation"
-description: "Instrument a .NET application with OpenTelemetry and send traces, logs, and metrics to Maple."
+title: "C# and .NET OpenTelemetry setup"
+description: "Set up OpenTelemetry in C# and .NET (ASP.NET Core, HttpClient, EF Core) to send traces, logs, and metrics to Maple over OTLP."
 group: "Instrumentation"
 order: 12
 navLabel: "C# / .NET"

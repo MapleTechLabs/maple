@@ -1,6 +1,6 @@
 ---
-title: "Python instrumentation"
-description: "Instrument a Python application with OpenTelemetry and send traces, logs, and metrics to Maple."
+title: "Python OpenTelemetry instrumentation"
+description: "Set up OpenTelemetry in Python (FastAPI, Django, Flask) with auto-instrumentation or manual SDK setup to send traces, logs, and metrics."
 group: "Instrumentation"
 order: 7
 navLabel: "Python"
@@ -51,11 +51,12 @@ MAPLE_ENDPOINT = (os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT") or "https://ingest.ma
 MAPLE_KEY = "YOUR_INGEST_KEY"
 HEADERS = {"authorization": f"Bearer {MAPLE_KEY}"}
 
+_commit = os.getenv("GITHUB_SHA") or os.getenv("GIT_COMMIT")
 resource = Resource.create({
     "service.name": "my-python-app",
     "deployment.environment.name": os.getenv("DEPLOYMENT_ENV", "development"),
     "vcs.repository.url.full": "https://github.com/acme/my-python-app",
-    "vcs.ref.head.revision": os.getenv("GITHUB_SHA") or os.getenv("GIT_COMMIT", ""),
+    **({"vcs.ref.head.revision": _commit} if _commit else {}),
 })
 
 # Traces

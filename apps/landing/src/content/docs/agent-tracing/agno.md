@@ -133,9 +133,10 @@ from tracing import provider
 try:
     agent.run("Summarize today's tickets", session_id=conversation_id)
 finally:
-    provider.force_flush()  # serverless: flush at the end of every invocation
-    provider.shutdown()     # scripts: flush and stop at the end of the process
+    provider.force_flush()  # serverless / notebooks: flush without disabling future runs
 ```
+
+In a script or worker that is about to exit, call `provider.shutdown()` instead (do not call `shutdown()` in a warm serverless container or notebook, because it stops the tracer provider permanently).
 
 ## Verify
 
@@ -154,3 +155,4 @@ A session named `trace:...` means the run had no `session_id`. Cost shows in the
 ## Next steps
 
 - [Agent Sessions overview](/docs/agent-sessions/overview)
+- [All agent tracing guides](/docs/agent-tracing): compare supported frameworks, provider SDKs, and gateways.

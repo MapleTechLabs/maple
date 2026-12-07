@@ -1,9 +1,10 @@
 ---
-title: "Google Cloud"
-description: "Connect a Google Cloud organization, folder or project to Maple with a Cloud Shell script, console steps, Terraform or Alchemy."
+title: "Google Cloud (GCP) logs & metrics"
+description: "Connect a Google Cloud organization, folder, or project to Maple via Cloud Shell, console, Terraform, or Alchemy for logs, metrics, and assets."
 group: "Integrations"
 order: 7
 icon: "googlecloud"
+navLabel: "Google Cloud"
 ---
 
 The Google Cloud integration connects an organization, a folder or a single project to Maple. You choose what each connection collects:

@@ -1,8 +1,9 @@
 ---
-title: "Ingest API"
-description: "The OTLP ingest endpoint: paths, profiles, health checks, authentication, content types, compression, request limits, status codes, and how to retry."
+title: "OTLP Ingest API"
+description: "Send OTLP traces, logs, and metrics over HTTP or gRPC to Maple's ingest gateway: endpoints, auth headers, compression, batch limits, and status codes."
 group: "Reference"
 order: 3
+navLabel: "Ingest API"
 ---
 
 Every signal reaches Maple through one OTLP gateway. Any OpenTelemetry SDK or Collector that exports OTLP over HTTP or gRPC works without a Maple-specific exporter.
@@ -42,20 +43,22 @@ The gateway also answers two unauthenticated health checks:
 
 Some integrations send data to their own paths on the same host. Maple sets these up when you connect the integration, so you do not call them yourself.
 
-| Path                                                 | Set up by                                                                         |
-| ---------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `POST /v1/logpush/gcp/{id}`                          | [Google Cloud](/docs/integrations/gcp) log forwarding (Pub/Sub push)              |
-| `POST /v1/logpush/vercel`, `/v1/vercel/ai-gateway`, `/v1/vercel/{drain}` | [Vercel](/docs/integrations/vercel) drains                    |
-| `POST /v1/firehose/aws/{id}`                         | [AWS](/docs/integrations/aws) metric streams (Firehose delivery stream)           |
-| `POST /v1/logpush/cloudflare/http_requests/{id}`     | Cloudflare Logpush jobs created before the [Cloudflare](/docs/integrations/cloudflare) integration moved to OAuth. New connections do not use it |
+| Path                                                                     | Set up by                                                                                                                                        |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST /v1/logpush/gcp/{id}`                                              | [Google Cloud](/docs/integrations/gcp) log forwarding (Pub/Sub push)                                                                             |
+| `POST /v1/logpush/vercel`, `/v1/vercel/ai-gateway`, `/v1/vercel/{drain}` | [Vercel](/docs/integrations/vercel) drains                                                                                                       |
+| `POST /v1/firehose/aws/{id}`                                             | [AWS](/docs/integrations/aws) metric streams (Firehose delivery stream)                                                                          |
+| `POST /v1/logpush/cloudflare/http_requests/{id}`                         | Cloudflare Logpush jobs created before the [Cloudflare](/docs/integrations/cloudflare) integration moved to OAuth. New connections do not use it |
 
 A standard exporter appends the signal path itself:
 
 ```bash
 export OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.maple.dev"
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer maple_pk_…"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20maple_pk_…"
 export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"   # or grpc
 ```
+
+Encode the space after `Bearer` as `%20` in `OTEL_EXPORTER_OTLP_HEADERS` (per the OTLP environment variable spec), or use `x-maple-ingest-key=maple_pk_…` which has no spaces.
 
 ## gRPC
 
@@ -65,7 +68,7 @@ Send the key as `authorization: Bearer maple_pk_…` metadata (or `x-maple-inges
 
 ```bash
 export OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.maple.dev"
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer maple_pk_…"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20maple_pk_…"
 export OTEL_EXPORTER_OTLP_PROTOCOL="grpc"
 ```
 
@@ -150,31 +153,31 @@ Errors carry a JSON body with the same envelope as the [Maple API](/docs/referen
 
 A successful request returns `200`: the batch is accepted and durably queued. Checks run roughly in the order below, so a request fails on the first one it trips.
 
-| Status | Code                            | Tag                                    | Cause                                                                                                     | Retry?                                   |
-| ------ | ------------------------------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| `401`  | `ingest_unauthorized`           | `@maple/ingest/Unauthorized`           | Missing, malformed or unknown ingest key, or a key sent to the other region's ingest                      | No. Fix the key                          |
-| `401`  | `ingest_key_expired`            | `@maple/ingest/IngestKeyExpired`       | The source token is past its expiry                                                                       | No. Issue a new token                    |
-| `403`  | `ingest_signal_not_allowed`     | `@maple/ingest/SignalNotAllowed`       | The source token does not allow this signal                                                               | No                                       |
-| `429`  | `ingest_key_rate_limited`       | `@maple/ingest/IngestKeyRateLimited`   | The source token is over its requests-per-second limit                                                    | Yes, after 1 s                           |
-| `429`  | `ingest_rate_limited`           | `@maple/ingest/RateLimited`            | More than 1,000 requests in flight for your organization                                                  | Yes, after 1 s                           |
-| `413`  | `ingest_payload_too_large`      | `@maple/ingest/PayloadTooLarge`        | Body over 20 MiB compressed, or over 160 MiB once decompressed                                            | No. Send smaller batches                 |
-| `413`  | `ingest_row_expansion`          | `@maple/ingest/RowExpansion`           | The stored rows would be more than 512 times the decompressed batch (see [Batching](#batching))           | No. Shorten shared attributes            |
-| `413`  | `ingest_rows_exceed_queue`      | `@maple/ingest/RowsExceedQueue`        | The stored rows would be more than your organization's ingest queue holds (1 GiB)                         | No. Send smaller batches                 |
-| `413`  | `ingest_rules_scan_budget`      | `@maple/ingest/IngestRulesScanBudget`  | Your organization's [ingest rules](/docs/reference/limits#ingest-rules) need more scanning than one request may use | No. Send smaller batches |
-| `415`  | `ingest_unsupported_media_type` | `@maple/ingest/UnsupportedMediaType`   | Unknown `Content-Type` or `Content-Encoding`                                                              | No. Fix the exporter config              |
-| `400`  | `ingest_bad_request`            | `@maple/ingest/BadRequest`             | Invalid gzip, a body that is not valid OTLP, or a malformed product event, session event or replay header | No                                       |
-| `400`  | `ingest_replay_body_not_gzip`   | `@maple/ingest/ReplayBodyNotGzip`      | A session replay chunk that is not a gzip stream                                                          | No                                       |
-| `402`  | `ingest_plan_limit_reached`     | `@maple/ingest/PlanLimitReached`       | No active subscription, or the plan's limit is reached                                                    | No. Check **Settings → Billing & usage** |
-| `429`  | `ingest_queue_throttled`        | `@maple/ingest/OrgQueueThrottled`      | Your organization's ingest queue is full. Nothing was written                                             | Yes, after 1 s                           |
-| `429`  | `ingest_export_lane_full`       | `@maple/ingest/ExportLaneBackpressure` | The write path for your organization is backed up. Nothing was written                                    | Yes, after 2 s                           |
-| `503`  | `ingest_unavailable`            | `@maple/ingest/ServiceUnavailable`     | Key lookup or another dependency is temporarily unavailable                                               | Yes, after 5 s                           |
-| `503`  | `ingest_queue_unavailable`      | `@maple/ingest/QueueUnavailable`       | The batch could not be written to the durable queue (see [Batching](#batching) for large batches)         | Yes, after 5 s                           |
-| `503`  | `ingest_collector_unavailable`  | `@maple/ingest/CollectorUnavailable`   | An upstream collector failed or its response could not be read                                            | Yes, after 5 s                           |
-| `503`  | `ingest_request_timeout`        | `@maple/ingest/RequestTimeout`         | The request took longer than 30 seconds                                                                   | Yes, after 5 s                           |
-| `503`  | `ingest_rules_unavailable`      | `@maple/ingest/IngestRulesUnavailable` | Your organization's ingest rules could not be loaded. The batch is refused rather than stored without them | Yes, after 5 s                           |
-| `503`  | `ingest_decode_busy`            | `@maple/ingest/DecodeBusy`             | The gateway is busy with other requests. Nothing was written                                              | Yes, after 1 s                           |
-| `503`  | `ingest_encode_failed`          | `@maple/ingest/PayloadEncodeFailed`    | The batch could not be encoded for storage. Resending the same batch fails the same way                   | No. Contact support                      |
-| `500`  | `ingest_internal_error`         | `@maple/ingest/InternalError`          | Unexpected gateway error                                                                                  | No. Contact support                      |
+| Status | Code                            | Tag                                    | Cause                                                                                                               | Retry?                                   |
+| ------ | ------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| `401`  | `ingest_unauthorized`           | `@maple/ingest/Unauthorized`           | Missing, malformed or unknown ingest key, or a key sent to the other region's ingest                                | No. Fix the key                          |
+| `401`  | `ingest_key_expired`            | `@maple/ingest/IngestKeyExpired`       | The source token is past its expiry                                                                                 | No. Issue a new token                    |
+| `403`  | `ingest_signal_not_allowed`     | `@maple/ingest/SignalNotAllowed`       | The source token does not allow this signal                                                                         | No                                       |
+| `429`  | `ingest_key_rate_limited`       | `@maple/ingest/IngestKeyRateLimited`   | The source token is over its requests-per-second limit                                                              | Yes, after 1 s                           |
+| `429`  | `ingest_rate_limited`           | `@maple/ingest/RateLimited`            | More than 1,000 requests in flight for your organization                                                            | Yes, after 1 s                           |
+| `413`  | `ingest_payload_too_large`      | `@maple/ingest/PayloadTooLarge`        | Body over 20 MiB compressed, or over 160 MiB once decompressed                                                      | No. Send smaller batches                 |
+| `413`  | `ingest_row_expansion`          | `@maple/ingest/RowExpansion`           | The stored rows would be more than 512 times the decompressed batch (see [Batching](#batching))                     | No. Shorten shared attributes            |
+| `413`  | `ingest_rows_exceed_queue`      | `@maple/ingest/RowsExceedQueue`        | The stored rows would be more than your organization's ingest queue holds (1 GiB)                                   | No. Send smaller batches                 |
+| `413`  | `ingest_rules_scan_budget`      | `@maple/ingest/IngestRulesScanBudget`  | Your organization's [ingest rules](/docs/reference/limits#ingest-rules) need more scanning than one request may use | No. Send smaller batches                 |
+| `415`  | `ingest_unsupported_media_type` | `@maple/ingest/UnsupportedMediaType`   | Unknown `Content-Type` or `Content-Encoding`                                                                        | No. Fix the exporter config              |
+| `400`  | `ingest_bad_request`            | `@maple/ingest/BadRequest`             | Invalid gzip, a body that is not valid OTLP, or a malformed product event, session event or replay header           | No                                       |
+| `400`  | `ingest_replay_body_not_gzip`   | `@maple/ingest/ReplayBodyNotGzip`      | A session replay chunk that is not a gzip stream                                                                    | No                                       |
+| `402`  | `ingest_plan_limit_reached`     | `@maple/ingest/PlanLimitReached`       | No active subscription, or the plan's limit is reached                                                              | No. Check **Settings → Billing & usage** |
+| `429`  | `ingest_queue_throttled`        | `@maple/ingest/OrgQueueThrottled`      | Your organization's ingest queue is full. Nothing was written                                                       | Yes, after 1 s                           |
+| `429`  | `ingest_export_lane_full`       | `@maple/ingest/ExportLaneBackpressure` | The write path for your organization is backed up. Nothing was written                                              | Yes, after 2 s                           |
+| `503`  | `ingest_unavailable`            | `@maple/ingest/ServiceUnavailable`     | Key lookup or another dependency is temporarily unavailable                                                         | Yes, after 5 s                           |
+| `503`  | `ingest_queue_unavailable`      | `@maple/ingest/QueueUnavailable`       | The batch could not be written to the durable queue (see [Batching](#batching) for large batches)                   | Yes, after 5 s                           |
+| `503`  | `ingest_collector_unavailable`  | `@maple/ingest/CollectorUnavailable`   | An upstream collector failed or its response could not be read                                                      | Yes, after 5 s                           |
+| `503`  | `ingest_request_timeout`        | `@maple/ingest/RequestTimeout`         | The request took longer than 30 seconds                                                                             | Yes, after 5 s                           |
+| `503`  | `ingest_rules_unavailable`      | `@maple/ingest/IngestRulesUnavailable` | Your organization's ingest rules could not be loaded. The batch is refused rather than stored without them          | Yes, after 5 s                           |
+| `503`  | `ingest_decode_busy`            | `@maple/ingest/DecodeBusy`             | The gateway is busy with other requests. Nothing was written                                                        | Yes, after 1 s                           |
+| `503`  | `ingest_encode_failed`          | `@maple/ingest/PayloadEncodeFailed`    | The batch could not be encoded for storage. Resending the same batch fails the same way                             | No. Contact support                      |
+| `500`  | `ingest_internal_error`         | `@maple/ingest/InternalError`          | Unexpected gateway error                                                                                            | No. Contact support                      |
 
 OpenTelemetry SDKs and the Collector already retry `429` and `503` with backoff, and drop on other `4xx` codes. That is the right behavior for every code above except `ingest_encode_failed`, which an exporter retries even though it cannot succeed.
 
@@ -186,10 +189,10 @@ Every stored row carries its resource and scope attributes, so a batch is stored
 
 Two limits still apply to the rows, and both are checked before anything is stored:
 
-- A batch whose rows would come to more than 512 times its decompressed size is refused with `413 ingest_row_expansion`. Shorten the shared attributes or send fewer items per resource. A self-hosted gateway sets this ratio with `INGEST_MAX_ROW_EXPANSION` (default `512`, `0` turns it off).
-- A batch whose rows are more than your organization's ingest queue holds (1 GiB, `INGEST_ORG_QUEUE_MAX_BYTES` when self-hosted) is refused with `413 ingest_rows_exceed_queue`. Send smaller batches.
+- A batch whose rows would come to more than 512 times its decompressed size is refused with `413 ingest_row_expansion`. Shorten the shared attributes or send fewer items per resource. (Dedicated Enterprise ingest gateways configure this ratio with `INGEST_MAX_ROW_EXPANSION`, default `512`.)
+- A batch whose rows are more than your organization's ingest queue holds (1 GiB; `INGEST_ORG_QUEUE_MAX_BYTES` on dedicated Enterprise gateways) is refused with `413 ingest_rows_exceed_queue`. Send smaller batches.
 
-A self-hosted gateway also refuses rows larger than one write-ahead log lane, `INGEST_QUEUE_MAX_BYTES` divided by twice the shard count, which can be the lower limit on a host with many CPUs.
+Dedicated Enterprise gateways also refuse rows larger than one write-ahead log lane (`INGEST_QUEUE_MAX_BYTES` divided by twice the shard count), which can be the lower limit on a host with many CPUs. These `INGEST_*` variables apply only to dedicated gateway deployments, not the single-container [self-hosted Maple](/docs/self-hosting) image.
 
 The queue room for a batch's rows is reserved before its first piece is stored, so `429` and `ingest_decode_busy` mean nothing was written. A batch stored in several pieces can still fail part way through if the durable queue fails a write or the request times out. The error then says how many pieces were already stored; those are kept, so resending the batch stores them a second time.
 

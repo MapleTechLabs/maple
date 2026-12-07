@@ -171,3 +171,4 @@ If Pydantic AI prints an `observability: off` banner on the first run, `tracing.
 
 - [Agent Sessions overview](/docs/agent-sessions/overview)
 - [Instrument a Python application](/docs/guides/instrumentation-python)
+- [All agent tracing guides](/docs/agent-tracing): compare supported frameworks, provider SDKs, and gateways.

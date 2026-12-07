@@ -1,11 +1,12 @@
 ---
-title: "Mobile app"
-description: "Maple Companion, the iPhone app for on-call: install and sign in, get pages as push notifications, acknowledge from the banner, the Lock Screen or a widget, see the on-call schedule, and send yourself a test page."
+title: "Maple Companion iOS on-call app"
+description: "Install Maple Companion on iPhone (iOS 18+) to receive on-call pages, acknowledge from the Lock Screen or widgets, and view shift schedules."
 group: "Alerting"
 order: 4.8
+navLabel: "Mobile app"
 ---
 
-**Maple Companion** is Maple's iPhone app. It puts on-call on your phone: pages arrive as push notifications you can acknowledge without unlocking, the on-call schedule shows who has each rotation, and widgets keep what is paging you on the Home and Lock Screen. It also shows open incidents, service health and error issues. Dashboards, query building and settings stay on the web.
+**Maple Companion** is Maple's iOS-only iPhone app (requires iOS 18 or later). It puts on-call on your phone: pages arrive as push notifications you can acknowledge without unlocking, the on-call schedule shows who has each rotation, and widgets keep what is paging you on the Home and Lock Screen. It also shows open incidents, service health, and error issues. Dashboards, query building, and settings stay on the web.
 
 ## Install and sign in
 
@@ -28,17 +29,17 @@ The notification names the rule, what it measured and the group that breached. T
 
 Acknowledging pauses the escalation chain, as it does on the web. Acknowledging and resolving need the permission to respond to incidents.
 
-The incident screen says who has the incident, who the next step pages and when, and lists pages, acknowledgements and on-call gaps in its timeline. On the **Triage** tab, incidents that paged you lead in their own section.
+The incident screen says who has the incident, who the next step pages and when, and lists pages, acknowledgments and on-call gaps in its timeline. On the **Triage** tab, incidents that paged you lead in their own section.
 
 ## Incident notifications
 
 Apart from pages, the app can notify every signed-in phone in the organization about incidents, whatever destinations the rule has. Choose which ones under **Account → Notifications**:
 
-| Setting            | What it sends                                                         |
-| ------------------ | --------------------------------------------------------------------- |
-| Critical incidents | Breaks through Focus; reminders space out the longer one stays open   |
-| Warnings           | One notification each; warnings never repeat                          |
-| Resolved           | Quiet, with no sound                                                  |
+| Setting            | What it sends                                                       |
+| ------------------ | ------------------------------------------------------------------- |
+| Critical incidents | Breaks through Focus; reminders space out the longer one stays open |
+| Warnings           | One notification each; warnings never repeat                        |
+| Resolved           | Quiet, with no sound                                                |
 
 Preferences apply to the current organization on this phone. The same screen shows whether notifications are on and whether Live Activities are allowed on the Lock Screen.
 
@@ -56,11 +57,11 @@ Open a schedule for a read-only view of **Who covers** the next 14 days, the **U
 
 Add these from the Home Screen or Lock Screen widget gallery:
 
-| Widget   | Sizes                       | What it shows                                                                                   |
-| -------- | --------------------------- | ----------------------------------------------------------------------------------------------- |
-| Pages    | Small, medium, Lock Screen  | What is paging you right now, with who is paged next and a countdown, and **Acknowledge** on it |
-| On call  | Small, medium, Lock Screen  | Whether you are on call, until when, and who is on call now                                     |
-| Schedule | Medium                      | One schedule you pick: who has it now and over the next seven days                              |
+| Widget   | Sizes                      | What it shows                                                                                   |
+| -------- | -------------------------- | ----------------------------------------------------------------------------------------------- |
+| Pages    | Small, medium, Lock Screen | What is paging you right now, with who is paged next and a countdown, and **Acknowledge** on it |
+| On call  | Small, medium, Lock Screen | Whether you are on call, until when, and who is on call now                                     |
+| Schedule | Medium                     | One schedule you pick: who has it now and over the next seven days                              |
 
 The app also has **Ongoing issues** and **Throughput** widgets. **Acknowledge** on the Pages widget works only for incidents that paged you, and only shows when you can respond to incidents.
 

@@ -1,6 +1,6 @@
 ---
-title: "Java instrumentation"
-description: "Instrument a Java application with OpenTelemetry and send traces, logs, and metrics to Maple."
+title: "Java & Spring Boot OpenTelemetry setup"
+description: "Instrument Java and Spring Boot applications with the zero-code OpenTelemetry Java agent or manual SDK to send traces, logs, and metrics."
 group: "Instrumentation"
 order: 10
 navLabel: "Java"

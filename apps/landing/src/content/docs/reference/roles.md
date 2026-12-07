@@ -1,6 +1,6 @@
 ---
 title: "Roles and permissions"
-description: "What each built-in role in Maple can do, how to create custom roles from the permission catalog, how to assign a role to a member, and what happens to a member's keys and devices when their role changes."
+description: "Built-in and custom roles in Maple: permission groups, namespace-scoped access, assigning roles, and how role changes affect API keys and sessions."
 group: "Reference"
 order: 12
 ---
@@ -38,7 +38,7 @@ The role editor lists permissions in groups. This table shows what each group co
 | Ingestion and data     | View public ingest key, view and roll ingest keys, manage sources, ingest rules, attribute mappings and scrape targets, connect and query data sources, manage the data warehouse |
 | Integrations and code  | Manage integrations, configure code review, turn on automatic PR approval, open the Security Center, upload source maps, run code security audits                                 |
 | Keys and AI providers  | Create restricted API keys, manage all API keys, manage model provider keys, see every MCP connection                                                                             |
-| Organization           | Manage the organization, members, roles, billing and single sign-on; read the audit log; triage agent feedback                                                                    |
+| Organization           | Manage the organization, members, roles, billing, retention, and single sign-on; read the audit log                                                                               |
 
 Some of these, such as **Turn on automatic PR approval**, can't go in a custom role; see [Permissions only Admin can have](#permissions-only-admin-can-have). A custom role's editor lists only the permissions it can be given.
 
@@ -95,16 +95,15 @@ Choose **Delete** from the role's row menu. If members hold it, pick the role th
 
 These permissions can't be given to a custom role. Only members with the Admin role have them:
 
-| Permission                | Why it stays with Admin                                    |
-| ------------------------- | ---------------------------------------------------------- |
-| Manage members            | Inviting people and changing roles can make anyone Admin   |
-| Manage roles              | A role that edits roles could give itself every permission |
-| Manage the organization   | Rename, move or delete the organization                    |
-| Manage all API keys       | A full-access API key can do everything an Admin can       |
-| Manage single sign-on     | SCIM group mappings can assign the Admin role              |
-| Manage the data warehouse | It decides where all your telemetry is stored and read     |
+| Permission                    | Why it stays with Admin                                    |
+| ----------------------------- | ---------------------------------------------------------- |
+| Manage members                | Inviting people and changing roles can make anyone Admin   |
+| Manage roles                  | A role that edits roles could give itself every permission |
+| Manage the organization       | Rename, move or delete the organization                    |
+| Manage all API keys           | A full-access API key can do everything an Admin can       |
+| Manage single sign-on         | SCIM group mappings can assign the Admin role              |
+| Manage the data warehouse     | It decides where all your telemetry is stored and read     |
 | Turn on automatic PR approval | Maple's approval counts toward a branch's required reviews |
-| Triage agent feedback     | Reads feedback from every organization. It only does anything in Maple's own organization |
 
 Duplicating the Admin role gives you every other permission. Some permissions that no built-in role below Admin holds can go in a custom role, such as **Manage billing**, **Manage retention**, **Read the audit log** and **Manage model provider keys**.
 

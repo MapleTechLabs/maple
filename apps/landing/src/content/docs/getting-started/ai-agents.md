@@ -1,12 +1,12 @@
 ---
-title: "Use Maple with AI agents"
-description: "Connect Claude Code, Cursor, Windsurf or any MCP client to Maple, then let the agent debug production errors, chase latency, build dashboards, set up alerts and instrument your code."
+title: "Connect AI coding agents to Maple via MCP"
+description: "Connect Claude Code, Cursor, or any MCP client to Maple to debug production errors, investigate latency, build dashboards, and instrument code."
 group: "Getting Started"
-order: 2
+order: 3
 navLabel: "AI agents"
 ---
 
-Your coding agent can work with Maple directly. Connected to the [Maple MCP server](/docs/reference/mcp), it reads the same traces, logs, metrics and error issues you see in the dashboard, and it can act on them: triage an issue, build a dashboard, create an alert rule. Paired with the [GitHub integration](/docs/integrations/github), it can go from an exception to the line of code that raised it.
+Your coding agent can work with Maple directly over the Model Context Protocol (MCP). Connected to the [Maple MCP server](/docs/reference/mcp), it reads the same traces, logs, metrics, and error issues you see in the dashboard, and it can act on them: triage an issue, build a dashboard, or create an alert rule. Paired with the [GitHub integration](/docs/integrations/github), it can go from an exception to the line of code that raised it.
 
 There are three ways agents fit in:
 
@@ -110,34 +110,6 @@ For heavier dashboard work, give your agent the [maple-dashboard-widgets](https:
 ### Answer anything else with SQL
 
 When no tool fits, `describe_warehouse_tables` lists the tables and columns, and `run_sql` runs a read-only query scoped to your organization. See [SQL](/docs/reference/sql).
-
-## Check whether a Maple Cloud fix is deployed
-
-Each region reports the commit its dashboard and API are running. Both are public `GET` requests, no sign-in needed.
-
-| Region | Dashboard                               | API                               |
-| ------ | --------------------------------------- | --------------------------------- |
-| US     | `https://app.maple.dev/version.json`    | `https://api.maple.dev/health`    |
-| EU     | `https://app.eu.maple.dev/version.json` | `https://api.eu.maple.dev/health` |
-
-```bash
-curl -fsS https://app.maple.dev/version.json | jq -r .commit
-curl -fsS -D - -o /dev/null https://api.maple.dev/health | grep -i x-maple-revision
-```
-
-The dashboard and API deploy separately, so compare each one. No `x-maple-revision` header means the API revision is unknown.
-
-To check whether a serving commit includes a merged PR, compare it with the PR's merge commit, not the branch's own commits (PRs are squash-merged):
-
-```bash
-repo=https://api.github.com/repos/MapleTechLabs/maple
-curl -fsS "$repo/pulls/<pr-number>" | jq -r 'select(.merged) | .merge_commit_sha'
-curl -fsS "$repo/compare/<merge-sha>...<serving-sha>" | jq -r .status
-```
-
-Empty output from the first request means the PR is not merged yet. A status of `identical` or `ahead` means the fix is deployed; `behind` or `diverged` means it is not.
-
-Ingest and the MCP server deploy on their own and are not covered by these checks. A [changelog](/changelog) entry or a merged PR does not show what a region is running.
 
 ## Instrument with a coding agent
 

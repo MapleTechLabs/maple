@@ -1,5 +1,5 @@
 ---
-title: "Trace Mastra agents and workflows with OpenTelemetry"
+title: "Trace Mastra agents with OpenTelemetry"
 description: "Export Mastra's built-in spans to Maple with @mastra/otel-exporter and group each conversation into one Agent Session."
 group: "AI Frameworks"
 order: 11
@@ -184,3 +184,4 @@ If nothing arrives, set `logLevel: "debug"` on `OtelExporter` to log each export
 
 - [Agent Sessions overview](/docs/agent-sessions/overview)
 - [Mastra: OpenTelemetry exporter](https://mastra.ai/docs/observability/tracing/exporters/otel)
+- [All agent tracing guides](/docs/agent-tracing): compare supported frameworks, provider SDKs, and gateways.

@@ -1,8 +1,9 @@
 ---
-title: "Alert rules"
-description: "Create an alert rule in Maple: pick what to watch, set warning and critical thresholds, choose who gets notified, and replay the rule against past data. In the app or over the API."
+title: "Alert rules: thresholds, SQL, and replays"
+description: "Create alert rules in Maple from built-in signals, the query builder, or ClickHouse SQL, with warning/critical tiers and historical previews."
 group: "Alerting"
 order: 1
+navLabel: "Alert rules"
 ---
 
 An **alert rule** watches one signal, checks it against a threshold on a fixed interval, and opens an [incident](/docs/alerting/incidents) when the threshold is crossed for long enough. Each incident notifies the [destinations](/docs/alerting/notification-destinations) attached to the rule.
@@ -41,7 +42,14 @@ To alert on a dashboard chart instead, open the chart's menu on the dashboard an
 
 ## When: what to watch
 
-The **Query mode** is **Built-in**, **Query builder**, **SQL** or **Anomaly**. A blank rule opens in **Query builder**. The templates use **Built-in**.
+The **Query mode** is **Built-in**, **Query builder**, **SQL**, or **Anomaly**. A blank rule opens in **Query builder**; templates use **Built-in**.
+
+| Mode | Best for | Signals | Supports thresholds & preview? |
+| --- | --- | --- | --- |
+| **Built-in** | Fast setup on service entry-point health (error rate, p95/p99, Apdex, throughput) | Traces (entry spans) | Yes |
+| **Query builder** | Custom filters, group-bys, or non-entry spans without writing SQL | Traces, logs, metrics, product events | Yes |
+| **SQL** | Complex joins, ratios, or ClickHouse expressions | Any Maple warehouse table | Yes |
+| **Anomaly** | Routing automatic baseline anomalies to destinations or escalation chains | Anomaly signals | No (automatic baseline) |
 
 ### Built-in
 
@@ -50,8 +58,8 @@ Built-in signals read the entry-point spans of each service: server and consumer
 | Signal     | API value     | Value compared against the threshold                                                                    |
 | ---------- | ------------- | ------------------------------------------------------------------------------------------------------- |
 | Error rate | `error_rate`  | Share of requests with status `Error`. Entered as a percent in the app, a 0 to 1 ratio in the API.      |
-| P95        | `p95_latency` | 95th percentile duration, in milliseconds.                                                              |
-| P99        | `p99_latency` | 99th percentile duration, in milliseconds.                                                              |
+| p95        | `p95_latency` | 95th percentile duration, in milliseconds.                                                              |
+| p99        | `p99_latency` | 99th percentile duration, in milliseconds.                                                              |
 | Apdex      | `apdex`       | Apdex score from 0 to 1, against the **Apdex target**. See [Apdex alerts](/docs/alerting/apdex-alerts). |
 | Throughput | `throughput`  | Estimated number of requests in the window.                                                             |
 
@@ -218,31 +226,7 @@ The response lists the value and status of each window per group in `series`, an
 
 ## Audit log detections
 
-A **detection** is an alert rule that counts audit events. It fires when a set number of matching events arrive within a window, for example 5 or more failed sign-ins in 10 minutes.
-
-A detection is not one of the query modes above. Organization admins create, edit and delete detections under **Security → Detections**. The alert rules API does not create or change them.
-
-A detection matches events by **Platform**, **Category** and **Outcome**. Each of the three can stay on **Any**. A detection can also match one exact **Action**, written as the platform names it, such as `team.member.role.updated`. With no filters, it counts every audit event. It cannot match on who acted: a detection never names a person.
-
-| Field    | Values                                      |
-| -------- | ------------------------------------------- |
-| Count    | 1 to 100,000 events                         |
-| Window   | 5 minutes to 24 hours                       |
-| Severity | Warning or Critical                         |
-| Notify   | Up to 20 notification destinations, or none |
-
-An organization can have up to 50 detections. Each one is checked every minute.
-
-There are two ways to start one:
-
-- Open **Security → Detections** and click **New detection**. While the organization has no detections, the page lists five ready-made ones: a member added or removed, a permission or role changed, a credential created, rotated or revoked, a burst of refused requests, and repeated sign-in failures. Picking one fills in the editor. Nothing is created until you save.
-- Filter the audit log under **Security → Audit log** and click **Alert on these events**. The editor opens with the platform, category and outcome you filtered by. An actor filter is not carried over.
-
-When a detection fires it opens an [incident](/docs/alerting/incidents) and notifies its [destinations](/docs/alerting/notification-destinations). The notification carries the number of matching events, never an event or who caused it. A detection with no destination still opens the incident, and nobody is notified.
-
-Every member of the organization can see a detection's name and that it fired. The events it counted are in the audit log, which only organization admins can read.
-
-Deleting a detection also deletes the incidents it opened, open ones included.
+To alert on audit log activity (such as failed sign-ins, role changes, or credential rotation), use **Security → Detections** instead of a telemetry alert rule. See [Audit log detections](/docs/alerting/audit-log-detections).
 
 ## Troubleshooting
 

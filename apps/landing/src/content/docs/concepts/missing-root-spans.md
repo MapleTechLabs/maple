@@ -100,3 +100,9 @@ LIMIT 20
 
 6. Report per service: the cause, the trace IDs that show it, and the code or configuration change that fixes it. Don't change any code until I confirm.
 ```
+
+## Next steps
+
+- [Traces](/docs/explore/traces): search traces, filter root spans, and inspect waterfalls.
+- [Sampling and throughput](/docs/concepts/sampling-throughput): how span sampling weights keep counts accurate.
+- [OpenTelemetry conventions](/docs/concepts/otel-conventions): required resource and span attributes.

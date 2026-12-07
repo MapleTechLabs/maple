@@ -1,6 +1,6 @@
 ---
 title: "Maple MCP server"
-description: "Connect Claude, Cursor and other AI agents to your Maple telemetry over the Model Context Protocol: endpoints, authentication, and every tool the server exposes."
+description: "Connect Claude, Cursor, and AI agents to Maple over MCP: Streamable HTTP endpoints, API key and OAuth auth, and every available tool."
 group: "Reference"
 order: 5
 navLabel: "MCP server"
@@ -50,6 +50,8 @@ Requests are scoped to the organization the key belongs to, or the one chosen at
 
 The server exposes the tools below. Read-only tools are marked **read**; the rest change data in your organization. `tools/list` returns the current set with full parameter schemas.
 
+**Tool categories:** [Services & discovery](#services-and-discovery) · [Traces, logs & queries](#traces-logs-and-queries) · [Errors](#errors) · [Alerting](#alerting) · [SLOs & uptime](#slos-and-uptime-monitors) · [Status pages](#status-pages) · [Dashboards](#dashboards) · [Replays & product events](#session-replays-and-product-events) · [Agent sessions](#agent-sessions) · [Setup](#setup) · [Ingest rules](#ingest-rules) · [Data sources](#data-sources) · [Infrastructure](#infrastructure) · [Security](#security) · [Integrations](#integrations) · [Search Console](#search-console) · [Feedback](#feedback)
+
 A `manage_…` tool holds one resource's writes: it takes an `action` (such as `create`, `update` or `delete`) and that action's parameters. The tool names that the `manage_…` tools replaced, such as `create_slo`, still run.
 
 Tools that take an alert rule, alert destination, dashboard or error issue ID accept either its UUID or its [REST API](/docs/reference/api) ID (`alrt_…`, `dest_…`, `dash_…`, `iss_…`). `list_alert_destinations`, `list_dashboards`, `get_dashboard` and `create_dashboard` return both. The REST API also accepts the UUID in place of its prefixed ID.
@@ -74,19 +76,19 @@ Tools that take an alert rule, alert destination, dashboard or error issue ID ac
 
 ### Traces, logs and queries
 
-| Tool                   | Access | What it does                                                                                                                                  |
-| ---------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `search_traces`        | read   | Find traces by service, duration, error status, HTTP method, span name or one span attribute                                                  |
-| `find_slow_traces`     | read   | The slowest traces with p50, p95, min and max for context                                                                                     |
-| `inspect_trace`        | read   | Span tree and logs for one trace                                                                                                              |
-| `inspect_span`         | read   | Full attribute set for one span; decodes messages and tool calls on AI agent spans                                                            |
-| `search_logs`          | read   | Log entries, newest first, filtered by service, severity, body text, trace or span                                                            |
-| `mine_log_patterns`    | read   | Cluster log messages into templates with counts and a severity and service breakdown                                                          |
-| `compare_log_patterns` | read   | Log templates that are new, gone, or whose share doubled or halved between two windows, such as before and after a deploy                     |
-| `compare_operations`   | read   | A service's operations that are new, gone, or whose share, error rate or p95 changed between two windows, such as before and after a deploy   |
-| `query_data`           | read   | Aggregate traces, logs, metrics or product events into a time series or top-N breakdown                                                       |
+| Tool                   | Access | What it does                                                                                                                                         |
+| ---------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `search_traces`        | read   | Find traces by service, duration, error status, HTTP method, span name or one span attribute                                                         |
+| `find_slow_traces`     | read   | The slowest traces with p50, p95, min and max for context                                                                                            |
+| `inspect_trace`        | read   | Span tree and logs for one trace                                                                                                                     |
+| `inspect_span`         | read   | Full attribute set for one span; decodes messages and tool calls on AI agent spans                                                                   |
+| `search_logs`          | read   | Log entries, newest first, filtered by service, severity, body text, trace or span                                                                   |
+| `mine_log_patterns`    | read   | Cluster log messages into templates with counts and a severity and service breakdown                                                                 |
+| `compare_log_patterns` | read   | Log templates that are new, gone, or whose share doubled or halved between two windows, such as before and after a deploy                            |
+| `compare_operations`   | read   | A service's operations that are new, gone, or whose share, error rate or p95 changed between two windows, such as before and after a deploy          |
+| `query_data`           | read   | Aggregate traces, logs, metrics or product events into a time series or top-N breakdown                                                              |
 | `query_promql`         | read   | Run a PromQL query over your metrics, over a window or at one instant. Returns up to 20 series; see the [Prometheus API](/docs/reference/prometheus) |
-| `run_sql`              | read   | Run one read-only ClickHouse `SELECT`. The model sees the first 100 rows and the full row count; see the [SQL reference](/docs/reference/sql) |
+| `run_sql`              | read   | Run one read-only ClickHouse `SELECT`. The model sees the first 100 rows and the full row count; see the [SQL reference](/docs/reference/sql)        |
 
 ### Errors
 
@@ -194,31 +196,31 @@ The write tools here need the org admin or engineer role.
 
 ### Agent sessions
 
-| Tool                           | Access | What it does                                                                         |
-| ------------------------------ | ------ | ------------------------------------------------------------------------------------ |
-| `list_agent_sessions`          | read   | AI agent sessions with agent, models, LLM and tool calls, failures, tokens and cost  |
-| `get_agent_session`            | read   | One agent session: verdict, checks, findings, timing, turns, tokens and cost         |
-| `get_agent_session_transcript` | read   | One agent session step by step: prompts, replies, tool calls and results, sub-agents |
-| `get_agent_tools_overview`     | read   | Calls, failures and latency per agent tool, compared with the previous window        |
-| `get_agent_tool_error`         | read   | One agent tool failure group with affected sessions and sample calls                 |
+| Tool                           | Access | What it does                                                                              |
+| ------------------------------ | ------ | ----------------------------------------------------------------------------------------- |
+| `list_agent_sessions`          | read   | AI agent sessions with agent, models, LLM and tool calls, failures, tokens and cost       |
+| `get_agent_session`            | read   | One agent session: verdict, checks, findings, timing, turns, tokens and cost              |
+| `get_agent_session_transcript` | read   | One agent session step by step: prompts, replies, tool calls and results, sub-agents      |
+| `get_agent_tools_overview`     | read   | Calls, failures and latency per agent tool, compared with the previous window             |
+| `get_agent_tool_error`         | read   | One agent tool failure group with affected sessions and sample calls                      |
 | `list_evaluations`             | read   | LLM evaluators that scored your agent traffic, with score count, pass rate and mean score |
-| `get_evaluation_scores`        | read   | One evaluator's scores, failing first, with the graded trace and its agent session   |
+| `get_evaluation_scores`        | read   | One evaluator's scores, failing first, with the graded trace and its agent session        |
 
 `list_evaluations` and `get_evaluation_scores` read LLM evaluations, which are in early access. Contact support to turn them on; until then they report that evaluations are not enabled.
 
 ### Setup
 
-| Tool                                  | Access | What it does                                                                                           |
-| ------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------ |
-| `audit_setup`                         | read   | Check the whole organization setup: alert routing, error notifications and per-service ingest coverage |
-| `get_instrumentation_recommendations` | read   | Span and resource attribute problems found in your live data                                           |
-| `list_integrations`                   | read   | Connected integrations, what each one feeds, and which resources are failing or stale                  |
-| `list_ingest_sources`                 | read   | Everything that sends data to the organization, worst health first, and when each last sent data       |
-| `manage_ingest_source`                | write  | Pause, resume, rename, limit or delete an ingest source                                                |
-| `ingest_freshness`                    | read   | Newest received timestamp per signal, with its lag                                                     |
-| `ingest_usage`                        | read   | Spans, log records and metric data points ingested per service, with org totals                        |
+| Tool                                  | Access | What it does                                                                                                                                                |
+| ------------------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `audit_setup`                         | read   | Check the whole organization setup: alert routing, error notifications and per-service ingest coverage                                                      |
+| `get_instrumentation_recommendations` | read   | Span and resource attribute problems found in your live data                                                                                                |
+| `list_integrations`                   | read   | Connected integrations, what each one feeds, and which resources are failing or stale                                                                       |
+| `list_ingest_sources`                 | read   | Everything that sends data to the organization, worst health first, and when each last sent data                                                            |
+| `manage_ingest_source`                | write  | Pause, resume, rename, limit or delete an ingest source                                                                                                     |
+| `ingest_freshness`                    | read   | Newest received timestamp per signal, with its lag                                                                                                          |
+| `ingest_usage`                        | read   | Spans, log records and metric data points ingested per service, with org totals                                                                             |
 | `get_ingest_setup`                    | write  | The ingest endpoint for your region, the public ingest key and the setup guide link. Creates the ingest keys on first use and never returns the private key |
-| `onboarding_status_update`            | write  | Report setup progress to the onboarding run started from Maple's connect step, so the dashboard shows each stage live |
+| `onboarding_status_update`            | write  | Report setup progress to the onboarding run started from Maple's connect step, so the dashboard shows each stage live                                       |
 
 `get_ingest_setup` and `onboarding_status_update` need the **Connect devices and clients** permission.
 
@@ -277,7 +279,6 @@ These tools are admin-only. Connecting a provider, and adding a scrape credentia
 | Tool                  | Access | What it does                                                                                            |
 | --------------------- | ------ | ------------------------------------------------------------------------------------------------------- |
 | `send_maple_feedback` | write  | Tell the Maple team about a bug, a missing capability or a misleading doc: its kind, the agent, and why |
-| `list_maple_feedback` | read   | Maple team admins only: read the feedback agents sent. Refused for any other organization               |
 
 The same feedback can be sent over the REST API with `POST /v2/agent_feedback`.
 

@@ -1,8 +1,9 @@
 ---
-title: "Funnels"
-description: "Build a funnel over product events in Maple: pick the steps, count people, visitors, users or sessions, set a conversion window, break it down by channel or event property, filter a step, and read where people drop off and how long it takes."
+title: "Conversion funnels and drop-off analysis"
+description: "Build conversion funnels on product events in Maple: configure steps, conversion windows, property filters, breakdowns, and time to convert."
 group: "Product Events"
 order: 5
+navLabel: "Funnels"
 ---
 
 A funnel answers one question: of the people who did the first thing, how many went on to do the next, and the next. **Product analytics → Funnels** builds one from the product events you already send. The same funnel can sit on a dashboard as a **Funnel** widget.

@@ -1,8 +1,9 @@
 ---
-title: "Regions"
-description: "Maple runs in a US region and an EU region. The hosts for the app, ingest, API and MCP server in each, how to find your organization's region, and how to point SDKs and tools at it."
+title: "Data regions and residency (US and EU)"
+description: "US and EU (Frankfurt) data residency in Maple: regional hosts for dashboard, OTLP ingest, REST API, and MCP, plus SDK and CLI configuration."
 group: "Reference"
 order: 2
+navLabel: "Regions"
 ---
 
 Each region is a separate instance with its own dashboard, ingest endpoint, API, database and storage. The EU region runs in Frankfurt. An organization's telemetry is stored and processed only in its region, and nothing is copied between them.
@@ -45,6 +46,22 @@ What the EU region covers is described on [EU hosting](/eu).
 | [MCP clients](/docs/reference/mcp)                                   | `https://api.maple.dev/mcp` | `https://api.eu.maple.dev/mcp`                           |
 
 In the Maple SDKs an explicit endpoint always wins over `region`. For `@maple-dev/effect-sdk` on a server that means `MAPLE_ENDPOINT`, then `OTEL_EXPORTER_OTLP_ENDPOINT`, then `MAPLE_REGION`. An unrecognized region value logs a warning and falls back to US.
+
+## Check deployed Maple Cloud versions
+
+Each region reports the commit its dashboard and API are running via public `GET` requests (no sign-in needed):
+
+| Region | Dashboard                               | API                               |
+| ------ | --------------------------------------- | --------------------------------- |
+| US     | `https://app.maple.dev/version.json`    | `https://api.maple.dev/health`    |
+| EU     | `https://app.eu.maple.dev/version.json` | `https://api.eu.maple.dev/health` |
+
+```bash
+curl -fsS https://app.maple.dev/version.json | jq -r .commit
+curl -fsS -D - -o /dev/null https://api.maple.dev/health | grep -i x-maple-revision
+```
+
+The dashboard and API deploy separately, and ingest and MCP deploy independently. To check whether a serving commit includes a squash-merged PR from `MapleTechLabs/maple`, compare the PR's `merge_commit_sha` against the serving SHA with GitHub's `/compare/<merge-sha>...<serving-sha>` endpoint (`identical` or `ahead` means deployed).
 
 ## Next steps
 

@@ -1,5 +1,5 @@
 ---
-title: "Trace DSPy programs and ReAct agents with OpenTelemetry"
+title: "Trace DSPy agents with OpenTelemetry"
 description: "Send DSPy programs to Maple as one Agent Session per conversation, with transcript, model and tool calls, tokens and cost."
 group: "AI Frameworks"
 order: 27
@@ -224,3 +224,4 @@ Set `cache=False` on the LM, then run two or three messages through `handle_mess
 
 - [Agent Sessions overview](/docs/agent-sessions/overview)
 - [LiteLLM](/docs/agent-tracing/litellm) and [OpenRouter](/docs/agent-tracing/openrouter): if your models go through either gateway.
+- [All agent tracing guides](/docs/agent-tracing): compare supported frameworks, provider SDKs, and gateways.

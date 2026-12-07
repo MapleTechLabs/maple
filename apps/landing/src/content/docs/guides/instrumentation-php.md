@@ -1,6 +1,6 @@
 ---
-title: "PHP instrumentation"
-description: "Instrument a Symfony or plain PHP application with OpenTelemetry and send traces, logs, and metrics to Maple."
+title: "PHP OpenTelemetry instrumentation"
+description: "Set up OpenTelemetry in PHP (Symfony, WordPress, or plain PHP) to send traces, logs, and metrics to Maple over OTLP."
 group: "Instrumentation"
 order: 12.5
 navLabel: "PHP"
@@ -247,22 +247,22 @@ In Symfony with MonologBundle, register the handler as a service and reference i
 ```yaml
 # config/services.yaml
 services:
-  OpenTelemetry\Contrib\Logs\Monolog\Handler:
-    arguments:
-      $loggerProvider: '@opentelemetry.logger_provider'
-      $level: 'info'
-  opentelemetry.logger_provider:
-    class: OpenTelemetry\API\Logs\LoggerProviderInterface
-    factory: ['OpenTelemetry\API\Globals', 'loggerProvider']
+    OpenTelemetry\Contrib\Logs\Monolog\Handler:
+        arguments:
+            $loggerProvider: "@opentelemetry.logger_provider"
+            $level: "info"
+    opentelemetry.logger_provider:
+        class: OpenTelemetry\API\Logs\LoggerProviderInterface
+        factory: ['OpenTelemetry\API\Globals', "loggerProvider"]
 ```
 
 ```yaml
 # config/packages/monolog.yaml
 monolog:
-  handlers:
-    otel:
-      type: service
-      id: OpenTelemetry\Contrib\Logs\Monolog\Handler
+    handlers:
+        otel:
+            type: service
+            id: OpenTelemetry\Contrib\Logs\Monolog\Handler
 ```
 
 ## Metrics

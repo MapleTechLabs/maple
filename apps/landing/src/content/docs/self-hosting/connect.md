@@ -1,9 +1,12 @@
 ---
-title: "Connect"
-description: "Send telemetry to a self-hosted Maple, sign in to its dashboard, and query it from the CLI."
+title: "Connect apps & CLI to self-hosted Maple"
+description: "Send OTLP telemetry with your ingest key, sign in to the self-hosted Maple dashboard, and query telemetry from the CLI or HTTP API."
 group: "Self-hosting"
 order: 3
+navLabel: "Connect"
 ---
+
+Once your [self-hosted Maple](/docs/self-hosting) container is running, point your OpenTelemetry exporters at it with your ingest key, sign in to the dashboard with your access token, and connect the `maple` CLI. (Self-hosted Maple runs the same single binary as [Maple Local](/docs/local-mode), so it uses the `MAPLE_LOCAL_*` environment variables and `--local` CLI flag.)
 
 ## Send telemetry
 

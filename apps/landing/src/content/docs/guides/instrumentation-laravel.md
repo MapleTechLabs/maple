@@ -1,6 +1,6 @@
 ---
-title: "Laravel instrumentation"
-description: "Instrument a Laravel application with OpenTelemetry and send traces, logs, and metrics to Maple."
+title: "Laravel OpenTelemetry instrumentation"
+description: "Instrument a Laravel PHP app with OpenTelemetry to trace HTTP requests, Eloquent queries, queues, Redis, and logs in Maple."
 group: "Instrumentation"
 order: 13
 navLabel: "Laravel"
@@ -169,7 +169,7 @@ To send to [Maple Local](/docs/local-mode) running on your host, the exporter in
 maple start --host 0.0.0.0
 ```
 
-A non-loopback bind exposes ingest, the UI and queries to your network without authentication, so do this only on a trusted network. See the [CLI reference](/docs/reference/cli#maple-start).
+A non-loopback bind exposes ingest, the UI, and queries to your network unless you set `MAPLE_LOCAL_INGEST_KEY` and `MAPLE_LOCAL_ACCESS_TOKEN`. Do this without tokens only on a trusted network. See the [CLI reference](/docs/reference/cli#maple-start).
 
 Then point the exporter at `host.docker.internal` and the OTLP/HTTP port `4318`:
 

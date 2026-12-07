@@ -1,6 +1,6 @@
 ---
 title: "Frontend tracing for other frameworks"
-description: "Trace navigations, data loading and caught errors in a single-page app with any router, or in a server-rendered multi-page app, and link them to your backend."
+description: "Trace SPA navigations, data loaders, MPA page loads, and caught errors in any JavaScript framework with @maple-dev/browser and OpenTelemetry."
 group: "Frontend"
 order: 8
 navLabel: "Other frameworks"
@@ -92,7 +92,8 @@ export async function navigate(path: string, redirected = false): Promise<void> 
 	const { route, params } = match(path) // route.path is the template: "/projects/:id"
 	const { load } = route
 	try {
-		const data = load && (await MapleBrowser.traced(`loader ${route.path}`, () => load(params), { isFailure }))
+		const data =
+			load && (await MapleBrowser.traced(`loader ${route.path}`, () => load(params), { isFailure }))
 		if (id !== latest) return // a newer navigation owns the open span
 		route.render(data, params)
 	} catch (error) {
@@ -127,7 +128,8 @@ function onLocationChange() {
 
 document.addEventListener("click", (event) => {
 	const link = (event.target as Element).closest("a")
-	if (!link || link.origin !== location.origin || event.button !== 0 || event.metaKey || event.ctrlKey) return
+	if (!link || link.origin !== location.origin || event.button !== 0 || event.metaKey || event.ctrlKey)
+		return
 	event.preventDefault()
 	history.pushState(null, "", link.href)
 	onLocationChange()
@@ -150,7 +152,7 @@ What you get:
 Look for these in the library's API and make the same calls:
 
 - **Navigation start** (`beforeNavigate`, `beforeEach`, `NavigationStart`, `useBeforeLeave`): `startNavigation(path)`. If the router emits nothing for the first route, call `startNavigation(location.pathname)` after `init`. Skip redirects the router starts while a navigation is open, or the first span ends as interrupted.
-- **Navigation end** (`afterNavigate`, `afterEach`, `NavigationEnd`, a router state going from loading to idle), including failed and cancelled navigations: `endNavigation(template)`.
+- **Navigation end** (`afterNavigate`, `afterEach`, `NavigationEnd`, a router state going from loading to idle), including failed and canceled navigations: `endNavigation(template)`.
 - **Route template**: a property like `path`, `fullPath`, `pattern` or `routeConfig.path` on the last matched route. Nested routers store a segment per level; join them.
 - **Data loading** (`loader`, `load`, `resolve`, a guard that fetches): wrap it in `traced("loader <template>", fn, { isFailure })`. Return `false` from `isFailure` for the router's control-flow throws (redirect, not found).
 

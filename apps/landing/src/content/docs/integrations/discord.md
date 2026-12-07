@@ -1,9 +1,9 @@
 ---
-title: "Discord"
-description: "Add the Maple bot to a Discord server. Mention it in a channel to ask about your traces, logs, metrics, and errors, and post alerts to the server's channels."
+title: "Discord integration: AI bot & alerts"
+description: "Add the Maple bot to Discord to query traces, logs, metrics, and errors in threads and route Maple alerts to your server's channels."
 group: "Integrations"
 order: 5.5
-author: "jeremyfunk"
+navLabel: "Discord"
 icon: "discord"
 ---
 
@@ -20,7 +20,7 @@ The Discord integration adds the Maple bot to a Discord server and links that se
 2. Click **Add to Discord**. Maple redirects you to Discord.
 3. Pick the server and approve the install. Discord returns you to Maple, which shows **Connected** with the server name.
 
-To link more servers to the same organization, click **Add another workspace**. A server can be linked to one Maple organization at a time.
+To link more servers to the same organization, click **Add another workspace** (Discord servers appear as workspaces in the chat settings UI). A server can be linked to one Maple organization at a time.
 
 ### Permissions
 

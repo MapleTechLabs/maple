@@ -1,5 +1,5 @@
 ---
-title: "Trace any AI agent with the OpenTelemetry GenAI conventions"
+title: "Trace custom AI agents with OpenTelemetry"
 description: "Write the OpenTelemetry GenAI spans Maple reads by hand, in any language, so a custom agent loop shows up in Agent Sessions."
 group: "AI Frameworks"
 order: 51
@@ -204,12 +204,14 @@ async function runTool(agent: Agent, call: ToolCall) {
 		async (span) => {
 			try {
 				const result = await agent.tools[name]!.run(JSON.parse(call.function.arguments || "{}"))
-				const output = typeof result === "string" ? result : json(result ?? null)
+				const output = typeof result === "string" ? result : JSON.stringify(result ?? null)
 				span.setAttribute("gen_ai.tool.call.result", output)
 				return output
 			} catch (error) {
-				markFailed(span, error)
-				return json({ error: error instanceof Error ? error.message : String(error) })
+				const err = error instanceof Error ? error : new Error(String(error))
+				span.recordException(err)
+				span.setStatus({ code: SpanStatusCode.ERROR, message: err.message })
+				return JSON.stringify({ error: err.message })
 			} finally {
 				span.end()
 			}

@@ -1,10 +1,13 @@
 ---
-title: "Render"
-description: "Deploy Maple to Render in one click from the maple-render blueprint."
+title: "Self-host Maple on Render"
+description: "Deploy self-hosted Maple to Render in one click using the maple-render blueprint, preconfigured with a 10 GB disk, 2 GB RAM, and TLS."
 group: "Platforms"
 order: 1
 icon: "render"
+navLabel: "Render"
 ---
+
+Deploy [self-hosted Maple](/docs/self-hosting) to Render in one click using the [maple-render](https://github.com/MapleTechLabs/maple-render) blueprint—preconfigured with a 10 GB persistent disk at `/data`, 2 GB RAM, `/health` checks, and managed TLS.
 
 <a class="deploy-button" href="https://render.com/deploy?repo=https://github.com/MapleTechLabs/maple-render">
   <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.263.007c-3.121-.147-5.744 2.109-6.192 5.082-.018.138-.045.272-.067.405-.696 3.703-3.936 6.507-7.827 6.507-1.388 0-2.691-.356-3.825-.979a.2024.2024 0 0 0-.302.178V24H12v-8.999c0-1.656 1.338-3 2.987-3h2.988c3.382 0 6.103-2.817 5.97-6.244-.12-3.084-2.61-5.603-5.682-5.75" /></svg>
@@ -34,4 +37,14 @@ openssl rand -hex 32
 - **Access token:** Render generates it. Copy `MAPLE_LOCAL_ACCESS_TOKEN` from the service's **Environment** tab once the deploy finishes.
 - **Sign in:** open the service's `onrender.com` URL and paste the token.
 
-Next, [connect your apps](/docs/self-hosting/connect) to send telemetry.
+## Upgrades, scaling, and maintenance
+
+- **Single replica only:** Keep the service at one instance—the embedded store lives on the attached `/data` disk and cannot be shared across replicas.
+- **Disk & memory:** The blueprint provisions `1c-2g` (2 GB RAM) and a 10 GB disk. Resize the disk in Render's **Disks** tab if your raw telemetry outgrows 10 GB; avoid downgrading below 2 GB RAM.
+- **Upgrading:** Trigger a manual deploy from Render to pull the latest image, or pin a specific release tag (for example `ghcr.io/mapletechlabs/maple:v0.3.0`) in the service settings.
+- **Rotating secrets:** Update `MAPLE_LOCAL_INGEST_KEY` or `MAPLE_LOCAL_ACCESS_TOKEN` under **Environment** and redeploy. Rotating the access token signs out existing browser sessions.
+
+## Next steps
+
+- [Connect apps & CLI](/docs/self-hosting/connect): send OTLP telemetry and connect the `maple` CLI to your Render URL.
+- [Operate self-hosted Maple](/docs/self-hosting/operations): backups, crash recovery, and secret rotation.

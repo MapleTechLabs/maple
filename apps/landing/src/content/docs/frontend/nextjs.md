@@ -1,13 +1,13 @@
 ---
 title: "Frontend tracing for Next.js"
-description: "Trace App Router navigations and error boundaries in the browser with @maple-dev/browser, and join the first page load to the Next.js server render in one OpenTelemetry trace."
+description: "Add browser tracing to Next.js App Router with @maple-dev/browser: trace navigations, error boundaries, and join pageload spans to SSR server traces."
 group: "Frontend"
 order: 3
 navLabel: "Next.js"
 icon: "nextjs"
 ---
 
-This page sets up `@maple-dev/browser` in a Next.js App Router app: a span for every page load and navigation, named after the route template (`navigate /projects/[id]`), errors from `error.tsx` and `global-error.tsx`, and a first page load that joins the server render's trace.
+This page sets up `@maple-dev/browser` in a Next.js App Router app: a span for every page load and navigation, named after the route template (`navigate /projects/[id]`), errors from `error.tsx` and `global-error.tsx`, and a first page load that joins the server render's trace. Looking for server-only Next.js tracing (Route Handlers, Server Components, Edge)? Start with [Next.js instrumentation](/docs/guides/instrumentation-nextjs).
 
 It needs Next.js 15.3 or later, for `instrumentation-client.ts`. The examples use a `src/` directory and were tested with Next.js 16.4, `@vercel/otel` 2.3 and `@maple-dev/browser` 0.14.
 
@@ -125,7 +125,7 @@ Start the page load and export the hook from `instrumentation-client.ts`:
 import { MapleBrowser } from "@maple-dev/browser"
 import { startNavigation } from "./maple-navigation"
 
-MapleBrowser.init({ /* as above */ })
+MapleBrowser.init({/* as above */})
 
 // Next.js reports client-side navigations only, so the page load starts here
 startNavigation(location.pathname)
@@ -178,7 +178,13 @@ Each `error.tsx` is a React error boundary, so the errors it catches never reach
 import { MapleBrowser } from "@maple-dev/browser"
 import { useEffect } from "react"
 
-export default function ErrorPage({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+export default function ErrorPage({
+	error,
+	reset,
+}: {
+	error: Error & { digest?: string }
+	reset: () => void
+}) {
 	useEffect(() => {
 		// A digest means a Server Component threw: Next.js already recorded it on its server span
 		if (!error.digest) MapleBrowser.captureException(error)
@@ -204,7 +210,7 @@ Add the same effect to `global-error.tsx`, which replaces the whole document whe
 
 The `pageload` span joins the server's trace when the page carries a `<meta name="traceparent">` tag. Next.js renders one from the trace that `instrumentation.ts` sets up, with its experimental `clientTraceMetadata` option.
 
-Set up the server first: follow [Next.js instrumentation](/docs/guides/instrumentation-nextjs#configure) and copy its `src/instrumentation.ts`, which sends traces, logs and metrics with the private key (`maple_sk_…`) and sets `deployment.environment.name`. Then add the one browser-specific piece: if the server renders with `fetch()` calls to your own APIs on other origins, list them in `instrumentationConfig`, so those calls carry `traceparent` too:
+Set up the server first: follow [Next.js instrumentation](/docs/guides/instrumentation-nextjs#install) to install the OpenTelemetry server packages and add `src/instrumentation.ts`, which sends traces, logs, and metrics with the private key (`maple_sk_…`) and sets `deployment.environment.name`. Then add the one browser-specific piece: if the server renders with `fetch()` calls to your own APIs on other origins, list them in `instrumentationConfig`, so those calls carry `traceparent` too:
 
 ```ts
 // src/instrumentation.ts, in the registerOTel() call from the server guide

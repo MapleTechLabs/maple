@@ -1,6 +1,6 @@
 ---
 title: "Frontend tracing for React Router"
-description: "Trace React Router navigations, loaders and actions as OpenTelemetry traces linked to your backend, report route errors, and join framework mode's server render to the browser page load."
+description: "Trace React Router v7 navigations, loaders, actions, and route errors with OpenTelemetry, and join framework mode SSR renders to pageloads."
 group: "Frontend"
 order: 2
 navLabel: "React Router"
@@ -34,8 +34,9 @@ npm install @maple-dev/browser
 Create `src/maple.ts` (`app/maple.ts` in framework mode):
 
 ```ts
-// src/maple.ts
+// src/maple.ts (app/maple.ts in framework mode)
 import { MapleBrowser } from "@maple-dev/browser"
+// The react-router imports below are used in the next two sections
 import {
 	type ClientInstrumentation,
 	type ClientOnErrorFunction,
@@ -122,7 +123,8 @@ export const router = createBrowserRouter(
 					// Loader spans are named after the route id, so give routes with loaders a readable one
 					id: "project",
 					path: "projects/:projectId",
-					loader: ({ params }) => Promise.all([fetchProject(params.projectId!), fetchMembers(params.projectId!)]),
+					loader: ({ params }) =>
+						Promise.all([fetchProject(params.projectId!), fetchMembers(params.projectId!)]),
 					Component: ProjectPage,
 				},
 			],
@@ -143,7 +145,9 @@ import { router } from "./router"
 
 instrumentReactRouter(router)
 
-createRoot(document.getElementById("root")!).render(<RouterProvider router={router} onError={reportRouteError} />)
+createRoot(document.getElementById("root")!).render(
+	<RouterProvider router={router} onError={reportRouteError} />,
+)
 ```
 
 `reportRouteError` is defined in [Report route errors](#report-route-errors).

@@ -1,8 +1,9 @@
 ---
-title: "SQL reference"
+title: "ClickHouse SQL reference"
 description: "Query your telemetry with ClickHouse SQL: the tables and columns you can read, the required macros, result shapes for each chart type, and limits."
 group: "Reference"
 order: 7
+navLabel: "SQL reference"
 ---
 
 SQL widgets on dashboards, raw-SQL alert rules, and the MCP `run_sql` tool all run ClickHouse SQL against the same tables Maple's own pages read. This page lists what you can query and the rules a query has to follow.

@@ -184,3 +184,4 @@ Run `wrangler dev`, send two messages in one chat that trigger a tool call, then
 - [Vercel AI SDK guide](/docs/agent-tracing/vercel-ai-sdk)
 - [Cloudflare Workers instrumentation](/docs/guides/instrumentation-cloudflare-workers) for request and binding spans
 - [Cloudflare Agents SDK](https://developers.cloudflare.com/agents/)
+- [All agent tracing guides](/docs/agent-tracing): compare supported frameworks, provider SDKs, and gateways.

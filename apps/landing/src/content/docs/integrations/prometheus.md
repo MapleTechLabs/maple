@@ -1,12 +1,15 @@
 ---
-title: "Prometheus scraping"
-description: "Point Maple at any Prometheus exposition endpoint. Maple scrapes it on a schedule, converts the samples to OpenTelemetry metrics, and records the health of every scrape."
+title: "Prometheus scraping and remote write"
+description: "Ingest Prometheus metrics into Maple by scraping /metrics endpoints on a schedule or pushing via Prometheus remote_write over OTLP."
 group: "Integrations"
 order: 1
 icon: "prometheus"
+navLabel: "Prometheus"
 ---
 
-Maple can scrape any endpoint that serves the Prometheus or OpenMetrics text format. You add the endpoint as a scrape target. Maple polls it at the interval you choose, converts the samples to OpenTelemetry metrics, and ingests them like your own OTLP traffic. Scraped metrics appear in the [metrics explorer](/docs/explore/metrics), dashboards and alert rules, and each target keeps a history of its scrapes.
+Maple can scrape any endpoint that serves the Prometheus or OpenMetrics text format, or accept pushed metrics over [Prometheus `remote_write`](#remote-write). Scraped and pushed samples are converted to OpenTelemetry metrics and appear in the [metrics explorer](/docs/explore/metrics), dashboards, and alert rules, and each scrape target keeps a history of its scrapes.
+
+> Looking to query metrics *out* of Maple with PromQL or Grafana? See [Prometheus API and Grafana](/docs/reference/prometheus).
 
 ## Prerequisites
 

@@ -1,6 +1,6 @@
 ---
 title: "Effect SDK in the browser"
-description: "Set up the Effect SDK in browser environments with explicit configuration and auto-captured browser metadata."
+description: "Set up the Maple Effect SDK in browsers for OpenTelemetry tracing, rrweb session replay, Web Vitals, and privacy-first consent controls."
 group: "Instrumentation"
 order: 3
 navLabel: "Browser"
@@ -18,7 +18,7 @@ import { Effect } from "effect"
 const TracerLive = Maple.layer({
 	serviceName: "my-frontend",
 	ingestKey: "maple_pk_...",
-	region: "eu", // omit for the US region
+	// region: "eu", // uncomment for EU organizations
 })
 
 const program = Effect.log("Hello!").pipe(Effect.withSpan("hello"))
@@ -69,20 +69,13 @@ How it behaves:
 
 - **Sampling still yields sessions.** When replay is disabled or a session isn't sampled, the SDK still posts session metadata rows. The session shows up on the Replays page with its linked traces, without a recording. Set `emitSessionMeta: false` to turn that off too.
 - **Tab lifecycle.** Recording suspends when the tab is hidden (flushing the tail with `keepalive`) and resumes when it becomes visible again. Sessions survive reloads within a tab and rotate after 30 minutes of inactivity (24-hour hard cap).
-- **Identify users** at any point. The SDK attaches the id when it posts the session's next metadata row, and stamps it as `user.id` on future spans. Pass `null` or `undefined` after sign-out to make future telemetry anonymous again:
+- **Identify and clear users** at any point. Pass a user ID string or an identity object (`{ id, email, username, groupId, groupName, traits }`); the SDK attaches it to the session's next metadata row and stamps `user.id` on future spans. Call `clearIdentity()` (or `identify(null)`) on sign-out so future telemetry returns to anonymous while the session continues:
 
 ```typescript
-import { identify } from "@maple-dev/effect-sdk/client"
+import { clearIdentity, identify } from "@maple-dev/effect-sdk/client"
 
-identify(user.id)
-identify(null)
-```
-
-- **Clear the identity** on logout with `clearIdentity()` (the explicit inverse of `identify()`). Metadata rows and spans go back to anonymous while the session continues:
-
-```typescript
-import { clearIdentity } from "@maple-dev/effect-sdk/client"
-
+identify({ id: user.id, email: user.email })
+// on sign-out:
 clearIdentity()
 ```
 
@@ -117,7 +110,7 @@ With `requireConsent`, `Maple.layer` does not export metrics, because it cannot 
 
 ## MapleFlush.make
 
-`MapleFlush.make` is the buffered browser preset. It keeps spans, logs and metrics in memory and sends them on a timer, on demand with `flush()`, and before the tab goes away. It returns the layer together with the controls:
+Use `MapleFlush.make` in most browser SPAs when you want Web Vitals, global error capture, unload flushing, or consent-gated metrics; use `Maple.layer` when you only need a minimal Effect Layer. `MapleFlush.make` buffers spans, logs, and metrics in memory and sends them on a timer, on demand with `flush()`, and before the tab goes away. It returns the layer together with the controls:
 
 ```typescript
 import { MapleFlush } from "@maple-dev/effect-sdk/client"

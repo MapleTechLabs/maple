@@ -1,6 +1,6 @@
 ---
-title: "Agent Sessions"
-description: "Agent Sessions groups the OpenTelemetry traces of one AI agent conversation into a single view of its turns, model calls, tool calls, tokens, cost and failures."
+title: "AI agent sessions"
+description: "Group OpenTelemetry traces of an AI agent conversation into one view of turns, model calls, tool calls, tokens, cost, and tool failures."
 group: "Agent Sessions"
 order: 1
 navLabel: "Overview"
@@ -92,3 +92,9 @@ The [MCP server](/docs/reference/mcp) exposes the same data:
 - **Nothing appears at all.** Check **Explore → Traces** for the service first. If the service has no traces, the exporter isn't reaching Maple. A common cause is a short-lived script that exits before flushing. If the service has traces but no session, the framework's tracing isn't on.
 
 A framework shown as **Unidentified** still gets sessions, transcripts and tools. If your framework has no guide, [the OpenTelemetry GenAI guide](/docs/agent-tracing/opentelemetry) works for any agent. A sample trace sent to [support@maple.dev](mailto:support@maple.dev) or [Discord](https://discord.gg/BnXjKuwJqP) helps us add a guide.
+
+## Next steps
+
+- [Trace AI agents](/docs/agent-tracing): setup guides for 25+ AI frameworks, provider SDKs, and gateways.
+- [Monitor MCP servers](/docs/mcp-servers/overview): inspect tool calls on your own MCP servers.
+- [Redaction and privacy](/docs/ingestion/redaction): redact sensitive content in captured transcripts.

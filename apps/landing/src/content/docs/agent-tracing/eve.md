@@ -7,7 +7,7 @@ navLabel: "eve"
 icon: "vercel"
 ---
 
-Send your eve agent's traces to Maple and see each conversation as an Agent Session, with its messages, model calls, tool calls, subagents and token usage. The setup is one package and two files.
+Setup takes one package and two files: an exporter integration and a service resource file. Maple turns each conversation into an [Agent Session](/docs/agent-sessions/overview) with its messages, model calls, tool calls, sub-agents, and token usage.
 
 To see message text from a deployed agent, you also [mark its conversations public](#show-message-text-in-production).
 
@@ -15,13 +15,13 @@ You need `eve` 0.62 or newer and Node.js 24 or newer. On eve 0.61 or older, [upg
 
 ## Quick setup with a coding agent
 
-Copy this prompt into a coding agent that can run shell commands, such as Claude Code, Codex or Cursor. It loads the [maple-agent-tracing-eve](https://github.com/MapleTechLabs/maple/tree/main/skills/maple-agent-tracing-eve) skill and follows it.
+Copy this prompt into a coding agent that can run shell commands, such as Claude Code, Codex, or Cursor. It installs the [maple-agent-tracing-eve](https://github.com/MapleTechLabs/maple/tree/main/skills/maple-agent-tracing-eve) skill and follows it.
 
 ```text
 Set up Maple agent tracing for eve in this project.
 
-Load the skill, then follow it:
-npx skills use MapleTechLabs/maple/skills --skill maple-agent-tracing-eve
+Install the skill, then follow it:
+npx skills add MapleTechLabs/maple/skills --skill maple-agent-tracing-eve -y
 
 My Maple ingest key is maple_pk_... and my organization is in the US region.
 ```
@@ -160,3 +160,4 @@ Then:
 
 - [Agent Sessions overview](/docs/agent-sessions/overview)
 - [eve: OpenTelemetry](https://eve.dev/docs/observability/otel)
+- [All agent tracing guides](/docs/agent-tracing): compare supported frameworks, provider SDKs, and gateways.

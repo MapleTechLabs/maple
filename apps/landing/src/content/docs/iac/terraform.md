@@ -1,6 +1,6 @@
 ---
-title: "Terraform"
-description: "Declare Maple dashboards, alert rules, notification destinations, uptime monitors, status pages, scrape targets and API keys in Terraform, next to the infrastructure they watch."
+title: "Maple Terraform provider (IaC)"
+description: "Manage Maple dashboards, alert rules, destinations, uptime monitors, status pages, scrape targets, and API keys as code with Terraform."
 group: "Infrastructure as Code"
 order: 3
 icon: "terraform"
@@ -155,3 +155,9 @@ Reading ingest keys needs a key created by an org admin.
 ## Removing things
 
 `terraform destroy`, or deleting a resource from the configuration, deletes the dashboard, rule, destination, monitor, status page or scrape target in Maple and revokes an API key. Removing an optional attribute from the configuration clears it in Maple, except for the attributes marked **default** in the [resource reference](/docs/iac/terraform-resources), which keep their last value. A few status page attributes are the exception: they reset to a fixed default instead.
+
+## Next steps
+
+- [Maple Terraform provider resources](/docs/iac/terraform-resources): full argument and attribute reference.
+- [Maple Pulumi provider](/docs/iac/pulumi): manage the same resources in TypeScript or Go.
+- [Alert rules](/docs/alerting/alert-rules): configure signals, thresholds, and notification routing.

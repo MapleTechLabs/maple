@@ -1,11 +1,11 @@
 ---
 title: "Product events"
-description: "Track the steps that matter, like signup, checkout and plan started, from the browser, a span you already emit, or any backend, and build funnels, drop-off and path analysis on them."
+description: "Track product events from the browser, OpenTelemetry spans, or HTTP API, and analyze conversion funnels, drop-off, and user paths in Maple."
 group: "Product Events"
 order: 1
 ---
 
-A product event is a named thing a person did: `signup_completed`, `checkout_completed`, `plan_started`. Maple stores every one in a single `product_events` table, keyed to a person by `user_id`, `group_id` and `visitor_id`, and keeps it for 365 days. Funnels, drop-off and paths in the dashboard query builder run on that table, and **Web analytics** filters and breaks down browser events.
+A product event records a user action or milestone: `signup_completed`, `checkout_completed`, `plan_started`. Maple stores every one in a single `product_events` table, keyed to a person by `user_id`, `group_id`, and `visitor_id`, and keeps it for 365 days. **Product analytics → Funnels**, dashboard funnel/path widgets, and **Web analytics** all query that table.
 
 Product events do not require session replay or the browser SDK. Any service that emits OpenTelemetry spans, or can make an HTTP request, can send them.
 
@@ -49,7 +49,7 @@ curl -X POST https://ingest.maple.dev/v1/events \
   --data-binary $'{"name":"plan_started","user_id":"user_123","attributes":{"plan":"startup"}}\n'
 ```
 
-See the [Product events API](/docs/product-events/api) for the full field list, and the [Effect server SDK](/docs/sdks/effect-server#server-side-track) for a batching client.
+Use your private key (`maple_sk_…`) on servers, your public key (`maple_pk_…`) in mobile apps, or a source token (`maple_src_…`) with `events` enabled—all three are accepted. See the [Product events API](/docs/product-events/api) for the full field list, and the [Effect server SDK](/docs/sdks/effect-server#server-side-track) for a batching client.
 
 ## Identity
 
@@ -71,7 +71,7 @@ Send one event, then check within a minute:
 
 - **Browser `track()`**: open **Web analytics**. The event is listed on the **Events** card, and in the **Event** section of the sidebar.
 - **Span annotation**: open the trace that produced it. The trace page lists it under **Product events**.
-- **Any source**: open a dashboard, add a chart, and pick **Product events** as the data source. The event name is available to count and filter.
+- **Any source**: open **Product analytics → Funnels** or add a dashboard chart with **Product events** as its data source. The event name is available to count, filter, and use as a funnel step.
 
 For `POST /v1/events`, a `200` response with `{"accepted": 1}` means the row was queued. `{"accepted": 0}` means the row was dropped, usually for a bad `name`, `source` or `timestamp`.
 

@@ -1,8 +1,9 @@
 ---
-title: "Source maps"
-description: "Upload your JavaScript source maps so browser error stacks show your original files, functions and code, and so one bug stays one issue across deploys."
+title: "Upload JavaScript source maps for errors"
+description: "Upload JavaScript source maps via Vite plugin, CLI, or API so browser error stacks show original files and lines and stay grouped across deploys."
 group: "Errors"
-order: 2
+order: 3
+navLabel: "Source maps"
 ---
 
 <section class="docs-banner" aria-labelledby="why-source-maps">
@@ -195,6 +196,7 @@ On the first deploy with the plugin, a chunk whose hashed name did not change ge
 | `version`       |                                         | The `service.version`.                             |
 
 ```bash
+# EU organizations: use https://api.eu.maple.dev
 curl -X POST "https://api.maple.dev/v2/source_maps?minified_path=assets/index-Bx81.js&service=web&version=1.4.2" \
   -H "Authorization: Bearer $MAPLE_API_TOKEN" \
   -H "Content-Type: application/json" \
@@ -217,7 +219,7 @@ Frames count as library code when their original path is under `node_modules/`, 
 
 When an organization has source maps, a browser error that groups on its stack frames uses the mapped frames. Each in-app frame counts by its original file and function, never a line or column, so a fix elsewhere in the file does not split the issue. A frame with no recovered function name uses its file plus the text of its original source line.
 
-A stack that maps nothing groups as before. [`maple.fingerprint`](/docs/errors/overview#set-the-grouping-yourself) and your organization's grouping rules still come first.
+A stack that maps nothing groups as before. [`maple.fingerprint`](/docs/errors/grouping#set-the-grouping-yourself) and your organization's grouping rules still come first.
 
 - The first map your organization uploads re-groups its browser errors once, as they recur. Issues that deploys had split can then join one issue.
 - An error whose stack carries a debug id waits up to 1 hour from its first sighting for its map before it is grouped. Upload maps in the same pipeline step as the deploy, so they arrive before the first error.

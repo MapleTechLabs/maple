@@ -211,3 +211,4 @@ Run a conversation with two messages and a tool call, then open **Agent sessions
 
 - [Agent Sessions overview](/docs/agent-sessions/overview)
 - [AI SDK telemetry](https://ai-sdk.dev/docs/ai-sdk-core/telemetry)
+- [All agent tracing guides](/docs/agent-tracing): compare supported frameworks, provider SDKs, and gateways.

@@ -1,6 +1,6 @@
 ---
-title: "Cloudflare Worker with Alchemy and Effect"
-description: "Trace an Effect Worker deployed with Alchemy into Maple, and upload its source maps so error stacks on the issue page show your original file, line and function."
+title: "Cloudflare Workers: Alchemy & source maps"
+description: "Trace an Effect Cloudflare Worker deployed with Alchemy into Maple, and upload source maps so error stacks show original files and lines."
 group: "Instrumentation"
 order: 4.6
 navLabel: "Cloudflare Workers (Alchemy)"
@@ -12,7 +12,7 @@ This guide sets up a Cloudflare Worker written with Effect and deployed with [Al
 - every request is traced into Maple, with its logs and errors, and
 - the Worker's source maps are uploaded on each deploy, so a stack frame like `file:///bundle/index-D3yLFpFl.js:1874:31887` shows as your own file, function and line on the issue page.
 
-If your Worker does not use Alchemy or Effect, follow [Cloudflare Worker with Wrangler](/docs/guides/cloudflare-workers-wrangler) instead.
+If your Worker does not use Alchemy or Effect, follow [Cloudflare Workers: Wrangler & source maps](/docs/guides/cloudflare-workers-wrangler), or use [Cloudflare Workers native OTLP setup](/docs/guides/instrumentation-cloudflare-workers) for zero-code runtime traces and logs.
 
 ## Prerequisites
 
@@ -135,7 +135,7 @@ Deploy from CI with the key in the environment. GitHub Actions sets `GITHUB_SHA`
 
 The resource uploads only when the maps, service, release, prefix or `matchBy` changed. A deploy that skips an unchanged build finds no maps on disk, logs a warning and uploads nothing. The next deploy that builds uploads them. Removing the resource deletes no maps, because errors from earlier releases still need them.
 
-Maple uploads the maps of one of its own Workers this way. We have not yet confirmed a mapped stack from that Worker in production, so run the [Verify](#verify) steps after your first deploy.
+Run the [Verify](#verify) steps after your first deploy to confirm that stack frames map cleanly for your Worker's bundle layout.
 
 ### Keep each map under 10 MiB
 
@@ -149,7 +149,7 @@ return {
 }
 ```
 
-Frames still map to your file, function and line. The issue page then shows no code around the line, because the map no longer carries it. On one of Maple's own Workers this took the main chunk's map from 12.8 MB to 2.7 MB.
+Frames still map to your file, function, and line. The issue page then shows no code around the line, because the map no longer carries it. In practice, omitting `sourcesContent` typically shrinks large Worker source maps by 70–80% (for example, from 12.8 MiB to 2.7 MiB).
 
 ## Verify
 

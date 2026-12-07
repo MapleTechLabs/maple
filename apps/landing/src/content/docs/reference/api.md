@@ -1,6 +1,6 @@
 ---
-title: "Maple API"
-description: "The Maple REST API: base URLs, API keys and scopes, the resources it exposes, pagination, the error envelope, rate limits, and where the OpenAPI specification lives."
+title: "Maple REST API"
+description: "Maple REST API v2 reference: US and EU base URLs, API key scopes, resource families, cursor pagination, error envelope, rate limits, and OpenAPI spec."
 group: "Reference"
 order: 4
 navLabel: "REST API"
@@ -76,7 +76,8 @@ These are the families offered when you create a restricted key under **Settings
 | `sources`               | Connected sources and their source tokens: create, update, pause, resume, roll, usage                                                                            |
 | `investigations`        | AI investigations: list, start, get and restart                                                                                                                  |
 | `anomalies`             | Detected anomaly incidents, their time series, and anomaly detection settings                                                                                    |
-| `query`                 | Structured telemetry queries. No endpoint or MCP tool checks this scope today, so granting it alone opens nothing                                                |
+| `retention`             | Read and update organization-wide and per-source data retention periods (`/v2/retention`, `/v2/retention/sources/{id}`)                                          |
+| `query`                 | Reserved for structured telemetry queries (no endpoint or MCP tool checks this scope yet)                                                                        |
 
 A few endpoints sit under a first path segment that is not in this list: `/v2/environments` (deployment environments seen in your data), `/v2/users` (the end users your apps identified) and `/v2/mcp_connections` (MCP clients connected over OAuth). A restricted key reaches them only if an Admin created it through the API with that segment as a scope, such as `users:read`. Full-access keys reach them as usual.
 
@@ -117,14 +118,14 @@ Every failure, including an unknown route, returns a JSON envelope with the same
 }
 ```
 
-| Field              | Meaning                                                                                                                                                                                                                         |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `_tag`             | The exact failure. Branch on this. The OpenAPI spec lists the tags each operation can return                                                                                                                                    |
+| Field              | Meaning                                                                                                                                                                                                                                     |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `_tag`             | The exact failure. Branch on this. The OpenAPI spec lists the tags each operation can return                                                                                                                                                |
 | `type`             | The status family: `invalid_request_error` (400, 413 or 422), `authentication_error` (401), `payment_error` (402), `permission_error` (403), `not_found_error` (404), `conflict_error` (409), `rate_limit_error` (429) or `api_error` (5xx) |
-| `code`             | A short category for display                                                                                                                                                                                                    |
-| `title`, `message` | Human-readable text, safe to show to users                                                                                                                                                                                      |
-| `retryable`        | `true` when the same request can succeed later. The response then also carries `Retry-After`                                                                                                                                    |
-| `recovery`         | What the client should do: `none`, `fix_request`, `reauthenticate`, `request_access`, `reconnect`, `refresh`, `retry` or `contact_support`                                                                                      |
+| `code`             | A short category for display                                                                                                                                                                                                                |
+| `title`, `message` | Human-readable text, safe to show to users                                                                                                                                                                                                  |
+| `retryable`        | `true` when the same request can succeed later. The response then also carries `Retry-After`                                                                                                                                                |
+| `recovery`         | What the client should do: `none`, `fix_request`, `reauthenticate`, `request_access`, `reconnect`, `refresh`, `retry` or `contact_support`                                                                                                  |
 
 Stack traces and upstream error messages are never included.
 

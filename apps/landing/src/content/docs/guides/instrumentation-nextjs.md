@@ -1,6 +1,6 @@
 ---
-title: "Next.js instrumentation"
-description: "Instrument a Next.js application with @vercel/otel and send traces, logs, and metrics to Maple."
+title: "Next.js OpenTelemetry instrumentation"
+description: "Set up OpenTelemetry in Next.js (App Router and Pages Router) with @vercel/otel to send traces, logs, and metrics to Maple."
 group: "Instrumentation"
 order: 6
 navLabel: "Next.js"
@@ -46,7 +46,10 @@ import { OTLPLogExporter } from "@opentelemetry/exporter-logs-otlp-proto"
 import { OTLPMetricExporter } from "@opentelemetry/exporter-metrics-otlp-proto"
 
 // OTEL_EXPORTER_OTLP_ENDPOINT switches to Maple Local (http://127.0.0.1:4318) without a code change.
-const MAPLE_ENDPOINT = (process.env.OTEL_EXPORTER_OTLP_ENDPOINT || "https://ingest.maple.dev").replace(/\/$/, "") // EU: https://ingest.eu.maple.dev
+const MAPLE_ENDPOINT = (process.env.OTEL_EXPORTER_OTLP_ENDPOINT || "https://ingest.maple.dev").replace(
+	/\/$/,
+	"",
+) // EU: https://ingest.eu.maple.dev
 const MAPLE_KEY = "YOUR_INGEST_KEY"
 
 const headers = { authorization: `Bearer ${MAPLE_KEY}` }
