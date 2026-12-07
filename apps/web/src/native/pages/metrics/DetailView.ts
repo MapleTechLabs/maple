@@ -167,7 +167,7 @@ const scopedKeys = (state: DetailState): ReadonlyArray<string> =>
 		onSome: (rows) => Arr.map(rows, (row) => row.attributeKey),
 	})
 
-const TEXTAREA_CLASS = "min-h-8 resize-y text-xs"
+const TEXTAREA_CLASS = "min-h-8 resize-y text-base sm:text-xs"
 
 /** The where clause with its suggestions; it commits to the URL 400 ms after the last edit. */
 const WhereClause = (h: H, state: DetailState, summary: CatalogSummary) =>

@@ -398,7 +398,29 @@ const hitSlop = {
 const SUB_16_TEXT = /^text-(?:4xs|3xs|2xs|xs|ui|sm)$/
 const SAFE_MOBILE_TEXT = /^text-(?:base|lg|[2-9]?xl)$/
 const INPUT_CALLS = new Set(["Input", "Textarea", "ComboboxChipsInput", "FieldInput", "SearchInput"])
-const INPUT_CONST_NAME = /(?:INPUT|TEXTAREA|InputStyles|TextareaStyles)$/
+const INPUT_CONTROL_CALLS = new Set([
+	...INPUT_CALLS,
+	"WhereEditor",
+	"WhereEditorFrame",
+	"WhereField",
+	"WhereFieldNoDeps",
+	"WhereFieldWithoutLookups",
+])
+const INPUT_CLASS_PROPS = new Set(["textareaClassName", "inputClassName"])
+const INPUT_CONST_NAME = /(?:INPUT|TEXTAREA)(?:_CLASS|_STYLES)?$|InputStyles$|TextareaStyles$/
+
+const toTokens = (nodes, resolve) =>
+	nodes
+		.flatMap(resolve)
+		.flatMap((chunk) => chunk.split(/\s+/))
+		.filter(Boolean)
+
+const findObjectProp = (objectExpr, name) =>
+	objectExpr?.type === "ObjectExpression"
+		? objectExpr.properties.find(
+				(p) => p.type === "Property" && p.key.type === "Identifier" && p.key.name === name,
+			)
+		: undefined
 
 const checkInputFontTokens = (context, node, tokens) => {
 	const parsed = tokens.map(splitToken)
@@ -430,30 +452,67 @@ const inputFontSize = {
 		},
 	},
 	create(context) {
+		const localStrings = new Map()
+		const resolveChunks = (node) => {
+			if (!node) return []
+			if (node.type === "Identifier") {
+				const value = localStrings.get(node.name)
+				return value === undefined ? [] : [value]
+			}
+			return classChunks(node)
+		}
 		return {
 			...elementSites(context, (site) => {
 				if (site.element !== "input" && site.element !== "textarea") return
 				checkInputFontTokens(context, site.node, site.chunkTokens())
 			}),
 			CallExpression(node) {
-				if (node.callee.type !== "Identifier" || !INPUT_CALLS.has(node.callee.name)) return
+				if (node.callee.type !== "Identifier") return
+				const isInputCall = INPUT_CALLS.has(node.callee.name)
+				const isControlCall = INPUT_CONTROL_CALLS.has(node.callee.name)
+				if (!isInputCall && !isControlCall) return
 				const options = node.arguments[1]
 				if (options?.type !== "ObjectExpression") return
-				const classProp = options.properties.find(
-					(p) => p.type === "Property" && p.key.type === "Identifier" && p.key.name === "className",
-				)
-				const tokens = [classProp?.value, ...classArguments(chainAfter(node).calls)]
-					.flatMap(classChunks)
-					.flatMap((chunk) => chunk.split(/\s+/))
-					.filter(Boolean)
-				checkInputFontTokens(context, node, tokens)
+				const propsObj = findObjectProp(options, "props")?.value
+				// Check wrapper (`className`), direct control (`controlClassName`), and chained classes
+				// separately so a safe font on one target cannot mask an undersized font on another.
+				if (isInputCall) {
+					const classProp = findObjectProp(options, "className")
+					if (classProp !== undefined) {
+						checkInputFontTokens(
+							context,
+							classProp.value,
+							toTokens([classProp.value], resolveChunks),
+						)
+					}
+					const chained = classArguments(chainAfter(node).calls)
+					if (chained.length > 0) {
+						checkInputFontTokens(context, node, toTokens(chained, resolveChunks))
+					}
+				}
+				const controlProp =
+					findObjectProp(options, "controlClassName") ??
+					findObjectProp(propsObj, "controlClassName")
+				if (controlProp !== undefined) {
+					checkInputFontTokens(
+						context,
+						controlProp.value,
+						toTokens([controlProp.value], resolveChunks),
+					)
+				}
+			},
+			Property(node) {
+				if (node.key.type !== "Identifier" || !INPUT_CLASS_PROPS.has(node.key.name)) return
+				if (node.value.type === "Identifier" && INPUT_CONST_NAME.test(node.value.name)) return
+				checkInputFontTokens(context, node.value, toTokens([node.value], resolveChunks))
 			},
 			VariableDeclarator(node) {
-				if (node.id.type !== "Identifier" || !INPUT_CONST_NAME.test(node.id.name)) return
-				const tokens = classChunks(node.init)
-					.flatMap((chunk) => chunk.split(/\s+/))
-					.filter(Boolean)
-				checkInputFontTokens(context, node.init ?? node, tokens)
+				if (node.id.type !== "Identifier") return
+				if (node.init?.type === "Literal" && typeof node.init.value === "string") {
+					localStrings.set(node.id.name, node.init.value)
+				}
+				if (!INPUT_CONST_NAME.test(node.id.name)) return
+				checkInputFontTokens(context, node.init ?? node, toTokens([node.init], classChunks))
 			},
 		}
 	},

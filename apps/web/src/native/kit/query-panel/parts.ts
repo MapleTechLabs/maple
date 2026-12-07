@@ -49,7 +49,7 @@ const WHERE_PLACEHOLDER = {
 	product_events: 'event.name = "signup_completed" AND country = "DE"',
 }
 
-const WHERE_TEXTAREA_CLASS = "min-h-[32px] resize-y text-xs"
+const WHERE_TEXTAREA_CLASS = "min-h-[32px] resize-y text-base sm:text-xs"
 
 /** The reads an active key's values need: the picked metric's, or the window's spans and resources. */
 const lookupsOf = (

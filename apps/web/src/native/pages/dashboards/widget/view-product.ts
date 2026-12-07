@@ -145,7 +145,7 @@ export const populationFilter = (
 					placeholder: 'country = "DE" AND utm.source = "twitter"',
 					rows: 1,
 					className: "flex-1",
-					textareaClassName: "min-h-[32px] resize-y text-xs",
+					textareaClassName: "min-h-[32px] resize-y text-base sm:text-xs",
 					dataSource: "traces",
 					scope: "product_events",
 					values: { productEventFacets: facetsOf(v) },

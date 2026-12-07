@@ -163,15 +163,22 @@ describe("hit-slop", () => {
 describe("input-font-size", () => {
 	test("flags inputs with mobile font size below 16px", () => {
 		const reports = effect(
-			`h.input.class("font-mono text-sm")\nInput(h, { id: "q", className: "text-xs" })\nconst SEARCH_INPUT = "text-2xs"`,
+			`h.input.class("font-mono text-sm")\nInput(h, { id: "q", className: "text-xs" })\nTextarea(h, { id: "c", className: "text-base", controlClassName: "font-mono text-xs" })\nWhereFieldNoDeps(h, { props: { textareaClassName: "min-h-8 text-xs" } })\nconst TEXTAREA_CLASS = "min-h-8 text-xs"\nconst SEARCH_INPUT = "text-2xs"`,
 		)
-		expect(rules(reports)).toEqual(["input-font-size", "input-font-size", "input-font-size"])
+		expect(rules(reports)).toEqual([
+			"input-font-size",
+			"input-font-size",
+			"input-font-size",
+			"input-font-size",
+			"input-font-size",
+			"input-font-size",
+		])
 	})
 
 	test("allows inputs that keep text-base on mobile and shrink at sm:", () => {
 		expect(
 			effect(
-				`h.input.class("font-mono text-base sm:text-sm")\nInput(h, { id: "q", className: "text-base sm:text-xs" })`,
+				`h.input.class("font-mono text-base sm:text-sm")\nInput(h, { id: "q", className: "text-base sm:text-xs", controlClassName: "font-mono text-base sm:text-xs" })\nWhereFieldNoDeps(h, { props: { textareaClassName: "min-h-8 text-base sm:text-xs" } })`,
 			),
 		).toEqual([])
 	})
