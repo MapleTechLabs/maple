@@ -15,7 +15,11 @@ const lint = (source: string): ReadonlyArray<string> => {
 		config,
 		JSON.stringify({
 			jsPlugins: [join(ROOT, "scripts/oxlint-plugins/maple.mjs")],
-			rules: { "maple/ui-copy": "error", "maple/failure-not-empty": "error" },
+			rules: {
+				"maple/empty-copy": "error",
+				"maple/failure-not-empty": "error",
+				"maple/ui-copy": "error",
+			},
 		}),
 	)
 	writeFileSync(join(dir, "view.ts"), source)
@@ -28,10 +32,16 @@ const lint = (source: string): ReadonlyArray<string> => {
 }
 
 describe("ui-copy: Retry in a label", () => {
-	test("a button labelled with Retry and a noun is flagged", () => {
-		const reports = lint(`button(h, {}, ["Retry sync"])\n`)
-		expect(reports).toHaveLength(1)
-		expect(reports[0]).toContain("ui-copy")
+	test("a button or link labelled with Retry and a noun is flagged", () => {
+		const reports = lint(
+			[
+				`button(h, {}, ["Retry sync"])`,
+				`Button(h, {}, ["Retry sync"])`,
+				`TextLink(h, { href: "/retry" }).children("Retry sync")`,
+			].join("\n") + "\n",
+		)
+		expect(reports).toHaveLength(3)
+		for (const report of reports) expect(report).toContain("ui-copy")
 	})
 
 	test("a Retry label passed as an option is flagged", () => {
@@ -50,9 +60,25 @@ describe("ui-copy: Retry in a label", () => {
 
 describe("failure-not-empty", () => {
 	test("a Couldn't line drawn with emptyMessage is flagged", () => {
-		const reports = lint(`emptyMessage(h, {}, ["Couldn't load issues"])\n`)
-		expect(reports).toHaveLength(1)
-		expect(reports[0]).toContain("failure-not-empty")
+		const reports = lint(
+			[
+				`emptyMessage(h, {}, ["Couldn't load issues"])`,
+				`EmptyMessage(h).children("Couldn't load issues")`,
+			].join("\n") + "\n",
+		)
+		expect(reports).toHaveLength(2)
+		for (const report of reports) expect(report).toContain("failure-not-empty")
+	})
+
+	test("a one-line builder empty message with a trailing period is flagged", () => {
+		const reports = lint(
+			[
+				`EmptyMessage(h).children("No issues in this window.")`,
+				`EmptyTitle(h).children("No alerts yet.")`,
+			].join("\n") + "\n",
+		)
+		expect(reports).toHaveLength(2)
+		for (const report of reports) expect(report).toContain("empty-copy")
 	})
 
 	test("an empty message and an error state with the same words pass", () => {
