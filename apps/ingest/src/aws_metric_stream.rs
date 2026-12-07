@@ -79,6 +79,17 @@ pub enum RecordError {
 /// point expands to five metrics, so a direct sender cannot use the byte cap to amplify memory.
 pub const MAX_POINTS_PER_DELIVERY: usize = 20_000;
 
+/// Maximum distinct `(incoming_resource, cloud_platform, service_name)` resource
+/// groups built for a single Firehose delivery. Bounds fan-out when a delivery
+/// carries thousands of distinct service dimensions.
+pub const MAX_RESOURCE_GROUPS_PER_DELIVERY: usize = 512;
+
+/// Maximum cumulative bytes of incoming resource attributes cloned across
+/// distinct resource groups in a single Firehose delivery. Prevents a single
+/// delivery with large incoming resource attributes and many distinct service
+/// dimensions from amplifying heap usage unboundedly.
+pub const MAX_RESOURCE_ATTR_BYTES_PER_DELIVERY: usize = 4 * 1024 * 1024;
+
 /// Metrics plus their data points: what a request costs once expanded.
 fn point_count(request: &ExportMetricsServiceRequest) -> usize {
     request
@@ -394,39 +405,31 @@ impl CloudWatchMetric {
         attributes.push(attribute("aws.metric_name", &self.metric_name));
         attributes
     }
+}
 
-    /// The stream's own resource attributes (`cloud.*`, `aws.exporter.arn`)
-    /// with Maple's stamped over them, sorted by key.
-    fn resource_attributes(
-        &self,
-        incoming: &[KeyValue],
-        connection: &Connection<'_>,
-    ) -> Vec<KeyValue> {
-        let mut attributes: Vec<KeyValue> = incoming
-            .iter()
-            .filter(|attribute| {
-                !attribute.key.starts_with("maple_")
-                    && !matches!(
-                        attribute.key.as_str(),
-                        "org_id" | "service.name" | "cloud.platform"
-                    )
-            })
-            .cloned()
-            .collect();
-        attributes.push(attribute("service.name", &self.service_name()));
-        if let Some(platform) = self.cloud_platform() {
-            attributes.push(attribute("cloud.platform", platform));
-        }
-        attributes.push(attribute("maple_org_id", connection.org_id));
-        attributes.push(attribute("maple_ingest_source", INGEST_SOURCE));
-        attributes.push(attribute("maple_ingest_key_type", "connector"));
-        attributes.push(attribute("maple_aws_connection_id", connection.id));
-        if let Some(source_id) = connection.source_id {
-            attributes.push(attribute("maple_source_id", source_id));
-        }
-        attributes.sort_by(|a, b| a.key.cmp(&b.key));
-        attributes
+/// The stream's filtered resource attributes (`cloud.*`, `aws.exporter.arn`)
+/// with Maple's stamped over them, sorted by key.
+fn build_resource_attributes(
+    filtered_incoming: &[KeyValue],
+    service_name: &str,
+    cloud_platform: Option<&str>,
+    connection: &Connection<'_>,
+) -> Vec<KeyValue> {
+    let mut attributes = Vec::with_capacity(filtered_incoming.len() + 7);
+    attributes.extend_from_slice(filtered_incoming);
+    attributes.push(attribute("service.name", service_name));
+    if let Some(platform) = cloud_platform {
+        attributes.push(attribute("cloud.platform", platform));
     }
+    attributes.push(attribute("maple_org_id", connection.org_id));
+    attributes.push(attribute("maple_ingest_source", INGEST_SOURCE));
+    attributes.push(attribute("maple_ingest_key_type", "connector"));
+    attributes.push(attribute("maple_aws_connection_id", connection.id));
+    if let Some(source_id) = connection.source_id {
+        attributes.push(attribute("maple_source_id", source_id));
+    }
+    attributes.sort_by(|a, b| a.key.cmp(&b.key));
+    attributes
 }
 
 /// The metrics Maple stores for a delivery's summary points: per point a
@@ -446,6 +449,7 @@ pub fn build_metrics_request(
             .resource
             .as_ref()
             .map_or(&[][..], |resource| resource.attributes.as_slice());
+        let mut incoming_idx = None;
         for metric in resource_metrics
             .scope_metrics
             .iter()
@@ -454,19 +458,37 @@ pub fn build_metrics_request(
             let Some(metric::Data::Summary(summary)) = &metric.data else {
                 continue;
             };
+            let idx = *incoming_idx.get_or_insert_with(|| builder.register_incoming(incoming));
             for point in &summary.data_points {
-                builder.add_point(incoming, metric, point, connection);
+                builder.add_point(idx, metric, point, connection);
             }
         }
     }
     builder.finish()
 }
 
+struct IncomingResource {
+    attributes: Vec<KeyValue>,
+    encoded_bytes: usize,
+}
+
+#[derive(Hash, PartialEq, Eq)]
+struct ResourceGroupKey {
+    incoming_idx: usize,
+    cloud_platform: Option<&'static str>,
+    service_name: String,
+}
+
 #[derive(Default)]
 struct RequestBuilder {
+    incoming_resources: Vec<IncomingResource>,
+    /// Canonical encoded filtered incoming attributes to `incoming_resources` index.
+    by_incoming: HashMap<Vec<u8>, usize>,
     resources: Vec<ResourceGroup>,
-    /// The encoded resource attributes of each group, to its index.
-    by_resource: HashMap<Vec<u8>, usize>,
+    /// `(incoming_idx, cloud_platform, service_name)` to `resources` index.
+    by_resource: HashMap<ResourceGroupKey, usize>,
+    cloned_resource_attr_bytes: usize,
+    dropped_points: usize,
 }
 
 struct ResourceGroup {
@@ -482,9 +504,38 @@ enum Kind {
 }
 
 impl RequestBuilder {
+    fn register_incoming(&mut self, incoming: &[KeyValue]) -> usize {
+        let mut filtered: Vec<KeyValue> = incoming
+            .iter()
+            .filter(|attribute| {
+                !attribute.key.starts_with("maple_")
+                    && !matches!(
+                        attribute.key.as_str(),
+                        "org_id" | "service.name" | "cloud.platform"
+                    )
+            })
+            .cloned()
+            .collect();
+        filtered.sort_by(|a, b| a.key.cmp(&b.key));
+        let resource = Resource {
+            attributes: filtered,
+            ..Default::default()
+        };
+        let encoded = resource.encode_to_vec();
+        let encoded_bytes = encoded.len();
+        *self.by_incoming.entry(encoded).or_insert_with(|| {
+            let idx = self.incoming_resources.len();
+            self.incoming_resources.push(IncomingResource {
+                attributes: resource.attributes,
+                encoded_bytes,
+            });
+            idx
+        })
+    }
+
     fn add_point(
         &mut self,
-        incoming: &[KeyValue],
+        incoming_idx: usize,
         metric: &Metric,
         point: &SummaryDataPoint,
         connection: &Connection<'_>,
@@ -492,7 +543,12 @@ impl RequestBuilder {
         let Some(cloudwatch) = CloudWatchMetric::of(metric, point) else {
             return;
         };
-        let group = self.group(cloudwatch.resource_attributes(incoming, connection));
+        let service_name = cloudwatch.service_name();
+        let cloud_platform = cloudwatch.cloud_platform();
+        let Some(group) = self.group(incoming_idx, cloud_platform, service_name, connection) else {
+            self.dropped_points += 1;
+            return;
+        };
         let base = metric_base_name(&cloudwatch.namespace, &cloudwatch.metric_name);
         let attributes = cloudwatch.point_attributes();
         let number = |value: number_data_point::Value| NumberDataPoint {
@@ -536,24 +592,59 @@ impl RequestBuilder {
         );
     }
 
-    fn group(&mut self, attributes: Vec<KeyValue>) -> &mut ResourceGroup {
-        let key = Resource {
-            attributes: attributes.clone(),
-            ..Default::default()
-        }
-        .encode_to_vec();
-        let index = *self.by_resource.entry(key).or_insert_with(|| {
+    fn group(
+        &mut self,
+        incoming_idx: usize,
+        cloud_platform: Option<&'static str>,
+        service_name: String,
+        connection: &Connection<'_>,
+    ) -> Option<&mut ResourceGroup> {
+        let key = ResourceGroupKey {
+            incoming_idx,
+            cloud_platform,
+            service_name,
+        };
+        let index = if let Some(&index) = self.by_resource.get(&key) {
+            index
+        } else {
+            let incoming = &self.incoming_resources[incoming_idx];
+            let next_bytes = self
+                .cloned_resource_attr_bytes
+                .saturating_add(incoming.encoded_bytes);
+            if self.resources.len() >= MAX_RESOURCE_GROUPS_PER_DELIVERY
+                || (!self.resources.is_empty()
+                    && next_bytes > MAX_RESOURCE_ATTR_BYTES_PER_DELIVERY)
+            {
+                return None;
+            }
+            self.cloned_resource_attr_bytes = next_bytes;
+            let attributes = build_resource_attributes(
+                &incoming.attributes,
+                &key.service_name,
+                cloud_platform,
+                connection,
+            );
+            let index = self.resources.len();
             self.resources.push(ResourceGroup {
                 attributes,
                 metrics: Vec::new(),
                 by_name: HashMap::new(),
             });
-            self.resources.len() - 1
-        });
-        &mut self.resources[index]
+            self.by_resource.insert(key, index);
+            index
+        };
+        Some(&mut self.resources[index])
     }
 
     fn finish(self) -> ExportMetricsServiceRequest {
+        if self.dropped_points > 0 {
+            tracing::warn!(
+                dropped_points = self.dropped_points,
+                resource_groups = self.resources.len(),
+                cloned_resource_attr_bytes = self.cloned_resource_attr_bytes,
+                "AWS metric stream delivery exceeded resource group cap; dropped excess points"
+            );
+        }
         ExportMetricsServiceRequest {
             resource_metrics: self
                 .resources
@@ -1398,5 +1489,112 @@ mod tests {
         assert!(reqs.is_empty());
         assert_eq!(cost, 0);
         assert_eq!(idle.held_bytes(), 0);
+    }
+
+    #[test]
+    fn build_metrics_request_caps_distinct_resource_groups_while_accepting_existing_ones() {
+        let mut points: Vec<SummaryDataPoint> = (0..MAX_RESOURCE_GROUPS_PER_DELIVERY + 32)
+            .map(|i| {
+                let svc = format!("svc-{i}");
+                point(&[("ServiceName", &svc)], 1, 1.0, 1.0, 1.0)
+            })
+            .collect();
+        // A subsequent point for an already-created group must still be kept.
+        points.push(point(&[("ServiceName", "svc-0")], 1, 2.0, 2.0, 2.0));
+
+        let request = stream_request(vec![(
+            "amazonaws.com/AWS/ECS/CPUUtilization",
+            "Percent",
+            points,
+        )]);
+        let built = build_metrics_request(&[request], &CONNECTION);
+        assert_eq!(built.resource_metrics.len(), MAX_RESOURCE_GROUPS_PER_DELIVERY);
+        let svc_0 = &built.resource_metrics[0];
+        assert_eq!(string_attr(resource_attrs(svc_0), "service.name"), Some("svc-0"));
+        let Some(metric::Data::Gauge(gauge)) = &find(svc_0, "aws.ecs.cpu_utilization").data else {
+            panic!("expected gauge");
+        };
+        assert_eq!(gauge.data_points.len(), 2);
+    }
+
+    #[test]
+    fn build_metrics_request_caps_cloned_resource_attribute_bytes() {
+        // One incoming resource with ~1 MiB of attributes and 32 distinct services:
+        // cloning per distinct group must stop at MAX_RESOURCE_ATTR_BYTES_PER_DELIVERY.
+        let big_value = "v".repeat(256 * 1024);
+        let incoming_attrs = vec![
+            kv("cloud.provider", "aws"),
+            kv("big.0", &big_value),
+            kv("big.1", &big_value),
+            kv("big.2", &big_value),
+            kv("big.3", &big_value),
+        ];
+        let points: Vec<SummaryDataPoint> = (0..32)
+            .map(|i| {
+                let svc = format!("svc-{i}");
+                point(&[("ServiceName", &svc)], 1, 1.0, 1.0, 1.0)
+            })
+            .collect();
+        let request = ExportMetricsServiceRequest {
+            resource_metrics: vec![ResourceMetrics {
+                resource: Some(Resource {
+                    attributes: incoming_attrs.clone(),
+                    ..Default::default()
+                }),
+                scope_metrics: vec![ScopeMetrics {
+                    scope: None,
+                    metrics: vec![Metric {
+                        name: "amazonaws.com/AWS/ECS/CPUUtilization".to_owned(),
+                        unit: "Percent".to_owned(),
+                        data: Some(metric::Data::Summary(Summary {
+                            data_points: points,
+                        })),
+                        ..Default::default()
+                    }],
+                    schema_url: String::new(),
+                }],
+                schema_url: String::new(),
+            }],
+        };
+        let built = build_metrics_request(&[request], &CONNECTION);
+        assert!(
+            !built.resource_metrics.is_empty() && built.resource_metrics.len() <= 4,
+            "expected cloned resource attribute bytes cap to bound groups to <= 4, got {}",
+            built.resource_metrics.len()
+        );
+
+        // Many points sharing ONE service still only clone the large incoming resource once.
+        let same_service_points: Vec<SummaryDataPoint> = (0..50)
+            .map(|_| point(&[("ServiceName", "checkout")], 1, 1.0, 1.0, 1.0))
+            .collect();
+        let same_service_request = ExportMetricsServiceRequest {
+            resource_metrics: vec![ResourceMetrics {
+                resource: Some(Resource {
+                    attributes: incoming_attrs,
+                    ..Default::default()
+                }),
+                scope_metrics: vec![ScopeMetrics {
+                    scope: None,
+                    metrics: vec![Metric {
+                        name: "amazonaws.com/AWS/ECS/CPUUtilization".to_owned(),
+                        unit: "Percent".to_owned(),
+                        data: Some(metric::Data::Summary(Summary {
+                            data_points: same_service_points,
+                        })),
+                        ..Default::default()
+                    }],
+                    schema_url: String::new(),
+                }],
+                schema_url: String::new(),
+            }],
+        };
+        let same_built = build_metrics_request(&[same_service_request], &CONNECTION);
+        assert_eq!(same_built.resource_metrics.len(), 1);
+        let Some(metric::Data::Gauge(gauge)) =
+            &find(&same_built.resource_metrics[0], "aws.ecs.cpu_utilization").data
+        else {
+            panic!("expected gauge");
+        };
+        assert_eq!(gauge.data_points.len(), 50);
     }
 }

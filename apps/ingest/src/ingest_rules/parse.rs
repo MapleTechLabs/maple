@@ -537,6 +537,7 @@ fn text_of(value: &AnyValue) -> Option<std::borrow::Cow<'_, str>> {
             Some(Cow::Borrowed(if *flag { "true" } else { "false" }))
         }
         any_value::Value::DoubleValue(double) => Some(Cow::Owned(format_double(*double))),
+        any_value::Value::BytesValue(bytes) => super::printable_utf8(bytes).map(Cow::Borrowed),
         _ => None,
     }
 }

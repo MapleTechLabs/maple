@@ -4715,7 +4715,7 @@ async fn decode_vercel_audit_drain(
         } else {
             body
         };
-        let estimate = decode_budget::json_cost(&payload, heap_budget)
+        let estimate = decode_budget::ndjson_cost(&payload, heap_budget)
             .map_err(|decode_budget::OverBudget| over_decode_budget(heap_budget))?;
         if !reservation.try_add(estimate) {
             return Err(decode_busy());
@@ -6794,6 +6794,9 @@ async fn profile_redaction_rules(
             rules_gateway::RulesUnavailable::Store => "Ingest rules could not be loaded; retry shortly",
             rules_gateway::RulesUnavailable::RegexBudget => {
                 "This organization's ingest rule regexes are too large to compile together; simplify or remove some"
+            }
+            rules_gateway::RulesUnavailable::InvalidRule => {
+                "One or more of this organization's ingest rules are invalid and cannot be applied; fix or remove them"
             }
         };
         ApiError::tagged(StatusCode::SERVICE_UNAVAILABLE, &INGEST_RULES_UNAVAILABLE, message)
@@ -9640,7 +9643,7 @@ async fn decode_otlp_body(
             Ingress::Otlp(_) => otlp_decode_cost(signal, payload_format, &payload, heap_budget),
             Ingress::VercelLogDrain
             | Ingress::VercelAiGatewayDrain
-            | Ingress::VercelEventDrain(_) => decode_budget::json_cost(&payload, heap_budget)
+            | Ingress::VercelEventDrain(_) => decode_budget::ndjson_cost(&payload, heap_budget)
                 .map_err(|decode_budget::OverBudget| over_decode_budget(heap_budget)),
             Ingress::PrometheusRemoteWrite => {
                 prometheus_remote_write::decode_cost(&payload, heap_budget)
@@ -10521,6 +10524,9 @@ async fn apply_ingest_rules(
             rules_gateway::RulesUnavailable::Store => "Ingest rules could not be loaded; retry shortly",
             rules_gateway::RulesUnavailable::RegexBudget => {
                 "This organization's ingest rule regexes are too large to compile together; simplify or remove some"
+            }
+            rules_gateway::RulesUnavailable::InvalidRule => {
+                "One or more of this organization's ingest rules are invalid and cannot be applied; fix or remove them"
             }
         };
         ApiError::tagged(StatusCode::SERVICE_UNAVAILABLE, &INGEST_RULES_UNAVAILABLE, message)

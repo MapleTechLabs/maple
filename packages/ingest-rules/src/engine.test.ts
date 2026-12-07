@@ -167,3 +167,58 @@ describe("parse number types", () => {
 		})
 	})
 })
+
+describe("printable UTF-8 bytes", () => {
+	it("matches conditions and redacts printable UTF-8 bytes while keeping binary bytes opaque", () => {
+		const rules = compileRules(
+			[
+				{
+					signals: ["logs"],
+					conditions: [{ field: "attribute", key: "payload", op: "contains", value: "dropme" }],
+					action: { _tag: "drop", keepPercent: 0 },
+				},
+				{
+					signals: ["logs"],
+					conditions: [],
+					action: {
+						_tag: "redact",
+						keys: [],
+						detectors: ["email"],
+						patterns: [],
+						scopes: ["attributes", "body"],
+						method: "mask",
+					},
+				},
+			],
+			"salt",
+		)
+
+		const dropped = applyRules(rules, {
+			signal: "logs",
+			resource: { "service.name": "api" },
+			attributes: { payload: utf8("please\tdropme\nnow") },
+		})
+		expect(dropped._tag).toBe("dropped")
+
+		const binaryNul = utf8("alice@example.org\u0000")
+		const binaryInvalid = Uint8Array.from([0xff, 0x61, 0x40, 0x62, 0x2e, 0x63, 0x6f])
+		const kept = applyRules(rules, {
+			signal: "logs",
+			resource: { "service.name": "api" },
+			attributes: {
+				prompt: utf8("email: alice@example.org"),
+				binaryNul,
+				binaryInvalid,
+			},
+			body: utf8("\ufeffcontact jane@example.com today"),
+		})
+		expect(kept._tag).toBe("kept")
+		if (kept._tag !== "kept") return
+		expect(kept.record.attributes).toEqual({
+			prompt: utf8("email: [REDACTED:email]"),
+			binaryNul,
+			binaryInvalid,
+		})
+		expect(kept.record.body).toEqual(utf8("\ufeffcontact [REDACTED:email] today"))
+	})
+})

@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use dashmap::DashMap;
 use maple_ingest::ingest_rules::{
-    CompiledRules, IngestRuleSpec, RegexBudgetExceeded, RuleCounters, RuleStats, ORG_REGEX_BYTES,
+    CompileError, CompiledRules, IngestRuleSpec, RuleCounters, RuleStats, ORG_REGEX_BYTES,
     REQUEST_SCAN_BYTES, REQUEST_SCAN_TIME,
 };
 use maple_ingest::metrics;
@@ -73,10 +73,12 @@ pub(crate) enum RulesUnavailable {
     Store,
     /// The org's regexes compile past `ORG_REGEX_BYTES` together.
     RegexBudget,
+    /// A stored rule failed to deserialize or a redact rule failed to compile.
+    InvalidRule,
 }
 
-/// A load's outcome; an over-budget org is cached too, so it is not recompiled per request.
-type Loaded = Result<Arc<OrgRules>, RegexBudgetExceeded>;
+/// A load's outcome; refusals are cached too, so a broken org is not recompiled per request.
+type Loaded = Result<Arc<OrgRules>, RulesUnavailable>;
 
 /// Each org's compiled rules: cached for a TTL, concurrent misses share one fetch,
 /// and a failing store serves the last good load (or refuses when there is none).
@@ -133,7 +135,7 @@ impl IngestRuleResolver {
             return Ok(Arc::clone(&self.disabled));
         }
         if let Some(loaded) = self.cache.get(org_id).await {
-            return usable(loaded);
+            return loaded;
         }
         if self.recent_failures.contains_key(org_id) {
             return self.fallback(org_id).await;
@@ -163,7 +165,7 @@ impl IngestRuleResolver {
             })
             .await;
         match loaded {
-            Ok(loaded) => usable(loaded),
+            Ok(loaded) => loaded,
             Err(error) => {
                 metrics::ingest_rules_fetch_failed(org_id);
                 warn!(org_id, error = %error, "Ingest rule lookup failed");
@@ -177,7 +179,7 @@ impl IngestRuleResolver {
         self.last_known
             .get(org_id)
             .await
-            .map_or(Err(RulesUnavailable::Store), usable)
+            .unwrap_or(Err(RulesUnavailable::Store))
     }
 
     /// Ends the cached entry and any failure backoff early, so the next request reloads.
@@ -188,38 +190,58 @@ impl IngestRuleResolver {
     }
 }
 
-fn usable(loaded: Loaded) -> Result<Arc<OrgRules>, RulesUnavailable> {
-    loaded.map_err(|_| RulesUnavailable::RegexBudget)
-}
-
-/// Parses and compiles stored rules; one that fails is skipped, logged and counted. Regexes
-/// past the org's budget refuse every rule: applying only some could store what a rule redacts.
-fn compile_rows(org_id: &str, rows: IngestRuleRows) -> Result<CompiledRules, RegexBudgetExceeded> {
+/// Parses and compiles stored rules.
+///
+/// Any stored rule that fails JSON deserialization, any `redact` rule that fails compilation,
+/// or regexes past the org's budget refuse every rule (fail closed) so unredacted telemetry is
+/// never stored. Non-redact rules that fail compilation are logged, counted, and skipped.
+fn compile_rows(org_id: &str, rows: IngestRuleRows) -> Result<CompiledRules, RulesUnavailable> {
     let mut unparsable = 0u64;
-    let specs = rows
-        .rules
-        .into_iter()
-        .filter_map(|(id, json)| match serde_json::from_str::<IngestRuleSpec>(&json) {
-            Ok(spec) => Some((id, spec)),
+    let mut specs = Vec::with_capacity(rows.rules.len());
+    for (id, json) in rows.rules {
+        match serde_json::from_str::<IngestRuleSpec>(&json) {
+            Ok(spec) => specs.push((id, spec)),
             Err(error) => {
-                warn!(org_id, rule_id = %id, error = %error, "Ingest rule spec does not parse; skipped");
+                warn!(
+                    org_id,
+                    rule_id = %id,
+                    error = %error,
+                    "Ingest rule spec does not parse; refusing org payloads"
+                );
                 unparsable += 1;
-                None
             }
-        })
-        .collect();
-    let (compiled, invalid) = CompiledRules::compile(specs, rows.hash_salt).inspect_err(|exceeded| {
-        warn!(
-            org_id,
-            bytes = exceeded.bytes,
-            limit = ORG_REGEX_BYTES,
-            "Ingest rule regexes exceed the org's compiled-size budget; refusing its payloads"
-        );
-    })?;
+        }
+    }
+    if unparsable > 0 {
+        metrics::ingest_rules_invalid(org_id, unparsable);
+        return Err(RulesUnavailable::InvalidRule);
+    }
+    let (compiled, invalid) = match CompiledRules::compile(specs, rows.hash_salt) {
+        Ok(result) => result,
+        Err(CompileError::RegexBudgetExceeded(exceeded)) => {
+            warn!(
+                org_id,
+                bytes = exceeded.bytes,
+                limit = ORG_REGEX_BYTES,
+                "Ingest rule regexes exceed the org's compiled-size budget; refusing its payloads"
+            );
+            return Err(RulesUnavailable::RegexBudget);
+        }
+        Err(CompileError::RedactRuleInvalid(rule)) => {
+            warn!(
+                org_id,
+                rule_id = %rule.id,
+                reason = %rule.reason,
+                "Redact ingest rule does not compile; refusing org payloads"
+            );
+            metrics::ingest_rules_invalid(org_id, 1);
+            return Err(RulesUnavailable::InvalidRule);
+        }
+    };
     for rule in &invalid {
         warn!(org_id, rule_id = %rule.id, reason = %rule.reason, "Ingest rule does not compile; skipped");
     }
-    let skipped = unparsable.saturating_add(u64::try_from(invalid.len()).unwrap_or(u64::MAX));
+    let skipped = u64::try_from(invalid.len()).unwrap_or(u64::MAX);
     if skipped > 0 {
         metrics::ingest_rules_invalid(org_id, skipped);
     }
@@ -391,5 +413,64 @@ mod tests {
         assert_eq!(sink.failed_flushes.load(Ordering::Relaxed), 1);
         assert_eq!(sink.settle_failed(Vec::new()), None);
         assert_eq!(sink.failed_flushes.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn compile_rows_fails_closed_on_corrupt_json_or_invalid_redact_rule() {
+        let valid_redact = serde_json::json!({
+            "signals": ["logs"],
+            "conditions": [],
+            "action": {"_tag": "redact", "keys": [], "detectors": ["email"], "patterns": [], "scopes": ["attributes"], "method": "mask"}
+        })
+        .to_string();
+
+        // Any corrupt stored JSON refuses the whole org (could have been a redact rule).
+        let corrupt = IngestRuleRows {
+            rules: vec![
+                ("rule_ok".to_owned(), valid_redact.clone()),
+                ("rule_corrupt".to_owned(), "{not valid json".to_owned()),
+            ],
+            hash_salt: "salt".to_owned(),
+        };
+        assert_eq!(
+            compile_rows("org_corrupt", corrupt).unwrap_err(),
+            RulesUnavailable::InvalidRule
+        );
+
+        // An uncompilable redact rule fails closed.
+        let bad_redact = serde_json::json!({
+            "signals": ["logs"],
+            "conditions": [],
+            "action": {"_tag": "redact", "keys": [], "detectors": [], "patterns": ["(unclosed"], "scopes": ["attributes"], "method": "mask"}
+        })
+        .to_string();
+        let rows = IngestRuleRows {
+            rules: vec![
+                ("rule_ok".to_owned(), valid_redact.clone()),
+                ("rule_bad_redact".to_owned(), bad_redact),
+            ],
+            hash_salt: "salt".to_owned(),
+        };
+        assert_eq!(
+            compile_rows("org_bad_redact", rows).unwrap_err(),
+            RulesUnavailable::InvalidRule
+        );
+
+        // An uncompilable non-redact drop rule is still skipped while valid redact rules apply.
+        let bad_drop = serde_json::json!({
+            "signals": ["logs"],
+            "conditions": [{"field": "body", "op": "regex", "value": "[unclosed"}],
+            "action": {"_tag": "drop", "keepPercent": 0}
+        })
+        .to_string();
+        let rows = IngestRuleRows {
+            rules: vec![
+                ("rule_ok".to_owned(), valid_redact),
+                ("rule_bad_drop".to_owned(), bad_drop),
+            ],
+            hash_salt: "salt".to_owned(),
+        };
+        let compiled = compile_rows("org_bad_drop", rows).expect("bad drop rule is skipped");
+        assert_eq!(compiled.rule_ids(), ["rule_ok".to_owned()]);
     }
 }
