@@ -17612,6 +17612,7 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         let app = Router::new()
             .route("/v1/logs", post(fake_forward_collector))
+            .layer(DefaultBodyLimit::max(16 * 1024 * 1024))
             .with_state(tx);
         tokio::spawn(async move {
             axum::serve(listener, app).await.unwrap();
@@ -19346,21 +19347,16 @@ mod tests {
         assert_ne!(first, cookieless_visitor(&state, &bob, "org_cl_id").await);
         assert_ne!(first, cookieless_visitor(&state, &alice, "org_other").await);
 
-        // Behind a trusted proxy, `cf-connecting-ip` takes precedence over
-        // `x-forwarded-for` so a spoofed XFF header cannot forge another client's IP.
-        let mut spoofed_xff = cookieless_headers("maple_sk_test_cl_id", "192.0.2.50", "Firefox");
-        spoofed_xff.insert("x-forwarded-for", "203.0.113.7, 192.0.2.50".parse().unwrap());
-        let proxy_visitor = cookieless_visitor(
-            &state,
-            &cookieless_headers("maple_sk_test_cl_id", "192.0.2.50", "Firefox"),
-            "org_cl_id",
-        )
-        .await;
+        // A first-party proxy forwards the visitor's public IP in `x-forwarded-for`
+        // while Cloudflare places the proxy's IP in `cf-connecting-ip`; `x-forwarded-for`
+        // must take precedence so visitors behind a first-party proxy are not merged.
+        let mut via_first_party_proxy =
+            cookieless_headers("maple_sk_test_cl_id", "192.0.2.50", "Firefox");
+        via_first_party_proxy.insert("x-forwarded-for", "203.0.113.7, 192.0.2.50".parse().unwrap());
         assert_eq!(
-            proxy_visitor,
-            cookieless_visitor(&state, &spoofed_xff, "org_cl_id").await
+            first,
+            cookieless_visitor(&state, &via_first_party_proxy, "org_cl_id").await
         );
-        assert_ne!(first, proxy_visitor);
 
         // When only `x-forwarded-for` is present (no `cf-connecting-ip`), it still resolves.
         let mut xff_only = bearer_headers("maple_sk_test_cl_id");
@@ -27377,7 +27373,8 @@ mod tests {
                     .await
                     .expect("multi-chunk body within limits must succeed");
             assert_eq!(bytes, Bytes::from_static(b"hello world"));
-            assert_eq!(decode_memory.reserved_bytes(), 11);
+            // `DecodeMemory` rounds reservations up to 1 KiB units.
+            assert_eq!(decode_memory.reserved_bytes(), 1024);
             drop(reservation);
             assert_eq!(decode_memory.reserved_bytes(), 0);
 
