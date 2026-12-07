@@ -138,6 +138,31 @@ describe("the hub's links", () => {
 			'"key":"vercel.rpc.client.name","value":"claude-code","matchMode":"contains","negated":true',
 		)
 	})
+
+	it("carries the toolbar client kind filter into tool-call trace links", () => {
+		const scriptHref = decodeURIComponent(
+			tracesHref({
+				service: "maple-ai",
+				search: { kind: "script" },
+			}),
+		)
+		expect(scriptHref).toContain('"key":"vercel.rpc.client.name","value":"curl","matchMode":"contains"')
+		expect(scriptHref).toContain('"key":"user_agent.original","value":"curl/","matchMode":"contains"')
+		expect(scriptHref).not.toContain('"value":"claude-code"')
+
+		const unknownHref = decodeURIComponent(
+			tracesHref({
+				service: "maple-ai",
+				search: { kind: "unknown" },
+			}),
+		)
+		expect(unknownHref).toContain(
+			'"key":"vercel.rpc.client.name","value":"claude-code","matchMode":"contains","negated":true',
+		)
+		expect(unknownHref).toContain(
+			'"key":"user_agent.original","value":"curl/","matchMode":"contains","negated":true',
+		)
+	})
 })
 
 describe("bucketLabel", () => {
