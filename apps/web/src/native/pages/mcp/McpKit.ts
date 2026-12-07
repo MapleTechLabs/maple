@@ -51,11 +51,17 @@ export const VolumeSpark = <M>(
 ) => VolumeSparkCell(h, { chartId, values, color: spark.color, onMessage: spark.onMessage })
 
 /** A subtle "View traces" link in a chart or section header. */
-export const ViewTracesLink = <M>(h: Html.H<M>, href: string, label = "View traces") =>
-	TextLink(h, { size: "2xs", href, tone: "muted", isMono: true, className: "shrink-0 gap-1" }).children(
-		label,
+export const ViewTracesLink = <M>(
+	h: Html.H<M>,
+	href: string,
+	options: Readonly<{ label?: string | undefined; ariaLabel?: string | undefined }> = {},
+) => {
+	const link = TextLink(h, { size: "2xs", href, tone: "muted", isMono: true, className: "shrink-0 gap-1" })
+	return (options.ariaLabel === undefined ? link : link.attr("aria-label", options.ariaLabel)).children(
+		options.label ?? "View traces",
 		Icon(h, "ArrowRightIcon", { size: 10 }),
 	)
+}
 
 /** A chart cell: the title and legend, then the plot (or the empty note). */
 export const McpPlot = <M>(
@@ -66,6 +72,8 @@ export const McpPlot = <M>(
 		title: string
 		action?: View.Content<M> | undefined
 		tracesHref?: string | undefined
+		tracesLabel?: string | undefined
+		tracesAriaLabel?: string | undefined
 		emptyMessage?: string | undefined
 		rows: ToolPlotInputs["rows"]
 		series: ToolPlotInputs["series"]
@@ -90,7 +98,10 @@ export const McpPlot = <M>(
 			? legend
 			: HStack(h, { gap: "3", align: "center", wrap: true }).children(
 					legend,
-					ViewTracesLink(h, options.tracesHref),
+					ViewTracesLink(h, options.tracesHref, {
+						label: options.tracesLabel,
+						ariaLabel: options.tracesAriaLabel ?? `View traces for ${options.title}`,
+					}),
 				)
 	return h.section
 		.class(cn("flex min-w-0 flex-col gap-3.5 border-b border-border px-6 py-5", options.className))

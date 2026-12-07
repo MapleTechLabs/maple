@@ -3,11 +3,18 @@ import * as Argument from "effect/cli/Argument"
 import * as Flag from "effect/cli/Flag"
 import { Effect, Option } from "effect"
 import * as f from "../lib/flags"
-import { formatCount, formatDuration, printResult, renderFields, renderTable } from "../lib/output"
+import {
+	formatCount,
+	formatDuration,
+	formatPercent,
+	printResult,
+	renderFields,
+	renderTable,
+} from "../lib/output"
 import { describeWindow, resolveRangeChecked } from "../core/time"
 import * as Ops from "../core/operations"
 
-const pct = (rate: number) => `${(rate * 100).toFixed(rate > 0 && rate < 0.01 ? 2 : 1)}%`
+const pct = formatPercent
 
 const since24h = Flag.String("since").pipe(
 	Flag.withDescription("Relative window ending now: 30m, 6h, 24h, 7d (default: 24h)"),
@@ -187,12 +194,12 @@ const overview = Command.make("overview", {
 									{ header: "CALLS", cell: (c) => formatCount(c.calls), align: "right" },
 									{
 										header: "P50",
-										cell: (c) => (c.p50Ms === 0 ? "-" : formatDuration(c.p50Ms)),
+										cell: (c) => (c.calls === 0 ? "-" : formatDuration(c.p50Ms)),
 										align: "right",
 									},
 									{
 										header: "P95",
-										cell: (c) => (c.p95Ms === 0 ? "-" : formatDuration(c.p95Ms)),
+										cell: (c) => (c.calls === 0 ? "-" : formatDuration(c.p95Ms)),
 										align: "right",
 									},
 									{ header: "FAILED", cell: (c) => pct(c.errorRate), align: "right" },

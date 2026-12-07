@@ -41,7 +41,7 @@ export const parseAttrFilter = (raw: string): Effect.Effect<ParsedAttrFilter, Cl
 		onNone: (): ParsedAttrFilter => ({ key: Str.trim(raw), value: "", mode: "exists" }),
 		onSome: (at): ParsedAttrFilter => ({
 			key: Str.trim(Str.slice(0, at)(raw)),
-			value: Str.slice(at + 1)(raw),
+			value: Str.trim(Str.slice(at + 1)(raw)),
 			mode: "equals",
 		}),
 	})

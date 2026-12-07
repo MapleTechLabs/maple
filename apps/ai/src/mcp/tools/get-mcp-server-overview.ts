@@ -323,8 +323,8 @@ export function registerGetMcpServerOverviewTool(server: McpToolRegistrar) {
 							c.kind,
 							formatNumber(c.calls),
 							percentOf(c.errors, c.calls),
-							c.p50Ms === 0 ? "-" : formatDurationFromMs(c.p50Ms),
-							c.p95Ms === 0 ? "-" : formatDurationFromMs(c.p95Ms),
+							c.calls === 0 ? "-" : formatDurationFromMs(c.p50Ms),
+							c.calls === 0 ? "-" : formatDurationFromMs(c.p95Ms),
 						]),
 					),
 				)

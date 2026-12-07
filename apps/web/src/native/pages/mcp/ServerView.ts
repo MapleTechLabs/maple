@@ -418,7 +418,9 @@ const ErrorsSection = <M>(h: Html.H<M>, data: McpServerOverview, options: Server
 				h,
 				"Errors",
 				`${formatNumber(data.totals.errors)} ${pluralize(data.totals.errors, "failed call")}`,
-				ViewTracesLink(h, options.tracesHref({ failingOnly: true })),
+				ViewTracesLink(h, options.tracesHref({ failingOnly: true }), {
+					ariaLabel: "View traces for Errors",
+				}),
 			),
 			ToolTable(h).children(
 				ToolTableHead(h).children(
@@ -566,12 +568,12 @@ const ClientRow = <M>(
 		),
 		NumberCell(
 			h,
-			isQuiet || row.p50 === 0 ? EMPTY_VALUE : formatDurationNs(row.p50),
+			isQuiet ? EMPTY_VALUE : formatDurationNs(row.p50),
 			"hidden w-16 text-muted-foreground @min-[520px]/panel:block",
 		),
 		NumberCell(
 			h,
-			isQuiet || row.p95 === 0 ? EMPTY_VALUE : formatDurationNs(row.p95),
+			isQuiet ? EMPTY_VALUE : formatDurationNs(row.p95),
 			"hidden w-16 text-muted-foreground @min-[520px]/panel:block",
 		),
 		hasConnects &&
@@ -592,6 +594,7 @@ const ClientRow = <M>(
 		),
 	]
 	return Pressable(h, {
+		isSelected,
 		className: cn(
 			"flex h-9 w-full items-center gap-3 border-b border-border-subtle text-left last:border-0 hover:bg-surface-sunken/60 active:bg-surface-sunken/60",
 			isSelected && "bg-surface-sunken",
@@ -844,7 +847,10 @@ const DetailGrid = <M>(h: Html.H<M>, data: McpServerOverview, options: ServerBod
 			"Why calls fail",
 			HStack(h, { gap: "3", align: "center" }).children(
 				HeadingNote(h, `${data.totals.errors} failed`),
-				data.totals.errors > 0 && ViewTracesLink(h, options.tracesHref({ failingOnly: true })),
+				data.totals.errors > 0 &&
+					ViewTracesLink(h, options.tracesHref({ failingOnly: true }), {
+						ariaLabel: "View traces for Why calls fail",
+					}),
 			),
 			[
 				...Arr.map(data.failures, (row) => FailureRow(h, row, data.totals.calls, options)),
