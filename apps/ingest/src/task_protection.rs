@@ -12,7 +12,7 @@
 //! `ecs:UpdateTaskProtection` (granted in `apps/ingest/alchemy.run.ts`).
 //! Off-ECS (local dev, tests) `ECS_AGENT_URI` is absent and nothing spawns.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use maple_ingest::telemetry::TelemetryPipeline;
 use serde::Serialize;
@@ -25,13 +25,71 @@ const POLL_INTERVAL: Duration = Duration::from_secs(15);
 /// update against the ECS API on every poll.
 const PROTECT_THRESHOLD_BYTES: u64 = 8 * 1024 * 1024;
 
-/// Refreshed on every protected poll, so expiry only matters if the process
-/// dies without unprotecting — after which the task is fair game anyway.
+/// Protection lease sent to the ECS agent; `PROTECT_REFRESH_INTERVAL` refreshes
+/// well before this expires while backlogged.
 const PROTECT_EXPIRES_MINUTES: u32 = 15;
+
+/// How often to refresh protection while still backlogged, avoiding an ECS API
+/// call on every 15s poll.
+const PROTECT_REFRESH_INTERVAL: Duration = Duration::from_secs(5 * 60);
 
 /// Polls this many times below the threshold before releasing protection, so
 /// a backlog oscillating around the threshold doesn't flap the ECS API.
 const RELEASE_AFTER_CLEAR_POLLS: u32 = 2;
+
+#[derive(Debug, Default)]
+struct ProtectionState {
+    protected: bool,
+    last_protected_at: Option<Instant>,
+    clear_polls: u32,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ProtectionAction {
+    None,
+    Protect,
+    Release,
+}
+
+impl ProtectionState {
+    fn evaluate(&mut self, backlog: u64, now: Instant) -> ProtectionAction {
+        if backlog >= PROTECT_THRESHOLD_BYTES {
+            self.clear_polls = 0;
+            let needs_update = !self.protected
+                || self.last_protected_at.is_none_or(|last| {
+                    now.saturating_duration_since(last) >= PROTECT_REFRESH_INTERVAL
+                });
+            if needs_update {
+                ProtectionAction::Protect
+            } else {
+                ProtectionAction::None
+            }
+        } else if self.protected {
+            self.clear_polls += 1;
+            if self.clear_polls >= RELEASE_AFTER_CLEAR_POLLS {
+                ProtectionAction::Release
+            } else {
+                ProtectionAction::None
+            }
+        } else {
+            ProtectionAction::None
+        }
+    }
+
+    /// Record a successful `Protect` call; returns `true` on initial acquisition.
+    fn mark_protected(&mut self, now: Instant) -> bool {
+        let acquired = !self.protected;
+        self.protected = true;
+        self.last_protected_at = Some(now);
+        acquired
+    }
+
+    fn mark_released(&mut self) {
+        self.protected = false;
+        self.last_protected_at = None;
+        self.clear_polls = 0;
+    }
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "PascalCase")]
@@ -55,27 +113,32 @@ pub(crate) fn spawn(pipeline: TelemetryPipeline) {
 }
 
 async fn run(pipeline: TelemetryPipeline, endpoint: String) {
-    let client = reqwest::Client::new();
-    let mut protected = false;
-    let mut clear_polls: u32 = 0;
+    let Ok(client) = reqwest::Client::builder().no_proxy().build() else {
+        warn!("Failed to build HTTP client for ECS task protection");
+        return;
+    };
+    let mut state = ProtectionState::default();
     loop {
         tokio::time::sleep(POLL_INTERVAL).await;
         let backlog = pipeline.wal_backlog_bytes();
-        if backlog >= PROTECT_THRESHOLD_BYTES {
-            clear_polls = 0;
-            // Re-sent every poll while backlogged: the same call both acquires
-            // protection and pushes the expiry window out.
-            if set_protection(&client, &endpoint, true, backlog).await && !protected {
-                protected = true;
-                info!(backlog_bytes = backlog, "WAL backlog above threshold; task protected from scale-in");
+        let now = Instant::now();
+        match state.evaluate(backlog, now) {
+            ProtectionAction::None => {}
+            ProtectionAction::Protect => {
+                if set_protection(&client, &endpoint, true, backlog).await
+                    && state.mark_protected(now)
+                {
+                    info!(
+                        backlog_bytes = backlog,
+                        "WAL backlog above threshold; task protected from scale-in"
+                    );
+                }
             }
-        } else if protected {
-            clear_polls += 1;
-            if clear_polls >= RELEASE_AFTER_CLEAR_POLLS
-                && set_protection(&client, &endpoint, false, backlog).await
-            {
-                protected = false;
-                info!("WAL drained; task scale-in protection released");
+            ProtectionAction::Release => {
+                if set_protection(&client, &endpoint, false, backlog).await {
+                    state.mark_released();
+                    info!("WAL drained; task scale-in protection released");
+                }
             }
         }
     }
@@ -118,5 +181,109 @@ async fn set_protection(
             warn!(enabled, backlog_bytes, error = %error, "ECS task-protection update failed");
             false
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn acquires_skips_within_refresh_interval_refreshes_after_and_releases() {
+        let mut state = ProtectionState::default();
+        let t0 = Instant::now();
+
+        // Below threshold while unprotected: no-op.
+        assert_eq!(state.evaluate(0, t0), ProtectionAction::None);
+
+        // Backlog crosses threshold: acquire protection.
+        assert_eq!(
+            state.evaluate(PROTECT_THRESHOLD_BYTES, t0),
+            ProtectionAction::Protect
+        );
+        assert!(state.mark_protected(t0));
+
+        // Polls within PROTECT_REFRESH_INTERVAL skip calling ECS again.
+        let t1 = t0 + POLL_INTERVAL;
+        assert_eq!(
+            state.evaluate(PROTECT_THRESHOLD_BYTES, t1),
+            ProtectionAction::None
+        );
+        let t2 = t0 + PROTECT_REFRESH_INTERVAL - Duration::from_secs(1);
+        assert_eq!(
+            state.evaluate(PROTECT_THRESHOLD_BYTES, t2),
+            ProtectionAction::None
+        );
+
+        // Once PROTECT_REFRESH_INTERVAL elapses, refresh protection.
+        let t3 = t0 + PROTECT_REFRESH_INTERVAL;
+        assert_eq!(
+            state.evaluate(PROTECT_THRESHOLD_BYTES, t3),
+            ProtectionAction::Protect
+        );
+        assert!(
+            !state.mark_protected(t3),
+            "refreshing existing protection does not report a fresh acquire"
+        );
+        // Immediately after refresh, polls skip again.
+        assert_eq!(
+            state.evaluate(PROTECT_THRESHOLD_BYTES, t3 + POLL_INTERVAL),
+            ProtectionAction::None
+        );
+
+        // First poll below threshold waits for hysteresis before releasing.
+        let t4 = t3 + POLL_INTERVAL * 2;
+        assert_eq!(state.evaluate(0, t4), ProtectionAction::None);
+
+        // A backlog spike resets clear_polls so transient dips do not flap.
+        let t5 = t4 + POLL_INTERVAL;
+        assert_eq!(
+            state.evaluate(PROTECT_THRESHOLD_BYTES, t5),
+            ProtectionAction::None
+        );
+
+        // Two consecutive clear polls release protection.
+        let t6 = t5 + POLL_INTERVAL;
+        assert_eq!(state.evaluate(0, t6), ProtectionAction::None);
+        let t7 = t6 + POLL_INTERVAL;
+        assert_eq!(state.evaluate(0, t7), ProtectionAction::Release);
+        state.mark_released();
+
+        // Subsequent clear polls stay no-op, and a new spike re-acquires.
+        let t8 = t7 + POLL_INTERVAL;
+        assert_eq!(state.evaluate(0, t8), ProtectionAction::None);
+        assert_eq!(
+            state.evaluate(PROTECT_THRESHOLD_BYTES, t8),
+            ProtectionAction::Protect
+        );
+        assert!(state.mark_protected(t8));
+    }
+
+    #[test]
+    fn failed_update_retries_on_next_poll() {
+        let mut state = ProtectionState::default();
+        let t0 = Instant::now();
+
+        // Initial acquire fails (mark_protected not called): next poll retries.
+        assert_eq!(
+            state.evaluate(PROTECT_THRESHOLD_BYTES, t0),
+            ProtectionAction::Protect
+        );
+        assert_eq!(
+            state.evaluate(PROTECT_THRESHOLD_BYTES, t0 + POLL_INTERVAL),
+            ProtectionAction::Protect
+        );
+        assert!(state.mark_protected(t0 + POLL_INTERVAL));
+
+        // Refresh due but fails: next poll retries instead of waiting another interval.
+        let due = t0 + POLL_INTERVAL + PROTECT_REFRESH_INTERVAL;
+        assert_eq!(
+            state.evaluate(PROTECT_THRESHOLD_BYTES, due),
+            ProtectionAction::Protect
+        );
+        assert_eq!(
+            state.evaluate(PROTECT_THRESHOLD_BYTES, due + POLL_INTERVAL),
+            ProtectionAction::Protect
+        );
     }
 }

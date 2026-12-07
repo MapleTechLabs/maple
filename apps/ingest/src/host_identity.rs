@@ -32,6 +32,7 @@ pub async fn detect(wal_dir: &Path) -> Vec<KeyValue> {
         return attrs;
     };
     let Ok(client) = Client::builder()
+        .no_proxy()
         .timeout(REQUEST_TIMEOUT)
         .connect_timeout(REQUEST_TIMEOUT)
         .build()

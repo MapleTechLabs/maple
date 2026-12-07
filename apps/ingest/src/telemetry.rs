@@ -25,6 +25,7 @@ use crc32fast::Hasher as Crc32;
 use dashmap::DashMap;
 use flate2::write::GzEncoder;
 use flate2::Compression;
+use futures_util::StreamExt as _;
 use opentelemetry::trace::{SpanContext, TraceContextExt};
 use opentelemetry_proto::tonic::collector::logs::v1::ExportLogsServiceRequest;
 use opentelemetry_proto::tonic::collector::metrics::v1::ExportMetricsServiceRequest;
@@ -49,7 +50,7 @@ const MAX_ERROR_BODY_BYTES: usize = 64 * 1024;
 pub use hotpath::wrap::reqwest::Client as HttpClient;
 use serde::Serialize;
 use serde_json::{json, Map, Value};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::time::sleep;
 use tracing::{error, info, warn, Instrument};
 use tracing_opentelemetry::OpenTelemetrySpanExt;
@@ -1125,6 +1126,8 @@ struct PipelineInner {
     /// co-sharded Tinybird lane.
     lane_senders: Vec<mpsc::Sender<QueuedFrame>>,
     org_queue_bytes: Arc<DashMap<String, Arc<AtomicU64>>>,
+    /// Spawned export worker tasks, joined on shutdown before S3 retirement.
+    worker_handles: tokio::sync::Mutex<Vec<tokio::task::JoinHandle<()>>>,
 }
 
 #[derive(Clone, Debug)]
@@ -1264,6 +1267,7 @@ impl TelemetryPipeline {
         let org_queue_bytes = Arc::new(DashMap::new());
         let clickhouse_breakers = Arc::new(ClickHouseBreakerRegistry::new(cfg.clickhouse_breaker));
         let mut lane_senders = Vec::with_capacity(cfg.wal_shards * LANES_PER_SHARD);
+        let mut worker_handles = Vec::with_capacity(cfg.wal_shards * LANES_PER_SHARD);
 
         for shard in 0..cfg.wal_shards {
             for destination in ExportDestination::ALL {
@@ -1285,8 +1289,9 @@ impl TelemetryPipeline {
                     http: http.clone(),
                     clickhouse_http: clickhouse_http.clone(),
                     receiver,
+                    shutdown: wal.subscribe_shutdown(),
                 };
-                tokio::spawn(worker.run());
+                worker_handles.push(tokio::spawn(worker.run()));
             }
         }
 
@@ -1296,6 +1301,7 @@ impl TelemetryPipeline {
                 wal,
                 lane_senders,
                 org_queue_bytes,
+                worker_handles: tokio::sync::Mutex::new(worker_handles),
             }),
         };
         pipeline.replay_committed_frames().await;
@@ -1310,6 +1316,7 @@ impl TelemetryPipeline {
     /// task to boot claims without waiting out the staleness window. A clean
     /// drain ships nothing. Returns the bytes shipped.
     pub async fn flush_wal_to_object_store(&self) -> u64 {
+        self.stop_background_workers().await;
         let shipped = self.inner.wal.flush_to_object_store().await;
         if let Some(store) = self.inner.wal.store.get() {
             if let Err(error) = store.retire().await {
@@ -1317,6 +1324,25 @@ impl TelemetryPipeline {
             }
         }
         shipped
+    }
+
+    async fn stop_background_workers(&self) {
+        self.inner.wal.signal_shutdown();
+        let mut handles = {
+            let mut workers = self.inner.worker_handles.lock().await;
+            std::mem::take(&mut *workers)
+        };
+        handles.extend(self.inner.wal.take_shipper_handles());
+        if handles.is_empty() {
+            return;
+        }
+        drop(
+            tokio::time::timeout(
+                Duration::from_secs(2),
+                futures_util::future::join_all(handles),
+            )
+            .await,
+        );
     }
 
     /// Bytes committed to the primary WAL lanes and not yet exported.
@@ -1909,6 +1935,12 @@ impl TelemetryPipeline {
                     continue;
                 }
             };
+            let active_seq = self
+                .inner
+                .wal
+                .lanes
+                .get(lane)
+                .map_or(0, |lane_ref| lane_ref.active_seq.load(Ordering::Acquire));
             let mut total_replayed = 0usize;
             for seq in segments {
                 let start_offset = if seq == cursor.seq { cursor.offset } else { 0 };
@@ -1925,6 +1957,21 @@ impl TelemetryPipeline {
                     }
                 };
                 if frames.is_empty() {
+                    if seq < active_seq {
+                        if let Err(error) = self
+                            .inner
+                            .wal
+                            .reclaim_empty_replayed(lane, seq, start_offset)
+                            .await
+                        {
+                            warn!(
+                                lane,
+                                segment = seq,
+                                %error,
+                                "Failed to advance WAL cursor past empty replayed segment"
+                            );
+                        }
+                    }
                     continue;
                 }
                 total_replayed += frames.len();
@@ -1963,6 +2010,11 @@ struct ShardedWal {
     /// The durability tier, when one is configured. Set once during startup,
     /// before any traffic is accepted.
     store: OnceLock<Arc<WalSegmentStore>>,
+    /// Shutdown signal observed by export and shipper workers before S3
+    /// flush/retire.
+    shutdown: watch::Sender<bool>,
+    /// Spawned segment shipper tasks, joined on shutdown before S3 retirement.
+    shipper_handles: Mutex<Vec<tokio::task::JoinHandle<()>>>,
 }
 
 /// Shipper tasks. Lanes are assigned `lane % SEGMENT_SHIPPER_WORKERS`, so one
@@ -2042,29 +2094,21 @@ fn sync_data_wal() -> WalSync {
     Arc::new(File::sync_data)
 }
 
-/// Cleared when the append's caller is dropped, so its delivery is skipped.
+/// Cleared when the append's caller is dropped, so an append that has not
+/// written to disk yet can abort before touching the segment file.
 struct WaitingCaller(Arc<AtomicBool>);
+
+impl WaitingCaller {
+    fn new() -> (Self, Arc<AtomicBool>) {
+        let waiting = Arc::new(AtomicBool::new(true));
+        (Self(Arc::clone(&waiting)), waiting)
+    }
+}
 
 impl Drop for WaitingCaller {
     fn drop(&mut self) {
         self.0.store(false, Ordering::Release);
     }
-}
-
-/// `deliver`, run only while the returned guard is alive. Skipped, the inner
-/// delivery is dropped, which releases its org reservation, and the frame's
-/// bytes leave `lane`'s backlog: nothing in this process will export them.
-fn while_caller_waits(deliver: Delivery, lane: Arc<WalLane>) -> (WaitingCaller, Delivery) {
-    let waiting = WaitingCaller(Arc::new(AtomicBool::new(true)));
-    let still_waiting = Arc::clone(&waiting.0);
-    let guarded: Delivery = Box::new(move |segment, start, end| {
-        if still_waiting.load(Ordering::Acquire) {
-            deliver(segment, start, end);
-        } else {
-            lane.forget_committed(end.saturating_sub(start));
-        }
-    });
-    (waiting, guarded)
 }
 
 /// What `reserve_frames` reserves: `frames` frames on `routing_key`'s lane holding
@@ -2270,6 +2314,8 @@ struct LaneAppend {
     /// Bytes written to `file`. The handle is append-only and nothing else
     /// writes it, so this is the offset every frame in it is addressed by.
     len: u64,
+    /// Furthest byte offset in `file` known to be durable via fsync.
+    synced_len: u64,
     /// A sync is in flight. Appends that land meanwhile join `open`.
     syncing: bool,
     /// Frames written since the in-flight sync started, waiting for the next.
@@ -2289,6 +2335,8 @@ struct SyncBatch {
     deliveries: Vec<Box<dyn FnOnce() + Send>>,
     frames: u64,
     bytes: u64,
+    /// End byte offset of the last frame in this batch.
+    end_offset: u64,
 }
 
 /// What a durable append waited on. Where it landed goes to its `Delivery`.
@@ -2433,6 +2481,7 @@ impl WalLane {
                 seq: next_seq,
                 file: Arc::new(file),
                 len: 0,
+                synced_len: 0,
                 syncing: false,
                 open: None,
             }),
@@ -2505,6 +2554,20 @@ impl WalLane {
         enforce_cap: bool,
         deliver: Delivery,
     ) -> Result<Appended, String> {
+        self.append_blocking_if_waiting(head, payload, enforce_cap, None, deliver)
+    }
+
+    fn append_blocking_if_waiting(
+        &self,
+        head: &[u8],
+        payload: &[u8],
+        enforce_cap: bool,
+        caller_still_waiting: Option<&AtomicBool>,
+        deliver: Delivery,
+    ) -> Result<Appended, String> {
+        if caller_still_waiting.is_some_and(|waiting| !waiting.load(Ordering::Acquire)) {
+            return Err("WAL append cancelled before write".to_owned());
+        }
         let added = (head.len() + payload.len()) as u64;
         let append_started = Instant::now();
         let state = self.lock_append()?;
@@ -2512,6 +2575,9 @@ impl WalLane {
         // this lane; everything after is this append's own work.
         let lock_wait = append_started.elapsed();
         let mut state = self.wait_for_room(state)?;
+        if caller_still_waiting.is_some_and(|waiting| !waiting.load(Ordering::Acquire)) {
+            return Err("WAL append cancelled before write".to_owned());
+        }
         if enforce_cap
             && self
                 .live_bytes
@@ -2570,6 +2636,7 @@ impl WalLane {
         let batch = state.open.get_or_insert_with(SyncBatch::default);
         batch.frames += 1;
         batch.bytes += added;
+        batch.end_offset = end;
         batch
             .deliveries
             .push(Box::new(move || deliver(seq, start, end)));
@@ -2662,23 +2729,36 @@ impl WalLane {
             deliveries,
             frames,
             bytes,
+            end_offset,
         } = batch;
-        if synced.is_ok() {
-            self.committed_bytes.fetch_add(bytes, Ordering::Relaxed);
-            for deliver in deliveries {
-                deliver();
-            }
-            // Sealed now rather than by the next append, so a quiet lane still
-            // ships its full segment.
-            if state.open.is_none() && state.len >= self.segment_max_bytes {
-                if let Err(error) = self.seal(&mut state) {
-                    warn!(shard = self.shard, %error, "Failed to seal a full WAL segment");
+        match synced {
+            Ok(()) => {
+                state.synced_len = end_offset;
+                self.committed_bytes.fetch_add(bytes, Ordering::Relaxed);
+                for deliver in deliveries {
+                    deliver();
                 }
+                // Sealed now rather than by the next append, so a quiet lane still
+                // ships its full segment.
+                if state.open.is_none() && state.len >= self.segment_max_bytes {
+                    if let Err(error) = self.seal(&mut state) {
+                        warn!(shard = self.shard, %error, "Failed to seal a full WAL segment");
+                    }
+                }
+                drop(outcome.set(Ok(frames)));
             }
-        } else {
-            drop(deliveries);
+            Err(error) => {
+                drop(deliveries);
+                // Any batch written after this failed sync sits behind unsynced
+                // bytes in the same file, so fail it too before truncating/retiring.
+                if let Some(pending) = state.open.take() {
+                    drop(pending.deliveries);
+                    drop(pending.outcome.set(Err(error.clone())));
+                }
+                self.cleanup_unsynced_tail(&mut state);
+                drop(outcome.set(Err(error)));
+            }
         }
-        drop(outcome.set(synced.map(|()| frames)));
         self.synced.notify_all();
         metrics::wal_sync(
             self.shard,
@@ -2687,6 +2767,147 @@ impl WalLane {
             frames,
         );
         Ok(state)
+    }
+
+    /// Remove or isolate unsynced bytes past `state.synced_len` after a failed
+    /// `sync_data()`, keeping `live_bytes` exact and preventing unsynced bytes
+    /// from ever being shipped to S3.
+    fn cleanup_unsynced_tail(&self, state: &mut LaneAppend) {
+        let unsynced = state.len.saturating_sub(state.synced_len);
+        if unsynced == 0 {
+            return;
+        }
+        if let Err(truncate) = self.discard_partial_write(&state.file, state.synced_len) {
+            error!(
+                shard = self.shard,
+                destination = self.destination.as_str(),
+                segment = state.seq,
+                %truncate,
+                "Failed to truncate unsynced WAL bytes after sync error; retiring segment"
+            );
+            if let Ok(mut ends) = self.torn_ends.lock() {
+                ends.insert(state.seq, state.synced_len);
+            }
+            state.len = state.len.max(self.segment_max_bytes);
+            if let Err(error) = self.seal(state) {
+                warn!(
+                    shard = self.shard,
+                    %error,
+                    "Failed to seal WAL segment after sync error"
+                );
+            }
+        } else {
+            state.len = state.synced_len;
+            let live = self
+                .live_bytes
+                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |live| {
+                    Some(live.saturating_sub(unsynced))
+                })
+                .unwrap_or_default()
+                .saturating_sub(unsynced);
+            metrics::wal_shard_bytes(self.shard, self.destination.as_str(), live);
+        }
+    }
+
+    /// Append relocated frames with one fsync per local segment instead of one
+    /// per frame. Bypasses `max_bytes` (the caller enforces recovery disk cap).
+    fn append_relocated_batch_blocking(&self, encoded_frames: &[Vec<u8>]) -> Result<usize, String> {
+        if encoded_frames.is_empty() {
+            return Ok(0);
+        }
+        let mut state = self.lock_append()?;
+        while state.syncing || state.open.is_some() {
+            state = if state.syncing {
+                self.wait_synced(state)?
+            } else {
+                self.sync_open_batch(state)?
+            };
+        }
+
+        let mut committed_frames = 0usize;
+        let mut pending_frames = 0usize;
+        let mut pending_bytes = 0u64;
+
+        for frame in encoded_frames {
+            if state.len >= self.segment_max_bytes {
+                if pending_bytes > 0 {
+                    self.sync_relocated_segment(&mut state, pending_bytes)?;
+                    committed_frames += pending_frames;
+                    pending_frames = 0;
+                    pending_bytes = 0;
+                }
+                self.seal(&mut state)?;
+            }
+            let added = frame.len() as u64;
+            if let Err(error) = self.write_frame(&state.file, frame, &[]) {
+                let valid_end = state.len;
+                let mut torn_stray = false;
+                if let Err(truncate) = self.discard_partial_write(&state.file, valid_end) {
+                    error!(
+                        shard = self.shard,
+                        destination = self.destination.as_str(),
+                        %truncate,
+                        "Failed to discard a partial relocated WAL write; sealing the segment"
+                    );
+                    let on_disk = state
+                        .file
+                        .metadata()
+                        .map_or(valid_end + added, |meta| meta.len());
+                    let stray = on_disk.saturating_sub(valid_end);
+                    let live = self.live_bytes.fetch_add(stray, Ordering::Relaxed) + stray;
+                    metrics::wal_shard_bytes(self.shard, self.destination.as_str(), live);
+                    if let Ok(mut ends) = self.torn_ends.lock() {
+                        ends.insert(state.seq, valid_end);
+                    }
+                    torn_stray = true;
+                }
+                if pending_bytes > 0 {
+                    if let Err(sync_err) = self.sync_relocated_segment(&mut state, pending_bytes) {
+                        warn!(
+                            shard = self.shard,
+                            error = %sync_err,
+                            "Failed to sync relocated WAL frames before partial write"
+                        );
+                    }
+                }
+                if torn_stray {
+                    state.len = state.len.max(self.segment_max_bytes);
+                }
+                return Err(format!("write WAL: {error}"));
+            }
+            state.len += added;
+            pending_bytes += added;
+            pending_frames += 1;
+            let live = self.live_bytes.fetch_add(added, Ordering::Relaxed) + added;
+            metrics::wal_shard_bytes(self.shard, self.destination.as_str(), live);
+        }
+
+        if pending_bytes > 0 {
+            self.sync_relocated_segment(&mut state, pending_bytes)?;
+            committed_frames += pending_frames;
+            if state.len >= self.segment_max_bytes {
+                if let Err(error) = self.seal(&mut state) {
+                    warn!(shard = self.shard, %error, "Failed to seal a full WAL segment");
+                }
+            }
+        }
+        Ok(committed_frames)
+    }
+
+    fn sync_relocated_segment(
+        &self,
+        state: &mut LaneAppend,
+        pending_bytes: u64,
+    ) -> Result<(), String> {
+        if let Err(error) = (self.sync)(&state.file) {
+            self.cleanup_unsynced_tail(state);
+            return Err(format!("sync WAL: {error}"));
+        }
+        state.synced_len = state.len;
+        self.committed_bytes
+            .fetch_add(pending_bytes, Ordering::Relaxed);
+        metrics::wal_commit_bytes(self.shard, self.destination.as_str(), pending_bytes);
+        Ok(())
     }
 
     /// Close the active segment and open the next one. The caller holds
@@ -2702,6 +2923,7 @@ impl WalLane {
         state.seq = next;
         state.file = Arc::new(file);
         state.len = 0;
+        state.synced_len = 0;
         metrics::wal_segment_sealed(self.shard, self.destination.as_str());
         self.notify(SegmentEvent::Sealed {
             lane: self.index,
@@ -2756,7 +2978,21 @@ impl WalLane {
     }
 
     fn read_segment(&self, seq: u64) -> Option<Vec<u8>> {
-        std::fs::read(segment_path(&self.dir, seq)).ok()
+        let mut bytes = std::fs::read(segment_path(&self.dir, seq)).ok()?;
+        if let Some(valid_len) = self
+            .torn_ends
+            .lock()
+            .ok()
+            .and_then(|ends| ends.get(&seq).copied())
+        {
+            if valid_len == 0 {
+                return None;
+            }
+            if let Ok(len) = usize::try_from(valid_len) {
+                bytes.truncate(len);
+            }
+        }
+        Some(bytes)
     }
 
     async fn read_segment_async(self: &Arc<Self>, seq: u64) -> Option<Vec<u8>> {
@@ -2782,19 +3018,39 @@ impl WalLane {
     /// computed from — a cursor jump across a segment boundary is not a byte
     /// count.
     fn mark_exported_blocking(&self, cursor: SegmentCursor, bytes: u64) -> Result<(), String> {
-        let mut state = self
+        let state = self
             .export
             .lock()
             .map_err(|_| "WAL lane mutex poisoned".to_owned())?;
+        self.mark_exported_locked(state, cursor, bytes)
+    }
+
+    /// Advance past an empty or all-corrupt replayed segment when no earlier
+    /// replayed segments are still pending export ahead of `seq`.
+    fn reclaim_empty_replayed_blocking(&self, seq: u64, offset: u64) -> Result<(), String> {
+        let state = self
+            .export
+            .lock()
+            .map_err(|_| "WAL lane mutex poisoned".to_owned())?;
+        if state.cursor.seq < seq {
+            return Ok(());
+        }
+        self.mark_exported_locked(state, SegmentCursor { seq, offset }, 0)
+    }
+
+    fn mark_exported_locked(
+        &self,
+        mut state: std::sync::MutexGuard<'_, LaneExport>,
+        cursor: SegmentCursor,
+        bytes: u64,
+    ) -> Result<(), String> {
         // One worker drains a lane, so batches complete in order; the max is
         // defensive, and cheaper than reasoning about the alternative.
         let mut cursor = cursor.max(state.cursor);
-        // A sealed segment the batch finished: step past it so its file (and, in
-        // the S3 tier, its object) is reclaimed now rather than whenever the
-        // lane next exports.
-        if cursor.seq < self.active_seq.load(Ordering::Acquire)
-            && cursor.offset >= self.consumed_len(cursor.seq)
-        {
+        // Step past every sealed segment the cursor has finished (including
+        // consecutive empty or all-corrupt torn segments) so they reclaim now.
+        let active = self.active_seq.load(Ordering::Acquire);
+        while cursor.seq < active && cursor.offset >= self.consumed_len(cursor.seq) {
             cursor = SegmentCursor {
                 seq: cursor.seq + 1,
                 offset: 0,
@@ -2849,17 +3105,21 @@ impl WalLane {
     }
 
     /// Seal the active segment if anything has been written to it. Used at the
-    /// end of boot recovery, so frames relocated from an older layout live in a
-    /// sealed segment that replay (and the S3 tier) can see.
+    /// end of boot recovery and shutdown flush, draining any in-flight sync or
+    /// open batch first so sealed segments only hold durable bytes.
     fn seal_if_dirty(&self) -> Result<(), String> {
-        let mut state = self
-            .append
-            .lock()
-            .map_err(|_| "WAL lane mutex poisoned".to_owned())?;
-        if state.len == 0 {
-            return Ok(());
+        let mut state = self.lock_append()?;
+        loop {
+            if state.syncing {
+                state = self.wait_synced(state)?;
+            } else if state.open.is_some() {
+                state = self.sync_open_batch(state)?;
+            } else if state.len == 0 {
+                return Ok(());
+            } else {
+                return self.seal(&mut state);
+            }
         }
-        self.seal(&mut state)
     }
 
     async fn seal_if_dirty_async(self: &Arc<Self>) -> Result<(), String> {
@@ -2876,10 +3136,14 @@ impl WalLane {
             .saturating_sub(self.exported_bytes.load(Ordering::Relaxed))
     }
 
-    /// Take a synced frame back out of the backlog. Its sync already counted
-    /// it, but it never reaches export, so it would never be marked exported.
+    /// Take dropped/corrupt bytes back out of the backlog so `drain_wal` does
+    /// not wait forever on bytes that will never be exported.
     fn forget_committed(&self, bytes: u64) {
-        self.committed_bytes.fetch_sub(bytes, Ordering::Relaxed);
+        drop(self.committed_bytes.fetch_update(
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+            |committed| Some(committed.saturating_sub(bytes)),
+        ));
     }
 
     /// Reserves room for `bytes` of frames under the lane cap, or refuses at once.
@@ -2935,10 +3199,36 @@ impl ShardedWal {
                 )?));
             }
         }
+        let (shutdown, _) = watch::channel(false);
         Ok(Self {
             lanes,
             store: OnceLock::new(),
+            shutdown,
+            shipper_handles: Mutex::new(Vec::new()),
         })
+    }
+
+    fn subscribe_shutdown(&self) -> watch::Receiver<bool> {
+        self.shutdown.subscribe()
+    }
+
+    fn signal_shutdown(&self) {
+        drop(self.shutdown.send(true));
+    }
+
+    fn take_shipper_handles(&self) -> Vec<tokio::task::JoinHandle<()>> {
+        self.shipper_handles
+            .lock()
+            .map(|mut handles| std::mem::take(&mut *handles))
+            .unwrap_or_default()
+    }
+
+    /// Total bytes held by WAL segments on disk across every lane.
+    fn total_live_bytes(&self) -> u64 {
+        self.lanes
+            .iter()
+            .map(|lane| lane.live_bytes.load(Ordering::Relaxed))
+            .fold(0u64, u64::saturating_add)
     }
 
     /// Attach the durability tier and start shipping sealed segments.
@@ -2948,14 +3238,19 @@ impl ShardedWal {
     fn attach_object_store(&self, store: &Arc<WalSegmentStore>) {
         drop(self.store.set(Arc::clone(store)));
         let mut senders = Vec::with_capacity(SEGMENT_SHIPPER_WORKERS);
+        let mut handles = Vec::with_capacity(SEGMENT_SHIPPER_WORKERS);
         for _ in 0..SEGMENT_SHIPPER_WORKERS {
             let (sender, receiver) = mpsc::channel(SEGMENT_SHIPPER_QUEUE);
             senders.push(sender);
-            tokio::spawn(run_segment_shipper(
+            handles.push(tokio::spawn(run_segment_shipper(
                 self.lanes.clone(),
                 Arc::clone(store),
                 receiver,
-            ));
+                self.subscribe_shutdown(),
+            )));
+        }
+        if let Ok(mut guard) = self.shipper_handles.lock() {
+            guard.extend(handles);
         }
         for (index, lane) in self.lanes.iter().enumerate() {
             drop(
@@ -2988,24 +3283,35 @@ impl ShardedWal {
     /// what lets it delete the objects it took them from.
     async fn flush_segments_to(&self, store: &WalSegmentStore) -> u64 {
         self.seal_all_async().await;
-        let mut shipped = 0;
+        let mut pending: Vec<(&Arc<WalLane>, u64, u64)> = Vec::new();
         for lane in &self.lanes {
+            let active = lane.active_seq.load(Ordering::Acquire);
             for seq in lane.unexported_segments() {
+                if !store.is_confirmed_uploaded(&lane.lane_key, seq) {
+                    let distance_from_tail = active.saturating_sub(1).saturating_sub(seq);
+                    pending.push((lane, seq, distance_from_tail));
+                }
+            }
+        }
+        // Upload active tail segments first (newest-first) so the freshest
+        // unshipped tails land before older backlog if shutdown runs out of time.
+        pending.sort_unstable_by(|a, b| a.2.cmp(&b.2).then_with(|| b.1.cmp(&a.1)));
+
+        futures_util::stream::iter(pending)
+            .map(|(lane, seq, _)| async move {
                 let Some(bytes) = lane.read_segment_async(seq).await else {
-                    continue;
+                    return 0u64;
                 };
                 let len = bytes.len() as u64;
                 match store.put_segment(&lane.lane_key, seq, bytes).await {
                     Ok(()) => {
-                        shipped += len;
                         metrics::wal_segment_shipped(lane.shard, lane.destination.as_str(), len);
                         // Exported while the PUT was in flight: the shipper's delete may
                         // have run before the object landed, so drop it here too.
                         if lane.is_exported(seq) {
-                            if let Err(error) = store.delete_segment(&lane.lane_key, seq).await {
-                                report_ship_failure(lane, seq, &error);
-                            }
+                            delete_segment_with_retry(lane, store, seq).await;
                         }
+                        len
                     }
                     Err(error) => {
                         warn!(
@@ -3016,11 +3322,13 @@ impl ShardedWal {
                             %error,
                             "Failed to ship a WAL segment during shutdown flush"
                         );
+                        0
                     }
                 }
-            }
-        }
-        shipped
+            })
+            .buffer_unordered(4)
+            .fold(0u64, |acc, len| async move { acc + len })
+            .await
     }
 
     /// Relocate any pre-segment WAL file into the lane's segment directory.
@@ -3178,8 +3486,7 @@ impl ShardedWal {
         if let Err(error) = store.heartbeat().await {
             warn!(error = %error, "Failed the first WAL owner heartbeat before recovery");
         }
-        let now = Utc::now();
-        let owners = match store.stale_owners(now).await {
+        let owners = match store.stale_owners(Utc::now()).await {
             Ok(owners) => owners,
             Err(error) => {
                 warn!(error = %error, "Failed to list WAL owners; skipping orphan recovery");
@@ -3198,7 +3505,16 @@ impl ShardedWal {
             .map(|lane| lane.active_seq.load(Ordering::Acquire))
             .collect();
         for owner in owners {
-            let claim = match store.claim(&owner, now).await {
+            let local_bytes = self.total_live_bytes();
+            if local_bytes >= cfg.queue_max_bytes {
+                warn!(
+                    local_bytes,
+                    max_bytes = cfg.queue_max_bytes,
+                    "Local WAL reached capacity; stopping orphan recovery for remaining owners"
+                );
+                break;
+            }
+            let claim = match store.claim(&owner, Utc::now()).await {
                 Ok(Some(claim)) => claim,
                 Ok(None) => {
                     info!(owner, "Another task is already recovering this WAL owner");
@@ -3281,6 +3597,17 @@ impl ShardedWal {
                 left_behind += total - index;
                 break;
             }
+            let local_bytes = self.total_live_bytes();
+            if local_bytes >= cfg.queue_max_bytes {
+                warn!(
+                    owner,
+                    local_bytes,
+                    max_bytes = cfg.queue_max_bytes,
+                    "Local WAL reached capacity; leaving remaining orphaned segments for a later boot"
+                );
+                left_behind += total - index;
+                break;
+            }
             let (frames, outcome) = self
                 .recover_segment(cfg, store, owner, &segment, reshipped_below)
                 .await;
@@ -3343,11 +3670,9 @@ impl ShardedWal {
             );
             return (0, SegmentRecovery::Kept);
         }
-        let frames = decode_segment_frames(&bytes);
-        let mut recovered = 0usize;
-        let mut committed = true;
-        for frame in frames {
-            let encoded = EncodedFrame {
+        let encoded_frames: Vec<EncodedFrame> = decode_segment_frames(&bytes)
+            .into_iter()
+            .map(|frame| EncodedFrame {
                 routing_key: 0, // the lane is already decided by the key
                 org_id: frame.org_id,
                 signal: frame.signal,
@@ -3356,22 +3681,23 @@ impl ShardedWal {
                 retention_days: replayed_stamp(frame.signal, &frame.payload),
                 row_count: frame.row_count,
                 payload: Bytes::from(frame.payload),
-            };
-            // Bypass the lane cap: these frames were accepted by the task that
-            // died, and rejecting them here is the loss this whole tier exists
-            // to prevent.
-            if let Err(error) = self.append_relocated(lane, &encoded).await {
+            })
+            .collect();
+        // Bypass the per-lane cap (global disk cap is enforced between segments):
+        // write the whole recovered segment with one fsync instead of one per frame.
+        let (recovered, committed) = match self.append_relocated_batch(lane, &encoded_frames).await
+        {
+            Ok(count) => (count, true),
+            Err(error) => {
                 warn!(
                     owner,
                     key = segment.key,
                     error = %error,
-                    "Failed to re-commit an orphaned WAL frame"
+                    "Failed to re-commit an orphaned WAL segment"
                 );
-                committed = false;
-                break;
+                (0, false)
             }
-            recovered += 1;
-        }
+        };
         // Sealed and re-shipped even after a partial commit, so whatever did
         // land is exported; the source stays for a later boot.
         let reshipped = self
@@ -3460,14 +3786,35 @@ impl ShardedWal {
     /// Frames relocated at boot: no cap, and nothing to deliver, because the
     /// lane replays them from disk.
     async fn append_relocated(&self, lane: usize, frame: &EncodedFrame) -> Result<(), String> {
-        let encoded = encode_wal_frame(frame)?;
-        self.append_delivering(lane, encoded, Bytes::new(), false, Box::new(|_, _, _| {}))
+        self.append_relocated_batch(lane, std::slice::from_ref(frame))
             .await
             .map(|_| ())
     }
 
-    /// Append an encoded frame and return once it is durable. `deliver` runs
-    /// first, from the blocking task, so it still runs if this future is dropped.
+    /// Relocate a batch of frames (one recovered segment) with a single fsync
+    /// per local segment instead of one fsync per frame.
+    async fn append_relocated_batch(
+        &self,
+        lane: usize,
+        frames: &[EncodedFrame],
+    ) -> Result<usize, String> {
+        if frames.is_empty() {
+            return Ok(0);
+        }
+        let mut encoded = Vec::with_capacity(frames.len());
+        for frame in frames {
+            encoded.push(encode_wal_frame(frame)?);
+        }
+        let lane_ref = self.lane(lane)?;
+        tokio::task::spawn_blocking(move || lane_ref.append_relocated_batch_blocking(&encoded))
+            .await
+            .map_err(|error| format!("join WAL relocated batch append: {error}"))?
+    }
+
+    /// Append an encoded frame and return once it is durable. If the caller is
+    /// dropped before the frame is written to disk, the append aborts without
+    /// writing; once written and fsynced, `deliver` always runs so disk and the
+    /// export channel stay consistent.
     #[hotpath::measure]
     async fn append_delivering(
         &self,
@@ -3478,11 +3825,15 @@ impl ShardedWal {
         deliver: Delivery,
     ) -> Result<Appended, String> {
         let lane_ref = self.lane(lane)?;
-        // A caller dropped mid-append (a request timeout) has already answered
-        // with a retryable error, so its frame must not reach export as well.
-        let (waiting, deliver) = while_caller_waits(deliver, Arc::clone(&lane_ref));
+        let (waiting, still_waiting) = WaitingCaller::new();
         let appended = tokio::task::spawn_blocking(move || {
-            lane_ref.append_blocking(&head, &payload, enforce_cap, deliver)
+            lane_ref.append_blocking_if_waiting(
+                &head,
+                &payload,
+                enforce_cap,
+                Some(&still_waiting),
+                deliver,
+            )
         })
         .await
         .map_err(|error| format!("join WAL append: {error}"))?;
@@ -3533,6 +3884,18 @@ impl ShardedWal {
         tokio::task::spawn_blocking(move || lane_ref.mark_exported_blocking(cursor, bytes))
             .await
             .map_err(|error| format!("join WAL cursor: {error}"))?
+    }
+
+    async fn reclaim_empty_replayed(
+        &self,
+        lane: usize,
+        seq: u64,
+        offset: u64,
+    ) -> Result<(), String> {
+        let lane_ref = self.lane(lane)?;
+        tokio::task::spawn_blocking(move || lane_ref.reclaim_empty_replayed_blocking(seq, offset))
+            .await
+            .map_err(|error| format!("join WAL empty replay reclaim: {error}"))?
     }
 }
 
@@ -3628,8 +3991,37 @@ async fn until_uploads_fenced(
 /// Uploads tried for one sealed segment before it is left local-only.
 const SEGMENT_SHIP_ATTEMPTS: u32 = 3;
 
-/// Wait between two upload attempts of one segment.
-const SEGMENT_SHIP_RETRY_DELAY: Duration = Duration::from_secs(1);
+/// Base delay for the first retry of a failed segment upload or delete.
+const SEGMENT_SHIP_RETRY_DELAY: Duration = Duration::from_millis(500);
+
+/// Maximum backoff between retries of a failed segment upload or delete.
+const SEGMENT_SHIP_RETRY_MAX: Duration = Duration::from_secs(4);
+
+/// Retries after an initial failed segment DELETE (3 total attempts).
+const SEGMENT_DELETE_RETRIES: u32 = 2;
+
+/// Short exponential backoff with equal jitter in `[base/2, base]` for
+/// retryable S3 shipper errors.
+fn ship_retry_delay(attempt: u32) -> Duration {
+    let shift = attempt.saturating_sub(1).min(4);
+    let base_ms = u64::try_from(SEGMENT_SHIP_RETRY_DELAY.as_millis())
+        .unwrap_or(500)
+        .saturating_mul(1u64 << shift)
+        .min(u64::try_from(SEGMENT_SHIP_RETRY_MAX.as_millis()).unwrap_or(4_000));
+    let half = base_ms / 2;
+    let rand = u64::try_from(uuid::Uuid::new_v4().as_u128() & u128::from(u64::MAX))
+        .unwrap_or_default();
+    let jitter = if half == 0 { 0 } else { rand % (half + 1) };
+    Duration::from_millis(half + jitter)
+}
+
+/// Resolves once `shutdown` becomes `true`. Stays pending if the sender is
+/// dropped without signalling shutdown.
+async fn wait_for_shutdown(shutdown: &mut watch::Receiver<bool>) {
+    if shutdown.wait_for(|stopped| *stopped).await.is_err() {
+        std::future::pending::<()>().await;
+    }
+}
 
 /// A sealed segment the shipper still owes an upload: waiting out the ship
 /// grace, or waiting to retry a failed attempt.
@@ -3658,6 +4050,7 @@ fn run_segment_shipper(
     lanes: Vec<Arc<WalLane>>,
     store: Arc<WalSegmentStore>,
     mut receiver: mpsc::Receiver<SegmentEvent>,
+    mut shutdown: watch::Receiver<bool>,
 ) -> impl std::future::Future<Output = ()> {
     // Per lane, the next segment expected to seal, read when the shipper is created.
     // A lane seals in sequence, so a `Sealed` past it means dropped events: ship the gap.
@@ -3668,61 +4061,62 @@ fn run_segment_shipper(
     let grace = store.ship_grace();
     async move {
         let mut pending: Vec<PendingShip> = Vec::new();
+        let mut fenced_until: Option<tokio::time::Instant> = None;
         loop {
-            let next_due = pending.iter().map(|ship| ship.due).min();
+            if *shutdown.borrow() {
+                return;
+            }
+            let min_due = pending.iter().map(|ship| ship.due).min();
+            let next_due = match (min_due, fenced_until) {
+                (Some(due), Some(until)) => Some(due.max(until)),
+                (Some(due), None) => Some(due),
+                (None, _) => None,
+            };
             // Unbiased, so slow deletes cannot starve due uploads, nor uploads the events.
             tokio::select! {
+                () = wait_for_shutdown(&mut shutdown) => return,
                 event = receiver.recv() => {
                     let Some(event) = event else {
                         return;
                     };
-                    let (SegmentEvent::Sealed { lane, seq } | SegmentEvent::Exported { lane, seq }) =
-                        event;
-                    let (Some(lane_ref), Some(next)) = (lanes.get(lane), next_sealed.get_mut(lane))
-                    else {
-                        continue;
-                    };
-                    match event {
-                        SegmentEvent::Sealed { .. } => {
-                            let from = (*next).min(seq);
-                            *next = (*next).max(seq.saturating_add(1));
-                            let due = tokio::time::Instant::now() + grace;
-                            for sealed in from..=seq {
-                                // The store is not keeping up; this one stays local-only.
-                                if pending.len() >= SEGMENT_SHIPPER_QUEUE {
-                                    metrics::wal_ship_dropped(
-                                        lane_ref.shard,
-                                        lane_ref.destination.as_str(),
-                                    );
-                                    continue;
-                                }
-                                pending.push(PendingShip { lane, seq: sealed, due, attempts: 0 });
-                            }
-                        }
-                        SegmentEvent::Exported { .. } => {
-                            let waiting = pending
-                                .iter()
-                                .position(|ship| ship.lane == lane && ship.seq == seq)
-                                .map(|index| pending.swap_remove(index));
-                            // Never uploaded, so the bucket holds nothing to delete, unless
-                            // the shutdown flush uploaded it outside the shipper.
-                            if waiting.is_some_and(|ship| ship.attempts == 0)
-                                && !store.shutdown_flush_started()
-                            {
-                                metrics::wal_ship_skipped(
-                                    lane_ref.shard,
-                                    lane_ref.destination.as_str(),
-                                );
-                            } else if let Err(error) =
-                                store.delete_segment(&lane_ref.lane_key, seq).await
-                            {
-                                report_ship_failure(lane_ref, seq, &error);
-                            }
+                    if let Some((lane_ref, seq)) = apply_shipper_event(
+                        event,
+                        &lanes,
+                        &mut next_sealed,
+                        &mut pending,
+                        &store,
+                        grace,
+                    ) {
+                        tokio::select! {
+                            biased;
+                            () = wait_for_shutdown(&mut shutdown) => return,
+                            () = delete_segment_with_retry(lane_ref, &store, seq) => {}
                         }
                     }
                 }
                 () = sleep_until_due(next_due) => {
-                    let Some(index) = pending.iter().position(|ship| Some(ship.due) == next_due)
+                    // Check the fence once per wakeup instead of popping and
+                    // re-queuing every pending segment while fenced.
+                    match store.upload_fence() {
+                        SegmentFence::Hold => {
+                            fenced_until =
+                                Some(tokio::time::Instant::now() + UPLOAD_FENCE_RECHECK);
+                            continue;
+                        }
+                        SegmentFence::Claimed => {
+                            pending.clear();
+                            fenced_until = None;
+                            continue;
+                        }
+                        SegmentFence::Live => {
+                            fenced_until = None;
+                        }
+                    }
+                    let Some(index) = pending
+                        .iter()
+                        .enumerate()
+                        .min_by_key(|(_, ship)| ship.due)
+                        .map(|(index, _)| index)
                     else {
                         continue;
                     };
@@ -3730,32 +4124,37 @@ fn run_segment_shipper(
                     let Some(lane_ref) = lanes.get(ship.lane) else {
                         continue;
                     };
-                    let attempts = match ship_sealed_segment(lane_ref, &store, ship.seq).await {
-                        ShipOutcome::Done => continue,
+                    let outcome = tokio::select! {
+                        biased;
+                        () = wait_for_shutdown(&mut shutdown) => return,
+                        outcome = ship_sealed_segment(lane_ref, &store, ship.seq) => outcome,
+                    };
+                    match outcome {
+                        ShipOutcome::Done => {}
                         // Nothing was sent, so no attempt is spent. Exporting the segment ends the wait.
                         ShipOutcome::Fenced => {
-                            pending.push(PendingShip {
-                                due: tokio::time::Instant::now() + UPLOAD_FENCE_RECHECK,
-                                ..ship
-                            });
-                            continue;
+                            pending.push(ship);
+                            fenced_until =
+                                Some(tokio::time::Instant::now() + UPLOAD_FENCE_RECHECK);
                         }
-                        ShipOutcome::Failed => ship.attempts + 1,
-                    };
-                    if attempts < SEGMENT_SHIP_ATTEMPTS {
-                        pending.push(PendingShip {
-                            due: tokio::time::Instant::now() + SEGMENT_SHIP_RETRY_DELAY,
-                            attempts,
-                            ..ship
-                        });
-                    } else {
-                        warn!(
-                            shard = lane_ref.shard,
-                            destination = lane_ref.destination.as_str(),
-                            segment = ship.seq,
-                            attempts,
-                            "Leaving a WAL segment local-only after its uploads failed"
-                        );
+                        ShipOutcome::Failed => {
+                            let attempts = ship.attempts + 1;
+                            if attempts < SEGMENT_SHIP_ATTEMPTS {
+                                pending.push(PendingShip {
+                                    due: tokio::time::Instant::now() + ship_retry_delay(attempts),
+                                    attempts,
+                                    ..ship
+                                });
+                            } else {
+                                warn!(
+                                    shard = lane_ref.shard,
+                                    destination = lane_ref.destination.as_str(),
+                                    segment = ship.seq,
+                                    attempts,
+                                    "Leaving a WAL segment local-only after its uploads failed"
+                                );
+                            }
+                        }
                     }
                 }
             }
@@ -3763,13 +4162,85 @@ fn run_segment_shipper(
     }
 }
 
+/// Update `pending` for one shipper event; returns `(lane, seq)` when an
+/// exported segment should be deleted from the object store.
+fn apply_shipper_event<'a>(
+    event: SegmentEvent,
+    lanes: &'a [Arc<WalLane>],
+    next_sealed: &mut [u64],
+    pending: &mut Vec<PendingShip>,
+    store: &WalSegmentStore,
+    grace: Duration,
+) -> Option<(&'a Arc<WalLane>, u64)> {
+    let (SegmentEvent::Sealed { lane, seq } | SegmentEvent::Exported { lane, seq }) = event;
+    let (Some(lane_ref), Some(next)) = (lanes.get(lane), next_sealed.get_mut(lane)) else {
+        return None;
+    };
+    match event {
+        SegmentEvent::Sealed { .. } => {
+            let from = (*next).min(seq);
+            *next = (*next).max(seq.saturating_add(1));
+            let due = tokio::time::Instant::now() + grace;
+            for sealed in from..=seq {
+                // The store is not keeping up; this one stays local-only.
+                if pending.len() >= SEGMENT_SHIPPER_QUEUE {
+                    metrics::wal_ship_dropped(lane_ref.shard, lane_ref.destination.as_str());
+                    continue;
+                }
+                pending.push(PendingShip {
+                    lane,
+                    seq: sealed,
+                    due,
+                    attempts: 0,
+                });
+            }
+            None
+        }
+        SegmentEvent::Exported { .. } => {
+            let waiting = pending
+                .iter()
+                .position(|ship| ship.lane == lane && ship.seq == seq)
+                .map(|index| pending.swap_remove(index));
+            // Never uploaded, so the bucket holds nothing to delete, unless
+            // the shutdown flush uploaded it outside the shipper.
+            if waiting.is_some_and(|ship| ship.attempts == 0) && !store.shutdown_flush_started() {
+                metrics::wal_ship_skipped(lane_ref.shard, lane_ref.destination.as_str());
+                None
+            } else {
+                Some((lane_ref, seq))
+            }
+        }
+    }
+}
+
+/// Delete a segment from S3 with bounded retries on retryable errors.
+async fn delete_segment_with_retry(lane: &WalLane, store: &WalSegmentStore, seq: u64) {
+    for attempt in 0..=SEGMENT_DELETE_RETRIES {
+        match store.delete_segment(&lane.lane_key, seq).await {
+            Ok(()) => return,
+            Err(error) => {
+                if attempt < SEGMENT_DELETE_RETRIES
+                    && error.is_retryable()
+                    && !store.is_claimed()
+                    && !store.is_retired()
+                {
+                    sleep(ship_retry_delay(attempt + 1)).await;
+                    continue;
+                }
+                report_ship_failure(lane, seq, &error);
+                return;
+            }
+        }
+    }
+}
+
 #[derive(Debug, Eq, PartialEq)]
 enum ShipOutcome {
-    /// Uploaded, or no longer owed (exported, gone, or ceded to a claimer).
+    /// Uploaded, or no longer owed (exported, gone, permanent rejection, or ceded).
     Done,
     /// Refused before any request while this owner cannot prove it is alive.
     Fenced,
-    /// The PUT failed and is worth another attempt.
+    /// The PUT failed with a retryable error and is worth another attempt.
     Failed,
 }
 
@@ -3793,13 +4264,20 @@ async fn ship_sealed_segment(lane: &Arc<WalLane>, store: &WalSegmentStore, seq: 
     match store.put_segment(&lane.lane_key, seq, bytes).await {
         Ok(()) => {
             metrics::wal_segment_shipped(lane.shard, lane.destination.as_str(), len);
+            if lane.is_exported(seq) {
+                delete_segment_with_retry(lane, store, seq).await;
+            }
             ShipOutcome::Done
         }
         Err(PutSegmentError::Fenced) => ShipOutcome::Fenced,
         Err(PutSegmentError::Claimed) => ShipOutcome::Done,
         Err(PutSegmentError::Store(error)) => {
             report_ship_failure(lane, seq, &error);
-            ShipOutcome::Failed
+            if error.is_retryable() {
+                ShipOutcome::Failed
+            } else {
+                ShipOutcome::Done
+            }
         }
     }
 }
@@ -3817,18 +4295,31 @@ fn report_ship_failure(lane: &WalLane, seq: u64, error: &crate::aws::S3Error) {
 }
 
 fn write_cursor(path: &Path, cursor: SegmentCursor) -> Result<(), String> {
+    let tmp = path.with_extension("cursor.tmp");
     let mut cursor_file = OpenOptions::new()
         .create(true)
         .write(true)
         .truncate(true)
-        .open(path)
-        .map_err(|error| format!("open WAL cursor: {error}"))?;
+        .open(&tmp)
+        .map_err(|error| format!("open WAL cursor temp: {error}"))?;
     cursor_file
         .write_all(format!("{} {}", cursor.seq, cursor.offset).as_bytes())
-        .map_err(|error| format!("write WAL cursor: {error}"))?;
+        .map_err(|error| format!("write WAL cursor temp: {error}"))?;
     cursor_file
-        .sync_data()
-        .map_err(|error| format!("sync WAL cursor: {error}"))
+        .sync_all()
+        .map_err(|error| format!("sync WAL cursor temp: {error}"))?;
+    drop(cursor_file);
+    std::fs::rename(&tmp, path).map_err(|error| format!("rename WAL cursor: {error}"))?;
+    if let Some(parent) = path.parent() {
+        if let Err(error) = File::open(parent).and_then(|dir| dir.sync_all()) {
+            warn!(
+                dir = %parent.display(),
+                %error,
+                "Failed to fsync WAL lane directory after updating cursor"
+            );
+        }
+    }
+    Ok(())
 }
 
 /// Read a lane cursor. A missing, empty or unparseable cursor reads as the
@@ -3922,6 +4413,16 @@ fn replay_segment(
             // window to export in instead of being shed on sight.
             enqueued_at: Instant::now(),
         });
+    }
+    let file_len = file
+        .metadata()
+        .map_err(|error| format!("stat WAL replay {}: {error}", path.display()))?
+        .len();
+    if offset < file_len {
+        if let Ok(mut ends) = lane_ref.torn_ends.lock() {
+            ends.insert(seq, offset);
+        }
+        lane_ref.forget_committed(file_len - offset);
     }
     Ok(frames)
 }
@@ -4049,9 +4550,15 @@ struct DecodedWalFrame {
 )]
 fn read_wal_frame(file: &mut impl Read, start: u64) -> Result<Option<DecodedWalFrame>, String> {
     let mut prefix = [0u8; 6];
-    let read = file
-        .read(&mut prefix)
-        .map_err(|error| format!("read WAL header: {error}"))?;
+    let mut read = 0usize;
+    while read < prefix.len() {
+        match file.read(&mut prefix[read..]) {
+            Ok(0) => break,
+            Ok(n) => read += n,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(format!("read WAL header: {error}")),
+        }
+    }
     if read == 0 {
         return Ok(None);
     }
@@ -4329,12 +4836,22 @@ struct ExportWorker {
     /// endpoints. See `new_with_object_store` for why it is separate.
     clickhouse_http: HttpClient,
     receiver: mpsc::Receiver<QueuedFrame>,
+    shutdown: watch::Receiver<bool>,
 }
 
 impl ExportWorker {
     async fn run(mut self) {
+        let mut shutdown = self.shutdown.clone();
         let mut buffer = Vec::new();
-        while let Some(frame) = self.receiver.recv().await {
+        loop {
+            let frame = tokio::select! {
+                biased;
+                () = wait_for_shutdown(&mut shutdown) => return,
+                maybe = self.receiver.recv() => match maybe {
+                    Some(frame) => frame,
+                    None => return,
+                },
+            };
             let batch_started = Instant::now();
             let mut batch_rows = frame.row_count;
             let mut batch_bytes = frame.payload.len();
@@ -4344,6 +4861,8 @@ impl ExportWorker {
                 tokio::pin!(deadline);
                 loop {
                     tokio::select! {
+                        biased;
+                        () = wait_for_shutdown(&mut shutdown) => return,
                         maybe = self.receiver.recv() => {
                             match maybe {
                                 Some(frame) => {
@@ -4405,12 +4924,18 @@ impl ExportWorker {
                     }
                 }
             };
-            if let Err(error) = exported.instrument(span).await {
-                // The WAL cursor did not advance and the batch is gone from memory:
-                // it is exported again only if a restart replays the lane before a
-                // later batch moves the cursor past it. A destination drop is Ok.
-                record_stage_error(&span_handle, "export_batch", &error, true);
-                error!(shard = self.shard, error = %error, "Telemetry export worker failed batch");
+            tokio::select! {
+                biased;
+                () = wait_for_shutdown(&mut shutdown) => return,
+                result = exported.instrument(span) => {
+                    if let Err(error) = result {
+                        // The WAL cursor did not advance and the batch is gone from memory:
+                        // it is exported again only if a restart replays the lane before a
+                        // later batch moves the cursor past it. A destination drop is Ok.
+                        record_stage_error(&span_handle, "export_batch", &error, true);
+                        error!(shard = self.shard, error = %error, "Telemetry export worker failed batch");
+                    }
+                }
             }
         }
     }
@@ -10606,15 +11131,35 @@ mod tests {
             })
         };
 
-        let (gone, deliver) = while_caller_waits(counting(), Arc::clone(&lane));
+        let (gone, still_waiting) = WaitingCaller::new();
         drop(gone);
-        lane.append_blocking(&encoded_test_frame(64), &[], true, deliver)
-            .expect("the frame is still made durable");
-        assert_eq!(ran.load(Ordering::SeqCst), 0, "but never reaches export");
+        let err = lane
+            .append_blocking_if_waiting(
+                &encoded_test_frame(64),
+                &[],
+                true,
+                Some(&still_waiting),
+                counting(),
+            )
+            .err()
+            .expect("already-cancelled caller aborts before writing to disk");
+        assert!(err.contains("cancelled"));
+        assert_eq!(ran.load(Ordering::SeqCst), 0, "never reaches export");
+        assert_eq!(
+            file_len(&segment_path(&lane.dir, 0)),
+            0,
+            "cancelled caller writes nothing to disk"
+        );
 
-        let (waiting, deliver) = while_caller_waits(counting(), Arc::clone(&lane));
-        lane.append_blocking(&encoded_test_frame(64), &[], true, deliver)
-            .expect("append");
+        let (waiting, still_waiting) = WaitingCaller::new();
+        lane.append_blocking_if_waiting(
+            &encoded_test_frame(64),
+            &[],
+            true,
+            Some(&still_waiting),
+            counting(),
+        )
+        .expect("append");
         drop(waiting);
         assert_eq!(
             ran.load(Ordering::SeqCst),
@@ -10630,26 +11175,229 @@ mod tests {
         let lane = Arc::new(lane);
         let nothing = || -> Delivery { Box::new(|_, _, _| {}) };
 
-        let (gone, deliver) = while_caller_waits(nothing(), Arc::clone(&lane));
+        let (gone, still_waiting) = WaitingCaller::new();
         drop(gone);
-        lane.append_blocking(&encoded_test_frame(64), &[], true, deliver)
-            .expect("append");
+        assert!(lane
+            .append_blocking_if_waiting(
+                &encoded_test_frame(64),
+                &[],
+                true,
+                Some(&still_waiting),
+                nothing(),
+            )
+            .is_err());
         assert_eq!(
             lane.backlog_bytes(),
             0,
-            "nothing will export a skipped frame, so it must not hold the drain open"
+            "an aborted append is never written and adds no backlog"
         );
+        assert_eq!(lane.live_bytes.load(Ordering::Relaxed), 0);
 
         let delivered = encoded_test_frame(64);
-        let (waiting, deliver) = while_caller_waits(nothing(), Arc::clone(&lane));
-        lane.append_blocking(&delivered, &[], true, deliver)
-            .expect("append");
+        let (waiting, still_waiting) = WaitingCaller::new();
+        lane.append_blocking_if_waiting(
+            &delivered,
+            &[],
+            true,
+            Some(&still_waiting),
+            nothing(),
+        )
+        .expect("append");
         drop(waiting);
         assert_eq!(
             lane.backlog_bytes(),
             delivered.len() as u64,
             "a delivered frame is backlog until it exports"
         );
+        drop(std::fs::remove_dir_all(queue_dir));
+    }
+
+    #[test]
+    fn cancelled_caller_after_write_still_delivers_synced_frame() {
+        let (lane, _probe, queue_dir) =
+            slow_sync_lane("wal-caller-mid-fsync", Duration::from_millis(80));
+        let lane = Arc::new(lane);
+        let delivered = Arc::new(AtomicU64::new(0));
+        let (waiting, still_waiting) = WaitingCaller::new();
+        let frame = encoded_test_frame(64);
+
+        std::thread::scope(|scope| {
+            let lane_ref = Arc::clone(&lane);
+            let delivered_ref = Arc::clone(&delivered);
+            let still_waiting_ref = Arc::clone(&still_waiting);
+            scope.spawn(move || {
+                lane_ref
+                    .append_blocking_if_waiting(
+                        &frame,
+                        &[],
+                        true,
+                        Some(&still_waiting_ref),
+                        Box::new(move |_, _, _| {
+                            delivered_ref.fetch_add(1, Ordering::SeqCst);
+                        }),
+                    )
+                    .expect("frame written before cancellation finishes syncing");
+            });
+            // Wait until the frame is written and fsync is in flight, then drop caller.
+            while file_len(&segment_path(&lane.dir, 0)) == 0 {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            drop(waiting);
+        });
+
+        assert_eq!(
+            delivered.load(Ordering::SeqCst),
+            1,
+            "once written and fsynced, the frame must still be delivered to stay consistent with disk"
+        );
+        assert_eq!(lane.backlog_bytes(), file_len(&segment_path(&lane.dir, 0)));
+        drop(std::fs::remove_dir_all(queue_dir));
+    }
+
+    #[test]
+    fn failed_sync_truncates_unsynced_bytes_and_failed_truncate_never_ships() {
+        let (lane, probe, queue_dir) = slow_sync_lane("wal-sync-fail-hygiene", Duration::ZERO);
+        let noop = || -> Delivery { Box::new(|_, _, _| {}) };
+        let frame = encoded_test_frame(64);
+        let frame_len = frame.len() as u64;
+
+        lane.append_blocking(&frame, &[], true, noop())
+            .expect("first frame syncs");
+        assert_eq!(lane.live_bytes.load(Ordering::Relaxed), frame_len);
+
+        // Next sync fails and truncate succeeds: unsynced bytes are cut off and live_bytes restored.
+        probe.fail.store(true, Ordering::SeqCst);
+        assert!(lane.append_blocking(&frame, &[], true, noop()).is_err());
+        assert_eq!(file_len(&segment_path(&lane.dir, 0)), frame_len);
+        assert_eq!(lane.live_bytes.load(Ordering::Relaxed), frame_len);
+        assert_eq!(lane.backlog_bytes(), frame_len);
+
+        // Seal segment 0 so segment 1 starts clean, then fail both sync and truncate.
+        probe.fail.store(false, Ordering::SeqCst);
+        lane.seal_if_dirty().expect("seal seg 0");
+        probe.fail.store(true, Ordering::SeqCst);
+        lane.fail_truncate.store(true, Ordering::SeqCst);
+        assert!(lane.append_blocking(&frame, &[], true, noop()).is_err());
+        assert_eq!(
+            lane.read_segment(1),
+            None,
+            "an unsynced-only torn segment must never be read for S3 shipping"
+        );
+        assert_eq!(
+            lane.active_seq.load(Ordering::Acquire),
+            2,
+            "the torn segment is retired so later writes go to a fresh segment"
+        );
+        drop(std::fs::remove_dir_all(queue_dir));
+    }
+
+    #[test]
+    fn seal_if_dirty_drains_in_flight_sync_before_sealing() {
+        let (lane, probe, queue_dir) =
+            slow_sync_lane("wal-seal-drains-sync", Duration::from_millis(80));
+        let lane = Arc::new(lane);
+        let frame = encoded_test_frame(64);
+        let frame_len = frame.len() as u64;
+
+        std::thread::scope(|scope| {
+            let writer_lane = Arc::clone(&lane);
+            let writer_frame = frame.clone();
+            scope.spawn(move || {
+                writer_lane
+                    .append_blocking(&writer_frame, &[], true, Box::new(|_, _, _| {}))
+                    .expect("append");
+            });
+            while file_len(&segment_path(&lane.dir, 0)) == 0 {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            // Trigger seal while the first append's sync is still in flight.
+            lane.seal_if_dirty().expect("seal_if_dirty");
+            assert!(
+                probe.syncs.load(Ordering::SeqCst) >= 1,
+                "seal_if_dirty must wait for the in-flight sync before sealing"
+            );
+            assert_eq!(lane.active_seq.load(Ordering::Acquire), 1);
+            assert_eq!(file_len(&segment_path(&lane.dir, 0)), frame_len);
+        });
+        drop(std::fs::remove_dir_all(queue_dir));
+    }
+
+    #[test]
+    fn write_cursor_writes_atomically_via_temp_file() {
+        let queue_dir = unique_test_dir("wal-atomic-cursor");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let path = queue_dir.join("lane.cursor");
+        let cursor = SegmentCursor {
+            seq: 42,
+            offset: 1234,
+        };
+        write_cursor(&path, cursor).expect("write cursor");
+        assert_eq!(read_cursor(&path), cursor);
+        assert!(
+            !path.with_extension("cursor.tmp").exists(),
+            "temp cursor file is renamed into place"
+        );
+        drop(std::fs::remove_dir_all(queue_dir));
+    }
+
+    #[test]
+    fn read_wal_frame_handles_short_reads_and_interrupted() {
+        struct TrickleReader {
+            data: Vec<u8>,
+            pos: usize,
+            interrupted_once: bool,
+        }
+
+        impl Read for TrickleReader {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                if !self.interrupted_once {
+                    self.interrupted_once = true;
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::Interrupted,
+                        "eintr",
+                    ));
+                }
+                if self.pos >= self.data.len() {
+                    return Ok(0);
+                }
+                let take = buf.len().min(1);
+                buf[..take].copy_from_slice(&self.data[self.pos..self.pos + take]);
+                self.pos += take;
+                Ok(take)
+            }
+        }
+
+        let frame = wal_test_frame(48);
+        let encoded = encode_wal_frame(&frame).expect("encode");
+        let mut reader = TrickleReader {
+            data: encoded.clone(),
+            pos: 0,
+            interrupted_once: false,
+        };
+        let decoded = read_wal_frame(&mut reader, 0)
+            .expect("decode")
+            .expect("frame");
+        assert_eq!(decoded.end, encoded.len() as u64);
+        assert_eq!(decoded.payload, frame.payload);
+        assert!(read_wal_frame(&mut reader, decoded.end).expect("eof").is_none());
+    }
+
+    #[test]
+    fn append_relocated_batch_uses_single_fsync_per_segment() {
+        let (lane, probe, queue_dir) = slow_sync_lane("wal-relocated-batch", Duration::ZERO);
+        let frames: Vec<Vec<u8>> = (0..4).map(|_| encoded_test_frame(64)).collect();
+        let committed = lane
+            .append_relocated_batch_blocking(&frames)
+            .expect("batch append");
+        assert_eq!(committed, 4);
+        assert_eq!(
+            probe.syncs.load(Ordering::SeqCst),
+            1,
+            "all frames in one segment share a single fsync"
+        );
+        let expected_bytes: u64 = frames.iter().map(|f| f.len() as u64).sum();
+        assert_eq!(lane.backlog_bytes(), expected_bytes);
+        assert_eq!(lane.live_bytes.load(Ordering::Relaxed), expected_bytes);
         drop(std::fs::remove_dir_all(queue_dir));
     }
 
@@ -11071,6 +11819,8 @@ mod tests {
             /// GETs to keys under this prefix answer 200 with a 0-byte body even
             /// when the stored object is non-empty (simulates an anomalous empty read).
             empty_gets: Arc<StdMutex<Option<String>>>,
+            /// Number of upcoming DELETE requests to fail with 500.
+            fail_next_deletes: Arc<AtomicU64>,
             writes: Arc<AtomicU64>,
         }
 
@@ -11102,6 +11852,10 @@ mod tests {
 
             pub(super) fn empty_gets_under(&self, prefix: &str) {
                 *self.empty_gets.lock().unwrap() = Some(prefix.to_owned());
+            }
+
+            pub(super) fn fail_next_deletes(&self, count: u64) {
+                self.fail_next_deletes.store(count, Ordering::SeqCst);
             }
 
             fn next_etag(&self) -> String {
@@ -11196,6 +11950,13 @@ mod tests {
                     (StatusCode::OK, response, Vec::new())
                 }
                 axum::http::Method::DELETE => {
+                    if state
+                        .fail_next_deletes
+                        .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+                        .is_ok()
+                    {
+                        return (StatusCode::INTERNAL_SERVER_ERROR, none, Vec::new());
+                    }
                     if let Some(expected) = headers.get("if-match") {
                         let Some((_, _, etag)) = objects.get(&key) else {
                             return (StatusCode::NOT_FOUND, none, Vec::new());
@@ -11400,6 +12161,7 @@ mod tests {
             wal.lanes.clone(),
             test_wal_store_with_grace(&endpoint, grace),
             receiver,
+            watch::channel(false).1,
         ));
         // A sealed segment the lane still holds, so an upload would have bytes to send.
         let frame = wal_test_frame(200);
@@ -11660,7 +12422,12 @@ mod tests {
         store.heartbeat().await.expect("heartbeat");
         let owner = store.owner().to_owned();
         let (events, receiver) = mpsc::channel(8);
-        tokio::spawn(run_segment_shipper(wal.lanes.clone(), store, receiver));
+        tokio::spawn(run_segment_shipper(
+            wal.lanes.clone(),
+            store,
+            receiver,
+            watch::channel(false).1,
+        ));
 
         let frame = wal_test_frame(200);
         let (first, _, _) = wal.append(0, &frame).await.expect("append a");
@@ -11938,6 +12705,7 @@ mod tests {
             wal.lanes.clone(),
             Arc::clone(&store),
             receiver,
+            watch::channel(false).1,
         ));
         let frame = wal_test_frame(200);
         let (sealed, _, _) = wal.append(0, &frame).await.expect("append a");
@@ -12106,6 +12874,7 @@ mod tests {
             http: Client::new().into(),
             clickhouse_http: Client::new().into(),
             receiver,
+            shutdown: watch::channel(false).1,
         }
     }
 
@@ -13151,6 +13920,324 @@ mod tests {
 
         drop(std::fs::remove_dir_all(old_dir));
         drop(std::fs::remove_dir_all(new_dir));
+    }
+
+    #[tokio::test]
+    async fn flush_segments_to_skips_confirmed_and_uploads_newest_first() {
+        let queue_dir = unique_test_dir("wal-flush-order");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let cfg = segmented_cfg(queue_dir.clone(), 64 * 1024, 240);
+        let (endpoint, bucket) = fake_s3::spawn("maple-wal-test").await;
+        let wal = ShardedWal::open(&cfg).expect("open WAL");
+        let store = test_wal_store(&endpoint);
+        assert!(store.heartbeat().await.expect("heartbeat"));
+        let owner = store.owner().to_owned();
+
+        let frame = wal_test_frame(200);
+        for _ in 0..6 {
+            wal.append(0, &frame).await.expect("append");
+        }
+        // Pre-confirm segment 0 as already uploaded so flush_segments_to skips it.
+        let seg0_bytes = wal.lanes[0].read_segment(0).expect("seg 0");
+        store
+            .put_segment("shard-000-tinybird", 0, seg0_bytes)
+            .await
+            .expect("pre-upload seg 0");
+        assert!(store.is_confirmed_uploaded("shard-000-tinybird", 0));
+
+        // Slow segment PUTs slightly so the first concurrent wave (4 segments: 5,4,3,2)
+        // is observable ahead of the remaining older segment (1).
+        bucket.slow_puts_under("wal/v1/segments/", Duration::from_millis(50));
+        let shipped = wal.flush_segments_to(&store).await;
+        assert!(shipped > 0);
+
+        let key = |seq: u64| format!("wal/v1/segments/{owner}/shard-000-tinybird/{seq:012}.seg");
+        let requests = bucket.requests();
+        let seg0_puts = requests
+            .iter()
+            .filter(|req| **req == format!("PUT {}", key(0)))
+            .count();
+        assert_eq!(seg0_puts, 1, "confirmed segment 0 must not be re-uploaded");
+        for seq in 1..=5 {
+            assert!(bucket.get(&key(seq)).is_some(), "segment {seq} shipped");
+        }
+        let pos_newest = requests
+            .iter()
+            .position(|req| *req == format!("PUT {}", key(5)))
+            .expect("seg 5 PUT");
+        let pos_oldest = requests
+            .iter()
+            .position(|req| *req == format!("PUT {}", key(1)))
+            .expect("seg 1 PUT");
+        assert!(
+            pos_newest < pos_oldest,
+            "active tail segment 5 must upload before older segment 1: {requests:?}"
+        );
+
+        drop(std::fs::remove_dir_all(queue_dir));
+    }
+
+    #[tokio::test]
+    async fn replay_with_corrupt_tail_drains_cleanly_and_reclaims_segment() {
+        let (tinybird, mut imports) = spawn_fake_tinybird().await;
+        let queue_dir = unique_test_dir("wal-replay-corrupt-tail");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let mut cfg = segmented_cfg(queue_dir.clone(), 64 * 1024, WAL_SEGMENT_MAX_BYTES);
+        cfg.endpoint = tinybird;
+        cfg.batch_max_wait = Duration::from_millis(10);
+
+        // Write one valid frame, close WAL, then append corrupt trailing bytes.
+        {
+            let wal = ShardedWal::open(&cfg).expect("open WAL");
+            let mut frame = wal_test_frame(0);
+            frame.payload = Bytes::from_static(b"{\"x\":1}\n");
+            wal.append(0, &frame).await.expect("append");
+        }
+        let seg0 = segment_path(&lane_dir(&queue_dir), 0);
+        OpenOptions::new()
+            .append(true)
+            .open(&seg0)
+            .expect("open seg0")
+            .write_all(b"corrupt-tail-data")
+            .expect("append corrupt tail");
+
+        let pipeline = TelemetryPipeline::new(cfg, Client::new())
+            .await
+            .expect("pipeline");
+        let imported = tokio::time::timeout(Duration::from_secs(5), imports.recv())
+            .await
+            .expect("export valid frame")
+            .expect("channel open");
+        assert_eq!(imported.datasource, "traces");
+
+        assert_eq!(
+            pipeline.drain_wal(Duration::from_secs(5)).await,
+            0,
+            "corrupt tail must not leave permanent WAL backlog"
+        );
+        assert_eq!(pipeline.wal_backlog_bytes(), 0);
+        assert!(
+            !seg0.exists(),
+            "segment with corrupt tail must be deleted after its valid prefix exports"
+        );
+
+        drop(std::fs::remove_dir_all(queue_dir));
+    }
+
+    #[tokio::test]
+    async fn replay_with_all_corrupt_segment_advances_cursor_and_reclaims() {
+        let (tinybird, _imports) = spawn_fake_tinybird().await;
+        let queue_dir = unique_test_dir("wal-replay-all-corrupt");
+        let dir = lane_dir(&queue_dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let seg0 = segment_path(&dir, 0);
+        std::fs::write(&seg0, b"not-a-valid-wal-segment").expect("write corrupt seg");
+
+        let mut cfg = segmented_cfg(queue_dir.clone(), 64 * 1024, WAL_SEGMENT_MAX_BYTES);
+        cfg.endpoint = tinybird;
+        let pipeline = TelemetryPipeline::new(cfg, Client::new())
+            .await
+            .expect("pipeline");
+
+        assert_eq!(pipeline.wal_backlog_bytes(), 0);
+        assert_eq!(
+            pipeline.drain_wal(Duration::from_millis(50)).await,
+            0,
+            "drain_wal must complete immediately when segment has no valid frames"
+        );
+        assert!(
+            !seg0.exists(),
+            "all-corrupt segment must be reclaimed during replay"
+        );
+
+        drop(std::fs::remove_dir_all(queue_dir));
+    }
+
+    #[tokio::test]
+    async fn recover_orphans_stops_at_local_wal_disk_cap() {
+        let (endpoint, bucket) = fake_s3::spawn("maple-wal-test").await;
+        let keys = stage_dead_owner(&bucket, "task-that-died", &[1, 2, 3, 4, 5]);
+
+        let queue_dir = unique_test_dir("wal-recovery-disk-cap");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        // Small cap (~400 bytes) so recovery stops after 1-2 segments instead of filling disk.
+        let cfg = segmented_cfg(queue_dir.clone(), 400, WAL_SEGMENT_MAX_BYTES);
+        let wal = ShardedWal::open(&cfg).expect("open WAL");
+        let store = test_wal_store(&endpoint);
+        wal.recover_orphans(&cfg, &store).await;
+
+        let remaining_source: Vec<_> = keys
+            .iter()
+            .filter(|key| bucket.get(key).is_some())
+            .collect();
+        assert!(
+            !remaining_source.is_empty(),
+            "recovery must stop once local WAL hits queue_max_bytes"
+        );
+        assert!(
+            remaining_source.len() < keys.len(),
+            "recovery should recover at least one segment before hitting the cap"
+        );
+        assert!(
+            bucket.get("wal/v1/owners/task-that-died").is_some(),
+            "owner stays claimable while unrecovered segments remain"
+        );
+
+        drop(std::fs::remove_dir_all(queue_dir));
+    }
+
+    #[tokio::test]
+    async fn shipper_does_not_retry_non_retryable_put_error() {
+        let queue_dir = unique_test_dir("wal-ship-no-retry-4xx");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let cfg = segmented_cfg(queue_dir.clone(), 64 * 1024, 240);
+        let (endpoint, bucket) = fake_s3::spawn("maple-wal-test").await;
+        bucket.reject_puts_under("wal/v1/segments/");
+
+        let wal = ShardedWal::open(&cfg).expect("open WAL");
+        let store = test_wal_store(&endpoint);
+        store.heartbeat().await.expect("heartbeat");
+        let owner = store.owner().to_owned();
+        let (events, receiver) = mpsc::channel(8);
+        let (shutdown_tx, shutdown_rx) = watch::channel(false);
+        let handle = tokio::spawn(run_segment_shipper(
+            wal.lanes.clone(),
+            store,
+            receiver,
+            shutdown_rx,
+        ));
+
+        let frame = wal_test_frame(200);
+        let (seg_a, _, _) = wal.append(0, &frame).await.expect("append a");
+        wal.append(0, &frame).await.expect("append b");
+        events
+            .send(SegmentEvent::Sealed {
+                lane: 0,
+                seq: seg_a,
+            })
+            .await
+            .unwrap();
+
+        let key = format!("wal/v1/segments/{owner}/shard-000-tinybird/{seg_a:012}.seg");
+        wait_for("first rejected PUT", || {
+            bucket.requests().contains(&format!("PUT {key}"))
+        })
+        .await;
+        sleep(Duration::from_millis(800)).await;
+        let put_count = bucket
+            .requests()
+            .iter()
+            .filter(|req| **req == format!("PUT {key}"))
+            .count();
+        assert_eq!(put_count, 1, "403 is non-retryable and must not be retried");
+
+        drop(shutdown_tx.send(true));
+        handle.await.unwrap();
+        drop(std::fs::remove_dir_all(queue_dir));
+    }
+
+    #[tokio::test]
+    async fn shipper_deletes_segment_exported_during_put_and_retries_delete() {
+        let queue_dir = unique_test_dir("wal-ship-export-race-delete-retry");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let cfg = segmented_cfg(queue_dir.clone(), 64 * 1024, 240);
+        let (endpoint, bucket) = fake_s3::spawn("maple-wal-test").await;
+        bucket.slow_puts_under("wal/v1/segments/", Duration::from_millis(250));
+        // Fail the first DELETE with 500 so delete_segment_with_retry retries and succeeds.
+        bucket.fail_next_deletes(1);
+
+        let wal = ShardedWal::open(&cfg).expect("open WAL");
+        let store = test_wal_store(&endpoint);
+        store.heartbeat().await.expect("heartbeat");
+        let owner = store.owner().to_owned();
+
+        let frame = wal_test_frame(200);
+        let (seg_a, _, end_a) = wal.append(0, &frame).await.expect("append a");
+        wal.append(0, &frame).await.expect("append b");
+        let key = format!("wal/v1/segments/{owner}/shard-000-tinybird/{seg_a:012}.seg");
+
+        let export_mid_put = async {
+            wait_for("ship PUT in flight", || {
+                bucket.requests().contains(&format!("PUT {key}"))
+            })
+            .await;
+            wal.mark_exported(
+                0,
+                SegmentCursor {
+                    seq: seg_a,
+                    offset: end_a,
+                },
+                end_a,
+            )
+            .await
+            .expect("mark_exported");
+        };
+        let (outcome, ()) = tokio::join!(
+            ship_sealed_segment(&wal.lanes[0], &store, seg_a),
+            export_mid_put
+        );
+        assert_eq!(outcome, ShipOutcome::Done);
+        assert_eq!(
+            bucket.get(&key),
+            None,
+            "segment exported mid-PUT must be deleted even after a transient 500 DELETE"
+        );
+        let deletes = bucket
+            .requests()
+            .iter()
+            .filter(|req| **req == format!("DELETE {key}"))
+            .count();
+        assert_eq!(deletes, 2, "one failed DELETE followed by one retry");
+
+        drop(std::fs::remove_dir_all(queue_dir));
+    }
+
+    #[test]
+    fn ship_retry_delay_applies_bounded_exponential_jitter() {
+        for _ in 0..16 {
+            let d1 = ship_retry_delay(1);
+            assert!(d1 >= Duration::from_millis(250) && d1 <= Duration::from_millis(500));
+            let d2 = ship_retry_delay(2);
+            assert!(d2 >= Duration::from_millis(500) && d2 <= Duration::from_millis(1000));
+            let d_max = ship_retry_delay(10);
+            assert!(
+                d_max >= Duration::from_millis(2000) && d_max <= SEGMENT_SHIP_RETRY_MAX
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn flush_wal_to_object_store_stops_background_workers_before_retire() {
+        let (tinybird, _imports) = spawn_fake_tinybird().await;
+        let (endpoint, _bucket) = fake_s3::spawn("maple-wal-test").await;
+        let queue_dir = unique_test_dir("wal-shutdown-stops-workers");
+        let mut cfg = test_cfg();
+        cfg.endpoint = tinybird;
+        cfg.queue_dir = queue_dir.clone();
+        cfg.wal_shards = 1;
+
+        let store = test_wal_store(&endpoint);
+        let pipeline = TelemetryPipeline::new_with_object_store(
+            cfg,
+            Client::new(),
+            None,
+            true,
+            Some(Arc::clone(&store)),
+        )
+        .await
+        .expect("pipeline");
+
+        assert!(!pipeline.inner.worker_handles.lock().await.is_empty());
+        assert!(!pipeline.inner.wal.shipper_handles.lock().unwrap().is_empty());
+
+        pipeline.flush_wal_to_object_store().await;
+
+        assert!(*pipeline.inner.wal.shutdown.borrow());
+        assert!(pipeline.inner.worker_handles.lock().await.is_empty());
+        assert!(pipeline.inner.wal.shipper_handles.lock().unwrap().is_empty());
+        assert!(store.is_retired());
+
+        drop(std::fs::remove_dir_all(queue_dir));
     }
 
     /// Cross-language contract with the Prometheus scraper (apps/scraper).
