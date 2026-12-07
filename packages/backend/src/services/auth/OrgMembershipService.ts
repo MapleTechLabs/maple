@@ -10,6 +10,7 @@ import { clerkModeApi } from "@maple/auth"
 export interface CurrentMembership {
 	readonly id: string
 	readonly grants: Policy.Grants
+	readonly namespaces?: ReadonlyArray<string> | undefined
 }
 
 export interface OrgMembershipServiceApi {
@@ -328,10 +329,16 @@ const make = Effect.gen(function* () {
 			.run(Clerk.listOrganizationMemberships({ organization_id: orgId, user_id: [userId], limit: 1 }))
 			.pipe(Effect.mapError(unavailable))
 		return Option.flatMap(Arr.head(response.data), (row) =>
-			Option.map(decodeMembershipRow(row), (membership): CurrentMembership => ({
-				id: row.id,
-				grants: membershipGrants(toVerified(membership)),
-			})),
+			Option.map(
+				decodeMembershipRow(row),
+				(membership): CurrentMembership => ({
+					id: row.id,
+					grants: membershipGrants(toVerified(membership)),
+					...(membership.namespaces === undefined
+						? undefined
+						: { namespaces: membership.namespaces }),
+				}),
+			),
 		)
 	})
 

@@ -21,6 +21,23 @@ import { pinAuthority } from "@maple/backend/services/auth/pinned-authority"
 const beyondCallerScopes = () =>
 	V2InsufficientPermissions.make("A scoped API key cannot manage a key with broader access than its own")
 
+const API_KEY_READ_PERMISSIONS: ReadonlyArray<Policy.Permission> = [
+	"telemetry:read",
+	"api_keys:manage",
+	"api_keys:create_restricted",
+	"api_keys:create_mcp",
+]
+
+/** Viewing the org's API keys requires reading telemetry or holding an API key permission. */
+const requireApiKeyRead = (permissions: Policy.Grants) =>
+	Arr.some(API_KEY_READ_PERMISSIONS, (permission) => Policy.can(permissions, permission))
+		? Effect.void
+		: Effect.fail(
+				V2InsufficientPermissions.make(
+					"You need Read telemetry or an API key permission to view API keys.",
+				),
+			)
+
 /**
  * Whether a caller holding `caller` scopes may hand out or take over a key with
  * `granted` scopes. Unscoped callers may; a scoped caller only within its own.
@@ -33,7 +50,9 @@ const withinCallerScopes = (
 	if (granted == null || granted.length === 0) return false
 	return Arr.every(granted, (scope) => {
 		if (scope === "*") return caller.includes("*")
-		const [family, access] = Str.split(":")(scope)
+		const parts = Str.split(":")(scope)
+		if (parts.length !== 2) return false
+		const [family, access] = parts
 		return (
 			family !== undefined &&
 			(access === "read" || access === "write") &&
@@ -107,6 +126,10 @@ export const HttpV2ApiKeysLive = HttpApiBuilder.group(MapleApiV2, "apiKeys", (ha
 			const caller = yield* apiKeysService
 				.get(tenant.orgId, actor.apiKeyId)
 				.pipe(Effect.catchTag("@maple/http/errors/ApiKeyNotFoundError", revoked))
+			const now = yield* Clock.currentTimeMillis
+			if (caller.revoked || (caller.expiresAt !== null && caller.expiresAt <= now)) {
+				return yield* revoked()
+			}
 			const pinned = yield* apiKeysService
 				.pinnedGrants(tenant.orgId, actor.apiKeyId)
 				.pipe(Effect.catchTag("@maple/http/errors/ApiKeyNotFoundError", revoked))
@@ -117,6 +140,7 @@ export const HttpV2ApiKeysLive = HttpApiBuilder.group(MapleApiV2, "apiKeys", (ha
 			.handle("list", ({ query }) =>
 				Effect.gen(function* () {
 					const tenant = yield* CurrentTenant.Context
+					yield* requireApiKeyRead(tenant.permissions)
 					const response = yield* apiKeysService.list(tenant.orgId)
 					const page = yield* paginateArray(Arr.map(response.keys, toV2ApiKey), query)
 					return { object: "list" as const, ...page }
@@ -125,7 +149,8 @@ export const HttpV2ApiKeysLive = HttpApiBuilder.group(MapleApiV2, "apiKeys", (ha
 			.handle("retrieve", ({ params }) =>
 				Effect.gen(function* () {
 					const tenant = yield* CurrentTenant.Context
-					const key = yield* apiKeysService.get(tenant.orgId, params.id)
+					yield* requireApiKeyRead(tenant.permissions)
+					const key = yield* apiKeysService.getManageable(tenant.orgId, params.id)
 					return toV2ApiKey(key)
 				}),
 			)

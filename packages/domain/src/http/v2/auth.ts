@@ -1,5 +1,5 @@
 import { HttpApiMiddleware, HttpApiSecurity, OpenApi } from "effect/http-api"
-import { Schema, Array as Arr, String as Str } from "effect"
+import { Context as EffectContext, Schema, Array as Arr, String as Str } from "effect"
 import { ApiKeyLookupPersistenceError, type ApiKeyKind } from "../api-keys"
 import {
 	AuthorizationUnavailableError,
@@ -12,8 +12,9 @@ import {
 	decideEndpointAccess,
 	type EndpointAccessDecision,
 	isUnmarked,
+	ScopedTelemetry,
 } from "../endpoint-access"
-import type { Permission } from "../../policy"
+import { type Permission, SCOPED_READ } from "../../policy"
 import {
 	V2InsufficientPermissions,
 	V2InsufficientScope,
@@ -186,21 +187,28 @@ export const requiredScopeForRoute = (method: string, routePath: string): Requir
 export const isRegisteredRead = (called: CalledEndpoint, routePath: string): boolean =>
 	isUnmarked(called) && requiredScopeForRoute(called.endpoint.method, routePath)?.access === "read"
 
-/** {@link decideEndpointAccess} for `/v2`: a registered read needs `telemetry:read` rather than being refused. */
+/**
+ * {@link decideEndpointAccess} for `/v2`: a registered read needs `telemetry:read` (or
+ * `telemetry:read_scoped` when marked with {@link ScopedTelemetry}) rather than being refused.
+ */
 export const decideEndpointAccessV2 = (
 	permissions: ReadonlyArray<Permission>,
 	called: CalledEndpoint,
 	routePath: string,
 ): EndpointAccessDecision => {
 	if (!isRegisteredRead(called, routePath)) return decideEndpointAccess(permissions, called)
-	return Arr.contains(permissions, "telemetry:read")
+	const scopedAnswers =
+		EffectContext.get(called.endpoint.annotations, ScopedTelemetry) &&
+		Arr.contains(permissions, SCOPED_READ)
+	return Arr.contains(permissions, "telemetry:read") || scopedAnswers
 		? { _tag: "Allowed" }
 		: { _tag: "Denied", permission: "telemetry:read" }
 }
 
 /**
- * Endpoints any standard API key of the org may call, whatever its scopes: an agent holding a
- * narrow key must still be able to report a problem with Maple and see what it reported.
+ * Endpoints any `standard` API key of the org may call regardless of its scopes: an agent holding a
+ * narrow key can still file Maple product feedback and read the org's submitted feedback.
+ * Does not exempt `device` or `mcp` keys (see {@link SCOPE_EXEMPT_KINDS}).
  */
 const SCOPE_EXEMPT_ROUTES = new Set(["POST /v2/agent_feedback", "GET /v2/agent_feedback"])
 
