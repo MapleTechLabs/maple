@@ -319,8 +319,8 @@ export interface LogRow {
 	resourceAttributes: Record<string, string>
 }
 
-const toTraceId = Schema.decodeSync(TraceId)
-const toSpanId = Schema.decodeSync(SpanId)
+const decodeTraceId = Schema.decodeUnknownOption(TraceId)
+const decodeSpanId = Schema.decodeUnknownOption(SpanId)
 
 const decodeJsonObject = Schema.decodeUnknownOption(
 	Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
@@ -350,8 +350,8 @@ export function coerceLogRow(raw: Record<string, unknown>): LogRow {
 		severityNumber: Number(raw.severityNumber ?? 0),
 		serviceName: rowText(raw.serviceName),
 		body: rowText(raw.body),
-		traceId: raw.traceId ? toTraceId(rowText(raw.traceId)) : undefined,
-		spanId: raw.spanId ? toSpanId(rowText(raw.spanId)) : undefined,
+		traceId: raw.traceId ? Option.getOrUndefined(decodeTraceId(rowText(raw.traceId))) : undefined,
+		spanId: raw.spanId ? Option.getOrUndefined(decodeSpanId(rowText(raw.spanId))) : undefined,
 		logAttributes: parseAttributes(raw.logAttributes),
 		resourceAttributes: parseAttributes(raw.resourceAttributes),
 	}

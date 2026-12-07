@@ -13,7 +13,7 @@ import {
 	type WarehouseReadError,
 	type WarehouseSettingsRouteError,
 	type WarehouseTokenRouteError,
-} from "@maple/domain/http"
+} from "@maple/domain/http/warehouse-errors"
 import type { WarehouseDriverError, WarehouseDriverFailureReason } from "./driver-error"
 import { detectQuotaSetting } from "../profiles"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"

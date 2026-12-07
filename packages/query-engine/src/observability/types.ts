@@ -65,6 +65,8 @@ export interface SearchTracesOutput {
 		readonly offset: number
 		readonly limit: number
 		readonly hasMore: boolean
+		/** Warehouse offset for the next page when `hasMore` is true (accounts for skipped invalid rows). */
+		readonly nextOffset?: number
 	}
 	/** Set when the window before this time did not finish: only `[coveredFrom, end]` was read. */
 	readonly coveredFrom?: string

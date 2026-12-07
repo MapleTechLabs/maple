@@ -1,6 +1,7 @@
 import { LOCAL_ORG_ID } from "@maple/query-engine/local"
 import { parseAttributes } from "@maple/ui/lib/span-tree"
-import { CH, formatWarehouseDateTime, parseSpanEvents } from "@maple/query-engine"
+import { formatWarehouseDateTime, parseSpanEvents } from "@maple/query-engine"
+import * as CH from "@maple/query-engine/ch"
 import {
 	SpanDetail,
 	type SpanDetailRequest,
