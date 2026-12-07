@@ -39,7 +39,7 @@ import {
 	resolvePlanetscaleDatabase,
 	resolveWorkerName,
 } from "@maple/infra/cloudflare"
-import { DB_ACCESS_ROLES } from "@maple/db/roles"
+import { DB_ACCESS_ROLES, INGEST_GATEWAY_ROLE, ingestRoleMembershipSql } from "@maple/db/roles"
 import { IngestRoleMembership, mapleDbProviders } from "@maple/infra/ingest-role-membership"
 import { deployedDomains, type MapleProfile, resolveMapleProfile } from "@maple/infra/profile"
 import * as Acm from "@maple/infra/acm"
@@ -327,7 +327,12 @@ const providers =
 		// Its credential lookup runs when the layer is built, and `bun dev` never yields the branch.
 		// The ingest login's membership grant reuses the hosted database's credentials.
 		Layer.provideMerge(
-			isDevServer ? Layer.empty : mapleDbProviders.pipe(Layer.provideMerge(Planetscale.providers())),
+			isDevServer
+				? Layer.empty
+				: mapleDbProviders({
+						groupRole: INGEST_GATEWAY_ROLE,
+						grantSql: ingestRoleMembershipSql,
+					}).pipe(Layer.provideMerge(Planetscale.providers())),
 		),
 		// Previews only; prd and dev deploys carry no NEON_API_KEY.
 		Layer.provideMerge(!isDevServer && process.env.NEON_API_KEY ? Neon.providers() : Layer.empty),
