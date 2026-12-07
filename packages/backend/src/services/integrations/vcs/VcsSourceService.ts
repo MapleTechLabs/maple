@@ -203,8 +203,7 @@ export class VcsSourceService extends Context.Service<VcsSourceService, VcsSourc
 				return installations
 			})
 
-			// Both reads at once: every source and sandbox call checks access, and in sequence they
-			// were two round trips (one more per extra installation) in front of each call.
+			// Both reads at once: in sequence they were two round trips in front of each listing.
 			const connectedRepositories = Effect.fn("VcsSourceService.connectedRepositories")(function* (
 				orgId: OrgId,
 			) {
@@ -273,14 +272,13 @@ export class VcsSourceService extends Context.Service<VcsSourceService, VcsSourc
 				orgId: OrgId,
 				fullName: string,
 			) {
-				const entries = yield* connectedRepositories(orgId)
-				const found = Option.getOrUndefined(
-					Arr.findFirst(
-						entries,
-						(entry) => Str.toLowerCase(entry.repository.fullName) === Str.toLowerCase(fullName),
-					),
-				)
+				// Access is checked live on every call: one indexed point read, never a cached snapshot.
+				yield* Effect.annotateCurrentSpan("maple.vcs.repo_lookup", "point")
+				const match = yield* asPersistence(repoStore.findActiveRepositoryByFullName(orgId, fullName))
+				const found = Option.getOrUndefined(match)
 				if (found === undefined) {
+					// A miss with no active installation keeps its "not connected" answer.
+					yield* activeInstallations(orgId)
 					return yield* new VcsSourceRepositoryNotFoundError({
 						repository: fullName,
 						message: `Repository '${fullName}' is not connected to this Maple organization. Call list_source_repositories to see the available repositories.`,
