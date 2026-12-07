@@ -165,8 +165,6 @@ export interface SearchLogsOutput {
 		readonly offset: number
 		readonly limit: number
 		readonly hasMore: boolean
-		/** Warehouse offset for the next page when `hasMore` is true (accounts for skipped invalid rows). */
-		readonly nextOffset?: number
 	}
 }
 

@@ -91,16 +91,8 @@ const queryRangeToScan = (range: QueryRange) => ({ startTime: range.start_time, 
 const readTrace = (executor: WarehouseExecutorApi, traceId: string, range: QueryRange) =>
 	Effect.all(
 		[
-			executor.query(
-				"span_hierarchy",
-				{ trace_id: traceId, ...range },
-				{ profile: "list" },
-			),
-			executor.query(
-				"list_logs",
-				{ trace_id: traceId, limit: 50, ...range },
-				{ profile: "list" },
-			),
+			executor.query("span_hierarchy", { trace_id: traceId, ...range }, { profile: "list" }),
+			executor.query("list_logs", { trace_id: traceId, limit: 50, ...range }, { profile: "list" }),
 		],
 		{ concurrency: "unbounded" },
 	)
@@ -179,28 +171,37 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 
 	const spans = spansResult.data
 
-	const toSpanNode = (span: (typeof spans)[number]): Option.Option<MutableSpanNode> =>
-		Option.map(decodeSpanId(span.spanId), (spanId): MutableSpanNode => {
-			const attributes = treeAttributes(span.spanAttributes, options?.includeAttributes === true)
-			const resourceAttributes = parseProjectedAttributes(span.resourceAttributes)
-			return {
-				spanId,
-				parentSpanId: span.parentSpanId,
-				spanName: span.spanName,
-				...(span.rawSpanName !== undefined && span.rawSpanName !== span.spanName
-					? { rawSpanName: span.rawSpanName }
-					: undefined),
-				serviceName: span.serviceName,
-				spanKind: span.spanKind,
-				durationMs: span.durationMs,
-				startTime: span.startTime,
-				statusCode: span.statusCode,
-				statusMessage: span.statusMessage,
-				attributes,
-				resourceAttributes,
-				children: [],
+	const droppedParentByRawId = new Map<string, string>()
+
+	const toSpanNode = (span: (typeof spans)[number]): Option.Option<MutableSpanNode> => {
+		const decoded = decodeSpanId(Str.trim(span.spanId))
+		if (Option.isNone(decoded)) {
+			if (span.spanId !== "" && span.parentSpanId !== "") {
+				droppedParentByRawId.set(span.spanId, span.parentSpanId)
 			}
+			return Option.none()
+		}
+		const attributes = treeAttributes(span.spanAttributes, options?.includeAttributes === true)
+		const resourceAttributes = parseProjectedAttributes(span.resourceAttributes)
+		return Option.some({
+			spanId: decoded.value,
+			parentSpanId:
+				Str.trim(span.parentSpanId) !== "" ? Str.trim(span.parentSpanId) : span.parentSpanId,
+			spanName: span.spanName,
+			...(span.rawSpanName !== undefined && span.rawSpanName !== span.spanName
+				? { rawSpanName: span.rawSpanName }
+				: undefined),
+			serviceName: span.serviceName,
+			spanKind: span.spanKind,
+			durationMs: span.durationMs,
+			startTime: span.startTime,
+			statusCode: span.statusCode,
+			statusMessage: span.statusMessage,
+			attributes,
+			resourceAttributes,
+			children: [],
 		})
+	}
 
 	const nodes: MutableSpanNode[] = Arr.getSomes(Arr.map(spans, toSpanNode))
 
@@ -212,18 +213,36 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 		),
 	)
 
+	// Re-parent across any dropped intermediate span so its children stay attached
+	// to its own surviving ancestor instead of being promoted to extra trace roots.
+	const findParent = (parentSpanId: string): Option.Option<MutableSpanNode> => {
+		let current: string | undefined = parentSpanId
+		const seen = new Set<string>()
+		while (current && !seen.has(current)) {
+			seen.add(current)
+			const direct = HashMap.get(nodeMap, current)
+			if (Option.isSome(direct)) return direct
+			const trimmed = Str.trim(current)
+			if (trimmed !== current && trimmed !== "") {
+				const trimmedHit = HashMap.get(nodeMap, trimmed)
+				if (Option.isSome(trimmedHit)) return trimmedHit
+			}
+			current = droppedParentByRawId.get(current)
+		}
+		return Option.none()
+	}
+
 	// Link children and collect roots
 	const roots = pipe(
 		nodes,
 		Arr.filter((node) => {
 			if (node.parentSpanId) {
-				pipe(
-					HashMap.get(nodeMap, node.parentSpanId),
-					Option.map((parent) => {
-						parent.children.push(node)
-					}),
-				)
-				return !HashMap.has(nodeMap, node.parentSpanId)
+				const parent = findParent(node.parentSpanId)
+				if (Option.isSome(parent)) {
+					parent.value.children.push(node)
+					return false
+				}
+				return true
 			}
 			return true
 		}),

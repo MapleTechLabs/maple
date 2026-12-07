@@ -347,31 +347,96 @@ describe("inspectTrace", () => {
 		])
 	})
 
-	it.effect("skips hierarchy rows with empty or whitespace-only spanId instead of throwing synchronously", () =>
-		Effect.gen(function* () {
-			const malformedExecutor: WarehouseExecutorApi = {
-				orgId: OrgId.make("org_test"),
-				compiledQuery: (compiled) => compiledQueryOf(compiled).decodeRows([]).pipe(Effect.orDie),
-				compiledQueryFirst: (compiled) =>
-					compiledQueryOf(compiled).decodeFirstRow([]).pipe(Effect.orDie),
-				query: (pipe) => {
-					const data: ReadonlyArray<Record<string, unknown>> =
-						pipe === "span_hierarchy"
-							? [
-									{ ...spanRow, spanId: "" },
-									{ ...spanRow, spanId: "   " },
-									spanRow,
-								]
-							: []
-					return Effect.succeed({ data: data as ReadonlyArray<never> })
-				},
-			}
-			const result = yield* run(malformedExecutor, {
-				timeRange: { startTime: "2026-04-09 11:00:00", endTime: "2026-04-09 13:00:00" },
-			})
-			assert.strictEqual(result.spanCount, 1)
-			assert.lengthOf(result.spans, 1)
-			assert.strictEqual(result.spans[0]?.spanId, spanRow.spanId)
-		}),
+	it.effect(
+		"skips hierarchy rows with empty or whitespace-only spanId instead of throwing synchronously",
+		() =>
+			Effect.gen(function* () {
+				const malformedExecutor: WarehouseExecutorApi = {
+					orgId: OrgId.make("org_test"),
+					compiledQuery: (compiled) => compiledQueryOf(compiled).decodeRows([]).pipe(Effect.orDie),
+					compiledQueryFirst: (compiled) =>
+						compiledQueryOf(compiled).decodeFirstRow([]).pipe(Effect.orDie),
+					query: (pipe) => {
+						const data: ReadonlyArray<Record<string, unknown>> =
+							pipe === "span_hierarchy"
+								? [{ ...spanRow, spanId: "" }, { ...spanRow, spanId: "   " }, spanRow]
+								: []
+						return Effect.succeed({ data: data as ReadonlyArray<never> })
+					},
+				}
+				const result = yield* run(malformedExecutor, {
+					timeRange: { startTime: "2026-04-09 11:00:00", endTime: "2026-04-09 13:00:00" },
+				})
+				assert.strictEqual(result.spanCount, 1)
+				assert.lengthOf(result.spans, 1)
+				assert.strictEqual(result.spans[0]?.spanId, spanRow.spanId)
+			}),
+	)
+
+	it.effect(
+		"keeps padded spanIds linked and re-parents children of dropped spans onto their ancestor",
+		() =>
+			Effect.gen(function* () {
+				const malformedExecutor: WarehouseExecutorApi = {
+					orgId: OrgId.make("org_test"),
+					compiledQuery: (compiled) => compiledQueryOf(compiled).decodeRows([]).pipe(Effect.orDie),
+					compiledQueryFirst: (compiled) =>
+						compiledQueryOf(compiled).decodeFirstRow([]).pipe(Effect.orDie),
+					query: (pipe) => {
+						const data: ReadonlyArray<Record<string, unknown>> =
+							pipe === "span_hierarchy"
+								? [
+										{
+											...spanRow,
+											spanId: "root000000000001",
+											parentSpanId: "",
+											durationMs: 120,
+										},
+										{
+											...spanRow,
+											spanId: "  mid0000000000002  ",
+											parentSpanId: "root000000000001",
+											durationMs: 60,
+										},
+										{
+											...spanRow,
+											spanId: "leaf000000000003",
+											parentSpanId: "  mid0000000000002  ",
+											durationMs: 20,
+										},
+										{
+											...spanRow,
+											spanId: "   ",
+											parentSpanId: "root000000000001",
+											durationMs: 50,
+										},
+										{
+											...spanRow,
+											spanId: "reparented000004",
+											parentSpanId: "   ",
+											durationMs: 15,
+										},
+									]
+								: []
+						return Effect.succeed({ data: data as ReadonlyArray<never> })
+					},
+				}
+				const result = yield* run(malformedExecutor, {
+					timeRange: { startTime: "2026-04-09 11:00:00", endTime: "2026-04-09 13:00:00" },
+				})
+				assert.strictEqual(result.spanCount, 4)
+				assert.lengthOf(result.spans, 1)
+				assert.strictEqual(result.rootDurationMs, 120)
+				const root = result.spans[0]
+				assert.strictEqual(root?.spanId, "root000000000001")
+				assert.deepStrictEqual(
+					Arr.map(root?.children ?? [], (c) => c.spanId),
+					["mid0000000000002", "reparented000004"],
+				)
+				assert.deepStrictEqual(
+					Arr.map(root?.children[0]?.children ?? [], (c) => c.spanId),
+					["leaf000000000003"],
+				)
+			}),
 	)
 })

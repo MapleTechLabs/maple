@@ -178,9 +178,9 @@ const newestFirstSpanSearch = Effect.fnUntraced(function* (
 	)
 	yield* Effect.annotateCurrentSpan("maple.query.older_slice_cut_off", older.cutOff)
 	const rowKey = (row: RawSpanSearchRow) =>
-		row.traceId !== "" || row.spanId !== ""
+		row.traceId !== "" && row.spanId !== ""
 			? `${row.traceId}:${row.spanId}`
-			: `${row.timestamp}:${row.serviceName}:${row.spanName}:${row.durationMs}`
+			: `${row.traceId}:${row.spanId}:${row.timestamp}:${row.serviceName}:${row.spanName}:${row.durationMs}`
 	const seen = new Set(Arr.map(recent, rowKey))
 	const merged = [...recent, ...Arr.filter(older.rows, (row) => !seen.has(rowKey(row)))]
 	const pageRows = merged.slice(offset, want)
