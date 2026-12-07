@@ -6,14 +6,48 @@
  * re-renders the instances that read it. The stream closes `idleTimeToLive` after the last watcher.
  */
 import type { Context, GetResult, InitialQueryBuilder, QueryBuilder } from "@tanstack/db"
-import { Effect, type Stream } from "effect"
+import { Effect, Schema, Stream } from "effect"
 import { type OrgCollectionSet, OrgCollections } from "../../data/collections/org-collections"
 import { liveQueryStream } from "../../data/live-query"
+import { collectionLoadFailed } from "../model/kit/collection-load"
 
 /** A TanStack live query's rows: once when ready, then after every change. */
 export const liveRows = <TContext extends Context>(
 	query: (q: InitialQueryBuilder) => QueryBuilder<TContext>,
 ): Stream.Stream<ReadonlyArray<GetResult<TContext>>> => liveQueryStream(query, (rows) => rows)
+
+/** Live rows, or `Unavailable` when the sync failed or stalled before it delivered any. */
+export const liveRowsSchema = <S extends Schema.Top>(row: S) =>
+	Schema.Union([
+		Schema.TaggedStruct("Rows", { rows: Schema.Array(row) }),
+		Schema.TaggedStruct("Unavailable", {}),
+	])
+
+export type LiveRows<A> =
+	| Readonly<{ _tag: "Rows"; rows: ReadonlyArray<A> }>
+	| Readonly<{ _tag: "Unavailable" }>
+
+/**
+ * The rows, with an end state for a sync that failed (`collection:sync-failed`) or stalled past
+ * `loadTimeoutMs`: `Unavailable` until the first rows, which win from then on.
+ */
+export const watchedRows = <A>(
+	collectionId: string,
+	loadTimeoutMs: number,
+	rows: Stream.Stream<ReadonlyArray<A>>,
+): Stream.Stream<LiveRows<A>> =>
+	Stream.merge(
+		Stream.map(rows, (value): LiveRows<A> => ({ _tag: "Rows", rows: value })),
+		collectionLoadFailed(collectionId, (): LiveRows<A> => ({ _tag: "Unavailable" }), loadTimeoutMs),
+	).pipe(
+		Stream.mapAccum(
+			() => false,
+			(hasRows, item): readonly [boolean, ReadonlyArray<LiveRows<A>>] =>
+				item._tag === "Rows" ? [true, [item]] : hasRows ? [true, []] : [false, [item]],
+		),
+	)
+
+export const LiveArgs = { orgId: Schema.String, loadTimeoutMs: Schema.Number }
 
 /**
  * The stream function for `Query.StreamService.toLayer` over the org's collections. It follows

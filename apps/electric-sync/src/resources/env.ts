@@ -23,7 +23,7 @@ export const electricSyncConfiguredEnv = (stage: MapleStage, region: MapleRegion
 			? domains.electric
 				? derived("ELECTRIC_URL", `https://${domains.electric}`)
 				: merge()
-			: merge(optionalPlain("ELECTRIC_URL"), optionalPlain("ELECTRIC_SOURCE_ID")),
+			: optionalPlain("ELECTRIC_URL"),
 		Secrets.ElectricSecret.optional,
 		selfObservabilityEnv(stage, region),
 	)

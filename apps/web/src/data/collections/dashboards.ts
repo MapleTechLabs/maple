@@ -1,4 +1,4 @@
-import { createEffectCollection } from "@maple/effect-db/electric"
+import { createEffectCollection } from "../electric"
 import { DashboardDocument, DashboardId, migrateToLatest } from "@maple/domain/http"
 import { type V2DashboardUpdateParams, v2WidgetsFromStored } from "@maple/domain/http/v2"
 import { DashboardRowSchema, type DashboardRow } from "@maple/web-data/collections/dashboards"

@@ -12,6 +12,7 @@ import type { ColumnDefs } from "@maple-dev/effect-orm/clickhouse"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import { unionAll, type CHUnionQuery } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
+import { likeContains } from "../like"
 import { exactDateTime64, orgIdParam, utcSecondsParam } from "../tables"
 import { finalizeTimeseries } from "./series-cap"
 import type { AttributeFilter } from "@maple/domain/query-engine"
@@ -82,7 +83,7 @@ function logBodySearchCondition(body: CH.Expr<string>, opts: LogsQueryOpts): CH.
 	const search = opts.search
 	if (!search) return undefined
 
-	const exact = body.ilike(`%${search}%`)
+	const exact = body.ilike(likeContains(search))
 	if ((opts.bodySearchMode ?? "scan") === "scan") return exact
 
 	const tokens = interiorSearchTokens(search)

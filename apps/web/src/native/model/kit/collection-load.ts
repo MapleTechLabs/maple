@@ -1,4 +1,4 @@
-import { COLLECTION_SYNC_FAILED_EVENT } from "@maple/effect-db/electric"
+import { COLLECTION_SYNC_FAILED_EVENT } from "../../../data/electric"
 import { Effect, Option, Queue, Schema, Stream } from "effect"
 
 // Whether a collection a page is still waiting on failed to load. TODO(collection-load): heal a

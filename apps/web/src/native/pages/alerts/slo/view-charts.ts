@@ -56,6 +56,7 @@ export type SloView = Readonly<{
 	history: Read<V2SloHistory>
 	destinations: ReadonlyArray<AlertDestinationRow> | null
 	incidents: ReadonlyArray<AlertIncidentRow> | null
+	isIncidentsDegraded: boolean
 	isIncidentsUnavailable: boolean
 	/** The charts can draw: the runtime loaded and the theme read. */
 	charts: ChartContext | null

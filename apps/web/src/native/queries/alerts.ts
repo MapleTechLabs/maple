@@ -13,7 +13,7 @@ import { BillingCustomerCache } from "../../data/billing-customer"
 import { monitorAllowanceOf, MonitorAllowance } from "../model/kit/billing/uptime-allowance"
 import { retrieveMonitor } from "../model/kit/uptime/commands"
 import { readSupportedTimeZones } from "../../platform/time-zone"
-import { liveRows, orgLiveQuery } from "./live"
+import { LiveArgs, liveRows, liveRowsSchema, orgLiveQuery, watchedRows } from "./live"
 
 /** Every query of SLOs; an SLO write invalidates it. */
 export const SlosTag = Query.Tag("slos")
@@ -29,6 +29,28 @@ export class AlertDestinationRows extends Query.StreamService<AlertDestinationRo
 	static readonly layer = this.toLayer(
 		orgLiveQuery((set) =>
 			liveRows((q) => q.from({ d: set.alertDestinations }).orderBy(({ d }) => d.updated_at, "desc")),
+		),
+	)
+}
+
+/** `alert_destinations_v2`, newest edit first, reporting `Unavailable` if sync fails or stalls. */
+export class AlertDestinationLiveRows extends Query.StreamService<AlertDestinationLiveRows>()(
+	"maple/AlertDestinationLiveRows",
+	{
+		args: LiveArgs,
+		success: liveRowsSchema(AlertDestinationRowSchema),
+	},
+) {
+	static readonly layer = this.toLayer(
+		Effect.map(
+			orgLiveQuery((set) =>
+				liveRows((q) =>
+					q.from({ d: set.alertDestinations }).orderBy(({ d }) => d.updated_at, "desc"),
+				),
+			),
+			(live) =>
+				({ orgId, loadTimeoutMs }: { readonly orgId: string; readonly loadTimeoutMs: number }) =>
+					watchedRows(`alert_destinations_v2:${orgId}`, loadTimeoutMs, live({ orgId })),
 		),
 	)
 }

@@ -5,6 +5,7 @@ import { ExternalDataSourceService } from "@maple/backend/services/data-sources/
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import type { DataSourcePersistenceError, ExternalDataSourceDocument } from "@maple/domain/data-sources"
 import { withoutInvocationContext } from "@maple/backend/platform/invocation-context"
+import { provideRequestTenant, withoutRequestTenant } from "@maple/backend/services/auth/request-tenant"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 
 // BOUNDARY: This module owns unparsed external values and narrows them before domain use.
@@ -13,7 +14,7 @@ import type { McpToolSurface } from "@maple/domain/mcp-manifest"
 import { Context, Effect, Layer, Predicate, Array as Arr, Record as Rec } from "effect"
 import { FEEDBACK_TOOL, type McpInvalidInputError, type McpToolResult } from "./tools/types"
 import { McpRuntimeServicesLive, type McpToolRuntimeRequirements } from "./tools/runtime-services"
-import { CurrentMcpRequestTenant, CurrentMcpTenant } from "./tenant"
+import { CurrentMcpRequestTenant, CurrentMcpTenant, toRequestTenantSchema } from "./tenant"
 import { recordExpectedMcpFailure, spanFailureMessage } from "./expected-failures"
 import { mayReadDataSources } from "./lib/data-sources"
 import { formatNextCall } from "./lib/tool-doc"
@@ -236,7 +237,7 @@ export class McpToolExecutor extends Context.Service<McpToolExecutor, McpToolExe
 				CurrentMcpRequestTenant,
 				CurrentMcpTenant,
 				Cloudflare.WorkerExecutionContext,
-			)(withoutInvocationContext(buildContext))
+			)(withoutRequestTenant(withoutInvocationContext(buildContext)))
 			const sandbox = yield* RepoSandboxService
 			const source = yield* VcsSourceService
 			const dataSources = yield* ExternalDataSourceService
@@ -279,6 +280,7 @@ export class McpToolExecutor extends Context.Service<McpToolExecutor, McpToolExe
 				}
 				const result = yield* callMcpToolUnscoped(tools, name, input, surface).pipe(
 					Effect.provideService(CurrentMcpTenant, tenant),
+					provideRequestTenant(toRequestTenantSchema(tenant)),
 					Effect.provide(runtimeServices),
 				)
 				// Every tool call is a read of (or change to) org data; the entry

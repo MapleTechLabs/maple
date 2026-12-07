@@ -51,18 +51,10 @@ const cases: ReadonlyArray<{
 	},
 	{
 		name: "no ELECTRIC_URL (expected on self-hosted)",
-		error: new ElectricNotConfigured({ message: "no url", reason: "missing_url" }),
+		error: new ElectricNotConfigured({ message: "no url" }),
 		status: 503,
 		body: "Electric sync is not configured",
 		errorType: "ElectricConfigUnavailable",
-	},
-	{
-		name: "half-configured Cloud credentials (a misconfiguration to chase down)",
-		error: new ElectricNotConfigured({ message: "half", reason: "incoherent_credentials" }),
-		status: 503,
-		// Same response as above — traces tell them apart, clients do not need to.
-		body: "Electric sync is not configured",
-		errorType: "ElectricConfigIncoherent",
 	},
 	{
 		name: "an unreachable upstream",

@@ -10,11 +10,12 @@ import { focusedIndexOf, listKeyAction } from "../../../model/kit/list-keys"
 import { newMonitorHref } from "../../../model/kit/uptime/commands"
 import { ReconnectOrgCollections } from "../../../app-requests"
 import { type HubSection, RefreshHubReads } from "../../../queries/alerts-hub"
+import { RefreshAlertsSnapshots } from "../../../queries/alerts-snapshot"
 import { RefreshAlertFlows } from "../../../queries/alert-flows"
 import { navigate, navigateTo, rowPick, ScrollFocusedIncident, toggleDestination } from "./actions"
 import { ENTRY_MODEL, type HubDef, SILENCE_SHEET } from "./def"
 import { resolveStatus } from "./derive"
-import { inboxIncidents, type HubState, listOf, stateOf } from "./state"
+import { inboxIncidents, isOverviewLive, type HubState, listOf, stateOf } from "./state"
 import { outcomeUpdate } from "./update-outcomes"
 import { AcknowledgeIncident, DismissHubSheet, PushHubSheet, ReadHubClock } from "./writes"
 
@@ -53,8 +54,62 @@ export const hubUpdate: HubUpdate = {
 			: $.evolve({ nowMs })
 	},
 	TickedClockAgain: ($) => $.run(ReadHubClock.make({})),
-	// A stopped shape syncs again only on fresh collections.
-	ClickedRetryLoad: ($) => $.run(ReconnectOrgCollections.make({})),
+	// Live rules/incidents sync gave up before answering: read the plain-HTTP `/v2` snapshots and reconnect once.
+	// Once both live streams deliver rows, clear the fallback flag and bump `syncAttempt` so a later outage fetches fresh data.
+	ChangedLiveSync: ($, { isUnavailable }) => {
+		if (isUnavailable) {
+			if ($.model.isSnapshotRequested) return $.model
+			const next = $.evolve({ isSnapshotRequested: true })
+			return $.model.isDestinationsSnapshotRequested ? next : next.run(ReconnectOrgCollections.make({}))
+		}
+		return $.model.isSnapshotRequested && isOverviewLive($.queries)
+			? $.evolve({ isSnapshotRequested: false, syncAttempt: $.model.syncAttempt + 1 })
+			: $.model
+	},
+	// Live destinations sync gave up before answering: read the plain-HTTP `/v2` destinations and reconnect once.
+	// Once live destinations deliver rows, clear the fallback flag and bump `destinationsSyncAttempt` for any later outage.
+	ChangedDestinationsLiveSync: ($, { isUnavailable }) => {
+		if (isUnavailable) {
+			if ($.model.isDestinationsSnapshotRequested) return $.model
+			const next = $.evolve({ isDestinationsSnapshotRequested: true })
+			return $.model.isSnapshotRequested ? next : next.run(ReconnectOrgCollections.make({}))
+		}
+		return $.model.isDestinationsSnapshotRequested
+			? $.evolve({
+					isDestinationsSnapshotRequested: false,
+					destinationsSyncAttempt: $.model.destinationsSyncAttempt + 1,
+				})
+			: $.model
+	},
+	// Reconnect live collections; after a failed snapshot wait on live sync afresh, and while
+	// showing a degraded snapshot also re-read the HTTP fallback so stale rows refresh right away.
+	ClickedRetryLoad: ($) => {
+		const s = hubState($)
+		const reconnect = ReconnectOrgCollections.make({})
+		const resetOverview = $.model.isSnapshotRequested && s.isLoadFailed
+		const resetDestinations = $.model.isDestinationsSnapshotRequested && s.isDestinationsFailed
+		if (resetOverview || resetDestinations) {
+			const stillShowingSnapshot =
+				($.model.isSnapshotRequested && !resetOverview) ||
+				($.model.isDestinationsSnapshotRequested && !resetDestinations)
+			const next = $.evolve({
+				isSnapshotRequested: resetOverview ? false : $.model.isSnapshotRequested,
+				isDestinationsSnapshotRequested: resetDestinations
+					? false
+					: $.model.isDestinationsSnapshotRequested,
+				syncAttempt: resetOverview ? $.model.syncAttempt + 1 : $.model.syncAttempt,
+				destinationsSyncAttempt: resetDestinations
+					? $.model.destinationsSyncAttempt + 1
+					: $.model.destinationsSyncAttempt,
+			})
+			return stillShowingSnapshot
+				? next.run(reconnect, RefreshAlertsSnapshots.make({}))
+				: next.run(reconnect)
+		}
+		return $.model.isSnapshotRequested || $.model.isDestinationsSnapshotRequested
+			? $.run(reconnect, RefreshAlertsSnapshots.make({}))
+			: $.run(reconnect)
+	},
 	ClickedRetryRoutingFlows: ($) => $.run(RefreshAlertFlows.make({})),
 	PressedListKey: ($, { key }) => {
 		const ids = Arr.map(inboxIncidents(hubState($)), (incident) => incident.id)

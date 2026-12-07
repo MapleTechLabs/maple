@@ -116,21 +116,21 @@ export interface EffectElectricCollectionConfig<
 	 * When runtime is provided, can require services (R parameter).
 	 * Each handler can have its own error type.
 	 */
-	onInsert?: EffectInsertHandler<T, TKey, TUtils, any, R>
+	onInsert?: EffectInsertHandler<T, TKey, TUtils, unknown, R>
 
 	/**
 	 * Effect-based update handler.
 	 * When runtime is provided, can require services (R parameter).
 	 * Each handler can have its own error type.
 	 */
-	onUpdate?: EffectUpdateHandler<T, TKey, TUtils, any, R>
+	onUpdate?: EffectUpdateHandler<T, TKey, TUtils, unknown, R>
 
 	/**
 	 * Effect-based delete handler.
 	 * When runtime is provided, can require services (R parameter).
 	 * Each handler can have its own error type.
 	 */
-	onDelete?: EffectDeleteHandler<T, TKey, TUtils, any, R>
+	onDelete?: EffectDeleteHandler<T, TKey, TUtils, unknown, R>
 
 	/**
 	 * Time in milliseconds after which the collection will be garbage collected

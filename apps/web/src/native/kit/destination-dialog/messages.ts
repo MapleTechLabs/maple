@@ -16,6 +16,7 @@ import { Effect, Schedule, Schema } from "effect"
 import * as ChatConnect from "../../model/alerts/shared/chat-connect"
 import { currentReturnPath, startConnect } from "../../model/integrations/connect"
 import { MapleApiV2Client, MapleInternalApiClient } from "../../../platform/api-clients"
+import { AlertDestinationsSnapshotTag } from "../../queries/alerts-snapshot"
 import { createRequest, DestinationForm, TextField, updateRequest } from "./form"
 
 export const DestinationDialogProps = Schema.Struct({
@@ -143,6 +144,7 @@ export class DetectTelegramChats extends Command.Service<DetectTelegramChats>()(
 export class CreateDestination extends Command.Service<CreateDestination>()("destinationDialog/Create", {
 	args: { payload: V2AlertDestinationCreateParams },
 	success: DestinationDialogMessage,
+	invalidates: () => [AlertDestinationsSnapshotTag],
 }) {
 	static readonly layer = this.toLayer(
 		Effect.map(
@@ -162,6 +164,7 @@ export class CreateDestination extends Command.Service<CreateDestination>()("des
 export class UpdateDestination extends Command.Service<UpdateDestination>()("destinationDialog/Update", {
 	args: { id: AlertDestinationId, payload: V2AlertDestinationUpdateParams },
 	success: DestinationDialogMessage,
+	invalidates: () => [AlertDestinationsSnapshotTag],
 }) {
 	static readonly layer = this.toLayer(
 		Effect.map(

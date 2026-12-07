@@ -24,3 +24,7 @@ export const provideRequestTenant =
 					),
 		)
 	}
+
+/** Drop request-scoped tenant, data-scope, and cache-partition values from a captured context. */
+export const withoutRequestTenant = <R>(context: Context.Context<R>) =>
+	Context.omit(CurrentTenant.Context, CurrentDataScope, CachePartition)(context)

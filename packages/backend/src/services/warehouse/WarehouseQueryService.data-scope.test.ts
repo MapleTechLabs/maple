@@ -16,6 +16,7 @@ import { OrgId, UserId, WarehouseDataScopeError, type TenantContext } from "@map
 import * as Policy from "@maple/domain/policy"
 import { FetchHttpClient } from "effect/http"
 import { rawCompiledQuery } from "@maple/query-engine/ch"
+import { unsafePreparedRawSqlForTests } from "@maple/query-engine/testing/raw-sql"
 import { EdgeCacheService, MemoryCacheBackendLive } from "@maple/cache"
 import { WarehouseQueryService, WarehouseSqlClientFactory } from "./WarehouseQueryService"
 import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
@@ -388,7 +389,7 @@ describe("what a read limited to namespaces is refused", () => {
 				WarehouseQueryService.use((service) =>
 					service.rawSqlQuery(
 						limitedTenant(["checkout"]),
-						"SELECT 1 FROM traces WHERE OrgId = 'org_test'",
+						unsafePreparedRawSqlForTests("SELECT 1 FROM traces WHERE OrgId = 'org_test'"),
 					),
 				),
 			)
@@ -439,7 +440,7 @@ describe("caller SQL limited to namespaces", () => {
 			yield* WarehouseQueryService.use((service) =>
 				service.rawSqlQuery(
 					limitedTenant(["checkout"]),
-					"SELECT 1 FROM whatever WHERE OrgId = 'org_test'",
+					unsafePreparedRawSqlForTests("SELECT 1 FROM whatever WHERE OrgId = 'org_test'"),
 				),
 			)
 			const scopes = scopesOf(sent[0]?.secret ?? "") ?? {}
