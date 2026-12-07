@@ -229,7 +229,7 @@ const makeTick = <A, E, R>(
 					)
 		}),
 		Effect.asVoid,
-		Effect.withSpan(`pollers.${spanKey}_tick`),
+		Effect.withSpan("pollers.tick", { attributes: { "maple.pollers.tick": spanKey } }),
 		catchPollerTickFailure(spanKey),
 	)
 

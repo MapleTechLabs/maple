@@ -248,6 +248,9 @@ export function resolveHyperdriveRefId(stage: MapleStage, consumer: MapleDbConsu
 			// Their `origin_connection_limit`s SUM against `main`'s `max_connections`.
 			// TODO(ai-worker): create a dedicated `maple-ai-prd` config before maple-ai
 			// serves prd traffic; sharing api's pool starves api.
+			// `pollers` deliberately shares `maple-alerting-prd` with `alerting` (it was split
+			// out of `apps/alerting` and keeps the same total cron pool budget) until a dedicated
+			// `maple-pollers-prd` Hyperdrive config is provisioned in the Cloudflare dashboard.
 			return consumer === "alerting" || consumer === "pollers"
 				? "f473167201af4d2cae494f9989f1d742" // `maple-alerting-prd`
 				: "ad4c487838594b89810b23e5fb14e129" // `maple-prd`

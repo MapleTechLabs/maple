@@ -23,7 +23,7 @@ import {
 	type HttpClientError,
 	HttpClientRequest,
 	type HttpClientResponse,
-	type HttpServerRequest,
+	HttpServerRequest,
 } from "effect/http"
 import { workerEnvLayer } from "./worker-runtime.ts"
 
@@ -279,13 +279,18 @@ export const authorizeServerSelfHop = (
 		readonly expectedMethod?: string
 		readonly expectedPath?: string
 	},
-) =>
-	authorizeSelfHop({
+) => {
+	const pathname = Option.getOrUndefined(
+		Option.map(HttpServerRequest.toURL(request), (url) => url.pathname),
+	)
+	return authorizeSelfHop({
 		env: options.env,
 		secretName: options.secretName,
 		cfConnectingIp: request.headers["cf-connecting-ip"],
 		authorization: request.headers["authorization"],
 		method: request.method,
+		...(pathname === undefined ? undefined : { pathname }),
 		...(options.expectedMethod === undefined ? undefined : { expectedMethod: options.expectedMethod }),
 		...(options.expectedPath === undefined ? undefined : { expectedPath: options.expectedPath }),
 	})
+}

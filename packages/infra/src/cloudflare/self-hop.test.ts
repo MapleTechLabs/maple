@@ -59,6 +59,7 @@ describe("self-hop", () => {
 				env: ENV,
 				secretName: SECRET_NAME,
 				expectedMethod: "POST",
+				expectedPath: PATH,
 			}),
 		)
 	})
@@ -185,5 +186,22 @@ describe("self-hop", () => {
 				}),
 			),
 		).toBe(404)
+		const wrongServerPath = await Effect.runPromise(
+			authorizeServerSelfHop(
+				HttpServerRequest.fromWeb(
+					new Request("https://maple-worker.internal/other", {
+						method: "POST",
+						headers: { authorization: `Bearer ${SECRET}` },
+					}),
+				),
+				{
+					env: ENV,
+					secretName: SECRET_NAME,
+					expectedMethod: "POST",
+					expectedPath: PATH,
+				},
+			).pipe(Effect.flip),
+		)
+		expect(wrongServerPath.status).toBe(404)
 	})
 })
