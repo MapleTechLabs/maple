@@ -144,18 +144,26 @@ const fakeClerk = (roles: ReadonlyArray<Policy.StoredCustomRole>, members: Reado
 }
 
 const recordingRevocation = () => {
-	const demoted: Array<{ readonly userId: string; readonly grants: Policy.Grants }> = []
+	const demoted: Array<{
+		readonly userId: string
+		readonly grants: Policy.Grants
+		readonly namespaces?: ReadonlyArray<string>
+	}> = []
 	/** Members whose demotion fails: the credential sweep could not run. */
 	const failDemotionFor = new Set<string>()
 	const layer = Layer.succeed(MembershipRevocationService, {
 		revokeMembership: () => Effect.die("unused"),
 		revokeUser: () => Effect.die("unused"),
-		demoteMembership: (_orgId, userId, grants) =>
+		demoteMembership: (_orgId, userId, grants, namespaces) =>
 			Effect.suspend(() => {
 				if (failDemotionFor.has(userId)) {
 					return Effect.fail(new MembershipRevocationError({ message: "sweep failed" }))
 				}
-				demoted.push({ userId, grants })
+				demoted.push({
+					userId,
+					grants,
+					...(namespaces === undefined ? undefined : { namespaces }),
+				})
 				return Effect.succeed({
 					apiKeysRevoked: 0,
 					mcpFamiliesRevoked: 0,
@@ -862,7 +870,7 @@ describe("RolesService, roles limited to namespaces", () => {
 	})
 
 	it.effect("hands a new member the role's namespaces on the membership", () => {
-		const { clerk, layer } = setup(
+		const { clerk, revocation, layer } = setup(
 			[scopedRole(["checkout"])],
 			[
 				{ userId: "user_admin", role: "org:admin" },
@@ -880,6 +888,13 @@ describe("RolesService, roles limited to namespaces", () => {
 				permissions: scopedCodes,
 				namespaces: ["checkout"],
 			})
+			assert.deepStrictEqual(revocation.demoted, [
+				{
+					userId: "user_ana",
+					grants: [Policy.SCOPED_READ, "support:join"],
+					namespaces: ["checkout"],
+				},
+			])
 		}).pipe(Effect.provide(layer))
 	})
 
@@ -901,13 +916,16 @@ describe("RolesService, roles limited to namespaces", () => {
 			assert.deepStrictEqual(role.namespaces, ["checkout"])
 			assert.deepStrictEqual(clerk.customOf("user_cat")?.namespaces, ["checkout"])
 			assert.deepStrictEqual(clerk.customOf("user_dan")?.namespaces, ["checkout"])
-			// The demotion is what evicts each holder's cached membership.
+			// The demotion evicts each holder's cached membership and forwards the narrowed namespaces.
 			assert.deepStrictEqual(
 				Arr.sort(
-					Arr.map(revocation.demoted, (entry) => entry.userId),
+					Arr.map(
+						revocation.demoted,
+						(entry) => `${entry.userId}:${Arr.join(entry.namespaces ?? [], ",")}`,
+					),
 					Order.String,
 				),
-				["user_cat", "user_dan"],
+				["user_cat:checkout", "user_dan:checkout"],
 			)
 		}).pipe(Effect.provide(layer))
 	})
@@ -934,7 +952,11 @@ describe("RolesService, roles limited to namespaces", () => {
 				namespaces: ["checkout"],
 			})
 			assert.deepStrictEqual(revocation.demoted, [
-				{ userId: "user_cat", grants: [Policy.SCOPED_READ, "support:join"] },
+				{
+					userId: "user_cat",
+					grants: [Policy.SCOPED_READ, "support:join"],
+					namespaces: ["checkout"],
+				},
 			])
 		}).pipe(Effect.provide(layer))
 	})
@@ -1003,8 +1025,11 @@ describe("RolesService, roles limited to namespaces", () => {
 			const held = clerk.customOf("user_cat")
 			assert.isDefined(held)
 			if (held === undefined) return
-			const permissions = yield* (yield* RolesService).settleMembership(ORG, user("user_cat"), held)
-			assert.deepStrictEqual(permissions, [Policy.SCOPED_READ, "support:join"])
+			const settled = yield* (yield* RolesService).settleMembership(ORG, user("user_cat"), held)
+			assert.deepStrictEqual(settled, {
+				permissions: [Policy.SCOPED_READ, "support:join"],
+				namespaces: ["checkout"],
+			})
 			assert.deepStrictEqual(clerk.customOf("user_cat")?.namespaces, ["checkout"])
 		}).pipe(Effect.provide(layer))
 	})
@@ -1408,7 +1433,7 @@ describe("RolesService.settleMembership", () => {
 				user("user_cat"),
 				metadataOf(onCallPermissions),
 			)
-			assert.deepStrictEqual(held, [])
+			assert.deepStrictEqual(held, { permissions: [] })
 			assert.strictEqual(clerk.customOf("user_cat"), undefined)
 		}).pipe(Effect.provide(layer))
 	})
@@ -1423,7 +1448,7 @@ describe("RolesService.settleMembership", () => {
 					user("user_cat"),
 					metadataOf(onCallPermissions),
 				)
-				assert.deepStrictEqual(held, narrowed)
+				assert.deepStrictEqual(held, { permissions: narrowed })
 				assert.deepStrictEqual(
 					clerk.customOf("user_cat")?.permissions,
 					Policy.encodePermissions(narrowed),
@@ -1443,7 +1468,7 @@ describe("RolesService.settleMembership", () => {
 				user("user_cat"),
 				metadataOf(onCallPermissions),
 			)
-			assert.deepStrictEqual(held, onCallPermissions)
+			assert.deepStrictEqual(held, { permissions: onCallPermissions })
 			assert.deepStrictEqual(clerk.state.writes, [])
 		}).pipe(Effect.provide(layer))
 	})

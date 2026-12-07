@@ -81,7 +81,6 @@ describe("EndpointAccess", () => {
 		for (const called of [
 			find(v2.alertRules, "list"),
 			find(v2.alertDestinations, "list"),
-			find(v2.apiKeys, "list"),
 			find(v2.slos, "list"),
 			find(v2.sources, "list"),
 			find(v2.ingestRules, "stats"),
@@ -93,6 +92,16 @@ describe("EndpointAccess", () => {
 			expect(decideEndpointAccess(ANALYST, called)._tag).toBe("Allowed")
 		}
 	})
+
+	it(
+		"delegates api_keys list and retrieve to the handler so key-creating roles without telemetry:read can read them",
+		() => {
+			for (const called of [find(v2.apiKeys, "list"), find(v2.apiKeys, "retrieve")]) {
+				expect(decideEndpointAccess(["api_keys:create_mcp"], called)._tag).toBe("Allowed")
+				expect(decideEndpointAccess(ANALYST, called)._tag).toBe("Allowed")
+			}
+		},
+	)
 
 	it("leaves a read marked personal open to a role without telemetry:read", () => {
 		const billingOnly: Policy.Grants = ["billing:manage"]

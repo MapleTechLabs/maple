@@ -8,39 +8,35 @@ import SwiftUI
 /// source of truth. The conversion is exact (Oklab → linear sRGB → sRGB), not an
 /// approximation.
 ///
-/// Note the neutrals differ in temperature between themes: light is cool
-/// (hue ~286), dark is warm (hue ~67–75). The amber primary (hue 59) is the one
-/// constant. Do not "fix" that — it is deliberate.
+/// Both themes share warm stone neutrals (hue 70–80) and Maple's amber primary
+/// (hue 60 light / hue 62 dark). Keep these numbers synced with `tokens.css`.
 enum Token {
 	// MARK: Core surfaces
 
-	static let background = theme(light: .init(1, 0, 0), dark: .init(0.207, 0.008, 67))
-	static let foreground = theme(light: .init(0.141, 0.005, 285.823), dark: .init(0.91, 0.016, 74))
-	static let card = theme(light: .init(1, 0, 0), dark: .init(0.224, 0.009, 75))
+	static let background = theme(light: .init(1, 0, 0), dark: .init(0.19, 0.005, 70))
+	static let foreground = theme(light: .init(0.18, 0.006, 70), dark: .init(0.955, 0.005, 80))
+	static let card = theme(light: .init(1, 0, 0), dark: .init(0.21, 0.005, 70))
 	static let cardForeground = foreground
-	static let muted = theme(light: .init(0.967, 0.001, 286.375), dark: .init(0.26, 0.012, 67))
-	static let mutedForeground = theme(light: .init(0.552, 0.016, 285.938), dark: .init(0.603, 0.023, 72))
-	static let border = theme(light: .init(0.92, 0.004, 286.32), dark: .init(0.268, 0.012, 67))
-	static let input = theme(light: .init(0.92, 0.004, 286.32), dark: .init(0.33, 0.015, 72))
-	static let ring = theme(light: .init(0.705, 0.015, 286.067), dark: .init(0.58, 0.02, 65))
+	static let muted = theme(light: .init(0.96, 0.002, 80), dark: .init(0.245, 0.005, 70))
+	static let mutedForeground = theme(light: .init(0.5, 0.01, 70), dark: .init(0.7, 0.009, 75))
+	static let border = theme(light: .init(0.915, 0.003, 80), dark: .init(0.26, 0.005, 70))
+	static let input = theme(light: .init(0.9, 0.004, 80), dark: .init(0.3, 0.006, 70))
+	static let ring = theme(light: .init(0.62, 0.01, 75), dark: .init(0.6, 0.01, 70))
 
 	/// The brand amber. DESIGN.md: it appears **once per screen** — resist
 	/// spraying it across every accent.
-	static let primary = theme(light: .init(0.66, 0.16, 59), dark: .init(0.714, 0.154, 59))
-	static let primaryForeground = theme(light: .init(0.21, 0.008, 67), dark: .init(0.207, 0.008, 67))
-	static let destructive = theme(light: .init(0.577, 0.245, 27.325), dark: .init(0.654, 0.176, 30))
+	static let primary = theme(light: .init(0.7, 0.155, 60), dark: .init(0.74, 0.15, 62))
+	static let primaryForeground = theme(light: .init(0.2, 0.01, 60), dark: .init(0.18, 0.01, 62))
+	static let destructive = theme(light: .init(0.555, 0.205, 26), dark: .init(0.654, 0.176, 30))
 
-	// MARK: Semantic aliases (Tailwind palette in the stylesheet)
-
-	static let success = constant(.init(0.696, 0.17, 162.48)) // emerald-500
-	static let warning = constant(.init(0.769, 0.188, 70.08)) // amber-500
-
-	// MARK: Severity ramp
+	// MARK: Severity ramp & status aliases (`tokens.css`: --success = --severity-info, --warning = --severity-warn)
 
 	/// The "good" delta green: `--severity-info`.
-	static let severityInfo = theme(light: .init(0.696, 0.17, 162.48), dark: .init(0.658, 0.134, 151))
-	static let severityWarn = theme(light: .init(0.769, 0.188, 70.08), dark: .init(0.714, 0.154, 59))
+	static let severityInfo = theme(light: .init(0.64, 0.15, 162), dark: .init(0.658, 0.134, 151))
+	static let severityWarn = theme(light: .init(0.665, 0.165, 80), dark: .init(0.8, 0.15, 84))
 	static let severityError = theme(light: .init(0.637, 0.237, 25.331), dark: .init(0.654, 0.176, 30))
+	static let success = severityInfo
+	static let warning = severityWarn
 
 	// MARK: Issue-severity tones
 	//
@@ -59,9 +55,9 @@ enum Token {
 	// MARK: Chart palette (percentile-specific — not the generic 1..5 ramp)
 
 	static let chartP50 = theme(light: .init(0.62, 0.14, 250), dark: .init(0.693, 0.165, 254))
-	static let chartP95 = theme(light: .init(0.62, 0.17, 65), dark: .init(0.714, 0.154, 59))
+	static let chartP95 = theme(light: .init(0.62, 0.17, 65), dark: .init(0.74, 0.15, 62))
 	static let chartP99 = theme(light: .init(0.55, 0.2, 30), dark: .init(0.654, 0.176, 30))
-	static let chartError = theme(light: .init(0.577, 0.245, 27.325), dark: .init(0.62, 0.225, 22))
+	static let chartError = theme(light: .init(0.555, 0.205, 26), dark: .init(0.62, 0.225, 22))
 
 	// MARK: Radii — `--radius: 8px` and its Tailwind-derived scale
 

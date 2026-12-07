@@ -15,5 +15,7 @@ export type SaveBarOptions<M> = Readonly<{
 	onSave: M
 	saveLabel?: string
 	isSaveDisabled?: boolean
+	/** Set false when rendered inline (such as a gallery) instead of pinned to a scroll area. */
+	isSticky?: boolean | undefined
 	className?: string
 }>

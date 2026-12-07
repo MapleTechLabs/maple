@@ -27,7 +27,7 @@ export const choiceCheckClass = (isChecked: boolean, drawn = false, className?: 
 		isChecked
 			? "border-primary bg-primary text-primary-foreground"
 			: drawn
-				? "border-input bg-background group-hover:border-border-strong"
+				? "border-input bg-background group-hover:border-border-strong group-active:border-border-strong"
 				: "border-input",
 		className,
 	)

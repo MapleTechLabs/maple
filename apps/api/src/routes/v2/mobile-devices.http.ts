@@ -6,6 +6,7 @@ import { Effect, Array as Arr } from "effect"
 import { LiveActivitiesService } from "@maple/backend/services/push/LiveActivitiesService"
 import { MobileDevicesService, type MobileDevice } from "@maple/backend/services/push/MobileDevicesService"
 import { MobilePushService } from "@maple/backend/services/push/MobilePushService"
+import { requirePerson } from "./require-person"
 
 /** The keys a registration named; an absent one keeps the device's current choice. */
 const devicePreferences = (preferences: {
@@ -77,6 +78,7 @@ export const HttpV2MobileDevicesLive = HttpApiBuilder.group(MapleApiV2, "mobileD
 		return handlers
 			.handle("list", () =>
 				Effect.gen(function* () {
+					yield* requirePerson
 					const tenant = yield* CurrentTenant.Context
 					const rows = yield* devices.listForUser(tenant.orgId, tenant.userId)
 					return {
@@ -89,6 +91,7 @@ export const HttpV2MobileDevicesLive = HttpApiBuilder.group(MapleApiV2, "mobileD
 			)
 			.handle("register", ({ params, payload }) =>
 				Effect.gen(function* () {
+					yield* requirePerson
 					const tenant = yield* CurrentTenant.Context
 					const device = yield* devices.register(tenant.orgId, tenant.userId, {
 						platform: payload.platform,
@@ -108,6 +111,7 @@ export const HttpV2MobileDevicesLive = HttpApiBuilder.group(MapleApiV2, "mobileD
 			)
 			.handle("testPage", () =>
 				Effect.gen(function* () {
+					yield* requirePerson
 					const tenant = yield* CurrentTenant.Context
 					const summary = yield* push.testPage(tenant.orgId, tenant.userId)
 					return {
@@ -121,6 +125,7 @@ export const HttpV2MobileDevicesLive = HttpApiBuilder.group(MapleApiV2, "mobileD
 			)
 			.handle("registerLiveActivity", ({ params, payload }) =>
 				Effect.gen(function* () {
+					yield* requirePerson
 					const tenant = yield* CurrentTenant.Context
 					// The activity belongs to a device, and the device is what says
 					// which APNs host its tokens live on — an activity whose device is
@@ -146,6 +151,7 @@ export const HttpV2MobileDevicesLive = HttpApiBuilder.group(MapleApiV2, "mobileD
 			)
 			.handle("endLiveActivity", ({ params }) =>
 				Effect.gen(function* () {
+					yield* requirePerson
 					const tenant = yield* CurrentTenant.Context
 					const device = yield* requireDevice(tenant.orgId, tenant.userId, params.token)
 					yield* activities.endForDevice(
@@ -165,6 +171,7 @@ export const HttpV2MobileDevicesLive = HttpApiBuilder.group(MapleApiV2, "mobileD
 			)
 			.handle("unregister", ({ params }) =>
 				Effect.gen(function* () {
+					yield* requirePerson
 					const tenant = yield* CurrentTenant.Context
 					// One token, one platform for now; the path is platform-agnostic
 					// so Android can join without a route change.
