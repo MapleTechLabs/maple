@@ -216,6 +216,8 @@ describe("renderGcpAlchemy", () => {
 			// The v2 API: alchemy's own SecurityCenter resources call v1, whose findings name no location.
 			expect(rendered).toContain('"https://securitycenter.googleapis.com/v2"')
 			expect(rendered).toContain("/locations/global/notificationConfigs")
+			// User OAuth tokens from gcloud need a quota project header for securitycenter.googleapis.com.
+			expect(rendered).toContain('"x-goog-user-project": env.project')
 			expect(rendered).toContain("SccNotificationProvider.pipe(")
 			expect(rendered).toContain('"roles/securitycenter.findingsViewer"')
 		},

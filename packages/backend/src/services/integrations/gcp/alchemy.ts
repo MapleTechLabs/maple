@@ -177,7 +177,11 @@ const googleCall = <A>(method: "GET" | "POST" | "PATCH" | "DELETE", url: string,
     const response = yield* Effect.promise(() =>
       fetch(url, {
         method,
-        headers: { authorization: \`Bearer \${Redacted.value(env.accessToken)}\`, "content-type": "application/json" },
+        headers: {
+          authorization: \`Bearer \${Redacted.value(env.accessToken)}\`,
+          "content-type": "application/json",
+          "x-goog-user-project": env.project,
+        },
         body: body === undefined ? undefined : JSON.stringify(body),
       }),
     )
