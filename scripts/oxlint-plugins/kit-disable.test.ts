@@ -3,12 +3,15 @@ import { spawnSync } from "node:child_process"
 import { resolve } from "node:path"
 import { consistencyRules } from "./consistency-rules.mjs"
 import { designRules } from "./design-rules.mjs"
+import { systomicRules } from "./systomic-rules.mjs"
 import { uiKitRules } from "./ui-kit-rules.mjs"
 
 // The kit and design rules have no escape hatch: a view that breaks one gets a kit piece, not a
 // disable comment. Files that predate a rule live in ui-kit-baseline.json instead.
 const ROOT = resolve(import.meta.dir, "../..")
-const RULES = [uiKitRules, designRules, consistencyRules].flatMap(Object.keys).map((rule) => `maple/${rule}`)
+const RULES = [uiKitRules, designRules, systomicRules, consistencyRules]
+	.flatMap(Object.keys)
+	.map((rule) => `maple/${rule}`)
 
 const NAMES_A_RULE = new RegExp(`oxlint-disable[a-z-]*.*(${RULES.join("|")})([^a-z-]|$)`)
 // A directive with no rule names silences every rule, kit rules included.

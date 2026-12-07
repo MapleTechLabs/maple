@@ -88,7 +88,7 @@ export const listColumnRow = (
 				onMove: (delta) => product(ProductEdit.MovedListColumn({ index, delta })),
 			}).attr(`data-${GRIP_ATTRIBUTE}`, ""),
 			h.div.class("relative flex-1").children(
-				Input(h, { id: `widget-list-field-${index}`, className: "text-xs h-8" })
+				Input(h, { id: `widget-list-field-${index}`, className: "text-base sm:text-xs h-8" })
 					.attr("placeholder", "Field path")
 					.value(column.field)
 					.on("input", ({ value }) =>
@@ -98,7 +98,7 @@ export const listColumnRow = (
 					.on("blur", Msg.BlurredListField()),
 				suggestions !== null && suggestionList(h, column, index, suggestions),
 			),
-			Input(h, { id: `widget-list-header-${index}`, className: "text-xs h-8 w-28" })
+			Input(h, { id: `widget-list-header-${index}`, className: "text-base sm:text-xs h-8 w-28" })
 				.attr("placeholder", "Header")
 				.value(column.header)
 				.on("input", ({ value }) =>

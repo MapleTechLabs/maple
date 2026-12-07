@@ -122,7 +122,7 @@ const SpanPanelAside = (h: H, inputs: BodyInputs, span: SpanNodeData, refreshKey
 	h.aside
 		.attrs({
 			tabindex: "-1",
-			class: "flex h-full w-full shrink-0 flex-col overflow-hidden border-l focus:outline-none sm:w-[28rem]",
+			class: "flex h-full w-full shrink-0 flex-col overflow-hidden border-l outline-none sm:w-[28rem]",
 		})
 		.onMount(FocusSpanPanel())
 		.children(

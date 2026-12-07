@@ -53,7 +53,7 @@ export type RangeFilterSectionConfig<M> = Readonly<{
 }>
 
 const BoundInput = <M>(h: Html.H<M>, config: RangeFilterSectionConfig<M>, side: "min" | "max") =>
-	Input(h, { id: config.ids[side], size: "sm", className: "text-xs" })
+	Input(h, { id: config.ids[side], size: "sm", className: "text-base sm:text-xs" })
 		.attrs({
 			"aria-label": `${side === "min" ? "Minimum" : "Maximum"} ${Str.toLowerCase(config.title)} (${UNIT_WORDS[config.unit]})`,
 			inputmode: "decimal",

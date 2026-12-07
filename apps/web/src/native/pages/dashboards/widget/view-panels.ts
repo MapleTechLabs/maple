@@ -207,7 +207,7 @@ const pathsAddOns = (h: EditorH, paths: EditorState["paths"]): ReadonlyArray<Con
 					Input(h, {
 						id: "widget-paths-exclude",
 						size: "sm",
-						className: "w-[320px] font-mono text-xs",
+						className: "w-[320px] font-mono text-base sm:text-xs",
 					})
 						.attrs({ placeholder: "heartbeat, /, /health", "aria-label": "Excluded names" })
 						.value(paths.excludeText)

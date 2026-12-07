@@ -121,7 +121,7 @@ const EditView = (h: H, c: Ctx, draft: string) => {
 			Textarea(h, {
 				id: "status-page-json",
 				isDisabled: isApplying,
-				controlClassName: "min-h-[28rem] font-mono text-xs leading-relaxed",
+				controlClassName: "min-h-[28rem] font-mono text-base sm:text-xs leading-relaxed",
 			})
 				.attrs({
 					rows: "28",
