@@ -16,7 +16,7 @@ import { Tooltip, TooltipPortal } from "../Tooltip"
 import { Typography } from "../Typography"
 
 // The logs stream's toolbar (Effect UI): the Columns
-// picker, wrap and density, under one tooltip (`TooltipProvider delay={250}`). The page owns the
+// picker, wrap and density, under one shared tooltip. The page owns the
 // picker's `open` and hears its requests.
 
 /** A key the Columns picker offers, with how often it occurs. */
@@ -86,7 +86,7 @@ const ColumnsContent = <M>(h: Html.H<M>, options: LogsStreamToolbarOptions<M>) =
 export const LogsStreamToolbar = <M>(h: Html.H<M>, options: LogsStreamToolbarOptions<M>) =>
 	Tooltip(h, {
 		key: TOOLTIP_ID,
-		props: { id: TOOLTIP_ID, openDelayMs: 250 },
+		props: { id: TOOLTIP_ID },
 		view: (tooltip) =>
 			h.div.class(cn("flex shrink-0 items-center justify-end gap-1.5", options.className)).children(
 				Popover(h, {

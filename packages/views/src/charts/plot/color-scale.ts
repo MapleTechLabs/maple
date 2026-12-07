@@ -70,11 +70,11 @@ export const HEATMAP_RAMP_TOKENS = {
 
 /** The blue ramp, for the scatter density so the two spikes are distinguishable. */
 export const DENSITY_RAMP_TOKENS = {
-	s0: ["--heatmap-blues-0", "oklch(0.3 0.04 250)"],
-	s1: ["--heatmap-blues-1", "oklch(0.43 0.09 250)"],
-	s2: ["--heatmap-blues-2", "oklch(0.56 0.13 248)"],
-	s3: ["--heatmap-blues-3", "oklch(0.69 0.15 240)"],
-	s4: ["--heatmap-blues-4", "oklch(0.84 0.12 220)"],
+	s0: ["--heatmap-blues-0", "oklch(0.32 0.04 255)"],
+	s1: ["--heatmap-blues-1", "oklch(0.45 0.08 252)"],
+	s2: ["--heatmap-blues-2", "oklch(0.58 0.12 250)"],
+	s3: ["--heatmap-blues-3", "oklch(0.71 0.15 248)"],
+	s4: ["--heatmap-blues-4", "oklch(0.85 0.11 238)"],
 } as const satisfies Record<string, readonly [PlotColorToken, string]>
 
 export type RampKey = "s0" | "s1" | "s2" | "s3" | "s4"

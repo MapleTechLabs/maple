@@ -31,6 +31,7 @@ import {
 	type WorkflowRunJob,
 	type DependencyScanJob,
 	type DependencyScanTrigger,
+	GitCommitSha,
 	type RepoScanJob,
 } from "@maple/domain/http"
 import {
@@ -58,6 +59,9 @@ import {
 import { VcsProviderRegistry } from "./VcsProviderRegistry"
 import { ANY_REPO_SYNC_STATUS, VcsRepository } from "./VcsRepository"
 import { VcsSyncQueue } from "./VcsSyncQueue"
+
+type KnownHead = NonNullable<DependencyScanJob["knownHead"]>
+const decodeCommitSha = Schema.decodeUnknownOption(GitCommitSha)
 import { WorkflowEventSink } from "./WorkflowEventSink"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { AuditEventSink } from "./AuditEventSink"
@@ -178,6 +182,7 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 				installation: VcsInstallation,
 				externalRepoIds: ReadonlyArray<string>,
 				trigger: Exclude<DependencyScanTrigger, "production">,
+				options: { readonly dependencyScan: boolean } = { dependencyScan: true },
 			) =>
 				externalRepoIds.length === 0
 					? Effect.void
@@ -190,7 +195,7 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 									trigger,
 								}
 								return [
-									...(scanSink === undefined
+									...(scanSink === undefined || !options.dependencyScan
 										? []
 										: [{ kind: "dependency-scan" as const, ...target }]),
 									...(repoScanSink === undefined
@@ -199,6 +204,27 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 								]
 							}),
 						)
+
+			/** A scheduled dependency scan; with a listed head the scanner skips its own head lookup. */
+			const enqueueScheduledDependencyScan = (
+				installation: VcsInstallation,
+				externalRepoId: string,
+				knownHead: Option.Option<KnownHead>,
+			) => {
+				const job: DependencyScanJob = {
+					kind: "dependency-scan",
+					provider: installation.provider,
+					externalInstallationId: installation.externalInstallationId,
+					externalRepoId,
+					trigger: "schedule",
+				}
+				return queue.send(
+					Option.match(knownHead, {
+						onNone: () => job,
+						onSome: (head) => ({ ...job, knownHead: head }),
+					}),
+				)
+			}
 
 			// The repo's single tracked branch, with the default-branch fallback for a
 			// row whose `trackedBranch` was never set (legacy) — the one place the
@@ -554,7 +580,8 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 			// enqueue a commit backfill for the repo's single tracked branch — refreshed
 			// on every installation-sync. If the tracked branch itself vanished upstream,
 			// fall back to the default (wipe + resync) instead. This handler deals in
-			// branch *names* only; sync-commits walks the commits.
+			// branch *names* only; sync-commits walks the commits. Returns the tracked
+			// branch's listed head, none when the listing did not show it.
 			const syncBranches = (
 				provider: VcsProviderClient,
 				installation: VcsInstallation,
@@ -591,7 +618,7 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 							"vcs.branches.reason": "tracked_branch_retargeted_to_default",
 						})
 						yield* retargetTrackedBranch(installation, repository, repository.defaultBranch)
-						return
+						return Option.none<KnownHead>()
 					}
 					const sinceMs = (yield* Clock.currentTimeMillis) - BACKFILL_WINDOW_MS
 					yield* queue.send(backfillJob(installation, repository, tracked, sinceMs))
@@ -601,13 +628,19 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 						"vcs.branches.outcome": "handled",
 						"vcs.branches.reason": "tracked_branch_sync_enqueued",
 					})
+					return Arr.findFirst(branches, (b) => b.name === tracked).pipe(
+						Option.flatMap((b) => decodeCommitSha(b.headSha)),
+						Option.map((sha): KnownHead => ({ ref: tracked, sha })),
+					)
 				}).pipe(
 					// A repo-scoped fetch failure drains here (branch sync owns no sync_status —
 					// that belongs to the commit backfill). Installation-gone propagates to the
 					// disconnect handler in processMessage.
 					Effect.catchTags({
 						"@maple/http/errors/VcsRepositoryBlockedError": (error) =>
-							drainBlockedRepository(installation, repository, error, "branches"),
+							drainBlockedRepository(installation, repository, error, "branches").pipe(
+								Effect.as(Option.none<KnownHead>()),
+							),
 						"@maple/http/errors/VcsRepoUnavailableError": () =>
 							Effect.annotateCurrentSpan({
 								"vcs.branches.outcome": "skipped",
@@ -623,6 +656,7 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 										}),
 									),
 								),
+								Effect.as(Option.none<KnownHead>()),
 							),
 					}),
 					Effect.withSpan("VcsSyncService.syncBranches"),
@@ -919,12 +953,15 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 							externalRepoId: r.externalRepoId,
 							owner: r.owner,
 							name: r.name,
+							scanDependencies: scanSink !== undefined,
 						})),
 					)
+					// sync-branches enqueues the dependency scan with the head it lists.
 					yield* enqueueScans(
 						installation,
 						Arr.map(repos, (r) => r.externalRepoId),
 						"schedule",
+						{ dependencyScan: false },
 					)
 					if (job.requestId !== undefined) {
 						yield* repo.finishRepositoryDiscovery(installation.id, {
@@ -984,7 +1021,28 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 				if (!(yield* ensureProcessable(installation, job.kind))) return
 				const repositoryOpt = yield* resolveRepositoryForJob(installation, job)
 				if (Option.isNone(repositoryOpt)) return
-				yield* syncBranches(provider, installation, repositoryOpt.value)
+				if (job.scanDependencies !== true || scanSink === undefined) {
+					yield* syncBranches(provider, installation, repositoryOpt.value)
+					return
+				}
+				// The scheduled dependency scan runs after the listing, reusing its head. A listing
+				// that fails still gets a scan, which then looks the head up itself. That fallback is
+				// best-effort, so the listing's own error (e.g. installation gone) still reaches the caller.
+				const head = yield* syncBranches(provider, installation, repositoryOpt.value).pipe(
+					Effect.tapError(() =>
+						enqueueScheduledDependencyScan(installation, job.externalRepoId, Option.none()).pipe(
+							Effect.catch((error) =>
+								Effect.logWarning("[VCS] Fallback dependency scan enqueue failed").pipe(
+									Effect.annotateLogs({
+										"vcs.repository.external_id": job.externalRepoId,
+										error: error.message,
+									}),
+								),
+							),
+						),
+					),
+				)
+				yield* enqueueScheduledDependencyScan(installation, job.externalRepoId, head)
 			})
 
 			const handlePush = Effect.fn("VcsSyncService.handlePush")(function* (

@@ -76,7 +76,7 @@ export const Panel = <M>(h: Html.H<M>, options: PanelOptions = {}) =>
 					? panelPaddingStyles.md
 					: null,
 			options.className,
-			options.isGroupHovered === true && "group-hover:bg-surface-sunken",
+			options.isGroupHovered === true && "group-hover:bg-surface-sunken group-active:bg-surface-sunken",
 			options.isHoverRaised === true && "hover:bg-surface-strong active:bg-surface-strong",
 			options.text === undefined ? null : TEXT_STYLES[options.text],
 			options.raised === true && "shadow-raised",
