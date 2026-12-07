@@ -1049,6 +1049,7 @@ export class V2AlertRulesApiGroup extends HttpApiGroup.make("alertRules")
 				requires("telemetry:read"),
 				handlerChecks("alerts:manage", "query:sql"),
 			])
+			.annotate(AuditedRead, "telemetry.read")
 			.annotateMerge(
 				OpenApi.annotations({
 					identifier: "testAlertRule",

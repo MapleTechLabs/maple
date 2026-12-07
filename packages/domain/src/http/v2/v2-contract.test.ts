@@ -963,8 +963,11 @@ describe("scopes", () => {
 		})
 	})
 
-	it("marks alert preview as an audited telemetry read", () => {
+	it("marks alert preview and test as audited telemetry reads", () => {
 		expect(Context.get(MapleApiV2.groups.alertRules.endpoints.preview.annotations, AuditedRead)).toBe(
+			"telemetry.read",
+		)
+		expect(Context.get(MapleApiV2.groups.alertRules.endpoints.test.annotations, AuditedRead)).toBe(
 			"telemetry.read",
 		)
 	})
