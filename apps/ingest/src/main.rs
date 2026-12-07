@@ -3602,17 +3602,29 @@ async fn wait_for_shutdown(rx: &mut tokio::sync::watch::Receiver<bool>) {
 }
 
 /// Explicit shutdown budget split inside `INGEST_SHUTDOWN_DRAIN_SECS` (90s default):
-/// - HTTP + gRPC graceful drain leave `WAL_DRAIN_RESERVE + POST_WAL_FLUSH_RESERVE` (38s)
-/// - WAL drain leaves `POST_WAL_FLUSH_RESERVE` (18s)
-/// - WAL object-store ship takes at most 8s, leaving `POST_SHIP_FLUSH_RESERVE` (10s)
-/// - Autumn shutdown takes at most 5s, leaving `FINAL_FLUSH_RESERVE` (5s) for concurrent
-///   rule-stats + storage-ledger flushes and OTel teardown.
+/// - HTTP + gRPC graceful drain leave `WAL_DRAIN_RESERVE + POST_WAL_FLUSH_RESERVE` (53s)
+/// - WAL drain leaves `POST_WAL_FLUSH_RESERVE` (33s)
+/// - WAL object-store ship takes at most `WAL_SHIP_SHUTDOWN_TIMEOUT` (8s), leaving
+///   `POST_SHIP_FLUSH_RESERVE` (25s)
+/// - Autumn shutdown takes at most `AUTUMN_SHUTDOWN_DEADLINE` (10s), leaving
+///   `FINAL_FLUSH_RESERVE` (15s)
+/// - Background-task wait (`BACKGROUND_TASK_SHUTDOWN_TIMEOUT`, 5s), concurrent final
+///   rule-stats + storage-ledger flushes (`FINAL_DB_FLUSH_TIMEOUT`, 5s), and OTel teardown
+///   (`OTEL_SHUTDOWN_TIMEOUT`, 5s) each reserve the exact budget of the stages after them.
 const WAL_DRAIN_RESERVE: Duration = Duration::from_secs(20);
-const POST_WAL_FLUSH_RESERVE: Duration = Duration::from_secs(18);
-const POST_SHIP_FLUSH_RESERVE: Duration = Duration::from_secs(10);
-const FINAL_FLUSH_RESERVE: Duration = Duration::from_secs(5);
+const WAL_SHIP_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(8);
 const OTEL_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
+const FINAL_DB_FLUSH_TIMEOUT: Duration = Duration::from_secs(5);
 const BACKGROUND_TASK_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
+const FINAL_FLUSH_RESERVE: Duration = Duration::from_secs(
+    BACKGROUND_TASK_SHUTDOWN_TIMEOUT.as_secs()
+        + FINAL_DB_FLUSH_TIMEOUT.as_secs()
+        + OTEL_SHUTDOWN_TIMEOUT.as_secs(),
+);
+const POST_SHIP_FLUSH_RESERVE: Duration =
+    Duration::from_secs(AUTUMN_SHUTDOWN_DEADLINE.as_secs() + FINAL_FLUSH_RESERVE.as_secs());
+const POST_WAL_FLUSH_RESERVE: Duration =
+    Duration::from_secs(WAL_SHIP_SHUTDOWN_TIMEOUT.as_secs() + POST_SHIP_FLUSH_RESERVE.as_secs());
 
 fn remaining_shutdown_budget(started: Instant, total: Duration) -> Duration {
     total.saturating_sub(started.elapsed())
@@ -4182,7 +4194,7 @@ async fn main() {
         // replaced) and "replays".
         let ship_budget = remaining_shutdown_budget(shutdown_origin, drain_deadline)
             .saturating_sub(POST_SHIP_FLUSH_RESERVE)
-            .min(Duration::from_secs(8));
+            .min(WAL_SHIP_SHUTDOWN_TIMEOUT);
         match tokio::time::timeout(ship_budget, pipeline.flush_wal_to_object_store()).await {
             Ok(shipped) if shipped > 0 => {
                 info!(
@@ -4208,6 +4220,7 @@ async fn main() {
     // Wait for background tasks wired to `shutdown_rx` to exit before running
     // the final best-effort flushes so no concurrent flush races with shutdown.
     let task_budget = remaining_shutdown_budget(shutdown_origin, drain_deadline)
+        .saturating_sub(FINAL_DB_FLUSH_TIMEOUT + OTEL_SHUTDOWN_TIMEOUT)
         .min(BACKGROUND_TASK_SHUTDOWN_TIMEOUT);
     tokio::join!(
         async {
@@ -4231,7 +4244,8 @@ async fn main() {
     // Run final rule-stats and storage-ledger flushes concurrently so neither
     // can starve the other inside the reserved post-WAL budget.
     let flush_budget = remaining_shutdown_budget(shutdown_origin, drain_deadline)
-        .min(BACKGROUND_TASK_SHUTDOWN_TIMEOUT);
+        .saturating_sub(OTEL_SHUTDOWN_TIMEOUT)
+        .min(FINAL_DB_FLUSH_TIMEOUT);
     tokio::join!(
         async {
             if ingest_rules_enabled
@@ -27487,7 +27501,10 @@ mod tests {
 
         #[tokio::test]
         async fn read_body_limited_streams_enforces_cap_and_decode_memory() {
-            let decode_memory = DecodeMemory::new(1024);
+            // `DecodeMemory` rounds each reservation up to 1 KiB units; a multi-chunk
+            // body temporarily holds both the chunk reservation and the contiguous copy
+            // reservation (2 KiB peak) before releasing the chunk reservation.
+            let decode_memory = DecodeMemory::new(2048);
             let stream = futures_util::stream::iter([
                 Ok::<Bytes, std::io::Error>(Bytes::from_static(b"hello ")),
                 Ok(Bytes::from_static(b"world")),
@@ -27497,10 +27514,23 @@ mod tests {
                     .await
                     .expect("multi-chunk body within limits must succeed");
             assert_eq!(bytes, Bytes::from_static(b"hello world"));
-            // `DecodeMemory` rounds reservations up to 1 KiB units.
             assert_eq!(decode_memory.reserved_bytes(), 1024);
             drop(reservation);
             assert_eq!(decode_memory.reserved_bytes(), 0);
+
+            // When only 1 KiB is available, the multi-chunk overlapping copy sheds with 503
+            // rather than exceeding DecodeMemory peak headroom.
+            let tight_memory = DecodeMemory::new(1024);
+            let tight_stream = futures_util::stream::iter([
+                Ok::<Bytes, std::io::Error>(Bytes::from_static(b"hello ")),
+                Ok(Bytes::from_static(b"world")),
+            ]);
+            let tight_err =
+                read_body_limited(axum::body::Body::from_stream(tight_stream), 32, &tight_memory)
+                    .await
+                    .expect_err("multi-chunk copy exceeding peak decode memory must shed 503");
+            assert_eq!(tight_err.status, StatusCode::SERVICE_UNAVAILABLE);
+            assert_eq!(tight_memory.reserved_bytes(), 0);
 
             // Exceeding max_bytes rejects with 413 and releases reserved memory.
             let oversized = futures_util::stream::iter([
@@ -27516,7 +27546,7 @@ mod tests {
 
             // Exhausted DecodeMemory sheds with 503.
             let mut hold = decode_memory.reservation();
-            assert!(hold.try_add(1024));
+            assert!(hold.try_add(2048));
             let shed = read_body_limited(
                 axum::body::Body::from(Bytes::from_static(b"abc")),
                 32,
@@ -27526,6 +27556,23 @@ mod tests {
             .expect_err("saturated decode memory must shed with 503");
             assert_eq!(shed.status, StatusCode::SERVICE_UNAVAILABLE);
             drop(hold);
+        }
+
+        #[test]
+        fn shutdown_reserves_cover_every_downstream_stage() {
+            assert_eq!(
+                FINAL_FLUSH_RESERVE,
+                BACKGROUND_TASK_SHUTDOWN_TIMEOUT + FINAL_DB_FLUSH_TIMEOUT + OTEL_SHUTDOWN_TIMEOUT
+            );
+            assert_eq!(
+                POST_SHIP_FLUSH_RESERVE,
+                AUTUMN_SHUTDOWN_DEADLINE + FINAL_FLUSH_RESERVE
+            );
+            assert_eq!(
+                POST_WAL_FLUSH_RESERVE,
+                WAL_SHIP_SHUTDOWN_TIMEOUT + POST_SHIP_FLUSH_RESERVE
+            );
+            assert!(WAL_DRAIN_RESERVE + POST_WAL_FLUSH_RESERVE < Duration::from_secs(90));
         }
 
         #[tokio::test]
