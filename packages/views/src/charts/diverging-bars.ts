@@ -110,3 +110,15 @@ export const columnAfterKey = (key: string, current: number | null, count: numbe
 /** A column's centre across the plot, 0..100. */
 export const columnCenter = (index: number, count: number): number =>
 	count <= 0 ? 0 : ((index + 0.5) / count) * 100
+
+/** Slender pill width that stays crisp from 3 monthly columns up to 180+ daily ones. */
+export const columnBarWidth = (count: number): string =>
+	count <= 16 ? "clamp(4px, 42%, 16px)" : "clamp(2px, 56%, 8px)"
+
+/** How an x-axis tick label anchors at `center` (0..100) so edge labels never bleed past the plot. */
+export const axisLabelAnchor = (center: number, count: number): "start" | "center" | "end" => {
+	if (count <= 1) return "center"
+	if (center < 3) return "start"
+	if (center > 97) return "end"
+	return "center"
+}

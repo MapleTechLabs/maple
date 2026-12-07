@@ -7,8 +7,10 @@ import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, Option } from "effect"
 import { Message } from "../../charts/chart"
 import {
+	axisLabelAnchor,
 	axisLabelEvery,
 	columnAfterKey,
+	columnBarWidth,
 	columnCenter,
 	columnDown,
 	columnUp,
@@ -50,21 +52,62 @@ export type DivergingBarChartInputs = Readonly<{
 	className?: string | undefined
 }>
 
-const TIP_WIDTH = 208
+const TIP_WIDTH = 216
 /** Room the y axis takes beside the plot, in px. */
 const AXIS_WIDTH = 40
-const PARTIAL_OPACITY = "0.45"
+/** Gap from the zero line to the first pill and between segments in a stack, in px. */
+const SEGMENT_GAP_PX = 2
+/** Floor height for any non-zero segment so a single user reads as a crisp pill dot. */
+const MIN_SEGMENT_PX = 3
+const PARTIAL_OPACITY = "0.55"
+const HOVERED_PARTIAL_OPACITY = "0.85"
+const DIMMED_COLUMN_OPACITY = "0.4"
+const DIMMED_PARTIAL_OPACITY = "0.28"
+const DIMMED_SERIES_OPACITY = "0.18"
+const DOTTED_GRID_IMAGE =
+	"repeating-linear-gradient(to right, color-mix(in oklch, var(--foreground) 15%, transparent) 0 2px, transparent 2px 6px)"
 
-const Legend = <M>(h: Html.H<M>, series: ReadonlyArray<DivergingSeries>) =>
-	HStack(h, { wrap: true, className: "shrink-0 gap-x-5 gap-y-1 pb-3" }).children(
-		Arr.map(series, (entry) =>
-			HStack(h, { gap: "1.5", as: "span" })
+const isKey = (maybeKey: Option.Option<string>, key: string): boolean =>
+	Option.isSome(maybeKey) && maybeKey.value === key
+
+const Legend = <M>(
+	h: Html.H<M>,
+	series: ReadonlyArray<DivergingSeries>,
+	focusedSeries: Option.Option<string>,
+	pinnedSeries: Option.Option<string>,
+	onMessage: (message: Message) => M,
+) =>
+	HStack(h, { wrap: true, className: "shrink-0 gap-x-4 gap-y-1 pb-4" }).children(
+		Arr.map(series, (entry) => {
+			const isPinned = isKey(pinnedSeries, entry.key)
+			const isFocused = isKey(focusedSeries, entry.key)
+			const isMuted = Option.isSome(focusedSeries) && !isFocused
+			return h.button
 				.key(entry.key)
+				.attrs({
+					type: "button",
+					"aria-pressed": isPinned ? "true" : "false",
+					class: cn(
+						"-mx-1 inline-flex cursor-pointer items-center gap-1.5 rounded-sm px-1 py-0.5 text-muted-foreground transition-opacity duration-150 hover:text-foreground active:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring",
+						isFocused && "text-foreground",
+						isMuted && "opacity-40",
+					),
+				})
+				.on("click", onMessage(Message.ClickedLegendItem({ key: entry.key })))
+				.on(
+					"pointerenter",
+					onMessage(Message.ChangedActiveGroup({ maybeGroup: Option.some(entry.key) })),
+				)
+				.on("pointerleave", onMessage(Message.ChangedActiveGroup({ maybeGroup: Option.none() })))
+				.on("focus", onMessage(Message.ChangedActiveGroup({ maybeGroup: Option.some(entry.key) })))
+				.on("blur", onMessage(Message.ChangedActiveGroup({ maybeGroup: Option.none() })))
 				.children(
-					Swatch(h, { color: entry.color, round: true, ariaHidden: true }),
-					Typography(h, { size: "2xs", tone: "muted" }).children(entry.name),
-				),
-		),
+					Swatch(h, { color: entry.color, round: true, ariaHidden: true, className: "size-1.5" }),
+					Typography(h, { size: "2xs", tone: isFocused ? "foreground" : "muted" }).children(
+						entry.name,
+					),
+				)
+		}),
 	)
 
 const YAxis = <M>(h: Html.H<M>, scale: DivergingScale) =>
@@ -81,7 +124,7 @@ const YAxis = <M>(h: Html.H<M>, scale: DivergingScale) =>
 					.attrs({
 						class: cn(
 							typographyClass({ size: "2xs", tone: "muted", numeric: true }),
-							"absolute right-2 -translate-y-1/2 leading-none",
+							"absolute right-3 -translate-y-1/2 leading-none",
 						),
 						style: styleText({ top: `${valueTop(scale, tick)}%` }),
 					})
@@ -93,50 +136,65 @@ const Gridlines = <M>(h: Html.H<M>, scale: DivergingScale) =>
 	Arr.map(scale.ticks, (tick) =>
 		h.div.key(`grid-${tick}`).attrs({
 			class: cn(
-				"pointer-events-none absolute inset-x-0 h-px",
-				tick === 0 ? "z-10 bg-foreground/40" : "bg-border-subtle",
+				"pointer-events-none absolute inset-x-0 h-px -translate-y-1/2",
+				tick === 0 && "z-10 bg-foreground/65",
 			),
-			style: styleText({ top: `${valueTop(scale, tick)}%` }),
+			style: styleText({
+				top: `${valueTop(scale, tick)}%`,
+				...(tick === 0 ? undefined : { "background-image": DOTTED_GRID_IMAGE }),
+			}),
 		}),
 	)
 
-/** One side's stack: segments grow with their values, the first series against the zero line. */
+const stackOpacity = (isPartial: boolean, hasHovered: boolean, isHovered: boolean): string | undefined => {
+	if (hasHovered) {
+		if (isHovered) return isPartial ? HOVERED_PARTIAL_OPACITY : undefined
+		return isPartial ? DIMMED_PARTIAL_OPACITY : DIMMED_COLUMN_OPACITY
+	}
+	return isPartial ? PARTIAL_OPACITY : undefined
+}
+
+/** One side's stack: rounded pill segments separated by 2px gaps, growing away from the zero line. */
 const Stack = <M>(
 	h: Html.H<M>,
 	side: "up" | "down",
 	series: ReadonlyArray<DivergingSeries>,
 	values: ReadonlyArray<number>,
 	position: Readonly<Record<string, string>>,
-	isPartial: boolean,
+	barWidth: string,
+	opacity: string | undefined,
+	focusedSeries: Option.Option<string>,
 ) =>
 	h.div
 		.attrs({
 			class: cn(
-				"absolute left-1/2 flex -translate-x-1/2 overflow-hidden",
-				side === "up" ? "flex-col-reverse rounded-t-sm" : "flex-col rounded-b-sm",
+				"absolute left-1/2 flex -translate-x-1/2 gap-0.5 transition-opacity duration-150",
+				side === "up" ? "flex-col-reverse" : "flex-col",
 			),
 			style: styleText({
 				...position,
-				width: "min(72%, 40px)",
-				opacity: isPartial ? PARTIAL_OPACITY : "1",
+				width: barWidth,
+				...(opacity === undefined ? undefined : { opacity }),
 			}),
 		})
 		.children(
 			Arr.flatMap(series, (entry, index) => {
 				const value = Math.max(0, values[index] ?? 0)
-				return value <= 0
-					? []
-					: [
-							h.div.key(entry.key).attrs({
-								"data-series": entry.key,
-								style: styleText({
-									"flex-grow": String(value),
-									"flex-basis": "0",
-									"min-height": "1px",
-									"background-color": entry.color,
-								}),
-							}),
-						]
+				if (value <= 0) return []
+				const isDimmed = Option.isSome(focusedSeries) && focusedSeries.value !== entry.key
+				return [
+					h.div.key(entry.key).attrs({
+						"data-series": entry.key,
+						class: "w-full rounded-full transition-opacity duration-150",
+						style: styleText({
+							"flex-grow": String(value),
+							"flex-basis": "0",
+							"min-height": `${MIN_SEGMENT_PX}px`,
+							"background-color": entry.color,
+							...(isDimmed ? { opacity: DIMMED_SERIES_OPACITY } : undefined),
+						}),
+					}),
+				]
 			}),
 		)
 
@@ -145,44 +203,72 @@ const Column = <M>(
 	options: ChartViewOptions<M> & DivergingBarChartInputs,
 	scale: DivergingScale,
 	column: DivergingColumn,
+	barWidth: string,
+	hasHovered: boolean,
 	isHovered: boolean,
+	focusedSeries: Option.Option<string>,
 ) => {
 	const zero = valueTop(scale, 0)
-	const isPartial = column.isPartial === true
+	const upTotal = columnUp(column)
+	const downTotal = columnDown(column)
+	const opacity = stackOpacity(column.isPartial === true, hasHovered, isHovered)
 	return h.div
 		.key(column.key)
 		.attrs({
-			class: cn("relative h-full min-w-0", isHovered && "bg-foreground/5"),
+			class: cn("relative h-full min-w-0", isHovered && "rounded-sm bg-foreground/[0.045]"),
 			"data-slot": "diverging-column",
+			"data-column": column.key,
 		})
 		.on("pointerenter", options.onMessage(Message.EnteredLegendItem({ key: column.key })))
 		.children(
-			Stack(
-				h,
-				"up",
-				options.up,
-				column.up,
-				{ bottom: `${100 - zero}%`, height: `${valueHeight(scale, columnUp(column))}%` },
-				isPartial,
-			),
-			Stack(
-				h,
-				"down",
-				options.down,
-				column.down,
-				{ top: `${zero}%`, height: `${valueHeight(scale, columnDown(column))}%` },
-				isPartial,
-			),
+			upTotal > 0 &&
+				Stack(
+					h,
+					"up",
+					options.up,
+					column.up,
+					{
+						bottom: `calc(${100 - zero}% + ${SEGMENT_GAP_PX}px)`,
+						height: `max(${MIN_SEGMENT_PX}px, calc(${valueHeight(scale, upTotal)}% - ${SEGMENT_GAP_PX}px))`,
+					},
+					barWidth,
+					opacity,
+					focusedSeries,
+				),
+			downTotal > 0 &&
+				Stack(
+					h,
+					"down",
+					options.down,
+					column.down,
+					{
+						top: `calc(${zero}% + ${SEGMENT_GAP_PX}px)`,
+						height: `max(${MIN_SEGMENT_PX}px, calc(${valueHeight(scale, downTotal)}% - ${SEGMENT_GAP_PX}px))`,
+					},
+					barWidth,
+					opacity,
+					focusedSeries,
+				),
 		)
 }
 
-const TipRow = <M>(h: Html.H<M>, mark: View.Content<M> | false, label: string, value: string) =>
-	HStack(h, { gap: "3", justify: "between", className: "py-px" }).children(
+const TipRow = <M>(
+	h: Html.H<M>,
+	mark: View.Content<M> | false,
+	label: string,
+	value: string,
+	isQuiet = false,
+) =>
+	HStack(h, { gap: "3", justify: "between", className: "py-0.5" }).children(
 		HStack(h, { gap: "1.5", as: "span", shrink: true }).children(
 			mark,
 			Typography(h, { tone: "muted", truncate: true }).children(label),
 		),
-		Typography(h, { tone: "foreground", weight: "medium", numeric: true }).children(value),
+		Typography(h, {
+			tone: isQuiet ? "muted" : "foreground",
+			weight: isQuiet ? "normal" : "medium",
+			numeric: true,
+		}).children(value),
 	)
 
 const seriesRows = <M>(
@@ -195,9 +281,10 @@ const seriesRows = <M>(
 		const value = Math.max(0, values[index] ?? 0)
 		return TipRow(
 			h,
-			Swatch(h, { color: entry.color, round: true, ariaHidden: true }),
+			Swatch(h, { color: entry.color, round: true, ariaHidden: true, className: "size-1.5" }),
 			entry.name,
 			`${value > 0 ? sign : ""}${formatNumber(value)}`,
+			value === 0,
 		).key(entry.key)
 	})
 	// Top to bottom as the column is drawn: the upper stack from its far end, the lower from the line.
@@ -216,7 +303,6 @@ const Tooltip = <M>(
 	options: DivergingBarChartInputs,
 	column: DivergingColumn,
 	index: number,
-	scale: DivergingScale,
 ) => {
 	const center = columnCenter(index, options.columns.length)
 	const summary = options.summary?.(column) ?? []
@@ -227,10 +313,9 @@ const Tooltip = <M>(
 			// Announced as the arrows move it, so a keyboard reads each column as it is reached.
 			role: "status",
 			"aria-live": "polite",
-			class: "pointer-events-none absolute z-20 rounded-lg border bg-popover px-2.5 py-2 text-2xs shadow-popup",
+			class: "pointer-events-none absolute top-1/2 z-20 -translate-y-1/2 rounded-lg border bg-popover px-3 py-2.5 text-2xs shadow-popup",
 			style: styleText({
 				width: `min(${TIP_WIDTH}px, 100%)`,
-				top: `${Math.max(0, valueTop(scale, 0) - 30)}%`,
 				...(isRight ? { left: besideColumn(center) } : { right: besideColumn(100 - center) }),
 			}),
 			"data-slot": "diverging-tooltip",
@@ -244,33 +329,37 @@ const Tooltip = <M>(
 			),
 			seriesRows(h, options.up, column.up, ""),
 			options.down.length > 0 &&
-				Separator(h, "horizontal", "-mx-2.5 my-1.5 data-[orientation=horizontal]:w-auto"),
+				Separator(h, "horizontal", "-mx-3 my-1.5 data-[orientation=horizontal]:w-auto"),
 			seriesRows(h, options.down, column.down, "-"),
 			summary.length > 0 &&
-				Separator(h, "horizontal", "-mx-2.5 my-1.5 data-[orientation=horizontal]:w-auto"),
+				Separator(h, "horizontal", "-mx-3 my-1.5 data-[orientation=horizontal]:w-auto"),
 			Arr.map(summary, (line) => TipRow(h, false, line.label, line.value).key(line.label)),
 		)
 }
 
 const XAxis = <M>(h: Html.H<M>, columns: ReadonlyArray<DivergingColumn>, plotWidth: number) => {
 	const every = axisLabelEvery(columns.length, plotWidth)
-	return h.div.attrs({ class: "relative h-5 shrink-0", "aria-hidden": "true" }).children(
-		Arr.flatMap(columns, (column, index) =>
-			index % every !== 0
-				? []
-				: [
-						h.span
-							.key(column.key)
-							.attrs({
-								class: cn(
-									typographyClass({ size: "2xs", tone: "muted", numeric: true }),
-									"absolute top-1.5 -translate-x-1/2 leading-none whitespace-nowrap",
-								),
-								style: styleText({ left: `${columnCenter(index, columns.length)}%` }),
-							})
-							.children(column.axisLabel),
-					],
-		),
+	return h.div.attrs({ class: "relative h-6 shrink-0", "aria-hidden": "true" }).children(
+		Arr.flatMap(columns, (column, index) => {
+			if (index % every !== 0) return []
+			const center = columnCenter(index, columns.length)
+			const anchor = axisLabelAnchor(center, columns.length)
+			const left = anchor === "start" ? "0%" : anchor === "end" ? "100%" : `${center}%`
+			return [
+				h.span
+					.key(column.key)
+					.attrs({
+						class: cn(
+							typographyClass({ size: "2xs", tone: "muted", numeric: true }),
+							"absolute top-2.5 leading-none whitespace-nowrap",
+							anchor === "center" && "-translate-x-1/2",
+							anchor === "end" && "-translate-x-full",
+						),
+						style: styleText({ left }),
+					})
+					.children(column.axisLabel),
+			]
+		}),
 	)
 }
 
@@ -310,19 +399,28 @@ export const DivergingBarChart = <M>(
 	if (columns.length === 0 || Arr.every(columns, (column) => columnUp(column) + columnDown(column) <= 0))
 		return ChartNoData(h, { className: options.className })
 	const scale = divergingScale(columns)
+	const barWidth = columnBarWidth(columns.length)
 	const hoveredIndex = Option.flatMap(model.activeKey, (key) =>
 		Arr.findFirstIndex(columns, (column) => column.key === key),
 	)
 	const hovered = Option.flatMap(hoveredIndex, (index) =>
 		Option.map(Arr.get(columns, index), (column) => ({ column, index })),
 	)
+	const hasHovered = Option.isSome(hovered)
+	const focusedSeries = Option.orElse(model.activeGroup, () => model.highlightedKey)
 	return VStack(h, { className: cn("h-full w-full min-w-0 select-none", options.className) })
 		.attr("data-slot", "diverging-bars")
 		.onMount(MeasureChartContainer().pipe(Mount.map(onMessage)))
 		.on("pointerleave", onMessage(Message.LeftChart()))
 		.children(
-			Legend(h, [...Arr.reverse(options.up), ...options.down]),
-			HStack(h, { align: "stretch", className: "min-h-0 flex-1" }).children(
+			Legend(
+				h,
+				[...Arr.reverse(options.up), ...options.down],
+				focusedSeries,
+				model.highlightedKey,
+				onMessage,
+			),
+			HStack(h, { align: "stretch", className: "min-h-0 flex-1 py-1.5" }).children(
 				YAxis(h, scale),
 				h.div
 					.attrs({
@@ -344,6 +442,7 @@ export const DivergingBarChart = <M>(
 						{ preventDefault: true },
 					)
 					.on("blur", onMessage(Message.LeftChart()))
+					.on("pointerleave", onMessage(Message.LeftLegend()))
 					.children(
 						Gridlines(h, scale),
 						h.div
@@ -360,13 +459,16 @@ export const DivergingBarChart = <M>(
 										options,
 										scale,
 										column,
+										barWidth,
+										hasHovered,
 										Option.exists(hovered, (entry) => entry.column.key === column.key),
+										focusedSeries,
 									),
 								),
 							),
 						Option.match(hovered, {
 							onNone: () => false,
-							onSome: ({ column, index }) => Tooltip(h, options, column, index, scale),
+							onSome: ({ column, index }) => Tooltip(h, options, column, index),
 						}),
 					),
 			),
