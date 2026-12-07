@@ -886,8 +886,9 @@ describe("logsFacetsQuery", () => {
 			logsFacetsQuery({ environments: ["prod"], matchModes: { deploymentEnv: "contains" } }),
 		]) {
 			const { sql } = compileUnionUnsafe(q, baseParams)
-			expect(Arr.fromIterable(Str.matchAll(/LIMIT 50\b/g)(sql))).toHaveLength(1)
-			expect(Arr.fromIterable(Str.matchAll(/LIMIT 20\b/g)(sql))).toHaveLength(3)
+			expect(Arr.fromIterable(Str.matchAll(/LIMIT 200\b/g)(sql))).toHaveLength(1)
+			expect(Arr.fromIterable(Str.matchAll(/LIMIT 100\b/g)(sql))).toHaveLength(2)
+			expect(Arr.fromIterable(Str.matchAll(/LIMIT 20\b/g)(sql))).toHaveLength(1)
 			expect(sql).toContain("LIMIT 500")
 		}
 	})

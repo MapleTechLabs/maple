@@ -4,7 +4,7 @@
 
 import type { DateTime } from "effect"
 import type { TracesMetric, TracesNumericAggregation } from "@maple/domain/query-engine"
-import { inSubquery, subqueryCond, subqueryExpr } from "@maple-dev/effect-orm/clickhouse"
+import { inSubquery, subqueryCond, subqueryExpr, untypedSubqueryExpr } from "@maple-dev/effect-orm/clickhouse"
 import * as CH from "@maple-dev/effect-orm/expr"
 import {
 	from,
@@ -1076,9 +1076,11 @@ export interface TracesListOutput {
  * cutoff. The outer `LIMIT` / `OFFSET` trims any ties at the cutoff timestamp.
  *
  * Sorting by `durationMs` keeps the same two-stage shape and gates stage 2 on
- * scalar `Duration` with `minOrNull`/`maxOrNull` (ClickHouse 24.8 lacks
- * `Nullable(Tuple)`): an empty stage 1 evaluates to NULL and short-circuits
- * stage 2 instead of matching the whole window against 0.
+ * the `(Duration, Timestamp)` tuple so tied durations (such as `Duration = 0`
+ * spans) still bound stage 2 to the exact `limit + offset` slice. Because
+ * ClickHouse 24.8 lacks `Nullable(Tuple)`, empty stage-1 windows guard with
+ * `if(count() = 0, sentinel, min/max((d, ts)))` so an empty stage 1 still
+ * short-circuits stage 2 instead of matching the whole window against `(0, epoch)`.
  */
 export function tracesListQuery(opts: TracesListOpts) {
 	const limit = opts.limit ?? 25
@@ -1128,16 +1130,21 @@ export function tracesListQuery(opts: TracesListOpts) {
 				.where(baseWhere)
 				.orderBy(["d", sortDir], ["ts", sortDir])
 				.limit(limit + offset)
-			// Descending reads from the largest duration down, so the cutoff is the
-			// smallest duration in the slice — and vice versa. ClickHouse 24.8 lacks
-			// Nullable(Tuple), so gate on scalar Duration with minOrNull/maxOrNull.
-			const agg = sortDir === "desc" ? "minOrNull" : "maxOrNull"
-			const cutoff = subqueryExpr(
+			// Descending reads from the largest tuple down, so the cutoff is the
+			// smallest tuple in the slice — and vice versa. ClickHouse 24.8 lacks
+			// Nullable(Tuple), so guard empty stage 1 with an unreachable sentinel
+			// tuple of the exact same `(UInt64, DateTime64(9, 'UTC'))` type.
+			const agg = sortDir === "desc" ? "min" : "max"
+			const emptySentinel =
+				sortDir === "desc"
+					? "(toUInt64(18446744073709551615), toDateTime64('2200-01-01 00:00:00', 9, 'UTC'))"
+					: "(toUInt64(0), toDateTime64(0, 9, 'UTC'))"
+			const cutoff = untypedSubqueryExpr(
 				cutoffInner,
-				T.nullable(T.int64),
-				(sql) => `(SELECT ${agg}(d) FROM (${sql}))`,
+				(sql) => `(SELECT if(count() = 0, ${emptySentinel}, ${agg}((d, ts))) FROM (${sql}))`,
 			)
-			return sortDir === "desc" ? $.Duration.gte(cutoff) : $.Duration.lte(cutoff)
+			const sortKey = CH.untypedExpr("(Duration, Timestamp)")
+			return sortDir === "desc" ? sortKey.gte(cutoff) : sortKey.lte(cutoff)
 		}
 
 		const cutoffInner = from(Datasources.traces)

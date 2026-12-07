@@ -21854,7 +21854,7 @@ SELECT
 ) AS facet
         GROUP BY serviceName
         ORDER BY count DESC
-        LIMIT 50
+        LIMIT 200
 UNION ALL
 SELECT
           '' AS severityText,
@@ -21889,7 +21889,7 @@ SELECT
 ) AS facet
         GROUP BY deploymentEnv
         ORDER BY count DESC
-        LIMIT 20
+        LIMIT 100
 UNION ALL
 SELECT
           '' AS severityText,
@@ -21924,7 +21924,7 @@ SELECT
 ) AS facet
         GROUP BY namespace
         ORDER BY count DESC
-        LIMIT 20
+        LIMIT 100
 )
 ORDER BY count DESC
 LIMIT 500
@@ -21996,7 +21996,7 @@ SELECT
 ) AS facet
         GROUP BY serviceName
         ORDER BY count DESC
-        LIMIT 50
+        LIMIT 200
 UNION ALL
 SELECT
           '' AS severityText,
@@ -22031,7 +22031,7 @@ SELECT
 ) AS facet
         GROUP BY deploymentEnv
         ORDER BY count DESC
-        LIMIT 20
+        LIMIT 100
 UNION ALL
 SELECT
           '' AS severityText,
@@ -22066,7 +22066,7 @@ SELECT
 ) AS facet
         GROUP BY namespace
         ORDER BY count DESC
-        LIMIT 20
+        LIMIT 100
 )
 ORDER BY count DESC
 LIMIT 500
@@ -22138,7 +22138,7 @@ SELECT
 ) AS facet
         GROUP BY serviceName
         ORDER BY count DESC
-        LIMIT 50
+        LIMIT 200
 UNION ALL
 SELECT
           '' AS severityText,
@@ -22173,7 +22173,7 @@ SELECT
 ) AS facet
         GROUP BY deploymentEnv
         ORDER BY count DESC
-        LIMIT 20
+        LIMIT 100
 UNION ALL
 SELECT
           '' AS severityText,
@@ -22208,7 +22208,7 @@ SELECT
 ) AS facet
         GROUP BY namespace
         ORDER BY count DESC
-        LIMIT 20
+        LIMIT 100
 )
 ORDER BY count DESC
 LIMIT 500
@@ -25298,7 +25298,7 @@ SELECT
 ) AS facet
         GROUP BY serviceName
         ORDER BY count DESC
-        LIMIT 50
+        LIMIT 200
 UNION ALL
 SELECT
           '' AS severityText,
@@ -25335,7 +25335,7 @@ SELECT
 ) AS facet
         GROUP BY deploymentEnv
         ORDER BY count DESC
-        LIMIT 20
+        LIMIT 100
 UNION ALL
 SELECT
           '' AS severityText,
@@ -25372,7 +25372,7 @@ SELECT
 ) AS facet
         GROUP BY namespace
         ORDER BY count DESC
-        LIMIT 20
+        LIMIT 100
 )
 ORDER BY count DESC
 LIMIT 500

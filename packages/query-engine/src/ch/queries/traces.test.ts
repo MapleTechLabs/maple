@@ -127,12 +127,13 @@ describe("tracesListQuery", () => {
 		expect(explicit).toContain("SELECT minOrNull(ts) FROM")
 	})
 
-	it("moves the cutoff onto scalar Duration with minOrNull when sorting by duration", () => {
+	it("moves the cutoff onto the (Duration, Timestamp) tuple with empty-window guard when sorting by duration", () => {
 		const { sql } = compileUnsafe(tracesListQuery({ sortBy: "durationMs", limit: 50 }), baseParams)
 		// Stage 1 ranks by the sort column, not by recency.
 		expect(sql).toContain("ORDER BY d DESC, ts DESC")
-		expect(sql).toContain("SELECT minOrNull(d) FROM")
-		expect(sql).toContain("Duration >= (SELECT minOrNull(d)")
+		expect(sql).toContain(
+			"(Duration, Timestamp) >= (SELECT if(count() = 0, (toUInt64(18446744073709551615), toDateTime64('2200-01-01 00:00:00', 9, 'UTC')), min((d, ts))) FROM",
+		)
 		expect(sql).not.toContain("minOrNull((d, ts))")
 		expect(sql).toContain("ORDER BY durationMs DESC, timestamp DESC")
 		expect(sql).not.toContain("SELECT minOrNull(ts) FROM")
@@ -141,7 +142,9 @@ describe("tracesListQuery", () => {
 	it("flips the cutoff aggregate and comparison for an ascending duration sort", () => {
 		const { sql } = compileUnsafe(tracesListQuery({ sortBy: "durationMs", sortDir: "asc" }), baseParams)
 		expect(sql).toContain("ORDER BY d ASC, ts ASC")
-		expect(sql).toContain("Duration <= (SELECT maxOrNull(d)")
+		expect(sql).toContain(
+			"(Duration, Timestamp) <= (SELECT if(count() = 0, (toUInt64(0), toDateTime64(0, 9, 'UTC')), max((d, ts))) FROM",
+		)
 		expect(sql).toContain("ORDER BY durationMs ASC, timestamp ASC")
 	})
 
@@ -164,6 +167,14 @@ describe("tracesListQuery", () => {
 		const q = tracesListQuery({ cursor: DateTime.makeUnsafe("2024-01-01T12:00:00.250Z") })
 		const { sql } = compileUnsafe(q, baseParams)
 		expect(sql).toContain("Timestamp < '2024-01-01 12:00:00.250'")
+	})
+
+	it("handles prototype property names like constructor in attribute filters without throwing", () => {
+		const q = tracesListQuery({
+			attributeFilters: [{ key: "constructor", mode: "equals", value: "foo" }],
+		})
+		const { sql } = compileUnsafe(q, baseParams)
+		expect(sql).toContain("SpanAttributes['constructor']")
 	})
 
 	it("applies custom limit", () => {

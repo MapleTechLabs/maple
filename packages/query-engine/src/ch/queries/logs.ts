@@ -994,7 +994,7 @@ function logsFacetsQuerySpliced(
 		}))
 		.groupBy("serviceName")
 		.orderBy(["count", "desc"])
-		.limit(50)
+		.limit(200)
 
 	const envQuery = splicedLogsFacetValues(
 		opts,
@@ -1012,7 +1012,7 @@ function logsFacetsQuerySpliced(
 		}))
 		.groupBy("deploymentEnv")
 		.orderBy(["count", "desc"])
-		.limit(20)
+		.limit(100)
 
 	const namespaceQuery = splicedLogsFacetValues(
 		opts,
@@ -1030,7 +1030,7 @@ function logsFacetsQuerySpliced(
 		}))
 		.groupBy("namespace")
 		.orderBy(["count", "desc"])
-		.limit(20)
+		.limit(100)
 
 	const byFacet = {
 		severity: severityQuery,
@@ -1089,7 +1089,7 @@ function logsFacetsQueryFromRaw(
 		.where(baseWhere)
 		.groupBy("serviceName")
 		.orderBy(["count", "desc"])
-		.limit(50)
+		.limit(200)
 
 	const envQuery = from(Datasources.logs)
 		.select(($) => ({
@@ -1103,7 +1103,7 @@ function logsFacetsQueryFromRaw(
 		.where(($) => [...baseWhere($), deploymentEnvExpr($.ResourceAttributes).neq("")])
 		.groupBy("deploymentEnv")
 		.orderBy(["count", "desc"])
-		.limit(20)
+		.limit(100)
 
 	const namespaceQuery = from(Datasources.logs)
 		.select(($) => ({
@@ -1117,7 +1117,7 @@ function logsFacetsQueryFromRaw(
 		.where(($) => [...baseWhere($), $.ResourceAttributes.get("service.namespace").neq("")])
 		.groupBy("namespace")
 		.orderBy(["count", "desc"])
-		.limit(20)
+		.limit(100)
 
 	const byFacet = {
 		severity: severityQuery,
