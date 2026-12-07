@@ -35,12 +35,12 @@ bun test scripts/ci/plan-tests.test.ts
 CHANGED_FILES='["packages/ui/src/index.ts"]' bun scripts/ci/plan-tests.ts
 ```
 
-Each runner executes one Turbo task at a time and 4 Vitest workers (`3` for `@maple/api`)
-on the 4-vCPU / 16 GiB `ubuntu-latest` runners, keeping runner usage inside the org's
-20-job concurrency cap while staying well below 16 GiB RSS. Browser suites pack together
-first so Chromium is only restored on lanes that need it. Bun-native suites pack into the
-same lanes, listed in `bun-filters`, and run in a second Turbo invocation without the
-Vitest flags `bun test` rejects.
+Each runner executes one Turbo task at a time and 4 Vitest workers on the 4-vCPU / 16 GiB
+`ubuntu-latest` runners, keeping runner usage inside the org's 20-job concurrency cap while
+staying well below 16 GiB RSS. Browser suites pack together first so Chromium is only
+restored on lanes that need it. Bun-native suites pack into the same lanes, listed in
+`bun-filters`, and run in a second Turbo invocation without the Vitest flags `bun test`
+rejects.
 
 `scripts/ci/plan-tests.ts --with-targets` also computes reachability for `cli`
 (`@maple/cli`, `@maple/local-ui`) and `workers` (`@maple/api`, `@maple/ai`) from the

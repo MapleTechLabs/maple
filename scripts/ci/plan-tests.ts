@@ -19,28 +19,29 @@ const ROOT = path.resolve(import.meta.dir, "../..")
 //   4 vCPUs (~7 GiB peak RSS across 4 forks on the 16 GiB runner).
 // - Web at 4 shards / 4 workers: 135-150s cold (down from 6 shards at 129-188s).
 // - AI at 2 shards / 4 workers: 132s cold (down from 3 shards at 172-203s).
-// - API at 2 shards / 3 workers: 135s and 193s cold (down from 3 shards).
-// - Small lanes at 4 workers: 3 lanes took 76s, 57s, 22s (155s combined), so tighter defaults
+// - API at 2 shards / 3 workers: 141s and 222s cold; raising to 4 workers (matching backend)
+//   gives shard 2 comfortable headroom under the 240s budget.
+// - Small lanes at 4 workers: 3 lanes took 10s, 54s, 5s warm (155s cold); tighter defaults
 //   pack them into 2 lanes.
 const SECONDS_PER_FILE = new Map([
 	["@maple/web", 0.6],
 	["@maple/api", 2.4],
 	["@maple/backend", 2.7],
 	["@maple/ai", 1.1],
-	["@maple/views", 0.22],
-	["@maple/query-engine", 0.18],
-	["@maple/ui", 0.2],
-	["@maple/domain", 0.18],
-	["@maple/cli", 0.1],
+	["@maple/views", 0.2],
+	["@maple/query-engine", 0.16],
+	["@maple/ui", 0.18],
+	["@maple/domain", 0.16],
+	["@maple/cli", 0.08],
 ])
-const DEFAULT_SECONDS_PER_FILE = 0.22
-// API's PGlite suites stay at 3 workers; backend uses 4 forked workers across 4 vCPUs / 16 GiB.
-const MAX_WORKERS = new Map([["@maple/api", 3]])
-const DEFAULT_MAX_WORKERS = 4
+const DEFAULT_SECONDS_PER_FILE = 0.2
+// Every suite runs 4 workers across the 4-vCPU / 16 GiB ubuntu-latest runner (verified green on
+// all 10 backend PGlite shards with <50% memory usage).
+const MAX_WORKERS = 4
 // Each lane pays ~30s of setup plus a runner slot (org concurrency cap is 20), so fewer, fuller lanes win.
 export const TARGET_SECONDS = 140
 // Per Vitest invocation: Vite startup and Turbo overhead, paid once per suite.
-const STARTUP_SECONDS = 1.5
+const STARTUP_SECONDS = 1
 export const MAX_LANES = 256
 
 // Changes no test reads. Tests that read files outside their workspace declare
@@ -269,12 +270,11 @@ export const plan = (suites: ReadonlyArray<Suite>): { include: Array<Lane> } => 
 			small.push([suite.name, weight + STARTUP_SECONDS, true, suite.browserWorkspace])
 			continue
 		}
-		const workers = MAX_WORKERS.get(suite.name) ?? DEFAULT_MAX_WORKERS
 		for (let index = 1; index <= shards; index++) {
 			lanes.push({
 				name: `${suite.name}-${index}-of-${shards}`,
 				filters: [suite.name],
-				args: [`--shard=${index}/${shards}`, `--maxWorkers=${workers}`],
+				args: [`--shard=${index}/${shards}`, `--maxWorkers=${MAX_WORKERS}`],
 				"bun-filters": [],
 				"estimated-seconds": weight / shards + STARTUP_SECONDS,
 				"browser-workspace": suite.browserWorkspace,
@@ -282,7 +282,7 @@ export const plan = (suites: ReadonlyArray<Suite>): { include: Array<Lane> } => 
 		}
 	}
 	// First-fit decreasing; a lane never runs two test runners at once (Turbo concurrency=1).
-	lanes.push(...pack(small, [`--maxWorkers=${DEFAULT_MAX_WORKERS}`]))
+	lanes.push(...pack(small, [`--maxWorkers=${MAX_WORKERS}`]))
 	if (lanes.length > MAX_LANES)
 		throw new Error(`Test matrix exceeds GitHub's ${MAX_LANES}-job limit; revise the runner budget`)
 	return { include: lanes }
