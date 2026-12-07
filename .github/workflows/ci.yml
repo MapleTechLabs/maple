@@ -528,7 +528,7 @@ jobs:
 
             - uses: ./.github/actions/setup
               with:
-                  install-filters: "@maple/backend @maple/api @maple-dev/effect-clickhouse-http"
+                  install-filters: "@maple/backend @maple/api @maple-dev/effect-clickhouse-http @maple/clickhouse-cli"
                   turbo-cache: "false"
 
             # Every ClickHouse E2E test creates its own isolated database (`CREATE DATABASE ${database}`),
