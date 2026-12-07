@@ -42,7 +42,7 @@ import {
 	type VcsRepositoryRow,
 	Sources,
 } from "@maple/db/tables"
-import { Array as Arr, Clock, Context, Effect, Layer, Option, Schema } from "effect"
+import { Array as Arr, Clock, Context, Effect, Layer, Option, Schema, String as Str } from "effect"
 import { Database, type DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { transitionRow } from "@maple/backend/platform/transition-row"
@@ -833,6 +833,85 @@ export class VcsRepository extends Context.Service<VcsRepository>()(
 						),
 					)
 					return yield* decodeAll("vcs_repositories", rows, rowToRepo)
+				},
+			)
+
+			// One active repository by case-insensitive full name, with its installation, read live
+			// on every call: source access is authorized from this row, never from a snapshot.
+			const findActiveRepositoryByFullName = Effect.fn("VcsRepository.findActiveRepositoryByFullName")(
+				function* (orgId: OrgId, fullName: string) {
+					const rows = yield* dbRead("vcs_repositories")((db) =>
+						db.run(
+							PG.from(VcsRepositories, "r")
+								.innerJoin(VcsInstallations, "i", (repository, installation) =>
+									installation.id
+										.eq(repository.installationId)
+										.and(installation.orgId.eq(repository.orgId)),
+								)
+								.where(($) => [
+									$.orgId.eq(orgId),
+									PG.lower($.fullName).eq(Str.toLowerCase(fullName)),
+									$.status.eq("active"),
+									$.i.orgId.eq(orgId),
+									// Mirrors `isInstallationProcessable`: only an active installation grants access.
+									$.i.status.eq("active"),
+								])
+								.select(({ i, ...repository }) => ({
+									...repoColumns(repository),
+									installation_id: i.id,
+									installation_orgId: i.orgId,
+									installation_provider: i.provider,
+									installation_externalInstallationId: i.externalInstallationId,
+									installation_accountLogin: i.accountLogin,
+									installation_accountType: i.accountType,
+									installation_externalAccountId: i.externalAccountId,
+									installation_accountAvatarUrl: i.accountAvatarUrl,
+									installation_repositorySelection: i.repositorySelection,
+									installation_status: i.status,
+									installation_suspendedAt: i.suspendedAt,
+									installation_ciTracesEnabled: i.ciTracesEnabled,
+									installation_auditLogEnabled: i.auditLogEnabled,
+									installation_auditCategories: i.auditCategories,
+									installation_repositoryDiscovery: i.repositoryDiscovery,
+									installation_installedByUserId: i.installedByUserId,
+									installation_createdAt: i.createdAt,
+									installation_updatedAt: i.updatedAt,
+								}))
+								.orderBy(["id", "asc"])
+								.limit(1),
+						),
+					)
+					const row = Option.fromNullishOr(rows[0])
+					if (Option.isNone(row)) {
+						return Option.none<{
+							readonly installation: VcsInstallation
+							readonly repository: VcsRepo
+						}>()
+					}
+					const repository = yield* decodeOne("vcs_repositories", row.value, rowToRepo)
+					const installation = yield* decodeOne("vcs_installations", row.value, (r) =>
+						decodeInstallation({
+							id: r.installation_id,
+							orgId: r.installation_orgId,
+							provider: r.installation_provider,
+							externalInstallationId: r.installation_externalInstallationId,
+							accountLogin: r.installation_accountLogin,
+							accountType: r.installation_accountType,
+							externalAccountId: r.installation_externalAccountId,
+							accountAvatarUrl: r.installation_accountAvatarUrl ?? null,
+							repositorySelection: r.installation_repositorySelection,
+							status: r.installation_status,
+							suspendedAt: r.installation_suspendedAt,
+							ciTracesEnabled: r.installation_ciTracesEnabled,
+							auditLogEnabled: r.installation_auditLogEnabled,
+							auditCategories: r.installation_auditCategories,
+							repositoryDiscovery: r.installation_repositoryDiscovery,
+							installedByUserId: r.installation_installedByUserId,
+							createdAt: r.installation_createdAt,
+							updatedAt: r.installation_updatedAt,
+						}),
+					)
+					return Option.some({ installation, repository })
 				},
 			)
 
@@ -1659,6 +1738,7 @@ export class VcsRepository extends Context.Service<VcsRepository>()(
 				listRuleSuiteScanTargets,
 				advanceRuleSuitesReadUntil,
 				listActiveRepositoriesByOrg,
+				findActiveRepositoryByFullName,
 				resolveRepository,
 				getRepositoryById,
 				getRepositoriesByIds,
