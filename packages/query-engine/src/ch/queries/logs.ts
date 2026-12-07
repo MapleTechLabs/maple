@@ -762,7 +762,13 @@ export function logsListQuery(
 				...stage2Where($),
 				order === "asc" ? $.Timestamp.lte(cutoff) : $.Timestamp.gte(cutoff),
 			])
-			.orderBy(["timestamp", order])
+			.orderBy(
+				["timestamp", order],
+				["serviceName", "asc"],
+				["severityNumber", "asc"],
+				["severityText", "asc"],
+				["body", "asc"],
+			)
 			.limit(limit)
 			.format("JSON")
 		if (offset > 0) sampleQuery = sampleQuery.offset(offset)
@@ -784,7 +790,10 @@ export function logsListQuery(
 			logAttributes: CH.toJSONString($.LogAttributes),
 			resourceAttributes: CH.toJSONString($.ResourceAttributes),
 		}))
-		.where(($) => [...stage2Where($), order === "asc" ? $.Timestamp.lte(cutoff) : $.Timestamp.gte(cutoff)])
+		.where(($) => [
+			...stage2Where($),
+			order === "asc" ? $.Timestamp.lte(cutoff) : $.Timestamp.gte(cutoff),
+		])
 		.orderBy(
 			["timestamp", order],
 			["serviceName", "asc"],

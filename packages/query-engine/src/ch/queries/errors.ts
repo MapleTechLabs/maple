@@ -884,21 +884,19 @@ export function tracesFacetsQuery(opts: TracesFacetsOpts): CHUnionQuery<TracesFa
 		value: string | undefined,
 		matchMode: "contains" | undefined,
 	) => {
-		const services = inclusionValues(opts.serviceName, opts.serviceNames)
 		const filter: AttributeFilter = {
 			key,
 			value: value ?? "",
 			mode: matchMode === "contains" ? "contains" : "equals",
 		}
+		// Do not apply the outer root service filter here: the matching attribute may live
+		// on a downstream span owned by another service within the same trace.
 		return from(Datasources.traces)
 			.select((t) => ({ traceId: t.TraceId }))
 			.where((t) => [
 				t.OrgId.eq(orgIdParam),
 				t.Timestamp.gte(param.dateTime("startTime")),
 				t.Timestamp.lte(param.dateTime("endTime")),
-				CH.when(services, (v: readonly string[]) =>
-					matchOrIn(t.ServiceName, v, opts.matchModes?.serviceName === "contains"),
-				),
 				buildAttrFilterCondition(filter, mapName, opts.attributeIndexMode),
 			])
 	}

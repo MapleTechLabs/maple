@@ -20772,7 +20772,7 @@ SELECT
         ORDER BY totalSizeBytes DESC
         FORMAT JSON
 
--- pipe:list_log_pattern_samples:default:baseline  [80385bad]
+-- pipe:list_log_pattern_samples:default:baseline  [7f4d2eb3]
 SELECT
           logs.Timestamp AS timestamp,
           logs.SeverityText AS severityText,
@@ -20795,11 +20795,11 @@ SELECT
           AND logs.Timestamp <= '2026-01-03 14:15:00'
         ORDER BY ts DESC
         LIMIT 5000))
-        ORDER BY timestamp DESC
+        ORDER BY timestamp DESC, serviceName ASC, severityNumber ASC, severityText ASC, body ASC
         LIMIT 5000
         FORMAT JSON
 
--- pipe:list_log_pattern_samples:default:bloom  [80385bad]
+-- pipe:list_log_pattern_samples:default:bloom  [7f4d2eb3]
 SELECT
           logs.Timestamp AS timestamp,
           logs.SeverityText AS severityText,
@@ -20822,11 +20822,11 @@ SELECT
           AND logs.Timestamp <= '2026-01-03 14:15:00'
         ORDER BY ts DESC
         LIMIT 5000))
-        ORDER BY timestamp DESC
+        ORDER BY timestamp DESC, serviceName ASC, severityNumber ASC, severityText ASC, body ASC
         LIMIT 5000
         FORMAT JSON
 
--- pipe:list_log_pattern_samples:default:text  [80385bad]
+-- pipe:list_log_pattern_samples:default:text  [7f4d2eb3]
 SELECT
           logs.Timestamp AS timestamp,
           logs.SeverityText AS severityText,
@@ -20849,11 +20849,11 @@ SELECT
           AND logs.Timestamp <= '2026-01-03 14:15:00'
         ORDER BY ts DESC
         LIMIT 5000))
-        ORDER BY timestamp DESC
+        ORDER BY timestamp DESC, serviceName ASC, severityNumber ASC, severityText ASC, body ASC
         LIMIT 5000
         FORMAT JSON
 
--- pipe:list_log_pattern_samples:searched-asc:baseline  [c78c470f]
+-- pipe:list_log_pattern_samples:searched-asc:baseline  [bbaf0889]
 SELECT
           logs.Timestamp AS timestamp,
           logs.SeverityText AS severityText,
@@ -20880,11 +20880,11 @@ SELECT
           AND logs.Body ILIKE '%timeout%'
         ORDER BY ts ASC
         LIMIT 1000))
-        ORDER BY timestamp ASC
+        ORDER BY timestamp ASC, serviceName ASC, severityNumber ASC, severityText ASC, body ASC
         LIMIT 1000
         FORMAT JSON
 
--- pipe:list_log_pattern_samples:searched-asc:bloom  [c78c470f]
+-- pipe:list_log_pattern_samples:searched-asc:bloom  [bbaf0889]
 SELECT
           logs.Timestamp AS timestamp,
           logs.SeverityText AS severityText,
@@ -20911,11 +20911,11 @@ SELECT
           AND logs.Body ILIKE '%timeout%'
         ORDER BY ts ASC
         LIMIT 1000))
-        ORDER BY timestamp ASC
+        ORDER BY timestamp ASC, serviceName ASC, severityNumber ASC, severityText ASC, body ASC
         LIMIT 1000
         FORMAT JSON
 
--- pipe:list_log_pattern_samples:searched-asc:text  [c78c470f]
+-- pipe:list_log_pattern_samples:searched-asc:text  [bbaf0889]
 SELECT
           logs.Timestamp AS timestamp,
           logs.SeverityText AS severityText,
@@ -20942,7 +20942,7 @@ SELECT
           AND logs.Body ILIKE '%timeout%'
         ORDER BY ts ASC
         LIMIT 1000))
-        ORDER BY timestamp ASC
+        ORDER BY timestamp ASC, serviceName ASC, severityNumber ASC, severityText ASC, body ASC
         LIMIT 1000
         FORMAT JSON
 

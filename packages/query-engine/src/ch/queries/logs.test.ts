@@ -620,9 +620,7 @@ describe("logsListQuery", () => {
 		expect(stage1).not.toContain("MD5(")
 		expect(stage1).not.toContain("toJSONString")
 		expect(stage1).toContain("logs.Timestamp < '2024-01-01 12:00:00.123456789'")
-		expect(sql).toContain(
-			"coalesce((SELECT minOrNull(ts) FROM (",
-		)
+		expect(sql).toContain("coalesce((SELECT minOrNull(ts) FROM (")
 		expect(sql).toContain("toDateTime64('2024-01-01 12:00:00.123456789', 9))")
 		// Stage 2 still applies the full composite tie-breaker.
 		expect(sql).toContain("hex(MD5(toJSONString(tuple(")
@@ -945,5 +943,15 @@ describe("environments filter", () => {
 			Str.matchAll(/ResourceAttributes\['deployment\.environment'\]\) IN \('production'\)/g)(sql),
 		)
 		expect(onRaw.length).toBe(4)
+	})
+
+	it("logsListQuery patternSample adds a deterministic secondary ORDER BY for timestamp ties without MD5", () => {
+		const q = logsListQuery({ projection: "patternSample", limit: 100 })
+		const { sql } = compileUnsafe(q, baseParams)
+		expect(sql).toContain(
+			"ORDER BY timestamp DESC, serviceName ASC, severityNumber ASC, severityText ASC, body ASC",
+		)
+		expect(sql).not.toContain("MD5")
+		expect(sql).not.toContain("LogAttributes")
 	})
 })

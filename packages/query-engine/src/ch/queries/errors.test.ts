@@ -402,7 +402,8 @@ describe("tracesFacetsQuery", () => {
 		expect(sql).not.toContain("EXISTS")
 		expect(sql).toContain("trace_list_mv.TraceId IN (SELECT")
 		expect(sql).toContain("FROM traces")
-		expect(sql).toContain("traces.ServiceName = 'api'")
+		expect(sql).toContain("trace_list_mv.ServiceName = 'api'")
+		expect(sql).not.toContain("traces.ServiceName = 'api'")
 		expect(sql).toContain("has(mapKeys(SpanAttributes), 'http.method')")
 		expect(sql).toContain("has(mapValues(SpanAttributes), 'GET')")
 	})
@@ -433,6 +434,22 @@ describe("tracesFacetsQuery", () => {
 		expect(sql).toContain("trace_list_mv.TraceId IN (SELECT")
 		expect(sql).toContain("has(mapKeys(ResourceAttributes), 'host.name')")
 		expect(sql).toContain("has(mapValues(ResourceAttributes), 'server-1')")
+	})
+
+	it("keeps the outer service filter out of the attribute trace-ID subquery so downstream spans match", () => {
+		const q = tracesFacetsQuery({
+			serviceName: "checkout",
+			attributeFilterKey: "payment.provider",
+			attributeFilterValue: "stripe",
+			facet: "service",
+		})
+		const { sql } = compileUnionUnsafe(q, baseParams)
+		const subqueryMatch = Str.match(/trace_list_mv\.TraceId IN \(([\s\S]*?)\)\s*GROUP BY/)(sql)
+		expect(Option.isSome(subqueryMatch)).toBe(true)
+		if (Option.isSome(subqueryMatch)) {
+			expect(subqueryMatch.value[1]).not.toContain("ServiceName")
+		}
+		expect(sql).toContain("trace_list_mv.ServiceName = 'checkout'")
 	})
 
 	it("compiles only the requested branch when facet is set", () => {
