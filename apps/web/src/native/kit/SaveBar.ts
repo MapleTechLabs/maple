@@ -13,8 +13,6 @@ import { SAVE_SHORTCUT_ATTRIBUTE, type SaveBarOptions } from "../model/kit/save-
 
 export type { SaveBarOptions } from "../model/kit/save-bar"
 
-const PILL_BUTTON = "rounded-full before:rounded-full"
-
 const statusOf = (count: number | undefined): string =>
 	count === undefined ? "Unsaved changes" : `${count} unsaved ${count === 1 ? "change" : "changes"}`
 
@@ -26,6 +24,7 @@ export const SaveBar = <M>(h: Html.H<M>, options: SaveBarOptions<M>) => {
 		ActionBar(h, {
 			label: "Unsaved changes",
 			shape: "pill",
+			isSticky: options.isSticky,
 			className: cn("mt-6", options.className),
 			leading: [
 				StatusDot(h, { tone: isPending ? "neutral" : "live" }),
@@ -46,14 +45,14 @@ export const SaveBar = <M>(h: Html.H<M>, options: SaveBarOptions<M>) => {
 						]),
 			],
 			actions: [
-				Button(h, { variant: "ghost", size: "sm", className: PILL_BUTTON, isDisabled: isPending }, [
+				Button(h, { variant: "ghost", size: "sm", shape: "pill", isDisabled: isPending }, [
 					"Discard",
 				]).on("click", options.onDiscard),
 				Button(
 					h,
 					{
 						size: "sm",
-						className: PILL_BUTTON,
+						shape: "pill",
 						isLoading: isPending,
 						isDisabled: options.isSaveDisabled ?? false,
 					},
