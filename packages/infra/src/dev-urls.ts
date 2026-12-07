@@ -42,7 +42,11 @@ export const selectedDevApps = (): ReadonlySet<DevApp> => {
 		Arr.map(Str.split(",")(raw), (name) => Str.trim(name)),
 		isDevApp,
 	)
-	return selected.length > 0 ? new Set(selected) : new Set(DEV_APPS)
+	if (selected.length === 0) return new Set(DEV_APPS)
+	const apps = new Set<DevApp>(selected)
+	// `security-audit` used to live inside `ai`; keep `bun dev api ai web` serving its forwarded routes.
+	if (apps.has("ai")) apps.add("security-audit")
+	return apps
 }
 
 /** A sibling app's URL from this app's own `PORTLESS_URL`, branch prefix included. */

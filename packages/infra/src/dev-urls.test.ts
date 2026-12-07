@@ -62,4 +62,9 @@ describe("selectedDevApps", () => {
 		process.env.MAPLE_DEV_APPS = "api, web,nope"
 		expect([...selectedDevApps()]).toEqual(["api", "web"])
 	})
+
+	it("includes security-audit automatically when ai is in a dev subset", () => {
+		process.env.MAPLE_DEV_APPS = "api,ai,web"
+		expect([...selectedDevApps()]).toEqual(["api", "ai", "web", "security-audit"])
+	})
 })
