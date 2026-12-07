@@ -304,4 +304,24 @@ describe("searchTraces by span name", () => {
 				}
 			}),
 	)
+
+	it.effect("trims padded traceId and spanId values instead of dropping rows", () =>
+		Effect.gen(function* () {
+			const calls: Array<Call> = []
+			const executor = makeExecutor(calls, {
+				recent: [
+					{
+						...spanRow(1, "2026-04-01 05:59:00"),
+						traceId: `  ${TRACE_ID}  `,
+						spanId: "  0000000000000001  ",
+					},
+				],
+				older: [],
+			})
+			const result = yield* run(executor, { limit: 5, offset: 0 })
+			assert.lengthOf(result.spans, 1)
+			assert.strictEqual(result.spans[0]?.traceId, TRACE_ID)
+			assert.strictEqual(result.spans[0]?.spanId, "0000000000000001")
+		}),
+	)
 })

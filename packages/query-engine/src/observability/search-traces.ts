@@ -95,9 +95,9 @@ const decodeSpanRows = (rows: ReadonlyArray<RawSpanSearchRow>): ReadonlyArray<Sp
 	pipe(
 		rows,
 		Arr.map((row) =>
-			Option.map(decodeTraceId(row.traceId), (traceId): SpanResult => ({
+			Option.map(decodeTraceId(Str.trim(row.traceId)), (traceId): SpanResult => ({
 				traceId,
-				spanId: Option.getOrNull(decodeSpanId(row.spanId)),
+				spanId: Option.getOrNull(decodeSpanId(Str.trim(row.spanId))),
 				spanName: row.spanName,
 				serviceName: row.serviceName,
 				durationMs: row.durationMs,

@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Option, pipe, Schema } from "effect"
+import { Array as Arr, Effect, Option, pipe, Schema, String as Str } from "effect"
 import { TraceId } from "@maple/primitives"
 import { WarehouseExecutor } from "./WarehouseExecutor"
 import type { FindSlowTracesInput, FindSlowTracesOutput, SpanResult } from "./types"
@@ -58,7 +58,7 @@ export const findSlowTraces = Effect.fn("Observability.findSlowTraces")(function
 	const traces: ReadonlyArray<SpanResult> = pipe(
 		rows,
 		Arr.map((r) =>
-			Option.map(decodeTraceId(r.traceId), (traceId): SpanResult => ({
+			Option.map(decodeTraceId(Str.trim(r.traceId)), (traceId): SpanResult => ({
 				traceId,
 				spanId: null,
 				spanName: r.spanName,

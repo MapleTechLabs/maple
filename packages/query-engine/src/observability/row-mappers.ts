@@ -6,7 +6,7 @@
 // missing column becomes an error. Coercing again downstream only hid which
 // layer was responsible.
 
-import { Option, Schema } from "effect"
+import { Option, Schema, String as Str } from "effect"
 import { SpanId, TraceId } from "@maple/primitives"
 import type { ListLogsRow, ListTracesRow, ErrorsByTypeRow } from "../ch/pipe-rows"
 import type { SpanResult, LogEntry, ErrorSummary } from "./types"
@@ -24,9 +24,9 @@ const decodeSpanId = Schema.decodeUnknownOption(SpanId)
  * synchronous defect.
  */
 export const toSpanResult = (t: ListTracesRow): Option.Option<SpanResult> =>
-	Option.map(decodeTraceId(t.traceId), (traceId): SpanResult => ({
+	Option.map(decodeTraceId(Str.trim(t.traceId)), (traceId): SpanResult => ({
 		traceId,
-		spanId: Option.getOrNull(decodeSpanId(t.rootSpanId)),
+		spanId: Option.getOrNull(decodeSpanId(Str.trim(t.rootSpanId))),
 		spanName: t.rootSpanName,
 		serviceName: t.services[0] ?? "",
 		durationMs: t.durationMicros / 1000,
