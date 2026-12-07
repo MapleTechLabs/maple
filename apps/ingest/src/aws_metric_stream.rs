@@ -82,7 +82,13 @@ pub const MAX_POINTS_PER_DELIVERY: usize = 20_000;
 /// Maximum distinct `(incoming_resource, cloud_platform, service_name)` resource
 /// groups built for a single Firehose delivery. Bounds fan-out when a delivery
 /// carries thousands of distinct service dimensions.
-pub const MAX_RESOURCE_GROUPS_PER_DELIVERY: usize = 512;
+pub const MAX_RESOURCE_GROUPS_PER_DELIVERY: usize = 2_048;
+
+/// Returned by [`build_metrics_request`] when a delivery would exceed the resource
+/// group count or cloned resource attribute byte cap; callers must refuse the delivery
+/// rather than acknowledging partial data.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BuildLimitExceeded;
 
 /// Maximum cumulative bytes of incoming resource attributes cloned across
 /// distinct resource groups in a single Firehose delivery. Prevents a single
@@ -439,7 +445,7 @@ fn build_resource_attributes(
 pub fn build_metrics_request(
     requests: &[ExportMetricsServiceRequest],
     connection: &Connection<'_>,
-) -> ExportMetricsServiceRequest {
+) -> Result<ExportMetricsServiceRequest, BuildLimitExceeded> {
     let mut builder = RequestBuilder::default();
     for resource_metrics in requests
         .iter()
@@ -460,11 +466,11 @@ pub fn build_metrics_request(
             };
             let idx = *incoming_idx.get_or_insert_with(|| builder.register_incoming(incoming));
             for point in &summary.data_points {
-                builder.add_point(idx, metric, point, connection);
+                builder.add_point(idx, metric, point, connection)?;
             }
         }
     }
-    builder.finish()
+    Ok(builder.finish())
 }
 
 struct IncomingResource {
@@ -488,7 +494,6 @@ struct RequestBuilder {
     /// `(incoming_idx, cloud_platform, service_name)` to `resources` index.
     by_resource: HashMap<ResourceGroupKey, usize>,
     cloned_resource_attr_bytes: usize,
-    dropped_points: usize,
 }
 
 struct ResourceGroup {
@@ -539,16 +544,15 @@ impl RequestBuilder {
         metric: &Metric,
         point: &SummaryDataPoint,
         connection: &Connection<'_>,
-    ) {
+    ) -> Result<(), BuildLimitExceeded> {
         let Some(cloudwatch) = CloudWatchMetric::of(metric, point) else {
-            return;
+            return Ok(());
         };
         let service_name = cloudwatch.service_name();
         let cloud_platform = cloudwatch.cloud_platform();
-        let Some(group) = self.group(incoming_idx, cloud_platform, service_name, connection) else {
-            self.dropped_points += 1;
-            return;
-        };
+        let group = self
+            .group(incoming_idx, cloud_platform, service_name, connection)
+            .ok_or(BuildLimitExceeded)?;
         let base = metric_base_name(&cloudwatch.namespace, &cloudwatch.metric_name);
         let attributes = cloudwatch.point_attributes();
         let number = |value: number_data_point::Value| NumberDataPoint {
@@ -590,6 +594,7 @@ impl RequestBuilder {
             Kind::DeltaSum { monotonic: true },
             number(number_data_point::Value::AsInt(count)),
         );
+        Ok(())
     }
 
     fn group(
@@ -637,14 +642,6 @@ impl RequestBuilder {
     }
 
     fn finish(self) -> ExportMetricsServiceRequest {
-        if self.dropped_points > 0 {
-            tracing::warn!(
-                dropped_points = self.dropped_points,
-                resource_groups = self.resources.len(),
-                cloned_resource_attr_bytes = self.cloned_resource_attr_bytes,
-                "AWS metric stream delivery exceeded resource group cap; dropped excess points"
-            );
-        }
         ExportMetricsServiceRequest {
             resource_metrics: self
                 .resources
@@ -942,7 +939,7 @@ mod tests {
                 40.0,
             )],
         )]);
-        let built = build_metrics_request(&[request], &CONNECTION);
+        let built = build_metrics_request(&[request], &CONNECTION).unwrap();
         assert_eq!(built.resource_metrics.len(), 1);
         let resource = &built.resource_metrics[0];
         let names: Vec<&str> = metrics(resource).iter().map(|m| m.name.as_str()).collect();
@@ -1002,7 +999,7 @@ mod tests {
                 0.0,
             )],
         )]);
-        let built = build_metrics_request(&[request], &CONNECTION);
+        let built = build_metrics_request(&[request], &CONNECTION).unwrap();
         let resource = &built.resource_metrics[0];
         assert!(metrics(resource)
             .iter()
@@ -1023,7 +1020,7 @@ mod tests {
                 5.0,
             )],
         )]);
-        let built = build_metrics_request(&[request], &CONNECTION);
+        let built = build_metrics_request(&[request], &CONNECTION).unwrap();
         let resource = &built.resource_metrics[0];
         let Some(metric::Data::Gauge(gauge)) = &find(resource, "aws.ecs.cpu_utilization").data
         else {
@@ -1122,7 +1119,7 @@ mod tests {
                 "None",
                 vec![point_in(namespace, "Metric", &dimensions, 1, 1.0, 1.0, 1.0)],
             )]);
-            let built = build_metrics_request(&[request], &CONNECTION);
+            let built = build_metrics_request(&[request], &CONNECTION).unwrap();
             let attrs = resource_attrs(&built.resource_metrics[0]);
             assert_eq!(
                 string_attr(attrs, "service.name"),
@@ -1160,7 +1157,7 @@ mod tests {
                 3.0,
             )],
         )]);
-        let built = build_metrics_request(&[first, second], &CONNECTION);
+        let built = build_metrics_request(&[first, second], &CONNECTION).unwrap();
         let services: Vec<Option<&str>> = built
             .resource_metrics
             .iter()
@@ -1187,7 +1184,7 @@ mod tests {
             "None",
             vec![bare],
         )]);
-        let built = build_metrics_request(&[request], &CONNECTION);
+        let built = build_metrics_request(&[request], &CONNECTION).unwrap();
         let resource = &built.resource_metrics[0];
         assert!(metrics(resource)
             .iter()
@@ -1492,22 +1489,38 @@ mod tests {
     }
 
     #[test]
-    fn build_metrics_request_caps_distinct_resource_groups_while_accepting_existing_ones() {
-        let mut points: Vec<SummaryDataPoint> = (0..MAX_RESOURCE_GROUPS_PER_DELIVERY + 32)
+    fn build_metrics_request_refuses_deliveries_past_resource_group_cap() {
+        let points: Vec<SummaryDataPoint> = (0..=MAX_RESOURCE_GROUPS_PER_DELIVERY)
             .map(|i| {
                 let svc = format!("svc-{i}");
                 point(&[("ServiceName", &svc)], 1, 1.0, 1.0, 1.0)
             })
             .collect();
-        // A subsequent point for an already-created group must still be kept.
-        points.push(point(&[("ServiceName", "svc-0")], 1, 2.0, 2.0, 2.0));
 
         let request = stream_request(vec![(
             "amazonaws.com/AWS/ECS/CPUUtilization",
             "Percent",
             points,
         )]);
-        let built = build_metrics_request(&[request], &CONNECTION);
+        assert_eq!(
+            build_metrics_request(&[request], &CONNECTION),
+            Err(BuildLimitExceeded)
+        );
+
+        // At the cap with repeated points for existing groups still succeeds.
+        let mut at_cap: Vec<SummaryDataPoint> = (0..MAX_RESOURCE_GROUPS_PER_DELIVERY)
+            .map(|i| {
+                let svc = format!("svc-{i}");
+                point(&[("ServiceName", &svc)], 1, 1.0, 1.0, 1.0)
+            })
+            .collect();
+        at_cap.push(point(&[("ServiceName", "svc-0")], 1, 2.0, 2.0, 2.0));
+        let ok_request = stream_request(vec![(
+            "amazonaws.com/AWS/ECS/CPUUtilization",
+            "Percent",
+            at_cap,
+        )]);
+        let built = build_metrics_request(&[ok_request], &CONNECTION).unwrap();
         assert_eq!(built.resource_metrics.len(), MAX_RESOURCE_GROUPS_PER_DELIVERY);
         let svc_0 = &built.resource_metrics[0];
         assert_eq!(string_attr(resource_attrs(svc_0), "service.name"), Some("svc-0"));
@@ -1518,9 +1531,9 @@ mod tests {
     }
 
     #[test]
-    fn build_metrics_request_caps_cloned_resource_attribute_bytes() {
+    fn build_metrics_request_refuses_deliveries_past_cloned_resource_attribute_bytes_cap() {
         // One incoming resource with ~1 MiB of attributes and 32 distinct services:
-        // cloning per distinct group must stop at MAX_RESOURCE_ATTR_BYTES_PER_DELIVERY.
+        // cloning past MAX_RESOURCE_ATTR_BYTES_PER_DELIVERY must fail explicitly instead of dropping.
         let big_value = "v".repeat(256 * 1024);
         let incoming_attrs = vec![
             kv("cloud.provider", "aws"),
@@ -1556,11 +1569,9 @@ mod tests {
                 schema_url: String::new(),
             }],
         };
-        let built = build_metrics_request(&[request], &CONNECTION);
-        assert!(
-            !built.resource_metrics.is_empty() && built.resource_metrics.len() <= 4,
-            "expected cloned resource attribute bytes cap to bound groups to <= 4, got {}",
-            built.resource_metrics.len()
+        assert_eq!(
+            build_metrics_request(&[request], &CONNECTION),
+            Err(BuildLimitExceeded)
         );
 
         // Many points sharing ONE service still only clone the large incoming resource once.
@@ -1588,7 +1599,7 @@ mod tests {
                 schema_url: String::new(),
             }],
         };
-        let same_built = build_metrics_request(&[same_service_request], &CONNECTION);
+        let same_built = build_metrics_request(&[same_service_request], &CONNECTION).unwrap();
         assert_eq!(same_built.resource_metrics.len(), 1);
         let Some(metric::Data::Gauge(gauge)) =
             &find(&same_built.resource_metrics[0], "aws.ecs.cpu_utilization").data

@@ -6795,12 +6795,16 @@ async fn profile_redaction_rules(
             rules_gateway::RulesUnavailable::RegexBudget => {
                 "This organization's ingest rule regexes are too large to compile together; simplify or remove some"
             }
-            rules_gateway::RulesUnavailable::InvalidRule => {
-                "One or more of this organization's ingest rules are invalid and cannot be applied; fix or remove them"
-            }
         };
         ApiError::tagged(StatusCode::SERVICE_UNAVAILABLE, &INGEST_RULES_UNAVAILABLE, message)
     })?;
+    if rules.compiled.has_blocked_signals() {
+        return Err(ApiError::tagged(
+            StatusCode::SERVICE_UNAVAILABLE,
+            &INGEST_RULES_UNAVAILABLE,
+            "One or more redact ingest rules are invalid and cannot be applied; fix or remove them",
+        ));
+    }
     Ok(rules.compiled.redacts().then_some(rules))
 }
 
@@ -9012,14 +9016,17 @@ async fn store_delivery(
     let received_bytes: usize = requests.iter().map(Message::encoded_len).sum();
     Span::current().record("maple.ingest.decoded_bytes", received_bytes);
 
-    let mut decoded = DecodedPayload::Metrics(aws_metric_stream::build_metrics_request(
+    let Ok(built) = aws_metric_stream::build_metrics_request(
         &requests,
         &aws_metric_stream::Connection {
             id: connection_id,
             org_id,
             source_id: key.source_public_id(),
         },
-    ));
+    ) else {
+        return Err(refuse_oversized_delivery(state, connection_id, org_id).await);
+    };
+    let mut decoded = DecodedPayload::Metrics(built);
     drop(requests);
     decode_memory.shrink_to(decoded_heap);
     let item_count = decoded.item_count();
@@ -10525,13 +10532,17 @@ async fn apply_ingest_rules(
             rules_gateway::RulesUnavailable::RegexBudget => {
                 "This organization's ingest rule regexes are too large to compile together; simplify or remove some"
             }
-            rules_gateway::RulesUnavailable::InvalidRule => {
-                "One or more of this organization's ingest rules are invalid and cannot be applied; fix or remove them"
-            }
         };
         ApiError::tagged(StatusCode::SERVICE_UNAVAILABLE, &INGEST_RULES_UNAVAILABLE, message)
     })?;
     let signal = decoded.signal();
+    if rules.compiled.is_signal_blocked(signal.ingest_signal()) {
+        return Err(ApiError::tagged(
+            StatusCode::SERVICE_UNAVAILABLE,
+            &INGEST_RULES_UNAVAILABLE,
+            "One or more redact ingest rules for this signal are invalid and cannot be applied; fix or remove them",
+        ));
+    }
     if !rules.compiled.covers(signal.ingest_signal()) {
         return Ok(None);
     }

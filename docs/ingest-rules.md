@@ -289,8 +289,11 @@ source fails the step.
 - If a reload fails, the gateway keeps applying the last rules it loaded for that org (kept up to
   24 hours) and retries the lookup after 1 second. If it never loaded any, the request is refused
   with a retryable 503 (`Retry-After: 5`; gRPC `UNAVAILABLE`) rather than stored unredacted.
-  Every failed lookup counts in `ingest_rules_fetch_failed_total`. A stored rule that does not
-  parse or compile is skipped and counted in `ingest_rules_invalid_total`.
+  Every failed lookup counts in `ingest_rules_fetch_failed_total`. A stored non-redact rule that
+  does not parse or compile (including an unknown action tag after a rollback) is skipped and
+  counted in `ingest_rules_invalid_total`. A `redact` rule that does not parse or compile refuses
+  only the signals it covers with 503 (rather than storing unredacted telemetry); corrupt non-JSON
+  rows refuse all signals until fixed.
 - Only the share of the payload the rules leave is metered, on every path (OTLP HTTP and gRPC,
   Cloudflare, GCP, AWS), and items are recounted after the rules. The metered bytes are the
   request's original size times the share of its encoded bytes the rules kept, so a converted

@@ -193,15 +193,6 @@ pub struct RegexBudgetExceeded {
     pub bytes: usize,
 }
 
-/// Why compiling an org's rules refused to produce a partial rule set.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CompileError {
-    /// The org's rule regexes compiled past `ORG_REGEX_BYTES` together.
-    RegexBudgetExceeded(RegexBudgetExceeded),
-    /// A `redact` rule failed to compile; skipping it could store PII unredacted.
-    RedactRuleInvalid(InvalidRule),
-}
-
 /// A payload needed more scanning than its budget allows. It is left partly redacted and must
 /// not be stored.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -305,6 +296,7 @@ impl RuleStats {
 const SIGNAL_TRACES: u8 = 1;
 const SIGNAL_LOGS: u8 = 1 << 1;
 const SIGNAL_METRICS: u8 = 1 << 2;
+const ALL_SIGNALS: u8 = SIGNAL_TRACES | SIGNAL_LOGS | SIGNAL_METRICS;
 
 const SCOPE_ATTRIBUTES: u8 = 1;
 const SCOPE_RESOURCE: u8 = 1 << 1;
@@ -443,6 +435,8 @@ pub struct CompiledRules {
     rules: Vec<CompiledRule>,
     /// Union of every rule's signal bits, so a signal no rule reads is skipped.
     signals: u8,
+    /// Signals covered by a redact rule that failed to parse or compile; those signals fail closed.
+    blocked_signals: u8,
     /// Some rule parses logs.
     parses: bool,
     hash_salt: String,
@@ -459,6 +453,7 @@ impl Default for CompiledRules {
             ids: Vec::new(),
             rules: Vec::new(),
             signals: 0,
+            blocked_signals: 0,
             parses: false,
             hash_salt: String::new(),
             scan_bytes: REQUEST_SCAN_BYTES,
@@ -565,13 +560,14 @@ fn compile_rule(spec: IngestRuleSpec) -> Result<CompiledRule, String> {
 impl CompiledRules {
     /// Compiles rules in `position` order.
     ///
-    /// Non-redact rules that fail to compile are reported and skipped. A `redact` rule that
-    /// fails to compile, or regexes past `ORG_REGEX_BYTES`, fails closed with [`CompileError`]
-    /// so no partial rule set can store unredacted telemetry.
+    /// Rules that fail to compile are reported in `Vec<InvalidRule>`. When a failing rule is a
+    /// `redact` rule, its covered signals are marked blocked (`is_signal_blocked`) so only those
+    /// signals fail closed instead of storing unredacted telemetry, while unaffected signals keep
+    /// flowing. Regexes past `ORG_REGEX_BYTES` refuse the whole org with [`RegexBudgetExceeded`].
     pub fn compile(
         rules: Vec<(RuleId, IngestRuleSpec)>,
         hash_salt: String,
-    ) -> Result<(Self, Vec<InvalidRule>), CompileError> {
+    ) -> Result<(Self, Vec<InvalidRule>), RegexBudgetExceeded> {
         let mut compiled = Self {
             hash_salt,
             ..Self::default()
@@ -580,13 +576,12 @@ impl CompiledRules {
         let mut regex_bytes = 0usize;
         for (id, spec) in rules {
             let is_redact = matches!(spec.action, ActionSpec::Redact { .. });
+            let spec_signals = spec.signals.clone();
             match compile_rule(spec) {
                 Ok(rule) => {
                     regex_bytes = regex_bytes.saturating_add(rule.regex_bytes());
                     if regex_bytes > ORG_REGEX_BYTES {
-                        return Err(CompileError::RegexBudgetExceeded(RegexBudgetExceeded {
-                            bytes: regex_bytes,
-                        }));
+                        return Err(RegexBudgetExceeded { bytes: regex_bytes });
                     }
                     compiled.signals |= rule.signals;
                     compiled.parses |= matches!(rule.action, CompiledAction::Parse(_));
@@ -594,11 +589,10 @@ impl CompiledRules {
                     compiled.ids.push(id);
                 }
                 Err(reason) => {
-                    let failed = InvalidRule { id, reason };
                     if is_redact {
-                        return Err(CompileError::RedactRuleInvalid(failed));
+                        compiled.block_signals(&spec_signals);
                     }
-                    invalid.push(failed);
+                    invalid.push(InvalidRule { id, reason });
                 }
             }
         }
@@ -646,6 +640,27 @@ impl CompiledRules {
         self.reads(signal_bit(signal))
     }
 
+    /// Marks `signals` as fail-closed (or every signal when `signals` is empty).
+    pub fn block_signals(&mut self, signals: &[IngestSignal]) {
+        if signals.is_empty() {
+            self.blocked_signals = ALL_SIGNALS;
+        } else {
+            for signal in signals {
+                self.blocked_signals |= signal_bit(*signal);
+            }
+        }
+    }
+
+    /// True when a broken redact rule covers `signal` and payloads on it must be refused.
+    pub fn is_signal_blocked(&self, signal: IngestSignal) -> bool {
+        self.blocked_signals & signal_bit(signal) != 0
+    }
+
+    /// True when any signal has a broken redact rule (profiles apply every redact rule).
+    pub fn has_blocked_signals(&self) -> bool {
+        self.blocked_signals != 0
+    }
+
     fn reads(&self, signal: u8) -> bool {
         self.signals & signal != 0
     }
@@ -674,6 +689,33 @@ enum Probe<'a> {
 /// Rust's `{}` form: no exponent, `-0`, `inf`, `NaN` (the TS engine's `formatDouble` matches it).
 fn format_double(value: f64) -> String {
     format!("{value}")
+}
+
+/// Largest printable UTF-8 prefix of `bytes` up to `max_bytes`, clamped to a UTF-8 char boundary.
+/// Only inspects at most `max_bytes` bytes so redacting large `BytesValue`s stays bounded by `SCAN_BYTES`.
+fn printable_utf8_prefix(bytes: &[u8], max_bytes: usize) -> Option<&str> {
+    let limit = bytes.len().min(max_bytes);
+    let prefix = &bytes[..limit];
+    let valid_end = match std::str::from_utf8(prefix) {
+        Ok(text) => text.len(),
+        Err(error) => {
+            // If a multibyte char was cut right at `max_bytes`, walk back to `valid_up_to()`.
+            // Any earlier invalid sequence (or invalid bytes at the end of a short slice) is binary.
+            if error.error_len().is_none() && limit < bytes.len() {
+                error.valid_up_to()
+            } else {
+                return None;
+            }
+        }
+    };
+    let text = std::str::from_utf8(&bytes[..valid_end]).ok()?;
+    if text
+        .chars()
+        .any(|c| c.is_control() && !matches!(c, '\t' | '\n' | '\r'))
+    {
+        return None;
+    }
+    Some(text)
 }
 
 /// Printable UTF-8 text carried in a `BytesValue`, matching `telemetry::any_value_text`.
@@ -1179,15 +1221,15 @@ impl Redactor<'_> {
         match value.value.as_mut() {
             Some(any_value::Value::StringValue(text)) => self.scan_string(text),
             Some(any_value::Value::BytesValue(bytes)) => {
-                if self.scans_text() {
-                    if let Some(text) = printable_utf8(bytes) {
-                        let mut owned = text.to_owned();
-                        let before = self.count;
-                        self.scan_string(&mut owned);
-                        if self.count != before {
-                            *bytes = owned.into_bytes();
-                        }
-                    }
+                if !self.scans_text() || bytes.is_empty() {
+                    return;
+                }
+                let Some(prefix) = printable_utf8_prefix(bytes, SCAN_BYTES) else {
+                    return;
+                };
+                let cut = prefix.len();
+                if let Some(rewritten) = self.scan_head(prefix) {
+                    bytes.splice(..cut, rewritten.into_bytes());
                 }
             }
             Some(any_value::Value::ArrayValue(array)) => {
@@ -1207,38 +1249,41 @@ impl Redactor<'_> {
         if !self.scans_text() {
             return;
         }
-        let redaction = self.redaction;
         let cut = floor_char_boundary(text, SCAN_BYTES);
-        let rewritten = {
-            let mut head: Cow<'_, str> = Cow::Borrowed(&text[..cut]);
-            // A mask is a fresh boundary, so it can complete a match an earlier pass rejected:
-            // masking repeats until a pass finds nothing. Masks never match a detector; a hash
-            // can, so hashing runs once.
-            loop {
-                let mut found = false;
-                for detector in &redaction.detectors {
-                    if let Some(next) = self.replace_detector(*detector, &head) {
-                        head = Cow::Owned(next);
-                        found = true;
-                    }
-                }
-                if !found || matches!(redaction.method, RedactMethod::Hash) {
-                    break;
-                }
-            }
-            for pattern in &redaction.patterns {
-                if let Some(next) = self.replace_pattern(pattern, &head) {
-                    head = Cow::Owned(next);
-                }
-            }
-            match head {
-                Cow::Owned(head) => Some(head),
-                Cow::Borrowed(_) => None,
-            }
-        };
-        if let Some(mut head) = rewritten {
+        if let Some(mut head) = self.scan_head(&text[..cut]) {
             head.push_str(&text[cut..]);
             *text = head;
+        }
+    }
+
+    /// Runs detectors then patterns over a bounded UTF-8 prefix (`head.len() <= SCAN_BYTES`).
+    /// Returns `Some(rewritten)` only when at least one match modified `head`.
+    fn scan_head(&mut self, slice: &str) -> Option<String> {
+        let redaction = self.redaction;
+        let mut head: Cow<'_, str> = Cow::Borrowed(slice);
+        // A mask is a fresh boundary, so it can complete a match an earlier pass rejected:
+        // masking repeats until a pass finds nothing. Masks never match a detector; a hash
+        // can, so hashing runs once.
+        loop {
+            let mut found = false;
+            for detector in &redaction.detectors {
+                if let Some(next) = self.replace_detector(*detector, &head) {
+                    head = Cow::Owned(next);
+                    found = true;
+                }
+            }
+            if !found || matches!(redaction.method, RedactMethod::Hash) {
+                break;
+            }
+        }
+        for pattern in &redaction.patterns {
+            if let Some(next) = self.replace_pattern(pattern, &head) {
+                head = Cow::Owned(next);
+            }
+        }
+        match head {
+            Cow::Owned(head) => Some(head),
+            Cow::Borrowed(_) => None,
         }
     }
 
@@ -1509,7 +1554,7 @@ impl<'a> Pass<'a> {
                     redactor.redact_value(body);
                 }
             }
-            if redaction.scopes & (SCOPE_ATTRIBUTES | SCOPE_RESOURCE) != 0 {
+            if redaction.scopes & SCOPE_ATTRIBUTES != 0 {
                 self.scope_hits[index] = true;
             }
             if redaction.scopes & SCOPE_RESOURCE != 0 {
@@ -2740,21 +2785,25 @@ mod tests {
         let ids: Vec<&str> = invalid.iter().map(|rule| rule.id.as_str()).collect();
         assert_eq!(ids, ["bad-condition"]);
 
-        // A failing redact rule (pattern OR condition) fails closed instead of being skipped.
-        assert!(matches!(
-            CompiledRules::compile(
-                vec![("bad-pattern".to_owned(), bad_pattern), ("good".to_owned(), drop_spans_named("x"))],
-                "salt".to_owned(),
-            ),
-            Err(CompileError::RedactRuleInvalid(rule)) if rule.id == "bad-pattern"
-        ));
-        assert!(matches!(
-            CompiledRules::compile(
-                vec![("bad-redact-cond".to_owned(), bad_redact_condition)],
-                "salt".to_owned(),
-            ),
-            Err(CompileError::RedactRuleInvalid(rule)) if rule.id == "bad-redact-cond"
-        ));
+        // A failing redact rule (pattern OR condition) blocks ONLY its covered signals.
+        let (compiled_pattern, invalid_pattern) = compile(vec![
+            ("bad-pattern".to_owned(), bad_pattern),
+            ("good".to_owned(), drop_spans_named("x")),
+        ]);
+        assert_eq!(compiled_pattern.rule_ids(), ["good".to_owned()]);
+        assert_eq!(invalid_pattern.len(), 1);
+        assert_eq!(invalid_pattern[0].id, "bad-pattern");
+        assert!(compiled_pattern.is_signal_blocked(IngestSignal::Logs));
+        assert!(!compiled_pattern.is_signal_blocked(IngestSignal::Traces));
+        assert!(!compiled_pattern.is_signal_blocked(IngestSignal::Metrics));
+        assert!(compiled_pattern.has_blocked_signals());
+
+        let (compiled_cond, invalid_cond) =
+            compile(vec![("bad-redact-cond".to_owned(), bad_redact_condition)]);
+        assert_eq!(invalid_cond.len(), 1);
+        assert_eq!(invalid_cond[0].id, "bad-redact-cond");
+        assert!(compiled_cond.is_signal_blocked(IngestSignal::Logs));
+        assert!(!compiled_cond.is_signal_blocked(IngestSignal::Traces));
     }
 
     #[test]
@@ -3230,10 +3279,7 @@ mod tests {
 
         let refused = CompiledRules::compile(heavy(24), "salt".to_owned())
             .expect_err("24 near-limit regexes exceed the org budget");
-        assert!(
-            matches!(refused, CompileError::RegexBudgetExceeded(exceeded) if exceeded.bytes > ORG_REGEX_BYTES),
-            "{refused:?}"
-        );
+        assert!(refused.bytes > ORG_REGEX_BYTES, "{refused:?}");
     }
 
     #[test]
@@ -3473,5 +3519,89 @@ mod tests {
             Value::Object(from_kvs(metric_scope_attrs)),
             json!({ "owner": "[REDACTED:email]" })
         );
+
+        // A `resource`-only redact rule must NOT touch `scope.attributes`.
+        let resource_only = spec(json!({
+            "signals": ["logs"],
+            "conditions": [],
+            "action": { "_tag": "redact", "keys": [], "detectors": ["email"], "patterns": [],
+                "scopes": ["resource"], "method": "mask" }
+        }));
+        let (resource_rules, _) = compile(vec![("res-only".to_owned(), resource_only)]);
+        let mut logs_res_only = ExportLogsServiceRequest {
+            resource_logs: vec![ResourceLogs {
+                resource: Some(Resource {
+                    attributes: vec![string_kv("owner", "res@example.com")],
+                    ..Default::default()
+                }),
+                scope_logs: vec![ScopeLogs {
+                    scope: Some(InstrumentationScope {
+                        name: "logger".to_owned(),
+                        attributes: vec![string_kv("owner", "scope@example.com")],
+                        ..Default::default()
+                    }),
+                    log_records: vec![log_with_body("ok")],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+        };
+        apply_logs(&resource_rules, &mut logs_res_only, &mut RuleStats::default()).expect("ok");
+        assert_eq!(
+            Value::Object(from_kvs(
+                &logs_res_only.resource_logs[0].resource.as_ref().unwrap().attributes
+            )),
+            json!({ "owner": "[REDACTED:email]" })
+        );
+        assert_eq!(
+            Value::Object(from_kvs(
+                &logs_res_only.resource_logs[0].scope_logs[0]
+                    .scope
+                    .as_ref()
+                    .unwrap()
+                    .attributes
+            )),
+            json!({ "owner": "scope@example.com" })
+        );
+    }
+
+    #[test]
+    fn bytes_value_redaction_scans_only_the_scan_bytes_prefix() {
+        let mask_email = spec(json!({
+            "signals": ["logs"],
+            "conditions": [],
+            "action": { "_tag": "redact", "keys": [], "detectors": ["email"], "patterns": [],
+                "scopes": ["body"], "method": "mask" }
+        }));
+        let (rules, _) = compile(vec![("mask".to_owned(), mask_email)]);
+        let mut large = b"contact jane@example.com ".to_vec();
+        large.extend(std::iter::repeat_n(b'x', SCAN_BYTES + 4096));
+        let mut request = ExportLogsServiceRequest {
+            resource_logs: vec![ResourceLogs {
+                scope_logs: vec![ScopeLogs {
+                    log_records: vec![LogRecord {
+                        body: Some(AnyValue {
+                            value: Some(any_value::Value::BytesValue(large)),
+                        }),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+        };
+        let mut stats = RuleStats::default();
+        apply_logs(&rules, &mut request, &mut stats).expect("within budget");
+        let Some(any_value::Value::BytesValue(out)) = request.resource_logs[0].scope_logs[0]
+            .log_records[0]
+            .body
+            .as_ref()
+            .and_then(|v| v.value.as_ref())
+        else {
+            panic!("expected bytes body");
+        };
+        assert!(out.starts_with(b"contact [REDACTED:email] "));
+        assert!(out.len() > SCAN_BYTES);
+        assert_eq!(stats.per_rule[0].redacted_values, 1);
     }
 }

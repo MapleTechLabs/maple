@@ -246,6 +246,10 @@ const UNPORTABLE_REGEX: ReadonlyArray<readonly [RegExp, string]> = [
 	[/\(\?P/u, "use (?<name>...) for named groups"],
 	[/(?!^)\(\?[a-zA-Z-]+[):]/u, "inline flags are only supported as a leading (?i)"],
 	[/^\(\?(?!i\))[a-zA-Z-]+\)/u, "only the (?i) inline flag is supported"],
+	[
+		/(?<!\\)\\u(?:[dD][89a-fA-F][0-9a-fA-F]{2}|\{0*[dD][89a-fA-F][0-9a-fA-F]{2}\})/u,
+		"UTF-16 surrogate escapes are not supported; use \\u{...} for Unicode code points",
+	],
 ]
 
 interface Quantifier {
