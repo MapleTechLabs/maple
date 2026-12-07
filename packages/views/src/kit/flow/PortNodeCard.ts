@@ -99,7 +99,7 @@ const TAKEN = "bg-primary!"
 export const outputOffset = (index: number, count: number): string => `${((index + 1) * 100) / (count + 1)}%`
 
 const ADD_BUTTON =
-	"nodrag nopan grid size-5 place-items-center rounded-full border border-border-strong bg-card text-muted-foreground hover:border-primary-a4 hover:text-primary active:border-primary-a4 active:text-primary"
+	"nodrag nopan relative grid size-5 place-items-center rounded-full border border-border-strong bg-card text-muted-foreground after:absolute after:-inset-1.5 pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 hover:border-primary-a4 hover:text-primary active:border-primary-a4 active:text-primary"
 
 /** The "+" hanging from a free output on a short stem. */
 const AddFromOutput = <M>(h: Html.H<M>, label: string, left: string, onAdd: M) =>

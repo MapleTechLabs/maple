@@ -374,8 +374,43 @@ impl WalSegmentStore {
         self.prefixed(&format!("retired/{owner}"))
     }
 
+    fn dead_letter_key(&self, signal: &str, lane_key: &str, id: uuid::Uuid) -> String {
+        let signal = signal.replace('/', "_");
+        let lane_key = lane_key.replace('/', "_");
+        self.prefixed(&format!("dlq/{signal}/{lane_key}/{id}.ndjson"))
+    }
+
     fn listing(&self, kind: &str) -> String {
         self.prefixed(&format!("{kind}/"))
+    }
+
+    /// Quarantine an exhausted export batch in the durability bucket under
+    /// `{prefix}/v1/dlq/{signal}/{lane_key}/{uuid}.ndjson` so sustained
+    /// warehouse outages or throttling do not silently discard rows (especially
+    /// `AuditTrail` records).
+    ///
+    /// Unlike `put_segment`, dead-letter objects are immutable, UUID-named, and
+    /// never claimed or deleted by another task, so writes are not gated on the
+    /// owner heartbeat fence.
+    pub async fn put_dead_letter(
+        &self,
+        lane_key: &str,
+        signal: &str,
+        datasource: &str,
+        org_id: &str,
+        payload: Vec<u8>,
+    ) -> Result<(), S3Error> {
+        let key = self.dead_letter_key(signal, lane_key, uuid::Uuid::new_v4());
+        self.s3.put(&key, payload, false).await?;
+        warn!(
+            key = %key,
+            lane_key,
+            signal,
+            datasource,
+            org_id,
+            "Quarantined exhausted export batch to WAL S3 dead-letter store"
+        );
+        Ok(())
     }
 
     /// Ship one sealed segment. Overwrites unconditionally: the only writer for
@@ -1337,6 +1372,39 @@ mod tests {
         assert_eq!(
             before, after,
             "neither put_segment nor delete_segment may issue S3 requests after retire"
+        );
+    }
+
+    #[tokio::test]
+    async fn put_dead_letter_writes_under_v1_dlq_prefix_without_heartbeat() {
+        let fail_puts = Arc::new(AtomicBool::new(false));
+        let (endpoint, requests) = spawn_mock_s3(fail_puts).await;
+        let store = test_store(&endpoint, "wal/");
+
+        // Unlike `put_segment`, dead-letter writes must succeed even before a
+        // heartbeat confirms or after retirement because DLQ keys are UUID-named
+        // and never claimed by peers.
+        store
+            .put_dead_letter(
+                "shard-000-tinybird",
+                "audit_trail",
+                "audit_trail_events",
+                "org_audit",
+                b"{\"event\":\"login\"}\n".to_vec(),
+            )
+            .await
+            .unwrap();
+
+        let recorded = requests.lock().unwrap().clone();
+        assert_eq!(recorded.len(), 1);
+        let req = &recorded[0];
+        assert!(
+            req.starts_with("PUT wal/v1/dlq/audit_trail/shard-000-tinybird/"),
+            "unexpected DLQ key: {req}"
+        );
+        assert!(
+            req.ends_with(".ndjson"),
+            "DLQ objects must end in .ndjson: {req}"
         );
     }
 }

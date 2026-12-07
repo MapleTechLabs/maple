@@ -215,7 +215,7 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `packages/views/src/kit/logs/LogRow.ts` `LogRow`: One virtualized log row in the stream (Effect UI), as `../../ui/logs/log-row` draws it, placed at its offset.
 - `packages/views/src/kit/logs/LogRowExpanded.ts` `LogRowExpanded`: An expanded log row (Effect UI), as `../../ui/logs/log-row-expanded`: the full body on a severity-coloured edge, Details and JSON actions, then every attribute in its own panel.
 - `packages/views/src/kit/logs/LogsStream.ts` `LogsStreamProps`, `LogsStreamModel`, `LogsStreamMessage`, `LogsStreamEvents`, `CHIP`, `CHIP`, `WaitChipDelay`, `WriteLogJson`, `WaitLogJsonStatus`, `navigationKeys`, `LogsStream`: The logs stream (Effect UI), as `../../ui/logs/logs-stream` and its view: a virtualized list of rows with keyboard focus, expanded rows (each with its attributes panel), the att...
-- `packages/views/src/kit/logs/LogsStreamToolbar.ts` `LogsStreamToolbar`: The logs stream's toolbar (Effect UI): the Columns picker, wrap and density, under one tooltip (`TooltipProvider delay={250}`).
+- `packages/views/src/kit/logs/LogsStreamToolbar.ts` `LogsStreamToolbar`: The logs stream's toolbar (Effect UI): the Columns picker, wrap and density, under one shared tooltip.
 - `packages/views/src/kit/logs/SeverityBadge.ts` `SeverityBadge`: A log severity as a toned badge (Effect UI): the severity in its own colour over a 10% wash of it.
 - `packages/views/src/kit/logs/VirtualizeLogStream.ts` `VirtualizeEvent`, `VirtualizeLogStream`, `ScrollStreamToIndex`, `ScrollStreamToTop`, `CopyText`, `CopyLogLink`: The logs stream's virtualizer (Effect UI), as `../../ui/logs/virtualize`: @tanstack/virtual-core with an adaptive row estimate and measuring of every mounted row.
 - `packages/views/src/kit/presence.ts` `PopupPhase`, `PopupPresence`, `initPresence`, `isPopupOpen`, `isPopupMounted`, `stateAttributes`, `opening`, `closing`, `painted`, `settled`, `waitForEnter`, `waitForExit`, `phaseOf`, `presenceEvents`, `placementEvents`, `SR`, `FocusGuard`: Base UI's transition status for every popup of the kit (Effect UI): dialogs, sheets, popovers, tooltips, hover cards, menus, selects and comboboxes.
@@ -441,7 +441,7 @@ comment whose first sentence becomes its line here, and move the existing copies
 ## packages/views/src/ui
 
 - `packages/views/src/ui/accent-card.helpers.ts` `ACCENT`, `ACCENT`: Framework-free state, ids and helpers the Effect UI kit reads.
-- `packages/views/src/ui/action-bar.helpers.ts` `ACTION`, `ACTION`: Framework-free state, ids and helpers the Effect UI kit reads.
+- `packages/views/src/ui/action-bar.helpers.ts` `ACTION`, `ACTION`, `ACTION`, `ACTION`: Framework-free state, ids and helpers the Effect UI kit reads.
 - `packages/views/src/ui/anchor.ts` `Side`, `Align`, `Rect`, `PopupPosition`, `computePosition`, `measurePosition`: Places a popup next to its anchor (offset, flip, shift, size) for popovers, menus and selects.
 - `packages/views/src/ui/attributes/attributes-panel.helpers.ts` `AttributeSource`, `CopyState`, `Model`, `isOpen`, `copyStatusOf`: Framework-free state, ids and helpers the Effect UI kit reads.
 - `packages/views/src/ui/auto-retry-budget.ts` `RESUME`, `delayFor`, `resume`, `probed`, `postponed`, `isExhausted`: The error state's auto-retry backoff, outside any one Mount.

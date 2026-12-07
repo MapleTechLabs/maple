@@ -345,7 +345,7 @@ export const CommentComposer = (
 					isUnstyled: true,
 					isDisabled: options.isPosting,
 					controlClassName:
-						"max-h-80 min-h-11 resize-none px-0 py-0 text-sm leading-relaxed placeholder:text-muted-foreground",
+						"max-h-80 min-h-11 resize-none px-0 py-0 text-base sm:text-sm leading-relaxed placeholder:text-muted-foreground",
 				})
 					.attr("placeholder", "Context, findings, links… markdown supported")
 					.value(options.draft)

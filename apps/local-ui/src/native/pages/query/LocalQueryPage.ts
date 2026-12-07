@@ -81,7 +81,7 @@ const Editor = (h: H, model: LocalQueryModel, run: Run, sql: string, isMac: bool
 	h.div.class("space-y-2 border-b p-4").children(
 		Textarea(h, {
 			id: "query-console-sql",
-			controlClassName: "max-h-72 min-h-28 font-mono text-xs leading-relaxed",
+			controlClassName: "max-h-72 min-h-28 font-mono text-base sm:text-xs leading-relaxed",
 		})
 			.attrs({
 				"aria-label": "SQL query",

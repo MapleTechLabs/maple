@@ -1,4 +1,4 @@
-import { CH } from "@maple/query-engine"
+import * as CH from "@maple/query-engine/ch"
 import type { TimeBounds } from "../../../lib/time"
 import { parseAttributes } from "@maple/ui/lib/span-tree"
 import { type DateTime, Effect, Array as Arr } from "effect"

@@ -612,4 +612,45 @@ describe("ApiKeysService device key ownership", () => {
 			assert.isTrue(Option.isNone(yield* svc.resolveByKey(claimed.secret)))
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
+
+	it.effect("getManageable hides device and MCP OAuth keys behind ApiKeyNotFoundError", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			const svc = yield* ApiKeysService
+			const standard = yield* svc.create(ORG_A, USER_A, { name: "standard-key" })
+			const device = yield* svc.replaceDeviceKey(ORG_A, USER_A, {
+				deviceId: "install-hidden",
+				name: "Home Screen widgets",
+				scopes: ["widget_summary:read"],
+				expiresInSeconds: 3600,
+				pinned: { roles: [] },
+			})
+			const mcpOAuth = yield* svc.create(ORG_A, USER_A, {
+				name: "Claude OAuth",
+				kind: "mcp",
+				scopes: ["mcp:tools"],
+				metadataJson: {
+					source: "maple_mcp_oauth",
+					roles: ["org:member"],
+					clientId: "client_1",
+					resource: "https://api.example.com/mcp",
+				},
+			})
+
+			const found = yield* svc.getManageable(ORG_A, standard.id)
+			assert.strictEqual(found.id, standard.id)
+
+			const deviceExit = yield* Effect.exit(svc.getManageable(ORG_A, device.id))
+			assert.isTrue(Exit.isFailure(deviceExit))
+			assert.instanceOf(Option.getOrUndefined(Exit.findErrorOption(deviceExit)), ApiKeyNotFoundError)
+
+			const oauthExit = yield* Effect.exit(svc.getManageable(ORG_A, mcpOAuth.id))
+			assert.isTrue(Exit.isFailure(oauthExit))
+			assert.instanceOf(Option.getOrUndefined(Exit.findErrorOption(oauthExit)), ApiKeyNotFoundError)
+
+			// Internal get still resolves both rows for caller checks and revocation.
+			assert.strictEqual((yield* svc.get(ORG_A, device.id)).id, device.id)
+			assert.strictEqual((yield* svc.get(ORG_A, mcpOAuth.id)).id, mcpOAuth.id)
+		}).pipe(Effect.provide(makeLayer(testDb)))
+	})
 })

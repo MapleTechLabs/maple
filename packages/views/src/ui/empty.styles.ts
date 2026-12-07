@@ -31,12 +31,12 @@ export const emptyMediaStackRightStyles =
 export const emptyTitleStyles = "font-display font-semibold text-xl tracking-tight"
 
 export const emptyDescriptionStyles =
-	"text-muted-foreground text-sm [&>a:hover]:text-primary [&>a]:underline [&>a]:underline-offset-2 [[data-slot=empty-title]+&]:mt-1"
+	"text-muted-foreground text-sm [&>a:hover]:text-primary [&>a:active]:text-primary [&>a]:underline [&>a]:underline-offset-2 [[data-slot=empty-title]+&]:mt-1"
 
 export const emptyContentStyles =
 	"flex w-full min-w-0 max-w-sm flex-col items-center gap-4 text-balance text-sm"
 
-export const emptyMessageStyles = "px-4 py-8 text-center text-muted-foreground text-xs"
+export const emptyMessageStyles = "content-center px-4 py-8 text-center text-muted-foreground text-xs"
 
 export const emptyMessageDashedStyles = "rounded-md border border-dashed text-sm"
 

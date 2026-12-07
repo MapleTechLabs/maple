@@ -150,4 +150,47 @@ describe("findSlowTraces", () => {
 			assert.strictEqual(error.message, "ClickHouse exploded")
 		}),
 	)
+
+	it.effect("skips rows with empty or whitespace-only traceId instead of throwing synchronously", () =>
+		Effect.gen(function* () {
+			const calls: CapturedCalls = { pipeCalls: [] }
+			const executor = makeMockExecutor(
+				calls,
+				[
+					{
+						traceId: "",
+						spanName: "GET /empty",
+						serviceName: "api",
+						durationMs: 999,
+						statusCode: "Ok",
+						timestamp: "2026-04-01 12:00:00",
+					},
+					{
+						traceId: "   ",
+						spanName: "GET /blank",
+						serviceName: "api",
+						durationMs: 888,
+						statusCode: "Ok",
+						timestamp: "2026-04-01 12:00:01",
+					},
+					{
+						traceId: "trace-valid",
+						spanName: "GET /ok",
+						serviceName: "api",
+						durationMs: 500,
+						statusCode: "Ok",
+						timestamp: "2026-04-01 12:00:02",
+					},
+				],
+				[],
+			)
+
+			const output = yield* findSlowTraces({
+				timeRange: { startTime: "2026-04-01 00:00:00", endTime: "2026-04-02 00:00:00" },
+			}).pipe(Effect.provide(makeLayer(executor)))
+
+			assert.strictEqual(output.traces.length, 1)
+			assert.strictEqual(output.traces[0]?.traceId, "trace-valid")
+		}),
+	)
 })

@@ -30,7 +30,7 @@ import { SharedSection } from "./view-sections"
 type H = Html.H<ShareMessage>
 
 export const Shell = <C extends View.Children<ShareMessage>>(h: H, children: C, title?: string) =>
-	VStack(h, { className: "min-h-screen bg-background" }).children(
+	VStack(h, { className: "min-h-dvh bg-background" }).children(
 		HStack(h, {
 			gap: "4",
 			align: "center",
@@ -63,7 +63,7 @@ export const EmbedShell = <C extends View.Children<ShareMessage>>(
 	h: H,
 	children: C,
 	scope: SharedDashboard["scope"],
-) => h.div.class(`${scope === "dashboard" ? "min-h-screen" : "h-screen"} w-full p-2`).children(children)
+) => h.div.class(`${scope === "dashboard" ? "min-h-dvh" : "h-dvh"} w-full p-2`).children(children)
 
 const CenteredCard = (h: H, title: string, body: string, action?: View.Content<ShareMessage>) =>
 	Empty(h, "min-h-[60vh]").children(
@@ -233,7 +233,7 @@ const SingleWidget = (h: H, inputs: BoardInputs, share: SharedDashboard, isEmbed
 		...Arr.map(share.dashboard.widgets, (widget) =>
 			h.div
 				.key(widget.id)
-				.class(isEmbed ? "h-[calc(100vh-1rem)] w-full" : "h-[calc(100vh-9rem)] w-full")
+				.class(isEmbed ? "h-[calc(100dvh-1rem)] w-full" : "h-[calc(100dvh-9rem)] w-full")
 				.children(SharedTile(h, inputs, widget)),
 		),
 	)

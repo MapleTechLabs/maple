@@ -3,7 +3,8 @@ export const breadcrumbListStyles =
 
 export const breadcrumbItemStyles = "inline-flex items-center gap-1.5"
 
-export const breadcrumbLinkStyles = "hover:text-foreground active:text-foreground"
+export const breadcrumbLinkStyles =
+	"rounded-sm outline-none hover:text-foreground active:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
 
 export const breadcrumbPageStyles = "font-normal text-foreground"
 

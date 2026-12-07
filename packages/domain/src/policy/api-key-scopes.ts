@@ -70,7 +70,9 @@ export const canGrantScopes = (
 	scopes != null &&
 	scopes.length > 0 &&
 	Arr.every(scopes, (scope) => {
-		const [id, access] = Str.split(":")(scope)
+		const parts = Str.split(":")(scope)
+		if (parts.length !== 2) return false
+		const [id, access] = parts
 		if (access !== "read" && access !== "write") return false
 		return Option.match(
 			Arr.findFirst(apiKeyScopeFamilies, (family) => family.id === id),

@@ -7,7 +7,7 @@ const MENU_SURFACE =
 	"relative rounded-xl border bg-popover not-dark:bg-clip-padding p-1 text-popover-foreground shadow-popup before:pointer-events-none before:absolute before:inset-0 before:rounded-xl-inset before:shadow-control"
 
 // `starting:` covers `menuPopup`, which renders without Base UI's transition attributes.
-export const dropdownMenuContentStyles = `${anchoredPopupMotion} starting:scale-96 starting:opacity-0 motion-reduce:starting:scale-100 ${MENU_SURFACE} min-w-32 max-h-(--available-height) w-(--anchor-width) overflow-x-hidden overflow-y-auto outline-none data-closed:overflow-hidden`
+export const dropdownMenuContentStyles = `${anchoredPopupMotion} starting:scale-96 starting:opacity-0 motion-reduce:starting:scale-100 ${MENU_SURFACE} min-w-32 max-h-(--available-height) w-(--anchor-width) overflow-x-hidden overflow-y-auto scroll-py-1 outline-none data-closed:overflow-hidden`
 
 export const dropdownMenuLabelStyles =
 	"px-2 py-1.5 font-medium text-muted-foreground text-xs data-[inset]:pl-8"
@@ -27,7 +27,7 @@ export const dropdownMenuSubTriggerStyles = `${MENU_ROW} px-2 data-highlighted:b
 export const dropdownMenuSubTriggerIconStyles = "ml-auto"
 
 // Submenus open and close in one frame, as Linear and macOS do: no enter scale to mirror on exit.
-export const dropdownMenuSubContentStyles = "transition-none min-w-[96px] w-auto"
+export const dropdownMenuSubContentStyles = "transition-none min-w-24 w-auto"
 
 export const dropdownMenuCheckboxItemStyles = `${MENU_ROW} pr-8 pl-2 data-highlighted:bg-accent data-highlighted:text-accent-foreground data-highlighted:**:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-64`
 

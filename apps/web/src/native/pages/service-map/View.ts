@@ -300,7 +300,7 @@ export const ServiceMapView = (
 							.children(
 								dbEdgesTimedOutNotice(h, queries),
 								h.div
-									.class("-mx-4 -mb-4 h-[calc(100vh-9rem)]")
+									.class("-mx-4 -mb-4 h-[calc(100dvh-9rem)]")
 									.children(mapArea(h, model, props, queries)),
 							),
 				}),

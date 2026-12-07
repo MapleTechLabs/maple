@@ -4,7 +4,7 @@ export const contextMenuTriggerStyles = "select-none"
 
 export const contextMenuPositionerStyles = "isolate z-55 outline-none"
 
-export const contextMenuContentStyles = `${anchoredPopupMotion} relative min-w-36 max-h-(--available-height) overflow-x-hidden overflow-y-auto rounded-xl border bg-popover not-dark:bg-clip-padding p-1 text-popover-foreground shadow-popup outline-none before:pointer-events-none before:absolute before:inset-0 before:rounded-xl-inset before:shadow-control`
+export const contextMenuContentStyles = `${anchoredPopupMotion} relative min-w-36 max-h-(--available-height) overflow-x-hidden overflow-y-auto scroll-py-1 rounded-xl border bg-popover not-dark:bg-clip-padding p-1 text-popover-foreground shadow-popup outline-none before:pointer-events-none before:absolute before:inset-0 before:rounded-xl-inset before:shadow-control`
 
 /** The row metrics every menu row shares: the select and combobox row size, 13px chrome. */
 const MENU_ROW =
@@ -12,7 +12,7 @@ const MENU_ROW =
 
 export const contextMenuItemStyles = `group/context-menu-item ${MENU_ROW} data-highlighted:bg-accent data-highlighted:text-accent-foreground not-data-[variant=destructive]:data-highlighted:*:[svg]:text-accent-foreground data-[variant=destructive]:text-destructive data-[variant=destructive]:data-highlighted:bg-destructive-a2 dark:data-[variant=destructive]:data-highlighted:bg-destructive-a3 data-[variant=destructive]:data-highlighted:text-destructive data-[variant=destructive]:*:[svg]:text-destructive data-disabled:pointer-events-none data-disabled:opacity-64`
 
-export const contextMenuSubTriggerStyles = `${MENU_ROW} data-highlighted:bg-accent data-highlighted:text-accent-foreground data-open:bg-accent data-open:text-accent-foreground`
+export const contextMenuSubTriggerStyles = `${MENU_ROW} data-highlighted:bg-accent data-highlighted:text-accent-foreground data-open:bg-accent data-open:text-accent-foreground data-popup-open:bg-accent data-popup-open:text-accent-foreground`
 
 export const contextMenuSubTriggerIconStyles = "ml-auto"
 

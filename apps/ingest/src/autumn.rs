@@ -303,13 +303,10 @@ async fn flush_loop(
                 }
 
                 let flush_start = Instant::now();
-                let all_ok = flusher.flush(&accumulator).await;
+                let outcome = flusher.flush(&accumulator).await;
                 let flush_duration = flush_start.elapsed();
 
-                if all_ok {
-                    consecutive_failures = 0;
-                    metrics::autumn_flush("ok", flush_duration.as_secs_f64());
-                } else {
+                if outcome.had_retryable_failure {
                     consecutive_failures += 1;
                     metrics::autumn_flush("error", flush_duration.as_secs_f64());
 
@@ -322,6 +319,14 @@ async fn flush_loop(
                             "CRITICAL: Autumn tracking has failed for ~5 minutes. Usage data is accumulating in memory."
                         );
                     }
+                } else {
+                    consecutive_failures = 0;
+                    let status = if outcome.had_permanent_drop {
+                        "dropped"
+                    } else {
+                        "ok"
+                    };
+                    metrics::autumn_flush(status, flush_duration.as_secs_f64());
                 }
 
                 // Update pending gauge. Note: this now sums mixed units across
@@ -371,13 +376,33 @@ async fn flush_loop(
     }
 }
 
+/// Outcome of one `/v1/balances.track` attempt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SendOutcome {
+    /// Autumn accepted the batch.
+    Delivered,
+    /// Permanent malformed-payload 4xx client error (400/422): retrying the identical
+    /// payload will never succeed, so drop this sealed batch rather than looping forever.
+    PermanentClientError,
+    /// Transient failure (401/402/403/404/408/429, 5xx, transport): keep sealed and retry with
+    /// the same idempotency key.
+    Retryable,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct FlushOutcome {
+    /// At least one lookup or send failed transiently and remains pending for retry.
+    had_retryable_failure: bool,
+    /// At least one batch was permanently rejected (400/422) and discarded.
+    had_permanent_drop: bool,
+}
+
 impl UsageFlusher {
     /// Seals each unsealed entry under its org's billing customer, then sends
     /// every sealed entry with bounded concurrency. An entry whose lookup fails
-    /// stays unsealed and keeps accumulating for the next flush. Returns whether
-    /// everything succeeded.
-    async fn flush(&self, accumulator: &DashMap<AccumulatorKey, PendingUsage>) -> bool {
-        let mut all_ok = true;
+    /// stays unsealed and keeps accumulating for the next flush.
+    async fn flush(&self, accumulator: &DashMap<AccumulatorKey, PendingUsage>) -> FlushOutcome {
+        let mut flush_outcome = FlushOutcome::default();
 
         let unresolved: HashSet<String> = accumulator
             .iter()
@@ -396,7 +421,7 @@ impl UsageFlusher {
         let mut resolved: HashMap<String, String> = HashMap::new();
         while let Some(joined) = lookups.join_next().await {
             let Ok((org_id, result)) = joined else {
-                all_ok = false;
+                flush_outcome.had_retryable_failure = true;
                 continue;
             };
             match result {
@@ -409,7 +434,7 @@ impl UsageFlusher {
                         error = %error,
                         "Billing org lookup failed; keeping usage for the next flush"
                     );
-                    all_ok = false;
+                    flush_outcome.had_retryable_failure = true;
                 }
             }
         }
@@ -444,7 +469,7 @@ impl UsageFlusher {
             });
         }
 
-        let results: Vec<(AccumulatorKey, bool)> = stream::iter(entries)
+        let results: Vec<(AccumulatorKey, SendOutcome)> = stream::iter(entries)
             .map(|entry| async move {
                 let body = TrackRequest {
                     customer_id: &entry.customer_id,
@@ -452,32 +477,38 @@ impl UsageFlusher {
                     value: entry.value,
                     idempotency_key: entry.idempotency_key,
                 };
-                let ok = self.send(&entry.key.0, &body).await;
-                (entry.key, ok)
+                let outcome = self.send(&entry.key.0, &body).await;
+                (entry.key, outcome)
             })
             .buffer_unordered(AUTUMN_FLUSH_CONCURRENCY)
             .collect()
             .await;
 
-        for (key, ok) in results {
-            if ok {
-                if let Entry::Occupied(mut occupied) = accumulator.entry(key) {
-                    let queued = occupied.get().queued_value;
-                    if queued > 0.0 {
-                        occupied.insert(PendingUsage::new(queued));
-                    } else {
-                        occupied.remove();
+        for (key, outcome) in results {
+            match outcome {
+                SendOutcome::Delivered | SendOutcome::PermanentClientError => {
+                    if let Entry::Occupied(mut occupied) = accumulator.entry(key) {
+                        let queued = occupied.get().queued_value;
+                        if queued > 0.0 {
+                            occupied.insert(PendingUsage::new(queued));
+                        } else {
+                            occupied.remove();
+                        }
+                    }
+                    if outcome == SendOutcome::PermanentClientError {
+                        flush_outcome.had_permanent_drop = true;
                     }
                 }
-            } else {
-                all_ok = false;
+                SendOutcome::Retryable => {
+                    flush_outcome.had_retryable_failure = true;
+                }
             }
         }
 
-        all_ok
+        flush_outcome
     }
 
-    async fn send(&self, org_id: &str, body: &TrackRequest<'_>) -> bool {
+    async fn send(&self, org_id: &str, body: &TrackRequest<'_>) -> SendOutcome {
         let feature_id = body.feature_id;
         let billing_org_id = body.customer_id;
         let span = tracing::info_span!(
@@ -499,19 +530,37 @@ impl UsageFlusher {
             .await;
 
         match result {
-            Ok(resp) if resp.status().is_success() => true,
+            Ok(resp) if resp.status().is_success() => SendOutcome::Delivered,
             Ok(resp) => {
                 let status = resp.status();
                 let body_text = resp.text().await.unwrap_or_default();
-                warn!(
-                    org_id,
-                    billing_org_id,
-                    feature_id,
-                    status = %status,
-                    body = %body_text,
-                    "Autumn track request failed"
+                let is_permanent_client_error = matches!(
+                    status,
+                    reqwest::StatusCode::BAD_REQUEST | reqwest::StatusCode::UNPROCESSABLE_ENTITY
                 );
-                false
+                if is_permanent_client_error {
+                    warn!(
+                        org_id,
+                        billing_org_id,
+                        feature_id,
+                        value = body.value,
+                        idempotency_key = %body.idempotency_key,
+                        status = %status,
+                        body = %body_text,
+                        "Autumn track request rejected with permanent client error; dropping batch"
+                    );
+                    SendOutcome::PermanentClientError
+                } else {
+                    warn!(
+                        org_id,
+                        billing_org_id,
+                        feature_id,
+                        status = %status,
+                        body = %body_text,
+                        "Autumn track request failed"
+                    );
+                    SendOutcome::Retryable
+                }
             }
             Err(err) => {
                 warn!(
@@ -521,7 +570,7 @@ impl UsageFlusher {
                     error = %err,
                     "Autumn track request failed"
                 );
-                false
+                SendOutcome::Retryable
             }
         }
     }
@@ -547,6 +596,10 @@ pub(crate) struct AutumnEntitlements {
     api_url: String,
     billing: BillingOrgResolver,
     decisions: Cache<DecisionKey, CachedDecision>,
+    /// Per-key single-flight lock for cache misses and stale-entry refreshes,
+    /// stored in an un-evicted `DashMap` and pruned via RAII once the last
+    /// active caller/waiter finishes so active locks cannot be evicted mid-flight.
+    refresh_locks: Arc<DashMap<DecisionKey, Arc<tokio::sync::Mutex<()>>>>,
     allow_ttl: Duration,
     deny_ttl: Duration,
 }
@@ -583,7 +636,7 @@ struct CachedDecision {
 }
 
 impl CachedDecision {
-    fn is_fresh(self) -> bool {
+    fn is_fresh(&self) -> bool {
         Instant::now() < self.expires_at
     }
 }
@@ -643,6 +696,7 @@ impl AutumnEntitlements {
                 .expire_after(DecisionExpiry)
                 .max_capacity(10_000)
                 .build(),
+            refresh_locks: Arc::new(DashMap::new()),
             allow_ttl: Duration::from_secs(allow_ttl_secs),
             deny_ttl: Duration::from_secs(deny_ttl_secs),
         }
@@ -683,31 +737,54 @@ impl AutumnEntitlements {
         tracing::Span::current().record("maple.billing_org_id", customer_id.as_str());
 
         let key = (customer_id, feature_id);
-        match self.decisions.get(&key).await {
-            Some(cached) if cached.is_fresh() => {
-                tracing::Span::current().record("maple.ingest.cache_hit", true);
-                metrics::autumn_entitlement_decision("hit");
-                return cached.decision.allowed();
+        if let Some(cached) = self.decisions.get(&key).await.filter(CachedDecision::is_fresh) {
+            tracing::Span::current().record("maple.ingest.cache_hit", true);
+            metrics::autumn_entitlement_decision("hit");
+            return cached.decision.allowed();
+        }
+
+        // Serialize refresh per key so concurrent callers observing an expired
+        // entry never invalidate a sibling's newly written decision, while keeping
+        // the lock pinned in the map until every active caller and waiter exits.
+        struct RefreshLockGuard<'a> {
+            locks: &'a DashMap<DecisionKey, Arc<tokio::sync::Mutex<()>>>,
+            key: DecisionKey,
+            lock: Arc<tokio::sync::Mutex<()>>,
+        }
+        impl Drop for RefreshLockGuard<'_> {
+            fn drop(&mut self) {
+                self.locks.remove_if(&self.key, |_, existing| {
+                    Arc::ptr_eq(existing, &self.lock) && Arc::strong_count(existing) == 2
+                });
             }
-            // Past its deadline though the cache still holds it: drop it so the
-            // single-flight fetch below runs instead of returning it again.
-            Some(_) => self.decisions.invalidate(&key).await,
-            None => {}
+        }
+        let lock_guard = RefreshLockGuard {
+            locks: &self.refresh_locks,
+            key: key.clone(),
+            lock: {
+                let entry = self
+                    .refresh_locks
+                    .entry(key.clone())
+                    .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())));
+                Arc::clone(entry.value())
+            },
+        };
+        let _refresh_guard = lock_guard.lock.lock().await;
+        if let Some(cached) = self.decisions.get(&key).await.filter(CachedDecision::is_fresh) {
+            tracing::Span::current().record("maple.ingest.cache_hit", true);
+            metrics::autumn_entitlement_decision("hit");
+            return cached.decision.allowed();
         }
 
         tracing::Span::current().record("maple.ingest.cache_hit", false);
         metrics::autumn_entitlement_decision("miss");
-        self.decisions
-            .get_with_by_ref(&key, async {
-                self.cached(match self.post_check(org_id, &key.0, feature_id).await {
-                    Some(true) => Decision::Allow,
-                    Some(false) => Decision::Deny,
-                    None => Decision::Unavailable,
-                })
-            })
-            .await
-            .decision
-            .allowed()
+        let fresh = self.cached(match self.post_check(org_id, &key.0, feature_id).await {
+            Some(true) => Decision::Allow,
+            Some(false) => Decision::Deny,
+            None => Decision::Unavailable,
+        });
+        self.decisions.insert(key, fresh).await;
+        fresh.decision.allowed()
     }
 
     #[expect(
@@ -1752,6 +1829,141 @@ mod tests {
         assert!(
             elapsed < Duration::from_millis(450),
             "6 x 120ms tracks should flush concurrently, took {elapsed:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn permanent_4xx_is_dropped_while_429_retries() {
+        for status in [StatusCode::BAD_REQUEST, StatusCode::UNPROCESSABLE_ENTITY] {
+            let (api_url, mut rx) = spawn_autumn_stub(status).await;
+            let tracker = AutumnTracker::spawn(
+                "sk_test".to_owned(),
+                &api_url,
+                1,
+                BillingOrgResolver::unlinked(),
+            );
+            tracker.track("org_perm_4xx", "logs", 1.5);
+
+            let (first, _) = tokio::time::timeout(Duration::from_secs(3), rx.recv())
+                .await
+                .expect("initial flush attempt")
+                .expect("stub alive");
+            assert_eq!(first["customer_id"], "org_perm_4xx");
+
+            // Must NOT retry the permanent 4xx batch on the next 1s flush tick.
+            assert!(
+                tokio::time::timeout(Duration::from_millis(1_500), rx.recv())
+                    .await
+                    .is_err(),
+                "status {status} must be dropped instead of retried"
+            );
+            tracker.shutdown(Duration::from_secs(2)).await;
+        }
+
+        // Credential/billing/routing 4xx (401/402/403/404) and 429 must stay sealed and
+        // retry with the same idempotency key so rotated keys, misrouted URLs, or
+        // not-yet-provisioned customers never drop billable usage.
+        for status in [
+            StatusCode::UNAUTHORIZED,
+            StatusCode::PAYMENT_REQUIRED,
+            StatusCode::FORBIDDEN,
+            StatusCode::NOT_FOUND,
+            StatusCode::TOO_MANY_REQUESTS,
+        ] {
+            let (api_url, mut rx) = spawn_autumn_stub(status).await;
+            let tracker = AutumnTracker::spawn(
+                "sk_test".to_owned(),
+                &api_url,
+                1,
+                BillingOrgResolver::unlinked(),
+            );
+            tracker.track("org_retryable_4xx", "logs", 2.0);
+            let (first, _) = tokio::time::timeout(Duration::from_secs(3), rx.recv())
+                .await
+                .expect("first retryable 4xx attempt")
+                .expect("stub alive");
+            let (second, _) = tokio::time::timeout(Duration::from_secs(3), rx.recv())
+                .await
+                .expect("retry after retryable 4xx")
+                .expect("stub alive");
+            assert_eq!(
+                first["idempotency_key"], second["idempotency_key"],
+                "status {status} must retry under the same idempotency key"
+            );
+            tracker.shutdown(Duration::from_secs(2)).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn concurrent_refresh_of_expired_decision_collapses_without_toctou() {
+        let (api_url, stub) = spawn_check_stub(true, Duration::from_millis(50)).await;
+        let entitlements = AutumnEntitlements::new(
+            Client::new(),
+            "sk_test".to_owned(),
+            &api_url,
+            60,
+            5,
+            BillingOrgResolver::unlinked(),
+        );
+
+        // Seed an already-expired decision that housekeeping has not evicted yet.
+        let key = ("org_expired_race".to_owned(), "logs");
+        entitlements
+            .decisions
+            .insert(
+                key,
+                CachedDecision {
+                    decision: Decision::Deny,
+                    expires_at: Instant::now(),
+                },
+            )
+            .await;
+        tokio::time::sleep(Duration::from_millis(5)).await;
+
+        let mut handles = Vec::new();
+        for _ in 0..32 {
+            let entitlements = entitlements.clone();
+            handles.push(tokio::spawn(async move {
+                entitlements.is_allowed("org_expired_race", "logs").await
+            }));
+        }
+        for handle in handles {
+            assert!(handle.await.unwrap());
+        }
+
+        assert_eq!(
+            stub.calls.load(Ordering::SeqCst),
+            1,
+            "concurrent refreshes of a stale entry must collapse into one Autumn check"
+        );
+    }
+
+    #[tokio::test]
+    async fn permanent_4xx_drop_does_not_count_as_retryable_flush_failure() {
+        let (api_url, _rx) = spawn_autumn_stub(StatusCode::UNPROCESSABLE_ENTITY).await;
+        let flusher = UsageFlusher {
+            client: Client::new(),
+            secret_key: "sk_test".to_owned(),
+            api_url,
+            billing: BillingOrgResolver::unlinked(),
+        };
+        let accumulator: DashMap<AccumulatorKey, PendingUsage> = DashMap::new();
+        accumulator.insert(
+            ("org_bad_payload".to_owned(), "logs"),
+            PendingUsage::new(1.5),
+        );
+
+        let outcome = flusher.flush(&accumulator).await;
+        assert_eq!(
+            outcome,
+            FlushOutcome {
+                had_retryable_failure: false,
+                had_permanent_drop: true,
+            }
+        );
+        assert!(
+            accumulator.is_empty(),
+            "permanently rejected batch must be discarded from memory"
         );
     }
 }

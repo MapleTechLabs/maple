@@ -43,7 +43,7 @@ export type CodeEditorOptions<M> = Readonly<{
 	onBlur?: M | undefined
 }>
 
-const SURFACE = "whitespace-pre-wrap break-words rounded-sm border px-2 py-1.5 leading-5"
+const SURFACE = "whitespace-pre-wrap wrap-break-word rounded-lg border px-2 py-1.5 leading-5"
 const ERROR_MARK = "underline decoration-wavy decoration-destructive underline-offset-4"
 
 const suggestionListId = (id: string): string => `${id}-suggestions`
@@ -158,10 +158,10 @@ const Textarea = <M>(h: Html.H<M>, options: CodeEditorOptions<M>) => {
 			"aria-controls": isCombobox ? suggestionListId(options.id) : undefined,
 			"aria-activedescendant": isOpen ? suggestionId(options.id, completion.activeIndex) : undefined,
 			class: cn(
-				"relative block w-full bg-transparent text-transparent caret-foreground placeholder:text-foreground-subtle border-border outline-none focus:ring-1 focus:ring-foreground/20 aria-invalid:border-destructive",
+				"relative block w-full bg-transparent text-transparent caret-foreground placeholder:text-foreground-subtle border-input outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/24 aria-invalid:border-destructive-a4 focus-visible:aria-invalid:border-destructive/64 focus-visible:aria-invalid:ring-destructive-a2 dark:aria-invalid:ring-destructive-a3",
 				SURFACE,
 				"resize-none field-sizing-content",
-				options.size === "auto" ? "min-h-32" : "min-h-[200px]",
+				options.size === "auto" ? "min-h-32" : "min-h-50",
 			),
 		})
 		.value(options.value)

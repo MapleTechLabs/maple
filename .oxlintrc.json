@@ -117,7 +117,15 @@
 				"maple/no-raw-color": "error",
 				"maple/no-arbitrary-text-size": "error",
 				"maple/no-arbitrary-spacing": "error",
-				"maple/no-faded-text": "error"
+				"maple/no-faded-text": "error",
+				"maple/dropdown-scroll-padding": "error",
+				"maple/focus-visible": "error",
+				"maple/hit-slop": "error",
+				"maple/input-font-size": "error",
+				"maple/max-animation-duration": "error",
+				"maple/max-blur": "error",
+				"maple/origin-aware-scale": "error",
+				"maple/prefer-dvh": "error"
 			}
 		},
 		// Build from the kit (docs/design-rules.md): pages compose packages/views/src/ui and each app's page/kit.
@@ -154,6 +162,11 @@
 			"files": ["packages/views/src/ui/*.styles.ts"],
 			"rules": { "maple/popup-radius": "off" }
 		},
+		// Base UI moves DOM focus to hovered menu items when `isHighlighted` is unset, so `focus:` marks them.
+		{
+			"files": ["packages/views/src/ui/dropdown-menu.styles.ts"],
+			"rules": { "maple/focus-visible": "off" }
+		},
 		// The kit itself, the lab that showcases it, and tests render raw elements.
 		{
 			"files": [
@@ -179,10 +192,17 @@
 				"maple/no-handrolled-kit-look": "off"
 			}
 		},
-		// Test fixtures assert on rendered colour values.
+		// Test fixtures assert on rendered colour values, parity HTML strings, and kit primitives directly.
 		{
 			"files": ["**/*.test.ts"],
-			"rules": { "maple/no-raw-color": "off", "maple/ui-copy": "off", "maple/empty-copy": "off" }
+			"rules": {
+				"maple/no-raw-color": "off",
+				"maple/ui-copy": "off",
+				"maple/empty-copy": "off",
+				"maple/input-font-size": "off",
+				"maple/single-tooltip-delay": "off",
+				"maple/one-save-bar": "off"
+			}
 		},
 		// Lab fixtures hold sample telemetry (log bodies, error messages), not UI copy.
 		{
@@ -641,6 +661,35 @@
 				]
 			}
 		},
+		// Frontend packages must import CH/Observability from their dedicated subpaths rather than the
+		// root `@maple/query-engine` barrel so bundlers do not drag unrelated query builders and
+		// observability helpers into browser chunks. Later overrides repeat this entry.
+		{
+			"files": [
+				"apps/web/**/*.{ts,tsx}",
+				"packages/views/**/*.{ts,tsx}",
+				"packages/web-data/**/*.{ts,tsx}",
+				"apps/local-ui/**/*.{ts,tsx}"
+			],
+			"rules": {
+				"no-restricted-imports": [
+					"error",
+					{
+						"paths": [
+							{
+								"name": "zod",
+								"message": "Use Effect Schema."
+							},
+							{
+								"name": "@maple/query-engine",
+								"importNames": ["CH", "Observability"],
+								"message": "Import CH from @maple/query-engine/ch and Observability from @maple/query-engine/observability instead of the root @maple/query-engine barrel."
+							}
+						]
+					}
+				]
+			}
+		},
 		// Code views highlight through lib/highlight, whose output falls back to plain text past the
 		// display cap; a span per token of a megabyte log body froze the log sheet.
 		{
@@ -651,6 +700,15 @@
 					"error",
 					{
 						"paths": [
+							{
+								"name": "zod",
+								"message": "Use Effect Schema."
+							},
+							{
+								"name": "@maple/query-engine",
+								"importNames": ["CH", "Observability"],
+								"message": "Import CH from @maple/query-engine/ch and Observability from @maple/query-engine/observability instead of the root @maple/query-engine barrel."
+							},
 							{
 								"name": "@pierre/highlights",
 								"message": "Use highlightCode from lib/highlight (or cappedCode from ui/logs/log-message): they bound what a view renders."
@@ -736,7 +794,7 @@
 			}
 		},
 		// Every dashboard sign-out also clears the saved query answers (`signOutClearingSaved`).
-		// Overrides replace rule options, so this repeats the `@pierre/highlights` ban above.
+		// Overrides replace rule options, so this repeats the `@pierre/highlights` and `@maple/query-engine` bans above.
 		{
 			"files": ["apps/web/src/**/*.ts"],
 			"excludeFiles": ["apps/web/src/native/queries/persistence.ts", "**/*.test.ts"],
@@ -745,6 +803,15 @@
 					"error",
 					{
 						"paths": [
+							{
+								"name": "zod",
+								"message": "Use Effect Schema."
+							},
+							{
+								"name": "@maple/query-engine",
+								"importNames": ["CH", "Observability"],
+								"message": "Import CH from @maple/query-engine/ch and Observability from @maple/query-engine/observability instead of the root @maple/query-engine barrel."
+							},
 							{
 								"name": "@pierre/highlights",
 								"message": "Use highlightCode from lib/highlight (or cappedCode from ui/logs/log-message): they bound what a view renders."

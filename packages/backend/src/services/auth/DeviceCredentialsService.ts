@@ -689,10 +689,13 @@ export class DeviceCredentialsService extends Context.Service<DeviceCredentialsS
 			 * A `DPoP`-scheme resource request: the token must be ours and unexpired, the proof must
 			 * hash the token and be signed by its `cnf.jkt` key, and the credential must still be live.
 			 * The credential read is one primary-key lookup, so revocation takes effect immediately.
+			 * When `admit` is provided, it runs once the credential is known to be live and before any
+			 * replay or `last_used_at` write, so revoked or rate-limited devices never drive DB writes.
 			 */
-			const authenticate = Effect.fn("DeviceCredentialsService.authenticate")(function* (
+			const authenticate = Effect.fn("DeviceCredentialsService.authenticate")(function* <E = never>(
 				accessToken: string,
 				request: DpopRequest,
+				admit?: (credentialId: DeviceCredentialId) => Effect.Effect<void, E>,
 			) {
 				const tokenRejected = (reason: string, message: string) =>
 					Effect.annotateCurrentSpan("maple.dpop.token_rejected_reason", reason).pipe(
@@ -719,7 +722,6 @@ export class DeviceCredentialsService extends Context.Service<DeviceCredentialsS
 						}),
 					)
 				}
-				yield* consumeProof(proof)
 
 				const row = yield* loadLive(claims.value.sub, now)
 				if (
@@ -729,11 +731,13 @@ export class DeviceCredentialsService extends Context.Service<DeviceCredentialsS
 				) {
 					return yield* tokenRejected("credential", "The device credential was revoked or expired.")
 				}
-				yield* touchLastUsed(row.value, now)
 				yield* Effect.annotateCurrentSpan({
 					orgId: row.value.orgId,
 					"maple.device.credential_id": row.value.id,
 				})
+				if (admit !== undefined) yield* admit(row.value.id)
+				yield* consumeProof(proof)
+				yield* touchLastUsed(row.value, now)
 				return {
 					credentialId: row.value.id,
 					orgId: row.value.orgId,

@@ -458,6 +458,20 @@ pub fn wal_commit_internal_span(destination: &'static str) -> Span {
     )
 }
 
+/// Background boot WAL replay span while a lane sheds live accepts.
+pub fn wal_replay_internal_span(lane: usize) -> Span {
+    info_span!(
+        "ingest.wal.replay",
+        otel.kind = "internal",
+        otel.status_code = Empty,
+        otel.status_description = Empty,
+        "maple.ingest.reject_reason" = Empty,
+        "error.type" = Empty,
+        "maple.ingest.lane" = lane,
+        "maple.ingest.replayed_frames" = Empty,
+    )
+}
+
 /// One export attempt against Tinybird or ClickHouse.
 ///
 /// One span per *attempt*, not per batch, so a retry storm is visible as a
@@ -611,11 +625,16 @@ mod tests {
             accept_internal_span("traces", "clickhouse"),
             encode_rows_internal_span("traces"),
             wal_commit_internal_span("tinybird"),
+            wal_replay_internal_span(0),
             export_client_span("tinybird.export", "tinybird", "spans", 0, 1, 1),
             grpc_server_span("svc", "traces"),
         ] {
             assert_declares(&span, &fields);
         }
+        assert_declares(
+            &wal_replay_internal_span(0),
+            &["maple.ingest.lane", "maple.ingest.replayed_frames"],
+        );
     }
 
     #[test]

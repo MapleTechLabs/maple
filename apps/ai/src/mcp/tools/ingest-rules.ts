@@ -22,7 +22,6 @@ import {
 	type IngestRuleSpec,
 } from "@maple/domain/ingest-rules"
 import { IngestRuleValidationError, type SelfDescribingHttpError } from "@maple/domain/http"
-import type { ListLogsRow as ListLogsOutput } from "@maple/query-engine/ch"
 import type { OrgId } from "@maple/primitives"
 import { IngestRuleService } from "@maple/backend/services/org/IngestRuleService"
 import { provideWarehouseExecutorFromTenant } from "@maple/backend/services/warehouse/WarehouseQueryService"
@@ -164,7 +163,7 @@ const sampleRecords = Effect.fnUntraced(function* (
 		...(service === undefined ? undefined : { service }),
 	}
 	if (signal === "logs") {
-		const result = yield* executor.query<ListLogsOutput>("list_logs", params, { profile: "list" })
+		const result = yield* executor.query("list_logs", params, { profile: "list" })
 		return yield* Effect.forEach(result.data, (row) =>
 			Effect.all({
 				logAttributes: parseAttributes(row.logAttributes),
@@ -172,14 +171,7 @@ const sampleRecords = Effect.fnUntraced(function* (
 			}).pipe(Effect.map((attributes) => logSampleToRecord({ ...row, ...attributes }))),
 		)
 	}
-	const result = yield* executor.query<{
-		readonly serviceName: string
-		readonly spanName: string
-		readonly statusCode: string
-		readonly traceId: string
-		readonly spanAttributes?: Record<string, string>
-		readonly resourceAttributes?: Record<string, string>
-	}>("span_search", params, { profile: "list" })
+	const result = yield* executor.query("span_search", params, { profile: "list" })
 	return Arr.map(result.data, (row) =>
 		spanSampleToRecord({
 			...row,
