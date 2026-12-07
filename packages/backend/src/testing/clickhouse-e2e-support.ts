@@ -45,7 +45,7 @@ const TemplateObjectSchema = Schema.Struct({
 	create_table_query: Schema.String,
 })
 
-type TemplateObject = Schema.Schema.Type<typeof TemplateObjectSchema>
+type TemplateObject = typeof TemplateObjectSchema.Type
 
 const decodeTemplateObject = Schema.decodeUnknownSync(Schema.fromJsonString(TemplateObjectSchema))
 

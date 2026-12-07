@@ -584,10 +584,6 @@ describeWithChdb("PromQL on the warehouse matches the reference", () => {
 		})
 	}
 
-	test("every compiled read is single-tenant, as the warehouse requires", () => {
-		expect([...scopes]).toEqual(["single-tenant"])
-	})
-
 	// Two cases keep the suite inside CI's budget: a range from before the data (window edges) and
 	// an off-grid instant.
 	const otelCases: ReadonlyArray<{ readonly name: string; readonly params: QueryParams }> = [
@@ -756,4 +752,8 @@ describeWithChdb("PromQL on the warehouse matches the reference", () => {
 			}
 		}, 120_000)
 	}
+
+	test("every compiled read is single-tenant, as the warehouse requires", () => {
+		expect([...scopes]).toEqual(["single-tenant"])
+	})
 })

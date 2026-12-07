@@ -693,13 +693,13 @@ jobs:
                   log_dir="$RUNNER_TEMP/promql-chdb-logs"
                   mkdir -p "$log_dir"
                   printf '%s\n' \
+                    "promql-engine:otel" \
                     "promql-engine:1/6" \
                     "promql-engine:2/6" \
                     "promql-engine:3/6" \
                     "promql-engine:4/6" \
                     "promql-engine:5/6" \
                     "promql-engine:6/6" \
-                    "promql-engine:otel" \
                     "promql-source:" \
                   | xargs -P 4 -I {} bash -c '
                     spec="$1"
