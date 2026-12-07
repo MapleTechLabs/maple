@@ -1150,13 +1150,14 @@ fn charge_text(value: &AnyValue, budget: &mut ScanBudget) {
     }
 }
 
-/// Sets an attribute, replacing the first entry with the key; protected keys and the redaction
-/// note (`maple.redacted.keys`, the gateway's own) are never written.
+/// Sets an attribute using last-wins semantics (matching `source_value`): replaces the last
+/// entry with the key so subsequent parse steps observe the newly written value. Protected
+/// keys and the redaction note (`maple.redacted.keys`, the gateway's own) are never written.
 fn set_attribute(attributes: &mut Vec<KeyValue>, key: String, value: AnyValue) -> bool {
     if is_protected_key(&key) || key == REDACTED_KEYS {
         return false;
     }
-    if let Some(kv) = attributes.iter_mut().find(|kv| kv.key == key) {
+    if let Some(kv) = attributes.iter_mut().rev().find(|kv| kv.key == key) {
         kv.value = Some(value);
     } else {
         attributes.push(KeyValue {
@@ -1326,5 +1327,42 @@ mod tests {
             "only the failure is written: {:?}",
             record.attributes
         );
+    }
+
+    #[test]
+    fn set_attribute_updates_last_duplicate_so_subsequent_steps_read_it() {
+        let steps = compile_steps(vec![
+            ParseStepSpec::Json {
+                source: ParseSource::Body,
+                key: None,
+                prefix: None,
+            },
+            ParseStepSpec::Severity {
+                source: ParseSource::Attribute,
+                key: Some("level".to_owned()),
+            },
+        ])
+        .expect("compiles");
+        let mut record = LogRecord {
+            body: Some(any(any_value::Value::StringValue(
+                r#"{"level":"info"}"#.to_owned(),
+            ))),
+            attributes: vec![
+                KeyValue {
+                    key: "level".to_owned(),
+                    value: Some(any(any_value::Value::StringValue("error".to_owned()))),
+                },
+                KeyValue {
+                    key: "level".to_owned(),
+                    value: Some(any(any_value::Value::StringValue("warn".to_owned()))),
+                },
+            ],
+            ..Default::default()
+        };
+        let mut budget = ScanBudget::new(1024 * 1024, Duration::from_secs(1));
+        let failure = run_steps(&steps, &mut record, &mut budget, &mut Vec::new());
+        assert_eq!(failure, None);
+        assert_eq!(record.severity_text, "INFO");
+        assert_eq!(record.severity_number, 9);
     }
 }

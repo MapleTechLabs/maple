@@ -49,8 +49,9 @@ Values are compared as strings. An attribute value becomes a string as follows:
 - A bool is `true` or `false`.
 - A double is written the way Rust's `{}` prints it: shortest round-trip digits, never exponent form
   (`1.5`, `2`, `1000000000000000000000`, `0.0000001`, `-0`).
-- Bytes, arrays and kvlists never match a value comparison, including `neq` and `not_in`. They
-  only satisfy `exists`.
+- Bytes carrying valid printable UTF-8 (no Unicode control characters other than `\t`, `\n`, `\r`)
+  are compared as that UTF-8 text. Non-printable or invalid-UTF-8 bytes, arrays and kvlists never
+  match a value comparison, including `neq` and `not_in`; they only satisfy `exists`.
 
 | op                      | Meaning                                                                 |
 | ----------------------- | ----------------------------------------------------------------------- |
