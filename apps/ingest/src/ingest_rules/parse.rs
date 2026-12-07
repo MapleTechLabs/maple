@@ -1351,10 +1351,12 @@ mod tests {
                 KeyValue {
                     key: "level".to_owned(),
                     value: Some(any(any_value::Value::StringValue("error".to_owned()))),
+                    ..Default::default()
                 },
                 KeyValue {
                     key: "level".to_owned(),
                     value: Some(any(any_value::Value::StringValue("warn".to_owned()))),
+                    ..Default::default()
                 },
             ],
             ..Default::default()
