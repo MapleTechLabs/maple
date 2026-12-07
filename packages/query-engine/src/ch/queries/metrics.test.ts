@@ -740,8 +740,8 @@ describe("metricExemplars coarse sampling preserves requested bucket identity", 
 			expect(compiled.sql).not.toContain("NaN")
 			expect(compiled.sql).not.toContain("Infinity")
 			expect(compiled.sql).toContain("PARTITION BY bucket ORDER BY value DESC")
-			expect(compiled.sql).toContain("exemplarRank <= 3")
-			expect(compiled.sql).toContain("exemplarRank = 1 OR coverRank <= 500")
+			expect(compiled.sql).toMatch(/exemplarRank <= 3\b/)
+			expect(compiled.sql).toMatch(/exemplarRank = 1 OR coverRank <= 500\b/)
 		}
 	})
 })

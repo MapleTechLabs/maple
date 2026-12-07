@@ -124,13 +124,14 @@ const clickHouseDriverError = (
 		case "@effect-clickhouse-http/ServerError": {
 			const settingMatch = error.code === "164" ? READONLY_PROFILE_SETTING_RE.exec(error.message) : null
 			if (settingMatch !== null && settingMatch[1] !== "readonly") {
+				const redactedMessage = redact(error.message)
 				return new WarehouseDriverError({
 					reason: "config",
 					status: error.status,
 					message: READONLY_1_PROFILE_MESSAGE,
 					code: "164",
 					...(error.type === undefined ? undefined : { type: error.type }),
-					cause: error,
+					cause: redactedMessage === error.message ? error : redactedMessage,
 				})
 			}
 			const message = redact(error.message)

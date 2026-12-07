@@ -1,24 +1,28 @@
 import { Array as Arr, String as Str } from "effect"
 export class LogCluster {
-	logTemplateTokens: string[]
+	private _logTemplateTokens: ReadonlyArray<string>
 	clusterId: number
 	size: number
 	private cachedTemplate: string | undefined
 
-	constructor(logTemplateTokens: string[], clusterId: number) {
-		this.logTemplateTokens = [...logTemplateTokens]
+	constructor(logTemplateTokens: ReadonlyArray<string>, clusterId: number) {
+		this._logTemplateTokens = [...logTemplateTokens]
 		this.clusterId = clusterId
 		this.size = 1
 	}
 
-	setTemplateTokens(tokens: string[]): void {
-		this.logTemplateTokens = tokens
+	get logTemplateTokens(): ReadonlyArray<string> {
+		return this._logTemplateTokens
+	}
+
+	setTemplateTokens(tokens: ReadonlyArray<string>): void {
+		this._logTemplateTokens = [...tokens]
 		this.cachedTemplate = undefined
 	}
 
 	getTemplate(): string {
 		if (this.cachedTemplate === undefined) {
-			this.cachedTemplate = Arr.join(this.logTemplateTokens, " ")
+			this.cachedTemplate = Arr.join(this._logTemplateTokens, " ")
 		}
 		return this.cachedTemplate
 	}

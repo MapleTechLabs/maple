@@ -123,7 +123,11 @@ export class Drain {
 		return Str.split(/\s+/)(c)
 	}
 
-	getSeqDistance(seq1: string[], seq2: string[], includeParams: boolean): [number, number] {
+	getSeqDistance(
+		seq1: ReadonlyArray<string>,
+		seq2: ReadonlyArray<string>,
+		includeParams: boolean,
+	): [number, number] {
 		if (seq1.length !== seq2.length) {
 			throw new DrainInvariantError({ message: "seq1 and seq2 must have equal length" })
 		}
@@ -149,7 +153,7 @@ export class Drain {
 		return [simTokens / seq1.length, paramCount]
 	}
 
-	createTemplate(seq1: string[], seq2: string[]): string[] {
+	createTemplate(seq1: ReadonlyArray<string>, seq2: ReadonlyArray<string>): string[] {
 		if (seq1.length !== seq2.length) {
 			throw new DrainInvariantError({ message: "seq1 and seq2 must have equal length" })
 		}
