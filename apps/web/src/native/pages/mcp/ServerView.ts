@@ -657,7 +657,7 @@ const FailureRow = <M>(h: Html.H<M>, row: McpFailureKind, calls: number, options
 			gap: "3",
 			align: "center",
 			className: stripClass("insetRow"),
-		}).children(content, h.span.attrs({ "aria-hidden": "true", className: "w-3.5 shrink-0" }))
+		}).children(content, h.span.attrs({ "aria-hidden": "true", class: "w-3.5 shrink-0" }))
 	}
 	const href = options.tracesHref(
 		row.errorType !== undefined ? { errorType: row.errorType } : { failingOnly: true },
@@ -732,7 +732,7 @@ const MethodsHead = <M>(h: Html.H<M>) => {
 		label("Calls", "w-16 text-right"),
 		label("P50", "w-20 text-right"),
 		label("P95", "w-20 text-right"),
-		h.span.attrs({ "aria-hidden": "true", className: "w-3.5 shrink-0" }),
+		h.span.attrs({ "aria-hidden": "true", class: "w-3.5 shrink-0" }),
 	)
 }
 
