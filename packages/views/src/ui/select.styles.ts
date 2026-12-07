@@ -36,7 +36,7 @@ export const selectScrollDownArrowIconStyles = "relative size-4.5 sm:size-4"
 export const selectPopupSurfaceStyles =
 	"relative h-full min-w-(--anchor-width) rounded-lg border bg-popover not-dark:bg-clip-padding shadow-popup before:pointer-events-none before:absolute before:inset-0 before:rounded-lg-inset before:shadow-control"
 
-export const selectListStyles = "max-h-(--available-height) overflow-y-auto p-1"
+export const selectListStyles = "max-h-(--available-height) overflow-y-auto p-1 scroll-py-1"
 
 export const selectScrollDownArrowStyles =
 	"bottom-0 z-50 flex h-6 w-full cursor-default items-center justify-center before:pointer-events-none before:absolute before:inset-x-px before:bottom-px before:h-[200%] before:rounded-b-lg-inset before:bg-linear-to-t before:from-50% before:from-popover"

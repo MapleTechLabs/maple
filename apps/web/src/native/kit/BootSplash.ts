@@ -24,7 +24,7 @@ export const BootSplash = <M>(h: Html.H<M>) =>
 		.attrs({
 			role: "status",
 			"aria-label": "Loading Maple",
-			class: "flex min-h-screen w-full flex-col items-center justify-center gap-6 bg-background",
+			class: "flex min-h-dvh w-full flex-col items-center justify-center gap-6 bg-background",
 		})
 		.children(
 			h.div.class("boot-mark").children(

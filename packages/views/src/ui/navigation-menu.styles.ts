@@ -2,7 +2,7 @@ import { anchoredPopupResizeMotion } from "./overlay/motion"
 import { variants } from "@maple/ui/lib/variants"
 
 export const navigationMenuTriggerStyle = variants(
-	"bg-background hover:bg-accent active:bg-accent focus:bg-accent data-open:hover:bg-accent data-open:active:bg-accent data-open:focus:bg-accent data-open:bg-surface-sunken data-popup-open:bg-surface-sunken data-popup-open:hover:bg-accent data-popup-open:active:bg-accent rounded-lg px-2.5 py-1.5 text-base font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:opacity-64 group/navigation-menu-trigger inline-flex h-9 w-max items-center justify-center disabled:pointer-events-none outline-none sm:h-8 sm:text-ui",
+	"bg-background hover:bg-accent active:bg-accent focus-visible:bg-accent data-open:hover:bg-accent data-open:active:bg-accent data-open:focus-visible:bg-accent data-open:bg-surface-sunken data-popup-open:bg-surface-sunken data-popup-open:hover:bg-accent data-popup-open:active:bg-accent rounded-lg px-2.5 py-1.5 text-base font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:opacity-64 group/navigation-menu-trigger inline-flex h-9 w-max items-center justify-center disabled:pointer-events-none outline-none sm:h-8 sm:text-ui",
 )
 
 export const navigationMenuStyles =
@@ -28,4 +28,4 @@ export const navigationMenuPopupStyles = `${anchoredPopupResizeMotion} relative 
 export const navigationMenuViewportStyles = "relative size-full overflow-hidden"
 
 export const navigationMenuLinkStyles =
-	"data-active:focus:bg-accent data-active:hover:bg-accent data-active:active:bg-accent data-active:bg-surface-sunken hover:bg-accent active:bg-accent focus:bg-accent flex items-center gap-2 rounded-lg p-2 text-base outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset sm:text-ui [&_svg:not([class*='size-'])]:size-4 [[data-slot=navigation-menu-content]_&]:rounded-lg"
+	"data-active:focus-visible:bg-accent data-active:hover:bg-accent data-active:active:bg-accent data-active:bg-surface-sunken hover:bg-accent active:bg-accent focus-visible:bg-accent flex items-center gap-2 rounded-lg p-2 text-base outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset sm:text-ui [&_svg:not([class*='size-'])]:size-4 [[data-slot=navigation-menu-content]_&]:rounded-lg"

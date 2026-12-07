@@ -273,9 +273,9 @@ export const colorPickerInput = (
 export const TRIGGER =
 	"relative size-8 shrink-0 cursor-pointer rounded-sm border bg-transparent p-0.5 outline-none hover:border-border-strong active:border-border-strong focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
 export const POPUP =
-	"inset-auto m-0 w-60 overflow-visible rounded-lg border bg-popover p-3 text-popover-foreground shadow-popup outline-none transition-[opacity,scale] duration-100 starting:scale-98 starting:opacity-0"
+	"inset-auto m-0 w-60 origin-top-left overflow-visible rounded-lg border bg-popover p-3 text-popover-foreground shadow-popup outline-none transition-[opacity,scale] duration-100 starting:scale-98 starting:opacity-0"
 export const PRESET =
-	"size-5 cursor-pointer rounded-xs border outline-none hover:border-border-strong active:border-border-strong focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
+	"relative size-5 cursor-pointer rounded-xs border outline-none after:absolute after:-inset-1 pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 hover:border-border-strong active:border-border-strong focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
 export const SLIDER_FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-ring"
 export const THUMB =
 	"pointer-events-none absolute size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 shadow-raised"
