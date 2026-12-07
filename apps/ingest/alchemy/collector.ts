@@ -12,7 +12,12 @@ import {
 	resolveCollectorEndpoint,
 	resolveIngestNamespaceName,
 } from "@maple/infra/aws"
-import { type MapleRegion, type MapleStage, resolveWorkerName } from "@maple/infra/cloudflare"
+import {
+	type MapleRegion,
+	type MapleStage,
+	REGION_INFRA,
+	resolveWorkerName,
+} from "@maple/infra/cloudflare"
 import { requiredPlain } from "@maple/infra/env"
 import type { TaskSize } from "@maple/infra/profile"
 
@@ -45,6 +50,7 @@ export const createIngestCollector = ({
 }: IngestCollectorOptions) =>
 	Effect.gen(function* () {
 		const name = (base: string) => resolveWorkerName(base, stage, region)
+		const vpcCidr = REGION_INFRA[region].ingestCidrBlock
 		// Reachable only from the gateway hosts. The tasks carry public IPs, so
 		// without this rule the receiver would be dialable from anywhere.
 		const collectorSecurityGroup = yield* AWS.EC2.SecurityGroup("otel-collector-sg", {
@@ -58,6 +64,29 @@ export const createIngestCollector = ({
 					toPort: COLLECTOR_OTLP_HTTP_PORT,
 					referencedGroupId: gatewaySecurityGroupId,
 					description: "Ingest gateway hosts to collector",
+				},
+			],
+			egress: [
+				{
+					ipProtocol: "tcp",
+					fromPort: 443,
+					toPort: 443,
+					cidrIpv4: "0.0.0.0/0",
+					description: "HTTPS to Tinybird, ECR, Secrets Manager and CloudWatch Logs",
+				},
+				{
+					ipProtocol: "udp",
+					fromPort: 53,
+					toPort: 53,
+					cidrIpv4: vpcCidr,
+					description: "VPC DNS (UDP)",
+				},
+				{
+					ipProtocol: "tcp",
+					fromPort: 53,
+					toPort: 53,
+					cidrIpv4: vpcCidr,
+					description: "VPC DNS (TCP)",
 				},
 			],
 		})
@@ -90,8 +119,13 @@ export const createIngestCollector = ({
 			runtimePlatform: { cpuArchitecture: "ARM64", operatingSystemFamily: "LINUX" },
 			cpu: taskSize.cpu,
 			memory: taskSize.memory,
-			// One task: the gateway's OTLP exporters retry in memory across a restart.
-			desiredCount: 1,
+			// Two tasks in prd across both AZs so a task restart or deploy never drops collector traffic.
+			desiredCount: stage.kind === "prd" ? 2 : 1,
+			deploymentConfiguration: {
+				minimumHealthyPercent: 100,
+				maximumPercent: 200,
+				deploymentCircuitBreaker: { enable: true, rollback: true },
+			},
 			vpcId: network.vpcId,
 			subnets: network.publicSubnetIds,
 			securityGroups: [collectorSecurityGroup.groupId],

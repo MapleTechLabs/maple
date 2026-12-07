@@ -1,5 +1,60 @@
+diff --git a/lib/AutoScaling/AutoScalingGroup.d.ts b/lib/AutoScaling/AutoScalingGroup.d.ts
+index 17fd982..b8aa0f1 100644
+--- a/lib/AutoScaling/AutoScalingGroup.d.ts
++++ b/lib/AutoScaling/AutoScalingGroup.d.ts
+@@ -89,6 +89,11 @@ export interface AutoScalingGroupProps {
+      * Termination policies for scale-in.
+      */
+     terminationPolicies?: string[];
++    /**
++     * Whether newly launched instances are protected from scale-in by default.
++     * Required by ECS capacity providers with `managedTerminationProtection: "ENABLED"`.
++     */
++    newInstancesProtectedFromScaleIn?: boolean;
+     /**
+      * Instance attributes (vCPUs, memory, burstable, generations, …) to launch
+      * by instead of the launch template's instance type. Auto Scaling picks
+@@ -168,6 +173,10 @@ export interface AutoScalingGroup extends Resource<"AWS.AutoScaling.AutoScalingG
+      * Termination policies applied on scale-in.
+      */
+     terminationPolicies?: string[];
++    /**
++     * Whether newly launched instances are protected from scale-in by default.
++     */
++    newInstancesProtectedFromScaleIn?: boolean;
+     /**
+      * Instance requirements of the group's mixed instances policy, when it
+      * launches by attributes rather than a fixed instance type.
+diff --git a/lib/AutoScaling/AutoScalingGroup.js b/lib/AutoScaling/AutoScalingGroup.js
+index 49465c3..d46c06a 100644
+--- a/lib/AutoScaling/AutoScalingGroup.js
++++ b/lib/AutoScaling/AutoScalingGroup.js
+@@ -231,6 +231,7 @@ export const AutoScalingGroupProvider = () => Provider.effect(AutoScalingGroup,
+             healthCheckGracePeriod: group.HealthCheckGracePeriod,
+             defaultCooldown: group.DefaultCooldown,
+             terminationPolicies: group.TerminationPolicies ?? [],
++            newInstancesProtectedFromScaleIn: group.NewInstancesProtectedFromScaleIn,
+             instanceRequirements: mixed?.Overrides?.find((o) => o.InstanceRequirements)
+                 ?.InstanceRequirements,
+             availabilityZoneDistribution: group.AvailabilityZoneDistribution,
+@@ -317,6 +318,7 @@ export const AutoScalingGroupProvider = () => Provider.effect(AutoScalingGroup,
+                     HealthCheckGracePeriod: toSeconds(news.healthCheckGracePeriod),
+                     DefaultCooldown: toSeconds(news.defaultCooldown),
+                     TerminationPolicies: news.terminationPolicies,
++                    NewInstancesProtectedFromScaleIn: news.newInstancesProtectedFromScaleIn,
+                     Tags: toTags(autoScalingGroupName, desiredTags),
+                 })
+                     .pipe(retryInstanceProfilePropagation, Effect.catchTag("AlreadyExistsFault", () => Effect.void));
+@@ -350,6 +352,7 @@ export const AutoScalingGroupProvider = () => Provider.effect(AutoScalingGroup,
+                 HealthCheckGracePeriod: toSeconds(news.healthCheckGracePeriod),
+                 DefaultCooldown: toSeconds(news.defaultCooldown),
+                 TerminationPolicies: news.terminationPolicies,
++                NewInstancesProtectedFromScaleIn: news.newInstancesProtectedFromScaleIn,
+             })
+                 .pipe(retryInstanceProfilePropagation);
+             // Sync target groups — observed cloud attachments vs desired.
 diff --git a/lib/CloudTrail/Trail.js b/lib/CloudTrail/Trail.js
-index 6206d37f..ea9ad8c1 100644
+index 6206d37..ea9ad8c 100644
 --- a/lib/CloudTrail/Trail.js
 +++ b/lib/CloudTrail/Trail.js
 @@ -118,6 +118,8 @@ export const Trail = Resource("AWS.CloudTrail.Trail");
@@ -12,7 +67,7 @@ index 6206d37f..ea9ad8c1 100644
      schedule: Schedule.max([Schedule.fixed("3 seconds"), Schedule.recurs(10)]),
  });
 diff --git a/lib/Config/ConfigurationRecorder.js b/lib/Config/ConfigurationRecorder.js
-index 2a7fa335..a07dbe76 100644
+index 2a7fa33..a07dbe7 100644
 --- a/lib/Config/ConfigurationRecorder.js
 +++ b/lib/Config/ConfigurationRecorder.js
 @@ -66,6 +66,11 @@ const retryWhileInvalidRole = (self) => Effect.retry(self, {
@@ -40,10 +95,10 @@ index 2a7fa335..a07dbe76 100644
                  else if (!news.recording && status) {
                      yield* config.stopConfigurationRecorder({
 diff --git a/lib/ECS/Service.d.ts b/lib/ECS/Service.d.ts
-index 616e6476..39083ada 100644
+index e1678ed..9f0b605 100644
 --- a/lib/ECS/Service.d.ts
 +++ b/lib/ECS/Service.d.ts
-@@ -88,6 +88,13 @@ export interface ServiceLoadBalancerRule {
+@@ -90,6 +90,13 @@ export interface ServiceLoadBalancerRule {
       * `priority` to resolve it (the engine never probes for free slots).
       */
      priority?: number;
@@ -57,7 +112,24 @@ index 616e6476..39083ada 100644
  }
  /** Object form of the {@link ServiceLoadBalancerConfig.domain} prop. */
  export interface ServiceDomainConfig {
-@@ -193,6 +200,8 @@ export interface ServiceManagedIngress {
+@@ -174,6 +181,16 @@ export interface ServiceLoadBalancerConfig {
+      * group is a typed error ({@link ServiceHealthTargetNotFound}).
+      */
+     health?: Record<string, ServiceTargetHealthCheck>;
++    /**
++     * Owned-only: raw load-balancer attributes forwarded to `AWS.ELBv2.LoadBalancer`
++     * (e.g. `routing.http.drop_invalid_header_fields.enabled`, `deletion_protection.enabled`).
++     */
++    attributes?: Record<string, string>;
++    /**
++     * Owned-only: TLS security policy forwarded to composed HTTPS/TLS `AWS.ELBv2.Listener`s
++     * (e.g. `ELBSecurityPolicy-TLS13-1-2-2021-06`).
++     */
++    sslPolicy?: string;
+ }
+ /**
+  * @internal Resolved managed-ingress wiring computed by the Service factory's
+@@ -195,6 +212,8 @@ export interface ServiceManagedIngress {
      securityGroupId?: string;
      /** Custom domain pointed at the owned load balancer (URL derivation prefers it). */
      domain?: string;
@@ -67,10 +139,10 @@ index 616e6476..39083ada 100644
      targets: {
          /** ARN of the composed target group. */
 diff --git a/lib/ECS/Service.js b/lib/ECS/Service.js
-index fd549960..7e51abeb 100644
+index d3f3f6c..c1ee1da 100644
 --- a/lib/ECS/Service.js
 +++ b/lib/ECS/Service.js
-@@ -889,8 +889,8 @@ const composeManagedIngress = (id, props, lbProp) => Effect.gen(function* () {
+@@ -891,8 +891,8 @@ const composeManagedIngress = (id, props, lbProp) => Effect.gen(function* () {
      const byoTask = taskRefOf(props);
      const defaultContainerPort = byoTask !== undefined ? byoTask.port : (props.port ?? 3000);
      const tgSpecs = new Map();
@@ -81,7 +153,7 @@ index fd549960..7e51abeb 100644
          if (!tgSpecs.has(key)) {
              tgSpecs.set(key, {
                  key,
-@@ -898,6 +898,7 @@ const composeManagedIngress = (id, props, lbProp) => Effect.gen(function* () {
+@@ -900,6 +900,7 @@ const composeManagedIngress = (id, props, lbProp) => Effect.gen(function* () {
                      "TargetGroup",
                      forward ? `${forward.port}-${forward.protocol}` : undefined,
                      container,
@@ -89,7 +161,7 @@ index fd549960..7e51abeb 100644
                  ]
                      .filter((part) => part !== undefined)
                      .join("-"),
-@@ -910,6 +911,7 @@ const composeManagedIngress = (id, props, lbProp) => Effect.gen(function* () {
+@@ -912,6 +913,7 @@ const composeManagedIngress = (id, props, lbProp) => Effect.gen(function* () {
                  container,
                  forwardPort: forward?.port,
                  forwardProtocol: forward?.protocol,
@@ -97,7 +169,7 @@ index fd549960..7e51abeb 100644
              });
          }
          return key;
-@@ -942,7 +944,7 @@ const composeManagedIngress = (id, props, lbProp) => Effect.gen(function* () {
+@@ -944,7 +946,7 @@ const composeManagedIngress = (id, props, lbProp) => Effect.gen(function* () {
                  type: "forward",
                  tgKey: ensureTgSpec(rule.forward !== undefined
                      ? yield* parseListenSpec(id, rule.forward, "forward")
@@ -106,7 +178,7 @@ index fd549960..7e51abeb 100644
              };
          normalized.push({
              index,
-@@ -1050,16 +1052,20 @@ const composeManagedIngress = (id, props, lbProp) => Effect.gen(function* () {
+@@ -1052,16 +1054,20 @@ const composeManagedIngress = (id, props, lbProp) => Effect.gen(function* () {
          // A path/successCodes override on a network target group opts its
          // health check into HTTP; otherwise NLB targets get TCP checks.
          const wantsHttpCheck = health?.path !== undefined || health?.successCodes !== undefined;
@@ -128,7 +200,7 @@ index fd549960..7e51abeb 100644
              healthCheckProtocol: isNetworkTg && wantsHttpCheck ? "HTTP" : undefined,
              // Fast-converge defaults: targets go healthy in ~20s instead of
              // the AWS default ~150s, and drain in 30s instead of 300s.
-@@ -1067,7 +1073,11 @@ const composeManagedIngress = (id, props, lbProp) => Effect.gen(function* () {
+@@ -1069,7 +1075,11 @@ const composeManagedIngress = (id, props, lbProp) => Effect.gen(function* () {
              healthCheckTimeout: health?.timeout,
              healthyThresholdCount: health?.healthyThreshold ?? 2,
              unhealthyThresholdCount: health?.unhealthyThreshold ?? 2,
@@ -141,7 +213,23 @@ index fd549960..7e51abeb 100644
              attributes: { "deregistration_delay.timeout_seconds": "30" },
              tags: props.tags,
          }));
-@@ -1177,6 +1187,7 @@ const composeManagedIngress = (id, props, lbProp) => Effect.gen(function* () {
+@@ -1115,6 +1125,7 @@ const composeManagedIngress = (id, props, lbProp) => Effect.gen(function* () {
+             securityGroups: (props.securityGroups ?? [
+                 managedSg.groupId,
+             ]),
++            attributes: config.attributes,
+             tags: props.tags,
+         });
+         for (const spec of ownedListenSpecs.values()) {
+@@ -1152,6 +1163,7 @@ const composeManagedIngress = (id, props, lbProp) => Effect.gen(function* () {
+                 port: spec.port,
+                 protocol: spec.protocol.toUpperCase(),
+                 certificateArn: spec.protocol === "https" || spec.protocol === "tls" ? certificateArn : undefined,
++                sslPolicy: spec.protocol === "https" || spec.protocol === "tls" ? config.sslPolicy : undefined,
+                 defaultActions,
+             }));
+         }
+@@ -1179,6 +1191,7 @@ const composeManagedIngress = (id, props, lbProp) => Effect.gen(function* () {
      // ── listener rules ──────────────────────────────────────────────────
      const chain = yield* Namespace.CurrentChain;
      const namespacePrefix = [...chain].reverse().join("/");
@@ -149,7 +237,7 @@ index fd549960..7e51abeb 100644
      for (const r of normalized) {
          if (defaultsTaken.has(r)) {
              continue;
-@@ -1191,13 +1202,14 @@ const composeManagedIngress = (id, props, lbProp) => Effect.gen(function* () {
+@@ -1193,13 +1206,14 @@ const composeManagedIngress = (id, props, lbProp) => Effect.gen(function* () {
                  ? r.listen
                  : config.listener;
          const priority = r.rule.priority ?? deriveRulePriority(`${namespacePrefix}/${ruleId}`);
@@ -165,7 +253,7 @@ index fd549960..7e51abeb 100644
      }
      // ── primary listener (attrs + URL derivation) ───────────────────────
      const primary = owned
-@@ -1228,6 +1240,7 @@ const composeManagedIngress = (id, props, lbProp) => Effect.gen(function* () {
+@@ -1230,6 +1244,7 @@ const composeManagedIngress = (id, props, lbProp) => Effect.gen(function* () {
          listenerProtocol: primary.protocol,
          securityGroupId: managedSg?.groupId,
          domain: domain?.name,
@@ -174,10 +262,10 @@ index fd549960..7e51abeb 100644
              targetGroupArn: targetGroups.get(spec.key).targetGroupArn,
              containerPort: spec.forwardPort,
 diff --git a/lib/IAM/Policy.js b/lib/IAM/Policy.js
-index 9f80cbf4..04fbc490 100644
+index a5727f5..9269c32 100644
 --- a/lib/IAM/Policy.js
 +++ b/lib/IAM/Policy.js
-@@ -358,6 +358,32 @@ export const PolicyProvider = () => Provider.effect(Policy, Effect.gen(function*
+@@ -365,6 +365,32 @@ export const PolicyProvider = () => Provider.effect(Policy, Effect.gen(function*
                          .pipe(Effect.catchTag("NoSuchEntityException", () => Effect.void));
                  }
              }
@@ -210,8 +298,59 @@ index 9f80cbf4..04fbc490 100644
              yield* iam
                  .deletePolicy({
                  PolicyArn: output.policyArn,
+diff --git a/src/AutoScaling/AutoScalingGroup.ts b/src/AutoScaling/AutoScalingGroup.ts
+index d22fe97..b1dae7a 100644
+--- a/src/AutoScaling/AutoScalingGroup.ts
++++ b/src/AutoScaling/AutoScalingGroup.ts
+@@ -100,6 +100,11 @@ export interface AutoScalingGroupProps {
+    * Termination policies for scale-in.
+    */
+   terminationPolicies?: string[];
++  /**
++   * Whether newly launched instances are protected from scale-in by default.
++   * Required by ECS capacity providers with `managedTerminationProtection: "ENABLED"`.
++   */
++  newInstancesProtectedFromScaleIn?: boolean;
+   /**
+    * Instance attributes (vCPUs, memory, burstable, generations, …) to launch
+    * by instead of the launch template's instance type. Auto Scaling picks
+@@ -183,6 +188,10 @@ export interface AutoScalingGroup extends Resource<
+      * Termination policies applied on scale-in.
+      */
+     terminationPolicies?: string[];
++    /**
++     * Whether newly launched instances are protected from scale-in by default.
++     */
++    newInstancesProtectedFromScaleIn?: boolean;
+     /**
+      * Instance requirements of the group's mixed instances policy, when it
+      * launches by attributes rather than a fixed instance type.
+@@ -481,6 +490,7 @@ export const AutoScalingGroupProvider = () =>
+           healthCheckGracePeriod: group.HealthCheckGracePeriod,
+           defaultCooldown: group.DefaultCooldown,
+           terminationPolicies: group.TerminationPolicies ?? [],
++          newInstancesProtectedFromScaleIn: group.NewInstancesProtectedFromScaleIn,
+           instanceRequirements: mixed?.Overrides?.find((o) => o.InstanceRequirements)
+             ?.InstanceRequirements,
+           availabilityZoneDistribution: group.AvailabilityZoneDistribution,
+@@ -581,6 +591,7 @@ export const AutoScalingGroupProvider = () =>
+                 HealthCheckGracePeriod: toSeconds(news.healthCheckGracePeriod),
+                 DefaultCooldown: toSeconds(news.defaultCooldown),
+                 TerminationPolicies: news.terminationPolicies,
++                NewInstancesProtectedFromScaleIn: news.newInstancesProtectedFromScaleIn,
+                 Tags: toTags(autoScalingGroupName, desiredTags),
+               } as any)
+               .pipe(
+@@ -628,6 +639,7 @@ export const AutoScalingGroupProvider = () =>
+               HealthCheckGracePeriod: toSeconds(news.healthCheckGracePeriod),
+               DefaultCooldown: toSeconds(news.defaultCooldown),
+               TerminationPolicies: news.terminationPolicies,
++              NewInstancesProtectedFromScaleIn: news.newInstancesProtectedFromScaleIn,
+             } as any)
+             .pipe(retryInstanceProfilePropagation);
+ 
 diff --git a/src/CloudTrail/Trail.ts b/src/CloudTrail/Trail.ts
-index c81306c0..89fa882c 100644
+index c81306c..89fa882 100644
 --- a/src/CloudTrail/Trail.ts
 +++ b/src/CloudTrail/Trail.ts
 @@ -326,6 +326,8 @@ const retryThroughBucketPropagation = <A, E extends { _tag: string }, R>(
@@ -224,7 +363,7 @@ index c81306c0..89fa882c 100644
      schedule: Schedule.max([Schedule.fixed("3 seconds"), Schedule.recurs(10)]),
    });
 diff --git a/src/Config/ConfigurationRecorder.ts b/src/Config/ConfigurationRecorder.ts
-index 31685d3e..e84efd76 100644
+index 31685d3..e84efd7 100644
 --- a/src/Config/ConfigurationRecorder.ts
 +++ b/src/Config/ConfigurationRecorder.ts
 @@ -191,6 +191,15 @@ const retryWhileInvalidRole = <A, E extends { readonly _tag: string }, R>(
@@ -259,10 +398,10 @@ index 31685d3e..e84efd76 100644
                yield* config.stopConfigurationRecorder({
                  ConfigurationRecorderName: name,
 diff --git a/src/ECS/Service.ts b/src/ECS/Service.ts
-index 117de3d3..c398f96c 100644
+index d4f458f..254f1e5 100644
 --- a/src/ECS/Service.ts
 +++ b/src/ECS/Service.ts
-@@ -151,6 +151,13 @@ export interface ServiceLoadBalancerRule {
+@@ -153,6 +153,13 @@ export interface ServiceLoadBalancerRule {
     * `priority` to resolve it (the engine never probes for free slots).
     */
    priority?: number;
@@ -276,7 +415,24 @@ index 117de3d3..c398f96c 100644
  }
  
  /** Object form of the {@link ServiceLoadBalancerConfig.domain} prop. */
-@@ -260,6 +267,8 @@ export interface ServiceManagedIngress {
+@@ -240,6 +247,16 @@ export interface ServiceLoadBalancerConfig {
+    * group is a typed error ({@link ServiceHealthTargetNotFound}).
+    */
+   health?: Record<string, ServiceTargetHealthCheck>;
++  /**
++   * Owned-only: raw load-balancer attributes forwarded to `AWS.ELBv2.LoadBalancer`
++   * (e.g. `routing.http.drop_invalid_header_fields.enabled`, `deletion_protection.enabled`).
++   */
++  attributes?: Record<string, string>;
++  /**
++   * Owned-only: TLS security policy forwarded to composed HTTPS/TLS `AWS.ELBv2.Listener`s
++   * (e.g. `ELBSecurityPolicy-TLS13-1-2-2021-06`).
++   */
++  sslPolicy?: string;
+ }
+ 
+ /**
+@@ -262,6 +279,8 @@ export interface ServiceManagedIngress {
    securityGroupId?: string;
    /** Custom domain pointed at the owned load balancer (URL derivation prefers it). */
    domain?: string;
@@ -285,7 +441,7 @@ index 117de3d3..c398f96c 100644
    /** Target groups to wire into the ECS service definition. */
    targets: {
      /** ARN of the composed target group. */
-@@ -1915,13 +1924,15 @@ const composeManagedIngress = (
+@@ -1922,13 +1941,15 @@ const composeManagedIngress = (
        container: string | undefined;
        forwardPort: number | undefined;
        forwardProtocol: ServiceListenerProtocol | undefined;
@@ -302,7 +458,7 @@ index 117de3d3..c398f96c 100644
        if (!tgSpecs.has(key)) {
          tgSpecs.set(key, {
            key,
-@@ -1929,6 +1940,7 @@ const composeManagedIngress = (
+@@ -1936,6 +1957,7 @@ const composeManagedIngress = (
              "TargetGroup",
              forward ? `${forward.port}-${forward.protocol}` : undefined,
              container,
@@ -310,7 +466,7 @@ index 117de3d3..c398f96c 100644
            ]
              .filter((part): part is string => part !== undefined)
              .join("-"),
-@@ -1941,6 +1953,7 @@ const composeManagedIngress = (
+@@ -1948,6 +1970,7 @@ const composeManagedIngress = (
            container,
            forwardPort: forward?.port,
            forwardProtocol: forward?.protocol,
@@ -318,7 +474,7 @@ index 117de3d3..c398f96c 100644
          });
        }
        return key;
-@@ -1990,6 +2003,7 @@ const composeManagedIngress = (
+@@ -1997,6 +2020,7 @@ const composeManagedIngress = (
                    ? yield* parseListenSpec(id, rule.forward, "forward")
                    : undefined,
                  rule.container,
@@ -326,7 +482,7 @@ index 117de3d3..c398f96c 100644
                ),
              };
        normalized.push({
-@@ -2116,6 +2130,7 @@ const composeManagedIngress = (
+@@ -2123,6 +2147,7 @@ const composeManagedIngress = (
        // A path/successCodes override on a network target group opts its
        // health check into HTTP; otherwise NLB targets get TCP checks.
        const wantsHttpCheck = health?.path !== undefined || health?.successCodes !== undefined;
@@ -334,7 +490,7 @@ index 117de3d3..c398f96c 100644
        targetGroups.set(
          spec.key,
          yield* TargetGroup(spec.logicalId, {
-@@ -2123,11 +2138,14 @@ const composeManagedIngress = (
+@@ -2130,11 +2155,14 @@ const composeManagedIngress = (
            port: spec.port as number,
            protocol: spec.protocol,
            targetType: usesAwsvpc(props) ? "ip" : "instance",
@@ -350,7 +506,7 @@ index 117de3d3..c398f96c 100644
            healthCheckProtocol: isNetworkTg && wantsHttpCheck ? "HTTP" : undefined,
            // Fast-converge defaults: targets go healthy in ~20s instead of
            // the AWS default ~150s, and drain in 30s instead of 300s.
-@@ -2135,8 +2153,11 @@ const composeManagedIngress = (
+@@ -2142,8 +2170,11 @@ const composeManagedIngress = (
            healthCheckTimeout: health?.timeout,
            healthyThresholdCount: health?.healthyThreshold ?? 2,
            unhealthyThresholdCount: health?.unhealthyThreshold ?? 2,
@@ -364,7 +520,24 @@ index 117de3d3..c398f96c 100644
            attributes: { "deregistration_delay.timeout_seconds": "30" },
            tags: props.tags,
          }),
-@@ -2267,6 +2288,7 @@ const composeManagedIngress = (
+@@ -2193,6 +2224,7 @@ const composeManagedIngress = (
+         securityGroups: (props.securityGroups ?? [
+           managedSg!.groupId,
+         ]) as unknown as SecurityGroupId[],
++        attributes: config.attributes,
+         tags: props.tags,
+       });
+       for (const spec of ownedListenSpecs.values()) {
+@@ -2241,6 +2273,8 @@ const composeManagedIngress = (
+               | "TLS",
+             certificateArn:
+               spec.protocol === "https" || spec.protocol === "tls" ? certificateArn : undefined,
++            sslPolicy:
++              spec.protocol === "https" || spec.protocol === "tls" ? config.sslPolicy : undefined,
+             defaultActions,
+           }),
+         );
+@@ -2274,6 +2308,7 @@ const composeManagedIngress = (
      // ── listener rules ──────────────────────────────────────────────────
      const chain = yield* Namespace.CurrentChain;
      const namespacePrefix = [...chain].reverse().join("/");
@@ -372,7 +545,7 @@ index 117de3d3..c398f96c 100644
      for (const r of normalized) {
        if (defaultsTaken.has(r)) {
          continue;
-@@ -2282,13 +2304,14 @@ const composeManagedIngress = (
+@@ -2289,13 +2324,14 @@ const composeManagedIngress = (
            ? r.listen
            : config.listener!;
        const priority = r.rule.priority ?? deriveRulePriority(`${namespacePrefix}/${ruleId}`);
@@ -388,7 +561,7 @@ index 117de3d3..c398f96c 100644
      }
  
      // ── primary listener (attrs + URL derivation) ───────────────────────
-@@ -2323,6 +2346,7 @@ const composeManagedIngress = (
+@@ -2330,6 +2366,7 @@ const composeManagedIngress = (
        listenerProtocol: primary.protocol as string,
        securityGroupId: managedSg?.groupId as unknown as string | undefined,
        domain: domain?.name,
@@ -397,10 +570,10 @@ index 117de3d3..c398f96c 100644
          targetGroupArn: targetGroups.get(spec.key)!.targetGroupArn as unknown as string,
          containerPort: spec.forwardPort,
 diff --git a/src/IAM/Policy.ts b/src/IAM/Policy.ts
-index 908a1221..367ccf45 100644
+index c86310e..570ed2d 100644
 --- a/src/IAM/Policy.ts
 +++ b/src/IAM/Policy.ts
-@@ -551,6 +551,32 @@ export const PolicyProvider = () =>
+@@ -558,6 +558,32 @@ export const PolicyProvider = () =>
                  .pipe(Effect.catchTag("NoSuchEntityException", () => Effect.void));
              }
            }
