@@ -28,7 +28,7 @@ import {
 } from "@maple/infra/secret-slot-keys"
 import { INGEST_APPEND_TOKEN } from "@maple/domain/tinybird/ingest-token"
 import { createIngestCollector } from "./alchemy/collector.ts"
-import { ec2UserData, GATEWAY_UID, HOST_IDENTITY_HOST_DIR, WAL_HOST_DIR } from "./alchemy/ec2-user-data.ts"
+import { ec2UserData, HOST_IDENTITY_HOST_DIR, WAL_HOST_DIR } from "./alchemy/ec2-user-data.ts"
 import { ingestSecrets, ingestSlotKeyMasters, ingestWarehouseAdminToken } from "./alchemy/secrets.ts"
 import { blockedIngestKeysEnv, blockIngestKeysAtEdge } from "./alchemy/edge-block.ts"
 import { gatewayTuningEnv } from "./alchemy/gateway-env.ts"
@@ -439,9 +439,21 @@ export const createMapleIngest = ({ stage, region, hostname, profile, dbLogin }:
 			container: {
 				// The shutdown drain (`INGEST_SHUTDOWN_DRAIN_SECS`, default 90) must fit inside this.
 				stopTimeout: 120,
-				user: `${GATEWAY_UID}:${GATEWAY_UID}`,
+				// Existing EC2 hosts carry root-owned `shard-*` lane directories under `/mnt/wal` from
+				// earlier root tasks. Start as uid 0 with only the minimal handover capabilities so
+				// `docker/entrypoint.sh` can chown `/var/lib/maple-ingest/wal` to uid 10001 and `exec`
+				// `setpriv` into 10001:10001 with all capabilities cleared (`--inh-caps=-all
+				// --bounding-set=-all --no-new-privs`). Once every host has cycled through
+				// `ec2-user-data.ts` (which chowns `/mnt/wal`), drop `user` and `capabilities.add` so
+				// ECS uses the image's `USER 10001:10001` default directly.
+				user: "0:0",
 				readonlyRootFilesystem: true,
-				linuxParameters: { capabilities: { drop: ["ALL"] } },
+				linuxParameters: {
+					capabilities: {
+						drop: ["ALL"],
+						add: ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID", "SETPCAP"],
+					},
+				},
 				dockerSecurityOptions: ["no-new-privileges:true"],
 				mountPoints: [
 					{ sourceVolume: "wal", containerPath: WAL_CONTAINER_DIR },

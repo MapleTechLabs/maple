@@ -178,8 +178,8 @@ describe("ingest gateway role", () => {
 			   AND c.relkind = 'r'
 			   AND a.attnum > 0
 			   AND NOT a.attisdropped
-			   AND NOT has_table_privilege($1, format('public.%I', c.relname), 'UPDATE')
-			   AND has_column_privilege($1, format('public.%I', c.relname), a.attname, 'UPDATE')
+			   AND NOT has_table_privilege($1, c.oid, 'UPDATE')
+			   AND has_column_privilege($1, c.oid, a.attnum, 'UPDATE')
 			 ORDER BY 1`,
 			[INGEST_GATEWAY_ROLE],
 		)
