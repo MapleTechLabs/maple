@@ -174,7 +174,7 @@ fn push_usage(attributes: &mut Vec<KeyValue>, event: &JsonObject) {
         push_int(
             attributes,
             "gen_ai.usage.input_tokens",
-            input + cached + cache_creation,
+            input.saturating_add(cached).saturating_add(cache_creation),
         );
     }
     if cached > 0 {
@@ -396,5 +396,19 @@ mod tests {
             .is_empty());
         assert!(spans(r#"[{"eventType":"something_new","generationId":"gen_1"}]"#).is_empty());
         assert!(spans(r#"[{"eventType":"request","gatewayTimestamp":1}]"#).is_empty());
+    }
+
+    #[test]
+    fn input_token_addition_saturates_instead_of_overflowing() {
+        let payload = format!(
+            r#"[{{"eventType":"request","generationId":"gen_max","gatewayTimestamp":1794307651806,"inputTokens":{},"cachedInputTokens":100,"cacheCreationInputTokens":50}}]"#,
+            i64::MAX
+        );
+        let built = spans(&payload);
+        assert_eq!(built.len(), 1);
+        assert_eq!(
+            values(&built[0])["gen_ai.usage.input_tokens"],
+            any_value::Value::IntValue(i64::MAX)
+        );
     }
 }

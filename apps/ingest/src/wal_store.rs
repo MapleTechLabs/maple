@@ -284,6 +284,14 @@ impl WalSegmentStore {
         cfg: &WalStoreConfig,
         credentials: Arc<CredentialsProvider>,
     ) -> Self {
+        let trimmed = cfg.prefix.trim_end_matches('/');
+        let prefix = if trimmed.is_empty() && cfg.prefix.starts_with('/') {
+            // Preserve the legacy `/v1/...` namespace for `INGEST_WAL_S3_PREFIX=/`
+            // so pre-upgrade objects remain discoverable.
+            "/".to_owned()
+        } else {
+            trimmed.to_owned()
+        };
         Self {
             s3: S3Client::new(
                 client,
@@ -293,7 +301,7 @@ impl WalSegmentStore {
                 credentials,
                 cfg.timeout,
             ),
-            prefix: cfg.prefix.trim_end_matches('/').to_owned(),
+            prefix,
             owner: uuid::Uuid::new_v4().to_string(),
             orphan_after: cfg.orphan_after,
             ship_grace: cfg.ship_grace,
@@ -340,27 +348,34 @@ impl WalSegmentStore {
         self.flushing.load(Ordering::Acquire)
     }
 
+    fn prefixed(&self, suffix: &str) -> String {
+        if self.prefix.is_empty() {
+            format!("{KEY_SCHEME}/{suffix}")
+        } else if self.prefix == "/" {
+            format!("/{KEY_SCHEME}/{suffix}")
+        } else {
+            format!("{}/{KEY_SCHEME}/{suffix}", self.prefix)
+        }
+    }
+
     fn segment_key(&self, owner: &str, lane_key: &str, seq: u64) -> String {
-        format!(
-            "{}/{KEY_SCHEME}/segments/{owner}/{lane_key}/{seq:012}.seg",
-            self.prefix
-        )
+        self.prefixed(&format!("segments/{owner}/{lane_key}/{seq:012}.seg"))
     }
 
     fn owner_key(&self, owner: &str) -> String {
-        format!("{}/{KEY_SCHEME}/owners/{owner}", self.prefix)
+        self.prefixed(&format!("owners/{owner}"))
     }
 
     fn claim_key(&self, owner: &str) -> String {
-        format!("{}/{KEY_SCHEME}/claims/{owner}", self.prefix)
+        self.prefixed(&format!("claims/{owner}"))
     }
 
     fn retired_key(&self, owner: &str) -> String {
-        format!("{}/{KEY_SCHEME}/retired/{owner}", self.prefix)
+        self.prefixed(&format!("retired/{owner}"))
     }
 
     fn listing(&self, kind: &str) -> String {
-        format!("{}/{KEY_SCHEME}/{kind}/", self.prefix)
+        self.prefixed(&format!("{kind}/"))
     }
 
     /// Ship one sealed segment. Overwrites unconditionally: the only writer for
@@ -375,6 +390,17 @@ impl WalSegmentStore {
         seq: u64,
         bytes: Vec<u8>,
     ) -> Result<(), PutSegmentError> {
+        if self.is_retired() {
+            let tracked = self
+                .uploaded_segments()
+                .get(lane_key)
+                .is_some_and(|lane| lane.contains_key(&seq));
+            return Err(if tracked {
+                PutSegmentError::Claimed
+            } else {
+                PutSegmentError::Fenced
+            });
+        }
         match self.upload_fence() {
             SegmentFence::Live => {}
             SegmentFence::Hold => return Err(PutSegmentError::Fenced),
@@ -410,8 +436,12 @@ impl WalSegmentStore {
     }
 
     /// Whether `put_segment` would send a request right now. Held until a
-    /// heartbeat confirms, since only then is every later one `If-Match`.
+    /// heartbeat confirms, since only then is every later one `If-Match`, and
+    /// held once retired so an unuploaded segment is not reported as ceded.
     pub fn upload_fence(&self) -> SegmentFence {
+        if self.is_retired() {
+            return SegmentFence::Hold;
+        }
         match self.fence(Instant::now()) {
             SegmentFence::Live if !self.heartbeat_confirmed.load(Ordering::Acquire) => {
                 SegmentFence::Hold
@@ -421,10 +451,10 @@ impl WalSegmentStore {
     }
 
     /// Drop a segment whose frames have exported. Missing is success — the
-    /// upload may simply never have happened. Once claimed the object is the
-    /// claimer's to recover and delete, so it is left alone.
+    /// upload may simply never have happened. Once claimed or retired the
+    /// object belongs to a successor to recover and delete, so it is left alone.
     pub async fn delete_segment(&self, lane_key: &str, seq: u64) -> Result<(), S3Error> {
-        if self.is_claimed() {
+        if self.is_claimed() || self.is_retired() {
             return Ok(());
         }
         if let Some(lane) = self.uploaded_segments().get_mut(lane_key) {
@@ -440,14 +470,31 @@ impl WalSegmentStore {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
+    /// Whether `seq` on `lane_key` has a confirmed upload in the bucket.
+    pub fn is_confirmed_uploaded(&self, lane_key: &str, seq: u64) -> bool {
+        self.uploaded_segments()
+            .get(lane_key)
+            .and_then(|lane| lane.get(&seq).copied())
+            == Some(true)
+    }
+
     /// Another task claimed this owner; it never heartbeats or ships again.
     pub fn is_claimed(&self) -> bool {
         self.claimed.load(Ordering::Acquire)
     }
 
+    /// Shutdown retired this owner; it never heartbeats, ships, or deletes again.
+    pub fn is_retired(&self) -> bool {
+        self.retired.load(Ordering::Acquire)
+    }
+
     /// Whether the frames of `seq` on `lane_key` may be exported by this owner now.
     pub fn segment_fence(&self, lane_key: &str, seq: u64) -> SegmentFence {
-        let fence = self.fence(Instant::now());
+        let fence = if self.is_retired() {
+            SegmentFence::Claimed
+        } else {
+            self.fence(Instant::now())
+        };
         if fence == SegmentFence::Live {
             return fence;
         }
@@ -499,7 +546,7 @@ impl WalSegmentStore {
         let mut etag = self.heartbeat_lock.lock().await;
         // A second pass only after adopting an ETag our own unanswered write left.
         for _ in 0..2 {
-            if self.retired.load(Ordering::Acquire) || self.is_claimed() {
+            if self.is_retired() || self.is_claimed() {
                 return Ok(false);
             }
             let started = Instant::now();
@@ -867,7 +914,7 @@ impl WalSegmentStore {
     /// Keys sort by `(lane, sequence)` and sequences are zero-padded, so the
     /// listing order is the order the frames were written.
     pub async fn list_segments(&self, owner: &str) -> Result<Vec<OrphanedSegment>, S3Error> {
-        let prefix = format!("{}/{KEY_SCHEME}/segments/{owner}/", self.prefix);
+        let prefix = self.prefixed(&format!("segments/{owner}/"));
         let mut objects = self.s3.list(&prefix, MAX_LIST_PAGES).await?;
         objects.sort_by(|a, b| a.key.cmp(&b.key));
         Ok(objects
@@ -1125,5 +1172,171 @@ mod tests {
             etag: None,
         };
         assert!(is_older_than(&unparsed, Utc::now(), DEFAULT_ORPHAN_AFTER));
+    }
+
+    fn test_store(endpoint: &str, prefix: &str) -> WalSegmentStore {
+        WalSegmentStore::new(
+            reqwest::Client::new(),
+            &WalStoreConfig {
+                endpoint: endpoint.to_owned(),
+                bucket: "bucket".to_owned(),
+                region: "us-east-1".to_owned(),
+                prefix: prefix.to_owned(),
+                timeout: Duration::from_secs(5),
+                orphan_after: DEFAULT_ORPHAN_AFTER,
+                heartbeat_interval: DEFAULT_HEARTBEAT_INTERVAL,
+                ship_grace: DEFAULT_SHIP_GRACE,
+            },
+            Arc::new(CredentialsProvider::from_static(
+                "AKID".to_owned(),
+                "SECRET".to_owned(),
+            )),
+        )
+    }
+
+    async fn spawn_mock_s3(
+        fail_segment_puts: Arc<AtomicBool>,
+    ) -> (String, Arc<std::sync::Mutex<Vec<String>>>) {
+        use axum::extract::{Path as AxumPath, State};
+        use axum::http::{HeaderMap, Method, StatusCode};
+        use axum::routing::get;
+        use axum::Router;
+
+        #[derive(Clone)]
+        struct MockState {
+            requests: Arc<std::sync::Mutex<Vec<String>>>,
+            fail_segment_puts: Arc<AtomicBool>,
+        }
+
+        async fn handle(
+            AxumPath(key): AxumPath<String>,
+            State(state): State<MockState>,
+            method: Method,
+        ) -> (StatusCode, HeaderMap, Vec<u8>) {
+            state
+                .requests
+                .lock()
+                .unwrap()
+                .push(format!("{method} {key}"));
+            let mut headers = HeaderMap::new();
+            if method == Method::PUT {
+                if state.fail_segment_puts.load(Ordering::SeqCst) && key.contains("/segments/") {
+                    return (StatusCode::INTERNAL_SERVER_ERROR, headers, Vec::new());
+                }
+                headers.insert("etag", "\"etag-1\"".parse().unwrap());
+                return (StatusCode::OK, headers, Vec::new());
+            }
+            if method == Method::DELETE {
+                return (StatusCode::NO_CONTENT, headers, Vec::new());
+            }
+            (StatusCode::OK, headers, Vec::new())
+        }
+
+        let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = Router::new()
+            .route("/bucket/{*key}", get(handle).put(handle).delete(handle))
+            .with_state(MockState {
+                requests: Arc::clone(&requests),
+                fail_segment_puts,
+            });
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        (format!("http://{addr}"), requests)
+    }
+
+    #[test]
+    fn prefix_trims_trailing_slashes_without_changing_leading_slash_namespace() {
+        let store = test_store("http://127.0.0.1:1", "wal/");
+        assert_eq!(store.owner_key("owner-1"), "wal/v1/owners/owner-1");
+        assert_eq!(
+            store.segment_key("owner-1", "shard-000-tinybird", 7),
+            "wal/v1/segments/owner-1/shard-000-tinybird/000000000007.seg"
+        );
+        assert_eq!(store.listing("owners"), "wal/v1/owners/");
+
+        // Preserve any existing leading slash so upgrades still discover prior backups.
+        let leading = test_store("http://127.0.0.1:1", "/wal/");
+        assert_eq!(leading.owner_key("owner-1"), "/wal/v1/owners/owner-1");
+
+        // Preserve legacy `/v1/...` namespace for `INGEST_WAL_S3_PREFIX=/` while
+        // keeping an empty prefix free of leading slashes.
+        let root_store = test_store("http://127.0.0.1:1", "/");
+        assert_eq!(root_store.owner_key("owner-1"), "/v1/owners/owner-1");
+        assert_eq!(root_store.listing("owners"), "/v1/owners/");
+
+        let empty_store = test_store("http://127.0.0.1:1", "");
+        assert_eq!(empty_store.owner_key("owner-1"), "v1/owners/owner-1");
+        assert_eq!(empty_store.listing("owners"), "v1/owners/");
+    }
+
+    #[tokio::test]
+    async fn is_confirmed_uploaded_tracks_successful_failed_and_deleted_segments() {
+        let fail_puts = Arc::new(AtomicBool::new(false));
+        let (endpoint, _requests) = spawn_mock_s3(Arc::clone(&fail_puts)).await;
+        let store = test_store(&endpoint, "wal");
+        assert!(store.heartbeat().await.unwrap());
+
+        let lane = "shard-000-tinybird";
+        assert!(!store.is_confirmed_uploaded(lane, 1));
+
+        store.put_segment(lane, 1, b"ok".to_vec()).await.unwrap();
+        assert!(store.is_confirmed_uploaded(lane, 1));
+
+        fail_puts.store(true, Ordering::SeqCst);
+        assert!(store.put_segment(lane, 2, b"fail".to_vec()).await.is_err());
+        assert!(!store.is_confirmed_uploaded(lane, 2));
+
+        store.delete_segment(lane, 1).await.unwrap();
+        assert!(!store.is_confirmed_uploaded(lane, 1));
+    }
+
+    #[tokio::test]
+    async fn retire_fences_puts_deletes_and_segment_fences() {
+        let fail_puts = Arc::new(AtomicBool::new(false));
+        let (endpoint, requests) = spawn_mock_s3(fail_puts).await;
+        let store = test_store(&endpoint, "wal");
+        assert!(store.heartbeat().await.unwrap());
+
+        let lane = "shard-000-tinybird";
+        store.put_segment(lane, 1, b"data".to_vec()).await.unwrap();
+        assert_eq!(store.upload_fence(), SegmentFence::Live);
+        assert_eq!(store.segment_fence(lane, 1), SegmentFence::Live);
+
+        store.retire().await.unwrap();
+        assert!(store.is_retired());
+        assert_eq!(store.upload_fence(), SegmentFence::Hold);
+        assert_eq!(store.segment_fence(lane, 1), SegmentFence::Claimed);
+        assert_eq!(
+            store.segment_fence(lane, 2),
+            SegmentFence::Live,
+            "an unuploaded segment is not ceded"
+        );
+
+        let before = requests.lock().unwrap().len();
+        assert!(
+            matches!(
+                store.put_segment(lane, 2, b"late".to_vec()).await,
+                Err(PutSegmentError::Fenced)
+            ),
+            "retired store must report Fenced (not Claimed) for an unuploaded segment"
+        );
+        assert!(
+            matches!(
+                store.put_segment(lane, 1, b"late".to_vec()).await,
+                Err(PutSegmentError::Claimed)
+            ),
+            "retired store reports Claimed for a segment already tracked in the bucket"
+        );
+        store.delete_segment(lane, 1).await.unwrap();
+        let after = requests.lock().unwrap().len();
+        assert_eq!(
+            before, after,
+            "neither put_segment nor delete_segment may issue S3 requests after retire"
+        );
     }
 }

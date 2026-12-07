@@ -39,7 +39,7 @@ import {
 	resolvePlanetscaleDatabase,
 	resolveWorkerName,
 } from "@maple/infra/cloudflare"
-import { DB_ACCESS_ROLES } from "@maple/db/roles"
+import { DB_ACCESS_ROLES, INGEST_GATEWAY_ROLE, ingestRoleMembershipSql } from "@maple/db/roles"
 import { IngestRoleMembership, mapleDbProviders } from "@maple/infra/ingest-role-membership"
 import { deployedDomains, type MapleProfile, resolveMapleProfile } from "@maple/infra/profile"
 import * as Acm from "@maple/infra/acm"
@@ -70,7 +70,7 @@ import LocalUi from "./apps/local-ui/src/worker.ts"
 import Web from "./apps/web/src/worker.ts"
 import { WEB_SERVICE_NAME } from "./apps/web/src/platform/service-identity.ts"
 import { WEB_SOURCE_MAPS_DIR } from "./apps/web/source-maps-dir.ts"
-import { Array as Arr } from "effect"
+import { Array as Arr, String as Str } from "effect"
 
 // Infisical defines CLOUDFLARE_DEFAULT_ACCOUNT_ID; alchemy reads CLOUDFLARE_ACCOUNT_ID.
 if (!process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_DEFAULT_ACCOUNT_ID) {
@@ -158,9 +158,10 @@ const declarePreviewDb = ({ stage, region }: MapleDeployment, profile: MapleProf
 	})
 
 /**
- * The gateway's login with no built-in role, granted `maple_ingest` (its tables only) before the
- * fleet uses it: the task env carries the id the grant echoes. `MAPLE_INGEST_DB_SCOPED_ROLE=1`
- * switches to it; turning the switch off brings back the all-tables login (docs/infra.md).
+ * The gateway's login with no built-in role, granted `maple_ingest` (its tables and health columns
+ * only) before the fleet uses it: the task env carries the id the grant echoes. Default on prd;
+ * set `MAPLE_INGEST_DB_SCOPED_ROLE=0` (or `false`) only as an emergency rollback to the all-tables
+ * login (docs/infra.md).
  */
 const scopedIngestLogin = (database: string, schema: Planetscale.PostgresBranch) =>
 	Effect.gen(function* () {
@@ -195,14 +196,18 @@ const declarePrdDb = ({ stage, region }: MapleDeployment, profile: MapleProfile)
 		}).pipe(RemovalPolicy.retain())
 		// Runtime logins read and write rows but own nothing; migrations run as the branch owner.
 		// Changing roles is a create-first replace (the ingest role's id is in the task env).
-		const ingest =
-			(yield* optionalPlain("MAPLE_INGEST_DB_SCOPED_ROLE")).MAPLE_INGEST_DB_SCOPED_ROLE === "1"
-				? yield* scopedIngestLogin(database, schema)
-				: yield* Planetscale.PostgresRole("ingest-gateway", {
-						database,
-						branch: schema,
-						inheritedRoles: [...DB_ACCESS_ROLES.readWrite],
-					}).pipe(Effect.map((role) => ({ id: role.id, url: role.connectionUrlPooled })))
+		// Defaults to the scoped `maple_ingest` role on prd unless explicitly opted out.
+		const scopedRoleOpt = (yield* optionalPlain("MAPLE_INGEST_DB_SCOPED_ROLE"))
+			.MAPLE_INGEST_DB_SCOPED_ROLE
+		const normalizedScopedRoleOpt = Str.toLowerCase(Str.trim(scopedRoleOpt ?? ""))
+		const useScopedIngestRole = !Arr.contains(["0", "false", "no", "off"], normalizedScopedRoleOpt)
+		const ingest = useScopedIngestRole
+			? yield* scopedIngestLogin(database, schema)
+			: yield* Planetscale.PostgresRole("ingest-gateway", {
+					database,
+					branch: schema,
+					inheritedRoles: [...DB_ACCESS_ROLES.readWrite],
+				}).pipe(Effect.map((role) => ({ id: role.id, url: role.connectionUrlPooled })))
 		// Id must not be `"electric"` (the ECS service's id): alchemy keys state by id alone.
 		// Stays on `postgres`: PlanetScale grants REPLICATION only alongside it.
 		const electricRole = profile.deploys.electric
@@ -327,7 +332,12 @@ const providers =
 		// Its credential lookup runs when the layer is built, and `bun dev` never yields the branch.
 		// The ingest login's membership grant reuses the hosted database's credentials.
 		Layer.provideMerge(
-			isDevServer ? Layer.empty : mapleDbProviders.pipe(Layer.provideMerge(Planetscale.providers())),
+			isDevServer
+				? Layer.empty
+				: mapleDbProviders({
+						groupRole: INGEST_GATEWAY_ROLE,
+						grantSql: ingestRoleMembershipSql,
+					}).pipe(Layer.provideMerge(Planetscale.providers())),
 		),
 		// Previews only; prd and dev deploys carry no NEON_API_KEY.
 		Layer.provideMerge(!isDevServer && process.env.NEON_API_KEY ? Neon.providers() : Layer.empty),

@@ -5503,7 +5503,7 @@ async fn decode_vercel_audit_drain(
         } else {
             body
         };
-        let estimate = decode_budget::json_cost(&payload, heap_budget)
+        let estimate = decode_budget::ndjson_cost(&payload, heap_budget)
             .map_err(|decode_budget::OverBudget| over_decode_budget(heap_budget))?;
         if !reservation.try_add(estimate) {
             return Err(decode_busy());
@@ -7607,6 +7607,13 @@ async fn profile_redaction_rules(
         };
         ApiError::tagged(StatusCode::SERVICE_UNAVAILABLE, &INGEST_RULES_UNAVAILABLE, message)
     })?;
+    if rules.compiled.has_blocked_signals() {
+        return Err(ApiError::tagged(
+            StatusCode::SERVICE_UNAVAILABLE,
+            &INGEST_RULES_UNAVAILABLE,
+            "One or more redact ingest rules are invalid and cannot be applied; fix or remove them",
+        ));
+    }
     Ok(rules.compiled.redacts().then_some(rules))
 }
 
@@ -10071,19 +10078,22 @@ async fn store_delivery(
     let build_org_id = org_id.to_owned();
     let build_source_id = key.source_public_id().map(str::to_owned);
     // Metered as CloudWatch sent it, not as the larger expansion Maple stores.
-    let (received_bytes, mut decoded, mut decode_memory) = tokio::task::spawn_blocking(move || {
+    let (received_bytes, build_result) = tokio::task::spawn_blocking(move || {
         let received_bytes: usize = requests.iter().map(Message::encoded_len).sum();
-        let decoded = DecodedPayload::Metrics(aws_metric_stream::build_metrics_request(
+        let built = aws_metric_stream::build_metrics_request(
             &requests,
             &aws_metric_stream::Connection {
                 id: &build_connection_id,
                 org_id: &build_org_id,
                 source_id: build_source_id.as_deref(),
             },
-        ));
+        );
         drop(requests);
-        decode_memory.shrink_to(decoded_heap);
-        (received_bytes, decoded, decode_memory)
+        let build_result = built.map(|built| {
+            decode_memory.shrink_to(decoded_heap);
+            (DecodedPayload::Metrics(built), decode_memory)
+        });
+        (received_bytes, build_result)
     })
     .await
     .map_err(|join_error| {
@@ -10095,6 +10105,9 @@ async fn store_delivery(
     })?;
     Span::current().record("maple.ingest.decoded_bytes", received_bytes);
 
+    let Ok((mut decoded, mut decode_memory)) = build_result else {
+        return Err(refuse_oversized_delivery(state, connection_id, org_id).await);
+    };
     let item_count = decoded.item_count();
     let mut retained = Retained::default();
     if item_count > 0 {
@@ -10739,7 +10752,7 @@ async fn decode_otlp_body(
             Ingress::Otlp(_) => otlp_decode_cost(signal, payload_format, &payload, heap_budget),
             Ingress::VercelLogDrain
             | Ingress::VercelAiGatewayDrain
-            | Ingress::VercelEventDrain(_) => decode_budget::json_cost(&payload, heap_budget)
+            | Ingress::VercelEventDrain(_) => decode_budget::ndjson_cost(&payload, heap_budget)
                 .map_err(|decode_budget::OverBudget| over_decode_budget(heap_budget)),
             Ingress::PrometheusRemoteWrite => {
                 prometheus_remote_write::decode_cost(&payload, heap_budget)
@@ -11679,6 +11692,13 @@ async fn apply_ingest_rules(
         ApiError::tagged(StatusCode::SERVICE_UNAVAILABLE, &INGEST_RULES_UNAVAILABLE, message)
     })?;
     let signal = decoded.signal();
+    if rules.compiled.is_signal_blocked(signal.ingest_signal()) {
+        return Err(ApiError::tagged(
+            StatusCode::SERVICE_UNAVAILABLE,
+            &INGEST_RULES_UNAVAILABLE,
+            "One or more redact ingest rules for this signal are invalid and cannot be applied; fix or remove them",
+        ));
+    }
     if !rules.compiled.covers(signal.ingest_signal()) {
         return Ok(None);
     }

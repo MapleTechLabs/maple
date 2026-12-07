@@ -625,7 +625,7 @@
     },
     "packages/alchemy-maple": {
       "name": "@maple-dev/alchemy",
-      "version": "0.8.4",
+      "version": "0.9.0",
       "dependencies": {
         "@maple-dev/effect-sdk": "workspace:*",
       },
@@ -936,7 +936,6 @@
         "@maple-dev/alchemy": "workspace:*",
         "@maple-dev/effect-sdk": "workspace:*",
         "@maple/alchemy-portless": "workspace:*",
-        "@maple/db": "workspace:*",
         "@maple/domain": "workspace:*",
         "alchemy": "catalog:alchemy",
         "effect": "catalog:effect",

@@ -6,33 +6,42 @@ import { arrayField, recordField, stringField, stringRecordField, strings } from
 
 const ROOT = path.resolve(import.meta.dir, "../..")
 
-// Vitest seconds/file at two workers, measured on CI run 35725366619. Unknown suites
-// get the default, fitted to the slowest cold small-suite lanes of 2026-10.
-// Backend was 1.6 then, 2.0 on run 42756486011; by run 43639788554 its six shards took
-// 146-257s for ~65 files each against the 240s lane budget, about 2.6s/file. Run 45301225632
-// had nine shards of 50 files and one at 250s (PGlite alert suites), so 2.9 made it ten.
-// Run 45629853384 had one of the ten at 241s (ErrorsService 91s and the alert scheduler
-// 56s on one shard) and failed main with every test passing, so 3.5 makes it twelve.
-// AI was 1.1; its two shards ran 245-250s on runs 45368410048 and 45369187703 (63% of it
-// module imports), so 1.5 makes it three.
-// Web ran at the default 0.6 until the Effect UI migration: on run 46994913009 its four
-// shards of ~210 files took up to 242s (about 1.14s/file), so 0.9 makes it six.
-// API was 2.3; on run 47724380551 shard 2 of 2 (45 files) took 241s against the 240s
-// budget with every test passing, so 3.1 makes it three.
+// Vitest seconds/file on the 4-vCPU / 16 GiB ubuntu-latest runners, tuned against the
+// 140s target (240s hard lane budget). Earlier measurements ran `--maxWorkers=2` (2-CPU
+// container baseline); public ubuntu-latest provides 4 vCPUs, so PGlite-heavy suites
+// (`@maple/backend`, `@maple/api`) run 3 forked workers (~6 GiB peak RSS) and pure-Node /
+// light-DB suites (`@maple/web`, `@maple/ai`, small lanes) run 4 workers.
+//
+// Measured on PR #3311 run 47823321059:
+// - Backend at 9 shards / 3 workers: 8/9 shards took 99-180s, but shard 2 hit 266s because
+//   Vitest's alphabetical sharding put ErrorsService.test.ts (147s) and six AlertsService
+//   files (224s) into the same slice. 10 shards at 4 workers splits that cluster and uses all
+//   4 vCPUs (~7 GiB peak RSS across 4 forks on the 16 GiB runner).
+// - Web at 4 shards / 4 workers: 135-150s cold (down from 6 shards at 129-188s).
+// - AI at 2 shards / 4 workers: 132s cold (down from 3 shards at 172-203s).
+// - API at 2 shards / 3 workers: 141s and 222s cold; raising to 4 workers (matching backend)
+//   gives shard 2 comfortable headroom under the 240s budget.
+// - Small lanes at 4 workers: 3 lanes took 10s, 54s, 5s warm (155s cold); tighter defaults
+//   pack them into 2 lanes.
 const SECONDS_PER_FILE = new Map([
-	["@maple/web", 0.9],
-	["@maple/api", 3.1],
-	["@maple/backend", 3.5],
-	["@maple/ai", 1.5],
-	["@maple/query-engine", 0.45],
-	["@maple/ui", 0.45],
-	["@maple/domain", 0.4],
+	["@maple/web", 0.6],
+	["@maple/api", 2.4],
+	["@maple/backend", 2.7],
+	["@maple/ai", 1.1],
+	["@maple/views", 0.2],
+	["@maple/query-engine", 0.16],
+	["@maple/ui", 0.18],
+	["@maple/domain", 0.16],
+	["@maple/cli", 0.08],
 ])
-const DEFAULT_SECONDS_PER_FILE = 0.6
-// Each lane pays ~30s of setup plus a runner slot, so fewer, fuller lanes win.
+const DEFAULT_SECONDS_PER_FILE = 0.2
+// Every suite runs 4 workers across the 4-vCPU / 16 GiB ubuntu-latest runner (verified green on
+// all 10 backend PGlite shards with <50% memory usage).
+const MAX_WORKERS = 4
+// Each lane pays ~30s of setup plus a runner slot (org concurrency cap is 20), so fewer, fuller lanes win.
 export const TARGET_SECONDS = 140
 // Per Vitest invocation: Vite startup and Turbo overhead, paid once per suite.
-const STARTUP_SECONDS = 4
+const STARTUP_SECONDS = 1
 export const MAX_LANES = 256
 
 // Changes no test reads. Tests that read files outside their workspace declare
@@ -190,14 +199,41 @@ export const turboRootInputs = async (): Promise<Array<readonly [string, string]
 	})
 }
 
+const TARGET_WORKSPACES = {
+	cli: ["@maple/cli", "@maple/local-ui"],
+	workers: ["@maple/api", "@maple/ai"],
+} as const
+
+/**
+ * Whether non-Vitest CI jobs (`local-checkpoint-native`, `workers-e2e`) are reachable
+ * from the affected workspace set. `undefined` (root/base change) marks every target affected.
+ */
+export const affectedTargets = (
+	affected: ReadonlySet<string> | undefined,
+): Record<keyof typeof TARGET_WORKSPACES, boolean> => ({
+	cli: affected === undefined || TARGET_WORKSPACES.cli.some((name) => affected.has(name)),
+	workers: affected === undefined || TARGET_WORKSPACES.workers.some((name) => affected.has(name)),
+})
+
 const pack = (
-	suites: ReadonlyArray<readonly [string, number, boolean]>,
+	suites: ReadonlyArray<readonly [name: string, weight: number, vitest: boolean, browserWorkspace: string]>,
 	args: ReadonlyArray<string>,
 ): Array<Lane> => {
 	const groups: Array<Lane> = []
-	const sorted = [...suites].sort((a, b) => (b[1] !== a[1] ? b[1] - a[1] : a[0] < b[0] ? -1 : 1))
-	for (const [name, weight, vitest] of sorted) {
-		let group = groups.find((g) => g["estimated-seconds"] + weight <= TARGET_SECONDS)
+	// Pack browser suites first so they share lanes and avoid restoring Chromium on extra runners.
+	const sorted = [...suites].sort((a, b) => {
+		const aBrowser = a[3] !== "" ? 1 : 0
+		const bBrowser = b[3] !== "" ? 1 : 0
+		if (aBrowser !== bBrowser) return bBrowser - aBrowser
+		return b[1] !== a[1] ? b[1] - a[1] : a[0] < b[0] ? -1 : 1
+	})
+	for (const [name, weight, vitest, browserWorkspace] of sorted) {
+		const fits = (g: Lane) => g["estimated-seconds"] + weight <= TARGET_SECONDS
+		// Prefer a lane with matching browser needs so Chromium stays concentrated on as few runners as possible.
+		let group =
+			(browserWorkspace !== ""
+				? groups.find((g) => g["browser-workspace"] !== "" && fits(g))
+				: groups.find((g) => g["browser-workspace"] === "" && fits(g))) ?? groups.find(fits)
 		if (group === undefined) {
 			group = {
 				name: `small-${groups.length + 1}`,
@@ -211,6 +247,8 @@ const pack = (
 		}
 		group.filters.push(name)
 		if (!vitest) group["bun-filters"].push(name)
+		if (browserWorkspace !== "" && group["browser-workspace"] === "")
+			group["browser-workspace"] = browserWorkspace
 		group["estimated-seconds"] += weight
 	}
 	return groups
@@ -218,36 +256,33 @@ const pack = (
 
 export const plan = (suites: ReadonlyArray<Suite>): { include: Array<Lane> } => {
 	const lanes: Array<Lane> = []
-	const small: Array<readonly [string, number, boolean]> = []
+	const small: Array<readonly [string, number, boolean, string]> = []
 	for (const suite of [...suites].sort((a, b) => (a.name < b.name ? -1 : 1))) {
 		const weight =
 			Math.max(1, suite.files) * (SECONDS_PER_FILE.get(suite.name) ?? DEFAULT_SECONDS_PER_FILE)
 		// Bun suites pack with the small Vitest suites but run without Vitest flags.
 		if (!suite.vitest) {
-			small.push([suite.name, weight + STARTUP_SECONDS, false])
+			small.push([suite.name, weight + STARTUP_SECONDS, false, suite.browserWorkspace])
 			continue
 		}
 		const shards = Math.ceil(weight / (TARGET_SECONDS - STARTUP_SECONDS))
 		if (shards === 1) {
-			small.push([suite.name, weight + STARTUP_SECONDS, true])
+			small.push([suite.name, weight + STARTUP_SECONDS, true, suite.browserWorkspace])
 			continue
 		}
 		for (let index = 1; index <= shards; index++) {
 			lanes.push({
 				name: `${suite.name}-${index}-of-${shards}`,
 				filters: [suite.name],
-				args: [`--shard=${index}/${shards}`, "--maxWorkers=2"],
+				args: [`--shard=${index}/${shards}`, `--maxWorkers=${MAX_WORKERS}`],
 				"bun-filters": [],
 				"estimated-seconds": weight / shards + STARTUP_SECONDS,
-				"browser-workspace": "",
+				"browser-workspace": suite.browserWorkspace,
 			})
 		}
 	}
 	// First-fit decreasing; a lane never runs two test runners at once (Turbo concurrency=1).
-	lanes.push(...pack(small, ["--maxWorkers=2"]))
-	const browser = new Map(suites.map((s) => [s.name, s.browserWorkspace]))
-	for (const lane of lanes)
-		lane["browser-workspace"] = lane.filters.map((n) => browser.get(n) ?? "").find(Boolean) ?? ""
+	lanes.push(...pack(small, [`--maxWorkers=${MAX_WORKERS}`]))
 	if (lanes.length > MAX_LANES)
 		throw new Error(`Test matrix exceeds GitHub's ${MAX_LANES}-job limit; revise the runner budget`)
 	return { include: lanes }
@@ -262,10 +297,12 @@ if (import.meta.main) {
 		? affectedWorkspaces(workspaces, strings(changedFiles(raw)), await turboRootInputs())
 		: undefined
 	const suites = suitesOf(workspaces, files).filter((s) => affected === undefined || affected.has(s.name))
+	const withTargets = process.argv.includes("--with-targets")
+	const matrix = plan(suites)
 	console.error(
 		affected === undefined
 			? "Planning every suite"
 			: `Affected suites: ${suites.map((s) => s.name).join(", ") || "none"}`,
 	)
-	console.log(JSON.stringify(plan(suites)))
+	console.log(JSON.stringify(withTargets ? { ...matrix, targets: affectedTargets(affected) } : matrix))
 }
