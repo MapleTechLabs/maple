@@ -276,8 +276,7 @@ export class QueryEngineService extends Context.Service<QueryEngineService, Quer
 					)
 					const queryKind = request.query.kind
 					const timeRangePolicy =
-						canonical === undefined &&
-						(queryKind === "breakdown" || queryKind === "sparklines" || queryKind === "stats")
+						canonical === undefined && (queryKind === "breakdown" || queryKind === "sparklines")
 							? timeRangeCache(
 									{ startTime: request.startTime, endTime: request.endTime },
 									startMs,

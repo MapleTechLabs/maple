@@ -47,7 +47,7 @@ import {
 } from "effect"
 import { LOGS_BODY_SEARCH_SETTINGS } from "../profiles"
 import type { QueryProfileName, SqlQueryOptions, WarehouseQuerySettings } from "../profiles"
-import { CACHE_SET_KEYS, canonicalJSON, normalizeCacheSetArrays } from "../canonical-json"
+import { canonicalJSON, normalizeCacheSetArrays } from "../canonical-json"
 import { parseProjectedAttributes } from "../row-text"
 import { memoizeAlertBuckets } from "./alert-evaluation-scope"
 import {
@@ -329,7 +329,6 @@ export function buildCacheKey(
 
 const DIRECT_CACHE_SNAP_KEYS = new Set(["startTime", "endTime"])
 
-const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 const encodeJsonOption = Schema.encodeOption(Schema.fromJsonString(Schema.Unknown))
 /** `JSON.stringify`: an absent payload keys as `undefined`, as it always has. */
 const stringifyJson = (value: unknown): string | undefined => Option.getOrUndefined(encodeJsonOption(value))
@@ -344,21 +343,7 @@ function normalizeDirectCacheValue(value: unknown, snapWindowSeconds: number, pa
 	}
 
 	if (Arr.isArray(value)) {
-		const normalized = Arr.map(value, (item) => normalizeDirectCacheValue(item, snapWindowSeconds))
-		if (
-			parentKey &&
-			CACHE_SET_KEYS.has(parentKey) &&
-			Arr.every(normalized, (item) => ["string", "number", "boolean"].includes(typeof item))
-		) {
-			return [...new Map(Arr.map(normalized, (item) => [encodeJson(item), item])).values()].sort(
-				(a, b) => {
-					const left = encodeJson(a)
-					const right = encodeJson(b)
-					return left < right ? -1 : left > right ? 1 : 0
-				},
-			)
-		}
-		return normalized
+		return Arr.map(value, (item) => normalizeDirectCacheValue(item, snapWindowSeconds))
 	}
 
 	if (typeof value === "object") {
@@ -388,7 +373,7 @@ export function buildDirectRouteCacheKey(
 	policyInput: DirectRouteCachePolicyInput = CACHE_SNAP_S,
 ): string {
 	const policy = resolveDirectRouteCachePolicy(policyInput)
-	return `direct:v${policy.version}:${orgId}:${dataScopeKey}:${routeName}:${stringifyJson(normalizeDirectCacheValue(payload, policy.snapWindowSeconds))}`
+	return `direct:v${policy.version}:${orgId}:${dataScopeKey}:${routeName}:${stringifyJson(normalizeDirectCacheValue(normalizeCacheSetArrays(payload), policy.snapWindowSeconds))}`
 }
 
 const buildBucketTimeline = (startMs: number, endMs: number, bucketSeconds: number): string[] => {

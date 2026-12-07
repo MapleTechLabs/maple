@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { buildCacheKey, snapToWindow } from "@maple/query-engine/runtime"
+import { buildCacheKey, buildDirectRouteCacheKey, snapToWindow } from "@maple/query-engine/runtime"
 
 describe("snapToWindow", () => {
 	it("snaps within a single minute when window is 15s", () => {
@@ -155,5 +155,21 @@ describe("buildCacheKey", () => {
 		} as never
 		expect(buildCacheKey("org_1", "all", r1)).not.toBe(buildCacheKey("org_1", "all", r2))
 		expect(buildCacheKey("org_1", "all", r1, 300)).toBe(buildCacheKey("org_1", "all", r2, 300))
+	})
+
+	it("preserves set-array multiplicity in buildDirectRouteCacheKey when matchModes uses contains", () => {
+		const single = buildDirectRouteCacheKey("org_1", "all", "logs", {
+			startTime: "2026-04-27 12:00:00",
+			endTime: "2026-04-27 13:00:00",
+			serviceNames: ["prod"],
+			matchModes: { serviceName: "contains" },
+		})
+		const duplicate = buildDirectRouteCacheKey("org_1", "all", "logs", {
+			startTime: "2026-04-27 12:00:00",
+			endTime: "2026-04-27 13:00:00",
+			serviceNames: ["prod", "prod"],
+			matchModes: { serviceName: "contains" },
+		})
+		expect(single).not.toBe(duplicate)
 	})
 })
