@@ -64,5 +64,27 @@ describe("canonicalJSON", () => {
 		const singleIn = canonicalJSON(normalizeCacheSetArrays({ environments: ["prod"] }))
 		const dupIn = canonicalJSON(normalizeCacheSetArrays({ environments: ["prod", "prod"] }))
 		expect(singleIn).toBe(dupIn)
+
+		const singleEnvContains = canonicalJSON(
+			normalizeCacheSetArrays({
+				environments: ["prod"],
+				deploymentEnvMatchMode: "contains",
+			}),
+		)
+		const dupEnvContains = canonicalJSON(
+			normalizeCacheSetArrays({
+				environments: ["prod", "prod"],
+				deploymentEnvMatchMode: "contains",
+			}),
+		)
+		expect(singleEnvContains).not.toBe(dupEnvContains)
+
+		const singleAttrContains = canonicalJSON(
+			normalizeCacheSetArrays({ key: "http.route", mode: "contains", values: ["api"] }),
+		)
+		const dupAttrContains = canonicalJSON(
+			normalizeCacheSetArrays({ key: "http.route", mode: "contains", values: ["api", "api"] }),
+		)
+		expect(singleAttrContains).not.toBe(dupAttrContains)
 	})
 })

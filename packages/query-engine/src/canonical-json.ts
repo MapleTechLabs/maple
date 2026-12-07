@@ -14,7 +14,7 @@
  * safe for the driver-free root barrel.
  */
 
-import { Option, Schema, Array as Arr, Record as Rec } from "effect"
+import { Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 
 const encodeJsonOption = Schema.encodeOption(Schema.fromJsonString(Schema.Unknown))
 
@@ -69,12 +69,25 @@ const isCachePrimitive = (value: unknown): value is string | number | boolean =>
 	typeof value === "string" || typeof value === "number" || typeof value === "boolean"
 
 const hasContainsMatchMode = (value: unknown): boolean => {
-	if (value === null || value === undefined || typeof value !== "object" || !("matchModes" in value)) {
+	if (value === null || value === undefined || typeof value !== "object" || Arr.isArray(value)) {
 		return false
 	}
-	const mm = value.matchModes
-	if (mm === null || mm === undefined || typeof mm !== "object" || Arr.isArray(mm)) return false
-	return Arr.some(Rec.values(mm), (mode) => mode === "contains")
+	for (const [key, entry] of Rec.toEntries(value)) {
+		if (entry === "contains" && (key === "mode" || Str.includes("match")(Str.toLowerCase(key)))) {
+			return true
+		}
+		if (
+			key === "matchModes" &&
+			entry !== null &&
+			entry !== undefined &&
+			typeof entry === "object" &&
+			!Arr.isArray(entry) &&
+			Arr.some(Rec.values(entry), (mode) => mode === "contains")
+		) {
+			return true
+		}
+	}
+	return false
 }
 
 /**
