@@ -1,4 +1,4 @@
-import { parseClickHouseDateTime, type WarehouseTime } from "../../lib/time"
+﻿import { parseClickHouseDateTime, type WarehouseTime } from "./time"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
 
 // Local timestamps over a locale and zone read once in Flags, so the views never read the

@@ -5,7 +5,7 @@ import { UiSchema } from "effect/ui"
 import { Schema } from "effect"
 import { LocalEnv, Theme } from "../env"
 import { RootRequest } from "../native/requests"
-import { TimeFormat } from "../page/kit/local-time"
+import { TimeFormat } from "../lib/local-time"
 import { Location } from "../route"
 import { ProbeOutcome, ServerState } from "../server/state"
 

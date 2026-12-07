@@ -9,8 +9,8 @@ import {
 } from "@maple/views/data/signal-presence"
 import { Option, Record as Rec, Schema } from "effect"
 import { LocalEnv } from "../env"
-import { rangeOf as contextRangeOf, type PageContext } from "../page/contract"
-import { TimeFormat } from "../page/kit/local-time"
+import { rangeOf as contextRangeOf, type PageContext } from "../lib/page-contract"
+import { TimeFormat } from "../lib/local-time"
 import { Location } from "../route"
 
 const PresenceStateSchema = Schema.Union([
