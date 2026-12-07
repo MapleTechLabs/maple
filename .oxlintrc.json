@@ -164,7 +164,7 @@
 		},
 		// Base UI moves DOM focus to hovered menu items when `isHighlighted` is unset, so `focus:` marks them.
 		{
-			"files": ["packages/views/src/ui/dropdown-menu.styles.ts"],
+			"files": ["packages/views/src/kit/dropdown-menu.styles.ts"],
 			"rules": { "maple/focus-visible": "off" }
 		},
 		// The kit itself, the lab that showcases it, and tests render raw elements.
