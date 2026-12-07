@@ -537,6 +537,7 @@ fn text_of(value: &AnyValue) -> Option<std::borrow::Cow<'_, str>> {
             Some(Cow::Borrowed(if *flag { "true" } else { "false" }))
         }
         any_value::Value::DoubleValue(double) => Some(Cow::Owned(format_double(*double))),
+        any_value::Value::BytesValue(bytes) => super::printable_utf8(bytes).map(Cow::Borrowed),
         _ => None,
     }
 }
@@ -1142,18 +1143,21 @@ fn run_timestamp(value: &AnyValue, format: TimestampFormat) -> Outcome {
 }
 
 fn charge_text(value: &AnyValue, budget: &mut ScanBudget) {
-    if let Some(any_value::Value::StringValue(text)) = value.value.as_ref() {
-        budget.charge(text.len());
+    match value.value.as_ref() {
+        Some(any_value::Value::StringValue(text)) => budget.charge(text.len()),
+        Some(any_value::Value::BytesValue(bytes)) => budget.charge(bytes.len()),
+        _ => {}
     }
 }
 
-/// Sets an attribute, replacing the first entry with the key; protected keys and the redaction
-/// note (`maple.redacted.keys`, the gateway's own) are never written.
+/// Sets an attribute using last-wins semantics (matching `source_value`): replaces the last
+/// entry with the key so subsequent parse steps observe the newly written value. Protected
+/// keys and the redaction note (`maple.redacted.keys`, the gateway's own) are never written.
 fn set_attribute(attributes: &mut Vec<KeyValue>, key: String, value: AnyValue) -> bool {
     if is_protected_key(&key) || key == REDACTED_KEYS {
         return false;
     }
-    if let Some(kv) = attributes.iter_mut().find(|kv| kv.key == key) {
+    if let Some(kv) = attributes.iter_mut().rev().find(|kv| kv.key == key) {
         kv.value = Some(value);
     } else {
         attributes.push(KeyValue {
@@ -1171,6 +1175,7 @@ fn source_value<'a>(record: &'a LogRecord, step: &CompiledStep) -> Option<&'a An
         ParseSource::Attribute => record
             .attributes
             .iter()
+            .rev()
             .find(|kv| kv.key == step.key)
             .and_then(|kv| kv.value.as_ref()),
     };
@@ -1322,5 +1327,44 @@ mod tests {
             "only the failure is written: {:?}",
             record.attributes
         );
+    }
+
+    #[test]
+    fn set_attribute_updates_last_duplicate_so_subsequent_steps_read_it() {
+        let steps = compile_steps(vec![
+            ParseStepSpec::Json {
+                source: ParseSource::Body,
+                key: None,
+                prefix: None,
+            },
+            ParseStepSpec::Severity {
+                source: ParseSource::Attribute,
+                key: Some("level".to_owned()),
+            },
+        ])
+        .expect("compiles");
+        let mut record = LogRecord {
+            body: Some(any(any_value::Value::StringValue(
+                r#"{"level":"info"}"#.to_owned(),
+            ))),
+            attributes: vec![
+                KeyValue {
+                    key: "level".to_owned(),
+                    value: Some(any(any_value::Value::StringValue("error".to_owned()))),
+                    ..Default::default()
+                },
+                KeyValue {
+                    key: "level".to_owned(),
+                    value: Some(any(any_value::Value::StringValue("warn".to_owned()))),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        let mut budget = ScanBudget::new(1024 * 1024, Duration::from_secs(1));
+        let failure = run_steps(&steps, &mut record, &mut budget, &mut Vec::new());
+        assert_eq!(failure, None);
+        assert_eq!(record.severity_text, "INFO");
+        assert_eq!(record.severity_number, 9);
     }
 }

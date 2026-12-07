@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use dashmap::DashMap;
 use maple_ingest::ingest_rules::{
-    CompiledRules, IngestRuleSpec, RegexBudgetExceeded, RuleCounters, RuleStats, ORG_REGEX_BYTES,
+    CompiledRules, IngestRuleSpec, IngestSignal, RuleCounters, RuleStats, ORG_REGEX_BYTES,
     REQUEST_SCAN_BYTES, REQUEST_SCAN_TIME,
 };
 use maple_ingest::metrics;
@@ -75,8 +75,8 @@ pub(crate) enum RulesUnavailable {
     RegexBudget,
 }
 
-/// A load's outcome; an over-budget org is cached too, so it is not recompiled per request.
-type Loaded = Result<Arc<OrgRules>, RegexBudgetExceeded>;
+/// A load's outcome; refusals are cached too, so a broken org is not recompiled per request.
+type Loaded = Result<Arc<OrgRules>, RulesUnavailable>;
 
 /// Each org's compiled rules: cached for a TTL, concurrent misses share one fetch,
 /// and a failing store serves the last good load (or refuses when there is none).
@@ -133,7 +133,7 @@ impl IngestRuleResolver {
             return Ok(Arc::clone(&self.disabled));
         }
         if let Some(loaded) = self.cache.get(org_id).await {
-            return usable(loaded);
+            return loaded;
         }
         if self.recent_failures.contains_key(org_id) {
             return self.fallback(org_id).await;
@@ -163,7 +163,7 @@ impl IngestRuleResolver {
             })
             .await;
         match loaded {
-            Ok(loaded) => usable(loaded),
+            Ok(loaded) => loaded,
             Err(error) => {
                 metrics::ingest_rules_fetch_failed(org_id);
                 warn!(org_id, error = %error, "Ingest rule lookup failed");
@@ -177,7 +177,7 @@ impl IngestRuleResolver {
         self.last_known
             .get(org_id)
             .await
-            .map_or(Err(RulesUnavailable::Store), usable)
+            .unwrap_or(Err(RulesUnavailable::Store))
     }
 
     /// Ends the cached entry and any failure backoff early, so the next request reloads.
@@ -188,36 +188,96 @@ impl IngestRuleResolver {
     }
 }
 
-fn usable(loaded: Loaded) -> Result<Arc<OrgRules>, RulesUnavailable> {
-    loaded.map_err(|_| RulesUnavailable::RegexBudget)
+#[derive(serde::Deserialize)]
+struct RawActionTag {
+    #[serde(rename = "_tag")]
+    tag: Option<String>,
 }
 
-/// Parses and compiles stored rules; one that fails is skipped, logged and counted. Regexes
-/// past the org's budget refuse every rule: applying only some could store what a rule redacts.
-fn compile_rows(org_id: &str, rows: IngestRuleRows) -> Result<CompiledRules, RegexBudgetExceeded> {
+#[derive(serde::Deserialize)]
+struct RawActionEnvelope {
+    action: Option<RawActionTag>,
+}
+
+#[derive(serde::Deserialize)]
+struct RawSignalsEnvelope {
+    signals: Option<Vec<IngestSignal>>,
+}
+
+/// Parses and compiles stored rules.
+///
+/// Rules past `ORG_REGEX_BYTES` fail closed for the org. Non-redact rules (including unknown
+/// action tags after a rollback) that fail to parse or compile are logged, counted, and skipped.
+/// A `redact` rule that fails to parse or compile, or a corrupt non-JSON row, marks only its
+/// covered signals (or all signals when unreadable) as fail-closed so unredacted telemetry is
+/// never stored without taking down unrelated signals.
+fn compile_rows(org_id: &str, rows: IngestRuleRows) -> Result<CompiledRules, RulesUnavailable> {
     let mut unparsable = 0u64;
-    let specs = rows
-        .rules
-        .into_iter()
-        .filter_map(|(id, json)| match serde_json::from_str::<IngestRuleSpec>(&json) {
-            Ok(spec) => Some((id, spec)),
+    let mut blocked_signal_sets: Vec<Vec<IngestSignal>> = Vec::new();
+    let mut specs = Vec::with_capacity(rows.rules.len());
+    for (id, json) in rows.rules {
+        match serde_json::from_str::<IngestRuleSpec>(&json) {
+            Ok(spec) => specs.push((id, spec)),
             Err(error) => {
-                warn!(org_id, rule_id = %id, error = %error, "Ingest rule spec does not parse; skipped");
                 unparsable += 1;
-                None
+                match serde_json::from_str::<RawActionEnvelope>(&json) {
+                    Ok(envelope)
+                        if envelope
+                            .action
+                            .as_ref()
+                            .and_then(|action| action.tag.as_deref())
+                            .is_some_and(|tag| tag != "redact") =>
+                    {
+                        warn!(
+                            org_id,
+                            rule_id = %id,
+                            error = %error,
+                            "Non-redact ingest rule spec does not parse; skipped"
+                        );
+                    }
+                    Ok(_) => {
+                        let signals = serde_json::from_str::<RawSignalsEnvelope>(&json)
+                            .ok()
+                            .and_then(|envelope| envelope.signals)
+                            .unwrap_or_default();
+                        warn!(
+                            org_id,
+                            rule_id = %id,
+                            error = %error,
+                            "Redact ingest rule spec does not parse; blocking its signals"
+                        );
+                        blocked_signal_sets.push(signals);
+                    }
+                    Err(_) => {
+                        warn!(
+                            org_id,
+                            rule_id = %id,
+                            error = %error,
+                            "Corrupt ingest rule JSON; blocking org signals"
+                        );
+                        blocked_signal_sets.push(Vec::new());
+                    }
+                }
             }
-        })
-        .collect();
-    let (compiled, invalid) = CompiledRules::compile(specs, rows.hash_salt).inspect_err(|exceeded| {
-        warn!(
-            org_id,
-            bytes = exceeded.bytes,
-            limit = ORG_REGEX_BYTES,
-            "Ingest rule regexes exceed the org's compiled-size budget; refusing its payloads"
-        );
-    })?;
+        }
+    }
+    let (mut compiled, invalid) = match CompiledRules::compile(specs, rows.hash_salt) {
+        Ok(result) => result,
+        Err(exceeded) => {
+            warn!(
+                org_id,
+                bytes = exceeded.bytes,
+                limit = ORG_REGEX_BYTES,
+                "Ingest rule regexes exceed the org's compiled-size budget; refusing its payloads"
+            );
+            return Err(RulesUnavailable::RegexBudget);
+        }
+    };
+    for signals in blocked_signal_sets {
+        compiled.block_signals(&signals);
+    }
     for rule in &invalid {
-        warn!(org_id, rule_id = %rule.id, reason = %rule.reason, "Ingest rule does not compile; skipped");
+        warn!(org_id, rule_id = %rule.id, reason = %rule.reason, "Ingest rule does not compile");
     }
     let skipped = unparsable.saturating_add(u64::try_from(invalid.len()).unwrap_or(u64::MAX));
     if skipped > 0 {
@@ -391,5 +451,135 @@ mod tests {
         assert_eq!(sink.failed_flushes.load(Ordering::Relaxed), 1);
         assert_eq!(sink.settle_failed(Vec::new()), None);
         assert_eq!(sink.failed_flushes.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn compile_rows_blocks_only_affected_signals_on_invalid_redact_and_skips_unknown_actions() {
+        let valid_redact = serde_json::json!({
+            "signals": ["logs"],
+            "conditions": [],
+            "action": {"_tag": "redact", "keys": [], "detectors": ["email"], "patterns": [], "scopes": ["attributes"], "method": "mask"}
+        })
+        .to_string();
+
+        // Corrupt non-JSON blocks all signals (cannot tell whether it was a redact rule).
+        let corrupt = IngestRuleRows {
+            rules: vec![
+                ("rule_ok".to_owned(), valid_redact.clone()),
+                ("rule_corrupt".to_owned(), "{not valid json".to_owned()),
+            ],
+            hash_salt: "salt".to_owned(),
+        };
+        let compiled_corrupt = compile_rows("org_corrupt", corrupt).expect("loads with blocks");
+        assert!(compiled_corrupt.is_signal_blocked(IngestSignal::Logs));
+        assert!(compiled_corrupt.is_signal_blocked(IngestSignal::Traces));
+        assert!(compiled_corrupt.is_signal_blocked(IngestSignal::Metrics));
+
+        // Unknown future non-redact action `_tag` (e.g. after rollback) is skipped safely.
+        let unknown_tag = serde_json::json!({
+            "signals": ["logs"],
+            "conditions": [],
+            "action": {"_tag": "future_action", "foo": 1}
+        })
+        .to_string();
+        let compiled_unknown = compile_rows(
+            "org_rollback",
+            IngestRuleRows {
+                rules: vec![
+                    ("rule_ok".to_owned(), valid_redact.clone()),
+                    ("rule_future".to_owned(), unknown_tag),
+                ],
+                hash_salt: "salt".to_owned(),
+            },
+        )
+        .expect("unknown non-redact action skips");
+        assert!(!compiled_unknown.has_blocked_signals());
+        assert_eq!(compiled_unknown.rule_ids(), ["rule_ok".to_owned()]);
+
+        // Unparsable redact rule blocks ONLY its declared signal(s).
+        let bad_redact_json = serde_json::json!({
+            "signals": ["logs"],
+            "conditions": [],
+            "action": {"_tag": "redact", "method": "unknown_method"}
+        })
+        .to_string();
+        let compiled_bad_redact_json = compile_rows(
+            "org_bad_redact_json",
+            IngestRuleRows {
+                rules: vec![("rule_bad_json".to_owned(), bad_redact_json)],
+                hash_salt: "salt".to_owned(),
+            },
+        )
+        .expect("loads with signal block");
+        assert!(compiled_bad_redact_json.is_signal_blocked(IngestSignal::Logs));
+        assert!(!compiled_bad_redact_json.is_signal_blocked(IngestSignal::Traces));
+
+        // An uncompilable logs-only redact rule blocks logs, leaving traces/metrics unaffected.
+        let bad_redact = serde_json::json!({
+            "signals": ["logs"],
+            "conditions": [],
+            "action": {"_tag": "redact", "keys": [], "detectors": [], "patterns": ["(unclosed"], "scopes": ["attributes"], "method": "mask"}
+        })
+        .to_string();
+        let compiled_bad_redact = compile_rows(
+            "org_bad_redact",
+            IngestRuleRows {
+                rules: vec![
+                    ("rule_ok".to_owned(), valid_redact.clone()),
+                    ("rule_bad_redact".to_owned(), bad_redact),
+                ],
+                hash_salt: "salt".to_owned(),
+            },
+        )
+        .expect("loads with signal block");
+        assert!(compiled_bad_redact.is_signal_blocked(IngestSignal::Logs));
+        assert!(!compiled_bad_redact.is_signal_blocked(IngestSignal::Traces));
+        assert!(!compiled_bad_redact.is_signal_blocked(IngestSignal::Metrics));
+
+        // A non-redact drop rule with an invalid signal is still recognized as
+        // non-redact and skipped without blocking any signal.
+        let bad_drop_signal = serde_json::json!({
+            "signals": ["logs", "bogus"],
+            "conditions": [],
+            "action": {"_tag": "drop", "keepPercent": 0}
+        })
+        .to_string();
+        let compiled_bad_drop_signal = compile_rows(
+            "org_bad_drop_signal",
+            IngestRuleRows {
+                rules: vec![
+                    ("rule_ok".to_owned(), valid_redact.clone()),
+                    ("rule_bad_drop_signal".to_owned(), bad_drop_signal),
+                ],
+                hash_salt: "salt".to_owned(),
+            },
+        )
+        .expect("bad drop signal is skipped");
+        assert!(!compiled_bad_drop_signal.has_blocked_signals());
+        assert_eq!(
+            compiled_bad_drop_signal.rule_ids(),
+            ["rule_ok".to_owned()]
+        );
+
+        // An uncompilable non-redact drop rule is skipped without blocking any signal.
+        let bad_drop = serde_json::json!({
+            "signals": ["logs"],
+            "conditions": [{"field": "body", "op": "regex", "value": "[unclosed"}],
+            "action": {"_tag": "drop", "keepPercent": 0}
+        })
+        .to_string();
+        let compiled = compile_rows(
+            "org_bad_drop",
+            IngestRuleRows {
+                rules: vec![
+                    ("rule_ok".to_owned(), valid_redact),
+                    ("rule_bad_drop".to_owned(), bad_drop),
+                ],
+                hash_salt: "salt".to_owned(),
+            },
+        )
+        .expect("bad drop rule is skipped");
+        assert!(!compiled.has_blocked_signals());
+        assert_eq!(compiled.rule_ids(), ["rule_ok".to_owned()]);
     }
 }

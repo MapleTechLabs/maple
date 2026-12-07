@@ -49,8 +49,9 @@ Values are compared as strings. An attribute value becomes a string as follows:
 - A bool is `true` or `false`.
 - A double is written the way Rust's `{}` prints it: shortest round-trip digits, never exponent form
   (`1.5`, `2`, `1000000000000000000000`, `0.0000001`, `-0`).
-- Bytes, arrays and kvlists never match a value comparison, including `neq` and `not_in`. They
-  only satisfy `exists`.
+- Bytes carrying valid printable UTF-8 (no Unicode control characters other than `\t`, `\n`, `\r`)
+  are compared as that UTF-8 text. Non-printable or invalid-UTF-8 bytes, arrays and kvlists never
+  match a value comparison, including `neq` and `not_in`; they only satisfy `exists`.
 
 | op                      | Meaning                                                                 |
 | ----------------------- | ----------------------------------------------------------------------- |
@@ -289,8 +290,11 @@ source fails the step.
 - If a reload fails, the gateway keeps applying the last rules it loaded for that org (kept up to
   24 hours) and retries the lookup after 1 second. If it never loaded any, the request is refused
   with a retryable 503 (`Retry-After: 5`; gRPC `UNAVAILABLE`) rather than stored unredacted.
-  Every failed lookup counts in `ingest_rules_fetch_failed_total`. A stored rule that does not
-  parse or compile is skipped and counted in `ingest_rules_invalid_total`.
+  Every failed lookup counts in `ingest_rules_fetch_failed_total`. A stored non-redact rule that
+  does not parse or compile (including an unknown action tag after a rollback) is skipped and
+  counted in `ingest_rules_invalid_total`. A `redact` rule that does not parse or compile refuses
+  only the signals it covers with 503 (rather than storing unredacted telemetry); corrupt non-JSON
+  rows refuse all signals until fixed.
 - Only the share of the payload the rules leave is metered, on every path (OTLP HTTP and gRPC,
   Cloudflare, GCP, AWS), and items are recounted after the rules. The metered bytes are the
   request's original size times the share of its encoded bytes the rules kept, so a converted
