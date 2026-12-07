@@ -45,6 +45,9 @@ type Name =
 	| "incidents"
 	| "states"
 	| "destinations"
+	| "rulesSnapshot"
+	| "incidentsSnapshot"
+	| "destinationsSnapshot"
 	| "grants"
 	| "deliveries"
 	| "routingDeliveries"
@@ -63,6 +66,9 @@ const NAMES: ReadonlyArray<Name> = [
 	"incidents",
 	"states",
 	"destinations",
+	"rulesSnapshot",
+	"incidentsSnapshot",
+	"destinationsSnapshot",
 	"grants",
 	"deliveries",
 	"routingDeliveries",
@@ -95,12 +101,20 @@ const seedOf = (s: Seeded, options: Given) => {
 			: options.isSyncFailed === true
 				? { _tag: "Unavailable" as const }
 				: undefined
+	const defaultSnapshotFailure =
+		options.isSyncFailed === true ? ({ failed: "Live sync is unavailable." } as const) : undefined
+	const rulesSnapshot = options.rulesSnapshot ?? defaultSnapshotFailure
+	const incidentsSnapshot = options.incidentsSnapshot ?? defaultSnapshotFailure
+	const destinationsSnapshot = options.destinationsSnapshot ?? defaultSnapshotFailure
 	const schedules = valueOf(options.schedules)
 	const values = {
 		rules: live(options.rules),
 		incidents: live(options.incidents),
 		states: options.states,
 		destinations: options.destinations,
+		rulesSnapshot: valueOf(rulesSnapshot),
+		incidentsSnapshot: valueOf(incidentsSnapshot),
+		destinationsSnapshot: valueOf(destinationsSnapshot),
 		grants: options.isSelfHosted === true ? undefined : options.grants,
 		deliveries: valueOf(options.deliveries),
 		routingDeliveries: valueOf(options.routingDeliveries),
@@ -122,6 +136,9 @@ const seedOf = (s: Seeded, options: Given) => {
 		incidents: undefined,
 		states: undefined,
 		destinations: undefined,
+		rulesSnapshot,
+		incidentsSnapshot,
+		destinationsSnapshot,
 		grants: undefined,
 		members: undefined,
 		deliveries: options.deliveries,
@@ -136,12 +153,15 @@ const seedOf = (s: Seeded, options: Given) => {
 		flows: options.flows,
 	} satisfies Record<Name, Answer<unknown>>
 	const failedOf = (name: Name): Answer<unknown> => failed[name]
+	const model = { ...hubSeed(options), ...options.model }
 	const enabled = (name: string) =>
-		Arr.some(s.queryInfo, (info) => info.name === name && info.args !== undefined)
+		name === "rulesSnapshot" || name === "incidentsSnapshot" || name === "destinationsSnapshot"
+			? model.isSnapshotRequested
+			: Arr.some(s.queryInfo, (info) => info.name === name && info.args !== undefined)
 	const given = Rec.filter(values, (value, name) => value !== undefined && enabled(name))
 	const rest = Arr.filter(NAMES, (name) => enabled(name) && !(name in given))
 	return {
-		model: { ...hubSeed(options), ...options.model },
+		model,
 		given,
 		failures: Arr.filterMap(rest, (name) => {
 			const failure = failureOf(failedOf(name))

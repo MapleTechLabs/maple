@@ -9,6 +9,7 @@ import { appRequestsLayer, Navigate, ReconnectOrgCollections, ShowToast } from "
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import { Outbox } from "../../../outbox"
 import { AlertDestinationRows, RetrieveSlo } from "../../../queries/alerts"
+import { AlertDestinationsSnapshot, AlertIncidentsSnapshot } from "../../../queries/alerts-snapshot"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { AlertIncidentRows } from "../../../queries/overview"
 import { ReadSessionGrants } from "../../../queries/session-grants"
@@ -46,6 +47,12 @@ const fixtureData = (answers: SloAnswers) =>
 					? Stream.make({ _tag: "Unavailable" as const })
 					: Stream.make({ _tag: "Rows" as const, rows: answers.incidents }),
 		),
+		AlertIncidentsSnapshot.toLayer(() =>
+			answers.incidents === "failed"
+				? Effect.fail(toLoadFailure(new Error("Live sync is unavailable.")))
+				: Effect.never,
+		),
+		AlertDestinationsSnapshot.toLayer(() => Effect.never),
 		ReadSessionGrants.toLayer(() =>
 			answers.grants === undefined ? Effect.never : Effect.succeed(answers.grants),
 		),
@@ -88,12 +95,15 @@ export const sloFixtureProps = (orgId: string, answers: SloAnswers) => ({
 
 /** The Model the answers' edits leave, the clock read at `NOW`. */
 export const sloSeed = (answers: SloAnswers, nowMs = NOW): SloModel =>
-	Arr.reduce(answers.edits ?? [], { ...ENTRY_MODEL, nowMs }, (model, edit) =>
-		edit === "toggle"
-			? { ...model, isTogglingAlerting: true }
-			: edit === "delete"
-				? { ...model, isDeleteOpen: true }
-				: { ...model, isDeleting: true },
+	Arr.reduce(
+		answers.edits ?? [],
+		{ ...ENTRY_MODEL, nowMs, isSnapshotRequested: answers.incidents === "failed" },
+		(model, edit) =>
+			edit === "toggle"
+				? { ...model, isTogglingAlerting: true }
+				: edit === "delete"
+					? { ...model, isDeleteOpen: true }
+					: { ...model, isDeleting: true },
 	)
 
 /** The page entered over `seed`, its clock already read. */

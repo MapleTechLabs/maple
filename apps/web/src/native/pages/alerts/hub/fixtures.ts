@@ -13,6 +13,11 @@ import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import { Outbox } from "../../../outbox"
 import { destinationFixtureLayer } from "../../../kit/destination-dialog/fixtures"
 import { AlertDestinationRows, SupportedTimeZones } from "../../../queries/alerts"
+import {
+	AlertDestinationsSnapshot,
+	AlertIncidentsSnapshot,
+	AlertRulesSnapshot,
+} from "../../../queries/alerts-snapshot"
 import { SaveMaintenanceWindow } from "../maintenance-dialog/messages"
 import { ListMonitors } from "../../../queries/alerts-core"
 import {
@@ -72,6 +77,24 @@ export const hubFixtureData = (answers: HubAnswers) =>
 		),
 		AlertDestinationRows.toLayer(() =>
 			answers.destinations === undefined ? Stream.never : Stream.make(answers.destinations),
+		),
+		AlertRulesSnapshot.toLayer(() =>
+			read(
+				answers.rulesSnapshot ??
+					(answers.isSyncFailed === true ? { failed: "Live sync is unavailable." } : undefined),
+			),
+		),
+		AlertIncidentsSnapshot.toLayer(() =>
+			read(
+				answers.incidentsSnapshot ??
+					(answers.isSyncFailed === true ? { failed: "Live sync is unavailable." } : undefined),
+			),
+		),
+		AlertDestinationsSnapshot.toLayer(() =>
+			read(
+				answers.destinationsSnapshot ??
+					(answers.isSyncFailed === true ? { failed: "Live sync is unavailable." } : undefined),
+			),
 		),
 		ReadSessionGrants.toLayer(() =>
 			answers.grants === undefined ? Effect.never : Effect.succeed(answers.grants),
@@ -202,6 +225,11 @@ const openedOf = (answers: HubAnswers): Partial<HubModel> => {
 export const hubSeed = (answers: HubAnswers, nowMs = NOW): HubModel => ({
 	...ENTRY_MODEL,
 	nowMs,
+	isSnapshotRequested:
+		answers.isSyncFailed === true ||
+		answers.rulesSnapshot !== undefined ||
+		answers.incidentsSnapshot !== undefined ||
+		answers.destinationsSnapshot !== undefined,
 	rulesQuery: answers.rulesQuery ?? "",
 	uptimeQuery: answers.uptimeQuery ?? "",
 	uptimeStatus: answers.uptimeStatus ?? "all",

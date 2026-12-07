@@ -1,5 +1,12 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Option, Array as Arr } from "effect"
+import {
+	encodePublicId,
+	PublicIdPrefixes,
+	V2AlertDestination,
+	V2AlertIncident,
+	V2AlertRule,
+} from "@maple/domain/http/v2"
+import { Option, Array as Arr, Schema } from "effect"
 
 import {
 	type AlertDestinationRow,
@@ -13,6 +20,10 @@ import {
 	rowsToAlertDestinationDocuments,
 	rowsToAlertIncidentDocuments,
 	rowsToAlertRuleDocuments,
+	v2AlertDestinationToRow,
+	v2AlertIncidentToRow,
+	v2AlertRuleToRow,
+	v2AlertRuleToStateRow,
 } from "./alerts"
 import { onUndecodableRow, type UndecodableRow } from "./live-row"
 
@@ -391,5 +402,210 @@ describe("rowToAlertDestinationDocument", () => {
 			Arr.map(docs, (doc) => doc.id),
 			[DEST_ID],
 		)
+	})
+})
+
+describe("v2 alert HTTP fallback row adapters", () => {
+	it("round-trips a V2AlertRule through v2AlertRuleToRow and synthetic state row", () => {
+		const v2Rule = Schema.decodeSync(V2AlertRule)({
+			id: encodePublicId(PublicIdPrefixes.alertRule, RULE_ID),
+			object: "alert_rule",
+			name: "Checkout error rate",
+			notes: "Page checkout on-call",
+			notification_template: null,
+			enabled: true,
+			severity: "critical",
+			thresholds: [
+				{
+					severity: "warning",
+					value: 0.02,
+					upper: null,
+					recovery_value: 0.01,
+					destination_ids: [encodePublicId(PublicIdPrefixes.alertDestination, DEST_ID)],
+					escalation_chain_id: null,
+				},
+				{
+					severity: "critical",
+					value: 0.05,
+					upper: null,
+					recovery_value: null,
+					destination_ids: [encodePublicId(PublicIdPrefixes.alertDestination, PAGER_ID)],
+					escalation_chain_id: null,
+				},
+			],
+			service_names: ["checkout"],
+			exclude_service_names: ["canary"],
+			environments: ["production"],
+			tags: ["team:checkout"],
+			group_by: ["service.name"],
+			signal_type: "error_rate",
+			comparator: "gt",
+			threshold: 0.02,
+			threshold_upper: null,
+			window_minutes: 5,
+			evaluation_interval_minutes: 1,
+			slowed_interval_minutes: null,
+			slowed_at: null,
+			minimum_sample_count: 20,
+			consecutive_breaches_required: 2,
+			breaches_out_of: 3,
+			consecutive_healthy_required: 2,
+			renotify_interval_minutes: 30,
+			apdex_threshold_ms: null,
+			query_builder_draft: null,
+			raw_query_sql: null,
+			raw_query_reducer: null,
+			destination_ids: [
+				encodePublicId(PublicIdPrefixes.alertDestination, DEST_ID),
+				encodePublicId(PublicIdPrefixes.alertDestination, PAGER_ID),
+			],
+			no_data_behavior: "skip",
+			alert_on_no_data: false,
+			last_evaluation_error: "Query timed out",
+			last_evaluation_error_kind: "query_too_slow",
+			last_evaluated_at: "2026-07-04T00:05:00.000Z",
+			last_scheduled_at: "2026-07-04T00:05:00.000Z",
+			created_at: "2026-06-01T00:00:00.000Z",
+			updated_at: "2026-07-04T00:00:00.000Z",
+			created_by: "user_1",
+			updated_by: "user_2",
+		})
+
+		const row = v2AlertRuleToRow("org_1", v2Rule)
+		const stateRow = v2AlertRuleToStateRow("org_1", v2Rule)
+		assert.isNotNull(stateRow)
+		const doc = rule(row, buildRuleStatesByRuleId(stateRow !== null ? [stateRow] : []))
+		assert.strictEqual(doc.id, RULE_ID)
+		assert.strictEqual(doc.name, "Checkout error rate")
+		assert.strictEqual(doc.notes, "Page checkout on-call")
+		assert.deepStrictEqual(doc.serviceNames, ["checkout"])
+		assert.deepStrictEqual(doc.excludeServiceNames, ["canary"])
+		assert.deepStrictEqual(doc.groupBy, ["service.name"])
+		assert.strictEqual(doc.thresholds.length, 2)
+		assert.strictEqual(doc.lastEvaluationError, "Query timed out")
+		assert.strictEqual(doc.lastEvaluationErrorKind, "query_too_slow")
+		assert.strictEqual(doc.lastEvaluatedAt, "2026-07-04T00:05:00.000Z")
+	})
+
+	it("returns null synthetic state row when a V2AlertRule has never been evaluated", () => {
+		const v2Rule = Schema.decodeSync(V2AlertRule)({
+			id: encodePublicId(PublicIdPrefixes.alertRule, RULE_ID),
+			object: "alert_rule",
+			name: "Fresh rule",
+			notes: null,
+			notification_template: null,
+			enabled: true,
+			severity: "warning",
+			thresholds: [
+				{
+					severity: "warning",
+					value: 0.05,
+					upper: null,
+					recovery_value: null,
+					destination_ids: [],
+					escalation_chain_id: null,
+				},
+			],
+			service_names: [],
+			exclude_service_names: [],
+			environments: [],
+			tags: [],
+			group_by: null,
+			signal_type: "error_rate",
+			comparator: "gt",
+			threshold: 0.05,
+			threshold_upper: null,
+			window_minutes: 5,
+			evaluation_interval_minutes: null,
+			slowed_interval_minutes: null,
+			slowed_at: null,
+			minimum_sample_count: 10,
+			consecutive_breaches_required: 1,
+			breaches_out_of: null,
+			consecutive_healthy_required: 1,
+			renotify_interval_minutes: 60,
+			apdex_threshold_ms: null,
+			query_builder_draft: null,
+			raw_query_sql: null,
+			raw_query_reducer: null,
+			destination_ids: [],
+			no_data_behavior: "skip",
+			alert_on_no_data: false,
+			last_evaluation_error: null,
+			last_evaluation_error_kind: null,
+			last_evaluated_at: null,
+			last_scheduled_at: null,
+			created_at: "2026-06-01T00:00:00.000Z",
+			updated_at: "2026-07-04T00:00:00.000Z",
+			created_by: "user_1",
+			updated_by: "user_2",
+		})
+		assert.isNull(v2AlertRuleToStateRow("org_1", v2Rule))
+	})
+
+	it("round-trips a V2AlertIncident through v2AlertIncidentToRow", () => {
+		const v2Incident = Schema.decodeSync(V2AlertIncident)({
+			id: encodePublicId(PublicIdPrefixes.alertIncident, INCIDENT_ID),
+			object: "alert_incident",
+			rule_id: encodePublicId(PublicIdPrefixes.alertRule, RULE_ID),
+			rule_name: "Checkout error rate",
+			group_key: "checkout",
+			signal_type: "error_rate",
+			severity: "critical",
+			peak_severity: "critical",
+			status: "open",
+			comparator: "gt",
+			threshold: 0.05,
+			threshold_upper: null,
+			first_triggered_at: "2026-07-04T00:00:00.000Z",
+			last_triggered_at: "2026-07-04T00:05:00.000Z",
+			resolved_at: null,
+			last_observed_value: 0.12,
+			last_sample_count: 200,
+			dedupe_key: "k1",
+			last_delivered_event_type: "trigger",
+			last_notified_at: "2026-07-04T00:00:05.000Z",
+			hold_reason: null,
+			held_since: null,
+			acknowledged_at: "2026-07-04T00:02:00.000Z",
+			acknowledged_by: { user_id: "user_1", name: "Dana Kim" },
+			acknowledged_via: "slack",
+			first_acknowledged_at: "2026-07-04T00:02:00.000Z",
+			error_issue_id: null,
+			escalation: null,
+			silence_id: null,
+			silenced_at: null,
+		})
+
+		const doc = incident(v2AlertIncidentToRow("org_1", v2Incident))
+		assert.strictEqual(doc.id, INCIDENT_ID)
+		assert.strictEqual(doc.ruleId, RULE_ID)
+		assert.strictEqual(doc.acknowledgedByName, "Dana Kim")
+		assert.strictEqual(doc.acknowledgedVia, "slack")
+		assert.strictEqual(doc.lastObservedValue, 0.12)
+	})
+
+	it("round-trips a V2AlertDestination through v2AlertDestinationToRow", () => {
+		const v2Dest = Schema.decodeSync(V2AlertDestination)({
+			id: encodePublicId(PublicIdPrefixes.alertDestination, DEST_ID),
+			object: "alert_destination",
+			name: "On-call PagerDuty",
+			type: "pagerduty",
+			enabled: true,
+			summary: "PagerDuty Events API v2",
+			channel_label: null,
+			member_user_ids: null,
+			last_tested_at: "2026-07-04T00:00:00.000Z",
+			last_test_error: null,
+			created_at: "2026-06-01T00:00:00.000Z",
+			updated_at: "2026-07-04T00:00:00.000Z",
+		})
+
+		const doc = Option.getOrThrow(rowToAlertDestinationDocument(v2AlertDestinationToRow("org_1", v2Dest)))
+		assert.strictEqual(doc.id, DEST_ID)
+		assert.strictEqual(doc.name, "On-call PagerDuty")
+		assert.strictEqual(doc.type, "pagerduty")
+		assert.strictEqual(doc.summary, "PagerDuty Events API v2")
+		assert.strictEqual(doc.lastTestedAt, "2026-07-04T00:00:00.000Z")
 	})
 })

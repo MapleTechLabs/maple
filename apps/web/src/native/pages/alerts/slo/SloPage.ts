@@ -31,7 +31,9 @@ import { DetailTitle, DetailTitleSkeleton } from "../../../kit/DetailHeader"
 import { GatedControl } from "../../../kit/GatedControl"
 import { ResourceNotFound } from "../../../kit/ResourceNotFound"
 import { AlertDestinationRows, RetrieveSlo } from "../../../queries/alerts"
+import { AlertDestinationsSnapshot, AlertIncidentsSnapshot } from "../../../queries/alerts-snapshot"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
+import { SyncDegradedBanner } from "../../../kit/SyncDegradedBanner"
 import { AlertIncidentRows } from "../../../queries/overview"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import {
@@ -44,6 +46,7 @@ import {
 import { Callouts, headerSeverity } from "./callouts"
 import {
 	DELETE_DIALOG_ID,
+	destinationsOf,
 	ENTRY_MODEL,
 	grantsOf,
 	incidentsOf,
@@ -96,6 +99,7 @@ const serviceHref = (slo: Slo): string =>
 const Body = (h: H, v: SloView) => {
 	const { slo } = v
 	return [
+		v.isIncidentsDegraded && SyncDegradedBanner(h, "incidents", Msg.ClickedRetryIncidents()),
 		// The description scrolls with the body: the pinned header stays short on phones.
 		slo.description !== null &&
 			slo.description !== "" &&
@@ -169,14 +173,15 @@ export const sloImpl: Parameters<typeof SloDef.make>[0] = {
 					Skeleton(h, { className: "h-24 w-full" }),
 					Skeleton(h, { className: "h-64 w-full" }),
 				])
-			const incidents = incidentsOf(h.queries.incidents)
+			const incidents = incidentsOf(model, h.queries)
 			const v: SloView = {
 				model,
 				slo,
 				status: readOf(h.queries.status),
 				history: readOf(h.queries.history),
-				destinations: valueOf(h.queries.destinations),
+				destinations: destinationsOf(model, h.queries),
 				incidents: incidents.rows,
+				isIncidentsDegraded: incidents.isDegraded,
 				isIncidentsUnavailable: incidents.isUnavailable,
 				charts: chartsOf(h.queries, props.context.timeZone, model.nowMs),
 				isChartRuntimeFailed: AsyncResult.isFailure(h.queries.chartRuntime),
@@ -225,6 +230,8 @@ export const SloPage = SloPageNoDeps.pipe(
 		RetrieveSloHistory.layer,
 		AlertDestinationRows.layer,
 		AlertIncidentRows.layer,
+		AlertIncidentsSnapshot.layer,
+		AlertDestinationsSnapshot.layer,
 		ReadSessionGrants.layer,
 		LoadChartRuntime.layer,
 		ReadThemeColors.layer,

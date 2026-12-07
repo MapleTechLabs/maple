@@ -5,7 +5,7 @@ import * as Chart from "@maple/views/charts/chart"
 import { slosTabHref } from "../../../model/alerts/shared/slo-commands"
 import { Navigate, ReconnectOrgCollections, toast } from "../../../app-requests"
 import { RefreshSlo, RefreshSloHistory, RefreshSloStatus } from "../../../queries/slo"
-import { canManage, type SloDef, sloIdOf, valueOf } from "./def"
+import { canManage, incidentsOf, type SloDef, sloIdOf, valueOf } from "./def"
 import { DeleteSlo, ToggleSloAlerting } from "./messages"
 
 type Update = Parameters<typeof SloDef.make>[0]["update"]
@@ -15,8 +15,18 @@ export const sloUpdate: Update = {
 	ClickedRetry: ($) => $.run(RefreshSlo.make({})),
 	ClickedRetryStatus: ($) => $.run(RefreshSloStatus.make({})),
 	ClickedRetryHistory: ($) => $.run(RefreshSloHistory.make({})),
-	// A stopped shape syncs again only on fresh collections.
-	ClickedRetryIncidents: ($) => $.run(ReconnectOrgCollections.make({})),
+	// Live sync gave up before answering: read the plain-HTTP `/v2` snapshots and reconnect once.
+	ChangedLiveIncidents: ($, { isUnavailable }) =>
+		!isUnavailable || $.model.isSnapshotRequested
+			? $.model
+			: $.evolve({ isSnapshotRequested: true }).run(ReconnectOrgCollections.make({})),
+	// A stopped shape syncs again on fresh collections; after a failed snapshot, wait on live sync afresh.
+	ClickedRetryIncidents: ($) => {
+		const reconnect = ReconnectOrgCollections.make({})
+		return $.model.isSnapshotRequested && incidentsOf($.model, $.queries).isUnavailable
+			? $.evolve({ isSnapshotRequested: false, syncAttempt: $.model.syncAttempt + 1 }).run(reconnect)
+			: $.run(reconnect)
+	},
 	ClickedToggleAlerting: ($) => {
 		const slo = valueOf($.queries.slo)
 		return slo === null || $.model.isTogglingAlerting || !canManage($.props, $.queries.grants)

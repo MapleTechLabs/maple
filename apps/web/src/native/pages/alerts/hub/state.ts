@@ -84,10 +84,14 @@ export type HubState = Readonly<
 		states: ReadonlyArray<AlertRuleStateRow>
 		incidents: ReadonlyArray<AlertIncidentRow> | null
 		destinationRows: ReadonlyArray<AlertDestinationRow>
-		/** The destinations have synced. */
+		/** The destinations have synced or loaded from the HTTP snapshot. */
 		isDestinationsLoaded: boolean
+		/** Live sync and the HTTP fallback both failed to load destinations. */
+		isDestinationsFailed: boolean
 		destinations: ReadonlyArray<AlertDestinationDocument>
-		/** The rules or incidents stream stopped, or stalled, before its first answer. */
+		/** The active tab is rendering a plain-HTTP `/v2` snapshot because live sync is unavailable. */
+		isDegraded: boolean
+		/** Live sync and the HTTP fallback both failed before delivering rules and incidents. */
 		isLoadFailed: boolean
 		deliveries: ReadonlyArray<AlertDeliveryEventDocument>
 		routingDeliveries: Read<ReadonlyArray<AlertDeliveryEventDocument>>
@@ -115,13 +119,44 @@ const scheduleRead = (result: HubQueries["schedules"]): Read<ReadonlyArray<V2OnC
 
 export const stateOf = (props: HubProps, model: HubModel, queries: HubQueries): HubState => {
 	const liveIncidents = liveRowsOf(queries.incidents)
+	const liveRules = liveRowsOf(queries.rules)
+	const liveStates = valueOf(queries.states)
+	const liveDestinations = valueOf(queries.destinations)
+	const snapshotRules = model.isSnapshotRequested ? valueOf(queries.rulesSnapshot) : null
+	const snapshotIncidents = model.isSnapshotRequested ? valueOf(queries.incidentsSnapshot) : null
+	const snapshotDestinations = model.isSnapshotRequested ? valueOf(queries.destinationsSnapshot) : null
+
+	const rawIncidents = liveIncidents ?? snapshotIncidents
 	const incidents =
-		liveIncidents === null ? null : Arr.reduce(model.acknowledged, liveIncidents, withAcknowledgement)
-	const rules = liveRowsOf(queries.rules)
-	const states = valueOf(queries.states) ?? []
-	const destinationRows = valueOf(queries.destinations) ?? []
+		rawIncidents === null ? null : Arr.reduce(model.acknowledged, rawIncidents, withAcknowledgement)
+	const rules = liveRules ?? snapshotRules?.rules ?? null
+	const states = liveRules !== null ? (liveStates ?? []) : (snapshotRules?.states ?? liveStates ?? [])
+	const destinationRows = liveDestinations ?? snapshotDestinations ?? []
 	const deliveries = valueOf(queries.deliveries) ?? []
 	const routingFlows = routingFlowsOfRead(props.context.hasAlertFlows, queries.flows)
+
+	const isOverviewDegraded =
+		(liveRules === null && snapshotRules !== null) ||
+		(liveIncidents === null && snapshotIncidents !== null)
+	const isDestinationsDegraded = liveDestinations === null && snapshotDestinations !== null
+	const isDegraded =
+		props.tab === "routing"
+			? isDestinationsDegraded
+			: props.tab === "inbox" || props.tab === "rules"
+				? isOverviewDegraded
+				: false
+
+	const rulesFailed =
+		liveRules === null &&
+		isUnavailable(queries.rules) &&
+		model.isSnapshotRequested &&
+		AsyncResult.isFailure(queries.rulesSnapshot)
+	const incidentsFailed =
+		liveIncidents === null &&
+		isUnavailable(queries.incidents) &&
+		model.isSnapshotRequested &&
+		AsyncResult.isFailure(queries.incidentsSnapshot)
+
 	return {
 		props,
 		model,
@@ -131,11 +166,14 @@ export const stateOf = (props: HubProps, model: HubModel, queries: HubQueries): 
 		states,
 		incidents,
 		destinationRows,
-		isDestinationsLoaded: valueOf(queries.destinations) !== null,
+		isDestinationsLoaded: liveDestinations !== null || snapshotDestinations !== null,
+		isDestinationsFailed:
+			liveDestinations === null &&
+			model.isSnapshotRequested &&
+			AsyncResult.isFailure(queries.destinationsSnapshot),
 		destinations: destinationsOf(destinationRows),
-		isLoadFailed:
-			(rules === null || incidents === null) &&
-			(isUnavailable(queries.rules) || isUnavailable(queries.incidents)),
+		isDegraded,
+		isLoadFailed: (rules === null || incidents === null) && (rulesFailed || incidentsFailed),
 		deliveries,
 		routingDeliveries: readOf(queries.routingDeliveries),
 		overview: overviewOf({ rules, states, incidents, deliveries, nowMs: model.nowMs, routingFlows }),

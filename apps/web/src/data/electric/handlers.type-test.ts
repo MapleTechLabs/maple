@@ -1,3 +1,4 @@
+// @effect-diagnostics missingEffectContext:off
 import type { Row } from "@electric-sql/client"
 import type { ManagedRuntime } from "effect"
 import { convertDeleteHandler, convertInsertHandler, convertUpdateHandler } from "./handlers"

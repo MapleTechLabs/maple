@@ -16,6 +16,7 @@ export const SloMessage = UiSchema.TaggedEnum({
 	ClickedRetry: {},
 	ClickedRetryStatus: {},
 	ClickedRetryHistory: {},
+	ChangedLiveIncidents: { isUnavailable: Schema.Boolean },
 	ClickedRetryIncidents: {},
 	ClickedToggleAlerting: {},
 	SucceededToggleAlerting: { slo: V2Slo },

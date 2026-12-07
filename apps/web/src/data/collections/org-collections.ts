@@ -1,4 +1,4 @@
-import { createEffectCollection } from "@maple/effect-db/electric"
+import { createEffectCollection } from "../electric"
 import { electricSyncBaseUrl, electricSyncEnabled } from "../../platform/electric-sync-url"
 import {
 	Context,

@@ -53,8 +53,19 @@ export const hubUpdate: HubUpdate = {
 			: $.evolve({ nowMs })
 	},
 	TickedClockAgain: ($) => $.run(ReadHubClock.make({})),
-	// A stopped shape syncs again only on fresh collections.
-	ClickedRetryLoad: ($) => $.run(ReconnectOrgCollections.make({})),
+	// Live sync gave up before answering: read the plain-HTTP `/v2` snapshots and reconnect once.
+	ChangedLiveSync: ($, { isUnavailable }) =>
+		!isUnavailable || $.model.isSnapshotRequested
+			? $.model
+			: $.evolve({ isSnapshotRequested: true }).run(ReconnectOrgCollections.make({})),
+	// A stopped shape syncs again on fresh collections; after a failed snapshot, wait on live sync afresh.
+	ClickedRetryLoad: ($) => {
+		const s = hubState($)
+		const reconnect = ReconnectOrgCollections.make({})
+		return $.model.isSnapshotRequested && (s.isLoadFailed || s.isDestinationsFailed)
+			? $.evolve({ isSnapshotRequested: false, syncAttempt: $.model.syncAttempt + 1 }).run(reconnect)
+			: $.run(reconnect)
+	},
 	ClickedRetryRoutingFlows: ($) => $.run(RefreshAlertFlows.make({})),
 	PressedListKey: ($, { key }) => {
 		const ids = Arr.map(inboxIncidents(hubState($)), (incident) => incident.id)

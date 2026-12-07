@@ -17,6 +17,12 @@ import {
 	alertThresholdLegacyFields,
 	sortAlertThresholds,
 } from "@maple/domain/http"
+import {
+	fromV2Threshold,
+	type V2AlertDestination,
+	type V2AlertIncident,
+	type V2AlertRule,
+} from "@maple/domain/http/v2"
 import { QueryEngineNoDataBehavior } from "@maple/domain/query-engine"
 import { Array as Arr, Option, Schema } from "effect"
 import { liveRowDecoder, liveValueDecoder } from "./live-row"
@@ -44,6 +50,7 @@ const decodeAnomalyIncidentId = Schema.decodeUnknownOption(AnomalyIncidentId)
 const decodeIncidentLabels = Schema.decodeUnknownOption(AlertIncidentLabels)
 // `group_by` is a JSON-encoded array; an unparseable one stays a string and fails the rule decode.
 const parseJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
+const encodeStringArrayJson = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)))
 
 /**
  * `safeParseStringArray` mirrors AlertsService: use the value when it decodes to
@@ -470,3 +477,148 @@ const destinationDocument = (
 		updatedAt: row.updated_at,
 	})
 }
+
+// Plain-HTTP `/v2` → Electric row adapters (used when Electric sync is down and the alerts lists
+// degrade to `/v2` snapshots, so downstream views and derivations read one uniform row shape).
+
+/** Adapts a `/v2` alert rule into the row shape the live-synced alerts lists consume. */
+export const v2AlertRuleToRow = (orgId: string, rule: V2AlertRule): AlertRuleRow => ({
+	id: rule.id,
+	org_id: orgId,
+	name: rule.name,
+	notes: rule.notes,
+	notification_template_json: rule.notification_template,
+	enabled: rule.enabled,
+	severity: rule.severity,
+	service_names_json: rule.service_names,
+	exclude_service_names_json: rule.exclude_service_names,
+	environments_json: rule.environments,
+	anomaly_signals_json: rule.anomaly_signals ?? null,
+	tags_json: rule.tags,
+	signal_type: rule.signal_type,
+	comparator: rule.comparator,
+	threshold: rule.threshold,
+	threshold_upper: rule.threshold_upper,
+	thresholds_json: Arr.map(rule.thresholds, fromV2Threshold),
+	window_minutes: rule.window_minutes,
+	evaluation_interval_minutes: rule.evaluation_interval_minutes,
+	minimum_sample_count: rule.minimum_sample_count,
+	consecutive_breaches_required: rule.consecutive_breaches_required,
+	breaches_out_of: rule.breaches_out_of,
+	consecutive_healthy_required: rule.consecutive_healthy_required,
+	renotify_interval_minutes: rule.renotify_interval_minutes,
+	apdex_threshold_ms: rule.apdex_threshold_ms,
+	query_builder_draft_json: rule.query_builder_draft,
+	raw_query_sql: rule.raw_query_sql,
+	reducer: rule.raw_query_reducer ?? "avg",
+	group_by: rule.group_by === null ? null : encodeStringArrayJson(rule.group_by),
+	destination_ids_json: rule.destination_ids,
+	query_spec_json: null,
+	sample_count_strategy: null,
+	no_data_behavior: rule.no_data_behavior,
+	last_scheduled_at: rule.last_scheduled_at,
+	slowed_interval_minutes: rule.slowed_interval_minutes,
+	slowed_at: rule.slowed_at,
+	created_at: rule.created_at,
+	updated_at: rule.updated_at,
+	created_by: rule.created_by,
+	updated_by: rule.updated_by,
+})
+
+/**
+ * Synthesizes an `alert_rule_states` row from a `/v2` alert rule's summary evaluation fields when
+ * present, so `rowToAlertRuleDocument` and `deriveRuleStatus` preserve `lastEvaluatedAt` and
+ * `lastEvaluationError` while `alert_rule_states` live sync is unavailable.
+ */
+export const v2AlertRuleToStateRow = (orgId: string, rule: V2AlertRule): AlertRuleStateRow | null =>
+	rule.last_evaluated_at === null && rule.last_evaluation_error === null
+		? null
+		: {
+				org_id: orgId,
+				rule_id: rule.id,
+				group_key: "__total__",
+				consecutive_breaches: 0,
+				consecutive_healthy: 0,
+				last_status: rule.last_evaluation_error !== null ? "error" : "healthy",
+				last_value: null,
+				last_sample_count: null,
+				last_evaluated_at: rule.last_evaluated_at,
+				last_error: rule.last_evaluation_error,
+				last_error_kind: rule.last_evaluation_error_kind,
+				updated_at: rule.last_evaluated_at ?? rule.updated_at,
+			}
+
+/** Adapts a `/v2` alert incident into the row shape the live-synced alerts lists consume. */
+export const v2AlertIncidentToRow = (orgId: string, incident: V2AlertIncident): AlertIncidentRow => ({
+	id: incident.id,
+	org_id: orgId,
+	rule_id: incident.rule_id,
+	incident_key: incident.dedupe_key,
+	rule_name: incident.rule_name,
+	group_key: incident.group_key,
+	signal_type: incident.signal_type,
+	severity: incident.severity,
+	peak_severity: incident.peak_severity,
+	status: incident.status,
+	comparator: incident.comparator,
+	threshold: incident.threshold,
+	threshold_upper: incident.threshold_upper,
+	first_triggered_at: incident.first_triggered_at,
+	last_triggered_at: incident.last_triggered_at,
+	resolved_at: incident.resolved_at,
+	last_observed_value: incident.last_observed_value,
+	last_sample_count: incident.last_sample_count,
+	last_evaluated_at: incident.last_triggered_at,
+	dedupe_key: incident.dedupe_key,
+	last_delivered_event_type: incident.last_delivered_event_type,
+	last_notified_at: incident.last_notified_at,
+	hold_reason: incident.hold_reason,
+	held_since: incident.held_since,
+	acknowledged_at: incident.acknowledged_at,
+	first_acknowledged_at: incident.first_acknowledged_at,
+	acknowledged_by_user_id: incident.acknowledged_by?.user_id ?? null,
+	acknowledged_by_name: incident.acknowledged_by?.name ?? null,
+	acknowledged_via: incident.acknowledged_via,
+	error_issue_id: incident.error_issue_id,
+	anomaly_incident_id: incident.anomaly_incident_id ?? null,
+	group_label: incident.group_label ?? null,
+	labels_json: incident.labels ?? null,
+	silence_id: incident.silence_id,
+	silenced_at: incident.silenced_at,
+	created_at: incident.first_triggered_at,
+	updated_at: incident.last_triggered_at,
+})
+
+/** Adapts a `/v2` alert destination into the row shape the live-synced alerts lists consume. */
+export const v2AlertDestinationToRow = (
+	orgId: string,
+	destination: V2AlertDestination,
+): AlertDestinationRow => ({
+	id: destination.id,
+	org_id: orgId,
+	name: destination.name,
+	type: destination.type,
+	enabled: destination.enabled,
+	config_json: {
+		summary: destination.summary,
+		channelLabel: destination.channel_label,
+		...(destination.member_user_ids !== null
+			? { memberUserIds: destination.member_user_ids }
+			: undefined),
+		...(destination.chat_connector !== undefined
+			? { chatConnector: destination.chat_connector }
+			: undefined),
+		...(destination.chat_workspace_id !== undefined
+			? { chatWorkspaceId: destination.chat_workspace_id }
+			: undefined),
+		...(destination.linear_team_id !== undefined
+			? { linearTeamId: destination.linear_team_id }
+			: undefined),
+	},
+	last_tested_at: destination.last_tested_at,
+	last_test_error: destination.last_test_error,
+	disabled_at: null,
+	disabled_reason: null,
+	created_at: destination.created_at,
+	updated_at: destination.updated_at,
+})

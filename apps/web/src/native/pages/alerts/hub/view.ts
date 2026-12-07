@@ -21,6 +21,7 @@ import { newMonitorHref } from "../../../model/kit/uptime/commands"
 import type { AlertsTab } from "../../../../route/search"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { GatedControl, GatedLinkButton } from "../../../kit/GatedControl"
+import { SyncDegradedBanner } from "../../../kit/SyncDegradedBanner"
 import { isFirstRun } from "./derive"
 import { HubMessage as Msg } from "./messages"
 import { canManageAlerts, type HubState, listOf } from "./state"
@@ -225,7 +226,7 @@ export const HubView = (h: H, s: HubState) => {
 			DashboardPage(
 				h,
 				{ title: TAB_LABEL[tab], description: TAB_DESCRIPTION[tab], actions: headerActions(h, s) },
-				[HubBody(h, s)],
+				[s.isDegraded && SyncDegradedBanner(h, "this list", Msg.ClickedRetryLoad()), HubBody(h, s)],
 			),
 			...HubDialogs(h, s),
 		)
