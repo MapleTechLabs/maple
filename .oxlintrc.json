@@ -192,14 +192,16 @@
 				"maple/no-handrolled-kit-look": "off"
 			}
 		},
-		// Test fixtures assert on rendered colour values and parity HTML strings.
+		// Test fixtures assert on rendered colour values, parity HTML strings, and kit primitives directly.
 		{
 			"files": ["**/*.test.ts"],
 			"rules": {
 				"maple/no-raw-color": "off",
 				"maple/ui-copy": "off",
 				"maple/empty-copy": "off",
-				"maple/input-font-size": "off"
+				"maple/input-font-size": "off",
+				"maple/single-tooltip-delay": "off",
+				"maple/one-save-bar": "off"
 			}
 		},
 		// Lab fixtures hold sample telemetry (log bodies, error messages), not UI copy.

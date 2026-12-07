@@ -36,7 +36,7 @@ export const emptyDescriptionStyles =
 export const emptyContentStyles =
 	"flex w-full min-w-0 max-w-sm flex-col items-center gap-4 text-balance text-sm"
 
-export const emptyMessageStyles = "px-4 py-8 text-center text-muted-foreground text-xs"
+export const emptyMessageStyles = "content-center px-4 py-8 text-center text-muted-foreground text-xs"
 
 export const emptyMessageDashedStyles = "rounded-md border border-dashed text-sm"
 

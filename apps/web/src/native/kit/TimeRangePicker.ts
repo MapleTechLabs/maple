@@ -205,8 +205,8 @@ const PresetList = (h: H, props: TimeRangePickerProps) =>
 					.attrs({
 						type: "button",
 						class: cn(
-							"relative flex h-7 items-center pl-3 pr-2 text-left text-xs",
-							"before:absolute before:inset-y-1 before:left-0 before:w-[2px] before:rounded-r-sm before:bg-transparent before:transition-colors",
+							"relative flex h-7 items-center pl-3 pr-2 text-left text-xs outline-hidden focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset",
+							"before:absolute before:inset-y-1 before:left-0 before:w-[2px] before:rounded-r-sm before:bg-transparent",
 							"hover:bg-surface-sunken active:bg-surface-sunken",
 							isActive && "text-foreground before:bg-primary",
 							!isActive && "text-foreground-soft",
@@ -224,7 +224,7 @@ const PresetList = (h: H, props: TimeRangePickerProps) =>
 		h.button
 			.attrs({
 				type: "button",
-				class: "mt-1 flex h-7 items-center gap-2 pl-3 pr-2 text-left text-xs text-foreground-soft hover:bg-surface-sunken active:bg-surface-sunken hover:text-foreground active:text-foreground",
+				class: "mt-1 flex h-7 items-center gap-2 pl-3 pr-2 text-left text-xs text-foreground-soft outline-hidden hover:bg-surface-sunken active:bg-surface-sunken hover:text-foreground active:text-foreground focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset",
 			})
 			.on("click", TimeRangePickerMessage.ClickedCustomRange())
 			.children(
@@ -259,7 +259,7 @@ const ShorthandInput = (h: H, model: TimeRangePickerModel) =>
 					"group flex h-9 items-center gap-2 rounded-md border bg-surface-well pl-3 pr-1.5",
 					"focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/24",
 					model.isShorthandInvalid
-						? "border-destructive/70"
+						? "border-destructive-a4"
 						: "border-border-subtle hover:border-border active:border-border",
 				),
 			)
@@ -268,7 +268,7 @@ const ShorthandInput = (h: H, model: TimeRangePickerModel) =>
 				h.input
 					.attrs({
 						placeholder: "Any duration, e.g. 90m",
-						class: "flex-1 bg-transparent font-mono text-base sm:text-sm tracking-tight text-foreground placeholder:text-foreground-faint outline-none",
+						class: "flex-1 bg-transparent font-mono text-base sm:text-sm tracking-tight text-foreground placeholder:text-foreground-subtle outline-none",
 						spellcheck: "false",
 						autocomplete: "off",
 					})

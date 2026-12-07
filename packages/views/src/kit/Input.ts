@@ -46,6 +46,7 @@ export const Input = <M>(h: Html.H<M>, options: InputOptions) => {
 			type: options.type,
 			class: inputControlClassName(size, options.type, options.controlClassName),
 			"data-disabled": isDisabled ? "" : undefined,
+			"aria-invalid": options.fieldState?.isInvalid === true ? "true" : undefined,
 			...fieldStateAttrs(options.fieldState),
 		})
 		.disabled(isDisabled)
