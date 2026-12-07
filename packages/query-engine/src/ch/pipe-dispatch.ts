@@ -29,7 +29,17 @@ import {
 	type CompiledQuery,
 } from "@maple-dev/effect-orm/clickhouse"
 import { compilePeriodCompare } from "./period-compare"
-import { Array as A, Clock, type DateTime, Effect, Match, Option, Result, Schema, String as Str } from "effect"
+import {
+	Array as A,
+	Clock,
+	type DateTime,
+	Effect,
+	Match,
+	Option,
+	Result,
+	Schema,
+	String as Str,
+} from "effect"
 import type * as CH from "@maple-dev/effect-orm/expr"
 import { formatWarehouseDateTime, parseUtc, parseWarehouseDateTime } from "../datetime"
 import { exactDateTime64 } from "./tables"
@@ -191,20 +201,16 @@ const resolvePipeTimeWindow = (
 				return yield* invalidPipeTimestamp(pipe, "start_time", rawStartTime)
 			}
 			if (parsedStart > nowMs + START_ONLY_CLOCK_SKEW_MS) {
-				return yield* Effect.fail(
-					new QueryBuilderError({
-						code: "InvalidLiteral",
-						message: `pipe \`${pipe}\` param \`start_time\` without \`end_time\` cannot be in the future; pass an explicit \`end_time\``,
-					}),
-				)
+				return yield* new QueryBuilderError({
+					code: "InvalidLiteral",
+					message: `pipe \`${pipe}\` param \`start_time\` without \`end_time\` cannot be in the future; pass an explicit \`end_time\``,
+				})
 			}
 			if (nowMs - parsedStart > MAX_START_ONLY_PIPE_WINDOW_MS) {
-				return yield* Effect.fail(
-					new QueryBuilderError({
-						code: "InvalidLiteral",
-						message: `pipe \`${pipe}\` param \`start_time\` without \`end_time\` exceeds the maximum 90-day window; pass an explicit \`end_time\``,
-					}),
-				)
+				return yield* new QueryBuilderError({
+					code: "InvalidLiteral",
+					message: `pipe \`${pipe}\` param \`start_time\` without \`end_time\` exceeds the maximum 90-day window; pass an explicit \`end_time\``,
+				})
 			}
 			return {
 				startTime: rawStartTime,
@@ -1151,7 +1157,10 @@ export function compilePipeQuery(
 						const tsOpts: TracesTimeseriesOpts = {
 							...pipeParamsToTracesTimeseriesOpts(params, apdexThresholdMs),
 							bucketSeconds,
-							overviewTiers: hasWarehouseTable(capabilities, Datasources.serviceOverviewMinutely)
+							overviewTiers: hasWarehouseTable(
+								capabilities,
+								Datasources.serviceOverviewMinutely,
+							)
 								? undefined
 								: "hour",
 							attributeIndexMode: attributeIndexMode(capabilities, "traces"),

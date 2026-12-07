@@ -432,7 +432,7 @@ describe("builder coverage", () => {
 	})
 
 	it("lists every query module exported from the ch barrel in QUERY_MODULES", () => {
-		const dslExports = new Set(Rec.keys(EffectOrmClickhouse as Record<string, unknown>))
+		const dslExports = new Set(Rec.keys(EffectOrmClickhouse))
 		const facadeHelpers = new Set(["compilePipeQuery", "rawCompiledQuery"])
 		const coveredExports = new Set<string>()
 		for (const module of Rec.values(QUERY_MODULES)) {
@@ -443,7 +443,7 @@ describe("builder coverage", () => {
 			}
 		}
 		const unlisted: Array<string> = []
-		for (const [exportName, value] of Rec.toEntries(CH as Record<string, unknown>)) {
+		for (const [exportName, value] of Rec.toEntries(CH)) {
 			if (typeof value !== "function") continue
 			if (!/(Query|SQL)$/.test(exportName)) continue
 			if (dslExports.has(exportName) || facadeHelpers.has(exportName)) continue
