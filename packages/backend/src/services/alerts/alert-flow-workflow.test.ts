@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import { AlertFlowGraph, AlertFlowId, AlertFlowRunId, AlertRuleId, InvestigationId, OrgId } from "@maple/domain/http"
-import { Duration, Effect, Fiber, Layer, Schema } from "effect"
+import { Duration, Effect, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { WorkflowEngine } from "effect/workflow"
 import {
@@ -313,4 +313,90 @@ describe("AlertFlowWorkflow (WorkflowEngine.layerMemory + TestClock)", () => {
 			assert.strictEqual((incident as IncidentFact | null)?.status, "resolved")
 		}).pipe(Effect.provide(runOnMemory(ports)))
 	})
+
+	it.effect(
+		"does not let an inherited diagnosis from an upstream gather branch overwrite a newer sibling investigation at a join",
+		() => {
+			const graph = decodeGraph({
+				nodes: [
+					{ id: "sig_a", kind: "signal", rule_id: ruleA },
+					{
+						id: "inv_1",
+						kind: "investigate",
+						timeout_minutes: 5,
+						classify: { question: "Owner?", choices: ["team_a", "team_b"] },
+					},
+					{
+						id: "inv_2",
+						kind: "investigate",
+						timeout_minutes: 5,
+						classify: { question: "Owner?", choices: ["team_a", "team_b"] },
+					},
+					{ id: "g", kind: "gather", items: [{ type: "error_traces", limit: 5 }] },
+					{
+						id: "route",
+						kind: "branch",
+						paths: [
+							{
+								id: "is_b",
+								when: [{ field: "diagnosis.classification", op: "eq", value: "team_b" }],
+							},
+						],
+					},
+					{ id: "notify_b", kind: "notify", destination_ids: [dest1], severity: "critical" },
+					{ id: "notify_other", kind: "notify", destination_ids: [dest1], severity: "warning" },
+				],
+				edges: [
+					{ from: "sig_a", to: "inv_1" },
+					{ from: "inv_1.diagnosis", to: "inv_2" },
+					{ from: "inv_1.diagnosis", to: "g" },
+					// Place `g` (which inherited inv_1's team_a diagnosis) AFTER inv_2 (which updated to team_b).
+					{ from: "inv_2.diagnosis", to: "route" },
+					{ from: "g", to: "route" },
+					{ from: "route.is_b", to: "notify_b" },
+					{ from: "route.otherwise", to: "notify_other" },
+				],
+			})
+
+			const inv1Id = Schema.decodeSync(InvestigationId)("0199e000-0000-7000-8000-000000000201")
+			const inv2Id = Schema.decodeSync(InvestigationId)("0199e000-0000-7000-8000-000000000202")
+			const actedNodes: Array<string> = []
+			const ports = makeStubPorts(graph, {
+				admitInvestigation: (_p, _f, _r, node, _c, nowMs) =>
+					Effect.succeed({
+						investigationId: node.id === "inv_1" ? inv1Id : inv2Id,
+						startedAtMs: nowMs,
+					}),
+				kickoffInvestigation: () => Effect.succeed("started"),
+				readDiagnosis: (_org, _invId, node) =>
+					Effect.succeed({
+						status: "done",
+						landedAtMs: 0,
+						diagnosis: {
+							status: "diagnosed",
+							confidence: "high",
+							severity: "high",
+							classification: node.id === "inv_1" ? "team_a" : "team_b",
+							headline: node.id === "inv_1" ? "team_a" : "team_b",
+							suspectedCause: null,
+						},
+					}),
+				act: (_p, _f, node) => {
+					actedNodes.push(node.id)
+					return Effect.succeed({
+						outcome: "would_send",
+						detail: "shadow",
+						incidentId: null,
+						output: null,
+					})
+				},
+			})
+
+			return Effect.gen(function* () {
+				const result = yield* AlertFlowWorkflow.execute(makePayload({ mode: "shadow" }))
+				assert.isTrue(result.acted)
+				assert.deepStrictEqual(actedNodes, ["notify_b"])
+			}).pipe(Effect.provide(runOnMemory(ports)))
+		},
+	)
 })

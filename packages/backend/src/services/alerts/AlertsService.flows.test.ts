@@ -12,7 +12,7 @@ import {
 	type AlertRuleId,
 } from "@maple/domain/http"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Cause, Clock, Duration, Effect, Exit, Layer, Schema } from "effect"
+import { Array as Arr, Cause, Clock, Duration, Effect, Exit, Layer, Option, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
@@ -53,6 +53,7 @@ afterEach(() => cleanupTestDbs(trackedDbs))
 const orgId = asOrgId("org_flow_routing")
 const userId = asUserId("user_flow_routing")
 const decodeGraph = Schema.decodeUnknownSync(AlertFlowGraph)
+const decodeIso = Schema.decodeUnknownSync(IsoDateTimeString)
 
 const errorRateRows = (errorRate: number): ReadonlyArray<Record<string, unknown>> => [
 	tracesRow({
@@ -1705,7 +1706,6 @@ describe("workflow engine v2 durability and consistency invariants", () => {
 
 				// Now flip world state: create an active silence covering the rule BEFORE the retry tick!
 				const nowMs = yield* Clock.currentTimeMillis
-				const decodeIso = Schema.decodeUnknownSync(IsoDateTimeString)
 				yield* silences.create(
 					orgId,
 					userId,
@@ -1736,7 +1736,7 @@ describe("workflow engine v2 durability and consistency invariants", () => {
 							.where(($) => [$.orgId.eq(orgId)]),
 					),
 				)
-				const byNode = new Map(steps.map((s) => [s.nodeId, s]))
+				const byNode = new Map(Arr.map(steps, (s) => [s.nodeId, s] as const))
 				assert.strictEqual(byNode.get("check_silence")?.port, "pass")
 				assert.strictEqual(byNode.get("check_silence")?.outcome, "passed")
 				assert.strictEqual(byNode.get("notify_1")?.outcome, "sent")
@@ -1762,8 +1762,11 @@ describe("workflow engine v2 durability and consistency invariants", () => {
 				),
 			)
 			assert.strictEqual(runsBefore.length, 1)
-			const runId = runsBefore[0]!.id
-			assert.strictEqual(runsBefore[0]?.status, "incident_open")
+			const runBefore = runsBefore[0]
+			assert.isDefined(runBefore)
+			if (runBefore === undefined) return
+			const runId = runBefore.id
+			assert.strictEqual(runBefore.status, "incident_open")
 
 			const cancelled = yield* flows.cancelRun(orgId, adminGrants, runId)
 			assert.strictEqual(cancelled.status, "cancelled")
@@ -1869,7 +1872,10 @@ describe("workflow engine v2 durability and consistency invariants", () => {
 				db.run(PG.from(Investigations).select("id").where(($) => [$.orgId.eq(orgId)])),
 			)
 			assert.strictEqual(firstInvs.length, 1)
-			const invAId = firstInvs[0]!.id
+			const firstInv = firstInvs[0]
+			assert.isDefined(firstInv)
+			if (firstInv === undefined) return
+			const invAId = firstInv.id
 			yield* database.execute((db) =>
 				db.run(
 					PG.update(Investigations)
@@ -1895,7 +1901,10 @@ describe("workflow engine v2 durability and consistency invariants", () => {
 				db.run(PG.from(Investigations).select("id").where(($) => [$.orgId.eq(orgId)])),
 			)
 			assert.strictEqual(secondInvs.length, 2)
-			const invBId = secondInvs.find((row) => row.id !== invAId)!.id
+			const invB = Arr.findFirst(secondInvs, (row) => row.id !== invAId)
+			assert.isTrue(Option.isSome(invB))
+			if (Option.isNone(invB)) return
+			const invBId = invB.value.id
 			yield* database.execute((db) =>
 				db.run(
 					PG.update(Investigations)
@@ -2001,4 +2010,73 @@ describe("workflow engine v2 durability and consistency invariants", () => {
 			assert.deepInclude(finalSteps, ["tell", "out", "sent"])
 		}).pipe(Effect.provide(setup(state)))
 	})
+
+	it.effect(
+		"resolves a live incident immediately on signal recovery even while a post-notify wait is still sleeping",
+		() => {
+			const state = { tracesAggregateRows: errorRateRows(10) }
+			return Effect.gen(function* () {
+				const alerts = yield* alertServices
+				const flows = yield* AlertFlowsService
+				const database = yield* Database
+				const destination = yield* createWebhookDestination(alerts, orgId, userId)
+				const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
+				yield* flows.create(
+					orgId,
+					userId,
+					adminGrants,
+					new AlertFlowUpsertRequest({
+						mode: "live",
+						name: "Notify then long wait",
+						graph: decodeGraph({
+							nodes: [
+								{ id: "errors", kind: "signal", rule_id: rule.id },
+								{
+									id: "tell",
+									kind: "notify",
+									destination_ids: [destination.id],
+									severity: "critical",
+								},
+								{ id: "hold", kind: "wait", minutes: 60, recheck: false },
+								{ id: "done", kind: "end", outcome: "done" },
+							],
+							edges: [
+								{ from: "errors", to: "tell" },
+								{ from: "tell", to: "hold" },
+								{ from: "hold", to: "done" },
+							],
+						}),
+					}),
+				)
+				// Breach opens the incident and enters the 60m wait.
+				yield* minutes(3)
+				const openIncidents = yield* database.execute((db) =>
+					db.run(
+						PG.from(AlertIncidents)
+							.select("status")
+							.where(($) => [$.orgId.eq(orgId)]),
+					),
+				)
+				assert.deepStrictEqual(
+					Arr.map(openIncidents, (i) => i.status),
+					["open"],
+				)
+
+				// Signal recovers at minute 5 (well before the 60m wait finishes): incident resolves promptly!
+				state.tracesAggregateRows = errorRateRows(0)
+				yield* minutes(4)
+				const resolvedIncidents = yield* database.execute((db) =>
+					db.run(
+						PG.from(AlertIncidents)
+							.select("status")
+							.where(($) => [$.orgId.eq(orgId)]),
+					),
+				)
+				assert.deepStrictEqual(
+					Arr.map(resolvedIncidents, (i) => i.status),
+					["resolved"],
+				)
+			}).pipe(Effect.provide(setup(state)))
+		},
+	)
 })

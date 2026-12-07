@@ -10,7 +10,7 @@ import {
 import { AlertFlowId, AlertFlowRunId, AlertRuleId, OrgId } from "@maple/domain/http"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
-import { Cause, Duration, Effect, Exit, Schema } from "effect"
+import { Array as Arr, Cause, Duration, Effect, Exit, Schema } from "effect"
 import { Activity, DurableClock, DurableDeferred, Workflow } from "effect/workflow"
 import {
 	completeFlowDeferred,
@@ -70,7 +70,8 @@ const seedRun = (attempt = 1) =>
 					.returning(),
 			),
 		)
-		return row!
+		if (row === undefined) return yield* Effect.fail("expected seeded alert_flow_runs row")
+		return row
 	})
 
 const loadRun = () =>
@@ -84,7 +85,8 @@ const loadRun = () =>
 					.limit(1),
 			),
 		)
-		return row!
+		if (row === undefined) return yield* Effect.fail("expected alert_flow_runs row")
+		return row
 	})
 
 const claimNext = (nowMs: number) =>
@@ -99,7 +101,8 @@ const claimNext = (nowMs: number) =>
 					.returning(),
 			),
 		)
-		return claimed!
+		if (claimed === undefined) return yield* Effect.fail("expected claimed alert_flow_runs row")
+		return claimed
 	})
 
 describe("PgWorkflowEngine", () => {
@@ -431,7 +434,7 @@ describe("PgWorkflowEngine", () => {
 			const deferreds = yield* database.execute((db) =>
 				db.run(PG.from(AlertFlowDeferreds).select("name").where(($) => [$.runId.eq(runId)])),
 			)
-			assert.isTrue(deferreds.some((d) => d.name === "Workflow/InterruptSignal"))
+			assert.isTrue(Arr.some(deferreds, (d) => d.name === "Workflow/InterruptSignal"))
 		}).pipe(Effect.provide(testDb.layer))
 	})
 
@@ -500,4 +503,63 @@ describe("PgWorkflowEngine", () => {
 			assert.strictEqual(attempts, 2)
 		}).pipe(Effect.provide(testDb.layer))
 	})
+
+	it.effect(
+		"preserves an immediate wake when a producer completes a deferred after prefetch and before suspension",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const Signal = DurableDeferred.make("ext:race", { success: Schema.String })
+			let completedMidTick = false
+
+			const execute = () =>
+				Effect.gen(function* () {
+					const val = yield* DurableDeferred.raceAll({
+						name: "ext_race",
+						success: Schema.String,
+						error: Schema.Never,
+						effects: [
+							DurableDeferred.await(Signal),
+							DurableClock.sleep({ name: "wait:long", duration: Duration.minutes(30) }).pipe(
+								Effect.as("timeout"),
+							),
+						],
+					})
+					return { status: "completed" as const, value: val }
+				})
+
+			return Effect.gen(function* () {
+				const database = yield* Database
+				const run1 = yield* seedRun(1)
+				const r1 = yield* runClaimedWorkflow({
+					database,
+					now: Effect.succeed(5_000),
+					run: run1,
+					decideAt: 1_000,
+					workflow: TestWorkflow,
+					payload: { runId },
+					execute,
+					onSuspend: (db, _run, earliest, decideAt) =>
+						Effect.gen(function* () {
+							if (!completedMidTick) {
+								completedMidTick = true
+								yield* completeFlowDeferred(db, {
+									orgId,
+									runId,
+									deferred: Signal,
+									exit: Exit.succeed("prompt"),
+									nowMs: 4_000,
+								})
+							}
+							return { status: "running" as const, nextWakeAt: earliest ?? decideAt + 30 * 60_000 }
+						}),
+					statusForSuccess: (v) => v.status,
+					leaseRenewMs: null,
+				})
+				assert.strictEqual(r1.outcome, "suspended")
+				if (r1.outcome === "suspended") {
+					assert.strictEqual(r1.nextWakeAt, 5_000)
+				}
+			}).pipe(Effect.provide(testDb.layer))
+		},
+	)
 })
