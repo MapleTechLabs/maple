@@ -74,7 +74,7 @@ describe("plan", () => {
 	})
 
 	test("refuses a matrix past GitHub's job limit", () => {
-		expect(() => plan([suite("huge", 100_000)])).toThrow(String(MAX_LANES))
+		expect(() => plan([suite("huge", 200_000)])).toThrow(String(MAX_LANES))
 	})
 
 	test("installs a browser on every lane that holds a browser suite", () => {
