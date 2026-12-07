@@ -1,9 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /**
- * Each ported provider's card, by module id (every chat connector shares `chat`), and the layers
- * their writes need. Adding a provider is its module plus one line here; a provider not listed yet
- * is still the Foldkit page's (the route stays Foldkit until every one is here).
+ * Each integration provider's card, by module id (every chat connector shares `chat`), and the
+ * layers their writes need. Adding a provider is its module plus one line here.
  */
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
@@ -133,10 +132,7 @@ export const mountProviderCard = <M>(
 	onEvent: (event: ProviderCardEvent) => M | undefined,
 ) => Option.map(mountOf(integration), (mount) => mount(h, props, onEvent))
 
-/** Whether the integration's card is ported. */
-export const isPorted = (integration: IntegrationId): boolean => Option.isSome(mountOf(integration))
-
-/** What the ported providers' header slots need provided (Vercel's Sync now). */
+/** What the provider header slots need provided (Vercel's Sync now). */
 export type ProviderHeaderServices = SyncVercel | ShowToast | RetryStatuses
 
 export type HeaderSlotInputs = Readonly<{

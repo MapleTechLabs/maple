@@ -23,9 +23,8 @@ import {
 	RUN,
 	STATUS_PAGES,
 } from "../../../../model/alerts/flows/test-fixtures"
-import { appRequestsLayer, CloseRailSheet, LeavePage, Navigate, ShowToast } from "../../../../app-requests"
+import { appRequestsLayer } from "../../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../../context"
-import { Outbox } from "../../../../outbox"
 import { AlertDestinationRows } from "../../../../queries/alerts"
 import { ListAlertFlowRuns, ListStatusPageTargets, RetrieveAlertFlow } from "../../../../queries/alert-flows"
 import { AlertRuleRows } from "../../../../queries/overview"
@@ -90,17 +89,6 @@ const fixtureData = (answers: FlowAnswers) =>
 		RefreshFlowReads.toLayer(() => Effect.void),
 		RefreshFlowChains.toLayer(() => Effect.void),
 		RefreshFlowStatusPages.toLayer(() => Effect.void),
-	)
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const flowEditorFixtureLayer = (answers: FlowAnswers) =>
-	Layer.mergeAll(
-		fixtureData(answers),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		LeavePage.toLayer(() => Effect.void),
-		CloseRailSheet.toLayer(() => Effect.void),
-		Outbox.silent,
 	)
 
 /** The page's props in `orgId` at UTC on a desktop viewport, on a session. */

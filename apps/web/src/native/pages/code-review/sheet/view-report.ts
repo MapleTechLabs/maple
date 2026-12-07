@@ -30,7 +30,7 @@ import {
 	SEVERITY_TONE,
 	SKIP_LABELS,
 } from "../../../model/code-review/kit/code-review-format"
-import { paragraphs, ROOT_CLASS } from "../../../model/kit/message-response"
+import { paragraphs, ROOT_CLASS } from "../../../kit/message-response-parts"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { StatRail, StatRailItem } from "../../../kit/StatRail"
 import { BulletList, Section } from "../kit/Parts"

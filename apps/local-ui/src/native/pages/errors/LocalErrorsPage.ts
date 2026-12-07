@@ -32,7 +32,6 @@ import { LocalSignalEmptyState } from "../../kit/SignalEmptyState"
 import { RefreshButton, TimeRangeSelect, Toolbar, ToolbarStat, ToolbarStats } from "../../kit/Toolbar"
 import {
 	localRequestsLayer,
-	Navigate,
 	onRefreshRequested,
 	RefetchedInPlace,
 	RememberRange,
@@ -52,6 +51,7 @@ import {
 } from "./def"
 import { ErrorTypeCard } from "./ErrorTypeCard"
 import { errorsFiltersOf } from "./fetch"
+import { replaceHash as replace } from "../page-helpers"
 
 type Queries = Parameters<Parameters<typeof LocalErrorsDef.view>[0]>[0]["queries"]
 type H = Html.H<LocalErrorsMessage>
@@ -212,8 +212,6 @@ export const LocalErrorsView = (
 		Content(h, props, queries, activeFilterCount, cardFor),
 	)
 }
-
-const replace = (hash: string) => Navigate.make({ hash, isReplace: true })
 
 const ReadErrorsSections = () =>
 	ReadRememberedFilterSections.make({}).pipe(

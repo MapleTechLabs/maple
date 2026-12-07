@@ -16,6 +16,7 @@ import { AlertDestinationRows } from "../../../queries/alerts"
 import { type BudgetFormOptions, GetCostBudget, ReadBudgetFormOptions } from "../../../queries/cost"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { BudgetFormMessage as Msg } from "./messages"
+import { successValueOf as valueOf } from "../../../queries/result"
 
 // `/cost/budgets/new`: the editor of one cost budget, new or (`?budgetId=`) existing. Whoever
 // manages SLOs and budgets (`slos:manage`) opens it.
@@ -76,8 +77,7 @@ export const ENTRY_MODEL: BudgetFormModel = {
 	saveFailure: null,
 }
 
-export const valueOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | null =>
-	AsyncResult.isSuccess(result) ? result.value : null
+export { valueOf }
 
 export const failureOf = <A>(result: AsyncResult.AsyncResult<A, LoadFailure>): LoadFailure | null =>
 	AsyncResult.matchWithError(result, {

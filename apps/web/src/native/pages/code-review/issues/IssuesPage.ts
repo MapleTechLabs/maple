@@ -64,9 +64,7 @@ import {
 	WaitIssuesSearchDebounce,
 } from "./def"
 import { FindingsList } from "./view-list"
-
-const valueOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | null =>
-	AsyncResult.isSuccess(result) ? result.value : null
+import { successValueOf as valueOf } from "../../../queries/result"
 
 const failureOf = (result: AsyncResult.AsyncResult<unknown, LoadFailure>): LoadFailure | null =>
 	AsyncResult.matchWithError(result, {

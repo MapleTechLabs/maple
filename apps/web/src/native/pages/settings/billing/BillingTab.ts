@@ -8,7 +8,7 @@ import { Array as Arr, Option, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { hasPaidPlan } from "../../../model/kit/billing/plan-gating"
 import { parseCapInput, spendLimitFor, uncappedFeatures } from "./controls"
-import { RefreshCustomer, ShowToast } from "../../../app-requests"
+import { RefreshCustomer, toast } from "../../../app-requests"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { ReadAiCreditUsage } from "../../../queries/ai-credits"
 import {
@@ -102,9 +102,6 @@ export const BillingTabDef = Html.component({
 
 type Impl = Parameters<typeof BillingTabDef.make>[0]
 type Update = Impl["update"]
-
-const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
 
 /** A stale customer is the app's too: the root re-reads it and shows the step's toast, if any. */
 const refreshCustomer = (

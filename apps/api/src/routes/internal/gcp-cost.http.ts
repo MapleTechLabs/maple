@@ -4,21 +4,12 @@ import {
 	GcpCostSourceAdded,
 	GcpCostSourceRemoved,
 	GcpCostStatus,
-	IntegrationsForbiddenError,
 	MapleInternalApi,
 } from "@maple/domain/http"
 import { Effect } from "effect"
-import * as Policy from "@maple/domain/policy"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
 import { GcpCostSourceService } from "@maple/backend/services/cost/GcpCostSourceService"
-
-// A cost source is a connection like any other: the role that manages integrations manages it.
-const requireIntegrationsManager = (permissions: CurrentTenant.TenantSchema["permissions"]) =>
-	Policy.check(
-		permissions,
-		"integrations:manage",
-		(denial) => new IntegrationsForbiddenError({ message: denial.message }),
-	)
+import { requireIntegrationsAccess as requireIntegrationsManager } from "./cost-connection-handlers"
 
 export const HttpGcpCostLive = HttpApiBuilder.group(MapleInternalApi, "gcpCost", (handlers) =>
 	Effect.gen(function* () {

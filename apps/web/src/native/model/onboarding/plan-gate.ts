@@ -124,9 +124,6 @@ export const leaveTargetOf = (
 	return url === undefined || hasOrgHere ? null : `${url}${href}`
 }
 
-/** The gate renders a splash or redirects instead of the route: nothing mounts yet. */
-export const isRouteHeld = (gate: Gate): boolean => gate.isSplash || Option.isSome(gate.redirect)
-
 /** `/quick-start` asks for the region first (`needsRegion`): a new org another region would serve. */
 export const needsRegion = (organization: Option.Option<ClerkOrganization>): boolean =>
 	Option.exists(organization, (org) => org.isRegionOpen && (hasMultipleRegions || !org.isServedHere))

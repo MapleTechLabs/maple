@@ -6,7 +6,7 @@ import type * as Policy from "@maple/domain/policy"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Effect, type Scope } from "effect"
+import { Array as Arr, Effect } from "effect"
 import {
 	checkoutOverrides,
 	checkoutSchedule,
@@ -20,13 +20,9 @@ import { ENTRY_MODEL, readRangeOf, type ScheduleModel } from "./def"
 import { scheduleFixtureProps } from "./fixtures"
 import { SchedulePageNoDeps } from "./SchedulePage"
 import { ENGINEER } from "./states"
-
-/** Runs a scene; its `expect` steps throw on a failed check, so a resolved run is a passed one. */
-export const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
+import { run, button, link } from "../../../testing/scene-helpers"
 
 export const text = (value: string) => Locator.text(value)
-export const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
-export const link = (name: string | RegExp) => HtmlLocator.role("link", { name })
 export const inside = Locator.inside
 export const dialog = HtmlLocator.role("dialog")
 export const alertDialog = HtmlLocator.role("alertdialog")
@@ -92,3 +88,5 @@ export const given = (options: Given = {}) =>
 		})
 		return s
 	})
+
+export { run, button, link }

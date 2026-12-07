@@ -1,7 +1,7 @@
 import { encodePublicId, PublicIdPrefixes, V2Source } from "@maple/domain/http/v2"
 import { Schema } from "effect"
 import { describe, expect, test } from "vitest"
-import { idSource, isResolved, platformSource, resolveSourceLink } from "./source-link"
+import { idSource, platformSource, resolveSourceLink } from "./source-link"
 
 const publicId = (n: number) =>
 	encodePublicId(PublicIdPrefixes.source, `0199a0e1-0000-7000-8000-00000000000${n}`)
@@ -67,14 +67,5 @@ describe("resolveSourceLink", () => {
 
 	test("data sent before sources were stamped names no source", () => {
 		expect(idSource("")).toBeNull()
-	})
-})
-
-describe("isResolved", () => {
-	test("a source the list lacks (just connected) is unresolved", () => {
-		expect(isResolved(platformSource("gcp"), [source(1)])).toBe(false)
-		expect(isResolved(platformSource("cloudflare"), [source(1)])).toBe(true)
-		const ref = idSource(publicId(4))
-		expect(ref !== null && isResolved(ref, [source(1)])).toBe(false)
 	})
 })

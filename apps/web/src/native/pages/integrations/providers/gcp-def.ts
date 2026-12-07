@@ -12,7 +12,7 @@ import { gcpNothingSeen } from "../../../model/infra-integrations/gcp/connector-
 import { CAPABILITIES } from "../../../model/infra-integrations/gcp/integration/gcp-configure-copy"
 import { chooseChanges } from "../../../model/infra-integrations/gcp/integration/gcp-configure-derive"
 import { successOf } from "../../../model/infra-integrations/kit/success-of"
-import { ShowToast } from "../../../app-requests"
+import { toast } from "../../../app-requests"
 import { GcpStatus } from "../../../queries/integrations"
 import { canManageOf, ProviderCardEvents, ProviderCardProps } from "../detail/provider-card"
 import { RetryStatuses } from "../hub-messages"
@@ -122,8 +122,7 @@ export const nowOf = ($: Readonly<{ model: GcpCardModel; props: ProviderCardProp
 
 export const reread = RetryStatuses.make({ names: ["gcp"] })
 
-export const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
+export { toast }
 
 /** The wizard patched, while it is open. */
 export const withConfigure = ($: Step, patch: (configure: GcpConfigure) => Partial<GcpConfigure>) =>

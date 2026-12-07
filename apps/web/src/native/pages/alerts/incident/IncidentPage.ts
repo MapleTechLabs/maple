@@ -10,7 +10,7 @@ import { Clock, Duration, Effect, Option, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../../data/poll"
 import { AppRoute, hrefOf } from "../../../../route"
-import { appRequestsLayer, Navigate, ReconnectOrgCollections, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, Navigate, ReconnectOrgCollections, toast } from "../../../app-requests"
 import { reportBreadcrumbs } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import {
@@ -237,9 +237,6 @@ export const ENTRY_MODEL: IncidentModel = {
 	chart: Chart.init(),
 	anomalyChart: Chart.init(),
 }
-
-const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
 
 /** The minute clock while the incident is open, so a silence badge ends on time. */
 const clockTicks = (isOpen: boolean) =>

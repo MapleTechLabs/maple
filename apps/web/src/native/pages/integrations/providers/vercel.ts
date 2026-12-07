@@ -22,7 +22,7 @@ import {
 	draftProblem,
 	VERCEL_SAMPLING_RATES,
 } from "../../../model/infra-integrations/vercel/integration/vercel-model"
-import { ShowToast } from "../../../app-requests"
+import { toast } from "../../../app-requests"
 import { VercelStatus } from "../../../queries/integrations"
 import {
 	canManageOf,
@@ -66,9 +66,6 @@ const decodeToken = Schema.decodeUnknownOption(VercelDiscoverRequest)
 const decodeConnect = Schema.decodeUnknownOption(VercelConnectRequest)
 
 const reread = RetryStatuses.make({ names: ["vercel"] })
-
-const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
 
 const isBusy = (configure: VercelConfigure) => configure.isLookingUp || configure.isSaving
 

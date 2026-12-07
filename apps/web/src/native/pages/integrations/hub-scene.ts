@@ -2,9 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The integrations hub in an HtmlScene on fixture reads, for its scene and grants tests. */
 import * as Policy from "@maple/domain/policy"
-import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
-import { Effect, type Scope } from "effect"
+import { Effect } from "effect"
 import type { HubFilter } from "../../model/integrations/catalog"
 import { initDetail } from "./detail/connect-flow"
 import { INTEGRATIONS_NOW } from "./fixture-data"
@@ -13,12 +13,9 @@ import type { StatusAnswers } from "./hub-states"
 import { IntegrationsHubPageNoDeps } from "./IntegrationsHubPage"
 import { STATUS_QUERY } from "./hub-messages"
 import { Array as Arr, Record as Rec } from "effect"
-
-/** Runs a scene; its `expect` steps throw on a failed check, so a resolved run is a passed one. */
-export const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
+import { run, button } from "../../testing/scene-helpers"
 
 export const text = (value: string) => Locator.text(value)
-export const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
 
 export type HubGiven = Readonly<{
 	statuses: StatusAnswers
@@ -72,3 +69,5 @@ export const givenHubStory = (options: HubGiven) =>
 		})
 		return s
 	})
+
+export { run, button }

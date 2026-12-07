@@ -4,7 +4,7 @@
 import { Component } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { EndUserId, type UserProfileItem } from "@maple/domain/http"
-import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
+import { type LoadFailure } from "@maple/views/data/load-failure"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
@@ -50,6 +50,7 @@ import {
 import { RefreshUsers } from "./list-messages"
 import { UserDetailLoading, UserRowsLoading } from "./States"
 import { USERS_PRESETS, usersSearch } from "./window"
+import { matchRead } from "../../queries/result"
 
 export const UserDetailProps = nativePageProps({ userId: EndUserId, search: UserDetailSearch })
 type UserDetailProps = typeof UserDetailProps.Type
@@ -122,18 +123,6 @@ const UserDetailDef = Html.component({
 })
 
 type Queries = Parameters<Parameters<typeof UserDetailDef.view>[0]>[0]["queries"]
-
-/** A read's result as the Foldkit page's `AsyncData` read it: none yet, failed, or its value. */
-const matchRead = <A, B>(
-	result: AsyncResult.AsyncResult<A, LoadFailure>,
-	cases: Readonly<{ onEmpty: () => B; onFailure: (failure: LoadFailure) => B; onData: (value: A) => B }>,
-): B =>
-	AsyncResult.matchWithError(result, {
-		onInitial: cases.onEmpty,
-		onError: cases.onFailure,
-		onDefect: (defect) => cases.onFailure(toLoadFailure(defect)),
-		onSuccess: ({ value }) => cases.onData(value),
-	})
 
 const valueOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | undefined =>
 	AsyncResult.isSuccess(result) ? result.value : undefined

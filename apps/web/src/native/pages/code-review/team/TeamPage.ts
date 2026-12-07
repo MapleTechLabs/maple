@@ -38,9 +38,7 @@ import { DEFAULT_SORT, sortOf } from "./derive"
 import { ActivityPanel } from "./view-activity"
 import { Scorecard, TeamSkeleton } from "./view-scorecard"
 import { HeadlineStrip, Highlights } from "./view-stats"
-
-const valueOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | null =>
-	AsyncResult.isSuccess(result) ? result.value : null
+import { successValueOf as valueOf } from "../../../queries/result"
 
 const failureOf = (result: AsyncResult.AsyncResult<unknown, LoadFailure>): LoadFailure | null =>
 	AsyncResult.matchWithError(result, {

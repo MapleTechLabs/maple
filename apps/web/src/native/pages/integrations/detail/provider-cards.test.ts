@@ -6,20 +6,21 @@ import { Array as Arr, Record as Rec } from "effect"
 import { describe, expect, it } from "vitest"
 import { CATALOG, type IntegrationId } from "../../../model/integrations/catalog"
 import { PROVIDERS } from "../../../model/kit/providers"
-import { isPorted } from "./provider-cards"
+import { moduleIdOf, PROVIDER_CARDS } from "./provider-cards"
 
-const unported = (ids: ReadonlyArray<IntegrationId>) => Arr.filter(ids, (id) => !isPorted(id))
+const hasCard = (id: IntegrationId): boolean => moduleIdOf(id) in PROVIDER_CARDS
+const missing = (ids: ReadonlyArray<IntegrationId>) => Arr.filter(ids, (id) => !hasCard(id))
 
 describe("provider cards", () => {
 	it("has a native card for every catalog entry", () => {
-		expect(unported(Arr.map(CATALOG, (entry) => entry.id))).toEqual([])
+		expect(missing(Arr.map(CATALOG, (entry) => entry.id))).toEqual([])
 	})
 
 	it("has a native card for every provider, listed in the hub or not", () => {
-		expect(unported(Rec.keys(PROVIDERS))).toEqual([])
+		expect(missing(Rec.keys(PROVIDERS))).toEqual([])
 	})
 
 	it("mounts any chat connector through the chat card", () => {
-		expect(isPorted("chat-some-new-connector")).toBe(true)
+		expect(hasCard("chat-some-new-connector")).toBe(true)
 	})
 })

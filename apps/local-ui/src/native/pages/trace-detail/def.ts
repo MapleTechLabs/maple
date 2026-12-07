@@ -21,9 +21,9 @@ import { AsyncResult } from "effect/reactivity"
 import { fetchTrace } from "../../../data/trace-fetch"
 import { fetchSpanLogRecords } from "../../../data/trace-source"
 import { type LocalLog, logKey, toLogRecord } from "../../../lib/log-shape"
-import { withParams } from "../../../page/contract"
 import { parseRoute, queryOf } from "../../../route"
 import { NativePageProps } from "../../context"
+import { paramsHash } from "../page-helpers"
 
 export type TraceView = "waterfall" | "timeline" | "flow"
 export const TAB_VALUES: ReadonlyArray<TraceView> = ["waterfall", "timeline", "flow"]
@@ -168,11 +168,6 @@ export const LocalTraceDetailDef = Html.component({
 export const loadedTrace = (trace: AsyncResult.AsyncResult<Option.Option<TraceData>, LoadFailure>) =>
 	Option.flatten(AsyncResult.value(trace))
 
-export const paramsHash = (
-	props: NativePageProps,
-	updates: Readonly<Record<string, string | null>>,
-): string => withParams(props.context.location, updates)
-
 export const localTraceDetailDataLayers = [
 	ReadLocalTrace.layer,
 	RefreshTraceDetail.layer,
@@ -183,3 +178,5 @@ export const localTraceDetailDataLayers = [
 
 /** The hash as the sheet keys its opening: the sheet closes once the hash moves on. */
 export const hashOf = (props: NativePageProps): string => paramsHash(props, {})
+
+export { paramsHash }

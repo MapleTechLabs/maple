@@ -27,6 +27,7 @@ import {
 import { previewHero } from "./view-preview"
 import { queryEditor } from "./view-query"
 import { settingsRail } from "./view-rail"
+import { successValueOf as valueOf } from "../../../queries/result"
 
 type Impl = Parameters<typeof WidgetEditorDef.make>[0]
 export type EditorH = Parameters<Impl["view"]>[0]
@@ -56,9 +57,6 @@ export type EditorView = Readonly<{
 	/** The services the metric list read, for a metrics query's where editor. */
 	metricServices: ReadonlyArray<string>
 }>
-
-const valueOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | null =>
-	AsyncResult.isSuccess(result) ? result.value : null
 
 const chartRuntimeOf = (queries: Queries): ChartRuntime =>
 	AsyncResult.isSuccess(queries.chartRuntime)

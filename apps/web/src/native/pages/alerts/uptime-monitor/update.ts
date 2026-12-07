@@ -3,15 +3,12 @@
 /** The uptime monitor page's update: retries, pause and resume, Check now, the window and the charts. */
 import * as Chart from "@maple/views/charts/chart"
 import { formatMs } from "../../../model/kit/uptime/derive"
-import { ShowToast } from "../../../app-requests"
+import { toast } from "../../../app-requests"
 import { RefreshUptimeMonitor, RefreshUptimeStats } from "../../../queries/uptime"
 import { canManage, type UptimeMonitorDef, valueOf } from "./def"
 import { CheckMonitorNow, ToggleMonitorEnabled } from "./messages"
 
 type Update = Parameters<typeof UptimeMonitorDef.make>[0]["update"]
-
-const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
 
 export const uptimeMonitorUpdate: Update = {
 	ReadClock: ($, { nowMs }) => $.evolve({ nowMs }),

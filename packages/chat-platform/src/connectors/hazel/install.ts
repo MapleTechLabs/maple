@@ -77,18 +77,20 @@ const redeem = Effect.fn("Hazel.request", { kind: "client" })(function* (
 		"url.template": "/bot-installs/token",
 	})
 	const client = yield* HttpClient.HttpClient
-	const response = yield* client
-		.execute(
-			HttpClientRequest.post(`${API_BASE}/bot-installs/token`, {
-				headers: { accept: "application/json", authorization: `Bearer ${token}` },
-			}).pipe(HttpClientRequest.bodyJsonUnsafe({ code, redirectUri })),
-		)
-		// The message only: the request carries the bot token.
-		.pipe(
-			Effect.mapError((error) =>
-				installFailed(`Hazel install redemption failed: ${error.reason._tag}`),
-			),
-		)
+	const response = yield* (
+		client
+			.execute(
+				HttpClientRequest.post(`${API_BASE}/bot-installs/token`, {
+					headers: { accept: "application/json", authorization: `Bearer ${token}` },
+				}).pipe(HttpClientRequest.bodyJsonUnsafe({ code, redirectUri })),
+			)
+			// The message only: the request carries the bot token.
+			.pipe(
+				Effect.mapError((error) =>
+					installFailed(`Hazel install redemption failed: ${error.reason._tag}`),
+				),
+			)
+	)
 	yield* Effect.annotateCurrentSpan({ "http.response.status_code": response.status })
 	return response
 })

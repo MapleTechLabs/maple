@@ -1,11 +1,5 @@
 import { AlertFlowGraph } from "@maple/domain/alert-flows"
-import {
-	AlertDestinationId,
-	AlertFlowId,
-	AlertFlowRunId,
-	AlertIncidentId,
-	AlertRuleId,
-} from "@maple/domain/http"
+import { AlertFlowId, AlertFlowRunId, AlertIncidentId, AlertRuleId } from "@maple/domain/http"
 import type {
 	V2AlertFlow,
 	V2AlertFlowBacktest,
@@ -308,8 +302,6 @@ export const RUN: V2AlertFlowRun = {
 	started_at: at(0),
 	ended_at: null,
 }
-
-export const FIXTURE_DESTINATION = Schema.decodeSync(AlertDestinationId)(DESTINATION_IDS.checkout)
 
 /** A 7-day replay of the outage flow: 41 error-rate breaches, 6 with payments slow too, 3 pages. */
 export const BACKTEST: V2AlertFlowBacktest = {

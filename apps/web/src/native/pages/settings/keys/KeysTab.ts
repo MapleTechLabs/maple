@@ -7,7 +7,7 @@ import { Html } from "effect/ui/html"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option } from "effect"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
-import { ReconnectOrgCollections, ShowToast } from "../../../app-requests"
+import { ReconnectOrgCollections, toast } from "../../../app-requests"
 import { ApiKeyRows, KEYS_LOAD_TIMEOUT_MS } from "../../../queries/settings-keys"
 import { CreateApiKey } from "./create-key"
 import {
@@ -58,9 +58,6 @@ export const KeysTabDef = Html.component({
 })
 
 type KeysTabImpl = Parameters<typeof KeysTabDef.make>[0]
-
-const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
 
 const update: KeysTabImpl["update"] = {
 	// A stopped shape syncs again only on fresh collections; the failure stays up until it answers.

@@ -36,7 +36,6 @@ import {
 } from "../../kit/Toolbar"
 import {
 	localRequestsLayer,
-	Navigate,
 	onRefreshRequested,
 	RefetchedInPlace,
 	RememberRange,
@@ -57,6 +56,7 @@ import {
 	WaitMetricsSearch,
 } from "./def"
 import { MetricGrid } from "./MetricGrid"
+import { replaceHash as replace } from "../page-helpers"
 
 type Queries = Parameters<Parameters<typeof LocalMetricsDef.view>[0]>[0]["queries"]
 type H = Html.H<LocalMetricsMessage>
@@ -230,8 +230,6 @@ export const LocalMetricsView = (
 		),
 	)
 }
-
-const replace = (hash: string) => Navigate.make({ hash, isReplace: true })
 
 const typed = (model: LocalMetricsModel, text: string) => {
 	const searchVersion = model.searchVersion + 1

@@ -21,7 +21,6 @@
 	},
 	"dependencies": {
 		"@alchemy.run/cloudflare": "catalog:alchemy",
-		"@clerk/backend": "^3.33.1",
 		"@distilled.cloud/anthropic": "1.0.0-rc.23",
 		"@distilled.cloud/aws": "1.0.0-rc.23",
 		"@distilled.cloud/clerk": "1.0.0-rc.23",
@@ -59,6 +58,7 @@
 		"effect": "catalog:effect"
 	},
 	"devDependencies": {
+		"@clerk/backend": "^3.33.1",
 		"@cloudflare/workers-types": "catalog:alchemy",
 		"@effect/vitest": "catalog:effect",
 		"@electric-sql/pglite": "^0.6.1",

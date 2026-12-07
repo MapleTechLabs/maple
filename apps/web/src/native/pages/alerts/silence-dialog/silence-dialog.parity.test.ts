@@ -6,7 +6,6 @@ import { AlertRuleId } from "@maple/domain/http"
 import { componentHtml, firstDifference } from "@maple/views/parity/render"
 import { Effect, Layer, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import * as Foldkit from "../../../model/alerts/silence-dialog/dialog"
 import { NOW, ruleRow } from "../../../model/kit/alert-test-rows"
 import { NO_CHIPS, type Scope, type ScopeSuggestions } from "./form"
 import { SaveSilence } from "./messages"
@@ -27,7 +26,7 @@ const SUGGESTIONS: ScopeSuggestions = {
 type Case = Readonly<{
 	scope: Scope
 	suggestions?: ScopeSuggestions
-	form?: Partial<Pick<Foldkit.Model, "reason" | "duration" | "until" | "isSaving" | "isShowingErrors">>
+	form?: Partial<Pick<SilenceDialogModel, "reason" | "duration" | "until" | "isSaving" | "isShowingErrors">>
 	chips?: Readonly<{
 		services?: ReadonlyArray<string>
 		tags?: ReadonlyArray<string>

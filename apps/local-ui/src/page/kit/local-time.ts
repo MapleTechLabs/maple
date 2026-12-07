@@ -52,18 +52,3 @@ export const formatDateTime = (format: TimeFormat, chDateTime: WarehouseTime): s
 	const day = dayLabel(format, ms, { year: "numeric", month: "short", day: "numeric" })
 	return `${day} ${pad(clock.hours)}:${pad(clock.minutes)}:${pad(clock.seconds)}.${millisOf(ms)}`
 }
-
-/** `14:05:01.940` today, `Sep 25 14:05:01.940` on other days; `precision: "s"` drops the millis. */
-export const formatTimestamp = (
-	format: TimeFormat,
-	chDateTime: WarehouseTime,
-	options: Readonly<{ precision?: "ms" | "s"; nowMs: number }>,
-): string => {
-	const ms = parseClickHouseDateTime(chDateTime)
-	if (ms === null) return "-"
-	const clock = clockOf(format, ms)
-	const hms = `${pad(clock.hours)}:${pad(clock.minutes)}:${pad(clock.seconds)}`
-	const time = options.precision === "s" ? hms : `${hms}.${millisOf(ms)}`
-	if (clock.dayKey === clockOf(format, options.nowMs).dayKey) return time
-	return `${dayLabel(format, ms, { month: "short", day: "numeric" })} ${time}`
-}

@@ -1,10 +1,5 @@
 import { Clock, Effect, Schema, Array as Arr } from "effect"
-import {
-	coerceErrorsByTypeRows,
-	coerceErrorsSummary,
-	warehouseDateTimeToIso,
-	formatWarehouseDateTime,
-} from "@maple/query-engine"
+import { coerceErrorsByTypeRows, coerceErrorsSummary, warehouseDateTimeToIso } from "@maple/query-engine"
 import { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
 import {
 	DeploymentEnvironment,
@@ -25,6 +20,7 @@ import {
 	extractFacets,
 	runWarehouseQuery,
 } from "./effect-utils"
+import { default24hTimeRange as defaultErrorsTimeRange } from "./timeseries-utils"
 
 const OptionalServiceArray = Schema.optional(Schema.Array(ServiceName))
 const OptionalDeploymentEnvArray = Schema.optional(Schema.Array(DeploymentEnvironment))
@@ -146,13 +142,6 @@ const GetErrorsFacetsInputSchema = Schema.Struct({
 })
 
 export type GetErrorsFacetsInput = (typeof GetErrorsFacetsInputSchema)["Encoded"]
-
-const defaultErrorsTimeRange = (nowMillis: number) => {
-	return {
-		startTime: formatWarehouseDateTime(nowMillis - 24 * 60 * 60 * 1000),
-		endTime: formatWarehouseDateTime(nowMillis),
-	}
-}
 
 export function getErrorsFacets({ data }: { data: GetErrorsFacetsInput }) {
 	return getErrorsFacetsEffect({ data })

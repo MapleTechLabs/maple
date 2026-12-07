@@ -31,12 +31,6 @@ export function buildCheckoutSuccessUrl(href: string): string {
 	return url.toString()
 }
 
-/** Did this page load come back from Stripe Checkout? */
-export function isCheckoutReturn(searchStr: string | undefined): boolean {
-	if (!searchStr) return false
-	return new URLSearchParams(searchStr).get(CHECKOUT_RETURN_PARAM) === CHECKOUT_RETURN_VALUE
-}
-
 /** The route search without the return marker, for the `replace` that clears it. */
 export function withoutCheckoutReturn<T extends Record<string, unknown>>(search: T): Omit<T, "checkout"> {
 	const { [CHECKOUT_RETURN_PARAM]: _checkout, ...rest } = search

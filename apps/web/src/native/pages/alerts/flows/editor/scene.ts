@@ -11,7 +11,7 @@ import { definedFields } from "@maple/views/parity/render"
 import { AttachConnectableFlowCanvas } from "@maple/views/kit/flow/FlowCanvas"
 import { DEFAULT_GESTURES } from "@maple/views/service-map/xyflow/attach"
 import { Message as CanvasMessage } from "@maple/views/service-map/xyflow/canvas"
-import { Array as Arr, Effect, type Scope } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { ORG } from "../../../../model/kit/alert-test-rows"
 import { CHAINS, DESTINATIONS, FLOW, RULES, STATUS_PAGES } from "../../../../model/alerts/flows/test-fixtures"
 import { CloseRailSheet, LeavePage, Navigate, ShowToast } from "../../../../app-requests"
@@ -33,11 +33,8 @@ import type { FlowEditorModel } from "./model"
 import { openedFrom, openingModel } from "./update"
 import { EMPTY_GRAPH } from "../../../../model/alerts/flows/graph"
 import { hasInput } from "../../../../model/alerts/flows/kinds"
+import { run, button } from "../../../../testing/scene-helpers"
 
-/** Runs a scene; its `expect` steps throw on a failed check, so a resolved run is a passed one. */
-export const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
-
-export const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
 export const text = (value: string) => Locator.text(value)
 export const inspector = (locator: Locator.Locator) =>
 	Locator.inside(HtmlLocator.role("region", { name: "Inspector" }), locator)
@@ -212,3 +209,5 @@ export const NAMES = {
 	leave: LeavePage.make({ url: "/", isReplace: false }).name,
 	closeRail: CloseRailSheet.make({}).name,
 } as const
+
+export { run, button }

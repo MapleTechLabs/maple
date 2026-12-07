@@ -30,6 +30,7 @@ import { type RoutingFlows, routingFlowsOfRead } from "../../../model/alerts/flo
 import { RuleEditorMessage as Msg } from "./messages"
 import { RuleEditorModel } from "./model"
 import { type EditorInputs, lookupDashboardId, lookupWindowOf, previewWindowOf } from "./state"
+import { successValueOf as valueOf } from "../../../queries/result"
 
 export const RuleEditorProps = nativePageProps({ search: AlertsCreateSearch })
 export type RuleEditorProps = typeof RuleEditorProps.Type
@@ -150,9 +151,6 @@ export const RuleEditorDef = Html.component({
 export type RuleEditorQueries = Parameters<Parameters<typeof RuleEditorDef.view>[0]>[0]["queries"]
 
 type InputsSource = Readonly<{ props: RuleEditorProps; queries: RuleEditorQueries }>
-
-const valueOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | null =>
-	AsyncResult.isSuccess(result) ? result.value : null
 
 /** What the draft is built from, off the reads. */
 export const inputsOf = ({ props, queries }: InputsSource): EditorInputs => {

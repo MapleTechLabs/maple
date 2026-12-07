@@ -6,7 +6,7 @@ import * as Policy from "@maple/domain/policy"
 import { Component } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, Navigate, toast } from "../../../app-requests"
 import { reportBreadcrumbs } from "../../../chrome"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { ListOrgRoles, ListRecentNamespaces, ListRoleMembers } from "../../../queries/settings-roles"
@@ -73,9 +73,6 @@ type Impl = Parameters<typeof RoleEditorDef.make>[0]
 type Dollar = Parameters<Extract<Impl["update"], { readonly ClickedRetry: unknown }>["ClickedRetry"]>[0]
 
 const ctxOf = ($: Dollar): Ctx => ({ model: $.model, props: $.props, queries: $.queries })
-
-const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
 
 /** An edit to the drafts, only for a viewer who may change this custom role. */
 const editDraft = ($: Dollar, edit: (draft: Draft) => Draft) => {

@@ -7,7 +7,11 @@ import {
 	quickStartFixturePage,
 } from "../../native/pages/onboarding/quick-start/fixtures"
 import type { QuickStartProps } from "../../native/pages/onboarding/quick-start/model"
-import { DEFAULT_QUICK_START_STATE, STEP_IDS, type StepId } from "../../page/onboarding/quick-start-state"
+import {
+	DEFAULT_QUICK_START_STATE,
+	STEP_IDS,
+	type StepId,
+} from "../../native/model/onboarding/quick-start-state"
 import { labMount, nativeLab } from "../native-lab"
 import { LabAgentState } from "../onboarding-agent-fixture"
 import { fixtureNativeContext } from "../../native/context"

@@ -21,6 +21,7 @@ import {
 import type { AiSessionSpan } from "@maple/domain/http"
 import { parseWarehouseDateTime } from "@maple/query-engine"
 import { Array as Arr, Option, String as Str } from "effect"
+import { isRecord } from "./span-detail"
 
 /**
  * How a span reads on the page. Deliberately coarse — these four are the
@@ -648,8 +649,4 @@ function proseLine(value: string): string | undefined {
 	if (first === undefined) return undefined
 	const line = second !== undefined && LEAD_IN.test(first) ? second : first
 	return line.length > MAX_LABEL_LENGTH ? `${Str.slice(0, MAX_LABEL_LENGTH - 1)(line)}…` : line
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Arr.isArray(value)
 }

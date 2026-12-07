@@ -33,21 +33,6 @@ export function orgRoleNoun(role: string): string {
 	return `${/^[aeiou]/.test(noun) ? "an" : "a"} ${noun}`
 }
 
-/**
- * Whether the signed-in user may leave the organization. The last admin cannot: the org would be
- * left with nobody able to manage it. `adminCount` is undefined while the membership list loads.
- */
-export type LeaveEligibility = "allowed" | "checking" | "last-admin"
-
-export function leaveEligibility(input: {
-	readonly isAdmin: boolean
-	readonly adminCount: number | undefined
-}): LeaveEligibility {
-	if (!input.isAdmin) return "allowed"
-	if (input.adminCount === undefined) return "checking"
-	return input.adminCount > 1 ? "allowed" : "last-admin"
-}
-
 /** The confirm-strip question before a role change, naming what the new role can do. */
 export function roleChangePrompt(name: string, next: OrgRole): { question: string; confirmLabel: string } {
 	const entry = entryOf(next)

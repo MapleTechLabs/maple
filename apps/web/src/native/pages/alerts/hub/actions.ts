@@ -11,13 +11,12 @@ import { editScheduleHref } from "../../../model/alerts/shared/oncall-schedules"
 import { alertsHref, ruleHref } from "../../../model/kit/alert-links"
 import { editMonitorHref } from "../../../model/kit/uptime/commands"
 import type { AlertsHubSearch, AlertsTab } from "../../../../route/search"
-import { Navigate, ShowToast } from "../../../app-requests"
+import { Navigate, toast } from "../../../app-requests"
 import type { HubModel } from "./def"
 import { type HubState, listOf } from "./state"
 import { ToggleMonitor, ToggleRule, UpdateDestination } from "./writes"
 
-export const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
+export { toast }
 
 export const navigate = (search: typeof AlertsHubSearch.Type, tab: AlertsTab) =>
 	Navigate.make({ url: alertsHref(search, tab), isReplace: false })

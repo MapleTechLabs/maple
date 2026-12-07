@@ -4,9 +4,9 @@
 import type { V2OnCallOverride, V2OnCallSchedule } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
-import { Array as Arr, Effect, Predicate, type Scope } from "effect"
+import { Array as Arr, Effect, Predicate } from "effect"
 import { ORG } from "../../../model/kit/alert-test-rows"
 import {
 	memberId,
@@ -19,14 +19,11 @@ import { ENTRY_MODEL, type ScheduleFormModel } from "./def"
 import { addParticipant } from "./edit"
 import { scheduleFormFixtureProps } from "./fixtures"
 import { ScheduleFormPageNoDeps } from "./ScheduleFormPage"
-
-/** Runs a scene; its `expect` steps throw on a failed check, so a resolved run is a passed one. */
-export const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
+import { run, button } from "../../../testing/scene-helpers"
 
 export const ENGINEER = Policy.grantsOf(["org:engineer"])
 export const MEMBER = Policy.grantsOf(["org:member"])
 export const ZONES = ["UTC", "Europe/Berlin", "America/New_York"]
-export const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
 export const text = (value: string) => Locator.text(value)
 export const memberNameOf = (index: number) => oncallMembers[index]?.name ?? ""
 
@@ -78,3 +75,5 @@ export const given = (options: Given = {}) =>
 		if (overrides !== undefined && isFailure(overrides)) s.loadFailed("overrides", overrides)
 		return s
 	})
+
+export { run, button }

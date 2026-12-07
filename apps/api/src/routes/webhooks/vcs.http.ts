@@ -1,9 +1,10 @@
-import { HttpRouter, type HttpServerRequest, HttpServerResponse } from "effect/http"
+import { HttpRouter, type HttpServerRequest } from "effect/http"
 import { Effect, Result, Schema } from "effect"
 import { readBoundedText } from "@maple/backend/http/bounded-body"
 import type { VcsProviderClient } from "@maple/backend/services/integrations/vcs/VcsProviderClient"
 import { VcsProviderRegistry } from "@maple/backend/services/integrations/vcs/VcsProviderRegistry"
 import { VcsSyncQueue } from "@maple/backend/services/integrations/vcs/VcsSyncQueue"
+import { textResponse } from "./responses"
 
 /**
  * In-memory sentinel: lets the span exit Error while the HTTP layer returns a
@@ -20,8 +21,6 @@ class EnqueueFailure extends Schema.TaggedError<EnqueueFailure>()(
 // verifies the signature + maps the event to jobs; this router just enqueues
 // and returns 202. NOT behind auth — authenticity comes from the provider's
 // signature check.
-
-const textResponse = (body: string, status: number) => HttpServerResponse.text(body, { status })
 
 /** GitHub does not deliver payloads over 25 MB, so a larger body is never a real delivery. */
 export const VCS_WEBHOOK_MAX_BYTES = 25 * 1024 * 1024

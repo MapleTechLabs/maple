@@ -2,6 +2,7 @@ import { DateTime, Option, Order, Array as Arr, Record as Rec, String as Str } f
 import { cellText } from "./series/breakdown-rows"
 import { formatNumber, formatValueByUnit } from "@maple/ui/lib/format"
 import { resolveSequentialDomain, type SequentialScaleType } from "./sequential-domain"
+import { asFiniteNumber } from "./timeseries-rows"
 
 // The query-builder heatmap's model: points, the pruned grid, holes, ramp positions
 // and labels.
@@ -20,11 +21,6 @@ export interface HeatmapSlot {
 }
 
 type Row = Readonly<Record<string, unknown>>
-
-const asFiniteNumber = (value: unknown): number => {
-	const parsed = typeof value === "number" ? value : Number(value)
-	return Number.isFinite(parsed) ? parsed : 0
-}
 
 export const deriveHeatmapPoints = (rows: ReadonlyArray<Row>): ReadonlyArray<HeatmapPoint> => {
 	const first = rows[0]

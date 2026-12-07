@@ -197,6 +197,11 @@ export function utcHourFloor(name: string): CH.Expr<DateTime.Utc> {
 	return CH.toStartOfHour(CH.toDateTime(utcSecondsParam(name)))
 }
 
+/** Replace NaN, Infinity and NULL with `fallback` so aggregates always decode as finite numbers. */
+export function ifNotFinite(value: CH.Expr<number | null>, fallback = 0): CH.Expr<number> {
+	return CH.ifNull(CH.ifNotFinite(value, fallback), CH.lit(fallback))
+}
+
 /**
  * A time param rounded up to its hour, the exclusive end of an hourly-rollup read: a window
  * ending on the hour stops there instead of pulling in the hour it ends at.

@@ -80,6 +80,7 @@ import {
 	snappedCorrelationWindow,
 	TraceView as TraceViewName,
 } from "./trace-route"
+import { successValueOf as valueOf } from "../../queries/result"
 
 export const TraceViewProps = Schema.Struct({
 	traceId: Schema.String,
@@ -287,9 +288,6 @@ function correlationArgs(props: TraceViewProps, hierarchy: HierarchyResult): Cor
 		),
 	)
 }
-
-const valueOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | null =>
-	AsyncResult.isSuccess(result) ? result.value : null
 
 const selectedSpanOf = (props: TraceViewProps, trace: LoadedTrace): SpanNodeData | undefined =>
 	props.spanId === undefined || props.spanId === ""

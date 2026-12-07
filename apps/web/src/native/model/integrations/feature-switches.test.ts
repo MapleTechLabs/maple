@@ -1,11 +1,5 @@
 import { describe, expect, it } from "vitest"
-import {
-	completedSwitches,
-	initFeatureSwitches,
-	settledSwitches,
-	shownSwitches,
-	toggledSwitches,
-} from "./feature-switches"
+import { completedSwitches, initFeatureSwitches, shownSwitches, toggledSwitches } from "./feature-switches"
 
 type Switches = Readonly<{ metrics: boolean; events: boolean }>
 const saved: Switches = { metrics: true, events: true }
@@ -32,18 +26,10 @@ describe("feature switches", () => {
 		expect(failed.error).toBe("Forbidden")
 	})
 
-	it("keeps the new value until the status read lands, then follows the status", () => {
+	it("keeps the new value once the save answers", () => {
 		const step = toggledSwitches(initFeatureSwitches, saved, flipEvents)
 		const answered = completedSwitches(step.state, null)
+		expect(answered.isSaving).toBe(false)
 		expect(shownSwitches(answered, saved).events).toBe(false)
-		const reread: Switches = { metrics: true, events: false }
-		const settled = settledSwitches(answered)
-		expect(settled.draft).toBeNull()
-		expect(shownSwitches(settled, reread).events).toBe(false)
-	})
-
-	it("a status read during the save does not drop the pending value", () => {
-		const step = toggledSwitches(initFeatureSwitches, saved, flipEvents)
-		expect(shownSwitches(settledSwitches(step.state), saved).events).toBe(false)
 	})
 })

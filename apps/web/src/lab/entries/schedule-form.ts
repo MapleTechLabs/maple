@@ -23,8 +23,8 @@ import {
 	ONCALL_NOW,
 	oncallMembers,
 	schedulePublicId,
-} from "../../page/alerts/shared/oncall-test-fixtures"
-import { emptyForm, type Form, formFromSchedule } from "../../page/alerts/shared/schedule-draft"
+} from "../../native/model/alerts/shared/oncall-test-fixtures"
+import { emptyForm, type Form, formFromSchedule } from "../../native/model/alerts/shared/schedule-draft"
 import { AppRoute } from "../../route"
 import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"

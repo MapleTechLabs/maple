@@ -12,7 +12,7 @@ import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { BreadcrumbEntry } from "../../breadcrumb"
-import { appRequestsLayer, CloseRailSheet, ShowToast } from "../../app-requests"
+import { appRequestsLayer, CloseRailSheet, toast } from "../../app-requests"
 import { reportBreadcrumbs, reportRails } from "../../chrome"
 import { CONTEXT_RAIL, NO_RAILS } from "../../outbox"
 import { nativePageProps } from "../../context"
@@ -82,9 +82,6 @@ const breadcrumbsOf = (list: Queries["list"], key: string): ReadonlyArray<Breadc
 				: "Loading…",
 	},
 ]
-
-const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
 
 const failedWrite = (title: string) => (failure: LoadFailure) => toast("error", title, failure.message)
 

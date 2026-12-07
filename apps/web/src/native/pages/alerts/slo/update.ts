@@ -3,15 +3,12 @@
 /** The SLO page's update: retries, the alerting switch, the delete and the charts. */
 import * as Chart from "@maple/views/charts/chart"
 import { slosTabHref } from "../../../model/alerts/shared/slo-commands"
-import { Navigate, ReconnectOrgCollections, ShowToast } from "../../../app-requests"
+import { Navigate, ReconnectOrgCollections, toast } from "../../../app-requests"
 import { RefreshSlo, RefreshSloHistory, RefreshSloStatus } from "../../../queries/slo"
 import { canManage, type SloDef, sloIdOf, valueOf } from "./def"
 import { DeleteSlo, ToggleSloAlerting } from "./messages"
 
 type Update = Parameters<typeof SloDef.make>[0]["update"]
-
-const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
 
 export const sloUpdate: Update = {
 	ReadClock: ($, { nowMs }) => $.evolve({ nowMs }),

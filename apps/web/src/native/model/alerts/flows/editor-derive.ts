@@ -15,7 +15,7 @@ import type {
 	V2EscalationChain,
 } from "@maple/domain/http/v2"
 import type { AlertDestinationRow, AlertRuleRow } from "@maple/web-data/collections/alerts"
-import { describeNode, parseEdge, summarizeFlow } from "@maple/alerting-core/flows"
+import { describeNode, parseEdge } from "@maple/alerting-core/flows"
 import { Array as Arr, Option, Order, Schema, String as Str } from "effect"
 import {
 	canPlaceAt,
@@ -218,10 +218,6 @@ export const clauseOf = (
 		: text
 	return Str.capitalize(rest === "" ? text : rest)
 }
-
-/** The flow as sentences, names resolved: what agents and notifications read back. */
-export const summaryOf = (model: Pick<Model, "graph" | "rules" | "destinations" | "chains">): string =>
-	summarizeFlow(model.graph, namesOf(model))
 
 // ---- Last run ----------------------------------------------------------------------------------
 

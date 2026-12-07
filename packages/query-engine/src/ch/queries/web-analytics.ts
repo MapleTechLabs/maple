@@ -15,7 +15,7 @@ import type { ColumnAccessor, CHQuery, ColumnDefs, CHUnionQuery } from "@maple-d
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { orgIdParam, utcSecondsParam } from "../tables"
 import { isBotCond } from "../user-agent"
-import type { FacetOutput } from "./query-helpers"
+import { ifNotFinite, type FacetOutput } from "./query-helpers"
 import { SESSION_LIVE_WINDOW_SECONDS, WEB_ANALYTICS_UNSET } from "@maple/domain/query-engine"
 
 /**
@@ -42,12 +42,6 @@ type EventKind = typeof NAVIGATION | typeof CUSTOM
 // site, so declared here rather than via defineFn — same as session-replays.ts.
 function assumeNotNull<T>(value: CH.Expr<T | null>): CH.Expr<T> {
 	return compileFnCall<T>("assumeNotNull", value)
-}
-
-// ifNotFinite(x, fallback) — avg() over an empty set yields nan, which would
-// then decode as null through a numeric row schema.
-function ifNotFinite(value: CH.Expr<number | null>, fallback: number): CH.Expr<number> {
-	return CH.ifNull(CH.ifNotFinite(value, fallback), CH.lit(fallback))
 }
 
 /**

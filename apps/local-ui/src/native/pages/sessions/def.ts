@@ -12,12 +12,11 @@ import { FilterSectionsMessage, FilterSectionsModel } from "@maple/views/kit/fil
 import { Duration, Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { HttpClient } from "effect/http"
-import { withParams } from "../../../page/contract"
 import { fetchSessionFacets, fetchSessionPage, filtersOf, nextCursor } from "./fetch"
 import { SessionFacets, SessionRow } from "./model"
-import { queryOf } from "../../../route"
 import { NativePageProps, rangeOf } from "../../context"
 import { ResolveLocalWindow } from "../../data/window"
+import { searchParamsOf, hashSearchOf, paramsHash } from "../page-helpers"
 
 export { SessionFacets, SessionRow }
 
@@ -152,10 +151,7 @@ export const WaitSessionsSearch = Command.make(
 		Effect.as(Effect.sleep(SEARCH_DEBOUNCE), LocalSessionsMessage.ElapsedSearchDebounce({ version })),
 )
 
-export const searchParamsOf = (props: NativePageProps) => queryOf(props.context.location)
-
 /** The hash's `q`. */
-export const hashSearchOf = (props: NativePageProps): string => searchParamsOf(props).get("q") ?? ""
 
 type Window = AsyncResult.AsyncResult<{
 	readonly window: { readonly startTime: string; readonly endTime: string }
@@ -205,10 +201,6 @@ export const LocalSessionsDef = Html.component({
 })
 
 /** The same page with `updates` in the hash. */
-export const paramsHash = (
-	props: NativePageProps,
-	updates: Readonly<Record<string, string | null>>,
-): string => withParams(props.context.location, updates)
 
 export const localSessionsDataLayers = [
 	ResolveLocalWindow.layer,
@@ -216,3 +208,5 @@ export const localSessionsDataLayers = [
 	ReadLocalSessionFacets.layer,
 	RefreshSessions.layer,
 ] as const
+
+export { searchParamsOf, hashSearchOf, paramsHash }

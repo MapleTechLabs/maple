@@ -8,40 +8,8 @@ import {
 	type WideningTarget,
 } from "../shared/dictionary-types.ts";
 
-import type { ESTree, Scope, SourceCode, Variable } from "@oxlint/plugins";
-
-const commentOwnerKinds = new Set([
-	"ExpressionStatement",
-	"PropertyDefinition",
-	"ReturnStatement",
-	"ThrowStatement",
-	"VariableDeclaration",
-]);
-
-function hasSafetyComment(sourceCode: SourceCode, node: ESTree.Node): boolean {
-	let current = node;
-	while (true) {
-		if (
-			sourceCode
-				.getCommentsBefore(current)
-				.some((comment) => comment.end <= node.start && /\bSAFETY\s*:/u.test(comment.value))
-		) {
-			return true;
-		}
-		const parent = current.parent;
-	if (commentOwnerKinds.has(current.type)) {
-			return (
-				parent !== null &&
-				parent.type === "ExportNamedDeclaration" &&
-				sourceCode
-					.getCommentsBefore(parent)
-					.some((comment) => comment.end <= node.start && /\bSAFETY\s*:/u.test(comment.value))
-			);
-		}
-		if (parent === null || parent.type === "Program") return false;
-		current = parent;
-	}
-}
+import type { ESTree, SourceCode, Variable } from "@oxlint/plugins";
+import { hasSafetyComment, resolveVariable } from "../shared/ast.ts";
 
 function unwrapExpression(expression: ESTree.Expression): ESTree.Expression {
 	let current = expression;
@@ -55,19 +23,6 @@ function unwrapExpression(expression: ESTree.Expression): ESTree.Expression {
 		current = current.expression;
 	}
 	return current;
-}
-
-function resolveVariable(
-	sourceCode: SourceCode,
-	identifier: ESTree.IdentifierReference,
-): Variable | null {
-	let scope: Scope | null = sourceCode.getScope(identifier);
-	while (scope !== null) {
-		const variable = scope.set.get(identifier.name);
-		if (variable !== undefined) return variable;
-		scope = scope.upper;
-	}
-	return null;
 }
 
 function variableDeclarator(variable: Variable): ESTree.VariableDeclarator | null {

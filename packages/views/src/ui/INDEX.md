@@ -566,11 +566,10 @@ comment whose first sentence becomes its line here, and move the existing copies
 
 ## apps/web/src/page/kit
 
-
 ## apps/web/src/native/model/kit
 
 - `apps/web/src/native/model/kit/advanced-filter.ts` `ADVANCED`: The where editor's box in the dialog: mono, resizable, a few lines tall.
-- `apps/web/src/native/model/kit/agent-handoff.ts` `AgentSurface`, `ClipboardOutcome`, `Message`, `handoffPrompt`, `readArm`, `mintHandoff`, `loadAgentRun`, `AgentEvent`: The coding-agent prompt's handoff: Copy mints a single-use code into the prompt (a new run), and the run's stages are read back while the connect step polls.
+- `apps/web/src/native/model/kit/agent-handoff.ts` `AgentSurface`, `ClipboardOutcome`, `Message`, `handoffPrompt`, `readArm`, `AgentEvent`: The coding-agent prompt's handoff: Copy mints a single-use code into the prompt (a new run), and the run's stages are read back while the connect step polls.
 - `apps/web/src/native/model/kit/alert-links.ts` `ruleHref`, `incidentHref`, `alertsHref`, `createHref`: URLs into the alerts pages: a rule, an incident, a hub tab with its filters and the create page.
 - `apps/web/src/native/model/kit/alert-time.ts` `msIso`, `formatSpan`, `everyMinutes`: How alert pages write times: ISO stamps, spans in their two largest units, check cadences.
 - `apps/web/src/native/model/kit/analytics-filter-rail.ts` `Breakdowns`, `isHostLike`: The session-dimension filter rail of /analytics and /product-analytics, its options from `getWebAnalyticsBreakdowns`.
@@ -578,7 +577,7 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `apps/web/src/native/model/kit/audit-entry-link.ts` `auditEntryHref`: The Settings audit log ending at one entry, with that entry open.
 - `apps/web/src/native/model/kit/autocomplete-lookups.ts` `AutocompleteLookup`, `AUTOCOMPLETE`, `LookupNames`, `names`, `lookupField`, `autocompleteLookup`: The autocomplete lookups a query builder fetches once it is first focused, each reduced to the names it suggests.
 - `apps/web/src/native/model/kit/billing/ai-card-gate.ts` `BILLING`, `AI`: Where Maple AI starts, while it waits on billing (`PageContext.aiCardGate`): the notice a surface shows in place of its AI, and the link that takes a start button's place.
-- `apps/web/src/native/model/kit/billing/checkout-return.ts` `CHECKOUT`, `CHECKOUT`, `buildCheckoutSuccessUrl`, `isCheckoutReturn`, `withoutCheckoutReturn`: The round trip through Stripe Checkout.
+- `apps/web/src/native/model/kit/billing/checkout-return.ts` `CHECKOUT`, `CHECKOUT`, `buildCheckoutSuccessUrl`, `withoutCheckoutReturn`: The round trip through Stripe Checkout.
 - `apps/web/src/native/model/kit/billing/plan-gating.ts` `isLegacyPlan`, `isUsableCustomer`, `getActivePlan`, `hasSelectedPlan`, `hasPaidPlan`, `getLapsedPlan`, `hasLapsedPlan`, `resolvePlanAccess`, `getTrialStatus`, `getNoCardTrial`, `hasEndedNoCardTrial`, `getAiCardGate`, `getTrialNotice`, `hasBringYourOwnCloudAddOn`, `getFeatureQuotas`, `getQuotaStatus`, `getPastDueSubscription`, `getLegacyPlanInfo`: Metered ingestion features whose usage we surface alerts for.
 - `apps/web/src/native/model/kit/billing/plans.ts` `getPlanFeatures`, `getPlanDescription`, `sentenceCasePlanName`, `planDisplayName`: Plan copy: each plan's feature list, description and display name.
 - `apps/web/src/native/model/kit/billing/uptime-allowance.ts` `MonitorAllowance`, `monitorAllowanceOf`, `monitorCostNotice`: The org's uptime monitor balance: how many the plan includes, how many it has, and what past them costs.
@@ -586,7 +585,7 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `apps/web/src/native/model/kit/chart-card.ts` `CHART`: The card a chart sits in: an optional header (title, legend, scope) over the plot area.
 - `apps/web/src/native/model/kit/chart-zoom.ts` `zoomSearchPatch`: A span dragged across a chart as the URL's absolute window: whole seconds, at least a minute, no preset.
 - `apps/web/src/native/model/kit/checkout-return.ts` `Model`: Back from Stripe (`?checkout=complete`), a page waits on the Autumn sync.
-- `apps/web/src/native/model/kit/clipboard.ts` `copiedTitle`, `copyFailedTitle`, `copyToast`: A finished copy's toast title, sentence case: `message` reads "Message copied".
+- `apps/web/src/native/model/kit/clipboard.ts` `copiedTitle`, `copyFailedTitle`: A finished copy's toast title, sentence case: `message` reads "Message copied".
 - `apps/web/src/native/model/kit/collection-load.ts` `COLLECTION`, `ENRICHMENT`, `collectionLoadFailed`: Whether a collection a page is still waiting on failed to load.
 - `apps/web/src/native/model/kit/commit-card.ts` `isResolvableSha`, `firstLine`, `CommitDetail`, `CommitFailure`, `commitDetailsKey`, `readCommitDetail`, `readCommitDetails`, `loadCommitDetail`: The commit SHA hover card: its state machine (arm, lookup, settle), the body it renders once the lookup settles, and the lookup itself.
 - `apps/web/src/native/model/kit/compliance-line.ts` `COMPLIANCE`, `DPA`: The compliance footnote under the plan pickers (DPA available, SOC 2 and ISO 27001 in progress).
@@ -641,7 +640,6 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `apps/web/src/native/model/kit/refusal.ts` `refusalFailure`: A request the API refused with its own words (a 400 validation or a 403), kept as a LoadFailure so its message shows; those errors are not public bodies, so `settleTo` would rea...
 - `apps/web/src/native/model/kit/replay-privacy.ts` `REPLAY`: Session-replay privacy convention for the dashboard, which records itself with rrweb (`otel-layer.ts`) at `maskAllInputs: true` / `maskAllText: false`, so any secret rendered as...
 - `apps/web/src/native/model/kit/retention.ts` `SIGNAL`, `SIGNAL`, `SIGNAL`, `FIXED`, `READ`, `periodLabel`, `periodOptions`, `parsePeriod`, `dayLabel`, `horizonWith`, `overridingSources`, `changeSentence`: What a retention period reads as, and what changing one does, for the Retention tab and a source.
-- `apps/web/src/native/model/kit/route-window.ts` `isWindowChange`, `snapModeOf`, `routeWindowStep`, `contextWindowStep`: A page's time window across `routeChanged`: re-resolved only when its own fields moved, and only Reload revalidates unchanged keys.
 - `apps/web/src/native/model/kit/save-bar.ts` `SAVE`: Floats while a settings tab has unsaved edits; Mod+S presses its Save (the shell's `globalShortcuts`).
 - `apps/web/src/native/model/kit/save-file.ts` `saveFile`: Hands the viewer a file to save: `contents` as `name`, through a temporary anchor.
 - `apps/web/src/native/model/kit/saved-views/model.ts` `SavedView`, `Form`, `Delete`, `Model`, `activeViewOf`, `isFormPending`: The Views control an explorer embeds (`/logs`, `/traces`, `/metrics`): its menu, the views it lists, and the save, rename and delete dialogs.
@@ -660,7 +658,7 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `apps/web/src/native/model/kit/session-grants.ts` `canManageOnCall`, `canManageSlos`, `denialReason`, `denialTooltip`: What the session's permissions allow, and the denial a control without one shows.
 - `apps/web/src/native/model/kit/settings-section.ts` `INLINE`: The one inline link style across settings: primary text, underlined on hover.
 - `apps/web/src/native/model/kit/severity-tokens.ts` `VALUE`, `SPARK`, `BAR`, `BAR`, `STATUS`, `STATUS`, `statusLabel`: Canonical severity/status → Tailwind class maps for the infrastructure UI.
-- `apps/web/src/native/model/kit/sheet-param.ts` `SHEET`, `withSheetParam`, `sheetParamOf`, `SheetHistoryState`, `dismissalOf`, `pushSheetUrl`, `dismissSheetUrl`: A side sheet held in the URL as `?sheet=<id>`.
+- `apps/web/src/native/model/kit/sheet-param.ts` `SHEET`, `withSheetParam`, `SheetHistoryState`, `dismissalOf`, `pushSheetUrl`, `dismissSheetUrl`: A side sheet held in the URL as `?sheet=<id>`.
 - `apps/web/src/native/model/kit/signal-empty-state.ts` `SIGNAL`: The dashboard's copy for a signal's empty state: where each signal comes from, and the setup page and guides it links.
 - `apps/web/src/native/model/kit/signal-presence.ts` `loadSignalPresences`: Signal presence: which telemetry signals the org has sent.
 - `apps/web/src/native/model/kit/source-maps.ts` `SERVICE`, `ServiceSourceMaps`, `listServiceSourceMaps`, `latestRelease`: The source map reads the pages show, as Effects their Commands wrap.
@@ -684,5 +682,5 @@ comment whose first sentence becomes its line here, and move the existing copies
 
 ## apps/local-ui/src/page/kit
 
-- `apps/local-ui/src/page/kit/local-time.ts` `TimeFormat`, `formatDateTime`, `formatTimestamp`: Local timestamps over a locale and zone read once in Flags, so the views never read the browser's locale or zone themselves.
+- `apps/local-ui/src/page/kit/local-time.ts` `TimeFormat`, `formatDateTime`: Local timestamps over a locale and zone read once in Flags, so the views never read the browser's locale or zone themselves.
 - `apps/local-ui/src/page/kit/log-sheet.ts` `traceHash`: The trace page with the log's span selected.

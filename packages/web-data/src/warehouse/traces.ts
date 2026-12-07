@@ -41,6 +41,7 @@ import {
 	transformSpan,
 	type SpanHierarchyRow,
 } from "@maple/ui/lib/span-tree"
+import { default24hTimeRange as defaultTimeRange } from "./timeseries-utils"
 
 const toTraceId = Schema.decodeSync(TraceId)
 
@@ -914,13 +915,6 @@ export type GetSpanAttributeKeysInput = typeof GetSpanAttributeKeysInputSchema.T
 
 export function getSpanAttributeKeys({ data }: { data: GetSpanAttributeKeysInput }) {
 	return getSpanAttributeKeysEffect({ data })
-}
-
-const defaultTimeRange = (nowMillis: number) => {
-	return {
-		startTime: formatWarehouseDateTime(nowMillis - 24 * 60 * 60 * 1000),
-		endTime: formatWarehouseDateTime(nowMillis),
-	}
 }
 
 const getSpanAttributeKeysEffect = Effect.fn("QueryEngine.getSpanAttributeKeys")(function* ({

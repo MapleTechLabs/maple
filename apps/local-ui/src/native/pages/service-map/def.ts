@@ -24,11 +24,11 @@ import { Duration, Effect, Schema } from "effect"
 import { HttpClient } from "effect/http"
 import { AsyncResult } from "effect/reactivity"
 import { resolveRange } from "../../../lib/time"
-import { withParams } from "../../../page/contract"
 import { NativePageProps, rangeOf } from "../../context"
 import { ResolveLocalWindow, type ResolvedWindow } from "../../data/window"
 import { graphRowsOf, LocalServiceMapData } from "./data"
 import { fetchServiceMap } from "./fetch"
+import { paramsHash } from "../page-helpers"
 
 const STORED_KEYS: StoredKeys = {
 	layout: "maple-local:service-map.layout",
@@ -167,11 +167,6 @@ export const LocalServiceMapDef = Html.component({
 	},
 })
 
-export const paramsHash = (
-	props: NativePageProps,
-	updates: Readonly<Record<string, string | null>>,
-): string => withParams(props.context.location, updates)
-
 export const localServiceMapDataLayers = [
 	ResolveLocalWindow.layer,
 	ReadLocalServiceMap.layer,
@@ -180,3 +175,5 @@ export const localServiceMapDataLayers = [
 	SaveServiceMapLayout.layer,
 	RefreshServiceMap.layer,
 ] as const
+
+export { paramsHash }

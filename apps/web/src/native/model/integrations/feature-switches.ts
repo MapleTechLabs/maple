@@ -35,7 +35,3 @@ export const completedSwitches = <A>(
 	failure: string | null,
 ): FeatureSwitchesState<A> =>
 	failure === null ? { ...state, isSaving: false } : { draft: null, isSaving: false, error: failure }
-
-/** A status read landed: once no save is in flight, the saved switches take over again. */
-export const settledSwitches = <A>(state: FeatureSwitchesState<A>): FeatureSwitchesState<A> =>
-	state.isSaving || state.draft === null ? state : { ...state, draft: null }

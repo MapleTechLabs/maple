@@ -6,14 +6,11 @@ import { sha256FileSync } from "../checkpoint-digest"
 import { type ArchiveSignal } from "./signals"
 import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import { describeError } from "../store-errors"
-import { ArchiveError } from "./errors"
+import { ArchiveError, refuse } from "./errors"
 
 const decodeJsonRecord = Schema.decodeUnknownSync(
 	Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
 )
-
-const refuse = (message: string): Effect.Effect<never, ArchiveError> =>
-	Effect.fail(new ArchiveError({ message }))
 
 /** chDB calls, syscalls and row decoding fail with their own message, as they did when thrown. */
 const io = <A>(run: () => A): Effect.Effect<A, ArchiveError> =>

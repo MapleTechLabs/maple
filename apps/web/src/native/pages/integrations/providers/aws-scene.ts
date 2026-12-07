@@ -1,16 +1,15 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The AWS card's Story and HtmlScene on a case, shared by its behaviour and grants tests. */
-import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
-import { Array as Arr, Effect, Record as Rec, type Scope } from "effect"
+import { Array as Arr, Effect, Record as Rec } from "effect"
 import { awsProps, seededAwsCard } from "./aws-fixtures"
 import type { AwsIngestAnswer } from "./aws-model"
 import type { AwsCase } from "./aws-states"
+import { run, button } from "../../../testing/scene-helpers"
 
-export const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 export const text = (value: string) => Locator.text(value)
-export const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
 
 export const argsOf = (
 	s: Readonly<{ pending: ReadonlyArray<{ readonly command: { readonly args: unknown } }> }>,
@@ -49,3 +48,5 @@ export const given = (c: AwsCase) =>
 		if (c.ingest !== undefined) s.loaded("ingests", ingestsOf(c))
 		return s
 	})
+
+export { run, button }

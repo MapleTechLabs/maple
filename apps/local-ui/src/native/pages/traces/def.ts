@@ -13,14 +13,13 @@ import { formatCompact } from "@maple/views/ui/filters/range-format"
 import { Array as Arr, Duration, Effect, Option, Schema } from "effect"
 import { HttpClient } from "effect/http"
 import { AsyncResult } from "effect/reactivity"
-import { withParams } from "../../../page/contract"
-import { queryOf } from "../../../route"
 import { NativePageProps, rangeOf } from "../../context"
 import { ResolveLocalWindow, type ResolvedWindow } from "../../data/window"
 import { fetchTraceFacets } from "./fetch-facets"
 import { fetchTracePage, nextCursor } from "./fetch-traces"
 import { FILTER_KEYS, filtersOf, type TraceFilters } from "./filters"
 import { TraceFacets, TraceRow } from "./rows"
+import { searchParamsOf, hashSearchOf, paramsHash } from "../page-helpers"
 
 /** A sidebar facet the list takes one value of: its URL param. */
 export const FacetParam = Schema.Literals(["env", "ns", "service", "span", "method", "status"])
@@ -158,10 +157,6 @@ export const WaitTracesDuration = Command.make(
 		),
 )
 
-export const searchParamsOf = (props: NativePageProps) => queryOf(props.context.location)
-
-export const hashSearchOf = (props: NativePageProps): string => searchParamsOf(props).get("q") ?? ""
-
 export const traceFiltersOf = (props: NativePageProps): TraceFilters => filtersOf(searchParamsOf(props))
 
 /** The params the reads depend on, in one order: another param (the range, a selection) keeps the key. */
@@ -222,14 +217,11 @@ export const LocalTracesDef = Html.component({
 	},
 })
 
-export const paramsHash = (
-	props: NativePageProps,
-	updates: Readonly<Record<string, string | null>>,
-): string => withParams(props.context.location, updates)
-
 export const localTracesDataLayers = [
 	ResolveLocalWindow.layer,
 	ListLocalTraces.layer,
 	ReadLocalTraceFacets.layer,
 	RefreshTraces.layer,
 ] as const
+
+export { searchParamsOf, hashSearchOf, paramsHash }

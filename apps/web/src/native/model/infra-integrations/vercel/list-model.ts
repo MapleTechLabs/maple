@@ -99,46 +99,6 @@ export function vercelProjectRow(
 	return toRow(projectId, status?.name ?? (row?.projectName || projectId), status, row)
 }
 
-export interface VercelFleetTotals {
-	readonly requests: number
-	readonly requests5xx: number
-	readonly errorPercent: number | null
-	readonly cacheHitPercent: number | null
-	readonly errorLogs: number
-	readonly invocations: number
-	readonly coldStarts: number
-	readonly coldStartPercent: number | null
-}
-
-export function vercelFleetTotals(rows: ReadonlyArray<VercelInfraProject>): VercelFleetTotals {
-	let requests = 0
-	let requests5xx = 0
-	let cacheHits = 0
-	let cacheLookups = 0
-	let errorLogs = 0
-	let invocations = 0
-	let coldStarts = 0
-	for (const row of rows) {
-		requests += row.requests
-		requests5xx += row.requests5xx
-		cacheHits += row.cacheHits
-		cacheLookups += row.cacheLookups
-		errorLogs += row.errorLogs
-		invocations += row.invocations
-		coldStarts += row.coldStarts
-	}
-	return {
-		requests,
-		requests5xx,
-		errorPercent: percentOf(requests5xx, requests),
-		cacheHitPercent: percentOf(cacheHits, cacheLookups),
-		errorLogs,
-		invocations,
-		coldStarts,
-		coldStartPercent: percentOf(coldStarts, invocations),
-	}
-}
-
 /**
  * The window's whole bucket grid, `toStartOfInterval`'s multiples of the bucket since the epoch.
  * The warehouse skips buckets with no records; for a drain that is a real zero, and a chart drawn

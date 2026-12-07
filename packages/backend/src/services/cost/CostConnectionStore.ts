@@ -3,6 +3,7 @@
 // removing it removes the source. A provider checks its credential with its vendor before saving.
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { CostConnections, CostSources } from "@maple/db/tables"
+import { CostConnectionPersistenceError, CostConnectionValidationError } from "@maple/domain/http"
 import type { OrgId, UserId } from "@maple/primitives"
 import { Clock, Context, Effect, Layer, Option, Redacted, Schema } from "effect"
 import { randomUUID } from "node:crypto"
@@ -24,6 +25,13 @@ export class CostConnectionStoreError extends Schema.TaggedError<CostConnectionS
 ) {}
 
 const secretFailed = (message: string) => new CostConnectionStoreError({ message, reason: "secret" })
+
+/** Shared validation error helper for pasted-credential cost connection services. */
+export const refused = (message: string) => new CostConnectionValidationError({ message })
+
+/** Shared `CostConnectionStoreError -> CostConnectionPersistenceError` mapper. */
+export const toPersistenceError = (error: CostConnectionStoreError) =>
+	new CostConnectionPersistenceError({ message: error.message })
 
 /** A failed `load`, as what the sync does next: a credential that will not open needs replacing. */
 export const loadFailureOf =

@@ -19,7 +19,7 @@ import { parseArchiveActivePointer } from "./manifest"
 import { archiveSignal } from "./signals"
 import { decodeJsonSync } from "../json"
 import { describeError } from "../store-errors"
-import { ArchiveError } from "./errors"
+import { ArchiveError, refuse } from "./errors"
 
 // Crash-recovery journal for archive generation. Each entry records the last
 // fsync-complete boundary before the next destructive step, so it may trail the
@@ -184,9 +184,6 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 	typeof value === "object" && value !== null
 
 const nowIso: Effect.Effect<string> = Effect.map(DateTime.now, DateTime.formatIso)
-
-const refuse = (message: string): Effect.Effect<never, ArchiveError> =>
-	Effect.fail(new ArchiveError({ message }))
 
 /** Reads, decoders and path builders fail with their own message, as they did when thrown. */
 const io = <A>(run: () => A): Effect.Effect<A, ArchiveError> =>

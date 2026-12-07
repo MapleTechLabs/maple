@@ -6,7 +6,7 @@ import { failureMessage } from "@maple/views/data/load-failure"
 import { updateFilterSections, withRemembered } from "@maple/views/kit/filters/FilterSections"
 import { Array as Arr, Option } from "effect"
 import { AppRoute, hrefOf } from "../../../../route"
-import { CloseRailSheet, Navigate, ShowToast } from "../../../app-requests"
+import { CloseRailSheet, Navigate, toast } from "../../../app-requests"
 import { rejectedRangeTitle } from "../../../kit/TimeRangePicker"
 import { RefreshCostAfterLink, RefreshCostAfterWrite, RetryCostReads } from "../../../queries/cost-page"
 import {
@@ -26,9 +26,6 @@ type Update = Parameters<typeof CostDef.make>[0]["update"]
 
 const navigate = (search: Search) =>
 	Navigate.make({ url: hrefOf(AppRoute.Cost({ search })), isReplace: false })
-
-const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
 
 /** The dialog on `step`, as a new opening of it: its connection is read again. */
 const onStep = (opening: number, step: AddStep) => ({ addStep: step, addOpening: opening + 1 })

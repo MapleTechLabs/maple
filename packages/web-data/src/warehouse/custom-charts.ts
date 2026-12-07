@@ -16,6 +16,7 @@ import {
 	firstFullBucketIso,
 	toIsoBucket,
 	trimSparseLeadingBuckets,
+	sortByBucket,
 } from "./timeseries-utils"
 import {
 	CommitSha,
@@ -123,10 +124,6 @@ function querySpanMetricsCalls(params: {
 		}
 		return { data }
 	})
-}
-
-function sortByBucket<T extends { bucket: string }>(rows: T[]): T[] {
-	return Arr.sort(rows, (left: T, right: T) => Str.localeCompare(right.bucket)(left.bucket))
 }
 
 /**

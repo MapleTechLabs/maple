@@ -19,7 +19,7 @@ import {
 	savedPlanetscaleFeatures,
 } from "../../../model/infra-integrations/planetscale/integration/planetscale"
 import { successOf } from "../../../model/infra-integrations/kit/success-of"
-import { ShowToast } from "../../../app-requests"
+import { toast } from "../../../app-requests"
 import { PlanetscaleDatabases, PlanetscaleStatus } from "../../../queries/integrations"
 import { type ProviderCardEvent, ProviderCardEvents, ProviderCardProps } from "../detail/provider-card"
 import { RetryStatuses } from "../hub-messages"
@@ -77,9 +77,6 @@ const canManage = (props: ProviderCardProps) => Policy.can(props.grants, "integr
 const nowOf = (model: PlanetscaleCardModel, props: ProviderCardProps) => model.clockMs ?? props.nowMs
 
 const reread = RetryStatuses.make({ names: ["planetscale"] })
-
-const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
 
 const saveFeatures = (flag: typeof PlanetscaleFeatureFlag.Type, enabled: boolean) =>
 	SavePlanetscaleFeatures.make({ flag, enabled }).pipe(

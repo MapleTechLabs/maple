@@ -10,13 +10,12 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { FleetRead } from "../../../model/infra-integrations/gcp/data"
 import type { LogVolume } from "../../../model/infra-integrations/gcp/integration/gcp-schema"
 import { gcpNothingSeen } from "../../../model/infra-integrations/gcp/connector-state"
-import { Array as Arr, Effect, type Scope } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { gcpProps, seededGcpCard } from "./gcp-fixtures"
 import type { GcpAnswer, GcpCase } from "./gcp-states"
+import { run } from "../../../testing/scene-helpers"
 
 export type Viewer = Readonly<{ grants?: ReadonlyArray<Policy.Permission> }>
-
-export const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
 export const argsOf = (
 	s: Readonly<{ pending: ReadonlyArray<{ readonly command: { readonly args: unknown } }> }>,
@@ -80,3 +79,5 @@ export const given = (c: GcpCase, viewer: Viewer = {}) =>
 		settle(s, c)
 		return s
 	})
+
+export { run }

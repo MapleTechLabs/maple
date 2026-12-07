@@ -8,7 +8,6 @@ import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@maple/views/kit/Empty"
 import { InlineCode } from "@maple/views/kit/InlineCode"
 import { SkeletonList } from "@maple/views/kit/Skeleton"
-import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { TimeWindow } from "../../../data/time-range"
@@ -19,6 +18,7 @@ import { LinkTabStrip } from "../../kit/LinkTabStrip"
 import { TimeControls } from "../../kit/TimeControls"
 import { TimeRangePicker, TimeSearchPatch } from "../../kit/TimeRangePicker"
 import { AgentSessionsTag } from "../../queries/agent-evals"
+import { matchRead } from "../../queries/result"
 
 /** The trail's first crumb on every agent sessions page. */
 export const AGENT_SESSIONS_CRUMB = { label: "Agent sessions", href: "/agent-sessions" }
@@ -184,17 +184,7 @@ export const TableLoading = <M>(h: Html.H<M>, rows: number) =>
 		.class("px-6 pt-5")
 		.children(SkeletonList(h, { rows, rowClassName: "h-[38px]", className: "gap-1.5 py-3" }))
 
-/** A read's result as the Foldkit pages' `AsyncData` read it: none yet, failed, or its value. */
-export const matchRead = <A, B>(
-	result: AsyncResult.AsyncResult<A, LoadFailure>,
-	cases: Readonly<{ onEmpty: () => B; onFailure: (failure: LoadFailure) => B; onData: (value: A) => B }>,
-): B =>
-	AsyncResult.matchWithError(result, {
-		onInitial: cases.onEmpty,
-		onError: cases.onFailure,
-		onDefect: (defect) => cases.onFailure(toLoadFailure(defect)),
-		onSuccess: ({ value }) => cases.onData(value),
-	})
+export { matchRead }
 
 /** A loaded read fetching again (a Reload, a new window): its rows dim until the answer lands. */
 export const isRefreshing = (result: AsyncResult.AsyncResult<unknown, unknown>) =>

@@ -16,7 +16,7 @@ import {
 import { isArchiveSignalName } from "./signals"
 import { decodeJsonSync } from "../json"
 import { describeError } from "../store-errors"
-import { ArchiveError } from "./errors"
+import { ArchiveError, refuse } from "./errors"
 
 // Versioned, strict archive manifest and pointer formats.
 //
@@ -143,9 +143,6 @@ const TUNING_KEYS = new Set([
 	"targetChunkBytes",
 	"minFreeSpaceReserve",
 ])
-
-const refuse = (message: string): Effect.Effect<never, ArchiveError> =>
-	Effect.fail(new ArchiveError({ message }))
 
 /** Reads and syscalls fail with their own message, as they did when thrown. */
 const io = <A>(run: () => A): Effect.Effect<A, ArchiveError> =>

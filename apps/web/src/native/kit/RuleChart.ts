@@ -37,6 +37,7 @@ import { Array as Arr, Record as Rec } from "effect"
 import { RAIL_CELLS, RuleChartRail } from "./RuleChartRail"
 import { RuleChartNotes } from "./RuleChartNotes"
 import { SeriesLegend } from "./SeriesLegend"
+import { asFiniteNumber as num } from "@maple/views/charts/timeseries-rows"
 
 // The alert rule chart (Effect UI): the rule's signal against its thresholds, with incidents and
 // no-data windows as bands, its notes and the checks' rail.
@@ -58,11 +59,6 @@ export const RULE_CHART_TOKENS: ReadonlyArray<string> = [
 // Blue in both themes: `--chart-1` is the dark theme's orange, the warning threshold's colour.
 const SIGNAL_TOKEN = "--chart-p50"
 const CHART_HEIGHT = 300
-
-const num = (value: unknown): number => {
-	const parsed = typeof value === "number" ? value : Number(value)
-	return Number.isFinite(parsed) ? parsed : 0
-}
 
 export type RuleChartInputs<M> = ChartViewOptions<M> &
 	Readonly<{

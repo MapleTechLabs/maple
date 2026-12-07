@@ -14,7 +14,6 @@ import {
 	vitalRating,
 	vitalsByKey,
 	requestClassRows,
-	vercelFleetTotals,
 	vercelProjectLogAttrs,
 	vercelProjectRow,
 	vercelProjectRows,
@@ -99,23 +98,6 @@ describe("vercelProjectRow", () => {
 	})
 })
 
-describe("vercelFleetTotals", () => {
-	it("sums the fleet and has no cache rate when nothing was looked up", () => {
-		expect(
-			vercelFleetTotals([
-				row("a", { requests: 300, requests5xx: 3, errorLogs: 2 }),
-				row("b", { requests: 100, requests5xx: 1, errorLogs: 5 }),
-			]),
-		).toMatchObject({
-			requests: 400,
-			requests5xx: 4,
-			errorPercent: 1,
-			cacheHitPercent: null,
-			errorLogs: 7,
-		})
-	})
-})
-
 describe("fillBuckets", () => {
 	const window = { startTime: "2026-10-19 12:00:00", endTime: "2026-10-19 12:20:00", bucketSeconds: 300 }
 
@@ -186,7 +168,7 @@ describe("explorer filters", () => {
 })
 
 describe("cold starts", () => {
-	it("rates cold starts per project and across the team, none without invocations", () => {
+	it("rates cold starts per project, none without invocations", () => {
 		const rows = vercelProjectRows(
 			[project("p1", "web"), project("p2", "docs")],
 			[row("p1", { invocations: 200, coldStarts: 10 }), row("p2")],
@@ -195,11 +177,6 @@ describe("cold starts", () => {
 			["docs", null],
 			["web", 5],
 		])
-		const totals = vercelFleetTotals([
-			row("p1", { invocations: 200, coldStarts: 10 }),
-			row("p2", { invocations: 50, coldStarts: 15 }),
-		])
-		expect(totals.coldStartPercent).toBe(10)
 	})
 })
 

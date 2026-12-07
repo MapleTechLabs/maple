@@ -5,7 +5,7 @@ import { defineNativePage } from "../native/island"
 import { hubPageSpec } from "../native/pages/alerts/hub"
 import { hubFixtureProps, hubIslandFixturePage } from "../native/pages/alerts/hub/fixtures"
 import type { HubAnswers } from "../native/pages/alerts/hub/states"
-import { hubAt } from "../page/kit/alert-test-rows"
+import { hubAt } from "../native/model/kit/alert-test-rows"
 import type { LabData } from "./lab-state"
 import { nativeShellLab } from "./native-shell-lab"
 

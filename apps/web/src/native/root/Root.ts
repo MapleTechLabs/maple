@@ -2,8 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /**
  * The native root (Effect UI): one component on `#app` that owns the session, the route, the shell
- * and the open page, and mounts every registered page as a keyed child. Behind
- * `VITE_MAPLE_NATIVE_ROOT=1` until the switch (`docs/effect-ui-migration.md`, "Z1 plan").
+ * and the open page, and mounts every registered page as a keyed child.
  */
 import { Component, Head, type View } from "effect/ui"
 import { queryPersistenceLayer } from "../queries/persistence"

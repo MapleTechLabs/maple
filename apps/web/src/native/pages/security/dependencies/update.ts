@@ -5,7 +5,7 @@ import type { DependencyFindingStatus, DependencyFindingTriageStatus } from "@ma
 import { Command } from "effect/ui"
 import * as Field from "@maple/views/kit/Field"
 import { Array as Arr, Option, String as Str } from "effect"
-import { CloseRailSheet, Navigate, ShowToast } from "../../../app-requests"
+import { CloseRailSheet, Navigate, toast } from "../../../app-requests"
 import {
 	PollDependencyRepositories,
 	RefreshDependencyFindings,
@@ -31,9 +31,6 @@ import { canManage } from "./model"
 import { viewStateOf } from "./state"
 
 type Impl = Parameters<typeof DependenciesDef.make>[0]
-
-const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
 
 const TRIAGE_TOAST = {
 	open: "Finding reopened",

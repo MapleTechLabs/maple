@@ -18,10 +18,6 @@ export const withSheetParam = (href: string, id: string | undefined): string => 
 	return `${url.pathname}${url.search}${url.hash}`
 }
 
-/** The open sheet named in `href`, if any. */
-export const sheetParamOf = (href: string): Option.Option<string> =>
-	Option.filter(Option.fromNullOr(new URL(href, BASE).searchParams.get(SHEET_PARAM)), (id) => id !== "")
-
 /** The history entry state `pushSheetUrl` writes. */
 export const SheetHistoryState = Schema.Struct({ mapleSheet: Schema.String })
 

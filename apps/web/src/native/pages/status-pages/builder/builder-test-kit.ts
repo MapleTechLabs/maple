@@ -6,7 +6,7 @@ import { Story } from "effect/ui/testing"
 import type { V2UptimeMonitor } from "@maple/domain/http/v2"
 import type * as Policy from "@maple/domain/policy"
 import { statusPageOrgKey } from "@maple/domain/status-page"
-import { Array as Arr, Effect, type Scope } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { httpMonitor, monitorId } from "../../../model/kit/uptime/test-monitors"
 import { BUILDER_NOW } from "../builder-states"
 import { ENGINEER } from "../list-states"
@@ -15,11 +15,10 @@ import { BuilderPageNoDeps } from "./BuilderPage"
 import { builderFixtureProps } from "./fixtures"
 import { BuilderMessage as Msg, ComputeBuilderOrgKey, ReadBuilderClock } from "./messages"
 import type { BuilderModel } from "./state"
+import { run } from "../../../testing/scene-helpers"
 
 export const ORG = "org_builder"
 export const KEY = await Effect.runPromise(statusPageOrgKey(ORG))
-
-export const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
 export const tcpMonitor = () =>
 	httpMonitor({
@@ -84,3 +83,5 @@ export const drawn = (
 		s.given(model, { monitors, grants: options.grants ?? ENGINEER })
 		return s
 	})
+
+export { run }

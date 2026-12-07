@@ -12,7 +12,7 @@ import { trackProduct } from "../../../../data/analytics"
 import { buildCheckoutSuccessUrl } from "../../../model/kit/billing/checkout-return"
 import { limitsUpdate } from "./ai-triage-limits"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"
-import { RefreshCustomer, ShowToast } from "../../../app-requests"
+import { RefreshCustomer, toast } from "../../../app-requests"
 import {
 	AiTriageTag,
 	OpenRouterKeyTag,
@@ -187,9 +187,6 @@ export const AiTabDef = Html.component({
 type Impl = Parameters<typeof AiTabDef.make>[0]
 type Update = Extract<Impl["update"], { readonly ClickedSaveLimits: unknown }>
 type Step = Parameters<Update["ClickedSaveLimits"]>[0]
-
-const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
 
 /** Managed while the key is in use asks before removing it; otherwise the pick opens its card. */
 const picked = ($: Step, provider: "managed" | "openrouter"): Partial<AiTabModel> =>

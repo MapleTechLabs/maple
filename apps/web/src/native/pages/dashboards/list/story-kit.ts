@@ -4,15 +4,14 @@
 import type * as Policy from "@maple/domain/policy"
 import { Component } from "effect/ui"
 import { Story } from "effect/ui/testing"
-import { Effect, type Scope } from "effect"
+import { Effect } from "effect"
 import { Navigate, ShowToast } from "../../../app-requests"
 import { ENGINEER, LIST_NOW } from "../list-states"
 import type { ListDashboard, Search } from "./data"
 import { listFixtureProps } from "./fixtures"
 import { ListPageNoDeps } from "./ListPage"
 import { ListMessage, LoadListPreferences, ReadListClock } from "./messages"
-
-export const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
+import { run } from "../../../testing/scene-helpers"
 
 export const dashboard = (overrides: Partial<ListDashboard> = {}): ListDashboard => ({
 	id: "dash_platform",
@@ -84,3 +83,5 @@ export const toasted = (s: Scene) => {
 	s.resolve(ShowToast, Component.noop)
 	return args
 }
+
+export { run }

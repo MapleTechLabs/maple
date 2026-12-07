@@ -21,7 +21,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Clock, Duration, Effect, Option, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../../data/poll"
-import { appRequestsLayer, CloseRailSheet, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, CloseRailSheet, toast } from "../../../app-requests"
 import { reportBreadcrumbs, reportRails } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { railSheetsOf } from "../../../kit/DashboardPage"
@@ -113,9 +113,6 @@ const grantsOf = (props: RepoScanProps, queries: Pick<Queries, "grants">): Reado
 
 const nowOf = (queries: Pick<Queries, "clock">) =>
 	AsyncResult.isSuccess(queries.clock) ? queries.clock.value : 0
-
-const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
 
 const TRIAGE_TOAST = {
 	open: "Finding reopened",

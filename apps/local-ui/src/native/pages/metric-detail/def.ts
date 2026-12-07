@@ -15,7 +15,6 @@ import { HttpClient } from "effect/http"
 import { AsyncResult } from "effect/reactivity"
 import { type ChartWindow, chartWindow, parseClickHouseDateTime } from "../../../lib/time"
 import { isMetricType } from "../../../lib/units"
-import { withParams } from "../../../page/contract"
 import { hrefFor, parseRoute, queryOf } from "../../../route"
 import { NativePageProps, rangeOf } from "../../context"
 import { ResolveLocalWindow, type ResolvedWindow } from "../../data/window"
@@ -28,6 +27,7 @@ import {
 	fetchMetricTimeseries,
 	SeriesPoint,
 } from "./fetch"
+import { paramsHash } from "../page-helpers"
 
 export const LocalMetricDetailModel = Schema.Struct({
 	refreshVersion: Schema.Number,
@@ -206,11 +206,6 @@ export const backFallbackHash = (props: NativePageProps): string => {
 	return hrefFor("/metrics", fallback)
 }
 
-export const paramsHash = (
-	props: NativePageProps,
-	updates: Readonly<Record<string, string | null>>,
-): string => withParams(props.context.location, updates)
-
 export const localMetricDetailDataLayers = [
 	ResolveLocalWindow.layer,
 	ReadMetricEntry.layer,
@@ -220,3 +215,5 @@ export const localMetricDetailDataLayers = [
 	ReadThemeColors.layer,
 	RefreshMetricDetail.layer,
 ] as const
+
+export { paramsHash }

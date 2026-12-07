@@ -29,9 +29,6 @@ export const AlertFlowNodeId = Schema.String.check(Schema.isPattern(/^[a-z][a-z0
 })
 export type AlertFlowNodeId = typeof AlertFlowNodeId.Type
 
-/** Branch path ids and classification choices share the node-id grammar. */
-export const AlertFlowLabel = AlertFlowNodeId
-
 const Minutes = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_FLOW_WAIT_MINUTES }))
 const ShortText = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200))
 const IntBetween = (minimum: number, maximum: number) =>
@@ -102,7 +99,7 @@ export type AlertFlowCondition = typeof AlertFlowCondition.Type
 
 /** All conditions must hold. A path with none always matches. */
 export const AlertFlowBranchPath = Schema.Struct({
-	id: AlertFlowLabel,
+	id: AlertFlowNodeId,
 	label: Schema.optionalKey(ShortText),
 	when: Schema.Array(AlertFlowCondition).check(Schema.isMaxLength(MAX_FLOW_CONDITIONS)),
 }).annotate({ identifier: "@maple/AlertFlowBranchPath" })
@@ -214,7 +211,7 @@ export const makeAlertFlowSchemas = <R extends AlertFlowRefCodecs>(refs: R) => {
 			classify: Schema.optionalKey(
 				Schema.Struct({
 					question: ShortText,
-					choices: NonEmpty(AlertFlowLabel, MAX_FLOW_CLASSIFY_CHOICES),
+					choices: NonEmpty(AlertFlowNodeId, MAX_FLOW_CLASSIFY_CHOICES),
 				}),
 			),
 		}),

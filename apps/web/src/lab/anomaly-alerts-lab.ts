@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Schema, Array as Arr, Record as Rec } from "effect"
-import type { HealthIncident as Incident } from "../page/kit/service-health"
+import type { HealthIncident as Incident } from "../native/model/kit/service-health"
 import { UiSchema } from "effect/ui"
 import { Html as EffectHtml } from "effect/ui/html"
 import { VStack } from "@maple/views/kit/Stack"

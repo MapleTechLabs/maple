@@ -1,25 +1,21 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/sources/new` in an HtmlScene or a Story on fixture reads, for its scene and grants tests. */
-import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
 import * as Policy from "@maple/domain/policy"
 import type { V2Source } from "@maple/domain/http/v2"
-import { Array as Arr, Effect, type Scope, String as Str } from "effect"
+import { Array as Arr, Effect, String as Str } from "effect"
 import { connectImpl } from "./ConnectPage"
 import { connectFixtureProps } from "./connect-fixtures"
 import type { ConnectCase } from "./connect-states"
 import { ConnectDef } from "./def"
 import { ConnectMessage, ScrollFlowToTop } from "./messages"
+import { run, button, link } from "../../../testing/scene-helpers"
 
 export const ConnectPageUnderTest = ConnectDef.make(connectImpl)
 
-/** Runs a scene; its `expect` steps throw on a failed check, so a resolved run is a passed one. */
-export const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
-
 export const text = (value: string) => Locator.text(value)
-export const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
-export const link = (name: string | RegExp) => HtmlLocator.role("link", { name })
 /** A trail step by its text ("Named (done)" reads its state too); `current` marks the step on screen. */
 export const step = (name: string, current = false) => {
 	const items = current
@@ -106,3 +102,5 @@ export const storyPage = (given: ConnectGiven = {}) =>
 		})
 		return s
 	})
+
+export { run, button, link }

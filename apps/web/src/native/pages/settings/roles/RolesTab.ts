@@ -5,7 +5,7 @@ import * as Policy from "@maple/domain/policy"
 import { Html } from "effect/ui/html"
 import { Option, String as Str } from "effect"
 import { findRole, type RoleEntry, roleHref } from "./roles"
-import { Navigate, ShowToast } from "../../../app-requests"
+import { Navigate, toast } from "../../../app-requests"
 import { ListOrgRoles, ListRoleHolders } from "../../../queries/settings-roles"
 import { CreateRole, DeleteRole, RetryRoles } from "./commands"
 import {
@@ -45,9 +45,6 @@ export const RolesTabDef = Html.component({
 })
 
 type RolesTabImpl = Parameters<typeof RolesTabDef.make>[0]
-
-const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
 
 /** The create dialog's draft, empty: how the header's button finds it, and how closing leaves it. */
 const EMPTY_DRAFT = { name: "", description: "", template: NO_TEMPLATE, isCreating: false, createError: null }

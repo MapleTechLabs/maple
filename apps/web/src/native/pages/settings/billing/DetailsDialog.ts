@@ -42,7 +42,7 @@ import { fieldOrNull, verificationBadge } from "./billing-profile"
 import { countryName } from "./countries"
 import { COUNTRY_CODES, COUNTRY_NAMES, TYPE_OPTIONS } from "./details-options"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"
-import { ShowToast } from "../../../app-requests"
+import { toast } from "../../../app-requests"
 import { BillingProfileTag } from "../../../queries/settings-billing"
 
 export const AddressField = Schema.Literals(["name", "line1", "line2", "city", "state", "postalCode"])
@@ -187,9 +187,6 @@ export class RemoveBillingTaxId extends Command.Service<RemoveBillingTaxId>()("b
 		),
 	)
 }
-
-const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
 
 const codeOfName = (name: string): string | null => {
 	const index = COUNTRY_NAMES.indexOf(name)

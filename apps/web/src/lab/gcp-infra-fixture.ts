@@ -4,7 +4,7 @@
 import type { GcpInfraServiceId } from "@maple/domain/gcp-infra"
 
 import type { GcpCloudSqlInstance } from "../page/infra-integrations/gcp/inventory"
-import type { GcpFleetRead, GcpSparklinePoint } from "../page/infra-integrations/gcp/list-model"
+import type { GcpFleetRead, GcpSparklinePoint } from "../native/model/infra-integrations/gcp/list-model"
 import type { GcpMetricPoint } from "../page/infra-integrations/gcp/tabs"
 import { Array as Arr } from "effect"
 

@@ -22,11 +22,11 @@ import {
 	STATE_LABEL,
 	TilesView,
 } from "../native/pages/service-map/TilesView"
-import { formatLatency, formatRate } from "../page/service-map/three/spatial-layout"
-import type { Node3D } from "../page/service-map/three/types"
-import { biomeOf } from "../page/service-map/tiles/biome"
-import type { Link, LinkState, Placements } from "../page/service-map/tiles/board"
-import * as Tiles from "../page/service-map/tiles/update"
+import { formatLatency, formatRate } from "../native/model/service-map/three/spatial-layout"
+import type { Node3D } from "../native/model/service-map/three/types"
+import { biomeOf } from "../native/model/service-map/tiles/biome"
+import type { Link, LinkState, Placements } from "../native/model/service-map/tiles/board"
+import * as Tiles from "../native/model/service-map/tiles/update"
 import { SERVICE_MAP_3D_TOPOLOGY } from "./service-map-3d/fixture"
 
 // `/lab/service-map-tiles`: the tile map (Effect UI) over the sample topology, with a side rail of

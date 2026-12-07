@@ -13,7 +13,7 @@ import { Array as Arr, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { SourcesSearch } from "../../../route/search"
 import { RESUME_COPY } from "../../model/sources/kit/data"
-import { appRequestsLayer, ShowToast } from "../../app-requests"
+import { appRequestsLayer, toast } from "../../app-requests"
 import { nativePageProps } from "../../context"
 import { DashboardPage } from "../../kit/DashboardPage"
 import { ListSources, ListSourcesUsage, ReadSourcesClock } from "../../queries/sources"
@@ -63,9 +63,6 @@ const showsEmptyState = (queries: Queries): boolean =>
 	AsyncResult.isSuccess(queries.clock) &&
 	AsyncResult.isSuccess(queries.list) &&
 	hasNoAddedSources(queries.list.value)
-
-const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
 
 /** The page's init, update and view; tests make it again over a seeded Model. */
 export const sourcesListImpl: Parameters<typeof SourcesListDef.make>[0] = {

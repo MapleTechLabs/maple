@@ -11,7 +11,6 @@ import {
 	lifecycleLatest,
 	lifecycleSummary,
 	medianActiveDays,
-	retentionAt,
 	retentionGrid,
 	sampleNote,
 } from "./analytics"
@@ -212,8 +211,8 @@ describe("retentionGrid", () => {
 		expect(grid.headings).toEqual(["Week 1", "Week 2"])
 		expect(grid.rows[0]?.size).toBe(450)
 		// Week 1 is over for the first cohort alone; nobody has finished week 2.
-		expect(retentionAt(grid, 1)).toBe(0.4)
-		expect(retentionAt(grid, 2)).toBeNull()
+		expect(grid.rows[0]?.cells[0]?.rate ?? null).toBe(0.4)
+		expect(grid.rows[0]?.cells[1]?.rate ?? null).toBeNull()
 		// The roll-up names its own base: the one finished cohort, not all 450 users.
 		expect(grid.rows[0]?.cells[0]).toEqual({ rate: 0.4, count: 40, of: 100 })
 	})
@@ -229,7 +228,7 @@ describe("retentionGrid", () => {
 	it("weights the roll-up by cohort size", () => {
 		const grid = retentionGrid(data, Date.UTC(2026, 10, 30))
 		// 40 of 100 and 60 of 300 came back: 100 of 400.
-		expect(retentionAt(grid, 1)).toBe(0.25)
+		expect(grid.rows[0]?.cells[0]?.rate ?? null).toBe(0.25)
 	})
 
 	it("has no rows when nobody was first seen in the window", () => {

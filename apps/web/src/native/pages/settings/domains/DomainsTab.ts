@@ -3,7 +3,7 @@
 /** The Domains tab: the organization's verified domains, adding and proving one, and who joins from it. */
 import { Html } from "effect/ui/html"
 import { Array as Arr, Option, String as Str } from "effect"
-import { ShowToast } from "../../../app-requests"
+import { toast } from "../../../app-requests"
 import { ListDomains } from "../../../queries/settings-domains"
 import { ReadClerkOrganization } from "../../../queries/settings-general"
 import {
@@ -40,9 +40,6 @@ export const DomainsTabDef = Html.component({
 })
 
 type DomainsTabImpl = Parameters<typeof DomainsTabDef.make>[0]
-
-const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
 
 const verifyingOf = (row: { readonly id: string; readonly name: string; readonly email: string | null }) => ({
 	verifying: { id: row.id, name: row.name, step: "email" as const, email: row.email ?? "" },

@@ -6,7 +6,7 @@
  */
 import { DashboardDocument } from "@maple/domain/http"
 import { Array as Arr, Effect, Result, Schema, Stream, SubscriptionRef } from "effect"
-import { withLayouts } from "../../page/dashboards/kit/layout"
+import { withLayouts } from "../../native/model/dashboards/kit/layout"
 import { VIEW_DASHBOARD_ID, viewIslandFixturePage } from "../../native/pages/dashboards/view/fixtures"
 import { ViewMessage } from "../../native/pages/dashboards/view/messages"
 import { UpdateBoardLayouts } from "../../native/pages/dashboards/view/writes-more"

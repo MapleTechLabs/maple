@@ -5,7 +5,7 @@ import { UptimeMonitorPublicId } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
-import { Effect, Schema, type Scope } from "effect"
+import { Effect, Schema } from "effect"
 import { destinationRow, ORG } from "../../../model/kit/alert-test-rows"
 import type { MonitorAllowance } from "../../../model/kit/billing/uptime-allowance"
 import type { httpMonitor } from "../../../model/kit/uptime/test-monitors"
@@ -13,13 +13,10 @@ import { ENTRY_MODEL } from "./def"
 import { uptimeFormFixtureProps } from "./fixtures"
 import { ZONES } from "./states"
 import { UptimeFormPageNoDeps } from "./UptimeFormPage"
-
-/** Runs a scene; its `expect` steps throw on a failed check, so a resolved run is a passed one. */
-export const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
+import { run, button } from "../../../testing/scene-helpers"
 
 export const ENGINEER = Policy.grantsOf(["org:engineer"])
 export const MEMBER = Policy.grantsOf(["org:member"])
-export const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
 export const textbox = (name: string) => HtmlLocator.role("textbox", { name })
 export const text = (value: string) => Locator.text(value)
 export const publicId = Schema.encodeSync(UptimeMonitorPublicId)
@@ -82,3 +79,5 @@ export const allowance = (used: number, isBilledPastIncluded: boolean): MonitorA
 	used,
 	isBilledPastIncluded,
 })
+
+export { run, button }

@@ -7,7 +7,6 @@ import { Html } from "effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"
 import { LATENCY_SERIES } from "@maple/views/charts/fixed-metric-series"
 import { Array as Arr, Option, Schema } from "effect"
-import { AsyncResult } from "effect/reactivity"
 import { monitorIdFromUrl, uptimeTabHref } from "../../../model/kit/uptime/commands"
 import type { BreadcrumbEntry } from "../../../breadcrumb"
 import { nativePageProps } from "../../../context"
@@ -18,6 +17,7 @@ import { ReadSessionGrants } from "../../../queries/session-grants"
 import { UptimeCheckStats } from "../../../queries/uptime"
 import { UptimeMonitorMessage as Msg } from "./messages"
 import { ChecksFilter, UptimeWindow } from "./stats"
+import { successValueOf as valueOf } from "../../../queries/result"
 
 /** `monitorId` is the URL segment as written. */
 export const UptimeMonitorProps = nativePageProps({ monitorId: Schema.String })
@@ -53,8 +53,7 @@ const INCIDENTS_LOAD_TIMEOUT_MS = 10_000
 export const monitorIdOf = (props: UptimeMonitorProps): UptimeMonitorId | null =>
 	Option.getOrNull(monitorIdFromUrl(props.monitorId))
 
-export const valueOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | null =>
-	AsyncResult.isSuccess(result) ? result.value : null
+export { valueOf }
 
 export const UptimeMonitorDef = Html.component({
 	name: "UptimeMonitorPage",

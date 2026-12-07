@@ -1,6 +1,7 @@
 import { defineRule } from "@oxlint/plugins";
 import type { ESTree } from "@oxlint/plugins";
 
+import { isRuntimeFunction as hasRuntimeBody, parameterAnnotation } from "../shared/ast.ts";
 import { hasBoundaryComment } from "../shared/boundary-comment.ts";
 
 type Parameter = ESTree.ParamPattern;
@@ -12,19 +13,6 @@ type ParameterOwner =
   | ESTree.TSConstructorType
   | ESTree.TSFunctionType
   | ESTree.TSMethodSignature;
-
-function parameterAnnotation(parameter: Parameter): ESTree.TSTypeAnnotation | null | undefined {
-  if (parameter.type === "TSParameterProperty") {
-    return parameterAnnotation(parameter.parameter);
-  }
-  if (parameter.type === "RestElement") {
-    return parameter.typeAnnotation ?? parameterAnnotation(parameter.argument);
-  }
-  if (parameter.type === "AssignmentPattern") {
-    return parameter.typeAnnotation ?? parameter.left.typeAnnotation;
-  }
-  return parameter.typeAnnotation;
-}
 
 function parameterName(parameter: Parameter, sourceText: string): string {
   if (parameter.type === "TSParameterProperty") {
@@ -39,14 +27,6 @@ function parameterName(parameter: Parameter, sourceText: string): string {
   return parameter.type === "Identifier"
     ? parameter.name
     : sourceText.replace(/\s*:\s*unknown\s*$/u, "");
-}
-
-function hasRuntimeBody(node: ParameterOwner): node is ESTree.ArrowFunctionExpression | ESTree.Function {
-  return (
-    node.type === "ArrowFunctionExpression" ||
-    node.type === "FunctionDeclaration" ||
-    node.type === "FunctionExpression"
-  );
 }
 
 function isBoundaryParameter(node: ParameterOwner): boolean {

@@ -24,7 +24,7 @@ import {
 import * as Field from "@maple/views/kit/Field"
 import { isAwsStreaming } from "../../../model/infra-integrations/aws/integration/update-aws"
 import { disconnectSpec } from "../../../model/integrations/disconnect"
-import { ShowToast } from "../../../app-requests"
+import { toast } from "../../../app-requests"
 import { AwsStatus } from "../../../queries/integrations"
 import { TrackIntegration } from "../detail/detail-commands"
 import {
@@ -103,9 +103,6 @@ const connectionsOf = (queries: Queries) => statusOf(queries)?.connections ?? []
 
 const findConnection = (queries: Queries, id: AwsConnectionId) =>
 	Arr.findFirst(connectionsOf(queries), (entry) => entry.id === id)
-
-const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
 
 const rereadStatus = RetryStatuses.make({ names: ["aws"] })
 

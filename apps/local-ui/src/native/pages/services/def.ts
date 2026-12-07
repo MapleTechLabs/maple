@@ -13,11 +13,10 @@ import type { FilterOption } from "@maple/views/ui/filters/filter-section.helper
 import { Array as Arr, Duration, Effect, Option, Schema, String as Str } from "effect"
 import { HttpClient } from "effect/http"
 import { AsyncResult } from "effect/reactivity"
-import { withParams } from "../../../page/contract"
-import { queryOf } from "../../../route"
 import { NativePageProps, rangeOf } from "../../context"
 import { ResolveLocalWindow, type ResolvedWindow } from "../../data/window"
 import { Catalog, fetchCatalog, type ServiceCatalogEntry } from "./fetch"
+import { searchParamsOf, hashSearchOf, paramsHash } from "../page-helpers"
 
 export const FacetParam = Schema.Literals(["env", "ns"])
 export type FacetParam = typeof FacetParam.Type
@@ -110,10 +109,6 @@ export const WaitServicesSearch = Command.make(
 	({ version }) =>
 		Effect.as(Effect.sleep(SEARCH_DEBOUNCE), LocalServicesMessage.ElapsedSearchDebounce({ version })),
 )
-
-export const searchParamsOf = (props: NativePageProps) => queryOf(props.context.location)
-
-export const hashSearchOf = (props: NativePageProps): string => searchParamsOf(props).get("q") ?? ""
 
 export type ServicesFilters = Readonly<{
 	env: string | undefined
@@ -214,13 +209,10 @@ export const LocalServicesDef = Html.component({
 	},
 })
 
-export const paramsHash = (
-	props: NativePageProps,
-	updates: Readonly<Record<string, string | null>>,
-): string => withParams(props.context.location, updates)
-
 export const localServicesDataLayers = [
 	ResolveLocalWindow.layer,
 	ReadServiceCatalog.layer,
 	RefreshServices.layer,
 ] as const
+
+export { searchParamsOf, hashSearchOf, paramsHash }

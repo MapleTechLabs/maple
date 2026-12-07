@@ -14,7 +14,7 @@ import * as Policy from "@maple/domain/policy"
 import * as Field from "@maple/views/kit/Field"
 import { Array as Arr, Option, Schema, Stream } from "effect"
 import { successOf } from "../../../model/infra-integrations/kit/success-of"
-import { ShowToast } from "../../../app-requests"
+import { toast } from "../../../app-requests"
 import { ScrapeTargets } from "../../../queries/integrations"
 import { ProviderCardEvents, type ProviderCardEvent, ProviderCardProps } from "../detail/provider-card"
 import { RetryStatuses } from "../hub-messages"
@@ -85,9 +85,6 @@ const without = (ids: ReadonlyArray<ScrapeTargetId>, id: ScrapeTargetId) =>
 const canManage = (props: PrometheusCardProps) => Policy.can(props.grants, "scrape_targets:manage")
 
 const reread = RetryStatuses.make({ names: ["scrapeTargets"] })
-
-const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
 
 const probe = (id: ScrapeTargetId) =>
 	ProbeScrapeTarget.make({ id }).pipe(

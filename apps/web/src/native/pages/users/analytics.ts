@@ -400,7 +400,3 @@ export const retentionGrid = (data: UsersRetentionData, throughMs: number): Rete
 	}
 	return { headings, rows: [summary, ...cohorts] }
 }
-
-/** The roll-up's share back after `period` intervals; `null` when no cohort has finished it. */
-export const retentionAt = (grid: RetentionGridData, period: number): number | null =>
-	grid.rows[0]?.cells[period - 1]?.rate ?? null

@@ -14,7 +14,7 @@ import { pollTicks } from "../../../../data/poll"
 import type { SeverityBucket } from "../kit/findings"
 import { AppRoute, hrefOf } from "../../../../route"
 import { SecurityFindingsSearch, SecurityRunsSearch } from "../../../../route/search"
-import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, CloseRailSheet, Navigate, toast } from "../../../app-requests"
 import { reportBreadcrumbs, reportRails } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { railSheetsOf } from "../../../kit/DashboardPage"
@@ -190,9 +190,6 @@ const withTarget = (search: SecurityFindingsSearch, value: string): SecurityFind
 }
 
 const go = (url: string, isReplace = false) => Navigate.make({ url, isReplace })
-
-const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
 
 const runUrl = (runId: SecurityAuditRunId) => hrefOf(AppRoute.SecurityRun({ runId }))
 
