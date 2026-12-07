@@ -563,8 +563,14 @@ const renderCollectorYaml = (input: {
  */
 const quoteYaml = (value: string): string => `"${Str.replace(/[\\"]/g, "\\$&")(value)}"`
 
-const normalizeHttpUrl = (raw: string): Effect.Effect<string, OrgClickHouseSettingsValidationError> =>
+export const normalizeHttpUrl = (raw: string): Effect.Effect<string, OrgClickHouseSettingsValidationError> =>
 	validateExternalUrl(raw).pipe(
+		Effect.mapError(
+			(error) =>
+				new OrgClickHouseSettingsValidationError({
+					message: error.reason === "invalid_url" ? "ClickHouse URL is invalid" : error.message,
+				}),
+		),
 		Effect.flatMap((url) =>
 			url.username.length > 0 || url.password.length > 0
 				? Effect.fail(
@@ -582,12 +588,6 @@ const normalizeHttpUrl = (raw: string): Effect.Effect<string, OrgClickHouseSetti
 						)
 					: Effect.succeed(Str.replace(/\/+$/, "")(Str.trim(raw))),
 		),
-		Effect.mapError(
-			(error) =>
-				new OrgClickHouseSettingsValidationError({
-					message: error.message,
-				}),
-		),
 	)
 
 export const validateClickHouseCredentialTransport = (
@@ -598,25 +598,19 @@ export const validateClickHouseCredentialTransport = (
 		Effect.mapError(
 			(error) =>
 				new OrgClickHouseSettingsValidationError({
-					message: error.message,
+					message:
+						error.reason === "invalid_url" ? "Stored ClickHouse URL is invalid" : error.message,
 				}),
 		),
-		Effect.flatMap((parsed) => {
-			if (parsed.search !== "" || parsed.hash !== "") {
-				return Effect.fail(
-					new OrgClickHouseSettingsValidationError({
-						message: "Use the bare HTTP interface URL, without query parameters or a fragment.",
-					}),
-				)
-			}
-			return password.length > 0 && parsed.protocol !== "https:"
+		Effect.flatMap((parsed) =>
+			password.length > 0 && parsed.protocol !== "https:"
 				? Effect.fail(
 						new OrgClickHouseSettingsValidationError({
 							message: "ClickHouse URLs must use HTTPS when a password is configured",
 						}),
 					)
-				: Effect.void
-		}),
+				: Effect.void,
+		),
 	)
 
 const isIsoDateTime = (value: number | null | undefined) =>

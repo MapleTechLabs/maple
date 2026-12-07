@@ -52,6 +52,7 @@ import {
 	isRetryableUpstream,
 	OrgClickHouseSettingsService,
 	shouldHealSchemaVersion,
+	normalizeHttpUrl,
 	validateClickHouseCredentialTransport,
 } from "./OrgClickHouseSettingsService"
 
@@ -136,15 +137,44 @@ describe("validateClickHouseCredentialTransport", () => {
 		}),
 	)
 
-	it.effect("rejects URLs with query parameters or fragments", () =>
+	it.effect("does not echo credentials or raw URL text on unparseable stored URLs", () =>
+		Effect.gen(function* () {
+			const exit = yield* validateClickHouseCredentialTransport(
+				"https://u:s3cret@ch.example.com:99999/",
+				"",
+			).pipe(Effect.exit)
+			const error = getError(exit)
+			expect(error).toBeInstanceOf(OrgClickHouseSettingsValidationError)
+			expect((error as OrgClickHouseSettingsValidationError).message).toBe(
+				"Stored ClickHouse URL is invalid",
+			)
+		}),
+	)
+
+	it.effect("allows pre-existing stored HTTPS URLs that already carry a query string", () =>
+		validateClickHouseCredentialTransport("https://clickhouse.example.test/?database=default", "secret"),
+	)
+})
+
+describe("normalizeHttpUrl", () => {
+	it.effect("rejects URLs with query parameters or fragments on save", () =>
 		Effect.gen(function* () {
 			for (const url of [
 				"https://clickhouse.example.test/?readonly=0",
 				"https://clickhouse.example.test/#frag",
 			]) {
-				const exit = yield* validateClickHouseCredentialTransport(url, "secret").pipe(Effect.exit)
+				const exit = yield* normalizeHttpUrl(url).pipe(Effect.exit)
 				expect(getError(exit)).toBeInstanceOf(OrgClickHouseSettingsValidationError)
 			}
+		}),
+	)
+
+	it.effect("does not echo credentials or raw URL text on unparseable input", () =>
+		Effect.gen(function* () {
+			const exit = yield* normalizeHttpUrl("https://u:s3cret@ch.example.com:99999/").pipe(Effect.exit)
+			const error = getError(exit)
+			expect(error).toBeInstanceOf(OrgClickHouseSettingsValidationError)
+			expect((error as OrgClickHouseSettingsValidationError).message).toBe("ClickHouse URL is invalid")
 		}),
 	)
 })
