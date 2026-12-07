@@ -33,8 +33,7 @@ const accountOf = (roleArn: string) => roleArn.split(":")[4] ?? ""
  *
  * `kms:EncryptionContext:aws:s3:arn` carries the bucket ARN when S3 Bucket Keys are enabled
  * (`bucketKeyEnabled: true`) and the object ARN (`bucket/*`) for object-level keys, so both
- * forms for this bucket are permitted. `kms:DescribeKey` carries no encryption context and is
- * scoped to `kms:ViaService` separately.
+ * forms for this bucket are permitted.
  */
 export const walKeyPolicy = ({
 	region,
@@ -69,14 +68,6 @@ export const walKeyPolicy = ({
 					],
 				},
 			},
-		},
-		{
-			Sid: "DescribeWalKeyThroughS3",
-			Effect: "Allow",
-			Principal: { AWS: [taskRoleArn] },
-			Action: ["kms:DescribeKey"],
-			Resource: "*",
-			Condition: { StringEquals: { "kms:ViaService": `s3.${region}.amazonaws.com` } },
 		},
 	],
 })

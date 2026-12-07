@@ -599,14 +599,15 @@ future, and no DDL, TRUNCATE or ownership. Only migrations, which alchemy runs o
 `postgres` role, change the schema. Electric stays on `postgres` because PlanetScale grants
 REPLICATION only with it.
 
-The ingest gateway can instead run on a login scoped to its own tables. The
+The ingest gateway runs on a login scoped to its own tables by default on prd. The
 `ingest_gateway_role` migration creates `maple_ingest` (NOLOGIN) with exactly
-`INGEST_GATEWAY_GRANTS` (`@maple/db/roles`). With `MAPLE_INGEST_DB_SCOPED_ROLE=1` (a GitHub
-environment variable per region, read by the prd deploy) the deploy creates a login that inherits
+`INGEST_GATEWAY_GRANTS` (`@maple/db/roles`). By default (when `MAPLE_INGEST_DB_SCOPED_ROLE` is
+unset or anything other than `0`/`false`/`no`/`off`), the prd deploy creates a login that inherits
 no built-in role, grants it `maple_ingest` as a short-lived admin login
 (`IngestRoleMembership`, `@maple/infra/ingest-role-membership`), and only then rolls the
-gateway onto it; the all-tables login is deleted at the end of that deploy. Unset or `0` restores
-the all-tables login on the next deploy. A table the gateway starts using needs a grant
+gateway onto it; the all-tables login is deleted at the end of that deploy. Setting
+`MAPLE_INGEST_DB_SCOPED_ROLE=0` (or `false`) restores the all-tables login on the next deploy. A
+table the gateway starts using needs a grant
 migration, an `INGEST_GATEWAY_GRANTS` entry and a new statement in `roles.test.ts`'s gateway
 fixtures; the test checks the grants and runs those fixed statements, not the gateway's own queries. The US prd Hyperdrive configs are dashboard-managed, so their
 credentials are outside the deploy.

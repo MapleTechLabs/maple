@@ -10,11 +10,13 @@ import * as Neon from "@alchemy.run/neon"
 import * as Output from "alchemy/Output"
 import * as Planetscale from "@alchemy.run/planetscale"
 import * as RemovalPolicy from "alchemy/RemovalPolicy"
+import * as Arr from "effect/Array"
 import { ConfigError } from "effect/Config"
 import { SourceError } from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Redacted from "effect/Redacted"
+import * as Str from "effect/String"
 import { AwsRegionMismatchError, resolveAwsRegion } from "@maple/infra/aws"
 import { withSecretGuard } from "@maple/infra/secret-guard"
 import {
@@ -199,7 +201,8 @@ const declarePrdDb = ({ stage, region }: MapleDeployment, profile: MapleProfile)
 		// Defaults to the scoped `maple_ingest` role on prd unless explicitly opted out.
 		const scopedRoleOpt = (yield* optionalPlain("MAPLE_INGEST_DB_SCOPED_ROLE"))
 			.MAPLE_INGEST_DB_SCOPED_ROLE
-		const useScopedIngestRole = scopedRoleOpt !== "0" && scopedRoleOpt !== "false"
+		const normalizedScopedRoleOpt = Str.toLowerCase(Str.trim(scopedRoleOpt ?? ""))
+		const useScopedIngestRole = !Arr.contains(["0", "false", "no", "off"], normalizedScopedRoleOpt)
 		const ingest = useScopedIngestRole
 			? yield* scopedIngestLogin(database, schema)
 			: yield* Planetscale.PostgresRole("ingest-gateway", {

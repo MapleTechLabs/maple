@@ -64,15 +64,8 @@ test("the task role decrypts and makes data keys only through S3 for the WAL buc
 	expect(allowedFor("kms:GenerateDataKey")).toEqual([TASK_ROLE])
 })
 
-test("kms:DescribeKey is scoped to S3 ViaService without an encryption context condition", () => {
-	const statement = Arr.findFirst(policy.Statement, (s) => s.Sid === "DescribeWalKeyThroughS3")
-	expect(Option.isSome(statement) ? statement.value.Action : undefined).toEqual(["kms:DescribeKey"])
-	expect(Option.isSome(statement) ? statement.value.Condition : undefined).toEqual({
-		StringEquals: { "kms:ViaService": "s3.us-east-1.amazonaws.com" },
-	})
-})
-
 test("the account root can still manage the key, so it cannot be orphaned", () => {
 	expect(allowedFor("kms:PutKeyPolicy")).toEqual(["arn:aws:iam::123456789012:root"])
 	expect(allowedFor("kms:ScheduleKeyDeletion")).toEqual(["arn:aws:iam::123456789012:root"])
+	expect(allowedFor("kms:DescribeKey")).toEqual(["arn:aws:iam::123456789012:root"])
 })
