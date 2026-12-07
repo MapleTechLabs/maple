@@ -329,6 +329,21 @@ export function registerGetMcpServerOverviewTool(server: McpToolRegistrar) {
 					),
 				)
 			}
+			const methods = output.methods ?? []
+			if (methods.length > 0) {
+				blocks.push(
+					doc.heading(`Protocol methods (${methods.length})`),
+					doc.table(
+						["Method", "Calls", "P50", "P95"],
+						Arr.map(methods.slice(0, 15), (m) => [
+							m.method,
+							formatNumber(m.calls),
+							formatDurationFromMs(m.p50Ms),
+							formatDurationFromMs(m.p95Ms),
+						]),
+					),
+				)
+			}
 
 			const worstTool = Arr.filter([...tools], (t) => t.errors > 0).sort(
 				(a, b) => b.errorRate - a.errorRate,

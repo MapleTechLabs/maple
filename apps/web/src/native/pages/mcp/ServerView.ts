@@ -568,12 +568,12 @@ const ClientRow = <M>(
 		),
 		NumberCell(
 			h,
-			isQuiet ? EMPTY_VALUE : formatDurationNs(row.p50),
+			isQuiet ? EMPTY_VALUE : row.p50 === 0 ? "<1ms" : formatDurationNs(row.p50),
 			"hidden w-16 text-muted-foreground @min-[520px]/panel:block",
 		),
 		NumberCell(
 			h,
-			isQuiet ? EMPTY_VALUE : formatDurationNs(row.p95),
+			isQuiet ? EMPTY_VALUE : row.p95 === 0 ? "<1ms" : formatDurationNs(row.p95),
 			"hidden w-16 text-muted-foreground @min-[520px]/panel:block",
 		),
 		hasConnects &&

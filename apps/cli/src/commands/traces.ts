@@ -25,7 +25,7 @@ const httpMethod = Flag.optional(
 )
 const attr = Flag.String("attr").pipe(
 	Flag.withDescription(
-		"Filter by span attribute: key=value for exact match, or bare key for existence (repeatable in local mode)",
+		"Filter by span attribute: key=value for exact match, or bare key for existence (repeatable in local mode with --span-name)",
 	),
 	Flag.atLeast(0),
 )
