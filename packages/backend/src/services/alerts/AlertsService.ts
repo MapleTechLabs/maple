@@ -2506,20 +2506,21 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 					// Mirror the scheduler's multi-service mode: independent per-service
 					// plans, groupKey = service name.
 					const serviceRules = yield* perServiceRules(normalized)
+					const tenant = systemTenant(orgId, ALERTING_SYSTEM_USER_ID)
+					if (serviceRules.length > 1) {
+						yield* warehouse.warmRoute(tenant)
+					}
 					yield* Effect.forEach(
 						serviceRules,
 						({ groupKey, rule }) =>
 							Effect.gen(function* () {
-								const observations = yield* queryEngine.evaluateSeries(
-									systemTenant(orgId, ALERTING_SYSTEM_USER_ID),
-									{
-										startTime: formatWarehouseDateTime(startMs),
-										endTime: formatWarehouseDateTime(queryEndMs),
-										source: yield* planEvaluateSource(rule.compiledPlan, rule),
-										reducer: rule.compiledPlan.reducer,
-										sampleCountStrategy: rule.compiledPlan.sampleCountStrategy,
-									},
-								)
+								const observations = yield* queryEngine.evaluateSeries(tenant, {
+									startTime: formatWarehouseDateTime(startMs),
+									endTime: formatWarehouseDateTime(queryEndMs),
+									source: yield* planEvaluateSource(rule.compiledPlan, rule),
+									reducer: rule.compiledPlan.reducer,
+									sampleCountStrategy: rule.compiledPlan.sampleCountStrategy,
+								})
 								for (const obs of observations) {
 									record(groupKey, parseWarehouseDateTime(obs.bucket), {
 										value: obs.value,
@@ -2528,7 +2529,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 									})
 								}
 							}),
-						{ concurrency: 5 },
+						{ concurrency: 4 },
 					)
 				} else {
 					const source = yield* planEvaluateSource(
@@ -7558,14 +7559,12 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 				const digests = Effect.forEach(
 					suppressedRules,
 					(rule) =>
-						mobilePush
-							.notifyIncidentDigest(rule)
-							.pipe(
-								Effect.timeout("20 seconds"),
-								Effect.catchCause((cause) =>
-									Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.void,
-								),
+						mobilePush.notifyIncidentDigest(rule).pipe(
+							Effect.timeout("20 seconds"),
+							Effect.catchCause((cause) =>
+								Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.void,
 							),
+						),
 					{ concurrency: 4, discard: true },
 				).pipe(Effect.withSpan("AlertsService.notifyIncidentDigests"))
 

@@ -17,7 +17,7 @@ import {
 	type QueryEngineExecuteRequest,
 	type QuerySpec,
 	type TimeseriesPoint,
-	type AttributeFilter,
+	type TracesFilters,
 	type TracesNumericAggregation,
 	MAX_METRICS_GROUP_BY_KEYS,
 	PRODUCT_EVENTS_NUMERIC_METRICS,
@@ -47,13 +47,14 @@ import {
 } from "effect"
 import { LOGS_BODY_SEARCH_SETTINGS } from "../profiles"
 import type { QueryProfileName, SqlQueryOptions, WarehouseQuerySettings } from "../profiles"
-import { canonicalJSON } from "../canonical-json"
+import { CACHE_SET_KEYS, canonicalJSON, normalizeCacheSetArrays } from "../canonical-json"
 import { parseProjectedAttributes } from "../row-text"
 import { memoizeAlertBuckets } from "./alert-evaluation-scope"
 import {
 	alertWindowBucketSeconds,
 	BUCKET_POLICIES,
 	computeBucketSeconds,
+	floorToBucketMs,
 	formatWarehouseDateTime,
 	parseUtc,
 	parseWarehouseDateTime,
@@ -246,6 +247,8 @@ function servicesForTraceRow(
 	return services
 }
 
+const WAREHOUSE_SNAP_TIME_RE = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d+)?$/
+
 /**
  * Snap a Tinybird datetime to a window. Used to align cache keys so that
  * concurrent requests within the same window share an entry. Larger windows
@@ -256,7 +259,7 @@ export function snapToWindow(dateStr: string, windowSeconds: number): string {
 	// path (it would surface as an opaque TypeError inside EdgeCacheService.
 	// getOrCompute). Pass it through unchanged so the key stays deterministic.
 	if (typeof dateStr !== "string") return dateStr
-	if (dateStr.length !== 19 || dateStr[4] !== "-" || dateStr[10] !== " ") return dateStr
+	if (!WAREHOUSE_SNAP_TIME_RE.test(dateStr)) return dateStr
 	if (windowSeconds <= 0 || windowSeconds > 3600) return dateStr
 	// Snap by deriving epoch ms, flooring, formatting back. Handles cross-minute
 	// and cross-hour boundaries cleanly for windows up to 1h.
@@ -318,20 +321,13 @@ export function buildCacheKey(
 	orgId: string,
 	dataScopeKey: string,
 	request: QueryEngineExecuteRequest,
+	snapWindowSeconds?: number,
 ): string {
-	const snap = snapWindowForQueryKind(request.query.kind)
-	return `${orgId}:${dataScopeKey}:${snapToWindow(request.startTime, snap)}:${snapToWindow(request.endTime, snap)}:${canonicalJSON(request.query)}`
+	const snap = snapWindowSeconds ?? snapWindowForQueryKind(request.query.kind)
+	return `${orgId}:${dataScopeKey}:${snapToWindow(request.startTime, snap)}:${snapToWindow(request.endTime, snap)}:${canonicalJSON(normalizeCacheSetArrays(request.query))}`
 }
 
 const DIRECT_CACHE_SNAP_KEYS = new Set(["startTime", "endTime"])
-const DIRECT_CACHE_SET_KEYS = new Set([
-	"commitShas",
-	"environments",
-	"namespaces",
-	"serviceNames",
-	"services",
-	"spanNames",
-])
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 const encodeJsonOption = Schema.encodeOption(Schema.fromJsonString(Schema.Unknown))
@@ -351,11 +347,15 @@ function normalizeDirectCacheValue(value: unknown, snapWindowSeconds: number, pa
 		const normalized = Arr.map(value, (item) => normalizeDirectCacheValue(item, snapWindowSeconds))
 		if (
 			parentKey &&
-			DIRECT_CACHE_SET_KEYS.has(parentKey) &&
+			CACHE_SET_KEYS.has(parentKey) &&
 			Arr.every(normalized, (item) => ["string", "number", "boolean"].includes(typeof item))
 		) {
 			return [...new Map(Arr.map(normalized, (item) => [encodeJson(item), item])).values()].sort(
-				(a, b) => Str.localeCompare(encodeJson(b))(encodeJson(a)),
+				(a, b) => {
+					const left = encodeJson(a)
+					const right = encodeJson(b)
+					return left < right ? -1 : left > right ? 1 : 0
+				},
 			)
 		}
 		return normalized
@@ -367,7 +367,7 @@ function normalizeDirectCacheValue(value: unknown, snapWindowSeconds: number, pa
 				Arr.filter(
 					Rec.toEntries(value as Record<string, unknown>),
 					([, nestedValue]) => nestedValue !== undefined,
-				).sort(([left], [right]) => Str.localeCompare(right)(left)),
+				).sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)),
 				([key, nestedValue]) => [key, normalizeDirectCacheValue(nestedValue, snapWindowSeconds, key)],
 			),
 		)
@@ -389,11 +389,6 @@ export function buildDirectRouteCacheKey(
 ): string {
 	const policy = resolveDirectRouteCachePolicy(policyInput)
 	return `direct:v${policy.version}:${orgId}:${dataScopeKey}:${routeName}:${stringifyJson(normalizeDirectCacheValue(payload, policy.snapWindowSeconds))}`
-}
-
-const floorToBucketMs = (epochMs: number, bucketSeconds: number): number => {
-	const bucketMs = bucketSeconds * 1000
-	return Math.floor(epochMs / bucketMs) * bucketMs
 }
 
 const buildBucketTimeline = (startMs: number, endMs: number, bucketSeconds: number): string[] => {
@@ -659,51 +654,90 @@ const validateListQuery = Effect.fn("QueryEngineService.validateListQuery")(func
 	}
 })
 
+const hasNonEmpty = (values: ReadonlyArray<unknown> | undefined): boolean =>
+	values !== undefined && values.length > 0
+
 /**
  * Whether the query carries a filter narrow enough to keep ClickHouse from
  * scanning the whole partition prefix. Used to reject obviously broad
  * breakdown queries before they hit Tinybird.
  */
 function hasNarrowingFilter(request: QueryEngineExecuteRequest): boolean {
-	if (!("filters" in request.query) || !request.query.filters) return false
-	const filters = request.query.filters as Record<string, unknown>
-	if (
-		filters.serviceName ||
-		filters.spanName ||
-		filters.metricName ||
-		filters.traceId ||
-		filters.spanId ||
-		filters.statusCode ||
-		filters.severity ||
-		filters.search ||
-		filters.minDurationMs !== undefined ||
-		filters.maxDurationMs !== undefined ||
-		filters.minSeverity !== undefined ||
-		filters.errorsOnly !== undefined ||
-		filters.rootOnly
-	) {
-		return true
+	const query = request.query
+	if (!("filters" in query) || !query.filters) return false
+	switch (query.source) {
+		case "traces": {
+			const filters = query.filters
+			return Boolean(
+				filters.serviceName ||
+				filters.spanName ||
+				filters.statusCode ||
+				filters.minDurationMs !== undefined ||
+				filters.maxDurationMs !== undefined ||
+				filters.errorsOnly !== undefined ||
+				filters.rootSpansOnly ||
+				hasNonEmpty(filters.environments) ||
+				hasNonEmpty(filters.serviceNames) ||
+				hasNonEmpty(filters.spanNames) ||
+				hasNonEmpty(filters.namespaces) ||
+				hasNonEmpty(filters.commitShas) ||
+				hasNonEmpty(filters.attributeFilters) ||
+				hasNonEmpty(filters.resourceAttributeFilters),
+			)
+		}
+		case "logs": {
+			const filters = query.filters
+			return Boolean(
+				filters.serviceName ||
+				filters.severity ||
+				filters.traceId ||
+				filters.spanId ||
+				filters.search ||
+				filters.minSeverity !== undefined ||
+				hasNonEmpty(filters.environments) ||
+				hasNonEmpty(filters.serviceNames) ||
+				hasNonEmpty(filters.severities) ||
+				hasNonEmpty(filters.namespaces) ||
+				hasNonEmpty(filters.attributeFilters) ||
+				hasNonEmpty(filters.resourceAttributeFilters),
+			)
+		}
+		case "metrics": {
+			const filters = query.filters
+			return Boolean(
+				filters.metricName.length > 0 ||
+				filters.serviceName ||
+				hasNonEmpty(filters.environments) ||
+				hasNonEmpty(filters.attributeFilters) ||
+				hasNonEmpty(filters.resourceAttributeFilters),
+			)
+		}
+		case "errors": {
+			const filters = query.filters
+			return Boolean(
+				filters.rootOnly ||
+				hasNonEmpty(filters.services) ||
+				hasNonEmpty(filters.deploymentEnvs) ||
+				hasNonEmpty(filters.fingerprintHashes) ||
+				hasNonEmpty(filters.errorLabels) ||
+				hasNonEmpty(filters.serviceVersions),
+			)
+		}
+		case "product_events": {
+			const filters = query.filters
+			return Boolean(
+				hasNonEmpty(filters.eventNames) ||
+				hasNonEmpty(filters.kinds) ||
+				hasNonEmpty(filters.sources) ||
+				hasNonEmpty(filters.hosts) ||
+				hasNonEmpty(filters.pagePaths) ||
+				hasNonEmpty(filters.serviceNames) ||
+				hasNonEmpty(filters.userIds) ||
+				hasNonEmpty(filters.groupIds) ||
+				hasNonEmpty(filters.attributeFilters),
+			)
+		}
 	}
-	const envs = filters.environments
-	if (Arr.isArray(envs) && envs.length > 0) return true
-	const services = filters.services
-	if (Arr.isArray(services) && services.length > 0) return true
-	const serviceNames = filters.serviceNames
-	if (Arr.isArray(serviceNames) && serviceNames.length > 0) return true
-	const spanNames = filters.spanNames
-	if (Arr.isArray(spanNames) && spanNames.length > 0) return true
-	const namespaces = filters.namespaces
-	if (Arr.isArray(namespaces) && namespaces.length > 0) return true
-	const attributeFilters = filters.attributeFilters
-	if (Arr.isArray(attributeFilters) && attributeFilters.length > 0) return true
-	// product_events: any row-side equality narrows the scan the way a service does.
-	for (const key of ["eventNames", "kinds", "sources", "hosts", "pagePaths", "userIds", "groupIds"]) {
-		const values = filters[key]
-		if (Arr.isArray(values) && values.length > 0) return true
-	}
-	const resourceAttributeFilters = filters.resourceAttributeFilters
-	if (Arr.isArray(resourceAttributeFilters) && resourceAttributeFilters.length > 0) return true
-	return false
 }
 
 /**
@@ -821,9 +855,12 @@ function groupAllMetricsTimeSeriesRows<
 	for (const row of rows) {
 		const bucket = normalizeBucket(row.bucket)
 		let series = bucketMap.get(bucket)
-		if (!series) {
+		if (series === undefined) {
 			series = {}
 			bucketMap.set(bucket, series)
+			if (!fillOptions) {
+				bucketOrder.push(bucket)
+			}
 		}
 		series[metricKey("count", row.groupName)] = row.count
 		series[metricKey("avg_duration", row.groupName)] = row.avgDuration
@@ -833,9 +870,6 @@ function groupAllMetricsTimeSeriesRows<
 		series[metricKey("error_rate", row.groupName)] = row.errorRate
 		series[metricKey("apdex", row.groupName)] = row.apdexScore
 		series[metricKey("estimated_span_count", row.groupName)] = row.estimatedSpanCount
-		if (!fillOptions && !bucketOrder.includes(bucket)) {
-			bucketOrder.push(bucket)
-		}
 	}
 
 	if (fillOptions) {
@@ -1233,40 +1267,47 @@ function resolveAttributeScope(
 	return scope === "resource" ? "resource" : "span"
 }
 
-type AttrFilterArray = Array<AttributeFilter>
+const normalizeTracesMatchModes = (matchModes: TracesFilters["matchModes"]) =>
+	matchModes === undefined
+		? undefined
+		: {
+				...(matchModes.serviceName !== undefined
+					? { serviceName: matchModes.serviceName }
+					: undefined),
+				...(matchModes.spanName !== undefined ? { spanName: matchModes.spanName } : undefined),
+				...(matchModes.deploymentEnv !== undefined
+					? { deploymentEnv: matchModes.deploymentEnv }
+					: undefined),
+				...(matchModes.serviceNamespace !== undefined
+					? { serviceNamespace: matchModes.serviceNamespace }
+					: undefined),
+			}
 
-function extractTracesOpts(filters: Record<string, unknown> | undefined) {
+function extractTracesOpts(filters: TracesFilters | undefined) {
 	return {
-		serviceName: filters?.serviceName as string | undefined,
-		spanName: filters?.spanName as string | undefined,
-		serviceNames: filters?.serviceNames as readonly string[] | undefined,
-		spanNames: filters?.spanNames as readonly string[] | undefined,
-		statusCode: filters?.statusCode as "Ok" | "Error" | "Unset" | undefined,
-		rootOnly: filters?.rootSpansOnly as boolean | undefined,
-		errorsOnly: filters?.errorsOnly as boolean | undefined,
-		environments: filters?.environments as string[] | undefined,
-		namespaces: filters?.namespaces as string[] | undefined,
-		commitShas: filters?.commitShas as string[] | undefined,
-		minDurationMs: filters?.minDurationMs as number | undefined,
-		maxDurationMs: filters?.maxDurationMs as number | undefined,
-		matchModes: filters?.matchModes as
-			| {
-					serviceName?: "contains"
-					spanName?: "contains"
-					deploymentEnv?: "contains"
-					serviceNamespace?: "contains"
-			  }
-			| undefined,
-		attributeFilters: filters?.attributeFilters as AttrFilterArray | undefined,
-		resourceAttributeFilters: filters?.resourceAttributeFilters as AttrFilterArray | undefined,
-		groupByAttributeKeys: filters?.groupByAttributeKeys as string[] | undefined,
-		groupByResourceAttributeKey: filters?.groupByResourceAttributeKey as string | undefined,
-		excludedServiceNames: filters?.excludedServiceNames as readonly string[] | undefined,
-		excludedSpanNames: filters?.excludedSpanNames as readonly string[] | undefined,
-		excludedEnvironments: filters?.excludedEnvironments as readonly string[] | undefined,
-		excludedNamespaces: filters?.excludedNamespaces as readonly string[] | undefined,
-		excludedCommitShas: filters?.excludedCommitShas as readonly string[] | undefined,
-		numericAggregation: filters?.numericAggregation as TracesNumericAggregation | undefined,
+		serviceName: filters?.serviceName,
+		spanName: filters?.spanName,
+		serviceNames: filters?.serviceNames,
+		spanNames: filters?.spanNames,
+		statusCode: filters?.statusCode,
+		rootOnly: filters?.rootSpansOnly,
+		errorsOnly: filters?.errorsOnly,
+		environments: filters?.environments,
+		namespaces: filters?.namespaces,
+		commitShas: filters?.commitShas,
+		minDurationMs: filters?.minDurationMs,
+		maxDurationMs: filters?.maxDurationMs,
+		matchModes: normalizeTracesMatchModes(filters?.matchModes),
+		attributeFilters: filters?.attributeFilters,
+		resourceAttributeFilters: filters?.resourceAttributeFilters,
+		groupByAttributeKeys: filters?.groupByAttributeKeys,
+		groupByResourceAttributeKey: filters?.groupByResourceAttributeKey,
+		excludedServiceNames: filters?.excludedServiceNames,
+		excludedSpanNames: filters?.excludedSpanNames,
+		excludedEnvironments: filters?.excludedEnvironments,
+		excludedNamespaces: filters?.excludedNamespaces,
+		excludedCommitShas: filters?.excludedCommitShas,
+		numericAggregation: filters?.numericAggregation,
 	}
 }
 
@@ -1280,22 +1321,22 @@ const tracesChartField = (
  * Map TracesFilters to the flat opts format expected by tracesFacetsQuery / tracesDurationStatsQuery.
  * TracesFilters stores http filters as attributeFilters entries; facets opts want them as top-level fields.
  */
-function extractTracesFacetsOpts(filters: Record<string, unknown> | undefined): CH.TracesFacetsOpts {
+function extractTracesFacetsOpts(filters: TracesFilters | undefined): CH.TracesFacetsOpts {
 	// Facet opts take single filters; an `(a OR b)` group has no such shape, so
 	// facet counts ignore it rather than read one member as the whole filter.
 	const attrFilters = Arr.filter(
-		(filters?.attributeFilters ?? []) as AttrFilterArray,
+		filters?.attributeFilters ?? [],
 		(f) => f.or === undefined || f.or.length === 0,
 	)
 	const resFilters = Arr.filter(
-		(filters?.resourceAttributeFilters ?? []) as AttrFilterArray,
+		filters?.resourceAttributeFilters ?? [],
 		(f) => f.or === undefined || f.or.length === 0,
 	)
 
 	// Positive http filters arrive either as a single `equals` or, when the user
 	// ticks several facet values, as one `in` carrying the whole set. Negated
 	// entries are exclusions and must not be read as inclusions here.
-	const isPositiveHttp = (f: AttrFilterArray[number], key: string) => f.key === key && !f.negated
+	const isPositiveHttp = (f: (typeof attrFilters)[number], key: string) => f.key === key && !f.negated
 	const httpMethodFilter = Option.getOrUndefined(
 		Arr.findFirst(attrFilters, (f) => isPositiveHttp(f, "http.method")),
 	)
@@ -1307,24 +1348,21 @@ function extractTracesFacetsOpts(filters: Record<string, unknown> | undefined): 
 	)
 	const customRes = resFilters[0]
 
-	const envs = filters?.environments as string[] | undefined
-	const namespaces = filters?.namespaces as string[] | undefined
-
 	return {
-		serviceName: filters?.serviceName as string | undefined,
-		spanName: filters?.spanName as string | undefined,
-		serviceNames: filters?.serviceNames as readonly string[] | undefined,
-		spanNames: filters?.spanNames as readonly string[] | undefined,
-		hasError: filters?.errorsOnly as boolean | undefined,
-		minDurationMs: filters?.minDurationMs as number | undefined,
-		maxDurationMs: filters?.maxDurationMs as number | undefined,
+		serviceName: filters?.serviceName,
+		spanName: filters?.spanName,
+		serviceNames: filters?.serviceNames,
+		spanNames: filters?.spanNames,
+		hasError: filters?.errorsOnly,
+		minDurationMs: filters?.minDurationMs,
+		maxDurationMs: filters?.maxDurationMs,
 		httpMethod: httpMethodFilter?.mode === "in" ? undefined : httpMethodFilter?.value,
 		httpStatusCode: httpStatusFilter?.mode === "in" ? undefined : httpStatusFilter?.value,
 		httpMethods: httpMethodFilter?.mode === "in" ? httpMethodFilter.values : undefined,
 		httpStatusCodes: httpStatusFilter?.mode === "in" ? httpStatusFilter.values : undefined,
-		deploymentEnvs: envs,
-		namespaces,
-		matchModes: filters?.matchModes as CH.TracesFacetsOpts["matchModes"],
+		deploymentEnvs: filters?.environments,
+		namespaces: filters?.namespaces,
+		matchModes: filters?.matchModes,
 		attributeFilterKey: customAttr?.key,
 		attributeFilterValue: customAttr?.value,
 		attributeFilterValueMatchMode: customAttr?.mode === "contains" ? "contains" : undefined,
@@ -1334,9 +1372,7 @@ function extractTracesFacetsOpts(filters: Record<string, unknown> | undefined): 
 	}
 }
 
-function extractTracesDurationStatsOpts(
-	filters: Record<string, unknown> | undefined,
-): CH.TracesDurationStatsOpts {
+function extractTracesDurationStatsOpts(filters: TracesFilters | undefined): CH.TracesDurationStatsOpts {
 	const facetsOpts = extractTracesFacetsOpts(filters)
 	return {
 		serviceName: facetsOpts.serviceName,

@@ -307,4 +307,36 @@ describe("errorDetail", () => {
 			assert.include(String(related.params.sql), "'t1'")
 		}),
 	)
+
+	it.effect("warms the route before fanning out when warmRoute is provided", () =>
+		Effect.gen(function* () {
+			const events: string[] = []
+			const captured: CapturedCalls = { pipeCalls: [] }
+			const base = makeMockExecutor(captured, [traceRow("t1", "2026-04-03 12:00:00")])
+			const executor: WarehouseExecutorApi = {
+				...base,
+				warmRoute: Effect.sync(() => {
+					events.push("warmRoute")
+				}),
+				compiledQuery: (compiled, options) =>
+					Effect.sync(() => {
+						events.push(`compiled:${options?.context ?? ""}`)
+					}).pipe(Effect.andThen(base.compiledQuery(compiled, options))),
+				query: <T = unknown>(
+					pipe: Parameters<WarehouseExecutorApi["query"]>[0],
+					params: Record<string, unknown>,
+					options?: Parameters<WarehouseExecutorApi["query"]>[2],
+				) =>
+					Effect.sync(() => {
+						events.push(`query:${pipe}`)
+					}).pipe(Effect.andThen(base.query<T>(pipe, params, options))),
+			}
+
+			yield* errorDetail({ fingerprintHash: "123", timeRange, includeTimeseries: true }).pipe(
+				Effect.provide(makeLayer(executor)),
+			)
+
+			assert.strictEqual(events[0], "warmRoute")
+		}),
+	)
 })

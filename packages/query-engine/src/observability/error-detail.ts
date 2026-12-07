@@ -210,94 +210,148 @@ export const errorDetail = Effect.fn("Observability.errorDetail")(function* (inp
 		"maple.query.service": input.service ?? "all",
 	})
 
+	if (executor.warmRoute !== undefined) {
+		yield* executor.warmRoute
+	}
+
 	const summaryRange = input.anchorWithin ?? input.timeRange
-	const summaryRows = yield* executor.compiledQuery(
-		CH.compile(
-			CH.errorFingerprintSummaryQuery({
-				fingerprintHash: input.fingerprintHash,
-				services: input.service ? [input.service] : undefined,
-			}),
-			{ orgId: executor.orgId, startTime: summaryRange.startTime, endTime: summaryRange.endTime },
-		),
-		{ profile: "list", context: "errorFingerprintSummary" },
-	)
-	const summaryRow = Arr.findFirst(summaryRows, (row) => row.occurrences > 0)
-	const anchoredRange =
-		input.anchorWithin !== undefined && Option.isSome(summaryRow)
+	const fetchSummary = executor
+		.compiledQuery(
+			CH.compile(
+				CH.errorFingerprintSummaryQuery({
+					fingerprintHash: input.fingerprintHash,
+					services: input.service ? [input.service] : undefined,
+				}),
+				{ orgId: executor.orgId, startTime: summaryRange.startTime, endTime: summaryRange.endTime },
+			),
+			{ profile: "list", context: "errorFingerprintSummary" },
+		)
+		.pipe(Effect.map((rows) => Arr.findFirst(rows, (row) => row.occurrences > 0)))
+
+	const fetchTracesAndCorrelated = (sampleRange: TimeRange) =>
+		Effect.gen(function* () {
+			const tracesResult = yield* executor.query<ErrorDetailTracesRow>(
+				"error_detail_traces",
+				{
+					fingerprint_hash: input.fingerprintHash,
+					start_time: sampleRange.startTime,
+					end_time: sampleRange.endTime,
+					...(input.service && { services: input.service }),
+					limit,
+				},
+				{ profile: "list" },
+			)
+			const traces = tracesResult.data
+			const [logsResults, related] = yield* Effect.all(
+				[
+					pipe(
+						traces,
+						Arr.take(3),
+						Effect.forEach(
+							(t) =>
+								executor.query<ListLogsRow>(
+									"list_logs",
+									{
+										trace_id: t.traceId,
+										// Wider than the 5 shown, so error-level lines can be picked out of it.
+										limit: 20,
+										...(logRangeAround(t.startTime) ?? {
+											start_time: sampleRange.startTime,
+											end_time: sampleRange.endTime,
+										}),
+									},
+									{ profile: "list" },
+								),
+							{ concurrency: "unbounded" },
+						),
+					),
+					relatedFingerprints(input.fingerprintHash, traces),
+				],
+				{ concurrency: 2 },
+			)
+			return { traces, logsResults, related }
+		})
+
+	const fetchTimeseries = (sampleRange: TimeRange) =>
+		input.includeTimeseries
+			? executor
+					.query<ErrorsTimeseriesRow>(
+						"errors_timeseries",
+						{
+							fingerprint_hash: input.fingerprintHash,
+							start_time: sampleRange.startTime,
+							end_time: sampleRange.endTime,
+							...(input.service && { services: input.service }),
+						},
+						{ profile: "aggregation" },
+					)
+					.pipe(
+						Effect.map((r) =>
+							pipe(
+								r.data,
+								Arr.map((p) => ({
+									bucket: warehouseDateTimeToIso(p.bucket),
+									count: p.count,
+								})),
+							),
+						),
+					)
+			: Effect.undefined
+
+	let summaryRow: Option.Option<{
+		readonly occurrences: number
+		readonly firstSeen: DateTime.Utc
+		readonly lastSeen: DateTime.Utc
+		readonly errorLabel: string
+		readonly exceptionType: string
+		readonly exceptionMessage: string
+		readonly statusMessage: string
+		readonly serviceCount: number
+		readonly services: ReadonlyArray<string>
+		readonly noExceptionCount: number
+	}>
+	let anchoredRange: TimeRange | undefined
+	let sampleRange: TimeRange
+	let traces: ReadonlyArray<ErrorDetailTracesRow>
+	let logsResults: ReadonlyArray<{ readonly data: ReadonlyArray<ListLogsRow> }>
+	let related: ReadonlyArray<ErrorDetailRelated>
+	let timeseries: ReadonlyArray<{ bucket: string; count: number }> | undefined
+
+	if (input.anchorWithin !== undefined) {
+		summaryRow = yield* fetchSummary
+		anchoredRange = Option.isSome(summaryRow)
 			? rangeEndingAt(input.timeRange, summaryRow.value.lastSeen)
 			: undefined
-	const sampleRange = anchoredRange ?? input.timeRange
+		sampleRange = anchoredRange ?? input.timeRange
+		const [tracesStage, ts] = yield* Effect.all(
+			[fetchTracesAndCorrelated(sampleRange), fetchTimeseries(sampleRange)],
+			{ concurrency: 2 },
+		)
+		traces = tracesStage.traces
+		logsResults = tracesStage.logsResults
+		related = tracesStage.related
+		timeseries = ts
+	} else {
+		sampleRange = input.timeRange
+		const [summary, tracesStage, ts] = yield* Effect.all(
+			[fetchSummary, fetchTracesAndCorrelated(sampleRange), fetchTimeseries(sampleRange)],
+			{ concurrency: 3 },
+		)
+		summaryRow = summary
+		traces = tracesStage.traces
+		logsResults = tracesStage.logsResults
+		related = tracesStage.related
+		timeseries = ts
+	}
+
 	yield* Effect.annotateCurrentSpan({
 		"maple.error_detail.occurrences": Option.match(summaryRow, {
 			onNone: () => 0,
 			onSome: (row) => row.occurrences,
 		}),
 		"maple.error_detail.anchored": anchoredRange !== undefined,
+		"result.traceCount": traces.length,
 	})
-
-	const tracesResult = yield* executor.query<ErrorDetailTracesRow>(
-		"error_detail_traces",
-		{
-			fingerprint_hash: input.fingerprintHash,
-			start_time: sampleRange.startTime,
-			end_time: sampleRange.endTime,
-			...(input.service && { services: input.service }),
-			limit,
-		},
-		{ profile: "list" },
-	)
-
-	const traces = tracesResult.data
-	yield* Effect.annotateCurrentSpan("result.traceCount", traces.length)
-
-	const logsResults = yield* pipe(
-		traces,
-		Arr.take(3),
-		Effect.forEach(
-			(t) =>
-				executor.query<ListLogsRow>(
-					"list_logs",
-					{
-						trace_id: t.traceId,
-						// Wider than the 5 shown, so error-level lines can be picked out of it.
-						limit: 20,
-						...(logRangeAround(t.startTime) ?? {
-							start_time: sampleRange.startTime,
-							end_time: sampleRange.endTime,
-						}),
-					},
-					{ profile: "list" },
-				),
-			{ concurrency: "unbounded" },
-		),
-	)
-
-	const related = yield* relatedFingerprints(input.fingerprintHash, traces)
-
-	const timeseries = input.includeTimeseries
-		? yield* executor
-				.query<ErrorsTimeseriesRow>(
-					"errors_timeseries",
-					{
-						fingerprint_hash: input.fingerprintHash,
-						start_time: sampleRange.startTime,
-						end_time: sampleRange.endTime,
-						...(input.service && { services: input.service }),
-					},
-					{ profile: "aggregation" },
-				)
-				.pipe(
-					Effect.map((r) =>
-						pipe(
-							r.data,
-							Arr.map((p) => ({
-								bucket: warehouseDateTimeToIso(p.bucket),
-								count: p.count,
-							})),
-						),
-					),
-				)
-		: undefined
 
 	const summary: ErrorDetailSummary | undefined = Option.match(summaryRow, {
 		onNone: () => undefined,

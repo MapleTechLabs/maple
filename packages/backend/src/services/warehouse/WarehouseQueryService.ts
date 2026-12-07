@@ -130,9 +130,7 @@ const clickHouseSessionSettings = (kind: ClickHouseProtocolBackendConfig["kind"]
 		// Sent as an HTTP URL parameter so ClickHouse's HTTPHandler installs its
 		// disconnect callback before parsing SQL. Paired with `readonly=2` on compiled
 		// reads (or `readonly=1` on raw SQL) so inline `SETTINGS` remain allowed.
-		...(dialect.cancelOnClientClose
-			? { cancel_http_readonly_queries_on_client_close: 1 }
-			: undefined),
+		...(dialect.cancelOnClientClose ? { cancel_http_readonly_queries_on_client_close: 1 } : undefined),
 	}
 }
 
@@ -219,7 +217,7 @@ const createClickHouseSqlClient = (
 							: run()
 				return query.pipe(
 					Effect.mapBoth({
-						onSuccess: ({ data }) => ({ data }),
+						onSuccess: ({ data, responseBytes }) => ({ data, responseBytes }),
 						onFailure: clickHouseDriverError,
 					}),
 				)
@@ -270,7 +268,7 @@ const readBody = <E, E2>(
 	body: Stream.Stream<Uint8Array, E>,
 	maxBytes: number | undefined,
 	onLimit: (maxBytes: number) => E2,
-): Effect.Effect<string, E | E2> =>
+): Effect.Effect<{ readonly text: string; readonly bytes: number }, E | E2> =>
 	body.pipe(
 		Stream.runFoldEffect(
 			() => ({ chunks: [] as Array<Uint8Array>, total: 0 }),
@@ -288,7 +286,7 @@ const readBody = <E, E2>(
 				bytes.set(chunk, offset)
 				offset += chunk.byteLength
 			}
-			return new TextDecoder().decode(bytes)
+			return { text: new TextDecoder().decode(bytes), bytes: total }
 		}),
 	)
 
@@ -374,12 +372,14 @@ const createTinybirdSqlClient = (
 								HttpClientRequest.bodyText(statement.text, "text/plain"),
 							),
 						)
-						const body = yield* readBody(bodyOf(response), limits?.maxBytes, (maxBytes) =>
-							responseLimitError("bytes", maxBytes),
+						const { text: body, bytes: responseBytes } = yield* readBody(
+							bodyOf(response),
+							limits?.maxBytes,
+							(maxBytes) => responseLimitError("bytes", maxBytes),
 						)
 						// A 2xx with an empty body is how zero rows can come back; it is a
 						// result, not a decode failure.
-						if (Str.trim(body) === "") return { data: [] }
+						if (Str.trim(body) === "") return { data: [], responseBytes }
 						const decoded = yield* decodeTinybirdSqlResponse(body).pipe(
 							Effect.mapError(
 								(cause) =>
@@ -393,7 +393,7 @@ const createTinybirdSqlClient = (
 						)
 						if (limits !== undefined && decoded.data.length > limits.maxRows)
 							return yield* responseLimitError("rows", limits.maxRows)
-						return { data: decoded.data }
+						return { data: decoded.data, responseBytes }
 					}),
 				),
 			insert: (datasource, rows, options) =>

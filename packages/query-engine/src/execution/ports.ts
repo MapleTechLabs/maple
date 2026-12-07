@@ -71,7 +71,7 @@ export interface WarehouseSqlClient {
 			readonly readOnly?: { readonly settings: Readonly<Record<string, number>> }
 		},
 	) => Effect.Effect<
-		{ data: ReadonlyArray<Record<string, unknown>> },
+		{ data: ReadonlyArray<Record<string, unknown>>; readonly responseBytes?: number },
 		WarehouseDriverError | WarehouseResponseLimitError
 	>
 	readonly insert: (

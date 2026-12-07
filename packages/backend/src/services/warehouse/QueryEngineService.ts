@@ -15,6 +15,7 @@ import {
 	makeQueryEngineEvaluateSeries,
 	makeQueryEngineExecute,
 	resolveDirectRouteCachePolicy,
+	timeRangeCache,
 	validateTimeRange,
 	withTimeout,
 	type BucketGroupObs,
@@ -273,9 +274,22 @@ export class QueryEngineService extends Context.Service<QueryEngineService, Quer
 					const canonical = migratedDefinitionFor(request)?.apply((definition, input) =>
 						canonicalResultCache(tenant, dataScopeKey, definition, input, startMs),
 					)
-					const key = canonical?.key ?? buildCacheKey(tenant.orgId, dataScopeKey, request)
+					const queryKind = request.query.kind
+					const timeRangePolicy =
+						canonical === undefined &&
+						(queryKind === "breakdown" || queryKind === "sparklines" || queryKind === "stats")
+							? timeRangeCache(
+									{ startTime: request.startTime, endTime: request.endTime },
+									startMs,
+								)
+							: undefined
+					const key =
+						canonical?.key ??
+						buildCacheKey(tenant.orgId, dataScopeKey, request, timeRangePolicy?.snapWindowSeconds)
 					const ttlSeconds =
-						canonical?.policy.ttlSeconds ?? cacheTtlForQueryKind(request.query.kind)
+						canonical?.policy.ttlSeconds ??
+						timeRangePolicy?.ttlSeconds ??
+						cacheTtlForQueryKind(queryKind)
 					const { value, hit } = yield* edgeCache.getOrCompute(
 						{
 							bucket: "qe-execute",

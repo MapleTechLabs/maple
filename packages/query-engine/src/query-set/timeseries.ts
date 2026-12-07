@@ -97,7 +97,14 @@ export const runTimeseriesQuerySet = Effect.fnUntraced(function* <E>(
 		})
 	}
 
-	const currentWindow = yield* runQuerySetWindow(executor, {
+	const startMs = parseWarehouseDateTime(input.startTime)
+	const endMs = parseWarehouseDateTime(input.endTime)
+	const shiftMs = Number.isFinite(startMs) && Number.isFinite(endMs) ? endMs - startMs : 0
+	const hasPreviousPeriod = comparison.mode === "previous_period" && shiftMs > 0
+	const previousStartTime = hasPreviousPeriod ? formatWarehouseDateTime(startMs - shiftMs) : null
+	const previousEndTime = hasPreviousPeriod ? formatWarehouseDateTime(endMs - shiftMs) : null
+
+	const runCurrentWindow = runQuerySetWindow(executor, {
 		queries: enabledQueries,
 		formulas,
 		startTime: input.startTime,
@@ -107,6 +114,32 @@ export const runTimeseriesQuerySet = Effect.fnUntraced(function* <E>(
 			? { bucket: { maxDataPoints: input.maxDataPoints } }
 			: undefined),
 	})
+
+	// Run current and previous-period windows concurrently when comparison is enabled,
+	// while still checking the current window for no-data first and claiming
+	// `usedSeriesNames` in current-then-previous order below.
+	const [currentWindow, previousWindow] =
+		previousStartTime !== null && previousEndTime !== null
+			? yield* Effect.all(
+					[
+						runCurrentWindow,
+						// `allowFallback: false`: widening the comparison window would compare the
+						// requested period against a differently-sized one.
+						runQuerySetWindow(executor, {
+							queries: enabledQueries,
+							formulas,
+							startTime: previousStartTime,
+							endTime: previousEndTime,
+							allowFallback: false,
+							...(!(input.fallback === undefined) ? { fallback: input.fallback } : undefined),
+							...(!(input.maxDataPoints === undefined)
+								? { bucket: { maxDataPoints: input.maxDataPoints } }
+								: undefined),
+						}),
+					],
+					{ concurrency: 2 },
+				)
+			: ([yield* runCurrentWindow, undefined] as const)
 
 	if (countSuccessfulQuerySeries(currentWindow.queryResults) === 0) {
 		const details = Arr.flatMap(currentWindow.queryResults, (result) =>
@@ -170,32 +203,10 @@ export const runTimeseriesQuerySet = Effect.fnUntraced(function* <E>(
 	})
 	const mergedSets = [mergedCurrent]
 
-	const startMs = parseWarehouseDateTime(input.startTime)
-	const endMs = parseWarehouseDateTime(input.endTime)
-	const shiftMs = Number.isFinite(startMs) && Number.isFinite(endMs) ? endMs - startMs : 0
-
 	let mergedPrevious: ReturnType<typeof mergeQueryRunResults> | null = null
-	let previousStartTime: string | null = null
-	let previousEndTime: string | null = null
 	let previousDiagnostics: ReadonlyArray<QuerySetQueryDiagnostics> = []
 
-	if (comparison.mode === "previous_period" && shiftMs > 0) {
-		previousStartTime = formatWarehouseDateTime(startMs - shiftMs)
-		previousEndTime = formatWarehouseDateTime(endMs - shiftMs)
-
-		// `allowFallback: false`: widening the comparison window would compare the
-		// requested period against a differently-sized one.
-		const previousWindow = yield* runQuerySetWindow(executor, {
-			queries: enabledQueries,
-			formulas,
-			startTime: previousStartTime,
-			endTime: previousEndTime,
-			allowFallback: false,
-			...(!(input.fallback === undefined) ? { fallback: input.fallback } : undefined),
-			...(!(input.maxDataPoints === undefined)
-				? { bucket: { maxDataPoints: input.maxDataPoints } }
-				: undefined),
-		})
+	if (previousWindow !== undefined) {
 		previousDiagnostics = previousWindow.diagnostics
 
 		const shiftedPreviousResults = shiftRunResults(

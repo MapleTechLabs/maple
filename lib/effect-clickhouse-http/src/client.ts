@@ -21,7 +21,7 @@ import {
 	serverError,
 	type ClickHouseError,
 } from "./errors"
-import { decodeRows, type Limits } from "./protocol"
+import { decodeRows, type DecodeStats, type Limits } from "./protocol"
 
 const secureRandom = SecureRandom.make(SecureRandom.randomBytesUnsafe)
 
@@ -51,6 +51,8 @@ export type Row = Record<string, unknown>
 export interface QueryResult {
 	readonly data: ReadonlyArray<Row>
 	readonly queryId: string
+	/** Total decompressed response body bytes consumed from the server. */
+	readonly responseBytes: number
 }
 export interface Client {
 	/** Emits rows as they arrive. A later failure invalidates the overall query. */
@@ -63,6 +65,7 @@ export interface Client {
 interface OpenQuery {
 	readonly queryId: string
 	readonly rows: Stream.Stream<Row, ClickHouseError>
+	readonly stats: DecodeStats
 }
 
 const reserved = new Set(["query", "query_id", "database", "user", "password", "default_format"])
@@ -224,12 +227,15 @@ export const make = (
 					return yield* serverError(text, response.status, id, exceptionCode)
 				}
 				const exceptionTag = response.headers["x-clickhouse-exception-tag"]
+				const stats: DecodeStats = { bytes: 0 }
 				return {
 					queryId: id,
+					stats,
 					rows: decodeRows(
 						body,
 						{ ...info, ...(exceptionTag === undefined ? undefined : { exceptionTag }) },
 						options.limits ?? {},
+						stats,
 					),
 				}
 			})
@@ -248,6 +254,7 @@ export const make = (
 						Effect.map(Stream.runCollect(query.rows), (data) => ({
 							data,
 							queryId: query.queryId,
+							responseBytes: query.stats.bytes,
 						})),
 					),
 				),

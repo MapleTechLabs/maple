@@ -14,7 +14,7 @@ import {
 } from "effect"
 import { TestClock } from "effect/testing"
 import { OrgId, UserId } from "@maple/domain"
-import { RawSqlValidationError, WarehouseQueryRequest } from "@maple/domain/http"
+import { RawSqlValidationError, WarehouseQueryError, WarehouseQueryRequest } from "@maple/domain/http"
 import { compileUnsafe, listRuleChecksQuery, rawCompiledQuery } from "../ch"
 import { logBodySearchMode, type WarehouseCapabilities } from "../capabilities"
 import { makeWarehouseExecutor } from "./executor"
@@ -1565,29 +1565,64 @@ describe("makeWarehouseExecutor raw response limits", () => {
 		}),
 	)
 
-	it.effect("keeps an unbudgeted read that hits the client row ceiling an Error span", () =>
+	it.effect(
+		"keeps an unbudgeted read that hits the client row ceiling an Error span and maps it to WarehouseQueryError",
+		() =>
+			Effect.gen(function* () {
+				const { spans, tracer } = makeRecordingTracer()
+				let attempts = 0
+				const executor = makeWarehouseExecutor({
+					...makeDeps([]),
+					createClient: () =>
+						Effect.succeed({
+							sql: () =>
+								Effect.suspend(() => {
+									attempts++
+									return Effect.fail(
+										new WarehouseResponseLimitError({
+											kind: "bytes",
+											message: "row too large",
+										}),
+									)
+								}),
+							insert: () => Effect.void,
+						}),
+				})
+				const error = yield* Effect.flip(
+					executor
+						.compiledQuery(tenant, compiled, { context: "test" })
+						.pipe(Effect.withTracer(tracer)),
+				)
+				assert.instanceOf(error, WarehouseQueryError)
+				assert.strictEqual(attempts, 1)
+				const span = Arr.getUnsafe(
+					Arr.filter(spans, (candidate) => candidate.name === "WarehouseQueryService.executeSql"),
+					0,
+				)
+				assert.isTrue(span.status._tag === "Ended" && Exit.isFailure(span.status.exit))
+				assert.isUndefined(span.attributes.get("maple.warehouse.response_limit"))
+			}),
+	)
+
+	it.effect("emits db.response.bytes span attribute when driver reports responseBytes", () =>
 		Effect.gen(function* () {
 			const { spans, tracer } = makeRecordingTracer()
 			const executor = makeWarehouseExecutor({
 				...makeDeps([]),
 				createClient: () =>
 					Effect.succeed({
-						sql: () =>
-							Effect.fail(
-								new WarehouseResponseLimitError({ kind: "bytes", message: "row too large" }),
-							),
+						sql: () => Effect.succeed({ data: [], responseBytes: 4096 }),
 						insert: () => Effect.void,
 					}),
 			})
-			yield* Effect.flip(
-				executor.compiledQuery(tenant, compiled, { context: "test" }).pipe(Effect.withTracer(tracer)),
-			)
+			yield* executor
+				.compiledQuery(tenant, compiled, { context: "test" })
+				.pipe(Effect.withTracer(tracer))
 			const span = Arr.getUnsafe(
 				Arr.filter(spans, (candidate) => candidate.name === "WarehouseQueryService.executeSql"),
 				0,
 			)
-			assert.isTrue(span.status._tag === "Ended" && Exit.isFailure(span.status.exit))
-			assert.isUndefined(span.attributes.get("maple.warehouse.response_limit"))
+			assert.strictEqual(span.attributes.get("db.response.bytes"), 4096)
 		}),
 	)
 
@@ -1813,6 +1848,60 @@ describe("makeWarehouseExecutor client timeout", () => {
 			assert.strictEqual(yield* Ref.get(outcome), "pending")
 		}),
 	)
+
+	it.effect("caps total wall time across transient retries at attemptTimeoutMs + 1000ms", () =>
+		Effect.gen(function* () {
+			let attempts = 0
+			const executor = makeWarehouseExecutor({
+				createClient: () =>
+					Effect.succeed({
+						sql: () =>
+							Effect.suspend(() => {
+								attempts += 1
+								// Each attempt takes 6s (below the 10s per-attempt discovery cap)
+								// and then fails transiently with 503. Without an overall retry
+								// deadline, 3 attempts would run for 18s+.
+								return Effect.sleep(Duration.seconds(6)).pipe(
+									Effect.andThen(
+										Effect.fail(
+											new WarehouseDriverError({
+												reason: "server",
+												status: 503,
+												message: "upstream overloaded",
+											}),
+										),
+									),
+								)
+							}),
+						insert: () => Effect.void,
+					}),
+				resolveRoute: () =>
+					Effect.succeed({
+						source: "managed" as const,
+						config: tinybirdConfig,
+						clientCacheKey: "read:managed",
+					}),
+			})
+			const outcome = yield* Ref.make("pending")
+			// discovery profile ⇒ 10s attempt budget ⇒ 11s total retry deadline.
+			yield* Effect.forkChild(
+				executor.compiledQuery(tenant, compiled, { profile: "discovery", context: "test" }).pipe(
+					Effect.matchEffect({
+						onFailure: (error) => Ref.set(outcome, error._tag),
+						onSuccess: () => Ref.set(outcome, "success"),
+					}),
+				),
+			)
+			// At 10s: attempt 1 failed at 6s, retry backoff finished at 6.1s, attempt 2 is mid-flight.
+			yield* TestClock.adjust(Duration.seconds(10))
+			assert.strictEqual(yield* Ref.get(outcome), "pending")
+			assert.strictEqual(attempts, 2)
+			// Past the 11s overall deadline: fails with WarehouseQueryError without starting attempt 3.
+			yield* TestClock.adjust(Duration.seconds(2))
+			assert.strictEqual(yield* Ref.get(outcome), "@maple/http/errors/WarehouseQueryError")
+			assert.strictEqual(attempts, 2)
+		}),
+	)
 })
 
 // A host that caches per-org routing config and tolerates staleness can serve a
@@ -2008,7 +2097,10 @@ describe("makeWarehouseExecutor client cache keying, bounds, and dialect cancell
 				resolveRoute: () =>
 					Effect.succeed({
 						source: "org-byo" as const,
-						config: { ...clickhouseConfig, ...(currentHeaders ? { headers: currentHeaders } : undefined) },
+						config: {
+							...clickhouseConfig,
+							...(currentHeaders ? { headers: currentHeaders } : undefined),
+						},
 						clientCacheKey: "read:org_headers",
 					}),
 			})
@@ -2073,7 +2165,12 @@ describe("makeWarehouseExecutor client cache keying, bounds, and dialect cancell
 
 	it.effect("does not inline cancel_http_readonly_queries_on_client_close into SQL text", () =>
 		Effect.gen(function* () {
-			for (const config of [clickhouseConfig, tinybirdConfig, tinybirdGatewayConfig, chdbConfig] as const) {
+			for (const config of [
+				clickhouseConfig,
+				tinybirdConfig,
+				tinybirdGatewayConfig,
+				chdbConfig,
+			] as const) {
 				const sqls: Array<string> = []
 				const executor = makeWarehouseExecutor(
 					makeRecordingDeps({ config, clientCacheKey: `read:${config.kind}` }, sqls),
