@@ -1,3 +1,4 @@
+import { String as Str } from "effect"
 import { expect, test } from "vitest"
 import { ec2UserData, GATEWAY_UID, WAL_HOST_DIR } from "../../apps/ingest/alchemy/ec2-user-data.ts"
 
@@ -7,7 +8,7 @@ test("instance-store user data verifies XFS mount via systemd without fstab nofa
 	expect(script).toContain("trap 'on_err $LINENO' ERR")
 	expect(script).toContain("shutdown -h now")
 	expect(script).toContain("maple-bootstrap-shutdown.service")
-	expect(script.match(/OnFailure=maple-bootstrap-shutdown\.service/g)).toHaveLength(2)
+	expect(Str.split("OnFailure=maple-bootstrap-shutdown.service")(script)).toHaveLength(3)
 	expect(script).toContain("maple-imds-block.service")
 	expect(script).toContain("maple-wal-mount.service")
 	expect(script).toContain("Before=docker.service ecs.service")
@@ -25,7 +26,7 @@ test("root-volume user data skips NVMe formatting while preparing uid 10001 WAL 
 
 	expect(script).toContain("trap 'on_err $LINENO' ERR")
 	expect(script).toContain("maple-bootstrap-shutdown.service")
-	expect(script.match(/OnFailure=maple-bootstrap-shutdown\.service/g)).toHaveLength(1)
+	expect(Str.split("OnFailure=maple-bootstrap-shutdown.service")(script)).toHaveLength(2)
 	expect(script).toContain("maple-imds-block.service")
 	expect(script).toContain(`chown ${GATEWAY_UID}:${GATEWAY_UID} ${WAL_HOST_DIR}`)
 	expect(script).toContain("ECS_CLUSTER=maple-ingest-pr-42")

@@ -1,4 +1,4 @@
-import { Array as Arr, ConfigProvider, Effect, Exit } from "effect"
+import { Array as Arr, ConfigProvider, Effect, Exit, String as Str } from "effect"
 import { expect, test } from "vitest"
 import {
 	blockedIngestKeysEnv,
@@ -93,7 +93,7 @@ test("blockedIngestKeysEnv rejects keys that could break out of WAF expression s
 test("buildBlockedKeysRules chunks 25 production-length keys within Cloudflare's 4096-char limit", () => {
 	const prodKeys = Array.from(
 		{ length: 25 },
-		(_, index) => `maple_pk_${String(index).padStart(4, "0")}${"a".repeat(28)}`,
+		(_, index) => `maple_pk_${Str.padStart(4, "0")(String(index))}aaaaaaaaaaaaaaaaaaaaaaaaaaaa`,
 	)
 	for (const key of prodKeys) {
 		expect(key).toHaveLength(41)
@@ -105,6 +105,6 @@ test("buildBlockedKeysRules chunks 25 production-length keys within Cloudflare's
 		expect(rule.description).toMatch(/^Block revoked ingest keys \(\d+\/\d+\)$/)
 	}
 	for (const key of prodKeys) {
-		expect(rules.some((rule) => rule.expression.includes(key))).toBe(true)
+		expect(Arr.some(rules, (rule) => Str.includes(key)(rule.expression))).toBe(true)
 	}
 })
