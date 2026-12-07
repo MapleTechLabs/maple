@@ -284,6 +284,14 @@ impl WalSegmentStore {
         cfg: &WalStoreConfig,
         credentials: Arc<CredentialsProvider>,
     ) -> Self {
+        let trimmed = cfg.prefix.trim_end_matches('/');
+        let prefix = if trimmed.is_empty() && cfg.prefix.starts_with('/') {
+            // Preserve the legacy `/v1/...` namespace for `INGEST_WAL_S3_PREFIX=/`
+            // so pre-upgrade objects remain discoverable.
+            "/".to_owned()
+        } else {
+            trimmed.to_owned()
+        };
         Self {
             s3: S3Client::new(
                 client,
@@ -293,7 +301,7 @@ impl WalSegmentStore {
                 credentials,
                 cfg.timeout,
             ),
-            prefix: cfg.prefix.trim_end_matches('/').to_owned(),
+            prefix,
             owner: uuid::Uuid::new_v4().to_string(),
             orphan_after: cfg.orphan_after,
             ship_grace: cfg.ship_grace,
@@ -343,6 +351,8 @@ impl WalSegmentStore {
     fn prefixed(&self, suffix: &str) -> String {
         if self.prefix.is_empty() {
             format!("{KEY_SCHEME}/{suffix}")
+        } else if self.prefix == "/" {
+            format!("/{KEY_SCHEME}/{suffix}")
         } else {
             format!("{}/{KEY_SCHEME}/{suffix}", self.prefix)
         }
@@ -1253,9 +1263,15 @@ mod tests {
         let leading = test_store("http://127.0.0.1:1", "/wal/");
         assert_eq!(leading.owner_key("owner-1"), "/wal/v1/owners/owner-1");
 
+        // Preserve legacy `/v1/...` namespace for `INGEST_WAL_S3_PREFIX=/` while
+        // keeping an empty prefix free of leading slashes.
         let root_store = test_store("http://127.0.0.1:1", "/");
-        assert_eq!(root_store.owner_key("owner-1"), "v1/owners/owner-1");
-        assert_eq!(root_store.listing("owners"), "v1/owners/");
+        assert_eq!(root_store.owner_key("owner-1"), "/v1/owners/owner-1");
+        assert_eq!(root_store.listing("owners"), "/v1/owners/");
+
+        let empty_store = test_store("http://127.0.0.1:1", "");
+        assert_eq!(empty_store.owner_key("owner-1"), "v1/owners/owner-1");
+        assert_eq!(empty_store.listing("owners"), "v1/owners/");
     }
 
     #[tokio::test]

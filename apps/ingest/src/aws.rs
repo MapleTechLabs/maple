@@ -613,6 +613,7 @@ impl S3Client {
         read_body: bool,
     ) -> Result<S3Response, S3Error> {
         let body = bytes::Bytes::from(body);
+        let deadline = tokio::time::Instant::now() + self.timeout;
         let first = self
             .send_once(
                 method,
@@ -621,20 +622,37 @@ impl S3Client {
                 &extra_headers,
                 body.clone(),
                 read_body,
+                deadline,
             )
             .await;
         match first {
             Err(error)
                 if self.credentials.is_refreshable() && is_credential_rejection(&error) =>
             {
+                let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+                if remaining.is_zero() {
+                    return Err(error);
+                }
                 self.credentials.invalidate().await;
-                self.send_once(method, key, canonical_query, &extra_headers, body, read_body)
-                    .await
+                self.send_once(
+                    method,
+                    key,
+                    canonical_query,
+                    &extra_headers,
+                    body,
+                    read_body,
+                    deadline,
+                )
+                .await
             }
             other => other,
         }
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "internal single-attempt helper threading S3 signing parameters and the shared deadline"
+    )]
     async fn send_once(
         &self,
         method: &str,
@@ -643,11 +661,19 @@ impl S3Client {
         extra_headers: &[(String, String)],
         body: bytes::Bytes,
         read_body: bool,
+        deadline: tokio::time::Instant,
     ) -> Result<S3Response, S3Error> {
-        let credentials = self
-            .credentials
-            .credentials()
+        let cred_budget = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if cred_budget.is_zero() {
+            return Err(S3Error::Transport(
+                "S3 operation deadline elapsed before credential acquisition".to_owned(),
+            ));
+        }
+        let credentials = tokio::time::timeout(cred_budget, self.credentials.credentials())
             .await
+            .map_err(|_| {
+                S3Error::Transport("timed out acquiring AWS credentials within S3 deadline".to_owned())
+            })?
             .map_err(S3Error::Transport)?;
         let canonical_uri = if key.is_empty() {
             format!("/{}", self.bucket)
@@ -684,6 +710,12 @@ impl S3Client {
         } else {
             format!("{}{}?{}", self.endpoint, canonical_uri, canonical_query)
         };
+        let request_budget = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if request_budget.is_zero() {
+            return Err(S3Error::Transport(
+                "S3 operation deadline elapsed before request dispatch".to_owned(),
+            ));
+        }
         let mut request = self
             .client
             .request(
@@ -692,7 +724,7 @@ impl S3Client {
                     .map_err(|_| S3Error::Transport(format!("bad method {method}")))?,
                 url,
             )
-            .timeout(self.timeout)
+            .timeout(request_budget)
             .header("authorization", authorization);
         for (name, value) in &headers {
             // `host` is set by reqwest from the URL; re-setting it risks a

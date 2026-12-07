@@ -1304,7 +1304,7 @@ impl TelemetryPipeline {
                 worker_handles: tokio::sync::Mutex::new(worker_handles),
             }),
         };
-        pipeline.replay_committed_frames().await;
+        pipeline.replay_committed_frames().await?;
         Ok(pipeline)
     }
 
@@ -1934,13 +1934,13 @@ impl TelemetryPipeline {
         reason = "WAL recovery: the branches are the recovery cases, and each needs the others' \
                   context to be readable"
     )]
-    async fn replay_committed_frames(&self) {
+    async fn replay_committed_frames(&self) -> Result<(), String> {
         for lane in 0..self.inner.lane_senders.len() {
             let (cursor, segments) = match self.inner.wal.replay_segments(lane).await {
                 Ok(plan) => plan,
                 Err(error) => {
                     error!(lane, error = %error, "Failed to list ingest WAL replay segments");
-                    continue;
+                    return Err(error);
                 }
             };
             let active_seq = self
@@ -1959,9 +1959,9 @@ impl TelemetryPipeline {
                             lane,
                             segment = seq,
                             error = %error,
-                            "Failed to replay ingest WAL segment"
+                            "Failed to replay ingest WAL segment; refusing to open lane with skipped backlog"
                         );
-                        break;
+                        return Err(error);
                     }
                 };
                 if frames.is_empty() {
@@ -2008,6 +2008,7 @@ impl TelemetryPipeline {
                 );
             }
         }
+        Ok(())
     }
 }
 
@@ -2324,6 +2325,9 @@ struct LaneAppend {
     len: u64,
     /// Furthest byte offset in `file` known to be durable via fsync.
     synced_len: u64,
+    /// Set when a failed truncation left stray bytes on disk so the segment
+    /// rotates on the next opportunity without inflating physical `len`.
+    force_seal: bool,
     /// A sync is in flight. Appends that land meanwhile join `open`.
     syncing: bool,
     /// Frames written since the in-flight sync started, waiting for the next.
@@ -2490,6 +2494,7 @@ impl WalLane {
                 file: Arc::new(file),
                 len: 0,
                 synced_len: 0,
+                force_seal: false,
                 syncing: false,
                 open: None,
             }),
@@ -2632,7 +2637,7 @@ impl WalLane {
                 if let Ok(mut ends) = self.torn_ends.lock() {
                     ends.insert(state.seq, state.len);
                 }
-                state.len = state.len.max(self.segment_max_bytes);
+                state.force_seal = true;
             }
             return Err(format!("write WAL: {error}"));
         }
@@ -2698,7 +2703,7 @@ impl WalLane {
     /// A segment at its seal threshold takes no more frames: it is synced and
     /// sealed first, which keeps the overshoot to one frame, as before.
     fn wait_for_room<'a>(&'a self, mut state: AppendGuard<'a>) -> Result<AppendGuard<'a>, String> {
-        while state.len >= self.segment_max_bytes {
+        while state.force_seal || state.len >= self.segment_max_bytes {
             if state.syncing {
                 state = self.wait_synced(state)?;
             } else if state.open.is_some() {
@@ -2748,7 +2753,9 @@ impl WalLane {
                 }
                 // Sealed now rather than by the next append, so a quiet lane still
                 // ships its full segment.
-                if state.open.is_none() && state.len >= self.segment_max_bytes {
+                if state.open.is_none()
+                    && (state.force_seal || state.len >= self.segment_max_bytes)
+                {
                     if let Err(error) = self.seal(&mut state) {
                         warn!(shard = self.shard, %error, "Failed to seal a full WAL segment");
                     }
@@ -2796,7 +2803,7 @@ impl WalLane {
             if let Ok(mut ends) = self.torn_ends.lock() {
                 ends.insert(state.seq, state.synced_len);
             }
-            state.len = state.len.max(self.segment_max_bytes);
+            state.force_seal = true;
             if let Err(error) = self.seal(state) {
                 warn!(
                     shard = self.shard,
@@ -2806,6 +2813,10 @@ impl WalLane {
             }
         } else {
             state.len = state.synced_len;
+            state.force_seal = false;
+            if let Ok(mut ends) = self.torn_ends.lock() {
+                ends.remove(&state.seq);
+            }
             let live = self
                 .live_bytes
                 .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |live| {
@@ -2837,7 +2848,7 @@ impl WalLane {
         let mut pending_bytes = 0u64;
 
         for frame in encoded_frames {
-            if state.len >= self.segment_max_bytes {
+            if state.force_seal || state.len >= self.segment_max_bytes {
                 if pending_bytes > 0 {
                     self.sync_relocated_segment(&mut state, pending_bytes)?;
                     committed_frames += pending_frames;
@@ -2879,7 +2890,7 @@ impl WalLane {
                     }
                 }
                 if torn_stray {
-                    state.len = state.len.max(self.segment_max_bytes);
+                    state.force_seal = true;
                 }
                 return Err(format!("write WAL: {error}"));
             }
@@ -2893,7 +2904,7 @@ impl WalLane {
         if pending_bytes > 0 {
             self.sync_relocated_segment(&mut state, pending_bytes)?;
             committed_frames += pending_frames;
-            if state.len >= self.segment_max_bytes {
+            if state.force_seal || state.len >= self.segment_max_bytes {
                 if let Err(error) = self.seal(&mut state) {
                     warn!(shard = self.shard, %error, "Failed to seal a full WAL segment");
                 }
@@ -2932,6 +2943,7 @@ impl WalLane {
         state.file = Arc::new(file);
         state.len = 0;
         state.synced_len = 0;
+        state.force_seal = false;
         metrics::wal_segment_sealed(self.shard, self.destination.as_str());
         self.notify(SegmentEvent::Sealed {
             lane: self.index,
@@ -4072,6 +4084,15 @@ fn run_segment_shipper(
         let mut fenced_until: Option<tokio::time::Instant> = None;
         loop {
             if *shutdown.borrow() {
+                drain_exported_deletes(
+                    &mut receiver,
+                    &lanes,
+                    &mut next_sealed,
+                    &mut pending,
+                    &store,
+                    grace,
+                )
+                .await;
                 return;
             }
             let min_due = pending.iter().map(|ship| ship.due).min();
@@ -4141,9 +4162,16 @@ fn run_segment_shipper(
                     let Some(lane_ref) = lanes.get(ship.lane) else {
                         continue;
                     };
+                    let ship_fut = ship_sealed_segment(lane_ref, &store, ship.seq);
+                    tokio::pin!(ship_fut);
                     let outcome = tokio::select! {
                         biased;
                         () = wait_for_shutdown(&mut shutdown) => {
+                            // Give an already-started PUT a bounded chance to settle
+                            // before returning so `retire()` cannot race an in-flight upload.
+                            drop(
+                                tokio::time::timeout(Duration::from_secs(5), &mut ship_fut).await,
+                            );
                             drain_exported_deletes(
                                 &mut receiver,
                                 &lanes,
@@ -4155,7 +4183,7 @@ fn run_segment_shipper(
                             .await;
                             return;
                         }
-                        outcome = ship_sealed_segment(lane_ref, &store, ship.seq) => outcome,
+                        outcome = &mut ship_fut => outcome,
                     };
                     match outcome {
                         ShipOutcome::Done => {}
@@ -4418,13 +4446,25 @@ fn replay_segment(
         .read(true)
         .open(&path)
         .map_err(|error| format!("open WAL replay {}: {error}", path.display()))?;
+    let file_len = file
+        .metadata()
+        .map_err(|error| format!("stat WAL replay {}: {error}", path.display()))?
+        .len();
+    let recorded_end = lane_ref
+        .torn_ends
+        .lock()
+        .ok()
+        .and_then(|ends| ends.get(&seq).copied())
+        .map(|end| end.min(file_len));
+    let read_limit = recorded_end.unwrap_or(file_len);
     let mut offset = start_offset;
     file.seek(SeekFrom::Start(offset))
         .map_err(|error| format!("seek WAL replay: {error}"))?;
     let mut frames = Vec::new();
-    loop {
+    while offset < read_limit {
         let start = offset;
-        let frame = match read_wal_frame(&mut file, start) {
+        let mut bounded = (&mut file).take(read_limit - start);
+        let frame = match read_wal_frame(&mut bounded, start) {
             Ok(Some(frame)) => frame,
             Ok(None) => break,
             Err(WalReadError::Io(error)) => {
@@ -4464,15 +4504,11 @@ fn replay_segment(
             enqueued_at: Instant::now(),
         });
     }
-    let file_len = file
-        .metadata()
-        .map_err(|error| format!("stat WAL replay {}: {error}", path.display()))?
-        .len();
-    if offset < file_len {
+    if offset < read_limit {
         if let Ok(mut ends) = lane_ref.torn_ends.lock() {
             ends.insert(seq, offset);
         }
-        lane_ref.forget_committed(file_len - offset);
+        lane_ref.forget_committed(read_limit - offset);
     }
     Ok(frames)
 }
@@ -14056,9 +14092,9 @@ mod tests {
             .expect("pre-upload seg 0");
         assert!(store.is_confirmed_uploaded("shard-000-tinybird", 0));
 
-        // Slow segment PUTs slightly so the first concurrent wave (4 segments: 5,4,3,2)
-        // is observable ahead of the remaining older segment (1).
-        bucket.slow_puts_under("wal/v1/segments/", Duration::from_millis(50));
+        // Hold each segment PUT long enough that the first concurrent wave (4 segments:
+        // 5,4,3,2) is cleanly admitted before the remaining older segment (1).
+        bucket.slow_puts_under("wal/v1/segments/", Duration::from_millis(200));
         let shipped = wal.flush_segments_to(&store).await;
         assert!(shipped > 0);
 
@@ -14072,17 +14108,18 @@ mod tests {
         for seq in 1..=5 {
             assert!(bucket.get(&key(seq)).is_some(), "segment {seq} shipped");
         }
-        let pos_newest = requests
+        let flush_seg_order: Vec<u64> = requests
             .iter()
-            .position(|req| *req == format!("PUT {}", key(5)))
-            .expect("seg 5 PUT");
-        let pos_oldest = requests
-            .iter()
-            .position(|req| *req == format!("PUT {}", key(1)))
-            .expect("seg 1 PUT");
+            .filter_map(|req| (1..=5).find(|seq| *req == format!("PUT {}", key(*seq))))
+            .collect();
+        assert_eq!(flush_seg_order.len(), 5);
         assert!(
-            pos_newest < pos_oldest,
-            "active tail segment 5 must upload before older segment 1: {requests:?}"
+            flush_seg_order[..4].contains(&5),
+            "active tail segment 5 must be admitted in the first concurrent wave: {flush_seg_order:?}"
+        );
+        assert_eq!(
+            flush_seg_order[4], 1,
+            "oldest segment 1 must be admitted after the newest-first first wave: {flush_seg_order:?}"
         );
 
         drop(std::fs::remove_dir_all(queue_dir));

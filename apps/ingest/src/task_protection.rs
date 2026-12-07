@@ -89,6 +89,14 @@ impl ProtectionState {
         self.last_protected_at = None;
         self.clear_polls = 0;
     }
+
+    /// A failed or timed-out release may have already taken effect at the agent.
+    /// Keep `protected = true` so subsequent clear polls retry Release, but clear
+    /// `last_protected_at` so returning backlog re-acquires Protect immediately
+    /// instead of waiting for `PROTECT_REFRESH_INTERVAL`.
+    fn mark_release_failed(&mut self) {
+        self.last_protected_at = None;
+    }
 }
 
 #[derive(Serialize)]
@@ -138,6 +146,8 @@ async fn run(pipeline: TelemetryPipeline, endpoint: String) {
                 if set_protection(&client, &endpoint, false, backlog).await {
                     state.mark_released();
                     info!("WAL drained; task scale-in protection released");
+                } else {
+                    state.mark_release_failed();
                 }
             }
         }
@@ -284,6 +294,25 @@ mod tests {
         assert_eq!(
             state.evaluate(PROTECT_THRESHOLD_BYTES, due + POLL_INTERVAL),
             ProtectionAction::Protect
+        );
+        assert!(!state.mark_protected(due + POLL_INTERVAL));
+
+        // A timed-out or failed Release still retries Release on clear polls,
+        // while allowing immediate Protect if backlog returns before refresh interval.
+        let c1 = due + POLL_INTERVAL * 2;
+        assert_eq!(state.evaluate(0, c1), ProtectionAction::None);
+        let c2 = c1 + POLL_INTERVAL;
+        assert_eq!(state.evaluate(0, c2), ProtectionAction::Release);
+        state.mark_release_failed();
+        assert_eq!(
+            state.evaluate(0, c2 + POLL_INTERVAL),
+            ProtectionAction::Release,
+            "failed release must still retry on subsequent clear polls"
+        );
+        assert_eq!(
+            state.evaluate(PROTECT_THRESHOLD_BYTES, c2 + POLL_INTERVAL * 2),
+            ProtectionAction::Protect,
+            "returning backlog after a failed release must re-protect immediately"
         );
     }
 }
