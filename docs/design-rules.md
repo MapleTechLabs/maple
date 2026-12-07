@@ -99,8 +99,8 @@ things that move: a popup or sheet entering, a chevron turning, a height opening
 - UI entrances, exits and state transitions stay at or under 300ms (`maple/max-animation-duration`).
 - Anchored popups and menus that scale in set an `origin-*` utility (`origin-(--transform-origin)` or
   an explicit corner) so they grow from their trigger rather than their center (`maple/origin-aware-scale`).
-- Blur and backdrop-blur radii stay at or under 20px (`blur-xl`); larger glows use a radial gradient
-  instead of a heavy blur pass (`maple/max-blur`).
+- Blur and backdrop-blur radii stay at or under 20px (`blur-lg`, 16px); larger glows use a radial
+  gradient instead of a heavy blur pass (`maple/max-blur`).
 
 ## Shadows and corners
 

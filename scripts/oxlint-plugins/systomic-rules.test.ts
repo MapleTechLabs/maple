@@ -79,12 +79,12 @@ describe("prefer-dvh", () => {
 
 describe("max-blur", () => {
 	test("flags blur over 20px", () => {
-		const reports = effect(`h.div.class("blur-[100px] backdrop-blur-2xl")`)
-		expect(rules(reports)).toEqual(["max-blur", "max-blur"])
+		const reports = effect(`h.div.class("blur-[100px] backdrop-blur-xl backdrop-blur-2xl")`)
+		expect(rules(reports)).toEqual(["max-blur", "max-blur", "max-blur"])
 	})
 
 	test("allows blur at or under 20px", () => {
-		expect(effect(`h.div.class("blur-sm backdrop-blur-xl blur-[20px]")`)).toEqual([])
+		expect(effect(`h.div.class("blur-sm backdrop-blur-lg blur-[20px]")`)).toEqual([])
 	})
 })
 

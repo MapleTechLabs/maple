@@ -113,7 +113,8 @@ const preferDvh = {
 }
 
 const MAX_BLUR_PX = 20
-const NAMED_OVER_BLUR = /^(?:backdrop-)?blur-(2xl|3xl)$/
+// Tailwind v4: blur-lg = 16px, blur-xl = 24px, blur-2xl = 40px, blur-3xl = 64px.
+const NAMED_OVER_BLUR = /^(?:backdrop-)?blur-(xl|2xl|3xl)$/
 const ARBITRARY_BLUR = /^(backdrop-)?blur-\[(\d*\.?\d+)(px|rem)\]$/
 
 const maxBlur = {
@@ -124,7 +125,7 @@ const maxBlur = {
 				"Keep blur and backdrop-blur radii at or under 20px to avoid expensive paint passes.",
 		},
 		messages: {
-			bad: "`{{token}}` blurs past 20px, which gets expensive to paint (especially in Safari). Cap at `blur-xl` (20px) or use a soft radial gradient.",
+			bad: "`{{token}}` blurs past 20px, which gets expensive to paint (especially in Safari). Cap at `blur-lg` (16px) or use a soft radial gradient.",
 		},
 	},
 	create(context) {
