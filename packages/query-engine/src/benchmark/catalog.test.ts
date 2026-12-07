@@ -432,8 +432,8 @@ describe("builder coverage", () => {
 	})
 
 	it("lists every query module exported from the ch barrel in QUERY_MODULES", () => {
-		const dslExports = new Set(Rec.keys(EffectOrmClickhouse))
-		const facadeHelpers = new Set(["compilePipeQuery", "rawCompiledQuery"])
+		const dslExports: ReadonlySet<string> = new Set(Rec.keys(EffectOrmClickhouse))
+		const facadeHelpers: ReadonlySet<string> = new Set(["compilePipeQuery", "rawCompiledQuery"])
 		const coveredExports = new Set<string>()
 		for (const module of Rec.values(QUERY_MODULES)) {
 			for (const [exportName, value] of Rec.toEntries(module)) {
