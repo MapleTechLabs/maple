@@ -134,15 +134,15 @@ const PinnedRoles = Schema.Struct({
 const decodePinnedRoles = Schema.decodeUnknownOption(PinnedRoles)
 
 const namespacesExceed = (
+	pinned: Policy.Grants,
 	pinnedNamespaces: ReadonlyArray<string> | undefined,
 	current: Policy.Grants,
 	currentNamespaces: ReadonlyArray<string> | undefined,
 ): boolean => {
-	if (!Policy.isScoped(current)) return false
-	if (pinnedNamespaces === undefined) return true
+	if (!Policy.isScoped(current) || !Policy.isScoped(pinned)) return false
 	const allowed = new Set(Policy.normalizeNamespaces(currentNamespaces ?? []))
-	const pinned = Policy.normalizeNamespaces(pinnedNamespaces)
-	return Arr.some(pinned, (namespace) => !allowed.has(namespace))
+	const held = Policy.normalizeNamespaces(pinnedNamespaces ?? [])
+	return Arr.some(held, (namespace) => !allowed.has(namespace))
 }
 
 const decodePublicConfig = Schema.decodeUnknownOption(DestinationPublicConfigSchema)
@@ -519,15 +519,23 @@ const make = Effect.gen(function* () {
 		const normalizedCurrentNamespaces = Policy.isScoped(current)
 			? Policy.normalizeNamespaces(currentNamespaces ?? [])
 			: undefined
+		const currentScope = Policy.dataScopeOf({
+			permissions: current,
+			namespaces: normalizedCurrentNamespaces,
+		})
 		// Anything pinned to a permission or namespace the member no longer holds is retired.
 		const outlivesDemotion = (
 			roles: ReadonlyArray<string> | null,
 			codes: ReadonlyArray<number> | null | undefined,
-			namespaces?: ReadonlyArray<string> | undefined,
-		) =>
-			roles !== null &&
-			(Policy.exceeds(pinnedGrants(roles, codes ?? undefined), current) ||
-				namespacesExceed(namespaces, current, normalizedCurrentNamespaces))
+			namespaces?: ReadonlyArray<string>,
+		) => {
+			if (roles === null) return false
+			const pinned = pinnedGrants(roles, codes ?? undefined)
+			return (
+				Policy.exceeds(pinned, current) ||
+				namespacesExceed(pinned, namespaces, current, normalizedCurrentNamespaces)
+			)
+		}
 		if (!Policy.exceeds(Policy.allPermissions, current) && !Policy.isScoped(current)) {
 			return {
 				apiKeysRevoked: 0,
@@ -655,22 +663,18 @@ const make = Effect.gen(function* () {
 					yield* Effect.forEach(
 						narrowed,
 						({ id, metadata, pinned }) => {
-							const held = Arr.filter(
-								pinnedGrants(pinned.roles, pinned.permissions),
-								(permission) => Policy.can(current, permission),
-							)
+							const prior = pinnedGrants(pinned.roles, pinned.permissions)
+							const held = Arr.filter(prior, (permission) => Policy.can(current, permission))
 							const baseMetadata = Rec.remove(metadata, "namespaces")
+							const priorScope = Policy.dataScopeOf({
+								permissions: prior,
+								namespaces: pinned.namespaces,
+							})
+							const nextScope = Policy.narrowDataScope(priorScope, currentScope)
 							const nextNamespaces =
-								normalizedCurrentNamespaces === undefined
-									? undefined
-									: pinned.namespaces === undefined
-										? [...normalizedCurrentNamespaces]
-										: [
-												...Arr.intersection(
-													Policy.normalizeNamespaces(pinned.namespaces),
-													normalizedCurrentNamespaces,
-												),
-											]
+								Policy.isScoped(held) && nextScope._tag === "Namespaces"
+									? [...nextScope.namespaces]
+									: undefined
 							return db.run(
 								PG.update(ApiKeys)
 									.set({
