@@ -1,15 +1,8 @@
 import { TemplateMinerConfig } from "./config"
 import { Drain, type FullSearchStrategy } from "./drain"
 import { LogCluster } from "./log-cluster"
-import { LruCache } from "./lru-cache"
 import { LogMasker, MaskingInstruction } from "./masking"
-import { Array as Arr, String as Str, Option } from "effect"
-import { codeUnitAt } from "@maple/strings"
-
-export interface ExtractedParameter {
-	value: string
-	maskName: string
-}
+import { Array as Arr } from "effect"
 
 export interface AddLogMessageResult {
 	changeType: string
@@ -22,11 +15,6 @@ export interface AddLogMessageResult {
 export class TemplateMiner {
 	drain: Drain
 	private masker: LogMasker
-	private extractionCache: LruCache<{
-		regex: string
-		paramMap: Map<string, string>
-	}>
-	private extraDelimiters: string[]
 
 	constructor(config?: TemplateMinerConfig) {
 		const cfg = config ?? new TemplateMinerConfig()
@@ -48,9 +36,6 @@ export class TemplateMiner {
 			paramStr,
 			cfg.parametrizeNumericTokens,
 		)
-
-		this.extractionCache = new LruCache(cfg.parameterExtractionCacheCapacity)
-		this.extraDelimiters = cfg.drainExtraDelimiters
 	}
 
 	addLogMessage(logMessage: string): AddLogMessageResult {
@@ -69,111 +54,4 @@ export class TemplateMiner {
 		const maskedContent = this.masker.mask(logMessage)
 		return this.drain.match(maskedContent, fullSearchStrategy)
 	}
-
-	extractParameters(
-		logTemplate: string,
-		logMessage: string,
-		exactMatching: boolean = true,
-	): ExtractedParameter[] | null {
-		let message = logMessage
-		for (const delimiter of this.extraDelimiters) {
-			message = Arr.join(Str.split(delimiter)(message), " ")
-		}
-
-		const { regex: templateRegex, paramMap } = this.getTemplateParameterExtractionRegex(
-			logTemplate,
-			exactMatching,
-		)
-
-		const parameterMatch = Str.match(new RegExp(templateRegex))(message)
-		if (Option.isNone(parameterMatch) || !parameterMatch.value.groups) {
-			return null
-		}
-		const groups = parameterMatch.value.groups
-
-		const extracted: ExtractedParameter[] = []
-		for (const [groupName, maskName] of paramMap) {
-			const value = groups[groupName]
-			if (value !== undefined) {
-				extracted.push({ value, maskName })
-			}
-		}
-
-		// Sort by position in input string (left-to-right) to match Python Drain3 behavior,
-		// which depends on CPython's set iteration order for mask name processing.
-		extracted.sort((a, b) => {
-			const posA = Option.getOrElse(Str.indexOf(a.value)(message), () => -1)
-			const posB = Option.getOrElse(Str.indexOf(b.value)(message), () => -1)
-			return posA - posB
-		})
-
-		return extracted
-	}
-
-	private getTemplateParameterExtractionRegex(
-		logTemplate: string,
-		exactMatching: boolean,
-	): { regex: string; paramMap: Map<string, string> } {
-		const cacheKey = simpleHash(`${logTemplate}|${exactMatching}`)
-		const cached = this.extractionCache.peek(cacheKey)
-		if (cached) return cached
-
-		const paramMap = new Map<string, string>()
-		let paramNameCounter = 0
-
-		const maskNames = new Set(this.masker.maskNames)
-		maskNames.add("*")
-
-		const escapedPrefix = escapeRegex(this.masker.maskPrefix)
-		const escapedSuffix = escapeRegex(this.masker.maskSuffix)
-		let templateRegex = escapeRegex(logTemplate)
-
-		for (const maskName of maskNames) {
-			const searchStr = escapedPrefix + escapeRegex(maskName) + escapedSuffix
-			while (true) {
-				const allowedPatterns: string[] = []
-				if (exactMatching && maskName !== "*") {
-					const instructions = this.masker.instructionsByMaskName(maskName)
-					for (const mi of instructions) {
-						allowedPatterns.push(mi.pattern)
-					}
-				}
-				if (!exactMatching || maskName === "*") {
-					allowedPatterns.push(".+?")
-				}
-
-				const paramGroupName = `p_${paramNameCounter}`
-				paramNameCounter++
-				paramMap.set(paramGroupName, maskName)
-
-				const joined = Arr.join(allowedPatterns, "|")
-				const captureRegex = `(?<${paramGroupName}>${joined})`
-
-				if (Str.includes(searchStr)(templateRegex)) {
-					templateRegex = Str.replace(searchStr, captureRegex)(templateRegex)
-				} else {
-					break
-				}
-			}
-		}
-
-		templateRegex = Str.replace(/\\ /g, "\\s+")(templateRegex)
-		templateRegex = `^${templateRegex}$`
-
-		const result = { regex: templateRegex, paramMap }
-		this.extractionCache.put(cacheKey, result)
-		return result
-	}
-}
-
-function escapeRegex(s: string): string {
-	return Str.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&")(s)
-}
-
-function simpleHash(s: string): number {
-	let hash = 5381
-	for (let i = 0; i < s.length; i++) {
-		hash = ((hash * 33) ^ codeUnitAt(s, i)) >>> 0
-	}
-	return hash
 }

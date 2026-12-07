@@ -24,7 +24,7 @@ import { Array as Arr, DateTime, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { isLocalSessionLive, localSessionDurationMs } from "../../../lib/session-liveness"
 import type { SessionFilters } from "./fetch"
-import type { TimeFormat } from "../../../page/kit/local-time"
+import type { TimeFormat } from "../../../lib/local-time"
 import { FilterRailFrame } from "../../kit/Placeholders"
 import { type FacetParam, LocalSessionsMessage, type SessionFacets, type SessionRow } from "./def"
 

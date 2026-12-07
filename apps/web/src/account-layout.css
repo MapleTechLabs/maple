@@ -130,7 +130,9 @@
 .account-layout .account-form .cl-formFieldInput[aria-invalid="true"] {
 	border-color: var(--destructive);
 }
-/* Clerk's own focus indicator is colorRing at 15% — under 3:1 on this canvas. */
+/* Clerk's own focus indicator is colorRing at 15% — under 3:1 on this canvas.
+ * Inputs always show focus; buttons and links show it for keyboard focus only. */
+.account-layout .account-form .cl-formFieldInput:focus,
 .account-layout
 	.account-form
 	:is(
@@ -140,7 +142,7 @@
 		.cl-footerActionLink,
 		.cl-formFieldAction,
 		.cl-formFieldInputShowPasswordButton
-	):is(:focus, :focus-visible) {
+	):focus-visible {
 	box-shadow: none;
 	outline: 2px solid var(--ring);
 	outline-offset: 2px;

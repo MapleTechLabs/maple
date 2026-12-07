@@ -3,7 +3,7 @@ import type { McpToolSurface } from "@maple/domain/mcp-manifest"
 import { Effect, Array as Arr, Record as Rec } from "effect"
 import { MCP_TOOL_MODULES } from "../tool-modules.generated"
 import { mapleToolCatalog, mapleToolCatalogFor, mapleToolTitle } from "./registry"
-import { makeModuleToolLookup, mcpToolTitle } from "./tool-lookup"
+import { makeModuleToolLookup, mcpToolPhrase, mcpToolTitle } from "./tool-lookup"
 import { canonicalToolName, TOOL_NAME_ALIASES } from "./tool-name-aliases"
 import { ignoreFamily, type McpToolRegistrar } from "./types"
 
@@ -36,13 +36,20 @@ describe("MCP_TOOL_MODULES", () => {
 			const tool = canonicalToolName(entry.name)
 			const registered = mapleToolCatalog.find((candidate) => candidate.name === tool)
 			expect(
-				{ tool: entry.tool, title: entry.title, audience: entry.audience, readOnly: entry.readOnly },
+				{
+					tool: entry.tool,
+					title: entry.title,
+					audience: entry.audience,
+					readOnly: entry.readOnly,
+					phrases: entry.phrases,
+				},
 				entry.name,
 			).toEqual({
 				tool,
 				title: registered?.title,
 				audience: registered?.audience,
 				readOnly: registered?.hints.readOnly,
+				phrases: registered?.phrases,
 			})
 		}
 	})
@@ -97,5 +104,16 @@ describe("makeModuleToolLookup", () => {
 		for (const entry of MCP_TOOL_MODULES) {
 			expect(mcpToolTitle(entry.name), entry.name).toBe(mapleToolTitle(entry.name))
 		}
+	})
+
+	it("picks a phrase from each registered tool's phrases, and undefined for aliases or unknown names", () => {
+		for (const entry of MCP_TOOL_MODULES) {
+			if (entry.name === entry.tool) {
+				expect(entry.phrases).toContain(mcpToolPhrase(entry.name))
+			} else {
+				expect(mcpToolPhrase(entry.name), entry.name).toBeUndefined()
+			}
+		}
+		expect(mcpToolPhrase("not_a_maple_tool")).toBeUndefined()
 	})
 })

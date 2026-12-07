@@ -15,8 +15,8 @@ import { LogSheet, LogSheetEvents } from "@maple/views/logs/sheet/LogSheet"
 import type { SpanNodeData, TraceData } from "@maple/views/traces/trace-data"
 import { stripClass } from "@maple/views/ui/rule.helpers"
 import { Array as Arr, Effect } from "effect"
-import { traceHash } from "../../../page/kit/log-sheet"
-import type { TimeFormat } from "../../../page/kit/local-time"
+import { traceHash } from "../../../lib/log-sheet"
+import type { TimeFormat } from "../../../lib/local-time"
 import { type LocalTraceDetailModel, LocalTraceDetailMessage, TAB_VALUES, type TraceView } from "./def"
 import { AnatomyStrip } from "./TraceDetailParts"
 
@@ -122,7 +122,7 @@ const SpanPanelAside = (h: H, inputs: BodyInputs, span: SpanNodeData, refreshKey
 	h.aside
 		.attrs({
 			tabindex: "-1",
-			class: "flex h-full w-full shrink-0 flex-col overflow-hidden border-l focus:outline-none sm:w-[28rem]",
+			class: "flex h-full w-full shrink-0 flex-col overflow-hidden border-l outline-none sm:w-[28rem]",
 		})
 		.onMount(FocusSpanPanel())
 		.children(

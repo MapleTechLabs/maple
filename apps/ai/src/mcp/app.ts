@@ -16,9 +16,10 @@ import { IncidentTriagePrompt } from "./prompts/incident-triage"
 import { InstructionsResource } from "./resources/instructions"
 import { DataSourcesResource } from "./resources/data-sources"
 import type { McpToolExecutorLoader } from "./executor-loader"
-import { CurrentMcpRequestTenant, CurrentMcpTenant } from "./tenant"
+import { CurrentMcpRequestTenant, CurrentMcpTenant, toRequestTenantSchema } from "./tenant"
 import { resolveHttpMcpTenant } from "./lib/resolve-tenant"
 import { type AuditActorInfo, CurrentAuditActor } from "@maple/backend/services/auth/audit-actor"
+import { provideRequestTenant } from "@maple/backend/services/auth/request-tenant"
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
 import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsService"
 import { AuthService } from "@maple/backend/services/auth/AuthService"
@@ -168,6 +169,7 @@ const McpAuthorizationMiddleware = HttpRouter.middleware<{ provides: CurrentMcpT
 							if (outcome === "limited") return mcpRateLimited()
 							return yield* Effect.provideService(httpEffect, CurrentMcpTenant, tenant).pipe(
 								Effect.provideService(CurrentMcpRequestTenant, tenant),
+								provideRequestTenant(toRequestTenantSchema(tenant)),
 								// Without this an MCP mutation reads the reference's `undefined`
 								// default and is audited as a dashboard session. The credential
 								// kind is all this layer can see — `resolveMcpTenantContext`

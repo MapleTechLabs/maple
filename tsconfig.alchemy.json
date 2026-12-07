@@ -42,18 +42,26 @@
 		// typecheck and turbo's disagreed about which sources they were checking.
 		"paths": {
 			"@maple/infra/acm": ["./packages/infra/src/aws/acm-dns-validation.ts"],
+			"@maple/infra/ai-routes": ["./packages/infra/src/cloudflare/ai-routes.ts"],
 			"@maple/infra/aws": ["./packages/infra/src/aws/index.ts"],
 			"@maple/infra/cached-recoverable": ["./packages/infra/src/cloudflare/cached-recoverable.ts"],
 			"@maple/infra/cloudflare": ["./packages/infra/src/cloudflare/index.ts"],
 			"@maple/infra/config-helpers": ["./packages/infra/src/config-helpers.ts"],
 			"@maple/infra/dev-urls": ["./packages/infra/src/dev-urls.ts"],
 			"@maple/infra/env": ["./packages/infra/src/env.ts"],
+			"@maple/infra/ingest-role-membership": [
+				"./packages/infra/src/planetscale/ingest-role-membership.ts"
+			],
+			"@maple/infra/isolate-age": ["./packages/infra/src/cloudflare/isolate-age.ts"],
 			"@maple/infra/profile": ["./packages/infra/src/profile.ts"],
 			"@maple/infra/r2-credentials": ["./packages/infra/src/cloudflare/r2-credentials.ts"],
 			"@maple/infra/secret": ["./packages/infra/src/secret.ts"],
 			"@maple/infra/secret-guard": ["./packages/infra/src/secret-guard.ts"],
+			"@maple/infra/secret-slot-keys": ["./packages/infra/src/secret-slot-keys.ts"],
 			"@maple/infra/secrets": ["./packages/infra/src/secrets.ts"],
 			"@maple/infra/security-baseline": ["./packages/infra/src/aws/security-baseline.ts"],
+			"@maple/infra/self-deployments": ["./packages/infra/src/cloudflare/self-deployments.ts"],
+			"@maple/infra/self-source-maps": ["./packages/infra/src/cloudflare/self-source-maps.ts"],
 			"@maple/infra/worker-build": ["./packages/infra/src/cloudflare/worker-build.ts"],
 			"@maple/infra/worker-http": ["./packages/infra/src/cloudflare/worker-http.ts"],
 			"@maple/infra/worker-runtime": ["./packages/infra/src/cloudflare/worker-runtime.ts"],

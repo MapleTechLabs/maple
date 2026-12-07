@@ -21,6 +21,7 @@ import { makeWarehouseExecutor } from "./executor"
 import { WarehouseDriverError, warehouseDriverFailure } from "./driver-error"
 import { WarehouseResponseLimitError } from "./response-limits"
 import { RAW_SQL_ROW_CAP_MESSAGE } from "../runtime/raw-sql"
+import { unsafePreparedRawSqlForTests } from "../runtime/raw-sql-test-support"
 import type {
 	ExecutionTenant,
 	ResolvedWarehouseConfig,
@@ -187,7 +188,10 @@ describe("makeWarehouseExecutor route scope", () => {
 				context: "crossOrg",
 				justification: "test",
 			})
-			yield* executor.rawSqlQuery(tenant, "SELECT 1 FROM traces WHERE OrgId = 'org_test'")
+			yield* executor.rawSqlQuery(
+				tenant,
+				unsafePreparedRawSqlForTests("SELECT 1 FROM traces WHERE OrgId = 'org_test'"),
+			)
 			yield* executor.ingest(tenant, "traces", [{ OrgId: "org_test" }])
 
 			assert.deepStrictEqual(scopes, [
@@ -1405,7 +1409,7 @@ describe("makeWarehouseExecutor read-only raw SQL", () => {
 			const calls: Array<{ text: string; options: SqlOptions }> = []
 			yield* recording(clickhouseConfig, calls).rawSqlQuery(
 				tenant,
-				"SELECT 1 WHERE OrgId = 'org_test'",
+				unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
 				{ profile: "rawInteractive" },
 			)
 			const call = Option.getOrThrow(Arr.head(calls))
@@ -1436,7 +1440,7 @@ describe("makeWarehouseExecutor read-only raw SQL", () => {
 			const calls: Array<{ text: string; options: SqlOptions }> = []
 			yield* recording(tinybirdGatewayConfig, calls).rawSqlQuery(
 				tenant,
-				"SELECT 1 WHERE OrgId = 'org_test'",
+				unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
 				{ profile: "rawInteractive" },
 			)
 			const call = Option.getOrThrow(Arr.head(calls))
@@ -1467,7 +1471,10 @@ describe("makeWarehouseExecutor raw response limits", () => {
 					}),
 			})
 			const error = yield* Effect.flip(
-				executor.rawSqlQuery(tenant, "SELECT 1 WHERE OrgId = 'org_test'"),
+				executor.rawSqlQuery(
+					tenant,
+					unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
+				),
 			)
 			assert.instanceOf(error, RawSqlValidationError)
 			assert.strictEqual(error.code, "ResourceLimit")
@@ -1494,7 +1501,10 @@ describe("makeWarehouseExecutor raw response limits", () => {
 					}),
 			})
 			const error = yield* Effect.flip(
-				executor.rawSqlQuery(tenant, "SELECT 1 WHERE OrgId = 'org_test'"),
+				executor.rawSqlQuery(
+					tenant,
+					unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
+				),
 			)
 			assert.instanceOf(error, RawSqlValidationError)
 			assert.strictEqual(error.message, RAW_SQL_ROW_CAP_MESSAGE)
@@ -1731,7 +1741,10 @@ describe("makeWarehouseExecutor client cache partitions", () => {
 			})
 
 			yield* executor.compiledQuery(tenant, scoped("SELECT 1 WHERE OrgId = 'org_test'"))
-			yield* executor.rawSqlQuery(tenant, "SELECT 1 WHERE OrgId = 'org_test'")
+			yield* executor.rawSqlQuery(
+				tenant,
+				unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
+			)
 			yield* executor.ingest(tenant, "traces", [{ OrgId: "org_test", TraceId: "trace" }])
 			yield* executor.compiledQuery(tenant, scoped("SELECT 2 WHERE OrgId = 'org_test'"))
 

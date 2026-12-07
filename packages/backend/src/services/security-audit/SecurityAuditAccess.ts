@@ -17,7 +17,7 @@ import {
 } from "@maple/domain/http"
 import type { SecurityAuditRunId, SecurityAuditTargetId } from "@maple/domain/security-audit"
 import * as Policy from "@maple/domain/policy"
-import { AuditStoreError } from "@maple/security-audit"
+import { AuditStoreError } from "@maple/security-audit/store"
 import { Context, Effect, Layer, Option, Schema, Array as Arr, Record as Rec } from "effect"
 import { OrganizationFeatureFlagsService } from "../org/OrganizationFeatureFlagsService"
 import {

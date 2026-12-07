@@ -7,7 +7,7 @@ const MENU_SURFACE =
 	"relative rounded-xl border bg-popover not-dark:bg-clip-padding p-1 text-popover-foreground shadow-popup before:pointer-events-none before:absolute before:inset-0 before:rounded-xl-inset before:shadow-control"
 
 // `starting:` covers `menuPopup`, which renders without Base UI's transition attributes.
-export const dropdownMenuContentStyles = `${anchoredPopupMotion} starting:scale-96 starting:opacity-0 motion-reduce:starting:scale-100 ${MENU_SURFACE} min-w-32 max-h-(--available-height) w-(--anchor-width) overflow-x-hidden overflow-y-auto outline-none data-closed:overflow-hidden`
+export const dropdownMenuContentStyles = `${anchoredPopupMotion} starting:scale-96 starting:opacity-0 motion-reduce:starting:scale-100 ${MENU_SURFACE} min-w-32 max-h-(--available-height) w-(--anchor-width) overflow-x-hidden overflow-y-auto scroll-py-1 outline-none data-closed:overflow-hidden`
 
 export const dropdownMenuLabelStyles =
 	"px-2 py-1.5 font-medium text-muted-foreground text-xs data-[inset]:pl-8"

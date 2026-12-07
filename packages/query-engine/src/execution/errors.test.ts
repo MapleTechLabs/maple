@@ -550,6 +550,31 @@ describe("cleanErrorMessage", () => {
 		expect(cleanErrorMessage(`<html>${jwt}</html>`)).not.toContain(jwt)
 	})
 
+	it("redacts Basic/Bearer tokens and auth header values from driver errors", () => {
+		const basic = "cmVhZGVyOnMzY3JldC1wdw=="
+		const bearer = "sk_live_abc123456789"
+		const cfSecret = "cf-super-secret-value"
+		const cfId = "cf-client-id-12345"
+		const chKey = "ch-password-98765"
+		const raw =
+			`Upstream failed: Authorization: Basic ${basic}, Bearer ${bearer}, ` +
+			`cf-access-client-secret: ${cfSecret}, CF-Access-Client-Id=${cfId}, ` +
+			`X-ClickHouse-Key: ${chKey}`
+		const cleaned = cleanErrorMessage(raw)
+		expect(cleaned).not.toContain(basic)
+		expect(cleaned).not.toContain(bearer)
+		expect(cleaned).not.toContain(cfSecret)
+		expect(cleaned).not.toContain(cfId)
+		expect(cleaned).not.toContain(chKey)
+		expect(cleaned).toContain("Bearer [redacted]")
+		expect(cleaned).toContain("cf-access-client-secret: [redacted]")
+		expect(cleaned).toContain("CF-Access-Client-Id=[redacted]")
+
+		const classified = classify("testPipe", new Error(`Authorization: Basic ${basic}`))
+		expect(classified.message).not.toContain(basic)
+		expect(String(classified.cause)).not.toContain(basic)
+	})
+
 	it("strips a leaked nginx HTML body", () => {
 		const cleaned = cleanErrorMessage(
 			"Request failed with status 503: <html><head><title>503 Service Temporarily Unavailable</title></head><body><center><h1>503</h1></center></body></html>",

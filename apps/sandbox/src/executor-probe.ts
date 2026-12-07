@@ -12,13 +12,6 @@ import { Option, Schema, Array as Arr, String as Str } from "effect"
 
 const encodeJsonString = Schema.encodeSync(Schema.fromJsonString(Schema.String))
 
-/**
- * Bumped when the checks change, so the next scheduled run probes again. v2: v1 found a TCP
- * connect to a public IP accepted with internet off, so v2 asks whether any bytes come back, and
- * runs the same egress checks inside the network namespace Execute will use.
- */
-export const EXECUTOR_PROBE_VERSION = 2
-
 /** A host only the registry gateway answers, over plain HTTP: the `DirectoryBackup` pattern. */
 export const GATEWAY_HOST = "registry.maple.internal"
 /** The same, intercepted over HTTPS, to learn whether the container trusts the runtime's certificate. */

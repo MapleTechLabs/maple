@@ -27,6 +27,9 @@ export * as tables from "./tables"
 // Shared row-schema codecs (ClickHouse `FORMAT JSON` 64-bit-int-as-string coercion).
 export { CHNumber } from "./schema"
 
+// LIKE / ILIKE literal escaping helpers.
+export { likeContains, likeLiteral } from "./like"
+
 // Wire rows of the pipes, derived from the queries that fill them.
 export * from "./pipe-rows"
 

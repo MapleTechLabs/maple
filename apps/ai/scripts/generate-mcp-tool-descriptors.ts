@@ -12,7 +12,9 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { Effect } from "effect"
 import {
+	listInternalLlmTools,
 	listMcpTools,
+	renderInternalToolDescriptorsModule,
 	renderToolDescriptorsModule,
 	renderToolModulesModule,
 	type ToolModuleSource,
@@ -22,6 +24,7 @@ import { TOOL_NAME_ALIASES } from "@/mcp/tools/tool-name-aliases"
 import { ignoreFamily, type McpToolRegistrar } from "@/mcp/tools/types"
 
 const DESCRIPTORS = resolve(import.meta.dirname, "../src/mcp/tool-descriptors.generated.ts")
+const INTERNAL_DESCRIPTORS = resolve(import.meta.dirname, "../src/mcp/internal-tool-descriptors.generated.ts")
 const MODULES = resolve(import.meta.dirname, "../src/mcp/tool-modules.generated.ts")
 const TOOLS_DIR = resolve(import.meta.dirname, "../src/mcp/tools")
 
@@ -70,12 +73,17 @@ const sourceOf = (name: string, tool: string): ToolModuleSource => {
 		audience: entry.audience,
 		readOnly: entry.hints.readOnly,
 		permission: entry.permission,
+		phrases: entry.phrases,
 		...location,
 	}
 }
 
 const outputs = [
 	{ path: DESCRIPTORS, rendered: renderToolDescriptorsModule(await Effect.runPromise(listMcpTools)) },
+	{
+		path: INTERNAL_DESCRIPTORS,
+		rendered: renderInternalToolDescriptorsModule(await Effect.runPromise(listInternalLlmTools)),
+	},
 	{
 		path: MODULES,
 		rendered: renderToolModulesModule([

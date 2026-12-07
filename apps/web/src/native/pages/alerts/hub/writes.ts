@@ -35,6 +35,11 @@ import { dismissSheetUrl, pushSheetUrl } from "../../../model/kit/sheet-param"
 import { MonitorsTag, SilencesTag } from "../../../queries/alerts-core"
 import { UptimeMonitorsTag } from "../../../queries/alerts"
 import { DeliveriesTag, MaintenanceWindowsTag } from "../../../queries/alerts-hub"
+import {
+	AlertDestinationsSnapshotTag,
+	AlertIncidentsSnapshotTag,
+	AlertRulesSnapshotTag,
+} from "../../../queries/alerts-snapshot"
 import { EscalationChainsTag } from "../../../queries/escalation"
 import { OnCallSchedulesTag } from "../../../queries/oncall"
 import { HubMessage as Msg } from "./messages"
@@ -63,6 +68,7 @@ const clientLayer = <Args>(
 export class ToggleRule extends Command.Service<ToggleRule>()("alertsHub/ToggleRule", {
 	args: { ruleId: AlertRuleId, isEnabled: Schema.Boolean },
 	success: Msg,
+	invalidates: () => [AlertRulesSnapshotTag],
 }) {
 	static readonly layer = this.toLayer(
 		clientLayer(
@@ -79,6 +85,7 @@ export class ToggleRule extends Command.Service<ToggleRule>()("alertsHub/ToggleR
 export class AcknowledgeIncident extends Command.Service<AcknowledgeIncident>()("alertsHub/Acknowledge", {
 	args: { incidentId: AlertIncidentId, acknowledged: Schema.Boolean },
 	success: Msg,
+	invalidates: () => [AlertIncidentsSnapshotTag],
 }) {
 	static readonly layer = this.toLayer(
 		clientLayer(
@@ -102,6 +109,7 @@ export const TrackAcknowledged = Command.make("alertsHub/TrackAcknowledged", {},
 export class UpdateDestination extends Command.Service<UpdateDestination>()("alertsHub/UpdateDestination", {
 	args: { destinationId: AlertDestinationId, payload: V2AlertDestinationUpdateParams },
 	success: Msg,
+	invalidates: () => [AlertDestinationsSnapshotTag],
 }) {
 	static readonly layer = this.toLayer(
 		clientLayer(
@@ -123,8 +131,8 @@ export class UpdateDestination extends Command.Service<UpdateDestination>()("ale
 export class TestDestination extends Command.Service<TestDestination>()("alertsHub/TestDestination", {
 	args: { destinationId: AlertDestinationId },
 	success: Msg,
-	// The test lands in the delivery log.
-	invalidates: () => [DeliveriesTag],
+	// The test lands in the delivery log and updates the destination's last test status.
+	invalidates: () => [DeliveriesTag, AlertDestinationsSnapshotTag],
 }) {
 	static readonly layer = this.toLayer(
 		clientLayer(
@@ -142,6 +150,7 @@ export class TestDestination extends Command.Service<TestDestination>()("alertsH
 export class DeleteDestination extends Command.Service<DeleteDestination>()("alertsHub/DeleteDestination", {
 	args: { destinationId: AlertDestinationId },
 	success: Msg,
+	invalidates: () => [AlertDestinationsSnapshotTag],
 }) {
 	static readonly layer = this.toLayer(
 		clientLayer(

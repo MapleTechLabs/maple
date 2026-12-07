@@ -15,7 +15,7 @@ import { OpenRouterClient, OpenRouterLanguageModel } from "@effect/ai-openrouter
 import { MAPLE_NATIVE_SESSION_ID_ATTR, MAPLE_NATIVE_TURN_ID_ATTR } from "@maple/domain/gen-ai"
 import { PR_REVIEW_MODELS, type PrReviewModel } from "@maple/domain/http"
 import { EU_DEFAULT_OPENROUTER_MODEL } from "@maple/domain/organization-regions"
-import { securityAuditModelOption } from "@maple/domain/security-audit"
+import { DEFAULT_AUDIT_MODELS, securityAuditModelOption } from "@maple/domain/security-audit"
 import { FindingEmbedder, PrReviewEmbeddingError } from "@maple/backend/services/pr-review/FindingEmbedder"
 import {
 	Config,
@@ -641,15 +641,7 @@ export const resolveReviewModel = (
  */
 export const resolveCancellationModel = (settings: LlmSettings): ResolvedModel => resolveReviewModel(settings)
 
-/**
- * Security-audit defaults per region. Discovery hunts on a cheap model so whole-repository audits
- * stay affordable; validation runs on a different model, so a verifier does not share the hunter's
- * blind spots. The EU instance has no DeepSeek provider, so it hunts on Claude Haiku there.
- */
-export const DEFAULT_AUDIT_MODELS = {
-	us: { discovery: "deepseek/deepseek-v4.1-flash-1017:nitro", validation: "anthropic/claude-sonnet-5.5" },
-	eu: { discovery: "anthropic/claude-haiku-5.5", validation: "anthropic/claude-sonnet-5.5" },
-} as const satisfies Record<OpenRouterRegion, Record<"discovery" | "validation", string>>
+export { DEFAULT_AUDIT_MODELS }
 
 export type SecurityAuditStage = "discovery" | "validation"
 

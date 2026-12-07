@@ -10,6 +10,7 @@ import { Clock, Effect, Schema } from "effect"
 import { trackProduct } from "../../../../data/analytics"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
 import { resolveIncident, setIncidentAcknowledged } from "../../../model/alerts/shared/commands"
+import { AlertIncidentsSnapshotTag } from "../../../queries/alerts-snapshot"
 import { InvestigationsTag } from "../../../queries/alerts-core"
 
 export const IncidentMessage = UiSchema.TaggedEnum({
@@ -49,6 +50,7 @@ export const ReadClock = Command.make("alertIncident/ReadClock", {}, () =>
 export class SetAcknowledged extends Command.Service<SetAcknowledged>()("alertIncident/SetAcknowledged", {
 	args: { incidentId: AlertIncidentId, acknowledged: Schema.Boolean },
 	success: IncidentMessage,
+	invalidates: () => [AlertIncidentsSnapshotTag],
 }) {
 	static readonly layer = this.toLayer(
 		Effect.map(
@@ -74,6 +76,7 @@ export class SetAcknowledged extends Command.Service<SetAcknowledged>()("alertIn
 export class ResolveIncident extends Command.Service<ResolveIncident>()("alertIncident/Resolve", {
 	args: { incidentId: AlertIncidentId },
 	success: IncidentMessage,
+	invalidates: () => [AlertIncidentsSnapshotTag],
 }) {
 	static readonly layer = this.toLayer(
 		Effect.map(

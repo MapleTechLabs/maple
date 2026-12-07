@@ -65,7 +65,12 @@ const bucketField = (h: EditorH, rawSql: RawSqlState) => {
 			className: "font-normal text-2xs text-muted-foreground whitespace-nowrap sm:text-2xs",
 			state: IDLE,
 		}).children("Bucket"),
-		Input(h, { id: BUCKET_IDS.control, type: "number", size: "sm", className: "w-20 text-xs" })
+		Input(h, {
+			id: BUCKET_IDS.control,
+			type: "number",
+			size: "sm",
+			className: "w-20 text-base sm:text-xs",
+		})
 			.attrs({ min: "1", placeholder: "auto" })
 			.value(bucket === null ? "" : String(bucket))
 			.on("input", ({ value }) => Msg.ChangedSqlBucket({ value })),
@@ -239,7 +244,7 @@ const queryField = (h: EditorH, v: EditorView, promql: PromqlState) => {
 const legendField = (h: EditorH, promql: PromqlState) =>
 	Field(h, { className: "grow", state: IDLE }).children(
 		FieldLabel(h, { ids: LEGEND_IDS, state: IDLE }).children("Legend"),
-		Input(h, { id: LEGEND_IDS.control, size: "sm", className: "font-mono text-xs" })
+		Input(h, { id: LEGEND_IDS.control, size: "sm", className: "font-mono text-base sm:text-xs" })
 			.attr("placeholder", "{{job}}")
 			.value(promql.draft.legendFormat)
 			.on("input", ({ value }) => Msg.ChangedPromqlLegend({ value })),
@@ -249,7 +254,7 @@ const stepField = (h: EditorH, promql: PromqlState) => {
 	const step = promql.draft.minStepSeconds
 	return Field(h, { className: "w-28 shrink-0", state: IDLE }).children(
 		FieldLabel(h, { ids: STEP_IDS, state: IDLE }).children("Min step (s)"),
-		Input(h, { id: STEP_IDS.control, type: "number", size: "sm", className: "text-xs" })
+		Input(h, { id: STEP_IDS.control, type: "number", size: "sm", className: "text-base sm:text-xs" })
 			.attrs({ min: "1", placeholder: "15" })
 			.value(step === null ? "" : String(step))
 			.on("input", ({ value }) => Msg.ChangedPromqlMinStep({ value })),
