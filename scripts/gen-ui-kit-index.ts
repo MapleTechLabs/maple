@@ -15,7 +15,6 @@ const KIT_ROOTS = [
 	"apps/web/src/native/kit",
 	"apps/local-ui/src/native/kit",
 	"packages/views/src/ui",
-	"apps/web/src/page/kit",
 	"apps/web/src/native/model/kit",
 	"apps/local-ui/src/page/kit",
 ]
@@ -71,16 +70,17 @@ const lines: string[] = []
 for (const kitRoot of KIT_ROOTS) {
 	lines.push("", `## ${kitRoot}`, "")
 	for (const file of walk(join(root, kitRoot))) {
-		const source = readFileSync(file, "utf8")
+		const source = readFileSync(file, "utf8").replaceAll("\r\n", "\n")
+		const relPath = relative(root, file).replaceAll("\\", "/")
 		const exports = [...source.matchAll(/^export (?:const|function) ([A-Za-z][A-Za-z0-9]*)/gm)].flatMap(
 			([, name]) => (name === undefined ? [] : [name]),
 		)
 		const stateful = exports.includes("update")
 		const names = exports.filter((name) => !PLUMBING.has(name))
 		if (names.length === 0 && !stateful) continue
-		const description = describe(relative(root, file), source)
+		const description = describe(relPath, source)
 		const parts = [
-			`\`${relative(root, file)}\``,
+			`\`${relPath}\``,
 			names.map((name) => `\`${name}\``).join(", "),
 			...(stateful ? ["(stateful: Model, init, update)"] : []),
 		]
