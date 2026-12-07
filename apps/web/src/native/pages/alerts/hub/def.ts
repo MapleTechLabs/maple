@@ -19,7 +19,12 @@ import { windowIdOfParam } from "../../../model/alerts/shared/maintenance-window
 import { AlertsHubSearch, AlertsTab } from "../../../../route/search"
 import { nativePageProps } from "../../../context"
 import { DestinationForm } from "../../../kit/destination-dialog/form"
-import { AlertDestinationRows } from "../../../queries/alerts"
+import { AlertDestinationLiveRows } from "../../../queries/alerts"
+import {
+	AlertDestinationsSnapshot,
+	AlertIncidentsSnapshot,
+	AlertRulesSnapshot,
+} from "../../../queries/alerts-snapshot"
 import { ListMonitors } from "../../../queries/alerts-core"
 import {
 	ListEscalationChains,
@@ -60,6 +65,14 @@ export const onTab = (...tabs: ReadonlyArray<AlertsTab>) => {
 export const HubModel = Schema.Struct({
 	/** The clock the overview and the time-placed sections read; `null` until read on entry. */
 	nowMs: Schema.NullOr(Schema.Number),
+	/** Keys the overview HTTP fallback snapshots: retries and recovery bump it to fetch fresh data. */
+	syncAttempt: Schema.Number,
+	/** Keys the destinations HTTP fallback snapshot independently of rules/incidents recovery. */
+	destinationsSyncAttempt: Schema.Number,
+	/** Live rules/incidents sync gave up before answering: plain-HTTP `/v2` snapshots stand in until sync returns. */
+	isSnapshotRequested: Schema.Boolean,
+	/** Live destinations sync gave up before answering: plain-HTTP `/v2` destinations stand in until sync returns. */
+	isDestinationsSnapshotRequested: Schema.Boolean,
 	/** Rules tab: the search box and "Show all". */
 	rulesQuery: Schema.String,
 	isShowingAllRules: Schema.Boolean,
@@ -109,6 +122,10 @@ export type HubModel = typeof HubModel.Type
 
 export const ENTRY_MODEL: HubModel = {
 	nowMs: null,
+	syncAttempt: 0,
+	destinationsSyncAttempt: 0,
+	isSnapshotRequested: false,
+	isDestinationsSnapshotRequested: false,
 	rulesQuery: "",
 	isShowingAllRules: false,
 	togglingRuleId: null,
@@ -153,13 +170,49 @@ export const HubDef = Html.component({
 		rules: {
 			query: AlertRuleRows,
 			args: ({ props }) => ({ orgId: props.context.orgId, loadTimeoutMs: HUB_LOAD_TIMEOUT_MS }),
+			onChange: (result) =>
+				AsyncResult.isSuccess(result)
+					? Msg.ChangedLiveSync({ isUnavailable: result.value._tag === "Unavailable" })
+					: undefined,
 		},
 		incidents: {
 			query: AlertIncidentRows,
 			args: ({ props }) => ({ orgId: props.context.orgId, loadTimeoutMs: HUB_LOAD_TIMEOUT_MS }),
+			onChange: (result) =>
+				AsyncResult.isSuccess(result)
+					? Msg.ChangedLiveSync({ isUnavailable: result.value._tag === "Unavailable" })
+					: undefined,
 		},
 		states: { query: AlertRuleStateRows, args: ({ props }) => byOrg(props) },
-		destinations: { query: AlertDestinationRows, args: ({ props }) => byOrg(props) },
+		destinations: {
+			query: AlertDestinationLiveRows,
+			args: ({ props }) => ({ orgId: props.context.orgId, loadTimeoutMs: HUB_LOAD_TIMEOUT_MS }),
+			onChange: (result) =>
+				AsyncResult.isSuccess(result)
+					? Msg.ChangedDestinationsLiveSync({ isUnavailable: result.value._tag === "Unavailable" })
+					: undefined,
+		},
+		rulesSnapshot: {
+			query: AlertRulesSnapshot,
+			args: ({ props, model }) =>
+				model.isSnapshotRequested
+					? { orgId: props.context.orgId, attempt: model.syncAttempt }
+					: undefined,
+		},
+		incidentsSnapshot: {
+			query: AlertIncidentsSnapshot,
+			args: ({ props, model }) =>
+				model.isSnapshotRequested
+					? { orgId: props.context.orgId, attempt: model.syncAttempt }
+					: undefined,
+		},
+		destinationsSnapshot: {
+			query: AlertDestinationsSnapshot,
+			args: ({ props, model }) =>
+				model.isDestinationsSnapshotRequested || model.isSnapshotRequested
+					? { orgId: props.context.orgId, attempt: model.destinationsSyncAttempt }
+					: undefined,
+		},
 		// Self-hosted mode has no session and holds every permission.
 		grants: {
 			query: ReadSessionGrants,

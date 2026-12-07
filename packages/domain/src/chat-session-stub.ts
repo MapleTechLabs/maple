@@ -50,6 +50,8 @@ export interface ChatSessionStub {
 		readonly tenant: ChatTurnTenantEncoded
 		/** Who is driving the turn, stated by whoever raised it. */
 		readonly origin: ChatTurnOrigin
+		/** When true, refuse starting a turn if `messageId` was already accepted in this session. */
+		readonly dedupeMessageId?: boolean
 	}) => Promise<
 		| {
 				cursor: number

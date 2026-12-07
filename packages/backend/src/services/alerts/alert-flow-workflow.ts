@@ -33,18 +33,11 @@ import {
 import type {
 	AlertFlowGatherItem,
 	AlertFlowGraph,
-	AlertFlowMode,
 	AlertFlowNode,
 	AlertFlowNodeOf,
 	AlertFlowStepOutcome,
 } from "@maple/domain/alert-flows"
-import {
-	AlertFlowId,
-	AlertFlowRunId,
-	AlertRuleId,
-	OrgId,
-	type AlertIncidentId,
-} from "@maple/domain/http"
+import { AlertFlowId, AlertFlowRunId, AlertRuleId, OrgId, type AlertIncidentId } from "@maple/domain/http"
 import { InvestigationId } from "@maple/primitives"
 import {
 	Array as Arr,
@@ -205,7 +198,10 @@ export type DiagnosisReadResult =
 	  }
 
 export type FlowActStepAction =
-	| { readonly kind: "notify"; readonly destinationIds: ReadonlyArray<AlertFlowNodeOf<"notify">["destination_ids"][number]> }
+	| {
+			readonly kind: "notify"
+			readonly destinationIds: ReadonlyArray<AlertFlowNodeOf<"notify">["destination_ids"][number]>
+	  }
 	| { readonly kind: "page"; readonly chainId: AlertFlowNodeOf<"page">["escalation_chain_id"] }
 	| {
 			readonly kind: "status_page"
@@ -222,17 +218,13 @@ export interface FlowActStepOutcome {
 }
 
 export interface AlertFlowPortsApi {
-	readonly loadFlowFacts: (
-		payload: AlertFlowWorkflowPayload,
-	) => Effect.Effect<LoadedFlowFacts | null>
+	readonly loadFlowFacts: (payload: AlertFlowWorkflowPayload) => Effect.Effect<LoadedFlowFacts | null>
 	readonly readSignals: (
 		payload: AlertFlowWorkflowPayload,
 		ruleIds: ReadonlyArray<AlertRuleId>,
 		sinceMs: number,
 	) => Effect.Effect<SignalFacts>
-	readonly isTriggerBreaching: (
-		payload: AlertFlowWorkflowPayload,
-	) => Effect.Effect<boolean>
+	readonly isTriggerBreaching: (payload: AlertFlowWorkflowPayload) => Effect.Effect<boolean>
 	readonly checkDeployInWindow: (
 		orgId: OrgId,
 		serviceName: string | null,
@@ -281,10 +273,7 @@ export interface AlertFlowPortsApi {
 		context: FlowRunContext,
 		nowMs: number,
 	) => Effect.Effect<FlowActStepOutcome>
-	readonly readIncident: (
-		orgId: OrgId,
-		runId: AlertFlowRunId,
-	) => Effect.Effect<IncidentFact | null>
+	readonly readIncident: (orgId: OrgId, runId: AlertFlowRunId) => Effect.Effect<IncidentFact | null>
 	readonly countRepeatedIncidents: (
 		orgId: OrgId,
 		flowId: AlertFlowId,
@@ -292,11 +281,7 @@ export interface AlertFlowPortsApi {
 		limit: number,
 		nowMs: number,
 	) => Effect.Effect<number>
-	readonly resolveRunIncident: (
-		orgId: OrgId,
-		runId: AlertFlowRunId,
-		note: string,
-	) => Effect.Effect<void>
+	readonly resolveRunIncident: (orgId: OrgId, runId: AlertFlowRunId, note: string) => Effect.Effect<void>
 	/** Records a waiting step projection (best-effort, non-journaled) when a node suspends. */
 	readonly noteWaitingStep: (
 		orgId: OrgId,
@@ -440,10 +425,7 @@ const AdmitResultSchema = Schema.NullOr(
 /**
  * Main `effect/workflow` handler for `AlertFlowWorkflow`.
  */
-export const executeAlertFlowWorkflow = (
-	payload: AlertFlowWorkflowPayload,
-	executionId: string,
-) =>
+export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, executionId: string) =>
 	Effect.gen(function* () {
 		const ports = yield* AlertFlowPorts
 
@@ -486,7 +468,9 @@ export const executeAlertFlowWorkflow = (
 		const incomingOf = (nodeId: string) => Arr.filter(parsedEdges, (e) => e.to === nodeId)
 
 		const signalRuleIds = Arr.dedupe(
-			Arr.flatMap(graph.nodes, (n): ReadonlyArray<AlertRuleId> => (n.kind === "signal" ? [n.rule_id] : [])),
+			Arr.flatMap(graph.nodes, (n): ReadonlyArray<AlertRuleId> =>
+				n.kind === "signal" ? [n.rule_id] : [],
+			),
 		)
 
 		// Per-replay memoization of node evaluations, scoped by phase (`signal` vs `lifecycle:<id>`)
@@ -616,9 +600,7 @@ export const executeAlertFlowWorkflow = (
 
 				// Non-entry node: wait for ALL incoming predecessors within this phase (true AND-join),
 				// then activate if at least one incoming edge matched its required port.
-				const incoming = Arr.filter(incomingOf(node.id), (edge) =>
-					phase.allowedNodes.has(edge.from),
-				)
+				const incoming = Arr.filter(incomingOf(node.id), (edge) => phase.allowedNodes.has(edge.from))
 				if (Arr.isReadonlyArrayEmpty(incoming)) {
 					return {
 						activated: false,
@@ -645,10 +627,14 @@ export const executeAlertFlowWorkflow = (
 				const upstreamIncidentId =
 					Option.getOrNull(
 						Arr.findFirst(
-							Arr.flatMap(upstream, ({ res }) => (res.incidentId === null ? [] : [res.incidentId])),
+							Arr.flatMap(upstream, ({ res }) =>
+								res.incidentId === null ? [] : [res.incidentId],
+							),
 							() => true,
 						),
-					) ?? phase.activeIncident?.id ?? null
+					) ??
+					phase.activeIncident?.id ??
+					null
 
 				const merged = mergeUpstreamEvals(
 					payload.initialContext,
@@ -698,7 +684,13 @@ export const executeAlertFlowWorkflow = (
 								startedAt: nowMs,
 								endedAt: nowMs,
 							})
-							return { port: "out", outcome: "passed" as const, detail: null, acted: false, incidentId: incident.id }
+							return {
+								port: "out",
+								outcome: "passed" as const,
+								detail: null,
+								acted: false,
+								incidentId: incident.id,
+							}
 						}),
 					})
 					return true
@@ -817,7 +809,10 @@ export const executeAlertFlowWorkflow = (
 							success: NodeActivityResultSchema,
 							execute: Effect.gen(function* () {
 								const nowMs = yield* currentDecisionNow
-								const outcome = node.outcome === "suppressed" ? ("suppressed" as const) : ("passed" as const)
+								const outcome =
+									node.outcome === "suppressed"
+										? ("suppressed" as const)
+										: ("passed" as const)
 								const detail = `stopped: ${node.outcome}`
 								yield* attachProjection({
 									nodeId: node.id,
@@ -866,8 +861,12 @@ export const executeAlertFlowWorkflow = (
 												{
 													nodeId: id,
 													breachedSinceMs:
-														breachOf(sigFacts, input.rule_id, payload.groupKey, sameGroup)
-															?.since ?? null,
+														breachOf(
+															sigFacts,
+															input.rule_id,
+															payload.groupKey,
+															sameGroup,
+														)?.since ?? null,
 												},
 											]
 										: []
@@ -880,9 +879,15 @@ export const executeAlertFlowWorkflow = (
 									for (const id of predecessors(graph, node.id)) {
 										const input = nodeById(graph, id)
 										if (input?.kind !== "signal") continue
-										const breach = breachOf(sigFacts, input.rule_id, payload.groupKey, sameGroup)
+										const breach = breachOf(
+											sigFacts,
+											input.rule_id,
+											payload.groupKey,
+											sameGroup,
+										)
 										if (breach === null) {
-											if (context.signals[id] === undefined) signalsDelta[id] = { value: null }
+											if (context.signals[id] === undefined)
+												signalsDelta[id] = { value: null }
 										} else {
 											signalsDelta[id] = {
 												value: sigFacts.values.get(breach.key)?.value ?? null,
@@ -895,7 +900,8 @@ export const executeAlertFlowWorkflow = (
 									executionId,
 									deferredName: corrDeferred.name,
 									exit: Exit.succeed({
-										port: decision.port === "met" ? ("met" as const) : ("not_met" as const),
+										port:
+											decision.port === "met" ? ("met" as const) : ("not_met" as const),
 										signals: signalsDelta,
 									}),
 								})
@@ -931,7 +937,9 @@ export const executeAlertFlowWorkflow = (
 												})
 											}
 											// Re-check once at the deadline in case the sibling signal arrived on the final tick.
-											const sameGroup = Arr.isReadonlyArrayNonEmpty(node.match_groups_on)
+											const sameGroup = Arr.isReadonlyArrayNonEmpty(
+												node.match_groups_on,
+											)
 											const sigFacts = yield* ports.readSignals(
 												payload,
 												signalRuleIds,
@@ -963,8 +971,14 @@ export const executeAlertFlowWorkflow = (
 												payload.startedAt,
 												deadline,
 											)
-											const signalsDelta: Record<string, { readonly value: number | null }> = {}
-											if (finalDecision.kind === "take" && finalDecision.port === "met") {
+											const signalsDelta: Record<
+												string,
+												{ readonly value: number | null }
+											> = {}
+											if (
+												finalDecision.kind === "take" &&
+												finalDecision.port === "met"
+											) {
 												for (const id of predecessors(graph, node.id)) {
 													const input = nodeById(graph, id)
 													if (input?.kind !== "signal") continue
@@ -979,7 +993,9 @@ export const executeAlertFlowWorkflow = (
 															signalsDelta[id] = { value: null }
 													} else {
 														signalsDelta[id] = {
-															value: sigFacts.values.get(breach.key)?.value ?? null,
+															value:
+																sigFacts.values.get(breach.key)?.value ??
+																null,
 														}
 													}
 												}
@@ -996,7 +1012,8 @@ export const executeAlertFlowWorkflow = (
 							success: NodeActivityResultSchema,
 							execute: Effect.gen(function* () {
 								const nowMs = yield* currentDecisionNow
-								const outcome = corrOutcome.port === "met" ? ("passed" as const) : ("suppressed" as const)
+								const outcome =
+									corrOutcome.port === "met" ? ("passed" as const) : ("suppressed" as const)
 								const detail =
 									corrOutcome.port === "met"
 										? "all signals breaching"
@@ -1013,7 +1030,13 @@ export const executeAlertFlowWorkflow = (
 									},
 									nextContext,
 								)
-								return { port: corrOutcome.port, outcome, detail, acted: false, incidentId: null }
+								return {
+									port: corrOutcome.port,
+									outcome,
+									detail,
+									acted: false,
+									incidentId: null,
+								}
 							}),
 						})
 						return {
@@ -1079,7 +1102,8 @@ export const executeAlertFlowWorkflow = (
 									nowMs,
 								)
 								const port = holding === null ? "pass" : "suppressed"
-								const outcome = holding === null ? ("passed" as const) : ("suppressed" as const)
+								const outcome =
+									holding === null ? ("passed" as const) : ("suppressed" as const)
 								const detail =
 									holding === null ? "no condition holds" : `held back: ${holding.type}`
 								yield* attachProjection({
@@ -1134,9 +1158,15 @@ export const executeAlertFlowWorkflow = (
 								const stillBreaching = node.recheck
 									? yield* ports.isTriggerBreaching(payload)
 									: true
-								const decision = decideWait(node, enteredAt, Math.max(nowMs, enteredAt + node.minutes * MINUTE), stillBreaching)
+								const decision = decideWait(
+									node,
+									enteredAt,
+									Math.max(nowMs, enteredAt + node.minutes * MINUTE),
+									stillBreaching,
+								)
 								const port = decision.kind === "take" ? decision.port : "out"
-								const outcome = port === "recovered" ? ("suppressed" as const) : ("passed" as const)
+								const outcome =
+									port === "recovered" ? ("suppressed" as const) : ("passed" as const)
 								const detail =
 									port === "recovered" ? "recovered while waiting" : "still breaching"
 								yield* attachProjection({
@@ -1259,7 +1289,8 @@ export const executeAlertFlowWorkflow = (
 								success: NodeActivityResultSchema,
 								execute: Effect.gen(function* () {
 									const nowMs = yield* currentDecisionNow
-									const detail = "no investigation: the daily budget or the agent was unavailable"
+									const detail =
+										"no investigation: the daily budget or the agent was unavailable"
 									yield* attachProjection(
 										{
 											nodeId: node.id,
@@ -1272,7 +1303,13 @@ export const executeAlertFlowWorkflow = (
 										},
 										nextContext,
 									)
-									return { port: "timeout", outcome: "passed" as const, detail, acted: false, incidentId: null }
+									return {
+										port: "timeout",
+										outcome: "passed" as const,
+										detail,
+										acted: false,
+										incidentId: null,
+									}
 								}),
 							})
 							return {
@@ -1318,7 +1355,8 @@ export const executeAlertFlowWorkflow = (
 								success: NodeActivityResultSchema,
 								execute: Effect.gen(function* () {
 									const nowMs = yield* currentDecisionNow
-									const detail = "no investigation: the daily budget or the agent was unavailable"
+									const detail =
+										"no investigation: the daily budget or the agent was unavailable"
 									yield* attachProjection(
 										{
 											nodeId: node.id,
@@ -1331,7 +1369,13 @@ export const executeAlertFlowWorkflow = (
 										},
 										nextContext,
 									)
-									return { port: "timeout", outcome: "passed" as const, detail, acted: false, incidentId: null }
+									return {
+										port: "timeout",
+										outcome: "passed" as const,
+										detail,
+										acted: false,
+										incidentId: null,
+									}
 								}),
 							})
 							return {
@@ -1381,7 +1425,10 @@ export const executeAlertFlowWorkflow = (
 										exit: Exit.succeed(
 											decision.port === "diagnosis"
 												? { outcome: "diagnosis" as const, diagnosis: read.diagnosis }
-												: { outcome: "timeout" as const, detail: "no diagnosis in time" },
+												: {
+														outcome: "timeout" as const,
+														detail: "no diagnosis in time",
+													},
 										),
 									})
 								}
@@ -1423,9 +1470,15 @@ export const executeAlertFlowWorkflow = (
 												node,
 											)
 											if (read.status === "done" && read.landedAtMs <= deadline) {
-												return { outcome: "diagnosis" as const, diagnosis: read.diagnosis }
+												return {
+													outcome: "diagnosis" as const,
+													diagnosis: read.diagnosis,
+												}
 											}
-											return { outcome: "timeout" as const, detail: "no diagnosis in time" }
+											return {
+												outcome: "timeout" as const,
+												detail: "no diagnosis in time",
+											}
 										}),
 									],
 								})
@@ -1465,7 +1518,13 @@ export const executeAlertFlowWorkflow = (
 									},
 									nextContext,
 								)
-								return { port, outcome: "passed" as const, detail, acted: false, incidentId: null }
+								return {
+									port,
+									outcome: "passed" as const,
+									detail,
+									acted: false,
+									incidentId: null,
+								}
 							}),
 						})
 						return {
@@ -1495,7 +1554,13 @@ export const executeAlertFlowWorkflow = (
 									startedAt: nowMs,
 									endedAt: nowMs,
 								})
-								return { port, outcome: "passed" as const, detail, acted: false, incidentId: null }
+								return {
+									port,
+									outcome: "passed" as const,
+									detail,
+									acted: false,
+									incidentId: null,
+								}
 							}),
 						})
 						return {
@@ -1595,8 +1660,8 @@ export const executeAlertFlowWorkflow = (
 			const seen = new Set<string>()
 			const stack = [...roots]
 			while (stack.length > 0) {
-				const id = stack.pop()!
-				if (seen.has(id)) continue
+				const id = stack.pop()
+				if (id === undefined || seen.has(id)) continue
 				seen.add(id)
 				for (const next of outgoingMap.get(id) ?? []) stack.push(next)
 			}
@@ -1624,9 +1689,7 @@ export const executeAlertFlowWorkflow = (
 			}
 		}
 
-		const lifecycleNodes = Arr.flatMap(graph.nodes, (n) =>
-			n.kind === "incident_event" ? [n] : [],
-		)
+		const lifecycleNodes = Arr.flatMap(graph.nodes, (n) => (n.kind === "incident_event" ? [n] : []))
 		const runLifecycleSubgraph = (
 			eventNode: AlertFlowNodeOf<"incident_event">,
 			incident: IncidentFact,

@@ -11,7 +11,7 @@ import type {
 	WarehouseSettingsRouteError,
 	WarehouseTokenRouteError,
 	WarehouseValidationError,
-} from "@maple/domain/http"
+} from "@maple/domain/http/warehouse"
 import type { ResolvedWarehouseConfig } from "./backend"
 import type { CompiledQuery, CompiledQueryInput, QueryBuilderError } from "../ch"
 import type { WarehouseCapabilities } from "../capabilities"
@@ -20,6 +20,7 @@ import type { SqlQueryOptions } from "../profiles"
 import type { WarehouseClassifiedError, WarehouseCompiledQueryError, WarehouseExecutionError } from "./errors"
 import type { WarehouseDriverError } from "./driver-error"
 import type { WarehouseResponseLimitError, WarehouseResponseLimits } from "./response-limits"
+import type { PreparedRawSqlSql } from "../runtime/raw-sql"
 
 /** The minimal tenant surface the executor reads (org scope + identity for spans). */
 export interface ExecutionTenant {
@@ -266,7 +267,7 @@ export interface WarehouseQueryServiceApi {
 	/** Execute validated user-authored SQL with tenant-scoped credentials and hard response limits. */
 	readonly rawSqlQuery: (
 		tenant: ExecutionTenant,
-		sql: string,
+		sql: PreparedRawSqlSql,
 		options?: Pick<SqlQueryOptions, "profile" | "context" | "settings">,
 	) => Effect.Effect<
 		ReadonlyArray<Record<string, unknown>>,

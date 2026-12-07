@@ -51,7 +51,12 @@ export const validateClickHouseConnection = (
 		if (Str.includes(":")(user)) return yield* invalid("user", "The user name cannot contain ':'.")
 		const database = field(input.database, "default")
 		const config: ClickHouseDataSourceConfig = { _tag: "clickhouse", url: url.toString(), user, database }
-		if (input.password !== undefined) return { config, secret: input.password }
+		if (input.password !== undefined) {
+			if (url.protocol === "http:" && input.password.length > 0) {
+				return yield* invalid("url", "ClickHouse URLs must use HTTPS when a password is configured.")
+			}
+			return { config, secret: input.password }
+		}
 		if (previous === null) return { config, secret: "" }
 		const previousOrigin = Option.getOrNull(Result.getSuccess(parseClickHouseUrl(previous.url)))?.origin
 		if (previousOrigin !== url.origin) {

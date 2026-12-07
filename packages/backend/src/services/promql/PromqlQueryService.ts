@@ -40,11 +40,13 @@ import {
 	valueTypeOf,
 	type VectorSelector,
 } from "@maple/promql"
+import { MAX_PROMQL_QUERY_LENGTH } from "@maple/primitives"
 import {
 	CH,
 	formatWarehouseDateTime,
 	interpolatePromqlBuiltins,
 	MAX_PROMQL_READ_WINDOW_SECONDS,
+	MAX_QUERY_RANGE_SECONDS,
 	parseWarehouseDateTime,
 	promqlRowsForDisplay,
 	promqlStepSeconds,
@@ -169,8 +171,20 @@ const MAX_DATE_MS = 8.64e15
 
 const inDateRange = (ms: number): boolean => Number.isFinite(ms) && Math.abs(ms) <= MAX_DATE_MS
 
+const MAX_DISCOVERY_RANGE_MS = MAX_QUERY_RANGE_SECONDS * 1000
+
+const checkQueryLength = (text: string, parameter: "query" | "match[]") =>
+	text.length > MAX_PROMQL_QUERY_LENGTH
+		? Effect.fail(
+				new PromqlBadQueryError({
+					message: `invalid parameter "${parameter}": longer than ${MAX_PROMQL_QUERY_LENGTH} characters`,
+				}),
+			)
+		: Effect.void
+
 const validate = (query: PromqlQuery): Effect.Effect<Expr, PromqlBadQueryError> =>
 	Effect.gen(function* () {
+		yield* checkQueryLength(query.query, "query")
 		const { startMs, endMs, stepMs } = query
 		if (!inDateRange(startMs) || !inDateRange(endMs) || !Number.isFinite(stepMs)) {
 			return yield* new PromqlBadQueryError({
@@ -224,12 +238,22 @@ const PROMQL_METRIC_TABLES = [
 const LABEL_NAME = /^[a-zA-Z_][a-zA-Z0-9_]*$/
 
 const validateWindow = (window: DiscoveryWindow): Effect.Effect<DiscoveryWindow, PromqlBadQueryError> =>
-	!Number.isFinite(window.startMs) || !Number.isFinite(window.endMs) || window.endMs < window.startMs
+	!inDateRange(window.startMs) || !inDateRange(window.endMs) || window.endMs < window.startMs
 		? Effect.fail(new PromqlBadQueryError({ message: "end timestamp must not be before start time" }))
-		: Effect.succeed(window)
+		: Effect.succeed({
+				startMs: Math.max(window.startMs, window.endMs - MAX_DISCOVERY_RANGE_MS),
+				endMs: window.endMs,
+			})
 
 /** One `match[]` value: a plain vector selector with at least one matcher that rejects "". */
 const parseMatch = (text: string): Effect.Effect<VectorSelector, PromqlBadQueryError> => {
+	if (text.length > MAX_PROMQL_QUERY_LENGTH) {
+		return Effect.fail(
+			new PromqlBadQueryError({
+				message: `invalid parameter "match[]": longer than ${MAX_PROMQL_QUERY_LENGTH} characters`,
+			}),
+		)
+	}
 	const parsed = parse(text)
 	if (Result.isFailure(parsed)) {
 		return Effect.fail(
@@ -805,6 +829,7 @@ const make = Effect.gen(function* () {
 		tenant: TenantContext,
 		input: PromqlWidgetInput,
 	) {
+		yield* checkQueryLength(input.query, "query")
 		const startMs = parseWarehouseDateTime(input.startTime)
 		const endMs = parseWarehouseDateTime(input.endTime)
 		// Checked before alignment, which would turn a reversed window into a valid instant.

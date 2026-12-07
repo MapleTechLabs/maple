@@ -1319,7 +1319,10 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 													"signalSeverity",
 													"lastValue",
 												)
-												.where(($) => [$.orgId.eq(run.orgId), $.ruleId.in_(...ruleIds)]),
+												.where(($) => [
+													$.orgId.eq(run.orgId),
+													$.ruleId.in_(...ruleIds),
+												]),
 										),
 									)
 								: Effect.succeed([])
@@ -1394,7 +1397,10 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 											const held = yield* db.run(
 												PG.from(AlertFlowRuns)
 													.select("id")
-													.where(($) => [$.id.eq(run.id), $.attempt.eq(run.attempt)])
+													.where(($) => [
+														$.id.eq(run.id),
+														$.attempt.eq(run.attempt),
+													])
 													.forUpdate(),
 											)
 											if (held.length === 0) return false
@@ -1418,7 +1424,10 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 											yield* db.run(
 												PG.update(AlertFlowRuns)
 													.set({ investigationId })
-													.where(($) => [$.id.eq(run.id), $.attempt.eq(run.attempt)]),
+													.where(($) => [
+														$.id.eq(run.id),
+														$.attempt.eq(run.attempt),
+													]),
 											)
 											yield* db.run(
 												PG.insertInto(AlertFlowRunSteps)
@@ -1454,7 +1463,9 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 									Effect.catchCause((cause) =>
 										Cause.hasInterruptsOnly(cause)
 											? Effect.interrupt
-											: Effect.logWarning("Alert flow investigation admission failed").pipe(
+											: Effect.logWarning(
+													"Alert flow investigation admission failed",
+												).pipe(
 													Effect.annotateLogs({
 														runId: run.id,
 														error: summarizeCause(cause),
@@ -1464,42 +1475,57 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 									),
 								)
 						}),
-					kickoffInvestigation: (p, flowName, ruleName, node, context, investigationId, atMs) => {
-						const { subject, snapshot } = buildInvestigationPayload(
-							p,
-							flowName,
-							ruleName,
-							node,
-							context,
-						)
-						return starter
-							.startTurn({
+					kickoffInvestigation: (p, flowName, ruleName, node, context, investigationId, atMs) =>
+						Effect.gen(function* () {
+							// Check persisted investigation status first so a replay after a finished or failed
+							// turn returns the prior kickoff outcome without starting another autonomous turn.
+							const existing = yield* dbExecute((db) =>
+								db.run(
+									PG.from(Investigations)
+										.select("status")
+										.where(($) => [$.orgId.eq(p.orgId), $.id.eq(investigationId)])
+										.limit(1),
+								),
+							)
+							const status = existing[0]?.status
+							if (status === "diagnosed" || status === "inconclusive") {
+								return "started" as const
+							}
+							if (status === "failed") {
+								return "unavailable" as const
+							}
+							const { subject, snapshot } = buildInvestigationPayload(
+								p,
+								flowName,
+								ruleName,
+								node,
+								context,
+							)
+							const res = yield* starter.startTurn({
 								orgId: p.orgId,
 								investigationId,
 								subject,
 								snapshot,
 								startedBy: { kind: "producer", producer: "incident_triage" },
 								nowMs: atMs,
+								messageId: `alert-flow-kickoff:${investigationId}`,
 							})
-							.pipe(
-								Effect.map((res) =>
-									res.started || res.reason === "busy"
-										? ("started" as const)
-										: ("unavailable" as const),
-								),
-								Effect.catchCause((cause) =>
-									Cause.hasInterruptsOnly(cause)
-										? Effect.interrupt
-										: Effect.logWarning("Alert flow investigation did not start").pipe(
-												Effect.annotateLogs({
-													runId: run.id,
-													error: summarizeCause(cause),
-												}),
-												Effect.as("unavailable" as const),
-											),
-								),
-							)
-					},
+							return res.started || res.reason === "busy"
+								? ("started" as const)
+								: ("unavailable" as const)
+						}).pipe(
+							Effect.catchCause((cause) =>
+								Cause.hasInterruptsOnly(cause)
+									? Effect.interrupt
+									: Effect.logWarning("Alert flow investigation did not start").pipe(
+											Effect.annotateLogs({
+												runId: run.id,
+												error: summarizeCause(cause),
+											}),
+											Effect.as("unavailable" as const),
+										),
+							),
+						),
 					readDiagnosis: (orgId, investigationId, node) =>
 						dieOnPortFailure(
 							dbExecute((db) =>
@@ -1702,15 +1728,16 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 							const hasPendingSignalWork = Arr.some(
 								pendingDeferreds,
 								(d) =>
-									d.deliverAt !== null &&
-									!Str.startsWith("DurableClock/unacked:")(d.name),
+									d.deliverAt !== null && !Str.startsWith("DurableClock/unacked:")(d.name),
 							)
 							const status =
 								incidentOpen && !hasPendingSignalWork
 									? ("incident_open" as const)
 									: ("running" as const)
 							const pollCeiling = Math.min(
-								hasPendingInvestigate ? decideAt + INVESTIGATION_POLL_MS : Number.POSITIVE_INFINITY,
+								hasPendingInvestigate
+									? decideAt + INVESTIGATION_POLL_MS
+									: Number.POSITIVE_INFINITY,
 								hasPendingCorrelate ? decideAt + MINUTE : Number.POSITIVE_INFINITY,
 								incidentOpen ? decideAt + INCIDENT_POLL_MS : Number.POSITIVE_INFINITY,
 							)
@@ -1741,14 +1768,22 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 							const flows = yield* db.run(
 								PG.from(AlertFlows)
 									.select("id", "version", "mode", "graphJson", "enabled")
-									.where(($) => [$.orgId.eq(completedRun.orgId), $.id.eq(completedRun.flowId)])
+									.where(($) => [
+										$.orgId.eq(completedRun.orgId),
+										$.id.eq(completedRun.flowId),
+									])
 									.limit(1),
 							)
 							const flow = flows[0]
 							if (flow === undefined || !flow.enabled) return
 							yield* startFlowRun(
 								db,
-								{ id: flow.id, version: flow.version, mode: flow.mode, graph: flow.graphJson },
+								{
+									id: flow.id,
+									version: flow.version,
+									mode: flow.mode,
+									graph: flow.graphJson,
+								},
 								{
 									orgId: completedRun.orgId,
 									ruleId: completedRun.triggerRuleId,

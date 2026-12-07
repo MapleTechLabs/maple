@@ -1,11 +1,11 @@
 import {
-	CH,
 	decodeLogsCursor,
 	decodeLogsQueryOptions,
 	logFacetsOf,
 	nextLogsCursor,
 	parseWarehouseDateTime,
 } from "@maple/query-engine"
+import * as CH from "@maple/query-engine/ch"
 import { clusterLogPatterns } from "@maple/query-engine/observability"
 import type {
 	LogAttributeKey,

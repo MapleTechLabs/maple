@@ -209,7 +209,11 @@ describe("PgWorkflowEngine", () => {
 			assert.strictEqual(finalRow.status, "completed")
 			assert.strictEqual(finalRow.nextWakeAt, null)
 			const steps = yield* database.execute((db) =>
-				db.run(PG.from(AlertFlowRunSteps).select().where(($) => [$.runId.eq(runId)])),
+				db.run(
+					PG.from(AlertFlowRunSteps)
+						.select()
+						.where(($) => [$.runId.eq(runId)]),
+				),
 			)
 			assert.strictEqual(steps.length, 1)
 			assert.strictEqual(steps[0]?.nodeId, "gate")
@@ -276,87 +280,204 @@ describe("PgWorkflowEngine", () => {
 			assert.isFalse(row.acted)
 			assert.strictEqual(row.attempt, 2)
 			const acts = yield* database.execute((db) =>
-				db.run(PG.from(AlertFlowActivities).select().where(($) => [$.runId.eq(runId)])),
+				db.run(
+					PG.from(AlertFlowActivities)
+						.select()
+						.where(($) => [$.runId.eq(runId)]),
+				),
 			)
 			assert.deepStrictEqual(acts, [])
 		}).pipe(Effect.provide(testDb.layer))
 	})
 
-	it.effect("races a DurableDeferred against a DurableClock and wakes immediately on external completion", () => {
-		const testDb = createTestDb(trackedDbs)
-		const diagDeferred = DurableDeferred.make("investigate:inv:done", {
-			success: Schema.String,
-		})
-		let nowMs = 1_000
+	it.effect(
+		"rolls back transactional domain writes when an activity suspends and commits once on replay",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const gateDeferred = DurableDeferred.make("tx_gate:ready", { success: Schema.String })
+			let bodyExecutions = 0
 
-		const execute = () =>
-			Effect.gen(function* () {
-				const winner = yield* DurableDeferred.raceAll({
-					name: "inv_race",
-					success: Schema.String,
-					error: Schema.Never,
-					effects: [
-						DurableDeferred.await(diagDeferred),
-						DurableClock.sleep({ name: "investigate:inv", duration: Duration.minutes(10) }).pipe(
-							Effect.as("timeout"),
-						),
-					],
+			const execute = () =>
+				Effect.gen(function* () {
+					const value = yield* Activity.make({
+						name: "act:tx_suspend",
+						success: Schema.String,
+						execute: Effect.gen(function* () {
+							bodyExecutions += 1
+							const tx = yield* CurrentWorkflowTx
+							yield* tx
+								.run(
+									PG.update(AlertFlowRuns)
+										.set({ acted: true })
+										.where(($) => [$.id.eq(runId)]),
+								)
+								.pipe(Effect.orDie)
+							return yield* DurableDeferred.await(gateDeferred)
+						}),
+					}).annotate(PgWorkflowTransactional, true)
+					return { status: "completed" as const, value }
 				})
-				return { status: "completed" as const, value: winner }
-			})
 
-		return Effect.gen(function* () {
-			const database = yield* Database
-			const run1 = yield* seedRun(1)
-			const r1 = yield* runClaimedWorkflow({
-				database,
-				now: Effect.sync(() => nowMs),
-				run: run1,
-				decideAt: nowMs,
-				workflow: TestWorkflow,
-				payload: { runId },
-				execute,
-				onSuspend: (_db, _run, earliest, decideAt) =>
-					Effect.succeed({ status: "running", nextWakeAt: earliest ?? decideAt + 60_000 }),
-				statusForSuccess: (v) => v.status,
-				leaseRenewMs: null,
-			})
-			assert.strictEqual(r1.outcome, "suspended")
-			assert.strictEqual((yield* loadRun()).nextWakeAt, 1_000 + 10 * 60_000)
+			return Effect.gen(function* () {
+				const database = yield* Database
+				const run1: AlertFlowRunRow = yield* seedRun(1)
+				const first = yield* runClaimedWorkflow({
+					database,
+					now: Effect.succeed(1_000),
+					run: run1,
+					decideAt: 1_000,
+					workflow: TestWorkflow,
+					payload: { runId },
+					execute,
+					onSuspend: (_db, _run, earliest, decideAt) =>
+						Effect.succeed({ status: "running", nextWakeAt: earliest ?? decideAt + 60_000 }),
+					statusForSuccess: (v) => v.status,
+					leaseRenewMs: null,
+				})
+				assert.strictEqual(first.outcome, "suspended")
+				assert.strictEqual(bodyExecutions, 1)
+				// Domain write and journal row must both roll back when the transactional activity suspends.
+				const afterSuspend = yield* loadRun()
+				assert.isFalse(afterSuspend.acted)
+				const actsAfterSuspend = yield* database.execute((db) =>
+					db.run(
+						PG.from(AlertFlowActivities)
+							.select()
+							.where(($) => [$.runId.eq(runId)]),
+					),
+				)
+				assert.deepStrictEqual(actsAfterSuspend, [])
 
-			// External producer completes the diagnosis deferred at t = 61s -> wakes run immediately.
-			nowMs = 61_000
-			yield* database.execute((db) =>
-				completeFlowDeferred(db, {
-					orgId,
-					runId,
-					deferred: diagDeferred,
-					exit: Exit.succeed("upstream_provider"),
-					nowMs,
-				}),
-			)
-			assert.strictEqual((yield* loadRun()).nextWakeAt, 61_000)
+				// Complete the deferred externally, claim attempt 2, and replay.
+				yield* database.execute((db) =>
+					completeFlowDeferred(db, {
+						orgId,
+						runId,
+						deferred: gateDeferred,
+						exit: Exit.succeed("committed"),
+						nowMs: 2_000,
+					}),
+				)
+				yield* database.execute((db) =>
+					db.run(
+						PG.update(AlertFlowRuns)
+							.set({ attempt: 2, claimedAt: 2_000 })
+							.where(($) => [$.id.eq(runId)]),
+					),
+				)
+				const run2 = yield* loadRun()
+				const second = yield* runClaimedWorkflow({
+					database,
+					now: Effect.succeed(2_000),
+					run: run2,
+					decideAt: 2_000,
+					workflow: TestWorkflow,
+					payload: { runId },
+					execute,
+					onSuspend: (_db, _run, earliest, decideAt) =>
+						Effect.succeed({ status: "running", nextWakeAt: earliest ?? decideAt + 60_000 }),
+					statusForSuccess: (v) => v.status,
+					leaseRenewMs: null,
+				})
+				assert.strictEqual(second.outcome, "completed")
+				if (second.outcome === "completed") {
+					assert.strictEqual(second.value.value, "committed")
+				}
+				assert.strictEqual(bodyExecutions, 2)
+				const afterReplay = yield* loadRun()
+				assert.isTrue(afterReplay.acted)
+				const actsAfterReplay = yield* database.execute((db) =>
+					db.run(
+						PG.from(AlertFlowActivities)
+							.select()
+							.where(($) => [$.runId.eq(runId)]),
+					),
+				)
+				assert.strictEqual(actsAfterReplay.length, 1)
+				assert.strictEqual(actsAfterReplay[0]?.name, "act:tx_suspend")
+			}).pipe(Effect.provide(testDb.layer))
+		},
+	)
 
-			const run2 = yield* claimNext(nowMs)
-			const r2 = yield* runClaimedWorkflow({
-				database,
-				now: Effect.sync(() => nowMs),
-				run: run2,
-				decideAt: nowMs,
-				workflow: TestWorkflow,
-				payload: { runId },
-				execute,
-				onSuspend: (_db, _run, earliest, decideAt) =>
-					Effect.succeed({ status: "running", nextWakeAt: earliest ?? decideAt + 60_000 }),
-				statusForSuccess: (v) => v.status,
-				leaseRenewMs: null,
+	it.effect(
+		"races a DurableDeferred against a DurableClock and wakes immediately on external completion",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const diagDeferred = DurableDeferred.make("investigate:inv:done", {
+				success: Schema.String,
 			})
-			assert.strictEqual(r2.outcome, "completed")
-			if (r2.outcome === "completed") {
-				assert.strictEqual(r2.value.value, "upstream_provider")
-			}
-		}).pipe(Effect.provide(testDb.layer))
-	})
+			let nowMs = 1_000
+
+			const execute = () =>
+				Effect.gen(function* () {
+					const winner = yield* DurableDeferred.raceAll({
+						name: "inv_race",
+						success: Schema.String,
+						error: Schema.Never,
+						effects: [
+							DurableDeferred.await(diagDeferred),
+							DurableClock.sleep({
+								name: "investigate:inv",
+								duration: Duration.minutes(10),
+							}).pipe(Effect.as("timeout")),
+						],
+					})
+					return { status: "completed" as const, value: winner }
+				})
+
+			return Effect.gen(function* () {
+				const database = yield* Database
+				const run1 = yield* seedRun(1)
+				const r1 = yield* runClaimedWorkflow({
+					database,
+					now: Effect.sync(() => nowMs),
+					run: run1,
+					decideAt: nowMs,
+					workflow: TestWorkflow,
+					payload: { runId },
+					execute,
+					onSuspend: (_db, _run, earliest, decideAt) =>
+						Effect.succeed({ status: "running", nextWakeAt: earliest ?? decideAt + 60_000 }),
+					statusForSuccess: (v) => v.status,
+					leaseRenewMs: null,
+				})
+				assert.strictEqual(r1.outcome, "suspended")
+				assert.strictEqual((yield* loadRun()).nextWakeAt, 1_000 + 10 * 60_000)
+
+				// External producer completes the diagnosis deferred at t = 61s -> wakes run immediately.
+				nowMs = 61_000
+				yield* database.execute((db) =>
+					completeFlowDeferred(db, {
+						orgId,
+						runId,
+						deferred: diagDeferred,
+						exit: Exit.succeed("upstream_provider"),
+						nowMs,
+					}),
+				)
+				assert.strictEqual((yield* loadRun()).nextWakeAt, 61_000)
+
+				const run2 = yield* claimNext(nowMs)
+				const r2 = yield* runClaimedWorkflow({
+					database,
+					now: Effect.sync(() => nowMs),
+					run: run2,
+					decideAt: nowMs,
+					workflow: TestWorkflow,
+					payload: { runId },
+					execute,
+					onSuspend: (_db, _run, earliest, decideAt) =>
+						Effect.succeed({ status: "running", nextWakeAt: earliest ?? decideAt + 60_000 }),
+					statusForSuccess: (v) => v.status,
+					leaseRenewMs: null,
+				})
+				assert.strictEqual(r2.outcome, "completed")
+				if (r2.outcome === "completed") {
+					assert.strictEqual(r2.value.value, "upstream_provider")
+				}
+			}).pipe(Effect.provide(testDb.layer))
+		},
+	)
 
 	it.effect("runs durable Workflow.addFinalizer cleanup on interruptFlowRun and cancels the run", () => {
 		const testDb = createTestDb(trackedDbs)
@@ -432,39 +553,72 @@ describe("PgWorkflowEngine", () => {
 			assert.deepStrictEqual(cleanedReasons, ["the flow was disabled"])
 			assert.strictEqual((yield* loadRun()).status, "cancelled")
 			const deferreds = yield* database.execute((db) =>
-				db.run(PG.from(AlertFlowDeferreds).select("name").where(($) => [$.runId.eq(runId)])),
+				db.run(
+					PG.from(AlertFlowDeferreds)
+						.select("name")
+						.where(($) => [$.runId.eq(runId)]),
+				),
 			)
 			assert.isTrue(Arr.some(deferreds, (d) => d.name === "Workflow/InterruptSignal"))
 		}).pipe(Effect.provide(testDb.layer))
 	})
 
-	it.effect("does not memoize transient defects inside an activity so the next tick retries cleanly", () => {
-		const testDb = createTestDb(trackedDbs)
-		let attempts = 0
+	it.effect(
+		"does not memoize transient defects inside an activity so the next tick retries cleanly",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			let attempts = 0
 
-		const execute = () =>
-			Effect.gen(function* () {
-				const out = yield* Activity.make({
-					name: "flaky",
-					success: Schema.String,
-					execute: Effect.suspend(() => {
-						attempts += 1
-						if (attempts === 1) return Effect.die(new Error("transient blip"))
-						return Effect.succeed("recovered")
-					}),
+			const execute = () =>
+				Effect.gen(function* () {
+					const out = yield* Activity.make({
+						name: "flaky",
+						success: Schema.String,
+						execute: Effect.suspend(() => {
+							attempts += 1
+							if (attempts === 1) return Effect.die(new Error("transient blip"))
+							return Effect.succeed("recovered")
+						}),
+					})
+					return { status: "completed" as const, value: out }
 				})
-				return { status: "completed" as const, value: out }
-			})
 
-		return Effect.gen(function* () {
-			const database = yield* Database
-			const run1 = yield* seedRun(1)
-			const exit1 = yield* Effect.exit(
-				runClaimedWorkflow({
+			return Effect.gen(function* () {
+				const database = yield* Database
+				const run1 = yield* seedRun(1)
+				const exit1 = yield* Effect.exit(
+					runClaimedWorkflow({
+						database,
+						now: Effect.succeed(1_000),
+						run: run1,
+						decideAt: 1_000,
+						workflow: TestWorkflow,
+						payload: { runId },
+						execute,
+						onSuspend: (_db, _run, earliest, decideAt) =>
+							Effect.succeed({ status: "running", nextWakeAt: earliest ?? decideAt + 60_000 }),
+						statusForSuccess: (v) => v.status,
+						leaseRenewMs: null,
+					}),
+				)
+				assert.isTrue(Exit.isFailure(exit1))
+				assert.strictEqual(attempts, 1)
+				// Journal must stay empty after transient defect.
+				const acts1 = yield* database.execute((db) =>
+					db.run(
+						PG.from(AlertFlowActivities)
+							.select()
+							.where(($) => [$.runId.eq(runId)]),
+					),
+				)
+				assert.deepStrictEqual(acts1, [])
+
+				const run2 = yield* claimNext(2_000)
+				const r2 = yield* runClaimedWorkflow({
 					database,
-					now: Effect.succeed(1_000),
-					run: run1,
-					decideAt: 1_000,
+					now: Effect.succeed(2_000),
+					run: run2,
+					decideAt: 2_000,
 					workflow: TestWorkflow,
 					payload: { runId },
 					execute,
@@ -472,37 +626,15 @@ describe("PgWorkflowEngine", () => {
 						Effect.succeed({ status: "running", nextWakeAt: earliest ?? decideAt + 60_000 }),
 					statusForSuccess: (v) => v.status,
 					leaseRenewMs: null,
-				}),
-			)
-			assert.isTrue(Exit.isFailure(exit1))
-			assert.strictEqual(attempts, 1)
-			// Journal must stay empty after transient defect.
-			const acts1 = yield* database.execute((db) =>
-				db.run(PG.from(AlertFlowActivities).select().where(($) => [$.runId.eq(runId)])),
-			)
-			assert.deepStrictEqual(acts1, [])
-
-			const run2 = yield* claimNext(2_000)
-			const r2 = yield* runClaimedWorkflow({
-				database,
-				now: Effect.succeed(2_000),
-				run: run2,
-				decideAt: 2_000,
-				workflow: TestWorkflow,
-				payload: { runId },
-				execute,
-				onSuspend: (_db, _run, earliest, decideAt) =>
-					Effect.succeed({ status: "running", nextWakeAt: earliest ?? decideAt + 60_000 }),
-				statusForSuccess: (v) => v.status,
-				leaseRenewMs: null,
-			})
-			assert.strictEqual(r2.outcome, "completed")
-			if (r2.outcome === "completed") {
-				assert.strictEqual(r2.value.value, "recovered")
-			}
-			assert.strictEqual(attempts, 2)
-		}).pipe(Effect.provide(testDb.layer))
-	})
+				})
+				assert.strictEqual(r2.outcome, "completed")
+				if (r2.outcome === "completed") {
+					assert.strictEqual(r2.value.value, "recovered")
+				}
+				assert.strictEqual(attempts, 2)
+			}).pipe(Effect.provide(testDb.layer))
+		},
+	)
 
 	it.effect(
 		"preserves an immediate wake when a producer completes a deferred after prefetch and before suspension",
@@ -550,7 +682,10 @@ describe("PgWorkflowEngine", () => {
 									nowMs: 4_000,
 								})
 							}
-							return { status: "running" as const, nextWakeAt: earliest ?? decideAt + 30 * 60_000 }
+							return {
+								status: "running" as const,
+								nextWakeAt: earliest ?? decideAt + 30 * 60_000,
+							}
 						}),
 					statusForSuccess: (v) => v.status,
 					leaseRenewMs: null,

@@ -14,7 +14,6 @@ import type { SyncRequest } from "./shapes/request"
 /** A coherent self-hosted config; override only what a test is actually about. */
 export const syncConfig = (overrides: Partial<SyncConfigValues> = {}): SyncConfigValues => ({
 	ELECTRIC_URL: Option.some("http://electric:3000"),
-	ELECTRIC_SOURCE_ID: Option.none(),
 	ELECTRIC_SECRET: Option.none(),
 	MAPLE_AUTH_MODE: "self_hosted",
 	MAPLE_DEFAULT_ORG_ID: "default",

@@ -1,4 +1,5 @@
-import { CH, coerceServiceOverviewRows } from "@maple/query-engine"
+import { coerceServiceOverviewRows } from "@maple/query-engine"
+import * as CH from "@maple/query-engine/ch"
 import { LOCAL_ORG_ID } from "@maple/query-engine/local"
 import type { TimeBounds } from "../../../lib/time"
 import { Effect, Array as Arr } from "effect"

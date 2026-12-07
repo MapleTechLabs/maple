@@ -42,7 +42,7 @@ import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/ba
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
-import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
+import { AuditLogService, makeMemoryAuditLog } from "@maple/backend/services/audit/AuditLogService"
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
 import { AuthService } from "@maple/backend/services/auth/AuthService"
 import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
@@ -311,6 +311,7 @@ const makeHarness = (
 		alertsLive,
 	).pipe(Layer.provideMerge(Layer.mergeAll(envLive, testDb.layer)))
 
+	const auditLog = makeMemoryAuditLog()
 	const routes = HttpApiBuilder.layer(
 		HttpApi.make("MapleApiV2").add(
 			MapleApiV2.groups.alertDeliveries,
@@ -369,7 +370,7 @@ const makeHarness = (
 		),
 		Layer.provide(V2TransportErrorBoundaryLive),
 		Layer.provideMerge(ApiAuthorizationV2Live),
-		Layer.provideMerge(AuditLogService.layerMemory),
+		Layer.provideMerge(Layer.succeed(AuditLogService, auditLog)),
 		Layer.provideMerge(ApiV2RateLimiterAllowAllLayer),
 		Layer.provideMerge(servicesLive),
 	)
@@ -441,6 +442,8 @@ const makeHarness = (
 		bootstrapSession,
 		request,
 		testDb,
+		listAuditEntries: (filters: Partial<Parameters<typeof auditLog.list>[1]> = {}) =>
+			runtime.runPromise(auditLog.list(ORG, { offset: 0, limit: 50, ...filters })),
 		dispose: async () => {
 			await disposeHandler()
 			await runtime.dispose()
@@ -1175,6 +1178,11 @@ describe("v2 alerts over HTTP", () => {
 		const response = await harness.request("POST", "/v2/alerts/rules/preview", key.secret, rawPreview)
 		expect(response.status).toBe(200)
 		expect(warehouseCalls).toBeGreaterThan(0)
+
+		const auditEntries = await harness.listAuditEntries({ action: "telemetry.read" })
+		expect(auditEntries.length).toBeGreaterThanOrEqual(1)
+		expect(auditEntries[0]?.action).toBe("telemetry.read")
+		expect(auditEntries[0]?.outcome).toBe("allowed")
 
 		const save = await harness.request("POST", "/v2/alerts/rules", key.secret, rawPreview.rule)
 		expect(save.status).toBe(403)

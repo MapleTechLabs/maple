@@ -98,13 +98,10 @@ const setup = (
 	chatSessions?: ChatSessionsApi,
 ) => {
 	const testDb = createTestDb(trackedDbs)
-	return Layer.merge(
-		makeLayer(testDb, makeWarehouseStub(state), {
-			...(alertFlowsFlag === undefined ? {} : { alertFlowsFlag }),
-			...(chatSessions === undefined ? {} : { chatSessions }),
-		}),
-		testDb.layer,
-	)
+	const opts: { alertFlowsFlag?: AlertFlowsFlag; chatSessions?: ChatSessionsApi } = {}
+	if (alertFlowsFlag !== undefined) opts.alertFlowsFlag = alertFlowsFlag
+	if (chatSessions !== undefined) opts.chatSessions = chatSessions
+	return Layer.merge(makeLayer(testDb, makeWarehouseStub(state), opts), testDb.layer)
 }
 
 const snapshot = Effect.gen(function* () {
@@ -484,7 +481,6 @@ describe("alert flow runs", () => {
 			const state = { tracesAggregateRows: errorRateRows(10) }
 			const flag = { value: true }
 			return Effect.gen(function* () {
-				const alerts = yield* alertServices
 				const flows = yield* AlertFlowsService
 				const flow = yield* createFlow("live")
 				yield* minutes(7)
@@ -1752,7 +1748,7 @@ describe("workflow engine v2 durability and consistency invariants", () => {
 		return Effect.gen(function* () {
 			const flows = yield* AlertFlowsService
 			const database = yield* Database
-			const flow = yield* createFlow("live")
+			yield* createFlow("live")
 			yield* minutes(7)
 			const runsBefore = yield* database.execute((db) =>
 				db.run(
@@ -1831,185 +1827,199 @@ describe("workflow engine v2 durability and consistency invariants", () => {
 		}).pipe(Effect.provide(setup(state)))
 	})
 
-	it.effect("two sequential investigate nodes in one flow each create and await their own investigation", () => {
-		const state = { tracesAggregateRows: errorRateRows(10) }
-		return Effect.gen(function* () {
-			const alerts = yield* alertServices
-			const flows = yield* AlertFlowsService
-			const database = yield* Database
-			const destination = yield* createWebhookDestination(alerts, orgId, userId)
-			const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
-			yield* flows.create(
-				orgId,
-				userId,
-				adminGrants,
-				new AlertFlowUpsertRequest({
-					mode: "live",
-					name: "Two investigations",
-					graph: decodeGraph({
-						nodes: [
-							{ id: "errors", kind: "signal", rule_id: rule.id },
-							{ id: "inv_a", kind: "investigate", timeout_minutes: 10 },
-							{ id: "inv_b", kind: "investigate", timeout_minutes: 10 },
-							{
-								id: "tell",
-								kind: "notify",
-								destination_ids: [destination.id],
-								severity: "critical",
-							},
-						],
-						edges: [
-							{ from: "errors", to: "inv_a" },
-							{ from: "inv_a.diagnosis", to: "inv_b" },
-							{ from: "inv_b.diagnosis", to: "tell" },
-						],
+	it.effect(
+		"two sequential investigate nodes in one flow each create and await their own investigation",
+		() => {
+			const state = { tracesAggregateRows: errorRateRows(10) }
+			return Effect.gen(function* () {
+				const alerts = yield* alertServices
+				const flows = yield* AlertFlowsService
+				const database = yield* Database
+				const destination = yield* createWebhookDestination(alerts, orgId, userId)
+				const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
+				yield* flows.create(
+					orgId,
+					userId,
+					adminGrants,
+					new AlertFlowUpsertRequest({
+						mode: "live",
+						name: "Two investigations",
+						graph: decodeGraph({
+							nodes: [
+								{ id: "errors", kind: "signal", rule_id: rule.id },
+								{ id: "inv_a", kind: "investigate", timeout_minutes: 10 },
+								{ id: "inv_b", kind: "investigate", timeout_minutes: 10 },
+								{
+									id: "tell",
+									kind: "notify",
+									destination_ids: [destination.id],
+									severity: "critical",
+								},
+							],
+							edges: [
+								{ from: "errors", to: "inv_a" },
+								{ from: "inv_a.diagnosis", to: "inv_b" },
+								{ from: "inv_b.diagnosis", to: "tell" },
+							],
+						}),
 					}),
-				}),
-			)
-			// Start inv_a
-			yield* minutes(3)
-			const firstInvs = yield* database.execute((db) =>
-				db.run(PG.from(Investigations).select("id").where(($) => [$.orgId.eq(orgId)])),
-			)
-			assert.strictEqual(firstInvs.length, 1)
-			const firstInv = firstInvs[0]
-			assert.isDefined(firstInv)
-			if (firstInv === undefined) return
-			const invAId = firstInv.id
-			yield* database.execute((db) =>
-				db.run(
-					PG.update(Investigations)
-						.set({
-							status: "diagnosed",
-							confidence: "high",
-							reportJson: new AiTriageResult({
-								headline: "First investigation complete",
-								summary: "First summary",
-								suspectedCause: "First cause",
-								affectedScope: "checkout",
-								evidence: [],
-								suggestedActions: [],
+				)
+				// Start inv_a
+				yield* minutes(3)
+				const firstInvs = yield* database.execute((db) =>
+					db.run(
+						PG.from(Investigations)
+							.select("id")
+							.where(($) => [$.orgId.eq(orgId)]),
+					),
+				)
+				assert.strictEqual(firstInvs.length, 1)
+				const firstInv = firstInvs[0]
+				assert.isDefined(firstInv)
+				if (firstInv === undefined) return
+				const invAId = firstInv.id
+				yield* database.execute((db) =>
+					db.run(
+						PG.update(Investigations)
+							.set({
+								status: "diagnosed",
 								confidence: "high",
-							}),
-						})
-						.where(($) => [$.id.eq(invAId)]),
-				),
-			)
-			// Next tick completes inv_a and starts inv_b
-			yield* minutes(1)
-			const secondInvs = yield* database.execute((db) =>
-				db.run(PG.from(Investigations).select("id").where(($) => [$.orgId.eq(orgId)])),
-			)
-			assert.strictEqual(secondInvs.length, 2)
-			const invB = Arr.findFirst(secondInvs, (row) => row.id !== invAId)
-			assert.isTrue(Option.isSome(invB))
-			if (Option.isNone(invB)) return
-			const invBId = invB.value.id
-			yield* database.execute((db) =>
-				db.run(
-					PG.update(Investigations)
-						.set({
-							status: "diagnosed",
-							confidence: "high",
-							reportJson: new AiTriageResult({
-								headline: "Second investigation complete",
-								summary: "Second summary",
-								suspectedCause: "Second cause",
-								affectedScope: "checkout",
-								evidence: [],
-								suggestedActions: [],
+								reportJson: new AiTriageResult({
+									headline: "First investigation complete",
+									summary: "First summary",
+									suspectedCause: "First cause",
+									affectedScope: "checkout",
+									evidence: [],
+									suggestedActions: [],
+									confidence: "high",
+								}),
+							})
+							.where(($) => [$.id.eq(invAId)]),
+					),
+				)
+				// Next tick completes inv_a and starts inv_b
+				yield* minutes(1)
+				const secondInvs = yield* database.execute((db) =>
+					db.run(
+						PG.from(Investigations)
+							.select("id")
+							.where(($) => [$.orgId.eq(orgId)]),
+					),
+				)
+				assert.strictEqual(secondInvs.length, 2)
+				const invB = Arr.findFirst(secondInvs, (row) => row.id !== invAId)
+				assert.isTrue(Option.isSome(invB))
+				if (Option.isNone(invB)) return
+				const invBId = invB.value.id
+				yield* database.execute((db) =>
+					db.run(
+						PG.update(Investigations)
+							.set({
+								status: "diagnosed",
 								confidence: "high",
-							}),
-						})
-						.where(($) => [$.id.eq(invBId)]),
-				),
-			)
-			// Next tick completes inv_b and sends notify
-			yield* minutes(1)
-			const steps = Arr.map(yield* runSteps, (s) => [s.nodeId, s.port, s.outcome])
-			assert.deepInclude(steps, ["inv_a", "diagnosis", "passed"])
-			assert.deepInclude(steps, ["inv_b", "diagnosis", "passed"])
-			assert.deepInclude(steps, ["tell", "out", "sent"])
-		}).pipe(Effect.provide(setup(state, undefined, stubChatSessions())))
-	})
+								reportJson: new AiTriageResult({
+									headline: "Second investigation complete",
+									summary: "Second summary",
+									suspectedCause: "Second cause",
+									affectedScope: "checkout",
+									evidence: [],
+									suggestedActions: [],
+									confidence: "high",
+								}),
+							})
+							.where(($) => [$.id.eq(invBId)]),
+					),
+				)
+				// Next tick completes inv_b and sends notify
+				yield* minutes(1)
+				const steps = Arr.map(yield* runSteps, (s) => [s.nodeId, s.port, s.outcome])
+				assert.deepInclude(steps, ["inv_a", "diagnosis", "passed"])
+				assert.deepInclude(steps, ["inv_b", "diagnosis", "passed"])
+				assert.deepInclude(steps, ["tell", "out", "sent"])
+			}).pipe(Effect.provide(setup(state, undefined, stubChatSessions())))
+		},
+	)
 
-	it.effect("multi-input branch waits for all upstream parallel branches (AND-join) before deciding", () => {
-		const state = { tracesAggregateRows: errorRateRows(10) }
-		return Effect.gen(function* () {
-			const alerts = yield* alertServices
-			const flows = yield* AlertFlowsService
-			const destination = yield* createWebhookDestination(alerts, orgId, userId)
-			const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
-			yield* flows.create(
-				orgId,
-				userId,
-				adminGrants,
-				new AlertFlowUpsertRequest({
-					mode: "live",
-					name: "Parallel AND-join",
-					graph: decodeGraph({
-						nodes: [
-							{ id: "errors", kind: "signal", rule_id: rule.id },
-							{
-								id: "fast_gather",
-								kind: "gather",
-								items: [{ type: "error_traces", limit: 5 }],
-							},
-							{ id: "slow_wait", kind: "wait", minutes: 3, recheck: false },
-							{
-								id: "slow_gather",
-								kind: "gather",
-								items: [{ type: "error_traces", limit: 5 }],
-							},
-							{
-								id: "join_branch",
-								kind: "branch",
-								paths: [
-									{
-										id: "has_both",
-										when: [
-											{ field: "gather.fast_gather.count", op: "gte", value: 0 },
-											{ field: "gather.slow_gather.count", op: "gte", value: 0 },
-										],
-									},
-								],
-							},
-							{
-								id: "tell",
-								kind: "notify",
-								destination_ids: [destination.id],
-								severity: "critical",
-							},
-						],
-						edges: [
-							{ from: "errors", to: "fast_gather" },
-							{ from: "errors", to: "slow_wait" },
-							{ from: "slow_wait", to: "slow_gather" },
-							{ from: "fast_gather", to: "join_branch" },
-							{ from: "slow_gather", to: "join_branch" },
-							{ from: "join_branch.has_both", to: "tell" },
-						],
+	it.effect(
+		"multi-input branch waits for all upstream parallel branches (AND-join) before deciding",
+		() => {
+			const state = { tracesAggregateRows: errorRateRows(10) }
+			return Effect.gen(function* () {
+				const alerts = yield* alertServices
+				const flows = yield* AlertFlowsService
+				const destination = yield* createWebhookDestination(alerts, orgId, userId)
+				const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
+				yield* flows.create(
+					orgId,
+					userId,
+					adminGrants,
+					new AlertFlowUpsertRequest({
+						mode: "live",
+						name: "Parallel AND-join",
+						graph: decodeGraph({
+							nodes: [
+								{ id: "errors", kind: "signal", rule_id: rule.id },
+								{
+									id: "fast_gather",
+									kind: "gather",
+									items: [{ type: "error_traces", limit: 5 }],
+								},
+								{ id: "slow_wait", kind: "wait", minutes: 3, recheck: false },
+								{
+									id: "slow_gather",
+									kind: "gather",
+									items: [{ type: "error_traces", limit: 5 }],
+								},
+								{
+									id: "join_branch",
+									kind: "branch",
+									paths: [
+										{
+											id: "has_both",
+											when: [
+												{ field: "gather.fast_gather.count", op: "gte", value: 0 },
+												{ field: "gather.slow_gather.count", op: "gte", value: 0 },
+											],
+										},
+									],
+								},
+								{
+									id: "tell",
+									kind: "notify",
+									destination_ids: [destination.id],
+									severity: "critical",
+								},
+							],
+							edges: [
+								{ from: "errors", to: "fast_gather" },
+								{ from: "errors", to: "slow_wait" },
+								{ from: "slow_wait", to: "slow_gather" },
+								{ from: "fast_gather", to: "join_branch" },
+								{ from: "slow_gather", to: "join_branch" },
+								{ from: "join_branch.has_both", to: "tell" },
+							],
+						}),
 					}),
-				}),
-			)
-			// Breach at min 3: fast_gather completes immediately, slow_wait suspends for 3 minutes.
-			// join_branch MUST NOT run yet!
-			yield* minutes(3)
-			const midSteps = Arr.map(yield* runSteps, (s) => [s.nodeId, s.outcome])
-			assert.deepInclude(midSteps, ["fast_gather", "passed"])
-			assert.deepInclude(midSteps, ["slow_wait", "waiting"])
-			assert.isFalse(Arr.some(midSteps, ([nodeId]) => nodeId === "join_branch"))
-			assert.isFalse(Arr.some(midSteps, ([nodeId]) => nodeId === "tell"))
+				)
+				// Breach at min 3: fast_gather completes immediately, slow_wait suspends for 3 minutes.
+				// join_branch MUST NOT run yet!
+				yield* minutes(3)
+				const midSteps = Arr.map(yield* runSteps, (s) => [s.nodeId, s.outcome])
+				assert.deepInclude(midSteps, ["fast_gather", "passed"])
+				assert.deepInclude(midSteps, ["slow_wait", "waiting"])
+				assert.isFalse(Arr.some(midSteps, ([nodeId]) => nodeId === "join_branch"))
+				assert.isFalse(Arr.some(midSteps, ([nodeId]) => nodeId === "tell"))
 
-			// 3 minutes later: slow_wait finishes -> slow_gather runs -> join_branch evaluates with BOTH
-			// gather contexts and takes has_both -> tell fires!
-			yield* minutes(4)
-			const finalSteps = Arr.map(yield* runSteps, (s) => [s.nodeId, s.port, s.outcome])
-			assert.deepInclude(finalSteps, ["slow_gather", "out", "passed"])
-			assert.deepInclude(finalSteps, ["join_branch", "has_both", "passed"])
-			assert.deepInclude(finalSteps, ["tell", "out", "sent"])
-		}).pipe(Effect.provide(setup(state)))
-	})
+				// 3 minutes later: slow_wait finishes -> slow_gather runs -> join_branch evaluates with BOTH
+				// gather contexts and takes has_both -> tell fires!
+				yield* minutes(4)
+				const finalSteps = Arr.map(yield* runSteps, (s) => [s.nodeId, s.port, s.outcome])
+				assert.deepInclude(finalSteps, ["slow_gather", "out", "passed"])
+				assert.deepInclude(finalSteps, ["join_branch", "has_both", "passed"])
+				assert.deepInclude(finalSteps, ["tell", "out", "sent"])
+			}).pipe(Effect.provide(setup(state)))
+		},
+	)
 
 	it.effect(
 		"resolves a live incident immediately on signal recovery even while a post-notify wait is still sleeping",

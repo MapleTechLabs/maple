@@ -726,6 +726,8 @@ export interface McpToolModule {
 	readonly readOnly: boolean
 	/** The tool's permission, so `tools/list` can hide what a caller may not call without loading it. */
 	readonly permission: McpToolPermission
+	/** Status phrases shown in the chat transcript while the tool runs, read without loading the registry. */
+	readonly phrases: McpToolPhrases
 	readonly load: () => Promise<McpToolRegister>
 }
 

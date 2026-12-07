@@ -134,14 +134,11 @@ export interface PgWorkflowExecutionMeta {
 	readonly decideAt: number
 }
 
-export class CurrentWorkflowMeta extends Context.Service<
-	CurrentWorkflowMeta,
-	PgWorkflowExecutionMeta
->()("@maple/backend/alerts/CurrentWorkflowMeta") {}
+export class CurrentWorkflowMeta extends Context.Service<CurrentWorkflowMeta, PgWorkflowExecutionMeta>()(
+	"@maple/backend/alerts/CurrentWorkflowMeta",
+) {}
 
-const StoredExitSchema = Schema.toCodecJson(
-	Schema.Exit(Schema.Unknown, Schema.Unknown, Schema.Defect()),
-)
+const StoredExitSchema = Schema.toCodecJson(Schema.Exit(Schema.Unknown, Schema.Unknown, Schema.Defect()))
 const UnknownJsonStringSchema = Schema.fromJsonString(Schema.Unknown)
 const normalizeForJson = (exit: Exit.Exit<unknown, unknown>): Exit.Exit<unknown, unknown> =>
 	Exit.map(exit, (value) => (value === undefined ? null : value))
@@ -159,9 +156,7 @@ const encodeStoredExit = (exit: Exit.Exit<unknown, unknown>) =>
 	dieOnEngineFailure(Schema.encodeEffect(StoredExitSchema)(normalizeForJson(exit)))
 const encodeStoredExitJsonString = (exit: Exit.Exit<unknown, unknown>) =>
 	encodeStoredExit(exit).pipe(
-		Effect.flatMap((stored) =>
-			dieOnEngineFailure(Schema.encodeEffect(UnknownJsonStringSchema)(stored)),
-		),
+		Effect.flatMap((stored) => dieOnEngineFailure(Schema.encodeEffect(UnknownJsonStringSchema)(stored))),
 	)
 const decodeStoredExit = (raw: unknown) =>
 	dieOnEngineFailure(Schema.decodeUnknownEffect(StoredExitSchema)(raw))
@@ -169,13 +164,11 @@ const decodeStoredExit = (raw: unknown) =>
 const InterruptExitSchema = Schema.toCodecJson(
 	Schema.Exit(InterruptSignalPayload, Schema.Never, Schema.Defect()),
 )
-const encodeInterruptExit = (exit: Exit.Exit<InterruptSignalPayload, never>) =>
+const encodeInterruptExit = (exit: Exit.Exit<InterruptSignalPayload>) =>
 	dieOnEngineFailure(Schema.encodeEffect(InterruptExitSchema)(exit))
-const encodeInterruptExitJsonString = (exit: Exit.Exit<InterruptSignalPayload, never>) =>
+const encodeInterruptExitJsonString = (exit: Exit.Exit<InterruptSignalPayload>) =>
 	encodeInterruptExit(exit).pipe(
-		Effect.flatMap((stored) =>
-			dieOnEngineFailure(Schema.encodeEffect(UnknownJsonStringSchema)(stored)),
-		),
+		Effect.flatMap((stored) => dieOnEngineFailure(Schema.encodeEffect(UnknownJsonStringSchema)(stored))),
 	)
 const decodeInterruptExit = Schema.decodeUnknownEffect(InterruptExitSchema)
 
@@ -206,12 +199,7 @@ export const nodeIdFromClockName = (clockName: string): string | null => {
 	return null
 }
 
-const upsertStepProjection = (
-	db: MapleDb,
-	orgId: OrgId,
-	runId: AlertFlowRunId,
-	step: StepProjectionWrite,
-) =>
+const upsertStepProjection = (db: MapleDb, orgId: OrgId, runId: AlertFlowRunId, step: StepProjectionWrite) =>
 	db.run(
 		PG.insertInto(AlertFlowRunSteps)
 			.values({
@@ -241,15 +229,21 @@ class WorkflowLeaseLostError {
 	readonly _tag = "WorkflowLeaseLostError"
 }
 
+type TransactionalRollbackOutcome =
+	| { readonly _tag: "Suspended"; readonly result: Workflow.Result<unknown, unknown> }
+	| { readonly _tag: "TransientFailure"; readonly cause: Cause.Cause<unknown> }
+
+class WorkflowTxRollbackError {
+	readonly _tag = "WorkflowTxRollbackError"
+	constructor(readonly outcome: TransactionalRollbackOutcome) {}
+}
+
 type PureCodecSchema = Schema.Top & {
 	readonly EncodingServices: never
 	readonly DecodingServices: never
 }
 
-const encodeDeferredExitJsonString = <
-	Success extends PureCodecSchema,
-	Error extends PureCodecSchema,
->(
+const encodeDeferredExitJsonString = <Success extends PureCodecSchema, Error extends PureCodecSchema>(
 	deferred: DurableDeferred.DurableDeferred<Success, Error>,
 	exit: Exit.Exit<Success["Type"], Error["Type"]>,
 ): Effect.Effect<string> => {
@@ -257,9 +251,7 @@ const encodeDeferredExitJsonString = <
 		Schema.Exit(deferred.successSchema, deferred.errorSchema, Schema.Defect()),
 	)
 	return dieOnEngineFailure(Schema.encodeEffect(exitSchema)(exit)).pipe(
-		Effect.flatMap((stored) =>
-			dieOnEngineFailure(Schema.encodeEffect(UnknownJsonStringSchema)(stored)),
-		),
+		Effect.flatMap((stored) => dieOnEngineFailure(Schema.encodeEffect(UnknownJsonStringSchema)(stored))),
 	)
 }
 
@@ -267,10 +259,7 @@ const encodeDeferredExitJsonString = <
  * Persists a deferred completion (first completion wins) and wakes the run so the next tick
  * processes it promptly. Safe to call from any producer (rule tick, API, investigation submit).
  */
-export const completeFlowDeferred = <
-	Success extends PureCodecSchema,
-	Error extends PureCodecSchema,
->(
+export const completeFlowDeferred = <Success extends PureCodecSchema, Error extends PureCodecSchema>(
 	db: MapleDb,
 	options: {
 		readonly orgId: OrgId
@@ -305,10 +294,7 @@ export const completeFlowDeferred = <
  * Completes a deferred in bulk for every active run in `runIds` using two set-based SQL
  * statements (no per-run round trips).
  */
-export const completeDeferredForActiveRuns = <
-	Success extends PureCodecSchema,
-	Error extends PureCodecSchema,
->(
+export const completeDeferredForActiveRuns = <Success extends PureCodecSchema, Error extends PureCodecSchema>(
 	db: MapleDb,
 	options: {
 		readonly orgId: OrgId
@@ -695,19 +681,20 @@ export const runClaimedWorkflow = <
 					return true
 				})
 
-			const capturedContext = yield* Effect.context<
-				Exclude<
-					R,
-					| WorkflowEngine.WorkflowEngine
-					| WorkflowEngine.WorkflowInstance
-					| Workflow.Execution<Name>
-					| CurrentWorkflowMeta
-					| CurrentWorkflowTx
-					| WorkflowActivityProjection
-					| WorkflowActivityCommitter
-					| Scope.Scope
-				>
-			>()
+			const capturedContext =
+				yield* Effect.context<
+					Exclude<
+						R,
+						| WorkflowEngine.WorkflowEngine
+						| WorkflowEngine.WorkflowInstance
+						| Workflow.Execution<Name>
+						| CurrentWorkflowMeta
+						| CurrentWorkflowTx
+						| WorkflowActivityProjection
+						| WorkflowActivityCommitter
+						| Scope.Scope
+					>
+				>()
 			const instance = WorkflowEngine.WorkflowInstance.initial(input.workflow, runId)
 
 			const abandonRun = (): Effect.Effect<never> =>
@@ -726,6 +713,46 @@ export const runClaimedWorkflow = <
 				return Effect.failCause(Cause.fromReasons(nonFail))
 			}
 
+			const persistAndCacheInterrupt = (bumpAttempt: boolean) =>
+				Effect.gen(function* () {
+					const storedRow = yield* dieOnEngineFailure(
+						dbExecute((db) =>
+							Effect.gen(function* () {
+								yield* interruptFlowRun(db, {
+									orgId,
+									runId,
+									reason: "interrupted",
+									resolveIncident: true,
+									nowMs: decideAt,
+									bumpAttempt,
+								})
+								const rows = yield* db.run(
+									PG.from(AlertFlowDeferreds)
+										.select("exitJson", "deliverAt", "nodeId", "createdAt", "completedAt")
+										.where(($) => [$.runId.eq(runId), $.name.eq(INTERRUPT_SIGNAL_NAME)])
+										.limit(1),
+								)
+								return rows[0] ?? null
+							}),
+						),
+					)
+					const existingSignal = deferredCache.get(INTERRUPT_SIGNAL_NAME)
+					if (
+						(existingSignal === undefined || existingSignal.exit === null) &&
+						storedRow !== null &&
+						storedRow.completedAt !== null &&
+						storedRow.exitJson !== null
+					) {
+						const decoded = yield* decodeStoredExit(storedRow.exitJson)
+						deferredCache.set(INTERRUPT_SIGNAL_NAME, {
+							exit: decoded,
+							deliverAt: storedRow.deliverAt,
+							nodeId: storedRow.nodeId,
+							createdAt: storedRow.createdAt,
+						})
+					}
+				})
+
 			const encodedEngine: WorkflowEngine.Encoded = {
 				register: () => Effect.void,
 				execute: () =>
@@ -736,31 +763,8 @@ export const runClaimedWorkflow = <
 						}),
 					),
 				poll: () => Effect.succeedNone,
-				interrupt: () =>
-					dieOnEngineFailure(
-						dbExecute((db) =>
-							interruptFlowRun(db, {
-								orgId,
-								runId,
-								reason: "interrupted",
-								resolveIncident: true,
-								nowMs: decideAt,
-							}),
-						),
-					),
-				interruptUnsafe: () =>
-					dieOnEngineFailure(
-						dbExecute((db) =>
-							interruptFlowRun(db, {
-								orgId,
-								runId,
-								reason: "interrupted",
-								resolveIncident: true,
-								nowMs: decideAt,
-								bumpAttempt: true,
-							}),
-						),
-					),
+				interrupt: () => persistAndCacheInterrupt(false),
+				interruptUnsafe: () => persistAndCacheInterrupt(true),
 				resume: () => Effect.void,
 
 				activityExecute: (activity, activityAttempt) =>
@@ -840,7 +844,9 @@ export const runClaimedWorkflow = <
 								}),
 						})
 
-						const runActivityBody = (tx?: MapleDb): Effect.Effect<Workflow.Result<unknown, unknown>> => {
+						const runActivityBody = (
+							tx?: MapleDb,
+						): Effect.Effect<Workflow.Result<unknown, unknown>> => {
 							// oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- WorkflowEngine.Encoded receives type-erased Activity.Any whose executeEncoded carries any error/requirements
 							const provided = Workflow.intoResult(activity.executeEncoded).pipe(
 								Effect.provideContext(capturedContext),
@@ -851,9 +857,10 @@ export const runClaimedWorkflow = <
 								Effect.provideService(CurrentWorkflowMeta, meta),
 								Effect.provideService(WorkflowActivityProjection, projectionService),
 								Effect.provideService(WorkflowActivityCommitter, committerService),
-								tx === undefined ? (eff) => eff : Effect.provideService(CurrentWorkflowTx, tx),
+								tx === undefined
+									? (eff) => eff
+									: Effect.provideService(CurrentWorkflowTx, tx),
 							)
-							// oxlint-disable-next-line effecttsgo/unsafe-effect-type-assertion -- all workflow and engine services are provided above
 							return provided as Effect.Effect<Workflow.Result<unknown, unknown>>
 						}
 
@@ -861,47 +868,67 @@ export const runClaimedWorkflow = <
 							const nowMs = yield* input.now
 							const txResult = yield* dieOnEngineFailure(
 								dbExecute((db) =>
-									db.transaction(
-										Effect.gen(function* () {
-											yield* lockRunRow(db)
-											const existing = yield* db.run(
-												PG.from(AlertFlowActivities)
-													.select("exitJson")
-													.where(($) => [
-														$.runId.eq(runId),
-														$.name.eq(activity.name),
-														$.attempt.eq(activityAttempt),
-													])
-													.limit(1),
-											)
-											const prior = existing[0]
-											if (prior !== undefined) {
-												const exit = yield* decodeStoredExit(prior.exitJson)
-												return {
-													_tag: "Committed" as const,
-													result: new Workflow.Complete({ exit }),
+									db
+										.transaction(
+											Effect.gen(function* () {
+												yield* lockRunRow(db)
+												const existing = yield* db.run(
+													PG.from(AlertFlowActivities)
+														.select("exitJson")
+														.where(($) => [
+															$.runId.eq(runId),
+															$.name.eq(activity.name),
+															$.attempt.eq(activityAttempt),
+														])
+														.limit(1),
+												)
+												const prior = existing[0]
+												if (prior !== undefined) {
+													const exit = yield* decodeStoredExit(prior.exitJson)
+													return {
+														_tag: "Committed" as const,
+														result: new Workflow.Complete({ exit }),
+													}
 												}
-											}
-											const result = yield* runActivityBody(db)
-											if (result._tag === "Suspended") {
-												return { _tag: "Suspended" as const, result }
-											}
-											// Do not permanently memoize defects or interrupts: let the tick retry cleanly.
-											if (
-												Exit.isFailure(result.exit) &&
-												(Cause.hasDies(result.exit.cause) || Cause.hasInterrupts(result.exit.cause))
-											) {
-												return { _tag: "TransientFailure" as const, cause: result.exit.cause }
-											}
-											yield* commitProjectionsAndJournal(db, result.exit, nowMs)
-											return { _tag: "Committed" as const, result }
-										}).pipe(
+												const result = yield* runActivityBody(db)
+												// Fail inside `db.transaction` on Suspended, defect, or interrupt so Postgres
+												// rolls back any partial `CurrentWorkflowTx` domain writes without journaling.
+												if (result._tag === "Suspended") {
+													return yield* Effect.fail(
+														new WorkflowTxRollbackError({
+															_tag: "Suspended",
+															result,
+														}),
+													)
+												}
+												if (
+													Exit.isFailure(result.exit) &&
+													(Cause.hasDies(result.exit.cause) ||
+														Cause.hasInterrupts(result.exit.cause))
+												) {
+													return yield* Effect.fail(
+														new WorkflowTxRollbackError({
+															_tag: "TransientFailure",
+															cause: result.exit.cause,
+														}),
+													)
+												}
+												yield* commitProjectionsAndJournal(db, result.exit, nowMs)
+												return { _tag: "Committed" as const, result }
+											}),
+										)
+										.pipe(
 											Effect.catchIf(
-												(e): e is WorkflowLeaseLostError => e instanceof WorkflowLeaseLostError,
+												(e): e is WorkflowLeaseLostError =>
+													e instanceof WorkflowLeaseLostError,
 												() => Effect.succeed({ _tag: "LeaseLost" as const }),
 											),
+											Effect.catchIf(
+												(e): e is WorkflowTxRollbackError =>
+													e instanceof WorkflowTxRollbackError,
+												(e) => Effect.succeed(e.outcome),
+											),
 										),
-									),
 								),
 							)
 
@@ -953,7 +980,8 @@ export const runClaimedWorkflow = <
 										return { _tag: "Committed" as const, exit: result.exit }
 									}).pipe(
 										Effect.catchIf(
-											(e): e is WorkflowLeaseLostError => e instanceof WorkflowLeaseLostError,
+											(e): e is WorkflowLeaseLostError =>
+												e instanceof WorkflowLeaseLostError,
 											() => Effect.succeed({ _tag: "LeaseLost" as const }),
 										),
 									),
@@ -972,7 +1000,9 @@ export const runClaimedWorkflow = <
 					if (entry.exit !== null) return Option.some(entry.exit)
 					if (entry.deliverAt !== null) {
 						if (entry.deliverAt <= decideAt) {
-							const ok = yield* dieOnEngineFailure(persistDeferredClockCompletion(deferred.name, entry))
+							const ok = yield* dieOnEngineFailure(
+								persistDeferredClockCompletion(deferred.name, entry),
+							)
 							if (!ok) return yield* abandonRun()
 							return Option.some(Exit.succeed(null) as Exit.Exit<unknown, unknown>)
 						}
@@ -987,7 +1017,7 @@ export const runClaimedWorkflow = <
 					const nowMs = yield* input.now
 					const storedJson = yield* encodeStoredExitJsonString(exit)
 					const nowTs = msToSqlTimestamp(nowMs)
-					const ok = yield* dieOnEngineFailure(
+					const persisted = yield* dieOnEngineFailure(
 						dbExecute((db) =>
 							db.transaction(
 								Effect.gen(function* () {
@@ -1000,22 +1030,39 @@ export const runClaimedWorkflow = <
 											set exit_json = case when alert_flow_deferreds.completed_at is null then excluded.exit_json else alert_flow_deferreds.exit_json end,
 												completed_at = coalesce(alert_flow_deferreds.completed_at, excluded.completed_at)`,
 									)
-									return true
+									const rows = yield* db.run(
+										PG.from(AlertFlowDeferreds)
+											.select(
+												"exitJson",
+												"deliverAt",
+												"nodeId",
+												"createdAt",
+												"completedAt",
+											)
+											.where(($) => [$.runId.eq(runId), $.name.eq(deferredName)])
+											.limit(1),
+									)
+									return rows[0] ?? null
 								}).pipe(
 									Effect.catchIf(
-										(e): e is WorkflowLeaseLostError => e instanceof WorkflowLeaseLostError,
-										() => Effect.succeed(false),
+										(e): e is WorkflowLeaseLostError =>
+											e instanceof WorkflowLeaseLostError,
+										() => Effect.succeed("lease_lost" as const),
 									),
 								),
 							),
 						),
 					)
-					if (!ok) return yield* abandonRun()
+					if (persisted === "lease_lost") return yield* abandonRun()
+					const winnerExit =
+						persisted !== null && persisted.completedAt !== null && persisted.exitJson !== null
+							? yield* decodeStoredExit(persisted.exitJson)
+							: exit
 					deferredCache.set(deferredName, {
-						exit,
-						deliverAt: existing?.deliverAt ?? null,
-						nodeId: existing?.nodeId ?? nodeIdFromClockName(deferredName),
-						createdAt: existing?.createdAt ?? nowMs,
+						exit: winnerExit,
+						deliverAt: persisted?.deliverAt ?? existing?.deliverAt ?? null,
+						nodeId: persisted?.nodeId ?? existing?.nodeId ?? nodeIdFromClockName(deferredName),
+						createdAt: persisted?.createdAt ?? existing?.createdAt ?? nowMs,
 					})
 				}),
 
@@ -1023,7 +1070,11 @@ export const runClaimedWorkflow = <
 					const name = clock.deferred.name
 					const existing = deferredCache.get(name)
 					if (existing !== undefined) {
-						if (existing.exit === null && existing.deliverAt !== null && existing.deliverAt > decideAt) {
+						if (
+							existing.exit === null &&
+							existing.deliverAt !== null &&
+							existing.deliverAt > decideAt
+						) {
 							notePendingWake(existing.deliverAt)
 						}
 						return
@@ -1042,14 +1093,21 @@ export const runClaimedWorkflow = <
 									)
 									const rows = yield* db.run(
 										PG.from(AlertFlowDeferreds)
-											.select("exitJson", "deliverAt", "nodeId", "createdAt", "completedAt")
+											.select(
+												"exitJson",
+												"deliverAt",
+												"nodeId",
+												"createdAt",
+												"completedAt",
+											)
 											.where(($) => [$.runId.eq(runId), $.name.eq(name)])
 											.limit(1),
 									)
 									return rows[0] ?? null
 								}).pipe(
 									Effect.catchIf(
-										(e): e is WorkflowLeaseLostError => e instanceof WorkflowLeaseLostError,
+										(e): e is WorkflowLeaseLostError =>
+											e instanceof WorkflowLeaseLostError,
 										() => Effect.succeed("lease_lost" as const),
 									),
 								),
@@ -1117,6 +1175,7 @@ export const runClaimedWorkflow = <
 												$.id.eq(runId),
 												$.attempt.eq(attempt),
 												$.status.in_("running", "incident_open"),
+												$.claimedAt.gte(nowMs - PG_WORKFLOW_LEASE_MS),
 											])
 											.returning("id"),
 									),
@@ -1281,7 +1340,9 @@ export const runClaimedWorkflow = <
 				if (signal?.exit !== null && signal?.exit !== undefined) {
 					const storedSignal = yield* encodeStoredExit(signal.exit)
 					const decodedSignal = yield* decodeInterruptExit(storedSignal).pipe(
-						Effect.orElseSucceed(() => Exit.succeed({ reason: "cancelled", resolveIncident: true })),
+						Effect.orElseSucceed(() =>
+							Exit.succeed({ reason: "cancelled", resolveIncident: true }),
+						),
 					)
 					if (Exit.isSuccess(decodedSignal)) reason = decodedSignal.value.reason
 				}

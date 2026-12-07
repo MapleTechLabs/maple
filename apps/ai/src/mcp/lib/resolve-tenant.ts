@@ -170,6 +170,7 @@ const resolveSessionTenant = Effect.fn("McpTenant.resolveSessionTenant")(functio
 		userId: tenant.userId,
 		roles: [...tenant.roles],
 		permissions: tenant.permissions,
+		...(tenant.namespaces !== undefined ? { namespaces: tenant.namespaces } : undefined),
 		authMode: tenant.authMode,
 		rateLimitCredentialId: `user:${tenant.userId}`,
 	} satisfies McpAuthenticatedTenant
@@ -278,6 +279,7 @@ export const resolveMcpTenantContext = Effect.fn("McpTenant.resolveMcpTenantCont
 				userId: validUserId,
 				roles: resolved.roles ?? apiKeyDefaultRoles,
 				permissions: resolved.permissions,
+				...(resolved.namespaces !== undefined ? { namespaces: resolved.namespaces } : undefined),
 				authMode: "self_hosted",
 				rateLimitCredentialId: `key:${resolved.keyId}`,
 				...(isMcpOAuthToken ? undefined : { apiKeyId: resolved.keyId }),
@@ -299,6 +301,7 @@ export const resolveMcpTenantContext = Effect.fn("McpTenant.resolveMcpTenantCont
 			userId: tenant.userId,
 			roles: [...tenant.roles],
 			permissions: tenant.permissions,
+			...(tenant.namespaces !== undefined ? { namespaces: tenant.namespaces } : undefined),
 			authMode: tenant.authMode,
 			rateLimitCredentialId: `user:${tenant.userId}`,
 		}

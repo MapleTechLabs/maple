@@ -759,12 +759,84 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 			) {
 				yield* requireManage(permissions)
 				const nowMs = yield* runtime.now
-				return yield* dbExecute((db) => {
-					// The attempt bump fences out a tick that holds the run: its act and its write both stop.
-					// A tick that claimed it between the read and the write moved `attempt`, so read again.
-					const cancelOnce = Effect.gen(function* () {
+				const hasAlerts = Option.isSome(alertsOption)
+				// Step 1: fence out any in-flight tick (`attempt + 1`) and persist the durable interrupt
+				// signal. When AlertsService is present, keep the run in its active status until incident
+				// cleanup completes so `AlertFlowRunner.selectDue` durably recovers cleanup on crash.
+				const fenced = yield* dbExecute((db) => {
+					const fenceOnce = Effect.gen(function* () {
 						const before = yield* findRun(db, orgId, runId)
-						if (before.status !== "running" && before.status !== "incident_open") return true
+						if (before.status !== "running" && before.status !== "incident_open") {
+							return { done: true as const, alreadyTerminal: true as const }
+						}
+						return yield* db.transaction(
+							Effect.gen(function* () {
+								const rows = yield* db.run(
+									PG.update(AlertFlowRuns)
+										.set(
+											hasAlerts
+												? {
+														nextWakeAt: nowMs,
+														claimedAt: null,
+														attempt: before.attempt + 1,
+														updatedAt: nowMs,
+													}
+												: {
+														status: "cancelled" as const,
+														endedAt: nowMs,
+														nextWakeAt: null,
+														claimedAt: null,
+														attempt: before.attempt + 1,
+														updatedAt: nowMs,
+													},
+										)
+										.where(($) => [
+											$.orgId.eq(orgId),
+											$.id.eq(runId),
+											$.attempt.eq(before.attempt),
+											$.status.in_("running", "incident_open"),
+										])
+										.returning("id"),
+								)
+								if (rows.length === 0) {
+									return { done: false as const, alreadyTerminal: false as const }
+								}
+								yield* interruptFlowRun(db, {
+									orgId,
+									runId,
+									reason: "the alert flow run was cancelled",
+									resolveIncident: true,
+									nowMs,
+								})
+								return { done: true as const, alreadyTerminal: false as const }
+							}),
+						)
+					})
+					return fenceOnce.pipe(
+						Effect.repeat({ until: (res) => res.done, times: CANCEL_TRIES - 1 }),
+					)
+				})
+				if (!fenced.done) {
+					return yield* new AlertPersistenceError({
+						message: "The run is being advanced right now; try cancelling it again.",
+					})
+				}
+
+				// Step 2: resolve the run's incident + status pages while the run is still durably
+				// selectable on crash (also runs for already-cancelled retries to finish status pages).
+				if (Option.isSome(alertsOption)) {
+					yield* alertsOption.value.flowResolveRun(
+						orgId,
+						runId,
+						"Resolved: the alert flow run was cancelled",
+					)
+				}
+
+				// Step 3: mark the run terminally cancelled now that incident cleanup has succeeded.
+				return yield* dbExecute((db) => {
+					const finalizeOnce = Effect.gen(function* () {
+						const current = yield* findRun(db, orgId, runId)
+						if (current.status !== "running" && current.status !== "incident_open") return true
 						const rows = yield* db.run(
 							PG.update(AlertFlowRuns)
 								.set({
@@ -772,56 +844,37 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 									endedAt: nowMs,
 									nextWakeAt: null,
 									claimedAt: null,
-									attempt: before.attempt + 1,
+									// Only bump attempt a second time if a tick claimed the run during step 2.
+									attempt:
+										current.claimedAt === null ? current.attempt : current.attempt + 1,
 									updatedAt: nowMs,
 								})
 								.where(($) => [
 									$.orgId.eq(orgId),
 									$.id.eq(runId),
-									$.attempt.eq(before.attempt),
+									$.attempt.eq(current.attempt),
 									$.status.in_("running", "incident_open"),
 								])
-								.returning(),
+								.returning("id"),
 						)
-						if (rows.length > 0) {
-							yield* interruptFlowRun(db, {
-								orgId,
-								runId,
-								reason: "the alert flow run was cancelled",
-								resolveIncident: true,
-								nowMs,
-							})
-							return true
-						}
-						return false
+						return rows.length > 0
 					})
 					return Effect.gen(function* () {
-						yield* cancelOnce.pipe(
-							Effect.repeat({ until: (done) => done, times: CANCEL_TRIES - 1 }),
-						)
+						if (hasAlerts && !fenced.alreadyTerminal) {
+							yield* finalizeOnce.pipe(
+								Effect.repeat({ until: (done) => done, times: CANCEL_TRIES - 1 }),
+							)
+						}
 						const run = yield* findRun(db, orgId, runId)
-						// Every try lost to a tick: say so rather than answer with a run still going.
-						if (run.status === "running" || run.status === "incident_open")
+						if (run.status === "running" || run.status === "incident_open") {
 							return yield* new AlertPersistenceError({
 								message: "The run is being advanced right now; try cancelling it again.",
 							})
+						}
 						const steps = yield* stepsOf(db, orgId, [runId])
-						return { run, steps }
+						return toRunDocument(run, steps)
 					})
-				}).pipe(
-					Effect.tap(() =>
-						Option.match(alertsOption, {
-							onNone: () => Effect.void,
-							onSome: (alerts) =>
-								alerts.flowResolveRun(
-									orgId,
-									runId,
-									"Resolved: the alert flow run was cancelled",
-								),
-						}),
-					),
-					Effect.map(({ run, steps }) => toRunDocument(run, steps)),
-				)
+				})
 			})
 
 			return {

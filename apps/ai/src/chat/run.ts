@@ -29,7 +29,7 @@ import {
 import { Prompt, Toolkit } from "effect/ai"
 import type { McpToolExecutorApi } from "../mcp/dispatcher"
 import { ApprovalRequired, type ToolUiPayload } from "../mcp/tools/llm-tools"
-import { mapleToolPhrase } from "../mcp/tools/registry"
+import { mcpToolPhrase } from "../mcp/tools/tool-lookup"
 import { agentSessionSpanAttributes, type ResolvedModel } from "../platform/Llm"
 import { withRunSessionAttributes } from "../platform/genai-spans"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
@@ -307,7 +307,7 @@ const runChatTurnFrom = (input: ChatRunInput, startedAt: number) => {
 	const context = {
 		messageId: input.messageId,
 		isProposed,
-		labelOf: mapleToolPhrase,
+		labelOf: mcpToolPhrase,
 		uiOf: (toolCallId: string) => {
 			const ui = uiByCall.get(toolCallId)
 			uiByCall.delete(toolCallId)

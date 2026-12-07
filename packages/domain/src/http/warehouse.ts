@@ -2,12 +2,11 @@ import { Schema } from "effect"
 import { warehouseQueries } from "../warehouse-queries"
 import { WireValue } from "../wire"
 
-export { UnauthorizedError } from "./current-tenant"
-
 // The warehouse error classes live in the pure `./warehouse-errors` module (no
 // HttpApi dependency) so non-HTTP consumers can import them. Re-export them here
-// so `@maple/domain/http`'s barrel keeps surfacing every class and there is a
-// single definition site (keeps `instanceof` identity-safe across import paths).
+// so `@maple/domain/http` and `@maple/domain/http/warehouse` both surface every
+// class from a single definition site (keeps `instanceof` identity-safe across
+// import paths) while keeping this module free of `effect/http-api`.
 export * from "./warehouse-errors"
 
 const WarehouseQueryNameSchema = Schema.Literals(warehouseQueries)

@@ -1,4 +1,4 @@
-import { CH } from "@maple/query-engine"
+import * as CH from "@maple/query-engine/ch"
 import { parseClickHouseDateTime, type TimeBounds } from "../../../lib/time"
 import { DateTime, Effect, Option, Schema, Array as Arr } from "effect"
 import { localParams, queryRows, queryRowsIfTableExists } from "../../../data/local-query"

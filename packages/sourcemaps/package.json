@@ -7,7 +7,6 @@
 	"sideEffects": false,
 	"exports": {
 		".": "./src/index.ts",
-		"./limits": "./src/limits.ts",
 		"./vite": "./src/vite.ts"
 	},
 	"scripts": {

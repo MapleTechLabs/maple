@@ -13,5 +13,4 @@ export class TemplateMinerConfig {
 	maskSuffix: string = ">"
 	maskingInstructions: MaskingInstructionConfig[] = []
 	parametrizeNumericTokens: boolean = true
-	parameterExtractionCacheCapacity: number = 3000
 }

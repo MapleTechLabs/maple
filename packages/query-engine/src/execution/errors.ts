@@ -13,7 +13,7 @@ import {
 	type WarehouseReadError,
 	type WarehouseSettingsRouteError,
 	type WarehouseTokenRouteError,
-} from "@maple/domain/http"
+} from "@maple/domain/http/warehouse-errors"
 import type { WarehouseDriverError, WarehouseDriverFailureReason } from "./driver-error"
 import { detectQuotaSetting } from "../profiles"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
@@ -76,9 +76,19 @@ const redactInvalidTokens = (message: string): string => {
 
 const redactWarehouseCredentials = (message: string): string =>
 	Str.replace(
-		/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g,
-		"[redacted]",
-	)(redactInvalidTokens(message))
+		/\b(cf-access-client-secret|cf-access-client-id|x-clickhouse-key|authorization)(\s*[:=]\s*)[^\s,;"']+/gi,
+		"$1$2[redacted]",
+	)(
+		Str.replace(
+			/\b(Basic|Bearer)\s+[A-Za-z0-9+/._~-]{8,}=*/gi,
+			"$1 [redacted]",
+		)(
+			Str.replace(
+				/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g,
+				"[redacted]",
+			)(redactInvalidTokens(message)),
+		),
+	)
 
 // Only real HTML tags: warehouse errors echo the caller's SQL, and a generic
 // `<[^>]+>` ate everything between a `<=` and a later `>=` in it.

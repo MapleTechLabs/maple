@@ -1,5 +1,12 @@
 import { assert, describe, it } from "@effect/vitest"
-import { AlertFlowGraph, AlertFlowId, AlertFlowRunId, AlertRuleId, InvestigationId, OrgId } from "@maple/domain/http"
+import {
+	AlertFlowGraph,
+	AlertFlowId,
+	AlertFlowRunId,
+	AlertRuleId,
+	InvestigationId,
+	OrgId,
+} from "@maple/domain/http"
 import { Duration, Effect, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { WorkflowEngine } from "effect/workflow"
@@ -101,61 +108,64 @@ const runOnMemory = (ports: AlertFlowPortsApi) =>
 	)
 
 describe("AlertFlowWorkflow (WorkflowEngine.layerMemory + TestClock)", () => {
-	it.effect("performs true AND-join across parallel gather branches before evaluating downstream branch", () => {
-		const graph = decodeGraph({
-			nodes: [
-				{ id: "sig_a", kind: "signal", rule_id: ruleA },
-				{ id: "gather_a", kind: "gather", items: [{ type: "top_failing_routes", limit: 5 }] },
-				{ id: "gather_b", kind: "gather", items: [{ type: "recent_deploys", limit: 3 }] },
-				{
-					id: "decide",
-					kind: "branch",
-					paths: [
-						{
-							id: "both_found",
-							when: [
-								{ field: "gather.gather_a.count", op: "gte", value: 2 },
-								{ field: "gather.gather_b.count", op: "gte", value: 1 },
-							],
-						},
-					],
+	it.effect(
+		"performs true AND-join across parallel gather branches before evaluating downstream branch",
+		() => {
+			const graph = decodeGraph({
+				nodes: [
+					{ id: "sig_a", kind: "signal", rule_id: ruleA },
+					{ id: "gather_a", kind: "gather", items: [{ type: "top_failing_routes", limit: 5 }] },
+					{ id: "gather_b", kind: "gather", items: [{ type: "recent_deploys", limit: 3 }] },
+					{
+						id: "decide",
+						kind: "branch",
+						paths: [
+							{
+								id: "both_found",
+								when: [
+									{ field: "gather.gather_a.count", op: "gte", value: 2 },
+									{ field: "gather.gather_b.count", op: "gte", value: 1 },
+								],
+							},
+						],
+					},
+					{ id: "page_both", kind: "notify", destination_ids: [dest1], severity: "critical" },
+					{ id: "page_other", kind: "notify", destination_ids: [dest1], severity: "warning" },
+				],
+				edges: [
+					{ from: "sig_a", to: "gather_a" },
+					{ from: "sig_a", to: "gather_b" },
+					{ from: "gather_a", to: "decide" },
+					{ from: "gather_b", to: "decide" },
+					{ from: "decide.both_found", to: "page_both" },
+					{ from: "decide.otherwise", to: "page_other" },
+				],
+			})
+
+			const actedNodes: Array<string> = []
+			const ports = makeStubPorts(graph, {
+				gatherItem: (_org, item) =>
+					item.type === "top_failing_routes"
+						? Effect.succeed({ type: item.type, lines: ["POST /pay", "GET /cart"] })
+						: Effect.succeed({ type: item.type, lines: ["api deadbeef"] }),
+				act: (_p, _f, node) => {
+					actedNodes.push(node.id)
+					return Effect.succeed({
+						outcome: "would_send",
+						detail: "shadow",
+						incidentId: null,
+						output: null,
+					})
 				},
-				{ id: "page_both", kind: "notify", destination_ids: [dest1], severity: "critical" },
-				{ id: "page_other", kind: "notify", destination_ids: [dest1], severity: "warning" },
-			],
-			edges: [
-				{ from: "sig_a", to: "gather_a" },
-				{ from: "sig_a", to: "gather_b" },
-				{ from: "gather_a", to: "decide" },
-				{ from: "gather_b", to: "decide" },
-				{ from: "decide.both_found", to: "page_both" },
-				{ from: "decide.otherwise", to: "page_other" },
-			],
-		})
+			})
 
-		const actedNodes: Array<string> = []
-		const ports = makeStubPorts(graph, {
-			gatherItem: (_org, item) =>
-				item.type === "top_failing_routes"
-					? Effect.succeed({ type: item.type, lines: ["POST /pay", "GET /cart"] })
-					: Effect.succeed({ type: item.type, lines: ["api deadbeef"] }),
-			act: (_p, _f, node) => {
-				actedNodes.push(node.id)
-				return Effect.succeed({
-					outcome: "would_send",
-					detail: "shadow",
-					incidentId: null,
-					output: null,
-				})
-			},
-		})
-
-		return Effect.gen(function* () {
-			const result = yield* AlertFlowWorkflow.execute(makePayload({ mode: "shadow" }))
-			assert.isTrue(result.acted)
-			assert.deepStrictEqual(actedNodes, ["page_both"])
-		}).pipe(Effect.provide(runOnMemory(ports)))
-	})
+			return Effect.gen(function* () {
+				const result = yield* AlertFlowWorkflow.execute(makePayload({ mode: "shadow" }))
+				assert.isTrue(result.acted)
+				assert.deepStrictEqual(actedNodes, ["page_both"])
+			}).pipe(Effect.provide(runOnMemory(ports)))
+		},
+	)
 
 	it.effect("handles conditional branch merges without deadlocking on the untaken branch", () => {
 		const graph = decodeGraph({
@@ -203,71 +213,86 @@ describe("AlertFlowWorkflow (WorkflowEngine.layerMemory + TestClock)", () => {
 		}).pipe(Effect.provide(runOnMemory(ports)))
 	})
 
-	it.effect("supports multiple investigate nodes independently and exits immediately when kickoff is unavailable", () => {
-		const graph = decodeGraph({
-			nodes: [
-				{ id: "sig_a", kind: "signal", rule_id: ruleA },
-				{ id: "inv_1", kind: "investigate", timeout_minutes: 10 },
-				{ id: "inv_2", kind: "investigate", timeout_minutes: 10 },
-				{ id: "notify_ok", kind: "notify", destination_ids: [dest1], severity: "critical" },
-				{ id: "notify_timeout", kind: "notify", destination_ids: [dest1], severity: "warning" },
-			],
-			edges: [
-				{ from: "sig_a", to: "inv_1" },
-				{ from: "inv_1.diagnosis", to: "inv_2" },
-				{ from: "inv_2.diagnosis", to: "notify_ok" },
-				{ from: "inv_2.timeout", to: "notify_timeout" },
-			],
-		})
+	it.effect(
+		"supports multiple investigate nodes independently and exits immediately when kickoff is unavailable",
+		() => {
+			const graph = decodeGraph({
+				nodes: [
+					{ id: "sig_a", kind: "signal", rule_id: ruleA },
+					{ id: "inv_1", kind: "investigate", timeout_minutes: 10 },
+					{ id: "inv_2", kind: "investigate", timeout_minutes: 10 },
+					{ id: "notify_ok", kind: "notify", destination_ids: [dest1], severity: "critical" },
+					{ id: "notify_timeout", kind: "notify", destination_ids: [dest1], severity: "warning" },
+				],
+				edges: [
+					{ from: "sig_a", to: "inv_1" },
+					{ from: "inv_1.diagnosis", to: "inv_2" },
+					{ from: "inv_2.diagnosis", to: "notify_ok" },
+					{ from: "inv_2.timeout", to: "notify_timeout" },
+				],
+			})
 
-		const admittedIds: Array<string> = []
-		const actedNodes: Array<string> = []
-		const ports = makeStubPorts(graph, {
-			admitInvestigation: (_p, _f, _r, node, _ctx, nowMs) => {
-				const id = Schema.decodeSync(InvestigationId)(
-					node.id === "inv_1"
-						? "0199e000-0000-7000-8000-000000000101"
-						: "0199e000-0000-7000-8000-000000000102",
-				)
-				admittedIds.push(`${node.id}:${id}`)
-				return Effect.succeed({ investigationId: id, startedAtMs: nowMs })
-			},
-			kickoffInvestigation: (_p, _f, _r, node) =>
-				Effect.succeed(node.id === "inv_1" ? "started" : "unavailable"),
-			readDiagnosis: (_org, _invId, node) =>
-				node.id === "inv_1"
-					? Effect.succeed({
-							status: "done",
-							landedAtMs: 0,
-							diagnosis: {
-								status: "diagnosed",
-								confidence: "high",
-								severity: "high",
-								classification: null,
-								headline: "DB pool saturated",
-								suspectedCause: "leaked tx",
-							},
-						})
-					: Effect.succeed({ status: "pending" }),
-			act: (_p, _f, node) => {
-				actedNodes.push(node.id)
-				return Effect.succeed({
-					outcome: "would_send",
-					detail: "shadow",
-					incidentId: null,
-					output: null,
-				})
-			},
-		})
+			const inv1Id = Schema.decodeSync(InvestigationId)("0199e000-0000-7000-8000-000000000101")
+			const inv2Id = Schema.decodeSync(InvestigationId)("0199e000-0000-7000-8000-000000000102")
+			const admittedPairs: Array<readonly [string, string]> = []
+			const kickoffPairs: Array<readonly [string, string]> = []
+			const diagnosisPairs: Array<readonly [string, string]> = []
+			const actedNodes: Array<string> = []
+			const ports = makeStubPorts(graph, {
+				admitInvestigation: (_p, _f, _r, node, _ctx, nowMs) => {
+					const id = node.id === "inv_1" ? inv1Id : inv2Id
+					admittedPairs.push([node.id, id])
+					return Effect.succeed({ investigationId: id, startedAtMs: nowMs })
+				},
+				kickoffInvestigation: (_p, _f, _r, node, _ctx, investigationId) => {
+					kickoffPairs.push([node.id, investigationId])
+					return Effect.succeed(node.id === "inv_1" ? "started" : "unavailable")
+				},
+				readDiagnosis: (_org, investigationId, node) => {
+					diagnosisPairs.push([node.id, investigationId])
+					return investigationId === inv1Id
+						? Effect.succeed({
+								status: "done",
+								landedAtMs: 0,
+								diagnosis: {
+									status: "diagnosed",
+									confidence: "high",
+									severity: "high",
+									classification: null,
+									headline: "DB pool saturated",
+									suspectedCause: "leaked tx",
+								},
+							})
+						: Effect.succeed({ status: "pending" })
+				},
+				act: (_p, _f, node) => {
+					actedNodes.push(node.id)
+					return Effect.succeed({
+						outcome: "would_send",
+						detail: "shadow",
+						incidentId: null,
+						output: null,
+					})
+				},
+			})
 
-		return Effect.gen(function* () {
-			const result = yield* AlertFlowWorkflow.execute(makePayload({ mode: "shadow" }))
-			assert.isTrue(result.acted)
-			assert.strictEqual(admittedIds.length, 2)
-			// inv_2 returned "unavailable" so it took timeout immediately with zero clock advance!
-			assert.deepStrictEqual(actedNodes, ["notify_timeout"])
-		}).pipe(Effect.provide(runOnMemory(ports)))
-	})
+			return Effect.gen(function* () {
+				const result = yield* AlertFlowWorkflow.execute(makePayload({ mode: "shadow" }))
+				assert.isTrue(result.acted)
+				assert.deepStrictEqual(admittedPairs, [
+					["inv_1", inv1Id],
+					["inv_2", inv2Id],
+				])
+				assert.deepStrictEqual(kickoffPairs, [
+					["inv_1", inv1Id],
+					["inv_2", inv2Id],
+				])
+				assert.deepStrictEqual(diagnosisPairs, [["inv_1", inv1Id]])
+				// inv_2 returned "unavailable" so it took timeout immediately with zero clock advance!
+				assert.deepStrictEqual(actedNodes, ["notify_timeout"])
+			}).pipe(Effect.provide(runOnMemory(ports)))
+		},
+	)
 
 	it.effect("resolves open incident via durable finalizer when workflow is interrupted", () => {
 		const graph = decodeGraph({

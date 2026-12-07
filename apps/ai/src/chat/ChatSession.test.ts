@@ -311,6 +311,32 @@ describe("ChatSession turn mutex", () => {
 		assert.isTrue(session.running())
 	})
 
+	it("refuses a repeated kickoff with dedupeMessageId even after the first turn ends", () => {
+		const { session } = makeSession()
+		const first = session.beginTurn({
+			sessionId: "org_test:inv-1",
+			messageId: "alert-flow-kickoff:inv-1",
+			text: "investigate",
+			tenant: TENANT,
+			origin: { kind: "autonomous", startedBy: { kind: "producer", producer: "incident_triage" } },
+			dedupeMessageId: true,
+		})
+		assert.isDefined(first)
+		session.endTurn(first.turnMessageId, { reason: "stop" })
+		assert.isFalse(session.running())
+
+		const replay = session.beginTurn({
+			sessionId: "org_test:inv-1",
+			messageId: "alert-flow-kickoff:inv-1",
+			text: "investigate",
+			tenant: TENANT,
+			origin: { kind: "autonomous", startedBy: { kind: "producer", producer: "incident_triage" } },
+			dedupeMessageId: true,
+		})
+		assert.isUndefined(replay)
+		assert.isFalse(session.running())
+	})
+
 	it("gives the assistant turn an id distinct from the user message", () => {
 		const { session } = makeSession()
 		const claimed = session.beginTurn({

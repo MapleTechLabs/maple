@@ -7,10 +7,12 @@ import { Html } from "effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"
 import { AREA_CHART_TOKENS } from "@maple/views/kit/charts/AreaChart"
 import { Option, Schema } from "effect"
+import { AsyncResult } from "effect/reactivity"
 import { sloIdFromUrl, slosTabHref } from "../../../model/alerts/shared/slo-commands"
 import type { BreadcrumbEntry } from "../../../breadcrumb"
 import { nativePageProps } from "../../../context"
 import { AlertDestinationRows, RetrieveSlo } from "../../../queries/alerts"
+import { AlertDestinationsSnapshot, AlertIncidentsSnapshot } from "../../../queries/alerts-snapshot"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { AlertIncidentRows } from "../../../queries/overview"
 import { ReadSessionGrants } from "../../../queries/session-grants"
@@ -49,6 +51,8 @@ export const SloDef = Html.component({
 	props: SloProps,
 	model: Schema.Struct({
 		nowMs: Schema.NullOr(Schema.Number),
+		syncAttempt: Schema.Number,
+		isSnapshotRequested: Schema.Boolean,
 		isTogglingAlerting: Schema.Boolean,
 		isDeleteOpen: Schema.Boolean,
 		isDeleting: Schema.Boolean,
@@ -64,6 +68,24 @@ export const SloDef = Html.component({
 		incidents: {
 			query: AlertIncidentRows,
 			args: ({ props }) => ({ orgId: props.context.orgId, loadTimeoutMs: INCIDENTS_LOAD_TIMEOUT_MS }),
+			onChange: (result) =>
+				AsyncResult.isSuccess(result)
+					? Msg.ChangedLiveIncidents({ isUnavailable: result.value._tag === "Unavailable" })
+					: undefined,
+		},
+		incidentsSnapshot: {
+			query: AlertIncidentsSnapshot,
+			args: ({ props, model }) =>
+				model.isSnapshotRequested
+					? { orgId: props.context.orgId, attempt: model.syncAttempt }
+					: undefined,
+		},
+		destinationsSnapshot: {
+			query: AlertDestinationsSnapshot,
+			args: ({ props, model }) =>
+				model.isSnapshotRequested
+					? { orgId: props.context.orgId, attempt: model.syncAttempt }
+					: undefined,
 		},
 		// Self-hosted mode has no session and holds every permission.
 		grants: {
@@ -80,6 +102,8 @@ export type SloModel = Parameters<Parameters<typeof SloDef.view>[0]>[1]
 
 export const ENTRY_MODEL: SloModel = {
 	nowMs: null,
+	syncAttempt: 0,
+	isSnapshotRequested: false,
 	isTogglingAlerting: false,
 	isDeleteOpen: false,
 	isDeleting: false,
@@ -96,11 +120,24 @@ export const grantsOf = (props: SloProps, grants: Queries["grants"]): ReadonlyAr
 export const canManage = (props: SloProps, grants: Queries["grants"]) =>
 	Policy.can(grantsOf(props, grants), "slos:manage")
 
-/** The synced incidents, `null` until they arrive; `isUnavailable` once the stream gave up. */
-export const incidentsOf = (incidents: Queries["incidents"]) => {
-	const live = valueOf(incidents)
+/** The synced incidents (or HTTP fallback snapshot), `null` until delivered; `isUnavailable` when both fail. */
+export const incidentsOf = (model: SloModel, queries: Queries) => {
+	const live = valueOf(queries.incidents)
+	const liveRows = live !== null && live._tag === "Rows" ? live.rows : null
+	const snapshotRows = model.isSnapshotRequested ? valueOf(queries.incidentsSnapshot) : null
+	const rows = liveRows ?? snapshotRows
 	return {
-		rows: live !== null && live._tag === "Rows" ? live.rows : null,
-		isUnavailable: live !== null && live._tag === "Unavailable",
+		rows,
+		isDegraded: liveRows === null && snapshotRows !== null,
+		isUnavailable:
+			rows === null &&
+			live !== null &&
+			live._tag === "Unavailable" &&
+			model.isSnapshotRequested &&
+			AsyncResult.isFailure(queries.incidentsSnapshot),
 	}
 }
+
+export const destinationsOf = (model: SloModel, queries: Queries) =>
+	valueOf(queries.destinations) ??
+	(model.isSnapshotRequested ? valueOf(queries.destinationsSnapshot) : null)

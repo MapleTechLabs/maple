@@ -109,7 +109,7 @@ export const ShellFrame = <M, R = never>(h: Html.H<M>, inputs: FrameInputs<M, R>
 			SidebarInset(h).children(
 				h.a
 					.attrs({
-						class: "sr-only focus:not-sr-only focus:absolute focus:z-50 focus:p-4 focus:bg-background focus:text-foreground",
+						class: "sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:z-50 focus-visible:p-4 focus-visible:bg-background focus-visible:text-foreground",
 						href: "#main-content",
 					})
 					.children("Skip to main content"),

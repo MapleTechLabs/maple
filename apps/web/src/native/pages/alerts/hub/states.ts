@@ -70,6 +70,14 @@ export type HubAnswers = Readonly<{
 	destinations?: ReadonlyArray<AlertDestinationRow> | undefined
 	/** The rules or incidents sync stopped or stalled before its first rows. */
 	isSyncFailed?: boolean | undefined
+	/** The destinations sync stopped or stalled before its first rows (even if rules/incidents are live). */
+	isDestinationsSyncFailed?: boolean | undefined
+	/** Plain-HTTP `/v2` fallback answers when live sync is unavailable. */
+	rulesSnapshot?:
+		| Answer<Readonly<{ rules: ReadonlyArray<AlertRuleRow>; states: ReadonlyArray<AlertRuleStateRow> }>>
+		| undefined
+	incidentsSnapshot?: Answer<ReadonlyArray<AlertIncidentRow>> | undefined
+	destinationsSnapshot?: Answer<ReadonlyArray<AlertDestinationRow>> | undefined
 	grants?: ReadonlyArray<Policy.Permission> | undefined
 	audience?: "analyst" | undefined
 	deliveries?: Answer<ReadonlyArray<AlertDeliveryEventDocument>>

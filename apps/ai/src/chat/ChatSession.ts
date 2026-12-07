@@ -667,6 +667,8 @@ export class ChatSession {
 		readonly tenant: ChatTurnTenantEncoded
 		/** Who is driving the turn, stated by whoever raised it. */
 		readonly origin: ChatTurnOrigin
+		/** When true, refuse starting a turn if `messageId` was already accepted in this session. */
+		readonly dedupeMessageId?: boolean
 	}): { cursor: number; messageId: string; turnMessageId: string } | undefined {
 		if (!tenantOwnsSession(input)) return undefined
 		// The origin decides what the turn may reach, so it is held to its schema here, whoever
@@ -674,6 +676,14 @@ export class ChatSession {
 		const origin = Option.map(decodeTurnOrigin(input.origin), encodeTurnOrigin)
 		if (Option.isNone(origin)) return undefined
 		this.expireStale({ sessionId: input.sessionId, origin: origin.value })
+		// Idempotent kickoff/submission: when requested, refuse starting a second turn if this
+		// message id was already accepted in this session (whether still running or already ended).
+		if (
+			input.dedupeMessageId === true &&
+			Arr.some(this.history(), (message) => message.role === "user" && message.id === input.messageId)
+		) {
+			return undefined
+		}
 		const cursor = this.cursor()
 		// The assistant's message needs an id of its OWN. Reusing the user's meant `history()` found
 		// the user message when opening the assistant one, so every text delta was appended to the

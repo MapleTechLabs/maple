@@ -70,6 +70,8 @@ export interface StartInvestigationTurnInput {
 	 */
 	readonly startedBy: AutonomousTurnStarter
 	readonly nowMs: number
+	/** Optional deterministic user message id so replayed kickoffs cannot start a second turn. */
+	readonly messageId?: string
 	/** Extra span attributes merged into every outcome annotation. */
 	readonly annotations?: Record<string, string>
 }
@@ -217,20 +219,34 @@ export class InvestigationStarter extends Context.Service<InvestigationStarter, 
 					buildIncidentContextMessage(AUTONOMOUS_KICKOFF_LEAD, input.subject, input.snapshot),
 					"",
 				)
-				const claimed = yield* Effect.exit(
-					stub.beginTurn({
-						sessionId,
-						messageId: SecureRandom.uuidV4Unsafe(),
-						text,
-						tenant: encodeChatTurnTenant({
-							orgId,
-							userId: internalServiceUserId,
-							roles: [],
-							authMode: "self_hosted",
-						}),
-						origin: { kind: "autonomous", startedBy: input.startedBy },
-					}),
-				)
+				const turnRequest: Parameters<typeof stub.beginTurn>[0] =
+					input.messageId === undefined
+						? {
+								sessionId,
+								messageId: SecureRandom.uuidV4Unsafe(),
+								text,
+								tenant: encodeChatTurnTenant({
+									orgId,
+									userId: internalServiceUserId,
+									roles: [],
+									authMode: "self_hosted",
+								}),
+								origin: { kind: "autonomous", startedBy: input.startedBy },
+							}
+						: {
+								sessionId,
+								messageId: input.messageId,
+								text,
+								tenant: encodeChatTurnTenant({
+									orgId,
+									userId: internalServiceUserId,
+									roles: [],
+									authMode: "self_hosted",
+								}),
+								origin: { kind: "autonomous", startedBy: input.startedBy },
+								dedupeMessageId: true,
+							}
+				const claimed = yield* Effect.exit(stub.beginTurn(turnRequest))
 
 				if (Exit.isFailure(claimed)) {
 					yield* Effect.logWarning("Investigation turn could not be started").pipe(

@@ -62,6 +62,12 @@ describe("maple-ch exit codes", () => {
 		)
 	})
 
+	it("exits 3 when ClickHouse answers with a redirect", async () => {
+		const result = await exitOf(["status", "--url=http://ch:8123"], answering(302, ""))
+		expect(result.code).toBe(3)
+		expect(result.stderr).toContain("ClickHouse redirect responses are not allowed (302)")
+	})
+
 	it("exits 4 when ClickHouse fails upstream", async () => {
 		const result = await exitOf(["apply", "--url=http://ch:8123"], answering(503, "Service Unavailable"))
 		expect(result.code).toBe(4)

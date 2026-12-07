@@ -21,6 +21,7 @@ import { makeWarehouseExecutor } from "./executor"
 import { WarehouseDriverError, warehouseDriverFailure } from "./driver-error"
 import { WarehouseResponseLimitError } from "./response-limits"
 import { RAW_SQL_ROW_CAP_MESSAGE } from "../runtime/raw-sql"
+import { unsafePreparedRawSqlForTests } from "../runtime/raw-sql-test-support"
 import type {
 	ExecutionTenant,
 	ResolvedWarehouseConfig,
@@ -187,7 +188,10 @@ describe("makeWarehouseExecutor route scope", () => {
 				context: "crossOrg",
 				justification: "test",
 			})
-			yield* executor.rawSqlQuery(tenant, "SELECT 1 FROM traces WHERE OrgId = 'org_test'")
+			yield* executor.rawSqlQuery(
+				tenant,
+				unsafePreparedRawSqlForTests("SELECT 1 FROM traces WHERE OrgId = 'org_test'"),
+			)
 			yield* executor.ingest(tenant, "traces", [{ OrgId: "org_test" }])
 
 			assert.deepStrictEqual(scopes, [
@@ -1405,7 +1409,7 @@ describe("makeWarehouseExecutor read-only raw SQL", () => {
 			const calls: Array<{ text: string; options: SqlOptions }> = []
 			yield* recording(clickhouseConfig, calls).rawSqlQuery(
 				tenant,
-				"SELECT 1 WHERE OrgId = 'org_test'",
+				unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
 				{ profile: "rawInteractive" },
 			)
 			const call = Option.getOrThrow(Arr.head(calls))
@@ -1436,7 +1440,7 @@ describe("makeWarehouseExecutor read-only raw SQL", () => {
 			const calls: Array<{ text: string; options: SqlOptions }> = []
 			yield* recording(tinybirdGatewayConfig, calls).rawSqlQuery(
 				tenant,
-				"SELECT 1 WHERE OrgId = 'org_test'",
+				unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
 				{ profile: "rawInteractive" },
 			)
 			const call = Option.getOrThrow(Arr.head(calls))
@@ -1467,7 +1471,10 @@ describe("makeWarehouseExecutor raw response limits", () => {
 					}),
 			})
 			const error = yield* Effect.flip(
-				executor.rawSqlQuery(tenant, "SELECT 1 WHERE OrgId = 'org_test'"),
+				executor.rawSqlQuery(
+					tenant,
+					unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
+				),
 			)
 			assert.instanceOf(error, RawSqlValidationError)
 			assert.strictEqual(error.code, "ResourceLimit")
@@ -1494,7 +1501,10 @@ describe("makeWarehouseExecutor raw response limits", () => {
 					}),
 			})
 			const error = yield* Effect.flip(
-				executor.rawSqlQuery(tenant, "SELECT 1 WHERE OrgId = 'org_test'"),
+				executor.rawSqlQuery(
+					tenant,
+					unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
+				),
 			)
 			assert.instanceOf(error, RawSqlValidationError)
 			assert.strictEqual(error.message, RAW_SQL_ROW_CAP_MESSAGE)
@@ -1696,7 +1706,10 @@ describe("makeWarehouseExecutor client cache partitions", () => {
 			})
 
 			yield* executor.compiledQuery(tenant, scoped("SELECT 1 WHERE OrgId = 'org_test'"))
-			yield* executor.rawSqlQuery(tenant, "SELECT 1 WHERE OrgId = 'org_test'")
+			yield* executor.rawSqlQuery(
+				tenant,
+				unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
+			)
 			yield* executor.ingest(tenant, "traces", [{ OrgId: "org_test", TraceId: "trace" }])
 			yield* executor.compiledQuery(tenant, scoped("SELECT 2 WHERE OrgId = 'org_test'"))
 
@@ -1942,7 +1955,7 @@ describe("makeWarehouseExecutor pipe rows", () => {
 					resourceAttributes: "{}",
 				}),
 			).asExecutor(tenant)
-			const { data } = yield* executor.query<Record<string, unknown>>("list_logs", window)
+			const { data } = yield* executor.query("list_logs", window)
 			assert.strictEqual(typeof data[0]?.timestamp, "string")
 			assert.strictEqual(data[0]?.timestamp, "2026-10-08 10:00:00.123")
 		}),
@@ -1964,7 +1977,7 @@ describe("makeWarehouseExecutor pipe rows", () => {
 					timestamp: "2026-10-08 10:00:00.123456789",
 				}),
 			).asExecutor(tenant)
-			const { data } = yield* executor.query<Record<string, unknown>>("span_search", window)
+			const { data } = yield* executor.query("span_search", window)
 			assert.strictEqual(typeof data[0]?.timestamp, "string")
 		}),
 	)
@@ -2008,7 +2021,10 @@ describe("makeWarehouseExecutor client cache keying, bounds, and dialect cancell
 				resolveRoute: () =>
 					Effect.succeed({
 						source: "org-byo" as const,
-						config: { ...clickhouseConfig, ...(currentHeaders ? { headers: currentHeaders } : undefined) },
+						config: {
+							...clickhouseConfig,
+							...(currentHeaders ? { headers: currentHeaders } : undefined),
+						},
 						clientCacheKey: "read:org_headers",
 					}),
 			})
@@ -2073,7 +2089,12 @@ describe("makeWarehouseExecutor client cache keying, bounds, and dialect cancell
 
 	it.effect("does not inline cancel_http_readonly_queries_on_client_close into SQL text", () =>
 		Effect.gen(function* () {
-			for (const config of [clickhouseConfig, tinybirdConfig, tinybirdGatewayConfig, chdbConfig] as const) {
+			for (const config of [
+				clickhouseConfig,
+				tinybirdConfig,
+				tinybirdGatewayConfig,
+				chdbConfig,
+			] as const) {
 				const sqls: Array<string> = []
 				const executor = makeWarehouseExecutor(
 					makeRecordingDeps({ config, clientCacheKey: `read:${config.kind}` }, sqls),
