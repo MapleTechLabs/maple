@@ -746,7 +746,12 @@ export class BillingApiGroup extends HttpApiGroup.make("billing")
 		HttpApiEndpoint.post("openCustomerPortal", "/portal", {
 			payload: CustomerPortalRequest,
 			success: CustomerPortalResult,
-			error: [BillingManagedByBillingOrgError, BillingForbiddenError, ...billingTransportErrors],
+			error: [
+				BillingManagedByBillingOrgError,
+				BillingForbiddenError,
+				BillingRequestError,
+				...billingTransportErrors,
+			],
 		}),
 	)
 	// Billing details live on the Stripe customer, read through Stripe directly.
@@ -805,7 +810,7 @@ export class BillingApiGroup extends HttpApiGroup.make("billing")
 		HttpApiEndpoint.get("getBillingAccountUsage", "/account/usage", {
 			success: BillingAccountUsageResponse,
 			error: [BillingForbiddenError, ...billingTransportErrors, WarehouseQueryError],
-		}).annotate(EndpointAccess, "personal"),
+		}).annotate(EndpointAccess, ["personal", handlerChecks("telemetry:read", "billing:manage")]),
 	)
 	.add(
 		HttpApiEndpoint.post("linkBillingOrg", "/account/link", {

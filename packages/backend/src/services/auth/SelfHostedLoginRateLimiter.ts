@@ -5,14 +5,38 @@ import { Env } from "@maple/backend/platform/Env"
 
 /** Root-password attempts one client may make per window, right or wrong. */
 export const SELF_HOSTED_LOGIN_RATE_LIMIT_ATTEMPTS = 10
+/**
+ * Aggregate failed credential attempts across all clients per window,
+ * so rotating source IPs cannot brute-force credentials while normal
+ * successful sign-ins do not consume the global failure budget.
+ */
+export const SELF_HOSTED_LOGIN_GLOBAL_RATE_LIMIT_ATTEMPTS = 30
 export const SELF_HOSTED_LOGIN_RATE_LIMIT_PERIOD_SECONDS = 60
 /** Past this many live clients, new ones share one bucket, so the map cannot grow without bound. */
 const MAX_TRACKED_CLIENTS = 10_000
 const OVERFLOW_KEY = "overflow"
 
+export interface SelfHostedLoginRateLimitOptions {
+	/** Logical namespace so separate endpoints (e.g. preview sign-in) keep separate budgets. */
+	readonly bucket?: string | undefined
+}
+
 export interface SelfHostedLoginRateLimiterApi {
-	/** Spends one attempt for `clientKey`, or fails once the client is over the limit. */
-	readonly check: (clientKey: string) => Effect.Effect<void, SelfHostedLoginRateLimitError>
+	/**
+	 * Enforces the aggregate failure cap (without debiting it) and spends one per-client attempt
+	 * for `clientKey`, failing before credential verification if either limit is exhausted.
+	 */
+	readonly check: (
+		clientKey: string,
+		options?: SelfHostedLoginRateLimitOptions,
+	) => Effect.Effect<void, SelfHostedLoginRateLimitError>
+	/**
+	 * Records one failed credential check against the shared global failure bucket, failing once
+	 * the bucket is exhausted so concurrent requests at the boundary also receive 429.
+	 */
+	readonly recordFailure: (
+		options?: SelfHostedLoginRateLimitOptions,
+	) => Effect.Effect<void, SelfHostedLoginRateLimitError>
 }
 
 const limited = (retryAfterSeconds: number) =>
@@ -35,19 +59,50 @@ export class SelfHostedLoginRateLimiter extends Context.Service<
 		const binding = yield* Effect.serviceOption(SelfHostedLoginRateLimit)
 		const periodMs = SELF_HOSTED_LOGIN_RATE_LIMIT_PERIOD_SECONDS * 1000
 		const windows = new Map<string, { readonly startedAt: number; attempts: number }>()
+		const globalWindows = new Map<string, { readonly startedAt: number; attempts: number }>()
 
 		const prune = (now: number) =>
 			windows.forEach((window, key) => {
 				if (now - window.startedAt >= periodMs) windows.delete(key)
 			})
 
+		const assertGlobalNotExhaustedInProcess = Effect.fn(
+			"SelfHostedLoginRateLimiter.assertGlobalNotExhaustedInProcess",
+		)(function* (bucket: string) {
+			const now = yield* Clock.currentTimeMillis
+			const current = globalWindows.get(bucket)
+			if (current === undefined || now - current.startedAt >= periodMs) return
+			if (current.attempts >= SELF_HOSTED_LOGIN_GLOBAL_RATE_LIMIT_ATTEMPTS) {
+				return yield* limited(Math.max(1, Math.ceil((current.startedAt + periodMs - now) / 1000)))
+			}
+		})
+
+		const checkGlobalInProcess = Effect.fn("SelfHostedLoginRateLimiter.checkGlobalInProcess")(function* (
+			bucket: string,
+		) {
+			const now = yield* Clock.currentTimeMillis
+			const current = globalWindows.get(bucket)
+			if (current === undefined || now - current.startedAt >= periodMs) {
+				globalWindows.set(bucket, { startedAt: now, attempts: 1 })
+				return
+			}
+			if (current.attempts >= SELF_HOSTED_LOGIN_GLOBAL_RATE_LIMIT_ATTEMPTS) {
+				return yield* limited(Math.max(1, Math.ceil((current.startedAt + periodMs - now) / 1000)))
+			}
+			current.attempts += 1
+		})
+
 		const checkInProcess = Effect.fn("SelfHostedLoginRateLimiter.checkInProcess")(function* (
+			bucket: string,
 			clientKey: string,
 		) {
 			const now = yield* Clock.currentTimeMillis
 			if (windows.size >= MAX_TRACKED_CLIENTS) prune(now)
+			const namespacedKey = `${bucket}:${clientKey}`
 			const key =
-				windows.has(clientKey) || windows.size < MAX_TRACKED_CLIENTS ? clientKey : OVERFLOW_KEY
+				windows.has(namespacedKey) || windows.size < MAX_TRACKED_CLIENTS
+					? namespacedKey
+					: `${bucket}:${OVERFLOW_KEY}`
 			const current = windows.get(key)
 			if (current === undefined || now - current.startedAt >= periodMs) {
 				windows.set(key, { startedAt: now, attempts: 1 })
@@ -59,19 +114,36 @@ export class SelfHostedLoginRateLimiter extends Context.Service<
 			current.attempts += 1
 		})
 
-		const check = Effect.fn("SelfHostedLoginRateLimiter.check")(function* (clientKey: string) {
-			if (Option.isNone(binding)) return yield* checkInProcess(clientKey)
-			const outcome = yield* binding.value
-				.limit(`${env.MAPLE_ENVIRONMENT}:self-hosted-login:${clientKey}`)
-				.pipe(Effect.option)
-			if (Option.isNone(outcome)) {
-				yield* Effect.logWarning("Login rate limiter unavailable; using the in-process limit")
-				return yield* checkInProcess(clientKey)
+		const check = Effect.fn("SelfHostedLoginRateLimiter.check")(function* (
+			clientKey: string,
+			options?: SelfHostedLoginRateLimitOptions,
+		) {
+			const bucket = options?.bucket ?? "self-hosted-login"
+			yield* assertGlobalNotExhaustedInProcess(bucket)
+			const namespacedKey = `${bucket}:${clientKey}`
+			if (Option.isNone(binding)) {
+				yield* checkInProcess(bucket, clientKey)
+			} else {
+				const outcome = yield* binding.value
+					.limit(`${env.MAPLE_ENVIRONMENT}:${namespacedKey}`)
+					.pipe(Effect.option)
+				if (Option.isNone(outcome)) {
+					yield* Effect.logWarning("Login rate limiter unavailable; using the in-process limit")
+					yield* checkInProcess(bucket, clientKey)
+				} else if (!outcome.value.success) {
+					return yield* limited(SELF_HOSTED_LOGIN_RATE_LIMIT_PERIOD_SECONDS)
+				}
 			}
-			if (!outcome.value.success) return yield* limited(SELF_HOSTED_LOGIN_RATE_LIMIT_PERIOD_SECONDS)
 		})
 
-		return { check } satisfies SelfHostedLoginRateLimiterApi
+		const recordFailure = Effect.fn("SelfHostedLoginRateLimiter.recordFailure")(function* (
+			options?: SelfHostedLoginRateLimitOptions,
+		) {
+			const bucket = options?.bucket ?? "self-hosted-login"
+			yield* checkGlobalInProcess(bucket)
+		})
+
+		return { check, recordFailure } satisfies SelfHostedLoginRateLimiterApi
 	}),
 }) {
 	static readonly layer = Layer.effect(this, this.make)

@@ -15,6 +15,7 @@ import * as Cloudflare from "@alchemy.run/cloudflare"
 import { Effect, Option, String as Str } from "effect"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { API_CORS_RESPONSE_HEADERS } from "@maple/backend/http/api-cors"
+import { normalizeRoutePath } from "../http/route-path"
 
 /**
  * The paths maple-ai serves. On deployed stages a zone route sends all but the
@@ -22,9 +23,13 @@ import { API_CORS_RESPONSE_HEADERS } from "@maple/backend/http/api-cors"
  * route exists (dev stages, workers.dev). Routes cannot match a method, so the
  * security audit's writes always come through here.
  */
-export const forwardsToAi = (method: string, path: string): boolean =>
-	isAiRoutedPath(path) ||
-	(Str.startsWith("/api/security-audit/")(path) && !servesSecurityAuditRead(method, path))
+export const forwardsToAi = (method: string, path: string): boolean => {
+	const normalized = normalizeRoutePath(path)
+	return (
+		isAiRoutedPath(normalized) ||
+		(Str.startsWith("/api/security-audit/")(normalized) && !servesSecurityAuditRead(method, normalized))
+	)
+}
 
 /**
  * The security audit's reads (`SecurityAuditReadsApiGroup`) are answered here, on a warm isolate,

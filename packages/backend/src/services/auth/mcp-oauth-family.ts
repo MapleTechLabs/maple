@@ -1,8 +1,9 @@
+import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import type { MapleDb, MapleDbError } from "@maple/db/client"
 import { ApiKeys, McpOAuthRefreshTokens } from "@maple/db/tables"
 import type { ApiKeyId, OrgId, UserId } from "@maple/domain/http"
-import { Effect, Array as Arr } from "effect"
+import { Effect, Order, Array as Arr } from "effect"
 
 /**
  * Refresh-family revocation, shared rather than private to `McpOAuthService`.
@@ -23,6 +24,46 @@ import { Effect, Array as Arr } from "effect"
  */
 export const REFRESH_FAMILY_ABSOLUTE_TTL_MS = 90 * 24 * 60 * 60 * 1000
 
+/**
+ * Serialize every mutation of one MCP refresh family (rotation vs. revocation)
+ * behind a transaction-scoped advisory lock, acquired before any row locks on
+ * `mcp_oauth_refresh_tokens` or `api_keys` so concurrent refresh and revocation
+ * cannot race or AB-BA deadlock.
+ */
+export const lockRefreshFamily = (orm: MapleDb, familyId: string): Effect.Effect<void, MapleDbError> =>
+	orm.execute(Orm.sql`select pg_advisory_xact_lock(hashtext(${`mcp_oauth_family:${familyId}`}))`).pipe(
+		Effect.asVoid,
+	)
+
+/**
+ * Lock every refresh family reachable from `accessKeyIds` in deterministic order
+ * before updating `api_keys`, keeping the global lock order
+ * `advisory_lock(familyId) -> mcp_oauth_refresh_tokens -> api_keys`.
+ */
+export const lockFamiliesForAccessKeys = (
+	orm: MapleDb,
+	accessKeyIds: ReadonlyArray<ApiKeyId>,
+): Effect.Effect<void, MapleDbError> => {
+	const [first, ...rest] = accessKeyIds
+	if (first === undefined) return Effect.void
+	return Effect.flatMap(
+		orm.run(
+			PG.from(McpOAuthRefreshTokens)
+				.select("familyId")
+				.where(($) => [$.accessKeyId.in_(first, ...rest)]),
+		),
+		(rows) => {
+			const familyIds = Arr.sort(
+				[...new Set(Arr.map(rows, (row) => row.familyId))],
+				Order.String,
+			)
+			return Effect.forEach(familyIds, (familyId) => lockRefreshFamily(orm, familyId), {
+				discard: true,
+			})
+		},
+	)
+}
+
 /** Revoke a whole family and every access key it has ever minted. */
 export const revokeRefreshFamily = (
 	orm: MapleDb,
@@ -30,6 +71,7 @@ export const revokeRefreshFamily = (
 	now: number,
 ): Effect.Effect<void, MapleDbError> =>
 	Effect.gen(function* () {
+		yield* lockRefreshFamily(orm, familyId)
 		const family = yield* orm.run(
 			PG.from(McpOAuthRefreshTokens)
 				.select("accessKeyId")
@@ -55,7 +97,7 @@ const revokeFamilies = (
 	rows: ReadonlyArray<{ readonly familyId: string }>,
 	now: number,
 ): Effect.Effect<number, MapleDbError> => {
-	const familyIds = [...new Set(Arr.map(rows, (row) => row.familyId))]
+	const familyIds = Arr.sort([...new Set(Arr.map(rows, (row) => row.familyId))], Order.String)
 	return Effect.forEach(familyIds, (familyId) => revokeRefreshFamily(orm, familyId, now), {
 		discard: true,
 	}).pipe(Effect.as(familyIds.length))

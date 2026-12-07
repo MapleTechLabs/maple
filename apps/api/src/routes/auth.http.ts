@@ -19,16 +19,13 @@ import { CliDeviceAuthService } from "@maple/backend/services/auth/CliDeviceAuth
 import { McpOAuthService } from "@maple/backend/services/auth/McpOAuthService"
 import { PreviewSignInService } from "@maple/backend/services/auth/PreviewSignInService"
 import { SelfHostedLoginRateLimiter } from "@maple/backend/services/auth/SelfHostedLoginRateLimiter"
+import { clientIpFromRequest } from "../http/client-ip"
 
 const bearerToken = (header: string | undefined) => {
 	if (!header) return undefined
 	const [scheme, token] = Str.split(" ")(header)
 	return Str.toLowerCase(scheme) === "bearer" ? token : undefined
 }
-
-/** The client address the edge reports; the first `x-forwarded-for` hop when there is no edge header. */
-const clientKey = (headers: Readonly<Record<string, string | undefined>>) =>
-	headers["cf-connecting-ip"] ?? Str.trim(Str.split(",")(headers["x-forwarded-for"] ?? "")[0] ?? "") ?? ""
 
 /** The products change only with a deploy; browsers and the edge may keep them five minutes. */
 const PUBLIC_PRODUCTS_CACHE = "public, max-age=300"
@@ -52,24 +49,46 @@ export const HttpAuthPublicLive = HttpApiBuilder.group(MapleApi, "authPublic", (
 			.handle("login", ({ payload }) =>
 				Effect.gen(function* () {
 					const request = yield* HttpServerRequest.HttpServerRequest
-					const key = clientKey(request.headers)
+					const key = clientIpFromRequest(request)
 					yield* loginLimiter
-						.check(key === "" ? "unknown" : key)
+						.check(key)
 						.pipe(Effect.tapError((error) => withRetryAfter(error.retryAfterSeconds)))
-					return yield* authService.loginSelfHosted(payload.password)
+					return yield* authService.loginSelfHosted(payload.password).pipe(
+						Effect.catchTag("@maple/http/errors/SelfHostedInvalidPasswordError", (invalid) =>
+							loginLimiter.recordFailure().pipe(
+								Effect.tapError((error) => withRetryAfter(error.retryAfterSeconds)),
+								Effect.andThen(Effect.fail(invalid)),
+							),
+						),
+					)
 				}),
 			)
 			.handle("cliDeviceStart", ({ payload }) =>
 				Effect.gen(function* () {
 					const request = yield* HttpServerRequest.HttpServerRequest
-					const requesterKey =
-						request.headers["cf-connecting-ip"] ?? request.headers["x-forwarded-for"] ?? "unknown"
+					const requesterKey = clientIpFromRequest(request)
 					return yield* cliAuth.start(payload.deviceName, requesterKey)
 				}),
 			)
 			.handle("cliDevicePoll", ({ payload }) => cliAuth.poll(payload.deviceCode))
 			.handle("previewSignInStatus", () => previewSignIn.status)
-			.handle("previewSignIn", ({ payload }) => previewSignIn.signIn(payload.key))
+			.handle("previewSignIn", ({ payload }) =>
+				Effect.gen(function* () {
+					const request = yield* HttpServerRequest.HttpServerRequest
+					const key = clientIpFromRequest(request)
+					yield* loginLimiter
+						.check(key, { bucket: "preview-signin" })
+						.pipe(Effect.tapError((error) => withRetryAfter(error.retryAfterSeconds)))
+					return yield* previewSignIn.signIn(payload.key).pipe(
+						Effect.catchTag("@maple/http/errors/PreviewSignInInvalidKeyError", (invalid) =>
+							loginLimiter.recordFailure({ bucket: "preview-signin" }).pipe(
+								Effect.tapError((error) => withRetryAfter(error.retryAfterSeconds)),
+								Effect.andThen(Effect.fail(invalid)),
+							),
+						),
+					)
+				}),
+			)
 			.handle("listProducts", () =>
 				Effect.as(
 					HttpEffect.appendPreResponseHandler((_request, response) =>

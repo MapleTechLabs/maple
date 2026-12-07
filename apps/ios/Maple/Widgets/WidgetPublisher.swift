@@ -831,6 +831,28 @@ final class WidgetPublisher {
 		}
 	}
 
+	/// Sign-out: revoke this phone's server-side device and widget credentials across every
+	/// signed-in organization while the Clerk session token is still valid, before Clerk signs out.
+	func revokeServerCredentials(api: any MapleAPI, organizationIds: Set<String>) async {
+		let installationId = AppInstallation.identifier
+		let knownIds = Set(index.load().map(\.id))
+		let allOrgIds = organizationIds.union(knownIds)
+		await withTaskGroup(of: Void.self) { group in
+			if allOrgIds.isEmpty {
+				group.addTask { await Self.revokeAll(api: api, installationId: installationId) }
+			} else {
+				for organizationId in allOrgIds {
+					group.addTask {
+						await Self.revokeAll(
+							api: api.scoped(to: organizationId),
+							installationId: installationId
+						)
+					}
+				}
+			}
+		}
+	}
+
 	/// Sign-out. The widgets outlive the session, so the previous account's
 	/// failures and traffic must not stay legible on the lock screen.
 	func clear() {

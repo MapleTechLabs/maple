@@ -97,6 +97,18 @@ describe("loadOptionalFeatureState", () => {
 			}
 		}),
 	)
+
+	it.effect("re-propagates interrupts instead of collapsing them to unavailable", () =>
+		Effect.gen(function* () {
+			const exit = yield* Effect.exit(
+				loadOptionalFeatureState({
+					...successfulReads,
+					ensureBookkeeping: Effect.interrupt,
+				}),
+			)
+			assert.isTrue(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause))
+		}),
+	)
 })
 
 describe("runClickHouseSchemaApply failure bookkeeping", () => {
@@ -128,14 +140,14 @@ describe("runClickHouseSchemaApply failure bookkeeping", () => {
 			),
 		)
 
-	/** A settings row loadConfig accepts: no password, plain HTTP to a port nothing listens on. */
-	const seedSettings = (testDb: TestDb, orgId: string) =>
+	/** A settings row loadConfig accepts: no password, plain HTTP to an external host. */
+	const seedSettings = (testDb: TestDb, orgId: string, chUrl = "http://clickhouse.example.test:8123") =>
 		Effect.promise(() =>
 			executeSql(
 				testDb,
 				`INSERT INTO org_clickhouse_settings (org_id, ch_url, ch_user, ch_database, sync_status, created_at, updated_at, created_by, updated_by)
-				 VALUES ($1, 'http://127.0.0.1:9', 'default', 'default', 'connected', now(), now(), 'u', 'u')`,
-				[orgId],
+				 VALUES ($1, $2, 'default', 'default', 'connected', now(), now(), 'u', 'u')`,
+				[orgId, chUrl],
 			),
 		)
 
@@ -146,10 +158,11 @@ describe("runClickHouseSchemaApply failure bookkeeping", () => {
 				{ primary: key, decryptOnly: Option.none() },
 				(message) => message,
 			)
+			const chUrl = "http://clickhouse.example.test:8123"
 			const sealed = yield* sealSecret(
 				keyring,
 				clickHousePasswordSlot,
-				{ orgId, chUrl: "http://127.0.0.1:9" },
+				{ orgId, chUrl },
 				"stored-password",
 				(message) => message,
 			)
@@ -157,8 +170,8 @@ describe("runClickHouseSchemaApply failure bookkeeping", () => {
 				executeSql(
 					testDb,
 					`INSERT INTO org_clickhouse_settings (org_id, ch_url, ch_user, ch_database, ch_password_ciphertext, ch_password_iv, ch_password_tag, sync_status, created_at, updated_at, created_by, updated_by)
-					 VALUES ($1, 'http://127.0.0.1:9', 'default', 'default', $2, $3, $4, 'connected', now(), now(), 'u', 'u')`,
-					[orgId, sealed.ciphertext, sealed.iv, sealed.tag],
+					 VALUES ($1, $2, 'default', 'default', $3, $4, $5, 'connected', now(), now(), 'u', 'u')`,
+					[orgId, chUrl, sealed.ciphertext, sealed.iv, sealed.tag],
 				),
 			)
 		}).pipe(Effect.orDie)
@@ -296,6 +309,53 @@ describe("runClickHouseSchemaApply failure bookkeeping", () => {
 			const row = yield* readRun(testDb, "org_wf_nokey")
 			assert.strictEqual(row?.status, "failed")
 			assert.include(row?.error_message ?? "", "MAPLE_INGEST_KEY_ENCRYPTION_KEY")
+		}),
+	)
+
+	it.effect("refuses loopback and metadata ClickHouse URLs before connecting", () =>
+		Effect.gen(function* () {
+			const testDb = createTestDb(trackedDbs)
+			yield* seedQueuedRun(testDb, "org_wf_ssrf")
+			yield* seedSettings(testDb, "org_wf_ssrf", "http://169.254.169.254/latest/meta-data/")
+
+			const exit = yield* runFor(
+				testDb,
+				{ MAPLE_INGEST_KEY_ENCRYPTION_KEY: ENCRYPTION_KEY },
+				"org_wf_ssrf",
+			)
+			assert.include(failureMessage(exit), "not allowed")
+
+			const row = yield* readRun(testDb, "org_wf_ssrf")
+			assert.strictEqual(row?.status, "failed")
+		}),
+	)
+
+	it.effect("leaves the run status untouched when interrupted (DO reset replay)", () =>
+		Effect.gen(function* () {
+			const testDb = createTestDb(trackedDbs)
+			yield* seedQueuedRun(testDb, "org_wf_interrupt")
+			yield* seedSettings(testDb, "org_wf_interrupt")
+
+			const interruptingStep: Cloudflare.WorkflowStep["Service"] = {
+				...inlineStep,
+				do: () => Effect.interrupt,
+			}
+			const exit = yield* runClickHouseSchemaApply({ orgId: "org_wf_interrupt", runId: "run-1" }).pipe(
+				Effect.provide([
+					testDb.layer,
+					Layer.succeed(Cloudflare.WorkflowStep, interruptingStep),
+					workerEnvLayer({ MAPLE_INGEST_KEY_ENCRYPTION_KEY: ENCRYPTION_KEY }),
+					FetchHttpClient.layer,
+				]),
+				Effect.scoped,
+				Effect.exit,
+			)
+			assert.isTrue(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause))
+
+			const row = yield* readRun(testDb, "org_wf_interrupt")
+			assert.strictEqual(row?.status, "queued")
+			assert.strictEqual(row?.error_message, null)
+			assert.strictEqual((yield* readSyncStatus(testDb, "org_wf_interrupt"))?.sync_status, "connected")
 		}),
 	)
 })

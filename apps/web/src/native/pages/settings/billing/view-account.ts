@@ -24,7 +24,14 @@ import { Array as Arr, Option, String as Str } from "effect"
 import { formatCount, formatUsage } from "../../../model/kit/billing/usage"
 import { GatedControl } from "../../../kit/GatedControl"
 import { SettingsSection } from "../../../kit/SettingsSection"
-import { type BillingCtx, BillingTabMessage as Msg, failureOf, linkTargetOf, valueOf } from "./model"
+import {
+	type BillingCtx,
+	BillingTabMessage as Msg,
+	canViewAccountUsage,
+	failureOf,
+	linkTargetOf,
+	valueOf,
+} from "./model"
 
 type H = Html.H<Msg>
 
@@ -128,7 +135,7 @@ const MemberRow = (h: H, ctx: BillingCtx, member: BillingAccountOrg) => {
 				),
 			),
 			HStack(h, { gap: "4" }).children(
-				VolumeCell(h, ctx, member),
+				...(canViewAccountUsage(ctx.props) ? [VolumeCell(h, ctx, member)] : []),
 				GatedControl(h, ctx.props, "billing:manage", (isDisabled) => {
 					const button = Button(h, { variant: "ghost", size: "sm", isDisabled }, ["Remove"]).attr(
 						"aria-label",
@@ -144,7 +151,7 @@ const MemberRow = (h: H, ctx: BillingCtx, member: BillingAccountOrg) => {
 
 /** The orgs this one pays for, with what each sent this cycle. */
 export const BilledOrgsSection = (h: H, ctx: BillingCtx, account: BillingAccount) => {
-	const failure = failureOf(ctx.queries.accountUsage)
+	const failure = canViewAccountUsage(ctx.props) ? failureOf(ctx.queries.accountUsage) : null
 	return SettingsSection(
 		h,
 		{
