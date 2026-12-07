@@ -591,13 +591,71 @@ describe("logsListQuery", () => {
 		const { sql } = compileUnsafe(q, baseParams)
 
 		// Cutoff subquery reads only Timestamp — no Body, no toJSONString.
-		const cutoffMatch = Option.getOrThrow(Str.match(/SELECT min\(ts\) FROM \(([\s\S]*?)\)\)/)(sql))
+		const cutoffMatch = Option.getOrThrow(Str.match(/SELECT minOrNull\(ts\) FROM \(([\s\S]*?)\)\)/)(sql))
 		expect(cutoffMatch).not.toBeNull()
 		const inner = cutoffMatch[1]
 		expect(inner).not.toContain("Body")
 		expect(inner).not.toContain("toJSONString")
 		expect(inner).toContain("ORDER BY ts DESC")
 		expect(inner).toContain("LIMIT 100")
+		expect(sql).not.toContain("coalesce((SELECT minOrNull")
+	})
+
+	it("omits logRecordIdentity MD5 from stage 1 and coalesces cutoff when cursorIdentity is set", () => {
+		const { sql } = compileUnsafe(
+			logsListQuery({
+				limit: 50,
+				cursorIdentity: {
+					timestamp: "2024-01-01 12:00:00.123456789",
+					serviceName: "api",
+					traceId: "trace123",
+					spanId: "span456",
+					recordIdentity: "00112233445566778899AABBCCDDEEFF",
+				},
+			}),
+			baseParams,
+		)
+		const cutoffMatch = Option.getOrThrow(Str.match(/SELECT minOrNull\(ts\) FROM \(([\s\S]*?)\)\)/)(sql))
+		const stage1 = cutoffMatch[1]
+		expect(stage1).not.toContain("MD5(")
+		expect(stage1).not.toContain("toJSONString")
+		expect(stage1).toContain("logs.Timestamp < '2024-01-01 12:00:00.123456789'")
+		expect(sql).toContain(
+			"coalesce((SELECT minOrNull(ts) FROM (",
+		)
+		expect(sql).toContain("toDateTime64('2024-01-01 12:00:00.123456789', 9))")
+		// Stage 2 still applies the full composite tie-breaker.
+		expect(sql).toContain("hex(MD5(toJSONString(tuple(")
+	})
+
+	it("supports lightweight patternSample projection without MD5 or attribute maps", () => {
+		const compiled = compileUnsafe(
+			logsListQuery({ projection: "patternSample", limit: 1000, serviceName: "api" }),
+			baseParams,
+		)
+		const { sql } = compiled
+		expect(sql).not.toContain("MD5(")
+		expect(sql).not.toContain("LogAttributes")
+		expect(sql).not.toContain("ResourceAttributes")
+		expect(sql).toContain("SELECT minOrNull(ts) FROM (")
+		const rows = Effect.runSync(
+			compiled.decodeRows([
+				{
+					timestamp: "2024-01-01 12:00:00.000",
+					severityText: "ERROR",
+					severityNumber: 17,
+					serviceName: "api",
+					body: "connection reset",
+				},
+			]),
+		)
+		expect(rows).toHaveLength(1)
+		expect(rows[0]).toMatchObject({
+			severityText: "ERROR",
+			severityNumber: 17,
+			serviceName: "api",
+			body: "connection reset",
+		})
 	})
 
 	it("applies the same filters to both the cutoff and outer stages", () => {
@@ -611,13 +669,13 @@ describe("logsListQuery", () => {
 		expect(Arr.fromIterable(Str.matchAll(/OrgId = 'org_1'/g)(sql))).toHaveLength(2)
 	})
 
-	it("reads oldest-first with a max cutoff when order is asc", () => {
+	it("reads oldest-first with a maxOrNull cutoff when order is asc", () => {
 		const { sql } = compileUnsafe(logsListQuery({ limit: 25, order: "asc" }), baseParams)
-		const cutoffMatch = Option.getOrThrow(Str.match(/SELECT max\(ts\) FROM \(([\s\S]*?)\)\)/)(sql))
+		const cutoffMatch = Option.getOrThrow(Str.match(/SELECT maxOrNull\(ts\) FROM \(([\s\S]*?)\)\)/)(sql))
 		expect(cutoffMatch).not.toBeNull()
 		expect(cutoffMatch[1]).toContain("ORDER BY ts ASC")
 		expect(cutoffMatch[1]).toContain("LIMIT 25")
-		expect(sql).toContain("Timestamp <= (SELECT max(ts) FROM (")
+		expect(sql).toContain("Timestamp <= (SELECT maxOrNull(ts) FROM (")
 		expect(sql).toContain(
 			"ORDER BY timestamp ASC, serviceName ASC, traceId ASC, spanId ASC, recordIdentity ASC",
 		)
@@ -822,6 +880,18 @@ describe("logsFacetsQuery", () => {
 		// oxlint-disable-next-line test-slop/no-sql-text-pin -- the facet label proves which branch compiled
 		expect(sql).toContain("'severity' AS facetType")
 		expect(sql).not.toContain("'namespace' AS facetType")
+	})
+
+	it("bounds each facet branch before the outer LIMIT 500 on both spliced and raw paths", () => {
+		for (const q of [
+			logsFacetsQuery({}),
+			logsFacetsQuery({ environments: ["prod"], matchModes: { deploymentEnv: "contains" } }),
+		]) {
+			const { sql } = compileUnionUnsafe(q, baseParams)
+			expect(Arr.fromIterable(Str.matchAll(/LIMIT 50\b/g)(sql))).toHaveLength(1)
+			expect(Arr.fromIterable(Str.matchAll(/LIMIT 20\b/g)(sql))).toHaveLength(3)
+			expect(sql).toContain("LIMIT 500")
+		}
 	})
 })
 

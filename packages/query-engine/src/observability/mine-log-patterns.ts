@@ -1,5 +1,5 @@
 import { Effect, Array as Arr } from "effect"
-import type { ListLogsRow } from "../ch/pipe-rows"
+import type { ListLogPatternSamplesRow } from "../ch/pipe-rows"
 import { WarehouseExecutor } from "./WarehouseExecutor"
 import type { MineLogPatternsInput, LogPattern } from "./types"
 import { type MaskingInstructionConfig, TemplateMiner, TemplateMinerConfig } from "../drain"
@@ -118,8 +118,8 @@ export const mineLogPatterns = Effect.fn("Observability.mineLogPatterns")(functi
 		...(input.traceId && { trace_id: input.traceId }),
 	} satisfies Record<string, unknown>
 
-	const result = yield* executor.query<ListLogsRow>(
-		"list_logs",
+	const result = yield* executor.query<ListLogPatternSamplesRow>(
+		"list_log_pattern_samples",
 		{
 			start_time: input.timeRange.startTime,
 			end_time: input.timeRange.endTime,

@@ -29,7 +29,7 @@ import {
 	type CompiledQuery,
 } from "@maple-dev/effect-orm/clickhouse"
 import { compilePeriodCompare } from "./period-compare"
-import { Array as A, type DateTime, Effect, Match, Option, Result, Schema, String as Str } from "effect"
+import { Array as A, Clock, type DateTime, Effect, Match, Option, Result, Schema, String as Str } from "effect"
 import type * as CH from "@maple-dev/effect-orm/expr"
 import { formatWarehouseDateTime, parseUtc, parseWarehouseDateTime } from "../datetime"
 import { exactDateTime64 } from "./tables"
@@ -183,36 +183,38 @@ const resolvePipeTimeWindow = (
 			endTime: formatWarehouseDateTime(parsedEnd),
 		})
 	}
-	const nowMs = Date.now()
-	if (rawStartTime !== undefined) {
-		const parsedStart = parseWarehouseDateTime(rawStartTime)
-		if (Number.isNaN(parsedStart)) {
-			return invalidPipeTimestamp(pipe, "start_time", rawStartTime)
+	return Effect.gen(function* () {
+		const nowMs = yield* Clock.currentTimeMillis
+		if (rawStartTime !== undefined) {
+			const parsedStart = parseWarehouseDateTime(rawStartTime)
+			if (Number.isNaN(parsedStart)) {
+				return yield* invalidPipeTimestamp(pipe, "start_time", rawStartTime)
+			}
+			if (parsedStart > nowMs + START_ONLY_CLOCK_SKEW_MS) {
+				return yield* Effect.fail(
+					new QueryBuilderError({
+						code: "InvalidLiteral",
+						message: `pipe \`${pipe}\` param \`start_time\` without \`end_time\` cannot be in the future; pass an explicit \`end_time\``,
+					}),
+				)
+			}
+			if (nowMs - parsedStart > MAX_START_ONLY_PIPE_WINDOW_MS) {
+				return yield* Effect.fail(
+					new QueryBuilderError({
+						code: "InvalidLiteral",
+						message: `pipe \`${pipe}\` param \`start_time\` without \`end_time\` exceeds the maximum 90-day window; pass an explicit \`end_time\``,
+					}),
+				)
+			}
+			return {
+				startTime: rawStartTime,
+				endTime: formatWarehouseDateTime(Math.max(nowMs, parsedStart)),
+			}
 		}
-		if (parsedStart > nowMs + START_ONLY_CLOCK_SKEW_MS) {
-			return Effect.fail(
-				new QueryBuilderError({
-					code: "InvalidLiteral",
-					message: `pipe \`${pipe}\` param \`start_time\` without \`end_time\` cannot be in the future; pass an explicit \`end_time\``,
-				}),
-			)
+		return {
+			startTime: formatWarehouseDateTime(nowMs - DEFAULT_PIPE_WINDOW_MS),
+			endTime: formatWarehouseDateTime(nowMs),
 		}
-		if (nowMs - parsedStart > MAX_START_ONLY_PIPE_WINDOW_MS) {
-			return Effect.fail(
-				new QueryBuilderError({
-					code: "InvalidLiteral",
-					message: `pipe \`${pipe}\` param \`start_time\` without \`end_time\` exceeds the maximum 90-day window; pass an explicit \`end_time\``,
-				}),
-			)
-		}
-		return Effect.succeed({
-			startTime: rawStartTime,
-			endTime: formatWarehouseDateTime(Math.max(nowMs, parsedStart)),
-		})
-	}
-	return Effect.succeed({
-		startTime: formatWarehouseDateTime(nowMs - DEFAULT_PIPE_WINDOW_MS),
-		endTime: formatWarehouseDateTime(nowMs),
 	})
 }
 
@@ -487,6 +489,7 @@ export function compilePipeQuery(
 							tracesFacetsQuery({
 								// The pipe surface has no missing-table retry, so it keeps the raw read.
 								rawOnly: true,
+								attributeIndexMode: attributeIndexMode(capabilities, "traces"),
 								serviceName: str("service"),
 								spanName: str("span_name"),
 								hasError,
@@ -532,6 +535,39 @@ export function compilePipeQuery(
 						const offset = yield* offsetParam(0)
 						return yield* compile(
 							logsListQuery({
+								attributeIndexMode: attributeIndexMode(capabilities, "logs"),
+								bodySearchMode: logBodySearchMode(capabilities),
+								serviceName: str("service"),
+								severity: str("severity"),
+								minSeverity,
+								traceId: str("trace_id"),
+								spanId: str("span_id"),
+								cursor: str("cursor"),
+								search: str("search"),
+								limit,
+								offset,
+								order: str("order") === "asc" ? "asc" : undefined,
+								environments: strList("deployment_env"),
+								matchModes:
+									str("deployment_env_match_mode") === "contains"
+										? { deploymentEnv: "contains" }
+										: undefined,
+							}),
+							{ orgId, startTime, endTime },
+						)
+					}),
+		),
+		Match.when(
+			"list_log_pattern_samples",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
+					Effect.gen(function* () {
+						const minSeverity = yield* minSeverityParam()
+						const limit = yield* limitParam(5000)
+						const offset = yield* offsetParam(0)
+						return yield* compile(
+							logsListQuery({
+								projection: "patternSample",
 								attributeIndexMode: attributeIndexMode(capabilities, "logs"),
 								bodySearchMode: logBodySearchMode(capabilities),
 								serviceName: str("service"),
@@ -612,6 +648,7 @@ export function compilePipeQuery(
 					eraseType(
 						compile(
 							serviceOverviewQuery({
+								serviceName: str("service_name"),
 								environments: splitCsv(str("environments")),
 								namespaces: splitCsv(str("namespaces")),
 								commitShas: splitCsv(str("commit_shas")),
@@ -627,6 +664,7 @@ export function compilePipeQuery(
 					eraseType(
 						compilePeriodCompare(
 							serviceOverviewQuery({
+								serviceName: str("service_name"),
 								environments: splitCsv(str("environments")),
 								namespaces: splitCsv(str("namespaces")),
 								commitShas: splitCsv(str("commit_shas")),
@@ -1110,8 +1148,12 @@ export function compilePipeQuery(
 					Effect.gen(function* () {
 						const apdexThresholdMs = yield* apdexThresholdParam(500)
 						const bucketSeconds = yield* bucketSecondsParam(60)
-						const tsOpts = {
+						const tsOpts: TracesTimeseriesOpts = {
 							...pipeParamsToTracesTimeseriesOpts(params, apdexThresholdMs),
+							bucketSeconds,
+							overviewTiers: hasWarehouseTable(capabilities, Datasources.serviceOverviewMinutely)
+								? undefined
+								: "hour",
 							attributeIndexMode: attributeIndexMode(capabilities, "traces"),
 						}
 						return yield* compile(tracesTimeseriesQuery(tsOpts), {

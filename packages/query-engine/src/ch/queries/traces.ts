@@ -4,7 +4,7 @@
 
 import type { DateTime } from "effect"
 import type { TracesMetric, TracesNumericAggregation } from "@maple/domain/query-engine"
-import { inSubquery, subqueryCond, subqueryExpr, untypedSubqueryExpr } from "@maple-dev/effect-orm/clickhouse"
+import { inSubquery, subqueryCond, subqueryExpr } from "@maple-dev/effect-orm/clickhouse"
 import * as CH from "@maple-dev/effect-orm/expr"
 import {
 	from,
@@ -1075,15 +1075,10 @@ export interface TracesListOutput {
  * heavy columns are materialized only for the small slice of rows at/after the
  * cutoff. The outer `LIMIT` / `OFFSET` trims any ties at the cutoff timestamp.
  *
- * Sorting by `durationMs` keeps the same two-stage shape but moves the cutoff
- * onto the sort column — swapping only the stage-2 `ORDER BY` would sort by
- * duration *within the newest N rows* rather than across the window. The cutoff
- * is the tuple `(Duration, Timestamp)` rather than the scalar `Duration`:
- * durations tie constantly (every `Duration = 0` span), and a scalar
- * `Duration <= cutoff` gate on an ascending sort would drag the whole window
- * back into stage 2. ClickHouse compares tuples lexicographically, and both
- * order keys point the same way, so one comparison against the min (desc) or
- * max (asc) tuple gates exactly the rows the outer LIMIT/OFFSET can reach.
+ * Sorting by `durationMs` keeps the same two-stage shape and gates stage 2 on
+ * scalar `Duration` with `minOrNull`/`maxOrNull` (ClickHouse 24.8 lacks
+ * `Nullable(Tuple)`): an empty stage 1 evaluates to NULL and short-circuits
+ * stage 2 instead of matching the whole window against 0.
  */
 export function tracesListQuery(opts: TracesListOpts) {
 	const limit = opts.limit ?? 25
@@ -1133,12 +1128,16 @@ export function tracesListQuery(opts: TracesListOpts) {
 				.where(baseWhere)
 				.orderBy(["d", sortDir], ["ts", sortDir])
 				.limit(limit + offset)
-			// Descending reads from the largest tuple down, so the cutoff is the
-			// smallest tuple in the slice — and vice versa.
-			const agg = sortDir === "desc" ? "min" : "max"
-			const cutoff = untypedSubqueryExpr(cutoffInner, (sql) => `(SELECT ${agg}((d, ts)) FROM (${sql}))`)
-			const sortKey = CH.untypedExpr("(Duration, Timestamp)")
-			return sortDir === "desc" ? sortKey.gte(cutoff) : sortKey.lte(cutoff)
+			// Descending reads from the largest duration down, so the cutoff is the
+			// smallest duration in the slice — and vice versa. ClickHouse 24.8 lacks
+			// Nullable(Tuple), so gate on scalar Duration with minOrNull/maxOrNull.
+			const agg = sortDir === "desc" ? "minOrNull" : "maxOrNull"
+			const cutoff = subqueryExpr(
+				cutoffInner,
+				T.nullable(T.int64),
+				(sql) => `(SELECT ${agg}(d) FROM (${sql}))`,
+			)
+			return sortDir === "desc" ? $.Duration.gte(cutoff) : $.Duration.lte(cutoff)
 		}
 
 		const cutoffInner = from(Datasources.traces)
@@ -1146,8 +1145,12 @@ export function tracesListQuery(opts: TracesListOpts) {
 			.where(baseWhere)
 			.orderBy(["ts", sortDir])
 			.limit(limit + offset)
-		const agg = sortDir === "desc" ? "min" : "max"
-		const cutoff = subqueryExpr(cutoffInner, T.dateTime64, (sql) => `(SELECT ${agg}(ts) FROM (${sql}))`)
+		const agg = sortDir === "desc" ? "minOrNull" : "maxOrNull"
+		const cutoff = subqueryExpr(
+			cutoffInner,
+			T.nullable(T.dateTime64),
+			(sql) => `(SELECT ${agg}(ts) FROM (${sql}))`,
+		)
 		return sortDir === "desc" ? $.Timestamp.gte(cutoff) : $.Timestamp.lte(cutoff)
 	}
 
@@ -1276,7 +1279,7 @@ function spanSearchFrom<Name extends string>(
 	opts: SpanSearchOpts,
 	limit: number,
 	offset: number,
-	cutoff?: CH.Expr<DateTime.Utc>,
+	cutoff?: CH.Expr<DateTime.Utc | null>,
 ) {
 	const q = from(source)
 		.select(($) => ({
@@ -1369,7 +1372,11 @@ export function spanSearchQuery(opts: SpanSearchOpts) {
 		])
 		.orderBy(["ts", "desc"])
 		.limit(limit + offset)
-	const cutoff = subqueryExpr(cutoffInner, T.dateTime64, (sql) => `(SELECT min(ts) FROM (${sql}))`)
+	const cutoff = subqueryExpr(
+		cutoffInner,
+		T.nullable(T.dateTime64),
+		(sql) => `(SELECT minOrNull(ts) FROM (${sql}))`,
+	)
 
 	return spanSearchFrom(Datasources.traces, opts, limit, offset, cutoff).where(($) => [
 		services === undefined ? undefined : inSubquery($.ServiceName, services),
@@ -1614,7 +1621,11 @@ export function tracesRootListQuery(opts: TracesRootListOpts) {
 		.where(baseWhere)
 		.orderBy(["ts", "desc"])
 		.limit(limit + offset)
-	const cutoff = subqueryExpr(cutoffInner, T.dateTime64, (sql) => `(SELECT min(ts) FROM (${sql}))`)
+	const cutoff = subqueryExpr(
+		cutoffInner,
+		T.nullable(T.dateTime64),
+		(sql) => `(SELECT minOrNull(ts) FROM (${sql}))`,
+	)
 
 	// Stage 2: heavy SpanAttributes lookups read only for rows at/after the cutoff.
 	let q = from(Datasources.traces)

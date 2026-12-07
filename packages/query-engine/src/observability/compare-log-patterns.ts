@@ -1,5 +1,5 @@
 import { Effect, Array as Arr, Order, Result, String as Str } from "effect"
-import type { ListLogsRow } from "../ch/pipe-rows"
+import type { ListLogPatternSamplesRow } from "../ch/pipe-rows"
 import { WarehouseExecutor } from "./WarehouseExecutor"
 import type {
 	CompareLogPatternsInput,
@@ -205,14 +205,14 @@ export const compareLogPatterns = Effect.fn("Observability.compareLogPatterns")(
 
 	const [beforeRows, afterRows, beforeCount, afterCount] = yield* Effect.all(
 		[
-			executor.query<ListLogsRow>(
-				"list_logs",
+			executor.query<ListLogPatternSamplesRow>(
+				"list_log_pattern_samples",
 				{ ...window(input.before), limit: sampleSize },
 				{ profile: "list" },
 			),
 			// Oldest first: with the before sample newest first, both sit against the boundary.
-			executor.query<ListLogsRow>(
-				"list_logs",
+			executor.query<ListLogPatternSamplesRow>(
+				"list_log_pattern_samples",
 				{ ...window(input.after), limit: sampleSize, order: "asc" },
 				{ profile: "list" },
 			),

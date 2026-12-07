@@ -105,11 +105,13 @@ export function registerComparePeriodsTool(server: McpToolRegistrar) {
 					queryWarehouse<ServiceOverviewRow>("service_overview", {
 						start_time: curSt,
 						end_time: curEt,
+						...(service !== undefined && { service_name: service }),
 						...(environment !== undefined && { environments: environment }),
 					}),
 					queryWarehouse<ServiceOverviewRow>("service_overview", {
 						start_time: prevSt,
 						end_time: prevEt,
+						...(service !== undefined && { service_name: service }),
 						...(environment !== undefined && { environments: environment }),
 					}),
 				],

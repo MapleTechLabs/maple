@@ -11,7 +11,7 @@ import type {
 	spanHierarchyQuery,
 	tracesDurationStatsQuery,
 } from "./queries/errors"
-import type { logsCountQuery, logsListQuery } from "./queries/logs"
+import type { LogPatternSampleOutput, logsCountQuery, logsListQuery } from "./queries/logs"
 import type { ListMetricsOutput } from "./queries/metrics"
 import type { serviceApdexTimeseriesQuery, serviceOverviewQuery } from "./queries/services"
 import type { tracesRootListQuery } from "./queries/traces"
@@ -26,6 +26,7 @@ export type ListTracesRow = PipeRow<typeof tracesRootListQuery>
 export type SpanHierarchyRow = PipeRow<typeof spanHierarchyQuery>
 export type TracesDurationStatsRow = PipeRow<typeof tracesDurationStatsQuery>
 export type ListLogsRow = PipeRow<typeof logsListQuery>
+export type ListLogPatternSamplesRow = WireRow<LogPatternSampleOutput>
 export type LogsCountRow = PipeRow<typeof logsCountQuery>
 /** `isMonotonic` stays `boolean | number`: chDB returns 0/1, the remote API a boolean. */
 export type ListMetricsRow = WireRow<ListMetricsOutput>

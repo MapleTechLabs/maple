@@ -390,26 +390,49 @@ describe("tracesFacetsQuery", () => {
 		expect(sql).toContain("positionCaseInsensitive(trace_list_mv.ServiceName, 'api') > 0")
 	})
 
-	it("applies attribute filter with correlated EXISTS", () => {
+	it("applies attribute filter with TraceId IN subquery and bloom prefilters", () => {
 		const q = tracesFacetsQuery({
 			attributeFilterKey: "http.method",
 			attributeFilterValue: "GET",
+			serviceName: "api",
+			attributeIndexMode: "bloom",
+			facet: "service",
 		})
 		const { sql } = compileUnionUnsafe(q, baseParams)
-		expect(sql).toContain("EXISTS")
-		expect(sql).toContain("t_attr.SpanAttributes")
-		expect(sql).toContain("http.method")
+		expect(sql).not.toContain("EXISTS")
+		expect(sql).toContain("trace_list_mv.TraceId IN (SELECT")
+		expect(sql).toContain("FROM traces")
+		expect(sql).toContain("traces.ServiceName = 'api'")
+		expect(sql).toContain("has(mapKeys(SpanAttributes), 'http.method')")
+		expect(sql).toContain("has(mapValues(SpanAttributes), 'GET')")
 	})
 
-	it("applies resource filter with correlated EXISTS", () => {
+	it("applies resource filter with TraceId IN subquery and contains match mode", () => {
 		const q = tracesFacetsQuery({
 			resourceFilterKey: "host.name",
 			resourceFilterValue: "server-1",
+			resourceFilterValueMatchMode: "contains",
+			attributeIndexMode: "bloom",
+			facet: "service",
 		})
 		const { sql } = compileUnionUnsafe(q, baseParams)
-		expect(sql).toContain("EXISTS")
-		expect(sql).toContain("t_res.ResourceAttributes")
-		expect(sql).toContain("host.name")
+		expect(sql).not.toContain("EXISTS")
+		expect(sql).toContain("trace_list_mv.TraceId IN (SELECT")
+		expect(sql).toContain("FROM traces")
+		expect(sql).toContain("positionCaseInsensitive(ResourceAttributes['host.name'], 'server-1') > 0")
+	})
+
+	it("applies resource filter bloom prefilters for exact matches", () => {
+		const q = tracesFacetsQuery({
+			resourceFilterKey: "host.name",
+			resourceFilterValue: "server-1",
+			attributeIndexMode: "bloom",
+			facet: "service",
+		})
+		const { sql } = compileUnionUnsafe(q, baseParams)
+		expect(sql).toContain("trace_list_mv.TraceId IN (SELECT")
+		expect(sql).toContain("has(mapKeys(ResourceAttributes), 'host.name')")
+		expect(sql).toContain("has(mapValues(ResourceAttributes), 'server-1')")
 	})
 
 	it("compiles only the requested branch when facet is set", () => {
