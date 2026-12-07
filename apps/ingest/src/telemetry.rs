@@ -12,6 +12,7 @@ use crate::clickhouse_insert_mappings::{self, InsertMapping};
 use crate::metrics;
 use crate::otel::{
     encode_rows_internal_span, export_client_span, record_stage_error, wal_commit_internal_span,
+    wal_replay_internal_span,
 };
 use crate::outbound;
 use crate::retention::{RetentionSignal, MAX_RETENTION_DAYS};
@@ -229,7 +230,19 @@ enum ClickHouseExportOutcome {
 }
 
 /// Upper bound on how long one batch waits on an open breaker before shedding.
-const MAX_BREAKER_DEFERRAL: Duration = Duration::from_secs(30);
+/// Kept well below the 30s default cooldown so a newly opened breaker defers
+/// briefly and sheds cleanly instead of colliding with the half-open probe window.
+const MAX_BREAKER_DEFERRAL: Duration = Duration::from_secs(10);
+
+/// Consecutive config-class faults (4xx, redirects, blocked addresses, invalid
+/// or insecure URLs) before a tenant's ClickHouse target enters fast-shed cooldown.
+const CONFIG_FAULT_THRESHOLD: u32 = 3;
+
+/// Number of breaker map entries above which idle pruning triggers automatically.
+const BREAKER_PRUNE_THRESHOLD: usize = 1024;
+
+/// Bounded concurrency for exporting distinct target groups within one batch.
+const EXPORT_GROUP_CONCURRENCY: usize = 4;
 
 /// Tuning for the per-org ClickHouse circuit breaker.
 #[derive(Clone, Copy, Debug)]
@@ -284,6 +297,17 @@ enum BreakerState {
     },
 }
 
+/// Tracks persistent config-class faults (4xx, redirects, blocked addresses,
+/// bad/insecure URLs) separately from transient outages so a single malformed
+/// batch does not trip the breaker, while a misconfigured or tarpit endpoint
+/// sheds immediately for `cooldown` instead of stalling co-sharded tenants.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct ConfigFaultState {
+    consecutive: u32,
+    shed_until: Option<Instant>,
+    last_updated: Instant,
+}
+
 /// The pure result of one admission check.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum AdmitStep {
@@ -330,10 +354,12 @@ impl BreakerState {
         if probe_free {
             // One probe at a time: every lane worker consults this state, and an
             // ungated half-open sends all of them at the recovering target at once.
+            // If this caller's deferral window already ran out, carry `deferral_spent`
+            // into `HalfOpen` so a failed probe sheds subsequent batches immediately.
             let id = next_probe_id();
             *self = Self::HalfOpen {
                 opened_at,
-                deferral_spent,
+                deferral_spent: deferral_spent || window_spent,
                 probe: ProbeTicket {
                     id,
                     started_at: now,
@@ -355,7 +381,13 @@ impl BreakerState {
         *self = Self::Closed { failures: 0 };
     }
 
-    fn fail(&mut self, cfg: ClickHouseBreakerConfig, probe: Option<u64>, now: Instant) {
+    fn fail(
+        &mut self,
+        cfg: ClickHouseBreakerConfig,
+        probe: Option<u64>,
+        now: Instant,
+        mark_deferral_spent: bool,
+    ) {
         match *self {
             Self::Closed { failures } => {
                 let failures = failures.saturating_add(1);
@@ -368,7 +400,9 @@ impl BreakerState {
                     Self::Closed { failures }
                 };
             }
-            // The probe failed: back off for another cooldown.
+            // The probe failed: back off for another cooldown. Preserve or set
+            // `deferral_spent` when the probing batch already deferred so later
+            // batches shed immediately instead of stalling another full window.
             Self::HalfOpen {
                 deferral_spent,
                 probe: ticket,
@@ -376,7 +410,7 @@ impl BreakerState {
             } if probe == Some(ticket.id) => {
                 *self = Self::Open {
                     opened_at: now,
-                    deferral_spent,
+                    deferral_spent: deferral_spent || mark_deferral_spent,
                 };
             }
             // A late attempt admitted before the breaker opened, or a superseded probe:
@@ -385,8 +419,8 @@ impl BreakerState {
         }
     }
 
-    /// The probe ended without a verdict on the target (a config-class drop):
-    /// free the slot so the next admission probes at once.
+    /// The probe ended without a verdict on the target: free the slot so the
+    /// next admission probes at once.
     fn release(&mut self, probe: Option<u64>) {
         if let Self::HalfOpen {
             opened_at,
@@ -411,13 +445,14 @@ enum Admission<'a> {
     Shed,
 }
 
-/// One admitted export attempt. Settle it with `succeed` or `fail`; dropping it
-/// unsettled (every config-class `Dropped` exit, or a cancelled future) releases a
-/// half-open probe without counting as target health either way.
+/// One admitted export attempt. Settle it with `succeed`, `fail`,
+/// `fail_with_deferral`, or `fail_config`; dropping it unsettled (e.g. a
+/// cancelled future) releases a half-open probe without a target health verdict.
 #[must_use]
 struct ExportPermit<'a> {
     registry: &'a ClickHouseBreakerRegistry,
     org_id: &'a str,
+    datasource: &'a str,
     probe: Option<u64>,
     settled: bool,
 }
@@ -425,18 +460,75 @@ struct ExportPermit<'a> {
 impl ExportPermit<'_> {
     fn succeed(mut self) {
         self.settled = true;
-        if let Some(state) = self.registry.states.get(self.org_id) {
-            lock_state(&state).succeed();
+        if !self.registry.config_faults.is_empty() {
+            self.registry
+                .config_faults
+                .remove(&(self.org_id.to_owned(), self.datasource.to_owned()));
         }
+        self.registry.last_activity.remove(self.org_id);
+        self.registry.states.remove_if(self.org_id, |_, state| {
+            let mut guard = lock_state(state);
+            guard.succeed();
+            matches!(*guard, BreakerState::Closed { failures: 0 })
+        });
     }
 
-    fn fail(mut self, now: Instant) {
+    #[cfg(test)]
+    fn fail(self, now: Instant) {
+        self.fail_with_deferral(now, false);
+    }
+
+    fn fail_with_deferral(mut self, now: Instant, deferred: bool) {
         self.settled = true;
         if !self.registry.enabled() {
             return;
         }
-        let state = self.registry.state_for(self.org_id);
-        lock_state(&state).fail(self.registry.cfg, self.probe, now);
+        {
+            let state = self
+                .registry
+                .states
+                .entry(self.org_id.to_owned())
+                .or_insert_with(|| Arc::new(Mutex::new(BreakerState::Closed { failures: 0 })));
+            lock_state(&state).fail(self.registry.cfg, self.probe, now, deferred);
+        }
+        self.registry
+            .last_activity
+            .insert(self.org_id.to_owned(), now);
+        self.registry.maybe_prune_idle(now);
+    }
+
+    /// Record a persistent config-class drop (4xx, redirect, blocked address,
+    /// invalid/insecure URL). Frees any half-open probe slot on the transient
+    /// breaker and advances the per-`(org_id, datasource)` config-fault counter
+    /// so a misconfigured table enters fast-shed cooldown without silencing
+    /// healthy tables for the same org.
+    fn fail_config(mut self, now: Instant) {
+        self.settled = true;
+        if let Some(probe) = self.probe {
+            if let Some(state) = self.registry.states.get(self.org_id) {
+                lock_state(&state).release(Some(probe));
+            }
+        }
+        if !self.registry.enabled() {
+            return;
+        }
+        {
+            let mut fault = self
+                .registry
+                .config_faults
+                .entry((self.org_id.to_owned(), self.datasource.to_owned()))
+                .or_insert(ConfigFaultState {
+                    consecutive: 0,
+                    shed_until: None,
+                    last_updated: now,
+                });
+            fault.consecutive = fault.consecutive.saturating_add(1);
+            fault.last_updated = now;
+            if fault.consecutive >= CONFIG_FAULT_THRESHOLD {
+                fault.shed_until = Some(now + self.registry.cfg.cooldown);
+            }
+        }
+        self.registry.maybe_prune_idle(now);
     }
 }
 
@@ -464,6 +556,8 @@ fn lock_state(state: &Mutex<BreakerState>) -> std::sync::MutexGuard<'_, BreakerS
 struct ClickHouseBreakerRegistry {
     cfg: ClickHouseBreakerConfig,
     states: DashMap<String, Arc<Mutex<BreakerState>>>,
+    last_activity: DashMap<String, Instant>,
+    config_faults: DashMap<(String, String), ConfigFaultState>,
     next_probe_id: AtomicU64,
 }
 
@@ -472,6 +566,8 @@ impl ClickHouseBreakerRegistry {
         Self {
             cfg,
             states: DashMap::new(),
+            last_activity: DashMap::new(),
+            config_faults: DashMap::new(),
             next_probe_id: AtomicU64::new(0),
         }
     }
@@ -480,15 +576,19 @@ impl ClickHouseBreakerRegistry {
         self.cfg.failure_threshold > 0
     }
 
-    /// How long one batch may wait on an open breaker before it sheds. Kept to one
-    /// cooldown (at most 30s) and well under the max queue age, because every other
-    /// org on the lane waits behind it and would otherwise age out.
+    /// How long one batch may wait on an open breaker before it sheds.
+    ///
+    /// When `queue_max_age` is set, strictly bounded below `cooldown`
+    /// (`cooldown / 2`, capped at `min(MAX_BREAKER_DEFERRAL, queue_max_age / 4)`)
+    /// so a newly opened breaker sheds cleanly instead of waiting out the full
+    /// cooldown and immediately colliding with the half-open probe window.
     fn deferral_window(&self, queue_max_age: Duration) -> Duration {
-        let window = self.cfg.cooldown.min(MAX_BREAKER_DEFERRAL);
         if queue_max_age.is_zero() {
-            window
+            self.cfg.cooldown.min(MAX_BREAKER_DEFERRAL)
         } else {
-            window.min(queue_max_age / 4)
+            (self.cfg.cooldown / 2)
+                .min(MAX_BREAKER_DEFERRAL)
+                .min(queue_max_age / 4)
         }
     }
 
@@ -500,17 +600,71 @@ impl ClickHouseBreakerRegistry {
             .max(Duration::from_millis(10))
     }
 
-    fn state_for(&self, org_id: &str) -> Arc<Mutex<BreakerState>> {
-        self.states
-            .entry(org_id.to_owned())
-            .or_insert_with(|| Arc::new(Mutex::new(BreakerState::Closed { failures: 0 })))
-            .clone()
+    fn idle_ttl(&self) -> Duration {
+        self.cfg
+            .cooldown
+            .saturating_mul(10)
+            .max(Duration::from_secs(300))
     }
 
-    /// Admit, defer or shed one attempt for `org_id`, deciding and recording any
-    /// spent deferral under one lock. `window_spent` is this batch's own deferral
-    /// running out. Never allocates state for an org that has only ever succeeded.
-    fn admit<'a>(&'a self, org_id: &'a str, now: Instant, window_spent: bool) -> Admission<'a> {
+    fn maybe_prune_idle(&self, now: Instant) {
+        if self.states.len() > BREAKER_PRUNE_THRESHOLD
+            || self.config_faults.len() > BREAKER_PRUNE_THRESHOLD
+        {
+            self.prune_idle(now);
+        }
+    }
+
+    fn prune_idle(&self, now: Instant) {
+        let ttl = self.idle_ttl();
+        let stale_orgs: Vec<String> = self
+            .last_activity
+            .iter()
+            .filter(|entry| now.saturating_duration_since(*entry.value()) >= ttl)
+            .map(|entry| entry.key().clone())
+            .collect();
+        for org_id in stale_orgs {
+            let removed = self
+                .last_activity
+                .remove_if(&org_id, |_, updated| {
+                    now.saturating_duration_since(*updated) >= ttl
+                })
+                .is_some();
+            if removed {
+                self.states.remove(&org_id);
+            }
+        }
+        self.config_faults
+            .retain(|_, state| now.saturating_duration_since(state.last_updated) < ttl);
+    }
+
+    /// Admit, defer or shed one attempt for `(org_id, datasource)`, deciding and
+    /// recording any spent deferral under one lock. `window_spent` is this
+    /// batch's own deferral running out. Never allocates state for an org that
+    /// has only ever succeeded.
+    fn admit<'a>(
+        &'a self,
+        org_id: &'a str,
+        datasource: &'a str,
+        now: Instant,
+        window_spent: bool,
+    ) -> Admission<'a> {
+        if self.enabled() && !self.config_faults.is_empty() {
+            let key = (org_id.to_owned(), datasource.to_owned());
+            if let Some(mut fault) = self.config_faults.get_mut(&key) {
+                if let Some(until) = fault.shed_until {
+                    if now < until {
+                        return Admission::Shed;
+                    }
+                    // Cooldown elapsed: admit one probe attempt and re-arm the
+                    // shed window so concurrent batches on other lanes shed while
+                    // the probe runs. A successful delivery clears the entry.
+                    fault.shed_until = Some(now + self.cfg.cooldown);
+                    fault.consecutive = CONFIG_FAULT_THRESHOLD.saturating_sub(1);
+                    fault.last_updated = now;
+                }
+            }
+        }
         let step = match self.states.get(org_id) {
             Some(state) if self.enabled() => {
                 lock_state(&state).admit(self.cfg, now, window_spent, || {
@@ -523,6 +677,7 @@ impl ClickHouseBreakerRegistry {
             AdmitStep::Attempt { probe } => Admission::Attempt(ExportPermit {
                 registry: self,
                 org_id,
+                datasource,
                 probe,
                 settled: false,
             }),
@@ -1118,6 +1273,137 @@ impl std::fmt::Debug for TelemetryPipeline {
     }
 }
 
+/// Process-wide heap cap on inline frame payloads held across all export lane
+/// channels. Once reached, new and replayed frames drop their in-memory `Bytes`
+/// and carry only their WAL coordinates (`FramePayload::OnDisk`), preventing
+/// large WAL backlogs (up to tens of GiB) from OOM-killing small gateway hosts.
+const DEFAULT_EXPORT_QUEUE_PAYLOAD_MAX_BYTES: u64 = 256 * 1024 * 1024;
+
+#[derive(Debug)]
+struct ExportQueuePayloadBudget {
+    used: AtomicU64,
+    max_bytes: u64,
+}
+
+impl ExportQueuePayloadBudget {
+    const fn new(max_bytes: u64) -> Self {
+        Self {
+            used: AtomicU64::new(0),
+            max_bytes,
+        }
+    }
+
+    #[cfg(test)]
+    fn used_bytes(&self) -> u64 {
+        self.used.load(Ordering::Acquire)
+    }
+
+    fn try_reserve(&self, bytes: u64) -> bool {
+        if bytes == 0 {
+            return true;
+        }
+        let mut current = self.used.load(Ordering::Relaxed);
+        loop {
+            let Some(next) = current.checked_add(bytes) else {
+                return false;
+            };
+            if next > self.max_bytes {
+                return false;
+            }
+            match self.used.compare_exchange_weak(
+                current,
+                next,
+                Ordering::AcqRel,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => {
+                    metrics::export_queue_payload_bytes(next);
+                    return true;
+                }
+                Err(observed) => current = observed,
+            }
+        }
+    }
+
+    fn release(&self, bytes: u64) {
+        if bytes == 0 {
+            return;
+        }
+        let prev = self
+            .used
+            .fetch_update(Ordering::AcqRel, Ordering::Relaxed, |current| {
+                Some(current.saturating_sub(bytes))
+            })
+            .unwrap_or_default();
+        metrics::export_queue_payload_bytes(prev.saturating_sub(bytes));
+    }
+}
+
+#[derive(Debug)]
+struct InlinePayload {
+    bytes: Bytes,
+    budget: Option<Arc<ExportQueuePayloadBudget>>,
+    reserved_bytes: u64,
+}
+
+impl Drop for InlinePayload {
+    fn drop(&mut self) {
+        if let Some(budget) = &self.budget {
+            budget.release(self.reserved_bytes);
+        }
+    }
+}
+
+#[derive(Debug)]
+enum FramePayload {
+    /// Resident in RAM and accounted against `ExportQueuePayloadBudget`.
+    Inline(InlinePayload),
+    /// Payload bytes were dropped to stay under the heap budget; `ExportWorker`
+    /// reloads them lazily from `(segment, start, end)` in the WAL segment file.
+    OnDisk,
+}
+
+impl FramePayload {
+    fn from_bytes(bytes: Bytes, budget: Option<&Arc<ExportQueuePayloadBudget>>) -> Self {
+        let len = bytes.len() as u64;
+        match budget {
+            Some(budget) => {
+                if budget.try_reserve(len) {
+                    Self::Inline(InlinePayload {
+                        bytes,
+                        budget: Some(Arc::clone(budget)),
+                        reserved_bytes: len,
+                    })
+                } else {
+                    Self::OnDisk
+                }
+            }
+            None => Self::inline_untracked(bytes),
+        }
+    }
+
+    fn inline_untracked(bytes: Bytes) -> Self {
+        Self::Inline(InlinePayload {
+            bytes,
+            budget: None,
+            reserved_bytes: 0,
+        })
+    }
+
+    #[cfg(test)]
+    fn as_inline(&self) -> Option<&Bytes> {
+        match self {
+            Self::Inline(inline) => Some(&inline.bytes),
+            Self::OnDisk => None,
+        }
+    }
+
+    #[cfg(test)]
+    const fn is_on_disk(&self) -> bool {
+        matches!(self, Self::OnDisk)
+    }
+}
+
 struct PipelineInner {
     cfg: Arc<TinybirdConfig>,
     wal: Arc<ShardedWal>,
@@ -1125,12 +1411,19 @@ struct PipelineInner {
     /// `lane_index`. A full ClickHouse lane can no longer back-pressure the
     /// co-sharded Tinybird lane.
     lane_senders: Vec<mpsc::Sender<QueuedFrame>>,
+    /// Per-lane flag set while a background boot replay task is streaming
+    /// backlog into `lane_senders[lane]`. Rejects live accepts on that lane
+    /// until replay finishes so newer frames in `active_seq` never enter the
+    /// channel ahead of older replayed segments and advance the cursor past them.
+    lane_replaying: Vec<Arc<AtomicBool>>,
     org_queue_bytes: Arc<DashMap<String, Arc<AtomicU64>>>,
-    /// Spawned export worker tasks, joined on shutdown before S3 retirement.
+    export_queue_payload_budget: Arc<ExportQueuePayloadBudget>,
+    /// Spawned export worker and background replay tasks, joined on shutdown
+    /// before S3 retirement.
     worker_handles: tokio::sync::Mutex<Vec<tokio::task::JoinHandle<()>>>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 struct QueuedFrame {
     /// WAL shard the frame routed to (for metric labelling). The lane it belongs
     /// to is implied by the worker draining it (one worker per lane).
@@ -1149,8 +1442,9 @@ struct QueuedFrame {
     /// one. In-memory only: replay reads it back from the frame's first row.
     retention_days: Option<u16>,
     row_count: usize,
-    /// Shared with the WAL append that wrote it, so the rows are held once.
-    payload: Bytes,
+    /// Inline while within `ExportQueuePayloadBudget`, or `OnDisk` when the
+    /// heap cap is reached (reloaded lazily by `ExportWorker` from the WAL).
+    payload: FramePayload,
     /// Trace context of the request that enqueued this frame, so the export
     /// batch can link back to it. In-memory only — deliberately not part of the
     /// WAL frame, because a frame replayed after a restart belongs to a trace
@@ -1162,6 +1456,12 @@ struct QueuedFrame {
     /// recovered backlog gets a full max-age window to export in rather than
     /// being shed on sight for having been written before the restart.
     enqueued_at: Instant,
+}
+
+impl QueuedFrame {
+    fn payload_len(&self) -> usize {
+        usize::try_from(self.queued_bytes).unwrap_or(usize::MAX)
+    }
 }
 
 #[derive(Debug)]
@@ -1227,6 +1527,25 @@ impl TelemetryPipeline {
         require_tinybird_credentials: bool,
         segment_store: Option<Arc<WalSegmentStore>>,
     ) -> Result<Self, String> {
+        Self::new_with_object_store_and_payload_budget(
+            cfg,
+            http,
+            clickhouse_targets,
+            require_tinybird_credentials,
+            segment_store,
+            DEFAULT_EXPORT_QUEUE_PAYLOAD_MAX_BYTES,
+        )
+        .await
+    }
+
+    async fn new_with_object_store_and_payload_budget(
+        cfg: TinybirdConfig,
+        http: impl Into<HttpClient>,
+        clickhouse_targets: Option<Arc<dyn ClickHouseTargetProvider>>,
+        require_tinybird_credentials: bool,
+        segment_store: Option<Arc<WalSegmentStore>>,
+        export_queue_payload_max_bytes: u64,
+    ) -> Result<Self, String> {
         let http: HttpClient = http.into();
         // A second client, for tenant-controlled destinations only.
         //
@@ -1273,9 +1592,13 @@ impl TelemetryPipeline {
             wal.attach_object_store(store);
         }
         let org_queue_bytes = Arc::new(DashMap::new());
+        let export_queue_payload_budget =
+            Arc::new(ExportQueuePayloadBudget::new(export_queue_payload_max_bytes));
         let clickhouse_breakers = Arc::new(ClickHouseBreakerRegistry::new(cfg.clickhouse_breaker));
-        let mut lane_senders = Vec::with_capacity(cfg.wal_shards * LANES_PER_SHARD);
-        let mut worker_handles = Vec::with_capacity(cfg.wal_shards * LANES_PER_SHARD);
+        let num_lanes = cfg.wal_shards * LANES_PER_SHARD;
+        let mut lane_senders = Vec::with_capacity(num_lanes);
+        let mut lane_replaying = Vec::with_capacity(num_lanes);
+        let mut worker_handles = Vec::with_capacity(num_lanes);
 
         for shard in 0..cfg.wal_shards {
             for destination in ExportDestination::ALL {
@@ -1285,6 +1608,7 @@ impl TelemetryPipeline {
                 let (sender, receiver) = mpsc::channel(cfg.queue_channel_capacity);
                 debug_assert_eq!(lane_senders.len(), lane_index(shard, destination));
                 lane_senders.push(sender);
+                lane_replaying.push(Arc::new(AtomicBool::new(false)));
                 let worker = ExportWorker {
                     lane: lane_index(shard, destination),
                     shard,
@@ -1298,6 +1622,8 @@ impl TelemetryPipeline {
                     clickhouse_http: clickhouse_http.clone(),
                     receiver,
                     shutdown: wal.subscribe_shutdown(),
+                    #[cfg(test)]
+                    fail_gzip: false,
                 };
                 worker_handles.push(tokio::spawn(worker.run()));
             }
@@ -1308,7 +1634,9 @@ impl TelemetryPipeline {
                 cfg,
                 wal,
                 lane_senders,
+                lane_replaying,
                 org_queue_bytes,
+                export_queue_payload_budget,
                 worker_handles: tokio::sync::Mutex::new(worker_handles),
             }),
         };
@@ -1596,6 +1924,12 @@ impl TelemetryPipeline {
         if let Some(detail) = never_fits {
             return Err(PipelineError::TooLarge(detail));
         }
+        if self.inner.lane_replaying[lane].load(Ordering::Acquire) {
+            metrics::backpressure_shed(org_id, destination.as_str(), signal.as_str());
+            return Err(PipelineError::Backpressure(
+                "Telemetry WAL replay in progress",
+            ));
+        }
 
         self.reserve_org_queue_bytes(org_id, row_bytes)?;
         let org = OrgBytesReservation {
@@ -1781,6 +2115,17 @@ impl TelemetryPipeline {
                 // Route to the destination's own lane so a stalled ClickHouse export
                 // cannot fill the Tinybird channel for the same shard (and vice versa).
                 let lane = lane_index(shard, destination);
+                if self.inner.lane_replaying[lane].load(Ordering::Acquire) {
+                    metrics::backpressure_shed(
+                        &frame.org_id,
+                        frame.destination.as_str(),
+                        frame.signal.as_str(),
+                    );
+                    record_failing_frame(shard, lane, &frame.datasource);
+                    return Err(PipelineError::Backpressure(
+                        "Telemetry WAL replay in progress",
+                    ));
+                }
                 // A planned request's frames draw on what it reserved up front.
                 let mut grant = grant.as_deref_mut().filter(|grant| grant.lane == lane);
                 let granted = grant.as_mut().and_then(|grant| grant.permits.pop());
@@ -1816,8 +2161,15 @@ impl TelemetryPipeline {
                 let reserved = hold.as_ref().is_some_and(|hold| hold.wal_bytes > 0);
                 // The append writes the rows from the frame's own buffer.
                 let payload = frame.payload.clone();
-                let deliver =
-                    queued_delivery(frame, shard, permit, reservation, source_span.clone(), hold);
+                let deliver = queued_delivery(
+                    frame,
+                    shard,
+                    permit,
+                    reservation,
+                    source_span.clone(),
+                    hold,
+                    Arc::clone(&self.inner.export_queue_payload_budget),
+                );
                 let appended = self
                     .inner
                     .wal
@@ -1937,86 +2289,269 @@ impl TelemetryPipeline {
     }
 
     #[hotpath::measure]
+    async fn replay_committed_frames(&self) -> Result<(), String> {
+        let lanes = (0..self.inner.lane_senders.len()).map(|lane| self.replay_lane_on_boot(lane));
+        if let Err(error) = futures_util::future::try_join_all(lanes).await {
+            self.stop_background_workers().await;
+            return Err(error);
+        }
+        Ok(())
+    }
+
     #[expect(
         clippy::cognitive_complexity,
         reason = "WAL recovery: the branches are the recovery cases, and each needs the others' \
                   context to be readable"
     )]
-    async fn replay_committed_frames(&self) -> Result<(), String> {
-        for lane in 0..self.inner.lane_senders.len() {
-            let (cursor, segments) = match self.inner.wal.replay_segments(lane).await {
-                Ok(plan) => plan,
+    async fn replay_lane_on_boot(&self, lane: usize) -> Result<(), String> {
+        let (cursor, segments) = match self.inner.wal.replay_segments(lane).await {
+            Ok(plan) => plan,
+            Err(error) => {
+                error!(lane, error = %error, "Failed to list ingest WAL replay segments");
+                return Err(error);
+            }
+        };
+        let active_seq = self
+            .inner
+            .wal
+            .lanes
+            .get(lane)
+            .map_or(0, |lane_ref| lane_ref.active_seq.load(Ordering::Acquire));
+        let mut total_replayed = 0usize;
+        let mut seg_iter = segments.into_iter();
+        while let Some(seq) = seg_iter.next() {
+            let start_offset = if seq == cursor.seq { cursor.offset } else { 0 };
+            let frames = match self
+                .inner
+                .wal
+                .replay_segment(
+                    lane,
+                    seq,
+                    start_offset,
+                    Some(Arc::clone(&self.inner.export_queue_payload_budget)),
+                )
+                .await
+            {
+                Ok(frames) => frames,
                 Err(error) => {
-                    error!(lane, error = %error, "Failed to list ingest WAL replay segments");
+                    error!(
+                        lane,
+                        segment = seq,
+                        error = %error,
+                        "Failed to replay ingest WAL segment; refusing to open lane with skipped backlog"
+                    );
                     return Err(error);
                 }
             };
-            let active_seq = self
-                .inner
-                .wal
-                .lanes
-                .get(lane)
-                .map_or(0, |lane_ref| lane_ref.active_seq.load(Ordering::Acquire));
-            let mut total_replayed = 0usize;
-            for seq in segments {
-                let start_offset = if seq == cursor.seq { cursor.offset } else { 0 };
-                let frames = match self.inner.wal.replay_segment(lane, seq, start_offset).await {
-                    Ok(frames) => frames,
-                    Err(error) => {
-                        error!(
+            if frames.is_empty() {
+                if seq < active_seq {
+                    if let Err(error) = self
+                        .inner
+                        .wal
+                        .reclaim_empty_replayed(lane, seq, start_offset)
+                        .await
+                    {
+                        warn!(
                             lane,
                             segment = seq,
-                            error = %error,
-                            "Failed to replay ingest WAL segment; refusing to open lane with skipped backlog"
+                            %error,
+                            "Failed to advance WAL cursor past empty replayed segment"
                         );
-                        return Err(error);
-                    }
-                };
-                if frames.is_empty() {
-                    if seq < active_seq {
-                        if let Err(error) = self
-                            .inner
-                            .wal
-                            .reclaim_empty_replayed(lane, seq, start_offset)
-                            .await
-                        {
-                            warn!(
-                                lane,
-                                segment = seq,
-                                %error,
-                                "Failed to advance WAL cursor past empty replayed segment"
-                            );
-                        }
-                    }
-                    continue;
-                }
-                total_replayed += frames.len();
-                let mut stopped = false;
-                for frame in frames {
-                    add_org_queue_bytes(
-                        &self.inner.org_queue_bytes,
-                        &frame.org_id,
-                        frame.queued_bytes,
-                    );
-                    if self.inner.lane_senders[lane].send(frame).await.is_err() {
-                        error!(lane, "Ingest WAL replay worker stopped");
-                        stopped = true;
-                        break;
                     }
                 }
-                if stopped {
-                    break;
-                }
+                continue;
             }
-            if total_replayed > 0 {
-                info!(
-                    lane,
-                    frames = total_replayed,
-                    "Replaying committed ingest WAL frames"
-                );
+            let mut frame_iter = frames.into_iter();
+            while let Some(frame) = frame_iter.next() {
+                match self.inner.lane_senders[lane].try_reserve() {
+                    Ok(permit) => {
+                        add_org_queue_bytes(
+                            &self.inner.org_queue_bytes,
+                            &frame.org_id,
+                            frame.queued_bytes,
+                        );
+                        permit.send(frame);
+                        total_replayed += 1;
+                    }
+                    Err(mpsc::error::TrySendError::Full(())) => {
+                        // The lane has more committed frames than its channel
+                        // holds: stream the rest in a background task so boot
+                        // never deadlocks or blocks `/ready`.
+                        let remaining_frames: Vec<QueuedFrame> =
+                            std::iter::once(frame).chain(frame_iter).collect();
+                        let remaining_segments: Vec<u64> = seg_iter.collect();
+                        self.spawn_background_replay(
+                            lane,
+                            active_seq,
+                            cursor,
+                            remaining_frames,
+                            remaining_segments,
+                            total_replayed,
+                        )
+                        .await;
+                        return Ok(());
+                    }
+                    Err(mpsc::error::TrySendError::Closed(())) => {
+                        error!(lane, "Ingest WAL replay worker stopped");
+                        return Ok(());
+                    }
+                }
             }
         }
+        if total_replayed > 0 {
+            info!(
+                lane,
+                frames = total_replayed,
+                "Replaying committed ingest WAL frames"
+            );
+        }
         Ok(())
+    }
+
+    async fn spawn_background_replay(
+        &self,
+        lane: usize,
+        active_seq: u64,
+        cursor: SegmentCursor,
+        remaining_frames: Vec<QueuedFrame>,
+        remaining_segments: Vec<u64>,
+        total_replayed: usize,
+    ) {
+        let replaying = Arc::clone(&self.inner.lane_replaying[lane]);
+        replaying.store(true, Ordering::Release);
+        let background = BackgroundReplay {
+            lane,
+            active_seq,
+            cursor,
+            remaining_frames,
+            remaining_segments,
+            wal: Arc::clone(&self.inner.wal),
+            sender: self.inner.lane_senders[lane].clone(),
+            org_queue_bytes: Arc::clone(&self.inner.org_queue_bytes),
+            payload_budget: Arc::clone(&self.inner.export_queue_payload_budget),
+            total_replayed,
+            replaying,
+            shutdown: self.inner.wal.subscribe_shutdown(),
+        };
+        let span = wal_replay_internal_span(lane);
+        let handle = tokio::spawn(background.run().instrument(span));
+        self.inner.worker_handles.lock().await.push(handle);
+    }
+}
+
+struct ReplayFlagGuard(Arc<AtomicBool>);
+
+impl Drop for ReplayFlagGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+struct BackgroundReplay {
+    lane: usize,
+    active_seq: u64,
+    cursor: SegmentCursor,
+    remaining_frames: Vec<QueuedFrame>,
+    remaining_segments: Vec<u64>,
+    wal: Arc<ShardedWal>,
+    sender: mpsc::Sender<QueuedFrame>,
+    org_queue_bytes: Arc<DashMap<String, Arc<AtomicU64>>>,
+    payload_budget: Arc<ExportQueuePayloadBudget>,
+    total_replayed: usize,
+    replaying: Arc<AtomicBool>,
+    shutdown: watch::Receiver<bool>,
+}
+
+impl BackgroundReplay {
+    async fn run(mut self) {
+        let _guard = ReplayFlagGuard(Arc::clone(&self.replaying));
+        let remaining_frames = std::mem::take(&mut self.remaining_frames);
+        for frame in remaining_frames {
+            if !self.send_frame(frame).await {
+                return;
+            }
+        }
+        let remaining_segments = std::mem::take(&mut self.remaining_segments);
+        for seq in remaining_segments {
+            if *self.shutdown.borrow() {
+                return;
+            }
+            let start_offset = if seq == self.cursor.seq {
+                self.cursor.offset
+            } else {
+                0
+            };
+            let frames = match self
+                .wal
+                .replay_segment(
+                    self.lane,
+                    seq,
+                    start_offset,
+                    Some(Arc::clone(&self.payload_budget)),
+                )
+                .await
+            {
+                Ok(frames) => frames,
+                Err(error) => {
+                    record_stage_error(&tracing::Span::current(), "wal_replay", &error, true);
+                    error!(
+                        lane = self.lane,
+                        segment = seq,
+                        error = %error,
+                        "Failed to replay ingest WAL segment in background"
+                    );
+                    break;
+                }
+            };
+            if frames.is_empty() {
+                if seq < self.active_seq {
+                    if let Err(error) = self
+                        .wal
+                        .reclaim_empty_replayed(self.lane, seq, start_offset)
+                        .await
+                    {
+                        warn!(
+                            lane = self.lane,
+                            segment = seq,
+                            %error,
+                            "Failed to advance WAL cursor past empty replayed segment"
+                        );
+                    }
+                }
+                continue;
+            }
+            for frame in frames {
+                if !self.send_frame(frame).await {
+                    return;
+                }
+            }
+        }
+        tracing::Span::current().record("maple.ingest.replayed_frames", self.total_replayed);
+        if self.total_replayed > 0 {
+            info!(
+                lane = self.lane,
+                frames = self.total_replayed,
+                "Replaying committed ingest WAL frames"
+            );
+        }
+    }
+
+    async fn send_frame(&mut self, frame: QueuedFrame) -> bool {
+        let permit = tokio::select! {
+            biased;
+            () = wait_for_shutdown(&mut self.shutdown) => return false,
+            reserved = self.sender.reserve() => match reserved {
+                Ok(permit) => permit,
+                Err(_) => {
+                    error!(lane = self.lane, "Ingest WAL replay worker stopped");
+                    return false;
+                }
+            },
+        };
+        add_org_queue_bytes(&self.org_queue_bytes, &frame.org_id, frame.queued_bytes);
+        permit.send(frame);
+        self.total_replayed += 1;
+        true
     }
 }
 
@@ -2287,6 +2822,7 @@ fn queued_delivery(
     reservation: OrgBytesReservation,
     source_span: Option<SpanContext>,
     hold: Option<FrameHold>,
+    payload_budget: Arc<ExportQueuePayloadBudget>,
 ) -> Delivery {
     Box::new(move |segment, start, end| {
         if let Some(hold) = &hold {
@@ -2294,6 +2830,7 @@ fn queued_delivery(
         }
         let queued_bytes = reservation.bytes;
         reservation.commit();
+        let payload = FramePayload::from_bytes(frame.payload, Some(&payload_budget));
         permit.send(QueuedFrame {
             shard,
             segment,
@@ -2306,7 +2843,7 @@ fn queued_delivery(
             datasource: frame.datasource,
             retention_days: frame.retention_days,
             row_count: frame.row_count,
-            payload: frame.payload,
+            payload,
             source_span,
             enqueued_at: Instant::now(),
         });
@@ -3029,6 +3566,45 @@ impl WalLane {
             .await
             .ok()
             .flatten()
+    }
+
+    /// Read payloads for one or more frames spilled to `FramePayload::OnDisk`,
+    /// reusing the open file handle across consecutive frames in the same
+    /// segment and verifying each frame's magic, CRC32, and expected end offset.
+    fn read_frame_payloads(&self, coords: &[(u64, u64, u64)]) -> Result<Vec<Vec<u8>>, String> {
+        let mut payloads = Vec::with_capacity(coords.len());
+        let mut open: Option<(u64, File)> = None;
+        for &(seq, start, end) in coords {
+            let (open_seq, mut file) = match open.take() {
+                Some((open_seq, file)) if open_seq == seq => (open_seq, file),
+                _ => {
+                    let path = segment_path(&self.dir, seq);
+                    let opened = OpenOptions::new().read(true).open(&path).map_err(|error| {
+                        format!(
+                            "open WAL segment {} for on-disk frame reload: {error}",
+                            path.display()
+                        )
+                    })?;
+                    (seq, opened)
+                }
+            };
+            file.seek(SeekFrom::Start(start))
+                .map_err(|error| format!("seek WAL segment {seq} to offset {start}: {error}"))?;
+            let decoded = read_wal_frame(&mut file, start)
+                .map_err(|error| format!("read on-disk WAL frame at ({seq}, {start}): {error}"))?
+                .ok_or_else(|| {
+                    format!("missing on-disk WAL frame at segment {seq} offset {start}")
+                })?;
+            if decoded.end != end {
+                return Err(format!(
+                    "on-disk WAL frame at ({seq}, {start}) ended at {}, expected {end}",
+                    decoded.end
+                ));
+            }
+            payloads.push(decoded.payload);
+            open = Some((open_seq, file));
+        }
+        Ok(payloads)
     }
 
     /// Re-apply the export cursor, reclaiming a sealed segment it already finished.
@@ -3886,11 +4462,31 @@ impl ShardedWal {
         lane: usize,
         seq: u64,
         start_offset: u64,
+        payload_budget: Option<Arc<ExportQueuePayloadBudget>>,
     ) -> Result<Vec<QueuedFrame>, String> {
         let lane_ref = self.lane(lane)?;
-        tokio::task::spawn_blocking(move || replay_segment(lane, &lane_ref, seq, start_offset))
+        tokio::task::spawn_blocking(move || {
+            replay_segment(lane, &lane_ref, seq, start_offset, payload_budget.as_ref())
+        })
+        .await
+        .map_err(|error| format!("join WAL replay segment: {error}"))?
+    }
+
+    async fn read_frame_payloads(
+        &self,
+        lane: usize,
+        coords: Vec<(u64, u64, u64)>,
+    ) -> Result<Vec<Vec<u8>>, String> {
+        let lane_ref = self.lane(lane)?;
+        tokio::task::spawn_blocking(move || lane_ref.read_frame_payloads(&coords))
             .await
-            .map_err(|error| format!("join WAL replay segment: {error}"))?
+            .map_err(|error| format!("join WAL frame payload reload: {error}"))?
+    }
+
+    fn forget_committed(&self, lane: usize, bytes: u64) {
+        if let Some(lane_ref) = self.lanes.get(lane) {
+            lane_ref.forget_committed(bytes);
+        }
     }
 
     #[cfg(test)]
@@ -4451,6 +5047,7 @@ fn replay_segment(
     lane_ref: &WalLane,
     seq: u64,
     start_offset: u64,
+    payload_budget: Option<&Arc<ExportQueuePayloadBudget>>,
 ) -> Result<Vec<QueuedFrame>, String> {
     let shard = lane / LANES_PER_SHARD;
     let path = segment_path(&lane_ref.dir, seq);
@@ -4495,19 +5092,22 @@ fn replay_segment(
             }
         };
         offset = frame.end;
+        let queued_bytes = frame.payload.len() as u64;
+        let retention_days = replayed_stamp(frame.signal, &frame.payload);
+        let payload = FramePayload::from_bytes(Bytes::from(frame.payload), payload_budget);
         frames.push(QueuedFrame {
             shard,
             segment: seq,
             start,
             end: frame.end,
             org_id: frame.org_id,
-            queued_bytes: frame.payload.len() as u64,
+            queued_bytes,
             signal: frame.signal,
             destination: frame.destination,
             datasource: frame.datasource,
-            retention_days: replayed_stamp(frame.signal, &frame.payload),
+            retention_days,
             row_count: frame.row_count,
-            payload: Bytes::from(frame.payload),
+            payload,
             // Replayed from disk after a restart: the originating trace is gone.
             source_span: None,
             // Stamped now, not at the original commit, which did not survive
@@ -4532,7 +5132,7 @@ fn replay_lane(lane: usize, lane_ref: &WalLane) -> Result<Vec<QueuedFrame>, Stri
     let mut frames = Vec::new();
     for seq in segments {
         let start_offset = if seq == cursor.seq { cursor.offset } else { 0 };
-        frames.extend(replay_segment(lane, lane_ref, seq, start_offset)?);
+        frames.extend(replay_segment(lane, lane_ref, seq, start_offset, None)?);
     }
     Ok(frames)
 }
@@ -4924,19 +5524,154 @@ fn release_org_queue_bytes(
     if org_id.is_empty() || bytes == 0 {
         return;
     }
-    if let Some(counter) = counters.get(org_id).map(|entry| Arc::clone(entry.value())) {
+    let next_value = if let Some(counter) = counters.get(org_id).map(|entry| Arc::clone(entry.value())) {
         let mut current = counter.load(Ordering::Relaxed);
         loop {
             let next = current.saturating_sub(bytes);
             match counter.compare_exchange(current, next, Ordering::AcqRel, Ordering::Relaxed) {
                 Ok(_) => {
                     metrics::org_queue_bytes(org_id, next);
-                    return;
+                    break Some(next);
                 }
                 Err(observed) => current = observed,
             }
         }
+    } else {
+        None
+    };
+    if next_value == Some(0) {
+        // Prune zero-count entries only when no other thread holds a cloned Arc
+        // to the same counter, under DashMap's shard write lock, preventing both
+        // unbounded map growth and split-counter races.
+        counters.remove_if(org_id, |_, entry| {
+            Arc::strong_count(entry) == 1 && entry.load(Ordering::Acquire) == 0
+        });
     }
+}
+
+/// Releases `org_queue_bytes` for every frame in a popped export batch on EVERY
+/// exit path (normal completion, `gzip_blocking` or WAL reload error, cursor
+/// write failure, or shutdown cancellation). Disarmed only when returning
+/// `ExportPass::Fenced`, because the caller retries the same `frames` slice.
+struct BatchOrgBytesGuard<'a> {
+    counters: &'a Arc<DashMap<String, Arc<AtomicU64>>>,
+    frames: &'a [QueuedFrame],
+    armed: bool,
+}
+
+impl BatchOrgBytesGuard<'_> {
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for BatchOrgBytesGuard<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            for frame in self.frames {
+                release_org_queue_bytes(self.counters, &frame.org_id, frame.queued_bytes);
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct TinybirdGroupMeta<'a> {
+    datasource: &'a str,
+    retention_days: Option<u16>,
+    signal: TelemetrySignal,
+    is_audit_trail: bool,
+    org_id: &'a str,
+}
+
+#[derive(Clone, Copy)]
+struct ClickHouseGroupMeta<'a> {
+    org_id: &'a str,
+    datasource: &'a str,
+    signal: TelemetrySignal,
+    has_audit_trail: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum ClickHouseUrlError {
+    InvalidUrl(String),
+    InsecureEndpoint(&'static str),
+    UrlCredentialsForbidden,
+    UnexpectedQueryParams,
+    BlockedAddress(String),
+}
+
+impl ClickHouseUrlError {
+    const fn reason(&self) -> &'static str {
+        match self {
+            Self::InvalidUrl(_) => "invalid_url",
+            Self::InsecureEndpoint(_) => "insecure_endpoint",
+            Self::UrlCredentialsForbidden => "url_credentials_forbidden",
+            Self::UnexpectedQueryParams => "unexpected_query_params",
+            Self::BlockedAddress(_) => "blocked_address",
+        }
+    }
+
+    fn message(&self) -> &str {
+        match self {
+            Self::InvalidUrl(err) | Self::BlockedAddress(err) => err.as_str(),
+            Self::InsecureEndpoint(msg) => msg,
+            Self::UrlCredentialsForbidden => {
+                "ClickHouse endpoint URL must not contain userinfo credentials"
+            }
+            Self::UnexpectedQueryParams => {
+                "ClickHouse endpoint URL must not contain query parameters"
+            }
+        }
+    }
+}
+
+fn validate_and_build_clickhouse_url(
+    target: &ClickHouseTarget,
+    sql: &str,
+    allow_private_endpoints: bool,
+) -> Result<url::Url, ClickHouseUrlError> {
+    let endpoint_url = target.endpoint.trim_end_matches('/');
+    let mut request_url = url::Url::parse(endpoint_url)
+        .map_err(|error| ClickHouseUrlError::InvalidUrl(error.to_string()))?;
+    match request_url.scheme() {
+        "https" => {}
+        "http" => {
+            if !target.password.is_empty() {
+                return Err(ClickHouseUrlError::InsecureEndpoint(
+                    "password-authenticated endpoint must use https",
+                ));
+            }
+        }
+        other => {
+            return Err(ClickHouseUrlError::InvalidUrl(format!(
+                "unsupported ClickHouse URL scheme '{other}'"
+            )));
+        }
+    }
+    if !request_url.username().is_empty() || request_url.password().is_some() {
+        return Err(ClickHouseUrlError::UrlCredentialsForbidden);
+    }
+    if request_url.query().is_some() {
+        return Err(ClickHouseUrlError::UnexpectedQueryParams);
+    }
+    request_url.set_fragment(None);
+    if !allow_private_endpoints {
+        if let Some(blocked) = outbound::blocked_literal_host(&request_url) {
+            return Err(ClickHouseUrlError::BlockedAddress(blocked.to_string()));
+        }
+    }
+    {
+        let mut query = request_url.query_pairs_mut();
+        query
+            .append_pair("database", target.database.as_str())
+            .append_pair("async_insert", "1")
+            .append_pair("wait_for_async_insert", "1")
+            .append_pair("input_format_skip_unknown_fields", "1")
+            .append_pair("date_time_input_format", "best_effort")
+            .append_pair("query", sql);
+    }
+    Ok(request_url)
 }
 
 /// One batch's state across fenced passes: frames already acknowledged or
@@ -4974,6 +5709,8 @@ struct ExportWorker {
     clickhouse_http: HttpClient,
     receiver: mpsc::Receiver<QueuedFrame>,
     shutdown: watch::Receiver<bool>,
+    #[cfg(test)]
+    fail_gzip: bool,
 }
 
 impl ExportWorker {
@@ -4991,7 +5728,7 @@ impl ExportWorker {
             };
             let batch_started = Instant::now();
             let mut batch_rows = frame.row_count;
-            let mut batch_bytes = frame.payload.len();
+            let mut batch_bytes = frame.payload_len();
             buffer.push(frame);
             if !is_batch_full(&self.cfg, batch_rows, batch_bytes) {
                 let deadline = sleep(self.cfg.batch_max_wait);
@@ -5004,7 +5741,7 @@ impl ExportWorker {
                             match maybe {
                                 Some(frame) => {
                                     batch_rows = batch_rows.saturating_add(frame.row_count);
-                                    batch_bytes = batch_bytes.saturating_add(frame.payload.len());
+                                    batch_bytes = batch_bytes.saturating_add(frame.payload_len());
                                     buffer.push(frame);
                                     if is_batch_full(&self.cfg, batch_rows, batch_bytes) {
                                         break;
@@ -5098,6 +5835,18 @@ impl ExportWorker {
         if frames.is_empty() {
             return Ok(ExportPass::Done);
         }
+        // Ensures org_queue_bytes is released on EVERY exit path (normal return,
+        // gzip/disk error, cursor failure, or shutdown cancellation). Disarmed
+        // only on `ExportPass::Fenced` when the same slice will be retried.
+        let mut org_bytes_guard = BatchOrgBytesGuard {
+            counters: &self.org_queue_bytes,
+            frames,
+            armed: true,
+        };
+        let exported_bytes: u64 = frames
+            .iter()
+            .map(|frame| frame.end.saturating_sub(frame.start))
+            .sum();
         // A lane only ever carries one destination, so the cursor (a single
         // offset per lane) tracks a single export stream. This invariant is what
         // lets Tinybird and ClickHouse drain independently.
@@ -5239,50 +5988,75 @@ impl ExportWorker {
                 .collect::<Vec<u64>>()
         };
         let posts = async {
-            for ((datasource, retention_days), group) in by_tinybird {
-                let (indices, frames): (Vec<usize>, Vec<&QueuedFrame>) = group.into_iter().unzip();
-                let (body, rows) = combine_frames(frames);
-                self.post_tinybird(&datasource, retention_days, body, rows)
-                    .await?;
-                ack(indices);
-            }
-            for ((org_id, datasource), group) in by_clickhouse {
-                let (indices, frames): (Vec<usize>, Vec<&QueuedFrame>) = group.into_iter().unzip();
-                let (body, rows) = combine_frames(frames);
-                let outcome = self
-                    .post_clickhouse(&org_id, &datasource, body, rows)
-                    .await?;
-                if outcome == ClickHouseExportOutcome::Dropped {
-                    // Direct ClickHouse ingest is fail-closed to the chosen destination:
-                    // after the retry budget, a ClickHouse-routed batch is metered and
-                    // intentionally dropped rather than replayed forever or sent to Tinybird.
-                    warn!(
-                        org_id,
-                        datasource,
-                        rows,
-                        "Advancing WAL cursor after terminal ClickHouse export drop"
-                    );
+            let mut first_error: Option<String> = None;
+
+            let tinybird_futs: Vec<_> = by_tinybird
+                .into_iter()
+                .map(|((datasource, retention_days), group)| {
+                    self.export_tinybird_group(datasource, retention_days, group)
+                })
+                .collect();
+            let mut tinybird_stream = futures_util::stream::iter(tinybird_futs)
+                .buffer_unordered(EXPORT_GROUP_CONCURRENCY);
+            while let Some(result) = tinybird_stream.next().await {
+                match result {
+                    Ok(indices) => ack(indices),
+                    Err(error) => {
+                        if first_error.is_none() {
+                            first_error = Some(error);
+                        }
+                    }
                 }
-                ack(indices);
+            }
+
+            let clickhouse_futs: Vec<_> = by_clickhouse
+                .into_iter()
+                .map(|((org_id, datasource), group)| {
+                    self.export_clickhouse_group(org_id, datasource, group)
+                })
+                .collect();
+            let mut clickhouse_stream = futures_util::stream::iter(clickhouse_futs)
+                .buffer_unordered(EXPORT_GROUP_CONCURRENCY);
+            while let Some(result) = clickhouse_stream.next().await {
+                match result {
+                    Ok(indices) => ack(indices),
+                    Err(error) => {
+                        if first_error.is_none() {
+                            first_error = Some(error);
+                        }
+                    }
+                }
+            }
+
+            if let Some(error) = first_error {
+                return Err(error);
             }
             Ok::<(), String>(())
         };
-        match fence_watch {
+        let post_result = match fence_watch {
             // No export of uploaded frames may still be running once a peer can claim them.
             Some((store, lane_key)) => {
                 tokio::select! {
-                    posted = posts => posted?,
+                    posted = posts => posted,
                     () = until_uploads_fenced(&store, &lane_key, unacked_segments) => {
                         warn!(
                             shard = self.shard,
                             lane = self.lane,
                             "Stopping a WAL export: this owner can no longer prove it is alive"
                         );
+                        org_bytes_guard.disarm();
                         return Ok(ExportPass::Fenced);
                     }
                 }
             }
-            None => posts.await?,
+            None => posts.await,
+        };
+        if let Err(error) = post_result {
+            // The batch leaves memory here; reconcile WAL backlog accounting
+            // while leaving the on-disk cursor untouched, and let
+            // `org_bytes_guard` release every frame's `org_queue_bytes` on drop.
+            self.wal.forget_committed(self.lane, exported_bytes);
+            return Err(error);
         }
 
         // The batch drained a contiguous run of this lane, so the furthest
@@ -5296,10 +6070,6 @@ impl ExportWorker {
             })
             .max()
             .unwrap_or_default();
-        let exported_bytes: u64 = frames
-            .iter()
-            .map(|frame| frame.end.saturating_sub(frame.start))
-            .sum();
         let marked = self
             .wal
             .mark_exported(self.lane, cursor, exported_bytes)
@@ -5307,10 +6077,11 @@ impl ExportWorker {
         // Released even when the cursor write failed: the frames leave memory
         // here either way, and holding their bytes would throttle the org on a
         // queue that no longer exists.
-        for frame in frames {
-            release_org_queue_bytes(&self.org_queue_bytes, &frame.org_id, frame.queued_bytes);
+        drop(org_bytes_guard);
+        if let Err(error) = marked {
+            self.wal.forget_committed(self.lane, exported_bytes);
+            return Err(error);
         }
-        marked?;
         metrics::export_batch_completed(
             frames[0].shard,
             self.destination.as_str(),
@@ -5340,15 +6111,20 @@ impl ExportWorker {
         frames: &[QueuedFrame],
         acked: &[bool],
     ) -> (Option<(Arc<WalSegmentStore>, String)>, Vec<bool>) {
-        let (Some(store), Some(lane)) = (self.wal.store.get(), self.wal.lanes.get(self.lane))
-        else {
+        let (Some(store), Some(lane_key)) = (
+            self.wal.store.get().map(Arc::clone),
+            self.wal
+                .lanes
+                .get(self.lane)
+                .map(|lane| lane.lane_key.clone()),
+        ) else {
             return (None, Vec::new());
         };
         let mut held = false;
         loop {
             let fences: Vec<SegmentFence> = frames
                 .iter()
-                .map(|frame| store.segment_fence(&lane.lane_key, frame.segment))
+                .map(|frame| store.segment_fence(&lane_key, frame.segment))
                 .collect();
             let now = Instant::now();
             let holding = fences
@@ -5365,7 +6141,7 @@ impl ExportWorker {
                     .iter()
                     .map(|fence| *fence == SegmentFence::Claimed)
                     .collect();
-                return (Some((Arc::clone(store), lane.lane_key.clone())), ceded);
+                return (Some((store, lane_key)), ceded);
             }
             if !held {
                 held = true;
@@ -5379,6 +6155,212 @@ impl ExportWorker {
         }
     }
 
+    async fn export_tinybird_group(
+        &self,
+        datasource: String,
+        retention_days: Option<u16>,
+        group: Vec<(usize, &QueuedFrame)>,
+    ) -> Result<Vec<usize>, String> {
+        let (indices, group_frames): (Vec<usize>, Vec<&QueuedFrame>) = group.into_iter().unzip();
+        let has_audit_trail = group_frames
+            .iter()
+            .any(|frame| frame.signal == TelemetrySignal::AuditTrail);
+        let signal = if has_audit_trail {
+            TelemetrySignal::AuditTrail
+        } else {
+            group_frames[0].signal
+        };
+        let org_id = group_frames[0].org_id.as_str();
+        let (body, rows) = self.combine_frames(&group_frames).await?;
+        self.post_tinybird(
+            TinybirdGroupMeta {
+                datasource: &datasource,
+                retention_days,
+                signal,
+                is_audit_trail: has_audit_trail,
+                org_id,
+            },
+            body,
+            rows,
+        )
+        .await?;
+        Ok(indices)
+    }
+
+    async fn export_clickhouse_group(
+        &self,
+        org_id: String,
+        datasource: String,
+        group: Vec<(usize, &QueuedFrame)>,
+    ) -> Result<Vec<usize>, String> {
+        let (indices, group_frames): (Vec<usize>, Vec<&QueuedFrame>) = group.into_iter().unzip();
+        let has_audit_trail = group_frames
+            .iter()
+            .any(|frame| frame.signal == TelemetrySignal::AuditTrail);
+        let signal = if has_audit_trail {
+            TelemetrySignal::AuditTrail
+        } else {
+            group_frames[0].signal
+        };
+        let (body, rows) = self.combine_frames(&group_frames).await?;
+        let outcome = self
+            .post_clickhouse(
+                ClickHouseGroupMeta {
+                    org_id: &org_id,
+                    datasource: &datasource,
+                    signal,
+                    has_audit_trail,
+                },
+                body,
+                rows,
+            )
+            .await?;
+        if outcome == ClickHouseExportOutcome::Dropped {
+            // Direct ClickHouse ingest is fail-closed to the chosen destination:
+            // after the retry budget, a ClickHouse-routed batch is metered and
+            // intentionally dropped rather than replayed forever or sent to Tinybird.
+            warn!(
+                org_id,
+                datasource,
+                rows,
+                "Advancing WAL cursor after terminal ClickHouse export drop"
+            );
+        }
+        Ok(indices)
+    }
+
+    async fn combine_frames(&self, frames: &[&QueuedFrame]) -> Result<(Vec<u8>, usize), String> {
+        let on_disk_coords: Vec<(u64, u64, u64)> = frames
+            .iter()
+            .filter(|frame| matches!(frame.payload, FramePayload::OnDisk))
+            .map(|frame| (frame.segment, frame.start, frame.end))
+            .collect();
+        let mut reloaded = if on_disk_coords.is_empty() {
+            Vec::new().into_iter()
+        } else {
+            self.wal
+                .read_frame_payloads(self.lane, on_disk_coords)
+                .await?
+                .into_iter()
+        };
+        let total_bytes: usize = frames.iter().map(|frame| frame.payload_len()).sum();
+        let mut body = Vec::with_capacity(total_bytes);
+        let mut rows = 0usize;
+        for frame in frames {
+            match &frame.payload {
+                FramePayload::Inline(inline) => body.extend_from_slice(&inline.bytes),
+                FramePayload::OnDisk => {
+                    let bytes = reloaded.next().ok_or_else(|| {
+                        format!(
+                            "missing reloaded payload for WAL frame ({}, {})",
+                            frame.segment, frame.start
+                        )
+                    })?;
+                    body.extend_from_slice(&bytes);
+                }
+            }
+            if !body.ends_with(b"\n") {
+                body.push(b'\n');
+            }
+            rows += frame.row_count;
+        }
+        Ok((body, rows))
+    }
+
+    async fn gzip_payload(&self, body: Vec<u8>) -> Result<Bytes, String> {
+        #[cfg(not(test))]
+        let _ = self;
+        #[cfg(test)]
+        if self.fail_gzip {
+            return Err("injected gzip failure".to_owned());
+        }
+        gzip_blocking(body).await
+    }
+
+    /// Best-effort quarantine of an exhausted or audit-critical batch to the
+    /// S3 WAL dead-letter prefix (`{prefix}/v1/dlq/{signal}/{lane_key}/{uuid}.ndjson`)
+    /// before advancing the WAL cursor past it.
+    async fn quarantine_to_dlq(
+        &self,
+        signal: TelemetrySignal,
+        datasource: &str,
+        org_id: &str,
+        compressed: &Bytes,
+        rows: usize,
+        reason: &str,
+    ) {
+        let destination = self.destination.as_str();
+        let signal_label = signal.as_str();
+        let (Some(store), Some(lane_key)) = (
+            self.wal.store.get().map(Arc::clone),
+            self.wal
+                .lanes
+                .get(self.lane)
+                .map(|lane| lane.lane_key.clone()),
+        ) else {
+            metrics::wal_dlq_outcome(signal_label, destination, "unconfigured", rows as u64);
+            warn!(
+                shard = self.shard,
+                lane = self.lane,
+                signal = signal_label,
+                destination,
+                datasource,
+                org_id,
+                rows,
+                reason,
+                "Dropping exhausted export batch permanently: no S3 WAL dead-letter store configured"
+            );
+            return;
+        };
+        let payload = match gunzip_blocking(compressed.clone()).await {
+            Ok(payload) => payload,
+            Err(error) => {
+                metrics::wal_dlq_outcome(
+                    signal_label,
+                    destination,
+                    "decompress_failed",
+                    rows as u64,
+                );
+                error!(
+                    shard = self.shard,
+                    lane = self.lane,
+                    signal = signal_label,
+                    destination,
+                    datasource,
+                    org_id,
+                    rows,
+                    reason,
+                    error = %error,
+                    "Failed to decompress batch for S3 dead-letter quarantine"
+                );
+                return;
+            }
+        };
+        match store
+            .put_dead_letter(&lane_key, signal_label, datasource, org_id, payload)
+            .await
+        {
+            Ok(()) => {
+                metrics::wal_dlq_outcome(signal_label, destination, "quarantined", rows as u64);
+            }
+            Err(error) => {
+                metrics::wal_dlq_outcome(signal_label, destination, "failed", rows as u64);
+                error!(
+                    shard = self.shard,
+                    lane = self.lane,
+                    signal = signal_label,
+                    destination,
+                    datasource,
+                    org_id,
+                    rows,
+                    reason,
+                    error = %error,
+                    "Failed to quarantine exhausted export batch to S3 dead-letter store"
+                );
+            }
+        }
+    }
+
     #[hotpath::measure]
     #[expect(
         clippy::cognitive_complexity,
@@ -5387,11 +6369,17 @@ impl ExportWorker {
     )]
     async fn post_tinybird(
         &self,
-        datasource: &str,
-        retention_days: Option<u16>,
+        meta: TinybirdGroupMeta<'_>,
         body: Vec<u8>,
         rows: usize,
     ) -> Result<(), String> {
+        let TinybirdGroupMeta {
+            datasource,
+            retention_days,
+            signal,
+            is_audit_trail,
+            org_id,
+        } = meta;
         // Credentials come from the lane's destination, so a lane that is not a
         // Tinybird lane has nowhere to post and is dropped rather than sent to
         // the wrong workspace. Unreachable in practice: only the Tinybird lane
@@ -5412,9 +6400,9 @@ impl ExportWorker {
             endpoint.trim_end_matches('/'),
             datasource
         );
-        // `gzip_blocking` consumes `body` on the blocking pool so compression stays off
+        // `gzip_payload` consumes `body` on the blocking pool so compression stays off
         // Tokio async workers and the uncompressed buffer is freed before any retry loop.
-        let compressed = gzip_blocking(body).await?;
+        let compressed = self.gzip_payload(body).await?;
         let mut attempt = 0u32;
         // The real host, not a hardcoded one — self-hosted and local Tinybird
         // endpoints were previously all reported as `api.tinybird.co`, which
@@ -5492,6 +6480,17 @@ impl ExportWorker {
                         &status.to_string(),
                         rows as u64,
                     );
+                    if is_audit_trail {
+                        self.quarantine_to_dlq(
+                            signal,
+                            datasource,
+                            org_id,
+                            &compressed,
+                            rows,
+                            "non_retryable",
+                        )
+                        .await;
+                    }
                     warn!(datasource, status, body = %body, rows, "Dropping non-retryable Tinybird batch");
                     return Ok(());
                 }
@@ -5527,7 +6526,17 @@ impl ExportWorker {
             }
 
             attempt = attempt.saturating_add(1);
-            if attempt >= tinybird_attempt_budget(max_attempts, throttled) {
+            if attempt >= tinybird_attempt_budget_for_signal(max_attempts, throttled, is_audit_trail)
+            {
+                self.quarantine_to_dlq(
+                    signal,
+                    datasource,
+                    org_id,
+                    &compressed,
+                    rows,
+                    "retries_exhausted",
+                )
+                .await;
                 span_handle.record("maple.ingest.outcome", "dropped");
                 record_stage_error(
                     &span_handle,
@@ -5564,11 +6573,16 @@ impl ExportWorker {
     )]
     async fn post_clickhouse(
         &self,
-        org_id: &str,
-        datasource: &str,
+        meta: ClickHouseGroupMeta<'_>,
         body: Vec<u8>,
         rows: usize,
     ) -> Result<ClickHouseExportOutcome, String> {
+        let ClickHouseGroupMeta {
+            org_id,
+            datasource,
+            signal,
+            has_audit_trail,
+        } = meta;
         let Some(mapping) = clickhouse_insert_mappings::mapping_for(datasource) else {
             metrics::clickhouse_export_dropped(datasource, "mapping_missing", rows as u64);
             error!(
@@ -5578,9 +6592,9 @@ impl ExportWorker {
             return Ok(ClickHouseExportOutcome::Dropped);
         };
 
-        // `gzip_blocking` consumes `body` on the blocking pool so compression stays off
+        // `gzip_payload` consumes `body` on the blocking pool so compression stays off
         // Tokio async workers and the uncompressed buffer is freed before any retry loop.
-        let compressed = gzip_blocking(body).await?;
+        let compressed = self.gzip_payload(body).await?;
         let max_attempts = self.cfg.export_max_attempts;
         let mut attempt = 0u32;
         // Set on every retryable failure; only read when the retry budget is
@@ -5600,9 +6614,23 @@ impl ExportWorker {
             let window_spent =
                 deferred_since.is_some_and(|since| now.duration_since(since) >= deferral_window);
             // Every exit below that drops the permit unsettled releases a half-open probe.
-            let permit = match self.clickhouse_breakers.admit(org_id, now, window_spent) {
+            let permit = match self
+                .clickhouse_breakers
+                .admit(org_id, datasource, now, window_spent)
+            {
                 Admission::Attempt(permit) => permit,
                 Admission::Shed => {
+                    if has_audit_trail {
+                        self.quarantine_to_dlq(
+                            signal,
+                            datasource,
+                            org_id,
+                            &compressed,
+                            rows,
+                            "circuit_open",
+                        )
+                        .await;
+                    }
                     // A shed makes no HTTP call, but it discards customer data, so it
                     // still gets a span or the drop is invisible in traces.
                     let span =
@@ -5672,9 +6700,18 @@ impl ExportWorker {
                         attempt,
                         "Retrying ClickHouse batch because no ready target resolved"
                     );
-                    permit.fail(Instant::now());
+                    permit.fail_with_deferral(Instant::now(), deferred_since.is_some());
                     attempt = attempt.saturating_add(1);
                     if attempt >= max_attempts {
+                        self.quarantine_to_dlq(
+                            signal,
+                            datasource,
+                            org_id,
+                            &compressed,
+                            rows,
+                            "target_unavailable_exhausted",
+                        )
+                        .await;
                         span.record("maple.ingest.outcome", "dropped");
                         record_stage_error(
                             &span,
@@ -5710,9 +6747,18 @@ impl ExportWorker {
                         error = %error,
                         "Retrying ClickHouse batch after target resolution error"
                     );
-                    permit.fail(Instant::now());
+                    permit.fail_with_deferral(Instant::now(), deferred_since.is_some());
                     attempt = attempt.saturating_add(1);
                     if attempt >= max_attempts {
+                        self.quarantine_to_dlq(
+                            signal,
+                            datasource,
+                            org_id,
+                            &compressed,
+                            rows,
+                            "target_error_exhausted",
+                        )
+                        .await;
                         span.record("maple.ingest.outcome", "dropped");
                         record_stage_error(&span, "target_error_exhausted", &error, true);
                         metrics::clickhouse_export_dropped(
@@ -5733,70 +6779,40 @@ impl ExportWorker {
                     continue;
                 }
             };
-            span.record("server.address", host_of(&target.endpoint).as_str());
+            let target_host = host_of(&target.endpoint);
+            span.record("server.address", target_host.as_str());
             span.record("db.namespace", target.database.as_str());
 
             let sql = build_clickhouse_insert_sql(mapping, org_id);
-            let endpoint_url = target.endpoint.trim_end_matches('/').to_owned();
-            let mut request_url = match url::Url::parse(&endpoint_url) {
+            let request_url = match validate_and_build_clickhouse_url(
+                &target,
+                &sql,
+                self.cfg.clickhouse_allow_private_endpoints,
+            ) {
                 Ok(url) => url,
                 Err(error) => {
+                    let reason = error.reason();
+                    let detail = error.message();
+                    permit.fail_config(Instant::now());
+                    if has_audit_trail {
+                        self.quarantine_to_dlq(signal, datasource, org_id, &compressed, rows, reason)
+                            .await;
+                    }
                     span.record("maple.ingest.outcome", "dropped");
-                    record_stage_error(&span, "invalid_url", &error.to_string(), true);
-                    metrics::clickhouse_export_dropped(datasource, "invalid_url", rows as u64);
+                    record_stage_error(&span, reason, detail, true);
+                    metrics::clickhouse_export_dropped(datasource, reason, rows as u64);
                     error!(
                         org_id,
                         datasource,
-                        endpoint = %endpoint_url,
-                        error = %error,
+                        host = %target_host,
+                        reason,
+                        detail,
                         rows,
-                        "Dropping ClickHouse batch because endpoint URL is invalid"
+                        "Dropping ClickHouse batch due to invalid or disallowed endpoint URL"
                     );
                     return Ok(ClickHouseExportOutcome::Dropped);
                 }
             };
-            if !target.password.is_empty() && request_url.scheme() != "https" {
-                span.record("maple.ingest.outcome", "dropped");
-                record_stage_error(
-                    &span,
-                    "insecure_endpoint",
-                    "password-authenticated endpoint must use https",
-                    true,
-                );
-                metrics::clickhouse_export_dropped(datasource, "insecure_endpoint", rows as u64);
-                error!(
-                    org_id,
-                    datasource,
-                    endpoint = %endpoint_url,
-                    rows,
-                    "Dropping ClickHouse batch because password-authenticated endpoints must use https"
-                );
-                return Ok(ClickHouseExportOutcome::Dropped);
-            }
-            if !self.cfg.clickhouse_allow_private_endpoints {
-                if let Some(blocked) = outbound::blocked_literal_host(&request_url) {
-                    span.record("maple.ingest.outcome", "dropped");
-                    record_stage_error(&span, "blocked_address", &blocked.to_string(), true);
-                    metrics::clickhouse_export_dropped(datasource, "blocked_address", rows as u64);
-                    error!(
-                        org_id,
-                        datasource,
-                        rows,
-                        "Dropping ClickHouse batch because the endpoint is not a public address"
-                    );
-                    return Ok(ClickHouseExportOutcome::Dropped);
-                }
-            }
-            {
-                let mut query = request_url.query_pairs_mut();
-                query
-                    .append_pair("database", target.database.as_str())
-                    .append_pair("async_insert", "1")
-                    .append_pair("wait_for_async_insert", "1")
-                    .append_pair("input_format_skip_unknown_fields", "1")
-                    .append_pair("date_time_input_format", "best_effort")
-                    .append_pair("query", sql.as_str());
-            }
             let mut request = self
                 .clickhouse_http
                 .post(request_url)
@@ -5843,6 +6859,18 @@ impl ExportWorker {
                         // signature of a target trying to bounce the export
                         // somewhere it could not have configured directly, and
                         // "non_retryable 4xx" would bury that.
+                        permit.fail_config(Instant::now());
+                        if has_audit_trail {
+                            self.quarantine_to_dlq(
+                                signal,
+                                datasource,
+                                org_id,
+                                &compressed,
+                                rows,
+                                "redirect_refused",
+                            )
+                            .await;
+                        }
                         span.record("maple.ingest.outcome", "dropped");
                         record_stage_error(&span, "redirect_refused", &body, true);
                         metrics::clickhouse_export_dropped(
@@ -5861,8 +6889,21 @@ impl ExportWorker {
                         return Ok(ClickHouseExportOutcome::Dropped);
                     }
                     if !is_retryable_clickhouse_status(status_code) {
-                        // Non-retryable (4xx) is the batch's fault, not the
-                        // target's health — drop it without tripping the breaker.
+                        // Track persistent 4xx config faults so a misconfigured
+                        // tenant enters fast-shed cooldown instead of stalling
+                        // co-sharded tenants forever.
+                        permit.fail_config(Instant::now());
+                        if has_audit_trail {
+                            self.quarantine_to_dlq(
+                                signal,
+                                datasource,
+                                org_id,
+                                &compressed,
+                                rows,
+                                "non_retryable",
+                            )
+                            .await;
+                        }
                         span.record("maple.ingest.outcome", "dropped");
                         record_stage_error(&span, "non_retryable", &body, true);
                         metrics::clickhouse_export_dropped(datasource, bucket, rows as u64);
@@ -5888,11 +6929,23 @@ impl ExportWorker {
                         body = %body,
                         "Retrying ClickHouse batch"
                     );
-                    permit.fail(Instant::now());
+                    permit.fail_with_deferral(Instant::now(), deferred_since.is_some());
                     last_status = bucket.to_owned();
                 }
                 Err(error) if outbound::is_blocked_address(&error) => {
                     // A name that resolves inward is a config fault no retry clears.
+                    permit.fail_config(Instant::now());
+                    if has_audit_trail {
+                        self.quarantine_to_dlq(
+                            signal,
+                            datasource,
+                            org_id,
+                            &compressed,
+                            rows,
+                            "blocked_address",
+                        )
+                        .await;
+                    }
                     span.record("maple.ingest.outcome", "dropped");
                     record_stage_error(&span, "blocked_address", &error.to_string(), true);
                     metrics::clickhouse_export_dropped(datasource, "blocked_address", rows as u64);
@@ -5917,13 +6970,22 @@ impl ExportWorker {
                         error = %error,
                         "Retrying ClickHouse batch after transport error"
                     );
-                    permit.fail(Instant::now());
+                    permit.fail_with_deferral(Instant::now(), deferred_since.is_some());
                     last_status = "transport".to_owned();
                 }
             }
 
             attempt = attempt.saturating_add(1);
             if attempt >= max_attempts {
+                self.quarantine_to_dlq(
+                    signal,
+                    datasource,
+                    org_id,
+                    &compressed,
+                    rows,
+                    "retries_exhausted",
+                )
+                .await;
                 span.record("maple.ingest.outcome", "dropped");
                 record_stage_error(
                     &span,
@@ -5957,19 +7019,6 @@ impl ExportWorker {
     }
 }
 
-fn combine_frames(frames: Vec<&QueuedFrame>) -> (Vec<u8>, usize) {
-    let mut body = Vec::new();
-    let mut rows = 0usize;
-    for frame in frames {
-        body.extend_from_slice(&frame.payload);
-        if !body.ends_with(b"\n") {
-            body.push(b'\n');
-        }
-        rows += frame.row_count;
-    }
-    (body, rows)
-}
-
 const fn is_batch_full(cfg: &TinybirdConfig, rows: usize, bytes: usize) -> bool {
     rows >= cfg.batch_max_rows || bytes >= cfg.batch_max_bytes
 }
@@ -5978,6 +7027,21 @@ async fn gzip_blocking(body: Vec<u8>) -> Result<Bytes, String> {
     tokio::task::spawn_blocking(move || gzip(&body).map(Bytes::from))
         .await
         .map_err(|error| format!("join gzip batch: {error}"))?
+}
+
+fn gunzip(compressed: &[u8]) -> Result<Vec<u8>, String> {
+    let mut decoder = flate2::read::GzDecoder::new(compressed);
+    let mut out = Vec::new();
+    decoder
+        .read_to_end(&mut out)
+        .map_err(|error| format!("gunzip batch for dead-letter store: {error}"))?;
+    Ok(out)
+}
+
+async fn gunzip_blocking(compressed: Bytes) -> Result<Vec<u8>, String> {
+    tokio::task::spawn_blocking(move || gunzip(&compressed))
+        .await
+        .map_err(|error| format!("join gunzip batch: {error}"))?
 }
 
 fn status_bucket(status: u16) -> &'static str {
@@ -6004,6 +7068,22 @@ fn tinybird_attempt_budget(max_attempts: u32, throttled: bool) -> u32 {
         max_attempts.min(TINYBIRD_THROTTLE_MAX_ATTEMPTS)
     } else {
         max_attempts
+    }
+}
+
+/// Retry budget for one Tinybird export group. Regular telemetry caps throttled
+/// (408/429) attempts at `TINYBIRD_THROTTLE_MAX_ATTEMPTS`, while `AuditTrail`
+/// keeps the full `max_attempts` budget (matching its `is_stale` exemption)
+/// before quarantining to the S3 dead-letter store.
+fn tinybird_attempt_budget_for_signal(
+    max_attempts: u32,
+    throttled: bool,
+    is_audit_trail: bool,
+) -> u32 {
+    if is_audit_trail {
+        max_attempts
+    } else {
+        tinybird_attempt_budget(max_attempts, throttled)
     }
 }
 
@@ -7623,7 +8703,7 @@ mod tests {
             destination: ExportDestination::Tinybird,
             datasource: "spans".to_owned(),
             row_count: 0,
-            payload: Bytes::new(),
+            payload: FramePayload::inline_untracked(Bytes::new()),
             source_span,
             enqueued_at: Instant::now(),
             retention_days: None,
@@ -9947,18 +11027,23 @@ mod tests {
 
     /// Admission kind for `org`, settling nothing: a dropped probe permit is released.
     fn check(registry: &ClickHouseBreakerRegistry, now: Instant, window_spent: bool) -> Seen {
-        seen(&registry.admit("org", now, window_spent))
+        seen(&registry.admit("org", "otel_logs", now, window_spent))
     }
 
     fn permit(registry: &ClickHouseBreakerRegistry, now: Instant) -> ExportPermit<'_> {
-        match registry.admit("org", now, false) {
+        match registry.admit("org", "otel_logs", now, false) {
             Admission::Attempt(permit) => permit,
             other => panic!("expected an attempt, got {:?}", seen(&other)),
         }
     }
 
     fn state(registry: &ClickHouseBreakerRegistry) -> BreakerState {
-        *lock_state(&registry.states.get("org").expect("org has breaker state"))
+        registry
+            .states
+            .get("org")
+            .map_or(BreakerState::Closed { failures: 0 }, |entry| {
+                *lock_state(&entry)
+            })
     }
 
     #[test]
@@ -10208,14 +11293,23 @@ mod tests {
         assert_eq!(tb_frames.len(), 2);
         assert_eq!(tb_frames[0].org_id, "org_a");
         assert_eq!(tb_frames[0].destination, ExportDestination::Tinybird);
-        assert_eq!(&tb_frames[0].payload[..], br#"{"a":1}"#);
+        assert_eq!(
+            &tb_frames[0].payload.as_inline().unwrap()[..],
+            br#"{"a":1}"#
+        );
         assert_eq!(tb_frames[1].org_id, "org_c");
-        assert_eq!(&tb_frames[1].payload[..], br#"{"c":3}"#);
+        assert_eq!(
+            &tb_frames[1].payload.as_inline().unwrap()[..],
+            br#"{"c":3}"#
+        );
         assert_eq!(ch_frames.len(), 1);
         assert_eq!(ch_frames[0].org_id, "org_b");
         assert_eq!(ch_frames[0].destination, ExportDestination::ClickHouse);
         assert_eq!(ch_frames[0].datasource, "logs");
-        assert_eq!(&ch_frames[0].payload[..], br#"{"b":2}"#);
+        assert_eq!(
+            &ch_frames[0].payload.as_inline().unwrap()[..],
+            br#"{"b":2}"#
+        );
 
         drop(std::fs::remove_dir_all(queue_dir));
     }
@@ -13034,6 +14128,7 @@ mod tests {
             clickhouse_http: Client::new().into(),
             receiver,
             shutdown: watch::channel(false).1,
+            fail_gzip: false,
         }
     }
 
@@ -13596,7 +14691,7 @@ mod tests {
 
         let replayed = wal.replay(0).await.expect("replay");
         assert_eq!(replayed.len(), 2, "both frames are recoverable locally");
-        assert_eq!(replayed[0].payload, frame.payload);
+        assert_eq!(replayed[0].payload.as_inline().unwrap(), &frame.payload);
 
         let keys = bucket.keys();
         assert!(
@@ -15131,5 +16226,916 @@ mod tests {
             let same = [(SHORT_SOURCE.to_owned(), 30)];
             assert!(SourceStamps::new(30, &same).is_uniform());
         }
+    }
+
+    #[test]
+    fn export_queue_payload_budget_spills_to_disk_and_never_exceeds_cap() {
+        let budget = Arc::new(ExportQueuePayloadBudget::new(256));
+        let p1 = FramePayload::from_bytes(Bytes::from(vec![b'a'; 128]), Some(&budget));
+        let p2 = FramePayload::from_bytes(Bytes::from(vec![b'b'; 128]), Some(&budget));
+        let p3 = FramePayload::from_bytes(Bytes::from(vec![b'c'; 64]), Some(&budget));
+
+        assert_eq!(p1.as_inline().map(Bytes::len), Some(128));
+        assert_eq!(p2.as_inline().map(Bytes::len), Some(128));
+        assert!(p3.is_on_disk(), "third frame must spill to disk once cap is hit");
+        assert_eq!(budget.used_bytes(), 256);
+
+        drop(p1);
+        assert_eq!(budget.used_bytes(), 128, "dropping an inline payload releases its bytes");
+
+        let p4 = FramePayload::from_bytes(Bytes::from(vec![b'd'; 64]), Some(&budget));
+        assert_eq!(p4.as_inline().map(Bytes::len), Some(64));
+        assert_eq!(budget.used_bytes(), 192);
+
+        drop(p2);
+        drop(p3);
+        drop(p4);
+        assert_eq!(budget.used_bytes(), 0);
+    }
+
+    #[tokio::test]
+    async fn export_worker_transparently_reloads_on_disk_frames_from_wal() {
+        let (tinybird_url, mut imports) = spawn_fake_tinybird().await;
+        let queue_dir = unique_test_dir("export-queue-disk-spill");
+        let mut cfg = test_cfg();
+        cfg.endpoint = tinybird_url;
+        cfg.queue_dir = queue_dir.clone();
+        cfg.wal_shards = 1;
+        cfg.batch_max_wait = Duration::from_millis(50);
+        cfg.queue_channel_capacity = 64;
+
+        // Tiny 256-byte RAM cap forces almost all frames to spill to FramePayload::OnDisk.
+        let cap = 256u64;
+        let pipeline = TelemetryPipeline::new_with_object_store_and_payload_budget(
+            cfg,
+            Client::new(),
+            None,
+            true,
+            None,
+            cap,
+        )
+        .await
+        .unwrap();
+
+        let expected_rows: Vec<String> = (0..12)
+            .map(|i| {
+                format!(
+                    r#"{{"body":"spill-row-{i:02}","retention_days":30,"pad":"{}"}}"#,
+                    "x".repeat(80)
+                )
+            })
+            .collect();
+        for row in &expected_rows {
+            pipeline
+                .accept_rows_to(
+                    "org_spill",
+                    "logs".to_owned(),
+                    vec![row.as_bytes().to_vec()],
+                    TelemetrySignal::Logs,
+                    ExportDestination::Tinybird,
+                    Some(30),
+                )
+                .await
+                .unwrap();
+            assert!(
+                pipeline.inner.export_queue_payload_budget.used_bytes() <= cap,
+                "inline payload bytes must never exceed the configured cap"
+            );
+        }
+
+        let mut received_lines = Vec::new();
+        while received_lines.len() < expected_rows.len() {
+            let import = tokio::time::timeout(Duration::from_secs(5), imports.recv())
+                .await
+                .expect("fake Tinybird should receive all spilled frames")
+                .expect("fake Tinybird channel open");
+            assert_eq!(import.datasource, "logs");
+            for line in import.body.lines() {
+                if !line.is_empty() {
+                    received_lines.push(line.to_owned());
+                }
+            }
+        }
+        assert_eq!(received_lines, expected_rows);
+        assert_eq!(pipeline.drain_wal(Duration::from_secs(5)).await, 0);
+        for _ in 0..200 {
+            if pipeline.inner.export_queue_payload_budget.used_bytes() == 0
+                && pipeline.inner.org_queue_bytes.is_empty()
+            {
+                break;
+            }
+            sleep(Duration::from_millis(5)).await;
+        }
+        assert_eq!(pipeline.inner.export_queue_payload_budget.used_bytes(), 0);
+        assert!(
+            pipeline.inner.org_queue_bytes.is_empty(),
+            "zero-count org_queue_bytes entries should be pruned"
+        );
+
+        drop(std::fs::remove_dir_all(queue_dir));
+    }
+
+    #[tokio::test]
+    async fn replay_committed_frames_spills_to_disk_and_streams_past_channel_capacity() {
+        let queue_dir = unique_test_dir("replay-spill-stream");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let mut seed_cfg = test_cfg();
+        seed_cfg.queue_dir = queue_dir.clone();
+        seed_cfg.wal_shards = 1;
+        seed_cfg.wal_segment_max_bytes = 512;
+
+        let total_frames = 20usize;
+        let expected_rows: Vec<String> = (0..total_frames)
+            .map(|i| format!(r#"{{"body":"replayed-{i:02}","pad":"{}"}}"#, "y".repeat(90)))
+            .collect();
+        {
+            let wal = ShardedWal::open(&seed_cfg).expect("open seed WAL");
+            let lane = lane_index(0, ExportDestination::Tinybird);
+            for row in &expected_rows {
+                let encoded = EncodedFrame {
+                    routing_key: 0,
+                    org_id: "org_replay".to_owned(),
+                    signal: TelemetrySignal::Logs,
+                    destination: ExportDestination::Tinybird,
+                    datasource: "logs".to_owned(),
+                    retention_days: Some(30),
+                    row_count: 1,
+                    payload: Bytes::from(format!("{row}\n")),
+                };
+                wal.append(lane, &encoded).await.expect("seed append");
+            }
+            wal.seal_all();
+        }
+
+        let (tinybird_url, mut imports) = spawn_fake_tinybird().await;
+        let mut boot_cfg = seed_cfg;
+        boot_cfg.endpoint = tinybird_url;
+        // Strictly smaller than `total_frames` (20) so boot replay MUST stream
+        // the overflow in the background without deadlocking startup.
+        boot_cfg.queue_channel_capacity = 4;
+        boot_cfg.batch_max_wait = Duration::from_millis(5);
+
+        let cap = 256u64;
+        let pipeline = tokio::time::timeout(
+            Duration::from_secs(5),
+            TelemetryPipeline::new_with_object_store_and_payload_budget(
+                boot_cfg,
+                Client::new(),
+                None,
+                true,
+                None,
+                cap,
+            ),
+        )
+        .await
+        .expect("startup replay must not deadlock when backlog exceeds channel capacity")
+        .unwrap();
+
+        assert!(
+            pipeline.inner.export_queue_payload_budget.used_bytes() <= cap,
+            "replayed inline payload bytes must stay strictly under the RAM cap"
+        );
+
+        let mut received_lines = Vec::new();
+        while received_lines.len() < expected_rows.len() {
+            let import = tokio::time::timeout(Duration::from_secs(5), imports.recv())
+                .await
+                .expect("all replayed frames should export")
+                .expect("fake Tinybird channel open");
+            for line in import.body.lines() {
+                if !line.is_empty() {
+                    received_lines.push(line.to_owned());
+                }
+            }
+        }
+        assert_eq!(received_lines, expected_rows);
+        assert_eq!(pipeline.drain_wal(Duration::from_secs(5)).await, 0);
+        for _ in 0..200 {
+            if pipeline.inner.export_queue_payload_budget.used_bytes() == 0
+                && pipeline.inner.org_queue_bytes.is_empty()
+            {
+                break;
+            }
+            sleep(Duration::from_millis(5)).await;
+        }
+        assert_eq!(pipeline.inner.export_queue_payload_budget.used_bytes(), 0);
+        assert!(pipeline.inner.org_queue_bytes.is_empty());
+
+        drop(std::fs::remove_dir_all(queue_dir));
+    }
+
+    #[tokio::test]
+    async fn export_and_mark_releases_org_queue_bytes_and_backlog_on_gzip_error() {
+        let (tinybird_url, _imports) = spawn_fake_tinybird().await;
+        let queue_dir = unique_test_dir("export-gzip-error-accounting");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let mut cfg = segmented_cfg(queue_dir.clone(), 64 * 1024, WAL_SEGMENT_MAX_BYTES);
+        cfg.endpoint = tinybird_url;
+
+        let wal = Arc::new(ShardedWal::open(&cfg).expect("open WAL"));
+        let mut frame = wal_test_frame(0);
+        frame.org_id = "org_gzip_err".to_owned();
+        frame.payload = Bytes::from_static(b"{\"x\":1}\n");
+        wal.append(0, &frame).await.expect("append");
+        wal.seal_all();
+        let frames = wal.replay(0).await.expect("replay");
+        assert_eq!(frames.len(), 1);
+        assert!(wal.backlog_bytes() > 0);
+
+        let mut worker = fencing_export_worker(cfg, Arc::clone(&wal));
+        worker.fail_gzip = true;
+        add_org_queue_bytes(&worker.org_queue_bytes, "org_gzip_err", frames[0].queued_bytes);
+        assert_eq!(
+            worker
+                .org_queue_bytes
+                .get("org_gzip_err")
+                .unwrap()
+                .load(Ordering::Relaxed),
+            frames[0].queued_bytes
+        );
+
+        let mut progress = BatchProgress::from(vec![false; frames.len()]);
+        let err = worker
+            .export_and_mark(&frames, &mut progress)
+            .await
+            .expect_err("injected gzip failure must return Err");
+        assert!(err.contains("gzip"), "unexpected error: {err}");
+        assert!(
+            worker.org_queue_bytes.is_empty(),
+            "RAII guard must release and prune org_queue_bytes on gzip error"
+        );
+        assert_eq!(
+            wal.backlog_bytes(),
+            0,
+            "wal_backlog_bytes must reconcile to 0 when a batch leaves memory on error"
+        );
+
+        drop(std::fs::remove_dir_all(queue_dir));
+    }
+
+    #[tokio::test]
+    async fn export_and_mark_releases_org_queue_bytes_and_backlog_on_disk_reload_error() {
+        let (tinybird_url, _imports) = spawn_fake_tinybird().await;
+        let queue_dir = unique_test_dir("export-ondisk-error-accounting");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let mut cfg = segmented_cfg(queue_dir.clone(), 64 * 1024, WAL_SEGMENT_MAX_BYTES);
+        cfg.endpoint = tinybird_url;
+
+        let wal = Arc::new(ShardedWal::open(&cfg).expect("open WAL"));
+        let mut frame = wal_test_frame(0);
+        frame.org_id = "org_disk_err".to_owned();
+        frame.payload = Bytes::from_static(b"{\"x\":2}\n");
+        let (seq, _, _) = wal.append(0, &frame).await.expect("append");
+        wal.seal_all();
+
+        let zero_budget = Arc::new(ExportQueuePayloadBudget::new(0));
+        let frames = wal
+            .replay_segment(0, seq, 0, Some(zero_budget))
+            .await
+            .expect("replay as on-disk");
+        assert_eq!(frames.len(), 1);
+        assert!(frames[0].payload.is_on_disk());
+
+        // Remove the segment file so lazy on-disk reload fails inside `combine_frames`.
+        std::fs::remove_file(segment_path(&wal.lanes[0].dir, seq)).unwrap();
+
+        let worker = fencing_export_worker(cfg, Arc::clone(&wal));
+        add_org_queue_bytes(&worker.org_queue_bytes, "org_disk_err", frames[0].queued_bytes);
+
+        let mut progress = BatchProgress::from(vec![false; frames.len()]);
+        let result = worker.export_and_mark(&frames, &mut progress).await;
+        assert!(result.is_err(), "missing on-disk segment must return Err");
+        assert!(
+            worker.org_queue_bytes.is_empty(),
+            "RAII guard must release org_queue_bytes on on-disk reload error"
+        );
+        assert_eq!(wal.backlog_bytes(), 0);
+
+        drop(std::fs::remove_dir_all(queue_dir));
+    }
+
+    #[tokio::test]
+    async fn export_batch_exports_distinct_clickhouse_tenants_concurrently() {
+        #[derive(Clone)]
+        struct BarrierState {
+            fast_done: Arc<tokio::sync::Notify>,
+            slow_finished: Arc<AtomicBool>,
+            fast_finished: Arc<AtomicBool>,
+        }
+
+        async fn barrier_clickhouse_handler(
+            State(state): State<BarrierState>,
+            uri: axum::http::Uri,
+            _body: Bytes,
+        ) -> StatusCode {
+            let query = uri.query().unwrap_or_default();
+            if query.contains("org_a_slow") {
+                // Blocks until `org_b_fast` completes. With serial export, `org_a_slow`
+                // sorts first in BTreeMap and would time out before `org_b_fast` starts.
+                let unblocked = tokio::time::timeout(
+                    Duration::from_secs(2),
+                    state.fast_done.notified(),
+                )
+                .await
+                .is_ok();
+                if unblocked {
+                    state.slow_finished.store(true, Ordering::SeqCst);
+                    StatusCode::OK
+                } else {
+                    StatusCode::GATEWAY_TIMEOUT
+                }
+            } else {
+                state.fast_finished.store(true, Ordering::SeqCst);
+                state.fast_done.notify_one();
+                StatusCode::OK
+            }
+        }
+
+        let state = BarrierState {
+            fast_done: Arc::new(tokio::sync::Notify::new()),
+            slow_finished: Arc::new(AtomicBool::new(false)),
+            fast_finished: Arc::new(AtomicBool::new(false)),
+        };
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let ch_addr = listener.local_addr().unwrap();
+        let app = Router::new()
+            .route("/", post(barrier_clickhouse_handler))
+            .with_state(state.clone());
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let queue_dir = unique_test_dir("ch-concurrent-groups");
+        let mut cfg = test_cfg();
+        cfg.endpoint = String::new();
+        cfg.token = String::new();
+        cfg.queue_dir = queue_dir.clone();
+        cfg.wal_shards = 1;
+        // Wait long enough for both tenants to enter the same export batch.
+        cfg.batch_max_wait = Duration::from_millis(150);
+        cfg.export_max_attempts = 1;
+
+        let provider = Arc::new(StaticClickHouseTargetProvider {
+            target: ClickHouseTarget {
+                endpoint: format!("http://{ch_addr}"),
+                user: "ingest".to_owned(),
+                password: String::new(),
+                database: "maple".to_owned(),
+            },
+        });
+        let pipeline =
+            TelemetryPipeline::new_with_clickhouse_validation(cfg, Client::new(), Some(provider), false)
+                .await
+                .unwrap();
+
+        pipeline
+            .accept_logs_to(
+                "org_a_slow",
+                &populated_log_request(),
+                ExportDestination::ClickHouse,
+            )
+            .await
+            .unwrap();
+        pipeline
+            .accept_logs_to(
+                "org_b_fast",
+                &populated_log_request(),
+                ExportDestination::ClickHouse,
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(pipeline.drain_wal(Duration::from_secs(5)).await, 0);
+        assert!(
+            state.fast_finished.load(Ordering::SeqCst),
+            "fast tenant must export concurrently"
+        );
+        assert!(
+            state.slow_finished.load(Ordering::SeqCst),
+            "slow tenant must unblock once fast tenant completes concurrently"
+        );
+
+        drop(std::fs::remove_dir_all(queue_dir));
+    }
+
+    #[test]
+    fn clickhouse_breaker_deferral_window_is_strictly_below_cooldown() {
+        let registry = breaker(2, Duration::from_secs(30));
+        // Production defaults (cooldown=30s, queue_max_age=300s): capped at 10s < 30s.
+        let prod_window = registry.deferral_window(Duration::from_secs(300));
+        assert_eq!(prod_window, Duration::from_secs(10));
+        assert!(prod_window < Duration::from_secs(30));
+
+        // Short cooldown (4s): cooldown / 2 = 2s < 4s.
+        let short_registry = breaker(2, Duration::from_secs(4));
+        assert_eq!(
+            short_registry.deferral_window(Duration::from_secs(300)),
+            Duration::from_secs(2)
+        );
+
+        // Tight queue_max_age (4s): queue_max_age / 4 = 1s.
+        assert_eq!(
+            registry.deferral_window(Duration::from_secs(4)),
+            Duration::from_secs(1)
+        );
+
+        // Zero queue_max_age still honors MAX_BREAKER_DEFERRAL (10s) for long cooldowns,
+        // while keeping short cooldowns intact for recovery-hold semantics.
+        assert_eq!(registry.deferral_window(Duration::ZERO), Duration::from_secs(10));
+        let tiny = breaker(2, Duration::from_millis(400));
+        assert_eq!(tiny.deferral_window(Duration::ZERO), Duration::from_millis(400));
+    }
+
+    #[test]
+    fn clickhouse_breaker_marks_deferral_spent_when_deferred_probe_fails() {
+        let cooldown = Duration::from_secs(30);
+        let registry = breaker(2, cooldown);
+        let t0 = Instant::now();
+        permit(&registry, t0).fail(t0);
+        permit(&registry, t0).fail(t0);
+
+        // A batch that deferred until cooldown elapsed gets the half-open probe
+        // with `window_spent = true` and fails; the re-opened breaker must keep
+        // `deferral_spent = true` so subsequent batches shed immediately.
+        let t1 = t0 + cooldown;
+        let probe = match registry.admit("org", "otel_logs", t1, true) {
+            Admission::Attempt(p) => p,
+            other => panic!("expected half-open probe, got {:?}", seen(&other)),
+        };
+        assert!(probe.probe.is_some());
+        probe.fail_with_deferral(t1, true);
+
+        assert_eq!(
+            state(&registry),
+            BreakerState::Open {
+                opened_at: t1,
+                deferral_spent: true,
+            }
+        );
+        assert_eq!(
+            check(&registry, t1 + Duration::from_secs(1), false),
+            Seen::Shed,
+            "later batches must shed immediately instead of stalling another window"
+        );
+    }
+
+    #[test]
+    fn clickhouse_breaker_sheds_persistent_config_faults_and_recovers_after_cooldown() {
+        let cooldown = Duration::from_secs(30);
+        let registry = breaker(2, cooldown);
+        let t0 = Instant::now();
+
+        // Isolated config faults below threshold do not shed yet.
+        for _ in 0..(CONFIG_FAULT_THRESHOLD - 1) {
+            permit(&registry, t0).fail_config(t0);
+            assert_eq!(check(&registry, t0, false), Seen::Attempt);
+        }
+
+        // Reaching CONFIG_FAULT_THRESHOLD enters immediate fast-shed cooldown
+        // for the broken table only; healthy tables for the same org keep exporting.
+        permit(&registry, t0).fail_config(t0);
+        assert_eq!(
+            check(&registry, t0 + Duration::from_secs(1), false),
+            Seen::Shed
+        );
+        assert_eq!(
+            seen(&registry.admit("org", "otel_traces", t0 + Duration::from_secs(1), false)),
+            Seen::Attempt,
+            "config fault on one datasource must not silence healthy datasources for the same org"
+        );
+        assert_eq!(
+            check(&registry, t0 + Duration::from_secs(29), false),
+            Seen::Shed
+        );
+
+        // Once cooldown elapses, exactly one probe is admitted while concurrent callers shed.
+        let t1 = t0 + cooldown;
+        let probe = permit(&registry, t1);
+        assert_eq!(
+            check(&registry, t1, false),
+            Seen::Shed,
+            "concurrent callers must shed while the config-fault probe is in flight"
+        );
+
+        // If the config fault persists, one failure immediately re-arms shedding.
+        probe.fail_config(t1);
+        assert_eq!(
+            check(&registry, t1 + Duration::from_secs(1), false),
+            Seen::Shed
+        );
+
+        // When the tenant fixes their config and a later probe succeeds, state clears.
+        let t2 = t1 + cooldown;
+        permit(&registry, t2).succeed();
+        assert!(registry.config_faults.is_empty());
+        assert_eq!(check(&registry, t2, false), Seen::Attempt);
+    }
+
+    #[test]
+    fn clickhouse_breaker_and_org_queue_bytes_prune_idle_and_zero_entries() {
+        let cooldown = Duration::from_secs(30);
+        let registry = breaker(3, cooldown);
+        let t0 = Instant::now();
+
+        // A single transient failure inserts state; a subsequent success prunes it immediately.
+        permit(&registry, t0).fail(t0);
+        assert_eq!(registry.states.len(), 1);
+        permit(&registry, t0).succeed();
+        assert!(
+            registry.states.is_empty(),
+            "succeed() must prune closed zero-failure breaker state"
+        );
+        assert!(registry.last_activity.is_empty());
+
+        // Idle partial-failure and config-fault entries are pruned after idle_ttl.
+        permit(&registry, t0).fail(t0);
+        permit(&registry, t0).fail_config(t0);
+        assert_eq!(registry.states.len(), 1);
+        assert_eq!(registry.config_faults.len(), 1);
+        let after_ttl = t0 + registry.idle_ttl() + Duration::from_secs(1);
+        registry.prune_idle(after_ttl);
+        assert!(registry.states.is_empty());
+        assert!(registry.last_activity.is_empty());
+        assert!(registry.config_faults.is_empty());
+
+        // org_queue_bytes prunes entries once their counter reaches 0.
+        let counters = Arc::new(DashMap::new());
+        add_org_queue_bytes(&counters, "org_ephemeral", 1024);
+        assert_eq!(counters.len(), 1);
+        release_org_queue_bytes(&counters, "org_ephemeral", 512);
+        assert_eq!(counters.len(), 1);
+        release_org_queue_bytes(&counters, "org_ephemeral", 512);
+        assert!(
+            counters.is_empty(),
+            "zero-count org_queue_bytes entry must be pruned"
+        );
+    }
+
+    #[test]
+    fn clickhouse_url_validation_enforces_https_no_userinfo_no_query_and_public_hosts() {
+        let mk = |endpoint: &str, password: &str| ClickHouseTarget {
+            endpoint: endpoint.to_owned(),
+            user: "ingest".to_owned(),
+            password: password.to_owned(),
+            database: "maple".to_owned(),
+        };
+
+        // Managed mode (!allow_private_endpoints) blocks private literal hosts and
+        // rejects passworded http (matching OrgClickHouseSettingsService), while
+        // still permitting already-connected public passwordless http endpoints.
+        assert!(
+            validate_and_build_clickhouse_url(&mk("http://ch.example.com:8123", ""), "SELECT 1", false)
+                .is_ok()
+        );
+        assert!(matches!(
+            validate_and_build_clickhouse_url(
+                &mk("http://ch.example.com:8123", "secret"),
+                "SELECT 1",
+                false
+            ),
+            Err(ClickHouseUrlError::InsecureEndpoint(_))
+        ));
+        assert!(matches!(
+            validate_and_build_clickhouse_url(&mk("https://127.0.0.1:8443", ""), "SELECT 1", false),
+            Err(ClickHouseUrlError::BlockedAddress(_))
+        ));
+
+        // Self-hosted mode allows passwordless http, but still requires https when passworded.
+        assert!(
+            validate_and_build_clickhouse_url(&mk("http://127.0.0.1:8123", ""), "SELECT 1", true)
+                .is_ok()
+        );
+        assert!(matches!(
+            validate_and_build_clickhouse_url(&mk("http://127.0.0.1:8123", "secret"), "SELECT 1", true),
+            Err(ClickHouseUrlError::InsecureEndpoint(_))
+        ));
+
+        // Embedded userinfo credentials are rejected in all modes.
+        for allow_private in [false, true] {
+            assert_eq!(
+                validate_and_build_clickhouse_url(
+                    &mk("https://user:pass@ch.example.com:8443", ""),
+                    "SELECT 1",
+                    allow_private,
+                ),
+                Err(ClickHouseUrlError::UrlCredentialsForbidden)
+            );
+            assert_eq!(
+                validate_and_build_clickhouse_url(
+                    &mk("https://user@ch.example.com:8443", ""),
+                    "SELECT 1",
+                    allow_private,
+                ),
+                Err(ClickHouseUrlError::UrlCredentialsForbidden)
+            );
+            // Unexpected pre-existing query parameters are rejected in all modes.
+            assert_eq!(
+                validate_and_build_clickhouse_url(
+                    &mk("https://ch.example.com:8443/?user=default", ""),
+                    "SELECT 1",
+                    allow_private,
+                ),
+                Err(ClickHouseUrlError::UnexpectedQueryParams)
+            );
+            // Non-http(s) schemes are rejected.
+            assert!(matches!(
+                validate_and_build_clickhouse_url(
+                    &mk("ftp://ch.example.com:21", ""),
+                    "SELECT 1",
+                    allow_private,
+                ),
+                Err(ClickHouseUrlError::InvalidUrl(_))
+            ));
+        }
+
+        // Valid HTTPS URL strips fragments and appends only the expected ClickHouse params.
+        let built = validate_and_build_clickhouse_url(
+            &mk("https://ch.example.com:8443/#ignored", "secret"),
+            "INSERT INTO logs FORMAT JSONEachRow",
+            false,
+        )
+        .expect("valid https endpoint");
+        assert!(built.fragment().is_none());
+        let params: BTreeMap<String, String> = built.query_pairs().into_owned().collect();
+        assert_eq!(params.get("database").map(String::as_str), Some("maple"));
+        assert_eq!(params.get("async_insert").map(String::as_str), Some("1"));
+        assert_eq!(
+            params.get("wait_for_async_insert").map(String::as_str),
+            Some("1")
+        );
+        assert_eq!(
+            params
+                .get("input_format_skip_unknown_fields")
+                .map(String::as_str),
+            Some("1")
+        );
+        assert_eq!(
+            params.get("date_time_input_format").map(String::as_str),
+            Some("best_effort")
+        );
+        assert_eq!(
+            params.get("query").map(String::as_str),
+            Some("INSERT INTO logs FORMAT JSONEachRow")
+        );
+    }
+
+    #[test]
+    fn audit_trail_keeps_full_retry_budget_when_throttled() {
+        assert_eq!(
+            tinybird_attempt_budget_for_signal(20, true, false),
+            TINYBIRD_THROTTLE_MAX_ATTEMPTS
+        );
+        assert_eq!(
+            tinybird_attempt_budget_for_signal(20, true, true),
+            20,
+            "AuditTrail must not be truncated to the short throttle cap"
+        );
+        assert_eq!(tinybird_attempt_budget_for_signal(3, true, true), 3);
+    }
+
+    #[tokio::test]
+    async fn exhausted_audit_trail_and_telemetry_batches_quarantine_to_s3_dlq() {
+        async fn always_429_handler(
+            State(count): State<Arc<AtomicUsize>>,
+            _body: Bytes,
+        ) -> StatusCode {
+            count.fetch_add(1, Ordering::SeqCst);
+            StatusCode::TOO_MANY_REQUESTS
+        }
+
+        let tb_attempts = Arc::new(AtomicUsize::new(0));
+        let tb_listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let tb_addr = tb_listener.local_addr().unwrap();
+        let tb_app = Router::new()
+            .route("/v0/events", post(always_429_handler))
+            .with_state(Arc::clone(&tb_attempts));
+        tokio::spawn(async move {
+            axum::serve(tb_listener, tb_app).await.unwrap();
+        });
+
+        let ch_attempts = Arc::new(AtomicUsize::new(0));
+        let ch_listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let ch_addr = ch_listener.local_addr().unwrap();
+        let ch_app = Router::new()
+            .route("/", post(counting_failing_clickhouse_handler))
+            .with_state(Arc::clone(&ch_attempts));
+        tokio::spawn(async move {
+            axum::serve(ch_listener, ch_app).await.unwrap();
+        });
+
+        let (s3_endpoint, bucket) = fake_s3::spawn("maple-wal-test").await;
+        let store = test_wal_store(&s3_endpoint);
+
+        let queue_dir = unique_test_dir("dlq-quarantine");
+        let mut cfg = test_cfg();
+        cfg.endpoint = format!("http://{tb_addr}");
+        cfg.queue_dir = queue_dir.clone();
+        cfg.wal_shards = 1;
+        cfg.batch_max_wait = Duration::from_millis(1);
+        cfg.export_max_attempts = 2;
+        cfg.clickhouse_breaker = ClickHouseBreakerConfig {
+            failure_threshold: 0,
+            cooldown: Duration::from_secs(30),
+        };
+
+        let provider = Arc::new(StaticClickHouseTargetProvider {
+            target: ClickHouseTarget {
+                endpoint: format!("http://{ch_addr}"),
+                user: "ingest".to_owned(),
+                password: String::new(),
+                database: "maple".to_owned(),
+            },
+        });
+        let pipeline = TelemetryPipeline::new_with_object_store(
+            cfg,
+            Client::new(),
+            Some(provider),
+            true,
+            Some(store),
+        )
+        .await
+        .unwrap();
+
+        let audit_row = r#"{"event_id":"evt-1","action":"role.changed"}"#;
+        pipeline
+            .accept_rows_to(
+                "org_audit",
+                "audit_trail_events".to_owned(),
+                vec![audit_row.as_bytes().to_vec()],
+                TelemetrySignal::AuditTrail,
+                ExportDestination::Tinybird,
+                None,
+            )
+            .await
+            .unwrap();
+        pipeline
+            .accept_logs_to(
+                "org_ch_outage",
+                &populated_log_request(),
+                ExportDestination::ClickHouse,
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(pipeline.drain_wal(Duration::from_secs(10)).await, 0);
+        assert_eq!(tb_attempts.load(Ordering::SeqCst), 2);
+        assert_eq!(ch_attempts.load(Ordering::SeqCst), 2);
+
+        let keys = bucket.keys();
+        let audit_dlq = keys
+            .iter()
+            .find(|key| {
+                key.starts_with("wal/v1/dlq/audit_trail/shard-000-tinybird/")
+                    && key.ends_with(".ndjson")
+            })
+            .unwrap_or_else(|| panic!("expected Tinybird AuditTrail DLQ object, got: {keys:?}"));
+        let audit_bytes = bucket.get(audit_dlq).expect("audit DLQ bytes");
+        assert_eq!(
+            std::str::from_utf8(&audit_bytes).unwrap().trim(),
+            audit_row,
+            "AuditTrail DLQ object must hold the exact uncompressed NDJSON payload"
+        );
+
+        let ch_dlq = keys
+            .iter()
+            .find(|key| {
+                key.starts_with("wal/v1/dlq/logs/shard-000-clickhouse/")
+                    && key.ends_with(".ndjson")
+            })
+            .unwrap_or_else(|| panic!("expected ClickHouse DLQ object, got: {keys:?}"));
+        let ch_bytes = bucket.get(ch_dlq).expect("ClickHouse DLQ bytes");
+        assert!(
+            std::str::from_utf8(&ch_bytes)
+                .unwrap()
+                .contains("billing-logger"),
+            "ClickHouse DLQ object must hold the uncompressed NDJSON rows"
+        );
+
+        drop(std::fs::remove_dir_all(queue_dir));
+    }
+
+    #[tokio::test]
+    async fn distinct_groups_in_one_batch_export_concurrently() {
+        async fn barrier_handler(
+            State(barrier): State<Arc<tokio::sync::Barrier>>,
+            _body: Bytes,
+        ) -> StatusCode {
+            // Only succeeds if all 3 distinct datasource groups are in flight at once.
+            if tokio::time::timeout(Duration::from_secs(2), barrier.wait())
+                .await
+                .is_err()
+            {
+                return StatusCode::GATEWAY_TIMEOUT;
+            }
+            StatusCode::ACCEPTED
+        }
+
+        let barrier = Arc::new(tokio::sync::Barrier::new(3));
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = Router::new()
+            .route("/v0/events", post(barrier_handler))
+            .with_state(Arc::clone(&barrier));
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let queue_dir = unique_test_dir("concurrent-group-export");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let mut cfg = segmented_cfg(queue_dir.clone(), 64 * 1024, WAL_SEGMENT_MAX_BYTES);
+        cfg.endpoint = format!("http://{addr}");
+
+        let wal = Arc::new(ShardedWal::open(&cfg).expect("open WAL"));
+        for datasource in ["otel_traces", "otel_logs", "otel_metrics_sum"] {
+            let mut frame = wal_test_frame(0);
+            frame.datasource = datasource.to_owned();
+            frame.payload = Bytes::from_static(b"{\"k\":1}\n");
+            wal.append(0, &frame).await.expect("append");
+        }
+        wal.seal_all();
+        let frames = wal.replay(0).await.expect("replay");
+        assert_eq!(frames.len(), 3);
+
+        let worker = fencing_export_worker(cfg, Arc::clone(&wal));
+        let mut progress = BatchProgress::from(vec![false; frames.len()]);
+        let result = worker
+            .export_and_mark(&frames, &mut progress)
+            .await
+            .expect("3 distinct groups in one batch must run concurrently and pass the barrier");
+        assert_eq!(result, ExportPass::Done);
+        assert!(progress.acked.iter().all(|done| *done));
+
+        drop(std::fs::remove_dir_all(queue_dir));
+    }
+
+    #[tokio::test]
+    async fn spill_reload_error_in_one_group_still_delivers_healthy_groups_in_batch() {
+        let (tinybird_url, mut imports) = spawn_fake_tinybird().await;
+        let queue_dir = unique_test_dir("spill-reload-preserves-healthy-group");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let mut cfg = segmented_cfg(queue_dir.clone(), 64 * 1024, WAL_SEGMENT_MAX_BYTES);
+        cfg.endpoint = tinybird_url;
+
+        let wal = Arc::new(ShardedWal::open(&cfg).expect("open WAL"));
+        let mut broken = wal_test_frame(0);
+        broken.org_id = "org_broken".to_owned();
+        broken.datasource = "otel_logs".to_owned();
+        broken.payload = Bytes::from_static(b"{\"msg\":\"broken\"}\n");
+        let (broken_seq, _, _) = wal.append(0, &broken).await.expect("append broken");
+        wal.seal_all();
+
+        let mut healthy = wal_test_frame(0);
+        healthy.org_id = "org_healthy".to_owned();
+        healthy.datasource = "otel_traces".to_owned();
+        healthy.payload = Bytes::from_static(b"{\"msg\":\"healthy\"}\n");
+        let (healthy_seq, _, _) = wal.append(0, &healthy).await.expect("append healthy");
+        wal.seal_all();
+
+        let zero_budget = Arc::new(ExportQueuePayloadBudget::new(0));
+        let mut frames = wal
+            .replay_segment(0, broken_seq, 0, Some(zero_budget))
+            .await
+            .expect("replay broken as on-disk");
+        let mut healthy_frames = wal
+            .replay_segment(0, healthy_seq, 0, None)
+            .await
+            .expect("replay healthy inline");
+        frames.append(&mut healthy_frames);
+        assert_eq!(frames.len(), 2);
+        assert!(frames[0].payload.is_on_disk());
+        assert!(!frames[1].payload.is_on_disk());
+
+        // Delete the spilled segment for the first group while keeping the second group readable.
+        std::fs::remove_file(segment_path(&wal.lanes[0].dir, broken_seq)).unwrap();
+
+        let worker = fencing_export_worker(cfg, Arc::clone(&wal));
+        for frame in &frames {
+            add_org_queue_bytes(&worker.org_queue_bytes, &frame.org_id, frame.queued_bytes);
+        }
+
+        let mut progress = BatchProgress::from(vec![false; frames.len()]);
+        let result = worker.export_and_mark(&frames, &mut progress).await;
+        assert!(result.is_err(), "broken spilled group must return Err");
+        assert!(
+            progress.acked[1],
+            "healthy group in the same batch must still be exported and acknowledged"
+        );
+        let delivered = tokio::time::timeout(Duration::from_secs(2), imports.recv())
+            .await
+            .expect("healthy group must be delivered to Tinybird")
+            .expect("fake Tinybird channel open");
+        assert!(delivered.body.contains("healthy"));
+        assert!(worker.org_queue_bytes.is_empty());
+        assert_eq!(wal.backlog_bytes(), 0);
+
+        drop(std::fs::remove_dir_all(queue_dir));
     }
 }
