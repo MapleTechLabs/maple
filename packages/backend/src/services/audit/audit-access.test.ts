@@ -1,8 +1,8 @@
 import * as Policy from "@maple/domain/policy"
 import { describe, expect, it } from "@effect/vitest"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
-import { MapleInternalApi } from "@maple/domain/http"
-import { MapleApiV2 } from "@maple/domain/http/v2"
+import { AuditLogPersistenceError, CurrentTenant, MapleInternalApi } from "@maple/domain/http"
+import { MapleApiV2, V2ParameterInvalid } from "@maple/domain/http/v2"
 import { HttpApi, type HttpApiEndpoint, type HttpApiGroup } from "effect/http-api"
 import { OrgId, UserId } from "@maple/primitives"
 import { Effect, Result, Schema, Array as Arr, String as Str } from "effect"
@@ -59,6 +59,12 @@ class HandlerFailure extends Schema.TaggedError<HandlerFailure>()("HandlerFailur
 	message: Schema.String,
 }) {}
 
+class AnnotatedNotFound extends Schema.TaggedError<AnnotatedNotFound>()(
+	"AnnotatedNotFound",
+	{ message: Schema.String },
+	{ httpApiStatus: 404 },
+) {}
+
 const subject = {
 	orgId: ORG,
 	actor: { type: "user" as const, userId: USER },
@@ -84,8 +90,104 @@ describe("withAuditedRead", () => {
 			expect(entry.metadata).toMatchObject({
 				endpoint: "queryEngine.executeBatch",
 				method: "POST",
+				path: "/internal/query-engine/execute-batch",
 				status: 200,
 				body: '{"requests":[]}',
+			})
+		}),
+	)
+
+	it.effect("strips query strings from paths and redacts URL secrets in POST bodies", () =>
+		Effect.gen(function* () {
+			const audit = makeMemoryAuditLog()
+			const options = endpointOf(MapleInternalApi, "queryEngine", "executeBatch")
+			const ok = Effect.succeed(HttpServerResponse.empty({ status: 200 }))
+
+			const jsonReq = request(
+				"POST",
+				"/internal/query-engine/execute-batch?token=s3cr3t-query",
+				JSON.stringify({
+					service: "api",
+					url: "https://scraper:p4ss@metrics.example.com/metrics?api_key=k3y-123",
+				}),
+			)
+			yield* withAuditedRead(audit, jsonReq, options, subject)(ok)
+			yield* TestClock.adjust("1 second")
+
+			const textReq = request(
+				"POST",
+				"/internal/query-engine/execute-batch?secret=abc",
+				"https://scraper:p4ss@metrics.example.com/metrics?token=t1",
+			)
+			yield* withAuditedRead(audit, textReq, options, subject)(ok)
+
+			const [textEntry, jsonEntry] = yield* audit.list(ORG, { limit: 10, offset: 0 })
+			expect(jsonEntry?.metadata).toMatchObject({
+				path: "/internal/query-engine/execute-batch",
+				body: '{"service":"api","url":"https://metrics.example.com/metrics"}',
+			})
+			expect(textEntry?.metadata).toMatchObject({
+				path: "/internal/query-engine/execute-batch",
+				body: "https://metrics.example.com/metrics",
+			})
+		}),
+	)
+
+	it.effect("records audit_log.read for v2 audit log listing", () =>
+		Effect.gen(function* () {
+			const audit = makeMemoryAuditLog()
+			const ok = Effect.succeed(HttpServerResponse.empty({ status: 200 }))
+			yield* withAuditedRead(
+				audit,
+				request("GET", "/v2/audit_log?limit=20&cursor=alogc_abc"),
+				endpointOf(MapleApiV2, "auditLog", "list"),
+				subject,
+			)(ok)
+
+			const entries = yield* audit.list(ORG, { limit: 10, offset: 0 })
+			expect(entries).toHaveLength(1)
+			expect(at(entries, 0).action).toBe("audit_log.read")
+			expect(at(entries, 0).metadata).toMatchObject({
+				endpoint: "auditLog.list",
+				path: "/v2/audit_log",
+				status: 200,
+			})
+		}),
+	)
+
+	it.effect("stamps impersonation metadata from subject or CurrentTenant on audited reads", () =>
+		Effect.gen(function* () {
+			const audit = makeMemoryAuditLog()
+			const ok = Effect.succeed(HttpServerResponse.empty({ status: 200 }))
+			const options = endpointOf(MapleApiV2, "traces", "retrieve")
+
+			yield* withAuditedRead(audit, request("GET", "/v2/traces/t1"), options, {
+				...subject,
+				impersonation: { actorId: "user_support", sessionId: "sess_subject" },
+			})(ok)
+			yield* TestClock.adjust("1 second")
+			yield* withAuditedRead(audit, request("GET", "/v2/traces/t2"), options, subject)(ok).pipe(
+				Effect.provideService(
+					CurrentTenant.Context,
+					new CurrentTenant.TenantSchema({
+						orgId: ORG,
+						userId: USER,
+						roles: [],
+						permissions: Policy.grantsOf([]),
+						authMode: "clerk",
+						impersonation: { actorId: "user_admin", sessionId: "sess_ctx" },
+					}),
+				),
+			)
+
+			const [fromCtx, fromSubject] = yield* audit.list(ORG, { limit: 10, offset: 0 })
+			expect(fromSubject?.metadata).toMatchObject({
+				impersonator_id: "user_support",
+				impersonation_session_id: "sess_subject",
+			})
+			expect(fromCtx?.metadata).toMatchObject({
+				impersonator_id: "user_admin",
+				impersonation_session_id: "sess_ctx",
 			})
 		}),
 	)
@@ -166,6 +268,26 @@ describe("withAuditedRead", () => {
 			const entries = yield* audit.list(ORG, { limit: 10, offset: 0 })
 			expect(entries).toHaveLength(1)
 			expect(at(entries, 0).metadata).toMatchObject({ status: 0, endpoint: "traces.retrieve" })
+		}),
+	)
+
+	it.effect("records the HTTP status of typed HTTP errors when a read fails", () =>
+		Effect.gen(function* () {
+			const audit = makeMemoryAuditLog()
+			const options = endpointOf(MapleApiV2, "traces", "retrieve")
+			const failWith = (url: string, error: unknown) =>
+				withAuditedRead(audit, request("GET", url), options, subject)(Effect.fail(error)).pipe(
+					Effect.result,
+				)
+
+			yield* failWith("/v2/traces/t1", V2ParameterInvalid.make("bad param"))
+			yield* TestClock.adjust("1 second")
+			yield* failWith("/v2/traces/t2", new AuditLogPersistenceError({ message: "down" }))
+			yield* TestClock.adjust("1 second")
+			yield* failWith("/v2/traces/t3", new AnnotatedNotFound({ message: "missing" }))
+
+			const entries = yield* audit.list(ORG, { limit: 10, offset: 0 })
+			expect(Arr.map(entries, (entry) => entry.metadata?.status)).toEqual([404, 503, 400])
 		}),
 	)
 })

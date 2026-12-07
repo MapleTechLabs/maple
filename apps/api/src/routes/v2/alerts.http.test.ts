@@ -42,7 +42,7 @@ import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/ba
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
-import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
+import { AuditLogService, makeMemoryAuditLog } from "@maple/backend/services/audit/AuditLogService"
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
 import { AuthService } from "@maple/backend/services/auth/AuthService"
 import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
@@ -175,6 +175,7 @@ const makeHarness = (
 	incidentDirectory?: OrgMembersServiceApi,
 ) => {
 	const testDb = createTestDb(createdDbs)
+	const audit = makeMemoryAuditLog()
 	const configLive = testConfig()
 	const envLive = EnvTestLive.pipe(Layer.provide(configLive))
 	const orgProductLive = OrgProductService.layer.pipe(Layer.provide(envLive))
@@ -369,7 +370,7 @@ const makeHarness = (
 		),
 		Layer.provide(V2TransportErrorBoundaryLive),
 		Layer.provideMerge(ApiAuthorizationV2Live),
-		Layer.provideMerge(AuditLogService.layerMemory),
+		Layer.provideMerge(Layer.succeed(AuditLogService, audit)),
 		Layer.provideMerge(ApiV2RateLimiterAllowAllLayer),
 		Layer.provideMerge(servicesLive),
 	)
@@ -440,6 +441,7 @@ const makeHarness = (
 		bootstrapKey,
 		bootstrapSession,
 		request,
+		auditEntries: () => Effect.runPromise(audit.list(ORG, { limit: 100, offset: 0 })),
 		testDb,
 		dispose: async () => {
 			await disposeHandler()
@@ -1772,6 +1774,19 @@ describe("v2 alerts over HTTP", () => {
 		expect(unacked.body.acknowledged_at).toBeNull()
 		expect(unacked.body.acknowledged_by).toBeNull()
 
+		const incidentAudit = Arr.filter(
+			await harness.auditEntries(),
+			(entry) => entry.resourceType === "alert_incident",
+		)
+		expect(Arr.map(incidentAudit, (entry) => entry.action).sort()).toEqual([
+			"alert_incident.acknowledged",
+			"alert_incident.unacknowledged",
+		])
+		expect(Arr.map(incidentAudit, (entry) => [entry.resourceId, entry.actorLabel])).toEqual([
+			[openId, "alerts-test"],
+			[openId, "alerts-test"],
+		])
+
 		const events = await harness.request("GET", `/v2/alerts/incidents/${openId}/events`, readOnly.secret)
 		expect(events.status).toBe(200)
 		expect(Arr.map(decodeIncidentEvents(events.body).data, (event) => event.type)).toEqual([
@@ -2260,6 +2275,12 @@ describe("v2 alerts over HTTP", () => {
 			acknowledged_via: "mobile",
 			acknowledged_by: { user_id: "user_alerts_e2e" },
 		})
+		const widgetAudit = Arr.filter(
+			await harness.auditEntries(),
+			(entry) => entry.action === "alert_incident.acknowledged",
+		)
+		expect(widgetAudit).toHaveLength(1)
+		expect(widgetAudit[0]?.resourceId).toBe(waitingId)
 
 		// A widget answers its owner's pages only: an incident that paged someone else is not there.
 		const notMineId = encodePublicId("inc", notMine)
@@ -2388,6 +2409,12 @@ describe("v2 alerts over HTTP", () => {
 		)
 		expect(resolved.status).toBe(200)
 		expect(resolved.body.status).toBe("resolved")
+		const resolvedAudit = Arr.filter(
+			await harness.auditEntries(),
+			(entry) => entry.action === "alert_incident.resolved",
+		)
+		expect(resolvedAudit).toHaveLength(1)
+		expect(resolvedAudit[0]?.resourceId).toBe(openId)
 
 		await harness.dispose()
 	})
