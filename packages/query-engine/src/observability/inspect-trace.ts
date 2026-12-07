@@ -10,8 +10,7 @@ import {
 	Record as Rec,
 	String as Str,
 } from "effect"
-import { TraceId, SpanId } from "@maple/domain"
-import type { SpanHierarchyRow, ListLogsRow } from "../ch/pipe-rows"
+import { TraceId, SpanId } from "@maple/primitives"
 import { WarehouseExecutor, type WarehouseExecutorApi } from "./WarehouseExecutor"
 import type { InspectTraceOutput, SpanNode, TimeRange } from "./types"
 import { toLogEntry } from "./row-mappers"
@@ -71,6 +70,7 @@ export interface InspectTraceOptions {
 	readonly includeAttributes?: boolean
 }
 
+const decodeSpanId = Schema.decodeUnknownOption(SpanId)
 const DEFAULT_RANGE_HOURS = 1
 /** How far below a hint the trace index is searched when the hint misses. */
 const HINT_LOOKBACK_SLACK_HOURS = 24
@@ -91,12 +91,12 @@ const queryRangeToScan = (range: QueryRange) => ({ startTime: range.start_time, 
 const readTrace = (executor: WarehouseExecutorApi, traceId: string, range: QueryRange) =>
 	Effect.all(
 		[
-			executor.query<SpanHierarchyRow>(
+			executor.query(
 				"span_hierarchy",
 				{ trace_id: traceId, ...range },
 				{ profile: "list" },
 			),
-			executor.query<ListLogsRow>(
+			executor.query(
 				"list_logs",
 				{ trace_id: traceId, limit: 50, ...range },
 				{ profile: "list" },
@@ -179,31 +179,30 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 
 	const spans = spansResult.data
 
-	const toSpanNode = Effect.fnUntraced(function* (span: (typeof spans)[number]) {
-		const attributes = treeAttributes(span.spanAttributes, options?.includeAttributes === true)
-		const resourceAttributes = parseProjectedAttributes(span.resourceAttributes)
-		const node: MutableSpanNode = {
-			// oxlint-disable-next-line effecttsgo/schema-sync-in-effect -- read back from the warehouse, which only stores valid span ids
-			spanId: Schema.decodeSync(SpanId)(span.spanId),
-			parentSpanId: span.parentSpanId,
-			spanName: span.spanName,
-			...(span.rawSpanName !== undefined && span.rawSpanName !== span.spanName
-				? { rawSpanName: span.rawSpanName }
-				: undefined),
-			serviceName: span.serviceName,
-			spanKind: span.spanKind,
-			durationMs: span.durationMs,
-			startTime: span.startTime,
-			statusCode: span.statusCode,
-			statusMessage: span.statusMessage,
-			attributes,
-			resourceAttributes,
-			children: [],
-		}
-		return node
-	})
+	const toSpanNode = (span: (typeof spans)[number]): Option.Option<MutableSpanNode> =>
+		Option.map(decodeSpanId(span.spanId), (spanId): MutableSpanNode => {
+			const attributes = treeAttributes(span.spanAttributes, options?.includeAttributes === true)
+			const resourceAttributes = parseProjectedAttributes(span.resourceAttributes)
+			return {
+				spanId,
+				parentSpanId: span.parentSpanId,
+				spanName: span.spanName,
+				...(span.rawSpanName !== undefined && span.rawSpanName !== span.spanName
+					? { rawSpanName: span.rawSpanName }
+					: undefined),
+				serviceName: span.serviceName,
+				spanKind: span.spanKind,
+				durationMs: span.durationMs,
+				startTime: span.startTime,
+				statusCode: span.statusCode,
+				statusMessage: span.statusMessage,
+				attributes,
+				resourceAttributes,
+				children: [],
+			}
+		})
 
-	const nodes: MutableSpanNode[] = yield* Effect.forEach(spans, toSpanNode)
+	const nodes: MutableSpanNode[] = Arr.getSomes(Arr.map(spans, toSpanNode))
 
 	// Index by spanId (use string keys for parentSpanId lookup compatibility)
 	const nodeMap = HashMap.fromIterable(
@@ -231,18 +230,18 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 	)
 
 	const serviceCount = pipe(
-		spans,
+		nodes,
 		Arr.map((s) => s.serviceName),
 		Arr.dedupe,
 	).length
 
-	yield* Effect.annotateCurrentSpan("result.spanCount", spans.length)
+	yield* Effect.annotateCurrentSpan("result.spanCount", nodes.length)
 	yield* Effect.annotateCurrentSpan("result.serviceCount", serviceCount)
 
 	return {
 		traceId: decodedTraceId,
 		serviceCount,
-		spanCount: spans.length,
+		spanCount: nodes.length,
 		rootDurationMs: roots[0]?.durationMs ?? 0,
 		spans: roots,
 		scanned,

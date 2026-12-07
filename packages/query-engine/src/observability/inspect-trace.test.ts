@@ -346,4 +346,32 @@ describe("inspectTrace", () => {
 			{ startMs: NOW - 3 * day, endMs: NOW - day },
 		])
 	})
+
+	it.effect("skips hierarchy rows with empty or whitespace-only spanId instead of throwing synchronously", () =>
+		Effect.gen(function* () {
+			const malformedExecutor: WarehouseExecutorApi = {
+				orgId: OrgId.make("org_test"),
+				compiledQuery: (compiled) => compiledQueryOf(compiled).decodeRows([]).pipe(Effect.orDie),
+				compiledQueryFirst: (compiled) =>
+					compiledQueryOf(compiled).decodeFirstRow([]).pipe(Effect.orDie),
+				query: (pipe) => {
+					const data: ReadonlyArray<Record<string, unknown>> =
+						pipe === "span_hierarchy"
+							? [
+									{ ...spanRow, spanId: "" },
+									{ ...spanRow, spanId: "   " },
+									spanRow,
+								]
+							: []
+					return Effect.succeed({ data: data as ReadonlyArray<never> })
+				},
+			}
+			const result = yield* run(malformedExecutor, {
+				timeRange: { startTime: "2026-04-09 11:00:00", endTime: "2026-04-09 13:00:00" },
+			})
+			assert.strictEqual(result.spanCount, 1)
+			assert.lengthOf(result.spans, 1)
+			assert.strictEqual(result.spans[0]?.spanId, spanRow.spanId)
+		}),
+	)
 })

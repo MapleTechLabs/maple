@@ -1,10 +1,5 @@
-import { Array as Arr, Effect, Schema, pipe } from "effect"
-import { TraceId, SpanId } from "@maple/domain"
-import type { SpanSearchOutput } from "../ch"
-
-/** A `span_search` row as the pipe returns it: pipes re-encode timestamps to the wire string. */
-type SpanSearchWireRow = Omit<SpanSearchOutput, "timestamp"> & { readonly timestamp: string }
-import type { ListTracesRow } from "../ch/pipe-rows"
+import { Array as Arr, Effect, Option, Schema, pipe } from "effect"
+import { TraceId, SpanId } from "@maple/primitives"
 import { WarehouseValidationError } from "@maple/domain/http/warehouse-errors"
 import {
 	WarehouseExecutor,
@@ -18,6 +13,8 @@ import { formatWarehouseDateTime, parseWarehouseDateTime } from "../datetime"
 
 const MAX_LIMIT = 1000
 const MAX_OFFSET = 1_000_000
+const decodeTraceId = Schema.decodeUnknownOption(TraceId)
+const decodeSpanId = Schema.decodeUnknownOption(SpanId)
 
 /**
  * Search for spans matching the given criteria.
@@ -167,20 +164,26 @@ const spanLevelSearch = (
 	} satisfies Record<string, unknown>
 
 	return Effect.map(
-		executor.query<SpanSearchWireRow>("span_search", params, { profile: "list" }),
+		executor.query("span_search", params, { profile: "list" }),
 		(result): ReadonlyArray<SpanResult> =>
-			Arr.map(result.data, (row): SpanResult => ({
-				traceId: Schema.decodeSync(TraceId)(row.traceId),
-				spanId: Schema.decodeSync(SpanId)(row.spanId),
-				spanName: row.spanName,
-				serviceName: row.serviceName,
-				durationMs: row.durationMs,
-				statusCode: row.statusCode,
-				statusMessage: row.statusMessage ?? "",
-				attributes: row.spanAttributes ?? {},
-				resourceAttributes: row.resourceAttributes ?? {},
-				timestamp: row.timestamp,
-			})),
+			pipe(
+				result.data,
+				Arr.map((row) =>
+					Option.map(decodeTraceId(row.traceId), (traceId): SpanResult => ({
+						traceId,
+						spanId: Option.getOrNull(decodeSpanId(row.spanId)),
+						spanName: row.spanName,
+						serviceName: row.serviceName,
+						durationMs: row.durationMs,
+						statusCode: row.statusCode,
+						statusMessage: row.statusMessage ?? "",
+						attributes: row.spanAttributes ?? {},
+						resourceAttributes: row.resourceAttributes ?? {},
+						timestamp: row.timestamp,
+					})),
+				),
+				Arr.getSomes,
+			),
 	)
 }
 
@@ -223,7 +226,7 @@ const rootLevelSearch = (
 	}
 
 	return Effect.map(
-		executor.query<ListTracesRow>("list_traces", params, { profile: "list" }),
-		(result): ReadonlyArray<SpanResult> => pipe(result.data, Arr.map(toSpanResult)),
+		executor.query("list_traces", params, { profile: "list" }),
+		(result): ReadonlyArray<SpanResult> => pipe(result.data, Arr.map(toSpanResult), Arr.getSomes),
 	)
 }

@@ -1,4 +1,5 @@
-import { CH, summarizeSampling } from "@maple/query-engine"
+import { summarizeSampling } from "@maple/query-engine"
+import * as CH from "@maple/query-engine/ch"
 import type {
 	ServiceMapDbEdgeRow,
 	ServiceMapEdgeRow,

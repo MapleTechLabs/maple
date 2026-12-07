@@ -1,12 +1,11 @@
-import { Array as Arr, Effect, pipe } from "effect"
-import { TraceId } from "@maple/domain"
-import type { TracesDurationStatsRow } from "../ch/pipe-rows"
-import { Schema } from "effect"
+import { Array as Arr, Effect, Option, pipe, Schema } from "effect"
+import { TraceId } from "@maple/primitives"
 import { WarehouseExecutor } from "./WarehouseExecutor"
 import type { FindSlowTracesInput, FindSlowTracesOutput, SpanResult } from "./types"
 import { safeUInt } from "./sql-utils"
 
 const MAX_LIMIT = 1000
+const decodeTraceId = Schema.decodeUnknownOption(TraceId)
 
 /**
  * Returns the slowest root spans in a time range, ordered by Duration DESC at
@@ -27,18 +26,9 @@ export const findSlowTraces = Effect.fn("Observability.findSlowTraces")(function
 
 	yield* Effect.annotateCurrentSpan("maple.query.service", input.service ?? "all")
 
-	interface SlowTraceRow {
-		readonly traceId: string
-		readonly spanName: string
-		readonly serviceName: string
-		readonly durationMs: number
-		readonly statusCode: string
-		readonly timestamp: string
-	}
-
 	const [slowResult, statsResult] = yield* Effect.all(
 		[
-			executor.query<SlowTraceRow>(
+			executor.query(
 				"slow_traces",
 				{
 					start_time: input.timeRange.startTime,
@@ -49,7 +39,7 @@ export const findSlowTraces = Effect.fn("Observability.findSlowTraces")(function
 				},
 				{ profile: "list" },
 			),
-			executor.query<TracesDurationStatsRow>(
+			executor.query(
 				"traces_duration_stats",
 				{
 					start_time: input.timeRange.startTime,
@@ -67,18 +57,21 @@ export const findSlowTraces = Effect.fn("Observability.findSlowTraces")(function
 
 	const traces: ReadonlyArray<SpanResult> = pipe(
 		rows,
-		Arr.map((r): SpanResult => ({
-			traceId: Schema.decodeSync(TraceId)(r.traceId),
-			spanId: null,
-			spanName: r.spanName,
-			serviceName: r.serviceName,
-			durationMs: r.durationMs,
-			statusCode: r.statusCode,
-			statusMessage: "",
-			attributes: {},
-			resourceAttributes: {},
-			timestamp: r.timestamp,
-		})),
+		Arr.map((r) =>
+			Option.map(decodeTraceId(r.traceId), (traceId): SpanResult => ({
+				traceId,
+				spanId: null,
+				spanName: r.spanName,
+				serviceName: r.serviceName,
+				durationMs: r.durationMs,
+				statusCode: r.statusCode,
+				statusMessage: "",
+				attributes: {},
+				resourceAttributes: {},
+				timestamp: r.timestamp,
+			})),
+		),
+		Arr.getSomes,
 	)
 
 	const rawStats = rows.length > 0 ? statsResult.data[0] : undefined

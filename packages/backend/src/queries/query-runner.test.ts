@@ -1,10 +1,20 @@
 import * as Policy from "@maple/domain/policy"
 import { describe, expect, it } from "@effect/vitest"
-import { DateTime, Effect, Schema } from "effect"
+import { DateTime, Duration, Effect, Exit, Fiber, Schema } from "effect"
+import { TestClock } from "effect/testing"
 import type { CompiledQuery } from "@maple-dev/effect-orm/clickhouse"
-import { ErrorsByTypeRequest, ListLogsRequest, type TenantContext } from "@maple/domain/http"
+import {
+	ErrorsByTypeRequest,
+	ListLogsRequest,
+	QueryEngineTimeoutError,
+	type TenantContext,
+} from "@maple/domain/http"
 import { OrgId, UserId } from "@maple/primitives"
-import { Queries } from "@maple/query-engine/registry"
+import {
+	defineQuery,
+	makeTimeBucketQueryCachePolicy,
+	Queries,
+} from "@maple/query-engine/registry"
 import { baselineWarehouseCapabilities, type WarehouseCapabilities } from "@maple/query-engine"
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import type { QueryEngineServiceApi } from "@maple/backend/services/warehouse/QueryEngineService"
@@ -113,6 +123,88 @@ describe("makeQueryRunners", () => {
 			const row = at(yield* runQuery(Queries.listLogs, tenant, payload), 0)
 			expect(DateTime.formatIso(row.timestamp)).toBe("2024-01-01T10:00:00.123Z")
 			expect(row.exactTimestamp).toBe("2024-01-01 10:00:00.123456789")
+		}),
+	)
+
+	it.effect("routes time-buckets cache policies through cachedDirect using their fallback policy", () =>
+		Effect.gen(function* () {
+			const fallbackPolicy = makeTimeBucketQueryCachePolicy<
+				typeof ErrorsByTypeRequest.Type
+			>({
+				identity: (p) => ({ startTime: p.startTime }),
+				fallback: { ttlSeconds: 45, snapWindowSeconds: 15, version: 2 },
+			})
+			const def = defineQuery({
+				...Queries.errorsByType,
+				id: "test.time_buckets",
+				cache: fallbackPolicy,
+			})
+			const calls: Array<{ readonly route: string; readonly policy: unknown }> = []
+			const trackingCache = {
+				cachedDirect: <A, E>(
+					tenantArg: unknown,
+					route: string,
+					payloadArg: unknown,
+					effect: Effect.Effect<A, E>,
+					policy?: unknown,
+					schema?: Schema.Codec<A, unknown>,
+				) => {
+					calls.push({ route, policy })
+					return jsonCache.cachedDirect(tenantArg, route, payloadArg, effect, policy, schema)
+				},
+			}
+			// SAFETY: the runner only calls `cachedDirect`.
+			const queryEngine = trackingCache as unknown as QueryEngineServiceApi
+			const { runQuery } = makeQueryRunners({ warehouse, queryEngine })
+			const payload = Schema.decodeSync(ErrorsByTypeRequest)({
+				startTime: "2024-01-01 00:00:00",
+				endTime: "2024-01-02 00:00:00",
+			})
+			const rows = yield* runQuery(def, tenant, payload)
+			expect(rows).toHaveLength(1)
+			expect(DateTime.isDateTime(at(rows, 0).firstSeen)).toBe(true)
+			expect(calls).toHaveLength(1)
+			expect(at(calls, 0).route).toBe("test.time_buckets")
+			expect(at(calls, 0).policy).toEqual(fallbackPolicy.fallback)
+		}),
+	)
+
+	it.effect("applies withTimeout when a query definition disables caching (cache: undefined)", () =>
+		Effect.gen(function* () {
+			let cachedDirectCalled = false
+			const stubCache = {
+				cachedDirect: () => {
+					cachedDirectCalled = true
+					return Effect.die("cachedDirect should not be called when cache is undefined")
+				},
+			}
+			const neverWarehouse = makeWarehouseServiceStub({
+				compiledQuery: (() => Effect.never) as never,
+			})
+			const def = defineQuery({
+				...Queries.errorsByType,
+				id: "test.uncached",
+				cache: undefined,
+			})
+			// SAFETY: the runner only calls `cachedDirect`.
+			const queryEngine = stubCache as unknown as QueryEngineServiceApi
+			const { runQuery } = makeQueryRunners({ warehouse: neverWarehouse, queryEngine })
+			const payload = Schema.decodeSync(ErrorsByTypeRequest)({
+				startTime: "2024-01-01 00:00:00",
+				endTime: "2024-01-02 00:00:00",
+			})
+			const fiber = yield* Effect.forkChild(runQuery(def, tenant, payload))
+			yield* TestClock.adjust(Duration.seconds(31))
+			const exit = yield* Fiber.await(fiber)
+			expect(cachedDirectCalled).toBe(false)
+			expect(Exit.isFailure(exit)).toBe(true)
+			if (Exit.isFailure(exit)) {
+				const error = exit.cause.reasons.find((r) => r._tag === "Fail")
+				expect(error?._tag).toBe("Fail")
+				if (error?._tag === "Fail") {
+					expect(error.error).toBeInstanceOf(QueryEngineTimeoutError)
+				}
+			}
 		}),
 	)
 })

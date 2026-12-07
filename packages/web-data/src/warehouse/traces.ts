@@ -1,5 +1,6 @@
 import { Clock, Effect, Option, Schema, Array as Arr, Record as Rec } from "effect"
-import { formatWarehouseDateTime, CH } from "@maple/query-engine"
+import { formatWarehouseDateTime } from "@maple/query-engine"
+import * as CH from "@maple/query-engine/ch"
 import {
 	MAX_TRACES_LIST_OFFSET,
 	QueryEngineExecuteRequest,
