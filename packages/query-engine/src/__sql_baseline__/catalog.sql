@@ -21788,7 +21788,7 @@ SELECT
           AND logs.Body ILIKE '%timeout%'
         FORMAT JSON
 
--- pipe:logs_facets:default:baseline  [dae5d083]
+-- pipe:logs_facets:default:baseline  [ded5bc12]
 SELECT * FROM (
 SELECT
           facet.value AS severityText,
@@ -21820,7 +21820,7 @@ SELECT
         GROUP BY value
 ) AS facet
         GROUP BY severityText
-        ORDER BY count DESC
+        ORDER BY count DESC, severityText ASC
         LIMIT 20
 UNION ALL
 SELECT
@@ -21853,7 +21853,7 @@ SELECT
         GROUP BY value
 ) AS facet
         GROUP BY serviceName
-        ORDER BY count DESC
+        ORDER BY count DESC, serviceName ASC
         LIMIT 200
 UNION ALL
 SELECT
@@ -21888,7 +21888,7 @@ SELECT
         GROUP BY value
 ) AS facet
         GROUP BY deploymentEnv
-        ORDER BY count DESC
+        ORDER BY count DESC, deploymentEnv ASC
         LIMIT 100
 UNION ALL
 SELECT
@@ -21923,14 +21923,14 @@ SELECT
         GROUP BY value
 ) AS facet
         GROUP BY namespace
-        ORDER BY count DESC
+        ORDER BY count DESC, namespace ASC
         LIMIT 100
 )
 ORDER BY count DESC
 LIMIT 500
 FORMAT JSON
 
--- pipe:logs_facets:default:bloom  [dae5d083]
+-- pipe:logs_facets:default:bloom  [ded5bc12]
 SELECT * FROM (
 SELECT
           facet.value AS severityText,
@@ -21962,7 +21962,7 @@ SELECT
         GROUP BY value
 ) AS facet
         GROUP BY severityText
-        ORDER BY count DESC
+        ORDER BY count DESC, severityText ASC
         LIMIT 20
 UNION ALL
 SELECT
@@ -21995,7 +21995,7 @@ SELECT
         GROUP BY value
 ) AS facet
         GROUP BY serviceName
-        ORDER BY count DESC
+        ORDER BY count DESC, serviceName ASC
         LIMIT 200
 UNION ALL
 SELECT
@@ -22030,7 +22030,7 @@ SELECT
         GROUP BY value
 ) AS facet
         GROUP BY deploymentEnv
-        ORDER BY count DESC
+        ORDER BY count DESC, deploymentEnv ASC
         LIMIT 100
 UNION ALL
 SELECT
@@ -22065,14 +22065,14 @@ SELECT
         GROUP BY value
 ) AS facet
         GROUP BY namespace
-        ORDER BY count DESC
+        ORDER BY count DESC, namespace ASC
         LIMIT 100
 )
 ORDER BY count DESC
 LIMIT 500
 FORMAT JSON
 
--- pipe:logs_facets:default:text  [dae5d083]
+-- pipe:logs_facets:default:text  [ded5bc12]
 SELECT * FROM (
 SELECT
           facet.value AS severityText,
@@ -22104,7 +22104,7 @@ SELECT
         GROUP BY value
 ) AS facet
         GROUP BY severityText
-        ORDER BY count DESC
+        ORDER BY count DESC, severityText ASC
         LIMIT 20
 UNION ALL
 SELECT
@@ -22137,7 +22137,7 @@ SELECT
         GROUP BY value
 ) AS facet
         GROUP BY serviceName
-        ORDER BY count DESC
+        ORDER BY count DESC, serviceName ASC
         LIMIT 200
 UNION ALL
 SELECT
@@ -22172,7 +22172,7 @@ SELECT
         GROUP BY value
 ) AS facet
         GROUP BY deploymentEnv
-        ORDER BY count DESC
+        ORDER BY count DESC, deploymentEnv ASC
         LIMIT 100
 UNION ALL
 SELECT
@@ -22207,7 +22207,7 @@ SELECT
         GROUP BY value
 ) AS facet
         GROUP BY namespace
-        ORDER BY count DESC
+        ORDER BY count DESC, namespace ASC
         LIMIT 100
 )
 ORDER BY count DESC
@@ -25189,7 +25189,7 @@ SELECT
 ) AS counts
         FORMAT JSON
 
--- spec:logs-facets-single-dimension:baseline  [8029f0c9]
+-- spec:logs-facets-single-dimension:baseline  [f2eb1b00]
 SELECT * FROM (
 SELECT
           facet.value AS severityText,
@@ -25221,14 +25221,14 @@ SELECT
         GROUP BY value
 ) AS facet
         GROUP BY severityText
-        ORDER BY count DESC
+        ORDER BY count DESC, severityText ASC
         LIMIT 20
 )
 ORDER BY count DESC
 LIMIT 500
 FORMAT JSON
 
--- spec:logs-facets:baseline  [4a907ae9]
+-- spec:logs-facets:baseline  [064ade8a]
 SELECT * FROM (
 SELECT
           facet.value AS severityText,
@@ -25262,7 +25262,7 @@ SELECT
         GROUP BY value
 ) AS facet
         GROUP BY severityText
-        ORDER BY count DESC
+        ORDER BY count DESC, severityText ASC
         LIMIT 20
 UNION ALL
 SELECT
@@ -25297,7 +25297,7 @@ SELECT
         GROUP BY value
 ) AS facet
         GROUP BY serviceName
-        ORDER BY count DESC
+        ORDER BY count DESC, serviceName ASC
         LIMIT 200
 UNION ALL
 SELECT
@@ -25334,7 +25334,7 @@ SELECT
         GROUP BY value
 ) AS facet
         GROUP BY deploymentEnv
-        ORDER BY count DESC
+        ORDER BY count DESC, deploymentEnv ASC
         LIMIT 100
 UNION ALL
 SELECT
@@ -25371,7 +25371,7 @@ SELECT
         GROUP BY value
 ) AS facet
         GROUP BY namespace
-        ORDER BY count DESC
+        ORDER BY count DESC, namespace ASC
         LIMIT 100
 )
 ORDER BY count DESC

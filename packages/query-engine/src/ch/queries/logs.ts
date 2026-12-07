@@ -975,7 +975,7 @@ function logsFacetsQuerySpliced(
 			facetType: CH.lit("severity"),
 		}))
 		.groupBy("severityText")
-		.orderBy(["count", "desc"])
+		.orderBy(["count", "desc"], ["severityText", "asc"])
 		.limit(20)
 
 	const serviceQuery = splicedLogsFacetValues(
@@ -993,7 +993,7 @@ function logsFacetsQuerySpliced(
 			facetType: CH.lit("service"),
 		}))
 		.groupBy("serviceName")
-		.orderBy(["count", "desc"])
+		.orderBy(["count", "desc"], ["serviceName", "asc"])
 		.limit(200)
 
 	const envQuery = splicedLogsFacetValues(
@@ -1011,7 +1011,7 @@ function logsFacetsQuerySpliced(
 			facetType: CH.lit("deploymentEnv"),
 		}))
 		.groupBy("deploymentEnv")
-		.orderBy(["count", "desc"])
+		.orderBy(["count", "desc"], ["deploymentEnv", "asc"])
 		.limit(100)
 
 	const namespaceQuery = splicedLogsFacetValues(
@@ -1029,7 +1029,7 @@ function logsFacetsQuerySpliced(
 			facetType: CH.lit("namespace"),
 		}))
 		.groupBy("namespace")
-		.orderBy(["count", "desc"])
+		.orderBy(["count", "desc"], ["namespace", "asc"])
 		.limit(100)
 
 	const byFacet = {
@@ -1074,7 +1074,7 @@ function logsFacetsQueryFromRaw(
 		}))
 		.where(baseWhere)
 		.groupBy("severityText")
-		.orderBy(["count", "desc"])
+		.orderBy(["count", "desc"], ["severityText", "asc"])
 		.limit(20)
 
 	const serviceQuery = from(Datasources.logs)
@@ -1088,7 +1088,7 @@ function logsFacetsQueryFromRaw(
 		}))
 		.where(baseWhere)
 		.groupBy("serviceName")
-		.orderBy(["count", "desc"])
+		.orderBy(["count", "desc"], ["serviceName", "asc"])
 		.limit(200)
 
 	const envQuery = from(Datasources.logs)
@@ -1102,7 +1102,7 @@ function logsFacetsQueryFromRaw(
 		}))
 		.where(($) => [...baseWhere($), deploymentEnvExpr($.ResourceAttributes).neq("")])
 		.groupBy("deploymentEnv")
-		.orderBy(["count", "desc"])
+		.orderBy(["count", "desc"], ["deploymentEnv", "asc"])
 		.limit(100)
 
 	const namespaceQuery = from(Datasources.logs)
@@ -1116,7 +1116,7 @@ function logsFacetsQueryFromRaw(
 		}))
 		.where(($) => [...baseWhere($), $.ResourceAttributes.get("service.namespace").neq("")])
 		.groupBy("namespace")
-		.orderBy(["count", "desc"])
+		.orderBy(["count", "desc"], ["namespace", "asc"])
 		.limit(100)
 
 	const byFacet = {
