@@ -303,13 +303,10 @@ async fn flush_loop(
                 }
 
                 let flush_start = Instant::now();
-                let all_ok = flusher.flush(&accumulator).await;
+                let outcome = flusher.flush(&accumulator).await;
                 let flush_duration = flush_start.elapsed();
 
-                if all_ok {
-                    consecutive_failures = 0;
-                    metrics::autumn_flush("ok", flush_duration.as_secs_f64());
-                } else {
+                if outcome.had_retryable_failure {
                     consecutive_failures += 1;
                     metrics::autumn_flush("error", flush_duration.as_secs_f64());
 
@@ -322,6 +319,14 @@ async fn flush_loop(
                             "CRITICAL: Autumn tracking has failed for ~5 minutes. Usage data is accumulating in memory."
                         );
                     }
+                } else {
+                    consecutive_failures = 0;
+                    let status = if outcome.had_permanent_drop {
+                        "dropped"
+                    } else {
+                        "ok"
+                    };
+                    metrics::autumn_flush(status, flush_duration.as_secs_f64());
                 }
 
                 // Update pending gauge. Note: this now sums mixed units across
@@ -384,13 +389,20 @@ enum SendOutcome {
     Retryable,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct FlushOutcome {
+    /// At least one lookup or send failed transiently and remains pending for retry.
+    had_retryable_failure: bool,
+    /// At least one batch was permanently rejected (400/404/422) and discarded.
+    had_permanent_drop: bool,
+}
+
 impl UsageFlusher {
     /// Seals each unsealed entry under its org's billing customer, then sends
     /// every sealed entry with bounded concurrency. An entry whose lookup fails
-    /// stays unsealed and keeps accumulating for the next flush. Returns whether
-    /// everything succeeded.
-    async fn flush(&self, accumulator: &DashMap<AccumulatorKey, PendingUsage>) -> bool {
-        let mut all_ok = true;
+    /// stays unsealed and keeps accumulating for the next flush.
+    async fn flush(&self, accumulator: &DashMap<AccumulatorKey, PendingUsage>) -> FlushOutcome {
+        let mut flush_outcome = FlushOutcome::default();
 
         let unresolved: HashSet<String> = accumulator
             .iter()
@@ -409,7 +421,7 @@ impl UsageFlusher {
         let mut resolved: HashMap<String, String> = HashMap::new();
         while let Some(joined) = lookups.join_next().await {
             let Ok((org_id, result)) = joined else {
-                all_ok = false;
+                flush_outcome.had_retryable_failure = true;
                 continue;
             };
             match result {
@@ -422,7 +434,7 @@ impl UsageFlusher {
                         error = %error,
                         "Billing org lookup failed; keeping usage for the next flush"
                     );
-                    all_ok = false;
+                    flush_outcome.had_retryable_failure = true;
                 }
             }
         }
@@ -484,16 +496,16 @@ impl UsageFlusher {
                         }
                     }
                     if outcome == SendOutcome::PermanentClientError {
-                        all_ok = false;
+                        flush_outcome.had_permanent_drop = true;
                     }
                 }
                 SendOutcome::Retryable => {
-                    all_ok = false;
+                    flush_outcome.had_retryable_failure = true;
                 }
             }
         }
 
-        all_ok
+        flush_outcome
     }
 
     async fn send(&self, org_id: &str, body: &TrackRequest<'_>) -> SendOutcome {
@@ -1928,6 +1940,35 @@ mod tests {
             stub.calls.load(Ordering::SeqCst),
             1,
             "concurrent refreshes of a stale entry must collapse into one Autumn check"
+        );
+    }
+
+    #[tokio::test]
+    async fn permanent_4xx_drop_does_not_count_as_retryable_flush_failure() {
+        let (api_url, _rx) = spawn_autumn_stub(StatusCode::UNPROCESSABLE_ENTITY).await;
+        let flusher = UsageFlusher {
+            client: Client::new(),
+            secret_key: "sk_test".to_owned(),
+            api_url,
+            billing: BillingOrgResolver::unlinked(),
+        };
+        let accumulator: DashMap<AccumulatorKey, PendingUsage> = DashMap::new();
+        accumulator.insert(
+            ("org_bad_payload".to_owned(), "logs"),
+            PendingUsage::new(1.5),
+        );
+
+        let outcome = flusher.flush(&accumulator).await;
+        assert_eq!(
+            outcome,
+            FlushOutcome {
+                had_retryable_failure: false,
+                had_permanent_drop: true,
+            }
+        );
+        assert!(
+            accumulator.is_empty(),
+            "permanently rejected batch must be discarded from memory"
         );
     }
 }

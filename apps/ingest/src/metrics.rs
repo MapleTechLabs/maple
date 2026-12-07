@@ -1267,7 +1267,7 @@ pub fn metrics_summary_dropped() {
     METRICS_SUMMARY_DROPPED_TOTAL.add(1, &[]);
 }
 
-/// An Autumn usage-tracking flush cycle completed (`status` is `ok` or `error`).
+/// An Autumn usage-tracking flush cycle completed (`status` is `ok`, `dropped`, or `error`).
 pub fn autumn_flush(status: &'static str, duration_secs: f64) {
     AUTUMN_FLUSH_DURATION_SECONDS.record(duration_secs, &[]);
     AUTUMN_FLUSHES_TOTAL.add(1, &[KeyValue::new("status", status)]);
