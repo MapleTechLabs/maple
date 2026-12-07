@@ -522,9 +522,12 @@ impl UsageFlusher {
             Ok(resp) => {
                 let status = resp.status();
                 let body_text = resp.text().await.unwrap_or_default();
-                let is_permanent_client_error = status.is_client_error()
-                    && status != reqwest::StatusCode::TOO_MANY_REQUESTS
-                    && status != reqwest::StatusCode::REQUEST_TIMEOUT;
+                let is_permanent_client_error = matches!(
+                    status,
+                    reqwest::StatusCode::BAD_REQUEST
+                        | reqwest::StatusCode::NOT_FOUND
+                        | reqwest::StatusCode::UNPROCESSABLE_ENTITY
+                );
                 if is_permanent_client_error {
                     warn!(
                         org_id,
@@ -1834,19 +1837,37 @@ mod tests {
             tracker.shutdown(Duration::from_secs(2)).await;
         }
 
-        // 429 is retryable and must keep reusing the same idempotency key.
-        let (api_url, mut rx) = spawn_autumn_stub(StatusCode::TOO_MANY_REQUESTS).await;
-        let tracker = AutumnTracker::spawn(
-            "sk_test".to_owned(),
-            &api_url,
-            1,
-            BillingOrgResolver::unlinked(),
-        );
-        tracker.track("org_rate_limited", "logs", 2.0);
-        let (first, _) = rx.recv().await.expect("first 429 attempt");
-        let (second, _) = rx.recv().await.expect("retry after 429");
-        assert_eq!(first["idempotency_key"], second["idempotency_key"]);
-        tracker.shutdown(Duration::from_secs(2)).await;
+        // Credential/billing 4xx (401/402/403) and 429 must stay sealed and
+        // retry with the same idempotency key so rotated keys or temporary
+        // account states never drop billable usage.
+        for status in [
+            StatusCode::UNAUTHORIZED,
+            StatusCode::PAYMENT_REQUIRED,
+            StatusCode::FORBIDDEN,
+            StatusCode::TOO_MANY_REQUESTS,
+        ] {
+            let (api_url, mut rx) = spawn_autumn_stub(status).await;
+            let tracker = AutumnTracker::spawn(
+                "sk_test".to_owned(),
+                &api_url,
+                1,
+                BillingOrgResolver::unlinked(),
+            );
+            tracker.track("org_retryable_4xx", "logs", 2.0);
+            let (first, _) = tokio::time::timeout(Duration::from_secs(3), rx.recv())
+                .await
+                .expect("first retryable 4xx attempt")
+                .expect("stub alive");
+            let (second, _) = tokio::time::timeout(Duration::from_secs(3), rx.recv())
+                .await
+                .expect("retry after retryable 4xx")
+                .expect("stub alive");
+            assert_eq!(
+                first["idempotency_key"], second["idempotency_key"],
+                "status {status} must retry under the same idempotency key"
+            );
+            tracker.shutdown(Duration::from_secs(2)).await;
+        }
     }
 
     #[tokio::test]

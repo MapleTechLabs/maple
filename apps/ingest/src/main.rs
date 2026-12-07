@@ -28235,6 +28235,82 @@ mod tests {
                 started.elapsed() < Duration::from_secs(1),
                 "blocking shutdown helper must return within timeout budget"
             );
+
+            let stalled = tokio::spawn(async {
+                tokio::time::sleep(Duration::from_secs(10)).await;
+            });
+            let task_started = Instant::now();
+            await_shutdown_task("test_stalled_task", stalled, Duration::from_millis(30)).await;
+            assert!(
+                task_started.elapsed() < Duration::from_secs(1),
+                "await_shutdown_task must abort stalled tasks within budget"
+            );
+            assert_eq!(
+                remaining_shutdown_budget(
+                    Instant::now()
+                        .checked_sub(Duration::from_secs(10))
+                        .unwrap_or_else(Instant::now),
+                    Duration::from_secs(1),
+                ),
+                Duration::ZERO
+            );
+        }
+
+        #[test]
+        fn grpc_status_and_error_kind_mapping_covers_collector_rejections() {
+            assert_eq!(
+                grpc_status_for_collector_rejection(StatusCode::TOO_MANY_REQUESTS).code(),
+                tonic::Code::ResourceExhausted
+            );
+            assert_eq!(
+                grpc_status_for_collector_rejection(StatusCode::UNAUTHORIZED).code(),
+                tonic::Code::Unauthenticated
+            );
+            assert_eq!(
+                grpc_status_for_collector_rejection(StatusCode::FORBIDDEN).code(),
+                tonic::Code::PermissionDenied
+            );
+            assert_eq!(
+                grpc_status_for_collector_rejection(StatusCode::PAYLOAD_TOO_LARGE).code(),
+                tonic::Code::ResourceExhausted
+            );
+            assert_eq!(
+                grpc_status_for_collector_rejection(StatusCode::REQUEST_TIMEOUT).code(),
+                tonic::Code::DeadlineExceeded
+            );
+            assert_eq!(
+                grpc_status_for_collector_rejection(StatusCode::BAD_REQUEST).code(),
+                tonic::Code::InvalidArgument
+            );
+
+            assert_eq!(grpc_error_kind(tonic::Code::Unauthenticated), "auth");
+            assert_eq!(grpc_error_kind(tonic::Code::PermissionDenied), "forbidden");
+            assert_eq!(grpc_error_kind(tonic::Code::ResourceExhausted), "throttle");
+            assert_eq!(grpc_error_kind(tonic::Code::InvalidArgument), "bad_request");
+            assert_eq!(
+                grpc_error_kind(tonic::Code::Unimplemented),
+                "unsupported_media"
+            );
+            assert_eq!(grpc_error_kind(tonic::Code::DeadlineExceeded), "timeout");
+            assert_eq!(grpc_error_kind(tonic::Code::Unavailable), "unavailable");
+            assert_eq!(grpc_error_kind(tonic::Code::Internal), "error");
+        }
+
+        #[test]
+        fn org_in_flight_limiter_prunes_zero_count_entries_on_drop() {
+            let limiter = OrgInFlightLimiter::new(2);
+            let first = limiter.try_acquire("org_ephemeral").expect("first permit");
+            let second = limiter.try_acquire("org_ephemeral").expect("second permit");
+            assert!(limiter.try_acquire("org_ephemeral").is_none());
+            assert_eq!(limiter.counts.len(), 1);
+            drop(first);
+            assert_eq!(limiter.counts.len(), 1);
+            drop(second);
+            assert_eq!(
+                limiter.counts.len(),
+                0,
+                "dropping the final permit must prune the idle org entry"
+            );
         }
     }
 }

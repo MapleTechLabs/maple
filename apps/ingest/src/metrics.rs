@@ -18,8 +18,8 @@ use opentelemetry::metrics::{Counter, Gauge, Histogram, Meter, MeterProvider as 
 use opentelemetry::{global, KeyValue};
 use opentelemetry_sdk::metrics::{Instrument, SdkMeterProvider, Stream};
 
-/// Instrumentation scope for per-org operational counters exported with delta
-/// temporality and an explicit cardinality cap.
+/// Instrumentation scope for per-org operational instruments exported with
+/// delta temporality and an explicit cardinality cap.
 pub const ORG_OPERATIONAL_METER_NAME: &str = "maple-ingest-org";
 
 /// Per-interval series ceiling for per-org operational counters on the delta
@@ -433,14 +433,14 @@ static DECODE_MEMORY_RESERVED_BYTES: LazyLock<Gauge<u64>> = LazyLock::new(|| {
 });
 
 static ORG_REQUESTS_IN_FLIGHT: LazyLock<Gauge<u64>> = LazyLock::new(|| {
-    METER
+    ORG_METER
         .u64_gauge("ingest_org_requests_in_flight")
         .with_description("In-flight ingest requests per org")
         .build()
 });
 
 static ORG_QUEUE_BYTES: LazyLock<Gauge<u64>> = LazyLock::new(|| {
-    METER
+    ORG_METER
         .u64_gauge("ingest_org_queue_bytes")
         .with_unit("By")
         .with_description("Bytes queued for export per org")
@@ -758,12 +758,12 @@ pub fn decode_memory_reserved(bytes: u64) {
     DECODE_MEMORY_RESERVED_BYTES.record(bytes, &[]);
 }
 
-fn record_org_requests_in_flight(gauge: &Gauge<u64>, _org_id: &str, value: u64) {
-    gauge.record(value, &[]);
+fn record_org_requests_in_flight(gauge: &Gauge<u64>, org_id: &str, value: u64) {
+    gauge.record(value, &[KeyValue::new("org_id", org_id.to_owned())]);
 }
 
-/// Current in-flight request count observed on an org limiter (unlabeled to avoid
-/// unbounded cumulative gauge cardinality across orgs).
+/// Current in-flight request count observed on an org limiter, bounded by the
+/// delta per-org operational meter's cardinality limit.
 pub fn org_requests_in_flight(org_id: &str, value: u64) {
     record_org_requests_in_flight(&ORG_REQUESTS_IN_FLIGHT, org_id, value);
 }
@@ -1085,12 +1085,12 @@ pub fn wal_segments_reclaimed(shard: usize, destination: &str, reclaimed_bytes: 
     );
 }
 
-fn record_org_queue_bytes(gauge: &Gauge<u64>, _org_id: &str, bytes: u64) {
-    gauge.record(bytes, &[]);
+fn record_org_queue_bytes(gauge: &Gauge<u64>, org_id: &str, bytes: u64) {
+    gauge.record(bytes, &[KeyValue::new("org_id", org_id.to_owned())]);
 }
 
-/// Current bytes queued for export observed on an org limiter (unlabeled to avoid
-/// unbounded cumulative gauge cardinality across orgs).
+/// Current bytes queued for export observed on an org limiter, bounded by the
+/// delta per-org operational meter's cardinality limit.
 pub fn org_queue_bytes(org_id: &str, bytes: u64) {
     record_org_queue_bytes(&ORG_QUEUE_BYTES, org_id, bytes);
 }
@@ -1307,7 +1307,8 @@ mod tests {
     #[derive(Clone, Debug)]
     struct ExportedPoint {
         metric: String,
-        has_org_id: bool,
+        org_id: Option<String>,
+        value: u64,
         overflow: bool,
         temporality: Option<Temporality>,
     }
@@ -1344,9 +1345,11 @@ mod tests {
                                 for point in sum.data_points() {
                                     points.push(ExportedPoint {
                                         metric: metric.name().to_owned(),
-                                        has_org_id: point
+                                        org_id: point
                                             .attributes()
-                                            .any(|kv| kv.key.as_str() == "org_id"),
+                                            .find(|kv| kv.key.as_str() == "org_id")
+                                            .map(|kv| kv.value.as_str().into_owned()),
+                                        value: point.value(),
                                         overflow: point
                                             .attributes()
                                             .any(|kv| kv.key.as_str() == "otel.metric.overflow"),
@@ -1358,9 +1361,11 @@ mod tests {
                                 for point in gauge.data_points() {
                                     points.push(ExportedPoint {
                                         metric: metric.name().to_owned(),
-                                        has_org_id: point
+                                        org_id: point
                                             .attributes()
-                                            .any(|kv| kv.key.as_str() == "org_id"),
+                                            .find(|kv| kv.key.as_str() == "org_id")
+                                            .map(|kv| kv.value.as_str().into_owned()),
+                                        value: point.value(),
                                         overflow: point
                                             .attributes()
                                             .any(|kv| kv.key.as_str() == "otel.metric.overflow"),
@@ -1434,16 +1439,16 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn hot_path_org_gauges_emit_without_org_id_label() {
-        let exporter = CaptureExporter::new(Temporality::Cumulative);
+    async fn org_gauges_preserve_org_id_label_and_bound_cardinality() {
+        let exporter = CaptureExporter::new(Temporality::Delta);
         let reader = PeriodicReader::builder(exporter.clone(), OtelTokio)
             .with_interval(Duration::from_hours(1))
             .build();
         let provider = SdkMeterProvider::builder()
             .with_reader(reader)
-            .with_view(operational_cardinality_view)
+            .with_view(org_operational_cardinality_view)
             .build();
-        let meter = provider.meter("maple-ingest-test");
+        let meter = provider.meter(ORG_OPERATIONAL_METER_NAME);
         let in_flight_gauge = meter.u64_gauge("ingest_org_requests_in_flight").build();
         let queue_bytes_gauge = meter.u64_gauge("ingest_org_queue_bytes").build();
 
@@ -1454,18 +1459,38 @@ mod tests {
         provider.force_flush().expect("force_flush");
 
         let points = exporter.drain();
-        let in_flight: Vec<_> = points
+        let in_flight: HashMap<String, u64> = points
             .iter()
             .filter(|point| point.metric == "ingest_org_requests_in_flight")
+            .filter_map(|point| Some((point.org_id.clone()?, point.value)))
             .collect();
-        let queue_bytes: Vec<_> = points
+        let queue_bytes: HashMap<String, u64> = points
             .iter()
             .filter(|point| point.metric == "ingest_org_queue_bytes")
+            .filter_map(|point| Some((point.org_id.clone()?, point.value)))
             .collect();
-        assert_eq!(in_flight.len(), 1, "unlabeled gauge collapses to one series");
-        assert!(!in_flight[0].has_org_id);
-        assert_eq!(queue_bytes.len(), 1, "unlabeled gauge collapses to one series");
-        assert!(!queue_bytes[0].has_org_id);
+        assert_eq!(in_flight.get("org_a"), Some(&3));
+        assert_eq!(in_flight.get("org_b"), Some(&5));
+        assert_eq!(queue_bytes.get("org_a"), Some(&1024));
+        assert_eq!(queue_bytes.get("org_b"), Some(&2048));
+
+        for i in 0..(ORG_OPERATIONAL_CARDINALITY_LIMIT + 15) {
+            record_org_requests_in_flight(&in_flight_gauge, &format!("org_{i}"), 1);
+        }
+        provider.force_flush().expect("force_flush");
+        let capped: Vec<_> = exporter
+            .drain()
+            .into_iter()
+            .filter(|point| point.metric == "ingest_org_requests_in_flight")
+            .collect();
+        assert!(
+            capped.iter().any(|point| point.overflow),
+            "per-org gauge series past ORG_OPERATIONAL_CARDINALITY_LIMIT must fold into overflow"
+        );
+        assert!(
+            capped.len() <= ORG_OPERATIONAL_CARDINALITY_LIMIT + 1,
+            "per-org gauge series count must stay bounded"
+        );
         drop(provider.shutdown());
     }
 }
