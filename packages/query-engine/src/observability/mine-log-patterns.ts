@@ -21,9 +21,12 @@ export interface ClusterableLogRow {
  */
 export const LOG_TEMPLATE_MASKS: ReadonlyArray<MaskingInstructionConfig> = [
 	{ pattern: "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", maskWith: "uuid" },
-	{ pattern: "\\d+\\.\\d+\\.\\d+\\.\\d+", maskWith: "ip" },
+	{ pattern: "(?<!\\d)\\d+\\.\\d+\\.\\d+\\.\\d+", maskWith: "ip" },
 	{ pattern: "0x[0-9a-fA-F]+", maskWith: "hex" },
-	{ pattern: "[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}", maskWith: "email" },
+	{
+		pattern: "(?<![a-zA-Z0-9._%+-])[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}",
+		maskWith: "email",
+	},
 ]
 
 /** A Drain miner with Maple's masking: every pattern tool clusters with the same rules. */
@@ -65,7 +68,9 @@ export const clusterLogPatterns = (
 		const existing = clusters.get(mined.clusterId)
 		if (existing) {
 			existing.count += 1
-			existing.template = mined.templateMined
+			if (mined.changeType !== "none") {
+				existing.template = mined.templateMined
+			}
 			incrementCount(existing.severityCounts, rowText(row.severityText, "UNKNOWN"))
 			incrementCount(existing.serviceCounts, rowText(row.serviceName, "unknown"))
 		} else {

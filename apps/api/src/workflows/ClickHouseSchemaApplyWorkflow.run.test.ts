@@ -27,6 +27,8 @@ import {
 } from "@maple/domain/clickhouse"
 import { latestSnapshotStatements } from "@maple/domain/generated/clickhouse-schema"
 import {
+	ClickHouseExecError,
+	execClickHouse,
 	loadOptionalFeatureState,
 	runClickHouseSchemaApply,
 	runPlannedStep,
@@ -557,6 +559,74 @@ describe("runPlannedStep", () => {
 				Option.some("@maple/api/workflows/SchemaApplyRunSupersededError"),
 			)
 			assert.deepStrictEqual(restarts, ["SYSTEM START MERGES t"])
+		}),
+	)
+})
+
+describe("execClickHouse response bounds", () => {
+	const cfg = {
+		url: "https://clickhouse.example.test",
+		user: "default",
+		password: "secret",
+		database: "maple",
+	}
+
+	it.effect("rejects a 307 redirect without reading the response body", () =>
+		Effect.gen(function* () {
+			let bodyPulled = false
+			const redirectResponse = new Response(
+				new ReadableStream<Uint8Array>(
+					{
+						pull(controller) {
+							bodyPulled = true
+							controller.enqueue(new TextEncoder().encode("redirect body"))
+							controller.close()
+						},
+					},
+					{ highWaterMark: 0 },
+				),
+				{ status: 307, headers: { Location: "https://evil.example/steal" } },
+			)
+			const fetchImpl: typeof fetch = async () => redirectResponse
+
+			const error = yield* Effect.flip(
+				execClickHouse(cfg, "SELECT 1").pipe(
+					Effect.provide(FetchHttpClient.layer),
+					Effect.provideService(FetchHttpClient.Fetch, fetchImpl),
+				),
+			)
+			assert.instanceOf(error, ClickHouseExecError)
+			assert.strictEqual(error.status, 307)
+			assert.include(error.message, "redirect")
+			assert.isFalse(bodyPulled)
+			assert.isFalse(redirectResponse.bodyUsed)
+		}),
+	)
+
+	it.effect("rejects an oversized 2xx response body without buffering past the limit", () =>
+		Effect.gen(function* () {
+			let pulls = 0
+			const chunk = new Uint8Array(64 * 1024).fill(65)
+			const fetchImpl: typeof fetch = async () =>
+				new Response(
+					new ReadableStream<Uint8Array>({
+						pull(controller) {
+							pulls++
+							controller.enqueue(chunk)
+						},
+					}),
+					{ status: 200 },
+				)
+
+			const error = yield* Effect.flip(
+				execClickHouse(cfg, "SELECT 1").pipe(
+					Effect.provide(FetchHttpClient.layer),
+					Effect.provideService(FetchHttpClient.Fetch, fetchImpl),
+				),
+			)
+			assert.instanceOf(error, ClickHouseExecError)
+			assert.include(error.message, "exceeded")
+			assert.isBelow(pulls, 200)
 		}),
 	)
 })

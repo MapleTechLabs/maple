@@ -717,4 +717,31 @@ describe("metricExemplars coarse sampling preserves requested bucket identity", 
 				expect(fine.sql).not.toContain("toStartOfInterval(bucket, INTERVAL")
 			}),
 	)
+
+	it("ignores non-finite sampleBucketSeconds, perBucket, and limit values instead of emitting NaN or Infinity", () => {
+		const params = {
+			orgId: "org_1",
+			metricName: "http.server.duration",
+			startTime: "2026-01-01 00:00:00.000",
+			endTime: "2026-01-01 06:00:00.000",
+			bucketSeconds: 60,
+		}
+		for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+			const compiled = compileUnsafe(
+				metricExemplarsQuery({
+					metricType: "histogram",
+					coverBuckets: true,
+					sampleBucketSeconds: bad,
+					perBucket: bad,
+					limit: bad,
+				}),
+				params,
+			)
+			expect(compiled.sql).not.toContain("NaN")
+			expect(compiled.sql).not.toContain("Infinity")
+			expect(compiled.sql).toContain("PARTITION BY bucket ORDER BY value DESC")
+			expect(compiled.sql).toContain("exemplarRank <= 3")
+			expect(compiled.sql).toContain("exemplarRank = 1 OR coverRank <= 500")
+		}
+	})
 })

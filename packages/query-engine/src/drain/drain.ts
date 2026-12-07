@@ -232,9 +232,13 @@ export class Drain {
 		let currentDepth = 1
 		for (const token of templateTokens) {
 			if (currentDepth >= this.maxNodeDepth || currentDepth >= tokenCount) {
-				const newClusterIds = Arr.filter(curNode.clusterIds, (cid) => this.clusterContains(cid))
-				newClusterIds.push(clusterId)
-				curNode.clusterIds = newClusterIds
+				if (this.maxClusters === null) {
+					curNode.clusterIds.push(clusterId)
+				} else {
+					const newClusterIds = Arr.filter(curNode.clusterIds, (cid) => this.clusterContains(cid))
+					newClusterIds.push(clusterId)
+					curNode.clusterIds = newClusterIds
+				}
 				break
 			}
 
@@ -283,7 +287,9 @@ export class Drain {
 				? "none"
 				: "cluster_template_changed"
 
-		existingCluster.logTemplateTokens = newTemplateTokens
+		if (updateType === "cluster_template_changed") {
+			existingCluster.setTemplateTokens(newTemplateTokens)
+		}
 		existingCluster.size += 1
 
 		// Touch to update LRU ordering

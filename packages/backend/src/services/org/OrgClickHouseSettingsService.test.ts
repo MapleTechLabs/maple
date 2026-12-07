@@ -121,6 +121,32 @@ describe("validateClickHouseCredentialTransport", () => {
 			expect(getError(exit)).toBeInstanceOf(OrgClickHouseSettingsValidationError)
 		}),
 	)
+
+	it.effect("rejects private, loopback, and metadata hosts on stored URLs", () =>
+		Effect.gen(function* () {
+			for (const url of [
+				"http://127.0.0.1:8123",
+				"http://169.254.169.254/latest/meta-data/",
+				"https://10.0.0.5:8443",
+				"https://localhost:8443",
+			]) {
+				const exit = yield* validateClickHouseCredentialTransport(url, "").pipe(Effect.exit)
+				expect(getError(exit)).toBeInstanceOf(OrgClickHouseSettingsValidationError)
+			}
+		}),
+	)
+
+	it.effect("rejects URLs with query parameters or fragments", () =>
+		Effect.gen(function* () {
+			for (const url of [
+				"https://clickhouse.example.test/?readonly=0",
+				"https://clickhouse.example.test/#frag",
+			]) {
+				const exit = yield* validateClickHouseCredentialTransport(url, "secret").pipe(Effect.exit)
+				expect(getError(exit)).toBeInstanceOf(OrgClickHouseSettingsValidationError)
+			}
+		}),
+	)
 })
 
 describe("shouldHealSchemaVersion", () => {

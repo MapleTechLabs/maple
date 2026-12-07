@@ -56,7 +56,7 @@ import {
 } from "@maple/backend/platform/SecretBox"
 import { clickHousePasswordSlot, type ClickHousePasswordRef } from "@maple/backend/platform/secret-slots"
 import { forkRequestScoped } from "@maple/backend/platform/fork-request-scoped"
-import { readTextWithin, validateExternalUrl } from "@maple/safe-fetch"
+import { parseExternalUrl, readTextWithin, validateExternalUrl } from "@maple/safe-fetch"
 
 /**
  * Resolved per-org backend config, returned to the runtime SQL layer.
@@ -573,7 +573,14 @@ const normalizeHttpUrl = (raw: string): Effect.Effect<string, OrgClickHouseSetti
 								"ClickHouse credentials must use the user/password fields, not URL userinfo",
 						}),
 					)
-				: Effect.succeed(Str.replace(/\/+$/, "")(Str.trim(raw))),
+				: url.search !== "" || url.hash !== ""
+					? Effect.fail(
+							new OrgClickHouseSettingsValidationError({
+								message:
+									"Use the bare HTTP interface URL, without query parameters or a fragment.",
+							}),
+						)
+					: Effect.succeed(Str.replace(/\/+$/, "")(Str.trim(raw))),
 		),
 		Effect.mapError(
 			(error) =>
@@ -587,23 +594,18 @@ export const validateClickHouseCredentialTransport = (
 	url: string,
 	password: string,
 ): Effect.Effect<void, OrgClickHouseSettingsValidationError> =>
-	Effect.try({
-		try: () => new URL(url),
-		catch: () =>
-			new OrgClickHouseSettingsValidationError({ message: "Stored ClickHouse URL is invalid" }),
-	}).pipe(
+	Effect.fromResult(parseExternalUrl(url)).pipe(
+		Effect.mapError(
+			(error) =>
+				new OrgClickHouseSettingsValidationError({
+					message: error.message,
+				}),
+		),
 		Effect.flatMap((parsed) => {
-			if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+			if (parsed.search !== "" || parsed.hash !== "") {
 				return Effect.fail(
 					new OrgClickHouseSettingsValidationError({
-						message: "ClickHouse URLs must use HTTP or HTTPS",
-					}),
-				)
-			}
-			if (parsed.username.length > 0 || parsed.password.length > 0) {
-				return Effect.fail(
-					new OrgClickHouseSettingsValidationError({
-						message: "ClickHouse credentials must not be embedded in the URL",
+						message: "Use the bare HTTP interface URL, without query parameters or a fragment.",
 					}),
 				)
 			}
@@ -793,7 +795,7 @@ const mapStatusToError = (
 }
 
 /** Schema reads and DDL answers are small; a body past this is not ClickHouse's. */
-const CLICKHOUSE_MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+export const CLICKHOUSE_MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 
 const execClickHouseWithClient = (client: HttpClient.HttpClient, config: ClickHouseExecConfig, sql: string) =>
 	Effect.gen(function* () {

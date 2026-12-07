@@ -1617,7 +1617,7 @@ describe("customer ClickHouse read-only raw SQL", () => {
 			},
 		)
 	/** A server whose account profile has this `readonly` value, recording each request. */
-	const server = (profile: "0" | "2", seen: Array<{ params: URLSearchParams; body: string }>) => {
+	const server = (profile: "0" | "1" | "2", seen: Array<{ params: URLSearchParams; body: string }>) => {
 		const requestFetch: typeof fetch = async (input, init) => {
 			const params = new URL(String(input instanceof Request ? input.url : input)).searchParams
 			const body = requestBodyText(init?.body)
@@ -1625,6 +1625,7 @@ describe("customer ClickHouse read-only raw SQL", () => {
 			if (Str.includes("getSetting('readonly')")(body)) {
 				return new Response(`{"readonly":"${profile}"}\n`, { status: 200 })
 			}
+			if (profile === "1" && params.has("session_timezone")) return refusal("session_timezone")
 			if (profile === "2" && params.has("readonly")) return refusal("readonly")
 			// A statement that sets `readonly` itself is refused the same way under Maple's readonly=1.
 			if (params.get("readonly") === "1" && /SETTINGS readonly/.test(body)) return refusal("readonly")
@@ -1647,13 +1648,17 @@ describe("customer ClickHouse read-only raw SQL", () => {
 		}),
 	)
 
-	it.effect("sends readonly=2 and cancel_http_readonly_queries_on_client_close=1 for compiled vanilla ClickHouse reads", () =>
-		Effect.gen(function* () {
-			const seen: Array<{ params: URLSearchParams; body: string }> = []
-			yield* makeClickHouseTestClient(chConfig, server("0", seen)).sql(parseStatement("SELECT 1 AS n"))
-			assert.strictEqual(seen[0]?.params.get("readonly"), "2")
-			assert.strictEqual(seen[0]?.params.get("cancel_http_readonly_queries_on_client_close"), "1")
-		}),
+	it.effect(
+		"sends readonly=2 and cancel_http_readonly_queries_on_client_close=1 for compiled vanilla ClickHouse reads",
+		() =>
+			Effect.gen(function* () {
+				const seen: Array<{ params: URLSearchParams; body: string }> = []
+				yield* makeClickHouseTestClient(chConfig, server("0", seen)).sql(
+					parseStatement("SELECT 1 AS n"),
+				)
+				assert.strictEqual(seen[0]?.params.get("readonly"), "2")
+				assert.strictEqual(seen[0]?.params.get("cancel_http_readonly_queries_on_client_close"), "1")
+			}),
 	)
 
 	it.effect("falls back cleanly on compiled reads when the ClickHouse profile is already readonly=2", () =>
@@ -1732,6 +1737,54 @@ describe("customer ClickHouse read-only raw SQL", () => {
 			// The statement never ran without Maple's readonly=1.
 			const statements = Arr.filter(seen, (request) => Str.includes("SETTINGS readonly")(request.body))
 			assert.isTrue(Arr.every(statements, (request) => request.params.get("readonly") === "1"))
+		}),
+	)
+
+	it.effect("maps a readonly=1 profile refusal to an actionable config error without retrying", () =>
+		Effect.gen(function* () {
+			const seen: Array<{ params: URLSearchParams; body: string }> = []
+			const error = yield* Effect.flip(
+				makeClickHouseTestClient(chConfig, server("1", seen)).sql(parseStatement("SELECT 1 AS n")),
+			)
+			assert.instanceOf(error, WarehouseDriverError)
+			assert.strictEqual(error.reason, "config")
+			assert.strictEqual(error.code, "164")
+			assert.strictEqual(
+				error.message,
+				"This ClickHouse account's profile is readonly=1; use readonly=2 (see docs)",
+			)
+			assert.lengthOf(seen, 1)
+		}),
+	)
+
+	it.effect("redacts password, header secrets, and base64 credentials from ClickHouse driver errors", () =>
+		Effect.gen(function* () {
+			const secretConfig = {
+				...chConfig,
+				username: "maple_reader",
+				password: "ch-super-secret-password",
+				headers: {
+					"CF-Access-Client-Id": "cf-id-secret-value",
+					"CF-Access-Client-Secret": "cf-secret-token-value",
+				},
+			}
+			const basicB64 = Buffer.from("maple_reader:ch-super-secret-password").toString("base64")
+			const leakyFetch: typeof fetch = async () =>
+				new Response(
+					`Auth failed for password=ch-super-secret-password auth=${basicB64} id=cf-id-secret-value sec=cf-secret-token-value`,
+					{ status: 401 },
+				)
+			const error = yield* Effect.flip(
+				makeClickHouseTestClient(secretConfig, leakyFetch).sql(parseStatement("SELECT 1 AS n")),
+			)
+			assert.instanceOf(error, WarehouseDriverError)
+			assert.notInclude(error.message, "ch-super-secret-password")
+			assert.notInclude(error.message, basicB64)
+			assert.notInclude(error.message, "cf-id-secret-value")
+			assert.notInclude(error.message, "cf-secret-token-value")
+			assert.notInclude(String(error.cause), "ch-super-secret-password")
+			assert.notInclude(String(error.cause), basicB64)
+			assert.notInclude(String(error.cause), "cf-secret-token-value")
 		}),
 	)
 })

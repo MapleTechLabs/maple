@@ -3,6 +3,7 @@ export class LogCluster {
 	logTemplateTokens: string[]
 	clusterId: number
 	size: number
+	private cachedTemplate: string | undefined
 
 	constructor(logTemplateTokens: string[], clusterId: number) {
 		this.logTemplateTokens = [...logTemplateTokens]
@@ -10,8 +11,16 @@ export class LogCluster {
 		this.size = 1
 	}
 
+	setTemplateTokens(tokens: string[]): void {
+		this.logTemplateTokens = tokens
+		this.cachedTemplate = undefined
+	}
+
 	getTemplate(): string {
-		return Arr.join(this.logTemplateTokens, " ")
+		if (this.cachedTemplate === undefined) {
+			this.cachedTemplate = Arr.join(this.logTemplateTokens, " ")
+		}
+		return this.cachedTemplate
 	}
 
 	toString(): string {
