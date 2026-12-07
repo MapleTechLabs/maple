@@ -1,9 +1,9 @@
 {
 	"version": "1",
 	"dialect": "postgres",
-	"id": "e64d276d9939f98a06bc22ec3cc0b28a2f9c8b42fe469fdcd4947ab71e09e5d4",
+	"id": "c802cfbf20a74424754938daeb7c7be39155101c39948d5017713cf0f42116df",
 	"prevIds": [
-		"e64d276d9939f98a06bc22ec3cc0b28a2f9c8b42fe469fdcd4947ab71e09e5d4"
+		"c802cfbf20a74424754938daeb7c7be39155101c39948d5017713cf0f42116df"
 	],
 	"entities": [
 		{
@@ -27682,6 +27682,18 @@
 			"method": "btree",
 			"columns": [
 				"\"installation_id\""
+			],
+			"where": null
+		},
+		{
+			"kind": "index",
+			"table": "vcs_repositories",
+			"name": "vcs_repositories_org_full_name_idx",
+			"unique": false,
+			"method": "btree",
+			"columns": [
+				"org_id",
+				"lower(full_name)"
 			],
 			"where": null
 		},
