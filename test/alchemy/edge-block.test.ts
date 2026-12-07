@@ -101,10 +101,11 @@ test("buildBlockedKeysRules chunks 25 production-length keys within Cloudflare's
 	const rules = buildBlockedKeysRules(PRD, { shared: prodKeys })
 	expect(rules.length).toBeGreaterThan(1)
 	for (const rule of rules) {
-		expect(rule.expression.length).toBeLessThanOrEqual(MAX_WAF_EXPRESSION_LENGTH)
+		expect(rule.expression).toBeDefined()
+		expect((rule.expression ?? "").length).toBeLessThanOrEqual(MAX_WAF_EXPRESSION_LENGTH)
 		expect(rule.description).toMatch(/^Block revoked ingest keys \(\d+\/\d+\)$/)
 	}
 	for (const key of prodKeys) {
-		expect(Arr.some(rules, (rule) => Str.includes(key)(rule.expression))).toBe(true)
+		expect(Arr.some(rules, (rule) => Str.includes(key)(rule.expression ?? ""))).toBe(true)
 	}
 })
