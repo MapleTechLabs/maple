@@ -7,20 +7,19 @@ metrics via `@maple/query-engine`) is **not** synced. It stays on the effect-ato
 `WarehouseQueryService` path.
 
 Electric sync is the primary read path for the dashboards and alerts verticals.
-Only `/dashboards` has a fallback: it degrades to a plain-HTTP snapshot with
-writes disabled (`SyncDegradedBanner`). The alerts lists have none. With the
-sync worker or its upstream unreachable they show `SyncUnavailable` and a retry.
-An Electric outage is therefore visible, and a deploy of the singleton service is
-a short one.
+Both `/dashboards` and the alerts lists (`/alerts`, `/alerts/rules`, `/alerts/routing`,
+and SLO incidents) degrade to plain-HTTP `/v2` snapshots (`SnapshotBanner` with writes
+disabled on dashboards; `SyncDegradedBanner` on alerts) when Electric or the sync worker
+is unreachable, falling back to an error state with retry only if the HTTP fallback also
+fails.
 
-The reusable machinery lives in two workspace libraries:
+The reusable machinery lives in `apps/web/src/data/`:
 
-- `@maple/effect-db/electric` (`lib/effect-db`): `createEffectCollection` wraps
-  `@tanstack/electric-db-collection` with Effect Schema rows, Effect write
-  handlers run on a `ManagedRuntime`, exponential backoff, and typed
-  `awaitTxIdEffect`. The backoff `onError` also dispatches window events:
-  `collection:auth-error` (401), `collection:schema-error` (post-deploy schema
-  drift) and `collection:sync-failed` (retries exhausted).
+- `apps/web/src/data/electric/` (inlined from the single-consumer `lib/effect-db`):
+  `createEffectCollection` wraps `@tanstack/electric-db-collection` with Effect Schema
+  rows, Effect write handlers run on a `ManagedRuntime`, exponential backoff, and typed
+  `awaitTxIdEffect`. The backoff `onError` also dispatches `collection:sync-failed` when
+  retries are exhausted (or on terminal 401 / schema drift).
 - `apps/web/src/data/live-query.ts`: turns a TanStack DB live query into an
   Effect `Stream` for the dashboards and alerts lists. Mutations use
   the typed API write paths.
@@ -196,9 +195,10 @@ the ALB's group, so a task's public IP is not a way around TLS.
 **It is a singleton.** Two Electrics cannot share a replication slot, so the
 service runs `desiredCount: 1` with `minimumHealthyPercent: 0`: stop the old
 task, then start the new one. Every deploy therefore has a ~60s window with no
-sync. `/dashboards` degrades to its HTTP snapshot (`SyncDegradedBanner`), while
-the alerts lists have no fallback and sit in their retry state. This is why the
-image is pinned by digest (`ELECTRIC_IMAGE` in `apps/electric/alchemy.run.ts`)
+sync. Both `/dashboards` (`SnapshotBanner`) and the alerts lists
+(`SyncDegradedBanner`) degrade to plain-HTTP `/v2` snapshots during that window.
+This is why the image is pinned by digest (`ELECTRIC_IMAGE` in
+`apps/electric/alchemy.run.ts`)
 rather than tracking `:latest` as local docker does, and why it is mirrored as an
 image ref instead of built from a Dockerfile: alchemy hashes a build context
 together with `bun.lock`, so any dependency bump retagged the image and restarted
@@ -231,10 +231,9 @@ Electric (two ~2 min gaps on 2026-10-14).
 6. **Verify** before pointing anything at it:
    `curl https://electric.maple.dev/v1/health`, then a shape through the proxy:
    `curl -g 'https://sync.maple.dev/api/sync/shape?shape=dashboards&offset=-1' -H "authorization: Bearer <token>"`.
-7. **Cut over:** set `ELECTRIC_URL=https://electric.maple.dev` and clear
-   `ELECTRIC_SOURCE_ID`, then redeploy the sync worker. This is done. While Cloud
-   still existed, reverting was the same env change backwards; with Cloud gone there
-   is nothing to revert to.
+7. **Cut over:** set `ELECTRIC_URL=https://electric.maple.dev`, then redeploy the
+   sync worker. This is done, and the dead Electric Cloud `ELECTRIC_SOURCE_ID`
+   path has been removed.
 
 ### The publication
 

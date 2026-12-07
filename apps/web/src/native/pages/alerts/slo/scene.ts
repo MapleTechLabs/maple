@@ -4,7 +4,7 @@
 import type { V2Slo, V2SloHistory, V2SloStatus } from "@maple/domain/http/v2"
 import type * as Policy from "@maple/domain/policy"
 import type { AlertIncidentRow } from "@maple/web-data/collections/alerts"
-import type { LoadFailure } from "@maple/views/data/load-failure"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import { Array as Arr, Effect } from "effect"
@@ -62,19 +62,28 @@ export const given = (options: Given = {}) =>
 			sloFixtureProps(ORG, { rawSloId: options.rawSloId ?? publicSloId(slo) }),
 		)
 		const incidents = options.incidents === undefined ? [] : options.incidents
+		const isIncidentsFailed = incidents === "failed"
 		s.given(
-			{ ...ENTRY_MODEL, nowMs: 0, ...options.model },
-			{ grants: options.grants ?? ENGINEER, slo, destinations: [destinationRow()] },
+			{ ...ENTRY_MODEL, nowMs: 0, isSnapshotRequested: isIncidentsFailed, ...options.model },
+			{
+				grants: options.grants ?? ENGINEER,
+				slo,
+				destinations: [destinationRow()],
+				...(incidents === null
+					? undefined
+					: {
+							incidents: isIncidentsFailed
+								? { _tag: "Unavailable" as const }
+								: { _tag: "Rows" as const, rows: incidents },
+						}),
+			},
 		)
 		if (status !== null && !isFailure(status)) s.loaded("status", status)
 		if (history !== null && !isFailure(history)) s.loaded("history", history)
-		if (incidents !== null)
-			s.loaded(
-				"incidents",
-				incidents === "failed"
-					? { _tag: "Unavailable" as const }
-					: { _tag: "Rows" as const, rows: incidents },
-			)
+		if (isIncidentsFailed) {
+			s.loadFailed("incidentsSnapshot", toLoadFailure(new Error("Live sync is unavailable.")))
+			s.keepPending("destinationsSnapshot")
+		}
 		if (status !== null && isFailure(status)) s.loadFailed("status", status)
 		if (history !== null && isFailure(history)) s.loadFailed("history", history)
 		const pending = [

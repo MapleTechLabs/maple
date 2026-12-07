@@ -295,11 +295,13 @@ export interface EffectElectricCollectionUtils extends ElectricCollectionUtils {
 	) => Effect.Effect<boolean, TxIdTimeoutError | InvalidTxIdError | AwaitTxIdError>
 }
 
+/* oxlint-disable typescript/no-explicit-any -- overload implementation bridges generic StandardSchema/TanStack variance */
 type AnyEffectElectricCollectionConfig =
 	| (EffectElectricCollectionConfig<any, any, any, any, any> & {
 			runtime: ManagedRuntime.ManagedRuntime<any, unknown>
 	  })
 	| (EffectElectricCollectionConfig<any, any, any, any> & { runtime?: never })
+/* oxlint-enable typescript/no-explicit-any */
 
 export function effectElectricCollectionOptions<T extends StandardSchemaV1, R>(
 	config: EffectElectricCollectionConfig<
@@ -351,6 +353,7 @@ export function effectElectricCollectionOptions<T extends Row<unknown>>(
 	schema?: never
 }
 
+/* oxlint-disable typescript/no-explicit-any -- overload implementation signature for the 4 typed overloads above */
 export function effectElectricCollectionOptions(config: AnyEffectElectricCollectionConfig): CollectionConfig<
 	any,
 	string | number,
@@ -361,6 +364,7 @@ export function effectElectricCollectionOptions(config: AnyEffectElectricCollect
 	utils: EffectElectricCollectionUtils
 	schema?: any
 } {
+	/* oxlint-enable typescript/no-explicit-any */
 	const promiseOnInsert = config.runtime
 		? convertInsertHandler(config.onInsert, config.runtime)
 		: convertInsertHandler(config.onInsert)
@@ -504,7 +508,7 @@ export function createEffectCollection<A extends Row<unknown>, TRuntime>(
 	} as Parameters<typeof effectElectricCollectionOptions>[0])
 
 	type Created = [typeof standardSchema, string | number, EffectElectricCollectionUtils]
-	// oxlint-disable-next-line typescript/no-unsafe-argument -- no createCollection overload accepts the generic schema config; the result is typed below
+	// oxlint-disable-next-line typescript/no-unsafe-argument, typescript/no-explicit-any -- no createCollection overload accepts the generic schema config; the result is typed below
 	const collection = tanstackCreateCollection<Created[0], Created[1], Created[2]>(options as any)
 	return collection as EffectCollection<A>
 }

@@ -45,6 +45,10 @@ export const HubMessage = UiSchema.TaggedEnum({
 	TickedClock: { nowMs: Schema.Number },
 	/** A list placed by the clock landed: read the clock again so its rows sit where they belong. */
 	TickedClockAgain: {},
+	/** A live alert rules/incidents stream answered or gave up: unavailable starts the plain-HTTP `/v2` fallback. */
+	ChangedLiveSync: { isUnavailable: Schema.Boolean },
+	/** The live destinations stream answered or gave up: unavailable starts the plain-HTTP destinations fallback. */
+	ChangedDestinationsLiveSync: { isUnavailable: Schema.Boolean },
 	ClickedRetryLoad: {},
 	/** The org's alert flows could not be read: read them again. */
 	ClickedRetryRoutingFlows: {},

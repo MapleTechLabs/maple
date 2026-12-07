@@ -24,7 +24,6 @@ import {
 	buildUpstreamSyncUrl,
 	describeUpstreamFailure,
 	ElectricClient,
-	isElectricConfigCoherent,
 	sanitizedUpstreamAttributes,
 } from "./ElectricClient"
 
@@ -58,7 +57,6 @@ const buildUrl = (
 	options: {
 		scopeValue?: string
 		query?: string
-		sourceId?: string
 		secret?: string
 		electricUrl?: string
 	} = {},
@@ -68,41 +66,12 @@ const buildUrl = (
 			...base,
 			...(options.electricUrl ? { electricUrl: options.electricUrl } : undefined),
 			request: syncRequest(subscription, options),
-			sourceId: options.sourceId,
 			secret: options.secret,
 		}),
 	)
 
-describe("isElectricConfigCoherent", () => {
-	it("accepts self-hosted (neither source id nor secret)", () => {
-		assert.isTrue(isElectricConfigCoherent({ sourceId: Option.none(), secret: Option.none() }))
-	})
-
-	it("accepts Electric Cloud (both source id and secret)", () => {
-		assert.isTrue(
-			isElectricConfigCoherent({
-				sourceId: Option.some("src_1"),
-				secret: Option.some(Redacted.make("sh_secret")),
-			}),
-		)
-	})
-
-	it("rejects a source id without a secret (the skipped-per-PR-source case)", () => {
-		assert.isFalse(isElectricConfigCoherent({ sourceId: Option.some("src_1"), secret: Option.none() }))
-	})
-
-	it("accepts self-hosted with an API secret (secret, no source id)", () => {
-		assert.isTrue(
-			isElectricConfigCoherent({
-				sourceId: Option.none(),
-				secret: Option.some(Redacted.make("sh_secret")),
-			}),
-		)
-	})
-})
-
 /**
- * The upstream URL carries the Electric Cloud source `secret`, and error text
+ * The upstream URL carries the Electric API `secret`, and error text
  * routinely embeds that URL — so every string this produces lands in a span
  * message and a log annotation, and must not carry the credential.
  */
@@ -271,14 +240,12 @@ describe("buildUpstreamShapeUrl", () => {
 		assert.include(columns, "started_at")
 	})
 
-	it("adds Electric Cloud source credentials only when provided", () => {
+	it("adds the Electric API secret only when provided", () => {
 		const without = buildUrl("dashboards").params
-		assert.isNull(without.get("source_id"))
 		assert.isNull(without.get("secret"))
 
-		const withCreds = buildUrl("dashboards", { sourceId: "src_1", secret: "sh_secret" }).params
-		assert.strictEqual(withCreds.get("source_id"), "src_1")
-		assert.strictEqual(withCreds.get("secret"), "sh_secret")
+		const withSecret = buildUrl("dashboards", { secret: "sh_secret" }).params
+		assert.strictEqual(withSecret.get("secret"), "sh_secret")
 	})
 
 	it("tolerates a trailing slash on the Electric base URL", () => {
@@ -336,54 +303,28 @@ describe("ElectricClient.fetchShape", () => {
 		}).pipe(Effect.provide(clientLayer())),
 	)
 
-	it.effect("attaches Electric Cloud credentials from config", () =>
+	it.effect("attaches the Electric API secret from config", () =>
 		Effect.gen(function* () {
 			const recorded: Array<RecordedRequest> = []
 			const electric = yield* ElectricClient
-			yield* electric
-				.fetchShape(syncRequest("dashboards"), "org_live")
-				.pipe(withFetch(recorded, () => Response.json([])))
-
-			const { params } = parse(recorded[0]?.url ?? "")
-			assert.strictEqual(params.get("source_id"), "src_1")
-			assert.strictEqual(params.get("secret"), "sh_secret")
-		}).pipe(
-			Effect.provide(
-				clientLayer({
-					ELECTRIC_SOURCE_ID: Option.some("src_1"),
-					ELECTRIC_SECRET: Option.some(Redacted.make("sh_secret")),
-				}),
-			),
-		),
-	)
-
-	it.effect("attaches a self-hosted API secret with no source id", () =>
-		Effect.gen(function* () {
-			const recorded: Array<RecordedRequest> = []
-			const electric = yield* ElectricClient
-			// The whole point: a secret with no source id is a SERVED request, not the
-			// 503 an incoherent-credentials config takes.
 			yield* electric
 				.fetchShape(syncRequest("dashboards"), "org_live")
 				.pipe(withFetch(recorded, () => Response.json([])))
 
 			const { params } = parse(recorded[0]?.url ?? "")
 			assert.strictEqual(params.get("secret"), "sh_selfhosted")
-			assert.isNull(params.get("source_id"))
 		}).pipe(
 			Effect.provide(clientLayer({ ELECTRIC_SECRET: Option.some(Redacted.make("sh_selfhosted")) })),
 		),
 	)
 
-	it.effect("still refuses a source id with no secret", () =>
+	it.effect("fails with ElectricNotConfigured when ELECTRIC_URL is absent", () =>
 		Effect.gen(function* () {
 			const electric = yield* ElectricClient
 			const error = yield* electric.fetchShape(syncRequest("dashboards"), "org_live").pipe(Effect.flip)
 
 			assert.strictEqual(error._tag, "@maple/electric-sync/ElectricNotConfigured")
-			if (error._tag !== "@maple/electric-sync/ElectricNotConfigured") throw new Error("unreachable")
-			assert.strictEqual(error.reason, "incoherent_credentials")
-		}).pipe(Effect.provide(clientLayer({ ELECTRIC_SOURCE_ID: Option.some("src_1") }))),
+		}).pipe(Effect.provide(clientLayer({ ELECTRIC_URL: Option.none() }))),
 	)
 
 	it.effect("turns a transport failure into a typed unreachable error", () =>
