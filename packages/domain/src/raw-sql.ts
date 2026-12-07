@@ -1669,7 +1669,7 @@ const blankQuerySubqueries = (masked: string): string => {
 const peelOuterParens = (raw: string, masked: string): { readonly raw: string; readonly masked: string } => {
 	let lo = 0
 	let hi = masked.length
-	for (;;) {
+	for (let peels = 0; peels < MAX_CTE_NESTING_DEPTH; peels++) {
 		const open = skipWsAndComments(raw, masked, lo)
 		if (open >= hi || charAt(masked, open) !== "(") break
 		const close = findClosingParen(masked, open)

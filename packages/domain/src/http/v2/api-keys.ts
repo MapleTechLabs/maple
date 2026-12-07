@@ -204,15 +204,25 @@ export class V2ApiKeysApiGroup extends HttpApiGroup.make("apiKeys")
 		HttpApiEndpoint.get("list", "/", {
 			query: ListQuery,
 			success: ApiKeyList,
-			error: [V2ParameterInvalid.schema, apiKeyPersistence],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "listApiKeys",
-				summary: "List API keys",
-				description:
-					"Returns your organization's API keys, most recently created first. Cursor-paginated. Requires the `api_keys:read` scope.",
-			}),
-		),
+			error: [V2ParameterInvalid.schema, V2InsufficientPermissions.schema, apiKeyPersistence],
+		})
+			.annotate(EndpointAccess, [
+				"personal",
+				handlerChecks(
+					"telemetry:read",
+					"api_keys:manage",
+					"api_keys:create_restricted",
+					"api_keys:create_mcp",
+				),
+			])
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "listApiKeys",
+					summary: "List API keys",
+					description:
+						"Returns your organization's API keys, most recently created first. Cursor-paginated. Requires the `api_keys:read` scope.",
+				}),
+			),
 	)
 	.add(
 		HttpApiEndpoint.post("create", "/", {
@@ -232,15 +242,25 @@ export class V2ApiKeysApiGroup extends HttpApiGroup.make("apiKeys")
 		HttpApiEndpoint.get("retrieve", "/:id", {
 			params: { id: ApiKeyPublicId },
 			success: V2ApiKey,
-			error: [apiKeyNotFound, apiKeyPersistence],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "getApiKey",
-				summary: "Retrieve an API key",
-				description:
-					"Returns a single API key by its `key_…` ID (without the secret). Requires the `api_keys:read` scope.",
-			}),
-		),
+			error: [V2InsufficientPermissions.schema, apiKeyNotFound, apiKeyPersistence],
+		})
+			.annotate(EndpointAccess, [
+				"personal",
+				handlerChecks(
+					"telemetry:read",
+					"api_keys:manage",
+					"api_keys:create_restricted",
+					"api_keys:create_mcp",
+				),
+			])
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "getApiKey",
+					summary: "Retrieve an API key",
+					description:
+						"Returns a single API key by its `key_…` ID (without the secret). Requires the `api_keys:read` scope.",
+				}),
+			),
 	)
 	.add(
 		HttpApiEndpoint.post("roll", "/:id/roll", {

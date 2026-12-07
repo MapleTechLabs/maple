@@ -846,3 +846,15 @@ describe("rawAlertPerformanceHints", () => {
 		).toEqual([])
 	})
 })
+
+describe("peelOuterParens nesting bound", () => {
+	it("stays fast on deeply nested parentheses near MAX_RAW_SQL_LENGTH", () => {
+		const depth = 6_000
+		const deep = `${Str.repeat(depth)("(")}SELECT count() FROM traces WHERE $__orgFilter${Str.repeat(depth)(")")}`
+		const startedAt = Date.now()
+		const issue = rawSqlIssue(deep)
+		const elapsedMs = Date.now() - startedAt
+		expect(elapsedMs).toBeLessThan(2_000)
+		expect(issue).not.toBeNull()
+	})
+})
