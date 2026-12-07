@@ -1665,7 +1665,7 @@
 	"home_analytics_link": "브라우저 세션 & 분석",
 	"home_k8s_desc": "Helm 차트 하나로 클러스터 메트릭을 수집하고, 느린 스팬에서 해당 요청을 처리한 Pod로 바로 이동하세요.",
 	"home_pe_desc": "브라우저, 백엔드 또는 기존 스팬에서 가입·결제·업그레이드를 추적하고, 지연 시간과 같은 대시보드에서 퍼널을 확인하세요.",
-	"home_uptime_desc": "최소 30초마다 HTTP, TCP, DNS, 크론 상태를 확인합니다. 실패한 HTTP 체크는 앱 내부 트레이스로 열리며 상태 페이지도 포함됩니다.",
+	"home_uptime_desc": "HTTP·TCP·DNS 체크는 최소 30초마다 실행되며 크론 하트비트도 지원합니다. 실패한 HTTP 체크는 앱 내부 트레이스로 열리며 상태 페이지도 포함됩니다.",
 	"home_objection_selfhost_claim": "자체 인프라에 셀프호스팅",
 	"home_objection_otel_claim": "OpenTelemetry 네이티브, 독점 에이전트 없음",
 	"home_objection_otel_cta": "OTel 설정 보기",

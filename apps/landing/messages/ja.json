@@ -1665,7 +1665,7 @@
 	"home_analytics_link": "ブラウザセッション & 解析",
 	"home_k8s_desc": "Helmチャート1つでクラスタメトリクスを取得し、遅いスパンからそれを実行したPodへ直接移動できます。",
 	"home_pe_desc": "ブラウザ、バックエンド、既存スパンからサインアップや決済を計測し、レイテンシと同じダッシュボードでファネルを可視化します。",
-	"home_uptime_desc": "最短30秒ごとのHTTP・TCP・DNS・Cron監視。失敗したHTTPチェックはアプリ内のトレースとして開け、ステータスページも含まれます。",
+	"home_uptime_desc": "HTTP・TCP・DNS監視は最短30秒ごと、さらにCronハートビートにも対応。失敗したHTTPチェックはアプリ内のトレースとして開け、ステータスページも含まれます。",
 	"home_objection_selfhost_claim": "自社インフラでセルフホスト",
 	"home_objection_otel_claim": "OpenTelemetryネイティブ・独自エージェント不要",
 	"home_objection_otel_cta": "OTel導入ガイドを見る",

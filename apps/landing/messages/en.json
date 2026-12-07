@@ -498,7 +498,7 @@
 	"home_analytics_link": "Browser Sessions & Analytics",
 	"home_k8s_desc": "Install one Helm chart for cluster metrics, and jump straight from any slow span to the pod that ran it.",
 	"home_pe_desc": "Track signups, checkouts and upgrades from the browser, your backend or existing spans, and chart funnels next to your latency.",
-	"home_uptime_desc": "HTTP, TCP, DNS and cron checks every 30 seconds. Failed HTTP checks open as a trace inside your app, with hosted status pages included.",
+	"home_uptime_desc": "HTTP, TCP and DNS checks as often as every 30 seconds, plus cron heartbeats. Failed HTTP checks open as a trace inside your app, with hosted status pages included.",
 
 
 	"local_title": "Maple on your laptop, as one binary.",
