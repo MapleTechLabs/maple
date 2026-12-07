@@ -4,14 +4,7 @@ import { AlertDestinationId, AlertIncidentId, AlertRuleId } from "@maple/domain/
 import { Component } from "effect/ui"
 import { Array as Arr, Effect, Option, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import {
-	destinationRow,
-	incidentRow,
-	ORG,
-	ruleId,
-	ruleRow,
-	stateRow,
-} from "../../../kit/alert-test-rows"
+import { destinationRow, incidentRow, ORG, ruleId, ruleRow, stateRow } from "../../../kit/alert-test-rows"
 import { ReconnectOrgCollections } from "../../../app-requests"
 import {
 	AlertDestinationsSnapshotTag,
