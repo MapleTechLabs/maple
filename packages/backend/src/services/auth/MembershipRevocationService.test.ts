@@ -696,6 +696,100 @@ describe("MembershipRevocationService", () => {
 		}).pipe(Effect.provide(makeLayer(db, cache.layer)))
 	})
 
+	it.effect(
+		"retires pinned keys whose namespaces exceed the new scope and narrows restricted keys in place",
+		() => {
+			const db = createTestDb(createdDbs)
+			const cache = recordingEdgeCache()
+			return Effect.gen(function* () {
+				const revocation = yield* MembershipRevocationService
+				const apiKeys = yield* ApiKeysService
+				const customRole = Schema.decodeSync(RoleName)(Policy.CUSTOM_ROLE_CLERK_KEY)
+				const scopedGrants = Policy.grantsOf([customRole], [Policy.SCOPED_READ, "deployments:read"])
+
+				const mcpKey = yield* apiKeys.create(orgId, stayerId, {
+					name: "Scoped MCP",
+					kind: "mcp",
+					metadataJson: {
+						source: "maple_mcp",
+						...pinAuthority({
+							roles: [customRole],
+							permissions: scopedGrants,
+							namespaces: ["prod", "staging"],
+						}),
+					},
+				})
+				const restrictedKey = yield* apiKeys.create(orgId, stayerId, {
+					name: "Scoped deployments",
+					scopes: ["deployments:read"],
+					metadataJson: {
+						source: "maple_api_key",
+						...pinAuthority({
+							roles: [customRole],
+							permissions: scopedGrants,
+							namespaces: ["prod", "staging"],
+						}),
+					},
+				})
+				const unrestrictedKey = yield* apiKeys.create(orgId, stayerId, {
+					name: "Unrestricted scoped",
+					kind: "mcp",
+					metadataJson: {
+						source: "maple_mcp",
+						roles: [customRole],
+						permissions: [...Policy.encodePermissions(scopedGrants)],
+					},
+				})
+
+				// Widening or keeping the same namespaces leaves all scoped keys intact.
+				const widened = yield* revocation.demoteMembership(orgId, stayerId, scopedGrants, [
+					"dev",
+					"prod",
+					"staging",
+				])
+				// Only the key with undefined namespaces is retired on scoped demotion.
+				expect(widened.apiKeysRevoked).toBe(1)
+				expect(Option.isNone(yield* apiKeys.resolveByKey(unrestrictedKey.secret))).toBe(true)
+				expect(Option.isSome(yield* apiKeys.resolveByKey(mcpKey.secret))).toBe(true)
+				expect(Option.isSome(yield* apiKeys.resolveByKey(restrictedKey.secret))).toBe(true)
+
+				// Narrowing namespaces from ["prod", "staging"] to ["staging"] revokes the MCP key
+				// and narrows the restricted key's pinned namespaces to ["staging"].
+				const narrowed = yield* revocation.demoteMembership(orgId, stayerId, scopedGrants, [
+					"staging",
+				])
+				expect(narrowed.apiKeysRevoked).toBe(1)
+				expect(Option.isNone(yield* apiKeys.resolveByKey(mcpKey.secret))).toBe(true)
+				const keptRestricted = yield* apiKeys.resolveByKey(restrictedKey.secret)
+				expect(Option.isSome(keptRestricted)).toBe(true)
+				if (Option.isSome(keptRestricted)) {
+					expect(keptRestricted.value.namespaces).toEqual(["staging"])
+				}
+
+				// Lifting to unscoped telemetry:read does not revoke a still-narrower scoped key.
+				const stagingMcp = yield* apiKeys.create(orgId, stayerId, {
+					name: "Staging MCP",
+					kind: "mcp",
+					metadataJson: {
+						source: "maple_mcp",
+						...pinAuthority({
+							roles: [customRole],
+							permissions: scopedGrants,
+							namespaces: ["staging"],
+						}),
+					},
+				})
+				const unscoped = yield* revocation.demoteMembership(
+					orgId,
+					stayerId,
+					Policy.grantsOf([customRole], ["telemetry:read", Policy.SCOPED_READ, "deployments:read"]),
+				)
+				expect(unscoped.apiKeysRevoked).toBe(0)
+				expect(Option.isSome(yield* apiKeys.resolveByKey(stagingMcp.secret))).toBe(true)
+			}).pipe(Effect.provide(makeLayer(db, cache.layer)))
+		},
+	)
+
 	it.effect("kills the refresh family behind a demoted member's MCP grant", () => {
 		const db = createTestDb(createdDbs)
 		const cache = recordingEdgeCache()
