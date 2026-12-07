@@ -10,8 +10,7 @@ import {
 	Record as Rec,
 	String as Str,
 } from "effect"
-import { TraceId, SpanId } from "@maple/domain"
-import type { SpanHierarchyRow, ListLogsRow } from "../ch/pipe-rows"
+import { TraceId, SpanId } from "@maple/primitives"
 import { WarehouseExecutor, type WarehouseExecutorApi } from "./WarehouseExecutor"
 import type { InspectTraceOutput, SpanNode, TimeRange } from "./types"
 import { toLogEntry } from "./row-mappers"
@@ -71,6 +70,7 @@ export interface InspectTraceOptions {
 	readonly includeAttributes?: boolean
 }
 
+const decodeSpanId = Schema.decodeUnknownOption(SpanId)
 const DEFAULT_RANGE_HOURS = 1
 /** How far below a hint the trace index is searched when the hint misses. */
 const HINT_LOOKBACK_SLACK_HOURS = 24
@@ -91,16 +91,8 @@ const queryRangeToScan = (range: QueryRange) => ({ startTime: range.start_time, 
 const readTrace = (executor: WarehouseExecutorApi, traceId: string, range: QueryRange) =>
 	Effect.all(
 		[
-			executor.query<SpanHierarchyRow>(
-				"span_hierarchy",
-				{ trace_id: traceId, ...range },
-				{ profile: "list" },
-			),
-			executor.query<ListLogsRow>(
-				"list_logs",
-				{ trace_id: traceId, limit: 50, ...range },
-				{ profile: "list" },
-			),
+			executor.query("span_hierarchy", { trace_id: traceId, ...range }, { profile: "list" }),
+			executor.query("list_logs", { trace_id: traceId, limit: 50, ...range }, { profile: "list" }),
 		],
 		{ concurrency: "unbounded" },
 	)
@@ -179,13 +171,22 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 
 	const spans = spansResult.data
 
-	const toSpanNode = Effect.fnUntraced(function* (span: (typeof spans)[number]) {
+	const droppedParentByRawId = new Map<string, string>()
+
+	const toSpanNode = (span: (typeof spans)[number]): Option.Option<MutableSpanNode> => {
+		const decoded = decodeSpanId(Str.trim(span.spanId))
+		if (Option.isNone(decoded)) {
+			if (span.spanId !== "" && span.parentSpanId !== "") {
+				droppedParentByRawId.set(span.spanId, span.parentSpanId)
+			}
+			return Option.none()
+		}
 		const attributes = treeAttributes(span.spanAttributes, options?.includeAttributes === true)
 		const resourceAttributes = parseProjectedAttributes(span.resourceAttributes)
-		const node: MutableSpanNode = {
-			// oxlint-disable-next-line effecttsgo/schema-sync-in-effect -- read back from the warehouse, which only stores valid span ids
-			spanId: Schema.decodeSync(SpanId)(span.spanId),
-			parentSpanId: span.parentSpanId,
+		return Option.some({
+			spanId: decoded.value,
+			parentSpanId:
+				Str.trim(span.parentSpanId) !== "" ? Str.trim(span.parentSpanId) : span.parentSpanId,
 			spanName: span.spanName,
 			...(span.rawSpanName !== undefined && span.rawSpanName !== span.spanName
 				? { rawSpanName: span.rawSpanName }
@@ -199,11 +200,10 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 			attributes,
 			resourceAttributes,
 			children: [],
-		}
-		return node
-	})
+		})
+	}
 
-	const nodes: MutableSpanNode[] = yield* Effect.forEach(spans, toSpanNode)
+	const nodes: MutableSpanNode[] = Arr.getSomes(Arr.map(spans, toSpanNode))
 
 	// Index by spanId (use string keys for parentSpanId lookup compatibility)
 	const nodeMap = HashMap.fromIterable(
@@ -213,36 +213,64 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 		),
 	)
 
-	// Link children and collect roots
+	// Re-parent across any dropped intermediate span so its children stay attached
+	// to its own surviving ancestor instead of being promoted to extra trace roots.
+	const findParent = (parentSpanId: string): Option.Option<MutableSpanNode> => {
+		let current: string | undefined = parentSpanId
+		const seen = new Set<string>()
+		while (current && !seen.has(current)) {
+			seen.add(current)
+			const direct = HashMap.get(nodeMap, current)
+			if (Option.isSome(direct)) return direct
+			const trimmed = Str.trim(current)
+			if (trimmed !== current && trimmed !== "") {
+				const trimmedHit = HashMap.get(nodeMap, trimmed)
+				if (Option.isSome(trimmedHit)) return trimmedHit
+			}
+			current = droppedParentByRawId.get(current)
+		}
+		return Option.none()
+	}
+
+	// Link children and collect roots, rejecting any edge that would close a cycle.
+	const parentOf = new Map<MutableSpanNode, MutableSpanNode>()
+	const createsCycle = (child: MutableSpanNode, candidateParent: MutableSpanNode): boolean => {
+		let cur: MutableSpanNode | undefined = candidateParent
+		while (cur !== undefined) {
+			if (cur === child) return true
+			cur = parentOf.get(cur)
+		}
+		return false
+	}
 	const roots = pipe(
 		nodes,
 		Arr.filter((node) => {
 			if (node.parentSpanId) {
-				pipe(
-					HashMap.get(nodeMap, node.parentSpanId),
-					Option.map((parent) => {
-						parent.children.push(node)
-					}),
-				)
-				return !HashMap.has(nodeMap, node.parentSpanId)
+				const parent = findParent(node.parentSpanId)
+				if (Option.isSome(parent) && !createsCycle(node, parent.value)) {
+					parent.value.children.push(node)
+					parentOf.set(node, parent.value)
+					return false
+				}
+				return true
 			}
 			return true
 		}),
 	)
 
 	const serviceCount = pipe(
-		spans,
+		nodes,
 		Arr.map((s) => s.serviceName),
 		Arr.dedupe,
 	).length
 
-	yield* Effect.annotateCurrentSpan("result.spanCount", spans.length)
+	yield* Effect.annotateCurrentSpan("result.spanCount", nodes.length)
 	yield* Effect.annotateCurrentSpan("result.serviceCount", serviceCount)
 
 	return {
 		traceId: decodedTraceId,
 		serviceCount,
-		spanCount: spans.length,
+		spanCount: nodes.length,
 		rootDurationMs: roots[0]?.durationMs ?? 0,
 		spans: roots,
 		scanned,

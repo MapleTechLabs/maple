@@ -1,4 +1,4 @@
-import { CH } from "@maple/query-engine"
+import * as CH from "@maple/query-engine/ch"
 import { LogSource, type LogsRequest, type TraceSpans } from "@maple/views/logs/log-source"
 import { Effect, Layer, Option, Array as Arr } from "effect"
 import { HttpClient } from "effect/http"

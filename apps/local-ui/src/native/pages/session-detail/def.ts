@@ -6,7 +6,7 @@
  */
 import { Command, Query, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
-import { CH } from "@maple/query-engine"
+import * as CH from "@maple/query-engine/ch"
 import { LOCAL_ORG_ID } from "@maple/query-engine/local"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"

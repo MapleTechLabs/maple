@@ -1,4 +1,4 @@
-import { CH } from "@maple/query-engine"
+import * as CH from "@maple/query-engine/ch"
 import type { TimeBounds } from "../../../lib/time"
 import { Effect, Option, Array as Arr, Record as Rec, Struct } from "effect"
 import { localParams, queryRows } from "../../../data/local-query"

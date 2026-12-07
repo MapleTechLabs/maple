@@ -1,4 +1,4 @@
-import { CH } from "@maple/query-engine"
+import * as CH from "@maple/query-engine/ch"
 import type { TimeBounds } from "../../../lib/time"
 import type { DateTime } from "effect"
 import { Effect, Option, Array as Arr } from "effect"

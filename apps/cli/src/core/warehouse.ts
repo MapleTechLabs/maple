@@ -57,12 +57,11 @@ export const WarehouseExecutorFromMode = Layer.effect(
 		)
 		return WarehouseExecutor.of({
 			orgId: LOCAL_ORG_ID,
-			query: <T>(pipe: string, params: Record<string, unknown>, options?: SqlQueryOptions) =>
-				getExecutor.pipe(
-					Effect.flatMap((executor) =>
-						executor.query<T>(pipe as WarehouseQueryName, params, options),
-					),
-				),
+			query: <P extends WarehouseQueryName>(
+				pipe: P,
+				params: Record<string, unknown>,
+				options?: SqlQueryOptions,
+			) => getExecutor.pipe(Effect.flatMap((executor) => executor.query(pipe, params, options))),
 			compiledQuery: (compiled, options?: SqlQueryOptions) =>
 				getExecutor.pipe(Effect.flatMap((executor) => executor.compiledQuery(compiled, options))),
 			compiledQueryFirst: (compiled, options?: SqlQueryOptions) =>
