@@ -655,8 +655,45 @@ const flattenGroups = (text: string, lo: number, hi: number): string => {
 	return out
 }
 
+/** Precomputed paren structure for O(1) enclosing-group lookups on balanced SQL. */
+interface ParenInfo {
+	readonly balanced: boolean
+	readonly openBefore: Int32Array
+	readonly matchClose: ReadonlyMap<number, number>
+}
+
+const buildParenInfo = (text: string): ParenInfo => {
+	const openBefore = new Int32Array(text.length)
+	const matchClose = new Map<number, number>()
+	const stack: Array<number> = []
+	let currentOpen = -1
+	let balanced = true
+	for (let i = 0; i < text.length; i++) {
+		openBefore[i] = currentOpen
+		const c = charAt(text, i)
+		if (c === "(") {
+			stack.push(currentOpen)
+			currentOpen = i
+		} else if (c === ")") {
+			if (currentOpen >= 0) {
+				matchClose.set(currentOpen, i)
+				currentOpen = stack.pop() ?? -1
+			} else {
+				balanced = false
+			}
+		}
+	}
+	if (currentOpen !== -1) balanced = false
+	return { balanced, openBefore, matchClose }
+}
+
 /** The unmatched parens around `[from, to)`: -1 / length when there are none. */
-const enclosingGroup = (text: string, from: number, to: number) => {
+const enclosingGroup = (text: string, from: number, to: number, parenInfo?: ParenInfo) => {
+	if (parenInfo !== undefined && parenInfo.balanced && from < text.length) {
+		const open = parenInfo.openBefore[from] ?? -1
+		const close = open === -1 ? text.length : (parenInfo.matchClose.get(open) ?? text.length)
+		return { open, close }
+	}
 	let depth = 0
 	let open = -1
 	for (let i = from - 1; i >= 0; i--) {
@@ -727,15 +764,42 @@ const isJoinClauseStart = (tokens: ReadonlyArray<SqlToken>, idx: number): boolea
 
 /** Whether a keyword token at `[absStart, absEnd)` in `masked` is part of a dot-qualified identifier (`t.offset`, `t . case`). */
 const isDotQualifiedToken = (tokens: ReadonlyArray<SqlToken>, absStart: number, absEnd: number): boolean => {
-	const prev = tokenBefore(tokens, absStart)
-	if (prev !== undefined && !prev.ident && prev.v === ".") return true
+	const prevIdx = tokenIndexBefore(tokens, absStart)
+	const prev = prevIdx === -1 ? undefined : tokens[prevIdx]
+	if (prev !== undefined && !prev.ident && prev.v === ".") {
+		const beforeDot = prevIdx > 0 ? tokens[prevIdx - 1] : undefined
+		if (beforeDot !== undefined && beforeDot.ident) return true
+	}
 	const nextIdx = tokenIndexAtOrAfter(tokens, absEnd)
 	const next = nextIdx === -1 ? undefined : tokens[nextIdx]
-	return next !== undefined && !next.ident && next.v === "."
+	if (next !== undefined && !next.ident && next.v === ".") {
+		const afterDot = nextIdx + 1 < tokens.length ? tokens[nextIdx + 1] : undefined
+		if (afterDot !== undefined && afterDot.ident) return true
+	}
+	return false
 }
 
-/** Blank matched `CASE ... END` blocks at the current paren depth so closed CASE clauses do not hide WHERE. */
-const blankClosedCaseBlocks = (text: string, tokens: ReadonlyArray<SqlToken>, baseOffset: number): string => {
+interface ClauseMarker {
+	readonly index: number
+	readonly end: number
+	readonly raw: string
+}
+
+interface GroupAnalysis {
+	readonly blanked: string
+	readonly closedCaseRanges: ReadonlyArray<readonly [number, number]>
+	readonly clauseStarts: ReadonlyArray<ClauseMarker>
+	readonly clauseEnds: ReadonlyArray<ClauseMarker>
+	readonly orIndices: ReadonlyArray<number>
+	readonly betweenClosingAndPositions: ReadonlySet<number>
+}
+
+/** Find matched `CASE ... WHEN ... THEN ... END` blocks at the current paren depth and blank them. */
+const analyzeClosedCaseBlocks = (
+	text: string,
+	tokens: ReadonlyArray<SqlToken>,
+	baseOffset: number,
+): { readonly blanked: string; readonly closedCaseRanges: ReadonlyArray<readonly [number, number]> } => {
 	const stack: Array<{ readonly start: number; sawWhen: boolean; sawThen: boolean }> = []
 	const ranges: Array<readonly [number, number]> = []
 	for (const m of Str.matchAll(/\b(CASE|WHEN|THEN|END)\b/gi)(text)) {
@@ -758,40 +822,189 @@ const blankClosedCaseBlocks = (text: string, tokens: ReadonlyArray<SqlToken>, ba
 			}
 		}
 	}
-	if (ranges.length === 0) return text
+	if (ranges.length === 0) return { blanked: text, closedCaseRanges: ranges }
 	let out = ""
 	let last = 0
 	for (const [start, end] of ranges) {
 		out += Str.slice(last, start)(text) + Str.repeat(end - start)(" ")
 		last = end
 	}
-	return out + Str.slice(last)(text)
+	return { blanked: out + Str.slice(last)(text), closedCaseRanges: ranges }
 }
 
-/** Whether a trailing `AND` in the flattened clause closes a pending `BETWEEN` rather than combining boolean predicates. */
-const isBetweenAnd = (clauseBeforeAnd: string): boolean => {
-	let pendingBetween = 0
-	for (const m of Str.matchAll(/\b(BETWEEN|AND)\b/gi)(clauseBeforeAnd)) {
-		if (Str.toUpperCase(m[1] ?? "") === "BETWEEN") pendingBetween++
-		else if (pendingBetween > 0) pendingBetween--
+const analyzeGroup = (
+	masked: string,
+	open: number,
+	close: number,
+	tokens: ReadonlyArray<SqlToken>,
+): GroupAnalysis => {
+	const lo = open + 1
+	const flat = flattenGroups(masked, lo, close)
+	const { blanked, closedCaseRanges } = analyzeClosedCaseBlocks(flat, tokens, lo)
+	const clauseStarts: Array<ClauseMarker> = []
+	for (const m of Str.matchAll(CLAUSE_START_RE)(blanked)) {
+		const idx = m.index ?? 0
+		const end = idx + m[0].length
+		if (m[0] !== "," && isDotQualifiedToken(tokens, lo + idx, lo + end)) continue
+		clauseStarts.push({ index: idx, end, raw: m[0] })
 	}
-	return pendingBetween > 0
+	const clauseEnds: Array<ClauseMarker> = []
+	for (const m of Str.matchAll(CLAUSE_END_RE)(blanked)) {
+		const idx = m.index ?? 0
+		const end = idx + m[0].length
+		if (m[0] !== "," && isDotQualifiedToken(tokens, lo + idx, lo + end)) continue
+		clauseEnds.push({ index: idx, end, raw: m[0] })
+	}
+	const orIndices: Array<number> = []
+	for (const m of Str.matchAll(/\bOR\b/gi)(blanked)) {
+		orIndices.push(m.index ?? 0)
+	}
+	const betweenClosingAndPositions = new Set<number>()
+	let startCursor = 0
+	let pendingBetween = 0
+	for (const m of Str.matchAll(/\b(BETWEEN|AND)\b/gi)(blanked)) {
+		const idx = m.index ?? 0
+		let crossedClauseStart = false
+		while (startCursor < clauseStarts.length && (clauseStarts[startCursor]?.end ?? 0) <= idx) {
+			crossedClauseStart = true
+			startCursor++
+		}
+		if (crossedClauseStart) pendingBetween = 0
+		if (Str.toUpperCase(m[1] ?? "") === "BETWEEN") {
+			pendingBetween++
+		} else if (pendingBetween > 0) {
+			betweenClosingAndPositions.add(idx)
+			pendingBetween--
+		}
+	}
+	return { blanked, closedCaseRanges, clauseStarts, clauseEnds, orIndices, betweenClosingAndPositions }
 }
 
-const tokenBefore = (tokens: ReadonlyArray<SqlToken>, pos: number): SqlToken | undefined => {
-	let result: SqlToken | undefined
-	for (const tok of tokens) {
-		if (tok.end <= pos) result = tok
-		else break
+const isInsideRange = (
+	ranges: ReadonlyArray<readonly [number, number]>,
+	relStart: number,
+	relEnd: number,
+): boolean => {
+	let lo = 0
+	let hi = ranges.length - 1
+	while (lo <= hi) {
+		const mid = (lo + hi) >>> 1
+		const range = ranges[mid]
+		if (range === undefined) break
+		if (relStart < range[0]) {
+			hi = mid - 1
+		} else if (relStart >= range[1]) {
+			lo = mid + 1
+		} else {
+			return range[0] < relStart && relEnd <= range[1]
+		}
+	}
+	return false
+}
+
+const lastMarkerEndingAtOrBefore = (
+	markers: ReadonlyArray<ClauseMarker>,
+	pos: number,
+): ClauseMarker | undefined => {
+	let lo = 0
+	let hi = markers.length - 1
+	let result: ClauseMarker | undefined = undefined
+	while (lo <= hi) {
+		const mid = (lo + hi) >>> 1
+		const marker = markers[mid]
+		if (marker !== undefined && marker.end <= pos) {
+			result = marker
+			lo = mid + 1
+		} else {
+			hi = mid - 1
+		}
 	}
 	return result
 }
 
-const tokenIndexAtOrAfter = (tokens: ReadonlyArray<SqlToken>, pos: number): number => {
-	for (let i = 0; i < tokens.length; i++) {
-		if ((tokens[i]?.start ?? -1) >= pos) return i
+const firstMarkerStartingAtOrAfter = (
+	markers: ReadonlyArray<ClauseMarker>,
+	pos: number,
+): ClauseMarker | undefined => {
+	let lo = 0
+	let hi = markers.length - 1
+	let result: ClauseMarker | undefined = undefined
+	while (lo <= hi) {
+		const mid = (lo + hi) >>> 1
+		const marker = markers[mid]
+		if (marker !== undefined && marker.index >= pos) {
+			result = marker
+			hi = mid - 1
+		} else {
+			lo = mid + 1
+		}
 	}
-	return -1
+	return result
+}
+
+const hasOrInRange = (orIndices: ReadonlyArray<number>, from: number, to: number): boolean => {
+	let lo = 0
+	let hi = orIndices.length - 1
+	let found = -1
+	while (lo <= hi) {
+		const mid = (lo + hi) >>> 1
+		const idx = orIndices[mid]
+		if (idx !== undefined && idx >= from) {
+			found = idx
+			hi = mid - 1
+		} else {
+			lo = mid + 1
+		}
+	}
+	return found !== -1 && found + 2 <= to
+}
+
+const endsWithNot = (text: string, from: number, to: number): boolean => {
+	let end = to
+	while (end > from && isSqlSpace(charAt(text, end - 1))) end--
+	const start = end - 3
+	if (start < from) return false
+	if (start > from && isIdentPartChar(charAt(text, start - 1))) return false
+	return Str.toUpperCase(Str.slice(start, end)(text)) === "NOT"
+}
+
+const tokenIndexBefore = (tokens: ReadonlyArray<SqlToken>, pos: number): number => {
+	let lo = 0
+	let hi = tokens.length - 1
+	let result = -1
+	while (lo <= hi) {
+		const mid = (lo + hi) >>> 1
+		const tok = tokens[mid]
+		if (tok !== undefined && tok.end <= pos) {
+			result = mid
+			lo = mid + 1
+		} else {
+			hi = mid - 1
+		}
+	}
+	return result
+}
+
+const tokenBefore = (tokens: ReadonlyArray<SqlToken>, pos: number): SqlToken | undefined => {
+	const idx = tokenIndexBefore(tokens, pos)
+	return idx === -1 ? undefined : tokens[idx]
+}
+
+const tokenIndexAtOrAfter = (tokens: ReadonlyArray<SqlToken>, pos: number): number => {
+	let lo = 0
+	let hi = tokens.length - 1
+	let result = -1
+	while (lo <= hi) {
+		const mid = (lo + hi) >>> 1
+		const tok = tokens[mid]
+		if (tok !== undefined && tok.start >= pos) {
+			result = mid
+			hi = mid - 1
+		} else {
+			lo = mid + 1
+		}
+	}
+	return result
 }
 
 /**
@@ -807,32 +1020,34 @@ const orgFilterEscapes = (
 	start: number,
 	end: number,
 	tokens: ReadonlyArray<SqlToken>,
+	parenInfo: ParenInfo,
+	groupCache: Map<string, GroupAnalysis>,
 ): boolean => {
 	let atomStart = start
 	let atomEnd = end
 	for (;;) {
-		const { open, close } = enclosingGroup(masked, atomStart, atomEnd)
+		const { open, close } = enclosingGroup(masked, atomStart, atomEnd, parenInfo)
 		const lo = open + 1
-		const flat = flattenGroups(masked, lo, close)
-		const left = blankClosedCaseBlocks(Str.slice(0, atomStart - lo)(flat), tokens, lo)
-		const right = blankClosedCaseBlocks(Str.slice(atomEnd - lo)(flat), tokens, atomEnd)
-		const starts = Arr.filter(Arr.fromIterable(Str.matchAll(CLAUSE_START_RE)(left)), (m) => {
-			if (m[0] === ",") return true
-			const idx = m.index ?? 0
-			return !isDotQualifiedToken(tokens, lo + idx, lo + idx + m[0].length)
-		})
-		const lastStart = starts.at(-1)
-		const clauseOffset = lastStart === undefined ? 0 : (lastStart.index ?? 0) + lastStart[0].length
-		const leftClause = Str.slice(clauseOffset)(left)
-		const endMatch = Option.getOrNull(
-			Arr.findFirst(Arr.fromIterable(Str.matchAll(CLAUSE_END_RE)(right)), (m) => {
-				if (m[0] === ",") return true
-				const idx = m.index ?? 0
-				return !isDotQualifiedToken(tokens, atomEnd + idx, atomEnd + idx + m[0].length)
-			}),
-		)
-		const rightClause = endMatch?.index === undefined ? right : Str.slice(0, endMatch.index)(right)
-		if (/\bOR\b/i.test(leftClause) || /\bOR\b/i.test(rightClause) || /\bNOT\s*$/i.test(leftClause)) {
+		const key = `${open}:${close}`
+		let analysis = groupCache.get(key)
+		if (analysis === undefined) {
+			analysis = analyzeGroup(masked, open, close, tokens)
+			groupCache.set(key, analysis)
+		}
+		const relStart = atomStart - lo
+		const relEnd = atomEnd - lo
+		if (isInsideRange(analysis.closedCaseRanges, relStart, relEnd)) {
+			return true
+		}
+		const lastStart = lastMarkerEndingAtOrBefore(analysis.clauseStarts, relStart)
+		const clauseOffset = lastStart === undefined ? 0 : lastStart.end
+		const endMatch = firstMarkerStartingAtOrAfter(analysis.clauseEnds, relEnd)
+		const rightEnd = endMatch === undefined ? analysis.blanked.length : endMatch.index
+		if (
+			hasOrInRange(analysis.orIndices, clauseOffset, relStart) ||
+			hasOrInRange(analysis.orIndices, relEnd, rightEnd) ||
+			endsWithNot(analysis.blanked, clauseOffset, relStart)
+		) {
 			return true
 		}
 
@@ -844,14 +1059,13 @@ const orgFilterEscapes = (
 			prevTok.ident && prevTok.quoted !== true && ORG_FILTER_BEFORE_KEYWORDS.has(prevTok.v)
 		if (!prevIsOpenParen && !prevIsAllowedKw) return true
 		if (prevIsAllowedKw && prevTok.v === "and") {
-			const beforeAnd = Str.slice(clauseOffset, Math.max(clauseOffset, prevTok.start - lo))(left)
-			if (isBetweenAnd(beforeAnd)) return true
+			if (analysis.betweenClosingAndPositions.has(prevTok.start - lo)) return true
 		}
 
 		// Positive placement rule 2: immediately after the atom only AND, `)`, `;`, EOF, or a clause boundary.
 		const nextIdx = tokenIndexAtOrAfter(tokens, atomEnd)
 		const nextTok = nextIdx === -1 ? undefined : tokens[nextIdx]
-		const clauseKw = lastStart === undefined ? undefined : Str.toUpperCase(lastStart[0])
+		const clauseKw = lastStart === undefined ? undefined : Str.toUpperCase(lastStart.raw)
 		if (nextTok !== undefined) {
 			const nextIsBoundaryPunct = !nextTok.ident && (nextTok.v === ")" || nextTok.v === ";")
 			const nextIsUnquoted = nextTok.ident && nextTok.quoted !== true
@@ -869,7 +1083,8 @@ const orgFilterEscapes = (
 		// inert, so only plain grouping parens are climbed. Commas separate its
 		// arguments; a clause keyword means a subquery, which is its own scope.
 		const keywordBound =
-			(lastStart !== undefined && lastStart[0] !== ",") || (endMatch !== null && endMatch[0] !== ",")
+			(lastStart !== undefined && lastStart.raw !== ",") ||
+			(endMatch !== undefined && endMatch.raw !== ",")
 		const beforeOpen = open >= 0 ? tokenBefore(tokens, open) : undefined
 		const isCall =
 			open >= 0 &&
@@ -877,7 +1092,7 @@ const orgFilterEscapes = (
 			beforeOpen.ident &&
 			(beforeOpen.quoted === true || !BOOLEAN_KEYWORD_RE.test(`${beforeOpen.v} `))
 		if (!keywordBound && isCall) return true
-		if (lastStart !== undefined || endMatch !== null || open < 0) {
+		if (lastStart !== undefined || endMatch !== undefined || open < 0) {
 			// Positive placement rule 3: nearest clause keyword at this depth must be WHERE, PREWHERE, or ON.
 			return clauseKw === undefined || !ORG_FILTER_CLAUSES.has(clauseKw)
 		}
@@ -1115,6 +1330,8 @@ const aliasBindsTable = (masked: string, alias: string): boolean => {
 }
 
 const orgFilterIssue = (sql: string, masked: string, tokens: ReadonlyArray<SqlToken>): RawSqlIssue | null => {
+	const parenInfo = buildParenInfo(masked)
+	const groupCache = new Map<string, GroupAnalysis>()
 	for (const match of Str.matchAll(ORG_FILTER_MACRO_RE)(masked)) {
 		const index = match.index ?? 0
 		const rawArg =
@@ -1133,7 +1350,7 @@ const orgFilterIssue = (sql: string, masked: string, tokens: ReadonlyArray<SqlTo
 				`$__orgFilter(${rawArg}) must name a table read in FROM or JOIN (e.g. \`FROM traces t ... $__orgFilter(t)\`), not a subquery, table function or CTE.`,
 			)
 		}
-		if (orgFilterEscapes(masked, index, index + match[0].length, tokens)) {
+		if (orgFilterEscapes(masked, index, index + match[0].length, tokens, parenInfo, groupCache)) {
 			return issue(
 				"InvalidMacro",
 				"$__orgFilter is combined with OR (or not a standalone top-level AND condition in WHERE, PREWHERE, or ON), so rows outside your org could match. " +

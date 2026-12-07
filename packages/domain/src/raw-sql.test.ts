@@ -903,5 +903,18 @@ describe("peelOuterParens nesting bound", () => {
 				'SELECT * FROM (SELECT *, 1 AS "case", 1 AS "end" FROM traces) AS t WHERE $__orgFilter AND t.case = 1 OR t.end = 1',
 			)?.code,
 		).toBe("InvalidMacro")
+		expect(
+			rawSqlIssue("SELECT * FROM traces WHERE CASE 1. WHEN $__orgFilter THEN 1. END = 1")?.code,
+		).toBe("InvalidMacro")
+	})
+
+	it("stays fast on repeated $__orgFilter AND CASE clauses near MAX_RAW_SQL_LENGTH", () => {
+		const clause = "$__orgFilter AND CASE WHEN 1 THEN 1 ELSE 0 END = 1"
+		const repeated = `SELECT count() FROM traces WHERE ${Arr.join(Arr.replicate(clause, 500), " AND ")}`
+		const startedAt = Date.now()
+		const issue = rawSqlIssue(repeated)
+		const elapsedMs = Date.now() - startedAt
+		expect(elapsedMs).toBeLessThan(2_000)
+		expect(issue).toBeNull()
 	})
 })
