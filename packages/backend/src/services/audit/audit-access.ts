@@ -122,13 +122,32 @@ const annotatedStatusOf = (ctor: Function): number | undefined => {
 	return typeof status === "number" ? status : undefined
 }
 
+/** Error tags already audited as `outcome: "denied"` by `recordAccessDenial`. */
+const DENIAL_AUDITED_ERROR_TAGS = new Set([
+	"@maple/http/errors/LimitedRoleError",
+	"@maple/http/errors/UnauthorizedError",
+	"@maple/http/v2/InsufficientPermissionsError",
+	"@maple/http/v2/InsufficientScopeError",
+	"@maple/http/v2/InvalidCredentialsError",
+])
+
+const isDenialAuditedError = (error: unknown): boolean =>
+	typeof error === "object" &&
+	error !== null &&
+	"_tag" in error &&
+	typeof (error as { readonly _tag?: unknown })._tag === "string" &&
+	DENIAL_AUDITED_ERROR_TAGS.has((error as { readonly _tag: string })._tag)
+
 /** Resolve the HTTP status a typed failure maps to, or 0 when the failure carries none. */
 const errorHttpStatus = (endpoint: HttpApiEndpoint.Top, error: unknown): number => {
 	if (typeof error !== "object" || error === null) return 0
-	const fromPolicy = policyStatusOf(error.constructor)
-	if (fromPolicy !== undefined) return fromPolicy
-	const fromClass = annotatedStatusOf(error.constructor)
-	if (fromClass !== undefined) return fromClass
+	const ctor = (error as { readonly constructor?: unknown }).constructor
+	if (typeof ctor === "function") {
+		const fromPolicy = policyStatusOf(ctor)
+		if (fromPolicy !== undefined) return fromPolicy
+		const fromClass = annotatedStatusOf(ctor)
+		if (fromClass !== undefined) return fromClass
+	}
 	for (const schema of endpoint.error) {
 		if (Schema.is(schema)(error)) return httpApiStatus(schema.ast) ?? 500
 	}
@@ -164,7 +183,7 @@ export const withAuditedRead =
 			Context.get(options.endpoint.annotations, AuditedRead) ??
 			Context.get(options.group.annotations, AuditedRead)
 		if (action === undefined) return httpEffect
-		const record = (status: number) =>
+		const record = (status: number, outcome?: "allowed" | "denied") =>
 			Effect.gen(function* () {
 				// The handler already consumed (and cached) the body, so this is a
 				// read of the same text, never a second parse of the stream.
@@ -187,6 +206,7 @@ export const withAuditedRead =
 					actor: subject.actor,
 					source: subject.source,
 					action,
+					...(outcome !== undefined ? { outcome } : undefined),
 					metadata: {
 						endpoint: `${options.group.identifier}.${options.endpoint.identifier}`,
 						method: request.method,
@@ -202,11 +222,12 @@ export const withAuditedRead =
 			Effect.tap((response) => record(response.status)),
 			// A rejected read (bad parameters, not found) is still an attempt;
 			// record its HTTP status when the error carries one, else 0.
-			// Authorization denials (401/403) are recorded as `outcome: "denied"` by
-			// `recordAccessDenial` — never emit a conflicting `outcome: "allowed"` read.
+			// Errors already emitted by `recordAccessDenial` are suppressed to avoid
+			// conflicting rows; other handler-level 401/403 failures are recorded as denied.
 			Effect.tapError((error) => {
+				if (isDenialAuditedError(error)) return Effect.void
 				const status = errorHttpStatus(options.endpoint, error)
-				return status === 401 || status === 403 ? Effect.void : record(status)
+				return record(status, status === 401 || status === 403 ? "denied" : undefined)
 			}),
 		)
 	}

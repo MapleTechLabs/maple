@@ -31,9 +31,17 @@ const decodeUserIdOption = Schema.decodeUnknownOption(UserId)
 export const MAX_AUDIT_LOG_OFFSET = 10_000
 
 const AUDIT_LOG_CURSOR_PREFIX = "alogc_"
+const MAX_DATE_MS = 8_640_000_000_000_000
 
 const AuditLogCursorPartsJson = Schema.fromJsonString(
-	Schema.Tuple([Schema.Number.check(Schema.isInt()), AuditLogEntryId]),
+	Schema.Tuple([
+		Schema.Number.check(
+			Schema.isInt(),
+			Schema.isGreaterThanOrEqualTo(0),
+			Schema.isLessThanOrEqualTo(MAX_DATE_MS),
+		),
+		AuditLogEntryId,
+	]),
 )
 const decodeAuditLogCursorParts = Schema.decodeUnknownOption(AuditLogCursorPartsJson)
 const encodeAuditLogCursorParts = Schema.encodeSync(AuditLogCursorPartsJson)

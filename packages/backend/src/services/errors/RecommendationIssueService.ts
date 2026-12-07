@@ -304,30 +304,43 @@ export class RecommendationIssueService extends Context.Service<
 
 			const now = yield* Clock.currentTimeMillis
 			// Only from the status read: a reconcile or another user's move since then wins.
-			const moved = yield* dbExecute((db) =>
-				db.run(
-					PG.update(OrgRecommendationIssues)
-						.set({ ...fields, updatedAt: now })
-						.where(($) => [$.orgId.eq(orgId), $.id.eq(id), $.status.eq(current.status)])
-						.returning("id"),
+			// Run the transition and list reload in one transaction so a reload failure rolls back
+			// the update rather than leaving a committed transition unaudited on retry.
+			const updated = yield* dbExecute((db) =>
+				db.transaction(
+					Effect.gen(function* () {
+						const moved = yield* db.run(
+							PG.update(OrgRecommendationIssues)
+								.set({ ...fields, updatedAt: now })
+								.where(($) => [$.orgId.eq(orgId), $.id.eq(id), $.status.eq(current.status)])
+								.returning("id"),
+						)
+						if (moved.length === 0) return null
+						const rows = yield* db.run(
+							PG.from(OrgRecommendationIssues)
+								.select()
+								.where(($) => [$.orgId.eq(orgId)])
+								.orderBy(["number", "asc"]),
+						)
+						return Arr.map(rows, rowToIssue)
+					}),
 				),
 			)
-			if (moved.length === 0) {
-				const latest = yield* dbExecute((db) =>
-					db.run(
-						PG.from(OrgRecommendationIssues)
-							.select("status")
-							.where(($) => [$.orgId.eq(orgId), $.id.eq(id)])
-							.limit(1),
-					),
-				)
-				const status = latest[0]?.status
-				if (status !== undefined && status !== to) return yield* refuse(status)
-				const response = yield* listResponse(orgId)
-				return { issues: response.issues, changed: false }
+			if (updated !== null) {
+				return { issues: updated, changed: true }
 			}
+			const latest = yield* dbExecute((db) =>
+				db.run(
+					PG.from(OrgRecommendationIssues)
+						.select("status")
+						.where(($) => [$.orgId.eq(orgId), $.id.eq(id)])
+						.limit(1),
+				),
+			)
+			const status = latest[0]?.status
+			if (status !== undefined && status !== to) return yield* refuse(status)
 			const response = yield* listResponse(orgId)
-			return { issues: response.issues, changed: true }
+			return { issues: response.issues, changed: false }
 		})
 
 		// Dismissal closes the issue like reconcile's applied/resolved do, so it stamps resolvedAt too.

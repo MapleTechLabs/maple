@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Result, Schema } from "effect"
+import { Base64Url } from "effect/encoding"
 import { AuditLogEntryId, UserId } from "@maple/primitives"
 import { encodeOffsetCursor } from "@maple/domain/http/v2"
 import type { AuditLogEntry } from "@maple/backend/services/audit/audit-event"
@@ -101,12 +102,18 @@ describe("audit log pagination cursor", () => {
 		}),
 	)
 
-	it.effect("rejects malformed cursors", () =>
+	it.effect("rejects malformed cursors and out-of-range Date timestamps", () =>
 		Effect.gen(function* () {
 			const badKeyset = yield* decodeAuditLogCursor("alogc_not-valid-json").pipe(Effect.result)
 			const badPrefix = yield* decodeAuditLogCursor("bogus_cursor").pipe(Effect.result)
+			const overflowTs = `alogc_${Base64Url.encode(`[8640000000000001,"${ENTRY_ID}"]`)}`
+			const negativeTs = `alogc_${Base64Url.encode(`[-1,"${ENTRY_ID}"]`)}`
+			const tooLarge = yield* decodeAuditLogCursor(overflowTs).pipe(Effect.result)
+			const tooSmall = yield* decodeAuditLogCursor(negativeTs).pipe(Effect.result)
 			expect(Result.isFailure(badKeyset)).toBe(true)
 			expect(Result.isFailure(badPrefix)).toBe(true)
+			expect(Result.isFailure(tooLarge)).toBe(true)
+			expect(Result.isFailure(tooSmall)).toBe(true)
 		}),
 	)
 })

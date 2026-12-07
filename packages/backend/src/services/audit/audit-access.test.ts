@@ -70,6 +70,12 @@ class AnnotatedNotFound extends Schema.TaggedError<AnnotatedNotFound>()(
 	{ httpApiStatus: 404 },
 ) {}
 
+class AnnotatedForbidden extends Schema.TaggedError<AnnotatedForbidden>()(
+	"AnnotatedForbidden",
+	{ message: Schema.String },
+	{ httpApiStatus: 403 },
+) {}
+
 const subject = {
 	orgId: ORG,
 	actor: { type: "user" as const, userId: USER },
@@ -290,13 +296,15 @@ describe("withAuditedRead", () => {
 			yield* failWith("/v2/traces/t2", new AuditLogPersistenceError({ message: "down" }))
 			yield* TestClock.adjust("1 second")
 			yield* failWith("/v2/traces/t3", new AnnotatedNotFound({ message: "missing" }))
+			yield* TestClock.adjust("1 second")
+			yield* failWith("/v2/traces/t4", { constructor: null })
 
 			const entries = yield* audit.list(ORG, { limit: 10, offset: 0 })
-			expect(Arr.map(entries, (entry) => entry.metadata?.status)).toEqual([404, 503, 400])
+			expect(Arr.map(entries, (entry) => entry.metadata?.status)).toEqual([0, 404, 503, 400])
 		}),
 	)
 
-	it.effect("does not record an allowed read entry when a handler fails with 401 or 403", () =>
+	it.effect("suppresses denial-audited auth errors and records other handler 403s as denied", () =>
 		Effect.gen(function* () {
 			const audit = makeMemoryAuditLog()
 			const options = endpointOf(MapleApiV2, "auditLog", "list")
@@ -312,9 +320,19 @@ describe("withAuditedRead", () => {
 				options,
 				subject,
 			)(Effect.fail(V2InvalidCredentials.make("unauthenticated"))).pipe(Effect.result)
+			yield* withAuditedRead(
+				audit,
+				request("GET", "/v2/audit_log"),
+				options,
+				subject,
+			)(Effect.fail(new AnnotatedForbidden({ message: "scoped clickhouse denied" }))).pipe(
+				Effect.result,
+			)
 
 			const entries = yield* audit.list(ORG, { limit: 10, offset: 0 })
-			expect(entries).toHaveLength(0)
+			expect(entries).toHaveLength(1)
+			expect(at(entries, 0).outcome).toBe("denied")
+			expect(at(entries, 0).metadata?.status).toBe(403)
 		}),
 	)
 })
