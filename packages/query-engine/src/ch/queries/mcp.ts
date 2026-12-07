@@ -84,24 +84,22 @@ const userLabel = ($: TracesRow) =>
 /** Any non-empty value in the group, `''` only when no span sent one. */
 const nonEmpty = (value: CH.Expr<string>) => CH.anyIf(value, value.neq(""))
 
-const knownClient = ($: TracesRow, prefix: string) =>
-	CH.positionCaseInsensitive(userAgent($), CH.lit(prefix)).eq(1)
-
-const knownRpcClient = ($: TracesRow, value: string) => CH.lower_(rpcClientName($)).eq(CH.lit(value))
-
-/** `mcpClientOf(user agent, vercel.rpc.client.name).name`, in SQL. */
-export const mcpClientName = ($: TracesRow): CH.Expr<string> => {
-	const token = CH.extract_(userAgent($), MCP_CLIENT_TOKEN_PATTERN)
+const clientNameOf = (ua: CH.Expr<string>, rpc: CH.Expr<string>): CH.Expr<string> => {
+	const token = CH.extract_(ua, MCP_CLIENT_TOKEN_PATTERN)
 	return CH.multiIf<string>(
 		[
 			...Arr.map(
 				KNOWN_MCP_RPC_CLIENTS,
-				(client) => [knownRpcClient($, client.value), CH.lit(client.name)] as const,
+				(client) => [CH.lower_(rpc).eq(CH.lit(client.value)), CH.lit(client.name)] as const,
 			),
-			[rpcClientName($).neq(""), rpcClientName($)],
+			[rpc.neq(""), rpc],
 			...Arr.map(
 				KNOWN_MCP_CLIENTS,
-				(client) => [knownClient($, client.prefix), CH.lit(client.name)] as const,
+				(client) =>
+					[
+						CH.positionCaseInsensitive(ua, CH.lit(client.prefix)).eq(1),
+						CH.lit(client.name),
+					] as const,
 			),
 			[token.eq(""), CH.lit(UNKNOWN_MCP_CLIENT)],
 		],
@@ -109,22 +107,31 @@ export const mcpClientName = ($: TracesRow): CH.Expr<string> => {
 	)
 }
 
-/** `mcpClientOf(user agent, vercel.rpc.client.name).kind`, in SQL. */
-const mcpClientKind = ($: TracesRow): CH.Expr<string> =>
+const clientKindOf = (ua: CH.Expr<string>, rpc: CH.Expr<string>): CH.Expr<string> =>
 	CH.multiIf<string>(
 		[
 			...Arr.map(
 				KNOWN_MCP_RPC_CLIENTS,
-				(client) => [knownRpcClient($, client.value), CH.lit(String(client.kind))] as const,
+				(client) => [CH.lower_(rpc).eq(CH.lit(client.value)), CH.lit(String(client.kind))] as const,
 			),
-			[rpcClientName($).neq(""), CH.lit("unknown")],
+			[rpc.neq(""), CH.lit("unknown")],
 			...Arr.map(
 				KNOWN_MCP_CLIENTS,
-				(client) => [knownClient($, client.prefix), CH.lit(String(client.kind))] as const,
+				(client) =>
+					[
+						CH.positionCaseInsensitive(ua, CH.lit(client.prefix)).eq(1),
+						CH.lit(String(client.kind)),
+					] as const,
 			),
 		],
 		CH.lit("unknown"),
 	)
+
+/** `mcpClientOf(user agent, vercel.rpc.client.name).name`, in SQL. */
+export const mcpClientName = ($: TracesRow): CH.Expr<string> => clientNameOf(userAgent($), rpcClientName($))
+
+/** `mcpClientOf(user agent, vercel.rpc.client.name).kind`, in SQL. */
+const mcpClientKind = ($: TracesRow): CH.Expr<string> => clientKindOf(userAgent($), rpcClientName($))
 
 const inWindow = ($: TracesRow) => [
 	$.OrgId.eq(orgIdParam),
@@ -418,7 +425,6 @@ export function mcpErrorSeriesQuery(filter: McpCallFilter = {}) {
 		.where(($) => [...calls($, filter), failed($)])
 		.groupBy("bucket", "errorType")
 		.orderBy(["bucket", "asc"])
-		.limit(5_000)
 		.format("JSON")
 }
 
@@ -523,19 +529,23 @@ const userRequests = ($: TracesRow, filter: McpSessionFilter) => [
 	...selected($, filter),
 ]
 
-const issuedSessionColumns = ($: TracesRow) => ({
-	sessionId: sessionId($),
-	client: CH.anyIf(mcpClientName($), hasClientIdentity($)),
-	kind: CH.anyIf(mcpClientKind($), hasClientIdentity($)),
-	user: nonEmpty(userId($)),
-	userName: nonEmpty(userLabel($)),
-	requests: CH.count(),
-	calls: CH.countIf(method($).eq("tools/call")),
-	errors: CH.countIf(failedCall($)),
-	tools: CH.uniqExact(CH.nullIf(toolName($), "")),
-	firstSeen: CH.min_($.Timestamp),
-	lastSeen: CH.max_($.Timestamp),
-})
+const issuedSessionColumns = ($: TracesRow) => {
+	const sessionRpc = nonEmpty(rpcClientName($))
+	const sessionUa = nonEmpty(userAgent($))
+	return {
+		sessionId: sessionId($),
+		client: clientNameOf(sessionUa, sessionRpc),
+		kind: clientKindOf(sessionUa, sessionRpc),
+		user: nonEmpty(userId($)),
+		userName: nonEmpty(userLabel($)),
+		requests: CH.count(),
+		calls: CH.countIf(method($).eq("tools/call")),
+		errors: CH.countIf(failedCall($)),
+		tools: CH.uniqExact(CH.nullIf(toolName($), "")),
+		firstSeen: CH.min_($.Timestamp),
+		lastSeen: CH.max_($.Timestamp),
+	}
+}
 
 /** One row per issued session under the selection, the latest first. */
 export function mcpSessionListQuery(filter: McpSessionFilter = {}, limit = 200) {

@@ -1,7 +1,7 @@
 import * as Command from "effect/cli/Command"
 import * as Argument from "effect/cli/Argument"
 import * as Flag from "effect/cli/Flag"
-import { Effect, Option, Array as Arr, String as Str } from "effect"
+import { Effect, Option, String as Str } from "effect"
 import * as f from "../lib/flags"
 import { CliNotFoundError, CliUsageError } from "../lib/errors"
 import { traceLink, withTraceLinks } from "../lib/local-links"
@@ -30,11 +30,31 @@ const attr = Flag.String("attr").pipe(
 	Flag.atLeast(0),
 )
 
-const parseAttrFilter = (raw: string): { readonly key: string; readonly value: string } =>
-	Option.match(Str.indexOf("=")(raw), {
-		onNone: () => ({ key: Str.trim(raw), value: "" }),
-		onSome: (at) => ({ key: Str.trim(Str.slice(0, at)(raw)), value: Str.slice(at + 1)(raw) }),
+export type ParsedAttrFilter = Readonly<{
+	key: string
+	value: string
+	mode: "equals" | "exists"
+}>
+
+export const parseAttrFilter = (raw: string): Effect.Effect<ParsedAttrFilter, CliUsageError> => {
+	const parsed = Option.match(Str.indexOf("=")(raw), {
+		onNone: (): ParsedAttrFilter => ({ key: Str.trim(raw), value: "", mode: "exists" }),
+		onSome: (at): ParsedAttrFilter => ({
+			key: Str.trim(Str.slice(0, at)(raw)),
+			value: Str.slice(at + 1)(raw),
+			mode: "equals",
+		}),
 	})
+	if (parsed.key === "") {
+		return Effect.fail(
+			new CliUsageError({
+				message: `invalid --attr filter ${JSON.stringify(raw)}: attribute key cannot be empty`,
+				hint: "use --attr key=value for an exact match, or --attr key to require the attribute to exist",
+			}),
+		)
+	}
+	return Effect.succeed(parsed)
+}
 
 export const traces = Command.make("traces", {
 	since: f.since,
@@ -72,7 +92,7 @@ export const traces = Command.make("traces", {
 			const range = yield* resolveRangeChecked(a)
 			const window = describeWindow(a, range)
 			const service = Option.getOrUndefined(a.service)
-			const attributeFilters = Arr.filter(Arr.map(a.attr, parseAttrFilter), (entry) => entry.key !== "")
+			const attributeFilters = yield* Effect.forEach(a.attr, parseAttrFilter)
 			const result = yield* Ops.searchTraces({
 				range,
 				...(service === undefined ? undefined : { service }),

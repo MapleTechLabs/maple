@@ -32,6 +32,7 @@ export function registerGetMcpServerOverviewTool(server: McpToolRegistrar) {
 			failing_only: P.optionalFlag("true: include only failed tool calls (`error.type` set)"),
 		}),
 		aliases: P.SERVICE_ALIASES,
+		untrustedOutput: true,
 		hints: { readOnly: true },
 		permission: "telemetry:read",
 		phrases: ["Checking MCP server overview", "Inspecting MCP server tool calls"],
@@ -332,12 +333,17 @@ export function registerGetMcpServerOverviewTool(server: McpToolRegistrar) {
 			const worstTool = Arr.filter([...tools], (t) => t.errors > 0).sort(
 				(a, b) => b.errorRate - a.errorRate,
 			)[0]
+			const selectionArgs = {
+				...(output.selection.client === undefined ? undefined : { client: output.selection.client }),
+				...(output.selection.kind === undefined ? undefined : { kind: output.selection.kind }),
+				...(output.selection.failingOnly === true ? { failing_only: true } : undefined),
+			}
 			const next: Array<NextCall> = []
 			if (worstTool !== undefined) {
 				next.push(
 					doc.next(
 						"get_mcp_server_overview",
-						{ service: output.service, tool: worstTool.tool, ...window },
+						{ service: output.service, tool: worstTool.tool, ...selectionArgs, ...window },
 						`inspect failures and sample traces for ${worstTool.tool} (${percentOf(worstTool.errors, worstTool.calls)} failed)`,
 					),
 				)
@@ -346,7 +352,7 @@ export function registerGetMcpServerOverviewTool(server: McpToolRegistrar) {
 				next.push(
 					doc.next(
 						"get_mcp_server_overview",
-						{ service: output.service, tool: tools[0].tool, ...window },
+						{ service: output.service, tool: tools[0].tool, ...selectionArgs, ...window },
 						`inspect busiest tool ${tools[0].tool}`,
 					),
 				)

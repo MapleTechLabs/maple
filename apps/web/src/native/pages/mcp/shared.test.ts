@@ -78,9 +78,38 @@ describe("the hub's links", () => {
 		expect(href).toContain('"key":"error.type","value":"rate_limited"')
 	})
 
-	it("uses an exists attribute filter when linking to all failed MCP calls", () => {
+	it("uses an exists attribute filter and default 24h window when linking to all failed MCP calls", () => {
 		const href = decodeURIComponent(tracesHref({ service: "maple-ai", failingOnly: true, search: {} }))
+		expect(href).toContain("timePreset=24h")
 		expect(href).toContain('"key":"error.type","value":"","matchMode":"exists"')
+	})
+
+	it("preserves custom time bounds without forcing timePreset", () => {
+		const href = decodeURIComponent(
+			tracesHref({
+				service: "maple-ai",
+				search: { startTime: "2026-10-30 00:00:00", endTime: "2026-11-01 00:00:00" },
+			}),
+		)
+		expect(href).toContain("startTime=2026-10-30+00:00:00")
+		expect(href).not.toContain("timePreset=")
+	})
+
+	it("filters unnamed tool error groups by absent/empty gen_ai.tool.name", () => {
+		const href = decodeURIComponent(
+			tracesHref({ service: "maple-ai", tool: null, errorType: "timeout", search: {} }),
+		)
+		expect(href).toContain('"key":"gen_ai.tool.name","value":"","matchMode":"exists","negated":true')
+		expect(href).toContain('"key":"error.type","value":"timeout"')
+	})
+
+	it("matches multiple error codes with an or clause", () => {
+		const href = decodeURIComponent(
+			tracesHref({ service: "maple-ai", errorTypes: ["-32603", "-32602"], search: {} }),
+		)
+		expect(href).toContain(
+			'"key":"error.type","value":"-32603","or":[{"key":"error.type","value":"-32602"}]',
+		)
 	})
 })
 

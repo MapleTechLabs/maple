@@ -365,6 +365,14 @@ export function compilePipeQuery(
 		return key === undefined ? undefined : [{ key, value: str(valueParam), mode: "equals" as const }]
 	}
 
+	/** A single attribute filter that honours `exists` when its flag param is set. */
+	const singleAttributeFilter = (keyParam: string, valueParam: string, existsParam: string) => {
+		const key = str(keyParam)
+		if (key === undefined) return undefined
+		if (bool(existsParam)) return [{ key, mode: "exists" as const }]
+		return [{ key, value: str(valueParam), mode: "equals" as const }]
+	}
+
 	// `http_method` is an equality filter on the `http.method` span attribute.
 	const withHttpMethod = (filters: ReadonlyArray<AttributeFilter> | undefined) => {
 		const httpMethod = str("http_method")
@@ -409,7 +417,11 @@ export function compilePipeQuery(
 											: undefined,
 								},
 								attributeFilters: withHttpMethod(
-									equalsFilter("attribute_filter_key", "attribute_filter_value"),
+									singleAttributeFilter(
+										"attribute_filter_key",
+										"attribute_filter_value",
+										"attribute_filter_exists",
+									),
 								),
 								resourceAttributeFilters: equalsFilter(
 									"resource_filter_key",

@@ -160,16 +160,18 @@ const mockMcpReads = Layer.succeed(McpReadService, {
 const testLayer = Layer.merge(mockMcpReads, Layer.succeed(CurrentMcpTenant, TENANT))
 
 const makeInvoker = (register: (server: McpToolRegistrar) => void) => {
+	let untrustedOutput: boolean | undefined
 	let invoke: (
 		params: Readonly<Record<string, unknown>>,
 	) => Effect.Effect<
-		{ readonly output: unknown; readonly text: string },
+		{ readonly output: unknown; readonly text: string; readonly untrustedOutput: boolean | undefined },
 		unknown,
 		McpReadService | CurrentMcpTenant
 	> = () => Effect.die("unregistered")
 	register({
 		family: ignoreFamily,
 		define: (spec) => {
+			untrustedOutput = spec.untrustedOutput
 			invoke = (params) =>
 				Schema.decodeEffect(spec.parameters)(params).pipe(
 					Effect.orDie,
@@ -181,7 +183,11 @@ const makeInvoker = (register: (server: McpToolRegistrar) => void) => {
 								McpReadService | CurrentMcpTenant
 							>,
 					),
-					Effect.map((output) => ({ output, text: renderToolDoc(spec.render(output)) })),
+					Effect.map((output) => ({
+						output,
+						text: renderToolDoc(spec.render(output)),
+						untrustedOutput,
+					})),
 				)
 		},
 	})
@@ -202,6 +208,7 @@ describe("MCP server observability tools", () => {
 			total: 1,
 			servers: [{ service: "maple-ai", calls: 387, errors: 7, p95Ms: 600, topClient: "Claude Code" }],
 		})
+		expect(result.untrustedOutput).toBe(true)
 		expect(result.text).toContain("maple-ai")
 		expect(result.text).toContain("get_mcp_server_overview")
 	})
@@ -210,10 +217,14 @@ describe("MCP server observability tools", () => {
 		const result = await Effect.runPromise(
 			invokeOverview({
 				service: "maple-ai",
+				client: "Claude Code",
+				kind: "agent",
+				failing_only: true,
 				start_time: "2026-10-31 12:30:00",
 				end_time: "2026-11-01 12:30:00",
 			}).pipe(Effect.provide(testLayer)),
 		)
+		expect(result.untrustedOutput).toBe(true)
 		expect(result.output).toMatchObject({
 			service: "maple-ai",
 			clients: [{ name: "Claude Code", p50Ms: 165, p95Ms: 910 }],
@@ -221,6 +232,9 @@ describe("MCP server observability tools", () => {
 		})
 		expect(result.text).toContain("rate_limited")
 		expect(result.text).toContain("Claude Code")
+		expect(result.text).toContain('client="Claude Code"')
+		expect(result.text).toContain('kind="agent"')
+		expect(result.text).toContain("failing_only=true")
 	})
 
 	it("drills into a single tool with error groups and sample trace IDs", async () => {

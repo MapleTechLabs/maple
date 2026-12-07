@@ -29,6 +29,8 @@ export type McpFailureKind = Readonly<{
 	codes: ReadonlyArray<string>
 	/** Exact `error.type` to filter traces by when the row represents a single error code. */
 	errorType?: string | undefined
+	/** Exact `error.type` values to match when the row aggregates multiple codes (e.g. JSON-RPC). */
+	errorTypes?: ReadonlyArray<string> | undefined
 	detail: string
 	count: number
 }>
@@ -131,7 +133,11 @@ export const failureKinds = (failures: Overview["failures"]): ReadonlyArray<McpF
 		{
 			label: "JSON-RPC errors",
 			codes: rpc.length === 0 ? ["-32603"] : Arr.map(rpc, (row) => row.errorType),
-			...(rpc.length === 1 && rpc[0] !== undefined ? { errorType: rpc[0].errorType } : undefined),
+			...(rpc.length === 1 && rpc[0] !== undefined
+				? { errorType: rpc[0].errorType }
+				: rpc.length > 1
+					? { errorTypes: Arr.map(rpc, (row) => row.errorType) }
+					: undefined),
 			detail: "The server failed to answer the request.",
 			count: rpcCount,
 		},

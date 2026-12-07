@@ -142,6 +142,8 @@ export const clientPlot = (
 }
 
 const ERROR_REASON_TOKENS = ["--color-severity-error", "--chart-1", "--chart-3", "--chart-4"] as const
+const ERROR_REASON_KEY_PREFIX = "reason_"
+const OTHER_REASON_KEY = "reason_other"
 
 /** Failed calls over time grouped by `error.type`: top 4 reasons plus "Other". */
 export const errorReasonPlot = (
@@ -170,22 +172,29 @@ export const errorReasonPlot = (
 			(sum, point) => sum + point.count,
 		)
 	const columns = [
-		...Arr.map(named, (name) => ({ key: name, keep: (key: string) => key === name })),
-		...(rest.size === 0 ? [] : [{ key: OTHER_KEY, keep: (key: string) => rest.has(key) }]),
+		...Arr.map(named, (name, index) => ({
+			key: `${ERROR_REASON_KEY_PREFIX}${index}`,
+			label: name,
+			token: ERROR_REASON_TOKENS[index] ?? "--chart-4",
+			keep: (key: string) => key === name,
+		})),
+		...(rest.size === 0
+			? []
+			: [
+					{
+						key: OTHER_REASON_KEY,
+						label: "Other",
+						token: "--muted-foreground",
+						keep: (key: string) => rest.has(key),
+					},
+				]),
 	]
 	return {
 		rows: Arr.map(sortedBuckets, (bucket) => ({
 			bucket: formatWarehouseDateTime(bucket),
 			...Record.fromEntries(Arr.map(columns, (entry) => [entry.key, countAt(bucket, entry.keep)])),
 		})),
-		series: [
-			...Arr.map(named, (name, index) => ({
-				key: name,
-				label: name,
-				token: ERROR_REASON_TOKENS[index] ?? "--chart-4",
-			})),
-			...(rest.size === 0 ? [] : [{ key: OTHER_KEY, label: "Other", token: "--muted-foreground" }]),
-		],
+		series: Arr.map(columns, ({ key, label, token }) => ({ key, label, token })),
 	}
 }
 

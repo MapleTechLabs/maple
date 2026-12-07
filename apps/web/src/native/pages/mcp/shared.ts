@@ -58,29 +58,53 @@ export type McpTracesTarget = Readonly<{
 	search: Search
 	/** Defaults to `tools/call`. */
 	method?: string | undefined
-	tool?: string | undefined
+	/** Exact `gen_ai.tool.name`, or `null` to match spans with an absent/empty tool name. */
+	tool?: string | null | undefined
 	errorType?: string | undefined
-	/** When `true` and no `errorType` is given, matches any span carrying `error.type`. */
+	/** Match any of these `error.type` values (single uses exact equality; multiple use `or`). */
+	errorTypes?: ReadonlyArray<string> | undefined
+	/** When `true` and no `errorType`/`errorTypes` is given, matches any span carrying `error.type`. */
 	failingOnly?: boolean | undefined
 }>
 
 /** `/traces` pre-filtered to matching MCP server spans over the same time window. */
 export const tracesHref = (target: McpTracesTarget): string => {
+	const nonEmptyErrorTypes = Arr.filter(target.errorTypes ?? [], (value) => value !== "")
+	const errorFilter: ReadonlyArray<TraceAttributeFilter> =
+		target.errorType !== undefined && target.errorType !== ""
+			? [{ key: "error.type", value: target.errorType }]
+			: nonEmptyErrorTypes.length === 1 && nonEmptyErrorTypes[0] !== undefined
+				? [{ key: "error.type", value: nonEmptyErrorTypes[0] }]
+				: nonEmptyErrorTypes.length > 1 && nonEmptyErrorTypes[0] !== undefined
+					? [
+							{
+								key: "error.type",
+								value: nonEmptyErrorTypes[0],
+								or: Arr.map(nonEmptyErrorTypes.slice(1), (value) => ({
+									key: "error.type",
+									value,
+								})),
+							},
+						]
+					: target.failingOnly === true
+						? [{ key: "error.type", value: "", matchMode: "exists" as const }]
+						: []
+	const toolFilter: ReadonlyArray<TraceAttributeFilter> =
+		target.tool === null
+			? [{ key: "gen_ai.tool.name", value: "", matchMode: "exists" as const, negated: true }]
+			: target.tool !== undefined && target.tool !== ""
+				? [{ key: "gen_ai.tool.name", value: target.tool }]
+				: []
 	const attributeFilters: Array<TraceAttributeFilter> = [
 		{ key: "mcp.method.name", value: target.method ?? "tools/call" },
-		...(target.tool !== undefined && target.tool !== ""
-			? [{ key: "gen_ai.tool.name", value: target.tool }]
-			: []),
-		...(target.errorType !== undefined && target.errorType !== ""
-			? [{ key: "error.type", value: target.errorType }]
-			: target.failingOnly === true
-				? [{ key: "error.type", value: "", matchMode: "exists" as const }]
-				: []),
+		...toolFilter,
+		...errorFilter,
 	]
 	return hrefOf(
 		AppRoute.Traces({
 			search: {
 				...windowSearch(target.search),
+				timePreset: shownPreset(target.search),
 				services: [target.service],
 				rootOnly: false,
 				attributeFilters,

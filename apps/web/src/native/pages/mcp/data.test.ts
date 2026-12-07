@@ -85,6 +85,23 @@ describe("failureKinds", () => {
 			},
 		])
 	})
+
+	it("carries errorTypes when multiple JSON-RPC error codes are present", () => {
+		const rows = failureKinds([
+			{ errorType: "-32603", count: 2 },
+			{ errorType: "-32602", count: 1 },
+		])
+		const rpcRow = Option.getOrUndefined(
+			Arr.findFirst(rows, (entry) => entry.label === "JSON-RPC errors"),
+		)
+		expect(rpcRow).toEqual({
+			label: "JSON-RPC errors",
+			codes: ["-32603", "-32602"],
+			errorTypes: ["-32603", "-32602"],
+			detail: "The server failed to answer the request.",
+			count: 3,
+		})
+	})
 })
 
 describe("clientInfoUnit", () => {

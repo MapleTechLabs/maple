@@ -443,7 +443,7 @@ const ErrorsSection = <M>(h: Html.H<M>, data: McpServerOverview, options: Server
 					Arr.map(data.errorGroups, (group) => {
 						const share = group.count / total
 						const href = options.tracesHref({
-							tool: group.tool ?? undefined,
+							tool: group.tool,
 							errorType: group.errorType,
 						})
 						return ToolTableRow(h, { onClick: options.onOpenTraces(href) }).children(
@@ -453,10 +453,12 @@ const ErrorsSection = <M>(h: Html.H<M>, data: McpServerOverview, options: Server
 								shrink: true,
 								grow: true,
 								as: "span",
-								className: "w-0 font-mono text-xs",
+								className: "w-0",
 							}).children(
 								ErrorTypeChip(h, group.errorType),
 								Typography(h, {
+									size: "xs",
+									mono: true,
 									tone: group.tool === null ? "subtle" : "foreground",
 									truncate: true,
 								}).children(group.tool ?? "(unnamed tool)"),
@@ -660,7 +662,11 @@ const FailureRow = <M>(h: Html.H<M>, row: McpFailureKind, calls: number, options
 		}).children(content, h.span.attrs({ "aria-hidden": "true", class: "w-3.5 shrink-0" }))
 	}
 	const href = options.tracesHref(
-		row.errorType !== undefined ? { errorType: row.errorType } : { failingOnly: true },
+		row.errorType !== undefined
+			? { errorType: row.errorType }
+			: row.errorTypes !== undefined && row.errorTypes.length > 0
+				? { errorTypes: row.errorTypes }
+				: { failingOnly: true },
 	)
 	return Pressable(h, {
 		className: cn(

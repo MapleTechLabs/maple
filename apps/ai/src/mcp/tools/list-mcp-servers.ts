@@ -23,6 +23,7 @@ export function registerListMcpServersTool(server: McpToolRegistrar) {
 		parameters: Schema.Struct({
 			...WINDOW.fields,
 		}),
+		untrustedOutput: true,
 		hints: { readOnly: true },
 		permission: "telemetry:read",
 		phrases: ["Listing MCP servers", "Checking MCP server activity"],

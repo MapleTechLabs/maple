@@ -253,7 +253,13 @@ export const searchTraces = (p: {
 	traceId?: string | undefined
 	rootOnly?: boolean | undefined
 	environment?: string | undefined
-	attributeFilters?: ReadonlyArray<{ readonly key: string; readonly value: string }> | undefined
+	attributeFilters?:
+		| ReadonlyArray<{
+				readonly key: string
+				readonly value: string
+				readonly mode?: "equals" | "exists"
+		  }>
+		| undefined
 	limit?: number | undefined
 	offset?: number | undefined
 }) =>
@@ -312,7 +318,8 @@ export const searchTraces = (p: {
 								? undefined
 								: {
 										attributeKey: firstAttr.key,
-										...(firstAttr.value === ""
+										...(firstAttr.mode === "exists" ||
+										(firstAttr.mode === undefined && firstAttr.value === "")
 											? undefined
 											: { attributeValue: firstAttr.value }),
 									}),

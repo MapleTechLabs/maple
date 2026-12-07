@@ -402,6 +402,17 @@ describe("buildAttributeFiltersFromParams", () => {
 		expect(result).toBeDefined()
 		expect(result!.sql).toContain("http.method")
 	})
+
+	it("honours attribute_filter_exists on list_traces instead of empty-string equality", () => {
+		const result = compilePipeQuery("list_traces", {
+			...baseParams(),
+			attribute_filter_key: "error.type",
+			attribute_filter_exists: true,
+		})
+		expect(result).toBeDefined()
+		expect(result!.sql).toContain("mapContains(SpanAttributes, 'error.type')")
+		expect(result!.sql).not.toContain("SpanAttributes['error.type'] = ''")
+	})
 })
 
 describe("pipe parameter validation and bounds", () => {

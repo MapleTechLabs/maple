@@ -63,19 +63,49 @@ describe("errorReasonPlot", () => {
 		expect(plot.rows).toEqual([
 			{
 				bucket: "2026-11-01 10:00:00",
-				rate_limited: 10,
-				tool_error: 8,
-				timeout: 0,
-				forbidden: 0,
-				__other__: 0,
+				reason_0: 10,
+				reason_1: 8,
+				reason_2: 0,
+				reason_3: 0,
+				reason_other: 0,
 			},
 			{
 				bucket: "2026-11-01 10:15:00",
-				rate_limited: 0,
-				tool_error: 0,
-				timeout: 6,
-				forbidden: 4,
-				__other__: 3,
+				reason_0: 0,
+				reason_1: 0,
+				reason_2: 6,
+				reason_3: 4,
+				reason_other: 3,
+			},
+		])
+	})
+
+	it("keeps telemetry error names like 'bucket' and '__other__' isolated from chart keys", () => {
+		const plot = errorReasonPlot(
+			[
+				{ bucket: b1, errorType: "bucket", count: 5 },
+				{ bucket: b1, errorType: "__other__", count: 4 },
+				{ bucket: b1, errorType: "timeout", count: 3 },
+				{ bucket: b1, errorType: "forbidden", count: 2 },
+				{ bucket: b1, errorType: "tail_error", count: 1 },
+			],
+			[b1],
+		)
+		expect(Arr.map(plot.series, (s) => s.label)).toEqual([
+			"bucket",
+			"__other__",
+			"timeout",
+			"forbidden",
+			"Other",
+		])
+		expect(plot.rows).toEqual([
+			{
+				bucket: "2026-11-01 10:00:00",
+				reason_0: 5,
+				reason_1: 4,
+				reason_2: 3,
+				reason_3: 2,
+				reason_other: 1,
 			},
 		])
 	})
