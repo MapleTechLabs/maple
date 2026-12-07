@@ -10,13 +10,11 @@ import * as Neon from "@alchemy.run/neon"
 import * as Output from "alchemy/Output"
 import * as Planetscale from "@alchemy.run/planetscale"
 import * as RemovalPolicy from "alchemy/RemovalPolicy"
-import * as Arr from "effect/Array"
 import { ConfigError } from "effect/Config"
 import { SourceError } from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Redacted from "effect/Redacted"
-import * as Str from "effect/String"
 import { AwsRegionMismatchError, resolveAwsRegion } from "@maple/infra/aws"
 import { withSecretGuard } from "@maple/infra/secret-guard"
 import {
@@ -72,7 +70,7 @@ import LocalUi from "./apps/local-ui/src/worker.ts"
 import Web from "./apps/web/src/worker.ts"
 import { WEB_SERVICE_NAME } from "./apps/web/src/platform/service-identity.ts"
 import { WEB_SOURCE_MAPS_DIR } from "./apps/web/source-maps-dir.ts"
-import { Array as Arr } from "effect"
+import { Array as Arr, String as Str } from "effect"
 
 // Infisical defines CLOUDFLARE_DEFAULT_ACCOUNT_ID; alchemy reads CLOUDFLARE_ACCOUNT_ID.
 if (!process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_DEFAULT_ACCOUNT_ID) {
