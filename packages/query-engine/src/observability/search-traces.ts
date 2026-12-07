@@ -58,19 +58,58 @@ export const searchTraces = Effect.fn("Observability.searchTraces")(function* (i
 	if (!rootMode && input.traceId === undefined)
 		return yield* newestFirstSpanSearch(executor, input, limit, offset)
 
-	const spans = rootMode
+	const page = rootMode
 		? yield* rootLevelSearch(executor, input, limit, offset)
 		: yield* spanLevelSearch(executor, input, limit, offset)
+	const hasMore = page.rawCount === limit
 
 	return {
 		timeRange: input.timeRange,
-		spans,
-		pagination: { offset, limit, hasMore: spans.length === limit },
+		spans: page.spans,
+		pagination: {
+			offset,
+			limit,
+			hasMore,
+			...(hasMore ? { nextOffset: offset + page.rawCount } : undefined),
+		},
 	} satisfies SearchTracesOutput
 })
 
 const RECENT_SLICE_MS = 3_600_000
-const NO_SPANS: ReadonlyArray<SpanResult> = []
+const NO_RAW_SPANS: ReadonlyArray<RawSpanSearchRow> = []
+
+type RawSpanSearchRow = {
+	readonly traceId: string
+	readonly spanId: string
+	readonly spanName: string
+	readonly serviceName: string
+	readonly durationMs: number
+	readonly statusCode: string
+	readonly statusMessage?: string | undefined
+	readonly spanAttributes?: Record<string, string> | undefined
+	readonly resourceAttributes?: Record<string, string> | undefined
+	readonly timestamp: string
+}
+
+const decodeSpanRows = (rows: ReadonlyArray<RawSpanSearchRow>): ReadonlyArray<SpanResult> =>
+	pipe(
+		rows,
+		Arr.map((row) =>
+			Option.map(decodeTraceId(row.traceId), (traceId): SpanResult => ({
+				traceId,
+				spanId: Option.getOrNull(decodeSpanId(row.spanId)),
+				spanName: row.spanName,
+				serviceName: row.serviceName,
+				durationMs: row.durationMs,
+				statusCode: row.statusCode,
+				statusMessage: row.statusMessage ?? "",
+				attributes: row.spanAttributes ?? {},
+				resourceAttributes: row.resourceAttributes ?? {},
+				timestamp: row.timestamp,
+			})),
+		),
+		Arr.getSomes,
+	)
 
 /**
  * A span-name search over the newest hour first, then the rest only if that hour is short: same
@@ -84,50 +123,68 @@ const newestFirstSpanSearch = Effect.fnUntraced(function* (
 ) {
 	const startMs = parseWarehouseDateTime(input.timeRange.startTime)
 	const endMs = parseWarehouseDateTime(input.timeRange.endTime)
-	const result = (spans: ReadonlyArray<SpanResult>, coveredFrom?: string): SearchTracesOutput => ({
-		timeRange: input.timeRange,
-		spans,
-		pagination: { offset, limit, hasMore: spans.length === limit },
-		...(coveredFrom === undefined ? undefined : { coveredFrom }),
-	})
+	const result = (
+		spans: ReadonlyArray<SpanResult>,
+		rawPageCount: number,
+		coveredFrom?: string,
+	): SearchTracesOutput => {
+		const hasMore = rawPageCount === limit
+		return {
+			timeRange: input.timeRange,
+			spans,
+			pagination: {
+				offset,
+				limit,
+				hasMore,
+				...(hasMore ? { nextOffset: offset + rawPageCount } : undefined),
+			},
+			...(coveredFrom === undefined ? undefined : { coveredFrom }),
+		}
+	}
 	if (endMs - startMs <= RECENT_SLICE_MS || offset >= limit) {
-		const spans = yield* spanLevelSearch(executor, input, limit, offset)
-		return result(spans)
+		const page = yield* spanLevelSearch(executor, input, limit, offset)
+		return result(page.spans, page.rawCount)
 	}
 
 	const want = limit + offset
 	const splitAt = formatWarehouseDateTime(endMs - RECENT_SLICE_MS)
-	const recent = yield* spanLevelSearch(
+	const recent = yield* spanLevelSearchRaw(
 		executor,
 		{ ...input, timeRange: { startTime: splitAt, endTime: input.timeRange.endTime } },
 		want,
 		0,
 	)
 	yield* Effect.annotateCurrentSpan("maple.query.recent_slice_rows", recent.length)
-	if (recent.length >= want) return result(recent.slice(offset, want))
+	if (recent.length >= want) {
+		const pageRows = recent.slice(offset, want)
+		return result(decodeSpanRows(pageRows), pageRows.length)
+	}
 
 	// One row over what is missing: both bounds are inclusive, so a span at `splitAt` comes back twice.
-	const older = yield* spanLevelSearch(
+	const older = yield* spanLevelSearchRaw(
 		executor,
 		{ ...input, timeRange: { startTime: input.timeRange.startTime, endTime: splitAt } },
 		want - recent.length + 1,
 		0,
 	).pipe(
-		Effect.map((spans) => ({ spans, cutOff: false })),
+		Effect.map((rows) => ({ rows, cutOff: false })),
 		Effect.catchTags({
 			"@maple/http/errors/WarehouseQuotaExceededError": () =>
-				Effect.succeed({ spans: NO_SPANS, cutOff: true }),
+				Effect.succeed({ rows: NO_RAW_SPANS, cutOff: true }),
 			// The executor's own client timeout; a real SQL error already failed the newest hour.
-			"@maple/http/errors/WarehouseQueryError": () => Effect.succeed({ spans: NO_SPANS, cutOff: true }),
+			"@maple/http/errors/WarehouseQueryError": () =>
+				Effect.succeed({ rows: NO_RAW_SPANS, cutOff: true }),
 		}),
 	)
 	yield* Effect.annotateCurrentSpan("maple.query.older_slice_cut_off", older.cutOff)
-	const seen = new Set(Arr.map(recent, (span) => `${span.traceId}:${span.spanId}`))
-	const merged = [
-		...recent,
-		...Arr.filter(older.spans, (span) => !seen.has(`${span.traceId}:${span.spanId}`)),
-	]
-	return result(merged.slice(offset, want), older.cutOff ? splitAt : undefined)
+	const rowKey = (row: RawSpanSearchRow) =>
+		row.traceId !== "" || row.spanId !== ""
+			? `${row.traceId}:${row.spanId}`
+			: `${row.timestamp}:${row.serviceName}:${row.spanName}:${row.durationMs}`
+	const seen = new Set(Arr.map(recent, rowKey))
+	const merged = [...recent, ...Arr.filter(older.rows, (row) => !seen.has(rowKey(row)))]
+	const pageRows = merged.slice(offset, want)
+	return result(decodeSpanRows(pageRows), pageRows.length, older.cutOff ? splitAt : undefined)
 })
 
 /**
@@ -136,12 +193,12 @@ const newestFirstSpanSearch = Effect.fnUntraced(function* (
  * error, duration bounds, http method, trace id, and arbitrary attribute
  * filters; trace-id searches compile to the TraceId-sorted detail table.
  */
-const spanLevelSearch = (
+const spanLevelSearchRaw = (
 	executor: WarehouseExecutorApi,
 	input: SearchTracesInput,
 	limit: number,
 	offset: number,
-): Effect.Effect<ReadonlyArray<SpanResult>, WarehouseExecutorError> => {
+): Effect.Effect<ReadonlyArray<RawSpanSearchRow>, WarehouseExecutorError> => {
 	const params: Record<string, unknown> = {
 		start_time: input.timeRange.startTime,
 		end_time: input.timeRange.endTime,
@@ -163,29 +220,22 @@ const spanLevelSearch = (
 		}),
 	} satisfies Record<string, unknown>
 
-	return Effect.map(
-		executor.query("span_search", params, { profile: "list" }),
-		(result): ReadonlyArray<SpanResult> =>
-			pipe(
-				result.data,
-				Arr.map((row) =>
-					Option.map(decodeTraceId(row.traceId), (traceId): SpanResult => ({
-						traceId,
-						spanId: Option.getOrNull(decodeSpanId(row.spanId)),
-						spanName: row.spanName,
-						serviceName: row.serviceName,
-						durationMs: row.durationMs,
-						statusCode: row.statusCode,
-						statusMessage: row.statusMessage ?? "",
-						attributes: row.spanAttributes ?? {},
-						resourceAttributes: row.resourceAttributes ?? {},
-						timestamp: row.timestamp,
-					})),
-				),
-				Arr.getSomes,
-			),
-	)
+	return Effect.map(executor.query("span_search", params, { profile: "list" }), (result) => result.data)
 }
+
+const spanLevelSearch = (
+	executor: WarehouseExecutorApi,
+	input: SearchTracesInput,
+	limit: number,
+	offset: number,
+): Effect.Effect<
+	{ readonly spans: ReadonlyArray<SpanResult>; readonly rawCount: number },
+	WarehouseExecutorError
+> =>
+	Effect.map(spanLevelSearchRaw(executor, input, limit, offset), (rows) => ({
+		spans: decodeSpanRows(rows),
+		rawCount: rows.length,
+	}))
 
 /**
  * Root-level search using the `list_traces` pipe.
@@ -196,7 +246,10 @@ const rootLevelSearch = (
 	input: SearchTracesInput,
 	limit: number,
 	offset: number,
-): Effect.Effect<ReadonlyArray<SpanResult>, WarehouseExecutorError> => {
+): Effect.Effect<
+	{ readonly spans: ReadonlyArray<SpanResult>; readonly rawCount: number },
+	WarehouseExecutorError
+> => {
 	const optionalParams: Record<string, unknown> = {
 		...(input.service && { service: input.service }),
 		...(input.spanName && { span_name: input.spanName }),
@@ -225,8 +278,8 @@ const rootLevelSearch = (
 		...optionalParams,
 	}
 
-	return Effect.map(
-		executor.query("list_traces", params, { profile: "list" }),
-		(result): ReadonlyArray<SpanResult> => pipe(result.data, Arr.map(toSpanResult), Arr.getSomes),
-	)
+	return Effect.map(executor.query("list_traces", params, { profile: "list" }), (result) => ({
+		spans: pipe(result.data, Arr.map(toSpanResult), Arr.getSomes),
+		rawCount: result.data.length,
+	}))
 }

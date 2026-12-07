@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test"
+import { Array as Arr } from "effect"
 import { resolve } from "node:path"
 
 const CLI_ROOT = resolve(import.meta.dir, "..")
@@ -22,7 +23,12 @@ async function collectResolvedImports(entrypoint: string): Promise<ReadonlySet<s
 		],
 	})
 	if (!build.success) {
-		throw new Error(build.logs.map((log) => log.message).join("\n"))
+		throw new Error(
+			Arr.join(
+				Arr.map(build.logs, (log) => log.message),
+				"\n",
+			),
+		)
 	}
 	return resolved
 }

@@ -162,25 +162,27 @@ describe("searchTraces by span name", () => {
 		}),
 	)
 
-	it.effect("handles empty or whitespace-only traceId/spanId in span_search without throwing synchronously", () =>
-		Effect.gen(function* () {
-			const calls: Array<Call> = []
-			const executor = makeExecutor(calls, {
-				recent: [
-					{ ...spanRow(1, "2026-04-01 05:59:00"), traceId: "" },
-					{ ...spanRow(2, "2026-04-01 05:58:00"), traceId: "   " },
-					{ ...spanRow(3, "2026-04-01 05:57:00"), spanId: "" },
-					{ ...spanRow(4, "2026-04-01 05:56:00"), spanId: "  \t " },
-				],
-				older: [],
-			})
-			const result = yield* run(executor, { limit: 10 })
-			assert.lengthOf(result.spans, 2)
-			assert.strictEqual(result.spans[0]?.traceId, TRACE_ID)
-			assert.isNull(result.spans[0]?.spanId)
-			assert.strictEqual(result.spans[1]?.traceId, TRACE_ID)
-			assert.isNull(result.spans[1]?.spanId)
-		}),
+	it.effect(
+		"handles empty or whitespace-only traceId/spanId in span_search without throwing synchronously",
+		() =>
+			Effect.gen(function* () {
+				const calls: Array<Call> = []
+				const executor = makeExecutor(calls, {
+					recent: [
+						{ ...spanRow(1, "2026-04-01 05:59:00"), traceId: "" },
+						{ ...spanRow(2, "2026-04-01 05:58:00"), traceId: "   " },
+						{ ...spanRow(3, "2026-04-01 05:57:00"), spanId: "" },
+						{ ...spanRow(4, "2026-04-01 05:56:00"), spanId: "  \t " },
+					],
+					older: [],
+				})
+				const result = yield* run(executor, { limit: 10 })
+				assert.lengthOf(result.spans, 2)
+				assert.strictEqual(result.spans[0]?.traceId, TRACE_ID)
+				assert.isNull(result.spans[0]?.spanId)
+				assert.strictEqual(result.spans[1]?.traceId, TRACE_ID)
+				assert.isNull(result.spans[1]?.spanId)
+			}),
 	)
 
 	it.effect("skips empty or whitespace-only traceId rows in root-level list_traces search", () =>
@@ -225,6 +227,63 @@ describe("searchTraces by span name", () => {
 			assert.lengthOf(result.spans, 1)
 			assert.strictEqual(result.spans[0]?.traceId, TRACE_ID)
 			assert.isNull(result.spans[0]?.spanId)
+		}),
+	)
+
+	it.effect("preserves hasMore and nextOffset when a full warehouse page contains a blank traceId", () =>
+		Effect.gen(function* () {
+			const calls: Array<Call> = []
+			const spanExecutor = makeExecutor(calls, {
+				recent: [
+					{ ...spanRow(1, "2026-04-01 05:59:00"), traceId: "" },
+					spanRow(2, "2026-04-01 05:58:00"),
+				],
+				older: [],
+			})
+			const spanResult = yield* run(spanExecutor, { limit: 2, offset: 0 })
+			assert.lengthOf(spanResult.spans, 1)
+			assert.isTrue(spanResult.pagination.hasMore)
+			assert.strictEqual(spanResult.pagination.nextOffset, 2)
+
+			const rootRow = (traceId: string, rootSpanId: string) => ({
+				traceId,
+				startTime: "2026-04-01 05:59:00",
+				endTime: "2026-04-01 05:59:01",
+				durationMicros: 1_000,
+				spanCount: 1,
+				services: ["api"],
+				rootSpanId,
+				rootSpanName: "GET /",
+				rootSpanKind: "Server",
+				rootSpanStatusCode: "Ok",
+				rootSpanStatusMessage: "",
+				rootHttpMethod: "GET",
+				rootHttpRoute: "/",
+				rootHttpStatusCode: "200",
+				rootSpanAttributes: "{}",
+				rootDeploymentEnv: "",
+				rootServiceVersion: "",
+				hasError: 0,
+			})
+			const rootExecutor: WarehouseExecutorApi = {
+				orgId: OrgId.make("org_test"),
+				compiledQuery: (compiled) => compiledQueryOf(compiled).decodeRows([]).pipe(Effect.orDie),
+				compiledQueryFirst: (compiled) =>
+					compiledQueryOf(compiled).decodeFirstRow([]).pipe(Effect.orDie),
+				query: () => {
+					const data: ReadonlyArray<unknown> = [
+						rootRow("", "0000000000000001"),
+						rootRow(TRACE_ID, "0000000000000002"),
+					]
+					return Effect.succeed({ data: data as ReadonlyArray<never> })
+				},
+			}
+			const rootResult = yield* searchTraces({ timeRange: sixHours, limit: 2, offset: 0 }).pipe(
+				Effect.provideService(WarehouseExecutor, rootExecutor),
+			)
+			assert.lengthOf(rootResult.spans, 1)
+			assert.isTrue(rootResult.pagination.hasMore)
+			assert.strictEqual(rootResult.pagination.nextOffset, 2)
 		}),
 	)
 })

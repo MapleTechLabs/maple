@@ -1,6 +1,6 @@
 import * as Policy from "@maple/domain/policy"
 import { describe, expect, it } from "@effect/vitest"
-import { DateTime, Duration, Effect, Exit, Fiber, Schema } from "effect"
+import { Array as Arr, DateTime, Duration, Effect, Exit, Fiber, Option, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import type { CompiledQuery } from "@maple-dev/effect-orm/clickhouse"
 import {
@@ -10,11 +10,7 @@ import {
 	type TenantContext,
 } from "@maple/domain/http"
 import { OrgId, UserId } from "@maple/primitives"
-import {
-	defineQuery,
-	makeTimeBucketQueryCachePolicy,
-	Queries,
-} from "@maple/query-engine/registry"
+import { defineQuery, makeTimeBucketQueryCachePolicy, Queries } from "@maple/query-engine/registry"
 import { baselineWarehouseCapabilities, type WarehouseCapabilities } from "@maple/query-engine"
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import type { QueryEngineServiceApi } from "@maple/backend/services/warehouse/QueryEngineService"
@@ -128,9 +124,7 @@ describe("makeQueryRunners", () => {
 
 	it.effect("routes time-buckets cache policies through cachedDirect using their fallback policy", () =>
 		Effect.gen(function* () {
-			const fallbackPolicy = makeTimeBucketQueryCachePolicy<
-				typeof ErrorsByTypeRequest.Type
-			>({
+			const fallbackPolicy = makeTimeBucketQueryCachePolicy<ErrorsByTypeRequest>({
 				identity: (p) => ({ startTime: p.startTime }),
 				fallback: { ttlSeconds: 45, snapWindowSeconds: 15, version: 2 },
 			})
@@ -179,7 +173,7 @@ describe("makeQueryRunners", () => {
 				},
 			}
 			const neverWarehouse = makeWarehouseServiceStub({
-				compiledQuery: (() => Effect.never) as never,
+				compiledQuery: () => Effect.never,
 			})
 			const def = defineQuery({
 				...Queries.errorsByType,
@@ -199,10 +193,10 @@ describe("makeQueryRunners", () => {
 			expect(cachedDirectCalled).toBe(false)
 			expect(Exit.isFailure(exit)).toBe(true)
 			if (Exit.isFailure(exit)) {
-				const error = exit.cause.reasons.find((r) => r._tag === "Fail")
-				expect(error?._tag).toBe("Fail")
-				if (error?._tag === "Fail") {
-					expect(error.error).toBeInstanceOf(QueryEngineTimeoutError)
+				const error = Arr.findFirst(exit.cause.reasons, (r) => r._tag === "Fail")
+				expect(Option.isSome(error)).toBe(true)
+				if (Option.isSome(error) && error.value._tag === "Fail") {
+					expect(error.value.error).toBeInstanceOf(QueryEngineTimeoutError)
 				}
 			}
 		}),

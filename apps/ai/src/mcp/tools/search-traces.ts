@@ -173,7 +173,9 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 					offset: params.offset,
 					limit: params.limit,
 					hasMore,
-					...(hasMore ? { nextOffset: params.offset + spans.length } : undefined),
+					...(hasMore
+						? { nextOffset: result.pagination.nextOffset ?? params.offset + spans.length }
+						: undefined),
 				},
 				// No spanCount: these rows read one span per trace and cannot count the rest.
 				traces: Arr.map(spans, (s) => ({
