@@ -184,6 +184,9 @@ struct AppConfig {
     port: u16,
     otlp_grpc_port: Option<u16>,
     forward_endpoint: String,
+    /// Whether `INGEST_FORWARD_OTLP_ENDPOINT` was explicitly configured in the
+    /// environment. Self-telemetry OTLP exporters stay disabled whenever unset.
+    forward_endpoint_configured: bool,
     forward_timeout: Duration,
     /// Head-sampling ratio for the gateway's own traces, in (0, 1].
     self_trace_sample_ratio: f64,
@@ -203,6 +206,8 @@ struct AppConfig {
     /// Process-wide memory for request bodies being decoded, shared by every
     /// request; past it a request is shed with a retryable 503.
     decode_memory_bytes: u64,
+    /// Process-wide cap on concurrent HTTP requests (excluding `/health` and `/ready`).
+    max_concurrent_requests: usize,
     org_max_in_flight: u64,
     /// Gateway instances sharing each source's requests/second limit.
     rate_limit_fleet_size: u32,
@@ -262,6 +267,9 @@ struct AppConfig {
     invalid_key_message: &'static str,
     /// `INGEST_BLOCKED_KEYS`: keys refused at origin whatever header spelling carries them.
     blocked_ingest_keys: Arc<HashSet<String>>,
+    /// `MAPLE_INGEST_PUBLIC_ORIGIN`: expected public `scheme://host[:port]` for
+    /// GCP Pub/Sub OIDC audience verification.
+    public_origin: Option<String>,
 }
 
 /// Decode memory one request holds at every ceiling at once: its body, the
@@ -368,8 +376,10 @@ impl AppConfig {
         )?;
         let write_mode = WriteMode::from_env()?;
 
-        let forward_endpoint = std::env::var("INGEST_FORWARD_OTLP_ENDPOINT")
-            .unwrap_or_else(|_| "http://127.0.0.1:4318".to_owned())
+        let forward_endpoint_env = std::env::var("INGEST_FORWARD_OTLP_ENDPOINT").ok();
+        let forward_endpoint_configured = forward_endpoint_env.is_some();
+        let forward_endpoint = forward_endpoint_env
+            .unwrap_or_else(|| "http://127.0.0.1:4318".to_owned())
             .trim()
             .trim_end_matches('/')
             .to_owned();
@@ -561,6 +571,14 @@ impl AppConfig {
             1024 * 1024 * 1024,
         )?
         .max(largest_request);
+        let max_concurrent_requests = parse_usize(
+            "INGEST_MAX_CONCURRENT_REQUESTS",
+            std::env::var("INGEST_MAX_CONCURRENT_REQUESTS").ok(),
+            4_096,
+        )?;
+        if max_concurrent_requests == 0 {
+            return Err("INGEST_MAX_CONCURRENT_REQUESTS must be greater than 0".to_owned());
+        }
         let org_max_in_flight = parse_u64(
             "INGEST_ORG_MAX_IN_FLIGHT",
             std::env::var("INGEST_ORG_MAX_IN_FLIGHT").ok(),
@@ -656,6 +674,9 @@ impl AppConfig {
             std::env::var("AUTUMN_ENTITLEMENT_DENY_TTL_SECS").ok(),
             5,
         )?;
+        if autumn_deny_ttl_secs == 0 {
+            return Err("AUTUMN_ENTITLEMENT_DENY_TTL_SECS must be positive".to_owned());
+        }
 
         let ingest_key_cache_ttl_secs = parse_u64(
             "INGEST_KEY_CACHE_TTL_SECS",
@@ -831,11 +852,18 @@ impl AppConfig {
             std::env::var("INGEST_SHUTDOWN_DRAIN_SECS").ok(),
             90,
         )?;
+        let public_origin = parse_public_origin(
+            std::env::var("MAPLE_INGEST_PUBLIC_URL")
+                .ok()
+                .filter(|v| !v.trim().is_empty())
+                .or_else(|| std::env::var("MAPLE_INGEST_PUBLIC_ORIGIN").ok()),
+        )?;
 
         Ok(Self {
             port,
             otlp_grpc_port,
             forward_endpoint,
+            forward_endpoint_configured,
             forward_timeout: Duration::from_millis(forward_timeout_ms),
             self_trace_sample_ratio,
             write_mode,
@@ -846,6 +874,7 @@ impl AppConfig {
             max_row_expansion,
             row_piece_bytes: ROW_PIECE_BYTES,
             decode_memory_bytes,
+            max_concurrent_requests,
             org_max_in_flight,
             rate_limit_fleet_size,
             gcp_org_max_in_flight,
@@ -874,6 +903,7 @@ impl AppConfig {
             blocked_ingest_keys: Arc::new(parse_blocked_ingest_keys(
                 std::env::var("INGEST_BLOCKED_KEYS").ok().as_deref(),
             )),
+            public_origin,
         })
     }
 }
@@ -942,18 +972,88 @@ fn resolve_key_store_backend() -> Result<KeyStoreBackend, String> {
     Ok(KeyStoreBackend::Postgres { url })
 }
 
+/// Parses and canonicalizes `MAPLE_INGEST_PUBLIC_ORIGIN` (`scheme://host[:port]`).
+/// Rejects URLs with paths, query strings, fragments, userinfo, or non-HTTP(S) schemes.
+fn parse_public_origin(raw: Option<String>) -> Result<Option<String>, String> {
+    let Some(raw) = raw else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    let parsed = url::Url::parse(trimmed)
+        .map_err(|error| format!("MAPLE_INGEST_PUBLIC_ORIGIN is not a valid URL: {error}"))?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err("MAPLE_INGEST_PUBLIC_ORIGIN must use http or https".to_owned());
+    }
+    if parsed.host_str().is_none() {
+        return Err("MAPLE_INGEST_PUBLIC_ORIGIN must include a host".to_owned());
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("MAPLE_INGEST_PUBLIC_ORIGIN must not include credentials".to_owned());
+    }
+    if (!parsed.path().is_empty() && parsed.path() != "/")
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
+        return Err(
+            "MAPLE_INGEST_PUBLIC_ORIGIN must be an origin only (scheme://host[:port])".to_owned(),
+        );
+    }
+    Ok(Some(parsed.origin().ascii_serialization()))
+}
+
+/// Caps concurrent cache-miss ingest-key DB lookups below the 8-connection
+/// `read_pool` so at least 2 connections remain free for routing, rules, and
+/// policy queries during an unknown-key flood.
+const MAX_CONCURRENT_KEY_LOOKUPS: usize = 6;
+const KEY_LOOKUP_SEMAPHORE_TIMEOUT: Duration = Duration::from_secs(2);
+
+fn key_lookup_semaphore() -> Arc<tokio::sync::Semaphore> {
+    Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_KEY_LOOKUPS))
+}
+
+/// Distinguishes an authoritative miss ("not found / disabled") from a store
+/// error inside Moka `try_get_with` singleflight lookups.
+#[derive(Clone, Debug)]
+enum KeyLookupError {
+    NotFound,
+    Store(String),
+}
+
+/// Releases an in-flight deduplication claim when the spawned background write
+/// finishes or is cancelled.
+struct InFlightClaim {
+    map: Arc<DashMap<String, ()>>,
+    key: String,
+}
+
+impl Drop for InFlightClaim {
+    fn drop(&mut self) {
+        drop(self.map.remove(&self.key));
+    }
+}
+
 struct IngestKeyResolver {
     store: Arc<dyn KeyStore>,
     lookup_hmac_key: String,
+    /// Keyed on `key_hash` so raw plaintext ingest keys are never retained in heap cache keys.
     cache: Cache<String, IngestKeyIdentity>,
-    // Authoritative "no such key" results, so an unknown-key flood is absorbed
-    // here instead of amplifying into a Postgres lookup per request.
+    // Authoritative "no such key" results keyed on `key_hash`, so an unknown-key flood
+    // is absorbed here instead of amplifying into a Postgres lookup per request.
     negative_cache: Cache<String, ()>,
     routing: Arc<OrgRoutingResolver>,
     /// Source ids whose `last_used_at` was written recently, each held for its write interval.
     recent_key_uses: Cache<String, Duration>,
     /// Token source ids whose `last_rejected_at` was written within the last minute.
     recent_key_rejections: Cache<String, ()>,
+    /// Synchronous deduplication guards for background `record_source_used` spawns.
+    in_flight_key_uses: Arc<DashMap<String, ()>>,
+    /// Synchronous deduplication guards for background `record_source_rejected` spawns.
+    in_flight_key_rejections: Arc<DashMap<String, ()>>,
+    /// Bounds concurrent cache-miss DB lookups for ingest keys.
+    lookup_semaphore: Arc<tokio::sync::Semaphore>,
     /// (org id, claim as received) to whether it names one of the org's pull sources,
     /// for `maple_source_id` values sent with the default keys.
     source_claims: Cache<(String, String), SourceClaim>,
@@ -1042,15 +1142,43 @@ fn recent_key_rejections_cache() -> Cache<String, ()> {
 
 /// How often one Cloudflare connector's health columns are rewritten per outcome.
 const CLOUDFLARE_CONNECTOR_HEALTH_WRITE_INTERVAL: Duration = Duration::from_mins(1);
+/// Negative cache TTL when no Cloudflare connector row matches `(id, secret_hash)`.
+const CLOUDFLARE_MISSING_NEGATIVE_TTL: Duration = Duration::from_secs(30);
+/// Short negative cache TTL when a Cloudflare connector exists but is disabled,
+/// bounding DB traffic from a still-pushing Logpush job while allowing quick re-enable.
+const CLOUDFLARE_DISABLED_NEGATIVE_TTL: Duration = Duration::from_secs(10);
+
+struct CloudflareNegativeExpiry;
+
+impl moka::Expiry<(String, String), Duration> for CloudflareNegativeExpiry {
+    fn expire_after_create(
+        &self,
+        _key: &(String, String),
+        interval: &Duration,
+        _created_at: Instant,
+    ) -> Option<Duration> {
+        Some(*interval)
+    }
+
+    fn expire_after_update(
+        &self,
+        _key: &(String, String),
+        interval: &Duration,
+        _updated_at: Instant,
+        _duration_until_expiry: Option<Duration>,
+    ) -> Option<Duration> {
+        Some(*interval)
+    }
+}
 
 struct CloudflareConnectorResolver {
     store: Arc<dyn KeyStore>,
     lookup_hmac_key: String,
     /// Keyed on (connector id, secret hash).
     cache: Cache<(String, String), CloudflareConnectorIdentity>,
-    // A deleted or misconfigured connector keeps pushing and retrying each 401;
-    // this keeps that off Postgres.
-    negative_cache: Cache<(String, String), ()>,
+    // A deleted, misconfigured, or disabled connector keeps pushing and retrying each 401;
+    // this keeps that off Postgres (30s for missing rows, 10s for disabled connectors).
+    negative_cache: Cache<(String, String), Duration>,
     routing: Arc<OrgRoutingResolver>,
     /// (connector id, succeeded) pairs already written within
     /// `CLOUDFLARE_CONNECTOR_HEALTH_WRITE_INTERVAL`.
@@ -1088,6 +1216,10 @@ struct GcpConnectorResolver {
     recent_setup_reports: Cache<String, Arc<AtomicU32>>,
     /// Verifies the ID tokens Pub/Sub signs pushes with.
     push_auth: GooglePushAuth,
+    /// Optional canonical `scheme://host[:port]` expected in Pub/Sub OIDC `aud` claims.
+    public_origin: Option<String>,
+    /// Require `https://` in Pub/Sub OIDC `aud` claims (enabled in non-development envs).
+    require_https_audience: bool,
 }
 
 const AWS_CONNECTIONS_TABLE: &str = "aws_connections";
@@ -1110,10 +1242,21 @@ struct AwsConnectionResolver {
     recent_health_writes: Cache<(String, bool), ()>,
 }
 
+/// Bounded retention for stale org routing fallback during DB outages.
+const ORG_ROUTING_LAST_KNOWN_TTI: Duration = Duration::from_secs(24 * 60 * 60);
+const ORG_ROUTING_LAST_KNOWN_MAX_CAPACITY: u64 = 10_000;
+
+fn org_routing_last_known_cache() -> Cache<String, OrgRouting> {
+    Cache::builder()
+        .time_to_idle(ORG_ROUTING_LAST_KNOWN_TTI)
+        .max_capacity(ORG_ROUTING_LAST_KNOWN_MAX_CAPACITY)
+        .build()
+}
+
 struct OrgRoutingResolver {
     store: Arc<dyn KeyStore>,
     cache: Cache<String, OrgRouting>,
-    last_known: DashMap<String, OrgRouting>,
+    last_known: Cache<String, OrgRouting>,
 }
 
 struct SamplingPolicyResolver {
@@ -1918,6 +2061,9 @@ enum LogpushOutcome {
     Validation,
     /// The connector's source is paused: acked, nothing stored or billed.
     SourcePaused,
+    /// The downstream collector refused the batch with a 4xx in forward-only mode:
+    /// relayed without marking the connector healthy or billing.
+    Rejected,
 }
 
 /// What an acked GCP push did.
@@ -2193,6 +2339,7 @@ struct OrgInFlightLimiter {
 
 struct OrgInFlightPermit {
     org_id: String,
+    counts: Arc<DashMap<String, Arc<AtomicU64>>>,
     counter: Arc<AtomicU64>,
     records_gauge: bool,
 }
@@ -2238,6 +2385,7 @@ impl OrgInFlightLimiter {
                 }
                 return Some(OrgInFlightPermit {
                     org_id: org_id.to_owned(),
+                    counts: Arc::clone(&self.counts),
                     counter,
                     records_gauge: self.records_gauge,
                 });
@@ -2249,8 +2397,16 @@ impl OrgInFlightLimiter {
 impl Drop for OrgInFlightPermit {
     fn drop(&mut self) {
         let current = self.counter.fetch_sub(1, Ordering::AcqRel);
+        let next = current.saturating_sub(1);
         if self.records_gauge {
-            metrics::org_requests_in_flight(&self.org_id, current.saturating_sub(1));
+            metrics::org_requests_in_flight(&self.org_id, next);
+        }
+        if next == 0 {
+            self.counts.remove_if(&self.org_id, |_, entry| {
+                Arc::ptr_eq(entry, &self.counter)
+                    && entry.load(Ordering::Acquire) == 0
+                    && Arc::strong_count(entry) == 2
+            });
         }
     }
 }
@@ -2502,6 +2658,16 @@ static INGEST_REQUEST_TIMEOUT: FailureKind = FailureKind {
     retry_after_seconds: Some(5),
 };
 
+static INGEST_SERVER_OVERLOADED: FailureKind = FailureKind {
+    tag: "@maple/ingest/ServerOverloaded",
+    code: "ingest_server_overloaded",
+    title: "Ingest gateway overloaded",
+    recovery: "retry",
+    retryable: true,
+    error_kind: "overloaded",
+    retry_after_seconds: Some(1),
+};
+
 /// The per-org byte budget is full: the caller's batch was refused, nothing was
 /// written, and the same batch will be accepted once the lane drains.
 static INGEST_THROTTLED: FailureKind = FailureKind {
@@ -2709,6 +2875,90 @@ impl IntoResponse for ApiError {
 /// `OrgBytesReservation` returns the bytes it had reserved. The `spawn_blocking`
 /// already in flight is not cancellable and still completes its write; that
 /// frame is simply never sent to its lane, and the lane's cursor passes over it.
+async fn concurrency_limit_middleware(
+    State(semaphore): State<Arc<tokio::sync::Semaphore>>,
+    request: Request,
+    next: Next,
+) -> Response {
+    if matches!(request.uri().path(), "/health" | "/ready") {
+        return next.run(request).await;
+    }
+    let Ok(_permit) = semaphore.try_acquire_owned() else {
+        warn!(
+            path = request.uri().path(),
+            "Process-wide HTTP concurrency limit reached; shedding request"
+        );
+        return ApiError::tagged(
+            StatusCode::SERVICE_UNAVAILABLE,
+            &INGEST_SERVER_OVERLOADED,
+            "Ingest gateway is at capacity; retry shortly",
+        )
+        .into_response();
+    };
+    next.run(request).await
+}
+
+/// Streams an HTTP request body up to `max_bytes`, reserving received bytes
+/// against `decode_memory` as chunks arrive so unauthenticated or bursty uploads
+/// cannot buffer unbounded heap RAM before admission.
+async fn read_body_limited(
+    body: axum::body::Body,
+    max_bytes: usize,
+    decode_memory: &DecodeMemory,
+) -> Result<(Bytes, DecodeReservation), ApiError> {
+    use http_body_util::BodyExt as _;
+
+    let limited = http_body_util::Limited::new(body, max_bytes);
+    let mut stream = std::pin::pin!(limited.into_data_stream());
+    let mut reservation = decode_memory.reservation();
+    let mut chunks: Vec<Bytes> = Vec::new();
+    let mut total_len: usize = 0;
+
+    while let Some(chunk) = futures_util::StreamExt::next(&mut stream).await {
+        let chunk = chunk.map_err(|error| {
+            if error.is::<http_body_util::LengthLimitError>() {
+                ApiError::payload_too_large("Request body too large")
+            } else {
+                ApiError::bad_request("Failed to read request body").with_detail(error.to_string())
+            }
+        })?;
+        if chunk.is_empty() {
+            continue;
+        }
+        let next_len = total_len
+            .checked_add(chunk.len())
+            .ok_or_else(|| ApiError::payload_too_large("Request body too large"))?;
+        if next_len > max_bytes {
+            return Err(ApiError::payload_too_large("Request body too large"));
+        }
+        if !reservation.try_reserve_to(next_len as u64) {
+            return Err(decode_busy());
+        }
+        total_len = next_len;
+        chunks.push(chunk);
+    }
+
+    let bytes = match chunks.len() {
+        0 => Bytes::new(),
+        1 => chunks.into_iter().next().unwrap_or_default(),
+        _ => {
+            // Reserve the contiguous destination buffer while original chunks are
+            // still live, then release the temporary overlap once chunks drop.
+            let mut copy_reservation = decode_memory.reservation();
+            if !copy_reservation.try_add(total_len as u64) {
+                return Err(decode_busy());
+            }
+            let mut buf = Vec::with_capacity(total_len);
+            for chunk in chunks {
+                buf.extend_from_slice(&chunk);
+            }
+            drop(copy_reservation);
+            Bytes::from(buf)
+        }
+    };
+    Ok((bytes, reservation))
+}
+
 async fn request_timeout_middleware(
     State(timeout): State<Duration>,
     request: Request,
@@ -2921,12 +3171,9 @@ const LOG_FILTER_DIRECTIVES: &str = "maple_ingest=warn,tower_http=warn";
     reason = "linear construction of one OTel pipeline; every step feeds the next"
 )]
 fn init_tracing(
-    forward_endpoint: &str,
-    bind_port: u16,
+    config: &AppConfig,
     service_instance_id: &str,
-    internal_org_id: &str,
     host_attributes: &[opentelemetry::KeyValue],
-    trace_sample_ratio: f64,
 ) -> Option<TelemetryProviders> {
     // Two filters on purpose. The registry-wide filter is pinned at `info`
     // because every gateway span (`ingest`, `ingest.authenticate`, the Postgres
@@ -2946,14 +3193,19 @@ fn init_tracing(
         .with_filter(log_filter());
 
     let deployment_env = resolve_deployment_env();
-    let forward_explicit = std::env::var("INGEST_FORWARD_OTLP_ENDPOINT").is_ok();
-    let skip_dev = deployment_env == "development" && !forward_explicit;
-    let loopback = endpoint_loopback_to_self(forward_endpoint, bind_port);
+    let forward_endpoint = &config.forward_endpoint;
+    let loopback =
+        endpoint_loopback_to_self(forward_endpoint, config.port, config.otlp_grpc_port);
 
-    if skip_dev || loopback {
-        if loopback {
+    if !should_export_self_telemetry(
+        config.forward_endpoint_configured,
+        forward_endpoint,
+        config.port,
+        config.otlp_grpc_port,
+    ) {
+        if config.forward_endpoint_configured && loopback {
             eprintln!(
-                "INGEST_FORWARD_OTLP_ENDPOINT={forward_endpoint} resolves to this server's bind port {bind_port}; skipping OTel exporter to avoid recursion"
+                "INGEST_FORWARD_OTLP_ENDPOINT={forward_endpoint} resolves to this server's bind port; skipping OTel exporter to avoid recursion"
             );
         }
         tracing_subscriber::registry()
@@ -2969,7 +3221,7 @@ fn init_tracing(
         service_version: env!("CARGO_PKG_VERSION"),
         service_instance_id: service_instance_id.to_owned(),
         deployment_env,
-        internal_org_id: internal_org_id.to_owned(),
+        internal_org_id: config.internal_org_id.clone(),
         host_attributes: host_attributes.to_vec(),
     });
 
@@ -3030,7 +3282,7 @@ fn init_tracing(
 
     let provider = SdkTracerProvider::builder()
         .with_resource(resource.clone())
-        .with_sampler(SelfTraceSampler::new(trace_sample_ratio))
+        .with_sampler(SelfTraceSampler::new(config.self_trace_sample_ratio))
         .with_span_processor(processor)
         .build();
     // The runtime argument is not optional here: the runtime-less
@@ -3115,19 +3367,20 @@ impl ShouldSample for SelfTraceSampler {
 /// Wire up OTLP metric export, mirroring `init_tracing`. The gateway's own
 /// operational metrics are pushed to `{forward_endpoint}/v1/metrics` on a
 /// periodic interval — the same downstream collector → Tinybird pipeline that
-/// carries its traces. Returns `None` (metrics become no-ops) when export is
-/// skipped in local dev or would loop back onto this server.
+/// carries its traces. Returns `None` (metrics become no-ops) when
+/// `INGEST_FORWARD_OTLP_ENDPOINT` is unset or would loop back onto this server.
 fn init_metrics(
-    forward_endpoint: &str,
-    bind_port: u16,
+    config: &AppConfig,
     service_instance_id: &str,
-    internal_org_id: &str,
     host_attributes: &[opentelemetry::KeyValue],
 ) -> Option<SdkMeterProvider> {
-    let deployment_env = resolve_deployment_env();
-    let forward_explicit = std::env::var("INGEST_FORWARD_OTLP_ENDPOINT").is_ok();
-    let skip_dev = deployment_env == "development" && !forward_explicit;
-    if skip_dev || endpoint_loopback_to_self(forward_endpoint, bind_port) {
+    let forward_endpoint = &config.forward_endpoint;
+    if !should_export_self_telemetry(
+        config.forward_endpoint_configured,
+        forward_endpoint,
+        config.port,
+        config.otlp_grpc_port,
+    ) {
         return None;
     }
 
@@ -3136,8 +3389,8 @@ fn init_metrics(
         service_namespace: "core",
         service_version: env!("CARGO_PKG_VERSION"),
         service_instance_id: service_instance_id.to_owned(),
-        deployment_env,
-        internal_org_id: internal_org_id.to_owned(),
+        deployment_env: resolve_deployment_env(),
+        internal_org_id: config.internal_org_id.clone(),
         host_attributes: host_attributes.to_vec(),
     });
 
@@ -3162,9 +3415,69 @@ fn init_metrics(
     let provider = SdkMeterProvider::builder()
         .with_resource(resource)
         .with_reader(reader)
+        .with_view(metrics::operational_cardinality_view)
         .build();
 
     opentelemetry::global::set_meter_provider(provider.clone());
+
+    Some(provider)
+}
+
+/// Wire up the delta meter provider for per-org operational counters
+/// (`ingest_org_throttled_total`, `ingest_org_data_loss_total`, etc.).
+/// Delta temporality resets series each export interval and the cardinality
+/// view caps per-interval series so cumulative state cannot grow with tenant churn.
+fn init_org_metrics(
+    config: &AppConfig,
+    service_instance_id: &str,
+    host_attributes: &[opentelemetry::KeyValue],
+) -> Option<SdkMeterProvider> {
+    let forward_endpoint = &config.forward_endpoint;
+    if !should_export_self_telemetry(
+        config.forward_endpoint_configured,
+        forward_endpoint,
+        config.port,
+        config.otlp_grpc_port,
+    ) {
+        return None;
+    }
+
+    let resource = build_resource(ResourceConfig {
+        service_name: "ingest",
+        service_namespace: "core",
+        service_version: env!("CARGO_PKG_VERSION"),
+        service_instance_id: service_instance_id.to_owned(),
+        deployment_env: resolve_deployment_env(),
+        internal_org_id: config.internal_org_id.clone(),
+        host_attributes: host_attributes.to_vec(),
+    });
+
+    let exporter = match MetricExporter::builder()
+        .with_http()
+        .with_endpoint(format!("{forward_endpoint}/v1/metrics"))
+        .with_protocol(Protocol::HttpBinary)
+        .with_compression(OtlpCompression::Gzip)
+        .with_temporality(Temporality::Delta)
+        .build()
+    {
+        Ok(exporter) => exporter,
+        Err(error) => {
+            eprintln!("Failed to build OTLP org metric exporter: {error}; org metrics disabled");
+            return None;
+        }
+    };
+
+    let reader = PeriodicReader::builder(exporter, OtelTokio)
+        .with_interval(Duration::from_secs(30))
+        .build();
+
+    let provider = SdkMeterProvider::builder()
+        .with_resource(resource)
+        .with_reader(reader)
+        .with_view(metrics::org_operational_cardinality_view)
+        .build();
+
+    metrics::set_org_meter_provider(provider.clone());
 
     Some(provider)
 }
@@ -3183,16 +3496,17 @@ fn init_metrics(
 /// Shares `service_instance_id` with `init_metrics` so both providers describe
 /// one process. Skipped under exactly the same conditions as `init_metrics`.
 fn init_usage_metrics(
-    forward_endpoint: &str,
-    bind_port: u16,
+    config: &AppConfig,
     service_instance_id: &str,
-    internal_org_id: &str,
     host_attributes: &[opentelemetry::KeyValue],
 ) -> Option<UsageMetrics> {
-    let deployment_env = resolve_deployment_env();
-    let forward_explicit = std::env::var("INGEST_FORWARD_OTLP_ENDPOINT").is_ok();
-    let skip_dev = deployment_env == "development" && !forward_explicit;
-    if skip_dev || endpoint_loopback_to_self(forward_endpoint, bind_port) {
+    let forward_endpoint = &config.forward_endpoint;
+    if !should_export_self_telemetry(
+        config.forward_endpoint_configured,
+        forward_endpoint,
+        config.port,
+        config.otlp_grpc_port,
+    ) {
         return None;
     }
 
@@ -3201,8 +3515,8 @@ fn init_usage_metrics(
         service_namespace: "core",
         service_version: env!("CARGO_PKG_VERSION"),
         service_instance_id: service_instance_id.to_owned(),
-        deployment_env,
-        internal_org_id: internal_org_id.to_owned(),
+        deployment_env: resolve_deployment_env(),
+        internal_org_id: config.internal_org_id.clone(),
         host_attributes: host_attributes.to_vec(),
     });
 
@@ -3236,14 +3550,127 @@ fn init_usage_metrics(
     Some(UsageMetrics::new(provider))
 }
 
-fn endpoint_loopback_to_self(forward_endpoint: &str, bind_port: u16) -> bool {
+fn should_export_self_telemetry(
+    forward_endpoint_configured: bool,
+    forward_endpoint: &str,
+    bind_port: u16,
+    otlp_grpc_port: Option<u16>,
+) -> bool {
+    forward_endpoint_configured
+        && !endpoint_loopback_to_self(forward_endpoint, bind_port, otlp_grpc_port)
+}
+
+fn endpoint_loopback_to_self(
+    forward_endpoint: &str,
+    bind_port: u16,
+    otlp_grpc_port: Option<u16>,
+) -> bool {
     let Ok(parsed) = url::Url::parse(forward_endpoint) else {
         return false;
     };
-    let host = parsed.host_str().unwrap_or("");
     let port = parsed.port_or_known_default().unwrap_or(0);
-    let host_is_loopback = matches!(host, "127.0.0.1" | "localhost" | "::1" | "0.0.0.0");
-    host_is_loopback && port == bind_port
+    let port_matches = port == bind_port || otlp_grpc_port.is_some_and(|grpc| port == grpc);
+    if !port_matches {
+        return false;
+    }
+    match parsed.host() {
+        Some(url::Host::Domain(domain)) => {
+            domain.eq_ignore_ascii_case("localhost") || domain.eq_ignore_ascii_case("localhost.")
+        }
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback() || ip.is_unspecified(),
+        Some(url::Host::Ipv6(ip)) => {
+            ip.is_loopback()
+                || ip.is_unspecified()
+                || ip
+                    .to_ipv4_mapped()
+                    .is_some_and(|v4| v4.is_loopback() || v4.is_unspecified())
+        }
+        None => false,
+    }
+}
+
+/// Resolves once the shared shutdown signal flips to `true` or its sender drops.
+async fn wait_for_shutdown(rx: &mut tokio::sync::watch::Receiver<bool>) {
+    if *rx.borrow() {
+        return;
+    }
+    while rx.changed().await.is_ok() {
+        if *rx.borrow() {
+            return;
+        }
+    }
+}
+
+/// Explicit shutdown budget split inside `INGEST_SHUTDOWN_DRAIN_SECS` (90s default):
+/// - HTTP + gRPC graceful drain leave `WAL_DRAIN_RESERVE + POST_WAL_FLUSH_RESERVE` (53s)
+/// - WAL drain leaves `POST_WAL_FLUSH_RESERVE` (33s)
+/// - WAL object-store ship takes at most `WAL_SHIP_SHUTDOWN_TIMEOUT` (8s), leaving
+///   `POST_SHIP_FLUSH_RESERVE` (25s)
+/// - Autumn shutdown takes at most `AUTUMN_SHUTDOWN_DEADLINE` (10s), leaving
+///   `FINAL_FLUSH_RESERVE` (15s)
+/// - Background-task wait (`BACKGROUND_TASK_SHUTDOWN_TIMEOUT`, 5s), concurrent final
+///   rule-stats + storage-ledger flushes (`FINAL_DB_FLUSH_TIMEOUT`, 5s), and OTel teardown
+///   (`OTEL_SHUTDOWN_TIMEOUT`, 5s) each reserve the exact budget of the stages after them.
+const WAL_DRAIN_RESERVE: Duration = Duration::from_secs(20);
+const WAL_SHIP_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(8);
+const OTEL_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
+const FINAL_DB_FLUSH_TIMEOUT: Duration = Duration::from_secs(5);
+const BACKGROUND_TASK_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
+const FINAL_FLUSH_RESERVE: Duration = Duration::from_secs(
+    BACKGROUND_TASK_SHUTDOWN_TIMEOUT.as_secs()
+        + FINAL_DB_FLUSH_TIMEOUT.as_secs()
+        + OTEL_SHUTDOWN_TIMEOUT.as_secs(),
+);
+const POST_SHIP_FLUSH_RESERVE: Duration =
+    Duration::from_secs(AUTUMN_SHUTDOWN_DEADLINE.as_secs() + FINAL_FLUSH_RESERVE.as_secs());
+const POST_WAL_FLUSH_RESERVE: Duration =
+    Duration::from_secs(WAL_SHIP_SHUTDOWN_TIMEOUT.as_secs() + POST_SHIP_FLUSH_RESERVE.as_secs());
+
+fn remaining_shutdown_budget(started: Instant, total: Duration) -> Duration {
+    total.saturating_sub(started.elapsed())
+}
+
+/// Runs a synchronous shutdown hook on a detached OS thread rather than Tokio's
+/// `spawn_blocking` pool so a hung OTel exporter cannot block Tokio runtime
+/// teardown past the process shutdown deadline.
+async fn shutdown_blocking_with_timeout<F>(label: &'static str, budget: Duration, op: F)
+where
+    F: FnOnce() + Send + 'static,
+{
+    let (done_tx, done_rx) = tokio::sync::oneshot::channel();
+    if let Err(error) = std::thread::Builder::new()
+        .name(format!("shutdown-{label}"))
+        .spawn(move || {
+            op();
+            drop(done_tx.send(()));
+        })
+    {
+        warn!(component = label, %error, "Failed to spawn shutdown thread");
+        return;
+    }
+    if tokio::time::timeout(budget, done_rx).await.is_err() {
+        warn!(
+            component = label,
+            timeout_ms = u64::try_from(budget.as_millis()).unwrap_or(u64::MAX),
+            "Timed out waiting for blocking shutdown step"
+        );
+    }
+}
+
+async fn await_shutdown_task(
+    label: &'static str,
+    handle: tokio::task::JoinHandle<()>,
+    budget: Duration,
+) {
+    let abort_handle = handle.abort_handle();
+    if tokio::time::timeout(budget, handle).await.is_err() {
+        abort_handle.abort();
+        warn!(
+            component = label,
+            timeout_ms = u64::try_from(budget.as_millis()).unwrap_or(u64::MAX),
+            "Timed out waiting for background task to stop; aborted"
+        );
+    }
 }
 
 #[tokio::main]
@@ -3270,29 +3697,26 @@ async fn main() {
     // signals attribute to the same `service.instance.id`.
     let service_instance_id = uuid::Uuid::new_v4().to_string();
     let host_attributes = host_identity::detect(&config.tinybird.queue_dir).await;
-    let telemetry_providers = init_tracing(
-        &config.forward_endpoint,
-        config.port,
-        &service_instance_id,
-        &config.internal_org_id,
-        &host_attributes,
-        config.self_trace_sample_ratio,
-    );
-    let meter_provider = init_metrics(
-        &config.forward_endpoint,
-        config.port,
-        &service_instance_id,
-        &config.internal_org_id,
-        &host_attributes,
-    );
-    let usage_metrics = init_usage_metrics(
-        &config.forward_endpoint,
-        config.port,
-        &service_instance_id,
-        &config.internal_org_id,
-        &host_attributes,
-    )
-    .map(Arc::new);
+    let telemetry_providers = init_tracing(&config, &service_instance_id, &host_attributes);
+    let meter_provider = init_metrics(&config, &service_instance_id, &host_attributes);
+    let org_meter_provider = init_org_metrics(&config, &service_instance_id, &host_attributes);
+    let usage_metrics =
+        init_usage_metrics(&config, &service_instance_id, &host_attributes).map(Arc::new);
+
+    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+    let shutdown_started: Arc<std::sync::Mutex<Option<Instant>>> =
+        Arc::new(std::sync::Mutex::new(None));
+    {
+        let shutdown_tx = shutdown_tx.clone();
+        let shutdown_started = Arc::clone(&shutdown_started);
+        tokio::spawn(async move {
+            shutdown_signal().await;
+            if let Ok(mut guard) = shutdown_started.lock() {
+                guard.get_or_insert_with(Instant::now);
+            }
+            drop(shutdown_tx.send(true));
+        });
+    }
 
     let http_client = match Client::builder()
         .timeout(config.forward_timeout)
@@ -3319,14 +3743,19 @@ async fn main() {
     // process exit, so a bad deploy never goes ready while a transient database
     // fault can no longer kill a healthy running fleet.
     let key_store_ready = Arc::new(AtomicBool::new(false));
-    let store: Arc<dyn KeyStore> =
-        match build_key_store(&config, Arc::clone(&key_store_ready)).await {
-            Ok(store) => store,
-            Err(error) => {
-                eprintln!("Key store init error: {error}");
-                std::process::exit(1);
-            }
-        };
+    let (store, key_store_reprobe) = match build_key_store(
+        &config,
+        Arc::clone(&key_store_ready),
+        shutdown_rx.clone(),
+    )
+    .await
+    {
+        Ok(built) => built,
+        Err(error) => {
+            eprintln!("Key store init error: {error}");
+            std::process::exit(1);
+        }
+    };
 
     // The Postgres key store resolves BYO-ClickHouse export targets from
     // org_clickhouse_settings (the Static backend has no DB to resolve from).
@@ -3437,7 +3866,7 @@ async fn main() {
 
     let ingest_key_cache = Cache::builder()
         .time_to_live(Duration::from_secs(config.ingest_key_cache_ttl_secs))
-        .max_capacity(1_000)
+        .max_capacity(10_000)
         .build();
     // Short TTL so a freshly created key starts working within seconds even
     // after the SDK raced ahead of provisioning.
@@ -3462,37 +3891,45 @@ async fn main() {
     let org_routing_resolver = Arc::new(OrgRoutingResolver {
         store: Arc::clone(&store),
         cache: org_routing_cache,
-        last_known: DashMap::new(),
+        last_known: org_routing_last_known_cache(),
     });
 
     // Rule stats go to Postgres every minute; the static store's write is a no-op.
     let ingest_rule_stats = Arc::new(IngestRuleStatsSink::default());
     let ingest_rules_enabled = config.ingest_rules_enabled;
-    if ingest_rules_enabled {
-        tokio::spawn(rules_gateway::run_stats_flusher(
-            Arc::clone(&ingest_rule_stats),
-            Arc::clone(&store),
-            INGEST_RULE_STATS_FLUSH_INTERVAL,
-        ));
-    }
+    let rules_flusher = ingest_rules_enabled.then(|| {
+        let mut stop = shutdown_rx.clone();
+        let stats = Arc::clone(&ingest_rule_stats);
+        let stats_store = Arc::clone(&store);
+        tokio::spawn(async move {
+            tokio::select! {
+                () = wait_for_shutdown(&mut stop) => {}
+                () = rules_gateway::run_stats_flusher(
+                    stats,
+                    stats_store,
+                    INGEST_RULE_STATS_FLUSH_INTERVAL,
+                ) => {}
+            }
+        })
+    });
     let stats_store = Arc::clone(&store);
 
     // Storage is billed from the ledger, so it is written only where ingest is billed.
     let storage_ledger = Arc::new(StorageLedgerSink::default());
     let storage_ledger_enabled = autumn_tracker.is_some();
-    let (stop_ledger_flusher, ledger_flusher_stopped) = tokio::sync::watch::channel(false);
     let ledger_flusher = storage_ledger_enabled.then(|| {
         tokio::spawn(storage_ledger::run_ledger_flusher(
             Arc::clone(&storage_ledger),
             Arc::clone(&store),
             STORAGE_LEDGER_FLUSH_INTERVAL,
-            ledger_flusher_stopped,
+            shutdown_rx.clone(),
         ))
     });
 
     // Same pooled client as every other outbound call; `http_client` itself is
     // moved into the state below.
     let http_client_for_blobs = http_client.clone();
+    let require_https_audience = resolve_deployment_env() != "development";
 
     let state = Arc::new(AppState {
         key_store_ready: Arc::clone(&key_store_ready),
@@ -3504,6 +3941,9 @@ async fn main() {
             routing: Arc::clone(&org_routing_resolver),
             recent_key_uses: recent_key_uses_cache(),
             recent_key_rejections: recent_key_rejections_cache(),
+            in_flight_key_uses: Arc::new(DashMap::new()),
+            in_flight_key_rejections: Arc::new(DashMap::new()),
+            lookup_semaphore: key_lookup_semaphore(),
             source_claims: source_claims_cache(Duration::from_secs(
                 config.ingest_key_cache_ttl_secs,
             )),
@@ -3551,7 +3991,8 @@ async fn main() {
             Arc::clone(&org_routing_resolver),
             Duration::from_secs(config.ingest_key_cache_ttl_secs),
             GooglePushAuth::new(http_client.clone()),
-        ),
+        )
+        .with_audience_policy(config.public_origin.clone(), require_https_audience),
         aws_resolver: AwsConnectionResolver::new(
             Arc::clone(&store),
             config.lookup_hmac_key.clone(),
@@ -3578,29 +4019,10 @@ async fn main() {
         }),
         cookieless: CookielessVisitors::new(Arc::clone(&store)),
     });
-    state.cookieless.spawn_pruner();
-
-    let cors = cors_layer();
+    let cookieless_pruner = state.cookieless.spawn_pruner(shutdown_rx.clone());
 
     let grpc_state = Arc::clone(&state);
-    let request_timeout = config.request_timeout;
-    let app = ingest_routes()
-        .layer(cors)
-        .layer(DefaultBodyLimit::max(config.max_request_body_bytes))
-        .with_state(state);
-
-    // Outermost, and applied after `with_state` so it carries its own state: the
-    // deadline has to cover the whole stack, body collection included, or a
-    // request stalled before it reaches a handler is still unbounded.
-    let app = if request_timeout.is_zero() {
-        warn!("INGEST_REQUEST_TIMEOUT_SECS=0: serving without a request deadline");
-        app
-    } else {
-        app.layer(axum::middleware::from_fn_with_state(
-            request_timeout,
-            request_timeout_middleware,
-        ))
-    };
+    let app = build_http_app(state);
 
     let listener = match tokio::net::TcpListener::bind(("0.0.0.0", config.port)).await {
         Ok(listener) => listener,
@@ -3608,6 +4030,16 @@ async fn main() {
             eprintln!("Failed to bind ingest server: {error}");
             std::process::exit(1);
         }
+    };
+    let grpc_listener = match config.otlp_grpc_port {
+        Some(grpc_port) => match tokio::net::TcpListener::bind(("0.0.0.0", grpc_port)).await {
+            Ok(listener) => Some(listener),
+            Err(error) => {
+                eprintln!("Failed to bind OTLP/gRPC server on port {grpc_port}: {error}");
+                std::process::exit(1);
+            }
+        },
+        None => None,
     };
 
     // First 8 chars of HMAC(lookup_hmac_key, fixed sentinel). One-way, so safe
@@ -3635,6 +4067,7 @@ async fn main() {
         let _enter = span.enter();
         info!(
             port = config.port,
+            otlp_grpc_port = config.otlp_grpc_port,
             forward_endpoint = %config.forward_endpoint,
             require_tls = config.require_tls,
             max_body_bytes = config.max_request_body_bytes,
@@ -3643,35 +4076,113 @@ async fn main() {
         );
     }
 
-    let grpc_server = config
-        .otlp_grpc_port
-        .map(|grpc_port| tokio::spawn(run_grpc_server(grpc_state, grpc_port)));
+    let mut http_shutdown_rx = shutdown_rx.clone();
+    let grpc_server = grpc_listener.map(|grpc_listener| {
+        let mut grpc_shutdown_rx = shutdown_rx.clone();
+        let grpc_shutdown_tx = shutdown_tx.clone();
+        tokio::spawn(async move {
+            let result = run_grpc_server(grpc_state, grpc_listener, async move {
+                wait_for_shutdown(&mut grpc_shutdown_rx).await;
+            })
+            .await;
+            if result.is_err() {
+                // Propagate gRPC serve failure so HTTP stops and the process exits non-zero.
+                drop(grpc_shutdown_tx.send(true));
+            }
+            result
+        })
+    });
 
-    let serve_result = axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await;
-    // Its exports must land in the WAL before the drain below reads it. It stops only
-    // on the shutdown signal, which a failed `axum::serve` never saw, so abort it then.
+    let mut http_shutdown_rx = shutdown_rx.clone();
+    let http_server = tokio::spawn(async move {
+        axum::serve(listener, app)
+            .with_graceful_shutdown(async move {
+                wait_for_shutdown(&mut http_shutdown_rx).await;
+            })
+            .await
+    });
+    let http_abort = http_server.abort_handle();
+    tokio::pin!(http_server);
+
+    let mut main_shutdown_rx = shutdown_rx.clone();
+    let serve_result = tokio::select! {
+        res = &mut http_server => match res {
+            Ok(inner) => inner,
+            Err(join_err) => Err(std::io::Error::other(format!(
+                "HTTP server task panicked: {join_err}"
+            ))),
+        },
+        () = wait_for_shutdown(&mut main_shutdown_rx) => {
+            let origin = shutdown_started
+                .lock()
+                .ok()
+                .map_or_else(Instant::now, |mut guard| {
+                    *guard.get_or_insert_with(Instant::now)
+                });
+            let http_budget = remaining_shutdown_budget(origin, drain_deadline)
+                .saturating_sub(WAL_DRAIN_RESERVE + POST_WAL_FLUSH_RESERVE);
+            match tokio::time::timeout(http_budget, &mut http_server).await {
+                Ok(Ok(inner)) => inner,
+                Ok(Err(join_err)) => Err(std::io::Error::other(format!(
+                    "HTTP server task panicked: {join_err}"
+                ))),
+                Err(_) => {
+                    http_abort.abort();
+                    warn!(
+                        timeout_secs = http_budget.as_secs(),
+                        "Timed out waiting for HTTP server graceful drain; aborted"
+                    );
+                    Ok(())
+                }
+            }
+        }
+    };
+
+    // Anchor the shared shutdown deadline to the signal timestamp (or now if a
+    // server exited early) and broadcast shutdown to every background loop.
+    let shutdown_origin = shutdown_started
+        .lock()
+        .ok()
+        .map_or_else(Instant::now, |mut guard| {
+            *guard.get_or_insert_with(Instant::now)
+        });
+    drop(shutdown_tx.send(true));
+
+    // Its exports must land in the WAL before the drain below reads it, while
+    // preserving the WAL drain and post-WAL flush reserves.
+    let mut grpc_error: Option<String> = None;
     if let Some(grpc_server) = grpc_server {
-        if serve_result.is_err() {
-            grpc_server.abort();
-        } else {
-            drop(grpc_server.await);
+        let abort_handle = grpc_server.abort_handle();
+        let grpc_budget = remaining_shutdown_budget(shutdown_origin, drain_deadline)
+            .saturating_sub(WAL_DRAIN_RESERVE + POST_WAL_FLUSH_RESERVE);
+        match tokio::time::timeout(grpc_budget, grpc_server).await {
+            Ok(Ok(Ok(()))) => {}
+            Ok(Ok(Err(error))) => {
+                grpc_error = Some(format!("OTLP/gRPC server failed: {error}"));
+            }
+            Ok(Err(join_error)) => {
+                grpc_error = Some(format!("OTLP/gRPC server task panicked: {join_error}"));
+            }
+            Err(_) => {
+                abort_handle.abort();
+                warn!("Timed out waiting for OTLP/gRPC server graceful shutdown; aborted");
+            }
         }
     }
 
     // Intake has stopped (graceful shutdown drained in-flight requests), but
     // the WAL sits on ephemeral storage that dies with the task — export what
-    // it still holds before exiting. The export workers stay alive until the
-    // process ends, so this only has to wait for them.
+    // it still holds before exiting, reserving headroom for post-WAL flushes.
     if let Some(pipeline) = drain_pipeline {
-        let remaining = pipeline.drain_wal(drain_deadline).await;
+        let wal_budget = remaining_shutdown_budget(shutdown_origin, drain_deadline)
+            .saturating_sub(POST_WAL_FLUSH_RESERVE);
+        let remaining = pipeline.drain_wal(wal_budget).await;
         if remaining == 0 {
             info!("WAL drained clean on shutdown");
         } else {
             warn!(
                 remaining_bytes = remaining,
-                deadline_secs = drain_deadline.as_secs(),
+                deadline_secs = wal_budget.as_secs(),
                 "Shutdown drain deadline hit with WAL backlog remaining"
             );
         }
@@ -3681,56 +4192,146 @@ async fn main() {
         // difference between "replays if this task's storage survives" (the
         // instance store under `/mnt/wal` is wiped when the host is stopped or
         // replaced) and "replays".
-        let shipped = pipeline.flush_wal_to_object_store().await;
-        if shipped > 0 {
-            info!(
-                shipped_bytes = shipped,
-                "Shipped the undrained WAL tail to the object store"
-            );
+        let ship_budget = remaining_shutdown_budget(shutdown_origin, drain_deadline)
+            .saturating_sub(POST_SHIP_FLUSH_RESERVE)
+            .min(WAL_SHIP_SHUTDOWN_TIMEOUT);
+        match tokio::time::timeout(ship_budget, pipeline.flush_wal_to_object_store()).await {
+            Ok(shipped) if shipped > 0 => {
+                info!(
+                    shipped_bytes = shipped,
+                    "Shipped the undrained WAL tail to the object store"
+                );
+            }
+            Ok(_) => {}
+            Err(_) => {
+                warn!("Timed out shipping WAL tail to object store during shutdown");
+            }
         }
     }
 
     // Before telemetry shuts down, so a "dropped at shutdown" line still ships.
     if let Some(tracker) = &shutdown_tracker {
-        tracker.shutdown(AUTUMN_SHUTDOWN_DEADLINE).await;
+        let autumn_budget = remaining_shutdown_budget(shutdown_origin, drain_deadline)
+            .saturating_sub(FINAL_FLUSH_RESERVE)
+            .min(AUTUMN_SHUTDOWN_DEADLINE);
+        tracker.shutdown(autumn_budget).await;
     }
 
-    // Counts since the last periodic flush; best effort like the flusher itself.
-    if ingest_rules_enabled {
-        ingest_rule_stats.flush(stats_store.as_ref()).await;
-    }
-    if storage_ledger_enabled {
-        // Stop the periodic flusher first: a flush in flight puts back what it could not write.
-        if stop_ledger_flusher.send(true).is_err() {
-            warn!("Storage ledger flusher had already stopped");
-        }
-        if let Some(flusher) = ledger_flusher {
-            drop(flusher.await);
-        }
-        storage_ledger.flush_final(stats_store.as_ref()).await;
-    }
+    // Wait for background tasks wired to `shutdown_rx` to exit before running
+    // the final best-effort flushes so no concurrent flush races with shutdown.
+    let task_budget = remaining_shutdown_budget(shutdown_origin, drain_deadline)
+        .saturating_sub(FINAL_DB_FLUSH_TIMEOUT + OTEL_SHUTDOWN_TIMEOUT)
+        .min(BACKGROUND_TASK_SHUTDOWN_TIMEOUT);
+    tokio::join!(
+        async {
+            if let Some(handle) = rules_flusher {
+                await_shutdown_task("ingest_rule_stats_flusher", handle, task_budget).await;
+            }
+        },
+        async {
+            if let Some(handle) = ledger_flusher {
+                await_shutdown_task("storage_ledger_flusher", handle, task_budget).await;
+            }
+        },
+        await_shutdown_task("cookieless_pruner", cookieless_pruner, task_budget),
+        async {
+            if let Some(handle) = key_store_reprobe {
+                await_shutdown_task("key_store_reprobe", handle, task_budget).await;
+            }
+        },
+    );
 
-    if let Some(providers) = telemetry_providers {
-        // Flush buffered spans on graceful exit. Errors here are non-fatal —
-        // the process is shutting down anyway.
-        drop(providers.tracer.shutdown());
-        drop(providers.logger.shutdown());
-    }
+    // Run final rule-stats and storage-ledger flushes concurrently so neither
+    // can starve the other inside the reserved post-WAL budget.
+    let flush_budget = remaining_shutdown_budget(shutdown_origin, drain_deadline)
+        .saturating_sub(OTEL_SHUTDOWN_TIMEOUT)
+        .min(FINAL_DB_FLUSH_TIMEOUT);
+    tokio::join!(
+        async {
+            if ingest_rules_enabled
+                && tokio::time::timeout(flush_budget, ingest_rule_stats.flush(stats_store.as_ref()))
+                    .await
+                    .is_err()
+            {
+                warn!("Timed out flushing final ingest rule stats on shutdown");
+            }
+        },
+        async {
+            if storage_ledger_enabled
+                && tokio::time::timeout(
+                    flush_budget,
+                    storage_ledger.flush_final(stats_store.as_ref()),
+                )
+                .await
+                .is_err()
+            {
+                warn!("Timed out flushing final storage ledger on shutdown");
+            }
+        },
+    );
 
-    if let Some(provider) = meter_provider {
-        // Flush the final metric export on graceful exit.
-        drop(provider.shutdown());
-    }
-
-    if let Some(usage) = usage_metrics {
-        // Load-bearing, unlike the cumulative provider above: a delta interval
-        // that is never collected is lost outright rather than folded into the
-        // next export, so skipping this silently under-reports billable volume.
-        usage.shutdown();
+    // OTel SDK `shutdown()` performs synchronous blocking flush/joins, so run
+    // all providers concurrently inside `spawn_blocking` with a bounded timeout.
+    let otel_budget =
+        remaining_shutdown_budget(shutdown_origin, drain_deadline).min(OTEL_SHUTDOWN_TIMEOUT);
+    if !otel_budget.is_zero() {
+        let (tracer_provider, logger_provider) = match telemetry_providers {
+            Some(providers) => (Some(providers.tracer), Some(providers.logger)),
+            None => (None, None),
+        };
+        tokio::join!(
+            async {
+                if let Some(tracer) = tracer_provider {
+                    shutdown_blocking_with_timeout("otel_tracer", otel_budget, move || {
+                        drop(tracer.shutdown());
+                    })
+                    .await;
+                }
+            },
+            async {
+                if let Some(logger) = logger_provider {
+                    shutdown_blocking_with_timeout("otel_logger", otel_budget, move || {
+                        drop(logger.shutdown());
+                    })
+                    .await;
+                }
+            },
+            async {
+                if let Some(provider) = meter_provider {
+                    shutdown_blocking_with_timeout("otel_metrics", otel_budget, move || {
+                        drop(provider.shutdown());
+                    })
+                    .await;
+                }
+            },
+            async {
+                if let Some(provider) = org_meter_provider {
+                    shutdown_blocking_with_timeout("otel_org_metrics", otel_budget, move || {
+                        drop(provider.shutdown());
+                    })
+                    .await;
+                }
+            },
+            async {
+                if let Some(usage) = usage_metrics {
+                    // Load-bearing, unlike the cumulative provider above: a delta interval
+                    // that is never collected is lost outright rather than folded into the
+                    // next export, so skipping this silently under-reports billable volume.
+                    shutdown_blocking_with_timeout("otel_usage_metrics", otel_budget, move || {
+                        usage.shutdown();
+                    })
+                    .await;
+                }
+            },
+        );
     }
 
     if let Err(error) = serve_result {
         eprintln!("Ingest server failed: {error}");
+        std::process::exit(1);
+    }
+    if let Some(error) = grpc_error {
+        eprintln!("{error}");
         std::process::exit(1);
     }
 }
@@ -3758,13 +4359,66 @@ async fn shutdown_signal() {
     }
 }
 
-async fn run_grpc_server(state: Arc<AppState>, port: u16) {
-    let addr = ([0, 0, 0, 0], port).into();
-    let server = tonic::transport::Server::builder().add_routes(grpc_router(state).into());
+fn grpc_server_builder() -> tonic::transport::Server {
+    tonic::transport::Server::builder()
+        .max_concurrent_streams(256_u32)
+        .concurrency_limit_per_connection(256)
+        .tcp_keepalive(Some(Duration::from_secs(60)))
+        .http2_keepalive_interval(Some(Duration::from_secs(30)))
+        .http2_keepalive_timeout(Some(Duration::from_secs(10)))
+}
 
-    info!(port, "Maple OTLP gRPC server listening");
-    if let Err(error) = server.serve_with_shutdown(addr, shutdown_signal()).await {
-        error!(error = %error, "OTLP gRPC server failed");
+async fn run_grpc_server(
+    state: Arc<AppState>,
+    listener: tokio::net::TcpListener,
+    shutdown: impl std::future::Future<Output = ()>,
+) -> Result<(), tonic::transport::Error> {
+    grpc_server_builder()
+        .add_routes(grpc_router(state).into())
+        .serve_with_incoming_shutdown(
+            tonic::transport::server::TcpIncoming::from(listener),
+            shutdown,
+        )
+        .await
+}
+
+fn grpc_error_kind(code: tonic::Code) -> &'static str {
+    match code {
+        tonic::Code::Unauthenticated => "auth",
+        tonic::Code::PermissionDenied => "forbidden",
+        tonic::Code::ResourceExhausted => "throttle",
+        tonic::Code::InvalidArgument => "bad_request",
+        tonic::Code::Unimplemented => "unsupported_media",
+        tonic::Code::DeadlineExceeded => "timeout",
+        tonic::Code::Unavailable => "unavailable",
+        _ => "error",
+    }
+}
+
+fn grpc_status_for_collector_rejection(status: StatusCode) -> tonic::Status {
+    match status {
+        // OTLP/gRPC treats UNAVAILABLE as retryable (whereas RESOURCE_EXHAUSTED
+        // without RetryInfo is non-retryable), so transient collector throttling
+        // maps to UNAVAILABLE while oversized payloads stay RESOURCE_EXHAUSTED.
+        StatusCode::TOO_MANY_REQUESTS => {
+            tonic::Status::unavailable("Upstream collector rate-limited this batch")
+        }
+        StatusCode::UNAUTHORIZED => {
+            tonic::Status::unauthenticated("Upstream collector rejected authentication")
+        }
+        StatusCode::FORBIDDEN => {
+            tonic::Status::permission_denied("Upstream collector denied this batch")
+        }
+        StatusCode::PAYLOAD_TOO_LARGE => {
+            tonic::Status::resource_exhausted("Upstream collector rejected oversized batch")
+        }
+        StatusCode::REQUEST_TIMEOUT => {
+            tonic::Status::deadline_exceeded("Upstream collector timed out")
+        }
+        _ => tonic::Status::invalid_argument(format!(
+            "Upstream collector rejected this batch (HTTP {})",
+            status.as_u16()
+        )),
     }
 }
 
@@ -3791,6 +4445,9 @@ fn grpc_router(state: Arc<AppState>) -> Router {
 /// A gRPC frame holding one zero-length (all-default) message, uncompressed.
 const EMPTY_GRPC_MESSAGE: &[u8] = &[0, 0, 0, 0, 0];
 
+/// Framed protobuf `grpc.health.v1.HealthCheckResponse { status: SERVING (1) }`.
+const GRPC_HEALTH_SERVING_FRAME: &[u8] = &[0, 0, 0, 0, 2, 0x08, 0x01];
+
 /// Admits an OTLP/gRPC export on its headers alone, so a refused one is never read,
 /// then decodes it under the HTTP path's limits (`decode_grpc_export`). The export
 /// reaches the service through the request extensions; tonic gets an empty message.
@@ -3799,10 +4456,29 @@ async fn grpc_admission(
     mut request: Request,
     next: Next,
 ) -> Response {
+    let path = request.uri().path();
+    if matches!(path, "/AWS.ALB/healthcheck" | "/grpc.health.v1.Health/Check") {
+        if !state.key_store_ready.load(Ordering::Acquire) {
+            return tonic::Status::unavailable("DEGRADED: key store unavailable").into_http();
+        }
+        return if path == "/grpc.health.v1.Health/Check" {
+            Response::builder()
+                .status(StatusCode::OK)
+                .header(CONTENT_TYPE, "application/grpc")
+                .header("grpc-status", "0")
+                .body(axum::body::Body::from(GRPC_HEALTH_SERVING_FRAME))
+                .unwrap_or_else(|_| tonic::Status::ok("").into_http())
+        } else {
+            tonic::Status::unimplemented("").into_http()
+        };
+    }
     // Not an OTLP export: tonic answers `Unimplemented`.
-    let Some((rpc_service, signal)) = grpc_export_route(request.uri().path()) else {
+    let Some((rpc_service, signal)) = grpc_export_route(path) else {
         return next.run(request).await;
     };
+    metrics::request_started();
+    let _in_flight_guard = InFlightGuard;
+    let start = Instant::now();
     let span = grpc_server_span(rpc_service, signal.path());
     let span_handle = span.clone();
     let request_timeout = state.config.request_timeout;
@@ -3812,7 +4488,8 @@ async fn grpc_admission(
         match admitted {
             Ok((resolved, admission)) => {
                 // Held until tonic has answered: the org's in-flight slot, taken before
-                // the body is read as on the HTTP path, and the export's decode memory.
+                // the body is read as on the HTTP path. Decode memory travels inside
+                // `GrpcExportSlot` so `apply_ingest_rules` can move it into `spawn_blocking`.
                 let mut in_flight = None;
                 // Paused, or the public placeholder token whose upload is never
                 // kept: nothing is read or decoded and the client still gets an OK reply.
@@ -3823,9 +4500,9 @@ async fn grpc_admission(
                             .into_http();
                     };
                     match decode_grpc_export(&state, &mut request, signal).await {
-                        Ok((export, memory)) => {
+                        Ok(export) => {
                             request.extensions_mut().insert(GrpcExportSlot::new(export));
-                            in_flight = Some((org_permit, memory));
+                            in_flight = Some(org_permit);
                         }
                         Err(status) => return status.into_http(),
                     }
@@ -3864,6 +4541,21 @@ async fn grpc_admission(
             .into_http()
     };
     record_grpc_outcome(&span_handle, &response);
+    let duration = start.elapsed().as_secs_f64();
+    match tonic::Status::from_header_map(response.headers()) {
+        None => metrics::request_completed(signal.path(), "ok", "none", duration),
+        Some(status) if status.code() == tonic::Code::Ok => {
+            metrics::request_completed(signal.path(), "ok", "none", duration);
+        }
+        Some(status) => {
+            metrics::request_completed(
+                signal.path(),
+                "error",
+                grpc_error_kind(status.code()),
+                duration,
+            );
+        }
+    }
     response
 }
 
@@ -3872,6 +4564,7 @@ async fn grpc_admission(
 struct GrpcExport {
     decoded: DecodedPayload,
     received: Received,
+    memory: DecodeReservation,
 }
 
 /// Carries a `GrpcExport` through the request extensions, which must be `Clone`,
@@ -3895,11 +4588,47 @@ async fn decode_grpc_export(
     state: &AppState,
     request: &mut Request,
     signal: Signal,
-) -> Result<(GrpcExport, DecodeReservation), tonic::Status> {
+) -> Result<GrpcExport, tonic::Status> {
     limit_grpc_body(request, state.config.max_request_body_bytes)?;
-    let frame = axum::body::to_bytes(std::mem::take(request.body_mut()), usize::MAX)
-        .await
-        .map_err(|error| tonic::Status::from_error(error.into_inner()))?;
+    let (frame, reservation) = {
+        let mut stream = std::pin::pin!(std::mem::take(request.body_mut()).into_data_stream());
+        let mut reservation = state.decode_memory.reservation();
+        let mut chunks: Vec<Bytes> = Vec::new();
+        let mut total_len: usize = 0;
+
+        while let Some(chunk) = futures_util::StreamExt::next(&mut stream).await {
+            let chunk = chunk.map_err(|error| tonic::Status::from_error(error.into_inner()))?;
+            if chunk.is_empty() {
+                continue;
+            }
+            let next_len = total_len.checked_add(chunk.len()).ok_or_else(|| {
+                tonic::Status::resource_exhausted("Request body exceeds maximum size")
+            })?;
+            if !reservation.try_reserve_to(next_len as u64) {
+                return Err(tonic::Status::unavailable(decode_busy().message));
+            }
+            total_len = next_len;
+            chunks.push(chunk);
+        }
+
+        let bytes = match chunks.len() {
+            0 => Bytes::new(),
+            1 => chunks.into_iter().next().unwrap_or_default(),
+            _ => {
+                let mut copy_reservation = state.decode_memory.reservation();
+                if !copy_reservation.try_add(total_len as u64) {
+                    return Err(tonic::Status::unavailable(decode_busy().message));
+                }
+                let mut buf = Vec::with_capacity(total_len);
+                for chunk in chunks {
+                    buf.extend_from_slice(&chunk);
+                }
+                drop(copy_reservation);
+                Bytes::from(buf)
+            }
+        };
+        (bytes, reservation)
+    };
     let truncated = || tonic::Status::internal("Unexpected end of the gRPC message");
     let Some(&[compressed, a, b, c, d]) = frame.first_chunk::<5>() else {
         return Err(truncated());
@@ -3946,6 +4675,7 @@ async fn decode_grpc_export(
     } = decode_otlp_body(
         state,
         message,
+        reservation,
         if gzip {
             BodyEncoding::Gzip
         } else {
@@ -3954,22 +4684,21 @@ async fn decode_grpc_export(
         Ingress::Otlp(signal),
         PayloadFormat::Protobuf,
     )
-        .await
-        .map_err(|DecodeRefusal { error, .. }| match error.status {
-            StatusCode::PAYLOAD_TOO_LARGE => tonic::Status::resource_exhausted(error.message),
-            status if status.is_server_error() => tonic::Status::unavailable(error.message),
-            _ => tonic::Status::invalid_argument(error.message),
-        })?;
-    Ok((
-        GrpcExport {
-            decoded: payload,
-            received: Received {
-                bytes: decoded_bytes,
-                decode_heap: memory.held_bytes(),
-            },
+    .await
+    .map_err(|DecodeRefusal { error, .. }| match error.status {
+        StatusCode::PAYLOAD_TOO_LARGE => tonic::Status::resource_exhausted(error.message),
+        status if status.is_server_error() => tonic::Status::unavailable(error.message),
+        _ => tonic::Status::invalid_argument(error.message),
+    })?;
+    let decode_heap = memory.held_bytes();
+    Ok(GrpcExport {
+        decoded: payload,
+        received: Received {
+            bytes: decoded_bytes,
+            decode_heap,
         },
         memory,
-    ))
+    })
 }
 
 /// The HTTP path's raw body cap, and one message per export (`SingleGrpcFrame`).
@@ -4196,13 +4925,27 @@ async fn serve_grpc_export<T>(
         .extensions_mut()
         .remove::<GrpcExportSlot>()
         .and_then(|slot| slot.take());
-    let (mut decoded, received) = match export {
-        Some(export) => (export.decoded, export.received),
-        None => (empty(request.into_inner()), Received::unbudgeted(0)),
+    let (mut decoded, received, mut decode_memory) = match export {
+        Some(export) => (export.decoded, export.received, Some(export.memory)),
+        None => (empty(request.into_inner()), Received::unbudgeted(0), None),
     };
-    let (admission, claims) = admit_grpc_claims(state, admission, &mut decoded, &resolved).await;
+    let (admission, claims) = admit_grpc_claims(
+        state,
+        admission,
+        &mut decoded,
+        &resolved,
+        decode_memory.as_mut(),
+    )
+    .await?;
     accept_grpc_decoded(
-        state, signal, decoded, &resolved, admission, received, &claims,
+        state,
+        signal,
+        decoded,
+        &resolved,
+        admission,
+        received,
+        &claims,
+        decode_memory.as_mut(),
     )
     .await
 }
@@ -4214,24 +4957,31 @@ async fn admit_grpc_claims(
     admission: KeyAdmission,
     decoded: &mut DecodedPayload,
     resolved: &ResolvedIngestKey,
-) -> (KeyAdmission, ClaimOutcome) {
+    decode_memory: Option<&mut DecodeReservation>,
+) -> Result<(KeyAdmission, ClaimOutcome), tonic::Status> {
     // A paused source's or the sentinel's export reaches here empty (see `grpc_admission`).
     if admission != KeyAdmission::Ingest || resolved.org_id == SENTINEL_ORG_ID {
-        return (admission, ClaimOutcome::default());
+        return Ok((admission, ClaimOutcome::default()));
     }
-    let claims = verify_claims_and_enrich(state, decoded, resolved).await;
+    let claims = verify_claims_and_enrich(state, decoded, resolved, decode_memory)
+        .await
+        .map_err(|error| tonic::Status::unavailable(error.message))?;
     let admission = if claims.all_paused {
         KeyAdmission::Drop
     } else {
         admission
     };
-    (admission, claims)
+    Ok((admission, claims))
 }
 
 /// Accept a decoded export, already authenticated and entitlement-gated by
 /// `grpc_admission`.
 /// `received` is the export's size as received; only the share the claims and
 /// ingest rules leave is metered.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "mirrors `process_decoded_payload` for a single decoded gRPC export"
+)]
 async fn accept_grpc_decoded(
     state: &AppState,
     signal: Signal,
@@ -4240,6 +4990,7 @@ async fn accept_grpc_decoded(
     admission: KeyAdmission,
     received: Received,
     claims: &ClaimOutcome,
+    decode_memory: Option<&mut DecodeReservation>,
 ) -> Result<(), tonic::Status> {
     // The sentinel token is a PUBLIC constant, so anything it carries is never
     // stored. `grpc_admission` already swapped its upload for an empty message;
@@ -4269,12 +5020,13 @@ async fn accept_grpc_decoded(
         &claims.named_sources,
         &mut retained,
         received,
-        None,
+        decode_memory,
     )
     .await;
 
     match result {
-        // A collector refusal that left nothing stored is neither key use nor billed.
+        // A collector refusal that left nothing stored is neither key use nor billed,
+        // and must surface as a gRPC error rather than a silent OK.
         Ok(response)
             if !batch_was_stored(
                 response.status().is_success(),
@@ -4282,7 +5034,7 @@ async fn accept_grpc_decoded(
                 native_destination_for(resolved),
             ) =>
         {
-            Ok(())
+            Err(grpc_status_for_collector_rejection(response.status()))
         }
         Ok(_) => {
             state.resolver.note_source_use(resolved, claims.kept_claim);
@@ -4368,7 +5120,7 @@ async fn health() -> &'static str {
 /// broken deploy (bad credentials, missing schema) never goes ready and the
 /// platform can roll it back, without a transient fault killing live tasks.
 async fn ready(State(state): State<Arc<AppState>>) -> Response {
-    if state.key_store_ready.load(Ordering::Relaxed) {
+    if state.key_store_ready.load(Ordering::Acquire) {
         (StatusCode::OK, "READY").into_response()
     } else {
         (
@@ -4377,6 +5129,35 @@ async fn ready(State(state): State<Arc<AppState>>) -> Response {
         )
             .into_response()
     }
+}
+
+/// Full HTTP router with body limit, timeout, process-wide concurrency cap, and
+/// CORS (outermost so timeout/overload 503s still carry CORS headers).
+fn build_http_app(state: Arc<AppState>) -> Router {
+    let max_body_bytes = state.config.max_request_body_bytes;
+    let request_timeout = state.config.request_timeout;
+    let max_concurrent = state.config.max_concurrent_requests;
+
+    let app = ingest_routes()
+        .layer(DefaultBodyLimit::max(max_body_bytes))
+        .with_state(state);
+
+    let app = if request_timeout.is_zero() {
+        warn!("INGEST_REQUEST_TIMEOUT_SECS=0: serving without a request deadline");
+        app
+    } else {
+        app.layer(axum::middleware::from_fn_with_state(
+            request_timeout,
+            request_timeout_middleware,
+        ))
+    };
+
+    let http_concurrency = Arc::new(tokio::sync::Semaphore::new(max_concurrent));
+    app.layer(axum::middleware::from_fn_with_state(
+        http_concurrency,
+        concurrency_limit_middleware,
+    ))
+    .layer(cors_layer())
 }
 
 /// Every HTTP route the gateway serves, before its layers and state.
@@ -4419,7 +5200,7 @@ fn ingest_routes() -> Router<Arc<AppState>> {
 async fn handle_traces(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
-    body: Bytes,
+    body: axum::body::Body,
 ) -> Response {
     handle_signal(state, headers, body, Ingress::Otlp(Signal::Traces)).await
 }
@@ -4427,7 +5208,7 @@ async fn handle_traces(
 async fn handle_logs(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
-    body: Bytes,
+    body: axum::body::Body,
 ) -> Response {
     handle_signal(state, headers, body, Ingress::Otlp(Signal::Logs)).await
 }
@@ -4435,7 +5216,7 @@ async fn handle_logs(
 async fn handle_metrics(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
-    body: Bytes,
+    body: axum::body::Body,
 ) -> Response {
     handle_signal(state, headers, body, Ingress::Otlp(Signal::Metrics)).await
 }
@@ -4445,7 +5226,7 @@ async fn handle_metrics(
 async fn handle_prometheus_write(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
-    body: Bytes,
+    body: axum::body::Body,
 ) -> Response {
     handle_signal(state, headers, body, Ingress::PrometheusRemoteWrite).await
 }
@@ -4454,7 +5235,7 @@ async fn handle_prometheus_write(
 async fn handle_vercel_logpush(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
-    body: Bytes,
+    body: axum::body::Body,
 ) -> Response {
     handle_signal(state, headers, body, Ingress::VercelLogDrain).await
 }
@@ -4463,7 +5244,7 @@ async fn handle_vercel_logpush(
 async fn handle_vercel_ai_gateway(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
-    body: Bytes,
+    body: axum::body::Body,
 ) -> Response {
     handle_signal(state, headers, body, Ingress::VercelAiGatewayDrain).await
 }
@@ -4474,7 +5255,7 @@ async fn handle_vercel_event_drain(
     State(state): State<Arc<AppState>>,
     Path(drain): Path<String>,
     headers: HeaderMap,
-    body: Bytes,
+    body: axum::body::Body,
 ) -> Response {
     let Some(drain) = EventDrain::from_path(&drain) else {
         return StatusCode::NOT_FOUND.into_response();
@@ -4489,7 +5270,7 @@ async fn handle_vercel_event_drain(
 async fn handle_vercel_audit_trail(
     state: Arc<AppState>,
     headers: HeaderMap,
-    body: Bytes,
+    body: axum::body::Body,
 ) -> Response {
     metrics::request_started();
     let _guard = InFlightGuard;
@@ -4502,7 +5283,7 @@ async fn handle_vercel_audit_trail(
         "maple.ingest.reject_reason" = tracing::field::Empty,
         "http.request.method" = "POST",
         "http.route" = "/v1/vercel/audit-log",
-        "http.request.body.size" = body.len(),
+        "http.request.body.size" = tracing::field::Empty,
         "http.response.status_code" = tracing::field::Empty,
         "error.type" = tracing::field::Empty,
         "maple.signal" = "audit_trail",
@@ -4512,7 +5293,7 @@ async fn handle_vercel_audit_trail(
     );
     let span_handle = span.clone();
     let start = Instant::now();
-    let result = handle_vercel_audit_trail_inner(&state, &headers, &body)
+    let result = handle_vercel_audit_trail_inner(&state, &headers, body)
         .instrument(span)
         .await;
     let duration = start.elapsed().as_secs_f64();
@@ -4578,7 +5359,7 @@ async fn audit_trail_rate_gate(
 async fn handle_vercel_audit_trail_inner(
     state: &AppState,
     headers: &HeaderMap,
-    body: &Bytes,
+    body: impl Into<axum::body::Body>,
 ) -> Result<usize, ApiError> {
     let Some(resolved_key) = resolve_replay_key(state, headers, &[SourceSignal::Logs]).await?
     else {
@@ -4656,8 +5437,15 @@ async fn handle_vercel_audit_trail_inner(
             ))
         }
     };
+    let max_body_bytes = state
+        .config
+        .max_request_body_bytes
+        .min(AUDIT_TRAIL_MAX_DECODED_BYTES);
+    let (body, reservation) =
+        read_body_limited(body.into(), max_body_bytes, &state.decode_memory).await?;
+    Span::current().record("http.request.body.size", body.len());
     let (rows, skipped) =
-        decode_vercel_audit_drain(state, body.clone(), gzip, org_id.clone()).await?;
+        decode_vercel_audit_drain(state, body, reservation, gzip, org_id.clone()).await?;
     Span::current().record("maple.audit_trail.events", rows.len());
     Span::current().record("maple.audit_trail.skipped", skipped);
     if skipped > 0 {
@@ -4679,10 +5467,10 @@ async fn handle_vercel_audit_trail_inner(
 async fn decode_vercel_audit_drain(
     state: &AppState,
     body: Bytes,
+    mut reservation: DecodeReservation,
     gzip: bool,
     org_id: String,
 ) -> Result<(Vec<Vec<u8>>, usize), ApiError> {
-    let mut reservation = state.decode_memory.reservation();
     let heap_budget = state.config.max_decode_heap_bytes;
     let max_decoded = state
         .config
@@ -4693,7 +5481,7 @@ async fn decode_vercel_audit_drain(
         if body.len() > max_decoded {
             return Err(too_large());
         }
-        if !reservation.try_add(body.len() as u64) {
+        if !reservation.try_reserve_to(body.len() as u64) {
             return Err(decode_busy());
         }
         let payload = if gzip {
@@ -5109,23 +5897,29 @@ impl CookielessVisitors {
     }
 
     /// Deletes salts older than yesterday and day-old visit claims, every hour for the process.
-    fn spawn_pruner(&self) {
+    fn spawn_pruner(
+        &self,
+        mut stop: tokio::sync::watch::Receiver<bool>,
+    ) -> tokio::task::JoinHandle<()> {
         let store = Arc::clone(&self.store);
         tokio::spawn(async move {
             let mut interval = tokio::time::interval(COOKIELESS_PRUNE_INTERVAL);
             loop {
-                interval.tick().await;
-                let keep_from_day = cookieless::utc_day(current_time_millis() - DAY_MS);
-                if let Err(error) = store.prune_cookieless(&keep_from_day).await {
-                    warn!(error = %error, "cookieless prune failed");
+                tokio::select! {
+                    () = wait_for_shutdown(&mut stop) => return,
+                    _ = interval.tick() => {
+                        let keep_from_day = cookieless::utc_day(current_time_millis() - DAY_MS);
+                        if let Err(error) = store.prune_cookieless(&keep_from_day).await {
+                            warn!(error = %error, "cookieless prune failed");
+                        }
+                    }
                 }
             }
-        });
+        })
     }
 
     /// The visitor id for a request's cookieless rows. Needs the client IP from the trusted
-    /// proxy (the same trust `derive_country` needs), or from a first-party proxy's
-    /// forwarding headers (`cookieless::CLIENT_IP_HEADERS`); the IP is hashed, never kept.
+    /// proxy (the same trust `derive_country` needs); the IP is hashed, never kept.
     async fn visitor_id(
         &self,
         headers: &HeaderMap,
@@ -5325,7 +6119,7 @@ async fn resolve_replay_key(
 async fn handle_replay_meta(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
-    body: Bytes,
+    body: axum::body::Body,
 ) -> Response {
     metrics::request_started();
     let _guard = InFlightGuard;
@@ -5338,7 +6132,7 @@ async fn handle_replay_meta(
         "maple.ingest.reject_reason" = tracing::field::Empty,
         "http.request.method" = "POST",
         "http.route" = "/v1/sessionReplays/meta",
-        "http.request.body.size" = body.len(),
+        "http.request.body.size" = tracing::field::Empty,
         "http.response.status_code" = tracing::field::Empty,
         "error.type" = tracing::field::Empty,
         "maple.signal" = "session_replays",
@@ -5383,7 +6177,7 @@ async fn handle_replay_meta(
 async fn handle_replay_meta_inner(
     state: &AppState,
     headers: &HeaderMap,
-    body: Bytes,
+    body: impl Into<axum::body::Body>,
 ) -> Result<usize, ApiError> {
     let Some(resolved_key) = resolve_replay_key(state, headers, &[SourceSignal::Sessions]).await?
     else {
@@ -5429,10 +6223,13 @@ async fn handle_replay_meta_inner(
     let country = derive_country(headers, state.config.trust_proxy_geo);
     let retention_days = resolved_key.retention.get(RetentionSignal::Sessions);
     let heap_budget = state.config.max_decode_heap_bytes;
-    let mut reservation = state.decode_memory.reservation();
-    if !reservation.try_add(body.len() as u64) {
-        return Err(decode_busy());
-    }
+    let (body, mut reservation) = read_body_limited(
+        body.into(),
+        state.config.max_request_body_bytes,
+        &state.decode_memory,
+    )
+    .await?;
+    Span::current().record("http.request.body.size", body.len());
     let parse_org_id = org_id.clone();
 
     enum ParsedReplayMeta {
@@ -5675,7 +6472,7 @@ async fn handle_replay_meta_inner(
 async fn handle_session_events(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
-    body: Bytes,
+    body: axum::body::Body,
 ) -> Response {
     metrics::request_started();
     let _guard = InFlightGuard;
@@ -5688,7 +6485,7 @@ async fn handle_session_events(
         "maple.ingest.reject_reason" = tracing::field::Empty,
         "http.request.method" = "POST",
         "http.route" = "/v1/sessionEvents",
-        "http.request.body.size" = body.len(),
+        "http.request.body.size" = tracing::field::Empty,
         "http.response.status_code" = tracing::field::Empty,
         "error.type" = tracing::field::Empty,
         "maple.signal" = "session_events",
@@ -5736,7 +6533,7 @@ async fn handle_session_events(
 async fn handle_session_events_inner(
     state: &AppState,
     headers: &HeaderMap,
-    body: Bytes,
+    body: impl Into<axum::body::Body>,
 ) -> Result<usize, ApiError> {
     // `custom` rows are browser `track()` product events, so a source token needs
     // `events` for those and `sessions` for the rest; disallowed rows are dropped.
@@ -5802,10 +6599,13 @@ async fn handle_session_events_inner(
     // NDJSON: one distilled session-event object per line. As with replay
     // metadata, org_id is taken from the authenticated key, never the body.
     let heap_budget = state.config.max_decode_heap_bytes;
-    let mut reservation = state.decode_memory.reservation();
-    if !reservation.try_add(body.len() as u64) {
-        return Err(decode_busy());
-    }
+    let (body, mut reservation) = read_body_limited(
+        body.into(),
+        state.config.max_request_body_bytes,
+        &state.decode_memory,
+    )
+    .await?;
+    Span::current().record("http.request.body.size", body.len());
     let parse_org_id = org_id.clone();
 
     enum ParsedSessionEvents {
@@ -6010,7 +6810,7 @@ async fn handle_session_events_inner(
 async fn handle_product_events(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
-    body: Bytes,
+    body: axum::body::Body,
 ) -> Response {
     metrics::request_started();
     let _guard = InFlightGuard;
@@ -6023,7 +6823,7 @@ async fn handle_product_events(
         "maple.ingest.reject_reason" = tracing::field::Empty,
         "http.request.method" = "POST",
         "http.route" = "/v1/events",
-        "http.request.body.size" = body.len(),
+        "http.request.body.size" = tracing::field::Empty,
         "http.response.status_code" = tracing::field::Empty,
         "error.type" = tracing::field::Empty,
         "maple.signal" = "product_events",
@@ -6073,7 +6873,7 @@ async fn handle_product_events(
 async fn handle_product_events_inner(
     state: &AppState,
     headers: &HeaderMap,
-    body: Bytes,
+    body: impl Into<axum::body::Body>,
 ) -> Result<usize, ApiError> {
     let Some(resolved_key) = resolve_replay_key(state, headers, &[SourceSignal::Events]).await?
     else {
@@ -6120,10 +6920,13 @@ async fn handle_product_events_inner(
     // batch (`set` plan free, then pro) keep their order: the newest wins.
     let received_at = chrono::Utc::now();
     let heap_budget = state.config.max_decode_heap_bytes;
-    let mut reservation = state.decode_memory.reservation();
-    if !reservation.try_add(body.len() as u64) {
-        return Err(decode_busy());
-    }
+    let (body, mut reservation) = read_body_limited(
+        body.into(),
+        state.config.max_request_body_bytes,
+        &state.decode_memory,
+    )
+    .await?;
+    Span::current().record("http.request.body.size", body.len());
     let parse_org_id = org_id.clone();
     let (rows, dropped, _decode_reservation) = tokio::task::spawn_blocking(move || {
         let estimate = decode_budget::json_cost(&body, heap_budget)
@@ -6240,7 +7043,7 @@ async fn handle_profiles(
     State(state): State<Arc<AppState>>,
     matched_path: MatchedPath,
     headers: HeaderMap,
-    body: Bytes,
+    body: axum::body::Body,
 ) -> Response {
     let start = Instant::now();
     metrics::request_started();
@@ -6256,7 +7059,7 @@ async fn handle_profiles(
         "maple.ingest.reject_reason" = tracing::field::Empty,
         "http.request.method" = "POST",
         "http.route" = %route,
-        "http.request.body.size" = body.len(),
+        "http.request.body.size" = tracing::field::Empty,
         "http.response.status_code" = tracing::field::Empty,
         "error.type" = tracing::field::Empty,
         "maple.signal" = "profiles",
@@ -6395,7 +7198,7 @@ fn profile_resource_stamps(
 async fn handle_profiles_inner(
     state: &AppState,
     headers: &HeaderMap,
-    body: Bytes,
+    body: impl Into<axum::body::Body>,
 ) -> Result<ProfilesAccepted, ApiError> {
     let Some(resolved_key) = resolve_replay_key(state, headers, &[SourceSignal::Profiles]).await?
     else {
@@ -6430,9 +7233,6 @@ async fn handle_profiles_inner(
                 warn!(org_id = %org_id, "Per-org in-flight ingest limit exceeded");
                 ApiError::too_many_requests("Per-org ingest limit exceeded")
             })?;
-    if body.len() > state.config.max_request_body_bytes {
-        return Err(ApiError::payload_too_large("Request body too large"));
-    }
     let pipeline =
         native_rows_pipeline_for(state, destination, "Profile storage is not configured")?;
     // Before the body is read: an org without the feature, or past its cap, gets a 402.
@@ -6450,6 +7250,14 @@ async fn handle_profiles_inner(
         if gzip { "gzip" } else { "identity" },
     );
 
+    let (body, reservation) = read_body_limited(
+        body.into(),
+        state.config.max_request_body_bytes,
+        &state.decode_memory,
+    )
+    .await?;
+    Span::current().record("http.request.body.size", body.len());
+
     let FlattenedProfiles {
         rows,
         profile_count,
@@ -6460,6 +7268,7 @@ async fn handle_profiles_inner(
     } = decode_profiles(
         state,
         body,
+        reservation,
         gzip,
         payload_format,
         profile_resource_stamps(&resolved_key),
@@ -6662,13 +7471,13 @@ struct FlattenedProfiles {
 async fn decode_profiles(
     state: &AppState,
     body: Bytes,
+    mut reservation: DecodeReservation,
     gzip: bool,
     payload_format: PayloadFormat,
     (overrides, stamps): (profiles::ResourceOverrides, profiles::ResourceStamps),
     rules: Option<Arc<rules_gateway::OrgRules>>,
 ) -> Result<FlattenedProfiles, ApiError> {
     let span = Span::current();
-    let mut reservation = state.decode_memory.reservation();
     let (max_decoded, heap_budget) = (
         state.config.max_decoded_body_bytes,
         state.config.max_decode_heap_bytes,
@@ -6676,7 +7485,7 @@ async fn decode_profiles(
     let max_row_bytes = profile_row_max_bytes(state.config.tinybird.batch_max_bytes);
     let max_row_expansion = state.config.max_row_expansion;
     tokio::task::spawn_blocking(move || {
-        if !reservation.try_add(body.len() as u64) {
+        if !reservation.try_reserve_to(body.len() as u64) {
             return Err(decode_busy());
         }
         let payload = if gzip {
@@ -6978,7 +7787,7 @@ fn gunzip_replay_text(body: &[u8], max_decoded: usize) -> Result<String, GunzipE
 async fn handle_replay_blob(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
-    body: Bytes,
+    body: axum::body::Body,
 ) -> Response {
     metrics::request_started();
     let _guard = InFlightGuard;
@@ -6991,7 +7800,7 @@ async fn handle_replay_blob(
         "maple.ingest.reject_reason" = tracing::field::Empty,
         "http.request.method" = "POST",
         "http.route" = "/v1/sessionReplays/blob",
-        "http.request.body.size" = body.len(),
+        "http.request.body.size" = tracing::field::Empty,
         "http.response.status_code" = tracing::field::Empty,
         "error.type" = tracing::field::Empty,
         "maple.signal" = "session_replays",
@@ -7046,7 +7855,7 @@ async fn handle_replay_blob(
 async fn handle_replay_blob_inner(
     state: &AppState,
     headers: &HeaderMap,
-    body: Bytes,
+    body: impl Into<axum::body::Body>,
 ) -> Result<(), ApiError> {
     let Some(resolved_key) = resolve_replay_key(state, headers, &[SourceSignal::Sessions]).await?
     else {
@@ -7133,6 +7942,14 @@ async fn handle_replay_blob_inner(
     // What that avoids is the part that actually cost: materializing a
     // multi-megabyte String, JSON-escaping it, and pushing it through the WAL.
     // Both branches stop at the same decoded ceiling as the OTLP routes.
+    let (body, mut reservation) = read_body_limited(
+        body.into(),
+        state.config.max_request_body_bytes,
+        &state.decode_memory,
+    )
+    .await?;
+    Span::current().record("http.request.body.size", body.len());
+
     let max_decoded = state.config.max_decoded_body_bytes;
     let gunzip_rejection = |e: GunzipError| match e {
         GunzipError::Invalid(e) => replay_gunzip_rejection(headers, &body, &e),
@@ -7144,20 +7961,22 @@ async fn handle_replay_blob_inner(
     // body, so a burst of chunks is shed and not inflated all at once.
     let stored_as_blob = state.replay_blob_store.is_some();
     let compressed = body.clone();
-    let mut reservation = state.decode_memory.reservation();
     let decoded = tokio::task::spawn_blocking(move || {
         // The size the chunk declares is what gets reserved, so it is also where
         // the inflate stops: a trailer that understates the stream buys nothing.
         let declared = decode_budget::gzip_declared_len(&compressed)
             .map_or(0, |declared| usize::try_from(declared).unwrap_or(usize::MAX))
             .min(max_decoded);
-        if !reservation.try_add((compressed.len() + declared) as u64) {
+        if !reservation.try_reserve_to((compressed.len() + declared) as u64) {
             return Err(None);
         }
         if stored_as_blob {
-            // Nothing of a blob chunk outlives the count.
+            // Keep only the compressed body reserved until R2 PUT finishes.
             gunzip_len_bounded(&compressed, declared)
-                .map(|byte_size| (None, byte_size, None))
+                .map(|byte_size| {
+                    reservation.shrink_to(compressed.len() as u64);
+                    (None, byte_size, Some(reservation))
+                })
                 .map_err(Some)
         } else {
             gunzip_replay_text(&compressed, declared)
@@ -7174,8 +7993,8 @@ async fn handle_replay_blob_inner(
         error!(error = %join_error, "Replay chunk decode task failed");
         ApiError::service_unavailable("Ingest gateway failed to decode the request")
     })?;
-    // An inline chunk's text stays reserved until this handler has stored it.
-    let (events_json, byte_size, _inline_text_reservation) =
+    // An inline chunk's text (or blob's compressed bytes) stays reserved until stored.
+    let (events_json, byte_size, inline_text_reservation) =
         decoded.map_err(|rejection| match rejection {
             Some(error) => gunzip_rejection(error),
             None => decode_busy(),
@@ -7291,21 +8110,51 @@ async fn handle_replay_blob_inner(
     let timestamp = chrono::Utc::now()
         .format("%Y-%m-%d %H:%M:%S%.9f")
         .to_string();
-    let row = serde_json::json!({
-        "org_id": org_id,
-        "session_id": session_id,
-        "chunk_seq": chunk_seq,
-        "timestamp": timestamp,
-        "duration_ms": duration_ms,
-        "event_count": event_count,
-        "byte_size": byte_size,
-        "events": events_json,
-        "is_checkpoint": is_checkpoint,
-        "retention_days": retention_days,
-    });
-    let serialized = serde_json::to_vec(&row).map_err(|e| {
-        ApiError::service_unavailable(format!("failed to serialize replay events: {e}"))
-    })?;
+    let (serialized, _inline_text_reservation) = if events_json.is_empty() {
+        let row = serde_json::json!({
+            "org_id": org_id,
+            "session_id": session_id,
+            "chunk_seq": chunk_seq,
+            "timestamp": timestamp,
+            "duration_ms": duration_ms,
+            "event_count": event_count,
+            "byte_size": byte_size,
+            "events": events_json,
+            "is_checkpoint": is_checkpoint,
+            "retention_days": retention_days,
+        });
+        let serialized = serde_json::to_vec(&row).map_err(|e| {
+            ApiError::service_unavailable(format!("failed to serialize replay events: {e}"))
+        })?;
+        (serialized, inline_text_reservation)
+    } else {
+        // Offload multi-megabyte inline rrweb JSON escaping off the Tokio worker thread.
+        let row_org_id = org_id.clone();
+        let row_session_id = session_id.clone();
+        tokio::task::spawn_blocking(move || {
+            let row = serde_json::json!({
+                "org_id": row_org_id,
+                "session_id": row_session_id,
+                "chunk_seq": chunk_seq,
+                "timestamp": timestamp,
+                "duration_ms": duration_ms,
+                "event_count": event_count,
+                "byte_size": byte_size,
+                "events": events_json,
+                "is_checkpoint": is_checkpoint,
+                "retention_days": retention_days,
+            });
+            let serialized = serde_json::to_vec(&row).map_err(|e| {
+                ApiError::service_unavailable(format!("failed to serialize replay events: {e}"))
+            })?;
+            Ok::<_, ApiError>((serialized, inline_text_reservation))
+        })
+        .await
+        .map_err(|join_error| {
+            error!(error = %join_error, "Replay chunk serialize task failed");
+            ApiError::service_unavailable("Ingest gateway failed to serialize replay events")
+        })??
+    };
     pipeline
         .accept_rows_to(
             &org_id,
@@ -7338,12 +8187,55 @@ struct LogpushQuery {
     secret: Option<String>,
 }
 
+/// Longer than any connector secret Maple issues. Longer values are rejected
+/// before hashing, lookup, or negative caching.
+const MAX_CONNECTOR_SECRET_LEN: usize = 256;
+
+/// Upper bound on an OIDC JWT sent by GCP Pub/Sub push auth. Real Google RS256
+/// tokens are ~1–2 KiB; anything past this is rejected before base64/JSON/RSA work.
+const MAX_GCP_OIDC_TOKEN_LEN: usize = 8 * 1024;
+
+/// Header carrying a Cloudflare Logpush connector secret, avoiding query-string
+/// secrets in access logs while remaining backwards-compatible with `?secret=...`.
+const CONNECTOR_SECRET_HEADER: &str = "x-maple-connector-secret";
+
+fn extract_cloudflare_secret<'a>(
+    headers: &'a HeaderMap,
+    query_secret: Option<&'a str>,
+) -> Option<&'a str> {
+    if let Some(secret) = headers
+        .get(CONNECTOR_SECRET_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        return (secret.len() <= MAX_CONNECTOR_SECRET_LEN).then_some(secret);
+    }
+    if let Some(token) = headers
+        .get(AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .filter(|value| {
+            value
+                .get(..7)
+                .is_some_and(|prefix| prefix.eq_ignore_ascii_case("Bearer "))
+        })
+        .and_then(|value| value.get(7..))
+        .map(str::trim)
+        .filter(|token| !token.is_empty())
+    {
+        return (token.len() <= MAX_CONNECTOR_SECRET_LEN).then_some(token);
+    }
+    query_secret
+        .map(str::trim)
+        .filter(|value| !value.is_empty() && value.len() <= MAX_CONNECTOR_SECRET_LEN)
+}
+
 async fn handle_cloudflare_logpush_http_requests(
     State(state): State<Arc<AppState>>,
     Path(connector_id): Path<String>,
     Query(query): Query<LogpushQuery>,
     headers: HeaderMap,
-    body: Bytes,
+    body: axum::body::Body,
 ) -> Response {
     handle_cloudflare_logpush(state, connector_id, query.secret, headers, body).await
 }
@@ -7351,11 +8243,10 @@ async fn handle_cloudflare_logpush_http_requests(
 async fn handle_signal(
     state: Arc<AppState>,
     headers: HeaderMap,
-    body: Bytes,
+    body: axum::body::Body,
     ingress: Ingress,
 ) -> Response {
     let start = Instant::now();
-    let body_bytes = body.len();
     let signal = ingress.signal();
 
     metrics::request_started();
@@ -7372,7 +8263,7 @@ async fn handle_signal(
         "maple.ingest.reject_reason" = tracing::field::Empty,
         "http.request.method" = "POST",
         "http.route" = %route,
-        "http.request.body.size" = body_bytes,
+        "http.request.body.size" = tracing::field::Empty,
         "http.response.status_code" = tracing::field::Empty,
         "error.type" = tracing::field::Empty,
         "maple.signal" = signal.path(),
@@ -7443,31 +8334,28 @@ async fn handle_cloudflare_logpush(
     connector_id: String,
     secret: Option<String>,
     headers: HeaderMap,
-    body: Bytes,
+    body: axum::body::Body,
 ) -> Response {
     let start = Instant::now();
-    let body_bytes = body.len();
 
     metrics::request_started();
     let _guard = InFlightGuard;
 
-    let route = format!("/v1/logpush/cloudflare/http_requests/{connector_id}");
-    let otel_name = format!("POST {route}");
     let span = tracing::info_span!(
         "cloudflare_logpush",
-        otel.name = %otel_name,
+        otel.name = "POST /v1/logpush/cloudflare/http_requests/{connector_id}",
         otel.kind = "server",
         otel.status_code = tracing::field::Empty,
         otel.status_description = tracing::field::Empty,
         "maple.ingest.reject_reason" = tracing::field::Empty,
         "http.request.method" = "POST",
         "http.route" = "/v1/logpush/cloudflare/http_requests/{connector_id}",
-        "http.request.body.size" = body_bytes,
+        "http.request.body.size" = tracing::field::Empty,
         "http.response.status_code" = tracing::field::Empty,
         "error.type" = tracing::field::Empty,
         "maple.signal" = "logs",
         "maple.org_id" = tracing::field::Empty,
-        "maple.cloudflare.connector_id" = %connector_id,
+        "maple.cloudflare.connector_id" = tracing::field::Empty,
         "maple.cloudflare.dataset" = "http_requests",
         "maple.cloudflare.is_validation" = tracing::field::Empty,
         "maple.ingest.self_managed" = tracing::field::Empty,
@@ -7492,15 +8380,26 @@ async fn handle_cloudflare_logpush(
             let status_code = response.status().as_u16();
             let is_validation = outcome == LogpushOutcome::Validation;
             span_handle.record("http.response.status_code", status_code);
-            span_handle.record("otel.status_code", "Ok");
             span_handle.record("maple.ingest.item_count", item_count);
             span_handle.record("maple.cloudflare.is_validation", is_validation);
-            if outcome == LogpushOutcome::SourcePaused {
-                span_handle.record("maple.ingest.reject_reason", "source_paused");
-            }
-            metrics::request_completed("logs", "ok", "none", duration.as_secs_f64());
-            if outcome != LogpushOutcome::SourcePaused {
-                metrics::cloudflare_batch("http_requests", is_validation);
+            if outcome == LogpushOutcome::Rejected {
+                span_handle.record("error.type", "forward");
+                record_rejection_reason(
+                    &span_handle,
+                    status_code,
+                    "forward",
+                    "Upstream collector rejected batch",
+                );
+                metrics::request_completed("logs", "error", "forward", duration.as_secs_f64());
+            } else {
+                span_handle.record("otel.status_code", "Ok");
+                if outcome == LogpushOutcome::SourcePaused {
+                    span_handle.record("maple.ingest.reject_reason", "source_paused");
+                }
+                metrics::request_completed("logs", "ok", "none", duration.as_secs_f64());
+                if outcome != LogpushOutcome::SourcePaused {
+                    metrics::cloudflare_batch("http_requests", is_validation);
+                }
             }
             debug!(
                 status = status_code,
@@ -7539,7 +8438,7 @@ async fn handle_cloudflare_logpush(
 async fn handle_signal_inner(
     state: &AppState,
     headers: &HeaderMap,
-    body: Bytes,
+    body: impl Into<axum::body::Body>,
     ingress: Ingress,
 ) -> Result<(Response, usize, String, usize), (ApiError, &'static str)> {
     let signal = ingress.signal();
@@ -7651,18 +8550,6 @@ async fn handle_signal_inner(
             )
         })?;
 
-    if body.len() > state.config.max_request_body_bytes {
-        warn!(
-            body_bytes = body.len(),
-            max_bytes = state.config.max_request_body_bytes,
-            "Payload too large"
-        );
-        return Err((
-            ApiError::payload_too_large("Request body too large"),
-            "payload_too_large",
-        ));
-    }
-
     let content_type = headers
         .get(CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
@@ -7705,10 +8592,8 @@ async fn handle_signal_inner(
         content_encoding.as_deref().unwrap_or("identity"),
     );
 
-    metrics::request_body_bytes(signal.path(), body.len() as u64);
-
-    // Before the body is decoded, so a denied org's request is not gunzipped
-    // and parsed only to be refused.
+    // Before the body is read or decoded, so a denied org's request is never
+    // buffered, gunzipped, or parsed only to be refused.
     if resolved_key.org_id != SENTINEL_ORG_ID {
         if let Some(error) = entitlement_rejection(state, &resolved_key.org_id, signal.path()).await
         {
@@ -7738,13 +8623,34 @@ async fn handle_signal_inner(
             ));
         }
     };
+
+    let (body, body_reservation) = read_body_limited(
+        body.into(),
+        state.config.max_request_body_bytes,
+        &state.decode_memory,
+    )
+    .await
+    .map_err(|error| {
+        let kind = error.error_kind();
+        (error, kind)
+    })?;
     let body_bytes = body.len();
+    Span::current().record("http.request.body.size", body_bytes);
+    metrics::request_body_bytes(signal.path(), body_bytes as u64);
+
     let DecodedBody {
         payload: mut decoded,
         decoded_bytes,
         memory: mut decode_memory,
         prometheus,
-    } = decode_otlp_body(state, body, encoding, ingress, payload_format)
+    } = decode_otlp_body(
+        state,
+        body,
+        body_reservation,
+        encoding,
+        ingress,
+        payload_format,
+    )
         .await
         .map_err(|DecodeRefusal { error, stage }| {
             warn!(
@@ -7768,7 +8674,14 @@ async fn handle_signal_inner(
     metrics::decoded_body_bytes(signal.path(), decoded_bytes as u64);
 
     apply_header_source_claim(&mut decoded, headers, &resolved_key);
-    let mut claims = verify_claims_and_enrich(state, &mut decoded, &resolved_key).await;
+    let mut claims = verify_claims_and_enrich(
+        state,
+        &mut decoded,
+        &resolved_key,
+        Some(&mut decode_memory),
+    )
+    .await
+    .map_err(|error| (error, "enrich"))?;
     if claims.all_paused {
         // Like a paused token source: success to the sender, nothing written or billed.
         return Ok((
@@ -7885,18 +8798,17 @@ async fn handle_cloudflare_logpush_inner(
     connector_id: &str,
     secret: Option<&str>,
     headers: &HeaderMap,
-    body: Bytes,
+    body: impl Into<axum::body::Body>,
 ) -> Result<(Response, usize, String, LogpushOutcome), (ApiError, &'static str)> {
-    let secret = secret
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| {
-            warn!("Missing Cloudflare connector secret");
-            (
-                ApiError::unauthorized("Invalid connector credentials"),
-                "auth",
-            )
-        })?;
+    let secret = extract_cloudflare_secret(headers, secret);
+    let (Some(secret), true) = (secret, is_connector_id(connector_id)) else {
+        warn!("Missing Cloudflare connector secret or malformed connector id");
+        return Err((
+            ApiError::unauthorized("Invalid connector credentials"),
+            "auth",
+        ));
+    };
+    Span::current().record("maple.cloudflare.connector_id", connector_id);
 
     let resolved = state
         .cloudflare_resolver
@@ -7957,23 +8869,6 @@ async fn handle_cloudflare_logpush_inner(
             )
         })?;
 
-    if body.len() > state.config.max_request_body_bytes {
-        warn!(
-            body_bytes = body.len(),
-            max_bytes = state.config.max_request_body_bytes,
-            connector_id = %resolved.connector_id,
-            "Cloudflare Logpush payload too large"
-        );
-        state
-            .cloudflare_resolver
-            .record_failure(&resolved.connector_id, "Request body too large")
-            .await;
-        return Err((
-            ApiError::payload_too_large("Request body too large"),
-            "payload_too_large",
-        ));
-    }
-
     let content_type = headers
         .get(CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
@@ -7999,7 +8894,7 @@ async fn handle_cloudflare_logpush_inner(
         .map(|value| value.trim().to_ascii_lowercase())
         .filter(|value| !value.is_empty() && value != "identity");
 
-    // Before the body is decoded, as in `handle_signal_inner`. Cloudflare's
+    // Before the body is read or decoded, as in `handle_signal_inner`. Cloudflare's
     // destination-validation ping is gated with everything else: it can only be
     // told apart from a log batch by decoding it.
     if resolved.org_id != SENTINEL_ORG_ID {
@@ -8023,6 +8918,27 @@ async fn handle_cloudflare_logpush_inner(
         }
     };
 
+    let (body, mut reservation) = match read_body_limited(
+        body.into(),
+        state.config.max_request_body_bytes,
+        &state.decode_memory,
+    )
+    .await
+    {
+        Ok(result) => result,
+        Err(error) => {
+            let kind = error.error_kind();
+            if error.status == StatusCode::PAYLOAD_TOO_LARGE {
+                state
+                    .cloudflare_resolver
+                    .record_failure(&resolved.connector_id, "Request body too large")
+                    .await;
+            }
+            return Err((error, kind));
+        }
+    };
+    Span::current().record("http.request.body.size", body.len());
+
     enum DecodedCloudflare {
         Validation,
         Records {
@@ -8034,11 +8950,7 @@ async fn handle_cloudflare_logpush_inner(
 
     let max_decoded = state.config.max_decoded_body_bytes;
     let heap_budget = state.config.max_decode_heap_bytes;
-    let mut reservation = state.decode_memory.reservation();
     let busy = || (decode_busy(), "decode_busy");
-    if !reservation.try_add(body.len() as u64) {
-        return Err(busy());
-    }
     let resolved_for_build = resolved.clone();
     let decoded_cf = tokio::task::spawn_blocking(move || {
         let payload = if gzip {
@@ -8163,6 +9075,28 @@ async fn handle_cloudflare_logpush_inner(
                 }
             };
 
+            let stored = batch_was_stored(
+                response.status().is_success(),
+                state.config.write_mode,
+                native_destination_for(&resolved_key),
+            );
+            if !stored {
+                let detail = format!(
+                    "Upstream collector rejected batch (HTTP {})",
+                    response.status().as_u16()
+                );
+                state
+                    .cloudflare_resolver
+                    .record_failure(&resolved.connector_id, &detail)
+                    .await;
+                return Ok((
+                    response,
+                    0,
+                    resolved.org_id.clone(),
+                    LogpushOutcome::Rejected,
+                ));
+            }
+
             state
                 .cloudflare_resolver
                 .record_success(&resolved.connector_id)
@@ -8215,7 +9149,7 @@ async fn handle_gcp_logpush(
     Path(connector_id): Path<String>,
     Query(query): Query<LogpushQuery>,
     headers: HeaderMap,
-    body: Bytes,
+    body: axum::body::Body,
 ) -> Response {
     let start = Instant::now();
 
@@ -8231,7 +9165,7 @@ async fn handle_gcp_logpush(
         "maple.ingest.reject_reason" = tracing::field::Empty,
         "http.request.method" = "POST",
         "http.route" = "/v1/logpush/gcp/{connector_id}",
-        "http.request.body.size" = body.len(),
+        "http.request.body.size" = tracing::field::Empty,
         "http.response.status_code" = tracing::field::Empty,
         "error.type" = tracing::field::Empty,
         "maple.signal" = "logs",
@@ -8354,11 +9288,15 @@ enum GcpPushCredential<'a> {
 
 /// Returns Ok((ack response, what the ack means)) or
 /// Err((ApiError, error_kind_label)).
+#[expect(
+    clippy::too_many_lines,
+    reason = "one linear request pass with early returns for each GCP push outcome"
+)]
 async fn handle_gcp_logpush_inner(
     state: &AppState,
     connector_id: &str,
     credential: Option<GcpPushCredential<'_>>,
-    body: Bytes,
+    body: impl Into<axum::body::Body>,
 ) -> Result<(Response, GcpPushOutcome), (ApiError, &'static str)> {
     let unauthorized = || {
         (
@@ -8367,8 +9305,13 @@ async fn handle_gcp_logpush_inner(
         )
     };
     let credential = credential.filter(|credential| match credential {
-        GcpPushCredential::Token(value) | GcpPushCredential::Secret(value) => {
-            !value.trim().is_empty()
+        GcpPushCredential::Token(value) => {
+            let trimmed = value.trim();
+            !trimmed.is_empty() && trimmed.len() <= MAX_GCP_OIDC_TOKEN_LEN
+        }
+        GcpPushCredential::Secret(value) => {
+            let trimmed = value.trim();
+            !trimmed.is_empty() && trimmed.len() <= MAX_CONNECTOR_SECRET_LEN
         }
     });
     let (Some(credential), true) = (credential, is_connector_id(connector_id)) else {
@@ -8436,57 +9379,6 @@ async fn handle_gcp_logpush_inner(
             )
         })?;
 
-    // A setup script run reporting what it applied. Ahead of everything a log
-    // goes through: it is told to a connector whose log forwarding is off as
-    // well, and it is neither stored nor metered. A report that cannot be
-    // written is refused, so Pub/Sub delivers it again.
-    if let Some(report) = gcp_logging::parse_setup_report(&body) {
-        if !state
-            .gcp_resolver
-            .take_setup_report_slot(connector_id)
-            .await
-        {
-            warn!(org_id, connector_id, "GCP setup report rate limit exceeded");
-            return Err((
-                ApiError::too_many_requests("Too many setup reports"),
-                "throttle",
-            ));
-        }
-        state
-            .gcp_resolver
-            .store
-            .record_gcp_setup_report(connector_id, report, current_time_millis())
-            .await
-            .map_err(|error| {
-                error!(error = %error, connector_id, "Failed to record GCP setup report");
-                (
-                    ApiError::service_unavailable("Setup report could not be recorded"),
-                    "setup_report",
-                )
-            })?;
-        return Ok((StatusCode::OK.into_response(), GcpPushOutcome::SetupReport));
-    }
-
-    // Acked, not rejected: the sink keeps pushing until the customer removes
-    // it, and Pub/Sub would redeliver every refused entry for its retention.
-    // Ahead of the entitlement check and metering, so nothing is billed.
-    if !resolved.logs_enabled {
-        debug!(
-            org_id,
-            connector_id, "GCP log forwarding is off; entry acked and dropped"
-        );
-        return Ok((StatusCode::OK.into_response(), GcpPushOutcome::LogsDisabled));
-    }
-    // A paused integration source: acked like a paused token source, nothing stored or billed.
-    if resolved.source_pause.is_paused(current_time_millis()) {
-        metrics::source_paused_drop(org_id, Signal::Logs.path());
-        debug!(
-            org_id,
-            connector_id, "GCP integration source paused; entry acked and dropped"
-        );
-        return Ok((StatusCode::OK.into_response(), GcpPushOutcome::SourcePaused));
-    }
-
     let _org_inflight_permit = state
         .org_inflight_limiter
         .try_acquire(org_id)
@@ -8501,28 +9393,163 @@ async fn handle_gcp_logpush_inner(
             )
         })?;
 
-    let Some(entry) = gcp_logging::parse_log_entry(&body) else {
-        // Not `warn!`: a wrapped subscription fails this way on every log line.
-        debug!(
-            org_id,
-            connector_id,
-            body_bytes = body.len(),
-            "GCP push payload is not a LogEntry; acked and dropped"
-        );
-        metrics::org_data_loss(org_id, Signal::Logs.path(), "decode");
-        state
-            .gcp_resolver
-            .record_health(connector_id, Some(gcp_logging::NOT_A_LOG_ENTRY))
-            .await;
-        return Ok((StatusCode::OK.into_response(), GcpPushOutcome::NotALogEntry));
-    };
+    let (body, mut reservation) = read_body_limited(
+        body.into(),
+        state.config.max_request_body_bytes,
+        &state.decode_memory,
+    )
+    .await
+    .map_err(|error| {
+        let kind = error.error_kind();
+        (error, kind)
+    })?;
+    let body_len = body.len();
+    Span::current().record("http.request.body.size", body_len);
 
-    // An Admin Activity or Policy Denied entry is an audit event, not a log:
-    // it goes to the audit trail, unmetered, ahead of the plan check on logs
-    // and of the org's ingest rules, which are about what it keeps of its logs.
-    if state.config.stores_audit_trail() {
-        let now_ms = audit_trail::now_ms();
-        if let Some(event) = audit_trail::gcp_entry(&entry, now_ms) {
+    enum GcpParsed {
+        SetupReport(gcp_logging::SetupReport),
+        LogsDisabled,
+        SourcePaused,
+        NotALogEntry,
+        AuditEvent {
+            row: Vec<u8>,
+            reservation: DecodeReservation,
+        },
+        Log {
+            request: ExportLogsServiceRequest,
+            reservation: DecodeReservation,
+        },
+    }
+
+    let heap_budget = state.config.max_decode_heap_bytes;
+    let logs_enabled = resolved.logs_enabled;
+    let source_paused = resolved.source_pause.is_paused(current_time_millis());
+    let stores_audit_trail = state.config.stores_audit_trail();
+    let parse_connector_id = connector_id.to_owned();
+    let parse_org_id = org_id.to_owned();
+    let parse_source_id = resolved.key.source_public_id().map(str::to_owned);
+
+    let parsed = tokio::task::spawn_blocking(move || {
+        let estimate = decode_budget::json_cost(&body, heap_budget).map_err(
+            |decode_budget::OverBudget| (over_decode_budget(heap_budget), "payload_too_large"),
+        )?;
+        if !reservation.try_add(estimate) {
+            return Err((decode_busy(), "decode_busy"));
+        }
+        // A setup script run reporting what it applied. Ahead of everything a log
+        // goes through: it is told to a connector whose log forwarding is off as
+        // well, and it is neither stored nor metered.
+        if let Some(report) = gcp_logging::parse_setup_report(&body) {
+            return Ok(GcpParsed::SetupReport(report));
+        }
+        if !logs_enabled {
+            return Ok(GcpParsed::LogsDisabled);
+        }
+        if source_paused {
+            return Ok(GcpParsed::SourcePaused);
+        }
+        let Some(entry) = gcp_logging::parse_log_entry(&body) else {
+            return Ok(GcpParsed::NotALogEntry);
+        };
+        if stores_audit_trail {
+            let now_ms = audit_trail::now_ms();
+            if let Some(event) = audit_trail::gcp_entry(&entry, now_ms) {
+                let row = event.to_row(&parse_org_id, now_ms);
+                drop(entry);
+                drop(body);
+                reservation.shrink_to(row.len() as u64);
+                return Ok(GcpParsed::AuditEvent { row, reservation });
+            }
+        }
+        let request = gcp_logging::build_logs_request(
+            &entry,
+            &gcp_logging::Connector {
+                id: &parse_connector_id,
+                org_id: &parse_org_id,
+                source_id: parse_source_id.as_deref(),
+            },
+            current_time_unix_nano(),
+        );
+        drop(entry);
+        drop(body);
+        reservation.shrink_to(estimate);
+        Ok(GcpParsed::Log {
+            request,
+            reservation,
+        })
+    })
+    .await
+    .map_err(|join_error| {
+        error!(error = %join_error, "GCP Logpush decode task failed");
+        (
+            ApiError::service_unavailable("Ingest gateway failed to decode the request"),
+            "decode_panic",
+        )
+    })??;
+
+    let (request, mut decode_memory) = match parsed {
+        GcpParsed::SetupReport(report) => {
+            if !state
+                .gcp_resolver
+                .take_setup_report_slot(connector_id)
+                .await
+            {
+                warn!(org_id, connector_id, "GCP setup report rate limit exceeded");
+                return Err((
+                    ApiError::too_many_requests("Too many setup reports"),
+                    "throttle",
+                ));
+            }
+            state
+                .gcp_resolver
+                .store
+                .record_gcp_setup_report(connector_id, report, current_time_millis())
+                .await
+                .map_err(|error| {
+                    error!(error = %error, connector_id, "Failed to record GCP setup report");
+                    (
+                        ApiError::service_unavailable("Setup report could not be recorded"),
+                        "setup_report",
+                    )
+                })?;
+            return Ok((StatusCode::OK.into_response(), GcpPushOutcome::SetupReport));
+        }
+        GcpParsed::LogsDisabled => {
+            // Acked, not rejected: the sink keeps pushing until the customer removes
+            // it, and Pub/Sub would redeliver every refused entry for its retention.
+            debug!(
+                org_id,
+                connector_id, "GCP log forwarding is off; entry acked and dropped"
+            );
+            return Ok((StatusCode::OK.into_response(), GcpPushOutcome::LogsDisabled));
+        }
+        GcpParsed::SourcePaused => {
+            metrics::source_paused_drop(org_id, Signal::Logs.path());
+            debug!(
+                org_id,
+                connector_id, "GCP integration source paused; entry acked and dropped"
+            );
+            return Ok((StatusCode::OK.into_response(), GcpPushOutcome::SourcePaused));
+        }
+        GcpParsed::NotALogEntry => {
+            // Not `warn!`: a wrapped subscription fails this way on every log line.
+            debug!(
+                org_id,
+                connector_id,
+                body_bytes = body_len,
+                "GCP push payload is not a LogEntry; acked and dropped"
+            );
+            metrics::org_data_loss(org_id, Signal::Logs.path(), "decode");
+            state
+                .gcp_resolver
+                .record_health(connector_id, Some(gcp_logging::NOT_A_LOG_ENTRY))
+                .await;
+            return Ok((StatusCode::OK.into_response(), GcpPushOutcome::NotALogEntry));
+        }
+        GcpParsed::AuditEvent {
+            row,
+            reservation: _reservation,
+        } => {
             // Refused, Pub/Sub redelivers with backoff: delayed, not lost.
             audit_trail_rate_gate(state, org_id, "gcp", AUDIT_TRAIL_GCP_ORG_RPS)
                 .await
@@ -8533,9 +9560,7 @@ async fn handle_gcp_logpush_inner(
                 "Audit event storage is not configured",
             )
             .map_err(|error| (error, "forward"))?;
-            if let Err(error) =
-                store_audit_trail_rows(pipeline, org_id, vec![event.to_row(org_id, now_ms)]).await
-            {
+            if let Err(error) = store_audit_trail_rows(pipeline, org_id, vec![row]).await {
                 state
                     .gcp_resolver
                     .record_health(connector_id, Some(gcp_logging::ENTRY_NOT_STORED))
@@ -8546,7 +9571,11 @@ async fn handle_gcp_logpush_inner(
             state.resolver.note_source_use(&resolved.key, false);
             return Ok((StatusCode::OK.into_response(), GcpPushOutcome::AuditEvent));
         }
-    }
+        GcpParsed::Log {
+            request,
+            reservation,
+        } => (request, reservation),
+    };
 
     if let Some(error) = entitlement_rejection(state, org_id, Signal::Logs.path()).await {
         state
@@ -8555,16 +9584,8 @@ async fn handle_gcp_logpush_inner(
             .await;
         return Err((error, "billing_limit"));
     }
-    let request = gcp_logging::build_logs_request(
-        &entry,
-        &gcp_logging::Connector {
-            id: connector_id,
-            org_id,
-            source_id: resolved.key.source_public_id(),
-        },
-        current_time_unix_nano(),
-    );
     let mut retained = Retained::default();
+    let decode_heap = decode_memory.held_bytes();
     let response = match process_decoded_payload(
         state,
         Signal::Logs,
@@ -8574,8 +9595,11 @@ async fn handle_gcp_logpush_inner(
         &resolved.key,
         &[],
         &mut retained,
-        Received::unbudgeted(body.len()),
-        None,
+        Received {
+            bytes: body_len,
+            decode_heap,
+        },
+        Some(&mut decode_memory),
     )
     .await
     {
@@ -8586,7 +9610,10 @@ async fn handle_gcp_logpush_inner(
                 .gcp_resolver
                 .record_health(connector_id, Some(gcp_logging::RULES_SCAN_BUDGET))
                 .await;
-            return Ok((StatusCode::OK.into_response(), GcpPushOutcome::RulesScanBudget));
+            return Ok((
+                StatusCode::OK.into_response(),
+                GcpPushOutcome::RulesScanBudget,
+            ));
         }
         Err(error) => {
             state
@@ -8596,11 +9623,31 @@ async fn handle_gcp_logpush_inner(
             return Err((error, "forward"));
         }
     };
+    if !batch_was_stored(
+        response.status().is_success(),
+        state.config.write_mode,
+        native_destination_for(&resolved.key),
+    ) {
+        state
+            .gcp_resolver
+            .record_health(connector_id, Some(gcp_logging::ENTRY_NOT_STORED))
+            .await;
+        return Err((
+            ApiError::new(
+                response.status(),
+                format!(
+                    "Upstream collector rejected batch (HTTP {})",
+                    response.status().as_u16()
+                ),
+            ),
+            "forward",
+        ));
+    }
     state.gcp_resolver.record_health(connector_id, None).await;
     state.resolver.note_source_use(&resolved.key, false);
 
     // Metered on the push body, scaled to what the ingest rules left; nothing when they dropped it.
-    let metered_bytes = retained.metered_bytes(body.len());
+    let metered_bytes = retained.metered_bytes(body_len);
     if metered_bytes > 0 {
         if let Some(usage) = &state.usage_metrics {
             usage.record(
@@ -8677,7 +9724,7 @@ async fn handle_aws_firehose(
     State(state): State<Arc<AppState>>,
     Path(connection_id): Path<String>,
     headers: HeaderMap,
-    body: Bytes,
+    body: axum::body::Body,
 ) -> Response {
     let start = Instant::now();
 
@@ -8693,7 +9740,7 @@ async fn handle_aws_firehose(
         "maple.ingest.reject_reason" = tracing::field::Empty,
         "http.request.method" = "POST",
         "http.route" = "/v1/firehose/aws/{connection_id}",
-        "http.request.body.size" = body.len(),
+        "http.request.body.size" = tracing::field::Empty,
         "http.response.status_code" = tracing::field::Empty,
         "error.type" = tracing::field::Empty,
         "maple.signal" = "metrics",
@@ -8779,7 +9826,7 @@ async fn handle_aws_firehose_inner(
     connection_id: &str,
     access_key: Option<&str>,
     content_encoding: Option<&str>,
-    body: Bytes,
+    body: impl Into<axum::body::Body>,
     request_id: &mut String,
 ) -> Result<AwsStreamOutcome, (ApiError, &'static str)> {
     let unauthorized = || {
@@ -8788,7 +9835,9 @@ async fn handle_aws_firehose_inner(
             "auth",
         )
     };
-    let access_key = access_key.map(str::trim).filter(|key| !key.is_empty());
+    let access_key = access_key
+        .map(str::trim)
+        .filter(|key| !key.is_empty() && key.len() <= MAX_CONNECTOR_SECRET_LEN);
     let (Some(access_key), true) = (access_key, is_aws_connection_id(connection_id)) else {
         warn!("Missing Firehose access key or malformed AWS connection id");
         return Err(unauthorized());
@@ -8853,12 +9902,25 @@ async fn handle_aws_firehose_inner(
         return Err((error, "billing_limit"));
     }
 
+    let (body, reservation) = read_body_limited(
+        body.into(),
+        state.config.max_request_body_bytes,
+        &state.decode_memory,
+    )
+    .await
+    .map_err(|error| {
+        let kind = error.error_kind();
+        (error, kind)
+    })?;
+    Span::current().record("http.request.body.size", body.len());
+
     let Some((requests, decoded_heap, decode_memory)) = read_delivery(
         state,
         connection_id,
         org_id,
         content_encoding,
         body,
+        reservation,
         request_id,
     )
     .await?
@@ -8886,6 +9948,7 @@ async fn read_delivery(
     org_id: &str,
     content_encoding: Option<&str>,
     body: Bytes,
+    mut reservation: DecodeReservation,
     request_id: &mut String,
 ) -> Result<Option<(Vec<ExportMetricsServiceRequest>, u64, DecodeReservation)>, (ApiError, &'static str)>
 {
@@ -8899,8 +9962,7 @@ async fn read_delivery(
     };
     let max_decoded = state.config.max_decoded_body_bytes;
     let heap_budget = state.config.max_decode_heap_bytes;
-    let mut reservation = state.decode_memory.reservation();
-    if !reservation.try_add(body.len() as u64) {
+    if !reservation.try_reserve_to(body.len() as u64) {
         return Err((decode_busy(), "decode_busy"));
     }
 
@@ -9012,28 +10074,45 @@ async fn store_delivery(
 ) -> Result<usize, (ApiError, &'static str)> {
     let org_id = key.org_id.as_str();
     let signal = Signal::Metrics.path();
+    let build_connection_id = connection_id.to_owned();
+    let build_org_id = org_id.to_owned();
+    let build_source_id = key.source_public_id().map(str::to_owned);
     // Metered as CloudWatch sent it, not as the larger expansion Maple stores.
-    let received_bytes: usize = requests.iter().map(Message::encoded_len).sum();
+    let (received_bytes, build_result) = tokio::task::spawn_blocking(move || {
+        let received_bytes: usize = requests.iter().map(Message::encoded_len).sum();
+        let built = aws_metric_stream::build_metrics_request(
+            &requests,
+            &aws_metric_stream::Connection {
+                id: &build_connection_id,
+                org_id: &build_org_id,
+                source_id: build_source_id.as_deref(),
+            },
+        );
+        drop(requests);
+        let build_result = built.map(|built| {
+            decode_memory.shrink_to(decoded_heap);
+            (DecodedPayload::Metrics(built), decode_memory)
+        });
+        (received_bytes, build_result)
+    })
+    .await
+    .map_err(|join_error| {
+        error!(error = %join_error, "AWS Firehose metrics build task failed");
+        (
+            ApiError::service_unavailable("Ingest gateway failed to decode the request"),
+            "decode_panic",
+        )
+    })?;
     Span::current().record("maple.ingest.decoded_bytes", received_bytes);
 
-    let Ok(built) = aws_metric_stream::build_metrics_request(
-        &requests,
-        &aws_metric_stream::Connection {
-            id: connection_id,
-            org_id,
-            source_id: key.source_public_id(),
-        },
-    ) else {
+    let Ok((mut decoded, mut decode_memory)) = build_result else {
         return Err(refuse_oversized_delivery(state, connection_id, org_id).await);
     };
-    let mut decoded = DecodedPayload::Metrics(built);
-    drop(requests);
-    decode_memory.shrink_to(decoded_heap);
     let item_count = decoded.item_count();
     let mut retained = Retained::default();
     if item_count > 0 {
         let decode_heap = decode_memory.held_bytes();
-        if let Err(error) = process_decoded_payload(
+        let response = match process_decoded_payload(
             state,
             Signal::Metrics,
             PayloadFormat::Protobuf,
@@ -9050,11 +10129,34 @@ async fn store_delivery(
         )
         .await
         {
+            Ok(response) => response,
+            Err(error) => {
+                state
+                    .aws_resolver
+                    .record_health(connection_id, Some(aws_metric_stream::DELIVERY_NOT_STORED))
+                    .await;
+                return Err((error, "forward"));
+            }
+        };
+        if !batch_was_stored(
+            response.status().is_success(),
+            state.config.write_mode,
+            native_destination_for(key),
+        ) {
             state
                 .aws_resolver
                 .record_health(connection_id, Some(aws_metric_stream::DELIVERY_NOT_STORED))
                 .await;
-            return Err((error, "forward"));
+            return Err((
+                ApiError::new(
+                    response.status(),
+                    format!(
+                        "Upstream collector rejected delivery (HTTP {})",
+                        response.status().as_u16()
+                    ),
+                ),
+                "forward",
+            ));
         }
     }
     state.aws_resolver.record_health(connection_id, None).await;
@@ -9578,12 +10680,12 @@ fn decode_busy() -> ApiError {
 async fn decode_otlp_body(
     state: &AppState,
     body: Bytes,
+    mut reservation: DecodeReservation,
     encoding: BodyEncoding,
     ingress: Ingress,
     payload_format: PayloadFormat,
 ) -> Result<DecodedBody, DecodeRefusal> {
     let signal = ingress.signal();
-    let mut reservation = state.decode_memory.reservation();
     let (max_decoded, heap_budget) = (
         state.config.max_decoded_body_bytes,
         state.config.max_decode_heap_bytes,
@@ -9597,8 +10699,8 @@ async fn decode_otlp_body(
         let decode_span = parent.in_scope(|| decode_internal_span(encoding.label(), body.len()));
         let payload = {
             let _guard = decode_span.enter();
-            // The body is already buffered; counting it sheds the rest of a burst.
-            if !reservation.try_add(body.len() as u64) {
+            // Ensure the raw body is accounted for (a no-op when already reserved by `read_body_limited`).
+            if !reservation.try_reserve_to(body.len() as u64) {
                 return Err(refuse(&decode_span, decode_busy(), "decode_busy"));
             }
             let payload = if encoding == BodyEncoding::Identity {
@@ -9965,7 +11067,8 @@ async fn verify_claims_and_enrich(
     state: &AppState,
     decoded: &mut DecodedPayload,
     resolved_key: &ResolvedIngestKey,
-) -> ClaimOutcome {
+    mut decode_memory: Option<&mut DecodeReservation>,
+) -> Result<ClaimOutcome, ApiError> {
     let claims = claimed_source_ids(decoded, resolved_key);
     let overflow = overflow_source_claims(decoded, &claims);
     let mut verified = if claims.is_empty() {
@@ -9999,8 +11102,37 @@ async fn verify_claims_and_enrich(
         }
         debug!(org_id = %resolved_key.org_id, all_paused, "Paused pull source; resources dropped");
     }
-    enrich_decoded_payload(decoded, resolved_key, &verified.active);
-    ClaimOutcome {
+    match decoded {
+        DecodedPayload::Traces(request) => {
+            enrich_trace_resource_attributes(request, resolved_key, &verified.active);
+            if !all_paused && !request.resource_spans.is_empty() {
+                let mut owned = std::mem::take(request);
+                let moved_reservation = decode_memory.as_deref_mut().map(|reservation| {
+                    std::mem::replace(reservation, state.decode_memory.reservation())
+                });
+                let (stamped, returned_reservation) = tokio::task::spawn_blocking(move || {
+                    ai_session::stamp_trace_request(&mut owned);
+                    (owned, moved_reservation)
+                })
+                .await
+                .map_err(|join_error| {
+                    error!(error = %join_error, "AI session trace stamping task failed");
+                    ApiError::service_unavailable("Ingest gateway failed to enrich trace batch")
+                })?;
+                *request = stamped;
+                if let (Some(target), Some(returned)) = (decode_memory, returned_reservation) {
+                    *target = returned;
+                }
+            }
+        }
+        DecodedPayload::Logs(request) => {
+            enrich_logs_request(request, resolved_key, &verified.active);
+        }
+        DecodedPayload::Metrics(request) => {
+            enrich_metrics_request(request, resolved_key, &verified.active);
+        }
+    }
+    Ok(ClaimOutcome {
         claimed_sources: verified
             .active
             .iter()
@@ -10010,7 +11142,7 @@ async fn verify_claims_and_enrich(
         all_paused,
         retained,
         named_sources: verified.retention,
-    }
+    })
 }
 
 /// Removes every resource whose `maple_source_id` is one of `paused`. True when any was.
@@ -10042,6 +11174,7 @@ fn drop_paused_resources(decoded: &mut DecodedPayload, paused: &[String]) -> boo
 
 /// Stamps the tenant and source onto a decoded payload. `verified_claims` are the
 /// sender's own `maple_source_id` values `verify_source_claims` accepted.
+#[cfg(test)]
 fn enrich_decoded_payload(
     decoded: &mut DecodedPayload,
     resolved_key: &ResolvedIngestKey,
@@ -10125,7 +11258,7 @@ fn count_metric_items(request: &ExportMetricsServiceRequest) -> usize {
         .sum()
 }
 
-fn enrich_trace_request(
+fn enrich_trace_resource_attributes(
     request: &mut ExportTraceServiceRequest,
     resolved_key: &ResolvedIngestKey,
     verified_claims: &[String],
@@ -10134,6 +11267,15 @@ fn enrich_trace_request(
         let resource = resource_span.resource.get_or_insert_with(Resource::default);
         enrich_resource_attributes(&mut resource.attributes, resolved_key, verified_claims);
     }
+}
+
+#[cfg(test)]
+fn enrich_trace_request(
+    request: &mut ExportTraceServiceRequest,
+    resolved_key: &ResolvedIngestKey,
+    verified_claims: &[String],
+) {
+    enrich_trace_resource_attributes(request, resolved_key, verified_claims);
     ai_session::stamp_trace_request(request);
 }
 
@@ -10293,13 +11435,9 @@ fn apply_resource_attribute_overrides(attributes: &mut Vec<KeyValue>, policy: &S
 }
 
 fn upsert_string_attribute(attributes: &mut Vec<KeyValue>, key: &str, value: &str) {
-    if let Some(attribute) = attributes.iter_mut().find(|attribute| attribute.key == key) {
-        attribute.value = Some(AnyValue {
-            value: Some(any_value::Value::StringValue(value.to_owned())),
-        });
-        return;
-    }
-
+    // Drop every prior occurrence so duplicate keys sent by a client cannot win
+    // in last-wins map encoders (ClickHouse `attr_map`).
+    attributes.retain(|attribute| attribute.key != key);
     attributes.push(KeyValue {
         key: key.to_owned(),
         key_strindex: 0,
@@ -10353,6 +11491,7 @@ async fn forward_to_collector(
     content_encoding: Option<&str>,
     body: Vec<u8>,
     resolved_key: &ResolvedIngestKey,
+    already_stored_natively: bool,
 ) -> Result<Response, ApiError> {
     let endpoint = state.config.forward_endpoint.as_str();
     let upstream_pool = "shared";
@@ -10395,10 +11534,12 @@ async fn forward_to_collector(
             url = %url,
             "Collector forwarding failed"
         );
-        collector_unavailable(
-            "Maple could not reach the upstream collector. No data was stored; resend this batch after the suggested delay.",
-            error.to_string(),
-        )
+        let message = if already_stored_natively {
+            "Maple stored this batch in the native pipeline, but could not reach the upstream collector; resending may duplicate data."
+        } else {
+            "Maple could not reach the upstream collector. No data was stored; resend this batch after the suggested delay."
+        };
+        collector_unavailable(message, error.to_string())
     })?;
 
     let forward_duration = forward_start.elapsed();
@@ -10435,13 +11576,25 @@ async fn forward_to_collector(
             org_id = %resolved_key.org_id,
             "Collector returned error"
         );
+        let message = if already_stored_natively {
+            "Maple stored this batch in the native pipeline, but the upstream collector rejected it with a server error; resending may duplicate data."
+        } else {
+            "The upstream collector rejected this batch with a server error. No data was stored; resend it after the suggested delay."
+        };
         return Err(collector_unavailable(
-            "The upstream collector rejected this batch with a server error. No data was stored; resend it after the suggested delay.",
+            message,
             format!("collector responded {upstream_status_code}"),
         ));
     }
 
-    relay_collector_response(response, upstream_status_code, signal, resolved_key).await
+    relay_collector_response(
+        response,
+        upstream_status_code,
+        signal,
+        resolved_key,
+        already_stored_natively,
+    )
+    .await
 }
 
 /// Copy the collector's own (non-5xx) answer back to the caller verbatim, so an
@@ -10451,6 +11604,7 @@ async fn relay_collector_response(
     upstream_status_code: u16,
     signal: Signal,
     resolved_key: &ResolvedIngestKey,
+    already_stored_natively: bool,
 ) -> Result<Response, ApiError> {
     let status = StatusCode::from_u16(upstream_status_code).unwrap_or(StatusCode::BAD_GATEWAY);
 
@@ -10463,10 +11617,12 @@ async fn relay_collector_response(
             key_id = %resolved_key.key_id,
             "Failed reading collector response"
         );
-        collector_unavailable(
-            "Maple could not read the upstream collector's response. The batch may or may not have been stored; resend it after the suggested delay.",
-            error.to_string(),
-        )
+        let message = if already_stored_natively {
+            "Maple stored this batch in the native pipeline, but could not read the upstream collector's response."
+        } else {
+            "Maple could not read the upstream collector's response. The batch may or may not have been stored; resend it after the suggested delay."
+        };
+        collector_unavailable(message, error.to_string())
     })?;
 
     let mut response = Response::builder().status(status);
@@ -10887,11 +12043,16 @@ async fn process_decoded_payload(
             content_encoding,
             outbound_body,
             resolved_key,
+            native,
         )
         .instrument(forward_span)
         .await?;
-        // Counted once the collector took the batch, like the bytes it is billed for.
-        if response.status().is_success() {
+        // Counted once the batch was stored (collector 2xx, or native in dual mode).
+        if batch_was_stored(
+            response.status().is_success(),
+            state.config.write_mode,
+            destination,
+        ) {
             record_rule_stats(state, signal, applied.as_ref());
         }
         return Ok(response);
@@ -11133,38 +12294,43 @@ fn partial_write_message(error: &PipelineError, written: usize, pieces: usize) -
 
 impl OrgRoutingResolver {
     async fn resolve_org_routing(&self, org_id: &str) -> Result<OrgRouting, String> {
-        if let Some(cached) = self.cache.get(org_id).await {
-            return Ok(cached);
-        }
-
-        match self.store.fetch_org_routing(org_id).await {
-            Ok(row) => {
+        match self
+            .cache
+            .try_get_with_by_ref(org_id, async {
+                let row = self.store.fetch_org_routing(org_id).await?;
                 let routing = row.unwrap_or_default();
-                self.remember_org_routing(org_id, routing.clone()).await;
-                Ok(routing)
-            }
+                self.last_known
+                    .insert(org_id.to_owned(), routing.clone())
+                    .await;
+                Ok::<OrgRouting, String>(routing)
+            })
+            .await
+        {
+            Ok(routing) => Ok(routing),
             Err(error) => {
-                if let Some(stale) = self.last_known.get(org_id) {
+                if let Some(stale) = self.last_known.get(org_id).await {
                     warn!(
                         org_id,
                         error = %error,
                         "Org routing refresh failed; serving last-known routing"
                     );
-                    Ok(stale.clone())
+                    Ok(stale)
                 } else {
                     warn!(
                         org_id,
                         error = %error,
-                        "Org routing refresh failed with no last-known routing; using managed Tinybird path"
+                        "Org routing lookup failed with no last-known routing; failing closed"
                     );
-                    Ok(OrgRouting::default())
+                    Err((*error).clone())
                 }
             }
         }
     }
 
     async fn remember_org_routing(&self, org_id: &str, routing: OrgRouting) {
-        self.last_known.insert(org_id.to_owned(), routing.clone());
+        self.last_known
+            .insert(org_id.to_owned(), routing.clone())
+            .await;
         self.cache.insert(org_id.to_owned(), routing).await;
     }
 }
@@ -11293,6 +12459,20 @@ impl IngestKeyResolver {
         if self.recent_key_uses.contains_key(source_id) {
             return;
         }
+        // Synchronously deduplicate bursts for the same source before spawning.
+        let mut claimed = false;
+        self.in_flight_key_uses
+            .entry(source_id.to_owned())
+            .or_insert_with(|| {
+                claimed = true;
+            });
+        if !claimed {
+            return;
+        }
+        let claim = InFlightClaim {
+            map: Arc::clone(&self.in_flight_key_uses),
+            key: source_id.to_owned(),
+        };
         let store = Arc::clone(&self.store);
         let recent = self.recent_key_uses.clone();
         let key_id = source_id.to_owned();
@@ -11301,6 +12481,7 @@ impl IngestKeyResolver {
         span.follows_from(Span::current().id());
         tokio::spawn(
             async move {
+                let _claim = claim;
                 if !recent
                     .entry(key_id.clone())
                     .or_insert(interval)
@@ -11329,6 +12510,20 @@ impl IngestKeyResolver {
         if self.recent_key_rejections.contains_key(&source.id) {
             return;
         }
+        // Synchronously deduplicate bursts for the same source before spawning.
+        let mut claimed = false;
+        self.in_flight_key_rejections
+            .entry(source.id.clone())
+            .or_insert_with(|| {
+                claimed = true;
+            });
+        if !claimed {
+            return;
+        }
+        let claim = InFlightClaim {
+            map: Arc::clone(&self.in_flight_key_rejections),
+            key: source.id.clone(),
+        };
         let store = Arc::clone(&self.store);
         let recent = self.recent_key_rejections.clone();
         let key_id = source.id.clone();
@@ -11336,6 +12531,7 @@ impl IngestKeyResolver {
         span.follows_from(Span::current().id());
         tokio::spawn(
             async move {
+                let _claim = claim;
                 if !recent.entry(key_id.clone()).or_insert(()).await.is_fresh() {
                     return;
                 }
@@ -11357,78 +12553,119 @@ impl IngestKeyResolver {
         if self.blocked_keys.contains(raw_key) {
             return Ok(None);
         }
+        let Some(key_type) = infer_ingest_key_type(raw_key) else {
+            return Ok(None);
+        };
+        if matches!(key_type, IngestKeyType::Connector) {
+            return Ok(None);
+        }
+
+        // Key both positive and negative caches by HMAC hash so raw plaintext
+        // keys are never retained in heap cache keys.
+        let key_hash = hash_ingest_key(raw_key, &self.lookup_hmac_key)?;
+
         // Recorded on `ingest.authenticate` when this runs under the HTTP path;
         // a no-op elsewhere (the field is only declared on that span).
-        if let Some(identity) = self.cache.get(raw_key).await {
+        if let Some(identity) = self.cache.get(&key_hash).await {
             Span::current().record("maple.ingest.cache_hit", true);
             let routing = self.routing.resolve_org_routing(&identity.org_id).await?;
             return Ok(Some(identity.into_resolved(&routing)));
         }
         Span::current().record("maple.ingest.cache_hit", false);
 
-        if self.negative_cache.get(raw_key).await.is_some() {
+        if self.negative_cache.get(&key_hash).await.is_some() {
             return Ok(None);
         }
 
-        let key_type = infer_ingest_key_type(raw_key);
-        let Some(key_type) = key_type else {
-            return Ok(None);
-        };
+        // Singleflight concurrent cache misses for the same key hash, bounded by
+        // `lookup_semaphore` so unknown-key floods cannot starve the read pool.
+        let mut initial_routing: Option<OrgRouting> = None;
+        let result = self
+            .cache
+            .try_get_with(key_hash.clone(), async {
+                if self.negative_cache.get(&key_hash).await.is_some() {
+                    return Err(KeyLookupError::NotFound);
+                }
+                let _permit = tokio::time::timeout(
+                    KEY_LOOKUP_SEMAPHORE_TIMEOUT,
+                    self.lookup_semaphore.acquire(),
+                )
+                .await
+                .map_err(|_| {
+                    KeyLookupError::Store(
+                        "ingest key lookup concurrency limit timed out".to_owned(),
+                    )
+                })?
+                .map_err(|_| {
+                    KeyLookupError::Store("ingest key lookup semaphore closed".to_owned())
+                })?;
 
-        let key_hash = hash_ingest_key(raw_key, &self.lookup_hmac_key)?;
-
-        // LEFT JOIN against org_clickhouse_settings so the initial routing state
-        // is resolved in the same roundtrip as org_id. Warm auth-cache hits keep
-        // the key identity cached while the separate org-routing cache refreshes
-        // ClickHouse readiness on its own TTL.
-        let found = match key_type {
-            IngestKeyType::Public | IngestKeyType::Private => {
-                let hash_column = if matches!(key_type, IngestKeyType::Public) {
-                    "public_key_hash"
-                } else {
-                    "private_key_hash"
+                // LEFT JOIN against org_clickhouse_settings so the initial routing state
+                // is resolved in the same roundtrip as org_id. Warm auth-cache hits keep
+                // the key identity cached while the separate org-routing cache refreshes
+                // ClickHouse readiness on its own TTL.
+                let found = match key_type {
+                    IngestKeyType::Public | IngestKeyType::Private => {
+                        let hash_column = if matches!(key_type, IngestKeyType::Public) {
+                            "public_key_hash"
+                        } else {
+                            "private_key_hash"
+                        };
+                        self.store
+                            .fetch_ingest_key(&key_hash, hash_column)
+                            .await
+                            .map_err(KeyLookupError::Store)?
+                            .map(|row| (row.key, None, row.default_source_id, row.retention))
+                    }
+                    IngestKeyType::Source => self
+                        .store
+                        .fetch_source_by_token_hash(&key_hash)
+                        .await
+                        .map_err(KeyLookupError::Store)?
+                        .map(|row| (row.key, row.config, None, row.retention)),
+                    IngestKeyType::Connector => return Err(KeyLookupError::NotFound),
                 };
-                self.store
-                    .fetch_ingest_key(&key_hash, hash_column)
-                    .await?
-                    .map(|row| (row.key, None, row.default_source_id, row.retention))
+                let Some((row, source_config_row, default_source_id, retention)) = found else {
+                    // Only a genuine "no row" is cached — store errors surface above and
+                    // must stay retryable.
+                    self.negative_cache.insert(key_hash.clone(), ()).await;
+                    return Err(KeyLookupError::NotFound);
+                };
+
+                let routing = OrgRouting::from_key_row(&row);
+                // Read with the key and cached with it; a missing row stamps nothing.
+                let default_source = default_source_id.and_then(SourceRef::from_id);
+                let identity = IngestKeyIdentity {
+                    org_id: row.org_id,
+                    key_type,
+                    key_id: key_hash.chars().take(16).collect(),
+                    source: source_config_row
+                        .as_ref()
+                        .map(|config| Arc::new(SourcePolicy::from_row(config))),
+                    default_source,
+                    retention,
+                };
+                self.routing
+                    .remember_org_routing(&identity.org_id, routing.clone())
+                    .await;
+                initial_routing = Some(routing);
+                Ok(identity)
+            })
+            .await;
+
+        match result {
+            Ok(identity) => {
+                let routing = match initial_routing {
+                    Some(routing) => routing,
+                    None => self.routing.resolve_org_routing(&identity.org_id).await?,
+                };
+                Ok(Some(identity.into_resolved(&routing)))
             }
-            IngestKeyType::Source => self
-                .store
-                .fetch_source_by_token_hash(&key_hash)
-                .await?
-                .map(|row| (row.key, row.config, None, row.retention)),
-            IngestKeyType::Connector => return Ok(None),
-        };
-        let Some((row, source_config_row, default_source_id, retention)) = found else {
-            // Only a genuine "no row" is cached — store errors surface above and
-            // must stay retryable.
-            self.negative_cache.insert(raw_key.to_owned(), ()).await;
-            return Ok(None);
-        };
-
-        let routing = OrgRouting::from_key_row(&row);
-        // Read with the key and cached with it; a missing row stamps nothing.
-        let default_source = default_source_id.and_then(SourceRef::from_id);
-        let identity = IngestKeyIdentity {
-            org_id: row.org_id.clone(),
-            key_type,
-            key_id: key_hash.chars().take(16).collect(),
-            source: source_config_row
-                .as_ref()
-                .map(|config| Arc::new(SourcePolicy::from_row(config))),
-            default_source,
-            retention,
-        };
-
-        self.cache
-            .insert(raw_key.to_owned(), identity.clone())
-            .await;
-        self.routing
-            .remember_org_routing(&identity.org_id, routing.clone())
-            .await;
-
-        Ok(Some(identity.into_resolved(&routing)))
+            Err(error) => match error.as_ref() {
+                KeyLookupError::NotFound => Ok(None),
+                KeyLookupError::Store(message) => Err(message.clone()),
+            },
+        }
     }
 }
 
@@ -11447,7 +12684,7 @@ impl CloudflareConnectorResolver {
                 .max_capacity(10_000)
                 .build(),
             negative_cache: Cache::builder()
-                .time_to_live(Duration::from_secs(30))
+                .expire_after(CloudflareNegativeExpiry)
                 .max_capacity(10_000)
                 .build(),
             routing,
@@ -11463,51 +12700,81 @@ impl CloudflareConnectorResolver {
         connector_id: &str,
         raw_secret: &str,
     ) -> Result<Option<ResolvedCloudflareConnector>, String> {
+        if raw_secret.len() > MAX_CONNECTOR_SECRET_LEN {
+            return Ok(None);
+        }
         let secret_hash = hash_ingest_key(raw_secret, &self.lookup_hmac_key)?;
         let cache_key = (connector_id.to_owned(), secret_hash);
         if let Some(identity) = self.cache.get(&cache_key).await {
             let routing = self.routing.resolve_org_routing(&identity.org_id).await?;
             return Ok(Some(identity.into_resolved(&routing)));
         }
-        if self.negative_cache.contains_key(&cache_key) {
+        if self.negative_cache.get(&cache_key).await.is_some() {
             return Ok(None);
         }
 
-        let Some(row) = self
-            .store
-            .fetch_connector(connector_id, &cache_key.1)
-            .await?
-        else {
-            self.negative_cache.insert(cache_key, ()).await;
-            return Ok(None);
-        };
-        // A matching row that is currently disabled must not poison `negative_cache`,
-        // otherwise enabling the connector would keep returning 401 until the negative TTL expires.
-        if !row.enabled {
-            return Ok(None);
-        }
+        let mut initial_routing: Option<OrgRouting> = None;
+        let result = self
+            .cache
+            .try_get_with(cache_key.clone(), async {
+                if self.negative_cache.get(&cache_key).await.is_some() {
+                    return Err(KeyLookupError::NotFound);
+                }
+                let Some(row) = self
+                    .store
+                    .fetch_connector(connector_id, &cache_key.1)
+                    .await
+                    .map_err(KeyLookupError::Store)?
+                else {
+                    self.negative_cache
+                        .insert(cache_key.clone(), CLOUDFLARE_MISSING_NEGATIVE_TTL)
+                        .await;
+                    return Err(KeyLookupError::NotFound);
+                };
+                // Cache disabled connectors briefly (10s) so a still-pushing Logpush job
+                // cannot hammer Postgres on every request while re-enabling stays prompt.
+                if !row.enabled {
+                    self.negative_cache
+                        .insert(cache_key.clone(), CLOUDFLARE_DISABLED_NEGATIVE_TTL)
+                        .await;
+                    return Err(KeyLookupError::NotFound);
+                }
 
-        let routing = OrgRouting::from_connector_row(&row);
-        let retention = PullSourceRow::retention(row.source.as_ref(), row.org_retention);
-        let (source, source_pause) = PullSourceRow::stamped(row.source);
-        let identity = CloudflareConnectorIdentity {
-            connector_id: connector_id.to_owned(),
-            org_id: row.org_id.clone(),
-            service_name: row.service_name,
-            zone_name: row.zone_name,
-            dataset: row.dataset,
-            secret_key_id: cache_key.1.chars().take(16).collect(),
-            source,
-            source_pause,
-            retention,
-        };
-
-        self.cache.insert(cache_key, identity.clone()).await;
-        self.routing
-            .remember_org_routing(&identity.org_id, routing.clone())
+                let routing = OrgRouting::from_connector_row(&row);
+                let retention = PullSourceRow::retention(row.source.as_ref(), row.org_retention);
+                let (source, source_pause) = PullSourceRow::stamped(row.source);
+                let identity = CloudflareConnectorIdentity {
+                    connector_id: connector_id.to_owned(),
+                    org_id: row.org_id,
+                    service_name: row.service_name,
+                    zone_name: row.zone_name,
+                    dataset: row.dataset,
+                    secret_key_id: cache_key.1.chars().take(16).collect(),
+                    source,
+                    source_pause,
+                    retention,
+                };
+                self.routing
+                    .remember_org_routing(&identity.org_id, routing.clone())
+                    .await;
+                initial_routing = Some(routing);
+                Ok(identity)
+            })
             .await;
 
-        Ok(Some(identity.into_resolved(&routing)))
+        match result {
+            Ok(identity) => {
+                let routing = match initial_routing {
+                    Some(routing) => routing,
+                    None => self.routing.resolve_org_routing(&identity.org_id).await?,
+                };
+                Ok(Some(identity.into_resolved(&routing)))
+            }
+            Err(error) => match error.as_ref() {
+                KeyLookupError::NotFound => Ok(None),
+                KeyLookupError::Store(message) => Err(message.clone()),
+            },
+        }
     }
 
     /// Connector health bookkeeping is best-effort and throttled per connector
@@ -11561,6 +12828,34 @@ impl CloudflareConnectorResolver {
     }
 }
 
+/// Verifies a Google Pub/Sub OIDC `aud` claim against the connector route,
+/// optional configured public origin (`scheme + host + port`), and HTTPS policy.
+fn gcp_audience_matches(
+    audience: &str,
+    connector_id: &str,
+    expected_origin: Option<&str>,
+    require_https: bool,
+) -> bool {
+    let Ok(parsed) = url::Url::parse(audience) else {
+        return false;
+    };
+    let valid_scheme = if require_https {
+        parsed.scheme() == "https"
+    } else {
+        matches!(parsed.scheme(), "http" | "https")
+    };
+    if !valid_scheme {
+        return false;
+    }
+    if parsed.host_str().is_none() || parsed.query().is_some() || parsed.fragment().is_some() {
+        return false;
+    }
+    if expected_origin.is_some_and(|expected| parsed.origin().ascii_serialization() != expected) {
+        return false;
+    }
+    parsed.path() == format!("/v1/logpush/gcp/{connector_id}")
+}
+
 impl GcpConnectorResolver {
     fn new(
         store: Arc<dyn KeyStore>,
@@ -11591,7 +12886,19 @@ impl GcpConnectorResolver {
                 .max_capacity(10_000)
                 .build(),
             push_auth,
+            public_origin: None,
+            require_https_audience: false,
         }
+    }
+
+    fn with_audience_policy(
+        mut self,
+        public_origin: Option<String>,
+        require_https_audience: bool,
+    ) -> Self {
+        self.public_origin = public_origin;
+        self.require_https_audience = require_https_audience;
+        self
     }
 
     /// Whether this connector may write another setup report in this window.
@@ -11608,47 +12915,72 @@ impl GcpConnectorResolver {
         connector_id: &str,
         raw_secret: &str,
     ) -> Result<Option<ResolvedGcpConnector>, String> {
+        if raw_secret.len() > MAX_CONNECTOR_SECRET_LEN {
+            return Ok(None);
+        }
         let secret_hash = hash_ingest_key(raw_secret, &self.lookup_hmac_key)?;
         let cache_key = (connector_id.to_owned(), secret_hash);
         if let Some(identity) = self.cache.get(&cache_key).await {
             let routing = self.routing.resolve_org_routing(&identity.org_id).await?;
             return Ok(Some(identity.into_resolved(&routing)));
         }
-        if self.negative_cache.contains_key(&cache_key) {
+        if self.negative_cache.get(&cache_key).await.is_some() {
             return Ok(None);
         }
 
-        let Some(row) = self
-            .store
-            .fetch_gcp_connector(connector_id, &cache_key.1)
-            .await?
-        else {
-            self.negative_cache.insert(cache_key, ()).await;
-            return Ok(None);
-        };
+        let mut initial_routing: Option<OrgRouting> = None;
+        let result = self
+            .cache
+            .try_get_with(cache_key.clone(), async {
+                if self.negative_cache.get(&cache_key).await.is_some() {
+                    return Err(KeyLookupError::NotFound);
+                }
+                let Some(row) = self
+                    .store
+                    .fetch_gcp_connector(connector_id, &cache_key.1)
+                    .await
+                    .map_err(KeyLookupError::Store)?
+                else {
+                    self.negative_cache.insert(cache_key.clone(), ()).await;
+                    return Err(KeyLookupError::NotFound);
+                };
 
-        let routing = OrgRouting {
-            self_managed: row.self_managed,
-            clickhouse_ready: row.clickhouse_ready,
-        };
-        let retention = PullSourceRow::retention(row.source.as_ref(), row.org_retention);
-        let (source, source_pause) = PullSourceRow::stamped(row.source);
-        let identity = GcpConnectorIdentity {
-            org_id: row.org_id,
-            secret_key_id: cache_key.1.chars().take(16).collect(),
-            logs_enabled: row.logs_enabled,
-            confirms_log_forwarding: false,
-            source,
-            source_pause,
-            retention,
-        };
-
-        self.cache.insert(cache_key, identity.clone()).await;
-        self.routing
-            .remember_org_routing(&identity.org_id, routing.clone())
+                let routing = OrgRouting {
+                    self_managed: row.self_managed,
+                    clickhouse_ready: row.clickhouse_ready,
+                };
+                let retention = PullSourceRow::retention(row.source.as_ref(), row.org_retention);
+                let (source, source_pause) = PullSourceRow::stamped(row.source);
+                let identity = GcpConnectorIdentity {
+                    org_id: row.org_id,
+                    secret_key_id: cache_key.1.chars().take(16).collect(),
+                    logs_enabled: row.logs_enabled,
+                    confirms_log_forwarding: false,
+                    source,
+                    source_pause,
+                    retention,
+                };
+                self.routing
+                    .remember_org_routing(&identity.org_id, routing.clone())
+                    .await;
+                initial_routing = Some(routing);
+                Ok(identity)
+            })
             .await;
 
-        Ok(Some(identity.into_resolved(&routing)))
+        match result {
+            Ok(identity) => {
+                let routing = match initial_routing {
+                    Some(routing) => routing,
+                    None => self.routing.resolve_org_routing(&identity.org_id).await?,
+                };
+                Ok(Some(identity.into_resolved(&routing)))
+            }
+            Err(error) => match error.as_ref() {
+                KeyLookupError::NotFound => Ok(None),
+                KeyLookupError::Store(message) => Err(message.clone()),
+            },
+        }
     }
 
     /// A push Pub/Sub signed as the connector's push service account, for an
@@ -11659,6 +12991,9 @@ impl GcpConnectorResolver {
         connector_id: &str,
         token: &str,
     ) -> Result<Option<ResolvedGcpConnector>, String> {
+        if token.len() > MAX_GCP_OIDC_TOKEN_LEN {
+            return Ok(None);
+        }
         let now_secs = u64::try_from(current_time_millis() / 1000).unwrap_or_default();
         let push = match self.push_auth.verify(token, now_secs).await {
             Ok(push) => push,
@@ -11668,12 +13003,12 @@ impl GcpConnectorResolver {
             }
             Err(PushAuthError::KeysUnavailable(error)) => return Err(error),
         };
-        // The audience is the receiver URL; its host is whatever the
-        // subscription was given, the path names the connector.
-        let audience_path = url::Url::parse(&push.audience)
-            .map(|url| url.path().to_owned())
-            .unwrap_or_default();
-        if audience_path != format!("/v1/logpush/gcp/{connector_id}") {
+        if !gcp_audience_matches(
+            &push.audience,
+            connector_id,
+            self.public_origin.as_deref(),
+            self.require_https_audience,
+        ) {
             debug!(connector_id, "GCP push token is for another audience");
             return Ok(None);
         }
@@ -11683,40 +13018,67 @@ impl GcpConnectorResolver {
             let routing = self.routing.resolve_org_routing(&identity.org_id).await?;
             return Ok(Some(identity.into_resolved(&routing)));
         }
-        if self.negative_cache.contains_key(&cache_key) {
+        if self.negative_cache.get(&cache_key).await.is_some() {
             return Ok(None);
         }
-        let row = self
-            .store
-            .fetch_gcp_connector_by_id(connector_id)
-            .await?
-            .filter(|row| push.email == gcp_push_service_account(connector_id, &row.project_id));
-        let Some(row) = row else {
-            self.negative_cache.insert(cache_key, ()).await;
-            return Ok(None);
-        };
 
-        let retention = PullSourceRow::retention(row.source.as_ref(), row.org_retention);
-        let (source, source_pause) = PullSourceRow::stamped(row.source);
-        let routing = OrgRouting {
-            self_managed: row.self_managed,
-            clickhouse_ready: row.clickhouse_ready,
-        };
-        let identity = GcpConnectorIdentity {
-            org_id: row.org_id,
-            // Names the signing account, as a secret's hash prefix names the secret.
-            secret_key_id: push.email.chars().take(16).collect(),
-            logs_enabled: row.logs_enabled,
-            confirms_log_forwarding: row.applied_logs_enabled.is_none(),
-            source,
-            source_pause,
-            retention,
-        };
-        self.cache.insert(cache_key, identity.clone()).await;
-        self.routing
-            .remember_org_routing(&identity.org_id, routing.clone())
+        let mut initial_routing: Option<OrgRouting> = None;
+        let result = self
+            .cache
+            .try_get_with(cache_key.clone(), async {
+                if self.negative_cache.get(&cache_key).await.is_some() {
+                    return Err(KeyLookupError::NotFound);
+                }
+                let row = self
+                    .store
+                    .fetch_gcp_connector_by_id(connector_id)
+                    .await
+                    .map_err(KeyLookupError::Store)?
+                    .filter(|row| {
+                        push.email == gcp_push_service_account(connector_id, &row.project_id)
+                    });
+                let Some(row) = row else {
+                    self.negative_cache.insert(cache_key.clone(), ()).await;
+                    return Err(KeyLookupError::NotFound);
+                };
+
+                let retention = PullSourceRow::retention(row.source.as_ref(), row.org_retention);
+                let (source, source_pause) = PullSourceRow::stamped(row.source);
+                let routing = OrgRouting {
+                    self_managed: row.self_managed,
+                    clickhouse_ready: row.clickhouse_ready,
+                };
+                let identity = GcpConnectorIdentity {
+                    org_id: row.org_id,
+                    // Names the signing account, as a secret's hash prefix names the secret.
+                    secret_key_id: push.email.chars().take(16).collect(),
+                    logs_enabled: row.logs_enabled,
+                    confirms_log_forwarding: row.applied_logs_enabled.is_none(),
+                    source,
+                    source_pause,
+                    retention,
+                };
+                self.routing
+                    .remember_org_routing(&identity.org_id, routing.clone())
+                    .await;
+                initial_routing = Some(routing);
+                Ok(identity)
+            })
             .await;
-        Ok(Some(identity.into_resolved(&routing)))
+
+        match result {
+            Ok(identity) => {
+                let routing = match initial_routing {
+                    Some(routing) => routing,
+                    None => self.routing.resolve_org_routing(&identity.org_id).await?,
+                };
+                Ok(Some(identity.into_resolved(&routing)))
+            }
+            Err(error) => match error.as_ref() {
+                KeyLookupError::NotFound => Ok(None),
+                KeyLookupError::Store(message) => Err(message.clone()),
+            },
+        }
     }
 
     /// Records log forwarding as set up, once. The cached identities stop
@@ -11819,45 +13181,70 @@ impl AwsConnectionResolver {
         connection_id: &str,
         raw_secret: &str,
     ) -> Result<Option<ResolvedAwsConnection>, String> {
+        if raw_secret.len() > MAX_CONNECTOR_SECRET_LEN {
+            return Ok(None);
+        }
         let secret_hash = hash_ingest_key(raw_secret, &self.lookup_hmac_key)?;
         let cache_key = (connection_id.to_owned(), secret_hash);
         if let Some(identity) = self.cache.get(&cache_key).await {
             let routing = self.routing.resolve_org_routing(&identity.org_id).await?;
             return Ok(Some(identity.into_resolved(&routing)));
         }
-        if self.negative_cache.contains_key(&cache_key) {
+        if self.negative_cache.get(&cache_key).await.is_some() {
             return Ok(None);
         }
 
-        let Some(row) = self
-            .store
-            .fetch_aws_connection(connection_id, &cache_key.1)
-            .await?
-        else {
-            self.negative_cache.insert(cache_key, ()).await;
-            return Ok(None);
-        };
+        let mut initial_routing: Option<OrgRouting> = None;
+        let result = self
+            .cache
+            .try_get_with(cache_key.clone(), async {
+                if self.negative_cache.get(&cache_key).await.is_some() {
+                    return Err(KeyLookupError::NotFound);
+                }
+                let Some(row) = self
+                    .store
+                    .fetch_aws_connection(connection_id, &cache_key.1)
+                    .await
+                    .map_err(KeyLookupError::Store)?
+                else {
+                    self.negative_cache.insert(cache_key.clone(), ()).await;
+                    return Err(KeyLookupError::NotFound);
+                };
 
-        let routing = OrgRouting {
-            self_managed: row.self_managed,
-            clickhouse_ready: row.clickhouse_ready,
-        };
-        let retention = PullSourceRow::retention(row.source.as_ref(), row.org_retention);
-        let (source, source_pause) = PullSourceRow::stamped(row.source);
-        let identity = AwsConnectionIdentity {
-            org_id: row.org_id,
-            secret_key_id: cache_key.1.chars().take(16).collect(),
-            source,
-            source_pause,
-            retention,
-        };
-
-        self.cache.insert(cache_key, identity.clone()).await;
-        self.routing
-            .remember_org_routing(&identity.org_id, routing.clone())
+                let routing = OrgRouting {
+                    self_managed: row.self_managed,
+                    clickhouse_ready: row.clickhouse_ready,
+                };
+                let retention = PullSourceRow::retention(row.source.as_ref(), row.org_retention);
+                let (source, source_pause) = PullSourceRow::stamped(row.source);
+                let identity = AwsConnectionIdentity {
+                    org_id: row.org_id,
+                    secret_key_id: cache_key.1.chars().take(16).collect(),
+                    source,
+                    source_pause,
+                    retention,
+                };
+                self.routing
+                    .remember_org_routing(&identity.org_id, routing.clone())
+                    .await;
+                initial_routing = Some(routing);
+                Ok(identity)
+            })
             .await;
 
-        Ok(Some(identity.into_resolved(&routing)))
+        match result {
+            Ok(identity) => {
+                let routing = match initial_routing {
+                    Some(routing) => routing,
+                    None => self.routing.resolve_org_routing(&identity.org_id).await?,
+                };
+                Ok(Some(identity.into_resolved(&routing)))
+            }
+            Err(error) => match error.as_ref() {
+                KeyLookupError::NotFound => Ok(None),
+                KeyLookupError::Store(message) => Err(message.clone()),
+            },
+        }
     }
 
     /// Writes `stream_last_received_at` (`error == None`) or `stream_last_error`,
@@ -11892,17 +13279,23 @@ impl AwsConnectionResolver {
 impl SamplingPolicyResolver {
     #[hotpath::measure]
     async fn resolve_policy(&self, org_id: &str) -> SamplingPolicy {
-        if let Some(policy) = self.cache.get(org_id).await {
-            return policy;
-        }
-
-        let policy = match self.store.fetch_sampling_policy(org_id).await {
-            Ok(Some(row)) => SamplingPolicy {
-                trace_sample_ratio: row.trace_sample_ratio,
-                always_keep_error_spans: row.always_keep_error_spans,
-                always_keep_slow_spans_ms: row.always_keep_slow_spans_ms,
-            },
-            Ok(None) => SamplingPolicy::default(),
+        match self
+            .cache
+            .try_get_with_by_ref(org_id, async {
+                let row = self.store.fetch_sampling_policy(org_id).await?;
+                let policy = match row {
+                    Some(row) => SamplingPolicy {
+                        trace_sample_ratio: row.trace_sample_ratio,
+                        always_keep_error_spans: row.always_keep_error_spans,
+                        always_keep_slow_spans_ms: row.always_keep_slow_spans_ms,
+                    },
+                    None => SamplingPolicy::default(),
+                };
+                Ok::<SamplingPolicy, String>(policy)
+            })
+            .await
+        {
+            Ok(policy) => policy,
             Err(error) => {
                 warn!(
                     org_id,
@@ -11911,9 +13304,7 @@ impl SamplingPolicyResolver {
                 );
                 SamplingPolicy::default()
             }
-        };
-        self.cache.insert(org_id.to_owned(), policy.clone()).await;
-        policy
+        }
     }
 }
 
@@ -11981,15 +13372,18 @@ fn cap_attribute_mappings(
 impl AttributeMappingResolver {
     #[hotpath::measure]
     async fn resolve_mappings(&self, org_id: &str) -> Arc<Vec<AttributeMappingRule>> {
-        if let Some(rules) = self.cache.get(org_id).await {
-            return rules;
-        }
-
-        let rules = match self.store.fetch_attribute_mappings(org_id).await {
-            Ok(rows) => Arc::new(cap_attribute_mappings(
-                org_id,
-                rows.into_iter().filter_map(parse_attribute_mapping_row),
-            )),
+        match self
+            .cache
+            .try_get_with_by_ref(org_id, async {
+                let rows = self.store.fetch_attribute_mappings(org_id).await?;
+                Ok::<Arc<Vec<AttributeMappingRule>>, String>(Arc::new(cap_attribute_mappings(
+                    org_id,
+                    rows.into_iter().filter_map(parse_attribute_mapping_row),
+                )))
+            })
+            .await
+        {
+            Ok(rules) => rules,
             Err(error) => {
                 warn!(
                     org_id,
@@ -11998,28 +13392,24 @@ impl AttributeMappingResolver {
                 );
                 Arc::new(Vec::new())
             }
-        };
-        self.cache
-            .insert(org_id.to_owned(), Arc::clone(&rules))
-            .await;
-        rules
+        }
     }
 }
 
 impl VercelProjectNameResolver {
     /// A failed lookup is not cached, and names nothing: the spans keep Vercel's service.
     async fn resolve(&self, org_id: &str) -> Arc<HashMap<String, String>> {
-        if let Some(names) = self.cache.get(org_id).await {
-            return names;
-        }
-        match self.store.fetch_vercel_project_names(org_id).await {
-            Ok(rows) => {
-                let names = Arc::new(rows.into_iter().collect::<HashMap<_, _>>());
-                self.cache
-                    .insert(org_id.to_owned(), Arc::clone(&names))
-                    .await;
-                names
-            }
+        match self
+            .cache
+            .try_get_with_by_ref(org_id, async {
+                let rows = self.store.fetch_vercel_project_names(org_id).await?;
+                Ok::<Arc<HashMap<String, String>>, String>(Arc::new(
+                    rows.into_iter().collect::<HashMap<_, _>>(),
+                ))
+            })
+            .await
+        {
+            Ok(names) => names,
             Err(error) => {
                 warn!(
                     org_id,
@@ -12181,54 +13571,84 @@ impl ClickHouseTargetProvider for ClickHouseTargetResolver {
             return Ok(None);
         }
 
-        let Some(row) = self.store.fetch_clickhouse_target(org_id).await? else {
-            self.negative_cache.insert(org_id.to_owned(), ()).await;
-            return Ok(None);
-        };
-        if !schema_revision_is_compatible(&row.schema_version) {
-            self.negative_cache.insert(org_id.to_owned(), ()).await;
-            return Ok(None);
-        }
+        let result = self
+            .cache
+            .try_get_with_by_ref(org_id, async {
+                if self.negative_cache.get(org_id).await.is_some() {
+                    return Err(KeyLookupError::NotFound);
+                }
+                let Some(row) = self
+                    .store
+                    .fetch_clickhouse_target(org_id)
+                    .await
+                    .map_err(KeyLookupError::Store)?
+                else {
+                    self.negative_cache.insert(org_id.to_owned(), ()).await;
+                    return Err(KeyLookupError::NotFound);
+                };
+                if !schema_revision_is_compatible(&row.schema_version) {
+                    self.negative_cache.insert(org_id.to_owned(), ()).await;
+                    return Err(KeyLookupError::NotFound);
+                }
 
-        let password = match (
-            row.ch_password_ciphertext.as_deref(),
-            row.ch_password_iv.as_deref(),
-            row.ch_password_tag.as_deref(),
-        ) {
-            (Some(ciphertext), Some(iv), Some(tag)) => {
-                let keyring = self.keyring.as_ref().ok_or_else(|| {
-                    "MAPLE_INGEST_CH_PASSWORD_SLOT_KEYS or MAPLE_INGEST_KEY_ENCRYPTION_KEY is required to decrypt ClickHouse credentials".to_owned()
+                let password = match (
+                    row.ch_password_ciphertext.as_deref(),
+                    row.ch_password_iv.as_deref(),
+                    row.ch_password_tag.as_deref(),
+                ) {
+                    (Some(ciphertext), Some(iv), Some(tag)) => {
+                        let keyring = self.keyring.as_ref().ok_or_else(|| {
+                            KeyLookupError::Store(
+                                "MAPLE_INGEST_CH_PASSWORD_SLOT_KEYS or MAPLE_INGEST_KEY_ENCRYPTION_KEY is required to decrypt ClickHouse credentials".to_owned(),
+                            )
+                        })?;
+                        keyring
+                            .open_clickhouse_password(org_id, &row.ch_url, ciphertext, iv, tag)
+                            .map_err(KeyLookupError::Store)?
+                    }
+                    (None, None, None) => String::new(),
+                    _ => {
+                        return Err(KeyLookupError::Store(
+                            "ClickHouse password encryption fields must be all present or all null"
+                                .to_owned(),
+                        ));
+                    }
+                };
+
+                let target = ClickHouseTarget {
+                    endpoint: row.ch_url.trim().trim_end_matches('/').to_owned(),
+                    user: row.ch_user,
+                    password,
+                    database: row.ch_database,
+                };
+                if target.endpoint.is_empty()
+                    || target.user.is_empty()
+                    || target.database.is_empty()
+                {
+                    return Err(KeyLookupError::Store(
+                        "ClickHouse target is missing url, user, or database".to_owned(),
+                    ));
+                }
+                let endpoint_url = url::Url::parse(&target.endpoint).map_err(|error| {
+                    KeyLookupError::Store(format!("ClickHouse target endpoint URL is invalid: {error}"))
                 })?;
-                keyring.open_clickhouse_password(org_id, &row.ch_url, ciphertext, iv, tag)?
-            }
-            (None, None, None) => String::new(),
-            _ => {
-                return Err(
-                    "ClickHouse password encryption fields must be all present or all null"
-                        .to_owned(),
-                )
-            }
-        };
+                if !target.password.is_empty() && endpoint_url.scheme() != "https" {
+                    return Err(KeyLookupError::Store(
+                        "ClickHouse target endpoint must use https when a password is configured"
+                            .to_owned(),
+                    ));
+                }
+                Ok(target)
+            })
+            .await;
 
-        let target = ClickHouseTarget {
-            endpoint: row.ch_url.trim().trim_end_matches('/').to_owned(),
-            user: row.ch_user,
-            password,
-            database: row.ch_database,
-        };
-        if target.endpoint.is_empty() || target.user.is_empty() || target.database.is_empty() {
-            return Err("ClickHouse target is missing url, user, or database".to_owned());
+        match result {
+            Ok(target) => Ok(Some(target)),
+            Err(error) => match error.as_ref() {
+                KeyLookupError::NotFound => Ok(None),
+                KeyLookupError::Store(message) => Err(message.clone()),
+            },
         }
-        let endpoint_url = url::Url::parse(&target.endpoint)
-            .map_err(|error| format!("ClickHouse target endpoint URL is invalid: {error}"))?;
-        if !target.password.is_empty() && endpoint_url.scheme() != "https" {
-            return Err(
-                "ClickHouse target endpoint must use https when a password is configured"
-                    .to_owned(),
-            );
-        }
-        self.cache.insert(org_id.to_owned(), target.clone()).await;
-        Ok(Some(target))
     }
 }
 
@@ -12238,7 +13658,11 @@ impl ClickHouseTargetProvider for ClickHouseTargetResolver {
 /// (those columns are `timestamptz`). A 60s in-process cache and HMAC
 /// fingerprinting sit upstream.
 struct PostgresKeyStore {
-    pool: deadpool_postgres::Pool,
+    /// Dedicated pool for latency-sensitive auth/routing/policy reads.
+    read_pool: deadpool_postgres::Pool,
+    /// Separate pool for background telemetry/health/usage/cookieless writes so
+    /// write bursts cannot starve auth reads.
+    write_pool: deadpool_postgres::Pool,
     /// Target identity for the DB client spans, read off the parsed connection
     /// string once at startup. Without a `db.namespace` these spans collapse
     /// into the per-system generic node on the service map instead of naming
@@ -12352,58 +13776,115 @@ fn error_chain(error: &(dyn std::error::Error + 'static)) -> String {
     parts.join(": ")
 }
 
+const POSTGRES_STATEMENT_TIMEOUT_OPTION: &str = "-c statement_timeout=5000";
+const POSTGRES_READ_POOL_MAX_SIZE: usize = 8;
+const POSTGRES_WRITE_POOL_MAX_SIZE: usize = 4;
+
+fn parse_postgres_config(
+    url: &str,
+    require_tls: bool,
+) -> Result<tokio_postgres::Config, String> {
+    let mut pg_config = url
+        .parse::<tokio_postgres::Config>()
+        .map_err(|error| format!("invalid MAPLE_PG_URL: {error}"))?;
+    if require_tls
+        && matches!(
+            pg_config.get_ssl_mode(),
+            tokio_postgres::config::SslMode::Disable | tokio_postgres::config::SslMode::Prefer
+        )
+    {
+        return Err(
+            "MAPLE_PG_URL must enforce TLS (e.g. sslmode=require) when INGEST_REQUIRE_TLS=true"
+                .to_owned(),
+        );
+    }
+    match pg_config.get_options() {
+        None => {
+            pg_config.options(POSTGRES_STATEMENT_TIMEOUT_OPTION);
+        }
+        Some(existing) if !existing.contains("statement_timeout") => {
+            let merged = format!("{existing} {POSTGRES_STATEMENT_TIMEOUT_OPTION}");
+            pg_config.options(merged.as_str());
+        }
+        Some(_) => {}
+    }
+    Ok(pg_config)
+}
+
+fn build_postgres_tls() -> Result<tokio_postgres_rustls::MakeRustlsConnect, String> {
+    let mut roots = rustls::RootCertStore::empty();
+    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let tls_config = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|error| format!("rustls config failed: {error}"))?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    Ok(tokio_postgres_rustls::MakeRustlsConnect::new(tls_config))
+}
+
+fn build_postgres_pool(
+    pg_config: tokio_postgres::Config,
+    max_size: usize,
+) -> Result<deadpool_postgres::Pool, String> {
+    let tls = build_postgres_tls()?;
+    let mgr = deadpool_postgres::Manager::from_config(
+        pg_config,
+        tls,
+        deadpool_postgres::ManagerConfig {
+            recycling_method: deadpool_postgres::RecyclingMethod::Verified,
+        },
+    );
+    deadpool_postgres::Pool::builder(mgr)
+        .max_size(max_size)
+        .runtime(deadpool_postgres::Runtime::Tokio1)
+        .timeouts(deadpool_postgres::Timeouts {
+            wait: Some(Duration::from_secs(5)),
+            create: Some(Duration::from_secs(5)),
+            recycle: Some(Duration::from_secs(5)),
+        })
+        .build()
+        .map_err(|error| format!("postgres pool build failed: {error}"))
+}
+
 impl PostgresKeyStore {
-    fn new(url: &str) -> Result<Self, String> {
-        let pg_config = url
-            .parse::<tokio_postgres::Config>()
-            .map_err(|error| format!("invalid MAPLE_PG_URL: {error}"))?;
+    fn new(url: &str, require_tls: bool) -> Result<Self, String> {
+        let pg_config = parse_postgres_config(url, require_tls)?;
 
-        let mut roots = rustls::RootCertStore::empty();
-        roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
-        let tls_config = rustls::ClientConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()
-            .map_err(|error| format!("rustls config failed: {error}"))?
-            .with_root_certificates(roots)
-            .with_no_client_auth();
-        let tls = tokio_postgres_rustls::MakeRustlsConnect::new(tls_config);
-
-        // Read the target identity before the config is moved into the manager.
+        // Read the target identity before the config is moved into the managers.
         let target = PostgresTarget::from_config(&pg_config);
 
-        let mgr = deadpool_postgres::Manager::from_config(
-            pg_config,
-            tls,
-            deadpool_postgres::ManagerConfig {
-                recycling_method: deadpool_postgres::RecyclingMethod::Fast,
-            },
-        );
-        let pool = deadpool_postgres::Pool::builder(mgr)
-            .max_size(8)
-            .runtime(deadpool_postgres::Runtime::Tokio1)
-            .timeouts(deadpool_postgres::Timeouts {
-                wait: Some(Duration::from_secs(5)),
-                create: Some(Duration::from_secs(5)),
-                recycle: Some(Duration::from_secs(5)),
-            })
-            .build()
-            .map_err(|error| format!("postgres pool build failed: {error}"))?;
+        let read_pool = build_postgres_pool(pg_config.clone(), POSTGRES_READ_POOL_MAX_SIZE)?;
+        let write_pool = build_postgres_pool(pg_config, POSTGRES_WRITE_POOL_MAX_SIZE)?;
 
-        Ok(Self { pool, target })
+        Ok(Self {
+            read_pool,
+            write_pool,
+            target,
+        })
     }
 
-    async fn client(&self) -> Result<deadpool_postgres::Object, String> {
-        self.pool
+    async fn read_client(&self) -> Result<deadpool_postgres::Object, String> {
+        self.read_pool
             .get()
             .await
-            .map_err(|error| format!("postgres pool checkout failed: {}", error_chain(&error)))
+            .map_err(|error| format!("postgres read pool checkout failed: {}", error_chain(&error)))
+    }
+
+    async fn write_client(&self) -> Result<deadpool_postgres::Object, String> {
+        self.write_pool
+            .get()
+            .await
+            .map_err(|error| {
+                format!("postgres write pool checkout failed: {}", error_chain(&error))
+            })
     }
 
     /// Startup gate — runs the production lookup query with a stub hash so any
     /// auth/schema/network/TLS issue exits the process instead of 503'ing every
     /// request.
     async fn probe(&self) -> Result<(), String> {
-        let client = self.client().await?;
+        let client = self.read_client().await?;
         client
             .query(
                 // Exercises the routing and retention joins used by production lookups,
@@ -12454,7 +13935,7 @@ impl KeyStore for PostgresKeyStore {
              LEFT JOIN org_retention_policies rp ON rp.org_id = k.org_id \
              WHERE k.{hash_column} = $2 LIMIT 1"
         );
-        let client = self.client().await?;
+        let client = self.read_client().await?;
         let rows = client
             .query(&sql, &[&revision, &key_hash])
             .instrument(postgres_client_span(
@@ -12506,7 +13987,7 @@ impl KeyStore for PostgresKeyStore {
              LEFT JOIN org_retention_policies rp ON rp.org_id = k.org_id \
              WHERE k.key_hash = $2 AND k.key_hash IS NOT NULL LIMIT 1"
         );
-        let client = self.client().await?;
+        let client = self.read_client().await?;
         let rows = client
             .query(&sql, &[&revision, &key_hash])
             .instrument(postgres_client_span(
@@ -12556,7 +14037,7 @@ impl KeyStore for PostgresKeyStore {
         secret_hash: &str,
     ) -> Result<Option<ConnectorRow>, String> {
         let revision = required_schema_revision();
-        let client = self.client().await?;
+        let client = self.read_client().await?;
         let sql = format!(
             "SELECT c.org_id, c.service_name, c.zone_name, c.dataset, c.enabled, \
                     COALESCE(s.sync_status = 'connected', false) AS self_managed, \
@@ -12601,7 +14082,7 @@ impl KeyStore for PostgresKeyStore {
         secret_hash: &str,
     ) -> Result<Option<GcpConnectorRow>, String> {
         let revision = required_schema_revision();
-        let client = self.client().await?;
+        let client = self.read_client().await?;
         // No `enabled` column: deleting the row is how a connector is turned off.
         let columns = gcp_connector_columns();
         let sql = format!(
@@ -12629,7 +14110,7 @@ impl KeyStore for PostgresKeyStore {
         connector_id: &str,
     ) -> Result<Option<GcpConnectorRow>, String> {
         let revision = required_schema_revision();
-        let client = self.client().await?;
+        let client = self.read_client().await?;
         let columns = gcp_connector_columns();
         let sql = format!(
             "SELECT {columns} \
@@ -12655,7 +14136,7 @@ impl KeyStore for PostgresKeyStore {
         &self,
         org_id: &str,
     ) -> Result<Option<SamplingPolicyRow>, String> {
-        let client = self.client().await?;
+        let client = self.read_client().await?;
         let rows = client
             .query(
                 "SELECT trace_sample_ratio, always_keep_error_spans, always_keep_slow_spans_ms \
@@ -12692,7 +14173,7 @@ impl KeyStore for PostgresKeyStore {
         &self,
         org_id: &str,
     ) -> Result<Vec<AttributeMappingRow>, String> {
-        let client = self.client().await?;
+        let client = self.read_client().await?;
         let rows = client
             .query(
                 "SELECT source_context, source_key, target_key, operation \
@@ -12727,7 +14208,7 @@ impl KeyStore for PostgresKeyStore {
         &self,
         org_id: &str,
     ) -> Result<Vec<(String, String)>, String> {
-        let client = self.client().await?;
+        let client = self.read_client().await?;
         let rows = client
             .query(
                 "SELECT project_id, name FROM vercel_projects WHERE org_id = $1",
@@ -12755,7 +14236,7 @@ impl KeyStore for PostgresKeyStore {
     }
 
     async fn fetch_ingest_rules(&self, org_id: &str) -> Result<IngestRuleRows, String> {
-        let client = self.client().await?;
+        let client = self.read_client().await?;
         // `spec_json::text`: tokio-postgres has no serde_json feature here, so it is parsed later.
         let rows = client
             .query(
@@ -12823,7 +14304,7 @@ impl KeyStore for PostgresKeyStore {
             params.push(&row.signal);
             params.extend(values[1..].iter().map(|value| value as &(dyn tokio_postgres::types::ToSql + Sync)));
         }
-        let client = self.client().await?;
+        let client = self.write_client().await?;
         client
             .execute(ingest_rule_stats_upsert_sql(rows.len()).as_str(), &params)
             .instrument(postgres_client_span(
@@ -12860,7 +14341,7 @@ impl KeyStore for PostgresKeyStore {
             params.push(retention_days);
             params.push(bytes);
         }
-        let client = self.client().await.map_err(LedgerWriteError::NotWritten)?;
+        let client = self.write_client().await.map_err(LedgerWriteError::NotWritten)?;
         client
             .execute(
                 storage_ledger::storage_ledger_upsert_sql(rows.len()).as_str(),
@@ -12891,7 +14372,7 @@ impl KeyStore for PostgresKeyStore {
         org_id: &str,
     ) -> Result<Option<ClickHouseTargetRow>, String> {
         let revision = required_schema_revision();
-        let client = self.client().await?;
+        let client = self.read_client().await?;
         let rows = client
             .query(
                 "SELECT ch_url, ch_user, ch_password_ciphertext, ch_password_iv, ch_password_tag, \
@@ -12929,7 +14410,7 @@ impl KeyStore for PostgresKeyStore {
 
     async fn fetch_org_routing(&self, org_id: &str) -> Result<Option<OrgRouting>, String> {
         let revision = required_schema_revision();
-        let client = self.client().await?;
+        let client = self.read_client().await?;
         let rows = client
             .query(
                 // Anchored on a one-row scalar subquery so an org without a
@@ -12958,7 +14439,7 @@ impl KeyStore for PostgresKeyStore {
     }
 
     async fn fetch_billing_org_id(&self, org_id: &str) -> Result<Option<String>, String> {
-        let client = self.client().await?;
+        let client = self.read_client().await?;
         let row = client
             .query_opt(
                 "SELECT billing_org_id FROM org_billing_links WHERE org_id = $1",
@@ -12980,7 +14461,7 @@ impl KeyStore for PostgresKeyStore {
     }
 
     async fn cookieless_salt(&self, day: &str, candidate: &str) -> Result<Option<String>, String> {
-        let client = self.client().await?;
+        let client = self.write_client().await?;
         let decode_error = |error: tokio_postgres::Error| {
             format!("postgres cookieless salt row decode failed: {error}")
         };
@@ -13027,7 +14508,7 @@ impl KeyStore for PostgresKeyStore {
     }
 
     async fn prune_cookieless(&self, keep_from_day: &str) -> Result<(), String> {
-        let client = self.client().await?;
+        let client = self.write_client().await?;
         client
             .execute(
                 "DELETE FROM cookieless_salts WHERE day < $1",
@@ -13063,7 +14544,7 @@ impl KeyStore for PostgresKeyStore {
         visitor_id: &str,
         idle_ms: i64,
     ) -> Result<bool, String> {
-        let client = self.client().await?;
+        let client = self.write_client().await?;
         // A heartbeat only extends a visit still open: a delayed one never reopens it.
         client
             .execute(
@@ -13089,7 +14570,7 @@ impl KeyStore for PostgresKeyStore {
         visitor_id: &str,
         idle_ms: i64,
     ) -> Result<Option<bool>, String> {
-        let client = self.client().await?;
+        let client = self.write_client().await?;
         // Each claim offers a fresh token; it is stored only when the claim opens a visit.
         let token = uuid::Uuid::new_v4().to_string();
         let row = client
@@ -13119,7 +14600,7 @@ impl KeyStore for PostgresKeyStore {
     }
 
     async fn record_source_used(&self, key_id: &str, now_ms: i64) -> Result<(), String> {
-        let client = self.client().await?;
+        let client = self.write_client().await?;
         client
             .execute(
                 "UPDATE sources \
@@ -13144,7 +14625,7 @@ impl KeyStore for PostgresKeyStore {
         now_ms: i64,
         reason: &str,
     ) -> Result<(), String> {
-        let client = self.client().await?;
+        let client = self.write_client().await?;
         client
             .execute(
                 "UPDATE sources \
@@ -13168,7 +14649,7 @@ impl KeyStore for PostgresKeyStore {
         org_id: &str,
         source_ids: &[String],
     ) -> Result<Vec<PullSourceRow>, String> {
-        let client = self.client().await?;
+        let client = self.read_client().await?;
         let rows = client
             .query(
                 &format!(
@@ -13194,7 +14675,7 @@ impl KeyStore for PostgresKeyStore {
         connector_id: &str,
         now_ms: i64,
     ) -> Result<(), String> {
-        let client = self.client().await?;
+        let client = self.write_client().await?;
         client
             .execute(
                 &format!(
@@ -13224,7 +14705,7 @@ impl KeyStore for PostgresKeyStore {
         error: &str,
         now_ms: i64,
     ) -> Result<(), String> {
-        let client = self.client().await?;
+        let client = self.write_client().await?;
         client
             .execute(
                 &format!(
@@ -13251,7 +14732,7 @@ impl KeyStore for PostgresKeyStore {
         report: gcp_logging::SetupReport,
         now_ms: i64,
     ) -> Result<(), String> {
-        let client = self.client().await?;
+        let client = self.write_client().await?;
         // A capability the run did not report keeps what an earlier run said.
         // Log forwarding set up again answers whatever the last push failed on.
         client
@@ -13282,7 +14763,7 @@ impl KeyStore for PostgresKeyStore {
         secret_hash: &str,
     ) -> Result<Option<AwsConnectionRow>, String> {
         let revision = required_schema_revision();
-        let client = self.client().await?;
+        let client = self.read_client().await?;
         let sql = format!(
             "SELECT c.org_id, \
              COALESCE(s.sync_status = 'connected', false) AS self_managed, \
@@ -13324,7 +14805,7 @@ impl KeyStore for PostgresKeyStore {
         error: Option<&str>,
         now_ms: i64,
     ) -> Result<(), String> {
-        let client = self.client().await?;
+        let client = self.write_client().await?;
         // `updated_at` is left alone: it tracks the connection's settings, not its traffic.
         let written = match error {
             None => {
@@ -13834,7 +15315,8 @@ fn duration_millis(duration: Duration) -> u64 {
 async fn build_key_store(
     config: &AppConfig,
     ready: Arc<AtomicBool>,
-) -> Result<Arc<dyn KeyStore>, String> {
+    shutdown_rx: tokio::sync::watch::Receiver<bool>,
+) -> Result<(Arc<dyn KeyStore>, Option<tokio::task::JoinHandle<()>>), String> {
     match &config.key_store_backend {
         KeyStoreBackend::Static { org_id } => {
             info!(
@@ -13842,19 +15324,22 @@ async fn build_key_store(
                 org_id = %org_id,
                 "Key store backend selected"
             );
-            ready.store(true, Ordering::Relaxed);
-            Ok(Arc::new(StaticKeyStore {
-                org_id: org_id.clone(),
-            }))
+            ready.store(true, Ordering::Release);
+            Ok((
+                Arc::new(StaticKeyStore {
+                    org_id: org_id.clone(),
+                }),
+                None,
+            ))
         }
         KeyStoreBackend::Postgres { url } => {
             info!(
                 backend = "planetscale-postgres",
                 "Key store backend selected"
             );
-            // A malformed MAPLE_PG_URL is operator error, fixable in seconds, and
-            // can never resolve on its own — that stays fatal.
-            let store = Arc::new(PostgresKeyStore::new(url)?);
+            // A malformed MAPLE_PG_URL or missing TLS mode is operator error,
+            // fixable in seconds, and can never resolve on its own — fatal.
+            let store = Arc::new(PostgresKeyStore::new(url, config.require_tls)?);
 
             // A failing probe is NOT fatal. It used to `exit(1)`, which turned any
             // transient Postgres/PSBouncer fault into a restart loop: every boot
@@ -13863,21 +15348,26 @@ async fn build_key_store(
             // caches, so nothing could serve stale and nothing could recover
             // without an operator. Boot degraded and re-probe in the background
             // instead — auth 503s until Postgres returns, then heals by itself.
-            match store.probe().await {
+            let reprobe = match store.probe().await {
                 Ok(()) => {
                     info!("Postgres startup probe succeeded");
-                    ready.store(true, Ordering::Relaxed);
+                    ready.store(true, Ordering::Release);
+                    None
                 }
                 Err(error) => {
                     error!(
                         %error,
                         "Postgres startup probe failed; booting DEGRADED (ingest auth will 503 until Postgres recovers). /ready stays false; /health stays OK so the platform does not restart-loop this task."
                     );
-                    spawn_key_store_reprobe(Arc::clone(&store), ready);
+                    Some(spawn_key_store_reprobe(
+                        Arc::clone(&store),
+                        ready,
+                        shutdown_rx,
+                    ))
                 }
-            }
+            };
 
-            Ok(store)
+            Ok((store, reprobe))
         }
     }
 }
@@ -13886,7 +15376,11 @@ async fn build_key_store(
 ///
 /// Backoff is capped and jittered: an un-jittered fleet retrying in lockstep is
 /// how a recovering pooler gets knocked straight back over.
-fn spawn_key_store_reprobe(store: Arc<PostgresKeyStore>, ready: Arc<AtomicBool>) {
+fn spawn_key_store_reprobe(
+    store: Arc<PostgresKeyStore>,
+    ready: Arc<AtomicBool>,
+    mut stop: tokio::sync::watch::Receiver<bool>,
+) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut delay_ms: u64 = 1_000;
         loop {
@@ -13895,21 +15389,27 @@ fn spawn_key_store_reprobe(store: Arc<PostgresKeyStore>, ready: Arc<AtomicBool>)
             let jitter_ms = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |elapsed| u64::from(elapsed.subsec_nanos()) % 1_000);
-            tokio::time::sleep(Duration::from_millis(delay_ms + jitter_ms)).await;
+            tokio::select! {
+                () = wait_for_shutdown(&mut stop) => return,
+                () = tokio::time::sleep(Duration::from_millis(delay_ms + jitter_ms)) => {}
+            }
 
-            match store.probe().await {
-                Ok(()) => {
-                    info!("Postgres reachable again; key store READY");
-                    ready.store(true, Ordering::Relaxed);
-                    return;
-                }
-                Err(error) => {
-                    warn!(%error, delay_ms, "Postgres re-probe failed; still degraded");
-                    delay_ms = (delay_ms * 2).min(30_000);
+            tokio::select! {
+                () = wait_for_shutdown(&mut stop) => return,
+                probe = store.probe() => match probe {
+                    Ok(()) => {
+                        info!("Postgres reachable again; key store READY");
+                        ready.store(true, Ordering::Release);
+                        return;
+                    }
+                    Err(error) => {
+                        warn!(%error, delay_ms, "Postgres re-probe failed; still degraded");
+                        delay_ms = (delay_ms * 2).min(30_000);
+                    }
                 }
             }
         }
-    });
+    })
 }
 
 /// Keys live in one region's database, so a valid key sent to the other
@@ -15161,6 +16661,14 @@ mod tests {
         storage_ledger_errors: AtomicBool,
         /// Fails `record_storage_ledger` as if the connection dropped after it was sent.
         storage_ledger_unconfirmed: AtomicBool,
+        sampling_policies: std::sync::Mutex<std::collections::HashMap<String, SamplingPolicyRow>>,
+        sampling_policy_fetches: AtomicU64,
+        sampling_policy_errors: AtomicBool,
+        attribute_mappings:
+            std::sync::Mutex<std::collections::HashMap<String, Vec<AttributeMappingRow>>>,
+        attribute_mapping_fetches: AtomicU64,
+        attribute_mapping_errors: AtomicBool,
+        ingest_key_lookup_delay_ms: AtomicU64,
     }
 
     impl FakeKeyStore {
@@ -15268,6 +16776,10 @@ mod tests {
             hash_column: &'static str,
         ) -> Result<Option<OrgKeyRow>, String> {
             self.ingest_key_fetches.fetch_add(1, Ordering::Relaxed);
+            let delay_ms = self.ingest_key_lookup_delay_ms.load(Ordering::Relaxed);
+            if delay_ms > 0 {
+                tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+            }
             let key = self
                 .keys
                 .lock()
@@ -15386,15 +16898,35 @@ mod tests {
         }
         async fn fetch_sampling_policy(
             &self,
-            _org_id: &str,
+            org_id: &str,
         ) -> Result<Option<SamplingPolicyRow>, String> {
-            Ok(None)
+            self.sampling_policy_fetches.fetch_add(1, Ordering::Relaxed);
+            if self.sampling_policy_errors.load(Ordering::Relaxed) {
+                return Err("fake sampling policy lookup failure".to_owned());
+            }
+            Ok(self
+                .sampling_policies
+                .lock()
+                .unwrap()
+                .get(org_id)
+                .cloned())
         }
         async fn fetch_attribute_mappings(
             &self,
-            _org_id: &str,
+            org_id: &str,
         ) -> Result<Vec<AttributeMappingRow>, String> {
-            Ok(Vec::new())
+            self.attribute_mapping_fetches
+                .fetch_add(1, Ordering::Relaxed);
+            if self.attribute_mapping_errors.load(Ordering::Relaxed) {
+                return Err("fake attribute mapping lookup failure".to_owned());
+            }
+            Ok(self
+                .attribute_mappings
+                .lock()
+                .unwrap()
+                .get(org_id)
+                .cloned()
+                .unwrap_or_default())
         }
         async fn fetch_ingest_rules(&self, org_id: &str) -> Result<IngestRuleRows, String> {
             self.ingest_rule_fetches.fetch_add(1, Ordering::Relaxed);
@@ -15517,7 +17049,7 @@ mod tests {
         Arc::new(OrgRoutingResolver {
             store,
             cache: Cache::builder().time_to_live(ttl).max_capacity(16).build(),
-            last_known: DashMap::new(),
+            last_known: org_routing_last_known_cache(),
         })
     }
 
@@ -15545,6 +17077,9 @@ mod tests {
             routing,
             recent_key_uses: recent_key_uses_cache(),
             recent_key_rejections: recent_key_rejections_cache(),
+            in_flight_key_uses: Arc::new(DashMap::new()),
+            in_flight_key_rejections: Arc::new(DashMap::new()),
+            lookup_semaphore: key_lookup_semaphore(),
             source_claims: source_claims_cache(Duration::from_mins(1)),
             blocked_keys: Arc::default(),
         }
@@ -15741,6 +17276,7 @@ mod tests {
                 otlp_grpc_port: None,
                 internal_org_id: "org_test_internal".to_owned(),
                 forward_endpoint,
+                forward_endpoint_configured: false,
                 forward_timeout: Duration::from_secs(5),
                 self_trace_sample_ratio: 1.0,
                 write_mode: WriteMode::Forward,
@@ -15751,6 +17287,7 @@ mod tests {
                 max_row_expansion: DEFAULT_MAX_ROW_EXPANSION,
                 row_piece_bytes: ROW_PIECE_BYTES,
                 decode_memory_bytes: 128 * 1024 * 1024,
+                max_concurrent_requests: 1_024,
                 org_max_in_flight: 100,
                 rate_limit_fleet_size: 1,
                 gcp_org_max_in_flight: 100,
@@ -15778,6 +17315,7 @@ mod tests {
                 wal_store: None,
                 invalid_key_message: "Invalid ingest key",
                 blocked_ingest_keys: Arc::default(),
+                public_origin: None,
             },
             #[expect(
                 clippy::useless_conversion,
@@ -15800,6 +17338,9 @@ mod tests {
                 routing: Arc::clone(&routing),
                 recent_key_uses: recent_key_uses_cache(),
                 recent_key_rejections: recent_key_rejections_cache(),
+                in_flight_key_uses: Arc::new(DashMap::new()),
+                in_flight_key_rejections: Arc::new(DashMap::new()),
+                lookup_semaphore: key_lookup_semaphore(),
                 source_claims: source_claims_cache(Duration::from_mins(1)),
                 blocked_keys: Arc::default(),
             },
@@ -16228,6 +17769,7 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         let app = Router::new()
             .route("/v1/logs", post(fake_forward_collector))
+            .layer(DefaultBodyLimit::max(16 * 1024 * 1024))
             .with_state(tx);
         tokio::spawn(async move {
             axum::serve(listener, app).await.unwrap();
@@ -16439,7 +17981,7 @@ mod tests {
         handle_vercel_audit_trail_inner(
             state,
             headers,
-            &Bytes::from_static(VERCEL_AUDIT_DELIVERY.as_bytes()),
+            Bytes::from_static(VERCEL_AUDIT_DELIVERY.as_bytes()),
         )
         .await
     }
@@ -17753,7 +19295,7 @@ mod tests {
         headers.insert(CONTENT_ENCODING, "gzip".parse().unwrap());
         let body = gzip_bytes("[],".repeat(AUDIT_TRAIL_MAX_DECODED_BYTES / 2));
 
-        let refused = handle_vercel_audit_trail_inner(&state, &headers, &body)
+        let refused = handle_vercel_audit_trail_inner(&state, &headers, body)
             .await
             .expect_err("a delivery past the limit must be refused");
 
@@ -17773,7 +19315,7 @@ mod tests {
         let body = Bytes::from("{\"action\":\"a\"}\n".repeat(AUDIT_TRAIL_MAX_EVENTS + 1));
         assert!(body.len() < AUDIT_TRAIL_MAX_DECODED_BYTES);
 
-        let refused = handle_vercel_audit_trail_inner(&state, &headers, &body)
+        let refused = handle_vercel_audit_trail_inner(&state, &headers, body)
             .await
             .expect_err("a delivery past the event limit must be refused");
 
@@ -17962,11 +19504,22 @@ mod tests {
         assert_ne!(first, cookieless_visitor(&state, &bob, "org_cl_id").await);
         assert_ne!(first, cookieless_visitor(&state, &alice, "org_other").await);
 
-        // Behind a first-party proxy every request comes from the proxy's IP; the
-        // forwarded visitor address tells them apart, and matches a direct request.
-        let mut via_proxy = cookieless_headers("maple_sk_test_cl_id", "192.0.2.50", "Firefox");
-        via_proxy.insert("x-forwarded-for", "203.0.113.7, 192.0.2.50".parse().unwrap());
-        assert_eq!(first, cookieless_visitor(&state, &via_proxy, "org_cl_id").await);
+        // A first-party proxy forwards the visitor's public IP in `x-forwarded-for`
+        // while Cloudflare places the proxy's IP in `cf-connecting-ip`; `x-forwarded-for`
+        // must take precedence so visitors behind a first-party proxy are not merged.
+        let mut via_first_party_proxy =
+            cookieless_headers("maple_sk_test_cl_id", "192.0.2.50", "Firefox");
+        via_first_party_proxy.insert("x-forwarded-for", "203.0.113.7, 192.0.2.50".parse().unwrap());
+        assert_eq!(
+            first,
+            cookieless_visitor(&state, &via_first_party_proxy, "org_cl_id").await
+        );
+
+        // When only `x-forwarded-for` is present (no `cf-connecting-ip`), it still resolves.
+        let mut xff_only = bearer_headers("maple_sk_test_cl_id");
+        xff_only.insert("x-forwarded-for", "203.0.113.7, 192.0.2.50".parse().unwrap());
+        xff_only.insert("user-agent", "Firefox".parse().unwrap());
+        assert_eq!(first, cookieless_visitor(&state, &xff_only, "org_cl_id").await);
 
         let stored = serde_json::json!({ "visitor_id": "kept-visitor" });
         let row = stored.as_object().unwrap();
@@ -18713,6 +20266,7 @@ mod tests {
             KeyAdmission::Ingest,
             Received::unbudgeted(repeated_description(8_000).encoded_len()),
             &ClaimOutcome::default(),
+            None,
         )
         .await
         .expect_err("refused over gRPC too");
@@ -19752,7 +21306,7 @@ mod tests {
 
     #[test]
     fn postgres_key_store_builds_pool_with_timeouts() {
-        let store = PostgresKeyStore::new("postgres://user:pass@127.0.0.1:5432/maple");
+        let store = PostgresKeyStore::new("postgres://user:pass@127.0.0.1:5432/maple", false);
         assert!(
             store.is_ok(),
             "deadpool pool with timeouts must build cleanly with Tokio1 runtime: {:?}",
@@ -19886,7 +21440,7 @@ mod tests {
                 secret: secret.map(str::to_owned),
             }),
             HeaderMap::new(),
-            Bytes::from_static(body.as_bytes()),
+            axum::body::Body::from(Bytes::from_static(body.as_bytes())),
         )
         .await
     }
@@ -19952,7 +21506,7 @@ mod tests {
             Path(connector_id.to_owned()),
             Query(LogpushQuery { secret: None }),
             headers,
-            Bytes::from_static(body.as_bytes()),
+            axum::body::Body::from(Bytes::from_static(body.as_bytes())),
         )
         .await
     }
@@ -20196,7 +21750,7 @@ mod tests {
             State(Arc::clone(state)),
             Path(connection_id.to_owned()),
             headers,
-            body,
+            axum::body::Body::from(body),
         )
         .await;
         let status = response.status();
@@ -20877,6 +22431,7 @@ mod tests {
             KeyAdmission::Ingest,
             Received::unbudgeted(decoded_bytes),
             &ClaimOutcome::default(),
+            None,
         )
         .await
         .expect("a sentinel export must look successful to the client");
@@ -20906,6 +22461,7 @@ mod tests {
             KeyAdmission::Ingest,
             Received::unbudgeted(real_bytes),
             &ClaimOutcome::default(),
+            None,
         )
         .await
         .expect("a real export is accepted");
@@ -22890,10 +24446,13 @@ mod tests {
             routing: Arc::new(OrgRoutingResolver {
                 store,
                 cache: Cache::builder().max_capacity(16).build(),
-                last_known: DashMap::new(),
+                last_known: org_routing_last_known_cache(),
             }),
             recent_key_uses: recent_key_uses_cache(),
             recent_key_rejections: recent_key_rejections_cache(),
+            in_flight_key_uses: Arc::new(DashMap::new()),
+            in_flight_key_rejections: Arc::new(DashMap::new()),
+            lookup_semaphore: key_lookup_semaphore(),
             source_claims: source_claims_cache(Duration::from_mins(1)),
             blocked_keys: Arc::default(),
         };
@@ -22987,7 +24546,8 @@ mod tests {
         assert_eq!(metered_bytes, 0, "a refused batch is not billed");
         assert!(recorded_key_uses(&store).await.is_empty());
 
-        // Over gRPC the refusal is answered OK, and is not key use either.
+        // Over gRPC a collector 4xx refusal in Forward mode must surface a non-OK
+        // gRPC status instead of silently acknowledging, and is not key use either.
         let resolved = state
             .resolver
             .resolve_ingest_key(raw_key)
@@ -22996,7 +24556,7 @@ mod tests {
             .expect("the test key resolves");
         let payload = test_log_request("refused over grpc");
         let decoded_bytes = payload.encoded_len();
-        accept_grpc_decoded(
+        let status = accept_grpc_decoded(
             &state,
             Signal::Logs,
             DecodedPayload::Logs(payload),
@@ -23004,9 +24564,11 @@ mod tests {
             KeyAdmission::Ingest,
             Received::unbudgeted(decoded_bytes),
             &ClaimOutcome::default(),
+            None,
         )
         .await
-        .expect("a collector refusal over gRPC is answered OK");
+        .expect_err("a collector 4xx refusal over gRPC must return an error status");
+        assert_eq!(status.code(), tonic::Code::InvalidArgument);
         assert!(recorded_key_uses(&store).await.is_empty());
 
         drop(std::fs::remove_dir_all(&queue_dir));
@@ -24532,6 +26094,7 @@ mod tests {
             KeyAdmission::Ingest,
             Received::unbudgeted(decoded_bytes),
             &ClaimOutcome::default(),
+            None,
         )
         .await
         .expect_err("past the scan budget");
@@ -25949,6 +27512,1007 @@ mod tests {
                 ]
             );
             drop(std::fs::remove_dir_all(&queue_dir));
+        }
+    }
+
+    mod hardening_tests {
+        use super::*;
+
+        #[tokio::test]
+        async fn read_body_limited_streams_enforces_cap_and_decode_memory() {
+            // `DecodeMemory` rounds each reservation up to 1 KiB units; a multi-chunk
+            // body temporarily holds both the chunk reservation and the contiguous copy
+            // reservation (2 KiB peak) before releasing the chunk reservation.
+            let decode_memory = DecodeMemory::new(2048);
+            let stream = futures_util::stream::iter([
+                Ok::<Bytes, std::io::Error>(Bytes::from_static(b"hello ")),
+                Ok(Bytes::from_static(b"world")),
+            ]);
+            let (bytes, reservation) =
+                read_body_limited(axum::body::Body::from_stream(stream), 32, &decode_memory)
+                    .await
+                    .expect("multi-chunk body within limits must succeed");
+            assert_eq!(bytes, Bytes::from_static(b"hello world"));
+            assert_eq!(decode_memory.reserved_bytes(), 1024);
+            drop(reservation);
+            assert_eq!(decode_memory.reserved_bytes(), 0);
+
+            // When only 1 KiB is available, the multi-chunk overlapping copy sheds with 503
+            // rather than exceeding DecodeMemory peak headroom.
+            let tight_memory = DecodeMemory::new(1024);
+            let tight_stream = futures_util::stream::iter([
+                Ok::<Bytes, std::io::Error>(Bytes::from_static(b"hello ")),
+                Ok(Bytes::from_static(b"world")),
+            ]);
+            let tight_err =
+                read_body_limited(axum::body::Body::from_stream(tight_stream), 32, &tight_memory)
+                    .await
+                    .expect_err("multi-chunk copy exceeding peak decode memory must shed 503");
+            assert_eq!(tight_err.status, StatusCode::SERVICE_UNAVAILABLE);
+            assert_eq!(tight_memory.reserved_bytes(), 0);
+
+            // Exceeding max_bytes rejects with 413 and releases reserved memory.
+            let oversized = futures_util::stream::iter([
+                Ok::<Bytes, std::io::Error>(Bytes::from(vec![b'a'; 16])),
+                Ok(Bytes::from(vec![b'b'; 16])),
+            ]);
+            let err =
+                read_body_limited(axum::body::Body::from_stream(oversized), 20, &decode_memory)
+                    .await
+                    .expect_err("oversized stream must return 413");
+            assert_eq!(err.status, StatusCode::PAYLOAD_TOO_LARGE);
+            assert_eq!(decode_memory.reserved_bytes(), 0);
+
+            // Exhausted DecodeMemory sheds with 503.
+            let mut hold = decode_memory.reservation();
+            assert!(hold.try_add(2048));
+            let shed = read_body_limited(
+                axum::body::Body::from(Bytes::from_static(b"abc")),
+                32,
+                &decode_memory,
+            )
+            .await
+            .expect_err("saturated decode memory must shed with 503");
+            assert_eq!(shed.status, StatusCode::SERVICE_UNAVAILABLE);
+            drop(hold);
+        }
+
+        #[test]
+        fn shutdown_reserves_cover_every_downstream_stage() {
+            assert_eq!(
+                FINAL_FLUSH_RESERVE,
+                BACKGROUND_TASK_SHUTDOWN_TIMEOUT + FINAL_DB_FLUSH_TIMEOUT + OTEL_SHUTDOWN_TIMEOUT
+            );
+            assert_eq!(
+                POST_SHIP_FLUSH_RESERVE,
+                AUTUMN_SHUTDOWN_DEADLINE + FINAL_FLUSH_RESERVE
+            );
+            assert_eq!(
+                POST_WAL_FLUSH_RESERVE,
+                WAL_SHIP_SHUTDOWN_TIMEOUT + POST_SHIP_FLUSH_RESERVE
+            );
+            assert!(WAL_DRAIN_RESERVE + POST_WAL_FLUSH_RESERVE < Duration::from_secs(90));
+        }
+
+        #[tokio::test]
+        async fn unauthenticated_request_does_not_poll_or_buffer_body() {
+            let queue_dir = unique_main_test_dir("unauth-no-buffer");
+            let store = Arc::new(FakeKeyStore::default());
+            let state = test_app_state(
+                store,
+                queue_dir.clone(),
+                "http://127.0.0.1:1".to_owned(),
+                Duration::from_secs(5),
+            )
+            .await;
+
+            let polled = Arc::new(AtomicBool::new(false));
+            let polled_in_stream = Arc::clone(&polled);
+            let stream = futures_util::stream::once(async move {
+                polled_in_stream.store(true, Ordering::SeqCst);
+                Ok::<Bytes, std::io::Error>(Bytes::from(vec![b'x'; 2 * 1024 * 1024]))
+            });
+
+            let (err, _) = handle_signal_inner(
+                &state,
+                &HeaderMap::new(),
+                axum::body::Body::from_stream(stream),
+                Ingress::Otlp(Signal::Logs),
+            )
+            .await
+            .expect_err("missing key must fail before body collection");
+            assert_eq!(err.status, StatusCode::UNAUTHORIZED);
+            assert!(
+                !polled.load(Ordering::SeqCst),
+                "unauthenticated request must never read or buffer the request body"
+            );
+            drop(std::fs::remove_dir_all(&queue_dir));
+        }
+
+        #[tokio::test]
+        async fn cors_headers_present_on_503_timeout_and_concurrency_overload() {
+            // 1. Timeout 503 must include Access-Control-Allow-Origin when CORS wraps timeout.
+            let slow_app = Router::new()
+                .route(
+                    "/slow",
+                    post(|| async {
+                        tokio::time::sleep(Duration::from_millis(200)).await;
+                        StatusCode::OK
+                    }),
+                )
+                .layer(axum::middleware::from_fn_with_state(
+                    Duration::from_millis(25),
+                    request_timeout_middleware,
+                ))
+                .layer(cors_layer());
+            let slow_listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+                .await
+                .unwrap();
+            let slow_addr = slow_listener.local_addr().unwrap();
+            let slow_task = tokio::spawn(async move {
+                drop(axum::serve(slow_listener, slow_app).await);
+            });
+            let client = reqwest::Client::new();
+            let timeout_resp = client
+                .post(format!("http://{slow_addr}/slow"))
+                .header("origin", "https://app.example.com")
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(timeout_resp.status(), StatusCode::SERVICE_UNAVAILABLE);
+            assert!(
+                timeout_resp
+                    .headers()
+                    .contains_key("access-control-allow-origin"),
+                "503 timeout response must carry CORS headers"
+            );
+            slow_task.abort();
+
+            // 2. Process-wide concurrency limit 503 includes Retry-After + CORS, while
+            //    /health and /ready remain exempt and return 200.
+            let queue_dir = unique_main_test_dir("http-concurrency-cap");
+            let store = Arc::new(FakeKeyStore::default());
+            let mut state = test_app_state(
+                store,
+                queue_dir.clone(),
+                "http://127.0.0.1:1".to_owned(),
+                Duration::from_secs(5),
+            )
+            .await;
+            state.config.max_concurrent_requests = 0;
+            let app = build_http_app(Arc::new(state));
+            let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+                .await
+                .unwrap();
+            let addr = listener.local_addr().unwrap();
+            let server_task = tokio::spawn(async move {
+                drop(axum::serve(listener, app).await);
+            });
+
+            let overloaded = client
+                .post(format!("http://{addr}/v1/logs"))
+                .header("origin", "https://app.example.com")
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(overloaded.status(), StatusCode::SERVICE_UNAVAILABLE);
+            assert!(overloaded.headers().contains_key("retry-after"));
+            assert!(
+                overloaded
+                    .headers()
+                    .contains_key("access-control-allow-origin"),
+                "503 overload response must carry CORS headers"
+            );
+
+            let health = client
+                .get(format!("http://{addr}/health"))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(health.status(), StatusCode::OK);
+            let ready = client
+                .get(format!("http://{addr}/ready"))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(ready.status(), StatusCode::OK);
+
+            server_task.abort();
+            drop(std::fs::remove_dir_all(&queue_dir));
+        }
+
+        #[tokio::test]
+        async fn grpc_health_checks_gate_on_key_store_ready() {
+            let queue_dir = unique_main_test_dir("grpc-health-ready");
+            let store = Arc::new(FakeKeyStore::default());
+            let state = test_app_state(
+                store,
+                queue_dir.clone(),
+                "http://127.0.0.1:1".to_owned(),
+                Duration::from_secs(5),
+            )
+            .await;
+            state.key_store_ready.store(false, Ordering::Release);
+            let state = Arc::new(state);
+
+            let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+                .await
+                .unwrap();
+            let addr = listener.local_addr().unwrap();
+            let (stop_tx, mut stop_rx) = tokio::sync::watch::channel(false);
+            let grpc_task = tokio::spawn({
+                let state = Arc::clone(&state);
+                async move {
+                    run_grpc_server(state, listener, async move {
+                        wait_for_shutdown(&mut stop_rx).await;
+                    })
+                    .await
+                }
+            });
+
+            let client = reqwest::Client::builder()
+                .http2_prior_knowledge()
+                .build()
+                .unwrap();
+
+            let probe = |path: &str| {
+                let client = client.clone();
+                let url = format!("http://{addr}{path}");
+                async move {
+                    let resp = client
+                        .post(url)
+                        .header("content-type", "application/grpc")
+                        .send()
+                        .await
+                        .unwrap();
+                    let status = resp
+                        .headers()
+                        .get("grpc-status")
+                        .and_then(|v| v.to_str().ok())
+                        .map(str::to_owned);
+                    let body = resp.bytes().await.unwrap();
+                    (status, body)
+                }
+            };
+
+            // Before key_store_ready: both ALB and standard gRPC health check return UNAVAILABLE (14).
+            assert_eq!(probe("/AWS.ALB/healthcheck").await.0.as_deref(), Some("14"));
+            assert_eq!(
+                probe("/grpc.health.v1.Health/Check").await.0.as_deref(),
+                Some("14")
+            );
+
+            // Once ready: ALB gets UNIMPLEMENTED (12), standard gRPC health check gets OK (0)
+            // with a framed HealthCheckResponse { status: SERVING }.
+            state.key_store_ready.store(true, Ordering::Release);
+            assert_eq!(probe("/AWS.ALB/healthcheck").await.0.as_deref(), Some("12"));
+            let (health_status, health_body) = probe("/grpc.health.v1.Health/Check").await;
+            assert_eq!(health_status.as_deref(), Some("0"));
+            assert_eq!(health_body.as_ref(), GRPC_HEALTH_SERVING_FRAME);
+
+            drop(stop_tx.send(true));
+            let serve_result = tokio::time::timeout(Duration::from_secs(2), grpc_task)
+                .await
+                .expect("grpc server must exit promptly on shutdown")
+                .expect("grpc task should not panic");
+            assert!(serve_result.is_ok());
+            drop(std::fs::remove_dir_all(&queue_dir));
+        }
+
+        #[tokio::test]
+        async fn cf_gcp_aws_do_not_ack_mark_healthy_or_bill_on_collector_4xx_in_forward_mode() {
+            let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+                .await
+                .unwrap();
+            let addr = listener.local_addr().unwrap();
+            let refusing_app = Router::new()
+                .route("/v1/logs", post(|| async { StatusCode::BAD_REQUEST }))
+                .route("/v1/metrics", post(|| async { StatusCode::BAD_REQUEST }));
+            let collector_task = tokio::spawn(async move {
+                drop(axum::serve(listener, refusing_app).await);
+            });
+            let refusing_url = format!("http://{addr}");
+
+            let queue_dir = unique_main_test_dir("connectors-4xx-forward");
+            let store = Arc::new(FakeKeyStore::default());
+            store.insert_connector(
+                "cf_4xx_conn",
+                "cf-secret",
+                ConnectorRow {
+                    org_id: "org_4xx".to_owned(),
+                    service_name: "cloudflare/example.com".to_owned(),
+                    zone_name: "example.com".to_owned(),
+                    dataset: "http_requests".to_owned(),
+                    enabled: true,
+                    self_managed: false,
+                    clickhouse_ready: false,
+                    source: None,
+                    org_retention: RetentionOverrides::default(),
+                },
+            );
+            store.insert_gcp_connector(
+                "gcp_4xx_conn",
+                "gcp-secret",
+                GcpConnectorRow {
+                    org_id: "org_4xx".to_owned(),
+                    project_id: "acme-proj".to_owned(),
+                    logs_enabled: true,
+                    applied_logs_enabled: Some(true),
+                    self_managed: false,
+                    clickhouse_ready: false,
+                    source: None,
+                    org_retention: RetentionOverrides::default(),
+                },
+            );
+            let aws_conn_id = "6f1c2b9e-1d3a-4c5b-9e8f-0a1b2c3d4e5f";
+            store.insert_aws_connection(
+                aws_conn_id,
+                "aws-secret",
+                AwsConnectionRow {
+                    org_id: "org_4xx".to_owned(),
+                    self_managed: false,
+                    clickhouse_ready: false,
+                    source: None,
+                    org_retention: RetentionOverrides::default(),
+                },
+            );
+
+            let state = test_app_state(
+                Arc::clone(&store),
+                queue_dir.clone(),
+                refusing_url,
+                Duration::from_secs(5),
+            )
+            .await;
+            let (state, mut autumn_rx) = with_fake_autumn(state).await;
+            let state = Arc::new(state);
+
+            // 1. Cloudflare Logpush
+            let (cf_resp, _, _, cf_outcome) = handle_cloudflare_logpush_inner(
+                &state,
+                "cf_4xx_conn",
+                Some("cf-secret"),
+                &HeaderMap::new(),
+                Bytes::from_static(CLOUDFLARE_BATCH),
+            )
+            .await
+            .expect("4xx is relayed, not raised");
+            assert_eq!(cf_resp.status(), StatusCode::BAD_REQUEST);
+            assert_eq!(cf_outcome, LogpushOutcome::Rejected);
+            assert_eq!(store.connector_successes.load(Ordering::Relaxed), 0);
+
+            // 2. GCP Logpush
+            let gcp_resp = gcp_push(&state, "gcp_4xx_conn", Some("gcp-secret"), GCP_LOG_ENTRY).await;
+            assert_eq!(gcp_resp.status(), StatusCode::BAD_REQUEST);
+            assert_eq!(store.connector_successes.load(Ordering::Relaxed), 0);
+            let failures = store.connector_failures.lock().unwrap().clone();
+            assert!(
+                failures
+                    .iter()
+                    .any(|(table, err)| *table == "gcp_connectors" && !err.is_empty()),
+                "GCP collector 4xx must record a gcp_connectors failure: {failures:?}"
+            );
+
+            // 3. AWS Firehose
+            let (aws_status, _aws_json) = aws_deliver(
+                &state,
+                aws_conn_id,
+                Some("aws-secret"),
+                Bytes::from(firehose_body(&[&cloudwatch_record()])),
+                false,
+            )
+            .await;
+            assert_eq!(
+                aws_status,
+                StatusCode::BAD_REQUEST,
+                "Firehose must not return 200 when collector rejects with 4xx in Forward mode"
+            );
+            let aws_health = store.aws_stream_health.lock().unwrap().clone();
+            assert!(
+                aws_health
+                    .iter()
+                    .any(|(id, err)| id == aws_conn_id && err.is_some()),
+                "Firehose collector 4xx must record a failure for {aws_conn_id}: {aws_health:?}"
+            );
+            assert!(
+                aws_health.iter().all(|(_, err)| err.is_some()),
+                "Firehose collector 4xx must never record success: {aws_health:?}"
+            );
+
+            // None of the three refused deliveries may bill Autumn.
+            let calls = drain_autumn_calls(&mut autumn_rx).await;
+            assert!(
+                tracked(&calls).is_empty(),
+                "collector 4xx refusals in Forward mode must not bill org: {calls:?}"
+            );
+
+            collector_task.abort();
+            drop(std::fs::remove_dir_all(&queue_dir));
+        }
+
+        #[tokio::test]
+        async fn dual_mode_forward_error_does_not_claim_no_data_was_stored() {
+            let queue_dir = unique_main_test_dir("dual-mode-msg");
+            let store = Arc::new(FakeKeyStore::default());
+            let mut state = test_app_state(
+                store,
+                queue_dir.clone(),
+                "http://127.0.0.1:1".to_owned(),
+                Duration::from_secs(5),
+            )
+            .await;
+            state.config.write_mode = WriteMode::Dual;
+
+            let err = forward_to_collector(
+                &state,
+                Signal::Logs,
+                "application/x-protobuf",
+                None,
+                b"payload".to_vec(),
+                &test_key(),
+                true,
+            )
+            .await
+            .expect_err("closed collector port must return 502/504");
+            assert!(
+                !err.message.contains("No data was stored"),
+                "Dual mode error after WAL commit must not claim no data was stored: {}",
+                err.message
+            );
+            drop(std::fs::remove_dir_all(&queue_dir));
+        }
+
+        #[tokio::test]
+        async fn cloudflare_connector_validates_id_accepts_header_secrets_and_caps_length() {
+            let (forward_url, _forward_rx) = spawn_forward_collector().await;
+            let queue_dir = unique_main_test_dir("cf-hardening");
+            let store = Arc::new(FakeKeyStore::default());
+            store.insert_connector(
+                "cf_hdr_conn",
+                "hdr-secret-value",
+                ConnectorRow {
+                    org_id: "org_cf_hdr".to_owned(),
+                    service_name: "cloudflare/example.com".to_owned(),
+                    zone_name: "example.com".to_owned(),
+                    dataset: "http_requests".to_owned(),
+                    enabled: true,
+                    self_managed: false,
+                    clickhouse_ready: false,
+                    source: None,
+                    org_retention: RetentionOverrides::default(),
+                },
+            );
+            let state = test_app_state(
+                Arc::clone(&store),
+                queue_dir.clone(),
+                forward_url,
+                Duration::from_secs(5),
+            )
+            .await;
+
+            // Malformed connector_id rejected before any store query.
+            for bad_id in ["../evil", "bad id", "a/b"] {
+                let (err, _) = handle_cloudflare_logpush_inner(
+                    &state,
+                    bad_id,
+                    Some("hdr-secret-value"),
+                    &HeaderMap::new(),
+                    Bytes::from_static(CLOUDFLARE_BATCH),
+                )
+                .await
+                .expect_err("malformed connector_id must be rejected");
+                assert_eq!(err.status, StatusCode::UNAUTHORIZED);
+            }
+            assert_eq!(store.connector_fetches.load(Ordering::Relaxed), 0);
+
+            // Oversized secret rejected before any store query.
+            let huge_secret = "s".repeat(MAX_CONNECTOR_SECRET_LEN + 1);
+            let (err, _) = handle_cloudflare_logpush_inner(
+                &state,
+                "cf_hdr_conn",
+                Some(&huge_secret),
+                &HeaderMap::new(),
+                Bytes::from_static(CLOUDFLARE_BATCH),
+            )
+            .await
+            .expect_err("oversized secret must be rejected");
+            assert_eq!(err.status, StatusCode::UNAUTHORIZED);
+            assert_eq!(store.connector_fetches.load(Ordering::Relaxed), 0);
+
+            // Header secret via x-maple-connector-secret works without query secret.
+            let mut hdr_x = HeaderMap::new();
+            hdr_x.insert(
+                CONNECTOR_SECRET_HEADER,
+                HeaderValue::from_static("hdr-secret-value"),
+            );
+            let (resp, ..) = handle_cloudflare_logpush_inner(
+                &state,
+                "cf_hdr_conn",
+                None,
+                &hdr_x,
+                Bytes::from_static(CLOUDFLARE_BATCH),
+            )
+            .await
+            .expect("x-maple-connector-secret must authenticate");
+            assert_eq!(resp.status(), StatusCode::OK);
+
+            // Header secret via Authorization: Bearer works without query secret.
+            let mut hdr_bearer = HeaderMap::new();
+            hdr_bearer.insert(
+                AUTHORIZATION,
+                HeaderValue::from_static("Bearer hdr-secret-value"),
+            );
+            let (resp, ..) = handle_cloudflare_logpush_inner(
+                &state,
+                "cf_hdr_conn",
+                None,
+                &hdr_bearer,
+                Bytes::from_static(CLOUDFLARE_BATCH),
+            )
+            .await
+            .expect("Authorization: Bearer must authenticate");
+            assert_eq!(resp.status(), StatusCode::OK);
+
+            drop(std::fs::remove_dir_all(&queue_dir));
+        }
+
+        #[test]
+        fn upsert_string_attribute_removes_all_prior_duplicates() {
+            let mut attrs = vec![
+                string_attribute("service.name", "spoofed-1"),
+                string_attribute("other", "keep"),
+                string_attribute("service.name", "spoofed-2"),
+            ];
+            upsert_string_attribute(&mut attrs, "service.name", "canonical");
+            let matching: Vec<&KeyValue> = attrs
+                .iter()
+                .filter(|attr| attr.key == "service.name")
+                .collect();
+            assert_eq!(matching.len(), 1);
+            assert_eq!(
+                matching[0].value.as_ref().and_then(|v| v.value.as_ref()),
+                Some(&any_value::Value::StringValue("canonical".to_owned()))
+            );
+            assert!(attrs.iter().any(|attr| attr.key == "other"));
+        }
+
+        #[test]
+        fn parse_public_origin_and_gcp_audience_validation() {
+            assert_eq!(parse_public_origin(None).unwrap(), None);
+            assert_eq!(parse_public_origin(Some("  ".to_owned())).unwrap(), None);
+            assert_eq!(
+                parse_public_origin(Some("https://ingest.maple.dev:443/".to_owned())).unwrap(),
+                Some("https://ingest.maple.dev".to_owned())
+            );
+            assert_eq!(
+                parse_public_origin(Some("https://ingest.maple.dev:8443".to_owned())).unwrap(),
+                Some("https://ingest.maple.dev:8443".to_owned())
+            );
+            assert!(parse_public_origin(Some("https://ingest.maple.dev/v1".to_owned())).is_err());
+            assert!(parse_public_origin(Some("https://ingest.maple.dev?x=1".to_owned())).is_err());
+            assert!(parse_public_origin(Some("https://user:pass@ingest.maple.dev".to_owned())).is_err());
+            assert!(parse_public_origin(Some("ftp://ingest.maple.dev".to_owned())).is_err());
+
+            let origin = Some("https://ingest.maple.dev");
+            assert!(gcp_audience_matches(
+                "https://ingest.maple.dev/v1/logpush/gcp/conn_1",
+                "conn_1",
+                origin,
+                true,
+            ));
+            assert!(!gcp_audience_matches(
+                "https://evil.example.com/v1/logpush/gcp/conn_1",
+                "conn_1",
+                origin,
+                true,
+            ));
+            assert!(!gcp_audience_matches(
+                "https://ingest.maple.dev:8443/v1/logpush/gcp/conn_1",
+                "conn_1",
+                origin,
+                true,
+            ));
+            assert!(!gcp_audience_matches(
+                "http://ingest.maple.dev/v1/logpush/gcp/conn_1",
+                "conn_1",
+                None,
+                true,
+            ));
+            assert!(gcp_audience_matches(
+                "http://localhost:4318/v1/logpush/gcp/conn_1",
+                "conn_1",
+                Some("http://localhost:4318"),
+                false,
+            ));
+            assert!(!gcp_audience_matches(
+                "https://ingest.maple.dev/v1/logpush/gcp/conn_1?extra=1",
+                "conn_1",
+                origin,
+                true,
+            ));
+        }
+
+        #[test]
+        fn postgres_config_enforces_tls_and_sets_statement_timeout() {
+            // Default sslmode=prefer and explicit sslmode=disable rejected when require_tls=true.
+            assert!(parse_postgres_config("postgres://u:p@db.example.com:5432/maple", true).is_err());
+            assert!(parse_postgres_config(
+                "postgres://u:p@db.example.com:5432/maple?sslmode=disable",
+                true
+            )
+            .is_err());
+            assert!(parse_postgres_config(
+                "postgres://u:p@db.example.com:5432/maple?sslmode=prefer",
+                true
+            )
+            .is_err());
+
+            // sslmode=require accepted and gets statement_timeout=5000.
+            let cfg = parse_postgres_config(
+                "postgres://u:p@db.example.com:5432/maple?sslmode=require",
+                true,
+            )
+            .expect("sslmode=require must pass require_tls=true");
+            assert_eq!(cfg.get_options(), Some(POSTGRES_STATEMENT_TIMEOUT_OPTION));
+
+            // Existing options are preserved; custom statement_timeout is not overridden.
+            let with_other = parse_postgres_config(
+                "postgres://u:p@db.example.com:5432/maple?options=-c%20search_path%3Dpublic",
+                false,
+            )
+            .unwrap();
+            assert_eq!(
+                with_other.get_options(),
+                Some("-c search_path=public -c statement_timeout=5000")
+            );
+            let with_timeout = parse_postgres_config(
+                "postgres://u:p@db.example.com:5432/maple?options=-c%20statement_timeout%3D2000",
+                false,
+            )
+            .unwrap();
+            assert_eq!(with_timeout.get_options(), Some("-c statement_timeout=2000"));
+        }
+
+        #[tokio::test]
+        async fn resolvers_singleflight_hash_keys_fail_closed_and_skip_caching_errors() {
+            // 1. Cold OrgRoutingResolver DB failure fails closed (Err).
+            let store = Arc::new(FakeKeyStore::default());
+            store.routing_errors.store(true, Ordering::Relaxed);
+            let routing = make_routing_resolver(Arc::clone(&store), Duration::from_secs(60));
+            assert!(
+                routing.resolve_org_routing("org_cold_err").await.is_err(),
+                "cold org routing lookup must fail closed on DB error"
+            );
+
+            // 2. IngestKeyResolver keys caches by hash (never plaintext) and singleflights misses.
+            let store = Arc::new(FakeKeyStore::default());
+            let raw_key = "maple_sk_singleflight_secret_000000000000";
+            store.insert_private(
+                raw_key,
+                KeyRow {
+                    org_id: "org_sf".to_owned(),
+                    self_managed: false,
+                    clickhouse_ready: false,
+                },
+            );
+            store
+                .ingest_key_lookup_delay_ms
+                .store(40, Ordering::Relaxed);
+            let resolver = Arc::new(make_resolver(Arc::clone(&store)));
+            let mut tasks = Vec::new();
+            for _ in 0..8 {
+                let resolver = Arc::clone(&resolver);
+                tasks.push(tokio::spawn(async move {
+                    resolver.resolve_ingest_key(raw_key).await
+                }));
+            }
+            for task in tasks {
+                let resolved = task.await.unwrap().unwrap().unwrap();
+                assert_eq!(resolved.org_id, "org_sf");
+            }
+            assert_eq!(
+                store.ingest_key_fetches.load(Ordering::Relaxed),
+                1,
+                "concurrent cache misses for the same key must collapse via singleflight"
+            );
+            assert!(
+                resolver.cache.get(raw_key).await.is_none(),
+                "positive cache must not store plaintext key"
+            );
+            let expected_hash = hash_ingest_key(raw_key, "test-hmac-key").unwrap();
+            assert!(
+                resolver.cache.get(&expected_hash).await.is_some(),
+                "positive cache must be keyed by HMAC hash"
+            );
+
+            // Unknown key negative cache also keyed by hash, not plaintext.
+            let missing_key = "maple_sk_unknown_hash_only_000000000000";
+            assert!(resolver.resolve_ingest_key(missing_key).await.unwrap().is_none());
+            assert!(resolver.negative_cache.get(missing_key).await.is_none());
+            let missing_hash = hash_ingest_key(missing_key, "test-hmac-key").unwrap();
+            assert!(resolver.negative_cache.get(&missing_hash).await.is_some());
+
+            // 3. Disabled Cloudflare connector is briefly cached in negative_cache.
+            let cf_store = Arc::new(FakeKeyStore::default());
+            cf_store.insert_connector(
+                "cf_disabled",
+                "cf-secret",
+                ConnectorRow {
+                    org_id: "org_cf_dis".to_owned(),
+                    service_name: "cloudflare/example.com".to_owned(),
+                    zone_name: "example.com".to_owned(),
+                    dataset: "http_requests".to_owned(),
+                    enabled: false,
+                    self_managed: false,
+                    clickhouse_ready: false,
+                    source: None,
+                    org_retention: RetentionOverrides::default(),
+                },
+            );
+            let cf_key_store: Arc<dyn KeyStore> = Arc::<FakeKeyStore>::clone(&cf_store);
+            let cf_resolver = CloudflareConnectorResolver::new(
+                cf_key_store,
+                "test-hmac-key".to_owned(),
+                make_routing_resolver(Arc::clone(&cf_store), Duration::from_secs(60)),
+                Duration::from_mins(1),
+            );
+            assert!(cf_resolver
+                .resolve_connector("cf_disabled", "cf-secret")
+                .await
+                .unwrap()
+                .is_none());
+            assert!(cf_resolver
+                .resolve_connector("cf_disabled", "cf-secret")
+                .await
+                .unwrap()
+                .is_none());
+            assert_eq!(
+                cf_store.connector_fetches.load(Ordering::Relaxed),
+                1,
+                "disabled Cloudflare connector should be briefly negative-cached"
+            );
+
+            // 4. SamplingPolicyResolver & AttributeMappingResolver do not cache DB errors.
+            let pol_store = Arc::new(FakeKeyStore::default());
+            pol_store
+                .sampling_policy_errors
+                .store(true, Ordering::Relaxed);
+            pol_store
+                .attribute_mapping_errors
+                .store(true, Ordering::Relaxed);
+            pol_store.sampling_policies.lock().unwrap().insert(
+                "org_pol".to_owned(),
+                SamplingPolicyRow {
+                    trace_sample_ratio: 0.25,
+                    always_keep_error_spans: true,
+                    always_keep_slow_spans_ms: Some(500),
+                },
+            );
+            pol_store.attribute_mappings.lock().unwrap().insert(
+                "org_pol".to_owned(),
+                vec![AttributeMappingRow {
+                    source_context: "span".to_owned(),
+                    source_key: "old".to_owned(),
+                    target_key: "new".to_owned(),
+                    operation: "copy".to_owned(),
+                }],
+            );
+            let pol_key_store: Arc<dyn KeyStore> = Arc::<FakeKeyStore>::clone(&pol_store);
+            let sampling_resolver = SamplingPolicyResolver {
+                store: Arc::clone(&pol_key_store),
+                cache: Cache::builder()
+                    .time_to_live(Duration::from_secs(30))
+                    .max_capacity(16)
+                    .build(),
+            };
+            let mapping_resolver = AttributeMappingResolver {
+                store: pol_key_store,
+                cache: Cache::builder()
+                    .time_to_live(Duration::from_secs(30))
+                    .max_capacity(16)
+                    .build(),
+            };
+            let fallback_pol = sampling_resolver.resolve_policy("org_pol").await;
+            assert!((fallback_pol.trace_sample_ratio - 1.0).abs() < f64::EPSILON);
+            assert!(mapping_resolver.resolve_mappings("org_pol").await.is_empty());
+
+            // Recover DB: next lookup must fetch real values immediately (error was not cached).
+            pol_store
+                .sampling_policy_errors
+                .store(false, Ordering::Relaxed);
+            pol_store
+                .attribute_mapping_errors
+                .store(false, Ordering::Relaxed);
+            let real_pol = sampling_resolver.resolve_policy("org_pol").await;
+            assert!((real_pol.trace_sample_ratio - 0.25).abs() < f64::EPSILON);
+            assert_eq!(mapping_resolver.resolve_mappings("org_pol").await.len(), 1);
+
+            // 5. OrgInFlightLimiter prunes zero-count entries on drop.
+            let limiter = OrgInFlightLimiter::new(4);
+            let permit = limiter.try_acquire("org_prune").expect("permit acquired");
+            assert_eq!(limiter.counts.len(), 1);
+            drop(permit);
+            assert!(
+                limiter.counts.is_empty(),
+                "zero-count entry must be pruned from OrgInFlightLimiter on drop"
+            );
+
+            // 6. Synchronous deduplication of record_source_use before tokio::spawn.
+            let use_store = Arc::new(FakeKeyStore::default());
+            let use_resolver = make_resolver(Arc::clone(&use_store));
+            for _ in 0..50 {
+                use_resolver.record_source_use("src_burst", SOURCE_USE_WRITE_INTERVAL);
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            assert_eq!(
+                use_store.source_uses.lock().unwrap().len(),
+                1,
+                "burst of synchronous record_source_use calls must deduplicate to one write"
+            );
+        }
+
+        #[test]
+        fn self_telemetry_gating_and_loopback_detection() {
+            assert!(endpoint_loopback_to_self("http://[::1]:4318", 4318, None));
+            assert!(endpoint_loopback_to_self("http://[::]:4318", 4318, None));
+            assert!(endpoint_loopback_to_self(
+                "http://[::ffff:127.0.0.1]:4318",
+                4318,
+                None
+            ));
+            assert!(endpoint_loopback_to_self(
+                "http://127.0.0.2:4318",
+                4318,
+                None
+            ));
+            assert!(endpoint_loopback_to_self(
+                "http://localhost:4318",
+                4318,
+                None
+            ));
+            assert!(endpoint_loopback_to_self(
+                "http://0.0.0.0:4318",
+                4318,
+                None
+            ));
+            assert!(endpoint_loopback_to_self(
+                "http://[::1]:4317",
+                4318,
+                Some(4317)
+            ));
+            assert!(!endpoint_loopback_to_self(
+                "http://[::1]:4317",
+                4318,
+                None
+            ));
+            assert!(!endpoint_loopback_to_self(
+                "https://collector.example.com:4318",
+                4318,
+                Some(4317)
+            ));
+
+            // Unset INGEST_FORWARD_OTLP_ENDPOINT disables self-telemetry regardless of URL.
+            assert!(!should_export_self_telemetry(
+                false,
+                "https://collector.example.com",
+                4318,
+                Some(4317)
+            ));
+            assert!(!should_export_self_telemetry(
+                true,
+                "http://[::1]:4317",
+                4318,
+                Some(4317)
+            ));
+            assert!(should_export_self_telemetry(
+                true,
+                "https://collector.example.com",
+                4318,
+                Some(4317)
+            ));
+        }
+
+        #[tokio::test]
+        async fn shutdown_watch_stops_pruner_and_blocking_shutdown_is_bounded() {
+            let store: Arc<dyn KeyStore> = Arc::new(FakeKeyStore::default());
+            let cookieless = CookielessVisitors::new(store);
+            let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
+            let handle = cookieless.spawn_pruner(stop_rx);
+            drop(stop_tx.send(true));
+            tokio::time::timeout(Duration::from_secs(1), handle)
+                .await
+                .expect("cookieless pruner must exit promptly when shutdown watch fires")
+                .expect("pruner task should not panic");
+
+            let started = Instant::now();
+            shutdown_blocking_with_timeout(
+                "test_stalled_provider",
+                Duration::from_millis(30),
+                || {
+                    std::thread::sleep(Duration::from_secs(5));
+                },
+            )
+            .await;
+            assert!(
+                started.elapsed() < Duration::from_secs(1),
+                "blocking shutdown helper must return within timeout budget"
+            );
+
+            let stalled = tokio::spawn(async {
+                tokio::time::sleep(Duration::from_secs(10)).await;
+            });
+            let task_started = Instant::now();
+            await_shutdown_task("test_stalled_task", stalled, Duration::from_millis(30)).await;
+            assert!(
+                task_started.elapsed() < Duration::from_secs(1),
+                "await_shutdown_task must abort stalled tasks within budget"
+            );
+            assert_eq!(
+                remaining_shutdown_budget(
+                    Instant::now()
+                        .checked_sub(Duration::from_secs(10))
+                        .unwrap_or_else(Instant::now),
+                    Duration::from_secs(1),
+                ),
+                Duration::ZERO
+            );
+        }
+
+        #[test]
+        fn grpc_status_and_error_kind_mapping_covers_collector_rejections() {
+            assert_eq!(
+                grpc_status_for_collector_rejection(StatusCode::TOO_MANY_REQUESTS).code(),
+                tonic::Code::Unavailable
+            );
+            assert_eq!(
+                grpc_status_for_collector_rejection(StatusCode::UNAUTHORIZED).code(),
+                tonic::Code::Unauthenticated
+            );
+            assert_eq!(
+                grpc_status_for_collector_rejection(StatusCode::FORBIDDEN).code(),
+                tonic::Code::PermissionDenied
+            );
+            assert_eq!(
+                grpc_status_for_collector_rejection(StatusCode::PAYLOAD_TOO_LARGE).code(),
+                tonic::Code::ResourceExhausted
+            );
+            assert_eq!(
+                grpc_status_for_collector_rejection(StatusCode::REQUEST_TIMEOUT).code(),
+                tonic::Code::DeadlineExceeded
+            );
+            assert_eq!(
+                grpc_status_for_collector_rejection(StatusCode::BAD_REQUEST).code(),
+                tonic::Code::InvalidArgument
+            );
+
+            assert_eq!(grpc_error_kind(tonic::Code::Unauthenticated), "auth");
+            assert_eq!(grpc_error_kind(tonic::Code::PermissionDenied), "forbidden");
+            assert_eq!(grpc_error_kind(tonic::Code::ResourceExhausted), "throttle");
+            assert_eq!(grpc_error_kind(tonic::Code::InvalidArgument), "bad_request");
+            assert_eq!(
+                grpc_error_kind(tonic::Code::Unimplemented),
+                "unsupported_media"
+            );
+            assert_eq!(grpc_error_kind(tonic::Code::DeadlineExceeded), "timeout");
+            assert_eq!(grpc_error_kind(tonic::Code::Unavailable), "unavailable");
+            assert_eq!(grpc_error_kind(tonic::Code::Internal), "error");
+        }
+
+        #[test]
+        fn org_in_flight_limiter_prunes_zero_count_entries_on_drop() {
+            let limiter = OrgInFlightLimiter::new(2);
+            let first = limiter.try_acquire("org_ephemeral").expect("first permit");
+            let second = limiter.try_acquire("org_ephemeral").expect("second permit");
+            assert!(limiter.try_acquire("org_ephemeral").is_none());
+            assert_eq!(limiter.counts.len(), 1);
+            drop(first);
+            assert_eq!(limiter.counts.len(), 1);
+            drop(second);
+            assert_eq!(
+                limiter.counts.len(),
+                0,
+                "dropping the final permit must prune the idle org entry"
+            );
         }
     }
 }
