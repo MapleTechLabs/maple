@@ -75,9 +75,9 @@ const ROW_CHIP_LIMIT = 2
 const ROW_CLASS =
 	"hover:bg-surface-sunken active:bg-surface-sunken data-[expanded]:bg-surface-sunken data-[focused]:bg-surface-strong data-[focused]:ring-1 data-[focused]:ring-ring data-[focused]:ring-inset focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
 const EXPAND_BUTTON_CLASS =
-	"-mr-1.5 shrink-0 flex h-4 items-center justify-center w-4 text-foreground-faint group-hover/row:text-muted-foreground hover:text-foreground active:text-foreground cursor-pointer focus-visible:outline-none focus-visible:text-foreground"
+	"relative -mr-1.5 shrink-0 flex h-4 items-center justify-center w-4 text-foreground-faint after:absolute after:-inset-1.5 pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 group-hover/row:text-muted-foreground hover:text-foreground active:text-foreground cursor-pointer focus-visible:outline-none focus-visible:text-foreground"
 const ROW_ACTION_CLASS =
-	"inline-flex size-5 items-center justify-center rounded-sm text-3xs text-muted-foreground hover:bg-surface-strong active:bg-surface-strong hover:text-foreground active:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+	"relative inline-flex size-5 items-center justify-center rounded-sm text-3xs text-muted-foreground after:absolute after:-inset-1 pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 hover:bg-surface-strong active:bg-surface-strong hover:text-foreground active:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
 const ACTIONS_CLASS =
 	"absolute right-0 hidden items-center gap-0.5 rounded-md border border-border bg-background p-0.5 group-hover/row:flex group-data-[focused]/row:flex group-focus-within/row:flex"
 const ICON_BUTTON_CLASS = cn(

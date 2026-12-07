@@ -120,7 +120,7 @@ const AttributeRow = <M>(h: Html.H<M>, options: RulesEditorOptions<M>, attribute
 	const control = (field: "key" | "value", label: string, placeholder: string) =>
 		Input(h, {
 			id: `${options.idPrefix}-attr-${rowId}-${field}`,
-			className: "w-full min-w-0 font-mono text-xs sm:w-auto sm:flex-1",
+			className: "w-full min-w-0 font-mono text-base sm:text-xs sm:w-auto sm:flex-1",
 		})
 			.attrs({ "aria-label": label, placeholder })
 			.value(attribute[field])

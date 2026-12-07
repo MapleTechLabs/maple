@@ -256,7 +256,7 @@ export const breakdownRow = (h: EditorH, v: EditorView, breakdownBy: string | un
 							Input(h, {
 								id: "widget-funnel-breakdown-key",
 								size: "sm",
-								className: "w-40 font-mono text-xs",
+								className: "w-40 font-mono text-base sm:text-xs",
 							})
 								.attrs({
 									placeholder: "attribute key, e.g. plan",

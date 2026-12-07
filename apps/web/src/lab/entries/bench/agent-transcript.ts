@@ -43,7 +43,7 @@ const benchPage = (turns: number, timeZone: string) => {
 			h.div
 				.attrs({
 					"data-transcript-bench": "",
-					class: "flex h-screen flex-col bg-background text-foreground",
+					class: "flex h-dvh flex-col bg-background text-foreground",
 				})
 				.children(
 					h.div

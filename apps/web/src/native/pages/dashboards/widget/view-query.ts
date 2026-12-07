@@ -140,7 +140,7 @@ const markdownEditor = (h: EditorH, content: string) =>
 		),
 		Textarea(h, {
 			id: "widget-editor-markdown",
-			className: "min-h-56 font-mono text-xs leading-relaxed",
+			className: "min-h-56 font-mono text-base sm:text-xs leading-relaxed",
 		})
 			.value(content)
 			.attrs({ placeholder: MARKDOWN_PLACEHOLDER, spellcheck: "true" })

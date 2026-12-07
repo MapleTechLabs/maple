@@ -238,7 +238,7 @@ export const QueryControls = (h: H, state: DetailState, summary: CatalogSummary,
 		}),
 		HStack(h, { gap: "2" }).children(
 			Label(h, "Every"),
-			Input(h, { id: "metric-step-interval", className: "h-8 w-20 text-xs" })
+			Input(h, { id: "metric-step-interval", className: "h-8 w-20 text-base sm:text-xs" })
 				.attrs({ "aria-label": "Step interval", placeholder: "Auto" })
 				.value(state.stepInput)
 				.on("input", ({ value }) => MetricDetailMessage.ChangedStepInput({ value }))
