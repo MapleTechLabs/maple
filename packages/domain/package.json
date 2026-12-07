@@ -125,6 +125,7 @@
 		"./generated/clickhouse-schema": "./src/generated/clickhouse-schema.ts",
 		"./generated/tinybird-project-manifest": "./src/generated/tinybird-project-manifest.ts",
 		"./where-clause": "./src/where-clause.ts",
+		"./http/warehouse": "./src/http/warehouse.ts",
 		"./http/warehouse-errors": "./src/http/warehouse-errors.ts",
 		"./chat-annotations": "./src/chat-annotations.ts",
 		"./chat-chart-spec": "./src/chat-chart-spec.ts",

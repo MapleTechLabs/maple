@@ -1,4 +1,4 @@
-import { CH } from "@maple/query-engine"
+import * as CH from "@maple/query-engine/ch"
 import { probeLocalStatus } from "../lib/local-status"
 import { parseClickHouseDateTime, toClickHouseDateTime } from "../lib/time"
 import { Clock, Effect, Option, Array as Arr } from "effect"

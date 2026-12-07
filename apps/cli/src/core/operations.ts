@@ -14,7 +14,7 @@ import { Clock, DateTime, Effect, Option, References, Schema, Array as Arr, Stri
 import { CH, computeBucketSecondsForRange } from "@maple/query-engine"
 import { type TracesMetric } from "@maple/domain/query-engine"
 import { MAX_RETENTION_DAYS } from "@maple/domain/retention"
-import { prepareRawSql } from "@maple/query-engine/runtime"
+import { prepareRawSql } from "@maple/query-engine/runtime/raw-sql"
 import {
 	type SqlQueryOptions,
 	WarehouseExecutor,
@@ -39,7 +39,7 @@ import {
 	type ServiceEdge,
 } from "@maple/query-engine/observability"
 import { MetricType, rawSqlIssue } from "@maple/domain"
-import { WarehouseInvalidSqlError } from "@maple/domain/http"
+import { WarehouseInvalidSqlError } from "@maple/domain/http/warehouse-errors"
 import type { WarehouseQueryName } from "@maple/domain/warehouse-queries"
 import type { ListMetricsRow as ListMetricsOutput } from "@maple/query-engine/ch"
 import { executeLocalQuery } from "@maple/query-engine/local"
@@ -217,12 +217,12 @@ const withEnvironment =
 			: Effect.flatMap(WarehouseExecutor, (executor) =>
 					Effect.provideService(effect, WarehouseExecutor, {
 						...executor,
-						query: <T>(
-							pipe: WarehouseQueryName,
+						query: <P extends WarehouseQueryName>(
+							pipe: P,
 							params: Record<string, unknown>,
 							options?: SqlQueryOptions,
 						) =>
-							executor.query<T>(
+							executor.query(
 								pipe,
 								ENV_FILTERED_PIPES.has(pipe)
 									? { ...params, deployment_env: environment }
@@ -681,7 +681,7 @@ export const listMetrics = (p: {
 	dispatch(
 		Effect.gen(function* () {
 			const executor = yield* WarehouseExecutor
-			const result = yield* executor.query<ListMetricsOutput>("list_metrics", {
+			const result = yield* executor.query("list_metrics", {
 				start_time: p.range.startTime,
 				end_time: p.range.endTime,
 				...(p.service ? { service: p.service } : undefined),
@@ -874,7 +874,7 @@ const localTracesTimeseries = (p: {
 			...(p.environment ? { environments: p.environment } : undefined),
 			...groupByParam(p.groupBy),
 		})
-		return result.data
+		return Arr.map(result.data, (row): Record<string, unknown> => ({ ...row }))
 	})
 
 export const tracesBreakdown = (p: {
@@ -908,7 +908,7 @@ const localTracesBreakdown = (p: {
 			...(p.environment ? { environments: p.environment } : undefined),
 			...groupByParam(p.groupBy ?? "service"),
 		})
-		return result.data
+		return Arr.map(result.data, (row): Record<string, unknown> => ({ ...row }))
 	})
 
 export const compareServiceOverview = (p: {
@@ -929,14 +929,15 @@ const localCompareServiceOverview = (p: {
 }) =>
 	Effect.gen(function* () {
 		const executor = yield* WarehouseExecutor
-		const result = yield* executor.query<CompareRow>("service_overview_compare", {
+		const result = yield* executor.query("service_overview_compare", {
 			current_start_time: p.current.startTime,
 			current_end_time: p.current.endTime,
 			previous_start_time: p.previous.startTime,
 			previous_end_time: p.previous.endTime,
 			...(p.environment ? { environments: p.environment } : undefined),
 		})
-		return result.data
+		const rows: ReadonlyArray<CompareRow> = result.data
+		return rows
 	})
 
 const localServiceHasTelemetry = (service: string, range: Range) =>

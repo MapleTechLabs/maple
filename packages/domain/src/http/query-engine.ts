@@ -38,7 +38,7 @@ import { AuditedRead } from "./audit-log"
 import { SessionAuthorization } from "./current-tenant"
 import { DependencyScanForbiddenError } from "./dependency-scan"
 import { HttpTaggedError } from "./error-policy"
-import { warehouseHttpErrors } from "./warehouse"
+import { RawSqlValidationError, warehouseHttpErrors } from "./warehouse"
 import {
 	FunnelBreakdownBy,
 	FunnelKeyBy,
@@ -4250,22 +4250,7 @@ export class PromqlDiscoverResponse extends Schema.Class<PromqlDiscoverResponse>
 	data: Schema.Array(Schema.String),
 }) {}
 
-export class RawSqlValidationError extends Schema.TaggedError<RawSqlValidationError>()(
-	"@maple/http/errors/RawSqlValidationError",
-	{
-		code: Schema.Literals([
-			"MissingOrgFilter",
-			"InvalidMacro",
-			"DisallowedStatement",
-			"DisallowedFunction",
-			"MultipleStatements",
-			"UnresolvedMacro",
-			"ResourceLimit",
-		]),
-		message: Schema.String,
-	},
-	{ httpApiStatus: 400 },
-) {}
+export { RawSqlValidationError }
 
 export class QueryEngineValidationError extends HttpTaggedError<QueryEngineValidationError>()(
 	"@maple/http/errors/QueryEngineValidationError",

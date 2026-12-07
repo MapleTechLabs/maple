@@ -10,13 +10,14 @@
 
 import { Effect, Schema, String as Str, Option } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
-import { OrgId } from "@maple/primitives"
+import { OrgId, UserId } from "@maple/primitives"
 
 /**
  * Local mode's single synthetic tenant. The ingest binary writes every span,
  * log and metric under this `OrgId`, so every local query compiles with it.
  */
 export const LOCAL_ORG_ID = OrgId.make("local")
+export const LOCAL_USER_ID = UserId.make("local")
 
 /**
  * The local server refused the query. Its own tag, and structured fields, so

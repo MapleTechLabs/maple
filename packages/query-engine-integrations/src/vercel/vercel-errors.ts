@@ -2,7 +2,7 @@
 // ids, tool call ids and timings, so grouping by the raw message makes one row per line.
 
 import { Array as Arr, Order, String as Str } from "effect"
-import { makeLogTemplateMiner } from "@maple/query-engine/observability"
+import { makeLogTemplateMiner } from "@maple/query-engine/drain"
 
 /** One line from `vercelProjectErrorLogsSQL`, newest first. */
 export interface VercelErrorLogRow {
