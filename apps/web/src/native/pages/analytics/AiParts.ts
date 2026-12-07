@@ -138,7 +138,7 @@ export const aiProductCard = (
 	const visits = referrals?.visits ?? 0
 	const served = crawl === undefined ? 0 : crawl.requests - crawl.failedRequests
 	const line = crawlLine(h, product, crawl, clock)
-	return Panel(h, { className: "px-4 py-3.5 animate-in fade-in slide-in-from-bottom-1 duration-500" })
+	return Panel(h, { className: "px-4 py-3.5 animate-in fade-in slide-in-from-bottom-1 duration-200" })
 		.attr("style", styleText({ animationDelay: `${delay}ms`, animationFillMode: "backwards" }))
 		.children(
 			HStack(h, { gap: "3", justify: "between" }).children(

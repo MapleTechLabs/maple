@@ -4,7 +4,7 @@
 #
 # Pinned, not `latest`: the tag is the contrib release whose manifest carries
 # the `tinybird` exporter this config needs, and it matches the 0.151.0 pins in
-# `otel/builder-config.yaml` and the exporter's go.mod. Bump all three together.
+# `deploy/k8s-infra/builder-config.yaml` and the exporter's go.mod. Bump all three together.
 #
 # The upstream image is a static binary on `scratch`, running as a nonroot
 # uid: no shell, no writable filesystem. That rules out a container health

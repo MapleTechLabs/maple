@@ -7,7 +7,7 @@ import {
 import { DEFAULT_RANGE, isRangeKey } from "./lib/time"
 import { readLocalStorage } from "@maple/ui/lib/local-storage"
 import { Effect, Option, Schema, String as Str } from "effect"
-import type { TimeFormat } from "./page/kit/local-time"
+import type { TimeFormat } from "./lib/local-time"
 
 /**
  * Where this page reaches its server (apps/local-ui/src/lib/constants.ts), read once from

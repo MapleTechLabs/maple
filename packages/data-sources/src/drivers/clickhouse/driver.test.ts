@@ -399,11 +399,12 @@ describe("ClickHouse driver over HTTP", () => {
 		}),
 	)
 
-	it.effect("warns that a plain http URL sends the password unencrypted", () =>
+	it.effect("warns on passwordless plain http and rejects plain http with a password", () =>
 		Effect.gen(function* () {
-			const plain = {
+			const passwordlessPlain = {
 				...connection,
 				config: { ...connection.config, url: "http://ch.example.com:8123" },
+				secret: null,
 			}
 			const result = yield* fakeFetch((sql) =>
 				Str.includes("getSetting")(sql)
@@ -411,8 +412,18 @@ describe("ClickHouse driver over HTTP", () => {
 					: Str.startsWith("SHOW GRANTS")(sql)
 						? rows({ g: "GRANT SELECT ON shop.* TO reader" })
 						: rows({ "1": 1 }),
-			).provide(testClickHouse(plain))
+			).provide(testClickHouse(passwordlessPlain))
 			expect(result.warnings).toEqual([PLAIN_HTTP])
+
+			const passwordedPlain = {
+				...connection,
+				config: { ...connection.config, url: "http://ch.example.com:8123" },
+			}
+			const fake = fakeFetch(() => rows({ "1": 1 }))
+			const exit = yield* Effect.exit(fake.provide(testClickHouse(passwordedPlain)))
+			expect(failureOf(exit)).toContain("@maple/data-sources/Validation")
+			expect(failureOf(exit)).toContain('"field":"url"')
+			expect(fake.sent).toHaveLength(0)
 		}),
 	)
 })

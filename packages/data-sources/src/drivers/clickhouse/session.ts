@@ -70,6 +70,13 @@ export const openSession = (
 	Effect.gen(function* () {
 		// Checked again on every use: the stored URL may predate a tightened rule.
 		const url = yield* Effect.fromResult(parseClickHouseUrl(connection.config.url))
+		const password = connection.secret ? Redacted.value(connection.secret) : ""
+		if (url.protocol === "http:" && password.length > 0) {
+			return yield* new DataSourceValidationError({
+				field: "url",
+				message: "ClickHouse URLs must use HTTPS when a password is configured.",
+			})
+		}
 		const client = yield* make({
 			url: url.toString(),
 			database: connection.config.database,

@@ -123,7 +123,11 @@ export class Drain {
 		return Str.split(/\s+/)(c)
 	}
 
-	getSeqDistance(seq1: string[], seq2: string[], includeParams: boolean): [number, number] {
+	getSeqDistance(
+		seq1: ReadonlyArray<string>,
+		seq2: ReadonlyArray<string>,
+		includeParams: boolean,
+	): [number, number] {
 		if (seq1.length !== seq2.length) {
 			throw new DrainInvariantError({ message: "seq1 and seq2 must have equal length" })
 		}
@@ -149,7 +153,7 @@ export class Drain {
 		return [simTokens / seq1.length, paramCount]
 	}
 
-	createTemplate(seq1: string[], seq2: string[]): string[] {
+	createTemplate(seq1: ReadonlyArray<string>, seq2: ReadonlyArray<string>): string[] {
 		if (seq1.length !== seq2.length) {
 			throw new DrainInvariantError({ message: "seq1 and seq2 must have equal length" })
 		}
@@ -232,9 +236,13 @@ export class Drain {
 		let currentDepth = 1
 		for (const token of templateTokens) {
 			if (currentDepth >= this.maxNodeDepth || currentDepth >= tokenCount) {
-				const newClusterIds = Arr.filter(curNode.clusterIds, (cid) => this.clusterContains(cid))
-				newClusterIds.push(clusterId)
-				curNode.clusterIds = newClusterIds
+				if (this.maxClusters === null) {
+					curNode.clusterIds.push(clusterId)
+				} else {
+					const newClusterIds = Arr.filter(curNode.clusterIds, (cid) => this.clusterContains(cid))
+					newClusterIds.push(clusterId)
+					curNode.clusterIds = newClusterIds
+				}
 				break
 			}
 
@@ -283,7 +291,9 @@ export class Drain {
 				? "none"
 				: "cluster_template_changed"
 
-		existingCluster.logTemplateTokens = newTemplateTokens
+		if (updateType === "cluster_template_changed") {
+			existingCluster.setTemplateTokens(newTemplateTokens)
+		}
 		existingCluster.size += 1
 
 		// Touch to update LRU ordering

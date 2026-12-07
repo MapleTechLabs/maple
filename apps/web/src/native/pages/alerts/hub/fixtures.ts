@@ -12,7 +12,13 @@ import { seededHubPage } from "./HubPage"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import { Outbox } from "../../../outbox"
 import { destinationFixtureLayer } from "../../../kit/destination-dialog/fixtures"
-import { AlertDestinationRows, SupportedTimeZones } from "../../../queries/alerts"
+import { AlertDestinationLiveRows, SupportedTimeZones } from "../../../queries/alerts"
+import {
+	AlertDestinationsSnapshot,
+	AlertIncidentsSnapshot,
+	AlertRulesSnapshot,
+	RefreshAlertsSnapshots,
+} from "../../../queries/alerts-snapshot"
 import { SaveMaintenanceWindow } from "../maintenance-dialog/messages"
 import { ListMonitors } from "../../../queries/alerts-core"
 import {
@@ -70,8 +76,31 @@ export const hubFixtureData = (answers: HubAnswers) =>
 		AlertRuleStateRows.toLayer(() =>
 			answers.states === undefined ? Stream.never : Stream.make(answers.states),
 		),
-		AlertDestinationRows.toLayer(() =>
-			answers.destinations === undefined ? Stream.never : Stream.make(answers.destinations),
+		AlertDestinationLiveRows.toLayer(() =>
+			live(
+				answers.destinations,
+				answers.isDestinationsSyncFailed === true || answers.isSyncFailed === true,
+			),
+		),
+		AlertRulesSnapshot.toLayer(() =>
+			read(
+				answers.rulesSnapshot ??
+					(answers.isSyncFailed === true ? { failed: "Live sync is unavailable." } : undefined),
+			),
+		),
+		AlertIncidentsSnapshot.toLayer(() =>
+			read(
+				answers.incidentsSnapshot ??
+					(answers.isSyncFailed === true ? { failed: "Live sync is unavailable." } : undefined),
+			),
+		),
+		AlertDestinationsSnapshot.toLayer(() =>
+			read(
+				answers.destinationsSnapshot ??
+					(answers.isDestinationsSyncFailed === true || answers.isSyncFailed === true
+						? { failed: "Live sync is unavailable." }
+						: undefined),
+			),
 		),
 		ReadSessionGrants.toLayer(() =>
 			answers.grants === undefined ? Effect.never : Effect.succeed(answers.grants),
@@ -96,6 +125,7 @@ export const hubFixtureData = (answers: HubAnswers) =>
 /** The writes: none answers, so a test resolves the ones it checks. */
 export const hubFixtureWrites = Layer.mergeAll(
 	RefreshHubReads.toLayer(() => Effect.void),
+	RefreshAlertsSnapshots.toLayer(() => Effect.void),
 	RefreshAlertFlows.toLayer(() => Effect.void),
 	SaveSilence.toLayer(() => Effect.never),
 	ToggleRule.toLayer(() => Effect.never),
@@ -202,6 +232,14 @@ const openedOf = (answers: HubAnswers): Partial<HubModel> => {
 export const hubSeed = (answers: HubAnswers, nowMs = NOW): HubModel => ({
 	...ENTRY_MODEL,
 	nowMs,
+	isSnapshotRequested:
+		answers.isSyncFailed === true ||
+		answers.rulesSnapshot !== undefined ||
+		answers.incidentsSnapshot !== undefined,
+	isDestinationsSnapshotRequested:
+		answers.isSyncFailed === true ||
+		answers.isDestinationsSyncFailed === true ||
+		answers.destinationsSnapshot !== undefined,
 	rulesQuery: answers.rulesQuery ?? "",
 	uptimeQuery: answers.uptimeQuery ?? "",
 	uptimeStatus: answers.uptimeStatus ?? "all",

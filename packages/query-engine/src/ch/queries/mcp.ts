@@ -12,10 +12,11 @@ import {
 	type McpClientKind,
 } from "@maple/domain/mcp-clients"
 import * as Datasources from "@maple/domain/tinybird/datasources"
+import { likeContains } from "../like"
 import { orgIdParam, utcSecondsParam } from "../tables"
 import { finiteOrZero, isoBucket } from "./format"
 import { utcHourFloor } from "./query-helpers"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr } from "effect"
 
 /** The toolbar's selection, applied in SQL so percentiles are measured over what is shown. */
 export interface McpCallFilter {
@@ -28,8 +29,6 @@ export interface McpCallFilter {
 	readonly kind?: McpClientKind
 	readonly failingOnly?: boolean
 }
-
-const likeLiteral = (value: string): string => Str.replace(/[\\%_]/g, "\\$&")(value)
 
 type TracesRow = ColumnAccessor<typeof Datasources.traces.columns>
 
@@ -128,7 +127,7 @@ const calls = ($: TracesRow, filter: McpCallFilter) => [
 	...serverSpans($),
 	method($).eq("tools/call"),
 	CH.when(filter.tool, (tool) => toolName($).eq(tool)),
-	CH.when(filter.search, (search) => toolName($).ilike(`%${likeLiteral(search)}%`)),
+	CH.when(filter.search, (search) => toolName($).ilike(likeContains(search))),
 	CH.when(filter.client, (client) => mcpClientName($).eq(client)),
 	CH.when(filter.kind, (kind) => mcpClientKind($).eq(kind)),
 	CH.when(filter.failingOnly === true ? true : undefined, () => failed($)),
@@ -463,7 +462,7 @@ const selected = ($: TracesRow, filter: McpSessionFilter) => [
 		: undefined,
 	// Ids every request of a session carries, so a match keeps whole sessions.
 	CH.when(filter.search, (search) => {
-		const pattern = `%${likeLiteral(search)}%`
+		const pattern = likeContains(search)
 		return sessionId($).ilike(pattern).or(userId($).ilike(pattern))
 	}),
 ]

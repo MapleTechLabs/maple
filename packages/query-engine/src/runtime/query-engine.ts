@@ -77,7 +77,7 @@ import {
 	logBodySearchMode,
 	type WarehouseCapabilities,
 } from "../capabilities"
-import { makeExecuteRawSql, RAW_SQL_ROW_CAP_MESSAGE } from "./raw-sql"
+import { makeExecuteRawSql, RAW_SQL_ROW_CAP_MESSAGE, type PreparedRawSqlSql } from "./raw-sql"
 import { logsQueryOptions } from "../logs-filters"
 import { logsCount, logsTimeseries, toLogsCountInput, toLogsTimeseriesInput } from "../registry/logs"
 import {
@@ -103,7 +103,7 @@ export interface QueryTenant {
 export interface QueryEngineWarehouse<T extends QueryTenant = QueryTenant> {
 	readonly rawSqlQuery: (
 		tenant: T,
-		sql: string,
+		sql: PreparedRawSqlSql,
 		options: {
 			readonly profile: QueryProfileName
 			readonly context: string

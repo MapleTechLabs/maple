@@ -192,7 +192,7 @@ const filterField = (h: EditorH, v: EditorView, state: EditorState) => {
 			ariaLabel: "List filter",
 			placeholder: FILTER_PLACEHOLDER[source],
 			rows: 1,
-			textareaClassName: "min-h-[32px] resize-y text-xs",
+			textareaClassName: "min-h-[32px] resize-y text-base sm:text-xs",
 			dataSource: source,
 			values: providerValuesOf(v, source),
 			lookups: {

@@ -7,13 +7,7 @@
 	"ignoreDependencies": ["@effect/language-service"],
 	"workspaces": {
 		".": {
-			"entry": [
-				"alchemy.run.ts",
-				"scripts/**/*.ts",
-				"scripts/oxlint-plugins/*.mjs",
-				// The bench harness injects probe.js into the page by path (scripts/bench/lib/browser.ts).
-				"scripts/bench/lib/probe.js"
-			],
+			"entry": ["alchemy.run.ts", "scripts/**/*.ts", "scripts/oxlint-plugins/*.mjs"],
 			"ignoreBinaries": ["tb", "pscale", "infisical"],
 			// pg: alchemy's optional peer, dynamic-imported when the deploy applies migrations.
 			// everystate: scripts/tla-check.ts runs its bin by path.

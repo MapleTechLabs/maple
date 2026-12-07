@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
 import { createCollection, localOnlyCollectionOptions } from "@tanstack/db"
-import { UpdateError } from "@maple/effect-db/electric"
+import { UpdateError } from "../../../../data/electric"
 import { DashboardConcurrencyError, DashboardId, publicHttpErrorBody } from "@maple/domain/http"
 import { publicError } from "@maple/domain/http/v2"
 import type { DashboardRow } from "@maple/web-data/collections/dashboards"

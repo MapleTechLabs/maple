@@ -36,7 +36,7 @@
 	"dependencies": {
 		"@alchemy.run/aws": "catalog:alchemy",
 		"@alchemy.run/cloudflare": "catalog:alchemy",
-		"@alchemy.run/sql": "2.0.0-beta.88",
+		"@alchemy.run/sql": "catalog:alchemy",
 		"@distilled.cloud/aws": "1.0.0-rc.23",
 		"@distilled.cloud/cloudflare": "1.0.0-rc.23",
 		"@distilled.cloud/planetscale": "1.0.0-rc.23",

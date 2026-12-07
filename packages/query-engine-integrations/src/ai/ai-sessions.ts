@@ -136,7 +136,7 @@ import {
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { exactDateTime64, inTraces, orgIdParam, paramTraceWindow } from "@maple/query-engine/ch/tables"
 import { CHNumber } from "@maple/query-engine/ch/schema"
-import { type AiEvaluationMatch, aiEvaluationMatchSubqueries } from "@maple/query-engine/ch"
+import { type AiEvaluationMatch, aiEvaluationMatchSubqueries, likeLiteral } from "@maple/query-engine/ch"
 import {
 	AI_SESSION_SPANS_MAX_SPANS,
 	AI_SESSION_SUMMARY_MAX_TURNS,
@@ -470,7 +470,7 @@ export function idSearchPattern(search: string): string {
 		needle = Str.slice(MAPLE_AI_TRACE_SESSION_PREFIX.length)(needle)
 	}
 	while (Str.endsWith("…")(needle)) needle = Str.slice(0, -1)(needle)
-	return `${Str.replace(/[\\%_]/g, "\\$&")(needle)}%`
+	return `${likeLiteral(needle)}%`
 }
 
 /** Distinct models/agents collected per trace for the list row. */

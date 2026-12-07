@@ -28,12 +28,11 @@ import {
 	getServicesFacets,
 } from "@maple/web-data/warehouse/services"
 import { outsideSharedBatch } from "@maple/web-data/warehouse/warehouse-services"
-import { Array as Arr, Clock, Effect, Option, Record as Rec, Schema, Stream } from "effect"
+import { Array as Arr, Clock, Effect, Option, Record as Rec, Schema } from "effect"
 import type { TimeWindow } from "../../data/time-range"
 import { retrieveSetupKeys } from "../../data/ingest-keys"
 import { QuickStartState, readQuickStartState } from "../model/onboarding/quick-start-state"
 import { liveQueryStream } from "../../data/live-query"
-import { collectionLoadFailed } from "../model/kit/collection-load"
 import { ServicesFacetsResponse } from "../../data/services-facets-probe"
 import { MapleApiV2Client } from "../../platform/api-clients"
 import { loadSignalPresences } from "../model/kit/signal-presence"
@@ -47,7 +46,7 @@ import {
 	RefinementPoint,
 	Usage,
 } from "../pages/overview/data"
-import { orgLiveQuery } from "./live"
+import { LiveArgs, liveRowsSchema, orgLiveQuery, watchedRows } from "./live"
 import { warehouseRead } from "./warehouse"
 
 /** Every overview read Reload asks again; the facets probe is not refreshable and stays out. */
@@ -332,37 +331,6 @@ export class ReadOverviewPresence extends Query.Service<ReadOverviewPresence>()(
 }
 
 // --- the live alert rows ------------------------------------------------------------------------
-
-/** Live rows, or `Unavailable` when the sync failed or stalled before it delivered any. */
-const liveRowsSchema = <S extends Schema.Top>(row: S) =>
-	Schema.Union([
-		Schema.TaggedStruct("Rows", { rows: Schema.Array(row) }),
-		Schema.TaggedStruct("Unavailable", {}),
-	])
-
-type LiveRows<A> = Readonly<{ _tag: "Rows"; rows: ReadonlyArray<A> }> | Readonly<{ _tag: "Unavailable" }>
-
-/**
- * The rows, with an end state for a sync that failed (`collection:sync-failed`) or stalled past
- * `loadTimeoutMs`: `Unavailable` until the first rows, which win from then on.
- */
-const watchedRows = <A>(
-	collectionId: string,
-	loadTimeoutMs: number,
-	rows: Stream.Stream<ReadonlyArray<A>>,
-): Stream.Stream<LiveRows<A>> =>
-	Stream.merge(
-		Stream.map(rows, (value): LiveRows<A> => ({ _tag: "Rows", rows: value })),
-		collectionLoadFailed(collectionId, (): LiveRows<A> => ({ _tag: "Unavailable" }), loadTimeoutMs),
-	).pipe(
-		Stream.mapAccum(
-			() => false,
-			(hasRows, item): readonly [boolean, ReadonlyArray<LiveRows<A>>] =>
-				item._tag === "Rows" ? [true, [item]] : hasRows ? [true, []] : [false, [item]],
-		),
-	)
-
-const LiveArgs = { orgId: Schema.String, loadTimeoutMs: Schema.Number }
 
 /** `alert_incidents`, latest trigger first. */
 export class AlertIncidentRows extends Query.StreamService<AlertIncidentRows>()("maple/AlertIncidentRows", {

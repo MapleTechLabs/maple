@@ -142,10 +142,14 @@ describe("logsTimeseriesQuery", () => {
 
 		// `Reconnection timeouts` contains `connection timeout`; a whole-token
 		// check on either word would drop it.
-		for (const search of ["Connection Timeout", "time", "foo_bar"]) {
+		for (const [search, pattern] of [
+			["Connection Timeout", "%Connection Timeout%"],
+			["time", "%time%"],
+			["foo_bar", "%foo\\\\_bar%"],
+		] as const) {
 			const sql = compileUnsafe(logsCountQuery({ search, bodySearchMode: "tokenbf" }), baseParams).sql
 			expect(sql).not.toContain("hasToken(")
-			expect(sql).toContain(`Body ILIKE '%${search}%'`)
+			expect(sql).toContain(`Body ILIKE '${pattern}'`)
 		}
 		for (const search of ["Connection Timeout", "foo_bar"]) {
 			const sql = compileUnsafe(logsCountQuery({ search, bodySearchMode: "text" }), baseParams).sql

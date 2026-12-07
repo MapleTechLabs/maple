@@ -48,7 +48,9 @@ export const clusterLogPatterns = (
 		const existing = clusters.get(mined.clusterId)
 		if (existing) {
 			existing.count += 1
-			existing.template = mined.templateMined
+			if (mined.changeType !== "none") {
+				existing.template = mined.templateMined
+			}
 			incrementCount(existing.severityCounts, rowText(row.severityText, "UNKNOWN"))
 			incrementCount(existing.serviceCounts, rowText(row.serviceName, "unknown"))
 		} else {

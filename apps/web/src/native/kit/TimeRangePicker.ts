@@ -268,7 +268,7 @@ const ShorthandInput = (h: H, model: TimeRangePickerModel) =>
 				h.input
 					.attrs({
 						placeholder: "Any duration, e.g. 90m",
-						class: "flex-1 bg-transparent font-mono text-sm tracking-tight text-foreground placeholder:text-foreground-subtle focus:outline-none",
+						class: "flex-1 bg-transparent font-mono text-base sm:text-sm tracking-tight text-foreground placeholder:text-foreground-subtle outline-none",
 						spellcheck: "false",
 						autocomplete: "off",
 					})
@@ -399,7 +399,7 @@ const TimezoneFooter = (h: H, model: TimeRangePickerModel, id: string, fallbackZ
 								positionSelector: `#${anchorId}`,
 								className: "w-(--anchor-width)",
 								nestedIn: id,
-								listClassName: "max-h-80 overflow-y-auto p-1.5",
+								listClassName: "max-h-80 overflow-y-auto p-1.5 scroll-py-1.5",
 								// The zones group follows the pinned one: its first row draws a top rule.
 								itemClassName: (value) =>
 									cn(
@@ -423,7 +423,7 @@ const TimezoneFooter = (h: H, model: TimeRangePickerModel, id: string, fallbackZ
 												.input(
 													ComboboxChipsInput(h, {
 														size: "sm",
-														className: "h-9 w-full ps-0 text-xs",
+														className: "h-9 w-full ps-0 text-base sm:text-xs",
 													}),
 													{
 														slot: "combobox-chips-input",

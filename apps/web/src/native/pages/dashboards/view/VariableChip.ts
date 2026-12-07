@@ -181,7 +181,7 @@ export const VariableChip = VariableChipDef.make({
 							emptyText: props.options.loading ? "Loading values…" : "No values match",
 							anchorSelector: `[data-variable-anchor="${id}"]`,
 							className: "min-w-52",
-							listClassName: "max-h-72 overflow-y-auto p-1",
+							listClassName: "max-h-72 overflow-y-auto p-1 scroll-py-1",
 							itemClassName: (value) =>
 								value === ALL_VALUE ? "text-xs" : typographyClass({ size: "xs", mono: true }),
 							renderItem: (value) =>

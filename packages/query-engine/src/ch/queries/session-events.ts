@@ -18,6 +18,7 @@ import {
 	type InferOutput,
 } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
+import { likeContains } from "../like"
 import { orgIdParam } from "../tables"
 
 // The builder's `count`, which knows the result is a `UInt64` — a local
@@ -144,8 +145,8 @@ export function sessionEventMatchQuery(opts: SessionEventMatchOpts) {
 			CH.when(opts.type, (v: string) => $.Type.eq(v)),
 			CH.when(opts.level, (v: string) => $.Level.eq(v)),
 			CH.when(opts.minStatus, (v: number) => $.NetStatus.gte(v)),
-			CH.when(opts.urlSearch, (v: string) => $.Url.ilike(`%${v}%`)),
-			CH.when(opts.messageSearch, (v: string) => $.Message.ilike(`%${v}%`)),
+			CH.when(opts.urlSearch, (v: string) => $.Url.ilike(likeContains(v))),
+			CH.when(opts.messageSearch, (v: string) => $.Message.ilike(likeContains(v))),
 			CH.when(opts.traceId, (v: string) => $.TraceId.eq(v)),
 		])
 		.groupBy("sessionId")

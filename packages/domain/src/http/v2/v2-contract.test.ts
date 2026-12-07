@@ -9,6 +9,7 @@ import {
 	Record as Rec,
 	String as Str,
 } from "effect"
+import { AuditedRead } from "../audit-log"
 import { MapleApiV2 } from "./api"
 import { V2AlertDestinationCreateParams } from "./alert-destinations"
 import { V2AlertIncident } from "./alert-incidents"
@@ -962,6 +963,15 @@ describe("scopes", () => {
 		})
 	})
 
+	it("marks alert preview and test as audited telemetry reads", () => {
+		expect(Context.get(MapleApiV2.groups.alertRules.endpoints.preview.annotations, AuditedRead)).toBe(
+			"telemetry.read",
+		)
+		expect(Context.get(MapleApiV2.groups.alertRules.endpoints.test.annotations, AuditedRead)).toBe(
+			"telemetry.read",
+		)
+	})
+
 	// Template preview builds the dashboard without saving it, so a read key
 	// must reach it; instantiate right next to it must not.
 	it("treats template preview as a read-only POST but instantiate as a write", () => {
@@ -1126,32 +1136,29 @@ describe("isScopeExemptRoute", () => {
 })
 
 describe("decideEndpointAccessV2", () => {
-	it(
-		"accepts telemetry:read_scoped on a registered POST read marked ScopedTelemetry, and refuses it when unmarked",
-		() => {
-			const unmarked: CalledEndpoint = {
-				group: { annotations: Context.empty() },
-				endpoint: { method: "POST", annotations: Context.empty() },
-			}
-			const scoped: CalledEndpoint = {
-				group: { annotations: Context.empty() },
-				endpoint: { method: "POST", annotations: Context.make(ScopedTelemetry, true) },
-			}
+	it("accepts telemetry:read_scoped on a registered POST read marked ScopedTelemetry, and refuses it when unmarked", () => {
+		const unmarked: CalledEndpoint = {
+			group: { annotations: Context.empty() },
+			endpoint: { method: "POST", annotations: Context.empty() },
+		}
+		const scoped: CalledEndpoint = {
+			group: { annotations: Context.empty() },
+			endpoint: { method: "POST", annotations: Context.make(ScopedTelemetry, true) },
+		}
 
-			expect(decideEndpointAccessV2([SCOPED_READ], scoped, "/v2/traces/search")).toEqual({
-				_tag: "Allowed",
-			})
-			expect(decideEndpointAccessV2(["telemetry:read"], scoped, "/v2/traces/search")).toEqual({
-				_tag: "Allowed",
-			})
-			expect(decideEndpointAccessV2([], scoped, "/v2/traces/search")).toEqual({
-				_tag: "Denied",
-				permission: "telemetry:read",
-			})
-			expect(decideEndpointAccessV2([SCOPED_READ], unmarked, "/v2/traces/search")).toEqual({
-				_tag: "Denied",
-				permission: "telemetry:read",
-			})
-		},
-	)
+		expect(decideEndpointAccessV2([SCOPED_READ], scoped, "/v2/traces/search")).toEqual({
+			_tag: "Allowed",
+		})
+		expect(decideEndpointAccessV2(["telemetry:read"], scoped, "/v2/traces/search")).toEqual({
+			_tag: "Allowed",
+		})
+		expect(decideEndpointAccessV2([], scoped, "/v2/traces/search")).toEqual({
+			_tag: "Denied",
+			permission: "telemetry:read",
+		})
+		expect(decideEndpointAccessV2([SCOPED_READ], unmarked, "/v2/traces/search")).toEqual({
+			_tag: "Denied",
+			permission: "telemetry:read",
+		})
+	})
 })

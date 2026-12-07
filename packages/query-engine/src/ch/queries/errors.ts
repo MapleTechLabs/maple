@@ -3,6 +3,7 @@
 // DSL-based query definitions for error aggregation and timeseries.
 
 import { finiteOrZero } from "./format"
+import { likeLiteral } from "../like"
 import { edgeCondition, hourGrain, utcInteriorConditions } from "./rollup-splice"
 import * as CH from "@maple-dev/effect-orm/expr"
 // From the root, not `/expr`: these overloads take a `CHQuery`, keeping the
@@ -20,7 +21,7 @@ import type { ColumnDefs } from "@maple-dev/effect-orm/clickhouse"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import { unionAll, type CHUnionQuery } from "@maple-dev/effect-orm/clickhouse"
 import type { SpanId, TraceId } from "@maple/domain"
-import { Schema, type DateTime, Array as Arr, String as Str } from "effect"
+import { Schema, type DateTime, Array as Arr } from "effect"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import {
 	asDateTime64,
@@ -236,9 +237,6 @@ export function errorsByTypeQuery(opts: ErrorsByTypeOpts) {
 		.limit(opts.limit ?? 50)
 		.format("JSON")
 }
-
-/** A namespace prefix is a literal, so its `%`/`_` must not act as LIKE wildcards. */
-const likeLiteral = (value: string): string => Str.replace(/[\\%_]/g, "\\$&")(value)
 
 export interface ErrorsTimeseriesOpts {
 	fingerprintHash: string

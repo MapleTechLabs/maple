@@ -357,7 +357,7 @@ export const replaySurface = (h: H, model: Model, session: ReplayDetail, state: 
 	const { isFullscreen } = model.player
 	const isHolding = model.player.playback._tag === "Playing" && isBuffering(model)
 	return Panel(h, {
-		className: cn("block", isFullscreen && "flex h-screen w-screen flex-col"),
+		className: cn("block", isFullscreen && "flex h-dvh w-screen flex-col"),
 		raised: true,
 		joined: "bottom",
 		bleed: isFullscreen,

@@ -52,7 +52,12 @@ describe("HTTP request contract", () => {
 				Effect.gen(function* () {
 					const client = yield* make({
 						...config,
-						settings: { max_threads: 1, max_execution_time: 5 },
+						settings: {
+							max_threads: 1,
+							max_execution_time: 5,
+							readonly: 1,
+							max_memory_usage: 1_000_000,
+						},
 					})
 					const query = client.query({
 						sql: "SELECT 42 AS n -- last comment",
@@ -116,6 +121,9 @@ describe("HTTP request contract", () => {
 		"https://warehouse.example/#secret",
 		"https://warehouse.example/?query=SELECT+2",
 		"https://warehouse.example/?password=p",
+		"https://warehouse.example/?session_id=s1",
+		"https://warehouse.example/?session_check=1",
+		"https://warehouse.example/?session_timeout=60",
 	]) {
 		it.effect(`rejects ambiguous or invalid endpoint ${url}`, () =>
 			withFetch(
