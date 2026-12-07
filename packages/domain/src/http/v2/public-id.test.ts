@@ -53,9 +53,12 @@ describe("encodePublicId / decodePublicId", () => {
 		const oversizedEncoded = encodePublicId("log", Str.repeat(MAX_PUBLIC_ID_BODY_LENGTH)("a"))
 		expect(decodePublicId("log", oversizedEncoded)).toBeNull()
 
-		// Legitimate free-form composite IDs well under the cap still round-trip.
+		// Legitimate free-form composite IDs and long session replay IDs round-trip.
 		const composite = JSON.stringify(["2026-07-15 12:00:00.123", "00112233445566778899AABBCCDDEEFF"])
 		expect(decodePublicId("log", encodePublicId("log", composite))).toBe(composite)
+
+		const longSessionId = Str.repeat(200)("s")
+		expect(decodePublicId("srep", encodePublicId("srep", longSessionId))).toBe(longSessionId)
 	})
 })
 
