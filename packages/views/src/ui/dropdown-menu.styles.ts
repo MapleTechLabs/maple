@@ -27,7 +27,7 @@ export const dropdownMenuSubTriggerStyles = `${MENU_ROW} px-2 data-highlighted:b
 export const dropdownMenuSubTriggerIconStyles = "ml-auto"
 
 // Submenus open and close in one frame, as Linear and macOS do: no enter scale to mirror on exit.
-export const dropdownMenuSubContentStyles = "transition-none min-w-[96px] w-auto"
+export const dropdownMenuSubContentStyles = "transition-none min-w-24 w-auto"
 
 export const dropdownMenuCheckboxItemStyles = `${MENU_ROW} pr-8 pl-2 data-highlighted:bg-accent data-highlighted:text-accent-foreground data-highlighted:**:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-64`
 

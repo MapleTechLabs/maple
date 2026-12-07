@@ -148,6 +148,7 @@ export const OtpFieldInput = <M>(
 		h.input
 			.ref(OtpSlotRef.at(model.id).at(index))
 			.attrs({
+				"aria-invalid": config.isInvalid === true ? "true" : undefined,
 				"aria-labelledby": index === 0 ? config.labelledBy : undefined,
 				autocomplete: index === 0 ? "one-time-code" : "off",
 				autocorrect: "off",

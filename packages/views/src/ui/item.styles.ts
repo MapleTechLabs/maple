@@ -54,6 +54,6 @@ export const itemTitleStyles =
 	"gap-2 text-xs group-data-[size=lg]/item:text-sm font-medium underline-offset-2 line-clamp-1 flex w-fit max-w-full items-center"
 
 export const itemDescriptionStyles =
-	"text-muted-foreground text-left text-xs/relaxed group-data-[size=xs]/item:text-xs/relaxed [&>a:hover]:text-primary line-clamp-2 font-normal [&>a]:underline [&>a]:underline-offset-2"
+	"text-muted-foreground text-left text-xs/relaxed group-data-[size=xs]/item:text-xs/relaxed [&>a:hover]:text-primary [&>a:active]:text-primary line-clamp-2 font-normal [&>a]:underline [&>a]:underline-offset-2"
 
 export const itemActionsStyles = "gap-2 flex items-center"
