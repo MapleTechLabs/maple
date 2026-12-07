@@ -2,7 +2,14 @@ import { describe, expect, it } from "vitest"
 import type { AuditRole } from "@maple/security-audit"
 import { layerLlm, resolveSecurityAuditModel, type ResolvedModel } from "../platform/Llm"
 import { EXECUTOR_INACTIVITY_TIMEOUT_MS } from "@maple/domain/executor"
-import { AGENT_MAX_DURATION, makeAuditAgents, modelFor } from "./agents"
+import {
+	AGENT_MAX_DURATION,
+	AGENT_MAX_TOOL_CALLS,
+	AGENT_MAX_TURNS,
+	makeAuditAgents,
+	modelFor,
+	policyFor,
+} from "./agents"
 import type { SourceReaderApi } from "./source"
 import { AGENT_STEP } from "./workflow.run"
 import { Array as Arr, Duration, Effect, Exit, Layer, Record as Rec, Stream } from "effect"
@@ -48,9 +55,15 @@ describe("agent time limits", () => {
 	it("keeps the executor alive through recon and synthesis at the rail", () => {
 		expect(3 * rail).toBeLessThan(EXECUTOR_INACTIVITY_TIMEOUT_MS)
 	})
-})
 
-const USAGE = { inputTokens: { total: 1, uncached: 1 }, outputTokens: { total: 1, text: 1 } }
+	it("sets finite turn and tool-call ceilings on audit agent policies", () => {
+		const policy = policyFor(models.discovery)
+		expect(policy.maxTurns).toBe(AGENT_MAX_TURNS)
+		expect(policy.maxToolCalls).toBe(AGENT_MAX_TOOL_CALLS)
+		expect(policy.maxTurns).toBeGreaterThan(0)
+		expect(policy.maxToolCalls).toBeGreaterThan(0)
+	})
+})
 
 /** A model that answers every call with `parts`, counting the calls it got. */
 const scriptedModel = (name: string, parts: ReadonlyArray<Response.StreamPartEncoded>) => {
@@ -79,12 +92,68 @@ const scriptedModel = (name: string, parts: ReadonlyArray<Response.StreamPartEnc
 	return { model, calls }
 }
 
-const answering = (text: string): ReadonlyArray<Response.StreamPartEncoded> => [
+const openRouterMetadata = (cost: number, input: number, output: number) => ({
+	openrouter: {
+		usage: {
+			prompt_tokens: input,
+			completion_tokens: output,
+			total_tokens: input + output,
+			cost,
+		},
+	},
+})
+
+const answering = (
+	text: string,
+	costUsd?: number,
+	tokens = { input: 1, output: 1 },
+): ReadonlyArray<Response.StreamPartEncoded> => [
 	{ type: "text-start", id: "t" },
 	{ type: "text-delta", id: "t", delta: text },
 	{ type: "text-end", id: "t" },
-	{ type: "finish", reason: "stop", usage: USAGE },
+	{
+		type: "finish",
+		reason: "stop",
+		usage: {
+			inputTokens: { total: tokens.input, uncached: tokens.input },
+			outputTokens: { total: tokens.output, text: tokens.output },
+		},
+		...(costUsd === undefined
+			? undefined
+			: { metadata: openRouterMetadata(costUsd, tokens.input, tokens.output) }),
+	},
 ]
+
+/** A model that returns a different sequence of parts on each call. */
+const scriptedSequenceModel = (
+	name: string,
+	turns: ReadonlyArray<ReadonlyArray<Response.StreamPartEncoded>>,
+) => {
+	const calls = { count: 0 }
+	const model: ResolvedModel = {
+		provider: "openrouter",
+		content: "record",
+		name,
+		limits: { context: 100_000, output: 4_000 },
+		layer: AiModel.make(
+			"openrouter",
+			name,
+			Layer.effect(
+				LanguageModel.LanguageModel,
+				LanguageModel.make({
+					generateText: () => Effect.die("audit agents stream; generateText is never called"),
+					streamText: () =>
+						Stream.suspend(() => {
+							const turn = turns[Math.min(calls.count, turns.length - 1)] ?? []
+							calls.count++
+							return Stream.fromIterable(turn)
+						}),
+				}),
+			),
+		),
+	}
+	return { model, calls }
+}
 
 /** What OpenAI's cybersecurity filter sends back for a hunter prompt (run a64e92e2, 2026-11-11). */
 const refusing: ReadonlyArray<Response.StreamPartEncoded> = [
@@ -133,5 +202,83 @@ describe("discovery fallback", () => {
 
 		expect(Exit.isFailure(exit)).toBe(true)
 		expect(hunter.calls.count).toBe(0)
+	})
+
+	it("accumulates primary attempt spend onto the fallback result instead of discarding it", async () => {
+		const primary = scriptedSequenceModel("openai/gpt-6.1-sol", [
+			[
+				{ type: "tool-call", id: "tc1", name: "list_files", params: { path: "." } },
+				{
+					type: "finish",
+					reason: "tool-calls",
+					usage: {
+						inputTokens: { total: 1_000, uncached: 1_000 },
+						outputTokens: { total: 200, text: 200 },
+					},
+					metadata: openRouterMetadata(0.25, 1_000, 200),
+				},
+			],
+			refusing,
+		])
+		const fallback = scriptedModel(
+			"anthropic/claude-haiku-5.5",
+			answering("no findings", 0.1, { input: 500, output: 50 }),
+		)
+		const verifier = scriptedModel("anthropic/claude-sonnet-5.5", answering("unused"))
+
+		const exit = await runAgent(
+			{ discovery: primary.model, validation: verifier.model, discoveryFallback: fallback.model },
+			"hunter",
+		)
+
+		expect(Exit.isSuccess(exit)).toBe(true)
+		if (Exit.isSuccess(exit)) {
+			expect(exit.value.text).toBe("no findings")
+			expect(exit.value.usage?.inputTokens).toBe(1_500)
+			expect(exit.value.usage?.outputTokens).toBe(250)
+			expect(exit.value.usage?.costUsd).toBeCloseTo(0.35, 6)
+		}
+	})
+
+	it("reports accrued spend through onFailureSpend when an agent fails after spending", async () => {
+		const primary = scriptedSequenceModel("openai/gpt-6.1-sol", [
+			[
+				{ type: "tool-call", id: "tc1", name: "list_files", params: { path: "." } },
+				{
+					type: "finish",
+					reason: "tool-calls",
+					usage: {
+						inputTokens: { total: 2_000, uncached: 2_000 },
+						outputTokens: { total: 300, text: 300 },
+					},
+					metadata: openRouterMetadata(0.4, 2_000, 300),
+				},
+			],
+			refusing,
+		])
+		const verifier = scriptedModel("anthropic/claude-sonnet-5.5", answering("unused"))
+		const reported: Array<{ agentId: string; costUsd: number }> = []
+
+		const exit = await Effect.runPromiseExit(
+			makeAuditAgents(
+				{ discovery: primary.model, validation: verifier.model },
+				noSource,
+				undefined,
+				{
+					onFailureSpend: (agentId, costUsd) =>
+						Effect.sync(() => {
+							reported.push({ agentId, costUsd })
+						}),
+				},
+			).pipe(
+				Effect.flatMap((agents) => agents.run({ role: "hunter", agentId: "hunter-1", prompt: "audit" })),
+				Effect.provide(layerLlm({})),
+			),
+		)
+
+		expect(Exit.isFailure(exit)).toBe(true)
+		expect(reported).toHaveLength(1)
+		expect(reported[0]?.agentId).toBe("hunter-1")
+		expect(reported[0]?.costUsd).toBeCloseTo(0.4, 6)
 	})
 })

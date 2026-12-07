@@ -3,6 +3,7 @@
  * anchors a comment on, so they have to be the new side's, hunk by hunk.
  */
 import { assert, describe, it } from "vitest"
+import { UNTRUSTED_TELEMETRY_NOTICE } from "../lib/tool-doc"
 import {
 	annotatePatch,
 	changedFilesOutput,
@@ -153,6 +154,7 @@ describe("renderChangedFiles", () => {
 			file("infra/alchemy.run.ts"),
 		])
 		const text = result.content[0]?.text ?? ""
+		assert.include(text, UNTRUSTED_TELEMETRY_NOTICE)
 		assert.include(text, "Files to review: 3.")
 		assert.notInclude(text, "tool calls")
 	})
@@ -175,6 +177,8 @@ describe("renderFileDiffs", () => {
 		const text =
 			renderFileDiffs("octo/shop", 7, [file("a.ts"), file("b.ts")], ["a.ts", "b.ts"]).content[0]
 				?.text ?? ""
+		assert.include(text, UNTRUSTED_TELEMETRY_NOTICE)
+		assert.include(text, "```telemetry\n")
 		assert.include(text, "## a.ts")
 		assert.include(text, "## b.ts")
 		assert.notInclude(text, "Not included")
@@ -214,6 +218,8 @@ describe("renderPullRequestContext", () => {
 			],
 		})
 		const text = result.content[0]?.text ?? ""
+		assert.include(text, UNTRUSTED_TELEMETRY_NOTICE)
+		assert.include(text, "```telemetry\n")
 		assert.include(text, "- abcdef1 feat: add orders")
 		assert.include(text, "- @octo on src/a.ts:3: ")
 		assert.notInclude(text, Str.repeat(500)("x"))

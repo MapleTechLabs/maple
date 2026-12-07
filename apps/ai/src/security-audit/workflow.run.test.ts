@@ -24,6 +24,7 @@ import { UserId } from "@maple/primitives"
 import type { SecurityAuditTargetId, SecurityAuditWorkflowPayload } from "@maple/domain/security-audit"
 import {
 	type AgentInvocation,
+	AuditAgentError,
 	type AuditAgentsApi,
 	AuditStoreError,
 	coverageId,
@@ -1553,6 +1554,427 @@ describe("sandbox failures across a step", () => {
 				],
 				["complete", 2, Option.some(["complete", "source_only"])],
 			)
+		}).pipe(Effect.provide(testLayer())),
+	)
+
+	it.effect("records accrued spend on the org reservation ledger when an agent fails", () =>
+		Effect.gen(function* () {
+			const { store, target } = yield* setup
+			const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
+			const recorded = new Map<string, unknown>()
+			const baseAgents = scriptedAgents([], 0.2)
+			yield* auditWithAgents(payloadFor(run.id), (_source, _execution, onFailureSpend) =>
+				Effect.succeed({
+					run: (invocation) =>
+						invocation.role === "hunter"
+							? Effect.andThen(
+									onFailureSpend?.(invocation.agentId, 1.25) ?? Effect.void,
+									Effect.fail(
+										new AuditAgentError({
+											message: "timed out mid-hunt",
+											role: invocation.role,
+											agentId: invocation.agentId,
+										}),
+									),
+								)
+							: baseAgents.run(invocation),
+				}),
+			).pipe(
+				Effect.provideService(RepoSandboxService, sandbox([])),
+				Effect.provideService(Cloudflare.WorkflowStep, replayingStep(recorded)),
+			)
+			const spent = yield* store.orgSpendUsd(0)
+			// Even though the hunter failed, its $1.25 accrued spend was recorded (plus recon + synthesis).
+			assert.isAtLeast(spent, 1.25)
+			const row = yield* store.getRun(run.id)
+			assert.isTrue(Option.isSome(row))
+			if (Option.isSome(row)) {
+				// Settled run total includes both successful answers and the failed attempt's $1.25.
+				assert.isAtLeast(row.value.costUsd ?? 0, 1.25)
+			}
+		}).pipe(Effect.provide(testLayer())),
+	)
+
+	it.effect(
+		"retains failed-attempt spend in orgSpendUsd and settled run totals across a replay when a retry succeeds",
+		() =>
+			Effect.gen(function* () {
+				const { store, target } = yield* setup
+				const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
+				const recorded = new Map<string, unknown>()
+				const baseAgents = scriptedAgents([], 0.2)
+				let hunterFailedOnce = false
+				let evictedBeforeCharge = false
+				// Step wrapper that retries a failing agent step once (like Cloudflare Workflows) and
+				// simulates an eviction before the hunter's `agent-cost:*` and `settle` steps complete so
+				// they run on a replay with empty in-memory state.
+				const replayStep = (evictOnFirstPass: boolean): Cloudflare.WorkflowStep["Service"] => ({
+					do: <T, E>(
+						options: Cloudflare.WorkflowTaskOptions<T, any, any, E>,
+					): Effect.Effect<T, E> =>
+						Effect.suspend(() => {
+							// SAFETY: a name is only ever recorded with the value its own step produced, as in Cloudflare.
+							if (recorded.has(options.name))
+								return Effect.succeed(recorded.get(options.name) as T)
+							if (evictOnFirstPass && Str.startsWith("agent-cost:hunter")(options.name)) {
+								evictedBeforeCharge = true
+								return Effect.die("evicted before charge")
+							}
+							if (evictOnFirstPass && options.name === "settle") {
+								return Effect.interrupt
+							}
+							// SAFETY: alchemy's own step wrapper makes the same narrowing before it runs the Effect.
+							const effect = options.effect as Effect.Effect<T, E>
+							const runOnce = effect.pipe(
+								Effect.tap((value) => Effect.sync(() => recorded.set(options.name, value))),
+							)
+							return Str.startsWith("agent:")(options.name)
+								? runOnce.pipe(Effect.catch(() => runOnce))
+								: runOnce
+						}),
+					sleep: () => Effect.void,
+					sleepUntil: () => Effect.void,
+					waitForEvent: () => Effect.die("unused"),
+				})
+				const makeAgents = (
+					_source: unknown,
+					_execution: unknown,
+					onFailureSpend?: (agentId: string, costUsd: number) => Effect.Effect<void>,
+				): Effect.Effect<AuditAgentsApi> =>
+					Effect.succeed({
+						run: (invocation: AgentInvocation) =>
+							Effect.suspend(() => {
+								if (invocation.role === "hunter" && !hunterFailedOnce) {
+									hunterFailedOnce = true
+									return Effect.andThen(
+										onFailureSpend?.(invocation.agentId, 1.25) ?? Effect.void,
+										Effect.fail(
+											new AuditAgentError({
+												message: "transient failure",
+												role: invocation.role,
+												agentId: invocation.agentId,
+											}),
+										),
+									)
+								}
+								return baseAgents.run(invocation)
+							}),
+					})
+				// Pass 1: hunter fails once ($1.25), retries and succeeds ($0.20), then workflow is evicted
+				// before `agent-cost:hunter*` runs.
+				const firstExit = yield* Effect.exit(
+					auditWithAgents(payloadFor(run.id), makeAgents).pipe(
+						Effect.provideService(RepoSandboxService, sandbox([])),
+						Effect.provideService(Cloudflare.WorkflowStep, replayStep(true)),
+					),
+				)
+				assert.isTrue(Exit.isFailure(firstExit) && Cause.hasInterruptsOnly(firstExit.cause))
+				assert.isTrue(evictedBeforeCharge)
+				// Pass 2: fresh workflow replay with cached agent answers runs `agent-cost` and `settle`.
+				const result = yield* auditWithAgents(payloadFor(run.id), makeAgents).pipe(
+					Effect.provideService(RepoSandboxService, sandbox([])),
+					Effect.provideService(Cloudflare.WorkflowStep, replayStep(false)),
+				)
+				const row = yield* store.getRun(run.id)
+				const spent = yield* store.orgSpendUsd(0)
+				const expectedModelUsd = result.invocations * 0.2 + 1.25
+				assert.isTrue(Option.isSome(row))
+				if (Option.isSome(row)) {
+					assert.closeTo(row.value.costUsd ?? 0, expectedModelUsd, 1e-6)
+				}
+				assert.isAtLeast(spent, aiCreditsUsd(expectedModelUsd) - 1e-6)
+			}).pipe(Effect.provide(testLayer())),
+	)
+
+	it.effect(
+		"persists failed-attempt spend with deterministic key across workflow eviction and replay",
+		() =>
+			Effect.gen(function* () {
+				const { store, target } = yield* setup
+				const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
+				const recorded = new Map<string, unknown>()
+				const baseAgents = scriptedAgents([], 0.2)
+				let hunterFailedOnce = false
+				let hunterAgentId = ""
+				const seenAttemptKeys: Array<string> = []
+				const trackingStoreLayer = Effect.map(
+					SecurityAuditStore,
+					(real): SecurityAuditStore["Service"] => ({
+						...real,
+						forOrg: (orgId) => {
+							const org = real.forOrg(orgId)
+							return {
+								...org,
+								recordFailedAttemptCost: (runId, attemptKey, costUsd) =>
+									Effect.suspend(() => {
+										seenAttemptKeys.push(attemptKey)
+										return org.recordFailedAttemptCost(runId, attemptKey, costUsd)
+									}),
+							}
+						},
+					}),
+				)
+				let evicted = false
+				const stepFor = (evictOnCost: boolean): Cloudflare.WorkflowStep["Service"] => {
+					const base = replayingStep(recorded)
+					return {
+						...base,
+						do: (options) => {
+							if (evictOnCost && Str.startsWith("agent-failed-cost:hunter")(options.name)) {
+								evicted = true
+								return Effect.interrupt
+							}
+							return base.do(options)
+						},
+					}
+				}
+				const makeAgents = (
+					_source: unknown,
+					_execution: unknown,
+					onFailureSpend?: (agentId: string, costUsd: number) => Effect.Effect<void>,
+				): Effect.Effect<AuditAgentsApi> =>
+					Effect.succeed({
+						run: (invocation: AgentInvocation) =>
+							Effect.suspend(() => {
+								if (invocation.role === "hunter" && !hunterFailedOnce) {
+									hunterFailedOnce = true
+									hunterAgentId = invocation.agentId
+									return Effect.andThen(
+										onFailureSpend?.(invocation.agentId, 1.25) ?? Effect.void,
+										Effect.fail(
+											new AuditAgentError({
+												message: "transient failure",
+												role: invocation.role,
+												agentId: invocation.agentId,
+											}),
+										),
+									)
+								}
+								return baseAgents.run(invocation)
+							}),
+					})
+				// Pass 1: attempt 0 fails with $1.25 durably stored in AgentAttemptFailed; isolate evicts before `agent-failed-cost`.
+				const firstExit = yield* Effect.exit(
+					auditWithAgents(payloadFor(run.id), makeAgents).pipe(
+						Effect.provideService(RepoSandboxService, sandbox([])),
+						Effect.provideService(Cloudflare.WorkflowStep, stepFor(true)),
+						Effect.provideServiceEffect(SecurityAuditStore, trackingStoreLayer),
+					),
+				)
+				assert.isTrue(Exit.isFailure(firstExit) && Cause.hasInterruptsOnly(firstExit.cause))
+				assert.isTrue(evicted)
+				// Pass 2: replay persists $1.25 under deterministic `${hunterAgentId}:fail:0` and completes via retry.
+				const result = yield* auditWithAgents(payloadFor(run.id), makeAgents).pipe(
+					Effect.provideService(RepoSandboxService, sandbox([])),
+					Effect.provideService(Cloudflare.WorkflowStep, stepFor(false)),
+					Effect.provideServiceEffect(SecurityAuditStore, trackingStoreLayer),
+				)
+				assert.deepStrictEqual(seenAttemptKeys, [`${hunterAgentId}:fail:0`])
+				const row = yield* store.getRun(run.id)
+				const spent = yield* store.orgSpendUsd(0)
+				const expectedModelUsd = result.invocations * 0.2 + 1.25
+				assert.isTrue(Option.isSome(row))
+				if (Option.isSome(row)) {
+					assert.strictEqual(row.value.status, "complete")
+					assert.closeTo(row.value.costUsd ?? 0, expectedModelUsd, 1e-6)
+				}
+				assert.isAtLeast(spent, aiCreditsUsd(expectedModelUsd) - 1e-6)
+			}).pipe(Effect.provide(testLayer())),
+	)
+
+	it.effect(
+		"does not block successful-agent billing or mark a valid run failed when failed-attempt writes fail",
+		() => {
+			const charges: Array<{ readonly key: string | undefined; readonly body: typeof Charge.Type }> = []
+			const recording = HttpClient.make((request) =>
+				Effect.sync(() => {
+					const text =
+						request.body._tag === "Uint8Array"
+							? new TextDecoder().decode(request.body.body)
+							: "{}"
+					charges.push({ key: request.headers["idempotency-key"], body: decodeCharge(text) })
+					return HttpClientResponse.fromWeb(request, new Response(null, { status: 200 }))
+				}),
+			)
+			return Effect.gen(function* () {
+				const { store, target } = yield* setup
+				const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
+				const recorded = new Map<string, unknown>()
+				const baseAgents = scriptedAgents([], 0.2)
+				let hunterFailedOnce = false
+				let hunterAgentId = ""
+				const failingStoreLayer = Effect.map(
+					SecurityAuditStore,
+					(real): SecurityAuditStore["Service"] => ({
+						...real,
+						forOrg: (orgId) => {
+							const org = real.forOrg(orgId)
+							return {
+								...org,
+								recordFailedAttemptCost: () =>
+									Effect.fail(
+										new AuditStoreError({ message: "failed-attempt write down" }),
+									),
+							}
+						},
+					}),
+				)
+				const result = yield* auditWithAgents(payloadFor(run.id), (_s, _e, onFailureSpend) =>
+					Effect.succeed({
+						run: (invocation: AgentInvocation) =>
+							Effect.suspend(() => {
+								if (invocation.role === "hunter" && !hunterFailedOnce) {
+									hunterFailedOnce = true
+									hunterAgentId = invocation.agentId
+									return Effect.andThen(
+										onFailureSpend?.(invocation.agentId, 1.25) ?? Effect.void,
+										Effect.fail(
+											new AuditAgentError({
+												message: "transient failure",
+												role: invocation.role,
+												agentId: invocation.agentId,
+											}),
+										),
+									)
+								}
+								return baseAgents.run(invocation)
+							}),
+					}),
+				).pipe(
+					Effect.provideService(RepoSandboxService, sandbox([])),
+					Effect.provideService(Cloudflare.WorkflowStep, replayingStep(recorded)),
+					Effect.provideServiceEffect(SecurityAuditStore, failingStoreLayer),
+				)
+				assert.strictEqual(result.status, "complete")
+				assert.isTrue(hunterAgentId.length > 0)
+				// Successful retry's $0.20 billing charge was submitted, and no unpersisted failed attempt was billed.
+				const hunterSuccessModelCharge = Arr.findFirst(
+					charges,
+					(c) => c.key === `${run.id}:${hunterAgentId}:security_audit:model`,
+				)
+				assert.isTrue(Option.isSome(hunterSuccessModelCharge))
+				if (Option.isSome(hunterSuccessModelCharge)) {
+					assert.closeTo(hunterSuccessModelCharge.value.body.value, aiCreditsUsd(0.2), 1e-6)
+				}
+				assert.strictEqual(
+					Arr.filter(charges, (c) => c.key !== undefined && Str.includes(":fail:")(c.key)).length,
+					0,
+				)
+				const row = yield* store.getRun(run.id)
+				assert.isTrue(Option.isSome(row))
+				if (Option.isSome(row)) {
+					assert.strictEqual(row.value.status, "complete")
+				}
+			}).pipe(
+				Effect.provide([
+					Layer.succeed(ExecutorService, unboundExecutor),
+					SecurityAuditStore.layer.pipe(Layer.provide(createTestDb(trackedDbs).layer)),
+					AiCredits.unmetered,
+					BillingCustomerResolver.standalone,
+					Layer.succeed(HttpClient.HttpClient, recording),
+					ConfigProvider.layer(
+						ConfigProvider.fromUnknown({
+							AUTUMN_SECRET_KEY: "am_sk_test",
+							SECURITY_AUDIT_SANDBOX_FEE_USD: "0.05",
+						}),
+					),
+				]),
+			)
+		},
+	)
+
+	it.effect("caps native retries to zero on both initial and retry named agent attempt steps", () =>
+		Effect.gen(function* () {
+			const { store, target } = yield* setup
+			const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
+			const recorded = new Map<string, unknown>()
+			const base = replayingStep(recorded)
+			const baseAgents = scriptedAgents([], 0.2)
+			let hunterFailedOnce = false
+			const observed: Array<{ readonly name: string; readonly limit: number | undefined }> = []
+			const inspectingStep: Cloudflare.WorkflowStep["Service"] = {
+				...base,
+				do: (options) => {
+					if (
+						Str.startsWith("agent:")(options.name) ||
+						Str.startsWith("agent-retry:")(options.name)
+					) {
+						observed.push({ name: options.name, limit: options.retries?.limit })
+					}
+					return base.do(options)
+				},
+			}
+			yield* auditWithAgents(payloadFor(run.id), () =>
+				Effect.succeed({
+					run: (invocation: AgentInvocation) =>
+						Effect.suspend(() => {
+							if (invocation.role === "hunter" && !hunterFailedOnce) {
+								hunterFailedOnce = true
+								return Effect.fail(
+									new AuditAgentError({
+										message: "transient",
+										role: invocation.role,
+										agentId: invocation.agentId,
+									}),
+								)
+							}
+							return baseAgents.run(invocation)
+						}),
+				}),
+			).pipe(
+				Effect.provideService(RepoSandboxService, sandbox([])),
+				Effect.provideService(Cloudflare.WorkflowStep, inspectingStep),
+			)
+			assert.isTrue(Arr.some(observed, (o) => Str.startsWith("agent:")(o.name)))
+			assert.isTrue(Arr.some(observed, (o) => Str.startsWith("agent-retry:")(o.name)))
+			assert.isTrue(Arr.every(observed, (o) => o.limit === 0))
+		}).pipe(Effect.provide(testLayer())),
+	)
+
+	it.effect("captures accrued failed-attempt spend when an agent step is interrupted by timeout", () =>
+		Effect.gen(function* () {
+			const { store, target } = yield* setup
+			const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
+			const recorded = new Map<string, unknown>()
+			const base = replayingStep(recorded)
+			const baseAgents = scriptedAgents([], 0.2)
+			let timedOutOnce = false
+			const timeoutStep: Cloudflare.WorkflowStep["Service"] = {
+				...base,
+				do: (options) => {
+					if (Str.startsWith("agent:hunter")(options.name) && !timedOutOnce) {
+						timedOutOnce = true
+						return (options.effect as Effect.Effect<unknown, unknown>).pipe(
+							Effect.exit,
+							Effect.andThen(Effect.die(new Error("Workflow step timed out"))),
+						)
+					}
+					return base.do(options)
+				},
+			}
+			const result = yield* auditWithAgents(payloadFor(run.id), (_s, _e, onFailureSpend) =>
+				Effect.succeed({
+					run: (invocation: AgentInvocation) =>
+						invocation.role === "hunter" &&
+						timedOutOnce &&
+						!recorded.has(`agent-failed-cost:${invocation.agentId}:0`)
+							? Effect.interrupt.pipe(
+									Effect.onExit(
+										() => onFailureSpend?.(invocation.agentId, 1.25) ?? Effect.void,
+									),
+								)
+							: baseAgents.run(invocation),
+				}),
+			).pipe(
+				Effect.provideService(RepoSandboxService, sandbox([])),
+				Effect.provideService(Cloudflare.WorkflowStep, timeoutStep),
+			)
+			assert.strictEqual(result.status, "complete")
+			const row = yield* store.getRun(run.id)
+			assert.isTrue(Option.isSome(row))
+			if (Option.isSome(row)) {
+				assert.closeTo(row.value.costUsd ?? 0, result.invocations * 0.2 + 1.25, 1e-6)
+			}
 		}).pipe(Effect.provide(testLayer())),
 	)
 })

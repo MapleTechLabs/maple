@@ -125,6 +125,7 @@ export function registerSourceCodeTools(server: McpToolRegistrar) {
 		hints: HINTS,
 		permission: "telemetry:read",
 		audience: AGENT,
+		untrustedOutput: true,
 		phrases: ["Searching the code", "Searching source code"],
 		handler: Effect.fn("McpTool.searchSourceCode")(function* ({ repository, query, path, limit }) {
 			const trimmed = Str.trim(query)
@@ -218,7 +219,7 @@ export function registerSourceCodeTools(server: McpToolRegistrar) {
 					["URL", match.htmlUrl],
 					["Lines", match.lines?.join(", ")],
 				]),
-				...Arr.map(match.snippets, (snippet) => doc.code("", snippet)),
+				...Arr.map(match.snippets, (snippet) => doc.untrusted(snippet)),
 			]),
 			next: Arr.map(output.matches.slice(0, 3), (match) =>
 				doc.next(
@@ -253,6 +254,7 @@ export function registerSourceCodeTools(server: McpToolRegistrar) {
 		hints: HINTS,
 		permission: "telemetry:read",
 		audience: AGENT,
+		untrustedOutput: true,
 		phrases: ["Reading a source file", "Reading the code"],
 		handler: Effect.fn("McpTool.readSourceFile")(function* ({
 			repository,
@@ -335,8 +337,7 @@ export function registerSourceCodeTools(server: McpToolRegistrar) {
 				...(output.lines.length === 0
 					? []
 					: [
-							doc.code(
-								"",
+							doc.untrusted(
 								Arr.join(
 									Arr.map(
 										output.lines,

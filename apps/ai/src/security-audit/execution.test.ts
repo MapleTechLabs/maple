@@ -169,6 +169,24 @@ describe("run_in_sandbox", () => {
 			"the execution sandbox did not answer in time",
 		)
 	})
+
+	it("refuses identical repeated run_in_sandbox calls after the doom-loop limit", async () => {
+		const { execution, asked } = recording(Effect.succeed(exited({ stdout: "ok" })))
+		const { handlers } = executionToolHandlers(source, execution, "hunter-1", "record")
+		const first = await run(handlers.run_in_sandbox({ command: "echo hi" }))
+		const second = await run(handlers.run_in_sandbox({ command: "echo hi" }))
+		const third = await run(handlers.run_in_sandbox({ command: "echo hi" }))
+		const fourth = await run(handlers.run_in_sandbox({ command: "echo hi" }))
+		const different = await run(handlers.run_in_sandbox({ command: "echo bye" }))
+		expect(first._tag).toBe("Success")
+		expect(second._tag).toBe("Success")
+		expect(third._tag).toBe("Success")
+		expect(fourth._tag === "Failure" ? fourth.failure.message : "").toContain(
+			"already been called 3 times",
+		)
+		expect(different._tag).toBe("Success")
+		expect(asked).toHaveLength(4)
+	})
 })
 
 describe("invocationExecution", () => {
