@@ -651,34 +651,54 @@ export const runClaimedWorkflow = <
 			const persistDeferredClockCompletion = (name: string, entry: DeferredEntry) =>
 				Effect.gen(function* () {
 					const stored = yield* encodeStoredExit(Exit.succeed(null))
-					const ok = yield* dbExecute((db) =>
+					const outcome = yield* dbExecute((db) =>
 						db.transaction(
 							Effect.gen(function* () {
 								yield* lockRunRow(db)
-								yield* db.run(
+								const updated = yield* db.run(
 									PG.update(AlertFlowDeferreds)
 										.set({ exitJson: stored, completedAt: decideAt })
 										.where(($) => [
 											$.runId.eq(runId),
 											$.name.eq(name),
 											$.completedAt.isNull(),
-										]),
+										])
+										.returning("name"),
 								)
-								return true
+								if (updated.length > 0) {
+									return { _tag: "ClockWon" as const }
+								}
+								// A producer completed the deferred after our prefetch: preserve its stored exit.
+								const existing = yield* db.run(
+									PG.from(AlertFlowDeferreds)
+										.select("exitJson", "completedAt")
+										.where(($) => [$.runId.eq(runId), $.name.eq(name)])
+										.limit(1),
+								)
+								const row = existing[0]
+								return {
+									_tag: "AlreadyCompleted" as const,
+									exitJson:
+										row !== undefined && row.completedAt !== null ? row.exitJson : null,
+								}
 							}).pipe(
 								Effect.catchIf(
 									(e): e is WorkflowLeaseLostError => e instanceof WorkflowLeaseLostError,
-									() => Effect.succeed(false),
+									() => Effect.succeed({ _tag: "LeaseLost" as const }),
 								),
 							),
 						),
 					)
-					if (!ok) {
+					if (outcome._tag === "LeaseLost") {
 						abandoned = true
-						return false
+						return null
 					}
-					entry.exit = Exit.succeed(null)
-					return true
+					const winnerExit: Exit.Exit<unknown, unknown> =
+						outcome._tag === "AlreadyCompleted" && outcome.exitJson !== null
+							? yield* decodeStoredExit(outcome.exitJson)
+							: Exit.succeed(null)
+					entry.exit = winnerExit
+					return winnerExit
 				})
 
 			const capturedContext =
@@ -1000,11 +1020,11 @@ export const runClaimedWorkflow = <
 					if (entry.exit !== null) return Option.some(entry.exit)
 					if (entry.deliverAt !== null) {
 						if (entry.deliverAt <= decideAt) {
-							const ok = yield* dieOnEngineFailure(
+							const winnerExit = yield* dieOnEngineFailure(
 								persistDeferredClockCompletion(deferred.name, entry),
 							)
-							if (!ok) return yield* abandonRun()
-							return Option.some(Exit.succeed(null) as Exit.Exit<unknown, unknown>)
+							if (winnerExit === null) return yield* abandonRun()
+							return Option.some(winnerExit)
 						}
 						notePendingWake(entry.deliverAt)
 					}
