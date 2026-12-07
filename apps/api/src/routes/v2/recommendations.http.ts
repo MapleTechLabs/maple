@@ -59,7 +59,9 @@ export const HttpV2InstrumentationRecommendationsLive = HttpApiBuilder.group(
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
 						const response = yield* service.dismiss(tenant, params.id)
-						yield* recordHttpAudit("recommendation.dismissed", { resourceId: params.id })
+						if (response.changed) {
+							yield* recordHttpAudit("recommendation.dismissed", { resourceId: params.id })
+						}
 
 						const issue = yield* pickIssue(response.issues, params.id)
 						return toV2Recommendation(issue)
@@ -69,7 +71,9 @@ export const HttpV2InstrumentationRecommendationsLive = HttpApiBuilder.group(
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
 						const response = yield* service.reopen(tenant, params.id)
-						yield* recordHttpAudit("recommendation.reopened", { resourceId: params.id })
+						if (response.changed) {
+							yield* recordHttpAudit("recommendation.reopened", { resourceId: params.id })
+						}
 
 						const issue = yield* pickIssue(response.issues, params.id)
 						return toV2Recommendation(issue)

@@ -2,7 +2,12 @@ import * as Policy from "@maple/domain/policy"
 import { describe, expect, it } from "@effect/vitest"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { AuditLogPersistenceError, CurrentTenant, MapleInternalApi } from "@maple/domain/http"
-import { MapleApiV2, V2ParameterInvalid } from "@maple/domain/http/v2"
+import {
+	MapleApiV2,
+	V2InsufficientPermissions,
+	V2InvalidCredentials,
+	V2ParameterInvalid,
+} from "@maple/domain/http/v2"
 import { HttpApi, type HttpApiEndpoint, type HttpApiGroup } from "effect/http-api"
 import { OrgId, UserId } from "@maple/primitives"
 import { Effect, Result, Schema, Array as Arr, String as Str } from "effect"
@@ -288,6 +293,28 @@ describe("withAuditedRead", () => {
 
 			const entries = yield* audit.list(ORG, { limit: 10, offset: 0 })
 			expect(Arr.map(entries, (entry) => entry.metadata?.status)).toEqual([404, 503, 400])
+		}),
+	)
+
+	it.effect("does not record an allowed read entry when a handler fails with 401 or 403", () =>
+		Effect.gen(function* () {
+			const audit = makeMemoryAuditLog()
+			const options = endpointOf(MapleApiV2, "auditLog", "list")
+			yield* withAuditedRead(
+				audit,
+				request("GET", "/v2/audit_log"),
+				options,
+				subject,
+			)(Effect.fail(V2InsufficientPermissions.make("denied"))).pipe(Effect.result)
+			yield* withAuditedRead(
+				audit,
+				request("GET", "/v2/audit_log"),
+				options,
+				subject,
+			)(Effect.fail(V2InvalidCredentials.make("unauthenticated"))).pipe(Effect.result)
+
+			const entries = yield* audit.list(ORG, { limit: 10, offset: 0 })
+			expect(entries).toHaveLength(0)
 		}),
 	)
 })

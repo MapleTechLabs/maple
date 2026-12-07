@@ -8,7 +8,7 @@ import {
 	AuditLogSource,
 	AuditOutcome,
 } from "../audit-log"
-import { EndpointAccess, handlerChecks } from "../endpoint-access"
+import { EndpointAccess, requires } from "../endpoint-access"
 import { AuthorizationV2 } from "./auth"
 import { wireExample, ListOf, ListQuery, Timestamp } from "./envelopes"
 import { V2InsufficientPermissions, V2ParameterInvalid } from "./errors"
@@ -247,7 +247,7 @@ export class V2AuditLogApiGroup extends HttpApiGroup.make("auditLog")
 			success: AuditLogEntryList,
 			error: [V2ParameterInvalid.schema, V2InsufficientPermissions.schema, auditLogPersistence],
 		})
-			.annotate(EndpointAccess, handlerChecks("audit_log:read"))
+			.annotate(EndpointAccess, requires("audit_log:read"))
 			.annotateMerge(
 				OpenApi.annotations({
 					identifier: "listAuditLogEntries",

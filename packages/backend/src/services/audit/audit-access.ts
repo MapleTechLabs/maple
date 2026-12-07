@@ -202,7 +202,12 @@ export const withAuditedRead =
 			Effect.tap((response) => record(response.status)),
 			// A rejected read (bad parameters, not found) is still an attempt;
 			// record its HTTP status when the error carries one, else 0.
-			Effect.tapError((error) => record(errorHttpStatus(options.endpoint, error))),
+			// Authorization denials (401/403) are recorded as `outcome: "denied"` by
+			// `recordAccessDenial` — never emit a conflicting `outcome: "allowed"` read.
+			Effect.tapError((error) => {
+				const status = errorHttpStatus(options.endpoint, error)
+				return status === 401 || status === 403 ? Effect.void : record(status)
+			}),
 		)
 	}
 

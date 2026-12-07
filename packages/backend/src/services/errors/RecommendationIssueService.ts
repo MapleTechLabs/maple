@@ -28,6 +28,11 @@ import { WarehouseQueryService } from "@maple/backend/services/warehouse/Warehou
 
 type IssueRow = OrgRecommendationIssueRow
 
+export interface RecommendationTransitionResult {
+	readonly issues: ReadonlyArray<RecommendationIssue>
+	readonly changed: boolean
+}
+
 export interface RecommendationIssueServiceApi {
 	/** Reconciles live telemetry → persisted issues, then returns the full numbered list. */
 	readonly listReconciled: (
@@ -37,7 +42,7 @@ export interface RecommendationIssueServiceApi {
 		tenant: TenantContext,
 		id: RecommendationIssueId,
 	) => Effect.Effect<
-		RecommendationIssuesListResponse,
+		RecommendationTransitionResult,
 		| RecommendationIssueNotFoundError
 		| RecommendationIssueTransitionError
 		| RecommendationIssuePersistenceError
@@ -46,7 +51,7 @@ export interface RecommendationIssueServiceApi {
 		tenant: TenantContext,
 		id: RecommendationIssueId,
 	) => Effect.Effect<
-		RecommendationIssuesListResponse,
+		RecommendationTransitionResult,
 		| RecommendationIssueNotFoundError
 		| RecommendationIssueTransitionError
 		| RecommendationIssuePersistenceError
@@ -290,7 +295,10 @@ export class RecommendationIssueService extends Context.Service<
 					message: `This recommendation is ${from}, so it cannot be ${to === "open" ? "reopened" : "dismissed"}.`,
 				})
 			// A repeated request (a double click, a retry) finds the issue already there.
-			if (current.status === to) return yield* listResponse(orgId)
+			if (current.status === to) {
+				const response = yield* listResponse(orgId)
+				return { issues: response.issues, changed: false }
+			}
 			const allowed: ReadonlyArray<RecommendationIssueStatus> = USER_TRANSITIONS[to]
 			if (!allowed.includes(current.status)) return yield* refuse(current.status)
 
@@ -315,8 +323,11 @@ export class RecommendationIssueService extends Context.Service<
 				)
 				const status = latest[0]?.status
 				if (status !== undefined && status !== to) return yield* refuse(status)
+				const response = yield* listResponse(orgId)
+				return { issues: response.issues, changed: false }
 			}
-			return yield* listResponse(orgId)
+			const response = yield* listResponse(orgId)
+			return { issues: response.issues, changed: true }
 		})
 
 		// Dismissal closes the issue like reconcile's applied/resolved do, so it stamps resolvedAt too.
