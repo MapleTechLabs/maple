@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Array as Arr, Option } from "effect"
-import { INCIDENT_ID } from "../../page/kit/alert-test-rows"
+import { INCIDENT_ID } from "../../native/model/kit/alert-test-rows"
 import { defineNativePage } from "../../native/island"
 import { incidentPageSpec } from "../../native/pages/alerts/incident"
 import { incidentIslandFixturePage } from "../../native/pages/alerts/incident/fixtures"

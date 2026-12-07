@@ -14,7 +14,8 @@ import { WarehouseDateTimeString, decodeInput, runWarehouseQuery, wireString } f
 import { transformExternalEdge } from "./service-external-edges"
 import { coerceOverviewRows } from "./services"
 
-import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
+import { parseWarehouseDateTime } from "@maple/query-engine"
+import { default24hTimeRange as defaultTimeRange } from "./timeseries-utils"
 export interface ServiceEdge {
 	sourceService: string
 	targetService: string
@@ -145,13 +146,6 @@ function transformEdge(row: Record<string, unknown>, durationSeconds: number): S
 		maxDurationMs: Number(row.maxDurationMs ?? 0),
 		hasSampling: sampling.hasSampling,
 		samplingWeight: sampling.weight,
-	}
-}
-
-const defaultTimeRange = (nowMillis: number) => {
-	return {
-		startTime: formatWarehouseDateTime(nowMillis - 24 * 60 * 60 * 1000),
-		endTime: formatWarehouseDateTime(nowMillis),
 	}
 }
 

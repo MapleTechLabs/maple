@@ -27,7 +27,6 @@
 		"@alchemy.run/cloudflare": "catalog:alchemy",
 		"@effect/ai-openai-compat": "catalog:effect",
 		"@effect/ai-openrouter": "catalog:effect",
-		"@maple-dev/effect-sdk": "workspace:*",
 		"@maple/agent-sessions": "workspace:*",
 		"@maple/backend": "workspace:*",
 		"@maple/data-sources": "workspace:*",
@@ -48,6 +47,7 @@
 	"devDependencies": {
 		"@cloudflare/workers-types": "catalog:alchemy",
 		"@effect/vitest": "catalog:effect",
+		"@maple-dev/effect-sdk": "workspace:*",
 		"@types/node": "catalog:tooling",
 		"@yielded/agent-testing": "0.1.0-beta.192",
 		"gpt-tokenizer": "^4.1.2",

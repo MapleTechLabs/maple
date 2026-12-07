@@ -15,7 +15,7 @@ import { Array as Arr, Record as Rec, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { AppRoute, hrefOf } from "../../../../route"
 import { SecurityAllFindingsSearch } from "../../../../route/search"
-import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, CloseRailSheet, Navigate, toast } from "../../../app-requests"
 import { reportBreadcrumbs, reportRails } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { railSheetsOf } from "../../../kit/DashboardPage"
@@ -44,6 +44,7 @@ import {
 import { Disabled, Forbidden, type ListState, LoadedBody } from "./view-body"
 import { PolicyDialog, TicketDialog } from "./view-dialogs"
 import type { FindingsView } from "./view-list"
+import { successValueOf as valueOrNull } from "../../../queries/result"
 
 export const FindingsProps = nativePageProps({ search: SecurityAllFindingsSearch })
 type FindingsProps = typeof FindingsProps.Type
@@ -81,9 +82,6 @@ const FindingsDef = Html.component({
 type Impl = Parameters<typeof FindingsDef.make>[0]
 type Queries = Parameters<Parameters<typeof FindingsDef.view>[0]>[0]["queries"]
 
-const valueOrNull = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | null =>
-	AsyncResult.isSuccess(result) ? result.value : null
-
 /** A draft survives only while the applied search is the one it was typed over. */
 const searchTextOf = (model: FindingsModel, search: Search): string =>
 	model.searchDraft !== null && model.searchDraft.over === (search.q ?? "")
@@ -98,9 +96,6 @@ const withFilter = (search: Search, filter: SelectFilter | "q", value: string): 
 	const { [filter]: _dropped, ...rest } = search
 	return value === "" ? rest : { ...rest, [filter]: value }
 }
-
-const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
 
 const rowKey = (source: SecurityArea, findingKey: string) => `${source}:${findingKey}`
 

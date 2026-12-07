@@ -6,7 +6,6 @@ import {
 	hasAuditLogFilters,
 	parseAuditLogSearch,
 	parseAuditLookup,
-	pickAuditLogSearch,
 } from "./audit-log-filters"
 
 describe("parseAuditLogSearch", () => {
@@ -90,7 +89,7 @@ describe("auditLogSearchFrom", () => {
 			actor_type: "api_key",
 			outcome: "allowed",
 		}
-		expect(pickAuditLogSearch(search)).toEqual({ range: undefined, ...search })
+		expect(auditLogSearchFrom(parseAuditLogSearch(search))).toEqual({ range: undefined, ...search })
 	})
 })
 

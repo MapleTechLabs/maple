@@ -12,7 +12,6 @@ import { ListEscalationChains } from "../../../../queries/rule-editor"
 import { ReadSessionGrants } from "../../../../queries/session-grants"
 import { FLOW_BREADCRUMBS, FlowEditorDef } from "./def"
 import { flowEditorWriteLayers, FlowEditorMessage as Msg } from "./messages"
-import type { FlowEditorModel } from "./model"
 import { flowEditorInit, flowEditorUpdate } from "./update"
 import { flowTitle, FlowEditorView, hasEditor, isBlocking } from "./view"
 
@@ -42,10 +41,6 @@ export const flowEditorImpl: Parameters<typeof FlowEditorDef.make>[0] = {
 }
 
 export const FlowEditorPageNoDeps = FlowEditorDef.make(flowEditorImpl)
-
-/** The page entered with `seed` as its Model (a lab or test state); it runs no entry Commands. */
-export const seededFlowEditorPage = (seed: FlowEditorModel) =>
-	FlowEditorDef.make({ ...flowEditorImpl, init: ($) => $.set(seed) })
 
 export const FlowEditorPage = FlowEditorPageNoDeps.pipe(
 	Component.provide([...flowEditorDataLayers, ...appRequestsLayer]),

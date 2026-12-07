@@ -4,7 +4,7 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
-import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
+import { type LoadFailure } from "@maple/views/data/load-failure"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
@@ -24,6 +24,7 @@ import { PRESET_VALUES } from "../../model/kit/time-range-picker"
 import { TimeControls } from "../../kit/TimeControls"
 import { TimeRangePicker, type TimeSearchPatch } from "../../kit/TimeRangePicker"
 import { DEFAULT_MCP_PRESET, hrefOfView, type Search, tabSearch } from "./shared"
+import { matchRead } from "../../queries/result"
 
 export type TimeActionsOptions<M> = Readonly<{
 	search: Search
@@ -71,17 +72,7 @@ export const PageLoading = <M>(h: Html.H<M>) =>
 		Skeleton(h, { className: "h-80" }),
 	)
 
-/** A read's result as the Foldkit hub's `AsyncData` read it: none yet, failed, or its value. */
-export const matchRead = <A, B>(
-	result: AsyncResult.AsyncResult<A, LoadFailure>,
-	cases: Readonly<{ onEmpty: () => B; onFailure: (failure: LoadFailure) => B; onData: (value: A) => B }>,
-): B =>
-	AsyncResult.matchWithError(result, {
-		onInitial: cases.onEmpty,
-		onError: cases.onFailure,
-		onDefect: (defect) => cases.onFailure(toLoadFailure(defect)),
-		onSuccess: ({ value }) => cases.onData(value),
-	})
+export { matchRead }
 
 /** The charts are a lazy chunk; until it and the theme land, the page shows its skeleton. */
 export const ChartsReady = <M>(

@@ -28,6 +28,7 @@ import { type RoutingFlows, routingFlowsOfRead } from "../../../model/alerts/flo
 import type { HubModel, HubProps, HubQueries } from "./def"
 import { destinationsOf, inboxIncidentsOf, overviewOf } from "./derive"
 import type { ServiceNamespaces } from "./uptime-groups"
+import { latestValueOf as valueOf } from "../../../queries/result"
 
 /** A section's list read: not asked yet or loading, answered, or failed with its words. */
 export type Read<A> =
@@ -55,8 +56,7 @@ const freshReadOf = <A>(result: AsyncResult.AsyncResult<A, LoadFailure>): Read<A
 	})
 
 /** The read's latest answer, a failed refresh's previous one included; `null` before any. */
-export const valueOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | null =>
-	Option.getOrNull(AsyncResult.value(result))
+export { valueOf }
 
 /** The loaded list, or none while loading or failed. */
 export const listOf = <A>(read: Read<ReadonlyArray<A>>): ReadonlyArray<A> =>

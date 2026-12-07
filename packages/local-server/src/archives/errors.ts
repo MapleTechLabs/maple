@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
 
 /**
  * An archive operation failure. The message is shown to the user and the
@@ -21,3 +21,6 @@ export class ArchiveCreateRefusedError extends Schema.TaggedError<ArchiveCreateR
 
 /** Render an expected archive failure without Effect's diagnostic cause stack. */
 export const archiveErrorMessage = (error: ArchiveError): string => `${error.message}\n`
+
+/** Fail with an expected archive error carrying `message`. */
+export const refuse = (message: string) => Effect.fail(new ArchiveError({ message }))

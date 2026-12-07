@@ -169,11 +169,6 @@ export function auditLogSearchFrom(filters: AuditLogFilters): AuditLogSearchUpda
 	}
 }
 
-/** Just the audit filters out of a search object, for links that should keep them. */
-export function pickAuditLogSearch(search: AuditLogSearch): AuditLogSearchUpdate {
-	return auditLogSearchFrom(parseAuditLogSearch(search))
-}
-
 export function hasAuditLogFilters(filters: AuditLogFilters): boolean {
 	return (
 		filters.range.kind !== "all" ||

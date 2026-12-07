@@ -1,4 +1,3 @@
-import { formatWarehouseDateTime } from "@maple/query-engine"
 import { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
 import { Clock, Effect, Schema, Array as Arr } from "effect"
 import { ListMetricsRequest, MetricName, MetricsSummaryRequest, ServiceName } from "@maple/domain/http"
@@ -12,6 +11,7 @@ import {
 	wireString,
 } from "./effect-utils"
 import { QUERY_BUILDER_METRIC_TYPES } from "@maple/query-model"
+import { default24hTimeRange as defaultTimeRange } from "./timeseries-utils"
 
 const MetricTypeSchema = Schema.Literals(QUERY_BUILDER_METRIC_TYPES)
 
@@ -212,13 +212,6 @@ export type GetMetricAttributeKeysInput = typeof GetMetricAttributeKeysInputSche
 
 export function getMetricAttributeKeys({ data }: { data: GetMetricAttributeKeysInput }) {
 	return getMetricAttributeKeysEffect({ data })
-}
-
-const defaultTimeRange = (nowMillis: number) => {
-	return {
-		startTime: formatWarehouseDateTime(nowMillis - 24 * 60 * 60 * 1000),
-		endTime: formatWarehouseDateTime(nowMillis),
-	}
 }
 
 const getMetricAttributeKeysEffect = Effect.fn("QueryEngine.getMetricAttributeKeys")(function* ({

@@ -8,7 +8,6 @@
 	},
 	"dependencies": {
 		"@alchemy.run/cloudflare": "catalog:alchemy",
-		"@maple-dev/effect-sdk": "workspace:*",
 		"@maple/auth": "workspace:*",
 		"@maple/domain": "workspace:*",
 		"@maple/infra": "workspace:*",
@@ -18,6 +17,7 @@
 	"devDependencies": {
 		"@cloudflare/workers-types": "catalog:alchemy",
 		"@effect/vitest": "catalog:effect",
+		"@maple-dev/effect-sdk": "workspace:*",
 		"@types/node": "catalog:tooling",
 		"typescript": "catalog:tooling",
 		"vitest": "catalog:"

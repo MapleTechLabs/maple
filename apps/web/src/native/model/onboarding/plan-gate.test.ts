@@ -4,7 +4,7 @@ import { Option } from "effect"
 import { describe, expect, test } from "vitest"
 import type { ClerkOrganization } from "../../../platform/clerk"
 import { AppRoute, hrefOf } from "../../../route/index"
-import { CustomerData, type CustomerSlot, isRouteHeld, planGate } from "./plan-gate"
+import { CustomerData, type CustomerSlot, planGate } from "./plan-gate"
 
 const organization: ClerkOrganization = {
 	id: OrgId.make("org_1"),
@@ -75,9 +75,13 @@ describe("plan gate", () => {
 	})
 
 	test("the route mounts (its page is built) only once the gate lets the app render", () => {
-		expect(isRouteHeld(gate(home, loading))).toBe(true)
-		expect(isRouteHeld(gate(home, customerWith(null)))).toBe(true)
-		expect(isRouteHeld(gate(home, loading, true))).toBe(false)
+		expect(gate(home, loading).isSplash).toBe(true)
+		expect(Option.isSome(gate(home, customerWith(null)).redirect)).toBe(true)
+		expect(gate(home, loading, true)).toEqual({
+			redirect: Option.none(),
+			isSplash: false,
+			wrongRegion: null,
+		})
 	})
 
 	test("the unsubscribe page never reads the plan", () => {

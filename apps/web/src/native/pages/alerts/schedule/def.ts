@@ -20,6 +20,7 @@ import {
 } from "../../../queries/oncall"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { ScheduleMessage as Msg } from "./messages"
+import { successValueOf as valueOf } from "../../../queries/result"
 
 /** `scheduleId` is the URL segment as written. */
 export const ScheduleProps = nativePageProps({ scheduleId: Schema.String })
@@ -195,8 +196,7 @@ export const ENTRY_MODEL: ScheduleModel = {
 	calendarFeedAction: "replace",
 }
 
-export const valueOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | null =>
-	AsyncResult.isSuccess(result) ? result.value : null
+export { valueOf }
 
 /** The viewer's grants: all of them without a session, none before it answers. */
 export const grantsOf = (props: ScheduleProps, grants: Queries["grants"]): ReadonlyArray<Policy.Permission> =>

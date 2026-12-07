@@ -14,7 +14,7 @@ import {
 import * as Policy from "@maple/domain/policy"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
-import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
+import { Array as Arr, Effect, Option, Schema } from "effect"
 import { urlToAppRoute } from "../../../../route"
 import { fromString } from "@/route/url"
 import { Navigate } from "../../../app-requests"
@@ -24,17 +24,12 @@ import { type CostFacets, groupByOf, type Search } from "../shared/derive"
 import { CostPageNoDeps } from "./CostPage"
 import type { CostModel } from "./def"
 import { costSeed } from "./fixtures"
+import { run, button, link, text } from "../../../testing/scene-helpers"
 
 export const ORG = "org_acme"
 export const WINDOW = { startTime: "2026-10-12 00:00:00", endTime: "2026-11-10 14:30:00" }
 export const NOW = Date.UTC(2026, 10, 10, 14, 30)
 
-/** Runs a scene; its `expect` steps throw on a failed check, so a resolved run is a passed one. */
-export const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
-
-export const text = (value: string, exact = false) => Locator.text(value, { exact })
-export const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
-export const link = (name: string | RegExp) => HtmlLocator.role("link", { name })
 export const table = (name: string | RegExp) => HtmlLocator.role("table", { name })
 export const alertDialog = HtmlLocator.role("alertdialog")
 export const dialog = HtmlLocator.role("dialog")
@@ -211,3 +206,5 @@ export const keepDataReads = (s: Scene) => {
 	if (isOn(s, "breakdown")) s.keepPending("breakdown")
 	if (isOn(s, "facets")) s.keepPending("facets")
 }
+
+export { run, button, link, text }

@@ -3,7 +3,7 @@
 /** What the Dependencies page's story tests share: the fixture clock, grants and answered scenes. */
 import * as Policy from "@maple/domain/policy"
 import type { DependencyFindingsResponse, DependencyScanRepositoriesResponse } from "@maple/domain/http"
-import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import { Array as Arr, Effect, type Scope } from "effect"
 import { expect } from "vitest"
@@ -15,6 +15,7 @@ import { Component } from "effect/ui"
 import { Navigate } from "../../../app-requests"
 import { seededDependenciesPage } from "./fixtures"
 import type { DependenciesModel } from "./model"
+import { button, link } from "../../../testing/scene-helpers"
 
 export const NOW = Date.UTC(2026, 10, 1, 9, 0)
 export const ENGINEER = Policy.grantsOf(["org:engineer"])
@@ -40,8 +41,6 @@ export const matching = (pattern: RegExp) =>
 				!Arr.some(Locator.elements(node).slice(1), (child) => pattern.test(Locator.textOf(child))),
 		),
 	)
-export const link = (name: string | RegExp) => HtmlLocator.role("link", { name })
-export const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
 
 export type Answers = Readonly<{
 	repositories?: DependencyScanRepositoriesResponse
@@ -94,3 +93,5 @@ export const navigated = (s: Effect.Success<ReturnType<typeof story>>) => {
 	s.resolve(Navigate, Component.noop)
 	return args
 }
+
+export { button, link }

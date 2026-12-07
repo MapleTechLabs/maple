@@ -6,19 +6,15 @@ import * as Policy from "@maple/domain/policy"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Effect, type Scope } from "effect"
+import { Effect } from "effect"
 import { SOURCES_NOW } from "./fixture-data"
 import { listFixtureProps } from "./list-fixtures"
 import { SourcesListPageNoDeps } from "./SourcesListPage"
-
-/** Runs a scene; its `expect` steps throw on a failed check, so a resolved run is a passed one. */
-export const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
+import { run, button, link } from "../../testing/scene-helpers"
 
 export const text = (value: string) => Locator.text(value)
 /** Text that equals `value` once trimmed. */
 export const exactText = (value: string) => Locator.text(value, { exact: true })
-export const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
-export const link = (name: string | RegExp) => HtmlLocator.role("link", { name })
 export const searchBox = HtmlLocator.label("Search sources")
 
 export type ListGiven = Readonly<{
@@ -54,3 +50,5 @@ export const givenList = (options: ListGiven = {}) =>
 		else s.loaded("usage", usage)
 		return s
 	})
+
+export { run, button, link }

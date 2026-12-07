@@ -7,7 +7,6 @@ import { Html } from "effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"
 import { AREA_CHART_TOKENS } from "@maple/views/kit/charts/AreaChart"
 import { Option, Schema } from "effect"
-import { AsyncResult } from "effect/reactivity"
 import { sloIdFromUrl, slosTabHref } from "../../../model/alerts/shared/slo-commands"
 import type { BreadcrumbEntry } from "../../../breadcrumb"
 import { nativePageProps } from "../../../context"
@@ -17,6 +16,7 @@ import { AlertIncidentRows } from "../../../queries/overview"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { RetrieveSloHistory, RetrieveSloStatus } from "../../../queries/slo"
 import { SloMessage as Msg } from "./messages"
+import { successValueOf as valueOf } from "../../../queries/result"
 
 /** `sloId` is the URL segment as written. */
 export const SloProps = nativePageProps({ sloId: Schema.String })
@@ -87,8 +87,7 @@ export const ENTRY_MODEL: SloModel = {
 	sliChart: Chart.init(),
 }
 
-export const valueOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | null =>
-	AsyncResult.isSuccess(result) ? result.value : null
+export { valueOf }
 
 /** The viewer's grants: all of them without a session, none before it answers. */
 export const grantsOf = (props: SloProps, grants: Queries["grants"]): ReadonlyArray<Policy.Permission> =>

@@ -41,9 +41,7 @@ import {
 import { type ChartEnv, IssuesCard, VolumeCard } from "./view-charts"
 import { AuthorsCard, CategoriesCard, OutcomesCard } from "./view-lists"
 import { HEADLINE_LABELS, HeadlineStrip, SECONDARY_LABELS, SecondaryStats } from "./view-stats"
-
-const valueOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | null =>
-	AsyncResult.isSuccess(result) ? result.value : null
+import { successValueOf as valueOf } from "../../../queries/result"
 
 const failureOf = (result: AsyncResult.AsyncResult<unknown, LoadFailure>): LoadFailure | null =>
 	AsyncResult.matchWithError(result, {

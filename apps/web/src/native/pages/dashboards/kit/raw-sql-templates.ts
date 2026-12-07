@@ -1,9 +1,7 @@
-import { rawSqlDisplayTypeFor, type RawSqlDisplayType } from "@maple/domain/http"
+import type { RawSqlDisplayType } from "@maple/domain/http"
 
 // Default ClickHouse SQL templates per Raw SQL display type: a widget switched to Raw SQL for the
 // first time starts on one, so the preview renders immediately.
-
-export { rawSqlDisplayTypeFor as visualizationToDisplayType }
 
 const TIMESERIES_TEMPLATE = `SELECT toStartOfInterval(Timestamp, INTERVAL $__interval_s SECOND) AS bucket,
        count() AS logs

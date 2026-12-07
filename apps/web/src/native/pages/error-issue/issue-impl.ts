@@ -13,7 +13,7 @@ import { copiedTitle, copyFailedTitle } from "../../model/kit/clipboard"
 import { presentTicks } from "../../../data/poll"
 import { AppRoute, hrefOf } from "../../../route"
 import type { BreadcrumbEntry } from "../../breadcrumb"
-import { CloseRailSheet, Navigate, ShowToast } from "../../app-requests"
+import { CloseRailSheet, Navigate, toast } from "../../app-requests"
 import { reportBreadcrumbs, reportRails } from "../../chrome"
 import { railSheetsOf } from "../../kit/DashboardPage"
 import { CONTEXT_RAIL, NO_RAILS } from "../../outbox"
@@ -69,9 +69,6 @@ type Impl = Parameters<typeof IssueDef.make>[0]
 /** What a helper reads off an update's `$`. */
 type Ctx = Readonly<{ props: IssueProps; queries: IssueQueries; model: IssueModel }>
 type Step<R, L> = Component.Step<IssueModel, IssueMessage, never, R, L>
-
-const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
 
 const navigateTo = (url: string) => Navigate.make({ url, isReplace: false })
 

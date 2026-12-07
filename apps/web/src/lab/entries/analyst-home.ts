@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { defineNativePage } from "../../native/island"
 import { overviewPageSpec } from "../../native/pages/overview"
-import { ORG } from "../../page/kit/alert-test-rows"
+import { ORG } from "../../native/model/kit/alert-test-rows"
 import { STATES } from "../../native/pages/overview/analyst-fixture-data"
 import { analystIslandFixturePage } from "../../native/pages/overview/analyst-fixtures"
 import { LOADED, overviewIslandFixturePage } from "../../native/pages/overview/fixtures"

@@ -19,7 +19,7 @@ import {
 import { ruleHref } from "../ingest-rule/hrefs"
 import { moved } from "./rules"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
-import { Navigate, ShowToast } from "../../../app-requests"
+import { Navigate, toast } from "../../../app-requests"
 import { ReadQuickStart } from "../../../queries/overview"
 import {
 	AttributeMappingsTag,
@@ -315,9 +315,6 @@ export const IngestionTabDef = Html.component({
 type Impl = Parameters<typeof IngestionTabDef.make>[0]
 type Update = Extract<Impl["update"], { readonly ClickedConfirmRoll: unknown }>
 type Step = Parameters<Update["ClickedConfirmRoll"]>[0]
-
-const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
 
 const refresh = (...reads: ReadonlyArray<IngestionRead>) => RefreshIngestion.make({ reads })
 

@@ -28,7 +28,6 @@ import { PageShell } from "../../kit/PageShell"
 import { LocalSignalEmptyState } from "../../kit/SignalEmptyState"
 import {
 	localRequestsLayer,
-	Navigate,
 	onRefreshRequested,
 	RefetchedInPlace,
 	RememberRange,
@@ -55,6 +54,7 @@ import {
 import { activeFilterCount, clearedFilters, filtersOf, type TraceFilters } from "./filters"
 import { TracesToolbar, TraceTableRow } from "./TraceListParts"
 import { TracesRail } from "./TracesRail"
+import { replaceHash as replace } from "../page-helpers"
 
 type Queries = Parameters<Parameters<typeof LocalTracesDef.view>[0]>[0]["queries"]
 type H = Html.H<LocalTracesMessage>
@@ -152,8 +152,6 @@ export const LocalTracesView = (h: H, model: LocalTracesModel, props: NativePage
 		Content(h, props, queries, filters, count),
 	)
 }
-
-const replace = (hash: string) => Navigate.make({ hash, isReplace: true })
 
 /** A reversed pair is a typo, so it is swapped; values are rounded. */
 const committedRange = (min: number | undefined, max: number | undefined) => {

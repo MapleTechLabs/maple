@@ -15,7 +15,7 @@ import type { GithubAuditCategoryId } from "@maple/domain/github-audit"
 import { Array as Arr, Duration, Effect, Stream } from "effect"
 import { pollTicks, whenPresent } from "../../../../data/poll"
 import { successOf } from "../../../model/infra-integrations/kit/success-of"
-import { ShowToast } from "../../../app-requests"
+import { toast } from "../../../app-requests"
 import { GithubStatus } from "../../../queries/integrations"
 import { DisconnectDialog, IntegrationStatusCard } from "../detail/IntegrationCard"
 import {
@@ -67,9 +67,6 @@ type Step = Parameters<Extract<Impl["update"], { readonly ToggledCiTraces: unkno
 const statusOf = ($: Pick<Step, "queries">) => successOf(keyedOf($.queries.status).data)
 
 const reread = RetryStatuses.make({ names: ["github"] })
-const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
-
 const without = <A extends { readonly repoId: string }>(entries: ReadonlyArray<A>, repoId: string) =>
 	Arr.filter(entries, (entry) => entry.repoId !== repoId)
 

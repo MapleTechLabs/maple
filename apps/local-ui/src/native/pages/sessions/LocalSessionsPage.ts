@@ -38,7 +38,6 @@ import {
 } from "../../kit/Toolbar"
 import {
 	localRequestsLayer,
-	Navigate,
 	onRefreshRequested,
 	RefetchedInPlace,
 	RememberRange,
@@ -57,6 +56,7 @@ import {
 	WaitSessionsSearch,
 } from "./def"
 import { SessionCard, SessionsRail } from "./view-parts"
+import { replaceHash as replace } from "../page-helpers"
 
 type Queries = Parameters<Parameters<typeof LocalSessionsDef.view>[0]>[0]["queries"]
 type H = Html.H<LocalSessionsMessage>
@@ -175,8 +175,6 @@ export const LocalSessionsView = (
 		Content(h, props, queries),
 	)
 }
-
-const replace = (hash: string) => Navigate.make({ hash, isReplace: true })
 
 const typed = (model: LocalSessionsModel, props: NativePageProps, text: string) => {
 	const searchVersion = model.searchVersion + 1

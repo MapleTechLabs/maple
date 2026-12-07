@@ -10,7 +10,7 @@ import { pollTicks } from "../../../../data/poll"
 import { alertsHref } from "../../../model/kit/alert-links"
 import { AppRoute, hrefOf } from "../../../../route"
 import type { AlertRuleSearch } from "../../../../route/search"
-import { Navigate, ReconnectOrgCollections, ShowToast } from "../../../app-requests"
+import { Navigate, ReconnectOrgCollections, toast } from "../../../app-requests"
 import { RefreshAlertFlows } from "../../../queries/alert-flows"
 import { reportBreadcrumbs } from "../../../chrome"
 import { rejectedRangeTitle } from "../../../kit/TimeRangePicker"
@@ -32,9 +32,6 @@ import { breadcrumbsOf, DEFAULT_PRESET, isoOf, stateOf, timelineRangeOf } from "
 type Impl = Parameters<typeof RuleDef.make>[0]
 /** The update as a record of handlers, one per message. */
 type Handlers = Extract<Impl["update"], { readonly ReadClock: unknown }>
-
-const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
 
 const navigateTo = (ruleId: AlertRuleId, search: typeof AlertRuleSearch.Type) =>
 	Navigate.make({

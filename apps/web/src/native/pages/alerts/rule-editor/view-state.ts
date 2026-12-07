@@ -29,6 +29,7 @@ import {
 import type { RuleEditorMessage } from "./messages"
 import type { RuleEditorModel } from "./model"
 import { previewWindowOf } from "./state"
+import { successValueOf as valueOf } from "../../../queries/result"
 
 export type H = Html.H<RuleEditorMessage>
 
@@ -58,9 +59,6 @@ export type EditorView = Readonly<{
 	/** The fields that show their error, by element id. */
 	invalid: ReadonlySet<string>
 }>
-
-const valueOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | null =>
-	AsyncResult.isSuccess(result) ? result.value : null
 
 export const viewOf = (
 	source: Readonly<{ props: RuleEditorProps; queries: RuleEditorQueries }>,

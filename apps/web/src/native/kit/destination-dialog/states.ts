@@ -11,7 +11,7 @@ import * as Policy from "@maple/domain/policy"
 import { defaultDestinationForm } from "@maple/web-data/alerts/form-utils"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Schema } from "effect"
-import type { DestinationForm } from "../../model/alerts/destination/form"
+import type { DestinationForm } from "./form"
 import { oncallMembers } from "../../model/alerts/shared/oncall-test-fixtures"
 import type { OrgMember } from "../../model/alerts/shared/org-members"
 

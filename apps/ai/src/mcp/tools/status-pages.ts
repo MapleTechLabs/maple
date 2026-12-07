@@ -44,6 +44,7 @@ import {
 	pageFreshness,
 	slugFromName,
 	StatusPageSlug,
+	isResolvedStatus as isClosingStatus,
 } from "@maple/domain/status-page"
 import { parseWarehouseDateTime } from "@maple/query-engine"
 import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
@@ -375,8 +376,6 @@ const statusForKind = (
 			? "completed"
 			: "resolved"
 		: status
-
-const isClosingStatus = (status: StatusPageIncidentStatus) => status === "resolved" || status === "completed"
 
 const renderPageList = (pages: ReadonlyArray<typeof StatusPageRow.Type>) => ({
 	title: "Status pages",

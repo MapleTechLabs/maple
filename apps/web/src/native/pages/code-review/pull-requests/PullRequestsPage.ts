@@ -54,12 +54,10 @@ import {
 	WaitPullRequestsSearchDebounce,
 } from "./def"
 import { ReviewTable, type Sort } from "./view-table"
+import { successValueOf as valueOf } from "../../../queries/result"
 
 /** How often the list refetches while a review is queued or running. */
 const POLL = Duration.seconds(5)
-
-const valueOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | null =>
-	AsyncResult.isSuccess(result) ? result.value : null
 
 const failureOf = (result: AsyncResult.AsyncResult<unknown, LoadFailure>): LoadFailure | null =>
 	AsyncResult.matchWithError(result, {

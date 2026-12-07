@@ -5,7 +5,7 @@ import {
 	type AlertFlowCondition,
 	type AlertFlowGatherItem,
 	type AlertFlowGateCondition,
-	AlertFlowLabel,
+	AlertFlowNodeId,
 	type AlertFlowNode,
 	type AlertFlowNodeOf,
 } from "@maple/domain/alert-flows"
@@ -85,7 +85,7 @@ const decodeDestination = Schema.decodeUnknownOption(AlertDestinationId)
 const decodeChain = Schema.decodeUnknownOption(EscalationChainId)
 const decodeStatusPage = Schema.decodeUnknownOption(StatusPageId)
 const decodeComponent = Schema.decodeUnknownOption(StatusPageComponentId)
-const isLabel = Schema.is(AlertFlowLabel)
+const isLabel = Schema.is(AlertFlowNodeId)
 
 /** A labelled switch whose text sits beside it. */
 const SwitchLine = (

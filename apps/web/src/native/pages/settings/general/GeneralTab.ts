@@ -5,7 +5,7 @@ import { Html } from "effect/ui/html"
 import { Option, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as Draft from "../shared/draft"
-import { Navigate, ShowToast } from "../../../app-requests"
+import { Navigate, toast } from "../../../app-requests"
 import { checkImageFile } from "../../../kit/ImageDropzone"
 import { ReadClerkOrganization, ReadOrganizationAdmins } from "../../../queries/settings-general"
 import {
@@ -50,9 +50,6 @@ export const GeneralTabDef = Html.component({
 type GeneralTabImpl = Parameters<typeof GeneralTabDef.make>[0]
 
 const sameString = (a: string, b: string) => a === b
-
-const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
 
 const savedNameOf = (queries: Parameters<typeof orgOf>[0]): string =>
 	Option.getOrElse(

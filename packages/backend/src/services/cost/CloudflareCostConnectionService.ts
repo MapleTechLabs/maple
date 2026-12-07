@@ -10,7 +10,7 @@ import {
 } from "@maple/domain/http"
 import { Clock, Context, Duration, Effect, Layer, Redacted, Array as Arr, String as Str } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
-import { CostConnectionStore, type CostConnectionStoreError } from "./CostConnectionStore"
+import { CostConnectionStore, refused, toPersistenceError } from "./CostConnectionStore"
 import * as CloudflareBilling from "./providers/cloudflare/cloudflare-billing-api"
 import { readsBeyondBilling } from "./providers/cloudflare/cloudflare-token-probes"
 import { addDays, utcToday } from "./sync-plan"
@@ -23,8 +23,6 @@ const NO_BILLING_ACCESS =
 const UNCHECKED = "Could not check this token with Cloudflare. Try again."
 
 const listed = new Intl.ListFormat("en", { type: "conjunction" })
-
-const refused = (message: string) => new CostConnectionValidationError({ message })
 
 /** Which call of the check failed decides what a 403 means: the token itself, or its permission. */
 const toTokenError =
@@ -41,9 +39,6 @@ const toTokenError =
 		if (error.kind === "forbidden") return refused(NO_BILLING_ACCESS)
 		return new CostConnectionPersistenceError({ message: UNCHECKED })
 	}
-
-const toPersistenceError = (error: CostConnectionStoreError) =>
-	new CostConnectionPersistenceError({ message: error.message })
 
 /** Printable and unbroken, as every Cloudflare token is: nothing else is ever sent as one. */
 const couldBeToken = (token: string): boolean =>

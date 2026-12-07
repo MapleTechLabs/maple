@@ -12,7 +12,7 @@ import {
 import { Array as Arr, Clock, Duration, Effect, Option, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { AppRoute, hrefOf } from "../../../../route"
-import { Navigate, ShowToast } from "../../../app-requests"
+import { Navigate, toast } from "../../../app-requests"
 import { reportBreadcrumbs } from "../../../chrome"
 import { chatUpdate } from "../conversation/chat-step"
 import { chatTail } from "../conversation/chat-tail"
@@ -34,9 +34,6 @@ import { primaryKind } from "./view-header"
 type Impl = Parameters<typeof InvestigationDef.make>[0]
 type Update = Extract<Impl["update"], { readonly ReadClock: unknown }>
 type Step = Parameters<Update["ReadClock"]>[0]
-
-const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
 
 const investigation = ($: Step) => investigationOf($.props.id, $.queries.sync)
 

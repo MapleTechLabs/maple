@@ -5,7 +5,7 @@ import { Html } from "effect/ui/html"
 import { Array as Arr, Option, String as Str } from "effect"
 import { orgRoleNoun, toOrgRole } from "./org-membership"
 import { findRole, type RoleEntry, rolesHref } from "../roles/roles"
-import { Navigate, ShowToast } from "../../../app-requests"
+import { Navigate, toast } from "../../../app-requests"
 import { ReadClerkOrganization, ReadOrganizationAdmins } from "../../../queries/settings-general"
 import { ListInvitations, ListMembers } from "../../../queries/settings-members"
 import { ListOrgRoles } from "../../../queries/settings-roles"
@@ -59,9 +59,6 @@ export const MembersTabDef = Html.component({
 })
 
 type MembersTabImpl = Parameters<typeof MembersTabDef.make>[0]
-
-const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
 
 /** Making someone an admin is asked on the confirm strip first; any other role applies at once. */
 const isSensitiveChange = (role: RoleEntry): boolean => role.key === "admin"

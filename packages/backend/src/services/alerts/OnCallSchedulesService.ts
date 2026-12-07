@@ -76,7 +76,7 @@ import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { OrgMembersService } from "@maple/backend/services/org/OrgMembersService"
 import * as Policy from "@maple/domain/policy"
-import { lockOrgAlertRules, makePersistenceError } from "./alert-persistence"
+import { lockOrgAlertRules, makePersistenceError, validationError } from "./alert-persistence"
 import { AlertRuntime } from "./AlertRuntime"
 
 type MemberLookupError = AlertMemberDirectoryNotConfiguredError | AlertMemberDirectoryUnavailableError
@@ -211,8 +211,6 @@ export interface OnCallSchedulesServiceApi {
 		token: string,
 	) => Effect.Effect<Option.Option<string>, AlertPersistenceError | AlertMemberDirectoryUnavailableError>
 }
-
-const validationError = (message: string) => new AlertValidationError({ message, details: [message] })
 
 /** The org's members as one directory read gave them; `ids` null when it could not say who is in. */
 interface MemberDirectory {

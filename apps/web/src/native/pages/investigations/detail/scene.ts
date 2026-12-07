@@ -9,7 +9,7 @@ import { HtmlScene } from "effect/ui/html/testing"
 import { Story } from "effect/ui/testing"
 import { AttachFlowCanvas } from "@maple/views/kit/flow/FlowCanvas"
 import { DEFAULT_GESTURES } from "@maple/views/service-map/xyflow/attach"
-import { Array as Arr, Effect, type Scope } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { assert, expect, it } from "vitest"
 import type { InvestigationSearch } from "../../../../route/search"
 import { Navigate, ShowToast } from "../../../app-requests"
@@ -20,9 +20,8 @@ import { graphOf } from "./graph"
 import { InvestigationPageNoDeps } from "./InvestigationPage"
 import { InvestigationMessage as Msg, ReadHandoff, ReadInvestigationClock } from "./messages"
 import { MountNodeLinks } from "./view-canvas"
+import { run as story } from "../../../testing/scene-helpers"
 
-export const story = <E>(steps: Effect.Effect<void, E, Scope.Scope>) =>
-	Effect.runPromise(Effect.scoped(steps))
 export const NOW = Date.UTC(2026, 9, 1, 12)
 
 type Search = typeof InvestigationSearch.Type
@@ -147,3 +146,5 @@ export const expectNavigation = (s: S | T, url: string, isReplace: boolean) => {
 /** A test whose steps run as a scene: its `expect` steps throw on a failed check, so a resolved run passes. */
 export const scenario = (name: string, run: () => Promise<void>) =>
 	it(name, () => expect(run()).resolves.toBeUndefined())
+
+export { story }

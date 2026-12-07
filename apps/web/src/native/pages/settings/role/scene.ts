@@ -4,20 +4,16 @@
 import type { RoleListResponse } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
-import { Locator, Story } from "effect/ui/testing"
-import { Effect, type Scope } from "effect"
+import { Story } from "effect/ui/testing"
+import { Effect } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { Ctx } from "./derive"
 import { customRole, ON_CALL, roleList, roleMembers, STATUS_EDITOR } from "../roles/test-roles"
 import { roleEditorFixtureProps } from "./fixtures"
 import { ROLE_EDITOR_ENTRY, RoleEditorMessage, type RoleEditorModel } from "./model"
 import { RoleEditorPageNoDeps } from "./RoleEditorPage"
+import { run, button, text } from "../../../testing/scene-helpers"
 
-/** Runs a scene; its `expect` steps throw on a failed check, so a resolved run is a passed one. */
-export const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
-
-export const text = (value: string, exact = false) => Locator.text(value, { exact })
-export const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
 export const checkbox = (name: string | RegExp) => HtmlLocator.role("checkbox", { name })
 export const switchFor = (name: string) => HtmlLocator.role("switch", { name })
 
@@ -101,3 +97,5 @@ export const ctxOf = (
 		grants: AsyncResult.success(ADMIN),
 	},
 })
+
+export { run, button, text }

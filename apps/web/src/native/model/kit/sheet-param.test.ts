@@ -1,6 +1,6 @@
 import { Array as Arr, Option } from "effect"
 import { describe, expect, test } from "vitest"
-import { dismissalOf, SheetHistoryState, sheetParamOf, withSheetParam } from "./sheet-param"
+import { dismissalOf, SheetHistoryState, withSheetParam } from "./sheet-param"
 
 // `?sheet=` in the URL, and how a dismissal leaves the tab's history.
 
@@ -29,8 +29,6 @@ describe("sheet param", () => {
 			"/alerts?tab=rules&sheet=new-rule#top",
 		)
 		expect(withSheetParam("/alerts?sheet=new-rule&tab=rules", undefined)).toBe("/alerts?tab=rules")
-		expect(sheetParamOf("/alerts?sheet=new-rule")).toEqual(Option.some("new-rule"))
-		expect(sheetParamOf("/alerts?sheet=")).toEqual(Option.none())
 	})
 
 	test("open, Escape, then one Back leaves the page: the dismissal pops the entry it pushed", () => {

@@ -5,9 +5,8 @@ import type { CostBudget } from "@maple/domain/http"
 import type * as Policy from "@maple/domain/policy"
 import type { AlertDestinationRow } from "@maple/web-data/collections/alerts"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
-import { Locator } from "effect/ui/testing"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Effect, type Scope } from "effect"
+import { Effect } from "effect"
 import { budgetFormOptions } from "../../../../lab/cost-budgets-fixture"
 import type { CostBudgetNewSearch } from "../../../../route/search"
 import type { BudgetFormOptions } from "../../../queries/cost"
@@ -16,13 +15,8 @@ import { type BudgetFormModel, ENTRY_MODEL } from "./def"
 import { budgetFormFixtureProps } from "./fixtures"
 import { BudgetFormPageNoDeps } from "./BudgetFormPage"
 import { DESTINATIONS, ORG } from "./states"
+import { run, button, link, text } from "../../../testing/scene-helpers"
 
-/** Runs a scene; its `expect` steps throw on a failed check, so a resolved run is a passed one. */
-export const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
-
-export const text = (value: string, exact = false) => Locator.text(value, { exact })
-export const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
-export const link = (name: string | RegExp) => HtmlLocator.role("link", { name })
 export const textbox = (name: string) => HtmlLocator.role("textbox", { name })
 export const switchFor = (name: string) => HtmlLocator.role("switch", { name })
 export const create = button("Create budget")
@@ -70,3 +64,5 @@ export const given = (options: Given = {}) =>
 		}
 		return s
 	})
+
+export { run, button, link, text }

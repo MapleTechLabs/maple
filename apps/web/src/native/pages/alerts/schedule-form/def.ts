@@ -21,6 +21,7 @@ import {
 } from "../../../queries/oncall"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { ScheduleFormMessage as Msg } from "./messages"
+import { successValueOf as valueOf } from "../../../queries/result"
 
 export const ScheduleFormProps = nativePageProps({ search: AlertsScheduleNewSearch })
 export type ScheduleFormProps = typeof ScheduleFormProps.Type
@@ -94,8 +95,7 @@ export const ENTRY_MODEL: ScheduleFormModel = {
 	previewRange: DEFAULT_RANGE_DAYS,
 }
 
-export const valueOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | null =>
-	AsyncResult.isSuccess(result) ? result.value : null
+export { valueOf }
 
 export type Context = Readonly<{
 	model: ScheduleFormModel

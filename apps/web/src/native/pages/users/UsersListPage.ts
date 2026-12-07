@@ -8,7 +8,7 @@ import { toEpochMs } from "@maple/ui/lib/time-format"
 import { AREA_CHART_TOKENS } from "@maple/views/charts/area-chart"
 
 import * as Chart from "@maple/views/charts/chart"
-import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
+import { type LoadFailure } from "@maple/views/data/load-failure"
 import { type PresenceState, presenceOf, type SignalPresences } from "@maple/views/data/signal-presence"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import {
@@ -93,6 +93,7 @@ import {
 } from "./ListView"
 import { NoUsersState, UsersLoading } from "./States"
 import { USERS_PRESETS, usersSearch } from "./window"
+import { matchRead } from "../../queries/result"
 
 export const UsersListProps = nativePageProps({ search: UsersSearch })
 type UsersListProps = typeof UsersListProps.Type
@@ -204,18 +205,6 @@ const UsersListDef = Html.component({
 })
 
 type Queries = Parameters<Parameters<typeof UsersListDef.view>[0]>[0]["queries"]
-
-/** A read's result as the Foldkit page's `AsyncData` read it: none yet, failed, or its value. */
-const matchRead = <A, B>(
-	result: AsyncResult.AsyncResult<A, LoadFailure>,
-	cases: Readonly<{ onEmpty: () => B; onFailure: (failure: LoadFailure) => B; onData: (value: A) => B }>,
-): B =>
-	AsyncResult.matchWithError(result, {
-		onInitial: cases.onEmpty,
-		onError: cases.onFailure,
-		onDefect: (defect) => cases.onFailure(toLoadFailure(defect)),
-		onSuccess: ({ value }) => cases.onData(value),
-	})
 
 const filtersOf = (search: Search, query: string): UsersFilters => ({
 	search: query,

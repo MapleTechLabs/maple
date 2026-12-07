@@ -5,7 +5,7 @@ import { Component, Subscription } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import { toQueryBuilderMetricType } from "@maple/query-model"
 import { isDialogOpen } from "@maple/ui/lib/keyboard"
-import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
+import { type LoadFailure } from "@maple/views/data/load-failure"
 import { type PresenceState, presenceOf, type SignalPresences } from "@maple/views/data/signal-presence"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Icon } from "@maple/views/kit/Icon"
@@ -67,6 +67,7 @@ import {
 	PreviewGrid,
 	typeItem,
 } from "./BrowseView"
+import { matchRead } from "../../queries/result"
 
 export const MetricsBrowseProps = nativePageProps({ search: MetricsSearch })
 type MetricsBrowseProps = typeof MetricsBrowseProps.Type
@@ -214,18 +215,6 @@ const MetricsBrowseDef = Html.component({
 })
 
 type Queries = Parameters<Parameters<typeof MetricsBrowseDef.view>[0]>[0]["queries"]
-
-/** A read's result as the Foldkit page's `AsyncData` read it: none yet, failed, or its value. */
-const matchRead = <A, B>(
-	result: AsyncResult.AsyncResult<A, LoadFailure>,
-	cases: Readonly<{ onEmpty: () => B; onFailure: (failure: LoadFailure) => B; onData: (value: A) => B }>,
-): B =>
-	AsyncResult.matchWithError(result, {
-		onInitial: cases.onEmpty,
-		onError: cases.onFailure,
-		onDefect: (defect) => cases.onFailure(toLoadFailure(defect)),
-		onSuccess: ({ value }) => cases.onData(value),
-	})
 
 /** Presence as the empty state reads it: loading until the read settles, unknown if it failed. */
 const presenceState = (presence: Queries["presence"]): PresenceState =>

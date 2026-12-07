@@ -17,6 +17,7 @@ import { AlertRuleRows } from "../../../queries/overview"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { emptyForm, Form, formFromChain, isSameChain } from "./form"
 import { EscalationChainMessage as Msg } from "./messages"
+import { successValueOf as valueOf } from "../../../queries/result"
 
 /** `chainId` is the URL's raw id; `null` creates a chain. */
 export const EscalationChainProps = nativePageProps({ chainId: Schema.NullOr(Schema.String) })
@@ -109,8 +110,7 @@ export const ENTRY_MODEL: EscalationChainModel = {
 	brokenLogos: [],
 }
 
-export const valueOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | null =>
-	AsyncResult.isSuccess(result) ? result.value : null
+export { valueOf }
 
 /** The synced rules, `null` until they arrive or when sync is unavailable. */
 export const rulesOf = (rules: Queries["rules"]) => {

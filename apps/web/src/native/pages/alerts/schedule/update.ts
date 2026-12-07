@@ -6,7 +6,7 @@ import type { V2OnCallSchedule } from "@maple/domain/http/v2"
 import { Option } from "effect"
 import { CALENDAR_FEED_EXISTS_CODE } from "../../../model/alerts/shared/oncall-schedules"
 import { localInputOf } from "../../../model/alerts/shared/schedule-draft"
-import { ShowToast } from "../../../app-requests"
+import { toast } from "../../../app-requests"
 import { FocusCoverageGap } from "../../../kit/CoveragePreview"
 import {
 	RefreshAfterOverrideWrite,
@@ -27,9 +27,6 @@ import { CreateCalendarFeed, CreateOverride, DeleteCalendarFeed, DeleteOverride 
 type Update = Parameters<typeof ScheduleDef.make>[0]["update"]
 
 const HOUR_MS = 3_600_000
-
-const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
 
 type Change = "create" | "replace" | "off"
 

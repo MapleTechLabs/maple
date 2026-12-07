@@ -4,7 +4,7 @@
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Effect, Record as Rec, Result, type Scope } from "effect"
+import { Array as Arr, Effect, Record as Rec, Result } from "effect"
 import { NOW, ORG } from "../../../model/kit/alert-test-rows"
 import type { HubModel } from "./def"
 import { hubFixtureProps, hubSeed } from "./fixtures"
@@ -12,9 +12,7 @@ import { HubPageNoDeps } from "./HubPage"
 import { HubMessage as Msg } from "./messages"
 import type { Answer, HubAnswers } from "./states"
 import { ReadHubClock } from "./writes"
-
-/** Runs a scene; its `expect` steps throw on a failed check, so a resolved run is a passed one. */
-export const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
+import { run, button, link } from "../../../testing/scene-helpers"
 
 /** The innermost elements whose text contains `value`, or matches it. */
 export const text = (value: string | RegExp) =>
@@ -27,8 +25,6 @@ export const text = (value: string | RegExp) =>
 					(node) => matches(node) && !Arr.some(Locator.elements(node).slice(1), matches),
 				)
 			})
-export const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
-export const link = (name: string | RegExp) => HtmlLocator.role("link", { name })
 export const heading = (name: string | RegExp) => HtmlLocator.role("heading", { name })
 export const inside = Locator.inside
 
@@ -200,3 +196,5 @@ export const story = (options: Given) =>
 		})
 		return s
 	})
+
+export { run, button, link }

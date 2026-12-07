@@ -6,7 +6,7 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import { isUnexpectedError } from "@maple/web-data/lib/error-messages"
 import { Array as Arr, Option, Record as Rec } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { ShowToast } from "../../../app-requests"
+import { toast } from "../../../app-requests"
 import { completeSave, initRulesForm, updateRulesForm, viewOf } from "../rules-form/form"
 import {
 	RefreshGithubStatus,
@@ -40,9 +40,6 @@ type Update = Parameters<typeof SettingsDef.make>[0]["update"]
 
 // One instance, so the form's "the config changed" check does not fire on every answer.
 export const EMPTY_CONFIG = new PrReviewRepositoryConfig({})
-
-const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
 
 /** `errorMessage`: the failure's own message unless it is the generic one. */
 const messageOf = (failure: LoadFailure, fallback: string) =>

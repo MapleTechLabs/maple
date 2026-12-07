@@ -6,8 +6,8 @@ import { Array as Arr, Record as Rec, String as Str } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import type { FixedMetricRow } from "@maple/views/charts/chart-spec"
 import { CHART_TOKENS, ServiceMetricsGrid } from "../../native/kit/ServiceMetricsGrid"
-import { commitMarkers } from "../../page/kit/service-metrics/markers"
-import type { CommitData, Release } from "../../page/kit/service-metrics/points"
+import { commitMarkers } from "../../native/model/kit/service-metrics/markers"
+import type { CommitData, Release } from "../../native/model/kit/service-metrics/points"
 import { BenchMessage, type BenchModel, type BenchState, defineChartBench } from "./chart-bench"
 
 // `/lab/bench/service-detail`, `/lab/bench/service-detail-markers` and

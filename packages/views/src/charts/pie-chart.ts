@@ -13,6 +13,7 @@ import type { Model } from "./chart"
 import { ChartSpec, type PieSliceRow } from "./chart-spec"
 import { type PlotLegendSeries } from "./plot-legend"
 import { resolveColor, type ThemeColors } from "./theme-colors"
+import { asFiniteNumber } from "./timeseries-rows"
 
 // The query-builder pie chart's view. The definition is `buildPie` in ./definitions/pie.ts.
 
@@ -38,11 +39,6 @@ const TABLE_MIN_PIE_W = 120
 const CHIP_STRIP_CLASS = "max-h-[50px] justify-center overflow-hidden"
 const SLICE_FALLBACK = "#a1a1aa"
 const LEGEND_LABEL = "Share by category"
-
-const asFiniteNumber = (value: unknown): number => {
-	const parsed = typeof value === "number" ? value : Number(value)
-	return Number.isFinite(parsed) ? parsed : 0
-}
 
 const pickValueField = (rows: ReadonlyArray<Record<string, unknown>>): string => {
 	const first = rows[0]

@@ -40,7 +40,7 @@ import {
 	verifyGenerationShards,
 } from "./manifest"
 import { sha256FileSync } from "../checkpoint-digest"
-import { ArchiveCreateRefusedError, ArchiveError } from "./errors"
+import { ArchiveCreateRefusedError, ArchiveError, refuse } from "./errors"
 import { NonNegativeSafeInt } from "./schemas"
 import {
 	activePointerPath,
@@ -92,9 +92,6 @@ import { encodeJson, decodeJsonSync } from "../json"
 
 /** Every expected failure of an archive create or reconcile. */
 export type ArchiveGenerationError = ArchiveError | ArchiveCreateRefusedError
-
-const refuse = (message: string): Effect.Effect<never, ArchiveError> =>
-	Effect.fail(new ArchiveError({ message }))
 
 /** Keep archive failures as they are; anything else surfaces with its own message. */
 const toGenerationError = (cause: unknown): ArchiveGenerationError =>

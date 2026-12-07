@@ -134,6 +134,13 @@ const languages: HubTile[] = [
 		icon: { lang: "laravel" },
 	},
 	{
+		name: "PHP",
+		keywords: "symfony wordpress composer",
+		hint: "Symfony, WordPress, OTLP",
+		href: doc("guides/instrumentation-php"),
+		icon: { lang: "laravel" },
+	},
+	{
 		name: "Ruby",
 		keywords: "rails sinatra sidekiq",
 		hint: "Rails, Sinatra, Sidekiq",
@@ -145,6 +152,13 @@ const languages: HubTile[] = [
 		hint: m.intg_hint_workers,
 		href: doc("guides/instrumentation-cloudflare-workers"),
 		icon: { mark: "cloudflare" },
+	},
+	{
+		name: "AWS Lambda",
+		keywords: "serverless functions amazon",
+		hint: "Node.js, Python",
+		href: doc("guides/instrumentation-aws-lambda"),
+		icon: { mark: "aws" },
 	},
 	{
 		name: "Browser",

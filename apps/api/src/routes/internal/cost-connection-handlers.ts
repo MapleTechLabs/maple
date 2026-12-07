@@ -5,6 +5,7 @@ import {
 	CostConnectionRemoved,
 	CostConnectionSaved,
 	CurrentTenant,
+	IntegrationsForbiddenError,
 } from "@maple/domain/http"
 import type { CostProvider } from "@maple/domain/cost"
 import type { OrgId, UserId } from "@maple/primitives"
@@ -18,6 +19,14 @@ const requireIntegrationsManager = (permissions: CurrentTenant.TenantSchema["per
 		permissions,
 		"integrations:manage",
 		(denial) => new CostConnectionForbiddenError({ message: denial.message }),
+	)
+
+/** Same role check for cost-source HTTP groups that surface `IntegrationsForbiddenError`. */
+export const requireIntegrationsAccess = (permissions: CurrentTenant.TenantSchema["permissions"]) =>
+	Policy.check(
+		permissions,
+		"integrations:manage",
+		(denial) => new IntegrationsForbiddenError({ message: denial.message }),
 	)
 
 /** Saves the org's credential for `provider` with `save`, which checks it with the vendor first. */

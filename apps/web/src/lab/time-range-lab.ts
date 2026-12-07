@@ -13,8 +13,8 @@ import { Kbd } from "@maple/views/kit/Display"
 import { Array as Arr, Schema } from "effect"
 import { DashboardPage } from "../native/kit/DashboardPage"
 import { TimeRangePicker, TimeRangePickerEvents, TimeSearchPatch } from "../native/kit/TimeRangePicker"
-import { PRESET_VALUES } from "../page/kit/time-controls"
-import { formatUtcOffset } from "../page/kit/timezone-zones"
+import { PRESET_VALUES } from "../native/model/kit/time-controls"
+import { formatUtcOffset } from "../native/model/kit/timezone-zones"
 
 export const Range = Schema.Struct({
 	startTime: Schema.String,

@@ -24,6 +24,7 @@ import {
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { configKey, kindOf } from "./edit"
 import { UptimeFormMessage as Msg } from "./messages"
+import { successValueOf as valueOf } from "../../../queries/result"
 
 export const UptimeFormProps = nativePageProps({ search: AlertsUptimeNewSearch })
 export type UptimeFormProps = typeof UptimeFormProps.Type
@@ -90,8 +91,7 @@ export const ENTRY_MODEL: UptimeFormModel = {
 	testedConfig: null,
 }
 
-export const valueOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | null =>
-	AsyncResult.isSuccess(result) ? result.value : null
+export { valueOf }
 
 /** The form as it stands: edited, else the edited monitor's once it loads, else a new one. */
 const currentForm = (form: Form | null, props: UptimeFormProps, existing: Queries["existing"]): Form => {

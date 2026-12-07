@@ -12,8 +12,6 @@ import { FilterSectionsMessage, FilterSectionsModel } from "@maple/views/kit/fil
 import { Duration, Effect, Schema } from "effect"
 import { HttpClient } from "effect/http"
 import { AsyncResult } from "effect/reactivity"
-import { withParams } from "../../../page/contract"
-import { queryOf } from "../../../route"
 import { NativePageProps, rangeOf } from "../../context"
 import { ResolveLocalWindow } from "../../data/window"
 import {
@@ -27,6 +25,7 @@ import {
 	fetchErrorsSummary,
 	fetchErrorTraces,
 } from "./fetch"
+import { searchParamsOf, paramsHash } from "../page-helpers"
 
 export { ErrorsFacets, ErrorsSummary, ErrorTrace, ErrorTypeRow }
 
@@ -163,8 +162,6 @@ export const CompleteErrorsReloadSpin = Command.make(
 		Effect.as(Effect.sleep(RELOAD_SPIN), LocalErrorsMessage.CompletedReloadSpin({ version })),
 )
 
-export const searchParamsOf = (props: NativePageProps) => queryOf(props.context.location)
-
 type Window = AsyncResult.AsyncResult<{
 	readonly window: { readonly startTime: string; readonly endTime: string }
 }>
@@ -214,11 +211,6 @@ export const LocalErrorsDef = Html.component({
 	},
 })
 
-export const paramsHash = (
-	props: NativePageProps,
-	updates: Readonly<Record<string, string | null>>,
-): string => withParams(props.context.location, updates)
-
 export const localErrorsDataLayers = [
 	ResolveLocalWindow.layer,
 	ReadErrorsSummary.layer,
@@ -227,3 +219,5 @@ export const localErrorsDataLayers = [
 	ReadErrorTraces.layer,
 	RefreshErrors.layer,
 ] as const
+
+export { searchParamsOf, paramsHash }

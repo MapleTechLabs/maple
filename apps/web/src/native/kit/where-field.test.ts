@@ -8,7 +8,6 @@ import { AsyncResult } from "effect/reactivity"
 import { ReadWhereKeyValues } from "../queries/where-values"
 import { describe, expect, it } from "vitest"
 import { initWhereCaret, isOpenOf, type WhereCaret } from "../model/kit/where-autocomplete"
-import type { WhereFieldSpec } from "../model/kit/where-field-update"
 import { SuggestionListbox, WhereEditor, WhereEditorFrame } from "./WhereEditor"
 import {
 	autocompleteAt,
@@ -74,14 +73,6 @@ describe("where editor parity", () => {
 	})
 })
 
-const SPEC: WhereFieldSpec = {
-	expression: "service.name = ",
-	textareaId: "where",
-	dataSource: "traces",
-	values: { services: ["checkout", "payments"] },
-	requestOf: () => null,
-}
-
 const PROPS: WhereFieldProps = {
 	...BASE,
 	value: "service.name = ",
@@ -105,7 +96,7 @@ describe("where field parity", () => {
 
 	it("open at the value: the list of services under the textarea, the second row active", async () => {
 		const caret: WhereCaret = {
-			...initWhereCaret(SPEC.expression),
+			...initWhereCaret(PROPS.value),
 			isFocused: true,
 			anchor: ANCHOR,
 			activeIndex: 1,

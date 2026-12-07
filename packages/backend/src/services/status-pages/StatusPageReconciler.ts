@@ -23,6 +23,7 @@ import {
 	StatusPageKeys,
 	statusFitsKind,
 	type StatusPageOverlayEntry,
+	isResolvedStatus as isResolved,
 } from "@maple/domain/status-page"
 import { Clock, Context, Effect, Layer, Option, Order, Schema, Array as Arr, String as Str } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
@@ -84,7 +85,6 @@ class StatusPageImportStatusRaced extends Schema.TaggedError<StatusPageImportSta
 ) {}
 const STATUS_RACE_RETRIES = 2
 
-const isResolved = (status: StatusPageIncidentStatus) => status === "resolved" || status === "completed"
 const decodeIncidentId = Schema.decodeUnknownOption(StatusPageIncidentId)
 
 export interface PageScope {

@@ -34,7 +34,6 @@ import {
 } from "../../kit/Toolbar"
 import {
 	localRequestsLayer,
-	Navigate,
 	onRefreshRequested,
 	RefetchedInPlace,
 	RememberRange,
@@ -59,6 +58,7 @@ import {
 	WaitServicesSearch,
 } from "./def"
 import { ServicesSkeleton, ServicesTable } from "./ServicesTable"
+import { replaceHash as replace } from "../page-helpers"
 
 type Queries = Parameters<Parameters<typeof LocalServicesDef.view>[0]>[0]["queries"]
 type H = Html.H<LocalServicesMessage>
@@ -166,8 +166,6 @@ export const LocalServicesView = (
 		Content(h, props, queries, filters),
 	)
 }
-
-const replace = (hash: string) => Navigate.make({ hash, isReplace: true })
 
 const typed = (model: LocalServicesModel, text: string) => {
 	const searchVersion = model.searchVersion + 1

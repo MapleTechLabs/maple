@@ -1,9 +1,8 @@
 import { AlertFlowId } from "@maple/domain/http"
 import { AlertFlowMode } from "@maple/domain/alert-flows"
 import type { V2AlertFlow } from "@maple/domain/http/v2"
-import { Array as Arr, Effect, Option, Schema } from "effect"
+import { Array as Arr, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { listFlows } from "./data"
 
 // Which flow routes a rule: a rule read by an enabled flow opens no incident of its own, so the
 // rule's pages point at the flow in place of the rule's own notifications.
@@ -31,11 +30,6 @@ export const flowRefOf = (flow: V2AlertFlow): FlowRef => ({
 	mode: flow.mode,
 	ruleIds: flow.rule_ids,
 })
-
-export const fetchFlowRefs = listFlows.pipe(
-	Effect.map((flows): RoutingFlows => ({ _tag: "Loaded", flows: Arr.map(flows, flowRefOf) })),
-	Effect.orElseSucceed((): RoutingFlows => ({ _tag: "Failed" })),
-)
 
 /**
  * The flows read (`ListAlertFlows`) as `RoutingFlows`: outside the `alertFlows` rollout no flow

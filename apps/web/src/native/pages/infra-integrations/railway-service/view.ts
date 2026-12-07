@@ -15,7 +15,7 @@ import type {
 	RailwayServiceRow,
 	RailwayServiceTimeseriesRow,
 } from "../../../model/infra-integrations/railway/model"
-import { formatCores } from "../../../model/infra/kit/format"
+import { formatCores } from "../../infra/kit/format"
 import type { TimeSearch } from "../../../model/kit/time-controls"
 import { pickTimeSearch } from "../../../model/kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../../route"

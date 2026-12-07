@@ -1,4 +1,4 @@
-import { Headers, HttpRouter, HttpServerResponse, type HttpServerRequest } from "effect/http"
+import { Headers, HttpRouter, type HttpServerRequest } from "effect/http"
 import { Effect, Option, Result } from "effect"
 import { readBoundedText } from "@maple/backend/http/bounded-body"
 import { AwsEventsRateLimiter } from "@maple/backend/services/cloud-security/AwsEventsRateLimiter"
@@ -6,6 +6,7 @@ import {
 	AWS_EVENTS_KEY_HEADER,
 	CloudSecurityEventsService,
 } from "@maple/backend/services/cloud-security/CloudSecurityEventsService"
+import { textResponse } from "./responses"
 
 // Public receiver for the finding events EventBridge delivers through the API destination the AWS
 // setup deploys in each region. NOT behind auth: the delivery carries the connection's events key
@@ -18,8 +19,6 @@ const ROUTE = "/api/integrations/aws/events/:connectionId"
 
 /** EventBridge caps an event at 256 KB. */
 const MAX_EVENT_BYTES = 256 * 1024
-
-const textResponse = (body: string, status: number) => HttpServerResponse.text(body, { status })
 
 export const AwsEventsRouter = HttpRouter.use((router) =>
 	Effect.gen(function* () {

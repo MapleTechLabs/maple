@@ -14,7 +14,6 @@
 		"@effect/platform-bun": "catalog:effect",
 		"@maple-dev/effect-sdk": "workspace:*",
 		"@maple/domain": "workspace:*",
-		"@maple/primitives": "workspace:*",
 		"@maple/prometheus-otlp": "workspace:*",
 		"@maple/safe-fetch": "workspace:*",
 		"@maple/strings": "workspace:*",
@@ -22,6 +21,7 @@
 	},
 	"devDependencies": {
 		"@effect/vitest": "catalog:effect",
+		"@maple/primitives": "workspace:*",
 		"@types/bun": "^1.4.5",
 		"@types/node": "catalog:tooling",
 		"typescript": "catalog:tooling",

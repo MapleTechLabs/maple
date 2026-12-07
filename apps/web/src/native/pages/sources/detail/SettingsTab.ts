@@ -15,7 +15,7 @@ import { AsyncResult } from "effect/reactivity"
 import { parsePeriod } from "../../../model/kit/retention"
 import * as Rules from "../../../model/sources/kit/rules"
 import { hasToken } from "../../../model/sources/kit/shared"
-import { ShowToast } from "../../../app-requests"
+import { toast } from "../../../app-requests"
 import { SaveBar } from "../../../kit/SaveBar"
 import { SettingsSections } from "../../../kit/SettingsSection"
 import { ReadRetentionPolicy, RetryRetention } from "../../settings/retention/RetentionTab"
@@ -57,9 +57,6 @@ export const SettingsTabDef = Html.component({
 
 type Impl = Parameters<typeof SettingsTabDef.make>[0]
 type Step = Parameters<Extract<Impl["update"], { readonly Submitted: unknown }>["Submitted"]>[0]
-
-const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
 
 const policyOf = ($: Pick<Step, "queries">) =>
 	AsyncResult.isSuccess($.queries.policy) ? $.queries.policy.value : null

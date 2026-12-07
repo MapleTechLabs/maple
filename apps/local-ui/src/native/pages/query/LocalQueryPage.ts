@@ -21,7 +21,7 @@ import { formatElapsed } from "../../../lib/query-console"
 import { PageShell } from "../../kit/PageShell"
 import { EmptyNotice } from "../../kit/Placeholders"
 import { Toolbar, ToolbarStat, ToolbarStats } from "../../kit/Toolbar"
-import { localRequestsLayer, Navigate } from "../../requests"
+import { localRequestsLayer } from "../../requests"
 import type { NativePageProps } from "../../context"
 import {
 	DownloadRows,
@@ -35,6 +35,7 @@ import {
 	sqlOf,
 } from "./def"
 import { QueryError, QueryResultTable, QuerySidebar } from "./view-parts"
+import { replaceHash as replace } from "../page-helpers"
 
 type Queries = Parameters<Parameters<typeof LocalQueryDef.view>[0]>[0]["queries"]
 type H = Html.H<LocalQueryMessage>
@@ -156,8 +157,6 @@ export const LocalQueryView = (h: H, model: LocalQueryModel, props: NativePagePr
 		),
 	)
 }
-
-const replace = (hash: string) => Navigate.make({ hash, isReplace: true })
 
 export const LocalQueryPageNoDeps = LocalQueryDef.make({
 	init: () => initialLocalQueryModel,

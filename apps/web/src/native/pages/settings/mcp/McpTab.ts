@@ -12,7 +12,7 @@ import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option, Schema, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
-import { ShowToast } from "../../../app-requests"
+import { toast } from "../../../app-requests"
 import { ListMcpConnections, ListMcpTools, McpConnectionsTag } from "../../../queries/mcp-settings"
 import { CreateApiKey } from "../keys/create-key"
 import { mcpTabView } from "./view"
@@ -93,9 +93,6 @@ export class RevokeMcpConnection extends Command.Service<RevokeMcpConnection>()(
 
 const toggled = (values: ReadonlyArray<string>, value: string): ReadonlyArray<string> =>
 	values.includes(value) ? Arr.filter(values, (entry) => entry !== value) : [...values, value]
-
-const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
 
 export const McpTabDef = Html.component({
 	name: "McpTab",

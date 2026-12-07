@@ -6,7 +6,7 @@ import {
 	type WorldOp,
 } from "@maple/domain/http"
 import { Array as Arr, Result, Schema } from "effect"
-import { Applied, type BatchOutcome, Conflicted } from "../../page/service-map/factory/edits"
+import { Applied, type BatchOutcome, Conflicted } from "../../native/model/service-map/factory/edits"
 
 // The lab's stand-in for `/internal/service-map/world`: the same revision rules over an array.
 

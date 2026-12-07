@@ -6,7 +6,7 @@ import type { AlertDestinationRow, AlertIncidentRow } from "@maple/web-data/coll
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Effect, type Scope, String as Str } from "effect"
+import { Array as Arr, Effect, String as Str } from "effect"
 import { NOW, ORG } from "../../../model/kit/alert-test-rows"
 import type { UptimeMonitor } from "../../../model/kit/uptime/derive"
 import { httpMonitor } from "../../../model/kit/uptime/test-monitors"
@@ -15,13 +15,9 @@ import { uptimeMonitorFixtureProps } from "./fixtures"
 import { ENGINEER } from "./states"
 import type { CheckSample, CheckStats } from "./stats"
 import { UptimeMonitorPageNoDeps } from "./UptimeMonitorPage"
-
-/** Runs a scene; its `expect` steps throw on a failed check, so a resolved run is a passed one. */
-export const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
+import { run, button, link } from "../../../testing/scene-helpers"
 
 export const text = (value: string) => Locator.text(value)
-export const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
-export const link = (name: string | RegExp) => HtmlLocator.role("link", { name })
 export const region = (name: string) => HtmlLocator.role("region", { name })
 export const inside = Locator.inside
 export const incidentAlert = Locator.attr("data-slot", "alert")
@@ -119,3 +115,5 @@ export const given = (options: Given = {}) =>
 		})
 		return s
 	})
+
+export { run, button, link }

@@ -14,8 +14,6 @@ import { METRIC_TYPE_COLORS } from "@maple/views/ui/metric-type.helpers"
 import { Array as Arr, Duration, Effect, Schema } from "effect"
 import { HttpClient } from "effect/http"
 import { AsyncResult } from "effect/reactivity"
-import { withParams } from "../../../page/contract"
-import { queryOf } from "../../../route"
 import { NativePageProps, rangeOf } from "../../context"
 import { ResolveLocalWindow, type ResolvedWindow } from "../../data/window"
 import { MetricsListData } from "./catalog"
@@ -28,6 +26,7 @@ import {
 	SparklineGroup,
 	SummaryRow,
 } from "./fetch"
+import { searchParamsOf, hashSearchOf, paramsHash } from "../page-helpers"
 
 export const FacetParam = Schema.Literals(["type", "service"])
 export type FacetParam = typeof FacetParam.Type
@@ -169,8 +168,6 @@ export const WaitMetricsSearch = Command.make(
 /** The colours the sparklines resolve: the type palette and the fallback. */
 export const THEME_TOKENS = [...METRIC_TYPE_COLORS.values(), "var(--chart-1)"]
 
-export const searchParamsOf = (props: NativePageProps) => queryOf(props.context.location)
-
 /** The view's filters: service (here, never in SQL), type and the search (in SQL). */
 export const metricsFiltersOf = (props: NativePageProps) => {
 	const query = searchParamsOf(props)
@@ -180,8 +177,6 @@ export const metricsFiltersOf = (props: NativePageProps) => {
 		search: query.get("q") || undefined,
 	}
 }
-
-export const hashSearchOf = (props: NativePageProps): string => searchParamsOf(props).get("q") ?? ""
 
 type WindowResult = AsyncResult.AsyncResult<ResolvedWindow>
 
@@ -257,11 +252,6 @@ export const LocalMetricsDef = Html.component({
 	},
 })
 
-export const paramsHash = (
-	props: NativePageProps,
-	updates: Readonly<Record<string, string | null>>,
-): string => withParams(props.context.location, updates)
-
 export const localMetricsDataLayers = [
 	ResolveLocalWindow.layer,
 	ReadMetricsList.layer,
@@ -271,3 +261,5 @@ export const localMetricsDataLayers = [
 	ReadThemeColors.layer,
 	RefreshMetrics.layer,
 ] as const
+
+export { searchParamsOf, hashSearchOf, paramsHash }

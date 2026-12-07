@@ -16,7 +16,7 @@ import type {
 import type * as Policy from "@maple/domain/policy"
 import { statusPageOrgKey } from "@maple/domain/status-page"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Effect, type Scope } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { ORG as ALERT_ORG } from "../../../model/kit/alert-test-rows"
 import { component, statusPage, statusPageConfig } from "../../../model/status-pages/shared/test-pages"
 import { ADMIN, customDomain, EDITOR_NOW } from "../editor-states"
@@ -27,6 +27,7 @@ import { EDITOR_MONITORS, editorFixtureProps } from "./fixtures"
 import { resolveView } from "./location"
 import { EditorMessage as Msg } from "./messages"
 import type { EditorModel } from "./model"
+import { run } from "../../../testing/scene-helpers"
 
 export const ORG = ALERT_ORG
 export const KEY = await Effect.runPromise(statusPageOrgKey(ORG))
@@ -34,8 +35,6 @@ export const NOW = EDITOR_NOW
 
 export const { role } = HtmlLocator
 export const text = Locator.text
-
-export const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
 const DEFAULT_COMPONENTS = [component(1), component(2), component(3)]
 
@@ -232,3 +231,5 @@ export const settled = (s: Cursor): Cursor => {
 	})
 	return s
 }
+
+export { run }

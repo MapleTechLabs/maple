@@ -3,12 +3,10 @@
 /** GitHub's card in a Story or HtmlScene on fixture reads, for its behaviour and grants tests. */
 import { HtmlScene } from "effect/ui/html/testing"
 import { Story } from "effect/ui/testing"
-import { Array as Arr, Effect, type Scope } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { githubProps, seededGithubCard } from "./github-fixtures"
 import { GITHUB_STATUSES, type GithubCase } from "./github-states"
-
-/** Runs a scene; its `expect` steps throw on a failed check, so a resolved run is a passed one. */
-export const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
+import { run } from "../../../testing/scene-helpers"
 
 export const CONNECTED: GithubCase = { status: "connected" }
 
@@ -36,3 +34,5 @@ export const given = (c: GithubCase) =>
 		if (status !== null) s.loaded("status", status)
 		return s
 	})
+
+export { run }

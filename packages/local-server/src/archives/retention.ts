@@ -41,7 +41,7 @@ import {
 	String as Str,
 } from "effect"
 import { describeError } from "../store-errors"
-import { ArchiveError } from "./errors"
+import { ArchiveError, refuse } from "./errors"
 import { decodeJsonSync, encodeJson } from "../json"
 
 const decodeJsonRecord = Schema.decodeUnknownSync(
@@ -84,9 +84,6 @@ type Db = Pick<Chdb, "query" | "exec">
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
 	typeof value === "object" && value !== null && !Arr.isArray(value)
-
-const refuse = (message: string): Effect.Effect<never, ArchiveError> =>
-	Effect.fail(new ArchiveError({ message }))
 
 const toArchiveError = (cause: unknown): ArchiveError =>
 	Schema.is(ArchiveError)(cause) ? cause : new ArchiveError({ message: describeError(cause) })

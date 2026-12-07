@@ -2,22 +2,18 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The ingest rule editor in a Story or an HtmlScene on fixture reads, for its story and grants tests. */
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
-import { Locator, Story } from "effect/ui/testing"
+import { Story } from "effect/ui/testing"
 import type { V2IngestRule, V2IngestRulePreview, V2IngestRuleStats } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
+import { Array as Arr, Effect, Option, Schema } from "effect"
 import type { IngestRuleNewSearch } from "../../../../route/search"
 import { ingestRuleFixtureProps } from "./fixtures"
 import { IngestRulePageNoDeps } from "./IngestRulePage"
 import { INGEST_RULE_ENTRY, type IngestRuleModel } from "./model"
 import type { LogSample, Samples } from "./preview"
+import { run, button, text } from "../../../testing/scene-helpers"
 
-/** Runs a scene; its `expect` steps throw on a failed check, so a resolved run is a passed one. */
-export const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
-
-export const text = (value: string, exact = false) => Locator.text(value, { exact })
-export const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
 export const textbox = (name: string | RegExp) => HtmlLocator.role("textbox", { name })
 export const combobox = (name: string | RegExp) => HtmlLocator.role("combobox", { name })
 
@@ -170,3 +166,5 @@ export const edit = (s: EditorStory, message: Parameters<EditorStory["send"]>[0]
 	if (moved("estimate")) s.keepPending("estimate")
 	return s
 }
+
+export { run, button, text }

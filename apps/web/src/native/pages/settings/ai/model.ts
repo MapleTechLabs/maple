@@ -7,6 +7,7 @@ import * as Policy from "@maple/domain/policy"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
+import { latestValueOf as valueOf } from "../../../queries/result"
 
 export const Provider = Schema.Literals(["managed", "openrouter"])
 export type Provider = typeof Provider.Type
@@ -116,8 +117,7 @@ export type AiQueries = Readonly<{
 
 export type AiCtx = Readonly<{ model: AiTabModel; props: AiTabProps; queries: AiQueries }>
 
-export const valueOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | null =>
-	Option.getOrNull(AsyncResult.value(result))
+export { valueOf }
 
 /** The read failed and holds no earlier answer. */
 export const failureOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): E | null =>

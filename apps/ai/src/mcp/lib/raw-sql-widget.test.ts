@@ -1,23 +1,19 @@
 import { describe, expect, it } from "vitest"
+import { rawSqlDisplayTypeFor } from "@maple/domain/http"
 import { makePromqlDataSource } from "@maple/widgets/dashboard"
-import {
-	buildRawSqlDataSource,
-	validateRawSql,
-	visualizationToDisplayType,
-	withScalarReduction,
-} from "./raw-sql-widget"
+import { buildRawSqlDataSource, validateRawSql, withScalarReduction } from "./raw-sql-widget"
 
-describe("visualizationToDisplayType", () => {
+describe("rawSqlDisplayTypeFor", () => {
 	it("derives line/area/bar for chart based on chartId hint", () => {
-		expect(visualizationToDisplayType("chart")).toBe("line")
-		expect(visualizationToDisplayType("chart", "area-chart")).toBe("area")
-		expect(visualizationToDisplayType("chart", "bar-chart")).toBe("bar")
-		expect(visualizationToDisplayType("chart", "line-chart")).toBe("line")
+		expect(rawSqlDisplayTypeFor("chart")).toBe("line")
+		expect(rawSqlDisplayTypeFor("chart", "area-chart")).toBe("area")
+		expect(rawSqlDisplayTypeFor("chart", "bar-chart")).toBe("bar")
+		expect(rawSqlDisplayTypeFor("chart", "line-chart")).toBe("line")
 	})
 
 	it("defaults unknown visualizations to line", () => {
-		expect(visualizationToDisplayType("list")).toBe("line")
-		expect(visualizationToDisplayType("unknown")).toBe("line")
+		expect(rawSqlDisplayTypeFor("list")).toBe("line")
+		expect(rawSqlDisplayTypeFor("unknown")).toBe("line")
 	})
 })
 

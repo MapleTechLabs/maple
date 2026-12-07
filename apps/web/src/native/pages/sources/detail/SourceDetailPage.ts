@@ -13,7 +13,7 @@ import { AppRoute, hrefOf } from "../../../../route"
 import { RESUME_COPY } from "../../../model/sources/kit/data"
 import { hasOwnRemoval } from "../../../model/sources/kit/integration"
 import { focusIdOf, sourceHref } from "../../../model/sources/kit/shared"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, Navigate, toast } from "../../../app-requests"
 import { reportBreadcrumbs } from "../../../chrome"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { integrationQueryLayers } from "../../../queries/integrations"
@@ -46,9 +46,6 @@ type Impl = Parameters<typeof SourceDetailDef.make>[0]
 type Step = Parameters<Extract<Impl["update"], { readonly ClickedResume: unknown }>["ClickedResume"]>[0]
 
 const SOURCES_HREF = hrefOf(AppRoute.Sources({ search: {} }))
-
-const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
 
 /** Sources, then the source's name (or "Not found"), as the Foldkit page's trail. */
 export const breadcrumbsOf = (props: SourceDetailProps, name: string | null) => [

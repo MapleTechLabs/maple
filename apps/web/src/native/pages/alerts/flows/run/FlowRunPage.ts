@@ -55,6 +55,7 @@ import {
 import { incidentHref } from "../../../../model/kit/alert-links"
 import { prettyJson } from "../../../../model/kit/json-block"
 import { RefreshAlertFlows, RetrieveAlertFlow, RetrieveAlertFlowRun } from "../../../../queries/alert-flows"
+import { successValueOf as valueOf } from "../../../../queries/result"
 
 /** `runId` is the URL's raw id; one that does not decode is no run's. */
 export const FlowRunProps = nativePageProps({ runId: Schema.String })
@@ -72,9 +73,6 @@ export const FlowRunMessage = UiSchema.TaggedEnum({
 })
 export type FlowRunMessage = typeof FlowRunMessage.Type
 const Msg = FlowRunMessage
-
-const valueOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | null =>
-	AsyncResult.isSuccess(result) ? result.value : null
 
 const failureOf = <A>(result: AsyncResult.AsyncResult<A, LoadFailure>): LoadFailure | null =>
 	AsyncResult.matchWithError(result, {

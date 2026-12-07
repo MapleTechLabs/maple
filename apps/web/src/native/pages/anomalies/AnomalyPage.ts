@@ -21,7 +21,7 @@ import { pollTicks } from "../../../data/poll"
 import { alertsHref } from "../../model/kit/alert-links"
 import { AppRoute, hrefOf } from "../../../route"
 import type { BreadcrumbEntry } from "../../breadcrumb"
-import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../app-requests"
+import { appRequestsLayer, CloseRailSheet, Navigate, toast } from "../../app-requests"
 import { reportBreadcrumbs, reportRails } from "../../chrome"
 import { nativePageProps } from "../../context"
 import { ANOMALY_CHART_TOKENS } from "../../kit/AnomalyEvidence"
@@ -164,9 +164,6 @@ const liveRefresh = (isOpen: boolean) =>
 				)
 			: Stream.empty,
 	)
-
-const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
 
 type AnomalyModel = Parameters<Parameters<typeof AnomalyDef.view>[0]>[1]
 

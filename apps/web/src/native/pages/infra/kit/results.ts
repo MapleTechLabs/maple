@@ -1,10 +1,9 @@
 /** Reading an infra page's query results: its value and its failure. */
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
+import { latestValueOf as valueOf } from "../../../queries/result"
 
-export const valueOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | null =>
-	Option.getOrNull(AsyncResult.value(result))
+export { valueOf }
 
 /** A read's failure while it has no answer to show (a defect reads as one); null otherwise. */
 export const failureOf = <A>(result: AsyncResult.AsyncResult<A, LoadFailure>): LoadFailure | null =>

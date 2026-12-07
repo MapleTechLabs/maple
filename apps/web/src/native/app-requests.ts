@@ -26,6 +26,10 @@ export class ShowToast extends Command.Service<ShowToast>()("app/ShowToast", {
 	)
 }
 
+/** A plain success or error toast with an optional description. */
+export const toast = (type: "success" | "error", title: string, description = "") =>
+	ShowToast.make({ type, title, description })
+
 /** An in-app navigation; the root owns the URL. A toast or two may come with it. */
 export class Navigate extends Command.Service<Navigate>()("app/Navigate", {
 	args: {

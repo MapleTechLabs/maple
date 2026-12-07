@@ -6,7 +6,7 @@ import { SsoMappedRole, SsoProvider } from "@maple/domain/http"
 import { UserId } from "@maple/primitives"
 import { Array as Arr, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { RefreshCustomer, ShowToast } from "../../../app-requests"
+import { RefreshCustomer, toast } from "../../../app-requests"
 import { ListSsoMembers, ReadEnterpriseSso } from "../../../queries/settings-sso"
 import { normalizeDomain } from "../domains/model"
 import {
@@ -55,9 +55,6 @@ export const SsoTabDef = Html.component({
 type Impl = Parameters<typeof SsoTabDef.make>[0]
 type Update = Extract<Impl["update"], { readonly ClickedRetry: unknown }>
 type Step = Parameters<Update["ClickedRetry"]>[0]
-
-const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
 
 const SUCCESS_TITLES = {
 	addDomain: "Domain added. Publish the TXT record, then verify it.",

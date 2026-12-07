@@ -14,7 +14,7 @@ import * as ChatConnectStream from "../../../model/alerts/shared/chat-connect-st
 import { alertsHref } from "../../../model/kit/alert-links"
 import { applyQueryChange } from "../../../model/kit/query-builder/change"
 import { pickedMetric } from "../../../model/kit/query-builder/metric-options"
-import { Navigate, ShowToast } from "../../../app-requests"
+import { Navigate, ShowToast, toast } from "../../../app-requests"
 import { reportBreadcrumbs } from "../../../chrome"
 import { RefreshChatConnectors } from "../../../kit/destination-dialog/data"
 import { sentenceCardHeadingId, sentenceCardSummaryId } from "../../../kit/SentenceCard"
@@ -60,9 +60,6 @@ import { SQL_TEXTAREA_ID } from "./view-sql"
 type Impl = Parameters<typeof RuleEditorDef.make>[0]
 type Handlers = Extract<Impl["update"], { readonly ReadClock: unknown }>
 type Step = Parameters<Handlers["ReadClock"]>[0]
-
-const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
 
 const timing = ($: Step) => timingOf($.queries)
 const edit = (

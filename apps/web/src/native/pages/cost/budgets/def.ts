@@ -5,12 +5,12 @@ import { AlertRuleId, type CostBudgetStatus } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { Html } from "effect/ui/html"
 import { Array as Arr, Option, Schema } from "effect"
-import { AsyncResult } from "effect/reactivity"
 import type { BreadcrumbEntry } from "../../../breadcrumb"
 import { nativePageProps } from "../../../context"
 import { ListCostBudgets, ReadCostSources } from "../../../queries/cost"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { BudgetsMessage as Msg } from "./messages"
+import { successValueOf as valueOf } from "../../../queries/result"
 
 // `/cost/budgets`: the org's cost budgets, each a hidden alert rule that measures a slice of spend
 // against an amount per period. Every member reads them; `slos:manage` changes them.
@@ -53,8 +53,7 @@ export type BudgetsModel = Parameters<Parameters<typeof BudgetsDef.view>[0]>[1]
 
 export const ENTRY_MODEL: BudgetsModel = { togglingIds: [], confirmDeleteId: null, deletingId: null }
 
-export const valueOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | null =>
-	AsyncResult.isSuccess(result) ? result.value : null
+export { valueOf }
 
 /** The viewer's grants: all of them without a session, none before it answers. */
 export const grantsOf = (props: BudgetsProps, grants: Queries["grants"]): ReadonlyArray<Policy.Permission> =>

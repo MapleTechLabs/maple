@@ -17,9 +17,11 @@ const ROOT = path.resolve(import.meta.dir, "../..")
 // module imports), so 1.5 makes it three.
 // Web ran at the default 0.6 until the Effect UI migration: on run 46994913009 its four
 // shards of ~210 files took up to 242s (about 1.14s/file), so 0.9 makes it six.
+// API was 2.3; on run 47724380551 shard 2 of 2 (45 files) took 241s against the 240s
+// budget with every test passing, so 3.1 makes it three.
 const SECONDS_PER_FILE = new Map([
 	["@maple/web", 0.9],
-	["@maple/api", 2.3],
+	["@maple/api", 3.1],
 	["@maple/backend", 3.5],
 	["@maple/ai", 1.5],
 	["@maple/query-engine", 0.45],

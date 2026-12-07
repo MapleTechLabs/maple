@@ -1,6 +1,6 @@
 // BOUNDARY: This module intentionally carries opaque values; callers decode them before domain use.
 import { Clock, Effect, Schema, Array as Arr } from "effect"
-import { coerceLogRow, coerceLogRows, formatWarehouseDateTime, type LogRow } from "@maple/query-engine"
+import { coerceLogRow, coerceLogRows, type LogRow } from "@maple/query-engine"
 import { LogsFacetDimension, QueryEngineExecuteRequest } from "@maple/domain/query-engine"
 import { AttributeFilter, TraceId } from "@maple/domain"
 import {
@@ -19,6 +19,7 @@ import {
 	extractFacets,
 	runWarehouseQuery,
 } from "./effect-utils"
+import { default24hTimeRange as defaultLogsTimeRange } from "./timeseries-utils"
 
 const ListLogsInputSchema = Schema.Struct({
 	limit: Schema.optional(
@@ -175,13 +176,6 @@ const getLogEffect = Effect.fn("QueryEngine.getLog")(function* ({ data }: { data
 
 export function getLogsCount({ data }: { data: ListLogsInput }) {
 	return getLogsCountEffect({ data })
-}
-
-const defaultLogsTimeRange = (nowMillis: number) => {
-	return {
-		startTime: formatWarehouseDateTime(nowMillis - 24 * 60 * 60 * 1000),
-		endTime: formatWarehouseDateTime(nowMillis),
-	}
 }
 
 const getLogsCountEffect = Effect.fn("QueryEngine.getLogsCount")(function* ({

@@ -5,9 +5,9 @@ import type { V2EscalationChain, V2OnCallSchedule } from "@maple/domain/http/v2"
 import type * as Policy from "@maple/domain/policy"
 import type { AlertDestinationRow, AlertRuleRow } from "@maple/web-data/collections/alerts"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
-import { Effect, type Scope } from "effect"
+import { Effect } from "effect"
 import { ORG, ruleRow } from "../../../model/kit/alert-test-rows"
 import { chainDestinations, populatedChains } from "../../../model/alerts/shared/escalation-test-fixtures"
 import { oncallMembers, populatedSchedules } from "../../../model/alerts/shared/oncall-test-fixtures"
@@ -18,11 +18,8 @@ import { ENTRY_MODEL, type EscalationChainModel } from "./def"
 import { EscalationChainPageNoDeps } from "./EscalationChainPage"
 import { chainFixtureProps } from "./fixtures"
 import { ENGINEER, EVERYDAY, routeIdOf } from "./states"
+import { run, button } from "../../../testing/scene-helpers"
 
-/** Runs a scene; its `expect` steps throw on a failed check, so a resolved run is a passed one. */
-export const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
-
-export const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
 export const text = (value: string) => Locator.text(value)
 
 export const RULES = [
@@ -84,3 +81,5 @@ export const given = (options: Given = {}) =>
 		if (existing !== undefined && !isChain(existing)) s.loadFailed("existing", existing)
 		return s
 	})
+
+export { run, button }

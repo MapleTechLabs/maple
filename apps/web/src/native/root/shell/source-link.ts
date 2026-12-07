@@ -25,12 +25,6 @@ export type SourceLink = Readonly<{ label: string; href: string; source: V2Sourc
 const byPublicId = (sources: ReadonlyArray<V2Source>, publicId: string): V2Source | null =>
 	Option.getOrNull(Arr.findFirst(sources, (source) => toPublicSourceId(source.id) === publicId))
 
-/** The list knows the source: a fresh connect or a new token is missing until a re-read. */
-export const isResolved = (ref: PageSourceRef, sources: ReadonlyArray<V2Source>): boolean =>
-	ref._tag === "Id"
-		? byPublicId(sources, ref.sourceId) !== null
-		: Arr.some(sources, (source) => source.platform === ref.platform)
-
 /**
  * The link for a page's source: one source opens its page, several open the Sources list. An id
  * links even before the list answers; a platform with no source yet links nowhere.

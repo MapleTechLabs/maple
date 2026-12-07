@@ -12,7 +12,7 @@ import { Array as Arr, Clock, Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { parsePeriod } from "../../../model/kit/retention"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
-import { ShowToast } from "../../../app-requests"
+import { toast } from "../../../app-requests"
 import { retentionTabView } from "./view"
 
 /** A source that keeps a period of its own, as the tab names and links it. */
@@ -193,9 +193,6 @@ export const RetentionTabDef = Html.component({
 
 type Impl = Parameters<typeof RetentionTabDef.make>[0]
 type Update = Extract<Impl["update"], { readonly ClickedSave: unknown }>
-
-const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
 
 const update: Update = {
 	ClickedRetry: ($) => $.run(RetryRetention.make({})),

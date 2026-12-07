@@ -6,7 +6,7 @@
  */
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr } from "effect"
-import { Navigate, ShowToast } from "../../../app-requests"
+import { Navigate, ShowToast, toast } from "../../../app-requests"
 import type {
 	ComputeEditorOrgKey,
 	FetchEditorPreview,
@@ -116,8 +116,7 @@ export const apply = ($: EditorStep, step: Out) =>
 /** A step of `$`'s own context, written back to it. */
 export const stepWith = ($: EditorStep, step: (c: Ctx) => Out) => apply($, step(ctxOf($)))
 
-export const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
+export { toast }
 
 export const errorToast = (title: string, failure: LoadFailure) => toast("error", title, failure.message)
 

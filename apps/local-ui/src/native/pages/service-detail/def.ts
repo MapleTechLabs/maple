@@ -16,7 +16,6 @@ import { Array as Arr, Duration, Effect, Option, Record as Rec, Schema } from "e
 import { HttpClient } from "effect/http"
 import { AsyncResult } from "effect/reactivity"
 import { type ChartWindow, chartWindow, type TimeBounds } from "../../../lib/time"
-import { withParams } from "../../../page/contract"
 import { hrefFor, parseRoute, queryOf } from "../../../route"
 import { NativePageProps, rangeOf } from "../../context"
 import { ResolveLocalWindow, type ResolvedWindow } from "../../data/window"
@@ -32,6 +31,7 @@ import {
 	SeriesPoint,
 	ServiceProfile,
 } from "./fetch"
+import { paramsHash } from "../page-helpers"
 
 export const Slot = Schema.Literals(["overview", "operations", "timeseries", "golden", "profile"])
 export type Slot = typeof Slot.Type
@@ -313,11 +313,6 @@ export const tracesHref = (serviceName: string, range: string, spanName?: string
 	return hrefFor("/traces", params)
 }
 
-export const paramsHash = (
-	props: NativePageProps,
-	updates: Readonly<Record<string, string | null>>,
-): string => withParams(props.context.location, updates)
-
 export const localServiceDetailDataLayers = [
 	ResolveLocalWindow.layer,
 	ReadServiceOverview.layer,
@@ -330,3 +325,5 @@ export const localServiceDetailDataLayers = [
 	RefreshServiceDetail.layer,
 	RetryServiceSection.layer,
 ] as const
+
+export { paramsHash }

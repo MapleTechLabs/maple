@@ -1,6 +1,6 @@
 import * as Orm from "@maple-dev/effect-orm/database"
 import type { MapleDb } from "@maple/db/client"
-import { AlertPersistenceError, type OrgId } from "@maple/domain/http"
+import { AlertPersistenceError, AlertValidationError, type OrgId } from "@maple/domain/http"
 import { makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 
 /** Shared `unknown -> AlertPersistenceError` mapper for every alerts service. */
@@ -8,6 +8,9 @@ export const makePersistenceError = makePersistenceErrorMapper(
 	AlertPersistenceError,
 	"Alert persistence failed",
 )
+
+/** Shared single-detail `AlertValidationError` constructor for alerts services. */
+export const validationError = (message: string) => new AlertValidationError({ message, details: [message] })
 
 /**
  * The per-org lock every alert rule write takes inside its transaction, so a name check or a

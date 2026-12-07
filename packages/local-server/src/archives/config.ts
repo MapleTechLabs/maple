@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import { ArchiveError } from "./errors"
+import { ArchiveError, refuse } from "./errors"
 
 // Archive export tuning.
 //
@@ -59,9 +59,6 @@ export interface ArchiveTuningOverrides {
 
 const isPositiveInt = (value: unknown): value is number =>
 	typeof value === "number" && Number.isInteger(value) && value > 0
-
-const refuse = (message: string): Effect.Effect<never, ArchiveError> =>
-	Effect.fail(new ArchiveError({ message }))
 
 const requirePositiveInt = (value: unknown, key: string): Effect.Effect<number, ArchiveError> =>
 	isPositiveInt(value) ? Effect.succeed(value) : refuse(`archive tuning ${key} must be a positive integer`)

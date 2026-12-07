@@ -3,12 +3,12 @@
 /** The rule editor in an HtmlScene on fixture reads, for its behaviour tests. */
 import * as Policy from "@maple/domain/policy"
 import { Component } from "effect/ui"
-import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { encodeJson } from "@maple/views/data/request-key"
 import { definedFields } from "@maple/views/parity/render"
-import { Array as Arr, Effect, type Scope } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { expect } from "vitest"
 import { destinationRow, ORG, ruleId, ruleRow } from "../../../model/kit/alert-test-rows"
 import { fixtureWindow, ruleEditorFixtureProps, ruleEditorSeed } from "./fixtures"
@@ -19,12 +19,9 @@ import { RuleEditorPageNoDeps } from "./RuleEditorPage"
 import type { EditorAnswers } from "./states"
 import { normalizeTimestampInput } from "@maple/ui/lib/timezone-format"
 import { toEpochMs } from "@maple/ui/lib/time-format"
-
-/** Runs a scene; its `expect` steps throw on a failed check, so a resolved run is a passed one. */
-export const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
+import { run, button } from "../../../testing/scene-helpers"
 
 export const text = (value: string) => Locator.text(value)
-export const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
 
 /** A new rule from the slow p95 template, with the org's lists synced. */
 export const TEMPLATED: EditorAnswers = {
@@ -189,3 +186,5 @@ export const focused = (s: S, id: string) => {
 	expect(s.pending[0]?.command.args).toEqual({ id })
 	s.resolve(FocusById, Component.noop)
 }
+
+export { run, button }

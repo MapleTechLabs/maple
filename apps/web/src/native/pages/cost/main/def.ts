@@ -40,6 +40,7 @@ import {
 import { AddOpening, CostMessage } from "./messages"
 import { LinkTarget } from "./link-dialog/target"
 import { PickedStep } from "./add-source/PickStep"
+import { latestValueOf as valueOf } from "../../../queries/result"
 
 // `/cost`: what the org's cloud and AI accounts billed each day, by provider and service, next to its
 // telemetry. Every member reads it; `integrations:manage` adds and removes sources and service
@@ -242,8 +243,7 @@ export type Queries = Parameters<Parameters<typeof CostDef.view>[0]>[0]["queries
  * A read's answer on show: its own, also while it is read again, or the last one after a refresh of
  * it failed. The window's reads are keyed first (`CostPage`'s `currentRead`).
  */
-export const valueOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | null =>
-	Option.getOrNull(AsyncResult.value(result))
+export { valueOf }
 
 /** A read's failure while it has no answer to show; null otherwise. */
 export const failureOf = <A>(result: AsyncResult.AsyncResult<A, LoadFailure>): LoadFailure | null =>

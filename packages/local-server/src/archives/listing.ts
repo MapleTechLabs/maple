@@ -21,7 +21,7 @@ import { durableWrite } from "../durable-files"
 import { decodeJsonSync, encodeJson } from "../json"
 import { Effect, Option, Order, Schema, Array as Arr, String as Str } from "effect"
 import { describeError } from "../store-errors"
-import { ArchiveError } from "./errors"
+import { ArchiveError, refuse } from "./errors"
 
 // Archive read-side: listing, active-path resolution, and catalog rebuild.
 //
@@ -65,9 +65,6 @@ export interface ArchiveListing {
 
 const shardBytes = (manifest: Pick<ArchiveGenerationManifest, "shards">): number =>
 	Arr.reduce(manifest.shards, 0, (sum, shard) => sum + shard.bytes)
-
-const refuse = (message: string): Effect.Effect<never, ArchiveError> =>
-	Effect.fail(new ArchiveError({ message }))
 
 /** Syscalls and path builders fail with their own message, as they did when thrown. */
 const io = <A>(run: () => A): Effect.Effect<A, ArchiveError> =>

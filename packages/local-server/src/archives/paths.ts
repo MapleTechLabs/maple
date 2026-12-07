@@ -4,7 +4,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path"
 import { randomUUID } from "node:crypto"
 import { Effect, Option, String as Str, Array as Arr } from "effect"
 import { describeError, errnoCode } from "../store-errors"
-import { ArchiveError } from "./errors"
+import { ArchiveError, refuse } from "./errors"
 
 // Archive path model and path-safety primitives.
 //
@@ -21,9 +21,6 @@ const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}
 
 /** A UTC date in `YYYY-MM-DD` form, naming a sealed archive range's start. */
 const RANGE_DATE = /^\d{4}-\d{2}-\d{2}$/
-
-const refuse = (message: string): Effect.Effect<never, ArchiveError> =>
-	Effect.fail(new ArchiveError({ message }))
 
 /** A filesystem failure, surfaced with the syscall's own message; `cause` is its errno code. */
 const fsFailure = (cause: unknown): ArchiveError => {

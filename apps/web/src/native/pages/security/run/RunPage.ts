@@ -14,7 +14,7 @@ import { pollTicks } from "../../../../data/poll"
 import { gateOf, isLive, shortId } from "../kit/format"
 import { AppRoute, hrefOf } from "../../../../route"
 import type { BreadcrumbEntry } from "../../../breadcrumb"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, Navigate, toast } from "../../../app-requests"
 import { reportBreadcrumbs, reportRails } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { DashboardPage } from "../../../kit/DashboardPage"
@@ -110,9 +110,6 @@ export const breadcrumbsOf = (
 	),
 	{ label: `Run ${shortId(runId)}` },
 ]
-
-const toast = (type: "success" | "error", title: string, description = "") =>
-	ShowToast.make({ type, title, description })
 
 /** Reads the page of events before `cursor`; one older read is in flight at a time. */
 const fetchOlder = ($: Step, model: RunModel, cursor: SecurityAuditEvent) =>

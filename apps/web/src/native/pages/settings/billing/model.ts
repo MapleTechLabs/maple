@@ -24,6 +24,7 @@ import { AsyncResult } from "effect/reactivity"
 import { SpendFeatureId } from "./spend-feature"
 import { buildSpendModel, type SpendModel } from "./spend"
 import type { OrgChoice, ProfileFailure } from "../../../queries/settings-billing"
+import { latestValueOf as valueOf } from "../../../queries/result"
 
 export { SpendFeatureId }
 
@@ -169,8 +170,7 @@ export type BillingCtx = Readonly<{
 }>
 
 /** The value a read last answered, kept through a refetch; `null` before (or without) one. */
-export const valueOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | null =>
-	Option.getOrNull(AsyncResult.value(result))
+export { valueOf }
 
 /** Not answered yet: the first read is in flight. */
 export const isPending = <A, E>(result: AsyncResult.AsyncResult<A, E>): boolean =>
