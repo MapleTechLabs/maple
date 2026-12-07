@@ -15,9 +15,9 @@ import {
 } from "effect"
 import { trackOutboundSlot } from "@maple/cache"
 import { MAX_RAW_SQL_RESULT_BYTES, MAX_RAW_SQL_RESULT_ROWS } from "@maple/domain/raw-sql"
-import { RawSqlValidationError } from "@maple/domain/http/query-engine"
 import { WarehouseQueryRequest, WarehouseQueryResponse } from "@maple/domain/http/warehouse"
 import {
+	RawSqlValidationError,
 	WarehouseQueryError,
 	WarehouseResultDecodeError,
 	WarehouseScopeError,
