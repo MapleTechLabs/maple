@@ -38,6 +38,7 @@ import {
 	type Search,
 	SERVERS_CRUMB,
 	serverCrumb,
+	tracesHref,
 	windowArgs,
 	windowWordsOf,
 } from "./shared"
@@ -60,6 +61,7 @@ export const McpToolMessage = UiSchema.TaggedEnum({
 	ClickedCalls: { value: Schema.String, index: Schema.Number },
 	ArrowedCalls: { index: Schema.Number },
 	CompletedFocusToggle: {},
+	ClickedOpenErrorGroup: { errorType: Schema.String },
 	ClickedOpenTrace: { traceId: Schema.String },
 	GotChartMessage: { chartId: Schema.String, message: Chart.Message },
 })
@@ -188,6 +190,18 @@ export const McpToolPageNoDeps = McpToolDef.make({
 				focusToggleGroupItem("Calls", index, McpToolMessage.CompletedFocusToggle()),
 			),
 		CompletedFocusToggle: ($) => $.model,
+		ClickedOpenErrorGroup: ($, { errorType }) =>
+			$.run(
+				Navigate.make({
+					url: tracesHref({
+						service: $.props.service,
+						tool: $.props.tool,
+						errorType,
+						search: $.props.search,
+					}),
+					isReplace: false,
+				}),
+			),
 		ClickedOpenTrace: ($, { traceId }) =>
 			$.run(Navigate.make({ url: hrefOf(AppRoute.Trace({ traceId, search: {} })), isReplace: false })),
 		GotChartMessage: ($, { chartId, message }) =>
@@ -269,8 +283,10 @@ export const McpToolPageNoDeps = McpToolDef.make({
 									onClick: (value, index) => McpToolMessage.ClickedCalls({ value, index }),
 									onArrow: (index) => McpToolMessage.ArrowedCalls({ index }),
 								}),
-								onOpenGroup: () => McpToolMessage.Ignored(),
+								onOpenGroup: (errorType) =>
+									McpToolMessage.ClickedOpenErrorGroup({ errorType }),
 								onOpenTrace: (traceId) => McpToolMessage.ClickedOpenTrace({ traceId }),
+								tracesHref: (target) => tracesHref({ service, tool, search, ...target }),
 								nowMs,
 							}),
 						),

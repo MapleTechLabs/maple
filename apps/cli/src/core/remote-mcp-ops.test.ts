@@ -364,4 +364,79 @@ describe("users and product events", () => {
 			arguments: { start_time: RANGE.startTime, end_time: RANGE.endTime, kind: "custom", limit: 50 },
 		})
 	})
+
+	it("list_mcp_servers and get_mcp_server_overview forward their parameters", async () => {
+		reply = {
+			status: 200,
+			body: toolResult({ timeRange: TIME_RANGE, total: 0, servers: [] }),
+		}
+		await run((mcp) => RemoteMcp.listMcpServers(mcp, { range: RANGE }))
+		expect(argsOf()).toEqual({
+			name: "list_mcp_servers",
+			arguments: { start_time: RANGE.startTime, end_time: RANGE.endTime },
+		})
+
+		requests = []
+		reply = {
+			status: 200,
+			body: toolResult({
+				timeRange: TIME_RANGE,
+				service: "maple-ai",
+				selection: { tool: "run_sql", client: "Claude Code", failingOnly: true },
+			}),
+		}
+		await run((mcp) =>
+			RemoteMcp.getMcpServerOverview(mcp, {
+				range: RANGE,
+				service: "maple-ai",
+				tool: "run_sql",
+				client: "Claude Code",
+				failingOnly: true,
+			}),
+		)
+		expect(argsOf()).toEqual({
+			name: "get_mcp_server_overview",
+			arguments: {
+				start_time: RANGE.startTime,
+				end_time: RANGE.endTime,
+				service: "maple-ai",
+				tool: "run_sql",
+				client: "Claude Code",
+				failing_only: true,
+			},
+		})
+	})
+
+	it("searchTraces forwards attribute_key and attribute_value", async () => {
+		reply = {
+			status: 200,
+			body: toolResult({
+				timeRange: TIME_RANGE,
+				traces: [],
+				filters: { spanName: "tools/call", rootOnly: false },
+				spanLevel: true,
+			}),
+		}
+		await run((mcp) =>
+			RemoteMcp.searchTraces(mcp, {
+				range: RANGE,
+				service: "maple-ai",
+				spanName: "tools/call",
+				attributeKey: "error.type",
+				attributeValue: "rate_limited",
+			}),
+		)
+		expect(argsOf()).toEqual({
+			name: "search_traces",
+			arguments: {
+				start_time: RANGE.startTime,
+				end_time: RANGE.endTime,
+				service: "maple-ai",
+				span_name: "tools/call",
+				span_name_match: "contains",
+				attribute_key: "error.type",
+				attribute_value: "rate_limited",
+			},
+		})
+	})
 })

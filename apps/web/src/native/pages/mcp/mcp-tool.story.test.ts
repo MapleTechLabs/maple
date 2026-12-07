@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
 import { Story } from "effect/ui/testing"
-import { Array as Arr, Effect, Option, type Scope } from "effect"
+import { Array as Arr, Effect, Option, String as Str, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import type { McpServersSearch } from "../../../route/search"
 import { Navigate } from "../../app-requests"
@@ -47,6 +47,23 @@ describe("the tool page", () => {
 					const s = yield* toolPage({})
 					s.send(McpToolMessage.ClickedOpenTrace({ traceId: "abc123" }))
 					assert.strictEqual(navigated(s), "/traces/abc123")
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("an error group row opens /traces pre-filtered to this tool and error.type", () =>
+		expect(
+			story(
+				Effect.gen(function* () {
+					const s = yield* toolPage({ timePreset: "1w" })
+					s.send(McpToolMessage.ClickedOpenErrorGroup({ errorType: "rate_limited" }))
+					const url = navigated(s) ?? ""
+					assert.isTrue(Str.startsWith("/traces?")(url))
+					assert.include(url, 'services=["maple-ai"]')
+					assert.include(url, "rootOnly=false")
+					assert.include(url, "timePreset=1w")
+					assert.include(url, '"key":"gen_ai.tool.name","value":"run_sql"')
+					assert.include(url, '"key":"error.type","value":"rate_limited"')
 				}),
 			),
 		).resolves.toBeUndefined())

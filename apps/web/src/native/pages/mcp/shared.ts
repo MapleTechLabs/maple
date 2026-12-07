@@ -6,9 +6,10 @@ import { Array as Arr, Option, String as Str } from "effect"
 import type { TimeWindow } from "../../../data/time-range"
 import type { PresetValue } from "../../model/kit/time-controls"
 import { AppRoute, hrefOf } from "../../../route"
-import type { McpServersSearch } from "../../../route/search"
+import type { McpServersSearch, TracesSearch } from "../../../route/search"
 
 export type Search = typeof McpServersSearch.Type
+type TraceAttributeFilter = NonNullable<(typeof TracesSearch.Type)["attributeFilters"]>[number]
 
 export const DEFAULT_MCP_PRESET: PresetValue = "24h"
 
@@ -51,6 +52,42 @@ export const sessionHref = (service: string, sessionId: string, search: Search):
 /** The page of the end user a session belongs to, over the same window. */
 export const userHref = (userId: string, search: Search): string =>
 	hrefOf(AppRoute.UserDetail({ userId, search: windowSearch(search) }))
+
+export type McpTracesTarget = Readonly<{
+	service: string
+	search: Search
+	/** Defaults to `tools/call`. */
+	method?: string | undefined
+	tool?: string | undefined
+	errorType?: string | undefined
+	/** When `true` and no `errorType` is given, matches any span carrying `error.type`. */
+	failingOnly?: boolean | undefined
+}>
+
+/** `/traces` pre-filtered to matching MCP server spans over the same time window. */
+export const tracesHref = (target: McpTracesTarget): string => {
+	const attributeFilters: Array<TraceAttributeFilter> = [
+		{ key: "mcp.method.name", value: target.method ?? "tools/call" },
+		...(target.tool !== undefined && target.tool !== ""
+			? [{ key: "gen_ai.tool.name", value: target.tool }]
+			: []),
+		...(target.errorType !== undefined && target.errorType !== ""
+			? [{ key: "error.type", value: target.errorType }]
+			: target.failingOnly === true
+				? [{ key: "error.type", value: "", matchMode: "exists" as const }]
+				: []),
+	]
+	return hrefOf(
+		AppRoute.Traces({
+			search: {
+				...windowSearch(target.search),
+				services: [target.service],
+				rootOnly: false,
+				attributeFilters,
+			},
+		}),
+	)
+}
 
 /** What travels between a server's tabs: the window, the client selection and failing-only, not the search box. */
 export const tabSearch = (search: Search): Search => ({

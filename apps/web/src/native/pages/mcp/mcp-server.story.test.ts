@@ -115,6 +115,24 @@ describe("the server page keeps its filters in the URL", () => {
 				}),
 			),
 		).resolves.toBeUndefined())
+
+	it("opens pre-filtered traces when clicking an error or method row", () =>
+		expect(
+			story(
+				Effect.gen(function* () {
+					const s = yield* serverPage({ timePreset: "24h" })
+					s.send(
+						McpServerMessage.ClickedOpenTraces({
+							href: "/traces?services=maple-ai&rootOnly=false&timePreset=24h",
+						}),
+					)
+					assert.strictEqual(
+						navigated(s),
+						"/traces?services=maple-ai&rootOnly=false&timePreset=24h",
+					)
+				}),
+			),
+		).resolves.toBeUndefined())
 })
 
 describe("the tool search", () => {

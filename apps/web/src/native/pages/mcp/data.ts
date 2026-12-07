@@ -1,4 +1,10 @@
-import type { McpOverviewResponse, McpSeriesPoint, McpToolResponse } from "@maple/domain/http"
+import type {
+	McpErrorSeriesPoint,
+	McpOverviewResponse,
+	McpSeriesPoint,
+	McpServerErrorItem,
+	McpToolResponse,
+} from "@maple/domain/http"
 import { Array as Arr } from "effect"
 import type {
 	McpCallItem,
@@ -21,6 +27,8 @@ export type McpMethodRow = typeof McpMethodItem.Type
 export type McpFailureKind = Readonly<{
 	label: string
 	codes: ReadonlyArray<string>
+	/** Exact `error.type` to filter traces by when the row represents a single error code. */
+	errorType?: string | undefined
 	detail: string
 	count: number
 }>
@@ -40,6 +48,7 @@ export type McpServerOverview = Readonly<{
 	nowMs: number
 	series: ReadonlyArray<ToolSeriesPoint>
 	clientSeries: ReadonlyArray<ToolSeriesPoint>
+	errorSeries: ReadonlyArray<McpErrorSeriesPoint>
 	totals: Readonly<{
 		calls: number
 		errors: number
@@ -53,6 +62,7 @@ export type McpServerOverview = Readonly<{
 	clientInfo: ReadonlyArray<Readonly<{ name: string; count: number; connects: number }>>
 	clientInfoUnit: "connect" | "request"
 	failures: ReadonlyArray<McpFailureKind>
+	errorGroups: ReadonlyArray<McpServerErrorItem>
 	methods: ReadonlyArray<McpMethodRow>
 	coverage: ReadonlyArray<McpCoverageRow>
 }>
@@ -88,28 +98,42 @@ const plural = (count: number, one: string, many = `${one}s`) =>
 
 const point = (row: McpSeriesPoint): ToolSeriesPoint => ({ ...row, sessions: 0 })
 
-/** The failure panel: tool errors, server-side JSON-RPC errors, and the caller mistakes the spec exempts. */
+const JSON_RPC_CODE = /^-32\d{3}$/
+
+/**
+ * The failure panel: generic `tool_error` failures, named `error.type` reasons (such as
+ * `rate_limited`, `forbidden`, `timeout`), and actual JSON-RPC server error codes (`-32xxx`).
+ */
 export const failureKinds = (failures: Overview["failures"]): ReadonlyArray<McpFailureKind> => {
 	const toolErrors = Arr.filter(failures, (row) => row.errorType === "tool_error")
-	const rpc = Arr.filter(failures, (row) => row.errorType !== "tool_error")
+	const rpc = Arr.filter(failures, (row) => JSON_RPC_CODE.test(row.errorType))
+	const named = Arr.filter(
+		failures,
+		(row) => row.errorType !== "tool_error" && !JSON_RPC_CODE.test(row.errorType),
+	)
+	const toolCount = Arr.reduce(toolErrors, 0, (sum, row) => sum + row.count)
+	const rpcCount = Arr.reduce(rpc, 0, (sum, row) => sum + row.count)
 	return [
+		...Arr.map(named, (row): McpFailureKind => ({
+			label: row.errorType,
+			codes: [`error.type = ${row.errorType}`],
+			errorType: row.errorType,
+			detail: "Classified failure reason.",
+			count: row.count,
+		})),
 		{
 			label: "Tool errors",
 			codes: ["error.type = tool_error"],
+			errorType: "tool_error",
 			detail: "The tool answered with isError: true.",
-			count: Arr.reduce(toolErrors, 0, (sum, row) => sum + row.count),
+			count: toolCount,
 		},
 		{
 			label: "JSON-RPC errors",
 			codes: rpc.length === 0 ? ["-32603"] : Arr.map(rpc, (row) => row.errorType),
+			...(rpc.length === 1 && rpc[0] !== undefined ? { errorType: rpc[0].errorType } : undefined),
 			detail: "The server failed to answer the request.",
-			count: Arr.reduce(rpc, 0, (sum, row) => sum + row.count),
-		},
-		{
-			label: "Caller mistakes",
-			codes: ["-32602", "-32601"],
-			detail: "Bad params or an unknown method: not counted as failures.",
-			count: 0,
+			count: rpcCount,
 		},
 	]
 }
@@ -137,7 +161,7 @@ export const coverageRows = (coverage: Overview["coverage"]): ReadonlyArray<McpC
 		{
 			isPresent: calls > 0 && coverage.withUserAgent === calls,
 			label: "Client per call",
-			attributes: ["user_agent.original"],
+			attributes: ["user_agent.original", "vercel.rpc.client.name"],
 			detail: every(coverage.withUserAgent, "tool call"),
 		},
 		{
@@ -201,12 +225,14 @@ export const overviewOf = (response: Overview, nowMs: number): McpServerOverview
 	nowMs,
 	series: Arr.map(response.series, point),
 	clientSeries: Arr.map(response.clientSeries, point),
+	errorSeries: response.errorSeries,
 	totals: response.totals,
 	tools: response.tools,
 	clients: response.clients,
 	clientInfo: response.clientInfo,
 	clientInfoUnit: clientInfoUnit(response.clientInfo),
 	failures: failureKinds(response.failures),
+	errorGroups: response.errorGroups,
 	methods: response.methods,
 	coverage: coverageRows(response.coverage),
 })

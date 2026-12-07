@@ -1,4 +1,5 @@
 /** The MCP views' data, framework free: chart rows, client colours and marks, the scope text. */
+import type { McpErrorSeriesPoint } from "@maple/domain/http"
 import { KNOWN_MCP_CLIENTS } from "@maple/domain/mcp-clients"
 import { formatWarehouseDateTime } from "@maple/query-engine"
 import type { IconName } from "@maple/views/ui/icon.helpers"
@@ -140,6 +141,54 @@ export const clientPlot = (
 	}
 }
 
+const ERROR_REASON_TOKENS = ["--color-severity-error", "--chart-1", "--chart-3", "--chart-4"] as const
+
+/** Failed calls over time grouped by `error.type`: top 4 reasons plus "Other". */
+export const errorReasonPlot = (
+	points: ReadonlyArray<McpErrorSeriesPoint>,
+	buckets: ReadonlyArray<number>,
+): Readonly<{ rows: PlotRows; series: PlotSeries }> => {
+	if (points.length === 0 || buckets.length === 0) return { rows: [], series: [] }
+	const totals = Arr.reduce(points, new Map<string, number>(), (sum, point) =>
+		sum.set(point.errorType, (sum.get(point.errorType) ?? 0) + point.count),
+	)
+	const ranked = Arr.map(
+		Arr.sort(
+			Arr.filter([...totals], ([, count]) => count > 0),
+			Order.flip(Order.mapInput(Order.Number, (entry: readonly [string, number]) => entry[1])),
+		),
+		([name]) => name,
+	)
+	if (ranked.length === 0) return { rows: [], series: [] }
+	const named = ranked.slice(0, ERROR_REASON_TOKENS.length)
+	const rest = new Set(ranked.slice(ERROR_REASON_TOKENS.length))
+	const sortedBuckets = Arr.sort([...new Set(buckets)], Order.Number)
+	const countAt = (bucket: number, keep: (errorType: string) => boolean) =>
+		Arr.reduce(
+			Arr.filter(points, (point) => point.bucket === bucket && keep(point.errorType)),
+			0,
+			(sum, point) => sum + point.count,
+		)
+	const columns = [
+		...Arr.map(named, (name) => ({ key: name, keep: (key: string) => key === name })),
+		...(rest.size === 0 ? [] : [{ key: OTHER_KEY, keep: (key: string) => rest.has(key) }]),
+	]
+	return {
+		rows: Arr.map(sortedBuckets, (bucket) => ({
+			bucket: formatWarehouseDateTime(bucket),
+			...Record.fromEntries(Arr.map(columns, (entry) => [entry.key, countAt(bucket, entry.keep)])),
+		})),
+		series: [
+			...Arr.map(named, (name, index) => ({
+				key: name,
+				label: name,
+				token: ERROR_REASON_TOKENS[index] ?? "--chart-4",
+			})),
+			...(rest.size === 0 ? [] : [{ key: OTHER_KEY, label: "Other", token: "--muted-foreground" }]),
+		],
+	}
+}
+
 /** A tool's swatch colour, by its rank, so the same tool reads the same on every MCP view. */
 const TOOL_COLORS = ["var(--chart-2)", "var(--chart-1)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)"]
 export const toolColor = (index: number): string =>
@@ -152,6 +201,8 @@ const CLIENT_MARKS: ReadonlyArray<readonly [string, ClientMark]> = [
 	["claude", { icon: "ClaudeIcon", className: "text-brand-claude" }],
 	["codex", { icon: "OpenAiIcon", className: "text-foreground" }],
 	["cursor", { icon: "CursorIcon", className: "text-foreground" }],
+	["opencode", { icon: "SquareTerminalIcon", className: "text-foreground" }],
+	["ai sdk", { icon: "SquareSparkleIcon", className: "text-foreground" }],
 	["vs code", { icon: "VsCodeIcon", className: "text-brand-vscode" }],
 	["bun", { icon: "BunIcon", className: "text-foreground" }],
 	// The Node mark carries its own green.

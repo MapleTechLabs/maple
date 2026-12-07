@@ -1,6 +1,6 @@
 import { String as Str } from "effect"
 import { describe, expect, it } from "vitest"
-import { bucketLabel, hrefOfView, sessionHref, tabSearch, userHref, widerPreset } from "./shared"
+import { bucketLabel, hrefOfView, sessionHref, tabSearch, tracesHref, userHref, widerPreset } from "./shared"
 
 const window = (days: number) => ({
 	startTime: "2026-08-01 00:00:00",
@@ -58,6 +58,29 @@ describe("the hub's links", () => {
 		expect(hrefOfView({ _tag: "Sessions", service: "docs-mcp" }, tabSearch(search))).toBe(
 			"/mcp-servers/docs-mcp/sessions?timePreset=1w&client=Cursor",
 		)
+	})
+
+	it("links into /traces pre-filtered to MCP server spans", () => {
+		const href = decodeURIComponent(
+			tracesHref({
+				service: "maple-ai",
+				tool: "run_sql",
+				errorType: "rate_limited",
+				search: { timePreset: "24h" },
+			}),
+		)
+		expect(href).toContain("/traces?")
+		expect(href).toContain('services=["maple-ai"]')
+		expect(href).toContain("rootOnly=false")
+		expect(href).toContain("timePreset=24h")
+		expect(href).toContain('"key":"mcp.method.name","value":"tools/call"')
+		expect(href).toContain('"key":"gen_ai.tool.name","value":"run_sql"')
+		expect(href).toContain('"key":"error.type","value":"rate_limited"')
+	})
+
+	it("uses an exists attribute filter when linking to all failed MCP calls", () => {
+		const href = decodeURIComponent(tracesHref({ service: "maple-ai", failingOnly: true, search: {} }))
+		expect(href).toContain('"key":"error.type","value":"","matchMode":"exists"')
 	})
 })
 

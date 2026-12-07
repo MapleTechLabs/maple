@@ -10,10 +10,12 @@ import { EmptyMessage } from "@maple/views/kit/Empty"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Icon } from "@maple/views/kit/Icon"
 import { Meter } from "@maple/views/kit/Meter"
+import { Pressable } from "@maple/views/kit/Pressable"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Swatch } from "@maple/views/kit/Swatch"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
+import { TONE_FILL } from "@maple/ui/lib/tone"
 import { columnClass } from "@maple/views/ui/column.helpers"
 import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { errorRate, formatDurationNs } from "@maple/web-data/lib/tool-analytics"
@@ -45,6 +47,7 @@ import {
 	NumberCell,
 	RESULT_LANE,
 	SectionTitle,
+	ViewTracesLink,
 	VolumeSpark,
 } from "./McpKit"
 import type {
@@ -55,7 +58,15 @@ import type {
 	McpServerOverview,
 	McpToolRow,
 } from "./data"
-import { clientPlot, type McpWindow, SEMCONV_MCP_URL, seriesRows, toolColor } from "./view-data"
+import type { McpTracesTarget } from "./shared"
+import {
+	clientPlot,
+	errorReasonPlot,
+	type McpWindow,
+	SEMCONV_MCP_URL,
+	seriesRows,
+	toolColor,
+} from "./view-data"
 
 // A server's tools page (Effect UI), ported from the Foldkit `page/mcp/view-server` (now deleted): toolbar, scope, a metric strip that
 // picks the chart, the tools table, then who calls, why calls fail, the protocol and what is sent.
@@ -77,6 +88,8 @@ export type ServerBodyOptions<M> = Readonly<{
 	toolCount: number
 	/** A filter narrows the page: durations stay server-wide, an empty table blames the filters. */
 	isFiltered: boolean
+	isFailingOnly: boolean
+	selectedClient?: string | undefined
 	metric: McpMetric
 	percentile: ToolPercentile
 	onSelectMetric: (metric: McpMetric) => M
@@ -84,6 +97,9 @@ export type ServerBodyOptions<M> = Readonly<{
 	clientIdentity: McpClientIdentity
 	clientToggle: View.Content<M>
 	onOpenTool: (tool: string) => M
+	onSelectClient: (client: string) => M
+	onOpenTraces: (href: string) => M
+	tracesHref: (target?: Omit<McpTracesTarget, "service" | "search">) => string
 	nowMs: number
 }>
 
@@ -196,35 +212,68 @@ const MetricStrip = <M>(h: Html.H<M>, data: McpServerOverview, options: ServerBo
 	)
 }
 
+const CHART_CELL = "@min-[900px]/page:[&:nth-child(odd)]:border-r"
+
 const MainChart = <M>(h: Html.H<M>, data: McpServerOverview, options: ServerBodyOptions<M>) => {
 	const { env } = options
+	const buckets = Arr.map(data.series, (point) => point.bucket)
+	const reasons = errorReasonPlot(data.errorSeries, buckets)
 	switch (options.metric) {
 		case "calls":
-			return McpPlot(h, env, {
-				chartId: "mcp-server-calls",
-				title: "Tool calls",
-				rows: seriesRows(data.series),
-				series: [
-					{ key: "calls", label: "Calls", token: "--primary" },
-					{ key: "failed", label: "Failed", token: "--color-severity-error" },
-				],
-				format: "number",
-				height: 220,
-			})
+			return h.div.class("grid @min-[900px]/page:grid-cols-2").children(
+				McpPlot(h, env, {
+					chartId: "mcp-server-calls",
+					title: "Tool calls",
+					tracesHref: options.tracesHref({ failingOnly: options.isFailingOnly }),
+					rows: seriesRows(data.series),
+					series: [
+						{ key: "calls", label: "Calls", token: "--primary" },
+						{ key: "failed", label: "Failed", token: "--color-severity-error" },
+					],
+					format: "number",
+					height: 200,
+					className: CHART_CELL,
+				}),
+				McpPlot(h, env, {
+					chartId: "mcp-server-error-reasons",
+					title: "Failed calls by reason",
+					tracesHref: options.tracesHref({ failingOnly: true }),
+					emptyMessage: "No failed calls in this window",
+					...reasons,
+					format: "number",
+					height: 200,
+					className: CHART_CELL,
+				}),
+			)
 		case "error_rate":
-			return McpPlot(h, env, {
-				chartId: "mcp-server-error-rate",
-				title: "Failed calls",
-				action: HeadingNote(h, `${options.window.bucketLabel} buckets`),
-				rows: seriesRows(data.series),
-				series: [{ key: "errorRate", label: "Failed", token: "--color-severity-error" }],
-				format: "errorRate",
-				height: 220,
-			})
+			return h.div.class("grid @min-[900px]/page:grid-cols-2").children(
+				McpPlot(h, env, {
+					chartId: "mcp-server-error-reasons",
+					title: "Failed calls by reason",
+					tracesHref: options.tracesHref({ failingOnly: true }),
+					emptyMessage: "No failed calls in this window",
+					...reasons,
+					format: "number",
+					height: 200,
+					className: CHART_CELL,
+				}),
+				McpPlot(h, env, {
+					chartId: "mcp-server-error-rate",
+					title: "Failure rate",
+					action: HeadingNote(h, `${options.window.bucketLabel} buckets`),
+					tracesHref: options.tracesHref({ failingOnly: true }),
+					rows: seriesRows(data.series),
+					series: [{ key: "errorRate", label: "Failed", token: "--color-severity-error" }],
+					format: "errorRate",
+					height: 200,
+					className: CHART_CELL,
+				}),
+			)
 		case "duration":
 			return McpPlot(h, env, {
 				chartId: "mcp-server-duration",
 				title: "Duration",
+				tracesHref: options.tracesHref({ failingOnly: options.isFailingOnly }),
 				rows: seriesRows(data.series),
 				series: durationSeries(options.percentile),
 				format: "durationNs",
@@ -234,6 +283,7 @@ const MainChart = <M>(h: Html.H<M>, data: McpServerOverview, options: ServerBody
 			return McpPlot(h, env, {
 				chartId: "mcp-server-clients",
 				title: "Tool calls by client",
+				tracesHref: options.tracesHref({ failingOnly: options.isFailingOnly }),
 				...clientPlot(data.clientSeries),
 				format: "number",
 				height: 220,
@@ -355,6 +405,92 @@ const ToolsSection = <M>(h: Html.H<M>, data: McpServerOverview, options: ServerB
 		)
 }
 
+const ErrorsSection = <M>(h: Html.H<M>, data: McpServerOverview, options: ServerBodyOptions<M>) => {
+	if (data.errorGroups.length === 0) return null
+	const total = Math.max(data.totals.errors, 1)
+	return h.section
+		.attrs({
+			"aria-label": "Errors",
+			class: "@container/panel min-w-0 border-t border-border px-6 pt-5 pb-6",
+		})
+		.children(
+			SectionTitle(
+				h,
+				"Errors",
+				`${formatNumber(data.totals.errors)} ${pluralize(data.totals.errors, "failed call")}`,
+				ViewTracesLink(h, options.tracesHref({ failingOnly: true })),
+			),
+			ToolTable(h).children(
+				ToolTableHead(h).children(
+					Th(h, { label: "Error", width: columnClass({ min: "0" }) }),
+					Th(h, { label: "Share", width: columnClass({ width: "36", shrink: false, inset: "6" }) }),
+					Th(h, { label: "Count", width: "w-20 shrink-0", align: "right" }),
+					Th(h, {
+						label: "Clients",
+						width: "w-20 shrink-0",
+						align: "right",
+						hidden: "hidden @min-[640px]/panel:flex",
+					}),
+					Th(h, {
+						label: "Last seen",
+						width: "w-24 shrink-0",
+						align: "right",
+						hidden: "hidden @min-[800px]/panel:flex",
+					}),
+					h.span.attrs({ "aria-hidden": "true", class: "w-3.5 shrink-0" }),
+				),
+				ToolTableBody(h).children(
+					Arr.map(data.errorGroups, (group) => {
+						const share = group.count / total
+						const href = options.tracesHref({
+							tool: group.tool ?? undefined,
+							errorType: group.errorType,
+						})
+						return ToolTableRow(h, { onClick: options.onOpenTraces(href) }).children(
+							HStack(h, {
+								gap: "2",
+								align: "center",
+								shrink: true,
+								grow: true,
+								as: "span",
+								className: "w-0 font-mono text-xs",
+							}).children(
+								ErrorTypeChip(h, group.errorType),
+								Typography(h, {
+									tone: group.tool === null ? "subtle" : "foreground",
+									truncate: true,
+								}).children(group.tool ?? "(unnamed tool)"),
+							),
+							ShareCell(h, {
+								ratio: share,
+								max: 1,
+								label: formatErrorRate(share),
+								tone: { bar: TONE_FILL.crit, text: "text-muted-foreground" },
+							}),
+							NumberCell(h, formatNumber(group.count), "w-20 text-foreground"),
+							NumberCell(
+								h,
+								String(group.clients),
+								"hidden w-20 text-muted-foreground @min-[640px]/panel:block",
+							),
+							LastSeenCell(h, group.lastSeenMs, options.nowMs, options.env.timeZone),
+							HStack(h, {
+								justify: "end",
+								as: "span",
+								className: typographyClass({ tone: "subtle", className: "w-3.5 shrink-0" }),
+							}).children(Icon(h, "ArrowRightIcon", { size: 14 })),
+						)
+					}),
+				),
+			),
+			ToolTableFooter(
+				h,
+				`${data.errorGroups.length} ${pluralize(data.errorGroups.length, "error group")}`,
+				"· each row opens matching traces",
+			),
+		)
+}
+
 const Half = <M>(
 	h: Html.H<M>,
 	title: string,
@@ -378,20 +514,26 @@ const ClientsHead = <M>(h: Html.H<M>, hasConnects: boolean) => {
 	return HStack(h, { gap: "3", align: "center", className: "h-8 border-y border-border" }).children(
 		label("Client", "w-0 flex-1"),
 		label("Calls", "w-14 text-right"),
-		hasConnects && label("Connects", "w-16 text-right", "initialize requests"),
-		label("Sources", "w-14 text-right", "distinct client.address values"),
+		label("P50", "hidden w-16 text-right @min-[520px]/panel:block"),
+		label("P95", "hidden w-16 text-right @min-[520px]/panel:block"),
+		hasConnects &&
+			label("Connects", "hidden w-16 text-right @min-[680px]/panel:block", "initialize requests"),
+		label("Sources", "hidden w-14 text-right @min-[680px]/panel:block", "distinct client.address values"),
 		label("Failed", "w-14 text-right"),
 	)
 }
 
-const ClientRow = <M>(h: Html.H<M>, row: McpClientRow, max: number, hasConnects: boolean) => {
+const ClientRow = <M>(
+	h: Html.H<M>,
+	row: McpClientRow,
+	max: number,
+	hasConnects: boolean,
+	options: ServerBodyOptions<M>,
+) => {
 	const rate = errorRate(row)
 	const isQuiet = row.calls === 0
-	return HStack(h, {
-		gap: "3",
-		align: "center",
-		className: "h-9 border-b border-border-subtle last:border-0",
-	}).children(
+	const isSelected = options.selectedClient === row.name
+	const cells = [
 		VStack(h, { gap: "1", justify: "center", shrink: true, grow: true, className: "w-0" }).children(
 			HStack(h, {
 				gap: "2",
@@ -420,23 +562,42 @@ const ClientRow = <M>(h: Html.H<M>, row: McpClientRow, max: number, hasConnects:
 			isQuiet ? EMPTY_VALUE : formatNumber(row.calls),
 			cn("w-14", isQuiet ? "text-foreground-subtle" : "text-foreground"),
 		),
+		NumberCell(
+			h,
+			isQuiet || row.p50 === 0 ? EMPTY_VALUE : formatDurationNs(row.p50),
+			"hidden w-16 text-muted-foreground @min-[520px]/panel:block",
+		),
+		NumberCell(
+			h,
+			isQuiet || row.p95 === 0 ? EMPTY_VALUE : formatDurationNs(row.p95),
+			"hidden w-16 text-muted-foreground @min-[520px]/panel:block",
+		),
 		hasConnects &&
 			NumberCell(
 				h,
 				row.connects === 0 ? EMPTY_VALUE : formatNumber(row.connects),
-				"w-16 text-muted-foreground",
+				"hidden w-16 text-muted-foreground @min-[680px]/panel:block",
 			),
 		NumberCell(
 			h,
 			row.sources === 0 ? EMPTY_VALUE : formatNumber(row.sources),
-			"w-14 text-muted-foreground",
+			"hidden w-14 text-muted-foreground @min-[680px]/panel:block",
 		),
 		NumberCell(
 			h,
 			row.errors === 0 ? EMPTY_VALUE : formatErrorRate(rate),
 			cn("w-14", row.errors === 0 ? "text-foreground-subtle" : errorTone(rate).text),
 		),
-	)
+	]
+	return Pressable(h, {
+		className: cn(
+			"flex h-9 w-full items-center gap-3 border-b border-border-subtle text-left last:border-0 hover:bg-surface-sunken/60 active:bg-surface-sunken/60",
+			isSelected && "bg-surface-sunken",
+		),
+	})
+		.attr("title", isSelected ? `Clear ${row.name} filter` : `Filter by ${row.name}`)
+		.on("click", options.onSelectClient(row.name))
+		.children(cells)
 }
 
 /** A label row between the callers and the clients that only connected. */
@@ -470,13 +631,9 @@ const ClientInfoRow = <M>(h: Html.H<M>, row: Readonly<{ name: string; count: num
 		NumberCell(h, formatNumber(row.count), "w-14 text-foreground"),
 	)
 
-/** A failure kind's count, and its share of every tool call (caller mistakes are not failures). */
-const FailureRow = <M>(h: Html.H<M>, row: McpFailureKind, calls: number) =>
-	HStack(h, {
-		gap: "3",
-		align: "center",
-		className: stripClass("insetRow"),
-	}).children(
+/** A failure kind's count, and its share of every tool call; clicking opens matching traces. */
+const FailureRow = <M>(h: Html.H<M>, row: McpFailureKind, calls: number, options: ServerBodyOptions<M>) => {
+	const content = [
 		h.div.class("min-w-0 flex-1").children(
 			HStack(h, { gap: "2", wrap: true, className: typographyClass({ size: "xs" }) }).children(
 				row.label,
@@ -494,19 +651,53 @@ const FailureRow = <M>(h: Html.H<M>, row: McpFailureKind, calls: number) =>
 			row.count === 0 ? EMPTY_VALUE : formatErrorRate(row.count / Math.max(calls, 1)),
 			"w-14 text-muted-foreground",
 		),
+	]
+	if (row.count === 0) {
+		return HStack(h, {
+			gap: "3",
+			align: "center",
+			className: stripClass("insetRow"),
+		}).children(content, h.span.attrs({ "aria-hidden": "true", className: "w-3.5 shrink-0" }))
+	}
+	const href = options.tracesHref(
+		row.errorType !== undefined ? { errorType: row.errorType } : { failingOnly: true },
 	)
+	return Pressable(h, {
+		className: cn(
+			"flex w-full items-center gap-3 text-left hover:bg-surface-sunken/60 active:bg-surface-sunken/60",
+			stripClass("insetRow"),
+		),
+	})
+		.attr("title", `View ${row.label} traces`)
+		.on("click", options.onOpenTraces(href))
+		.children(
+			content,
+			HStack(h, {
+				justify: "end",
+				as: "span",
+				className: typographyClass({ tone: "subtle", className: "w-3.5 shrink-0" }),
+			}).children(Icon(h, "ArrowRightIcon", { size: 12 })),
+		)
+}
 
-const MethodRow = <M>(h: Html.H<M>, row: McpMethodRow) =>
-	HStack(h, {
-		gap: "3",
-		align: "center",
-		className: "h-9 border-b border-border-subtle last:border-0",
-	}).children(
-		h.span.class("w-0 min-w-0 flex-1 truncate font-mono text-xs").children(row.method),
-		NumberCell(h, formatNumber(row.calls), "w-16 text-foreground"),
-		NumberCell(h, row.p50 === 0 ? "<1ms" : formatDurationNs(row.p50), "w-20 text-muted-foreground"),
-		NumberCell(h, row.p95 === 0 ? "<1ms" : formatDurationNs(row.p95), "w-20 text-muted-foreground"),
-	)
+const MethodRow = <M>(h: Html.H<M>, row: McpMethodRow, options: ServerBodyOptions<M>) =>
+	Pressable(h, {
+		className:
+			"flex h-9 w-full items-center gap-3 border-b border-border-subtle text-left last:border-0 hover:bg-surface-sunken/60 active:bg-surface-sunken/60",
+	})
+		.attr("title", `View ${row.method} traces`)
+		.on("click", options.onOpenTraces(options.tracesHref({ method: row.method })))
+		.children(
+			h.span.class("w-0 min-w-0 flex-1 truncate font-mono text-xs").children(row.method),
+			NumberCell(h, formatNumber(row.calls), "w-16 text-foreground"),
+			NumberCell(h, row.p50 === 0 ? "<1ms" : formatDurationNs(row.p50), "w-20 text-muted-foreground"),
+			NumberCell(h, row.p95 === 0 ? "<1ms" : formatDurationNs(row.p95), "w-20 text-muted-foreground"),
+			HStack(h, {
+				justify: "end",
+				as: "span",
+				className: typographyClass({ tone: "subtle", className: "w-3.5 shrink-0" }),
+			}).children(Icon(h, "ArrowRightIcon", { size: 12 })),
+		)
 
 const CoverageRow = <M>(h: Html.H<M>, row: McpCoverageRow) =>
 	HStack(h, {
@@ -541,6 +732,7 @@ const MethodsHead = <M>(h: Html.H<M>) => {
 		label("Calls", "w-16 text-right"),
 		label("P50", "w-20 text-right"),
 		label("P95", "w-20 text-right"),
+		h.span.attrs({ "aria-hidden": "true", className: "w-3.5 shrink-0" }),
 	)
 }
 
@@ -602,19 +794,25 @@ const ClientsHalf = <M>(h: Html.H<M>, data: McpServerOverview, options: ServerBo
 	)
 	const rest = data.clientInfo.length - 3
 	return Half(h, "Clients", toggle, [
-		ClientsHead(h, hasConnects),
-		...Arr.map(shown, (client) => ClientRow(h, client, max, hasConnects)),
-		hidden.length > 0 &&
-			Note(h, [
-				`${hidden.length} more ${pluralize(hidden.length, "client")} · ${formatNumber(
-					Arr.reduce(hidden, 0, (sum, client) => sum + client.calls),
-				)} calls`,
-			]),
-		quiet.length > 0 && ClientGroupLabel(h, `Connected, no tool calls · ${quiet.length}`),
-		...Arr.map(quiet, (client) => ClientRow(h, client, max, hasConnects)),
+		h.div
+			.class("@container/panel")
+			.children(
+				ClientsHead(h, hasConnects),
+				...Arr.map(shown, (client) => ClientRow(h, client, max, hasConnects, options)),
+				hidden.length > 0 &&
+					Note(h, [
+						`${hidden.length} more ${pluralize(hidden.length, "client")} · ${formatNumber(
+							Arr.reduce(hidden, 0, (sum, client) => sum + client.calls),
+						)} calls`,
+					]),
+				quiet.length > 0 && ClientGroupLabel(h, `Connected, no tool calls · ${quiet.length}`),
+				...Arr.map(quiet, (client) => ClientRow(h, client, max, hasConnects, options)),
+			),
 		Note(h, [
 			"Calls carry ",
 			Attr(h, "user_agent.original"),
+			" or ",
+			Attr(h, "vercel.rpc.client.name"),
 			...(hasConnects
 				? ["; a connect is one ", Attr(h, "initialize"), ", and agents reconnect often."]
 				: ["."]),
@@ -635,17 +833,25 @@ const DetailGrid = <M>(h: Html.H<M>, data: McpServerOverview, options: ServerBod
 	const status = statusNote(data.totals.errors, data.totals.statusErrors)
 	return h.div.class("grid @min-[900px]/page:grid-cols-2").children(
 		ClientsHalf(h, data, options),
-		Half(h, "Why calls fail", HeadingNote(h, `${data.totals.errors} failed`), [
-			...Arr.map(data.failures, (row) => FailureRow(h, row, data.totals.calls)),
-			status !== undefined && Note(h, [status]),
-		]),
+		Half(
+			h,
+			"Why calls fail",
+			HStack(h, { gap: "3", align: "center" }).children(
+				HeadingNote(h, `${data.totals.errors} failed`),
+				data.totals.errors > 0 && ViewTracesLink(h, options.tracesHref({ failingOnly: true })),
+			),
+			[
+				...Arr.map(data.failures, (row) => FailureRow(h, row, data.totals.calls, options)),
+				status !== undefined && Note(h, [status]),
+			],
+		),
 		Half(
 			h,
 			"Protocol methods",
 			toolCalls === 0 || handshakes === 0
 				? undefined
 				: HeadingNote(h, `${(handshakes / toolCalls).toFixed(2)} initialize per tool call`),
-			[MethodsHead(h), ...Arr.map(data.methods, (row) => MethodRow(h, row))],
+			[MethodsHead(h), ...Arr.map(data.methods, (row) => MethodRow(h, row, options))],
 		),
 		Half(
 			h,
@@ -670,6 +876,7 @@ export const ServerBody = <M>(h: Html.H<M>, data: McpServerOverview, options: Se
 		MetricStrip(h, data, options),
 		MainChart(h, data, options),
 		ToolsSection(h, data, options),
+		ErrorsSection(h, data, options),
 		h.div.class("border-t border-border").children(DetailGrid(h, data, options)),
 	)
 }

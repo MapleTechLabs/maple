@@ -55,13 +55,35 @@ describe("coverageRows", () => {
 })
 
 describe("failureKinds", () => {
-	it("splits tool errors from JSON-RPC codes and lists the codes seen", () => {
-		const [tool, rpc] = failureKinds([
+	it("splits tool errors, named error.type reasons, and JSON-RPC codes", () => {
+		const rows = failureKinds([
 			{ errorType: "tool_error", count: 7 },
+			{ errorType: "rate_limited", count: 4 },
 			{ errorType: "-32603", count: 2 },
 		])
-		expect(tool?.count).toBe(7)
-		expect(rpc).toMatchObject({ codes: ["-32603"], count: 2 })
+		expect(rows).toEqual([
+			{
+				label: "rate_limited",
+				codes: ["error.type = rate_limited"],
+				errorType: "rate_limited",
+				detail: "Classified failure reason.",
+				count: 4,
+			},
+			{
+				label: "Tool errors",
+				codes: ["error.type = tool_error"],
+				errorType: "tool_error",
+				detail: "The tool answered with isError: true.",
+				count: 7,
+			},
+			{
+				label: "JSON-RPC errors",
+				codes: ["-32603"],
+				errorType: "-32603",
+				detail: "The server failed to answer the request.",
+				count: 2,
+			},
+		])
 	})
 })
 

@@ -1,5 +1,6 @@
+import { Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
-import { clientMarkOf } from "./view-data"
+import { clientMarkOf, errorReasonPlot } from "./view-data"
 
 const iconOf = (name: string) => clientMarkOf(name).icon
 
@@ -28,5 +29,58 @@ describe("clientMarkOf", () => {
 			icon: "GlobeIcon",
 			className: "text-muted-foreground",
 		})
+	})
+
+	it("gives AI SDK and OpenCode recognizable marks", () => {
+		expect(iconOf("AI SDK")).toBe("SquareSparkleIcon")
+		expect(iconOf("OpenCode")).toBe("SquareTerminalIcon")
+	})
+})
+
+describe("errorReasonPlot", () => {
+	const b1 = Date.UTC(2026, 10, 1, 10, 0)
+	const b2 = Date.UTC(2026, 10, 1, 10, 15)
+
+	it("keeps top 4 error reasons and folds the rest into Other", () => {
+		const plot = errorReasonPlot(
+			[
+				{ bucket: b1, errorType: "rate_limited", count: 10 },
+				{ bucket: b1, errorType: "tool_error", count: 8 },
+				{ bucket: b2, errorType: "timeout", count: 6 },
+				{ bucket: b2, errorType: "forbidden", count: 4 },
+				{ bucket: b2, errorType: "-32603", count: 2 },
+				{ bucket: b2, errorType: "upstream_error", count: 1 },
+			],
+			[b1, b2],
+		)
+		expect(Arr.map(plot.series, (s) => s.label)).toEqual([
+			"rate_limited",
+			"tool_error",
+			"timeout",
+			"forbidden",
+			"Other",
+		])
+		expect(plot.rows).toEqual([
+			{
+				bucket: "2026-11-01 10:00:00",
+				rate_limited: 10,
+				tool_error: 8,
+				timeout: 0,
+				forbidden: 0,
+				__other__: 0,
+			},
+			{
+				bucket: "2026-11-01 10:15:00",
+				rate_limited: 0,
+				tool_error: 0,
+				timeout: 6,
+				forbidden: 4,
+				__other__: 3,
+			},
+		])
+	})
+
+	it("returns empty rows and series when there are no failures", () => {
+		expect(errorReasonPlot([], [b1, b2])).toEqual({ rows: [], series: [] })
 	})
 })

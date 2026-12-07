@@ -93,21 +93,33 @@ const client = (
 	calls: number,
 	errors: number,
 	connects: number,
+	p50Ms = 0,
+	p95Ms = 0,
 ): McpClientItem => ({
 	name,
 	kind,
 	calls,
 	errors,
+	p50: p50Ms * MS,
+	p95: p95Ms * MS,
 	connects,
 	sources: calls === 0 ? 0 : 2,
 	lastSeenMs: at(12, 30),
 })
 
 const CLIENTS: ReadonlyArray<McpClientItem> = [
-	client("curl", "script", 279, 2, 31),
-	client("Claude Code", "agent", 95, 3, 12),
-	client("preview-verifier", "internal", 13, 2, 4),
+	client("curl", "script", 279, 2, 31, 95, 420),
+	client("Claude Code", "agent", 95, 3, 12, 165, 910),
+	client("preview-verifier", "internal", 13, 2, 4, 210, 1180),
 	client("Cursor", "agent", 0, 0, 3),
+]
+
+const ERROR_SERIES = [
+	{ bucket: bucketAt(0), errorType: "rate_limited", count: 2 },
+	{ bucket: bucketAt(10), errorType: "tool_error", count: 2 },
+	{ bucket: bucketAt(10), errorType: "rate_limited", count: 1 },
+	{ bucket: bucketAt(11), errorType: "tool_error", count: 1 },
+	{ bucket: bucketAt(11), errorType: "-32603", count: 1 },
 ]
 
 export const OVERVIEW: McpOverviewResponse = {
@@ -118,6 +130,7 @@ export const OVERVIEW: McpOverviewResponse = {
 	toolCount: 3,
 	series: SERVER_SERIES,
 	clientSeries: CLIENT_SERIES,
+	errorSeries: ERROR_SERIES,
 	totals: { calls: 387, errors: 7, p50: 120 * MS, p90: 360 * MS, p95: 600 * MS, statusErrors: 2 },
 	tools: [
 		{
@@ -163,8 +176,14 @@ export const OVERVIEW: McpOverviewResponse = {
 		{ name: "cursor-vscode", count: 3, connects: 3 },
 	],
 	failures: [
-		{ errorType: "tool_error", count: 5 },
-		{ errorType: "-32603", count: 2 },
+		{ errorType: "tool_error", count: 3 },
+		{ errorType: "rate_limited", count: 3 },
+		{ errorType: "-32603", count: 1 },
+	],
+	errorGroups: [
+		{ tool: "run_sql", errorType: "tool_error", count: 3, clients: 2, lastSeenMs: at(12, 10) },
+		{ tool: "run_sql", errorType: "rate_limited", count: 3, clients: 2, lastSeenMs: at(12, 5) },
+		{ tool: "run_sql", errorType: "-32603", count: 1, clients: 1, lastSeenMs: at(11, 40) },
 	],
 	methods: [
 		{ method: "tools/call", calls: 387, p50: 120 * MS, p95: 600 * MS },
@@ -191,11 +210,13 @@ export const QUIET_OVERVIEW: McpOverviewResponse = {
 	toolCount: 0,
 	series: [],
 	clientSeries: [],
+	errorSeries: [],
 	totals: { calls: 0, errors: 0, p50: 0, p90: 0, p95: 0, statusErrors: 0 },
 	tools: [],
 	clients: [client("Cursor", "agent", 0, 0, 3), client("Claude Code", "agent", 0, 0, 1)],
 	allClients: [],
 	failures: [],
+	errorGroups: [],
 }
 
 const callAt = (

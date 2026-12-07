@@ -7,6 +7,7 @@ import { from, fromQuery, param, type ColumnAccessor } from "@maple-dev/effect-o
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import {
 	KNOWN_MCP_CLIENTS,
+	KNOWN_MCP_RPC_CLIENTS,
 	MCP_CLIENT_TOKEN_PATTERN,
 	UNKNOWN_MCP_CLIENT,
 	type McpClientKind,
@@ -37,6 +38,8 @@ export const method = ($: TracesRow) => $.SpanAttributes.get("mcp.method.name")
 const toolName = ($: TracesRow) => $.SpanAttributes.get("gen_ai.tool.name")
 const errorType = ($: TracesRow) => $.SpanAttributes.get("error.type")
 const userAgent = ($: TracesRow) => $.SpanAttributes.get("user_agent.original")
+const rpcClientName = ($: TracesRow) => $.SpanAttributes.get("vercel.rpc.client.name")
+const hasClientIdentity = ($: TracesRow) => rpcClientName($).neq("").or(userAgent($).neq(""))
 const failed = ($: TracesRow) => errorType($).neq("")
 /**
  * Why a call failed: the status message, else `error.message`. An `isError` tool result is a
@@ -84,11 +87,18 @@ const nonEmpty = (value: CH.Expr<string>) => CH.anyIf(value, value.neq(""))
 const knownClient = ($: TracesRow, prefix: string) =>
 	CH.positionCaseInsensitive(userAgent($), CH.lit(prefix)).eq(1)
 
-/** `mcpClientOf(user agent).name`, in SQL. */
+const knownRpcClient = ($: TracesRow, value: string) => CH.lower_(rpcClientName($)).eq(CH.lit(value))
+
+/** `mcpClientOf(user agent, vercel.rpc.client.name).name`, in SQL. */
 export const mcpClientName = ($: TracesRow): CH.Expr<string> => {
 	const token = CH.extract_(userAgent($), MCP_CLIENT_TOKEN_PATTERN)
 	return CH.multiIf<string>(
 		[
+			...Arr.map(
+				KNOWN_MCP_RPC_CLIENTS,
+				(client) => [knownRpcClient($, client.value), CH.lit(client.name)] as const,
+			),
+			[rpcClientName($).neq(""), rpcClientName($)],
 			...Arr.map(
 				KNOWN_MCP_CLIENTS,
 				(client) => [knownClient($, client.prefix), CH.lit(client.name)] as const,
@@ -99,13 +109,20 @@ export const mcpClientName = ($: TracesRow): CH.Expr<string> => {
 	)
 }
 
-/** `mcpClientOf(user agent).kind`, in SQL. */
+/** `mcpClientOf(user agent, vercel.rpc.client.name).kind`, in SQL. */
 const mcpClientKind = ($: TracesRow): CH.Expr<string> =>
 	CH.multiIf<string>(
-		Arr.map(
-			KNOWN_MCP_CLIENTS,
-			(client) => [knownClient($, client.prefix), CH.lit(String(client.kind))] as const,
-		),
+		[
+			...Arr.map(
+				KNOWN_MCP_RPC_CLIENTS,
+				(client) => [knownRpcClient($, client.value), CH.lit(String(client.kind))] as const,
+			),
+			[rpcClientName($).neq(""), CH.lit("unknown")],
+			...Arr.map(
+				KNOWN_MCP_CLIENTS,
+				(client) => [knownClient($, client.prefix), CH.lit(String(client.kind))] as const,
+			),
+		],
 		CH.lit("unknown"),
 	)
 
@@ -215,7 +232,7 @@ export function mcpServerClientsQuery(services: ReadonlyArray<string>) {
 		.format("JSON")
 }
 
-/** Per client family under the selection: its kind, calls and failures. */
+/** Per client family under the selection: its kind, calls, failures and latency. */
 export function mcpClientsQuery(filter: McpCallFilter = {}) {
 	return from(Datasources.traces)
 		.select(($) => ({
@@ -223,6 +240,8 @@ export function mcpClientsQuery(filter: McpCallFilter = {}) {
 			kind: CH.any_(mcpClientKind($)),
 			calls: CH.count(),
 			errors: CH.countIf(failed($)),
+			p50: finiteOrZero(CH.quantile(0.5)($.Duration)),
+			p95: finiteOrZero(CH.quantile(0.95)($.Duration)),
 		}))
 		.where(($) => calls($, filter))
 		.groupBy("client")
@@ -265,7 +284,7 @@ export function mcpSpanSummaryQuery() {
 			errorType: errorType($),
 			spans: CH.count(),
 			withToolName: CH.countIf(toolName($).neq("")),
-			withUserAgent: CH.countIf(userAgent($).neq("")),
+			withUserAgent: CH.countIf(hasClientIdentity($)),
 			withSession: CH.countIf($.SpanAttributes.get("mcp.session.id").neq("")),
 			withUser: CH.countIf(userId($).neq("")),
 			// In a session either way: the two counts above overlap where a call carries both.
@@ -371,13 +390,34 @@ export function mcpToolStatsQuery(filter: McpCallFilter = {}) {
 		.format("JSON")
 }
 
-/** Failed calls per (tool, error type) under the selection: each tool's top error and the failure kinds. */
+/** Failed calls per (tool, error type) under the selection: each tool's top error and the failure breakdown. */
 export function mcpToolErrorsQuery(filter: McpCallFilter = {}) {
 	return from(Datasources.traces)
-		.select(($) => ({ tool: toolName($), errorType: errorType($), count: CH.count() }))
+		.select(($) => ({
+			tool: toolName($),
+			errorType: errorType($),
+			count: CH.count(),
+			clients: CH.uniqExact(mcpClientName($)),
+			lastSeen: CH.max_($.Timestamp),
+		}))
 		.where(($) => [...calls($, filter), failed($)])
 		.groupBy("tool", "errorType")
 		.orderBy(["count", "desc"])
+		.limit(5_000)
+		.format("JSON")
+}
+
+/** Failed calls per (bucket, error type) under the selection, for the "Failed calls by reason" chart. */
+export function mcpErrorSeriesQuery(filter: McpCallFilter = {}) {
+	return from(Datasources.traces)
+		.select(($) => ({
+			bucket: isoBucket($.Timestamp),
+			errorType: errorType($),
+			count: CH.count(),
+		}))
+		.where(($) => [...calls($, filter), failed($)])
+		.groupBy("bucket", "errorType")
+		.orderBy(["bucket", "asc"])
 		.limit(5_000)
 		.format("JSON")
 }
@@ -485,8 +525,8 @@ const userRequests = ($: TracesRow, filter: McpSessionFilter) => [
 
 const issuedSessionColumns = ($: TracesRow) => ({
 	sessionId: sessionId($),
-	client: CH.anyIf(mcpClientName($), userAgent($).neq("")),
-	kind: CH.anyIf(mcpClientKind($), userAgent($).neq("")),
+	client: CH.anyIf(mcpClientName($), hasClientIdentity($)),
+	kind: CH.anyIf(mcpClientKind($), hasClientIdentity($)),
 	user: nonEmpty(userId($)),
 	userName: nonEmpty(userLabel($)),
 	requests: CH.count(),
