@@ -1,11 +1,14 @@
 ---
-title: "Authentication"
-description: "The credentials Maple accepts: public and private ingest keys for sending telemetry, API keys for the REST API and MCP server, OAuth for MCP clients, and which endpoint takes which."
+title: "Authentication and API keys"
+description: "Reference for Maple credentials: public and private ingest keys, source tokens, scoped API keys, MCP OAuth, device tokens, and which endpoints accept each."
 group: "Reference"
 order: 1
+navLabel: "Authentication"
 ---
 
-Maple uses two kinds of credential. **Ingest keys** send telemetry. **API keys** read and change your organization through the REST API and the MCP server. An ingest key cannot read anything, and an API key cannot send telemetry.
+Maple separates credentials into two groups: **write-only ingest credentials** (ingest keys and source tokens) for sending telemetry, and **API/client credentials** (API keys, MCP keys, OAuth tokens, device tokens, and dashboard session tokens) for reading data and managing your organization. Ingest credentials cannot read anything, and API credentials cannot send telemetry.
+
+> Using [Maple Local](/docs/local-mode) or [self-hosted Maple](/docs/self-hosting#the-two-secrets)? Those use `MAPLE_LOCAL_INGEST_KEY` and `MAPLE_LOCAL_ACCESS_TOKEN` rather than the cloud keys below.
 
 | Credential          | Prefix          | Where you get it                                          | What it can do                                 | Safe to ship in client code? |
 | ------------------- | --------------- | --------------------------------------------------------- | ---------------------------------------------- | ---------------------------- |
@@ -21,13 +24,13 @@ Every credential belongs to one organization in one [region](/docs/reference/reg
 
 ## Which endpoint accepts what
 
-| Endpoint                                | Accepts                                                                                                  |
-| --------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Ingest, `https://ingest.maple.dev/v1/*` | Public or private ingest key, or a source token, as `Authorization: Bearer …` or `x-maple-ingest-key: …` |
-| REST API, `https://api.maple.dev/v2/*`  | API key, or a dashboard session token, as `Authorization: Bearer …`                                      |
-| Prometheus API, `https://api.maple.dev/v2/metrics/prometheus/api/v1/*` | API key as `Authorization: Bearer …`, or Basic auth with any user name and the API key as the password |
-| Mobile widgets, `https://api.maple.dev/v2/*` | Device token, as `Authorization: DPoP …` with a `DPoP` proof header (see [Device tokens](#device-tokens)) |
-| MCP server, `https://api.maple.dev/mcp` | API key, MCP key or OAuth token, as `Authorization: Bearer …`                                            |
+| Endpoint                                                               | Accepts                                                                                                   |
+| ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Ingest, `https://ingest.maple.dev/v1/*`                                | Public or private ingest key, or a source token, as `Authorization: Bearer …` or `x-maple-ingest-key: …`  |
+| REST API, `https://api.maple.dev/v2/*`                                 | API key, or a dashboard session token, as `Authorization: Bearer …`                                       |
+| Prometheus API, `https://api.maple.dev/v2/metrics/prometheus/api/v1/*` | API key as `Authorization: Bearer …`, or Basic auth with any username and the API key as the password     |
+| Mobile widgets, `https://api.maple.dev/v2/*`                           | Device token, as `Authorization: DPoP …` with a `DPoP` proof header (see [Device tokens](#device-tokens)) |
+| MCP server, `https://api.maple.dev/mcp`                                | API key, MCP key or OAuth token, as `Authorization: Bearer …`                                             |
 
 Use the EU hosts (`ingest.eu.maple.dev`, `api.eu.maple.dev`) for an EU organization.
 

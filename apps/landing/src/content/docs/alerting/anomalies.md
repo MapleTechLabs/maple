@@ -1,8 +1,9 @@
 ---
-title: "Anomalies"
-description: "Maple watches every service for error-rate, latency, traffic and error-log anomalies against its own weekly baseline, with no rules to write. How detection works, when an anomaly opens and resolves, and how to tune or mute it."
+title: "Anomaly detection"
+description: "Automatic anomaly detection in Maple: how weekly baselines catch error-rate, latency, throughput, and error-log spikes, and how to tune or mute them."
 group: "Alerting"
 order: 6
+navLabel: "Anomalies"
 ---
 
 Maple compares every service against its own recent history and opens an anomaly when a signal moves well outside it. There are no rules to write and nothing to install: detection starts on every production service that sends traces or logs, once it has a few days of history.
@@ -11,21 +12,21 @@ Anomalies are for the problems you did not write an alert for. For a threshold y
 
 ## What is watched
 
-| Signal           | Per                     | Opens when                                                                                                 |
-| ---------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------- |
-| **Error rate**   | service and environment | The share of failed requests is well above its baseline, at least 2 points higher, with at least 5 errors. |
-| **p95 latency**  | service and environment | p95 latency is well above its baseline and at least 100 ms slower.                                         |
-| **Traffic loss** | service and environment | A service with steady traffic drops below 5% of its usual request rate.                                    |
-| **Error logs**   | service and environment | The rate of error-level logs is well above its baseline.                                                   |
-| **Error spike**  | error fingerprint       | One error type occurs far more often in 30 minutes than it does in a typical half hour.                    |
+| Signal           | API key        | Per                     | Opens when                                                                                                            |
+| ---------------- | -------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| **Error rate**   | `error_rate`   | service and environment | The share of failed requests is well above its baseline, at least 2 percentage points higher, with at least 5 errors. |
+| **p95 latency**  | `latency_p95`  | service and environment | p95 latency is well above its baseline and at least 100 ms slower.                                                    |
+| **Throughput**   | `throughput`   | service and environment | A service with steady traffic drops below 5% of its usual request rate (near-total traffic loss).                     |
+| **Log volume**   | `log_volume`   | service and environment | The rate of error-level logs is well above its baseline.                                                              |
+| **Error spikes** | `error_spike`  | error fingerprint       | One error fingerprint (unique exception type + stack) occurs far more often in 30 minutes than in a typical half hour. |
 
-Traffic loss only fires on near-total loss of a stream that is normally busy, at least one request a minute. A slow day does not open an anomaly.
+**Throughput** anomalies only fire on near-total loss of a stream that is normally busy, at least one request a minute. A slow day does not open an anomaly.
 
-An error spike only applies to errors Maple has seen for more than a day. A brand-new error opens an [issue](/docs/errors/overview) instead.
+**Error spikes** only apply to errors Maple has seen for more than a day. A brand-new error opens an [issue](/docs/errors/overview) instead.
 
 ### Environments
 
-Maple watches production by default. It skips environments whose `deployment.environment` reads as non-production, such as `staging`, `development`, `dev-eu`, `local`, `qa`, `preview` or `pr-123`. An empty or unrecognized environment counts as production. To watch one of the skipped environments, list it in `included_environments` (see [Tuning](#tuning)).
+Maple watches production by default. It skips environments whose `deployment.environment.name` (or legacy `deployment.environment`) reads as non-production, such as `staging`, `development`, `dev-eu`, `local`, `qa`, `preview`, or `pr-123`. An empty or unrecognized environment counts as production. To watch one of the skipped environments, list it in `included_environments` (see [Tuning](#tuning)).
 
 ## How detection works
 
@@ -66,11 +67,15 @@ Error spikes on one service and environment are grouped into one anomaly with ev
 
 Every anomaly is a **warning** unless it is far out:
 
-- **Error rate** is **critical** at 3 times its baseline or 10 points above it.
+- **Error rate** is **critical** at 3 times its baseline or 10 percentage points above it.
 - **p95 latency** is **critical** at 4 times its baseline and at least 500 ms slower.
-- **Error spike** is **critical** at 3 times the spike threshold.
+- **Error spikes** are **critical** at 3 times the spike threshold.
 
-Traffic loss and error logs are always warnings.
+**Throughput** and **Log volume** anomalies are always warnings.
+
+## Get notified
+
+To route anomalies to Slack, PagerDuty, email, or an escalation chain, create an **Anomaly** alert rule (or edit your organization's default anomaly rule) under **Alerts → Rules**. You can scope notifications by service, environment, signal type, and minimum severity. See [Anomaly rules](/docs/alerting/alert-rules#anomaly).
 
 ## Where anomalies show up
 
@@ -99,3 +104,9 @@ curl -X PATCH https://api.maple.dev/v2/anomalies/settings \
 ```
 
 Every change is recorded in the organization's audit log.
+
+## Next steps
+
+- [Alert rules](/docs/alerting/alert-rules#anomaly): route anomalies to destinations or escalation chains.
+- [Incidents](/docs/alerting/incidents): acknowledge, silence, and resolve active incidents.
+- [Errors and issues](/docs/errors/overview): triage brand-new errors and linked error spikes.

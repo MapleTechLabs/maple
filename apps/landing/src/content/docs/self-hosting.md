@@ -1,6 +1,6 @@
 ---
-title: "Self-hosting"
-description: "Run Maple on your own server or any platform that runs containers: one image with OTLP ingest, the dashboard and the query API, guarded by an ingest key and an access token."
+title: "Self-hosting Maple with Docker"
+description: "Self-host Maple in one Docker container with OTLP ingest, embedded ClickHouse, dashboard, and CLI, secured by an ingest key and access token."
 group: "Self-hosting"
 order: 1
 navLabel: "Overview"

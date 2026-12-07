@@ -1,5 +1,5 @@
 ---
-title: "Terraform resources"
+title: "Maple Terraform provider resources"
 description: "Every resource and data source in the Maple Terraform provider, status pages included: arguments, read-only attributes, import IDs and update behavior."
 group: "Infrastructure as Code"
 order: 4
@@ -126,22 +126,22 @@ resource "maple_uptime_monitor" "nightly_backup" {
 }
 ```
 
-| Argument           | Type         | Notes                                                              |
-| ------------------ | ------------ | ------------------------------------------------------------------ |
-| `name`             | string       | Required                                                           |
+| Argument           | Type         | Notes                                                                           |
+| ------------------ | ------------ | ------------------------------------------------------------------------------- |
+| `name`             | string       | Required                                                                        |
 | `config`           | JSON         | Required. `type` is `http`, `tcp`, `dns`, `multistep` or `heartbeat`; see below |
-| `interval_seconds` | number       | **default**. 30 to 3600                                            |
-| `failures_to_down` | number       | **default**. 1 to 10                                               |
-| `service_name`     | string       | Attach the monitor to a service                                    |
-| `enabled`          | bool         | **default** `true`                                                 |
-| `destination_ids`  | list(string) | Notified when the monitor goes down or recovers                    |
+| `interval_seconds` | number       | **default**. 30 to 3600                                                         |
+| `failures_to_down` | number       | **default**. 1 to 10                                                            |
+| `service_name`     | string       | Attach the monitor to a service                                                 |
+| `enabled`          | bool         | **default** `true`                                                              |
+| `destination_ids`  | list(string) | Notified when the monitor goes down or recovers                                 |
 
-| `config.type` | Fields                                                                                                      |
-| ------------- | ----------------------------------------------------------------------------------------------------------- |
-| `http`        | `url`, optional `method` (`GET`, `HEAD`, `POST`), `headers`, `body`, `assertions`, `timeout_ms`             |
-| `tcp`         | `host`, `port`, optional `timeout_ms`                                                                       |
-| `dns`         | `hostname`, `record_type` (`A`, `AAAA`, `CNAME`, `MX`, `TXT`, `NS`), optional `expected`                    |
-| `heartbeat`   | `schedule` (`{ type = "interval", seconds }` or `{ type = "cron", expression, timezone }`), `grace_seconds` |
+| `config.type` | Fields                                                                                                           |
+| ------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `http`        | `url`, optional `method` (`GET`, `HEAD`, `POST`), `headers`, `body`, `assertions`, `timeout_ms`                  |
+| `tcp`         | `host`, `port`, optional `timeout_ms`                                                                            |
+| `dns`         | `hostname`, `record_type` (`A`, `AAAA`, `CNAME`, `MX`, `TXT`, `NS`), optional `expected`                         |
+| `heartbeat`   | `schedule` (`{ type = "interval", seconds }` or `{ type = "cron", expression, timezone }`), `grace_seconds`      |
 | `multistep`   | `steps` (1 to 10 requests, run in order), optional `timeout_ms` for the whole run (1000 to 60000, default 30000) |
 
 Each `multistep` step takes a `name` (unique in the monitor), `url`, optional `method` (`GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`; default `GET`), `headers`, `body` (not for `GET` or `HEAD`), `assertions` and `extract`. `extract` lists up to 20 values to read from the response, each `{ name, from }` where `from` is `{ type = "json_path", path }` (for example `checks[0].status`) or `{ type = "header", name }`. Later steps use an extracted value as `{{name}}` in their URL, headers and body. A failed step ends the run.
@@ -188,18 +188,18 @@ resource "maple_status_page" "acme" {
 }
 ```
 
-| Argument                                                                | Type         | Notes                                                                                                                           |
-| ----------------------------------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| `name`, `slug`                                                          | string       | Required. The page is served at `/s/<org key>/<slug>`                                                                           |
-| `description`, `website_url`, `support_url`, `privacy_url`, `terms_url` | string       | Page text and links                                                                                                             |
-| `logo_url`, `logo_dark_url`, `favicon_url`                              | string       | An https URL, or a base64 `data:image/...` URL of at most 128 KB                                                                |
-| `show_powered_by`                                                       | bool         | **default** `true`                                                                                                              |
-| `auto_incidents`                                                        | string       | **default** `off`. Also `draft`, `publish`                                                                                      |
-| `visibility`                                                            | string       | **default** `public`. Also `password`, `internal`                                                                               |
+| Argument                                                                | Type         | Notes                                                                                                                                        |
+| ----------------------------------------------------------------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`, `slug`                                                          | string       | Required. The page is served at `/s/<org key>/<slug>`                                                                                        |
+| `description`, `website_url`, `support_url`, `privacy_url`, `terms_url` | string       | Page text and links                                                                                                                          |
+| `logo_url`, `logo_dark_url`, `favicon_url`                              | string       | An https URL, or a base64 `data:image/...` URL of at most 128 KB                                                                             |
+| `show_powered_by`                                                       | bool         | **default** `true`                                                                                                                           |
+| `auto_incidents`                                                        | string       | **default** `off`. Also `draft`, `publish`                                                                                                   |
+| `visibility`                                                            | string       | **default** `public`. Also `password`, `internal`                                                                                            |
 | `theme`                                                                 | object       | **default**. `preset`, `appearance`, `accent`, `background`, `text`, `card`, `border`, `radius`, `font`. Unset fields take the default theme |
-| `components`                                                            | list(object) | In display order: `name`, `description`, `group`, `monitor_id`, `manual_status`, `show_uptime` (**default** `true`)             |
-| `password`                                                              | string       | Sensitive, write-only. Needed for `visibility = "password"`                                                                     |
-| `custom_domain`                                                         | string       | Also serve the page on this hostname. Not allowed on an `internal` page                                                         |
+| `components`                                                            | list(object) | In display order: `name`, `description`, `group`, `monitor_id`, `manual_status`, `show_uptime` (**default** `true`)                          |
+| `password`                                                              | string       | Sensitive, write-only. Needed for `visibility = "password"`                                                                                  |
+| `custom_domain`                                                         | string       | Also serve the page on this hostname. Not allowed on an `internal` page                                                                      |
 
 - Components are matched to the page's existing ones by name, so their IDs, incidents and uptime history survive reordering and edits. Renaming a component recreates it; leaving one out deletes it.
 - When `manual_status` is unset, an override a responder sets during an incident stays: an apply does not undo it. Set `manual_status` to manage the override from Terraform.
@@ -221,18 +221,18 @@ resource "maple_scrape_target" "node_exporter" {
 }
 ```
 
-| Argument                                               | Type                 | Notes                                                    |
-| ------------------------------------------------------ | -------------------- | -------------------------------------------------------- |
-| `name`                                                 | string               | Required                                                 |
-| `url`                                                  | string               | **default**. The metrics endpoint                        |
-| `target_type`                                          | string               | **default** `prometheus`. Also `planetscale`, `supabase` |
-| `scrape_interval_seconds`                              | number               | **default**. 5 to 300                                    |
+| Argument                                               | Type                 | Notes                                                                                      |
+| ------------------------------------------------------ | -------------------- | ------------------------------------------------------------------------------------------ |
+| `name`                                                 | string               | Required                                                                                   |
+| `url`                                                  | string               | **default**. The metrics endpoint                                                          |
+| `target_type`                                          | string               | **default** `prometheus`. Also `planetscale`, `supabase`                                   |
+| `scrape_interval_seconds`                              | number               | **default**. 5 to 300                                                                      |
 | `auth_type`                                            | string               | **default** `none`. Also `bearer`, `basic`, `token`, `planetscale_oauth`, `supabase_oauth` |
-| `auth_credentials`                                     | string               | Write-only                                               |
-| `labels_json`                                          | string               | Extra labels, as a JSON object string                    |
-| `service_name`                                         | string               | `service.name` for the scraped series                    |
-| `organization`, `include_branches`, `exclude_branches` | string, list(string) | `planetscale` targets                                    |
-| `enabled`                                              | bool                 | **default** `true`                                       |
+| `auth_credentials`                                     | string               | Write-only                                                                                 |
+| `labels_json`                                          | string               | Extra labels, as a JSON object string                                                      |
+| `service_name`                                         | string               | `service.name` for the scraped series                                                      |
+| `organization`, `include_branches`, `exclude_branches` | string, list(string) | `planetscale` targets                                                                      |
+| `enabled`                                              | bool                 | **default** `true`                                                                         |
 
 See [Prometheus](/docs/integrations/prometheus).
 

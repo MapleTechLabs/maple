@@ -1,8 +1,9 @@
 ---
-title: "Kubernetes infrastructure"
-description: "Deploy Maple's Kubernetes infrastructure collector with Helm, Terraform or Alchemy to stream host, kubelet and cluster metrics, and wire the service map's Infrastructure tab to your workloads."
+title: "Kubernetes infrastructure monitoring"
+description: "Deploy Maple's Kubernetes OpenTelemetry collector via Helm, Terraform, or Alchemy for node, pod, and cluster metrics plus service map links."
 group: "Infrastructure"
 order: 2
+navLabel: "Kubernetes"
 ---
 
 The `maple-k8s-infra` Helm chart collects host, kubelet and cluster metrics from your Kubernetes cluster over OpenTelemetry and sends them to Maple. Once it runs, the **Infrastructure** pages list your nodes, pods and workloads, and each service on the service map gains a pod-count badge and an Infrastructure tab.

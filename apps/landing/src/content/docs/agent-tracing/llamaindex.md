@@ -180,3 +180,4 @@ Cost shows as unpriced and streamed model calls last about 1 ms. Both are expect
 
 - [Agent Sessions overview](/docs/agent-sessions/overview): what Maple builds from these spans.
 - [OpenRouter](/docs/agent-tracing/openrouter): cost per call if your models go through OpenRouter.
+- [All agent tracing guides](/docs/agent-tracing): compare supported frameworks, provider SDKs, and gateways.

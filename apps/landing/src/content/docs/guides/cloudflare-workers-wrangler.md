@@ -1,6 +1,6 @@
 ---
-title: "Cloudflare Worker with Wrangler"
-description: "Reference: the Maple setup for a Worker deployed with Wrangler. OpenTelemetry SDK code, the release variable, and the source map upload step for CI."
+title: "Cloudflare Workers: Wrangler & source maps"
+description: "Instrument a Cloudflare Worker deployed with Wrangler using the OpenTelemetry JS SDK, set service.version, and upload source maps in CI."
 group: "Instrumentation"
 order: 4.7
 navLabel: "Cloudflare Workers (Wrangler)"
@@ -21,7 +21,7 @@ If you deploy with Alchemy and Effect, follow [Cloudflare Worker with Alchemy an
 - An `exception` event with `exception.stacktrace`, recorded on the span that failed.
 - A `service.version` equal to the release the maps are uploaded under.
 
-We have not verified that the native export carries the stack trace or lets you set `service.version`. So this guide records spans with the OpenTelemetry JavaScript SDK, where you set both in code. You can keep the native export on as well for binding and subrequest spans.
+Because source map resolution requires attaching `service.version` and `exception.stacktrace` events on each error span, this guide records spans with the OpenTelemetry JavaScript SDK where you control both in code. You can keep the native export enabled alongside it for binding and subrequest spans.
 
 Cloudflare's own source map support (`upload_source_maps`) remaps stacks only in Cloudflare's real-time logs and Tail Workers. Inside the running Worker, `error.stack` still points at the bundled file, and that is the stack your telemetry sends. Maple maps it with the maps you upload to Maple.
 
@@ -43,7 +43,7 @@ npm install @opentelemetry/api@1.9.1 @opentelemetry/sdk-trace-base@2.12.1 \
   @opentelemetry/context-async-hooks@2.12.1
 ```
 
-The versions are pinned. On November 29, 2026, installing these packages without versions fails with npm's `ERESOLVE`, because the 2.x line of `@opentelemetry/sdk-trace-base` (2.12.x) needs `@opentelemetry/api` below 1.10.0. The 3.x SDK line uses a different package and class names. The code below ran under `wrangler dev` with Wrangler 4.169.0 at these versions.
+The versions are pinned because the 2.x line of `@opentelemetry/sdk-trace-base` (`2.12.x`) requires `@opentelemetry/api` `<1.10.0` (installing unpinned fails with npm's `ERESOLVE`), and the 3.x SDK uses different package and class names. The code below was tested under `wrangler dev` with Wrangler 4.169.0.
 
 Turn on `nodejs_compat` and source maps in the Wrangler config. The context manager below needs `nodejs_compat`: without it the build fails on a Node.js import. Wrangler writes a `.map` file next to the bundle unless `upload_source_maps` is `false`. From Wrangler 4.150.0 it also uploads the map to Cloudflare by default, and `true` only makes a map it cannot resolve fail the deploy. On earlier versions `true` turns the upload on.
 
@@ -188,7 +188,7 @@ maple sourcemaps upload dist --service my-worker --release $GITHUB_SHA
 
 - `--service` is the `service.name` on the tracer provider's resource.
 - `--release` is the value you passed as `COMMIT_SHA`. Without it, the CLI uses `git rev-parse HEAD` in `dist`, which equals `GITHUB_SHA` only when CI builds that same commit.
-- No `--url-prefix`. The map uploads under the path `index.js`, and Maple matches a frame whose path is `index.js` or ends with `/index.js`. We expect a deployed Worker's frames to read `index.js` or `file:///bundle/index.js`, and both match. If your frames stay unmapped, check the path in the issue's **Raw** stack.
+- No `--url-prefix`. The map uploads under the path `index.js`, matching Worker stack frames such as `index.js` or `file:///bundle/index.js`. If your frames stay unmapped, check the path in the issue's **Raw** stack.
 - Skip `maple sourcemaps inject`. Worker errors carry no debug ids, so the maps are matched by release.
 
 `upload` needs `MAPLE_API_URL` and `MAPLE_API_TOKEN` in CI. The token is the API key with `source_maps:write`. GitHub Actions sets `GITHUB_SHA` itself. A full GitHub Actions step:

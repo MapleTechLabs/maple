@@ -102,3 +102,9 @@ service:
 The first pipeline has no processors, so `span_metrics` counts every span. The `forward/sampled` connector hands the same spans to `traces/sampled`, where `tail_sampling` drops as many as you like before export. A sampler in the first pipeline would run before `span_metrics` and shrink the counts.
 
 Configure `tail_sampling` with your policies and `otlp_http` with the Maple endpoint and key. Older Collector releases name the connector `spanmetrics`, the processor `tailsampling` and the exporter `otlphttp`.
+
+## Next steps
+
+- [Services](/docs/explore/services): throughput, latency, error rate, and Apdex estimates per service.
+- [Service map](/docs/explore/service-map): sampled call counts across service edges.
+- [Ingest rules](/docs/ingestion/ingest-rules): drop noisy telemetry at the ingest gateway.

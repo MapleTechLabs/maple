@@ -1,6 +1,6 @@
 ---
 title: "Frontend tracing for SvelteKit"
-description: "Trace SvelteKit navigations, universal load functions and client errors with @maple-dev/browser, and join the first page load to SvelteKit's server-side OpenTelemetry spans."
+description: "Trace SvelteKit navigations, universal load functions, and client errors with @maple-dev/browser, and join pageload spans to SSR traces."
 group: "Frontend"
 order: 5
 navLabel: "SvelteKit"
@@ -109,7 +109,7 @@ import { isHttpError, isRedirect } from "@sveltejs/kit"
 
 /** Runs a universal load in a `loader <route id>` span under the current navigation. */
 export const traceLoad = <T>(routeId: string | null, fn: () => Promise<T>) =>
-	MapleBrowser.traced(`loader ${routeId}`, fn, {
+	MapleBrowser.traced(routeId ? `loader ${routeId}` : "loader", fn, {
 		// redirect() and error() below 500 are control flow, not failures
 		isFailure: (e) => !isRedirect(e) && !(isHttpError(e) && e.status < 500),
 	})
@@ -117,7 +117,7 @@ export const traceLoad = <T>(routeId: string | null, fn: () => Promise<T>) =>
 
 ```ts
 // src/routes/projects/[id]/+page.ts
-import { traceLoad } from "#lib/trace-load.js"
+import { traceLoad } from "$lib/trace-load"
 import { error } from "@sveltejs/kit"
 import type { PageLoad } from "./$types"
 
@@ -144,7 +144,9 @@ export const load: PageLoad = ({ fetch, params, route }) =>
 	traceLoad(route.id, async () => {
 		const ctx = context.active() // before the first await
 		const project = await (await fetch(`/api/projects/${params.id}`)).json()
-		const members = await context.with(ctx, () => fetch(`https://api.acme.com/teams/${project.teamId}/members`))
+		const members = await context.with(ctx, () =>
+			fetch(`https://api.acme.com/teams/${project.teamId}/members`),
+		)
 		return { project, members: await members.json() }
 	})
 ```

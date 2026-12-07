@@ -1,6 +1,6 @@
 ---
 title: "Frontend tracing for Angular"
-description: "Trace Angular Router navigations, resolvers and HttpClient requests as OpenTelemetry traces linked to your backend, report errors Angular's ErrorHandler catches, and join the @angular/ssr render to the browser page load."
+description: "Trace Angular Router navigations, resolvers, HttpClient calls, and ErrorHandler errors with OpenTelemetry, and link @angular/ssr to page loads."
 group: "Frontend"
 order: 6
 navLabel: "Angular"

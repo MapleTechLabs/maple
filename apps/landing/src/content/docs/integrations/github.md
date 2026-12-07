@@ -1,8 +1,9 @@
 ---
-title: "GitHub"
-description: "Install the Maple GitHub App to sync repositories and commit history, resolve commit SHAs in your telemetry, trace your GitHub Actions runs, and give Maple's agents read access to your source code."
+title: "GitHub integration: Actions & audit log"
+description: "Install the Maple GitHub App to trace GitHub Actions runs and logs, resolve commit SHAs in telemetry, stream audit events, and power AI investigations."
 group: "Integrations"
 order: 4
+navLabel: "GitHub"
 icon: "github"
 ---
 
@@ -12,8 +13,8 @@ Once connected, the integration does four things:
 
 - **Commit context in telemetry.** When your services report the `vcs.ref.head.revision` resource attribute, Maple resolves the SHA against synced commits. The trace view and service pages show a commit hover card with the author, message and a link to GitHub.
 - **CI traces.** Every finished GitHub Actions run becomes a trace under the `github-actions` service: the run is the root span, each job a child span, and each step a span inside its job. No workflow changes are needed. Each job's log comes along as logs on those spans.
-- **Audit log.** Maple writes changes to the organization's people, access, repositories and protections, force pushes and more to the audit log in the Security section, in categories you pick. Only organization admins can read the audit log.
-- **Source code for Maple's agents.** Investigations and pull request review read your repositories through the app installation, so they can go from an exception in a trace to the code that raised it. These reads are not offered to third-party assistants on the [MCP server](/docs/reference/mcp).
+- **Audit log.** Maple writes changes to the organization's people, access, repositories, protections, force pushes, and more to **Security → Audit log**, in categories you pick. Only organization admins can read the audit log.
+- **Source code for Maple's agents.** [Investigations](/docs/investigations/overview) and [pull request code review](/docs/code-review/overview) read your repositories through the app installation, so they can go from an exception in a trace to the code that raised it. These reads are not offered to third-party assistants on the [MCP server](/docs/reference/mcp).
 
 ## Prerequisites
 
@@ -58,7 +59,7 @@ Maple receives GitHub's `workflow_run` and `workflow_job` webhooks for the repos
     - The run is a `SERVER` span named `RUN <workflow>` (for example `RUN CI`), from when it started to when it finished.
     - A job that waited a second or more for a runner spans from when it was queued to when it finished, with a `Waiting for a runner` child span for that wait. Otherwise the job span starts when the runner picked the job up. A job that never started has no length. The wait is always on the job span as `maple.cicd.queue_duration_ms`.
     - Each step is a span inside its job, named without the commit a pinned action points at (`Run actions/checkout`, not `Run actions/checkout@3d3c42e…`). Steps that never ran are left out.
-- **Status:** failed and timed-out runs, jobs and steps are `Error` with `error.type` set, passing ones are `Ok`, and cancelled or skipped ones carry no status.
+- **Status:** failed and timed-out runs, jobs and steps are `Error` with `error.type` set, passing ones are `Ok`, and canceled or skipped ones carry no status.
 - **Failure reasons:** for a failed job, Maple reads the annotations GitHub recorded on it (test failures, compiler errors). The most specific one becomes the job span's status message and `maple.cicd.failure.reason`. Up to 20 of them, failures first, are `cicd.annotation` events on the job span with `code.file.path` and `code.line.number`.
 - **Attributes:** spans follow the OpenTelemetry CI/CD conventions (`cicd.pipeline.name`, `cicd.pipeline.run.id`, `cicd.pipeline.action.name`, `cicd.pipeline.result`, `cicd.pipeline.task.name`, `cicd.pipeline.task.run.id`, `cicd.pipeline.task.run.result`, `cicd.pipeline.task.run.url.full`, `cicd.worker.name`) plus `vcs.ref.head.name`, `vcs.ref.head.revision` and `vcs.change.id` (the pull request number). Jobs and steps are both tasks. A step's URL links to its line in the job log. The resource carries `vcs.repository.name`, `vcs.owner.name` and `vcs.repository.url.full`, so you can filter CI traces by repository.
 
@@ -81,7 +82,7 @@ Logs arrive a few seconds after their job's spans, since GitHub publishes a log 
 
 Maple writes GitHub events to **Security → Audit log** under the GitHub platform, one entry per webhook delivery. Each entry names who acted (the GitHub user or bot), what changed and the organization or account it belongs to.
 
-Events are grouped into categories, each with its own switch under **Audit log** on the GitHub source in **Sources**. The action column is what an audit log detection matches. A detection on an action also counts its sub-actions, so `push.forced` alerts on every force push while `push.forced.default_branch` alerts only on the default branch.
+Events are grouped into categories, each with its own switch under **Audit log** on the GitHub source in **Sources**. The action names in parentheses under **Events and actions** are what an audit log detection matches. A detection on an action also counts its sub-actions, so `push.forced` alerts on every force push while `push.forced.default_branch` alerts only on the default branch.
 
 | Category                          | On by default | Events and actions                                                                                                                             | Needs                                                                                                     |
 | --------------------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |

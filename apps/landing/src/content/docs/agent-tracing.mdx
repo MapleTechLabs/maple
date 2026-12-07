@@ -1,6 +1,6 @@
 ---
-title: "Trace your AI agent"
-description: "Setup guides for sending each supported agent framework and LLM gateway to Maple as one Agent Session per conversation."
+title: "Trace AI agents with OpenTelemetry"
+description: "Setup guides for sending each supported AI agent framework and LLM gateway to Maple via OpenTelemetry as one Agent Session per conversation."
 group: "AI Frameworks"
 order: 0
 navLabel: "Overview"
@@ -40,7 +40,7 @@ Use the **Public key** (`maple_pk_…`) from **Settings → Ingestion**. The age
 
 <GuideGrid cards={AGENT_GATEWAY_CARDS} />
 
-If you use a gateway such as OpenRouter or LiteLLM together with a framework, instrument only the framework. Otherwise every model call is recorded twice. The [OpenRouter guide](/docs/agent-tracing/openrouter) covers the one exception.
+If you use a gateway such as OpenRouter, Cloudflare AI Gateway, or LiteLLM together with a framework, instrument only the framework—otherwise every model call is recorded twice. If you need gateway-only metadata such as cost, the [OpenRouter](/docs/agent-tracing/openrouter#nest-broadcast-under-your-own-traces), [Cloudflare AI Gateway](/docs/agent-tracing/cloudflare-ai-gateway#nest-the-gateway-span-under-your-own-traces), and [LiteLLM](/docs/agent-tracing/litellm#trace-at-the-litellm-proxy) guides show how to nest gateway spans under your app's traces.
 
 ## Connection details
 

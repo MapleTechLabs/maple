@@ -74,7 +74,7 @@ public static void main(String[] args) {
 
 Spring Boot doesn't read `.env` files, so set `MAPLE_INGEST_KEY` in the environment that starts the JVM.
 
-For an EU organization, use `https://ingest.eu.maple.dev`. The tracing `endpoint` property takes the full URL, so keep `/v1/traces` on the end.
+For an EU organization, use `https://ingest.eu.maple.dev` for both properties—keep `/v1/traces` on `management.otlp.tracing.endpoint` and `/v1/metrics` on `management.otlp.metrics.export.url`.
 
 To skip metrics, replace the two metrics lines with `management.otlp.metrics.export.enabled=false`.
 
@@ -149,7 +149,7 @@ public class MapleAiObservationConfig {
 	}
 
 	// Spring AI hands a failing tool's message back to the model and ends the tool span OK.
-	// Mark the span failed first, then keep the default behaviour.
+	// Mark the span failed first, then keep the default behavior.
 	@Bean
 	ToolExecutionExceptionProcessor toolExecutionExceptionProcessor(ObservationRegistry registry) {
 		ToolExecutionExceptionProcessor fallback = DefaultToolExecutionExceptionProcessor.builder().build();
@@ -257,3 +257,4 @@ Send two or three messages with the same conversation id, including one that cal
 - [Agent Sessions overview](/docs/agent-sessions/overview)
 - [Spring AI observability reference](https://docs.spring.io/spring-ai/reference/observability/index.html)
 - [Spring Boot tracing reference](https://docs.spring.io/spring-boot/reference/actuator/tracing.html)
+- [All agent tracing guides](/docs/agent-tracing): compare supported frameworks, provider SDKs, and gateways.

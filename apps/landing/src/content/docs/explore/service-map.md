@@ -1,8 +1,9 @@
 ---
-title: "Service map"
+title: "Service map and dependency graph"
 description: "A live graph of your services and the databases they call, drawn from trace context, with call volume, error rate, and latency on every node and edge."
 group: "Explore"
 order: 5
+navLabel: "Service map"
 ---
 
 The **Service map** draws your services and the databases they call as a graph. Maple builds it from your traces: an edge appears when one service calls another with trace context propagated, or when a service calls a database. Each node shows throughput, error rate and latency. Each edge shows call volume and errors. Click a node to see its details.
@@ -42,12 +43,12 @@ Service nodes show requests per second (**req/s** or **calls/s**), error percent
 
 <figure class="shot">
   <img src="/screenshots/docs/service-map-01-map.webp" alt="The Service map in 2D: services grouped by namespace, each node showing requests per second, error percentage and average latency, with animated edges to databases such as Postgres, ClickHouse and Tinybird on the right." loading="lazy" />
-  <figcaption>The Service map. Databases and external services sit to the right of the services that call them.</figcaption>
+  <figcaption>The Service map. Databases, caches, and queues tagged with `db.system.name` sit to the right of the services that call them.</figcaption>
 </figure>
 
 Node color follows error rate. The legend shows **Healthy**, **Degraded** (above 1%) and **Error** (above 5%).
 
-Each edge shows its call count and, when above zero, its error percentage. Counts come from traced requests. When your SDK samples traces, counts are prefixed with `~` and the real rate may be higher. See [Sampling and throughput](/docs/concepts/sampling-throughput).
+Each edge shows its call count and, when above zero, its error percentage. When your SDK samples traces, Maple estimates call counts from span weights and prefixes them with `~`. See [Sampling and throughput](/docs/concepts/sampling-throughput).
 
 The map shows at most 200 edges.
 

@@ -1,9 +1,9 @@
 ---
-title: "Google Cloud with Terraform or Alchemy"
+title: "Google Cloud setup: Terraform & Alchemy"
 description: "Connect Google Cloud to Maple from your own infrastructure code: a generated Terraform or Alchemy file with every resource inline."
 group: "Integrations"
 order: 10
-navLabel: "Google Cloud with Terraform"
+navLabel: "Google Cloud (IaC)"
 icon: "googlecloud"
 ---
 

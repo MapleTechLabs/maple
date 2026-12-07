@@ -1,6 +1,6 @@
 ---
-title: "Effect SDK"
-description: "OpenTelemetry traces, logs, and metrics for Effect applications across Node.js, Bun, Deno, browsers, and Cloudflare Workers."
+title: "Maple Effect SDK for OpenTelemetry"
+description: "OpenTelemetry traces, logs, and metrics for Effect apps on Node.js, Bun, Deno, browsers, Cloudflare Workers, and Foldkit."
 group: "Instrumentation"
 order: 1
 navLabel: "Effect"

@@ -1,8 +1,9 @@
 ---
-title: "Vercel"
-description: "Connect a Vercel team with an access token. Maple creates log, trace and AI Gateway drains on the team, so request, function, build and edge logs, deployment traces, and AI Gateway usage arrive in Maple. Speed Insights, Web Analytics and audit log drains are optional."
+title: "Vercel integration: logs, traces & AI"
+description: "Connect Vercel to Maple to stream request, function, and build logs, deployment traces, AI Gateway spend, Speed Insights, Web Analytics, and audit logs."
 group: "Integrations"
-order: 11
+order: 12
+navLabel: "Vercel"
 icon: "vercel"
 ---
 
@@ -12,7 +13,7 @@ The Vercel integration connects one Vercel team to Maple with an access token. M
 - A trace drain for deployment traces.
 - An AI Gateway drain for model usage and cost.
 
-The data appears under **Infrastructure → Vercel** and in the [logs](/docs/explore/logs) and [traces](/docs/explore/traces) explorers. AI Gateway requests also appear in **Agent sessions**.
+The data appears under **Infrastructure → Vercel** and in the [logs](/docs/explore/logs) and [traces](/docs/explore/traces) explorers. AI Gateway requests also appear in [Agent sessions](/docs/agent-sessions/overview).
 
 You can also turn on drains for Speed Insights (Core Web Vitals), Web Analytics (page views and events) and the team's audit log. Maple also keeps a list of the team's projects and recent deployments.
 
@@ -25,7 +26,7 @@ You can also turn on drains for Speed Insights (Core Web Vitals), Web Analytics 
 
 ## Connect
 
-1. Open **Integrations → Vercel** in Maple.
+1. Open **Sources → Connect source → Vercel** (or **Settings → Integrations → Vercel**) in Maple.
 2. Paste the access token.
 3. Pick the team. Maple skips this step when the token can see only one team.
 4. Choose **All projects** or pick the projects to forward.

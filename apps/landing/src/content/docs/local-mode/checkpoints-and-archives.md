@@ -1,8 +1,9 @@
 ---
-title: "Checkpoints and archives"
-description: "How Maple Local protects your telemetry: automatic restore points, what happens after an unclean shutdown, reset and restore, and Parquet archives for long-term history."
+title: "Local checkpoints and Parquet archives"
+description: "Protect local telemetry with automatic checkpoints, dirty-store recovery, journaled resets, and Parquet archives you can query with DuckDB."
 group: "Local Mode"
 order: 2
+navLabel: "Checkpoints and archives"
 ---
 
 Maple Local keeps everything in one embedded ClickHouse store under `~/.maple/data`. Three mechanisms keep that store safe, and one keeps it small:

@@ -1,8 +1,9 @@
 ---
-title: "Code review"
-description: "Turn on pull request reviews for a GitHub repository, read what Maple posts on each push, talk to the reviewer with @maple, tune the rules per organization and repository, and track what reviews catch."
+title: "GitHub pull request AI code review"
+description: "Enable Maple AI code review on GitHub pull requests to catch issues with production telemetry context, enforce telemetry contracts, and chat via @maple."
 group: "Code Review"
 order: 1
+navLabel: "Code review"
 ---
 
 Maple reviews pull requests on GitHub. Each review reads the diff next to the production telemetry behind the changed code: the traffic of the operations it touches, open errors in those files, and the alerts and dashboards that read its spans and metrics. Findings come back on the pull request before you merge, and Maple checks production again after the change ships.
@@ -23,7 +24,7 @@ To review a repository that is not listed, click **Manage GitHub access** and gr
 
 Every push to a reviewed pull request gets a review of its head commit:
 
-- **A summary comment** with a confidence score and its reason, every finding, and the deploy steps found in the diff. The summaries of earlier pushes are folded away as outdated, so the pull request shows one review.
+- **A summary comment** with a confidence score (1–10) and its reason, every finding, and the deploy steps found in the diff. The summaries of earlier pushes are folded away as outdated, so the pull request shows one review.
 - **An inline review** with a comment on the line of each finding. A finding with an exact fix carries a GitHub suggestion you apply in one click.
 - **A check run** on the head commit, which also lists what the review checked, the production traffic of the changed code and the telemetry it adds or removes.
 
@@ -47,31 +48,14 @@ Turn on **Approve low-risk pull requests** and the review approves a pull reques
 
 The approval is a real GitHub review. It counts toward the approvals a branch requires, including on the author's own pull request, so with one required approval a low-risk change can merge with no person having read it. It never satisfies a `CODEOWNERS` review.
 
-Every one of these must hold:
+Every condition below must hold before Maple approves a pull request:
 
-- The review read the whole diff, not only the commits since the last review, and finished. On a repository that approves, a later push is reviewed whole whenever the rest of this list could still hold, so a pull request with several pushes can still be approved.
-- Maple could read the diff itself, and no changed file is under an ignored path. Every changed file has a patch to read: a binary file, or one too large for GitHub to show, has none and needs a person.
-- Maple checks the diff itself, whatever the review said it read. It does not approve in any of these cases:
-    - A changed file is of a kind the review does not read: generated files, tooling, lockfiles, or anything under `docs/` that is not `.md`, `.mdx`, `.rst`, `.txt` or `.adoc`.
-    - A file's patch is longer than the part the review is shown (1,500 lines or 60,000 characters).
-    - The pull request changes more than 500 files. The review is shown a list of at most 500.
-- The diff touches no sensitive path, however the review rated the risk. The comment names the paths. These paths are sensitive:
-    - CI and deploy configuration (`.github/`, `Dockerfile`, compose files, Terraform, `wrangler` and similar).
-    - `CODEOWNERS`.
-    - Lockfiles and dependency manifests such as `package.json`.
-    - Database migrations and `.sql` files.
-    - Paths named for sign-in, access or secrets (`auth`, `oauth`, `secrets`, `credentials`, `tokens`, `permissions`, `.env*`).
-    - The files the reviewer takes instructions from (`CLAUDE.md`, `AGENTS.md`, `.maple/`).
-- The diff is small: at most 400 changed lines across the reviewed files, and at most 25 changed files.
-- No warning or critical finding is open, including ones from earlier pushes. Notes are fine.
-- The reviewer itself reported a clean verdict, and every finding it sent could be read.
-- No warning or critical on the pull request was ever dismissed, or held back by the repository's lenses or the team's feedback, and the review did not find again one a person had closed. A person set it aside, so a person approves.
-- No warning or critical was closed by a reply or a resolved thread from the pull request's author, or from someone who cannot push to the repository. A later review that confirms the fix closes it for good.
-- The review rated the risk low. Auth, tenancy, migrations, billing and concurrency are never low.
-- The review judged that tests cover the change, or that it needs none. A review that did not assess tests does not approve.
-- No step before merge is left unticked, none was ticked by the pull request's author, and no telemetry contract is broken.
-- The confidence is 9 or more.
-- The pull request is open and not a draft, it targets the repository's default branch, its head is still the commit reviewed, and its author can push to the repository.
+| Category | Required conditions |
+| --- | --- |
+| **Diff completeness & size** | Review read the whole diff (not incremental) and finished; every changed file has a readable text patch (no binaries, ignored paths, generated files, tooling, lockfiles, or non-text files under `docs/`); no file patch exceeds 1,500 lines / 60,000 chars; PR changes ≤ 500 total files, and ≤ 25 reviewed files / ≤ 400 changed lines. |
+| **Sensitive paths (always blocked)** | Must not touch CI/deploy config (`.github/`, `Dockerfile`, compose, Terraform, `wrangler`), `CODEOWNERS`, lockfiles or dependency manifests (`package.json`), database migrations / `.sql` files, auth/secret paths (`auth`, `oauth`, `secrets`, `credentials`, `tokens`, `permissions`, `.env*`), or reviewer instructions (`CLAUDE.md`, `AGENTS.md`, `.maple/`). |
+| **Findings, risk & confidence** | Clean reviewer verdict; confidence **9 or higher** (on the 1–10 scale); risk rated **low** (auth, tenancy, migrations, billing, and concurrency are never low); tests assessed as covering the change or unnecessary; no open `warn` or `critical` findings (`info` findings are fine); no `warn`/`critical` ever dismissed, suppressed by lenses/feedback, re-raised after human close, or closed by the PR author / non-push user; no unticked before-merge steps (or steps ticked by the PR author); no broken telemetry contract. |
+| **PR & branch state** | PR is open, not a draft, targets the repository's default branch, its head still matches the reviewed commit, and the author has push access to the repository. |
 
 Maple dismisses its approval in each of these cases:
 
@@ -80,11 +64,9 @@ Maple dismisses its approval in each of these cases:
 - A later review of the same commit ends early.
 - The pull request is moved to another base branch, since that changes what merges.
 
-Editing the title or description leaves the approval in place. If Maple cannot withdraw an approval, it says so in a comment on the pull request so a person can dismiss it.
+Editing the title or description leaves the approval in place. If Maple cannot withdraw an approval, it says so in a comment on the pull request so a person can dismiss it. Turning the rule off leaves existing approvals in place.
 
-Turning the rule off leaves existing approvals in place.
-
-On a protected branch, GitHub may only let a repository admin, or someone listed as allowed to dismiss reviews, dismiss a review. So also turn on **Dismiss stale pull request approvals when new commits are pushed** in the branch's protection or ruleset.
+> **Protected branches:** GitHub may restrict review dismissal to repository admins or explicitly allowed actors. Also enable **Dismiss stale pull request approvals when new commits are pushed** in your branch protection or ruleset.
 
 Changes to these settings are recorded in the audit log.
 

@@ -1,8 +1,9 @@
 ---
-title: "Services"
-description: "Latency percentiles, error rate, throughput, and Apdex for every service that sends traces, with a detail page per service for its endpoints, operations, dependencies, and deploys."
+title: "Monitor service health, latency & deploys"
+description: "Monitor latency percentiles, error rate, throughput, Apdex, endpoints, dependencies, and deploy regressions for every OpenTelemetry service."
 group: "Explore"
 order: 4
+navLabel: "Services"
 ---
 
 The **Services** page lists every service that sent spans in the selected time range, with latency percentiles, error rate and throughput. Open a service to see its charts over time, its HTTP endpoints, its operations, the services and databases it calls, and its open error issues.
@@ -67,9 +68,9 @@ Panels below the charts:
 - **Uptime**: the [uptime checks](/docs/alerting/uptime-monitoring) attached to this service, each with its recent results and pass rate. **Open in Alerts** opens the **Uptime** tab. Hidden when no check watches the service.
 - **Source maps**: the newest release you uploaded [source maps](/docs/errors/source-maps) for, with its **Files** count, when it was **Uploaded**, and when a map **Last mapped a stack**. The header links the GitHub repository when the commit resolved through the [GitHub integration](/docs/integrations/github). Hidden when the service has no source maps.
 - **Footprint**, in three sections:
-  - **Runs on**: where the service runs. Platform resources from connected integrations come first, then Kubernetes workloads with their pod count, CPU and memory.
-  - **Talks to**: the services and databases it calls.
-  - **Ingest this window**: logs, spans and metrics this service sent in the time range.
+    - **Runs on**: where the service runs. Platform resources from connected integrations come first, then Kubernetes workloads with their pod count, CPU and memory.
+    - **Talks to**: the services and databases it calls.
+    - **Ingest this window**: logs, spans and metrics this service sent in the time range.
 
 ### API
 
@@ -99,12 +100,12 @@ Maple detects a deploy when spans from a new `vcs.ref.head.revision` appear for 
 
 Maple compares a deploy's first 30 minutes with the 30 minutes before it, and gives it one verdict:
 
-| Verdict        | Meaning                                                                                                   |
-| -------------- | --------------------------------------------------------------------------------------------------------- |
-| **Errors up**  | The error rate at least doubled and rose by at least half a percentage point (from zero, half a point is enough). |
-| **Slower**     | p95 latency rose by at least a quarter and at least 10 ms.                                                |
-| **Verifying**  | The 30 minutes are not up yet. The badge counts the minutes, for example **Verifying 12/30 min**.         |
-| **Clean**      | No change worth flagging.                                                                                 |
+| Verdict        | Meaning                                                                                                                               |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| **Errors up**  | The error rate at least doubled and rose by at least half a percentage point (from zero, half a point is enough).                     |
+| **Slower**     | p95 latency rose by at least a quarter and at least 10 ms.                                                                            |
+| **Verifying**  | The 30 minutes are not up yet. The badge counts the minutes, for example **Verifying 12/30 min**.                                     |
+| **Clean**      | No change worth flagging.                                                                                                             |
 | **Not judged** | Fewer than 50 spans on one side of the deploy, so there is too little traffic to compare, or its minutes have aged out of the rollup. |
 
 Both sides need at least 50 spans before a deploy can be flagged. A deploy is flagged **Errors up** or **Slower** as soon as the change shows, before its 30 minutes are up.

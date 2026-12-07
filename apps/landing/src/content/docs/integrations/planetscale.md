@@ -1,9 +1,10 @@
 ---
-title: "PlanetScale"
-description: "Connect a PlanetScale organization to Maple with one authorization. Maple collects every branch's CPU, memory, storage, connections, and replica lag, registers webhooks, and adds your databases to the service map."
+title: "PlanetScale integration: DB metrics"
+description: "Connect PlanetScale via OAuth to collect branch CPU, memory, disk, connections, WAL, and replica lag metrics and map database dependencies."
 group: "Integrations"
 order: 3
 icon: "planetscale"
+navLabel: "PlanetScale"
 ---
 
 You connect a PlanetScale organization once, with an OAuth authorization. The authorization covers everything Maple reads: the database inventory, query insights, branch metrics from PlanetScale's [metrics API](https://planetscale.com/docs/api/reference/get_branch_metrics), and the webhooks Maple registers for you. Maple reads every branch's metrics every 5 minutes, and picks up new branches and databases on its own.

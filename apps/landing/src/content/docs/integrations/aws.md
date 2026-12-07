@@ -1,8 +1,9 @@
 ---
-title: "AWS"
-description: "Connect an AWS account with a read-only IAM role, deployed as a CloudFormation stack from AWS CloudShell, in the console, or with Terraform. Maple assumes the role with short-lived OIDC tokens it signs for your connection, and stores no AWS secret."
+title: "AWS integration: CloudWatch & audit log"
+description: "Connect AWS to Maple with a read-only OIDC IAM role via CloudShell, console, or Terraform to stream CloudWatch metrics, CloudTrail audit logs, and inventory."
 group: "Integrations"
 order: 11
+navLabel: "AWS"
 icon: "aws"
 ---
 
@@ -14,9 +15,15 @@ Maple checks each connection every hour, and whenever you click **Sync now** on 
 
 A connection can also stream CloudWatch metrics to Maple (see [CloudWatch metrics](#cloudwatch-metrics)).
 
-A resource inventory, a security scan, the audit log and cost each come as a **module**: a policy of its own on the same role, added by deploying the stack again. Turn a module on with its switch under **What Maple collects** on the AWS source's Connection tab.
+A resource inventory, a security scan, the audit log, and cost each come as a **module**: a policy of its own on the same role, added by deploying the stack again. Turn a module on under **What Maple collects** on the AWS source's Connection tab:
 
-The **Audit log** module reads CloudTrail management write events into **Security → Audit log**: IAM changes, access keys, console sign-ins and resource changes. Read-only calls are left out. A role that already has the security scan's policy can read these events, so turning Audit log on there needs no new deploy.
+| Stream / module | What it collects | Where it appears in Maple |
+| --- | --- | --- |
+| **CloudWatch metrics** | ECS, EC2, load balancer, RDS, Lambda, and SQS metrics via Metric Streams + Firehose | **Infrastructure → AWS** |
+| **Audit log** | CloudTrail management write events (IAM, access keys, console sign-ins, resource changes) | **Security → Audit log** |
+| **Resource inventory** | Account resources and configuration snapshots | **Infrastructure → AWS** |
+| **Security scan** | Account security posture findings (its policy also covers Audit log) | **Security** |
+| **Cloud cost** | Daily billed AWS spend and usage | **Cloud cost → Spend** ([Cloud and AI cost](/docs/cost/overview)) |
 
 ## Prerequisites
 
@@ -84,7 +91,7 @@ To stop streaming, turn the metric stream off in Maple and run the setup script 
 
 ## Audit what Maple does
 
-Every time Maple assumes the role, CloudTrail records an `AssumeRoleWithWebIdentity` event in your account, with the role `MapleIntegration-<id>` and the session name `maple-<id>`. The calls Maple then makes carry the same session name, so a CloudTrail Lake or Athena query on it lists everything Maple read. Maple assumes the role for the hourly check, for each cost sync when that module is on, and when you check or sync the connection. An assume outside that rhythm, or another session name on the role, is worth a look.
+Every time Maple assumes the role, CloudTrail records an `AssumeRoleWithWebIdentity` event in your account, with the role `MapleIntegration-<id>` and the session name `maple-<id>`. The calls Maple then makes carry the same session name, so a CloudTrail Lake or Athena query on it lists everything Maple read. Maple assumes the role for the hourly check, for each cost sync when that module is on, and when you check or sync the connection. A role assumption outside that rhythm, or another session name on the role, is worth investigating.
 
 To cut Maple off at once, delete the role, or remove its trust in Maple's identity provider: Maple holds no other way into the account.
 

@@ -1,8 +1,9 @@
 ---
-title: "Quickstart"
-description: "Send your first trace to Maple in about five minutes, from your own stack or with a single curl request."
+title: "Quickstart: send your first OpenTelemetry trace"
+description: "Send your first OpenTelemetry trace to Maple in five minutes using Node.js, Next.js, Python, Go, Java, .NET, Laravel, Ruby, Effect, or curl."
 group: "Getting Started"
 order: 2
+navLabel: "Quickstart"
 ---
 
 import LanguageTabs from "../../../components/docs/LanguageTabs.astro"
@@ -34,7 +35,7 @@ export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20YOUR_INGEST_KEY"
 export OTEL_SERVICE_NAME="quickstart"
 ```
 
-The endpoint is the base URL. Maple takes OTLP over HTTP (protobuf or JSON) and OTLP over gRPC on the same host and port 443, so your SDK's default protocol works as long as the exporter package for it is installed.
+The endpoint is the base URL. Encode the space after `Bearer` as `%20` in `OTEL_EXPORTER_OTLP_HEADERS` (as required by the OpenTelemetry environment variable spec). Maple takes OTLP over HTTP (protobuf or JSON) and OTLP over gRPC on the same host and port 443, so your SDK's default protocol works as long as the exporter package for it is installed.
 
 HTTP exporters append `/v1/traces`, `/v1/logs` and `/v1/metrics` themselves. gRPC exporters use the base URL as is. You never need port `4317`.
 
@@ -161,7 +162,7 @@ func main() {
 }
 ```
 
-Run it with `go run .` and call `curl localhost:8080/hello`. Each request becomes a server span, named after `OTEL_SERVICE_NAME`. For logs, metrics, gRPC and `database/sql`, see the [Go guide](/docs/guides/instrumentation-go).
+Run it with `go run .` and call `curl localhost:8080/hello`. Each request becomes a server span under the service named by `OTEL_SERVICE_NAME`. For logs, metrics, gRPC, and `database/sql`, see the [Go guide](/docs/guides/instrumentation-go).
 
 </LanguageTab>
 

@@ -1,9 +1,10 @@
 ---
-title: "WarpStream"
-description: "Monitor WarpStream clusters in Maple. Scrape Agent /metrics endpoints directly, or pull consumer lag, request latency, and object-store health from WarpStream's hosted Prometheus endpoint."
+title: "WarpStream integration: Kafka metrics"
+description: "Monitor WarpStream virtual clusters in Maple by scraping the hosted Prometheus endpoint or Agent /metrics for consumer lag and latency."
 group: "Integrations"
 order: 2
 icon: "warpstream"
+navLabel: "WarpStream"
 ---
 
 WarpStream exposes Prometheus metrics in two places. Every Agent serves a local `/metrics` endpoint, and the WarpStream control plane offers a hosted, authenticated Prometheus endpoint per virtual cluster. Both work with [Maple's Prometheus scraping](/docs/integrations/prometheus). Pick the one that matches your network topology.

@@ -1,6 +1,6 @@
 ---
 title: "Single sign-on and SCIM provisioning"
-description: "Sign in to Maple through your identity provider with SAML 2.0 or OIDC, verify your email domains, enforce SSO, and provision members, roles and deprovisioning with SCIM 2.0. Self-serve add-ons on every plan."
+description: "Configure SAML 2.0 or OIDC single sign-on, verify email domains, add break-glass admins, and automate member and role provisioning with SCIM 2.0."
 group: "Reference"
 order: 11
 ---

@@ -1,6 +1,6 @@
 ---
-title: "Node.js instrumentation"
-description: "Instrument a Node.js application with OpenTelemetry and send traces, logs, and metrics to Maple."
+title: "Node.js OpenTelemetry instrumentation"
+description: "Set up the OpenTelemetry Node.js SDK for Express, Fastify, Hono, NestJS, Bun, or Deno to send traces, logs, and metrics to Maple."
 group: "Instrumentation"
 order: 5
 navLabel: "Node.js"
@@ -52,7 +52,10 @@ import { OTLPMetricExporter } from "@opentelemetry/exporter-metrics-otlp-proto"
 register()
 
 // OTEL_EXPORTER_OTLP_ENDPOINT switches to Maple Local (http://127.0.0.1:4318) without a code change.
-const MAPLE_ENDPOINT = (process.env.OTEL_EXPORTER_OTLP_ENDPOINT || "https://ingest.maple.dev").replace(/\/$/, "") // EU: https://ingest.eu.maple.dev
+const MAPLE_ENDPOINT = (process.env.OTEL_EXPORTER_OTLP_ENDPOINT || "https://ingest.maple.dev").replace(
+	/\/$/,
+	"",
+) // EU: https://ingest.eu.maple.dev
 const MAPLE_KEY = "YOUR_INGEST_KEY"
 
 const headers = { authorization: `Bearer ${MAPLE_KEY}` }
@@ -241,14 +244,14 @@ import { httpInstrumentationMiddleware } from "@hono/otel"
 
 const app = new Hono()
 app.use(
-  httpInstrumentationMiddleware({
-    serviceName: "my-node-app",
-    // url.full holds the whole URL by default, query string included. Drop it so tokens in it are not exported.
-    getUrlFull: (c) => {
-      const url = new URL(c.req.url)
-      return `${url.origin}${url.pathname}`
-    },
-  }),
+	httpInstrumentationMiddleware({
+		serviceName: "my-node-app",
+		// url.full holds the whole URL by default, query string included. Drop it so tokens in it are not exported.
+		getUrlFull: (c) => {
+			const url = new URL(c.req.url)
+			return `${url.origin}${url.pathname}`
+		},
+	}),
 )
 ```
 

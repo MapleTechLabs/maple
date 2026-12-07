@@ -1,17 +1,17 @@
 ---
-title: "Trace Claude API and Claude SDK calls with OpenTelemetry"
-description: "Turn on the Claude SDK's built-in OpenTelemetry tracing, or add Maple as a destination in the Claude Console, so each conversation shows up in Maple as one Agent Session."
+title: "Trace Claude API & SDK with OpenTelemetry"
+description: "Trace @anthropic-ai/sdk calls or export from the Claude Console with OpenTelemetry so each conversation shows up in Maple as one Agent Session."
 group: "AI Frameworks"
 order: 14.5
 navLabel: "Claude API & SDK"
 icon: "claude"
 ---
 
-The Claude SDK and the Claude API export OpenTelemetry spans (beta). SDK tracing runs in your process and nests Claude's spans under your own. API tracing runs at Anthropic once you add a destination in the Claude Console. Start with the SDK: it carries the conversation id that Agent Sessions groups by.
+The Claude TypeScript SDK (`@anthropic-ai/sdk`) and the Claude API export OpenTelemetry spans (beta). SDK tracing runs in your process and nests Claude's spans under your own. API tracing runs at Anthropic once you add a destination in the Claude Console. Start with the SDK: it carries the conversation ID that [Agent Sessions](/docs/agent-sessions/overview) groups by.
 
 Pass a `conversationId` with every request, or each request becomes a session of its own.
 
-Tested with `@anthropic-ai/sdk` 0.135.0. For the Claude Agent SDK or Claude Code, use the [Claude Agent SDK guide](/docs/agent-tracing/claude-agent-sdk).
+Tested with `@anthropic-ai/sdk` 0.135.0 (TypeScript). For Python's `anthropic` SDK, use [OpenAI, Anthropic & Gemini SDKs](/docs/agent-tracing/provider-sdks). For the Claude Agent SDK or Claude Code, use the [Claude Agent SDK guide](/docs/agent-tracing/claude-agent-sdk).
 
 ## Set up SDK tracing
 
@@ -40,11 +40,11 @@ export const sdk = new NodeSDK({
 sdk.start()
 ```
 
-Point the exporter at Maple with a private ingest key (`maple_sk_…`) from **Settings → Ingestion**:
+Point the exporter at Maple with an ingest key from **Settings → Ingestion** (prefer the private key, `maple_sk_…`, on servers so you can rotate `maple_pk_…` independently; both are accepted):
 
 ```bash
 export OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.maple.dev"   # https://ingest.eu.maple.dev for EU organizations
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer maple_sk_YOUR_INGEST_KEY"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20maple_sk_YOUR_INGEST_KEY"
 ```
 
 ## Send a conversation id with every request
@@ -172,3 +172,4 @@ Cost shows as unpriced, because Claude's spans carry token counts without a pric
 - [Agent Sessions overview](/docs/agent-sessions/overview): what Maple builds from these spans.
 - [Claude Agent SDK & Claude Code](/docs/agent-tracing/claude-agent-sdk): tracing agents built on the Agent SDK.
 - Anthropic's [OpenTelemetry guide](https://platform.claude.com/docs/en/manage-claude/opentelemetry) and [span reference](https://platform.claude.com/docs/en/api/opentelemetry/spans).
+- [All agent tracing guides](/docs/agent-tracing): compare supported frameworks, provider SDKs, and gateways.

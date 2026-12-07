@@ -1,13 +1,21 @@
 ---
-title: "Uptime checks"
-description: "Hosted HTTP, TCP, DNS and multi-step API checks in Maple: create a check, the settings and their ranges, assertions, multi-step checks, certificate expiry warnings, when a monitor goes down and recovers, finding a failed check's trace, setup from an AI assistant, the API, Terraform or Pulumi, and limits."
+title: "Hosted uptime checks (HTTP, TCP, DNS)"
+description: "Run hosted HTTP, TCP, DNS, and multi-step API uptime checks in Maple with assertions, 14-day TLS expiry warnings, and trace correlation."
 group: "Alerting"
 order: 5.2
+navLabel: "Uptime checks"
 ---
 
-An uptime check is a request Maple makes to your system on a schedule: an HTTP request to a URL, a TCP connection to a port, a DNS lookup, or a [sequence of HTTP requests](#multi-step-checks). It runs every 30 seconds to every 15 minutes from the app, and up to every hour from the API, MCP or Terraform. When a set number of checks fail in a row, the monitor goes down and opens an [incident](/docs/alerting/incidents) through the same routing as your alert rules. The next passing check brings it back up.
+An uptime check is a request Maple makes to your system on a schedule: an HTTP request to a URL, a TCP connection to a port, a DNS lookup, or a [sequence of HTTP requests](#multi-step-checks). It runs every 30 seconds to every 15 minutes from the app, and up to every hour from the API, MCP, or Terraform. When a set number of checks fail in a row, the monitor goes down and opens an [incident](/docs/alerting/incidents) notifying its destinations directly. The next passing check brings it back up.
 
-Every HTTP check sends a `traceparent` header. When the service you check is instrumented, a failed check opens as the trace your service recorded for that request, so the alert shows where the time went.
+| Check type | Create in | Assertions | Test before saving? |
+| --- | --- | --- | --- |
+| **HTTP** | App, API, MCP, Terraform, Pulumi, Alchemy | Status, body, headers, JSON path (MCP: status & body) | Yes (**Run test**) |
+| **TCP port** | App, API, MCP, Terraform, Pulumi, Alchemy | Connection succeeds | No |
+| **DNS record** | App, API, MCP, Terraform, Pulumi, Alchemy | Optional expected value | No |
+| **Multi-step** | API, Terraform, Pulumi, Alchemy | Per-step status, headers, body, JSON path | No |
+
+Every HTTP check sends a W3C `traceparent` header for distributed trace propagation. When the service you check is instrumented, a failed check opens as the trace your service recorded for that request, so the alert shows where the time went.
 
 For a cron job or worker that should report in, use a [heartbeat monitor](/docs/alerting/heartbeat-monitors). For an endpoint Maple cannot reach, such as one inside a private network, run [Collector HTTP checks](/docs/alerting/uptime-monitoring#check-private-endpoints-from-your-collector).
 
@@ -25,7 +33,7 @@ You need the engineer or admin role in the organization.
 5. Set **Check every** and **Down after**: how often the check runs and how many failures in a row put the monitor down.
 6. HTTP only: under **Up when**, click **Add check** to add assertions. See [Assertions](#assertions).
 7. Optional: pick the **Service** the endpoint belongs to. Its failures then show on that service's page and count toward its health.
-8. Under **Notify**, add [notification destinations](/docs/alerting/notification-destinations). Without one, the incident still opens in the inbox.
+8. Under **Notify**, add [notification destinations](/docs/alerting/notification-destinations) (uptime checks notify destinations directly rather than escalation chains). Without one, the incident still opens in the inbox.
 9. HTTP only: click **Run test** to run the check once before saving. It shows the status, the timing and the first assertion that failed.
 10. Click **Create monitor**. The first check runs within about one interval.
 

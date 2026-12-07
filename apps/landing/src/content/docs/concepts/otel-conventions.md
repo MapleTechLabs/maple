@@ -183,7 +183,7 @@ Besides the service map, these attributes drive the log chips and the AI error-d
 
 | Attribute                                   | What Maple does with it                                                                                         |
 | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `db.system.name` (legacy `db.system`)       | Scored 70 in log chips; with `db.namespace`, keys the service map database node; toned `emphasis` in log chips. |
+| `db.system.name` (legacy `db.system`)       | Scored 70 in log chips; with `db.namespace`, keys the service map database node; highlighted in log chips. |
 | `db.namespace`                              | Names the database node on the service map.                                                                     |
 | `db.query.text` (legacy `db.statement`)     | Scored 70; rendered in span detail; included as context in the error-debug prompt.                              |
 | `db.operation.name` (legacy `db.operation`) | Scored 70 (for example `"SELECT"`, `"INSERT"`).                                                                 |
@@ -211,7 +211,7 @@ These attributes drive the error banner in the log detail panel and the highest-
 | `error.message`     | Same as `exception.message` (legacy fallback).                       |
 | `error.type`        | Same as `exception.type` (legacy fallback).                          |
 
-Any attribute matching `exception.*` scores 100 (top of the log chips) and is toned `crit` (red).
+Any attribute matching `exception.*` scores 100 (top of the log chips) and is highlighted in red.
 
 If the message runs past 3 lines or 160 characters, the banner collapses by default and shows a **Show more** toggle.
 
@@ -222,9 +222,9 @@ For gRPC and other RPC frameworks.
 | Attribute              | What Maple does with it                                                     |
 | ---------------------- | --------------------------------------------------------------------------- |
 | `rpc.system`           | Names RPC dependencies when `rpc.service` is missing.                       |
-| `rpc.service`          | Scored 68 in log chips; toned `emphasis`. Names RPC dependencies.           |
-| `rpc.method`           | Scored 68; toned `emphasis`.                                                |
-| `rpc.grpc.status_code` | Scored 90 (just below HTTP status). Non-zero values are toned `crit` (red). |
+| `rpc.service`          | Scored 68 in log chips (highlighted). Names RPC dependencies.                     |
+| `rpc.method`           | Scored 68 in log chips (highlighted).                                             |
+| `rpc.grpc.status_code` | Scored 90 (just below HTTP status). Non-zero values are highlighted in red.       |
 
 ## User identity
 
@@ -240,14 +240,14 @@ These attributes promote user and customer context to the log chips, so it's vis
 
 `SeverityText` drives the per-row text color in the log list and the trace detail timeline.
 
-| SeverityText | SeverityNumber | Color theme    |
-| ------------ | -------------- | -------------- |
-| `TRACE`      | 1-4            | severity-trace |
-| `DEBUG`      | 5-8            | severity-debug |
-| `INFO`       | 9-12           | severity-info  |
-| `WARN`       | 13-16          | severity-warn  |
-| `ERROR`      | 17-20          | severity-error |
-| `FATAL`      | 21-24          | severity-fatal |
+| SeverityText | SeverityNumber | Display treatment            |
+| ------------ | -------------- | ---------------------------- |
+| `TRACE`      | 1-4            | Muted gray                   |
+| `DEBUG`      | 5-8            | Subtle secondary             |
+| `INFO`       | 9-12           | Standard neutral             |
+| `WARN`       | 13-16          | Amber warning                |
+| `ERROR`      | 17-20          | Red error + detail banner    |
+| `FATAL`      | 21-24          | Red critical + detail banner |
 
 `ERROR` and `FATAL` severities also show the error banner at the top of the log detail panel.
 
@@ -310,7 +310,7 @@ Common aliases are folded together (`node`/`nodejs`, `go`/`golang`). Keep the va
 
 ## Filter aliases
 
-In Maple's WHERE-clause search bar (trace list, log search, dashboard widgets), you can type a short alias and it resolves to the canonical attribute:
+In Maple's WHERE-clause **Advanced filter** (`F` on the trace list and log explorer, plus dashboard widgets), you can type a short alias and it resolves to the canonical attribute:
 
 | Alias                | Resolves to                                       |
 | -------------------- | ------------------------------------------------- |
@@ -376,3 +376,10 @@ For exact RED (rate, error, duration) metrics alongside sampled traces, derive m
 ## Data retention
 
 How long each signal is kept depends on your plan. See [Retention](/docs/reference/retention).
+
+## Next steps
+
+- [Instrument your application](/docs/instrumentation): OpenTelemetry setup guides by language and runtime.
+- [Traces](/docs/explore/traces): filter traces using canonical attributes and aliases.
+- [Service map](/docs/explore/service-map): how `db.system.name` and trace context build the dependency graph.
+- [Redaction and privacy](/docs/ingestion/redaction): scrub sensitive attributes before export.

@@ -1,6 +1,6 @@
 ---
 title: "Frontend tracing for Astro"
-description: "Trace Astro page loads, ClientRouter navigations and island errors with @maple-dev/browser, and join the first page load to the server render of on-demand pages."
+description: "Trace Astro page loads, ClientRouter navigations, and island errors with OpenTelemetry, and join on-demand server renders to pageload spans."
 group: "Frontend"
 order: 7
 navLabel: "Astro"
@@ -199,7 +199,10 @@ import { defineMiddleware } from "astro:middleware"
 
 export const onRequest = defineMiddleware(async ({ request, routePattern }, next) => {
 	// Name the server's request span after the route (GET /projects/[id]), like the browser spans
-	trace.getActiveSpan()?.setAttribute("http.route", routePattern).updateName(`${request.method} ${routePattern}`)
+	trace
+		.getActiveSpan()
+		?.setAttribute("http.route", routePattern)
+		.updateName(`${request.method} ${routePattern}`)
 
 	const response = await next()
 

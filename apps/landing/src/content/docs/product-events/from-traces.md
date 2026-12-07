@@ -1,6 +1,6 @@
 ---
 title: "Product events from traces"
-description: "Turn a span you already emit into a product event by annotating it with maple.product_event.* attributes. No second SDK call, and each event links back to the request that performed it."
+description: "Turn OpenTelemetry spans into product events using maple.product_event.* attributes—no extra SDK call, with every event linked to its trace."
 group: "Product Events"
 order: 2
 ---

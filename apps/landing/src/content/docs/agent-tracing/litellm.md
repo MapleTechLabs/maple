@@ -1,6 +1,6 @@
 ---
-title: "Trace LiteLLM agents and the LiteLLM Proxy with OpenTelemetry"
-description: "Send LiteLLM's model-call spans to Maple from the Python SDK or the LiteLLM Proxy, and add the agent and tool spans that group each conversation into one Agent Session."
+title: "Trace LiteLLM SDK & Proxy with OpenTelemetry"
+description: "Send LiteLLM Python SDK or Proxy spans to Maple with OpenTelemetry, plus agent and tool spans for one Agent Session per conversation."
 group: "AI Gateways"
 order: 3
 navLabel: "LiteLLM"
@@ -287,3 +287,4 @@ Run a conversation with two messages and a tool call, then open **Agent sessions
 
 - [Agent Sessions overview](/docs/agent-sessions/overview)
 - [LiteLLM: OpenTelemetry v2](https://docs.litellm.ai/docs/observability/opentelemetry_v2)
+- [All agent tracing guides](/docs/agent-tracing): compare supported frameworks, provider SDKs, and gateways.

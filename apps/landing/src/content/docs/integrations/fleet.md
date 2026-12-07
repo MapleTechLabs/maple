@@ -1,8 +1,9 @@
 ---
-title: "Fleet"
-description: "Connect a Fleet server with a read-only API token. Maple puts Fleet's admin activity in the audit log, and failing device policies and vulnerable software in Security → Devices."
+title: "Fleet integration: audit log & devices"
+description: "Connect Fleet with a read-only API token to stream admin activity into Maple's audit log and track failing device policies and CVEs in Security → Devices."
 group: "Integrations"
 order: 4.5
+navLabel: "Fleet"
 icon: "fleet"
 ---
 
@@ -37,7 +38,7 @@ The user needs a global role. A user with roles on single fleets only cannot rea
 
 ## 2. Connect
 
-1. Open **Integrations** in Maple and pick **Fleet** under **Security & audit**.
+1. Open **Settings → Integrations** in Maple and pick **Fleet** under **Security & audit**.
 2. Enter the address you open Fleet at in **Fleet URL**, for example `https://fleet.example.com`. A pasted API path is fine; Maple keeps the server's address.
 3. Paste the token into **API token** and click **Connect**.
 
@@ -86,17 +87,19 @@ The Devices page is for engineers and admins, as is the rest of the Security Cen
 
 Pointing the integration at a different server makes a new connection. Its audit log feed starts over from 7 days back, and the Devices page is empty until its first read, within 5 minutes.
 
+## Disconnect
+
 Disconnecting removes the token and the Devices findings. Audit log entries already written stay.
 
 ## Fleet's own traces
 
-The Fleet server can send its own traces to Maple over OpenTelemetry, so you can see its API and database latency like any other service. Set these on the Fleet server:
+The Fleet server can send its own [traces](/docs/explore/traces) and [logs](/docs/explore/logs) to Maple over OpenTelemetry (see [Ingest API](/docs/reference/ingest)), so you can inspect its API and database latency like any other service. Set these on the Fleet server with a private ingest key (`maple_sk_…`, see [Authentication](/docs/reference/authentication#ingest-keys)):
 
 ```bash
 FLEET_LOGGING_TRACING_ENABLED=true
 OTEL_SERVICE_NAME=fleet
 OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.maple.dev"   # https://ingest.eu.maple.dev for EU organizations
-OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"
+OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20YOUR_INGEST_KEY"
 ```
 
 Fleet can also export its server logs the same way with `FLEET_LOGGING_OTEL_LOGS_ENABLED=true`. See Fleet's [server configuration](https://fleetdm.com/docs/configuration/fleet-server-configuration) for the details of each setting.
@@ -106,3 +109,9 @@ Fleet can also export its server logs the same way with `FLEET_LOGGING_OTEL_LOGS
 1. After **Connect**, the Fleet card reads **Connected** with your organization name.
 2. Within 5 minutes, **Security → Audit log** lists Fleet as **Receiving** under its sources, and Fleet entries appear. Sign in to Fleet to make a fresh one.
 3. Within 5 minutes of connecting, **Security → Devices** shows your device count and any failing policies and vulnerable software.
+
+## Next steps
+
+- [Audit log detections](/docs/alerting/audit-log-detections): alert on wiped devices or failed Fleet sign-ins.
+- [Data regions](/docs/reference/regions): US and EU ingest hosts for Fleet's own traces.
+- [Roles and permissions](/docs/reference/roles): who can read the audit log and Security Center.

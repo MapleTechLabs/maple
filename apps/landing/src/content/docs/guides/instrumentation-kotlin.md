@@ -1,6 +1,6 @@
 ---
-title: "Kotlin instrumentation"
-description: "Instrument a Kotlin JVM application (Ktor, Spring Boot) with OpenTelemetry and send traces, logs, and metrics to Maple."
+title: "Kotlin & Ktor OpenTelemetry setup"
+description: "Instrument Kotlin, Ktor, and Spring Boot apps with the OpenTelemetry Java agent or SDK to send traces, logs, and metrics to Maple."
 group: "Instrumentation"
 order: 11
 navLabel: "Kotlin"
@@ -204,7 +204,7 @@ val client = HttpClient(CIO) {
 }
 ```
 
-### Spring Boot
+## Spring Boot
 
 Spring Boot apps in Kotlin work the same as Java apps. Use the agent, or for GraalVM native images use the [OpenTelemetry Spring Boot starter](https://opentelemetry.io/docs/zero-code/java/spring-boot-starter/), which reads the same `otel.*` properties:
 

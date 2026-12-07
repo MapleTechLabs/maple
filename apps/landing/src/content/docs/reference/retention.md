@@ -1,15 +1,16 @@
 ---
-title: "Retention"
-description: "How long hosted Maple keeps each kind of data: traces, logs, metrics, profiles, session replays, product events, error issues, alert history and the audit log, and custom retention on Enterprise."
+title: "Data retention"
+description: "Default and configurable retention periods in Maple for traces, logs, metrics, profiles, session replays, product events, alerts, and audit logs."
 group: "Reference"
 order: 10
+navLabel: "Retention"
 ---
 
 Hosted Maple deletes data automatically once it passes its retention period. The periods work the same in both [regions](/docs/reference/regions). Age is measured from the data's own timestamp (for example a span's start time), except session replay recordings, which age from when Maple received them.
 
 ## Set your own periods
 
-Traces, logs, metrics and profiles each have a period you can change in **Settings → Retention**: 3, 7, 14, 30, 60, 90, 180, 365 or 730 days. Session replays and product events keep their default period for now. A source can keep a signal for a period of its own, shorter or longer than the organization's, from its **Settings** tab. Changing a period needs the **Manage retention** permission.
+On all Maple Cloud plans, traces, logs, metrics, and profiles each have a period you can change in **Settings → Retention**: 3, 7, 14, 30, 60, 90, 180, 365, or 730 days. Session replays and product events keep their default period for now. A source can keep a signal for a period of its own, shorter or longer than the organization's, from its **Settings** tab. Changing a period needs the **Manage retention** permission.
 
 Data is stored under the period in force when it arrived:
 
@@ -31,7 +32,6 @@ When nothing is set, each signal keeps its default:
 | Session replays (recordings and their timeline events)                                            | 30 days  |
 | Continuous profiles                                                                               | 14 days  |
 | Product events                                                                                    | 365 days |
-| Profiles                                                                                          | 14 days  |
 | Error occurrences (the individual events behind error issues)                                     | 90 days  |
 | Hourly rollups of traces and logs (service overview, service map edges, trace and log aggregates) | 365 days |
 | Per-minute service overview rollups (charts over windows of a few days)                           | 90 days  |
@@ -41,7 +41,7 @@ Individual spans, log lines and data points cannot be read once they pass these 
 
 ## Custom retention
 
-On the Enterprise plan, an organization can keep traces, logs, metrics, session data, product events and profiles for its own period, from 1 to 800 days, set for the whole organization or for one source. A source without its own period uses the organization's. Contact support to set it up. Rollups keep the periods above.
+For Enterprise agreements, custom volume tiers, or bringing your own ClickHouse cluster with cluster-managed retention, contact support. Rollups keep the periods above.
 
 ## Error issues
 
@@ -52,15 +52,15 @@ On the Enterprise plan, an organization can keep traces, logs, metrics, session 
 | Resolved (`done`) for 14 days                                                            | The issue is archived                                                |
 | Grouped under an older fingerprinting scheme, after Maple changes how errors are grouped | The issue is archived, and new occurrences open a new issue          |
 | Archived for 90 days                                                                     | The issue is deleted, with its incidents, comments and state history |
-| A fingerprint that never became an issue                                                 | Forgotten after 7 days without a new occurrence                       |
+| A fingerprint that never became an issue                                                 | Forgotten after 7 days without a new occurrence                      |
 
 ## Alerts and audit history
 
-| Data                                                         | Kept for             |
-| ------------------------------------------------------------ | -------------------- |
-| Alert rule checks (each evaluation, with its observed value) | 365 days             |
-| Organization audit log (**Settings → Audit log**)            | 6 years (2,190 days) |
-| Audit events from connected tools stored in Maple's audit trail, such as a Vercel team's [audit log drain](/docs/integrations/vercel) | 400 days |
+| Data                                                                                                                                  | Kept for             |
+| ------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| Alert rule checks (each evaluation, with its observed value)                                                                          | 365 days             |
+| Organization audit log (**Settings → Audit log**; platform events also appear under **Security → Audit log**)                         | 6 years (2,190 days) |
+| Audit events from connected tools stored in Maple's audit trail, such as a Vercel team's [audit log drain](/docs/integrations/vercel) | 400 days             |
 
 Audit events that arrive as logs instead are kept for 30 days, like other logs.
 

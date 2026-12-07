@@ -1,8 +1,9 @@
 ---
-title: "Status pages"
-description: "Publish a hosted status page for your customers in Maple: components that follow your uptime monitors, incidents and maintenance notices, themes, password and internal pages, custom domains, break-glass posting, feeds, the API and limits."
+title: "Hosted status pages"
+description: "Publish a hosted status page in Maple linked to your uptime checks, with incident updates, custom domains, private access, and RSS/JSON feeds."
 group: "Alerting"
 order: 5.7
+navLabel: "Status pages"
 ---
 
 A status page tells your customers whether your product works. It lists components, such as API and Dashboard, with their current status and up to 90 days of daily uptime bars. It also shows open incidents, planned maintenance and incidents resolved in the last 14 days.

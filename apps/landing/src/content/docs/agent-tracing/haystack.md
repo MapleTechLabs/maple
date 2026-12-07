@@ -243,10 +243,9 @@ try:
     handle_message(chat_id, history, text)
 finally:
     provider.force_flush()
-    provider.shutdown()
 ```
 
-Long-running servers only need `provider.shutdown()` in their shutdown hook.
+For scripts that are about to exit—or long-running servers in their shutdown hook—call `provider.shutdown()` instead (do not call `shutdown()` in a warm serverless handler or notebook, because it stops future exports).
 
 ## Verify
 
@@ -264,3 +263,4 @@ Run a conversation of at least two turns, one with a tool call, and open **Agent
 ## Next steps
 
 - [Agent Sessions overview](/docs/agent-sessions/overview)
+- [All agent tracing guides](/docs/agent-tracing): compare supported frameworks, provider SDKs, and gateways.

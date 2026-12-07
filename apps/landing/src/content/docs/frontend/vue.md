@@ -1,6 +1,6 @@
 ---
 title: "Frontend tracing for Vue, Vue Router and Nuxt"
-description: "Trace Vue Router navigations, the data each page loads and the errors Vue catches with @maple-dev/browser, and join Nuxt's server render to the browser's page load."
+description: "Trace Vue Router navigations, data loading, and caught errors in Vue 3 and Nuxt with @maple-dev/browser, and join Nuxt SSR renders to pageloads."
 group: "Frontend"
 order: 4
 navLabel: "Vue & Nuxt"
@@ -61,7 +61,13 @@ This helper opens a span in `beforeEach`, ends it once Vue has rendered the new 
 // src/trace-router.ts
 import { MapleBrowser } from "@maple-dev/browser"
 import { nextTick } from "vue"
-import { isNavigationFailure, NavigationFailureType, type RouteLocation, type RouteLocationNormalized, type Router } from "vue-router"
+import {
+	isNavigationFailure,
+	NavigationFailureType,
+	type RouteLocation,
+	type RouteLocationNormalized,
+	type Router,
+} from "vue-router"
 
 // The deepest matched route, parents included: /projects/:id
 const templateOf = (to: RouteLocationNormalized) => to.matched.at(-1)?.path
@@ -79,7 +85,8 @@ export function traceRouter(router: Router) {
 
 	router.afterEach((to, _from, failure) => {
 		// cancelled: a newer navigation already ended this one; duplicated: a link to the page on screen
-		if (isNavigationFailure(failure, NavigationFailureType.cancelled | NavigationFailureType.duplicated)) return
+		if (isNavigationFailure(failure, NavigationFailureType.cancelled | NavigationFailureType.duplicated))
+			return
 		const origin = originOf(to)
 		// After Vue renders the new route, so the page's setup runs inside the span
 		void nextTick(() => {
@@ -221,7 +228,7 @@ Declare the key in `nuxt.config.ts` as `runtimeConfig: { public: { mapleIngestKe
 
 ### Data loading with useAsyncData
 
-Wrap the `useAsyncData` handler in `traced`:
+Wrap the `useAsyncData` handler in `traced` (Nuxt's generated Vue Router paths append `()` to dynamic params, so `/projects/:id()` matches the route template emitted on navigation spans):
 
 ```vue
 <!-- app/pages/projects/[id].vue -->

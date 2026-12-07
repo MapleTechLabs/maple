@@ -11,7 +11,7 @@ export const GET: APIRoute<{ doc: CollectionEntry<"docs"> }> = async ({ props: {
 	const jpeg = await renderDocsOg({
 		slug: doc.id,
 		title: doc.data.title,
-		description: doc.data.description,
+		description: doc.data.description.replaceAll("`", ""),
 		group: doc.data.group,
 		sdk: doc.data.sdk,
 		icon: doc.data.icon,

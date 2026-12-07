@@ -1,11 +1,13 @@
 ---
 title: "Web analytics"
-description: "What the Web analytics page shows: visitors, sessions, page views, referrers, devices, countries and custom events from the Maple browser SDK, AI traffic, Google Search Console data, and what data each part needs."
+description: "Track visitors, sessions, page views, referrers, custom events, AI crawler traffic, and Google Search Console data in Maple using @maple-dev/browser."
 group: "Product Events"
 order: 4
 ---
 
-**Web analytics** shows who visited your sites, which pages they read, and where they came from. It reads the sessions, page views and `track()` events that the Maple browser SDK already sends for session replay. There is no separate analytics script.
+**Web analytics** shows who visited your sites, which pages they read, and where they came from. It reads the sessions, page views, and `track()` events emitted by the Maple browser SDK (`@maple-dev/browser`)—no separate analytics script required. Session replay does not need to be turned on: setting `replay: { enabled: false }` still records page views, sessions, and `track()` events for Web analytics.
+
+> **One SDK, three capabilities:** `@maple-dev/browser` powers [Frontend tracing](/docs/frontend) (route/loader spans and SSR trace joining), [Session replays](/docs/session-replay/replays), and **Web analytics**. See the [Browser SDK reference](/docs/session-replay/browser-sdk) for every option.
 
 ## Prerequisites
 
@@ -82,9 +84,11 @@ Sort either table by a column, type to filter it, or open it larger with **Expan
 | One visitor across `example.com` and `app.example.com` | `privacy.crossSubdomainCookie` left on (the default) and the SDK on both sites.                                                                                                                                                                                                                                                                                                                                                     |
 | Events                                                 | `MapleBrowser.track(name, props)` calls.                                                                                                                                                                                                                                                                                                                                                                                            |
 | UTM source, medium and campaign                        | `utm_source`, `utm_medium` and `utm_campaign` on the landing URL.                                                                                                                                                                                                                                                                                                                                                                   |
-| Countries                                              | Country is resolved at the ingest gateway. When it is not available the tab says so, and it is never backfilled.                                                                                                                                                                                                                                                                                                                    |
+| Countries                                              | Country is resolved at the ingest gateway from the client IP. When it is not available the tab says so, and it is never backfilled.                                                                                                                                                                                                                                                                                                 |
+| AI crawlers and what they read                         | Backend OpenTelemetry HTTP server spans carrying the crawler's `user_agent.original` ([Instrument your application](/docs/instrumentation)).                                                                                                                                                                                                                                                                                        |
+| Search (queries, clicks, impressions)                  | Google Search Console connected via **Connect Search Console** on the **Search** tab.                                                                                                                                                                                                                                                                                                                                               |
 
-See [Consent](/docs/session-replay/browser-sdk#consent) for how the SDK handles consent and privacy signals.
+See [Browser SDK privacy, consent & masking](/docs/session-replay/privacy-and-consent) for how the SDK handles consent, cookieless mode, and privacy signals.
 
 ## Verify
 
@@ -94,10 +98,12 @@ Open your site in a browser with the SDK installed, visit two pages, then open *
 
 - **Page views appear but Unique visitors is 0.** No session carried a visitor id. Check `privacy.persistVisitorId`, consent, and Global Privacy Control.
 - **Numbers lower than another analytics tool.** Bots are excluded by default, and sessions only start once the SDK runs. Check the **Traffic** filter and the bot notice.
-- **Countries is empty.** Country is resolved at ingest, and only for traffic received after it was available.
+- **Countries is empty.** Country is resolved from the request IP at ingest (and is not backfilled for older traffic). If you proxy SDK traffic through your own server, make sure client IP headers are forwarded and not stripped.
 
 ## Next steps
 
-- [Browser SDK](/docs/session-replay/browser-sdk)
-- [Replays](/docs/session-replay/replays)
-- [Product events](/docs/product-events/overview)
+- [Browser SDK](/docs/session-replay/browser-sdk): full configuration, privacy, and consent options.
+- [Frontend tracing](/docs/frontend): trace route navigations, data loaders, and SSR renders.
+- [Replays](/docs/session-replay/replays): watch recorded sessions linked to traces.
+- [Funnels](/docs/product-events/funnels): measure conversion and drop-off across events.
+- [Product events](/docs/product-events/overview): send custom events from browser, traces, or backends.
