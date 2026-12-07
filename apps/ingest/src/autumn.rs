@@ -381,10 +381,10 @@ async fn flush_loop(
 enum SendOutcome {
     /// Autumn accepted the batch.
     Delivered,
-    /// Permanent 4xx client error (e.g. 400/404/422): retrying the identical
+    /// Permanent malformed-payload 4xx client error (400/422): retrying the identical
     /// payload will never succeed, so drop this sealed batch rather than looping forever.
     PermanentClientError,
-    /// Transient failure (429, 408, 5xx, transport): keep sealed and retry with
+    /// Transient failure (401/402/403/404/408/429, 5xx, transport): keep sealed and retry with
     /// the same idempotency key.
     Retryable,
 }
@@ -393,7 +393,7 @@ enum SendOutcome {
 struct FlushOutcome {
     /// At least one lookup or send failed transiently and remains pending for retry.
     had_retryable_failure: bool,
-    /// At least one batch was permanently rejected (400/404/422) and discarded.
+    /// At least one batch was permanently rejected (400/422) and discarded.
     had_permanent_drop: bool,
 }
 
@@ -536,9 +536,7 @@ impl UsageFlusher {
                 let body_text = resp.text().await.unwrap_or_default();
                 let is_permanent_client_error = matches!(
                     status,
-                    reqwest::StatusCode::BAD_REQUEST
-                        | reqwest::StatusCode::NOT_FOUND
-                        | reqwest::StatusCode::UNPROCESSABLE_ENTITY
+                    reqwest::StatusCode::BAD_REQUEST | reqwest::StatusCode::UNPROCESSABLE_ENTITY
                 );
                 if is_permanent_client_error {
                     warn!(
@@ -1836,11 +1834,7 @@ mod tests {
 
     #[tokio::test]
     async fn permanent_4xx_is_dropped_while_429_retries() {
-        for status in [
-            StatusCode::BAD_REQUEST,
-            StatusCode::NOT_FOUND,
-            StatusCode::UNPROCESSABLE_ENTITY,
-        ] {
+        for status in [StatusCode::BAD_REQUEST, StatusCode::UNPROCESSABLE_ENTITY] {
             let (api_url, mut rx) = spawn_autumn_stub(status).await;
             let tracker = AutumnTracker::spawn(
                 "sk_test".to_owned(),
@@ -1866,13 +1860,14 @@ mod tests {
             tracker.shutdown(Duration::from_secs(2)).await;
         }
 
-        // Credential/billing 4xx (401/402/403) and 429 must stay sealed and
-        // retry with the same idempotency key so rotated keys or temporary
-        // account states never drop billable usage.
+        // Credential/billing/routing 4xx (401/402/403/404) and 429 must stay sealed and
+        // retry with the same idempotency key so rotated keys, misrouted URLs, or
+        // not-yet-provisioned customers never drop billable usage.
         for status in [
             StatusCode::UNAUTHORIZED,
             StatusCode::PAYMENT_REQUIRED,
             StatusCode::FORBIDDEN,
+            StatusCode::NOT_FOUND,
             StatusCode::TOO_MANY_REQUESTS,
         ] {
             let (api_url, mut rx) = spawn_autumn_stub(status).await;
