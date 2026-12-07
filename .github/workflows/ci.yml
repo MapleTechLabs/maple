@@ -316,7 +316,7 @@ jobs:
 
                   - name: Test dashboard kit lint rules
                     if: ${{ matrix.shard == 'quality' }}
-                    run: bun test scripts/oxlint-plugins/ui-kit-rules.test.ts scripts/oxlint-plugins/kit-disable.test.ts
+                    run: bun test scripts/oxlint-plugins/ui-kit-rules.test.ts scripts/oxlint-plugins/systomic-rules.test.ts scripts/oxlint-plugins/kit-disable.test.ts
 
                   # oxlint reads no CSS: raw colours in dashboard stylesheets belong in tokens.css.
                   - name: Validate dashboard CSS colours

@@ -55,7 +55,7 @@ const header = (h: H, model: Model) =>
 				h.span.class("text-xs text-muted-foreground").children(String(topology.nodes.length)),
 			),
 		h.p.class("mt-2 text-2xs text-muted-foreground").children("Select a node to inspect its calls."),
-		Input(h, { id: "service-map-3d-find", className: "mt-4 h-8 text-xs" })
+		Input(h, { id: "service-map-3d-find", className: "mt-4 h-8 text-base sm:text-xs" })
 			.attrs({ "aria-label": "Find a service", placeholder: "Find a service…" })
 			.value(model.query)
 			.on("input", ({ value }) => Message.ChangedQuery({ value })),

@@ -101,7 +101,7 @@ export const defineChartBench = (
 				.attrs({
 					...options.attributes,
 					"data-testid": options.testId,
-					class: "min-h-screen bg-background p-6 text-foreground",
+					class: "min-h-dvh bg-background p-6 text-foreground",
 				})
 				.onMount(
 					ResolveThemeColors({ tokens: [...options.tokens] }).pipe(

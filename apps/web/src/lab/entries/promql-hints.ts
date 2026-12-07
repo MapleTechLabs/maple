@@ -71,7 +71,7 @@ const PromqlHints = EffectHtml.component({
 	update: { Noop: ($) => $.model },
 	view: (h) =>
 		h.div
-			.class("min-h-screen bg-background p-6")
+			.class("min-h-dvh bg-background p-6")
 			.children(
 				h.div
 					.class("grid max-w-5xl grid-cols-3 gap-4")

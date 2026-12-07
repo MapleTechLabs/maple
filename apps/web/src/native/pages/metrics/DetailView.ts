@@ -167,7 +167,7 @@ const scopedKeys = (state: DetailState): ReadonlyArray<string> =>
 		onSome: (rows) => Arr.map(rows, (row) => row.attributeKey),
 	})
 
-const TEXTAREA_CLASS = "min-h-8 resize-y text-xs"
+const TEXTAREA_CLASS = "min-h-8 resize-y text-base sm:text-xs"
 
 /** The where clause with its suggestions; it commits to the URL 400 ms after the last edit. */
 const WhereClause = (h: H, state: DetailState, summary: CatalogSummary) =>
@@ -238,7 +238,7 @@ export const QueryControls = (h: H, state: DetailState, summary: CatalogSummary,
 		}),
 		HStack(h, { gap: "2" }).children(
 			Label(h, "Every"),
-			Input(h, { id: "metric-step-interval", className: "h-8 w-20 text-xs" })
+			Input(h, { id: "metric-step-interval", className: "h-8 w-20 text-base sm:text-xs" })
 				.attrs({ "aria-label": "Step interval", placeholder: "Auto" })
 				.value(state.stepInput)
 				.on("input", ({ value }) => MetricDetailMessage.ChangedStepInput({ value }))

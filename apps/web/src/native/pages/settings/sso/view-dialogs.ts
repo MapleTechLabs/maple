@@ -123,7 +123,7 @@ const CertificateInput = (h: H, inputs: DraftInputs) => {
 	const state = stateOf(value, inputs.initial.certificate)
 	return Field(h, { state }).children(
 		FieldLabel(h, { ids, state }).children("Signing certificate"),
-		Textarea(h, { id: ids.control, controlClassName: "font-mono text-xs" })
+		Textarea(h, { id: ids.control, controlClassName: "font-mono text-base sm:text-xs" })
 			.attrs({
 				rows: "5",
 				placeholder: "-----BEGIN CERTIFICATE-----",

@@ -4,7 +4,7 @@ export const contextMenuTriggerStyles = "select-none"
 
 export const contextMenuPositionerStyles = "isolate z-55 outline-none"
 
-export const contextMenuContentStyles = `${anchoredPopupMotion} relative min-w-36 max-h-(--available-height) overflow-x-hidden overflow-y-auto rounded-xl border bg-popover not-dark:bg-clip-padding p-1 text-popover-foreground shadow-popup outline-none before:pointer-events-none before:absolute before:inset-0 before:rounded-xl-inset before:shadow-control`
+export const contextMenuContentStyles = `${anchoredPopupMotion} relative min-w-36 max-h-(--available-height) overflow-x-hidden overflow-y-auto scroll-py-1 rounded-xl border bg-popover not-dark:bg-clip-padding p-1 text-popover-foreground shadow-popup outline-none before:pointer-events-none before:absolute before:inset-0 before:rounded-xl-inset before:shadow-control`
 
 /** The row metrics every menu row shares: the select and combobox row size, 13px chrome. */
 const MENU_ROW =

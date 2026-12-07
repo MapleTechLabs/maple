@@ -63,7 +63,7 @@ export const TextField = (h: H, id: string, model: Model, options: TextFieldOpti
 	const field = options.field
 	const control =
 		options.isTextarea === true
-			? Textarea(h, { id: ids.control, className: "min-h-16 text-xs" })
+			? Textarea(h, { id: ids.control, className: "min-h-16 text-base sm:text-xs" })
 					.attrs({ placeholder: options.placeholder, "aria-labelledby": ids.label })
 					.value(fieldModel.value)
 					.on("input", ({ value }) => Msg.ChangedField({ field, value }))

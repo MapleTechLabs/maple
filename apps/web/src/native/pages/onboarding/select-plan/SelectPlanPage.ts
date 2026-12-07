@@ -69,7 +69,7 @@ export const SelectPlanView = <M, R = never>(
 ) =>
 	h.main
 		.class(
-			"relative min-h-screen overflow-hidden bg-background flex flex-col items-center justify-center py-12",
+			"relative min-h-dvh overflow-hidden bg-background flex flex-col items-center justify-center py-12",
 		)
 		.children(
 			HStack(h, {
@@ -84,7 +84,7 @@ export const SelectPlanView = <M, R = never>(
 			),
 			Layer(h).children(
 				h.div.class(
-					"absolute top-[20%] left-[50%] -translate-x-1/2 -translate-y-1/2 size-[40rem] rounded-full bg-primary-a1 blur-[100px]",
+					"absolute top-[20%] left-[50%] -translate-x-1/2 -translate-y-1/2 size-[40rem] rounded-full bg-[radial-gradient(closest-side,var(--color-primary-a1),transparent)] blur-lg",
 				),
 			),
 			VStack(h, {
