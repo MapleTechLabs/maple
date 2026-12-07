@@ -59,12 +59,14 @@ describe("selectedDevApps", () => {
 	})
 
 	it("selects the listed apps and drops names it does not know", () => {
-		process.env.MAPLE_DEV_APPS = "api, web,nope"
-		expect([...selectedDevApps()]).toEqual(["api", "web"])
+		process.env.MAPLE_DEV_APPS = "web, landing,nope"
+		expect([...selectedDevApps()]).toEqual(["web", "landing"])
 	})
 
-	it("includes security-audit automatically when ai is in a dev subset", () => {
-		process.env.MAPLE_DEV_APPS = "api,ai,web"
-		expect([...selectedDevApps()]).toEqual(["api", "ai", "web", "security-audit"])
+	it("includes security-audit automatically when api or ai is in a dev subset", () => {
+		process.env.MAPLE_DEV_APPS = "api,web"
+		expect([...selectedDevApps()]).toEqual(["api", "web", "security-audit"])
+		process.env.MAPLE_DEV_APPS = "ai,web"
+		expect([...selectedDevApps()]).toEqual(["ai", "web", "security-audit"])
 	})
 })

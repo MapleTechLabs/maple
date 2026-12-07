@@ -44,8 +44,8 @@ export const selectedDevApps = (): ReadonlySet<DevApp> => {
 	)
 	if (selected.length === 0) return new Set(DEV_APPS)
 	const apps = new Set<DevApp>(selected)
-	// `security-audit` used to live inside `ai`; keep `bun dev api ai web` serving its forwarded routes.
-	if (apps.has("ai")) apps.add("security-audit")
+	// `api` forwards `/api/security-audit/*` writes and settings here; keep `bun dev api web` serving them.
+	if (apps.has("api") || apps.has("ai")) apps.add("security-audit")
 	return apps
 }
 
