@@ -857,4 +857,38 @@ describe("peelOuterParens nesting bound", () => {
 		expect(elapsedMs).toBeLessThan(2_000)
 		expect(issue).not.toBeNull()
 	})
+
+	it("stays fast and accepts deeply parenthesized scalar projections", () => {
+		const depth = 4_000
+		const deepScalar = `SELECT ${Str.repeat(depth)("(")}1${Str.repeat(depth)(")")} FROM traces WHERE $__orgFilter`
+		const startedAt = Date.now()
+		const issue = rawSqlIssue(deepScalar)
+		const elapsedMs = Date.now() - startedAt
+		expect(elapsedMs).toBeLessThan(2_000)
+		expect(issue).toBeNull()
+	})
+
+	it("accepts standalone OFFSET, sibling CASE after grouped $__orgFilter, and source-free scalar subqueries over validated CTEs", () => {
+		expect(rawSqlIssue("SELECT Timestamp FROM traces WHERE $__orgFilter OFFSET 10")).toBeNull()
+		expect(
+			rawSqlIssue(
+				"SELECT Timestamp FROM traces WHERE ($__orgFilter AND CASE WHEN Duration > 0 THEN 1 ELSE 0 END = 1)",
+			),
+		).toBeNull()
+		expect(
+			rawSqlIssue("SELECT Timestamp FROM traces WHERE CASE WHEN $__orgFilter THEN 1 ELSE 0 END = 1")
+				?.code,
+		).toBe("InvalidMacro")
+		expect(
+			rawSqlIssue(
+				"WITH c AS (SELECT Timestamp FROM traces WHERE $__orgFilter) SELECT Timestamp, (SELECT 1) AS marker FROM c",
+			),
+		).toBeNull()
+		expect(rawSqlIssue("SELECT (SELECT 1)")?.code).toBe("MissingOrgFilter")
+		expect(
+			rawSqlIssue(
+				"WITH c AS (SELECT Timestamp FROM traces WHERE $__orgFilter) SELECT Timestamp, (SELECT count() FROM logs) AS n FROM c",
+			)?.code,
+		).toBe("MissingOrgFilter")
+	})
 })

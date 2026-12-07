@@ -639,7 +639,7 @@ const issue = (code: RawSqlIssueCode, message: string): RawSqlIssue => ({ code, 
 // Clause keywords that bound the boolean expression an org filter sits in.
 const CLAUSE_START_RE = /\b(?:SELECT|WHERE|PREWHERE|HAVING|ON|WHEN|THEN|ELSE|QUALIFY|USING)\b|,/gi
 const CLAUSE_END_RE =
-	/\b(?:GROUP|ORDER|LIMIT|HAVING|UNION|EXCEPT|INTERSECT|WINDOW|QUALIFY|SETTINGS|FORMAT|JOIN|INNER|LEFT|RIGHT|FULL|CROSS|ARRAY|WHERE|PREWHERE|WHEN|THEN|ELSE|END|FROM|SAMPLE)\b|,/i
+	/\b(?:GROUP|ORDER|LIMIT|OFFSET|HAVING|UNION|EXCEPT|INTERSECT|WINDOW|QUALIFY|SETTINGS|FORMAT|JOIN|INNER|LEFT|RIGHT|FULL|CROSS|ARRAY|WHERE|PREWHERE|WHEN|THEN|ELSE|END|FROM|SAMPLE)\b|,/i
 const BOOLEAN_KEYWORD_RE = /\b(?:AND|OR|NOT|WHERE|PREWHERE|ON|HAVING|WHEN|THEN|ELSE|SELECT|IN)\s*$/i
 
 /** `text[lo, hi)` with every nested parenthesised group blanked, offsets preserved. */
@@ -686,6 +686,7 @@ const ORG_FILTER_AFTER_CLAUSE_KEYWORDS = new Set([
 	"group",
 	"order",
 	"limit",
+	"offset",
 	"having",
 	"window",
 	"qualify",
@@ -796,7 +797,7 @@ const orgFilterEscapes = (
 		const lo = open + 1
 		const flat = flattenGroups(masked, lo, close)
 		const left = blankClosedCaseBlocks(Str.slice(0, atomStart - lo)(flat))
-		const right = Str.slice(atomEnd - lo)(flat)
+		const right = blankClosedCaseBlocks(Str.slice(atomEnd - lo)(flat))
 		const starts = Arr.fromIterable(Str.matchAll(CLAUSE_START_RE)(left))
 		const lastStart = starts.at(-1)
 		const clauseOffset = lastStart === undefined ? 0 : (lastStart.index ?? 0) + lastStart[0].length
@@ -1652,18 +1653,62 @@ const blankQuerySubqueries = (masked: string): string => {
 	let out = ""
 	let i = 0
 	while (i < masked.length) {
-		if (charAt(masked, i) === "(" && startsQueryParen(masked, i + 1)) {
-			const close = findClosingParen(masked, i)
-			if (close !== -1) {
-				out += Str.repeat(close - i + 1)(" ")
-				i = close + 1
-				continue
+		if (charAt(masked, i) === "(") {
+			// Classify each consecutive run of opening parens once so pathological
+			// scalar runs like `((((...(1)...))))` stay O(n) rather than O(n^2).
+			let runEnd = i
+			let pos = skipWs(masked, i + 1)
+			while (pos < masked.length && charAt(masked, pos) === "(") {
+				runEnd = pos
+				pos = skipWs(masked, pos + 1)
 			}
+			const isQuery =
+				matchWordAt(masked, pos, "SELECT") ||
+				matchWordAt(masked, pos, "WITH") ||
+				matchWordAt(masked, pos, "FROM")
+			if (isQuery) {
+				const close = findClosingParen(masked, i)
+				if (close !== -1) {
+					out += Str.repeat(close - i + 1)(" ")
+					i = close + 1
+					continue
+				}
+			}
+			out += Str.slice(i, runEnd + 1)(masked)
+			i = runEnd + 1
+			continue
 		}
 		out += charAt(masked, i)
 		i++
 	}
 	return out
+}
+
+const isPureSourceFreeSubquery = (rawSql: string, maskedSql: string, depth = 0): boolean => {
+	if (depth > MAX_CTE_NESTING_DEPTH) return false
+	const peeled = peelOuterParens(rawSql, maskedSql)
+	if (peeled.masked.length !== maskedSql.length) {
+		return isPureSourceFreeSubquery(peeled.raw, peeled.masked, depth + 1)
+	}
+	const { ctes, mainStart } = parseLeadingWith(rawSql, maskedSql)
+	if (ctes.length > 0) return false
+	const mainRaw = Str.slice(mainStart)(rawSql)
+	const mainMasked = Str.slice(mainStart)(maskedSql)
+	const spans = splitTopLevelSetBranchSpans(mainMasked)
+	return Arr.every(spans, (span) => {
+		const rawBranch = Str.slice(span.start, span.end)(mainRaw)
+		const maskedBranch = Str.slice(span.start, span.end)(mainMasked)
+		const branchPeeled = peelOuterParens(rawBranch, maskedBranch)
+		if (branchPeeled.masked.length !== maskedBranch.length) {
+			return isPureSourceFreeSubquery(branchPeeled.raw, branchPeeled.masked, depth + 1)
+		}
+		const extracted = extractReadSources(rawBranch, maskedBranch)
+		return (
+			!extracted.hasUnclassified &&
+			extracted.sources.length === 0 &&
+			extracted.derivedSubqueries.length === 0
+		)
+	})
 }
 
 const peelOuterParens = (raw: string, masked: string): { readonly raw: string; readonly masked: string } => {
@@ -1772,6 +1817,7 @@ const allBranchesSatisfy = (
 		) {
 			return false
 		}
+		let hasValidatedSource = extracted.sources.length > 0
 		for (const sub of extracted.derivedSubqueries) {
 			const subRaw = Str.slice(sub.start, sub.end)(rawBranch)
 			const subMasked = Str.slice(sub.start, sub.end)(maskedBranch)
@@ -1788,9 +1834,16 @@ const allBranchesSatisfy = (
 				budgetExceeded = subCheck.budgetExceeded
 				return false
 			}
-			if (!subCheck.ok) return false
+			if (subCheck.ok) {
+				hasValidatedSource = true
+				continue
+			}
+			// A pure source-free scalar subquery such as `(SELECT 1)` reads no table,
+			// so skip it when the outer branch already reads from validated CTE(s).
+			if (isPureSourceFreeSubquery(subRaw, subMasked)) continue
+			return false
 		}
-		return true
+		return hasValidatedSource
 	}
 	const ok = Arr.every(branchSpans, branchOk)
 	return {
