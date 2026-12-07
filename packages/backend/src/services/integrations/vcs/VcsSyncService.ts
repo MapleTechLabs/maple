@@ -1026,10 +1026,20 @@ export class VcsSyncService extends Context.Service<VcsSyncService, VcsSyncServi
 					return
 				}
 				// The scheduled dependency scan runs after the listing, reusing its head. A listing
-				// that fails still gets a scan, which then looks the head up itself.
+				// that fails still gets a scan, which then looks the head up itself. That fallback is
+				// best-effort, so the listing's own error (e.g. installation gone) still reaches the caller.
 				const head = yield* syncBranches(provider, installation, repositoryOpt.value).pipe(
 					Effect.tapError(() =>
-						enqueueScheduledDependencyScan(installation, job.externalRepoId, Option.none()),
+						enqueueScheduledDependencyScan(installation, job.externalRepoId, Option.none()).pipe(
+							Effect.catch((error) =>
+								Effect.logWarning("[VCS] Fallback dependency scan enqueue failed").pipe(
+									Effect.annotateLogs({
+										"vcs.repository.external_id": job.externalRepoId,
+										error: error.message,
+									}),
+								),
+							),
+						),
 					),
 				)
 				yield* enqueueScheduledDependencyScan(installation, job.externalRepoId, head)
