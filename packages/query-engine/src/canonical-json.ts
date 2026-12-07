@@ -68,14 +68,25 @@ export const CACHE_SET_KEYS: ReadonlySet<string> = new Set([
 const isCachePrimitive = (value: unknown): value is string | number | boolean =>
 	typeof value === "string" || typeof value === "number" || typeof value === "boolean"
 
+const hasContainsMatchMode = (value: unknown): boolean => {
+	if (value === null || value === undefined || typeof value !== "object" || !("matchModes" in value)) {
+		return false
+	}
+	const mm = value.matchModes
+	if (mm === null || mm === undefined || typeof mm !== "object" || Arr.isArray(mm)) return false
+	return Arr.some(Rec.values(mm), (mode) => mode === "contains")
+}
+
 /**
  * Deduplicate and sort primitive arrays under keys in {@link CACHE_SET_KEYS}.
  * Ordered arrays (`groupBy*`, `columns`, `orderBy`, object arrays) stay untouched.
+ * When an enclosing object carries a `"contains"` `matchModes` entry, multiplicity
+ * is preserved (1 element uses substring matching; 2+ uses `IN`).
  * Ancestor-only cycle tracking preserves shared DAG references.
  */
 export const normalizeCacheSetArrays = (value: unknown): unknown => {
 	const seen = new WeakSet()
-	const walk = (v: unknown, parentKey?: string): unknown => {
+	const walk = (v: unknown, parentKey?: string, preserveDuplicates = false): unknown => {
 		if (v === null || v === undefined || typeof v !== "object") return v
 		if (seen.has(v)) return null
 		seen.add(v)
@@ -87,22 +98,33 @@ export const normalizeCacheSetArrays = (value: unknown): unknown => {
 				CACHE_SET_KEYS.has(parentKey) &&
 				Arr.every(normalized, isCachePrimitive)
 			) {
-				const byEncoded = new Map<string, string | number | boolean>()
-				for (const item of normalized) {
-					const encoded = Option.getOrElse(encodeJsonOption(item), () => String(item))
-					if (!byEncoded.has(encoded)) byEncoded.set(encoded, item)
+				if (preserveDuplicates) {
+					const tagged = Arr.map(
+						normalized,
+						(item) =>
+							[Option.getOrElse(encodeJsonOption(item), () => String(item)), item] as const,
+					)
+					tagged.sort(([a], [b]) => compareCodeUnit(a, b))
+					result = Arr.map(tagged, ([, item]) => item)
+				} else {
+					const byEncoded = new Map<string, string | number | boolean>()
+					for (const item of normalized) {
+						const encoded = Option.getOrElse(encodeJsonOption(item), () => String(item))
+						if (!byEncoded.has(encoded)) byEncoded.set(encoded, item)
+					}
+					result = Arr.map(
+						[...byEncoded.entries()].sort(([a], [b]) => compareCodeUnit(a, b)),
+						([, item]) => item,
+					)
 				}
-				result = Arr.map(
-					[...byEncoded.entries()].sort(([a], [b]) => compareCodeUnit(a, b)),
-					([, item]) => item,
-				)
 			} else {
 				result = normalized
 			}
 		} else {
+			const keepDups = hasContainsMatchMode(v)
 			const entries = Arr.map(
 				Arr.filter(Rec.toEntries(v), ([, nested]) => nested !== undefined),
-				([key, nested]) => [key, walk(nested, key)] as const,
+				([key, nested]) => [key, walk(nested, key, keepDups)] as const,
 			)
 			result = Rec.fromEntries(entries)
 		}

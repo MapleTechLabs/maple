@@ -45,4 +45,24 @@ describe("canonicalJSON", () => {
 		)
 		expect(a).not.toBe(b)
 	})
+
+	it("preserves duplicate filter values when matchModes uses contains, while deduplicating ordinary IN filters", () => {
+		const singleContains = canonicalJSON(
+			normalizeCacheSetArrays({
+				environments: ["prod"],
+				matchModes: { deploymentEnv: "contains" },
+			}),
+		)
+		const dupContains = canonicalJSON(
+			normalizeCacheSetArrays({
+				environments: ["prod", "prod"],
+				matchModes: { deploymentEnv: "contains" },
+			}),
+		)
+		expect(singleContains).not.toBe(dupContains)
+
+		const singleIn = canonicalJSON(normalizeCacheSetArrays({ environments: ["prod"] }))
+		const dupIn = canonicalJSON(normalizeCacheSetArrays({ environments: ["prod", "prod"] }))
+		expect(singleIn).toBe(dupIn)
+	})
 })

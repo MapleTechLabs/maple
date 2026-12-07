@@ -72,31 +72,42 @@ export interface MemoryBackendOptions {
 export const makeMemoryBackend = (options?: MemoryBackendOptions): MemoryCacheBackend => {
 	const maxEntries =
 		options?.maxEntries !== undefined && Number.isFinite(options.maxEntries)
-			? Math.max(1, Math.floor(options.maxEntries))
+			? Math.max(0, Math.floor(options.maxEntries))
 			: DEFAULT_MEMORY_MAX_ENTRIES
 	const store = new Map<string, MemoryEntry>()
 	const composite = (bucket: string, hash: string) => `${bucket}:${hash}`
 	let sweepAt = MEMORY_SWEEP_MIN_ENTRIES
+	let earliestExpiryMs = Number.POSITIVE_INFINITY
 
 	// Keys with a rotating part (`orgId:hour`) are never read again, so reads alone
 	// would never evict them. Sweeping only once the map has doubled keeps `put` amortized O(1).
 	const sweepExpired = (nowMs: number, force = false) => {
 		if (!force && store.size < sweepAt) return
+		let nextEarliest = Number.POSITIVE_INFINITY
 		store.forEach((entry, key) => {
-			if (entry.expiresAt <= nowMs) store.delete(key)
+			if (entry.expiresAt <= nowMs) {
+				store.delete(key)
+			} else if (entry.expiresAt < nextEarliest) {
+				nextEarliest = entry.expiresAt
+			}
 		})
+		earliestExpiryMs = nextEarliest
 		sweepAt = Math.max(MEMORY_SWEEP_MIN_ENTRIES, store.size * 2)
 	}
 
 	const evictOverflow = (nowMs: number) => {
 		if (store.size <= maxEntries) return
-		// Prefer dropping expired entries before evicting live ones.
-		sweepExpired(nowMs, true)
-		if (store.size <= maxEntries) return
+		// Prefer dropping expired entries before evicting live ones, but skip the
+		// O(n) scan when no entry can have expired yet.
+		if (earliestExpiryMs <= nowMs) {
+			sweepExpired(nowMs, true)
+			if (store.size <= maxEntries) return
+		}
 		for (const oldestKey of store.keys()) {
 			if (store.size <= maxEntries) break
 			store.delete(oldestKey)
 		}
+		if (store.size === 0) earliestExpiryMs = Number.POSITIVE_INFINITY
 	}
 
 	return {
@@ -119,6 +130,10 @@ export const makeMemoryBackend = (options?: MemoryBackendOptions): MemoryCacheBa
 		put: (bucket, hash, value, ttlSeconds, nowMs) =>
 			Effect.sync(() => {
 				const key = composite(bucket, hash)
+				if (maxEntries === 0) {
+					store.delete(key)
+					return
+				}
 				const expiresAt = nowMs + ttlSeconds * 1000
 				// A non-finite expiry would never compare as expired, so it is not stored.
 				if (!Number.isFinite(expiresAt)) {
@@ -128,12 +143,14 @@ export const makeMemoryBackend = (options?: MemoryBackendOptions): MemoryCacheBa
 				// Re-insert so updating an existing key refreshes its LRU recency.
 				store.delete(key)
 				store.set(key, { value, expiresAt })
+				if (expiresAt < earliestExpiryMs) earliestExpiryMs = expiresAt
 				sweepExpired(nowMs)
 				evictOverflow(nowMs)
 			}),
 		delete: (bucket, hash) =>
 			Effect.sync(() => {
 				store.delete(composite(bucket, hash))
+				if (store.size === 0) earliestExpiryMs = Number.POSITIVE_INFINITY
 			}),
 	}
 }
