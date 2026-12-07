@@ -674,6 +674,9 @@ impl AppConfig {
             std::env::var("AUTUMN_ENTITLEMENT_DENY_TTL_SECS").ok(),
             5,
         )?;
+        if autumn_deny_ttl_secs == 0 {
+            return Err("AUTUMN_ENTITLEMENT_DENY_TTL_SECS must be positive".to_owned());
+        }
 
         let ingest_key_cache_ttl_secs = parse_u64(
             "INGEST_KEY_CACHE_TTL_SECS",
@@ -1001,9 +1004,10 @@ fn parse_public_origin(raw: Option<String>) -> Result<Option<String>, String> {
     Ok(Some(parsed.origin().ascii_serialization()))
 }
 
-/// Caps concurrent cache-miss ingest-key DB lookups so an unknown-key flood
-/// cannot starve the Postgres read pool.
-const MAX_CONCURRENT_KEY_LOOKUPS: usize = 16;
+/// Caps concurrent cache-miss ingest-key DB lookups below the 8-connection
+/// `read_pool` so at least 2 connections remain free for routing, rules, and
+/// policy queries during an unknown-key flood.
+const MAX_CONCURRENT_KEY_LOOKUPS: usize = 6;
 const KEY_LOOKUP_SEMAPHORE_TIMEOUT: Duration = Duration::from_secs(2);
 
 fn key_lookup_semaphore() -> Arc<tokio::sync::Semaphore> {
@@ -2938,10 +2942,17 @@ async fn read_body_limited(
         0 => Bytes::new(),
         1 => chunks.into_iter().next().unwrap_or_default(),
         _ => {
+            // Reserve the contiguous destination buffer while original chunks are
+            // still live, then release the temporary overlap once chunks drop.
+            let mut copy_reservation = decode_memory.reservation();
+            if !copy_reservation.try_add(total_len as u64) {
+                return Err(decode_busy());
+            }
             let mut buf = Vec::with_capacity(total_len);
             for chunk in chunks {
                 buf.extend_from_slice(&chunk);
             }
+            drop(copy_reservation);
             Bytes::from(buf)
         }
     };
@@ -3590,9 +3601,16 @@ async fn wait_for_shutdown(rx: &mut tokio::sync::watch::Receiver<bool>) {
     }
 }
 
-/// Headroom reserved out of the shared shutdown deadline for post-WAL flushes
-/// (object-store WAL ship, Autumn flush, rule stats, ledger, and OTel shutdown).
-const POST_WAL_FLUSH_RESERVE: Duration = Duration::from_secs(15);
+/// Explicit shutdown budget split inside `INGEST_SHUTDOWN_DRAIN_SECS` (90s default):
+/// - HTTP + gRPC graceful drain leave `WAL_DRAIN_RESERVE + POST_WAL_FLUSH_RESERVE` (38s)
+/// - WAL drain leaves `POST_WAL_FLUSH_RESERVE` (18s)
+/// - WAL object-store ship takes at most 8s, leaving `POST_SHIP_FLUSH_RESERVE` (10s)
+/// - Autumn shutdown takes at most 5s, leaving `FINAL_FLUSH_RESERVE` (5s) for concurrent
+///   rule-stats + storage-ledger flushes and OTel teardown.
+const WAL_DRAIN_RESERVE: Duration = Duration::from_secs(20);
+const POST_WAL_FLUSH_RESERVE: Duration = Duration::from_secs(18);
+const POST_SHIP_FLUSH_RESERVE: Duration = Duration::from_secs(10);
+const FINAL_FLUSH_RESERVE: Duration = Duration::from_secs(5);
 const OTEL_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 const BACKGROUND_TASK_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -3600,12 +3618,25 @@ fn remaining_shutdown_budget(started: Instant, total: Duration) -> Duration {
     total.saturating_sub(started.elapsed())
 }
 
+/// Runs a synchronous shutdown hook on a detached OS thread rather than Tokio's
+/// `spawn_blocking` pool so a hung OTel exporter cannot block Tokio runtime
+/// teardown past the process shutdown deadline.
 async fn shutdown_blocking_with_timeout<F>(label: &'static str, budget: Duration, op: F)
 where
     F: FnOnce() + Send + 'static,
 {
-    let handle = tokio::task::spawn_blocking(op);
-    if tokio::time::timeout(budget, handle).await.is_err() {
+    let (done_tx, done_rx) = tokio::sync::oneshot::channel();
+    if let Err(error) = std::thread::Builder::new()
+        .name(format!("shutdown-{label}"))
+        .spawn(move || {
+            op();
+            drop(done_tx.send(()));
+        })
+    {
+        warn!(component = label, %error, "Failed to spawn shutdown thread");
+        return;
+    }
+    if tokio::time::timeout(budget, done_rx).await.is_err() {
         warn!(
             component = label,
             timeout_ms = u64::try_from(budget.as_millis()).unwrap_or(u64::MAX),
@@ -4050,11 +4081,50 @@ async fn main() {
         })
     });
 
-    let serve_result = axum::serve(listener, app)
-        .with_graceful_shutdown(async move {
-            wait_for_shutdown(&mut http_shutdown_rx).await;
-        })
-        .await;
+    let mut http_shutdown_rx = shutdown_rx.clone();
+    let http_server = tokio::spawn(async move {
+        axum::serve(listener, app)
+            .with_graceful_shutdown(async move {
+                wait_for_shutdown(&mut http_shutdown_rx).await;
+            })
+            .await
+    });
+    let http_abort = http_server.abort_handle();
+    tokio::pin!(http_server);
+
+    let mut main_shutdown_rx = shutdown_rx.clone();
+    let serve_result = tokio::select! {
+        res = &mut http_server => match res {
+            Ok(inner) => inner,
+            Err(join_err) => Err(std::io::Error::other(format!(
+                "HTTP server task panicked: {join_err}"
+            ))),
+        },
+        () = wait_for_shutdown(&mut main_shutdown_rx) => {
+            let origin = shutdown_started
+                .lock()
+                .ok()
+                .map_or_else(Instant::now, |mut guard| {
+                    *guard.get_or_insert_with(Instant::now)
+                });
+            let http_budget = remaining_shutdown_budget(origin, drain_deadline)
+                .saturating_sub(WAL_DRAIN_RESERVE + POST_WAL_FLUSH_RESERVE);
+            match tokio::time::timeout(http_budget, &mut http_server).await {
+                Ok(Ok(inner)) => inner,
+                Ok(Err(join_err)) => Err(std::io::Error::other(format!(
+                    "HTTP server task panicked: {join_err}"
+                ))),
+                Err(_) => {
+                    http_abort.abort();
+                    warn!(
+                        timeout_secs = http_budget.as_secs(),
+                        "Timed out waiting for HTTP server graceful drain; aborted"
+                    );
+                    Ok(())
+                }
+            }
+        }
+    };
 
     // Anchor the shared shutdown deadline to the signal timestamp (or now if a
     // server exited early) and broadcast shutdown to every background loop.
@@ -4066,11 +4136,13 @@ async fn main() {
         });
     drop(shutdown_tx.send(true));
 
-    // Its exports must land in the WAL before the drain below reads it.
+    // Its exports must land in the WAL before the drain below reads it, while
+    // preserving the WAL drain and post-WAL flush reserves.
     let mut grpc_error: Option<String> = None;
     if let Some(grpc_server) = grpc_server {
         let abort_handle = grpc_server.abort_handle();
-        let grpc_budget = remaining_shutdown_budget(shutdown_origin, drain_deadline);
+        let grpc_budget = remaining_shutdown_budget(shutdown_origin, drain_deadline)
+            .saturating_sub(WAL_DRAIN_RESERVE + POST_WAL_FLUSH_RESERVE);
         match tokio::time::timeout(grpc_budget, grpc_server).await {
             Ok(Ok(Ok(()))) => {}
             Ok(Ok(Err(error))) => {
@@ -4109,7 +4181,8 @@ async fn main() {
         // instance store under `/mnt/wal` is wiped when the host is stopped or
         // replaced) and "replays".
         let ship_budget = remaining_shutdown_budget(shutdown_origin, drain_deadline)
-            .min(Duration::from_secs(10));
+            .saturating_sub(POST_SHIP_FLUSH_RESERVE)
+            .min(Duration::from_secs(8));
         match tokio::time::timeout(ship_budget, pipeline.flush_wal_to_object_store()).await {
             Ok(shipped) if shipped > 0 => {
                 info!(
@@ -4126,8 +4199,9 @@ async fn main() {
 
     // Before telemetry shuts down, so a "dropped at shutdown" line still ships.
     if let Some(tracker) = &shutdown_tracker {
-        let autumn_budget =
-            remaining_shutdown_budget(shutdown_origin, drain_deadline).min(AUTUMN_SHUTDOWN_DEADLINE);
+        let autumn_budget = remaining_shutdown_budget(shutdown_origin, drain_deadline)
+            .saturating_sub(FINAL_FLUSH_RESERVE)
+            .min(AUTUMN_SHUTDOWN_DEADLINE);
         tracker.shutdown(autumn_budget).await;
     }
 
@@ -4154,30 +4228,33 @@ async fn main() {
         },
     );
 
-    // Counts since the last periodic flush; best effort like the flusher itself.
-    if ingest_rules_enabled {
-        let flush_budget = remaining_shutdown_budget(shutdown_origin, drain_deadline)
-            .min(BACKGROUND_TASK_SHUTDOWN_TIMEOUT);
-        if tokio::time::timeout(flush_budget, ingest_rule_stats.flush(stats_store.as_ref()))
-            .await
-            .is_err()
-        {
-            warn!("Timed out flushing final ingest rule stats on shutdown");
-        }
-    }
-    if storage_ledger_enabled {
-        let flush_budget = remaining_shutdown_budget(shutdown_origin, drain_deadline)
-            .min(BACKGROUND_TASK_SHUTDOWN_TIMEOUT);
-        if tokio::time::timeout(
-            flush_budget,
-            storage_ledger.flush_final(stats_store.as_ref()),
-        )
-        .await
-        .is_err()
-        {
-            warn!("Timed out flushing final storage ledger on shutdown");
-        }
-    }
+    // Run final rule-stats and storage-ledger flushes concurrently so neither
+    // can starve the other inside the reserved post-WAL budget.
+    let flush_budget = remaining_shutdown_budget(shutdown_origin, drain_deadline)
+        .min(BACKGROUND_TASK_SHUTDOWN_TIMEOUT);
+    tokio::join!(
+        async {
+            if ingest_rules_enabled
+                && tokio::time::timeout(flush_budget, ingest_rule_stats.flush(stats_store.as_ref()))
+                    .await
+                    .is_err()
+            {
+                warn!("Timed out flushing final ingest rule stats on shutdown");
+            }
+        },
+        async {
+            if storage_ledger_enabled
+                && tokio::time::timeout(
+                    flush_budget,
+                    storage_ledger.flush_final(stats_store.as_ref()),
+                )
+                .await
+                .is_err()
+            {
+                warn!("Timed out flushing final storage ledger on shutdown");
+            }
+        },
+    );
 
     // OTel SDK `shutdown()` performs synchronous blocking flush/joins, so run
     // all providers concurrently inside `spawn_blocking` with a bounded timeout.
@@ -4306,8 +4383,11 @@ fn grpc_error_kind(code: tonic::Code) -> &'static str {
 
 fn grpc_status_for_collector_rejection(status: StatusCode) -> tonic::Status {
     match status {
+        // OTLP/gRPC treats UNAVAILABLE as retryable (whereas RESOURCE_EXHAUSTED
+        // without RetryInfo is non-retryable), so transient collector throttling
+        // maps to UNAVAILABLE while oversized payloads stay RESOURCE_EXHAUSTED.
         StatusCode::TOO_MANY_REQUESTS => {
-            tonic::Status::resource_exhausted("Upstream collector rate-limited this batch")
+            tonic::Status::unavailable("Upstream collector rate-limited this batch")
         }
         StatusCode::UNAUTHORIZED => {
             tonic::Status::unauthenticated("Upstream collector rejected authentication")
@@ -4351,6 +4431,9 @@ fn grpc_router(state: Arc<AppState>) -> Router {
 /// A gRPC frame holding one zero-length (all-default) message, uncompressed.
 const EMPTY_GRPC_MESSAGE: &[u8] = &[0, 0, 0, 0, 0];
 
+/// Framed protobuf `grpc.health.v1.HealthCheckResponse { status: SERVING (1) }`.
+const GRPC_HEALTH_SERVING_FRAME: &[u8] = &[0, 0, 0, 0, 2, 0x08, 0x01];
+
 /// Admits an OTLP/gRPC export on its headers alone, so a refused one is never read,
 /// then decodes it under the HTTP path's limits (`decode_grpc_export`). The export
 /// reaches the service through the request extensions; tonic gets an empty message.
@@ -4365,7 +4448,12 @@ async fn grpc_admission(
             return tonic::Status::unavailable("DEGRADED: key store unavailable").into_http();
         }
         return if path == "/grpc.health.v1.Health/Check" {
-            tonic::Status::ok("").into_http()
+            Response::builder()
+                .status(StatusCode::OK)
+                .header(CONTENT_TYPE, "application/grpc")
+                .header("grpc-status", "0")
+                .body(axum::body::Body::from(GRPC_HEALTH_SERVING_FRAME))
+                .unwrap_or_else(|_| tonic::Status::ok("").into_http())
         } else {
             tonic::Status::unimplemented("").into_http()
         };
@@ -4488,9 +4576,45 @@ async fn decode_grpc_export(
     signal: Signal,
 ) -> Result<GrpcExport, tonic::Status> {
     limit_grpc_body(request, state.config.max_request_body_bytes)?;
-    let frame = axum::body::to_bytes(std::mem::take(request.body_mut()), usize::MAX)
-        .await
-        .map_err(|error| tonic::Status::from_error(error.into_inner()))?;
+    let (frame, reservation) = {
+        let mut stream = std::pin::pin!(std::mem::take(request.body_mut()).into_data_stream());
+        let mut reservation = state.decode_memory.reservation();
+        let mut chunks: Vec<Bytes> = Vec::new();
+        let mut total_len: usize = 0;
+
+        while let Some(chunk) = futures_util::StreamExt::next(&mut stream).await {
+            let chunk = chunk.map_err(|error| tonic::Status::from_error(error.into_inner()))?;
+            if chunk.is_empty() {
+                continue;
+            }
+            let next_len = total_len.checked_add(chunk.len()).ok_or_else(|| {
+                tonic::Status::resource_exhausted("Request body exceeds maximum size")
+            })?;
+            if !reservation.try_reserve_to(next_len as u64) {
+                return Err(tonic::Status::unavailable(decode_busy().message));
+            }
+            total_len = next_len;
+            chunks.push(chunk);
+        }
+
+        let bytes = match chunks.len() {
+            0 => Bytes::new(),
+            1 => chunks.into_iter().next().unwrap_or_default(),
+            _ => {
+                let mut copy_reservation = state.decode_memory.reservation();
+                if !copy_reservation.try_add(total_len as u64) {
+                    return Err(tonic::Status::unavailable(decode_busy().message));
+                }
+                let mut buf = Vec::with_capacity(total_len);
+                for chunk in chunks {
+                    buf.extend_from_slice(&chunk);
+                }
+                drop(copy_reservation);
+                Bytes::from(buf)
+            }
+        };
+        (bytes, reservation)
+    };
     let truncated = || tonic::Status::internal("Unexpected end of the gRPC message");
     let Some(&[compressed, a, b, c, d]) = frame.first_chunk::<5>() else {
         return Err(truncated());
@@ -4537,7 +4661,7 @@ async fn decode_grpc_export(
     } = decode_otlp_body(
         state,
         message,
-        state.decode_memory.reservation(),
+        reservation,
         if gzip {
             BodyEncoding::Gzip
         } else {
@@ -27575,27 +27699,30 @@ mod tests {
                         .send()
                         .await
                         .unwrap();
-                    resp.headers()
+                    let status = resp
+                        .headers()
                         .get("grpc-status")
                         .and_then(|v| v.to_str().ok())
-                        .map(str::to_owned)
+                        .map(str::to_owned);
+                    let body = resp.bytes().await.unwrap();
+                    (status, body)
                 }
             };
 
             // Before key_store_ready: both ALB and standard gRPC health check return UNAVAILABLE (14).
-            assert_eq!(probe("/AWS.ALB/healthcheck").await.as_deref(), Some("14"));
+            assert_eq!(probe("/AWS.ALB/healthcheck").await.0.as_deref(), Some("14"));
             assert_eq!(
-                probe("/grpc.health.v1.Health/Check").await.as_deref(),
+                probe("/grpc.health.v1.Health/Check").await.0.as_deref(),
                 Some("14")
             );
 
-            // Once ready: ALB gets UNIMPLEMENTED (12), standard gRPC health check gets OK (0).
+            // Once ready: ALB gets UNIMPLEMENTED (12), standard gRPC health check gets OK (0)
+            // with a framed HealthCheckResponse { status: SERVING }.
             state.key_store_ready.store(true, Ordering::Release);
-            assert_eq!(probe("/AWS.ALB/healthcheck").await.as_deref(), Some("12"));
-            assert_eq!(
-                probe("/grpc.health.v1.Health/Check").await.as_deref(),
-                Some("0")
-            );
+            assert_eq!(probe("/AWS.ALB/healthcheck").await.0.as_deref(), Some("12"));
+            let (health_status, health_body) = probe("/grpc.health.v1.Health/Check").await;
+            assert_eq!(health_status.as_deref(), Some("0"));
+            assert_eq!(health_body.as_ref(), GRPC_HEALTH_SERVING_FRAME);
 
             drop(stop_tx.send(true));
             let serve_result = tokio::time::timeout(Duration::from_secs(2), grpc_task)
@@ -27692,9 +27819,12 @@ mod tests {
             let gcp_resp = gcp_push(&state, "gcp_4xx_conn", Some("gcp-secret"), GCP_LOG_ENTRY).await;
             assert_eq!(gcp_resp.status(), StatusCode::BAD_REQUEST);
             assert_eq!(store.connector_successes.load(Ordering::Relaxed), 0);
+            let failures = store.connector_failures.lock().unwrap().clone();
             assert!(
-                !store.connector_failures.lock().unwrap().is_empty(),
-                "GCP collector 4xx must record connector failure"
+                failures
+                    .iter()
+                    .any(|(table, err)| *table == "gcp_connectors" && !err.is_empty()),
+                "GCP collector 4xx must record a gcp_connectors failure: {failures:?}"
             );
 
             // 3. AWS Firehose
@@ -27713,8 +27843,14 @@ mod tests {
             );
             let aws_health = store.aws_stream_health.lock().unwrap().clone();
             assert!(
+                aws_health
+                    .iter()
+                    .any(|(id, err)| id == aws_conn_id && err.is_some()),
+                "Firehose collector 4xx must record a failure for {aws_conn_id}: {aws_health:?}"
+            );
+            assert!(
                 aws_health.iter().all(|(_, err)| err.is_some()),
-                "Firehose collector 4xx must record failure, never success: {aws_health:?}"
+                "Firehose collector 4xx must never record success: {aws_health:?}"
             );
 
             // None of the three refused deliveries may bill Autumn.
@@ -28260,7 +28396,7 @@ mod tests {
         fn grpc_status_and_error_kind_mapping_covers_collector_rejections() {
             assert_eq!(
                 grpc_status_for_collector_rejection(StatusCode::TOO_MANY_REQUESTS).code(),
-                tonic::Code::ResourceExhausted
+                tonic::Code::Unavailable
             );
             assert_eq!(
                 grpc_status_for_collector_rejection(StatusCode::UNAUTHORIZED).code(),

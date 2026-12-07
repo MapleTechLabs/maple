@@ -433,14 +433,14 @@ static DECODE_MEMORY_RESERVED_BYTES: LazyLock<Gauge<u64>> = LazyLock::new(|| {
 });
 
 static ORG_REQUESTS_IN_FLIGHT: LazyLock<Gauge<u64>> = LazyLock::new(|| {
-    ORG_METER
+    METER
         .u64_gauge("ingest_org_requests_in_flight")
         .with_description("In-flight ingest requests per org")
         .build()
 });
 
 static ORG_QUEUE_BYTES: LazyLock<Gauge<u64>> = LazyLock::new(|| {
-    ORG_METER
+    METER
         .u64_gauge("ingest_org_queue_bytes")
         .with_unit("By")
         .with_description("Bytes queued for export per org")
@@ -762,8 +762,9 @@ fn record_org_requests_in_flight(gauge: &Gauge<u64>, org_id: &str, value: u64) {
     gauge.record(value, &[KeyValue::new("org_id", org_id.to_owned())]);
 }
 
-/// Current in-flight request count observed on an org limiter, bounded by the
-/// delta per-org operational meter's cardinality limit.
+/// Current in-flight request count observed on an org limiter. Uses the
+/// cumulative operational meter (`operational_cardinality_view`) so sustained
+/// load stays visible across export intervals while bounding series cardinality.
 pub fn org_requests_in_flight(org_id: &str, value: u64) {
     record_org_requests_in_flight(&ORG_REQUESTS_IN_FLIGHT, org_id, value);
 }
@@ -1089,8 +1090,9 @@ fn record_org_queue_bytes(gauge: &Gauge<u64>, org_id: &str, bytes: u64) {
     gauge.record(bytes, &[KeyValue::new("org_id", org_id.to_owned())]);
 }
 
-/// Current bytes queued for export observed on an org limiter, bounded by the
-/// delta per-org operational meter's cardinality limit.
+/// Current bytes queued for export observed on an org limiter. Uses the
+/// cumulative operational meter (`operational_cardinality_view`) so sustained
+/// backlog stays visible across export intervals while bounding series cardinality.
 pub fn org_queue_bytes(org_id: &str, bytes: u64) {
     record_org_queue_bytes(&ORG_QUEUE_BYTES, org_id, bytes);
 }
@@ -1440,15 +1442,15 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn org_gauges_preserve_org_id_label_and_bound_cardinality() {
-        let exporter = CaptureExporter::new(Temporality::Delta);
+        let exporter = CaptureExporter::new(Temporality::Cumulative);
         let reader = PeriodicReader::builder(exporter.clone(), OtelTokio)
             .with_interval(Duration::from_hours(1))
             .build();
         let provider = SdkMeterProvider::builder()
             .with_reader(reader)
-            .with_view(org_operational_cardinality_view)
+            .with_view(operational_cardinality_view)
             .build();
-        let meter = provider.meter(ORG_OPERATIONAL_METER_NAME);
+        let meter = provider.meter("maple-ingest-test");
         let in_flight_gauge = meter.u64_gauge("ingest_org_requests_in_flight").build();
         let queue_bytes_gauge = meter.u64_gauge("ingest_org_queue_bytes").build();
 
@@ -1456,25 +1458,29 @@ mod tests {
         record_org_requests_in_flight(&in_flight_gauge, "org_b", 5);
         record_org_queue_bytes(&queue_bytes_gauge, "org_a", 1024);
         record_org_queue_bytes(&queue_bytes_gauge, "org_b", 2048);
-        provider.force_flush().expect("force_flush");
 
-        let points = exporter.drain();
-        let in_flight: HashMap<String, u64> = points
-            .iter()
-            .filter(|point| point.metric == "ingest_org_requests_in_flight")
-            .filter_map(|point| Some((point.org_id.clone()?, point.value)))
-            .collect();
-        let queue_bytes: HashMap<String, u64> = points
-            .iter()
-            .filter(|point| point.metric == "ingest_org_queue_bytes")
-            .filter_map(|point| Some((point.org_id.clone()?, point.value)))
-            .collect();
-        assert_eq!(in_flight.get("org_a"), Some(&3));
-        assert_eq!(in_flight.get("org_b"), Some(&5));
-        assert_eq!(queue_bytes.get("org_a"), Some(&1024));
-        assert_eq!(queue_bytes.get("org_b"), Some(&2048));
+        // Two consecutive flushes with no intervening writes must both export the
+        // held gauge values so sustained load never disappears from dashboards.
+        for _ in 0..2 {
+            provider.force_flush().expect("force_flush");
+            let points = exporter.drain();
+            let in_flight: HashMap<String, u64> = points
+                .iter()
+                .filter(|point| point.metric == "ingest_org_requests_in_flight")
+                .filter_map(|point| Some((point.org_id.clone()?, point.value)))
+                .collect();
+            let queue_bytes: HashMap<String, u64> = points
+                .iter()
+                .filter(|point| point.metric == "ingest_org_queue_bytes")
+                .filter_map(|point| Some((point.org_id.clone()?, point.value)))
+                .collect();
+            assert_eq!(in_flight.get("org_a"), Some(&3));
+            assert_eq!(in_flight.get("org_b"), Some(&5));
+            assert_eq!(queue_bytes.get("org_a"), Some(&1024));
+            assert_eq!(queue_bytes.get("org_b"), Some(&2048));
+        }
 
-        for i in 0..(ORG_OPERATIONAL_CARDINALITY_LIMIT + 15) {
+        for i in 0..(OPERATIONAL_CARDINALITY_LIMIT + 15) {
             record_org_requests_in_flight(&in_flight_gauge, &format!("org_{i}"), 1);
         }
         provider.force_flush().expect("force_flush");
@@ -1485,10 +1491,10 @@ mod tests {
             .collect();
         assert!(
             capped.iter().any(|point| point.overflow),
-            "per-org gauge series past ORG_OPERATIONAL_CARDINALITY_LIMIT must fold into overflow"
+            "per-org gauge series past OPERATIONAL_CARDINALITY_LIMIT must fold into overflow"
         );
         assert!(
-            capped.len() <= ORG_OPERATIONAL_CARDINALITY_LIMIT + 1,
+            capped.len() <= OPERATIONAL_CARDINALITY_LIMIT + 1,
             "per-org gauge series count must stay bounded"
         );
         drop(provider.shutdown());

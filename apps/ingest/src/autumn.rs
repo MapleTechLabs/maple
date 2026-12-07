@@ -587,9 +587,9 @@ pub(crate) struct AutumnEntitlements {
     billing: BillingOrgResolver,
     decisions: Cache<DecisionKey, CachedDecision>,
     /// Per-key single-flight lock for cache misses and stale-entry refreshes,
-    /// avoiding a concurrent `invalidate` TOCTOU that could evict a freshly
-    /// written decision.
-    refresh_locks: Cache<DecisionKey, Arc<tokio::sync::Mutex<()>>>,
+    /// stored in an un-evicted `DashMap` and pruned via RAII once the last
+    /// active caller/waiter finishes so active locks cannot be evicted mid-flight.
+    refresh_locks: Arc<DashMap<DecisionKey, Arc<tokio::sync::Mutex<()>>>>,
     allow_ttl: Duration,
     deny_ttl: Duration,
 }
@@ -686,10 +686,7 @@ impl AutumnEntitlements {
                 .expire_after(DecisionExpiry)
                 .max_capacity(10_000)
                 .build(),
-            refresh_locks: Cache::builder()
-                .time_to_idle(Duration::from_mins(5))
-                .max_capacity(10_000)
-                .build(),
+            refresh_locks: Arc::new(DashMap::new()),
             allow_ttl: Duration::from_secs(allow_ttl_secs),
             deny_ttl: Duration::from_secs(deny_ttl_secs),
         }
@@ -737,12 +734,32 @@ impl AutumnEntitlements {
         }
 
         // Serialize refresh per key so concurrent callers observing an expired
-        // entry never invalidate a sibling's newly written decision.
-        let lock = self
-            .refresh_locks
-            .get_with_by_ref(&key, async { Arc::new(tokio::sync::Mutex::new(())) })
-            .await;
-        let _refresh_guard = lock.lock().await;
+        // entry never invalidate a sibling's newly written decision, while keeping
+        // the lock pinned in the map until every active caller and waiter exits.
+        struct RefreshLockGuard<'a> {
+            locks: &'a DashMap<DecisionKey, Arc<tokio::sync::Mutex<()>>>,
+            key: DecisionKey,
+            lock: Arc<tokio::sync::Mutex<()>>,
+        }
+        impl Drop for RefreshLockGuard<'_> {
+            fn drop(&mut self) {
+                self.locks.remove_if(&self.key, |_, existing| {
+                    Arc::ptr_eq(existing, &self.lock) && Arc::strong_count(existing) == 2
+                });
+            }
+        }
+        let lock_guard = RefreshLockGuard {
+            locks: &self.refresh_locks,
+            key: key.clone(),
+            lock: {
+                let entry = self
+                    .refresh_locks
+                    .entry(key.clone())
+                    .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())));
+                Arc::clone(entry.value())
+            },
+        };
+        let _refresh_guard = lock_guard.lock.lock().await;
         if let Some(cached) = self.decisions.get(&key).await.filter(CachedDecision::is_fresh) {
             tracing::Span::current().record("maple.ingest.cache_hit", true);
             metrics::autumn_entitlement_decision("hit");
