@@ -539,7 +539,7 @@ export const v2AlertRuleToStateRow = (orgId: string, rule: V2AlertRule): AlertRu
 				group_key: "__total__",
 				consecutive_breaches: 0,
 				consecutive_healthy: 0,
-				last_status: rule.last_evaluation_error !== null ? "error" : "healthy",
+				last_status: rule.last_evaluation_error !== null ? "error" : null,
 				last_value: null,
 				last_sample_count: null,
 				last_evaluated_at: rule.last_evaluated_at,

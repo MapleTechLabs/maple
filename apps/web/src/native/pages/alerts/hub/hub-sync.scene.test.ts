@@ -1,13 +1,38 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import { AlertDestinationId, AlertIncidentId, AlertRuleId } from "@maple/domain/http"
 import { Component } from "effect/ui"
-import { Array as Arr, Effect, Option } from "effect"
+import { Array as Arr, Effect, Option, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import { destinationRow, incidentRow, ORG, ruleRow, stateRow } from "../../../model/kit/alert-test-rows"
+import {
+	destinationRow,
+	incidentRow,
+	ORG,
+	ruleId,
+	ruleRow,
+	stateRow,
+} from "../../../model/kit/alert-test-rows"
 import { ReconnectOrgCollections } from "../../../app-requests"
+import {
+	AlertDestinationsSnapshotTag,
+	AlertIncidentsSnapshotTag,
+	AlertRulesSnapshotTag,
+	RefreshAlertsSnapshots,
+} from "../../../queries/alerts-snapshot"
+import {
+	CreateDestination as DialogCreateDestination,
+	UpdateDestination as DialogUpdateDestination,
+} from "../../../kit/destination-dialog/messages"
 import { HubMessage as Msg } from "./messages"
 import { button, given, run, story, text } from "./scene"
 import { ENGINEER } from "./states"
+import {
+	AcknowledgeIncident,
+	DeleteDestination,
+	TestDestination,
+	ToggleRule,
+	UpdateDestination,
+} from "./writes"
 
 const SNAPSHOT_RULES = [ruleRow(1), ruleRow(2, { name: "Payment p95 latency" })]
 const SNAPSHOT_STATES = [stateRow(1), stateRow(2, { last_status: "breached", last_value: 1840 })]
@@ -37,9 +62,12 @@ describe("alerts hub plain-HTTP /v2 fallback when live sync is down", () => {
 					expect(snapshotArgs(s, "incidentsSnapshot")).toEqual({ orgId: ORG, attempt: 0 })
 					expect(snapshotArgs(s, "destinationsSnapshot")).toEqual({ orgId: ORG, attempt: 0 })
 
-					// A second Unavailable from incidents does not re-trigger ReconnectOrgCollections.
+					// A second Unavailable from incidents or destinations does not re-trigger ReconnectOrgCollections.
 					s.loaded("incidents", { _tag: "Unavailable" })
 					s.expectNone()
+					s.loaded("destinations", { _tag: "Unavailable" })
+					s.expectNone()
+					expect(s.model.isDestinationsSnapshotRequested).toBe(true)
 					s.keepPending("rulesSnapshot")
 					s.keepPending("incidentsSnapshot")
 					s.keepPending("destinationsSnapshot")
@@ -48,7 +76,61 @@ describe("alerts hub plain-HTTP /v2 fallback when live sync is down", () => {
 		).resolves.toBeUndefined()
 	})
 
-	it("renders Inbox from HTTP snapshots with the degraded banner instead of SyncUnavailable", async () => {
+	it("handles destination-only sync failures independently while rules and incidents stay live", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story({
+						grants: ENGINEER,
+						at: { tab: "routing" },
+						rules: SNAPSHOT_RULES,
+						incidents: SNAPSHOT_INCIDENTS,
+					})
+					expect(snapshotArgs(s, "rulesSnapshot")).toBeUndefined()
+					expect(snapshotArgs(s, "incidentsSnapshot")).toBeUndefined()
+					expect(snapshotArgs(s, "destinationsSnapshot")).toBeUndefined()
+
+					s.loaded("destinations", { _tag: "Unavailable" })
+					s.expectExact(ReconnectOrgCollections).resolve(ReconnectOrgCollections, Component.noop)
+
+					expect(s.model.isSnapshotRequested).toBe(false)
+					expect(s.model.isDestinationsSnapshotRequested).toBe(true)
+					expect(snapshotArgs(s, "rulesSnapshot")).toBeUndefined()
+					expect(snapshotArgs(s, "incidentsSnapshot")).toBeUndefined()
+					expect(snapshotArgs(s, "destinationsSnapshot")).toEqual({ orgId: ORG, attempt: 0 })
+					s.keepPending("destinationsSnapshot")
+
+					const degraded = yield* given({
+						grants: ENGINEER,
+						at: { tab: "routing" },
+						rules: SNAPSHOT_RULES,
+						incidents: SNAPSHOT_INCIDENTS,
+						isDestinationsSyncFailed: true,
+						destinationsSnapshot: { ok: SNAPSHOT_DESTINATIONS },
+					})
+					degraded
+						.expect(text(/Live sync is unavailable, so this list is a snapshot loaded over HTTP/))
+						.toExist()
+					degraded.expect(text("PagerDuty Primary")).toExist()
+					degraded.loaded("destinations", { _tag: "Rows", rows: SNAPSHOT_DESTINATIONS })
+					degraded.expect(text(/Live sync is unavailable/)).toBeAbsent()
+
+					const failed = yield* given({
+						grants: ENGINEER,
+						at: { tab: "routing" },
+						rules: SNAPSHOT_RULES,
+						incidents: SNAPSHOT_INCIDENTS,
+						isDestinationsSyncFailed: true,
+					})
+					failed.expect(text("Couldn't load destinations")).toExist()
+					failed.click(button("Try again")).expectExact(ReconnectOrgCollections)
+					failed.resolve(ReconnectOrgCollections, Component.noop)
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
+	it("renders Inbox from HTTP snapshots with the degraded banner and refreshes snapshots on Sync again", async () => {
 		await expect(
 			run(
 				Effect.gen(function* () {
@@ -66,9 +148,11 @@ describe("alerts hub plain-HTTP /v2 fallback when live sync is down", () => {
 					s.expect(text("1 firing")).toExist()
 					s.expect(text("Payment p95 latency")).toExist()
 
-					// Clicking "Sync again" reconnects live collections while keeping the snapshot on screen.
-					s.click(button("Sync again")).expectExact(ReconnectOrgCollections)
+					// Clicking "Sync again" reconnects live collections AND refreshes the HTTP snapshots
+					// in place while keeping the current snapshot on screen.
+					s.click(button("Sync again")).expectExact(ReconnectOrgCollections, RefreshAlertsSnapshots)
 					s.resolve(ReconnectOrgCollections, Component.noop)
+					s.resolve(RefreshAlertsSnapshots, Component.noop)
 					s.expect(text("Payment p95 latency")).toExist()
 				}),
 			),
@@ -97,6 +181,36 @@ describe("alerts hub plain-HTTP /v2 fallback when live sync is down", () => {
 					s.loaded("incidents", { _tag: "Rows", rows: SNAPSHOT_INCIDENTS })
 					s.expect(text(/Live sync is unavailable/)).toBeAbsent()
 					s.expect(text("Payment p95 latency")).toExist()
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
+	it("prefers real live rule states over synthetic snapshot states when alert_rule_states synced", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const skippedRule = ruleRow(3, { name: "Quiet checkout rule", minimum_sample_count: 10 })
+					const syntheticStates = [stateRow(3, { last_status: null, last_sample_count: null })]
+					const realLiveStates = [
+						stateRow(3, {
+							last_status: "skipped",
+							last_value: null,
+							last_sample_count: 2,
+							consecutive_healthy: 0,
+						}),
+					]
+					const s = yield* given({
+						grants: ENGINEER,
+						at: { tab: "rules" },
+						isSyncFailed: true,
+						states: realLiveStates,
+						rulesSnapshot: { ok: { rules: [skippedRule], states: syntheticStates } },
+						incidentsSnapshot: { ok: [] },
+						destinationsSnapshot: { ok: SNAPSHOT_DESTINATIONS },
+					})
+					s.expect(text("Quiet checkout rule")).toExist()
+					s.expect(text("Too few samples to check")).toExist()
 				}),
 			),
 		).resolves.toBeUndefined()
@@ -132,19 +246,60 @@ describe("alerts hub plain-HTTP /v2 fallback when live sync is down", () => {
 		).resolves.toBeUndefined()
 	})
 
-	it("Try again after a failed snapshot resets isSnapshotRequested and bumps syncAttempt", async () => {
+	it("Try again after a failed snapshot resets snapshot flags and bumps syncAttempt", async () => {
 		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* story({ grants: ENGINEER, isSyncFailed: true })
 					expect(s.model.isSnapshotRequested).toBe(true)
+					expect(s.model.isDestinationsSnapshotRequested).toBe(true)
 					expect(s.model.syncAttempt).toBe(0)
 					s.send(Msg.ClickedRetryLoad()).expectExact(ReconnectOrgCollections)
 					s.resolve(ReconnectOrgCollections, Component.noop)
 					expect(s.model.isSnapshotRequested).toBe(false)
+					expect(s.model.isDestinationsSnapshotRequested).toBe(false)
 					expect(s.model.syncAttempt).toBe(1)
 				}),
 			),
 		).resolves.toBeUndefined()
+	})
+
+	it("invalidates the corresponding HTTP fallback snapshot tags on rule, incident, and destination writes", () => {
+		const rule = Schema.decodeSync(AlertRuleId)(ruleId(1))
+		const incident = Schema.decodeSync(AlertIncidentId)(incidentRow().id)
+		const destination = Schema.decodeSync(AlertDestinationId)(destinationRow().id)
+		const updatePayload = { type: "webhook" as const, enabled: false }
+		const createPayload = {
+			type: "webhook" as const,
+			name: "Ops Webhook",
+			url: "https://example.com/hook",
+			enabled: true,
+		}
+		expect(ToggleRule.make({ ruleId: rule, isEnabled: false }).invalidates).toContain(
+			AlertRulesSnapshotTag,
+		)
+		expect(AcknowledgeIncident.make({ incidentId: incident, acknowledged: true }).invalidates).toContain(
+			AlertIncidentsSnapshotTag,
+		)
+		expect(
+			UpdateDestination.make({ destinationId: destination, payload: updatePayload }).invalidates,
+		).toContain(AlertDestinationsSnapshotTag)
+		expect(TestDestination.make({ destinationId: destination }).invalidates).toContain(
+			AlertDestinationsSnapshotTag,
+		)
+		expect(DeleteDestination.make({ destinationId: destination }).invalidates).toContain(
+			AlertDestinationsSnapshotTag,
+		)
+		expect(DialogCreateDestination.make({ payload: createPayload }).invalidates).toContain(
+			AlertDestinationsSnapshotTag,
+		)
+		expect(
+			DialogUpdateDestination.make({ id: destination, payload: updatePayload }).invalidates,
+		).toContain(AlertDestinationsSnapshotTag)
+		expect(RefreshAlertsSnapshots.make({}).invalidates).toEqual([
+			AlertRulesSnapshotTag,
+			AlertIncidentsSnapshotTag,
+			AlertDestinationsSnapshotTag,
+		])
 	})
 })

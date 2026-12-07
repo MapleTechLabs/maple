@@ -121,16 +121,19 @@ export const stateOf = (props: HubProps, model: HubModel, queries: HubQueries): 
 	const liveIncidents = liveRowsOf(queries.incidents)
 	const liveRules = liveRowsOf(queries.rules)
 	const liveStates = valueOf(queries.states)
-	const liveDestinations = valueOf(queries.destinations)
+	const liveDestinations = liveRowsOf(queries.destinations)
+	const isDestinationsFallbackRequested = model.isDestinationsSnapshotRequested || model.isSnapshotRequested
 	const snapshotRules = model.isSnapshotRequested ? valueOf(queries.rulesSnapshot) : null
 	const snapshotIncidents = model.isSnapshotRequested ? valueOf(queries.incidentsSnapshot) : null
-	const snapshotDestinations = model.isSnapshotRequested ? valueOf(queries.destinationsSnapshot) : null
+	const snapshotDestinations = isDestinationsFallbackRequested
+		? valueOf(queries.destinationsSnapshot)
+		: null
 
 	const rawIncidents = liveIncidents ?? snapshotIncidents
 	const incidents =
 		rawIncidents === null ? null : Arr.reduce(model.acknowledged, rawIncidents, withAcknowledgement)
 	const rules = liveRules ?? snapshotRules?.rules ?? null
-	const states = liveRules !== null ? (liveStates ?? []) : (snapshotRules?.states ?? liveStates ?? [])
+	const states = liveStates ?? snapshotRules?.states ?? []
 	const destinationRows = liveDestinations ?? snapshotDestinations ?? []
 	const deliveries = valueOf(queries.deliveries) ?? []
 	const routingFlows = routingFlowsOfRead(props.context.hasAlertFlows, queries.flows)
@@ -169,7 +172,8 @@ export const stateOf = (props: HubProps, model: HubModel, queries: HubQueries): 
 		isDestinationsLoaded: liveDestinations !== null || snapshotDestinations !== null,
 		isDestinationsFailed:
 			liveDestinations === null &&
-			model.isSnapshotRequested &&
+			isUnavailable(queries.destinations) &&
+			isDestinationsFallbackRequested &&
 			AsyncResult.isFailure(queries.destinationsSnapshot),
 		destinations: destinationsOf(destinationRows),
 		isDegraded,

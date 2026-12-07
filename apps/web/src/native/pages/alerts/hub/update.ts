@@ -10,6 +10,7 @@ import { focusedIndexOf, listKeyAction } from "../../../model/kit/list-keys"
 import { newMonitorHref } from "../../../model/kit/uptime/commands"
 import { ReconnectOrgCollections } from "../../../app-requests"
 import { type HubSection, RefreshHubReads } from "../../../queries/alerts-hub"
+import { RefreshAlertsSnapshots } from "../../../queries/alerts-snapshot"
 import { RefreshAlertFlows } from "../../../queries/alert-flows"
 import { navigate, navigateTo, rowPick, ScrollFocusedIncident, toggleDestination } from "./actions"
 import { ENTRY_MODEL, type HubDef, SILENCE_SHEET } from "./def"
@@ -53,17 +54,42 @@ export const hubUpdate: HubUpdate = {
 			: $.evolve({ nowMs })
 	},
 	TickedClockAgain: ($) => $.run(ReadHubClock.make({})),
-	// Live sync gave up before answering: read the plain-HTTP `/v2` snapshots and reconnect once.
-	ChangedLiveSync: ($, { isUnavailable }) =>
-		!isUnavailable || $.model.isSnapshotRequested
-			? $.model
-			: $.evolve({ isSnapshotRequested: true }).run(ReconnectOrgCollections.make({})),
-	// A stopped shape syncs again on fresh collections; after a failed snapshot, wait on live sync afresh.
+	// Live rules/incidents sync gave up before answering: read the plain-HTTP `/v2` snapshots and reconnect once.
+	ChangedLiveSync: ($, { isUnavailable }) => {
+		if (!isUnavailable || $.model.isSnapshotRequested) return $.model
+		const next = $.evolve({ isSnapshotRequested: true })
+		return $.model.isDestinationsSnapshotRequested ? next : next.run(ReconnectOrgCollections.make({}))
+	},
+	// Live destinations sync gave up before answering: read the plain-HTTP `/v2` destinations and reconnect once.
+	ChangedDestinationsLiveSync: ($, { isUnavailable }) => {
+		if (!isUnavailable || $.model.isDestinationsSnapshotRequested) return $.model
+		const next = $.evolve({ isDestinationsSnapshotRequested: true })
+		return $.model.isSnapshotRequested ? next : next.run(ReconnectOrgCollections.make({}))
+	},
+	// Reconnect live collections; after a failed snapshot wait on live sync afresh, and while
+	// showing a degraded snapshot also re-read the HTTP fallback so stale rows refresh right away.
 	ClickedRetryLoad: ($) => {
 		const s = hubState($)
 		const reconnect = ReconnectOrgCollections.make({})
-		return $.model.isSnapshotRequested && (s.isLoadFailed || s.isDestinationsFailed)
-			? $.evolve({ isSnapshotRequested: false, syncAttempt: $.model.syncAttempt + 1 }).run(reconnect)
+		const resetOverview = $.model.isSnapshotRequested && s.isLoadFailed
+		const resetDestinations = $.model.isDestinationsSnapshotRequested && s.isDestinationsFailed
+		if (resetOverview || resetDestinations) {
+			const stillShowingSnapshot =
+				($.model.isSnapshotRequested && !resetOverview) ||
+				($.model.isDestinationsSnapshotRequested && !resetDestinations)
+			const next = $.evolve({
+				isSnapshotRequested: resetOverview ? false : $.model.isSnapshotRequested,
+				isDestinationsSnapshotRequested: resetDestinations
+					? false
+					: $.model.isDestinationsSnapshotRequested,
+				syncAttempt: $.model.syncAttempt + 1,
+			})
+			return stillShowingSnapshot
+				? next.run(reconnect, RefreshAlertsSnapshots.make({}))
+				: next.run(reconnect)
+		}
+		return $.model.isSnapshotRequested || $.model.isDestinationsSnapshotRequested
+			? $.run(reconnect, RefreshAlertsSnapshots.make({}))
 			: $.run(reconnect)
 	},
 	ClickedRetryRoutingFlows: ($) => $.run(RefreshAlertFlows.make({})),

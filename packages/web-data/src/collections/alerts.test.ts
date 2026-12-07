@@ -474,6 +474,7 @@ describe("v2 alert HTTP fallback row adapters", () => {
 		const row = v2AlertRuleToRow("org_1", v2Rule)
 		const stateRow = v2AlertRuleToStateRow("org_1", v2Rule)
 		assert.isNotNull(stateRow)
+		assert.strictEqual(stateRow?.last_status, "error")
 		const doc = rule(row, buildRuleStatesByRuleId(stateRow !== null ? [stateRow] : []))
 		assert.strictEqual(doc.id, RULE_ID)
 		assert.strictEqual(doc.name, "Checkout error rate")
@@ -485,6 +486,15 @@ describe("v2 alert HTTP fallback row adapters", () => {
 		assert.strictEqual(doc.lastEvaluationError, "Query timed out")
 		assert.strictEqual(doc.lastEvaluationErrorKind, "query_too_slow")
 		assert.strictEqual(doc.lastEvaluatedAt, "2026-07-04T00:05:00.000Z")
+
+		const noErrorStateRow = v2AlertRuleToStateRow("org_1", {
+			...v2Rule,
+			last_evaluation_error: null,
+			last_evaluation_error_kind: null,
+		})
+		assert.isNotNull(noErrorStateRow)
+		assert.strictEqual(noErrorStateRow?.last_status, null)
+		assert.strictEqual(noErrorStateRow?.last_evaluated_at, "2026-07-04T00:05:00.000Z")
 	})
 
 	it("returns null synthetic state row when a V2AlertRule has never been evaluated", () => {

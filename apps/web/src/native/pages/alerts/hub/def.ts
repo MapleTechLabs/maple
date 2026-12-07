@@ -19,7 +19,7 @@ import { windowIdOfParam } from "../../../model/alerts/shared/maintenance-window
 import { AlertsHubSearch, AlertsTab } from "../../../../route/search"
 import { nativePageProps } from "../../../context"
 import { DestinationForm } from "../../../kit/destination-dialog/form"
-import { AlertDestinationRows } from "../../../queries/alerts"
+import { AlertDestinationLiveRows } from "../../../queries/alerts"
 import {
 	AlertDestinationsSnapshot,
 	AlertIncidentsSnapshot,
@@ -67,8 +67,10 @@ export const HubModel = Schema.Struct({
 	nowMs: Schema.NullOr(Schema.Number),
 	/** Keys the HTTP fallback snapshots: Sync again bumps it to re-fetch while sync is down. */
 	syncAttempt: Schema.Number,
-	/** Live sync gave up before answering: plain-HTTP `/v2` snapshots stand in until sync returns. */
+	/** Live rules/incidents sync gave up before answering: plain-HTTP `/v2` snapshots stand in until sync returns. */
 	isSnapshotRequested: Schema.Boolean,
+	/** Live destinations sync gave up before answering: plain-HTTP `/v2` destinations stand in until sync returns. */
+	isDestinationsSnapshotRequested: Schema.Boolean,
 	/** Rules tab: the search box and "Show all". */
 	rulesQuery: Schema.String,
 	isShowingAllRules: Schema.Boolean,
@@ -120,6 +122,7 @@ export const ENTRY_MODEL: HubModel = {
 	nowMs: null,
 	syncAttempt: 0,
 	isSnapshotRequested: false,
+	isDestinationsSnapshotRequested: false,
 	rulesQuery: "",
 	isShowingAllRules: false,
 	togglingRuleId: null,
@@ -178,7 +181,14 @@ export const HubDef = Html.component({
 					: undefined,
 		},
 		states: { query: AlertRuleStateRows, args: ({ props }) => byOrg(props) },
-		destinations: { query: AlertDestinationRows, args: ({ props }) => byOrg(props) },
+		destinations: {
+			query: AlertDestinationLiveRows,
+			args: ({ props }) => ({ orgId: props.context.orgId, loadTimeoutMs: HUB_LOAD_TIMEOUT_MS }),
+			onChange: (result) =>
+				AsyncResult.isSuccess(result)
+					? Msg.ChangedDestinationsLiveSync({ isUnavailable: result.value._tag === "Unavailable" })
+					: undefined,
+		},
 		rulesSnapshot: {
 			query: AlertRulesSnapshot,
 			args: ({ props, model }) =>
@@ -196,7 +206,7 @@ export const HubDef = Html.component({
 		destinationsSnapshot: {
 			query: AlertDestinationsSnapshot,
 			args: ({ props, model }) =>
-				model.isSnapshotRequested
+				model.isDestinationsSnapshotRequested || model.isSnapshotRequested
 					? { orgId: props.context.orgId, attempt: model.syncAttempt }
 					: undefined,
 		},

@@ -15,7 +15,7 @@ import {
 	v2AlertRuleToRow,
 	v2AlertRuleToStateRow,
 } from "@maple/web-data/collections/alerts"
-import { Query } from "effect/ui"
+import { Command, Query } from "effect/ui"
 import { Array as Arr, Effect, Schema } from "effect"
 import { MapleApiV2Client } from "../../platform/api-clients"
 
@@ -58,6 +58,22 @@ const listAllPages = <A extends { readonly id: string }, E>(
 
 const SnapshotArgs = { orgId: Schema.String, attempt: Schema.Number }
 
+/** Tags invalidated by alert mutations and manual sync retries while HTTP fallback snapshots are active. */
+export const AlertRulesSnapshotTag = Query.Tag("alert-rules-snapshot")
+export const AlertIncidentsSnapshotTag = Query.Tag("alert-incidents-snapshot")
+export const AlertDestinationsSnapshotTag = Query.Tag("alert-destinations-snapshot")
+
+/** Re-reads any active HTTP fallback snapshots in place while keeping the last snapshot on screen. */
+export class RefreshAlertsSnapshots extends Command.Service<RefreshAlertsSnapshots>()(
+	"alertsHub/RefreshSnapshots",
+	{
+		args: {},
+		invalidates: () => [AlertRulesSnapshotTag, AlertIncidentsSnapshotTag, AlertDestinationsSnapshotTag],
+	},
+) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
 /** The `/v2` rules list plus synthetic state rows carrying `lastEvaluatedAt` / `lastEvaluationError`. */
 export const AlertRulesSnapshotData = Schema.Struct({
 	rules: Schema.Array(AlertRuleRowSchema),
@@ -71,6 +87,7 @@ export class AlertRulesSnapshot extends Query.Service<AlertRulesSnapshot>()("map
 	success: AlertRulesSnapshotData,
 	error: LoadFailure,
 	staleTime: "Infinity",
+	tags: [AlertRulesSnapshotTag],
 }) {
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
@@ -99,6 +116,7 @@ export class AlertIncidentsSnapshot extends Query.Service<AlertIncidentsSnapshot
 		success: Schema.Array(AlertIncidentRowSchema),
 		error: LoadFailure,
 		staleTime: "Infinity",
+		tags: [AlertIncidentsSnapshotTag],
 	},
 ) {
 	static readonly layer = this.toLayer(
@@ -124,6 +142,7 @@ export class AlertDestinationsSnapshot extends Query.Service<AlertDestinationsSn
 		success: Schema.Array(AlertDestinationRowSchema),
 		error: LoadFailure,
 		staleTime: "Infinity",
+		tags: [AlertDestinationsSnapshotTag],
 	},
 ) {
 	static readonly layer = this.toLayer(

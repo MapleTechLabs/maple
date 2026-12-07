@@ -11,11 +11,12 @@ import { appRequestsLayer } from "../../../app-requests"
 import { reportBreadcrumbs } from "../../../chrome"
 import { destinationDataLayers } from "../../../kit/destination-dialog/data"
 import { destinationWriteLayers } from "../../../kit/destination-dialog/messages"
-import { AlertDestinationRows, SupportedTimeZones } from "../../../queries/alerts"
+import { AlertDestinationLiveRows, SupportedTimeZones } from "../../../queries/alerts"
 import {
 	AlertDestinationsSnapshot,
 	AlertIncidentsSnapshot,
 	AlertRulesSnapshot,
+	RefreshAlertsSnapshots,
 } from "../../../queries/alerts-snapshot"
 import { SaveMaintenanceWindow } from "../maintenance-dialog/messages"
 import { ListMonitors } from "../../../queries/alerts-core"
@@ -99,10 +100,11 @@ export const hubDataLayers = [
 	AlertRuleRows.layer,
 	AlertIncidentRows.layer,
 	AlertRuleStateRows.layer,
-	AlertDestinationRows.layer,
+	AlertDestinationLiveRows.layer,
 	AlertRulesSnapshot.layer,
 	AlertIncidentsSnapshot.layer,
 	AlertDestinationsSnapshot.layer,
+	RefreshAlertsSnapshots.layer,
 	ReadSessionGrants.layer,
 	ListHubDeliveries.layer,
 	ListRoutingDeliveries.layer,
