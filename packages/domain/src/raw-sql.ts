@@ -403,14 +403,14 @@ const disallowedTableSource = (tokens: ReadonlyArray<SqlToken>): string | null =
 			prev2Tok?.ident === true &&
 			prev2Tok.quoted !== true &&
 			prev2Tok.v === "with" &&
-			prev3Tok?.v !== "as" &&
+			!(prev3Tok?.ident === true && prev3Tok.quoted !== true && prev3Tok.v === "as") &&
 			prev3Tok?.v !== "."
 		const isArrayJoin =
 			t.v === "join" &&
 			prevTok?.ident === true &&
 			prevTok.quoted !== true &&
 			prevTok.v === "array" &&
-			prev2Tok?.v !== "as" &&
+			!(prev2Tok?.ident === true && prev2Tok.quoted !== true && prev2Tok.v === "as") &&
 			prev2Tok?.v !== "."
 		// A quoted `from` or `join` is a column or alias, not the keyword.
 		if (t.quoted !== true && ((t.v === "from" && !isWithFillFrom) || (t.v === "join" && !isArrayJoin))) {
@@ -786,7 +786,7 @@ interface ClauseMarker {
 }
 
 interface GroupAnalysis {
-	readonly blanked: string
+	readonly length: number
 	readonly closedCaseRanges: ReadonlyArray<readonly [number, number]>
 	readonly clauseStarts: ReadonlyArray<ClauseMarker>
 	readonly clauseEnds: ReadonlyArray<ClauseMarker>
@@ -864,6 +864,7 @@ const analyzeGroup = (
 	let pendingBetween = 0
 	for (const m of Str.matchAll(/\b(BETWEEN|AND)\b/gi)(blanked)) {
 		const idx = m.index ?? 0
+		if (isDotQualifiedToken(tokens, lo + idx, lo + idx + m[0].length)) continue
 		let crossedClauseStart = false
 		while (startCursor < clauseStarts.length && (clauseStarts[startCursor]?.end ?? 0) <= idx) {
 			crossedClauseStart = true
@@ -877,7 +878,14 @@ const analyzeGroup = (
 			pendingBetween--
 		}
 	}
-	return { blanked, closedCaseRanges, clauseStarts, clauseEnds, orIndices, betweenClosingAndPositions }
+	return {
+		length: close - lo,
+		closedCaseRanges,
+		clauseStarts,
+		clauseEnds,
+		orIndices,
+		betweenClosingAndPositions,
+	}
 }
 
 const isInsideRange = (
@@ -959,15 +967,6 @@ const hasOrInRange = (orIndices: ReadonlyArray<number>, from: number, to: number
 	return found !== -1 && found + 2 <= to
 }
 
-const endsWithNot = (text: string, from: number, to: number): boolean => {
-	let end = to
-	while (end > from && isSqlSpace(charAt(text, end - 1))) end--
-	const start = end - 3
-	if (start < from) return false
-	if (start > from && isIdentPartChar(charAt(text, start - 1))) return false
-	return Str.toUpperCase(Str.slice(start, end)(text)) === "NOT"
-}
-
 const tokenIndexBefore = (tokens: ReadonlyArray<SqlToken>, pos: number): number => {
 	let lo = 0
 	let hi = tokens.length - 1
@@ -1022,6 +1021,7 @@ const orgFilterEscapes = (
 	tokens: ReadonlyArray<SqlToken>,
 	parenInfo: ParenInfo,
 	groupCache: Map<string, GroupAnalysis>,
+	workBudget: { remaining: number },
 ): boolean => {
 	let atomStart = start
 	let atomEnd = end
@@ -1031,6 +1031,9 @@ const orgFilterEscapes = (
 		const key = `${open}:${close}`
 		let analysis = groupCache.get(key)
 		if (analysis === undefined) {
+			const spanLen = close - lo
+			workBudget.remaining -= spanLen
+			if (workBudget.remaining < 0) return true
 			analysis = analyzeGroup(masked, open, close, tokens)
 			groupCache.set(key, analysis)
 		}
@@ -1042,11 +1045,10 @@ const orgFilterEscapes = (
 		const lastStart = lastMarkerEndingAtOrBefore(analysis.clauseStarts, relStart)
 		const clauseOffset = lastStart === undefined ? 0 : lastStart.end
 		const endMatch = firstMarkerStartingAtOrAfter(analysis.clauseEnds, relEnd)
-		const rightEnd = endMatch === undefined ? analysis.blanked.length : endMatch.index
+		const rightEnd = endMatch === undefined ? analysis.length : endMatch.index
 		if (
 			hasOrInRange(analysis.orIndices, clauseOffset, relStart) ||
-			hasOrInRange(analysis.orIndices, relEnd, rightEnd) ||
-			endsWithNot(analysis.blanked, clauseOffset, relStart)
+			hasOrInRange(analysis.orIndices, relEnd, rightEnd)
 		) {
 			return true
 		}
@@ -1332,6 +1334,7 @@ const aliasBindsTable = (masked: string, alias: string): boolean => {
 const orgFilterIssue = (sql: string, masked: string, tokens: ReadonlyArray<SqlToken>): RawSqlIssue | null => {
 	const parenInfo = buildParenInfo(masked)
 	const groupCache = new Map<string, GroupAnalysis>()
+	const workBudget = { remaining: MAX_BRANCH_VALIDATION_WORK }
 	for (const match of Str.matchAll(ORG_FILTER_MACRO_RE)(masked)) {
 		const index = match.index ?? 0
 		const rawArg =
@@ -1350,7 +1353,17 @@ const orgFilterIssue = (sql: string, masked: string, tokens: ReadonlyArray<SqlTo
 				`$__orgFilter(${rawArg}) must name a table read in FROM or JOIN (e.g. \`FROM traces t ... $__orgFilter(t)\`), not a subquery, table function or CTE.`,
 			)
 		}
-		if (orgFilterEscapes(masked, index, index + match[0].length, tokens, parenInfo, groupCache)) {
+		if (
+			orgFilterEscapes(
+				masked,
+				index,
+				index + match[0].length,
+				tokens,
+				parenInfo,
+				groupCache,
+				workBudget,
+			)
+		) {
 			return issue(
 				"InvalidMacro",
 				"$__orgFilter is combined with OR (or not a standalone top-level AND condition in WHERE, PREWHERE, or ON), so rows outside your org could match. " +
@@ -1912,9 +1925,9 @@ const blankQuerySubqueries = (masked: string): string => {
 				matchWordAt(masked, pos, "WITH") ||
 				matchWordAt(masked, pos, "FROM")
 			if (isQuery) {
-				const close = findClosingParen(masked, i)
+				const close = findClosingParen(masked, runEnd)
 				if (close !== -1) {
-					out += Str.repeat(close - i + 1)(" ")
+					out += Str.slice(i, runEnd)(masked) + Str.repeat(close - runEnd + 1)(" ")
 					i = close + 1
 					continue
 				}

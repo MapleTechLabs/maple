@@ -917,4 +917,18 @@ describe("peelOuterParens nesting bound", () => {
 		expect(elapsedMs).toBeLessThan(2_000)
 		expect(issue).toBeNull()
 	})
+
+	it("handles quoted 'as' before WITH FILL, dot-qualified t.between, and parenthesized scalar subqueries next to $__orgFilter", () => {
+		expect(
+			rawSqlIssue(
+				'SELECT Timestamp AS "as" FROM traces WHERE $__orgFilter ORDER BY "as" WITH FILL FROM toDateTime(0)',
+			),
+		).toBeNull()
+		expect(
+			rawSqlIssue(
+				'SELECT * FROM (SELECT *, 1 AS "between" FROM traces WHERE $__orgFilter) AS t WHERE t.between = 1 AND $__orgFilter',
+			),
+		).toBeNull()
+		expect(rawSqlIssue("SELECT Timestamp FROM traces WHERE ((SELECT 1) = 1 AND $__orgFilter)")).toBeNull()
+	})
 })
