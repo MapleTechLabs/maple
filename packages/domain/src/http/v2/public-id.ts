@@ -165,11 +165,19 @@ export const encodePublicId = (prefix: PublicIdPrefix, internalId: string): stri
 	return `${prefix}_${base58Encode(bytes)}`
 }
 
+/**
+ * Upper bound on the base58 body length accepted by `decodePublicId`.
+ * `base58Decode` runs an O(N^2) big-integer conversion, so capping the body
+ * keeps decoding sub-millisecond on untrusted input while staying well above
+ * every legitimate UUID (~24 chars) and composite/free-form ID.
+ */
+export const MAX_PUBLIC_ID_BODY_LENGTH = 256
+
 /** Decode a `<prefix>_…` public ID back to its internal ID. Returns null on any mismatch. */
 export const decodePublicId = (prefix: PublicIdPrefix, publicId: string): string | null => {
 	if (!Str.startsWith(`${prefix}_`)(publicId)) return null
 	const body = Str.slice(prefix.length + 1)(publicId)
-	if (body.length === 0) return null
+	if (body.length === 0 || body.length > MAX_PUBLIC_ID_BODY_LENGTH) return null
 
 	const bytes = base58Decode(body)
 	if (bytes === null || bytes.length < 2) return null
