@@ -871,8 +871,8 @@ describe("DependencyScanner scheduled rescans", () => {
 			})
 			assert.strictEqual(moved._tag, "Scanned")
 			assert.strictEqual(moved._tag === "Scanned" ? moved.scan.commitSha : null, sha("b"))
-			// Only the end-of-scan check that the branch did not move asks the provider.
-			assert.strictEqual(state.calls.resolveRef, 1)
+			// A scan that writes a result checks the listed head first, then again before reconciling.
+			assert.strictEqual(state.calls.resolveRef, 2)
 			resetCalls(state)
 			yield* TestClock.adjust("12 hours")
 
@@ -882,6 +882,34 @@ describe("DependencyScanner scheduled rescans", () => {
 			})
 			assert.strictEqual(other._tag, "Unchanged")
 			assert.deepStrictEqual(state.calls, { resolveRef: 1, fetchTreeFiles: 0, querybatch: 1 })
+		}).pipe(Effect.provide(scannerFor(state)))
+	})
+
+	it.effect("scans the live head when the listed one went stale and OSV publishes an advisory", () => {
+		const state = world(LOCKFILE)
+		state.hidden.add(MINIMIST_ADVISORY)
+		return Effect.gen(function* () {
+			const scanner = yield* DependencyScanner
+			yield* scanner.scan(installation, repository, { trigger: "schedule" })
+			// The branch sync listed a; a push then moved main to b without touching a lockfile.
+			state.head = sha("b")
+			resetCalls(state)
+			const push = yield* scanner.scan(installation, repository, { trigger: "push" })
+			assert.strictEqual(push._tag, "Unchanged")
+			assert.strictEqual(state.calls.querybatch, 0)
+			state.hidden.delete(MINIMIST_ADVISORY)
+			resetCalls(state)
+			yield* TestClock.adjust("12 hours")
+
+			const outcome = yield* scanner.scan(installation, repository, {
+				trigger: "schedule",
+				knownHead: { ref: "main", sha: sha("a") },
+			})
+			assert.strictEqual(outcome._tag, "Scanned")
+			if (outcome._tag !== "Scanned") return
+			assert.strictEqual(outcome.scan.commitSha, sha("b"))
+			assert.isNull(outcome.scan.error)
+			assert.isTrue(yield* minimistOpen)
 		}).pipe(Effect.provide(scannerFor(state)))
 	})
 
