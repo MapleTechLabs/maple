@@ -77,10 +77,12 @@ const clientAttributeFilters = (clientName: string): ReadonlyArray<TraceAttribut
 			{ key: "user_agent.original", value: "", matchMode: "exists" as const, negated: true },
 		]
 	}
-	const rpcMatches: ReadonlyArray<TraceAttributeClause> = Arr.map(
-		Arr.filter(KNOWN_MCP_RPC_CLIENTS, (entry) => entry.name === clientName),
-		(entry) => ({ key: "vercel.rpc.client.name", value: entry.value }),
-	)
+	const matchedRpc = Arr.filter(KNOWN_MCP_RPC_CLIENTS, (entry) => entry.name === clientName)
+	const rpcMatches: ReadonlyArray<TraceAttributeClause> = Arr.map(matchedRpc, (entry) => ({
+		key: "vercel.rpc.client.name",
+		value: entry.value,
+		matchMode: "contains" as const,
+	}))
 	const uaMatches: ReadonlyArray<TraceAttributeClause> = Arr.map(
 		Arr.filter(KNOWN_MCP_CLIENTS, (entry) => entry.name === clientName),
 		(entry) => ({ key: "user_agent.original", value: entry.prefix, matchMode: "contains" as const }),
@@ -95,7 +97,24 @@ const clientAttributeFilters = (clientName: string): ReadonlyArray<TraceAttribut
 	const first = clauses[0]
 	if (first === undefined) return []
 	const rest = clauses.slice(1)
-	return rest.length === 0 ? [first] : [{ ...first, or: rest }]
+	const positive: TraceAttributeFilter = rest.length === 0 ? first : { ...first, or: rest }
+	// `contains` is case-insensitive, matching SQL's `lower(vercel.rpc.client.name)`, so exclude any
+	// longer known RPC label that contains a matched label (currently only `claude-code` for `claude`).
+	const excludedRpc: ReadonlyArray<TraceAttributeFilter> = Arr.map(
+		Arr.filter(
+			KNOWN_MCP_RPC_CLIENTS,
+			(other) =>
+				other.name !== clientName &&
+				Arr.some(matchedRpc, (entry) => Str.includes(entry.value)(other.value)),
+		),
+		(other) => ({
+			key: "vercel.rpc.client.name",
+			value: other.value,
+			matchMode: "contains" as const,
+			negated: true,
+		}),
+	)
+	return [positive, ...excludedRpc]
 }
 
 /** `/traces` pre-filtered to matching MCP server spans over the same time window. */

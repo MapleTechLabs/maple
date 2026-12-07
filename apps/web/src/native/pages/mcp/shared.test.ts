@@ -121,9 +121,22 @@ describe("the hub's links", () => {
 		)
 		expect(href).toContain('"key":"gen_ai.tool.name","value":"sql","matchMode":"contains"')
 		expect(href).toContain(
-			'"key":"vercel.rpc.client.name","value":"curl","or":[{"key":"user_agent.original","value":"curl/","matchMode":"contains"}]',
+			'"key":"vercel.rpc.client.name","value":"curl","matchMode":"contains","or":[{"key":"user_agent.original","value":"curl/","matchMode":"contains"}]',
 		)
 		expect(href).toContain('"key":"error.type","value":"","matchMode":"exists"')
+	})
+
+	it("excludes overlapping RPC labels when matching Claude case-insensitively", () => {
+		const href = decodeURIComponent(
+			tracesHref({
+				service: "maple-ai",
+				search: { client: "Claude" },
+			}),
+		)
+		expect(href).toContain('"key":"vercel.rpc.client.name","value":"claude","matchMode":"contains"')
+		expect(href).toContain(
+			'"key":"vercel.rpc.client.name","value":"claude-code","matchMode":"contains","negated":true',
+		)
 	})
 })
 

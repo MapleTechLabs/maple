@@ -123,3 +123,15 @@ describe("MCP parameter vocabulary", () => {
 		expect(read(foreign)).toBe(foreign)
 	})
 })
+
+describe("optionalTrimmedText", () => {
+	const schema = Schema.Struct({ attribute_value: P.optionalTrimmedText("Exact attribute value") })
+
+	it("trims values while keeping explicit empty strings distinct from omitted", () => {
+		expect(Schema.decodeSync(schema)({}).attribute_value).toBeUndefined()
+		expect(Schema.decodeSync(schema)({ attribute_value: "" }).attribute_value).toBe("")
+		expect(Schema.decodeSync(schema)({ attribute_value: "  rate_limited  " }).attribute_value).toBe(
+			"rate_limited",
+		)
+	})
+})
