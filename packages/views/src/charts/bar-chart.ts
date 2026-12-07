@@ -17,6 +17,12 @@ export const BAR_CHART_TOKENS = [
 	"var(--chart-3)",
 	"var(--chart-4)",
 	"var(--chart-5)",
+	"var(--severity-trace)",
+	"var(--severity-debug)",
+	"var(--severity-info)",
+	"var(--severity-warn)",
+	"var(--severity-error)",
+	"var(--severity-fatal)",
 	"var(--muted-foreground)",
 ]
 

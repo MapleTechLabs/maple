@@ -1,3 +1,4 @@
+import { tokenFallback } from "@maple/ui/lib/colors"
 import { Array as Arr, String as Str } from "effect"
 // The onboarding backdrop: square pixels lit in the primary colour through an 8x8 ordered dither,
 // spreading from the bottom-left corner. `data-reach` on the canvas sets how far (it grows per step),
@@ -50,7 +51,8 @@ export const startDitherField = (canvas: HTMLCanvasElement): (() => void) => {
 	const context = canvas.getContext("2d")
 	if (context === null) return () => undefined
 	const isStill = window.matchMedia("(prefers-reduced-motion: reduce)").matches
-	const color = Str.trim(getComputedStyle(canvas).getPropertyValue("--primary")) || "#e8872a"
+	const color =
+		Str.trim(getComputedStyle(canvas).getPropertyValue("--primary")) || tokenFallback("--primary")
 	const state = { frame: 0, last: 0, seconds: 0, reach: readReach(canvas), width: 0, height: 0 }
 
 	// The canvas is drawn at cell resolution and scaled up without smoothing: a few thousand pixels a
