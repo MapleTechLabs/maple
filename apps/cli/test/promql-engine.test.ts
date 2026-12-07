@@ -464,20 +464,33 @@ const countersReference = memorySource([
 	series({ __name__: "jobs_done_total", queue: "q", job: "api" }, (i) => 2 * (i + 1)),
 ])
 
-/** Optional `PROMQL_SHARD=<1..N>/<N>` splits the compliance corpus across parallel CI processes. */
-const parseShard = (): readonly [index: number, total: number] => {
+type PromqlShard =
+	| { readonly kind: "all" }
+	| { readonly kind: "otel" }
+	| { readonly kind: "corpus"; readonly index: number; readonly total: number }
+
+/**
+ * Optional `PROMQL_SHARD` splits the suite across parallel CI processes:
+ * - unset / empty: run both the compliance corpus and the OTel-shape tests (default local run)
+ * - `otel`: run only the OTel-shape tests (~75s)
+ * - `<1..N>/<N>`: run only shard `index` of `N` of the compliance corpus
+ */
+const parseShard = (): PromqlShard => {
 	const raw = process.env.PROMQL_SHARD
-	if (raw === undefined || raw === "") return [0, 1]
+	if (raw === undefined || raw === "") return { kind: "all" }
+	if (raw === "otel") return { kind: "otel" }
 	const parts = Str.split("/")(raw)
 	const index = parts.length === 2 ? Number.parseInt(parts[0], 10) : Number.NaN
 	const total = parts.length === 2 && parts[1] !== undefined ? Number.parseInt(parts[1], 10) : Number.NaN
 	if (!Number.isInteger(index) || !Number.isInteger(total) || total < 1 || index < 1 || index > total) {
-		throw new Error(`Invalid PROMQL_SHARD "${raw}": expected "<1..N>/<N>"`)
+		throw new Error(`Invalid PROMQL_SHARD "${raw}": expected "otel" or "<1..N>/<N>"`)
 	}
-	return [index - 1, total]
+	return { kind: "corpus", index: index - 1, total }
 }
 
-const [shardIndex, shardTotal] = parseShard()
+const shard = parseShard()
+const runCorpus = shard.kind !== "otel"
+const runOtel = shard.kind === "all" || shard.kind === "otel"
 
 describeWithChdb("PromQL on the warehouse matches the reference", () => {
 	let root = ""
@@ -489,21 +502,23 @@ describeWithChdb("PromQL on the warehouse matches the reference", () => {
 	beforeAll(() => {
 		root = mkdtempSync(join(tmpdir(), "maple-promql-engine-"))
 		db = Chdb.open({ dataDir: join(root, "data"), schemaSql })
-		for (const series of dataset) {
-			const name = series.labels.__name__ ?? ""
-			if (name === "http_requests_total") insertNumbers(db, series, "metrics_sum")
-			else if (Str.startsWith("node_")(name) || Str.startsWith("room_")(name))
-				insertNumbers(db, series, "metrics_gauge")
+		if (runCorpus) {
+			for (const series of dataset) {
+				const name = series.labels.__name__ ?? ""
+				if (name === "http_requests_total") insertNumbers(db, series, "metrics_sum")
+				else if (Str.startsWith("node_")(name) || Str.startsWith("room_")(name))
+					insertNumbers(db, series, "metrics_gauge")
+			}
+			insertHistogram(db, "checkout")
+			insertHistogram(db, "search")
+			const compiled = CH.compileUnsafe(catalogQuery(), {
+				orgId: OrgId.make(ORG),
+				startTime: Str.slice(0, 19)(chTime(START - HOUR_MS)),
+				endTime: Str.slice(0, 19)(chTime(END + HOUR_MS)),
+			})
+			catalog = catalogFromRows(decodeCatalog(db.query(normalizeSqlForClickHouseClient(compiled.sql))))
 		}
-		insertHistogram(db, "checkout")
-		insertHistogram(db, "search")
-		const compiled = CH.compileUnsafe(catalogQuery(), {
-			orgId: OrgId.make(ORG),
-			startTime: Str.slice(0, 19)(chTime(START - HOUR_MS)),
-			endTime: Str.slice(0, 19)(chTime(END + HOUR_MS)),
-		})
-		catalog = catalogFromRows(decodeCatalog(db.query(normalizeSqlForClickHouseClient(compiled.sql))))
-		if (shardIndex === 0) {
+		if (runOtel) {
 			insertOtelRows(db)
 			const otel = CH.compileUnsafe(catalogQuery(), {
 				orgId: OrgId.make(ORG_OTEL),
@@ -538,32 +553,36 @@ describeWithChdb("PromQL on the warehouse matches the reference", () => {
 		},
 	]
 
-	// `@` pins absolute times, which the shifted dataset does not keep.
-	const corpusQueries = Arr.filter(QUERIES, (query) => !Str.includes("@ ")(query))
-	const shardQueries = Arr.filter(corpusQueries, (_query, i) => i % shardTotal === shardIndex)
+	if (runCorpus) {
+		// `@` pins absolute times, which the shifted dataset does not keep.
+		const corpusQueries = Arr.filter(QUERIES, (query) => !Str.includes("@ ")(query))
+		const shardTotal = shard.kind === "corpus" ? shard.total : 1
+		const shardIndex = shard.kind === "corpus" ? shard.index : 0
+		const shardQueries = Arr.filter(corpusQueries, (_query, i) => i % shardTotal === shardIndex)
 
-	for (const query of shardQueries) {
-		test(query, () => {
-			for (const { name, params } of cases) {
-				const want = runQuery(query, params, reference)
-				for (const pushdown of [false, true]) {
-					const label = `${name}${pushdown ? " pushdown" : ""}`
-					const got = sqlRun(db, catalog, query, params, pushdown)
-					if (Result.isFailure(want)) {
-						expect(Result.isFailure(got)).toBe(true)
-						continue
+		for (const query of shardQueries) {
+			test(query, () => {
+				for (const { name, params } of cases) {
+					const want = runQuery(query, params, reference)
+					for (const pushdown of [false, true]) {
+						const label = `${name}${pushdown ? " pushdown" : ""}`
+						const got = sqlRun(db, catalog, query, params, pushdown)
+						if (Result.isFailure(want)) {
+							expect(Result.isFailure(got)).toBe(true)
+							continue
+						}
+						if (Result.isFailure(got)) throw new Error(`${label}: ${got.failure}`)
+						expect(`${label}: ${mismatch(got.success, want.success) ?? "ok"}`).toBe(`${label}: ok`)
 					}
-					if (Result.isFailure(got)) throw new Error(`${label}: ${got.failure}`)
-					expect(`${label}: ${mismatch(got.success, want.success) ?? "ok"}`).toBe(`${label}: ok`)
 				}
-			}
+			})
+		}
+
+		test("pushes most of the corpus down", () => {
+			// Each corpus query runs five cases; dozens of them have a pushable subtree.
+			expect(pushedCount).toBeGreaterThan(Math.floor(100 / shardTotal))
 		})
 	}
-
-	test("pushes most of the corpus down", () => {
-		// Each corpus query runs five cases; dozens of them have a pushable subtree.
-		expect(pushedCount).toBeGreaterThan(Math.floor(100 / shardTotal))
-	})
 
 	test("every compiled read is single-tenant, as the warehouse requires", () => {
 		expect([...scopes]).toEqual(["single-tenant"])
@@ -596,7 +615,7 @@ describeWithChdb("PromQL on the warehouse matches the reference", () => {
 		}
 	}
 
-	if (shardIndex === 0) {
+	if (runOtel) {
 		test("a quoted dotted attribute name is its underscore label on every path", () => {
 			const routeA = '{"http.route"="/a"}'
 			expectOtel(`api_requests_total${routeA}`, 'api_requests_total{http_route="/a"}')

@@ -509,6 +509,7 @@ jobs:
             CLICKHOUSE_E2E_URL: http://127.0.0.1:8123
             CLICKHOUSE_E2E_USER: maple
             CLICKHOUSE_E2E_PASSWORD: maple
+            CLICKHOUSE_E2E_TEMPLATE_DB: __maple_e2e_schema_template__
         services:
             clickhouse:
                 image: clickhouse/clickhouse-server:26.2
@@ -530,6 +531,19 @@ jobs:
               with:
                   install-filters: "@maple/backend @maple/api @maple-dev/effect-clickhouse-http @maple/clickhouse-cli"
                   turbo-cache: "false"
+
+            # Replay the full ~99-migration chain ONCE through the real CLI into a template DB;
+            # each suite then clones its exact DDL + bookkeeping tables into its own isolated DB
+            # in ~1s instead of repeating 42s of sequential DDL replay 23 times.
+            - name: Migrate template ClickHouse database once
+              run: |
+                  curl -fsS -u "$CLICKHOUSE_E2E_USER:$CLICKHOUSE_E2E_PASSWORD" "$CLICKHOUSE_E2E_URL/" \
+                    --data "CREATE DATABASE IF NOT EXISTS $CLICKHOUSE_E2E_TEMPLATE_DB"
+                  bun run --cwd packages/clickhouse-cli start apply \
+                    --url="$CLICKHOUSE_E2E_URL" \
+                    --user="$CLICKHOUSE_E2E_USER" \
+                    --password="$CLICKHOUSE_E2E_PASSWORD" \
+                    --database="$CLICKHOUSE_E2E_TEMPLATE_DB"
 
             # Every ClickHouse E2E test creates its own isolated database (`CREATE DATABASE ${database}`),
             # so all three packages run concurrently across the 4-vCPU runner (3 backend workers + 1 API
@@ -679,10 +693,13 @@ jobs:
                   log_dir="$RUNNER_TEMP/promql-chdb-logs"
                   mkdir -p "$log_dir"
                   printf '%s\n' \
-                    "promql-engine:1/4" \
-                    "promql-engine:2/4" \
-                    "promql-engine:3/4" \
-                    "promql-engine:4/4" \
+                    "promql-engine:1/6" \
+                    "promql-engine:2/6" \
+                    "promql-engine:3/6" \
+                    "promql-engine:4/6" \
+                    "promql-engine:5/6" \
+                    "promql-engine:6/6" \
+                    "promql-engine:otel" \
                     "promql-source:" \
                   | xargs -P 4 -I {} bash -c '
                     spec="$1"

@@ -57,7 +57,7 @@ describe("plan", () => {
 	})
 
 	test("shards a new large workspace and ignores input order", () => {
-		const suites = [suite("@new/tests", 500), suite("@new/empty", 0)]
+		const suites = [suite("@new/tests", 700), suite("@new/empty", 0)]
 		expectCoverage(suites)
 		expect(plan(suites)).toEqual(plan(suites.toReversed()))
 	})

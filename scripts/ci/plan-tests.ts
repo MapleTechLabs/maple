@@ -12,37 +12,35 @@ const ROOT = path.resolve(import.meta.dir, "../..")
 // (`@maple/backend`, `@maple/api`) run 3 forked workers (~6 GiB peak RSS) and pure-Node /
 // light-DB suites (`@maple/web`, `@maple/ai`, small lanes) run 4 workers.
 //
-// Historical 2-worker measurements for reference:
-// - Backend: 1.6 -> 2.0 -> 2.6 -> 2.9 -> 3.5 (14 shards, median 105s, outlier shards 188-197s
-//   on run 47804387002); at 3 workers, 2.4 yields 9 shards with headroom under 240s.
-// - Web: 0.9 at 2 workers (6 shards, 129-188s on run 47804387002); at 4 workers, 0.6 yields 4 shards.
-// - AI: 1.5 at 2 workers (3 shards, 172-203s; only 7/202 files boot PGlite); at 4 workers, 1.1 yields 2 shards.
-// - API: 3.1 at 2 workers (3 shards, med 133s); at 3 workers, 2.4 yields 2 shards.
-// - Small lanes: 6 lanes took 1-48s each (112s combined on run 47804387002); at 4 workers,
-//   0.3s/file and 2s startup pack them into 3 lanes.
+// Measured on PR #3311 run 47823321059:
+// - Backend at 9 shards / 3 workers: 8/9 shards took 99-180s, but shard 2 hit 266s because
+//   Vitest's alphabetical sharding put ErrorsService.test.ts (147s) and six AlertsService
+//   files (224s) into the same slice. 10 shards at 4 workers splits that cluster and uses all
+//   4 vCPUs (~7 GiB peak RSS across 4 forks on the 16 GiB runner).
+// - Web at 4 shards / 4 workers: 135-150s cold (down from 6 shards at 129-188s).
+// - AI at 2 shards / 4 workers: 132s cold (down from 3 shards at 172-203s).
+// - API at 2 shards / 3 workers: 135s and 193s cold (down from 3 shards).
+// - Small lanes at 4 workers: 3 lanes took 76s, 57s, 22s (155s combined), so tighter defaults
+//   pack them into 2 lanes.
 const SECONDS_PER_FILE = new Map([
 	["@maple/web", 0.6],
 	["@maple/api", 2.4],
-	["@maple/backend", 2.4],
+	["@maple/backend", 2.7],
 	["@maple/ai", 1.1],
-	["@maple/views", 0.35],
-	["@maple/query-engine", 0.25],
-	["@maple/ui", 0.3],
-	["@maple/domain", 0.25],
-	["@maple/cli", 0.2],
+	["@maple/views", 0.22],
+	["@maple/query-engine", 0.18],
+	["@maple/ui", 0.2],
+	["@maple/domain", 0.18],
+	["@maple/cli", 0.1],
 ])
-const DEFAULT_SECONDS_PER_FILE = 0.3
-// PGlite-heavy suites fork one WASM Postgres per worker (~1.5-2 GiB peak RSS each); cap at 3
-// on 16 GiB runners so OOM stays impossible while cutting shard count and org queue pressure.
-const MAX_WORKERS = new Map([
-	["@maple/backend", 3],
-	["@maple/api", 3],
-])
+const DEFAULT_SECONDS_PER_FILE = 0.22
+// API's PGlite suites stay at 3 workers; backend uses 4 forked workers across 4 vCPUs / 16 GiB.
+const MAX_WORKERS = new Map([["@maple/api", 3]])
 const DEFAULT_MAX_WORKERS = 4
 // Each lane pays ~30s of setup plus a runner slot (org concurrency cap is 20), so fewer, fuller lanes win.
 export const TARGET_SECONDS = 140
 // Per Vitest invocation: Vite startup and Turbo overhead, paid once per suite.
-const STARTUP_SECONDS = 2
+const STARTUP_SECONDS = 1.5
 export const MAX_LANES = 256
 
 // Changes no test reads. Tests that read files outside their workspace declare
