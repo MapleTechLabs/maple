@@ -306,6 +306,28 @@ export class WarehouseValidationError extends HttpTaggedError<WarehouseValidatio
 ) {}
 
 /**
+ * User-authored raw SQL failed static validation, macro expansion, or result-size checks.
+ * Defined in this pure error module (no `effect/http-api`) so `@maple/query-engine/execution`,
+ * `@maple/query-engine/runtime/raw-sql`, and the CLI stay free of the HttpApi AST builder.
+ */
+export class RawSqlValidationError extends Schema.TaggedError<RawSqlValidationError>()(
+	"@maple/http/errors/RawSqlValidationError",
+	{
+		code: Schema.Literals([
+			"MissingOrgFilter",
+			"InvalidMacro",
+			"DisallowedStatement",
+			"DisallowedFunction",
+			"MultipleStatements",
+			"UnresolvedMacro",
+			"ResourceLimit",
+		]),
+		message: Schema.String,
+	},
+	{ httpApiStatus: 400 },
+) {}
+
+/**
  * Managed-query errors are defined once as classes, then both the union and
  * endpoint schemas derive from this tuple. This prevents a new tagged error
  * from being added to execution without being added to OpenAPI as well.

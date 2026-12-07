@@ -1,5 +1,4 @@
 import { Array as Arr, Effect, Order, pipe, Option } from "effect"
-import type { AttributeKeysRow, AttributeValuesRow } from "../ch/pipe-rows"
 import { WarehouseExecutor } from "./WarehouseExecutor"
 import type { ExploreAttributesInput, AttributeKeyResult, AttributeValueResult } from "./types"
 
@@ -17,7 +16,7 @@ const metricScopeParams = Effect.fnUntraced(function* (input: ExploreAttributesI
 	let metricType = input.metricType
 	if (metricType === undefined) {
 		const executor = yield* WarehouseExecutor
-		const catalog = yield* executor.query<{ metricName: string; metricType: string }>(
+		const catalog = yield* executor.query(
 			"list_metrics",
 			{
 				start_time: input.timeRange.startTime,
@@ -64,7 +63,7 @@ export const exploreAttributeKeys = Effect.fn("Observability.exploreAttributeKey
 		// SHAs and services, each capped by the pipe rather than by `limit`. The
 		// facet type prefixes the key (as the MCP tool spells it) so a bare
 		// "development" cannot pass for a service.
-		const result = yield* executor.query<{ name: string; count: number; facetType: string }>(
+		const result = yield* executor.query(
 			pipeName,
 			{
 				start_time: input.timeRange.startTime,
@@ -86,7 +85,7 @@ export const exploreAttributeKeys = Effect.fn("Observability.exploreAttributeKey
 
 	const metricScope = yield* metricScopeParams(input)
 	if (metricScope === undefined) return []
-	const result = yield* executor.query<AttributeKeysRow>(
+	const result = yield* executor.query(
 		pipeName,
 		{
 			start_time: input.timeRange.startTime,
@@ -126,7 +125,7 @@ export const exploreAttributeValues = Effect.fn("Observability.exploreAttributeV
 
 	const metricScope = yield* metricScopeParams(input)
 	if (metricScope === undefined) return []
-	const result = yield* executor.query<AttributeValuesRow>(
+	const result = yield* executor.query(
 		pipeName,
 		{
 			attribute_key: input.key,

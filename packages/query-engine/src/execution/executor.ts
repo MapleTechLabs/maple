@@ -14,9 +14,8 @@ import {
 	String as Str,
 } from "effect"
 import { trackOutboundSlot } from "@maple/cache"
+import { MAX_RAW_SQL_RESULT_BYTES, MAX_RAW_SQL_RESULT_ROWS } from "@maple/domain/raw-sql"
 import {
-	MAX_RAW_SQL_RESULT_BYTES,
-	MAX_RAW_SQL_RESULT_ROWS,
 	RawSqlValidationError,
 	WarehouseQueryRequest,
 	WarehouseQueryError,
@@ -25,9 +24,9 @@ import {
 	WarehouseScopeError,
 	WarehouseUpstreamError,
 	WarehouseValidationError,
-} from "@maple/domain/http"
+} from "@maple/domain/http/warehouse"
 import type { WarehouseQueryName } from "@maple/domain/warehouse-queries"
-import { compilePipeQuery, type CompiledQuery, type TenantScope } from "../ch"
+import { compilePipeQuery, type CompiledQuery, type PipeRowMap, type TenantScope } from "../ch"
 import { parseStatement, withFormat, withSettings } from "@maple-dev/effect-orm/sql"
 import type { WarehouseDriverError } from "./driver-error"
 import type { WarehouseExecutorApi } from "../observability"
@@ -1459,11 +1458,21 @@ WHERE name = 'enable_full_text_index'`,
 	// instrumentation, so no extra span layer is added here.
 	const asExecutor = (tenant: ExecutionTenant): WarehouseExecutorApi => ({
 		orgId: tenant.orgId,
-		query: <T>(pipe: WarehouseQueryName, params: Record<string, unknown>, options?: SqlQueryOptions) =>
+		query: <P extends WarehouseQueryName>(
+			pipe: P,
+			params: Record<string, unknown>,
+			options?: SqlQueryOptions,
+		) =>
 			query(tenant, new WarehouseQueryRequest({ pipeName: pipe, params }), {
 				context: `pipe:${pipe}`,
 				...options,
-			}).pipe(Effect.map((response) => ({ data: response.data as ReadonlyArray<T> }))),
+			}).pipe(
+				Effect.map((response) => ({
+					// SAFETY: `compilePipeQuery` decodes each pipe's rows with its builder schema and
+					// `WarehouseQueryResponse` serialises wire values matching `PipeRowMap[P]`.
+					data: response.data as ReadonlyArray<PipeRowMap[P]>,
+				})),
+			),
 		compiledQuery: <T>(compiled: CompiledQueryInput<T>, options?: SqlQueryOptions) =>
 			compiledQuery(tenant, compiled, { context: "warehouseExecutor.compiledQuery", ...options }),
 		compiledQueryFirst: <T>(compiled: CompiledQueryInput<T>, options?: SqlQueryOptions) =>

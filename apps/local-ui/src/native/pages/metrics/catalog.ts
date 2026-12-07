@@ -1,4 +1,4 @@
-import type { CH } from "@maple/query-engine"
+import type * as CH from "@maple/query-engine/ch"
 import { DateTime, Schema, Array as Arr, String as Str } from "effect"
 
 // `MetricEntry` and `foldCatalogRows`: the metric catalog folded from its rows.
