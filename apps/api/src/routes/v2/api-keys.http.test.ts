@@ -1026,11 +1026,9 @@ describe("v2 api_keys over HTTP", () => {
 				},
 			})
 
-		for (const allowedPerms of [
-			["api_keys:create_mcp"],
-			["api_keys:create_restricted"],
-			["api_keys:manage"],
-		] as const) {
+		// `api_keys:manage` has `customRoles: false`, so only these two key-creation permissions
+		// can be held by a custom role without `telemetry:read`.
+		for (const allowedPerms of [["api_keys:create_mcp"], ["api_keys:create_restricted"]] as const) {
 			const caller = await customKey(allowedPerms)
 			expect((await harness.request("GET", "/v2/api_keys", { token: caller.secret })).status).toBe(200)
 			expect((await harness.request("GET", targetPath, { token: caller.secret })).status).toBe(200)
