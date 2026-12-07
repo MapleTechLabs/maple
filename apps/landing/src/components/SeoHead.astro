@@ -54,11 +54,21 @@ const jsonLd = {
     ...((dateModified) ? ({ dateModified }) : undefined),
     ...((type === "SoftwareApplication") ? ({
               applicationCategory: "DeveloperApplication",
-              operatingSystem: "Web",
+              operatingSystem: "Web, macOS, Linux, iOS",
               offers: {
                   "@type": "Offer",
                   price: String(offer?.price ?? 0),
                   priceCurrency: "USD",
+                  ...(offer?.interval === "/month"
+                      ? {
+                            priceSpecification: {
+                                "@type": "UnitPriceSpecification",
+                                price: String(offer.price),
+                                priceCurrency: "USD",
+                                unitCode: "MON",
+                            },
+                        }
+                      : undefined),
                   ...(offer && Astro.site ? { url: new URL("/pricing/", Astro.site).toString() } : undefined),
               },
           }) : undefined),

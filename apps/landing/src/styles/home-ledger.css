@@ -590,8 +590,11 @@ html[lang="ko"] .monumental-home [data-scrollstory] > .shell:first-child h2 {
 }
 
 /* ── Runtimes: the last row of the ownership chapter ── */
-.ledger-runtimes__label {
+.ledger-runtimes__head {
 	margin: clamp(40px, 5vw, 64px) 0 16px;
+}
+.ledger-runtimes__label {
+	margin: 0;
 	color: var(--home-ink);
 	font-size: 17px;
 	font-weight: 650;
