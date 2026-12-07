@@ -11,7 +11,7 @@ export const positionerStyle = (maybePosition: Option.Option<PopupPosition>): Re
 			top: "0px",
 			left: "0px",
 			"--available-width": "100vw",
-			"--available-height": "100vh",
+			"--available-height": "100dvh",
 			opacity: "0",
 			// Unmeasured and invisible at the origin: it must not catch the resting pointer either, or
 			// Chromium's after-layout mouse events highlight whichever item sits under it.

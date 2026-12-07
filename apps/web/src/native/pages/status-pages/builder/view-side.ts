@@ -144,7 +144,7 @@ export const PreviewPanel = (h: H, model: BuilderModel, monitors: ReadonlyArray<
 			PreviewFrame(h, {
 				title: "Status page preview",
 				document: draftDocument(model, monitors),
-				className: "h-[560px] min-[1000px]:h-[calc(100vh-20rem)] min-[1000px]:min-h-[520px]",
+				className: "h-[560px] min-[1000px]:h-[calc(100dvh-20rem)] min-[1000px]:min-h-[520px]",
 			}),
 			Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
 				model.previewFailure === null
