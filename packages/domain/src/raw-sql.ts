@@ -639,7 +639,7 @@ const issue = (code: RawSqlIssueCode, message: string): RawSqlIssue => ({ code, 
 // Clause keywords that bound the boolean expression an org filter sits in.
 const CLAUSE_START_RE = /\b(?:SELECT|WHERE|PREWHERE|HAVING|ON|WHEN|THEN|ELSE|QUALIFY|USING)\b|,/gi
 const CLAUSE_END_RE =
-	/\b(?:GROUP|ORDER|LIMIT|OFFSET|HAVING|UNION|EXCEPT|INTERSECT|WINDOW|QUALIFY|SETTINGS|FORMAT|JOIN|INNER|LEFT|RIGHT|FULL|CROSS|ARRAY|WHERE|PREWHERE|WHEN|THEN|ELSE|END|FROM|SAMPLE)\b|,/i
+	/\b(?:GROUP|ORDER|LIMIT|OFFSET|HAVING|UNION|EXCEPT|INTERSECT|WINDOW|QUALIFY|SETTINGS|FORMAT|JOIN|INNER|LEFT|RIGHT|FULL|CROSS|ARRAY|WHERE|PREWHERE|WHEN|THEN|ELSE|END|FROM|SAMPLE)\b|,/gi
 const BOOLEAN_KEYWORD_RE = /\b(?:AND|OR|NOT|WHERE|PREWHERE|ON|HAVING|WHEN|THEN|ELSE|SELECT|IN)\s*$/i
 
 /** `text[lo, hi)` with every nested parenthesised group blanked, offsets preserved. */
@@ -725,18 +725,36 @@ const isJoinClauseStart = (tokens: ReadonlyArray<SqlToken>, idx: number): boolea
 	return false
 }
 
+/** Whether a keyword token at `[absStart, absEnd)` in `masked` is part of a dot-qualified identifier (`t.offset`, `t . case`). */
+const isDotQualifiedToken = (tokens: ReadonlyArray<SqlToken>, absStart: number, absEnd: number): boolean => {
+	const prev = tokenBefore(tokens, absStart)
+	if (prev !== undefined && !prev.ident && prev.v === ".") return true
+	const nextIdx = tokenIndexAtOrAfter(tokens, absEnd)
+	const next = nextIdx === -1 ? undefined : tokens[nextIdx]
+	return next !== undefined && !next.ident && next.v === "."
+}
+
 /** Blank matched `CASE ... END` blocks at the current paren depth so closed CASE clauses do not hide WHERE. */
-const blankClosedCaseBlocks = (text: string): string => {
-	const stack: Array<number> = []
+const blankClosedCaseBlocks = (text: string, tokens: ReadonlyArray<SqlToken>, baseOffset: number): string => {
+	const stack: Array<{ readonly start: number; sawWhen: boolean; sawThen: boolean }> = []
 	const ranges: Array<readonly [number, number]> = []
-	for (const m of Str.matchAll(/\b(CASE|END)\b/gi)(text)) {
+	for (const m of Str.matchAll(/\b(CASE|WHEN|THEN|END)\b/gi)(text)) {
 		const idx = m.index ?? 0
-		if (Str.toUpperCase(m[1] ?? "") === "CASE") {
-			stack.push(idx)
+		const wordEnd = idx + m[0].length
+		if (isDotQualifiedToken(tokens, baseOffset + idx, baseOffset + wordEnd)) continue
+		const kw = Str.toUpperCase(m[1] ?? "")
+		if (kw === "CASE") {
+			stack.push({ start: idx, sawWhen: false, sawThen: false })
+		} else if (kw === "WHEN") {
+			const top = stack.at(-1)
+			if (top !== undefined) top.sawWhen = true
+		} else if (kw === "THEN") {
+			const top = stack.at(-1)
+			if (top !== undefined && top.sawWhen) top.sawThen = true
 		} else {
-			const start = stack.pop()
-			if (start !== undefined && stack.length === 0) {
-				ranges.push([start, idx + m[0].length])
+			const frame = stack.pop()
+			if (frame !== undefined && frame.sawWhen && frame.sawThen && stack.length === 0) {
+				ranges.push([frame.start, wordEnd])
 			}
 		}
 	}
@@ -796,13 +814,23 @@ const orgFilterEscapes = (
 		const { open, close } = enclosingGroup(masked, atomStart, atomEnd)
 		const lo = open + 1
 		const flat = flattenGroups(masked, lo, close)
-		const left = blankClosedCaseBlocks(Str.slice(0, atomStart - lo)(flat))
-		const right = blankClosedCaseBlocks(Str.slice(atomEnd - lo)(flat))
-		const starts = Arr.fromIterable(Str.matchAll(CLAUSE_START_RE)(left))
+		const left = blankClosedCaseBlocks(Str.slice(0, atomStart - lo)(flat), tokens, lo)
+		const right = blankClosedCaseBlocks(Str.slice(atomEnd - lo)(flat), tokens, atomEnd)
+		const starts = Arr.filter(Arr.fromIterable(Str.matchAll(CLAUSE_START_RE)(left)), (m) => {
+			if (m[0] === ",") return true
+			const idx = m.index ?? 0
+			return !isDotQualifiedToken(tokens, lo + idx, lo + idx + m[0].length)
+		})
 		const lastStart = starts.at(-1)
 		const clauseOffset = lastStart === undefined ? 0 : (lastStart.index ?? 0) + lastStart[0].length
 		const leftClause = Str.slice(clauseOffset)(left)
-		const endMatch = Option.getOrNull(Str.match(CLAUSE_END_RE)(right))
+		const endMatch = Option.getOrNull(
+			Arr.findFirst(Arr.fromIterable(Str.matchAll(CLAUSE_END_RE)(right)), (m) => {
+				if (m[0] === ",") return true
+				const idx = m.index ?? 0
+				return !isDotQualifiedToken(tokens, atomEnd + idx, atomEnd + idx + m[0].length)
+			}),
+		)
 		const rightClause = endMatch?.index === undefined ? right : Str.slice(0, endMatch.index)(right)
 		if (/\bOR\b/i.test(leftClause) || /\bOR\b/i.test(rightClause) || /\bNOT\s*$/i.test(leftClause)) {
 			return true

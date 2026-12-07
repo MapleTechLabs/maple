@@ -891,4 +891,17 @@ describe("peelOuterParens nesting bound", () => {
 			)?.code,
 		).toBe("MissingOrgFilter")
 	})
+
+	it("rejects OR bypasses hidden behind dot-qualified keyword identifiers like t.offset or t.case/t.end", () => {
+		expect(
+			rawSqlIssue(
+				'SELECT * FROM (SELECT *, 1 AS "offset" FROM traces) AS t WHERE $__orgFilter AND t.offset = 1 OR 1 = 1',
+			)?.code,
+		).toBe("InvalidMacro")
+		expect(
+			rawSqlIssue(
+				'SELECT * FROM (SELECT *, 1 AS "case", 1 AS "end" FROM traces) AS t WHERE $__orgFilter AND t.case = 1 OR t.end = 1',
+			)?.code,
+		).toBe("InvalidMacro")
+	})
 })
