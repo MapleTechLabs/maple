@@ -237,6 +237,9 @@ export const execClickHouse = (
 		}
 		if (response.status < 200 || response.status >= 300) {
 			const { text } = yield* readTextPrefix(response, CLICKHOUSE_ERROR_PREFIX_BYTES).pipe(
+				Effect.catchReason("HttpClientError", "EmptyBodyError", () =>
+					Effect.succeed({ text: "", truncated: false }),
+				),
 				Effect.timeout(timeout),
 			)
 			return yield* new ClickHouseExecError({
@@ -244,7 +247,10 @@ export const execClickHouse = (
 				message: `ClickHouse ${response.status}: ${Str.slice(0, 500)(Str.split("\n")(text)[0])}`,
 			})
 		}
-		return yield* readTextWithin(response, CLICKHOUSE_MAX_RESPONSE_BYTES).pipe(Effect.timeout(timeout))
+		return yield* readTextWithin(response, CLICKHOUSE_MAX_RESPONSE_BYTES).pipe(
+			Effect.catchReason("HttpClientError", "EmptyBodyError", () => Effect.succeed("")),
+			Effect.timeout(timeout),
+		)
 	}).pipe(
 		Effect.catchTags({
 			"@maple/safe-fetch/ResponseTooLargeError": (error) => Effect.fail(toClickHouseExecError(error)),

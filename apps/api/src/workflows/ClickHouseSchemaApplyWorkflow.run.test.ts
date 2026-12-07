@@ -629,4 +629,34 @@ describe("execClickHouse response bounds", () => {
 			assert.isBelow(pulls, 200)
 		}),
 	)
+
+	it.effect("treats a bodyless 204 DDL response as an empty string", () =>
+		Effect.gen(function* () {
+			const fetchImpl: typeof fetch = async () => new Response(null, { status: 204 })
+
+			const text = yield* execClickHouse(
+				cfg,
+				"CREATE TABLE IF NOT EXISTS t (a UInt8) ENGINE = Memory",
+			).pipe(
+				Effect.provide(FetchHttpClient.layer),
+				Effect.provideService(FetchHttpClient.Fetch, fetchImpl),
+			)
+			assert.strictEqual(text, "")
+		}),
+	)
+
+	it.effect("preserves the HTTP status on a bodyless non-2xx error response", () =>
+		Effect.gen(function* () {
+			const fetchImpl: typeof fetch = async () => new Response(null, { status: 502 })
+
+			const error = yield* Effect.flip(
+				execClickHouse(cfg, "SELECT 1").pipe(
+					Effect.provide(FetchHttpClient.layer),
+					Effect.provideService(FetchHttpClient.Fetch, fetchImpl),
+				),
+			)
+			assert.instanceOf(error, ClickHouseExecError)
+			assert.strictEqual(error.status, 502)
+		}),
+	)
 })
