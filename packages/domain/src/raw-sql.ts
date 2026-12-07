@@ -154,6 +154,8 @@ interface SqlToken {
 	readonly ident: boolean
 	/** Written in quotes, so it is a name wherever it stands and never a keyword. */
 	readonly quoted?: true
+	readonly start: number
+	readonly end: number
 }
 
 const IDENT_START_RE = /[A-Za-z_]/
@@ -232,6 +234,7 @@ function lexSql(sql: string, markStrings = false): LexedSql {
 			if (Str.includes("/*")(Str.slice(i + 2, close)(sql))) nestedComment = true
 			i = end === -1 ? n : end + 2
 		} else if (c === "'") {
+			const start = i
 			i++
 			while (i < n) {
 				const d = charAt(sql, i)
@@ -247,8 +250,9 @@ function lexSql(sql: string, markStrings = false): LexedSql {
 					i++
 				}
 			}
-			if (markStrings) tokens.push({ v: STRING_TOKEN, ident: false })
+			if (markStrings) tokens.push({ v: STRING_TOKEN, ident: false, start, end: i })
 		} else if (QUOTE_CLOSE.has(c)) {
+			const start = i
 			const close = QUOTE_CLOSE.get(c) ?? c
 			i++
 			let body = ""
@@ -279,14 +283,14 @@ function lexSql(sql: string, markStrings = false): LexedSql {
 					i++
 				}
 			}
-			tokens.push({ v: Str.toLowerCase(body), ident: true, quoted: true })
+			tokens.push({ v: Str.toLowerCase(body), ident: true, quoted: true, start, end: i })
 		} else if (IDENT_START_RE.test(c)) {
 			let j = i + 1
 			while (j < n && IDENT_PART_RE.test(charAt(sql, j))) j++
-			tokens.push({ v: Str.toLowerCase(Str.slice(i, j)(sql)), ident: true })
+			tokens.push({ v: Str.toLowerCase(Str.slice(i, j)(sql)), ident: true, start: i, end: j })
 			i = j
 		} else {
-			tokens.push({ v: c, ident: false })
+			tokens.push({ v: c, ident: false, start: i, end: i + 1 })
 			i++
 		}
 	}
@@ -387,12 +391,29 @@ const disallowedTableSource = (tokens: ReadonlyArray<SqlToken>): string | null =
 		const after = tokens[i + 1]
 		if (after !== undefined && !after.ident && after.v === "(" && isReaderName(t.v)) return t.v
 		// `WITH FILL FROM expr` and `ARRAY JOIN expr` take an expression, not a table.
-		const prev = tokens[i - 1]?.v ?? ""
+		const prevTok = tokens[i - 1]
+		const prev2Tok = tokens[i - 2]
+		const prev3Tok = tokens[i - 3]
+		const prev = prevTok?.v ?? ""
+		const isWithFillFrom =
+			t.v === "from" &&
+			prevTok?.ident === true &&
+			prevTok.quoted !== true &&
+			prevTok.v === "fill" &&
+			prev2Tok?.ident === true &&
+			prev2Tok.quoted !== true &&
+			prev2Tok.v === "with" &&
+			prev3Tok?.v !== "as" &&
+			prev3Tok?.v !== "."
+		const isArrayJoin =
+			t.v === "join" &&
+			prevTok?.ident === true &&
+			prevTok.quoted !== true &&
+			prevTok.v === "array" &&
+			prev2Tok?.v !== "as" &&
+			prev2Tok?.v !== "."
 		// A quoted `from` or `join` is a column or alias, not the keyword.
-		if (
-			t.quoted !== true &&
-			((t.v === "from" && prev !== "fill") || (t.v === "join" && prev !== "array"))
-		) {
+		if (t.quoted !== true && ((t.v === "from" && !isWithFillFrom) || (t.v === "join" && !isArrayJoin))) {
 			if (parenKind[parenKind.length - 1] !== "call") {
 				armed = true
 				fromListDepth = depth
@@ -461,6 +482,11 @@ const SERVER_READER_NAMES = new Set([
 	"demangle",
 	"logtrace",
 	"currentuser",
+	"current_user",
+	"initialuser",
+	"initial_user",
+	"authenticateduser",
+	"authenticated_user",
 	"user",
 	"session_user",
 	"currentroles",
@@ -469,6 +495,17 @@ const SERVER_READER_NAMES = new Set([
 	"currentprofiles",
 	"enabledprofiles",
 	"defaultprofiles",
+	"hostname",
+	"fqdn",
+	"fullhostname",
+	"serveruuid",
+	"version",
+	"tcpport",
+	"uptime",
+	"buildid",
+	"displayname",
+	"sleep",
+	"sleepeachrow",
 ])
 
 /** The first function called anywhere whose lowercased name matches; quoting and comments do not hide it. */
@@ -643,42 +680,361 @@ const enclosingGroup = (text: string, from: number, to: number) => {
 	return { open, close }
 }
 
+const ORG_FILTER_CLAUSES = new Set(["WHERE", "PREWHERE", "ON"])
+const ORG_FILTER_BEFORE_KEYWORDS = new Set(["where", "prewhere", "on", "and"])
+const ORG_FILTER_AFTER_CLAUSE_KEYWORDS = new Set([
+	"group",
+	"order",
+	"limit",
+	"having",
+	"window",
+	"qualify",
+	"union",
+	"except",
+	"intersect",
+	"format",
+	"settings",
+	"into",
+])
+const JOIN_MODIFIER_KEYWORDS = new Set([
+	"global",
+	"any",
+	"all",
+	"semi",
+	"anti",
+	"asof",
+	"inner",
+	"left",
+	"right",
+	"full",
+	"cross",
+	"outer",
+	"array",
+])
+
+const isJoinClauseStart = (tokens: ReadonlyArray<SqlToken>, idx: number): boolean => {
+	let k = idx
+	while (k < tokens.length) {
+		const tok = tokens[k]
+		if (tok === undefined || !tok.ident || tok.quoted === true) return false
+		if (tok.v === "join") return true
+		if (!JOIN_MODIFIER_KEYWORDS.has(tok.v)) return false
+		k++
+	}
+	return false
+}
+
+/** Blank matched `CASE ... END` blocks at the current paren depth so closed CASE clauses do not hide WHERE. */
+const blankClosedCaseBlocks = (text: string): string => {
+	const stack: Array<number> = []
+	const ranges: Array<readonly [number, number]> = []
+	for (const m of Str.matchAll(/\b(CASE|END)\b/gi)(text)) {
+		const idx = m.index ?? 0
+		if (Str.toUpperCase(m[1] ?? "") === "CASE") {
+			stack.push(idx)
+		} else {
+			const start = stack.pop()
+			if (start !== undefined && stack.length === 0) {
+				ranges.push([start, idx + m[0].length])
+			}
+		}
+	}
+	if (ranges.length === 0) return text
+	let out = ""
+	let last = 0
+	for (const [start, end] of ranges) {
+		out += Str.slice(last, start)(text) + Str.repeat(end - start)(" ")
+		last = end
+	}
+	return out + Str.slice(last)(text)
+}
+
+/** Whether a trailing `AND` in the flattened clause closes a pending `BETWEEN` rather than combining boolean predicates. */
+const isBetweenAnd = (clauseBeforeAnd: string): boolean => {
+	let pendingBetween = 0
+	for (const m of Str.matchAll(/\b(BETWEEN|AND)\b/gi)(clauseBeforeAnd)) {
+		if (Str.toUpperCase(m[1] ?? "") === "BETWEEN") pendingBetween++
+		else if (pendingBetween > 0) pendingBetween--
+	}
+	return pendingBetween > 0
+}
+
+const tokenBefore = (tokens: ReadonlyArray<SqlToken>, pos: number): SqlToken | undefined => {
+	let result: SqlToken | undefined
+	for (const tok of tokens) {
+		if (tok.end <= pos) result = tok
+		else break
+	}
+	return result
+}
+
+const tokenIndexAtOrAfter = (tokens: ReadonlyArray<SqlToken>, pos: number): number => {
+	for (let i = 0; i < tokens.length; i++) {
+		if ((tokens[i]?.start ?? -1) >= pos) return i
+	}
+	return -1
+}
+
 /**
- * Whether the org filter at `[start, end)` of the masked text can be bypassed by a
- * sibling `OR` (AND binds tighter, so `$__orgFilter AND a OR b` matches `b` in any
- * org) or negated by a `NOT`. Climbs through plain parenthesised groups and stops at
- * a clause keyword (a subquery's WHERE is its own scope); any function call escapes.
+ * Whether the org filter at `[start, end)` of the masked text is NOT a standalone
+ * top-level AND condition inside a `WHERE`, `PREWHERE`, or `ON` clause (for example,
+ * combined with `OR`, negated with `NOT`, wrapped in a function call, placed in
+ * `SELECT`/`HAVING`/`QUALIFY`/`CASE`, bound to an adjacent operator, or used as the
+ * upper bound of `BETWEEN`). Climbs through plain parenthesised groups and stops at
+ * a clause keyword (a subquery's WHERE is its own scope).
  */
-const orgFilterEscapes = (masked: string, start: number, end: number): boolean => {
+const orgFilterEscapes = (
+	masked: string,
+	start: number,
+	end: number,
+	tokens: ReadonlyArray<SqlToken>,
+): boolean => {
 	let atomStart = start
 	let atomEnd = end
 	for (;;) {
 		const { open, close } = enclosingGroup(masked, atomStart, atomEnd)
 		const lo = open + 1
 		const flat = flattenGroups(masked, lo, close)
-		const left = Str.slice(0, atomStart - lo)(flat)
+		const left = blankClosedCaseBlocks(Str.slice(0, atomStart - lo)(flat))
 		const right = Str.slice(atomEnd - lo)(flat)
 		const starts = Arr.fromIterable(Str.matchAll(CLAUSE_START_RE)(left))
 		const lastStart = starts.at(-1)
-		const leftClause =
-			lastStart === undefined ? left : Str.slice((lastStart.index ?? 0) + lastStart[0].length)(left)
+		const clauseOffset = lastStart === undefined ? 0 : (lastStart.index ?? 0) + lastStart[0].length
+		const leftClause = Str.slice(clauseOffset)(left)
 		const endMatch = Option.getOrNull(Str.match(CLAUSE_END_RE)(right))
 		const rightClause = endMatch?.index === undefined ? right : Str.slice(0, endMatch.index)(right)
 		if (/\bOR\b/i.test(leftClause) || /\bOR\b/i.test(rightClause) || /\bNOT\s*$/i.test(leftClause)) {
 			return true
 		}
+
+		// Positive placement rule 1: immediately before the atom only WHERE, PREWHERE, ON, AND, or `(`.
+		const prevTok = tokenBefore(tokens, atomStart)
+		if (prevTok === undefined) return true
+		const prevIsOpenParen = !prevTok.ident && prevTok.v === "("
+		const prevIsAllowedKw =
+			prevTok.ident && prevTok.quoted !== true && ORG_FILTER_BEFORE_KEYWORDS.has(prevTok.v)
+		if (!prevIsOpenParen && !prevIsAllowedKw) return true
+		if (prevIsAllowedKw && prevTok.v === "and") {
+			const beforeAnd = Str.slice(clauseOffset, Math.max(clauseOffset, prevTok.start - lo))(left)
+			if (isBetweenAnd(beforeAnd)) return true
+		}
+
+		// Positive placement rule 2: immediately after the atom only AND, `)`, `;`, EOF, or a clause boundary.
+		const nextIdx = tokenIndexAtOrAfter(tokens, atomEnd)
+		const nextTok = nextIdx === -1 ? undefined : tokens[nextIdx]
+		const clauseKw = lastStart === undefined ? undefined : Str.toUpperCase(lastStart[0])
+		if (nextTok !== undefined) {
+			const nextIsBoundaryPunct = !nextTok.ident && (nextTok.v === ")" || nextTok.v === ";")
+			const nextIsUnquoted = nextTok.ident && nextTok.quoted !== true
+			const nextIsAllowedKw =
+				nextIsUnquoted &&
+				(nextTok.v === "and" ||
+					ORG_FILTER_AFTER_CLAUSE_KEYWORDS.has(nextTok.v) ||
+					(nextTok.v === "where" && (clauseKw === "PREWHERE" || clauseKw === "ON")) ||
+					(nextTok.v === "prewhere" && clauseKw === "ON") ||
+					(clauseKw === "ON" && isJoinClauseStart(tokens, nextIdx)))
+			if (!nextIsBoundaryPunct && !nextIsAllowedKw) return true
+		}
+
 		// Any call form (`coalesce(...)`, `if(...)`, `not(...)`) can turn the predicate
 		// inert, so only plain grouping parens are climbed. Commas separate its
 		// arguments; a clause keyword means a subquery, which is its own scope.
 		const keywordBound =
 			(lastStart !== undefined && lastStart[0] !== ",") || (endMatch !== null && endMatch[0] !== ",")
-		const before = Str.slice(0, Math.max(open, 0))(masked)
-		const isCall = open >= 0 && /[A-Za-z0-9_]\s*$/.test(before) && !BOOLEAN_KEYWORD_RE.test(before)
+		const beforeOpen = open >= 0 ? tokenBefore(tokens, open) : undefined
+		const isCall =
+			open >= 0 &&
+			beforeOpen !== undefined &&
+			beforeOpen.ident &&
+			(beforeOpen.quoted === true || !BOOLEAN_KEYWORD_RE.test(`${beforeOpen.v} `))
 		if (!keywordBound && isCall) return true
-		if (lastStart !== undefined || endMatch !== null || open < 0) return false
+		if (lastStart !== undefined || endMatch !== null || open < 0) {
+			// Positive placement rule 3: nearest clause keyword at this depth must be WHERE, PREWHERE, or ON.
+			return clauseKw === undefined || !ORG_FILTER_CLAUSES.has(clauseKw)
+		}
 		atomStart = open
 		atomEnd = close + 1
 	}
+}
+
+// SQL keywords that may legitimately immediately precede a `$__<macro>` token.
+const MACRO_PRECEDING_KEYWORDS = new Set([
+	"and",
+	"or",
+	"not",
+	"where",
+	"prewhere",
+	"on",
+	"having",
+	"qualify",
+	"when",
+	"then",
+	"else",
+	"case",
+	"select",
+	"distinct",
+	"by",
+	"interval",
+	"between",
+	"in",
+	"like",
+	"ilike",
+	"limit",
+	"offset",
+	"from",
+	"to",
+	"step",
+	"with",
+	"div",
+	"mod",
+])
+
+/**
+ * Reject any `$__<macro>` immediately preceded by an identifier outside the keyword allow-list
+ * (glued, spaced, commented, or quoted) or by `)` / `]`, because parenthesised macro expansions
+ * like `(OrgId = '...')` would turn `ident $__orgFilter` into a function call `ident(OrgId = '...')`.
+ */
+const preMacroTokenIssue = (tokens: ReadonlyArray<SqlToken>): RawSqlIssue | null => {
+	for (let i = 0; i < tokens.length; i++) {
+		const t = tokens[i]
+		const next = tokens[i + 1]
+		if (
+			t === undefined ||
+			next === undefined ||
+			t.ident ||
+			t.v !== "$" ||
+			!next.ident ||
+			next.quoted === true ||
+			!Str.startsWith("__")(next.v) ||
+			t.end !== next.start
+		) {
+			continue
+		}
+		const prev = tokens[i - 1]
+		if (prev === undefined) continue
+		if (
+			(!prev.ident && (prev.v === ")" || prev.v === "]")) ||
+			(prev.ident && (prev.quoted === true || !MACRO_PRECEDING_KEYWORDS.has(prev.v)))
+		) {
+			return issue(
+				"InvalidMacro",
+				`Macro $${next.v} cannot immediately follow '${prev.v}'. Separate it with a SQL keyword or operator.`,
+			)
+		}
+	}
+	return null
+}
+
+// Keywords that can legally precede a bare `OrgId` column reference (not an implicit alias).
+const ORGID_PRECEDING_KEYWORDS = new Set([
+	"select",
+	"distinct",
+	"all",
+	"where",
+	"prewhere",
+	"on",
+	"having",
+	"qualify",
+	"and",
+	"or",
+	"not",
+	"xor",
+	"by",
+	"case",
+	"when",
+	"then",
+	"else",
+	"in",
+	"like",
+	"ilike",
+	"between",
+	"is",
+	"global",
+	"div",
+	"mod",
+	"from",
+	"join",
+	"using",
+	"with",
+	"to",
+	"step",
+	"interval",
+	"over",
+	"window",
+	"filter",
+	"within",
+	"asc",
+	"desc",
+	"nulls",
+	"first",
+	"last",
+	"collate",
+	"escape",
+	"both",
+	"leading",
+	"trailing",
+	"limit",
+	"offset",
+	"union",
+	"except",
+	"intersect",
+	"format",
+	"settings",
+	"final",
+	"sample",
+])
+
+const isHarmlessOrgIdSelfAlias = (tokens: ReadonlyArray<SqlToken>, asIndex: number): boolean => {
+	const exprEnd = tokens[asIndex - 1]
+	if (exprEnd === undefined || !exprEnd.ident || exprEnd.v !== "orgid") return false
+	let exprStartIdx = asIndex - 1
+	const dot = tokens[exprStartIdx - 1]
+	if (dot !== undefined && !dot.ident && dot.v === "." && tokens[exprStartIdx - 2]?.ident === true) {
+		exprStartIdx -= 2
+	}
+	const beforeExpr = tokens[exprStartIdx - 1]
+	if (beforeExpr === undefined) return true
+	if (!beforeExpr.ident && beforeExpr.v === ",") return true
+	return (
+		beforeExpr.ident &&
+		beforeExpr.quoted !== true &&
+		(beforeExpr.v === "select" || beforeExpr.v === "distinct" || beforeExpr.v === "all")
+	)
+}
+
+/**
+ * Reject explicit (`AS OrgId`) or implicit aliases named `OrgId` (case-insensitive, quoted or unquoted),
+ * which in ClickHouse can shadow the `OrgId` column inside `$__orgFilter`. Exempts `[alias.]OrgId AS OrgId`.
+ */
+const orgIdAliasIssue = (tokens: ReadonlyArray<SqlToken>): RawSqlIssue | null => {
+	for (let i = 0; i < tokens.length; i++) {
+		const t = tokens[i]
+		if (t === undefined || !t.ident || t.v !== "orgid") continue
+		const prev = tokens[i - 1]
+		if (prev === undefined) continue
+		if (prev.ident && prev.quoted !== true && prev.v === "as") {
+			if (isHarmlessOrgIdSelfAlias(tokens, i - 1)) continue
+			return issue(
+				"InvalidMacro",
+				"Aliasing an expression or table as 'OrgId' is not allowed because it can shadow $__orgFilter.",
+			)
+		}
+		const afterLiteral =
+			!prev.ident &&
+			(prev.v === STRING_TOKEN ||
+				(prev.v >= "0" && prev.v <= "9") ||
+				(prev.v === "." && tokens[i - 2]?.ident !== true))
+		const afterClosingBracket = !prev.ident && (prev.v === ")" || prev.v === "]")
+		const afterNonKeywordIdent =
+			prev.ident && (prev.quoted === true || !ORGID_PRECEDING_KEYWORDS.has(prev.v))
+		if (afterLiteral || afterClosingBracket || afterNonKeywordIdent) {
+			return issue(
+				"InvalidMacro",
+				"Aliasing an expression or table as 'OrgId' is not allowed because it can shadow $__orgFilter.",
+			)
+		}
+	}
+	return null
 }
 
 const IDENT = "[A-Za-z_][A-Za-z0-9_]*"
@@ -729,7 +1085,7 @@ const aliasBindsTable = (masked: string, alias: string): boolean => {
 	return false
 }
 
-const orgFilterIssue = (sql: string, masked: string): RawSqlIssue | null => {
+const orgFilterIssue = (sql: string, masked: string, tokens: ReadonlyArray<SqlToken>): RawSqlIssue | null => {
 	for (const match of Str.matchAll(ORG_FILTER_MACRO_RE)(masked)) {
 		const index = match.index ?? 0
 		const rawArg =
@@ -748,10 +1104,10 @@ const orgFilterIssue = (sql: string, masked: string): RawSqlIssue | null => {
 				`$__orgFilter(${rawArg}) must name a table read in FROM or JOIN (e.g. \`FROM traces t ... $__orgFilter(t)\`), not a subquery, table function or CTE.`,
 			)
 		}
-		if (orgFilterEscapes(masked, index, index + match[0].length)) {
+		if (orgFilterEscapes(masked, index, index + match[0].length, tokens)) {
 			return issue(
 				"InvalidMacro",
-				"$__orgFilter is combined with OR (or negated), so rows outside your org could match. " +
+				"$__orgFilter is combined with OR (or not a standalone top-level AND condition in WHERE, PREWHERE, or ON), so rows outside your org could match. " +
 					"Keep it a top-level AND condition and parenthesise the rest: `WHERE $__orgFilter AND (a OR b)`.",
 			)
 		}
@@ -759,12 +1115,12 @@ const orgFilterIssue = (sql: string, masked: string): RawSqlIssue | null => {
 	return null
 }
 
-const isAsciiSpace = (c: string): boolean =>
-	c === " " || c === "\t" || c === "\n" || c === "\r" || c === "\f" || c === "\v"
+const isSqlSpace = (c: string): boolean =>
+	c === " " || c === "\t" || c === "\n" || c === "\r" || c === "\f" || c === "\v" || c === "\u00A0"
 
 const skipWs = (text: string, start: number): number => {
 	let i = start
-	while (i < text.length && isAsciiSpace(charAt(text, i))) i++
+	while (i < text.length && isSqlSpace(charAt(text, i))) i++
 	return i
 }
 
@@ -948,12 +1304,12 @@ const parseLeadingWith = (
 	return ctes.length === 0 ? { ctes: [], mainStart: 0 } : { ctes, mainStart: pos }
 }
 
-/** Skip ASCII whitespace and SQL comments in `raw` (using `masked` to avoid scanning inside strings). */
+/** Skip SQL whitespace and SQL comments in `raw` (using `masked` to avoid scanning inside strings). */
 const skipWsAndComments = (raw: string, masked: string, start: number): number => {
 	let i = start
 	while (i < raw.length) {
 		const c = charAt(raw, i)
-		if (isAsciiSpace(c)) {
+		if (isSqlSpace(c)) {
 			i++
 			continue
 		}
@@ -1010,7 +1366,7 @@ const readIdentPart = (
 const isSourceBoundary = (text: string, pos: number): boolean => {
 	if (pos >= text.length) return true
 	const c = charAt(text, pos)
-	return isAsciiSpace(c) || c === "," || c === ")" || c === ";"
+	return isSqlSpace(c) || c === "," || c === ")" || c === ";"
 }
 
 const readTableSource = (
@@ -1086,7 +1442,7 @@ const prevWordSpan = (
 	pos: number,
 ): { readonly start: number; readonly end: number } | null => {
 	let end = pos
-	while (end > 0 && isAsciiSpace(charAt(masked, end - 1))) end--
+	while (end > 0 && isSqlSpace(charAt(masked, end - 1))) end--
 	let start = end
 	while (start > 0 && isIdentPartChar(charAt(masked, start - 1))) start--
 	return start < end ? { start, end } : null
@@ -1154,6 +1510,13 @@ interface ExtractedSources {
 	readonly hasUnclassified: boolean
 }
 
+const prevWordIsArrayJoin = (masked: string, pos: number): boolean => {
+	const span = prevWordSpan(masked, pos)
+	if (span === null || span.end - span.start !== 5) return false
+	if (Str.toUpperCase(Str.slice(span.start, span.end)(masked)) !== "ARRAY") return false
+	return !prevWordIs(masked, span.start, "AS")
+}
+
 /**
  * Table/CTE names and derived subqueries read in `FROM`/`JOIN` (including comma-separated `FROM`
  * items and quoted names) and unparenthesized `IN tableName` references.
@@ -1186,6 +1549,14 @@ const extractReadSources = (rawBranch: string, maskedBranch: string): ExtractedS
 				matchWordAt(maskedBranch, pos, "SELECT") ||
 				matchWordAt(maskedBranch, pos, "WITH") ||
 				matchWordAt(maskedBranch, pos, "FROM")
+			if (isQuery) {
+				const closePos = findClosingParen(maskedBranch, i)
+				if (closePos !== -1) {
+					derivedSubqueries.push({ start: i + 1, end: closePos })
+					i = closePos
+					continue
+				}
+			}
 			parenKinds.push(isQuery ? "query" : prevWordIs(maskedBranch, i, "POSITION") ? "position" : "expr")
 			const restKind = isQuery ? "query" : "expr"
 			for (let k = 1; k < parenCount; k++) parenKinds.push(restKind)
@@ -1206,7 +1577,7 @@ const extractReadSources = (rawBranch: string, maskedBranch: string): ExtractedS
 			!isFrom &&
 			inQueryScope &&
 			matchWordAt(maskedBranch, i, "JOIN") &&
-			!prevWordIs(maskedBranch, i, "ARRAY")
+			!prevWordIsArrayJoin(maskedBranch, i)
 		if (!isFrom && !isJoin) {
 			if (
 				currentParen !== "position" &&
@@ -1274,6 +1645,52 @@ const branchBudgetIssue = (exceeded: Exclude<BranchBudgetExceeded, null>): RawSq
 	)
 
 /**
+ * Replace every query-starting parenthesised group `(SELECT|WITH|FROM ...)` with spaces,
+ * preserving length/offsets. Non-query parens such as `($__orgFilter)` stay intact.
+ */
+const blankQuerySubqueries = (masked: string): string => {
+	let out = ""
+	let i = 0
+	while (i < masked.length) {
+		if (charAt(masked, i) === "(" && startsQueryParen(masked, i + 1)) {
+			const close = findClosingParen(masked, i)
+			if (close !== -1) {
+				out += Str.repeat(close - i + 1)(" ")
+				i = close + 1
+				continue
+			}
+		}
+		out += charAt(masked, i)
+		i++
+	}
+	return out
+}
+
+const peelOuterParens = (raw: string, masked: string): { readonly raw: string; readonly masked: string } => {
+	let lo = 0
+	let hi = masked.length
+	for (;;) {
+		const open = skipWsAndComments(raw, masked, lo)
+		if (open >= hi || charAt(masked, open) !== "(") break
+		const close = findClosingParen(masked, open)
+		if (close === -1 || close >= hi) break
+		const after = skipWsAndComments(raw, masked, close + 1)
+		const afterSemi =
+			after < hi && charAt(masked, after) === ";" ? skipWsAndComments(raw, masked, after + 1) : after
+		if (afterSemi < hi) break
+		lo = open + 1
+		hi = close
+	}
+	return lo === 0 && hi === masked.length
+		? { raw, masked }
+		: { raw: Str.slice(lo, hi)(raw), masked: Str.slice(lo, hi)(masked) }
+}
+
+interface BranchSatisfyOptions {
+	readonly blankQueryParens?: boolean
+}
+
+/**
  * Whether every top-level `UNION`/`INTERSECT`/`EXCEPT` branch of `maskedSql` satisfies
  * `directCheck`, either directly or by reading exclusively from CTEs in a leading `WITH`
  * clause (including via derived-table subqueries) that themselves satisfy the same check.
@@ -1285,6 +1702,7 @@ const allBranchesSatisfy = (
 	outerValidatedCtes: ReadonlySet<string> = new Set(),
 	depth = 0,
 	budget: { remaining: number } = { remaining: MAX_BRANCH_VALIDATION_WORK },
+	options?: BranchSatisfyOptions,
 ): {
 	readonly ok: boolean
 	readonly branchCount: number
@@ -1302,7 +1720,15 @@ const allBranchesSatisfy = (
 	for (const cte of ctes) {
 		const cteRaw = Str.slice(cte.bodyStart, cte.bodyEnd)(rawSql)
 		const cteMasked = Str.slice(cte.bodyStart, cte.bodyEnd)(maskedSql)
-		const cteCheck = allBranchesSatisfy(cteRaw, cteMasked, directCheck, validatedCtes, depth + 1, budget)
+		const cteCheck = allBranchesSatisfy(
+			cteRaw,
+			cteMasked,
+			directCheck,
+			validatedCtes,
+			depth + 1,
+			budget,
+			options,
+		)
 		if (cteCheck.budgetExceeded !== null) {
 			return { ok: false, branchCount: 1, budgetExceeded: cteCheck.budgetExceeded }
 		}
@@ -1314,11 +1740,30 @@ const allBranchesSatisfy = (
 	const mainMasked = Str.slice(mainStart)(maskedSql)
 	const branchSpans = splitTopLevelSetBranchSpans(mainMasked)
 	let budgetExceeded: BranchBudgetExceeded = null
+	const blankQueryParens = options?.blankQueryParens === true
 	const branchOk = (span: Span): boolean => {
-		const maskedBranch = Str.slice(span.start, span.end)(mainMasked)
-		if (directCheck(maskedBranch)) return true
-		if (validatedCtes.size === 0) return false
 		const rawBranch = Str.slice(span.start, span.end)(mainRaw)
+		const maskedBranch = Str.slice(span.start, span.end)(mainMasked)
+		const peeled = peelOuterParens(rawBranch, maskedBranch)
+		if (peeled.masked.length !== maskedBranch.length) {
+			const nestedCheck = allBranchesSatisfy(
+				peeled.raw,
+				peeled.masked,
+				directCheck,
+				validatedCtes,
+				depth + 1,
+				budget,
+				options,
+			)
+			if (nestedCheck.budgetExceeded !== null) {
+				budgetExceeded = nestedCheck.budgetExceeded
+				return false
+			}
+			return nestedCheck.ok
+		}
+		const checkTarget = blankQueryParens ? blankQuerySubqueries(maskedBranch) : maskedBranch
+		if (directCheck(checkTarget)) return true
+		if (validatedCtes.size === 0 && !Str.includes("(")(maskedBranch)) return false
 		const extracted = extractReadSources(rawBranch, maskedBranch)
 		if (
 			extracted.hasUnclassified ||
@@ -1337,6 +1782,7 @@ const allBranchesSatisfy = (
 				validatedCtes,
 				depth + 1,
 				budget,
+				options,
 			)
 			if (subCheck.budgetExceeded !== null) {
 				budgetExceeded = subCheck.budgetExceeded
@@ -1410,16 +1856,26 @@ export const rawSqlIssue = (
 	const maskedSql = maskLiteralsAndComments(sql)
 	const unlexable = unlexableSyntaxIssue(sql, maskedSql)
 	if (unlexable !== null) return issue("DisallowedStatement", unlexable)
-	const orgCheck = allBranchesSatisfy(sql, maskedSql, (branch) => Str.includes("$__orgFilter")(branch))
+	const orgCheck = allBranchesSatisfy(
+		sql,
+		maskedSql,
+		(branch) => Str.includes("$__orgFilter")(branch),
+		new Set(),
+		0,
+		{ remaining: MAX_BRANCH_VALIDATION_WORK },
+		{ blankQueryParens: true },
+	)
 	if (!orgCheck.ok) {
 		if (orgCheck.budgetExceeded !== null) return branchBudgetIssue(orgCheck.budgetExceeded)
 		return issue(
 			"MissingOrgFilter",
 			orgCheck.branchCount > 1 && Str.includes("$__orgFilter")(maskedSql)
 				? "Every UNION/INTERSECT/EXCEPT branch must reference $__orgFilter so each branch is scoped to your org."
-				: Str.includes("$__orgFilter")(sql)
-					? "$__orgFilter must appear in the query itself, not inside a comment or string literal."
-					: "SQL must reference $__orgFilter so the query is scoped to your org.",
+				: Str.includes("$__orgFilter")(maskedSql)
+					? "$__orgFilter must scope the outer query (or every derived table / CTE it reads from), not only a nested subquery."
+					: Str.includes("$__orgFilter")(sql)
+						? "$__orgFilter must appear in the query itself, not inside a comment or string literal."
+						: "SQL must reference $__orgFilter so the query is scoped to your org.",
 		)
 	}
 	// Masked and per-branch, for the same reason as the org filter: an alert whose
@@ -1443,8 +1899,15 @@ export const rawSqlIssue = (
 		}
 	}
 
-	const orgIssue = orgFilterIssue(sql, maskedSql)
+	const tokens = lexSql(sql, true).tokens
+	const preMacro = preMacroTokenIssue(tokens)
+	if (preMacro !== null) return preMacro
+
+	const orgIssue = orgFilterIssue(sql, maskedSql, tokens)
 	if (orgIssue !== null) return orgIssue
+
+	const orgAlias = orgIdAliasIssue(tokens)
+	if (orgAlias !== null) return orgAlias
 
 	for (const macro of ["$__timeFilter", "$__timeGroup"] as const) {
 		const pattern = new RegExp(`\\${macro}\\(([^)]*)\\)`, "g")
@@ -1476,6 +1939,9 @@ export const rawSqlIssue = (
 	if (terminatorMatch?.index !== undefined) masked = Str.slice(0, terminatorMatch.index)(masked)
 	if (Str.includes(";")(masked)) {
 		return issue("MultipleStatements", "Multiple SQL statements are not allowed. Remove ';' separators.")
+	}
+	if (Arr.some(tokens, (t) => t.quoted === true && Str.includes(";")(t.v))) {
+		return issue("DisallowedStatement", "`;` is not allowed inside quoted identifiers.")
 	}
 
 	// SYSTEM statements fail the SELECT check below; within a SELECT the keyword only
@@ -1515,6 +1981,12 @@ export const rawSqlIssue = (
 			isReaderName(tableFunction)
 				? `Table function '${tableFunction}' is not allowed in raw SQL: it reads outside Maple's tables.`
 				: `Table function '${tableFunction}' is not allowed in raw SQL: \`${tableFunction}(...)\` sits where a table goes (after FROM, JOIN or a comma in the FROM list), where only Maple's own tables may be read. Move an expression out of the FROM list, e.g. into SELECT or ARRAY JOIN.`,
+		)
+	}
+	if (hasStringTableSource(sql)) {
+		return issue(
+			"DisallowedFunction",
+			"A string literal cannot stand where a table goes. Name the table as an identifier (`db.table`, in backticks if it needs them).",
 		)
 	}
 	const serverFunction = disallowedServerFunction(sql)

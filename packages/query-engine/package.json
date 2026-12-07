@@ -25,7 +25,8 @@
 		"./ch/query-helpers": "./src/ch/queries/query-helpers.ts",
 		"./ch/rollup-splice": "./src/ch/queries/rollup-splice.ts",
 		"./promql": "./src/promql/index.ts",
-		"./execution/fingerprint": "./src/execution/fingerprint.ts"
+		"./execution/fingerprint": "./src/execution/fingerprint.ts",
+		"./testing/raw-sql": "./src/runtime/raw-sql-test-support.ts"
 	},
 	"scripts": {
 		"test": "vitest run",

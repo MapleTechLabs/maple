@@ -33,6 +33,7 @@ import {
 } from "@maple/domain/http"
 import { FetchHttpClient } from "effect/http"
 import { TestClock } from "effect/testing"
+import { unsafePreparedRawSqlForTests } from "@maple/query-engine/testing/raw-sql"
 import { rawCompiledQuery } from "@maple/query-engine/ch"
 import { parseStatement, type ClickHouseStatement } from "@maple-dev/effect-orm/sql"
 import { EdgeCacheService, MemoryCacheBackendLive } from "@maple/cache"
@@ -200,7 +201,10 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 
 		return Effect.gen(function* () {
 			yield* WarehouseQueryService.use((service) =>
-				service.rawSqlQuery(makeTenant(), "SELECT 1 WHERE OrgId = 'org_test'"),
+				service.rawSqlQuery(
+					makeTenant(),
+					unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
+				),
 			)
 			assert.strictEqual(captured?.kind, "tinybird")
 			if (captured?.kind !== "tinybird") throw new Error("expected Tinybird config")
@@ -225,7 +229,10 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 
 		return Effect.gen(function* () {
 			yield* WarehouseQueryService.use((service) =>
-				service.rawSqlQuery(makeTenant(), "SELECT 1 WHERE OrgId = 'org_test'"),
+				service.rawSqlQuery(
+					makeTenant(),
+					unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
+				),
 			)
 			assert.strictEqual(captured?.kind, "tinybird-gateway")
 			if (captured?.kind !== "tinybird-gateway") throw new Error("expected gateway config")
@@ -250,7 +257,10 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 
 		return Effect.gen(function* () {
 			yield* WarehouseQueryService.use((service) =>
-				service.rawSqlQuery(makeTenant(), "SELECT 1 WHERE OrgId = 'org_test'"),
+				service.rawSqlQuery(
+					makeTenant(),
+					unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
+				),
 			)
 			assert.strictEqual(captured?.kind, "clickhouse")
 			if (captured?.kind !== "clickhouse") throw new Error("expected ClickHouse config")
@@ -276,7 +286,10 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 
 		return Effect.gen(function* () {
 			yield* WarehouseQueryService.use((service) =>
-				service.rawSqlQuery(makeTenant(), "SELECT 1 WHERE OrgId = 'org_test'"),
+				service.rawSqlQuery(
+					makeTenant(),
+					unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
+				),
 			)
 			if (captured?.kind !== "clickhouse") throw new Error("expected ClickHouse config")
 			assert.deepStrictEqual(captured.headers, {
@@ -298,7 +311,10 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 		return Effect.gen(function* () {
 			const exit = yield* Effect.exit(
 				WarehouseQueryService.use((service) =>
-					service.rawSqlQuery(makeTenant(), "SELECT 1 WHERE OrgId = 'org_test'"),
+					service.rawSqlQuery(
+						makeTenant(),
+						unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
+					),
 				).pipe(Effect.provide(layer)),
 			)
 			assert.isTrue(Exit.isFailure(exit))
@@ -317,7 +333,10 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 		return Effect.gen(function* () {
 			const exit = yield* Effect.exit(
 				WarehouseQueryService.use((service) =>
-					service.rawSqlQuery(makeTenant(), "SELECT 1 WHERE OrgId = 'org_test'"),
+					service.rawSqlQuery(
+						makeTenant(),
+						unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
+					),
 				).pipe(Effect.provide(layer)),
 			)
 			assert.isTrue(Exit.isFailure(exit))
@@ -345,7 +364,10 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 		return Effect.gen(function* () {
 			const error = yield* Effect.flip(
 				WarehouseQueryService.use((service) =>
-					service.rawSqlQuery(makeTenant(), "SELECT 1 WHERE OrgId = 'org_test'"),
+					service.rawSqlQuery(
+						makeTenant(),
+						unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
+					),
 				),
 			)
 			assert.instanceOf(error, WarehouseConfigError)
@@ -389,7 +411,10 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 
 		return Effect.gen(function* () {
 			yield* WarehouseQueryService.use((service) =>
-				service.rawSqlQuery(makeTenant(), "SELECT 1 WHERE OrgId = 'org_test'"),
+				service.rawSqlQuery(
+					makeTenant(),
+					unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
+				),
 			)
 			assert.strictEqual(captured?.kind, "clickhouse")
 			if (captured?.kind !== "clickhouse") throw new Error("expected ClickHouse config")
@@ -418,7 +443,10 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 		return Effect.gen(function* () {
 			const raw = getError(
 				yield* WarehouseQueryService.use((service) =>
-					service.rawSqlQuery(tenant, "SELECT 1 WHERE OrgId = 'org_test'"),
+					service.rawSqlQuery(
+						tenant,
+						unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
+					),
 				).pipe(Effect.exit),
 			)
 			const compiled = getError(
@@ -466,7 +494,10 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 
 				return Effect.gen(function* () {
 					const exit = yield* WarehouseQueryService.use((service) =>
-						service.rawSqlQuery(makeTenant(), "SELECT 1 WHERE OrgId = 'org_test'"),
+						service.rawSqlQuery(
+							makeTenant(),
+							unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
+						),
 					).pipe(Effect.exit)
 					assert.strictEqual(getError(exit), source)
 				}).pipe(Effect.provide(layer))
@@ -486,7 +517,10 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 
 		return Effect.gen(function* () {
 			const exit = yield* WarehouseQueryService.use((service) =>
-				service.rawSqlQuery(makeTenant(), "SELECT 1 WHERE OrgId = 'org_test'"),
+				service.rawSqlQuery(
+					makeTenant(),
+					unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
+				),
 			).pipe(Effect.exit)
 			const failure = getError(exit)
 			assert.instanceOf(failure, TinybirdOrgTokenConfigError)
@@ -510,7 +544,10 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 
 		return Effect.gen(function* () {
 			const exit = yield* WarehouseQueryService.use((service) =>
-				service.rawSqlQuery(makeTenant(), "SELECT 1 WHERE OrgId = 'org_test'"),
+				service.rawSqlQuery(
+					makeTenant(),
+					unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
+				),
 			).pipe(Effect.exit)
 			assert.instanceOf(getError(exit), WarehouseConfigError)
 			assert.isFalse(constructed)
@@ -635,7 +672,10 @@ describe("WarehouseQueryService org-scoped reads", () => {
 				service.compiledQuery(tenant, scopedSql("SELECT 1 FROM traces WHERE OrgId = 'org_test'")),
 			)
 			yield* WarehouseQueryService.use((service) =>
-				service.rawSqlQuery(tenant, "SELECT 1 FROM traces WHERE OrgId = 'org_test'"),
+				service.rawSqlQuery(
+					tenant,
+					unsafePreparedRawSqlForTests("SELECT 1 FROM traces WHERE OrgId = 'org_test'"),
+				),
 			)
 			const [compiled, raw] = used
 			const traceBound = "OrgId = 'org_test' AND Timestamp >= now() - INTERVAL 7 DAY"
@@ -1647,13 +1687,17 @@ describe("customer ClickHouse read-only raw SQL", () => {
 		}),
 	)
 
-	it.effect("sends readonly=2 and cancel_http_readonly_queries_on_client_close=1 for compiled vanilla ClickHouse reads", () =>
-		Effect.gen(function* () {
-			const seen: Array<{ params: URLSearchParams; body: string }> = []
-			yield* makeClickHouseTestClient(chConfig, server("0", seen)).sql(parseStatement("SELECT 1 AS n"))
-			assert.strictEqual(seen[0]?.params.get("readonly"), "2")
-			assert.strictEqual(seen[0]?.params.get("cancel_http_readonly_queries_on_client_close"), "1")
-		}),
+	it.effect(
+		"sends readonly=2 and cancel_http_readonly_queries_on_client_close=1 for compiled vanilla ClickHouse reads",
+		() =>
+			Effect.gen(function* () {
+				const seen: Array<{ params: URLSearchParams; body: string }> = []
+				yield* makeClickHouseTestClient(chConfig, server("0", seen)).sql(
+					parseStatement("SELECT 1 AS n"),
+				)
+				assert.strictEqual(seen[0]?.params.get("readonly"), "2")
+				assert.strictEqual(seen[0]?.params.get("cancel_http_readonly_queries_on_client_close"), "1")
+			}),
 	)
 
 	it.effect("falls back cleanly on compiled reads when the ClickHouse profile is already readonly=2", () =>

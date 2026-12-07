@@ -46,7 +46,7 @@ import {
 	type WarehouseReadExecutionError,
 } from "./errors"
 import { WarehouseResponseLimitError, type WarehouseResponseLimits } from "./response-limits"
-import { RAW_SQL_ROW_CAP_MESSAGE } from "../runtime/raw-sql"
+import { RAW_SQL_ROW_CAP_MESSAGE, type PreparedRawSqlSql } from "../runtime/raw-sql"
 import { canonicalJSON } from "../canonical-json"
 import {
 	SQL_LOG_MAX,
@@ -169,10 +169,9 @@ const putBoundedCache = <V extends { readonly expiresAt: number }>(
 	if (HashMap.size(next) <= maxEntries) return next
 	next = HashMap.filter(next, (entry, entryKey) => entryKey === key || entry.expiresAt > nowMs)
 	if (HashMap.size(next) <= maxEntries) return next
-	const evictable = Arr.filter(
-		Array.from(HashMap.entries(next)),
-		([entryKey]) => entryKey !== key,
-	).sort(([, a], [, b]) => a.expiresAt - b.expiresAt)
+	const evictable = Arr.filter(Array.from(HashMap.entries(next)), ([entryKey]) => entryKey !== key).sort(
+		([, a], [, b]) => a.expiresAt - b.expiresAt,
+	)
 	const excess = HashMap.size(next) - maxEntries
 	for (let i = 0; i < excess && i < evictable.length; i++) {
 		const victim = evictable[i]
@@ -1120,7 +1119,7 @@ WHERE name = 'enable_full_text_index'`,
 
 	const rawSqlQuery = Effect.fn("WarehouseQueryService.rawSqlQuery")(function* (
 		tenant: ExecutionTenant,
-		sql: string,
+		sql: PreparedRawSqlSql,
 		options?: Pick<SqlQueryOptions, "profile" | "context" | "settings">,
 	) {
 		// No OrgId assertion here on purpose. This path runs user-authored SQL,

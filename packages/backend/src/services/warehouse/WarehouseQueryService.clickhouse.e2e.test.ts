@@ -5,6 +5,7 @@ import { FetchHttpClient } from "effect/http"
 import { clickHouseVersionAtLeast } from "@maple/domain/clickhouse"
 import { OrgId, RawSqlValidationError, UserId, type TenantContext } from "@maple/domain/http"
 import { prepareRawSql } from "@maple/query-engine/runtime"
+import { unsafePreparedRawSqlForTests } from "@maple/query-engine/testing/raw-sql"
 import { parseStatement } from "@maple-dev/effect-orm/sql"
 import { EdgeCacheService, MemoryCacheBackendLive } from "@maple/cache"
 import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
@@ -304,7 +305,9 @@ describe.skipIf(!enabled)("WarehouseQueryService ClickHouse raw-SQL E2E", () => 
 				const settings = yield* WarehouseQueryService.use((service) =>
 					service.rawSqlQuery(
 						tenant,
-						"SELECT toString(getSetting('readonly')) AS readonly, toString(getSetting('max_execution_time')) AS seconds",
+						unsafePreparedRawSqlForTests(
+							"SELECT toString(getSetting('readonly')) AS readonly, toString(getSetting('max_execution_time')) AS seconds",
+						),
 						{ profile: "rawInteractive" },
 					),
 				)
@@ -314,7 +317,9 @@ describe.skipIf(!enabled)("WarehouseQueryService ClickHouse raw-SQL E2E", () => 
 					WarehouseQueryService.use((service) =>
 						service.rawSqlQuery(
 							tenant,
-							"SELECT * FROM file('maple_raw_sql_e2e_absent.csv', 'CSV', 'a String')",
+							unsafePreparedRawSqlForTests(
+								"SELECT * FROM file('maple_raw_sql_e2e_absent.csv', 'CSV', 'a String')",
+							),
 						),
 					),
 				)
@@ -322,7 +327,10 @@ describe.skipIf(!enabled)("WarehouseQueryService ClickHouse raw-SQL E2E", () => 
 
 				const lifted = yield* Effect.flip(
 					WarehouseQueryService.use((service) =>
-						service.rawSqlQuery(tenant, "SELECT 1 AS n SETTINGS readonly = 0"),
+						service.rawSqlQuery(
+							tenant,
+							unsafePreparedRawSqlForTests("SELECT 1 AS n SETTINGS readonly = 0"),
+						),
 					),
 				)
 				assert.match(lifted.message, /Cannot modify 'readonly'/)

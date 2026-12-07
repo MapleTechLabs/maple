@@ -43,6 +43,7 @@ import { publicError, publicErrors } from "./public-error"
 import { V2ManagedWarehouseErrors, V2QueryEngineRouteErrors, V2WarehouseErrors } from "./query-errors"
 import { AlertIncidentPublicId, AlertRulePublicId, EscalationChainPublicId } from "./resource-ids"
 import { EndpointAccess, handlerChecks, requires } from "../endpoint-access"
+import { AuditedRead } from "../audit-log"
 
 export { AlertIncidentPublicId, AlertRulePublicId } from "./resource-ids"
 
@@ -1073,6 +1074,7 @@ export class V2AlertRulesApiGroup extends HttpApiGroup.make("alertRules")
 				requires("telemetry:read"),
 				handlerChecks("alerts:manage", "query:sql"),
 			])
+			.annotate(AuditedRead, "telemetry.read")
 			.annotateMerge(
 				OpenApi.annotations({
 					identifier: "previewAlertRule",

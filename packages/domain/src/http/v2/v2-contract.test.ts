@@ -1,5 +1,15 @@
 import { describe, expect, it } from "@effect/vitest"
-import { Effect, Predicate, Result, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	Context,
+	Effect,
+	Predicate,
+	Result,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
+import { AuditedRead } from "../audit-log"
 import { MapleApiV2 } from "./api"
 import { V2AlertDestinationCreateParams } from "./alert-destinations"
 import { V2AlertIncident } from "./alert-incidents"
@@ -942,6 +952,12 @@ describe("scopes", () => {
 			family: "alerts",
 			access: "write",
 		})
+	})
+
+	it("marks alert preview as an audited telemetry read", () => {
+		expect(Context.get(MapleApiV2.groups.alertRules.endpoints.preview.annotations, AuditedRead)).toBe(
+			"telemetry.read",
+		)
 	})
 
 	// Template preview builds the dashboard without saving it, so a read key
