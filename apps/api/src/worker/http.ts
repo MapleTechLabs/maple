@@ -155,12 +155,13 @@ const isV2Path = (path: string): boolean => {
 export const SHARE_BODY_MAX_BYTES = 64 * 1024
 
 const BODYLESS_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD", "OPTIONS"])
+const CONTENT_LENGTH_RE = /^\d+$/
 
 /**
  * A share body that is too large or of unknown length (chunked), refused before the route graph,
  * because the router buffers and decodes the body before the share rate limit can run.
  */
-const oversizedShareBody = (
+export const oversizedShareBody = (
 	method: string,
 	path: string,
 	headers: Readonly<Record<string, string | undefined>>,
@@ -168,7 +169,11 @@ const oversizedShareBody = (
 	const normalized = normalizeRoutePath(path)
 	if (!Str.startsWith("/v2/share/")(normalized) || BODYLESS_METHODS.has(method)) return false
 	const declared = headers["content-length"]
-	return declared === undefined || !(Number(declared) <= SHARE_BODY_MAX_BYTES)
+	return (
+		declared === undefined ||
+		!CONTENT_LENGTH_RE.test(declared) ||
+		!(Number(declared) <= SHARE_BODY_MAX_BYTES)
+	)
 }
 
 /** The route graph could not finish bootstrapping: the canonical v2 fallback, or a plain 504 for the rest. */
