@@ -91,6 +91,8 @@ const alertFlowRunsColumns = {
 	/** Advances in a row that failed; reset by every successful write. Not the fence. */
 	failures: PG.column(PG.int4, { default: 0 }),
 	acted: PG.column(PG.bool, { default: false }),
+	/** 1 = legacy token runner, 2 = effect/workflow Postgres engine. */
+	engineVersion: PG.column(PG.int4, { name: "engine_version", default: 1 }),
 	startedAt: PG.column(PG.timestamptzMillis, { name: "started_at" }),
 	endedAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "ended_at" }),
 	updatedAt: PG.column(PG.timestamptzMillis, { name: "updated_at" }),
@@ -139,3 +141,48 @@ export const AlertFlowRunSteps = PG.table("alert_flow_run_steps", {
 })
 
 export type AlertFlowRunStepRow = PG.SelectRowOf<typeof AlertFlowRunSteps>
+
+/**
+ * Durable activity journal for v2 (`effect/workflow`) alert flow runs. Each completed activity
+ * commits its encoded Exit here in the same fenced transaction as its domain writes and step log,
+ * so retries replay memoized results instead of re-running side effects or re-evaluating gates.
+ */
+export const AlertFlowActivities = PG.table("alert_flow_activities", {
+	columns: {
+		orgId: PG.column(PG.brand(PG.text, OrgId), { name: "org_id" }),
+		runId: PG.column(PG.brand(PG.text, AlertFlowRunId), { name: "run_id" }),
+		name: PG.text,
+		attempt: PG.int4,
+		exitJson: PG.column(PG.jsonb(Schema.Unknown), { name: "exit_json" }),
+		createdAt: PG.column(PG.timestamptzMillis, { name: "created_at" }),
+	},
+	primaryKey: { columns: ["runId", "name", "attempt"], name: "alert_flow_activities_pk" },
+	indexes: [PG.index("alert_flow_activities_org_idx", ["orgId"])],
+	tenantColumn: "orgId",
+})
+
+export type AlertFlowActivityRow = PG.SelectRowOf<typeof AlertFlowActivities>
+
+/**
+ * Durable clocks, external event deferreds (diagnosis, resolve, ack, correlated breach), and
+ * interrupt signals for v2 (`effect/workflow`) alert flow runs.
+ */
+export const AlertFlowDeferreds = PG.table("alert_flow_deferreds", {
+	columns: {
+		orgId: PG.column(PG.brand(PG.text, OrgId), { name: "org_id" }),
+		runId: PG.column(PG.brand(PG.text, AlertFlowRunId), { name: "run_id" }),
+		name: PG.text,
+		/** Optional node id waiting on this clock/deferred, for `AlertFlowRunDocument.waiting`. */
+		nodeId: PG.column(PG.nullable(PG.text), { name: "node_id" }),
+		exitJson: PG.column(PG.nullable(PG.jsonb(Schema.Unknown)), { name: "exit_json" }),
+		/** When a durable clock fires; null for event-driven deferreds. */
+		deliverAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "deliver_at" }),
+		createdAt: PG.column(PG.timestamptzMillis, { name: "created_at" }),
+		completedAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "completed_at" }),
+	},
+	primaryKey: { columns: ["runId", "name"], name: "alert_flow_deferreds_pk" },
+	indexes: [PG.index("alert_flow_deferreds_org_idx", ["orgId"])],
+	tenantColumn: "orgId",
+})
+
+export type AlertFlowDeferredRow = PG.SelectRowOf<typeof AlertFlowDeferreds>

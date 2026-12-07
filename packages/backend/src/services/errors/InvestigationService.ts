@@ -28,7 +28,7 @@ import { decideManualStatusChange, INVESTIGATION_TRANSITIONS } from "@maple/doma
 import { productEventSpanAttributes } from "@maple/domain/tinybird/product-event-attributes"
 
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { AnomalyIncidents, Investigations, type InvestigationRow } from "@maple/db/tables"
+import { AlertFlowRuns, AnomalyIncidents, Investigations, type InvestigationRow } from "@maple/db/tables"
 import { DateTime, Array as Arr, Clock, Context, Effect, Layer, Option, Schema, String as Str } from "effect"
 import {
 	applyDiagnosisWrites,
@@ -832,6 +832,18 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 						request.partial === true ? "inconclusive" : "diagnosed",
 						nowMs,
 					)
+					// Wake any active alert flow run waiting on this investigation without waiting for its poll.
+					yield* dbExecute((db) =>
+						db.run(
+							PG.update(AlertFlowRuns)
+								.set({ nextWakeAt: nowMs, updatedAt: nowMs })
+								.where(($) => [
+									$.orgId.eq(orgId),
+									$.investigationId.eq(id),
+									$.status.in_("running", "incident_open"),
+								]),
+						),
+					).pipe(Effect.ignore)
 				}
 
 				// Deliberately does NOT meter. `request.inputTokens`/`outputTokens` are persisted onto

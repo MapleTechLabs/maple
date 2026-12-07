@@ -45,13 +45,15 @@ import {
 	type AlertFlowRunStepRow,
 } from "@maple/db/tables"
 import type { MapleDb } from "@maple/db/client"
-import { Array as Arr, Context, Effect, Layer, Order, Schema } from "effect"
+import { Array as Arr, Context, Effect, Layer, Option, Order, Schema } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import * as Policy from "@maple/domain/policy"
 import { lockOrgAlertRules, makePersistenceError } from "./alert-persistence"
 import { AlertRuntime } from "./AlertRuntime"
+import { AlertsService } from "./AlertsService"
+import { interruptFlowRun, interruptFlowRunsForFlow } from "./pg-workflow-engine"
 
 export const MAX_FLOWS_PER_ORG = 200
 export const MAX_RUNS_PER_PAGE = 100
@@ -90,7 +92,7 @@ export interface AlertFlowsServiceApi {
 		AlertFlowDocument,
 		FlowsError | AlertForbiddenError | AlertFlowInvalidError | AlertFlowNotFoundError
 	>
-	/** Cancels the flow's active runs; incidents it opened stay open. */
+	/** Cancels the flow's active runs and resolves any open incidents they created. */
 	readonly delete: (
 		orgId: OrgId,
 		permissions: Policy.Grants,
@@ -339,6 +341,7 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 			const database = yield* Database
 			const runtime = yield* AlertRuntime
 			const featureFlags = yield* OrganizationFeatureFlagsService
+			const alertsOption = yield* Effect.serviceOption(AlertsService)
 			const dbExecute = makeDbExecute(database, "AlertFlowsService", makePersistenceError)
 
 			const requireEnabled = Effect.fn("AlertFlowsService.requireEnabled")(function* (orgId: OrgId) {
@@ -395,18 +398,24 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 				})
 
 			/**
-			 * A disabled or deleted flow's runs are woken for the runner to stop: it resolves their
-			 * incidents and cancels them. The attempt bump fences out an act a tick has in flight.
+			 * A disabled or deleted flow's runs are interrupted and woken for the runner to stop:
+			 * it resolves their open incidents and cancels them. The attempt bump fences out an act
+			 * a tick has in flight.
 			 */
-			const stopActiveRuns = (db: MapleDb, orgId: OrgId, flowId: AlertFlowId, nowMs: number) =>
-				// One statement: the attempt bump fences a tick holding any of them, like a claim does.
-				db.execute(
-					Orm.sql`update alert_flow_runs
-						set attempt = attempt + 1, claimed_at = null,
-							next_wake_at = ${msToSqlTimestamp(nowMs)}::timestamptz,
-							updated_at = ${msToSqlTimestamp(nowMs)}::timestamptz
-						where org_id = ${orgId} and flow_id = ${flowId} and status in ('running', 'incident_open')`,
-				)
+			const stopActiveRuns = (
+				db: MapleDb,
+				orgId: OrgId,
+				flowId: AlertFlowId,
+				nowMs: number,
+				reason: string,
+			) =>
+				interruptFlowRunsForFlow(db, {
+					orgId,
+					flowId,
+					reason,
+					resolveIncident: true,
+					nowMs,
+				})
 
 			/**
 			 * Rules this flow stops reading go back to opening their own incidents. Their breach
@@ -624,7 +633,8 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 										createdBy: userId,
 									}),
 								)
-							if (request.enabled === false) yield* stopActiveRuns(db, orgId, flowId, nowMs)
+							if (request.enabled === false)
+								yield* stopActiveRuns(db, orgId, flowId, nowMs, "the flow was disabled")
 							const routed = row.enabled ? row.ruleIdsJson : []
 							yield* releaseRules(
 								db,
@@ -652,7 +662,7 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 							// As create/update: two deletes sharing a rule must not each see the other still reading it.
 							yield* lockOrgAlertRules(db, orgId)
 							const current = yield* findRow(db, orgId, flowId)
-							yield* stopActiveRuns(db, orgId, flowId, nowMs)
+							yield* stopActiveRuns(db, orgId, flowId, nowMs, "the flow was deleted")
 							yield* releaseRules(db, orgId, flowId, current.ruleIdsJson)
 							yield* db.run(
 								PG.deleteFrom(AlertFlowVersions).where(($) => [
@@ -775,7 +785,17 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 								])
 								.returning(),
 						)
-						return rows.length > 0
+						if (rows.length > 0) {
+							yield* interruptFlowRun(db, {
+								orgId,
+								runId,
+								reason: "the alert flow run was cancelled",
+								resolveIncident: true,
+								nowMs,
+							})
+							return true
+						}
+						return false
 					})
 					return Effect.gen(function* () {
 						yield* cancelOnce.pipe(
@@ -788,9 +808,22 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 								message: "The run is being advanced right now; try cancelling it again.",
 							})
 						const steps = yield* stepsOf(db, orgId, [runId])
-						return toRunDocument(run, steps)
+						return { run, steps }
 					})
-				})
+				}).pipe(
+					Effect.tap(() =>
+						Option.match(alertsOption, {
+							onNone: () => Effect.void,
+							onSome: (alerts) =>
+								alerts.flowResolveRun(
+									orgId,
+									runId,
+									"Resolved: the alert flow run was cancelled",
+								),
+						}),
+					),
+					Effect.map(({ run, steps }) => toRunDocument(run, steps)),
+				)
 			})
 
 			return {

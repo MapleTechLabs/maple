@@ -9,7 +9,9 @@ import type { AlertFlowId, AlertFlowRunId, AlertRuleId, AlertSeverity, OrgId } f
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertFlowRuns, AlertFlows, AlertRuleStates } from "@maple/db/tables"
 import type { MapleDb } from "@maple/db/client"
-import { Array as Arr, Effect, Option } from "effect"
+import { Array as Arr, Effect, Exit, Option } from "effect"
+import { TriggerEndedDeferred } from "./alert-flow-workflow"
+import { completeDeferredForActiveRuns } from "./pg-workflow-engine"
 
 /** An enabled flow as the rule tick needs it: which rules it routes and what a run starts on. */
 export interface RoutingFlow {
@@ -101,6 +103,19 @@ export const openSignalEpisode = (
 				]),
 		)
 		yield* Effect.forEach(flows, (flow) => startFlowRun(db, flow, episode, makeRunId), { discard: true })
+		// Wake active runs on these flows so any `correlate` node waiting on this sibling rule checks promptly.
+		if (Arr.isReadonlyArrayNonEmpty(flows)) {
+			const flowIds = Arr.map(flows, (flow) => flow.id)
+			yield* db.run(
+				PG.update(AlertFlowRuns)
+					.set({ nextWakeAt: episode.nowMs, updatedAt: episode.nowMs })
+					.where(($) => [
+						$.orgId.eq(episode.orgId),
+						$.flowId.in_(...flowIds),
+						$.status.in_("running", "incident_open"),
+					]),
+			)
+		}
 	})
 
 /**
@@ -150,6 +165,7 @@ export const startFlowRun = (
 							attempt: 0,
 							failures: 0,
 							acted: false,
+							engineVersion: 2,
 							// The episode's start: a run's recheck holds only while this episode does.
 							startedAt: episode.nowMs,
 							endedAt: null,
@@ -190,7 +206,7 @@ export const closeSignalEpisode = (db: MapleDb, episode: SignalEpisode, since: n
 				.returning("groupKey"),
 		)
 		if (since !== null && Arr.isReadonlyArrayEmpty(closed)) return
-		yield* db.run(
+		const woken = yield* db.run(
 			PG.update(AlertFlowRuns)
 				.set({ nextWakeAt: episode.nowMs })
 				.where(($) => [
@@ -198,8 +214,16 @@ export const closeSignalEpisode = (db: MapleDb, episode: SignalEpisode, since: n
 					$.triggerRuleId.eq(episode.ruleId),
 					$.groupKey.eq(episode.groupKey),
 					$.status.in_("running", "incident_open"),
-				]),
+				])
+				.returning("id"),
 		)
+		yield* completeDeferredForActiveRuns(db, {
+			orgId: episode.orgId,
+			runIds: Arr.map(woken, (row) => row.id),
+			deferred: TriggerEndedDeferred,
+			exit: Exit.succeed({ endedAtMs: episode.nowMs }),
+			nowMs: episode.nowMs,
+		})
 	})
 
 /**
@@ -215,8 +239,8 @@ export const closeSignalEpisodes = (
 ) =>
 	groupKeys !== "all" && Arr.isReadonlyArrayEmpty(groupKeys)
 		? Effect.void
-		: Effect.andThen(
-				db.run(
+		: Effect.gen(function* () {
+				yield* db.run(
 					PG.update(AlertRuleStates)
 						.set({ signalSince: null, signalSeverity: null })
 						.where(($) => [
@@ -224,8 +248,8 @@ export const closeSignalEpisodes = (
 							$.ruleId.eq(ruleId),
 							groupKeys === "all" ? undefined : $.groupKey.in_(...groupKeys),
 						]),
-				),
-				db.run(
+				)
+				const woken = yield* db.run(
 					PG.update(AlertFlowRuns)
 						.set({ nextWakeAt: nowMs })
 						.where(($) => [
@@ -233,6 +257,14 @@ export const closeSignalEpisodes = (
 							$.triggerRuleId.eq(ruleId),
 							groupKeys === "all" ? undefined : $.groupKey.in_(...groupKeys),
 							$.status.in_("running", "incident_open"),
-						]),
-				),
-			)
+						])
+						.returning("id"),
+				)
+				yield* completeDeferredForActiveRuns(db, {
+					orgId,
+					runIds: Arr.map(woken, (row) => row.id),
+					deferred: TriggerEndedDeferred,
+					exit: Exit.succeed({ endedAtMs: nowMs }),
+					nowMs,
+				})
+			})
