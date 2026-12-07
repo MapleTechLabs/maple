@@ -4936,7 +4936,7 @@ async fn serve_grpc_export<T>(
         &resolved,
         decode_memory.as_mut(),
     )
-    .await;
+    .await?;
     accept_grpc_decoded(
         state,
         signal,
@@ -4958,18 +4958,20 @@ async fn admit_grpc_claims(
     decoded: &mut DecodedPayload,
     resolved: &ResolvedIngestKey,
     decode_memory: Option<&mut DecodeReservation>,
-) -> (KeyAdmission, ClaimOutcome) {
+) -> Result<(KeyAdmission, ClaimOutcome), tonic::Status> {
     // A paused source's or the sentinel's export reaches here empty (see `grpc_admission`).
     if admission != KeyAdmission::Ingest || resolved.org_id == SENTINEL_ORG_ID {
-        return (admission, ClaimOutcome::default());
+        return Ok((admission, ClaimOutcome::default()));
     }
-    let claims = verify_claims_and_enrich(state, decoded, resolved, decode_memory).await;
+    let claims = verify_claims_and_enrich(state, decoded, resolved, decode_memory)
+        .await
+        .map_err(|error| tonic::Status::unavailable(error.message))?;
     let admission = if claims.all_paused {
         KeyAdmission::Drop
     } else {
         admission
     };
-    (admission, claims)
+    Ok((admission, claims))
 }
 
 /// Accept a decoded export, already authenticated and entitlement-gated by
@@ -8671,7 +8673,8 @@ async fn handle_signal_inner(
         &resolved_key,
         Some(&mut decode_memory),
     )
-    .await;
+    .await
+    .map_err(|error| (error, "enrich"))?;
     if claims.all_paused {
         // Like a paused token source: success to the sender, nothing written or billed.
         return Ok((
@@ -11052,7 +11055,7 @@ async fn verify_claims_and_enrich(
     decoded: &mut DecodedPayload,
     resolved_key: &ResolvedIngestKey,
     mut decode_memory: Option<&mut DecodeReservation>,
-) -> ClaimOutcome {
+) -> Result<ClaimOutcome, ApiError> {
     let claims = claimed_source_ids(decoded, resolved_key);
     let overflow = overflow_source_claims(decoded, &claims);
     let mut verified = if claims.is_empty() {
@@ -11094,22 +11097,18 @@ async fn verify_claims_and_enrich(
                 let moved_reservation = decode_memory.as_deref_mut().map(|reservation| {
                     std::mem::replace(reservation, state.decode_memory.reservation())
                 });
-                match tokio::task::spawn_blocking(move || {
+                let (stamped, returned_reservation) = tokio::task::spawn_blocking(move || {
                     ai_session::stamp_trace_request(&mut owned);
                     (owned, moved_reservation)
                 })
                 .await
-                {
-                    Ok((stamped, returned_reservation)) => {
-                        *request = stamped;
-                        if let (Some(target), Some(returned)) = (decode_memory, returned_reservation)
-                        {
-                            *target = returned;
-                        }
-                    }
-                    Err(join_error) => {
-                        error!(error = %join_error, "AI session trace stamping task failed");
-                    }
+                .map_err(|join_error| {
+                    error!(error = %join_error, "AI session trace stamping task failed");
+                    ApiError::service_unavailable("Ingest gateway failed to enrich trace batch")
+                })?;
+                *request = stamped;
+                if let (Some(target), Some(returned)) = (decode_memory, returned_reservation) {
+                    *target = returned;
                 }
             }
         }
@@ -11120,7 +11119,7 @@ async fn verify_claims_and_enrich(
             enrich_metrics_request(request, resolved_key, &verified.active);
         }
     }
-    ClaimOutcome {
+    Ok(ClaimOutcome {
         claimed_sources: verified
             .active
             .iter()
@@ -11130,7 +11129,7 @@ async fn verify_claims_and_enrich(
         all_paused,
         retained,
         named_sources: verified.retention,
-    }
+    })
 }
 
 /// Removes every resource whose `maple_source_id` is one of `paused`. True when any was.
