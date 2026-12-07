@@ -76,6 +76,8 @@ struct Claims {
     exp: u64,
     #[serde(default)]
     iat: u64,
+    #[serde(default)]
+    nbf: Option<u64>,
     email: Option<String>,
     #[serde(default)]
     email_verified: bool,
@@ -144,6 +146,12 @@ pub fn verify_with_keys(
     }
     if claims.iat > now_secs.saturating_add(CLOCK_SKEW_SECS) {
         return Err(invalid("issued in the future"));
+    }
+    if claims
+        .nbf
+        .is_some_and(|nbf| nbf > now_secs.saturating_add(CLOCK_SKEW_SECS))
+    {
+        return Err(invalid("not yet valid"));
     }
     let email = claims
         .email
@@ -431,6 +439,12 @@ mod tests {
             changed("iat", json!(NOW + 61)),
             Err(TokenError::Invalid("issued in the future"))
         );
+        assert_eq!(
+            changed("nbf", json!(NOW + 61)),
+            Err(TokenError::Invalid("not yet valid"))
+        );
+        // Within the tolerated clock difference for nbf as well.
+        assert!(changed("nbf", json!(NOW + 59)).is_ok());
         assert_eq!(
             changed("email_verified", json!(false)),
             Err(TokenError::Invalid("no verified email"))

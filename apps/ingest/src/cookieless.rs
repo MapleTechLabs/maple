@@ -50,6 +50,8 @@ pub fn utc_day(now_ms: i64) -> String {
 /// puts the client's address in `X-Forwarded-For` too, so direct traffic hashes as before.
 /// A client can spoof these, but only to pick its own visitor id, which a public ingest
 /// key already allows through `visitor_id`.
+/// Headers that can name the visitor's address when traffic is not behind a trusted
+/// edge proxy that overwrites `CF-Connecting-IP` / `True-Client-IP`.
 pub const CLIENT_IP_HEADERS: [&str; 7] = [
     "x-forwarded-for",
     "forwarded",
@@ -60,13 +62,42 @@ pub const CLIENT_IP_HEADERS: [&str; 7] = [
     "cloudfront-viewer-address",
 ];
 
+/// Header order when `trust_proxy_geo` is enabled (every request terminates at
+/// Cloudflare): prefer Cloudflare's overwritten edge headers before `X-Forwarded-For`
+/// so a client cannot spoof `X-Forwarded-For` to forge another visitor id.
+pub const TRUSTED_PROXY_CLIENT_IP_HEADERS: [&str; 7] = [
+    "cf-connecting-ip",
+    "true-client-ip",
+    "x-forwarded-for",
+    "forwarded",
+    "x-real-ip",
+    "fly-client-ip",
+    "cloudfront-viewer-address",
+];
+
 /// The visitor's address from the first of `CLIENT_IP_HEADERS` that holds a public one,
 /// normalized for hashing. `header` returns a header's value by lowercase name. In a
 /// list, the leftmost public entry is taken: a private hop (an office proxy's `10.x`) is
 /// shared by many people and would merge them into one visitor.
 #[must_use]
 pub fn client_ip(header: impl Fn(&str) -> Option<String>) -> Option<String> {
-    CLIENT_IP_HEADERS.iter().find_map(|name| {
+    client_ip_for_proxy(header, false)
+}
+
+/// Like [`client_ip`], but prefers `cf-connecting-ip` and `true-client-ip` ahead of
+/// `x-forwarded-for` when `trust_proxy_geo` is `true` so client-supplied forwarding
+/// headers cannot override the edge-authenticated client IP.
+#[must_use]
+pub fn client_ip_for_proxy(
+    header: impl Fn(&str) -> Option<String>,
+    trust_proxy_geo: bool,
+) -> Option<String> {
+    let headers = if trust_proxy_geo {
+        &TRUSTED_PROXY_CLIENT_IP_HEADERS
+    } else {
+        &CLIENT_IP_HEADERS
+    };
+    headers.iter().find_map(|name| {
         let value = header(name)?;
         let ip = match *name {
             "x-forwarded-for" => value.split(',').find_map(public_addr),
@@ -427,6 +458,39 @@ mod tests {
             );
         }
         assert_eq!(client_ip(lookup(&[("forwarded", "for=_hidden")])), None);
+    }
+
+    #[test]
+    fn client_ip_for_proxy_prefers_cloudflare_headers_when_trusted() {
+        let spoofed_xff = [
+            ("cf-connecting-ip", "198.51.100.2"),
+            ("true-client-ip", "192.0.2.9"),
+            ("x-forwarded-for", "203.0.113.7, 198.51.100.2"),
+        ];
+        assert_eq!(
+            client_ip_for_proxy(lookup(&spoofed_xff), true).as_deref(),
+            Some("198.51.100.2")
+        );
+        assert_eq!(
+            client_ip_for_proxy(lookup(&spoofed_xff), false).as_deref(),
+            Some("203.0.113.7")
+        );
+
+        let true_client_only = [
+            ("true-client-ip", "192.0.2.9"),
+            ("x-forwarded-for", "203.0.113.7"),
+        ];
+        assert_eq!(
+            client_ip_for_proxy(lookup(&true_client_only), true).as_deref(),
+            Some("192.0.2.9")
+        );
+
+        // Without CF headers, trusted mode still falls back to X-Forwarded-For.
+        let xff_only = [("x-forwarded-for", "203.0.113.7")];
+        assert_eq!(
+            client_ip_for_proxy(lookup(&xff_only), true).as_deref(),
+            Some("203.0.113.7")
+        );
     }
 
     #[test]
