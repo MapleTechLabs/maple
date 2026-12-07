@@ -259,7 +259,7 @@ describe.skipIf(!enabled)("WarehouseQueryService ClickHouse raw-SQL E2E", () => 
 			return Effect.gen(function* () {
 				// `traces` holds 2 rows for `orgId`, so crossing with numbers(500) yields 1,000 rows.
 				const exact = yield* expand(
-					"SELECT number FROM traces CROSS JOIN numbers(500) WHERE $__orgFilter",
+					"SELECT n.number FROM traces CROSS JOIN numbers(500) AS n WHERE $__orgFilter",
 				)
 				const rows = yield* WarehouseQueryService.use((service) =>
 					service.rawSqlQuery(tenant, exact.sql),
@@ -267,7 +267,7 @@ describe.skipIf(!enabled)("WarehouseQueryService ClickHouse raw-SQL E2E", () => 
 				assert.strictEqual(rows.length, 1000)
 
 				const overflow = yield* expand(
-					"SELECT number FROM traces CROSS JOIN numbers(25000) WHERE $__orgFilter LIMIT 50000",
+					"SELECT n.number FROM traces CROSS JOIN numbers(25000) AS n WHERE $__orgFilter LIMIT 50000",
 				)
 				const error = yield* Effect.flip(
 					WarehouseQueryService.use((service) => service.rawSqlQuery(tenant, overflow.sql)),
@@ -285,7 +285,7 @@ describe.skipIf(!enabled)("WarehouseQueryService ClickHouse raw-SQL E2E", () => 
 			const layer = buildLayer()
 			return Effect.gen(function* () {
 				const query = yield* expand(
-					"SELECT number, repeat('x', 10000) AS payload FROM traces CROSS JOIN numbers(300) WHERE $__orgFilter",
+					"SELECT n.number, repeat('x', 10000) AS payload FROM traces CROSS JOIN numbers(300) AS n WHERE $__orgFilter",
 				)
 				const error = yield* Effect.flip(
 					WarehouseQueryService.use((service) => service.rawSqlQuery(tenant, query.sql)),
