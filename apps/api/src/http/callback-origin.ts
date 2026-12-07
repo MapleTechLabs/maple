@@ -4,10 +4,13 @@ import type { Products } from "@maple/domain/product"
 
 const parseUrl = (url: string): Option.Option<URL> => Option.liftThrowable(() => new URL(url))()
 
+const IPV4_LOOPBACK_PATTERN =
+	/^127\.(?:25[0-5]|2[0-4]\d|1?\d?\d)\.(?:25[0-5]|2[0-4]\d|1?\d?\d)\.(?:25[0-5]|2[0-4]\d|1?\d?\d)$/
+
 const isLocalHostname = (hostname: string) =>
 	hostname === "localhost" ||
 	Str.endsWith(".localhost")(hostname) ||
-	Str.startsWith("127.")(hostname) ||
+	IPV4_LOOPBACK_PATTERN.test(hostname) ||
 	hostname === "[::1]"
 
 /** The deploy's own origins, from Env; never from request headers. */
