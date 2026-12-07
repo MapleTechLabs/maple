@@ -19,7 +19,7 @@ import { hstackClass } from "@maple/views/ui/stack.helpers"
 import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { DateTime } from "effect"
 import { formatUtcTitle } from "../../../lib/time"
-import { formatDateTime, type TimeFormat } from "../../../page/kit/local-time"
+import { formatDateTime, type TimeFormat } from "../../../lib/local-time"
 import { hrefFor } from "../../../route"
 import { LinkRow, RowLink } from "../../kit/RowLink"
 import {

@@ -92,15 +92,21 @@ const companionBlocks = (file: SkillFileName): ReadonlyArray<SkillBlock> => {
 	}))
 }
 
-const ALL_BLOCKS: ReadonlyMap<SkillBlockRef, SkillBlock> = new Map(
-	Arr.map([...ordinaryBlocks(), ...Arr.flatMap(COMPANION_FILES, companionBlocks)], (block) => [
-		block.ref,
-		block,
-	]),
-)
+let cachedAllBlocks: ReadonlyMap<SkillBlockRef, SkillBlock> | undefined
+const getAllBlocks = (): ReadonlyMap<SkillBlockRef, SkillBlock> => {
+	cachedAllBlocks ??= new Map(
+		Arr.map([...ordinaryBlocks(), ...Arr.flatMap(COMPANION_FILES, companionBlocks)], (block) => [
+			block.ref,
+			block,
+		]),
+	)
+	return cachedAllBlocks
+}
+
+const getSkillBlockRefs = (): ReadonlyArray<SkillBlockRef> => [...getAllBlocks().keys()]
 
 /** Every block reference the skill defines, ordinary blocks first, then each companion in file order. */
-export const SKILL_BLOCK_REFS: ReadonlyArray<SkillBlockRef> = [...ALL_BLOCKS.keys()]
+export const SKILL_BLOCK_REFS: ReadonlyArray<SkillBlockRef> = getSkillBlockRefs()
 
 export const ORDINARY_BLOCK_REFS: ReadonlyArray<SkillBlockRef> = Arr.map(
 	ordinaryBlocks(),
@@ -109,7 +115,7 @@ export const ORDINARY_BLOCK_REFS: ReadonlyArray<SkillBlockRef> = Arr.map(
 
 /** Each companion file's block references, in heading order. */
 export const companionBlockRefs = (file: SkillFileName): ReadonlyArray<SkillBlockRef> =>
-	Arr.filter(SKILL_BLOCK_REFS, (ref) => Str.startsWith(`${file}#`)(ref))
+	Arr.filter(getSkillBlockRefs(), (ref) => Str.startsWith(`${file}#`)(ref))
 
 /**
  * The lookup key both sides share: case-folded, the heading's parenthetical qualifier dropped,
@@ -124,16 +130,19 @@ const lookupKey = (ref: string): string => {
 	return Str.toLowerCase(`${Str.trim(file)}#${Str.replace(/\s+/g, " ")(name)}`)
 }
 
-const BY_LOOKUP_KEY: ReadonlyMap<string, SkillBlockRef> = new Map(
-	Arr.map(SKILL_BLOCK_REFS, (ref) => [lookupKey(ref), ref]),
-)
+let cachedByLookupKey: ReadonlyMap<string, SkillBlockRef> | undefined
+const getByLookupKey = (): ReadonlyMap<string, SkillBlockRef> => {
+	cachedByLookupKey ??= new Map(Arr.map(getSkillBlockRefs(), (ref) => [lookupKey(ref), ref]))
+	return cachedByLookupKey
+}
 
 /** The skill's own spelling of `raw`, or undefined when no block it defines matches. */
-export const canonicalBlockRef = (raw: string): SkillBlockRef | undefined => BY_LOOKUP_KEY.get(lookupKey(raw))
+export const canonicalBlockRef = (raw: string): SkillBlockRef | undefined =>
+	getByLookupKey().get(lookupKey(raw))
 
 export const findBlock = (ref: string): SkillBlock | undefined => {
 	const canonical = canonicalBlockRef(ref)
-	return canonical === undefined ? undefined : ALL_BLOCKS.get(canonical)
+	return canonical === undefined ? undefined : getAllBlocks().get(canonical)
 }
 
 /** The sections every prompt using a companion must carry alongside its chosen classes. */

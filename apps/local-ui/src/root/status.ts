@@ -5,7 +5,7 @@
 import { formatRelativeFrom } from "@maple/ui/lib/time-format"
 import type { Tone } from "@maple/ui/lib/tone"
 import { Option } from "effect"
-import type { TimeFormat } from "../page/kit/local-time"
+import type { TimeFormat } from "../lib/local-time"
 import { MISSES_BEFORE_DOWN, type ServerState } from "../server/state"
 
 /** Newer than this reads as live: wider than the default metric export interval (60 s). */

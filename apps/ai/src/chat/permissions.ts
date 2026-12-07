@@ -1,8 +1,11 @@
 /** The rulesets Maple's chat agents run under. */
 import { PermissionRule, type PermissionRuleset } from "@maple/domain/permission"
-import { mapleToolCatalog } from "../mcp/tools/registry"
+import { MCP_TOOL_MODULES } from "../mcp/tool-modules.generated"
 import type { McpToolPermission } from "../mcp/tools/types"
 import { Array as Arr } from "effect"
+
+/** Registered tools only, in catalog order (excluding retired aliases), read without loading `registry.ts`. */
+const REGISTERED_TOOLS = Arr.filter(MCP_TOOL_MODULES, (entry) => entry.name === entry.tool)
 
 /**
  * Every tool that changes org data (`hints.readOnly: false`). The chat gates them behind approval,
@@ -10,8 +13,8 @@ import { Array as Arr } from "effect"
  */
 export const MUTATING_TOOL_NAMES: ReadonlySet<string> = new Set(
 	Arr.map(
-		Arr.filter(mapleToolCatalog, (definition) => !definition.hints.readOnly),
-		(definition) => definition.name,
+		Arr.filter(REGISTERED_TOOLS, (entry) => !entry.readOnly),
+		(entry) => entry.name,
 	),
 )
 
@@ -20,8 +23,8 @@ export const READ_TOOL_PERMISSIONS: ReadonlyArray<{
 	readonly name: string
 	readonly permission: McpToolPermission
 }> = Arr.map(
-	Arr.filter(mapleToolCatalog, (definition) => definition.hints.readOnly),
-	(definition) => ({ name: definition.name, permission: definition.permission }),
+	Arr.filter(REGISTERED_TOOLS, (entry) => entry.readOnly),
+	(entry) => ({ name: entry.name, permission: entry.permission }),
 )
 
 /**
@@ -51,8 +54,8 @@ export const READ_ONLY_RULESET: PermissionRuleset = [
 	new PermissionRule({ tool: "*", action: "deny" }),
 	...Arr.map(
 		Arr.map(
-			Arr.filter(mapleToolCatalog, (definition) => !MUTATING_TOOL_NAMES.has(definition.name)),
-			(definition) => definition.name,
+			Arr.filter(REGISTERED_TOOLS, (entry) => !MUTATING_TOOL_NAMES.has(entry.name)),
+			(entry) => entry.name,
 		).sort(),
 		(tool) => new PermissionRule({ tool, action: "allow" }),
 	),
