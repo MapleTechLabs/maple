@@ -16,7 +16,6 @@ const KIT_ROOTS = [
 	"apps/local-ui/src/native/kit",
 	"packages/views/src/ui",
 	"apps/web/src/native/model/kit",
-	"apps/local-ui/src/page/kit",
 ]
 
 // TEA plumbing every stateful component exports; listed once as "stateful", not per name.
