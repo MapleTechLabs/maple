@@ -69,35 +69,82 @@ export const blockedIngestKeysEnv = (region: MapleRegion): Config.Config<PlainEn
 				return unique.length > 0 ? { INGEST_BLOCKED_KEYS: unique.join(",") } : {}
 			})
 
+/** Cloudflare custom WAF rule expression character ceiling. */
+export const MAX_WAF_EXPRESSION_LENGTH = 4096
+
+const keyPredicates = (key: string): readonly [string, string] => [
+	`any(http.request.headers["authorization"][*] contains "${key}")`,
+	`any(http.request.headers["x-maple-ingest-key"][*] contains "${key}")`,
+]
+
 /**
- * Build a Cloudflare Ruleset Engine expression matching revoked keys on `hosts`.
+ * Build one or more Cloudflare Ruleset Engine expressions matching revoked keys on `hosts`,
+ * chunking keys so every expression stays within `MAX_WAF_EXPRESSION_LENGTH` (4,096 chars).
  *
  * Uses `lower(http.host)` and substring `contains` on both `authorization` and
  * `x-maple-ingest-key` headers (supported on every Cloudflare plan) so case variants of the
  * `Bearer` scheme (`bearer`, `BEARER`), repeated whitespace, and padded header values are all
  * blocked at the edge rather than bypassing WAF and reaching the ALB.
  */
+export const buildBlockedKeysExpressions = (
+	hosts: ReadonlyArray<string>,
+	keys: ReadonlyArray<string>,
+	maxLength = MAX_WAF_EXPRESSION_LENGTH,
+): ReadonlyArray<string> => {
+	const uniqueKeys = dedupeKeys(keys)
+	const uniqueHosts = [...new Set(hosts.map((host) => host.toLowerCase()))]
+	if (uniqueKeys.length === 0 || uniqueHosts.length === 0) return []
+	const prefix = `lower(http.host) in {${uniqueHosts.map((host) => `"${host}"`).join(" ")}} and (`
+	const suffix = ")"
+	const expressions: string[] = []
+	let current: string[] = []
+	let currentLen = prefix.length + suffix.length
+
+	for (const key of uniqueKeys) {
+		const [authCheck, headerCheck] = keyPredicates(key)
+		const addition = `${authCheck} or ${headerCheck}`
+		const sepLen = current.length === 0 ? 0 : 4 // " or "
+		if (current.length > 0 && currentLen + sepLen + addition.length > maxLength) {
+			expressions.push(`${prefix}${current.join(" or ")}${suffix}`)
+			current = [authCheck, headerCheck]
+			currentLen = prefix.length + suffix.length + addition.length
+		} else {
+			current.push(authCheck, headerCheck)
+			currentLen += sepLen + addition.length
+		}
+	}
+	if (current.length > 0) {
+		expressions.push(`${prefix}${current.join(" or ")}${suffix}`)
+	}
+	return expressions
+}
+
+/** Single-expression convenience wrapper when keys fit within one WAF rule. */
 export const buildBlockedKeysExpression = (
 	hosts: ReadonlyArray<string>,
 	keys: ReadonlyArray<string>,
-): string | undefined => {
-	const uniqueKeys = dedupeKeys(keys)
-	const uniqueHosts = [...new Set(hosts.map((host) => host.toLowerCase()))]
-	if (uniqueKeys.length === 0 || uniqueHosts.length === 0) return undefined
-	const hostSet = `{${uniqueHosts.map((host) => `"${host}"`).join(" ")}}`
-	const headerChecks = uniqueKeys.flatMap((key) => [
-		`any(http.request.headers["authorization"][*] contains "${key}")`,
-		`any(http.request.headers["x-maple-ingest-key"][*] contains "${key}")`,
-	])
-	return `lower(http.host) in ${hostSet} and (${headerChecks.join(" or ")})`
-}
+): string | undefined => buildBlockedKeysExpressions(hosts, keys, Number.POSITIVE_INFINITY)[0]
+
+const rulesForChunkedExpressions = (
+	description: string,
+	expressions: ReadonlyArray<string>,
+): Cloudflare.Ruleset.Rule[] =>
+	expressions.map((expression, index) => ({
+		description:
+			expressions.length === 1
+				? description
+				: `${description} (${index + 1}/${expressions.length})`,
+		action: "block",
+		expression,
+	}))
 
 /**
  * Build the custom WAF rules for `stage` covering both US and EU ingest hostnames.
  *
- * - When only `shared` (`INGEST_BLOCKED_KEYS`) is set, emits one rule covering all prd ingest hosts.
+ * - When only `shared` (`INGEST_BLOCKED_KEYS`) is set, emits rule(s) covering all prd ingest hosts.
  * - When `eu` (`INGEST_BLOCKED_KEYS_EU`) adds EU-specific keys, emits per-region rules so US keys
  *   apply everywhere and EU-only keys apply on the EU ingest host without split-brain.
+ * - Chunks large key lists across multiple rules so no expression exceeds 4,096 characters.
  */
 export const buildBlockedKeysRules = (
 	stage: MapleStage,
@@ -115,30 +162,30 @@ export const buildBlockedKeysRules = (
 
 	if (!euHasExtra) {
 		const hosts = MAPLE_REGIONS.flatMap((region) => resolveMapleDomains({ stage, region }).ingest ?? [])
-		const expression = buildBlockedKeysExpression(hosts, sharedKeys)
-		return expression === undefined
-			? []
-			: [{ description: "Block revoked ingest keys", action: "block", expression }]
+		return rulesForChunkedExpressions(
+			"Block revoked ingest keys",
+			buildBlockedKeysExpressions(hosts, sharedKeys),
+		)
 	}
 
 	const rules: Cloudflare.Ruleset.Rule[] = []
 	const usHosts = resolveMapleDomains({ stage, region: "us" }).ingest
-	const usExpression = usHosts ? buildBlockedKeysExpression([usHosts], sharedKeys) : undefined
-	if (usExpression !== undefined) {
-		rules.push({
-			description: "Block revoked US ingest keys",
-			action: "block",
-			expression: usExpression,
-		})
+	if (usHosts) {
+		rules.push(
+			...rulesForChunkedExpressions(
+				"Block revoked US ingest keys",
+				buildBlockedKeysExpressions([usHosts], sharedKeys),
+			),
+		)
 	}
 	const euHosts = resolveMapleDomains({ stage, region: "eu" }).ingest
-	const euExpression = euHosts ? buildBlockedKeysExpression([euHosts], euMergedKeys) : undefined
-	if (euExpression !== undefined) {
-		rules.push({
-			description: "Block revoked EU ingest keys",
-			action: "block",
-			expression: euExpression,
-		})
+	if (euHosts) {
+		rules.push(
+			...rulesForChunkedExpressions(
+				"Block revoked EU ingest keys",
+				buildBlockedKeysExpressions([euHosts], euMergedKeys),
+			),
+		)
 	}
 	return rules
 }

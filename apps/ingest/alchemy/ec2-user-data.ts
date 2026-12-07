@@ -38,6 +38,7 @@ Description=Mount and verify instance-store XFS volume for Maple WAL
 DefaultDependencies=no
 After=local-fs.target
 Before=docker.service ecs.service
+OnFailure=maple-bootstrap-shutdown.service
 
 [Service]
 Type=oneshot
@@ -95,6 +96,19 @@ unset imds_token
 set -x
 chmod 0644 ${HOST_IDENTITY_HOST_DIR}/host-identity
 
+# OnFailure target for boot-time hardening units: if either maple-imds-block.service or
+# maple-wal-mount.service fails on a reboot or stop/start, power the host off so the ASG
+# replaces it instead of leaving it idle and EC2-healthy without ecs.service.
+cat > /etc/systemd/system/maple-bootstrap-shutdown.service <<'UNIT'
+[Unit]
+Description=Shut down host when Maple ingest boot invariants fail
+DefaultDependencies=no
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'shutdown -h now || poweroff -f'
+UNIT
+
 cat > /usr/local/sbin/maple-imds-block <<'BLOCK'
 #!/bin/bash
 set -euo pipefail
@@ -113,6 +127,7 @@ Description=Keep non-root processes off the instance metadata service
 DefaultDependencies=no
 After=local-fs.target network-pre.target
 Before=network.target docker.service ecs.service
+OnFailure=maple-bootstrap-shutdown.service
 
 [Service]
 Type=oneshot

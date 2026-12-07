@@ -142,8 +142,9 @@ export const createMapleIngest = ({ stage, region, hostname, profile, dbLogin }:
 				cidrIpv4: cidr,
 				description: "OTLP over HTTPS from Cloudflare",
 			})),
-			// Explicit egress rules below allow only the gateway hosts on HTTP and gRPC ports.
-			egress: [],
+			// Stage 1 of ALB egress tightening: standalone rules below install explicit HTTP/gRPC
+			// egress to `instanceSecurityGroup` first without revoking the default egress rule
+			// mid-apply; once live, a follow-up apply sets `egress: []` to drop the broad rule.
 		})
 
 		// Host networking: an awsvpc task on EC2 cannot take a public IP, and without
@@ -534,8 +535,8 @@ export const createMapleIngest = ({ stage, region, hostname, profile, dbLogin }:
 
 				// Trust `Cf-IPCountry` (fills `session_replays.Country`): the ALB admits only Cloudflare.
 				MAPLE_INGEST_TRUST_PROXY_GEO: "true",
-				// Canonical public origin of this ingest fleet (used for OIDC audience checks, etc.).
-				MAPLE_INGEST_PUBLIC_ORIGIN: `https://${hostname}`,
+				// Canonical public URL of this ingest fleet (matches `packages/backend/src/platform/Env.ts`).
+				MAPLE_INGEST_PUBLIC_URL: `https://${hostname}`,
 
 				INGEST_QUEUE_MAX_BYTES: String(WAL_STORAGE[instanceType].maxBytes),
 				INGEST_WAL_SHARDS: String(WAL_SHARDS),

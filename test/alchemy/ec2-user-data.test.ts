@@ -6,6 +6,8 @@ test("instance-store user data verifies XFS mount via systemd without fstab nofa
 
 	expect(script).toContain("trap 'on_err $LINENO' ERR")
 	expect(script).toContain("shutdown -h now")
+	expect(script).toContain("maple-bootstrap-shutdown.service")
+	expect(script.match(/OnFailure=maple-bootstrap-shutdown\.service/g)).toHaveLength(2)
 	expect(script).toContain("maple-imds-block.service")
 	expect(script).toContain("maple-wal-mount.service")
 	expect(script).toContain("Before=docker.service ecs.service")
@@ -22,6 +24,8 @@ test("root-volume user data skips NVMe formatting while preparing uid 10001 WAL 
 	const script = ec2UserData("maple-ingest-pr-42", "root-volume")
 
 	expect(script).toContain("trap 'on_err $LINENO' ERR")
+	expect(script).toContain("maple-bootstrap-shutdown.service")
+	expect(script.match(/OnFailure=maple-bootstrap-shutdown\.service/g)).toHaveLength(1)
 	expect(script).toContain("maple-imds-block.service")
 	expect(script).toContain(`chown ${GATEWAY_UID}:${GATEWAY_UID} ${WAL_HOST_DIR}`)
 	expect(script).toContain("ECS_CLUSTER=maple-ingest-pr-42")

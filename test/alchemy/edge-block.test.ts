@@ -4,6 +4,7 @@ import {
 	blockedIngestKeysEnv,
 	buildBlockedKeysExpression,
 	buildBlockedKeysRules,
+	MAX_WAF_EXPRESSION_LENGTH,
 } from "../../apps/ingest/alchemy/edge-block.ts"
 
 const PRD = { kind: "prd" } as const
@@ -87,4 +88,23 @@ test("blockedIngestKeysEnv passes shared keys on US and merges EU keys on EU", (
 test("blockedIngestKeysEnv rejects keys that could break out of WAF expression syntax", () => {
 	const bad = resolveEnv("us", { INGEST_BLOCKED_KEYS: 'maple_pk_abc" or true' })
 	expect(Exit.isFailure(bad)).toBe(true)
+})
+
+test("buildBlockedKeysRules chunks 25 production-length keys within Cloudflare's 4096-char limit", () => {
+	const prodKeys = Array.from(
+		{ length: 25 },
+		(_, index) => `maple_pk_${String(index).padStart(4, "0")}${"a".repeat(28)}`,
+	)
+	for (const key of prodKeys) {
+		expect(key).toHaveLength(41)
+	}
+	const rules = buildBlockedKeysRules(PRD, { shared: prodKeys })
+	expect(rules.length).toBeGreaterThan(1)
+	for (const rule of rules) {
+		expect(rule.expression.length).toBeLessThanOrEqual(MAX_WAF_EXPRESSION_LENGTH)
+		expect(rule.description).toMatch(/^Block revoked ingest keys \(\d+\/\d+\)$/)
+	}
+	for (const key of prodKeys) {
+		expect(rules.some((rule) => rule.expression.includes(key))).toBe(true)
+	}
 })
