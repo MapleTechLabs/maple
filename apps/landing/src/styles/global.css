@@ -36,8 +36,8 @@
 
 /* Landing-only tokens — marketing surfaces, not part of the shared system. */
 :root {
-	--bg-elevated: oklch(0.224 0.009 75);
-	--bg-deep: oklch(0.165 0.007 67);
+	--bg-elevated: oklch(0.225 0.005 70);
+	--bg-deep: oklch(0.165 0.005 70);
 	--amber-deep: oklch(0.55 0.16 55);
 	--amber-soft: oklch(0.78 0.12 65);
 	/* The product's /infra dot texture, shared by the placeholder body and the hero veil. */

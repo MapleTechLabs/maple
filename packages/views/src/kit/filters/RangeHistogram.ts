@@ -193,7 +193,7 @@ export const RangeHistogram = <M>(h: Html.H<M>, options: RangeHistogramOptions<M
 				Arr.map(buckets, (bucket, index) =>
 					h.div.key(String(bucket.from)).attrs({
 						class: cn(
-							"min-w-px flex-1 rounded-t-2xs motion-safe:transition-[height,background-color] duration-150",
+							"min-w-px flex-1 rounded-t-2xs motion-safe:transition-[height] duration-150",
 							index === options.hoveredIndex
 								? "bg-foreground/60"
 								: isSelected(bucket, index)

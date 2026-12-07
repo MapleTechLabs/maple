@@ -146,6 +146,8 @@ export interface DependencyScanRequest {
 	readonly trigger: DependencyScanTrigger
 	/** Scan this commit instead of the tracked branch head; it then never reconciles findings. */
 	readonly commitSha?: GitCommitSha | undefined
+	/** A scheduled scan's branch head, as a branch sync just listed it; used only when `ref` matches. */
+	readonly knownHead?: { readonly ref: string; readonly sha: GitCommitSha } | undefined
 }
 
 export type DependencyScanOutcome =
@@ -444,35 +446,58 @@ export class DependencyScanner extends Context.Service<DependencyScanner, Depend
 						.resolve(repository.provider)
 						.pipe(Effect.mapError(scanError("Could not use the repository's provider")))
 					// A repository the provider refuses to show is an answer, not a failed scan.
+					const resolveLive = provider.resolveRef(installation, repo, ref).pipe(
+						Effect.map((head) => Result.succeed(head)),
+						Effect.catchTags({
+							"@maple/http/errors/VcsRepositoryBlockedError": unreachable("blocked"),
+							"@maple/http/errors/VcsRepoUnavailableError": unreachable("unavailable"),
+							"@maple/http/errors/VcsInstallationGoneError": unreachable("installation_gone"),
+						}),
+						Effect.mapError(scanError(`Could not resolve ${ref}`)),
+					)
+					// The scheduled sync lists branches right before, so its head saves a provider call.
+					const listedHead =
+						request.commitSha === undefined &&
+						request.trigger === "schedule" &&
+						request.knownHead?.ref === ref
+							? request.knownHead.sha
+							: undefined
+					if (request.commitSha === undefined)
+						yield* Effect.annotateCurrentSpan(
+							"maple.depscan.head_source",
+							listedHead === undefined ? "get_commit" : "branch_sync",
+						)
 					const resolved =
-						request.commitSha === undefined
-							? yield* provider.resolveRef(installation, repo, ref).pipe(
-									Effect.map((head) => Result.succeed(head)),
-									Effect.catchTags({
-										"@maple/http/errors/VcsRepositoryBlockedError":
-											unreachable("blocked"),
-										"@maple/http/errors/VcsRepoUnavailableError":
-											unreachable("unavailable"),
-										"@maple/http/errors/VcsInstallationGoneError":
-											unreachable("installation_gone"),
-									}),
-									Effect.mapError(scanError(`Could not resolve ${ref}`)),
+						listedHead !== undefined
+							? Result.succeed(Option.some(listedHead))
+							: request.commitSha === undefined
+								? yield* resolveLive
+								: Result.succeed(Option.some(request.commitSha))
+					// A head to scan, or the outcome that ends the scan without one.
+					const headOf = (
+						answer: Result.Result<Option.Option<GitCommitSha>, UnreachableReason>,
+					): Effect.Effect<Result.Result<GitCommitSha, DependencyScanOutcome>> =>
+						Result.isFailure(answer)
+							? Effect.annotateCurrentSpan({
+									"maple.depscan.outcome": "repository_unreachable",
+									"maple.depscan.skip_reason": answer.failure,
+								}).pipe(
+									Effect.as(
+										Result.fail<DependencyScanOutcome>({
+											_tag: "RepositoryUnreachable",
+											reason: answer.failure,
+										}),
+									),
 								)
-							: Result.succeed(Option.some(request.commitSha))
-					if (Result.isFailure(resolved)) {
-						yield* Effect.annotateCurrentSpan({
-							"maple.depscan.outcome": "repository_unreachable",
-							"maple.depscan.skip_reason": resolved.failure,
-						})
-						return {
-							_tag: "RepositoryUnreachable",
-							reason: resolved.failure,
-						} satisfies DependencyScanOutcome
-					}
-					const headOpt = resolved.success
-					if (Option.isNone(headOpt))
-						return { _tag: "EmptyRepository" } satisfies DependencyScanOutcome
-					const commitSha = headOpt.value
+							: Effect.succeed(
+									Option.match(answer.success, {
+										onNone: () =>
+											Result.fail<DependencyScanOutcome>({ _tag: "EmptyRepository" }),
+										onSome: (sha) => Result.succeed(sha),
+									}),
+								)
+					const firstHead = yield* headOf(resolved)
+					if (Result.isFailure(firstHead)) return firstHead.failure
 					const defaultBranchHead = request.commitSha === undefined
 					// A commit's content never changes: one scanned, or being scanned, is not read again.
 					if (request.commitSha !== undefined) {
@@ -481,7 +506,7 @@ export class DependencyScanner extends Context.Service<DependencyScanner, Depend
 							.scansAtCommits({
 								orgId,
 								repositoryIds: [repository.id],
-								commitShas: [commitSha],
+								commitShas: [firstHead.success],
 							})
 							.pipe(Effect.mapError(scanError("Could not read the last scan")))
 						const covered = Arr.some(
@@ -502,15 +527,16 @@ export class DependencyScanner extends Context.Service<DependencyScanner, Depend
 								),
 							{ concurrency: READ_CONCURRENCY },
 						)
-					const planFor = loadPlan(provider, installation, repository, repo, commitSha).pipe(
-						Effect.mapError(scanError("Could not list the repository tree")),
-					)
+					const planAt = (commitSha: GitCommitSha) =>
+						loadPlan(provider, installation, repository, repo, commitSha).pipe(
+							Effect.mapError(scanError("Could not list the repository tree")),
+						)
 
 					// A scheduled rescan of the commit its last complete scan read differs only by what OSV
 					// says now. OSV is still asked; an unchanged answer means unchanged matches and findings.
-					const precheck =
+					const precheckAt = (commitSha: GitCommitSha) =>
 						request.trigger === "schedule" && defaultBranchHead
-							? yield* Effect.gen(function* () {
+							? Effect.gen(function* () {
 									const latest = yield* store
 										.latestScan({
 											orgId,
@@ -529,7 +555,7 @@ export class DependencyScanner extends Context.Service<DependencyScanner, Depend
 									)
 										return Option.none<Prepared>()
 									const fingerprint = latest.value.advisoryFingerprint
-									const plan = yield* planFor
+									const plan = yield* planAt(commitSha)
 									if (Option.isNone(plan)) return Option.none<Prepared>()
 									const reads = yield* readAll(plan.value)
 									const query = yield* catalog
@@ -550,24 +576,56 @@ export class DependencyScanner extends Context.Service<DependencyScanner, Depend
 										).pipe(Effect.as(Option.none<Prepared>())),
 									),
 								)
-							: Option.none<Prepared>()
-					if (Option.isSome(precheck) && precheck.value.unchanged) {
-						const { plan } = precheck.value
-						yield* Effect.annotateCurrentSpan({
-							"vcs.commit.sha": commitSha,
-							"maple.depscan.lockfile_count": plan.selected.length,
-							"maple.depscan.lockfiles_skipped": plan.skipped.length,
-							"maple.depscan.package_count": precheck.value.query.packages.length,
-							"maple.depscan.outcome": "unchanged",
-							"maple.depscan.skip_reason":
-								plan.selected.length === 0 ? "no_lockfiles" : "advisories_unchanged",
+							: Effect.succeed(Option.none<Prepared>())
+					type Checked = Result.Result<
+						{ readonly commitSha: GitCommitSha; readonly precheck: Option.Option<Prepared> },
+						DependencyScanOutcome
+					>
+					// The head to scan with its precheck, or the outcome that ends the scan: an unchanged
+					// precheck ends it there, writing nothing.
+					const checkAt = (commitSha: GitCommitSha): Effect.Effect<Checked> =>
+						precheckAt(commitSha).pipe(
+							Effect.flatMap((precheck): Effect.Effect<Checked> => {
+								if (Option.isNone(precheck) || !precheck.value.unchanged)
+									return Effect.succeed(Result.succeed({ commitSha, precheck }))
+								const { plan, query } = precheck.value
+								return Effect.annotateCurrentSpan({
+									"vcs.commit.sha": commitSha,
+									"maple.depscan.lockfile_count": plan.selected.length,
+									"maple.depscan.lockfiles_skipped": plan.skipped.length,
+									"maple.depscan.package_count": query.packages.length,
+									"maple.depscan.outcome": "unchanged",
+									"maple.depscan.skip_reason":
+										plan.selected.length === 0 ? "no_lockfiles" : "advisories_unchanged",
+								}).pipe(Effect.as(Result.fail<DependencyScanOutcome>({ _tag: "Unchanged" })))
+							}),
+						)
+					const firstCheck = yield* checkAt(firstHead.success)
+					if (Result.isFailure(firstCheck)) return firstCheck.failure
+					// A listed head can be stale by now. Before writing a result, the scan asks for the live
+					// head and, if the branch moved, scans that one instead, as without a listed head.
+					const validate = (hinted: GitCommitSha) =>
+						Effect.gen(function* () {
+							const live = yield* resolveLive
+							const matches =
+								Result.isSuccess(live) && Option.getOrUndefined(live.success) === hinted
+							yield* Effect.annotateCurrentSpan(
+								"maple.depscan.head_source",
+								matches ? "branch_sync_validated" : "get_commit",
+							)
+							if (matches) return firstCheck
+							const liveHead = yield* headOf(live)
+							if (Result.isFailure(liveHead))
+								return Result.fail<DependencyScanOutcome>(liveHead.failure)
+							return yield* checkAt(liveHead.success)
 						})
-						return { _tag: "Unchanged" } satisfies DependencyScanOutcome
-					}
-
+					const checked: Checked =
+						listedHead === undefined ? firstCheck : yield* validate(listedHead)
+					if (Result.isFailure(checked)) return checked.failure
+					const { commitSha, precheck } = checked.success
 					const planOpt = Option.isSome(precheck)
 						? Option.some(precheck.value.plan)
-						: yield* planFor
+						: yield* planAt(commitSha)
 					const truncated = Option.isNone(planOpt)
 					const { selected, skipped, omitted } = Option.getOrElse(
 						planOpt,
@@ -737,14 +795,18 @@ export class DependencyScanner extends Context.Service<DependencyScanner, Depend
 }
 
 /** Binds the VCS sync's scan requests to the scanner. A failed scan is recorded on its row and logged; the job stands. */
-export const DependencyScanSinkLive = Layer.effect(
+export const DependencyScanSinkFromScanner = Layer.effect(
 	DependencyScanSink,
 	Effect.gen(function* () {
 		const scanner = yield* DependencyScanner
 		return {
 			onScanRequested: (installation, repository, job) =>
 				scanner
-					.scan(installation, repository, { trigger: job.trigger, commitSha: job.commitSha })
+					.scan(installation, repository, {
+						trigger: job.trigger,
+						commitSha: job.commitSha,
+						knownHead: job.knownHead,
+					})
 					.pipe(
 						Effect.asVoid,
 						// The scan row records the failure; a defect still fails the job so it shows.
@@ -761,4 +823,8 @@ export const DependencyScanSinkLive = Layer.effect(
 					),
 		}
 	}),
-).pipe(Layer.provide(DependencyScanner.layer))
+)
+
+export const DependencyScanSinkLive = DependencyScanSinkFromScanner.pipe(
+	Layer.provide(DependencyScanner.layer),
+)

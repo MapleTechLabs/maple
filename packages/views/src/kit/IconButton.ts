@@ -35,7 +35,7 @@ export const IconButton = <M, const C extends View.Children<M>>(
 			className: cn(
 				options.className,
 				options.tone === undefined ? undefined : TONE_CLASS[options.tone],
-				options.opensPopup === true && "data-[popup-open]:bg-muted",
+				options.opensPopup === true && "data-[popup-open]:bg-surface-strong",
 			),
 			slot: "icon-button",
 		},

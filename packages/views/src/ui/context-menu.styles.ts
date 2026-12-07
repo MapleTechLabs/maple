@@ -12,7 +12,7 @@ const MENU_ROW =
 
 export const contextMenuItemStyles = `group/context-menu-item ${MENU_ROW} data-highlighted:bg-accent data-highlighted:text-accent-foreground not-data-[variant=destructive]:data-highlighted:*:[svg]:text-accent-foreground data-[variant=destructive]:text-destructive data-[variant=destructive]:data-highlighted:bg-destructive-a2 dark:data-[variant=destructive]:data-highlighted:bg-destructive-a3 data-[variant=destructive]:data-highlighted:text-destructive data-[variant=destructive]:*:[svg]:text-destructive data-disabled:pointer-events-none data-disabled:opacity-64`
 
-export const contextMenuSubTriggerStyles = `${MENU_ROW} data-highlighted:bg-accent data-highlighted:text-accent-foreground data-open:bg-accent data-open:text-accent-foreground`
+export const contextMenuSubTriggerStyles = `${MENU_ROW} data-highlighted:bg-accent data-highlighted:text-accent-foreground data-open:bg-accent data-open:text-accent-foreground data-popup-open:bg-accent data-popup-open:text-accent-foreground`
 
 export const contextMenuSubTriggerIconStyles = "ml-auto"
 

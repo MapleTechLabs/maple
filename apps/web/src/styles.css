@@ -2,17 +2,3 @@
 @import "./account-layout.css";
 
 @source "./";
-
-/* Base UI injects this rule from `utils/styles.mjs` for scroll area viewports and select lists. */
-.base-ui-disable-scrollbar {
-	scrollbar-width: none;
-}
-.base-ui-disable-scrollbar::-webkit-scrollbar {
-	display: none;
-}
-
-/* `AvatarImage` replaces its fallback once loaded; a logo with transparent pixels must not show the
-   initials through (see `@maple/views/ui/avatar-image.ts`). */
-[data-slot="avatar"]:has(> img[data-slot="avatar-image"][data-loaded]) > [data-slot="avatar-fallback"] {
-	visibility: hidden;
-}

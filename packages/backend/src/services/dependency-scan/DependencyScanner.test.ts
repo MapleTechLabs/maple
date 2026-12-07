@@ -1,6 +1,7 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { EdgeCacheService, MemoryCacheBackendLive } from "@maple/cache"
 import {
+	DependencyScanJob,
 	GitCommitSha,
 	VcsInstallation,
 	VcsInstallationGoneError,
@@ -23,9 +24,15 @@ import { HttpClient, type HttpClientRequest, HttpClientResponse } from "effect/h
 import { TestClock } from "effect/testing"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import type { VcsTreeFile } from "@maple/backend/services/integrations/vcs/VcsProviderClient"
+import { DependencyScanSink } from "@maple/backend/services/integrations/vcs/PullRequestEventSink"
 import { PackageAdvisoryCatalog } from "@maple/backend/services/security/PackageAdvisoryCatalog"
 import osvFixture from "../security/__fixtures__/osv.json"
-import { DependencyScanner, DependencySources, MAX_LOCKFILE_BYTES } from "./DependencyScanner"
+import {
+	DependencyScanner,
+	DependencyScanSinkFromScanner,
+	DependencySources,
+	MAX_LOCKFILE_BYTES,
+} from "./DependencyScanner"
 import { DependencyScanStore } from "./DependencyScanStore"
 import { RESCAN_AFTER_MS } from "./production"
 import { MAX_LOCKFILES, MAX_MANIFEST_BYTES, MAX_SKIPPED_LOCKFILES } from "./lockfile-selection"
@@ -822,6 +829,87 @@ describe("DependencyScanner scheduled rescans", () => {
 			assert.strictEqual(again._tag, "Unchanged")
 			assert.deepStrictEqual(state.calls, { resolveRef: 1, fetchTreeFiles: 0, querybatch: 1 })
 			assert.strictEqual((yield* scansOf).length, 1)
+		}).pipe(Effect.provide(scannerFor(state)))
+	})
+
+	it.effect("uses the head a branch sync listed, so an unchanged rescan asks the provider nothing", () => {
+		const state = world(LOCKFILE)
+		return Effect.gen(function* () {
+			const scanner = yield* DependencyScanner
+			const sink = yield* DependencyScanSink
+			yield* scanner.scan(installation, repository, { trigger: "schedule" })
+			resetCalls(state)
+			yield* TestClock.adjust("12 hours")
+
+			// The queued job as the branch sync sends it, through the sink the queue consumer uses.
+			const job = Schema.decodeSync(DependencyScanJob)({
+				kind: "dependency-scan",
+				provider: "github",
+				externalInstallationId: "42",
+				externalRepoId: "7",
+				trigger: "schedule",
+				knownHead: { ref: "main", sha: Str.repeat(40)("a") },
+			})
+			yield* sink.onScanRequested(installation, repository, job)
+			assert.deepStrictEqual(state.calls, { resolveRef: 0, fetchTreeFiles: 0, querybatch: 1 })
+			assert.strictEqual((yield* scansOf).length, 1)
+		}).pipe(Effect.provide(DependencyScanSinkFromScanner.pipe(Layer.provideMerge(scannerFor(state)))))
+	})
+
+	it.effect("scans a newer listed head in full, and looks up a head listed for another branch", () => {
+		const state = world(LOCKFILE)
+		return Effect.gen(function* () {
+			const scanner = yield* DependencyScanner
+			yield* scanner.scan(installation, repository, { trigger: "schedule" })
+			resetCalls(state)
+			yield* TestClock.adjust("12 hours")
+
+			state.head = sha("b")
+			const moved = yield* scanner.scan(installation, repository, {
+				trigger: "schedule",
+				knownHead: { ref: "main", sha: sha("b") },
+			})
+			assert.strictEqual(moved._tag, "Scanned")
+			assert.strictEqual(moved._tag === "Scanned" ? moved.scan.commitSha : null, sha("b"))
+			// A scan that writes a result checks the listed head first, then again before reconciling.
+			assert.strictEqual(state.calls.resolveRef, 2)
+			resetCalls(state)
+			yield* TestClock.adjust("12 hours")
+
+			const other = yield* scanner.scan(installation, repository, {
+				trigger: "schedule",
+				knownHead: { ref: "develop", sha: sha("c") },
+			})
+			assert.strictEqual(other._tag, "Unchanged")
+			assert.deepStrictEqual(state.calls, { resolveRef: 1, fetchTreeFiles: 0, querybatch: 1 })
+		}).pipe(Effect.provide(scannerFor(state)))
+	})
+
+	it.effect("scans the live head when the listed one went stale and OSV publishes an advisory", () => {
+		const state = world(LOCKFILE)
+		state.hidden.add(MINIMIST_ADVISORY)
+		return Effect.gen(function* () {
+			const scanner = yield* DependencyScanner
+			yield* scanner.scan(installation, repository, { trigger: "schedule" })
+			// The branch sync listed a; a push then moved main to b without touching a lockfile.
+			state.head = sha("b")
+			resetCalls(state)
+			const push = yield* scanner.scan(installation, repository, { trigger: "push" })
+			assert.strictEqual(push._tag, "Unchanged")
+			assert.strictEqual(state.calls.querybatch, 0)
+			state.hidden.delete(MINIMIST_ADVISORY)
+			resetCalls(state)
+			yield* TestClock.adjust("12 hours")
+
+			const outcome = yield* scanner.scan(installation, repository, {
+				trigger: "schedule",
+				knownHead: { ref: "main", sha: sha("a") },
+			})
+			assert.strictEqual(outcome._tag, "Scanned")
+			if (outcome._tag !== "Scanned") return
+			assert.strictEqual(outcome.scan.commitSha, sha("b"))
+			assert.isNull(outcome.scan.error)
+			assert.isTrue(yield* minimistOpen)
 		}).pipe(Effect.provide(scannerFor(state)))
 	})
 

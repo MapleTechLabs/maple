@@ -16,9 +16,12 @@ export const AREA_CHART_TOKENS = [
 	"var(--chart-p50)",
 	"var(--chart-p95)",
 	"var(--chart-p99)",
+	"var(--severity-trace)",
+	"var(--severity-debug)",
 	"var(--severity-info)",
-	"var(--severity-error)",
 	"var(--severity-warn)",
+	"var(--severity-error)",
+	"var(--severity-fatal)",
 	"var(--muted-foreground)",
 ]
 

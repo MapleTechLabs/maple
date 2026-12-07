@@ -312,6 +312,36 @@ export class ApiKeysService extends Context.Service<ApiKeysService>()(
 			})
 
 			/**
+			 * Same visibility filter as {@link list}: hides device credentials and MCP OAuth access
+			 * keys behind `ApiKeyNotFoundError` so `GET /v2/api_keys/:id` matches `GET /v2/api_keys`.
+			 */
+			const getManageable = Effect.fn("ApiKeysService.getManageable")(function* (
+				orgId: OrgId,
+				keyId: ApiKeyId,
+			) {
+				yield* Effect.annotateCurrentSpan({ orgId, "maple.api_key.id": keyId })
+				const rows = yield* dbExecute((db) =>
+					db.run(
+						PG.from(ApiKeys)
+							.select()
+							.where(($) => {
+								const source = PG.jsonText($.metadataJson, "source")
+								return [
+									$.id.eq(keyId),
+									$.orgId.eq(orgId),
+									$.kind.neq("device"),
+									PG.or(source.isNull(), source.neq("maple_mcp_oauth")),
+								]
+							})
+							.limit(1),
+					),
+				)
+				const row = rows[0]
+				if (row !== undefined) return rowToResponse(row)
+				return yield* new ApiKeyNotFoundError({ keyId, message: "API key not found" })
+			})
+
+			/**
 			 * The permissions a key's pinned roles (and codes) grant; none for an unpinned key (it
 			 * resolves as `root`) or metadata that does not decode.
 			 */
@@ -891,6 +921,7 @@ export class ApiKeysService extends Context.Service<ApiKeysService>()(
 
 			return {
 				get,
+				getManageable,
 				pinnedGrants: pinnedGrantsOf,
 				list,
 				hasUsedKeyOfKind,

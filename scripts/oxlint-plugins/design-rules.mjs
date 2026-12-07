@@ -130,12 +130,12 @@ const instantState = {
 			const parsed = tokens.map(splitToken)
 			const interactive = parsed.some(isInteractive)
 			parsed.forEach(({ variants, utility }, i) => {
-				if (variants.length > 0) return
 				const list = /^transition-\[([^\]]+)\]$/.exec(utility)
 				const props = list === null ? [] : list[1].split(",")
 				if (utility === "transition-colors" || props.some((prop) => EASED_COLOR_PROPS.has(prop)))
 					context.report({ node, messageId: "color", data: { token: tokens[i] } })
 				else if (
+					variants.length === 0 &&
 					interactive &&
 					(utility === "transition" ||
 						utility === "transition-shadow" ||
@@ -237,19 +237,30 @@ const singleTooltipDelay = {
 		return {
 			CallExpression(node) {
 				const callee = node.callee
-				if (
-					callee.type !== "MemberExpression" ||
-					callee.object.type !== "Identifier" ||
-					callee.object.name !== "Tooltip" ||
-					callee.property.name !== "init"
-				)
+				const isFoldkitInit =
+					callee.type === "MemberExpression" &&
+					callee.object.type === "Identifier" &&
+					callee.object.name === "Tooltip" &&
+					callee.property.name === "init"
+				if (isFoldkitInit) {
+					for (const argument of node.arguments) {
+						if (argument.type !== "ObjectExpression") continue
+						for (const property of argument.properties)
+							if (property.type === "Property" && property.key.name === "openDelayMs")
+								context.report({ node: property, messageId: "bad" })
+					}
 					return
-				for (const argument of node.arguments) {
-					if (argument.type !== "ObjectExpression") continue
-					for (const property of argument.properties)
-						if (property.type === "Property" && property.key.name === "openDelayMs")
-							context.report({ node: property, messageId: "bad" })
 				}
+				if (callee.type !== "Identifier" || callee.name !== "Tooltip") return
+				const options = node.arguments[1]
+				if (options?.type !== "ObjectExpression") return
+				const propsProperty = options.properties.find(
+					(property) => property.type === "Property" && property.key.name === "props",
+				)
+				if (propsProperty?.value?.type !== "ObjectExpression") return
+				for (const property of propsProperty.value.properties)
+					if (property.type === "Property" && property.key.name === "openDelayMs")
+						context.report({ node: property, messageId: "bad" })
 			},
 		}
 	},
@@ -271,7 +282,11 @@ const oneSaveBar = {
 			return {}
 		return {
 			CallExpression(node) {
-				if (node.callee.type !== "Identifier" || node.callee.name !== "actionBar") return
+				if (
+					node.callee.type !== "Identifier" ||
+					(node.callee.name !== "actionBar" && node.callee.name !== "ActionBar")
+				)
+					return
 				const options = node.arguments[1]
 				if (options?.type !== "ObjectExpression") return
 				for (const property of options.properties)
@@ -309,7 +324,11 @@ const noDimmedIcon = {
 				}
 			}),
 			CallExpression(node) {
-				if (node.callee.type !== "Identifier" || node.callee.name !== "icon") return
+				if (
+					node.callee.type !== "Identifier" ||
+					(node.callee.name !== "icon" && node.callee.name !== "Icon")
+				)
+					return
 				const options = node.arguments[2]
 				if (options?.type !== "ObjectExpression") return
 				for (const property of options.properties) {
