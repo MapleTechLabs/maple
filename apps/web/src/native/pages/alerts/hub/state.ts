@@ -72,6 +72,10 @@ const liveRowsOf = <A>(result: LiveRead<A>): ReadonlyArray<A> | null => {
 	return value !== null && value._tag === "Rows" ? value.rows : null
 }
 
+/** Both live rules and live incidents have delivered rows (safe to retire overview fallback snapshots). */
+export const isOverviewLive = (queries: Pick<HubQueries, "rules" | "incidents">): boolean =>
+	liveRowsOf(queries.rules) !== null && liveRowsOf(queries.incidents) !== null
+
 const isUnavailable = <A>(result: LiveRead<A>): boolean => valueOf(result)?._tag === "Unavailable"
 
 export type HubState = Readonly<

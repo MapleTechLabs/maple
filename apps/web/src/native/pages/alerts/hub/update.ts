@@ -15,7 +15,7 @@ import { RefreshAlertFlows } from "../../../queries/alert-flows"
 import { navigate, navigateTo, rowPick, ScrollFocusedIncident, toggleDestination } from "./actions"
 import { ENTRY_MODEL, type HubDef, SILENCE_SHEET } from "./def"
 import { resolveStatus } from "./derive"
-import { inboxIncidents, type HubState, listOf, stateOf } from "./state"
+import { inboxIncidents, isOverviewLive, type HubState, listOf, stateOf } from "./state"
 import { outcomeUpdate } from "./update-outcomes"
 import { AcknowledgeIncident, DismissHubSheet, PushHubSheet, ReadHubClock } from "./writes"
 
@@ -55,16 +55,31 @@ export const hubUpdate: HubUpdate = {
 	},
 	TickedClockAgain: ($) => $.run(ReadHubClock.make({})),
 	// Live rules/incidents sync gave up before answering: read the plain-HTTP `/v2` snapshots and reconnect once.
+	// Once both live streams deliver rows, clear the fallback flag and bump `syncAttempt` so a later outage fetches fresh data.
 	ChangedLiveSync: ($, { isUnavailable }) => {
-		if (!isUnavailable || $.model.isSnapshotRequested) return $.model
-		const next = $.evolve({ isSnapshotRequested: true })
-		return $.model.isDestinationsSnapshotRequested ? next : next.run(ReconnectOrgCollections.make({}))
+		if (isUnavailable) {
+			if ($.model.isSnapshotRequested) return $.model
+			const next = $.evolve({ isSnapshotRequested: true })
+			return $.model.isDestinationsSnapshotRequested ? next : next.run(ReconnectOrgCollections.make({}))
+		}
+		return $.model.isSnapshotRequested && isOverviewLive($.queries)
+			? $.evolve({ isSnapshotRequested: false, syncAttempt: $.model.syncAttempt + 1 })
+			: $.model
 	},
 	// Live destinations sync gave up before answering: read the plain-HTTP `/v2` destinations and reconnect once.
+	// Once live destinations deliver rows, clear the fallback flag and bump `destinationsSyncAttempt` for any later outage.
 	ChangedDestinationsLiveSync: ($, { isUnavailable }) => {
-		if (!isUnavailable || $.model.isDestinationsSnapshotRequested) return $.model
-		const next = $.evolve({ isDestinationsSnapshotRequested: true })
-		return $.model.isSnapshotRequested ? next : next.run(ReconnectOrgCollections.make({}))
+		if (isUnavailable) {
+			if ($.model.isDestinationsSnapshotRequested) return $.model
+			const next = $.evolve({ isDestinationsSnapshotRequested: true })
+			return $.model.isSnapshotRequested ? next : next.run(ReconnectOrgCollections.make({}))
+		}
+		return $.model.isDestinationsSnapshotRequested
+			? $.evolve({
+					isDestinationsSnapshotRequested: false,
+					destinationsSyncAttempt: $.model.destinationsSyncAttempt + 1,
+				})
+			: $.model
 	},
 	// Reconnect live collections; after a failed snapshot wait on live sync afresh, and while
 	// showing a degraded snapshot also re-read the HTTP fallback so stale rows refresh right away.
@@ -82,7 +97,10 @@ export const hubUpdate: HubUpdate = {
 				isDestinationsSnapshotRequested: resetDestinations
 					? false
 					: $.model.isDestinationsSnapshotRequested,
-				syncAttempt: $.model.syncAttempt + 1,
+				syncAttempt: resetOverview ? $.model.syncAttempt + 1 : $.model.syncAttempt,
+				destinationsSyncAttempt: resetDestinations
+					? $.model.destinationsSyncAttempt + 1
+					: $.model.destinationsSyncAttempt,
 			})
 			return stillShowingSnapshot
 				? next.run(reconnect, RefreshAlertsSnapshots.make({}))

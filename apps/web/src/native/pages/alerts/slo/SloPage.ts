@@ -31,7 +31,11 @@ import { DetailTitle, DetailTitleSkeleton } from "../../../kit/DetailHeader"
 import { GatedControl } from "../../../kit/GatedControl"
 import { ResourceNotFound } from "../../../kit/ResourceNotFound"
 import { AlertDestinationRows, RetrieveSlo } from "../../../queries/alerts"
-import { AlertDestinationsSnapshot, AlertIncidentsSnapshot } from "../../../queries/alerts-snapshot"
+import {
+	AlertDestinationsSnapshot,
+	AlertIncidentsSnapshot,
+	RefreshAlertsSnapshots,
+} from "../../../queries/alerts-snapshot"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { SyncDegradedBanner } from "../../../kit/SyncDegradedBanner"
 import { AlertIncidentRows } from "../../../queries/overview"
@@ -232,6 +236,7 @@ export const SloPage = SloPageNoDeps.pipe(
 		AlertIncidentRows.layer,
 		AlertIncidentsSnapshot.layer,
 		AlertDestinationsSnapshot.layer,
+		RefreshAlertsSnapshots.layer,
 		ReadSessionGrants.layer,
 		LoadChartRuntime.layer,
 		ReadThemeColors.layer,

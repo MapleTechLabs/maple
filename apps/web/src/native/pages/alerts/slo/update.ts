@@ -4,6 +4,7 @@
 import * as Chart from "@maple/views/charts/chart"
 import { slosTabHref } from "../../../model/alerts/shared/slo-commands"
 import { Navigate, ReconnectOrgCollections, toast } from "../../../app-requests"
+import { RefreshAlertsSnapshots } from "../../../queries/alerts-snapshot"
 import { RefreshSlo, RefreshSloHistory, RefreshSloStatus } from "../../../queries/slo"
 import { canManage, incidentsOf, type SloDef, sloIdOf, valueOf } from "./def"
 import { DeleteSlo, ToggleSloAlerting } from "./messages"
@@ -16,16 +17,23 @@ export const sloUpdate: Update = {
 	ClickedRetryStatus: ($) => $.run(RefreshSloStatus.make({})),
 	ClickedRetryHistory: ($) => $.run(RefreshSloHistory.make({})),
 	// Live sync gave up before answering: read the plain-HTTP `/v2` snapshots and reconnect once.
+	// Clear the flag and bump `syncAttempt` once live incidents return so a later outage fetches fresh data.
 	ChangedLiveIncidents: ($, { isUnavailable }) =>
-		!isUnavailable || $.model.isSnapshotRequested
-			? $.model
-			: $.evolve({ isSnapshotRequested: true }).run(ReconnectOrgCollections.make({})),
-	// A stopped shape syncs again on fresh collections; after a failed snapshot, wait on live sync afresh.
+		isUnavailable
+			? $.model.isSnapshotRequested
+				? $.model
+				: $.evolve({ isSnapshotRequested: true }).run(ReconnectOrgCollections.make({}))
+			: $.model.isSnapshotRequested
+				? $.evolve({ isSnapshotRequested: false, syncAttempt: $.model.syncAttempt + 1 })
+				: $.model,
+	// Reconnect live collections; after a failed snapshot wait on live sync afresh, and while
+	// showing a degraded snapshot also re-read the HTTP fallback so stale rows refresh right away.
 	ClickedRetryIncidents: ($) => {
 		const reconnect = ReconnectOrgCollections.make({})
-		return $.model.isSnapshotRequested && incidentsOf($.model, $.queries).isUnavailable
+		if (!$.model.isSnapshotRequested) return $.run(reconnect)
+		return incidentsOf($.model, $.queries).isUnavailable
 			? $.evolve({ isSnapshotRequested: false, syncAttempt: $.model.syncAttempt + 1 }).run(reconnect)
-			: $.run(reconnect)
+			: $.run(reconnect, RefreshAlertsSnapshots.make({}))
 	},
 	ClickedToggleAlerting: ($) => {
 		const slo = valueOf($.queries.slo)

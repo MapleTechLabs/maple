@@ -9,7 +9,11 @@ import { appRequestsLayer, Navigate, ReconnectOrgCollections, ShowToast } from "
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import { Outbox } from "../../../outbox"
 import { AlertDestinationRows, RetrieveSlo } from "../../../queries/alerts"
-import { AlertDestinationsSnapshot, AlertIncidentsSnapshot } from "../../../queries/alerts-snapshot"
+import {
+	AlertDestinationsSnapshot,
+	AlertIncidentsSnapshot,
+	RefreshAlertsSnapshots,
+} from "../../../queries/alerts-snapshot"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { AlertIncidentRows } from "../../../queries/overview"
 import { ReadSessionGrants } from "../../../queries/session-grants"
@@ -67,6 +71,7 @@ const fixtureData = (answers: SloAnswers) =>
 		RefreshSlo.toLayer(() => Effect.void),
 		RefreshSloStatus.toLayer(() => Effect.void),
 		RefreshSloHistory.toLayer(() => Effect.void),
+		RefreshAlertsSnapshots.toLayer(() => Effect.void),
 		ToggleSloAlerting.toLayer(() => Effect.never),
 		DeleteSlo.toLayer(() => Effect.never),
 	)

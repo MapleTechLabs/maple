@@ -186,6 +186,49 @@ describe("alerts hub plain-HTTP /v2 fallback when live sync is down", () => {
 		).resolves.toBeUndefined()
 	})
 
+	it("clears snapshot flags and bumps syncAttempt on live recovery so a later outage fetches fresh snapshots", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story({
+						grants: ENGINEER,
+						isSyncFailed: true,
+						rulesSnapshot: { ok: { rules: SNAPSHOT_RULES, states: SNAPSHOT_STATES } },
+						incidentsSnapshot: { ok: SNAPSHOT_INCIDENTS },
+						destinationsSnapshot: { ok: SNAPSHOT_DESTINATIONS },
+					})
+					expect(s.model.isSnapshotRequested).toBe(true)
+					expect(s.model.isDestinationsSnapshotRequested).toBe(true)
+					expect(s.model.syncAttempt).toBe(0)
+
+					// Only rules recovered so far: overview snapshot stays active until incidents also recover.
+					s.loaded("rules", { _tag: "Rows", rows: SNAPSHOT_RULES })
+					expect(s.model.isSnapshotRequested).toBe(true)
+
+					// Incidents recover too: overview snapshot retires and syncAttempt increments.
+					s.loaded("incidents", { _tag: "Rows", rows: SNAPSHOT_INCIDENTS })
+					expect(s.model.isSnapshotRequested).toBe(false)
+					expect(s.model.syncAttempt).toBe(1)
+
+					// Destinations recover: destinations snapshot retires too without touching overview attempt.
+					s.loaded("destinations", { _tag: "Rows", rows: SNAPSHOT_DESTINATIONS })
+					expect(s.model.isDestinationsSnapshotRequested).toBe(false)
+					expect(s.model.destinationsSyncAttempt).toBe(1)
+
+					// A subsequent outage reconnects and requests fresh snapshots at attempt 1.
+					s.loaded("rules", { _tag: "Unavailable" })
+					s.expectExact(ReconnectOrgCollections).resolve(ReconnectOrgCollections, Component.noop)
+					expect(s.model.isSnapshotRequested).toBe(true)
+					expect(snapshotArgs(s, "rulesSnapshot")).toEqual({ orgId: ORG, attempt: 1 })
+					expect(snapshotArgs(s, "destinationsSnapshot")).toEqual({ orgId: ORG, attempt: 1 })
+					s.keepPending("rulesSnapshot")
+					s.keepPending("incidentsSnapshot")
+					s.keepPending("destinationsSnapshot")
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
 	it("prefers real live rule states over synthetic snapshot states when alert_rule_states synced", async () => {
 		await expect(
 			run(
