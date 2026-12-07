@@ -1955,7 +1955,7 @@ describe("makeWarehouseExecutor pipe rows", () => {
 					resourceAttributes: "{}",
 				}),
 			).asExecutor(tenant)
-			const { data } = yield* executor.query<Record<string, unknown>>("list_logs", window)
+			const { data } = yield* executor.query("list_logs", window)
 			assert.strictEqual(typeof data[0]?.timestamp, "string")
 			assert.strictEqual(data[0]?.timestamp, "2026-10-08 10:00:00.123")
 		}),
@@ -1977,7 +1977,7 @@ describe("makeWarehouseExecutor pipe rows", () => {
 					timestamp: "2026-10-08 10:00:00.123456789",
 				}),
 			).asExecutor(tenant)
-			const { data } = yield* executor.query<Record<string, unknown>>("span_search", window)
+			const { data } = yield* executor.query("span_search", window)
 			assert.strictEqual(typeof data[0]?.timestamp, "string")
 		}),
 	)

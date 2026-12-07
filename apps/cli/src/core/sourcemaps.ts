@@ -1,5 +1,5 @@
 // `maple sourcemaps inject|upload`: the inject core is shared with the Alchemy Vite plugin.
-import { SOURCE_MAP_MAX_BYTES } from "@maple/domain/http"
+import { SOURCE_MAP_MAX_BYTES } from "@maple/sourcemaps/limits"
 
 export * from "@maple/sourcemaps"
 
