@@ -25,6 +25,10 @@ export const AuditResources = {
 		prefix: PublicIdPrefixes.alertDestination,
 		verbs: ["created", "updated", "deleted", "disabled"],
 	},
+	alert_incident: {
+		prefix: PublicIdPrefixes.alertIncident,
+		verbs: ["acknowledged", "unacknowledged", "resolved"],
+	},
 	alert_rule: { prefix: PublicIdPrefixes.alertRule, verbs: ["created", "updated", "deleted"] },
 	alert_silence: { prefix: PublicIdPrefixes.alertSilence, verbs: ["created", "updated", "ended"] },
 	alert_maintenance_window: {
@@ -39,6 +43,8 @@ export const AuditResources = {
 	/** Refused requests, recorded by the auth layers; the route is in `metadata`. */
 	api: { verbs: ["request"] },
 	api_key: { prefix: PublicIdPrefixes.apiKey, verbs: ["created", "rolled", "revoked"] },
+	/** Reads of the organization's audit log, recorded by the auth layers via `AuditedRead`. */
+	audit_log: { verbs: ["read"] },
 	attribute_mapping: {
 		prefix: PublicIdPrefixes.attributeMapping,
 		verbs: ["created", "updated", "deleted"],
@@ -149,8 +155,11 @@ export const AuditResources = {
 		prefix: PublicIdPrefixes.source,
 		verbs: ["created", "updated", "paused", "resumed", "rolled", "deleted"],
 	},
-	/** Org-singleton public/private pair; which one rolled is in `metadata`. */
-	ingest_key: { verbs: ["rolled"] },
+	/**
+	 * Org-singleton public/private pair; which one rolled is in `metadata`.
+	 * `private_read` records reading the private key, never the key itself.
+	 */
+	ingest_key: { verbs: ["rolled", "private_read"] },
 	/** An MCP client's OAuth grant; the client and the member who approved it are in `metadata`. */
 	mcp_connection: { prefix: PublicIdPrefixes.mcpConnection, verbs: ["granted", "revoked"] },
 	/** A `maple auth login` approved in the dashboard; the device name is in `metadata`. */
@@ -217,6 +226,7 @@ export const AuditResources = {
 	 * already public, so it travels in `metadata` with the name.
 	 */
 	role: { verbs: ["created", "updated", "deleted"] },
+	recommendation: { prefix: PublicIdPrefixes.recommendation, verbs: ["dismissed", "reopened"] },
 	scrape_target: { prefix: PublicIdPrefixes.scrapeTarget, verbs: ["created", "updated", "deleted"] },
 	uptime_monitor: { prefix: PublicIdPrefixes.uptimeMonitor, verbs: ["created", "updated", "deleted"] },
 	slo: { prefix: PublicIdPrefixes.slo, verbs: ["created", "updated", "deleted"] },
@@ -304,6 +314,7 @@ export const AuditResourceLabels = {
 	agent_feedback: "Agent feedback",
 	ai_provider_key: "AI provider key",
 	alert_destination: "Alert destination",
+	alert_incident: "Alert incident",
 	alert_rule: "Alert rule",
 	enterprise_sso: "SSO and SCIM",
 	escalation_chain: "Escalation chain",
@@ -318,6 +329,7 @@ export const AuditResourceLabels = {
 	retention: "Retention",
 	api: "API",
 	api_key: "API key",
+	audit_log: "Audit log",
 	attribute_mapping: "Attribute mapping",
 	ingest_rule: "Ingest rule",
 	source_map: "Source map",
@@ -347,6 +359,7 @@ export const AuditResourceLabels = {
 	member: "Member",
 	organization: "Organization",
 	role: "Role",
+	recommendation: "Recommendation",
 	scrape_target: "Scrape target",
 	uptime_monitor: "Uptime monitor",
 	slo: "SLO",
@@ -378,6 +391,9 @@ export const AuditActionLabels = {
 	"alert_destination.updated": "Updated alert destination",
 	"alert_destination.deleted": "Deleted alert destination",
 	"alert_destination.disabled": "Disabled alert destination",
+	"alert_incident.acknowledged": "Acknowledged alert incident",
+	"alert_incident.unacknowledged": "Unacknowledged alert incident",
+	"alert_incident.resolved": "Resolved alert incident",
 	"alert_rule.created": "Created alert rule",
 	"alert_rule.updated": "Updated alert rule",
 	"alert_rule.deleted": "Deleted alert rule",
@@ -425,6 +441,7 @@ export const AuditActionLabels = {
 	"api_key.created": "Created API key",
 	"api_key.rolled": "Rolled API key",
 	"api_key.revoked": "Revoked API key",
+	"audit_log.read": "Read audit log",
 	"attribute_mapping.created": "Created attribute mapping",
 	"attribute_mapping.updated": "Updated attribute mapping",
 	"attribute_mapping.deleted": "Deleted attribute mapping",
@@ -490,6 +507,7 @@ export const AuditActionLabels = {
 	"aws_connection.events_key_read": "Read AWS events key",
 	"aws_connection.events_key_rotated": "Rotated AWS events key",
 	"ingest_key.rolled": "Rolled ingest key",
+	"ingest_key.private_read": "Read private ingest key",
 	"source.created": "Created source",
 	"source.updated": "Updated source",
 	"source.paused": "Paused source",
@@ -532,6 +550,8 @@ export const AuditActionLabels = {
 	"role.created": "Created role",
 	"role.updated": "Updated role",
 	"role.deleted": "Deleted role",
+	"recommendation.dismissed": "Dismissed recommendation",
+	"recommendation.reopened": "Reopened recommendation",
 	"scrape_target.created": "Created scrape target",
 	"scrape_target.updated": "Updated scrape target",
 	"scrape_target.deleted": "Deleted scrape target",
@@ -607,6 +627,7 @@ export const AUDIT_ACCESS_ACTION_SUFFIXES = [
 	// Reading a setup or a configuration that carries a key or a secret changes nothing.
 	"_key_read",
 	"_secret_read",
+	".private_read",
 ] as const
 
 /** True for an access action (see {@link AUDIT_ACCESS_ACTION_SUFFIXES}). */

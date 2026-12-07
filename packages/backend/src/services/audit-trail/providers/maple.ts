@@ -15,6 +15,7 @@ const CATEGORY_BY_RESOURCE = {
 	ai_provider_key: "credential",
 	enterprise_sso: "authentication",
 	alert_destination: "configuration",
+	alert_incident: "resource",
 	alert_rule: "configuration",
 	alert_silence: "configuration",
 	alert_maintenance_window: "configuration",
@@ -24,6 +25,7 @@ const CATEGORY_BY_RESOURCE = {
 	// The only `api` action is a request refused for a scope or role the credential lacks.
 	api: "permission",
 	api_key: "credential",
+	audit_log: "data_access",
 	attribute_mapping: "configuration",
 	ingest_rule: "configuration",
 	source_map: "configuration",
@@ -62,6 +64,7 @@ const CATEGORY_BY_RESOURCE = {
 	organization: "configuration",
 	// A custom role is a set of grants.
 	role: "permission",
+	recommendation: "resource",
 	scrape_target: "configuration",
 	uptime_monitor: "configuration",
 	slo: "configuration",

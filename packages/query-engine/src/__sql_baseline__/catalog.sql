@@ -329,59 +329,60 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- builder:audit-log:auditLogEntriesQuery:default  [e9929192]
+-- builder:audit-log:auditLogEntriesQuery:default  [61756bb6]
 SELECT
           audit_log.Id AS id,
           audit_log.OccurredAt AS occurredAt,
-          audit_log.RecordedAt AS recordedAt,
-          audit_log.ActorType AS actorType,
-          audit_log.UserId AS userId,
-          audit_log.ApiKeyId AS apiKeyId,
-          audit_log.ActorId AS actorId,
-          audit_log.ActorLabel AS actorLabel,
-          audit_log.AffectedUserId AS affectedUserId,
-          audit_log.Source AS source,
-          audit_log.Action AS action,
-          audit_log.Outcome AS outcome,
-          audit_log.DenialReason AS denialReason,
-          audit_log.ResourceType AS resourceType,
-          audit_log.ResourceId AS resourceId,
-          audit_log.ChangedFields AS changedFields,
-          audit_log.Changes AS changes,
-          audit_log.Metadata AS metadata,
-          audit_log.RequestId AS requestId,
-          audit_log.OriginIp AS originIp,
-          audit_log.OriginCountry AS originCountry
+          max(audit_log.RecordedAt) AS recordedAt,
+          argMax(audit_log.ActorType, audit_log.RecordedAt) AS actorType,
+          argMax(audit_log.UserId, audit_log.RecordedAt) AS userId,
+          argMax(audit_log.ApiKeyId, audit_log.RecordedAt) AS apiKeyId,
+          argMax(audit_log.ActorId, audit_log.RecordedAt) AS actorId,
+          argMax(audit_log.ActorLabel, audit_log.RecordedAt) AS actorLabel,
+          argMax(audit_log.AffectedUserId, audit_log.RecordedAt) AS affectedUserId,
+          argMax(audit_log.Source, audit_log.RecordedAt) AS source,
+          argMax(audit_log.Action, audit_log.RecordedAt) AS action,
+          argMax(audit_log.Outcome, audit_log.RecordedAt) AS outcome,
+          argMax(audit_log.DenialReason, audit_log.RecordedAt) AS denialReason,
+          argMax(audit_log.ResourceType, audit_log.RecordedAt) AS resourceType,
+          argMax(audit_log.ResourceId, audit_log.RecordedAt) AS resourceId,
+          argMax(audit_log.ChangedFields, audit_log.RecordedAt) AS changedFields,
+          argMax(audit_log.Changes, audit_log.RecordedAt) AS changes,
+          argMax(audit_log.Metadata, audit_log.RecordedAt) AS metadata,
+          argMax(audit_log.RequestId, audit_log.RecordedAt) AS requestId,
+          argMax(audit_log.OriginIp, audit_log.RecordedAt) AS originIp,
+          argMax(audit_log.OriginCountry, audit_log.RecordedAt) AS originCountry
         FROM audit_log
         WHERE audit_log.OrgId = 'org_sql_catalog'
+        GROUP BY occurredAt, id
         ORDER BY occurredAt DESC, id DESC
         LIMIT 50
         OFFSET 0
         FORMAT JSON
 
--- builder:audit-log:auditLogEntriesQuery:filtered  [73672fd7]
+-- builder:audit-log:auditLogEntriesQuery:filtered  [65743831]
 SELECT
           audit_log.Id AS id,
           audit_log.OccurredAt AS occurredAt,
-          audit_log.RecordedAt AS recordedAt,
-          audit_log.ActorType AS actorType,
-          audit_log.UserId AS userId,
-          audit_log.ApiKeyId AS apiKeyId,
-          audit_log.ActorId AS actorId,
-          audit_log.ActorLabel AS actorLabel,
-          audit_log.AffectedUserId AS affectedUserId,
-          audit_log.Source AS source,
-          audit_log.Action AS action,
-          audit_log.Outcome AS outcome,
-          audit_log.DenialReason AS denialReason,
-          audit_log.ResourceType AS resourceType,
-          audit_log.ResourceId AS resourceId,
-          audit_log.ChangedFields AS changedFields,
-          audit_log.Changes AS changes,
-          audit_log.Metadata AS metadata,
-          audit_log.RequestId AS requestId,
-          audit_log.OriginIp AS originIp,
-          audit_log.OriginCountry AS originCountry
+          max(audit_log.RecordedAt) AS recordedAt,
+          argMax(audit_log.ActorType, audit_log.RecordedAt) AS actorType,
+          argMax(audit_log.UserId, audit_log.RecordedAt) AS userId,
+          argMax(audit_log.ApiKeyId, audit_log.RecordedAt) AS apiKeyId,
+          argMax(audit_log.ActorId, audit_log.RecordedAt) AS actorId,
+          argMax(audit_log.ActorLabel, audit_log.RecordedAt) AS actorLabel,
+          argMax(audit_log.AffectedUserId, audit_log.RecordedAt) AS affectedUserId,
+          argMax(audit_log.Source, audit_log.RecordedAt) AS source,
+          argMax(audit_log.Action, audit_log.RecordedAt) AS action,
+          argMax(audit_log.Outcome, audit_log.RecordedAt) AS outcome,
+          argMax(audit_log.DenialReason, audit_log.RecordedAt) AS denialReason,
+          argMax(audit_log.ResourceType, audit_log.RecordedAt) AS resourceType,
+          argMax(audit_log.ResourceId, audit_log.RecordedAt) AS resourceId,
+          argMax(audit_log.ChangedFields, audit_log.RecordedAt) AS changedFields,
+          argMax(audit_log.Changes, audit_log.RecordedAt) AS changes,
+          argMax(audit_log.Metadata, audit_log.RecordedAt) AS metadata,
+          argMax(audit_log.RequestId, audit_log.RecordedAt) AS requestId,
+          argMax(audit_log.OriginIp, audit_log.RecordedAt) AS originIp,
+          argMax(audit_log.OriginCountry, audit_log.RecordedAt) AS originCountry
         FROM audit_log
         WHERE audit_log.OrgId = 'org_sql_catalog'
           AND audit_log.ActorType = 'user'
@@ -398,6 +399,7 @@ SELECT
           AND audit_log.OccurredAt >= '2026-01-01 10:30:00'
           AND audit_log.OccurredAt <= '2026-01-03 14:15:00'
           AND NOT ((endsWith(audit_log.Action, '.read') OR endsWith(audit_log.Action, '.called')))
+        GROUP BY occurredAt, id
         ORDER BY occurredAt DESC, id DESC
         LIMIT 50
         OFFSET 50
