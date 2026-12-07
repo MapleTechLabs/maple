@@ -1,7 +1,7 @@
 import { severitySpellings } from "@maple/query-engine"
 import { LogsQuery } from "@maple/views/logs/explorer/query"
 import { Array as Arr, Option, Record as Rec, Schema } from "effect"
-import type { ParamUpdates } from "../../../page/contract"
+import type { ParamUpdates } from "../../../lib/page-contract"
 
 // The logs explorer's `LogsQuery` in the hash: list params repeat their key (`services=a&services=b`),
 // the advanced filter's predicates are JSON. Links from before the shared explorer used `service`,

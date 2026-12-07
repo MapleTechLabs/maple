@@ -2,8 +2,8 @@
  * ClickHouse HTTP client mirroring `execClickHouse` in
  * `apps/api/src/workflows/ClickHouseSchemaApplyWorkflow.run.ts`.
  */
-import { Effect, Predicate, Schema, String as Str } from "effect"
-import { HttpClient, HttpClientRequest } from "effect/http"
+import { Effect, Option, Predicate, Schema, String as Str } from "effect"
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 
 export interface ClickHouseConfig {
 	readonly url: string
@@ -56,7 +56,21 @@ export const exec = (
 			config.password.length > 0
 				? HttpClientRequest.setHeader(base, "X-ClickHouse-Key", config.password)
 				: base
-		const response = yield* client.execute(request)
+		// Never follow redirects with database credentials attached.
+		const fetchOptions = yield* Effect.serviceOption(FetchHttpClient.RequestInit)
+		const response = yield* client.execute(request).pipe(
+			Effect.provideService(FetchHttpClient.RequestInit, {
+				...Option.getOrElse(fetchOptions, () => ({})),
+				redirect: "manual",
+			}),
+		)
+		if ((response.status >= 300 && response.status < 400) || response.status === 0) {
+			return yield* new ClickHouseError({
+				status: response.status,
+				body: "",
+				message: `ClickHouse redirect responses are not allowed (${response.status})`,
+			})
+		}
 		const body = yield* response.text
 		if (response.status < 200 || response.status >= 300) {
 			return yield* clickHouseError(response.status, body)

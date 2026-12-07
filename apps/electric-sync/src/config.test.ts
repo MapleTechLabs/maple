@@ -42,7 +42,6 @@ describe("SyncConfig", () => {
 			const exit = yield* build({
 				...SELF_HOSTED,
 				ELECTRIC_URL: "http://electric:3000",
-				ELECTRIC_SOURCE_ID: "src_1",
 				ELECTRIC_SECRET: "sh_secret",
 			})
 			assert.isTrue(Exit.isSuccess(exit))

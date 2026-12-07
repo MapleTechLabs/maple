@@ -17,6 +17,7 @@ import * as ChatConnect from "../../../model/alerts/shared/chat-connect"
 import { testSendFailureMessage } from "../../../model/alerts/shared/delivery-failure"
 import { QueryChange } from "../../../model/kit/query-builder/change"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
+import { AlertRulesSnapshotTag } from "../../../queries/alerts-snapshot"
 import { EscalationChainsTag } from "../../../queries/escalation"
 
 const Failure = Schema.Struct({ title: Schema.String, message: Schema.String })
@@ -203,6 +204,7 @@ export class RunRuleTest extends Command.Service<RunRuleTest>()("ruleEditor/RunT
 export class SaveRule extends Command.Service<SaveRule>()("ruleEditor/Save", {
 	args: { ruleId: Schema.NullOr(AlertRuleId), payload: V2AlertRuleCreateParams },
 	success: RuleEditorMessage,
+	invalidates: () => [AlertRulesSnapshotTag],
 }) {
 	static readonly layer = this.toLayer(
 		Effect.map(

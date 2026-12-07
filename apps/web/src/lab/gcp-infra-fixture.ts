@@ -3,9 +3,9 @@
 
 import type { GcpInfraServiceId } from "@maple/domain/gcp-infra"
 
-import type { GcpCloudSqlInstance } from "../page/infra-integrations/gcp/inventory"
+import type { GcpCloudSqlInstance } from "../native/model/infra-integrations/gcp/inventory"
 import type { GcpFleetRead, GcpSparklinePoint } from "../native/model/infra-integrations/gcp/list-model"
-import type { GcpMetricPoint } from "../page/infra-integrations/gcp/tabs"
+import type { GcpMetricPoint } from "../native/model/infra-integrations/gcp/tabs"
 import { Array as Arr } from "effect"
 
 // Three projects over the last 12 hours, as the Paper artboards draw them: a Cloud Run service

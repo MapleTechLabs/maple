@@ -175,7 +175,6 @@ const makeHarness = (
 	incidentDirectory?: OrgMembersServiceApi,
 ) => {
 	const testDb = createTestDb(createdDbs)
-	const audit = makeMemoryAuditLog()
 	const configLive = testConfig()
 	const envLive = EnvTestLive.pipe(Layer.provide(configLive))
 	const orgProductLive = OrgProductService.layer.pipe(Layer.provide(envLive))
@@ -312,6 +311,7 @@ const makeHarness = (
 		alertsLive,
 	).pipe(Layer.provideMerge(Layer.mergeAll(envLive, testDb.layer)))
 
+	const auditLog = makeMemoryAuditLog()
 	const routes = HttpApiBuilder.layer(
 		HttpApi.make("MapleApiV2").add(
 			MapleApiV2.groups.alertDeliveries,
@@ -370,7 +370,7 @@ const makeHarness = (
 		),
 		Layer.provide(V2TransportErrorBoundaryLive),
 		Layer.provideMerge(ApiAuthorizationV2Live),
-		Layer.provideMerge(Layer.succeed(AuditLogService, audit)),
+		Layer.provideMerge(Layer.succeed(AuditLogService, auditLog)),
 		Layer.provideMerge(ApiV2RateLimiterAllowAllLayer),
 		Layer.provideMerge(servicesLive),
 	)
@@ -441,8 +441,10 @@ const makeHarness = (
 		bootstrapKey,
 		bootstrapSession,
 		request,
-		auditEntries: () => Effect.runPromise(audit.list(ORG, { limit: 100, offset: 0 })),
+		auditEntries: () => Effect.runPromise(auditLog.list(ORG, { limit: 100, offset: 0 })),
 		testDb,
+		listAuditEntries: (filters: Partial<Parameters<typeof auditLog.list>[1]> = {}) =>
+			runtime.runPromise(auditLog.list(ORG, { offset: 0, limit: 50, ...filters })),
 		dispose: async () => {
 			await disposeHandler()
 			await runtime.dispose()
@@ -1177,6 +1179,11 @@ describe("v2 alerts over HTTP", () => {
 		const response = await harness.request("POST", "/v2/alerts/rules/preview", key.secret, rawPreview)
 		expect(response.status).toBe(200)
 		expect(warehouseCalls).toBeGreaterThan(0)
+
+		const auditEntries = await harness.listAuditEntries({ action: "telemetry.read" })
+		expect(auditEntries.length).toBeGreaterThanOrEqual(1)
+		expect(auditEntries[0]?.action).toBe("telemetry.read")
+		expect(auditEntries[0]?.outcome).toBe("allowed")
 
 		const save = await harness.request("POST", "/v2/alerts/rules", key.secret, rawPreview.rule)
 		expect(save.status).toBe(403)

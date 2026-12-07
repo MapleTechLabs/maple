@@ -12,7 +12,7 @@ import { SidebarInset, SidebarTrigger, SidebarWrapper } from "@maple/views/kit/S
 import { HStack } from "@maple/views/kit/Stack"
 import { Option } from "effect"
 import { isRangeKey } from "../../lib/time"
-import type { TimeFormat } from "../../page/kit/local-time"
+import type { TimeFormat } from "../../lib/local-time"
 import { type Location, queryOf } from "../../route"
 import { connectionOf } from "../../server/derive"
 import { describeNotice, UNKNOWN_SHOWN } from "../status"

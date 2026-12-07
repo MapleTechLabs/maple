@@ -9,6 +9,7 @@ import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { Clock, Effect, Schema } from "effect"
 import { setRuleEnabled } from "../../../model/alerts/shared/commands"
+import { AlertRulesSnapshotTag } from "../../../queries/alerts-snapshot"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
 import { TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import { AlertRuleReadsTag, readChecksPage } from "../../../queries/alert-rule"
@@ -145,6 +146,7 @@ export class LoadMoreChecks extends Command.Service<LoadMoreChecks>()("alertRule
 export class ToggleRuleEnabled extends Command.Service<ToggleRuleEnabled>()("alertRule/ToggleEnabled", {
 	args: { ruleId: AlertRuleId, isEnabled: Schema.Boolean },
 	success: RuleMessage,
+	invalidates: () => [AlertRulesSnapshotTag],
 }) {
 	static readonly layer = this.toLayer(
 		Effect.map(

@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** Shared location-hash helpers for local-ui native pages. */
-import { withParams } from "../../page/contract"
+import { withParams } from "../../lib/page-contract"
 import { queryOf } from "../../route"
 import { Navigate } from "../requests"
 import type { NativePageProps } from "../context"

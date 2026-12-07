@@ -26,7 +26,9 @@ import { BorderedBox } from "@maple/views/kit/BorderedBox"
 import { Button } from "@maple/views/kit/Button"
 import { Separator } from "@maple/views/kit/Display"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@maple/views/kit/Empty"
+import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Icon } from "@maple/views/kit/Icon"
+import { makeClientErrorBody } from "@maple/web-data/lib/error-messages"
 import { DividedList } from "@maple/views/kit/Rule"
 import { EmptyActions } from "@maple/views/kit/SignalEmptyState"
 import { Skeleton } from "@maple/views/kit/Skeleton"
@@ -89,6 +91,15 @@ export const routingTab = (h: H, model: Model, inputs: RoutingInputs) => {
 		)
 }
 
+const DESTINATIONS_SYNC_UNAVAILABLE = makeClientErrorBody({
+	_tag: "@maple/web/errors/SyncUnavailable",
+	code: "sync_unavailable",
+	title: "Couldn't load destinations",
+	message: "Live sync is unavailable.",
+	retryable: false,
+	recovery: "retry",
+})
+
 const destinationsSection = (
 	h: H,
 	model: Model,
@@ -96,9 +107,19 @@ const destinationsSection = (
 	events: ReadonlyArray<AlertDeliveryEventDocument>,
 ) => {
 	if (!model.isDestinationsLoaded)
-		return h.div
-			.class("space-y-3")
-			.children(Skeleton(h, { className: "h-24 w-full" }), Skeleton(h, { className: "h-24 w-full" }))
+		return model.isDestinationsFailed
+			? ErrorState(h, {
+					failure: DESTINATIONS_SYNC_UNAVAILABLE,
+					title: "Couldn't load destinations",
+					onRetry: Message.ClickedRetryLoad(),
+					className: "py-12",
+				})
+			: h.div
+					.class("space-y-3")
+					.children(
+						Skeleton(h, { className: "h-24 w-full" }),
+						Skeleton(h, { className: "h-24 w-full" }),
+					)
 	if (inputs.destinations.length === 0)
 		return Empty(h, "py-12").children(
 			EmptyHeader(h).children(

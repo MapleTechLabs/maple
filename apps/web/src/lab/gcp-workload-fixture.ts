@@ -7,10 +7,10 @@ import type { GcpInfraServiceId } from "@maple/domain/gcp-infra"
 import { GcpProjectId } from "@maple/primitives"
 import type { GcpResource } from "@maple/domain/http"
 
-import type { GcpBucketPoint } from "../page/infra-integrations/gcp/charts"
-import type { GcpStatement, GcpTracedQuery } from "../page/infra-integrations/gcp/cloud-sql-signals"
+import type { GcpBucketPoint } from "../native/model/infra-integrations/gcp/charts"
+import type { GcpStatement, GcpTracedQuery } from "../native/model/infra-integrations/gcp/cloud-sql-signals"
 import type { StatementSpan } from "../native/model/infra-integrations/gcp/data"
-import type { GcpCloudSqlInstance } from "../page/infra-integrations/gcp/inventory"
+import type { GcpCloudSqlInstance } from "../native/model/infra-integrations/gcp/inventory"
 import { GCP_IDLE_IN_TRANSACTION, type GcpReplica } from "../native/model/infra-integrations/gcp/list-model"
 
 /** Six hours of five-minute buckets, as `chartBucketSeconds` picks them for that window. */
