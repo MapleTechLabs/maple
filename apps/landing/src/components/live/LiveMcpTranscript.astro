@@ -75,20 +75,27 @@ const { class: className = "", endpoint } = Astro.props;
 		<div class="mcp-line mt-1.5 text-fg-muted" data-segment="4">← root cause: idempotency key collision</div>
 		<div class="mcp-line mt-1 text-fg-muted" data-segment="4">sample trace: <span class="text-primary">trace_9f3c</span> · order 8421</div>
 
-		<!-- segment 5: propose_fix call -->
+		<!-- segment 5: read_source_file call -->
 		<div class="mcp-line mt-3" data-segment="5" data-type="call">
+			<span class="text-primary">→ read_source_file</span>
+			<span class="text-fg-muted">{`{ path: "src/payments/charge.ts", line: 48 }`}</span>
+		</div>
+		<div class="mcp-line mt-1.5 text-fg-muted" data-segment="5">← idempotencyKey: order.id <span class="text-fg">(shared across retries)</span></div>
+
+		<!-- segment 6: propose_fix call -->
+		<div class="mcp-line mt-3" data-segment="6" data-type="call">
 			<span class="text-primary">→ propose_fix</span>
 			<span class="text-fg-muted">{`{ issue: "iss_8a91", fix: "scope idempotency_key by user_id" }`}</span>
 		</div>
-		<div class="mcp-line mt-1.5 text-fg" data-segment="5">← fix attached. opened <span class="text-primary">pr#412</span>.</div>
+		<div class="mcp-line mt-1.5 text-fg" data-segment="6">← fix attached. opened <span class="text-primary">pr#412</span>.</div>
 
 		<!-- final caret -->
-		<div class="mcp-line mt-3" data-segment="6">
+		<div class="mcp-line mt-3" data-segment="7">
 			<span class="text-fg-muted">&gt;&nbsp;</span><span class="mcp-caret"></span>
 		</div>
 	</div>
 	<div class="px-3.5 py-2.5 border-t border-border bg-bg-elevated text-[10px] uppercase tracking-caption text-fg-muted flex justify-between">
-		<span>4 tool calls · 4.2s</span>
+		<span>5 tool calls · 4.8s</span>
 		<span class="truncate normal-case tracking-normal">{endpoint ?? "open mcp protocol"}</span>
 	</div>
 </div>

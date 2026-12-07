@@ -7,15 +7,22 @@
  * Marks come from `lib/brand-marks.ts` (simple-icons paths), drawn in one colour so the row
  * reads as one ruled object.
  */
+import { getRelativeLocaleUrl } from "astro:i18n";
 import * as m from "../../paraglide/messages.js";
 import { BRAND_MARKS } from "../../lib/brand-marks";
+
+const locale = Astro.currentLocale ?? "en";
+const integrationsHref = getRelativeLocaleUrl(locale, "/integrations");
 
 const MARKS = (["nodejs", "nextjs", "python", "go", "effect", "opentelemetry", "kubernetes", "cloudflare", "prometheus"] as const).map(
 	(id) => BRAND_MARKS[id],
 );
 ---
 
-<p class="ledger-runtimes__label">{m.trustbar_text()}</p>
+<div class="ledger-runtimes__head flex flex-wrap items-baseline justify-between gap-4">
+	<p class="ledger-runtimes__label">{m.trustbar_text()}</p>
+	<a href={integrationsHref} class="ledger-link">{m.nav_all_integrations()}<span aria-hidden="true"> →</span></a>
+</div>
 <ul class="ledger-runtimes">
 	{
 		MARKS.map((mark) => (

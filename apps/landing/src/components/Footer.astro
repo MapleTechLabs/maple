@@ -33,7 +33,8 @@ const stars = await getGitHubStars();
             src="/art/maple-footer-courtyard.webp"
             width="1536"
             height="1024"
-            alt="Engraving of a curved Roman colonnade around a courtyard"
+            alt=""
+            aria-hidden="true"
             loading="lazy"
             decoding="async"
         />
@@ -52,7 +53,7 @@ const stars = await getGitHubStars();
 
             <!-- Col 2: Product -->
             <div>
-                <h4 class="text-[10px] text-foreground font-medium uppercase tracking-caption mb-4">{m.footer_product()}</h4>
+                <h2 class="text-[10px] text-foreground font-medium uppercase tracking-caption mb-4">{m.footer_product()}</h2>
                 <ul class="space-y-2">
                     <!-- How it works points at the homepage's incident story. -->
                     <li><a href={l("/features")} class="text-fg-muted text-xs hover:text-foreground">{m.footer_features()}</a></li>
@@ -76,7 +77,7 @@ const stars = await getGitHubStars();
 
             <!-- Col 3: Features -->
             <div>
-                <h4 class="text-[10px] text-foreground font-medium uppercase tracking-caption mb-4">{m.footer_features()}</h4>
+                <h2 class="text-[10px] text-foreground font-medium uppercase tracking-caption mb-4">{m.footer_features()}</h2>
                 <ul class="space-y-2">
                     <!-- Derived from the registry. The hand-written list carried
                          seven of the eight features; browser-sessions had been
@@ -89,7 +90,7 @@ const stars = await getGitHubStars();
 
             <!-- Col 4: Compare -->
             <div>
-                <h4 class="text-[10px] text-foreground font-medium uppercase tracking-caption mb-4"><a href={l("/compare")} class="hover:text-primary">{m.footer_compare()}</a></h4>
+                <h2 class="text-[10px] text-foreground font-medium uppercase tracking-caption mb-4"><a href={l("/compare")} class="hover:text-primary">{m.footer_compare()}</a></h2>
                 <ul class="space-y-2">
                     <li><a href={l("/compare/datadog")} class="text-fg-muted text-xs hover:text-foreground">{m.footer_vs_datadog()}</a></li>
                     <li><a href={l("/compare/grafana")} class="text-fg-muted text-xs hover:text-foreground">{m.footer_vs_grafana()}</a></li>
@@ -101,7 +102,7 @@ const stars = await getGitHubStars();
                     <li><a href={l("/compare/honeycomb")} class="text-fg-muted text-xs hover:text-foreground">{m.footer_vs_honeycomb()}</a></li>
                 </ul>
 
-                <h4 class="text-[10px] text-foreground font-medium uppercase tracking-caption mb-4 mt-6"><a href={l("/integrations")} class="hover:text-primary">{m.footer_integrations()}</a></h4>
+                <h2 class="text-[10px] text-foreground font-medium uppercase tracking-caption mb-4 mt-6"><a href={l("/integrations")} class="hover:text-primary">{m.footer_integrations()}</a></h2>
                 <ul class="space-y-2">
                     <li><a href={l("/integrations/nextjs")} class="text-fg-muted text-xs hover:text-foreground">{m.nav_nextjs()}</a></li>
                     <li><a href={l("/integrations/python")} class="text-fg-muted text-xs hover:text-foreground">{m.nav_python()}</a></li>
@@ -111,7 +112,7 @@ const stars = await getGitHubStars();
 
             <!-- Col 5: Alternatives. English-only roundups, like /eu: bare hrefs, not l(). -->
             <div>
-                <h4 class="text-[10px] text-foreground font-medium uppercase tracking-caption mb-4">{m.footer_alternatives()}</h4>
+                <h2 class="text-[10px] text-foreground font-medium uppercase tracking-caption mb-4">{m.footer_alternatives()}</h2>
                 <ul class="space-y-2">
                     <li><a href="/alternatives/datadog" class="text-fg-muted text-xs hover:text-foreground">{m.footer_datadog_alternatives()}</a></li>
                     <li><a href="/alternatives/sentry" class="text-fg-muted text-xs hover:text-foreground">{m.footer_sentry_alternatives()}</a></li>
@@ -125,16 +126,16 @@ const stars = await getGitHubStars();
 
             <!-- Col 6: Community -->
             <div>
-                <h4 class="text-[10px] text-foreground font-medium uppercase tracking-caption mb-4">{m.footer_community()}</h4>
+                <h2 class="text-[10px] text-foreground font-medium uppercase tracking-caption mb-4">{m.footer_community()}</h2>
                 <ul class="space-y-2">
                     <!-- GitHub keeps its text row for the star count; X and
                          Discord move to icons in the bottom bar, so they aren't
                          listed twice. -->
                     <li><a href="https://github.com/MapleTechLabs/maple" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 text-fg-muted text-xs hover:text-foreground">{m.footer_github()}{stars != null && <span class="tabular-nums">{formatStars(stars)}</span>}</a></li>
-                    <li><a href="https://opentelemetry.io" target="_blank" rel="noopener noreferrer" class="text-fg-muted text-xs hover:text-foreground">{m.footer_opentelemetry()}</a></li>
+                    <li><a href="https://opentelemetry.io" target="_blank" rel="noopener noreferrer" class="text-fg-muted text-xs hover:text-foreground">OpenTelemetry.io</a></li>
                 </ul>
 
-                <h4 class="text-[10px] text-foreground font-medium uppercase tracking-caption mb-4 mt-6">{m.footer_learn()}</h4>
+                <h2 class="text-[10px] text-foreground font-medium uppercase tracking-caption mb-4 mt-6">{m.footer_learn()}</h2>
                 <ul class="space-y-2">
                     <li><a href="/guides/what-is-apm" class="text-fg-muted text-xs hover:text-foreground">{m.footer_what_is_apm()}</a></li>
                     <li><a href="/observability" class="text-fg-muted text-xs hover:text-foreground">{m.footer_what_is_observability()}</a></li>
@@ -143,7 +144,7 @@ const stars = await getGitHubStars();
                     <li><a href="/best-open-source-observability-tools" class="text-fg-muted text-xs hover:text-foreground">{m.footer_best_tools()}</a></li>
                 </ul>
 
-                <h4 class="text-[10px] text-foreground font-medium uppercase tracking-caption mb-4 mt-6">{m.nav_use_cases()}</h4>
+                <h2 class="text-[10px] text-foreground font-medium uppercase tracking-caption mb-4 mt-6">{m.nav_use_cases()}</h2>
                 <ul class="space-y-2">
                     {useCases.map((useCase) => (
                         <li><a href={useCasePath(locale, useCase.slug)} class="text-fg-muted text-xs hover:text-foreground">{useCase.navLabel()}</a></li>
