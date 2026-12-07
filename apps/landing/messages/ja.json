@@ -38,7 +38,7 @@
 	"pe_paths_lede": "\u4efb\u610f\u306e\u30a4\u30d9\u30f3\u30c8\u3092\u9078\u3076\u3068\u3001\u305d\u306e\u524d\u5f8c\u306b\u30e6\u30fc\u30b6\u30fc\u304c\u4f55\u3092\u3057\u305f\u304b\u304c\u308f\u304b\u308a\u307e\u3059\u3002\u30b9\u30c6\u30c3\u30d7\u306b\u30ab\u30fc\u30bd\u30eb\u3092\u5408\u308f\u305b\u308b\u3068\u3001\u305d\u3053\u3092\u901a\u3063\u305f\u4eba\u306e\u6d41\u308c\u3092\u8ffd\u3048\u307e\u3059\u3002",
 	"cta_get_started": "\u7121\u6599\u30c8\u30e9\u30a4\u30a2\u30eb\u3092\u958b\u59cb",
 	"cta_github": "GitHub\u3067\u898b\u308b",
-	"cta_agent": "エージェント導入プロンプトをコピー",
+	"cta_agent": "エージェントでセットアップ",
 	"cta_agent_copied": "コピーしました",
 	"cta_agent_hint": "Claude Code\u3001Codex\u3001Cursor \u7528\u306e\u30bb\u30c3\u30c8\u30a2\u30c3\u30d7\u30d7\u30ed\u30f3\u30d7\u30c8\u3092\u30b3\u30d4\u30fc",
 
@@ -105,10 +105,10 @@
 	"nav_switching_from": "\u4ed6\u30c4\u30fc\u30eb\u304b\u3089\u306e\u79fb\u884c",
 	"nav_also_in_maple": "Maple \u306e\u305d\u306e\u4ed6\u306e\u6a5f\u80fd",
 
-	"hero_title": "OpenTelemetryのオブザーバビリティ。",
-	"hero_title_sub": "トレース、ログ、エラー、リプレイ。",
-	"hero_title_accent": "AIエージェントもそのまま読める。",
-	"hero_subtitle": "エラー、ログ、稼働監視、セッションリプレイのすべてが元のトレースにつながります。1つのアプリ、チーム全員で月額$39。",
+	"hero_title": "スタック全体を、ひと目で。",
+	"hero_title_sub": "プロダクトから本番環境まで。",
+	"hero_title_accent": "あなたのエージェントも読める。",
+	"hero_subtitle": "OpenTelemetryのオブザーバビリティ、セッションリプレイ、プロダクト分析をすべてトレースに紐付け。チーム全員で月額$39。",
 	"hero_cta_note": "14\u65e5\u9593\u306e\u7121\u6599\u30c8\u30e9\u30a4\u30a2\u30eb \u00b7 \u30af\u30ec\u30b8\u30c3\u30c8\u30ab\u30fc\u30c9\u4e0d\u8981",
 
 	"customers_eyebrow": "\u6b21\u306e\u30c1\u30fc\u30e0\u306b\u4fe1\u983c\u3055\u308c\u3066\u3044\u307e\u3059",
@@ -300,7 +300,7 @@
 	"faq_trial_a": "Startupプランは14日間の無料トライアルから始まり、クレジットカードは不要です。トライアル中は各シグナルに100 GBが含まれます。カードはいつでも登録でき、課金はトライアル終了時から始まります。Enterpriseプランはまずご相談から。",
 
 	"page_home_title": "OpenTelemetryオブザーバビリティ基盤：トレース・ログ・メトリクス | Maple",
-	"page_home_desc": "トレース、ログ、メトリクス、エラー、リプレイ、稼働監視、オンコールを1つに。AIエージェント向けMCP対応のOpenTelemetryオブザーバビリティ。セルフホスト可・月額$39〜。",
+	"page_home_desc": "OpenTelemetryのオブザーバビリティ、セッションリプレイ、プロダクト分析、稼働監視、オンコールを1つに。AIエージェント向けMCP対応。セルフホスト可・月額$39〜。",
 
 	"page_pricing_title": "料金 | Maple",
 	"page_pricing_desc": "\u30ed\u30b0\u3001\u30c8\u30ec\u30fc\u30b9\u3001\u30e1\u30c8\u30ea\u30af\u30b9\u306e\u900f\u660e\u306a\u5f93\u91cf\u8ab2\u91d1\u3002\u30e6\u30fc\u30b6\u30fc\u5358\u4fa1\u8ab2\u91d1\u3084\u96a0\u308c\u305f\u30b3\u30b9\u30c8\u306a\u3057\u3002",

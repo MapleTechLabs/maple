@@ -1,7 +1,7 @@
 {
 	"cta_get_started": "Start free trial",
 	"cta_github": "View on GitHub",
-	"cta_agent": "Copy agent setup prompt",
+	"cta_agent": "Set up with your agent",
 	"cta_agent_copied": "Prompt copied",
 	"cta_agent_hint": "Copy a setup prompt for Claude Code, Codex or Cursor",
 
@@ -68,10 +68,10 @@
 	"nav_switching_from": "Switching from",
 	"nav_also_in_maple": "Also in Maple",
 
-	"hero_title": "OpenTelemetry observability.",
-	"hero_title_sub": "Traces, logs, errors, replays.",
-	"hero_title_accent": "Your AI agent reads it too.",
-	"hero_subtitle": "Every error, log line, uptime check and session replay links to the trace behind it. One app, $39/month for your whole team.",
+	"hero_title": "See your whole stack.",
+	"hero_title_sub": "Product to production.",
+	"hero_title_accent": "Your agent reads it too.",
+	"hero_subtitle": "OpenTelemetry observability, session replay and product analytics, all linked to the trace. $39/month for your whole team.",
 	"hero_cta_note": "14-day free trial · No credit card required",
 
 	"customers_eyebrow": "Trusted by teams at",
@@ -304,7 +304,7 @@
 	"faq_trial_a": "The Startup plan starts with a 14-day free trial, no credit card needed. Each signal includes 100 GB during the trial. Add a card whenever you like and billing starts when the trial ends. Enterprise plans start with a conversation.",
 
 	"page_home_title": "OpenTelemetry Observability Platform: Traces, Logs & More | Maple",
-	"page_home_desc": "OpenTelemetry observability for traces, logs, metrics, errors, replays, uptime & on-call—plus MCP for AI agents. Self-hostable or $39/mo flat.",
+	"page_home_desc": "OpenTelemetry observability, session replay, product analytics, uptime and on-call, plus MCP for AI agents. Self-hostable or $39/mo flat.",
 
 	"page_pricing_title": "Maple Pricing: $39/month, then $0.15 per GB",
 	"page_pricing_desc": "One plan: $39/month with 100 GB each of logs, traces and metrics included, ingested and kept for their default retention, then $0.15 per GB ingested and $0.15 per GB-month stored, with retention set per signal. No per-seat, per-host or per-query fees. Estimate your bill in seconds.",
@@ -481,7 +481,7 @@
 	"incident_step_2_title": "The trace opens on the failing span.",
 	"incident_step_2_body": "The failing request opens as a span tree. Three Stripe retries sit at the bottom, red, each timing out at exactly 1.75 seconds.",
 	"incident_step_3_title": "The logs are already correlated.",
-	"incident_step_3_body": "Jump from the failing span to its logs by trace ID. Retry exhaustion, connection pool at 20/20—no switching tools or lining up timestamps.",
+	"incident_step_3_body": "Jump from the failing span to its logs by trace ID. Retry exhaustion, connection pool at 20/20. No switching tools or lining up timestamps.",
 	"incident_step_4_title": "Or hand it to an AI agent.",
 	"incident_step_4_body": "Point Claude Code, Cursor or any MCP client at Maple. It lists services, searches traces, reads your source code and proposes the fix.",
 
@@ -493,8 +493,8 @@
 	"platform_map_desc": "Live request flow between your services. When one fails, you see what it takes down with it.",
 	"platform_errors_name": "Error tracking",
 	"platform_errors_desc": "Errors grouped by type across every service, with trends over time, affected services and sample traces attached.",
-	"platform_alerts_desc": "Alert on error rate, latency, Apdex, throughput or raw SQL—previewed against real history before saving. Escalation chains and on-call schedules route to Slack, Teams, PagerDuty, incident.io, email or webhooks.",
-	"home_analytics_desc": "Visitors, page views, referrers, countries and devices from the same browser SDK that records your replays—bots filtered out, every session linked to its trace. No second script or vendor.",
+	"platform_alerts_desc": "Alert on error rate, latency, Apdex, throughput or raw SQL, previewed against real history before saving. Escalation chains and on-call schedules route to Slack, Teams, PagerDuty, incident.io, email or webhooks.",
+	"home_analytics_desc": "Visitors, page views, referrers, countries and devices from the same browser SDK that records your replays. Bots filtered out, every session linked to its trace. No second script or vendor.",
 	"home_analytics_link": "Browser Sessions & Analytics",
 	"home_k8s_desc": "Install one Helm chart for cluster metrics, and jump straight from any slow span to the pod that ran it.",
 	"home_pe_desc": "Track signups, checkouts and upgrades from the browser, your backend or existing spans, and chart funnels next to your latency.",
@@ -1746,7 +1746,7 @@
 	"feat_cost_cta_lede": "Add an AWS connection or an AI API key. This month and last month show up within minutes.",
 	"ios_title": "Maple on your iPhone.",
 	"ios_eyebrow": "iPhone app",
-	"ios_lede": "Maple Companion, free on the App Store—triage alerts, inspect incidents and read traces without opening a laptop.",
+	"ios_lede": "Maple Companion, free on the App Store. Triage alerts, inspect incidents and read traces without opening a laptop.",
 	"ios_point_1_title": "Is anything wrong right now?",
 	"ios_point_1_body": "One screen for the state of production: open alerts with their last-hour trend, the services that need attention, and what is new in the last 24 hours.",
 	"ios_point_2_title": "Why is it going off?",

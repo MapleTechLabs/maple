@@ -38,7 +38,7 @@
 	"pe_paths_lede": "\uc774\ubca4\ud2b8\ub97c \ud558\ub098 \uace0\ub974\uba74 \uc0ac\ub78c\ub4e4\uc774 \uadf8 \uc804\ud6c4\uc5d0 \ubb34\uc5c7\uc744 \ud588\ub294\uc9c0 \ubcfc \uc218 \uc788\uc2b5\ub2c8\ub2e4. \ub2e8\uacc4\uc5d0 \ub9c8\uc6b0\uc2a4\ub97c \uc62c\ub9ac\uba74 \uadf8 \ub2e8\uacc4\ub97c \uac70\uce5c \uc0ac\ub78c\ub4e4\uc758 \ud750\ub984\uc744 \ub530\ub77c\uac08 \uc218 \uc788\uc2b5\ub2c8\ub2e4.",
 	"cta_get_started": "\ubb34\ub8cc \ud3c9\uac00\ud310 \uc2dc\uc791",
 	"cta_github": "GitHub\uc5d0\uc11c \ubcf4\uae30",
-	"cta_agent": "에이전트 설정 프롬프트 복사",
+	"cta_agent": "에이전트로 설정하기",
 	"cta_agent_copied": "\ud504\ub86c\ud504\ud2b8 \ubcf5\uc0ac\ub428",
 	"cta_agent_hint": "Claude Code, Codex, Cursor\uc6a9 \uc124\uc815 \ud504\ub86c\ud504\ud2b8 \ubcf5\uc0ac",
 
@@ -105,10 +105,10 @@
 	"nav_switching_from": "\ub2e4\ub978 \ub3c4\uad6c\uc5d0\uc11c \uc804\ud658",
 	"nav_also_in_maple": "Maple\uc758 \ub2e4\ub978 \uae30\ub2a5",
 
-	"hero_title": "OpenTelemetry 옵저버빌리티.",
-	"hero_title_sub": "트레이스, 로그, 오류, 리플레이.",
-	"hero_title_accent": "AI 에이전트도 그대로 읽습니다.",
-	"hero_subtitle": "오류, 로그, 업타임 체크, 세션 리플레이가 모두 해당 트레이스로 연결됩니다. 하나의 앱, 팀 전체 월 $39.",
+	"hero_title": "스택 전체를 한눈에.",
+	"hero_title_sub": "프로덕트부터 프로덕션까지.",
+	"hero_title_accent": "당신의 에이전트도 읽습니다.",
+	"hero_subtitle": "OpenTelemetry 옵저버빌리티, 세션 리플레이, 프로덕트 분석을 모두 트레이스로 연결합니다. 팀 전체 월 $39.",
 	"hero_cta_note": "14\uc77c \ubb34\ub8cc \uccb4\ud5d8 \u00b7 \uc2e0\uc6a9\uce74\ub4dc \ubd88\ud544\uc694",
 
 	"customers_eyebrow": "\ub2e4\uc74c \ud300\ub4e4\uc774 \uc2e0\ub8b0\ud569\ub2c8\ub2e4",
@@ -300,7 +300,7 @@
 	"faq_trial_a": "Startup 플랜은 14일 무료 체험으로 시작하며 신용카드는 필요 없습니다. 체험 기간에는 시그널마다 100 GB가 포함됩니다. 카드는 언제든 등록할 수 있고, 요금은 체험이 끝나는 시점부터 청구됩니다. Enterprise 플랜은 상담으로 시작합니다.",
 
 	"page_home_title": "OpenTelemetry 옵저버빌리티 플랫폼: 트레이스, 로그, 메트릭 | Maple",
-	"page_home_desc": "트레이스, 로그, 메트릭, 오류, 세션 리플레이, 업타임, 온콜을 하나의 앱에. AI 에이전트용 MCP 서버 포함. 셀프호스팅 가능 또는 월 $39 정액.",
+	"page_home_desc": "OpenTelemetry 옵저버빌리티, 세션 리플레이, 프로덕트 분석, 업타임, 온콜을 하나의 앱에. AI 에이전트용 MCP 서버 포함. 셀프호스팅 가능 또는 월 $39 정액.",
 
 	"page_pricing_title": "요금 | Maple",
 	"page_pricing_desc": "\ub85c\uadf8, \ud2b8\ub808\uc774\uc2a4, \uba54\ud2b8\ub9ad\uc758 \ud22c\uba85\ud55c \uc885\ub7c9 \uacfc\uae08. \uc0ac\uc6a9\uc790\ub2f9 \uc694\uae08\uc774\ub098 \uc228\uaca8\uc9c4 \ube44\uc6a9 \uc5c6\uc74c.",
@@ -477,7 +477,7 @@
 	"incident_step_2_title": "\ud2b8\ub808\uc774\uc2a4\ub294 \uc2e4\ud328\ud55c \uc2a4\ud32c\uc5d0\uc11c \uc5f4\ub9bd\ub2c8\ub2e4.",
 	"incident_step_2_body": "\uc2e4\ud328\ud55c \uc694\uccad\uc740 \uc2a4\ud32c \ud2b8\ub9ac\ub85c \uc5f4\ub9bd\ub2c8\ub2e4. \ud2b8\ub9ac \uc544\ub798\ucabd\uc5d0 Stripe \uc7ac\uc2dc\ub3c4 \uc138 \uac74\uc774 \uac01\uac01 \uc815\ud655\ud788 1.75\ucd08\uc5d0 \ud0c0\uc784\uc544\uc6c3\ub418\uc5b4 \ubd89\uac8c \ub193\uc5ec \uc788\uc2b5\ub2c8\ub2e4.",
 	"incident_step_3_title": "\ub85c\uadf8\ub294 \uc774\ubbf8 \uc5f0\uacb0\ub418\uc5b4 \uc788\uc2b5\ub2c8\ub2e4.",
-	"incident_step_3_body": "실패한 스팬에서 트레이스 ID로 로그로 바로 이동합니다. 재시도 소진, 커넥션 풀 20/20—도구를 바꾸거나 타임스탬프를 맞출 필요가 없습니다.",
+	"incident_step_3_body": "실패한 스팬에서 트레이스 ID로 로그로 바로 이동합니다. 재시도 소진, 커넥션 풀 20/20. 도구를 바꾸거나 타임스탬프를 맞출 필요가 없습니다.",
 	"incident_step_4_title": "또는 AI 에이전트에게 맡기세요.",
 	"incident_step_4_body": "Claude Code, Cursor 또는 모든 MCP 클라이언트를 Maple에 연결하세요. 서비스 목록 조회, 트레이스 검색, 소스 코드 확인, 수정안 제안까지 처리합니다.",
 
@@ -1647,7 +1647,7 @@
 	"feat_cost_cta_lede": "AWS 연결이나 AI API 키를 추가하세요. 몇 분 안에 이번 달과 지난달 비용이 나타납니다.",
 	"ios_title": "iPhone에서 만나는 Maple.",
 	"ios_eyebrow": "iPhone 앱",
-	"ios_lede": "App Store 무료 앱 Maple Companion—노트북을 열지 않고도 알림 분류, 인시던트 확인, 트레이스 조회를 처리하세요.",
+	"ios_lede": "App Store 무료 앱 Maple Companion. 노트북을 열지 않고도 알림 분류, 인시던트 확인, 트레이스 조회를 처리하세요.",
 	"ios_point_1_title": "지금 문제가 있나요?",
 	"ios_point_1_body": "프로덕션 상태를 한 화면에서 확인하세요. 최근 1시간 추세가 담긴 알림, 주의가 필요한 서비스, 지난 24시간의 새 이슈를 보여줍니다.",
 	"ios_point_2_title": "왜 알림이 울리나요?",
