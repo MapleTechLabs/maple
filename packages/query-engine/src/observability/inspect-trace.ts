@@ -232,14 +232,24 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 		return Option.none()
 	}
 
-	// Link children and collect roots
+	// Link children and collect roots, rejecting any edge that would close a cycle.
+	const parentOf = new Map<MutableSpanNode, MutableSpanNode>()
+	const createsCycle = (child: MutableSpanNode, candidateParent: MutableSpanNode): boolean => {
+		let cur: MutableSpanNode | undefined = candidateParent
+		while (cur !== undefined) {
+			if (cur === child) return true
+			cur = parentOf.get(cur)
+		}
+		return false
+	}
 	const roots = pipe(
 		nodes,
 		Arr.filter((node) => {
 			if (node.parentSpanId) {
 				const parent = findParent(node.parentSpanId)
-				if (Option.isSome(parent) && parent.value !== node) {
+				if (Option.isSome(parent) && !createsCycle(node, parent.value)) {
 					parent.value.children.push(node)
+					parentOf.set(node, parent.value)
 					return false
 				}
 				return true

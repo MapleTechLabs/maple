@@ -90,10 +90,31 @@ const maskStringsAndCommentsKeepIdentifiers = (sql: string): string => {
 			}
 			continue
 		}
-		// Identifier quotes: turn delimiters into word boundaries so `alert_checks` matches \balert_checks\b.
+		// Identifier quotes: consume as one unit so quotes/comment markers inside names
+		// do not mask subsequent SQL, while turning delimiters into word boundaries.
 		if (ch === "`" || ch === '"') {
 			out.push(" ")
 			i += 1
+			while (i < n) {
+				const c = sql[i] ?? ""
+				if (c === "\\" && i + 1 < n) {
+					out.push("  ")
+					i += 2
+					continue
+				}
+				if (c === ch) {
+					if (i + 1 < n && sql[i + 1] === ch) {
+						out.push("  ")
+						i += 2
+						continue
+					}
+					out.push(" ")
+					i += 1
+					break
+				}
+				out.push(c)
+				i += 1
+			}
 			continue
 		}
 		out.push(ch)

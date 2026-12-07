@@ -21,6 +21,12 @@ describe("findIngestPinnedTable", () => {
 		expect(findIngestPinnedTable('SELECT * FROM "default"."profiles" WHERE OrgId = \'org_1\'')).toBe(
 			"profiles",
 		)
+		expect(
+			findIngestPinnedTable("SELECT count() AS \"users's total\" FROM audit_log WHERE OrgId = 'org_1'"),
+		).toBe("audit_log")
+		expect(findIngestPinnedTable("SELECT count() AS `a -- b` FROM profiles WHERE OrgId = 'org_1'")).toBe(
+			"profiles",
+		)
 	})
 
 	it("ignores ingest-pinned table names inside string literals", () => {

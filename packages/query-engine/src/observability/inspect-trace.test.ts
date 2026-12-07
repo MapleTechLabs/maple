@@ -471,4 +471,45 @@ describe("inspectTrace", () => {
 			assert.strictEqual(result.rootDurationMs, 42)
 		}),
 	)
+
+	it.effect("breaks multi-node parent cycles instead of dropping cyclic spans from roots", () =>
+		Effect.gen(function* () {
+			const cyclicExecutor: WarehouseExecutorApi = {
+				orgId: OrgId.make("org_test"),
+				compiledQuery: (compiled) => compiledQueryOf(compiled).decodeRows([]).pipe(Effect.orDie),
+				compiledQueryFirst: (compiled) =>
+					compiledQueryOf(compiled).decodeFirstRow([]).pipe(Effect.orDie),
+				query: (pipe) => {
+					const data: ReadonlyArray<Record<string, unknown>> =
+						pipe === "span_hierarchy"
+							? [
+									{
+										...spanRow,
+										spanId: "spanA00000000001",
+										parentSpanId: "spanB00000000002",
+										durationMs: 25,
+									},
+									{
+										...spanRow,
+										spanId: "spanB00000000002",
+										parentSpanId: "  spanA00000000001  ",
+										durationMs: 30,
+									},
+								]
+							: []
+					return Effect.succeed({ data: data as ReadonlyArray<never> })
+				},
+			}
+			const result = yield* run(cyclicExecutor, {
+				timeRange: { startTime: "2026-04-09 11:00:00", endTime: "2026-04-09 13:00:00" },
+			})
+			assert.strictEqual(result.spanCount, 2)
+			assert.lengthOf(result.spans, 1)
+			assert.strictEqual(result.spans[0]?.spanId, "spanB00000000002")
+			assert.deepStrictEqual(
+				Arr.map(result.spans[0]?.children ?? [], (c) => c.spanId),
+				["spanA00000000001"],
+			)
+		}),
+	)
 })
