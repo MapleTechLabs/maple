@@ -1014,6 +1014,8 @@ const tokenIndexAtOrAfter = (tokens: ReadonlyArray<SqlToken>, pos: number): numb
  * upper bound of `BETWEEN`). Climbs through plain parenthesised groups and stops at
  * a clause keyword (a subquery's WHERE is its own scope).
  */
+type OrgFilterEscapeResult = "ok" | "escapes" | "budget_exceeded"
+
 const orgFilterEscapes = (
 	masked: string,
 	start: number,
@@ -1022,7 +1024,7 @@ const orgFilterEscapes = (
 	parenInfo: ParenInfo,
 	groupCache: Map<string, GroupAnalysis>,
 	workBudget: { remaining: number },
-): boolean => {
+): OrgFilterEscapeResult => {
 	let atomStart = start
 	let atomEnd = end
 	for (;;) {
@@ -1033,14 +1035,14 @@ const orgFilterEscapes = (
 		if (analysis === undefined) {
 			const spanLen = close - lo
 			workBudget.remaining -= spanLen
-			if (workBudget.remaining < 0) return true
+			if (workBudget.remaining < 0) return "budget_exceeded"
 			analysis = analyzeGroup(masked, open, close, tokens)
 			groupCache.set(key, analysis)
 		}
 		const relStart = atomStart - lo
 		const relEnd = atomEnd - lo
 		if (isInsideRange(analysis.closedCaseRanges, relStart, relEnd)) {
-			return true
+			return "escapes"
 		}
 		const lastStart = lastMarkerEndingAtOrBefore(analysis.clauseStarts, relStart)
 		const clauseOffset = lastStart === undefined ? 0 : lastStart.end
@@ -1050,18 +1052,18 @@ const orgFilterEscapes = (
 			hasOrInRange(analysis.orIndices, clauseOffset, relStart) ||
 			hasOrInRange(analysis.orIndices, relEnd, rightEnd)
 		) {
-			return true
+			return "escapes"
 		}
 
 		// Positive placement rule 1: immediately before the atom only WHERE, PREWHERE, ON, AND, or `(`.
 		const prevTok = tokenBefore(tokens, atomStart)
-		if (prevTok === undefined) return true
+		if (prevTok === undefined) return "escapes"
 		const prevIsOpenParen = !prevTok.ident && prevTok.v === "("
 		const prevIsAllowedKw =
 			prevTok.ident && prevTok.quoted !== true && ORG_FILTER_BEFORE_KEYWORDS.has(prevTok.v)
-		if (!prevIsOpenParen && !prevIsAllowedKw) return true
+		if (!prevIsOpenParen && !prevIsAllowedKw) return "escapes"
 		if (prevIsAllowedKw && prevTok.v === "and") {
-			if (analysis.betweenClosingAndPositions.has(prevTok.start - lo)) return true
+			if (analysis.betweenClosingAndPositions.has(prevTok.start - lo)) return "escapes"
 		}
 
 		// Positive placement rule 2: immediately after the atom only AND, `)`, `;`, EOF, or a clause boundary.
@@ -1078,7 +1080,7 @@ const orgFilterEscapes = (
 					(nextTok.v === "where" && (clauseKw === "PREWHERE" || clauseKw === "ON")) ||
 					(nextTok.v === "prewhere" && clauseKw === "ON") ||
 					(clauseKw === "ON" && isJoinClauseStart(tokens, nextIdx)))
-			if (!nextIsBoundaryPunct && !nextIsAllowedKw) return true
+			if (!nextIsBoundaryPunct && !nextIsAllowedKw) return "escapes"
 		}
 
 		// Any call form (`coalesce(...)`, `if(...)`, `not(...)`) can turn the predicate
@@ -1093,10 +1095,10 @@ const orgFilterEscapes = (
 			beforeOpen !== undefined &&
 			beforeOpen.ident &&
 			(beforeOpen.quoted === true || !BOOLEAN_KEYWORD_RE.test(`${beforeOpen.v} `))
-		if (!keywordBound && isCall) return true
+		if (!keywordBound && isCall) return "escapes"
 		if (lastStart !== undefined || endMatch !== undefined || open < 0) {
 			// Positive placement rule 3: nearest clause keyword at this depth must be WHERE, PREWHERE, or ON.
-			return clauseKw === undefined || !ORG_FILTER_CLAUSES.has(clauseKw)
+			return clauseKw === undefined || !ORG_FILTER_CLAUSES.has(clauseKw) ? "escapes" : "ok"
 		}
 		atomStart = open
 		atomEnd = close + 1
@@ -1353,17 +1355,19 @@ const orgFilterIssue = (sql: string, masked: string, tokens: ReadonlyArray<SqlTo
 				`$__orgFilter(${rawArg}) must name a table read in FROM or JOIN (e.g. \`FROM traces t ... $__orgFilter(t)\`), not a subquery, table function or CTE.`,
 			)
 		}
-		if (
-			orgFilterEscapes(
-				masked,
-				index,
-				index + match[0].length,
-				tokens,
-				parenInfo,
-				groupCache,
-				workBudget,
-			)
-		) {
+		const escapeResult = orgFilterEscapes(
+			masked,
+			index,
+			index + match[0].length,
+			tokens,
+			parenInfo,
+			groupCache,
+			workBudget,
+		)
+		if (escapeResult === "budget_exceeded") {
+			return branchBudgetIssue("work")
+		}
+		if (escapeResult === "escapes") {
 			return issue(
 				"InvalidMacro",
 				"$__orgFilter is combined with OR (or not a standalone top-level AND condition in WHERE, PREWHERE, or ON), so rows outside your org could match. " +
@@ -1907,6 +1911,32 @@ const branchBudgetIssue = (exceeded: Exclude<BranchBudgetExceeded, null>): RawSq
  * Replace every query-starting parenthesised group `(SELECT|WITH|FROM ...)` with spaces,
  * preserving length/offsets. Non-query parens such as `($__orgFilter)` stay intact.
  */
+const startsQueryContinuation = (masked: string, pos: number): boolean =>
+	pos < masked.length &&
+	(charAt(masked, pos) === ")" ||
+		matchWordAt(masked, pos, "UNION") ||
+		matchWordAt(masked, pos, "INTERSECT") ||
+		matchWordAt(masked, pos, "EXCEPT") ||
+		matchWordAt(masked, pos, "ORDER") ||
+		matchWordAt(masked, pos, "LIMIT") ||
+		matchWordAt(masked, pos, "OFFSET") ||
+		matchWordAt(masked, pos, "SETTINGS") ||
+		matchWordAt(masked, pos, "FORMAT"))
+
+/** Find the first unmatched `)` at or after `from`, or -1 if none. */
+const findNextUnmatchedClose = (text: string, from: number): number => {
+	let depth = 0
+	for (let i = from; i < text.length; i++) {
+		const c = charAt(text, i)
+		if (c === "(") depth++
+		else if (c === ")") {
+			if (depth === 0) return i
+			depth--
+		}
+	}
+	return -1
+}
+
 const blankQuerySubqueries = (masked: string): string => {
 	let out = ""
 	let i = 0
@@ -1914,21 +1944,36 @@ const blankQuerySubqueries = (masked: string): string => {
 		if (charAt(masked, i) === "(") {
 			// Classify each consecutive run of opening parens once so pathological
 			// scalar runs like `((((...(1)...))))` stay O(n) rather than O(n^2).
-			let runEnd = i
+			const openParens: Array<number> = [i]
 			let pos = skipWs(masked, i + 1)
 			while (pos < masked.length && charAt(masked, pos) === "(") {
-				runEnd = pos
+				openParens.push(pos)
 				pos = skipWs(masked, pos + 1)
 			}
+			const runEnd = openParens[openParens.length - 1] ?? i
 			const isQuery =
 				matchWordAt(masked, pos, "SELECT") ||
 				matchWordAt(masked, pos, "WITH") ||
 				matchWordAt(masked, pos, "FROM")
 			if (isQuery) {
-				const close = findClosingParen(masked, runEnd)
-				if (close !== -1) {
-					out += Str.slice(i, runEnd)(masked) + Str.repeat(close - runEnd + 1)(" ")
-					i = close + 1
+				let k = openParens.length - 1
+				let subOpen = openParens[k] ?? i
+				let subClose = findClosingParen(masked, subOpen)
+				if (subClose !== -1) {
+					// Climb enclosing `(` wrappers that belong to the same query/set-operation
+					// (e.g. `((SELECT ...) UNION ALL SELECT ...)` or `((SELECT ...))`), while
+					// stopping before scalar predicate wrappers like `((SELECT 1) = 1 AND $__orgFilter)`.
+					while (k > 0) {
+						const afterClose = skipWs(masked, subClose + 1)
+						if (!startsQueryContinuation(masked, afterClose)) break
+						const outerClose = findNextUnmatchedClose(masked, subClose + 1)
+						if (outerClose === -1) break
+						k--
+						subOpen = openParens[k] ?? subOpen
+						subClose = outerClose
+					}
+					out += Str.slice(i, subOpen)(masked) + Str.repeat(subClose - subOpen + 1)(" ")
+					i = subClose + 1
 					continue
 				}
 			}

@@ -931,4 +931,24 @@ describe("peelOuterParens nesting bound", () => {
 		).toBeNull()
 		expect(rawSqlIssue("SELECT Timestamp FROM traces WHERE ((SELECT 1) = 1 AND $__orgFilter)")).toBeNull()
 	})
+
+	it("rejects derived set queries whose parenthesized first operand omits $__orgFilter", () => {
+		expect(
+			rawSqlIssue(
+				"SELECT * FROM ((SELECT Timestamp FROM traces) UNION ALL SELECT Timestamp FROM traces WHERE $__orgFilter) AS t",
+			)?.code,
+		).toBe("MissingOrgFilter")
+		expect(
+			rawSqlIssue(
+				"SELECT * FROM (((SELECT Timestamp FROM traces) UNION ALL SELECT Timestamp FROM traces WHERE $__orgFilter)) AS t",
+			)?.code,
+		).toBe("MissingOrgFilter")
+	})
+
+	it("reports ResourceLimit when deeply nested grouped predicates exhaust org-filter work budget", () => {
+		const depth = 600
+		const inner = "$__orgFilter AND CASE WHEN 1 THEN 1 ELSE 0 END = 1"
+		const nested = `SELECT Timestamp FROM traces WHERE ${Str.repeat(depth)("(")}${inner}${Str.repeat(depth)(")")}`
+		expect(rawSqlIssue(nested)?.code).toBe("ResourceLimit")
+	})
 })
