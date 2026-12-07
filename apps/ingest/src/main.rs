@@ -849,8 +849,12 @@ impl AppConfig {
             std::env::var("INGEST_SHUTDOWN_DRAIN_SECS").ok(),
             90,
         )?;
-        let public_origin =
-            parse_public_origin(std::env::var("MAPLE_INGEST_PUBLIC_ORIGIN").ok())?;
+        let public_origin = parse_public_origin(
+            std::env::var("MAPLE_INGEST_PUBLIC_URL")
+                .ok()
+                .filter(|v| !v.trim().is_empty())
+                .or_else(|| std::env::var("MAPLE_INGEST_PUBLIC_ORIGIN").ok()),
+        )?;
 
         Ok(Self {
             port,
@@ -5775,8 +5779,7 @@ impl CookielessVisitors {
     }
 
     /// The visitor id for a request's cookieless rows. Needs the client IP from the trusted
-    /// proxy (the same trust `derive_country` needs), preferring Cloudflare's edge headers
-    /// over `x-forwarded-for` when `trust_proxy` is set; the IP is hashed, never kept.
+    /// proxy (the same trust `derive_country` needs); the IP is hashed, never kept.
     async fn visitor_id(
         &self,
         headers: &HeaderMap,
@@ -5786,7 +5789,7 @@ impl CookielessVisitors {
         if !trust_proxy {
             return None;
         }
-        let ip = cookieless::client_ip_for_proxy(|name| replay_header(headers, name), trust_proxy)?;
+        let ip = cookieless::client_ip(|name| replay_header(headers, name))?;
         let user_agent = headers
             .get("user-agent")
             .map(|value| String::from_utf8_lossy(value.as_bytes()).trim().to_owned())

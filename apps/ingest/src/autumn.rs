@@ -623,7 +623,7 @@ struct CachedDecision {
 }
 
 impl CachedDecision {
-    fn is_fresh(self) -> bool {
+    fn is_fresh(&self) -> bool {
         Instant::now() < self.expires_at
     }
 }
