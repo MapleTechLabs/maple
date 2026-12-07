@@ -18,6 +18,7 @@ use opentelemetry_proto::tonic::metrics::v1::{
 use opentelemetry_proto::tonic::resource::v1::Resource;
 use prost::Message;
 use serde::Deserialize;
+use sha2::{Digest as _, Sha256};
 
 pub const INGEST_SOURCE: &str = "aws-metric-stream";
 
@@ -464,9 +465,8 @@ pub fn build_metrics_request(
             let Some(metric::Data::Summary(summary)) = &metric.data else {
                 continue;
             };
-            let idx = *incoming_idx.get_or_insert_with(|| builder.register_incoming(incoming));
             for point in &summary.data_points {
-                builder.add_point(idx, metric, point, connection)?;
+                builder.add_point(incoming, &mut incoming_idx, metric, point, connection)?;
             }
         }
     }
@@ -488,8 +488,8 @@ struct ResourceGroupKey {
 #[derive(Default)]
 struct RequestBuilder {
     incoming_resources: Vec<IncomingResource>,
-    /// Canonical encoded filtered incoming attributes to `incoming_resources` index.
-    by_incoming: HashMap<Vec<u8>, usize>,
+    /// SHA-256 of canonical encoded filtered incoming attributes to `incoming_resources` index.
+    by_incoming: HashMap<[u8; 32], usize>,
     resources: Vec<ResourceGroup>,
     /// `(incoming_idx, cloud_platform, service_name)` to `resources` index.
     by_resource: HashMap<ResourceGroupKey, usize>,
@@ -528,7 +528,9 @@ impl RequestBuilder {
         };
         let encoded = resource.encode_to_vec();
         let encoded_bytes = encoded.len();
-        *self.by_incoming.entry(encoded).or_insert_with(|| {
+        let key: [u8; 32] = Sha256::digest(&encoded).into();
+        drop(encoded);
+        *self.by_incoming.entry(key).or_insert_with(|| {
             let idx = self.incoming_resources.len();
             self.incoming_resources.push(IncomingResource {
                 attributes: resource.attributes,
@@ -540,7 +542,8 @@ impl RequestBuilder {
 
     fn add_point(
         &mut self,
-        incoming_idx: usize,
+        incoming: &[KeyValue],
+        incoming_idx: &mut Option<usize>,
         metric: &Metric,
         point: &SummaryDataPoint,
         connection: &Connection<'_>,
@@ -548,6 +551,7 @@ impl RequestBuilder {
         let Some(cloudwatch) = CloudWatchMetric::of(metric, point) else {
             return Ok(());
         };
+        let incoming_idx = *incoming_idx.get_or_insert_with(|| self.register_incoming(incoming));
         let service_name = cloudwatch.service_name();
         let cloud_platform = cloudwatch.cloud_platform();
         let group = self

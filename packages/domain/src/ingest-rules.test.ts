@@ -326,6 +326,8 @@ describe("regex budget", () => {
 	it("rejects UTF-16 surrogate escapes so API validation matches the Rust regex engine", () => {
 		expect(regexProblem("secret-\\uD83D\\uDE00")).toContain("surrogate")
 		expect(regexProblem("secret-\\u{D800}")).toContain("surrogate")
+		expect(regexProblem("secret-\\\\\\uD800")).toContain("surrogate")
+		expect(regexProblem("secret-\\\\uD800")).toBeNull()
 		expect(regexProblem("secret-\\u{1F600}")).toBeNull()
 	})
 })

@@ -691,33 +691,6 @@ fn format_double(value: f64) -> String {
     format!("{value}")
 }
 
-/// Largest printable UTF-8 prefix of `bytes` up to `max_bytes`, clamped to a UTF-8 char boundary.
-/// Only inspects at most `max_bytes` bytes so redacting large `BytesValue`s stays bounded by `SCAN_BYTES`.
-fn printable_utf8_prefix(bytes: &[u8], max_bytes: usize) -> Option<&str> {
-    let limit = bytes.len().min(max_bytes);
-    let prefix = &bytes[..limit];
-    let valid_end = match std::str::from_utf8(prefix) {
-        Ok(text) => text.len(),
-        Err(error) => {
-            // If a multibyte char was cut right at `max_bytes`, walk back to `valid_up_to()`.
-            // Any earlier invalid sequence (or invalid bytes at the end of a short slice) is binary.
-            if error.error_len().is_none() && limit < bytes.len() {
-                error.valid_up_to()
-            } else {
-                return None;
-            }
-        }
-    };
-    let text = std::str::from_utf8(&bytes[..valid_end]).ok()?;
-    if text
-        .chars()
-        .any(|c| c.is_control() && !matches!(c, '\t' | '\n' | '\r'))
-    {
-        return None;
-    }
-    Some(text)
-}
-
 /// Printable UTF-8 text carried in a `BytesValue`, matching `telemetry::any_value_text`.
 /// Binary payloads — invalid UTF-8 or any control character other than `\t`, `\n`, `\r` —
 /// return `None`.
@@ -727,7 +700,17 @@ fn printable_utf8(bytes: &[u8]) -> Option<&str> {
         .filter(|text| !text.chars().any(|c| c.is_control() && !matches!(c, '\t' | '\n' | '\r')))
 }
 
-fn probe_value(value: Option<&AnyValue>) -> Probe<'_> {
+/// Classifies `bytes` as printable UTF-8 while charging the scan to `budget`.
+/// Returns `None` without scanning if `budget` is already spent.
+fn printable_utf8_budgeted<'a>(bytes: &'a [u8], budget: &mut ScanBudget) -> Option<&'a str> {
+    if budget.spent() {
+        return None;
+    }
+    budget.charge(bytes.len());
+    printable_utf8(bytes)
+}
+
+fn probe_value<'a>(value: Option<&'a AnyValue>, budget: &mut ScanBudget) -> Probe<'a> {
     match value.and_then(|v| v.value.as_ref()) {
         Some(any_value::Value::StringValue(text)) => Probe::Text(Cow::Borrowed(text.as_str())),
         Some(any_value::Value::IntValue(int)) => Probe::Text(Cow::Owned(int.to_string())),
@@ -735,7 +718,7 @@ fn probe_value(value: Option<&AnyValue>) -> Probe<'_> {
             Probe::Text(Cow::Borrowed(if *flag { "true" } else { "false" }))
         }
         Some(any_value::Value::DoubleValue(double)) => Probe::Text(Cow::Owned(format_double(*double))),
-        Some(any_value::Value::BytesValue(bytes)) => match printable_utf8(bytes) {
+        Some(any_value::Value::BytesValue(bytes)) => match printable_utf8_budgeted(bytes, budget) {
             Some(text) => Probe::Text(Cow::Borrowed(text)),
             None => Probe::Opaque,
         },
@@ -744,9 +727,13 @@ fn probe_value(value: Option<&AnyValue>) -> Probe<'_> {
 }
 
 /// Last-wins lookup, matching `telemetry::attr_map` when ClickHouse stores duplicate keys.
-fn find_attribute<'a>(attributes: &'a [KeyValue], key: &str) -> Probe<'a> {
+fn find_attribute<'a>(
+    attributes: &'a [KeyValue],
+    key: &str,
+    budget: &mut ScanBudget,
+) -> Probe<'a> {
     match attributes.iter().rev().find(|kv| kv.key == key) {
-        Some(kv) => probe_value(kv.value.as_ref()),
+        Some(kv) => probe_value(kv.value.as_ref(), budget),
         None => Probe::Missing,
     }
 }
@@ -803,16 +790,41 @@ fn borrowed(text: Option<&str>) -> Probe<'_> {
 
 impl CompiledCondition {
     fn matches(&self, record: &RecordView<'_>, budget: &mut ScanBudget) -> bool {
+        if matches!(self.op, ConditionOp::Exists | ConditionOp::NotExists) {
+            let present = match self.field {
+                ConditionField::ServiceName => true,
+                ConditionField::Name => record.name.is_some(),
+                ConditionField::Attribute => {
+                    record.attributes.iter().any(|kv| kv.key == self.key)
+                }
+                ConditionField::ResourceAttribute => {
+                    record.resource.iter().any(|kv| kv.key == self.key)
+                }
+                ConditionField::Body => {
+                    record.body.as_ref().is_some_and(|body| body.value.is_some())
+                }
+                ConditionField::Severity => record.severity.is_some(),
+                ConditionField::SpanKind => record.span_kind.is_some(),
+                ConditionField::SpanStatus => record.span_status.is_some(),
+            };
+            return if self.op == ConditionOp::Exists {
+                present
+            } else {
+                !present
+            };
+        }
         let probe = match self.field {
-            ConditionField::ServiceName => match find_attribute(record.resource, "service.name") {
-                Probe::Missing => Probe::Text(Cow::Borrowed("")),
-                found => found,
-            },
+            ConditionField::ServiceName => {
+                match find_attribute(record.resource, "service.name", budget) {
+                    Probe::Missing => Probe::Text(Cow::Borrowed("")),
+                    found => found,
+                }
+            }
             ConditionField::Name => borrowed(record.name),
-            ConditionField::Attribute => find_attribute(record.attributes, &self.key),
-            ConditionField::ResourceAttribute => find_attribute(record.resource, &self.key),
+            ConditionField::Attribute => find_attribute(record.attributes, &self.key, budget),
+            ConditionField::ResourceAttribute => find_attribute(record.resource, &self.key, budget),
             ConditionField::Body => match record.body {
-                Some(body) if body.value.is_some() => probe_value(Some(body)),
+                Some(body) if body.value.is_some() => probe_value(Some(body), budget),
                 _ => Probe::Missing,
             },
             ConditionField::Severity => return self.matches_severity(record.severity),
@@ -1224,11 +1236,11 @@ impl Redactor<'_> {
                 if !self.scans_text() || bytes.is_empty() {
                     return;
                 }
-                let Some(prefix) = printable_utf8_prefix(bytes, SCAN_BYTES) else {
+                let Some(full_text) = printable_utf8_budgeted(bytes, self.budget) else {
                     return;
                 };
-                let cut = prefix.len();
-                if let Some(rewritten) = self.scan_head(prefix) {
+                let cut = floor_char_boundary(full_text, SCAN_BYTES);
+                if let Some(rewritten) = self.scan_head(&full_text[..cut]) {
                     bytes.splice(..cut, rewritten.into_bytes());
                 }
             }
@@ -3369,12 +3381,16 @@ mod tests {
             attributes: vec![bytes_kv("payload", b"please\tdropme\nnow")],
             ..Default::default()
         };
+        let mut binary_with_printable_prefix = b"alice@example.org ".to_vec();
+        binary_with_printable_prefix.resize(SCAN_BYTES + 64, b'a');
+        binary_with_printable_prefix.push(0);
         let kept = LogRecord {
             body: bytes_val(b"contact jane@example.com today"),
             attributes: vec![
                 bytes_kv("prompt", b"email: alice@example.org"),
                 bytes_kv("binary_nul", b"alice@example.org\x00"),
                 bytes_kv("binary_bad_utf8", &[0xff, b'a', b'@', b'b', b'.', b'c', b'o']),
+                bytes_kv("binary_late_nul", &binary_with_printable_prefix),
             ],
             ..Default::default()
         };
@@ -3405,6 +3421,11 @@ mod tests {
         assert_eq!(
             records[0].attributes[2].value.as_ref().and_then(|v| v.value.as_ref()),
             Some(&any_value::Value::BytesValue(vec![0xff, b'a', b'@', b'b', b'.', b'c', b'o']))
+        );
+        // Binary bytes whose NUL sits past SCAN_BYTES are still binary and remain untouched.
+        assert_eq!(
+            records[0].attributes[3].value.as_ref().and_then(|v| v.value.as_ref()),
+            Some(&any_value::Value::BytesValue(binary_with_printable_prefix))
         );
         assert_eq!(stats.per_rule[0].dropped, 1);
         assert_eq!(stats.per_rule[1].redacted_values, 2);

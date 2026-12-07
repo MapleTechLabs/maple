@@ -996,13 +996,14 @@ mod tests {
             Err(OverBudget)
         );
 
-        // Excessively nested line 1 also cannot bypass costing of line 2.
-        let deep_line = "[".repeat(JSON_MAX_DEPTH + 4);
+        // Excessively nested object line 1 stays in NDJSON mode and still charges line 2.
+        let deep_line = format!(r#"{{"a":{}"#, "[".repeat(JSON_MAX_DEPTH + 4));
+        let prefix_cost = json_cost(deep_line.as_bytes(), u64::MAX).unwrap();
         let prefixed_deep = format!("{deep_line}\n{valid_line}");
         let deep_total = ndjson_cost(prefixed_deep.as_bytes(), u64::MAX).unwrap();
-        assert!(deep_total > single_cost);
+        assert_eq!(deep_total, prefix_cost + single_cost);
         assert_eq!(
-            ndjson_cost(prefixed_deep.as_bytes(), single_cost),
+            ndjson_cost(prefixed_deep.as_bytes(), prefix_cost + single_cost - 1),
             Err(OverBudget)
         );
 

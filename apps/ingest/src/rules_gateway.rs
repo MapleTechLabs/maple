@@ -195,9 +195,13 @@ struct RawActionTag {
 }
 
 #[derive(serde::Deserialize)]
-struct RawRuleEnvelope {
-    signals: Option<Vec<IngestSignal>>,
+struct RawActionEnvelope {
     action: Option<RawActionTag>,
+}
+
+#[derive(serde::Deserialize)]
+struct RawSignalsEnvelope {
+    signals: Option<Vec<IngestSignal>>,
 }
 
 /// Parses and compiles stored rules.
@@ -216,7 +220,7 @@ fn compile_rows(org_id: &str, rows: IngestRuleRows) -> Result<CompiledRules, Rul
             Ok(spec) => specs.push((id, spec)),
             Err(error) => {
                 unparsable += 1;
-                match serde_json::from_str::<RawRuleEnvelope>(&json) {
+                match serde_json::from_str::<RawActionEnvelope>(&json) {
                     Ok(envelope)
                         if envelope
                             .action
@@ -231,14 +235,18 @@ fn compile_rows(org_id: &str, rows: IngestRuleRows) -> Result<CompiledRules, Rul
                             "Non-redact ingest rule spec does not parse; skipped"
                         );
                     }
-                    Ok(envelope) => {
+                    Ok(_) => {
+                        let signals = serde_json::from_str::<RawSignalsEnvelope>(&json)
+                            .ok()
+                            .and_then(|envelope| envelope.signals)
+                            .unwrap_or_default();
                         warn!(
                             org_id,
                             rule_id = %id,
                             error = %error,
                             "Redact ingest rule spec does not parse; blocking its signals"
                         );
-                        blocked_signal_sets.push(envelope.signals.unwrap_or_default());
+                        blocked_signal_sets.push(signals);
                     }
                     Err(_) => {
                         warn!(
@@ -527,6 +535,31 @@ mod tests {
         assert!(compiled_bad_redact.is_signal_blocked(IngestSignal::Logs));
         assert!(!compiled_bad_redact.is_signal_blocked(IngestSignal::Traces));
         assert!(!compiled_bad_redact.is_signal_blocked(IngestSignal::Metrics));
+
+        // A non-redact drop rule with an invalid signal is still recognized as
+        // non-redact and skipped without blocking any signal.
+        let bad_drop_signal = serde_json::json!({
+            "signals": ["logs", "bogus"],
+            "conditions": [],
+            "action": {"_tag": "drop", "keepPercent": 0}
+        })
+        .to_string();
+        let compiled_bad_drop_signal = compile_rows(
+            "org_bad_drop_signal",
+            IngestRuleRows {
+                rules: vec![
+                    ("rule_ok".to_owned(), valid_redact.clone()),
+                    ("rule_bad_drop_signal".to_owned(), bad_drop_signal),
+                ],
+                hash_salt: "salt".to_owned(),
+            },
+        )
+        .expect("bad drop signal is skipped");
+        assert!(!compiled_bad_drop_signal.has_blocked_signals());
+        assert_eq!(
+            compiled_bad_drop_signal.rule_ids(),
+            ["rule_ok".to_owned()]
+        );
 
         // An uncompilable non-redact drop rule is skipped without blocking any signal.
         let bad_drop = serde_json::json!({

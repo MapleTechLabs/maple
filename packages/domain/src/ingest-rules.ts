@@ -246,11 +246,30 @@ const UNPORTABLE_REGEX: ReadonlyArray<readonly [RegExp, string]> = [
 	[/\(\?P/u, "use (?<name>...) for named groups"],
 	[/(?!^)\(\?[a-zA-Z-]+[):]/u, "inline flags are only supported as a leading (?i)"],
 	[/^\(\?(?!i\))[a-zA-Z-]+\)/u, "only the (?i) inline flag is supported"],
-	[
-		/(?<!\\)\\u(?:[dD][89a-fA-F][0-9a-fA-F]{2}|\{0*[dD][89a-fA-F][0-9a-fA-F]{2}\})/u,
-		"UTF-16 surrogate escapes are not supported; use \\u{...} for Unicode code points",
-	],
 ]
+
+const SURROGATE_ESCAPE_AT = /^u(?:[dD][89a-fA-F][0-9a-fA-F]{2}|\{0*[dD][89a-fA-F][0-9a-fA-F]{2}\})/u
+
+/**
+ * True when `pattern` contains a UTF-16 surrogate escape (`\uD800`..`\uDFFF` or `\u{D800}`..`\u{DFFF}`)
+ * preceded by an odd number of consecutive backslashes (an active escape rather than escaped literal text).
+ */
+const hasSurrogateEscape = (pattern: string): boolean => {
+	let at = 0
+	while (at < pattern.length) {
+		if (pattern[at] !== "\\") {
+			at += 1
+			continue
+		}
+		let slashes = 0
+		while (pattern[at + slashes] === "\\") slashes += 1
+		if (slashes % 2 === 1 && SURROGATE_ESCAPE_AT.test(Str.slice(at + slashes)(pattern))) {
+			return true
+		}
+		at += slashes
+	}
+	return false
+}
 
 interface Quantifier {
 	readonly min: number
@@ -682,6 +701,8 @@ export const regexProblem = (pattern: string): string | null => {
 	if (pattern.length > INGEST_RULE_LIMITS.patternLength)
 		return `pattern is longer than ${INGEST_RULE_LIMITS.patternLength} characters`
 	for (const [probe, message] of UNPORTABLE_REGEX) if (probe.test(pattern)) return message
+	if (hasSurrogateEscape(pattern))
+		return "UTF-16 surrogate escapes are not supported; use \\u{...} for Unicode code points"
 	if (hasRepeatedAssertion(pattern)) return "\\b, \\B, ^ and $ cannot be repeated"
 	if (portableRegexSource(splitRegexFlags(pattern).source) === null)
 		return "inside [...], use explicit characters instead of \\D, \\W, \\S, \\b, \\B or a nested ["
@@ -716,6 +737,8 @@ const GROUP_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u
  */
 const parseRegexProblem = (source: string): string | null => {
 	for (const [probe, message] of UNPORTABLE_REGEX) if (probe.test(source)) return message
+	if (hasSurrogateEscape(source))
+		return "UTF-16 surrogate escapes are not supported; use \\u{...} for Unicode code points"
 	if (/\\[QEC]/u.test(source)) return "\\Q, \\E and \\C are not supported"
 	if (opensClassWithBracket(source)) return "write a ] at the start of a class as \\]"
 	if (portableRegexSource(splitRegexFlags(source).source) === null)

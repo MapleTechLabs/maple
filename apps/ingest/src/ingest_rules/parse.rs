@@ -1143,8 +1143,10 @@ fn run_timestamp(value: &AnyValue, format: TimestampFormat) -> Outcome {
 }
 
 fn charge_text(value: &AnyValue, budget: &mut ScanBudget) {
-    if let Some(any_value::Value::StringValue(text)) = value.value.as_ref() {
-        budget.charge(text.len());
+    match value.value.as_ref() {
+        Some(any_value::Value::StringValue(text)) => budget.charge(text.len()),
+        Some(any_value::Value::BytesValue(bytes)) => budget.charge(bytes.len()),
+        _ => {}
     }
 }
 
@@ -1172,6 +1174,7 @@ fn source_value<'a>(record: &'a LogRecord, step: &CompiledStep) -> Option<&'a An
         ParseSource::Attribute => record
             .attributes
             .iter()
+            .rev()
             .find(|kv| kv.key == step.key)
             .and_then(|kv| kv.value.as_ref()),
     };
