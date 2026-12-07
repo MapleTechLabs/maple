@@ -1177,6 +1177,14 @@ struct EncodedFrame {
     payload: Bytes,
 }
 
+/// Grace period `run_segment_shipper` gives an in-flight S3 PUT on shutdown
+/// before returning so `retire()` does not race it.
+const SHIPPER_SHUTDOWN_SETTLE_TIMEOUT: Duration = Duration::from_secs(5);
+/// Timeout `stop_background_workers` gives export and shipper tasks to exit
+/// cleanly before aborting them; exceeds `SHIPPER_SHUTDOWN_SETTLE_TIMEOUT` so
+/// the shipper's PUT grace and delete drain can finish.
+const BACKGROUND_WORKER_JOIN_TIMEOUT: Duration = Duration::from_secs(8);
+
 impl TelemetryPipeline {
     // `HttpClient` is the raw `reqwest::Client` in normal builds and the
     // hotpath-instrumented wrapper under `--features hotpath`; `impl Into<_>`
@@ -1341,7 +1349,7 @@ impl TelemetryPipeline {
             .map(tokio::task::JoinHandle::abort_handle)
             .collect();
         if tokio::time::timeout(
-            Duration::from_secs(2),
+            BACKGROUND_WORKER_JOIN_TIMEOUT,
             futures_util::future::join_all(handles),
         )
         .await
@@ -4170,7 +4178,11 @@ fn run_segment_shipper(
                             // Give an already-started PUT a bounded chance to settle
                             // before returning so `retire()` cannot race an in-flight upload.
                             drop(
-                                tokio::time::timeout(Duration::from_secs(5), &mut ship_fut).await,
+                                tokio::time::timeout(
+                                    SHIPPER_SHUTDOWN_SETTLE_TIMEOUT,
+                                    &mut ship_fut,
+                                )
+                                .await,
                             );
                             drain_exported_deletes(
                                 &mut receiver,
