@@ -293,7 +293,7 @@ impl WalSegmentStore {
                 credentials,
                 cfg.timeout,
             ),
-            prefix: cfg.prefix.trim_matches('/').to_owned(),
+            prefix: cfg.prefix.trim_end_matches('/').to_owned(),
             owner: uuid::Uuid::new_v4().to_string(),
             orphan_after: cfg.orphan_after,
             ship_grace: cfg.ship_grace,
@@ -380,6 +380,17 @@ impl WalSegmentStore {
         seq: u64,
         bytes: Vec<u8>,
     ) -> Result<(), PutSegmentError> {
+        if self.is_retired() {
+            let tracked = self
+                .uploaded_segments()
+                .get(lane_key)
+                .is_some_and(|lane| lane.contains_key(&seq));
+            return Err(if tracked {
+                PutSegmentError::Claimed
+            } else {
+                PutSegmentError::Fenced
+            });
+        }
         match self.upload_fence() {
             SegmentFence::Live => {}
             SegmentFence::Hold => return Err(PutSegmentError::Fenced),
@@ -415,8 +426,12 @@ impl WalSegmentStore {
     }
 
     /// Whether `put_segment` would send a request right now. Held until a
-    /// heartbeat confirms, since only then is every later one `If-Match`.
+    /// heartbeat confirms, since only then is every later one `If-Match`, and
+    /// held once retired so an unuploaded segment is not reported as ceded.
     pub fn upload_fence(&self) -> SegmentFence {
+        if self.is_retired() {
+            return SegmentFence::Hold;
+        }
         match self.fence(Instant::now()) {
             SegmentFence::Live if !self.heartbeat_confirmed.load(Ordering::Acquire) => {
                 SegmentFence::Hold
@@ -465,7 +480,11 @@ impl WalSegmentStore {
 
     /// Whether the frames of `seq` on `lane_key` may be exported by this owner now.
     pub fn segment_fence(&self, lane_key: &str, seq: u64) -> SegmentFence {
-        let fence = self.fence(Instant::now());
+        let fence = if self.is_retired() {
+            SegmentFence::Claimed
+        } else {
+            self.fence(Instant::now())
+        };
         if fence == SegmentFence::Live {
             return fence;
         }
@@ -487,12 +506,7 @@ impl WalSegmentStore {
             .live_since
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        fence_state(
-            self.is_claimed() || self.is_retired(),
-            live_since,
-            now,
-            self.fence_after,
-        )
+        fence_state(self.is_claimed(), live_since, now, self.fence_after)
     }
 
     /// Resolves once this owner can no longer prove it is alive. An export of
@@ -1226,14 +1240,18 @@ mod tests {
     }
 
     #[test]
-    fn prefix_trims_leading_and_trailing_slashes() {
-        let store = test_store("http://127.0.0.1:1", "/wal/");
+    fn prefix_trims_trailing_slashes_without_changing_leading_slash_namespace() {
+        let store = test_store("http://127.0.0.1:1", "wal/");
         assert_eq!(store.owner_key("owner-1"), "wal/v1/owners/owner-1");
         assert_eq!(
             store.segment_key("owner-1", "shard-000-tinybird", 7),
             "wal/v1/segments/owner-1/shard-000-tinybird/000000000007.seg"
         );
         assert_eq!(store.listing("owners"), "wal/v1/owners/");
+
+        // Preserve any existing leading slash so upgrades still discover prior backups.
+        let leading = test_store("http://127.0.0.1:1", "/wal/");
+        assert_eq!(leading.owner_key("owner-1"), "/wal/v1/owners/owner-1");
 
         let root_store = test_store("http://127.0.0.1:1", "/");
         assert_eq!(root_store.owner_key("owner-1"), "v1/owners/owner-1");
@@ -1275,7 +1293,7 @@ mod tests {
 
         store.retire().await.unwrap();
         assert!(store.is_retired());
-        assert_eq!(store.upload_fence(), SegmentFence::Claimed);
+        assert_eq!(store.upload_fence(), SegmentFence::Hold);
         assert_eq!(store.segment_fence(lane, 1), SegmentFence::Claimed);
         assert_eq!(
             store.segment_fence(lane, 2),
@@ -1284,10 +1302,20 @@ mod tests {
         );
 
         let before = requests.lock().unwrap().len();
-        assert!(matches!(
-            store.put_segment(lane, 2, b"late".to_vec()).await,
-            Err(PutSegmentError::Claimed)
-        ));
+        assert!(
+            matches!(
+                store.put_segment(lane, 2, b"late".to_vec()).await,
+                Err(PutSegmentError::Fenced)
+            ),
+            "retired store must report Fenced (not Claimed) for an unuploaded segment"
+        );
+        assert!(
+            matches!(
+                store.put_segment(lane, 1, b"late".to_vec()).await,
+                Err(PutSegmentError::Claimed)
+            ),
+            "retired store reports Claimed for a segment already tracked in the bucket"
+        );
         store.delete_segment(lane, 1).await.unwrap();
         let after = requests.lock().unwrap().len();
         assert_eq!(

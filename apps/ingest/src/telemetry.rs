@@ -1336,13 +1336,21 @@ impl TelemetryPipeline {
         if handles.is_empty() {
             return;
         }
-        drop(
-            tokio::time::timeout(
-                Duration::from_secs(2),
-                futures_util::future::join_all(handles),
-            )
-            .await,
-        );
+        let abort_handles: Vec<_> = handles
+            .iter()
+            .map(tokio::task::JoinHandle::abort_handle)
+            .collect();
+        if tokio::time::timeout(
+            Duration::from_secs(2),
+            futures_util::future::join_all(handles),
+        )
+        .await
+        .is_err()
+        {
+            for handle in abort_handles {
+                handle.abort();
+            }
+        }
     }
 
     /// Bytes committed to the primary WAL lanes and not yet exported.
@@ -4074,7 +4082,18 @@ fn run_segment_shipper(
             };
             // Unbiased, so slow deletes cannot starve due uploads, nor uploads the events.
             tokio::select! {
-                () = wait_for_shutdown(&mut shutdown) => return,
+                () = wait_for_shutdown(&mut shutdown) => {
+                    drain_exported_deletes(
+                        &mut receiver,
+                        &lanes,
+                        &mut next_sealed,
+                        &mut pending,
+                        &store,
+                        grace,
+                    )
+                    .await;
+                    return;
+                }
                 event = receiver.recv() => {
                     let Some(event) = event else {
                         return;
@@ -4087,11 +4106,9 @@ fn run_segment_shipper(
                         &store,
                         grace,
                     ) {
-                        tokio::select! {
-                            biased;
-                            () = wait_for_shutdown(&mut shutdown) => return,
-                            () = delete_segment_with_retry(lane_ref, &store, seq) => {}
-                        }
+                        // Let an already-started delete of an exported segment finish
+                        // instead of abandoning it to be replayed by a successor.
+                        delete_segment_with_retry(lane_ref, &store, seq).await;
                     }
                 }
                 () = sleep_until_due(next_due) => {
@@ -4126,7 +4143,18 @@ fn run_segment_shipper(
                     };
                     let outcome = tokio::select! {
                         biased;
-                        () = wait_for_shutdown(&mut shutdown) => return,
+                        () = wait_for_shutdown(&mut shutdown) => {
+                            drain_exported_deletes(
+                                &mut receiver,
+                                &lanes,
+                                &mut next_sealed,
+                                &mut pending,
+                                &store,
+                                grace,
+                            )
+                            .await;
+                            return;
+                        }
                         outcome = ship_sealed_segment(lane_ref, &store, ship.seq) => outcome,
                     };
                     match outcome {
@@ -4158,6 +4186,25 @@ fn run_segment_shipper(
                     }
                 }
             }
+        }
+    }
+}
+
+/// Drain queued `Exported` events on clean shutdown so segments already exported
+/// to the warehouse are deleted from S3 before the owner retires.
+async fn drain_exported_deletes(
+    receiver: &mut tokio::sync::mpsc::Receiver<SegmentEvent>,
+    lanes: &[Arc<WalLane>],
+    next_sealed: &mut [u64],
+    pending: &mut Vec<PendingShip>,
+    store: &WalSegmentStore,
+    grace: Duration,
+) {
+    while let Ok(event) = receiver.try_recv() {
+        if let Some((lane_ref, seq)) =
+            apply_shipper_event(event, lanes, next_sealed, pending, store, grace)
+        {
+            delete_segment_with_retry(lane_ref, store, seq).await;
         }
     }
 }
@@ -4380,7 +4427,10 @@ fn replay_segment(
         let frame = match read_wal_frame(&mut file, start) {
             Ok(Some(frame)) => frame,
             Ok(None) => break,
-            Err(error) => {
+            Err(WalReadError::Io(error)) => {
+                return Err(format!("read WAL replay {}: {error}", path.display()));
+            }
+            Err(WalReadError::Corrupt(error)) => {
                 warn!(
                     shard,
                     destination = lane_ref.destination.as_str(),
@@ -4482,7 +4532,9 @@ fn read_legacy_frames(path: &Path, cursor_path: &Path) -> Result<Vec<DecodedWalF
     let mut frames = Vec::new();
     loop {
         let start = offset;
-        let Some(frame) = read_wal_frame(&mut file, start)? else {
+        let Some(frame) =
+            read_wal_frame(&mut file, start).map_err(|error| error.to_string())?
+        else {
             break;
         };
         offset = frame.end;
@@ -4544,11 +4596,38 @@ struct DecodedWalFrame {
     payload: Vec<u8>,
 }
 
+#[derive(Debug)]
+enum WalReadError {
+    /// On-disk frame was truncated, had invalid magic/tags, or failed checksum/UTF-8 validation.
+    Corrupt(String),
+    /// Transient or OS-level disk I/O error; unread bytes must not be discarded as corrupt.
+    Io(String),
+}
+
+impl std::fmt::Display for WalReadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Corrupt(message) | Self::Io(message) => f.write_str(message),
+        }
+    }
+}
+
+fn map_wal_read_error(context: &str, error: &std::io::Error) -> WalReadError {
+    if error.kind() == std::io::ErrorKind::UnexpectedEof {
+        WalReadError::Corrupt(format!("{context}: {error}"))
+    } else {
+        WalReadError::Io(format!("{context}: {error}"))
+    }
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "a binary header parsed field by field, each with its own bounds check"
 )]
-fn read_wal_frame(file: &mut impl Read, start: u64) -> Result<Option<DecodedWalFrame>, String> {
+fn read_wal_frame(
+    file: &mut impl Read,
+    start: u64,
+) -> Result<Option<DecodedWalFrame>, WalReadError> {
     let mut prefix = [0u8; 6];
     let mut read = 0usize;
     while read < prefix.len() {
@@ -4556,7 +4635,7 @@ fn read_wal_frame(file: &mut impl Read, start: u64) -> Result<Option<DecodedWalF
             Ok(0) => break,
             Ok(n) => read += n,
             Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
-            Err(error) => return Err(format!("read WAL header: {error}")),
+            Err(error) => return Err(map_wal_read_error("read WAL header", &error)),
         }
     }
     if read == 0 {
@@ -4567,18 +4646,21 @@ fn read_wal_frame(file: &mut impl Read, start: u64) -> Result<Option<DecodedWalF
         return Ok(None);
     }
     if &prefix[0..4] != WAL_MAGIC {
-        return Err(format!("invalid WAL magic at offset {start}"));
+        return Err(WalReadError::Corrupt(format!(
+            "invalid WAL magic at offset {start}"
+        )));
     }
     let version = prefix[4];
-    let signal = signal_from_tag(prefix[5])
-        .ok_or_else(|| format!("invalid WAL signal tag {} at offset {start}", prefix[5]))?;
+    let signal = signal_from_tag(prefix[5]).ok_or_else(|| {
+        WalReadError::Corrupt(format!("invalid WAL signal tag {} at offset {start}", prefix[5]))
+    })?;
 
     let (destination, org_id_len, datasource_len, payload_len, row_count, checksum, header_len) =
         match version {
             1 => {
                 let mut rest = [0u8; WAL_V1_HEADER_LEN - 6];
                 file.read_exact(&mut rest)
-                    .map_err(|error| format!("read WAL v1 header: {error}"))?;
+                    .map_err(|error| map_wal_read_error("read WAL v1 header", &error))?;
                 (
                     ExportDestination::Tinybird,
                     0usize,
@@ -4592,7 +4674,7 @@ fn read_wal_frame(file: &mut impl Read, start: u64) -> Result<Option<DecodedWalF
             2 => {
                 let mut rest = [0u8; WAL_V2_HEADER_LEN - 6];
                 file.read_exact(&mut rest)
-                    .map_err(|error| format!("read WAL v2 header: {error}"))?;
+                    .map_err(|error| map_wal_read_error("read WAL v2 header", &error))?;
                 (
                     ExportDestination::Tinybird,
                     u16::from_le_bytes([rest[2], rest[3]]) as usize,
@@ -4606,9 +4688,12 @@ fn read_wal_frame(file: &mut impl Read, start: u64) -> Result<Option<DecodedWalF
             3 => {
                 let mut rest = [0u8; WAL_V3_HEADER_LEN - 6];
                 file.read_exact(&mut rest)
-                    .map_err(|error| format!("read WAL v3 header: {error}"))?;
+                    .map_err(|error| map_wal_read_error("read WAL v3 header", &error))?;
                 let destination = destination_from_tag(rest[0]).ok_or_else(|| {
-                    format!("invalid WAL destination tag {} at offset {start}", rest[0])
+                    WalReadError::Corrupt(format!(
+                        "invalid WAL destination tag {} at offset {start}",
+                        rest[0]
+                    ))
                 })?;
                 (
                     destination,
@@ -4621,21 +4706,21 @@ fn read_wal_frame(file: &mut impl Read, start: u64) -> Result<Option<DecodedWalF
                 )
             }
             _ => {
-                return Err(format!(
+                return Err(WalReadError::Corrupt(format!(
                     "unsupported WAL version {version} at offset {start}"
-                ))
+                )))
             }
         };
 
     let mut org_id = vec![0u8; org_id_len];
     if org_id_len > 0 {
         file.read_exact(&mut org_id)
-            .map_err(|error| format!("read WAL org id: {error}"))?;
+            .map_err(|error| map_wal_read_error("read WAL org id", &error))?;
     }
 
     let mut datasource = vec![0u8; datasource_len];
     file.read_exact(&mut datasource)
-        .map_err(|error| format!("read WAL datasource: {error}"))?;
+        .map_err(|error| map_wal_read_error("read WAL datasource", &error))?;
     // The length is an unverified header field (up to 4 GiB), so the buffer
     // grows with the bytes actually read instead of being allocated up front.
     let mut payload = Vec::with_capacity(payload_len.min(WAL_PAYLOAD_PREALLOC_MAX));
@@ -4643,9 +4728,11 @@ fn read_wal_frame(file: &mut impl Read, start: u64) -> Result<Option<DecodedWalF
         .by_ref()
         .take(payload_len as u64)
         .read_to_end(&mut payload)
-        .map_err(|error| format!("read WAL payload: {error}"))?;
+        .map_err(|error| map_wal_read_error("read WAL payload", &error))?;
     if payload_read != payload_len {
-        return Err(format!("truncated WAL payload at offset {start}"));
+        return Err(WalReadError::Corrupt(format!(
+            "truncated WAL payload at offset {start}"
+        )));
     }
 
     let mut crc = Crc32::new();
@@ -4659,13 +4746,15 @@ fn read_wal_frame(file: &mut impl Read, start: u64) -> Result<Option<DecodedWalF
     crc.update(&datasource);
     crc.update(&payload);
     if crc.finalize() != checksum {
-        return Err(format!("WAL checksum mismatch at offset {start}"));
+        return Err(WalReadError::Corrupt(format!(
+            "WAL checksum mismatch at offset {start}"
+        )));
     }
 
-    let org_id =
-        String::from_utf8(org_id).map_err(|error| format!("WAL org id utf8 error: {error}"))?;
+    let org_id = String::from_utf8(org_id)
+        .map_err(|error| WalReadError::Corrupt(format!("WAL org id utf8 error: {error}")))?;
     let datasource = String::from_utf8(datasource)
-        .map_err(|error| format!("WAL datasource utf8 error: {error}"))?;
+        .map_err(|error| WalReadError::Corrupt(format!("WAL datasource utf8 error: {error}")))?;
     let end =
         start + header_len as u64 + org_id_len as u64 + datasource_len as u64 + payload_len as u64;
     Ok(Some(DecodedWalFrame {
@@ -11380,6 +11469,28 @@ mod tests {
         assert_eq!(decoded.end, encoded.len() as u64);
         assert_eq!(decoded.payload, frame.payload);
         assert!(read_wal_frame(&mut reader, decoded.end).expect("eof").is_none());
+    }
+
+    #[test]
+    fn read_wal_frame_distinguishes_io_errors_from_corruption() {
+        struct FailingReader;
+
+        impl Read for FailingReader {
+            fn read(&mut self, _buf: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::other("simulated disk EIO"))
+            }
+        }
+
+        assert!(matches!(
+            read_wal_frame(&mut FailingReader, 0),
+            Err(WalReadError::Io(_))
+        ));
+
+        let mut bad_magic = std::io::Cursor::new(b"NOPE\x03\x01".as_slice());
+        assert!(matches!(
+            read_wal_frame(&mut bad_magic, 0),
+            Err(WalReadError::Corrupt(_))
+        ));
     }
 
     #[test]
