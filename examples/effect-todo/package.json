@@ -12,7 +12,7 @@
 		"typecheck": "tsrs -p tsconfig.json && tsrs -p web/tsconfig.json"
 	},
 	"dependencies": {
-		"@effect/atom-react": "4.2.0",
+		"@effect/atom-react": "4.2.1",
 		"@effect/platform-bun": "catalog:effect",
 		"@maple-dev/effect-sdk": "workspace:*",
 		"effect": "catalog:effect",
@@ -25,7 +25,7 @@
 		"@types/node": "catalog:tooling",
 		"@types/react": "catalog:react",
 		"@types/react-dom": "catalog:react",
-		"@vitejs/plugin-react": "^6.3.0",
+		"@vitejs/plugin-react": "^6.3.1",
 		"tailwindcss": "catalog:tailwind",
 		"typescript": "catalog:tooling",
 		"vite": "catalog:"
