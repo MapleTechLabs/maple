@@ -116,7 +116,10 @@ const gatewayStatements = [
 	"UPDATE sources SET last_used_at = now() WHERE id = 'x'",
 	"UPDATE sources SET last_rejected_at = now(), last_rejection = 'x' WHERE id = 'x'",
 	"UPDATE cloudflare_logpush_connectors SET last_received_at = now(), last_error = NULL, updated_at = now() WHERE id = 'x'",
+	"UPDATE gcp_connectors SET last_received_at = now(), last_error = NULL, updated_at = now() WHERE id = 'x'",
 	"UPDATE gcp_connectors SET last_error = 'x', updated_at = now() WHERE id = 'x'",
+	"UPDATE gcp_connectors SET applied_logs_enabled = COALESCE(true, applied_logs_enabled), applied_metrics_enabled = COALESCE(false, applied_metrics_enabled), setup_reported_at = now(), last_error = CASE WHEN true THEN NULL ELSE last_error END, updated_at = now() WHERE id = 'x'",
+	"UPDATE aws_connections SET stream_last_received_at = now(), stream_last_error = NULL WHERE id = 'x'",
 	"UPDATE aws_connections SET stream_last_error = 'x' WHERE id = 'x'",
 	"INSERT INTO org_ingest_rule_stats (org_id, rule_id, bucket, signal, matched, dropped, dropped_bytes, redacted_values) VALUES ('o', 'r', now(), 'traces', 1, 0, 0, 0) ON CONFLICT (org_id, rule_id, bucket, signal) DO UPDATE SET matched = org_ingest_rule_stats.matched + EXCLUDED.matched",
 	"INSERT INTO ingest_storage_ledger (org_id, signal, day, retention_days, bytes) VALUES ('o', 'logs', now(), 30, 10) ON CONFLICT (org_id, signal, day, retention_days) DO UPDATE SET bytes = ingest_storage_ledger.bytes + EXCLUDED.bytes",
@@ -130,6 +133,12 @@ const gatewayStatements = [
 const outsideTheGateway = [
 	"SELECT count(*) FROM api_keys",
 	"UPDATE org_ingest_keys SET private_key_hash = 'x' WHERE org_id = 'x'",
+	"UPDATE sources SET key_hash = 'x' WHERE id = 'x'",
+	"UPDATE sources SET org_id = 'x' WHERE id = 'x'",
+	"UPDATE sources SET allowed_signals = NULL WHERE id = 'x'",
+	"UPDATE cloudflare_logpush_connectors SET secret_hash = 'x' WHERE id = 'x'",
+	"UPDATE gcp_connectors SET secret_hash = 'x' WHERE id = 'x'",
+	"UPDATE aws_connections SET stream_secret_hash = 'x' WHERE id = 'x'",
 	"DELETE FROM sources WHERE id = 'x'",
 	"UPDATE org_retention_policies SET retention_days = '{}' WHERE org_id = 'x'",
 	"INSERT INTO sources SELECT * FROM sources WHERE false",
@@ -153,6 +162,30 @@ describe("ingest gateway role", () => {
 		const expected = Arr.sort(
 			Arr.flatMap(INGEST_GATEWAY_GRANTS, ({ table, privileges }) =>
 				Arr.map(privileges, (privilege) => `${table.name} ${privilege}`),
+			),
+			Order.String,
+		)
+		expect(Arr.map(result.rows, (row) => row.grant)).toEqual(expected)
+	})
+
+	it("holds column-scoped UPDATE grants on exactly the listed health columns", async () => {
+		const result = await pg.query<{ grant: string }>(
+			`SELECT c.relname || '.' || a.attname AS grant
+			 FROM pg_class c
+			 JOIN pg_namespace n ON n.oid = c.relnamespace
+			 JOIN pg_attribute a ON a.attrelid = c.oid
+			 WHERE n.nspname = 'public'
+			   AND c.relkind = 'r'
+			   AND a.attnum > 0
+			   AND NOT a.attisdropped
+			   AND NOT has_table_privilege($1, format('public.%I', c.relname), 'UPDATE')
+			   AND has_column_privilege($1, format('public.%I', c.relname), a.attname, 'UPDATE')
+			 ORDER BY 1`,
+			[INGEST_GATEWAY_ROLE],
+		)
+		const expected = Arr.sort(
+			Arr.flatMap(INGEST_GATEWAY_GRANTS, ({ table, updateColumns }) =>
+				Arr.map(updateColumns ?? [], (column) => `${table.name}.${column}`),
 			),
 			Order.String,
 		)

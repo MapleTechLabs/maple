@@ -158,9 +158,10 @@ const declarePreviewDb = ({ stage, region }: MapleDeployment, profile: MapleProf
 	})
 
 /**
- * The gateway's login with no built-in role, granted `maple_ingest` (its tables only) before the
- * fleet uses it: the task env carries the id the grant echoes. `MAPLE_INGEST_DB_SCOPED_ROLE=1`
- * switches to it; turning the switch off brings back the all-tables login (docs/infra.md).
+ * The gateway's login with no built-in role, granted `maple_ingest` (its tables and health columns
+ * only) before the fleet uses it: the task env carries the id the grant echoes. Default on prd;
+ * set `MAPLE_INGEST_DB_SCOPED_ROLE=0` (or `false`) only as an emergency rollback to the all-tables
+ * login (docs/infra.md).
  */
 const scopedIngestLogin = (database: string, schema: Planetscale.PostgresBranch) =>
 	Effect.gen(function* () {
@@ -195,14 +196,17 @@ const declarePrdDb = ({ stage, region }: MapleDeployment, profile: MapleProfile)
 		}).pipe(RemovalPolicy.retain())
 		// Runtime logins read and write rows but own nothing; migrations run as the branch owner.
 		// Changing roles is a create-first replace (the ingest role's id is in the task env).
-		const ingest =
-			(yield* optionalPlain("MAPLE_INGEST_DB_SCOPED_ROLE")).MAPLE_INGEST_DB_SCOPED_ROLE === "1"
-				? yield* scopedIngestLogin(database, schema)
-				: yield* Planetscale.PostgresRole("ingest-gateway", {
-						database,
-						branch: schema,
-						inheritedRoles: [...DB_ACCESS_ROLES.readWrite],
-					}).pipe(Effect.map((role) => ({ id: role.id, url: role.connectionUrlPooled })))
+		// Defaults to the scoped `maple_ingest` role on prd unless explicitly opted out.
+		const scopedRoleOpt = (yield* optionalPlain("MAPLE_INGEST_DB_SCOPED_ROLE"))
+			.MAPLE_INGEST_DB_SCOPED_ROLE
+		const useScopedIngestRole = scopedRoleOpt !== "0" && scopedRoleOpt !== "false"
+		const ingest = useScopedIngestRole
+			? yield* scopedIngestLogin(database, schema)
+			: yield* Planetscale.PostgresRole("ingest-gateway", {
+					database,
+					branch: schema,
+					inheritedRoles: [...DB_ACCESS_ROLES.readWrite],
+				}).pipe(Effect.map((role) => ({ id: role.id, url: role.connectionUrlPooled })))
 		// Id must not be `"electric"` (the ECS service's id): alchemy keys state by id alone.
 		// Stays on `postgres`: PlanetScale grants REPLICATION only alongside it.
 		const electricRole = profile.deploys.electric
