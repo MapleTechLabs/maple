@@ -9,7 +9,7 @@ import { SandboxExecRequest, SandboxExecResponse, SandboxRunUnavailable } from "
 import { DurableObject } from "cloudflare:workers"
 import { Duration, Effect, Option, Schema } from "effect"
 import { SandboxCallError, type SandboxContainer, commandArgv, execute, isTimedOut } from "./checkout"
-import { type ExecutorEnv, runExecutorProbe } from "./executor"
+import type { ExecutorEnv } from "./executor"
 import { handle } from "./handle"
 import {
 	MIRROR_BACKUP_KEY,
@@ -270,7 +270,4 @@ export default {
 				),
 			),
 		),
-	// The execution sandbox's platform probe; a no-op once this probe version has a report.
-	scheduled: (_controller: ScheduledController, env: SandboxWorkerEnv, ctx: ExecutionContext): void =>
-		ctx.waitUntil(Effect.runPromise(runExecutorProbe(env))),
 }

@@ -179,3 +179,14 @@ export const securityAuditIntelligenceLevel = (model: Readonly<{ intelligenceInd
 /** The catalogue entry for an id, or undefined for one the catalogue no longer lists. */
 export const securityAuditModelOption = (id: string): SecurityAuditModelOption | undefined =>
 	Option.getOrUndefined(Arr.findFirst(SECURITY_AUDIT_MODELS, (model) => model.id === id))
+
+/**
+ * Security-audit default models per deployment region. Discovery hunts on a cheap model so
+ * whole-repository audits stay affordable; validation runs on a different model, so a verifier
+ * does not share the hunter's blind spots. The EU instance has no DeepSeek provider, so it hunts
+ * on Claude Haiku there.
+ */
+export const DEFAULT_AUDIT_MODELS = {
+	us: { discovery: "deepseek/deepseek-v4.1-flash-1017:nitro", validation: "anthropic/claude-sonnet-5.5" },
+	eu: { discovery: "anthropic/claude-haiku-5.5", validation: "anthropic/claude-sonnet-5.5" },
+} as const satisfies Record<"us" | "eu", Record<"discovery" | "validation", string>>

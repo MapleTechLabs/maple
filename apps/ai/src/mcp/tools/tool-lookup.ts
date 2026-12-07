@@ -18,6 +18,16 @@ export const mcpToolTitle = (name: string): string | undefined => {
 	return entry !== undefined && entry.tool === name ? entry.title : undefined
 }
 
+/**
+ * One of a tool's status phrases, at random, or undefined for a name outside the registry.
+ * Read off the generated module map so chat turns never load the full tool registry.
+ */
+export const mcpToolPhrase = (name: string): string | undefined => {
+	const entry = modulesByName.get(name)
+	if (entry === undefined || entry.tool !== name) return undefined
+	return entry.phrases[Math.floor(Math.random() * entry.phrases.length)]
+}
+
 /** Imports one tool's module and defines that tool alone, through the registry's `define`. */
 const loadDefinition = (entry: McpToolModule) =>
 	Effect.promise(entry.load).pipe(

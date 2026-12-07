@@ -12,7 +12,7 @@ import { Duration, Effect, Schema } from "effect"
 import { HttpClient } from "effect/http"
 import { localFailure } from "../../../data/local-query"
 import { describeQueryError, parseTables, TABLES_SQL, toCsv, toJson } from "../../../lib/query-console"
-import { withParams } from "../../../page/contract"
+import { withParams } from "../../../lib/page-contract"
 import { queryOf } from "../../../route"
 import { NativePageProps } from "../../context"
 
