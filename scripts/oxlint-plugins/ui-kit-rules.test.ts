@@ -93,7 +93,7 @@ describe("no-raw-heading", () => {
 	test("a heading names the kit headings", () => {
 		const reports = effect(`h.h2("Title")`)
 		expect(rules(reports)).toEqual(["no-raw-heading"])
-		expect(reports[0]?.message).toContain("`SectionHeading` (native/kit/SectionHeading)")
+		expect(reports[0]?.message).toContain("`SectionHeading` (src/kit/SectionHeading)")
 	})
 })
 
