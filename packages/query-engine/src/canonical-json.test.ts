@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { canonicalJSON } from "./canonical-json"
+import { canonicalJSON, normalizeCacheSetArrays } from "./canonical-json"
 
 describe("canonicalJSON", () => {
 	it("sorts object keys deterministically in UTF-16 code-unit order", () => {
@@ -34,5 +34,15 @@ describe("canonicalJSON", () => {
 		const cyclicArr: unknown[] = [1]
 		cyclicArr.push(cyclicArr)
 		expect(canonicalJSON(cyclicArr)).toBe("[1,null]")
+	})
+
+	it("preserves metricNames order so sparkline responses keep requested ordering", () => {
+		const a = canonicalJSON(
+			normalizeCacheSetArrays({ kind: "sparklines", metricNames: ["cpu", "memory"] }),
+		)
+		const b = canonicalJSON(
+			normalizeCacheSetArrays({ kind: "sparklines", metricNames: ["memory", "cpu"] }),
+		)
+		expect(a).not.toBe(b)
 	})
 })

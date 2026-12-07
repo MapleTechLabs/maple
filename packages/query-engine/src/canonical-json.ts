@@ -53,7 +53,6 @@ export const CACHE_SET_KEYS: ReadonlySet<string> = new Set([
 	"groupIds",
 	"hosts",
 	"kinds",
-	"metricNames",
 	"namespaces",
 	"pagePaths",
 	"serviceNames",

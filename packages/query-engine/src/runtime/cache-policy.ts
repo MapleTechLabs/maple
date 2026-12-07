@@ -27,7 +27,7 @@ export function makeDirectRouteCachePolicy(
 			: DEFAULT_CACHE_SECONDS
 	const requestedSnap = options.snapWindowSeconds ?? ttlSeconds
 	const snapWindowSeconds = Number.isFinite(requestedSnap)
-		? Math.min(3600, Math.max(1, Math.floor(requestedSnap)))
+		? Math.min(3600, Math.max(0, Math.floor(requestedSnap)))
 		: DEFAULT_CACHE_SECONDS
 	const requestedVersion = options.version
 	const version =

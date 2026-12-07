@@ -496,9 +496,10 @@ export const makeEdgeCacheService = (
 			}
 
 			const value = yield* compute
-			const deferWrite = yield* EdgeCacheWriteDeferral
-			const context = yield* Effect.context()
-			yield* deferWrite(Effect.provideContext(writeValue(value), context))
+			// Keep `getOrCompute` writes synchronous: security-sensitive caches (such as org
+			// membership lookups) rely on the write completing before the response returns so
+			// a deferred write can never race ahead of and undo a subsequent invalidation.
+			yield* writeValue(value)
 			yield* Effect.annotateCurrentSpan("cache.outcome", "miss")
 			return { value, hit: false }
 		})

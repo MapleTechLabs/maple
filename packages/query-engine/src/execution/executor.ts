@@ -186,7 +186,11 @@ const putBoundedCache = <V extends { readonly expiresAt: number }>(
 // tail latency: at concurrency=4 in the alerting tick, a fully-degraded warehouse can
 // still let the tick finish within its 60s window.
 // `Schedule.max` recurs only while every schedule does, so `recurs(2)` is the cap.
-const TRANSIENT_RETRY_SCHEDULE = Schedule.max([Schedule.exponential("100 millis", 2.0), Schedule.recurs(2)])
+const MAX_TRANSIENT_RETRIES = 2
+const TRANSIENT_RETRY_SCHEDULE = Schedule.max([
+	Schedule.exponential("100 millis", 2.0),
+	Schedule.recurs(MAX_TRANSIENT_RETRIES),
+])
 
 // A 429 naming a daily or quota limit ("daily request limit exceeded (1000/day)") cannot
 // clear within the backoff, so retrying only adds latency. vCPU limits can clear and still retry.
@@ -212,7 +216,7 @@ const isTransientUpstreamError = (error: unknown): error is WarehouseUpstreamErr
 // WarehouseQueryError, so it fails fast instead of feeding the retry loop.
 const CLIENT_TIMEOUT_BUFFER_MS = 5_000
 const MANAGED_QUERY_HARD_TIMEOUT_MS = 30_000
-/** Headroom above one attempt's timeout for the overall retry deadline. */
+/** Backoff headroom above `(1 + MAX_TRANSIENT_RETRIES)` full attempt budgets. */
 const RETRY_TOTAL_DEADLINE_SLACK_MS = 1_000
 /** Staged telemetry threshold before enforcing a hard default response byte cap. */
 const LARGE_RESPONSE_BYTES_WARNING = 16 * 1024 * 1024
@@ -760,7 +764,9 @@ WHERE name = 'enable_full_text_index'`,
 			}),
 		)
 		const totalDeadlineMs =
-			attemptTimeoutMs === undefined ? undefined : attemptTimeoutMs + RETRY_TOTAL_DEADLINE_SLACK_MS
+			attemptTimeoutMs === undefined
+				? undefined
+				: attemptTimeoutMs * (1 + MAX_TRANSIENT_RETRIES) + RETRY_TOTAL_DEADLINE_SLACK_MS
 		const boundedWithRetries =
 			totalDeadlineMs === undefined
 				? retriedAttempt

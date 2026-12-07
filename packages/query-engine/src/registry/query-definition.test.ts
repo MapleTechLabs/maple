@@ -6,6 +6,10 @@ import {
 	resolveQueryDefinitionCache,
 } from "./query-definition"
 import { logsTimeseries, type LogsTimeseriesInput } from "./logs"
+import { listLogs } from "./queries"
+import { buildDirectRouteCacheKey } from "../runtime/query-engine"
+import { Schema } from "effect"
+import { ListLogsRequest } from "@maple/domain/http"
 
 const input = (overrides: Partial<LogsTimeseriesInput> = {}): LogsTimeseriesInput => ({
 	startTime: "2026-01-01 00:00:00",
@@ -52,5 +56,32 @@ describe("queryDefinitionCacheIdentity", () => {
 				queryDefinitionCacheIdentity(logsTimeseries, bySeverity, policy.identity(bySeverity)),
 			),
 		)
+	})
+
+	it("preserves exact fractional bounds in listLogs cache keys for log-context reads", () => {
+		const nowMs = Date.parse("2026-01-01T12:00:10Z")
+		const first = Schema.decodeSync(ListLogsRequest)({
+			startTime: "2026-01-01 11:55:00",
+			endTime: "2026-01-01 12:00:05.100",
+			service: "api",
+		})
+		const second = Schema.decodeSync(ListLogsRequest)({
+			startTime: "2026-01-01 11:55:00",
+			endTime: "2026-01-01 12:00:07.900",
+			service: "api",
+		})
+		const firstPolicy = resolveQueryDefinitionCache(listLogs, first, nowMs)
+		const secondPolicy = resolveQueryDefinitionCache(listLogs, second, nowMs)
+		if (firstPolicy === undefined || isTimeBucketQueryCachePolicy(firstPolicy)) {
+			throw new Error("expected direct cache policy")
+		}
+		if (secondPolicy === undefined || isTimeBucketQueryCachePolicy(secondPolicy)) {
+			throw new Error("expected direct cache policy")
+		}
+		expect(firstPolicy.snapWindowSeconds).toBe(0)
+		expect(secondPolicy.snapWindowSeconds).toBe(0)
+		const firstKey = buildDirectRouteCacheKey("org_1", "all", listLogs.id, first, firstPolicy)
+		const secondKey = buildDirectRouteCacheKey("org_1", "all", listLogs.id, second, secondPolicy)
+		expect(firstKey).not.toBe(secondKey)
 	})
 })

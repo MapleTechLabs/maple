@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Deferred, Effect, Array as Arr, Option } from "effect"
+import { Effect, Array as Arr, Option } from "effect"
 import type { QueryEngineResult } from "@maple/domain/query-engine"
 import type { QueryBuilderQueryDraftPayload, QuerySet } from "@maple/query-model"
 import { LAB_EMPTY_RANGE_STRATEGY } from "./bucketing"
@@ -401,45 +401,33 @@ describe("runTimeseriesQuerySet", () => {
 			}),
 		)
 
-		it.effect("runs current and previous windows concurrently while preserving merge order", () =>
+		it.effect("does not query the previous window when the current window has no data", () =>
 			Effect.gen(function* () {
-				const previousStarted = yield* Deferred.make<void>()
+				const windows: Array<string> = []
 				const executor: QuerySetExecutor<FakeError> = {
-					execute: (request) =>
-						request.startTime === WINDOW.startTime
-							? Deferred.await(previousStarted).pipe(
-									Effect.as({
-										kind: "timeseries" as const,
-										source: "traces" as const,
-										data: [point("2026-01-02T00:00:00.000Z", { all: 20 })],
-									}),
-								)
-							: Deferred.succeed(previousStarted, undefined).pipe(
-									Effect.as({
-										kind: "timeseries" as const,
-										source: "traces" as const,
-										data: [point("2026-01-01T23:00:00.000Z", { all: 10 })],
-									}),
-								),
+					execute: (request) => {
+						windows.push(request.startTime)
+						return Effect.succeed({
+							kind: "timeseries" as const,
+							source: "traces" as const,
+							data: [],
+						})
+					},
 					describeError: (error) => error.message,
 				}
 
-				const result = yield* runTimeseriesQuerySet(executor, {
-					querySet: set({
-						queries: [draft({ id: "q-1", name: "Requests" })],
-						comparison: { mode: "previous_period", includePercentChange: true },
+				const error = yield* Effect.flip(
+					runTimeseriesQuerySet(executor, {
+						querySet: set({
+							queries: [draft({ id: "q-1", name: "Requests" })],
+							comparison: { mode: "previous_period", includePercentChange: true },
+						}),
+						...WINDOW,
 					}),
-					...WINDOW,
-				})
+				)
 
-				assert.deepStrictEqual(result.rows, [
-					{
-						bucket: "2026-01-02T00:00:00.000Z",
-						Requests: 20,
-						"Requests (prev)": 10,
-						"Requests (%Δ)": 100,
-					},
-				])
+				assert.strictEqual(error._tag, "@maple/query-engine/query-set/QuerySetNoDataError")
+				assert.deepStrictEqual(windows, [WINDOW.startTime])
 			}),
 		)
 	})

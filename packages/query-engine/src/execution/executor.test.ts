@@ -1849,7 +1849,7 @@ describe("makeWarehouseExecutor client timeout", () => {
 		}),
 	)
 
-	it.effect("caps total wall time across transient retries at attemptTimeoutMs + 1000ms", () =>
+	it.effect("lets a healthy retry keep its full per-attempt budget within the schedule deadline", () =>
 		Effect.gen(function* () {
 			let attempts = 0
 			const executor = makeWarehouseExecutor({
@@ -1858,18 +1858,20 @@ describe("makeWarehouseExecutor client timeout", () => {
 						sql: () =>
 							Effect.suspend(() => {
 								attempts += 1
-								// Each attempt takes 6s (below the 10s per-attempt discovery cap)
-								// and then fails transiently with 503. Without an overall retry
-								// deadline, 3 attempts would run for 18s+.
+								// Attempt 1 takes 6s and fails transiently; attempt 2 takes 6s and succeeds.
+								// With discovery's 10s attempt budget, the full retry deadline is 31s (3×10s + 1s),
+								// so the healthy retry is never cut short at 11s.
 								return Effect.sleep(Duration.seconds(6)).pipe(
 									Effect.andThen(
-										Effect.fail(
-											new WarehouseDriverError({
-												reason: "server",
-												status: 503,
-												message: "upstream overloaded",
-											}),
-										),
+										attempts === 1
+											? Effect.fail(
+													new WarehouseDriverError({
+														reason: "server",
+														status: 503,
+														message: "upstream overloaded",
+													}),
+												)
+											: Effect.succeed({ data: [{ c: 1 }] }),
 									),
 								)
 							}),
@@ -1883,22 +1885,23 @@ describe("makeWarehouseExecutor client timeout", () => {
 					}),
 			})
 			const outcome = yield* Ref.make("pending")
-			// discovery profile ⇒ 10s attempt budget ⇒ 11s total retry deadline.
 			yield* Effect.forkChild(
-				executor.compiledQuery(tenant, compiled, { profile: "discovery", context: "test" }).pipe(
-					Effect.matchEffect({
-						onFailure: (error) => Ref.set(outcome, error._tag),
-						onSuccess: () => Ref.set(outcome, "success"),
-					}),
-				),
+				executor
+					.compiledQuery(tenant, untaggedCompiled, { profile: "discovery", context: "test" })
+					.pipe(
+						Effect.matchEffect({
+							onFailure: (error) => Ref.set(outcome, error._tag),
+							onSuccess: () => Ref.set(outcome, "success"),
+						}),
+					),
 			)
 			// At 10s: attempt 1 failed at 6s, retry backoff finished at 6.1s, attempt 2 is mid-flight.
 			yield* TestClock.adjust(Duration.seconds(10))
 			assert.strictEqual(yield* Ref.get(outcome), "pending")
 			assert.strictEqual(attempts, 2)
-			// Past the 11s overall deadline: fails with WarehouseQueryError without starting attempt 3.
-			yield* TestClock.adjust(Duration.seconds(2))
-			assert.strictEqual(yield* Ref.get(outcome), "@maple/http/errors/WarehouseQueryError")
+			// At 13s: attempt 2 completes cleanly instead of being aborted early.
+			yield* TestClock.adjust(Duration.seconds(3))
+			assert.strictEqual(yield* Ref.get(outcome), "success")
 			assert.strictEqual(attempts, 2)
 		}),
 	)
