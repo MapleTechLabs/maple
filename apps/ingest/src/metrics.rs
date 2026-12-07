@@ -333,6 +333,23 @@ static WAL_RECLAIMED_BYTES_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|| {
         .build()
 });
 
+static WAL_DLQ_ROWS_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|| {
+    METER
+        .u64_counter("ingest_wal_dlq_rows_total")
+        .with_description(
+            "Exhausted export batch rows routed to the S3 dead-letter store, by outcome",
+        )
+        .build()
+});
+
+static EXPORT_QUEUE_PAYLOAD_BYTES: LazyLock<Gauge<u64>> = LazyLock::new(|| {
+    METER
+        .u64_gauge("ingest_export_queue_payload_bytes")
+        .with_unit("By")
+        .with_description("Inline frame payload bytes currently held in export lane channels")
+        .build()
+});
+
 static FORWARD_RESPONSES_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|| {
     METER
         .u64_counter("ingest_forward_responses_total")
@@ -1084,6 +1101,24 @@ pub fn wal_segments_reclaimed(shard: usize, destination: &str, reclaimed_bytes: 
             KeyValue::new("destination", destination.to_owned()),
         ],
     );
+}
+
+/// Exhausted export batch rows handled by the S3 dead-letter store
+/// (`outcome` is `quarantined`, `unconfigured`, `failed`, or `decompress_failed`).
+pub fn wal_dlq_outcome(signal: &str, destination: &str, outcome: &'static str, rows: u64) {
+    WAL_DLQ_ROWS_TOTAL.add(
+        rows,
+        &[
+            KeyValue::new("signal", signal.to_owned()),
+            KeyValue::new("destination", destination.to_owned()),
+            KeyValue::new("outcome", outcome),
+        ],
+    );
+}
+
+/// Inline frame payload bytes currently resident in RAM across all export lane channels.
+pub fn export_queue_payload_bytes(bytes: u64) {
+    EXPORT_QUEUE_PAYLOAD_BYTES.record(bytes, &[]);
 }
 
 fn record_org_queue_bytes(gauge: &Gauge<u64>, org_id: &str, bytes: u64) {
