@@ -49,7 +49,9 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 			attribute_key: P.optionalText(
 				"Span attribute to filter on (e.g. user.id). Alone, requires the attribute to exist. With a value, a resource attribute (k8s.pod.name) also works",
 			),
-			attribute_value: P.optionalText("Exact value for `attribute_key`"),
+			attribute_value: Schema.optional(
+				Schema.String.annotate({ description: "Exact value for `attribute_key`" }),
+			),
 			root_only: P.optionalFlag("With `span_name`, still match entry spans only instead of every span"),
 			offset: P.offset({ max: 10_000 }),
 			limit: P.limit({ default: 20, max: 200, noun: "traces" }),

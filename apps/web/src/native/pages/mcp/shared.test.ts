@@ -111,6 +111,20 @@ describe("the hub's links", () => {
 			'"key":"error.type","value":"-32603","or":[{"key":"error.type","value":"-32602"}]',
 		)
 	})
+
+	it("carries toolbar client, tool search, and failing filters into tool-call trace links", () => {
+		const href = decodeURIComponent(
+			tracesHref({
+				service: "maple-ai",
+				search: { client: "curl", q: "sql", failing: true },
+			}),
+		)
+		expect(href).toContain('"key":"gen_ai.tool.name","value":"sql","matchMode":"contains"')
+		expect(href).toContain(
+			'"key":"vercel.rpc.client.name","value":"curl","or":[{"key":"user_agent.original","value":"curl/","matchMode":"contains"}]',
+		)
+		expect(href).toContain('"key":"error.type","value":"","matchMode":"exists"')
+	})
 })
 
 describe("bucketLabel", () => {

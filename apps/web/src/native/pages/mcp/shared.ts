@@ -1,4 +1,5 @@
 /** What every MCP hub page shares, framework free: its links, its window words and the wider preset. */
+import { KNOWN_MCP_CLIENTS, KNOWN_MCP_RPC_CLIENTS, UNKNOWN_MCP_CLIENT } from "@maple/domain/mcp-clients"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { presetLabel } from "@maple/ui/lib/time-preset"
 import { chartBucketSecondsBetween } from "@maple/views/lib/infra-chart-units"
@@ -67,8 +68,41 @@ export type McpTracesTarget = Readonly<{
 	failingOnly?: boolean | undefined
 }>
 
+type TraceAttributeClause = NonNullable<TraceAttributeFilter["or"]>[number]
+
+const clientAttributeFilters = (clientName: string): ReadonlyArray<TraceAttributeFilter> => {
+	if (clientName === UNKNOWN_MCP_CLIENT) {
+		return [
+			{ key: "vercel.rpc.client.name", value: "", matchMode: "exists" as const, negated: true },
+			{ key: "user_agent.original", value: "", matchMode: "exists" as const, negated: true },
+		]
+	}
+	const rpcMatches: ReadonlyArray<TraceAttributeClause> = Arr.map(
+		Arr.filter(KNOWN_MCP_RPC_CLIENTS, (entry) => entry.name === clientName),
+		(entry) => ({ key: "vercel.rpc.client.name", value: entry.value }),
+	)
+	const uaMatches: ReadonlyArray<TraceAttributeClause> = Arr.map(
+		Arr.filter(KNOWN_MCP_CLIENTS, (entry) => entry.name === clientName),
+		(entry) => ({ key: "user_agent.original", value: entry.prefix, matchMode: "contains" as const }),
+	)
+	const clauses: ReadonlyArray<TraceAttributeClause> =
+		rpcMatches.length > 0 || uaMatches.length > 0
+			? [...rpcMatches, ...uaMatches]
+			: [
+					{ key: "vercel.rpc.client.name", value: clientName },
+					{ key: "user_agent.original", value: clientName, matchMode: "contains" as const },
+				]
+	const first = clauses[0]
+	if (first === undefined) return []
+	const rest = clauses.slice(1)
+	return rest.length === 0 ? [first] : [{ ...first, or: rest }]
+}
+
 /** `/traces` pre-filtered to matching MCP server spans over the same time window. */
 export const tracesHref = (target: McpTracesTarget): string => {
+	const scopedToToolbar = target.method === undefined
+	const queryTool = scopedToToolbar ? blankToUndefined(target.search.q) : undefined
+	const selectedClient = scopedToToolbar ? blankToUndefined(target.search.client) : undefined
 	const nonEmptyErrorTypes = Arr.filter(target.errorTypes ?? [], (value) => value !== "")
 	const errorFilter: ReadonlyArray<TraceAttributeFilter> =
 		target.errorType !== undefined && target.errorType !== ""
@@ -86,7 +120,7 @@ export const tracesHref = (target: McpTracesTarget): string => {
 								})),
 							},
 						]
-					: target.failingOnly === true
+					: target.failingOnly === true || (scopedToToolbar && target.search.failing === true)
 						? [{ key: "error.type", value: "", matchMode: "exists" as const }]
 						: []
 	const toolFilter: ReadonlyArray<TraceAttributeFilter> =
@@ -94,10 +128,15 @@ export const tracesHref = (target: McpTracesTarget): string => {
 			? [{ key: "gen_ai.tool.name", value: "", matchMode: "exists" as const, negated: true }]
 			: target.tool !== undefined && target.tool !== ""
 				? [{ key: "gen_ai.tool.name", value: target.tool }]
-				: []
+				: queryTool !== undefined
+					? [{ key: "gen_ai.tool.name", value: queryTool, matchMode: "contains" as const }]
+					: []
+	const clientFilter: ReadonlyArray<TraceAttributeFilter> =
+		selectedClient !== undefined ? clientAttributeFilters(selectedClient) : []
 	const attributeFilters: Array<TraceAttributeFilter> = [
 		{ key: "mcp.method.name", value: target.method ?? "tools/call" },
 		...toolFilter,
+		...clientFilter,
 		...errorFilter,
 	]
 	return hrefOf(
