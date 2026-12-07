@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Option, Schema, pipe } from "effect"
+import { Array as Arr, Effect, Option, Schema, String as Str, pipe } from "effect"
 import { TraceId, SpanId } from "@maple/primitives"
 import { WarehouseValidationError } from "@maple/domain/http/warehouse-errors"
 import {
@@ -178,7 +178,7 @@ const newestFirstSpanSearch = Effect.fnUntraced(function* (
 	)
 	yield* Effect.annotateCurrentSpan("maple.query.older_slice_cut_off", older.cutOff)
 	const rowKey = (row: RawSpanSearchRow) =>
-		row.traceId !== "" && row.spanId !== ""
+		Str.trim(row.traceId) !== "" && Str.trim(row.spanId) !== ""
 			? `${row.traceId}:${row.spanId}`
 			: `${row.traceId}:${row.spanId}:${row.timestamp}:${row.serviceName}:${row.spanName}:${row.durationMs}`
 	const seen = new Set(Arr.map(recent, rowKey))

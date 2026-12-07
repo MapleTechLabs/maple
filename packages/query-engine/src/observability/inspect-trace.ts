@@ -238,7 +238,7 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 		Arr.filter((node) => {
 			if (node.parentSpanId) {
 				const parent = findParent(node.parentSpanId)
-				if (Option.isSome(parent)) {
+				if (Option.isSome(parent) && parent.value !== node) {
 					parent.value.children.push(node)
 					return false
 				}

@@ -291,15 +291,17 @@ describe("searchTraces by span name", () => {
 		"does not collapse distinct blank-spanId rows of the same trace across recent and older slices",
 		() =>
 			Effect.gen(function* () {
-				const calls: Array<Call> = []
-				const executor = makeExecutor(calls, {
-					recent: [{ ...spanRow(1, "2026-04-01 05:59:00"), spanId: "" }],
-					older: [{ ...spanRow(2, "2026-04-01 03:30:00"), spanId: "" }],
-				})
-				const result = yield* run(executor, { limit: 2, offset: 0 })
-				assert.lengthOf(result.spans, 2)
-				assert.strictEqual(result.spans[0]?.timestamp, "2026-04-01 05:59:00")
-				assert.strictEqual(result.spans[1]?.timestamp, "2026-04-01 03:30:00")
+				for (const blankSpanId of ["", "   "]) {
+					const calls: Array<Call> = []
+					const executor = makeExecutor(calls, {
+						recent: [{ ...spanRow(1, "2026-04-01 05:59:00"), spanId: blankSpanId }],
+						older: [{ ...spanRow(2, "2026-04-01 03:30:00"), spanId: blankSpanId }],
+					})
+					const result = yield* run(executor, { limit: 2, offset: 0 })
+					assert.lengthOf(result.spans, 2)
+					assert.strictEqual(result.spans[0]?.timestamp, "2026-04-01 05:59:00")
+					assert.strictEqual(result.spans[1]?.timestamp, "2026-04-01 03:30:00")
+				}
 			}),
 	)
 })

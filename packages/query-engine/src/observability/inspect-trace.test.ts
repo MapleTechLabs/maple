@@ -439,4 +439,36 @@ describe("inspectTrace", () => {
 				)
 			}),
 	)
+
+	it.effect("keeps a padded self-parent span as a root instead of dropping it from the tree", () =>
+		Effect.gen(function* () {
+			const selfParentExecutor: WarehouseExecutorApi = {
+				orgId: OrgId.make("org_test"),
+				compiledQuery: (compiled) => compiledQueryOf(compiled).decodeRows([]).pipe(Effect.orDie),
+				compiledQueryFirst: (compiled) =>
+					compiledQueryOf(compiled).decodeFirstRow([]).pipe(Effect.orDie),
+				query: (pipe) => {
+					const data: ReadonlyArray<Record<string, unknown>> =
+						pipe === "span_hierarchy"
+							? [
+									{
+										...spanRow,
+										spanId: "  self000000000001  ",
+										parentSpanId: "  self000000000001  ",
+										durationMs: 42,
+									},
+								]
+							: []
+					return Effect.succeed({ data: data as ReadonlyArray<never> })
+				},
+			}
+			const result = yield* run(selfParentExecutor, {
+				timeRange: { startTime: "2026-04-09 11:00:00", endTime: "2026-04-09 13:00:00" },
+			})
+			assert.strictEqual(result.spanCount, 1)
+			assert.lengthOf(result.spans, 1)
+			assert.strictEqual(result.spans[0]?.spanId, "self000000000001")
+			assert.strictEqual(result.rootDurationMs, 42)
+		}),
+	)
 })

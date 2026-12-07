@@ -15,6 +15,12 @@ describe("findIngestPinnedTable", () => {
 		expect(findIngestPinnedTable("SELECT * FROM search_console_daily LIMIT 5")).toBe(
 			"search_console_daily",
 		)
+		expect(findIngestPinnedTable("SELECT * FROM `alert_checks` WHERE OrgId = 'org_1'")).toBe(
+			"alert_checks",
+		)
+		expect(findIngestPinnedTable('SELECT * FROM "default"."profiles" WHERE OrgId = \'org_1\'')).toBe(
+			"profiles",
+		)
 	})
 
 	it("ignores ingest-pinned table names inside string literals", () => {
@@ -31,13 +37,17 @@ describe("findIngestPinnedTable", () => {
 			findIngestPinnedTable("SELECT * FROM logs WHERE OrgId = 'org_1' -- audit_log\nLIMIT 10"),
 		).toBeUndefined()
 		expect(
-			findIngestPinnedTable("SELECT /* profiles cost_daily */ count() FROM traces WHERE OrgId = 'org_1'"),
+			findIngestPinnedTable(
+				"SELECT /* profiles cost_daily */ count() FROM traces WHERE OrgId = 'org_1'",
+			),
 		).toBeUndefined()
 	})
 
 	it("requires word boundaries so compound identifiers do not false-positive", () => {
 		expect(findIngestPinnedTable("SELECT * FROM my_audit_log_v2 WHERE OrgId = 'org_1'")).toBeUndefined()
-		expect(findIngestPinnedTable("SELECT user_profiles FROM traces WHERE OrgId = 'org_1'")).toBeUndefined()
+		expect(
+			findIngestPinnedTable("SELECT user_profiles FROM traces WHERE OrgId = 'org_1'"),
+		).toBeUndefined()
 		expect(findIngestPinnedTable("SELECT cost_daily_total FROM metrics_gauge")).toBeUndefined()
 	})
 
@@ -46,9 +56,7 @@ describe("findIngestPinnedTable", () => {
 			findIngestPinnedTable("SELECT * FROM service_map_edges_hourly WHERE OrgId = 'org_1'"),
 		).toBeUndefined()
 		expect(
-			findIngestPinnedTable(
-				"SELECT * FROM service_address_resolutions_hourly WHERE OrgId = 'org_1'",
-			),
+			findIngestPinnedTable("SELECT * FROM service_address_resolutions_hourly WHERE OrgId = 'org_1'"),
 		).toBeUndefined()
 	})
 })
