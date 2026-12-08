@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/services`: the services list. One instance per org; search changes arrive as props. */
+import { setupPromptLayers } from "../../kit/SetupPrompt"
 import { Component, Subscription } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import { MAPLE_SERVICES_NAMESPACE } from "@maple/domain/uptime"
@@ -765,6 +766,7 @@ export const servicesListLayers = [
 	RefreshServices.layer,
 	RefreshServicesAnomalies.layer,
 	RetryServicesFacets.layer,
+	...setupPromptLayers,
 	...appRequestsLayer,
 ]
 

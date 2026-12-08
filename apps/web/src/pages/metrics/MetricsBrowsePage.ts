@@ -36,6 +36,7 @@ import { appRequestsLayer, Navigate, ShowToast } from "../../app-requests"
 import { nativePageProps } from "../../context"
 import { DashboardPage } from "../../kit/DashboardPage"
 import { ListToolbar } from "../../kit/ListToolbar"
+import { SetupPrompt, setupPromptLayers } from "../../kit/SetupPrompt"
 import { SignalEmptyState } from "../../kit/SignalEmptyState"
 import { TimeControls } from "../../kit/TimeControls"
 import { PRESET_VALUES } from "../../kit/time-range-picker"
@@ -289,6 +290,7 @@ const EmptyState = (h: H, search: Search, queries: Queries, nowMs: number, timeZ
 			timeZone,
 			isFiltered: isFiltered(search),
 			onClearFilters: MetricsBrowseMessage.ClickedClearFilters(),
+			prompt: SetupPrompt(h, { key: "setup-prompt" }),
 		}),
 	)
 
@@ -654,6 +656,7 @@ export const MetricsBrowsePage = MetricsBrowsePageNoDeps.pipe(
 		...savedViewsLayers,
 		LoadChartRuntime.layer,
 		ReadThemeColors.layer,
+		...setupPromptLayers,
 		...appRequestsLayer,
 	]),
 )

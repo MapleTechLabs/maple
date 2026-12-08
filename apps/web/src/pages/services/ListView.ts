@@ -52,6 +52,7 @@ import { isResolvableSha } from "../../kit/commit-card"
 import { AppRoute, hrefOf } from "../../route"
 import { CommitCardBody, CommitCardBodyEvents } from "../../kit/CommitCard"
 import { RelativeTime } from "../../kit/RelativeTime"
+import { SetupPrompt } from "../../kit/SetupPrompt"
 import { SignalEmptyState } from "../../kit/SignalEmptyState"
 import type { CommitSummary, LatencyBaseline, ServiceRow, ServicesFacets, Sparklines } from "./list-data"
 import {
@@ -930,7 +931,8 @@ const GroupHeaderRow = (h: H, key: string, children: View.Children<Msg>, classNa
 				.children(h.div.class(cn(hstackClass({ gap: "2" }), className)).children(...children)),
 		)
 
-const EmptyStateView = (h: H, ctx: TableContext) => {
+/** The desktop table carries the setup prompt; the phone list under it draws the same state without one. */
+const EmptyStateView = (h: H, ctx: TableContext, hasPrompt: boolean) => {
 	const isFiltered = hasActiveServiceFilters(ctx.search)
 	return h.div.class("contents").children(
 		SignalEmptyState(h, {
@@ -941,6 +943,7 @@ const EmptyStateView = (h: H, ctx: TableContext) => {
 			timeZone: ctx.timeZone,
 			isFiltered,
 			onClearFilters: isFiltered ? Msg.ClickedClearServiceFilters() : undefined,
+			...(hasPrompt && { prompt: SetupPrompt(h, { key: "setup-prompt" }) }),
 		}),
 	)
 }
@@ -966,7 +969,9 @@ const DesktopTable = (
 		services.length === 0
 			? [
 					TableRow(h).children(
-						TableCell(h, "p-0").attr("colspan", "7").children(EmptyStateView(h, ctx)),
+						TableCell(h, "p-0")
+							.attr("colspan", "7")
+							.children(EmptyStateView(h, ctx, true)),
 					),
 				]
 			: Arr.flatMap(groupServices(services, mode), ([namespace, envGroups]) => [
@@ -1092,7 +1097,7 @@ const MobileList = (
 			)
 	return h.div.class("overflow-hidden rounded-md border md:hidden").children(
 		...(services.length === 0
-			? [EmptyStateView(h, ctx)]
+			? [EmptyStateView(h, ctx, false)]
 			: Arr.map(groupServices(services, mode), ([namespace, envGroups]) =>
 					h.div.key(`m-${namespace}`).children(
 						mode === "namespace"

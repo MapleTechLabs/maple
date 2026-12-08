@@ -79,6 +79,7 @@ import { FILTER_RAIL } from "../../outbox"
 import { InfraCorrelationPanelNoDeps } from "../../kit/InfraCorrelationPanel"
 import { RefreshControls } from "../../kit/RefreshControls"
 import { SavedViewsEvents, savedViewsLayers, SavedViewsNoDeps } from "../../kit/SavedViews"
+import { SetupPrompt, setupPromptLayers } from "../../kit/SetupPrompt"
 import { SignalEmptyState } from "../../kit/SignalEmptyState"
 import { TimeControls } from "../../kit/TimeControls"
 import {
@@ -398,6 +399,7 @@ const EmptyBody = (h: H, search: Search, queries: Queries, timeZone: string) =>
 						? LogsListMessage.ClickedWidenRange()
 						: undefined,
 					detail: ExclusionsHint(h, search),
+					prompt: SetupPrompt(h, { key: "setup-prompt" }),
 				}),
 			)
 
@@ -821,5 +823,5 @@ export const logsListDataLayers = [
 ] as const
 
 export const LogsListPage = LogsListPageNoDeps.pipe(
-	Component.provide([...logsListDataLayers, ...appRequestsLayer]),
+	Component.provide([...logsListDataLayers, ...setupPromptLayers, ...appRequestsLayer]),
 )

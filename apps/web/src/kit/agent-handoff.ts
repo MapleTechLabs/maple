@@ -22,9 +22,14 @@ export const AgentSurface = Schema.Literals([
 	"connect_panel",
 	"ingestion_settings",
 	"overview_setup",
+	"empty_state",
 ])
 
 export type AgentSurface = typeof AgentSurface.Type
+
+/** Where the copied prompt goes, under an empty state's Copy setup prompt. */
+export const SETUP_PROMPT_HINT =
+	"Paste it into Claude Code, Codex or Cursor. Your agent follows Maple's setup guide and checks that a real request arrives."
 
 /**
  * How the copy that started with the click went: `written` or `refused` when the browser took the
