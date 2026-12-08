@@ -1,4 +1,4 @@
-import type { IconName } from "@maple/views/ui/icons.generated"
+import type { IconName } from "@maple/views/kit/icons.generated"
 
 /**
  * The nine features the Product menu and `/features` lead with, in grid order, each with the

@@ -6,7 +6,7 @@ import { Array as Arr } from "effect"
 import { Button } from "../Button"
 import { Icon } from "../Icon"
 import { IconButton } from "../IconButton"
-import type { IconName } from "../../ui/icons.generated"
+import type { IconName } from "../icons.generated"
 
 // The filters in effect as removable chips (Effect UI).
 

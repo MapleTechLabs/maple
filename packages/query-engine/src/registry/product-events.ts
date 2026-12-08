@@ -7,7 +7,7 @@ import type {
 	ProductEventsFunnelTimingRequest,
 	ProductEventsPathsRequest,
 	ProductEventTraceSamplesRequest,
-} from "@maple/domain/http"
+} from "@maple/domain/http/query-engine"
 import type {
 	ProductEventsBreakdownQuery,
 	ProductEventsFilters,

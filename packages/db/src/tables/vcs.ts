@@ -6,8 +6,6 @@ import {
 	PrReviewId,
 	PrReviewMergeStepKind,
 	PrReviewMergeStepStatus,
-	PrReviewPostMerge,
-	PrReviewPostMergeStatus,
 	PrReviewReport,
 	PrReviewReplyCommand,
 	PrReviewReplyId,
@@ -16,8 +14,12 @@ import {
 	PrReviewSeverity,
 	PrReviewSkipReason,
 	PrReviewStatus,
+} from "@maple/domain/http/pr-review"
+import {
+	PrReviewPostMerge,
+	PrReviewPostMergeStatus,
 	PrReviewTelemetry,
-} from "@maple/domain/http"
+} from "@maple/domain/http/pr-review-telemetry"
 import {
 	GitCommitSha,
 	VcsAccountType,

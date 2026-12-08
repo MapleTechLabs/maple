@@ -5,7 +5,12 @@ import * as Migrate from "@maple-dev/effect-orm/migrate"
 import { Effect, Layer, Option, Array as Arr, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { PUBLISHED_TABLES } from "@maple/domain/electric-shapes"
-import { bundledMigrations, listBundledMigrations, migrateBundled, readBundledMigrationsSql } from "./migrate"
+import {
+	bundledSqlMigrations,
+	listBundledMigrations,
+	migrateBundled,
+	readBundledMigrationsSql,
+} from "./migrate"
 
 /** The folder for a migration by its name (the part after the kit's timestamp prefix). */
 const migrationNamed = (name: string) => {
@@ -72,9 +77,9 @@ describe("migrations", () => {
 		const pg = new PGlite()
 		try {
 			const head = migrationNamed("alert_incident_hold").name
-			const migrations = await Effect.runPromise(bundledMigrations)
+			const migrations = await Effect.runPromise(bundledSqlMigrations)
 			const upTo = Arr.filter(migrations, (migration) => migration.name <= head)
-			await migrateWith(pg, Migrate.run({ migrations: upTo, strict: true }))
+			await migrateWith(pg, Migrate.run({ migrations: upTo, dialect: "postgres", strict: true }))
 			expect(await ledgerCount(pg)).toBe(upTo.length)
 
 			await migrateWith(pg, migrateBundled)
@@ -102,10 +107,14 @@ describe("migrations", () => {
 		const pg = new PGlite()
 		try {
 			await pg.exec(readMigrationSqlBefore("effect_orm_baseline"))
-			const migrations = await Effect.runPromise(bundledMigrations)
+			const migrations = await Effect.runPromise(bundledSqlMigrations)
 			const recorded = await migrateWith(
 				pg,
-				Migrate.baseline({ migrations, upTo: migrationNamed("cancellation_reviews").name }),
+				Migrate.baseline({
+					migrations,
+					upTo: migrationNamed("cancellation_reviews").name,
+					dialect: "postgres",
+				}),
 			)
 			const baseline = migrationNamed("effect_orm_baseline").name
 			expect(recorded).toHaveLength(

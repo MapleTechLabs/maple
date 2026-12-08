@@ -11,7 +11,7 @@ import { SpanId, TraceId } from "@maple/primitives"
 import type { ListLogsRow, ListTracesRow, ErrorsByTypeRow } from "../ch/pipe-rows"
 import type { SpanResult, LogEntry, ErrorSummary } from "./types"
 import { warehouseDateTimeToIso } from "../datetime"
-import { parseProjectedAttributes } from "../row-text"
+import { parseProjectedAttributes } from "@maple/query-client"
 
 const decodeTraceId = Schema.decodeUnknownOption(TraceId)
 const decodeSpanId = Schema.decodeUnknownOption(SpanId)

@@ -4,7 +4,7 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, Option } from "effect"
-import { separatorStyles } from "../ui/separator.styles"
+import { separatorStyles } from "./separator.styles"
 import {
 	isLinkActive,
 	type LinkTarget,
@@ -12,7 +12,7 @@ import {
 	type SidebarState,
 	sidebarMenuButtonRailClass,
 	sidebarMenuSubMarkerOffset,
-} from "../ui/sidebar.helpers"
+} from "./sidebar.helpers"
 import {
 	sidebarContainerDefaultStyles,
 	sidebarContainerLeftStyles,
@@ -48,7 +48,7 @@ import {
 	sidebarTriggerLabelStyles,
 	sidebarTriggerStyles,
 	sidebarWrapperStyles,
-} from "../ui/sidebar.styles"
+} from "./sidebar.styles"
 import { Button } from "./Button"
 import { Icon } from "./Icon"
 import { ScrollArea } from "./ScrollArea"
@@ -58,7 +58,7 @@ import { styleText } from "./style-text"
 // The app sidebar (Effect UI): desktop and mobile frames, header, footer, groups and menu parts, as
 // `../ui/sidebar`. Each part returns its root builder; handlers chain with `.on("click", ...)`.
 
-export { isLinkActive, type LinkTarget, type SidebarState } from "../ui/sidebar.helpers"
+export { isLinkActive, type LinkTarget, type SidebarState } from "./sidebar.helpers"
 
 /** `<SidebarProvider>`'s wrapper div and its width variables. */
 export const SidebarWrapper = <M>(h: Html.H<M>, className?: string) =>

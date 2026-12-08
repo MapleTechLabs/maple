@@ -4,14 +4,14 @@ import { type Component, Mount, UiSchema, type View } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, Option, Schema, Stream } from "effect"
-import { triggerId } from "../ui/overlay/popup-state.helpers"
-import { anchoredPopup } from "../ui/overlay/anchored"
-import { Align, positionDefaults, Side } from "../ui/overlay/position"
-import { isRovingKey, nextIndex } from "../ui/overlay/roving"
-import { alignItemWithTrigger } from "../ui/overlay/select-align"
-import { liftToTopLayer } from "../ui/overlay/top-layer"
-import { SR_ONLY_STYLE } from "../ui/overlay/transition.helpers"
-import { cutOutTrigger, htmlOrNull, itemId, listId, listScrolls, scrollArrowsOf } from "../ui/select.helpers"
+import { triggerId } from "./overlay/popup-state.helpers"
+import { anchoredPopup } from "./overlay/anchored"
+import { Align, positionDefaults, Side } from "./overlay/position"
+import { isRovingKey, nextIndex } from "./overlay/roving"
+import { alignItemWithTrigger } from "./overlay/select-align"
+import { liftToTopLayer } from "./overlay/top-layer"
+import { SR_ONLY_STYLE } from "./overlay/transition.helpers"
+import { cutOutTrigger, htmlOrNull, itemId, listId, listScrolls, scrollArrowsOf } from "./select.helpers"
 import {
 	selectGroupLabelStyles,
 	selectItemIndicatorIconStyles,
@@ -31,8 +31,8 @@ import {
 	selectTriggerIconClassName,
 	selectTriggerVariants,
 	selectValueStyles,
-} from "../ui/select.styles"
-import { optionsOf, selectedIndexOf, selectLabelId } from "../ui/select-view.helpers"
+} from "./select.styles"
+import { optionsOf, selectedIndexOf, selectLabelId } from "./select-view.helpers"
 import { Icon } from "./Icon"
 import {
 	closing,
@@ -56,8 +56,8 @@ import { styleText } from "./style-text"
 // `Select(h, { props, onEmit, view: (select) => h.div.children(SelectView(h, select, inputs)) })`.
 // The caller owns the value: a pick is `ChangedValue`, and the trigger shows the `value` prop.
 
-export { itemId, listId } from "../ui/select.helpers"
-export { optionsOf, selectedIndexOf, selectLabelId } from "../ui/select-view.helpers"
+export { itemId, listId } from "./select.helpers"
+export { optionsOf, selectedIndexOf, selectLabelId } from "./select-view.helpers"
 
 export const SelectOption = Schema.Struct({
 	value: Schema.String,

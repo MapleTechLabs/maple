@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { formatErrorRate } from "@maple/ui/lib/format"
-import { health, HEALTH_COLOR } from "../../native/model/service-map/three/spatial-layout"
-import type { Node3D } from "../../native/model/service-map/three/types"
+import { health, HEALTH_COLOR } from "../../pages/service-map/model/three/spatial-layout"
+import type { Node3D } from "../../pages/service-map/model/three/types"
 import { SERVICE_MAP_3D_TOPOLOGY } from "../service-map-3d/fixture"
 import { Lab3dMessage as Message, type Lab3dModel as Model } from "./model"
 import { Array as Arr, Order, String as Str } from "effect"

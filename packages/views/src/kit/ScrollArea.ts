@@ -4,7 +4,7 @@ import { Component, Mount } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Effect } from "effect"
-import { applyScrollOverflow, type ScrollAreaOverflowY, trackScrollbar } from "../ui/scroll-area.helpers"
+import { applyScrollOverflow, type ScrollAreaOverflowY, trackScrollbar } from "./scroll-area.helpers"
 import {
 	scrollAreaStyles,
 	scrollAreaThumbStyles,
@@ -12,13 +12,13 @@ import {
 	scrollAreaViewportGutterStyles,
 	scrollAreaViewportStyles,
 	scrollBarStyles,
-} from "../ui/scroll-area.styles"
+} from "./scroll-area.styles"
 import { styleText } from "./style-text"
 
 // `ScrollArea` (Effect UI), drawn as `../ui/scroll-area` draws it. The builder that comes back is
 // the viewport inside the root: the caller's children, handlers and mount land on it.
 
-export type { ScrollAreaOverflowY } from "../ui/scroll-area.helpers"
+export type { ScrollAreaOverflowY } from "./scroll-area.helpers"
 
 /** Base UI hides the viewport's native scrollbar with this class and an injected rule (styles.css). */
 const DISABLE_SCROLLBAR = "base-ui-disable-scrollbar"

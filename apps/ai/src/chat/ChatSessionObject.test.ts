@@ -9,7 +9,7 @@ import {
 	DataSourceProductionCallLimit,
 	DataSourceSqlQueryLimit,
 } from "@maple/backend/platform/bindings"
-import { WorkersAiGateway } from "../platform/WorkersAiHttpClient"
+import { WorkersAiGateway } from "@maple/ai-platform/workers-ai-http-client"
 import { BoundAiClients } from "../worker/bindings"
 import { makeChatSessionActivation, type ProposalApplier, type TurnRunner } from "./ChatSession"
 import type { ApplyChatProposalInput } from "./apply-proposal"

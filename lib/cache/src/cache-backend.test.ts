@@ -42,4 +42,48 @@ describe("makeMemoryBackend", () => {
 			assert.strictEqual(backend.size(), 0)
 		}),
 	)
+
+	it.effect("enforces maxEntries with LRU eviction on hit", () =>
+		Effect.gen(function* () {
+			const backend = makeMemoryBackend({ maxEntries: 3 })
+			yield* backend.put("b", "k1", 1, 3600, 0)
+			yield* backend.put("b", "k2", 2, 3600, 1)
+			yield* backend.put("b", "k3", 3, 3600, 2)
+
+			// Reading k1 refreshes its recency, so k2 becomes the oldest entry.
+			assert.strictEqual(yield* backend.get("b", "k1", 3), 1)
+
+			yield* backend.put("b", "k4", 4, 3600, 4)
+
+			assert.strictEqual(backend.size(), 3)
+			assert.strictEqual(yield* backend.get("b", "k1", 5), 1)
+			assert.isUndefined(yield* backend.get("b", "k2", 5))
+			assert.strictEqual(yield* backend.get("b", "k3", 5), 3)
+			assert.strictEqual(yield* backend.get("b", "k4", 5), 4)
+		}),
+	)
+
+	it.effect("retains zero entries when maxEntries is 0", () =>
+		Effect.gen(function* () {
+			const backend = makeMemoryBackend({ maxEntries: 0 })
+			yield* backend.put("b", "k1", 1, 3600, 0)
+			assert.strictEqual(backend.size(), 0)
+			assert.isUndefined(yield* backend.get("b", "k1", 1))
+		}),
+	)
+
+	it.effect("drops expired entries before evicting live entries on overflow", () =>
+		Effect.gen(function* () {
+			const backend = makeMemoryBackend({ maxEntries: 2 })
+			yield* backend.put("b", "live", "stay", 3600, 0)
+			yield* backend.put("b", "short", "gone", 10, 0)
+			// At t=20s, `short` has expired; inserting `fresh` should drop `short`, not `live`.
+			yield* backend.put("b", "fresh", "new", 3600, 20_000)
+
+			assert.strictEqual(backend.size(), 2)
+			assert.strictEqual(yield* backend.get("b", "live", 20_001), "stay")
+			assert.strictEqual(yield* backend.get("b", "fresh", 20_001), "new")
+			assert.isUndefined(yield* backend.get("b", "short", 20_001))
+		}),
+	)
 })

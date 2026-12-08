@@ -1,4 +1,5 @@
-import { OrgId, UnauthorizedError, UserId, type TenantContext } from "@maple/domain/http"
+import { OrgId, UserId } from "@maple/primitives"
+import { UnauthorizedError, type TenantContext } from "@maple/domain/http/tenant"
 import * as Policy from "@maple/domain/policy"
 import { Context, Effect, Layer, Option, Redacted, Schema } from "effect"
 import { HttpRouter } from "effect/http"

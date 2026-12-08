@@ -3,14 +3,14 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import * as A from "../ui/autocomplete.styles"
-import { MagnifierIcon, XmarkIcon } from "../ui/control-icons"
+import * as A from "./autocomplete.styles"
+import { MagnifierIcon, XmarkIcon } from "./control-icons"
 import {
 	inputControlChromeStyles,
 	inputControlLayoutStyles,
 	inputLgStyles,
 	inputStyles,
-} from "../ui/input.styles"
+} from "./input.styles"
 import { type ComboboxViewParts, inputId } from "./Combobox"
 import { ComboboxHiddenInput, ComboboxListPopup, DismissButton } from "./ComboboxView"
 import { IconTree } from "./IconTree"

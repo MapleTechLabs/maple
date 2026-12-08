@@ -1,86 +1,17 @@
 // @effect-diagnostics experimentalApiUsage:off
-import { baselineDifference } from "../parity/baseline"
-import type { View } from "effect/ui"
-import { type Html as EffectHtml, Html, HtmlCommand } from "effect/ui/html"
+import { Html, HtmlCommand } from "effect/ui/html"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import { Effect, type Scope } from "effect"
-import { describe, expect, it } from "vitest"
+import { describe, it } from "vitest"
 import {
 	MountNavigationMenu,
 	NavigationMenu,
 	type NavigationMenuItem,
-	NavigationMenuLink,
 	NavigationMenuMessage,
-	type NavigationMenuModel,
-	type NavigationMenuParts,
 	NavigationMenuView,
 	WaitHoverDelay,
 } from "./NavigationMenu"
-import { isPopupMounted, type PopupPhase } from "./presence"
-
-const effectItems = (h: EffectHtml.H<unknown>): ReadonlyArray<NavigationMenuItem<unknown>> => [
-	{
-		_tag: "Trigger",
-		value: "product",
-		label: "Product",
-		className: "px-4",
-		contentClassName: "w-96",
-		content: [NavigationMenuLink(h, { href: "/traces", className: "font-medium" }, ["Traces"])],
-	},
-	{ _tag: "Trigger", value: "docs", label: "Docs", content: [h.div.children("Guides")] },
-	{ _tag: "Link", label: "Pricing", href: "#pricing" },
-	{ _tag: "Item", content: [h.a.attr("href", "/blog").children("Blog")] },
-]
-
-type State = Readonly<{ phase: PopupPhase; value: string | null }>
-
-const STATES: ReadonlyArray<State> = [
-	{ phase: "closed", value: null },
-	{ phase: "starting", value: "product" },
-	{ phase: "open", value: "docs" },
-	{ phase: "ending", value: "docs" },
-]
-
-/** A part that adds nothing: the parts carry handlers, refs and mounts, never markup. */
-const inert = <B extends View.PartTarget<string>>(
-	builder: B,
-	..._args: ReadonlyArray<unknown>
-): ReturnType<B["attr"]> => builder.attr("data-inert-part", undefined)
-
-const partsAt = (state: State): NavigationMenuParts => {
-	const model: NavigationMenuModel = {
-		phase: state.phase,
-		generation: 0,
-		side: "bottom",
-		align: "start",
-		value: state.value,
-		hoverGeneration: 0,
-	}
-	return {
-		id: "nav",
-		model,
-		shownValue: isPopupMounted(model.phase) ? model.value : null,
-		trigger: inert,
-		portal: inert,
-		popup: inert,
-	}
-}
-
-describe("navigation menu parity", () => {
-	it("closed, opening, open on another item, and leaving", async () => {
-		for (const state of STATES) {
-			expect(
-				await baselineDifference((h) =>
-					NavigationMenuView(h, partsAt(state), {
-						items: effectItems(h),
-						className: "max-w-max",
-					}),
-				),
-			).toBeNull()
-		}
-	})
-})
 
 const ITEMS: ReadonlyArray<NavigationMenuItem<never>> = [
 	{ _tag: "Trigger", value: "product", label: "Product", content: ["Traces"] },

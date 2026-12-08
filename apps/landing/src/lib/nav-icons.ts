@@ -1,5 +1,5 @@
-import type { IconNode } from "@maple/views/ui/icon-node.helpers"
-import type { IconName } from "@maple/views/ui/icons.generated"
+import type { IconNode } from "@maple/views/kit/icon-node.helpers"
+import type { IconName } from "@maple/views/kit/icons.generated"
 import type { PillarIcon } from "./feature-pillars"
 
 /**

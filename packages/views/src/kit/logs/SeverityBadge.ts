@@ -3,7 +3,7 @@
 import type { Html } from "effect/ui/html"
 import { getSeverityColor, getSeverityInk } from "@maple/ui/lib/severity"
 import { cn } from "@maple/ui/lib/utils"
-import { severityLabel } from "../../ui/logs/log-row-view"
+import { severityLabel } from "./log-row-view"
 import { Badge } from "../Display"
 import { styleText } from "../style-text"
 

@@ -1,13 +1,13 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Array as Arr, Option } from "effect"
-import { defineNativePage } from "../../native/island"
-import { pullRequestsPageSpec } from "../../native/pages/code-review/pull-requests"
-import { pullRequestsIslandFixturePage } from "../../native/pages/code-review/pull-requests/fixtures"
+import { defineNativePage } from "../../island"
+import { pullRequestsPageSpec } from "../../pages/code-review/pull-requests"
+import { pullRequestsIslandFixturePage } from "../../pages/code-review/pull-requests/fixtures"
 import {
 	PULL_REQUESTS_STATES,
 	type PullRequestsAnswers,
-} from "../../native/pages/code-review/pull-requests/states"
+} from "../../pages/code-review/pull-requests/states"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 

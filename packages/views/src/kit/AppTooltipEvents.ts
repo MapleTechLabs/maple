@@ -7,7 +7,7 @@
  */
 import { UiSchema } from "effect/ui"
 import { Array as Arr, Effect, Option, Queue, Schema, Stream } from "effect"
-import { Align, Side } from "../ui/overlay/position"
+import { Align, Side } from "./overlay/position"
 import {
 	closestTrigger,
 	CONTENT_ATTRIBUTE,
@@ -15,7 +15,7 @@ import {
 	removedTriggerIds,
 	Shown,
 	shownOf,
-} from "../ui/tooltip-host.helpers"
+} from "./tooltip-host.helpers"
 
 export const AppTooltipMessage = UiSchema.TaggedEnum({
 	EnteredTrigger: { triggerId: Schema.String, shown: Shown },

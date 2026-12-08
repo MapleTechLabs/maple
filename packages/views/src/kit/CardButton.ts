@@ -1,12 +1,12 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
-import { cardButtonClass } from "../ui/card-button.helpers"
+import { cardButtonClass } from "./card-button.helpers"
 
 // `CardButton` (Effect UI): a whole card as one click target, as `../ui/card-button`; chain
 // `.on("click", message)`. `CardLink` is its look on a link. `className` owns the layout.
 
-export { cardButtonClass } from "../ui/card-button.helpers"
+export { cardButtonClass } from "./card-button.helpers"
 
 export type CardButtonOptions = Readonly<{
 	isSelected?: boolean | undefined

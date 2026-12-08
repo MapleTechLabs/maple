@@ -32,7 +32,7 @@ import { orgIdParam, utcSecondsParam } from "../tables"
 import { resolveMetricTable, metricsSelectExprs, timeseriesBucket, wholeRangeEnd } from "./query-helpers"
 import { deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
 import { buildAttrFilterCondition } from "../../traces-shared"
-import { MAX_SPARKLINES_POINTS, MAX_TIMESERIES_POINTS } from "../../limits"
+import { MAX_SPARKLINES_POINTS, MAX_TIMESERIES_POINTS } from "@maple/query-client"
 import { finalizeTimeseries } from "./series-cap"
 import { Array as Arr } from "effect"
 

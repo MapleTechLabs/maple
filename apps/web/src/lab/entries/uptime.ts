@@ -1,15 +1,15 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Array as Arr, Option } from "effect"
-import { defineNativePage } from "../../native/island"
-import { uptimeMonitorPageSpec } from "../../native/pages/alerts/uptime-monitor"
-import { uptimeMonitorIslandFixturePage } from "../../native/pages/alerts/uptime-monitor/fixtures"
-import { CHECK_EVERY_MS } from "../../native/pages/alerts/uptime-monitor/stats-fixture"
+import { defineNativePage } from "../../island"
+import { uptimeMonitorPageSpec } from "../../pages/alerts/uptime-monitor"
+import { uptimeMonitorIslandFixturePage } from "../../pages/alerts/uptime-monitor/fixtures"
+import { CHECK_EVERY_MS } from "../../pages/alerts/uptime-monitor/stats-fixture"
 import {
 	rawMonitorIdOf,
 	type UptimeAnswers,
 	UPTIME_STATES,
-} from "../../native/pages/alerts/uptime-monitor/states"
+} from "../../pages/alerts/uptime-monitor/states"
 import { AppRoute } from "../../route"
 import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"

@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
-import { layerClass } from "../ui/layer.helpers"
+import { layerClass } from "./layer.helpers"
 
 // `Layer` (Effect UI), as `../ui/layer`: a layer over its positioned parent that lets the pointer
 // through (a vignette, a backdrop canvas, a chart overlay). Effect's `Layer` shares the name:

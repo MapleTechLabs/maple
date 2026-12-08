@@ -1,3 +1,4 @@
+import { EdgeCacheWriteDeferral } from "@maple/cache"
 import { Context, Effect } from "effect"
 
 /**
@@ -24,3 +25,16 @@ export const runAfterResponse = <R>(work: Effect.Effect<void, never, R>): Effect
 			? work
 			: Effect.flatMap(Effect.context<R>(), (context) => defer(Effect.provideContext(work, context))),
 	)
+
+/**
+ * Install the HTTP event's `AfterResponse` runner AND wire `EdgeCacheWriteDeferral`
+ * to delegate to it, so cache-population writes run off the response critical path
+ * while crons, queue consumers, and tests stay inline.
+ */
+export const provideAfterResponse =
+	(defer: (work: Effect.Effect<void>) => Effect.Effect<void>) =>
+	<A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+		effect.pipe(
+			Effect.provideService(AfterResponse, defer),
+			Effect.provideService(EdgeCacheWriteDeferral, runAfterResponse),
+		)

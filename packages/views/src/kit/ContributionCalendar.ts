@@ -11,7 +11,7 @@ import {
 	GAP_PX,
 	LEVEL_COLOR,
 	WEEKDAYS,
-} from "../ui/contribution-calendar.helpers"
+} from "./contribution-calendar.helpers"
 import type { HoverCardParts } from "./HoverCard"
 import { HStack, VStack } from "./Stack"
 import { styleText } from "./style-text"
@@ -21,7 +21,7 @@ import { Typography } from "./Typography"
 // `ContributionCalendar` (Effect UI): a year of daily activity as a heatmap grid, one cell per
 // day and a column per week, as `../ui/contribution-calendar` draws it.
 
-export { type ContributionLevel, contributionLevel } from "../ui/contribution-calendar.helpers"
+export { type ContributionLevel, contributionLevel } from "./contribution-calendar.helpers"
 
 export type ContributionDay = BaseContributionDay &
 	Readonly<{

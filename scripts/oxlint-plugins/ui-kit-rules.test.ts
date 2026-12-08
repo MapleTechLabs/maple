@@ -93,7 +93,7 @@ describe("no-raw-heading", () => {
 	test("a heading names the kit headings", () => {
 		const reports = effect(`h.h2("Title")`)
 		expect(rules(reports)).toEqual(["no-raw-heading"])
-		expect(reports[0]?.message).toContain("`SectionHeading` (native/kit/SectionHeading)")
+		expect(reports[0]?.message).toContain("`SectionHeading` (src/kit/SectionHeading)")
 	})
 })
 
@@ -161,7 +161,7 @@ describe("prefer-stack", () => {
 
 describe("no-kit-styles-in-pages", () => {
 	test("importing a style table is flagged in an Effect UI page", () => {
-		expect(rules(effect(`import { buttonVariants } from "@maple/views/ui/button.styles"`))).toEqual([
+		expect(rules(effect(`import { buttonVariants } from "@maple/views/kit/button.styles"`))).toEqual([
 			"no-kit-styles-in-pages",
 		])
 	})

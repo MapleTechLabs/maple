@@ -31,7 +31,7 @@ export const ratcheted = (name, { description, message, collect }) => ({
 		},
 	},
 	create(context) {
-		const allowed = BASELINE[name]?.[relative(ROOT, context.filename)] ?? 0
+		const allowed = BASELINE[name]?.[relative(ROOT, context.filename).replaceAll("\\", "/")] ?? 0
 		const found = []
 		const visitors = collect(context, (node, data = {}) => found.push({ node, data }))
 		return {

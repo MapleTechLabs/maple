@@ -1,4 +1,0 @@
-{
-	"account layout parity > the field label is small mono type over the field state #0": "<div class=\"flex flex-col items-start gap-2\" data-dirty=\"\" data-filled=\"\" data-invalid=\"\" data-slot=\"field\" data-touched=\"\"><label class=\"inline-flex items-center gap-2 font-medium text-foreground data-disabled:opacity-64 font-mono text-xs sm:text-xs\" data-dirty=\"\" data-filled=\"\" data-invalid=\"\" data-slot=\"field-label\" data-touched=\"\" for=\"c\" id=\"l\">Key</label></div>",
-	"account layout parity > the intro draws the title and the line under it, as the sign-in screens do #0": "<div class=\"space-y-2\"><h1 class=\"font-display text-3xl font-semibold tracking-tight text-foreground\" data-slot=\"heading\">Sign in</h1><p class=\"font-display text-muted-foreground text-sm leading-relaxed\">Enter the root password.</p></div>"
-}

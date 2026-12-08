@@ -13,7 +13,7 @@ import {
 	Semaphore,
 	Array as Arr,
 } from "effect"
-import { ScrapeResultReport, type InternalScrapeTarget } from "@maple/domain/http"
+import { ScrapeResultReport, type InternalScrapeTarget } from "@maple/domain/http/scraper-internal"
 import { ScraperEnv } from "./Env"
 import { activeTargets, scrapeDurationMs, scrapesTotal } from "./Metrics"
 import { backoffLogMessage, nextScrapeDelayMs, shouldBackOff, startJitterMs } from "./policy"

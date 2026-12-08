@@ -2,15 +2,15 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
 import { Array as Arr, Option } from "effect"
-import { defineNativePage } from "../../native/island"
-import { gcpListPageSpec } from "../../native/pages/infra-integrations/gcp-list"
+import { defineNativePage } from "../../island"
+import { gcpListPageSpec } from "../../pages/infra-integrations/gcp-list"
 import {
 	GCP_LIST_STATES,
 	type GcpListAnswers,
 	searchOf,
-} from "../../native/pages/infra-integrations/gcp-list/fixture-data"
-import { gcpListIslandLayers } from "../../native/pages/infra-integrations/gcp-list/fixtures"
-import { GcpListPageNoDeps } from "../../native/pages/infra-integrations/gcp-list/GcpListPage"
+} from "../../pages/infra-integrations/gcp-list/fixture-data"
+import { gcpListIslandLayers } from "../../pages/infra-integrations/gcp-list/fixtures"
+import { GcpListPageNoDeps } from "../../pages/infra-integrations/gcp-list/GcpListPage"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 

@@ -4,7 +4,7 @@ import { Mount } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, Option, String as Str } from "effect"
-import { buttonVariants } from "../ui/button.styles"
+import { buttonVariants } from "./button.styles"
 import {
 	descriptionId,
 	isExpanded,
@@ -14,7 +14,7 @@ import {
 	titleId,
 	type Toast,
 	type ToastType,
-} from "../ui/toast.helpers"
+} from "./toast.helpers"
 import {
 	toastBodyStyles,
 	toastContentStyles,
@@ -26,8 +26,8 @@ import {
 	toastTitleStyles,
 	toastViewportAnchoredStyles,
 	toastViewportStyles,
-} from "../ui/toast.styles"
-import { ICONS, type Placement, placements, POSITION, rootStyle } from "../ui/toast-view.helpers"
+} from "./toast.styles"
+import { ICONS, type Placement, placements, POSITION, rootStyle } from "./toast-view.helpers"
 import { Icon } from "./Icon"
 import { styleText } from "./style-text"
 import { MeasureToast, PortalToasts } from "./Toast"

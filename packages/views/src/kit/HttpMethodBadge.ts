@@ -4,7 +4,7 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { HTTP_METHOD_COLORS } from "@maple/ui/lib/http"
 import { cn } from "@maple/ui/lib/utils"
-import { HTTP_METHOD_BADGE } from "../ui/http-method-badge.helpers"
+import { HTTP_METHOD_BADGE } from "./http-method-badge.helpers"
 
 // `HttpMethodBadge` (Effect UI): an HTTP method (GET, POST, ...) as a small solid chip in that
 // method's `--color-http-*` token, as `../ui/http-method-badge`.

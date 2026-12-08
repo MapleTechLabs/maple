@@ -37,6 +37,7 @@ import type { DatabaseApi } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { ALERTING_SYSTEM_USER_ID, systemTenant } from "@maple/backend/services/auth/system-tenant"
 import type { QueryEngineServiceApi } from "@maple/backend/services/warehouse/QueryEngineService"
+import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { evaluationErrorKind, isQueryEngineTimeout, isQueryLimitFailure } from "./alert-evaluation-errors"
 import { simulateFiringSpans } from "./alert-firing-spans"
 import { makePersistenceError } from "./alert-persistence"
@@ -93,6 +94,7 @@ export const makeAlertRuleOperations = (options: {
 	readonly database: DatabaseApi
 	readonly runtime: AlertRuntimeApi
 	readonly queryEngine: QueryEngineServiceApi
+	readonly warehouse: Pick<WarehouseQueryServiceApi, "warmRoute">
 	readonly anomalyAlerts: AnomalyAlertSourceApi
 	readonly destinationDelivery: AlertDestinationDeliveryApi
 	readonly rulePersistence: AlertRulePersistenceApi
@@ -104,6 +106,7 @@ export const makeAlertRuleOperations = (options: {
 		database,
 		runtime,
 		queryEngine,
+		warehouse,
 		anomalyAlerts,
 		destinationDelivery,
 		rulePersistence,
@@ -479,20 +482,21 @@ export const makeAlertRuleOperations = (options: {
 			// Mirror the scheduler's multi-service mode: independent per-service
 			// plans, groupKey = service name.
 			const serviceRules = yield* perServiceRules(normalized)
+			const tenant = systemTenant(orgId, ALERTING_SYSTEM_USER_ID)
+			if (serviceRules.length > 1) {
+				yield* warehouse.warmRoute(tenant)
+			}
 			yield* Effect.forEach(
 				serviceRules,
 				({ groupKey, rule }) =>
 					Effect.gen(function* () {
-						const observations = yield* queryEngine.evaluateSeries(
-							systemTenant(orgId, ALERTING_SYSTEM_USER_ID),
-							{
-								startTime: formatWarehouseDateTime(startMs),
-								endTime: formatWarehouseDateTime(queryEndMs),
-								source: yield* planEvaluateSource(rule.compiledPlan, rule),
-								reducer: rule.compiledPlan.reducer,
-								sampleCountStrategy: rule.compiledPlan.sampleCountStrategy,
-							},
-						)
+						const observations = yield* queryEngine.evaluateSeries(tenant, {
+							startTime: formatWarehouseDateTime(startMs),
+							endTime: formatWarehouseDateTime(queryEndMs),
+							source: yield* planEvaluateSource(rule.compiledPlan, rule),
+							reducer: rule.compiledPlan.reducer,
+							sampleCountStrategy: rule.compiledPlan.sampleCountStrategy,
+						})
 						for (const obs of observations) {
 							record(groupKey, parseWarehouseDateTime(obs.bucket), {
 								value: obs.value,
@@ -501,7 +505,7 @@ export const makeAlertRuleOperations = (options: {
 							})
 						}
 					}),
-				{ concurrency: 5 },
+				{ concurrency: 4 },
 			)
 		} else {
 			const source = yield* planEvaluateSource(

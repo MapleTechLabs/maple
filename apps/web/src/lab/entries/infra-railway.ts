@@ -2,15 +2,15 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
 import { Array as Arr, Option } from "effect"
-import { defineNativePage } from "../../native/island"
-import { railwayListPageSpec } from "../../native/pages/infra-integrations/railway-list"
+import { defineNativePage } from "../../island"
+import { railwayListPageSpec } from "../../pages/infra-integrations/railway-list"
 import {
 	RAILWAY_STATES,
 	type RailwayAnswers,
 	service,
-} from "../../native/pages/infra-integrations/railway-list/fixture-data"
-import { railwayIslandLayers } from "../../native/pages/infra-integrations/railway-list/fixtures"
-import { RailwayListPageNoDeps } from "../../native/pages/infra-integrations/railway-list/RailwayListPage"
+} from "../../pages/infra-integrations/railway-list/fixture-data"
+import { railwayIslandLayers } from "../../pages/infra-integrations/railway-list/fixtures"
+import { RailwayListPageNoDeps } from "../../pages/infra-integrations/railway-list/RailwayListPage"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 

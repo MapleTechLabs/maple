@@ -79,6 +79,13 @@ describe("diagnoseService", () => {
 			]) {
 				assert.strictEqual(envOf(pipe), "production", pipe)
 			}
+			const overviewParams = Option.getOrUndefined(
+				Option.map(
+					Arr.findFirst(calls, (c) => c.pipe === "service_overview"),
+					(c) => c.params,
+				),
+			)
+			assert.strictEqual(overviewParams?.service_name, "checkout")
 		}),
 	)
 })

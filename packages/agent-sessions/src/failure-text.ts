@@ -7,7 +7,7 @@
 // failure on the page — the findings, the tool ledger, the MCP's session read —
 // goes through here so they agree on the line.
 
-import type { AiSessionSpan } from "@maple/domain/http"
+import type { AiSessionSpan } from "@maple/domain/http/ai-sessions"
 
 import { classifyAiSpan } from "./session-turns"
 import { Array as Arr, Option, String as Str } from "effect"

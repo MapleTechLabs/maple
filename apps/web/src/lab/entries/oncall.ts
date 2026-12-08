@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { stateOf } from "../../native/pages/alerts/hub/states"
+import { stateOf } from "../../pages/alerts/hub/states"
 import { hubNativeLab } from "../hub-native-lab"
 
 // `/lab/oncall?item=`: the On-call section's schedules (Effect UI), listed and empty, the Inbox's

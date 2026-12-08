@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { clusterLogPatterns } from "@maple/query-engine/observability"
+import { clusterLogPatterns } from "@maple/query-client/log-patterns"
 import {
 	patternSearchTerm,
 	rankCounts,

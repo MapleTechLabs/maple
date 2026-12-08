@@ -1,55 +1,9 @@
 // @effect-diagnostics experimentalApiUsage:off
-import { baselineDifference } from "../parity/baseline"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
-import { Collapsible, CollapsibleEvents, CollapsibleTrigger, CollapsibleView } from "./Collapsible"
-
-describe("collapsible parity", () => {
-	it("the controlled view, closed and open, with and without classes", async () => {
-		for (const options of [
-			{ isOpen: false, panelId: "p1" },
-			{ isOpen: true, panelId: "p1" },
-			{ isOpen: true, panelId: "p2", triggerClassName: "flex w-full", panelClassName: "pt-2" },
-		]) {
-			expect(
-				await baselineDifference((h) =>
-					CollapsibleView(h, { ...options, onToggle: "Toggled", trigger: ["Details"] }, [
-						h.p.children("Body"),
-					]),
-				),
-			).toBeNull()
-		}
-	})
-
-	it("the trigger alone", async () => {
-		for (const options of [
-			{ isOpen: false, panelId: "p1" },
-			{ isOpen: true, panelId: "p1", className: "x" },
-			{ isOpen: true },
-		]) {
-			expect(
-				await baselineDifference((h) =>
-					CollapsibleTrigger(h, options).on("click", "Toggled").children("Details"),
-				),
-			).toBeNull()
-		}
-	})
-
-	it("the stateful one at its first render, closed and opened by its seed", async () => {
-		for (const initialOpen of [false, true]) {
-			expect(
-				await baselineDifference((h) =>
-					Collapsible(h, {
-						props: { panelId: "p1", initialOpen, triggerClassName: "t", panelClassName: "p" },
-						slots: { trigger: h.span.children("Details"), panel: h.p.children("Body") },
-					}),
-				),
-			).toBeNull()
-		}
-	})
-})
+import { Collapsible, CollapsibleEvents } from "./Collapsible"
 
 /** A Scene run in its own scope, so the end check runs when the test's steps are done. */
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))

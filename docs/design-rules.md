@@ -9,8 +9,8 @@ an exception at the call site.
 
 ## Build from the kit
 
-Pages compose the kit (`packages/views/src/ui`, each app's `src/page/kit`; index in
-`packages/views/src/ui/INDEX.md`). A control, heading or pattern a page needs and the kit lacks is built
+Pages compose the kit (`packages/views/src/kit`, each app's `src/kit`; index in
+`packages/views/src/kit/INDEX.md`). A control, heading or pattern a page needs and the kit lacks is built
 in the kit, and the pages that already hand-roll it move onto it. Outside the kit, lint bans raw
 controls, table parts, divided lists, chip-styled `code` and hand-drawn hairlines
 (`maple/no-raw-control`), links drawn as a link or a row (`maple/no-raw-link`), a `div` with a
@@ -217,6 +217,6 @@ left while it loads. Every tooltip waits the one open delay, `Tooltip.OPEN_DELAY
   `errorState`, never a "Couldn't …" line in an `emptyMessage` (`maple/failure-not-empty`).
 - A picker with no hits says "No {noun} match" ("No matches" without a noun).
 - Apostrophes are straight (`'`).
-- A filtered empty says "No {noun} match these filters" (`filteredEmpty` in `packages/views/src/ui/signal-empty-state.ts`).
+- A filtered empty says "No {noun} match these filters" (`filteredEmpty` in `packages/views/src/kit/signal-empty-state.helpers.ts`).
 - Search placeholders end in "…": "Search services…".
 - A loading line ends in an ellipsis character: "Loading…", not "Loading...".

@@ -13,7 +13,7 @@ import {
 	summarizePods,
 	summarizeRailway,
 	summarizeVercel,
-} from "../native/pages/infra/overview/summaries"
+} from "../pages/infra/overview/summaries"
 import { VERCEL_PROJECTS } from "./vercel-infra-fixtures"
 import { String as Str } from "effect"
 

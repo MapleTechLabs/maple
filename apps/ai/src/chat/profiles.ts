@@ -16,7 +16,7 @@ import type { AgentDefinition } from "./agents"
 import { approvalPermission, toolPermissionOf } from "./approval-permission"
 import { READ_ONLY_RULESET, READ_TOOL_PERMISSIONS } from "./permissions"
 import { CONNECTOR_ANONYMOUS_SYSTEM_PROMPT, CONNECTOR_SYSTEM_PROMPT } from "./prompts"
-import type { LlmCallTags } from "../platform/Llm"
+import type { LlmCallTags } from "@maple/ai-platform/llm"
 
 /** The label on the LLM tags, the billing source and the turn span. */
 export type ChatSurface = LlmCallTags["surface"]

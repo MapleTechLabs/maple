@@ -4,13 +4,13 @@ import type { Html } from "effect/ui/html"
 import { EMPTY_VALUE } from "@maple/ui/lib/format"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { cn } from "@maple/ui/lib/utils"
-import { type TimestampBaseOptions, timestampText } from "../ui/timestamp.helpers"
+import { type TimestampBaseOptions, timestampText } from "./timestamp.helpers"
 import { timestampTrigger, type TriggerAttributes } from "./TooltipTrigger"
 
 // `Timestamp` (Effect UI): one instant as the page shows it, with the timezone card on hover, as
 // `../ui/timestamp` draws it. `trigger` is a page tooltip's attributes, which replace the card.
 
-export type { TimestampFormat } from "../ui/timestamp.helpers"
+export type { TimestampFormat } from "./timestamp.helpers"
 
 /** The shared options, with `trigger` as an attributes record. */
 export type TimestampOptions = TimestampBaseOptions & Readonly<{ trigger?: TriggerAttributes | undefined }>

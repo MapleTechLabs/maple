@@ -28,6 +28,7 @@ export const HttpV2IngestKeysLive = HttpApiBuilder.group(MapleApiV2, "ingestKeys
 						V2InsufficientPermissions.make(denial.message),
 					)
 					const keys = yield* ingestKeys.getOrCreate(tenant.orgId, tenant.userId)
+					yield* recordHttpAudit("ingest_key.private_read")
 
 					return toV2IngestKeys(keys)
 				}),

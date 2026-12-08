@@ -1,5 +1,5 @@
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
-import type { IconName } from "../ui/icon.helpers"
+import type { IconName } from "../kit/icon.helpers"
 
 // The AI vendors the ingest gateway stamps (`VENDORS` in apps/ingest/src/ai_session.rs): one record
 // per vendor id with its label, mark and brand colour, each optional.

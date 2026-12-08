@@ -3,8 +3,8 @@ import type { V2StatusPage } from "@maple/domain/http/v2"
 import { DEFAULT_STATUS_PAGE_THEME, type StatusPagePublicSnapshot } from "@maple/domain/status-page"
 import { Schema, Array as Arr } from "effect"
 import { makeComponent, makeDays, makeSnapshot } from "@maple/status-page/fixtures"
-import { type StatusPageSummary, summarizePage } from "../native/model/status-pages/shared/derive"
-import { incident } from "../native/model/status-pages/shared/test-pages"
+import { type StatusPageSummary, summarizePage } from "../pages/status-pages/model/shared/derive"
+import { incident } from "../pages/status-pages/model/shared/test-pages"
 
 // `/lab/status-pages` fixture: a live page with upcoming maintenance, an internal one whose last
 // publish failed, with a draft incident, and a draft page with no components yet.

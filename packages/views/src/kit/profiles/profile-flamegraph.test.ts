@@ -1,23 +1,19 @@
 // @effect-diagnostics experimentalApiUsage:off
-import { baselineDifference, baselineHtml } from "../../parity/baseline"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
-import { Effect, Layer, type Scope } from "effect"
+import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
-import { componentHtml, firstDifference } from "../../parity/render"
 import { layoutFlame } from "../../profiles/flame-geometry"
-import { type FrameScope, profileTree, scopedStacks } from "../../profiles/profile-tree"
+import { profileTree, scopedStacks } from "../../profiles/profile-tree"
 import {
 	MountFlameChart,
 	ProfileFlamegraph,
 	ProfileFlamegraphEvents,
 	ProfileFlamegraphMessage,
 	type ProfileFlamegraphProps,
-	TopFunctionsTable,
 } from "./ProfileFlamegraph"
 
-// The profile flame chart's frame and the top functions table, held to the Foldkit view, and what
-// the chart's reports, the header's controls and a new profile do.
+// What the profile flame chart's reports, the header's controls and a new profile do.
 
 /** Runs a scene in its own scope; its steps throw on a failed check, so a resolved run is a passed one. */
 const expectSteps = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
@@ -56,36 +52,6 @@ const PROPS: ProfileFlamegraphProps = {
 	maxRows: 14,
 	isCompact: true,
 }
-
-describe("profile flame graph parity", () => {
-	const cases: ReadonlyArray<readonly [string, ProfileFlamegraphProps]> = [
-		["a compact chart", PROPS],
-		[
-			"a wide chart over own code",
-			{ ...PROPS, id: "wide", scope: "app", isCompact: false, maxRows: undefined },
-		],
-		["a byte profile", { ...PROPS, id: "bytes", unit: "bytes" }],
-		["no samples", { ...PROPS, id: "empty", input: { stacks: [], totalValue: 0 } }],
-	]
-	for (const [name, props] of cases) {
-		it(name, async () => {
-			const want = await baselineHtml()
-			const got = await componentHtml(ProfileFlamegraph, props, Layer.empty)
-			expect(firstDifference(want, got)).toBeNull()
-		})
-	}
-
-	it("the top functions table, compact and wide, in each scope", async () => {
-		for (const [compact, scope] of [
-			[true, "all"],
-			[false, "all"],
-			[false, "app"],
-		] as const satisfies ReadonlyArray<readonly [boolean, FrameScope]>) {
-			const options = { unit: "nanoseconds", limit: 8, compact, scope }
-			expect(await baselineDifference((h) => TopFunctionsTable(h, INPUT, options))).toBeNull()
-		}
-	})
-})
 
 const { role } = HtmlLocator
 const chart = Locator.attr("role", "application")

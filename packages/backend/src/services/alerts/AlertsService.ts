@@ -301,6 +301,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 				database,
 				runtime,
 				queryEngine,
+				warehouse,
 				anomalyAlerts,
 				destinationDelivery,
 				rulePersistence,

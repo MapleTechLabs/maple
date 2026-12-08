@@ -10,7 +10,7 @@
 import { IncidentTriageModelError, IncidentTriageUnauthorizedError, MapleAiApi } from "@maple/domain/http"
 import { Effect } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
-import { loadLlmSettings, resolveDecisionModel } from "../../platform/Llm"
+import { loadLlmSettings, resolveDecisionModel } from "@maple/ai-platform/llm"
 import { requireInternalServiceBearer } from "../../platform/internal-service-token"
 import { classifyIncident } from "../../triage/incident-classifier"
 

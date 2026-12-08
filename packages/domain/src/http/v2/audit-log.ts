@@ -1,8 +1,14 @@
 import { HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api"
 import { Schema } from "effect"
 import { AuditLogEntryId } from "@maple/primitives"
-import { AuditActorType, AuditLogPersistenceError, AuditLogSource, AuditOutcome } from "../audit-log"
-import { EndpointAccess, handlerChecks } from "../endpoint-access"
+import {
+	AuditActorType,
+	AuditedRead,
+	AuditLogPersistenceError,
+	AuditLogSource,
+	AuditOutcome,
+} from "../audit-log"
+import { EndpointAccess, requires } from "../endpoint-access"
 import { AuthorizationV2 } from "./auth"
 import { wireExample, ListOf, ListQuery, Timestamp } from "./envelopes"
 import { V2InsufficientPermissions, V2ParameterInvalid } from "./errors"
@@ -241,7 +247,7 @@ export class V2AuditLogApiGroup extends HttpApiGroup.make("auditLog")
 			success: AuditLogEntryList,
 			error: [V2ParameterInvalid.schema, V2InsufficientPermissions.schema, auditLogPersistence],
 		})
-			.annotate(EndpointAccess, handlerChecks("audit_log:read"))
+			.annotate(EndpointAccess, requires("audit_log:read"))
 			.annotateMerge(
 				OpenApi.annotations({
 					identifier: "listAuditLogEntries",
@@ -253,6 +259,7 @@ export class V2AuditLogApiGroup extends HttpApiGroup.make("auditLog")
 	)
 	.prefix("/v2/audit_log")
 	.middleware(AuthorizationV2)
+	.annotate(AuditedRead, "audit_log.read")
 	.annotateMerge(
 		OpenApi.annotations({
 			title: "Audit Log",

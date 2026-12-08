@@ -2,11 +2,11 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect } from "effect"
-import { defineNativePage } from "../../native/island"
-import { mcpPageSpec } from "../../native/pages/settings/mcp"
-import { createdMcpKey, mcpConnections, mcpTools } from "../../native/pages/settings/mcp/fixture-wire"
-import { type McpAnswers, mcpIslandFixturePage } from "../../native/pages/settings/mcp/fixtures"
-import type { McpTabModel } from "../../native/pages/settings/mcp/McpTab"
+import { defineNativePage } from "../../island"
+import { mcpPageSpec } from "../../pages/settings/mcp"
+import { createdMcpKey, mcpConnections, mcpTools } from "../../pages/settings/mcp/fixture-wire"
+import { type McpAnswers, mcpIslandFixturePage } from "../../pages/settings/mcp/fixtures"
+import type { McpTabModel } from "../../pages/settings/mcp/McpTab"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 

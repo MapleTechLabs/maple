@@ -338,7 +338,7 @@ export const readAiSessionFacets = Effect.fn("AiSessionReads.facets")(function* 
 ) {
 	const warehouse = yield* WarehouseQueryService
 	yield* Effect.annotateCurrentSpan({ orgId: tenant.orgId })
-	const compiled = CH.compileUnion(Integrations.aiSessionFacetsQuery(), {
+	const compiled = CH.compile(Integrations.aiSessionFacetsQuery(), {
 		orgId: tenant.orgId,
 		startTime: payload.startTime,
 		endTime: payload.endTime,
@@ -347,7 +347,7 @@ export const readAiSessionFacets = Effect.fn("AiSessionReads.facets")(function* 
 		profile: "list",
 		context: "aiSessionsFacets",
 	})
-	// One UNION ALL result carrying every dimension, split by facetType.
+	// Single-scan result carrying every dimension, split by facetType.
 	const pick = (facetType: Integrations.AiSessionFacetType) =>
 		Arr.map(
 			Arr.filter(rows, (row) => row.facetType === facetType),

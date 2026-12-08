@@ -26,7 +26,7 @@ import {
 } from "../../service-map/map/node-card"
 import { AvgCell, CardTooltipTrigger, ErrCell, FrameworkIcon, MetricCell } from "./MapNodeCard"
 import { formatRuntime } from "../../service-map/map/runtime"
-import { typographyClass } from "../../ui/typography.helpers"
+import { typographyClass } from "../typography.helpers"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Eyebrow } from "../Eyebrow"

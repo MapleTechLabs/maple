@@ -3,7 +3,7 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import type { PresenceState, TelemetrySignalKind } from "../data/signal-presence"
-import { SIGNAL_COPY } from "../ui/signal-empty-state.helpers"
+import { SIGNAL_COPY } from "./signal-empty-state.helpers"
 import { Button } from "./Button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "./Empty"
 import { Icon, type IconName } from "./Icon"

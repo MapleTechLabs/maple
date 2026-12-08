@@ -15,7 +15,7 @@ import { WarehouseExecutor, type WarehouseExecutorApi } from "./WarehouseExecuto
 import type { InspectTraceOutput, SpanNode, TimeRange } from "./types"
 import { toLogEntry } from "./row-mappers"
 import { withKeyLogAttributes } from "./search-logs"
-import { parseProjectedAttributes } from "../row-text"
+import { parseProjectedAttributes } from "@maple/query-client"
 import { TRACE_LOOKUP_MAX_HOURS, locateTrace } from "./locate-trace"
 
 import { formatWarehouseDateTime } from "../datetime"

@@ -14,15 +14,15 @@ import {
 	sameRows,
 	virtualizerStream,
 } from "../../lib/virtualizer.helpers"
-import { VirtualRow } from "../../ui/logs/stream-layout"
-import { COUNT_ATTRIBUTE, LAYOUT_ATTRIBUTE, STREAM_ATTRIBUTE } from "../../ui/logs/virtualize.helpers"
+import { VirtualRow } from "./stream-layout"
+import { COUNT_ATTRIBUTE, LAYOUT_ATTRIBUTE, STREAM_ATTRIBUTE } from "./virtualize.helpers"
 
 // The logs stream's virtualizer (Effect UI), as `../../ui/logs/virtualize`: @tanstack/virtual-core
 // with an adaptive row estimate and measuring of every mounted row. The scroller carries its inputs
 // as attributes (row count, wrap, density), so the Mount sees every change the view makes without
 // being re-mounted, and the window reaches the Model only when it changes.
 
-export { COUNT_ATTRIBUTE, LAYOUT_ATTRIBUTE, STREAM_ATTRIBUTE } from "../../ui/logs/virtualize.helpers"
+export { COUNT_ATTRIBUTE, LAYOUT_ATTRIBUTE, STREAM_ATTRIBUTE } from "./virtualize.helpers"
 
 const SCROLL_EVENT = "maple:log-stream-scroll"
 

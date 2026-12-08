@@ -9,12 +9,12 @@ import {
 	ServicePlanetScaleStatsRequest,
 } from "@maple/domain/http"
 import { MapleInternalHttp } from "./warehouse-services"
-import { summarizeSampling } from "@maple/query-engine"
+import { summarizeSampling } from "@maple/query-client"
 import { WarehouseDateTimeString, decodeInput, runWarehouseQuery, wireString } from "./effect-utils"
 import { transformExternalEdge } from "./service-external-edges"
 import { coerceOverviewRows } from "./services"
 
-import { parseWarehouseDateTime } from "@maple/query-engine"
+import { parseWarehouseDateTime } from "@maple/query-client"
 import { default24hTimeRange as defaultTimeRange } from "./timeseries-utils"
 export interface ServiceEdge {
 	sourceService: string

@@ -1,7 +1,7 @@
 // Display helpers for Drain log templates (`clusterLogPatterns` in
 // `@maple/query-engine/observability`). Variables are `<*>` or a named mask (`LOG_TEMPLATE_MASKS`).
 
-import { LOG_TEMPLATE_MASKS } from "@maple/query-engine/observability"
+import { LOG_TEMPLATE_MASKS } from "@maple/query-client/log-patterns"
 import { compareSeverity } from "@maple/ui/lib/severity"
 import { Array as Arr, Record as Rec, String as Str } from "effect"
 

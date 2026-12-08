@@ -3,8 +3,8 @@
 import * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect } from "effect"
-import { defineNativePage } from "../native/island"
-import { settingsPageSpec } from "../native/pages/settings/page"
+import { defineNativePage } from "../island"
+import { settingsPageSpec } from "../pages/settings/page"
 import {
 	type BillingAnswers,
 	type SettingsAnswers,
@@ -12,15 +12,15 @@ import {
 	SETTINGS_NOW,
 	sessionOf,
 	settingsIslandFixturePage,
-} from "../native/pages/settings/page/fixtures"
-import type { SettingsTab } from "../native/pages/settings/page/nav"
-import * as audit from "../native/pages/settings/audit-log/fixture-audit"
-import * as automation from "../native/pages/settings/automation/fixture-automation"
-import * as billing from "../native/pages/settings/billing/fixture-billing"
-import * as ingestion from "../native/pages/settings/ingestion/fixture-ingestion"
-import { retentionPolicy, retentionSources } from "../native/pages/settings/retention/fixture-retention"
-import * as sso from "../native/pages/settings/sso/fixture-sso"
-import type { AuditPage } from "../native/queries/settings-audit"
+} from "../pages/settings/page/fixtures"
+import type { SettingsTab } from "../pages/settings/page/nav"
+import * as audit from "../pages/settings/audit-log/fixture-audit"
+import * as automation from "../pages/settings/automation/fixture-automation"
+import * as billing from "../pages/settings/billing/fixture-billing"
+import * as ingestion from "../pages/settings/ingestion/fixture-ingestion"
+import { retentionPolicy, retentionSources } from "../pages/settings/retention/fixture-retention"
+import * as sso from "../pages/settings/sso/fixture-sso"
+import type { AuditPage } from "../queries/settings-audit"
 import { AppRoute } from "../route"
 import { nativeShellLab } from "./native-shell-lab"
 

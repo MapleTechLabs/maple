@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Array as Arr, Effect, Layer, Option, String as Str } from "effect"
-import { WarehouseUpstreamError } from "@maple/domain/http"
+import { WarehouseUpstreamError } from "@maple/domain/http/warehouse-errors"
 import { getSessionTraces } from "./session-replays"
 import { WarehouseExecutor } from "./WarehouseExecutor"
 import type { WarehouseExecutorApi } from "./WarehouseExecutor"

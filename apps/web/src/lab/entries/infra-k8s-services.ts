@@ -2,17 +2,17 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
 import { Array as Arr, Option } from "effect"
-import { defineNativePage } from "../../native/island"
-import { serviceLensPageSpec } from "../../native/pages/infra/service-lens"
-import { ServiceLensPageNoDeps } from "../../native/pages/infra/service-lens/ServiceLensPage"
+import { defineNativePage } from "../../island"
+import { serviceLensPageSpec } from "../../pages/infra/service-lens"
+import { ServiceLensPageNoDeps } from "../../pages/infra/service-lens/ServiceLensPage"
 import {
 	LINKED,
 	RAIL_NAMES,
 	RAIL_WORKLOADS,
 	SERVICE_LENS_STATES,
 	type ServiceLensAnswers,
-} from "../../native/pages/infra/service-lens/fixture-data"
-import { serviceLensIslandLayers } from "../../native/pages/infra/service-lens/fixtures"
+} from "../../pages/infra/service-lens/fixture-data"
+import { serviceLensIslandLayers } from "../../pages/infra/service-lens/fixtures"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 import { LONG_SERVICE } from "../worst-case-fixture"

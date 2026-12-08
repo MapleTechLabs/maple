@@ -1,0 +1,32 @@
+{
+	"name": "@maple/ai-platform",
+	"private": true,
+	"type": "module",
+	"sideEffects": false,
+	"exports": {
+		"./budgets": "./src/budgets.ts",
+		"./coalesce-deltas": "./src/coalesce-deltas.ts",
+		"./genai-spans": "./src/genai-spans.ts",
+		"./llm": "./src/Llm.ts",
+		"./reported-cost": "./src/reported-cost.ts",
+		"./workers-ai-http-client": "./src/WorkersAiHttpClient.ts"
+	},
+	"scripts": {
+		"test": "vitest run",
+		"typecheck": "tsrs --noEmit"
+	},
+	"dependencies": {
+		"@effect/ai-openai-compat": "catalog:effect",
+		"@effect/ai-openrouter": "catalog:effect",
+		"@maple/backend": "workspace:*",
+		"@maple/domain": "workspace:*",
+		"@yielded/agent": "0.1.0-beta.192",
+		"effect": "catalog:effect"
+	},
+	"devDependencies": {
+		"@effect/vitest": "catalog:effect",
+		"@types/node": "catalog:tooling",
+		"typescript": "catalog:tooling",
+		"vitest": "catalog:"
+	}
+}

@@ -98,10 +98,15 @@ const setup = (
 	chatSessions?: ChatSessionsApi,
 ) => {
 	const testDb = createTestDb(trackedDbs)
-	const opts: { alertFlowsFlag?: AlertFlowsFlag; chatSessions?: ChatSessionsApi } = {}
-	if (alertFlowsFlag !== undefined) opts.alertFlowsFlag = alertFlowsFlag
-	if (chatSessions !== undefined) opts.chatSessions = chatSessions
-	return Layer.merge(makeLayer(testDb, makeWarehouseStub(state), opts), testDb.layer)
+	const overrides =
+		alertFlowsFlag !== undefined && chatSessions !== undefined
+			? { alertFlowsFlag, chatSessions }
+			: alertFlowsFlag !== undefined
+				? { alertFlowsFlag }
+				: chatSessions !== undefined
+					? { chatSessions }
+					: {}
+	return Layer.merge(makeLayer(testDb, makeWarehouseStub(state), overrides), testDb.layer)
 }
 
 const snapshot = Effect.gen(function* () {

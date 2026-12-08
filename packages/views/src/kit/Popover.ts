@@ -4,12 +4,12 @@ import { Command, type Component, Mount, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Duration, Effect, Option, Schema, Stream } from "effect"
-import { type AnchoredEvent, anchoredPopup } from "../ui/overlay/anchored"
-import { fitPositionerToPopup } from "../ui/overlay/auto-resize"
-import { popupId, portalId, triggerId } from "../ui/overlay/popup-state.helpers"
-import { Align, positionDefaults, Side } from "../ui/overlay/position"
-import { SR_ONLY_STYLE } from "../ui/overlay/transition.helpers"
-import { descriptionId, titleId } from "../ui/popover.helpers"
+import { type AnchoredEvent, anchoredPopup } from "./overlay/anchored"
+import { fitPositionerToPopup } from "./overlay/auto-resize"
+import { popupId, portalId, triggerId } from "./overlay/popup-state.helpers"
+import { Align, positionDefaults, Side } from "./overlay/position"
+import { SR_ONLY_STYLE } from "./overlay/transition.helpers"
+import { descriptionId, titleId } from "./popover.helpers"
 import {
 	popoverDescriptionStyles,
 	popoverPopupStyles,
@@ -17,8 +17,8 @@ import {
 	popoverTitleStyles,
 	popoverViewportScrollStyles,
 	popoverViewportStyles,
-} from "../ui/popover.styles"
-import { liftToTopLayer } from "../ui/overlay/top-layer"
+} from "./popover.styles"
+import { liftToTopLayer } from "./overlay/top-layer"
 import {
 	FocusGuard,
 	isPopupMounted,
@@ -34,7 +34,7 @@ import { styleText } from "./style-text"
 // the parent owns `open` and hears `RequestedOpen` / `RequestedClose` (the trigger, Escape, a press
 // outside, a Close button, the hover delays); `PopoverWithTrigger` and `PopoverPortal` draw it.
 
-export { descriptionId, titleId } from "../ui/popover.helpers"
+export { descriptionId, titleId } from "./popover.helpers"
 
 export const PopoverProps = Schema.Struct({
 	id: Schema.String,

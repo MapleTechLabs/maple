@@ -3,7 +3,7 @@
 import type { Html } from "effect/ui/html"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
-import type { StatusLabelBaseOptions } from "../ui/status-label.helpers"
+import type { StatusLabelBaseOptions } from "./status-label.helpers"
 import { StatusDot } from "./StatusDot"
 import { Typography } from "./Typography"
 

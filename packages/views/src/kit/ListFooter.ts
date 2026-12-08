@@ -3,15 +3,15 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { countText } from "../ui/list-footer.helpers"
+import { countText } from "./list-footer.helpers"
 import {
 	listFooterCenterStyles,
 	listFooterStartStyles,
 	listFooterStyles,
 	loadingMoreRowSpinnerStyles,
 	loadingMoreRowStyles,
-} from "../ui/list-footer.styles"
-import { spinnerStyles } from "../ui/spinner.styles"
+} from "./list-footer.styles"
+import { spinnerStyles } from "./spinner.styles"
 import { Button } from "./Button"
 import { Icon } from "./Icon"
 

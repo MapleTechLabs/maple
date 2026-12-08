@@ -6,7 +6,7 @@ import type { Layer } from "effect"
 import type { Toolkit } from "effect/ai"
 import type { ReviewTurnState } from "./review/completion"
 import type { RunUsage } from "./usage"
-import type { GenAiContent } from "../platform/genai-spans"
+import type { GenAiContent } from "@maple/ai-platform/genai-spans"
 
 export const SUBMIT_DIAGNOSIS = "submit_diagnosis"
 export const SUBMIT_REVIEW = "submit_review"

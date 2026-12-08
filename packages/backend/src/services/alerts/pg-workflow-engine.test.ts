@@ -8,9 +8,10 @@ import {
 	type AlertFlowRunRow,
 } from "@maple/db/tables"
 import { AlertFlowId, AlertFlowRunId, AlertRuleId, OrgId } from "@maple/domain/http"
-import { Database } from "@maple/backend/platform/DatabaseLive"
+import { Database, DatabaseError, type DatabaseApi } from "@maple/backend/platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
-import { Array as Arr, Cause, Duration, Effect, Exit, Schema } from "effect"
+import { Array as Arr, Cause, Deferred, Duration, Effect, Exit, Fiber, Schema } from "effect"
+import { TestClock } from "effect/testing"
 import { Activity, DurableClock, DurableDeferred, Workflow } from "effect/workflow"
 import {
 	completeFlowDeferred,
@@ -697,4 +698,148 @@ describe("PgWorkflowEngine", () => {
 			}).pipe(Effect.provide(testDb.layer))
 		},
 	)
+
+	it.effect("lease heartbeat abandons the run mid-tick when another tick bumps attempt", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			const database = yield* Database
+			const run1 = yield* seedRun(1)
+			const entered = yield* Deferred.make<void>()
+			const release = yield* Deferred.make<void>()
+
+			const execute = () =>
+				Effect.gen(function* () {
+					const val = yield* Activity.make({
+						name: "slow:work",
+						success: Schema.String,
+						execute: Effect.gen(function* () {
+							yield* Deferred.succeed(entered, undefined)
+							yield* Deferred.await(release)
+							return "never"
+						}),
+					})
+					return { status: "completed" as const, value: val }
+				})
+
+			const fiber = yield* Effect.forkChild(
+				runClaimedWorkflow({
+					database,
+					now: Effect.succeed(2_000),
+					run: run1,
+					decideAt: 1_000,
+					workflow: TestWorkflow,
+					payload: { runId },
+					execute,
+					onSuspend: (_db, _run, earliest, decideAt) =>
+						Effect.succeed({ status: "running", nextWakeAt: earliest ?? decideAt + 60_000 }),
+					statusForSuccess: (v) => v.status,
+					leaseRenewMs: 5_000,
+				}),
+			)
+
+			yield* Deferred.await(entered)
+			// Another tick takes over the run (attempt -> 2) while this tick is still inside the activity.
+			yield* database.execute((db) =>
+				db.run(
+					PG.update(AlertFlowRuns)
+						.set({ attempt: 2, claimedAt: 2_000 })
+						.where(($) => [$.id.eq(runId)]),
+				),
+			)
+			// Trigger the 5s lease heartbeat; 0 rows updated must interrupt and abandon the run.
+			yield* TestClock.adjust("5 seconds")
+			const res = yield* Fiber.join(fiber)
+			assert.strictEqual(res.outcome, "abandoned")
+		}).pipe(Effect.provide(testDb.layer))
+	})
+
+	it.effect("lease heartbeat survives a transient DB error and keeps the run alive to completion", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			const database = yield* Database
+			const run1 = yield* seedRun(1)
+			const entered = yield* Deferred.make<void>()
+			const release = yield* Deferred.make<void>()
+			const renewalFailed = yield* Deferred.make<void>()
+			const renewalSucceeded = yield* Deferred.make<void>()
+			let failNextRenewal = false
+			let watchNextRenewal = false
+
+			const flakyDatabase: DatabaseApi = {
+				execute: (fn) => {
+					if (failNextRenewal) {
+						failNextRenewal = false
+						return Deferred.succeed(renewalFailed, undefined).pipe(
+							Effect.andThen(
+								Effect.fail(
+									new DatabaseError({
+										message: "transient connection reset",
+										cause: new Error("connection reset"),
+									}),
+								),
+							),
+						)
+					}
+					if (watchNextRenewal) {
+						watchNextRenewal = false
+						return database
+							.execute(fn)
+							.pipe(Effect.tap(() => Deferred.succeed(renewalSucceeded, undefined)))
+					}
+					return database.execute(fn)
+				},
+			}
+
+			const execute = () =>
+				Effect.gen(function* () {
+					const val = yield* Activity.make({
+						name: "slow:work",
+						success: Schema.String,
+						execute: Effect.gen(function* () {
+							yield* Deferred.succeed(entered, undefined)
+							yield* Deferred.await(release)
+							return "completed_after_blip"
+						}),
+					})
+					return { status: "completed" as const, value: val }
+				})
+
+			const fiber = yield* Effect.forkChild(
+				runClaimedWorkflow({
+					database: flakyDatabase,
+					now: Effect.succeed(2_000),
+					run: run1,
+					decideAt: 1_000,
+					workflow: TestWorkflow,
+					payload: { runId },
+					execute,
+					onSuspend: (_db, _run, earliest, decideAt) =>
+						Effect.succeed({ status: "running", nextWakeAt: earliest ?? decideAt + 60_000 }),
+					statusForSuccess: (v) => v.status,
+					leaseRenewMs: 5_000,
+				}),
+			)
+
+			yield* Deferred.await(entered)
+			// First heartbeat hits a transient DB failure; the run must NOT abandon.
+			failNextRenewal = true
+			yield* TestClock.adjust("5 seconds")
+			yield* Deferred.await(renewalFailed)
+
+			// Second heartbeat succeeds and updates claimedAt while the activity is still running.
+			watchNextRenewal = true
+			yield* TestClock.adjust("5 seconds")
+			yield* Deferred.await(renewalSucceeded)
+			const midRun = yield* loadRun()
+			assert.strictEqual(midRun.claimedAt, 2_000)
+
+			// Let the activity finish and verify the workflow completes normally.
+			yield* Deferred.succeed(release, undefined)
+			const res = yield* Fiber.join(fiber)
+			assert.strictEqual(res.outcome, "completed")
+			if (res.outcome === "completed") {
+				assert.strictEqual(res.value.value, "completed_after_blip")
+			}
+		}).pipe(Effect.provide(testDb.layer))
+	})
 })

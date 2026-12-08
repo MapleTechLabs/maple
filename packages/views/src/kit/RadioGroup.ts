@@ -4,15 +4,15 @@ import type { View } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, Option } from "effect"
-import type { RadioItem } from "../ui/radio-group.helpers"
-import { radioGroupStyles, radioIndicatorStyles, radioStyles } from "../ui/radio-group.styles"
+import type { RadioItem } from "./radio-group.helpers"
+import { radioGroupStyles, radioIndicatorStyles, radioStyles } from "./radio-group.styles"
 import { HiddenInput, labelIdOf, spaceKey } from "./Choice"
 
 // `RadioGroup` (Effect UI): one choice from a short visible list, the checked radio its tab stop,
 // as `../ui/radio-group`. Controlled: the owner keeps the value. Arrow keys ask `onMove` for the
 // next enabled radio; the owner checks it and moves focus there with `focusRadio`.
 
-export type { RadioItem } from "../ui/radio-group.helpers"
+export type { RadioItem } from "./radio-group.helpers"
 
 export const labelId = labelIdOf
 

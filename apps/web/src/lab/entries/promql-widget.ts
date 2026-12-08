@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { DashboardId } from "@maple/domain/http"
-import { defineNativePage } from "../../native/island"
-import { dashboardWidgetSpec } from "../../native/pages/dashboards/widget"
+import { defineNativePage } from "../../island"
+import { dashboardWidgetSpec } from "../../pages/dashboards/widget"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 import { PROMQL_LAB_ITEMS, type PromqlLabItem, promqlLabPage } from "../promql-widget-lab"

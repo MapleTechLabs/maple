@@ -1,4 +1,4 @@
-import { formatWarehouseDateTime } from "@maple/query-engine"
+import { formatWarehouseDateTime } from "@maple/query-client"
 import { inferBucketSeconds } from "@maple/ui/lib/format"
 import { SEVERITY_ORDER } from "@maple/ui/lib/severity"
 import { toEpochMs } from "@maple/ui/lib/time-format"

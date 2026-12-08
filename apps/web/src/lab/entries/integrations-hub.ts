@@ -1,10 +1,10 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Array as Arr, Option } from "effect"
-import { defineNativePage } from "../../native/island"
-import { integrationsHubPageSpec } from "../../native/pages/integrations"
-import { hubIslandFixturePage } from "../../native/pages/integrations/hub-fixtures"
-import { type HubAnswers, HUB_STATES } from "../../native/pages/integrations/hub-states"
+import { defineNativePage } from "../../island"
+import { integrationsHubPageSpec } from "../../pages/integrations"
+import { hubIslandFixturePage } from "../../pages/integrations/hub-fixtures"
+import { type HubAnswers, HUB_STATES } from "../../pages/integrations/hub-states"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 

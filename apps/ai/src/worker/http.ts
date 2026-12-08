@@ -1,7 +1,7 @@
 import { IsolateAge } from "@maple/infra/isolate-age"
 import { WorkerPlatformLive, forIsolate, bridgeHandler, waitUntilOfEvent } from "@maple/infra/worker-http"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
-import { AfterResponse } from "@maple/backend/platform/after-response"
+import { provideAfterResponse } from "@maple/backend/platform/after-response"
 import {
 	API_CORS_RESPONSE_HEADERS,
 	API_TIMING_ALLOW_ORIGIN,
@@ -126,7 +126,7 @@ export const makeFetch = <E, EMcp = E>(
 			const afterResponse = yield* afterResponseRunner
 			return yield* withPgConnectionScope(built.value).pipe(
 				Effect.map(HttpServerResponse.setHeader("timing-allow-origin", API_TIMING_ALLOW_ORIGIN)),
-				Effect.provideService(AfterResponse, afterResponse),
+				provideAfterResponse(afterResponse),
 			)
 		}).pipe(
 			// oxlint-disable-next-line effecttsgo/strict-effect-provide -- the request IS the boundary the ports belong to.

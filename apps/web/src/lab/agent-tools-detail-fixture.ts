@@ -10,7 +10,7 @@ import {
 	type ToolSeriesPoint,
 	type ToolTotals,
 } from "@maple/web-data/lib/tool-analytics"
-import type { ErrorDetail } from "../native/pages/agent-sessions/tool/modal-data"
+import type { ErrorDetail } from "../pages/agent-sessions/tool/modal-data"
 import {
 	BUCKET_MS,
 	BUCKETS,

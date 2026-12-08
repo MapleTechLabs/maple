@@ -4,7 +4,7 @@ import { Command, UiSchema } from "effect/ui"
 import { WorldDocument, WorldEntityRecord } from "@maple/domain/http"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Result, Schema } from "effect"
-import * as Scene3d from "../../native/model/service-map/scene3d"
+import * as Scene3d from "../../pages/service-map/model/scene3d"
 import { applyInMemory } from "./memory-world"
 
 // `/lab/service-map-3d`: the 3D viewport (Effect UI) over the sample topology, with the inventory

@@ -2,17 +2,17 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
 import { Array as Arr, Option } from "effect"
-import { defineNativePage } from "../../native/island"
-import { workloadPageSpec } from "../../native/pages/infra-integrations/gcp-workload"
+import { defineNativePage } from "../../island"
+import { workloadPageSpec } from "../../pages/infra-integrations/gcp-workload"
 import {
 	nameOf,
 	searchOf,
 	WORKLOAD_STATES,
 	type WorkloadAnswers,
 	workloadOf,
-} from "../../native/pages/infra-integrations/gcp-workload/fixture-data"
-import { workloadIslandLayers } from "../../native/pages/infra-integrations/gcp-workload/fixtures"
-import { WorkloadPageNoDeps } from "../../native/pages/infra-integrations/gcp-workload/WorkloadPage"
+} from "../../pages/infra-integrations/gcp-workload/fixture-data"
+import { workloadIslandLayers } from "../../pages/infra-integrations/gcp-workload/fixtures"
+import { WorkloadPageNoDeps } from "../../pages/infra-integrations/gcp-workload/WorkloadPage"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 

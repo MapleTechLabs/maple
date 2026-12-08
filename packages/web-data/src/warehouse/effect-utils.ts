@@ -1,4 +1,4 @@
-import { formatWarehouseDateTime } from "@maple/query-engine"
+import { formatWarehouseDateTime } from "@maple/query-client"
 import {
 	TinybirdDateTime,
 	type QueryEngineExecuteRequest,

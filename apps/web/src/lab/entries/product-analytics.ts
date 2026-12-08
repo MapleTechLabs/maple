@@ -3,9 +3,9 @@
 import { Component } from "effect/ui"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect } from "effect"
-import { defineNativePage } from "../../native/island"
-import { productAnalyticsPageSpec } from "../../native/pages/product-analytics"
-import type { Search } from "../../native/pages/product-analytics/definition"
+import { defineNativePage } from "../../island"
+import { productAnalyticsPageSpec } from "../../pages/product-analytics"
+import type { Search } from "../../pages/product-analytics/definition"
 import {
 	ATTRIBUTE_KEYS,
 	BREAKDOWNS,
@@ -21,13 +21,13 @@ import {
 	SIGNUP_TO_PAID,
 	USER_PROPERTY_KEYS,
 	WITHIN_SECONDS,
-} from "../../native/pages/product-analytics/fixture-data"
+} from "../../pages/product-analytics/fixture-data"
 import {
 	isThisWindow,
 	type ProductAnalyticsAnswers,
 	productAnalyticsIslandLayers,
-} from "../../native/pages/product-analytics/fixtures"
-import { ProductAnalyticsPageNoDeps } from "../../native/pages/product-analytics/ProductAnalyticsPage"
+} from "../../pages/product-analytics/fixtures"
+import { ProductAnalyticsPageNoDeps } from "../../pages/product-analytics/ProductAnalyticsPage"
 import { AppRoute } from "../../route"
 import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"

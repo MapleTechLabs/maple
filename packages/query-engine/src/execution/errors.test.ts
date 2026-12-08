@@ -9,7 +9,7 @@ import {
 	WarehouseQuotaExceededError,
 	WarehouseSchemaDriftError,
 	WarehouseUpstreamError,
-} from "@maple/domain/http"
+} from "@maple/domain/http/warehouse-errors"
 import { cleanErrorMessage, mapWarehouseError, toWarehouseQueryError } from "./errors"
 import { WarehouseDriverError } from "./driver-error"
 import { String as Str, Array as Arr } from "effect"

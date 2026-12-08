@@ -17,7 +17,7 @@ import {
 	RoleName,
 	UserId,
 } from "@maple/primitives"
-import { QueryBuilderQueryDraftSchema } from "./query-engine"
+import { QueryBuilderQueryDraftSchema } from "@maple/query-model"
 import { HttpTaggedError } from "./error-policy"
 import { AnomalySignalType } from "./anomalies"
 

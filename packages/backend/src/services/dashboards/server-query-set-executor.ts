@@ -12,29 +12,42 @@
  * be a second set of bucketing, formula and comparison-window decisions to keep
  * in step, and they would drift.
  */
-import { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
+import { QUERY_ENGINE_BATCH_MAX, QueryEngineExecuteRequest } from "@maple/domain/query-engine"
 import type { QuerySetExecutor } from "@maple/query-engine/query-set"
-import { Effect } from "effect"
+import { Effect, Semaphore } from "effect"
 import type { QueryEngineServiceApi } from "@maple/backend/services/warehouse/QueryEngineService"
 import type { TenantContext } from "@maple/domain/http"
+
+/**
+ * Per-request server-side concurrency ceiling, equal to `QE_BATCH_CONCURRENCY` /
+ * `QUERY_ENGINE_BATCH_MAX` (4) so `runQuerySet`'s unbounded fan-out stays inside
+ * Cloudflare's 6-connection limit without restricting browser per-tick batching.
+ */
+export const QE_BATCH_CONCURRENCY = QUERY_ENGINE_BATCH_MAX
 
 export const makeServerQuerySetExecutor = (
 	tenant: TenantContext,
 	queryEngine: QueryEngineServiceApi,
-): QuerySetExecutor<unknown> => ({
-	execute: (request) =>
-		queryEngine
-			.execute(
-				tenant,
-				new QueryEngineExecuteRequest({
-					startTime: request.startTime,
-					endTime: request.endTime,
-					query: request.query,
-				}),
-			)
-			.pipe(Effect.map((response) => response.result)),
-	// The failure's own message. `displayError` is a web concern — the runner
-	// only needs a string for the per-query card, and on this side the tagged
-	// error already carries a useful one.
-	describeError: (error) => (error instanceof Error ? error.message : "Query failed"),
-})
+	concurrency: number = QE_BATCH_CONCURRENCY,
+): QuerySetExecutor<unknown> => {
+	const semaphore = Semaphore.makeUnsafe(Math.max(1, Math.floor(concurrency)))
+	return {
+		execute: (request) =>
+			semaphore.withPermits(1)(
+				queryEngine
+					.execute(
+						tenant,
+						new QueryEngineExecuteRequest({
+							startTime: request.startTime,
+							endTime: request.endTime,
+							query: request.query,
+						}),
+					)
+					.pipe(Effect.map((response) => response.result)),
+			),
+		// The failure's own message. `displayError` is a web concern — the runner
+		// only needs a string for the per-query card, and on this side the tagged
+		// error already carries a useful one.
+		describeError: (error) => (error instanceof Error ? error.message : "Query failed"),
+	}
+}

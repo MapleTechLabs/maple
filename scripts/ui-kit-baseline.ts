@@ -68,7 +68,8 @@ for (const { code, filename } of diagnostics) {
 	const rule = code?.match(/^maple\((.+)\)$/)?.[1]
 	const ruleCounts = rule === undefined ? undefined : counts[rule]
 	if (rule === undefined || !RULES.includes(rule) || ruleCounts === undefined) continue
-	ruleCounts[filename] = (ruleCounts[filename] ?? 0) + 1
+	const normalized = filename.replaceAll("\\", "/")
+	ruleCounts[normalized] = (ruleCounts[normalized] ?? 0) + 1
 }
 
 const previous = Schema.decodeSync(Schema.fromJsonString(Baseline))(readFileSync(baselineFile, "utf8"))

@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Duration, Effect, Exit, Layer, Option, Redacted, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
-import { InternalScrapeTarget, type ScrapeResultReport } from "@maple/domain/http"
+import { InternalScrapeTarget, type ScrapeResultReport } from "@maple/domain/http/scraper-internal"
 import { ApiClient, ApiRequestError, type ApiClientApi } from "./ApiClient"
 import { ScraperEnv, type ScraperEnvConfig } from "./Env"
 import { DELIVERY_BLOCKED_BACKOFF, startJitterMs } from "./policy"

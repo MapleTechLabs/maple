@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { rowSelectedClass } from "../ui/list-row.styles"
+import { rowSelectedClass } from "./list-row.styles"
 import { ROW_FOCUSED_CLASS, rowFocusAttributes } from "./RowFocus"
 
 // `SelectableRow` (Effect UI): a bespoke row's frame (a `div`, or a link with `href`) with
