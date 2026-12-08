@@ -111,4 +111,32 @@ describe("buildQueryBuilderBar", () => {
 		expect(bars.length).toBe(300)
 		expect(Arr.every(bars, (bar) => bar.width > 0)).toBe(true)
 	})
+
+	test("stacked bars keep positive width across 60 buckets in a narrow 200px chart", () => {
+		const start = Date.UTC(2026, 9, 1, 12, 0)
+		const data = Arr.makeBy(60, (index) => ({
+			bucket: new Date(start + index * 60_000).toISOString(),
+			a: 10 + index,
+			b: 20 + index,
+		}))
+		const built = buildQueryBuilderBar({
+			_tag: "QueryBuilderBar",
+			data,
+			colors: { a: "#111", b: "#222" },
+			fallbackColor: "#999",
+			unit: null,
+			stacked: true,
+			showTooltip: false,
+			nowMs: start + 120 * 60_000,
+			timeZone: "UTC",
+		})
+		const { tooltip: _tooltip, ...definition } = built.definition
+		const nodes =
+			"marks" in definition
+				? flatten(createChartScene(definition, { width: 200, height: 160 }).nodes)
+				: []
+		const bars = Arr.filter(nodes, (node) => node.kind === "rect")
+		expect(bars.length).toBe(120)
+		expect(Arr.every(bars, (bar) => bar.width > 0)).toBe(true)
+	})
 })
