@@ -336,7 +336,7 @@ describe("OnboardingChecklistService.read", () => {
 		const testDb = createTestDb(trackedDbs)
 		return Effect.gen(function* () {
 			const service = yield* OnboardingChecklistService
-			yield* TestClock.adjust(`${25 * 60 * 60 * 1000} millis`)
+			yield* TestClock.adjust(`${ONBOARDING_REWARD_WINDOW_MS + 60 * 60 * 1000} millis`)
 			world.rulesFail = true // would defect if reached
 			const report = yield* service.read(tenant)
 			assert.strictEqual(report.status, "expired")
@@ -410,7 +410,7 @@ describe("OnboardingChecklistService.read", () => {
 })
 
 describe("first-data stamping on an org without onboarding state", () => {
-	const DAY_AND_AN_HOUR_MS = 25 * 60 * 60 * 1000
+	const PAST_WINDOW_MS = ONBOARDING_REWARD_WINDOW_MS + 60 * 60 * 1000
 	const stampFirstData = Effect.gen(function* () {
 		const onboarding = yield* OnboardingService
 		const organizations = yield* OrganizationService
@@ -426,11 +426,11 @@ describe("first-data stamping on an org without onboarding state", () => {
 		const world = freshWorld()
 		const testDb = createTestDb(trackedDbs)
 		return Effect.gen(function* () {
-			yield* TestClock.adjust(`${DAY_AND_AN_HOUR_MS} millis`)
+			yield* TestClock.adjust(`${PAST_WINDOW_MS} millis`)
 			assert.isTrue(yield* stampFirstData)
 			const row = yield* (yield* OnboardingService).findState(ORG)
 			assert.strictEqual(Option.getOrNull(row)?.createdAt, 0)
-			assert.strictEqual(Option.getOrNull(row)?.firstDataReceivedAt, DAY_AND_AN_HOUR_MS)
+			assert.strictEqual(Option.getOrNull(row)?.firstDataReceivedAt, PAST_WINDOW_MS)
 			const report = yield* (yield* OnboardingChecklistService).read(tenant)
 			assert.strictEqual(report.status, "expired")
 		}).pipe(Effect.provide(makeLayer(world, testDb)))

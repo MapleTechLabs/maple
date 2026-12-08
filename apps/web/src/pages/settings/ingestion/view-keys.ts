@@ -8,6 +8,7 @@ import { denialReason } from "../../../kit/session-grants"
 import { CredentialRow, CredentialRowEvents } from "../../../kit/CredentialRow"
 import {
 	canRollKeys,
+	canViewKeys,
 	failureOf,
 	type IngestionCtx,
 	IngestionTabMessage as Msg,
@@ -50,7 +51,9 @@ export const ingestKeyRows = (h: H, ctx: IngestionCtx) => {
 			className: "rounded-none border-0 px-4 py-3",
 		})
 	const canRoll = canRollKeys(ctx.props)
-	return Arr.map(KEY_ROWS, (row) =>
+	const showPrivate = canViewKeys(ctx.props) && (keys === null || keys.private_key !== null)
+	const visibleRows = showPrivate ? KEY_ROWS : Arr.filter(KEY_ROWS, (row) => row.kind === "public")
+	return Arr.map(visibleRows, (row) =>
 		CredentialRow(h, {
 			key: `key-${row.kind}`,
 			props: {

@@ -9,8 +9,8 @@
 import { Schema, Array as Arr } from "effect"
 import { HttpTaggedError } from "./http/error-policy"
 
-/** How long after org creation the reward stays claimable. */
-export const ONBOARDING_REWARD_WINDOW_MS = 24 * 60 * 60 * 1000
+/** How long after org creation the reward stays claimable (14 days, aligned with the free trial). */
+export const ONBOARDING_REWARD_WINDOW_MS = 14 * 24 * 60 * 60 * 1000
 export const ONBOARDING_REWARD_AMOUNT_USD = 30
 /** Id of the Autumn reward the API applies to the org's subscription; defined in `apps/api/autumn.config.ts`. */
 export const ONBOARDING_REWARD_ID = "onboarding_checklist"

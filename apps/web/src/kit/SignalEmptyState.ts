@@ -8,7 +8,8 @@ import { DocsLink } from "@maple/views/kit/DocsLink"
 import { Icon } from "@maple/views/kit/Icon"
 import { EmptyActions, SignalEmptyState as SharedSignalEmptyState } from "@maple/views/kit/SignalEmptyState"
 import { type DocsPage, docsUrl } from "./docs"
-import { SIGNAL_SETUP } from "./signal-empty-state"
+import type { FrameworkId } from "./sdk-snippets"
+import { SIGNAL_SETUP, type SignalSetup } from "./signal-empty-state"
 
 // The shared signal empty state with the dashboard's on-ramp (Effect UI), as
 // `page/kit/signal-empty-state`: the ingestion settings and a setup guide.
@@ -27,6 +28,10 @@ export type DashboardSignalEmptyStateOptions<M> = Readonly<{
 	guideDocs?: DocsPage | undefined
 	/** The setup guide the absent state links in place of the signal's. */
 	setupDocs?: DocsPage | undefined
+	/** Preselect a framework on `/settings/ingestion` when following the setup button. */
+	setupFramework?: FrameworkId | undefined
+	/** Preselect a setup tab (`install` | `instrument` | `agent`) on `/settings/ingestion`. */
+	setupTab?: "install" | "instrument" | "agent" | undefined
 	isFiltered?: boolean | undefined
 	/** The message the "Clear filters" button sends. */
 	onClearFilters?: M | undefined
@@ -36,15 +41,30 @@ export type DashboardSignalEmptyStateOptions<M> = Readonly<{
 	className?: string | undefined
 }>
 
+const ingestionHref = (
+	framework: FrameworkId | undefined,
+	setupTab: "install" | "instrument" | "agent" | undefined,
+): string => {
+	const params = new URLSearchParams()
+	if (framework !== undefined) params.set("framework", framework)
+	if (setupTab !== undefined) params.set("setupTab", setupTab)
+	const query = params.toString()
+	return query === "" ? "/settings/ingestion" : `/settings/ingestion?${query}`
+}
+
 export const SignalEmptyState = <M>(h: Html.H<M>, options: DashboardSignalEmptyStateOptions<M>) => {
-	const setup = SIGNAL_SETUP[options.signal]
+	const setup: SignalSetup = SIGNAL_SETUP[options.signal]
+	const href = ingestionHref(
+		options.setupFramework ?? setup.setupFramework,
+		options.setupTab ?? setup.setupTab,
+	)
 	return SharedSignalEmptyState(h, {
 		...options,
 		onramp: {
 			source: [setup.source],
 			content: [
 				EmptyActions(h).children(
-					LinkButton(h, { size: "sm", className: "gap-2", href: "/settings/ingestion" }, [
+					LinkButton(h, { size: "sm", className: "gap-2", href }, [
 						Icon(h, "ConnectionIcon"),
 						options.action ?? setup.action,
 					]),

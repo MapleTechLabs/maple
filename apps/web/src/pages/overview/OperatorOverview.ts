@@ -88,7 +88,9 @@ import {
 	RetryOverviewReads,
 	SaveFacetsHint,
 	SaveSetupState,
+	SendOverviewTestTrace,
 } from "./messages"
+import { agentHandoffLayers } from "../onboarding/quick-start/AgentHandoff"
 import { CARD_IDS, MetricsGrid, type MetricsData, THEME_TOKENS } from "./Metrics"
 import {
 	exploreHref,
@@ -647,6 +649,20 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 			$.model.setup === null ? $.model : $.evolve({ setup: { ...$.model.setup, setupTab: value } }),
 		PickedPackageTab: ($, { value }) =>
 			$.model.setup === null ? $.model : $.evolve({ setup: { ...$.model.setup, packageTab: value } }),
+		ClickedSendTestTrace: ($, { apiKey }) =>
+			$.model.setup === null || $.model.setup.testTrace._tag === "Sending"
+				? $.model
+				: $.evolve({ setup: { ...$.model.setup, testTrace: { _tag: "Sending" } } }).run(
+						SendOverviewTestTrace.make({ apiKey }),
+					),
+		SucceededSendTestTrace: ($) =>
+			$.model.setup === null
+				? $.model
+				: $.evolve({ setup: { ...$.model.setup, testTrace: { _tag: "Sent" } } }),
+		FailedSendTestTrace: ($, { message }) =>
+			$.model.setup === null
+				? $.model
+				: $.evolve({ setup: { ...$.model.setup, testTrace: { _tag: "Failed", message } } }),
 		// A tick during a slow read waits for it: a new window would drop its answer.
 		TickedSetupPoll: ($) =>
 			!isSetupMounted($.model, $.queries) || $.queries.setupServices.waiting
@@ -805,6 +821,8 @@ export const OperatorOverview = OperatorOverviewNoDeps.pipe(
 		GetSetupServices.layer,
 		RefreshOverview.layer,
 		RetryOverviewReads.layer,
+		SendOverviewTestTrace.layer,
+		...agentHandoffLayers,
 		...appRequestsLayer,
 	]),
 )

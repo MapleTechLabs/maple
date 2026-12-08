@@ -6,7 +6,6 @@ import {
 	AttributeMappingPublicId,
 	RecommendationPublicId,
 	V2AttributeMapping,
-	V2IngestKeys,
 	V2IngestRule,
 	V2IngestRuleStats,
 	V2IngestRuleSuggestions,
@@ -17,7 +16,8 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { QuickStartState } from "../../onboarding/model/quick-start-state"
-import type { OverviewRow } from "../../../queries/settings-ingestion"
+import { TestTrace } from "../../onboarding/quick-start/model"
+import type { IngestKeyPair, OverviewRow } from "../../../queries/settings-ingestion"
 
 export const IngestionTabProps = Schema.Struct({
 	orgId: Schema.String,
@@ -28,6 +28,10 @@ export const IngestionTabProps = Schema.Struct({
 	pinnedNamespace: Schema.NullOr(Schema.String),
 	/** Hosted Maple (Clerk auth), not a self-hosted install: PrivateLink is on offer. */
 	isHosted: Schema.Boolean,
+	/** Preselected framework from `?framework=` deep link. */
+	initialFramework: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	/** Preselected setup tab (`install` | `instrument` | `agent`) from `?setupTab=` deep link. */
+	initialSetupTab: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
 export type IngestionTabProps = typeof IngestionTabProps.Type
 
@@ -60,6 +64,8 @@ export const IngestionTabModel = Schema.Struct({
 	framework: Schema.NullOr(Schema.String),
 	setupTab: Schema.String,
 	packageTab: Schema.String,
+	testTrace: TestTrace,
+	isChecklistReset: Schema.Boolean,
 	recommendationTab: RecommendationTab,
 	/** Rows with an apply, dismiss or reopen in flight. */
 	pendingRecommendations: Schema.Array(Schema.String),
@@ -88,6 +94,8 @@ export const INGESTION_TAB_ENTRY: IngestionTabModel = {
 	framework: null,
 	setupTab: "install",
 	packageTab: "npm",
+	testTrace: { _tag: "Idle" },
+	isChecklistReset: false,
 	recommendationTab: "open",
 	pendingRecommendations: [],
 	pendingMappings: [],
@@ -121,6 +129,11 @@ export const IngestionTabMessage = UiSchema.TaggedEnum({
 	SavedFramework: {},
 	PickedSetupTab: { value: Schema.String },
 	PickedPackageTab: { value: Schema.String },
+	ClickedSendTestTrace: { apiKey: Schema.String },
+	SucceededSendTestTrace: {},
+	FailedSendTestTrace: { message: Schema.String },
+	ClickedResetOverviewChecklist: {},
+	ResetOverviewChecklist: {},
 	ClickedRecommendationTab: { tab: RecommendationTab },
 	ClickedApplyRecommendation: { id: RecommendationPublicId },
 	ClickedDismissRecommendation: { id: RecommendationPublicId },
@@ -161,7 +174,7 @@ export type IngestionTabMessage = typeof IngestionTabMessage.Type
 
 export type IngestionQueries = Readonly<{
 	overview: AsyncResult.AsyncResult<ReadonlyArray<OverviewRow>, LoadFailure>
-	keys: AsyncResult.AsyncResult<V2IngestKeys, LoadFailure>
+	keys: AsyncResult.AsyncResult<IngestKeyPair, LoadFailure>
 	recommendations: AsyncResult.AsyncResult<ReadonlyArray<V2Recommendation>, LoadFailure>
 	mappings: AsyncResult.AsyncResult<ReadonlyArray<V2AttributeMapping>, LoadFailure>
 	rules: AsyncResult.AsyncResult<ReadonlyArray<V2IngestRule>, LoadFailure>
@@ -179,6 +192,9 @@ export type IngestionCtx = Readonly<{
 type Grants = Pick<IngestionTabProps, "grants">
 /** The ingest key pair shows (`ingest_keys:view`). */
 export const canViewKeys = (props: Grants): boolean => Policy.can(props.grants, "ingest_keys:view")
+/** At least the public ingest key shows (`ingest_keys:view_public` or `ingest_keys:view`). */
+export const canViewPublicKey = (props: Grants): boolean =>
+	canViewKeys(props) || Policy.can(props.grants, "ingest_keys:view_public")
 /** The pair can be regenerated (`ingest_keys:roll`). */
 export const canRollKeys = (props: Grants): boolean => Policy.can(props.grants, "ingest_keys:roll")
 /** Ingest rules can be added, edited and removed (`ingest_rules:manage`). */

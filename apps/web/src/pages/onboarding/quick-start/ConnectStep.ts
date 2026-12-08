@@ -22,13 +22,14 @@ import { Array as Arr } from "effect"
 import * as GuidedSetup from "../../../kit/guided-setup"
 import { TEST_TRACE_SERVICE } from "../../../kit/own-services"
 import {
+	frameworkForLanguage,
 	languageDocsOf,
 	STACK_LANGUAGES,
 	STACK_PLATFORMS,
 	type StackPlatform,
 } from "../model/onboarding-stack"
 import type { QuickStartState } from "../model/quick-start-state"
-import { ConnectInstructions } from "../../../kit/GuidedSetup"
+import { ConnectInstructions, FrameworkPicker } from "../../../kit/GuidedSetup"
 import { QuickStartMessage } from "./messages"
 import type { ConnectData, ConnectKeys as ConnectKeysSchema } from "./model"
 import { STEP_BODY_CLASS, StepFooter } from "./Shell"
@@ -169,29 +170,48 @@ const TestTraceRow = (h: H, connect: ConnectData, keys: ConnectKeys) => {
 	)
 }
 
-/** The languages picked, or every SDK there are snippets for when none was. */
-const LanguageMarks = (h: H, state: QuickStartState) =>
-	h.span.attrs({ "aria-hidden": "true", class: "flex items-center gap-1.5 max-sm:hidden" }).children(
-		...Arr.map(
-			state.stack.languages.length === 0
-				? ([
-						"FrameworkNodejsIcon",
-						"FrameworkPythonIcon",
-						"FrameworkGoIcon",
-						"OpenjdkIcon",
-						"RustIcon",
-						"GlobeIcon",
-					] as const)
-				: Arr.map(state.stack.languages, (language) => STACK_LANGUAGES[language].icon),
-			(name) =>
-				HStack(h, {
-					align: "center",
-					justify: "center",
-					as: "span",
-					className: "size-6 rounded-sm border border-border bg-card",
-				}).children(Icon(h, name, { size: 14 })),
-		),
-	)
+/** Interactive chips for every language picked on the stack step, or the compact SDK picker when none was picked. */
+const LanguageSwitcher = (h: H, state: QuickStartState) => {
+	const activeFramework = state.selectedFramework ?? "nodejs"
+	if (state.stack.languages.length === 0) {
+		return FrameworkPicker(h, {
+			selected: activeFramework,
+			compact: true,
+			onSelect: (framework) => QuickStartMessage.PickedFramework({ framework }),
+		})
+	}
+	const [only, second] = state.stack.languages
+	if (only !== undefined && second === undefined) {
+		const item = STACK_LANGUAGES[only]
+		return HStack(h, {
+			gap: "1.5",
+			align: "center",
+			className: "rounded-sm border border-border bg-card px-2 py-1 text-xs text-muted-foreground",
+		}).children(Icon(h, item.icon, { size: 14 }), item.label)
+	}
+	return HStack(h, { gap: "1.5", wrap: true, className: "items-center" })
+		.attr("role", "group")
+		.attr("aria-label", "Selected languages")
+		.children(
+			...Arr.map(state.stack.languages, (language) => {
+				const item = STACK_LANGUAGES[language]
+				const framework = frameworkForLanguage(language)
+				const isActive = activeFramework === framework
+				return Button(
+					h,
+					{
+						variant: isActive ? "default" : "outline",
+						size: "xs",
+						className: "gap-1.5",
+					},
+					[Icon(h, item.icon, { size: 13 }), item.label],
+				)
+					.key(language)
+					.attr("aria-pressed", isActive ? "true" : "false")
+					.on("click", QuickStartMessage.PickedFramework({ framework }))
+			}),
+		)
+}
 
 const KeysNote = (h: H, keys: ConnectKeys) =>
 	keys._tag === "Failed"
@@ -224,12 +244,13 @@ export const ConnectStep = <R>(h: H, inputs: ConnectInputs<R>) => {
 				),
 			),
 		VStack(h, { gap: "3", as: "section" }).children(
-			HStack(h, { gap: "3", justify: "between" }).children(
+			HStack(h, { gap: "3", justify: "between", wrap: true }).children(
 				Eyebrow(h, { variant: "label", as: "h2", className: hstackClass({ gap: "2" }) }, [
 					"Your app",
 				]),
-				LanguageMarks(h, state),
+				state.stack.languages.length > 0 && LanguageSwitcher(h, state),
 			),
+			state.stack.languages.length === 0 && LanguageSwitcher(h, state),
 			ConnectInstructions(h, {
 				framework: state.selectedFramework ?? "nodejs",
 				keys: keysOf(inputs.keys),

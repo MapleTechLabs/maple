@@ -202,6 +202,7 @@ const envConfig = Config.all({
 		Config.option,
 		Config.map(Option.getOrUndefined),
 	),
+	MAPLE_API_KEY: Config.Redacted("MAPLE_API_KEY").pipe(Config.option, Config.map(Option.getOrUndefined)),
 	MAPLE_ORG_ID: optionalEnv("MAPLE_ORG_ID"),
 })
 
@@ -223,7 +224,8 @@ export class MapleConfig extends Context.Service<MapleConfig, MapleConfigValues>
 		const env = yield* envConfig
 		const localUrl = yield* configuredLocalUrl
 		const resolvedApiUrl = env.MAPLE_API_URL ?? stored.apiUrl
-		const envToken = env.MAPLE_API_TOKEN === undefined ? undefined : Redacted.value(env.MAPLE_API_TOKEN)
+		const rawEnvToken = env.MAPLE_API_TOKEN ?? env.MAPLE_API_KEY
+		const envToken = rawEnvToken === undefined ? undefined : Redacted.value(rawEnvToken)
 		const fileToken = storedTokenFor(stored, resolvedApiUrl)
 		const nativeToken =
 			!envToken && !fileToken && stored.credentialStore === "keychain" && resolvedApiUrl

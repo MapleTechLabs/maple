@@ -16,9 +16,12 @@ import {
 	storageKeyOf,
 	writeQuickStartState,
 } from "../../onboarding/model/quick-start-state"
+import { sendTestTrace } from "../../onboarding/model/quick-start-connect"
+import { agentHandoffLayers } from "../../onboarding/quick-start/AgentHandoff"
 import { ruleHref } from "../ingest-rule/hrefs"
 import { moved } from "./rules"
 import { MapleApiV2Client } from "../../../platform/api-clients"
+import type { Resources } from "../../../platform/resources"
 import { Navigate, toast } from "../../../app-requests"
 import { ReadQuickStart } from "../../../queries/overview"
 import {
@@ -116,6 +119,37 @@ export const SaveQuickStartFramework = Command.make(
 			writeQuickStartState(storageKey, { ...state, selectedFramework: framework }),
 		).pipe(Effect.as(Msg.SavedFramework())),
 )
+
+export const ResetOverviewChecklist = Command.make(
+	"ingestion/ResetOverviewChecklist",
+	{ args: { storageKey: Schema.String } },
+	({ storageKey }) =>
+		Effect.flatMap(readQuickStartState(storageKey), (state) =>
+			writeQuickStartState(storageKey, {
+				...state,
+				checklistDismissed: false,
+				checklistExpanded: true,
+			}),
+		).pipe(Effect.as(Msg.ResetOverviewChecklist())),
+)
+
+export class SendIngestionTestTrace extends Command.Service<SendIngestionTestTrace>()(
+	"ingestion/SendTestTrace",
+	{ args: { apiKey: Schema.String }, success: Msg },
+) {
+	static readonly layer = this.toLayer(
+		Effect.map(
+			Effect.context<Resources>(),
+			(context) =>
+				({ apiKey }) =>
+					Effect.map(sendTestTrace(apiKey), (sent) =>
+						sent._tag === "FailedSendTestTrace"
+							? Msg.FailedSendTestTrace({ message: sent.message })
+							: Msg.SucceededSendTestTrace(),
+					).pipe(Effect.provideContext(context)),
+		),
+	)
+}
 
 export class ApplyRecommendation extends Command.Service<ApplyRecommendation>()(
 	"ingestion/ApplyRecommendation",
@@ -376,6 +410,21 @@ const update: Update = {
 	SavedFramework: ($) => $.model,
 	PickedSetupTab: ($, { value }) => $.evolve({ setupTab: value }),
 	PickedPackageTab: ($, { value }) => $.evolve({ packageTab: value }),
+	ClickedSendTestTrace: ($, { apiKey }) =>
+		$.model.testTrace._tag === "Sending"
+			? $.model
+			: $.evolve({ testTrace: { _tag: "Sending" } }).run(SendIngestionTestTrace.make({ apiKey })),
+	SucceededSendTestTrace: ($) =>
+		$.evolve({ testTrace: { _tag: "Sent" } }).run(
+			toast("success", "Test trace sent", "It appears in Traces within a few minutes."),
+		),
+	FailedSendTestTrace: ($, { message }) => $.evolve({ testTrace: { _tag: "Failed", message } }),
+	ClickedResetOverviewChecklist: ($) =>
+		$.evolve({ isChecklistReset: true }).run(
+			ResetOverviewChecklist.make({ storageKey: quickStartKeyOf($.props.orgKey) }),
+		),
+	ResetOverviewChecklist: ($) =>
+		$.run(toast("success", "Overview setup guide restored", "Open Overview to see it again.")),
 	ClickedRecommendationTab: ($, { tab }) => $.evolve({ recommendationTab: tab }),
 	ClickedApplyRecommendation: ($, { id }) =>
 		Option.match(
@@ -550,7 +599,21 @@ const view: Impl["view"] = (h, model) => {
 }
 
 export const seededIngestionTab = (seed: Partial<IngestionTabModel> = {}) =>
-	IngestionTabDef.make({ init: () => ({ ...INGESTION_TAB_ENTRY, ...seed }), update, subscriptions, view })
+	IngestionTabDef.make({
+		init: ({ props }) => {
+			const base: IngestionTabModel = { ...INGESTION_TAB_ENTRY, ...seed }
+			const hasInitialTarget = props.initialFramework != null || props.initialSetupTab != null
+			return {
+				...base,
+				framework: props.initialFramework ?? base.framework,
+				setupTab: props.initialSetupTab ?? base.setupTab,
+				isSetupExpanded: hasInitialTarget ? true : base.isSetupExpanded,
+			}
+		},
+		update,
+		subscriptions,
+		view,
+	})
 
 export const IngestionTab = seededIngestionTab()
 
@@ -566,6 +629,7 @@ export const ingestionTabLayers = [
 	ReadQuickStart.layer,
 	RefreshIngestion.layer,
 	RollIngestKey.layer,
+	SendIngestionTestTrace.layer,
 	ApplyRecommendation.layer,
 	TriageRecommendation.layer,
 	ToggleMapping.layer,
@@ -574,4 +638,5 @@ export const ingestionTabLayers = [
 	MoveIngestRules.layer,
 	DeleteIngestRule.layer,
 	...mappingDialogLayers,
+	...agentHandoffLayers,
 ] as const

@@ -8,6 +8,8 @@ import { LoadChartRuntime, ThemeColors } from "@maple/views/kit/charts/ChartEnv"
 import { Array as Arr, Effect, Schema } from "effect"
 import { currentWindow, TimeWindow } from "../../data/time-range"
 import { QuickStartState, writeQuickStartState } from "../onboarding/model/quick-start-state"
+import { sendTestTrace } from "../onboarding/model/quick-start-connect"
+import type { Resources } from "../../platform/resources"
 import { TimeSearchPatch } from "../../kit/TimeRangePicker"
 import {
 	OverviewFacetsTag,
@@ -49,6 +51,9 @@ export const OverviewMessage = UiSchema.TaggedEnum({
 	ClickedRevealPrivateKey: {},
 	PickedSetupTab: { value: Schema.String },
 	PickedPackageTab: { value: Schema.String },
+	ClickedSendTestTrace: { apiKey: Schema.String },
+	SucceededSendTestTrace: {},
+	FailedSendTestTrace: { message: Schema.String },
 	/** A poll tick while the card waits for the first trace. */
 	TickedSetupPoll: {},
 	/** A setup read found these services; a later failed poll keeps them. */
@@ -116,3 +121,21 @@ export const ResolveSetupPollWindow = Command.make(
 			OverviewMessage.ResolvedSetupPollWindow({ window }),
 		),
 )
+
+export class SendOverviewTestTrace extends Command.Service<SendOverviewTestTrace>()(
+	"overview/SendTestTrace",
+	{ args: { apiKey: Schema.String }, success: OverviewMessage },
+) {
+	static readonly layer = this.toLayer(
+		Effect.map(
+			Effect.context<Resources>(),
+			(context) =>
+				({ apiKey }) =>
+					Effect.map(sendTestTrace(apiKey), (sent) =>
+						sent._tag === "FailedSendTestTrace"
+							? OverviewMessage.FailedSendTestTrace({ message: sent.message })
+							: OverviewMessage.SucceededSendTestTrace(),
+					).pipe(Effect.provideContext(context)),
+		),
+	)
+}

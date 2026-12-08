@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { View } from "effect/ui"
-import type { Html } from "effect/ui/html"
+import { Command, UiSchema, type View } from "effect/ui"
+import { Html } from "effect/ui/html"
 import type { PresenceState, TelemetrySignalKind } from "@maple/views/data/signal-presence"
 import { Button } from "@maple/views/kit/Button"
 import { CopyableField } from "@maple/views/kit/CopyableField"
@@ -9,16 +9,29 @@ import { CopyButton } from "@maple/views/kit/CopyButton"
 import { InlineCode } from "@maple/views/kit/InlineCode"
 import { SignalEmptyState as SharedSignalEmptyState } from "@maple/views/kit/SignalEmptyState"
 import { HStack, VStack } from "@maple/views/kit/Stack"
+import { TabsView } from "@maple/views/kit/Tabs"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr } from "effect"
-import { DOCS_LOCAL_MODE_SEND_TELEMETRY } from "../lib/links"
+import { Array as Arr, Clock, Effect, Schema, String as Str } from "effect"
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
+import { DOCS_LOCAL_MODE_SEND_TELEMETRY, MAPLE_CLOUD_SIGNUP_URL } from "../lib/links"
 import { resolveRange, WIDEST_RANGE } from "../lib/time"
 
 // The shared `SignalEmptyState` with Maple Local's on-ramp (Effect UI): this server's OTLP
-// endpoint to copy, the same guide the sidebar's Connect popover shows.
-// The copy buttons own their status, so the page keeps no copies record.
+// endpoint to copy, language-tailored snippets, a 1-click "Send test trace" check, and a
+// bridge link to Maple Cloud.
 
 type Content<M> = View.Content<M>
+
+type SnippetTab = "env" | "nodejs" | "python" | "browser"
+
+const SNIPPET_TABS: ReadonlyArray<Readonly<{ id: SnippetTab; label: string }>> = [
+	{ id: "env", label: "Env" },
+	{ id: "nodejs", label: "Node.js" },
+	{ id: "python", label: "Python" },
+	{ id: "browser", label: "Browser" },
+]
+const SNIPPET_VALUES = Arr.map(SNIPPET_TABS, (t) => t.id)
+const SNIPPET_LABELS = Arr.map(SNIPPET_TABS, (t) => t.label)
 
 /** `otelEnvBlock`: `http/protobuf` spelled out, the server speaks OTLP over HTTP only. */
 const otelEnvBlock = (endpoint: string, serviceName = "my-service"): string =>
@@ -31,46 +44,292 @@ const otelEnvBlock = (endpoint: string, serviceName = "my-service"): string =>
 		"\n",
 	)
 
+const snippetFor = (tab: SnippetTab, endpoint: string): Readonly<{ label: string; code: string }> => {
+	switch (tab) {
+		case "env":
+			return { label: "Environment variables", code: otelEnvBlock(endpoint) }
+		case "nodejs":
+			return {
+				label: "Node.js zero-code run",
+				code: Arr.join(
+					[
+						"npm i @opentelemetry/api @opentelemetry/auto-instrumentations-node",
+						`OTEL_EXPORTER_OTLP_ENDPOINT=${endpoint} \\`,
+						"OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf \\",
+						"OTEL_SERVICE_NAME=my-service \\",
+						"node --require @opentelemetry/auto-instrumentations-node/register app.js",
+					],
+					"\n",
+				),
+			}
+		case "python":
+			return {
+				label: "Python zero-code run",
+				code: Arr.join(
+					[
+						"pip install opentelemetry-distro opentelemetry-exporter-otlp-proto-http",
+						"opentelemetry-bootstrap -a install",
+						`OTEL_EXPORTER_OTLP_ENDPOINT=${endpoint} \\`,
+						"OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf \\",
+						"OTEL_SERVICE_NAME=my-service \\",
+						"opentelemetry-instrument python app.py",
+					],
+					"\n",
+				),
+			}
+		case "browser":
+			return {
+				label: "Browser SDK init",
+				code: Arr.join(
+					[
+						'import { MapleBrowser } from "@maple-dev/browser";',
+						"",
+						"MapleBrowser.init({",
+						'  ingestKey: "local",',
+						`  endpoint: "${endpoint}",`,
+						'  serviceName: "my-web-app",',
+						"});",
+					],
+					"\n",
+				),
+			}
+	}
+}
+
+const randomHex = (bytes: number): string => {
+	const arr = new Uint8Array(bytes)
+	crypto.getRandomValues(arr)
+	return Arr.join(
+		Array.from(arr, (b) => Str.padStart(2, "0")(b.toString(16))),
+		"",
+	)
+}
+
+const TestTraceState = Schema.Union([
+	Schema.TaggedStruct("Idle", {}),
+	Schema.TaggedStruct("Sending", {}),
+	Schema.TaggedStruct("Sent", {}),
+	Schema.TaggedStruct("Failed", { message: Schema.String }),
+])
+
+const ConnectGuideMessage = UiSchema.TaggedEnum({
+	SelectedTab: { tab: Schema.String },
+	ClickedSendTestTrace: {},
+	SucceededTestTrace: {},
+	FailedTestTrace: { message: Schema.String },
+})
+
+const SendLocalTestTrace = Command.make(
+	"local-ui/SendTestTrace",
+	{ args: { endpoint: Schema.String } },
+	({ endpoint }) =>
+		Effect.gen(function* () {
+			const http = yield* HttpClient.HttpClient
+			const nowMs = yield* Clock.currentTimeMillis
+			const traceId = randomHex(16)
+			const spanId = randomHex(8)
+			const childSpanId = randomHex(8)
+			const target = `${Str.replace(/\/+$/, "")(endpoint)}/v1/traces`
+			const request = HttpClientRequest.post(target).pipe(
+				HttpClientRequest.setHeader("content-type", "application/json"),
+				HttpClientRequest.bodyJsonUnsafe({
+					resourceSpans: [
+						{
+							resource: {
+								attributes: [{ key: "service.name", value: { stringValue: "maple-test" } }],
+							},
+							scopeSpans: [
+								{
+									scope: { name: "maple-local-ui" },
+									spans: [
+										{
+											traceId,
+											spanId,
+											name: "GET /test",
+											kind: 2,
+											startTimeUnixNano: `${nowMs - 40}000000`,
+											endTimeUnixNano: `${nowMs}000000`,
+											attributes: [
+												{
+													key: "http.request.method",
+													value: { stringValue: "GET" },
+												},
+												{ key: "http.route", value: { stringValue: "/test" } },
+												{
+													key: "http.response.status_code",
+													value: { intValue: "200" },
+												},
+											],
+											status: { code: 1 },
+										},
+										{
+											traceId,
+											spanId: childSpanId,
+											parentSpanId: spanId,
+											name: "SELECT healthcheck",
+											kind: 3,
+											startTimeUnixNano: `${nowMs - 25}000000`,
+											endTimeUnixNano: `${nowMs - 10}000000`,
+											attributes: [
+												{
+													key: "db.system.name",
+													value: { stringValue: "postgresql" },
+												},
+											],
+											status: { code: 1 },
+										},
+									],
+								},
+							],
+						},
+					],
+				}),
+			)
+			const res = yield* http.execute(request)
+			if (res.status < 200 || res.status >= 300) {
+				const text = yield* res.text.pipe(Effect.orElseSucceed(() => ""))
+				return yield* Effect.fail(text || `HTTP ${res.status}`)
+			}
+		}).pipe(
+			// oxlint-disable-next-line effecttsgo/strict-effect-provide -- standalone widget command runs its own FetchHttpClient
+			Effect.provide(FetchHttpClient.layer),
+			Effect.match({
+				onSuccess: () => ConnectGuideMessage.SucceededTestTrace(),
+				onFailure: (err) =>
+					ConnectGuideMessage.FailedTestTrace({
+						message: typeof err === "string" ? err : String(err),
+					}),
+			}),
+		),
+)
+
+const isSnippetTab = (value: string): value is SnippetTab =>
+	value === "env" || value === "nodejs" || value === "python" || value === "browser"
+
+const ConnectGuideWidget = Html.component({
+	name: "LocalConnectGuide",
+	props: Schema.Struct({ id: Schema.String, endpoint: Schema.String }),
+	model: Schema.Struct({ tab: Schema.String, testTrace: TestTraceState }),
+	message: ConnectGuideMessage,
+}).make({
+	init: () => ({ tab: "env", testTrace: { _tag: "Idle" } }),
+	update: {
+		SelectedTab: ($, { tab }) => $.evolve({ tab }),
+		ClickedSendTestTrace: ($) =>
+			$.model.testTrace._tag === "Sending"
+				? $.model
+				: $.evolve({ testTrace: { _tag: "Sending" } }).run(
+						SendLocalTestTrace.make({ endpoint: $.props.endpoint }),
+					),
+		SucceededTestTrace: ($) => $.evolve({ testTrace: { _tag: "Sent" } }),
+		FailedTestTrace: ($, { message }) => $.evolve({ testTrace: { _tag: "Failed", message } }),
+	},
+	view: (h, model) => {
+		const { id, endpoint } = h.props
+		const activeTab: SnippetTab = isSnippetTab(model.tab) ? model.tab : "env"
+		const snippet = snippetFor(activeTab, endpoint)
+		const { testTrace } = model
+		return VStack(h, { gap: "3", className: "w-full text-left" }).children(
+			CopyableField(h, {
+				id: `${id}-endpoint`,
+				label: "OTLP/HTTP endpoint",
+				value: endpoint,
+			}),
+			TabsView(h, {
+				idBase: 41,
+				values: SNIPPET_VALUES,
+				selected: activeTab,
+				onSelect: (tab) => ConnectGuideMessage.SelectedTab({ tab }),
+				variant: "underline",
+				labels: SNIPPET_LABELS,
+				panelClassName: "pt-2",
+				panel: () => [
+					VStack(h, { gap: "1" }).children(
+						HStack(h, { justify: "between" }).children(
+							Typography(h, { size: "xs", tone: "muted" }).children(snippet.label),
+							CopyButton(h, {
+								key: `${id}-${activeTab}`,
+								props: {
+									value: snippet.code,
+									label: snippet.label,
+									idleLabel: "Copy",
+									iconSize: 12,
+								},
+							}),
+						),
+						h.pre
+							.class(
+								"overflow-x-auto rounded-md border bg-surface-sunken px-3 py-2 font-mono text-2xs leading-relaxed",
+							)
+							.children(snippet.code),
+					),
+				],
+			}),
+			HStack(h, {
+				gap: "2",
+				align: "center",
+				justify: "between",
+				wrap: true,
+				className: "rounded-md border border-dashed border-border px-3 py-2",
+			}).children(
+				testTrace._tag === "Failed"
+					? Typography(h, {
+							size: "xs",
+							tone: "error",
+							as: "p",
+							className: "min-w-36 flex-1",
+						}).children(testTrace.message)
+					: Typography(h, {
+							size: "xs",
+							tone: "muted",
+							as: "p",
+							className: "min-w-36 flex-1",
+						}).children(
+							testTrace._tag === "Sent"
+								? "Test trace received as maple-test. Reload or open Traces."
+								: "Want to verify local ingest right now?",
+						),
+				Button(h, { variant: "outline", size: "xs", isLoading: testTrace._tag === "Sending" }, [
+					testTrace._tag === "Sent" ? "Send another" : "Send test trace",
+				]).on("click", ConnectGuideMessage.ClickedSendTestTrace()),
+			),
+			Typography(h, { as: "p", size: "xs", tone: "muted" }).children(
+				"No API key needed. Local Maple takes OTLP over HTTP only, so keep the protocol line (or use `maple run -- <cmd>`).",
+			),
+			HStack(h, { gap: "4", align: "center", wrap: true }).children(
+				h.a
+					.attrs({
+						href: DOCS_LOCAL_MODE_SEND_TELEMETRY,
+						target: "_blank",
+						rel: "noopener noreferrer",
+						class: "inline-block text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground active:text-foreground",
+					})
+					.children("OTLP setup docs"),
+				h.a
+					.attrs({
+						href: MAPLE_CLOUD_SIGNUP_URL,
+						target: "_blank",
+						rel: "noopener noreferrer",
+						class: "inline-block text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground active:text-foreground",
+					})
+					.children("Ready for production? Try Maple Cloud →"),
+			),
+		)
+	},
+})
+
 /** The one "how to send telemetry here" block. */
 export const ConnectGuide = <M>(
 	h: Html.H<M>,
 	options: Readonly<{ id: string; endpoint: string; note?: Content<M> | undefined }>,
-) => {
-	const env = otelEnvBlock(options.endpoint)
-	return VStack(h, { gap: "3", className: "w-full text-left" }).children(
-		CopyableField(h, {
-			id: `${options.id}-endpoint`,
-			label: "OTLP/HTTP endpoint",
-			value: options.endpoint,
+) =>
+	VStack(h, { gap: "2", className: "w-full text-left" }).children(
+		ConnectGuideWidget(h, {
+			key: `connect-guide-${options.id}`,
+			props: { id: options.id, endpoint: options.endpoint },
 		}),
-		VStack(h, { gap: "1" }).children(
-			HStack(h, { justify: "between" }).children(
-				Typography(h, { size: "xs", tone: "muted" }).children("Exporter environment"),
-				CopyButton(h, {
-					key: `${options.id}-env`,
-					props: { value: env, label: "Environment variables", idleLabel: "Copy", iconSize: 12 },
-				}),
-			),
-			h.pre
-				.class(
-					"overflow-x-auto rounded-md border bg-surface-sunken px-3 py-2 font-mono text-2xs leading-relaxed",
-				)
-				.children(env),
-		),
-		Typography(h, { as: "p", size: "xs", tone: "muted" }).children(
-			"No API key needed. Local Maple takes OTLP over HTTP only, so keep the protocol line: .NET and the Python distro default to gRPC.",
-		),
 		options.note,
-		h.a
-			.attrs({
-				href: DOCS_LOCAL_MODE_SEND_TELEMETRY,
-				target: "_blank",
-				rel: "noopener noreferrer",
-				class: "inline-block self-start text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground active:text-foreground",
-			})
-			.children("OTLP setup docs"),
 	)
-}
 
 const sourceOf = <M>(h: Html.H<M>, signal: TelemetrySignalKind): ReadonlyArray<Content<M> | string> => {
 	if (signal === "traces")

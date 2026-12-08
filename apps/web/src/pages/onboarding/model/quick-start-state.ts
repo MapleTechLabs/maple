@@ -92,6 +92,7 @@ export const QuickStartState = Schema.Struct({
 	stack: StackAnswers,
 	checklistDismissed: Schema.Boolean,
 	checklistExpanded: Schema.Boolean,
+	connectDeferred: Schema.optionalKey(Schema.Boolean),
 })
 
 export type QuickStartState = typeof QuickStartState.Type
@@ -191,18 +192,20 @@ export const resolveQuickStartStep = (state: QuickStartState, hasPlan: boolean):
 export const completeStep = (state: QuickStartState, id: StepId, hasPlan: boolean): QuickStartState => {
 	const index = STEP_IDS.indexOf(id)
 	const next = STEP_IDS[index + 1]
-	return {
+	const updated: QuickStartState = {
 		...state,
 		completedSteps: { ...state.completedSteps, [id]: true },
 		activeStep:
 			resolveQuickStartStep(state, hasPlan) === id && next !== undefined ? next : state.activeStep,
 	}
+	return id === "connect" ? { ...updated, connectDeferred: false } : updated
 }
 
 /** "I'll do this later" on the connect step: on to the team step, past the live screen its data would fill. */
 export const deferConnect = (state: QuickStartState): QuickStartState => ({
 	...state,
 	completedSteps: { ...state.completedSteps, connect: true, live: true },
+	connectDeferred: true,
 	activeStep: "team",
 })
 

@@ -17,7 +17,12 @@ import { agentSetupPrompt } from "./onboard-skill"
  * the run's stages are read back while the connect step polls.
  */
 
-export const AgentSurface = Schema.Literals(["connect_step", "connect_panel"])
+export const AgentSurface = Schema.Literals([
+	"connect_step",
+	"connect_panel",
+	"ingestion_settings",
+	"overview_setup",
+])
 
 export type AgentSurface = typeof AgentSurface.Type
 

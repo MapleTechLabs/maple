@@ -6,11 +6,12 @@ const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 
 const encodePrettyJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown, { space: 2 }))
 
-export type McpClient = "claude-code" | "cursor" | "windsurf" | "other"
+export type McpClient = "claude-code" | "cursor" | "vscode" | "windsurf" | "other"
 
 export const MCP_CLIENTS: ReadonlyArray<{ readonly id: McpClient; readonly label: string }> = [
 	{ id: "claude-code", label: "Claude Code" },
 	{ id: "cursor", label: "Cursor" },
+	{ id: "vscode", label: "VS Code" },
 	{ id: "windsurf", label: "Windsurf" },
 	{ id: "other", label: "Other" },
 ]
@@ -23,9 +24,14 @@ const authHeaders = (apiKey: string | undefined) =>
 
 /**
  * The `mcpServers` entry each client reads. Claude Code needs `type: "http"`, Windsurf names the
- * URL `serverUrl`, Cursor infers the transport from `url`. An MCP key adds a bearer header.
+ * URL `serverUrl`, Cursor infers the transport from `url`, VS Code uses `servers`. An MCP key adds a bearer header.
  */
 export function mcpClientConfig(client: McpClient, endpoint: string, apiKey?: string): string {
+	if (client === "vscode") {
+		return encodePrettyJson({
+			servers: { maple: { type: "http", url: endpoint, ...authHeaders(apiKey) } },
+		})
+	}
 	const server =
 		client === "windsurf"
 			? { serverUrl: endpoint, ...authHeaders(apiKey) }

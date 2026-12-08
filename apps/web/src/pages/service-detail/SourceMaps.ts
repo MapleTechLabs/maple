@@ -12,7 +12,11 @@ import type { Detail } from "./state"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { RelativeTime } from "../../kit/RelativeTime"
+import { docsUrl } from "../../kit/docs"
+import { CodeBlock } from "../../kit/CodeBlock"
+import { DocsLink } from "@maple/views/kit/DocsLink"
 import { Icon } from "@maple/views/kit/Icon"
+import { InlineCode } from "@maple/views/kit/InlineCode"
 import { KeyValue, KeyValueList } from "@maple/views/kit/KeyValue"
 import { Panel, PanelBody, PanelHeader, type PanelHeaderOptions } from "@maple/views/kit/Panel"
 import { VStack } from "@maple/views/kit/Stack"
@@ -68,13 +72,41 @@ const repositoryLink = (h: H, repoFullName: string) =>
 			.children(Icon(h, "GithubIcon", { size: 14 }), repoFullName),
 	)
 
-/** Nothing until the maps answer, and nothing when the service has none. */
+/** Source maps status card, or a setup guide when none have been uploaded yet. */
 export const SourceMapsPanel = (h: H, model: Detail, clock: Clock) => {
-	const page = AsyncData.getOrElse(model.sourceMaps, () => ({ maps: [], hasMore: false }))
+	if (!AsyncData.isSuccess(model.sourceMaps)) return null
+	const page = model.sourceMaps.data
 	const maps = page.maps
 	const release = latestRelease(maps)
 	const newest = release?.maps[0]
-	if (release === null || newest === undefined) return null
+	if (release === null || newest === undefined) {
+		const cmd = `maple sourcemaps upload ./dist --service ${model.serviceName}`
+		return Panel(h).children(
+			PanelHeader(h, {
+				title: "Source maps",
+				scope: Typography(h, { size: "2xs", tone: "subtle" }).children(
+					"unminify browser and JS stack traces",
+				),
+				action: DocsLink(h, docsUrl("sourceMaps"), "Setup guide"),
+			}),
+			PanelBody(h, "px-4 py-3").children(
+				VStack(h, { gap: "3" }).children(
+					Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
+						"No source maps uploaded for ",
+						InlineCode(h).children(model.serviceName),
+						" yet. Upload maps from CI or add ",
+						InlineCode(h).children("@maple-dev/vite"),
+						" so minified error frames map back to your source files.",
+					),
+					CodeBlock(h, {
+						code: cmd,
+						language: "bash",
+						copyKey: `sourcemaps-setup-${model.serviceName}`,
+					}),
+				),
+			),
+		)
+	}
 	const commit = repositoryCommit(model, release.version)
 	// Any of the service's maps, not only the newest release's: older builds still serve clients.
 	const lastUsed = lastUsedOf(maps)

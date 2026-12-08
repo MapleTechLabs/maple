@@ -11,6 +11,14 @@ import { incidentRow, ruleRow } from "../../kit/alert-test-rows"
 import { TEST_TRACE_SERVICE } from "../../kit/own-services"
 import type { HealthIncident } from "../../kit/service-health"
 import { DEFAULT_QUICK_START_STATE, type QuickStartState } from "../onboarding/model/quick-start-state"
+import {
+	AgentMessage,
+	LoadAgentRun,
+	MintHandoff,
+	ResolveArm,
+	TrackAgentEvent,
+} from "../onboarding/quick-start/agent-messages"
+import { SendOverviewTestTrace } from "./messages"
 import { appRequestsLayer, Navigate, ShowToast } from "../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
 import { Inbox, Outbox } from "../../outbox"
@@ -180,6 +188,11 @@ const fixtureData = (answers: OverviewAnswers) => {
 		),
 		RefreshOverview.toLayer(() => Effect.void),
 		RetryOverviewReads.toLayer(() => Effect.void),
+		SendOverviewTestTrace.toLayer(() => Effect.never),
+		ResolveArm.toLayer(() => Effect.succeed(AgentMessage.ResolvedArm({ arm: "handoff" }))),
+		MintHandoff.toLayer(() => Effect.never),
+		LoadAgentRun.toLayer(() => Effect.succeed(AgentMessage.SucceededLoadRun({ run: null }))),
+		TrackAgentEvent.toLayer(() => Effect.succeed(AgentMessage.CompletedTrack())),
 	)
 }
 

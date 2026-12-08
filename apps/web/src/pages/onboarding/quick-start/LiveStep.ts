@@ -209,7 +209,15 @@ export const LiveStep = (h: H, inputs: LiveInputs) => {
 	const connected = Arr.filter(providers, (platform) => connect.connected[platform] === true)
 	// A connected provider is not data yet; what is not connected yet waits here.
 	const notConnected = Arr.filter(providers, (platform) => !connected.includes(platform))
-	const isLive = arriving.length > 0
+	// When findings have settled and only onboarding's `maple-test` trace exists (no logs/metrics/sessions),
+	// don't falsely celebrate that the org's own app is live.
+	const isOnlyTestTrace =
+		findings !== null &&
+		findings.serviceCount > 0 &&
+		findings.ownServiceCount === 0 &&
+		arriving.length === 1 &&
+		arriving[0]?.signal === "traces"
+	const isLive = arriving.length > 0 && !isOnlyTestTrace
 	const chipCount = arriving.length + connected.length + (invited === 0 ? 0 : 1)
 	// The first-data row stays while the section folds away, so it shuts around what it showed.
 	const isWaiting = notConnected.length > 0 || !isLive

@@ -48,7 +48,7 @@ const otlpEnv = (serviceName: string, protocol: "default" | "http" = "default"):
 	label: "Environment",
 	lang: "bash",
 	code: `export OTEL_EXPORTER_OTLP_ENDPOINT="{{INGEST_URL}}"
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer {{API_KEY}}"
+export OTEL_EXPORTER_OTLP_HEADERS="x-maple-ingest-key={{API_KEY}}"
 export OTEL_SERVICE_NAME="${serviceName}"${protocol === "http" ? `\n${HTTP_PROTOCOL_LINE}` : ""}`,
 })
 
@@ -224,7 +224,7 @@ app.Run();`,
 			code: `OTEL_SERVICE_NAME=my-service
 OTEL_EXPORTER_OTLP_ENDPOINT={{INGEST_URL}}
 OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
-OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer {{API_KEY}}"`,
+OTEL_EXPORTER_OTLP_HEADERS="x-maple-ingest-key={{API_KEY}}"`,
 		},
 		code: {
 			label: "Run",
@@ -258,7 +258,9 @@ OpenTelemetry::SDK.configure(&:use_all)`,
 		description: "Axum, Tokio",
 		key: "private",
 		// The opentelemetry crates share one minor version, and tracing-opentelemetry 0.32 is built for 0.31.
-		install: `cargo add opentelemetry@0.31 opentelemetry_sdk@0.31 opentelemetry-otlp@0.31 tracing-opentelemetry@0.32
+		// reqwest-rustls is required so the OTLP HTTP exporter can connect over HTTPS.
+		install: `cargo add opentelemetry@0.31 opentelemetry_sdk@0.31 tracing-opentelemetry@0.32
+cargo add opentelemetry-otlp@0.31 --features reqwest-rustls
 cargo add tracing tracing-subscriber`,
 		env: otlpEnv("my-service"),
 		code: {

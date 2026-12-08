@@ -317,6 +317,9 @@ const settingsSearchFields = {
 	affected: StringParam,
 	request: StringParam,
 	entry: StringParam,
+	// Ingestion deep links from empty states: preselect a framework or setup tab.
+	framework: StringParam,
+	setupTab: StringParam,
 	// Data sources deep links from `/integrations`: one source, or the connect form of a kind.
 	source: StringParam,
 	connect: Schema.optional(Schema.Literals(DATA_SOURCE_KINDS)),

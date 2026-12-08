@@ -77,9 +77,9 @@ type UploadOutcome =
 const runUpload = (options: MapleSourceMapsOptions, mapsDir: string) =>
 	Effect.gen(function* () {
 		if (options.upload === false) return { _tag: "off" } satisfies UploadOutcome
-		const resolvedKey = Option.isSome(given(options.apiKey))
-			? given(options.apiKey)
-			: yield* envString("MAPLE_API_KEY")
+		const fromOption = given(options.apiKey)
+		const fromKey = Option.isSome(fromOption) ? fromOption : yield* envString("MAPLE_API_KEY")
+		const resolvedKey = Option.isSome(fromKey) ? fromKey : yield* envString("MAPLE_API_TOKEN")
 		if (Option.isNone(resolvedKey))
 			return { _tag: "notConfigured", reason: "MAPLE_API_KEY is not set" } satisfies UploadOutcome
 		const service = given(options.service)

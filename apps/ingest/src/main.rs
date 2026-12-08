@@ -1504,6 +1504,37 @@ fn ingest_routes() -> Router<Arc<AppState>> {
             "/v1/firehose/aws/{connection_id}",
             post(handle_aws_firehose),
         )
+        .fallback(handle_not_found)
+        .method_not_allowed_fallback(handle_method_not_allowed)
+}
+
+async fn handle_not_found(uri: axum::http::Uri, headers: HeaderMap) -> ApiError {
+    let path = uri.path();
+    let is_grpc = path.starts_with("/opentelemetry.proto.collector.")
+        || headers
+            .get(CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|ct| ct.to_ascii_lowercase().starts_with("application/grpc"));
+    if is_grpc {
+        return ApiError::not_found(
+            "OTLP/gRPC requests are not served on this HTTP port. Use OTLP/HTTP on /v1/{traces,logs,metrics} or send gRPC over TLS to the gRPC endpoint.",
+        );
+    }
+    if path == "/" || path == "/v1/trace" || path == "/v1/log" || path == "/v1/metric" {
+        return ApiError::not_found(format!(
+            "Unknown ingest path '{path}'. Send OTLP/HTTP POST requests to /v1/traces, /v1/logs, /v1/metrics, or /v1/profiles."
+        ));
+    }
+    ApiError::not_found(format!(
+        "Unknown ingest path '{path}'. Expected POST /v1/{{traces,logs,metrics,profiles}}."
+    ))
+}
+
+async fn handle_method_not_allowed(method: Method, uri: axum::http::Uri) -> ApiError {
+    ApiError::method_not_allowed(format!(
+        "HTTP method {method} is not allowed for {}. OTLP ingest endpoints accept POST.",
+        uri.path()
+    ))
 }
 
 // The request entry points (`handle_*`, `handle_*_inner`, `accept_grpc_decoded`)
@@ -2327,8 +2358,8 @@ async fn resolve_replay_key(
     headers: &HeaderMap,
     signals: &[SourceSignal],
 ) -> Result<Option<ResolvedIngestKey>, ApiError> {
-    let ingest_key =
-        extract_ingest_key(headers).ok_or_else(|| ApiError::unauthorized("Missing ingest key"))?;
+    let ingest_key = extract_ingest_key(headers)
+        .ok_or_else(|| ApiError::unauthorized(missing_ingest_key_message(headers)))?;
     if is_sentinel_token(&ingest_key) {
         return Ok(None);
     }
@@ -4625,7 +4656,7 @@ async fn handle_signal_inner(
     }
     .ok_or_else(|| {
         warn!("Missing ingest key");
-        (ApiError::unauthorized("Missing ingest key"), "auth")
+        (ApiError::unauthorized(missing_ingest_key_message(headers)), "auth")
     })?;
 
     if is_sentinel_token(&ingest_key) {
@@ -4772,7 +4803,9 @@ async fn handle_signal_inner(
         (_, Some(_)) => {
             metrics::org_data_loss(&resolved_key.org_id, signal.path(), "decode");
             return Err((
-                ApiError::unsupported_media_type("Unsupported content-encoding"),
+                ApiError::unsupported_media_type(
+                    "Unsupported content-encoding (only gzip is supported for OTLP)",
+                ),
                 "decode",
             ));
         }
@@ -6668,6 +6701,14 @@ fn extract_ingest_key(headers: &HeaderMap) -> Option<String> {
         .map(str::to_owned)
 }
 
+fn missing_ingest_key_message(headers: &HeaderMap) -> &'static str {
+    if headers.contains_key(AUTHORIZATION) {
+        "Missing ingest key: Authorization header must use 'Bearer <key>' (or pass 'x-maple-ingest-key: <key>')."
+    } else {
+        "Missing ingest key: pass 'x-maple-ingest-key: <key>' or 'Authorization: Bearer <key>'."
+    }
+}
+
 /// A basic-auth header this long is not a username and an ingest key.
 const MAX_BASIC_AUTH_LEN: usize = 1024;
 
@@ -8090,7 +8131,7 @@ async fn process_decoded_payload(
         Some("gzip") => true,
         Some(_) if forward => {
             return Err(ApiError::unsupported_media_type(
-                "Unsupported content-encoding",
+                "Unsupported content-encoding (only gzip is supported for OTLP)",
             ));
         }
         _ => false,

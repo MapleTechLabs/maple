@@ -52,10 +52,14 @@ describe("/settings Ingestion grants", () => {
 					s.loaded("stats", fx.ingestRuleStats())
 					s.loaded("suggestions", fx.ingestRuleSuggestions())
 					s.loaded("quickStart", DEFAULT_QUICK_START_STATE)
-					// The key pair (its rows are child components) shows under "Endpoint & keys".
+					// Members with `ingest_keys:view_public` see the public key under "Endpoint & keys";
+					// engineers/admins with `ingest_keys:view` see both keys.
+					const canSeeAnyKey =
+						Policy.can(grants, "ingest_keys:view") ||
+						Policy.can(grants, "ingest_keys:view_public")
 					s.expect(
 						HtmlLocator.role("heading", {
-							name: Policy.can(grants, "ingest_keys:view") ? "Endpoint & keys" : "Endpoint",
+							name: canSeeAnyKey ? "Endpoint & keys" : "Endpoint",
 						}),
 					).toExist()
 					const canMap = Policy.can(grants, "attribute_mappings:manage")

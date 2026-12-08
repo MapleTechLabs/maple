@@ -38,7 +38,9 @@ export const fromEnv = () =>
 	Layer.effect(
 		MapleEnvironment,
 		Effect.gen(function* () {
-			const apiKey = yield* Config.Redacted("MAPLE_API_KEY")
+			const apiKey = yield* Config.Redacted("MAPLE_API_KEY").pipe(
+				Config.orElse(() => Config.Redacted("MAPLE_API_TOKEN")),
+			)
 			const baseUrl = yield* Config.String("MAPLE_API_URL").pipe(Config.withDefault(DEFAULT_BASE_URL))
 			return { baseUrl: Str.replace(/\/+$/, "")(baseUrl), apiKey }
 			// oxlint-disable-next-line maple/no-effect-or-die -- a missing MAPLE_API_KEY is a misconfigured deploy

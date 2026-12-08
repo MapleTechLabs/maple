@@ -123,7 +123,11 @@ verify_signature() {
 		return 0
 	fi
 	if ! ossl="$(find_ed25519_openssl)"; then
-		die "cannot verify the release signature: needs OpenSSL 3 (macOS: brew install openssl@3). Set MAPLE_SKIP_SIGNATURE=1 to install on the checksum alone."
+		if [ "${MAPLE_REQUIRE_SIGNATURE:-0}" = "1" ]; then
+			die "cannot verify the release signature: needs OpenSSL 3 (macOS: brew install openssl@3)."
+		fi
+		say "Note: OpenSSL 3 not found (macOS ships LibreSSL); skipping Ed25519 signature check and verifying SHA-256 checksum."
+		return 0
 	fi
 	curl -fsSL "${url}.sha256.sig" -o "$tmp/bundle.sha256.sig" \
 		|| die "could not fetch the release signature (${url}.sha256.sig). Set MAPLE_SKIP_SIGNATURE=1 to install without it."
@@ -242,7 +246,7 @@ fi
 
 link_dir="${MAPLE_BIN_DIR:-}"
 if [ -z "$link_dir" ]; then
-	for d in /usr/local/bin "$HOME/.local/bin"; do
+	for d in /opt/homebrew/bin /usr/local/bin "$HOME/.local/bin"; do
 		if [ -d "$d" ] && [ -w "$d" ]; then link_dir="$d"; break; fi
 	done
 	[ -n "$link_dir" ] || link_dir="$HOME/.local/bin"
