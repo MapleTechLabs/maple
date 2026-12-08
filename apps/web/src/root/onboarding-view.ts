@@ -191,12 +191,14 @@ export const OnboardingScreen = (
 					key,
 					{
 						orgId: Option.getOrElse(inputs.maybeOrgId, () => ""),
-						needsRegion: needsRegion(inputs.maybeOrganization),
-						hasPlan:
-							inputs.customer.data._tag === "Success" || inputs.customer.data._tag === "Failure"
+						needsRegion: isClerkAuthEnabled && needsRegion(inputs.maybeOrganization),
+						hasPlan: !isClerkAuthEnabled
+							? true
+							: inputs.customer.data._tag === "Success" ||
+								  inputs.customer.data._tag === "Failure"
 								? hasPlanOf(inputs.customer)
 								: null,
-						isPlanActive: hasSelectedPlan(customer),
+						isPlanActive: !isClerkAuthEnabled || hasSelectedPlan(customer),
 						offer: hasLapsedPlan(customer) ? "Subscribe" : "Trial",
 						isCheckoutReturn: search.checkout === "complete",
 						orgName: Option.match(inputs.maybeOrganization, {

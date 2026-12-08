@@ -88,7 +88,9 @@ import {
 	RetryOverviewReads,
 	SaveFacetsHint,
 	SaveSetupState,
+	SendOverviewTestTrace,
 } from "./messages"
+import { agentHandoffLayers } from "../onboarding/quick-start/AgentHandoff"
 import { CARD_IDS, MetricsGrid, type MetricsData, THEME_TOKENS } from "./Metrics"
 import {
 	exploreHref,
@@ -527,7 +529,7 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 			return $.evolve({
 				refreshVersion,
 				isReloading: true,
-				setup: $.model.setup === null ? null : { ...$.model.setup, pollWindow: null },
+				setup: $.model.setup === null ? null : { ...$.model.setup, state: null, pollWindow: null },
 			})
 				.run(RefreshOverview.make({}))
 				.run(CompleteOverviewReloadSpin.make({ version: refreshVersion }))
@@ -574,7 +576,7 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 				isReloading: false,
 				charts: initCharts(),
 				chartRuntime: isRuntimeFailed ? { _tag: "Loading" } : $.model.chartRuntime,
-				setup: $.model.setup === null ? null : { ...$.model.setup, pollWindow: null },
+				setup: $.model.setup === null ? null : { ...$.model.setup, state: null, pollWindow: null },
 			})
 				// The open-anomaly counts' key never changes, so entry alone would keep the parked counts.
 				.run(
@@ -647,6 +649,20 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 			$.model.setup === null ? $.model : $.evolve({ setup: { ...$.model.setup, setupTab: value } }),
 		PickedPackageTab: ($, { value }) =>
 			$.model.setup === null ? $.model : $.evolve({ setup: { ...$.model.setup, packageTab: value } }),
+		ClickedSendTestTrace: ($, { apiKey }) =>
+			$.model.setup === null || $.model.setup.testTrace._tag === "Sending"
+				? $.model
+				: $.evolve({ setup: { ...$.model.setup, testTrace: { _tag: "Sending" } } }).run(
+						SendOverviewTestTrace.make({ apiKey }),
+					),
+		SucceededSendTestTrace: ($) =>
+			$.model.setup === null
+				? $.model
+				: $.evolve({ setup: { ...$.model.setup, testTrace: { _tag: "Sent" } } }),
+		FailedSendTestTrace: ($, { message }) =>
+			$.model.setup === null
+				? $.model
+				: $.evolve({ setup: { ...$.model.setup, testTrace: { _tag: "Failed", message } } }),
 		// A tick during a slow read waits for it: a new window would drop its answer.
 		TickedSetupPoll: ($) =>
 			!isSetupMounted($.model, $.queries) || $.queries.setupServices.waiting
@@ -805,6 +821,9 @@ export const OperatorOverview = OperatorOverviewNoDeps.pipe(
 		GetSetupServices.layer,
 		RefreshOverview.layer,
 		RetryOverviewReads.layer,
+		SaveSetupState.layer,
+		SendOverviewTestTrace.layer,
+		...agentHandoffLayers,
 		...appRequestsLayer,
 	]),
 )

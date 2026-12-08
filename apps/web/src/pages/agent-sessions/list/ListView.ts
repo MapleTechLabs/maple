@@ -208,6 +208,7 @@ const ListArea = (h: H, model: ListModel, props: ListProps, reads: ListReads, no
 						purpose: "Replay each AI agent conversation, with its LLM and tool calls in order.",
 						guideDocs: "agentSessions",
 						setupDocs: "agentSessions",
+						setupTab: "agent",
 						isFiltered: hasFilters(search),
 						onClearFilters: Msg.ClickedClearFilters(),
 					}),

@@ -54,6 +54,12 @@ describe("evaluateOnboardingChecklist", () => {
 		expect(evaluateOnboardingChecklist(allDone, deadline + 1).status).toBe("expired")
 	})
 
+	it("keeps the reward window open for 14 days", () => {
+		const DAY_MS = 24 * 60 * 60 * 1000
+		expect(evaluateOnboardingChecklist(allDone, CREATED + 13 * DAY_MS).status).toBe("claimable")
+		expect(evaluateOnboardingChecklist(allDone, CREATED + 15 * DAY_MS).status).toBe("expired")
+	})
+
 	it("expires an org whose age is unknown rather than rewarding it", () => {
 		const report = evaluateOnboardingChecklist({ ...allDone, orgCreatedAtMs: null }, NOW)
 		expect(report.status).toBe("expired")

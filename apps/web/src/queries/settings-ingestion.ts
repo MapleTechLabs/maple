@@ -6,12 +6,13 @@
  */
 import { Query } from "effect/ui"
 import { IngestMappingSourceContext } from "@maple/domain/http"
-import { V2IngestKeys, V2IngestRule, V2IngestRuleStats, V2IngestRuleSuggestions } from "@maple/domain/http/v2"
+import { V2IngestRule, V2IngestRuleStats, V2IngestRuleSuggestions } from "@maple/domain/http/v2"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { collectV2Pages } from "@maple/web-data/lib/v2-pagination"
 import { getServiceOverview } from "@maple/web-data/warehouse/services"
 import { getResourceAttributeKeys, getSpanAttributeKeys } from "@maple/web-data/warehouse/traces"
 import { Array as Arr, Clock, Effect, Schema } from "effect"
+import { retrieveSetupKeys } from "../data/ingest-keys"
 import { resolveWindow } from "../data/time-range"
 import { hourWindow } from "../pages/settings/ingest-rule/impact"
 import { MapleApiV2Client } from "../platform/api-clients"
@@ -60,17 +61,31 @@ export class ReadIngestOverview extends Query.Service<ReadIngestOverview>()("map
 	)
 }
 
+/** Both keys for engineers/admins; public key alone (`private_key: null`) for members. */
+export const IngestKeyPair = Schema.Struct({
+	public_key: Schema.String,
+	private_key: Schema.NullOr(Schema.String),
+})
+export type IngestKeyPair = typeof IngestKeyPair.Type
+
 export class ReadIngestKeys extends Query.Service<ReadIngestKeys>()("maple/ReadIngestKeys", {
 	args: { orgId: Schema.String },
-	success: V2IngestKeys,
+	success: IngestKeyPair,
 	error: LoadFailure,
 	staleTime: "30 seconds",
 	tags: [IngestKeysTag],
 }) {
 	static readonly layer = this.toLayer(
 		Effect.map(
-			MapleApiV2Client,
-			(client) => () => Effect.mapError(client.ingestKeys.retrieve(), toLoadFailure),
+			Effect.context<Effect.Services<typeof retrieveSetupKeys>>(),
+			(context) => () =>
+				retrieveSetupKeys.pipe(
+					Effect.mapBoth({
+						onSuccess: (keys) => ({ public_key: keys.publicKey, private_key: keys.privateKey }),
+						onFailure: toLoadFailure,
+					}),
+					Effect.provideContext(context),
+				),
 		),
 	)
 }

@@ -102,11 +102,11 @@ k8sattributes:
     enabled: true
 
 # memory_limiter — prevents OOM under burst. Tune to fit your container
-# memory limits. Default leaves ~1Gi headroom under a 4Gi limit.
+# memory limits. Default leaves ~168Mi headroom under the 768Mi limit below.
 memoryLimiter:
     checkInterval: 1s
-    limitMib: 3000
-    spikeLimitMib: 500
+    limitMib: 600
+    spikeLimitMib: 150
 
 # batch — collects records before forwarding. Defaults match the upstream
 # ClickHouse exporter recommendation of ~10k rows per insert / ≤1 req/sec to

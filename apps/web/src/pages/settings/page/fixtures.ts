@@ -212,12 +212,22 @@ import {
 	DeleteMapping,
 	MoveIngestRules,
 	RefreshIngestion,
+	ResetOverviewChecklist,
 	RollIngestKey,
+	SaveQuickStartFramework,
 	seededIngestionTab,
+	SendIngestionTestTrace,
 	ToggleIngestRule,
 	ToggleMapping,
 	TriageRecommendation,
 } from "../ingestion/IngestionTab"
+import {
+	AgentMessage,
+	LoadAgentRun,
+	MintHandoff,
+	ResolveArm,
+	TrackAgentEvent,
+} from "../../onboarding/quick-start/agent-messages"
 import { SaveAttributeMapping } from "../ingestion/MappingDialog"
 import type { IngestionTabModel } from "../ingestion/model"
 import { ListAttributeMappings, ListRecommendations } from "../../../queries/recommendations"
@@ -473,7 +483,14 @@ const fixtureData = (answers: SettingsAnswers) =>
 		ReadMappingAttributeKeys.toLayer(() => answers.attributeKeys ?? Effect.never),
 		ReadQuickStart.toLayer(() => Effect.succeed(answers.quickStart ?? DEFAULT_QUICK_START_STATE)),
 		RefreshIngestion.toLayer(() => Effect.void),
+		ResetOverviewChecklist.toLayer(() => Effect.never),
 		RollIngestKey.toLayer(() => Effect.never),
+		SaveQuickStartFramework.toLayer(() => Effect.never),
+		SendIngestionTestTrace.toLayer(() => Effect.never),
+		ResolveArm.toLayer(() => Effect.succeed(AgentMessage.ResolvedArm({ arm: "handoff" }))),
+		MintHandoff.toLayer(() => Effect.never),
+		LoadAgentRun.toLayer(() => Effect.succeed(AgentMessage.SucceededLoadRun({ run: null }))),
+		TrackAgentEvent.toLayer(() => Effect.succeed(AgentMessage.CompletedTrack())),
 		ApplyRecommendation.toLayer(() => Effect.never),
 		TriageRecommendation.toLayer(() => Effect.never),
 		ToggleMapping.toLayer(() => Effect.never),

@@ -54,11 +54,13 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: spec.nodeName
+            {{- if or .Values.maple.clickhouse.password.value .Values.maple.clickhouse.password.existingSecret.name }}
             - name: MAPLE_CLICKHOUSE_PASSWORD
               valueFrom:
                 secretKeyRef:
                   name: {{ include "maple-otel.clickhouseSecretName" . }}
                   key: {{ include "maple-otel.clickhouseSecretKey" . }}
+            {{- end }}
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

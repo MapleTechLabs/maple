@@ -626,6 +626,15 @@ describe("routes", () => {
 		expect(urlOf("/security/compliance", off)).toEqual(Option.some("/security/code"))
 	})
 
+	test("/settings/ingestion keeps supported framework and setupTab params and drops unknown ones", () => {
+		expect(parse("/settings/ingestion?framework=browser&setupTab=agent")).toEqual(
+			AppRoute.Settings({ search: { tab: "ingestion", framework: "browser", setupTab: "agent" } }),
+		)
+		expect(parse("/settings/ingestion?framework=bogus&setupTab=unknown")).toEqual(
+			AppRoute.Settings({ search: { tab: "ingestion" } }),
+		)
+	})
+
 	test("an unknown path is NotFound", () => {
 		expect(parse("/nope/nope")).toEqual(AppRoute.NotFound({ path: "/nope/nope" }))
 	})

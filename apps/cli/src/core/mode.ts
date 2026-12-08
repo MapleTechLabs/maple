@@ -178,6 +178,28 @@ export interface ModeApi {
 	readonly resolve: Effect.Effect<ResolvedMode, ModeError>
 }
 
+/**
+ * Resolve the target local server URL honoring explicit `MAPLE_LOCAL_URL` first, then live
+ * discovery records (default store, else the sole running non-default store), else `fallbackUrl`.
+ */
+export const resolveLocalTargetUrl = (
+	fs: FileSystem,
+	fallbackUrl: string,
+	localUrlFromEnv: boolean,
+): Effect.Effect<string> =>
+	!localUrlFromEnv
+		? Effect.flatMap(discoverServers(fs), (found) =>
+				Effect.sync(() => {
+					if (found.ambiguous.length > 1) {
+						process.stderr.write(
+							`note: several Maple servers are running (${Arr.join(found.ambiguous, ", ")}); using ${fallbackUrl}. Set MAPLE_LOCAL_URL to pick one.\n`,
+						)
+					}
+					return Option.getOrElse(found.url, () => fallbackUrl)
+				}),
+			)
+		: Effect.succeed(fallbackUrl)
+
 export class Mode extends Context.Service<Mode, ModeApi>()("@maple/cli/Mode", {
 	make: Effect.gen(function* () {
 		const config = yield* MapleConfig
@@ -200,18 +222,7 @@ export class Mode extends Context.Service<Mode, ModeApi>()("@maple/cli/Mode", {
 
 		// MAPLE_LOCAL_URL wins; otherwise a running `maple start` on a non-default
 		// port is found through its discovery file.
-		const localUrl: Effect.Effect<string> = !localUrlFromEnv
-			? Effect.flatMap(discoverServers(fs), (found) =>
-					Effect.sync(() => {
-						if (found.ambiguous.length > 1) {
-							process.stderr.write(
-								`note: several Maple servers are running (${Arr.join(found.ambiguous, ", ")}); using ${config.localUrl}. Set MAPLE_LOCAL_URL to pick one.\n`,
-							)
-						}
-						return Option.getOrElse(found.url, () => config.localUrl)
-					}),
-				)
-			: Effect.succeed(config.localUrl)
+		const localUrl: Effect.Effect<string> = resolveLocalTargetUrl(fs, config.localUrl, localUrlFromEnv)
 		const local = Effect.map(localUrl, (baseUrl): ResolvedMode => ({ _tag: "local", baseUrl }))
 
 		const resolveOnce: Effect.Effect<ResolvedMode, ModeError> = Effect.gen(function* () {

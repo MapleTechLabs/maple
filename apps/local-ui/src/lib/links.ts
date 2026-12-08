@@ -22,6 +22,9 @@ export const DOCS_LOCAL_MODE_SEND_TELEMETRY = `${DOCS_LOCAL_MODE}#3-send-telemet
 /** Every command, argument, and flag of the `maple` CLI (the old local-mode path redirects here). */
 export const DOCS_CLI_REFERENCE = `${DOCS_ROOT}/reference/cli`
 
+/** Maple Cloud sign-up URL for transitioning from local mode to production. */
+export const MAPLE_CLOUD_SIGNUP_URL = "https://app.maple.dev/sign-up"
+
 export interface InstallMethod {
 	readonly id: string
 	readonly label: string

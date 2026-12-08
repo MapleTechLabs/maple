@@ -6,7 +6,7 @@ import { HttpClient, type HttpClientRequest, HttpClientResponse } from "effect/h
 import { HttpApiClient } from "effect/http-api"
 import { describe, expect, test } from "vitest"
 import { MapleApiV2Client } from "../platform/api-clients"
-import { retrieveIngestKeys, retrieveSetupKeys } from "./ingest-keys"
+import { retrieveIngestKeys, retrievePublicKeyOrNull, retrieveSetupKeys } from "./ingest-keys"
 import { SessionTenant } from "./session-tenant"
 
 const keys = {
@@ -113,6 +113,15 @@ describe("reading the ingest keys", () => {
 		expect(result).toEqual(
 			expect.objectContaining({ success: { privateKey: null, publicKey: "maple_pk_test" } }),
 		)
+	})
+
+	test("a setup prompt's key: a member reads it, an analyst gets none without a request", async () => {
+		const member = await run(["org:member"], retrievePublicKeyOrNull)
+		expect(member.requests).toBe(1)
+		expect(member.result).toEqual(expect.objectContaining({ success: "maple_pk_test" }))
+		const analyst = await run(["org:analyst"], retrievePublicKeyOrNull)
+		expect(analyst.requests).toBe(0)
+		expect(analyst.result).toEqual(expect.objectContaining({ success: null }))
 	})
 
 	test("a key store outage stays a failure, so an admin is never handed the public key instead", async () => {
