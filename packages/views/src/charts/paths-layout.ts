@@ -39,8 +39,8 @@ export interface PathsLayout {
 }
 
 export const NODE_W = 10
-const NODE_GAP = 8
-const HEADER_H = 18
+const NODE_GAP = 10
+const HEADER_H = 30
 const FOOTER_H = 4
 
 const kindOf = (name: string): NodeKind => (name === ENDED ? "end" : name === OTHER ? "other" : "event")

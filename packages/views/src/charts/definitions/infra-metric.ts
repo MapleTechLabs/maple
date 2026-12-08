@@ -13,7 +13,6 @@ import {
 	dot,
 	lineY,
 	ruleY,
-	stack,
 	text,
 	type ChartPoint,
 	type ChartValue,
@@ -43,7 +42,8 @@ type InfraPoint = TransformedPoint
 interface InfraCell {
 	readonly point: InfraPoint
 	readonly name: string
-	readonly value: number | null
+	readonly bottom: number | null
+	readonly top: number | null
 }
 
 type InfraDatum = InfraPoint | InfraCell
@@ -161,12 +161,25 @@ export const buildInfraMetric = (spec: InfraMetricSpec): BuiltChart<InfraDatum, 
 	const cells: ReadonlyArray<InfraCell> = spec.stacked
 		? Arr.flatMap(data, (point) => {
 				const scale = shareScale(point)
-				return Arr.map(series, (name) => {
-					const value = valueOf(name)(point)
-					return { point, name, value: value === null ? null : value * scale }
+				const hasAny = Arr.some(series, (name) => valueOf(name)(point) !== null)
+				if (!hasAny) {
+					return Arr.map(series, (name): InfraCell => ({ point, name, bottom: null, top: null }))
+				}
+				return Arr.reduce(series, [], (stacked: ReadonlyArray<InfraCell>, name) => {
+					const bottom = stacked.at(-1)?.top ?? 0
+					const raw = valueOf(name)(point)
+					const delta = raw === null ? 0 : raw * scale
+					return [...stacked, { point, name, bottom, top: bottom + delta }]
 				})
 			})
 		: []
+	const stackedTops = spec.stacked
+		? new Map(Arr.map(cells, (cell) => [`${cell.point.bucket}\u0000${cell.name}`, cell.top] as const))
+		: null
+	const dotYOf = (name: string) => (point: InfraPoint) =>
+		stackedTops !== null
+			? (stackedTops.get(`${point.bucket}\u0000${name}`) ?? null)
+			: plottedOf(name)(point)
 	// Lines bridge a short silence and dash a long one. A gaps chart exists to show every silence,
 	// so its lines break at each silent bucket instead.
 	const bridged = !spec.stacked && !spec.gaps
@@ -180,15 +193,27 @@ export const buildInfraMetric = (spec: InfraMetricSpec): BuiltChart<InfraDatum, 
 	)
 	const bands = spec.stacked
 		? [
+				// Fills without an outline: a stroked area also draws its vertical sides and its floor.
 				areaY(cells, {
 					x: (cell: InfraCell) => cell.point.date,
-					y: (cell: InfraCell) => cell.value,
+					y: (cell: InfraCell) => cell.top,
+					y1: (cell: InfraCell) => cell.bottom,
 					z: (cell: InfraCell) => cell.name,
 					fill: (cell: InfraCell) => gradientUrl(gradientFor(cell.name)),
-					stroke: (cell: InfraCell) => colorOf(cell.name),
-					strokeWidth: STROKE_WIDTH,
+					stroke: "none",
 					curve,
-					layout: stack({ order: [...series] }),
+				}),
+				// Each band's top edge, top band first: a zero band leaves the edge under it visible.
+				...Arr.map(Arr.reverse(series), (name) => {
+					const edge = Arr.filter(cells, (cell) => cell.name === name)
+					return lineY(edge, {
+						id: `edge-${name}`,
+						x: (cell: InfraCell) => cell.point.date,
+						y: (cell: InfraCell) => cell.top,
+						stroke: colorOf(name),
+						strokeWidth: 1.25,
+						curve,
+					})
 				}),
 			]
 		: spec.gaps
@@ -270,10 +295,10 @@ export const buildInfraMetric = (spec: InfraMetricSpec): BuiltChart<InfraDatum, 
 				]
 	const placed = placeMarkersInWindow(spec.markers, spec.xDomain ?? Arr.map(data, (point) => point.bucket))
 	const focus = tooltipFocusCapture()
-	const focusDots = Arr.map(series, (name) => focusDot(data, at, plottedOf(name), colorOf(name), chrome))
+	const focusDots = Arr.map(series, (name) => focusDot(data, at, dotYOf(name), colorOf(name), chrome))
 	const definition = defineChart({
 		gradients: spec.stacked
-			? Arr.map(series, (name) => verticalGradient(gradientFor(name), colorOf(name), 0.45, 0.04))
+			? Arr.map(series, (name) => verticalGradient(gradientFor(name), colorOf(name), 0.34, 0.03))
 			: [],
 		marks: [
 			...chartEventMarkerMarks(placed, yDomain, spec.markerColors),

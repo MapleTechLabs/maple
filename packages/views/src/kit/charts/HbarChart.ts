@@ -59,10 +59,14 @@ export const HbarChart = <M>(h: Html.H<M>, options: ChartViewOptions<M> & HbarCh
 				.children(
 					Arr.map(bars, (bar, i) => {
 						const key = String(i)
-						const fade = hover !== null && hover !== key ? 0.55 : 1
+						const isHovered = hover === key
+						const fade = hover !== null && !isHovered ? 0.4 : 1
 						return h.div
 							.attrs({
-								class: "grid min-h-0 shrink-0 items-center gap-2 text-2xs leading-none",
+								class: cn(
+									"-mx-1.5 grid min-h-0 shrink-0 items-center gap-3 rounded-sm px-1.5 text-2xs leading-none",
+									isHovered && "bg-foreground/[0.045]",
+								),
 								style: styleText({
 									"grid-template-columns": "minmax(0, 38%) 1fr max-content",
 									height: `${rowH}px`,
@@ -74,30 +78,33 @@ export const HbarChart = <M>(h: Html.H<M>, options: ChartViewOptions<M> & HbarCh
 									text: bar.name,
 									className: bar.unnamed
 										? typographyClass({ tone: "muted", className: "italic" })
-										: "text-foreground-soft",
+										: isHovered
+											? "text-foreground"
+											: "text-foreground-soft",
 								}),
 								h.div
 									.attrs({
-										class: "relative w-full overflow-hidden rounded-xs bg-foreground/5",
+										class: "relative w-full overflow-hidden rounded-sm bg-foreground/[0.06]",
 										style: styleText({ height: `${barH}px` }),
 									})
 									.children(
 										h.div.attrs({
-											class: barFillClass(),
+											class: cn(barFillClass(), "rounded-sm"),
 											style: styleText({
 												width: `${bar.widthPct * 100}%`,
 												"background-color": bar.color,
 												opacity: String(fade),
-												transition: "opacity 140ms ease, width 220ms ease",
+												transition: "opacity 150ms ease, width 220ms ease",
 											}),
 										}),
 									),
 								h.span
 									.class("shrink-0 text-right tabular-nums text-muted-foreground")
 									.children(
-										Typography(h, { tone: "soft" }).children(
-											hbarValueLabel(bar.value, options.unit),
-										),
+										Typography(h, {
+											tone: isHovered ? "foreground" : "soft",
+											weight: isHovered ? "medium" : "normal",
+										}).children(hbarValueLabel(bar.value, options.unit)),
 										h.span.class("px-1 text-foreground-faint").children("·"),
 										h.span.children(formatPercent(bar.pctOfTotal, PCT_FLOOR)),
 									),

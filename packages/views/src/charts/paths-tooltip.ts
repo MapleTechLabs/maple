@@ -52,7 +52,7 @@ export const pathsTooltipPlacement = (inputs: PathsTooltipInputs) => ({
 /** The node's swatch fill by kind. */
 export const pathsSwatchClass = (kind: PlacedNode["kind"]): string =>
 	cn(
-		kind === "event" && "bg-chart-2",
+		kind === "event" && "bg-primary",
 		kind === "end" && "bg-foreground/20",
 		kind === "other" && "bg-foreground/35",
 	)

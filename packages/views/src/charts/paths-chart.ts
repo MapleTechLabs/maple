@@ -23,17 +23,17 @@ const CHAR_W = 6.6
 
 export const fillOpacity = (kind: PlacedNode["kind"], lit: boolean, dim: boolean): number =>
 	dim
-		? 0.05
+		? 0.04
 		: kind === "event"
 			? lit
-				? 0.65
-				: 0.2
+				? 0.62
+				: 0.22
 			: kind === "end"
 				? lit
-					? 0.3
+					? 0.28
 					: 0.07
 				: lit
-					? 0.4
+					? 0.38
 					: 0.12
 
 export type PathsLabels = Readonly<{ truncate: (label: string) => string; showCounts: boolean }>
@@ -96,7 +96,7 @@ export const pathsLabels = (graph: PathsLayout | undefined, width: number): Path
 export const ribbonClass = (kind: PlacedNode["kind"]): string =>
 	cn(
 		"pointer-events-none",
-		kind === "event" && "fill-chart-2",
+		kind === "event" && "fill-primary",
 		kind === "end" && "fill-foreground",
 		kind === "other" && "fill-foreground",
 	)
@@ -104,7 +104,7 @@ export const ribbonClass = (kind: PlacedNode["kind"]): string =>
 /** A node's bar fill by kind. */
 export const nodeFillClass = (kind: PlacedNode["kind"]): string =>
 	cn(
-		kind === "event" && "fill-chart-2",
+		kind === "event" && "fill-primary",
 		kind === "end" && "fill-foreground/20",
 		kind === "other" && "fill-foreground/35",
 	)

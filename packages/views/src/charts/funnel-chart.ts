@@ -16,13 +16,13 @@ export interface FunnelChartInputs {
 export const fmtValue = (value: number, unit?: string): string =>
 	unit !== undefined && unit !== "" ? formatValueByUnit(value, unit) : formatNumber(value)
 
-export const FUNNEL_ROW_GAP = 6
+export const FUNNEL_ROW_GAP = 10
 export const FUNNEL_ROW_MIN_H = 22
 const ROW_FULL_H = FUNNEL_ROW_MIN_H + FUNNEL_ROW_GAP
 const MORE_ROW_H = 16
 const GROUP_BAR_H = 8
-const BAR_MIN_H = 10
-const BAR_MAX_H = 28
+const BAR_MIN_H = 8
+const BAR_MAX_H = 18
 /** A row's label line and the gap under it, above its bar. */
 const ROW_LABEL_H = 14
 export const PERCENT_FLOOR = { floor: 0.0005 }

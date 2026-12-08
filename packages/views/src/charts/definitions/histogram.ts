@@ -18,7 +18,8 @@ type NumericSpec = Extract<ChartSpec, { readonly _tag: "NumericHistogram" }>
 type CategoricalSpec = Extract<ChartSpec, { readonly _tag: "CategoricalHistogram" }>
 type BinnedSpec = Extract<ChartSpec, { readonly _tag: "BinnedHistogram" }>
 
-const DIMMED_BIN_OPACITY = 0.5
+const DIMMED_BIN_OPACITY = 0.38
+const BIN_RADIUS = [4, 4, 1, 1] as const
 const SPIKE_BIN_COUNT = 30
 
 /** The count axis shared by both production histogram shapes. */
@@ -69,8 +70,8 @@ export const buildNumericHistogram = (spec: NumericSpec): BuiltChart<NumericBin,
 					y2: (bin: NumericBin) => Math.max(liftCount(bin.value), baseline),
 					fill: color,
 					fillOpacity: 1,
-					inset: 0.5,
-					radius: 2,
+					inset: 1,
+					radius: BIN_RADIUS,
 					states: [{ when: { focus: "unmatched" }, style: { fillOpacity: DIMMED_BIN_OPACITY } }],
 				}),
 			],
@@ -115,7 +116,8 @@ export const buildCategoricalHistogram = (
 					y2: (bin: CategoricalBin) => Math.max(liftCount(bin.value), baseline),
 					fill: color,
 					fillOpacity: 1,
-					radius: 2,
+					inset: 1,
+					radius: BIN_RADIUS,
 					states: [{ when: { focus: "unmatched" }, style: { fillOpacity: DIMMED_BIN_OPACITY } }],
 				}),
 			],
