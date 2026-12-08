@@ -79,17 +79,6 @@ const OPTIONAL_TEXT_TRANSFORMATION = {
 	encode: SchemaGetter.passthrough<string | undefined>(),
 }
 
-/** Trimmed, keeping an explicit empty string so `""` stays distinct from omitted. */
-const OPTIONAL_TRIMMED_TEXT_TRANSFORMATION = {
-	decode: SchemaGetter.transformOptional((option: Option.Option<string | undefined>) =>
-		option.pipe(
-			Option.flatMap(Option.fromUndefinedOr),
-			Option.map((value) => Str.trim(value)),
-		),
-	),
-	encode: SchemaGetter.passthrough<string | undefined>(),
-}
-
 export const text = (description: string) => Schema.String.annotate({ description })
 
 /**
@@ -123,11 +112,6 @@ export const spanId = (description: string) => singleId(description, "one span i
 export const optionalText = (description: string) =>
 	Schema.optional(Schema.String.annotate({ description })).pipe(
 		Schema.decodeTo(Schema.optional(Schema.String), OPTIONAL_TEXT_TRANSFORMATION),
-	)
-
-export const optionalTrimmedText = (description: string) =>
-	Schema.optional(Schema.String.annotate({ description })).pipe(
-		Schema.decodeTo(Schema.optional(Schema.String), OPTIONAL_TRIMMED_TEXT_TRANSFORMATION),
 	)
 
 export const number = (description: string) => NumberLike.annotate({ description })

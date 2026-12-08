@@ -1,7 +1,7 @@
 import * as Command from "effect/cli/Command"
 import * as Argument from "effect/cli/Argument"
 import * as Flag from "effect/cli/Flag"
-import { Effect, Option } from "effect"
+import { Array as Arr, Effect, Option } from "effect"
 import * as f from "../lib/flags"
 import {
 	formatCount,
@@ -67,8 +67,24 @@ const overview = Command.make("overview", {
 				kind: Option.getOrUndefined(a.kind),
 				failingOnly: a.errors,
 			})
+			const filters = Arr.filter(
+				[
+					Option.match(a.tool, { onNone: () => undefined, onSome: (tool) => `tool=${tool}` }),
+					Option.match(a.client, {
+						onNone: () => undefined,
+						onSome: (client) => `client=${client}`,
+					}),
+					Option.match(a.kind, { onNone: () => undefined, onSome: (kind) => `kind=${kind}` }),
+					a.errors ? "errors only" : undefined,
+				],
+				(part): part is string => part !== undefined,
+			)
+			const empty =
+				filters.length === 0
+					? `No MCP tool calls for ${a.service} in ${describeWindow(a, range)}`
+					: `No MCP tool calls for ${a.service} matching ${Arr.join(filters, ", ")} in ${describeWindow(a, range)}`
 			yield* printResult(result, {
-				empty: `No MCP tool calls for ${a.service} in ${describeWindow(a, range)}`,
+				empty,
 				isEmpty: (data) =>
 					data.toolDetail !== undefined
 						? data.toolDetail.calls === 0

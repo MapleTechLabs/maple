@@ -165,18 +165,21 @@ export const errorReasonPlot = (
 	const named = ranked.slice(0, ERROR_REASON_TOKENS.length)
 	const rest = new Set(ranked.slice(ERROR_REASON_TOKENS.length))
 	const sortedBuckets = Arr.sort([...new Set(buckets)], Order.Number)
-	const countAt = (bucket: number, keep: (errorType: string) => boolean) =>
-		Arr.reduce(
-			Arr.filter(points, (point) => point.bucket === bucket && keep(point.errorType)),
-			0,
-			(sum, point) => sum + point.count,
-		)
+	const byBucket = new Map<number, Map<string, number>>()
+	for (const point of points) {
+		let bucketMap = byBucket.get(point.bucket)
+		if (bucketMap === undefined) {
+			bucketMap = new Map<string, number>()
+			byBucket.set(point.bucket, bucketMap)
+		}
+		bucketMap.set(point.errorType, (bucketMap.get(point.errorType) ?? 0) + point.count)
+	}
 	const columns = [
 		...Arr.map(named, (name, index) => ({
 			key: `${ERROR_REASON_KEY_PREFIX}${index}`,
 			label: name,
 			token: ERROR_REASON_TOKENS[index] ?? "--chart-4",
-			keep: (key: string) => key === name,
+			valueAt: (bucketMap: ReadonlyMap<string, number> | undefined) => bucketMap?.get(name) ?? 0,
 		})),
 		...(rest.size === 0
 			? []
@@ -185,15 +188,25 @@ export const errorReasonPlot = (
 						key: OTHER_REASON_KEY,
 						label: "Other",
 						token: "--muted-foreground",
-						keep: (key: string) => rest.has(key),
+						valueAt: (bucketMap: ReadonlyMap<string, number> | undefined) => {
+							if (bucketMap === undefined) return 0
+							let sum = 0
+							for (const [errorType, count] of bucketMap) {
+								if (rest.has(errorType)) sum += count
+							}
+							return sum
+						},
 					},
 				]),
 	]
 	return {
-		rows: Arr.map(sortedBuckets, (bucket) => ({
-			bucket: formatWarehouseDateTime(bucket),
-			...Record.fromEntries(Arr.map(columns, (entry) => [entry.key, countAt(bucket, entry.keep)])),
-		})),
+		rows: Arr.map(sortedBuckets, (bucket) => {
+			const bucketMap = byBucket.get(bucket)
+			return {
+				bucket: formatWarehouseDateTime(bucket),
+				...Record.fromEntries(Arr.map(columns, (entry) => [entry.key, entry.valueAt(bucketMap)])),
+			}
+		}),
 		series: Arr.map(columns, ({ key, label, token }) => ({ key, label, token })),
 	}
 }

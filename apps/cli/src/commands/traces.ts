@@ -39,11 +39,11 @@ export type ParsedAttrFilter = Readonly<{
 export const parseAttrFilter = (raw: string): Effect.Effect<ParsedAttrFilter, CliUsageError> => {
 	const parsed = Option.match(Str.indexOf("=")(raw), {
 		onNone: (): ParsedAttrFilter => ({ key: Str.trim(raw), value: "", mode: "exists" }),
-		onSome: (at): ParsedAttrFilter => ({
-			key: Str.trim(Str.slice(0, at)(raw)),
-			value: Str.trim(Str.slice(at + 1)(raw)),
-			mode: "equals",
-		}),
+		onSome: (at): ParsedAttrFilter => {
+			const key = Str.trim(Str.slice(0, at)(raw))
+			const value = Str.trim(Str.slice(at + 1)(raw))
+			return value === "" ? { key, value: "", mode: "exists" } : { key, value, mode: "equals" }
+		},
 	})
 	if (parsed.key === "") {
 		return Effect.fail(

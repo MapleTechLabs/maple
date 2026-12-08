@@ -3,11 +3,11 @@ import { Effect } from "effect"
 import { parseAttrFilter } from "./traces"
 
 describe("parseAttrFilter", () => {
-	test("parses key=value as an equals filter and trims whitespace around both sides", async () => {
+	test("parses key=value as an equals filter and treats blank values as exists", async () => {
 		const parsed = await Effect.runPromise(parseAttrFilter(" error.type = rate_limited "))
 		expect(parsed).toEqual({ key: "error.type", value: "rate_limited", mode: "equals" })
 		const emptyValue = await Effect.runPromise(parseAttrFilter("error.type="))
-		expect(emptyValue).toEqual({ key: "error.type", value: "", mode: "equals" })
+		expect(emptyValue).toEqual({ key: "error.type", value: "", mode: "exists" })
 	})
 
 	test("parses bare key as an exists filter", async () => {
