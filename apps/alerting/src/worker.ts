@@ -5,7 +5,6 @@
  */
 import {
 	AiWorker,
-	createMapleAwsOidcKey,
 	MapleDb,
 	mapleDbEnv,
 	MapleStack,
@@ -17,18 +16,19 @@ import {
 import { cachedRecoverable } from "@maple/infra/cached-recoverable"
 import { resolveWorkerEnv } from "@maple/infra/secret-guard"
 import { WORKER_PURE_OPTIONS, WORKER_SOURCE_MAP_OUTPUT } from "@maple/infra/worker-build"
+import { isolateColoCache, lookupColo } from "@maple/infra/worker-colo"
 import { dischargeRuntimeContext, workerEnvLayer } from "@maple/infra/worker-runtime"
 import { WorkerTelemetry } from "@maple/infra/worker-telemetry"
 import { bindChatSessions } from "@maple/backend/platform/chat-sessions"
 import { bindEmailSender } from "@maple/backend/platform/email-sender"
 import { type ObjectStore, ObjectStoreError } from "@maple/backend/platform/bindings"
 import * as Cloudflare from "@alchemy.run/cloudflare"
+import { makeRandom } from "alchemy/Random"
 import { Cause, Config, Context, Effect, Option, Ref } from "effect"
 import { FetchHttpClient, HttpClient, HttpServerResponse } from "effect/http"
 import { alertingConfiguredEnv } from "./resources/env.ts"
 import { ALERTING_CRONS, scheduleFor } from "./schedule.ts"
-import { authorizeTickRequest, dispatchTick, SELF_BINDING } from "./tick-dispatch.ts"
-import { isolateColoCache, lookupColo } from "./worker-colo.ts"
+import { ALERTING_HOP_SECRET, authorizeTickRequest, dispatchTick, SELF_BINDING } from "./tick-dispatch.ts"
 import { CHAT_ANTICIPATED_ERROR_IDENTIFIERS } from "@maple/chat-platform/anticipated"
 import { isAnticipatedAlertingFailure } from "@maple/backend/services/alerts/expected-failures"
 
@@ -60,9 +60,9 @@ const props = Effect.gen(function* () {
 			AI_WORKER: ai,
 			// Cron fires hop through it so their ticks run where placement applies.
 			[SELF_BINDING]: Cloudflare.Workers.Self,
+			// Minted once and kept in state; bound to this Worker alone.
+			[ALERTING_HOP_SECRET]: yield* makeRandom("AlertingHopSecret"),
 			...env,
-			// The same key as api's: alchemy registers a resource by id.
-			...(yield* createMapleAwsOidcKey),
 			...devEnv,
 		},
 	}
@@ -224,7 +224,7 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 							Effect.annotateSpans("maple.alerting.fire_colo", fireColo),
 						),
 					{
-						concurrency: "unbounded",
+						concurrency: 6,
 					},
 				)
 				// One at a time: inline lanes share this invocation's six outbound

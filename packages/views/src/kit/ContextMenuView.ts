@@ -13,9 +13,9 @@ import {
 	contextMenuSubTriggerIconStyles,
 	contextMenuSubTriggerStyles,
 	contextMenuTriggerStyles,
-} from "../ui/context-menu.styles"
-import { ChevronRightIcon } from "../ui/control-icons"
-import { popupId, portalId } from "../ui/overlay/popup-state.helpers"
+} from "./context-menu.styles"
+import { ChevronRightIcon } from "./control-icons"
+import { popupId, portalId } from "./overlay/popup-state.helpers"
 import { type ContextMenuKeyEntry, type ContextMenuParts, itemId, subItemId, subPopupId } from "./ContextMenu"
 import { IconTree } from "./IconTree"
 import { FocusGuard, type Content } from "./MenuView"

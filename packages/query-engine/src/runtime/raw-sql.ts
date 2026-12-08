@@ -1,5 +1,4 @@
 import { Brand, Effect, Option, Schema, Record as Rec, String as Str, Array as Arr } from "effect"
-import { RawSqlValidationError } from "@maple/domain/http/warehouse-errors"
 import {
 	MAX_RAW_SQL_CELL_LENGTH,
 	MAX_RAW_SQL_RESULT_BYTES,
@@ -7,6 +6,7 @@ import {
 	rawSqlIssue,
 	type RawSqlWorkload,
 } from "@maple/domain/raw-sql"
+import { RawSqlValidationError } from "@maple/domain/http/warehouse-errors"
 import type { QueryProfileName, WarehouseQuerySettings } from "../profiles"
 import { alertQueryLimits } from "../datetime"
 import {

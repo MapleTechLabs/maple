@@ -9,12 +9,13 @@ const catalog = accessCatalog()
 const nameOf = (entry: EndpointAccessEntry): string => `${entry.api}.${entry.group}.${entry.endpoint}`
 
 describe("the catalog over Maple's own APIs", () => {
-	it("reads every API: the dashboard's, the public v2 and the AI app's", () => {
+	it("reads every API: the dashboard's, the public v2, the AI app's and security-audit's", () => {
 		expect(Arr.dedupe(Arr.map(catalog, (entry) => entry.api)).sort()).toEqual([
 			"MapleAiApi",
 			"MapleApi",
 			"MapleApiV2",
 			"MapleInternalApi",
+			"MapleSecurityAuditApi",
 		])
 	})
 

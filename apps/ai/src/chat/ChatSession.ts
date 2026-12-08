@@ -67,7 +67,7 @@ import { type ChatAbortReason, type ChatSessionRpc, isChatAbortReason } from "@m
 import { type ChatSessionNamespace, ChatSessionObject } from "@maple/backend/platform/chat-sessions"
 import type { ChatTranscript } from "@maple/domain/chat-transcript"
 import type { AppliedProposal, ApplyChatProposalInput } from "./apply-proposal"
-import { WorkersAiGateway } from "../platform/WorkersAiHttpClient"
+import { WorkersAiGateway } from "@maple/ai-platform/workers-ai-http-client"
 import { aiSessionPorts, BoundAiClients } from "../worker/bindings"
 import type { RunChatSessionTurnInput } from "./turn-runner"
 import { decodeHistorySnapshot, encodeHistorySnapshot, makeSeededTranscript } from "./transcript-snapshot"

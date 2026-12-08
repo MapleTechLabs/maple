@@ -10,7 +10,7 @@ import {
 	breadcrumbListStyles,
 	breadcrumbPageStyles,
 	breadcrumbSeparatorStyles,
-} from "../ui/breadcrumb.styles"
+} from "./breadcrumb.styles"
 import { Icon } from "./Icon"
 
 // A breadcrumb trail (Effect UI): list, items, links, the current page, separators and an

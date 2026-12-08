@@ -17,7 +17,7 @@
 
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
-import { compileUnionUnsafe, compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
+import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
 import {
 	MAPLE_AI_SESSION_ID_ATTR,
 	MAPLE_AI_TRACE_SESSION_PREFIX,
@@ -1282,7 +1282,7 @@ describe.skipIf(!clickhouseE2eEnabled)("ai_trace_index materialization", () => {
 			],
 		)
 
-		const facets = compileUnionUnsafe(Integrations.aiSessionFacetsQuery(), sessionRule)
+		const facets = compileUnsafe(Integrations.aiSessionFacetsQuery(), sessionRule)
 		const vendors = Arr.map(
 			Arr.filter(
 				Effect.runSync(facets.decodeRows(await runJson(facets.sql))),
@@ -1332,7 +1332,7 @@ describe.skipIf(!clickhouseE2eEnabled)("ai_trace_index materialization", () => {
 	})
 
 	it("counts the facets the filters select", async () => {
-		const compiled = compileUnionUnsafe(Integrations.aiSessionFacetsQuery(), WINDOW)
+		const compiled = compileUnsafe(Integrations.aiSessionFacetsQuery(), WINDOW)
 		const rows = Effect.runSync(compiled.decodeRows(await runJson(compiled.sql)))
 		const facet = (facetType: string) =>
 			Arr.map(

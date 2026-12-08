@@ -1,4 +1,4 @@
-import type { IconName } from "@maple/views/ui/icon.helpers"
+import type { IconName } from "@maple/views/kit/icon.helpers"
 import type { AppRoute } from "../route"
 
 // The sidebar nav: grouped and iconed like apps/web's sidebar.

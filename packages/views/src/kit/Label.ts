@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { labelStyles } from "../ui/label.styles"
+import { labelStyles } from "./label.styles"
 
 // `Label` (Effect UI): a form label, as `../ui/label` draws it. Wrapping a checkbox, radio or
 // switch, give it their `-label` id: `Label(h).id(labelIdOf(inputId)).children(...)`.

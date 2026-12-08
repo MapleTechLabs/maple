@@ -23,11 +23,11 @@ import {
 	String as Str,
 } from "effect"
 import { LanguageModel, Prompt, type Tool, Toolkit } from "effect/ai"
-import type { ResolvedModel } from "../../platform/Llm"
+import type { ResolvedModel } from "@maple/ai-platform/llm"
 import { MODEL_RETRIES } from "../budgets"
 import type { ChildFindings } from "./child-findings"
 import { accumulateUsage, type RunUsage } from "../usage"
-import { reportedCost } from "../../platform/reported-cost"
+import { reportedCost } from "@maple/ai-platform/reported-cost"
 
 export const REVIEW_FILES = "review_files"
 

@@ -1,6 +1,6 @@
 import type { OrganizationFeatureFlags } from "@maple/domain/organization-feature-flags"
 import type { Option } from "effect"
-import type { NavAudience, NavFlags, NavGroup } from "./native/root/shell/nav"
+import type { NavAudience, NavFlags, NavGroup } from "./root/shell/nav"
 import type { AppRoute, Redirect } from "./route"
 
 /**

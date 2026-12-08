@@ -3,7 +3,7 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { triggerIdOf } from "../ui/combobox-picker.helpers"
+import { triggerIdOf } from "./combobox-picker.helpers"
 import { Button } from "./Button"
 import type { ComboboxViewParts } from "./Combobox"
 import { ComboboxChipsInput, ComboboxListPopup } from "./ComboboxView"
@@ -15,7 +15,7 @@ import { tooltipTrigger } from "./TooltipTrigger"
 // current pick that opens a searchable list, the search input on top. Its `Combobox` takes
 // `isUnfiltered: true` and the caller matches `items` to the search (`ChangedInput`) itself.
 
-export { triggerIdOf } from "../ui/combobox-picker.helpers"
+export { triggerIdOf } from "./combobox-picker.helpers"
 
 export type ComboboxPickerInputs<M> = Readonly<{
 	/** The list for the current search, in order. */

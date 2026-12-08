@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
-import { hstackClass, vstackClass, type StackBaseOptions } from "../ui/stack.helpers"
+import { hstackClass, vstackClass, type StackBaseOptions } from "./stack.helpers"
 
 // `HStack` and `VStack` (Effect UI): the flex row and column of `../ui/stack`, same classes.
 // They return the element's builder: the caller adds attributes, handlers and children.

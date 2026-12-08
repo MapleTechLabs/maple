@@ -2,11 +2,11 @@
 import "./platform/oauth-return-boot"
 import "./styles.css"
 
-import { trackAvatarImageLoads } from "@maple/views/ui/avatar-image"
-import { syncSkeletonSweeps } from "@maple/views/ui/skeleton-clock"
+import { trackAvatarImageLoads } from "@maple/views/kit/avatar-image"
+import { syncSkeletonSweeps } from "@maple/views/kit/skeleton-clock"
 import { labEnabled, labPathOf, startLab } from "./lab/boot"
-import { startNativeRoot } from "./native/root/Root"
-import { nativeEntries } from "./native/root/registry"
+import { startNativeRoot } from "./root/Root"
+import { nativeEntries } from "./root/registry"
 
 trackAvatarImageLoads()
 syncSkeletonSweeps()

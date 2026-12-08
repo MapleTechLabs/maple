@@ -1,4 +1,5 @@
-import { AlertDestinationId, type EscalationSteps } from "@maple/domain/http"
+import { AlertDestinationId } from "@maple/primitives"
+import type { EscalationSteps } from "@maple/domain/escalation-chains"
 import { Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import {

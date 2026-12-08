@@ -1,5 +1,5 @@
 import { Effect, Schema, Array as Arr } from "effect"
-import { coerceServiceOverviewRows, windowDurationSeconds } from "@maple/query-engine"
+import { coerceServiceOverviewRows, windowDurationSeconds } from "@maple/query-client"
 import { ServiceName, ServiceNamespace, ServiceOverviewRequest } from "@maple/domain/http"
 import { MapleInternalHttp } from "./warehouse-services"
 import { decodeInput, runWarehouseQuery } from "./effect-utils"

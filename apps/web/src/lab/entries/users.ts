@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect } from "effect"
-import { defineNativePage } from "../../native/island"
-import { usersListPageSpec } from "../../native/pages/users"
+import { defineNativePage } from "../../island"
+import { usersListPageSpec } from "../../pages/users"
 import {
 	DEMO_SCALE,
 	fixtureActivity,
@@ -12,11 +12,11 @@ import {
 	fixtureRetention,
 	fixtureScopes,
 	WORST_SCALE,
-} from "../../native/pages/users/fixture-analytics"
-import { fixtureFacets, fixtureGroups, fixtureUsers } from "../../native/pages/users/fixture-api"
-import { pending, type UsersListAnswers, usersListIslandLayers } from "../../native/pages/users/fixtures"
-import type { Search } from "../../native/pages/users/list-search"
-import { UsersListPageNoDeps } from "../../native/pages/users/UsersListPage"
+} from "../../pages/users/fixture-analytics"
+import { fixtureFacets, fixtureGroups, fixtureUsers } from "../../pages/users/fixture-api"
+import { pending, type UsersListAnswers, usersListIslandLayers } from "../../pages/users/fixtures"
+import type { Search } from "../../pages/users/list-search"
+import { UsersListPageNoDeps } from "../../pages/users/UsersListPage"
 import { Component } from "effect/ui"
 import { AppRoute } from "../../route"
 import type { LabData } from "../lab-state"

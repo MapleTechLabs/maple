@@ -6,6 +6,7 @@ import {
 	EdgeCacheBackendError,
 	EdgeCacheIOError,
 	EdgeCacheService,
+	EdgeCacheWriteDeferral,
 	makeEdgeCacheService,
 	sharedAcrossPartitions,
 	type EdgeCacheBackend,
@@ -171,6 +172,40 @@ describe("EdgeCacheService.getOrCompute (no schema)", () => {
 			assert.deepStrictEqual(puts, [300, 15])
 		}).pipe(Effect.provide(makeLayer(backend)))
 	})
+
+	it.effect(
+		"keeps getOrCompute cache writes synchronous even when EdgeCacheWriteDeferral is provided",
+		() => {
+			const backend = makeJsonRoundtripBackend()
+			const deferred: Array<Effect.Effect<void>> = []
+			let computeCalls = 0
+
+			return Effect.gen(function* () {
+				const cache = yield* EdgeCacheService
+				const opts = { bucket: "membership", key: "k1", ttlSeconds: 60 } as const
+				const compute = Effect.sync(() => {
+					computeCalls += 1
+					return { ok: true }
+				})
+
+				const first = yield* cache.getOrCompute(opts, compute).pipe(
+					Effect.provideService(EdgeCacheWriteDeferral, (work) =>
+						Effect.sync(() => {
+							deferred.push(work)
+						}),
+					),
+				)
+				assert.strictEqual(first.hit, false)
+				assert.deepStrictEqual(first.value, { ok: true })
+				assert.strictEqual(backend.store.size, 1)
+				assert.strictEqual(deferred.length, 0)
+
+				const second = yield* cache.getOrCompute(opts, compute)
+				assert.strictEqual(second.hit, true)
+				assert.strictEqual(computeCalls, 1)
+			}).pipe(Effect.provide(makeLayer(backend)))
+		},
+	)
 })
 
 describe("EdgeCacheService.rawGet", () => {

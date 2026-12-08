@@ -11,6 +11,7 @@
 		"@maple/auth": "workspace:*",
 		"@maple/domain": "workspace:*",
 		"@maple/infra": "workspace:*",
+		"@maple/primitives": "workspace:*",
 		"@maple/strings": "workspace:*",
 		"effect": "catalog:effect"
 	},

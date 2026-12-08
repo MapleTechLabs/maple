@@ -147,8 +147,10 @@ describe("RecommendationIssueService dismiss and reopen", () => {
 					ISSUE,
 				]),
 			)
-			yield* service.dismiss(tenant, ISSUE)
+			const first = yield* service.dismiss(tenant, ISSUE)
+			assert.strictEqual(first.changed, true)
 			const again = yield* service.dismiss(tenant, ISSUE)
+			assert.strictEqual(again.changed, false)
 			assert.strictEqual(again.issues[0]?.status, "dismissed")
 		}).pipe(Effect.provide(layerFor(testDb, testDb.layer)))
 	})

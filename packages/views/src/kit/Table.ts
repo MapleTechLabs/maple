@@ -4,8 +4,8 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr } from "effect"
-import { rowSelectedClass } from "../ui/list-row.styles"
-import type { SortDirection, TableSize, TableVariant } from "../ui/table.helpers"
+import { rowSelectedClass } from "./list-row.styles"
+import type { SortDirection, TableSize, TableVariant } from "./table.helpers"
 import {
 	tableBodyStyles,
 	tableCellStyles,
@@ -25,7 +25,7 @@ import {
 	tableStyles,
 	truncatedCellStyles,
 	wrappingCellStyles,
-} from "../ui/table.styles"
+} from "./table.styles"
 import { WithHint } from "./Eyebrow"
 import { Icon } from "./Icon"
 
@@ -38,7 +38,7 @@ export {
 	type SortDirection,
 	type TableSize,
 	type TableVariant,
-} from "../ui/table.helpers"
+} from "./table.helpers"
 
 export type TableOptions = Readonly<{
 	variant?: TableVariant | undefined

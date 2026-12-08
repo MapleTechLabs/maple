@@ -2,15 +2,15 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
 import { Array as Arr, Option } from "effect"
-import { defineNativePage } from "../../native/island"
-import { zonePageSpec } from "../../native/pages/infra-integrations/cloudflare-zone"
+import { defineNativePage } from "../../island"
+import { zonePageSpec } from "../../pages/infra-integrations/cloudflare-zone"
 import {
 	ZONE,
 	ZONE_STATES,
 	type ZoneAnswers,
-} from "../../native/pages/infra-integrations/cloudflare-zone/fixture-data"
-import { zoneIslandLayers } from "../../native/pages/infra-integrations/cloudflare-zone/fixtures"
-import { ZonePageNoDeps } from "../../native/pages/infra-integrations/cloudflare-zone/ZonePage"
+} from "../../pages/infra-integrations/cloudflare-zone/fixture-data"
+import { zoneIslandLayers } from "../../pages/infra-integrations/cloudflare-zone/fixtures"
+import { ZonePageNoDeps } from "../../pages/infra-integrations/cloudflare-zone/ZonePage"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 

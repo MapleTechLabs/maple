@@ -1,5 +1,5 @@
 import { assert, describe, expect, it } from "@effect/vitest"
-import { ConfigProvider, Effect, Exit, Layer, Schema, Array as Arr } from "effect"
+import { ConfigProvider, Effect, Exit, Layer, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { OrgId } from "@maple/domain"
 import type { TimeseriesPoint } from "@maple/domain/query-engine"
@@ -13,8 +13,14 @@ import {
 	type BucketCacheSegmentData,
 	type CachedBucket,
 } from "./bucket-cache"
-import { EdgeCacheService, makeEdgeCacheService, type EdgeCacheBackend } from "@maple/cache"
-import { MemoryCacheBackendLive } from "@maple/cache"
+import {
+	EdgeCacheService,
+	EdgeCacheWriteDeferral,
+	makeEdgeCacheService,
+	makeMemoryBackend,
+	MemoryCacheBackendLive,
+	type EdgeCacheBackend,
+} from "@maple/cache"
 import { computeBucketSeconds } from "../datetime"
 
 const asOrgId = Schema.decodeUnknownSync(OrgId)
@@ -86,30 +92,44 @@ describe("findMissingRanges", () => {
 
 describe("coalesceMissingRanges", () => {
 	it("returns nothing for a fully covered range", () => {
-		expect(coalesceMissingRanges([])).toEqual([])
+		expect(coalesceMissingRanges([], { bucketMs: MIN, spanMs: 10 * MIN })).toEqual([])
 	})
 
 	it("passes a single range through unchanged", () => {
 		const missing = findMissingRanges([], 0, 10 * MIN, MIN, FAR_FUTURE_FLUX)
-		expect(coalesceMissingRanges(missing)).toEqual(missing)
+		expect(coalesceMissingRanges(missing, { bucketMs: MIN, spanMs: 10 * MIN })).toEqual(missing)
 	})
 
-	it("collapses head + tail gaps into one query spanning the cached middle", () => {
+	it("collapses head + tail gaps when the cached interior is within bridgeMs", () => {
 		const buckets = [bucket(2 * MIN, 3 * MIN), bucket(3 * MIN, 4 * MIN)]
 		const missing = findMissingRanges(buckets, 0, 6 * MIN, MIN, FAR_FUTURE_FLUX)
 		expect(missing).toHaveLength(2)
-		expect(coalesceMissingRanges(missing)).toEqual([
+		expect(coalesceMissingRanges(missing, { bucketMs: MIN, spanMs: 6 * MIN })).toEqual([
 			{ range: { startMs: 0, endMs: 6 * MIN }, cachable: true },
 		])
 	})
 
-	it("keeps the cachable range and the live tail separate", () => {
+	it("keeps a sliding window's leading partial and trailing tail separate across a wide cached middle", () => {
+		const cached = Array.from({ length: 58 }, (_, i) => bucket((i + 1) * MIN, (i + 2) * MIN))
+		const missing = findMissingRanges(cached, 15_000, 60 * MIN + 15_000, MIN, 59 * MIN)
+		// Leading partial [15s, 1m), settled tail [59m, 59m) (none) or live tail [59m, 60m15s)
+		const coalesced = coalesceMissingRanges(missing, { bucketMs: MIN, spanMs: 60 * MIN })
+		expect(coalesced).toEqual([
+			{ range: { startMs: 15_000, endMs: MIN }, cachable: true },
+			{ range: { startMs: 59 * MIN, endMs: 60 * MIN + 15_000 }, cachable: false },
+		])
+	})
+
+	it("merges touching settled tail and live tail at the flux boundary into one query", () => {
 		const buckets = [bucket(0, MIN), bucket(MIN, 2 * MIN)]
 		const flux = 3 * MIN
 		const missing = findMissingRanges(buckets, 0, 4 * MIN, MIN, flux)
-		expect(coalesceMissingRanges(missing)).toEqual([
+		expect(missing).toEqual([
 			{ range: { startMs: 2 * MIN, endMs: 3 * MIN }, cachable: true },
 			{ range: { startMs: 3 * MIN, endMs: 4 * MIN }, cachable: false },
+		])
+		expect(coalesceMissingRanges(missing, { bucketMs: MIN, spanMs: 4 * MIN })).toEqual([
+			{ range: { startMs: 2 * MIN, endMs: 4 * MIN }, cachable: true },
 		])
 	})
 
@@ -121,35 +141,37 @@ describe("coalesceMissingRanges", () => {
 		const missing = findMissingRanges(buckets, 0, 20 * MIN, MIN, flux)
 		expect(missing.length).toBeGreaterThan(2)
 
-		const coalesced = coalesceMissingRanges(missing)
-		expect(coalesced).toHaveLength(2)
-		expect(Arr.filter(coalesced, (r) => r.cachable)).toHaveLength(1)
-		expect(Arr.filter(coalesced, (r) => !r.cachable)).toHaveLength(1)
+		const coalesced = coalesceMissingRanges(missing, { bucketMs: MIN, spanMs: 20 * MIN })
+		expect(coalesced.length).toBeLessThanOrEqual(2)
 	})
 
-	it("keeps every cachable range strictly below the flux boundary", () => {
-		const buckets = [bucket(0, MIN), bucket(5 * MIN, 6 * MIN)]
-		const flux = 7 * MIN
-		const missing = findMissingRanges(buckets, 0, 10 * MIN, MIN, flux)
-		for (const { range, cachable } of coalesceMissingRanges(missing)) {
-			if (cachable) expect(range.endMs).toBeLessThanOrEqual(flux)
-			else expect(range.startMs).toBeGreaterThanOrEqual(flux)
-		}
+	it("caps fragmented gaps with wide bridges at maxRanges by merging the smallest bridge", () => {
+		const missing = [
+			{ range: { startMs: 0, endMs: MIN }, cachable: true },
+			{ range: { startMs: 10 * MIN, endMs: 11 * MIN }, cachable: true },
+			{ range: { startMs: 30 * MIN, endMs: 31 * MIN }, cachable: false },
+		]
+		const coalesced = coalesceMissingRanges(missing, {
+			bucketMs: MIN,
+			spanMs: 31 * MIN,
+			maxRanges: 2,
+		})
+		expect(coalesced).toEqual([
+			{ range: { startMs: 0, endMs: 11 * MIN }, cachable: true },
+			{ range: { startMs: 30 * MIN, endMs: 31 * MIN }, cachable: false },
+		])
 	})
 
 	it("covers every original gap within the coalesced spans", () => {
 		const buckets = [bucket(MIN, 2 * MIN), bucket(4 * MIN, 5 * MIN), bucket(7 * MIN, 8 * MIN)]
 		const missing = findMissingRanges(buckets, 0, 10 * MIN, MIN, FAR_FUTURE_FLUX)
-		const coalesced = coalesceMissingRanges(missing)
+		const coalesced = coalesceMissingRanges(missing, { bucketMs: MIN, spanMs: 10 * MIN })
 		const uncovered = Arr.filter(
 			missing,
 			(gap) =>
 				!Arr.some(
 					coalesced,
-					(span) =>
-						span.cachable === gap.cachable &&
-						span.range.startMs <= gap.range.startMs &&
-						span.range.endMs >= gap.range.endMs,
+					(span) => span.range.startMs <= gap.range.startMs && span.range.endMs >= gap.range.endMs,
 				),
 		)
 		expect(missing.length).toBeGreaterThan(0)
@@ -259,6 +281,47 @@ describe("generateFingerprint", () => {
 		const a = await generateFingerprint(orgId, "all", { orderBy: ["a", "b"] }, 60)
 		const b = await generateFingerprint(orgId, "all", { orderBy: ["b", "a"] }, 60)
 		expect(a).not.toBe(b)
+	})
+
+	it("normalizes allowlisted set-like filter arrays without reordering groupBy keys", async () => {
+		const a = await generateFingerprint(
+			orgId,
+			"all",
+			{
+				filters: {
+					serviceNames: ["web", "api"],
+					excludedServiceNames: ["worker", "cron"],
+					groupByAttributeKeys: ["k1", "k2"],
+				},
+			},
+			60,
+		)
+		const b = await generateFingerprint(
+			orgId,
+			"all",
+			{
+				filters: {
+					serviceNames: ["api", "web", "api"],
+					excludedServiceNames: ["cron", "worker"],
+					groupByAttributeKeys: ["k1", "k2"],
+				},
+			},
+			60,
+		)
+		const c = await generateFingerprint(
+			orgId,
+			"all",
+			{
+				filters: {
+					serviceNames: ["api", "web"],
+					excludedServiceNames: ["cron", "worker"],
+					groupByAttributeKeys: ["k2", "k1"],
+				},
+			},
+			60,
+		)
+		expect(a).toBe(b)
+		expect(a).not.toBe(c)
 	})
 })
 
@@ -792,101 +855,221 @@ describe("BucketCacheService.getOrComputeBuckets", () => {
 		}).pipe(Effect.provide(BucketTestLive))
 	})
 
-	it.effect("aligns mid-bucket fluxBoundaryMs down to bucketMs so the boundary bucket is never split", () => {
-		const computeCalls: Array<{ startMs: number; endMs: number }> = []
-		// Simulate ClickHouse aggregating only events in [startMs, endMs]:
-		// a full 60s bucket has value 60; a split half-bucket has value 30.
-		const compute = ({ startMs, endMs }: { startMs: number; endMs: number }) => {
-			computeCalls.push({ startMs, endMs })
-			const out: TimeseriesPoint[] = []
-			const first = Math.floor(startMs / MIN) * MIN
-			for (let t = first; t < endMs; t += MIN) {
-				const overlap = Math.min(endMs, t + MIN) - Math.max(startMs, t)
-				out.push(point(new Date(t).toISOString(), { v: overlap / 1000 }))
+	it.effect(
+		"aligns mid-bucket fluxBoundaryMs down to bucketMs and never persists buckets past flux",
+		() => {
+			const computeCalls: Array<{ startMs: number; endMs: number }> = []
+			const persistedSegments: BucketCacheSegmentData[] = []
+			const inner = makeMemoryBackend()
+			const backend: EdgeCacheBackend = {
+				name: inner.name,
+				get: inner.get,
+				put: (b, key, value, ttl, nowMs) =>
+					Effect.sync(() => {
+						persistedSegments.push(value as BucketCacheSegmentData)
+					}).pipe(Effect.andThen(inner.put(b, key, value, ttl, nowMs))),
+				delete: inner.delete,
 			}
-			return Effect.succeed(out)
+			// Simulate ClickHouse aggregating only events in [startMs, endMs]:
+			// a full 60s bucket has value 60; a split half-bucket has value 30.
+			const compute = ({ startMs, endMs }: { startMs: number; endMs: number }) => {
+				computeCalls.push({ startMs, endMs })
+				const out: TimeseriesPoint[] = []
+				const first = Math.floor(startMs / MIN) * MIN
+				for (let t = first; t < endMs; t += MIN) {
+					const overlap = Math.min(endMs, t + MIN) - Math.max(startMs, t)
+					out.push(point(new Date(t).toISOString(), { v: overlap / 1000 }))
+				}
+				return Effect.succeed(out)
+			}
+
+			return Effect.gen(function* () {
+				// Now = 03:30, fluxSeconds = 60 → raw flux boundary is 02:30 (mid-bucket).
+				// Flooring fluxBoundaryMs to 02:00 keeps [02:00, 03:00) intact and uncached,
+				// while touching settled + live gaps coalesce into a single warehouse query.
+				yield* TestClock.setTime(3 * MIN + 30_000)
+				const fluxBoundaryMs = 2 * MIN
+				const svc = yield* BucketCacheService
+				const outcome = yield* svc.getOrComputeBuckets(
+					{
+						orgId,
+						dataScopeKey: "all",
+						query: { source: "traces", kind: "timeseries", midBucketFlux: true },
+						bucketSeconds: 60,
+						startMs: 0,
+						endMs: 3 * MIN + 30_000,
+					},
+					compute,
+				)
+
+				assert.deepStrictEqual(computeCalls, [{ startMs: 0, endMs: 3 * MIN + 30_000 }])
+				assert.deepStrictEqual(
+					Arr.map(outcome.points, (p) => [p.bucket, p.series.v]),
+					[
+						[new Date(0).toISOString(), 60],
+						[new Date(MIN).toISOString(), 60],
+						[new Date(2 * MIN).toISOString(), 60],
+						[new Date(3 * MIN).toISOString(), 30],
+					],
+				)
+				assert.strictEqual(persistedSegments.length, 1)
+				const persistedBuckets = Arr.flatMap(persistedSegments, (segment) => segment.buckets)
+				assert.deepStrictEqual(
+					Arr.map(persistedBuckets, (b) => b.startMs),
+					[0, MIN],
+				)
+				for (const persisted of persistedBuckets) {
+					assert.isAtMost(persisted.endMs, fluxBoundaryMs)
+				}
+			}).pipe(
+				Effect.provide(
+					makeBucketTestLive(backend, makeConfig({ QE_BUCKET_CACHE_FLUX_SECONDS: "60" })),
+				),
+			)
+		},
+	)
+
+	it.effect("skips guaranteed-miss segment reads at or past fluxBoundaryMs", () => {
+		const readKeys: string[] = []
+		const backend: EdgeCacheBackend = {
+			name: "memory",
+			get: (_bucket, key) =>
+				Effect.sync(() => {
+					readKeys.push(key)
+					return undefined
+				}),
+			put: () => Effect.void,
+			delete: () => Effect.void,
 		}
 
 		return Effect.gen(function* () {
-			// Now = 03:30, fluxSeconds = 60 → raw flux boundary is 02:30 (mid-bucket).
-			// Flooring fluxBoundaryMs to 02:00 keeps [02:00, 03:00) intact in the live tail.
-			yield* TestClock.setTime(3 * MIN + 30_000)
+			// Segment size = 2 buckets = 2m. Now = 3m, fluxSeconds = 60 -> fluxBoundaryMs = 2m.
+			// Range [0, 4m) spans segment 0 (< 2m) and segment 2m (>= 2m). Only segment 0 is read.
+			yield* TestClock.setTime(3 * MIN)
 			const svc = yield* BucketCacheService
-			const outcome = yield* svc.getOrComputeBuckets(
+			yield* svc.getOrComputeBuckets(
 				{
 					orgId,
 					dataScopeKey: "all",
-					query: { source: "traces", kind: "timeseries", midBucketFlux: true },
+					query: { source: "traces", kind: "timeseries", skipPastFlux: true },
 					bucketSeconds: 60,
 					startMs: 0,
-					endMs: 3 * MIN + 30_000,
+					endMs: 4 * MIN,
 				},
-				compute,
+				() => Effect.succeed([]),
 			)
-
-			assert.deepStrictEqual(computeCalls, [
-				{ startMs: 0, endMs: 2 * MIN },
-				{ startMs: 2 * MIN, endMs: 3 * MIN + 30_000 },
-			])
-			assert.deepStrictEqual(
-				Arr.map(outcome.points, (p) => [p.bucket, p.series.v]),
-				[
-					[new Date(0).toISOString(), 60],
-					[new Date(MIN).toISOString(), 60],
-					[new Date(2 * MIN).toISOString(), 60],
-					[new Date(3 * MIN).toISOString(), 30],
-				],
-			)
+			assert.strictEqual(readKeys.length, 1)
+			assert.isTrue(Str.endsWith(":0")(Arr.getUnsafe(readKeys, 0)))
 		}).pipe(
-			Effect.provide(BucketLive.pipe(Layer.provide(makeConfig({ QE_BUCKET_CACHE_FLUX_SECONDS: "60" })))),
+			Effect.provide(
+				makeBucketTestLive(
+					backend,
+					makeConfig({ QE_BUCKET_CACHE_FLUX_SECONDS: "60", QE_BUCKET_CACHE_SEGMENT_BUCKETS: "2" }),
+				),
+			),
 		)
 	})
 
-	it.live("does not let an inclusive sub-range end boundary clobber an adjacent cached bucket on backward pan", () => {
-		const base = {
-			orgId,
-			dataScopeKey: "all",
-			query: { source: "traces", kind: "timeseries", backwardPan: true },
-			bucketSeconds: 60,
+	it.live("defers segment rawPut writes through EdgeCacheWriteDeferral when provided", () => {
+		const puts: string[] = []
+		const deferred: Array<Effect.Effect<void>> = []
+		const inner = makeMemoryBackend()
+		const backend: EdgeCacheBackend = {
+			name: inner.name,
+			get: inner.get,
+			put: (b, key, value, ttl, nowMs) =>
+				Effect.sync(() => {
+					puts.push(key)
+				}).pipe(Effect.andThen(inner.put(b, key, value, ttl, nowMs))),
+			delete: inner.delete,
 		}
 
 		return Effect.gen(function* () {
 			const svc = yield* BucketCacheService
+			const request = {
+				orgId,
+				dataScopeKey: "all",
+				query: { source: "traces", kind: "timeseries", deferredPut: true },
+				bucketSeconds: 60,
+				startMs: 0,
+				endMs: 2 * MIN,
+			}
+			yield* svc
+				.getOrComputeBuckets(request, () =>
+					Effect.succeed([
+						point(new Date(0).toISOString(), { v: 1 }),
+						point(new Date(MIN).toISOString(), { v: 2 }),
+					]),
+				)
+				.pipe(
+					Effect.provideService(EdgeCacheWriteDeferral, (work) =>
+						Effect.sync(() => {
+							deferred.push(work)
+						}),
+					),
+				)
 
-			// Step 1: warm [2m, 4m) with authoritative cached values.
-			yield* svc.getOrComputeBuckets({ ...base, startMs: 2 * MIN, endMs: 4 * MIN }, () =>
-				Effect.succeed([
-					point(new Date(2 * MIN).toISOString(), { v: 100 }),
-					point(new Date(3 * MIN).toISOString(), { v: 200 }),
-				]),
-			)
+			assert.strictEqual(puts.length, 0)
+			assert.strictEqual(deferred.length, 1)
 
-			// Step 2: pan backward to [0, 4m). ClickHouse's inclusive `<= endTime` on
-			// missing range [0, 2m) emits a spurious/partial point at 2m ({ v: 1 }).
-			const panned = yield* svc.getOrComputeBuckets(
-				{ ...base, startMs: 0, endMs: 4 * MIN },
-				({ startMs, endMs }) => {
-					assert.deepStrictEqual({ startMs, endMs }, { startMs: 0, endMs: 2 * MIN })
-					return Effect.succeed([
-						point(new Date(0).toISOString(), { v: 10 }),
-						point(new Date(MIN).toISOString(), { v: 20 }),
-						point(new Date(2 * MIN).toISOString(), { v: 1 }),
-					])
-				},
-			)
+			yield* Effect.forEach(deferred, (work) => work, { discard: true })
+			assert.strictEqual(puts.length, 1)
 
-			assert.deepStrictEqual(
-				Arr.map(panned.points, (p) => [p.bucket, p.series.v]),
-				[
-					[new Date(0).toISOString(), 10],
-					[new Date(MIN).toISOString(), 20],
-					// Cached bucket at 2m must remain 100, never overwritten by the boundary point.
-					[new Date(2 * MIN).toISOString(), 100],
-					[new Date(3 * MIN).toISOString(), 200],
-				],
-			)
-		}).pipe(Effect.provide(BucketTestLive))
+			// Subsequent read observes the populated segment.
+			const hit = yield* svc.getOrComputeBuckets(request, () => Effect.succeed([]))
+			assert.strictEqual(hit.bucketsHit, 2)
+			assert.strictEqual(hit.warehouseQueryCount, 0)
+		}).pipe(Effect.provide(makeBucketTestLive(backend)))
 	})
+
+	it.live(
+		"does not let an inclusive sub-range end boundary clobber an adjacent cached bucket on backward pan",
+		() => {
+			const base = {
+				orgId,
+				dataScopeKey: "all",
+				query: { source: "traces", kind: "timeseries", backwardPan: true },
+				bucketSeconds: 60,
+			}
+
+			return Effect.gen(function* () {
+				const svc = yield* BucketCacheService
+
+				// Step 1: warm [2m, 4m) with authoritative cached values.
+				yield* svc.getOrComputeBuckets({ ...base, startMs: 2 * MIN, endMs: 4 * MIN }, () =>
+					Effect.succeed([
+						point(new Date(2 * MIN).toISOString(), { v: 100 }),
+						point(new Date(3 * MIN).toISOString(), { v: 200 }),
+					]),
+				)
+
+				// Step 2: pan backward to [0, 4m). ClickHouse's inclusive `<= endTime` on
+				// missing range [0, 2m) emits a spurious/partial point at 2m ({ v: 1 }).
+				const panned = yield* svc.getOrComputeBuckets(
+					{ ...base, startMs: 0, endMs: 4 * MIN },
+					({ startMs, endMs }) => {
+						assert.deepStrictEqual({ startMs, endMs }, { startMs: 0, endMs: 2 * MIN })
+						return Effect.succeed([
+							point(new Date(0).toISOString(), { v: 10 }),
+							point(new Date(MIN).toISOString(), { v: 20 }),
+							point(new Date(2 * MIN).toISOString(), { v: 1 }),
+						])
+					},
+				)
+
+				assert.deepStrictEqual(
+					Arr.map(panned.points, (p) => [p.bucket, p.series.v]),
+					[
+						[new Date(0).toISOString(), 10],
+						[new Date(MIN).toISOString(), 20],
+						// Cached bucket at 2m must remain 100, never overwritten by the boundary point.
+						[new Date(2 * MIN).toISOString(), 100],
+						[new Date(3 * MIN).toISOString(), 200],
+					],
+				)
+			}).pipe(Effect.provide(BucketTestLive))
+		},
+	)
 
 	it.live("keeps the first partial bucket when request.startMs is not bucket-aligned", () => {
 		return Effect.gen(function* () {

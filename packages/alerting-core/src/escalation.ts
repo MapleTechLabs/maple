@@ -1,4 +1,8 @@
-import type { AlertEscalationRunStatus, EscalationStep, EscalationSteps } from "@maple/domain/http"
+import type {
+	AlertEscalationRunStatus,
+	EscalationStep,
+	EscalationSteps,
+} from "@maple/domain/escalation-chains"
 
 /**
  * Escalation chains: an incident walks a chain's steps, each notifying its targets and waiting

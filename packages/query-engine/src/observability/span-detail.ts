@@ -4,7 +4,7 @@ import { WarehouseExecutor } from "./WarehouseExecutor"
 import { TRACE_LOOKUP_MAX_HOURS, locateTrace } from "./locate-trace"
 
 import { formatWarehouseDateTime, formatWarehouseDateTimeMs } from "../datetime"
-import { parseProjectedAttributes } from "../row-text"
+import { parseProjectedAttributes } from "@maple/query-client"
 
 const DEFAULT_RANGE_HOURS = 1
 

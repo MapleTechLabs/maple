@@ -5,7 +5,7 @@
 // Everything the user reads is rendered in the browser's local zone.
 
 import { DateTime, Option, Array as Arr } from "effect"
-import { computeBucketSeconds, formatWarehouseDateTime } from "@maple/query-engine"
+import { computeBucketSeconds, formatWarehouseDateTime } from "@maple/query-client"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 
 /** Format an epoch-ms instant as a ClickHouse DateTime string (UTC, second precision). */

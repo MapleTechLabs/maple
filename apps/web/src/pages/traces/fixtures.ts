@@ -1,0 +1,307 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/** The traces pages on fixture data, for their tests and lab entries: no API, no writes. */
+import { SpanId, TraceId } from "@maple/domain"
+import type { LoadFailure } from "@maple/views/data/load-failure"
+import { toLoadFailure } from "@maple/views/data/load-failure"
+import { SpanQueriesLayer } from "@maple/views/kit/traces/SpanQueries"
+import type { SpanNodeData, TraceData } from "@maple/views/traces/trace-data"
+import { type SpanDetail, type SpanDetailRequest, TraceSource } from "@maple/views/traces/trace-source"
+import { Array as Arr, Effect, Layer, type Option, Result, Schema, String as Str } from "effect"
+import type { SavedView } from "../../kit/saved-views/model"
+import type { TraceSearch, TracesSearch } from "../../route/search"
+import { appRequestsLayer, CloseRailSheet, Navigate, PinNamespace, ShowToast } from "../../app-requests"
+import { DESKTOP_MEDIA, fixtureNativeContext, type MediaFlags } from "../../context"
+import { Outbox } from "../../outbox"
+import {
+	CreateSavedView,
+	DeleteSavedView,
+	FetchSavedViews,
+	RenameSavedView,
+	SavedViewsMessage,
+	SetSavedViewVisibility,
+	UpdateSavedViewState,
+} from "../../kit/SavedViews"
+import { ReadCorrelationSeries, ResolveCorrelationWindow } from "../../queries/infra-correlation"
+import { ReadResourceAttributeKeys } from "../../queries/logs-list"
+import { ReadSignalPresence } from "../../queries/users"
+import { ReadWhereKeyValues } from "../../queries/where-values"
+import {
+	ListTraces,
+	ReadSpanAttributeKeys,
+	ReadSpanHierarchy,
+	ReadTraceClock,
+	ReadTracesFacets,
+	ResolveTracesWindow,
+	type TraceRow,
+	type TracesFacets,
+	type TracesPage,
+	ReadTraceLogsCount,
+	ReadTraceProductEvents,
+	ReadTraceReplay,
+	ReadTraceSpanEvents,
+	RefreshTraces,
+	type ProductEvent,
+} from "../../queries/traces"
+
+/** 2026-10-01 12:00:00 UTC. */
+export const FIXTURE_NOW = 1_790_856_000_000
+export const FIXTURE_FAILURE = toLoadFailure(new Error("The warehouse is unreachable"))
+
+export const FIXTURE_TRACE = "6843a8853182b32339b2dd5120d423f2"
+const traceId = Schema.decodeSync(TraceId)(FIXTURE_TRACE)
+
+const span = (
+	id: string,
+	name: string,
+	service: string,
+	start: string,
+	durationMs: number,
+	children: ReadonlyArray<SpanNodeData>,
+	depth: number,
+	isError = false,
+): SpanNodeData => ({
+	traceId,
+	spanId: Schema.decodeSync(SpanId)(id),
+	parentSpanId: "",
+	spanName: name,
+	serviceName: service,
+	spanKind: depth === 0 ? "Server" : "Client",
+	durationMs,
+	startTime: start,
+	statusCode: isError ? "Error" : "Ok",
+	statusMessage: isError ? "pool timeout" : "",
+	spanAttributes: depth === 0 ? { "http.method": "POST", "http.route": "/api/checkout" } : {},
+	resourceAttributes: { "service.namespace": "shop" },
+	children,
+	depth,
+})
+
+/** A checkout trace: a cart read and a charge whose database call failed. */
+export const FIXTURE_DB = span(
+	"0f5ad6f96a94c689",
+	"SELECT shop.payments",
+	"checkout",
+	"2026-10-01 11:43:32.441",
+	62,
+	[],
+	2,
+	true,
+)
+const CHARGE = span("1a2b3c4d5e6f7081", "charge", "checkout", "2026-10-01 11:43:32.431", 84, [FIXTURE_DB], 1)
+const CART = span("2b3c4d5e6f708192", "GET cart", "storefront", "2026-10-01 11:43:32.415", 12, [], 1)
+const ROOT = span(
+	"5649cc1dd6f78f8c",
+	"POST /api/checkout",
+	"storefront",
+	"2026-10-01 11:43:32.411",
+	120,
+	[CART, CHARGE],
+	0,
+)
+
+export const FIXTURE_TRACE_DATA: TraceData = {
+	traceId,
+	spans: [ROOT, CART, CHARGE, FIXTURE_DB],
+	rootSpans: [ROOT],
+	totalDurationMs: 120,
+	traceStartTime: "2026-10-01 11:43:32.411",
+}
+
+/** What a read answers: a value, a failure, or never (still loading). */
+export type Answer<A> = Readonly<{ ok: A }> | Readonly<{ fail: LoadFailure }> | "never"
+
+const answer = <A>(value: Answer<A>): Effect.Effect<A, LoadFailure> =>
+	value === "never" ? Effect.never : "ok" in value ? Effect.succeed(value.ok) : Effect.fail(value.fail)
+
+export type TraceFixture = Readonly<{
+	hierarchy?: Answer<TraceData> | undefined
+	logsCount?: Answer<number> | undefined
+	productEvents?: Answer<ReadonlyArray<ProductEvent>> | undefined
+	replay?: Answer<string | null> | undefined
+	/** Answers the span panel's detail read; left out, the panel stays on its first paint. */
+	spanDetail?: ((request: SpanDetailRequest) => Option.Option<SpanDetail>) | undefined
+}>
+
+/** A trace source that never answers: the span panel stays on its first paint. */
+const quietTraceSource = Layer.succeed(TraceSource, {
+	spanDetail: () => Effect.never,
+	spanLogs: () => Effect.never,
+	spanProfile: () => Effect.never,
+})
+
+/** A trace source whose detail read answers from the fixture; logs and profiles stay pending. */
+const answeringTraceSource = (spanDetail: NonNullable<TraceFixture["spanDetail"]>) =>
+	Layer.succeed(TraceSource, {
+		spanDetail: (request) => Effect.succeed(spanDetail(request)),
+		spanLogs: () => Effect.never,
+		spanProfile: () => Effect.never,
+	})
+
+/** One trace's reads, answered from `fixture` (the hierarchy loaded by default, the rest pending). */
+export const traceFixtureData = (fixture: TraceFixture = {}) =>
+	Layer.mergeAll(
+		ReadSpanHierarchy.toLayer(() => answer(fixture.hierarchy ?? { ok: FIXTURE_TRACE_DATA })),
+		ReadTraceClock.toLayer(() => Effect.succeed(FIXTURE_NOW)),
+		ReadTraceSpanEvents.toLayer(() => Effect.never),
+		ReadTraceLogsCount.toLayer(() => answer(fixture.logsCount ?? "never")),
+		ReadTraceProductEvents.toLayer(() => answer(fixture.productEvents ?? "never")),
+		ReadTraceReplay.toLayer(() => answer(fixture.replay ?? "never")),
+		RefreshTraces.toLayer(() => Effect.void),
+		ResolveCorrelationWindow.toLayer(() => Effect.never),
+		ReadCorrelationSeries.toLayer(() => Effect.never),
+		SpanQueriesLayer.pipe(
+			Layer.provide(
+				fixture.spanDetail === undefined
+					? quietTraceSource
+					: answeringTraceSource(fixture.spanDetail),
+			),
+		),
+	)
+
+/** The app requests, dropped: no root answers them in a test. */
+export const silentAppRequests = Layer.mergeAll(
+	ShowToast.toLayer(() => Effect.void),
+	Navigate.toLayer(() => Effect.void),
+	CloseRailSheet.toLayer(() => Effect.void),
+	PinNamespace.toLayer(() => Effect.void),
+	Outbox.silent,
+)
+
+export const traceFixtureLayer = (fixture: TraceFixture = {}) =>
+	Layer.mergeAll(traceFixtureData(fixture), silentAppRequests)
+
+/** The data with the real app requests, for the shell lab's island. */
+export const traceIslandLayers = (fixture: TraceFixture = {}) =>
+	[traceFixtureData(fixture), ...appRequestsLayer] as const
+
+export const traceFixtureProps = (
+	search: typeof TraceSearch.Type = {},
+	id = FIXTURE_TRACE,
+	media: MediaFlags = DESKTOP_MEDIA,
+) => ({
+	traceId: id,
+	search,
+	context: fixtureNativeContext({ orgId: "org_parity", timeZone: "UTC" }),
+	media,
+})
+
+// --- `/traces` -----------------------------------------------------------------------------------
+
+export const FIXTURE_WINDOW = { startTime: "2026-10-01 00:00:00", endTime: "2026-10-01 12:00:00" }
+
+/** A list row: alternating services and root spans, the second one a failed request. */
+export const fixtureRow = (index: number, overrides: Partial<TraceRow> = {}): TraceRow => ({
+	traceId: Str.padStart(32, "0")(index.toString(16)),
+	spanId: `span-${index}`,
+	isRootSpan: true,
+	startTime: `2026-10-01 11:5${index % 10}:00`,
+	durationMs: 40 + index * 37,
+	spanCount: 3 + index,
+	services: index % 2 === 0 ? ["storefront"] : ["storefront", "checkout"],
+	rootSpanName: index % 3 === 0 ? "POST /api/checkout" : "GET /cart",
+	rootName: index % 3 === 0 ? "POST /api/checkout" : "GET /cart",
+	rootKind: "Server",
+	rootAttributes: { "http.method": index % 3 === 0 ? "POST" : "GET" },
+	httpStatusCode: index === 2 ? 500 : 200,
+	hasError: index === 2,
+	...overrides,
+})
+
+export const FIXTURE_PAGE: TracesPage = {
+	rows: Arr.map(Arr.range(1, 8), (i) => fixtureRow(i)),
+	scannedCount: 8,
+	hiddenCount: 0,
+}
+export const EMPTY_PAGE: TracesPage = { rows: [], scannedCount: 0, hiddenCount: 0 }
+
+export const FIXTURE_FACETS: TracesFacets = {
+	services: [
+		{ name: "storefront", count: 8 },
+		{ name: "checkout", count: 4 },
+	],
+	spanNames: [
+		{ name: "GET /cart", count: 6 },
+		{ name: "POST /api/checkout", count: 2 },
+	],
+	httpMethods: [
+		{ name: "GET", count: 6 },
+		{ name: "POST", count: 2 },
+	],
+	httpStatusCodes: [
+		{ name: "200", count: 7 },
+		{ name: "500", count: 1 },
+	],
+	deploymentEnvs: [{ name: "production", count: 8 }],
+	namespaces: [{ name: "shop", count: 8 }],
+	errorCount: 1,
+	durationStats: { minDurationMs: 77, maxDurationMs: 336, p50DurationMs: 180, p95DurationMs: 320 },
+}
+
+/** What the list's reads answer (loaded by default) and the saved views. */
+export type TracesListFixture = Readonly<{
+	list?: Answer<TracesPage> | undefined
+	facets?: Answer<TracesFacets> | undefined
+	/** `absent`: the org never sent traces. Default present, last seen an hour before now. */
+	presence?: "present" | "absent" | "never" | undefined
+	views?: ReadonlyArray<SavedView> | undefined
+	/** The peeked trace's reads. */
+	trace?: TraceFixture | undefined
+}>
+
+const presenceOf = (presence: TracesListFixture["presence"]) =>
+	presence === "never"
+		? Effect.never
+		: Effect.succeed({
+				traces:
+					presence === "absent"
+						? { status: "absent" as const, lastSeenMs: null }
+						: { status: "present" as const, lastSeenMs: FIXTURE_NOW - 3_600_000 },
+			})
+
+const SAVED_VIEW_WRITES = [
+	CreateSavedView,
+	RenameSavedView,
+	UpdateSavedViewState,
+	SetSavedViewVisibility,
+	DeleteSavedView,
+]
+
+const tracesListData = (fixture: TracesListFixture) =>
+	Layer.mergeAll(
+		ResolveTracesWindow.toLayer(() => Effect.succeed({ window: FIXTURE_WINDOW, nowMs: FIXTURE_NOW })),
+		ReadTracesFacets.toLayer(() => answer(fixture.facets ?? { ok: FIXTURE_FACETS })),
+		ListTraces.toLayer(() => answer(fixture.list ?? { ok: FIXTURE_PAGE })),
+		ReadSignalPresence.toLayer(() => presenceOf(fixture.presence ?? "present")),
+		ReadSpanAttributeKeys.toLayer(() => Effect.succeed({ keys: ["http.route", "db.system"] })),
+		ReadResourceAttributeKeys.toLayer(() => Effect.succeed({ keys: ["k8s.pod.name", "host.name"] })),
+		ReadWhereKeyValues.toLayer(() => Effect.succeed([])),
+		FetchSavedViews.toLayer(({ revision }) =>
+			Effect.succeed(
+				SavedViewsMessage.CompletedFetchViews({
+					revision,
+					result: Result.succeed(fixture.views ?? []),
+				}),
+			),
+		),
+		...Arr.map(SAVED_VIEW_WRITES, (write) => write.toLayer(() => Effect.never)),
+		traceFixtureData(fixture.trace ?? {}),
+	)
+
+/** Every service the list page needs, app requests dropped: no root to answer them. */
+export const tracesListFixtureLayer = (fixture: TracesListFixture = {}) =>
+	Layer.mergeAll(tracesListData(fixture), silentAppRequests)
+
+/** The data with the real app requests, for the shell lab's island. */
+export const tracesListIslandLayers = (fixture: TracesListFixture = {}) =>
+	[tracesListData(fixture), ...appRequestsLayer] as const
+
+export const tracesListFixtureProps = (
+	search: typeof TracesSearch.Type,
+	pinnedNamespace: string | null = null,
+	media: MediaFlags = DESKTOP_MEDIA,
+) => ({
+	search,
+	context: { ...fixtureNativeContext({ orgId: "org_parity", timeZone: "UTC" }), pinnedNamespace },
+	media,
+})

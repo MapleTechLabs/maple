@@ -1,4 +1,4 @@
-import { AfterResponse } from "@maple/backend/platform/after-response"
+import { provideAfterResponse } from "@maple/backend/platform/after-response"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
 import { IsolateAge } from "@maple/infra/isolate-age"
 import { WorkerPlatformLive, forIsolate, bridgeHandler, waitUntilOfEvent } from "@maple/infra/worker-http"
@@ -15,11 +15,22 @@ import {
 	API_TIMING_ALLOW_ORIGIN,
 	apiCorsPreflightResponse,
 } from "@maple/backend/http/api-cors"
-import { aiUnavailableResponse, forwardsToAi, forwardToAi } from "./ai-forward"
+import {
+	aiUnavailableResponse,
+	forwardsToAi,
+	forwardsToSecurityAudit,
+	forwardToAi,
+	forwardToSecurityAudit,
+	securityAuditUnavailableResponse,
+} from "./ai-forward"
 import { v2ShareBodyTooLargeResponse, v2WorkerUnavailableResponse } from "../http/v2-worker-unavailable"
 import { loggablePath } from "../http/api-observability"
 import { normalizeRoutePath } from "../http/route-path"
-import { AiWorkerFetcher, type MapleDbConnection } from "@maple/backend/platform/bindings"
+import {
+	AiWorkerFetcher,
+	type MapleDbConnection,
+	SecurityAuditWorkerFetcher,
+} from "@maple/backend/platform/bindings"
 import { DatabasePgLive } from "@maple/backend/platform/DatabasePgLive"
 import { recordRenderedFailure } from "@maple/backend/http/rendered-failure"
 import { withPgConnectionScope } from "@maple/backend/platform/pg-connection-scope"
@@ -212,7 +223,7 @@ const recordEscapedCause = (method: string, path: string, cause: Cause.Cause<unk
  */
 export const makeFetch = <E>(
 	app: Effect.Effect<HttpEffect, E>,
-	ports: Layer.Layer<MapleDbConnection | AiWorkerFetcher>,
+	ports: Layer.Layer<MapleDbConnection | AiWorkerFetcher | SecurityAuditWorkerFetcher>,
 	queryApp: Effect.Effect<HttpEffect, E> = app,
 	vcsSyncBatch?: Effect.Effect<
 		HttpServerResponse.HttpServerResponse,
@@ -278,6 +289,17 @@ export const makeFetch = <E>(
 				return yield* forwardToAi(aiWorker.value, request)
 			}
 
+			if (forwardsToSecurityAudit(request.method, path)) {
+				const securityAuditWorker = yield* SecurityAuditWorkerFetcher
+				if (Option.isNone(securityAuditWorker)) {
+					yield* Effect.logError("Security audit worker binding is missing").pipe(
+						Effect.annotateLogs({ method: request.method, path: loggablePath(path) }),
+					)
+					return securityAuditUnavailableResponse()
+				}
+				return yield* forwardToSecurityAudit(securityAuditWorker.value, request)
+			}
+
 			const normalizedPath = normalizeRoutePath(path)
 			const selectedApp =
 				normalizedPath === "/internal/query-engine" ||
@@ -295,7 +317,7 @@ export const makeFetch = <E>(
 			const afterResponse = yield* afterResponseRunner
 			const response = yield* withPgConnectionScope(built.value).pipe(
 				Effect.tapCause((cause) => recordEscapedCause(request.method, path, cause)),
-				Effect.provideService(AfterResponse, afterResponse),
+				provideAfterResponse(afterResponse),
 			)
 
 			return response

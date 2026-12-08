@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import { vi } from "vitest"
-import { OrgId, UserId } from "@maple/domain/http"
+import { OrgId, UserId } from "@maple/primitives"
 import { Effect, Option, Redacted, Schema } from "effect"
 import { makeClerkMembershipDirectory } from "./index"
 

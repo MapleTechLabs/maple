@@ -21,13 +21,13 @@ import {
 	SERVICE_DOT_SIZE,
 	type ServiceDotSize,
 	UNIT_AFTER_DIGIT,
-} from "../ui/values.helpers"
+} from "./values.helpers"
 import { styleText } from "./style-text"
 
 // Small value components (Effect UI): latency, error rate and the service dot, as `../ui/values`,
 // and `RollingNumber` (`../ui/rolling-number`), which the rolling error rate draws.
 
-export { NIL_VALUE, type ServiceDotSize } from "../ui/values.helpers"
+export { NIL_VALUE, type ServiceDotSize } from "./values.helpers"
 
 /** The `—` placeholder for a missing value, in the nil grey. */
 export const EmptyValue = <M>(h: Html.H<M>, className?: string) =>

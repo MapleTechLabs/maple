@@ -39,6 +39,13 @@ export interface WarehouseExecutorApi {
 		compiled: CompiledQueryInput<T>,
 		options?: SqlQueryOptions,
 	) => Effect.Effect<Option.Option<T>, WarehouseExecutorError>
+
+	/**
+	 * Optional route/capability warm-up run once before a multi-query fan-out so
+	 * sibling branches reuse the memoized route instead of repeating cold config
+	 * lookups concurrently. Provided by the server executor; omitted in CLI/web.
+	 */
+	readonly warmRoute?: Effect.Effect<void>
 }
 
 export class WarehouseExecutor extends Context.Service<WarehouseExecutor, WarehouseExecutorApi>()(

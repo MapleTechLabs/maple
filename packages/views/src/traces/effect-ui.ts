@@ -1,4 +1,4 @@
-import type { IconName } from "@maple/views/ui/icon.helpers"
+import type { IconName } from "@maple/views/kit/icon.helpers"
 import { Array as Arr, Number as Num, Option, Order, Record as Rec, Schema, String as Str } from "effect"
 
 // Effect UI spans, read from the `maple.effect_ui.*` attributes `@maple-dev/effect-sdk/effect-ui`

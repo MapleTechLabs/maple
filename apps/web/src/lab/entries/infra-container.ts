@@ -2,16 +2,16 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
 import { Array as Arr, Option } from "effect"
-import { defineNativePage } from "../../native/island"
-import { containerDetailPageSpec } from "../../native/pages/infra/container-detail"
-import { ContainerDetailPageNoDeps } from "../../native/pages/infra/container-detail/ContainerDetailPage"
+import { defineNativePage } from "../../island"
+import { containerDetailPageSpec } from "../../pages/infra/container-detail"
+import { ContainerDetailPageNoDeps } from "../../pages/infra/container-detail/ContainerDetailPage"
 import {
 	CONTAINER_DETAIL_STATES,
 	CONTAINER_NAME,
 	type ContainerDetailAnswers,
 	SUMMARY,
-} from "../../native/pages/infra/container-detail/fixture-data"
-import { containerDetailIslandLayers } from "../../native/pages/infra/container-detail/fixtures"
+} from "../../pages/infra/container-detail/fixture-data"
+import { containerDetailIslandLayers } from "../../pages/infra/container-detail/fixtures"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 import { LONG_HOST, LONG_IMAGE, LONG_SERVICE } from "../worst-case-fixture"

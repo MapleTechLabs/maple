@@ -2,16 +2,16 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Array as Arr, Option } from "effect"
 import { LAB_SOURCES } from "../cost-fixture"
-import { defineNativePage } from "../../native/island"
-import { costPageSpec } from "../../native/pages/cost/main"
+import { defineNativePage } from "../../island"
+import { costPageSpec } from "../../pages/cost/main"
 import {
 	costIslandFixturePage,
 	costSeed,
 	requiresSessionOf,
 	searchFor,
-} from "../../native/pages/cost/main/fixtures"
-import { nativeStateOf } from "../../native/pages/cost/main/native-states"
-import { COST_STATES, type CostState } from "../../native/pages/cost/main/states"
+} from "../../pages/cost/main/fixtures"
+import { nativeStateOf } from "../../pages/cost/main/native-states"
+import { COST_STATES, type CostState } from "../../pages/cost/main/states"
 import { AppRoute } from "../../route"
 import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"

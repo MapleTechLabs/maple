@@ -497,9 +497,10 @@ export function canUseServiceOverviewMv(opts: TracesBaseWhereOpts, groupBy?: rea
 
 /**
  * Build the WHERE conditions for queries against service_overview_spans.
- * Mirrors the subset of tracesBaseWhereConditions that the MV can serve.
- * `rootOnly` is a no-op here: the MV already pre-filters to entry-point spans,
- * and `canUseServiceOverviewMv` only routes rootOnly queries to it.
+ * Mirrors the subset of tracesBaseWhereConditions that the MV can serve
+ * (including `statusCode` and `errorsOnly`). `rootOnly` is a no-op here: the MV
+ * already pre-filters to entry-point spans, and `canUseServiceOverviewMv` only
+ * routes rootOnly queries to it.
  */
 export function serviceOverviewWhereConditions(
 	$: ColumnAccessor<typeof Datasources.serviceOverviewSpans.columns>,
@@ -514,6 +515,7 @@ export function serviceOverviewWhereConditions(
 		CH.when(services, (v: readonly string[]) =>
 			matchOrIn($.ServiceName, v, mm?.serviceName === "contains"),
 		),
+		CH.when(opts.statusCode, (v: string) => $.StatusCode.eq(v)),
 		errorsOnlyCondition($.StatusCode, opts.errorsOnly),
 	]
 
@@ -601,6 +603,7 @@ export function canUseTracesAggregatesMv(
 
 /**
  * Build WHERE conditions for queries against traces_aggregates_hourly.
+ * Mirrors the MV's dimension columns (including `statusCode` and `errorsOnly`).
  *
  * `hourBounds` is the `Hour` window as raw SQL expressions. Callers union this MV
  * with raw partial-hour edges and pass the whole-hour interior
@@ -623,6 +626,7 @@ export function tracesAggregatesWhereConditions(
 			matchOrIn($.ServiceName, v, mm?.serviceName === "contains"),
 		),
 		CH.when(spanNames, (v: readonly string[]) => matchOrIn($.SpanName, v, mm?.spanName === "contains")),
+		CH.when(opts.statusCode, (v: string) => $.StatusCode.eq(v)),
 		CH.whenTrue(!!opts.rootOnly, () => $.IsEntryPoint.eq(1)),
 		errorsOnlyCondition($.StatusCode, opts.errorsOnly),
 	]

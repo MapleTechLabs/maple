@@ -1,4 +1,4 @@
-import type { AiSessionGenAiValues } from "@maple/domain/http"
+import type { AiSessionGenAiValues } from "@maple/domain/http/ai-sessions"
 import { describe, expect, it } from "vitest"
 
 import { buildSessionChecks, type SessionCheck } from "./session-checks"

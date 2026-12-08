@@ -7,7 +7,7 @@ import {
 	type TextLinkSize,
 	type TextLinkTone,
 	type TextLinkWeight,
-} from "../ui/text-link.helpers"
+} from "./text-link.helpers"
 
 // `TextLink` (Effect UI): an inline action that reads as a link, as `../ui/text-link`. With
 // `href` it is an anchor; `TextLinkButton` is the button form, chain `.on("click", message)`.
@@ -17,7 +17,7 @@ export {
 	type TextLinkSize,
 	type TextLinkTone,
 	type TextLinkWeight,
-} from "../ui/text-link.helpers"
+} from "./text-link.helpers"
 
 export type TextLinkLook = Readonly<{
 	tone?: TextLinkTone | undefined

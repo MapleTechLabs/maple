@@ -2,7 +2,6 @@ import { assert, describe, expect, it } from "vitest"
 import { Effect, Array as Arr, String as Str, Option } from "effect"
 import {
 	compileUnsafe,
-	compileUnionUnsafe,
 	QueryBuilderDefect,
 	type CompiledQuery,
 } from "@maple-dev/effect-orm/clickhouse"
@@ -870,48 +869,50 @@ describe("mergeAiSessionDetails", () => {
 })
 
 describe("aiSessionFacetsQuery", () => {
-	it("groups the detection scan only — no fan-out over traces", () => {
-		const { sql } = compileUnionUnsafe(aiSessionFacetsQuery(), params)
+	it("groups the detection scan only — single scan, no fan-out over traces", () => {
+		const { sql } = compileUnsafe(aiSessionFacetsQuery(), params)
 
 		expect(sql).toContain("FROM ai_trace_index")
 		expect(sql).not.toContain("FROM traces")
 		expect(sql).not.toContain("FROM trace_index")
 		expect(sql).not.toContain("TraceId IN (SELECT")
+		expect(sql).not.toContain("UNION ALL")
 	})
 
-	it("counts distinct sessions per value of each index dimension", () => {
-		const { sql } = compileUnionUnsafe(aiSessionFacetsQuery(), params)
+	it("counts distinct sessions per value of each index dimension in one scan", () => {
+		const { sql } = compileUnsafe(aiSessionFacetsQuery(), params)
 
 		const dimensions = [
-			["vendor", "VendorId"],
-			["service", "ServiceName"],
-			["environment", "DeploymentEnv"],
-			["model", "Model"],
-			["agent", "AgentName"],
-			["tool", "ToolName"],
+			["vendor", "VendorId", "vendors"],
+			["service", "ServiceName", "services"],
+			["environment", "DeploymentEnv", "environments"],
+			["model", "Model", "models"],
+			["agent", "AgentName", "agents"],
+			["tool", "ToolName", "tools"],
 		] as const
-		for (const [facetType, column] of dimensions) {
+		for (const [facetType, column, alias] of dimensions) {
 			// Keyed over every span of the trace; the value filter is on the array.
 			expect(sql).toContain(
-				`groupUniqArrayIf(20)(ai_trace_index.${column}, ai_trace_index.${column} != '') AS names`,
+				`groupUniqArrayIf(20)(ai_trace_index.${column}, ai_trace_index.${column} != '') AS ${alias}`,
 			)
-			// oxlint-disable-next-line test-slop/no-sql-text-pin -- the label routes each branch to its facet
-			expect(sql).toContain(`'${facetType}' AS facetType`)
+			expect(sql).toContain(`arrayMap(n -> tuple('${facetType}', toString(n)), ${alias})`)
 		}
-		expect(Str.split("arrayJoin(facet_traces.names) AS name")(sql).length - 1).toBe(dimensions.length)
-		expect(Str.split("GROUP BY name")(sql).length - 1).toBe(dimensions.length)
-		expect(Str.split("ORDER BY count DESC")(sql).length - 1).toBe(dimensions.length)
+		expect(sql).toContain("arrayJoin(arrayConcat(")
+		expect(sql).toContain("GROUP BY facetType, name")
+		expect(sql).toContain("row_number() OVER (PARTITION BY facet_counts.facetType ORDER BY facet_counts.count DESC, facet_counts.name ASC)")
+		expect(sql).toContain("WHERE facet_ranked.facetRank <= 50")
+		expect(sql).toContain("ORDER BY facetType ASC, count DESC, name ASC")
 	})
 
 	it("counts the trace's session key, resolved one level below the count", () => {
-		const { sql } = compileUnionUnsafe(aiSessionFacetsQuery(), params)
+		const { sql } = compileUnsafe(aiSessionFacetsQuery(), params)
 
 		// Keyed per span, a facet would count every agent span of a session-bearing
 		// trace that lacks the id — most of them — as its own sessionless trace,
 		// and roughly double every number in the sidebar. So the key is resolved
 		// per trace and only then counted.
-		expect(Str.split(`uniqExact(${sessionKey("facet_traces")}) AS count`)(sql).length - 1).toBe(6)
-		expect(Str.split("GROUP BY traceId")(sql).length - 1).toBe(6)
+		expect(Str.split(`uniqExact(${sessionKey("facet_entries")}) AS count`)(sql).length - 1).toBe(1)
+		expect(Str.split("GROUP BY traceId")(sql).length - 1).toBe(1)
 		expect(sql).not.toContain("uniqExact(SpanAttributes['maple_ai.session.id'])")
 		// Only the traces the list shows: a sessionless trace with no model call
 		// and no named agent is no session, so no facet counts it.
@@ -919,25 +920,25 @@ describe("aiSessionFacetsQuery", () => {
 			Str.split(
 				"HAVING countIf((((ai_trace_index.SessionId != '' OR ai_trace_index.IsLlmCall = 1) OR ai_trace_index.IsToolCall = 1) OR ai_trace_index.AgentName != '')) > 0",
 			)(sql).length - 1,
-		).toBe(6)
+		).toBe(1)
 	})
 
-	it("repeats the org and window predicates on every union branch", () => {
-		const { sql } = compileUnionUnsafe(aiSessionFacetsQuery(), params)
+	it("applies the org and window predicates once on the single index scan", () => {
+		const { sql } = compileUnsafe(aiSessionFacetsQuery(), params)
 
-		expect(orgPredicateCount(sql)).toBe(6)
-		expect(Str.split(`Timestamp >= '${params.startTime}'`)(sql).length - 1).toBe(6)
-		expect(Str.split(`Timestamp <= '${params.endTime}'`)(sql).length - 1).toBe(6)
+		expect(orgPredicateCount(sql)).toBe(1)
+		expect(Str.split(`Timestamp >= '${params.startTime}'`)(sql).length - 1).toBe(1)
+		expect(Str.split(`Timestamp <= '${params.endTime}'`)(sql).length - 1).toBe(1)
 	})
 
 	it("counts over the same population the list detects, and drops the blank option", () => {
-		const { sql } = compileUnionUnsafe(aiSessionFacetsQuery(), params)
+		const { sql } = compileUnsafe(aiSessionFacetsQuery(), params)
 
 		// Same surface as `aiSessionPageQuery`'s detection (index membership is
 		// the vendor guard), so the population a facet describes is exactly the
 		// population its filter selects. Only the blank-option guard remains as a
 		// predicate.
-		expect(Str.split("FROM ai_trace_index")(sql).length - 1).toBe(6)
+		expect(Str.split("FROM ai_trace_index")(sql).length - 1).toBe(1)
 		expect(sql).not.toContain("mapContains")
 		for (const column of ["VendorId", "ServiceName", "DeploymentEnv", "Model", "AgentName", "ToolName"]) {
 			expect(sql).toContain(`${column} != ''`)
@@ -945,7 +946,7 @@ describe("aiSessionFacetsQuery", () => {
 	})
 
 	it("decodes the quoted 64-bit uniqExact count", () => {
-		const compiled = compileUnionUnsafe(aiSessionFacetsQuery(), params)
+		const compiled = compileUnsafe(aiSessionFacetsQuery(), params)
 
 		expect(
 			decodeRows(compiled, [

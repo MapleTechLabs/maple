@@ -10,7 +10,7 @@ import { Badge } from "../Display"
 import { Icon } from "../Icon"
 import { SearchInput } from "../SearchInput"
 import { CollapsibleTrigger } from "../Collapsible"
-import { collapsiblePanelStyles } from "../../ui/collapsible.styles"
+import { collapsiblePanelStyles } from "../collapsible.styles"
 import { styleText } from "../style-text"
 import { AttributeRow, type RowContext } from "./AttributeRow"
 import {

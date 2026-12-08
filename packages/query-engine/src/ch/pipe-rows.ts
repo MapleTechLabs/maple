@@ -26,6 +26,7 @@ import type {
 } from "./queries/errors"
 import type {
 	errorRateByServiceQuery,
+	LogPatternSampleOutput,
 	logsCountQuery,
 	LogsFacetsOutput,
 	logsListQuery,
@@ -59,6 +60,7 @@ export type SpanHierarchyRow = PipeRow<typeof spanHierarchyQuery>
 export type TracesDurationStatsRow = PipeRow<typeof tracesDurationStatsQuery>
 export type TracesFacetsRow = WireRow<TracesFacetsOutput>
 export type ListLogsRow = PipeRow<typeof logsListQuery>
+export type ListLogPatternSamplesRow = WireRow<LogPatternSampleOutput>
 export type LogsCountRow = PipeRow<typeof logsCountQuery>
 export type LogsFacetsRow = WireRow<LogsFacetsOutput>
 export type ErrorRateByServiceRow = PipeRow<typeof errorRateByServiceQuery>
@@ -96,6 +98,7 @@ interface PipeRowMapEntries {
 	readonly list_traces: ListTracesRow
 	readonly span_hierarchy: SpanHierarchyRow
 	readonly list_logs: ListLogsRow
+	readonly list_log_pattern_samples: ListLogPatternSamplesRow
 	readonly logs_count: LogsCountRow
 	readonly logs_facets: LogsFacetsRow
 	readonly error_rate_by_service: ErrorRateByServiceRow

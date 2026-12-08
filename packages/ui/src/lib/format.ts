@@ -5,7 +5,7 @@ import { toEpochMs } from "./time-format"
 // Imported, not re-exported straight through: the formatters below CALL these,
 // and a bare `export … from` binds nothing in this module's scope.
 import { formatCurrency, formatDuration, formatNumber } from "@maple/domain/format"
-import type { WIDGET_UNITS } from "@maple/domain/http"
+import type { WIDGET_UNITS } from "@maple/domain/http/dashboards"
 
 export { formatDuration, formatNumber }
 

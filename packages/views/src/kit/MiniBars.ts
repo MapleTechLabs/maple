@@ -3,12 +3,12 @@
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr } from "effect"
-import { type MiniBarsOptions, miniBarsLayout, miniBarsRatio } from "../ui/mini-bars.helpers"
-import { miniBarsStyles } from "../ui/mini-bars.styles"
+import { type MiniBarsOptions, miniBarsLayout, miniBarsRatio } from "./mini-bars.helpers"
+import { miniBarsStyles } from "./mini-bars.styles"
 
 // `MiniBars` (Effect UI): a static bar sparkline in one `<svg>`, drawn as `../ui/mini-bars` draws it.
 
-export { type MiniBarsOptions, miniBarsLayout, miniBarsRatio } from "../ui/mini-bars.helpers"
+export { type MiniBarsOptions, miniBarsLayout, miniBarsRatio } from "./mini-bars.helpers"
 
 const finite = (value: number): number => (Number.isFinite(value) && value > 0 ? value : 0)
 

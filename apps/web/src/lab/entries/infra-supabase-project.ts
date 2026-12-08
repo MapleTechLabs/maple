@@ -3,18 +3,18 @@
 import { Component } from "effect/ui"
 import { SupabaseLogIssuesResponse, SupabaseProjectCallersResponse } from "@maple/domain/http"
 import { Array as Arr, Option, String as Str } from "effect"
-import { defineNativePage } from "../../native/island"
-import { supabaseProjectPageSpec } from "../../native/pages/infra-integrations/supabase-project"
+import { defineNativePage } from "../../island"
+import { supabaseProjectPageSpec } from "../../pages/infra-integrations/supabase-project"
 import {
 	CALLERS,
 	ISSUES,
 	PROJECT_STATES,
 	type ProjectAnswers,
 	REF,
-} from "../../native/pages/infra-integrations/supabase-project/fixture-data"
-import { projectIslandLayers } from "../../native/pages/infra-integrations/supabase-project/fixtures"
-import { SupabaseProjectPageNoDeps } from "../../native/pages/infra-integrations/supabase-project/SupabaseProjectPage"
-import { project, status } from "../../native/pages/infra-integrations/supabase-list/fixture-data"
+} from "../../pages/infra-integrations/supabase-project/fixture-data"
+import { projectIslandLayers } from "../../pages/infra-integrations/supabase-project/fixtures"
+import { SupabaseProjectPageNoDeps } from "../../pages/infra-integrations/supabase-project/SupabaseProjectPage"
+import { project, status } from "../../pages/infra-integrations/supabase-list/fixture-data"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 

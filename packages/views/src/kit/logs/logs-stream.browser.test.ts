@@ -4,7 +4,7 @@ import { BrowserHost, Html } from "effect/ui/html"
 import { Array as Arr, Effect, Fiber, Layer, Schema } from "effect"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import { FIXTURE_LOG_LINKS, LOGS_TABLE_BENCH_ROWS } from "../../fixtures/logs-table-bench-fixture"
-import { logTimeFormat, toLogRowView } from "../../ui/logs/log-row-view"
+import { logTimeFormat, toLogRowView } from "./log-row-view"
 import { LogsStream } from "./LogsStream"
 
 // The logs stream in Chromium on the real browser host: the virtualizer's window follows real

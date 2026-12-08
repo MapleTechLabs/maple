@@ -2,13 +2,13 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { SecurityAuditTargetId } from "@maple/domain/security-audit"
 import { Schema } from "effect"
-import { defineNativePage } from "../../native/island"
-import { findingPageSpec } from "../../native/pages/security/finding"
+import { defineNativePage } from "../../island"
+import { findingPageSpec } from "../../pages/security/finding"
 import {
 	FINDING_STATES,
 	findingFixtureProps,
 	findingIslandFixturePage,
-} from "../../native/pages/security/finding/fixtures"
+} from "../../pages/security/finding/fixtures"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 import { TARGET_IDS } from "../security-fixture"

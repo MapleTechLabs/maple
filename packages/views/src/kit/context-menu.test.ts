@@ -1,7 +1,5 @@
 // @effect-diagnostics experimentalApiUsage:off
-import { baselineDifference } from "../parity/baseline"
-import type { View } from "effect/ui"
-import { type Html as EffectHtml, Html, HtmlCommand } from "effect/ui/html"
+import { Html, HtmlCommand } from "effect/ui/html"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import { Effect, Option, type Scope } from "effect"
@@ -12,107 +10,12 @@ import {
 	ContextMenuMessage,
 	type ContextMenuModel,
 	contextMenuStep,
-	type ContextMenuParts,
 	MountContextMenu,
 	MountContextSubmenu,
 	WaitContextTypeahead,
 } from "./ContextMenu"
-import { type ContextMenuEntry, ContextMenuIdleTrigger, ContextMenuView } from "./ContextMenuView"
-import { initPresence, isPopupMounted, isPopupOpen, type PopupPhase } from "./presence"
-
-const effectEntries = (h: EffectHtml.H<unknown>): ReadonlyArray<ContextMenuEntry<unknown>> => [
-	{ _tag: "Item", label: "Filter by service", shortcut: "F" },
-	{ _tag: "Item", label: "Copy id", content: [h.b.children("Copy"), " id"] },
-	{ _tag: "Item", label: "Pin", isDisabled: true },
-	{ _tag: "Separator" },
-	{
-		_tag: "Submenu",
-		content: [h.span.children("Open in")],
-		className: "w-48",
-		entries: [
-			{ _tag: "Item", label: "Logs", shortcut: "L" },
-			{ _tag: "Item", label: "Metrics", isDisabled: true },
-		],
-	},
-	{ _tag: "Item", label: "Hide span", variant: "destructive" },
-]
-
-type State = Readonly<{
-	phase: PopupPhase
-	highlighted: number | null
-	submenu: number | null
-	subHighlighted: number | null
-}>
-
-const STATES: ReadonlyArray<State> = [
-	{ phase: "closed", highlighted: null, submenu: null, subHighlighted: null },
-	{ phase: "starting", highlighted: null, submenu: null, subHighlighted: null },
-	{ phase: "open", highlighted: 1, submenu: null, subHighlighted: null },
-	{ phase: "open", highlighted: 4, submenu: 4, subHighlighted: 0 },
-	{ phase: "ending", highlighted: null, submenu: null, subHighlighted: null },
-]
-
-/** A part that adds nothing: the parts carry handlers, refs and mounts, never markup. */
-const inert = <B extends View.PartTarget<string>>(
-	builder: B,
-	..._args: ReadonlyArray<unknown>
-): ReturnType<B["attr"]> => builder.attr("data-inert-part", undefined)
-
-const partsAt = (state: State): ContextMenuParts => {
-	const model: ContextMenuModel = {
-		phase: state.phase,
-		generation: 0,
-		side: "right",
-		align: "start",
-		point: { x: 10, y: 20 },
-		highlighted: state.highlighted,
-		submenu: state.submenu,
-		subHighlighted: state.subHighlighted,
-		typeahead: "",
-		typeaheadGeneration: 0,
-	}
-	return {
-		id: "cm",
-		isOpen: isPopupOpen(model.phase),
-		isVisible: isPopupMounted(model.phase),
-		highlighted: model.highlighted,
-		submenu: model.submenu,
-		subHighlighted: model.subHighlighted,
-		model,
-		trigger: inert,
-		portal: inert,
-		popup: inert,
-		item: inert,
-		subTrigger: inert,
-		subPortal: inert,
-		subItem: inert,
-	}
-}
-
-describe("context menu parity", () => {
-	it("every entry kind, closed, opening, open, highlighted, with its submenu and leaving", async () => {
-		for (const state of STATES) {
-			expect(
-				await baselineDifference((h) =>
-					ContextMenuView(h, partsAt(state), {
-						entries: effectEntries(h),
-						triggerClassName: "block",
-						triggerContent: ["Right-click a span"],
-						className: "w-56",
-					}),
-				),
-			).toBeNull()
-		}
-	})
-
-	it("the idle trigger", async () => {
-		expect(
-			await baselineDifference((h) =>
-				ContextMenuIdleTrigger(h, { className: "flex" }, [h.span.children("Row")]),
-			),
-		).toBeNull()
-	})
-})
+import { type ContextMenuEntry, ContextMenuView } from "./ContextMenuView"
+import { initPresence } from "./presence"
 
 const ENTRIES: ReadonlyArray<ContextMenuEntry<never>> = [
 	{ _tag: "Item", label: "Filter by service", shortcut: "F" },

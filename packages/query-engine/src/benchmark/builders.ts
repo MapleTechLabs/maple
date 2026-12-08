@@ -33,7 +33,7 @@ import {
 	ServiceUsageRequest,
 	ServiceWorkloadsRequest,
 	WorkloadDetailSummaryRequest,
-} from "@maple/domain/http"
+} from "@maple/domain/http/query-engine"
 import { utcSecondsParam } from "../ch/tables"
 import { Array as Arr, DateTime, Effect, Result, Schema } from "effect"
 import type { QueryBuilderError } from "@maple-dev/effect-orm/clickhouse"
@@ -57,6 +57,14 @@ const runCompile = <A>(compiled: Effect.Effect<A, QueryBuilderError>): A => Effe
 /** The same window for builders whose bounds are `DateTime.Utc`. */
 const START_UTC = DateTime.makeUnsafe("2026-01-01T10:30:00Z")
 const END_UTC = DateTime.makeUnsafe("2026-01-03T14:15:00Z")
+const PROMQL_START_MS = DateTime.toEpochMillis(START_UTC)
+const PROMQL_END_MS = DateTime.toEpochMillis(END_UTC)
+const PROMQL_RANGE_PARAMS = { orgId: ORG_ID, startMs: PROMQL_START_MS, endMs: PROMQL_END_MS }
+const PROMQL_SELECTOR_PARAMS = {
+	...PROMQL_RANGE_PARAMS,
+	originMs: PROMQL_START_MS,
+	timeOriginMs: PROMQL_START_MS,
+}
 
 // User analytics fixtures: a quarter of days ending on the fixture window's last day; lifecycle and
 // retention look back the year the table keeps, to tell a first day.
@@ -4155,6 +4163,248 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 			),
 	},
 
+	// ai-evaluations
+	{
+		module: "ai-evaluations",
+		name: "aiEvaluationsSummaryQuery",
+		label: "default",
+		compile: () => CH.compileUnsafe(CH.aiEvaluationsSummaryQuery(), window),
+	},
+	{
+		module: "ai-evaluations",
+		name: "aiEvaluationTimeseriesQuery",
+		label: "default",
+		compile: () =>
+			CH.compileUnsafe(CH.aiEvaluationTimeseriesQuery(), {
+				...window,
+				name: "relevance",
+				bucketSeconds: 3600,
+			}),
+	},
+	{
+		module: "ai-evaluations",
+		name: "aiEvaluationBreakdownQuery",
+		label: "default",
+		compile: () => CH.compileUnsafe(CH.aiEvaluationBreakdownQuery(), { ...window, name: "relevance" }),
+	},
+	{
+		module: "ai-evaluations",
+		name: "aiEvaluationScoresQuery",
+		label: "default",
+		compile: () =>
+			CH.compileUnsafe(CH.aiEvaluationScoresQuery({ name: "relevance", verdict: "fail" }), window),
+	},
+	// ingest-rule-preview
+	{
+		module: "ingest-rule-preview",
+		name: "ingestRuleLogMatchesQuery",
+		label: "default",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.ingestRuleLogMatchesQuery({
+					conditions: [{ field: "service_name", op: "eq", value: "api" }],
+				}),
+				window,
+			),
+	},
+	{
+		module: "ingest-rule-preview",
+		name: "ingestRuleSpanMatchesQuery",
+		label: "default",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.ingestRuleSpanMatchesQuery({
+					conditions: [{ field: "name", op: "prefix", value: "GET " }],
+				}),
+				window,
+			),
+	},
+	{
+		module: "ingest-rule-preview",
+		name: "ingestRuleHourlyVolumeQuery",
+		label: "default",
+		compile: () => CH.compileUnsafe(CH.ingestRuleHourlyVolumeQuery(), window),
+	},
+	{
+		module: "ingest-rule-preview",
+		name: "ingestRuleLogVolumeQuery",
+		label: "default",
+		compile: () => CH.compileUnsafe(CH.ingestRuleLogVolumeQuery(), window),
+	},
+	{
+		module: "ingest-rule-preview",
+		name: "ingestRuleSpanVolumeQuery",
+		label: "default",
+		compile: () => CH.compileUnsafe(CH.ingestRuleSpanVolumeQuery(), window),
+	},
+	{
+		module: "ingest-rule-preview",
+		name: "ingestRuleSpanWeightQuery",
+		label: "default",
+		compile: () => CH.compileUnsafe(CH.ingestRuleSpanWeightQuery(), window),
+	},
+	// profiles
+	{
+		module: "profiles",
+		name: "profileStacksQuery",
+		label: "default",
+		compile: () =>
+			CH.compileUnsafe(CH.profileStacksQuery({ service: true, unit: true }), {
+				...window,
+				serviceName: "api",
+				sampleType: "cpu",
+				sampleUnit: "nanoseconds",
+			}),
+	},
+	{
+		module: "profiles",
+		name: "profileSampleTypesQuery",
+		label: "default",
+		compile: () =>
+			CH.compileUnsafe(CH.profileSampleTypesQuery({ service: true }), {
+				...window,
+				serviceName: "api",
+			}),
+	},
+	// promql
+	{
+		module: "promql",
+		name: "promqlSelectorQuery",
+		label: "default",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.promqlSelectorQuery({
+					table: "metrics_sum",
+					component: "value",
+					targets: [{ metricName: "http.server.requests", unit: "1" }],
+					widthMs: 60_000,
+					needsValues: false,
+					accumulateDeltas: true,
+					limit: 1001,
+					conditions: () => [],
+					boundConditions: () => [],
+				}),
+				PROMQL_SELECTOR_PARAMS,
+			),
+	},
+	{
+		module: "promql",
+		name: "promqlCatalogQuery",
+		label: "default",
+		compile: () => CH.compileUnsafe(CH.promqlCatalogQuery({ limit: 50_000 }), window),
+	},
+	{
+		module: "promql",
+		name: "promqlPushdownSeriesQuery",
+		label: "default",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.promqlPushdownSeriesQuery({
+					table: "metrics_sum",
+					component: "value",
+					targets: [{ metricName: "http.server.requests", unit: "1" }],
+					widthMs: 60_000,
+					func: "rate",
+					rangeMs: 300_000,
+					steps: 60,
+					stepBuckets: 1,
+					rangeBuckets: 5,
+					limit: 1001,
+					conditions: () => [],
+					boundConditions: () => [],
+				}),
+				PROMQL_SELECTOR_PARAMS,
+			),
+	},
+	{
+		module: "promql",
+		name: "promqlPushdownGroupQuery",
+		label: "default",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.promqlPushdownGroupQuery(
+					{
+						table: "metrics_sum",
+						component: "value",
+						targets: [{ metricName: "http.server.requests", unit: "1" }],
+						widthMs: 60_000,
+						func: "rate",
+						rangeMs: 300_000,
+						steps: 60,
+						stepBuckets: 1,
+						rangeBuckets: 5,
+						limit: 1001,
+						conditions: () => [],
+						boundConditions: () => [],
+					},
+					{ op: "sum", labels: ($) => [$.ServiceName], byLe: false },
+				),
+				PROMQL_SELECTOR_PARAMS,
+			),
+	},
+	{
+		module: "promql",
+		name: "promqlMetadataQuery",
+		label: "default",
+		compile: () => CH.compileUnsafe(CH.promqlMetadataQuery({ limit: 10_000 }), window),
+	},
+	{
+		module: "promql",
+		name: "promqlSeriesLabelsQuery",
+		label: "default",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.promqlSeriesLabelsQuery({
+					table: "metrics_sum",
+					metrics: [{ metricName: "http.server.requests", unit: "1" }],
+					conditions: () => [],
+					limit: 10_000,
+				}),
+				PROMQL_RANGE_PARAMS,
+			),
+	},
+	{
+		module: "promql",
+		name: "promqlIdentityValuesQuery",
+		label: "default",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.promqlIdentityValuesQuery({ table: "metrics_sum", label: "job", limit: 10_000 }),
+				PROMQL_RANGE_PARAMS,
+			),
+	},
+	{
+		module: "promql",
+		name: "promqlAttributeValuesQuery",
+		label: "default",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.promqlAttributeValuesQuery({ scope: "metric", keys: ["http.route"], limit: 10_000 }),
+				window,
+			),
+	},
+	// uptime
+	{
+		module: "uptime",
+		name: "uptimePhaseTimingsQuery",
+		label: "default",
+		compile: () =>
+			CH.compileUnsafe(CH.uptimePhaseTimingsQuery(), {
+				...window,
+				monitorId: "mon_1",
+				bucketSeconds: 300,
+			}),
+	},
+	{
+		module: "uptime",
+		name: "uptimeChecksQuery",
+		label: "default",
+		compile: () =>
+			CH.compileUnsafe(CH.uptimeChecksQuery({ limit: 50 }), {
+				...window,
+				monitorId: "mon_1",
+			}),
+	},
 	...alertingFixtures,
 	...infraFixtures,
 	...remainderFixtures,

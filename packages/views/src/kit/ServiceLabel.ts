@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
-import type { ServiceLabelBaseOptions } from "../ui/service-label.helpers"
+import type { ServiceLabelBaseOptions } from "./service-label.helpers"
 import { MiddleTruncate } from "./MiddleTruncate"
 import { HStack } from "./Stack"
 import { Typography } from "./Typography"
@@ -11,7 +11,7 @@ import { ServiceDot } from "./Values"
 // `ServiceLabel` (Effect UI): a service as every page names it, its colour dot then its name, as
 // `../ui/service-label`. A name too long for its lane truncates and keeps the whole name in `title`.
 
-export type { ServiceLabelTruncate } from "../ui/service-label.helpers"
+export type { ServiceLabelTruncate } from "./service-label.helpers"
 
 export type ServiceLabelOptions = ServiceLabelBaseOptions
 

@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Layer, Array as Arr, Option } from "effect"
-import { WarehouseUpstreamError } from "@maple/domain/http"
+import { WarehouseUpstreamError } from "@maple/domain/http/warehouse-errors"
 import { findSlowTraces } from "./find-slow-traces"
 import { WarehouseExecutor } from "./WarehouseExecutor"
 import type { WarehouseExecutorApi } from "./WarehouseExecutor"

@@ -2,11 +2,11 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
 import { Array as Arr, Option } from "effect"
-import { defineNativePage } from "../../native/island"
-import { serviceMapPageSpec } from "../../native/pages/service-map"
-import { serviceMapFixtureModel, serviceMapIslandLayers } from "../../native/pages/service-map/fixtures"
-import { ServiceMapPageNoDeps, serviceMapProbe } from "../../native/pages/service-map/ServiceMapPage"
-import { MAP_STATES, type MapAnswers } from "../../native/pages/service-map/states"
+import { defineNativePage } from "../../island"
+import { serviceMapPageSpec } from "../../pages/service-map"
+import { serviceMapFixtureModel, serviceMapIslandLayers } from "../../pages/service-map/fixtures"
+import { ServiceMapPageNoDeps, serviceMapProbe } from "../../pages/service-map/ServiceMapPage"
+import { MAP_STATES, type MapAnswers } from "../../pages/service-map/states"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 

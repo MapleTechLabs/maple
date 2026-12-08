@@ -13,20 +13,20 @@ import {
 	Orientation,
 	panelId,
 	resizeDrags,
-} from "../ui/resizable.helpers"
+} from "./resizable.helpers"
 import {
 	resizableHandleGripStyles,
 	resizableHandleStyles,
 	resizablePanelGroupStyles,
 	resizablePanelStyles,
-} from "../ui/resizable.styles"
+} from "./resizable.styles"
 import { styleText } from "./style-text"
 
 // `Resizable` (Effect UI): panels split by drag handles, sizes in percent of the group, as
 // `../ui/resizable` draws them. The owner keeps the group's `Model` (`init`) and folds each
 // `Message` with `update`: a drag moves the boundary by the dragged percent, arrows by 5.
 
-export { init, Message, Model, panelId, resize, update } from "../ui/resizable.helpers"
+export { init, Message, Model, panelId, resize, update } from "./resizable.helpers"
 
 /** Pointer drags on the group's own handles, reported as `StartedDrag`, `Dragged` and `EndedDrag`. */
 export const TrackResizeDrag = Mount.makeStream(

@@ -1,5 +1,6 @@
 export * from "./api"
 export * from "./ai-api"
+export * from "./security-audit-api"
 export * from "./internal-api"
 export * from "./ai-models"
 export * from "./ai-evaluations"

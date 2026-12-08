@@ -6,13 +6,13 @@ import { getSeverityInk } from "@maple/ui/lib/severity"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr } from "effect"
 import { ROW_LINE_CHARS, ROW_WRAPPED_CHARS, textWindow } from "../../lib/display-text"
-import { badgeVariants } from "../../ui/badge.styles"
-import { buttonVariants } from "../../ui/button.styles"
-import type { CopyStatus } from "../../ui/copy-button.helpers"
-import { rowSelectedClass } from "../../ui/list-row.styles"
-import type { LogChip, LogRowView, PinnedCell } from "../../ui/logs/log-row-view"
-import { CHIP_CLASS, CHIP_KEY_TONE_CLASSES, CHIP_TONE_CLASSES } from "../../ui/logs/styles.helpers"
-import type { Density } from "../../ui/logs/viewer"
+import { badgeVariants } from "../badge.styles"
+import { buttonVariants } from "../button.styles"
+import type { CopyStatus } from "../copy-button.helpers"
+import { rowSelectedClass } from "../list-row.styles"
+import type { LogChip, LogRowView, PinnedCell } from "./log-row-view"
+import { CHIP_CLASS, CHIP_KEY_TONE_CLASSES, CHIP_TONE_CLASSES } from "./styles.helpers"
+import type { Density } from "./viewer"
 import type { AttributesPanelEvents } from "../attributes/AttributesPanel"
 import { Icon } from "../Icon"
 import { styleText } from "../style-text"
@@ -24,7 +24,7 @@ import { LogRowExpanded } from "./LogRowExpanded"
 // at its offset. Effect UI gives an event to the innermost element with a handler for it, so the
 // row's own controls take `keydown` (and ignore it) to keep Enter and Space on the row itself.
 
-export { COMPACT_ROW_HEIGHT } from "../../ui/logs/log-row.helpers"
+export { COMPACT_ROW_HEIGHT } from "./log-row.helpers"
 
 /** The handlers a row raises, so the row view stays independent of the stream's messages. */
 export interface RowEvents<M> {

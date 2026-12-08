@@ -15,6 +15,7 @@ import {
 	ScopedTelemetry,
 } from "./endpoint-access"
 import { MapleInternalApi } from "./internal-api"
+import { MapleSecurityAuditApi } from "./security-audit-api"
 import { MapleApiV2 } from "./v2/api"
 
 type Endpoint = CalledEndpoint["endpoint"] & {
@@ -28,7 +29,7 @@ type Group = CalledEndpoint["group"] & {
 
 const gated = TENANT_GATES
 
-const apis = [MapleApi, MapleInternalApi, MapleApiV2, MapleAiApi] as const
+const apis = [MapleApi, MapleInternalApi, MapleApiV2, MapleAiApi, MapleSecurityAuditApi] as const
 
 const allEndpoints = Arr.flatMap(apis, (api) =>
 	// @effect-diagnostics-next-line preferEffectRecord:off -- not a record type; Rec.values would need a cast

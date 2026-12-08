@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
-import { swatchClass } from "../ui/swatch.helpers"
+import { swatchClass } from "./swatch.helpers"
 import { styleText } from "./style-text"
 
 // `Swatch` (Effect UI): a small colour key beside a legend, tooltip or table label, as `../ui/swatch`.

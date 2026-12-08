@@ -97,7 +97,23 @@ export const refMapleDbHyperdrives = (
 	const ai = lookup("ai")
 	const chatBot = lookup("chat-bot")
 	const alerting = lookup("alerting")
-	return api && ai && chatBot && alerting && { api, ai, "chat-bot": chatBot, alerting }
+	const pollers = lookup("pollers")
+	const securityAudit = lookup("security-audit")
+	return (
+		api &&
+		ai &&
+		chatBot &&
+		alerting &&
+		pollers &&
+		securityAudit && {
+			api,
+			ai,
+			"chat-bot": chatBot,
+			alerting,
+			pollers,
+			"security-audit": securityAudit,
+		}
+	)
 }
 
 /**

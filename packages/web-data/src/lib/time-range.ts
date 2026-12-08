@@ -4,7 +4,7 @@ import {
 	resolveRelativeRangeToWarehouse,
 	snapRangeForCache,
 	WarehouseTimeInput,
-} from "@maple/query-engine"
+} from "@maple/query-client"
 import { Option, Schema, String as Str } from "effect"
 
 export interface TimeRange {

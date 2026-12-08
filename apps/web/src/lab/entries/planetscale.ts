@@ -2,17 +2,17 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
 import { Array as Arr, Option } from "effect"
-import { defineNativePage } from "../../native/island"
-import { planetscaleListPageSpec } from "../../native/pages/infra-integrations/planetscale-list"
+import { defineNativePage } from "../../island"
+import { planetscaleListPageSpec } from "../../pages/infra-integrations/planetscale-list"
 import {
 	database,
 	inventory,
 	PLANETSCALE_STATES,
 	type PlanetscaleAnswers,
 	stat,
-} from "../../native/pages/infra-integrations/planetscale-list/fixture-data"
-import { planetscaleIslandLayers } from "../../native/pages/infra-integrations/planetscale-list/fixtures"
-import { PlanetscaleListPageNoDeps } from "../../native/pages/infra-integrations/planetscale-list/PlanetscaleListPage"
+} from "../../pages/infra-integrations/planetscale-list/fixture-data"
+import { planetscaleIslandLayers } from "../../pages/infra-integrations/planetscale-list/fixtures"
+import { PlanetscaleListPageNoDeps } from "../../pages/infra-integrations/planetscale-list/PlanetscaleListPage"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 

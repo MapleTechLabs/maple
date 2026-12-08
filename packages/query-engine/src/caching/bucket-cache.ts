@@ -1,9 +1,9 @@
 import type { OrgId } from "@maple/domain"
 import type { TimeseriesPoint } from "@maple/domain/query-engine"
-import { canonicalJSON } from "../canonical-json"
+import { canonicalJSON, normalizeCacheSetArrays } from "@maple/query-client"
 import { parseWarehouseDateTime } from "../datetime"
 import { Clock, Config, Context, Effect, Layer, Option, Array as Arr, String as Str } from "effect"
-import { EdgeCacheService } from "@maple/cache"
+import { EdgeCacheService, EdgeCacheWriteDeferral } from "@maple/cache"
 
 /**
  * Inclusive start, exclusive end. Epoch milliseconds.
@@ -42,8 +42,21 @@ export interface BucketCacheSegmentData {
 
 export interface MissingRange {
 	readonly range: TimeRange
-	/** If false, results for this range must not be written back to cache. */
+	/**
+	 * Set by `findMissingRanges`: true when the gap lies wholly at or below
+	 * `fluxBoundaryMs`, false when wholly above. After `coalesceMissingRanges`, a
+	 * merged span may cross `fluxBoundaryMs` (so `cachable` is true whenever any
+	 * merged gap was cachable); write-back always runs `pointsToCoveredBuckets` on
+	 * every filled range, which stops at `endMs > fluxBoundaryMs` so live buckets
+	 * are never persisted.
+	 */
 	readonly cachable: boolean
+}
+
+export interface CoalesceMissingRangesOptions {
+	readonly bucketMs: number
+	readonly spanMs: number
+	readonly maxRanges?: number
 }
 
 export interface BucketCacheOutcome {
@@ -81,7 +94,8 @@ const BUCKET_CACHE_NAMESPACE = "qe-ts-buckets"
 const CACHE_VERSION = 2 as const
 const EMPTY_BUCKETS: ReadonlyArray<CachedBucket> = []
 
-const floorToBucketMs = (epochMs: number, bucketMs: number): number => Math.floor(epochMs / bucketMs) * bucketMs
+const floorToBucketMs = (epochMs: number, bucketMs: number): number =>
+	Math.floor(epochMs / bucketMs) * bucketMs
 
 const sha256Hex = async (input: string): Promise<string> => {
 	const bytes = new TextEncoder().encode(input)
@@ -100,7 +114,12 @@ export const generateFingerprint = async (
 	query: unknown,
 	bucketSeconds: number,
 ): Promise<string> => {
-	const canonical = canonicalJSON({ orgId, dataScopeKey, query, bucketSeconds })
+	const canonical = canonicalJSON({
+		orgId,
+		dataScopeKey,
+		query: normalizeCacheSetArrays(query),
+		bucketSeconds,
+	})
 	return sha256Hex(canonical)
 }
 
@@ -178,43 +197,88 @@ export const findMissingRanges = (
 }
 
 /**
- * Collapse a gap list into at most one range per cachability class, so a cache
- * miss costs at most two warehouse queries instead of one per gap.
+ * Collapse a gap list into at most `maxRanges` (default 2) warehouse queries
+ * without blindly bridging across a large cached interior.
  *
- * Prod telemetry showed the per-gap fan-out averaging ~2.9 warehouse queries
- * per request *regardless of cache coverage* — a request with 90% of its
- * buckets cached issued as many queries as a cold one, so the cache paid its
- * read cost and never collected the win. Coalescing is what makes coverage
- * translate into avoided work.
+ * Prod telemetry showed per-gap fan-out averaging ~2.9 warehouse queries per
+ * request regardless of cache coverage — a request with 90% of its buckets
+ * cached issued as many queries as a cold one. Conversely, blindly taking
+ * `min(start)..max(end)` per cachability class collapsed a sliding window's
+ * unaligned leading partial bucket and trailing new bucket into a full-range
+ * re-scan across the entire cached middle.
  *
- * Safety: `findMissingRanges` splits every gap at the flux boundary, so all
- * cachable gaps lie entirely below it and all non-cachable gaps entirely
- * above. Taking `min(start)..max(end)` within a class therefore cannot drag a
- * bucket across the boundary, and the "never write back the live tail" rule
- * still holds.
+ * Algorithm:
+ * 1. Sort gaps by `startMs`.
+ * 2. Merge adjacent gaps whenever the cached span between them
+ *    (`next.startMs - prev.endMs`) is at most `bridgeMs = Math.max(2 * bucketMs, 0.1 * spanMs)`.
+ *    Touching gaps at the flux boundary have a 0ms bridge, so the settled tail
+ *    and live tail merge into a single query.
+ * 3. While more than `maxRanges` spans remain, greedily merge the adjacent pair
+ *    with the smallest bridge so the warehouse query cap still holds.
  *
- * The coalesced range spans interior gaps that were already cached, so those
- * buckets get refetched. That is intentional: one wider scan over a
- * sort-key-aligned range beats N round trips, and the refetched buckets simply
- * win the merge in `mergeAndDeduplicateBuckets` with equivalent data.
+ * Write-back safety: a merged span may cross `fluxBoundaryMs`, so the caller
+ * runs `pointsToCoveredBuckets` on every filled range — that loop breaks as
+ * soon as `endMs > fluxBoundaryMs`, guaranteeing live buckets are never cached.
  */
-export const coalesceMissingRanges = (missing: ReadonlyArray<MissingRange>): ReadonlyArray<MissingRange> => {
-	const spans = new Map<boolean, { startMs: number; endMs: number }>()
-	for (const { range, cachable } of missing) {
-		const span = spans.get(cachable)
-		if (span) {
-			span.startMs = Math.min(span.startMs, range.startMs)
-			span.endMs = Math.max(span.endMs, range.endMs)
+export const coalesceMissingRanges = (
+	missing: ReadonlyArray<MissingRange>,
+	options: CoalesceMissingRangesOptions,
+): ReadonlyArray<MissingRange> => {
+	if (missing.length <= 1) return [...missing]
+
+	const maxRanges = Math.max(1, Math.floor(options.maxRanges ?? 2))
+	const bridgeMs = Math.max(2 * options.bucketMs, 0.1 * options.spanMs)
+	const sorted = [...missing].sort((a, b) =>
+		a.range.startMs !== b.range.startMs
+			? a.range.startMs - b.range.startMs
+			: a.range.endMs - b.range.endMs,
+	)
+
+	const merged: Array<MissingRange> = []
+	for (const gap of sorted) {
+		const prev = merged.at(-1)
+		if (prev !== undefined && gap.range.startMs - prev.range.endMs <= bridgeMs) {
+			merged[merged.length - 1] = {
+				range: {
+					startMs: prev.range.startMs,
+					endMs: Math.max(prev.range.endMs, gap.range.endMs),
+				},
+				cachable: prev.cachable || gap.cachable,
+			}
 		} else {
-			spans.set(cachable, { startMs: range.startMs, endMs: range.endMs })
+			merged.push({
+				range: { startMs: gap.range.startMs, endMs: gap.range.endMs },
+				cachable: gap.cachable,
+			})
 		}
 	}
-	// Settled range before the live tail, so the write-back path sees the
-	// cachable result first.
-	return Arr.flatMap([true, false], (cachable) => {
-		const span = spans.get(cachable)
-		return span ? [{ range: { startMs: span.startMs, endMs: span.endMs }, cachable }] : []
-	})
+
+	while (merged.length > maxRanges) {
+		let bestIndex = 0
+		let bestBridge = Number.POSITIVE_INFINITY
+		for (let i = 0; i < merged.length - 1; i++) {
+			const left = merged[i]
+			const right = merged[i + 1]
+			if (left === undefined || right === undefined) continue
+			const bridge = right.range.startMs - left.range.endMs
+			if (bridge < bestBridge) {
+				bestBridge = bridge
+				bestIndex = i
+			}
+		}
+		const left = merged[bestIndex]
+		const right = merged[bestIndex + 1]
+		if (left === undefined || right === undefined) break
+		merged.splice(bestIndex, 2, {
+			range: {
+				startMs: left.range.startMs,
+				endMs: Math.max(left.range.endMs, right.range.endMs),
+			},
+			cachable: left.cachable || right.cachable,
+		})
+	}
+
+	return merged
 }
 
 /**
@@ -494,7 +558,13 @@ export class BucketCacheService extends Context.Service<BucketCacheService, Buck
 				const readOrCompute = Effect.gen(function* () {
 					const requestedStarts = requestedBucketStarts(request.startMs, request.endMs, bucketMs)
 					const requestedSet = new Set(requestedStarts)
-					const segmentStarts = segmentStartsForRange(request.startMs, request.endMs, segmentMs)
+					// Segments starting at or past `fluxBoundaryMs` can never contain settled
+					// buckets, so reading them is a guaranteed miss that still consumes one of
+					// the Worker's outbound cache connection slots.
+					const segmentStarts = Arr.filter(
+						segmentStartsForRange(request.startMs, request.endMs, segmentMs),
+						(segmentStartMs) => segmentStartMs < fluxBoundaryMs,
+					)
 					type SegmentRead = {
 						readonly segmentStartMs: number
 						readonly status: "hit" | "miss" | "timeout" | "skipped" | "error"
@@ -573,7 +643,10 @@ export class BucketCacheService extends Context.Service<BucketCacheService, Buck
 						bucketMs,
 						fluxBoundaryMs,
 					)
-					const fillRanges = coalesceMissingRanges(missing)
+					const fillRanges = coalesceMissingRanges(missing, {
+						bucketMs,
+						spanMs: request.endMs - request.startMs,
+					})
 					// One warm-up before the fan-out, not one route resolution per
 					// branch. See `prepare` on BucketCacheServiceApi for the trace
 					// this came from. Only worth it above one range — see the doc there.
@@ -593,10 +666,11 @@ export class BucketCacheService extends Context.Service<BucketCacheService, Buck
 						item,
 						points: freshByRange[index] ?? [],
 					}))
+					// Run `pointsToCoveredBuckets` on every filled range: coalesced spans may
+					// cross `fluxBoundaryMs`, and `pointsToCoveredBuckets` stops as soon as
+					// `endMs > fluxBoundaryMs` so live buckets are never persisted.
 					const freshCachableBuckets = Arr.flatMap(rangeResults, ({ item, points }) =>
-						item.cachable
-							? pointsToCoveredBuckets(points, item.range, bucketMs, fluxBoundaryMs)
-							: EMPTY_BUCKETS,
+						pointsToCoveredBuckets(points, item.range, bucketMs, fluxBoundaryMs),
 					)
 					const freshBySegment = new Map<number, CachedBucket[]>()
 					for (const cachedBucket of freshCachableBuckets) {
@@ -606,58 +680,67 @@ export class BucketCacheService extends Context.Service<BucketCacheService, Buck
 						else freshBySegment.set(segmentStartMs, [cachedBucket])
 					}
 
-					yield* Effect.forEach(
-						[...freshBySegment.entries()],
-						([segmentStartMs, freshBuckets]) => {
-							const readStatus = readStatusBySegment.get(segmentStartMs) ?? "miss"
-							// A read we never got an answer from — timed out, errored, or
-							// skipped by the edge cache's breaker — tells us nothing about
-							// what is stored, so we must not merge against `existingBySegment`
-							// (empty, but only because we never saw it) and present the
-							// result as the whole segment. Skipping the write entirely is
-							// the wrong correction though: under sustained connection
-							// pressure every read for a hot segment times out, so the
-							// segment is never repopulated and every subsequent request
-							// times out too — the cache holds itself cold.
-							//
-							// Write the fresh buckets alone instead. Every bucket here is
-							// fully settled (past the flux boundary) and therefore
-							// immutable, so overwriting an unread entry with them cannot
-							// lose correct data — at worst it drops buckets we couldn't see,
-							// which the next request refetches and merges back.
-							const merged =
-								readStatus === "timeout" || readStatus === "skipped" || readStatus === "error"
-									? [...freshBuckets].sort((a, b) => a.startMs - b.startMs)
-									: mergeAndDeduplicateBuckets(
-											existingBySegment.get(segmentStartMs) ?? EMPTY_BUCKETS,
-											freshBuckets,
-										)
-							const key = `v${CACHE_VERSION}:${request.orgId}:${fingerprint}:${segmentStartMs}`
-							const payload: BucketCacheSegmentData = {
-								version: CACHE_VERSION,
-								fingerprint,
-								bucketSeconds: request.bucketSeconds,
-								segmentStartMs,
-								segmentEndMs: segmentStartMs + segmentMs,
-								buckets: merged,
-							}
-							return edgeCache.rawPut(BUCKET_CACHE_NAMESPACE, key, payload, ttlSeconds).pipe(
-								Effect.tapError((error) =>
-									Effect.logWarning("Bucket cache segment write failed").pipe(
-										Effect.annotateLogs({
-											fingerprint: Str.slice(0, 12)(fingerprint),
-											orgId: request.orgId,
-											segmentStartMs,
-											bucketCount: merged.length,
-											error: error.cause,
-										}),
-									),
-								),
-								Effect.ignore,
-							)
-						},
-						{ concurrency: readConcurrency, discard: true },
-					)
+					if (freshBySegment.size > 0) {
+						const writeSegments = Effect.forEach(
+							[...freshBySegment.entries()],
+							([segmentStartMs, freshBuckets]) => {
+								const readStatus = readStatusBySegment.get(segmentStartMs) ?? "miss"
+								// A read we never got an answer from — timed out, errored, or
+								// skipped by the edge cache's breaker — tells us nothing about
+								// what is stored, so we must not merge against `existingBySegment`
+								// (empty, but only because we never saw it) and present the
+								// result as the whole segment. Skipping the write entirely is
+								// the wrong correction though: under sustained connection
+								// pressure every read for a hot segment times out, so the
+								// segment is never repopulated and every subsequent request
+								// times out too — the cache holds itself cold.
+								//
+								// Write the fresh buckets alone instead. Every bucket here is
+								// fully settled (past the flux boundary) and therefore
+								// immutable, so overwriting an unread entry with them cannot
+								// lose correct data — at worst it drops buckets we couldn't see,
+								// which the next request refetches and merges back.
+								const merged =
+									readStatus === "timeout" ||
+									readStatus === "skipped" ||
+									readStatus === "error"
+										? [...freshBuckets].sort((a, b) => a.startMs - b.startMs)
+										: mergeAndDeduplicateBuckets(
+												existingBySegment.get(segmentStartMs) ?? EMPTY_BUCKETS,
+												freshBuckets,
+											)
+								const key = `v${CACHE_VERSION}:${request.orgId}:${fingerprint}:${segmentStartMs}`
+								const payload: BucketCacheSegmentData = {
+									version: CACHE_VERSION,
+									fingerprint,
+									bucketSeconds: request.bucketSeconds,
+									segmentStartMs,
+									segmentEndMs: segmentStartMs + segmentMs,
+									buckets: merged,
+								}
+								return edgeCache
+									.rawPut(BUCKET_CACHE_NAMESPACE, key, payload, ttlSeconds)
+									.pipe(
+										Effect.tapError((error) =>
+											Effect.logWarning("Bucket cache segment write failed").pipe(
+												Effect.annotateLogs({
+													fingerprint: Str.slice(0, 12)(fingerprint),
+													orgId: request.orgId,
+													segmentStartMs,
+													bucketCount: merged.length,
+													error: error.cause,
+												}),
+											),
+										),
+										Effect.ignore,
+									)
+							},
+							{ concurrency: readConcurrency, discard: true },
+						)
+						const deferWrite = yield* EdgeCacheWriteDeferral
+						const context = yield* Effect.context()
+						yield* deferWrite(Effect.provideContext(writeSegments, context))
+					}
 
 					const alignedRequestStartMs = floorToBucketMs(request.startMs, bucketMs)
 					const pointsByBucket = new Map<string, TimeseriesPoint>()

@@ -23,6 +23,10 @@ const isRow = (value: unknown): value is Record<string, unknown> =>
 	typeof value === "object" && value !== null && !Arr.isArray(value)
 const decodeJson = Schema.decodeUnknownResult(Schema.fromJsonString(Schema.Unknown))
 
+export interface DecodeStats {
+	bytes: number
+}
+
 /** Synchronous framing state with typed Result failures; the stream lifts them into Effect. */
 class Decoder {
 	private buffer: Uint8Array = new Uint8Array(0)
@@ -38,6 +42,7 @@ class Decoder {
 	constructor(
 		private readonly info: ResponseInfo,
 		private readonly limits: Limits,
+		private readonly stats?: DecodeStats,
 	) {}
 
 	private protocol(message: string): Result.Result<never, ClickHouseProtocolError> {
@@ -122,6 +127,7 @@ class Decoder {
 	}
 	push(chunk: Uint8Array): Result.Result<Record<string, unknown>[], ProtocolFailure> {
 		this.bytes += chunk.length
+		if (this.stats !== undefined) this.stats.bytes = this.bytes
 		if (this.limits.maxBytes !== undefined && this.bytes > this.limits.maxBytes) {
 			return this.limit("bytes", this.limits.maxBytes)
 		}
@@ -220,10 +226,11 @@ export const decodeRows = <E, R>(
 	source: Stream.Stream<Uint8Array, E, R>,
 	info: ResponseInfo,
 	limits: Limits,
+	stats?: DecodeStats,
 ) =>
 	Stream.unwrap(
 		Effect.sync(() => {
-			const decoder = new Decoder(info, limits)
+			const decoder = new Decoder(info, limits, stats)
 			return source.pipe(
 				Stream.mapEffect((chunk) => Effect.suspend(() => Effect.fromResult(decoder.push(chunk)))),
 				Stream.concat(Stream.fromEffect(Effect.suspend(() => Effect.fromResult(decoder.finish())))),

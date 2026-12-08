@@ -13,7 +13,7 @@ import {
 	mapToObject,
 	type ClusterableLogRow,
 } from "./mine-log-patterns"
-import { rowText } from "../row-text"
+import { rowText } from "@maple/query-client"
 
 const DEFAULT_SAMPLE_SIZE = 5_000
 const DEFAULT_LIMIT = 30
@@ -205,13 +205,13 @@ export const compareLogPatterns = Effect.fn("Observability.compareLogPatterns")(
 	const [beforeRows, afterRows, beforeCount, afterCount] = yield* Effect.all(
 		[
 			executor.query(
-				"list_logs",
+				"list_log_pattern_samples",
 				{ ...window(input.before), limit: sampleSize },
 				{ profile: "list" },
 			),
 			// Oldest first: with the before sample newest first, both sit against the boundary.
 			executor.query(
-				"list_logs",
+				"list_log_pattern_samples",
 				{ ...window(input.after), limit: sampleSize, order: "asc" },
 				{ profile: "list" },
 			),

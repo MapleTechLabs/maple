@@ -1,4 +1,6 @@
 import type { TraceId, SpanId } from "@maple/domain"
+import type { LogPattern } from "@maple/query-client/log-patterns"
+export type { LogPattern }
 
 export interface TimeRange {
 	readonly startTime: string
@@ -178,14 +180,6 @@ export interface MineLogPatternsInput {
 	readonly sampleSize?: number
 	/** How many top patterns to return. Defaults to 50. */
 	readonly limit?: number
-}
-
-export interface LogPattern {
-	readonly template: string
-	readonly count: number
-	readonly sample: string
-	readonly severityCounts: Record<string, number>
-	readonly serviceCounts: Record<string, number>
 }
 
 export interface MineLogPatternsOutput {

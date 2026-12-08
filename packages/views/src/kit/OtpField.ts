@@ -14,8 +14,8 @@ import {
 	SLOT_PATTERN,
 	slotId,
 	valueOf,
-} from "../ui/otp-field.helpers"
-import { otpFieldInputStyles, otpFieldSeparatorStyles, otpFieldStyles } from "../ui/otp-field.styles"
+} from "./otp-field.helpers"
+import { otpFieldInputStyles, otpFieldSeparatorStyles, otpFieldStyles } from "./otp-field.styles"
 import { VISUALLY_HIDDEN_STYLE } from "./Choice"
 import { Separator } from "./Display"
 import { styleText } from "./style-text"
@@ -24,7 +24,7 @@ import { styleText } from "./style-text"
 // The owner keeps the field's `Model` (`init`) and folds each `OtpEdit` with `applyOtpEdit`:
 // typing fills from the slot and moves focus on, Backspace on an empty slot clears the previous one.
 
-export { init, isComplete, Model, slotId, Validation, valueOf } from "../ui/otp-field.helpers"
+export { init, isComplete, Model, slotId, Validation, valueOf } from "./otp-field.helpers"
 
 /** What a slot reports: text typed or pasted into it, or Backspace on it while empty. */
 export const OtpEdit = UiSchema.TaggedEnum({

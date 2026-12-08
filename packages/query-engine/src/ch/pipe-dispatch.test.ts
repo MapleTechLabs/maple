@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Schema, Array as Arr, String as Str } from "effect"
-import { OrgId } from "@maple/domain/http"
+import { OrgId } from "@maple/primitives"
 import { compilePipeQuery as lowerPipeQuery } from "./pipe-dispatch"
 import { baselineWarehouseCapabilities } from "../capabilities"
 
@@ -569,4 +569,86 @@ describe("pipe parameter validation and bounds", () => {
 			expect(badEndOnly.message).toContain("end_time")
 		}),
 	)
+
+	it("wires service_name into every tier of service_overview and service_overview_compare", () => {
+		const overview = compilePipeQuery("service_overview", {
+			...baseParams(),
+			service_name: "checkout",
+		})!.sql
+		// Both raw edge (service_overview_spans) and hourly interior (service_overview_hourly).
+		expect(Arr.fromIterable(Str.matchAll(/ServiceName = 'checkout'/g)(overview))).toHaveLength(2)
+
+		const compare = compilePipeQuery("service_overview_compare", {
+			...baseParams(),
+			service_name: "checkout",
+			current_start_time: "2024-01-02 00:00:00",
+			current_end_time: "2024-01-03 00:00:00",
+			previous_start_time: "2024-01-01 00:00:00",
+			previous_end_time: "2024-01-02 00:00:00",
+		})!.sql
+		// Two periods × two tiers = 4 occurrences of ServiceName = 'checkout'.
+		expect(Arr.fromIterable(Str.matchAll(/ServiceName = 'checkout'/g)(compare))).toHaveLength(4)
+	})
+
+	it("compiles list_log_pattern_samples with lightweight projection (no MD5 or attribute maps)", () => {
+		const compiled = compilePipeQuery("list_log_pattern_samples", {
+			...baseParams(),
+			service: "api",
+			order: "asc",
+			limit: 500,
+		})!
+		expect(compiled.sql).not.toContain("MD5(")
+		expect(compiled.sql).not.toContain("LogAttributes")
+		expect(compiled.sql).not.toContain("ResourceAttributes")
+		expect(compiled.sql).toContain("ORDER BY timestamp ASC")
+		expect(compiled.sql).toContain("LIMIT 500")
+		expect(
+			Effect.runSync(
+				compiled.decodeRows([
+					{
+						timestamp: "2024-01-01 12:00:00.000",
+						severityText: "ERROR",
+						severityNumber: 17,
+						serviceName: "api",
+						body: "connection reset",
+					},
+				]),
+			),
+		).toHaveLength(1)
+	})
+
+	it("gates custom_traces_timeseries minutely rollup on service_overview_minutely capability", () => {
+		const withMinutely = compilePipeQuery("custom_traces_timeseries", {
+			...baseParams(),
+			root_only: "1",
+			bucket_seconds: 3600,
+		})!.sql
+		expect(withMinutely).toContain("service_overview_minutely")
+		expect(withMinutely).toContain("service_overview_hourly")
+
+		const withoutMinutelyCaps = {
+			...baselineWarehouseCapabilities(),
+			absentTables: new Set(["service_overview_minutely"]),
+		}
+		const hourlyFallback = Effect.runSync(
+			lowerPipeQuery(
+				"custom_traces_timeseries",
+				{ ...baseParams(), root_only: "1", bucket_seconds: 3600 },
+				withoutMinutelyCaps,
+			)!,
+		).sql
+		expect(hourlyFallback).not.toContain("service_overview_minutely")
+		expect(hourlyFallback).toContain("service_overview_hourly")
+
+		const subHourFallback = Effect.runSync(
+			lowerPipeQuery(
+				"custom_traces_timeseries",
+				{ ...baseParams(), root_only: "1", bucket_seconds: 300 },
+				withoutMinutelyCaps,
+			)!,
+		).sql
+		expect(subHourFallback).not.toContain("service_overview_minutely")
+		expect(subHourFallback).not.toContain("service_overview_hourly")
+		expect(subHourFallback).toContain("FROM service_overview_spans")
+	})
 })
