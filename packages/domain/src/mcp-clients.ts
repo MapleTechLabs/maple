@@ -19,6 +19,8 @@ export const KNOWN_MCP_RPC_CLIENTS: ReadonlyArray<Readonly<{ value: string } & M
 	{ value: "opencode", name: "OpenCode", kind: "agent" },
 	{ value: "windsurf", name: "Windsurf", kind: "agent" },
 	{ value: "vscode", name: "VS Code", kind: "agent" },
+	{ value: "omp", name: "omp", kind: "agent" },
+	{ value: "chatgpt", name: "ChatGPT", kind: "agent" },
 	{ value: "ai-sdk", name: "AI SDK", kind: "script" },
 	{ value: "curl", name: "curl", kind: "script" },
 	{ value: "bun", name: "Bun", kind: "script" },

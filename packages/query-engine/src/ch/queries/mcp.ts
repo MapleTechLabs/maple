@@ -499,9 +499,7 @@ export interface McpSessionFilter {
 	readonly namespaces?: ReadonlyArray<string>
 }
 
-const selected = ($: TracesRow, filter: McpSessionFilter) => [
-	CH.when(filter.client, (client) => mcpClientName($).eq(client)),
-	CH.when(filter.kind, (kind) => mcpClientKind($).eq(kind)),
+const selectedSessionScope = ($: TracesRow, filter: McpSessionFilter) => [
 	CH.when(filter.user, (user) => userIdIs($, user)),
 	filter.namespaces !== undefined && filter.namespaces.length > 0
 		? CH.inList($.ResourceAttributes.get("service.namespace"), filter.namespaces)
@@ -513,12 +511,28 @@ const selected = ($: TracesRow, filter: McpSessionFilter) => [
 	}),
 ]
 
-/** Requests in a session the server issued. */
+const selected = ($: TracesRow, filter: McpSessionFilter) => [
+	CH.when(filter.client, (client) => mcpClientName($).eq(client)),
+	CH.when(filter.kind, (kind) => mcpClientKind($).eq(kind)),
+	...selectedSessionScope($, filter),
+]
+
+/** Requests in a session the server issued; client/kind are checked in HAVING on session identity. */
 const sessionRequests = ($: TracesRow, filter: McpSessionFilter) => [
 	...serverSpans($),
 	sessionId($).neq(""),
-	...selected($, filter),
+	...selectedSessionScope($, filter),
 ]
+
+const issuedSessionHaving = ($: TracesRow, filter: McpSessionFilter) => {
+	const sessionRpc = nonEmpty(rpcClientName($))
+	const sessionUa = nonEmpty(userAgent($))
+	return [
+		CH.when(filter.client, (client) => clientNameOf(sessionUa, sessionRpc).eq(client)),
+		CH.when(filter.kind, (kind) => clientKindOf(sessionUa, sessionRpc).eq(kind)),
+		CH.when(filter.failingOnly === true ? true : undefined, () => CH.countIf(failedCall($)).gt(0)),
+	]
+}
 
 /** A stateless server's requests from a known user: the stuff of user sessions. */
 const userRequests = ($: TracesRow, filter: McpSessionFilter) => [
@@ -552,9 +566,7 @@ export function mcpSessionListQuery(filter: McpSessionFilter = {}, limit = 200) 
 		.select(issuedSessionColumns)
 		.where(($) => sessionRequests($, filter))
 		.groupBy("sessionId")
-		.having(($) => [
-			CH.when(filter.failingOnly === true ? true : undefined, () => CH.countIf(failedCall($)).gt(0)),
-		])
+		.having(($) => issuedSessionHaving($, filter))
 		.orderBy(["lastSeen", "desc"])
 		.limit(limit)
 		.format("JSON")
@@ -620,8 +632,13 @@ export function mcpServersSessionListQuery(
 ) {
 	return from(Datasources.traces)
 		.select(($) => ({ service: $.ServiceName, ...issuedSessionColumns($) }))
-		.where(($) => [...serversSpans($, services), sessionId($).neq(""), ...selected($, filter)])
+		.where(($) => [
+			...serversSpans($, services),
+			sessionId($).neq(""),
+			...selectedSessionScope($, filter),
+		])
 		.groupBy("service", "sessionId")
+		.having(($) => issuedSessionHaving($, filter))
 		.orderBy(["lastSeen", "desc"])
 		.limit(limit)
 		.format("JSON")
@@ -697,6 +714,7 @@ const requestColumns = ($: TracesRow) => ({
 	method: method($),
 	tool: toolName($),
 	client: mcpClientName($),
+	rpcClient: rpcClientName($),
 	kind: mcpClientKind($),
 	user: userId($),
 	userName: userLabel($),

@@ -1042,7 +1042,10 @@ export const readMcpSession = Effect.fn("McpReads.session")(function* (
 					{ profile: "list", context: "mcpSessionAgentSessions" },
 				)
 	const agentSessions = agentSessionsOf(rows, filed)
-	const named = Arr.findFirst(rows, (row) => row.client !== UNKNOWN_MCP_CLIENT)
+	const named = Option.orElse(
+		Arr.findFirst(rows, (row) => row.rpcClient !== ""),
+		() => Arr.findFirst(rows, (row) => row.client !== UNKNOWN_MCP_CLIENT),
+	)
 	yield* Effect.annotateCurrentSpan({
 		"maple.mcp.session.requests": rows.length,
 		"maple.mcp.session.agent_sessions": new Set(Arr.filter(agentSessions, (id) => id !== null)).size,
