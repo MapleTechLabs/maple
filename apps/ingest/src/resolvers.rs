@@ -24,17 +24,51 @@ use crate::sources::{self, PauseWindow, SourcePolicy, SourceRef, SOURCE_TOKEN_PR
 use crate::{
     current_time_millis, gcp_push_service_account, IngestKeyType, ResolvedAwsConnection,
     ResolvedCloudflareConnector, ResolvedGcpConnector, ResolvedIngestKey, MAX_CONNECTOR_SECRET_LEN,
-    MAX_GCP_OIDC_TOKEN_LEN,
+    MAX_GCP_OIDC_TOKEN_LEN, MAX_INGEST_KEY_LEN,
 };
 
-/// Caps concurrent cache-miss ingest-key DB lookups below the 8-connection
-/// `read_pool` so at least 2 connections remain free for routing, rules, and
-/// policy queries during an unknown-key flood.
-pub(crate) const MAX_CONCURRENT_KEY_LOOKUPS: usize = 6;
+/// Caps concurrent cold (first-time / unknown) ingest-key DB lookups so an
+/// unknown-key flood cannot starve refreshes or the rest of the 8-connection
+/// `read_pool` (routing, rules, and policy queries).
+pub(crate) const MAX_CONCURRENT_COLD_KEY_LOOKUPS: usize = 4;
+/// Dedicated DB lookup slots for refreshing previously-valid ingest keys after
+/// their positive cache TTL expires, so legitimate orgs never queue behind an
+/// unknown-key flood. `4 + 2 = 6`, preserving at least 2 `read_pool` connections.
+pub(crate) const MAX_CONCURRENT_REFRESH_KEY_LOOKUPS: usize = 2;
 pub(crate) const KEY_LOOKUP_SEMAPHORE_TIMEOUT: Duration = Duration::from_secs(2);
+/// Maximum grace window past the positive cache TTL during which a previously-valid
+/// ingest key may be served stale when its refresh fails with a transient store or
+/// timeout error. Bounded by `time_to_live` from the last verified DB read, never
+/// extended by stale reads, and immediately cleared on an authoritative miss/revocation.
+pub(crate) const INGEST_KEY_STALE_GRACE: Duration = Duration::from_secs(10 * 60);
+pub(crate) const INGEST_KEY_LAST_KNOWN_MAX_CAPACITY: u64 = 10_000;
+/// Cooldown after a failed refresh of a previously-valid key before probing the
+/// store again, preventing hot keys from hammering the refresh slots back-to-back
+/// during a store outage.
+pub(crate) const INGEST_KEY_REFRESH_BACKOFF: Duration = Duration::from_secs(5);
 
 pub(crate) fn key_lookup_semaphore() -> Arc<tokio::sync::Semaphore> {
-    Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_KEY_LOOKUPS))
+    Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_COLD_KEY_LOOKUPS))
+}
+
+pub(crate) fn key_refresh_semaphore() -> Arc<tokio::sync::Semaphore> {
+    Arc::new(tokio::sync::Semaphore::new(
+        MAX_CONCURRENT_REFRESH_KEY_LOOKUPS,
+    ))
+}
+
+pub(crate) fn ingest_key_last_known_cache(ttl: Duration) -> Cache<String, IngestKeyIdentity> {
+    Cache::builder()
+        .time_to_live(ttl)
+        .max_capacity(INGEST_KEY_LAST_KNOWN_MAX_CAPACITY)
+        .build()
+}
+
+pub(crate) fn ingest_key_refresh_backoff_cache(ttl: Duration) -> Cache<String, ()> {
+    Cache::builder()
+        .time_to_live(ttl)
+        .max_capacity(INGEST_KEY_LAST_KNOWN_MAX_CAPACITY)
+        .build()
 }
 
 /// Distinguishes an authoritative miss ("not found / disabled") from a store
@@ -63,6 +97,13 @@ pub(crate) struct IngestKeyResolver {
     pub(crate) lookup_hmac_key: String,
     /// Keyed on `key_hash` so raw plaintext ingest keys are never retained in heap cache keys.
     pub(crate) cache: Cache<String, IngestKeyIdentity>,
+    /// Bounded stale fallback for previously-valid keys (TTL = positive TTL + grace).
+    /// Only populated from positive DB reads, so unknown-key floods cannot evict entries,
+    /// and immediately invalidated on an authoritative "not found / revoked" response.
+    pub(crate) last_known: Cache<String, IngestKeyIdentity>,
+    /// Short backoff after a transient refresh failure for a previously-valid key so hot
+    /// keys serve stale without continuously stalling the refresh slots during an outage.
+    pub(crate) refresh_backoff: Cache<String, ()>,
     // Authoritative "no such key" results keyed on `key_hash`, so an unknown-key flood
     // is absorbed here instead of amplifying into a Postgres lookup per request.
     pub(crate) negative_cache: Cache<String, ()>,
@@ -75,8 +116,10 @@ pub(crate) struct IngestKeyResolver {
     pub(crate) in_flight_key_uses: Arc<DashMap<String, ()>>,
     /// Synchronous deduplication guards for background `record_source_rejected` spawns.
     pub(crate) in_flight_key_rejections: Arc<DashMap<String, ()>>,
-    /// Bounds concurrent cache-miss DB lookups for ingest keys.
+    /// Bounds concurrent cold (first-time / unknown) DB lookups for ingest keys.
     pub(crate) lookup_semaphore: Arc<tokio::sync::Semaphore>,
+    /// Dedicated DB lookup slots for refreshing previously-valid ingest keys.
+    pub(crate) refresh_lookup_semaphore: Arc<tokio::sync::Semaphore>,
     /// (org id, claim as received) to whether it names one of the org's pull sources,
     /// for `maple_source_id` values sent with the default keys.
     pub(crate) source_claims: Cache<(String, String), SourceClaim>,
@@ -591,8 +634,130 @@ impl IngestKeyResolver {
         );
     }
 
+    async fn fetch_key_identity(
+        &self,
+        key_type: IngestKeyType,
+        key_hash: &str,
+    ) -> Result<Option<(IngestKeyIdentity, OrgRouting)>, KeyLookupError> {
+        // LEFT JOIN against org_clickhouse_settings so the initial routing state
+        // is resolved in the same roundtrip as org_id. Warm auth-cache hits keep
+        // the key identity cached while the separate org-routing cache refreshes
+        // ClickHouse readiness on its own TTL.
+        let found = match key_type {
+            IngestKeyType::Public | IngestKeyType::Private => {
+                let hash_column = if matches!(key_type, IngestKeyType::Public) {
+                    "public_key_hash"
+                } else {
+                    "private_key_hash"
+                };
+                self.store
+                    .fetch_ingest_key(key_hash, hash_column)
+                    .await
+                    .map_err(KeyLookupError::Store)?
+                    .map(|row| (row.key, None, row.default_source_id, row.retention))
+            }
+            IngestKeyType::Source => self
+                .store
+                .fetch_source_by_token_hash(key_hash)
+                .await
+                .map_err(KeyLookupError::Store)?
+                .map(|row| (row.key, row.config, None, row.retention)),
+            IngestKeyType::Connector => return Err(KeyLookupError::NotFound),
+        };
+        let Some((row, source_config_row, default_source_id, retention)) = found else {
+            return Ok(None);
+        };
+
+        let routing = OrgRouting::from_key_row(&row);
+        // Read with the key and cached with it; a missing row stamps nothing.
+        let default_source = default_source_id.and_then(SourceRef::from_id);
+        let identity = IngestKeyIdentity {
+            org_id: row.org_id,
+            key_type,
+            key_id: key_hash.chars().take(16).collect(),
+            source: source_config_row
+                .as_ref()
+                .map(|config| Arc::new(SourcePolicy::from_row(config))),
+            default_source,
+            retention,
+        };
+        Ok(Some((identity, routing)))
+    }
+
+    async fn load_key_identity(
+        &self,
+        key_type: IngestKeyType,
+        key_hash: &str,
+        is_refresh: bool,
+        initial_routing: &mut Option<OrgRouting>,
+    ) -> Result<IngestKeyIdentity, KeyLookupError> {
+        if self.negative_cache.get(key_hash).await.is_some() {
+            return Err(KeyLookupError::NotFound);
+        }
+        let semaphore = if is_refresh {
+            &self.refresh_lookup_semaphore
+        } else {
+            &self.lookup_semaphore
+        };
+        let lookup_result = async {
+            let _permit = tokio::time::timeout(KEY_LOOKUP_SEMAPHORE_TIMEOUT, semaphore.acquire())
+                .await
+                .map_err(|_| {
+                    KeyLookupError::Store(
+                        "ingest key lookup concurrency limit timed out".to_owned(),
+                    )
+                })?
+                .map_err(|_| {
+                    KeyLookupError::Store("ingest key lookup semaphore closed".to_owned())
+                })?;
+
+            self.fetch_key_identity(key_type, key_hash).await
+        }
+        .await;
+
+        match lookup_result {
+            Ok(Some((identity, routing))) => {
+                self.last_known
+                    .insert(key_hash.to_owned(), identity.clone())
+                    .await;
+                self.refresh_backoff.invalidate(key_hash).await;
+                self.routing
+                    .remember_org_routing(&identity.org_id, routing.clone())
+                    .await;
+                *initial_routing = Some(routing);
+                Ok(identity)
+            }
+            Ok(None) => {
+                // Authoritative "no row / revoked": clear any stale entry first
+                // so a revoked key is never served stale, then negative-cache.
+                self.last_known.invalidate(key_hash).await;
+                self.refresh_backoff.invalidate(key_hash).await;
+                self.negative_cache.insert(key_hash.to_owned(), ()).await;
+                Err(KeyLookupError::NotFound)
+            }
+            Err(KeyLookupError::NotFound) => {
+                self.last_known.invalidate(key_hash).await;
+                self.refresh_backoff.invalidate(key_hash).await;
+                Err(KeyLookupError::NotFound)
+            }
+            Err(KeyLookupError::Store(message)) => {
+                if is_refresh && self.last_known.contains_key(key_hash) {
+                    self.refresh_backoff.insert(key_hash.to_owned(), ()).await;
+                    warn!(
+                        error = %message,
+                        "Ingest key refresh failed; serving bounded last-known identity"
+                    );
+                }
+                Err(KeyLookupError::Store(message))
+            }
+        }
+    }
+
     #[hotpath::measure]
-    pub(crate) async fn resolve_ingest_key(&self, raw_key: &str) -> Result<Option<ResolvedIngestKey>, String> {
+    pub(crate) async fn resolve_ingest_key(
+        &self,
+        raw_key: &str,
+    ) -> Result<Option<ResolvedIngestKey>, String> {
         // `raw_key` is already normalized by `extract_ingest_key`, so no header
         // spelling the edge rule misses can carry a blocked key past this.
         if self.blocked_keys.contains(raw_key) {
@@ -605,7 +770,7 @@ impl IngestKeyResolver {
             return Ok(None);
         }
 
-        // Key both positive and negative caches by HMAC hash so raw plaintext
+        // Key positive, stale, and negative caches by HMAC hash so raw plaintext
         // keys are never retained in heap cache keys.
         let key_hash = hash_ingest_key(raw_key, &self.lookup_hmac_key)?;
 
@@ -622,80 +787,28 @@ impl IngestKeyResolver {
             return Ok(None);
         }
 
-        // Singleflight concurrent cache misses for the same key hash, bounded by
-        // `lookup_semaphore` so unknown-key floods cannot starve the read pool.
+        // If this key was previously valid and its last refresh just failed with a
+        // transient store error, serve the bounded stale identity during the short
+        // backoff instead of immediately stalling another refresh slot.
+        let is_refresh = if let Some(stale) = self.last_known.get(&key_hash).await {
+            if self.refresh_backoff.get(&key_hash).await.is_some() {
+                let routing = self.routing.resolve_org_routing(&stale.org_id).await?;
+                return Ok(Some(stale.into_resolved(&routing)));
+            }
+            true
+        } else {
+            false
+        };
+
+        // Singleflight concurrent cache misses for the same key hash, using dedicated
+        // refresh slots for previously-valid keys so unknown-key floods cannot starve them.
         let mut initial_routing: Option<OrgRouting> = None;
         let result = self
             .cache
-            .try_get_with(key_hash.clone(), async {
-                if self.negative_cache.get(&key_hash).await.is_some() {
-                    return Err(KeyLookupError::NotFound);
-                }
-                let _permit = tokio::time::timeout(
-                    KEY_LOOKUP_SEMAPHORE_TIMEOUT,
-                    self.lookup_semaphore.acquire(),
-                )
-                .await
-                .map_err(|_| {
-                    KeyLookupError::Store(
-                        "ingest key lookup concurrency limit timed out".to_owned(),
-                    )
-                })?
-                .map_err(|_| {
-                    KeyLookupError::Store("ingest key lookup semaphore closed".to_owned())
-                })?;
-
-                // LEFT JOIN against org_clickhouse_settings so the initial routing state
-                // is resolved in the same roundtrip as org_id. Warm auth-cache hits keep
-                // the key identity cached while the separate org-routing cache refreshes
-                // ClickHouse readiness on its own TTL.
-                let found = match key_type {
-                    IngestKeyType::Public | IngestKeyType::Private => {
-                        let hash_column = if matches!(key_type, IngestKeyType::Public) {
-                            "public_key_hash"
-                        } else {
-                            "private_key_hash"
-                        };
-                        self.store
-                            .fetch_ingest_key(&key_hash, hash_column)
-                            .await
-                            .map_err(KeyLookupError::Store)?
-                            .map(|row| (row.key, None, row.default_source_id, row.retention))
-                    }
-                    IngestKeyType::Source => self
-                        .store
-                        .fetch_source_by_token_hash(&key_hash)
-                        .await
-                        .map_err(KeyLookupError::Store)?
-                        .map(|row| (row.key, row.config, None, row.retention)),
-                    IngestKeyType::Connector => return Err(KeyLookupError::NotFound),
-                };
-                let Some((row, source_config_row, default_source_id, retention)) = found else {
-                    // Only a genuine "no row" is cached — store errors surface above and
-                    // must stay retryable.
-                    self.negative_cache.insert(key_hash.clone(), ()).await;
-                    return Err(KeyLookupError::NotFound);
-                };
-
-                let routing = OrgRouting::from_key_row(&row);
-                // Read with the key and cached with it; a missing row stamps nothing.
-                let default_source = default_source_id.and_then(SourceRef::from_id);
-                let identity = IngestKeyIdentity {
-                    org_id: row.org_id,
-                    key_type,
-                    key_id: key_hash.chars().take(16).collect(),
-                    source: source_config_row
-                        .as_ref()
-                        .map(|config| Arc::new(SourcePolicy::from_row(config))),
-                    default_source,
-                    retention,
-                };
-                self.routing
-                    .remember_org_routing(&identity.org_id, routing.clone())
-                    .await;
-                initial_routing = Some(routing);
-                Ok(identity)
-            })
+            .try_get_with(
+                key_hash.clone(),
+                self.load_key_identity(key_type, &key_hash, is_refresh, &mut initial_routing),
+            )
             .await;
 
         match result {
@@ -708,7 +821,14 @@ impl IngestKeyResolver {
             }
             Err(error) => match error.as_ref() {
                 KeyLookupError::NotFound => Ok(None),
-                KeyLookupError::Store(message) => Err(message.clone()),
+                KeyLookupError::Store(message) => {
+                    if let Some(stale) = self.last_known.get(&key_hash).await {
+                        let routing = self.routing.resolve_org_routing(&stale.org_id).await?;
+                        Ok(Some(stale.into_resolved(&routing)))
+                    } else {
+                        Err(message.clone())
+                    }
+                }
             },
         }
     }
@@ -1563,17 +1683,31 @@ impl ClickHouseTargetProvider for ClickHouseTargetResolver {
 }
 
 pub(crate) fn infer_ingest_key_type(raw_key: &str) -> Option<IngestKeyType> {
-    if raw_key.starts_with("maple_pk_") {
-        return Some(IngestKeyType::Public);
+    if raw_key.len() > MAX_INGEST_KEY_LEN {
+        return None;
     }
 
-    if raw_key.starts_with("maple_sk_") {
-        return Some(IngestKeyType::Private);
+    let (key_type, suffix) = if let Some(suffix) = raw_key.strip_prefix("maple_pk_") {
+        (IngestKeyType::Public, suffix)
+    } else if let Some(suffix) = raw_key.strip_prefix("maple_sk_") {
+        (IngestKeyType::Private, suffix)
+    } else if let Some(suffix) = raw_key.strip_prefix(SOURCE_TOKEN_PREFIX) {
+        (IngestKeyType::Source, suffix)
+    } else {
+        return None;
+    };
+
+    // Every minted key carries a non-empty base64url body (`[A-Za-z0-9_-]+`);
+    // reject bare prefixes (including `maple_src_pk_`) and malformed tokens before
+    // HMAC hashing or taking a lookup slot.
+    if suffix.is_empty()
+        || (matches!(key_type, IngestKeyType::Source) && suffix == "pk_")
+        || !suffix
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+    {
+        return None;
     }
 
-    if raw_key.starts_with(SOURCE_TOKEN_PREFIX) {
-        return Some(IngestKeyType::Source);
-    }
-
-    None
+    Some(key_type)
 }

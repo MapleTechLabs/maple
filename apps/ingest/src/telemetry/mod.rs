@@ -253,7 +253,7 @@ impl DatasourceNames {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct TinybirdConfig {
     pub endpoint: String,
     pub token: String,
@@ -300,6 +300,49 @@ pub struct TinybirdConfig {
     pub datasource_session_events: String,
     pub datasource_product_events: String,
     pub datasource_profiles: String,
+}
+
+/// Hand-written so `token` is not one `{:?}` away from a log line.
+impl std::fmt::Debug for TinybirdConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TinybirdConfig")
+            .field("endpoint", &self.endpoint)
+            .field("token", &"[REDACTED]")
+            .field("queue_dir", &self.queue_dir)
+            .field("queue_max_bytes", &self.queue_max_bytes)
+            .field("org_queue_max_bytes", &self.org_queue_max_bytes)
+            .field("queue_channel_capacity", &self.queue_channel_capacity)
+            .field("wal_shards", &self.wal_shards)
+            .field("wal_segment_max_bytes", &self.wal_segment_max_bytes)
+            .field(
+                "wal_store_heartbeat_interval",
+                &self.wal_store_heartbeat_interval,
+            )
+            .field("queue_max_age", &self.queue_max_age)
+            .field("batch_max_rows", &self.batch_max_rows)
+            .field("batch_max_bytes", &self.batch_max_bytes)
+            .field("batch_max_wait", &self.batch_max_wait)
+            .field("export_max_attempts", &self.export_max_attempts)
+            .field("clickhouse_export_timeout", &self.clickhouse_export_timeout)
+            .field("clickhouse_breaker", &self.clickhouse_breaker)
+            .field(
+                "clickhouse_allow_private_endpoints",
+                &self.clickhouse_allow_private_endpoints,
+            )
+            .field("datasources", &self.datasources)
+            .field(
+                "datasource_session_replays",
+                &self.datasource_session_replays,
+            )
+            .field(
+                "datasource_session_replay_events",
+                &self.datasource_session_replay_events,
+            )
+            .field("datasource_session_events", &self.datasource_session_events)
+            .field("datasource_product_events", &self.datasource_product_events)
+            .field("datasource_profiles", &self.datasource_profiles)
+            .finish()
+    }
 }
 
 impl TinybirdConfig {
