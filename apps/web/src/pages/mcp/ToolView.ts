@@ -42,6 +42,7 @@ import {
 	ResultCell,
 	SectionTitle,
 } from "./McpKit"
+import type { McpTracesTarget } from "./shared"
 import { clientPlot, type McpWindow, seriesRows } from "./view-data"
 
 // One MCP tool's page (Effect UI), ported from the Foldkit `page/mcp/view-tool` (now deleted): four charts, the failures grouped by
@@ -62,6 +63,7 @@ export type ToolBodyOptions<M> = Readonly<{
 	callsToggle: View.Content<M>
 	onOpenGroup: (errorType: string) => M
 	onOpenTrace: (traceId: string) => M
+	tracesHref: (target?: Omit<McpTracesTarget, "service" | "search" | "tool">) => string
 	nowMs: number
 }>
 
@@ -74,6 +76,7 @@ const Charts = <M>(h: Html.H<M>, data: McpToolDetail, options: ToolBodyOptions<M
 		McpPlot(h, env, {
 			chartId: "mcp-tool-calls",
 			title: "Tool calls",
+			tracesHref: options.tracesHref({}),
 			rows,
 			series: [
 				{ key: "calls", label: "Calls", token: "--primary" },
@@ -87,6 +90,7 @@ const Charts = <M>(h: Html.H<M>, data: McpToolDetail, options: ToolBodyOptions<M
 			chartId: "mcp-tool-error-rate",
 			title: "Failure rate",
 			action: HeadingNote(h, `${formatNumber(data.errors)} of ${formatNumber(data.calls)}`),
+			tracesHref: options.tracesHref({ failingOnly: true }),
 			rows,
 			series: [{ key: "errorRate", label: "Failure rate", token: "--color-severity-error" }],
 			format: "errorRate",
@@ -96,6 +100,7 @@ const Charts = <M>(h: Html.H<M>, data: McpToolDetail, options: ToolBodyOptions<M
 		McpPlot(h, env, {
 			chartId: "mcp-tool-duration",
 			title: "Duration",
+			tracesHref: options.tracesHref({}),
 			rows,
 			series: durationSeries(options.percentile),
 			format: "durationNs",
@@ -105,6 +110,7 @@ const Charts = <M>(h: Html.H<M>, data: McpToolDetail, options: ToolBodyOptions<M
 		McpPlot(h, env, {
 			chartId: "mcp-tool-clients",
 			title: "Calls by client",
+			tracesHref: options.tracesHref({}),
 			...clientPlot(data.clientSeries),
 			format: "number",
 			height: 160,

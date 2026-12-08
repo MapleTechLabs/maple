@@ -258,10 +258,18 @@ export const searchTraces = (p: {
 	traceId?: string | undefined
 	rootOnly?: boolean | undefined
 	environment?: string | undefined
+	attributeFilters?:
+		| ReadonlyArray<{
+				readonly key: string
+				readonly value: string
+				readonly mode?: "equals" | "exists"
+		  }>
+		| undefined
 	limit?: number | undefined
 	offset?: number | undefined
 }) =>
 	Effect.gen(function* () {
+		const attrs = p.attributeFilters ?? []
 		// Span-level search has no environment filter in either mode.
 		if (p.environment !== undefined && p.spanName !== undefined && p.rootOnly !== true) {
 			return yield* new CliUsageError({
@@ -269,6 +277,13 @@ export const searchTraces = (p: {
 				hint: "drop one of them; --env filters root spans, --span-name searches every span",
 			})
 		}
+		if (p.environment !== undefined && attrs.length > 0) {
+			return yield* new CliUsageError({
+				message: "--env cannot be combined with --attr yet",
+				hint: "drop --env when filtering by span attributes with --attr",
+			})
+		}
+		const firstAttr = attrs[0]
 		return yield* dispatch(
 			obsSearchTraces({
 				timeRange: p.range,
@@ -281,17 +296,41 @@ export const searchTraces = (p: {
 				...(p.httpMethod === undefined ? undefined : { httpMethod: p.httpMethod }),
 				...(p.traceId === undefined ? undefined : { traceId: p.traceId }),
 				...(p.rootOnly === undefined ? undefined : { rootOnly: p.rootOnly }),
+				...(attrs.length === 0 ? undefined : { attributeFilters: attrs }),
 				...(p.limit === undefined ? undefined : { limit: p.limit }),
 				...(p.offset === undefined ? undefined : { offset: p.offset }),
 			}).pipe(withEnvironment(p.environment)),
 			// `/v2/traces/search` matches root spans on an exact name and pages by
-			// cursor. The MCP tool searches spans by substring and takes a numeric
-			// offset, but filters no environment, so `--env --offset` stays on v2,
-			// which refuses it.
-			({ v2, mcp }): Effect.Effect<SearchTracesOutput, EitherFailure<"searchTraces">> =>
-				p.environment === undefined && (p.spanName !== undefined || (p.offset ?? 0) > 0)
-					? RemoteMcp.searchTraces(mcp, p)
-					: Remote.searchTraces(v2, p),
+			// cursor. The MCP tool searches spans by substring, takes a numeric
+			// offset, and accepts an attribute filter, but filters no environment.
+			({
+				v2,
+				mcp,
+			}): Effect.Effect<SearchTracesOutput, EitherFailure<"searchTraces"> | CliUsageError> => {
+				if (attrs.length > 1) {
+					return Effect.fail(
+						new CliUsageError({
+							message: "remote mode supports at most one --attr filter",
+							hint: "pass a single --attr key=value (combine with --span-name to narrow further)",
+						}),
+					)
+				}
+				return p.environment === undefined &&
+					(p.spanName !== undefined || (p.offset ?? 0) > 0 || firstAttr !== undefined)
+					? RemoteMcp.searchTraces(mcp, {
+							...p,
+							...(firstAttr === undefined
+								? undefined
+								: {
+										attributeKey: firstAttr.key,
+										...(firstAttr.mode === "exists" ||
+										(firstAttr.mode === undefined && firstAttr.value === "")
+											? undefined
+											: { attributeValue: firstAttr.value }),
+									}),
+						})
+					: Remote.searchTraces(v2, p)
+			},
 			"list_traces",
 		)
 	})
@@ -1178,4 +1217,18 @@ export const listProductEvents = (p: Parameters<typeof RemoteMcp.listProductEven
 		unsupportedInLocal("list_product_events"),
 		({ mcp }) => RemoteMcp.listProductEvents(mcp, p),
 		"list_product_events",
+	)
+
+export const listMcpServers = (p: Parameters<typeof RemoteMcp.listMcpServers>[1]) =>
+	dispatch(
+		unsupportedInLocal("list_mcp_servers"),
+		({ mcp }) => RemoteMcp.listMcpServers(mcp, p),
+		"list_mcp_servers",
+	)
+
+export const getMcpServerOverview = (p: Parameters<typeof RemoteMcp.getMcpServerOverview>[1]) =>
+	dispatch(
+		unsupportedInLocal("get_mcp_server_overview"),
+		({ mcp }) => RemoteMcp.getMcpServerOverview(mcp, p),
+		"get_mcp_server_overview",
 	)

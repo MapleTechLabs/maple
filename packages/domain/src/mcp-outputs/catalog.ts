@@ -102,6 +102,7 @@ import {
 import { ErrorDetailOutput, FindErrorsOutput } from "./errors"
 import { QueryPromqlOutput } from "./promql"
 import { GetMetricExemplarsOutput } from "./metrics"
+import { GetMcpServerOverviewOutput, ListMcpServersOutput } from "./mcp-servers"
 import { GetInvestigationOutput } from "./investigations"
 import {
 	ClaimErrorIssueOutput,
@@ -287,6 +288,8 @@ export const McpToolOutputs = {
 	get_ingest_setup: GetIngestSetupOutput,
 	get_investigation: GetInvestigationOutput,
 	get_metric_exemplars: GetMetricExemplarsOutput,
+	get_mcp_server_overview: GetMcpServerOverviewOutput,
+	list_mcp_servers: ListMcpServersOutput,
 	get_instrumentation_recommendations: GetInstrumentationRecommendationsOutput,
 	get_service_top_operations: GetServiceTopOperationsOutput,
 	profile_hotspots: ProfileHotspotsOutput,

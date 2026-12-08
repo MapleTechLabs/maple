@@ -11,7 +11,7 @@ import {
 import { CliNotFoundError, LocalServerUnreachableError, ReadOnlyQueryError } from "../lib/errors"
 import { assertKnownService } from "../commands/services"
 import { Mode } from "./mode"
-import { mineLogPatterns, rawQuery, serviceMap } from "./operations"
+import { mineLogPatterns, rawQuery, searchTraces, serviceMap } from "./operations"
 import { WarehouseExecutorFromMode } from "./warehouse"
 
 const RANGE = { startTime: "2026-08-15 12:00:00", endTime: "2026-08-15 13:00:00" }
@@ -428,4 +428,121 @@ describe("serviceMap in local mode", () => {
 			}),
 		)
 	})
+})
+
+describe("searchTraces --attr routing", () => {
+	const remoteModeLayer = Layer.succeed(Mode, {
+		resolve: Effect.succeed({
+			_tag: "remote" as const,
+			apiUrl: "https://api.maple.test",
+			token: "maple_ak_testtoken",
+			orgId: undefined,
+		}),
+	})
+
+	const makeMcpCapture = () => {
+		const calls: Array<{ url: string; body: Record<string, unknown> }> = []
+		// SAFETY: this focused fetch stub returns the only response shape read by search_traces.
+		const request = (async (input: string | URL | Request, init?: RequestInit) => {
+			const url = input instanceof Request ? input.url : String(input)
+			const raw =
+				init?.body instanceof Uint8Array
+					? new TextDecoder().decode(init.body)
+					: typeof init?.body === "string"
+						? init.body
+						: "{}"
+			// SAFETY: the MCP client always posts a JSON-RPC object.
+			const body = JSON.parse(raw) as Record<string, unknown>
+			calls.push({ url, body })
+			return new Response(
+				JSON.stringify({
+					jsonrpc: "2.0",
+					id: 1,
+					result: {
+						content: [{ type: "text", text: "ok" }],
+						structuredContent: {
+							timeRange: { start: RANGE.startTime, end: RANGE.endTime },
+							traces: [],
+							filters: { rootOnly: false },
+							spanLevel: true,
+							pagination: { offset: 0, limit: 20, hasMore: false },
+						},
+					},
+				}),
+				{ status: 200, headers: { "content-type": "application/json" } },
+			)
+		}) as unknown as typeof fetch
+		const httpLayer = FetchHttpClient.layer.pipe(
+			Layer.provide(Layer.succeed(FetchHttpClient.Fetch, request)),
+		)
+		const layer = WarehouseExecutorFromMode.pipe(
+			Layer.provideMerge(Layer.merge(remoteModeLayer, httpLayer)),
+		)
+		return { calls, layer }
+	}
+
+	it.effect("routes a single equals --attr filter to MCP search_traces with key and value", () =>
+		Effect.gen(function* () {
+			const { calls, layer } = makeMcpCapture()
+			yield* searchTraces({
+				range: RANGE,
+				attributeFilters: [{ key: "error.type", value: "rate_limited", mode: "equals" }],
+			}).pipe(Effect.provide(layer))
+
+			assert.strictEqual(calls.length, 1)
+			const [call] = calls
+			assert.ok(call !== undefined)
+			assert.strictEqual(call.url, "https://api.maple.test/mcp")
+			assert.deepStrictEqual(call.body.params, {
+				name: "search_traces",
+				arguments: {
+					start_time: RANGE.startTime,
+					end_time: RANGE.endTime,
+					attribute_key: "error.type",
+					attribute_value: "rate_limited",
+				},
+			})
+		}),
+	)
+
+	it.effect("routes a single exists --attr filter to MCP search_traces without attribute_value", () =>
+		Effect.gen(function* () {
+			const { calls, layer } = makeMcpCapture()
+			yield* searchTraces({
+				range: RANGE,
+				attributeFilters: [{ key: "error.type", value: "", mode: "exists" }],
+			}).pipe(Effect.provide(layer))
+
+			assert.strictEqual(calls.length, 1)
+			const [call] = calls
+			assert.ok(call !== undefined)
+			assert.strictEqual(call.url, "https://api.maple.test/mcp")
+			assert.deepStrictEqual(call.body.params, {
+				name: "search_traces",
+				arguments: {
+					start_time: RANGE.startTime,
+					end_time: RANGE.endTime,
+					attribute_key: "error.type",
+				},
+			})
+		}),
+	)
+
+	it.effect("rejects multiple --attr filters in remote mode with CliUsageError", () =>
+		Effect.gen(function* () {
+			const { calls, layer } = makeMcpCapture()
+			const error = yield* Effect.flip(
+				searchTraces({
+					range: RANGE,
+					attributeFilters: [
+						{ key: "error.type", value: "rate_limited", mode: "equals" },
+						{ key: "gen_ai.tool.name", value: "run_sql", mode: "equals" },
+					],
+				}).pipe(Effect.provide(layer)),
+			)
+
+			assert.strictEqual(error._tag, "@maple/cli/UsageError")
+			assert.strictEqual(calls.length, 0)
+		}),
+	)
 })

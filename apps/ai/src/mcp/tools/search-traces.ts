@@ -114,7 +114,17 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 						...(params.attribute_key && !resourceKey
 							? {
 									attributeFilters: [
-										{ key: params.attribute_key, value: params.attribute_value ?? "" },
+										params.attribute_value === undefined
+											? {
+													key: params.attribute_key,
+													value: "",
+													mode: "exists" as const,
+												}
+											: {
+													key: params.attribute_key,
+													value: params.attribute_value,
+													mode: "equals" as const,
+												},
 									],
 								}
 							: undefined),

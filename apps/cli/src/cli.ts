@@ -19,6 +19,7 @@ import { update } from "./commands/update"
 import { changelog } from "./commands/changelog"
 import { onboarding } from "./commands/onboarding"
 import { users, user, events } from "./commands/users"
+import { mcp } from "./commands/mcp"
 import { sourcemaps } from "./commands/sourcemaps"
 import { deployments } from "./commands/deployments"
 import { OutputFormatSetting } from "./lib/output"
@@ -78,6 +79,7 @@ export const cli = Command.make("maple").pipe(
 		users,
 		user,
 		events,
+		mcp,
 		timeseries,
 		breakdown,
 		compare,

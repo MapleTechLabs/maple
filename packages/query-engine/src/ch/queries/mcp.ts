@@ -7,6 +7,7 @@ import { from, fromQuery, param, type ColumnAccessor } from "@maple-dev/effect-o
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import {
 	KNOWN_MCP_CLIENTS,
+	KNOWN_MCP_RPC_CLIENTS,
 	MCP_CLIENT_TOKEN_PATTERN,
 	UNKNOWN_MCP_CLIENT,
 	type McpClientKind,
@@ -36,6 +37,8 @@ export const method = ($: TracesRow) => $.SpanAttributes.get("mcp.method.name")
 const toolName = ($: TracesRow) => $.SpanAttributes.get("gen_ai.tool.name")
 const errorType = ($: TracesRow) => $.SpanAttributes.get("error.type")
 const userAgent = ($: TracesRow) => $.SpanAttributes.get("user_agent.original")
+const rpcClientName = ($: TracesRow) => $.SpanAttributes.get("vercel.rpc.client.name")
+const hasClientIdentity = ($: TracesRow) => rpcClientName($).neq("").or(userAgent($).neq(""))
 const failed = ($: TracesRow) => errorType($).neq("")
 /**
  * Why a call failed: the status message, else `error.message`. An `isError` tool result is a
@@ -80,17 +83,22 @@ const userLabel = ($: TracesRow) =>
 /** Any non-empty value in the group, `''` only when no span sent one. */
 const nonEmpty = (value: CH.Expr<string>) => CH.anyIf(value, value.neq(""))
 
-const knownClient = ($: TracesRow, prefix: string) =>
-	CH.positionCaseInsensitive(userAgent($), CH.lit(prefix)).eq(1)
-
-/** `mcpClientOf(user agent).name`, in SQL. */
-export const mcpClientName = ($: TracesRow): CH.Expr<string> => {
-	const token = CH.extract_(userAgent($), MCP_CLIENT_TOKEN_PATTERN)
+const clientNameOf = (ua: CH.Expr<string>, rpc: CH.Expr<string>): CH.Expr<string> => {
+	const token = CH.extract_(ua, MCP_CLIENT_TOKEN_PATTERN)
 	return CH.multiIf<string>(
 		[
 			...Arr.map(
+				KNOWN_MCP_RPC_CLIENTS,
+				(client) => [CH.lower_(rpc).eq(CH.lit(client.value)), CH.lit(client.name)] as const,
+			),
+			[rpc.neq(""), rpc],
+			...Arr.map(
 				KNOWN_MCP_CLIENTS,
-				(client) => [knownClient($, client.prefix), CH.lit(client.name)] as const,
+				(client) =>
+					[
+						CH.positionCaseInsensitive(ua, CH.lit(client.prefix)).eq(1),
+						CH.lit(client.name),
+					] as const,
 			),
 			[token.eq(""), CH.lit(UNKNOWN_MCP_CLIENT)],
 		],
@@ -98,15 +106,31 @@ export const mcpClientName = ($: TracesRow): CH.Expr<string> => {
 	)
 }
 
-/** `mcpClientOf(user agent).kind`, in SQL. */
-const mcpClientKind = ($: TracesRow): CH.Expr<string> =>
+const clientKindOf = (ua: CH.Expr<string>, rpc: CH.Expr<string>): CH.Expr<string> =>
 	CH.multiIf<string>(
-		Arr.map(
-			KNOWN_MCP_CLIENTS,
-			(client) => [knownClient($, client.prefix), CH.lit(String(client.kind))] as const,
-		),
+		[
+			...Arr.map(
+				KNOWN_MCP_RPC_CLIENTS,
+				(client) => [CH.lower_(rpc).eq(CH.lit(client.value)), CH.lit(String(client.kind))] as const,
+			),
+			[rpc.neq(""), CH.lit("unknown")],
+			...Arr.map(
+				KNOWN_MCP_CLIENTS,
+				(client) =>
+					[
+						CH.positionCaseInsensitive(ua, CH.lit(client.prefix)).eq(1),
+						CH.lit(String(client.kind)),
+					] as const,
+			),
+		],
 		CH.lit("unknown"),
 	)
+
+/** `mcpClientOf(user agent, vercel.rpc.client.name).name`, in SQL. */
+export const mcpClientName = ($: TracesRow): CH.Expr<string> => clientNameOf(userAgent($), rpcClientName($))
+
+/** `mcpClientOf(user agent, vercel.rpc.client.name).kind`, in SQL. */
+const mcpClientKind = ($: TracesRow): CH.Expr<string> => clientKindOf(userAgent($), rpcClientName($))
 
 const inWindow = ($: TracesRow) => [
 	$.OrgId.eq(orgIdParam),
@@ -214,7 +238,7 @@ export function mcpServerClientsQuery(services: ReadonlyArray<string>) {
 		.format("JSON")
 }
 
-/** Per client family under the selection: its kind, calls and failures. */
+/** Per client family under the selection: its kind, calls, failures and latency. */
 export function mcpClientsQuery(filter: McpCallFilter = {}) {
 	return from(Datasources.traces)
 		.select(($) => ({
@@ -222,6 +246,8 @@ export function mcpClientsQuery(filter: McpCallFilter = {}) {
 			kind: CH.any_(mcpClientKind($)),
 			calls: CH.count(),
 			errors: CH.countIf(failed($)),
+			p50: finiteOrZero(CH.quantile(0.5)($.Duration)),
+			p95: finiteOrZero(CH.quantile(0.95)($.Duration)),
 		}))
 		.where(($) => calls($, filter))
 		.groupBy("client")
@@ -264,7 +290,7 @@ export function mcpSpanSummaryQuery() {
 			errorType: errorType($),
 			spans: CH.count(),
 			withToolName: CH.countIf(toolName($).neq("")),
-			withUserAgent: CH.countIf(userAgent($).neq("")),
+			withUserAgent: CH.countIf(hasClientIdentity($)),
 			withSession: CH.countIf($.SpanAttributes.get("mcp.session.id").neq("")),
 			withUser: CH.countIf(userId($).neq("")),
 			// In a session either way: the two counts above overlap where a call carries both.
@@ -370,14 +396,34 @@ export function mcpToolStatsQuery(filter: McpCallFilter = {}) {
 		.format("JSON")
 }
 
-/** Failed calls per (tool, error type) under the selection: each tool's top error and the failure kinds. */
+/** Failed calls per (tool, error type) under the selection: each tool's top error and the failure breakdown. */
 export function mcpToolErrorsQuery(filter: McpCallFilter = {}) {
 	return from(Datasources.traces)
-		.select(($) => ({ tool: toolName($), errorType: errorType($), count: CH.count() }))
+		.select(($) => ({
+			tool: toolName($),
+			errorType: errorType($),
+			count: CH.count(),
+			clients: CH.uniqExact(mcpClientName($)),
+			lastSeen: CH.max_($.Timestamp),
+		}))
 		.where(($) => [...calls($, filter), failed($)])
 		.groupBy("tool", "errorType")
 		.orderBy(["count", "desc"])
 		.limit(5_000)
+		.format("JSON")
+}
+
+/** Failed calls per (bucket, error type) under the selection, for the "Failed calls by reason" chart. */
+export function mcpErrorSeriesQuery(filter: McpCallFilter = {}) {
+	return from(Datasources.traces)
+		.select(($) => ({
+			bucket: isoBucket($.Timestamp),
+			errorType: errorType($),
+			count: CH.count(),
+		}))
+		.where(($) => [...calls($, filter), failed($)])
+		.groupBy("bucket", "errorType")
+		.orderBy(["bucket", "asc"])
 		.format("JSON")
 }
 
@@ -453,9 +499,7 @@ export interface McpSessionFilter {
 	readonly namespaces?: ReadonlyArray<string>
 }
 
-const selected = ($: TracesRow, filter: McpSessionFilter) => [
-	CH.when(filter.client, (client) => mcpClientName($).eq(client)),
-	CH.when(filter.kind, (kind) => mcpClientKind($).eq(kind)),
+const selectedSessionScope = ($: TracesRow, filter: McpSessionFilter) => [
 	CH.when(filter.user, (user) => userIdIs($, user)),
 	filter.namespaces !== undefined && filter.namespaces.length > 0
 		? CH.inList($.ResourceAttributes.get("service.namespace"), filter.namespaces)
@@ -467,12 +511,28 @@ const selected = ($: TracesRow, filter: McpSessionFilter) => [
 	}),
 ]
 
-/** Requests in a session the server issued. */
+const selected = ($: TracesRow, filter: McpSessionFilter) => [
+	CH.when(filter.client, (client) => mcpClientName($).eq(client)),
+	CH.when(filter.kind, (kind) => mcpClientKind($).eq(kind)),
+	...selectedSessionScope($, filter),
+]
+
+/** Requests in a session the server issued; client/kind are checked in HAVING on session identity. */
 const sessionRequests = ($: TracesRow, filter: McpSessionFilter) => [
 	...serverSpans($),
 	sessionId($).neq(""),
-	...selected($, filter),
+	...selectedSessionScope($, filter),
 ]
+
+const issuedSessionHaving = ($: TracesRow, filter: McpSessionFilter) => {
+	const sessionRpc = nonEmpty(rpcClientName($))
+	const sessionUa = nonEmpty(userAgent($))
+	return [
+		CH.when(filter.client, (client) => clientNameOf(sessionUa, sessionRpc).eq(client)),
+		CH.when(filter.kind, (kind) => clientKindOf(sessionUa, sessionRpc).eq(kind)),
+		CH.when(filter.failingOnly === true ? true : undefined, () => CH.countIf(failedCall($)).gt(0)),
+	]
+}
 
 /** A stateless server's requests from a known user: the stuff of user sessions. */
 const userRequests = ($: TracesRow, filter: McpSessionFilter) => [
@@ -482,19 +542,23 @@ const userRequests = ($: TracesRow, filter: McpSessionFilter) => [
 	...selected($, filter),
 ]
 
-const issuedSessionColumns = ($: TracesRow) => ({
-	sessionId: sessionId($),
-	client: CH.anyIf(mcpClientName($), userAgent($).neq("")),
-	kind: CH.anyIf(mcpClientKind($), userAgent($).neq("")),
-	user: nonEmpty(userId($)),
-	userName: nonEmpty(userLabel($)),
-	requests: CH.count(),
-	calls: CH.countIf(method($).eq("tools/call")),
-	errors: CH.countIf(failedCall($)),
-	tools: CH.uniqExact(CH.nullIf(toolName($), "")),
-	firstSeen: CH.min_($.Timestamp),
-	lastSeen: CH.max_($.Timestamp),
-})
+const issuedSessionColumns = ($: TracesRow) => {
+	const sessionRpc = nonEmpty(rpcClientName($))
+	const sessionUa = nonEmpty(userAgent($))
+	return {
+		sessionId: sessionId($),
+		client: clientNameOf(sessionUa, sessionRpc),
+		kind: clientKindOf(sessionUa, sessionRpc),
+		user: nonEmpty(userId($)),
+		userName: nonEmpty(userLabel($)),
+		requests: CH.count(),
+		calls: CH.countIf(method($).eq("tools/call")),
+		errors: CH.countIf(failedCall($)),
+		tools: CH.uniqExact(CH.nullIf(toolName($), "")),
+		firstSeen: CH.min_($.Timestamp),
+		lastSeen: CH.max_($.Timestamp),
+	}
+}
 
 /** One row per issued session under the selection, the latest first. */
 export function mcpSessionListQuery(filter: McpSessionFilter = {}, limit = 200) {
@@ -502,9 +566,7 @@ export function mcpSessionListQuery(filter: McpSessionFilter = {}, limit = 200) 
 		.select(issuedSessionColumns)
 		.where(($) => sessionRequests($, filter))
 		.groupBy("sessionId")
-		.having(($) => [
-			CH.when(filter.failingOnly === true ? true : undefined, () => CH.countIf(failedCall($)).gt(0)),
-		])
+		.having(($) => issuedSessionHaving($, filter))
 		.orderBy(["lastSeen", "desc"])
 		.limit(limit)
 		.format("JSON")
@@ -570,8 +632,13 @@ export function mcpServersSessionListQuery(
 ) {
 	return from(Datasources.traces)
 		.select(($) => ({ service: $.ServiceName, ...issuedSessionColumns($) }))
-		.where(($) => [...serversSpans($, services), sessionId($).neq(""), ...selected($, filter)])
+		.where(($) => [
+			...serversSpans($, services),
+			sessionId($).neq(""),
+			...selectedSessionScope($, filter),
+		])
 		.groupBy("service", "sessionId")
+		.having(($) => issuedSessionHaving($, filter))
 		.orderBy(["lastSeen", "desc"])
 		.limit(limit)
 		.format("JSON")
@@ -647,6 +714,7 @@ const requestColumns = ($: TracesRow) => ({
 	method: method($),
 	tool: toolName($),
 	client: mcpClientName($),
+	rpcClient: rpcClientName($),
 	kind: mcpClientKind($),
 	user: userId($),
 	userName: userLabel($),

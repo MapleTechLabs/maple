@@ -214,7 +214,12 @@ const spanLevelSearchRaw = (
 		...(input.httpMethod && { http_method: input.httpMethod }),
 		...(input.traceId && { trace_id: input.traceId }),
 		...(input.attributeFilters !== undefined &&
-			input.attributeFilters.length > 0 && { attribute_filters: input.attributeFilters }),
+			input.attributeFilters.length > 0 && {
+				attribute_filters: Arr.map(input.attributeFilters, (filter) => ({
+					...filter,
+					mode: filter.mode ?? "equals",
+				})),
+			}),
 		...(input.resourceAttributeFilter && {
 			resource_attribute_filters: [{ ...input.resourceAttributeFilter, mode: "equals" }],
 		}),
@@ -260,9 +265,13 @@ const rootLevelSearch = (
 		...(input.maxDurationMs != null && { max_duration_ms: input.maxDurationMs }),
 		...(input.httpMethod && { http_method: input.httpMethod }),
 		...(input.traceId && { trace_id: input.traceId }),
-		...(input.attributeFilters?.[0]?.key && { attribute_filter_key: input.attributeFilters[0].key }),
-		...(input.attributeFilters?.[0]?.value && {
-			attribute_filter_value: input.attributeFilters[0].value,
+		...(input.attributeFilters?.[0]?.key && {
+			attribute_filter_key: input.attributeFilters[0].key,
+			...(input.attributeFilters[0].mode === "exists"
+				? { attribute_filter_exists: true }
+				: input.attributeFilters[0].value !== ""
+					? { attribute_filter_value: input.attributeFilters[0].value }
+					: undefined),
 		}),
 		...(input.resourceAttributeFilter && {
 			resource_filter_key: input.resourceAttributeFilter.key,
