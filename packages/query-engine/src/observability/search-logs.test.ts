@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Layer, Schema, Array as Arr, Option } from "effect"
-import { OrgId } from "@maple/domain/http"
+import { OrgId } from "@maple/primitives"
 import { WarehouseQuotaExceededError } from "@maple/domain/http/warehouse-errors"
 import { searchLogs } from "./search-logs"
 import { WarehouseExecutor } from "./WarehouseExecutor"

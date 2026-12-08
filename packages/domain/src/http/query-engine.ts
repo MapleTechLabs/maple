@@ -60,12 +60,8 @@ import { EndpointAccess, requires, ScopedTelemetry } from "./endpoint-access"
  * of a 400. `packages/domain/src/query-engine.ts` already had this right; these
  * declarations did not.
  */
-export const BucketSeconds = Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0)).pipe(
-	Schema.annotate({
-		identifier: "BucketSeconds",
-		description: "Timeseries bucket width in whole seconds, greater than zero.",
-	}),
-)
+import { BucketSeconds } from "../query-engine"
+export { BucketSeconds }
 
 /**
  * A `LIMIT` a client may ask for. The builder INLINES it into the SQL text, so
@@ -1913,8 +1909,8 @@ export class ServiceRuntimesResponse extends Schema.Class<ServiceRuntimesRespons
 	},
 ) {}
 
-/** Span ids one profile read may name: the span panel cuts a deeper subtree off at the same count. */
-export const PROFILE_SPAN_IDS_MAX = 500
+import { PROFILE_SPAN_IDS_MAX } from "../profiles"
+export { PROFILE_SPAN_IDS_MAX }
 
 /** A span and the spans under it: a sample belongs to the innermost span that was running. */
 export const ProfileSpanIds = Schema.Array(SpanId).check(

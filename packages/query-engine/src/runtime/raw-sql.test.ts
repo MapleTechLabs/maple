@@ -6,8 +6,8 @@ import {
 	MAX_RAW_SQL_LENGTH,
 	MAX_RAW_SQL_RESULT_BYTES,
 	MAX_RAW_SQL_RESULT_ROWS,
-	RawSqlValidationError,
-} from "@maple/domain/http"
+} from "@maple/domain/raw-sql"
+import { RawSqlValidationError } from "@maple/domain/http/query-engine"
 import { escapeHiddenSemicolons, makeExecuteRawSql, prepareRawSql } from "./raw-sql"
 import { OrgId } from "@maple/domain"
 

@@ -11,7 +11,7 @@ import {
 	pageLayoutStyles,
 	pageTitleStyles,
 	pageTitleWrapStyles,
-} from "../ui/page-layout.styles"
+} from "./page-layout.styles"
 
 // A page's header (Effect UI): title, description and header actions, as `../ui/page-layout`.
 

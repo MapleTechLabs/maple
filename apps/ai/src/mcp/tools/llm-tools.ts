@@ -32,7 +32,7 @@ import { MCP_TOOL_MODULES } from "../tool-modules.generated"
 import { surfaceAdmits } from "./types"
 import { truncateToolOutput } from "./tool-output"
 import { MAX_FAILURE_MESSAGE_CHARS } from "../expected-failures"
-import { type GenAiContent, toolHandlersWithContent } from "../../platform/genai-spans"
+import { type GenAiContent, toolHandlersWithContent } from "@maple/ai-platform/genai-spans"
 import type { TenantContext } from "@maple/domain/http"
 import { TOOL_UI_MARKER } from "@maple/domain/mcp-outputs"
 

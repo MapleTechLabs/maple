@@ -16,7 +16,6 @@
 		"./execution": "./src/execution/index.ts",
 		"./runtime": "./src/runtime/index.ts",
 		"./runtime/raw-sql": "./src/runtime/raw-sql.ts",
-		"./drain": "./src/drain/index.ts",
 		"./registry": "./src/registry/index.ts",
 		"./observability": "./src/observability/index.ts",
 		"./local": "./src/local.ts",
@@ -40,6 +39,7 @@
 		"@maple/domain": "workspace:*",
 		"@maple/primitives": "workspace:*",
 		"@maple/promql": "workspace:*",
+		"@maple/query-client": "workspace:*",
 		"@maple/query-model": "workspace:*",
 		"@maple/strings": "workspace:*",
 		"effect": "catalog:effect"

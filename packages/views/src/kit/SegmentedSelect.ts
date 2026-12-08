@@ -11,15 +11,15 @@ import {
 	SEGMENT_LABEL,
 	SEGMENT_PILL,
 	XS_ITEM,
-} from "../ui/segmented-select.helpers"
-import { segmentItemHeight } from "../ui/toggle.helpers"
+} from "./segmented-select.helpers"
+import { segmentItemHeight } from "./toggle.helpers"
 import {
 	toggleGroupHorizontalStyles,
 	toggleGroupStandaloneStyles,
 	toggleGroupStyles,
 	toggleGroupTrackStyles,
-} from "../ui/toggle-group.styles"
-import { toggleVariants } from "../ui/toggle.styles"
+} from "./toggle-group.styles"
+import { toggleVariants } from "./toggle.styles"
 import { Icon } from "./Icon"
 import { LockedControl } from "./LockedControl"
 import { styleText } from "./style-text"

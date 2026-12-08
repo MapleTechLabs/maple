@@ -3,7 +3,7 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { collapsiblePanelStyles } from "../ui/collapsible.styles"
+import { collapsiblePanelStyles } from "./collapsible.styles"
 import {
 	traceCollapsibleContentStyles,
 	traceCollapsibleStyles,
@@ -14,7 +14,7 @@ import {
 	traceLineStyles,
 	traceStyles,
 	traceTitleStyles,
-} from "../ui/trace.styles"
+} from "./trace.styles"
 import { Icon } from "./Icon"
 import { styleText } from "./style-text"
 

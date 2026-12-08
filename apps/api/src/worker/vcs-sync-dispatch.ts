@@ -4,16 +4,14 @@
  * fetch handler over a self service binding instead, and that invocation is placed. The handler
  * answers one outcome per message, which the consumer applies to the messages it holds.
  */
-import { selfFetcher, workerSecretFor } from "@maple/backend/platform/self-binding"
+import { authorizeServerSelfHop, dispatchSelfHop } from "@maple/infra/self-hop"
 import { readBoundedText } from "@maple/backend/http/bounded-body"
-import { isValidInternalBearer } from "@maple/backend/services/auth/internal-auth"
 import type { Message } from "@cloudflare/workers-types"
 // The subpath, not the barrel: this module loads with the Worker.
 import { VcsSyncJob } from "@maple/domain/http/vcs"
 import { eventTelemetry } from "@maple/infra/worker-telemetry"
-import * as Cloudflare from "@alchemy.run/cloudflare"
-import { Effect, Option, Schema, Array as Arr } from "effect"
-import { HttpClient, HttpClientRequest, HttpIncomingMessage, HttpServerRequest } from "effect/http"
+import { Effect, Schema, Array as Arr } from "effect"
+import { HttpClientRequest, HttpIncomingMessage, HttpServerRequest } from "effect/http"
 
 /**
  * Deliberately not `maple-api`: background work sharing the request-facing
@@ -105,38 +103,31 @@ export const dispatchVcsSyncBatch = Effect.fnUntraced(function* (
 	messages: ReadonlyArray<PlacedMessage>,
 	env: Record<string, unknown>,
 ) {
-	const binding = selfFetcher(env, SELF_BINDING)
-	const token = yield* workerSecretFor(env, VCS_SYNC_HOP_SECRET)
-	if (Option.isNone(binding)) {
-		return yield* new VcsSyncDispatchUnavailable({
-			message: "No self service binding",
-			reason: "no-binding",
-		})
-	}
-	if (Option.isNone(token)) {
-		return yield* new VcsSyncDispatchUnavailable({
-			message: "No hop secret",
-			reason: "no-token",
-		})
-	}
-	const client = Cloudflare.toHttpClient(Cloudflare.fromCloudflareFetcher(binding.value))
-	const request = HttpClientRequest.post(VCS_SYNC_BATCH_URL).pipe(
-		HttpClientRequest.bearerToken(token.value),
-		HttpClientRequest.bodyJsonUnsafe({ messages }),
-	)
-	const response = yield* HttpClient.execute(request).pipe(
-		Effect.provideService(HttpClient.HttpClient, client),
-		Effect.mapError(
-			(cause) => new VcsSyncDispatchError({ message: "Placed batch request failed", cause }),
+	const response = yield* dispatchSelfHop({
+		env,
+		bindingName: SELF_BINDING,
+		secretName: VCS_SYNC_HOP_SECRET,
+		request: HttpClientRequest.post(VCS_SYNC_BATCH_URL).pipe(
+			HttpClientRequest.bodyJsonUnsafe({ messages }),
 		),
+	}).pipe(
+		Effect.catchTags({
+			"@maple/infra/SelfHopUnavailable": (error) =>
+				Effect.fail(
+					new VcsSyncDispatchUnavailable({
+						message: error.message,
+						reason: error.reason,
+					}),
+				),
+			"@maple/infra/SelfHopTransportError": (error) =>
+				Effect.fail(
+					new VcsSyncDispatchError({
+						message: "Placed batch request failed",
+						cause: error.cause ?? error,
+					}),
+				),
+		}),
 	)
-	// Refused before running anything: a secret mismatch, a bad body, or a version without the route.
-	if (response.status === 400 || response.status === 401 || response.status === 404) {
-		return yield* new VcsSyncDispatchUnavailable({
-			message: `Placed batch refused with ${response.status}`,
-			reason: `refused-${response.status}`,
-		})
-	}
 	if (response.status !== 200) {
 		return yield* new VcsSyncDispatchError({
 			message: `Placed batch answered ${response.status}`,
@@ -181,18 +172,9 @@ const refused = (status: 400 | 401 | 404, message: string) => new VcsSyncBatchRe
  */
 export const authorizeVcsSyncBatchRequest = Effect.fnUntraced(function* (env: Record<string, unknown>) {
 	const request = yield* HttpServerRequest.HttpServerRequest
-	// A 404, as if the route were absent; a binding call refused this way still runs inline.
-	if (request.headers["cf-connecting-ip"] !== undefined) {
-		return yield* refused(404, "Not found")
-	}
-	const hopSecret = yield* workerSecretFor(env, VCS_SYNC_HOP_SECRET)
-	const authorized = Option.match(hopSecret, {
-		onNone: () => false,
-		onSome: (expected) => isValidInternalBearer(request.headers["authorization"], expected),
-	})
-	if (!authorized) {
-		return yield* refused(401, "Missing or invalid hop secret")
-	}
+	yield* authorizeServerSelfHop(request, { env, secretName: VCS_SYNC_HOP_SECRET }).pipe(
+		Effect.mapError((error) => refused(error.status, error.message)),
+	)
 	const body = yield* readBoundedText(request, VCS_SYNC_BATCH_MAX_BYTES).pipe(
 		Effect.flatMap(decodeBatchRequest),
 		Effect.mapError((error) =>

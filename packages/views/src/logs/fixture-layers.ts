@@ -6,7 +6,7 @@
  */
 import { Effect, Layer } from "effect"
 import { type LoadFailure, toLoadFailure } from "../data/load-failure"
-import type { LogRecord } from "../ui/logs/log-row-view"
+import type { LogRecord } from "../kit/logs/log-row-view"
 import {
 	FIXTURE_ATTRIBUTE_KEYS,
 	FIXTURE_FACETS,

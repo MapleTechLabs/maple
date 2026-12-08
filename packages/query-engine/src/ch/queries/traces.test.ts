@@ -124,24 +124,34 @@ describe("tracesListQuery", () => {
 			baseParams,
 		).sql
 		expect(explicit).toBe(compileUnsafe(tracesListQuery({}), baseParams).sql)
-		expect(explicit).toContain("SELECT min(ts) FROM")
+		expect(explicit).toContain("SELECT minOrNull(ts) FROM")
 	})
 
-	it("moves the cutoff onto (Duration, Timestamp) when sorting by duration", () => {
+	it("moves the cutoff onto the (Duration, Timestamp) tuple with empty-window guard when sorting by duration", () => {
 		const { sql } = compileUnsafe(tracesListQuery({ sortBy: "durationMs", limit: 50 }), baseParams)
 		// Stage 1 ranks by the sort column, not by recency.
 		expect(sql).toContain("ORDER BY d DESC, ts DESC")
-		expect(sql).toContain("SELECT min((d, ts)) FROM")
-		expect(sql).toContain("(Duration, Timestamp) >= (SELECT min((d, ts))")
+		expect(sql).toContain(
+			"(Duration, Timestamp) >= (SELECT if(count() = 0, (toUInt64(18446744073709551615), toDateTime64('2200-01-01 00:00:00', 9, 'UTC')), min((d, ts))) FROM",
+		)
+		expect(sql).not.toContain("minOrNull((d, ts))")
 		expect(sql).toContain("ORDER BY durationMs DESC, timestamp DESC")
-		expect(sql).not.toContain("SELECT min(ts) FROM")
+		expect(sql).not.toContain("SELECT minOrNull(ts) FROM")
 	})
 
 	it("flips the cutoff aggregate and comparison for an ascending duration sort", () => {
 		const { sql } = compileUnsafe(tracesListQuery({ sortBy: "durationMs", sortDir: "asc" }), baseParams)
 		expect(sql).toContain("ORDER BY d ASC, ts ASC")
-		expect(sql).toContain("(Duration, Timestamp) <= (SELECT max((d, ts))")
+		expect(sql).toContain(
+			"(Duration, Timestamp) <= (SELECT if(count() = 0, (toUInt64(0), toDateTime64(0, 9, 'UTC')), max((d, ts))) FROM",
+		)
 		expect(sql).toContain("ORDER BY durationMs ASC, timestamp ASC")
+	})
+
+	it("uses maxOrNull for ascending timestamp sort", () => {
+		const { sql } = compileUnsafe(tracesListQuery({ sortDir: "asc", limit: 50 }), baseParams)
+		expect(sql).toContain("ORDER BY ts ASC")
+		expect(sql).toContain("Timestamp <= (SELECT maxOrNull(ts) FROM (")
 	})
 
 	it("covers limit + offset rows in the duration cutoff so deep pages stay correct", () => {
@@ -157,6 +167,14 @@ describe("tracesListQuery", () => {
 		const q = tracesListQuery({ cursor: DateTime.makeUnsafe("2024-01-01T12:00:00.250Z") })
 		const { sql } = compileUnsafe(q, baseParams)
 		expect(sql).toContain("Timestamp < '2024-01-01 12:00:00.250'")
+	})
+
+	it("handles prototype property names like constructor in attribute filters without throwing", () => {
+		const q = tracesListQuery({
+			attributeFilters: [{ key: "constructor", mode: "equals", value: "foo" }],
+		})
+		const { sql } = compileUnsafe(q, baseParams)
+		expect(sql).toContain("SpanAttributes['constructor']")
 	})
 
 	it("applies custom limit", () => {
@@ -199,7 +217,7 @@ describe("tracesListQuery", () => {
 		const { sql } = compileUnsafe(q, baseParams)
 
 		// Cutoff subquery reads only Timestamp — no Map columns, no Duration math.
-		const cutoffMatch = Option.getOrThrow(Str.match(/SELECT min\(ts\) FROM \(([\s\S]*?)\)\)/)(sql))
+		const cutoffMatch = Option.getOrThrow(Str.match(/SELECT minOrNull\(ts\) FROM \(([\s\S]*?)\)\)/)(sql))
 		expect(cutoffMatch).not.toBeNull()
 		const inner = cutoffMatch[1]
 		expect(inner).toContain("Timestamp AS ts")
@@ -210,13 +228,13 @@ describe("tracesListQuery", () => {
 		expect(inner).toContain("LIMIT 100")
 
 		// Outer query gates on the cutoff.
-		expect(sql).toContain("Timestamp >= (SELECT min(ts) FROM (")
+		expect(sql).toContain("Timestamp >= (SELECT minOrNull(ts) FROM (")
 	})
 
 	it("extends the cutoff limit by offset so the cutoff covers all skipped rows", () => {
 		const q = tracesListQuery({ limit: 25, offset: 100 })
 		const { sql } = compileUnsafe(q, baseParams)
-		const cutoffMatch = Option.getOrThrow(Str.match(/SELECT min\(ts\) FROM \(([\s\S]*?)\)\)/)(sql))
+		const cutoffMatch = Option.getOrThrow(Str.match(/SELECT minOrNull\(ts\) FROM \(([\s\S]*?)\)\)/)(sql))
 		expect(cutoffMatch).not.toBeNull()
 		const inner = cutoffMatch[1]
 		// Stage 1 must look at limit+offset rows so the cutoff isn't above the
@@ -297,7 +315,7 @@ describe("tracesRootListQuery", () => {
 		const { sql } = compileUnsafe(q, baseParams)
 
 		// Cutoff subquery reads only Timestamp.
-		const cutoffMatch = Option.getOrThrow(Str.match(/SELECT min\(ts\) FROM \(([\s\S]*?)\)\)/)(sql))
+		const cutoffMatch = Option.getOrThrow(Str.match(/SELECT minOrNull\(ts\) FROM \(([\s\S]*?)\)\)/)(sql))
 		expect(cutoffMatch).not.toBeNull()
 		const inner = cutoffMatch[1]
 		expect(inner).toContain("Timestamp AS ts")
@@ -311,13 +329,13 @@ describe("tracesRootListQuery", () => {
 		expect(inner).toContain("traces.SpanKind IN ('Server', 'Consumer') OR traces.ParentSpanId = ''")
 
 		// Outer query gates on the cutoff.
-		expect(sql).toContain("Timestamp >= (SELECT min(ts) FROM (")
+		expect(sql).toContain("Timestamp >= (SELECT minOrNull(ts) FROM (")
 	})
 
 	it("extends the cutoff limit by offset", () => {
 		const q = tracesRootListQuery({ limit: 25, offset: 75 })
 		const { sql } = compileUnsafe(q, baseParams)
-		const cutoffMatch = Option.getOrThrow(Str.match(/SELECT min\(ts\) FROM \(([\s\S]*?)\)\)/)(sql))
+		const cutoffMatch = Option.getOrThrow(Str.match(/SELECT minOrNull\(ts\) FROM \(([\s\S]*?)\)\)/)(sql))
 		expect(cutoffMatch).not.toBeNull()
 		const inner = cutoffMatch[1]
 		expect(inner).toContain("LIMIT 100")
@@ -629,7 +647,7 @@ describe("spanSearchQuery", () => {
 		// so `ORDER BY Timestamp DESC` cannot read in order — single-stage meant
 		// materializing SpanAttributes and ResourceAttributes for every matching
 		// row in range before LIMIT discarded all but N.
-		expect(sql).toContain("Timestamp >= (SELECT min(ts) FROM (")
+		expect(sql).toContain("Timestamp >= (SELECT minOrNull(ts) FROM (")
 		// The cutoff must cover every row the outer query can examine.
 		expect(sql).toContain("LIMIT 25")
 	})
@@ -638,7 +656,7 @@ describe("spanSearchQuery", () => {
 		const q = spanSearchQuery({ traceId: "trace_123", limit: 50 })
 		const { sql } = compileUnsafe(q, baseParams)
 
-		expect(sql).not.toContain("SELECT min(ts)")
+		expect(sql).not.toContain("SELECT minOrNull(ts)")
 	})
 })
 
@@ -689,5 +707,52 @@ describe("resource-attribute group-by", () => {
 			baseParams,
 		)
 		expect(sql).toContain("'production'")
+	})
+})
+
+describe("statusCode on MV-routed trace queries", () => {
+	it("emits StatusCode = 'Ok' in both union branches of traces_aggregates_hourly timeseries", () => {
+		const { sql } = compileUnsafe(
+			tracesTimeseriesQuery({
+				metric: "count",
+				needsSampling: false,
+				rootOnly: true,
+				statusCode: "Ok",
+				bucketSeconds: 3600,
+			}),
+			{ ...baseParams, bucketSeconds: 3600 },
+		)
+		expect(sql).toContain("FROM traces")
+		expect(sql).toContain("FROM traces_aggregates_hourly")
+		expect(Arr.fromIterable(Str.matchAll(/StatusCode = 'Ok'/g)(sql))).toHaveLength(2)
+	})
+
+	it("emits StatusCode = 'Ok' on service_overview_spans timeseries", () => {
+		const { sql } = compileUnsafe(
+			tracesTimeseriesQuery({
+				metric: "count",
+				needsSampling: false,
+				rootOnly: true,
+				statusCode: "Ok",
+				bucketSeconds: 60,
+			}),
+			{ ...baseParams, bucketSeconds: 60 },
+		)
+		expect(sql).toContain("FROM service_overview_spans")
+		expect(sql).toContain("service_overview_spans.StatusCode = 'Ok'")
+	})
+
+	it("emits StatusCode = 'Ok' on service_overview_spans breakdown", () => {
+		const { sql } = compileUnsafe(
+			tracesBreakdownQuery({
+				metric: "count",
+				groupBy: "service",
+				rootOnly: true,
+				statusCode: "Ok",
+			}),
+			baseParams,
+		)
+		expect(sql).toContain("FROM service_overview_spans")
+		expect(sql).toContain("service_overview_spans.StatusCode = 'Ok'")
 	})
 })

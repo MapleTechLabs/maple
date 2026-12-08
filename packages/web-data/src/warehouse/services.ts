@@ -5,7 +5,7 @@ import {
 	parseWarehouseDateTime,
 	serviceHealthSnapshotHours,
 	windowDurationSeconds,
-} from "@maple/query-engine"
+} from "@maple/query-client"
 import { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
 import {
 	CommitSha,
@@ -46,7 +46,7 @@ export {
 	type CommitBreakdown,
 	type ServiceOverview,
 	coerceServiceOverviewRows as coerceOverviewRows,
-} from "@maple/query-engine"
+} from "@maple/query-client"
 
 const GetServiceOverviewInput = Schema.Struct({
 	startTime: Schema.optional(dateTimeString),

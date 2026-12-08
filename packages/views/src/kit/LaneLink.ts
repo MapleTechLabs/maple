@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { rowSelectedClass } from "../ui/list-row.styles"
+import { rowSelectedClass } from "./list-row.styles"
 
 // `LaneLink` (Effect UI): a link row that draws its own layout but carries `ListRow`'s selection
 // lane, as `../ui/lane-link`. `className` owns the look.

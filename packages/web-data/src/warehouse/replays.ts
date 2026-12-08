@@ -16,7 +16,7 @@ import {
 import { collectV2Pages } from "../lib/v2-pagination"
 import { replayListItemFromV2, replayDetailFromV2, replayEventFromV2 } from "../lib/session-replays"
 
-import { formatWarehouseDateTime } from "@maple/query-engine"
+import { formatWarehouseDateTime } from "@maple/query-client"
 
 const ListReplaysInput = Schema.Struct({
 	startTime: Schema.optional(WarehouseDateTimeString),

@@ -1,6 +1,6 @@
 import type { SessionTag } from "@maple/domain/query-engine"
-import type { SessionRow } from "../../native/pages/replays/session-row"
-import type { ReplaysFacets } from "../../native/queries/replays-list"
+import type { SessionRow } from "../../pages/replays/session-row"
+import type { ReplaysFacets } from "../../queries/replays-list"
 import { Array as Arr, String as Str } from "effect"
 
 // The replays list fixture: a real day of the

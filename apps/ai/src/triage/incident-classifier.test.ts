@@ -3,7 +3,7 @@ import { IncidentTriagePriorDiagnosis, IncidentTriageRequest } from "@maple/doma
 import { InvestigationId } from "@maple/primitives"
 import { Effect, Redacted, Schema, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
-import { layerDecisionModel } from "../platform/Llm"
+import { layerDecisionModel } from "@maple/ai-platform/llm"
 import { classifyIncident } from "./incident-classifier"
 
 const env = { CLOUDFLARE_ACCOUNT_ID: "test-account", CLOUDFLARE_API_KEY: Redacted.make("test-key") }

@@ -3,13 +3,13 @@
 import type { Html } from "effect/ui/html"
 import { TONE_SOFT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
-import { TONE_GLYPH_SIZE, type ToneGlyphOptions } from "../ui/tone-glyph.helpers"
+import { TONE_GLYPH_SIZE, type ToneGlyphOptions } from "./tone-glyph.helpers"
 import { Icon } from "./Icon"
 
 // `ToneGlyph` (Effect UI): a glyph on a small tile tinted in one tone, naming a row's kind at a
 // glance (a timeline's sessions, events, errors), as `../ui/tone-glyph`.
 
-export type { ToneGlyphOptions } from "../ui/tone-glyph.helpers"
+export type { ToneGlyphOptions } from "./tone-glyph.helpers"
 
 export const ToneGlyph = <M>(h: Html.H<M>, options: ToneGlyphOptions) => {
 	const size = TONE_GLYPH_SIZE[options.size ?? "default"]

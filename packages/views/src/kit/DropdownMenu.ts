@@ -4,8 +4,8 @@ import type { Component, Mount, View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Option } from "effect"
-import type { Align, PopupPosition, Side } from "../ui/anchor"
-import { backdropStyle, positionerStyle } from "../ui/dropdown-menu.helpers"
+import type { Align, PopupPosition, Side } from "./anchor"
+import { backdropStyle, positionerStyle } from "./dropdown-menu.helpers"
 import {
 	dropdownMenuCheckboxItemIndicatorStyles,
 	dropdownMenuCheckboxItemStyles,
@@ -18,7 +18,7 @@ import {
 	dropdownMenuShortcutStyles,
 	dropdownMenuSubTriggerIconStyles,
 	dropdownMenuSubTriggerStyles,
-} from "../ui/dropdown-menu.styles"
+} from "./dropdown-menu.styles"
 import { Icon } from "./Icon"
 import { styleText } from "./style-text"
 

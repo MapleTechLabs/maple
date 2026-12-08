@@ -3,7 +3,7 @@
 import type { Html } from "effect/ui/html"
 import { countLabel } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
-import type { ErrorCountPillBaseOptions } from "../ui/error-count-pill.helpers"
+import type { ErrorCountPillBaseOptions } from "./error-count-pill.helpers"
 import { Badge } from "./Display"
 import { Icon } from "./Icon"
 import { StatusDot } from "./StatusDot"

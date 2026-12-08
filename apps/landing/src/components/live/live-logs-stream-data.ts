@@ -1,4 +1,4 @@
-import type { toLogRowView } from "@maple/views/ui/logs/log-row-view"
+import type { toLogRowView } from "@maple/views/kit/logs/log-row-view"
 import { Array as Arr, String as Str } from "effect"
 
 /** The warehouse row the stream renders (`LogRow` from the query engine). */

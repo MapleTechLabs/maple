@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect"
 import { QueryBuilderQueryDraftSchema } from "@maple/domain/http"
-import { runListQuerySet } from "@maple/query-engine/query-set"
+import { runListQuerySet } from "@maple/query-client/query-set"
 import { decodeInput, invalidWarehouseInput } from "./effect-utils"
 import { makeWarehouseExecutor } from "./query-set-executor"
 

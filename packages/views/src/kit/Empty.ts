@@ -17,7 +17,7 @@ import {
 	emptyMessageStyles,
 	emptyStyles,
 	emptyTitleStyles,
-} from "../ui/empty.styles"
+} from "./empty.styles"
 
 // The Empty state (Effect UI): a centred media, title, description and content stack, as
 // `../ui/empty`. Each part returns its builder: the caller adds the children.

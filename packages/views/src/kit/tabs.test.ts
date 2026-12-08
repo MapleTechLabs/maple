@@ -1,64 +1,22 @@
 // @effect-diagnostics experimentalApiUsage:off
-import { baselineHtml } from "../parity/baseline"
 import { Html, HtmlCommand } from "effect/ui/html"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import type { Locator } from "effect/ui/testing"
 import { Array as Arr, Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
-import { effectUiHtml, firstDifference } from "../parity/render"
+import { effectUiHtml } from "../testing/render"
 import { MeasureTabIndicator, Tabs, TabsEvents, type TabsLook, TabsMarkup, TabsView } from "./Tabs"
 
 const props = { idBase: 4, values: ["inbox", "rules", "routing"], selected: "rules" }
 const labels = ["Inbox", "Rules", "Routing"]
 
-/** The Foldkit Tabs at its first render, against the port with the same props and look. */
-const parity = async (look: TabsLook<unknown>) =>
-	firstDifference(
-		await baselineHtml(),
-		await effectUiHtml((h) => TabsView(h, { ...props, ...look, onSelect: (value) => value })),
-	)
-
-describe("tabs parity", () => {
-	it("the default strip with a panel per value", async () => {
-		const panel = (value: string) => [`${value} panel`]
-		expect(await parity({ labels, panel })).toBeNull()
-	})
-
-	it("underline, classes, aria label, per-value panel classes and tab content", async () => {
-		const common = {
-			variant: "underline",
-			className: "mt-2",
-			listClassName: "w-full",
-			panelClassName: "pt-4",
-			tabClassName: "px-2",
-			ariaLabel: "Sections",
-			panelClassNameFor: (value: string) => (value === "rules" ? "space-y-2" : undefined),
-			panel: (value: string) => [`${value} panel`],
-		} as const
-		expect(
-			await parity({ ...common, labels, tabContent: (value, label) => [`${value}:`, label] }),
-		).toBeNull()
-	})
-
-	it("a wrapped list, values without panels and a locked tab", async () => {
-		const panel = (value: string) => (value === "inbox" ? undefined : [`${value} panel`])
-		const lockedReason = (value: string) => (value === "routing" ? "Needs Manage routing" : undefined)
-		expect(await parity({ labels, panel, lockedReason, wrapList: (list) => list })).toBeNull()
-	})
-
-	it("hasPanel without building other panels, and a selection with no panel", async () => {
-		const panel = (value: string) => (value === "rules" ? undefined : [`${value} panel`])
-		expect(await parity({ labels, panel, hasPanel: () => true })).toBeNull()
-	})
-
+describe("tabs lazy panels", () => {
 	it("builds no panel after the selected one when no hasPanel is given", async () => {
 		const built: Array<string> = []
 		const panel = (value: string) => {
 			built.push(value)
 			return value === "inbox" ? undefined : [`${value} panel`]
 		}
-		expect(await parity({ labels, panel })).toBeNull()
-		built.length = 0
 		await effectUiHtml((h) => TabsView(h, { ...props, labels, panel, onSelect: (value) => value }))
 		expect(Arr.contains(built, "routing")).toBe(false)
 	})

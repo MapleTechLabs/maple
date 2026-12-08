@@ -12,11 +12,16 @@ export const diagnoseService = Effect.fn("Observability.diagnoseService")(functi
 	const executor = yield* WarehouseExecutor
 	const envFilter = input.environment ? { deployment_envs: input.environment } : {}
 
+	if (executor.warmRoute !== undefined) {
+		yield* executor.warmRoute
+	}
+
 	const [overviewResult, errorsResult, logsResult, tracesResult, apdexResult] = yield* Effect.all(
 		[
 			executor.query(
 				"service_overview",
 				{
+					service_name: input.serviceName,
 					start_time: input.timeRange.startTime,
 					end_time: input.timeRange.endTime,
 					...(input.environment && { environments: input.environment }),

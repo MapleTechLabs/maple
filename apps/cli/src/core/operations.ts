@@ -203,7 +203,12 @@ export const localUiBase: Effect.Effect<Option.Option<string>, never, Mode> = Ef
 )
 
 /** Pipes whose compiled query filters on the `deployment_env` param. */
-const ENV_FILTERED_PIPES: ReadonlySet<string> = new Set(["list_traces", "list_logs", "logs_count"])
+const ENV_FILTERED_PIPES: ReadonlySet<string> = new Set([
+	"list_traces",
+	"list_logs",
+	"list_log_pattern_samples",
+	"logs_count",
+])
 
 /**
  * `searchTraces`, `searchLogs` and `mineLogPatterns` take no environment, but

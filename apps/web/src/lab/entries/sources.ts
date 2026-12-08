@@ -1,10 +1,10 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Array as Arr, Option } from "effect"
-import { defineNativePage } from "../../native/island"
-import { connectPageSpec } from "../../native/pages/sources/connect"
-import { connectIslandFixturePage } from "../../native/pages/sources/connect/connect-fixtures"
-import { CONNECT_STATES, type ConnectCase } from "../../native/pages/sources/connect/connect-states"
+import { defineNativePage } from "../../island"
+import { connectPageSpec } from "../../pages/sources/connect"
+import { connectIslandFixturePage } from "../../pages/sources/connect/connect-fixtures"
+import { CONNECT_STATES, type ConnectCase } from "../../pages/sources/connect/connect-states"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 

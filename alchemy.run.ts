@@ -22,6 +22,7 @@ import {
 	AuditArchiveBucket,
 	AiWorker,
 	SandboxWorker,
+	SecurityAuditWorker,
 	declareStatusDomainsOrigin,
 	formatMapleDeployment,
 	formatMapleStage,
@@ -55,6 +56,8 @@ import {
 import { selfRecordDeploys } from "@maple/infra/self-deployments"
 import MapleAiLive, { MapleAi } from "./apps/ai/src/worker.ts"
 import Alerting from "./apps/alerting/src/worker.ts"
+import Pollers from "./apps/pollers/src/worker.ts"
+import SecurityAudit from "./apps/security-audit/src/worker.ts"
 import OrgEraser from "./apps/org-eraser/src/worker.ts"
 import ChatBotLive, { ChatBot } from "./apps/chat-bot/src/worker.ts"
 import MapleApi from "./apps/api/src/worker.ts"
@@ -126,6 +129,8 @@ const sharedHyperdrive = (connection: Cloudflare.Hyperdrive.Connection) => ({
 	ai: connection,
 	"chat-bot": connection,
 	alerting: connection,
+	pollers: connection,
+	"security-audit": connection,
 })
 
 /**
@@ -243,12 +248,12 @@ const declarePrdDb = ({ stage, region }: MapleDeployment, profile: MapleProfile)
 					originConnectionLimit: 8,
 				})
 			})
-		// alerting has its own config; the rest share api's (docs/infra.md).
+		// alerting and pollers share the background config; the rest share api's (docs/infra.md).
 		const api = yield* hyperdrive("api")
 		const alerting = yield* hyperdrive("alerting")
 		return {
 			...resources,
-			hyperdrives: { ...sharedHyperdrive(api), alerting },
+			hyperdrives: { ...sharedHyperdrive(api), alerting, pollers: alerting },
 		} satisfies MapleDbResources
 	})
 
@@ -404,9 +409,18 @@ export default Alchemy.Stack(
 			sandbox === undefined ? withLive : Effect.provideService(withLive, SandboxWorker, sandbox),
 		)
 		yield* serveWorker("ai", ai)
+		// Dedicated security-audit Worker: hosts SecurityAuditWorkflow and `/api/security-audit/*` writes/settings.
+		const securityAudit = yield* sandbox === undefined
+			? SecurityAudit
+			: Effect.provideService(SecurityAudit, SandboxWorker, sandbox)
+		yield* serveWorker("security-audit", securityAudit)
 		// The sandbox too where one deploys: api's VCS sync runs the repository scans in it.
-		const api = yield* Effect.provideService(MapleApi, AiWorker, ai).pipe((withAi) =>
-			sandbox === undefined ? withAi : Effect.provideService(withAi, SandboxWorker, sandbox),
+		const api = yield* Effect.provideService(MapleApi, AiWorker, ai).pipe(
+			Effect.provideService(SecurityAuditWorker, securityAudit),
+			(withWorkers) =>
+				sandbox === undefined
+					? withWorkers
+					: Effect.provideService(withWorkers, SandboxWorker, sandbox),
 		)
 		yield* serveWorker("api", api)
 
@@ -474,6 +488,12 @@ export default Alchemy.Stack(
 		if (!isDevServer)
 			yield* uploadWorkerSourceMaps({ fqn: "alerting", service: "alerting", after: alerting.versionId })
 
+		// Third-party integration pollers, syncs and digests, split out of alerting.
+		const pollers = yield* Pollers
+		yield* serveWorker("pollers", pollers)
+		if (!isDevServer)
+			yield* uploadWorkerSourceMaps({ fqn: "pollers", service: "pollers", after: pollers.versionId })
+
 		// Erases deleted orgs' data on a cron; never served, it alone holds the warehouse delete token.
 		const orgEraser = yield* OrgEraser
 
@@ -525,6 +545,8 @@ export default Alchemy.Stack(
 			landingWorker: landing?.workerName,
 			localUiWorker: localUi?.workerName,
 			alertingWorker: alerting.workerName,
+			pollersWorker: pollers.workerName,
+			securityAuditWorker: securityAudit.workerName,
 			orgEraserWorker: orgEraser.workerName,
 			chatBotWorker: chatBot.workerName,
 		}

@@ -1,6 +1,10 @@
-import type { AnomalyIncidentDocument, AnomalySignalType, AnomalyTriageStatus } from "@maple/domain/http"
+import type {
+	AnomalyIncidentDocument,
+	AnomalySignalType,
+	AnomalyTriageStatus,
+} from "@maple/domain/http/anomalies"
 import { TONE_FILL, TONE_SOFT, TONE_TEXT, type Tone } from "@maple/ui/lib/tone"
-import type { IconName } from "../ui/icon.helpers"
+import type { IconName } from "../kit/icon.helpers"
 
 // How an anomaly draws: its signal glyph, severity tone, triage chip and meta pill size.
 

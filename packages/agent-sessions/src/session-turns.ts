@@ -18,7 +18,7 @@ import {
 	AI_RETRIEVAL_OPERATIONS,
 	AI_TOOL_OPERATIONS,
 } from "@maple/domain/gen-ai"
-import type { AiSessionSpan } from "@maple/domain/http"
+import type { AiSessionSpan } from "@maple/domain/http/ai-sessions"
 import { parseWarehouseDateTime } from "@maple/query-engine"
 import { Array as Arr, Option, String as Str } from "effect"
 import { isRecord } from "./span-detail"

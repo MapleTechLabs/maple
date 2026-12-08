@@ -3,16 +3,16 @@
 import { Component } from "effect/ui"
 import { Array as Arr, Option, Record as Rec } from "effect"
 import { NO_INTEGRATIONS_CONNECTED } from "../../data/infra-surfaces"
-import { defineNativePage } from "../../native/island"
-import { overviewPageSpec } from "../../native/pages/infra/overview"
+import { defineNativePage } from "../../island"
+import { overviewPageSpec } from "../../pages/infra/overview"
 import {
 	NOW,
 	OVERVIEW_STATES,
 	type OverviewAnswers,
 	settledInfra,
-} from "../../native/pages/infra/overview/fixture-data"
-import { overviewIslandLayers } from "../../native/pages/infra/overview/fixtures"
-import { OverviewPageNoDeps } from "../../native/pages/infra/overview/OverviewPage"
+} from "../../pages/infra/overview/fixture-data"
+import { overviewIslandLayers } from "../../pages/infra/overview/fixtures"
+import { OverviewPageNoDeps } from "../../pages/infra/overview/OverviewPage"
 import { AppRoute } from "../../route"
 import { buildInfraLabFixture } from "../infra-fixture"
 import { nativeShellLab } from "../native-shell-lab"

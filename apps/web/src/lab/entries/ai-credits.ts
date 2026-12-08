@@ -2,9 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect } from "effect"
-import { defineNativePage } from "../../native/island"
-import { aiCreditsPageSpec } from "../../native/pages/settings/ai-credits"
-import { aiCreditsFixturePage } from "../../native/pages/settings/ai-credits/fixtures"
+import { defineNativePage } from "../../island"
+import { aiCreditsPageSpec } from "../../pages/settings/ai-credits"
+import { aiCreditsFixturePage } from "../../pages/settings/ai-credits/fixtures"
 import { AppRoute } from "../../route"
 import { aiCreditUsageFixture } from "../ai-credits-fixture"
 import { nativeShellLab } from "../native-shell-lab"

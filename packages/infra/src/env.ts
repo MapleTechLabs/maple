@@ -233,17 +233,16 @@ export const linearOAuthEnv: Config.Config<WorkerEnv> = merge(
 	Secrets.LinearOAuthClientSecret.optional,
 )
 
-/** Google Search Console OAuth client: api connects, alerting's importer refreshes, maple-ai reports it. */
+/** Google Search Console OAuth client: api connects, pollers' importer refreshes, maple-ai reports it. */
 export const searchConsoleOAuthEnv: Config.Config<WorkerEnv> = merge(
 	optionalPlain("GOOGLE_SEARCH_CONSOLE_CLIENT_ID"),
 	Secrets.SearchConsoleClientSecret.optional,
 )
 
 /**
- * What every Worker running Maple's service graph (api, maple-ai, alerting) reads: warehouse,
- * auth, ingest-key crypto, public URLs, self-telemetry, billing, the internal service token and
- * the GitHub App and Search Console clients. MAPLE_ENVIRONMENT stays stage-derived: it gates the
- * non-prod cron skip and `EmailService.emailAllowed`.
+ * What every Worker running Maple's service graph (api, maple-ai, alerting, pollers, security-audit)
+ * reads: warehouse, auth, ingest-key crypto, public URLs, self-telemetry, billing and the GitHub App
+ * reader. MAPLE_ENVIRONMENT stays stage-derived: it gates the non-prod cron skip and `EmailService.emailAllowed`.
  */
 export const mapleServerEnv = (
 	stage: MapleStage,
@@ -262,9 +261,7 @@ export const mapleServerEnv = (
 		optionalPlain("MAPLE_IGNORE_ORG_CLICKHOUSE"),
 		// Without it billing and the BYOK entitlement fail open.
 		Secrets.AutumnSecretKey.optional,
-		Secrets.InternalServiceToken.optional,
 		githubAppSourceEnv,
-		searchConsoleOAuthEnv,
 	)
 
 /** Cloudflare account integration (account OAuth — Authorization Code + PKCE). */

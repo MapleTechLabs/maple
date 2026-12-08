@@ -13,7 +13,7 @@ import * as Migrate from "@maple-dev/effect-orm/migrate"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { Effect, Layer, Redacted, Schema, Array as Arr } from "effect"
 import * as SqlClient from "effect/sql/SqlClient"
-import { bundledMigrations, migrateBundled } from "../src/migrate"
+import { bundledSqlMigrations, migrateBundled } from "../src/migrate"
 
 const LOCAL_URL = "postgres://maple:maple@localhost:5499/maple"
 
@@ -40,7 +40,11 @@ const drizzleHead = Effect.gen(function* () {
 const program = Effect.gen(function* () {
 	const head = yield* drizzleHead
 	if (head !== undefined) {
-		const recorded = yield* Migrate.baseline({ migrations: yield* bundledMigrations, upTo: head })
+		const recorded = yield* Migrate.baseline({
+			migrations: yield* bundledSqlMigrations,
+			upTo: head,
+			dialect: "postgres",
+		})
 		yield* Effect.log(
 			`Adopted drizzle-kit's ledger: ${recorded.length} migrations up to ${head} recorded as applied`,
 		)

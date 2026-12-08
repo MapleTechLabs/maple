@@ -3,12 +3,12 @@
 import { Command, Component, Mount, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import { Array as Arr, Duration, Effect, Option, Schema, Stream, String as Str } from "effect"
-import { ItemRef, itemId, Submenu, subPopupId, subPortalId } from "../ui/menu.helpers"
-import { popupId, triggerId } from "../ui/overlay/popup-state.helpers"
-import { anchoredPopup } from "../ui/overlay/anchored"
-import { Align, positionDefaults, Side } from "../ui/overlay/position"
-import { liftToTopLayer } from "../ui/overlay/top-layer"
-import { isRovingKey, nextIndex } from "../ui/overlay/roving"
+import { ItemRef, itemId, Submenu, subPopupId, subPortalId } from "./menu.helpers"
+import { popupId, triggerId } from "./overlay/popup-state.helpers"
+import { anchoredPopup } from "./overlay/anchored"
+import { Align, positionDefaults, Side } from "./overlay/position"
+import { liftToTopLayer } from "./overlay/top-layer"
+import { isRovingKey, nextIndex } from "./overlay/roving"
 import {
 	closing,
 	initPresence,
@@ -28,7 +28,7 @@ import {
 // hover (100 ms) or ArrowRight and closes on ArrowLeft; Escape and a press outside close it, and
 // focus goes back to the trigger.
 
-export { itemId, subItemId, subPopupId, subPortalId } from "../ui/menu.helpers"
+export { itemId, subItemId, subPopupId, subPortalId } from "./menu.helpers"
 
 /** What the update needs to know about a highlightable entry, plus its text for typeahead. */
 export const MenuItemRef = Schema.Struct({ ...ItemRef.fields, label: Schema.optionalKey(Schema.String) })

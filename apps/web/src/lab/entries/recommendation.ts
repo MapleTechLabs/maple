@@ -2,13 +2,13 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Effect } from "effect"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { defineNativePage } from "../../native/island"
-import { recommendationPageSpec } from "../../native/pages/recommendations"
+import { defineNativePage } from "../../island"
+import { recommendationPageSpec } from "../../pages/recommendations"
 import {
 	FIXTURE_UUID,
 	recommendationFixture,
 	recommendationIslandFixturePage,
-} from "../../native/pages/recommendations/fixtures"
+} from "../../pages/recommendations/fixtures"
 import { AppRoute } from "../../route"
 import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"

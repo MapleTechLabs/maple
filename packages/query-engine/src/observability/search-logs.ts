@@ -4,7 +4,7 @@ import { LOGS_BODY_SEARCH_SETTINGS } from "../profiles"
 import { WarehouseExecutor } from "./WarehouseExecutor"
 import type { SearchLogsInput } from "./types"
 import { toLogEntry } from "./row-mappers"
-import { parseProjectedAttributes } from "../row-text"
+import { parseProjectedAttributes } from "@maple/query-client"
 
 /** Attribute keys that usually carry a log's real cause when the body is generic. */
 export const isKeyLogAttribute = (key: string): boolean =>

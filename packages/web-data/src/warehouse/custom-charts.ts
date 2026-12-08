@@ -1,4 +1,4 @@
-import { formatWarehouseDateTime, resolveThroughput } from "@maple/query-engine"
+import { formatWarehouseDateTime, resolveThroughput } from "@maple/query-client"
 import {
 	METRICS_PERCENTILES,
 	QueryEngineExecuteRequest,

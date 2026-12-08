@@ -2,16 +2,16 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
 import { Array as Arr, Option } from "effect"
-import { defineNativePage } from "../../native/island"
-import { podDetailPageSpec } from "../../native/pages/infra/pod-detail"
-import { PodDetailPageNoDeps } from "../../native/pages/infra/pod-detail/PodDetailPage"
+import { defineNativePage } from "../../island"
+import { podDetailPageSpec } from "../../pages/infra/pod-detail"
+import { PodDetailPageNoDeps } from "../../pages/infra/pod-detail/PodDetailPage"
 import {
 	POD_DETAIL_STATES,
 	POD_NAME,
 	type PodDetailAnswers,
 	SUMMARY,
-} from "../../native/pages/infra/pod-detail/fixture-data"
-import { podDetailIslandLayers } from "../../native/pages/infra/pod-detail/fixtures"
+} from "../../pages/infra/pod-detail/fixture-data"
+import { podDetailIslandLayers } from "../../pages/infra/pod-detail/fixtures"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 import { LONG_HOST, LONG_SERVICE } from "../worst-case-fixture"

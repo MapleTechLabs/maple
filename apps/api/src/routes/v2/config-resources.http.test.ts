@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "@effect/vitest"
-import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema } from "effect"
+import { Array as Arr, ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema } from "effect"
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, ScrapeTargetId, UserId } from "@maple/domain/http"
@@ -9,7 +9,7 @@ import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/ba
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { Env } from "@maple/backend/platform/Env"
 import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
-import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
+import { AuditLogService, makeMemoryAuditLog } from "@maple/backend/services/audit/AuditLogService"
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
 import { AuthService } from "@maple/backend/services/auth/AuthService"
 import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
@@ -107,6 +107,7 @@ const planetScaleStubs = Layer.mergeAll(
 
 const makeHarness = () => {
 	const testDb = createTestDb(createdDbs)
+	const audit = makeMemoryAuditLog()
 	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
 	const warehouseLive = Layer.succeed(WarehouseQueryService, warehouseStub)
 	const scrapeTargetsLive = Layer.effect(ScrapeTargetsService, ScrapeTargetsService.make).pipe(
@@ -160,7 +161,7 @@ const makeHarness = () => {
 		Layer.provide(V2TransportErrorBoundaryLive),
 		Layer.provide(Phase1ResourceStubsLayer),
 		Layer.provideMerge(ApiAuthorizationV2Live),
-		Layer.provideMerge(AuditLogService.layerMemory),
+		Layer.provideMerge(Layer.succeed(AuditLogService, audit)),
 		Layer.provideMerge(ApiV2RateLimiterAllowAllLayer),
 		Layer.provideMerge(servicesLive),
 	)
@@ -259,6 +260,7 @@ const makeHarness = () => {
 
 	return {
 		request,
+		auditEntries: () => Effect.runPromise(audit.list(ORG, { limit: 100, offset: 0 })),
 		bootstrapKey,
 		bootstrapOtherOrgKey,
 		bootstrapMemberKey,
@@ -606,6 +608,17 @@ describe("v2 ingest_keys over HTTP", () => {
 		})
 		expect(rolledPrivate.status).toBe(200)
 		expect(rolledPrivate.body.private_key).not.toBe(initial.body.private_key)
+
+		const auditEntries = await harness.auditEntries()
+		expect(Arr.map(auditEntries, (entry) => entry.action).sort()).toEqual([
+			"ingest_key.private_read",
+			"ingest_key.rolled",
+			"ingest_key.rolled",
+		])
+		const readEntry = Arr.findFirst(auditEntries, (entry) => entry.action === "ingest_key.private_read")
+		expect(readEntry._tag === "Some" && readEntry.value.actorLabel).toBe("config-test")
+		expect(JSON.stringify(auditEntries)).not.toContain(initial.body.private_key)
+		expect(JSON.stringify(auditEntries)).not.toContain(rolledPrivate.body.private_key)
 		await harness.dispose()
 	})
 

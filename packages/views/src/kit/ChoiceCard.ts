@@ -3,13 +3,13 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { CHECKED, FRAME, UNCHECKED } from "../ui/choice-card.helpers"
+import { CHECKED, FRAME, UNCHECKED } from "./choice-card.helpers"
 
 // `ChoiceCard` (Effect UI): a whole card that picks an option, over a visually hidden native radio
 // or checkbox, as `../ui/choice-card`. The card owns frame, hover, checked tint and focus ring;
 // `className` owns its layout (direction, gap, padding).
 
-export { choiceCheckClass } from "../ui/choice-card.helpers"
+export { choiceCheckClass } from "./choice-card.helpers"
 
 export type ChoiceCardOptions<M> = Readonly<{
 	type: "radio" | "checkbox"

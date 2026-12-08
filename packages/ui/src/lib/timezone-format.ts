@@ -1,4 +1,4 @@
-import { warehouseDateTimeToIso } from "@maple/query-engine"
+import { warehouseDateTimeToIso } from "@maple/query-client"
 import { EMPTY_VALUE } from "./format"
 import { getBrowserTimeZone, isValidIanaTimeZone } from "./timezone"
 

@@ -1,6 +1,6 @@
-import type { LogRow } from "@maple/query-engine"
+import type { LogRow } from "@maple/query-client"
 import { Option, Record as Rec, String as Str } from "effect"
-import type { LogRowLinks } from "../ui/logs/log-row-view"
+import type { LogRowLinks } from "../kit/logs/log-row-view"
 
 /** `/lab/bench/logs`: 2,000 wide synthetic rows. */
 const ROW_COUNT = 2_000

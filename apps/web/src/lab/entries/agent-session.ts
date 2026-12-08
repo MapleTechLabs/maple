@@ -2,15 +2,15 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
 import { Array as Arr, Option } from "effect"
-import { defineNativePage } from "../../native/island"
-import { agentSessionPageSpec } from "../../native/pages/agent-sessions"
-import { sessionIslandLayers } from "../../native/pages/agent-sessions/session/fixture-answers"
-import { SessionPageNoDeps } from "../../native/pages/agent-sessions/session/SessionPage"
+import { defineNativePage } from "../../island"
+import { agentSessionPageSpec } from "../../pages/agent-sessions"
+import { sessionIslandLayers } from "../../pages/agent-sessions/session/fixture-answers"
+import { SessionPageNoDeps } from "../../pages/agent-sessions/session/SessionPage"
 import {
 	SESSION_ID,
 	SESSION_STATES,
 	type SessionAnswers,
-} from "../../native/pages/agent-sessions/session/states"
+} from "../../pages/agent-sessions/session/states"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 

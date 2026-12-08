@@ -14,7 +14,7 @@ import {
 	type V2ErrorIssueActor,
 	type V2ErrorIssueDetail,
 } from "@maple/domain/http/v2"
-import { warehouseDateTimeToIso } from "@maple/query-engine"
+import { warehouseDateTimeToIso } from "@maple/query-client"
 import { Schema, Array as Arr } from "effect"
 
 const asIso = Schema.decodeUnknownSync(IsoDateTimeString)

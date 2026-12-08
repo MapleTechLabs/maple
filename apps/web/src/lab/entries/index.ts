@@ -3,7 +3,7 @@
 import { Html } from "effect/ui/html"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Array as Arr, Schema } from "effect"
-import { DashboardPage } from "../../native/kit/DashboardPage"
+import { DashboardPage } from "../../kit/DashboardPage"
 import { AppRoute } from "../../route"
 import { labShellPage } from "../native-lab"
 import { nativeShellLab } from "../native-shell-lab"

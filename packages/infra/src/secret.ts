@@ -12,6 +12,8 @@ export type SecretConsumer =
 	| "audit-archive"
 	| "ai"
 	| "alerting"
+	| "pollers"
+	| "security-audit"
 	| "org-eraser"
 	| "chat-bot"
 	| "electric-sync"

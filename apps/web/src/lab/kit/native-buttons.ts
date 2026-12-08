@@ -20,7 +20,7 @@ import { Toggle } from "@maple/views/kit/Toggle"
 import { ToggleGroup, toggledValues } from "@maple/views/kit/ToggleGroup"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Schema } from "effect"
-import { SaveBar } from "../../native/kit/SaveBar"
+import { SaveBar } from "../../kit/SaveBar"
 import { KitPage, KitRow, KitSection } from "./native-layout"
 
 const VARIANTS = [

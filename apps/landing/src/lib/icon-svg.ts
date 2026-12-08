@@ -6,7 +6,7 @@ import {
 	ICON_TREES,
 	type IconName,
 	type IconNode,
-} from "@maple/views/ui/icons.generated"
+} from "@maple/views/kit/icons.generated"
 import { Array as Arr, Record as Rec, String as Str } from "effect"
 
 export type IconSvgOptions = Readonly<{

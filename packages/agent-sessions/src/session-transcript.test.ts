@@ -1,6 +1,6 @@
 import { assert, describe, expect, it } from "vitest"
 
-import type { AiSessionSpan } from "@maple/domain/http"
+import type { AiSessionSpan } from "@maple/domain/http/ai-sessions"
 
 import { buildAgentSessionFixture } from "./agent-session-fixture"
 import { buildSessionTurns } from "./session-turns"

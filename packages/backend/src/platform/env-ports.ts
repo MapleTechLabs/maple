@@ -8,10 +8,11 @@
  */
 import { workerEnvLayer } from "@maple/infra/worker-runtime"
 import { Layer, Option } from "effect"
-import { AiWorkerFetcher, CodeLoader, SandboxFetcher } from "./bindings"
+import { AiWorkerFetcher, CodeLoader, SandboxFetcher, SecurityAuditWorkerFetcher } from "./bindings"
 
 /** The service-binding names the Workers declare in their props. */
 export const AI_WORKER_BINDING = "AI_WORKER"
+export const SECURITY_AUDIT_WORKER_BINDING = "SECURITY_AUDIT_WORKER"
 export const SANDBOX_BINDING = "SANDBOX"
 export const CODE_LOADER_BINDING = "CODE_LOADER"
 
@@ -34,6 +35,7 @@ export const envPorts = (env: Record<string, unknown>) =>
 	Layer.mergeAll(
 		workerEnvLayer(env),
 		Layer.succeed(AiWorkerFetcher, fetcherOf(env[AI_WORKER_BINDING])),
+		Layer.succeed(SecurityAuditWorkerFetcher, fetcherOf(env[SECURITY_AUDIT_WORKER_BINDING])),
 		Layer.succeed(SandboxFetcher, fetcherOf(env[SANDBOX_BINDING])),
 		Layer.succeed(
 			CodeLoader,

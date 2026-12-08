@@ -10,7 +10,7 @@
 // and a total is always the plain sum of the buckets.
 
 import { Array as Arr, Option, String as Str } from "effect"
-import type { AiSessionSpan } from "@maple/domain/http"
+import type { AiSessionSpan } from "@maple/domain/http/ai-sessions"
 
 import { formatCurrency, formatDuration, formatNumber } from "@maple/domain/format"
 import {

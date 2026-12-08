@@ -1,11 +1,11 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Array as Arr } from "effect"
-import { defineNativePage } from "../native/island"
-import { hubPageSpec } from "../native/pages/alerts/hub"
-import { hubFixtureProps, hubIslandFixturePage } from "../native/pages/alerts/hub/fixtures"
-import type { HubAnswers } from "../native/pages/alerts/hub/states"
-import { hubAt } from "../native/model/kit/alert-test-rows"
+import { defineNativePage } from "../island"
+import { hubPageSpec } from "../pages/alerts/hub"
+import { hubFixtureProps, hubIslandFixturePage } from "../pages/alerts/hub/fixtures"
+import type { HubAnswers } from "../pages/alerts/hub/states"
+import { hubAt } from "../kit/alert-test-rows"
 import type { LabData } from "./lab-state"
 import { nativeShellLab } from "./native-shell-lab"
 

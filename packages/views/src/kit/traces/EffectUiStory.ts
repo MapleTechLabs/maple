@@ -10,8 +10,8 @@ import {
 	type StoryStep,
 } from "../../traces/effect-ui"
 import { formatEventOffset } from "../../traces/span-events"
-import type { IconName } from "../../ui/icon.helpers"
-import type { TypographyTone } from "../../ui/typography.helpers"
+import type { IconName } from "../icon.helpers"
+import type { TypographyTone } from "../typography.helpers"
 import { Badge } from "../Display"
 import { Heading } from "../Heading"
 import { Icon } from "../Icon"

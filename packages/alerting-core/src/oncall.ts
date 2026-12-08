@@ -1,5 +1,5 @@
 import { Array as Arr, DateTime, Option, Order, String as Str } from "effect"
-import { ONCALL_LOOKAROUND_MS } from "@maple/domain/http"
+import { ONCALL_LOOKAROUND_MS } from "@maple/domain/http/oncall-schedules"
 import type {
 	OnCallLayer,
 	OnCallOverride,
@@ -7,7 +7,7 @@ import type {
 	OnCallRotation,
 	OnCallScheduleConfig,
 	OnCallWeekday,
-} from "@maple/domain/http"
+} from "@maple/domain/http/oncall-schedules"
 import type { OnCallOverrideId, UserId } from "@maple/primitives"
 
 // Pure on-call resolution. Handoffs and restrictions are local wall-clock times in the

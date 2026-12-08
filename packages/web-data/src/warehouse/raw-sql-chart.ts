@@ -2,7 +2,7 @@ import { Effect, Schema } from "effect"
 import { RawSqlExecuteRequest, RawSqlDisplayType } from "@maple/domain/http"
 import { MapleInternalHttp } from "./warehouse-services"
 import { WarehouseDateTimeString, decodeInput, runWarehouseQuery } from "./effect-utils"
-import { rawSqlRowsForDisplay } from "@maple/query-engine"
+import { rawSqlRowsForDisplay } from "@maple/query-client"
 
 // Raw SQL chart server function (widget data source `raw_sql_chart`).
 //

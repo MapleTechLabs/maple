@@ -3,8 +3,8 @@
 import { AnomalyIncidentNotFoundError } from "@maple/domain/http"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect } from "effect"
-import { defineNativePage } from "../../native/island"
-import { anomalyPageSpec } from "../../native/pages/anomalies"
+import { defineNativePage } from "../../island"
+import { anomalyPageSpec } from "../../pages/anomalies"
 import {
 	ANOMALY_ID,
 	ANOMALY_NOW,
@@ -15,12 +15,12 @@ import {
 	LINK_ISSUES,
 	LINKED_ISSUE,
 	RESOLVED,
-} from "../../native/pages/anomalies/fixture-wire"
+} from "../../pages/anomalies/fixture-wire"
 import {
 	type AnomalyAnswers,
 	type AnomalySeed,
 	anomalyIslandFixturePage,
-} from "../../native/pages/anomalies/fixtures"
+} from "../../pages/anomalies/fixtures"
 import { AppRoute } from "../../route"
 import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"

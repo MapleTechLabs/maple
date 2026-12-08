@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
-import { textLinkClass } from "../ui/text-link.helpers"
+import { textLinkClass } from "./text-link.helpers"
 import { Icon } from "./Icon"
 
 // `DocsLink` (Effect UI): a docs link under an empty state, muted text and an external-link glyph

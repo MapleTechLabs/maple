@@ -43,11 +43,11 @@ const collectTsFiles = (dir: string): ReadonlyArray<string> => {
 	return results
 }
 
-test("apps/api and packages/backend never import @maple/security-audit root", () => {
+test("apps/api, apps/ai and packages/backend never import @maple/security-audit root", () => {
 	// Root pulls 181 KB of vendored skill markdown, CJS validators, and the 6-phase audit engine.
 	// Use `@maple/security-audit/{store,schema,ecosystems,scope-path}` instead.
 	const rootImport = /from\s+["']@maple\/security-audit["']/
-	const dirs = [join(ROOT, "apps/api/src"), join(ROOT, "packages/backend/src")]
+	const dirs = [join(ROOT, "apps/api/src"), join(ROOT, "apps/ai/src"), join(ROOT, "packages/backend/src")]
 	const offending = dirs.flatMap((dir) =>
 		collectTsFiles(dir)
 			.filter((file) => rootImport.test(readFileSync(file, "utf8")))

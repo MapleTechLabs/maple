@@ -13,8 +13,7 @@ import { AuditIntakeQueue, MapleDb, prdOnlyBinding } from "@maple/infra/cloudfla
 import { dischargeRuntimeContext } from "@maple/infra/worker-runtime"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { Context, Effect, Layer, Option } from "effect"
-import { securityAuditWorkflowControl } from "../security-audit/workflow-control"
-import { isWorkersAiBinding, viaGateway, WorkersAiGateway } from "../platform/WorkersAiHttpClient"
+import { isWorkersAiBinding, viaGateway, WorkersAiGateway } from "@maple/ai-platform/workers-ai-http-client"
 import {
 	AuditEventsQueueProducer,
 	DataSourceDevelopmentCallLimit,
@@ -23,9 +22,7 @@ import {
 	McpToolsRateLimit,
 	RateLimitBindingError,
 	type RateLimiter,
-	SecurityAuditWorkflowStarter,
 } from "@maple/backend/platform/bindings"
-import type { SecurityAuditWorkflowPayload } from "@maple/domain/security-audit"
 import { type ChatSessionNamespace, layerChatSessions } from "@maple/backend/platform/chat-sessions"
 import { envPorts } from "@maple/backend/platform/env-ports"
 import { layerMapleDbConnection } from "@maple/backend/platform/pg-connection-source"
@@ -171,11 +168,9 @@ export const aiPorts = (
 	env: Record<string, unknown>,
 	workersAi: typeof WorkersAiGateway.Service,
 	chatSessions: ChatSessionNamespace,
-	audits: Cloudflare.WorkflowHandle<SecurityAuditWorkflowPayload>,
 ) =>
 	Layer.mergeAll(
 		Layer.succeed(WorkersAiGateway, workersAi),
-		Layer.succeed(SecurityAuditWorkflowStarter, securityAuditWorkflowControl(audits)),
 		Layer.succeed(McpToolsRateLimit, limiter(clients.mcpToolsRateLimit)),
 		aiSessionPorts(clients),
 		layerMapleDbConnection(env),

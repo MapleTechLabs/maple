@@ -21,7 +21,7 @@ import {
 	valueHeight,
 	valueTop,
 } from "../../charts/diverging-bars"
-import { typographyClass } from "../../ui/typography.helpers"
+import { typographyClass } from "../typography.helpers"
 import { ChartNoData } from "../ChartFrame"
 import { Separator } from "../Display"
 import { HStack, VStack } from "../Stack"

@@ -1,4 +1,4 @@
-import { summarizeSampling } from "@maple/query-engine"
+import { summarizeSampling } from "@maple/query-client"
 import { wireString } from "./effect-utils"
 
 type ServiceExternalTargetType = "http" | "messaging" | "rpc"
