@@ -116,7 +116,7 @@ Third, **we lowered the slow-phase budget to 16 ms** for both `View` and `Flush`
 			depth: 1,
 			start: 900,
 			end: 960,
-			kind: "dropped",
+			kind: "superseded",
 			attr: "interrupted: switch (superseded)",
 		},
 		{
@@ -289,6 +289,12 @@ export const DebouncedSearchInput = Html.component({
 				WaitSearchDebounce.make({ generation, delayMs: delayOf($.props) }),
 			)
 		},
+		ClickedClear: ($) => {
+			const generation = $.model.generation + 1
+			return $.evolve({ draft: "", generation }).run(
+				WaitSearchDebounce.make({ generation, delayMs: delayOf($.props) }),
+			)
+		},
 		CompletedDebounce: ($, { generation }) => {
 			if (generation !== $.model.generation) return $.model
 			return $.emit(DebouncedSearchInputEvents.ChangedSearch({ value: Str.trim($.model.draft) }))
@@ -388,13 +394,13 @@ With fixed-latency fake fetchers (150 ms API, 400 ms warehouse) over the real Ef
 
 Finally, we enabled Effect UI's `QueryPersistence.layerKvs` over `localStorage` for a strict opt-in list of non-telemetry reads (signal presence, sources, integration statuses, SLO lists). Never logs, traces, error payloads, members, API keys or viewer grants. Because `localStorage` has no cross-tab lock, our wrapper (`apps/web/src/queries/persistence.ts`) versions entries by `${buildCommitSha}:${lastSignedOutAt}`, checks the sign-out marker both before and after every write (undoing a write if another tab signed out mid-flight), and enforces a lint rule so every sign-out path clears the prefix first.
 
-To make sure preloads never silently drift out of sync with what pages actually read, `preload-parity.test.ts` mounts every preloaded page in an Effect UI `Story` and asserts that every preloaded query key matches the cache key the page watches. Change one argument on a page without updating its preload, and CI fails.
+To make sure preloads never silently drift out of sync with what pages actually read, `preload-coverage.test.ts` (`apps/web/src/queries/preload-coverage.test.ts`) mounts every preloaded page in an Effect UI `Story` and asserts that every preloaded query key matches the cache key the page watches. Change one argument on a page without updating its preload, and CI fails.
 
 ## Keeping it fast
 
 Optimizations rot fast if you only measure them once. Two things keep these numbers from slipping back:
 
-First, **real browser and Story regression guards**. Every fix above landed with a test that fails if you revert it: `service-map-pan.browser.test.ts` asserts a pan step reuses every map layer in Chromium; `log-sheet-hover.browser.test.ts` asserts hovering leaves the highlighted code DOM mounted; `make-navigation.test.ts` verifies stream queries release navigations on first emission; `preload-parity.test.ts` checks every preload key. On our interactive dashboard grid benchmark (`docs/benchmarks/dashboard-grid-native-2026-12-02.json`), a 50-tile board on Effect UI now drags and resizes with **0 dropped frames, 0 long tasks, 0 tile-content re-renders**, and a **16.7 ms p95 frame time**.
+First, **real browser and Story regression guards**. Every fix above landed with a test that fails if you revert it: `service-map-pan.browser.test.ts` asserts a pan step reuses every map layer in Chromium; `log-sheet-hover.browser.test.ts` asserts hovering leaves the highlighted code DOM mounted; `make-navigation.test.ts` verifies stream queries release navigations on first emission; `preload-coverage.test.ts` checks every preload key. On our interactive dashboard grid benchmark (`docs/benchmarks/dashboard-grid-native-2026-12-02.json`), a 50-tile board on Effect UI now drags and resizes with **0 dropped frames, 0 long tasks, 0 tile-content re-renders**, and a **16.7 ms p95 frame time**.
 
 Second, **the traces stay on in production**. Every deploy of `maple-web` tags its spans with `vcs.ref.head.revision`, links Web Vitals to `pageload` spans, and emits `effect_ui.update`, `effect_ui.view` and `effect_ui.flush` whenever a visible tab crosses 16 ms. When the next regression ships, we won't hear about it from a vague "the app feels sluggish" message. We'll see the exact route, component and message in the waterfall.
 

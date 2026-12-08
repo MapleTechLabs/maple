@@ -34,8 +34,11 @@ Effect.runFork(
 	Layer.launch(BrowserHost.mount(App, {}, root).pipe(Layer.provide(maple.layer))),
 )
 
-// On every client-side route transition (link click, Back, Forward):
-maple.navigated(window.location.pathname)
+// Call inside your router's route-change callback (link click, Back, Forward),
+// not on initial mount: `MapleEffectUi.make` already opens the initial `pageload` span.
+const onRouteChange = (pathname: string) => {
+	maple.navigated(pathname)
+}
 ```
 
 `MapleEffectUi.make` builds on [`MapleFlush.make`](/docs/sdks/effect-client#mapleflushmake), so flush on unload, sessions, session replay, privacy, web vitals and global error capture all work the same way as the browser entry point. It accepts every `MapleFlush.make` option.
