@@ -210,13 +210,15 @@ export const LiveStep = (h: H, inputs: LiveInputs) => {
 	// A connected provider is not data yet; what is not connected yet waits here.
 	const notConnected = Arr.filter(providers, (platform) => !connected.includes(platform))
 	const onlyTracesArrived = arriving.length === 1 && arriving[0]?.signal === "traces"
+	const isFindingsPending = inputs.live._tag === "Idle" || inputs.live._tag === "Loading"
 	// When only traces have arrived, don't celebrate a synthetic `maple-test` trace as live:
-	// if the user sent a test trace, wait until `findings` confirms an own service; otherwise
-	// hold back once `findings` settles with only test/demo services.
+	// if the user sent a test trace, wait while `findings` is loading (never block on a failed read)
+	// and while `findings` reports no own services; otherwise hold back only when `findings`
+	// settled with test/demo services and no own services.
 	const isOnlyTestTrace =
 		onlyTracesArrived &&
 		(connect.testTrace._tag === "Sent"
-			? findings === null || findings.ownServiceCount === 0
+			? isFindingsPending || (findings !== null && findings.ownServiceCount === 0)
 			: findings !== null && findings.serviceCount > 0 && findings.ownServiceCount === 0)
 	const isLive = arriving.length > 0 && !isOnlyTestTrace
 	const chipCount = arriving.length + connected.length + (invited === 0 ? 0 : 1)

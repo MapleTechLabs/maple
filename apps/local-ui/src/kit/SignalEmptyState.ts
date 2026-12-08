@@ -193,7 +193,17 @@ const SendLocalTestTrace = Command.make(
 				trimmedKey.length > 0
 					? HttpClientRequest.setHeader(baseRequest, "x-maple-ingest-key", trimmedKey)
 					: baseRequest
-			const res = yield* http.execute(request)
+			const res = yield* http.execute(request).pipe(
+				Effect.timeout("10 seconds"),
+				Effect.mapError((err) =>
+					err._tag === "TimeoutError"
+						? {
+								_tag: "Error" as const,
+								message: "Timed out waiting for the local server to answer.",
+							}
+						: err,
+				),
+			)
 			if (res.status === 401) {
 				return yield* Effect.fail({
 					_tag: "NeedsKey" as const,
@@ -338,9 +348,15 @@ const ConnectGuideWidget = Html.component({
 						]
 					: []),
 			),
-			Typography(h, { as: "p", size: "xs", tone: "muted" }).children(
-				"No API key needed. Local Maple takes OTLP over HTTP only, so keep the protocol line (or use `maple run -- <cmd>`).",
-			),
+			...(model.needsKey
+				? []
+				: [
+						Typography(h, { as: "p", size: "xs", tone: "muted" }).children(
+							"No API key needed. Local Maple takes OTLP over HTTP only, so keep the protocol line (or use ",
+							InlineCode(h).children("maple run -- <cmd>"),
+							").",
+						),
+					]),
 			HStack(h, { gap: "4", align: "center", wrap: true }).children(
 				h.a
 					.attrs({

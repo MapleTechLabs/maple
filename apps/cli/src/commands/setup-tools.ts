@@ -504,15 +504,24 @@ export const runCommand = Command.make("run", {
 				),
 			)
 			const cmd = Array.from(a.command)
-			const exitCode = yield* Effect.promise(() => {
-				const proc = Bun.spawn(cmd, {
-					env: childEnv,
-					stdin: "inherit",
-					stdout: "inherit",
-					stderr: "inherit",
-				})
-				return proc.exited
-			})
+			const exitCode = yield* Effect.tryPromise({
+				try: () => {
+					const proc = Bun.spawn(cmd, {
+						env: childEnv,
+						stdin: "inherit",
+						stdout: "inherit",
+						stderr: "inherit",
+					})
+					return proc.exited
+				},
+				catch: (err) => (err instanceof Error ? err.message : String(err)),
+			}).pipe(
+				Effect.catch((message) =>
+					Console.error(`${red("✗")} cannot run ${cmd[0] ?? "command"}: ${message}`).pipe(
+						Effect.as(127),
+					),
+				),
+			)
 			if (exitCode !== 0) {
 				process.exitCode = exitCode
 			}
