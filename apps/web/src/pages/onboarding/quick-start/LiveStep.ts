@@ -204,11 +204,10 @@ export const isLiveOnlyTestTrace = (connect: ConnectData, live: LiveData): boole
 		(entry) => presenceOf(connect.presence, entry.signal).status === "present",
 	)
 	const onlyTracesArrived = arriving.length === 1 && arriving[0]?.signal === "traces"
-	const isFindingsPending = live._tag === "Idle" || live._tag === "Loading"
 	return (
 		onlyTracesArrived &&
 		(connect.testTrace._tag === "Sent"
-			? isFindingsPending || (findings !== null && findings.ownServiceCount === 0)
+			? findings === null || findings.ownServiceCount === 0
 			: findings !== null && findings.serviceCount > 0 && findings.ownServiceCount === 0)
 	)
 }
