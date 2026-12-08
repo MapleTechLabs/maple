@@ -93,6 +93,39 @@ export const planetScaleWebhookTimestampMillis = (payload: PlanetScaleWebhookPay
 	return Number.isSafeInteger(epochMs) ? epochMs : null
 }
 
+/**
+ * Maximum clock skew / delivery age accepted at HTTP ingress for a signed PlanetScale
+ * webhook payload (±10 minutes).
+ *
+ * PlanetScale signs the raw JSON body (`X-PlanetScale-Signature`, HMAC-SHA256 hex) which
+ * carries `timestamp` in Unix epoch seconds. PlanetScale expects a 2xx response within 2 s
+ * and does not publish an exact retry schedule, only that it retries failed deliveries and
+ * disables webhooks after repeated failures. Because Maple acknowledges within milliseconds
+ * of enqueueing onto Cloudflare Queues, ±10 minutes absorbs clock skew and short retries
+ * while keeping every accepted delivery well inside the 90-day `planetscale_issue_receipts`
+ * and `planetscale_events` dedupe retention window — closing both post-retention replays
+ * and the timestamp-less bypass where `occurredAtMs` fell back to `receivedAt`.
+ */
+export const PLANETSCALE_WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS = 10 * 60
+export const PLANETSCALE_WEBHOOK_TIMESTAMP_TOLERANCE_MS =
+	PLANETSCALE_WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS * 1_000
+
+export type PlanetScaleTimestampCheck =
+	| { readonly _tag: "ok"; readonly timestampMs: number }
+	| { readonly _tag: "missing" }
+	| { readonly _tag: "stale"; readonly timestampMs: number; readonly driftMs: number }
+
+export const checkPlanetScaleWebhookTimestamp = (
+	payload: PlanetScaleWebhookPayload,
+	nowMs: number,
+	toleranceMs: number = PLANETSCALE_WEBHOOK_TIMESTAMP_TOLERANCE_MS,
+): PlanetScaleTimestampCheck => {
+	const timestampMs = planetScaleWebhookTimestampMillis(payload)
+	if (timestampMs === null) return { _tag: "missing" }
+	const driftMs = Math.abs(nowMs - timestampMs)
+	return driftMs > toleranceMs ? { _tag: "stale", timestampMs, driftMs } : { _tag: "ok", timestampMs }
+}
+
 export const PLANETSCALE_WEBHOOK_ADAPTER: SignalSourceAdapter<
 	PlanetScaleWebhookAdapterInput,
 	PlanetScaleWebhookAdapterContext

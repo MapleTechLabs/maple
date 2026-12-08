@@ -11,12 +11,14 @@ import {
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
 import {
+	PLANETSCALE_WEBHOOK_EVENTS,
+	PLANETSCALE_WEBHOOK_TIMESTAMP_TOLERANCE_MS,
 	PlanetScaleWebhookPayload,
+	checkPlanetScaleWebhookTimestamp,
 	classifyPlanetScaleEvent,
 	decodePlanetScaleWebhookPayload,
 	deployRequestNumber,
 	insertPlanetScaleEvent,
-	PLANETSCALE_WEBHOOK_EVENTS,
 	planetScaleIssueFingerprint,
 	projectPlanetScaleWebhookEvent as projectPlanetScaleWebhookEventResult,
 	truncateToSecond,
@@ -59,6 +61,57 @@ describe("verifyPlanetScaleSignature", () => {
 
 	it("rejects a signature of the expected length in other characters", () => {
 		assert.isFalse(verifyPlanetScaleSignature(OOM_PAYLOAD, "shh", Str.repeat(64)("\u00e9")))
+	})
+})
+
+describe("checkPlanetScaleWebhookTimestamp", () => {
+	const nowMs = 1_700_000_000_000
+	const nowSec = nowMs / 1_000
+	const toleranceSec = PLANETSCALE_WEBHOOK_TIMESTAMP_TOLERANCE_MS / 1_000
+
+	const payloadWith = (timestamp?: number | null): PlanetScaleWebhookPayload => ({
+		event: "branch.out_of_memory",
+		...(timestamp === undefined ? undefined : { timestamp }),
+	})
+
+	it("accepts timestamps within the ±10 minute tolerance window (inclusive)", () => {
+		assert.deepStrictEqual(checkPlanetScaleWebhookTimestamp(payloadWith(nowSec), nowMs), {
+			_tag: "ok",
+			timestampMs: nowMs,
+		})
+		assert.strictEqual(
+			checkPlanetScaleWebhookTimestamp(payloadWith(nowSec - toleranceSec), nowMs)._tag,
+			"ok",
+		)
+		assert.strictEqual(
+			checkPlanetScaleWebhookTimestamp(payloadWith(nowSec + toleranceSec), nowMs)._tag,
+			"ok",
+		)
+	})
+
+	it("rejects timestamps older or newer than the tolerance window", () => {
+		const past = checkPlanetScaleWebhookTimestamp(payloadWith(nowSec - toleranceSec - 1), nowMs)
+		assert.strictEqual(past._tag, "stale")
+		const future = checkPlanetScaleWebhookTimestamp(payloadWith(nowSec + toleranceSec + 1), nowMs)
+		assert.strictEqual(future._tag, "stale")
+	})
+
+	it("rejects missing, null, non-positive, or non-finite timestamps", () => {
+		assert.deepStrictEqual(checkPlanetScaleWebhookTimestamp(payloadWith(undefined), nowMs), {
+			_tag: "missing",
+		})
+		assert.deepStrictEqual(checkPlanetScaleWebhookTimestamp(payloadWith(null), nowMs), {
+			_tag: "missing",
+		})
+		assert.deepStrictEqual(checkPlanetScaleWebhookTimestamp(payloadWith(0), nowMs), { _tag: "missing" })
+		assert.deepStrictEqual(checkPlanetScaleWebhookTimestamp(payloadWith(-10), nowMs), { _tag: "missing" })
+		assert.deepStrictEqual(checkPlanetScaleWebhookTimestamp(payloadWith(Number.NaN), nowMs), {
+			_tag: "missing",
+		})
+		assert.deepStrictEqual(
+			checkPlanetScaleWebhookTimestamp(payloadWith(Number.POSITIVE_INFINITY), nowMs),
+			{ _tag: "missing" },
+		)
 	})
 })
 

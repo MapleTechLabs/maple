@@ -5,6 +5,7 @@ import { readBoundedText } from "@maple/backend/http/bounded-body"
 import { PlanetScaleConnectionService } from "@maple/backend/services/integrations/PlanetScaleConnectionService"
 import { PlanetScaleWebhookService } from "@maple/backend/services/integrations/PlanetScaleWebhookService"
 import {
+	checkPlanetScaleWebhookTimestamp,
 	classifyPlanetScaleEvent,
 	decodePlanetScaleWebhookPayload,
 	projectPlanetScaleWebhookEvent,
@@ -131,6 +132,17 @@ export const PlanetScaleWebhookRouter = HttpRouter.use((router) =>
 				return yield* reject(400, "parse_rejected", "Unrecognized payload")
 			}
 			const payload = payloadResult.value
+			const now = yield* Clock.currentTimeMillis
+			// Reject missing or stale timestamps with 400 (permanent client error, never 5xx)
+			// so captured deliveries cannot be replayed past the 90-day receipt window or without
+			// a signed timestamp (which would bypass receipt dedupe via a fresh `receivedAt`).
+			const timestampCheck = checkPlanetScaleWebhookTimestamp(payload, now)
+			if (timestampCheck._tag === "missing") {
+				return yield* reject(400, "missing_timestamp", "Missing or invalid webhook timestamp")
+			}
+			if (timestampCheck._tag === "stale") {
+				return yield* reject(400, "stale_timestamp", "Webhook timestamp outside tolerance")
+			}
 
 			// Events switched off: acknowledged so PlanetScale stops retrying, and dropped.
 			if (!connection.eventsEnabled) {
@@ -160,7 +172,6 @@ export const PlanetScaleWebhookRouter = HttpRouter.use((router) =>
 				})
 				return textResponse("ok", 200)
 			}
-			const now = yield* Clock.currentTimeMillis
 			const event = yield* Effect.fromResult(
 				projectPlanetScaleWebhookEvent({
 					orgId,

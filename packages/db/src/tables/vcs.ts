@@ -482,6 +482,25 @@ export const PrReviewSettings = PG.table("pr_review_settings", {
 	tenantColumn: "orgId",
 })
 
+/**
+ * Short-TTL replay guard for verified VCS webhook deliveries.
+ *
+ * GitHub signs only the raw request body (`X-Hub-Signature-256`) and carries no signed timestamp,
+ * so each verified delivery that produces queue work claims both its delivery header digest
+ * (`delivery:<sha256>`) and its signed body digest (`body:<sha256>`) atomically before enqueueing.
+ * Claims are released if queue enqueue fails so provider redeliveries of failed deliveries succeed;
+ * expired rows are swept by the API worker's hourly retention cron.
+ */
+export const VcsWebhookDeliveries = PG.table("vcs_webhook_deliveries", {
+	columns: {
+		provider: PG.brand(PG.text, VcsProviderId),
+		deliveryKey: PG.column(PG.text, { name: "delivery_key" }),
+		expiresAt: PG.column(PG.timestamptzMillis, { name: "expires_at" }),
+	},
+	primaryKey: { columns: ["provider", "deliveryKey"], name: "vcs_webhook_deliveries_provider_key_pk" },
+	indexes: [PG.index("vcs_webhook_deliveries_expires_idx", ["expiresAt"])],
+})
+
 export type VcsInstallationRow = PG.SelectRowOf<typeof VcsInstallations>
 export type VcsRepositoryRow = PG.SelectRowOf<typeof VcsRepositories>
 export type VcsCommitRow = PG.SelectRowOf<typeof VcsCommits>
@@ -489,3 +508,4 @@ export type VcsRepositoryBranchRow = PG.SelectRowOf<typeof VcsRepositoryBranches
 export type PrReviewRow = PG.SelectRowOf<typeof PrReviews>
 export type PrReviewFindingRow = PG.SelectRowOf<typeof PrReviewFindings>
 export type PrReviewReplyRow = PG.SelectRowOf<typeof PrReviewReplies>
+export type VcsWebhookDeliveryRow = PG.SelectRowOf<typeof VcsWebhookDeliveries>
