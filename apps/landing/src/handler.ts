@@ -107,10 +107,15 @@ const withHeaders = (response: Response, set: Record<string, string>): Response 
 /** RFC 8288 alternate link, so a client that got HTML can find the markdown without guessing. */
 const alternateLink = (twinUrl: URL): string => `<${twinUrl}>; rel="alternate"; type="text/markdown"`
 
-/** The moved page's new URL, query kept, or null. `/docs/api` and `/docs/api/` both match. */
+/**
+ * The moved page's new URL, query kept, or null. `/docs/api` and `/docs/api/` both match. Pages
+ * are served at `/path/`, so the slash goes on here: one hop, not a 301 then a 308.
+ */
 export const movedTo = (url: URL): string | null => {
 	const target = REDIRECTS.get(Str.replace(/(.)\/+$/, "$1")(url.pathname))
-	return target === undefined ? null : `${target}${url.search}`
+	if (target === undefined) return null
+	const page = markdownTwin(target) === null || Str.endsWith("/")(target) ? target : `${target}/`
+	return `${page}${url.search}`
 }
 
 const LOCALE_PATH = /^\/(ja|ko)\//

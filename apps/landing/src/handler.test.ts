@@ -6,6 +6,7 @@ import {
 	handleRequest,
 	isApiPath,
 	markdownTwin,
+	movedTo,
 	notFoundMarkdown,
 } from "./handler"
 import { String as Str } from "effect"
@@ -130,14 +131,20 @@ describe("trailing slash", () => {
 })
 
 describe("moved pages", () => {
+	it("sends a moved page to its target's slash form in one hop, and keeps .md targets as files", () => {
+		expect(movedTo(new URL("https://maple.dev/changelog/2026-07"))).toBe("/changelog/")
+		expect(movedTo(new URL("https://maple.dev/docs/api.md"))).toBe("/docs/reference/api.md")
+		expect(movedTo(new URL("https://maple.dev/pricing/"))).toBeNull()
+	})
+
 	it("answers a moved page with a permanent redirect, with or without the slash, keeping the query", async () => {
 		for (const path of ["/docs/api", "/docs/api/"]) {
 			const res = await get(path, { Accept: BROWSER_ACCEPT })
 			expect(res.status).toBe(301)
-			expect(res.headers.get("Location")).toBe("/docs/reference/api")
+			expect(res.headers.get("Location")).toBe("/docs/reference/api/")
 		}
 		const res = await get("/docs/mcp/?ref=x")
-		expect(res.headers.get("Location")).toBe("/docs/reference/mcp?ref=x")
+		expect(res.headers.get("Location")).toBe("/docs/reference/mcp/?ref=x")
 	})
 })
 
