@@ -11,7 +11,7 @@ import { styleText } from "@maple/views/kit/style-text"
 import { ANY_SERIES, type ChartAbsolute } from "@maple/views/lib/infra-chart-units"
 import { Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { HostSeriesSummary, K8sChart, type SeriesRead } from "../../native/kit/InfraCharts"
+import { HostSeriesSummary, K8sChart, type SeriesRead } from "../../kit/InfraCharts"
 import { BenchMessage, type BenchState, defineChartBench } from "./chart-bench"
 
 // `/lab/bench/infra`: the host and k8s detail charts in one linked-cursor group, over synthetic rows.

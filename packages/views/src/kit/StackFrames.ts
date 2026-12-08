@@ -12,7 +12,7 @@ import {
 	STACK_ROW_CLASS,
 	STACK_TOGGLE_CLASS,
 	stackFrameRows,
-} from "../ui/stack-frames.helpers"
+} from "./stack-frames.helpers"
 import { Icon } from "./Icon"
 import { Typography } from "./Typography"
 

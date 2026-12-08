@@ -1,6 +1,6 @@
 import { PROFILE_SPAN_IDS_MAX } from "@maple/domain/profiles"
 import { Array as Arr } from "effect"
-import * as Tabs from "../../ui/tabs.helpers"
+import * as Tabs from "../../kit/tabs.helpers"
 import type { SpanNodeData } from "../trace-data"
 
 export const TAB_VALUES = ["details", "logs", "infrastructure", "profile"] as const

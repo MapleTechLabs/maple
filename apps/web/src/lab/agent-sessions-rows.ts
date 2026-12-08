@@ -1,4 +1,4 @@
-import type { SessionRow } from "../native/pages/agent-sessions/list/schemas"
+import type { SessionRow } from "../pages/agent-sessions/list/schemas"
 import { String as Str } from "effect"
 
 // Agent session rows chosen for the shapes that break

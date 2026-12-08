@@ -9,8 +9,8 @@ import {
 	filterChipDotOffStyles,
 	filterChipPressedBorderStyles,
 	filterChipVariants,
-} from "../ui/filter-chip.styles"
-import { statusDotVariants } from "../ui/status-dot.styles"
+} from "./filter-chip.styles"
+import { statusDotVariants } from "./status-dot.styles"
 
 // `FilterChip` (Effect UI): an on/off filter toggle with an optional tone dot and trailing count,
 // alone or as a ToggleGroup item, drawn as `../ui/filter-chip` draws it.

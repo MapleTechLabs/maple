@@ -6,11 +6,11 @@
  */
 import { DashboardDocument } from "@maple/domain/http"
 import { Array as Arr, Effect, Result, Schema, Stream, SubscriptionRef } from "effect"
-import { withLayouts } from "../../native/model/dashboards/kit/layout"
-import { VIEW_DASHBOARD_ID, viewIslandFixturePage } from "../../native/pages/dashboards/view/fixtures"
-import { ViewMessage } from "../../native/pages/dashboards/view/messages"
-import { UpdateBoardLayouts } from "../../native/pages/dashboards/view/writes-more"
-import { LiveDashboardBoard } from "../../native/queries/dashboard-view"
+import { withLayouts } from "../../pages/dashboards/model/kit/layout"
+import { VIEW_DASHBOARD_ID, viewIslandFixturePage } from "../../pages/dashboards/view/fixtures"
+import { ViewMessage } from "../../pages/dashboards/view/messages"
+import { UpdateBoardLayouts } from "../../pages/dashboards/view/writes-more"
+import { LiveDashboardBoard } from "../../queries/dashboard-view"
 import type { LayoutWrites } from "./dashboard-grid-harness"
 
 type Layout = Readonly<{ x: number; y: number; w: number; h: number }>

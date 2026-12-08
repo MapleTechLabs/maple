@@ -13,8 +13,8 @@ import { classStrings, splitToken } from "./design-rules.mjs"
 import { chainAfter, classArguments, classChunks, elementSites } from "./markup.mjs"
 import { ratcheted } from "./ratchet.mjs"
 
-/** Where kit components come from: the shared kit, its Effect UI port and each app's page kit. */
-const KIT_SOURCE = /(?:@maple\/views\/(?:ui|kit)\/|\/page\/kit\/|^\.\.?\/(?:\.\.\/)*kit\/)/
+/** Where kit components come from: the shared Effect UI kit and each app's kit. */
+const KIT_SOURCE = /(?:@maple\/views\/kit\/|^\.\.?\/(?:\.\.\/)*kit\/)/
 /**
  * Kit components that own their whole look, by name with a lowercase first letter (`Badge` is
  * `badge`). Wrappers that draw none (`Pressable`, `TruncatedText`, `HStack`, `Typography`) are not
@@ -479,14 +479,14 @@ const oneStepTrail = {
 		docs: { description: "Step progress is drawn by the kit's answerTrail, never hand-rolled." },
 		messages: {
 			oneStepTrail:
-				"A hand-rolled step trail. Use `answerTrail` from `@maple/views/ui/answer-trail` so every wizard shows progress the same way: done steps as answer chips, the current one underlined.",
+				"A hand-rolled step trail. Use `AnswerTrail` from `@maple/views/kit/AnswerTrail` so every wizard shows progress the same way: done steps as answer chips, the current one underlined.",
 		},
 	},
 	create(context) {
 		const filename = (context.filename ?? context.getFilename()).replaceAll("\\", "/")
 		if (
-			filename.endsWith("packages/views/src/ui/answer-trail.ts") ||
-			filename.endsWith("packages/views/src/kit/AnswerTrail.ts")
+			filename.endsWith("packages/views/src/kit/AnswerTrail.ts") ||
+			filename.endsWith("packages/views/src/kit/answer-trail.helpers.ts")
 		)
 			return {}
 		const isStep = (node) => node?.type === "Literal" && node.value === "step"

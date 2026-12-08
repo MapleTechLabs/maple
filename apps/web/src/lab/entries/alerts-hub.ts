@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { HUB_STATES } from "../../native/pages/alerts/hub/states"
+import { HUB_STATES } from "../../pages/alerts/hub/states"
 import { hubNativeLab } from "../hub-native-lab"
 
 // `/lab/alerts-hub?item=<state>&data=worst`: the alerts hub (Effect UI) inside the real shell, every

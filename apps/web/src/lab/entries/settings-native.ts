@@ -2,20 +2,20 @@
 // @effect-diagnostics experimentalApiUsage:off
 import * as Policy from "@maple/domain/policy"
 import { Effect } from "effect"
-import { defineNativePage } from "../../native/island"
-import { ACME_ORG } from "../../native/pages/settings/general/fixtures"
-import { fixtureKeys, VIEWER_ID } from "../../native/pages/settings/keys/fixture-keys"
-import { fixtureInvitations, fixtureMembers } from "../../native/pages/settings/members/fixture-members"
-import { fixtureDomains } from "../../native/pages/settings/domains/fixture-domains"
-import { fixtureRoleHolders, fixtureRoleList, ON_CALL } from "../../native/pages/settings/roles/fixture-roles"
+import { defineNativePage } from "../../island"
+import { ACME_ORG } from "../../pages/settings/general/fixtures"
+import { fixtureKeys, VIEWER_ID } from "../../pages/settings/keys/fixture-keys"
+import { fixtureInvitations, fixtureMembers } from "../../pages/settings/members/fixture-members"
+import { fixtureDomains } from "../../pages/settings/domains/fixture-domains"
+import { fixtureRoleHolders, fixtureRoleList, ON_CALL } from "../../pages/settings/roles/fixture-roles"
 import {
 	type SettingsAnswers,
 	type SettingsSeeds,
 	sessionOf,
 	settingsIslandFixturePage,
-} from "../../native/pages/settings/page/fixtures"
-import { settingsPageSpec } from "../../native/pages/settings/page"
-import type { SettingsTab } from "../../native/pages/settings/page/nav"
+} from "../../pages/settings/page/fixtures"
+import { settingsPageSpec } from "../../pages/settings/page"
+import type { SettingsTab } from "../../pages/settings/page/nav"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 

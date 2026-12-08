@@ -3,7 +3,7 @@ import { Mount } from "effect/ui"
 import { BrowserHost, Html } from "effect/ui/html"
 import { Effect, Fiber, Layer, Schema, Stream } from "effect"
 import { afterEach, describe, expect, test, vi } from "vitest"
-import { liftPlacedToTopLayer } from "../ui/overlay/top-layer"
+import { liftPlacedToTopLayer } from "./overlay/top-layer"
 import { Dialog } from "./Dialog"
 import { DialogHeader, DialogPortal, DialogTitle } from "./DialogView"
 

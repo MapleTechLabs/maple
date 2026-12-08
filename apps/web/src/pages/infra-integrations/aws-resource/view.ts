@@ -1,0 +1,253 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/** The AWS resource page's body (Effect UI), as the Foldkit `aws/resource/view`: tiles, charts, traced panel. */
+import type { Html } from "effect/ui/html"
+import { AWS_INFRA_KINDS, type AwsInfraKindId } from "@maple/domain/aws-infra"
+import {
+	EMPTY_VALUE,
+	formatBytes,
+	formatErrorRate,
+	formatLatency,
+	formatPercent,
+	formatRate,
+	formatUptime,
+} from "@maple/ui/lib/format"
+import type { Tone } from "@maple/ui/lib/tone"
+import type { ThemeColors } from "@maple/views/charts/theme-colors"
+import type { LoadFailure } from "@maple/views/data/load-failure"
+import { LinkButton } from "@maple/views/kit/Button"
+import type * as Chart from "@maple/views/kit/charts/Chart"
+import { ChartError, ChartLoading } from "@maple/views/kit/ChartState"
+import { Icon } from "@maple/views/kit/Icon"
+import { Panel, PanelHeader } from "@maple/views/kit/Panel"
+import { HStack } from "@maple/views/kit/Stack"
+import { Array as Arr, Record as Rec } from "effect"
+import { AsyncResult } from "effect/reactivity"
+import { HOT, type Judgement, judge, perMinute, tracedAs } from "../model/aws/derive"
+import { type BucketRow, CHARTS, type Figure, figureOf } from "./charts"
+import type { TracedService } from "../model/kit/traced"
+import { AppRoute, hrefOf } from "../../../route"
+import { IntegrationNotConnected } from "../../../kit/InfraIntegrationParts"
+import { MetricChartCards, MetricChartsLoading } from "../../../kit/MetricChartCards"
+import { StatRail, StatRailItem } from "../../../kit/StatRail"
+
+const MUTED = "text-muted-foreground"
+
+type Tile = Readonly<{
+	eyebrow: string
+	value: string
+	subline: string
+	tone?: Tone | undefined
+	spark?: ReadonlyArray<number> | undefined
+}>
+
+const percentTile = (eyebrow: string, figure: Figure | null): Tile => ({
+	eyebrow,
+	value: figure === null ? EMPTY_VALUE : formatPercent(figure.value / 100),
+	subline: figure === null ? "not reported" : `peak ${formatPercent(figure.peak / 100)}`,
+	tone: figure !== null && figure.value / 100 >= HOT ? "warn" : undefined,
+	spark: figure?.trend,
+})
+
+const perMinuteTile = (eyebrow: string, figure: Figure | null, windowMs: number): Tile => ({
+	eyebrow,
+	value: figure === null ? EMPTY_VALUE : formatRate(perMinute(figure.value, windowMs)),
+	subline: figure === null ? "not reported" : `${formatRate(figure.value)} in this window`,
+	spark: figure?.trend,
+})
+
+const rateTile = (eyebrow: string, part: number, whole: Figure | null): Tile => {
+	const rate = whole === null || whole.value <= 0 ? null : part / whole.value
+	return {
+		eyebrow,
+		value: rate === null ? EMPTY_VALUE : formatErrorRate(rate),
+		subline: rate === null ? "no traffic" : `${formatRate(part)} of ${formatRate(whole?.value ?? 0)}`,
+		tone: rate !== null && rate >= 0.01 ? "crit" : undefined,
+	}
+}
+
+const plainTile = (
+	eyebrow: string,
+	figure: Figure | null,
+	format: (value: number) => string,
+	peakLabel = "peak",
+): Tile => ({
+	eyebrow,
+	value: figure === null ? EMPTY_VALUE : format(figure.value),
+	subline: figure === null ? "not reported" : `${peakLabel} ${format(figure.peak)}`,
+	spark: figure?.trend,
+})
+
+const tilesOf = (
+	kind: AwsInfraKindId,
+	rows: ReadonlyArray<BucketRow>,
+	windowMs: number,
+): ReadonlyArray<Tile> => {
+	const f = (key: string) => figureOf(kind, rows, key)
+	switch (kind) {
+		case "ecs":
+			return [percentTile("CPU", f("cpu")), percentTile("Memory", f("memory"))]
+		case "ec2": {
+			const failed = f("statusFailed")
+			return [
+				percentTile("CPU", f("cpu")),
+				plainTile("Network in", f("networkIn"), formatBytes, "busiest bucket"),
+				plainTile("Network out", f("networkOut"), formatBytes, "busiest bucket"),
+				{
+					eyebrow: "Status checks",
+					value: (failed?.peak ?? 0) > 0 ? "failing" : failed === null ? EMPTY_VALUE : "passing",
+					subline: "instance and system",
+					tone: (failed?.peak ?? 0) > 0 ? "crit" : undefined,
+				},
+			]
+		}
+		case "loadBalancers": {
+			const requests = f("requests")
+			const errors = (f("target5xx")?.value ?? 0) + (f("elb5xx")?.value ?? 0)
+			return [
+				perMinuteTile("Requests / min", requests, windowMs),
+				rateTile("5xx", errors, requests),
+				plainTile("Target response", f("responseTime"), (seconds) => formatLatency(seconds * 1000)),
+			]
+		}
+		case "rds":
+			return [
+				percentTile("CPU", f("cpu")),
+				plainTile("Connections", f("connections"), (value) => String(Math.round(value))),
+				plainTile("Free storage", f("freeStorage"), formatBytes, "most"),
+				plainTile("Free memory", f("freeMemory"), formatBytes, "most"),
+			]
+		case "lambda": {
+			const invocations = f("invocations")
+			return [
+				perMinuteTile("Invocations / min", invocations, windowMs),
+				rateTile("Errors", f("errors")?.value ?? 0, invocations),
+				plainTile("Throttles", f("throttles"), formatRate, "busiest bucket"),
+				plainTile("Avg duration", f("duration"), formatLatency),
+			]
+		}
+		case "sqs":
+			return [
+				plainTile("Visible messages", f("visible"), (value) => formatRate(Math.round(value))),
+				plainTile("Oldest message", f("oldestAge"), formatUptime),
+				perMinuteTile("Sent / min", f("sent"), windowMs),
+			]
+	}
+}
+
+/** The resource's health from the same rules as its list row. */
+export const judgementOf = (kind: AwsInfraKindId, rows: ReadonlyArray<BucketRow>): Judgement => {
+	const readings = Rec.fromEntries(
+		Arr.flatMap(AWS_INFRA_KINDS[kind].metrics, (metric) => {
+			const figure = figureOf(kind, rows, metric.key)
+			return figure === null ? [] : [[metric.key, { value: figure.value, peak: figure.peak }] as const]
+		}),
+	)
+	return judge(kind, readings)
+}
+
+const Stat = <M>(h: Html.H<M>, label: string, value: string) =>
+	h.span.children(h.span.class(MUTED).children(label), value)
+
+const TracedPanel = <M>(h: Html.H<M>, service: TracedService | null, kind: AwsInfraKindId, name: string) =>
+	Panel(h).children(
+		PanelHeader(h, { title: service === null ? "Not traced" : `Traced as ${service.serviceName}` }),
+		h.div.class("px-4 pb-4 text-xs").children(
+			service === null
+				? h.p
+						.class(MUTED)
+						.children(
+							`No traced service is named ${name}. Set OTEL_SERVICE_NAME=${name} on the ${AWS_INFRA_KINDS[kind].noun} and its traces line up with these metrics.`,
+						)
+				: HStack(h, {
+						align: "center",
+						wrap: true,
+						className: "gap-x-6 gap-y-2 tabular-nums",
+					}).children(
+						Stat(h, "calls/min ", formatRate(service.throughput * 60)),
+						Stat(h, "errors ", formatErrorRate(service.errorRate)),
+						Stat(h, "p95 ", formatLatency(service.p95LatencyMs)),
+						LinkButton(
+							h,
+							{
+								size: "sm",
+								variant: "outline",
+								className: "ml-auto",
+								href: hrefOf(
+									AppRoute.Service({ serviceName: service.serviceName, search: {} }),
+								),
+							},
+							["Open service"],
+						),
+					),
+		),
+	)
+
+export const AwsIconMark = <M>(h: Html.H<M>) => Icon(h, "AwsIcon", { size: 16 })
+
+export type BodyInputs<M> = Readonly<{
+	kind: AwsInfraKindId
+	name: string
+	rows: ReadonlyArray<BucketRow>
+	windowMs: number
+	traced: AsyncResult.AsyncResult<ReadonlyArray<TracedService>, LoadFailure>
+	/** Null until the chart library loaded and the theme's colours are read. */
+	theme: ThemeColors | null
+	charts: Readonly<Record<string, Chart.Model>>
+	initChart: Chart.Model
+	onChart: (chartId: string, message: Chart.Message) => M
+	timeZone: string
+	isWaiting: boolean
+}>
+
+export const ResourceBody = <M>(h: Html.H<M>, inputs: BodyInputs<M>) => {
+	const { kind, rows } = inputs
+	if (rows.length === 0)
+		return IntegrationNotConnected(h, {
+			icon: AwsIconMark(h),
+			title: "No metrics in this window",
+			description: `CloudWatch sent nothing for this ${AWS_INFRA_KINDS[kind].noun} in this window. Widen the time range, or check that its region is streamed.`,
+			integration: "aws",
+			actionLabel: "Check the connection",
+			actionVariant: "outline",
+		})
+	const tiles = tilesOf(kind, rows, inputs.windowMs)
+	const theme = inputs.theme
+	return h.div.class("space-y-4").children(
+		StatRail(h, { columns: tiles.length === 2 ? 2 : tiles.length === 3 ? 3 : 4 }).children(
+			...Arr.map(tiles, (tile) =>
+				StatRailItem(h, {
+					eyebrow: tile.eyebrow,
+					value: tile.value,
+					subline: tile.subline,
+					tone: tile.tone,
+					spark: tile.spark,
+				}),
+			),
+		),
+		theme === null
+			? MetricChartsLoading(h, CHARTS[kind].length)
+			: MetricChartCards(h, {
+					idPrefix: "aws-resource",
+					linkedChartId: "aws-resource",
+					charts: CHARTS[kind],
+					buckets: rows,
+					models: inputs.charts,
+					initChart: inputs.initChart,
+					onChart: inputs.onChart,
+					theme,
+					timeZone: inputs.timeZone,
+					isWaiting: inputs.isWaiting,
+				}),
+		kind === "ecs" || kind === "lambda"
+			? AsyncResult.matchWithError(inputs.traced, {
+					onInitial: () => ChartLoading(h, { variant: "line", height: 64 }),
+					onDefect: () =>
+						ChartError(h, { height: 64 }).children("Couldn't load the traced service"),
+					onError: () => ChartError(h, { height: 64 }).children("Couldn't load the traced service"),
+					onSuccess: ({ value }) =>
+						TracedPanel(h, tracedAs(value, { kind, name: inputs.name }), kind, inputs.name),
+				})
+			: null,
+	)
+}

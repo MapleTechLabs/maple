@@ -3,7 +3,7 @@
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import type { VariantProps } from "@maple/ui/lib/variants"
-import { bubbleContentStyles, bubbleGroupStyles, bubbleVariants } from "../ui/bubble.styles"
+import { bubbleContentStyles, bubbleGroupStyles, bubbleVariants } from "./bubble.styles"
 
 // `Bubble` (Effect UI): a chat bubble, its content and its group, as the chat thread. Each returns
 // its builder: the caller adds the children.

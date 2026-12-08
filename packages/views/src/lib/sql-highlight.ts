@@ -1,4 +1,4 @@
-import { typographyClass } from "../ui/typography.helpers"
+import { typographyClass } from "../kit/typography.helpers"
 import { String as Str } from "effect"
 const KEYWORDS = new Set([
 	"SELECT",

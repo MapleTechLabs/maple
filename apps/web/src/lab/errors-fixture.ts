@@ -21,7 +21,7 @@ import {
 	type WorkflowState,
 } from "@maple/domain/http"
 
-import type { ErrorSignal, InvestigationSummary } from "../native/model/errors/kit/error-signal"
+import type { ErrorSignal, InvestigationSummary } from "../pages/errors/model/kit/error-signal"
 
 // The whole document decodes in one go, nested actor included, so no fixture
 // value is ever branded by hand.

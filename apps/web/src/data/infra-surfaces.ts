@@ -3,7 +3,7 @@ import { formatWarehouseDateTime } from "@maple/query-client"
 import { Array as Arr, Effect, Option, Record } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { MapleInternalApiClient } from "../platform/api-clients"
-import type { NavSurface } from "../native/root/shell/nav"
+import type { NavSurface } from "../root/shell/nav"
 import type { TimeWindow } from "./time-range"
 
 // The infra surfaces: the presence probe plus the four

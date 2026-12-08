@@ -1,11 +1,11 @@
 /**
  * Kit-first rules for the dashboard (`apps/web`) and Maple Local (`apps/local-ui`), wired into the
- * `maple` plugin. Pages compose the kit (`packages/views/src/ui`, each app's `src/page/kit`) instead
+ * `maple` plugin. Pages compose the kit (`packages/views/src/kit`, each app's `src/kit`) instead
  * of rebuilding controls from raw elements or the kit's style exports; values come from tokens. See "Build from the kit" in
  * `docs/design-rules.md`.
  *
  * The element rules read Effect UI views (markup.mjs) and name the Effect UI kit
- * (`packages/views/src/kit`, `apps/web/src/native/kit`).
+ * (`packages/views/src/kit`, `apps/web/src/kit`).
  *
  * Every rule here is ratcheted by `ui-kit-baseline.json` (see ratchet.mjs).
  */
@@ -67,7 +67,7 @@ const noRawControl = ratcheted("no-raw-control", {
 			)
 				push(site.node, {
 					element,
-					replacement: "`DividedList` (kit/Rule) or `GridListRow` (native/kit/GridListRow)",
+					replacement: "`DividedList` (kit/Rule) or `GridListRow` (src/kit/GridListRow)",
 				})
 			else if (isHairline(tokens))
 				push(site.node, {
@@ -156,7 +156,7 @@ const noRawHeading = ratcheted("no-raw-heading", {
 			push(site.node, {
 				element: site.element,
 				replacement:
-					"`Heading` (kit/Heading), `SectionHeading` (native/kit/SectionHeading), `PageTitle` (kit/PageLayout), `PanelTitle` (kit/Panel) or `DetailTitle` (native/kit/DetailHeader); a new heading style is a new `Heading` variant",
+					"`Heading` (kit/Heading), `SectionHeading` (src/kit/SectionHeading), `PageTitle` (kit/PageLayout), `PanelTitle` (kit/Panel) or `DetailTitle` (src/kit/DetailHeader); a new heading style is a new `Heading` variant",
 			})
 		}),
 })
@@ -164,7 +164,7 @@ const noRawHeading = ratcheted("no-raw-heading", {
 const noKitStylesInPages = ratcheted("no-kit-styles-in-pages", {
 	description: "Pages call kit components instead of rebuilding them from their styles.",
 	message:
-		"`{{source}}` is a kit component's styling. Call its component in packages/views/src/kit (or native/kit) instead; if the wrapper lacks an option you need, add it there.",
+		"`{{source}}` is a kit component's styling. Call its component in packages/views/src/kit (or src/kit) instead; if the wrapper lacks an option you need, add it there.",
 	collect: (_context, push) => ({
 		ImportDeclaration(node) {
 			const source = node.source.value

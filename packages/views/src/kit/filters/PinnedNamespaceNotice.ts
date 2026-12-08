@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { eyebrowVariants } from "../../ui/eyebrow.styles"
+import { eyebrowVariants } from "../eyebrow.styles"
 import { Button } from "../Button"
 import { Badge } from "../Display"
 import { Icon } from "../Icon"

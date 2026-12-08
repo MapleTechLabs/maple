@@ -128,7 +128,7 @@
 				"maple/prefer-dvh": "error"
 			}
 		},
-		// Build from the kit (docs/design-rules.md): pages compose packages/views/src/ui and each app's page/kit.
+		// Build from the kit (docs/design-rules.md): pages compose packages/views/src/kit and each app's src/kit.
 		// Existing sites are ratcheted per file by scripts/oxlint-plugins/ui-kit-baseline.json.
 		{
 			"files": ["apps/web/src/**", "apps/local-ui/src/**", "packages/views/src/**"],
@@ -155,28 +155,25 @@
 		// The kit draws the controls, so it alone gives a control its `accent` hover; its style
 		// modules carry the raw surfaces (a sheet's popup) the wrappers compose.
 		{
-			"files": ["packages/ui/src/**", "packages/views/src/ui/*.styles.ts"],
+			"files": ["packages/ui/src/**", "packages/views/src/kit/**/*.styles.ts"],
 			"rules": { "maple/surface-washes": ["error", { "allowControlHover": true }] }
 		},
 		{
-			"files": ["packages/views/src/ui/*.styles.ts"],
+			"files": ["packages/views/src/kit/**/*.styles.ts"],
 			"rules": { "maple/popup-radius": "off" }
 		},
 		// Base UI moves DOM focus to hovered menu items when `isHighlighted` is unset, so `focus:` marks them.
 		{
-			"files": ["packages/views/src/ui/dropdown-menu.styles.ts"],
+			"files": ["packages/views/src/kit/dropdown-menu.styles.ts"],
 			"rules": { "maple/focus-visible": "off" }
 		},
 		// The kit itself, the lab that showcases it, and tests render raw elements.
 		{
 			"files": [
-				"packages/views/src/ui/**",
 				"packages/views/src/kit/**",
-				"packages/views/src/parity/**",
-				"apps/web/src/page/kit/**",
-				"apps/web/src/native/kit/**",
-				"apps/local-ui/src/page/kit/**",
-				"apps/local-ui/src/native/kit/**",
+				"packages/views/src/testing/**",
+				"apps/web/src/kit/**",
+				"apps/local-ui/src/kit/**",
 				"apps/web/src/lab/**",
 				"**/*.test.ts"
 			],
@@ -237,9 +234,9 @@
 				"apps/landing/src/lib/pricing-offer.ts",
 				"apps/web/src/og/chart-image.ts",
 				"apps/web/src/og/share-preview.ts",
-				"apps/web/src/native/model/alerts/shared/sql-format.ts",
-				"apps/web/src/native/model/analytics/labels.ts",
-				"apps/web/src/native/pages/settings/billing/countries.ts",
+				"apps/web/src/pages/alerts/model/shared/sql-format.ts",
+				"apps/web/src/pages/analytics/model/labels.ts",
+				"apps/web/src/pages/settings/billing/countries.ts",
 				"apps/web/src/platform/auth-headers.ts",
 				"apps/web/src/platform/clerk-cookie-guard.ts",
 				"apps/web/src/platform/retry-policy.ts",
@@ -292,20 +289,18 @@
 		// implementation of `parseWarehouseDateTime` itself is the one permanent entry.
 		{
 			"files": [
-				"apps/web/src/page/infra-integrations/gcp/list-model.ts",
-				"apps/web/src/native/model/infra-integrations/gcp/list-model.ts",
-				"apps/web/src/native/model/infra-integrations/gcp/connector-state.ts",
-				"apps/web/src/native/model/infra-integrations/gcp/usage.ts",
-				"apps/web/src/native/model/infra-integrations/planetscale/setup-steps.ts",
-				"apps/web/src/native/pages/settings/audit-log/audit-log-filters.ts",
-				"apps/web/src/native/pages/settings/keys/keys-table.ts",
+				"apps/web/src/pages/infra-integrations/model/gcp/list-model.ts",
+				"apps/web/src/pages/infra-integrations/model/gcp/connector-state.ts",
+				"apps/web/src/pages/infra-integrations/model/gcp/usage.ts",
+				"apps/web/src/pages/infra-integrations/model/planetscale/setup-steps.ts",
+				"apps/web/src/pages/settings/audit-log/audit-log-filters.ts",
+				"apps/web/src/pages/settings/keys/keys-table.ts",
 				"apps/web/src/lab/alerts-fixture.ts",
 				"apps/web/src/lab/cloudflare-fixture.ts",
 				"apps/web/src/lab/gcp-infra-fixture.ts",
 				"apps/web/src/lab/gcp-workload-fixture.ts",
-				"apps/web/src/native/pages/settings/billing/spend.ts",
-				"apps/web/src/page/errors/kit/error-signal.ts",
-				"apps/web/src/native/model/errors/kit/error-signal.ts",
+				"apps/web/src/pages/settings/billing/spend.ts",
+				"apps/web/src/pages/errors/model/kit/error-signal.ts",
 				"apps/cli/src/core/remote-ops.ts",
 				"apps/cli/src/core/update.ts",
 				"apps/cli/src/lib/output.ts",
@@ -798,7 +793,7 @@
 		// Overrides replace rule options, so this repeats the `@pierre/highlights` and `@maple/query-engine` bans above.
 		{
 			"files": ["apps/web/src/**/*.ts"],
-			"excludeFiles": ["apps/web/src/native/queries/persistence.ts", "**/*.test.ts"],
+			"excludeFiles": ["apps/web/src/queries/persistence.ts", "**/*.test.ts"],
 			"rules": {
 				"no-restricted-imports": [
 					"error",
@@ -815,14 +810,14 @@
 							},
 							{
 								"name": "@pierre/highlights",
-								"message": "Use highlightCode from lib/highlight (or cappedCode from ui/logs/log-message): they bound what a view renders."
+								"message": "Use highlightCode from lib/highlight (or cappedCode from kit/logs/log-message.helpers): they bound what a view renders."
 							}
 						],
 						"patterns": [
 							{
 								"regex": "platform/clerk$",
 								"importNames": ["signOutOfClerk"],
-								"message": "Sign out with signOutClearingSaved (native/queries/persistence): it clears the saved query answers first."
+								"message": "Sign out with signOutClearingSaved (queries/persistence): it clears the saved query answers first."
 							}
 						]
 					}

@@ -12,7 +12,7 @@ import {
 	itemMediaVariants,
 	itemTitleStyles,
 	itemVariants,
-} from "../ui/item.styles"
+} from "./item.styles"
 
 // The Item row (Effect UI): media, title, description, actions and its group, as `../ui/item`.
 // Each part returns its builder for children.

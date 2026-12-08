@@ -14,16 +14,16 @@ import {
 	type Model as GridModel,
 	moveFocus,
 	tabbableDay,
-} from "../ui/calendar.helpers"
-import { type DayFlags, DAY_NAMES, dayCellClass, dayLabel, MONTH_NAMES } from "../ui/calendar-view.helpers"
-import { calendarChevronStyles, calendarClassNames, calendarStyles } from "../ui/calendar.styles"
+} from "./calendar.helpers"
+import { type DayFlags, DAY_NAMES, dayCellClass, dayLabel, MONTH_NAMES } from "./calendar-view.helpers"
+import { calendarChevronStyles, calendarClassNames, calendarStyles } from "./calendar.styles"
 import { Icon } from "./Icon"
 
 // The single-date month calendar (Effect UI), drawn as `../ui/calendar-view` draws it, with
 // react-day-picker's rdp-* classes, labels and keyboard moves. The caller owns the selected day
 // (`selected`) and hears `Picked`; the calendar owns the month shown and the focused day.
 
-export { CalendarDate, isoDay } from "../ui/calendar.helpers"
+export { CalendarDate, isoDay } from "./calendar.helpers"
 
 export const CalendarProps = Schema.Struct({
 	today: CalendarDate,

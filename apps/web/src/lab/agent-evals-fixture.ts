@@ -6,7 +6,7 @@ import type {
 } from "@maple/domain/http"
 import { formatWarehouseDateTime } from "@maple/query-client"
 import { Array as Arr } from "effect"
-import type { EvaluatorDetail } from "../native/queries/agent-evals"
+import type { EvaluatorDetail } from "../queries/agent-evals"
 
 // The Evals lab's fixture: a week of scores from four evaluators, one of them failing a third of
 // the time, and the scores one agent session carries.

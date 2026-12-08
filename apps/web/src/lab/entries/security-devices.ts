@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { defineNativePage } from "../../native/island"
-import { devicesPageSpec } from "../../native/pages/security/devices"
-import { DEVICES_STATES, devicesIslandFixturePage } from "../../native/pages/security/devices/fixtures"
+import { defineNativePage } from "../../island"
+import { devicesPageSpec } from "../../pages/security/devices"
+import { DEVICES_STATES, devicesIslandFixturePage } from "../../pages/security/devices/fixtures"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 import { securityLabEnvelope, stateNamed } from "../security-lab/native"

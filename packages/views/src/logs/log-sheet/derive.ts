@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import type { LogRecord } from "../../ui/logs/log-row-view"
+import type { LogRecord } from "../../kit/logs/log-row-view"
 
 const encodePrettyJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown, { space: 2 }))
 

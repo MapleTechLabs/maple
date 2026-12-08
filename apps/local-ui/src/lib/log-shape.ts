@@ -7,7 +7,7 @@ import { SpanId, TraceId } from "@maple/domain"
 import { warehouseDateTimeToIso } from "@maple/query-client"
 import type { LogsListOutput } from "@maple/query-engine/ch"
 import { parseAttributes } from "@maple/ui/lib/span-tree"
-import type { LogRecord } from "@maple/views/ui/logs/log-row-view"
+import type { LogRecord } from "@maple/views/kit/logs/log-row-view"
 import { Option, Schema } from "effect"
 
 /** One log row, attribute maps already decoded. */

@@ -2,11 +2,11 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
 import { Array as Arr, Option } from "effect"
-import { defineNativePage } from "../../native/island"
-import { awsListPageSpec } from "../../native/pages/infra-integrations/aws-list"
-import { AwsListPageNoDeps } from "../../native/pages/infra-integrations/aws-list/AwsListPage"
-import { AWS_STATES, type AwsAnswers } from "../../native/pages/infra-integrations/aws-list/fixture-data"
-import { awsIslandLayers } from "../../native/pages/infra-integrations/aws-list/fixtures"
+import { defineNativePage } from "../../island"
+import { awsListPageSpec } from "../../pages/infra-integrations/aws-list"
+import { AwsListPageNoDeps } from "../../pages/infra-integrations/aws-list/AwsListPage"
+import { AWS_STATES, type AwsAnswers } from "../../pages/infra-integrations/aws-list/fixture-data"
+import { awsIslandLayers } from "../../pages/infra-integrations/aws-list/fixtures"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 

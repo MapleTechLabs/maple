@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** What every native Security lab shares: its states by name and the hosted product's envelope. */
 import { Array as Arr, Option } from "effect"
-import type { NativePageEnvelope } from "../../native/context"
+import type { NativePageEnvelope } from "../../context"
 
 /** One of a page's parity states by name; the first when the name is unknown. */
 export const stateNamed = <A>(states: ReadonlyArray<readonly [string, A]>, name: string, fallback: A): A =>

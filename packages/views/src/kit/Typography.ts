@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
-import { typographyClass, type TypographyBaseOptions } from "../ui/typography.helpers"
+import { typographyClass, type TypographyBaseOptions } from "./typography.helpers"
 
 // `Typography` (Effect UI): a run of text on the type scale, the classes of `../ui/typography`.
 // It returns the element's builder: the caller adds attributes, handlers and children.
@@ -11,7 +11,7 @@ export type {
 	TypographySize,
 	TypographyTone,
 	TypographyWeight,
-} from "../ui/typography.helpers"
+} from "./typography.helpers"
 
 export type TypographyOptions = TypographyBaseOptions
 

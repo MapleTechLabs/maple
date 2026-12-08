@@ -2,17 +2,17 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
 import { Array as Arr, Option } from "effect"
-import { defineNativePage } from "../../native/island"
-import { planetscaleDatabasePageSpec } from "../../native/pages/infra-integrations/planetscale-db"
+import { defineNativePage } from "../../island"
+import { planetscaleDatabasePageSpec } from "../../pages/infra-integrations/planetscale-db"
 import {
 	branchStat,
 	DATABASE_STATES,
 	type DatabaseAnswers,
 	DB,
-} from "../../native/pages/infra-integrations/planetscale-db/fixture-data"
-import { databaseIslandLayers } from "../../native/pages/infra-integrations/planetscale-db/fixtures"
-import { PlanetscaleDatabasePageNoDeps } from "../../native/pages/infra-integrations/planetscale-db/PlanetscaleDatabasePage"
-import { database, inventory } from "../../native/pages/infra-integrations/planetscale-list/fixture-data"
+} from "../../pages/infra-integrations/planetscale-db/fixture-data"
+import { databaseIslandLayers } from "../../pages/infra-integrations/planetscale-db/fixtures"
+import { PlanetscaleDatabasePageNoDeps } from "../../pages/infra-integrations/planetscale-db/PlanetscaleDatabasePage"
+import { database, inventory } from "../../pages/infra-integrations/planetscale-list/fixture-data"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 

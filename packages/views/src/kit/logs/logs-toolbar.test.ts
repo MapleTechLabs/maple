@@ -1,11 +1,10 @@
 // @effect-diagnostics experimentalApiUsage:off
-import { baselineDifference } from "../../parity/baseline"
 import { UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import { Array as Arr, Effect, Schema, type Scope } from "effect"
-import { describe, expect, it } from "vitest"
+import { describe, it } from "vitest"
 import {
 	FilterSectionsMessage,
 	FilterSectionsModel,
@@ -19,37 +18,6 @@ const OPTIONS = [
 	{ name: "http.route", count: 40 },
 	{ name: "cloud.region", count: 12 },
 ]
-
-describe("logs toolbar parity", () => {
-	it("closed: no pins, pins (one missing from the offer), wrapped and comfortable", async () => {
-		for (const over of [
-			{ pinnedColumns: [], wrap: false, density: "compact" as const },
-			{
-				pinnedColumns: ["http.route", "gone.key"],
-				wrap: true,
-				density: "comfortable" as const,
-				className: "ml-auto",
-			},
-		]) {
-			expect(
-				await baselineDifference((h) =>
-					LogsStreamToolbar(h, {
-						isColumnsOpen: false,
-						onRequestOpenColumns: "open",
-						onRequestCloseColumns: "close",
-						columnOptions: OPTIONS,
-						onToggleColumn: () => "column",
-						sections: initFilterSections(),
-						toSectionsMessage: () => "sections",
-						onToggleWrap: "wrap",
-						onToggleDensity: "density",
-						...over,
-					}),
-				),
-			).toBeNull()
-		}
-	})
-})
 
 const HostMessage = UiSchema.TaggedEnum({
 	RequestedOpenColumns: {},

@@ -3,15 +3,15 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import type { InputGroupAlign } from "../ui/input-group.helpers"
-import { inputGroupAddonVariants, inputGroupStyles, inputGroupTextStyles } from "../ui/input-group.styles"
+import type { InputGroupAlign } from "./input-group.helpers"
+import { inputGroupAddonVariants, inputGroupStyles, inputGroupTextStyles } from "./input-group.styles"
 import { Button, type ButtonOptions } from "./Button"
 import { Input, type InputOptions } from "./Input"
 
 // `InputGroup` (Effect UI): one bordered control holding addons and an unstyled input, as
 // `../ui/input-group` draws it.
 
-export type { InputGroupAlign } from "../ui/input-group.helpers"
+export type { InputGroupAlign } from "./input-group.helpers"
 
 export const InputGroup = <M>(h: Html.H<M>, options: Readonly<{ className?: string | undefined }> = {}) =>
 	h.div.attrs({

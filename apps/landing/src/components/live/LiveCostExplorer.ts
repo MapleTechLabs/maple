@@ -9,7 +9,7 @@ import * as Chart from "@maple/views/kit/charts/Chart"
 import { ResolveThemeColors, ThemeColors } from "@maple/views/kit/charts/ChartEnv"
 import { styleText } from "@maple/views/kit/style-text"
 import { ariaSort } from "@maple/views/kit/Table"
-import { tableRowLinkStyles } from "@maple/views/ui/table.styles"
+import { tableRowLinkStyles } from "@maple/views/kit/table.styles"
 import { Array as Arr, Effect, Option, Schema } from "effect"
 import { makeIsland } from "../../effect-island/island"
 import {

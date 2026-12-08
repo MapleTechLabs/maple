@@ -16,7 +16,7 @@ import {
 	TRIGGER,
 	triggerIdOf,
 	WHITE,
-} from "../ui/color-picker.helpers"
+} from "./color-picker.helpers"
 import { Input } from "./Input"
 import { styleText } from "./style-text"
 
@@ -24,7 +24,7 @@ import { styleText } from "./style-text"
 // `../ui/color-picker` draws it. The popup is a native `popover`, so the browser owns open, close,
 // Escape and presses outside; the mount owns the picker's HSV, drags, arrow keys and hex field.
 
-export { hexToHsv, type Hsv, hsvToHex, normalizeHex } from "../ui/color-hsv"
+export { hexToHsv, type Hsv, hsvToHex, normalizeHex } from "./color-hsv"
 
 /** The popup's drags, keys, hex field and presets, and its placement under the swatch while open. */
 export const TrackColorPicker = Mount.makeStream(

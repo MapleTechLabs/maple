@@ -4,17 +4,17 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, String as Str } from "effect"
-import * as A from "../ui/autocomplete.styles"
-import * as C from "../ui/combobox.styles"
-import { ChevronExpandYIcon, XmarkIcon } from "../ui/control-icons"
-import { inputControlClassName } from "../ui/input.helpers"
-import { inputControlChromeStyles, inputControlLayoutStyles } from "../ui/input.styles"
+import * as A from "./autocomplete.styles"
+import * as C from "./combobox.styles"
+import { ChevronExpandYIcon, XmarkIcon } from "./control-icons"
+import { inputControlClassName } from "./input.helpers"
+import { inputControlChromeStyles, inputControlLayoutStyles } from "./input.styles"
 import {
 	scrollAreaStyles,
 	scrollAreaViewportFadeStyles,
 	scrollAreaViewportGutterStyles,
 	scrollAreaViewportStyles,
-} from "../ui/scroll-area.styles"
+} from "./scroll-area.styles"
 import { type ComboboxViewParts, inputId, visibleItems } from "./Combobox"
 import { IconTree } from "./IconTree"
 import { FocusGuard, isPopupMounted, isPopupOpen, SR_ONLY_STYLE_TEXT, stateAttributes } from "./presence"

@@ -3,21 +3,21 @@
 // Runs in the `app-swap` project, where `@/app` is `acme-app.ts`, as another app's build swaps it:
 // the root, shell and palette follow that app.
 import { OrgId } from "@maple/domain"
-import * as Toast from "@maple/views/ui/toast.helpers"
+import * as Toast from "@maple/views/kit/toast.helpers"
 import { Array as Arr, Option } from "effect"
 import { describe, expect, test, vi } from "vitest"
 
 vi.hoisted(() => Object.assign(globalThis, { window: new EventTarget() }))
 
-import { documentTitleOf } from "../native/model/chrome"
-import { initCustomer } from "../native/model/onboarding/plan-gate"
+import { documentTitleOf } from "../shell/chrome"
+import { initCustomer } from "../pages/onboarding/model/plan-gate"
 import { organizationFlagsOf } from "../platform/clerk"
 import { AppRoute, hrefOf } from "../route"
-import { ClerkPhase, type RootModel, Session } from "../native/root/model"
-import { initPreload } from "../native/root/preload"
-import { isRouteHeldBack, redirectOf } from "../native/root/session"
-import { paletteEntries } from "../native/root/shell/palette-entries"
-import { initShell, shellNavGroups } from "../native/root/shell/state"
+import { ClerkPhase, type RootModel, Session } from "../root/model"
+import { initPreload } from "../root/preload"
+import { isRouteHeldBack, redirectOf } from "../root/session"
+import { paletteEntries } from "../root/shell/palette-entries"
+import { initShell, shellNavGroups } from "../root/shell/state"
 
 const ORG = OrgId.make("org_acme")
 const FINDINGS = hrefOf(AppRoute.SecurityFindings({ search: {} }))

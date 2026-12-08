@@ -5,7 +5,7 @@ import { Html } from "effect/ui/html"
 import { writeClipboard } from "@maple/ui/lib/clipboard"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, Effect, Record as Rec, Schema } from "effect"
-import { afterCopyStatusHold, CopyStatus } from "../ui/copy-button.helpers"
+import { afterCopyStatusHold, CopyStatus } from "./copy-button.helpers"
 import {
 	copyButtonStatusStyles,
 	copyButtonStyles,
@@ -19,8 +19,8 @@ import {
 	copyLabelActiveStyles,
 	copyLabelLayerStyles,
 	copyLabelStyles,
-} from "../ui/copy-button.styles"
-import { ICON_TREES, type IconName } from "../ui/icons.generated"
+} from "./copy-button.styles"
+import { ICON_TREES, type IconName } from "./icons.generated"
 import { Button } from "./Button"
 import { Icon } from "./Icon"
 import { styleText } from "./style-text"
@@ -30,7 +30,7 @@ import { tooltipTrigger } from "./TooltipTrigger"
 // stateless face for a parent that owns the status; `CopyButton` owns it: a click writes the
 // clipboard, holds `copied`/`error` for 2s, then reads idle. A newer copy drops an older hold.
 
-export { CopyStatus } from "../ui/copy-button.helpers"
+export { CopyStatus } from "./copy-button.helpers"
 
 const CHECK_PATH = "M4.5 12.5L9.5 17.5L19.5 6.5"
 

@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Mount } from "effect/ui"
 import { Effect, Queue, Schema, Stream } from "effect"
-import { pinAboveOverlays } from "../ui/overlay/top-layer"
-import { measure } from "../ui/toast.helpers"
+import { pinAboveOverlays } from "./overlay/top-layer"
+import { measure } from "./toast.helpers"
 
 // The toast stack's DOM work (Effect UI): the portal to `<body>`, kept above overlays, and the
 // measured height. The stack's state is `../ui/toast.helpers`' Model, run by `ToastStack`.

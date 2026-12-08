@@ -10,7 +10,7 @@ import { ERROR_RATE_TEXT, type ErrorRateLevel, errorRateLevel } from "@maple/ui/
 import { formatRate } from "@maple/ui/lib/format"
 import { TONE_TEXT, type Tone } from "@maple/ui/lib/tone"
 import { type UtilizationLevel } from "@maple/ui/lib/utilization"
-import type { IconName } from "../../ui/icons.generated"
+import type { IconName } from "../../kit/icons.generated"
 
 // Shared pieces of the service map's node cards.
 

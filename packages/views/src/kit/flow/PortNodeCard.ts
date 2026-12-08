@@ -9,7 +9,7 @@ import { Icon, type IconName } from "../Icon"
 import { Pressable } from "../Pressable"
 import { HStack, VStack } from "../Stack"
 import { styleText } from "../style-text"
-import { typographyClass } from "../../ui/typography.helpers"
+import { typographyClass } from "../typography.helpers"
 import { Typography } from "../Typography"
 import { FlowHandle } from "./FlowCanvas"
 

@@ -10,7 +10,7 @@ import {
 	messageScrollerItemStyles,
 	messageScrollerStyles,
 	messageScrollerViewportStyles,
-} from "../ui/message-scroller.styles"
+} from "./message-scroller.styles"
 import { Button } from "./Button"
 import { Icon } from "./Icon"
 
