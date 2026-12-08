@@ -629,7 +629,7 @@ const EmptyTable = (h: H, props: TracesListProps, queries: Queries) => {
 					? TracesListMessage.ClickedWidenRange()
 					: undefined,
 				detail: ExclusionsHint(h, excluded, TracesListMessage.ClickedClearExclusions()),
-				prompt: SetupPrompt(h, { key: "setup-prompt" }),
+				prompt: SetupPrompt(h, { key: "setup-prompt", props: { orgId: props.context.orgId } }),
 			}),
 		),
 	)

@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { OrgId } from "@maple/domain"
+import type { V2OnboardingAgentRun } from "@maple/domain/http/v2"
 import { Schema } from "effect"
 import { Component } from "effect/ui"
 import { Html as EffectHtml } from "effect/ui/html"
@@ -95,12 +96,12 @@ const NeverSent = EffectHtml.component({
 				presence: { status: "absent", lastSeenMs: null },
 				nowMs: 0,
 				timeZone: "UTC",
-				prompt: SetupPrompt(h, { key: "setup-prompt" }),
+				prompt: SetupPrompt(h, { key: "setup-prompt", props: { orgId: "org_lab" } }),
 			}),
 		),
 })
 
-const neverSent = (name: string, run: Parameters<typeof setupPromptFixture>[0]) =>
+const neverSent = (name: string, run: V2OnboardingAgentRun | null) =>
 	labMount(name, NeverSent.pipe(Component.provide([setupPromptFixture(run)])), {})
 
 const mountOf = (item: (typeof ITEMS)[number]) => {

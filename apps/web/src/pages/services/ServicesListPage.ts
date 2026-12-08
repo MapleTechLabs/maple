@@ -490,6 +490,7 @@ const TableArea = (h: H, props: ServicesListProps, model: Model, queries: Querie
 			const ctx = stableContext({
 				search: props.search,
 				orgId: props.context.orgId,
+				isMobile: props.media.isMobile,
 				nowMs: shownNowOf(queries),
 				timeZone: props.context.timeZone,
 				summary,

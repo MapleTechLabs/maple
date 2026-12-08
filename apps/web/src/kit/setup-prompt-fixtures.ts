@@ -9,14 +9,12 @@ import {
 	ResolveArm,
 	TrackAgentEvent,
 } from "../pages/onboarding/quick-start/agent-messages"
-import { FetchSetupPromptKey, SetupPromptMessage } from "./SetupPrompt"
+import { ReadSetupPromptKey } from "./SetupPrompt"
 
 /** `SetupPrompt` over fake reads, for a page's fixture Layer: a sample key, and `run` as the agent's latest. */
 export const setupPromptFixture = (run: V2OnboardingAgentRun | null = null) =>
 	Layer.mergeAll(
-		FetchSetupPromptKey.toLayer(() =>
-			Effect.succeed(SetupPromptMessage.LoadedKey({ publicKey: "maple_pk_0123456789abcdef" })),
-		),
+		ReadSetupPromptKey.toLayer(() => Effect.succeed("maple_pk_0123456789abcdef")),
 		ResolveArm.toLayer(() => Effect.succeed(AgentMessage.ResolvedArm({ arm: "handoff" }))),
 		MintHandoff.toLayer(() => Effect.never),
 		LoadAgentRun.toLayer(() => Effect.succeed(AgentMessage.SucceededLoadRun({ run }))),

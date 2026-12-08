@@ -78,7 +78,7 @@ export const SignalEmptyState = <M, R = never>(
 							size: "sm",
 							className: "gap-2",
 							href,
-							...(prompt !== undefined && { variant: "outline" as const }),
+							variant: prompt === undefined ? "default" : "outline",
 						},
 						[Icon(h, "ConnectionIcon"), options.action ?? setup.action],
 					),

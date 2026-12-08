@@ -281,7 +281,7 @@ type H = Html.H<MetricsBrowseMessage>
 
 const isFiltered = (search: Search) => (search.q ?? "") !== "" || search.type !== undefined
 
-const EmptyState = (h: H, search: Search, queries: Queries, nowMs: number, timeZone: string) =>
+const EmptyState = (h: H, { orgId, search, queries, nowMs, timeZone }: BodyState) =>
 	h.div.class("contents").children(
 		SignalEmptyState(h, {
 			signal: "metrics",
@@ -290,7 +290,7 @@ const EmptyState = (h: H, search: Search, queries: Queries, nowMs: number, timeZ
 			timeZone,
 			isFiltered: isFiltered(search),
 			onClearFilters: MetricsBrowseMessage.ClickedClearFilters(),
-			prompt: SetupPrompt(h, { key: "setup-prompt" }),
+			prompt: SetupPrompt(h, { key: "setup-prompt", props: { orgId } }),
 		}),
 	)
 
@@ -345,7 +345,7 @@ const GridArea = (h: H, state: BodyState) =>
 		onFailure: (failure) => loadFailed(h, failure),
 		onData: (rows) =>
 			toEntries(rows).length === 0
-				? EmptyState(h, state.search, state.queries, state.nowMs, state.timeZone)
+				? EmptyState(h, state)
 				: !AsyncResult.isSuccess(state.queries.themeColors) ||
 					  !AsyncResult.isSuccess(state.queries.chartRuntime)
 					? LoadingGrid(h)
@@ -370,7 +370,7 @@ const TableArea = (h: H, state: BodyState) =>
 		onFailure: (failure) => loadFailed(h, failure),
 		onData: (rows) =>
 			rows.length === 0
-				? EmptyState(h, state.search, state.queries, state.nowMs, state.timeZone)
+				? EmptyState(h, state)
 				: MetricsTable(h, {
 						rows,
 						limit: state.model.tableLimit,

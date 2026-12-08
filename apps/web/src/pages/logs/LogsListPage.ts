@@ -384,7 +384,7 @@ const SearchEmpty = (h: H, search: Search) => {
 }
 
 /** What the stream draws under its toolbar when nothing matched or the org never sent logs. */
-const EmptyBody = (h: H, search: Search, queries: Queries, timeZone: string) =>
+const EmptyBody = (h: H, search: Search, queries: Queries, context: LogsListProps["context"]) =>
 	search.search || search.traceId
 		? SearchEmpty(h, search)
 		: h.div.class("rounded-md border").children(
@@ -392,14 +392,14 @@ const EmptyBody = (h: H, search: Search, queries: Queries, timeZone: string) =>
 					signal: "logs",
 					presence: presenceOf(presenceData(queries.presence), "logs"),
 					nowMs: AsyncResult.isSuccess(queries.window) ? queries.window.value.nowMs : 0,
-					timeZone,
+					timeZone: context.timeZone,
 					isFiltered: hasActiveFilters(logsQueryOf(search)),
 					onClearFilters: LogsListMessage.ClickedClearFilters(),
 					onWidenRange: canWidenTimeRange(search, "")
 						? LogsListMessage.ClickedWidenRange()
 						: undefined,
 					detail: ExclusionsHint(h, search),
-					prompt: SetupPrompt(h, { key: "setup-prompt" }),
+					prompt: SetupPrompt(h, { key: "setup-prompt", props: { orgId: context.orgId } }),
 				}),
 			)
 
@@ -618,7 +618,7 @@ export const LogsListView = (h: H, model: LogsListModel, props: LogsListProps, q
 								ChangedInspecting: (report) => LogsListMessage.ChangedInspecting(report),
 								SettledMainRead: () => undefined,
 							}),
-						slots: { empty: EmptyBody(h, search, queries, timeZone) },
+						slots: { empty: EmptyBody(h, search, queries, props.context) },
 					}),
 				),
 			],
