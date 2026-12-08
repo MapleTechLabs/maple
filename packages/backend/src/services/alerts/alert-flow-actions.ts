@@ -332,36 +332,32 @@ export const makeAlertFlowActions = (options: {
 									nowMs: input.nowMs,
 								})
 							let statusPageSkippedResolved = false
-							const shown =
-								action.kind === "status_page"
-									? yield* Effect.gen(function* () {
-											// Lock and recheck the alert incident inside the action transaction so
-											// concurrent signal recovery cannot resolve the incident and finish
-											// status-page cleanup before we open a brand-new status-page entry.
-											const currentIncident = yield* db.run(
-												PG.from(AlertIncidents)
-													.select("status")
-													.where(($) => [
-														$.orgId.eq(input.orgId),
-														$.id.eq(incident.id),
-													])
-													.forUpdate()
-													.limit(1),
-											)
-											if (currentIncident[0]?.status !== "open") {
-												statusPageSkippedResolved = true
-												return "unchanged" as const
-											}
-											return yield* openForFlowComponent(db, {
-												orgId: input.orgId,
-												alertIncidentId: incident.id,
-												pageId: action.pageId,
-												componentId: action.componentId,
-												status: action.status,
-												at: input.nowMs,
-											})
-										})
-									: null
+							let shown: FlowComponentOutcome | null = null
+							if (action.kind === "status_page") {
+								// Lock and recheck the alert incident inside the action transaction so
+								// concurrent signal recovery cannot resolve the incident and finish
+								// status-page cleanup before we open a brand-new status-page entry.
+								const currentIncident = yield* db.run(
+									PG.from(AlertIncidents)
+										.select("status")
+										.where(($) => [$.orgId.eq(input.orgId), $.id.eq(incident.id)])
+										.forUpdate()
+										.limit(1),
+								)
+								if (currentIncident[0]?.status !== "open") {
+									statusPageSkippedResolved = true
+									shown = "unchanged"
+								} else {
+									shown = yield* openForFlowComponent(db, {
+										orgId: input.orgId,
+										alertIncidentId: incident.id,
+										pageId: action.pageId,
+										componentId: action.componentId,
+										status: action.status,
+										at: input.nowMs,
+									})
+								}
+							}
 							const wrote = shown === "created" || shown === "attached" ? 1 : 0
 							const count = deliveries.length + (chain === null ? 0 : 1) + wrote
 							const stepOutcome =
