@@ -5,6 +5,7 @@
 	"sideEffects": false,
 	"exports": {
 		".": "./src/index.ts",
+		"./auth-mode": "./src/auth-mode.ts",
 		"./root-password": "./src/root-password.ts"
 	},
 	"scripts": {
