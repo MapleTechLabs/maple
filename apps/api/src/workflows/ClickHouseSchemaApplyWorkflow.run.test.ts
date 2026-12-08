@@ -143,13 +143,18 @@ describe("runClickHouseSchemaApply failure bookkeeping", () => {
 		)
 
 	/** A settings row loadConfig accepts: no password, plain HTTP to an external host. */
-	const seedSettings = (testDb: TestDb, orgId: string, chUrl = "http://clickhouse.example.test:8123") =>
+	const seedSettings = (
+		testDb: TestDb,
+		orgId: string,
+		chUrl = "http://clickhouse.example.test:8123",
+		chDatabase = "default",
+	) =>
 		Effect.promise(() =>
 			executeSql(
 				testDb,
 				`INSERT INTO org_clickhouse_settings (org_id, ch_url, ch_user, ch_database, sync_status, created_at, updated_at, created_by, updated_by)
-				 VALUES ($1, $2, 'default', 'default', 'connected', now(), now(), 'u', 'u')`,
-				[orgId, chUrl],
+				 VALUES ($1, $2, 'default', $3, 'connected', now(), now(), 'u', 'u')`,
+				[orgId, chUrl, chDatabase],
 			),
 		)
 
@@ -329,6 +334,60 @@ describe("runClickHouseSchemaApply failure bookkeeping", () => {
 
 			const row = yield* readRun(testDb, "org_wf_ssrf")
 			assert.strictEqual(row?.status, "failed")
+		}),
+	)
+
+	it.effect("escapes backslashes and quotes in database names when introspecting system tables", () =>
+		Effect.gen(function* () {
+			const testDb = createTestDb(trackedDbs)
+			yield* seedQueuedRun(testDb, "org_wf_escape")
+			yield* seedSettings(
+				testDb,
+				"org_wf_escape",
+				"http://clickhouse.example.test:8123",
+				"x\\' OR 1=1 --",
+			)
+
+			const allVersionsBody = Arr.join(
+				Arr.map(migrations, (m) => `{"version":${m.version}}`),
+				"\n",
+			)
+			const capturedSql: string[] = []
+			const decoder = new TextDecoder()
+			const fetchImpl: typeof fetch = async (_input, init) => {
+				const body = init?.body
+				const sql =
+					typeof body === "string" ? body : body instanceof Uint8Array ? decoder.decode(body) : ""
+				capturedSql.push(sql)
+				if (Str.startsWith("SELECT version FROM")(sql)) {
+					return new Response(`${allVersionsBody}\n`, { status: 200 })
+				}
+				if (Str.includes("FROM system.columns")(sql)) {
+					return new Response("stop after columns probe", { status: 400 })
+				}
+				return new Response("", { status: 200 })
+			}
+
+			yield* runClickHouseSchemaApply({ orgId: "org_wf_escape", runId: "run-1" }).pipe(
+				Effect.provide([
+					testDb.layer,
+					Layer.succeed(Cloudflare.WorkflowStep, inlineStep),
+					workerEnvLayer({ MAPLE_INGEST_KEY_ENCRYPTION_KEY: ENCRYPTION_KEY }),
+					FetchHttpClient.layer,
+				]),
+				Effect.provideService(FetchHttpClient.Fetch, fetchImpl),
+				Effect.scoped,
+				Effect.exit,
+			)
+
+			assert.include(
+				capturedSql,
+				"SELECT name, engine FROM system.tables WHERE database = 'x\\\\\\' OR 1=1 --' FORMAT JSONEachRow",
+			)
+			assert.include(
+				capturedSql,
+				"SELECT table, name, type FROM system.columns WHERE database = 'x\\\\\\' OR 1=1 --' FORMAT JSONEachRow",
+			)
 		}),
 	)
 

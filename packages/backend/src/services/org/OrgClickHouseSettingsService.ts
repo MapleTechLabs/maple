@@ -24,6 +24,7 @@ import {
 import type { ActualTable, DesiredTable, TableDiffEntry } from "@maple/domain/clickhouse"
 import { EdgeCacheService, sharedAcrossPartitions } from "@maple/cache"
 import * as PG from "@maple-dev/effect-orm/postgres"
+import { escapeClickHouseString } from "@maple-dev/effect-orm/sql"
 import {
 	OrgClickHouseSchemaApplyRuns,
 	OrgClickHouseSettings,
@@ -590,6 +591,30 @@ export const normalizeHttpUrl = (raw: string): Effect.Effect<string, OrgClickHou
 		),
 	)
 
+const CLICKHOUSE_DATABASE_NAME = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,127}$/
+
+export const validateClickHouseDatabase = (
+	raw: string,
+): Effect.Effect<string, OrgClickHouseSettingsValidationError> => {
+	const dbName = Str.trim(raw)
+	if (dbName.length === 0) {
+		return Effect.fail(
+			new OrgClickHouseSettingsValidationError({
+				message: "ClickHouse database is required",
+			}),
+		)
+	}
+	if (!CLICKHOUSE_DATABASE_NAME.test(dbName)) {
+		return Effect.fail(
+			new OrgClickHouseSettingsValidationError({
+				message:
+					"ClickHouse database name must start with a letter, digit, or underscore and contain only letters, digits, underscores, or hyphens (max 128 characters)",
+			}),
+		)
+	}
+	return Effect.succeed(dbName)
+}
+
 export const validateClickHouseCredentialTransport = (
 	url: string,
 	password: string,
@@ -865,12 +890,13 @@ const decodeColumnRow = Schema.decodeUnknownOption(
 
 const fetchActualSchema = (client: HttpClient.HttpClient, config: ClickHouseExecConfig) =>
 	Effect.gen(function* () {
+		const dbLit = escapeClickHouseString(config.database)
 		// Tables: name + engine. Engine="MaterializedView" → MV; everything else → table.
-		const tablesSql = `SELECT name, engine FROM system.tables WHERE database = '${Str.replace(/'/g, "''")(config.database)}' FORMAT JSONEachRow`
+		const tablesSql = `SELECT name, engine FROM system.tables WHERE database = '${dbLit}' FORMAT JSONEachRow`
 		const tablesText = yield* execClickHouseWithClient(client, config, tablesSql)
 		const tableRows = parseJsonEachRow(tablesText, decodeTableRow)
 
-		const columnsSql = `SELECT table, name, type FROM system.columns WHERE database = '${Str.replace(/'/g, "''")(config.database)}' FORMAT JSONEachRow`
+		const columnsSql = `SELECT table, name, type FROM system.columns WHERE database = '${dbLit}' FORMAT JSONEachRow`
 		const columnsText = yield* execClickHouseWithClient(client, config, columnsSql)
 		const columnRows = parseJsonEachRow(columnsText, decodeColumnRow)
 
@@ -1080,17 +1106,12 @@ export class OrgClickHouseSettingsService extends Context.Service<
 
 			const url = yield* normalizeHttpUrl(payload.url)
 			const user = Str.trim(payload.user)
-			const dbName = Str.trim(payload.database)
 			if (user.length === 0) {
 				return yield* new OrgClickHouseSettingsValidationError({
 					message: "ClickHouse user is required",
 				})
 			}
-			if (dbName.length === 0) {
-				return yield* new OrgClickHouseSettingsValidationError({
-					message: "ClickHouse database is required",
-				})
-			}
+			const dbName = yield* validateClickHouseDatabase(payload.database)
 
 			// If the user left the password blank on a re-save, reuse the existing
 			// stored password (decrypted from the previous row) ONLY when the URL,
