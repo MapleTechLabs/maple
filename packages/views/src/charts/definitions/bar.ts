@@ -173,6 +173,8 @@ export const buildQueryBuilderBar = (spec: BarSpec): BuiltChart<BarCell, ChartVa
 	const lift = minBarLength(yAxis.domain)
 	const liftBar = (value: number) => (spec.stacked ? value : (lift(value) ?? value))
 
+	const barInset = (spec.stacked || visible.length <= 1) && plotRows.length <= 60 ? 1.5 : 0
+
 	// Both lanes see every cell (the other lane's come back null), so both infer one bandwidth.
 	const lane = (partialLane: boolean) =>
 		barY(cells, {
@@ -185,7 +187,7 @@ export const buildQueryBuilderBar = (spec: BarSpec): BuiltChart<BarCell, ChartVa
 			z: (cell: BarCell) => cell.key,
 			fill: (cell: BarCell) => cell.color,
 			...(partialLane ? { fillOpacity: PARTIAL_FILL_OPACITY } : undefined),
-			inset: 1.5,
+			...(barInset > 0 ? { inset: barInset } : undefined),
 			maxThickness: MAX_BAR_THICKNESS,
 			// Only the column's top is rounded: a bar stands on the baseline, a segment on the one under it.
 			radius: spec.stacked ? (cell: BarCell) => (cell.top ? STACK_TOP_RADIUS : 0) : STANDALONE_RADIUS,

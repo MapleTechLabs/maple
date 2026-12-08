@@ -181,17 +181,19 @@ const GroupBars = <M>(h: Html.H<M>, ctx: ColumnContext, step: Step, index: numbe
 		}),
 	)
 
+const barPctOf = (step: Step) => Math.max(step.ofFirst * 100, step.value > 0 ? 1.5 : 0)
+
 const PlainBars = <M>(h: Html.H<M>, step: Step, prev: Step | undefined): ReadonlyArray<View.Content<M>> => {
-	const capH = prev !== undefined ? Math.max(0, prev.ofFirst - step.ofFirst) : 0
-	const barPct = Math.max(step.ofFirst * 100, step.value > 0 ? 1.5 : 0)
+	const barPct = barPctOf(step)
+	const capPct = prev !== undefined ? Math.max(0, barPctOf(prev) - barPct) : 0
 	return [
-		...(prev !== undefined && capH > 0
+		...(prev !== undefined && capPct > 0
 			? [
 					h.div.attrs({
 						class: cn("absolute inset-x-0 rounded-sm", DROPOFF_LOST_CLASS),
 						style: styleText({
 							bottom: `calc(${barPct}% + ${BAR_GAP_PX}px)`,
-							height: `max(0px, calc(${capH * 100}% - ${BAR_GAP_PX}px))`,
+							height: `max(0px, calc(${capPct}% - ${BAR_GAP_PX}px))`,
 							"background-image": LOST_HATCH_IMAGE,
 						}),
 						"data-slot": "funnel-dropoff-lost",

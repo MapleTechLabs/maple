@@ -52,17 +52,16 @@ export const buildSpendCumulative = (spec: SpendSpec): BuiltChart<SpendDatum, Da
 		Arr.map(points, (point) => point.date),
 		SPEND_TIME_ZONE,
 	)
-	const cells: ReadonlyArray<SpendCell> = Arr.flatMap(points, (point) => {
-		const hasAny = Arr.some(keys, (band) => point.bands[band] != null)
-		if (!hasAny) {
-			return Arr.map(keys, (band): SpendCell => ({ point, band, bottom: null, top: null }))
-		}
-		return Arr.reduce(keys, [], (stacked: ReadonlyArray<SpendCell>, band) => {
-			const bottom = stacked.at(-1)?.top ?? 0
-			const value = point.bands[band] ?? 0
-			return [...stacked, { point, band, bottom, top: bottom + value }]
-		})
-	})
+	const cells: ReadonlyArray<SpendCell> = Arr.flatMap(
+		points,
+		(point) =>
+			Arr.mapAccum(keys, 0, (running, band): readonly [number, SpendCell] => {
+				const value = point.bands[band]
+				if (value == null) return [running, { point, band, bottom: null, top: null }]
+				const top = running + value
+				return [top, { point, band, bottom: running, top }]
+			})[1],
+	)
 	// The series anchors the projection at today and the cycle's end only; every day between gets its
 	// point on that straight line so hovering a day to come reads its projected total.
 	const projectionOf = (point: Point): number | null => {

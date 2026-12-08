@@ -158,7 +158,7 @@ const GroupBars = <M>(
 const StageBar = <M>(h: Html.H<M>, stage: Stage, fade: number, height: number, isSingleHue: boolean) =>
 	h.div
 		.attrs({
-			class: "relative w-full overflow-hidden rounded-sm bg-foreground/[0.06]",
+			class: "relative w-full shrink-0 overflow-hidden rounded-sm bg-foreground/[0.06]",
 			style: styleText({ height: `${height}px` }),
 		})
 		.children(BarFill(h, stage.widthPct, isSingleHue ? "var(--primary)" : stage.color, fade))
@@ -183,7 +183,7 @@ export const FunnelChart = <M>(h: Html.H<M>, options: ChartViewOptions<M> & Funn
 	return h.div
 		.attrs({
 			class: cn(
-				"flex h-full w-full flex-col gap-1.5 overflow-hidden px-1 select-none",
+				"flex h-full w-full flex-col overflow-hidden px-1 select-none",
 				truncated ? "justify-start" : "justify-center",
 				options.className,
 			),
@@ -198,10 +198,10 @@ export const FunnelChart = <M>(h: Html.H<M>, options: ChartViewOptions<M> & Funn
 				const isHovered = hover === key
 				const fade = hover !== null && !isHovered ? 0.55 : 1
 				return VStack(h, {
-					gap: "1.5",
+					gap: "1",
 					justify: "center",
 					className: cn(
-						"-mx-1.5 min-h-0 rounded-sm px-1.5 py-1",
+						"-mx-1.5 shrink-0 rounded-sm px-1.5 py-0.5",
 						isHovered && "bg-foreground/[0.04]",
 					),
 				})

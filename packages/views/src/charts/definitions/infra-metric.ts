@@ -161,16 +161,12 @@ export const buildInfraMetric = (spec: InfraMetricSpec): BuiltChart<InfraDatum, 
 	const cells: ReadonlyArray<InfraCell> = spec.stacked
 		? Arr.flatMap(data, (point) => {
 				const scale = shareScale(point)
-				const hasAny = Arr.some(series, (name) => valueOf(name)(point) !== null)
-				if (!hasAny) {
-					return Arr.map(series, (name): InfraCell => ({ point, name, bottom: null, top: null }))
-				}
-				return Arr.reduce(series, [], (stacked: ReadonlyArray<InfraCell>, name) => {
-					const bottom = stacked.at(-1)?.top ?? 0
+				return Arr.mapAccum(series, 0, (running, name): readonly [number, InfraCell] => {
 					const raw = valueOf(name)(point)
-					const delta = raw === null ? 0 : raw * scale
-					return [...stacked, { point, name, bottom, top: bottom + delta }]
-				})
+					if (raw === null) return [running, { point, name, bottom: null, top: null }]
+					const top = running + raw * scale
+					return [top, { point, name, bottom: running, top }]
+				})[1]
 			})
 		: []
 	const stackedTops = spec.stacked
@@ -178,9 +174,7 @@ export const buildInfraMetric = (spec: InfraMetricSpec): BuiltChart<InfraDatum, 
 		: null
 	const dotYOf = (name: string) => (point: InfraPoint) =>
 		stackedTops !== null
-			? valueOf(name)(point) === null
-				? null
-				: (stackedTops.get(`${point.bucket}\u0000${name}`) ?? null)
+			? (stackedTops.get(`${point.bucket}\u0000${name}`) ?? null)
 			: plottedOf(name)(point)
 	// Lines bridge a short silence and dash a long one. A gaps chart exists to show every silence,
 	// so its lines break at each silent bucket instead.
