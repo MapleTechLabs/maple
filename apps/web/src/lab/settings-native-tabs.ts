@@ -17,6 +17,7 @@ import type { SettingsTab } from "../pages/settings/page/nav"
 import * as audit from "../pages/settings/audit-log/fixture-audit"
 import * as automation from "../pages/settings/automation/fixture-automation"
 import * as billing from "../pages/settings/billing/fixture-billing"
+import * as dataPlatform from "../pages/settings/data-platform/fixture-data-platform"
 import * as ingestion from "../pages/settings/ingestion/fixture-ingestion"
 import { retentionPolicy, retentionSources } from "../pages/settings/retention/fixture-retention"
 import * as sso from "../pages/settings/sso/fixture-sso"
@@ -91,6 +92,15 @@ const INGESTION: SettingsAnswers = {
 	ingestRuleSuggestions: Effect.succeed(ingestion.ingestRuleSuggestions()),
 }
 
+const DATA_PLATFORM: SettingsAnswers = {
+	customer: Effect.succeed(dataPlatform.byocCustomer()),
+	clickHouseSettings: Effect.succeed(dataPlatform.clickHouseSettings()),
+	clickHouseDiff: Effect.succeed(dataPlatform.schemaDiff()),
+	clickHouseApplyStatus: Effect.succeed(dataPlatform.applyStatus()),
+	clickHouseCollectorConfig: Effect.succeed(dataPlatform.collectorConfig()),
+	warehouseTotals: Effect.succeed(dataPlatform.usageTotals()),
+}
+
 const STATES = {
 	"audit-log": [as(ADMIN, AUDIT), {}],
 	"audit-log-expanded": [as(ADMIN, AUDIT), { auditLog: { expanded: [audit.AUDIT_ENTRIES[0]?.id ?? ""] } }],
@@ -148,6 +158,14 @@ const STATES = {
 	"ingestion-member": [as(MEMBER, INGESTION), {}],
 	"ingestion-rules-empty": [as(ADMIN, { ...INGESTION, ingestRules: Effect.succeed([]) }), {}],
 	"ingestion-loading": [as(ADMIN, {}), {}],
+	"data-platform": [as(ADMIN, DATA_PLATFORM), {}],
+	"data-platform-empty": [
+		as(ADMIN, {
+			...DATA_PLATFORM,
+			clickHouseSettings: Effect.succeed(dataPlatform.clickHouseSettings({ configured: false })),
+		}),
+		{},
+	],
 } as const satisfies Record<string, State>
 
 type Item = keyof typeof STATES

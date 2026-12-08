@@ -10,6 +10,12 @@ export const OrgClickHouseSettings = PG.table("org_clickhouse_settings", {
 		chPasswordIv: PG.column(PG.nullable(PG.text), { name: "ch_password_iv" }),
 		chPasswordTag: PG.column(PG.nullable(PG.text), { name: "ch_password_tag" }),
 		chDatabase: PG.column(PG.text, { name: "ch_database" }),
+		accessClientId: PG.column(PG.nullable(PG.text), { name: "access_client_id" }),
+		accessClientSecretCiphertext: PG.column(PG.nullable(PG.text), {
+			name: "access_client_secret_ciphertext",
+		}),
+		accessClientSecretIv: PG.column(PG.nullable(PG.text), { name: "access_client_secret_iv" }),
+		accessClientSecretTag: PG.column(PG.nullable(PG.text), { name: "access_client_secret_tag" }),
 		// Connection-level health: "connected" once we've successfully talked to
 		// the cluster, "error" if the most recent introspection or apply failed.
 		// Schema drift is tracked separately by the diff endpoint.

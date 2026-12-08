@@ -114,6 +114,13 @@ export const clickHousePasswordSlot: SecretSlot<ClickHousePasswordRef> = {
 	destination: (ref) => [ref.chUrl],
 }
 
+/** Service-token secret for private BYO ClickHouse access; opens only for the stored ch_url. */
+export const clickHouseAccessSecretSlot: SecretSlot<ClickHousePasswordRef> = {
+	name: "org_clickhouse_settings.access_client_secret",
+	binding: orgBinding,
+	destination: (ref) => [ref.chUrl],
+}
+
 export const ingestPrivateKeySlot: SecretSlot<OrgRef> = {
 	name: "org_ingest_keys.private_key",
 	binding: orgBinding,
