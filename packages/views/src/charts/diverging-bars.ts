@@ -111,9 +111,9 @@ export const columnAfterKey = (key: string, current: number | null, count: numbe
 export const columnCenter = (index: number, count: number): number =>
 	count <= 0 ? 0 : ((index + 0.5) / count) * 100
 
-/** Slender pill width that stays crisp from 3 monthly columns up to 180+ daily ones. */
+/** Thick rounded bars on weekly/monthly views (up to 60 columns), slender pills on dense daily views. */
 export const columnBarWidth = (count: number): string =>
-	count <= 16 ? "clamp(4px, 42%, 16px)" : "clamp(2px, 56%, 8px)"
+	count <= 60 ? "clamp(4px, 76%, 56px)" : "clamp(2px, 62%, 12px)"
 
 /** How an x-axis tick label anchors at `center` (0..100) so edge labels never bleed past the plot. */
 export const axisLabelAnchor = (center: number, count: number): "start" | "center" | "end" => {

@@ -185,7 +185,10 @@ const Stack = <M>(
 				return [
 					h.div.key(entry.key).attrs({
 						"data-series": entry.key,
-						class: "w-full rounded-full transition-opacity duration-150",
+						class: cn(
+							"w-full rounded-sm transition-opacity duration-150",
+							side === "up" ? "first:rounded-b-2xs" : "first:rounded-t-2xs",
+						),
 						style: styleText({
 							"flex-grow": String(value),
 							"flex-basis": "0",

@@ -79,9 +79,10 @@ describe("positions", () => {
 		expect(axisLabelAnchor(columnCenter(0, 1), 1)).toBe("center")
 	})
 
-	test("picks slender pills for dense series and balanced widths for sparse ones", () => {
-		expect(columnBarWidth(92)).toBe("clamp(2px, 56%, 8px)")
-		expect(columnBarWidth(12)).toBe("clamp(4px, 42%, 16px)")
+	test("picks thick bars for weekly/monthly series and slender pills for dense daily ones", () => {
+		expect(columnBarWidth(92)).toBe("clamp(2px, 62%, 12px)")
+		expect(columnBarWidth(27)).toBe("clamp(4px, 76%, 56px)")
+		expect(columnBarWidth(12)).toBe("clamp(4px, 76%, 56px)")
 	})
 })
 
