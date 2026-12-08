@@ -181,10 +181,14 @@ describe("share page trace", () => {
 })
 
 describe("document security headers", () => {
+	const REPORT_ONLY_SCRIPT_SRC =
+		"script-src 'self' 'unsafe-inline' https://clerk.maple.dev https://*.clerk.accounts.dev https://challenges.cloudflare.com https://*.protect.clerk.com"
+
 	const headersFor = async (path: string) => {
 		const response = await serve(new Request(`https://app.maple.test${path}`), { ASSETS: assets })
 		return {
 			csp: response.headers.get("content-security-policy"),
+			cspReportOnly: response.headers.get("content-security-policy-report-only"),
 			frame: response.headers.get("x-frame-options"),
 			referrer: response.headers.get("referrer-policy"),
 			sniff: response.headers.get("x-content-type-options"),
@@ -194,6 +198,7 @@ describe("document security headers", () => {
 	it("app documents refuse framing, plugins and base retargeting, and send only the origin cross-site", async () => {
 		expect(await headersFor("/traces")).toEqual({
 			csp: "object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+			cspReportOnly: REPORT_ONLY_SCRIPT_SRC,
 			frame: "DENY",
 			referrer: "strict-origin-when-cross-origin",
 			sniff: "nosniff",
@@ -217,6 +222,7 @@ describe("document security headers", () => {
 	it("share documents stay frameable and keep no-referrer", async () => {
 		expect(await headersFor("/share/tok")).toEqual({
 			csp: "object-src 'none'; base-uri 'self'",
+			cspReportOnly: REPORT_ONLY_SCRIPT_SRC,
 			frame: null,
 			referrer: "no-referrer",
 			sniff: "nosniff",
