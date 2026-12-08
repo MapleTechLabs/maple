@@ -87,9 +87,9 @@ export function register() {
       headers,
     }),
     logRecordProcessors: [
-      new BatchLogRecordProcessor(
-        new OTLPLogExporter({ url: \`\${MAPLE_ENDPOINT}/v1/logs\`, headers }),
-      ),
+      new BatchLogRecordProcessor({
+        exporter: new OTLPLogExporter({ url: \`\${MAPLE_ENDPOINT}/v1/logs\`, headers }),
+      }),
     ],
   });
 }`,
@@ -232,12 +232,12 @@ const sdk = new NodeSDK({
     headers,
   }),
   logRecordProcessors: [
-    new BatchLogRecordProcessor(
-      new OTLPLogExporter({
+    new BatchLogRecordProcessor({
+      exporter: new OTLPLogExporter({
         url: "https://ingest.maple.dev/v1/logs",
         headers,
       }),
-    ),
+    }),
   ],
   instrumentations: [getNodeAutoInstrumentations()],
 });

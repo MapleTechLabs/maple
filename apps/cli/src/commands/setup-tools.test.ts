@@ -83,5 +83,19 @@ describe("buildRunChildEnv", () => {
 		expect(env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT).toBeUndefined()
 		expect(env.OTEL_EXPORTER_OTLP_LOGS_PROTOCOL).toBeUndefined()
 		expect(env.OTEL_EXPORTER_OTLP_TRACES_HEADERS).toBeUndefined()
+
+		const localEnv = buildRunChildEnv(
+			{
+				endpoint: "http://127.0.0.1:4318",
+				serviceName: "checkout-api",
+				key: undefined,
+			},
+			{
+				OTEL_EXPORTER_OTLP_HEADERS: "x-maple-ingest-key=stale",
+				OTEL_EXPORTER_OTLP_TRACES_HEADERS: "x-maple-ingest-key=stale-traces",
+			},
+		)
+		expect(localEnv.OTEL_EXPORTER_OTLP_HEADERS).toBeUndefined()
+		expect(localEnv.OTEL_EXPORTER_OTLP_TRACES_HEADERS).toBeUndefined()
 	})
 })

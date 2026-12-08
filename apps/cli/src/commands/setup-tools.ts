@@ -465,12 +465,14 @@ export const buildRunChildEnv = (
 	for (const name of PER_SIGNAL_OTLP_OVERRIDES) {
 		delete merged[name]
 	}
+	for (const name of PER_SIGNAL_OTLP_HEADER_OVERRIDES) {
+		delete merged[name]
+	}
 	if (opts.key) {
 		merged.MAPLE_INGEST_KEY = opts.key
 		merged.OTEL_EXPORTER_OTLP_HEADERS = `x-maple-ingest-key=${opts.key}`
-		for (const name of PER_SIGNAL_OTLP_HEADER_OVERRIDES) {
-			delete merged[name]
-		}
+	} else {
+		delete merged.OTEL_EXPORTER_OTLP_HEADERS
 	}
 	return merged
 }
