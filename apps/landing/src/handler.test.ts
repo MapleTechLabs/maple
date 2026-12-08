@@ -1,6 +1,13 @@
 import { v2RouteNotFoundBody } from "@maple/domain/http/v2"
 import { describe, expect, it } from "vitest"
-import { apiNotFoundBody, handleRequest, isApiPath, markdownTwin, notFoundMarkdown } from "./handler"
+import {
+	apiNotFoundBody,
+	fallbackCanonical,
+	handleRequest,
+	isApiPath,
+	markdownTwin,
+	notFoundMarkdown,
+} from "./handler"
 import { String as Str } from "effect"
 
 /**
@@ -37,6 +44,11 @@ const env = {
 		"/_astro/app.js": "console.log(1)",
 		"/404.html": "<html>not found</html>",
 		"/docs/404/index.html": "<html>docs not found</html>",
+		"/docs/reference/api/index.html": "<html>api</html>",
+		"/ja/compare/x/index.html":
+			'<link rel="canonical" href="https://maple.dev/ja/compare/x/"><html>翻訳</html>',
+		"/ja/guides/y/index.html":
+			'<link rel="canonical" href="https://maple.dev/guides/y/"><html>english</html>',
 	}),
 }
 
@@ -114,6 +126,37 @@ describe("trailing slash", () => {
 	it("serves the slash form directly", async () => {
 		const res = await get("/pricing/", { Accept: BROWSER_ACCEPT })
 		expect(res.status).toBe(200)
+	})
+})
+
+describe("moved pages", () => {
+	it("answers a moved page with a permanent redirect, with or without the slash, keeping the query", async () => {
+		for (const path of ["/docs/api", "/docs/api/"]) {
+			const res = await get(path, { Accept: BROWSER_ACCEPT })
+			expect(res.status).toBe(301)
+			expect(res.headers.get("Location")).toBe("/docs/reference/api")
+		}
+		const res = await get("/docs/mcp/?ref=x")
+		expect(res.headers.get("Location")).toBe("/docs/reference/mcp?ref=x")
+	})
+})
+
+describe("untranslated locale pages", () => {
+	it("sends a locale copy that names the English page canonical to that page", async () => {
+		const res = await get("/ja/guides/y/?a=1", { Accept: BROWSER_ACCEPT })
+		expect(res.status).toBe(301)
+		expect(res.headers.get("Location")).toBe("/guides/y/?a=1")
+	})
+
+	it("serves a translated page as is", async () => {
+		const res = await get("/ja/compare/x/", { Accept: BROWSER_ACCEPT })
+		expect(res.status).toBe(200)
+		expect(await res.text()).toContain("翻訳")
+		expect(res.headers.get("Vary")).toBe("Accept")
+	})
+
+	it("ignores pages without a canonical", () => {
+		expect(fallbackCanonical("/ja/x/", "<html></html>")).toBeNull()
 	})
 })
 
