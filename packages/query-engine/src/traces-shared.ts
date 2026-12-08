@@ -35,7 +35,7 @@ export const TRACE_LIST_MV_RESOURCE_MAP: Record<string, string> = {
 import * as CH from "@maple-dev/effect-orm/expr"
 import { normalizedSpanNameExpr } from "@maple/domain/tinybird/span-display-name"
 import * as T from "@maple-dev/effect-orm/clickhouse"
-import { Array as Arr } from "effect"
+import { Array as Arr, Record as Rec } from "effect"
 
 // OpenTelemetry renamed several span attributes:
 //   http.method           → http.request.method
@@ -145,7 +145,8 @@ export function buildAttrFilterCondition(
 			: mapName === "ResourceAttributes"
 				? RESOURCE_SEMCONV_ALIASES
 				: undefined
-	const keys: Arr.NonEmptyReadonlyArray<string> = aliasTable?.[af.key] ?? [af.key]
+	const aliased = aliasTable !== undefined && Rec.has(aliasTable, af.key) ? aliasTable[af.key] : undefined
+	const keys: Arr.NonEmptyReadonlyArray<string> = aliased ?? [af.key]
 	const colExpr: CH.Expr<string> = coalescedMapGet(mapExpr, keys)
 	const value = af.value ?? ""
 

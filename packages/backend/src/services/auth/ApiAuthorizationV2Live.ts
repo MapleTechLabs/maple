@@ -390,6 +390,9 @@ export const ApiAuthorizationV2Live = Layer.effect(
 						orgId: tenant.orgId,
 						actor: { type: "user", userId: tenant.userId },
 						source: "dashboard",
+						...(tenant.impersonation !== undefined
+							? { impersonation: tenant.impersonation }
+							: undefined),
 					}
 					const recordDenied = recordAccessDenial(audit, request, caller)
 					yield* checkEndpointAccessV2(tenant.permissions, options, route.path, recordDenied)

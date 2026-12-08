@@ -2153,6 +2153,7 @@ export const makeQueryEngineExecute = <T extends QueryTenant>(warehouse: QueryEn
 							(capabilities) =>
 								CH.tracesFacetsQuery({
 									...opts,
+									attributeIndexMode: attributeIndexMode(capabilities, "traces"),
 									facet,
 									rawOnly:
 										rawOnly ||

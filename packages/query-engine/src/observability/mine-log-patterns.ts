@@ -104,7 +104,7 @@ export const mineLogPatterns = Effect.fn("Observability.mineLogPatterns")(functi
 	} satisfies Record<string, unknown>
 
 	const result = yield* executor.query(
-		"list_logs",
+		"list_log_pattern_samples",
 		{
 			start_time: input.timeRange.startTime,
 			end_time: input.timeRange.endTime,

@@ -4,6 +4,7 @@ import { CurrentTenant, RecommendationIssueNotFoundError } from "@maple/domain/h
 import { MapleApiV2, paginateArray } from "@maple/domain/http/v2"
 import type { V2Recommendation } from "@maple/domain/http/v2"
 import { Effect, Array as Arr } from "effect"
+import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
 import { RecommendationIssueService } from "@maple/backend/services/errors/RecommendationIssueService"
 
 const toV2Recommendation = (issue: RecommendationIssue): V2Recommendation => ({
@@ -58,6 +59,9 @@ export const HttpV2InstrumentationRecommendationsLive = HttpApiBuilder.group(
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
 						const response = yield* service.dismiss(tenant, params.id)
+						if (response.changed) {
+							yield* recordHttpAudit("recommendation.dismissed", { resourceId: params.id })
+						}
 
 						const issue = yield* pickIssue(response.issues, params.id)
 						return toV2Recommendation(issue)
@@ -67,6 +71,9 @@ export const HttpV2InstrumentationRecommendationsLive = HttpApiBuilder.group(
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
 						const response = yield* service.reopen(tenant, params.id)
+						if (response.changed) {
+							yield* recordHttpAudit("recommendation.reopened", { resourceId: params.id })
+						}
 
 						const issue = yield* pickIssue(response.issues, params.id)
 						return toV2Recommendation(issue)

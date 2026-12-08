@@ -21,6 +21,7 @@ export const diagnoseService = Effect.fn("Observability.diagnoseService")(functi
 			executor.query(
 				"service_overview",
 				{
+					service_name: input.serviceName,
 					start_time: input.timeRange.startTime,
 					end_time: input.timeRange.endTime,
 					...(input.environment && { environments: input.environment }),

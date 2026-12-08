@@ -441,6 +441,7 @@ const makeHarness = (
 		bootstrapKey,
 		bootstrapSession,
 		request,
+		auditEntries: () => Effect.runPromise(auditLog.list(ORG, { limit: 100, offset: 0 })),
 		testDb,
 		listAuditEntries: (filters: Partial<Parameters<typeof auditLog.list>[1]> = {}) =>
 			runtime.runPromise(auditLog.list(ORG, { offset: 0, limit: 50, ...filters })),
@@ -1780,6 +1781,19 @@ describe("v2 alerts over HTTP", () => {
 		expect(unacked.body.acknowledged_at).toBeNull()
 		expect(unacked.body.acknowledged_by).toBeNull()
 
+		const incidentAudit = Arr.filter(
+			await harness.auditEntries(),
+			(entry) => entry.resourceType === "alert_incident",
+		)
+		expect(Arr.map(incidentAudit, (entry) => entry.action).sort()).toEqual([
+			"alert_incident.acknowledged",
+			"alert_incident.unacknowledged",
+		])
+		expect(Arr.map(incidentAudit, (entry) => [entry.resourceId, entry.actorLabel])).toEqual([
+			[openId, "alerts-test"],
+			[openId, "alerts-test"],
+		])
+
 		const events = await harness.request("GET", `/v2/alerts/incidents/${openId}/events`, readOnly.secret)
 		expect(events.status).toBe(200)
 		expect(Arr.map(decodeIncidentEvents(events.body).data, (event) => event.type)).toEqual([
@@ -2268,6 +2282,12 @@ describe("v2 alerts over HTTP", () => {
 			acknowledged_via: "mobile",
 			acknowledged_by: { user_id: "user_alerts_e2e" },
 		})
+		const widgetAudit = Arr.filter(
+			await harness.auditEntries(),
+			(entry) => entry.action === "alert_incident.acknowledged",
+		)
+		expect(widgetAudit).toHaveLength(1)
+		expect(widgetAudit[0]?.resourceId).toBe(waitingId)
 
 		// A widget answers its owner's pages only: an incident that paged someone else is not there.
 		const notMineId = encodePublicId("inc", notMine)
@@ -2396,6 +2416,12 @@ describe("v2 alerts over HTTP", () => {
 		)
 		expect(resolved.status).toBe(200)
 		expect(resolved.body.status).toBe("resolved")
+		const resolvedAudit = Arr.filter(
+			await harness.auditEntries(),
+			(entry) => entry.action === "alert_incident.resolved",
+		)
+		expect(resolvedAudit).toHaveLength(1)
+		expect(resolvedAudit[0]?.resourceId).toBe(openId)
 
 		await harness.dispose()
 	})
