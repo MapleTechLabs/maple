@@ -204,7 +204,18 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 						Effect.gen(function* () {
 							const nowMs = yield* Clock.currentTimeMillis
 							const timeoutMs = remainingDeadlineMs(controller.cron, fireStartedAtMs, nowMs)
-							if (timeoutMs <= 0) return
+							if (timeoutMs <= 0) {
+								yield* Effect.logWarning(
+									"Poller fire deadline elapsed before inline lane start; deferring to next fire",
+								).pipe(
+									Effect.annotateLogs({
+										"maple.pollers.cron": controller.cron,
+										"maple.pollers.lane": lane,
+										"maple.pollers.dispatch": "inline",
+									}),
+								)
+								return
+							}
 							yield* runTick(controller.cron, lane, env, timeoutMs).pipe(
 								Effect.annotateSpans({
 									"maple.pollers.dispatch": "inline",
