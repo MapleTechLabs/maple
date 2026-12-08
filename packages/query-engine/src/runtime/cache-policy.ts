@@ -27,7 +27,7 @@ export function makeDirectRouteCachePolicy(
 			: DEFAULT_CACHE_SECONDS
 	const requestedSnap = options.snapWindowSeconds ?? ttlSeconds
 	const snapWindowSeconds = Number.isFinite(requestedSnap)
-		? Math.min(3600, Math.max(1, Math.floor(requestedSnap)))
+		? Math.min(3600, Math.max(0, Math.floor(requestedSnap)))
 		: DEFAULT_CACHE_SECONDS
 	const requestedVersion = options.version
 	const version =
@@ -69,10 +69,12 @@ const MAX_SNAP_WINDOW_SECONDS = 900
 const SETTLED_END_AGE_SECONDS = 900
 const SETTLED_TTL_SECONDS = 900
 
-/** Parse a Tinybird datetime (`YYYY-MM-DD HH:MM:SS`, UTC) to epoch ms. */
+const WAREHOUSE_TIME_RE = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d+)?$/
+
+/** Parse a warehouse datetime (`YYYY-MM-DD[ T]HH:MM:SS[.fff]`, UTC) to epoch ms. */
 const parseWarehouseTime = (value: unknown): number | undefined => {
 	if (typeof value !== "string") return undefined
-	if (value.length !== 19 || value[4] !== "-" || value[10] !== " ") return undefined
+	if (!WAREHOUSE_TIME_RE.test(value)) return undefined
 	const ms = parseWarehouseDateTime(value)
 	return Number.isNaN(ms) ? undefined : ms
 }

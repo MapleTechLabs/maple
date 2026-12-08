@@ -400,5 +400,35 @@ describe("runTimeseriesQuerySet", () => {
 				)
 			}),
 		)
+
+		it.effect("does not query the previous window when the current window has no data", () =>
+			Effect.gen(function* () {
+				const windows: Array<string> = []
+				const executor: QuerySetExecutor<FakeError> = {
+					execute: (request) => {
+						windows.push(request.startTime)
+						return Effect.succeed({
+							kind: "timeseries" as const,
+							source: "traces" as const,
+							data: [],
+						})
+					},
+					describeError: (error) => error.message,
+				}
+
+				const error = yield* Effect.flip(
+					runTimeseriesQuerySet(executor, {
+						querySet: set({
+							queries: [draft({ id: "q-1", name: "Requests" })],
+							comparison: { mode: "previous_period", includePercentChange: true },
+						}),
+						...WINDOW,
+					}),
+				)
+
+				assert.strictEqual(error._tag, "@maple/query-engine/query-set/QuerySetNoDataError")
+				assert.deepStrictEqual(windows, [WINDOW.startTime])
+			}),
+		)
 	})
 })

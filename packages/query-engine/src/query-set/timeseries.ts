@@ -173,16 +173,14 @@ export const runTimeseriesQuerySet = Effect.fnUntraced(function* <E>(
 	const startMs = parseWarehouseDateTime(input.startTime)
 	const endMs = parseWarehouseDateTime(input.endTime)
 	const shiftMs = Number.isFinite(startMs) && Number.isFinite(endMs) ? endMs - startMs : 0
-
-	let mergedPrevious: ReturnType<typeof mergeQueryRunResults> | null = null
 	let previousStartTime: string | null = null
 	let previousEndTime: string | null = null
+	let mergedPrevious: ReturnType<typeof mergeQueryRunResults> | null = null
 	let previousDiagnostics: ReadonlyArray<QuerySetQueryDiagnostics> = []
 
 	if (comparison.mode === "previous_period" && shiftMs > 0) {
 		previousStartTime = formatWarehouseDateTime(startMs - shiftMs)
 		previousEndTime = formatWarehouseDateTime(endMs - shiftMs)
-
 		// `allowFallback: false`: widening the comparison window would compare the
 		// requested period against a differently-sized one.
 		const previousWindow = yield* runQuerySetWindow(executor, {

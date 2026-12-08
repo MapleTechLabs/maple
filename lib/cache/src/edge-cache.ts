@@ -37,6 +37,20 @@ export class CachePartition extends Context.Reference<string | undefined>("@mapl
 export const unpartitioned = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
 	Effect.provideService(effect, CachePartition, undefined)
 
+/**
+ * How cache-population writes are scheduled after a miss computes its value.
+ *
+ * Defaults to running inline (`(effect) => effect`) so tests, crons, and non-HTTP
+ * callers observe populated entries immediately. HTTP entrypoints provide a
+ * deferral delegating to `AfterResponse` (Cloudflare `waitUntil`), moving cache
+ * puts off the response critical path while keeping the isolate alive until they land.
+ */
+export class EdgeCacheWriteDeferral extends Context.Reference<
+	(effect: Effect.Effect<void>) => Effect.Effect<void>
+>("@maple/cache/EdgeCacheWriteDeferral", {
+	defaultValue: () => (effect) => effect,
+}) {}
+
 export interface EdgeCacheGetOrComputeOptions<A = unknown, I = unknown> {
 	readonly bucket: string
 	readonly key: string
@@ -482,6 +496,9 @@ export const makeEdgeCacheService = (
 			}
 
 			const value = yield* compute
+			// Keep `getOrCompute` writes synchronous: security-sensitive caches (such as org
+			// membership lookups) rely on the write completing before the response returns so
+			// a deferred write can never race ahead of and undo a subsequent invalidation.
 			yield* writeValue(value)
 			yield* Effect.annotateCurrentSpan("cache.outcome", "miss")
 			return { value, hit: false }

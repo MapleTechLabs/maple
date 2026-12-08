@@ -1183,7 +1183,7 @@ export const isAlertRuleDue = (input: AlertRuleDueInput): boolean => {
 	return tick % intervalMinutes === alertRulePhase(input.ruleId, intervalMinutes)
 }
 
-const floorToBucketMs = (epochMs: number, bucketSeconds: number): number => {
+export const floorToBucketMs = (epochMs: number, bucketSeconds: number): number => {
 	const bucketMs = bucketSeconds * 1000
 	return Math.floor(epochMs / bucketMs) * bucketMs
 }

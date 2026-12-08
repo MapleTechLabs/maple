@@ -1,4 +1,4 @@
-import { AfterResponse } from "@maple/backend/platform/after-response"
+import { provideAfterResponse } from "@maple/backend/platform/after-response"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
 import { IsolateAge } from "@maple/infra/isolate-age"
 import { WorkerPlatformLive, forIsolate, bridgeHandler, waitUntilOfEvent } from "@maple/infra/worker-http"
@@ -295,7 +295,7 @@ export const makeFetch = <E>(
 			const afterResponse = yield* afterResponseRunner
 			const response = yield* withPgConnectionScope(built.value).pipe(
 				Effect.tapCause((cause) => recordEscapedCause(request.method, path, cause)),
-				Effect.provideService(AfterResponse, afterResponse),
+				provideAfterResponse(afterResponse),
 			)
 
 			return response
