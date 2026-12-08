@@ -8,17 +8,18 @@ type Kind = "browser" | "http" | "server" | "db" | "phase" | "dropped"
 interface Props {
 	caption: string
 	note?: string
+	browserLabel?: string
 	total: number
 	spans: ReadonlyArray<{ name: string; depth: number; start: number; end: number; kind: Kind; attr?: string }>
 }
 
-const { caption, note, total, spans } = Astro.props
+const { caption, note, browserLabel = "Foldkit", total, spans } = Astro.props
 // The axis spans 86% of the track, leaving room for the duration label after the last bar.
 const SPAN = 86
 const at = (ms: number) => (ms / total) * SPAN
 const ticks = [0, 0.25, 0.5, 0.75, 1].map((share) => Math.round(total * share))
 const legend: ReadonlyArray<[Kind, string]> = [
-	["browser", "Foldkit"],
+	["browser", browserLabel],
 	["http", "HTTP client"],
 	["server", "API"],
 	["db", "Warehouse"],

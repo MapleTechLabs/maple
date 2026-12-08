@@ -1,0 +1,410 @@
+---
+title: "How we use Maple and Effect UI to make our frontend fast"
+description: "After moving Maple off Foldkit onto Effect UI, we used our own frontend traces, slow-phase spans and Effect UI primitives to cut hover, scroll, typing and page-load latency across the dashboard."
+date: 2026-12-08
+author: "David Granzin"
+authorRole: "Founder, Maple"
+category: "engineering"
+cover: "/blog/frontend-performance-maple-effect-ui.png"
+coverAlt: "Dithered amber OpenTelemetry trace waterfall bars narrowing into crisp glowing spans beside the title: Making Effect UI fast, using our own traces."
+draft: false
+---
+
+import BigStats from "../../components/blog/foldkit/BigStats.astro"
+import PerfBars from "../../components/blog/foldkit/PerfBars.astro"
+import TraceWaterfall from "../../components/blog/foldkit/TraceWaterfall.astro"
+
+In October we [ported Maple's React app to Foldkit](/blog/react-to-foldkit). A month later Foldkit joined Effect and became Effect UI, which now ships inside `effect` as `effect/ui`. In early December we moved every Maple UI surface onto it: the web dashboard, Maple Local, our landing page islands, our emails and our shared component kit ([PR #3232](https://github.com/MapleTechLabs/maple/pull/3232), then `effect` 4.2.0 in [PR #3258](https://github.com/MapleTechLabs/maple/pull/3258)).
+
+The migration paid off immediately on cold loads. App JavaScript shrank by 16% gzipped (27% decoded), first load to interactive dropped by about 20% at 4x CPU throttle, and dropped frames while scrolling a 2,000-row logs table went from 57 to 1.
+
+It also broke a few things we used to be fast at. Reloading the services list jumped from 16 ms to 180 ms. Panning the service map went from 4 dropped frames to between 24 and 43. And once we started looking closely at production traces from our own app, we found hot-path bugs that had been sitting in the dashboard for months, plus four bugs in our own frontend tracing SDK that were lying to us about how fast or slow pages actually were.
+
+This post is about the loop we used to fix all of it: watching Maple's own frontend in Maple, fixing the telemetry until we could trust it, and using Effect UI's own primitives to keep work off the main thread and off big re-renders.
+
+<BigStats
+	items={[
+		{ value: "-16%", label: "app JS gzipped after moving to Effect UI (3,818 to 3,216 KB)", tone: "primary" },
+		{ value: "0.1", unit: "ms", label: "per keystroke on the 1,000-row metrics table (was 31.7 ms)", tone: "green" },
+		{ value: "28", unit: "ms", label: "Chromium hover on a 5,001-bar flamegraph (was 123 ms)", tone: "blue" },
+		{ value: "153", unit: "ms", label: "Overview time to data after a 300 ms link hover (was 409 ms)", tone: "violet" },
+	]}
+/>
+
+## You couldn't really do this in React
+
+Before getting into the traces and benchmarks, one thing is worth saying up front: almost none of the loop in this post was really possible in our old React app.
+
+In React, state and side effects don't live in one structured runtime. Our old dashboard had about 520 atom hooks spread across 208 files, plus `useEffect` chains, derived selectors and component state. A click triggered a state change, which triggered renders, which triggered effects, which kicked off network calls that triggered more renders. You could instrument `fetch` and collect Web Vitals, so you knew *that* a page had a 220 ms INP or fired six queries, but not *why*. Production traces couldn't tell you which interaction started a request, which stale run got cancelled when someone kept typing, or which state transition cost 40 ms of main-thread time.
+
+Optimizing React had the same problem. Because renders, effects and caching lived in separate worlds, keeping a heavy view fast meant policing `useMemo`, `useCallback` and `React.memo` across a tree where one fresh inline closure quietly broke caching. Cancelling superseded queries, slicing heavy JSON parsing between frames, or preloading into one shared cache meant bolting together `AbortController`s, custom queues and separate libraries that never shared a scheduler or a tracer.
+
+Moving to [Foldkit](https://foldkit.dev) changed how we built frontends overnight. Putting The Elm Architecture on top of Effect meant every state change became a tagged `Message`, every side effect became a named `Command`, and the browser suddenly spoke the same Effect and OpenTelemetry primitives as our backend. It was honestly a breath of fresh air: explicit, testable without a DOM, and traceable by default.
+
+Foldkit then joined Effect and evolved into **Effect UI** (`effect/ui`), and it is genuinely great. It keeps everything that made Foldkit a joy to work in while solving the places Foldkit struggled at scale:
+
+- **Real component isolation**: every `Html.component` owns its own `Model`, `update` and render boundary, talking upward only through typed `events`, instead of every submodel message bubbling through the root.
+- **One built-in query cache**: `Query.Service`, `Query.StreamService`, invalidation, link-intent preloads and persistence all live in the same Effect runtime.
+- **Cooperative scheduling and interruption**: heavy work inside a `Command` can yield back to the browser with `Effect.yieldNow`, and `switch` mode cancels superseded work cleanly.
+- **First-class runtime hooks**: `MessageLog` and `Renderer.slowPhases` expose every message, Command lifecycle, query trigger and over-budget render phase without monkey-patching the framework.
+
+That architecture is what makes the rest of this post possible. Maple doesn't have to guess what the frontend is doing, and when a trace points at a slow frame, Effect UI gives us clean primitives to fix it.
+
+## Why normal frontend tracing wasn't enough
+
+Most browser tracing stops at network plumbing. You get a `fetch` waterfall, a `POST /execute-batch` span that connects to your backend, and a Web Vital number logged when the tab hides. That tells you a page had a 220 ms INP or a slow load, and almost nothing about what happened inside the browser between the click and the paint.
+
+Effect UI changes what a tracer can know, because the runtime itself is structured:
+
+- Every side effect is a named `Command` with a concurrency mode (`switch`, `exhaust`, `concurrent`) and explicit arguments.
+- Every server read goes through a named `Query.Service` or `Query.StreamService` in one shared cache.
+- Every state transition is a tagged `Message` recorded in the runtime's `MessageLog`, carrying where it came from (`DomEvent`, `Command`, `Query`, `Subscription`, `Mount`).
+- Every render cycle runs three distinct phases (`update`, `view`, `flush`), and Effect UI's `Renderer.slowPhases` hooks any phase that crosses a budget.
+
+Our Effect SDK adapter, [`@maple-dev/effect-sdk/effect-ui`](/docs/sdks/effect-ui), wraps that runtime telemetry into OpenTelemetry traces. In Maple's own dashboard (`apps/web/src/platform/telemetry.ts`), we wire it once at the root:
+
+```ts
+export const makeNativeRootTelemetry = () =>
+	MapleEffectUi.make({
+		serviceName: "maple-web",
+		endpoint: selfIngestUrl,
+		ingestKey: import.meta.env.VITE_MAPLE_INGEST_KEY,
+		routeName,
+		// Starts no child span, but it is the boot's longest step before the first data read.
+		keepCommands: ["LoadClerk"],
+		// LCP, INP and CLS as `browser.web_vital` logs, linked to the pageload span.
+		webVitals: true,
+		// One frame: a view or flush over 16ms drops a frame, which the SDK's 50ms default does not report.
+		slowPhases: { View: 16, Flush: 16 },
+	})
+```
+
+Three choices here matter more than the rest.
+
+First, **`routeName` maps paths to route tags** (`navigate ServiceDetail`, never `navigate /services/checkout-api`), so navigations group cleanly in percentiles and slow-route queries while the scrubbed URL stays on `url.path`.
+
+Second, **we drop UI-only Commands**. A Command that finishes cleanly without starting a child span (moving focus, scrolling a container, waiting out a debounce timer) is noise in a trace waterfall, so the SDK drops it unless it failed or is explicitly listed in `keepCommands`. On the other hand, Commands that do real work record their full interaction story ([PR #3260](https://github.com/MapleTechLabs/maple/pull/3260)): what event started them, which message issued them, scrubbed args (`maple.effect_ui.arg.*`), how they ended (`Completed`, `Interrupted` with reason `switch` or `unmount`, or `Failed`), whether a refetch wait settled or hit its budget, and the last message they sent back. In Maple's trace view, a waterfall row reads as `click · ClickedSave → SaveOrder → SavedOrder`, and a superseded run is muted with a chip instead of looking like an unexplained short bar.
+
+Third, **we lowered the slow-phase budget to 16 ms** for both `View` and `Flush` (the SDK defaults to 16 ms for `Update` and 50 ms for `View` and `Flush`). At 60 Hz, any phase over 16 ms is a dropped frame. Putting those spans straight under the open navigation trace means a slow render shows up next to the query that triggered it, tagged with the component, scrubbed instance path (`/OrdersPage/OrderTable`), duration and message.
+
+<TraceWaterfall
+	caption="pageload OrderDetail, one Effect UI trace"
+	browserLabel="Effect UI"
+	note="Built from the same Effect UI span shapes Maple renders in Explore → Traces (PR #3260): a watched query, a search Command superseded in switch mode, a save with an invalidation refetch, and an over-budget update."
+	total={2100}
+	spans={[
+		{
+			name: "pageload OrderDetail",
+			depth: 0,
+			start: 0,
+			end: 1920,
+			kind: "browser",
+			attr: "url.path /orders/ord_42 · init 420 ms",
+		},
+		{
+			name: "orders (watch)",
+			depth: 1,
+			start: 430,
+			end: 580,
+			kind: "browser",
+			attr: "maple.effect_ui.query.trigger watch",
+		},
+		{ name: "GET /api/orders/:id", depth: 2, start: 432, end: 572, kind: "http" },
+		{ name: "SELECT shop.orders", depth: 3, start: 470, end: 530, kind: "db" },
+		{
+			name: "input · ChangedSearch → SearchCustomers",
+			depth: 1,
+			start: 900,
+			end: 960,
+			kind: "dropped",
+			attr: "interrupted: switch (superseded)",
+		},
+		{
+			name: "input · ChangedSearch → SearchCustomers → LoadedCustomers",
+			depth: 1,
+			start: 960,
+			end: 1080,
+			kind: "browser",
+			attr: "outcome Completed",
+		},
+		{ name: "GET /api/customers", depth: 2, start: 962, end: 1074, kind: "http" },
+		{
+			name: "click · ClickedSave → SaveOrder → SavedOrder",
+			depth: 1,
+			start: 1500,
+			end: 1642,
+			kind: "browser",
+			attr: "wait settled",
+		},
+		{ name: "POST /api/orders/:id", depth: 2, start: 1502, end: 1546, kind: "http" },
+		{
+			name: "orders (invalidation)",
+			depth: 2,
+			start: 1550,
+			end: 1640,
+			kind: "browser",
+			attr: "maple.effect_ui.query.trigger invalidation",
+		},
+		{
+			name: "effect_ui.update",
+			depth: 1,
+			start: 1510,
+			end: 1552,
+			kind: "phase",
+			attr: "OrderTable · ChangedFilter · 41.5 ms (> 16 ms)",
+		},
+	]}
+/>
+
+Here is what that looks like in Maple's trace view once an Effect UI app sends those spans. Selecting `SaveOrder` shows the whole interaction flow (`click → ClickedSave → SaveOrder → SavedOrder`), scrubbed args (`note: [redacted]`, `orderId: ord_42`), its refetch wait (`Settled`), and the messages the Command sent back:
+
+<figure class="shot">
+	<img
+		src="/blog/frontend-performance-maple-effect-ui/after-command.png"
+		alt="Maple's trace view showing a pageload OrderDetail trace with Effect UI interaction rows in the waterfall and SaveOrder selected in the span panel, displaying the click to ClickedSave to SaveOrder to SavedOrder flow, scrubbed args, refetch wait Settled, and sent messages."
+		loading="lazy"
+	/>
+	<figcaption>A completed Effect UI Command in Explore → Traces: trigger, message, Command, refetch wait and result in one panel.</figcaption>
+</figure>
+
+And when a user types quickly into a search box backed by a `switch`-mode Command, the cancelled run is muted with a `superseded` chip instead of looking like an unexplained short span:
+
+<figure class="shot">
+	<img
+		src="/blog/frontend-performance-maple-effect-ui/after-superseded.png"
+		alt="Maple's trace view with a superseded SearchCustomers Command selected, showing the muted superseded chip in the waterfall and Superseded by a newer run in the Effect UI command span panel."
+		loading="lazy"
+	/>
+	<figcaption>A superseded SearchCustomers run: muted in the waterfall and explained in the span panel.</figcaption>
+</figure>
+
+## Before optimizing the app, we had to fix our own telemetry
+
+Dogfooding Maple on `maple-web` caught four bugs in our frontend SDK before it caught a single bug in a page. Every one of them made production performance charts either useless or actively misleading.
+
+### 1. Hidden tabs reported 8-second updates
+
+When we first queried production slow-phase spans, the two biggest offenders were `ChangedClerkSession` (559 slow spans) and `ElapsedVersionPollInterval` (105 spans), with durations up to 8.4 seconds ([PR #1848](https://github.com/MapleTechLabs/maple/pull/1848)). Both handlers were basically a single equality check.
+
+Looking at the surrounding session activity gave it away: 661 of those 664 spans fired during a minute with zero other events in the session. They were idle background tabs where Chrome throttles or freezes JavaScript mid-execution. Those spans were measuring browser throttling, not Maple, and they buried real slow frames. Dropping slow-phase spans whenever `document.visibilityState === "hidden"` cleaned up the signal overnight.
+
+### 2. Laptop sleep turned navigations into hour-long spans
+
+In another production check, 66 `pageload` and `navigate` spans ran past our 30-second cap and lasted minutes to hours, with only 5 marked interrupted ([PR #2329](https://github.com/MapleTechLabs/maple/pull/2329)).
+
+The cause was clock drift across two clocks. Our navigation tracer computed start times from `performance.now()`, which freezes while a laptop sleeps. Effect's own clock re-anchors to `Date.now()` once it drifts by more than a second. Wake a laptop up after 15 minutes and navigate to a new page, and the navigation span started 15 minutes before its own Commands. Reading Effect's live clock (`currentTimeNanosUnsafe`) for both navigations and Commands, and clamping every navigation at its 30-second cap, fixed it.
+
+### 3. `root: true` made every Effect UI page load 0 ms
+
+Right after we shipped the Effect UI migration (#3232), we checked production traces and saw this ([PR #3255](https://github.com/MapleTechLabs/maple/pull/3255)):
+
+| Build | `pageload` spans | `pageload` at 0 ms | `navigate` spans | `root/RunRootWork` roots |
+| --- | ---: | ---: | ---: | ---: |
+| `f86a785551` (Foldkit) | 17 (p50 3,676 ms) | 0 | 63 (p50 856 ms) | n/a |
+| `5c0088c4ce` (Effect UI) | 23 | 23 | 0 | 163 of 163 |
+| `6794ee4f7e` (Effect UI) | 9 | 9 | 0 | 114 of 114 |
+
+Every `pageload` was 0 ms and `navigate` spans had vanished completely. Effect UI starts every Command and query span with `root: true` and no parent so a mount's stale fiber span never leaks into it. Our navigation tracer only parented spans when `options.root !== true`, so it skipped every single Command and query. With no children, `navigate` spans were never created and `pageload` spans closed immediately at `startTime`.
+
+The unit test had passed because the test started spans with `root: false`, which Effect UI never does. Removing the `root` check (parenting any parentless span while a navigation is open, while still respecting an explicit `Command.withParentSpan`) and testing through a real `TestHost` mount brought `pageload` and `navigate` spans back.
+
+### 4. Stream queries pinned p95 navigation duration to 30,000 ms
+
+The very next day, once queries were properly parented under navigations, production p95 navigation time shot to 30,000 ms ([PR #3267](https://github.com/MapleTechLabs/maple/pull/3267)):
+
+| Build | Navigations | Hit 30 s cap | p50 | p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Before #3255 | 119 | 0 | 1,073 ms | 5,329 ms |
+| `0f0d253485` (#3255) | 98 | 13 | 1,901 ms | 30,000 ms |
+| `6d3cab75c4` (#3260) | 17 | 5 | 6,836 ms | 30,000 ms |
+
+Querying the children longer than 25 seconds under those capped navigations named two culprits immediately: `maple/ReadThemeColors` (p50 44 s) and `maple/ReadAlertDestinations` (49 s). Both are `Query.StreamService` queries. By design, a stream query keeps one span open for the entire lifetime of the stream. Because our navigation closes 150 ms after its children settle, a live stream held the navigation open until the 30-second cap fired.
+
+The fix lives in `packages/effect-sdk/src/effect-ui/tracing.ts`: when `MessageLog` emits `QueryChanged` for a declared stream query, the SDK calls `releaseSpan` on its open span. The navigation lets go as soon as the page receives its first value, while the stream query's own span keeps running and still exports when the stream closes. Normal one-shot queries are never released early, so a fast entry cannot close a navigation while a slow entry of the same query is still in flight. In our local mount harness, the gap past the last finished query dropped from ~28.5 seconds (capped) to 0 ms.
+
+## Five Effect UI patterns that moved the numbers
+
+Once our production traces and our headless-Chromium benchmark harness (`scripts/bench`, production builds, stubbed API answers, 4x CPU throttle) agreed, the actual bottlenecks fell into five clean categories. Every one of them maps directly to a primitive in Effect UI or Effect itself.
+
+### 1. Restore `h.lazy` boundaries and get heavy trees out of wrapper callbacks
+
+Our Foldkit app had accumulated per-row and per-layer render caches over time ([PR #3010](https://github.com/MapleTechLabs/maple/pull/3010)). When we ported pages to Effect UI, four hot views lost that caching and rebuilt everything on every render: a `Reload` click flipped a busy flag and rebuilt 2,000 log rows or 150 service rows; panning the service map rebuilt every node, edge and particle layer on every pointer step.
+
+In [PR #3240](https://github.com/MapleTechLabs/maple/pull/3240), we put `h.lazy` back over flat, plain values across Logs, Traces, Services and the Service Map, cached `Intl.NumberFormat` and route `hrefOf` printing, and froze relative row timestamps ("5m ago") to the time the current answer was read until the replacement answer arrives.
+
+<PerfBars
+	caption="Effect UI reload and pan regressions fixed with h.lazy (4x CPU throttle, medians of 5 runs)"
+	before="After migration (#3232)"
+	after="With h.lazy (#3240)"
+	rows={[
+		{ metric: "Reload, logs list (2,000 rows)", unit: "ms", before: 351, after: 47 },
+		{ metric: "Reload, services list (150 rows)", unit: "ms", before: 180, after: 20 },
+		{ metric: "Reload, service map (150 services)", unit: "ms", before: 100, after: 27 },
+		{ metric: "Reload, traces list (1,000 rows)", unit: "ms", before: 49, after: 22 },
+		{ metric: "Service map pan, dropped frames", unit: "frames", before: 34, after: 0 },
+		{ metric: "Traces list scroll, dropped frames", unit: "frames", before: 37, after: 5 },
+	]}
+/>
+
+Logs reload didn't just recover from the 351 ms regression; at 47 ms it was more than 5x faster than Foldkit's 247 ms.
+
+Then we hit a subtler trap in [PR #3248](https://github.com/MapleTechLabs/maple/pull/3248) and [PR #3249](https://github.com/MapleTechLabs/maple/pull/3249): **render-prop wrappers defeat `h.lazy` inside them**.
+
+Our trace flamegraph rendered all 5,001 bars inside a `Tooltip` view callback, and our log sheet rendered its 110,000-character syntax-highlighted JSON payload inside a tooltip wrapper too. Every time the pointer moved and the tooltip toggled, the wrapper callback ran fresh closures, rebuilding every bar and re-highlighting the code block.
+
+The fix was to pull the heavy tree *outside* the tooltip. We added a delegated `targets` part to our kit `Tooltip` that listens for pointer and focus events on `data-base-ui-tooltip-trigger` elements by `id`. The 5,001 flamegraph bars no longer carry tooltip handlers or live inside the tooltip's render callback, so every bar is an `h.lazy` hit while the tooltip opens, moves across bars and closes:
+
+- Flamegraph hover open + close (5,001 bars): **25,005 bar colour lookups → 0**, and Chromium busy main-thread time dropped from **123 ms to 28 ms** ([PR #3249](https://github.com/MapleTechLabs/maple/pull/3249)).
+- Log sheet meta-strip hover (~110k-char expanded JSON + raw tab, plus per-language cached syntax tokens): **55 ms → 1.4 ms** ([PR #3248](https://github.com/MapleTechLabs/maple/pull/3248)).
+
+### 2. Isolate hot state into tiny Effect UI components
+
+In Foldkit, child views were submodels whose messages flowed through the root `update` and re-rendered down from the top. In Effect UI, every `Html.component` owns its own `Model`, `update`, and render boundary, and only talks to its parent through typed `events`.
+
+That makes isolating high-frequency interactions mechanical: if an interaction happens on every keystroke, every scroll frame, or every second, move that state into a small child component so the big page never hears about it until something meaningful changes.
+
+We applied that across the worst hot paths we found in traces and profiles:
+
+- **Debounced search boxes** (`DebouncedSearchInput` in `packages/views/src/kit/DebouncedSearchInput.ts` and `SpanSearchBox` on Traces): the component owns `draft` and its debounce Command, and only emits `ChangedSearch` after typing pauses. Changing the search from outside (browser Back, opening a saved view) simply re-keys the component. On the 1,000-row Metrics catalog, one keystroke went from a **31.7 ms page render to a 0.10 ms search box render** ([PR #3250](https://github.com/MapleTechLabs/maple/pull/3250)).
+- **Investigation chat composer** (`ChatComposer`): owns the textarea draft (backed by a tiny per-textarea store so switching tabs doesn't lose unsent text) and emits `Submitted` or `Stopped`. On a 40-turn investigation thread with 40 syntax-highlighted code fences and 11,000 DOM nodes, one keystroke dropped from **7.9 ms to 0.05 ms** ([PR #3248](https://github.com/MapleTechLabs/maple/pull/3248)).
+- **Virtual scroll window** (`TracesTable`): owns the visible row slice internally and only emits `NearedEnd` (within 20 rows of the bottom) and row clicks. Across **300 scroll frames over 2,000 traces, page model updates dropped from 300 to 0** ([PR #3249](https://github.com/MapleTechLabs/maple/pull/3249)).
+- **Ticking clocks** (`ElapsedClock`): live elapsed counters tick once a second inside their own tiny component, letting the investigation page's own clock slow down from **1 tick per second to 1 tick every 10 seconds** ([PR #3248](https://github.com/MapleTechLabs/maple/pull/3248)).
+- **Hover state that should have been CSS**: the Errors hub dispatched `HoveredRow` on `pointerenter` even though CSS `:hover` already styled the row. Deleting the message took a 50-row hover sweep from **50 page renders (~2.6 ms each) to 0** ([PR #3250](https://github.com/MapleTechLabs/maple/pull/3250)).
+
+Here is the whole `DebouncedSearchInput` component. Notice there is no parent coordination, no memo boilerplate, and no ref juggling:
+
+```ts
+export const DebouncedSearchInput = Html.component({
+	name: "DebouncedSearchInput",
+	props: DebouncedSearchInputProps,
+	model: Schema.Struct({ draft: Schema.String, generation: Schema.Number }),
+	message: Msg,
+	events: DebouncedSearchInputEvents,
+}).make({
+	init: ({ props }) => ({ draft: props.value, generation: 0 }),
+	update: {
+		ChangedDraft: ($, { value }) => {
+			const generation = $.model.generation + 1
+			return $.evolve({ draft: value, generation }).run(
+				WaitSearchDebounce.make({ generation, delayMs: delayOf($.props) }),
+			)
+		},
+		CompletedDebounce: ($, { generation }) => {
+			if (generation !== $.model.generation) return $.model
+			return $.emit(DebouncedSearchInputEvents.ChangedSearch({ value: Str.trim($.model.draft) }))
+		},
+	},
+	view: (h, model) =>
+		SearchInput(h, {
+			id: h.props.id,
+			value: model.draft,
+			onInput: (value) => Msg.ChangedDraft({ value }),
+			onClear: Msg.ClickedClear(),
+		}),
+})
+```
+
+One honest caveat: **don't blindly wrap everything in a component**. We tried moving services-list sparkline hover into a child component, and stopped because an Effect UI component requires one root element, which would have added an extra wrapper inside the table cell and changed the markup. Per-row memoization keyed on each row's slice of the hover cut a 200-row sparkline hover from **13.5 ms to 3.4 ms** with zero DOM changes ([PR #3250](https://github.com/MapleTechLabs/maple/pull/3250)).
+
+### 3. Slice heavy CPU work inside Commands with `Effect.yieldNow`
+
+In an Elm-style runtime, `update` is pure and synchronous. If a fetch returns 6.6 MB of session-replay JSON across 16 chunks, and `update` parses, sorts, deduplicates, normalizes and scans 40,000 events for timeline markers in one call, the browser freezes until `update` returns.
+
+In [PR #3241](https://github.com/MapleTechLabs/maple/pull/3241), we moved all of that preparation into the `FetchReplayRange` Command (`apps/web/src/pages/replays/recording/replay-prepare.ts`), broken into small steps that explicitly yield back to Effect UI's `HtmlScheduler`:
+
+```ts
+/** One heavy step, then a turn for the browser. */
+const step = <A>(run: () => A): Effect.Effect<A> =>
+	Effect.sync(run).pipe(Effect.tap(() => Effect.yieldNow))
+
+export const prepareRange = (range: Range, rows: ReadonlyArray<ChunkRow>) =>
+	Effect.forEach(ownRows(range, rows), (row) =>
+		step(() => ({
+			chunk_seq: row.chunk_seq,
+			events: Option.getOrElse(decodeChunk(row.events), () => []),
+		})),
+	).pipe(Effect.flatMap((parsed) => prepareParsedRange(range, parsed)))
+```
+
+The explicit `Effect.yieldNow` matters because the scheduler only checks the clock every few operations; without it, the 40k-event range still blocked for 7.6 ms in one stretch. With one chunk per step and marker scans batched at 2,000 events, `update` only stores the prepared result.
+
+Measured in headless Chromium under the real `HtmlScheduler` (medians of 5 runs):
+
+- **16 chunks of 2,500 incremental events (40k events)**: longest main-thread block **16.6 ms → 1.8 ms** (total work unchanged at ~31 ms).
+- **6.6 MB range with a 3.3 MB full snapshot + 16k events**: longest block **12.0 ms → 6.1 ms** (what remains is the single snapshot's `JSON.parse`, which cannot be split).
+
+We used the same pattern to colour chat markdown code fences one fence per step inside `ParseChatMarkdown` ([PR #3248](https://github.com/MapleTechLabs/maple/pull/3248)) and to yield between decode, tree build and totals when loading a 5,001-span trace hierarchy, cutting the longest unsplittable block from **13.6 ms to 8.2 ms** ([PR #3249](https://github.com/MapleTechLabs/maple/pull/3249)).
+
+Two things we **measured and deliberately did not ship**:
+
+- **A Web Worker for replay `JSON.parse`**: on the 6.6 MB replay range in Chromium, parsing all 16 chunks on the main thread took **8.9 ms**. Parsing them in a Web Worker and posting the parsed objects back blocked the main thread for **16.9 ms**, because reading the `postMessage` payload still had to deserialize it on the main thread. A worker would have made the main thread almost 2x worse.
+- **Moving the service map's fallback layout off the main thread**: at 615 nodes in Chromium, `buildSourceGraph` took 0.5-0.7 ms and fallback layout took 1.9-2.1 ms, already well under a 5 ms slice. Moving it to a worker would have delayed the first frame for no measurable gain.
+
+### 4. Cancel work nobody will read and cache pure derivations
+
+Effect's structured concurrency gives us cancellation for free, as long as our own plumbing respects interruption.
+
+In [PR #3140](https://github.com/MapleTechLabs/maple/pull/3140), we found three quiet leaks:
+
+1. **Superseded warehouse queries still went over the wire.** Our client-side execute-batcher queued requests into a `pending` array and awaited a `Deferred`. When a user changed a filter quickly and Effect UI's `switch` mode interrupted the old Command, the entry stayed in `pending` and the batcher flushed it anyway. Wrapping the wait in `Effect.onInterrupt` removes the entry before flush; if every caller in the batch was interrupted, nothing leaves the browser.
+2. **Idle timers kept re-rendering hidden tabs.** The error issue lease countdown ticked every second even after the lease expired or the tab was hidden. Switching it to a visibility-aware stream (`presentTicks`) that stops at expiry ended the background churn.
+3. **Pure derivations ran on every render.** Across `TraceView`, `Flamegraph`, `ChartSpec`, `UserActivityCalendar` and date grouping, views were re-walking thousands of spans or creating fresh `Intl.DateTimeFormat` instances on every render. Keying those derivations in `WeakMap`s on the immutable input array (`rootSpans`, chart `rows`, or `buckets`) eliminated the repeated work without adding mutable state:
+   - `TraceView` render data on 5,001 spans (errors + service shares): **7.2 ms per render → ~0 ms** after the first ([PR #3249](https://github.com/MapleTechLabs/maple/pull/3249)).
+   - `UserActivityCalendar` view: **21.9 ms → 1.4 ms** ([PR #3250](https://github.com/MapleTechLabs/maple/pull/3250)).
+   - `dayKey` across 1,000 audit-log rows: **23 ms → 0.6 ms** ([PR #3250](https://github.com/MapleTechLabs/maple/pull/3250)).
+
+<PerfBars
+	caption="Hot-path micro-interactions before and after the Effect UI perf pass"
+	before="Before"
+	after="After"
+	rows={[
+		{ metric: "Flamegraph hover, 5,001 bars (Chromium)", unit: "ms", before: 123, after: 28 },
+		{ metric: "Log sheet hover, 110k-char JSON (Chromium)", unit: "ms", before: 55, after: 1.4 },
+		{ metric: "Metrics search keystroke, 1,000 rows", unit: "ms", before: 31.7, after: 0.1 },
+		{ metric: "User activity calendar view", unit: "ms", before: 21.9, after: 1.4 },
+		{ metric: "Replay prep, 40k events (longest block)", unit: "ms", before: 16.6, after: 1.8 },
+		{ metric: "Services sparkline hover, 200 rows", unit: "ms", before: 13.5, after: 3.4 },
+	]}
+/>
+
+### 5. Preload on link intent and persist safe metadata across reloads
+
+Making renders fast only helps once the data is in the browser. Because every page in our Effect UI root shares one query cache, we can start fetching a route's data before the click finishes ([PR #3251](https://github.com/MapleTechLabs/maple/pull/3251)).
+
+Hovering or focusing a sidebar link for 50 ms (or touching it) runs that route's `preload` directly into the root cache. Many observability pages have a two-step read (resolve the org's clock or time window, then query the warehouse with that window), so we added `preloadThen` to chain the follow-up with the exact same query keys the page watches.
+
+We also plugged two cold-boot waterfalls:
+
+- **Preloading behind the plan-check splash**: on a cold visit while the root is only waiting on the customer plan check, it now preloads the held route in parallel. After a 300 ms splash, Overview data time dropped from **410 ms to 101 ms**.
+- **Starting sampled-org refinements in parallel**: Overview used to wait for the series query to return `hasSampling` before firing the throughput refinement. Caching `hasSampling` in a small local hint runs both queries side by side (and corrects the hint if the answer changes), cutting sampled Overview load from **806 ms to 404 ms**.
+
+With fixed-latency fake fetchers (150 ms API, 400 ms warehouse) over the real Effect UI query cache:
+
+| Page | Click without preload | After 150 ms hover | After 300 ms hover |
+| --- | ---: | ---: | ---: |
+| Overview | 409 ms | 303 ms | 153 ms |
+| Errors | 403 ms | 300 ms | 154 ms |
+| Logs | 404 ms | 300 ms | 150 ms |
+
+Finally, we enabled Effect UI's `QueryPersistence.layerKvs` over `localStorage` for a strict opt-in list of non-telemetry reads (signal presence, sources, integration statuses, SLO lists). Never logs, traces, error payloads, members, API keys or viewer grants. Because `localStorage` has no cross-tab lock, our wrapper (`apps/web/src/queries/persistence.ts`) versions entries by `${buildCommitSha}:${lastSignedOutAt}`, checks the sign-out marker both before and after every write (undoing a write if another tab signed out mid-flight), and enforces a lint rule so every sign-out path clears the prefix first.
+
+To make sure preloads never silently drift out of sync with what pages actually read, `preload-parity.test.ts` mounts every preloaded page in an Effect UI `Story` and asserts that every preloaded query key matches the cache key the page watches. Change one argument on a page without updating its preload, and CI fails.
+
+## Keeping it fast
+
+Optimizations rot fast if you only measure them once. Two things keep these numbers from slipping back:
+
+First, **real browser and Story regression guards**. Every fix above landed with a test that fails if you revert it: `service-map-pan.browser.test.ts` asserts a pan step reuses every map layer in Chromium; `log-sheet-hover.browser.test.ts` asserts hovering leaves the highlighted code DOM mounted; `make-navigation.test.ts` verifies stream queries release navigations on first emission; `preload-parity.test.ts` checks every preload key. On our interactive dashboard grid benchmark (`docs/benchmarks/dashboard-grid-native-2026-12-02.json`), a 50-tile board on Effect UI now drags and resizes with **0 dropped frames, 0 long tasks, 0 tile-content re-renders**, and a **16.7 ms p95 frame time**.
+
+Second, **the traces stay on in production**. Every deploy of `maple-web` tags its spans with `vcs.ref.head.revision`, links Web Vitals to `pageload` spans, and emits `effect_ui.update`, `effect_ui.view` and `effect_ui.flush` whenever a visible tab crosses 16 ms. When the next regression ships, we won't hear about it from a vague "the app feels sluggish" message. We'll see the exact route, component and message in the waterfall.
+
+<BigStats
+	items={[
+		{ value: "47", unit: "ms", label: "Logs list reload over 2,000 rows at 4x CPU (was 351 ms)", tone: "primary" },
+		{ value: "0", label: "page model updates across 300 trace-list scroll frames (was 300)", tone: "green" },
+		{ value: "1.8", unit: "ms", label: "longest main-thread block preparing 40k replay events (was 16.6 ms)", tone: "blue" },
+		{ value: "0", label: "dropped frames dragging and resizing a 50-tile dashboard grid", tone: "amber" },
+	]}
+/>
+
+If you're building with Effect or Effect UI and want traces that understand your Commands, queries and slow frames out of the box, [try Maple free for 14 days](https://app.maple.dev) or read the [Effect UI SDK docs](/docs/sdks/effect-ui).

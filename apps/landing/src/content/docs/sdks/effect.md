@@ -1,6 +1,6 @@
 ---
 title: "Maple Effect SDK for OpenTelemetry"
-description: "OpenTelemetry traces, logs, and metrics for Effect apps on Node.js, Bun, Deno, browsers, Cloudflare Workers, and Foldkit."
+description: "OpenTelemetry traces, logs, and metrics for Effect apps on Node.js, Bun, Deno, browsers, Cloudflare Workers, Effect UI, and Foldkit."
 group: "Instrumentation"
 order: 1
 navLabel: "Effect"
@@ -26,11 +26,12 @@ npm install @maple-dev/effect-sdk@effect-v3 effect @effect/platform \
 
 ## Pick your platform
 
-The SDK ships four entry points, each with its own page:
+The SDK ships five entry points, each with its own page:
 
 - [**Server**](/docs/sdks/effect-server): Node.js, Bun, Deno. Background export fiber, configuration from environment variables, graceful shutdown.
 - [**Browser**](/docs/sdks/effect-client): single-page apps. Configuration passed in code, browser metadata added to resource attributes, session replay.
 - [**Cloudflare Workers**](/docs/sdks/effect-cloudflare): short-lived isolates. In-isolate buffering, `flush()` in `ctx.waitUntil`, configuration read from the Worker `env` on first flush.
+- [**Effect UI**](/docs/sdks/effect-ui): Effect UI (`effect/ui`) apps. Navigation traces, Command and query interaction stories, scrubbed args, failure reports and slow-phase spans.
 - [**Foldkit**](/docs/sdks/effect-foldkit): Foldkit apps. Wraps the browser entry point and groups Command spans under page loads and navigations, with crash reports and slow-phase spans.
 
 ## Custom spans
