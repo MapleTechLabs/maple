@@ -112,14 +112,20 @@ export class RollIngestKey extends Command.Service<RollIngestKey>()("ingestion/R
 	)
 }
 
-export const SaveQuickStartFramework = Command.make(
+export class SaveQuickStartFramework extends Command.Service<SaveQuickStartFramework>()(
 	"ingestion/SaveFramework",
-	{ args: { storageKey: Schema.String, framework: Schema.String } },
-	({ storageKey, framework }) =>
+	{
+		args: { storageKey: Schema.String, framework: Schema.String },
+		success: Msg,
+		invalidates: () => [QuickStartTag],
+	},
+) {
+	static readonly layer = this.toLayer(({ storageKey, framework }) =>
 		Effect.flatMap(readQuickStartState(storageKey), (state) =>
 			writeQuickStartState(storageKey, { ...state, selectedFramework: framework }),
 		).pipe(Effect.as(Msg.SavedFramework())),
-)
+	)
+}
 
 export class ResetOverviewChecklist extends Command.Service<ResetOverviewChecklist>()(
 	"ingestion/ResetOverviewChecklist",
@@ -647,6 +653,7 @@ export const ingestionTabLayers = [
 	RefreshIngestion.layer,
 	ResetOverviewChecklist.layer,
 	RollIngestKey.layer,
+	SaveQuickStartFramework.layer,
 	SendIngestionTestTrace.layer,
 	ApplyRecommendation.layer,
 	TriageRecommendation.layer,

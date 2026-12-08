@@ -54,13 +54,25 @@ const snippetAuthKey = (auth: SnippetAuth): string | null => {
 	return trimmed.length > 0 ? trimmed : "<MAPLE_LOCAL_INGEST_KEY>"
 }
 
+const shellSingleQuote = (value: string): string => `'${Str.replaceAll("'", "'\\''")(value)}'`
+
+const otlpHeaderAssignment = (auth: SnippetAuth): string | null => {
+	if (!auth.needsKey) return null
+	const trimmed = Str.trim(auth.ingestKey)
+	const headerValue =
+		trimmed.length > 0
+			? `x-maple-ingest-key=${encodeURIComponent(trimmed)}`
+			: "x-maple-ingest-key=<MAPLE_LOCAL_INGEST_KEY>"
+	return `OTEL_EXPORTER_OTLP_HEADERS=${shellSingleQuote(headerValue)}`
+}
+
 /** `otelEnvBlock`: `http/protobuf` spelled out, the server speaks OTLP over HTTP only. */
-const otelEnvBlock = (endpoint: string, authKey: string | null, serviceName = "my-service"): string =>
+const otelEnvBlock = (endpoint: string, headerLine: string | null, serviceName = "my-service"): string =>
 	Arr.join(
 		[
 			`OTEL_EXPORTER_OTLP_ENDPOINT=${endpoint}`,
 			"OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf",
-			...(authKey !== null ? [`OTEL_EXPORTER_OTLP_HEADERS=x-maple-ingest-key=${authKey}`] : []),
+			...(headerLine !== null ? [headerLine] : []),
 			`OTEL_SERVICE_NAME=${serviceName}`,
 		],
 		"\n",
@@ -72,9 +84,10 @@ const snippetFor = (
 	auth: SnippetAuth,
 ): Readonly<{ label: string; code: string }> => {
 	const authKey = snippetAuthKey(auth)
+	const headerLine = otlpHeaderAssignment(auth)
 	switch (tab) {
 		case "env":
-			return { label: "Environment variables", code: otelEnvBlock(endpoint, authKey) }
+			return { label: "Environment variables", code: otelEnvBlock(endpoint, headerLine) }
 		case "nodejs":
 			return {
 				label: "Node.js zero-code run",
@@ -83,9 +96,7 @@ const snippetFor = (
 						"npm i @opentelemetry/api @opentelemetry/auto-instrumentations-node",
 						`OTEL_EXPORTER_OTLP_ENDPOINT=${endpoint} \\`,
 						"OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf \\",
-						...(authKey !== null
-							? [`OTEL_EXPORTER_OTLP_HEADERS=x-maple-ingest-key=${authKey} \\`]
-							: []),
+						...(headerLine !== null ? [`${headerLine} \\`] : []),
 						"OTEL_SERVICE_NAME=my-service \\",
 						"node --require @opentelemetry/auto-instrumentations-node/register app.js",
 					],
@@ -101,9 +112,7 @@ const snippetFor = (
 						"opentelemetry-bootstrap -a install",
 						`OTEL_EXPORTER_OTLP_ENDPOINT=${endpoint} \\`,
 						"OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf \\",
-						...(authKey !== null
-							? [`OTEL_EXPORTER_OTLP_HEADERS=x-maple-ingest-key=${authKey} \\`]
-							: []),
+						...(headerLine !== null ? [`${headerLine} \\`] : []),
 						"OTEL_SERVICE_NAME=my-service \\",
 						"opentelemetry-instrument python app.py",
 					],
