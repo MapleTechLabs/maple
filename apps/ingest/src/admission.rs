@@ -17,7 +17,9 @@ use tracing::{debug, warn, Instrument, Span};
 
 use crate::key_store::OnDenied;
 use crate::sources::SourceSignal;
-use crate::{current_time_millis, decode_busy, AppState, ResolvedIngestKey, SENTINEL_ORG_ID};
+use crate::{
+    current_time_millis, decode_busy, AppState, IngestKeyType, ResolvedIngestKey, SENTINEL_ORG_ID,
+};
 
 /// Meter `value` units of `feature_id` around a WAL enqueue: gate on the cached
 /// entitlement decision, run `enqueue`, then record the quantity through the
@@ -743,8 +745,8 @@ pub(crate) enum KeyAdmission {
     Drop,
 }
 
-/// Per-request checks for a source: expiry, signal allow-list, pause
-/// and rate limit, in that order. Admits default keys unchanged.
+/// Per-request checks for a source or default public key: expiry, signal allow-list,
+/// pause and rate limit, in that order. Admits default private keys unchanged.
 /// `signals` is any-of: the key must allow at least one of them.
 pub(crate) async fn authorize_source(
     state: &AppState,
@@ -752,6 +754,9 @@ pub(crate) async fn authorize_source(
     signals: &[SourceSignal],
 ) -> Result<KeyAdmission, ApiError> {
     let Some(source) = &resolved_key.source else {
+        if matches!(resolved_key.key_type, IngestKeyType::Public) {
+            authorize_public_key(state, resolved_key, signals).await?;
+        }
         return Ok(KeyAdmission::Ingest);
     };
     let now_ms = current_time_millis();
@@ -814,6 +819,54 @@ pub(crate) async fn authorize_source(
         }
     }
     Ok(KeyAdmission::Ingest)
+}
+
+/// Signal allow-list and per-key RPS guard for an org's default public ingest key (`maple_pk_`).
+/// Signal checks run before the token bucket so refused server-only requests never spend quota.
+async fn authorize_public_key(
+    state: &AppState,
+    resolved_key: &ResolvedIngestKey,
+    signals: &[SourceSignal],
+) -> Result<(), ApiError> {
+    if !signals.iter().any(|signal| signal.allows_public_key()) {
+        let names = signals
+            .iter()
+            .map(|signal| signal.as_str())
+            .collect::<Vec<_>>()
+            .join(" or ");
+        warn!(
+            org_id = %resolved_key.org_id,
+            key_id = %resolved_key.key_id,
+            signal = names.as_str(),
+            "Public ingest key denied for signal"
+        );
+        return Err(ApiError::tagged(
+            StatusCode::FORBIDDEN,
+            &INGEST_SIGNAL_NOT_ALLOWED,
+            format!(
+                "Public ingest keys are not allowed to send {names}; use a private ingest key or source token"
+            ),
+        ));
+    }
+    let Some(rps) = state.config.public_key_rate_limit_rps else {
+        return Ok(());
+    };
+    let bucket_key = format!("public_key:{}", resolved_key.key_id);
+    if !state.key_rate_limiter.try_acquire(&bucket_key, rps).await {
+        metrics::org_throttled(&resolved_key.org_id, "public_key_rate_limit");
+        warn!(
+            org_id = %resolved_key.org_id,
+            key_id = %resolved_key.key_id,
+            rate_limit_rps = rps,
+            "Public ingest key rate limit exceeded"
+        );
+        return Err(ApiError::tagged(
+            StatusCode::TOO_MANY_REQUESTS,
+            &INGEST_KEY_RATE_LIMITED,
+            format!("Public ingest key rate limit of {rps} requests per second exceeded"),
+        ));
+    }
+    Ok(())
 }
 
 /// Post-authentication per-org admission shared across HTTP ingest routes:

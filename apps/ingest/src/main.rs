@@ -35,7 +35,7 @@ use admission::{
     INGEST_COLLECTOR_UNAVAILABLE, INGEST_ENCODE_FAILED, INGEST_PAYLOAD_TOO_LARGE,
     INGEST_QUEUE_UNAVAILABLE, INGEST_REPLAY_BODY_NOT_GZIP, INGEST_REQUEST_TIMEOUT,
     INGEST_ROWS_EXCEED_QUEUE, INGEST_ROW_EXPANSION, INGEST_RULES_SCAN_BUDGET,
-    INGEST_RULES_UNAVAILABLE, INGEST_THROTTLED,
+    INGEST_RULES_UNAVAILABLE, INGEST_SIGNAL_NOT_ALLOWED, INGEST_THROTTLED,
 };
 use autumn::{AutumnEntitlements, AutumnTracker, BillingOrgResolver};
 use axum::body::Bytes;
@@ -271,13 +271,21 @@ impl ResolvedIngestKey {
             })
     }
 
-    /// Default public/private key traffic may name its own source; a token never can.
+    /// Default public/private key traffic may name its own source on OTLP resource
+    /// attributes; a token never can. Public keys remain allowed here while Maple's
+    /// internal pollers and scrapers still authenticate with `keys.publicKey`.
     fn accepts_source_claims(&self) -> bool {
         self.source.is_none()
             && matches!(
                 self.key_type,
                 IngestKeyType::Public | IngestKeyType::Private
             )
+    }
+
+    /// Only default private keys may claim a source via the `x-maple-source-id`
+    /// header (used exclusively by Maple-provisioned Vercel drains).
+    fn accepts_header_source_claims(&self) -> bool {
+        self.source.is_none() && matches!(self.key_type, IngestKeyType::Private)
     }
 }
 
@@ -449,6 +457,32 @@ impl Ingress {
             Self::VercelEventDrain(drain) => drain.route().to_owned(),
             Self::PrometheusRemoteWrite => prometheus_remote_write::ROUTE.to_owned(),
         }
+    }
+
+    /// Server-only push endpoints (Prometheus remote write and Maple-provisioned Vercel
+    /// drains) refuse `maple_pk_` keys so a key copied from a browser bundle cannot
+    /// impersonate server infrastructure or drains.
+    fn reject_public_key(self, resolved_key: &ResolvedIngestKey) -> Result<(), (ApiError, &'static str)> {
+        if !matches!(resolved_key.key_type, IngestKeyType::Public) {
+            return Ok(());
+        }
+        let message = match self {
+            Self::Otlp(_) => return Ok(()),
+            Self::PrometheusRemoteWrite => {
+                "Public ingest keys are not allowed on Prometheus remote write; use a private ingest key or source token"
+            }
+            Self::VercelLogDrain | Self::VercelAiGatewayDrain | Self::VercelEventDrain(_) => {
+                "Public ingest keys are not allowed on Vercel drain endpoints; use a private ingest key"
+            }
+        };
+        warn!(
+            org_id = resolved_key.org_id.as_str(),
+            route = %self.route(),
+            "Public ingest key rejected on server-only endpoint"
+        );
+        let error = ApiError::tagged(StatusCode::FORBIDDEN, &INGEST_SIGNAL_NOT_ALLOWED, message);
+        let error_kind = error.error_kind();
+        Err((error, error_kind))
     }
 }
 
@@ -1677,8 +1711,7 @@ async fn handle_vercel_audit_trail_inner(
     headers: &HeaderMap,
     body: impl Into<axum::body::Body>,
 ) -> Result<usize, ApiError> {
-    let Some(resolved_key) = resolve_replay_key(state, headers, &[SourceSignal::Logs]).await?
-    else {
+    let Some(resolved_key) = resolve_ingest_key_from_headers(state, headers).await? else {
         return Ok(0);
     };
     let org_id = resolved_key.org_id.clone();
@@ -1693,9 +1726,7 @@ async fn handle_vercel_audit_trail_inner(
             "Audit events are accepted only from the drain Maple creates on the Vercel team",
         )
     };
-    if !matches!(resolved_key.key_type, IngestKeyType::Private)
-        || !resolved_key.accepts_source_claims()
-    {
+    if !resolved_key.accepts_header_source_claims() {
         return Err(unknown_sender());
     }
     let claim = headers
@@ -2320,6 +2351,26 @@ fn stamp_events_retention(row: &mut JsonMap<String, JsonValue>, events_retention
     );
 }
 
+/// Extracts and resolves the ingest key from HTTP headers without source policy
+/// checks. `Ok(None)` is the sentinel token.
+async fn resolve_ingest_key_from_headers(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Result<Option<ResolvedIngestKey>, ApiError> {
+    let ingest_key =
+        extract_ingest_key(headers).ok_or_else(|| ApiError::unauthorized("Missing ingest key"))?;
+    if is_sentinel_token(&ingest_key) {
+        return Ok(None);
+    }
+    state
+        .resolver
+        .resolve_ingest_key(&ingest_key)
+        .await
+        .map_err(|_| ApiError::service_unavailable("Ingest authentication unavailable"))?
+        .ok_or_else(|| ApiError::unauthorized(state.config.invalid_key_message))
+        .map(Some)
+}
+
 /// Auth shared by the replay and session endpoints. `Ok(None)` is the sentinel
 /// token or a paused key: silently dropped like the OTLP path.
 async fn resolve_replay_key(
@@ -2327,17 +2378,9 @@ async fn resolve_replay_key(
     headers: &HeaderMap,
     signals: &[SourceSignal],
 ) -> Result<Option<ResolvedIngestKey>, ApiError> {
-    let ingest_key =
-        extract_ingest_key(headers).ok_or_else(|| ApiError::unauthorized("Missing ingest key"))?;
-    if is_sentinel_token(&ingest_key) {
+    let Some(resolved) = resolve_ingest_key_from_headers(state, headers).await? else {
         return Ok(None);
-    }
-    let resolved = state
-        .resolver
-        .resolve_ingest_key(&ingest_key)
-        .await
-        .map_err(|_| ApiError::service_unavailable("Ingest authentication unavailable"))?
-        .ok_or_else(|| ApiError::unauthorized(state.config.invalid_key_message))?;
+    };
     match authorize_source(state, &resolved, signals).await? {
         KeyAdmission::Ingest => Ok(Some(resolved)),
         KeyAdmission::Drop => Ok(None),
@@ -4697,6 +4740,8 @@ async fn handle_signal_inner(
         resolve_ms = duration_millis(key_resolve_start.elapsed()),
         "Authenticated"
     );
+
+    ingress.reject_public_key(&resolved_key)?;
 
     let admission = authorize_source(state, &resolved_key, &[signal.source_signal()])
         .await
@@ -7090,7 +7135,7 @@ fn apply_header_source_claim(
     headers: &HeaderMap,
     resolved_key: &ResolvedIngestKey,
 ) {
-    if !resolved_key.accepts_source_claims() {
+    if !resolved_key.accepts_header_source_claims() {
         return;
     }
     let Some(claim) = headers
@@ -8479,14 +8524,15 @@ mod tests {
     use opentelemetry_sdk::trace::{SamplingDecision, SamplingResult, ShouldSample};
 
     use crate::admission::{
-        INGEST_BAD_REQUEST, INGEST_PLAN_LIMIT_REACHED, INGEST_SIGNAL_NOT_ALLOWED,
-        INGEST_UNAUTHORIZED, INGEST_UNSUPPORTED_MEDIA_TYPE,
+        INGEST_BAD_REQUEST, INGEST_PLAN_LIMIT_REACHED, INGEST_UNAUTHORIZED,
+        INGEST_UNSUPPORTED_MEDIA_TYPE,
     };
     use crate::config::{
         clickhouse_allow_private_endpoints, decrypt_aes256_gcm, invalid_ingest_key_message,
         largest_decode_request_bytes, parse_base64_aes256_gcm_key, parse_blocked_ingest_keys,
-        parse_fleet_size, parse_public_origin, parse_sample_ratio, ReplayBlobStoreConfig,
-        SecretKey, SecretKeyring, WriteMode, DEFAULT_MAX_ROW_EXPANSION,
+        parse_fleet_size, parse_public_key_rate_limit_rps, parse_public_origin, parse_sample_ratio,
+        ReplayBlobStoreConfig, SecretKey, SecretKeyring, WriteMode, DEFAULT_MAX_ROW_EXPANSION,
+        DEFAULT_PUBLIC_KEY_RATE_LIMIT_RPS,
     };
     use crate::grpc::{
         accept_grpc_decoded, admit_grpc_export, grpc_error_kind, grpc_export_route,
@@ -9604,6 +9650,21 @@ mod tests {
                 .insert((hash, "private_key_hash"), row);
         }
 
+        fn insert_public(&self, raw_key: &str, row: KeyRow) {
+            let hash = hash_ingest_key(raw_key, "test-hmac-key").unwrap();
+            self.set_org_routing(
+                &row.org_id,
+                OrgRouting {
+                    self_managed: row.self_managed,
+                    clickhouse_ready: row.clickhouse_ready,
+                },
+            );
+            self.keys
+                .lock()
+                .unwrap()
+                .insert((hash, "public_key_hash"), row);
+        }
+
         fn insert_source(&self, raw_key: &str, row: SourceRow) {
             let hash = hash_ingest_key(raw_key, "test-hmac-key").unwrap();
             self.set_org_routing(&row.key.org_id, OrgRouting::from_key_row(&row.key));
@@ -10207,6 +10268,7 @@ mod tests {
                 max_concurrent_requests: 1_024,
                 org_max_in_flight: 100,
                 rate_limit_fleet_size: 1,
+                public_key_rate_limit_rps: Some(DEFAULT_PUBLIC_KEY_RATE_LIMIT_RPS),
                 gcp_org_max_in_flight: 100,
                 request_timeout: Duration::from_secs(30),
                 require_tls: false,
@@ -21430,6 +21492,270 @@ mod tests {
                 0,
                 "dropping the final permit must prune the idle org entry"
             );
+        }
+
+        #[test]
+        fn public_key_rate_limit_config_parses_default_disabled_and_positive_values() {
+            assert_eq!(
+                parse_public_key_rate_limit_rps(None),
+                Ok(Some(DEFAULT_PUBLIC_KEY_RATE_LIMIT_RPS))
+            );
+            assert_eq!(
+                parse_public_key_rate_limit_rps(Some("  ".to_owned())),
+                Ok(Some(DEFAULT_PUBLIC_KEY_RATE_LIMIT_RPS))
+            );
+            assert_eq!(parse_public_key_rate_limit_rps(Some("0".to_owned())), Ok(None));
+            assert_eq!(
+                parse_public_key_rate_limit_rps(Some("250".to_owned())),
+                Ok(Some(250))
+            );
+            assert!(parse_public_key_rate_limit_rps(Some("-1".to_owned())).is_err());
+            assert!(parse_public_key_rate_limit_rps(Some("many".to_owned())).is_err());
+        }
+
+        #[tokio::test]
+        async fn public_key_is_refused_on_prometheus_remote_write_and_vercel_drains_without_burning_quota(
+        ) {
+            let (forward_url, _forward_rx) = spawn_forward_collector().await;
+            let queue_dir = unique_main_test_dir("pk-server-only-routes");
+            let store = Arc::new(FakeKeyStore::default());
+            let pk = "maple_pk_test_server_only";
+            let sk = "maple_sk_test_server_only";
+            let row = KeyRow {
+                org_id: "org_pk_server_only".to_owned(),
+                self_managed: false,
+                clickhouse_ready: false,
+            };
+            store.insert_public(pk, row.clone());
+            store.insert_private(sk, row);
+            let mut state = test_app_state(
+                store,
+                queue_dir.clone(),
+                forward_url,
+                Duration::from_secs(30),
+            )
+            .await;
+            // Tight budget: rejected server-only requests must not spend it.
+            state.config.public_key_rate_limit_rps = Some(1);
+
+            let server_only_ingresses = [
+                ("prometheus remote write", Ingress::PrometheusRemoteWrite),
+                ("vercel log drain", Ingress::VercelLogDrain),
+                ("vercel ai gateway drain", Ingress::VercelAiGatewayDrain),
+                (
+                    "vercel speed insights drain",
+                    Ingress::VercelEventDrain(EventDrain::SpeedInsights),
+                ),
+                (
+                    "vercel web analytics drain",
+                    Ingress::VercelEventDrain(EventDrain::WebAnalytics),
+                ),
+                (
+                    "vercel audit log drain",
+                    Ingress::VercelEventDrain(EventDrain::AuditLog),
+                ),
+            ];
+            for (name, ingress) in server_only_ingresses {
+                let (error, error_kind) = handle_signal_inner(
+                    &state,
+                    &test_headers(pk),
+                    Bytes::from_static(b"[]"),
+                    ingress,
+                )
+                .await
+                .expect_err(name);
+                assert_eq!(error.status, StatusCode::FORBIDDEN, "{name}");
+                assert_eq!(error.kind.code, INGEST_SIGNAL_NOT_ALLOWED.code, "{name}");
+                assert_eq!(error_kind, "forbidden", "{name}");
+            }
+
+            // A legitimate browser/OTLP request still has its full rate-limit token.
+            let (response, ..) = handle_signal_inner(
+                &state,
+                &test_headers(pk),
+                Bytes::from(test_log_request("after refused server-only").encode_to_vec()),
+                Ingress::Otlp(Signal::Logs),
+            )
+            .await
+            .expect("rejected server-only requests must not consume public key rate limit");
+            assert_eq!(response.status(), StatusCode::OK);
+
+            // Private key still works on Vercel drains.
+            let (response, ..) = handle_signal_inner(
+                &state,
+                &test_headers(sk),
+                Bytes::from_static(b"[]"),
+                Ingress::VercelLogDrain,
+            )
+            .await
+            .expect("private key remains accepted on Vercel drain");
+            assert_eq!(response.status(), StatusCode::OK);
+
+            drop(std::fs::remove_dir_all(&queue_dir));
+        }
+
+        #[tokio::test]
+        async fn public_key_is_refused_on_profiles_without_burning_quota() {
+            let (forward_url, _forward_rx) = spawn_forward_collector().await;
+            let queue_dir = unique_main_test_dir("pk-profiles");
+            let store = Arc::new(FakeKeyStore::default());
+            let pk = "maple_pk_test_profiles_denied";
+            store.insert_public(
+                pk,
+                KeyRow {
+                    org_id: "org_pk_profiles".to_owned(),
+                    self_managed: false,
+                    clickhouse_ready: false,
+                },
+            );
+            let mut state = test_app_state(
+                store,
+                queue_dir.clone(),
+                forward_url,
+                Duration::from_secs(30),
+            )
+            .await;
+            state.config.public_key_rate_limit_rps = Some(1);
+
+            let error = handle_profiles_inner(&state, &bearer_headers(pk), Bytes::from_static(b"{}"))
+                .await
+                .expect_err("public key must be refused on profiles");
+            assert_eq!(error.status, StatusCode::FORBIDDEN);
+            assert_eq!(error.kind.code, INGEST_SIGNAL_NOT_ALLOWED.code);
+
+            // Public key's rate-limit bucket is untouched by the 403 refusal.
+            let (response, ..) = handle_signal_inner(
+                &state,
+                &test_headers(pk),
+                Bytes::from(test_log_request("after refused profiles").encode_to_vec()),
+                Ingress::Otlp(Signal::Logs),
+            )
+            .await
+            .expect("rejected profiles request must not consume public key rate limit");
+            assert_eq!(response.status(), StatusCode::OK);
+
+            drop(std::fs::remove_dir_all(&queue_dir));
+        }
+
+        #[test]
+        fn header_source_claims_ignore_public_keys_while_accepting_private_keys() {
+            let mut public_key = test_key();
+            public_key.key_type = IngestKeyType::Public;
+            assert!(!public_key.accepts_header_source_claims());
+            assert!(public_key.accepts_source_claims());
+
+            let private_key = test_key();
+            assert!(private_key.accepts_header_source_claims());
+            assert!(private_key.accepts_source_claims());
+
+            let mut headers = HeaderMap::new();
+            headers.insert(SOURCE_ID_HEADER, "src_vercel".parse().expect("header value"));
+
+            let mut public_decoded = DecodedPayload::Logs(test_log_request("public header claim"));
+            apply_header_source_claim(&mut public_decoded, &headers, &public_key);
+            assert_eq!(resource_claims(&public_decoded), vec![None]);
+
+            let mut private_decoded =
+                DecodedPayload::Logs(test_log_request("private header claim"));
+            apply_header_source_claim(&mut private_decoded, &headers, &private_key);
+            assert_eq!(
+                resource_claims(&private_decoded),
+                vec![Some("src_vercel".to_owned())]
+            );
+        }
+
+        #[tokio::test]
+        async fn public_key_rate_limit_caps_public_keys_without_throttling_private_keys() {
+            let (forward_url, _forward_rx) = spawn_forward_collector().await;
+            let queue_dir = unique_main_test_dir("pk-rate-limit");
+            let store = Arc::new(FakeKeyStore::default());
+            let pk = "maple_pk_test_rate_limited";
+            let sk = "maple_sk_test_rate_unlimited";
+            let row = KeyRow {
+                org_id: "org_pk_rate_limit".to_owned(),
+                self_managed: false,
+                clickhouse_ready: false,
+            };
+            store.insert_public(pk, row.clone());
+            store.insert_private(sk, row);
+            let mut state = test_app_state(
+                store,
+                queue_dir.clone(),
+                forward_url,
+                Duration::from_secs(30),
+            )
+            .await;
+            state.config.public_key_rate_limit_rps = Some(2);
+
+            let body = || Bytes::from(test_log_request("rate-limit").encode_to_vec());
+            for attempt in 0..2 {
+                let (response, ..) = handle_signal_inner(
+                    &state,
+                    &test_headers(pk),
+                    body(),
+                    Ingress::Otlp(Signal::Logs),
+                )
+                .await
+                .expect("within public key rate limit");
+                assert_eq!(response.status(), StatusCode::OK, "attempt {attempt}");
+            }
+
+            // Third HTTP OTLP request in the same second is 429.
+            let (error, error_kind) = handle_signal_inner(
+                &state,
+                &test_headers(pk),
+                body(),
+                Ingress::Otlp(Signal::Logs),
+            )
+            .await
+            .expect_err("public key past its RPS cap must be throttled");
+            assert_eq!(error.status, StatusCode::TOO_MANY_REQUESTS);
+            assert_eq!(error.kind.code, "ingest_key_rate_limited");
+            assert_eq!(error.kind.retry_after_seconds, Some(1));
+            assert_eq!(error_kind, "throttle");
+
+            // Replay/event endpoints share the same public key bucket.
+            let event_error =
+                resolve_replay_key(&state, &bearer_headers(pk), &[SourceSignal::Events])
+                    .await
+                    .err()
+                    .expect("events endpoint shares public key rate limit");
+            assert_eq!(event_error.status, StatusCode::TOO_MANY_REQUESTS);
+            assert_eq!(event_error.kind.code, "ingest_key_rate_limited");
+
+            // gRPC OTLP maps the same refusal to ResourceExhausted.
+            let grpc_status = admit_grpc_export(&state, &bearer_headers(pk), Signal::Logs)
+                .await
+                .err()
+                .expect("gRPC shares public key rate limit");
+            assert_eq!(grpc_status.code(), tonic::Code::ResourceExhausted);
+
+            // Private key for the same org is never capped by public_key_rate_limit_rps.
+            for attempt in 0..5 {
+                let (response, ..) = handle_signal_inner(
+                    &state,
+                    &test_headers(sk),
+                    body(),
+                    Ingress::Otlp(Signal::Logs),
+                )
+                .await
+                .expect("private key must not be capped by public key rate limit");
+                assert_eq!(response.status(), StatusCode::OK, "private attempt {attempt}");
+            }
+
+            // Disabling the cap (`None`) admits public key requests again immediately.
+            state.config.public_key_rate_limit_rps = None;
+            let (response, ..) = handle_signal_inner(
+                &state,
+                &test_headers(pk),
+                body(),
+                Ingress::Otlp(Signal::Logs),
+            )
+            .await
+            .expect("disabled public key rate limit admits traffic");
+            assert_eq!(response.status(), StatusCode::OK);
+
+            drop(std::fs::remove_dir_all(&queue_dir));
         }
     }
 }
