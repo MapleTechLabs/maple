@@ -73,7 +73,7 @@ export const integrations: Record<string, Integration> = {
 				code: `// instrumentation.ts (project root)
 import { OTLPHttpProtoTraceExporter, registerOTel } from "@vercel/otel";
 import { OTLPLogExporter } from "@opentelemetry/exporter-logs-otlp-proto";
-import { BatchLogRecordProcessor } from "@opentelemetry/sdk-logs";
+import { SimpleLogRecordProcessor } from "@opentelemetry/sdk-logs";
 
 const MAPLE_ENDPOINT = "https://ingest.maple.dev";
 const headers = { "x-maple-ingest-key": "YOUR_INGEST_KEY" };
@@ -86,8 +86,9 @@ export function register() {
       url: \`\${MAPLE_ENDPOINT}/v1/traces\`,
       headers,
     }),
+    // Exports each log record immediately so serverless functions do not freeze with buffered logs.
     logRecordProcessors: [
-      new BatchLogRecordProcessor({
+      new SimpleLogRecordProcessor({
         exporter: new OTLPLogExporter({ url: \`\${MAPLE_ENDPOINT}/v1/logs\`, headers }),
       }),
     ],

@@ -67,7 +67,7 @@ import {
 	SNAPSHOT,
 	USAGE,
 } from "./fixture-data"
-import { RefreshOverview, RetryOverviewReads } from "./messages"
+import { OverviewMessage, RefreshOverview, RetryOverviewReads, SaveSetupState } from "./messages"
 import { OperatorOverviewNoDeps } from "./OperatorOverview"
 import type { Search } from "./derive"
 
@@ -188,6 +188,7 @@ const fixtureData = (answers: OverviewAnswers) => {
 		),
 		RefreshOverview.toLayer(() => Effect.void),
 		RetryOverviewReads.toLayer(() => Effect.void),
+		SaveSetupState.toLayer(() => Effect.succeed(OverviewMessage.CompletedSaveSetupState())),
 		SendOverviewTestTrace.toLayer(() => Effect.never),
 		ResolveArm.toLayer(() => Effect.succeed(AgentMessage.ResolvedArm({ arm: "handoff" }))),
 		MintHandoff.toLayer(() => Effect.never),

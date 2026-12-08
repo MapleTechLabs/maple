@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
-import { buildRunChildEnv, buildTestTracePayload, inferServiceName } from "./setup-tools"
+import { Redacted } from "effect"
+import { resolveEnvToken } from "../core/config"
+import { buildRunChildEnv, buildTestTracePayload, inferServiceName, resolveIngestTarget } from "./setup-tools"
 
 const withTempDir = (run: (dir: string) => void) => {
 	const dir = mkdtempSync(path.join(os.tmpdir(), "maple-setup-tools-"))
@@ -70,11 +72,13 @@ describe("buildRunChildEnv", () => {
 			},
 			{
 				PATH: "/usr/bin",
+				MAPLE_ENDPOINT: "https://ingest.maple.dev",
 				OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "https://staging.example.com/v1/traces",
 				OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: "grpc",
 				OTEL_EXPORTER_OTLP_TRACES_HEADERS: "Authorization=Bearer old",
 			},
 		)
+		expect(env.MAPLE_ENDPOINT).toBe("http://127.0.0.1:4318")
 		expect(env.OTEL_EXPORTER_OTLP_ENDPOINT).toBe("http://127.0.0.1:4318")
 		expect(env.OTEL_EXPORTER_OTLP_PROTOCOL).toBe("http/protobuf")
 		expect(env.OTEL_SERVICE_NAME).toBe("checkout-api")
@@ -91,11 +95,61 @@ describe("buildRunChildEnv", () => {
 				key: undefined,
 			},
 			{
+				MAPLE_ENDPOINT: "https://ingest.maple.dev",
+				MAPLE_INGEST_KEY: "maple_sk_stale",
 				OTEL_EXPORTER_OTLP_HEADERS: "x-maple-ingest-key=stale",
 				OTEL_EXPORTER_OTLP_TRACES_HEADERS: "x-maple-ingest-key=stale-traces",
 			},
 		)
+		expect(localEnv.MAPLE_ENDPOINT).toBe("http://127.0.0.1:4318")
+		expect(localEnv.MAPLE_INGEST_KEY).toBeUndefined()
 		expect(localEnv.OTEL_EXPORTER_OTLP_HEADERS).toBeUndefined()
 		expect(localEnv.OTEL_EXPORTER_OTLP_TRACES_HEADERS).toBeUndefined()
+	})
+})
+
+describe("resolveIngestTarget", () => {
+	test("uses MAPLE_LOCAL_INGEST_KEY for local targets without switching to cloud", () => {
+		expect(
+			resolveIngestTarget({
+				flagEndpoint: undefined,
+				flagKey: undefined,
+				envIngestKey: undefined,
+				envLocalIngestKey: "local-secret",
+				localUrl: "http://127.0.0.1:4318",
+			}),
+		).toEqual({ endpoint: "http://127.0.0.1:4318", key: "local-secret" })
+	})
+
+	test("prefers explicit --key over MAPLE_LOCAL_INGEST_KEY and never sends local key to remote endpoint", () => {
+		expect(
+			resolveIngestTarget({
+				flagEndpoint: "http://127.0.0.1:4318",
+				flagKey: "explicit-key",
+				envIngestKey: undefined,
+				envLocalIngestKey: "local-secret",
+				localUrl: "http://127.0.0.1:4318",
+			}),
+		).toEqual({ endpoint: "http://127.0.0.1:4318", key: "explicit-key" })
+
+		expect(
+			resolveIngestTarget({
+				flagEndpoint: "https://ingest.eu.maple.dev",
+				flagKey: undefined,
+				envIngestKey: undefined,
+				envLocalIngestKey: "local-secret",
+				localUrl: "http://127.0.0.1:4318",
+			}),
+		).toEqual({ endpoint: "https://ingest.eu.maple.dev", key: undefined })
+	})
+})
+
+describe("resolveEnvToken", () => {
+	test("ignores whitespace-only env credentials before falling back or using stored credentials", () => {
+		expect(resolveEnvToken(undefined, Redacted.make("   "))).toBeUndefined()
+		expect(resolveEnvToken(Redacted.make("  "), Redacted.make("maple_sk_ok"))).toBe("maple_sk_ok")
+		expect(resolveEnvToken(Redacted.make("maple_tok_ok"), Redacted.make("maple_sk_ok"))).toBe(
+			"maple_tok_ok",
+		)
 	})
 })

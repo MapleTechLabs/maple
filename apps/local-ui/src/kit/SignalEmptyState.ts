@@ -12,7 +12,7 @@ import { SignalEmptyState as SharedSignalEmptyState } from "@maple/views/kit/Sig
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { TabsView } from "@maple/views/kit/Tabs"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Clock, Effect, Schema, String as Str } from "effect"
+import { Array as Arr, Clock, Effect, Option, Schema, String as Str } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import { DOCS_LOCAL_MODE_SEND_TELEMETRY, MAPLE_CLOUD_SIGNUP_URL } from "../lib/links"
 import { resolveRange, WIDEST_RANGE } from "../lib/time"
@@ -34,21 +34,47 @@ const SNIPPET_TABS: ReadonlyArray<Readonly<{ id: SnippetTab; label: string }>> =
 const SNIPPET_VALUES = Arr.map(SNIPPET_TABS, (t) => t.id)
 const SNIPPET_LABELS = Arr.map(SNIPPET_TABS, (t) => t.label)
 
+const encodeJsonString = Schema.encodeSync(Schema.fromJsonString(Schema.String))
+
+/** Deterministic, non-overlapping `TabsView` idBase per guide instance (stride 16, starting at 1000). */
+const tabsIdBaseFor = (id: string): number => {
+	let hash = 2166136261
+	for (let i = 0; i < id.length; i++) {
+		hash ^= Option.getOrElse(Str.charCodeAt(i)(id), () => 0)
+		hash = Math.imul(hash, 16777619)
+	}
+	return 1000 + ((hash >>> 0) % 50_000) * 16
+}
+
+type SnippetAuth = Readonly<{ needsKey: boolean; ingestKey: string }>
+
+const snippetAuthKey = (auth: SnippetAuth): string | null => {
+	if (!auth.needsKey) return null
+	const trimmed = Str.trim(auth.ingestKey)
+	return trimmed.length > 0 ? trimmed : "<MAPLE_LOCAL_INGEST_KEY>"
+}
+
 /** `otelEnvBlock`: `http/protobuf` spelled out, the server speaks OTLP over HTTP only. */
-const otelEnvBlock = (endpoint: string, serviceName = "my-service"): string =>
+const otelEnvBlock = (endpoint: string, authKey: string | null, serviceName = "my-service"): string =>
 	Arr.join(
 		[
 			`OTEL_EXPORTER_OTLP_ENDPOINT=${endpoint}`,
 			"OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf",
+			...(authKey !== null ? [`OTEL_EXPORTER_OTLP_HEADERS=x-maple-ingest-key=${authKey}`] : []),
 			`OTEL_SERVICE_NAME=${serviceName}`,
 		],
 		"\n",
 	)
 
-const snippetFor = (tab: SnippetTab, endpoint: string): Readonly<{ label: string; code: string }> => {
+const snippetFor = (
+	tab: SnippetTab,
+	endpoint: string,
+	auth: SnippetAuth,
+): Readonly<{ label: string; code: string }> => {
+	const authKey = snippetAuthKey(auth)
 	switch (tab) {
 		case "env":
-			return { label: "Environment variables", code: otelEnvBlock(endpoint) }
+			return { label: "Environment variables", code: otelEnvBlock(endpoint, authKey) }
 		case "nodejs":
 			return {
 				label: "Node.js zero-code run",
@@ -57,6 +83,9 @@ const snippetFor = (tab: SnippetTab, endpoint: string): Readonly<{ label: string
 						"npm i @opentelemetry/api @opentelemetry/auto-instrumentations-node",
 						`OTEL_EXPORTER_OTLP_ENDPOINT=${endpoint} \\`,
 						"OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf \\",
+						...(authKey !== null
+							? [`OTEL_EXPORTER_OTLP_HEADERS=x-maple-ingest-key=${authKey} \\`]
+							: []),
 						"OTEL_SERVICE_NAME=my-service \\",
 						"node --require @opentelemetry/auto-instrumentations-node/register app.js",
 					],
@@ -72,6 +101,9 @@ const snippetFor = (tab: SnippetTab, endpoint: string): Readonly<{ label: string
 						"opentelemetry-bootstrap -a install",
 						`OTEL_EXPORTER_OTLP_ENDPOINT=${endpoint} \\`,
 						"OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf \\",
+						...(authKey !== null
+							? [`OTEL_EXPORTER_OTLP_HEADERS=x-maple-ingest-key=${authKey} \\`]
+							: []),
 						"OTEL_SERVICE_NAME=my-service \\",
 						"opentelemetry-instrument python app.py",
 					],
@@ -86,8 +118,8 @@ const snippetFor = (tab: SnippetTab, endpoint: string): Readonly<{ label: string
 						'import { MapleBrowser } from "@maple-dev/browser";',
 						"",
 						"MapleBrowser.init({",
-						'  ingestKey: "local",',
-						`  endpoint: "${endpoint}",`,
+						...(authKey !== null ? [`  ingestKey: ${encodeJsonString(authKey)},`] : []),
+						`  endpoint: ${encodeJsonString(endpoint)},`,
 						'  serviceName: "my-web-app",',
 						"});",
 					],
@@ -270,7 +302,10 @@ const ConnectGuideWidget = Html.component({
 	view: (h, model) => {
 		const { id, endpoint } = h.props
 		const activeTab: SnippetTab = isSnippetTab(model.tab) ? model.tab : "env"
-		const snippet = snippetFor(activeTab, endpoint)
+		const snippet = snippetFor(activeTab, endpoint, {
+			needsKey: model.needsKey,
+			ingestKey: model.ingestKey,
+		})
 		const { testTrace } = model
 		return VStack(h, { gap: "3", className: "w-full text-left" }).children(
 			CopyableField(h, {
@@ -279,7 +314,7 @@ const ConnectGuideWidget = Html.component({
 				value: endpoint,
 			}),
 			TabsView(h, {
-				idBase: 41,
+				idBase: tabsIdBaseFor(id),
 				values: SNIPPET_VALUES,
 				selected: activeTab,
 				onSelect: (tab) => ConnectGuideMessage.SelectedTab({ tab }),
@@ -348,15 +383,17 @@ const ConnectGuideWidget = Html.component({
 						]
 					: []),
 			),
-			...(model.needsKey
-				? []
-				: [
-						Typography(h, { as: "p", size: "xs", tone: "muted" }).children(
-							"No API key needed. Local Maple takes OTLP over HTTP only, so keep the protocol line (or use ",
-							InlineCode(h).children("maple run -- <cmd>"),
-							").",
-						),
-					]),
+			model.needsKey
+				? Typography(h, { as: "p", size: "xs", tone: "muted" }).children(
+						"Enter your ",
+						InlineCode(h).children("MAPLE_LOCAL_INGEST_KEY"),
+						" above to populate the snippets and send a test trace.",
+					)
+				: Typography(h, { as: "p", size: "xs", tone: "muted" }).children(
+						"No API key needed. Local Maple takes OTLP over HTTP only, so keep the protocol line (or use ",
+						InlineCode(h).children("maple run -- <cmd>"),
+						").",
+					),
 			HStack(h, { gap: "4", align: "center", wrap: true }).children(
 				h.a
 					.attrs({

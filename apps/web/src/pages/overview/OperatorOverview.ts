@@ -529,7 +529,7 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 			return $.evolve({
 				refreshVersion,
 				isReloading: true,
-				setup: $.model.setup === null ? null : { ...$.model.setup, pollWindow: null },
+				setup: $.model.setup === null ? null : { ...$.model.setup, state: null, pollWindow: null },
 			})
 				.run(RefreshOverview.make({}))
 				.run(CompleteOverviewReloadSpin.make({ version: refreshVersion }))
@@ -576,7 +576,7 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 				isReloading: false,
 				charts: initCharts(),
 				chartRuntime: isRuntimeFailed ? { _tag: "Loading" } : $.model.chartRuntime,
-				setup: $.model.setup === null ? null : { ...$.model.setup, pollWindow: null },
+				setup: $.model.setup === null ? null : { ...$.model.setup, state: null, pollWindow: null },
 			})
 				// The open-anomaly counts' key never changes, so entry alone would keep the parked counts.
 				.run(
@@ -821,6 +821,7 @@ export const OperatorOverview = OperatorOverviewNoDeps.pipe(
 		GetSetupServices.layer,
 		RefreshOverview.layer,
 		RetryOverviewReads.layer,
+		SaveSetupState.layer,
 		SendOverviewTestTrace.layer,
 		...agentHandoffLayers,
 		...appRequestsLayer,
