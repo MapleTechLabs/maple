@@ -180,7 +180,14 @@ const LanguageSwitcher = (h: H, state: QuickStartState) => {
 			onSelect: (framework) => QuickStartMessage.PickedFramework({ framework }),
 		})
 	}
-	const [only, second] = state.stack.languages
+	const seenFrameworks = new Set<string>()
+	const uniqueLanguages = Arr.filter(state.stack.languages, (language) => {
+		const fw = frameworkForLanguage(language)
+		if (seenFrameworks.has(fw)) return false
+		seenFrameworks.add(fw)
+		return true
+	})
+	const [only, second] = uniqueLanguages
 	if (only !== undefined && second === undefined) {
 		const item = STACK_LANGUAGES[only]
 		return HStack(h, {
@@ -193,7 +200,7 @@ const LanguageSwitcher = (h: H, state: QuickStartState) => {
 		.attr("role", "group")
 		.attr("aria-label", "Selected languages")
 		.children(
-			...Arr.map(state.stack.languages, (language) => {
+			...Arr.map(uniqueLanguages, (language) => {
 				const item = STACK_LANGUAGES[language]
 				const framework = frameworkForLanguage(language)
 				const isActive = activeFramework === framework

@@ -71,6 +71,7 @@ import {
 } from "./model"
 import type { ScreenStep } from "./Shell"
 import { PlanStep } from "./PlanStep"
+import { isLiveOnlyTestTrace } from "./LiveStep"
 import { QuickStartScreen } from "./QuickStartView"
 
 /** The flow's key: one instance per Set up that starts a flow. */
@@ -461,6 +462,13 @@ export const QuickStartPage = QuickStartDef.make({
 			step === "live" &&
 				Subscription.make("live-findings", presentCount($.model), () =>
 					Stream.make(QuickStartMessage.RequestedLiveFindings()),
+				),
+			// When only the synthetic test trace has arrived so far, keep polling findings until
+			// an own service shows up (adding an own trace leaves `presentCount` at 1).
+			step === "live" &&
+				isLiveOnlyTestTrace($.model.connect, $.model.live) &&
+				Subscription.make("live-findings-poll", true, () =>
+					connectPollTicks().pipe(Stream.map(() => QuickStartMessage.RequestedLiveFindings())),
 				),
 			step === "team" &&
 				isClerkAuthEnabled &&

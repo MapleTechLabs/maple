@@ -240,7 +240,7 @@ The API returns when each map last resolved a stack, to the day, as `last_used_a
 
 - **Stacks still show minified code.** Check that the maps uploaded (`GET /v2/source_maps`). With debug ids, check that `inject` ran on the same files you deployed, after any step that rewrites them, and that your app uses `@maple-dev/browser` 0.17.0 or later. Without debug ids, check that `service.version` on the errors equals the uploaded release, and that the uploaded path is the end of the URL path (set `--url-prefix`).
 - **Frames map but show no code.** The map has no `sourcesContent`. Turn on embedding the sources in your bundler.
-- **The build log says `MAPLE_API_KEY is not set`.** The Vite plugin found no key, so it kept the maps on disk and uploaded nothing. Set `MAPLE_API_KEY` (or `MAPLE_API_TOKEN`) in the environment of the build step, or pass `apiKey`.
+- **The build log says `MAPLE_API_KEY or MAPLE_API_TOKEN is not set`.** The Vite plugin found no key, so it kept the maps on disk and uploaded nothing. Set `MAPLE_API_KEY` (or `MAPLE_API_TOKEN`) in the environment of the build step, or pass `apiKey`.
 - **The build log says `no service is set`.** Pass `service` to `mapleSourceMaps()`.
 - **The build log says `build.sourcemap: "inline"` embeds the maps.** Inline maps ship inside the served files, so the plugin cannot upload them. Remove the setting or set it to `"hidden"`.
 - **`upload` skips every file with "no debug id".** Run `maple sourcemaps inject` first, or pass `--service` and `--release`.

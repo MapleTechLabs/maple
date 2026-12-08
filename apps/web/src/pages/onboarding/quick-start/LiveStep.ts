@@ -197,6 +197,22 @@ export type LiveInputs = Readonly<{
 	invited: number
 }>
 
+export const isLiveOnlyTestTrace = (connect: ConnectData, live: LiveData): boolean => {
+	const findings = AsyncData.getOrElse(live, (): LiveFindings | null => null)
+	const arriving = Arr.filter(
+		SIGNALS,
+		(entry) => presenceOf(connect.presence, entry.signal).status === "present",
+	)
+	const onlyTracesArrived = arriving.length === 1 && arriving[0]?.signal === "traces"
+	const isFindingsPending = live._tag === "Idle" || live._tag === "Loading"
+	return (
+		onlyTracesArrived &&
+		(connect.testTrace._tag === "Sent"
+			? isFindingsPending || (findings !== null && findings.ownServiceCount === 0)
+			: findings !== null && findings.serviceCount > 0 && findings.ownServiceCount === 0)
+	)
+}
+
 export const LiveStep = (h: H, inputs: LiveInputs) => {
 	const { connect, orgName, invited } = inputs
 	const findings = AsyncData.getOrElse(inputs.live, (): LiveFindings | null => null)
@@ -209,17 +225,7 @@ export const LiveStep = (h: H, inputs: LiveInputs) => {
 	const connected = Arr.filter(providers, (platform) => connect.connected[platform] === true)
 	// A connected provider is not data yet; what is not connected yet waits here.
 	const notConnected = Arr.filter(providers, (platform) => !connected.includes(platform))
-	const onlyTracesArrived = arriving.length === 1 && arriving[0]?.signal === "traces"
-	const isFindingsPending = inputs.live._tag === "Idle" || inputs.live._tag === "Loading"
-	// When only traces have arrived, don't celebrate a synthetic `maple-test` trace as live:
-	// if the user sent a test trace, wait while `findings` is loading (never block on a failed read)
-	// and while `findings` reports no own services; otherwise hold back only when `findings`
-	// settled with test/demo services and no own services.
-	const isOnlyTestTrace =
-		onlyTracesArrived &&
-		(connect.testTrace._tag === "Sent"
-			? isFindingsPending || (findings !== null && findings.ownServiceCount === 0)
-			: findings !== null && findings.serviceCount > 0 && findings.ownServiceCount === 0)
+	const isOnlyTestTrace = isLiveOnlyTestTrace(connect, inputs.live)
 	const isLive = arriving.length > 0 && !isOnlyTestTrace
 	const chipCount = arriving.length + connected.length + (invited === 0 ? 0 : 1)
 	// The first-data row stays while the section folds away, so it shuts around what it showed.

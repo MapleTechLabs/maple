@@ -81,7 +81,10 @@ const runUpload = (options: MapleSourceMapsOptions, mapsDir: string) =>
 		const fromKey = Option.isSome(fromOption) ? fromOption : yield* envString("MAPLE_API_KEY")
 		const resolvedKey = Option.isSome(fromKey) ? fromKey : yield* envString("MAPLE_API_TOKEN")
 		if (Option.isNone(resolvedKey))
-			return { _tag: "notConfigured", reason: "MAPLE_API_KEY is not set" } satisfies UploadOutcome
+			return {
+				_tag: "notConfigured",
+				reason: "MAPLE_API_KEY or MAPLE_API_TOKEN is not set",
+			} satisfies UploadOutcome
 		const service = given(options.service)
 		if (Option.isNone(service))
 			return { _tag: "notConfigured", reason: "no service is set" } satisfies UploadOutcome

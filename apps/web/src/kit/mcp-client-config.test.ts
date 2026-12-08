@@ -10,6 +10,10 @@ describe("mcpClientConfig", () => {
 			url: endpoint,
 		})
 		expect(JSON.parse(mcpClientConfig("cursor", endpoint)).mcpServers.maple).toEqual({ url: endpoint })
+		expect(JSON.parse(mcpClientConfig("vscode", endpoint)).servers.maple).toEqual({
+			type: "http",
+			url: endpoint,
+		})
 		expect(JSON.parse(mcpClientConfig("windsurf", endpoint)).mcpServers.maple).toEqual({
 			serverUrl: endpoint,
 		})
@@ -18,6 +22,8 @@ describe("mcpClientConfig", () => {
 	it("adds a bearer header only when an MCP key exists", () => {
 		const withKey = JSON.parse(mcpClientConfig("windsurf", endpoint, "maple_ak_secret"))
 		expect(withKey.mcpServers.maple.headers).toEqual({ Authorization: "Bearer maple_ak_secret" })
+		const vscodeWithKey = JSON.parse(mcpClientConfig("vscode", endpoint, "maple_ak_secret"))
+		expect(vscodeWithKey.servers.maple.headers).toEqual({ Authorization: "Bearer maple_ak_secret" })
 		expect(JSON.parse(mcpClientConfig("other", endpoint)).mcpServers.maple.headers).toBeUndefined()
 	})
 })

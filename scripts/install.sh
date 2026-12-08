@@ -243,7 +243,20 @@ fi
 link_dir="${MAPLE_BIN_DIR:-}"
 if [ -z "$link_dir" ]; then
 	for d in /opt/homebrew/bin /usr/local/bin "$HOME/.local/bin"; do
-		if [ -d "$d" ] && [ -w "$d" ]; then link_dir="$d"; break; fi
+		if [ -d "$d" ] && [ -w "$d" ]; then
+			if [ -e "$d/maple" ] || [ -L "$d/maple" ]; then
+				_existing_target="$(readlink "$d/maple" 2>/dev/null || true)"
+				case "$_existing_target" in
+					"$INSTALL_DIR"/* | "$INSTALL_DIR") ;;
+					*)
+						say "Note: leaving existing $d/maple untouched (not managed by $INSTALL_DIR)."
+						continue
+						;;
+				esac
+			fi
+			link_dir="$d"
+			break
+		fi
 	done
 	[ -n "$link_dir" ] || link_dir="$HOME/.local/bin"
 fi

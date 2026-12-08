@@ -6,6 +6,7 @@ import { Story } from "effect/ui/testing"
 import * as Policy from "@maple/domain/policy"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
+import { CredentialRow, CredentialRowEvents } from "../../../kit/CredentialRow"
 import { DEFAULT_QUICK_START_STATE } from "../../onboarding/model/quick-start-state"
 import * as fx from "./fixture-ingestion"
 import { ShowToast } from "../../../app-requests"
@@ -62,6 +63,24 @@ describe("/settings Ingestion grants", () => {
 							name: canSeeAnyKey ? "Endpoint & keys" : "Endpoint",
 						}),
 					).toExist()
+					if (canSeeAnyKey) {
+						s.childEmit(CredentialRow, "key-public", CredentialRowEvents.ToggledVisibility())
+					} else {
+						expect(() =>
+							s.childEmit(CredentialRow, "key-public", CredentialRowEvents.ToggledVisibility()),
+						).toThrow()
+					}
+					if (Policy.can(grants, "ingest_keys:view")) {
+						s.childEmit(CredentialRow, "key-private", CredentialRowEvents.ToggledVisibility())
+					} else {
+						expect(() =>
+							s.childEmit(
+								CredentialRow,
+								"key-private",
+								CredentialRowEvents.ToggledVisibility(),
+							),
+						).toThrow()
+					}
 					const canMap = Policy.can(grants, "attribute_mappings:manage")
 					s.expect(HtmlLocator.role("button", { name: "Add mapping" })).toBeDisabled(!canMap)
 					s.expect(HtmlLocator.role("button", { name: "Apply fix" })).toBeDisabled(!canMap)
