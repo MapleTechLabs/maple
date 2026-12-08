@@ -248,6 +248,21 @@ describe("diverging bar chart", () => {
 			Effect.gen(function* () {
 				const s = yield* HtmlScene.make(DivergingPage, {})
 				s.expectMount(MeasureChartContainer())
+					// 3 non-zero segments in 2026-12-05 up stack => 3*3 + 2*2 = 13px floor; 1 segment in 2026-12-06 down => 3px.
+					.expect(
+						Locator.inside(
+							Locator.attr("data-column", "2026-12-05"),
+							Locator.attr("style", /height: max\(13px,/),
+						),
+					)
+					.toHaveCount(1)
+					.expect(
+						Locator.inside(
+							Locator.attr("data-column", "2026-12-06"),
+							Locator.attr("style", /height: max\(3px,/),
+						),
+					)
+					.toHaveCount(1)
 					.expect(entry("New"))
 					.toHaveAttribute("aria-pressed", "false")
 					.click(entry("New"))

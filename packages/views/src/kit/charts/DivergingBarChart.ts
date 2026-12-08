@@ -201,6 +201,11 @@ const Stack = <M>(
 			}),
 		)
 
+const minStackHeightPx = (seriesCount: number, values: ReadonlyArray<number>): number => {
+	const visible = Arr.reduce(values.slice(0, seriesCount), 0, (count, value) => count + (value > 0 ? 1 : 0))
+	return visible <= 0 ? 0 : visible * MIN_SEGMENT_PX + (visible - 1) * SEGMENT_GAP_PX
+}
+
 const Column = <M>(
 	h: Html.H<M>,
 	options: ChartViewOptions<M> & DivergingBarChartInputs,
@@ -214,6 +219,8 @@ const Column = <M>(
 	const zero = valueTop(scale, 0)
 	const upTotal = columnUp(column)
 	const downTotal = columnDown(column)
+	const upMinPx = minStackHeightPx(options.up.length, column.up)
+	const downMinPx = minStackHeightPx(options.down.length, column.down)
 	const opacity = stackOpacity(column.isPartial === true, hasHovered, isHovered)
 	return h.div
 		.key(column.key)
@@ -225,6 +232,7 @@ const Column = <M>(
 		.on("pointerenter", options.onMessage(Message.EnteredLegendItem({ key: column.key })))
 		.children(
 			upTotal > 0 &&
+				upMinPx > 0 &&
 				Stack(
 					h,
 					"up",
@@ -232,13 +240,14 @@ const Column = <M>(
 					column.up,
 					{
 						bottom: `calc(${100 - zero}% + ${SEGMENT_GAP_PX}px)`,
-						height: `max(${MIN_SEGMENT_PX}px, calc(${valueHeight(scale, upTotal)}% - ${SEGMENT_GAP_PX}px))`,
+						height: `max(${upMinPx}px, calc(${valueHeight(scale, upTotal)}% - ${SEGMENT_GAP_PX}px))`,
 					},
 					barWidth,
 					opacity,
 					focusedSeries,
 				),
 			downTotal > 0 &&
+				downMinPx > 0 &&
 				Stack(
 					h,
 					"down",
@@ -246,7 +255,7 @@ const Column = <M>(
 					column.down,
 					{
 						top: `calc(${zero}% + ${SEGMENT_GAP_PX}px)`,
-						height: `max(${MIN_SEGMENT_PX}px, calc(${valueHeight(scale, downTotal)}% - ${SEGMENT_GAP_PX}px))`,
+						height: `max(${downMinPx}px, calc(${valueHeight(scale, downTotal)}% - ${SEGMENT_GAP_PX}px))`,
 					},
 					barWidth,
 					opacity,
