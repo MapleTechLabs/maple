@@ -3,20 +3,27 @@ import { String as Str } from "effect"
 
 // OpenTelemetry setup snippets per framework, with the ingest endpoint and key filled in.
 
-export type FrameworkId =
-	| "nodejs"
-	| "nextjs"
-	| "browser"
-	| "python"
-	| "go"
-	| "java"
-	| "dotnet"
-	| "laravel"
-	| "ruby"
-	| "rust"
-	| "deno"
-	| "effect"
-	| "otel"
+export const FRAMEWORK_IDS = [
+	"nodejs",
+	"nextjs",
+	"browser",
+	"python",
+	"go",
+	"java",
+	"dotnet",
+	"laravel",
+	"ruby",
+	"rust",
+	"deno",
+	"effect",
+	"otel",
+] as const
+
+export type FrameworkId = (typeof FRAMEWORK_IDS)[number]
+
+const FRAMEWORK_ID_SET: ReadonlySet<string> = new Set(FRAMEWORK_IDS)
+
+export const isFrameworkId = (value: string): value is FrameworkId => FRAMEWORK_ID_SET.has(value)
 
 /** A block of the setup: its file or shell, and what it holds. `{{INGEST_URL}}` and `{{API_KEY}}` are filled in. */
 export type SnippetBlock = Readonly<{ label: string; lang: Lang; code: string }>

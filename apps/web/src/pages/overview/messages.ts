@@ -16,6 +16,7 @@ import {
 	OverviewRead,
 	OverviewReadTags,
 	OverviewTag,
+	QuickStartTag,
 	writeFacetsHint,
 } from "../../queries/overview"
 import { FacetsHint, SetupServiceRow } from "./data"
@@ -105,12 +106,15 @@ export class RetryOverviewReads extends Command.Service<RetryOverviewReads>()("o
 	static readonly layer = this.toLayer(() => Effect.void)
 }
 
-export const SaveSetupState = Command.make(
-	"overview/SaveSetupState",
-	{ args: { storageKey: Schema.String, state: QuickStartState } },
-	({ storageKey, state }) =>
+export class SaveSetupState extends Command.Service<SaveSetupState>()("overview/SaveSetupState", {
+	args: { storageKey: Schema.String, state: QuickStartState },
+	success: OverviewMessage,
+	invalidates: () => [QuickStartTag],
+}) {
+	static readonly layer = this.toLayer(({ storageKey, state }) =>
 		Effect.as(writeQuickStartState(storageKey, state), OverviewMessage.CompletedSaveSetupState()),
-)
+	)
+}
 
 /** Re-resolves the last hour against the clock, so each poll sees what landed since entry. */
 export const ResolveSetupPollWindow = Command.make(
@@ -135,7 +139,19 @@ export class SendOverviewTestTrace extends Command.Service<SendOverviewTestTrace
 						sent._tag === "FailedSendTestTrace"
 							? OverviewMessage.FailedSendTestTrace({ message: sent.message })
 							: OverviewMessage.SucceededSendTestTrace(),
-					).pipe(Effect.provideContext(context)),
+					).pipe(
+						Effect.catchDefect((defect) =>
+							Effect.succeed(
+								OverviewMessage.FailedSendTestTrace({
+									message:
+										defect instanceof Error
+											? defect.message
+											: "Couldn't send test trace.",
+								}),
+							),
+						),
+						Effect.provideContext(context),
+					),
 		),
 	)
 }

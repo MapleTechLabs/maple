@@ -353,6 +353,40 @@ const sendTestServiceFlag = Flag.String("service").pipe(
 	Flag.withDefault("maple-test"),
 )
 
+const readNonBlankEnv = (name: string): Effect.Effect<string | undefined> =>
+	Config.option(Config.String(name)).pipe(
+		Effect.map((opt) =>
+			Option.match(opt, {
+				onNone: () => undefined,
+				onSome: (raw) => (Str.trim(raw).length > 0 ? raw : undefined),
+			}),
+		),
+		Effect.orElseSucceed((): string | undefined => undefined),
+	)
+
+const isLocalEndpointUrl = (url: string): boolean =>
+	/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::|\/|$)/i.test(url)
+
+/**
+ * Resolve the target OTLP endpoint and ingest key for `send-test` / `run`.
+ * `MAPLE_LOCAL_INGEST_KEY` is only applied after a local target is selected so it never switches
+ * the destination to Maple Cloud, and explicit `--key` / `MAPLE_INGEST_KEY` keep precedence.
+ */
+export const resolveIngestTarget = (opts: {
+	readonly flagEndpoint: string | undefined
+	readonly flagKey: string | undefined
+	readonly envIngestKey: string | undefined
+	readonly envLocalIngestKey: string | undefined
+	readonly localUrl: string
+}): Readonly<{ endpoint: string; key: string | undefined }> => {
+	const explicitKey = opts.flagKey ?? opts.envIngestKey
+	const endpoint = opts.flagEndpoint ?? (explicitKey ? "https://ingest.maple.dev" : opts.localUrl)
+	const isLocalTarget =
+		(opts.flagEndpoint === undefined && explicitKey === undefined) || isLocalEndpointUrl(endpoint)
+	const key = explicitKey ?? (isLocalTarget ? opts.envLocalIngestKey : undefined)
+	return { endpoint, key }
+}
+
 export const sendTest = Command.make("send-test", {
 	endpoint: sendTestEndpointFlag,
 	key: sendTestKeyFlag,
@@ -364,14 +398,21 @@ export const sendTest = Command.make("send-test", {
 			const fs = yield* FileSystem
 			const config = yield* MapleConfig
 			const http = yield* HttpClient.HttpClient
-			const envIngestKey = yield* Config.option(Config.String("MAPLE_INGEST_KEY")).pipe(
-				Effect.map(Option.getOrUndefined),
-				Effect.orElseSucceed((): string | undefined => undefined),
-			)
-			const key = Option.getOrUndefined(a.key) ?? envIngestKey
-			const baseUrl =
-				Option.getOrUndefined(a.endpoint) ??
-				(key ? "https://ingest.maple.dev" : yield* discoverLocalUrl(fs, config.localUrl))
+			const envIngestKey = yield* readNonBlankEnv("MAPLE_INGEST_KEY")
+			const envLocalIngestKey = yield* readNonBlankEnv("MAPLE_LOCAL_INGEST_KEY")
+			const flagEndpoint = Option.getOrUndefined(a.endpoint)
+			const flagKey = Option.getOrUndefined(a.key)
+			const localUrl =
+				flagEndpoint === undefined && (flagKey ?? envIngestKey) === undefined
+					? yield* discoverLocalUrl(fs, config.localUrl)
+					: config.localUrl
+			const { endpoint: baseUrl, key } = resolveIngestTarget({
+				flagEndpoint,
+				flagKey,
+				envIngestKey,
+				envLocalIngestKey,
+				localUrl,
+			})
 			const url = `${Str.replace(/\/+$/, "")(baseUrl)}/v1/traces`
 			const { traceId, payload } = buildTestTracePayload(a.service)
 
@@ -458,6 +499,7 @@ export const buildRunChildEnv = (
 ): NodeJS.ProcessEnv => {
 	const merged: NodeJS.ProcessEnv = {
 		...baseEnv,
+		MAPLE_ENDPOINT: opts.endpoint,
 		OTEL_EXPORTER_OTLP_ENDPOINT: opts.endpoint,
 		OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf",
 		OTEL_SERVICE_NAME: opts.serviceName,
@@ -472,6 +514,7 @@ export const buildRunChildEnv = (
 		merged.MAPLE_INGEST_KEY = opts.key
 		merged.OTEL_EXPORTER_OTLP_HEADERS = `x-maple-ingest-key=${opts.key}`
 	} else {
+		delete merged.MAPLE_INGEST_KEY
 		delete merged.OTEL_EXPORTER_OTLP_HEADERS
 	}
 	return merged
@@ -488,14 +531,21 @@ export const runCommand = Command.make("run", {
 		Effect.fnUntraced(function* (a) {
 			const fs = yield* FileSystem
 			const config = yield* MapleConfig
-			const envIngestKey = yield* Config.option(Config.String("MAPLE_INGEST_KEY")).pipe(
-				Effect.map(Option.getOrUndefined),
-				Effect.orElseSucceed((): string | undefined => undefined),
-			)
-			const key = Option.getOrUndefined(a.key) ?? envIngestKey
-			const endpoint =
-				Option.getOrUndefined(a.endpoint) ??
-				(key ? "https://ingest.maple.dev" : yield* discoverLocalUrl(fs, config.localUrl))
+			const envIngestKey = yield* readNonBlankEnv("MAPLE_INGEST_KEY")
+			const envLocalIngestKey = yield* readNonBlankEnv("MAPLE_LOCAL_INGEST_KEY")
+			const flagEndpoint = Option.getOrUndefined(a.endpoint)
+			const flagKey = Option.getOrUndefined(a.key)
+			const localUrl =
+				flagEndpoint === undefined && (flagKey ?? envIngestKey) === undefined
+					? yield* discoverLocalUrl(fs, config.localUrl)
+					: config.localUrl
+			const { endpoint, key } = resolveIngestTarget({
+				flagEndpoint,
+				flagKey,
+				envIngestKey,
+				envLocalIngestKey,
+				localUrl,
+			})
 			const serviceName = Option.getOrUndefined(a.service) ?? inferServiceName()
 			const childEnv = buildRunChildEnv({ endpoint, serviceName, key })
 			yield* Effect.sync(() =>
@@ -504,18 +554,50 @@ export const runCommand = Command.make("run", {
 				),
 			)
 			const cmd = Array.from(a.command)
-			const exitCode = yield* Effect.tryPromise({
-				try: () => {
-					const proc = Bun.spawn(cmd, {
-						env: childEnv,
-						stdin: "inherit",
-						stdout: "inherit",
-						stderr: "inherit",
-					})
-					return proc.exited
-				},
-				catch: (err) => (err instanceof Error ? err.message : String(err)),
-			}).pipe(
+			const exitCode = yield* Effect.scoped(
+				Effect.acquireRelease(
+					Effect.try({
+						try: () =>
+							Bun.spawn(cmd, {
+								env: childEnv,
+								stdin: "inherit",
+								stdout: "inherit",
+								stderr: "inherit",
+							}),
+						catch: (err) => (err instanceof Error ? err.message : String(err)),
+					}),
+					(proc) =>
+						Effect.suspend(() => {
+							if (proc.exitCode !== null) return Effect.void
+							return Effect.sync(() => {
+								proc.kill("SIGTERM")
+							}).pipe(
+								Effect.andThen(
+									Effect.promise(() => proc.exited).pipe(
+										Effect.timeoutOption("5 seconds"),
+										Effect.flatMap((exited) =>
+											Option.isSome(exited)
+												? Effect.void
+												: Effect.sync(() => {
+														proc.kill("SIGKILL")
+													}).pipe(
+														Effect.andThen(Effect.promise(() => proc.exited)),
+													),
+										),
+									),
+								),
+								Effect.ignore,
+							)
+						}),
+				).pipe(
+					Effect.flatMap((proc) =>
+						Effect.tryPromise({
+							try: () => proc.exited,
+							catch: (err) => (err instanceof Error ? err.message : String(err)),
+						}),
+					),
+				),
+			).pipe(
 				Effect.catch((message) =>
 					Console.error(`${red("✗")} cannot run ${cmd[0] ?? "command"}: ${message}`).pipe(
 						Effect.as(127),

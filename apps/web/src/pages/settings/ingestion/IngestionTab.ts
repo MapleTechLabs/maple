@@ -23,7 +23,8 @@ import { moved } from "./rules"
 import { MapleApiV2Client } from "../../../platform/api-clients"
 import type { Resources } from "../../../platform/resources"
 import { Navigate, toast } from "../../../app-requests"
-import { ReadQuickStart } from "../../../queries/overview"
+import { isFrameworkId } from "../../../kit/sdk-snippets"
+import { QuickStartTag, ReadQuickStart } from "../../../queries/overview"
 import {
 	AttributeMappingsTag,
 	ListAttributeMappings,
@@ -120,10 +121,15 @@ export const SaveQuickStartFramework = Command.make(
 		).pipe(Effect.as(Msg.SavedFramework())),
 )
 
-export const ResetOverviewChecklist = Command.make(
+export class ResetOverviewChecklist extends Command.Service<ResetOverviewChecklist>()(
 	"ingestion/ResetOverviewChecklist",
-	{ args: { storageKey: Schema.String } },
-	({ storageKey }) =>
+	{
+		args: { storageKey: Schema.String },
+		success: Msg,
+		invalidates: () => [QuickStartTag],
+	},
+) {
+	static readonly layer = this.toLayer(({ storageKey }) =>
 		Effect.flatMap(readQuickStartState(storageKey), (state) =>
 			writeQuickStartState(storageKey, {
 				...state,
@@ -131,7 +137,8 @@ export const ResetOverviewChecklist = Command.make(
 				checklistExpanded: true,
 			}),
 		).pipe(Effect.as(Msg.ResetOverviewChecklist())),
-)
+	)
+}
 
 export class SendIngestionTestTrace extends Command.Service<SendIngestionTestTrace>()(
 	"ingestion/SendTestTrace",
@@ -598,15 +605,25 @@ const view: Impl["view"] = (h, model) => {
 	return ingestionTabView(h, ctx)
 }
 
+const INITIAL_SETUP_TABS: ReadonlySet<string> = new Set(["install", "instrument", "agent"])
+
 export const seededIngestionTab = (seed: Partial<IngestionTabModel> = {}) =>
 	IngestionTabDef.make({
 		init: ({ props }) => {
 			const base: IngestionTabModel = { ...INGESTION_TAB_ENTRY, ...seed }
-			const hasInitialTarget = props.initialFramework != null || props.initialSetupTab != null
+			const initialFramework =
+				props.initialFramework != null && isFrameworkId(props.initialFramework)
+					? props.initialFramework
+					: null
+			const initialSetupTab =
+				props.initialSetupTab != null && INITIAL_SETUP_TABS.has(props.initialSetupTab)
+					? props.initialSetupTab
+					: null
+			const hasInitialTarget = initialFramework !== null || initialSetupTab !== null
 			return {
 				...base,
-				framework: props.initialFramework ?? base.framework,
-				setupTab: props.initialSetupTab ?? base.setupTab,
+				framework: initialFramework ?? base.framework,
+				setupTab: initialSetupTab ?? base.setupTab,
 				isSetupExpanded: hasInitialTarget ? true : base.isSetupExpanded,
 			}
 		},
@@ -628,6 +645,7 @@ export const ingestionTabLayers = [
 	ReadMappingAttributeKeys.layer,
 	ReadQuickStart.layer,
 	RefreshIngestion.layer,
+	ResetOverviewChecklist.layer,
 	RollIngestKey.layer,
 	SendIngestionTestTrace.layer,
 	ApplyRecommendation.layer,

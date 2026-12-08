@@ -9,6 +9,7 @@ import {
 	Result,
 	Schema,
 	Record as Rec,
+	String as Str,
 } from "effect"
 import { FileSystem } from "effect/FileSystem"
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner"
@@ -206,6 +207,18 @@ const envConfig = Config.all({
 	MAPLE_ORG_ID: optionalEnv("MAPLE_ORG_ID"),
 })
 
+const nonBlankRedacted = (value: Redacted.Redacted | undefined): string | undefined => {
+	if (value === undefined) return undefined
+	const raw = Redacted.value(value)
+	return Str.trim(raw).length > 0 ? raw : undefined
+}
+
+/** Prefer `MAPLE_API_TOKEN` over `MAPLE_API_KEY`, ignoring empty or whitespace-only values. */
+export const resolveEnvToken = (
+	apiToken: Redacted.Redacted | undefined,
+	apiKey: Redacted.Redacted | undefined,
+): string | undefined => nonBlankRedacted(apiToken) ?? nonBlankRedacted(apiKey)
+
 export class MapleConfig extends Context.Service<MapleConfig, MapleConfigValues>()("@maple/cli/MapleConfig", {
 	make: Effect.gen(function* () {
 		const fs = yield* FileSystem
@@ -224,8 +237,7 @@ export class MapleConfig extends Context.Service<MapleConfig, MapleConfigValues>
 		const env = yield* envConfig
 		const localUrl = yield* configuredLocalUrl
 		const resolvedApiUrl = env.MAPLE_API_URL ?? stored.apiUrl
-		const rawEnvToken = env.MAPLE_API_TOKEN ?? env.MAPLE_API_KEY
-		const envToken = rawEnvToken === undefined ? undefined : Redacted.value(rawEnvToken)
+		const envToken = resolveEnvToken(env.MAPLE_API_TOKEN, env.MAPLE_API_KEY)
 		const fileToken = storedTokenFor(stored, resolvedApiUrl)
 		const nativeToken =
 			!envToken && !fileToken && stored.credentialStore === "keychain" && resolvedApiUrl
