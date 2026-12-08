@@ -64,6 +64,12 @@ export interface ChatSessionStub {
 				 * a replayed earlier one's. A caller that folds the whole transcript does not.
 				 */
 				turnMessageId: string
+				/**
+				 * True when `dedupeMessageId` matched an already-accepted user message in this session
+				 * so no second turn was started (distinct from `undefined`, which means another turn
+				 * currently holds the slot).
+				 */
+				readonly duplicate?: boolean
 		  }
 		| undefined
 	>

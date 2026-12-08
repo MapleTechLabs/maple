@@ -1353,8 +1353,10 @@ export const runClaimedWorkflow = <
 				return { outcome: "completed" as const, written, value }
 			}
 
-			// Workflow.Complete with Failure exit
-			if (instance.interrupted) {
+			// Workflow.Complete with Failure exit: only mark the run terminally cancelled when
+			// cancellation completed cleanly (interrupt-only). If a cleanup finalizer failed or died,
+			// propagate its cause so the runner retries cleanup instead of orphaning the incident.
+			if (instance.interrupted && Cause.hasInterruptsOnly(workflowResult.exit.cause)) {
 				const signal = deferredCache.get(INTERRUPT_SIGNAL_NAME)
 				let reason = "cancelled"
 				if (signal?.exit !== null && signal?.exit !== undefined) {

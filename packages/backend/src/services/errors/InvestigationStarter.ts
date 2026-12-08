@@ -261,7 +261,7 @@ export class InvestigationStarter extends Context.Service<InvestigationStarter, 
 					return { started: false, reason: "busy" as const }
 				}
 
-				yield* annotate("started")
+				yield* annotate(claimed.value.duplicate === true ? "already_started" : "started")
 				return { started: true as const }
 			})
 

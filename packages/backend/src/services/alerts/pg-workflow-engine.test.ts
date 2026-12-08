@@ -842,4 +842,95 @@ describe("PgWorkflowEngine", () => {
 			}
 		}).pipe(Effect.provide(testDb.layer))
 	})
+
+	it.effect("keeps an interrupted run retryable when its cleanup finalizer fails with a defect", () => {
+		const testDb = createTestDb(trackedDbs)
+		let cleanupAttempts = 0
+
+		const execute = () =>
+			Effect.gen(function* () {
+				yield* Workflow.addFinalizer((exit) =>
+					Effect.gen(function* () {
+						if (!Exit.isFailure(exit) || !Cause.hasInterruptsOnly(exit.cause)) return
+						cleanupAttempts += 1
+						if (cleanupAttempts === 1) {
+							return yield* Effect.die(new Error("transient cleanup db failure"))
+						}
+					}),
+				)
+				yield* DurableClock.sleep({ name: "wait:hold", duration: Duration.minutes(5) })
+				return { status: "completed" as const, value: "never" }
+			})
+
+		return Effect.gen(function* () {
+			const database = yield* Database
+			const run1 = yield* seedRun(1)
+			const r1 = yield* runClaimedWorkflow({
+				database,
+				now: Effect.succeed(1_000),
+				run: run1,
+				decideAt: 1_000,
+				workflow: TestWorkflow,
+				payload: { runId },
+				execute,
+				onSuspend: (_db, _run, earliest, decideAt) =>
+					Effect.succeed({ status: "running", nextWakeAt: earliest ?? decideAt + 60_000 }),
+				statusForSuccess: (v) => v.status,
+				leaseRenewMs: null,
+			})
+			assert.strictEqual(r1.outcome, "suspended")
+
+			// Externally interrupt the run; first cleanup attempt fails with a defect.
+			yield* database.execute((db) =>
+				interruptFlowRun(db, {
+					orgId,
+					runId,
+					reason: "flow disabled",
+					resolveIncident: true,
+					nowMs: 2_000,
+				}),
+			)
+			const run2 = yield* claimNext(2_000)
+			const exit2 = yield* Effect.exit(
+				runClaimedWorkflow({
+					database,
+					now: Effect.succeed(2_000),
+					run: run2,
+					decideAt: 2_000,
+					workflow: TestWorkflow,
+					payload: { runId },
+					execute,
+					onSuspend: (_db, _run, earliest, decideAt) =>
+						Effect.succeed({ status: "running", nextWakeAt: earliest ?? decideAt + 60_000 }),
+					statusForSuccess: (v) => v.status,
+					leaseRenewMs: null,
+				}),
+			)
+			assert.isTrue(Exit.isFailure(exit2))
+			assert.strictEqual(cleanupAttempts, 1)
+			// Run must remain active (NOT terminally cancelled) so the scheduler retries cleanup.
+			const mid = yield* loadRun()
+			assert.strictEqual(mid.status, "running")
+
+			// Retry succeeds: cleanup completes and the run transitions to cancelled.
+			const run3 = yield* claimNext(3_000)
+			const r3 = yield* runClaimedWorkflow({
+				database,
+				now: Effect.succeed(3_000),
+				run: run3,
+				decideAt: 3_000,
+				workflow: TestWorkflow,
+				payload: { runId },
+				execute,
+				onSuspend: (_db, _run, earliest, decideAt) =>
+					Effect.succeed({ status: "running", nextWakeAt: earliest ?? decideAt + 60_000 }),
+				statusForSuccess: (v) => v.status,
+				leaseRenewMs: null,
+			})
+			assert.strictEqual(r3.outcome, "cancelled")
+			assert.strictEqual(cleanupAttempts, 2)
+			const done = yield* loadRun()
+			assert.strictEqual(done.status, "cancelled")
+		}).pipe(Effect.provide(testDb.layer))
+	})
 })

@@ -87,6 +87,7 @@ import {
 	type DiagnosisReadResult,
 } from "./alert-flow-workflow"
 import {
+	INTERRUPT_SIGNAL_NAME,
 	PG_WORKFLOW_LEASE_MS,
 	PG_WORKFLOW_LEASE_RENEW_MS,
 	runClaimedWorkflow,
@@ -254,6 +255,7 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 									$.id.eq(due.id),
 									$.attempt.eq(due.attempt),
 									$.status.in_("running", "incident_open"),
+									$.claimedAt.isNull().or($.claimedAt.lt(nowMs - FLOW_RUN_LEASE_MS)),
 								])
 								.returning(),
 						),
@@ -301,7 +303,7 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 								node.kind === "signal" ? [node.rule_id] : [],
 							),
 						)
-						const [states, rules, incidents] = yield* Effect.all([
+						const [states, rules, incidents, interrupts] = yield* Effect.all([
 							Arr.isReadonlyArrayNonEmpty(ruleIds)
 								? db.run(
 										PG.from(AlertRuleStates)
@@ -328,6 +330,17 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 									.where(($) => [$.orgId.eq(run.orgId), $.flowRunId.eq(run.id)])
 									.limit(1),
 							),
+							db.run(
+								PG.from(AlertFlowDeferreds)
+									.select("name")
+									.where(($) => [
+										$.orgId.eq(run.orgId),
+										$.runId.eq(run.id),
+										$.name.eq(INTERRUPT_SIGNAL_NAME),
+										$.completedAt.isNotNull(),
+									])
+									.limit(1),
+							),
 						])
 						return {
 							graph,
@@ -350,12 +363,15 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 							),
 							ruleNames: new Map(Arr.map(rules, (r) => [r.id, r.name] as const)),
 							incident: incidents[0] ?? null,
-							// A flow turned off, or a trigger rule deleted or disabled, stops the run.
-							stopReason: !flow.enabled
-								? "the flow was disabled"
-								: !Arr.some(rules, (r) => r.id === run.triggerRuleId && r.enabled)
-									? "its rule was disabled or deleted"
-									: null,
+							// A pending durable cancellation, a flow turned off, or a trigger rule deleted or disabled, stops the run.
+							stopReason:
+								interrupts.length > 0
+									? "the alert flow run was cancelled"
+									: !flow.enabled
+										? "the flow was disabled"
+										: !Arr.some(rules, (r) => r.id === run.triggerRuleId && r.enabled)
+											? "its rule was disabled or deleted"
+											: null,
 						} satisfies RunFacts
 					}),
 				)
@@ -1510,9 +1526,10 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 								nowMs: atMs,
 								messageId: `alert-flow-kickoff:${investigationId}`,
 							})
-							return res.started || res.reason === "busy"
-								? ("started" as const)
-								: ("unavailable" as const)
+							// `res.started` is true for both a fresh start and an idempotent replay of the
+							// same `messageId` (`duplicate: true`); `reason === "busy"` means a different
+							// turn (e.g. a user chat message) holds the slot so this kickoff was not accepted.
+							return res.started ? ("started" as const) : ("unavailable" as const)
 						}).pipe(
 							Effect.catchCause((cause) =>
 								Cause.hasInterruptsOnly(cause)

@@ -571,7 +571,13 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 						takenPort: res.port,
 						acted: false,
 						incidentId: null,
-						context: payload.initialContext,
+						context: {
+							...payload.initialContext,
+							signals: {
+								...payload.initialContext.signals,
+								[node.id]: { value: payload.initialContext.trigger.value },
+							},
+						},
 						diagnosisMeta: null,
 					}
 				}
@@ -699,52 +705,58 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 					const engine = yield* WorkflowEngine.WorkflowEngine
 					const repDeferred = repeatedFiredDeferred(node.id)
 					const alreadyFired = yield* engine.deferredResult(repDeferred)
-					if (Option.isSome(alreadyFired)) return true
-
-					const nowMs = yield* currentDecisionNow
-					const count = yield* ports.countRepeatedIncidents(
-						payload.orgId,
-						payload.flowId,
-						event.within_minutes,
-						event.count,
-						nowMs,
-					)
-					if (count >= event.count) {
-						yield* Activity.make({
-							name: `node:${node.id}`,
-							success: NodeActivityResultSchema,
-							execute: Effect.gen(function* () {
-								const stepNow = yield* currentDecisionNow
-								yield* attachProjection({
-									nodeId: node.id,
-									port: "out",
-									outcome: "passed",
-									detail: null,
-									output: null,
-									startedAt: stepNow,
-									endedAt: stepNow,
-								})
-								return {
-									port: "out",
-									outcome: "passed" as const,
-									detail: null,
-									acted: false,
-									incidentId: incident.id,
-								}
-							}),
-						})
+					let firedAtMs: number
+					if (Option.isSome(alreadyFired)) {
+						const payloadExit = yield* alreadyFired.value
+						firedAtMs = payloadExit.firedAtMs
+					} else {
+						const nowMs = yield* currentDecisionNow
+						const count = yield* ports.countRepeatedIncidents(
+							payload.orgId,
+							payload.flowId,
+							event.within_minutes,
+							event.count,
+							nowMs,
+						)
+						if (count < event.count) {
+							// Below threshold: do NOT journal `false`; wait on incident resolution so every
+							// subsequent poll/wake while the incident stays open re-checks the threshold.
+							yield* DurableDeferred.await(IncidentResolvedDeferred)
+							return false
+						}
+						// Persist the positive decision FIRST as the single durable source of truth,
+						// then project the step row from it so a crash in between cannot recount or skip.
 						yield* engine.deferredDone(repDeferred, {
 							workflowName: AlertFlowWorkflow._tag,
 							executionId,
 							deferredName: repDeferred.name,
 							exit: Exit.succeed({ firedAtMs: nowMs }),
 						})
-						return true
+						firedAtMs = nowMs
 					}
-					// Below threshold: do NOT journal `false`; wait on incident resolution so every
-					// subsequent poll/wake while the incident stays open re-checks the threshold.
-					yield* DurableDeferred.await(IncidentResolvedDeferred)
-					return false
+					yield* Activity.make({
+						name: `node:${node.id}`,
+						success: NodeActivityResultSchema,
+						execute: Effect.gen(function* () {
+							yield* attachProjection({
+								nodeId: node.id,
+								port: "out",
+								outcome: "passed",
+								detail: null,
+								output: null,
+								startedAt: firedAtMs,
+								endedAt: firedAtMs,
+							})
+							return {
+								port: "out",
+								outcome: "passed" as const,
+								detail: null,
+								acted: false,
+								incidentId: incident.id,
+							}
+						}),
+					})
+					return true
 				}
 				// event.type === "unacknowledged": race durable clock against IncidentResolvedDeferred.
 				const dueAt = incident.firstTriggeredAt + event.after_minutes * MINUTE
@@ -1146,10 +1158,29 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 								return nowMs
 							}),
 						})
-						yield* DurableClock.sleep({
-							name: actName(`wait:${node.id}`),
-							duration: Duration.minutes(node.minutes),
-						})
+						const waitDeadline = enteredAt + node.minutes * MINUTE
+						const waitNowMs = yield* currentDecisionNow
+						const waitRemaining = Math.max(0, waitDeadline - waitNowMs)
+						if (waitRemaining > 0) {
+							yield* DurableClock.sleep({
+								name: actName(`wait:${node.id}`),
+								duration: Duration.millis(waitRemaining),
+							})
+						} else {
+							// Deadline already reached: retire any previously scheduled clock row so
+							// `waitingTokens` and `onSuspend` do not keep treating this wait as pending.
+							const waitClock = DurableClock.make({
+								name: actName(`wait:${node.id}`),
+								duration: Duration.zero,
+							})
+							const waitEngine = yield* WorkflowEngine.WorkflowEngine
+							yield* waitEngine.deferredDone(waitClock.deferred, {
+								workflowName: AlertFlowWorkflow._tag,
+								executionId,
+								deferredName: waitClock.deferred.name,
+								exit: Exit.succeed(undefined),
+							})
+						}
 						const res = yield* Activity.make({
 							name: actName(`wait:${node.id}:recheck`),
 							success: NodeActivityResultSchema,
@@ -1482,6 +1513,19 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 										}),
 									],
 								})
+
+						// Retire the investigation timeout clock once settled so waitingTokens and
+						// poll-ceiling scheduling no longer treat this finished investigation as pending.
+						const invClock = DurableClock.make({
+							name: `investigate:${node.id}`,
+							duration: Duration.zero,
+						})
+						yield* engine.deferredDone(invClock.deferred, {
+							workflowName: AlertFlowWorkflow._tag,
+							executionId,
+							deferredName: invClock.deferred.name,
+							exit: Exit.succeed(undefined),
+						})
 
 						const diagnosis: FlowDiagnosisFacts =
 							invResult.outcome === "diagnosis"

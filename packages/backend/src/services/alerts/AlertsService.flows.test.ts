@@ -1720,16 +1720,19 @@ describe("workflow engine v2 durability and consistency invariants", () => {
 				)
 
 				// Tick 2: gate replays "pass" (never flips to suppressed), notify_1 does NOT double-send,
-				// and notify_2 succeeds.
+				// and notify_2 is recorded (still honoring the active silence rather than bypassing it).
 				yield* minutes(1)
 				const deliveries = yield* database.execute((db) =>
 					db.run(
 						PG.from(AlertDeliveryEvents)
-							.select("id")
-							.where(($) => [$.orgId.eq(orgId)]),
+							.select("id", "status", "createdAt")
+							.where(($) => [$.orgId.eq(orgId)])
+							.orderBy(["createdAt", "asc"], ["id", "asc"]),
 					),
 				)
 				assert.strictEqual(deliveries.length, 2)
+				assert.notStrictEqual(deliveries[0]?.status, "silenced")
+				assert.strictEqual(deliveries[1]?.status, "silenced")
 				const steps = yield* database.execute((db) =>
 					db.run(
 						PG.from(AlertFlowRunSteps)

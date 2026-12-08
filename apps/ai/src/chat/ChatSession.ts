@@ -669,22 +669,30 @@ export class ChatSession {
 		readonly origin: ChatTurnOrigin
 		/** When true, refuse starting a turn if `messageId` was already accepted in this session. */
 		readonly dedupeMessageId?: boolean
-	}): { cursor: number; messageId: string; turnMessageId: string } | undefined {
+	}):
+		| {
+				cursor: number
+				messageId: string
+				turnMessageId: string
+				readonly duplicate?: boolean
+		  }
+		| undefined {
 		if (!tenantOwnsSession(input)) return undefined
 		// The origin decides what the turn may reach, so it is held to its schema here, whoever
 		// called: one that does not decode starts nothing, and unknown keys do not travel on.
 		const origin = Option.map(decodeTurnOrigin(input.origin), encodeTurnOrigin)
 		if (Option.isNone(origin)) return undefined
 		this.expireStale({ sessionId: input.sessionId, origin: origin.value })
-		// Idempotent kickoff/submission: when requested, refuse starting a second turn if this
-		// message id was already accepted in this session (whether still running or already ended).
+		const cursor = this.cursor()
+		// Idempotent kickoff/submission: when requested, return a duplicate marker if this
+		// message id was already accepted in this session (whether still running or already ended)
+		// without starting a second turn, keeping `undefined` strictly for another turn holding the slot.
 		if (
 			input.dedupeMessageId === true &&
 			Arr.some(this.history(), (message) => message.role === "user" && message.id === input.messageId)
 		) {
-			return undefined
+			return { cursor, messageId: input.messageId, turnMessageId: input.messageId, duplicate: true }
 		}
-		const cursor = this.cursor()
 		// The assistant's message needs an id of its OWN. Reusing the user's meant `history()` found
 		// the user message when opening the assistant one, so every text delta was appended to the
 		// user's own bubble — "Say PONG" came back as "Say PONGPING" — and the client folded it the

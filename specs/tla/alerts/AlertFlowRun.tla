@@ -50,13 +50,16 @@ VARIABLES now,
           notifyJournal,  \* FALSE | TRUE
           incidentOpen,   \* FALSE | TRUE
           deliveries,     \* Nat
-          interrupted,    \* FALSE | TRUE (Workflow/InterruptSignal persisted)
-          pc,             \* per tick: "idle" | "gate" | "act" | "read" | "write" | "cleanup_resolve" | "cleanup_cancel" | "finish" | "done"
-          held,           \* attempt held by tick
-          seen            \* unfenced read cache
+          interrupted,         \* FALSE | TRUE (Workflow/InterruptSignal persisted)
+          reachedIncidentOpen, \* ghost: TRUE once a tick suspended the run in incident_open
+          wokenForCleanup,     \* ghost: TRUE once WakeCleanupTick scheduled a fresh tick for cleanup
+          pc,                  \* per tick: "idle" | "gate" | "act" | "read" | "write" | "cleanup_resolve" | "cleanup_cancel" | "finish" | "done"
+          held,                \* attempt held by tick
+          seen                 \* unfenced read cache
 
 vars == <<now, attempt, claimedAt, status, worldGatePass, gateJournal,
-          notifyJournal, incidentOpen, deliveries, interrupted, pc, held, seen>>
+          notifyJournal, incidentOpen, deliveries, interrupted,
+          reachedIncidentOpen, wokenForCleanup, pc, held, seen>>
 
 None == 0
 
@@ -71,6 +74,8 @@ Init ==
   /\ incidentOpen = FALSE
   /\ deliveries = 0
   /\ interrupted = FALSE
+  /\ reachedIncidentOpen = FALSE
+  /\ wokenForCleanup = FALSE
   /\ pc = [t \in Ticks |-> "idle"]
   /\ held = [t \in Ticks |-> 0]
   /\ seen = [t \in Ticks |-> 0]
@@ -90,14 +95,16 @@ Claim(t) ==
   /\ held' = [held EXCEPT ![t] = attempt + 1]
   /\ pc' = [pc EXCEPT ![t] = IF interrupted THEN "cleanup_resolve" ELSE "gate"]
   /\ UNCHANGED <<now, status, worldGatePass, gateJournal, notifyJournal,
-                 incidentOpen, deliveries, interrupted, seen>>
+                 incidentOpen, deliveries, interrupted, reachedIncidentOpen,
+                 wokenForCleanup, seen>>
 
 \* External world changes: a deploy lands after the flow started.
 WorldFlip ==
   /\ worldGatePass = TRUE
   /\ worldGatePass' = FALSE
   /\ UNCHANGED <<now, attempt, claimedAt, status, gateJournal, notifyJournal,
-                 incidentOpen, deliveries, interrupted, pc, held, seen>>
+                 incidentOpen, deliveries, interrupted, reachedIncidentOpen,
+                 wokenForCleanup, pc, held, seen>>
 
 \* Wake-only interrupt signal (e.g. interruptFlowRun without attempt bump).
 ExternalInterruptWake ==
@@ -105,7 +112,8 @@ ExternalInterruptWake ==
   /\ Active
   /\ interrupted' = TRUE
   /\ UNCHANGED <<now, attempt, claimedAt, status, worldGatePass, gateJournal,
-                 notifyJournal, incidentOpen, deliveries, pc, held, seen>>
+                 notifyJournal, incidentOpen, deliveries, reachedIncidentOpen,
+                 wokenForCleanup, pc, held, seen>>
 
 \* Bulk interrupt / user cancel (interruptFlowRunsForFlow / cancelRun step 1):
 \* writes InterruptSignal, increments attempt, and clears claimedAt so any stale
@@ -117,7 +125,8 @@ ExternalInterruptBulk ==
   /\ attempt' = attempt + 1
   /\ claimedAt' = None
   /\ UNCHANGED <<now, status, worldGatePass, gateJournal,
-                 notifyJournal, incidentOpen, deliveries, pc, held, seen>>
+                 notifyJournal, incidentOpen, deliveries, reachedIncidentOpen,
+                 wokenForCleanup, pc, held, seen>>
 
 \* Scheduler wake: when an active run is interrupted and no tick is idle or already
 \* cleaning up, a new cron tick arrives to claim and run cleanup.
@@ -130,8 +139,10 @@ WakeCleanupTick(t) ==
   /\ pc' = [pc EXCEPT ![t] = "idle"]
   /\ held' = [held EXCEPT ![t] = 0]
   /\ seen' = [seen EXCEPT ![t] = 0]
+  /\ wokenForCleanup' = TRUE
   /\ UNCHANGED <<now, attempt, claimedAt, status, worldGatePass, gateJournal,
-                 notifyJournal, incidentOpen, deliveries, interrupted>>
+                 notifyJournal, incidentOpen, deliveries, interrupted,
+                 reachedIncidentOpen>>
 
 \* Step 1: evaluate or replay gate.
 GateStep(t) ==
@@ -159,7 +170,8 @@ GateStep(t) ==
                          /\ claimedAt' = None
                          /\ pc' = [pc EXCEPT ![t] = "done"]
   /\ UNCHANGED <<now, attempt, worldGatePass, notifyJournal, incidentOpen,
-                 deliveries, interrupted, held, seen>>
+                 deliveries, interrupted, reachedIncidentOpen, wokenForCleanup,
+                 held, seen>>
 
 \* Step 2 (fenced): lock run WHERE attempt = held[t], check notify journal,
 \* open incident + queue delivery + write journal in one atomic transaction.
@@ -178,7 +190,7 @@ ActFenced(t) ==
             /\ pc' = [pc EXCEPT ![t] = "done"]
             /\ UNCHANGED <<notifyJournal, incidentOpen, deliveries>>
   /\ UNCHANGED <<now, attempt, claimedAt, status, worldGatePass, gateJournal,
-                 interrupted, held, seen>>
+                 interrupted, reachedIncidentOpen, wokenForCleanup, held, seen>>
 
 \* Step 2 (unfenced): read and insert are separate steps.
 ActRead(t) ==
@@ -187,7 +199,8 @@ ActRead(t) ==
   /\ seen' = [seen EXCEPT ![t] = deliveries]
   /\ pc' = [pc EXCEPT ![t] = "write"]
   /\ UNCHANGED <<now, attempt, claimedAt, status, worldGatePass, gateJournal,
-                 notifyJournal, incidentOpen, deliveries, interrupted, held>>
+                 notifyJournal, incidentOpen, deliveries, interrupted,
+                 reachedIncidentOpen, wokenForCleanup, held>>
 
 ActWrite(t) ==
   /\ ~Fence
@@ -197,7 +210,7 @@ ActWrite(t) ==
   /\ notifyJournal' = TRUE
   /\ pc' = [pc EXCEPT ![t] = "finish"]
   /\ UNCHANGED <<now, attempt, claimedAt, status, worldGatePass, gateJournal,
-                 interrupted, held, seen>>
+                 interrupted, reachedIncidentOpen, wokenForCleanup, held, seen>>
 
 \* Production cleanup step 1: resolve any open incident for the run (idempotent)
 \* before the fenced journal/status commit.
@@ -206,7 +219,8 @@ CleanupResolve(t) ==
   /\ incidentOpen' = FALSE
   /\ pc' = [pc EXCEPT ![t] = "cleanup_cancel"]
   /\ UNCHANGED <<now, attempt, claimedAt, status, worldGatePass, gateJournal,
-                 notifyJournal, deliveries, interrupted, held, seen>>
+                 notifyJournal, deliveries, interrupted, reachedIncidentOpen,
+                 wokenForCleanup, held, seen>>
 
 \* Production cleanup step 2: fenced on attempt, commit status = "cancelled" and
 \* release claimedAt. A stale holder abandons without committing terminal status.
@@ -218,7 +232,8 @@ CleanupCancel(t) ==
        ELSE UNCHANGED <<status, claimedAt>>
   /\ pc' = [pc EXCEPT ![t] = "done"]
   /\ UNCHANGED <<now, attempt, worldGatePass, gateJournal, notifyJournal,
-                 incidentOpen, deliveries, interrupted, held, seen>>
+                 incidentOpen, deliveries, interrupted, reachedIncidentOpen,
+                 wokenForCleanup, held, seen>>
 
 \* Suspend/finish after notify: transition to incident_open (or cleanup if interrupted).
 Finish(t) ==
@@ -226,22 +241,24 @@ Finish(t) ==
   /\ IF interrupted
        THEN /\ IF ~Fence \/ attempt = held[t]
                  THEN /\ pc' = [pc EXCEPT ![t] = "cleanup_resolve"]
-                      /\ UNCHANGED <<status, claimedAt>>
+                      /\ UNCHANGED <<status, claimedAt, reachedIncidentOpen>>
                  ELSE /\ pc' = [pc EXCEPT ![t] = "done"]
-                      /\ UNCHANGED <<status, claimedAt>>
+                      /\ UNCHANGED <<status, claimedAt, reachedIncidentOpen>>
        ELSE /\ IF attempt = held[t]
                  THEN /\ status' = IF notifyJournal THEN "incident_open" ELSE status
+                      /\ reachedIncidentOpen' = IF notifyJournal THEN TRUE ELSE reachedIncidentOpen
                       /\ claimedAt' = None
-                 ELSE UNCHANGED <<status, claimedAt>>
+                 ELSE UNCHANGED <<status, claimedAt, reachedIncidentOpen>>
             /\ pc' = [pc EXCEPT ![t] = "done"]
   /\ UNCHANGED <<now, attempt, worldGatePass, gateJournal, notifyJournal,
-                 incidentOpen, deliveries, interrupted, held, seen>>
+                 incidentOpen, deliveries, interrupted, wokenForCleanup, held, seen>>
 
 Tick ==
   /\ now < MaxTime
   /\ now' = now + 1
   /\ UNCHANGED <<attempt, claimedAt, status, worldGatePass, gateJournal,
-                 notifyJournal, incidentOpen, deliveries, interrupted, pc, held, seen>>
+                 notifyJournal, incidentOpen, deliveries, interrupted,
+                 reachedIncidentOpen, wokenForCleanup, pc, held, seen>>
 
 Next ==
   \/ Tick
@@ -266,6 +283,8 @@ TypeOK ==
   /\ deliveries \in Nat
   /\ status \in {"running", "incident_open", "suppressed", "cancelled"}
   /\ gateJournal \in {"none", "pass", "suppressed"}
+  /\ reachedIncidentOpen \in BOOLEAN
+  /\ wokenForCleanup \in BOOLEAN
   /\ pc \in [Ticks -> {"idle", "gate", "act", "read", "write",
                        "cleanup_resolve", "cleanup_cancel", "finish", "done"}]
 
@@ -281,6 +300,8 @@ NoOrphanedIncident == (status = "cancelled") => ~incidentOpen
 \* Vacuity: deliveries are reachable.
 NeverSent == deliveries = 0
 
-\* Vacuity: an interrupted run that opened an incident can reach cleanup and cancel cleanly.
-NeverCleanedUp == ~(deliveries > 0 /\ status = "cancelled" /\ ~incidentOpen)
+\* Vacuity: an incident_open run that is interrupted later can be woken by WakeCleanupTick,
+\* claimed by a fresh scheduler tick, and cleaned up cleanly.
+NeverCleanedUp ==
+  ~(reachedIncidentOpen /\ wokenForCleanup /\ deliveries > 0 /\ status = "cancelled" /\ ~incidentOpen)
 =============================================================================

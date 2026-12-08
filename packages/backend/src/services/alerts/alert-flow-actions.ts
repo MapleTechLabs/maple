@@ -331,15 +331,35 @@ export const makeAlertFlowActions = (options: {
 									payload: prepared.payload,
 									nowMs: input.nowMs,
 								})
+							let statusPageSkippedResolved = false
 							const shown =
 								action.kind === "status_page"
-									? yield* openForFlowComponent(db, {
-											orgId: input.orgId,
-											alertIncidentId: incident.id,
-											pageId: action.pageId,
-											componentId: action.componentId,
-											status: action.status,
-											at: input.nowMs,
+									? yield* Effect.gen(function* () {
+											// Lock and recheck the alert incident inside the action transaction so
+											// concurrent signal recovery cannot resolve the incident and finish
+											// status-page cleanup before we open a brand-new status-page entry.
+											const currentIncident = yield* db.run(
+												PG.from(AlertIncidents)
+													.select("status")
+													.where(($) => [
+														$.orgId.eq(input.orgId),
+														$.id.eq(incident.id),
+													])
+													.forUpdate()
+													.limit(1),
+											)
+											if (currentIncident[0]?.status !== "open") {
+												statusPageSkippedResolved = true
+												return "unchanged" as const
+											}
+											return yield* openForFlowComponent(db, {
+												orgId: input.orgId,
+												alertIncidentId: incident.id,
+												pageId: action.pageId,
+												componentId: action.componentId,
+												status: action.status,
+												at: input.nowMs,
+											})
 										})
 									: null
 							const wrote = shown === "created" || shown === "attached" ? 1 : 0
@@ -357,9 +377,11 @@ export const makeAlertFlowActions = (options: {
 									? "status_page: the page or component no longer exists"
 									: action.kind === "notify" && count === 0
 										? "notify: no enabled destination to send to"
-										: shown === "unchanged"
-											? "status_page: the component is already on the incident"
-											: `${action.kind}: ${count} queued`
+										: statusPageSkippedResolved
+											? "status_page: the alert incident already resolved"
+											: shown === "unchanged"
+												? "status_page: the component is already on the incident"
+												: `${action.kind}: ${count} queued`
 							const stepOutput =
 								action.kind === "notify"
 									? { queued: count }

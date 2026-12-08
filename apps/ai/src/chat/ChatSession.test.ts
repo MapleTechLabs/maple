@@ -311,7 +311,7 @@ describe("ChatSession turn mutex", () => {
 		assert.isTrue(session.running())
 	})
 
-	it("refuses a repeated kickoff with dedupeMessageId even after the first turn ends", () => {
+	it("marks a repeated kickoff with dedupeMessageId as duplicate without starting a second turn, distinct from busy", () => {
 		const { session } = makeSession()
 		const first = session.beginTurn({
 			sessionId: "org_test:inv-1",
@@ -322,6 +322,7 @@ describe("ChatSession turn mutex", () => {
 			dedupeMessageId: true,
 		})
 		assert.isDefined(first)
+		assert.isUndefined(first.duplicate)
 		session.endTurn(first.turnMessageId, { reason: "stop" })
 		assert.isFalse(session.running())
 
@@ -333,8 +334,29 @@ describe("ChatSession turn mutex", () => {
 			origin: { kind: "autonomous", startedBy: { kind: "producer", producer: "incident_triage" } },
 			dedupeMessageId: true,
 		})
-		assert.isUndefined(replay)
+		assert.isDefined(replay)
+		assert.isTrue(replay.duplicate)
+		assert.strictEqual(replay.messageId, "alert-flow-kickoff:inv-1")
 		assert.isFalse(session.running())
+
+		// Distinct from a different turn holding the slot: returns undefined (`busy`), not duplicate.
+		const userTurn = session.beginTurn({
+			sessionId: "org_test:inv-1",
+			messageId: "user-chat-1",
+			text: "hello",
+			tenant: TENANT,
+			origin: APP,
+		})
+		assert.isDefined(userTurn)
+		const blockedKickoff = session.beginTurn({
+			sessionId: "org_test:inv-1",
+			messageId: "alert-flow-kickoff:inv-2",
+			text: "investigate",
+			tenant: TENANT,
+			origin: { kind: "autonomous", startedBy: { kind: "producer", producer: "incident_triage" } },
+			dedupeMessageId: true,
+		})
+		assert.isUndefined(blockedKickoff)
 	})
 
 	it("gives the assistant turn an id distinct from the user message", () => {
