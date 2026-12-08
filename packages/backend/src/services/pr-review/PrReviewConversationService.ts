@@ -58,6 +58,7 @@ import { VcsRepository } from "@maple/backend/services/integrations/vcs/VcsRepos
 import { resolvedByHandle } from "./findings"
 import { isTrustedAuthorAssociation, PrReviewService } from "./PrReviewService"
 import { makeRepoUpstream } from "./repo-upstream"
+import { sanitizePrMarkdown } from "./sanitize-markdown"
 
 const internalServiceUserId = Schema.decodeSync(UserId)("internal-service")
 
@@ -351,7 +352,7 @@ export class PrReviewConversationService extends Context.Service<
 		const post = Effect.fn("PrReviewConversationService.post")(function* (
 			orgId: OrgId,
 			row: PrReviewReplyRow,
-			body: string,
+			body: string | ((repositoryUrl: string) => string),
 			/** Runs right before the comment is sent: from then on it may be on the pull request. */
 			beforeSend: Effect.Effect<void> = Effect.void,
 		) {
@@ -362,11 +363,12 @@ export class PrReviewConversationService extends Context.Service<
 			const upstream = yield* upstreamFor(orgId, repo.value)
 			if (Option.isNone(upstream)) return Option.none<string>()
 			const { provider, installation, ref } = upstream.value
+			const rendered = typeof body === "function" ? body(repo.value.htmlUrl) : body
 			yield* beforeSend
 			return yield* provider
 				.postPullRequestReply(installation, ref, {
 					number: row.number,
-					body,
+					body: rendered,
 					...(row.surface === "review_thread" && row.threadRootId !== null
 						? { threadRootId: row.threadRootId }
 						: undefined),
@@ -990,11 +992,19 @@ export class PrReviewConversationService extends Context.Service<
 			// A fix that staged edits and did not push them says why in its note; one with no edits says nothing.
 			const fixFailed = row.command === "fix" && fix.commitSha === null && fix.note !== ""
 			const settled = yield* planSettlement(orgId, row, settle, fix.commitSha ?? row.headSha, fixFailed)
-			const text = Arr.join(
-				Arr.filter([Str.trim(body), fix.note, settled.note], (part) => part !== ""),
-				"\n\n",
+			const url = yield* post(
+				orgId,
+				row,
+				(repositoryUrl) => {
+					const cleanBody = Str.trim(sanitizePrMarkdown(Str.trim(body), { repositoryUrl }))
+					const text = Arr.join(
+						Arr.filter([cleanBody, fix.note, settled.note], (part) => part !== ""),
+						"\n\n",
+					)
+					return text === "" ? "I have nothing to add." : text
+				},
+				markOutward,
 			)
-			const url = yield* post(orgId, row, text === "" ? "I have nothing to add." : text, markOutward)
 			// Only an answer people can read closes findings; one that failed to post leaves them open.
 			if (Option.isSome(url)) yield* settled.apply
 			const nowMs = yield* Clock.currentTimeMillis

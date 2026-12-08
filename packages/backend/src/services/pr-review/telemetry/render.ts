@@ -14,6 +14,7 @@ import {
 } from "@maple/domain/http"
 import { formatCount, formatGb } from "./analyze"
 import { lineEmitsAt } from "./diff"
+import { sanitizePrMarkdown } from "../sanitize-markdown"
 import { Array as Arr, Option, String as Str } from "effect"
 
 /** Calls a day past which a file's gaps are worth a warning rather than a note. */
@@ -304,7 +305,7 @@ export const renderTelemetryMarkdown = (
 			...Arr.map(
 				issues,
 				(issue) =>
-					`| ${escapeCell(issue.title)}${issue.count > 1 ? ` (${issue.count} issues)` : ""} | ${escapeCell(issue.service)} | ${formatCount(issue.occurrences)} | \`${escapeCell(issue.path)}\` |`,
+					`| ${escapeCell(sanitizePrMarkdown(issue.title))}${issue.count > 1 ? ` (${issue.count} issues)` : ""} | ${escapeCell(sanitizePrMarkdown(issue.service))} | ${formatCount(issue.occurrences)} | \`${escapeCell(issue.path)}\` |`,
 			),
 			"",
 			"After this merges, Maple checks whether they stop.",
