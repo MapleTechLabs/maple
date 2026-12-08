@@ -79,8 +79,9 @@ const shellQuote = (value: string): string =>
 
 /** Source maps status card, or a setup guide when none have been uploaded yet. */
 export const SourceMapsPanel = (h: H, model: Detail, clock: Clock) => {
-	if (!AsyncData.isSuccess(model.sourceMaps)) return null
-	const page = model.sourceMaps.data
+	const data = AsyncData.getData(model.sourceMaps)
+	if (Option.isNone(data)) return null
+	const page = data.value
 	const maps = page.maps
 	const release = latestRelease(maps)
 	const newest = release?.maps[0]

@@ -108,7 +108,7 @@ const clientSnippets = (h: H, model: McpTabModel, client: McpClient) => {
 						LinkButton(
 							h,
 							{
-								href: cursorInstallUrl(mcpEndpoint),
+								href: cursorInstallUrl(mcpEndpoint, apiKey),
 								variant: "outline",
 								size: "sm",
 								className: "gap-1.5",
@@ -156,7 +156,7 @@ const clientSnippets = (h: H, model: McpTabModel, client: McpClient) => {
 						LinkButton(
 							h,
 							{
-								href: vscodeInstallUrl(mcpEndpoint),
+								href: vscodeInstallUrl(mcpEndpoint, apiKey),
 								variant: "outline",
 								size: "sm",
 								className: "gap-1.5",

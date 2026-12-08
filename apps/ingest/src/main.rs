@@ -2369,7 +2369,7 @@ async fn resolve_replay_key(
     signals: &[SourceSignal],
 ) -> Result<Option<ResolvedIngestKey>, ApiError> {
     let ingest_key = extract_ingest_key(headers)
-        .ok_or_else(|| ApiError::unauthorized(missing_ingest_key_message(headers)))?;
+        .ok_or_else(|| ApiError::unauthorized(missing_ingest_key_message(headers, false)))?;
     if is_sentinel_token(&ingest_key) {
         return Ok(None);
     }
@@ -4666,7 +4666,13 @@ async fn handle_signal_inner(
     }
     .ok_or_else(|| {
         warn!("Missing ingest key");
-        (ApiError::unauthorized(missing_ingest_key_message(headers)), "auth")
+        (
+            ApiError::unauthorized(missing_ingest_key_message(
+                headers,
+                matches!(ingress, Ingress::PrometheusRemoteWrite),
+            )),
+            "auth",
+        )
     })?;
 
     if is_sentinel_token(&ingest_key) {
@@ -6711,9 +6717,15 @@ fn extract_ingest_key(headers: &HeaderMap) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn missing_ingest_key_message(headers: &HeaderMap) -> &'static str {
+fn missing_ingest_key_message(headers: &HeaderMap, allows_basic_auth: bool) -> &'static str {
     if headers.contains_key(AUTHORIZATION) {
-        "Missing ingest key: Authorization header must use 'Bearer <key>' (or pass 'x-maple-ingest-key: <key>')."
+        if allows_basic_auth {
+            "Missing ingest key: Authorization header must use 'Bearer <key>' or 'Basic' with the key as password (or pass 'x-maple-ingest-key: <key>')."
+        } else {
+            "Missing ingest key: Authorization header must use 'Bearer <key>' (or pass 'x-maple-ingest-key: <key>')."
+        }
+    } else if allows_basic_auth {
+        "Missing ingest key: pass 'x-maple-ingest-key: <key>', 'Authorization: Bearer <key>', or 'Authorization: Basic' with the key as password."
     } else {
         "Missing ingest key: pass 'x-maple-ingest-key: <key>' or 'Authorization: Bearer <key>'."
     }

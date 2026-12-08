@@ -47,9 +47,9 @@ export function claudeCodeCommand(endpoint: string, apiKey?: string): string {
 }
 
 /** Cursor's one-click install deeplink: the server entry, base64 JSON. */
-export const cursorInstallUrl = (endpoint: string): string =>
-	`cursor://anysphere.cursor-deeplink/mcp/install?name=maple&config=${encodeURIComponent(btoa(encodeJson({ url: endpoint })))}`
+export const cursorInstallUrl = (endpoint: string, apiKey?: string): string =>
+	`cursor://anysphere.cursor-deeplink/mcp/install?name=maple&config=${encodeURIComponent(btoa(encodeJson({ url: endpoint, ...authHeaders(apiKey) })))}`
 
 /** VS Code's one-click install link: the named server entry, URL-encoded JSON. */
-export const vscodeInstallUrl = (endpoint: string): string =>
-	`vscode:mcp/install?${encodeURIComponent(encodeJson({ name: "maple", type: "http", url: endpoint }))}`
+export const vscodeInstallUrl = (endpoint: string, apiKey?: string): string =>
+	`vscode:mcp/install?${encodeURIComponent(encodeJson({ name: "maple", type: "http", url: endpoint, ...authHeaders(apiKey) }))}`

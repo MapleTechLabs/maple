@@ -234,7 +234,7 @@ const WatchingStrip = (h: H, model: SetupModel, keys: AsyncResult.AsyncResult<Se
 		className: "rounded-md border border-dashed border-border px-4 py-3",
 	}).children(
 		HStack(h, { gap: "2.5", align: "center", className: "min-w-48 flex-1" }).children(
-			StatusDot(h, { tone: "ok" }),
+			StatusDot(h, { tone: testTrace._tag === "Failed" ? "crit" : "ok" }),
 			testTrace._tag === "Failed"
 				? Typography(h, { size: "xs", tone: "error" })
 						.attr("role", "alert")
