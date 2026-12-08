@@ -406,6 +406,55 @@ console.log("\nthe command wrapper")
 		egress,
 	)
 
+	const procs = one("PROCS", wrapped("sh", ["-c", "ls /proc | grep -cE '^[0-9]+$'"]))
+	const procsTrailer = parseTrailer(procs)
+	check(
+		"the command sees only its own processes in /proc",
+		ISOLATION_EXPECTED === "unavailable" ||
+			(procsTrailer._tag === "Some" &&
+				procsTrailer.value.trailer.exitCode === 0 &&
+				Number(Str.trim(procsTrailer.value.body)) <= 5),
+		procs,
+	)
+
+	const detached = withCheckout([
+		"echo ===DETACHED===",
+		wrapped("node", [
+			"-e",
+			'require("node:child_process").spawn("sleep", ["300"], { detached: true, stdio: "ignore" }).unref(); console.log("spawned")',
+		]),
+		"echo ===DETACHED-END===",
+		`echo "SURVIVORS=$(pgrep -u ${SANDBOX_RUN_AS_USER} | wc -l)"`,
+	])
+	const detachedBody = /===DETACHED===\n([\s\S]*?)\n===DETACHED-END===/.exec(detached.stdout)?.[1] ?? ""
+	const detachedTrailer = parseTrailer(detachedBody)
+	const survivors = /^SURVIVORS=(.*)$/m.exec(detached.stdout)?.[1]?.trim() ?? "<missing>"
+	check(
+		"a detached child process cannot outlive the command",
+		ISOLATION_EXPECTED === "unavailable" ||
+			(detachedTrailer._tag === "Some" &&
+				detachedTrailer.value.trailer.exitCode === 0 &&
+				Str.includes("spawned")(detachedTrailer.value.body) &&
+				survivors === "0"),
+		`${survivors}\n${detached.stdout}\n${detached.stderr}`,
+	)
+
+	const tmpLeak = withCheckout([
+		"echo ===TMP===",
+		wrapped("sh", ["-c", "touch /tmp/maple-sandbox-tmp-leak && test -f /tmp/maple-sandbox-tmp-leak"]),
+		"echo ===TMP-END===",
+		`echo "TMP_LEAK=$(test -e /tmp/maple-sandbox-tmp-leak && echo yes || echo no)"`,
+	])
+	const tmpBody = /===TMP===\n([\s\S]*?)\n===TMP-END===/.exec(tmpLeak.stdout)?.[1] ?? ""
+	const tmpTrailer = parseTrailer(tmpBody)
+	const leaked = /^TMP_LEAK=(.*)$/m.exec(tmpLeak.stdout)?.[1]?.trim() ?? "<missing>"
+	check(
+		"writes to /tmp stay inside the command's private tmpfs and vanish afterwards",
+		ISOLATION_EXPECTED === "unavailable" ||
+			(tmpTrailer._tag === "Some" && tmpTrailer.value.trailer.exitCode === 0 && leaked === "no"),
+		`${leaked}\n${tmpLeak.stdout}\n${tmpLeak.stderr}`,
+	)
+
 	// 4 KiB of output against a 512-byte bound: the trailer must still carry the
 	// true size, because that is what tells a caller its answer was cut.
 	const big = one("BOUND", wrapped("sh", ["-c", "head -c 4096 /dev/zero | tr '\\0' 'x'"], 512))

@@ -86,8 +86,9 @@ export const CLONE_TOKEN_ENV = "MAPLE_CLONE_TOKEN"
 const KILL_AFTER_SECONDS = 5
 
 /**
- * A shell command string as an argv. With a timeout, coreutils `timeout` signals the whole
- * process group, so nothing the command started outlives it.
+ * A shell command string as an argv. With a timeout, coreutils `timeout` signals the wrapper's
+ * process group; {@link wrapCommand}'s PID namespace (`--kill-child`) and cgroup kill ensure
+ * nothing the command started — even detached/`setsid` children — can outlive it.
  */
 export const commandArgv = (command: string, timeoutMs?: number): ReadonlyArray<string> =>
 	timeoutMs === undefined
@@ -108,24 +109,38 @@ export const isTimedOut = (exitCode: number, durationMs: number, timeoutMs?: num
 /** The byte bound {@link wrapCommand} cuts each stream at. */
 const outputLimit = (maxOutputBytes: number): number => Math.max(1, Math.floor(maxOutputBytes))
 
+const CGROUP = "/sys/fs/cgroup"
+const CGROUP_CMDS = "maple-cmds"
+const CGROUP_READY = "/run/maple-sandbox-cgroup-ready"
+const CGROUP_LOCK = "/run/maple-sandbox-cgroup.lock"
+/** Process cap per command when the cgroup v2 pids controller is available. */
+const COMMAND_PIDS_MAX = 256
+/** Private per-command tmpfs cap mounted on `/tmp` (and bound to `/var/tmp`, `/dev/shm`, `/run/lock`). */
+const COMMAND_TMPFS_SIZE = "256m"
+/** Namespaces required for every sandbox command: no egress, isolated PIDs/IPC/UTS, and fresh `/proc`. */
+const UNSHARE_FLAGS = "--net --mount --pid --ipc --uts --fork --kill-child --mount-proc"
+
 /**
  * A shell program that runs `command` as the unprivileged account, bounds each
- * output stream where it is produced, and — when the request asked for it —
- * inside a fresh network namespace.
+ * output stream where it is produced, and isolates it inside fresh network,
+ * mount, PID, IPC and UTS namespaces with a private `/proc`, a private bounded
+ * `/tmp` tmpfs, and (when cgroup v2 is writable) a per-command cgroup.
  *
- * The namespace is probed in the same program rather than beforehand, so a
- * container that cannot provide one refuses the command instead of running it
- * with egress. Nothing here may `exec`: commands run sessionlessly, but the
- * trailer has to be printed after the command returns.
+ * The PID namespace (`--fork --kill-child`) and cgroup kill ensure detached or
+ * `setsid` children die when the command exits or times out, rather than
+ * lingering in the org+repo container. Namespaces are probed in the same
+ * program rather than beforehand, so a container that cannot provide them
+ * refuses the command instead of running it with egress. Nothing here may
+ * `exec`: the trailer has to be printed after the command returns.
  */
 export const wrapCommand = (
 	request: Pick<SandboxExecRequest, "command" | "args" | "maxOutputBytes">,
 ): string => {
-	// HOME is the per-command directory `$h`, expanded by this program rather than quoted.
+	// HOME is the per-command directory `$1`, passed into the inner namespace shell.
 	const environment = Arr.join(
 		[
 			...Arr.map(Rec.toEntries(SANDBOX_COMMAND_ENV), ([name, value]) => `${name}=${shellQuote(value)}`),
-			`${SANDBOX_COMMAND_HOME_VAR}="$h"`,
+			`${SANDBOX_COMMAND_HOME_VAR}="$1"`,
 		],
 		" ",
 	)
@@ -135,26 +150,84 @@ export const wrapCommand = (
 	// `env -i` has run, so the command would see five names while `admit` promised
 	// three, and `runuser` itself would have to be found on the command's PATH.
 	const dropped = `runuser -u ${SANDBOX_RUN_AS_USER} -- env -i ${environment} ${shellCommand(request.command, request.args)}`
+	// Inside the new mount+PID namespace: replace shared temporary directories with
+	// a private size-bounded tmpfs (automatically destroyed when the namespace exits)
+	// and recreate the per-command HOME inside it before dropping privileges.
+	const inner = Arr.join(
+		[
+			`mount -t tmpfs -o size=${COMMAND_TMPFS_SIZE},mode=1777 tmpfs /tmp || exit 1`,
+			`for d in /var/tmp /dev/shm /run/lock; do [ -d "$d" ] && { mount --bind /tmp "$d" || exit 1; }; done`,
+			`mkdir -p -m 700 "$1" && chown ${SANDBOX_RUN_AS_USER} "$1" || exit 1`,
+			dropped,
+		],
+		"\n",
+	)
 	const limit = String(outputLimit(request.maxOutputBytes))
+	const probe = `unshare ${UNSHARE_FLAGS} -- sh -c 'mount -t tmpfs -o size=1m,mode=1777 tmpfs /tmp'`
 	// Streams land in files, are cut to the bound, and the real exit status rides
 	// the trailer — piping through `head` directly would report `head`'s status.
-	// The command runs only if its own network namespace could be opened, so one
-	// that asked for no egress never runs with some.
+	// The command runs only if its isolated namespaces and private tmpfs can be opened,
+	// so one that asked for no egress never runs with some.
 	return Arr.join(
 		[
+			`o= e= h= cg=`,
+			`reap() {`,
+			`  if [ -n "$cg" ]; then`,
+			`    echo 1 > "$cg/cgroup.kill" 2>/dev/null`,
+			`    for _ in $(seq 30); do [ -z "$(cat "$cg/cgroup.procs" 2>/dev/null)" ] && break; sleep 0.1; done`,
+			`    rmdir "$cg" 2>/dev/null`,
+			`    cg=`,
+			`  fi`,
+			`}`,
+			`cleanup() {`,
+			`  reap`,
+			`  if [ -n "$o" ]; then rm -f "$o"; fi`,
+			`  if [ -n "$e" ]; then rm -f "$e"; fi`,
+			`  if [ -n "$h" ]; then rm -rf "$h"; fi`,
+			`}`,
+			`trap 'trap - EXIT; cleanup; exit 143' TERM INT`,
+			`trap cleanup EXIT`,
 			`o=$(mktemp) && e=$(mktemp)`,
 			// A fresh HOME per command, so nothing one command writes there reaches the next.
 			`h=$(mktemp -d) || h=`,
 			`if [ -n "$h" ] && ! chown ${SANDBOX_RUN_AS_USER} "$h"; then rmdir "$h"; h=; fi`,
-			`if unshare -n true 2>/dev/null; then ns=isolated; else ns=unavailable; fi`,
+			`if ${probe} 2>/dev/null; then ns=isolated; else ns=unavailable; fi`,
 			`rc=0`,
 			`if [ "$ns" = isolated ] && [ -z "$h" ]; then echo "could not create a home directory" >"$e"; rc=1; fi`,
-			`if [ "$ns" = isolated ] && [ -n "$h" ]; then { unshare -n ${dropped}; } >"$o" 2>"$e"; rc=$?; fi`,
+			`if [ "$ns" = isolated ] && [ -n "$h" ]; then`,
+			// Per-command cgroup v2 leaf (when cgroupfs is writable): bounds process count and
+			// provides defense-in-depth reaping alongside the PID namespace's `--kill-child`.
+			`  if [ -w ${CGROUP} ] && [ -e ${CGROUP}/cgroup.procs ]; then`,
+			`    if [ ! -e ${CGROUP_READY} ]; then`,
+			`      mkdir -p /run 2>/dev/null`,
+			`      (`,
+			`        trap - EXIT TERM INT`,
+			`        flock 9`,
+			`        if [ ! -e ${CGROUP_READY} ]; then`,
+			`          mkdir -p ${CGROUP}/maple-init 2>/dev/null`,
+			`          for _ in 1 2 3; do for p in $(cat ${CGROUP}/cgroup.procs 2>/dev/null); do echo "$p" > ${CGROUP}/maple-init/cgroup.procs 2>/dev/null; done; done`,
+			`          if echo "+pids" > ${CGROUP}/cgroup.subtree_control 2>/dev/null && mkdir -p ${CGROUP}/${CGROUP_CMDS} 2>/dev/null && echo "+pids" > ${CGROUP}/${CGROUP_CMDS}/cgroup.subtree_control 2>/dev/null; then : > ${CGROUP_READY}; fi`,
+			`        fi`,
+			`      ) 9>${CGROUP_LOCK} 2>/dev/null`,
+			`    fi`,
+			`    if mkdir -p "${CGROUP}/${CGROUP_CMDS}/cmd-$$" 2>/dev/null; then`,
+			`      cg="${CGROUP}/${CGROUP_CMDS}/cmd-$$"`,
+			`      echo ${COMMAND_PIDS_MAX} > "$cg/pids.max" 2>/dev/null || true`,
+			`    fi`,
+			`  fi`,
+			`  (`,
+			`    trap - EXIT TERM INT`,
+			`    if [ -n "$cg" ]; then echo "$BASHPID" > "$cg/cgroup.procs" || exit 1; fi`,
+			`    unshare ${UNSHARE_FLAGS} -- sh -c ${shellQuote(inner)} sh "$h"`,
+			`  ) >"$o" 2>"$e"`,
+			`  rc=$?`,
+			`  reap`,
+			`fi`,
 			`ob=$(wc -c <"$o") && eb=$(wc -c <"$e")`,
 			`head -c ${limit} "$o"`,
 			`head -c ${limit} "$e" >&2`,
-			`rm -f "$o" "$e"`,
-			`if [ -n "$h" ]; then rm -rf "$h"; fi`,
+			`cleanup`,
+			`trap - EXIT TERM INT`,
 			`printf '\n${SANDBOX_TRAILER} %s %s %s %s\n' "$rc" "$ob" "$eb" "$ns"`,
 		],
 		"\n",
@@ -471,7 +544,7 @@ export const runExec = (
 		if (trailer.isolation === "unavailable")
 			return new SandboxRunIsolationUnavailable({
 				message:
-					"this container cannot open a network namespace, so a command requiring no egress was refused",
+					"this container cannot open isolated network and PID namespaces, so a command requiring no egress was refused",
 			})
 		const stderr = result.stderr
 		// Decided from the byte counts the wrapper measured: the decoded text's length says

@@ -112,14 +112,33 @@ describe("shell quoting", () => {
 })
 
 describe("wrapCommand", () => {
-	it("drops privileges and runs only inside its own network namespace", () => {
+	it("drops privileges and runs only inside isolated network, mount, PID, IPC and UTS namespaces", () => {
 		const wrapped = wrapCommand(request())
-		assert.include(wrapped, "unshare -n")
+		const flags = "--net --mount --pid --ipc --uts --fork --kill-child --mount-proc"
+		assert.include(wrapped, `unshare ${flags}`)
 		assert.include(wrapped, "runuser -u maple-agent --")
 		// The probe decides `ns` first, and the command runs only when it is `isolated`,
 		// so a container that cannot isolate never runs it with egress.
-		assert.isTrue(appearsBefore(wrapped, "unshare -n true", 'if [ "$ns" = isolated ]'))
+		assert.isTrue(appearsBefore(wrapped, `unshare ${flags}`, 'if [ "$ns" = isolated ]'))
 		assert.include(wrapped, "ns=unavailable")
+	})
+
+	it("mounts a private bounded tmpfs over shared temporary directories inside the namespace", () => {
+		const wrapped = wrapCommand(request())
+		assert.include(wrapped, "mount -t tmpfs -o size=256m,mode=1777 tmpfs /tmp")
+		assert.include(wrapped, "for d in /var/tmp /dev/shm /run/lock; do")
+		assert.include(wrapped, 'mount --bind /tmp "$d"')
+	})
+
+	it("runs the command in a per-command cgroup v2 leaf and reaps it on exit or timeout", () => {
+		const wrapped = wrapCommand(request())
+		assert.include(wrapped, "/sys/fs/cgroup/maple-cmds/cmd-$$")
+		assert.include(wrapped, 'echo 256 > "$cg/pids.max"')
+		assert.include(wrapped, 'echo "$BASHPID" > "$cg/cgroup.procs"')
+		assert.include(wrapped, 'echo 1 > "$cg/cgroup.kill"')
+		assert.include(wrapped, 'rmdir "$cg"')
+		assert.include(wrapped, "trap 'trap - EXIT; cleanup; exit 143' TERM INT")
+		assert.isTrue(appearsBefore(wrapped, 'echo "$BASHPID" > "$cg/cgroup.procs"', 'sh "$h"'))
 	})
 
 	it("never uses `exec`, which would replace the shell running the wrapper", () => {
@@ -137,21 +156,33 @@ describe("wrapCommand", () => {
 })
 
 describe("wrapCommand's environment", () => {
-	// Stand-ins for the container's privilege and namespace tools, so the program's own
-	// environment handling runs as written on any host.
-	const stubs = Arr.join(
-		[
-			'unshare() { if [ "$1" = -n ]; then shift; fi; "$@"; }',
-			'runuser() { shift 3; "$@"; }',
-			"chown() { :; }",
-		],
-		"\n",
-	)
-	const run = (command: string, args: ReadonlyArray<string> = []) => {
+	// Stand-ins for the container's privilege, mount and namespace tools on PATH, so the
+	// program's own environment handling and nested namespace shell run as written on any host.
+	const runWrapped = (
+		command: string,
+		args: ReadonlyArray<string> = [],
+		options?: { readonly unshareFails?: boolean },
+	) => {
 		const wrapped = wrapCommand(request({ command, args }))
-		const result = spawnSync("bash", ["-c", `${stubs}\n${wrapped}`], { encoding: "utf8" })
-		return Option.getOrThrow(parseTrailer(result.stdout)).body
+		const harness = Arr.join(
+			[
+				"stubdir=$(mktemp -d)",
+				"trap 'rm -rf \"$stubdir\"' EXIT",
+				options?.unshareFails
+					? `printf '#!/bin/sh\\nexit 1\\n' > "$stubdir/unshare"`
+					: `printf '#!/bin/sh\\nwhile [ "$#" -gt 0 ]; do if [ "$1" = "--" ]; then shift; break; fi; shift; done\\nexec "$@"\\n' > "$stubdir/unshare"`,
+				`printf '#!/bin/sh\\nshift 3\\nexec "$@"\\n' > "$stubdir/runuser"`,
+				`printf '#!/bin/sh\\nexit 0\\n' > "$stubdir/chown"`,
+				`printf '#!/bin/sh\\nexit 0\\n' > "$stubdir/mount"`,
+				'chmod +x "$stubdir/unshare" "$stubdir/runuser" "$stubdir/chown" "$stubdir/mount"',
+				`PATH="$stubdir:$PATH" bash -c ${shellQuote(wrapped)}`,
+			],
+			"\n",
+		)
+		const result = spawnSync("bash", ["-c", harness], { encoding: "utf8" })
+		return Option.getOrThrow(parseTrailer(result.stdout))
 	}
+	const run = (command: string, args: ReadonlyArray<string> = []) => runWrapped(command, args).body
 	const envOf = (body: string) =>
 		new Map(
 			Arr.flatMap(Str.split("\n")(body), (line): ReadonlyArray<readonly [string, string]> =>
@@ -177,6 +208,21 @@ describe("wrapCommand's environment", () => {
 	it("starts each HOME empty, whatever the previous command left in its own", () => {
 		run("sh", ["-c", 'echo "[user] name = left" > "$HOME/.gitconfig"'])
 		assert.strictEqual(Str.trim(run("sh", ["-c", 'ls -A "$HOME" | wc -l | tr -d " "'])), "0")
+	})
+
+	it("preserves quotes, spaces and shell metacharacters across the nested namespace shell", () => {
+		const payload = `it's "$HOME" $(echo nope) \`nope\``
+		const ran = runWrapped("printf", ["%s", payload])
+		assert.strictEqual(ran.trailer.exitCode, 0)
+		assert.strictEqual(ran.trailer.isolation, "isolated")
+		assert.strictEqual(ran.body, payload)
+	})
+
+	it("refuses to run the command when namespaces cannot be opened", () => {
+		const ran = runWrapped("echo", ["should-not-run"], { unshareFails: true })
+		assert.strictEqual(ran.trailer.isolation, "unavailable")
+		assert.strictEqual(ran.trailer.exitCode, 0)
+		assert.strictEqual(ran.body, "")
 	})
 })
 
