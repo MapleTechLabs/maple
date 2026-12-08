@@ -47,3 +47,43 @@ describe("infra metric lines with a silent minute", () => {
 		expect(segments(false)).toEqual([4])
 	})
 })
+
+describe("stacked infra metric bands and focus dots", () => {
+	test("draws fill-only stacked areas with separate top-edge lines and skips focus dots on missing readings", () => {
+		const stackedRows = [
+			{ bucket: bucket(0), attributeValue: "user", value: 10 },
+			{ bucket: bucket(0), attributeValue: "system", value: 5 },
+			{ bucket: bucket(1), attributeValue: "user", value: 12 },
+			// `system` has no reading in bucket(1)
+			{ bucket: bucket(2), attributeValue: "user", value: 8 },
+			{ bucket: bucket(2), attributeValue: "system", value: 4 },
+		]
+		const built = buildInfraMetric(
+			infraMetricSpec({
+				rows: stackedRows,
+				unit: "count",
+				stacked: true,
+				theme: {},
+				timeZone: "UTC",
+				gradientPrefix: "cpu-stacked",
+			}),
+		)
+		const { tooltip: _tooltip, ...definition } = built.definition
+		const nodes =
+			"marks" in definition
+				? flatten(createChartScene(definition, { width: 600, height: 200 }).nodes)
+				: []
+		// Fill-only stacked areas carry no stroke (no vertical walls or floor outline).
+		const areas = Arr.filter(nodes, (node) => node.kind === "area")
+		expect(areas.length).toBe(2)
+		expect(
+			Arr.every(areas, (node) => node.style?.stroke === "none" || node.style?.stroke === undefined),
+		).toBe(true)
+		// One top-edge line per series.
+		const edgeLines = Arr.filter(nodes, (node) => node.kind === "polyline")
+		expect(edgeLines.length).toBe(2)
+		// Focus dots emit 3 points for `user` and 2 points for `system` (skipping bucket(1)).
+		const dots = Arr.filter(nodes, (node) => node.kind === "dot")
+		expect(dots.length).toBe(5)
+	})
+})

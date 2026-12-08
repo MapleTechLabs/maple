@@ -178,7 +178,9 @@ export const buildInfraMetric = (spec: InfraMetricSpec): BuiltChart<InfraDatum, 
 		: null
 	const dotYOf = (name: string) => (point: InfraPoint) =>
 		stackedTops !== null
-			? (stackedTops.get(`${point.bucket}\u0000${name}`) ?? null)
+			? valueOf(name)(point) === null
+				? null
+				: (stackedTops.get(`${point.bucket}\u0000${name}`) ?? null)
 			: plottedOf(name)(point)
 	// Lines bridge a short silence and dash a long one. A gaps chart exists to show every silence,
 	// so its lines break at each silent bucket instead.
