@@ -186,6 +186,7 @@ import type { BillingTabModel } from "../billing/model"
 import {
 	ApplyClickHouseSchema,
 	DisconnectClickHouse,
+	DownloadCollectorConfig,
 	RefreshDataPlatform,
 	SaveClickHouseConnection,
 	seededDataPlatformTab,
@@ -193,6 +194,7 @@ import {
 import type { DataPlatformTabModel } from "../data-platform/model"
 import {
 	ReadClickHouseApplyStatus,
+	ReadClickHouseCollectorConfig,
 	ReadClickHouseSchemaDiff,
 	ReadClickHouseSettings,
 	ReadWarehouseTotals,
@@ -200,6 +202,7 @@ import {
 } from "../../../queries/settings-data-platform"
 import type {
 	OrgClickHouseApplySchemaStatus,
+	OrgClickHouseCollectorConfigResponse,
 	OrgClickHouseSchemaDiffResponse,
 	OrgClickHouseSettingsResponse,
 } from "@maple/domain/http"
@@ -297,6 +300,7 @@ export type SettingsAnswers = Readonly<{
 	clickHouseSettings?: Answer<OrgClickHouseSettingsResponse> | undefined
 	clickHouseDiff?: Answer<OrgClickHouseSchemaDiffResponse> | undefined
 	clickHouseApplyStatus?: Answer<OrgClickHouseApplySchemaStatus> | undefined
+	clickHouseCollectorConfig?: Answer<OrgClickHouseCollectorConfigResponse> | undefined
 	warehouseTotals?: Answer<WarehouseTotals> | undefined
 	/** The SSO & SCIM tab's reads; each never answers unless given. */
 	sso?: Answer<EnterpriseSsoDocument> | undefined
@@ -481,11 +485,13 @@ const fixtureData = (answers: SettingsAnswers) =>
 		ReadClickHouseSettings.toLayer(() => answers.clickHouseSettings ?? Effect.never),
 		ReadClickHouseSchemaDiff.toLayer(() => answers.clickHouseDiff ?? Effect.never),
 		ReadClickHouseApplyStatus.toLayer(() => answers.clickHouseApplyStatus ?? Effect.never),
+		ReadClickHouseCollectorConfig.toLayer(() => answers.clickHouseCollectorConfig ?? Effect.never),
 		ReadWarehouseTotals.toLayer(() => answers.warehouseTotals ?? Effect.never),
 		RefreshDataPlatform.toLayer(() => Effect.void),
 		SaveClickHouseConnection.toLayer(() => Effect.never),
 		DisconnectClickHouse.toLayer(() => Effect.never),
 		ApplyClickHouseSchema.toLayer(() => Effect.never),
+		DownloadCollectorConfig.toLayer(() => Effect.void),
 		ReadEnterpriseSso.toLayer(() => answers.sso ?? Effect.never),
 		ListSsoMembers.toLayer(() => answers.ssoMembers ?? Effect.never),
 		WriteSso.toLayer(() => Effect.never),
