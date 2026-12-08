@@ -20,9 +20,9 @@
 	--ts-chart-tooltip-border: 1px solid var(--border);
 	/* The chart cards' own corner, so the tooltip reads as part of the same surface family. */
 	--ts-chart-tooltip-border-radius: var(--radius);
-	--ts-chart-tooltip-padding: 0.5rem 0.75rem;
+	--ts-chart-tooltip-padding: 0.625rem 0.75rem;
 	--ts-chart-tooltip-shadow: var(--shadow-popup);
-	--ts-chart-tooltip-font: 400 0.75rem / 1rem var(--font-sans);
+	--ts-chart-tooltip-font: 400 0.6875rem / 1rem var(--font-sans);
 	--ts-chart-tooltip-max-width: 20rem;
 
 	/*
