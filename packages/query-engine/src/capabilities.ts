@@ -224,6 +224,7 @@ export interface WarehouseTable {
 /** The BYO-optional rollup tables the capability probe checks for. */
 export const OPTIONAL_ROLLUP_TABLES = [
 	Datasources.traceFacetsHourly.name,
+	Datasources.serviceOverviewMinutely.name,
 	Datasources.serviceOperationsMinutely.name,
 	Datasources.serviceOperationsHourly.name,
 ] as const

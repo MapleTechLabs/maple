@@ -51,6 +51,7 @@ export const warehouseQueries = [
 	"resource_attribute_values",
 	"metric_attribute_values",
 	"error_issue_environments",
+	"list_log_pattern_samples",
 ] as const
 
 export type WarehouseQueryName = (typeof warehouseQueries)[number]
