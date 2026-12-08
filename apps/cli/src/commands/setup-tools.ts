@@ -512,7 +512,7 @@ export const buildRunChildEnv = (
 	}
 	if (opts.key) {
 		merged.MAPLE_INGEST_KEY = opts.key
-		merged.OTEL_EXPORTER_OTLP_HEADERS = `x-maple-ingest-key=${opts.key}`
+		merged.OTEL_EXPORTER_OTLP_HEADERS = `x-maple-ingest-key=${encodeURIComponent(opts.key)}`
 	} else {
 		delete merged.MAPLE_INGEST_KEY
 		delete merged.OTEL_EXPORTER_OTLP_HEADERS

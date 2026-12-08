@@ -105,6 +105,17 @@ describe("buildRunChildEnv", () => {
 		expect(localEnv.MAPLE_INGEST_KEY).toBeUndefined()
 		expect(localEnv.OTEL_EXPORTER_OTLP_HEADERS).toBeUndefined()
 		expect(localEnv.OTEL_EXPORTER_OTLP_TRACES_HEADERS).toBeUndefined()
+
+		const commaKeyEnv = buildRunChildEnv(
+			{
+				endpoint: "http://127.0.0.1:4318",
+				serviceName: "checkout-api",
+				key: "local,secret-123456789",
+			},
+			{},
+		)
+		expect(commaKeyEnv.MAPLE_INGEST_KEY).toBe("local,secret-123456789")
+		expect(commaKeyEnv.OTEL_EXPORTER_OTLP_HEADERS).toBe("x-maple-ingest-key=local%2Csecret-123456789")
 	})
 })
 
