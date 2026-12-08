@@ -339,9 +339,9 @@ const LIFECYCLE_UP: ReadonlyArray<DivergingSeries> = [
 
 /** Under the line, the same three as they left, in greys that step the same way. */
 const LIFECYCLE_DOWN: ReadonlyArray<DivergingSeries> = [
-	{ key: "churned-retained", name: "Retained churned", color: neutral(16) },
-	{ key: "churned-reactivated", name: "Reactivated churned", color: neutral(30) },
-	{ key: "churned-new", name: "New churned", color: neutral(46) },
+	{ key: "churned-retained", name: "Retained churned", color: neutral(18) },
+	{ key: "churned-reactivated", name: "Reactivated churned", color: neutral(32) },
+	{ key: "churned-new", name: "New churned", color: neutral(48) },
 ]
 
 const LIFECYCLE_PLOT = "h-80 w-full"
@@ -365,15 +365,21 @@ const LifecyclePanel = <M>(h: Html.H<M>, options: AnalyticsOptions<M>) => {
 			})
 		if (isLoading(lifecycle)) return h.div.class(LIFECYCLE_PLOT).children(ChartSkeleton(h, "bar"))
 		const latest = lifecycleLatest(lifecycle, options.throughMs)
-		return VStack(h, { gap: "5" }).children(
+		return VStack(h, { gap: "4" }).children(
 			latest !== null &&
-				HStack(h, { align: "end", wrap: true, className: "gap-x-10 gap-y-3" }).children(
+				HStack(h, {
+					align: "end",
+					wrap: true,
+					className: "gap-x-8 gap-y-3 border-b border-border-subtle pb-4",
+				}).children(
 					LatestFigure(h, "Active", formatNumber(latest.active)),
 					LatestFigure(h, "New", formatNumber(latest.newUsers)),
 					LatestFigure(h, "Reactivated", formatNumber(latest.reactivated)),
 					LatestFigure(h, "Retained", formatNumber(latest.retained)),
 					LatestFigure(h, "Churned", formatNumber(latest.churned)),
-					Typography(h, { size: "2xs", tone: "muted", className: "pb-1" }).children(latest.label),
+					Typography(h, { size: "2xs", tone: "muted", className: "ml-auto pb-0.5" }).children(
+						latest.label,
+					),
 				),
 			h.div.class(LIFECYCLE_PLOT).children(
 				DivergingBarChart(h, {

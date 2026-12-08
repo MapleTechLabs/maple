@@ -1,7 +1,9 @@
 import { describe, expect, test } from "vitest"
 import {
+	axisLabelAnchor,
 	axisLabelEvery,
 	columnAfterKey,
+	columnBarWidth,
 	columnCenter,
 	type DivergingColumn,
 	divergingScale,
@@ -67,6 +69,20 @@ describe("positions", () => {
 	test("centre each column in its slot", () => {
 		expect(columnCenter(0, 4)).toBe(12.5)
 		expect(columnCenter(3, 4)).toBe(87.5)
+	})
+
+	test("anchors dense edge labels inside the plot bounds", () => {
+		expect(axisLabelAnchor(columnCenter(0, 92), 92)).toBe("start")
+		expect(axisLabelAnchor(columnCenter(45, 92), 92)).toBe("center")
+		expect(axisLabelAnchor(columnCenter(91, 92), 92)).toBe("end")
+		expect(axisLabelAnchor(columnCenter(0, 4), 4)).toBe("center")
+		expect(axisLabelAnchor(columnCenter(0, 1), 1)).toBe("center")
+	})
+
+	test("picks thick bars for weekly/monthly series and slender pills for dense daily ones", () => {
+		expect(columnBarWidth(92)).toBe("clamp(2px, 62%, 12px)")
+		expect(columnBarWidth(27)).toBe("clamp(4px, 76%, 56px)")
+		expect(columnBarWidth(12)).toBe("clamp(4px, 76%, 56px)")
 	})
 })
 
