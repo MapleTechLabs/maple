@@ -6,7 +6,7 @@
 import { authorizeWebSelfHop, dispatchSelfHop, readBoundedFailureBody } from "@maple/infra/self-hop"
 import { Effect, Schema } from "effect"
 import { HttpClientRequest } from "effect/http"
-import { isLaneOf, type PollerTickLane } from "./schedule.ts"
+import { clampDeadlineMs, isLaneOf, type PollerTickLane } from "./schedule.ts"
 
 /** The service binding to this Worker itself, declared in the Worker's props. */
 export const SELF_BINDING = "POLLERS_SELF"
@@ -61,12 +61,21 @@ export const dispatchPollerTick = Effect.fn("pollers.dispatch_tick")(function* (
 	cron: string,
 	lane: string,
 	env: Record<string, unknown>,
+	timeoutMs?: number,
 ) {
 	yield* Effect.annotateCurrentSpan("maple.pollers.lane", lane)
-	const request = HttpClientRequest.post(TICK_URL).pipe(
+	const baseRequest = HttpClientRequest.post(TICK_URL).pipe(
 		HttpClientRequest.setUrlParam("cron", cron),
 		HttpClientRequest.setUrlParam("lane", lane),
 	)
+	const request =
+		timeoutMs === undefined
+			? baseRequest
+			: HttpClientRequest.setUrlParam(
+					baseRequest,
+					"timeoutMs",
+					String(Math.max(0, Math.floor(timeoutMs))),
+				)
 	const response = yield* dispatchSelfHop({
 		env,
 		bindingName: SELF_BINDING,
@@ -116,6 +125,14 @@ export const dispatchPollerTick = Effect.fn("pollers.dispatch_tick")(function* (
 export interface PlacedPollerTick {
 	readonly cron: string
 	readonly lane: PollerTickLane
+	readonly timeoutMs?: number | undefined
+}
+
+const parseOptionalTimeoutMs = (raw: string | null): number | undefined | null => {
+	if (raw === null) return undefined
+	if (!/^\d+$/.test(raw)) return null
+	const parsed = Number(raw)
+	return Number.isSafeInteger(parsed) ? parsed : null
 }
 
 /** Validates a request to the tick route against `env`'s hop secret, `cf-connecting-ip`, and the schedule. */
@@ -139,5 +156,13 @@ export const authorizePollerTickRequest = Effect.fnUntraced(function* (
 	if (cron === null || lane === null || !isLaneOf(cron, lane)) {
 		return yield* new PollerTickRequestRefused({ message: "Unknown cron or lane", status: 400 })
 	}
-	return { cron, lane } satisfies PlacedPollerTick
+	const parsedTimeout = parseOptionalTimeoutMs(url.searchParams.get("timeoutMs"))
+	if (parsedTimeout === null) {
+		return yield* new PollerTickRequestRefused({ message: "Invalid timeoutMs", status: 400 })
+	}
+	return {
+		cron,
+		lane,
+		...(parsedTimeout === undefined ? undefined : { timeoutMs: clampDeadlineMs(cron, parsedTimeout) }),
+	} satisfies PlacedPollerTick
 })

@@ -5,9 +5,12 @@ import { Cause, Context, Effect, Exit, Fiber, Layer, Option, Order, Array as Arr
 import { TestClock } from "effect/testing"
 import { env as workerEnv } from "../test/stubs/cloudflare-workers"
 import {
+	clampDeadlineMs,
+	deadlineMsFor,
 	MAX_CONCURRENT_HOPS,
 	POLLERS_CRONS,
 	POLLERS_SCHEDULE,
+	remainingDeadlineMs,
 	scheduleFor,
 	type PollerTickLane,
 } from "./schedule"
@@ -70,10 +73,49 @@ describe("pollers Effect root", () => {
 		}),
 	)
 
-	it("eliminates the 2-59/5 stagger cron and caps concurrent self-hops to 6", () => {
+	it("eliminates the 2-59/5 stagger cron, caps concurrent self-hops to 6, and dispatches gcp_security in the first wave", () => {
 		expect(POLLERS_CRONS).not.toContain("2-59/5 * * * *")
 		expect(MAX_CONCURRENT_HOPS).toBeLessThanOrEqual(6)
+		const fiveMinLanes = POLLERS_SCHEDULE["*/5 * * * *"].lanes
+		expect(fiveMinLanes.indexOf("gcp_security")).toBeGreaterThanOrEqual(0)
+		expect(fiveMinLanes.indexOf("gcp_security")).toBeLessThan(MAX_CONCURRENT_HOPS)
 	})
+
+	it("bounds queued lanes to the fire's shared deadline so no lane crosses into the next fire", () => {
+		expect(deadlineMsFor("*/5 * * * *")).toBe(270_000)
+		// A lane queued until t=260s gets only 10s left (finishing by t=270s, 30s before the t=300s fire).
+		expect(remainingDeadlineMs("*/5 * * * *", 1_000_000, 1_260_000)).toBe(10_000)
+		expect(remainingDeadlineMs("*/5 * * * *", 1_000_000, 1_270_000)).toBe(0)
+		expect(remainingDeadlineMs("*/5 * * * *", 1_000_000, 1_290_000)).toBe(0)
+		// Explicit timeoutMs can tighten a lane's budget, never extend it past the cron's ceiling.
+		expect(clampDeadlineMs("*/5 * * * *", 10_000)).toBe(10_000)
+		expect(clampDeadlineMs("*/5 * * * *", 999_999)).toBe(270_000)
+	})
+
+	it.effect("honors a tighter remaining fire budget and defers when exhausted", () =>
+		Effect.gen(function* () {
+			const calls: Array<string> = []
+			const ticks = recordingTicks(calls, {
+				gcpSecurity: Effect.never.pipe(
+					Effect.onInterrupt(() => Effect.sync(() => calls.push("gcpSecurity interrupted"))),
+				),
+			})
+			// Exhausted budget defers without starting the lane.
+			yield* selectLaneProgram("*/5 * * * *", "gcp_security", ticks, 0)
+			expect(calls).toEqual([])
+
+			// Tighter remaining budget interrupts before the full 270s cron deadline.
+			const fiber = yield* Effect.forkChild(
+				selectLaneProgram("*/5 * * * *", "gcp_security", ticks, 10_000),
+			)
+			yield* TestClock.adjust("9 seconds")
+			expect(fiber.pollUnsafe()).toBeUndefined()
+			yield* TestClock.adjust("1 second")
+			const exit = yield* Fiber.await(fiber)
+			expect(Exit.isSuccess(exit)).toBe(true)
+			expect(calls).toEqual(["gcpSecurity interrupted"])
+		}),
+	)
 
 	it.effect("fails closed for an unknown cron or a lane of another cron", () =>
 		Effect.gen(function* () {

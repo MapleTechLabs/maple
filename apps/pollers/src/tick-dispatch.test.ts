@@ -15,6 +15,7 @@ const ENV = { [POLLERS_HOP_SECRET]: TOKEN, INTERNAL_SERVICE_TOKEN: "shared-inter
 const tickRequest = (init: {
 	cron?: string
 	lane?: string
+	timeoutMs?: string
 	authorization?: string
 	cfConnectingIp?: string
 	method?: string
@@ -23,6 +24,7 @@ const tickRequest = (init: {
 	const url = new URL(`https://maple-pollers.internal${init.path ?? TICK_PATH}`)
 	if (init.cron !== undefined) url.searchParams.set("cron", init.cron)
 	if (init.lane !== undefined) url.searchParams.set("lane", init.lane)
+	if (init.timeoutMs !== undefined) url.searchParams.set("timeoutMs", init.timeoutMs)
 	return new Request(url, {
 		method: init.method ?? "POST",
 		headers: {
@@ -99,18 +101,43 @@ describe("authorizePollerTickRequest", () => {
 					tickRequest({ cron: "2-59/5 * * * *", lane: "vercel", authorization: `Bearer ${TOKEN}` }),
 				),
 			).toBe(400)
+			expect(
+				yield* statusOf(
+					tickRequest({
+						cron: "*/5 * * * *",
+						lane: "vercel",
+						timeoutMs: "-5",
+						authorization: `Bearer ${TOKEN}`,
+					}),
+				),
+			).toBe(400)
+		}),
+	)
+
+	it.effect("clamps forwarded timeoutMs to the cron's wall-clock ceiling", () =>
+		Effect.gen(function* () {
+			const clamped = yield* authorizePollerTickRequest(
+				tickRequest({
+					cron: "*/5 * * * *",
+					lane: "gcp_security",
+					timeoutMs: "999999",
+					authorization: `Bearer ${TOKEN}`,
+				}),
+				ENV,
+			)
+			expect(clamped).toEqual({ cron: "*/5 * * * *", lane: "gcp_security", timeoutMs: 270_000 })
 		}),
 	)
 })
 
 describe("dispatchPollerTick", () => {
-	it.effect("posts the cron and lane to the self binding with the hop secret", () =>
+	it.effect("posts the cron, lane, and remaining timeoutMs to the self binding with the hop secret", () =>
 		Effect.gen(function* () {
 			const { binding, seen } = fakeBinding(204)
-			yield* dispatchPollerTick("*/5 * * * *", "cost_sync", { ...ENV, [SELF_BINDING]: binding })
+			yield* dispatchPollerTick("*/5 * * * *", "cost_sync", { ...ENV, [SELF_BINDING]: binding }, 45_000)
 			expect(seen).toHaveLength(1)
 			const tick = yield* authorizePollerTickRequest(Arr.getUnsafe(seen, 0), ENV)
-			expect(tick).toMatchObject({ cron: "*/5 * * * *", lane: "cost_sync" })
+			expect(tick).toEqual({ cron: "*/5 * * * *", lane: "cost_sync", timeoutMs: 45_000 })
 		}),
 	)
 

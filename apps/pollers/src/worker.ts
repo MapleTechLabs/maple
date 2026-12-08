@@ -21,10 +21,10 @@ import { CHAT_ANTICIPATED_ERROR_IDENTIFIERS } from "@maple/chat-platform/anticip
 import { isAnticipatedAlertingFailure } from "@maple/backend/services/alerts/expected-failures"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { makeRandom } from "alchemy/Random"
-import { Cause, Config, Effect, Option, Ref } from "effect"
+import { Cause, Clock, Config, Effect, Option, Ref } from "effect"
 import { FetchHttpClient, HttpClient, HttpServerResponse } from "effect/http"
 import { pollersConfiguredEnv } from "./resources/env.ts"
-import { MAX_CONCURRENT_HOPS, POLLERS_CRONS, scheduleFor } from "./schedule.ts"
+import { MAX_CONCURRENT_HOPS, POLLERS_CRONS, remainingDeadlineMs, scheduleFor } from "./schedule.ts"
 import {
 	authorizePollerTickRequest,
 	dispatchPollerTick,
@@ -110,10 +110,10 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 			lookupColo().pipe(Effect.provideService(HttpClient.HttpClient, http)),
 		)
 
-		const runTick = (cron: string, lane: string, env: Record<string, unknown>) =>
+		const runTick = (cron: string, lane: string, env: Record<string, unknown>, timeoutMs?: number) =>
 			Effect.gen(function* () {
 				const { runScheduled } = yield* scheduled
-				yield* runScheduled(cron, lane, env, email)
+				yield* runScheduled(cron, lane, env, email, timeoutMs)
 			}).pipe(
 				Effect.catchCause((cause) =>
 					Cause.hasInterruptsOnly(cause)
@@ -129,8 +129,8 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 
 		// One placed invocation per lane, so a stalled integration cannot hold up unrelated pollers.
 		// Answers whether the lane still has to run inline.
-		const dispatchLane = (cron: string, lane: string, env: Record<string, unknown>) =>
-			dispatchPollerTick(cron, lane, env).pipe(
+		const dispatchLane = (cron: string, lane: string, env: Record<string, unknown>, timeoutMs: number) =>
+			dispatchPollerTick(cron, lane, env, timeoutMs).pipe(
 				Effect.andThen(Effect.annotateCurrentSpan("maple.pollers.dispatch", "placed")),
 				Effect.as(false),
 				Effect.catchTags({
@@ -170,26 +170,48 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 						Effect.annotateLogs({ cron: controller.cron }),
 					)
 				}
+				const fireStartedAtMs = yield* Clock.currentTimeMillis
 				const fireColo = yield* isolateColo
 				// Bounded at 6 simultaneous outbound connections so `*/5` runs all integration pollers
 				// without exceeding the Workers connection limit or needing a `2-59/5` stagger cron.
+				// Every lane shares the fire's wall-clock deadline so queued lanes never cross into the next fire.
 				const inline = yield* Effect.filter(
 					schedule.lanes,
 					(lane) =>
-						dispatchLane(controller.cron, lane, env).pipe(
-							Effect.annotateSpans("maple.pollers.fire_colo", fireColo),
-						),
+						Effect.gen(function* () {
+							const nowMs = yield* Clock.currentTimeMillis
+							const timeoutMs = remainingDeadlineMs(controller.cron, fireStartedAtMs, nowMs)
+							if (timeoutMs <= 0) {
+								yield* Effect.logWarning(
+									"Poller fire deadline elapsed before lane dispatch; deferring to next fire",
+								).pipe(
+									Effect.annotateLogs({
+										"maple.pollers.cron": controller.cron,
+										"maple.pollers.lane": lane,
+									}),
+								)
+								return false
+							}
+							return yield* dispatchLane(controller.cron, lane, env, timeoutMs).pipe(
+								Effect.annotateSpans("maple.pollers.fire_colo", fireColo),
+							)
+						}),
 					{ concurrency: MAX_CONCURRENT_HOPS },
 				)
 				yield* Effect.forEach(
 					inline,
 					(lane) =>
-						runTick(controller.cron, lane, env).pipe(
-							Effect.annotateSpans({
-								"maple.pollers.dispatch": "inline",
-								"maple.colo": fireColo,
-							}),
-						),
+						Effect.gen(function* () {
+							const nowMs = yield* Clock.currentTimeMillis
+							const timeoutMs = remainingDeadlineMs(controller.cron, fireStartedAtMs, nowMs)
+							if (timeoutMs <= 0) return
+							yield* runTick(controller.cron, lane, env, timeoutMs).pipe(
+								Effect.annotateSpans({
+									"maple.pollers.dispatch": "inline",
+									"maple.colo": fireColo,
+								}),
+							)
+						}),
 					{ discard: true },
 				)
 			})
@@ -200,7 +222,7 @@ export default class Pollers extends Cloudflare.Worker<Pollers>()(
 			const env = yield* Cloudflare.WorkerEnvironment
 			const tick = yield* authorizePollerTickRequest(request, env)
 			const colo = yield* isolateColo
-			yield* runTick(tick.cron, tick.lane, env).pipe(
+			yield* runTick(tick.cron, tick.lane, env, tick.timeoutMs).pipe(
 				Effect.annotateSpans({
 					"maple.pollers.dispatch": "placed",
 					"maple.pollers.lane": tick.lane,

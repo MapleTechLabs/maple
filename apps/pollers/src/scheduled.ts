@@ -49,9 +49,9 @@ import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { withPgConnectionScope } from "@maple/backend/platform/pg-connection-scope"
 import { EmailSender, type EmailSenderClient, type MapleDbConnection } from "@maple/backend/platform/bindings"
 import { envPorts } from "@maple/backend/platform/env-ports"
-import { Cause, Effect, Layer, Option, Array as Arr, Record as Rec } from "effect"
+import { Cause, Duration, Effect, Layer, Option, Array as Arr, Record as Rec } from "effect"
 import { FetchHttpClient } from "effect/http"
-import { isLaneOf, scheduleFor, type PollerTickLane } from "./schedule.ts"
+import { clampDeadlineMs, isLaneOf, scheduleFor, type PollerTickLane } from "./schedule.ts"
 import type { PollersWorkerEnv } from "./worker.ts"
 
 const GithubAppSecretsLive = Layer.mergeAll(
@@ -630,32 +630,42 @@ const laneProgram =
 const withLaneDeadline = <R>(
 	cron: string,
 	lane: PollerTickLane,
-	deadline: `${number} ${"seconds" | "minutes"}`,
+	deadlineMs: number,
 	effect: Effect.Effect<void, never, R>,
-): Effect.Effect<void, never, R> =>
-	effect.pipe(
+): Effect.Effect<void, never, R> => {
+	if (deadlineMs <= 0) {
+		return Effect.logWarning("Poller fire deadline already elapsed before lane start; deferring").pipe(
+			Effect.annotateLogs({
+				"maple.pollers.cron": cron,
+				"maple.pollers.lane": lane,
+			}),
+		)
+	}
+	return effect.pipe(
 		Effect.timeoutOrElse({
-			duration: deadline,
+			duration: Duration.millis(deadlineMs),
 			orElse: () =>
 				Effect.logError("Poller lane exceeded its deadline and was interrupted").pipe(
 					Effect.annotateLogs({
 						"maple.pollers.cron": cron,
 						"maple.pollers.lane": lane,
-						"maple.pollers.deadline": deadline,
+						"maple.pollers.deadline_ms": deadlineMs,
 					}),
 				),
 		}),
 	)
+}
 
 /**
- * One lane of `cron`, bounded by the cron's deadline. Kept apart from the
- * Worker shell so routing and the deadline can be characterized without
+ * One lane of `cron`, bounded by the cron's deadline (or a tighter remaining fire budget).
+ * Kept apart from the Worker shell so routing and the deadline can be characterized without
  * production drivers.
  */
 export const selectLaneProgram = <R>(
 	cron: string,
 	lane: string,
 	ticks: PollerTickPrograms<R>,
+	timeoutMs?: number,
 ): Effect.Effect<void, never, R> => {
 	const schedule = scheduleFor(cron)
 	if (schedule === undefined || !isLaneOf(cron, lane)) {
@@ -663,14 +673,14 @@ export const selectLaneProgram = <R>(
 			Effect.annotateLogs({ cron, lane }),
 		)
 	}
-	return withLaneDeadline(cron, lane, schedule.deadline, laneProgram(lane)(ticks))
+	return withLaneDeadline(cron, lane, clampDeadlineMs(cron, timeoutMs), laneProgram(lane)(ticks))
 }
 
 /** Run the exact ticks for `lane` with ONLY `lane`'s services and secret layers. */
 const runLane = (
 	cron: string,
 	lane: PollerTickLane,
-	deadline: `${number} ${"seconds" | "minutes"}`,
+	deadlineMs: number,
 	env: PollersWorkerEnv,
 	email: Option.Option<EmailSenderClient>,
 ) => {
@@ -679,7 +689,7 @@ const runLane = (
 		layer: Layer.Layer<R | MapleDbConnection, E>,
 		ticks: { readonly [K in (typeof LANE_TICKS)[L][number]]: Effect.Effect<void, never, NoInfer<R>> },
 	) =>
-		withPgConnectionScope(withLaneDeadline(cron, l, deadline, laneProgram(l)(ticks))).pipe(
+		withPgConnectionScope(withLaneDeadline(cron, l, deadlineMs, laneProgram(l)(ticks))).pipe(
 			// oxlint-disable-next-line effecttsgo/strict-effect-provide
 			Effect.provide(layer),
 		)
@@ -738,6 +748,7 @@ export const runScheduled = (
 	lane: string,
 	env: PollersWorkerEnv,
 	email: Option.Option<EmailSenderClient>,
+	timeoutMs?: number,
 ) => {
 	const schedule = scheduleFor(cron)
 	if (schedule === undefined || !isLaneOf(cron, lane)) {
@@ -745,5 +756,5 @@ export const runScheduled = (
 			Effect.annotateLogs({ cron, lane }),
 		)
 	}
-	return runLane(cron, lane, schedule.deadline, env, email)
+	return runLane(cron, lane, clampDeadlineMs(cron, timeoutMs), env, email)
 }

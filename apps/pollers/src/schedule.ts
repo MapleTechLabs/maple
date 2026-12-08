@@ -1,4 +1,4 @@
-import { Array as Arr, Record as Rec } from "effect"
+import { Array as Arr, Duration, Record as Rec } from "effect"
 
 /**
  * The third-party integration poller, sync and digest schedule. Split out of `apps/alerting`
@@ -37,6 +37,10 @@ export const POLLERS_SCHEDULE = {
 	// `fleet_findings` syncs a server's policies and vulnerable software once its last sync is an hour old.
 	"*/5 * * * *": {
 		lanes: [
+			// `gcp_security` performs complete-listing reconciliation without a per-feed lease, so it
+			// sits in the immediate first wave (`< MAX_CONCURRENT_HOPS`) and every lane shares the
+			// fire's wall-clock deadline (270 s < 300 s) to guarantee zero cross-fire overlap.
+			"gcp_security",
 			"cloudflare_analytics",
 			"gcp_metrics",
 			"planetscale",
@@ -45,7 +49,6 @@ export const POLLERS_SCHEDULE = {
 			"vercel",
 			"cost_sync",
 			"aws_security",
-			"gcp_security",
 			"fleet",
 			"fleet_findings",
 		],
@@ -80,3 +83,32 @@ export const scheduleFor = (cron: string): CronSchedule | undefined =>
 
 export const isLaneOf = (cron: string, lane: string): lane is PollerTickLane =>
 	scheduleFor(cron)?.lanes.includes(lane) ?? false
+
+/** Wall-clock deadline in milliseconds for `cron`, or `0` for an unknown cron. */
+export const deadlineMsFor = (cron: string): number => {
+	const schedule = scheduleFor(cron)
+	return schedule === undefined ? 0 : Duration.toMillis(Duration.fromInputUnsafe(schedule.deadline))
+}
+
+/**
+ * Clamps an optional per-dispatch remaining budget to `[0, deadlineMsFor(cron)]` so a queued
+ * lane can shrink to its fire's remaining budget without ever extending past the cron's ceiling.
+ */
+export const clampDeadlineMs = (cron: string, requestedMs: number | undefined): number => {
+	const maxMs = deadlineMsFor(cron)
+	if (requestedMs === undefined) return maxMs
+	if (!Number.isFinite(requestedMs)) return 0
+	return Math.max(0, Math.min(maxMs, Math.floor(requestedMs)))
+}
+
+/**
+ * Milliseconds left in the current cron fire's shared wall-clock budget. Every lane in a fire
+ * — including lanes queued behind `MAX_CONCURRENT_HOPS` — shares `fireStartedAtMs + deadline`,
+ * preventing late-starting lanes from crossing into the next cron fire.
+ */
+export const remainingDeadlineMs = (cron: string, fireStartedAtMs: number, nowMs: number): number => {
+	const maxMs = deadlineMsFor(cron)
+	if (maxMs <= 0) return 0
+	const elapsedMs = Math.max(0, nowMs - fireStartedAtMs)
+	return Math.max(0, Math.min(maxMs, Math.floor(maxMs - elapsedMs)))
+}
