@@ -1090,9 +1090,14 @@ export const start = Command.make("start", {
 					} else {
 						const defaultFree = yield* ensurePortFree(bindHost, DEFAULT_LOCAL_PORT).pipe(
 							Effect.as(true),
-							Effect.orElseSucceed(() => false),
+							Effect.catchIf(
+								(err) => err.code === "EADDRINUSE",
+								() => Effect.succeed(false),
+							),
 						)
 						if (!defaultFree) {
+							// Preflight binding port 0 on `bindHost` before store recovery/reset.
+							yield* ensurePortFree(bindHost, 0)
 							targetPort = 0
 							yield* Effect.sync(() =>
 								process.stderr.write(

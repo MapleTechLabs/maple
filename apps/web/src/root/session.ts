@@ -287,8 +287,7 @@ const sessionRedirect = (model: RootModel): Option.Option<Redirect> => {
 			: route._tag === "SignUp" || route._tag === "OrgRequired"
 				? Option.some(toHome)
 				: Option.none()
-	if (!isClerkAuthEnabled && (route._tag === "SelectPlan" || route._tag === "QuickStart"))
-		return Option.some(toHome)
+	if (!isClerkAuthEnabled && route._tag === "SelectPlan") return Option.some(toHome)
 	return Option.isNone(session.maybeOrgId)
 		? Option.some({
 				url: hrefOf(AppRoute.OrgRequired({ search: { redirect_url: hrefOf(route) } })),

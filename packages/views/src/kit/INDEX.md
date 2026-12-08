@@ -669,5 +669,5 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `apps/local-ui/src/kit/Placeholders.ts` `EmptyNotice`, `FilterRailFrame`: Local's page placeholders: the empty notice and the filter rail frame.
 - `apps/local-ui/src/kit/RowLink.ts` `LinkRow`, `RowLink`: Local's navigating table row (Effect UI), as `page/kit/row-link`: a real link in the first cell, its anchor stretched over the row (keyboard focus, cmd-click and "copy link" for...
 - `apps/local-ui/src/kit/SeriesChart.ts` `SERIES`, `SeriesChart`: Local's series chart: the pivot, gap handling and the loading / not-enough-data states the detail pages share, drawn as a line chart.
-- `apps/local-ui/src/kit/SignalEmptyState.ts` `ConnectGuide`, `LocalSignalEmptyState`: The shared `SignalEmptyState` with Maple Local's on-ramp (Effect UI): this server's OTLP endpoint to copy, the same guide the sidebar's Connect popover shows.
+- `apps/local-ui/src/kit/SignalEmptyState.ts` `ConnectGuide`, `LocalSignalEmptyState`: The shared `SignalEmptyState` with Maple Local's on-ramp (Effect UI): this server's OTLP endpoint to copy, language-tailored snippets, a 1-click "Send test trace" check, and a b...
 - `apps/local-ui/src/kit/Toolbar.ts` `Toolbar`, `ToolbarStats`, `ToolbarStat`, `RefreshButton`, `TimeRangeSelect`, `ToolbarSearch`: Local's page toolbar: stats, refresh and time range.

@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { shortId } from "@maple/ui/lib/ids"
 import type { V2SourceMap } from "@maple/domain/http/v2"
-import { Array as Arr, Option, Record as Rec } from "effect"
+import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { isResolvableSha } from "../../kit/commit-card"
 import type { Commit } from "../../kit/service-metrics/points"
@@ -72,6 +72,11 @@ const repositoryLink = (h: H, repoFullName: string) =>
 			.children(Icon(h, "GithubIcon", { size: 14 }), repoFullName),
 	)
 
+const SAFE_SHELL_TOKEN = /^[a-zA-Z0-9._:@/+-]+$/
+
+const shellQuote = (value: string): string =>
+	SAFE_SHELL_TOKEN.test(value) ? value : `'${Str.replace(/'/g, "'\\''")(value)}'`
+
 /** Source maps status card, or a setup guide when none have been uploaded yet. */
 export const SourceMapsPanel = (h: H, model: Detail, clock: Clock) => {
 	if (!AsyncData.isSuccess(model.sourceMaps)) return null
@@ -80,7 +85,7 @@ export const SourceMapsPanel = (h: H, model: Detail, clock: Clock) => {
 	const release = latestRelease(maps)
 	const newest = release?.maps[0]
 	if (release === null || newest === undefined) {
-		const cmd = `maple sourcemaps upload ./dist --service ${model.serviceName}`
+		const cmd = `maple sourcemaps upload ./dist --service ${shellQuote(model.serviceName)}`
 		return Panel(h).children(
 			PanelHeader(h, {
 				title: "Source maps",

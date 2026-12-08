@@ -9,23 +9,19 @@ import { existsSync, readFileSync } from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
 import { MapleConfig } from "../core/config"
-import { probeLocal } from "../core/mode"
-import { serverDiscoveryPath } from "@maple/local-server/store-version"
-import { defaultDataDir, ServerDiscovery } from "./server-args"
+import { probeLocal, resolveLocalTargetUrl } from "../core/mode"
 import { jsonFormatRequested, writeJson } from "./json-output"
 import { amber, bold, cyan, dim, green, red } from "../lib/style"
 
-const decodeDiscovery = Schema.decodeUnknownOption(Schema.fromJsonString(ServerDiscovery))
-
-/** Discover a running local server's URL from `~/.maple/maple-server.json` or fallback to default. */
+/** Resolve the target local server URL honoring explicit `MAPLE_LOCAL_URL` and live discovery. */
 const discoverLocalUrl = (fs: FileSystem, fallback: string): Effect.Effect<string> =>
-	fs.readFileString(serverDiscoveryPath(defaultDataDir())).pipe(
-		Effect.map((raw) => {
-			const parsed = decodeDiscovery(raw)
-			return Option.isSome(parsed) ? parsed.value.url : fallback
-		}),
-		Effect.orElseSucceed(() => fallback),
-	)
+	Effect.gen(function* () {
+		const localUrlFromEnv = yield* Config.option(Config.String("MAPLE_LOCAL_URL")).pipe(
+			Config.map(Option.isSome),
+			Effect.orElseSucceed(() => false),
+		)
+		return yield* resolveLocalTargetUrl(fs, fallback, localUrlFromEnv)
+	})
 
 const PackageJsonName = Schema.fromJsonString(Schema.Struct({ name: Schema.optional(Schema.String) }))
 
@@ -437,19 +433,44 @@ const runCmdArg = Argument.String("command").pipe(
 	Argument.variadic({ min: 1 }),
 )
 
-const buildRunChildEnv = (opts: {
-	readonly endpoint: string
-	readonly serviceName: string
-	readonly key: string | undefined
-}): NodeJS.ProcessEnv => {
+const PER_SIGNAL_OTLP_OVERRIDES = [
+	"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+	"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",
+	"OTEL_EXPORTER_OTLP_METRICS_ENDPOINT",
+	"OTEL_EXPORTER_OTLP_TRACES_PROTOCOL",
+	"OTEL_EXPORTER_OTLP_LOGS_PROTOCOL",
+	"OTEL_EXPORTER_OTLP_METRICS_PROTOCOL",
+] as const
+
+const PER_SIGNAL_OTLP_HEADER_OVERRIDES = [
+	"OTEL_EXPORTER_OTLP_TRACES_HEADERS",
+	"OTEL_EXPORTER_OTLP_LOGS_HEADERS",
+	"OTEL_EXPORTER_OTLP_METRICS_HEADERS",
+] as const
+
+export const buildRunChildEnv = (
+	opts: {
+		readonly endpoint: string
+		readonly serviceName: string
+		readonly key: string | undefined
+	},
+	baseEnv: NodeJS.ProcessEnv = process.env,
+): NodeJS.ProcessEnv => {
 	const merged: NodeJS.ProcessEnv = {
-		...process.env,
+		...baseEnv,
 		OTEL_EXPORTER_OTLP_ENDPOINT: opts.endpoint,
 		OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf",
 		OTEL_SERVICE_NAME: opts.serviceName,
 	}
+	for (const name of PER_SIGNAL_OTLP_OVERRIDES) {
+		delete merged[name]
+	}
 	if (opts.key) {
+		merged.MAPLE_INGEST_KEY = opts.key
 		merged.OTEL_EXPORTER_OTLP_HEADERS = `x-maple-ingest-key=${opts.key}`
+		for (const name of PER_SIGNAL_OTLP_HEADER_OVERRIDES) {
+			delete merged[name]
+		}
 	}
 	return merged
 }

@@ -7,6 +7,7 @@ import { Button } from "@maple/views/kit/Button"
 import { CopyableField } from "@maple/views/kit/CopyableField"
 import { CopyButton } from "@maple/views/kit/CopyButton"
 import { InlineCode } from "@maple/views/kit/InlineCode"
+import { Input } from "@maple/views/kit/Input"
 import { SignalEmptyState as SharedSignalEmptyState } from "@maple/views/kit/SignalEmptyState"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { TabsView } from "@maple/views/kit/Tabs"
@@ -114,15 +115,17 @@ const TestTraceState = Schema.Union([
 
 const ConnectGuideMessage = UiSchema.TaggedEnum({
 	SelectedTab: { tab: Schema.String },
+	ChangedIngestKey: { value: Schema.String },
 	ClickedSendTestTrace: {},
 	SucceededTestTrace: {},
+	NeedsIngestKey: { message: Schema.String },
 	FailedTestTrace: { message: Schema.String },
 })
 
 const SendLocalTestTrace = Command.make(
 	"local-ui/SendTestTrace",
-	{ args: { endpoint: Schema.String } },
-	({ endpoint }) =>
+	{ args: { endpoint: Schema.String, ingestKey: Schema.String } },
+	({ endpoint, ingestKey }) =>
 		Effect.gen(function* () {
 			const http = yield* HttpClient.HttpClient
 			const nowMs = yield* Clock.currentTimeMillis
@@ -130,7 +133,8 @@ const SendLocalTestTrace = Command.make(
 			const spanId = randomHex(8)
 			const childSpanId = randomHex(8)
 			const target = `${Str.replace(/\/+$/, "")(endpoint)}/v1/traces`
-			const request = HttpClientRequest.post(target).pipe(
+			const trimmedKey = Str.trim(ingestKey)
+			const baseRequest = HttpClientRequest.post(target).pipe(
 				HttpClientRequest.setHeader("content-type", "application/json"),
 				HttpClientRequest.bodyJsonUnsafe({
 					resourceSpans: [
@@ -185,10 +189,23 @@ const SendLocalTestTrace = Command.make(
 					],
 				}),
 			)
+			const request =
+				trimmedKey.length > 0
+					? HttpClientRequest.setHeader(baseRequest, "x-maple-ingest-key", trimmedKey)
+					: baseRequest
 			const res = yield* http.execute(request)
+			if (res.status === 401) {
+				return yield* Effect.fail({
+					_tag: "NeedsKey" as const,
+					message:
+						trimmedKey.length > 0
+							? "Ingest key rejected (401). Check your MAPLE_LOCAL_INGEST_KEY."
+							: "This server requires an ingest key for /v1/traces. Enter it below to send a test trace.",
+				})
+			}
 			if (res.status < 200 || res.status >= 300) {
 				const text = yield* res.text.pipe(Effect.orElseSucceed(() => ""))
-				return yield* Effect.fail(text || `HTTP ${res.status}`)
+				return yield* Effect.fail({ _tag: "Error" as const, message: text || `HTTP ${res.status}` })
 			}
 		}).pipe(
 			// oxlint-disable-next-line effecttsgo/strict-effect-provide -- standalone widget command runs its own FetchHttpClient
@@ -196,9 +213,14 @@ const SendLocalTestTrace = Command.make(
 			Effect.match({
 				onSuccess: () => ConnectGuideMessage.SucceededTestTrace(),
 				onFailure: (err) =>
-					ConnectGuideMessage.FailedTestTrace({
-						message: typeof err === "string" ? err : String(err),
-					}),
+					typeof err === "object" && err !== null && "_tag" in err && err._tag === "NeedsKey"
+						? ConnectGuideMessage.NeedsIngestKey({ message: err.message })
+						: ConnectGuideMessage.FailedTestTrace({
+								message:
+									typeof err === "object" && err !== null && "message" in err
+										? String(err.message)
+										: String(err),
+							}),
 			}),
 		),
 )
@@ -209,19 +231,30 @@ const isSnippetTab = (value: string): value is SnippetTab =>
 const ConnectGuideWidget = Html.component({
 	name: "LocalConnectGuide",
 	props: Schema.Struct({ id: Schema.String, endpoint: Schema.String }),
-	model: Schema.Struct({ tab: Schema.String, testTrace: TestTraceState }),
+	model: Schema.Struct({
+		tab: Schema.String,
+		testTrace: TestTraceState,
+		needsKey: Schema.Boolean,
+		ingestKey: Schema.String,
+	}),
 	message: ConnectGuideMessage,
 }).make({
-	init: () => ({ tab: "env", testTrace: { _tag: "Idle" } }),
+	init: () => ({ tab: "env", testTrace: { _tag: "Idle" }, needsKey: false, ingestKey: "" }),
 	update: {
 		SelectedTab: ($, { tab }) => $.evolve({ tab }),
+		ChangedIngestKey: ($, { value }) => $.evolve({ ingestKey: value }),
 		ClickedSendTestTrace: ($) =>
 			$.model.testTrace._tag === "Sending"
 				? $.model
 				: $.evolve({ testTrace: { _tag: "Sending" } }).run(
-						SendLocalTestTrace.make({ endpoint: $.props.endpoint }),
+						SendLocalTestTrace.make({
+							endpoint: $.props.endpoint,
+							ingestKey: $.model.ingestKey,
+						}),
 					),
-		SucceededTestTrace: ($) => $.evolve({ testTrace: { _tag: "Sent" } }),
+		SucceededTestTrace: ($) => $.evolve({ testTrace: { _tag: "Sent" }, needsKey: false }),
+		NeedsIngestKey: ($, { message }) =>
+			$.evolve({ testTrace: { _tag: "Failed", message }, needsKey: true }),
 		FailedTestTrace: ($, { message }) => $.evolve({ testTrace: { _tag: "Failed", message } }),
 	},
 	view: (h, model) => {
@@ -265,33 +298,45 @@ const ConnectGuideWidget = Html.component({
 					),
 				],
 			}),
-			HStack(h, {
+			VStack(h, {
 				gap: "2",
-				align: "center",
-				justify: "between",
-				wrap: true,
 				className: "rounded-md border border-dashed border-border px-3 py-2",
 			}).children(
-				testTrace._tag === "Failed"
-					? Typography(h, {
-							size: "xs",
-							tone: "error",
-							as: "p",
-							className: "min-w-36 flex-1",
-						}).children(testTrace.message)
-					: Typography(h, {
-							size: "xs",
-							tone: "muted",
-							as: "p",
-							className: "min-w-36 flex-1",
-						}).children(
-							testTrace._tag === "Sent"
-								? "Test trace received as maple-test. Reload or open Traces."
-								: "Want to verify local ingest right now?",
-						),
-				Button(h, { variant: "outline", size: "xs", isLoading: testTrace._tag === "Sending" }, [
-					testTrace._tag === "Sent" ? "Send another" : "Send test trace",
-				]).on("click", ConnectGuideMessage.ClickedSendTestTrace()),
+				HStack(h, { gap: "2", align: "center", justify: "between", wrap: true }).children(
+					testTrace._tag === "Failed"
+						? Typography(h, {
+								size: "xs",
+								tone: "error",
+								as: "p",
+								className: "min-w-36 flex-1",
+							}).children(testTrace.message)
+						: Typography(h, {
+								size: "xs",
+								tone: "muted",
+								as: "p",
+								className: "min-w-36 flex-1",
+							}).children(
+								testTrace._tag === "Sent"
+									? "Test trace received as maple-test. Reload or open Traces."
+									: "Want to verify local ingest right now?",
+							),
+					Button(h, { variant: "outline", size: "xs", isLoading: testTrace._tag === "Sending" }, [
+						testTrace._tag === "Sent" ? "Send another" : "Send test trace",
+					]).on("click", ConnectGuideMessage.ClickedSendTestTrace()),
+				),
+				...(model.needsKey
+					? [
+							Input(h, {
+								id: `${id}-ingest-key`,
+								size: "sm",
+								type: "password",
+							})
+								.attr("placeholder", "Enter ingest key (x-maple-ingest-key)")
+								.attr("autocomplete", "off")
+								.value(model.ingestKey)
+								.on("input", ({ value }) => ConnectGuideMessage.ChangedIngestKey({ value })),
+						]
+					: []),
 			),
 			Typography(h, { as: "p", size: "xs", tone: "muted" }).children(
 				"No API key needed. Local Maple takes OTLP over HTTP only, so keep the protocol line (or use `maple run -- <cmd>`).",
