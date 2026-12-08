@@ -203,6 +203,7 @@ const GuidedSetup = (h: H, model: SetupModel, data: SetupData, framework: string
 						surface: "overview_setup",
 						publicKey: ready?._tag === "Ready" ? ready.publicKey : "",
 						showsProgress: true,
+						isCompact: false,
 					},
 				}),
 			}),

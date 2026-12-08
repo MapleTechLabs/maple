@@ -14,7 +14,7 @@ import { SIGNAL_SETUP, type SignalSetup } from "./signal-empty-state"
 // The shared signal empty state with the dashboard's on-ramp (Effect UI), as
 // `page/kit/signal-empty-state`: the ingestion settings and a setup guide.
 
-export type DashboardSignalEmptyStateOptions<M> = Readonly<{
+export type DashboardSignalEmptyStateOptions<M, R = never> = Readonly<{
 	signal: TelemetrySignalKind
 	presence: PresenceState
 	nowMs: number
@@ -39,6 +39,8 @@ export type DashboardSignalEmptyStateOptions<M> = Readonly<{
 	/** Page detail under the description; `null` renders nothing. */
 	detail?: View.Content<M> | null | undefined
 	className?: string | undefined
+	/** The page's `SetupPrompt`: the never-sent state leads with Copy setup prompt, ahead of the setup link. */
+	prompt?: View.Content<M, R> | undefined
 }>
 
 const ingestionHref = (
@@ -52,22 +54,34 @@ const ingestionHref = (
 	return query === "" ? "/settings/ingestion" : `/settings/ingestion?${query}`
 }
 
-export const SignalEmptyState = <M>(h: Html.H<M>, options: DashboardSignalEmptyStateOptions<M>) => {
+export const SignalEmptyState = <M, R = never>(
+	h: Html.H<M>,
+	options: DashboardSignalEmptyStateOptions<M, R>,
+) => {
 	const setup: SignalSetup = SIGNAL_SETUP[options.signal]
 	const href = ingestionHref(
 		options.setupFramework ?? setup.setupFramework,
 		options.setupTab ?? setup.setupTab,
 	)
+	const { prompt } = options
 	return SharedSignalEmptyState(h, {
 		...options,
 		onramp: {
 			source: [setup.source],
 			content: [
+				...(prompt === undefined ? [] : [prompt]),
 				EmptyActions(h).children(
-					LinkButton(h, { size: "sm", className: "gap-2", href }, [
-						Icon(h, "ConnectionIcon"),
-						options.action ?? setup.action,
-					]),
+					// With the prompt above it, setting up by hand is the second way in.
+					LinkButton(
+						h,
+						{
+							size: "sm",
+							className: "gap-2",
+							href,
+							variant: prompt === undefined ? "default" : "outline",
+						},
+						[Icon(h, "ConnectionIcon"), options.action ?? setup.action],
+					),
 					DocsLink(h, docsUrl(options.setupDocs ?? setup.setupDocs), "Setup guide"),
 				),
 			],

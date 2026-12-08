@@ -514,6 +514,7 @@ export const QuickStartPage = QuickStartDef.make({
 					surface: "connect_step",
 					publicKey: keys._tag === "Ready" ? keys.publicKey : "",
 					showsProgress: true,
+					isCompact: false,
 				},
 			}),
 			teamStep: TeamStep(

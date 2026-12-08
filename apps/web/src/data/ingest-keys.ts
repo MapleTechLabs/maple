@@ -41,3 +41,14 @@ export const retrieveSetupKeys = Effect.gen(function* () {
 		),
 	)
 })
+
+/**
+ * The public key for a setup prompt, `null` for a session that may not read it (an analyst), which
+ * is answered from the cached session without the request.
+ */
+export const retrievePublicKeyOrNull = Effect.gen(function* () {
+	const maybeTenant = yield* Effect.option((yield* SessionTenant).get)
+	if (Option.exists(maybeTenant, (tenant) => !Policy.can(tenant.permissions, "ingest_keys:view_public")))
+		return null
+	return (yield* (yield* MapleApiV2Client).ingestKeys.retrievePublic()).public_key
+})

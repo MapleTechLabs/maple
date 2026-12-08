@@ -58,6 +58,7 @@ const shownPrompt = (publicKey: string) =>
 			surface: "connect_panel",
 			publicKey,
 			showsProgress: false,
+			isCompact: false,
 		})
 		s.expectHas(
 			TrackAgentEvent.make({

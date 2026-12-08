@@ -272,6 +272,7 @@ const addServiceSection = (h: H, ctx: IngestionCtx) => {
 									surface: "ingestion_settings",
 									publicKey: connection.keys.publicKey ?? "",
 									showsProgress: true,
+									isCompact: false,
 								},
 							}),
 						}),

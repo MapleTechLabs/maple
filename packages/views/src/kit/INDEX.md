@@ -491,6 +491,7 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `apps/web/src/kit/ServiceMetricsGrid.ts` `CHART`, `MarkerCardBody`, `MarkersOverlay`, `ServiceMetricsGrid`: The four golden-signal cards (Effect UI), as `page/kit/service-metrics/grid`, with the commit markers over each chart (`markers-view`) and the card a marker opens on hover (`mar...
 - `apps/web/src/kit/SessionMarks.ts` `browserIconFor`, `osIconFor`, `deviceIconFor`, `LivePill`: Browser, OS and device marks for session rows and rails, and a live session's pill.
 - `apps/web/src/kit/SettingsSection.ts` `SettingsSection`, `SettingsSections`, `AdminOnlyNote`, `SectionNote`: A settings tab's titled sections, the stack they sit in, and the admin-only note (Effect UI), as `page/kit/settings-section`.
+- `apps/web/src/kit/SetupPrompt.ts` `SetupPromptProps`, `SetupPrompt`, `setupPromptLayers`: The coding-agent prompt for an empty state (Effect UI): Copy setup prompt, where it goes, and the agent's progress once a run exists.
 - `apps/web/src/kit/SetupSteps.ts` `SetupSteps`, `SetupStep`: Setup as plain steps (Effect UI), as `page/kit/setup-steps`: a short heading per thing to do, a line of detail, then its snippets and notes.
 - `apps/web/src/kit/SheetDetailHeader.ts` `SheetDetailHeader`: A detail sheet's eyebrow kind, title, screen-reader description and meta row (Effect UI), as `page/kit/sheet-detail-header`.
 - `apps/web/src/kit/SignalEmptyState.ts` `SignalEmptyState`, `PageDocsLink`: The shared signal empty state with the dashboard's on-ramp (Effect UI), as `page/kit/signal-empty-state`: the ingestion settings and a setup guide.
@@ -517,7 +518,7 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `apps/web/src/kit/WorkflowRing.ts` `WorkflowRingIcon`: An issue's workflow state as a ring that fills as the work progresses (Effect UI), as `page/kit/issue-workflow`'s `workflowRingIcon`.
 - `apps/web/src/kit/advanced-filter.ts` `ADVANCED`: The where editor's box in the dialog: mono, resizable, a few lines tall.
 - `apps/web/src/kit/agent-debug-prompt.ts` `formatAgentDebugPrompt`, `agentPromptFromIssue`: The prompt an error issue hands a coding agent: the error, its counts and top frame, and the Maple tools to use.
-- `apps/web/src/kit/agent-handoff.ts` `AgentSurface`, `ClipboardOutcome`, `Message`, `handoffPrompt`, `readArm`, `AgentEvent`: The coding-agent prompt's handoff: Copy mints a single-use code into the prompt (a new run), and the run's stages are read back while the connect step polls.
+- `apps/web/src/kit/agent-handoff.ts` `AgentSurface`, `SETUP`, `ClipboardOutcome`, `Message`, `handoffPrompt`, `readArm`, `AgentEvent`: The coding-agent prompt's handoff: Copy mints a single-use code into the prompt (a new run), and the run's stages are read back while the connect step polls.
 - `apps/web/src/kit/alert-links.ts` `ruleHref`, `incidentHref`, `alertsHref`, `createHref`: URLs into the alerts pages: a rule, an incident, a hub tab with its filters and the create page.
 - `apps/web/src/kit/alert-time.ts` `msIso`, `formatSpan`, `everyMinutes`: How alert pages write times: ISO stamps, spans in their two largest units, check cadences.
 - `apps/web/src/kit/analytics-filter-rail.ts` `Breakdowns`, `isHostLike`: The session-dimension filter rail of /analytics and /product-analytics, its options from `getWebAnalyticsBreakdowns`.
@@ -634,6 +635,7 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `apps/web/src/kit/service-runtimes.ts` `ServiceRuntime`, `runtimeLink`, `workloadLink`: Where a service runs, as links to the infra pages: its platform resources (`ServiceRuntimesResponse`) and its Kubernetes workloads.
 - `apps/web/src/kit/session-grants.ts` `canManageOnCall`, `canManageSlos`, `denialReason`, `denialTooltip`: What the session's permissions allow, and the denial a control without one shows.
 - `apps/web/src/kit/settings-section.ts` `INLINE`: The one inline link style across settings: primary text, underlined on hover.
+- `apps/web/src/kit/setup-prompt-fixtures.ts` `setupPromptFixture`: `SetupPrompt` over fake reads, for a page's fixture Layer: a sample key, and `run` as the agent's latest.
 - `apps/web/src/kit/severity-tokens.ts` `VALUE`, `SPARK`, `BAR`, `BAR`, `STATUS`, `STATUS`, `statusLabel`: Canonical severity/status → Tailwind class maps for the infrastructure UI.
 - `apps/web/src/kit/sheet-param.ts` `SHEET`, `withSheetParam`, `SheetHistoryState`, `dismissalOf`, `pushSheetUrl`, `dismissSheetUrl`: A side sheet held in the URL as `?sheet=<id>`.
 - `apps/web/src/kit/signal-empty-state.ts` `SIGNAL`: The dashboard's copy for a signal's empty state: where each signal comes from, and the setup page and guides it links.
