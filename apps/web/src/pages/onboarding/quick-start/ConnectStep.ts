@@ -202,7 +202,7 @@ const YourAppSection = <R>(h: H, inputs: ConnectInputs<R>, docs: ReturnType<type
 		variant: "boxed",
 		idBases: { setup: 60, packages: 70 },
 		agentPrompt: inputs.agentPrompt,
-		...(docs !== undefined && { docs }),
+		...(docs !== undefined && frameworks.length === 1 && { docs }),
 	})
 
 	if (uniqueLanguages.length > 1) {

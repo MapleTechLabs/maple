@@ -139,7 +139,19 @@ export class SendOverviewTestTrace extends Command.Service<SendOverviewTestTrace
 						sent._tag === "FailedSendTestTrace"
 							? OverviewMessage.FailedSendTestTrace({ message: sent.message })
 							: OverviewMessage.SucceededSendTestTrace(),
-					).pipe(Effect.provideContext(context)),
+					).pipe(
+						Effect.catchDefect((defect) =>
+							Effect.succeed(
+								OverviewMessage.FailedSendTestTrace({
+									message:
+										defect instanceof Error
+											? defect.message
+											: "Couldn't send test trace.",
+								}),
+							),
+						),
+						Effect.provideContext(context),
+					),
 		),
 	)
 }
