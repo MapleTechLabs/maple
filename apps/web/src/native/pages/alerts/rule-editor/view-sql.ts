@@ -3,7 +3,7 @@
 /** The raw SQL rule: the SQL panel, the reducer, the sample warning, and the query time against the limit. */
 import type { AlertQueryTiming } from "@maple/domain/http"
 import { rawAlertPerformanceHints, rawAlertSampleCountWarning, rawSqlIssue } from "@maple/domain/raw-sql"
-import { alertIntervalsFitting, alertQueryLimits } from "@maple/query-engine/datetime"
+import { alertIntervalsFitting, alertQueryLimits } from "@maple/query-client/datetime"
 import { TONE_FILL, TONE_TEXT, type Tone } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { RAW_QUERY_REDUCER_LABELS } from "@maple/web-data/alerts/form-utils"

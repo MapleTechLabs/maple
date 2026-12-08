@@ -12,7 +12,7 @@ import {
 	buildTimeseriesQuerySpec,
 	getMetricsAggregations,
 	queryBadgeColor,
-} from "@maple/query-engine/query-builder"
+} from "@maple/query-client/query-builder"
 import { QUERY_BUILDER_DATA_SOURCES } from "@maple/query-model"
 import { cn } from "@maple/ui/lib/utils"
 import { Alert, AlertDescription } from "@maple/views/kit/Alert"

@@ -1,4 +1,4 @@
-import { relativeRangeSeconds } from "@maple/query-engine/datetime"
+import { relativeRangeSeconds } from "@maple/query-client/datetime"
 import { isDialogOpen, isEditableTarget, pressedKey } from "@maple/ui/lib/keyboard"
 import { Option, type Stream, Array as Arr, String as Str } from "effect"
 import { eventsFilterMap } from "@maple/views/lib/dom-events"

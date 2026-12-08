@@ -1,5 +1,6 @@
 import { Cause, Clock, Context, Duration, Effect, Layer, Result, Array as Arr } from "effect"
-import { type InternalScrapeTarget, SOURCE_ID_ATTRIBUTE } from "@maple/domain/http"
+import type { InternalScrapeTarget } from "@maple/domain/http/scraper-internal"
+import { SOURCE_ID_ATTRIBUTE } from "@maple/domain/http/sources"
 import {
 	convertFamiliesToOtlp,
 	countSamples,

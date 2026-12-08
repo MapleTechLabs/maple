@@ -3,7 +3,7 @@
 /** The "When" card: the query mode, and the built-in signals, anomaly scope, query builder or SQL. */
 import type { AlertSignalType, AnomalySignalType } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { GROUP_BY_OPTIONS } from "@maple/query-engine/query-builder"
+import { GROUP_BY_OPTIONS } from "@maple/query-client/query-builder"
 import { QUERY_BUILDER_METRIC_TYPES } from "@maple/query-model"
 import { cn } from "@maple/ui/lib/utils"
 import { ANOMALY_SIGNAL_LABELS, ANOMALY_SIGNALS } from "@maple/web-data/alerts/anomaly-rule"

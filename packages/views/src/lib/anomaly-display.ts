@@ -1,4 +1,8 @@
-import type { AnomalyIncidentDocument, AnomalySignalType, AnomalyTriageStatus } from "@maple/domain/http"
+import type {
+	AnomalyIncidentDocument,
+	AnomalySignalType,
+	AnomalyTriageStatus,
+} from "@maple/domain/http/anomalies"
 import { TONE_FILL, TONE_SOFT, TONE_TEXT, type Tone } from "@maple/ui/lib/tone"
 import type { IconName } from "../ui/icon.helpers"
 

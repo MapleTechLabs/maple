@@ -3,7 +3,7 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import type { McpSessionItem, McpSessionRequestItem } from "@maple/domain/http"
-import { formatWarehouseDateTime } from "@maple/query-engine"
+import { formatWarehouseDateTime } from "@maple/query-client"
 import { formatLatency, formatNumber, pluralize } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { EmptyMessage } from "@maple/views/kit/Empty"

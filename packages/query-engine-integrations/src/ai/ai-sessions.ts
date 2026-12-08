@@ -143,7 +143,7 @@ import {
 	type AiSessionSortDir,
 	type AiSessionSortKey,
 	type AiSessionSpanScope,
-} from "@maple/domain/http"
+} from "@maple/domain/http/ai-sessions"
 import {
 	MAPLE_AI_SESSION_ID_ATTR,
 	MAPLE_AI_STAMP_ATTRS,

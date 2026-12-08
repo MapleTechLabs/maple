@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** "Alert when": the thresholds, and how the rule is checked. */
 import type { AlertQueryTiming, AlertSeverity } from "@maple/domain/http"
-import { alertIntervalsFitting } from "@maple/query-engine/datetime"
+import { alertIntervalsFitting } from "@maple/query-client/datetime"
 import { cn } from "@maple/ui/lib/utils"
 import {
 	comparatorSupportsTiers,

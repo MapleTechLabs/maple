@@ -6,7 +6,7 @@
  */
 import { UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
-import { resolveRelativeRangeToWarehouse } from "@maple/query-engine"
+import { resolveRelativeRangeToWarehouse } from "@maple/query-client"
 import { presetLabel } from "@maple/ui/lib/time-preset"
 import { formatTimestampInTimezone } from "@maple/ui/lib/timezone-format"
 import { Kbd } from "@maple/views/kit/Display"

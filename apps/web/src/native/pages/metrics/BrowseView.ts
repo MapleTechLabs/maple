@@ -3,7 +3,7 @@
 /** `/metrics`' view pieces: the type filter's rows, the card grid and the table. */
 import type { View } from "effect/ui"
 import { Html } from "effect/ui/html"
-import { promqlNamesFor } from "@maple/query-engine/promql"
+import { promqlNamesFor } from "@maple/query-client/promql"
 import { formatNumber } from "@maple/ui/lib/format"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { validateCssColor } from "@maple/ui/lib/sanitizers"

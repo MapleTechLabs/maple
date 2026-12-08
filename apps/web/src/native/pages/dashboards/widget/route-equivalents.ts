@@ -1,4 +1,4 @@
-import { createQueryDraft, formatFiltersAsWhereClause } from "@maple/query-engine/query-builder"
+import { createQueryDraft, formatFiltersAsWhereClause } from "@maple/query-client/query-builder"
 import {
 	isWidgetDataSourceEndpoint,
 	type WidgetDataSourceEndpoint,

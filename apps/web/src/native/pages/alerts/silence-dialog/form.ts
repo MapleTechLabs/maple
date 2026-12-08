@@ -3,7 +3,7 @@
 /** The silence form's rules: when it ends, what it matches, and what it still lacks. */
 import { MAX_ALERT_SILENCE_DURATION_MS } from "@maple/domain/http"
 import { V2AlertSilenceMatchers } from "@maple/domain/http/v2"
-import { zonedDateParts, zonedPartsToEpochMs } from "@maple/query-engine/datetime"
+import { zonedDateParts, zonedPartsToEpochMs } from "@maple/query-client/datetime"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
 import { shortZoneName } from "../../../model/kit/timezone-zones"
 import { hasMatchers, MatcherField } from "../../../model/alerts/shared/matcher-fields"

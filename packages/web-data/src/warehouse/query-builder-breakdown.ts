@@ -4,7 +4,7 @@ import {
 	runBreakdownQuerySet,
 	type BreakdownQuerySetResult,
 	type QuerySetNoDataError,
-} from "@maple/query-engine/query-set"
+} from "@maple/query-client/query-set"
 import {
 	decodeInput,
 	invalidWarehouseInput,

@@ -1,4 +1,4 @@
-import { createQueryDraft, resetQueryForDataSource } from "@maple/query-engine/query-builder"
+import { createQueryDraft, resetQueryForDataSource } from "@maple/query-client/query-builder"
 import { describe, expect, test } from "vitest"
 import { applyQueryChange } from "./change"
 import { pickedMetric } from "./metric-options"

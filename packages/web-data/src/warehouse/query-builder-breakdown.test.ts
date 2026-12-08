@@ -1,7 +1,7 @@
 // TEST-SEAM: `executeQueryEngine` is this module's network boundary; the tests answer it in memory.
 import { Effect, Exit } from "effect"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { createQueryDraft } from "@maple/query-engine/query-builder"
+import { createQueryDraft } from "@maple/query-client/query-builder"
 import { mockedWarehouse } from "./testing"
 
 const executeQueryEngineMock = vi.fn()

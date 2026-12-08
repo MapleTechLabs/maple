@@ -1,4 +1,4 @@
-import { startOfDayInTimeZone } from "@maple/query-engine/datetime"
+import { startOfDayInTimeZone } from "@maple/query-client/datetime"
 import { isValidRawSql } from "@maple/domain/raw-sql"
 import {
 	AlertCheckDocument,
@@ -44,7 +44,7 @@ import {
 	buildTimeseriesQuerySpec,
 	createQueryDraft,
 	type QueryBuilderQueryDraft,
-} from "@maple/query-engine/query-builder"
+} from "@maple/query-client/query-builder"
 import { EMPTY_VALUE, formatErrorRate, formatLatency, formatNumber } from "@maple/ui/lib/format"
 import { getBrowserTimeZone } from "@maple/ui/lib/timezone"
 import {

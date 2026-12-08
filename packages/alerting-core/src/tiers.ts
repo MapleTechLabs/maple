@@ -3,8 +3,8 @@ import {
 	alertSeverityOrder,
 	type AlertComparator,
 	type AlertSeverity,
-	type ChartBreachSide,
-} from "@maple/domain/http"
+} from "@maple/domain/http/alerts"
+import type { ChartBreachSide } from "@maple/domain/http/share-chart"
 import { Array as Arr, Option } from "effect"
 
 /**

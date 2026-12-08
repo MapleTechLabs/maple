@@ -76,7 +76,11 @@ import {
 	unionAll,
 	type CHUnionQuery,
 } from "@maple-dev/effect-orm/clickhouse"
-import { AI_TOOLS_BREAKDOWN_MAX, AI_TOOLS_OTHER_SERIES_KEY, type AiToolsPeriod } from "@maple/domain/http"
+import {
+	AI_TOOLS_BREAKDOWN_MAX,
+	AI_TOOLS_OTHER_SERIES_KEY,
+	type AiToolsPeriod,
+} from "@maple/domain/http/ai-sessions"
 import { Array as Arr, type DateTime, Option, Schema, Record as Rec, Struct } from "effect"
 import { QueryBuilderDefect } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"

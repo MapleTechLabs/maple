@@ -12,7 +12,7 @@ import {
 	MAX_LIST_RANGE_SECONDS,
 	planWidgetRequest,
 	type VariableValues,
-} from "@maple/query-engine"
+} from "@maple/query-client"
 import { displayError } from "@maple/web-data/lib/error-messages"
 import { isRequestTimeout, WarehouseDecodeError } from "@maple/web-data/warehouse/effect-utils"
 import { getWidgetServerFunction } from "@maple/web-data/warehouse/widget-data-sources"

@@ -1,4 +1,4 @@
-import { PROFILE_SPAN_IDS_MAX } from "@maple/domain/http"
+import { PROFILE_SPAN_IDS_MAX } from "@maple/domain/profiles"
 import { Array as Arr } from "effect"
 import * as Tabs from "../../ui/tabs.helpers"
 import type { SpanNodeData } from "../trace-data"

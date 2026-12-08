@@ -10,7 +10,7 @@ import {
 	computeBucketSecondsForWidthRange,
 	formatBucketSecondsShort,
 	resolveTimeRangeWindow,
-} from "@maple/query-engine"
+} from "@maple/query-client"
 import * as AsyncData from "@maple/views/data/async-data"
 import { Array as Arr, Option, Record as Rec, Result, Schema, Struct } from "effect"
 import {

@@ -1,4 +1,4 @@
-import { parseWarehouseDateTime } from "@maple/query-engine"
+import { parseWarehouseDateTime } from "@maple/query-client"
 import { Array as Arr, Order } from "effect"
 import type { Tone } from "@maple/ui/lib/tone"
 import type { DetailPoint } from "../../model/kit/service-metrics/points"

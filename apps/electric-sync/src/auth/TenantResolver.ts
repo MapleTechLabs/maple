@@ -4,7 +4,7 @@ import type {
 	OrganizationAccessDeniedError,
 	UnauthorizedError,
 	TenantContext,
-} from "@maple/domain/http"
+} from "@maple/domain/http/tenant"
 import { Context, Effect, Layer } from "effect"
 import { SyncConfig } from "../config"
 

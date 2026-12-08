@@ -5,7 +5,7 @@ import {
 	formulaLabel,
 	queryLabel,
 	type QueryBuilderDataSource,
-} from "@maple/query-engine/query-builder"
+} from "@maple/query-client/query-builder"
 import { fromPanelType } from "../../../model/dashboards/kit/chart-registry"
 import { switchDataSource } from "../../../model/kit/query-builder/change"
 import { inferDefaultUnitForQueries } from "./drafts"

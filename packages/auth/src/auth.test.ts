@@ -2,7 +2,8 @@ import { assert, describe, it } from "@effect/vitest"
 import { createHmac, hkdfSync } from "node:crypto"
 import { Effect, Exit, Option, Redacted, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { TestClock } from "effect/testing"
-import { AuthorizationUnavailableError, OrgId, RoleName, UserId } from "@maple/domain/http"
+import { AuthorizationUnavailableError } from "@maple/domain/http/tenant"
+import { OrgId, RoleName, UserId } from "@maple/primitives"
 import * as Policy from "@maple/domain/policy"
 import {
 	extractVerifiedPrimaryEmail,

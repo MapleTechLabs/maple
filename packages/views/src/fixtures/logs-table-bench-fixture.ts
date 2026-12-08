@@ -1,4 +1,4 @@
-import type { LogRow } from "@maple/query-engine"
+import type { LogRow } from "@maple/query-client"
 import { Option, Record as Rec, String as Str } from "effect"
 import type { LogRowLinks } from "../ui/logs/log-row-view"
 

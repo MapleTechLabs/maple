@@ -1,4 +1,4 @@
-import type { SpanEvent } from "@maple/query-engine"
+import type { SpanEvent } from "@maple/query-client"
 import { formatDurationAtStep } from "@maple/ui/lib/format"
 import { Array as Arr, Record as Rec, String as Str } from "effect"
 

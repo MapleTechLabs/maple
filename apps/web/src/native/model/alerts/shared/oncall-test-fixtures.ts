@@ -9,7 +9,7 @@ import {
 } from "@maple/domain/http/v2"
 import { uncoveredIntervals } from "@maple/alerting-core/oncall"
 import { ONCALL_GAP_LOOKAHEAD_MS, UserId } from "@maple/domain/http"
-import { zonedDateParts, zonedPartsToEpochMs } from "@maple/query-engine/datetime"
+import { zonedDateParts, zonedPartsToEpochMs } from "@maple/query-client/datetime"
 import { Array as Arr, Option, Order, Schema, String as Str } from "effect"
 import type { OrgMember } from "./org-members"
 import { msIso } from "../../kit/alert-time"

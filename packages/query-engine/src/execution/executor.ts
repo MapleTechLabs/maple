@@ -15,16 +15,15 @@ import {
 } from "effect"
 import { trackOutboundSlot } from "@maple/cache"
 import { MAX_RAW_SQL_RESULT_BYTES, MAX_RAW_SQL_RESULT_ROWS } from "@maple/domain/raw-sql"
+import { WarehouseQueryRequest, WarehouseQueryResponse } from "@maple/domain/http/warehouse"
 import {
 	RawSqlValidationError,
-	WarehouseQueryRequest,
 	WarehouseQueryError,
-	WarehouseQueryResponse,
 	WarehouseResultDecodeError,
 	WarehouseScopeError,
 	WarehouseUpstreamError,
 	WarehouseValidationError,
-} from "@maple/domain/http/warehouse"
+} from "@maple/domain/http/warehouse-errors"
 import type { WarehouseQueryName } from "@maple/domain/warehouse-queries"
 import { compilePipeQuery, type CompiledQuery, type PipeRowMap, type TenantScope } from "../ch"
 import { parseStatement, withFormat, withSettings } from "@maple-dev/effect-orm/sql"
@@ -46,7 +45,7 @@ import {
 } from "./errors"
 import { WarehouseResponseLimitError, type WarehouseResponseLimits } from "./response-limits"
 import { RAW_SQL_ROW_CAP_MESSAGE, type PreparedRawSqlSql } from "../runtime/raw-sql"
-import { canonicalJSON } from "../canonical-json"
+import { canonicalJSON } from "@maple/query-client"
 import {
 	SQL_LOG_MAX,
 	SQL_TRACE_MAX,

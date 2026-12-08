@@ -1,5 +1,5 @@
 import { DashboardRefreshIntervalSeconds, IsoDateTimeString, type TimeRange } from "@maple/domain/http"
-import { resolveRelativeRangeToWarehouse } from "@maple/query-engine"
+import { resolveRelativeRangeToWarehouse } from "@maple/query-client"
 import { DateTime, Option, Record as Rec, Schema, String as Str } from "effect"
 
 // Cross-widget dashboard controls live in the URL so a view is shareable and

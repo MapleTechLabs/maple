@@ -1,17 +1,16 @@
 import type { Effect, Option } from "effect"
 import type { ClickHouseStatement } from "@maple-dev/effect-orm/sql"
 import type { OrgId, UserId } from "@maple/domain"
+import type { RawSqlValidationError } from "@maple/domain/http/query-engine"
 import type {
-	RawSqlValidationError,
 	ManagedWarehouseError,
 	WarehouseConfigError,
-	WarehouseQueryRequest,
-	WarehouseQueryResponse,
 	WarehouseScopeError,
 	WarehouseSettingsRouteError,
 	WarehouseTokenRouteError,
 	WarehouseValidationError,
-} from "@maple/domain/http/warehouse"
+} from "@maple/domain/http/warehouse-errors"
+import type { WarehouseQueryRequest, WarehouseQueryResponse } from "@maple/domain/http/warehouse"
 import type { ResolvedWarehouseConfig } from "./backend"
 import type { CompiledQuery, CompiledQueryInput, QueryBuilderError } from "../ch"
 import type { WarehouseCapabilities } from "../capabilities"

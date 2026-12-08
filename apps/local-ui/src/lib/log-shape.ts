@@ -4,7 +4,7 @@
 // list rows and the detail drawer share one decoded, identity-stable value.
 
 import { SpanId, TraceId } from "@maple/domain"
-import { warehouseDateTimeToIso } from "@maple/query-engine"
+import { warehouseDateTimeToIso } from "@maple/query-client"
 import type { LogsListOutput } from "@maple/query-engine/ch"
 import { parseAttributes } from "@maple/ui/lib/span-tree"
 import type { LogRecord } from "@maple/views/ui/logs/log-row-view"

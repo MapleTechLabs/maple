@@ -1,5 +1,5 @@
 import { DashboardDocument } from "@maple/domain/http"
-import { ALL_VALUE } from "@maple/query-engine"
+import { ALL_VALUE } from "@maple/query-client"
 import { Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { makeRawSqlDataSource, makeRouteDataSource } from "@maple/widgets/dashboard"

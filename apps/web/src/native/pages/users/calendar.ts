@@ -1,4 +1,4 @@
-import { formatWarehouseDateTime } from "@maple/query-engine/datetime"
+import { formatWarehouseDateTime } from "@maple/query-client/datetime"
 import { countLabel, formatNumber } from "@maple/ui/lib/format"
 import type { ContributionLevel } from "@maple/views/ui/contribution-calendar.helpers"
 import type { TooltipRow } from "@maple/views/ui/tooltip-host.helpers"

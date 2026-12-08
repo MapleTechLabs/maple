@@ -8,7 +8,7 @@ import {
 	serviceUsagePreviousTotals,
 	type ServiceUsage,
 	type ServiceUsageTotals,
-} from "@maple/query-engine"
+} from "@maple/query-client"
 import { default24hTimeRange as defaultTimeRange } from "./timeseries-utils"
 export type { ServiceUsageTotals }
 

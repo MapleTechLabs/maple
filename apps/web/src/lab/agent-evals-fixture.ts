@@ -4,7 +4,7 @@ import type {
 	AiEvaluationScore,
 	AiEvaluatorSummary,
 } from "@maple/domain/http"
-import { formatWarehouseDateTime } from "@maple/query-engine"
+import { formatWarehouseDateTime } from "@maple/query-client"
 import { Array as Arr } from "effect"
 import type { EvaluatorDetail } from "../native/queries/agent-evals"
 

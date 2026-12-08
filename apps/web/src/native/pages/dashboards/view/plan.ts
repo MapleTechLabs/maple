@@ -5,7 +5,7 @@
  * width and narrowing. Pure, so the page plans in its view and each tile reads its own request.
  */
 import type { DashboardDocument, TimeRange } from "@maple/domain/http"
-import { resolveTimeRangeWindow } from "@maple/query-engine"
+import { resolveTimeRangeWindow } from "@maple/query-client"
 import {
 	DEFAULT_WIDGET_WIDTH_PX,
 	maxDataPointsForWidth,

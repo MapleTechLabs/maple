@@ -18,7 +18,7 @@ import type {
 	V2InvestigationCreateParams,
 } from "@maple/domain/http/v2"
 import { isSloBudgetIncident } from "@maple/domain/slo"
-import { formatWarehouseDateTime } from "@maple/query-engine"
+import { formatWarehouseDateTime } from "@maple/query-client"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { formatSignalValue, ruleToFormState, signalLabels } from "@maple/web-data/alerts/form-utils"
 import { budgetUsedLabel, incidentGroup } from "@maple/web-data/alerts/incident-timeline"

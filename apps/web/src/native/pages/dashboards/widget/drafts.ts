@@ -4,7 +4,7 @@ import {
 	formulaLabel,
 	queryLabel,
 	type QueryBuilderMetricType,
-} from "@maple/query-engine/query-builder"
+} from "@maple/query-client/query-builder"
 import {
 	type QueryBuilderFormulaPayload,
 	type QueryBuilderQueryDraftPayload,

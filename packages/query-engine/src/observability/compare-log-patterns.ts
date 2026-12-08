@@ -13,7 +13,7 @@ import {
 	mapToObject,
 	type ClusterableLogRow,
 } from "./mine-log-patterns"
-import { rowText } from "../row-text"
+import { rowText } from "@maple/query-client"
 
 const DEFAULT_SAMPLE_SIZE = 5_000
 const DEFAULT_LIMIT = 30

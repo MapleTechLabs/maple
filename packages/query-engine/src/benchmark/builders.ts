@@ -33,7 +33,7 @@ import {
 	ServiceUsageRequest,
 	ServiceWorkloadsRequest,
 	WorkloadDetailSummaryRequest,
-} from "@maple/domain/http"
+} from "@maple/domain/http/query-engine"
 import { utcSecondsParam } from "../ch/tables"
 import { Array as Arr, DateTime, Effect, Result, Schema } from "effect"
 import type { QueryBuilderError } from "@maple-dev/effect-orm/clickhouse"

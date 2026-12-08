@@ -12,7 +12,7 @@ import {
 	TimeRangeSchema,
 } from "@maple/domain/http"
 import { Command } from "effect/ui"
-import { createQueryDraft } from "@maple/query-engine/query-builder"
+import { createQueryDraft } from "@maple/query-client/query-builder"
 import { makeQueryDataSource } from "@maple/widgets/dashboard"
 import { Clock, Effect, Random, Result, Schema } from "effect"
 import type { IsoDateTimeString } from "@maple/domain"

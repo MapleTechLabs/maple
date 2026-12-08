@@ -7,7 +7,7 @@ import { AppRoute, hrefOf } from "../../../route"
 import type { UserDetailSearch, UserDetailTab } from "../../../route/search"
 import type { UserOverview, UserLogs, UserTraces } from "../../queries/users"
 import { CALENDAR_DAYS } from "./calendar"
-import { formatWarehouseDateTime } from "@maple/query-engine/datetime"
+import { formatWarehouseDateTime } from "@maple/query-client/datetime"
 import type {
 	ActivityItem,
 	UserDetail,

@@ -1,4 +1,4 @@
-import { bucketTimeline, computeBucketSecondsForRange, formatWarehouseDateTime } from "@maple/query-engine"
+import { bucketTimeline, computeBucketSecondsForRange, formatWarehouseDateTime } from "@maple/query-client"
 import { Array as Arr, Option, String as Str } from "effect"
 
 const TINYBIRD_DATETIME_RE = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})(\.\d+)?$/

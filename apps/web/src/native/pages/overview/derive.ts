@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The Overview's derivations: defaults from the facets and the stored hint, the window, service health. */
 import type { V2AnomalyServiceCount } from "@maple/domain/http/v2"
-import { formatWarehouseDateTime, parseWarehouseDateTime, snapRangeForCache } from "@maple/query-engine"
+import { formatWarehouseDateTime, parseWarehouseDateTime, snapRangeForCache } from "@maple/query-client"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import type { SelectEntry } from "@maple/views/kit/Select"
 import { Array as Arr, Option, Order, String as Str } from "effect"

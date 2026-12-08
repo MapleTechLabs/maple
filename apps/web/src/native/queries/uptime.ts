@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** An uptime monitor's checks over a window, read from their spans, and the page's refreshes. */
 import { UptimeMonitorId } from "@maple/domain"
-import { formatWarehouseDateTime } from "@maple/query-engine"
+import { formatWarehouseDateTime } from "@maple/query-client"
 import { getUptimeCheckStats } from "@maple/web-data/warehouse/uptime"
 import { Command, Query } from "effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"

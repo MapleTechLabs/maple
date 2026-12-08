@@ -1,5 +1,5 @@
 import { DashboardShareMode, type TimeRange } from "@maple/domain/http"
-import { isZoneDependentShorthand } from "@maple/query-engine"
+import { isZoneDependentShorthand } from "@maple/query-client"
 import { Schema, Option, Array as Arr } from "effect"
 
 export const ShareRow = Schema.Struct({

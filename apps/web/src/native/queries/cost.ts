@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** Cloud cost reads shared by the cost pages: the org's budgets and its cost sources. */
 import { AlertRuleId, CostBudget, CostBudgetListResponse, CostSourceSummary } from "@maple/domain/http"
-import { formatWarehouseDateTime } from "@maple/query-engine/datetime"
+import { formatWarehouseDateTime } from "@maple/query-client/datetime"
 import { getCostBreakdown, getCostTotals } from "@maple/web-data/warehouse/cost"
 import { Command, Query } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"

@@ -1,4 +1,4 @@
-import { alertQueryLimits, alertRuleIntervalMinutes } from "@maple/query-engine/datetime"
+import { alertQueryLimits, alertRuleIntervalMinutes } from "@maple/query-client/datetime"
 import { ALERT_EVALUATION_INTERVALS, type AlertQueryTiming } from "@maple/domain/http"
 import { formEvaluationInterval } from "@maple/web-data/alerts/form-utils"
 import type { RuleForm } from "./form"

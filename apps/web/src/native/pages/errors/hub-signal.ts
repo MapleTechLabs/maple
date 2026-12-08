@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** An error signal row's pieces: its spark, its activity marks and when it was last seen. */
-import { zonedDateParts } from "@maple/query-engine/datetime"
+import { zonedDateParts } from "@maple/query-client/datetime"
 import { countLabel } from "@maple/ui/lib/format"
 import { formatRelativeShortFrom, toEpochMs } from "@maple/ui/lib/time-format"
 import type { Tone } from "@maple/ui/lib/tone"

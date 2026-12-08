@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The widget editor's messages, and the Commands that answer with them. */
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { formatWarehouseDateTime } from "@maple/query-engine/datetime"
+import { formatWarehouseDateTime } from "@maple/query-client/datetime"
 import { discoverPromql } from "@maple/web-data/warehouse/promql-chart"
 import type { WarehouseServices } from "@maple/web-data/warehouse/warehouse-services"
 import { DashboardDocument, DashboardWidgetSchema, HEATMAP_SCALE_TYPES } from "@maple/domain/http"

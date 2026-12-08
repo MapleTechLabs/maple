@@ -5,7 +5,7 @@ import { type AlertIncidentDocument, type AlertRuleDocument, isManagedSignalType
 import type { V2AlertIncidentEscalation } from "@maple/domain/http/v2"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
-import { formatWarehouseDateTime } from "@maple/query-engine"
+import { formatWarehouseDateTime } from "@maple/query-client"
 import { pluralize } from "@maple/ui/lib/format"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import type { Tone } from "@maple/ui/lib/tone"

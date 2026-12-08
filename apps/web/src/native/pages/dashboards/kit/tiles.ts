@@ -9,7 +9,7 @@ import { dataSourceTransform, type SharedWidgetDisplayV3 } from "@maple/widgets/
 import { Formatter, Array as Arr, Record as Rec, String as Str, Option } from "effect"
 import type * as Chart from "@maple/views/charts/chart"
 import type { ChartRuntime } from "@maple/views/charts/chart-runtime"
-import type { VariableValues } from "@maple/query-engine"
+import type { VariableValues } from "@maple/query-client"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
 import { AppRoute, hrefOf } from "../../../../route"
 import type { WidgetDataState } from "../../../model/dashboards/kit/data-state"

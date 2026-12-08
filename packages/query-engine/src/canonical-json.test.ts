@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { canonicalJSON, normalizeCacheSetArrays } from "./canonical-json"
+import { canonicalJSON, normalizeCacheSetArrays } from "@maple/query-client"
 
 describe("canonicalJSON", () => {
 	it("sorts object keys deterministically in UTF-16 code-unit order", () => {

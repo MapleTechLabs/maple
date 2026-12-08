@@ -1,4 +1,4 @@
-import { parseWarehouseDateTime } from "@maple/query-engine"
+import { parseWarehouseDateTime } from "@maple/query-client"
 import { SERVICE_RUNTIME_KINDS } from "@maple/domain/service-runtimes"
 import { buildSourceGraph, type SourceGraph } from "@maple/views/service-map/map/graph"
 import type { Focus } from "@maple/views/service-map/map/state"

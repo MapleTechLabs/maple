@@ -25,13 +25,14 @@ import {
 import {
 	QueryEngineTimeoutError,
 	QueryEngineValidationError,
+	type RawSqlValidationError,
+} from "@maple/domain/http/query-engine"
+import {
 	MAX_RAW_SQL_ALERT_GROUPS,
 	MAX_RAW_SQL_GROUP_KEY_LENGTH,
 	MAX_RAW_SQL_RESULT_ROWS,
-	type RawSqlValidationError,
-	type WarehouseQueryPathError,
-	type WarehouseReadError,
-} from "@maple/domain/http"
+} from "@maple/domain/raw-sql"
+import type { WarehouseQueryPathError, WarehouseReadError } from "@maple/domain/http/warehouse-errors"
 import type { OrgId } from "@maple/domain"
 import {
 	Array as Arr,
@@ -47,8 +48,7 @@ import {
 } from "effect"
 import { LOGS_BODY_SEARCH_SETTINGS } from "../profiles"
 import type { QueryProfileName, SqlQueryOptions, WarehouseQuerySettings } from "../profiles"
-import { canonicalJSON, normalizeCacheSetArrays } from "../canonical-json"
-import { parseProjectedAttributes } from "../row-text"
+import { canonicalJSON, normalizeCacheSetArrays, parseProjectedAttributes } from "@maple/query-client"
 import { memoizeAlertBuckets } from "./alert-evaluation-scope"
 import {
 	alertWindowBucketSeconds,
@@ -59,7 +59,7 @@ import {
 	parseUtc,
 	parseWarehouseDateTime,
 } from "../datetime"
-import { ENGINE_UNGROUPED_GROUP_KEY } from "../group-key"
+import { ENGINE_UNGROUPED_GROUP_KEY } from "@maple/query-client"
 import {
 	maxBreakdownRangeSeconds,
 	MAX_LIST_RANGE_SECONDS,
@@ -69,7 +69,7 @@ import {
 	MAX_TIMESERIES_RANGE_SECONDS,
 	MAX_UNFILTERED_BREAKDOWN_RANGE_SECONDS,
 	formatRangeSeconds,
-} from "../limits"
+} from "@maple/query-client"
 import { rawBreakdownSpanVerdict, spanBudgetApplies } from "./breakdown-span-budget"
 import {
 	attributeIndexMode,

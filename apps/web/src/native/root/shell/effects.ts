@@ -4,7 +4,7 @@
  * the leave-the-app writes. The root runs them with its resources.
  */
 import { CustomerPortalRequest, InfraPresenceRequest } from "@maple/domain/http"
-import { formatWarehouseDateTime, snapRangeForCache } from "@maple/query-engine"
+import { formatWarehouseDateTime, snapRangeForCache } from "@maple/query-client"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { Array as Arr, Clock, Effect, Option, Record as Rec } from "effect"
 import { lastHourWindow } from "../../../data/infra-surfaces"

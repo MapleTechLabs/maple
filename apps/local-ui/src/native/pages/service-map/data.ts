@@ -1,5 +1,5 @@
 import { ServiceIdentity } from "@maple/domain/service-identity"
-import type { ServiceOverview } from "@maple/query-engine"
+import type { ServiceOverview } from "@maple/query-client"
 import type {
 	ServiceMapDbEdgeRow,
 	ServiceMapEdgeRow,

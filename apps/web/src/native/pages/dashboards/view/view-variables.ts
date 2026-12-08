@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The toolbar's variables: a chip per custom or query variable, a box per textbox, and Manage. */
 import type { DashboardDocument } from "@maple/domain/http"
-import type { VariableValues } from "@maple/query-engine"
+import type { VariableValues } from "@maple/query-client"
 import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"

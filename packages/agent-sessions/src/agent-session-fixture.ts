@@ -9,7 +9,7 @@
 // not produce (see `buildTranscriptTurns`) — the last three a dispatched
 // fan-out that overlaps in time and so lands as concurrent CHAPTERS.
 
-import type { AiSessionGenAiValues, AiSessionSpan } from "@maple/domain/http"
+import type { AiSessionGenAiValues, AiSessionSpan } from "@maple/domain/http/ai-sessions"
 import { Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 
 import { spanStartMs } from "./session-turns"

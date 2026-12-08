@@ -1,6 +1,6 @@
 /** The template gallery's catalogue reads: search, readiness against the org's metrics, parameters. */
 import type { V2DashboardTemplate, V2DashboardTemplatePreview } from "@maple/domain/http/v2"
-import { ALL_VALUE, type ResolvedVariable, type VariableValues } from "@maple/query-engine"
+import { ALL_VALUE, type ResolvedVariable, type VariableValues } from "@maple/query-client"
 import { countLabel } from "@maple/ui/lib/format"
 import type { IconName } from "@maple/views/ui/icon.helpers"
 import { Array as Arr, Option, Record as Rec, Schema, String as Str } from "effect"
