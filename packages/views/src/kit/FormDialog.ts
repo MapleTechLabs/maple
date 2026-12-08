@@ -7,7 +7,7 @@ import {
 	formDialogFooterStartStyles,
 	formDialogFormStyles,
 	formDialogPanelStyles,
-} from "../ui/form-dialog.styles"
+} from "./form-dialog.styles"
 import { Button } from "./Button"
 import type { RichText } from "./ConfirmDialog"
 import { Dialog } from "./Dialog"

@@ -3,14 +3,14 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import type { TruncatedTextOptions } from "../ui/truncated-text.helpers"
-import { truncatedTextMonoStyles, truncatedTextStyles } from "../ui/truncated-text.styles"
+import type { TruncatedTextOptions } from "./truncated-text.helpers"
+import { truncatedTextMonoStyles, truncatedTextStyles } from "./truncated-text.styles"
 import { tooltipTrigger } from "./TooltipTrigger"
 
 // `TruncatedText` (Effect UI): one line of text cut with an ellipsis, the full text as its
 // tooltip, as `../ui/truncated-text`. It holds `text` unless the caller passes `children`.
 
-export type { TruncatedTextOptions } from "../ui/truncated-text.helpers"
+export type { TruncatedTextOptions } from "./truncated-text.helpers"
 
 /** Single-line text that ellipsizes; `tooltip: "overflow"` shows the app tooltip only while cut. */
 export const TruncatedText = <M>(

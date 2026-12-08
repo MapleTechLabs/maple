@@ -9,7 +9,7 @@ import type { HttpClient } from "effect/http"
 import { fetchSignalPresence, PRESENCE_STALE_MS, PresenceResult } from "../data/signal-presence"
 import { RANGE_STORAGE_KEY, Theme } from "../env"
 import { probeServer } from "../server/probe"
-import { RootRequests } from "../native/requests"
+import { RootRequests } from "../requests"
 import { RootMessage } from "./model"
 
 /** `navigate(path, query, { replace })`: page moves push, in-place filter tweaks replace. */

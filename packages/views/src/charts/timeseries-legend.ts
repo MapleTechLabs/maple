@@ -1,7 +1,7 @@
 import { hiddenNamesIn } from "./chart"
 import { type RateBasis, type SeriesDefinition } from "./timeseries"
 import { Array as Arr } from "effect"
-import type { IconName } from "../ui/icons.generated"
+import type { IconName } from "../kit/icons.generated"
 
 // The timeseries legend: the compact legend or the Min/Max/Mean/Last table, below or beside the
 // plot; shared by the line, area and bar charts.

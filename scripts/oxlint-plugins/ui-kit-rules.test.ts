@@ -161,7 +161,7 @@ describe("prefer-stack", () => {
 
 describe("no-kit-styles-in-pages", () => {
 	test("importing a style table is flagged in an Effect UI page", () => {
-		expect(rules(effect(`import { buttonVariants } from "@maple/views/ui/button.styles"`))).toEqual([
+		expect(rules(effect(`import { buttonVariants } from "@maple/views/kit/button.styles"`))).toEqual([
 			"no-kit-styles-in-pages",
 		])
 	})

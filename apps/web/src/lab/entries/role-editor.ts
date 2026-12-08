@@ -1,20 +1,20 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import * as Policy from "@maple/domain/policy"
-import { defineNativePage } from "../../native/island"
-import { roleEditorPageSpec } from "../../native/pages/settings/role"
-import { toggled, toggledLimit } from "../../native/pages/settings/role/derive"
+import { defineNativePage } from "../../island"
+import { roleEditorPageSpec } from "../../pages/settings/role"
+import { toggled, toggledLimit } from "../../pages/settings/role/derive"
 import {
 	type RoleEditorAnswers,
 	roleEditorIslandFixturePage,
-} from "../../native/pages/settings/role/fixtures"
+} from "../../pages/settings/role/fixtures"
 import {
 	CHECKOUT_TEAM,
 	ON_CALL,
 	roleList,
 	roleMembers,
 	STATUS_EDITOR,
-} from "../../native/pages/settings/roles/test-roles"
+} from "../../pages/settings/roles/test-roles"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 

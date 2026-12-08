@@ -4,8 +4,8 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr } from "effect"
-import { EYEBROW_HINT, type EyebrowBaseOptions } from "../ui/eyebrow.helpers"
-import { eyebrowSizeStyles, eyebrowToneStyles, eyebrowVariants } from "../ui/eyebrow.styles"
+import { EYEBROW_HINT, type EyebrowBaseOptions } from "./eyebrow.helpers"
+import { eyebrowSizeStyles, eyebrowToneStyles, eyebrowVariants } from "./eyebrow.styles"
 import { Icon } from "./Icon"
 
 // `Eyebrow` (Effect UI): the small label that titles a group, as `../ui/eyebrow` draws it.

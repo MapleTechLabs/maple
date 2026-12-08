@@ -1,16 +1,16 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Array as Arr, Record as Rec } from "effect"
-import { unsubscribeFixturePage } from "../../native/pages/onboarding/unsubscribe/fixtures"
-import { ORGS } from "../../native/kit/org-switcher-fixtures"
+import { unsubscribeFixturePage } from "../../pages/onboarding/unsubscribe/fixtures"
+import { ORGS } from "../../kit/org-switcher-fixtures"
 import { currentRegion } from "../../platform/region"
-import { ClerkCardPage } from "../../native/pages/onboarding/clerk/ClerkCard"
-import { clerkSignInFixturePage, wrongRegionFixturePage } from "../../native/pages/onboarding/clerk/fixtures"
-import { createOrgFixturePage } from "../../native/pages/onboarding/create-org/fixtures"
-import { selectPlanFixturePage } from "../../native/pages/onboarding/select-plan/fixtures"
-import { cliLoginFixturePage } from "../../native/pages/onboarding/cli-login/fixtures"
-import { mcpAuthorizeFixturePage } from "../../native/pages/onboarding/mcp-authorize/fixtures"
-import { Workspace } from "../../native/pages/onboarding/workspace"
+import { ClerkCardPage } from "../../pages/onboarding/clerk/ClerkCard"
+import { clerkSignInFixturePage, wrongRegionFixturePage } from "../../pages/onboarding/clerk/fixtures"
+import { createOrgFixturePage } from "../../pages/onboarding/create-org/fixtures"
+import { selectPlanFixturePage } from "../../pages/onboarding/select-plan/fixtures"
+import { cliLoginFixturePage } from "../../pages/onboarding/cli-login/fixtures"
+import { mcpAuthorizeFixturePage } from "../../pages/onboarding/mcp-authorize/fixtures"
+import { Workspace } from "../../pages/onboarding/workspace"
 import { labMount, nativeLab } from "../native-lab"
 
 // `/lab/onboarding-screens?item=<screen>`: the onboarding screens the root draws outside the shell,

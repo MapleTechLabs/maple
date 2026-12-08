@@ -4,9 +4,9 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import type { VariantProps } from "@maple/ui/lib/variants"
-import { buttonLoadingIndicatorStyles, buttonVariants } from "../ui/button.styles"
-import { LoaderIcon } from "../ui/control-icons"
-import { spinnerStyles } from "../ui/spinner.styles"
+import { buttonLoadingIndicatorStyles, buttonVariants } from "./button.styles"
+import { LoaderIcon } from "./control-icons"
+import { spinnerStyles } from "./spinner.styles"
 import { IconTree } from "./IconTree"
 
 // `Button` and `LinkButton` (Effect UI): `../ui/button`'s look. The builder comes back, so the

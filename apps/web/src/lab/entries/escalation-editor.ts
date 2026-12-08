@@ -1,15 +1,15 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Array as Arr, Option } from "effect"
-import { defineNativePage } from "../../native/island"
-import { escalationChainPageSpec } from "../../native/pages/alerts/escalation-chain"
-import { chainIslandFixturePage } from "../../native/pages/alerts/escalation-chain/fixtures"
+import { defineNativePage } from "../../island"
+import { escalationChainPageSpec } from "../../pages/alerts/escalation-chain"
+import { chainIslandFixturePage } from "../../pages/alerts/escalation-chain/fixtures"
 import {
 	type ChainAnswers,
 	CHAIN_STATES,
 	EVERYDAY,
 	routeIdOf,
-} from "../../native/pages/alerts/escalation-chain/states"
+} from "../../pages/alerts/escalation-chain/states"
 import { AppRoute } from "../../route"
 import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"

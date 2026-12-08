@@ -18,8 +18,8 @@ import {
 	spanAtMinimapPercent,
 } from "../../traces/flamegraph-layout"
 import { SpanNodeData, toSpanNodes } from "../../traces/trace-data"
-import { XmarkIcon } from "../../ui/control-icons"
-import { stripClass } from "../../ui/rule.helpers"
+import { XmarkIcon } from "../control-icons"
+import { stripClass } from "../rule.helpers"
 import { Button } from "../Button"
 import { Kbd } from "../Display"
 import { EmptyMessage } from "../Empty"

@@ -4,7 +4,7 @@ import { describe, expect, test, vi } from "vitest"
 // The root's listeners target `window` (an EventTarget is all they need here).
 vi.hoisted(() => Object.assign(globalThis, { window: new EventTarget() }))
 
-const { timeZoneChanges: timeZonePreferenceChanges } = await import("./native/root/subscriptions")
+const { timeZoneChanges: timeZonePreferenceChanges } = await import("./root/subscriptions")
 const { TIME_ZONE_PREFERENCE_EVENT, TIMEZONE_STORAGE_KEY } = await import("./platform/time-zone")
 
 const storageEvent = (key: string) => Object.assign(new Event("storage"), { key })

@@ -2,22 +2,22 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
 import { Array as Arr, String as Str } from "effect"
-import { defineNativePage } from "../../native/island"
+import { defineNativePage } from "../../island"
 import {
 	EMPTY_PAGE,
 	FIXTURE_FAILURE,
 	fixtureRow,
 	type TracesListFixture,
 	tracesListIslandLayers,
-} from "../../native/pages/traces/fixtures"
-import { tracesListPageSpec } from "../../native/pages/traces/list"
-import type { Search } from "../../native/pages/traces/list-derive"
+} from "../../pages/traces/fixtures"
+import { tracesListPageSpec } from "../../pages/traces/list"
+import type { Search } from "../../pages/traces/list-derive"
 import {
 	initialTracesListModel,
 	TracesListPageNoDeps,
 	tracesListProbe,
 	type TracesListModel,
-} from "../../native/pages/traces/TracesListPage"
+} from "../../pages/traces/TracesListPage"
 import { AppRoute } from "../../route"
 import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"

@@ -2,12 +2,12 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
 import { Array as Arr, Option } from "effect"
-import { defineNativePage } from "../../native/island"
-import { agentToolPageSpec } from "../../native/pages/agent-sessions"
-import { agentIslandLayers } from "../../native/pages/agent-sessions/fixtures"
-import { toolAgentAnswers } from "../../native/pages/agent-sessions/tool/fixture-answers"
-import { TOOL_STATES, type ToolAnswers } from "../../native/pages/agent-sessions/tool/states"
-import { ToolPageNoDeps } from "../../native/pages/agent-sessions/tool/ToolPage"
+import { defineNativePage } from "../../island"
+import { agentToolPageSpec } from "../../pages/agent-sessions"
+import { agentIslandLayers } from "../../pages/agent-sessions/fixtures"
+import { toolAgentAnswers } from "../../pages/agent-sessions/tool/fixture-answers"
+import { TOOL_STATES, type ToolAnswers } from "../../pages/agent-sessions/tool/states"
+import { ToolPageNoDeps } from "../../pages/agent-sessions/tool/ToolPage"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 

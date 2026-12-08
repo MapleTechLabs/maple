@@ -1,14 +1,14 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Array as Arr, String as Str } from "effect"
-import { defineNativePage } from "../../native/island"
-import { iacPageSpec, secretsPageSpec } from "../../native/pages/security/repo-scan"
+import { defineNativePage } from "../../island"
+import { iacPageSpec, secretsPageSpec } from "../../pages/security/repo-scan"
 import {
 	REPO_SCAN_FIXTURES,
 	repoScanFixture,
 	repoScanFixtureProps,
 	repoScanIslandFixturePage,
-} from "../../native/pages/security/repo-scan/fixtures"
+} from "../../pages/security/repo-scan/fixtures"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 import { securityLabEnvelope, stateNamed } from "../security-lab/native"

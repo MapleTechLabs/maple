@@ -10,15 +10,15 @@ import {
 	avatarImageStyles,
 	avatarSizeStyles,
 	avatarStyles,
-} from "../ui/avatar.styles"
-import { badgeClass, type BadgeBaseOptions } from "../ui/display.helpers"
-import { kbdGroupStyles, kbdStyles } from "../ui/kbd.styles"
-import { separatorStyles } from "../ui/separator.styles"
+} from "./avatar.styles"
+import { badgeClass, type BadgeBaseOptions } from "./display.helpers"
+import { kbdGroupStyles, kbdStyles } from "./kbd.styles"
+import { separatorStyles } from "./separator.styles"
 
 // Small display pieces (Effect UI): keyboard keys, badges, separators and avatars, as `../ui/display`.
 // Each returns its root builder: the caller adds attributes, handlers and children.
 
-export { badgeClass } from "../ui/display.helpers"
+export { badgeClass } from "./display.helpers"
 
 /** A keyboard key. */
 export const Kbd = <M>(h: Html.H<M>, className?: string) =>

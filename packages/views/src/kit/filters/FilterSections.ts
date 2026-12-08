@@ -3,13 +3,13 @@
 import { Command, Component, UiSchema } from "effect/ui"
 import { readLocalStorage, writeLocalStorage } from "@maple/ui/lib/local-storage"
 import { Effect, Option, Record as Rec, Schema } from "effect"
-import { Model, type SectionState, sectionOf } from "../../ui/filters/filter-sections.helpers"
+import { Model, type SectionState, sectionOf } from "./filter-sections.helpers"
 
 // The UI state of a filter rail's sections (Effect UI), as `../../ui/filters/filter-sections`
 // keeps it: open or closed (remembered across pages), "Show N more" and the search text. A rail's
 // sections share one remembered record, so the page's Model owns it and hands it to each section.
 
-export { type SectionState, sectionOf } from "../../ui/filters/filter-sections.helpers"
+export { type SectionState, sectionOf } from "./filter-sections.helpers"
 
 /** `useSectionCollapse`'s storage: section key to open, shared by every sidebar. */
 const STORAGE_KEY = "maple-filter-sections"
@@ -20,7 +20,7 @@ const encodeRemembered = Schema.encodeSync(Schema.fromJsonString(Remembered))
 export const FilterSectionsModel = Model
 export type FilterSectionsModel = typeof FilterSectionsModel.Type
 
-export { init as initFilterSections } from "../../ui/filters/filter-sections.helpers"
+export { init as initFilterSections } from "./filter-sections.helpers"
 
 /** What a section's controls report; the page routes them to `updateFilterSections`. */
 export const FilterSectionsMessage = UiSchema.TaggedEnum({

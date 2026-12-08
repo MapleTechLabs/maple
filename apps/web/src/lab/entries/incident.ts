@@ -1,11 +1,11 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Array as Arr, Option } from "effect"
-import { INCIDENT_ID } from "../../native/model/kit/alert-test-rows"
-import { defineNativePage } from "../../native/island"
-import { incidentPageSpec } from "../../native/pages/alerts/incident"
-import { incidentIslandFixturePage } from "../../native/pages/alerts/incident/fixtures"
-import { INCIDENT_STATES, type IncidentAnswers } from "../../native/pages/alerts/incident/states"
+import { INCIDENT_ID } from "../../kit/alert-test-rows"
+import { defineNativePage } from "../../island"
+import { incidentPageSpec } from "../../pages/alerts/incident"
+import { incidentIslandFixturePage } from "../../pages/alerts/incident/fixtures"
+import { INCIDENT_STATES, type IncidentAnswers } from "../../pages/alerts/incident/states"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 

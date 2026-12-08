@@ -3,7 +3,7 @@
 // Runs in the `app-swap` project (`@/app` is `acme-app.ts`) with Clerk sign-in, where the role checks
 // run: the app's redirect never sends a viewer to a page their role sends straight back.
 import { OrgId } from "@maple/domain"
-import * as Toast from "@maple/views/ui/toast.helpers"
+import * as Toast from "@maple/views/kit/toast.helpers"
 import { Option } from "effect"
 import { afterEach, describe, expect, test, vi } from "vitest"
 
@@ -20,12 +20,12 @@ const clerkModules = async () => {
 	vi.stubEnv("VITE_MAPLE_AUTH_MODE", "clerk")
 	vi.resetModules()
 	const [session, model, route, plan, preload, shell] = await Promise.all([
-		import("../native/root/session"),
-		import("../native/root/model"),
+		import("../root/session"),
+		import("../root/model"),
 		import("../route"),
-		import("../native/model/onboarding/plan-gate"),
-		import("../native/root/preload"),
-		import("../native/root/shell/state"),
+		import("../pages/onboarding/model/plan-gate"),
+		import("../root/preload"),
+		import("../root/shell/state"),
 	])
 	return { session, model, route, plan, preload, shell }
 }

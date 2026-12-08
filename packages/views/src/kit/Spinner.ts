@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { spinnerStyles } from "../ui/spinner.styles"
+import { spinnerStyles } from "./spinner.styles"
 import { Icon } from "./Icon"
 
 // `Spinner` (Effect UI): the loader glyph, spinning, as a status, as `../ui/spinner` draws it.

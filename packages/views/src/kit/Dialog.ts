@@ -3,10 +3,10 @@
 import { Mount, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { Effect, Option, Schema, Stream } from "effect"
-import { Kind, nestedPopups, popupId, triggerId } from "../ui/dialog.helpers"
-import { outsidePresses, unclaimedEscapes } from "../ui/overlay/anchored"
-import { lockBodyScroll, manageFocus, markOutside, trapFocus } from "../ui/overlay/portal"
-import { liftToTopLayer } from "../ui/overlay/top-layer"
+import { Kind, nestedPopups, popupId, triggerId } from "./dialog.helpers"
+import { outsidePresses, unclaimedEscapes } from "./overlay/anchored"
+import { lockBodyScroll, manageFocus, markOutside, trapFocus } from "./overlay/portal"
+import { liftToTopLayer } from "./overlay/top-layer"
 import { isPopupMounted, phaseOf, type Presence, type PresenceEvent, presenceEvents } from "./presence"
 
 // Base UI `Dialog` / `AlertDialog` (Effect UI), as `../ui/dialog`. Headless: the parent owns `open`
@@ -14,7 +14,7 @@ import { isPopupMounted, phaseOf, type Presence, type PresenceEvent, presenceEve
 // draws the popup with `DialogPortal` (`./DialogView`) from the parts. The Dialog keeps only the
 // transition, so the exit plays before the portal leaves.
 
-export { descriptionId, Kind, popupId, titleId, triggerId } from "../ui/dialog.helpers"
+export { descriptionId, Kind, popupId, titleId, triggerId } from "./dialog.helpers"
 
 export const DialogProps = Schema.Struct({
 	id: Schema.String,

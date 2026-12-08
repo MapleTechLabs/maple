@@ -10,7 +10,7 @@ import {
 import { Array as Arr, Option, Record as Rec } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { PresenceResult } from "../data/signal-presence"
-import type { NativeContext } from "../native/context"
+import type { NativeContext } from "../context"
 import { parseLocation } from "../route"
 import type { RootModel, RootProps } from "./model"
 

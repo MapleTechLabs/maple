@@ -4,12 +4,12 @@ import { Command, type Component, Mount, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Duration, Effect, Option, Schema, Stream } from "effect"
-import { OPEN_DELAY } from "../ui/hover-card.helpers"
-import { hoverCardContentStyles, hoverCardPositionerStyles } from "../ui/hover-card.styles"
-import { anchoredPopup } from "../ui/overlay/anchored"
-import { containTriggerEscape, popupId, portalId, triggerId } from "../ui/overlay/popup-state.helpers"
-import { Align, positionDefaults, Side } from "../ui/overlay/position"
-import { liftToTopLayer } from "../ui/overlay/top-layer"
+import { OPEN_DELAY } from "./hover-card.helpers"
+import { hoverCardContentStyles, hoverCardPositionerStyles } from "./hover-card.styles"
+import { anchoredPopup } from "./overlay/anchored"
+import { containTriggerEscape, popupId, portalId, triggerId } from "./overlay/popup-state.helpers"
+import { Align, positionDefaults, Side } from "./overlay/position"
+import { liftToTopLayer } from "./overlay/top-layer"
 import {
 	type AnchoredMountEvent,
 	isPopupMounted,

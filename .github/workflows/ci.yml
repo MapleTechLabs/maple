@@ -289,7 +289,7 @@ jobs:
                     if: ${{ matrix.shard == 'quality' }}
                     run: bun run check:tokens
 
-                  # packages/views/src/ui/INDEX.md is how agents find a kit component before building one.
+                  # packages/views/src/kit/INDEX.md is how agents find a kit component before building one.
                   - name: Validate the dashboard kit index
                     if: ${{ matrix.shard == 'quality' }}
                     run: bun run ui:index:check

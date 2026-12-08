@@ -11,10 +11,10 @@ import { presetLabel } from "@maple/ui/lib/time-preset"
 import { formatTimestampInTimezone } from "@maple/ui/lib/timezone-format"
 import { Kbd } from "@maple/views/kit/Display"
 import { Array as Arr, Schema } from "effect"
-import { DashboardPage } from "../native/kit/DashboardPage"
-import { TimeRangePicker, TimeRangePickerEvents, TimeSearchPatch } from "../native/kit/TimeRangePicker"
-import { PRESET_VALUES } from "../native/model/kit/time-controls"
-import { formatUtcOffset } from "../native/model/kit/timezone-zones"
+import { DashboardPage } from "../kit/DashboardPage"
+import { TimeRangePicker, TimeRangePickerEvents, TimeSearchPatch } from "../kit/TimeRangePicker"
+import { PRESET_VALUES } from "../kit/time-controls"
+import { formatUtcOffset } from "../kit/timezone-zones"
 
 export const Range = Schema.Struct({
 	startTime: Schema.String,

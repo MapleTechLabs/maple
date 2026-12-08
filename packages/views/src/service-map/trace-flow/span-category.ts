@@ -3,7 +3,7 @@ import { extractClassName } from "@maple/ui/lib/colors"
 import { getHttpInfo, type HttpInfo } from "@maple/ui/lib/http"
 import { getSpanKindLabel, normalizeSpanKind, SPAN_KIND_LABELS } from "@maple/ui/lib/span-kind"
 import type { Span } from "@maple/ui/lib/types"
-import type { FlowIconName } from "../../ui/flow-icons"
+import type { FlowIconName } from "../../kit/flow-icons"
 import { type CloudPlatformInfo, getCloudPlatform } from "./cloud-platforms"
 import { String as Str } from "effect"
 

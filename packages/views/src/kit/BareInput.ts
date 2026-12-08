@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { BARE_INPUT_BASE } from "../ui/bare-input.helpers"
+import { BARE_INPUT_BASE } from "./bare-input.helpers"
 
 // `BareInput` (Effect UI): a text input with no box of its own, for a field whose box is drawn
 // around it (a tag editor's draft beside its chips), as `../ui/bare-input`.

@@ -1,12 +1,12 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
-import { defineNativePage } from "../../native/island"
-import { agentSessionsPageSpec } from "../../native/pages/agent-sessions"
-import { agentIslandLayers } from "../../native/pages/agent-sessions/fixtures"
-import { listAgentAnswers } from "../../native/pages/agent-sessions/list/fixture-answers"
-import { ListPageNoDeps } from "../../native/pages/agent-sessions/list/ListPage"
-import { type ListAnswers, NO_TRACES, TRACES_ABSENT } from "../../native/pages/agent-sessions/list/states"
+import { defineNativePage } from "../../island"
+import { agentSessionsPageSpec } from "../../pages/agent-sessions"
+import { agentIslandLayers } from "../../pages/agent-sessions/fixtures"
+import { listAgentAnswers } from "../../pages/agent-sessions/list/fixture-answers"
+import { ListPageNoDeps } from "../../pages/agent-sessions/list/ListPage"
+import { type ListAnswers, NO_TRACES, TRACES_ABSENT } from "../../pages/agent-sessions/list/states"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 

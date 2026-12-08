@@ -9,7 +9,7 @@
 import { Command, Query } from "effect/ui"
 import { Duration, Effect, Layer, Option, Schema } from "effect"
 import { LoadFailure } from "../data/load-failure"
-import { LogRecord } from "../ui/logs/log-row-view"
+import { LogRecord } from "../kit/logs/log-row-view"
 import { PAGE_SIZE } from "./explorer/derive"
 import { contextKey } from "./log-sheet/panels"
 import {

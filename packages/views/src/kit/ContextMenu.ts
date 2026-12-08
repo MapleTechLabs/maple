@@ -3,12 +3,12 @@
 import { Command, Component, Mount, UiSchema } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import { Array as Arr, Duration, Effect, Option, Schema, Stream } from "effect"
-import { Point, subPopupId } from "../ui/context-menu.helpers"
-import { popupId } from "../ui/overlay/popup-state.helpers"
-import { anchoredPopup } from "../ui/overlay/anchored"
-import { Align, positionDefaults, Side } from "../ui/overlay/position"
-import { liftToTopLayer } from "../ui/overlay/top-layer"
-import { isRovingKey, nextIndex } from "../ui/overlay/roving"
+import { Point, subPopupId } from "./context-menu.helpers"
+import { popupId } from "./overlay/popup-state.helpers"
+import { anchoredPopup } from "./overlay/anchored"
+import { Align, positionDefaults, Side } from "./overlay/position"
+import { liftToTopLayer } from "./overlay/top-layer"
+import { isRovingKey, nextIndex } from "./overlay/roving"
 import { typeaheadMatch } from "./Menu"
 import {
 	closing,
@@ -28,7 +28,7 @@ import {
 // on the trigger opens a menu at the pointer; arrows, Home/End and typeahead move the highlight,
 // Enter, Space or a click picks an item; Escape and a press outside close it.
 
-export { itemId, Point, subItemId, subPopupId } from "../ui/context-menu.helpers"
+export { itemId, Point, subItemId, subPopupId } from "./context-menu.helpers"
 
 /** An entry the highlight can land on, with its text for typeahead (`undefined`: none). */
 export const ContextMenuKeyEntry = Schema.Struct({

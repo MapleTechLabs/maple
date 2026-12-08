@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { stateOf } from "../../native/pages/alerts/hub/states"
+import { stateOf } from "../../pages/alerts/hub/states"
 import { hubNativeLab } from "../hub-native-lab"
 
 // `/lab/escalation?item=`: the Routing section's escalation chains (Effect UI), listed and empty. The

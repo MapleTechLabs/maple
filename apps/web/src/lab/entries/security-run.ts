@@ -2,9 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { SecurityAuditRunId } from "@maple/domain/security-audit"
 import { Schema } from "effect"
-import { defineNativePage } from "../../native/island"
-import { runPageSpec } from "../../native/pages/security/run"
-import { RUN_STATES, runFixtureProps, runIslandFixturePage } from "../../native/pages/security/run/fixtures"
+import { defineNativePage } from "../../island"
+import { runPageSpec } from "../../pages/security/run"
+import { RUN_STATES, runFixtureProps, runIslandFixturePage } from "../../pages/security/run/fixtures"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 import { RUN_IDS } from "../security-fixture"

@@ -2,10 +2,10 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { GithubIntegrationStatus, VcsRepositoryId } from "@maple/domain/http"
 import { Array as Arr, Schema, String as Str } from "effect"
-import { defineNativePage } from "../../native/island"
-import { settingsPageSpec } from "../../native/pages/code-review/settings"
-import { settingsIslandFixturePage } from "../../native/pages/code-review/settings/fixtures"
-import { SETTINGS, type SettingsAnswers, STATUS } from "../../native/pages/code-review/settings/states"
+import { defineNativePage } from "../../island"
+import { settingsPageSpec } from "../../pages/code-review/settings"
+import { settingsIslandFixturePage } from "../../pages/code-review/settings/fixtures"
+import { SETTINGS, type SettingsAnswers, STATUS } from "../../pages/code-review/settings/states"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 

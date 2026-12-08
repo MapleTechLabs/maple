@@ -1,4 +1,4 @@
-import type { MapBundle } from "../native/pages/service-map/data"
+import type { MapBundle } from "../pages/service-map/data"
 
 // `/lab/service-map-runtimes?topology=namespaces`: two namespaces over one hour. `orders` is read
 // only from `shop`, `ledger` only from `billing`, and the shared Redis cache from both.

@@ -1,11 +1,11 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
-import { columnClass, type ColumnBaseOptions } from "../ui/column.helpers"
+import { columnClass, type ColumnBaseOptions } from "./column.helpers"
 
 // `Column` (Effect UI): a cell's width in a row of flex cells, as `../ui/column`.
 
-export { columnClass, type ColumnMin, type ColumnWidth } from "../ui/column.helpers"
+export { columnClass, type ColumnMin, type ColumnWidth } from "./column.helpers"
 
 export type ColumnOptions = ColumnBaseOptions
 

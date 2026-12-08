@@ -1,10 +1,10 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import * as Policy from "@maple/domain/policy"
-import { defineNativePage } from "../../native/island"
-import { errorsHubPageSpec } from "../../native/pages/errors"
-import { hubIslandFixturePage } from "../../native/pages/errors/hub-fixtures"
-import { HUB_LAB_ITEMS, hubLabState } from "../../native/pages/errors/hub-lab"
+import { defineNativePage } from "../../island"
+import { errorsHubPageSpec } from "../../pages/errors"
+import { hubIslandFixturePage } from "../../pages/errors/hub-fixtures"
+import { HUB_LAB_ITEMS, hubLabState } from "../../pages/errors/hub-lab"
 import { AppRoute } from "../../route"
 import { ANALYST_CLERK, nativeShellLab } from "../native-shell-lab"
 

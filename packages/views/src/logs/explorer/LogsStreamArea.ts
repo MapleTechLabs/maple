@@ -39,14 +39,14 @@ import {
 	type LogRowView,
 	logTimeFormat,
 	toLogRowView,
-} from "../../ui/logs/log-row-view"
+} from "../../kit/logs/log-row-view"
 import {
 	Density,
 	listFooterText,
 	readLogsViewPreferences,
 	saveLogsViewPreferences,
-} from "../../ui/logs/viewer"
-import { vstackClass } from "../../ui/stack.helpers"
+} from "../../kit/logs/viewer"
+import { vstackClass } from "../../kit/stack.helpers"
 import { type LogAttributeKey, LogPattern, type LogPatterns, type LogsSearchPage } from "../log-source"
 import { ReadLogAttributeKeys, ReadLogPatterns, ReadLogSourceFeatures, SearchLogs } from "../queries"
 import { FETCH_THRESHOLD, MAX_RETAINED_LOGS } from "./derive"

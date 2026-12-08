@@ -1,5 +1,5 @@
 import { Array as Arr } from "effect"
-import { CredentialProvider } from "../native/pages/cost/shared/providers"
+import { CredentialProvider } from "../pages/cost/shared/providers"
 import { describe, expect, test } from "vitest"
 import {
 	LAB_SOURCES,
