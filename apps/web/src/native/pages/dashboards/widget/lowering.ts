@@ -4,7 +4,7 @@ import {
 	buildTimeseriesQuerySpec,
 	createQueryDraft,
 	resetQueryForDataSource,
-} from "@maple/query-engine/query-builder"
+} from "@maple/query-client/query-builder"
 import {
 	dataSourceEndpoint,
 	dataSourceQuerySet,

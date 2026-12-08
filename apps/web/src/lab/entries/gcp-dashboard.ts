@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { VariableValues } from "@maple/query-engine"
+import type { VariableValues } from "@maple/query-client"
 import * as Policy from "@maple/domain/policy"
 import { Array as Arr, Effect, Option, Record as Rec, Schema, String as Str } from "effect"
 import { defineNativePage } from "../../native/island"

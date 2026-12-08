@@ -7,7 +7,7 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { defaultSpaceAggregation, MetricsMetric } from "@maple/domain/query-engine"
-import { getMetricsAggregations } from "@maple/query-engine/query-builder"
+import { getMetricsAggregations } from "@maple/query-client/query-builder"
 import { QUERY_BUILDER_SPACE_AGGREGATIONS } from "@maple/query-model"
 import { Combobox } from "@maple/views/kit/Combobox"
 import { ComboboxChipsView, ComboboxView } from "@maple/views/kit/ComboboxView"

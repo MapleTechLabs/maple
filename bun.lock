@@ -170,6 +170,7 @@
         "@maple/domain": "workspace:*",
         "@maple/eventing-core": "workspace:*",
         "@maple/local-server": "workspace:*",
+        "@maple/primitives": "workspace:*",
         "@maple/promql": "workspace:*",
         "@maple/query-engine": "workspace:*",
         "@maple/sourcemaps": "workspace:*",
@@ -192,6 +193,7 @@
         "@maple/auth": "workspace:*",
         "@maple/domain": "workspace:*",
         "@maple/infra": "workspace:*",
+        "@maple/primitives": "workspace:*",
         "@maple/strings": "workspace:*",
         "effect": "catalog:effect",
       },
@@ -261,6 +263,7 @@
         "@fontsource-variable/geist-mono": "^5.3.0",
         "@maple/domain": "workspace:*",
         "@maple/infra": "workspace:*",
+        "@maple/query-client": "workspace:*",
         "@maple/query-engine": "workspace:*",
         "@maple/ui": "workspace:*",
         "@maple/views": "workspace:*",
@@ -370,7 +373,7 @@
         "@maple/ingest-rules": "workspace:*",
         "@maple/lockfiles": "workspace:*",
         "@maple/primitives": "workspace:*",
-        "@maple/query-engine": "workspace:*",
+        "@maple/query-client": "workspace:*",
         "@maple/query-model": "workspace:*",
         "@maple/status-page": "workspace:*",
         "@maple/strings": "workspace:*",
@@ -674,6 +677,7 @@
         "@distilled.cloud/clerk": "1.0.0-rc.23",
         "@distilled.cloud/core": "1.0.0-rc.23",
         "@maple/domain": "workspace:*",
+        "@maple/primitives": "workspace:*",
         "effect": "catalog:effect",
       },
       "devDependencies": {
@@ -981,6 +985,22 @@
         "typescript": "catalog:tooling",
       },
     },
+    "packages/query-client": {
+      "name": "@maple/query-client",
+      "dependencies": {
+        "@maple/domain": "workspace:*",
+        "@maple/primitives": "workspace:*",
+        "@maple/promql": "workspace:*",
+        "@maple/query-model": "workspace:*",
+        "@maple/strings": "workspace:*",
+        "effect": "catalog:effect",
+      },
+      "devDependencies": {
+        "@types/node": "catalog:tooling",
+        "typescript": "catalog:tooling",
+        "vitest": "catalog:",
+      },
+    },
     "packages/query-engine": {
       "name": "@maple/query-engine",
       "dependencies": {
@@ -989,6 +1009,7 @@
         "@maple/domain": "workspace:*",
         "@maple/primitives": "workspace:*",
         "@maple/promql": "workspace:*",
+        "@maple/query-client": "workspace:*",
         "@maple/query-model": "workspace:*",
         "@maple/strings": "workspace:*",
         "effect": "catalog:effect",
@@ -1085,7 +1106,7 @@
       "name": "@maple/ui",
       "dependencies": {
         "@maple/domain": "workspace:*",
-        "@maple/query-engine": "workspace:*",
+        "@maple/query-client": "workspace:*",
         "@maple/strings": "workspace:*",
         "effect": "catalog:effect",
         "tailwind-merge": "catalog:tailwind",
@@ -1107,7 +1128,7 @@
         "@floating-ui/dom": "1.8.0",
         "@maple/chat-platform": "workspace:*",
         "@maple/domain": "workspace:*",
-        "@maple/query-engine": "workspace:*",
+        "@maple/query-client": "workspace:*",
         "@maple/strings": "workspace:*",
         "@maple/ui": "workspace:*",
         "@maple/web-data": "workspace:*",
@@ -1158,7 +1179,7 @@
         "@maple/alerting-core": "workspace:*",
         "@maple/domain": "workspace:*",
         "@maple/primitives": "workspace:*",
-        "@maple/query-engine": "workspace:*",
+        "@maple/query-client": "workspace:*",
         "@maple/query-model": "workspace:*",
         "@maple/ui": "workspace:*",
         "@maple/widgets": "workspace:*",
@@ -1718,6 +1739,8 @@
     "@maple/prometheus-otlp": ["@maple/prometheus-otlp@workspace:lib/prometheus-otlp"],
 
     "@maple/promql": ["@maple/promql@workspace:lib/promql"],
+
+    "@maple/query-client": ["@maple/query-client@workspace:packages/query-client"],
 
     "@maple/query-engine": ["@maple/query-engine@workspace:packages/query-engine"],
 

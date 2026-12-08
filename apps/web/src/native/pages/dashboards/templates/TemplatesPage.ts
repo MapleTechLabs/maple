@@ -3,7 +3,7 @@
 /** `/dashboards/templates`: the catalogue, and the selection's live preview. Below `lg` the panel is a right sheet. */
 import type { DashboardDocument } from "@maple/domain/http"
 import type { V2DashboardTemplatePreview } from "@maple/domain/http/v2"
-import { resolveTimeRangeWindow } from "@maple/query-engine"
+import { resolveTimeRangeWindow } from "@maple/query-client"
 import { Component, Subscription, type View } from "effect/ui"
 import type { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"

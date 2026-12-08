@@ -1,4 +1,4 @@
-import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
+import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-client"
 import { MAX_SESSION_MS } from "@maple/domain/query-engine"
 import { Option, Schema } from "effect"
 

@@ -1,7 +1,7 @@
 /** The workload page's derived data (as the Foldkit `gcp/workload/derive`), over plain read values. */
 import type { GcpInfraServiceId } from "@maple/domain/gcp-infra"
 import type { GcpResource } from "@maple/domain/http"
-import { windowDurationSeconds } from "@maple/query-engine"
+import { windowDurationSeconds } from "@maple/query-client"
 import { chartBucketSeconds } from "@maple/views/charts/infra-metric-series"
 import { Array as Arr, Option } from "effect"
 import type { TimeWindow } from "../../../../data/time-range"

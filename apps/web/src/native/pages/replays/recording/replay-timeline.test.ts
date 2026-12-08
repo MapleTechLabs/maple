@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { formatWarehouseDateTimeMs } from "@maple/query-engine"
+import { formatWarehouseDateTimeMs } from "@maple/query-client"
 import { parseChTimestampMs, spanRange } from "./replay-timeline"
 
 describe("parseChTimestampMs", () => {

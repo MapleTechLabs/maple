@@ -1,5 +1,5 @@
-import { MAX_SPARKLINES_POINTS, parseWarehouseDateTime } from "@maple/query-engine"
 import * as CH from "@maple/query-engine/ch"
+import { MAX_SPARKLINES_POINTS, parseWarehouseDateTime } from "@maple/query-client"
 import type { TimeBounds } from "../../../lib/time"
 import { isMetricType } from "../../../lib/units"
 import { DateTime, Effect, Schema, Array as Arr } from "effect"

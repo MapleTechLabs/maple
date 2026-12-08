@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { PANEL_ROW_CLASS } from "./panels"
-import { parseWarehouseDateTime } from "@maple/query-engine"
+import { parseWarehouseDateTime } from "@maple/query-client"
 import { countLabel, formatNumber, pluralize } from "@maple/ui/lib/format"
 import { shortId } from "@maple/ui/lib/ids"
 import { cn } from "@maple/ui/lib/utils"

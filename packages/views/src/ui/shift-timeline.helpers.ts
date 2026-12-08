@@ -1,4 +1,4 @@
-import { zonedDateParts, zonedPartsToEpochMs } from "@maple/query-engine/datetime"
+import { zonedDateParts, zonedPartsToEpochMs } from "@maple/query-client/datetime"
 import { Array as Arr, Option, Result } from "effect"
 import { toneBoxClass } from "./tone-box"
 

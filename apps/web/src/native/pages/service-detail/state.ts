@@ -6,7 +6,7 @@
  */
 import type { V2UptimeMonitor } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
-import { parseWarehouseDateTime } from "@maple/query-engine"
+import { parseWarehouseDateTime } from "@maple/query-client"
 import { presetLabel } from "@maple/ui/lib/time-preset"
 import * as Chart from "@maple/views/charts/chart"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"

@@ -4,7 +4,7 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { GCP_INFRA_SERVICES, type GcpInfraServiceId } from "@maple/domain/gcp-infra"
-import { formatWarehouseDateTime } from "@maple/query-engine/datetime"
+import { formatWarehouseDateTime } from "@maple/query-client/datetime"
 import type { ErrorRateLevel } from "@maple/ui/lib/error-rate"
 import { formatNumber } from "@maple/ui/lib/format"
 import type { Tone } from "@maple/ui/lib/tone"

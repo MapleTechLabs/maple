@@ -1,4 +1,4 @@
-import type { PromqlQueryResult } from "@maple/query-engine"
+import type { PromqlQueryResult } from "@maple/query-client"
 import { Array as Arr, Option, Record as Rec } from "effect"
 
 // Request rate per service over the last hour at a 30s step, as the engine returns a range query.

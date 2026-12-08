@@ -1,5 +1,5 @@
 import { type Array as Arr, Clock, Context, Effect, Layer, Option, Ref, Array as EArr } from "effect"
-import type { InternalScrapeTarget } from "@maple/domain/http"
+import type { InternalScrapeTarget } from "@maple/domain/http/scraper-internal"
 import { ApiClient, type ApiRequestError } from "./ApiClient"
 
 /** Sub-target identity: discovered sub-targets (PlanetScale branches) share one target id. */

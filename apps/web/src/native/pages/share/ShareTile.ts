@@ -5,7 +5,7 @@
  * interaction state and its table sort. The answer comes down from the page, which sends tiles in
  * batches of four.
  */
-import { ALL_VALUE, type VariableValues } from "@maple/query-engine"
+import { ALL_VALUE, type VariableValues } from "@maple/query-client"
 import { Mount, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"

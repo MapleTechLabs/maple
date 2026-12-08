@@ -1,6 +1,6 @@
 import { Schema, Array as Arr } from "effect"
 import { buildTraceDetail, type SpanHierarchyRow } from "@maple/ui/lib/span-tree"
-import { formatWarehouseDateTimeMs } from "@maple/query-engine"
+import { formatWarehouseDateTimeMs } from "@maple/query-client"
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 

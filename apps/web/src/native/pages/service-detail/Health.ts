@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { parseWarehouseDateTime } from "@maple/query-engine"
+import { parseWarehouseDateTime } from "@maple/query-client"
 import { formatErrorRate, formatLatency, formatRate } from "@maple/ui/lib/format"
 import * as AsyncData from "@maple/views/data/async-data"
 import { StatRail, StatRailItem, StatRailLoading } from "../../kit/StatRail"

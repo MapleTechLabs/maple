@@ -9,7 +9,7 @@ import {
 	alertQueryLimits,
 	alertRuleIntervalMinutes,
 	nextSlowerAlertInterval,
-} from "@maple/query-engine/datetime"
+} from "@maple/query-client/datetime"
 import { ALERT_EVALUATION_INTERVALS, AlertEvaluationErrorKind } from "@maple/domain/http"
 import { Option, Schema, Array as Arr, String as Str } from "effect"
 import { formatRelativeFrom } from "@maple/ui/lib/time-format"

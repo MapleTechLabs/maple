@@ -6,7 +6,7 @@
 // instrumentation's own vocabulary. Nothing is scored, sampled or modeled: a
 // finding the reader clicks through to must be exactly what the spans say.
 
-import type { AiSessionSpan } from "@maple/domain/http"
+import type { AiSessionSpan } from "@maple/domain/http/ai-sessions"
 
 import { formatNumber, formatSessionDuration } from "@maple/domain/format"
 import { clipDetail, failureDetailText } from "./failure-text"

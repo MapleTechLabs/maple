@@ -3,7 +3,7 @@
 /** The Email preferences tab's reads, writes and the draft rules, as `page/settings/account/email-preferences`. */
 import { DigestSubscriptionResponse, UpsertDigestSubscriptionRequest } from "@maple/domain/http"
 import { Command, Query } from "effect/ui"
-import { formatWarehouseDateTime, snapRangeForCache } from "@maple/query-engine"
+import { formatWarehouseDateTime, snapRangeForCache } from "@maple/query-client"
 import { failureMessage, LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Clock, Effect, Predicate, Schema, String as Str } from "effect"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"

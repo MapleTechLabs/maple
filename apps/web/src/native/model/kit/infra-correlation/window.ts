@@ -2,7 +2,7 @@ import {
 	formatWarehouseDateTime,
 	resolveRelativeRangeToWarehouse,
 	snapRangeForCache,
-} from "@maple/query-engine"
+} from "@maple/query-client"
 import { snapTimestamp } from "@maple/web-data/lib/time-range"
 import { normalizeTimestampInput } from "@maple/ui/lib/timezone-format"
 import { Clock, Effect, Option } from "effect"

@@ -4,7 +4,7 @@ import {
 	rawSqlHasValueColumn,
 	type RuleFormState,
 } from "@maple/web-data/alerts/form-utils"
-import { buildTimeseriesQuerySpec } from "@maple/query-engine/query-builder"
+import { buildTimeseriesQuerySpec } from "@maple/query-client/query-builder"
 import { SERIES_REDUCER_TO_ALERT_REDUCER, toQueryBuilderDataSource } from "@maple/query-model"
 import { dataSourceQuerySet, dataSourceRawSql, dataSourceTransform } from "@maple/widgets/dashboard"
 import { Array as Arr, Option, String as Str } from "effect"

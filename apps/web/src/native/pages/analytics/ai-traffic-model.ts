@@ -9,7 +9,7 @@ import {
 	type AiCrawlPurpose,
 	type AiProduct,
 } from "@maple/domain/ai-traffic"
-import { parseWarehouseDateTime } from "@maple/query-engine"
+import { parseWarehouseDateTime } from "@maple/query-client"
 
 import type {
 	WebAnalyticsAiCrawler,

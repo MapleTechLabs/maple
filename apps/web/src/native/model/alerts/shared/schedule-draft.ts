@@ -16,7 +16,7 @@ import type {
 	V2OnCallSchedule,
 	V2OnCallScheduleCreateParams,
 } from "@maple/domain/http/v2"
-import { zonedDateParts, zonedPartsToEpochMs } from "@maple/query-engine/datetime"
+import { zonedDateParts, zonedPartsToEpochMs } from "@maple/query-client/datetime"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
 import { msIso } from "../../kit/alert-time"
 import { toEpochMs } from "@maple/ui/lib/time-format"

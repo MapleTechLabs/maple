@@ -4,7 +4,7 @@
 import { Command, Subscription } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { AuditActorType, AuditOutcome } from "@maple/domain/http"
-import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine/datetime"
+import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-client/datetime"
 import { Array as Arr, DateTime, Effect, Option, Schema, Stream, String as Str } from "effect"
 import { readToday } from "../../../model/kit/custom-range"
 import {

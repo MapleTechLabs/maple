@@ -2,7 +2,7 @@ import type { MetricDistributionRow, MetricExemplarRow } from "@maple/domain/htt
 import { formatValueByUnit } from "@maple/ui/lib/format"
 import type { ExemplarDot } from "@maple/views/charts/exemplar-overlay"
 import { Array as Arr, DateTime, Option, Order, Record as Rec, String as Str } from "effect"
-import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
+import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-client"
 import { keepsMetricUnit } from "./detail-derive"
 
 // The histogram distribution as heatmap points, the exemplars as chart dots and rows, and the

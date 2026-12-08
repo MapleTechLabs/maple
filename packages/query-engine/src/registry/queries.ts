@@ -58,10 +58,10 @@ import type {
 	WebAnalyticsAiCrawlersRequest,
 	SecurityExposureRequest,
 	SecurityRuntimesRequest,
-} from "@maple/domain/http"
+} from "@maple/domain/http/query-engine"
 import { Match, String as Str } from "effect"
 import { SESSION_LIVE_WINDOW_SECONDS } from "@maple/domain/query-engine"
-import { MAX_TIMESERIES_POINTS } from "../limits"
+import { MAX_TIMESERIES_POINTS } from "@maple/query-client"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "../datetime"
 import { attributeIndexMode, logBodySearchMode } from "../capabilities"
 import * as CH from "../ch"

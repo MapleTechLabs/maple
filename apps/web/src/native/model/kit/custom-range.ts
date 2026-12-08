@@ -3,7 +3,7 @@ import {
 	formatWarehouseDateTime,
 	zonedDateParts,
 	zonedPartsToEpochMs,
-} from "@maple/query-engine/datetime"
+} from "@maple/query-client/datetime"
 import { Effect, Option, Schema, String as Str } from "effect"
 import * as Calendar from "@maple/views/data/calendar-date"
 

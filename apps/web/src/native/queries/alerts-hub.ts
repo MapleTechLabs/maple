@@ -13,7 +13,7 @@ import {
 	V2Slo,
 	V2SloStatus,
 } from "@maple/domain/http/v2"
-import { formatWarehouseDateTime, snapRangeForCache } from "@maple/query-engine"
+import { formatWarehouseDateTime, snapRangeForCache } from "@maple/query-client"
 import { getServiceOverview } from "@maple/web-data/warehouse/services"
 import { Command, Query } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"

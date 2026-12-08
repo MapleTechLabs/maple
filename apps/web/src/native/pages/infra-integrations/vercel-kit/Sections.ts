@@ -8,7 +8,7 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import type { VercelDeploymentSummary, VercelInfraFunction } from "@maple/domain/http"
-import { formatWarehouseDateTime } from "@maple/query-engine"
+import { formatWarehouseDateTime } from "@maple/query-client"
 import { ERROR_RATE_TEXT, errorRateLevel } from "@maple/ui/lib/error-rate"
 import { EMPTY_VALUE, formatLatency, formatNumber, formatPercent } from "@maple/ui/lib/format"
 import { TONE_TEXT } from "@maple/ui/lib/tone"

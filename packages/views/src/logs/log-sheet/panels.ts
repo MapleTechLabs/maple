@@ -1,4 +1,4 @@
-import { formatWarehouseDateTime, formatWarehouseDateTimeMs } from "@maple/query-engine"
+import { formatWarehouseDateTime, formatWarehouseDateTimeMs } from "@maple/query-client"
 import { snapTimestamp } from "@maple/web-data/lib/time-range"
 import { computeTraceTimeWindow } from "@maple/web-data/lib/trace-time-window"
 import { TraceId } from "@maple/domain"

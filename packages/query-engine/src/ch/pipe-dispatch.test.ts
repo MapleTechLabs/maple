@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Schema, Array as Arr, String as Str } from "effect"
-import { OrgId } from "@maple/domain/http"
+import { OrgId } from "@maple/primitives"
 import { compilePipeQuery as lowerPipeQuery } from "./pipe-dispatch"
 import { baselineWarehouseCapabilities } from "../capabilities"
 

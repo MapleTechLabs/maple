@@ -1,4 +1,4 @@
-import { formatWarehouseDateTime, snapRangeForCache } from "@maple/query-engine"
+import { formatWarehouseDateTime, snapRangeForCache } from "@maple/query-client"
 import { Clock, Effect, Array as Arr } from "effect"
 import { loadServicesFacets } from "../../../queries/overview"
 

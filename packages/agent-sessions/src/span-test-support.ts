@@ -6,7 +6,7 @@
 // AI span", stamped as the ingest gateway would; each test overrides only the
 // attribute its rule reads.
 
-import type { AiSessionGenAiValues, AiSessionSpan } from "@maple/domain/http"
+import type { AiSessionGenAiValues, AiSessionSpan } from "@maple/domain/http/ai-sessions"
 import { formatWarehouseDateTimeMs } from "@maple/query-engine"
 import { Array as Arr } from "effect"
 

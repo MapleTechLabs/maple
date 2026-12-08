@@ -2,7 +2,7 @@
 // plots. Counts and rates are laid over the complete bucket timeline with
 // zeros, so a monotone curve never interpolates across an empty stretch.
 
-import { bucketTimeline } from "@maple/query-engine"
+import { bucketTimeline } from "@maple/query-client"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import type { ChartWindow } from "./time"
 import { Array as Arr } from "effect"

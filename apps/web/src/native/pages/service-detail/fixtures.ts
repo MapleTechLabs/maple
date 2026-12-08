@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The service page on fixture data, for its tests and lab entries: no API, no writes. */
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { formatWarehouseDateTime } from "@maple/query-engine"
+import { formatWarehouseDateTime } from "@maple/query-client"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { Array as Arr, Effect, Layer, Stream } from "effect"
 import { resolveWindow } from "../../../data/time-range"

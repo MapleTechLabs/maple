@@ -7,8 +7,8 @@ import {
 } from "@maple/domain/http"
 import type { MetricsFilters } from "@maple/domain/query-engine"
 import { MetricsQueryDraftSchema } from "@maple/query-model"
-import { buildTimeseriesQuerySpec } from "@maple/query-engine/query-builder"
-import { resolveTimeseriesBucketSpec } from "@maple/query-engine/query-set"
+import { buildTimeseriesQuerySpec } from "@maple/query-client/query-builder"
+import { resolveTimeseriesBucketSpec } from "@maple/query-client/query-set"
 import { MapleInternalHttp } from "./warehouse-services"
 import {
 	WarehouseDateTimeString,

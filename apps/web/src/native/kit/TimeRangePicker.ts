@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Command, Mount, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
-import { resolveRelativeRangeToWarehouse } from "@maple/query-engine"
-import { parseWarehouseDateTime, relativeRangeSeconds } from "@maple/query-engine/datetime"
+import { resolveRelativeRangeToWarehouse } from "@maple/query-client"
+import { parseWarehouseDateTime, relativeRangeSeconds } from "@maple/query-client/datetime"
 import { presetLabel } from "@maple/ui/lib/time-preset"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"

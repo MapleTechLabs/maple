@@ -325,6 +325,7 @@
 				"packages/ui/src/lib/replay-format.ts",
 				"packages/web-data/**",
 				"packages/db/scripts/**",
+				"packages/query-client/src/datetime.ts",
 				"packages/query-engine/src/datetime.ts",
 				"scripts/**",
 				"examples/**"

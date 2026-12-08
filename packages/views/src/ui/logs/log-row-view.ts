@@ -1,4 +1,4 @@
-import { warehouseDateTimeToIso, type LogRow } from "@maple/query-engine"
+import { warehouseDateTimeToIso, type LogRow } from "@maple/query-client"
 import { getServiceColor } from "@maple/ui/lib/colors"
 import { EMPTY_VALUE } from "@maple/ui/lib/empty-value"
 import { countLabel } from "@maple/ui/lib/format"

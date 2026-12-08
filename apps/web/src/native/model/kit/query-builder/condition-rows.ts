@@ -6,7 +6,7 @@ import {
 	quoteWhereValue,
 	splitWhereClause,
 } from "@maple/domain/where-clause"
-import { type QueryBuilderDataSource, whereKeyMatchesAnyOf } from "@maple/query-engine/query-builder"
+import { type QueryBuilderDataSource, whereKeyMatchesAnyOf } from "@maple/query-client/query-builder"
 import { Array as Arr, Option, Result, Schema, String as Str } from "effect"
 
 // The condition builder's rows and their two-way mapping to the where-clause string

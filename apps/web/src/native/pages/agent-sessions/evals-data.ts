@@ -1,6 +1,6 @@
 // The evals pages' shared readings of a score set: pass rate, mean, a score's verdict tone.
 import type { AiEvaluationMeasures, AiEvaluationScore } from "@maple/domain/http"
-import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
+import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-client"
 import { formatNumber, formatPercentColumn } from "@maple/ui/lib/format"
 import type { Tone } from "@maple/ui/lib/tone"
 import type { TypographyTone } from "@maple/views/kit/Typography"

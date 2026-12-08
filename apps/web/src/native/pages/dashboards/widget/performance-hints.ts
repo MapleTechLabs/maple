@@ -1,5 +1,5 @@
 import { parseWhereClause, normalizeKey } from "@maple/domain/where-clause"
-import { TRACE_LIST_MV_ATTR_MAP, TRACE_LIST_MV_RESOURCE_MAP } from "@maple/query-engine/traces-shared"
+import { TRACE_LIST_MV_ATTR_MAP, TRACE_LIST_MV_RESOURCE_MAP } from "@maple/query-client/traces-shared"
 import { Array as Arr, String as Str } from "effect"
 
 export interface PerformanceHint {

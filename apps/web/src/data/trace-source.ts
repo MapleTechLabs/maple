@@ -1,4 +1,4 @@
-import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
+import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-client"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import {
 	type SpanLogsRequest,

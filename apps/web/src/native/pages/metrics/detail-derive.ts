@@ -2,7 +2,7 @@ import {
 	resetAggregationForMetricType,
 	type MetricsQueryDraft,
 	type QueryBuilderMetricType,
-} from "@maple/query-engine/query-builder"
+} from "@maple/query-client/query-builder"
 import { type MetricsQueryDraftSchema, toQueryBuilderMetricType } from "@maple/query-model"
 import type { MetricRow } from "./shared"
 import { METRICS_PERCENTILES } from "@maple/domain/query-engine"

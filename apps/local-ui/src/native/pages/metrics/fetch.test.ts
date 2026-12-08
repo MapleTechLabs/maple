@@ -1,4 +1,4 @@
-import { MAX_SPARKLINES_POINTS } from "@maple/query-engine"
+import { MAX_SPARKLINES_POINTS } from "@maple/query-client"
 import { Array as Arr, Effect, Schema, String as Str } from "effect"
 import { HttpClient, HttpClientResponse, type HttpClientRequest } from "effect/http"
 import { describe, expect, it } from "vitest"
@@ -89,7 +89,8 @@ describe("fetchSparklines batching and coarsening", () => {
 		expect(Arr.map(captured, (c) => c.metricNames.length)).toEqual([13, 13, 13, 13, 8])
 		for (const batch of captured) {
 			expect(batch.bucketSeconds).toBe(3600)
-			const maxRows = batch.metricNames.length * (Math.ceil(THIRTY_DAYS_SECONDS / batch.bucketSeconds) + 2)
+			const maxRows =
+				batch.metricNames.length * (Math.ceil(THIRTY_DAYS_SECONDS / batch.bucketSeconds) + 2)
 			expect(maxRows).toBeLessThanOrEqual(MAX_SPARKLINES_POINTS)
 		}
 		expect(Arr.map(sparklines, (s) => s.metricName).sort()).toEqual([...sixtyMetricNames].sort())
@@ -104,7 +105,8 @@ describe("fetchSparklines batching and coarsening", () => {
 		for (const batch of captured) {
 			expect(batch.bucketSeconds).toBe(expectedCoarsened)
 			expect(batch.metricNames.length).toBe(1)
-			const maxRows = batch.metricNames.length * (Math.ceil(THIRTY_DAYS_SECONDS / batch.bucketSeconds) + 2)
+			const maxRows =
+				batch.metricNames.length * (Math.ceil(THIRTY_DAYS_SECONDS / batch.bucketSeconds) + 2)
 			expect(maxRows).toBeLessThanOrEqual(MAX_SPARKLINES_POINTS)
 		}
 		expect(Arr.map(sparklines, (s) => s.metricName).sort()).toEqual([...sixtyMetricNames].sort())

@@ -1,7 +1,7 @@
 // The add-to-dashboard dialog's state and widget: the explorer's query as a chart widget on an
 // existing dashboard, or on a new one created with it.
 import { TimeRangeSchema } from "@maple/domain/http"
-import { resolveRelativeRangeToWarehouse } from "@maple/query-engine"
+import { resolveRelativeRangeToWarehouse } from "@maple/query-client"
 import type { MetricsQueryDraftSchema } from "@maple/query-model"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { chartUnitFromOtel } from "@maple/views/lib/otel-units"

@@ -1,5 +1,5 @@
 import { Clock, Effect, Schema, Array as Arr } from "effect"
-import { coerceErrorsByTypeRows, coerceErrorsSummary, warehouseDateTimeToIso } from "@maple/query-engine"
+import { coerceErrorsByTypeRows, coerceErrorsSummary, warehouseDateTimeToIso } from "@maple/query-client"
 import { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
 import {
 	DeploymentEnvironment,

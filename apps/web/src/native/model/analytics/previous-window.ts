@@ -1,4 +1,4 @@
-import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
+import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-client"
 
 /**
  * The window immediately before this one, of the same length: the baseline the

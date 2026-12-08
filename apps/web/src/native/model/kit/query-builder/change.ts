@@ -3,7 +3,7 @@ import {
 	type QueryBuilderQueryDraft,
 	resetAggregationForMetricType,
 	resetQueryForDataSource,
-} from "@maple/query-engine/query-builder"
+} from "@maple/query-client/query-builder"
 import {
 	QUERY_BUILDER_DATA_SOURCES,
 	QUERY_BUILDER_METRIC_TYPES,

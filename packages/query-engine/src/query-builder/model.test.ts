@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
 import { OrgId } from "@maple/domain"
 import { tracesBreakdownQuery } from "../ch/queries/traces"
-import type { QueryBuilderQueryDraftPayload } from "@maple/domain/http"
+import type { QueryBuilderQueryDraftPayload } from "@maple/query-model"
 import type { QueryBuilderDataSource } from "@maple/query-model"
 import {
 	AGGREGATIONS_BY_SOURCE,

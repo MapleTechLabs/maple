@@ -1,4 +1,4 @@
-import { createQueryDraft } from "@maple/query-engine/query-builder"
+import { createQueryDraft } from "@maple/query-client/query-builder"
 import { describe, expect, test } from "vitest"
 import { switchDataSource } from "./change"
 

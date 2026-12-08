@@ -20,7 +20,7 @@
 
 import { Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 
-import type { AiSessionSpan } from "@maple/domain/http"
+import type { AiSessionSpan } from "@maple/domain/http/ai-sessions"
 
 import {
 	classifyAiSpan,

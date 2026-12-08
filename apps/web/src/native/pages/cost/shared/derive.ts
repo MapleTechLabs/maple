@@ -10,7 +10,7 @@ import {
 	type CostSourceSummary,
 	type CostTimeseriesResponse,
 } from "@maple/domain/http"
-import { parseWarehouseDateTime, relativeRangeSeconds } from "@maple/query-engine/datetime"
+import { parseWarehouseDateTime, relativeRangeSeconds } from "@maple/query-client/datetime"
 import { EMPTY_VALUE } from "@maple/ui/lib/format"
 import { OTHER_LABEL } from "@maple/views/charts/series/bucket-series"
 import { Array as Arr, Option, Record as Rec, Schema, String as Str } from "effect"

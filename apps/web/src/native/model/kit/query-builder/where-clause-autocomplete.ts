@@ -2,7 +2,7 @@ import {
 	QUERY_BUILDER_METRIC_TYPES,
 	type QueryBuilderDataSource,
 	type QueryBuilderMetricType,
-} from "@maple/query-engine/query-builder"
+} from "@maple/query-client/query-builder"
 import { type Operator, normalizeKey as sharedNormalizeKey } from "@maple/domain/where-clause"
 import { FUNNEL_POPULATION_FILTER_FIELDS, type FunnelPopulationFilterField } from "@maple/query-model"
 import {

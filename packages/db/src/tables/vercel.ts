@@ -1,5 +1,5 @@
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { VercelDrainState, VercelProjectScope } from "@maple/domain/http"
+import { VercelDrainState, VercelProjectScope } from "@maple/domain/http/integrations"
 import { OrgId, SourceId } from "@maple/primitives"
 import { Schema } from "effect"
 import { Sources } from "./sources"

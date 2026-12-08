@@ -1,5 +1,5 @@
 import { Array as Arr, Order } from "effect"
-import { formatWarehouseDateTime } from "@maple/query-engine"
+import { formatWarehouseDateTime } from "@maple/query-client"
 import { type DeployCheck, isErrorRateUp, isP95Up } from "./derive-deploys"
 import type { Operation } from "./data"
 

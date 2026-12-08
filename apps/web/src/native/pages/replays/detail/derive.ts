@@ -1,4 +1,4 @@
-import { formatWarehouseDateTime } from "@maple/query-engine"
+import { formatWarehouseDateTime } from "@maple/query-client"
 import { isSessionLive, sessionDurationMs } from "@maple/ui/lib/replay-format"
 import { parseChTimestampMs } from "../recording/replay-timeline"
 import { Option } from "effect"

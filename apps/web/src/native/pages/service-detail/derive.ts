@@ -2,7 +2,7 @@ import {
 	alignServiceApiBucketSeconds,
 	formatWarehouseDateTime,
 	parseWarehouseDateTime,
-} from "@maple/query-engine"
+} from "@maple/query-client"
 import { Option, Schema, Array as Arr } from "effect"
 import type { TimeWindow } from "../../../data/time-range"
 import type { PageContext } from "../../page-context"

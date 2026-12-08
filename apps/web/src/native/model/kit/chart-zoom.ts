@@ -1,4 +1,4 @@
-import { formatWarehouseDateTime } from "@maple/query-engine"
+import { formatWarehouseDateTime } from "@maple/query-client"
 import type { ChartRange } from "@maple/views/charts/linked-cursor"
 import type { TimeSearchPatch } from "./time-range-picker"
 

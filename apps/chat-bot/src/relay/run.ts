@@ -10,11 +10,9 @@
 import type { ChatConnector, ConnectorCredentials, InboundEvent } from "@maple/chat-platform"
 import { connectors } from "@maple/chat-platform/connectors"
 import type { ChatConnectorId, OrgId } from "@maple/primitives"
-import {
-	AlertIncidentAckSource,
-	AlertIncidentId,
-	type IntegrationsPersistenceError,
-} from "@maple/domain/http"
+import { AlertIncidentAckSource } from "@maple/domain/http/alerts"
+import { AlertIncidentId } from "@maple/primitives"
+import type { IntegrationsPersistenceError } from "@maple/domain/http/integrations"
 import { AlertIncidentAckService } from "@maple/backend/services/alerts/AlertIncidentAckService"
 import { AlertChatCardService } from "@maple/backend/services/alerts/AlertChatCardService"
 import { runtimeTelemetry } from "@maple/infra/worker-telemetry"

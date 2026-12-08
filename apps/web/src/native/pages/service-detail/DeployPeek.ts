@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
-import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
+import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-client"
 import { formatErrorRate, formatLatency, formatNumber, formatRate } from "@maple/ui/lib/format"
 import { shortId } from "@maple/ui/lib/ids"
 import { LinkButton } from "@maple/views/kit/Button"

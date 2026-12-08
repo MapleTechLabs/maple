@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { SecurityExposureRequest } from "@maple/domain/http"
+import { SecurityExposureRequest } from "@maple/domain/http/query-engine"
 import { scannerTimelineBucketSeconds } from "./queries"
 
 const WINDOW = { startTime: "2026-10-01 00:00:00", endTime: "2026-10-31 00:00:00" }

@@ -7,7 +7,7 @@
 import { DashboardVariableSchema } from "@maple/widgets/dashboard"
 import { UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
-import { ALL_VALUE } from "@maple/query-engine"
+import { ALL_VALUE } from "@maple/query-client"
 import { EMPTY_VALUE } from "@maple/ui/lib/format"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"

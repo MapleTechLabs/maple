@@ -6,7 +6,7 @@
  */
 import { encodeJson } from "@maple/views/data/request-key"
 import { TimeRangeSchema } from "@maple/domain/http"
-import { resolveTimeRangeWindow } from "@maple/query-engine"
+import { resolveTimeRangeWindow } from "@maple/query-client"
 import { presetLabel } from "@maple/ui/lib/time-preset"
 import { Array as Arr, Option, Record as Rec, Schema } from "effect"
 import { resolveRefreshIntervalSeconds, variableValuesFromSearch } from "../../../route/dashboard-controls"

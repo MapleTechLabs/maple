@@ -7,6 +7,7 @@ import {
 	rawSqlIssue,
 	type RawSqlWorkload,
 } from "@maple/domain/raw-sql"
+import { RawSqlValidationError } from "@maple/domain/http/query-engine"
 import type { QueryProfileName, WarehouseQuerySettings } from "../profiles"
 import { alertQueryLimits } from "../datetime"
 import {

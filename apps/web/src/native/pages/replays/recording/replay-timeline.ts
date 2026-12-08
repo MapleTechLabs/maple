@@ -1,4 +1,4 @@
-import { parseWarehouseDateTime } from "@maple/query-engine/datetime"
+import { parseWarehouseDateTime } from "@maple/query-client/datetime"
 import { String as Str } from "effect"
 // Span ⇄ recording alignment
 //

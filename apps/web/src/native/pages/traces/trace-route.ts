@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The trace page's URL: its id, the list filters riding on it, and its correlation window. */
 import { TraceId } from "@maple/domain"
-import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
+import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-client"
 import { snapTimestamp } from "@maple/web-data/lib/time-range"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
 import { AppRoute, hrefOf } from "../../../route"

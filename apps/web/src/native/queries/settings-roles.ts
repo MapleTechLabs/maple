@@ -5,7 +5,7 @@ import { RoleKey, RoleListResponse, RoleMembersResponse } from "@maple/domain/ht
 import * as Policy from "@maple/domain/policy"
 import { Query } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { formatWarehouseDateTime, snapRangeForCache } from "@maple/query-engine"
+import { formatWarehouseDateTime, snapRangeForCache } from "@maple/query-client"
 import { Array as Arr, Clock, Effect, Schema } from "effect"
 import { MapleInternalApiClient } from "../../platform/api-clients"
 import { listRoleMembers, listRoles } from "../pages/settings/roles/roles"

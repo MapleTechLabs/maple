@@ -1,5 +1,5 @@
 import { DEFAULT_LIST_LIMIT, type DashboardDocument } from "@maple/domain/http"
-import { createQueryDraft } from "@maple/query-engine/query-builder"
+import { createQueryDraft } from "@maple/query-client/query-builder"
 import { makeQueryDataSource, makeRouteDataSource } from "@maple/widgets/dashboard"
 import type { EditorState, ListColumn, ListDataSource } from "./editor-state"
 import { buildListLogsParams } from "./list-logs-params"

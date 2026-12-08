@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { canonicalJSON } from "../canonical-json"
+import { canonicalJSON } from "@maple/query-client"
 import {
 	isTimeBucketQueryCachePolicy,
 	queryDefinitionCacheIdentity,

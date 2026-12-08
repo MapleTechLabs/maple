@@ -3,7 +3,7 @@
 /** The traces table: its columns, rows, virtualizer, peek clicks, footer and empty states. */
 import { Mount, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
-import { parseWarehouseDateTime } from "@maple/query-engine/datetime"
+import { parseWarehouseDateTime } from "@maple/query-client/datetime"
 import { formatDuration, formatNumber, pluralize } from "@maple/ui/lib/format"
 import { shortId } from "@maple/ui/lib/ids"
 import { formatTimestampInTimezone } from "@maple/ui/lib/timezone-format"

@@ -1,6 +1,6 @@
 import type { OrgId } from "@maple/domain"
 import type { TimeseriesPoint } from "@maple/domain/query-engine"
-import { canonicalJSON, normalizeCacheSetArrays } from "../canonical-json"
+import { canonicalJSON, normalizeCacheSetArrays } from "@maple/query-client"
 import { parseWarehouseDateTime } from "../datetime"
 import { Clock, Config, Context, Effect, Layer, Option, Array as Arr, String as Str } from "effect"
 import { EdgeCacheService, EdgeCacheWriteDeferral } from "@maple/cache"

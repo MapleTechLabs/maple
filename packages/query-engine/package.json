@@ -40,6 +40,7 @@
 		"@maple/domain": "workspace:*",
 		"@maple/primitives": "workspace:*",
 		"@maple/promql": "workspace:*",
+		"@maple/query-client": "workspace:*",
 		"@maple/query-model": "workspace:*",
 		"@maple/strings": "workspace:*",
 		"effect": "catalog:effect"

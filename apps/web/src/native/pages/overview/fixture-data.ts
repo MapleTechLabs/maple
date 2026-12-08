@@ -1,5 +1,5 @@
 /** The overview's fixture answers, shared by its parity baselines, Story tests and lab entry. */
-import { parseWarehouseDateTime } from "@maple/query-engine"
+import { parseWarehouseDateTime } from "@maple/query-client"
 import type { V2AnomalyServiceCount } from "@maple/domain/http/v2"
 import type { FixedMetricRow } from "@maple/views/charts/chart-spec"
 import type { SignalPresences } from "@maple/views/data/signal-presence"

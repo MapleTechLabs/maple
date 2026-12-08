@@ -3,8 +3,8 @@
 /** A metric's page body, as `page/metrics/detail/view*`: the actions, the query row and the panels. */
 import type { Html } from "effect/ui/html"
 import type { MetricExemplarRow } from "@maple/domain/http"
-import { examplePromqlFor, promqlNamesFor } from "@maple/query-engine/promql"
-import { getMetricsAggregations, type MetricsQueryDraft } from "@maple/query-engine/query-builder"
+import { examplePromqlFor, promqlNamesFor } from "@maple/query-client/promql"
+import { getMetricsAggregations, type MetricsQueryDraft } from "@maple/query-client/query-builder"
 import { countLabel, formatNumber } from "@maple/ui/lib/format"
 import type { TimeseriesAxisSpec } from "@maple/views/charts/chart-spec"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"

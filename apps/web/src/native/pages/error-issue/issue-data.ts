@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The error issue page's derived values: its window, chart grid, tab, investigation payload and markers. */
 import type { ErrorIssueDetailResponse, ErrorIssueDocument } from "@maple/domain/http"
-import { warehouseDateTimeToIso } from "@maple/query-engine"
+import { warehouseDateTimeToIso } from "@maple/query-client"
 import { AlertIncidentId } from "@maple/primitives"
 import type { V2InvestigationCreateParams } from "@maple/domain/http/v2"
 import { Array as Arr, Option, Schema } from "effect"

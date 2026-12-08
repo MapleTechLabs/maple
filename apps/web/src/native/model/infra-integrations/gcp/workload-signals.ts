@@ -1,7 +1,7 @@
 // A Google Cloud workload's detail page: its signal strips on one time axis, the figures beside
 // them and in the rail, and when the trace-gap callout shows. Pure.
 import type { GcpInfraServiceId } from "@maple/domain/gcp-infra"
-import type { ServiceOverview } from "@maple/query-engine"
+import type { ServiceOverview } from "@maple/query-client"
 import {
 	EMPTY_VALUE,
 	formatBytes,

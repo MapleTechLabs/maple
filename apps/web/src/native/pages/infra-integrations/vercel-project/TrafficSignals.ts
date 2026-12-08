@@ -7,7 +7,7 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import type { VercelInfraLatencyBucket, VercelInfraRequestBucket } from "@maple/domain/http"
-import { formatWarehouseDateTime } from "@maple/query-engine"
+import { formatWarehouseDateTime } from "@maple/query-client"
 import {
 	EMPTY_VALUE,
 	formatErrorRate,

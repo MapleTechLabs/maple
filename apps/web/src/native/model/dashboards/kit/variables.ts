@@ -4,7 +4,7 @@ import {
 	dashboardVariableOptionsQuery,
 	resolveDashboardVariableValue,
 	type VariableValues,
-} from "@maple/query-engine"
+} from "@maple/query-client"
 import { getLogsFacetValues } from "@maple/web-data/warehouse/logs"
 import { getMetricAttributeValues, getPromqlLabelValues } from "@maple/web-data/warehouse/metrics"
 import {
