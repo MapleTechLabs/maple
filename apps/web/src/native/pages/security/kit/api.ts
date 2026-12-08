@@ -11,18 +11,18 @@ import {
 import type { SecurityAuditRunId, SecurityAuditTargetId } from "@maple/domain/security-audit"
 import { Effect, Schema, Array as Arr, String as Str } from "effect"
 import { type LoadFailure, toLoadFailure, settled } from "@maple/views/data/load-failure"
-import { MapleAiClient, MapleInternalApiClient } from "../../../../platform/api-clients"
+import { MapleInternalApiClient, MapleSecurityAuditClient } from "../../../../platform/api-clients"
 
 // The security audit as Effects the Security Center's Commands wrap: the reads on the api Worker
-// (`securityAuditReads`, warm), the writes and settings on the ai Worker (`securityAudit`). Every
-// failure becomes the `displayError` body, whose `code` tells the gates apart.
+// (`securityAuditReads`, warm), the writes and settings on the security-audit Worker (`securityAudit`).
+// Every failure becomes the `displayError` body, whose `code` tells the gates apart.
 
-type Ai = typeof MapleAiClient.Service
+type SecurityAudit = typeof MapleSecurityAuditClient.Service
 type Internal = typeof MapleInternalApiClient.Service
 
-const call = <A, E, R>(run: (api: Ai) => Effect.Effect<A, E, R>) =>
+const call = <A, E, R>(run: (api: SecurityAudit) => Effect.Effect<A, E, R>) =>
 	Effect.gen(function* () {
-		const api = yield* MapleAiClient
+		const api = yield* MapleSecurityAuditClient
 		return yield* run(api)
 	}).pipe(settled)
 
@@ -104,13 +104,13 @@ export const toCreateFailure = (error: unknown): LoadFailure => {
 
 export const createTarget = (payload: SecurityAuditCreateTargetRequest) =>
 	Effect.gen(function* () {
-		const api = yield* MapleAiClient
+		const api = yield* MapleSecurityAuditClient
 		return yield* api.securityAudit.createTarget({ payload })
 	}).pipe(Effect.mapError(toCreateFailure), Effect.result)
 
 export const updateSettings = (payload: SecurityAuditUpdateSettingsRequest) =>
 	Effect.gen(function* () {
-		const api = yield* MapleAiClient
+		const api = yield* MapleSecurityAuditClient
 		return yield* api.securityAudit.updateSettings({ payload })
 	}).pipe(Effect.mapError(toCreateFailure), Effect.result)
 
@@ -151,7 +151,7 @@ export const toStartFailure = (error: unknown): LoadFailure => {
 
 export const startRun = (targetId: SecurityAuditTargetId, payload: SecurityAuditStartRunRequest = {}) =>
 	Effect.gen(function* () {
-		const api = yield* MapleAiClient
+		const api = yield* MapleSecurityAuditClient
 		return yield* api.securityAudit.startRun({ params: { targetId }, payload })
 	}).pipe(Effect.mapError(toStartFailure), Effect.result)
 

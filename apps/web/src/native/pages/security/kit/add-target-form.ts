@@ -33,7 +33,7 @@ import {
 	type Types,
 } from "effect"
 import { createTarget, INVALID_REQUEST_CODE, startRun } from "./api"
-import { MapleAiClient } from "../../../../platform/api-clients"
+import { MapleSecurityAuditClient } from "../../../../platform/api-clients"
 import { SecurityRunsTag, SecuritySettingsTag, SecurityTargetsTag } from "../../../queries/security-code"
 
 export const MAX_SCOPE_PATHS = 100
@@ -98,12 +98,14 @@ export const AddTargetEvents = UiSchema.TaggedEnum({
 /** A write changed the targets and runs, and so this month's spend. */
 const AFTER_WRITE = { invalidates: () => [SecurityTargetsTag, SecurityRunsTag, SecuritySettingsTag] }
 
-const onAi =
-	<Args, A>(write: (args: Args) => Effect.Effect<Result.Result<A, LoadFailure>, never, MapleAiClient>) =>
-	(client: typeof MapleAiClient.Service) =>
+const onSecurityAudit =
+	<Args, A>(
+		write: (args: Args) => Effect.Effect<Result.Result<A, LoadFailure>, never, MapleSecurityAuditClient>,
+	) =>
+	(client: typeof MapleSecurityAuditClient.Service) =>
 	(args: Args) =>
 		Effect.flatMap(write(args), (result) => Effect.fromResult(result)).pipe(
-			Effect.provideService(MapleAiClient, client),
+			Effect.provideService(MapleSecurityAuditClient, client),
 		)
 
 export class CreateSecurityTarget extends Command.Service<CreateSecurityTarget>()(
@@ -117,8 +119,10 @@ export class CreateSecurityTarget extends Command.Service<CreateSecurityTarget>(
 ) {
 	static readonly layer = this.toLayer(
 		Effect.map(
-			MapleAiClient,
-			onAi(({ payload }: { payload: SecurityAuditCreateTargetRequest }) => createTarget(payload)),
+			MapleSecurityAuditClient,
+			onSecurityAudit(({ payload }: { payload: SecurityAuditCreateTargetRequest }) =>
+				createTarget(payload),
+			),
 		),
 	)
 }
@@ -131,8 +135,8 @@ export class StartFirstRun extends Command.Service<StartFirstRun>()("securityCod
 }) {
 	static readonly layer = this.toLayer(
 		Effect.map(
-			MapleAiClient,
-			onAi(({ targetId }: { targetId: SecurityAuditTargetId }) => startRun(targetId)),
+			MapleSecurityAuditClient,
+			onSecurityAudit(({ targetId }: { targetId: SecurityAuditTargetId }) => startRun(targetId)),
 		),
 	)
 }

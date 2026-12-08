@@ -11,6 +11,7 @@ import {
 	MapleStack,
 	mapleWorkerProps,
 	SandboxWorker,
+	SecurityAuditWorker,
 } from "@maple/infra/cloudflare"
 import { WORKER_PURE_OPTIONS } from "@maple/infra/worker-build"
 import { IsolateAge } from "@maple/infra/isolate-age"
@@ -38,8 +39,10 @@ const props = Effect.gen(function* () {
 	if (globalThis.__ALCHEMY_RUNTIME__) return { main: import.meta.url }
 	const stack = yield* MapleStack
 	const { stage, region, domains, devEnv, db } = stack
-	// api keeps the hostname and OAuth, and forwards `/mcp` and chat to maple-ai.
+	// api keeps the hostname and OAuth, and forwards `/mcp` and chat to maple-ai,
+	// and `/api/security-audit/*` writes/settings to maple-security-audit.
 	const ai = yield* AiWorker
+	const securityAudit = yield* SecurityAuditWorker
 	// Resolved up front so a misconfigured deploy fails before applying anything.
 	// Absent on stages without a sandbox; repository scans are then neither queued nor run.
 	const sandbox = yield* Effect.serviceOption(SandboxWorker)
@@ -60,6 +63,7 @@ const props = Effect.gen(function* () {
 		env: {
 			...mapleDbEnv(db, "api"),
 			AI_WORKER: ai,
+			SECURITY_AUDIT_WORKER: securityAudit,
 			...(Option.isSome(sandbox) ? { SANDBOX: sandbox.value } : undefined),
 			// VCS sync batches hop through it so they run where placement applies.
 			[SELF_BINDING]: Cloudflare.Workers.Self,

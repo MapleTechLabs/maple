@@ -80,9 +80,9 @@
 		"require-yield": "off"
 	},
 	"overrides": [
-		// Effect AI toolkits live only in apps/ai; elsewhere `toLayer` is Effect UI's Query and Command services.
+		// Effect AI toolkits live in apps/ai, apps/security-audit, and packages/ai-platform; elsewhere `toLayer` is Effect UI's Query and Command services.
 		{
-			"files": ["apps/ai/**"],
+			"files": ["apps/ai/**", "apps/security-audit/**", "packages/ai-platform/**"],
 			"rules": { "maple/no-raw-tool-layer": "error" }
 		},
 		// The dashboard's design rules (docs/design-rules.md), on the apps and their kit.
@@ -481,7 +481,7 @@
 		// `any` burndown: drop each file as its casts get real types.
 		{
 			"files": [
-				"apps/ai/src/security-audit/workflow.run.test.ts",
+				"apps/security-audit/src/security-audit/workflow.run.test.ts",
 				"apps/api/scripts/bench-startup-cpu.ts",
 				"apps/api/src/workflows/ClickHouseSchemaApplyWorkflow.run.test.ts",
 				"packages/backend/src/platform/durable-step.test.ts",

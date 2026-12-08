@@ -309,6 +309,14 @@ export class AiWorkerFetcher extends Context.Service<AiWorkerFetcher, Option.Opt
 	static readonly none = Layer.succeed(this, Option.none())
 }
 
+/** maple-security-audit, which serves `/api/security-audit/*` writes/settings and hosts `SecurityAuditWorkflow`. `None` where unbound. */
+export class SecurityAuditWorkerFetcher extends Context.Service<
+	SecurityAuditWorkerFetcher,
+	Option.Option<Fetcher>
+>()("@maple/backend/platform/SecurityAuditWorkerFetcher") {
+	static readonly none = Layer.succeed(this, Option.none())
+}
+
 /** The repository sandbox Worker. `None` on a deployment that did not provision one. */
 export class SandboxFetcher extends Context.Service<SandboxFetcher, Option.Option<Fetcher>>()(
 	"@maple/backend/platform/SandboxFetcher",

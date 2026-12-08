@@ -14,7 +14,7 @@ import { Clock, Effect, Schema } from "effect"
 import { ParsedMarkdown, parseMarkdownTexts } from "../../../model/kit/markdown"
 import { SeverityBucket } from "../kit/findings"
 import { cancelRun, listRunEvents, startRun } from "../kit/api"
-import { MapleAiClient, MapleInternalApiClient } from "../../../../platform/api-clients"
+import { MapleInternalApiClient, MapleSecurityAuditClient } from "../../../../platform/api-clients"
 import {
 	SecurityFindingsTag,
 	SecurityRunLogTag,
@@ -165,11 +165,11 @@ export class StartAnotherRun extends Command.Service<StartAnotherRun>()("securit
 }) {
 	static readonly layer = this.toLayer(
 		Effect.map(
-			MapleAiClient,
+			MapleSecurityAuditClient,
 			(client) =>
 				({ targetId }) =>
 					Effect.flatMap(startRun(targetId), (result) => Effect.fromResult(result)).pipe(
-						Effect.provideService(MapleAiClient, client),
+						Effect.provideService(MapleSecurityAuditClient, client),
 					),
 		),
 	)
@@ -184,11 +184,11 @@ export class CancelSecurityRun extends Command.Service<CancelSecurityRun>()("sec
 }) {
 	static readonly layer = this.toLayer(
 		Effect.map(
-			MapleAiClient,
+			MapleSecurityAuditClient,
 			(client) =>
 				({ runId }) =>
 					Effect.flatMap(cancelRun(runId), (result) => Effect.fromResult(result)).pipe(
-						Effect.provideService(MapleAiClient, client),
+						Effect.provideService(MapleSecurityAuditClient, client),
 					),
 		),
 	)

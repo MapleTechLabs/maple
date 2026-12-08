@@ -1,7 +1,7 @@
 /**
- * Where this isolate runs, for the tick spans. A service-binding request carries no `request.cf`,
- * so the placed handler cannot read its colo off the request. Cloudflare's trace endpoint answers
- * with the data center the subrequest left from, which is where the isolate runs.
+ * Where this isolate runs, for placed-worker telemetry spans. A service-binding request carries no
+ * `request.cf`, so the placed handler cannot read its colo off the request. Cloudflare's trace
+ * endpoint answers with the data center the subrequest left from, which is where the isolate runs.
  */
 import { Effect, Option, Schema } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
@@ -9,10 +9,10 @@ import { HttpClient, HttpClientRequest } from "effect/http"
 export const TRACE_URL = "https://cloudflare.com/cdn-cgi/trace"
 const LOOKUP_TIMEOUT = "1500 millis"
 
-export class ColoLookupError extends Schema.TaggedError<ColoLookupError>()(
-	"@maple/alerting/errors/ColoLookupError",
-	{ message: Schema.String, cause: Schema.optionalKey(Schema.Defect()) },
-) {}
+export class ColoLookupError extends Schema.TaggedError<ColoLookupError>()("@maple/infra/ColoLookupError", {
+	message: Schema.String,
+	cause: Schema.optionalKey(Schema.Defect()),
+}) {}
 
 /** The `colo=` line of a `/cdn-cgi/trace` body, e.g. `IAD`. */
 const parseTraceColo = (body: string): Option.Option<string> =>
@@ -37,15 +37,15 @@ const fetchColo = Effect.gen(function* () {
 )
 
 /**
- * One trace request; `None` when it fails. The colo only labels tick spans, so a failure is a
+ * One trace request; `None` when it fails. The colo only labels spans, so a failure is a
  * warning on an Ok span, not an error. An isolate never moves, so callers cache the success.
  */
-export const lookupColo = Effect.fn("alerting.lookup_colo")(function* () {
+export const lookupColo = Effect.fn("worker.lookup_colo")(function* () {
 	return yield* fetchColo.pipe(
 		Effect.asSome,
-		Effect.catchTag("@maple/alerting/errors/ColoLookupError", (error) =>
+		Effect.catchTag("@maple/infra/ColoLookupError", (error) =>
 			Effect.annotateCurrentSpan("maple.colo.lookup_failure", error.message).pipe(
-				Effect.andThen(Effect.logWarning("Alerting colo lookup failed", error)),
+				Effect.andThen(Effect.logWarning("Worker colo lookup failed", error)),
 				Effect.as(Option.none<string>()),
 			),
 		),

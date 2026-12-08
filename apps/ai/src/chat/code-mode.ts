@@ -11,7 +11,7 @@ import { CodeExecutionLimits, type CodeExecutor } from "@yielded/agent/code-exec
 import * as CodeMode from "@yielded/agent/code-mode"
 import { Duration, Layer, Option, Array as Arr, Record as Rec, String as Str } from "effect"
 import { type Tool, Toolkit } from "effect/ai"
-import { type GenAiContent, toolLayerWithContent } from "../platform/genai-spans"
+import { type GenAiContent, toolLayerWithContent } from "@maple/ai-platform/genai-spans"
 import { TOOL_CONCURRENCY } from "./budgets"
 import { PR_REVIEW_TOOLS } from "./permissions"
 
