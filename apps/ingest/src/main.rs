@@ -1531,9 +1531,19 @@ async fn handle_not_found(uri: axum::http::Uri, headers: HeaderMap) -> ApiError 
 }
 
 async fn handle_method_not_allowed(method: Method, uri: axum::http::Uri) -> ApiError {
+    let path = uri.path();
+    if path == "/health" || path == "/ready" {
+        return ApiError::method_not_allowed(format!(
+            "HTTP method {method} is not allowed for {path}. Use GET."
+        ));
+    }
+    if path.starts_with("/v1/") {
+        return ApiError::method_not_allowed(format!(
+            "HTTP method {method} is not allowed for {path}. OTLP ingest endpoints accept POST."
+        ));
+    }
     ApiError::method_not_allowed(format!(
-        "HTTP method {method} is not allowed for {}. OTLP ingest endpoints accept POST.",
-        uri.path()
+        "HTTP method {method} is not allowed for {path}."
     ))
 }
 

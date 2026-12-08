@@ -262,7 +262,7 @@ const ConnectGuideWidget = Html.component({
 							ingestKey: $.model.ingestKey,
 						}),
 					),
-		SucceededTestTrace: ($) => $.evolve({ testTrace: { _tag: "Sent" }, needsKey: false }),
+		SucceededTestTrace: ($) => $.evolve({ testTrace: { _tag: "Sent" } }),
 		NeedsIngestKey: ($, { message }) =>
 			$.evolve({ testTrace: { _tag: "Failed", message }, needsKey: true }),
 		FailedTestTrace: ($, { message }) => $.evolve({ testTrace: { _tag: "Failed", message } }),
