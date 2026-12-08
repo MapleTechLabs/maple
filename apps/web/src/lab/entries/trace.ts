@@ -5,7 +5,7 @@ import { SpanId, TraceId } from "@maple/domain"
 import type { SpanNodeData, TraceData } from "@maple/views/traces/trace-data"
 import type { SpanEventData } from "@maple/views/traces/trace-source"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
-import { defineNativePage } from "../../native/island"
+import { defineNativePage } from "../../island"
 import {
 	FIXTURE_DB,
 	FIXTURE_FAILURE,
@@ -13,9 +13,9 @@ import {
 	FIXTURE_TRACE_DATA,
 	type TraceFixture,
 	traceIslandLayers,
-} from "../../native/pages/traces/fixtures"
-import { tracePageSpec } from "../../native/pages/traces/trace"
-import { TracePageNoDeps } from "../../native/pages/traces/TracePage"
+} from "../../pages/traces/fixtures"
+import { tracePageSpec } from "../../pages/traces/trace"
+import { TracePageNoDeps } from "../../pages/traces/TracePage"
 import { AppRoute } from "../../route"
 import type { TraceSearch } from "../../route/search"
 import type { LabData } from "../lab-state"

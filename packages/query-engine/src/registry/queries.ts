@@ -58,10 +58,10 @@ import type {
 	WebAnalyticsAiCrawlersRequest,
 	SecurityExposureRequest,
 	SecurityRuntimesRequest,
-} from "@maple/domain/http"
-import { Match } from "effect"
+} from "@maple/domain/http/query-engine"
+import { Match, String as Str } from "effect"
 import { SESSION_LIVE_WINDOW_SECONDS } from "@maple/domain/query-engine"
-import { MAX_TIMESERIES_POINTS } from "../limits"
+import { MAX_TIMESERIES_POINTS } from "@maple/query-client"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "../datetime"
 import { attributeIndexMode, logBodySearchMode } from "../capabilities"
 import * as CH from "../ch"
@@ -226,7 +226,14 @@ export const listLogs = defineQuery({
 	profile: "list",
 	// TS resolves this before inferring Payload from the three-argument compile.
 	settings: (payload: ListLogsRequest) => (payload.search ? LOGS_BODY_SEARCH_SETTINGS : undefined),
-	cache: timeRangeCache,
+	// Log-context panels pass the selected log's exact sub-second timestamp as one bound;
+	// snapping it would collide neighboring logs onto the same cached page.
+	cache: (payload: ListLogsRequest, nowMs: number) => {
+		const policy = timeRangeCache(payload, nowMs)
+		return Str.includes(".")(payload.startTime) || Str.includes(".")(payload.endTime)
+			? { ...policy, snapWindowSeconds: 0 }
+			: policy
+	},
 	capabilityAware: true,
 	compile: (payload: ListLogsRequest, orgId: OrgId, capabilities) =>
 		CH.compile(

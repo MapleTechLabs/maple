@@ -6,12 +6,12 @@ import { formatNumber } from "@maple/domain/format"
 import { countLabel } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, String as Str } from "effect"
-import { badgeVariants } from "../../ui/badge.styles"
-import { collapsiblePanelStyles } from "../../ui/collapsible.styles"
-import { emptyMessageStyles } from "../../ui/empty.styles"
-import { eyebrowVariants } from "../../ui/eyebrow.styles"
-import { type FilterOption, visibleFilterOptions } from "../../ui/filters/filter-section.helpers"
-import type { IconName } from "../../ui/icons.generated"
+import { badgeVariants } from "../badge.styles"
+import { collapsiblePanelStyles } from "../collapsible.styles"
+import { emptyMessageStyles } from "../empty.styles"
+import { eyebrowVariants } from "../eyebrow.styles"
+import { type FilterOption, visibleFilterOptions } from "./filter-section.helpers"
+import type { IconName } from "../icons.generated"
 import { Button } from "../Button"
 import { Checkbox, labelId } from "../Checkbox"
 import { Badge } from "../Display"
@@ -26,7 +26,7 @@ import { FilterSectionsMessage, type FilterSectionsModel, sectionOf } from "./Fi
 // it: searchable when long, tri-state with Only and Exclude when the page excludes values.
 // Alt+click on a label toggles the exclusion through the root's `altClickExclude` (`data-alt-exclude`).
 
-export type { FilterOption } from "../../ui/filters/filter-section.helpers"
+export type { FilterOption } from "./filter-section.helpers"
 
 export type FilterSectionConfig<M> = Readonly<{
 	title: string

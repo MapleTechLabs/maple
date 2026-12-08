@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Array as Arr } from "effect"
-import { editorCaseOf, editorLabPage, editorLabRoute } from "../../native/pages/status-pages/editor/lab"
-import { EDITOR_STATES } from "../../native/pages/status-pages/editor-states"
+import { editorCaseOf, editorLabPage, editorLabRoute } from "../../pages/status-pages/editor/lab"
+import { EDITOR_STATES } from "../../pages/status-pages/editor-states"
 import { nativeShellLab } from "../native-shell-lab"
 
 // `/lab/status-pages?item=<state>`: the status page editor (Effect UI) inside the real shell, one state

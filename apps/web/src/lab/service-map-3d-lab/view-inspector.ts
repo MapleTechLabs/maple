@@ -6,9 +6,9 @@ import {
 	formatRate,
 	health,
 	HEALTH_LABEL,
-} from "../../native/model/service-map/three/spatial-layout"
-import type { Node3D } from "../../native/model/service-map/three/types"
-import { machineBadge } from "../../native/model/service-map/badge"
+} from "../../pages/service-map/model/three/spatial-layout"
+import type { Node3D } from "../../pages/service-map/model/three/types"
+import { machineBadge } from "../../pages/service-map/model/badge"
 import { Lab3dMessage as Message } from "./model"
 import { healthDot, topology } from "./view-inventory"
 import { Array as Arr, String as Str } from "effect"

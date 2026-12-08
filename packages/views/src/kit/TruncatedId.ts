@@ -3,8 +3,8 @@
 import type { Html } from "effect/ui/html"
 import { type IdKind, shortId } from "@maple/ui/lib/ids"
 import { cn } from "@maple/ui/lib/utils"
-import type { CopyStatus } from "../ui/copy-button.helpers"
-import { truncatedIdCopyStyles, truncatedIdStyles } from "../ui/truncated-id.styles"
+import type { CopyStatus } from "./copy-button.helpers"
+import { truncatedIdCopyStyles, truncatedIdStyles } from "./truncated-id.styles"
 import { CopyButtonView } from "./CopyButton"
 
 // `TruncatedId` (Effect UI): a shortened id in mono with the full value as the native tooltip, as

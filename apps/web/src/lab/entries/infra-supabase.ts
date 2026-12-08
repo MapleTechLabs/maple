@@ -2,17 +2,17 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
 import { Array as Arr, Option } from "effect"
-import { defineNativePage } from "../../native/island"
-import { supabaseListPageSpec } from "../../native/pages/infra-integrations/supabase-list"
+import { defineNativePage } from "../../island"
+import { supabaseListPageSpec } from "../../pages/infra-integrations/supabase-list"
 import {
 	project,
 	row,
 	status,
 	SUPABASE_STATES,
 	type SupabaseAnswers,
-} from "../../native/pages/infra-integrations/supabase-list/fixture-data"
-import { supabaseIslandLayers } from "../../native/pages/infra-integrations/supabase-list/fixtures"
-import { SupabaseListPageNoDeps } from "../../native/pages/infra-integrations/supabase-list/SupabaseListPage"
+} from "../../pages/infra-integrations/supabase-list/fixture-data"
+import { supabaseIslandLayers } from "../../pages/infra-integrations/supabase-list/fixtures"
+import { SupabaseListPageNoDeps } from "../../pages/infra-integrations/supabase-list/SupabaseListPage"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 

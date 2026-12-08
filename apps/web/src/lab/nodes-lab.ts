@@ -6,13 +6,13 @@ import { EdgesLayer, FlowCanvas, FlowNode, NodesLayer } from "@maple/views/kit/f
 import { styleText } from "@maple/views/kit/style-text"
 import * as Canvas from "@maple/views/service-map/xyflow/canvas"
 import { Array as Arr, Effect, Option, Schema } from "effect"
-import { DashboardPage } from "../native/kit/DashboardPage"
+import { DashboardPage } from "../kit/DashboardPage"
 import {
 	edgeLabel,
 	edgeView,
 	nodeChildren,
 	ProvenanceMessage,
-} from "../native/pages/investigations/detail/view-canvas"
+} from "../pages/investigations/detail/view-canvas"
 import { buildNodeCatalogue } from "./node-catalogue/node-catalogue"
 
 // `/lab/nodes`: every provenance-canvas node and edge state in the investigation page's renderer

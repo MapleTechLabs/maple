@@ -4,7 +4,7 @@ import { Command, Component, Mount, UiSchema, type View } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, Duration, Effect, Option, Schema, Stream } from "effect"
-import { ChevronDownIcon } from "../ui/control-icons"
+import { ChevronDownIcon } from "./control-icons"
 import {
 	focusGuards,
 	guardId,
@@ -12,7 +12,7 @@ import {
 	sizePositioner,
 	triggerIdOf,
 	viewportId,
-} from "../ui/navigation-menu.helpers"
+} from "./navigation-menu.helpers"
 import {
 	navigationMenuContentStyles,
 	navigationMenuItemStyles,
@@ -25,12 +25,12 @@ import {
 	navigationMenuTriggerIconStyles,
 	navigationMenuTriggerStyle,
 	navigationMenuViewportStyles,
-} from "../ui/navigation-menu.styles"
-import { popupId, portalId } from "../ui/overlay/popup-state.helpers"
-import { anchoredPopup } from "../ui/overlay/anchored"
-import { Align, positionDefaults, Side } from "../ui/overlay/position"
-import { liftToTopLayer } from "../ui/overlay/top-layer"
-import { SR_ONLY_STYLE } from "../ui/overlay/transition.helpers"
+} from "./navigation-menu.styles"
+import { popupId, portalId } from "./overlay/popup-state.helpers"
+import { anchoredPopup } from "./overlay/anchored"
+import { Align, positionDefaults, Side } from "./overlay/position"
+import { liftToTopLayer } from "./overlay/top-layer"
+import { SR_ONLY_STYLE } from "./overlay/transition.helpers"
 import { IconTree } from "./IconTree"
 import { type Content, FocusGuard } from "./MenuView"
 import {
@@ -53,7 +53,7 @@ import { styleText } from "./style-text"
 // the pointer rests on it (50 ms); leaving trigger and popup closes it after 50 ms, as do Escape
 // (focus back on the trigger) and a press outside.
 
-export { rootId, triggerIdOf } from "../ui/navigation-menu.helpers"
+export { rootId, triggerIdOf } from "./navigation-menu.helpers"
 
 export const NavigationMenuProps = Schema.Struct({
 	id: Schema.String,

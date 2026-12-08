@@ -5,8 +5,8 @@
  */
 import type { AlertFlowGraph, AlertFlowNode, AlertFlowNodeOf } from "@maple/domain/alert-flows"
 import { isAlertFlowIncidentKind } from "@maple/domain/alert-flows"
-import type { AlertSeverity } from "@maple/domain/http"
-import { ALERT_SEVERITY_RANK } from "@maple/domain/http"
+import type { AlertSeverity } from "@maple/domain/http/alerts"
+import { ALERT_SEVERITY_RANK } from "@maple/domain/http/alerts"
 import { Array as Arr, Option, Order, Record as Rec, String as Str } from "effect"
 import {
 	type FlowRunContext,

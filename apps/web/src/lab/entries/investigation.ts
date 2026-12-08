@@ -1,15 +1,15 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Array as Arr, Option, String as Str } from "effect"
-import { defineNativePage } from "../../native/island"
-import { investigationPageSpec } from "../../native/pages/investigations/detail"
+import { defineNativePage } from "../../island"
+import { investigationPageSpec } from "../../pages/investigations/detail"
 import {
 	type InvestigationAnswers,
 	investigationIslandFixturePage,
-} from "../../native/pages/investigations/detail/fixtures"
-import { caseOf, investigationStates } from "../../native/pages/investigations/detail/states"
-import { FIXTURE_THREAD } from "../../native/pages/investigations/conversation/fixture-thread"
-import type { UIMessage } from "../../native/pages/investigations/conversation/ui-message"
+} from "../../pages/investigations/detail/fixtures"
+import { caseOf, investigationStates } from "../../pages/investigations/detail/states"
+import { FIXTURE_THREAD } from "../../pages/investigations/conversation/fixture-thread"
+import type { UIMessage } from "../../pages/investigations/conversation/ui-message"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 

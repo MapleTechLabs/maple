@@ -1,9 +1,9 @@
-import { formatWarehouseDateTime, formatWarehouseDateTimeMs } from "@maple/query-engine"
+import { formatWarehouseDateTime, formatWarehouseDateTimeMs } from "@maple/query-client"
 import { snapTimestamp } from "@maple/web-data/lib/time-range"
 import { computeTraceTimeWindow } from "@maple/web-data/lib/trace-time-window"
 import { TraceId } from "@maple/domain"
 import { Option, Schema, Array as Arr, String as Str } from "effect"
-import { LogRecord } from "@maple/views/ui/logs/log-row-view"
+import { LogRecord } from "@maple/views/kit/logs/log-row-view"
 import { LogsRequest } from "../log-source"
 
 // The reads behind the trace timeline and the context panel, sent while their panel is on show,

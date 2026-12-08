@@ -1,6 +1,6 @@
 // BOUNDARY: This module intentionally carries opaque values; callers decode them before domain use.
 import { Clock, Effect, Schema, Array as Arr } from "effect"
-import { coerceLogRow, coerceLogRows, type LogRow } from "@maple/query-engine"
+import { coerceLogRow, coerceLogRows, type LogRow } from "@maple/query-client"
 import { LogsFacetDimension, QueryEngineExecuteRequest } from "@maple/domain/query-engine"
 import { AttributeFilter, TraceId } from "@maple/domain"
 import {

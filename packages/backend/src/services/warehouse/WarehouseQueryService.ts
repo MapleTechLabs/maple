@@ -287,7 +287,7 @@ const createClickHouseSqlClient = (
 							: run()
 				return query.pipe(
 					Effect.mapBoth({
-						onSuccess: ({ data }) => ({ data }),
+						onSuccess: ({ data, responseBytes }) => ({ data, responseBytes }),
 						onFailure: (error) => clickHouseDriverError(error, redact),
 					}),
 				)
@@ -347,7 +347,7 @@ const readBody = <E, E2>(
 	body: Stream.Stream<Uint8Array, E>,
 	maxBytes: number | undefined,
 	onLimit: (maxBytes: number) => E2,
-): Effect.Effect<string, E | E2> =>
+): Effect.Effect<{ readonly text: string; readonly bytes: number }, E | E2> =>
 	Effect.suspend(() => {
 		const decoder = new TextDecoder("utf-8")
 		return body.pipe(
@@ -362,10 +362,10 @@ const readBody = <E, E2>(
 					return Effect.succeed({ parts: acc.parts, total })
 				},
 			),
-			Effect.map(({ parts }) => {
+			Effect.map(({ parts, total }) => {
 				const tail = decoder.decode()
 				if (tail.length > 0) parts.push(tail)
-				return Arr.join(parts, "")
+				return { text: Arr.join(parts, ""), bytes: total }
 			}),
 		)
 	})
@@ -452,12 +452,14 @@ const createTinybirdSqlClient = (
 								HttpClientRequest.bodyText(statement.text, "text/plain"),
 							),
 						)
-						const body = yield* readBody(bodyOf(response), limits?.maxBytes, (maxBytes) =>
-							responseLimitError("bytes", maxBytes),
+						const { text: body, bytes: responseBytes } = yield* readBody(
+							bodyOf(response),
+							limits?.maxBytes,
+							(maxBytes) => responseLimitError("bytes", maxBytes),
 						)
 						// A 2xx with an empty body is how zero rows can come back; it is a
 						// result, not a decode failure.
-						if (Str.trim(body) === "") return { data: [] }
+						if (Str.trim(body) === "") return { data: [], responseBytes }
 						const parsed = parseJsonUnknown(body)
 						if (
 							Result.isFailure(parsed) ||
@@ -476,7 +478,7 @@ const createTinybirdSqlClient = (
 						const data = parsed.success.data
 						if (limits !== undefined && data.length > limits.maxRows)
 							return yield* responseLimitError("rows", limits.maxRows)
-						return { data }
+						return { data, responseBytes }
 					}),
 				),
 			insert: (datasource, rows, options) =>

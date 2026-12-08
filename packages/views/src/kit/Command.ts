@@ -4,9 +4,9 @@ import { Mount, type View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, Effect, Stream, String as Str } from "effect"
-import * as A from "../ui/autocomplete.styles"
-import { filterItems, itemId, listId } from "../ui/combobox.helpers"
-import { trackCommandMotion } from "../ui/command-motion"
+import * as A from "./autocomplete.styles"
+import { filterItems, itemId, listId } from "./combobox.helpers"
+import { trackCommandMotion } from "./command-motion"
 import {
 	commandEmptyStyles,
 	commandFooterStyles,
@@ -17,9 +17,9 @@ import {
 	commandItemStyles,
 	commandListStyles,
 	commandShortcutStyles,
-} from "../ui/command.styles"
-import { kbdGroupStyles } from "../ui/kbd.styles"
-import { applyScrollOverflow, trackScrollbar } from "../ui/scroll-area.helpers"
+} from "./command.styles"
+import { kbdGroupStyles } from "./kbd.styles"
+import { applyScrollOverflow, trackScrollbar } from "./scroll-area.helpers"
 import { AutocompleteField } from "./Autocomplete"
 import type { ComboboxViewParts } from "./Combobox"
 import { ComboboxHiddenInput } from "./ComboboxView"

@@ -10,20 +10,19 @@
 import { createHmac, hkdfSync, timingSafeEqual } from "node:crypto"
 import { type ClerkClient, createClerkClient } from "@clerk/backend"
 import * as Clerk from "@distilled.cloud/clerk"
+import { AuthMode, OrgId, RoleName, UserId } from "@maple/primitives"
 import {
-	AuthMode,
 	AuthorizationUnavailableError,
 	OrganizationAccessDeniedError,
-	OrgId,
-	RoleName,
-	SelfHostedAuthDisabledError,
-	SelfHostedInvalidPasswordError,
-	SelfHostedLoginResponse,
 	type SessionImpersonation,
 	type TenantContext,
 	UnauthorizedError,
-	UserId,
-} from "@maple/domain/http"
+} from "@maple/domain/http/tenant"
+import {
+	SelfHostedAuthDisabledError,
+	SelfHostedInvalidPasswordError,
+	SelfHostedLoginResponse,
+} from "@maple/domain/http/auth"
 import * as Policy from "@maple/domain/policy"
 import {
 	Cache,

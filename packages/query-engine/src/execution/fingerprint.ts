@@ -1,6 +1,6 @@
 import { splitTerminalClauses } from "@maple-dev/effect-orm/sql"
-import { Option, String as Str } from "effect"
-import { codeUnitAt } from "@maple/strings"
+import { Array as Arr, String as Str } from "effect"
+import { codeUnitAt, indexOfFrom } from "@maple/strings"
 
 /**
  * Cap traced SQL at 16 KB. OTel's default attribute size limit is 32 KB, and
@@ -13,49 +13,49 @@ export const SQL_LOG_MAX = 1_000
 export const truncateSql = (s: string, maxLen: number) =>
 	s.length > maxLen ? Str.slice(0, maxLen)(s) + "...[truncated]" : s
 
-const IDENT_CHAR = /[A-Za-z0-9_]/
-/** The server reads `$` inside a bare identifier as part of it, so `a$t$` never opens a heredoc. */
-const IDENT_PART = /[A-Za-z0-9_$]/
-const NUMBER_CHAR = /[A-Za-z0-9_.]/
-const HEREDOC_TAG = /^\$[A-Za-z0-9_]*\$/
 /** A heredoc tag is short; the scan never looks further ahead for one. */
 const MAX_TAG = 130
 
-const at = (text: string, index: number): string => Option.getOrElse(Str.charAt(text, index), () => "")
-
-const from = (text: string, search: string, start: number): number =>
-	Option.match(Str.indexOf(search)(Str.slice(start)(text)), {
-		onNone: () => -1,
-		onSome: (offset) => start + offset,
-	})
+const isDigit = (c: number): boolean => c >= 48 && c <= 57
+/** `[A-Za-z0-9_]` */
+const isIdentStart = (c: number): boolean =>
+	(c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 95
+/** The server reads `$` inside a bare identifier as part of it, so `a$t$` never opens a heredoc. */
+const isIdentPart = (c: number): boolean => isIdentStart(c) || c === 36
+/** `[A-Za-z0-9_.]` */
+const isNumberChar = (c: number): boolean => isIdentStart(c) || c === 46
 
 /** Past a quoted run opened at `i`: `\` escapes and a doubled quote stay inside; unclosed runs to the end. */
-const quotedEnd = (sql: string, i: number, quote: string): number => {
+const quotedEnd = (sql: string, i: number, quoteCode: number): number => {
+	const len = sql.length
 	let j = i + 1
-	while (j < sql.length) {
-		const c = at(sql, j)
-		if (c === "\\") j += 2
-		else if (c === quote && at(sql, j + 1) === quote) j += 2
-		else if (c === quote) return j + 1
+	while (j < len) {
+		const c = codeUnitAt(sql, j)
+		if (c === 92 /* \ */) j += 2
+		else if (c === quoteCode && codeUnitAt(sql, j + 1) === quoteCode) j += 2
+		else if (c === quoteCode) return j + 1
 		else j++
 	}
-	return sql.length
+	return len
 }
 
 /** Past a block comment opened at `i`, nested as the server nests them; unclosed runs to the end. */
 const blockCommentEnd = (sql: string, i: number): number => {
+	const len = sql.length
 	let depth = 1
 	let j = i + 2
-	while (j < sql.length && depth > 0) {
-		if (at(sql, j) === "/" && at(sql, j + 1) === "*") {
+	while (j < len && depth > 0) {
+		const c = codeUnitAt(sql, j)
+		const next = codeUnitAt(sql, j + 1)
+		if (c === 47 /* / */ && next === 42 /* * */) {
 			depth++
 			j += 2
-		} else if (at(sql, j) === "*" && at(sql, j + 1) === "/") {
+		} else if (c === 42 /* * */ && next === 47 /* / */) {
 			depth--
 			j += 2
 		} else j++
 	}
-	return depth > 0 ? sql.length : j
+	return depth > 0 ? len : j
 }
 
 /**
@@ -66,56 +66,75 @@ const blockCommentEnd = (sql: string, i: number): number => {
  * and anything unclosed runs to the end. A pure lexer, so it uses local indices.
  */
 export const redactSqlLiterals = (sql: string): string => {
-	let out = ""
+	const len = sql.length
+	const parts: string[] = []
+	let chunkStart = 0
 	let i = 0
-	while (i < sql.length) {
-		const c = at(sql, i)
-		const next = at(sql, i + 1)
-		if ((c === "-" && next === "-") || (c === "/" && next === "/") || c === "#") {
-			const nl = from(sql, "\n", i)
-			out += c === "#" ? "#" : `${c}${next}`
-			i = nl === -1 ? sql.length : nl
-		} else if (c === "/" && next === "*") {
-			out += "/* */"
-			i = blockCommentEnd(sql, i)
-		} else if (c === "'") {
-			out += "?"
-			i = quotedEnd(sql, i, "'")
-		} else if (c === '"' || c === "`") {
-			const end = quotedEnd(sql, i, c)
-			out += Str.slice(i, end)(sql)
-			i = end
-		} else if (c === "$" && HEREDOC_TAG.test(Str.slice(i, i + MAX_TAG)(sql))) {
-			const tag = Option.getOrElse(
-				Option.map(Str.match(HEREDOC_TAG)(Str.slice(i, i + MAX_TAG)(sql)), ([open]) => open),
-				() => "$$",
-			)
-			const close = from(sql, tag, i + tag.length)
-			out += "?"
-			i = close === -1 ? sql.length : close + tag.length
-		} else if (/[0-9]/.test(c)) {
+
+	const replace = (end: number, replacement: string): void => {
+		if (i > chunkStart) parts.push(Str.slice(chunkStart, i)(sql))
+		parts.push(replacement)
+		i = end
+		chunkStart = end
+	}
+
+	while (i < len) {
+		const c = codeUnitAt(sql, i)
+		const next = codeUnitAt(sql, i + 1)
+		if (c === 45 /* - */ && next === 45 /* - */) {
+			const nl = indexOfFrom(sql, "\n", i)
+			replace(nl === -1 ? len : nl, "--")
+		} else if (c === 47 /* / */ && next === 47 /* / */) {
+			const nl = indexOfFrom(sql, "\n", i)
+			replace(nl === -1 ? len : nl, "//")
+		} else if (c === 35 /* # */) {
+			const nl = indexOfFrom(sql, "\n", i)
+			replace(nl === -1 ? len : nl, "#")
+		} else if (c === 47 /* / */ && next === 42 /* * */) {
+			replace(blockCommentEnd(sql, i), "/* */")
+		} else if (c === 39 /* ' */) {
+			replace(quotedEnd(sql, i, 39), "?")
+		} else if (c === 34 /* " */ || c === 96 /* ` */) {
+			i = quotedEnd(sql, i, c)
+		} else if (c === 36 /* $ */) {
+			const tagLimit = Math.min(len, i + MAX_TAG)
+			let k = i + 1
+			while (k < tagLimit && isIdentStart(codeUnitAt(sql, k))) k++
+			if (k < tagLimit && codeUnitAt(sql, k) === 36 /* $ */) {
+				const tagEnd = k + 1
+				const tag = Str.slice(i, tagEnd)(sql)
+				const close = indexOfFrom(sql, tag, tagEnd)
+				replace(close === -1 ? len : close + tag.length, "?")
+			} else {
+				i++
+			}
+		} else if (isDigit(c)) {
 			// Hex and binary have no exponent, so their `e` is a digit, never a sign's anchor.
-			const radix = c === "0" && /[xXbB]/.test(next)
+			const radix = c === 48 /* 0 */ && (next === 120 || next === 88 || next === 98 || next === 66)
 			let j = i + 1
-			while (j < sql.length) {
-				const d = at(sql, j)
-				const exponentSign = !radix && (d === "+" || d === "-") && /[eE]/.test(at(sql, j - 1))
-				if (NUMBER_CHAR.test(d) || exponentSign) j++
+			while (j < len) {
+				const d = codeUnitAt(sql, j)
+				const prev = codeUnitAt(sql, j - 1)
+				const exponentSign =
+					!radix &&
+					(d === 43 /* + */ || d === 45) /* - */ &&
+					(prev === 101 /* e */ || prev === 69) /* E */
+				if (isNumberChar(d) || exponentSign) j++
 				else break
 			}
-			out += "?"
-			i = j
-		} else if (IDENT_CHAR.test(c)) {
+			replace(j, "?")
+		} else if (isIdentStart(c)) {
 			let j = i + 1
-			while (j < sql.length && IDENT_PART.test(at(sql, j))) j++
-			out += Str.slice(i, j)(sql)
+			while (j < len && isIdentPart(codeUnitAt(sql, j))) j++
 			i = j
 		} else {
-			out += c
 			i++
 		}
 	}
-	return out
+
+	if (parts.length === 0) return sql
+	if (chunkStart < len) parts.push(Str.slice(chunkStart, len)(sql))
+	return Arr.join(parts, "")
 }
 
 /**

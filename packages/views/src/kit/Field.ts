@@ -3,15 +3,15 @@
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr } from "effect"
-import { describedBy, EYEBROW_LABEL, type FieldIds, type Model } from "../ui/field.helpers"
-import { fieldDescriptionStyles, fieldErrorStyles, fieldLabelStyles, fieldStyles } from "../ui/field.styles"
+import { describedBy, EYEBROW_LABEL, type FieldIds, type Model } from "./field.helpers"
+import { fieldDescriptionStyles, fieldErrorStyles, fieldLabelStyles, fieldStyles } from "./field.styles"
 import { type FieldState, fieldStateAttrs, Input, type InputOptions } from "./Input"
 
 // `Field` (Effect UI): a form control with its label, description and error, and the Base UI
 // field state they share, as `../ui/field` draws them. The owner keeps the field's `Model`
 // (`init`, `stateOf`) and moves it with `changedValue`, `focusedControl` and `blurredControl`.
 
-export { type FieldIds, type FieldState, init, Model, stateOf } from "../ui/field.helpers"
+export { type FieldIds, type FieldState, init, Model, stateOf } from "./field.helpers"
 
 /** The control's `input`: the new value. */
 export const changedValue = (model: Model, value: string): Model => ({ ...model, value })

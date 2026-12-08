@@ -17,7 +17,7 @@
 		"@floating-ui/dom": "1.8.0",
 		"@maple/chat-platform": "workspace:*",
 		"@maple/domain": "workspace:*",
-		"@maple/query-engine": "workspace:*",
+		"@maple/query-client": "workspace:*",
 		"@maple/strings": "workspace:*",
 		"@maple/ui": "workspace:*",
 		"@maple/web-data": "workspace:*",

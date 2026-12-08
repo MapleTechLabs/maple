@@ -1,4 +1,4 @@
-import { DEFAULT_HEATMAP_COLOR_SCALE, type HeatmapColorScale } from "@maple/domain/http"
+import { DEFAULT_HEATMAP_COLOR_SCALE, type HeatmapColorScale } from "@maple/domain/http/widget-types"
 import { countLabel } from "@maple/ui/lib/format"
 import { Option, Array as Arr, Record as Rec } from "effect"
 import type { Model } from "./chart"

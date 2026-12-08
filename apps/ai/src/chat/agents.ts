@@ -44,7 +44,7 @@ import {
 	TOOL_CONCURRENCY,
 } from "./budgets"
 import type { PermissionRuleset } from "@maple/domain/permission"
-import type { ResolvedModel } from "../platform/Llm"
+import type { ResolvedModel } from "@maple/ai-platform/llm"
 import { DEFAULT_RULESET, PR_REVIEW_RULESETS } from "./permissions"
 import {
 	CLOSE_OUT_PROMPT,

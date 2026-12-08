@@ -3,7 +3,7 @@ import {
 	AuthorizationUnavailableError,
 	OrganizationAccessDeniedError,
 	UnauthorizedError,
-} from "@maple/domain/http"
+} from "@maple/domain/http/tenant"
 import * as Policy from "@maple/domain/policy"
 import { Array as Arr, Effect, Exit, Layer, Option, Tracer } from "effect"
 import { TenantResolver, type TenantResolverApi } from "../auth/TenantResolver"

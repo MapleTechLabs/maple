@@ -4,8 +4,8 @@ import type { Html } from "effect/ui/html"
 import { initialsFrom } from "@maple/ui/lib/initials"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr } from "effect"
-import { warmAvatarTone } from "../ui/avatar-tone"
-import type { PersonCardPerson } from "../ui/person-avatar.helpers"
+import { warmAvatarTone } from "./avatar-tone"
+import type { PersonCardPerson } from "./person-avatar.helpers"
 import { AvatarFallback } from "./Display"
 import { HStack, VStack } from "./Stack"
 import { personTrigger } from "./TooltipTrigger"
@@ -14,7 +14,7 @@ import { Typography } from "./Typography"
 // `PersonAvatar`, `PersonLabel`, `PersonCard` and `PersonAvatarStack` (Effect UI): a member of the
 // org as a warm initials tile (or their own image), as `../ui/person-avatar` draws them.
 
-export type { PersonCardPerson } from "../ui/person-avatar.helpers"
+export type { PersonCardPerson } from "./person-avatar.helpers"
 
 const SIZE = { xs: "size-5", sm: "size-6", md: "size-8" } as const
 

@@ -1,11 +1,12 @@
 import { HttpApiBuilder } from "effect/http-api"
 import { CurrentTenant } from "@maple/domain/http"
-import { ActorId, ApiKeyId, OrgId, UserId } from "@maple/primitives"
+import { ActorId, ApiKeyId, AuditLogEntryId, OrgId, UserId } from "@maple/primitives"
 import {
+	decodeOffsetCursor,
 	decodePublicId,
 	encodePublicId,
+	LIST_LIMIT_DEFAULT,
 	MapleApiV2,
-	paginateOffsetQuery,
 	PublicIdPrefixes,
 	timestamp,
 	V2InsufficientPermissions,
@@ -13,7 +14,8 @@ import {
 } from "@maple/domain/http/v2"
 import type { V2AuditLogEntry } from "@maple/domain/http/v2"
 import type { AuditLogEntry } from "@maple/backend/services/audit/audit-event"
-import { Effect, Option, Schema, Array as Arr } from "effect"
+import { Effect, Option, Result, Schema, Array as Arr, String as Str } from "effect"
+import { Base64Url } from "effect/encoding"
 import { orgMemberDirectory } from "@/routes/org-member-directory"
 import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
 import { OrgMembersService } from "@maple/backend/services/org/OrgMembersService"
@@ -24,6 +26,73 @@ import { timestampMs } from "@maple/backend/platform/time"
 const decodeApiKeyIdOption = Schema.decodeUnknownOption(ApiKeyId)
 const decodeActorIdOption = Schema.decodeUnknownOption(ActorId)
 const decodeUserIdOption = Schema.decodeUnknownOption(UserId)
+
+/** Maximum legacy offset depth; keyset cursors (`alogc_…`) page arbitrarily deep in O(log N). */
+export const MAX_AUDIT_LOG_OFFSET = 10_000
+
+const AUDIT_LOG_CURSOR_PREFIX = "alogc_"
+const MAX_DATE_MS = 8_640_000_000_000_000
+
+const AuditLogCursorPartsJson = Schema.fromJsonString(
+	Schema.Tuple([
+		Schema.Number.check(
+			Schema.isInt(),
+			Schema.isGreaterThanOrEqualTo(0),
+			Schema.isLessThanOrEqualTo(MAX_DATE_MS),
+		),
+		AuditLogEntryId,
+	]),
+)
+const decodeAuditLogCursorParts = Schema.decodeUnknownOption(AuditLogCursorPartsJson)
+const encodeAuditLogCursorParts = Schema.encodeSync(AuditLogCursorPartsJson)
+
+/** Opaque keyset cursor on `(occurredAtMs, id)`, matching `ORDER BY occurredAt DESC, id DESC`. */
+export const encodeAuditLogCursor = (occurredAtMs: number, id: AuditLogEntryId): string =>
+	`${AUDIT_LOG_CURSOR_PREFIX}${Base64Url.encode(encodeAuditLogCursorParts([occurredAtMs, id]))}`
+
+export type AuditLogCursorTarget =
+	| { readonly offset: number; readonly before?: undefined }
+	| { readonly offset: 0; readonly before: { readonly occurredAtMs: number; readonly id: AuditLogEntryId } }
+
+/**
+ * Decode an optional pagination cursor: native keyset (`alogc_…`) or a bounded
+ * legacy offset (`off_…`) from an in-flight client.
+ */
+export const decodeAuditLogCursor = (
+	cursor: string | undefined,
+): Effect.Effect<AuditLogCursorTarget, ReturnType<typeof V2ParameterInvalid.make>> => {
+	if (cursor === undefined) {
+		return Effect.succeed({ offset: 0 })
+	}
+	if (Str.startsWith(AUDIT_LOG_CURSOR_PREFIX)(cursor)) {
+		const decoded = Base64Url.decodeString(Str.slice(AUDIT_LOG_CURSOR_PREFIX.length)(cursor))
+		if (Result.isFailure(decoded)) {
+			return Effect.fail(V2ParameterInvalid.make("Invalid pagination cursor.", { param: "cursor" }))
+		}
+		return Option.match(decodeAuditLogCursorParts(decoded.success), {
+			onNone: () =>
+				Effect.fail(V2ParameterInvalid.make("Invalid pagination cursor.", { param: "cursor" })),
+			onSome: ([occurredAtMs, id]) =>
+				Effect.succeed({
+					offset: 0,
+					before: { occurredAtMs, id },
+				}),
+		})
+	}
+	const offset = decodeOffsetCursor(cursor)
+	if (offset === null) {
+		return Effect.fail(V2ParameterInvalid.make("Invalid pagination cursor.", { param: "cursor" }))
+	}
+	if (offset > MAX_AUDIT_LOG_OFFSET) {
+		return Effect.fail(
+			V2ParameterInvalid.make(
+				"Pagination offset exceeds the maximum supported depth; narrow the time range with since/until.",
+				{ param: "cursor" },
+			),
+		)
+	}
+	return Effect.succeed({ offset })
+}
 
 type ActorIdentityFilter = Pick<AuditLogListFilters, "userId" | "apiKeyId" | "actorId">
 
@@ -185,47 +254,47 @@ export const HttpV2AuditLogLive = HttpApiBuilder.group(MapleApiV2, "auditLog", (
 								}),
 							)
 						: undefined
-				const page = yield* paginateOffsetQuery(query, ({ limit, offset }) =>
-					audit
-						.list(tenant.orgId, {
-							...(query.kind !== undefined && query.kind !== "all"
-								? { actionKind: query.kind }
-								: undefined),
-							...(query.actor_type !== undefined ? { actorType: query.actor_type } : undefined),
-							...identity,
-							...(affectedUser !== undefined ? { affectedUserId: affectedUser } : undefined),
-							...(query.action !== undefined ? { action: query.action } : undefined),
-							...(query.outcome !== undefined ? { outcome: query.outcome } : undefined),
-							...(query.resource_type !== undefined
-								? { resourceType: query.resource_type }
-								: undefined),
-							...(query.resource_id !== undefined
-								? { resourceId: query.resource_id }
-								: undefined),
-							...(query.changed !== undefined ? { changedField: query.changed } : undefined),
-							...(query.request_id !== undefined ? { requestId: query.request_id } : undefined),
-							...(query.since !== undefined
-								? { sinceMs: timestampMs(query.since) }
-								: undefined),
-							...(query.until !== undefined
-								? { untilMs: timestampMs(query.until) }
-								: undefined),
-							limit,
-							offset,
-						})
-						.pipe(
-							Effect.flatMap((rows) =>
-								rows.length === 0
-									? Effect.succeed([])
-									: directory(tenant.orgId).pipe(
-											Effect.map((known) =>
-												Arr.map(rows, (row) => toV2AuditLogEntry(row, known)),
-											),
-										),
-							),
-						),
-				)
-				return { object: "list" as const, ...page }
+				const limit = query.limit ?? LIST_LIMIT_DEFAULT
+				const cursor = yield* decodeAuditLogCursor(query.cursor)
+				const rows = yield* audit.list(tenant.orgId, {
+					...(query.kind !== undefined && query.kind !== "all"
+						? { actionKind: query.kind }
+						: undefined),
+					...(query.actor_type !== undefined ? { actorType: query.actor_type } : undefined),
+					...identity,
+					...(affectedUser !== undefined ? { affectedUserId: affectedUser } : undefined),
+					...(query.action !== undefined ? { action: query.action } : undefined),
+					...(query.outcome !== undefined ? { outcome: query.outcome } : undefined),
+					...(query.resource_type !== undefined
+						? { resourceType: query.resource_type }
+						: undefined),
+					...(query.resource_id !== undefined ? { resourceId: query.resource_id } : undefined),
+					...(query.changed !== undefined ? { changedField: query.changed } : undefined),
+					...(query.request_id !== undefined ? { requestId: query.request_id } : undefined),
+					...(query.since !== undefined ? { sinceMs: timestampMs(query.since) } : undefined),
+					...(query.until !== undefined ? { untilMs: timestampMs(query.until) } : undefined),
+					...(cursor.before !== undefined ? { before: cursor.before } : undefined),
+					limit: limit + 1,
+					offset: cursor.offset,
+				})
+				const hasMore = rows.length > limit
+				const pageRows = hasMore ? Arr.take(rows, limit) : rows
+				let data: ReadonlyArray<V2AuditLogEntry> = []
+				if (pageRows.length > 0) {
+					const known = yield* directory(tenant.orgId)
+					data = Arr.map(pageRows, (row) => toV2AuditLogEntry(row, known))
+				}
+				const last = Arr.last(pageRows)
+				const nextCursor =
+					hasMore && Option.isSome(last)
+						? encodeAuditLogCursor(last.value.occurredAt.getTime(), last.value.id)
+						: null
+				return {
+					object: "list" as const,
+					data,
+					has_more: hasMore,
+					next_cursor: nextCursor,
+				}
 			}),
 		)
 	}),

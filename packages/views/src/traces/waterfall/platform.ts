@@ -1,6 +1,6 @@
 import { CLOUDFLARE_ACCENT_CLASS, dbSystemAccentClass } from "@maple/ui/lib/cloud-platforms/accents"
 import { getCloudPlatform, pickAttr } from "@maple/views/service-map/trace-flow/cloud-platforms"
-import type { IconName } from "@maple/views/ui/icon.helpers"
+import type { IconName } from "@maple/views/kit/icon.helpers"
 import { String as Str } from "effect"
 
 // The `CloudPlatformInfo` fields a span row reads. The flow port's copy of the adapters gives

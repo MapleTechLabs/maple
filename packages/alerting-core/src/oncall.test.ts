@@ -1,6 +1,6 @@
 import { Array as Arr, Option, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import { OnCallOverride, OnCallScheduleConfig } from "@maple/domain/http"
+import { OnCallOverride, OnCallScheduleConfig } from "@maple/domain/http/oncall-schedules"
 import {
 	ONCALL_LOOKAROUND_MS,
 	absentParticipants,

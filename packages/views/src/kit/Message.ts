@@ -9,7 +9,7 @@ import {
 	messageGroupStyles,
 	messageHeaderStyles,
 	messageStyles,
-} from "../ui/message.styles"
+} from "./message.styles"
 
 // One chat message (Effect UI): avatar, header and bubbles, as `../ui/message` draws them.
 // Each part returns its builder: the caller adds the children.

@@ -239,7 +239,7 @@ export interface ServiceOverviewOpts {
 	excludedEnvironments?: readonly string[] | undefined
 	excludedNamespaces?: readonly string[] | undefined
 	excludedCommitShas?: readonly string[] | undefined
-	serviceName?: string
+	serviceName?: string | undefined
 	limit?: number
 }
 
@@ -280,7 +280,7 @@ export const serviceOverviewRowSchema = Schema.Struct({
 export type ServiceOverviewOutput = typeof serviceOverviewRowSchema.Type
 
 export interface ServiceCatalogOpts {
-	serviceName?: string
+	serviceName?: string | undefined
 	deploymentEnvironment?: string
 	serviceNamespace?: string
 	limit?: number
@@ -638,7 +638,7 @@ export function serviceReleasesTimelineQuery(
 
 export interface ServiceEnvironmentsOpts {
 	/** Omitted for the organization-wide list. */
-	serviceName?: string
+	serviceName?: string | undefined
 }
 
 export interface ServiceEnvironmentsOutput {

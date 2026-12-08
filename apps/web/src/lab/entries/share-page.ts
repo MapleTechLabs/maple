@@ -1,10 +1,10 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Array as Arr, Option } from "effect"
-import { defineNativePage } from "../../native/island"
-import { SHARE_STATES, SHARE_TOKEN, type ShareCase } from "../../native/pages/dashboards/share-states"
-import { sharePageSpec } from "../../native/pages/share"
-import { shareIslandFixturePage } from "../../native/pages/share/fixtures"
+import { defineNativePage } from "../../island"
+import { SHARE_STATES, SHARE_TOKEN, type ShareCase } from "../../pages/dashboards/share-states"
+import { sharePageSpec } from "../../pages/share"
+import { shareIslandFixturePage } from "../../pages/share/fixtures"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 

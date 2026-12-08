@@ -89,7 +89,7 @@ import {
 	renderPullRequestContext,
 } from "../src/mcp/tools/pull-request"
 import type { McpToolResult } from "../src/mcp/tools/types"
-import { layerLlm, loadLlmSettings, resolveReviewModel, type ResolvedModel } from "../src/platform/Llm"
+import { layerLlm, loadLlmSettings, resolveReviewModel, type ResolvedModel } from "@maple/ai-platform/llm"
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url))
 

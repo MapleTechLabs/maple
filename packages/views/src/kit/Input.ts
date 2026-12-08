@@ -2,14 +2,14 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { type FieldState, inputControlClassName, type InputSize } from "../ui/input.helpers"
-import { inputControlChromeStyles, inputControlLayoutStyles } from "../ui/input.styles"
+import { type FieldState, inputControlClassName, type InputSize } from "./input.helpers"
+import { inputControlChromeStyles, inputControlLayoutStyles } from "./input.styles"
 
 // `Input` (Effect UI): the single-line text input in the `input-control` span, as `../ui/input`
 // draws it. The builder that comes back is the `<input>` (the span is drawn around it), so the
 // caller controls it: `Input(h, { id }).value(model.name).on("input", ({ value }) => Changed({ value }))`.
 
-export { type FieldState, inputControlClassName, type InputSize } from "../ui/input.helpers"
+export { type FieldState, inputControlClassName, type InputSize } from "./input.helpers"
 
 /** Base UI's field state as `data-*` attributes, for `.attrs(...)`. */
 export const fieldStateAttrs = (

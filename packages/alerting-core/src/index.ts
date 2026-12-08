@@ -19,8 +19,8 @@ import type {
 	AlertEventType,
 	AlertEvaluationResult,
 	AlertSeverity,
-} from "@maple/domain/http"
-export type { AlertComparator, AlertEventType, AlertEvaluationStatus } from "@maple/domain/http"
+} from "@maple/domain/http/alerts"
+export type { AlertComparator, AlertEventType, AlertEvaluationStatus } from "@maple/domain/http/alerts"
 export * from "./tiers"
 export * from "./escalation"
 export * from "./oncall"

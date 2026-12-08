@@ -1,6 +1,6 @@
 import { Context, Effect, Layer, Option, String as Str } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
-import type { InternalScrapeTarget } from "@maple/domain/http"
+import type { InternalScrapeTarget } from "@maple/domain/http/scraper-internal"
 import { describeHttpClientError, guardPinned, readTextWithin } from "@maple/safe-fetch"
 import { HostResolver } from "@maple/safe-fetch/dns"
 import { classifyTargetStatus } from "./policy"

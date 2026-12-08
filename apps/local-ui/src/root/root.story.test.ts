@@ -7,7 +7,7 @@ import { Component } from "effect/ui"
 import { Story } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
-import type { RootRequest } from "../native/requests"
+import type { RootRequest } from "../requests"
 import { ProbeOutcome } from "../server/state"
 import {
 	ApplyTheme,

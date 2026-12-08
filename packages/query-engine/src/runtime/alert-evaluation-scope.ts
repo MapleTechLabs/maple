@@ -1,5 +1,6 @@
 import { Cache, Context, Effect, Equal, Exit, Hash, Option } from "effect"
-import type { QueryEngineValidationError, WarehouseQueryPathError } from "@maple/domain/http"
+import type { QueryEngineValidationError } from "@maple/domain/http/query-engine"
+import type { WarehouseQueryPathError } from "@maple/domain/http/warehouse-errors"
 import type { BucketGroupObs, QueryEngineWarehouse } from "./query-engine"
 
 type BucketError = QueryEngineValidationError | WarehouseQueryPathError

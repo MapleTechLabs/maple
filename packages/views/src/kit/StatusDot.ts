@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import type { StatusDotBaseOptions } from "../ui/status-dot.helpers"
-import { statusDotVariants } from "../ui/status-dot.styles"
+import type { StatusDotBaseOptions } from "./status-dot.helpers"
+import { statusDotVariants } from "./status-dot.styles"
 
 // `StatusDot` (Effect UI): a small static status dot in one of the kit's tones, decorative beside a
 // label, as `../ui/status-dot` draws it.

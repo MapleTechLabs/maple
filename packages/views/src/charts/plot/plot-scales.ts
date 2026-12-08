@@ -1,4 +1,4 @@
-import { timeZoneOffsetMs, zonedPartsToEpochMs } from "@maple/query-engine/datetime"
+import { timeZoneOffsetMs, zonedPartsToEpochMs } from "@maple/query-client/datetime"
 import { scaleLinear as niceableScaleLinear } from "@tanstack/charts-scales/linear"
 import { scaleLog, scaleTime, scaleUtc, type ScaleTime } from "d3-scale"
 

@@ -6,7 +6,7 @@ import {
 	type SearchConsoleTimeseriesRequest,
 	type SearchConsoleTopPagesRequest,
 	type SearchConsoleTopQueriesRequest,
-} from "@maple/domain/http"
+} from "@maple/domain/http/query-engine"
 import type { OrgId } from "@maple/domain"
 import * as CH from "../ch"
 import { timeRangeCache } from "../runtime/cache-policy"

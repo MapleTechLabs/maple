@@ -5,14 +5,10 @@
  */
 import { describe, expect, it } from "vitest"
 import { Effect, Schema } from "effect"
-import {
-	ApiKeyNotFoundError,
-	AlertDestinationNotFoundError,
-	AlertRuleNotFoundError,
-	DashboardNotFoundError,
-	PublicHttpErrorBodySchema,
-	type AnyPublicHttpErrorBody,
-} from "@maple/domain/http"
+import { ApiKeyNotFoundError } from "@maple/domain/http/api-keys"
+import { AlertDestinationNotFoundError, AlertRuleNotFoundError } from "@maple/domain/http/alerts"
+import { DashboardNotFoundError } from "@maple/domain/http/dashboards"
+import { PublicHttpErrorBodySchema, type AnyPublicHttpErrorBody } from "@maple/domain/http/error-policy"
 import {
 	V2AlertDestinationCreateParams,
 	V2AlertRuleCreateParams,

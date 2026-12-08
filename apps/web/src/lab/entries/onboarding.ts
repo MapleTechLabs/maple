@@ -1,20 +1,20 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Array as Arr, Record as Rec, Schema } from "effect"
-import { createOrgFixturePage } from "../../native/pages/onboarding/create-org/fixtures"
+import { createOrgFixturePage } from "../../pages/onboarding/create-org/fixtures"
 import {
 	type QuickStartFixture,
 	quickStartFixturePage,
-} from "../../native/pages/onboarding/quick-start/fixtures"
-import type { QuickStartProps } from "../../native/pages/onboarding/quick-start/model"
+} from "../../pages/onboarding/quick-start/fixtures"
+import type { QuickStartProps } from "../../pages/onboarding/quick-start/model"
 import {
 	DEFAULT_QUICK_START_STATE,
 	STEP_IDS,
 	type StepId,
-} from "../../native/model/onboarding/quick-start-state"
+} from "../../pages/onboarding/model/quick-start-state"
 import { labMount, nativeLab } from "../native-lab"
 import { LabAgentState } from "../onboarding-agent-fixture"
-import { fixtureNativeContext } from "../../native/context"
+import { fixtureNativeContext } from "../../context"
 
 // `/lab/onboarding`: the quick-start screen (Effect UI) over fake requests, with a sample catalog;
 // checkout, the region save and invites are simulated and nothing is saved. `?step=stack` opens a

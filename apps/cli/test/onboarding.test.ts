@@ -13,7 +13,8 @@ import {
 	verificationStart,
 	verificationWindow,
 } from "../src/commands/onboarding"
-import { AuthorizationUnavailableError, publicHttpErrorBody, UnauthorizedError } from "@maple/domain/http"
+import { AuthorizationUnavailableError, UnauthorizedError } from "@maple/domain/http/tenant"
+import { publicHttpErrorBody } from "@maple/domain/http/error-policy"
 import { makeV2Client } from "../src/core/v2-client"
 import { V2OnboardingAgentRun } from "@maple/domain/http/v2"
 import { MapleConfig, type MapleConfigValues } from "../src/core/config"

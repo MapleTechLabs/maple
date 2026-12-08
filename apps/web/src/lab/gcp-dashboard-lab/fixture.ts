@@ -1,5 +1,5 @@
 import { DashboardDocument } from "@maple/domain/http"
-import type { VariableValues } from "@maple/query-engine"
+import type { VariableValues } from "@maple/query-client"
 import fixture from "../gcp-dashboard-fixture.json"
 import { Option, Order, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 

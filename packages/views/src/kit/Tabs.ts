@@ -11,7 +11,7 @@ import {
 	nextTabIndex,
 	TabKey,
 	watchIndicator,
-} from "../ui/tabs.helpers"
+} from "./tabs.helpers"
 import {
 	tabsIndicatorDefaultStyles,
 	tabsIndicatorStyles,
@@ -23,14 +23,14 @@ import {
 	tabsPanelStyles,
 	tabsStyles,
 	tabsTabStyles,
-} from "../ui/tabs.styles"
+} from "./tabs.styles"
 import { tooltipTrigger } from "./TooltipTrigger"
 
 // Base UI Tabs (Effect UI), horizontal, manual activation, as `../ui/tabs` + `../ui/tabs-view`.
 // `Tabs` is headless: it owns the focused tab, the activation direction and the measured
 // indicator; the parent owns `selected` and hears `Selected`. `TabsView` draws Base UI's markup.
 
-export { type IndicatorRect, TabKey } from "../ui/tabs.helpers"
+export { type IndicatorRect, TabKey } from "./tabs.helpers"
 
 export const TabsProps = Schema.Struct({
 	/** The id seed, so element ids follow Base UI's format (`base-ui-_r_<n>_`). */

@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { ANALYST, stateOf } from "../../native/pages/alerts/hub/states"
+import { ANALYST, stateOf } from "../../pages/alerts/hub/states"
 import { hubNativeLab } from "../hub-native-lab"
 
 // `/lab/alerts?item=`: the `/alerts` Inbox, Rules and Routing sections (Effect UI) over one fixture

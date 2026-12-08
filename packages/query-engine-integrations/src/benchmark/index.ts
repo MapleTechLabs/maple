@@ -282,7 +282,7 @@ export const integrationFixtures: ReadonlyArray<BuilderFixture> = [
 		module: "ai-sessions",
 		name: "aiSessionFacetsQuery",
 		label: "default",
-		compile: () => compileUnionUnsafe(CH.aiSessionFacetsQuery(), window),
+		compile: () => compileUnsafe(CH.aiSessionFacetsQuery(), window),
 	},
 	{
 		// The netting over every session in the window, unnested per measure:

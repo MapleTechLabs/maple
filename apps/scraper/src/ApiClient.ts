@@ -14,7 +14,7 @@ import {
 	InternalScrapeTargetList,
 	type InternalScrapeTarget,
 	type ScrapeResultReport,
-} from "@maple/domain/http"
+} from "@maple/domain/http/scraper-internal"
 import { UptimeCheckReportList, UptimeProbeTarget, type UptimeCheckReport } from "@maple/domain/uptime"
 import { ScraperEnv } from "./Env"
 import { executeAttempt, isTransientStatus, TRANSIENT_RETRY } from "./retry"

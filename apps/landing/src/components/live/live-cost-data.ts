@@ -1,4 +1,4 @@
-import type { IconName } from "@maple/views/ui/icon.helpers"
+import type { IconName } from "@maple/views/kit/icon.helpers"
 import { resolveSeriesColors } from "@maple/ui/lib/semantic-series-colors"
 import { Array as Arr, Number as Num, Option, Order, Record as Rec } from "effect"
 

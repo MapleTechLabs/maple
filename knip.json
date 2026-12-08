@@ -64,6 +64,12 @@
 		"apps/alerting": {
 			"entry": ["src/worker.ts"]
 		},
+		"apps/pollers": {
+			"entry": ["src/worker.ts"]
+		},
+		"apps/security-audit": {
+			"entry": ["src/worker.ts", "scripts/**/*.ts"]
+		},
 		"apps/chat-bot": {
 			"entry": ["src/worker.ts"]
 		},
@@ -146,8 +152,8 @@
 			// The dev-sidecar entry alchemy loads by URL, not by import.
 			"entry": ["src/Local.ts"]
 		},
-		"packages/query-engine": {
-			"entry": ["src/drain/index.ts"]
+		"packages/query-client": {
+			"entry": ["src/**/*.test-d.ts"]
 		},
 		"packages/browser": {
 			// The e2e suite's fixture pages are built by vite from HTML, which knip does not follow.

@@ -4,13 +4,13 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr } from "effect"
-import type { TableSize, TableVariant } from "../ui/table.helpers"
+import type { TableSize, TableVariant } from "./table.helpers"
 import {
 	tableSkeletonBarStyles,
 	tableSkeletonCardStyles,
 	tableSkeletonDefaultBarStyles,
 	tableSkeletonStyles,
-} from "../ui/table-skeleton.styles"
+} from "./table-skeleton.styles"
 import { Skeleton, SkeletonSlowNote } from "./Skeleton"
 import { styleText } from "./style-text"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./Table"

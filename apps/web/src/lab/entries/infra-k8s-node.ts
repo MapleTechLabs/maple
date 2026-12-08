@@ -2,17 +2,17 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
 import { Array as Arr, Option } from "effect"
-import { defineNativePage } from "../../native/island"
-import { nodeDetailPageSpec } from "../../native/pages/infra/node-detail"
-import { NodeDetailPageNoDeps } from "../../native/pages/infra/node-detail/NodeDetailPage"
+import { defineNativePage } from "../../island"
+import { nodeDetailPageSpec } from "../../pages/infra/node-detail"
+import { NodeDetailPageNoDeps } from "../../pages/infra/node-detail/NodeDetailPage"
 import {
 	NODE_DETAIL_STATES,
 	NODE_NAME,
 	type NodeDetailAnswers,
 	SUMMARY,
-} from "../../native/pages/infra/node-detail/fixture-data"
-import { nodeDetailIslandLayers } from "../../native/pages/infra/node-detail/fixtures"
-import { pod } from "../../native/pages/infra/kit/k8s-fixture-data"
+} from "../../pages/infra/node-detail/fixture-data"
+import { nodeDetailIslandLayers } from "../../pages/infra/node-detail/fixtures"
+import { pod } from "../../pages/infra/kit/k8s-fixture-data"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 import { LONG_HOST, LONG_SERVICE } from "../worst-case-fixture"

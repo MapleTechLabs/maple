@@ -1,4 +1,4 @@
-import type { ServiceOverview } from "@maple/query-engine"
+import type { ServiceOverview } from "@maple/query-client"
 import { Array as Arr, String as Str } from "effect"
 
 /**

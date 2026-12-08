@@ -3,15 +3,15 @@
 import { Component } from "effect/ui"
 import { VercelIntegrationStatus, VercelProjectStatus } from "@maple/domain/http"
 import { Array as Arr, Option } from "effect"
-import { defineNativePage } from "../../native/island"
-import { vercelProjectPageSpec } from "../../native/pages/infra-integrations/vercel-project"
+import { defineNativePage } from "../../island"
+import { vercelProjectPageSpec } from "../../pages/infra-integrations/vercel-project"
 import {
 	PROJECT_ID,
 	PROJECT_STATES,
 	type ProjectAnswers,
-} from "../../native/pages/infra-integrations/vercel-project/fixture-data"
-import { vercelProjectIslandLayers } from "../../native/pages/infra-integrations/vercel-project/fixtures"
-import { VercelProjectPageNoDeps } from "../../native/pages/infra-integrations/vercel-project/VercelProjectPage"
+} from "../../pages/infra-integrations/vercel-project/fixture-data"
+import { vercelProjectIslandLayers } from "../../pages/infra-integrations/vercel-project/fixtures"
+import { VercelProjectPageNoDeps } from "../../pages/infra-integrations/vercel-project/VercelProjectPage"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 

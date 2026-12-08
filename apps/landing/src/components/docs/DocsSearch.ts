@@ -19,7 +19,7 @@ import {
 import { Dialog, popupId } from "@maple/views/kit/Dialog"
 import { DialogPortal } from "@maple/views/kit/DialogView"
 import { IconTree } from "@maple/views/kit/IconTree"
-import { MagnifierIcon } from "@maple/views/ui/control-icons"
+import { MagnifierIcon } from "@maple/views/kit/control-icons"
 import {
 	Array as Arr,
 	Effect,

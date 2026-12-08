@@ -10,14 +10,14 @@ import {
 	SKELETON_METER_WIDTHS,
 	skeletonMeterClass,
 	skeletonSwitchClass,
-} from "../ui/skeleton.helpers"
+} from "./skeleton.helpers"
 import {
 	skeletonListGapStyles,
 	skeletonListRowDefaultStyles,
 	skeletonListRowStyles,
 	skeletonListStyles,
 	skeletonStyles,
-} from "../ui/skeleton.styles"
+} from "./skeleton.styles"
 import { styleText } from "./style-text"
 
 // Loading placeholders (Effect UI), drawn as `../ui/skeleton` draws them.

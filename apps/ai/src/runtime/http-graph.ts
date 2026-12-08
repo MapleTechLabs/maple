@@ -34,18 +34,13 @@ import {
 	HttpCancellationReviewLive,
 } from "../routes/internal/cancellation-review.http"
 import { HttpMcpToolsLive } from "../routes/internal/mcp-tools.http"
-import { HttpSecurityAuditLive } from "../routes/security-audit.http"
-import { layerDecisionModelFromConfig } from "../platform/Llm"
-import { WorkersAiGateway } from "../platform/WorkersAiHttpClient"
+import { layerDecisionModelFromConfig } from "@maple/ai-platform/llm"
+import { WorkersAiGateway } from "@maple/ai-platform/workers-ai-http-client"
 import { ChatSessionsRouter } from "../routes/chat-sessions.http"
 import { API_CORS_OPTIONS } from "@maple/backend/http/api-cors"
-import { AiCredits } from "@maple/backend/services/billing/AiCredits"
-import { SecurityAuditRepositorySize } from "@maple/backend/services/security-audit/SecurityAuditRepositorySize"
-import { SecurityAuditAccess } from "@maple/backend/services/security-audit/SecurityAuditAccess"
 import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
 import { rawRoutes } from "@maple/backend/http/raw-routes"
 import type { AiPortsLayer } from "../worker/bindings"
-import { GithubAppClientSecret, GithubAppPrivateKey, GithubAppWebhookSecret } from "@maple/infra/secrets"
 
 const RawRoutes = rawRoutes<Layer.Success<AiPortsLayer>>()(ChatSessionsRouter)
 
@@ -59,20 +54,6 @@ const DecisionModelLive = Layer.unwrap(Effect.map(WorkersAiGateway, layerDecisio
 const AiInternalRoutes = HttpApiBuilder.layer(MapleAiApi).pipe(
 	Layer.provide(HttpChatLive),
 	Layer.provide(HttpMcpToolsLive),
-	Layer.provide(
-		HttpSecurityAuditLive.pipe(
-			Layer.provide(
-				Layer.mergeAll(SecurityAuditAccess.layer, AiCredits.layer, SecurityAuditRepositorySize.layer),
-			),
-			Layer.provide(
-				Layer.mergeAll(
-					GithubAppPrivateKey.layer,
-					GithubAppClientSecret.layer,
-					GithubAppWebhookSecret.layer,
-				),
-			),
-		),
-	),
 	Layer.provide(HttpTriageLive.pipe(Layer.provide(DecisionModelLive))),
 	Layer.provide(HttpCancellationReviewLive.pipe(Layer.provide(CancellationModelLive))),
 	Layer.provide(ApiErrorBoundaryLive),

@@ -5,8 +5,8 @@ import { Html as EffectHtml } from "effect/ui/html"
 import { ChartSkeleton } from "@maple/views/kit/ChartSkeleton"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Schema } from "effect"
-import { widgetFrame } from "../../native/pages/dashboards/kit/tile-shell"
-import type { WidgetDataState } from "../../native/model/dashboards/kit/data-state"
+import { widgetFrame } from "../../pages/dashboards/kit/tile-shell"
+import type { WidgetDataState } from "../../pages/dashboards/model/kit/data-state"
 import { labMount, nativeLab } from "../native-lab"
 
 // `/lab/promql-hints`: PromQL warnings on dashboard tiles (Effect UI): an empty tile with the

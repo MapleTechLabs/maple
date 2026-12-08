@@ -3,13 +3,13 @@
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { capForDisplay, headLines, PREVIEW_MAX_CHARS } from "../../lib/display-text"
-import { type LogMessage, TRUNCATION_NOTE_CLASS, truncationNoteText } from "../../ui/logs/log-message.helpers"
+import { type LogMessage, TRUNCATION_NOTE_CLASS, truncationNoteText } from "./log-message.helpers"
 import { LazyHighlightedCode } from "./HighlightedCode"
 
 // The log detail hero's message (Effect UI), as `../../ui/logs/log-message` draws it: collapsed it
 // builds only the preview lines, expanded it scrolls inside a capped box.
 
-export { type LogMessage, logMessageOf } from "../../ui/logs/log-message.helpers"
+export { type LogMessage, logMessageOf } from "./log-message.helpers"
 
 const JSON_PREVIEW_LINES = 6
 const TEXT_PREVIEW_LINES = 4

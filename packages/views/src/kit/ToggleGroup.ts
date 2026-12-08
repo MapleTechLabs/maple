@@ -4,16 +4,16 @@ import type { View } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, Option } from "effect"
-import { segmentItemHeight } from "../ui/toggle.helpers"
-import { arrowTarget } from "../ui/toggle-group.helpers"
+import { segmentItemHeight } from "./toggle.helpers"
+import { arrowTarget } from "./toggle-group.helpers"
 import {
 	toggleGroupConnectedStyles,
 	toggleGroupHorizontalStyles,
 	toggleGroupStandaloneStyles,
 	toggleGroupStyles,
 	toggleGroupTrackStyles,
-} from "../ui/toggle-group.styles"
-import { toggleVariants } from "../ui/toggle.styles"
+} from "./toggle-group.styles"
+import { toggleVariants } from "./toggle.styles"
 import { TogglePrimitive } from "./Toggle"
 
 // `ToggleGroup` (Effect UI): pressed values and a roving tab stop, as `../ui/toggle-group`. The

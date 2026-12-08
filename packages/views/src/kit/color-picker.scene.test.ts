@@ -5,7 +5,7 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import { Effect, Schema, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
-import { ColorPickerMessage } from "../ui/color-picker.helpers"
+import { ColorPickerMessage } from "./color-picker.helpers"
 import { ColorPicker, TrackColorPicker } from "./ColorPicker"
 import { DrawDitherField } from "./DitherField"
 

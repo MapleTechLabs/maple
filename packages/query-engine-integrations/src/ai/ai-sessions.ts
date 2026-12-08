@@ -129,9 +129,9 @@ import {
 	inSubquery,
 	param,
 	QueryBuilderDefect,
-	unionAll,
-	type CHUnionQuery,
+	type CHQuery,
 	type ColumnAccessor,
+	type ColumnDefs,
 } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { exactDateTime64, inTraces, orgIdParam, paramTraceWindow } from "@maple/query-engine/ch/tables"
@@ -143,7 +143,7 @@ import {
 	type AiSessionSortDir,
 	type AiSessionSortKey,
 	type AiSessionSpanScope,
-} from "@maple/domain/http"
+} from "@maple/domain/http/ai-sessions"
 import {
 	MAPLE_AI_SESSION_ID_ATTR,
 	MAPLE_AI_STAMP_ATTRS,
@@ -1195,54 +1195,84 @@ export type AiSessionFacetType = "vendor" | "service" | "environment" | "model" 
  * `uniqExact` rather than `uniq`: session counts are small enough that the exact
  * aggregate costs nothing, and the number has to agree with the list beside it.
  */
-export function aiSessionFacetsQuery(): CHUnionQuery<AiSessionFacetsOutput> {
-	const facet = (
-		facetType: AiSessionFacetType,
-		name: ($: ColumnAccessor<typeof Datasources.aiTraceIndex.columns>) => CH.Expr<string>,
-	) => {
-		const perTrace = from(Datasources.aiTraceIndex)
-			.select(($) => ({
-				traceId: $.TraceId,
-				// Over EVERY span of the trace, not only those carrying the value:
-				// the session id sits on the turn-owning span and the model on the
-				// chat span beneath it, so keying the trace off the value-bearing
-				// rows alone would file it as a sessionless trace of its own — and
-				// count a session once per trace that names the value. A blank
-				// option filters nothing and is not offered, hence the `If`; a trace
-				// naming nothing yields no row from the `arrayJoin` below.
-				rawSessionId: CH.max_($.SessionId),
-				names: CH.groupUniqArrayIf(MAX_NAMES_PER_TRACE)(name($), name($).neq("")),
-			}))
-			.where(($) => [
-				// Every UNION ALL branch reads a table, so every branch carries the org
-				// predicate itself — see this file's header.
-				$.OrgId.eq(orgIdParam),
-				$.Timestamp.gte(param.dateTime("startTime")),
-				$.Timestamp.lte(param.dateTime("endTime")),
-			])
-			.groupBy("traceId")
-			// The list's population, so a facet never counts a session it cannot show.
-			.having(($) => [isSessionTraceCond($)])
+export function aiSessionFacetsQuery(): CHQuery<ColumnDefs, AiSessionFacetsOutput> {
+	const perTrace = from(Datasources.aiTraceIndex)
+		.select(($) => ({
+			traceId: $.TraceId,
+			// Over EVERY span of the trace, not only those carrying the value:
+			// the session id sits on the turn-owning span and the model on the
+			// chat span beneath it, so keying the trace off the value-bearing
+			// rows alone would file it as a sessionless trace of its own — and
+			// count a session once per trace that names the value. A blank
+			// option filters nothing and is not offered, hence the `If`; a trace
+			// naming nothing yields no row from the `arrayJoin` below.
+			rawSessionId: CH.max_($.SessionId),
+			vendors: CH.groupUniqArrayIf(MAX_NAMES_PER_TRACE)($.VendorId, $.VendorId.neq("")),
+			services: CH.groupUniqArrayIf(MAX_NAMES_PER_TRACE)($.ServiceName, $.ServiceName.neq("")),
+			environments: CH.groupUniqArrayIf(MAX_NAMES_PER_TRACE)(
+				$.DeploymentEnv,
+				$.DeploymentEnv.neq(""),
+			),
+			models: CH.groupUniqArrayIf(MAX_NAMES_PER_TRACE)($.Model, $.Model.neq("")),
+			agents: CH.groupUniqArrayIf(MAX_NAMES_PER_TRACE)($.AgentName, $.AgentName.neq("")),
+			tools: CH.groupUniqArrayIf(MAX_NAMES_PER_TRACE)($.ToolName, $.ToolName.neq("")),
+		}))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			$.Timestamp.gte(param.dateTime("startTime")),
+			$.Timestamp.lte(param.dateTime("endTime")),
+		])
+		.groupBy("traceId")
+		// The list's population, so a facet never counts a session it cannot show.
+		.having(($) => [isSessionTraceCond($)])
 
-		return fromQuery(perTrace, "facet_traces")
-			.select(($) => ({
-				name: CH.arrayJoin($.names),
-				count: CH.uniqExact(sessionKey($.rawSessionId, $.traceId)),
-				facetType: CH.lit(facetType),
-			}))
-			.groupBy("name")
-			.orderBy(["count", "desc"])
-			.limit(50)
-	}
+	const unnested = fromQuery(perTrace, "facet_traces").select(($) => ({
+		traceId: $.traceId,
+		rawSessionId: $.rawSessionId,
+		facet: CH.untypedExpr(
+			"arrayJoin(arrayConcat(" +
+				"arrayMap(n -> tuple('vendor', toString(n)), vendors), " +
+				"arrayMap(n -> tuple('service', toString(n)), services), " +
+				"arrayMap(n -> tuple('environment', toString(n)), environments), " +
+				"arrayMap(n -> tuple('model', toString(n)), models), " +
+				"arrayMap(n -> tuple('agent', toString(n)), agents), " +
+				"arrayMap(n -> tuple('tool', toString(n)), tools)))",
+		),
+	}))
 
-	return unionAll(
-		facet("vendor", ($) => $.VendorId),
-		facet("service", ($) => $.ServiceName),
-		facet("environment", ($) => $.DeploymentEnv),
-		facet("model", ($) => $.Model),
-		facet("agent", ($) => $.AgentName),
-		facet("tool", ($) => $.ToolName),
-	).format("JSON")
+	const counted = fromQuery(unnested, "facet_entries")
+		.select(($) => ({
+			name: CH.rawExpr("tupleElement(facet, 2)", T.string),
+			count: CH.uniqExact(sessionKey($.rawSessionId, $.traceId)),
+			facetType: CH.rawExpr("tupleElement(facet, 1)", T.string),
+		}))
+		.groupBy("facetType", "name")
+
+	const ranked = fromQuery(counted, "facet_counts").select(($) => ({
+		name: $.name,
+		count: $.count,
+		facetType: $.facetType,
+		facetRank: CH.over(
+			CH.rawExpr("row_number()", T.uint64),
+			CH.windowSpec({
+				partitionBy: [$.facetType],
+				orderBy: [
+					[$.count, "desc"],
+					[$.name, "asc"],
+				],
+			}),
+		),
+	}))
+
+	return fromQuery(ranked, "facet_ranked")
+		.select(($) => ({
+			name: $.name,
+			count: $.count,
+			facetType: $.facetType,
+		}))
+		.where(($) => [$.facetRank.lte(50)])
+		.orderBy(["facetType", "asc"], ["count", "desc"], ["name", "asc"])
+		.format("JSON")
 }
 
 /** The session measures the list's range filters read, by the name the list row gives each. */

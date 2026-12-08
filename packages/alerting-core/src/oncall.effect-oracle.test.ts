@@ -56,7 +56,7 @@
  */
 import { Arbitrary, Array as Arr, Effect, Option, Schema, String as Str } from "effect"
 import { Gen, Oracle } from "@maple/oracle"
-import { OnCallOverride, OnCallScheduleConfig } from "@maple/domain/http"
+import { OnCallOverride, OnCallScheduleConfig } from "@maple/domain/http/oncall-schedules"
 import { onCallAt, renderOnCall, uncoveredIntervals } from "./oncall"
 import {
 	DAY_MS,
