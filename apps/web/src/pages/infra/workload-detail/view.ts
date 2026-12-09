@@ -7,14 +7,14 @@ import type { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import type * as Chart from "@maple/views/kit/charts/Chart"
 import type { ThemeColors } from "@maple/views/kit/charts/ChartEnv"
-import { DetailRailMetaRow } from "@maple/views/kit/DetailRail"
+import type { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import { EmptyMessage } from "@maple/views/kit/Empty"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Label } from "@maple/views/kit/Label"
-import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
-import { HStack } from "@maple/views/kit/Stack"
+import { VStack } from "@maple/views/kit/Stack"
 import { SwitchControl } from "@maple/views/kit/Switch"
-import { Option } from "effect"
+import type { ChartAbsolute } from "@maple/views/lib/infra-chart-units"
+import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import {
 	absoluteOf,
@@ -23,9 +23,8 @@ import {
 	formatShareOfLimit,
 	severityLevel,
 } from "../kit/format"
-import type { ChartAbsolute } from "@maple/views/lib/infra-chart-units"
 import type { TimeSearch } from "../../../kit/view-tabs"
-import { K8sChart, type SeriesRead } from "../../../kit/InfraCharts"
+import type { SeriesRead } from "../../../kit/InfraCharts"
 import {
 	NoMetricsMessage,
 	ResourceAttributesCard,
@@ -34,23 +33,39 @@ import {
 import { SectionHeading } from "../../../kit/SectionHeading"
 import { StatRail, StatRailItem, StatRailLoading } from "../../../kit/StatRail"
 import type { PodsPage, WorkloadKind, WorkloadMetric, WorkloadSummary } from "../../../queries/kubernetes"
+import { AppRoute, hrefOf } from "../../../route"
+import {
+	CopyableMetaRow,
+	createAlertHref,
+	LinkedMetaRow,
+	logsHrefForResource,
+	RailLinksGroup,
+	tracesHrefForResource,
+} from "../kit/DetailPivots"
 import { PodTable, PodTableLoading } from "../kit/PodTable"
 import { failureOf, valueOf } from "../kit/results"
+import { StackedMetricsPanel } from "../kit/StackedMetricsPanel"
 
 type Summary = NonNullable<WorkloadSummary>
 type SummaryRead = AsyncResult.AsyncResult<WorkloadSummary, LoadFailure>
 
-const METRIC_OPTIONS: ReadonlyArray<Readonly<{ value: WorkloadMetric; label: string }>> = [
-	{ value: "cpu_limit", label: "CPU / limit" },
-	{ value: "memory_limit", label: "Mem / limit" },
-	{ value: "cpu_usage", label: "CPU cores" },
+export const WORKLOAD_METRIC_STRIPS: ReadonlyArray<
+	Readonly<{ metric: WorkloadMetric; label: string; caption: string; seriesLabel: string }>
+> = [
+	{
+		metric: "cpu_limit",
+		label: "CPU / limit",
+		caption: "Share of container CPU limits",
+		seriesLabel: "CPU / limit",
+	},
+	{
+		metric: "memory_limit",
+		label: "Memory / limit",
+		caption: "Share of container memory limits",
+		seriesLabel: "Memory / limit",
+	},
+	{ metric: "cpu_usage", label: "CPU cores", caption: "Absolute cores consumed", seriesLabel: "CPU usage" },
 ]
-
-const METRIC_LABELS = new Map<WorkloadMetric, string>([
-	["cpu_usage", "CPU usage"],
-	["cpu_limit", "CPU / limit"],
-	["memory_limit", "Memory / limit"],
-])
 
 export const KIND_LABEL = new Map<WorkloadKind, string>([
 	["deployment", "Deployment"],
@@ -59,19 +74,76 @@ export const KIND_LABEL = new Map<WorkloadKind, string>([
 	["job", "Job"],
 ])
 
-/** The attributes rail; its skeleton while loading, nothing once the read failed or is empty. */
-export const RightPanel = <M>(h: Html.H<M>, kind: WorkloadKind, summary: SummaryRead) => {
-	const value = valueOf(summary)
-	if (value !== null)
-		return ResourceAttributesCard(h).children(
-			DetailRailMetaRow(h, { label: "kind", value: KIND_LABEL.get(kind) }),
-			DetailRailMetaRow(h, { label: `k8s.${kind}.name`, value: value.workloadName }),
-			DetailRailMetaRow(h, { label: "k8s.namespace.name", value: value.namespace }),
-			DetailRailMetaRow(h, { label: "pods", value: String(value.podCount) }),
-		)
-	return failureOf(summary) === null && !AsyncResult.isSuccess(summary)
-		? ResourceAttributesCardSkeleton(h)
+export type RightPanelInputs = Readonly<{
+	kind: WorkloadKind
+	workloadName: string
+	namespace: string | undefined
+	summary: SummaryRead
+	timeSearch: TimeSearch
+}>
+
+/** Cross-signal pivots, related namespace views, and copyable resource attributes. */
+export const RightPanel = <M>(h: Html.H<M>, inputs: RightPanelInputs) => {
+	const value = valueOf(inputs.summary)
+	const { timeSearch } = inputs
+	const namespace = inputs.namespace ?? value?.namespace
+	const resourceAttrs = [
+		[`k8s.${inputs.kind}.name`, inputs.workloadName],
+		["k8s.namespace.name", namespace],
+	] as const
+	const explore = RailLinksGroup(h, "Explore", [
+		{ label: "Workload logs", href: logsHrefForResource(resourceAttrs, timeSearch), icon: "FileIcon" },
+		{
+			label: "Workload traces",
+			href: tracesHrefForResource(resourceAttrs, timeSearch),
+			icon: "PulseIcon",
+		},
+		{
+			label: "Kubernetes services",
+			href: hrefOf(AppRoute.InfraKubernetesServices({ search: timeSearch })),
+			icon: "NetworkNodesIcon",
+		},
+		{ label: "Create alert", href: createAlertHref(), icon: "BellIcon" },
+	])
+	const namespacePodsHref = namespace
+		? hrefOf(AppRoute.InfraKubernetesPods({ search: { ...timeSearch, namespaces: [namespace] } }))
 		: undefined
+	const namespaceWorkloadsHref = namespace
+		? hrefOf(AppRoute.InfraKubernetesWorkloads({ search: { ...timeSearch, namespaces: [namespace] } }))
+		: undefined
+	const related = RailLinksGroup(h, "Related", [
+		namespacePodsHref !== undefined && namespace
+			? { label: "Namespace pods", hint: namespace, href: namespacePodsHref, icon: "KubernetesIcon" }
+			: null,
+		namespaceWorkloadsHref !== undefined && namespace
+			? {
+					label: "Namespace workloads",
+					hint: namespace,
+					href: namespaceWorkloadsHref,
+					icon: "LayersIcon",
+				}
+			: null,
+	])
+	if (value === null) {
+		const isLoading = failureOf(inputs.summary) === null && !AsyncResult.isSuccess(inputs.summary)
+		return VStack(h).children(explore, related, isLoading ? ResourceAttributesCardSkeleton(h) : null)
+	}
+	return VStack(h).children(
+		explore,
+		related,
+		ResourceAttributesCard(h).children(
+			CopyableMetaRow(h, "kind", KIND_LABEL.get(inputs.kind)),
+			CopyableMetaRow(h, `k8s.${inputs.kind}.name`, value.workloadName),
+			namespaceWorkloadsHref !== undefined
+				? LinkedMetaRow(h, {
+						label: "k8s.namespace.name",
+						value: value.namespace,
+						href: namespaceWorkloadsHref,
+					})
+				: CopyableMetaRow(h, "k8s.namespace.name", value.namespace),
+			CopyableMetaRow(h, "pods", String(value.podCount)),
+		),
+	)
 }
 
 const Stats = <M>(h: Html.H<M>, summary: Summary) =>
@@ -129,58 +201,52 @@ const workloadAbsolute = (metric: WorkloadMetric, summary: Summary | null): Char
 }
 
 export type ChartAreaInputs<M> = Readonly<{
-	metric: WorkloadMetric
 	/** The workload's summary, for the one limit a share chart divides by. */
 	summary: Summary | null
 	groupByPod: boolean
-	series: SeriesRead
-	chart: Chart.Model
+	series: Readonly<Record<WorkloadMetric, SeriesRead>>
+	charts: Readonly<Record<string, Chart.Model>>
+	initChart: Chart.Model
 	theme: ThemeColors | null
 	runtime: ChartRuntime
 	timeZone: string
-	onMetric: (metric: WorkloadMetric) => M
 	onGroupByPod: (isChecked: boolean) => M
-	onChart: (message: Chart.Message) => M
+	onChart: (metric: WorkloadMetric, message: Chart.Message) => M
+	onLinkedCursor: (message: LinkedCursorMessage) => M
 }>
 
-/** The metric tabs, the per-pod switch and the selected metric's chart. */
+/** All workload metrics stacked in one linked-cursor, drag-to-zoom panel with per-pod toggle. */
 export const ChartArea = <M>(h: Html.H<M>, inputs: ChartAreaInputs<M>) =>
-	h.div.class("space-y-3").children(
-		HStack(h, { gap: "3", justify: "between", wrap: true }).children(
-			SegmentedSelect(h, {
-				size: "xs",
-				options: METRIC_OPTIONS,
-				value: inputs.metric,
-				onChange: inputs.onMetric,
-				ariaLabel: "Metric",
-			}),
-			// The label wraps the switch's hidden input, so a click on the text toggles too.
-			Label(h, { className: "cursor-pointer font-normal text-2xs text-muted-foreground sm:text-2xs" })
-				.attr("id", "workload-group-by-pod-label")
-				.children(
-					...SwitchControl(h, {
-						id: "workload-group-by-pod",
-						inputId: "workload-group-by-pod-input",
-						isChecked: inputs.groupByPod,
-						labelledBy: "workload-group-by-pod-label",
-						onToggle: inputs.onGroupByPod(!inputs.groupByPod),
-					}),
-					"Per-pod breakdown",
-				),
-		),
-		K8sChart(h, {
-			model: inputs.chart,
-			onMessage: inputs.onChart,
-			series: inputs.series,
-			chartId: `workload-${inputs.metric}`,
-			seriesLabel: METRIC_LABELS.get(inputs.metric) ?? inputs.metric,
-			absolute: workloadAbsolute(inputs.metric, inputs.summary),
-			showThreshold: inputs.metric === "cpu_limit" || inputs.metric === "memory_limit",
-			theme: inputs.theme,
-			runtime: inputs.runtime,
-			timeZone: inputs.timeZone,
-		}),
-	)
+	StackedMetricsPanel(h, {
+		idPrefix: "workload",
+		headerAction: Label(h, {
+			className: "cursor-pointer font-normal text-2xs text-muted-foreground sm:text-2xs",
+		})
+			.attr("id", "workload-group-by-pod-label")
+			.children(
+				...SwitchControl(h, {
+					id: "workload-group-by-pod",
+					inputId: "workload-group-by-pod-input",
+					isChecked: inputs.groupByPod,
+					labelledBy: "workload-group-by-pod-label",
+					onToggle: inputs.onGroupByPod(!inputs.groupByPod),
+				}),
+				"Per-pod breakdown",
+			),
+		strips: Arr.map(WORKLOAD_METRIC_STRIPS, (strip) => ({
+			...strip,
+			series: inputs.series[strip.metric],
+			absolute: workloadAbsolute(strip.metric, inputs.summary),
+			showThreshold: strip.metric === "cpu_limit" || strip.metric === "memory_limit",
+		})),
+		charts: inputs.charts,
+		initChart: inputs.initChart,
+		theme: inputs.theme,
+		runtime: inputs.runtime,
+		timeZone: inputs.timeZone,
+		onChart: inputs.onChart,
+		onLinkedCursor: inputs.onLinkedCursor,
+	})
 
 export type PodsInputs<M> = Readonly<{
 	timeSearch: TimeSearch

@@ -9,20 +9,45 @@ import { cn } from "@maple/ui/lib/utils"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Button } from "@maple/views/kit/Button"
 import { ErrorState } from "@maple/views/kit/ErrorState"
+import { FilterSection } from "@maple/views/kit/filters/FilterSection"
+import {
+	FilterSectionsMessage,
+	FilterSectionsModel,
+	initFilterSections,
+	updateFilterSections,
+} from "@maple/views/kit/filters/FilterSections"
+import {
+	FilterSidebarBody,
+	FilterSidebarEmpty,
+	FilterSidebarFrame,
+	FilterSidebarHeader,
+	FilterSidebarLoading,
+} from "@maple/views/kit/filters/FilterSidebar"
+import { toggledValue } from "@maple/views/kit/filters/facet-lists"
 import { Icon } from "@maple/views/kit/Icon"
 import { FilteredEmpty } from "@maple/views/kit/SignalEmptyState"
 import { HStack } from "@maple/views/kit/Stack"
-import { Schema } from "effect"
+import { Array as Arr, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { filterHosts, HostScope, HostSortKey } from "./derive"
+import {
+	deriveHostFacets,
+	filterHosts,
+	hasHostFacetFilters,
+	HostFacet,
+	HostScope,
+	HostSortKey,
+} from "./derive"
 import { countLabel } from "../model/kit/page-parts"
 import { nextSort, SortState, type SortAccessors, sortRowsBy } from "../../../kit/table-sort"
+import { pickTimeSearch } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraHostsSearch } from "../../../route/search"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../../app-requests"
+import { reportRails } from "../../../chrome"
 import { nativePageProps } from "../../../context"
-import { DashboardPage } from "../../../kit/DashboardPage"
+import { DashboardPage, railSheetsOf } from "../../../kit/DashboardPage"
 import { rejectedRangeTitle, TimeSearchPatch } from "../../../kit/TimeRangePicker"
+import { FILTER_RAIL } from "../../../outbox"
 import {
 	HOST_LIST_LIMIT,
 	type HostRow,
@@ -49,6 +74,7 @@ import {
 	SearchToolbar,
 	SetupEmpty,
 } from "../../../kit/InfraListParts"
+import { valueOf } from "../kit/results"
 import { HostSummaryBand } from "./HostSummaryBand"
 import { HostsTable, HostsTableLoading } from "./HostsTable"
 
@@ -61,7 +87,10 @@ type Search = HostsListProps["search"]
 export const HostsListMessage = UiSchema.TaggedEnum({
 	ChangedQuery: { value: Schema.String },
 	ChangedScope: { scope: Schema.optional(HostScope) },
+	ToggledFacetOption: { facet: HostFacet, name: Schema.String },
 	ClickedClearSearch: {},
+	ClickedClearFilters: {},
+	GotFilterSections: { message: FilterSectionsMessage },
 	ClickedSort: { key: HostSortKey },
 	ClickedReload: {},
 	CompletedReloadSpin: { version: Schema.Number },
@@ -70,12 +99,14 @@ export const HostsListMessage = UiSchema.TaggedEnum({
 	RejectedTimeRange: { maxRangeSeconds: Schema.Number },
 	ClickedOpenInstall: {},
 	ClosedInstall: {},
+	ClosedRailSheet: {},
 })
 type HostsListMessage = typeof HostsListMessage.Type
 
 const HostsListModel = Schema.Struct({
 	/** Initial key `cpuPct`, descending. */
 	sort: SortState,
+	filterSections: FilterSectionsModel,
 	isInstallOpen: Schema.Boolean,
 	...FrameFields,
 })
@@ -94,6 +125,12 @@ export const HOST_SORT_ACCESSORS: SortAccessors<HostRow> = new Map<string, (row:
 		["lastSeen", (row) => row.lastSeen],
 	],
 )
+
+const FACET_SECTIONS: ReadonlyArray<Readonly<{ title: string; facet: HostFacet; isSearchable: boolean }>> = [
+	{ title: "OS", facet: "osTypes", isSearchable: false },
+	{ title: "Architecture", facet: "arches", isSearchable: false },
+	{ title: "Cloud", facet: "clouds", isSearchable: false },
+]
 
 const HostsListDef = Html.component({
 	name: "HostsListPage",
@@ -138,49 +175,44 @@ const trailingOf = (hosts: ReadonlyArray<HostRow>, filtered: ReadonlyArray<HostR
 			? countLabel(hosts.length, hosts.length, "host")
 			: `${formatNumber(filtered.length)} of ${formatNumber(hosts.length)} hosts`
 
-type Shown = Readonly<{
-	hosts: ReadonlyArray<HostRow>
-	scope: HostScope | undefined
-	q: string
-	referenceTime: string
-	sort: SortState
-	filtered: ReadonlyArray<HostRow>
-	sorted: ReadonlyArray<HostRow>
-}>
-
-// A render that keeps the rows, search, scope and sort (a reload's busy state) skips the filter and sort.
-let lastShown: Shown | null = null
-
-const shownOf = (state: ListState, hosts: ReadonlyArray<HostRow>): Shown => {
-	const scope = state.search.scope
-	const q = state.search.q ?? ""
-	const known = lastShown
-	if (
-		known !== null &&
-		known.hosts === hosts &&
-		known.scope === scope &&
-		known.q === q &&
-		known.referenceTime === state.referenceTime &&
-		known.sort === state.model.sort
+const HostsRail = (
+	h: H,
+	search: Search,
+	sections: FilterSectionsModel,
+	hosts: AsyncResult.AsyncResult<ReadonlyArray<HostRow>, LoadFailure>,
+) => {
+	const loaded = valueOf(hosts)
+	if (loaded === null) return AsyncResult.isFailure(hosts) ? undefined : FilterSidebarLoading(h, 4)
+	if (loaded.length === 0) return undefined
+	const facets = deriveHostFacets(loaded)
+	const isFiltered = hasHostFacetFilters(search)
+	const hasAnyOption = Arr.some(FACET_SECTIONS, (section) => facets[section.facet].length > 0)
+	if (!isFiltered && !hasAnyOption) return FilterSidebarEmpty(h)
+	return FilterSidebarFrame(h, { isWaiting: AsyncResult.isSuccess(hosts) && hosts.waiting }).children(
+		FilterSidebarHeader(h, isFiltered ? { onClear: HostsListMessage.ClickedClearFilters() } : {}),
+		FilterSidebarBody(
+			h,
+			"hosts-filters",
+			Arr.map(FACET_SECTIONS, (section) =>
+				FilterSection(h, {
+					title: section.title,
+					options: facets[section.facet],
+					selected: search[section.facet] ?? [],
+					isSearchable: section.isSearchable,
+					sections,
+					toSectionsMessage: (message) => HostsListMessage.GotFilterSections({ message }),
+					onToggle: (name) => HostsListMessage.ToggledFacetOption({ facet: section.facet, name }),
+				}),
+			),
+		),
 	)
-		return known
-	const filtered = filterHosts(hosts, scope, q, state.referenceTime)
-	const sorted = sortRowsBy(filtered, state.model.sort, HOST_SORT_ACCESSORS)
-	lastShown = {
-		hosts,
-		scope,
-		q,
-		referenceTime: state.referenceTime,
-		sort: state.model.sort,
-		filtered,
-		sorted,
-	}
-	return lastShown
 }
 
 const HostList = (h: H, state: ListState, hosts: ReadonlyArray<HostRow>, isWaiting: boolean) => {
 	const scope = state.search.scope
-	const { filtered, sorted } = shownOf(state, hosts)
+	const filtered = filterHosts(hosts, scope, state.search.q ?? "", state.referenceTime, state.search)
+	const sorted = sortRowsBy(filtered, state.model.sort, HOST_SORT_ACCESSORS)
+	const timeSearch = pickTimeSearch(state.search)
 	return h.div
 		.attrs({
 			class: cn("space-y-4", refreshingClass(isWaiting)),
@@ -208,13 +240,15 @@ const HostList = (h: H, state: ListState, hosts: ReadonlyArray<HostRow>, isWaiti
 						className: "py-12",
 						icon: Icon(h, "MagnifierIcon", { size: 16 }),
 						title: "No hosts match",
-						description: "Try a different name, or clear the search and scope to see every host.",
+						description:
+							"Try a different name, or clear the search and filters to see every host.",
 						onClear: HostsListMessage.ClickedClearSearch(),
 						clearLabel: "Clear",
 					})
 				: HostsTable(h, sorted, {
 						nowMs: state.nowMs,
 						timeZone: state.timeZone,
+						timeSearch,
 						isWaiting,
 						sort: state.model.sort,
 						onSort: (key) => HostsListMessage.ClickedSort({ key }),
@@ -254,12 +288,39 @@ const showsSetupEmpty = (hosts: AsyncResult.AsyncResult<ReadonlyArray<HostRow>, 
 	AsyncResult.isSuccess(hosts) && hosts.value.length === 0
 
 export const HostsListPageNoDeps = HostsListDef.make({
-	init: ($) => $.set({ sort: { key: "cpuPct", dir: "desc" }, isInstallOpen: false, ...initFrame() }),
+	init: ($) =>
+		$.set({
+			sort: { key: "cpuPct", dir: "desc" },
+			filterSections: initFilterSections(),
+			isInstallOpen: false,
+			...initFrame(),
+		}),
 	update: {
 		ChangedQuery: ($, { value }) =>
 			$.run(navigate({ ...$.props.search, q: value === "" ? undefined : value })),
 		ChangedScope: ($, { scope }) => $.run(navigate({ ...$.props.search, scope })),
-		ClickedClearSearch: ($) => $.run(navigate({ ...$.props.search, q: undefined, scope: undefined })),
+		ToggledFacetOption: ($, { facet, name }) =>
+			$.run(
+				navigate({
+					...$.props.search,
+					[facet]: toggledValue({ selected: $.props.search[facet], excluded: undefined }, name)
+						.selected,
+				}),
+			),
+		ClickedClearSearch: ($) => $.run(navigate(pickTimeSearch($.props.search))),
+		ClickedClearFilters: ($) =>
+			$.run(
+				navigate({
+					...$.props.search,
+					osTypes: undefined,
+					arches: undefined,
+					clouds: undefined,
+				}),
+			),
+		GotFilterSections: ($, { message }) => {
+			const next = updateFilterSections($.model.filterSections, message)
+			return $.evolve({ filterSections: next.model }).run(...next.commands)
+		},
 		ClickedSort: ($, { key }) =>
 			$.evolve({ sort: nextSort($.model.sort, key, { stringKeys: ["hostName"] }) }),
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
@@ -283,7 +344,9 @@ export const HostsListPageNoDeps = HostsListDef.make({
 			),
 		ClickedOpenInstall: ($) => $.evolve({ isInstallOpen: true }),
 		ClosedInstall: ($) => $.evolve({ isInstallOpen: false }),
+		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
 	},
+	subscriptions: () => [reportRails(FILTER_RAIL)],
 	view: (h, model) => {
 		const props = h.props
 		const search = props.search
@@ -324,6 +387,8 @@ export const HostsListPageNoDeps = HostsListDef.make({
 						}),
 					),
 					tabs: HostsViewTabs(h, "hosts", search),
+					filters: HostsRail(h, search, model.filterSections, hosts),
+					rails: railSheetsOf(props, HostsListMessage.ClosedRailSheet()),
 					gap: "lg",
 				},
 				[

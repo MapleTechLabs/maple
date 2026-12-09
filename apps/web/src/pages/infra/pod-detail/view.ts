@@ -9,17 +9,16 @@ import type { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import type * as Chart from "@maple/views/kit/charts/Chart"
 import type { ThemeColors } from "@maple/views/kit/charts/ChartEnv"
+import type { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import { columnClass } from "@maple/views/kit/Column"
-import { DetailRailMetaRow } from "@maple/views/kit/DetailRail"
 import { ErrorState } from "@maple/views/kit/ErrorState"
-import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
-import { HStack } from "@maple/views/kit/Stack"
+import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Array as Arr, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { podAbsolute, podShareFigures, severityLevel } from "../kit/format"
 import { restartTone, summarizePodRestarts } from "../model/kubernetes/pod-restarts"
 import { ColumnHead, DataTable } from "../../../kit/DataTable"
-import { K8sChart, type SeriesRead } from "../../../kit/InfraCharts"
+import type { SeriesRead } from "../../../kit/InfraCharts"
 import {
 	NoMetricsMessage,
 	ResourceAttributesCard,
@@ -27,44 +26,151 @@ import {
 } from "../../../kit/InfraDetailParts"
 import { SectionHeading } from "../../../kit/SectionHeading"
 import { StatRail, StatRailItem, StatRailItemSkeleton, StatRailLoading } from "../../../kit/StatRail"
+import type { TimeSearch } from "../../../kit/view-tabs"
 import {
 	POD_METRIC_LABELS,
 	type PodMetric,
 	type PodSummary,
 	type RestartRow,
+	type WorkloadKind,
 } from "../../../queries/kubernetes"
-import { failureOf, valueOf } from "../kit/results"
+import { AppRoute, hrefOf } from "../../../route"
+import {
+	CopyableMetaRow,
+	createAlertHref,
+	LinkedMetaRow,
+	logsHrefForResource,
+	RailLinksGroup,
+	tracesHrefForResource,
+} from "../kit/DetailPivots"
+import { valueOf, failureOf } from "../kit/results"
+import { StackedMetricsPanel } from "../kit/StackedMetricsPanel"
 
 type Summary = NonNullable<PodSummary>
 type SummaryRead = AsyncResult.AsyncResult<PodSummary, LoadFailure>
 type RestartsRead = AsyncResult.AsyncResult<ReadonlyArray<RestartRow>, LoadFailure>
 
-const METRIC_OPTIONS: ReadonlyArray<Readonly<{ value: PodMetric; label: string }>> = [
-	{ value: "cpu_usage", label: "CPU cores" },
-	{ value: "cpu_limit", label: "CPU / limit" },
-	{ value: "cpu_request", label: "CPU / request" },
-	{ value: "memory_limit", label: "Mem / limit" },
-	{ value: "memory_request", label: "Mem / request" },
+export const POD_METRIC_STRIPS: ReadonlyArray<
+	Readonly<{ metric: PodMetric; label: string; caption: string }>
+> = [
+	{ metric: "cpu_limit", label: "CPU / limit", caption: "Share of container CPU limits" },
+	{ metric: "memory_limit", label: "Memory / limit", caption: "Share of container memory limits" },
+	{ metric: "cpu_usage", label: "CPU cores", caption: "Absolute cores consumed" },
+	{ metric: "cpu_request", label: "CPU / request", caption: "Share of requested CPU" },
+	{ metric: "memory_request", label: "Memory / request", caption: "Share of requested memory" },
 ]
 
-/** The attributes rail; its skeleton while loading, nothing once the read failed or is empty. */
-export const RightPanel = <M>(h: Html.H<M>, summary: SummaryRead) => {
-	const value = valueOf(summary)
-	if (value !== null)
-		return ResourceAttributesCard(h).children(
-			DetailRailMetaRow(h, { label: "k8s.pod.name", value: value.podName }),
-			DetailRailMetaRow(h, { label: "k8s.namespace.name", value: value.namespace }),
-			DetailRailMetaRow(h, { label: "k8s.node.name", value: value.nodeName }),
-			DetailRailMetaRow(h, { label: "k8s.pod.uid", value: value.podUid }),
-			DetailRailMetaRow(h, { label: "k8s.pod.qos_class", value: value.qosClass }),
-			DetailRailMetaRow(h, { label: "k8s.deployment.name", value: value.deploymentName }),
-			DetailRailMetaRow(h, { label: "k8s.statefulset.name", value: value.statefulsetName }),
-			DetailRailMetaRow(h, { label: "k8s.daemonset.name", value: value.daemonsetName }),
-			DetailRailMetaRow(h, { label: "k8s.pod.start_time", value: value.podStartTime }),
-		)
-	return failureOf(summary) === null && !AsyncResult.isSuccess(summary)
-		? ResourceAttributesCardSkeleton(h)
+export type PodWorkloadOwner = Readonly<{
+	kind: WorkloadKind
+	shortKind: string
+	label: string
+	name: string
+}>
+
+export const podWorkloadOf = (summary: Summary): PodWorkloadOwner | null => {
+	if (summary.deploymentName)
+		return { kind: "deployment", shortKind: "deploy", label: "Deployment", name: summary.deploymentName }
+	if (summary.statefulsetName)
+		return { kind: "statefulset", shortKind: "sts", label: "StatefulSet", name: summary.statefulsetName }
+	if (summary.daemonsetName)
+		return { kind: "daemonset", shortKind: "ds", label: "DaemonSet", name: summary.daemonsetName }
+	return null
+}
+
+export type RightPanelInputs = Readonly<{
+	podName: string
+	namespace: string | undefined
+	summary: SummaryRead
+	timeSearch: TimeSearch
+}>
+
+/** Cross-signal pivots, related K8s resources, and copyable/clickable resource attributes. */
+export const RightPanel = <M>(h: Html.H<M>, inputs: RightPanelInputs) => {
+	const value = valueOf(inputs.summary)
+	const { timeSearch } = inputs
+	const namespace = inputs.namespace ?? value?.namespace
+	const resourceAttrs = [
+		["k8s.pod.name", inputs.podName],
+		["k8s.namespace.name", namespace],
+	] as const
+	const explore = RailLinksGroup(h, "Explore", [
+		{ label: "Pod logs", href: logsHrefForResource(resourceAttrs, timeSearch), icon: "FileIcon" },
+		{ label: "Pod traces", href: tracesHrefForResource(resourceAttrs, timeSearch), icon: "PulseIcon" },
+		{ label: "Create alert", href: createAlertHref(), icon: "BellIcon" },
+	])
+	if (value === null) {
+		const isLoading = failureOf(inputs.summary) === null && !AsyncResult.isSuccess(inputs.summary)
+		return VStack(h).children(explore, isLoading ? ResourceAttributesCardSkeleton(h) : null)
+	}
+	const workload = podWorkloadOf(value)
+	const nodeHref = value.nodeName
+		? hrefOf(AppRoute.InfraKubernetesNode({ nodeName: value.nodeName, search: timeSearch }))
 		: undefined
+	const workloadHref =
+		workload !== null
+			? hrefOf(
+					AppRoute.InfraKubernetesWorkload({
+						kind: workload.kind,
+						workloadName: workload.name,
+						search: namespace ? { ...timeSearch, namespace } : timeSearch,
+					}),
+				)
+			: undefined
+	const namespaceHref = value.namespace
+		? hrefOf(AppRoute.InfraKubernetesPods({ search: { ...timeSearch, namespaces: [value.namespace] } }))
+		: undefined
+	const related = RailLinksGroup(h, "Related", [
+		workload !== null && workloadHref !== undefined
+			? { label: workload.label, hint: workload.name, href: workloadHref, icon: "LayersIcon" }
+			: null,
+		nodeHref !== undefined
+			? { label: "Node", hint: value.nodeName, href: nodeHref, icon: "ServerIcon" }
+			: null,
+		namespaceHref !== undefined
+			? { label: "Namespace pods", hint: value.namespace, href: namespaceHref, icon: "KubernetesIcon" }
+			: null,
+	])
+	return VStack(h).children(
+		explore,
+		related,
+		ResourceAttributesCard(h).children(
+			CopyableMetaRow(h, "k8s.pod.name", value.podName),
+			namespaceHref !== undefined
+				? LinkedMetaRow(h, {
+						label: "k8s.namespace.name",
+						value: value.namespace,
+						href: namespaceHref,
+					})
+				: CopyableMetaRow(h, "k8s.namespace.name", value.namespace),
+			nodeHref !== undefined
+				? LinkedMetaRow(h, { label: "k8s.node.name", value: value.nodeName, href: nodeHref })
+				: CopyableMetaRow(h, "k8s.node.name", value.nodeName),
+			CopyableMetaRow(h, "k8s.pod.uid", value.podUid),
+			CopyableMetaRow(h, "k8s.pod.qos_class", value.qosClass),
+			workload !== null && workload.kind === "deployment" && workloadHref !== undefined
+				? LinkedMetaRow(h, {
+						label: "k8s.deployment.name",
+						value: value.deploymentName,
+						href: workloadHref,
+					})
+				: CopyableMetaRow(h, "k8s.deployment.name", value.deploymentName),
+			workload !== null && workload.kind === "statefulset" && workloadHref !== undefined
+				? LinkedMetaRow(h, {
+						label: "k8s.statefulset.name",
+						value: value.statefulsetName,
+						href: workloadHref,
+					})
+				: CopyableMetaRow(h, "k8s.statefulset.name", value.statefulsetName),
+			workload !== null && workload.kind === "daemonset" && workloadHref !== undefined
+				? LinkedMetaRow(h, {
+						label: "k8s.daemonset.name",
+						value: value.daemonsetName,
+						href: workloadHref,
+					})
+				: CopyableMetaRow(h, "k8s.daemonset.name", value.daemonsetName),
+			CopyableMetaRow(h, "k8s.pod.start_time", value.podStartTime),
+		),
+	)
 }
 
 /** The restarts tile for the stat rail. */
@@ -89,7 +195,7 @@ const RestartsStat = <M>(h: Html.H<M>, restarts: RestartsRead) => {
 		eyebrow: "Restarts",
 		value: String(count),
 		hint: `of ${summary?.totalRestarts ?? 0} total`,
-		subline: reason ? `Last terminated: ${reason}` : undefined,
+		subline: reason ? `Last: ${reason}` : undefined,
 		tone: restartTone(count, reason),
 		compact: true,
 	})
@@ -136,42 +242,38 @@ export const SummaryArea = <M>(h: Html.H<M>, summary: SummaryRead, restarts: Res
 	return summary.value === null ? NoMetricsMessage(h, "pod") : Stats(h, summary.value, restarts)
 }
 
-export type MetricAreaInputs<M> = Readonly<{
-	metric: PodMetric
-	series: SeriesRead
+export type MetricsAreaInputs<M> = Readonly<{
+	series: Readonly<Record<PodMetric, SeriesRead>>
 	/** The pod's summary, for the limit or request a share chart divides by. */
 	summary: Summary | null
-	chart: Chart.Model
+	charts: Readonly<Record<string, Chart.Model>>
+	initChart: Chart.Model
 	theme: ThemeColors | null
 	runtime: ChartRuntime
 	timeZone: string
-	onMetric: (metric: PodMetric) => M
-	onChart: (message: Chart.Message) => M
+	onChart: (metric: PodMetric, message: Chart.Message) => M
+	onLinkedCursor: (message: LinkedCursorMessage) => M
 }>
 
-/** The metric tabs and the selected metric's chart. */
-export const MetricArea = <M>(h: Html.H<M>, inputs: MetricAreaInputs<M>) =>
-	h.div.class("space-y-3").children(
-		SegmentedSelect(h, {
-			size: "xs",
-			options: METRIC_OPTIONS,
-			value: inputs.metric,
-			onChange: inputs.onMetric,
-			ariaLabel: "Metric",
-		}),
-		K8sChart(h, {
-			model: inputs.chart,
-			onMessage: inputs.onChart,
-			series: inputs.series,
-			chartId: `pod-${inputs.metric}`,
-			seriesLabel: POD_METRIC_LABELS.get(inputs.metric) ?? inputs.metric,
-			absolute: podAbsolute(inputs.metric, inputs.summary),
-			showThreshold: Str.startsWith("cpu_")(inputs.metric) || Str.startsWith("memory_")(inputs.metric),
-			theme: inputs.theme,
-			runtime: inputs.runtime,
-			timeZone: inputs.timeZone,
-		}),
-	)
+/** All pod metrics stacked in one linked-cursor, drag-to-zoom panel. */
+export const MetricsArea = <M>(h: Html.H<M>, inputs: MetricsAreaInputs<M>) =>
+	StackedMetricsPanel(h, {
+		idPrefix: "pod",
+		strips: Arr.map(POD_METRIC_STRIPS, (strip) => ({
+			...strip,
+			seriesLabel: POD_METRIC_LABELS.get(strip.metric) ?? strip.metric,
+			series: inputs.series[strip.metric],
+			absolute: podAbsolute(strip.metric, inputs.summary),
+			showThreshold: Str.startsWith("cpu_")(strip.metric) || Str.startsWith("memory_")(strip.metric),
+		})),
+		charts: inputs.charts,
+		initChart: inputs.initChart,
+		theme: inputs.theme,
+		runtime: inputs.runtime,
+		timeZone: inputs.timeZone,
+		onChart: inputs.onChart,
+		onLinkedCursor: inputs.onLinkedCursor,
+	})
 
 const ContainerRow = <M>(h: Html.H<M>, row: RestartRow) =>
 	HStack(h, {

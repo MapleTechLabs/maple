@@ -1,0 +1,146 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/**
+ * Cross-signal and intra-infra navigation helpers for core infra detail pages (Effect UI).
+ * Matches the right-rail Explore pattern used on newer cloud infra pages (`gcp-workload/Rail.ts`).
+ */
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
+import { cn } from "@maple/ui/lib/utils"
+import { DetailRailGroup, DetailRailMetaRow } from "@maple/views/kit/DetailRail"
+import { Icon } from "@maple/views/kit/Icon"
+import type { IconName } from "@maple/views/kit/icon.helpers"
+import { Typography } from "@maple/views/kit/Typography"
+import { Array as Arr, String as Str } from "effect"
+import { HeroChip } from "../../../kit/InfraDetailParts"
+import type { TimeSearch } from "../../../kit/view-tabs"
+import { AppRoute, hrefOf } from "../../../route"
+
+const RAIL_LINK =
+	"group -mx-2 flex h-8 items-center gap-2 rounded-md px-2 text-xs text-foreground-soft hover:bg-surface-sunken active:bg-surface-sunken hover:text-foreground active:text-foreground"
+
+export type RailNavItem = Readonly<{
+	label: string
+	href: string
+	icon: IconName
+	hint?: string | undefined
+}>
+
+const escapeWhereValue = (value: string): string =>
+	Str.replace(/"/g, '\\"')(Str.replace(/\\/g, "\\\\")(value))
+
+/** Builds a Maple where-clause over OTel resource attributes (`resource.key = "value"`). */
+export const resourceWhereClause = (
+	attributes: ReadonlyArray<readonly [key: string, value: string | undefined]>,
+): string =>
+	Arr.join(
+		Arr.flatMap(attributes, ([key, value]) =>
+			value !== undefined && value !== "" ? [`resource.${key} = "${escapeWhereValue(value)}"`] : [],
+		),
+		" AND ",
+	)
+
+/** Deep-link to `/logs` filtered by one or more OTel resource attributes in the active window. */
+export const logsHrefForResource = (
+	attributes: ReadonlyArray<readonly [key: string, value: string | undefined]>,
+	timeSearch: TimeSearch,
+): string => {
+	const whereClause = resourceWhereClause(attributes)
+	return hrefOf(
+		AppRoute.Logs({
+			search: whereClause === "" ? timeSearch : { ...timeSearch, whereClause },
+		}),
+	)
+}
+
+/** Deep-link to `/traces` filtered by one or more OTel resource attributes in the active window. */
+export const tracesHrefForResource = (
+	attributes: ReadonlyArray<readonly [key: string, value: string | undefined]>,
+	timeSearch: TimeSearch,
+): string => {
+	const whereClause = resourceWhereClause(attributes)
+	return hrefOf(
+		AppRoute.Traces({
+			search: whereClause === "" ? timeSearch : { ...timeSearch, whereClause },
+		}),
+	)
+}
+
+/** Deep-link to `/alerts/new` to create an alert from an infra resource. */
+export const createAlertHref = (): string => hrefOf(AppRoute.AlertsCreate({ search: {} }))
+
+const RailLinkRow = <M>(h: Html.H<M>, item: RailNavItem) =>
+	h.a
+		.key(`${item.label}-${item.href}`)
+		.attrs({ class: RAIL_LINK, href: item.href })
+		.children(
+			Icon(h, item.icon, {
+				size: 14,
+				className: "shrink-0 text-muted-foreground group-hover:text-foreground",
+			}),
+			Typography(h, { truncate: true, className: "min-w-0 flex-1" }).children(item.label),
+			item.hint !== undefined &&
+				item.hint !== "" &&
+				Typography(h, {
+					size: "2xs",
+					tone: "muted",
+					mono: true,
+					truncate: true,
+					className: "max-w-28 shrink-0",
+				}).children(item.hint),
+			Icon(h, "ChevronRightIcon", {
+				size: 12,
+				className: "shrink-0 text-foreground-faint group-hover:text-foreground",
+			}),
+		)
+
+/** A right-rail navigation group ("Explore", "Related"), skipped when empty. */
+export const RailLinksGroup = <M>(
+	h: Html.H<M>,
+	title: string,
+	items: ReadonlyArray<RailNavItem | null | undefined>,
+) => {
+	const present = Arr.filter(items, (item): item is RailNavItem => item !== null && item !== undefined)
+	if (present.length === 0) return null
+	return DetailRailGroup(h, title).children(...Arr.map(present, (item) => RailLinkRow(h, item)))
+}
+
+/** A HeroChip wrapped in an anchor so topology chips navigate cleanly. */
+export const ClickableHeroChip = <M>(
+	h: Html.H<M>,
+	content: string | ReadonlyArray<View.Content<M> | string>,
+	href: string,
+	title?: string,
+) =>
+	h.a
+		.attrs({
+			href,
+			class: "inline-flex min-w-0 rounded-sm transition-opacity hover:opacity-85 active:opacity-85 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+		})
+		.children(HeroChip(h, content, title))
+
+/** A copyable resource attribute row. */
+export const CopyableMetaRow = <M>(h: Html.H<M>, label: string, value: string | null | undefined) =>
+	DetailRailMetaRow(h, { label, value, copyable: true })
+
+/** A copyable resource attribute row whose value links to the target resource page. */
+export const LinkedMetaRow = <M>(
+	h: Html.H<M>,
+	options: Readonly<{ label: string; value: string | null | undefined; href: string }>,
+) =>
+	DetailRailMetaRow(h, {
+		label: options.label,
+		value: options.value,
+		copyable: true,
+		display:
+			options.value !== null && options.value !== undefined && options.value !== ""
+				? h.a
+						.attrs({
+							href: options.href,
+							class: cn(
+								"text-foreground-soft underline decoration-border-subtle underline-offset-2 hover:text-primary active:text-primary hover:decoration-primary active:decoration-primary",
+							),
+						})
+						.children(options.value)
+				: undefined,
+	})

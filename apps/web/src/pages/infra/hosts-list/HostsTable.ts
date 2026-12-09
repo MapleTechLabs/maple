@@ -11,6 +11,7 @@ import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Array as Arr } from "effect"
 import type { HostSortKey } from "./derive"
 import type { SortDir, SortState } from "../../../kit/table-sort"
+import type { TimeSearch } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
 import {
 	ColumnHead,
@@ -77,6 +78,7 @@ export const HostsTableLoading = <M>(h: Html.H<M>) =>
 export type HostsTableInputs<M> = Readonly<{
 	nowMs: number
 	timeZone: string
+	timeSearch: TimeSearch
 	isWaiting: boolean
 	sort: SortState
 	onSort: OnSort<M>
@@ -105,11 +107,11 @@ const UsageMeters = <M>(h: Html.H<M>, host: HostRow) =>
 		{ figureLane: true },
 	)
 
-const HostLink = <M>(h: Html.H<M>, host: HostRow, nowMs: number, timeZone: string) =>
+const HostLink = <M>(h: Html.H<M>, host: HostRow, nowMs: number, timeZone: string, timeSearch: TimeSearch) =>
 	h.a
 		.key(host.hostName)
 		.attrs({
-			href: hrefOf(AppRoute.InfraHost({ hostName: host.hostName, search: {} })),
+			href: hrefOf(AppRoute.InfraHost({ hostName: host.hostName, search: timeSearch })),
 			class: ROW_LINK_CLASS,
 		})
 		.children(
@@ -161,5 +163,7 @@ export const HostsTable = <M>(h: Html.H<M>, hosts: ReadonlyArray<HostRow>, input
 		hosts.length === 0
 			? [DataTableEmpty(h, ["No hosts match these filters"], { onClear: inputs.onClearFilters })]
 			: // Rows are `h.lazy` on plain values: a search or sort reuses every row it keeps.
-				Arr.map(hosts, (host) => h.lazy(HostLink<M>, host, inputs.nowMs, inputs.timeZone)),
+				Arr.map(hosts, (host) =>
+					h.lazy(HostLink<M>, host, inputs.nowMs, inputs.timeZone, inputs.timeSearch),
+				),
 	)

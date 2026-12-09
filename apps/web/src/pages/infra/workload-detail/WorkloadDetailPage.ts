@@ -7,9 +7,11 @@ import { countLabel } from "@maple/ui/lib/format"
 import { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import { INFRA_CHART_TOKENS } from "@maple/views/charts/infra-metric-series"
 import * as Chart from "@maple/views/kit/charts/Chart"
+import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import { Array as Arr, Predicate, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { bucketSecondsForRange } from "../kit/constants"
+import { zoomSearchPatch } from "../../../kit/chart-zoom"
 import { kubernetesBreadcrumbs, pickTimeSearch } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraKubernetesWorkloadSearch } from "../../../route/search"
@@ -31,6 +33,7 @@ import {
 	WorkloadKind,
 	WorkloadMetric,
 } from "../../../queries/kubernetes"
+import { ClickableHeroChip } from "../kit/DetailPivots"
 import {
 	FrameControls,
 	FrameFields,
@@ -54,10 +57,10 @@ export const WorkloadDetailProps = nativePageProps({
 export type WorkloadDetailProps = typeof WorkloadDetailProps.Type
 
 export const WorkloadDetailMessage = UiSchema.TaggedEnum({
-	ClickedMetric: { metric: WorkloadMetric },
 	ToggledGroupByPod: { isChecked: Schema.Boolean },
 	ClickedRetrySummary: {},
 	ClickedRetryPods: {},
+	GotLinkedCursor: { message: LinkedCursorMessage },
 	GotChartMessage: { metric: WorkloadMetric, message: Chart.Message },
 	ClickedReload: {},
 	CompletedReloadSpin: { version: Schema.Number },
@@ -68,7 +71,6 @@ export const WorkloadDetailMessage = UiSchema.TaggedEnum({
 const Msg = WorkloadDetailMessage
 
 const WorkloadDetailModel = Schema.Struct({
-	metric: WorkloadMetric,
 	/** The "Per-pod breakdown" switch, on at first. */
 	groupByPod: Schema.Boolean,
 	charts: Schema.Record(Schema.String, Chart.Model),
@@ -87,6 +89,29 @@ const scopeOf = (props: WorkloadDetailProps) => ({
 	workloadName: props.workloadName,
 	namespace: props.search.namespace,
 })
+
+const seriesArgs = (
+	props: WorkloadDetailProps,
+	groupByPod: boolean,
+	window: AsyncResult.AsyncResult<
+		{ readonly window: Readonly<{ startTime: string; endTime: string }> },
+		unknown
+	>,
+	metric: WorkloadMetric,
+) =>
+	AsyncResult.isSuccess(window)
+		? {
+				orgId: props.context.orgId,
+				...scopeOf(props),
+				metric,
+				groupByPod,
+				...window.value.window,
+				bucketSeconds: bucketSecondsForRange(
+					window.value.window.startTime,
+					window.value.window.endTime,
+				),
+			}
+		: undefined
 
 const WorkloadDetailDef = Html.component({
 	name: "WorkloadDetailPage",
@@ -121,21 +146,20 @@ const WorkloadDetailDef = Html.component({
 				}
 			},
 		},
-		// The selected metric, per pod or aggregated; another tab loads when picked.
-		series: {
+		cpu_limit: {
 			query: ReadWorkloadSeries,
-			args: ({ props, model, queries }) => {
-				if (!AsyncResult.isSuccess(queries.window)) return undefined
-				const window = queries.window.value.window
-				return {
-					orgId: props.context.orgId,
-					...scopeOf(props),
-					metric: model.metric,
-					groupByPod: model.groupByPod,
-					...window,
-					bucketSeconds: bucketSecondsForRange(window.startTime, window.endTime),
-				}
-			},
+			args: ({ props, model, queries }) =>
+				seriesArgs(props, model.groupByPod, queries.window, "cpu_limit"),
+		},
+		memory_limit: {
+			query: ReadWorkloadSeries,
+			args: ({ props, model, queries }) =>
+				seriesArgs(props, model.groupByPod, queries.window, "memory_limit"),
+		},
+		cpu_usage: {
+			query: ReadWorkloadSeries,
+			args: ({ props, model, queries }) =>
+				seriesArgs(props, model.groupByPod, queries.window, "cpu_usage"),
 		},
 		chartRuntime: { query: LoadChartRuntime, args: () => ({}) },
 		themeColors: { query: ReadThemeColors, args: () => ({ tokens: INFRA_CHART_TOKENS }) },
@@ -150,18 +174,25 @@ const navigate = (props: WorkloadDetailProps, search: WorkloadDetailProps["searc
 		isReplace: false,
 	})
 
+const INIT_CHART = Chart.init()
+
 export const WorkloadDetailPageNoDeps = WorkloadDetailDef.make({
-	init: ($) => $.set({ metric: "cpu_limit", groupByPod: true, charts: {}, ...initFrame() }),
+	init: ($) => $.set({ groupByPod: true, charts: {}, ...initFrame() }),
 	update: {
-		ClickedMetric: ($, { metric }) => (metric === $.model.metric ? $.model : $.evolve({ metric })),
 		ToggledGroupByPod: ($, { isChecked }) => $.evolve({ groupByPod: isChecked }),
 		ClickedRetrySummary: ($) => $.run(RetryWorkloadSummary.make({})),
 		ClickedRetryPods: ($) => $.run(RetryInfraPods.make({})),
+		GotLinkedCursor: ($, { message }) =>
+			LinkedCursorMessage.match(message, {
+				CompletedMountLinkedCursor: () => $.model,
+				SelectedChartRange: (range) =>
+					$.run(navigate($.props, { ...$.props.search, ...zoomSearchPatch(range) })),
+			}),
 		GotChartMessage: ($, { metric, message }) =>
 			$.evolve({
 				charts: {
 					...$.model.charts,
-					[metric]: Chart.update($.model.charts[metric] ?? Chart.init(), message),
+					[metric]: Chart.update($.model.charts[metric] ?? INIT_CHART, message),
 				},
 			}),
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
@@ -193,10 +224,11 @@ export const WorkloadDetailPageNoDeps = WorkloadDetailDef.make({
 	view: (h, model) => {
 		const props = h.props
 		const search = props.search
+		const timeSearch = pickTimeSearch(search)
 		const queries = h.queries
 		const summary = valueOf(queries.summary)
 		const window = windowOf(queries.window)
-		const namespace = search.namespace
+		const namespace = search.namespace ?? summary?.namespace
 		const kindLabel = KIND_LABEL.get(props.kind) ?? props.kind
 		const hero = PageHeroParts(h, {
 			kind: kindLabel,
@@ -205,7 +237,17 @@ export const WorkloadDetailPageNoDeps = WorkloadDetailDef.make({
 			description: `${kindLabel}${namespace ? ` in namespace ${namespace}` : ""}, aggregated from pod metrics.`,
 			meta: Arr.filter(
 				[
-					namespace ? HeroChip(h, ["ns ", namespace]) : null,
+					namespace
+						? ClickableHeroChip(
+								h,
+								["ns ", namespace],
+								hrefOf(
+									AppRoute.InfraKubernetesWorkloads({
+										search: { ...timeSearch, namespaces: [namespace] },
+									}),
+								),
+							)
+						: null,
 					summary === null ? null : HeroChip(h, [countLabel(summary.podCount, "pod")]),
 				],
 				Predicate.isNotNull,
@@ -229,32 +271,42 @@ export const WorkloadDetailPageNoDeps = WorkloadDetailDef.make({
 						onPick: (patch) => Msg.PickedTimeRange({ patch }),
 						onReject: (maxRangeSeconds) => Msg.RejectedTimeRange({ maxRangeSeconds }),
 					}),
-					rightPanel: RightPanel(h, props.kind, queries.summary),
+					rightPanel: RightPanel(h, {
+						kind: props.kind,
+						workloadName: props.workloadName,
+						namespace,
+						summary: queries.summary,
+						timeSearch,
+					}),
 				},
 				[
 					h.div.class("space-y-6").children(
 						hero.body,
 						SummaryArea(h, queries.summary, Msg.ClickedRetrySummary()),
 						ChartArea(h, {
-							metric: model.metric,
 							summary,
 							groupByPod: model.groupByPod,
-							series: queries.series,
-							chart: model.charts[model.metric] ?? Chart.init(),
+							series: {
+								cpu_limit: queries.cpu_limit,
+								memory_limit: queries.memory_limit,
+								cpu_usage: queries.cpu_usage,
+							},
+							charts: model.charts,
+							initChart: INIT_CHART,
 							theme:
 								AsyncResult.isSuccess(queries.themeColors) && isChartReady
 									? queries.themeColors.value
 									: null,
 							runtime: isChartReady ? ChartRuntime.Ready() : ChartRuntime.Loading(),
 							timeZone: props.context.timeZone,
-							onMetric: (metric) => Msg.ClickedMetric({ metric }),
 							onGroupByPod: (isChecked) => Msg.ToggledGroupByPod({ isChecked }),
-							onChart: (message) => Msg.GotChartMessage({ metric: model.metric, message }),
+							onChart: (metric, message) => Msg.GotChartMessage({ metric, message }),
+							onLinkedCursor: (message) => Msg.GotLinkedCursor({ message }),
 						}),
 						WorkloadPods(
 							h,
 							{
-								timeSearch: pickTimeSearch(search),
+								timeSearch,
 								referenceTime: window?.window.endTime ?? "",
 								nowMs: window?.nowMs ?? 0,
 								timeZone: props.context.timeZone,

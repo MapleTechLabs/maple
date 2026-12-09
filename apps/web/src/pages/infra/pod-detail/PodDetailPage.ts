@@ -1,15 +1,17 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-/** `/infra/kubernetes/pods/$podName`: one pod's limits, metric charts and restarts (Effect UI). */
+/** `/infra/kubernetes/pods/$podName`: one pod's limits, metric strips and restarts (Effect UI). */
 import { Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import { INFRA_CHART_TOKENS } from "@maple/views/charts/infra-metric-series"
 import * as Chart from "@maple/views/kit/charts/Chart"
+import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import { Array as Arr, Predicate, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { bucketSecondsForRange } from "../kit/constants"
-import { kubernetesBreadcrumbs } from "../../../kit/view-tabs"
+import { zoomSearchPatch } from "../../../kit/chart-zoom"
+import { kubernetesBreadcrumbs, pickTimeSearch } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraKubernetesPodSearch } from "../../../route/search"
 import { idSource } from "../../../root/shell/source-link"
@@ -28,6 +30,7 @@ import {
 	ReadPodSummary,
 	RetryPodSummary,
 } from "../../../queries/kubernetes"
+import { ClickableHeroChip } from "../kit/DetailPivots"
 import {
 	FrameControls,
 	FrameFields,
@@ -39,7 +42,7 @@ import {
 	windowOf,
 } from "../kit/Frame"
 import { valueOf } from "../kit/results"
-import { ContainerRestarts, MetricArea, RightPanel, SummaryArea } from "./view"
+import { ContainerRestarts, MetricsArea, podWorkloadOf, RightPanel, SummaryArea } from "./view"
 
 export const DEFAULT_PRESET = "1h"
 
@@ -47,8 +50,8 @@ export const PodDetailProps = nativePageProps({ podName: Schema.String, search: 
 export type PodDetailProps = typeof PodDetailProps.Type
 
 export const PodDetailMessage = UiSchema.TaggedEnum({
-	ClickedMetric: { metric: PodMetric },
 	ClickedRetrySummary: {},
+	GotLinkedCursor: { message: LinkedCursorMessage },
 	GotChartMessage: { metric: PodMetric, message: Chart.Message },
 	ClickedReload: {},
 	CompletedReloadSpin: { version: Schema.Number },
@@ -59,7 +62,6 @@ export const PodDetailMessage = UiSchema.TaggedEnum({
 const Msg = PodDetailMessage
 
 const PodDetailModel = Schema.Struct({
-	metric: PodMetric,
 	charts: Schema.Record(Schema.String, Chart.Model),
 	...FrameFields,
 })
@@ -69,6 +71,27 @@ export const CompletePodReloadSpin = reloadSpin("infra-pod/CompleteReloadSpin", 
 )
 
 const scopeOf = (props: PodDetailProps) => ({ podName: props.podName, namespace: props.search.namespace })
+
+const seriesArgs = (
+	props: PodDetailProps,
+	window: AsyncResult.AsyncResult<
+		{ readonly window: Readonly<{ startTime: string; endTime: string }> },
+		unknown
+	>,
+	metric: PodMetric,
+) =>
+	AsyncResult.isSuccess(window)
+		? {
+				orgId: props.context.orgId,
+				...scopeOf(props),
+				metric,
+				...window.value.window,
+				bucketSeconds: bucketSecondsForRange(
+					window.value.window.startTime,
+					window.value.window.endTime,
+				),
+			}
+		: undefined
 
 const PodDetailDef = Html.component({
 	name: "PodDetailPage",
@@ -101,20 +124,25 @@ const PodDetailDef = Html.component({
 						}
 					: undefined,
 		},
-		// The selected metric only; another tab loads when picked.
-		series: {
+		cpu_limit: {
 			query: ReadPodSeries,
-			args: ({ props, model, queries }) => {
-				if (!AsyncResult.isSuccess(queries.window)) return undefined
-				const window = queries.window.value.window
-				return {
-					orgId: props.context.orgId,
-					...scopeOf(props),
-					metric: model.metric,
-					...window,
-					bucketSeconds: bucketSecondsForRange(window.startTime, window.endTime),
-				}
-			},
+			args: ({ props, queries }) => seriesArgs(props, queries.window, "cpu_limit"),
+		},
+		memory_limit: {
+			query: ReadPodSeries,
+			args: ({ props, queries }) => seriesArgs(props, queries.window, "memory_limit"),
+		},
+		cpu_usage: {
+			query: ReadPodSeries,
+			args: ({ props, queries }) => seriesArgs(props, queries.window, "cpu_usage"),
+		},
+		cpu_request: {
+			query: ReadPodSeries,
+			args: ({ props, queries }) => seriesArgs(props, queries.window, "cpu_request"),
+		},
+		memory_request: {
+			query: ReadPodSeries,
+			args: ({ props, queries }) => seriesArgs(props, queries.window, "memory_request"),
 		},
 		chartRuntime: { query: LoadChartRuntime, args: () => ({}) },
 		themeColors: { query: ReadThemeColors, args: () => ({ tokens: INFRA_CHART_TOKENS }) },
@@ -124,16 +152,23 @@ const PodDetailDef = Html.component({
 const navigate = (podName: string, search: PodDetailProps["search"]) =>
 	Navigate.make({ url: hrefOf(AppRoute.InfraKubernetesPod({ podName, search })), isReplace: false })
 
+const INIT_CHART = Chart.init()
+
 export const PodDetailPageNoDeps = PodDetailDef.make({
-	init: ($) => $.set({ metric: "cpu_usage", charts: {}, ...initFrame() }),
+	init: ($) => $.set({ charts: {}, ...initFrame() }),
 	update: {
-		ClickedMetric: ($, { metric }) => (metric === $.model.metric ? $.model : $.evolve({ metric })),
 		ClickedRetrySummary: ($) => $.run(RetryPodSummary.make({})),
+		GotLinkedCursor: ($, { message }) =>
+			LinkedCursorMessage.match(message, {
+				CompletedMountLinkedCursor: () => $.model,
+				SelectedChartRange: (range) =>
+					$.run(navigate($.props.podName, { ...$.props.search, ...zoomSearchPatch(range) })),
+			}),
 		GotChartMessage: ($, { metric, message }) =>
 			$.evolve({
 				charts: {
 					...$.model.charts,
-					[metric]: Chart.update($.model.charts[metric] ?? Chart.init(), message),
+					[metric]: Chart.update($.model.charts[metric] ?? INIT_CHART, message),
 				},
 			}),
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
@@ -165,10 +200,12 @@ export const PodDetailPageNoDeps = PodDetailDef.make({
 	view: (h, model) => {
 		const props = h.props
 		const search = props.search
+		const timeSearch = pickTimeSearch(search)
 		const queries = h.queries
 		const summary = valueOf(queries.summary)
 		const window = windowOf(queries.window)
-		const namespace = search.namespace
+		const namespace = search.namespace ?? summary?.namespace
+		const workload = summary === null ? null : podWorkloadOf(summary)
 		const hero = PageHeroParts(h, {
 			kind: "Pod",
 			title: props.podName,
@@ -176,8 +213,42 @@ export const PodDetailPageNoDeps = PodDetailDef.make({
 			description: "Pod metrics from the kubelet stats receiver; restarts from the cluster receiver.",
 			meta: Arr.filter(
 				[
-					namespace ? HeroChip(h, ["ns ", namespace]) : null,
-					summary?.nodeName ? HeroChip(h, ["node ", summary.nodeName]) : null,
+					namespace
+						? ClickableHeroChip(
+								h,
+								["ns ", namespace],
+								hrefOf(
+									AppRoute.InfraKubernetesPods({
+										search: { ...timeSearch, namespaces: [namespace] },
+									}),
+								),
+							)
+						: null,
+					workload !== null
+						? ClickableHeroChip(
+								h,
+								[`${workload.shortKind} `, workload.name],
+								hrefOf(
+									AppRoute.InfraKubernetesWorkload({
+										kind: workload.kind,
+										workloadName: workload.name,
+										search: namespace ? { ...timeSearch, namespace } : timeSearch,
+									}),
+								),
+							)
+						: null,
+					summary?.nodeName
+						? ClickableHeroChip(
+								h,
+								["node ", summary.nodeName],
+								hrefOf(
+									AppRoute.InfraKubernetesNode({
+										nodeName: summary.nodeName,
+										search: timeSearch,
+									}),
+								),
+							)
+						: null,
 					summary?.qosClass ? HeroChip(h, ["qos ", summary.qosClass]) : null,
 				],
 				Predicate.isNotNull,
@@ -201,25 +272,36 @@ export const PodDetailPageNoDeps = PodDetailDef.make({
 						onPick: (patch) => Msg.PickedTimeRange({ patch }),
 						onReject: (maxRangeSeconds) => Msg.RejectedTimeRange({ maxRangeSeconds }),
 					}),
-					rightPanel: RightPanel(h, queries.summary),
+					rightPanel: RightPanel(h, {
+						podName: props.podName,
+						namespace,
+						summary: queries.summary,
+						timeSearch,
+					}),
 				},
 				[
 					h.div.class("space-y-6").children(
 						hero.body,
 						SummaryArea(h, queries.summary, queries.restarts, Msg.ClickedRetrySummary()),
-						MetricArea(h, {
-							metric: model.metric,
+						MetricsArea(h, {
 							summary,
-							series: queries.series,
-							chart: model.charts[model.metric] ?? Chart.init(),
+							series: {
+								cpu_limit: queries.cpu_limit,
+								memory_limit: queries.memory_limit,
+								cpu_usage: queries.cpu_usage,
+								cpu_request: queries.cpu_request,
+								memory_request: queries.memory_request,
+							},
+							charts: model.charts,
+							initChart: INIT_CHART,
 							theme:
 								AsyncResult.isSuccess(queries.themeColors) && isChartReady
 									? queries.themeColors.value
 									: null,
 							runtime: isChartReady ? ChartRuntime.Ready() : ChartRuntime.Loading(),
 							timeZone: props.context.timeZone,
-							onMetric: (metric) => Msg.ClickedMetric({ metric }),
-							onChart: (message) => Msg.GotChartMessage({ metric: model.metric, message }),
+							onChart: (metric, message) => Msg.GotChartMessage({ metric, message }),
+							onLinkedCursor: (message) => Msg.GotLinkedCursor({ message }),
 						}),
 						ContainerRestarts(h, queries.restarts),
 					),
