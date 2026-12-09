@@ -20,6 +20,7 @@ services:
       MAPLE_INGEST_KEY: ${MAPLE_INGEST_KEY:?MAPLE_INGEST_KEY is required}
       MAPLE_ENDPOINT: ${MAPLE_ENDPOINT:-https://ingest.maple.dev}
       MAPLE_ENVIRONMENT: ${MAPLE_ENVIRONMENT:-production}
+      MAPLE_OTLP_BIND: ${MAPLE_OTLP_BIND:-127.0.0.1}
     # Bound to loopback by default so OTLP ingest isn't exposed to the network.
     # Change to "4317:4317" / "4318:4318" if remote hosts need to send OTLP here.
     ports:

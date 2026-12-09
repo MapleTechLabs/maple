@@ -53,6 +53,7 @@ place so the image tag can't drift between copies. This README owns the contract
 | `MAPLE_INGEST_KEY`  | yes      | Org's private ingest key (`x-maple-ingest-key` header)         |
 | `MAPLE_ENDPOINT`    | no       | Ingest gateway override for self-hosted (default hosted)       |
 | `MAPLE_ENVIRONMENT` | no       | `deployment.environment(.name)` for unlabeled data (`production`) |
+| `MAPLE_OTLP_BIND`   | no       | Bind address for OTLP 4317/4318 in `collector-host-config.yaml` (`127.0.0.1`) |
 
 Notes that are easy to get wrong:
 
