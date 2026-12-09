@@ -141,9 +141,14 @@ interface World {
 	/** Per vulnerability id: a newer `modified`, and what the record OSV then serves changed. */
 	readonly revisions: Map<string, Revision>
 	/** When set, the next tree listing waits for `release` once it has listed the files. */
-	treeGate:
-		| { readonly reached: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> }
-		| undefined
+	treeGate: Gate | undefined
+	/** When set, the next OSV batch answer waits for `release` once it is computed. */
+	osvGate: Gate | undefined
+}
+
+interface Gate {
+	readonly reached: Deferred.Deferred<void>
+	readonly release: Deferred.Deferred<void>
 }
 
 interface Revision {
@@ -173,6 +178,7 @@ const world = (files: Record<string, string>): World => ({
 	hidden: new Set(),
 	revisions: new Map(),
 	treeGate: undefined,
+	osvGate: undefined,
 })
 
 const source = (state: World) => ({
@@ -228,75 +234,80 @@ interface Query {
 /** OSV as captured in the fixture: packages it does not list have no advisories. */
 const osv = (state: World) =>
 	HttpClient.make((request: HttpClientRequest.HttpClientRequest) =>
-		Effect.sync(() => {
-			if (state.osvDown) return json(request, { message: "unavailable" }, 503)
-			const url = new URL(request.url)
-			if (url.pathname === "/v1/querybatch") {
-				state.calls.querybatch += 1
-				const body: { queries: ReadonlyArray<Query> } =
-					request.body._tag === "Uint8Array"
-						? JSON.parse(new TextDecoder().decode(request.body.body))
-						: { queries: [] }
-				return json(request, {
-					results: Arr.map(body.queries, (query) => {
-						const index = Arr.findFirstIndex(
-							osvFixture.queries,
-							(known) =>
-								known.package.ecosystem === query.package.ecosystem &&
-								known.package.name === query.package.name &&
-								known.version === query.version,
-						)
-						const result: { readonly vulns?: ReadonlyArray<{ id: string; modified: string }> } =
-							Option.match(index, {
-								onNone: () => ({}),
-								onSome: (i) => osvFixture.batch.results[i] ?? {},
-							})
-						return {
-							vulns: Arr.flatMap(result.vulns ?? [], (vuln) =>
-								state.hidden.has(vuln.id)
-									? []
-									: [
-											{
-												...vuln,
-												modified:
-													state.revisions.get(vuln.id)?.modified ?? vuln.modified,
-											},
-										],
-							),
-						}
-					}),
-				})
-			}
-			const id = decodeURIComponent(Str.replace("/v1/vulns/", "")(url.pathname))
-			const vuln = Option.getOrUndefined(
-				Arr.findFirst(osvFixture.vulns, (candidate) => candidate.id === id),
-			)
-			const revision = state.revisions.get(id)
-			if (vuln === undefined) return json(request, { message: "not found" }, 404)
-			const fixed = revision?.fixed
-			return json(request, {
-				...vuln,
-				// JSON leaves out an undefined `withdrawn`.
-				withdrawn: revision?.withdrawn,
-				database_specific:
-					revision?.severity === undefined
-						? vuln.database_specific
-						: { severity: revision.severity },
-				affected:
-					fixed === undefined
-						? vuln.affected
-						: Arr.map(vuln.affected, (affected) => ({
-								...affected,
-								ranges: Arr.map(affected.ranges, (range) => ({
-									...range,
-									events: Arr.map(range.events, (event) =>
-										"fixed" in event ? { fixed } : event,
-									),
-								})),
-							})),
-			})
-		}),
+		Effect.sync(() => answer(state, request)).pipe(
+			Effect.flatMap((response) => {
+				const gate = new URL(request.url).pathname === "/v1/querybatch" ? state.osvGate : undefined
+				if (gate === undefined) return Effect.succeed(response)
+				state.osvGate = undefined
+				return Deferred.succeed(gate.reached, undefined).pipe(
+					Effect.andThen(Deferred.await(gate.release)),
+					Effect.as(response),
+				)
+			}),
+		),
 	)
+
+const answer = (state: World, request: HttpClientRequest.HttpClientRequest) => {
+	if (state.osvDown) return json(request, { message: "unavailable" }, 503)
+	const url = new URL(request.url)
+	if (url.pathname === "/v1/querybatch") {
+		state.calls.querybatch += 1
+		const body: { queries: ReadonlyArray<Query> } =
+			request.body._tag === "Uint8Array"
+				? JSON.parse(new TextDecoder().decode(request.body.body))
+				: { queries: [] }
+		return json(request, {
+			results: Arr.map(body.queries, (query) => {
+				const index = Arr.findFirstIndex(
+					osvFixture.queries,
+					(known) =>
+						known.package.ecosystem === query.package.ecosystem &&
+						known.package.name === query.package.name &&
+						known.version === query.version,
+				)
+				const result: { readonly vulns?: ReadonlyArray<{ id: string; modified: string }> } =
+					Option.match(index, {
+						onNone: () => ({}),
+						onSome: (i) => osvFixture.batch.results[i] ?? {},
+					})
+				return {
+					vulns: Arr.flatMap(result.vulns ?? [], (vuln) =>
+						state.hidden.has(vuln.id)
+							? []
+							: [
+									{
+										...vuln,
+										modified: state.revisions.get(vuln.id)?.modified ?? vuln.modified,
+									},
+								],
+					),
+				}
+			}),
+		})
+	}
+	const id = decodeURIComponent(Str.replace("/v1/vulns/", "")(url.pathname))
+	const vuln = Option.getOrUndefined(Arr.findFirst(osvFixture.vulns, (candidate) => candidate.id === id))
+	const revision = state.revisions.get(id)
+	if (vuln === undefined) return json(request, { message: "not found" }, 404)
+	const fixed = revision?.fixed
+	return json(request, {
+		...vuln,
+		// JSON leaves out an undefined `withdrawn`.
+		withdrawn: revision?.withdrawn,
+		database_specific:
+			revision?.severity === undefined ? vuln.database_specific : { severity: revision.severity },
+		affected:
+			fixed === undefined
+				? vuln.affected
+				: Arr.map(vuln.affected, (affected) => ({
+						...affected,
+						ranges: Arr.map(affected.ranges, (range) => ({
+							...range,
+							events: Arr.map(range.events, (event) => ("fixed" in event ? { fixed } : event)),
+						})),
+					})),
+	})
+}
 
 const scannerFor = (state: World) => {
 	const store = DependencyScanStore.layer.pipe(Layer.provide(createTestDb(trackedDbs).layer))
@@ -1118,6 +1129,49 @@ describe("DependencyScanner scheduled rescans", () => {
 				(finding) => finding.lockfilePath === "web/package-lock.json",
 			)
 			assert.isTrue(web.length > 0 && Arr.every(web, (finding) => finding.status === "open"))
+		}).pipe(Effect.provide(scannerFor(state)))
+	})
+
+	it.effect("does not reconcile over a scan of the same commit that read OSV after it", () => {
+		const state = world(LOCKFILE)
+		const LODASH_ADVISORY = "GHSA-29mw-wpgm-hmr9"
+		state.hidden.add(LODASH_ADVISORY)
+		state.hidden.add(MINIMIST_ADVISORY)
+		return Effect.gen(function* () {
+			const scanner = yield* DependencyScanner
+			yield* scanner.scan(installation, repository, { trigger: "schedule" })
+			yield* TestClock.adjust("12 hours")
+			// The scheduled precheck sees the lodash advisory, not yet minimist's, then waits.
+			state.hidden.delete(LODASH_ADVISORY)
+			const gate = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+			state.osvGate = gate
+			const older = yield* scanner
+				.scan(installation, repository, { trigger: "schedule" })
+				.pipe(Effect.forkChild)
+			yield* Deferred.await(gate.reached)
+
+			// Minimist's advisory is published and a manual scan of the same commit sees both.
+			state.hidden.delete(MINIMIST_ADVISORY)
+			// Less than OSV's request timeout, so the held answer is not asked for again.
+			yield* TestClock.adjust("1 second")
+			const manual = yield* scanner.scan(installation, repository, { trigger: "manual" })
+			assert.strictEqual(manual._tag === "Scanned" ? manual.scan.error : "missing", null)
+			assert.isTrue(yield* minimistOpen)
+
+			yield* TestClock.adjust("1 second")
+			yield* Deferred.succeed(gate.release, undefined)
+			yield* Fiber.join(older)
+			assert.isTrue(yield* minimistOpen)
+			const store = yield* DependencyScanStore
+			const latest = yield* store.latestScan({
+				orgId: repository.orgId,
+				repositoryId: repository.id,
+				defaultBranchHead: true,
+			})
+			assert.strictEqual(
+				Option.match(latest, { onNone: () => "none", onSome: (scan) => scan.trigger }),
+				"manual",
+			)
 		}).pipe(Effect.provide(scannerFor(state)))
 	})
 

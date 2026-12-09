@@ -207,6 +207,8 @@ interface Prepared {
 	readonly query: AdvisoryQuery
 	readonly advisories: ResolvedAdvisories
 	readonly matches: ReadonlyArray<DependencyScanMatchInput>
+	/** Taken before OSV was asked; the scan reusing this answer starts then, so a scan that read later wins. */
+	readonly observedAt: number
 	readonly unchanged: boolean
 }
 
@@ -599,6 +601,7 @@ export class DependencyScanner extends Context.Service<DependencyScanner, Depend
 									const plan = yield* planAt(commitSha)
 									if (Option.isNone(plan)) return Option.none<Prepared>()
 									const reads = yield* readAll(plan.value)
+									const observedAt = yield* Clock.currentTimeMillis
 									const query = yield* catalog
 										.query(Arr.flatMap(reads, (read) => read.packages))
 										.pipe(Effect.mapError(scanError("Could not read advisories")))
@@ -614,6 +617,7 @@ export class DependencyScanner extends Context.Service<DependencyScanner, Depend
 										query,
 										advisories,
 										matches,
+										observedAt,
 										unchanged: fingerprintOf(matches, advisories.unread) === fingerprint,
 									})
 								}).pipe(
@@ -733,6 +737,7 @@ export class DependencyScanner extends Context.Service<DependencyScanner, Depend
 							ref: defaultBranchHead ? ref : null,
 							trigger: request.trigger,
 							defaultBranchHead,
+							startedAt: Option.isSome(precheck) ? precheck.value.observedAt : undefined,
 						})
 						.pipe(Effect.mapError(scanError("Could not record the scan")))
 					yield* Effect.annotateCurrentSpan({ "maple.depscan.scan_id": started.id })
