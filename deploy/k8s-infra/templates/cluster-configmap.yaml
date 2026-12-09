@@ -91,6 +91,10 @@ data:
                   regex: ".*dcgm.*"
                 - source_labels: [__meta_kubernetes_pod_node_name]
                   target_label: k8s_node_name
+                - source_labels: [__meta_kubernetes_pod_name]
+                  target_label: dcgm_pod
+                - source_labels: [__meta_kubernetes_namespace]
+                  target_label: dcgm_namespace
               metric_relabel_configs:
                 - source_labels: [__name__]
                   regex: "DCGM_FI_DEV_(GPU_UTIL|MEM_COPY_UTIL|FB_USED|FB_FREE|GPU_TEMP|POWER_USAGE|SM_CLOCK|XID_ERRORS)"
@@ -254,6 +258,44 @@ data:
             - 'name == "container_spec_memory_limit_bytes"'
             - 'name == "__fargate_cpu_limit_cores"'
       {{- end }}
+      {{- if .Values.presets.gpuMetrics.enabled }}
+      # Promote DCGM pod/namespace/node datapoint labels to ResourceAttributes so
+      # each GPU workload gets its own Resource and k8sattributes can associate it.
+      groupbyattrs/gpu:
+        keys:
+          - exported_pod
+          - exported_namespace
+          - exported_container
+          - pod
+          - namespace
+          - container
+          - k8s_node_name
+          - dcgm_pod
+          - dcgm_namespace
+      transform/gpu:
+        error_mode: ignore
+        metric_statements:
+          - context: resource
+            statements:
+              - set(attributes["k8s.pod.name"], attributes["exported_pod"]) where attributes["exported_pod"] != nil and attributes["exported_pod"] != ""
+              - set(attributes["k8s.pod.name"], attributes["pod"]) where attributes["k8s.pod.name"] == nil and attributes["pod"] != nil and attributes["pod"] != ""
+              - set(attributes["k8s.pod.name"], attributes["dcgm_pod"]) where attributes["k8s.pod.name"] == nil and attributes["dcgm_pod"] != nil
+              - set(attributes["k8s.namespace.name"], attributes["exported_namespace"]) where attributes["exported_namespace"] != nil and attributes["exported_namespace"] != ""
+              - set(attributes["k8s.namespace.name"], attributes["namespace"]) where attributes["k8s.namespace.name"] == nil and attributes["namespace"] != nil and attributes["namespace"] != ""
+              - set(attributes["k8s.namespace.name"], attributes["dcgm_namespace"]) where attributes["k8s.namespace.name"] == nil and attributes["dcgm_namespace"] != nil
+              - set(attributes["k8s.container.name"], attributes["exported_container"]) where attributes["exported_container"] != nil and attributes["exported_container"] != ""
+              - set(attributes["k8s.container.name"], attributes["container"]) where attributes["k8s.container.name"] == nil and attributes["container"] != nil and attributes["container"] != ""
+              - set(attributes["k8s.node.name"], attributes["k8s_node_name"]) where attributes["k8s_node_name"] != nil
+              - delete_key(attributes, "exported_pod")
+              - delete_key(attributes, "exported_namespace")
+              - delete_key(attributes, "exported_container")
+              - delete_key(attributes, "pod")
+              - delete_key(attributes, "namespace")
+              - delete_key(attributes, "container")
+              - delete_key(attributes, "k8s_node_name")
+              - delete_key(attributes, "dcgm_pod")
+              - delete_key(attributes, "dcgm_namespace")
+      {{- end }}
 
     exporters:
       {{- if eq (include "maple-k8s-infra.mapleExporterEnabled" .) "true" }}
@@ -368,7 +410,20 @@ data:
         {{- if .Values.presets.gpuMetrics.enabled }}
         metrics/gpu:
           receivers: [prometheus/gpu]
-          processors: {{ include "maple-k8s-infra.baseProcessors" . }}
+          processors:
+            - memory_limiter
+            - groupbyattrs/gpu
+            - transform/gpu
+            {{- if .Values.processors.kubernetesAttributes.enabled }}
+            - k8sattributes
+            {{- end }}
+            {{- if .Values.processors.resourceDetection.enabled }}
+            - resourcedetection
+            {{- end }}
+            {{- if .Values.maple.tinybirdExport.enabled }}
+            - resource/maple_org
+            {{- end }}
+            - batch
           exporters: {{ include "maple-k8s-infra.pipelineExporters" . }}
         {{- end }}
         {{- if .Values.presets.k8sEvents.enabled }}
