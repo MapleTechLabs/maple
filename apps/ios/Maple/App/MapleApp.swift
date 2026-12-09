@@ -88,6 +88,14 @@ struct MapleApp: App {
 		// no context, and did nothing at all. `MainTabView` still calls
 		// `configure` with the verified membership list and overrides this.
 		WidgetPublisher.shared.bootstrap(api: api)
+		// Same reason: a push-to-start wakes the app with no view tree to hand
+		// the new card's update token over, and without it no resolve can end it.
+		if clerk.session != nil {
+			LiveActivityController.shared.bootstrap(
+				api: api,
+				organizationId: clerk.session?.lastActiveOrganizationId
+			)
+		}
 		// Assigned here rather than in `body`: a tap that launched the app can
 		// reach the delegate before the first frame, and an opener with no
 		// session parks every destination it is handed.
