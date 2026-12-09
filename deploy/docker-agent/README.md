@@ -12,6 +12,25 @@ What it collects:
   restarts, uptime, PIDs) every 30 seconds, over a read-only mount of the Docker socket
 - **Container logs** via `filelog` over the `json-file` driver directory (optional mount)
 - **App OTLP** on 4317 (gRPC) / 4318 (HTTP), so it doubles as the host's local collector
+- **Optional host metrics in the same container** via [`collector-host-config.yaml`](./collector-host-config.yaml)
+  (mounts `/:/hostfs:ro` and adds the `hostmetrics` receiver with loopback/tmpfs/overlay exclusions
+  so a single container lights up both Infrastructure → Containers and Infrastructure → Hosts)
+
+Both configs enable `retry_on_failure` and an in-memory `sending_queue` on `otlphttp/maple` so
+transient ingest blips don't drop container telemetry.
+
+## Docker Compose
+
+A ready-to-run Compose definition lives at [`docker-compose.yml`](./docker-compose.yml):
+
+```bash
+MAPLE_INGEST_KEY=YOUR_MAPLE_INGEST_KEY \
+  docker compose -f deploy/docker-agent/docker-compose.yml up -d
+```
+
+To collect both host and container metrics from a single container, uncomment the `/hostfs` and
+`collector-host-config.yaml` volume mounts in `docker-compose.yml` and pass
+`--config /etc/otel/docker-host-config.yaml`.
 
 All signals export over OTLP HTTP to Maple's ingest gateway, which owns ingest-key auth and org
 enrichment — same contract as the k8s chart. The end-user install guide (one-liner + compose

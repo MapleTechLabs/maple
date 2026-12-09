@@ -72,6 +72,30 @@ data:
                 - regex: cpu
                   action: labeldrop
       {{- end }}
+      {{- if .Values.presets.gpuMetrics.enabled }}
+      # NVIDIA DCGM Exporter pod discovery for GPU utilization, framebuffer
+      # memory, thermal, power, and XID error telemetry on GPU nodes.
+      prometheus/gpu:
+        config:
+          scrape_configs:
+            - job_name: maple-dcgm-exporter
+              scrape_interval: {{ .Values.presets.gpuMetrics.collectionInterval }}
+              kubernetes_sd_configs:
+                - role: pod
+              relabel_configs:
+                - source_labels: [__meta_kubernetes_pod_container_port_number]
+                  action: keep
+                  regex: "{{ .Values.presets.gpuMetrics.dcgmPort }}"
+                - source_labels: [__meta_kubernetes_pod_name]
+                  action: keep
+                  regex: ".*dcgm.*"
+                - source_labels: [__meta_kubernetes_pod_node_name]
+                  target_label: k8s_node_name
+              metric_relabel_configs:
+                - source_labels: [__name__]
+                  regex: "DCGM_FI_DEV_(GPU_UTIL|MEM_COPY_UTIL|FB_USED|FB_FREE|GPU_TEMP|POWER_USAGE|SM_CLOCK|XID_ERRORS)"
+                  action: keep
+      {{- end }}
       {{- if .Values.presets.k8sEvents.enabled }}
       k8sobjects/events:
         auth_type: serviceAccount
@@ -241,6 +265,15 @@ data:
           insecure_skip_verify: {{ .Values.maple.ingest.tls.insecureSkipVerify }}
         headers:
           x-maple-ingest-key: "${env:MAPLE_INGEST_KEY}"
+        retry_on_failure:
+          enabled: true
+          initial_interval: 1s
+          max_interval: 30s
+          max_elapsed_time: 300s
+        sending_queue:
+          enabled: true
+          num_consumers: 8
+          queue_size: 10000
       {{- end }}
       {{- if .Values.maple.clickhouseExport.enabled }}
       maple:
@@ -332,6 +365,12 @@ data:
             - batch
           exporters: {{ include "maple-k8s-infra.pipelineExporters" . }}
         {{- end }}
+        {{- if .Values.presets.gpuMetrics.enabled }}
+        metrics/gpu:
+          receivers: [prometheus/gpu]
+          processors: {{ include "maple-k8s-infra.baseProcessors" . }}
+          exporters: {{ include "maple-k8s-infra.pipelineExporters" . }}
+        {{- end }}
         {{- if .Values.presets.k8sEvents.enabled }}
         logs:
           receivers: [k8sobjects/events]
@@ -341,4 +380,18 @@ data:
       telemetry:
         logs:
           level: {{ .Values.config.serviceTelemetry.logs.level }}
+        {{- if and .Values.presets.collectorSelfTelemetry.enabled (eq (include "maple-k8s-infra.mapleExporterEnabled" .) "true") }}
+        metrics:
+          level: normal
+          readers:
+            - periodic:
+                interval: {{ .Values.presets.collectorSelfTelemetry.intervalMs }}
+                exporter:
+                  otlp:
+                    protocol: http/protobuf
+                    endpoint: "${env:MAPLE_INGEST_ENDPOINT}/v1/metrics"
+                    headers:
+                      - name: x-maple-ingest-key
+                        value: "${env:MAPLE_INGEST_KEY}"
+        {{- end }}
 {{- end -}}
