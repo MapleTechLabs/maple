@@ -589,7 +589,16 @@ export function containerCounterRateTimeseriesQuery(opts: Omit<ContainerSumTimes
 						: opts.groupByAttributeKey
 							? $.Attributes.get(opts.groupByAttributeKey)
 							: CH.lit(""),
-				series: CH.cityHash64($.ServiceName, $.MetricName, attributesHash, resourceHash),
+				// Diff each container.id incarnation independently via `resourceHash` above, then
+				// group by logical (host, container, attributes) series so recreated incarnations
+				// inside one bucket combine across non-overlapping time instead of double-counting.
+				series: CH.cityHash64(
+					$.ServiceName,
+					$.MetricName,
+					attributesHash,
+					$.ResourceAttributes.get("host.name"),
+					$.ResourceAttributes.get("container.name"),
+				),
 				delta: metricDeltaExpr({
 					value: $.Value,
 					previousValue: CH.over(CH.lagInFrame($.Value, 1, $.Value), previousSample),

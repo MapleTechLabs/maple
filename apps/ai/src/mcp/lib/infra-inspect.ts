@@ -356,17 +356,20 @@ export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 				const allPods = pods.summary === undefined || pods.rows.length >= pods.summary.total
 				const others = Arr.filter(peers.rows, (peer) => peer.name !== summary.nodeName)
 				const hasCapacity = summary.cpuAllocatable > 0 || summary.memoryAllocatable > 0
+				const hasKubeletUsage = summary.cpuUsage > 0 || summary.memoryUsage > 0 || summary.uptime > 0
 				return {
 					found: true,
 					entity: {
 						name: summary.nodeName,
 						lastSeen: iso(summary.lastSeen),
-						cpuCores: summary.cpuUsage,
-						...(summary.cpuAllocatable > 0 ? { cpu: summary.cpuUtilization } : undefined),
-						...(summary.memoryAllocatable > 0
+						...(hasKubeletUsage ? { cpuCores: summary.cpuUsage } : undefined),
+						...(hasKubeletUsage && summary.cpuAllocatable > 0
+							? { cpu: summary.cpuUtilization }
+							: undefined),
+						...(hasKubeletUsage && summary.memoryAllocatable > 0
 							? { memory: summary.memoryUtilization }
 							: undefined),
-						uptimeSeconds: summary.uptime,
+						...(hasKubeletUsage ? { uptimeSeconds: summary.uptime } : undefined),
 					},
 					firstSeen: iso(summary.firstSeen),
 					details: details([
@@ -376,13 +379,17 @@ export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 						[
 							"CPU allocatable",
 							summary.cpuAllocatable > 0
-								? `${summary.cpuUsage.toFixed(2)} / ${summary.cpuAllocatable.toFixed(2)} cores (${formatPercent(summary.cpuUtilization)})`
+								? hasKubeletUsage
+									? `${summary.cpuUsage.toFixed(2)} / ${summary.cpuAllocatable.toFixed(2)} cores (${formatPercent(summary.cpuUtilization)})`
+									: `${summary.cpuAllocatable.toFixed(2)} cores (kubelet usage not reported)`
 								: "",
 						],
 						[
 							"memory allocatable",
 							summary.memoryAllocatable > 0
-								? `${formatBytes(summary.memoryUsage)} / ${formatBytes(summary.memoryAllocatable)} (${formatPercent(summary.memoryUtilization)})`
+								? hasKubeletUsage
+									? `${formatBytes(summary.memoryUsage)} / ${formatBytes(summary.memoryAllocatable)} (${formatPercent(summary.memoryUtilization)})`
+									: `${formatBytes(summary.memoryAllocatable)} (kubelet usage not reported)`
 								: summary.memoryUsage > 0
 									? `${formatBytes(summary.memoryUsage)} working set (allocatable not reported)`
 									: "",

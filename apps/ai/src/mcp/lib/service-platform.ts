@@ -79,8 +79,10 @@ export const servicePlatform = (
 			},
 			{
 				kind: "vercel_projects",
-				rows: Arr.filter(vercel.rows, (row) => row.name === service && inEnvironment(row)),
-				truncated: vercel.truncated,
+				// Vercel project request rollups do not carry an environment column (same as Cloudflare Workers),
+				// and the upstream SQL caps at FLEET_LIMIT rows.
+				rows: Arr.filter(vercel.rows, (row) => row.name === service),
+				truncated: vercel.truncated || vercel.rows.length >= FLEET_LIMIT,
 			},
 			{
 				kind: "planetscale_databases",

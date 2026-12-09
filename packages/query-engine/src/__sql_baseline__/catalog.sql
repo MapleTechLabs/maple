@@ -1114,7 +1114,7 @@ SELECT
         LIMIT 1001
         FORMAT JSON
 
--- builder:containers:containerCounterRateTimeseriesQuery:blockio  [e972438c]
+-- builder:containers:containerCounterRateTimeseriesQuery:blockio  [550e2a4b]
 SELECT
           series_rates.bucket AS bucket,
           series_rates.attributeValue AS attributeValue,
@@ -1127,7 +1127,7 @@ SELECT
         FROM (SELECT
           metrics_sum.TimeUnix AS TimeUnix,
           metrics_sum.Attributes['operation'] AS attributeValue,
-          cityHash64(metrics_sum.ServiceName, metrics_sum.MetricName, cityHash64(mapSort(metrics_sum.Attributes)), cityHash64(mapSort(metrics_sum.ResourceAttributes))) AS series,
+          cityHash64(metrics_sum.ServiceName, metrics_sum.MetricName, cityHash64(mapSort(metrics_sum.Attributes)), metrics_sum.ResourceAttributes['host.name'], metrics_sum.ResourceAttributes['container.name']) AS series,
           multiIf(AggregationTemporality = 1, metrics_sum.Value, metrics_sum.Value < lagInFrame(metrics_sum.Value, 1, metrics_sum.Value) OVER (PARTITION BY metrics_sum.ServiceName, metrics_sum.MetricName, cityHash64(mapSort(metrics_sum.Attributes)), cityHash64(mapSort(metrics_sum.ResourceAttributes)) ORDER BY metrics_sum.TimeUnix ASC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW), metrics_sum.Value, (metrics_sum.StartTimeUnix > lagInFrame(metrics_sum.TimeUnix, 1, metrics_sum.TimeUnix) OVER (PARTITION BY metrics_sum.ServiceName, metrics_sum.MetricName, cityHash64(mapSort(metrics_sum.Attributes)), cityHash64(mapSort(metrics_sum.ResourceAttributes)) ORDER BY metrics_sum.TimeUnix ASC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AND metrics_sum.StartTimeUnix < metrics_sum.TimeUnix), metrics_sum.Value, metrics_sum.Value - lagInFrame(metrics_sum.Value, 1, metrics_sum.Value) OVER (PARTITION BY metrics_sum.ServiceName, metrics_sum.MetricName, cityHash64(mapSort(metrics_sum.Attributes)), cityHash64(mapSort(metrics_sum.ResourceAttributes)) ORDER BY metrics_sum.TimeUnix ASC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)) AS delta,
           multiIf((metrics_sum.StartTimeUnix < metrics_sum.TimeUnix AND ((AggregationTemporality = 1 AND toUnixTimestamp64Nano(metrics_sum.StartTimeUnix) > 0) OR metrics_sum.StartTimeUnix > lagInFrame(metrics_sum.TimeUnix, 1, metrics_sum.TimeUnix) OVER (PARTITION BY metrics_sum.ServiceName, metrics_sum.MetricName, cityHash64(mapSort(metrics_sum.Attributes)), cityHash64(mapSort(metrics_sum.ResourceAttributes)) ORDER BY metrics_sum.TimeUnix ASC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW))), toUnixTimestamp64Nano(metrics_sum.TimeUnix) / 1000000000 - (toUnixTimestamp64Nano(metrics_sum.StartTimeUnix) / 1000000000), toUnixTimestamp64Nano(metrics_sum.TimeUnix) / 1000000000 - (toUnixTimestamp64Nano(lagInFrame(metrics_sum.TimeUnix, 1, metrics_sum.TimeUnix) OVER (PARTITION BY metrics_sum.ServiceName, metrics_sum.MetricName, cityHash64(mapSort(metrics_sum.Attributes)), cityHash64(mapSort(metrics_sum.ResourceAttributes)) ORDER BY metrics_sum.TimeUnix ASC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)) / 1000000000)) AS elapsedSeconds
         FROM metrics_sum
@@ -1144,7 +1144,7 @@ SELECT
         ORDER BY bucket ASC
         FORMAT JSON
 
--- builder:containers:containerCounterRateTimeseriesQuery:network  [893d0c08]
+-- builder:containers:containerCounterRateTimeseriesQuery:network  [4ce69583]
 SELECT
           series_rates.bucket AS bucket,
           series_rates.attributeValue AS attributeValue,
@@ -1157,7 +1157,7 @@ SELECT
         FROM (SELECT
           metrics_sum.TimeUnix AS TimeUnix,
           multiIf(metrics_sum.MetricName = 'container.network.io.usage.rx_bytes', 'receive', metrics_sum.MetricName = 'container.network.io.usage.tx_bytes', 'transmit', '') AS attributeValue,
-          cityHash64(metrics_sum.ServiceName, metrics_sum.MetricName, cityHash64(mapSort(metrics_sum.Attributes)), cityHash64(mapSort(metrics_sum.ResourceAttributes))) AS series,
+          cityHash64(metrics_sum.ServiceName, metrics_sum.MetricName, cityHash64(mapSort(metrics_sum.Attributes)), metrics_sum.ResourceAttributes['host.name'], metrics_sum.ResourceAttributes['container.name']) AS series,
           multiIf(AggregationTemporality = 1, metrics_sum.Value, metrics_sum.Value < lagInFrame(metrics_sum.Value, 1, metrics_sum.Value) OVER (PARTITION BY metrics_sum.ServiceName, metrics_sum.MetricName, cityHash64(mapSort(metrics_sum.Attributes)), cityHash64(mapSort(metrics_sum.ResourceAttributes)) ORDER BY metrics_sum.TimeUnix ASC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW), metrics_sum.Value, (metrics_sum.StartTimeUnix > lagInFrame(metrics_sum.TimeUnix, 1, metrics_sum.TimeUnix) OVER (PARTITION BY metrics_sum.ServiceName, metrics_sum.MetricName, cityHash64(mapSort(metrics_sum.Attributes)), cityHash64(mapSort(metrics_sum.ResourceAttributes)) ORDER BY metrics_sum.TimeUnix ASC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AND metrics_sum.StartTimeUnix < metrics_sum.TimeUnix), metrics_sum.Value, metrics_sum.Value - lagInFrame(metrics_sum.Value, 1, metrics_sum.Value) OVER (PARTITION BY metrics_sum.ServiceName, metrics_sum.MetricName, cityHash64(mapSort(metrics_sum.Attributes)), cityHash64(mapSort(metrics_sum.ResourceAttributes)) ORDER BY metrics_sum.TimeUnix ASC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)) AS delta,
           multiIf((metrics_sum.StartTimeUnix < metrics_sum.TimeUnix AND ((AggregationTemporality = 1 AND toUnixTimestamp64Nano(metrics_sum.StartTimeUnix) > 0) OR metrics_sum.StartTimeUnix > lagInFrame(metrics_sum.TimeUnix, 1, metrics_sum.TimeUnix) OVER (PARTITION BY metrics_sum.ServiceName, metrics_sum.MetricName, cityHash64(mapSort(metrics_sum.Attributes)), cityHash64(mapSort(metrics_sum.ResourceAttributes)) ORDER BY metrics_sum.TimeUnix ASC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW))), toUnixTimestamp64Nano(metrics_sum.TimeUnix) / 1000000000 - (toUnixTimestamp64Nano(metrics_sum.StartTimeUnix) / 1000000000), toUnixTimestamp64Nano(metrics_sum.TimeUnix) / 1000000000 - (toUnixTimestamp64Nano(lagInFrame(metrics_sum.TimeUnix, 1, metrics_sum.TimeUnix) OVER (PARTITION BY metrics_sum.ServiceName, metrics_sum.MetricName, cityHash64(mapSort(metrics_sum.Attributes)), cityHash64(mapSort(metrics_sum.ResourceAttributes)) ORDER BY metrics_sum.TimeUnix ASC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)) / 1000000000)) AS elapsedSeconds
         FROM metrics_sum

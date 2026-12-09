@@ -24,7 +24,7 @@ function widgets(clusterName?: string): WidgetDef[] {
 				name: "Nodes",
 				metricName: "k8s.node.condition",
 				metricType: "gauge",
-				whereClause: combineWhere(where, 'attr.type = "Ready"'),
+				whereClause: combineWhere(where, 'attr.condition = "Ready"'),
 				groupBy: ["resource.k8s.node.name"],
 			}),
 			display: { title: "Node Ready Status", ...CHART_DISPLAY_LINE, unit: "number" },
