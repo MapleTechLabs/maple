@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest"
-import { apiMetricRows, type ApiMetricBranch, type ApiMetricSeries } from "./api-metrics"
+import {
+	BASE_METRICS_BY_KIND,
+	apiMetricRows,
+	apiMetricsFor,
+	type ApiMetricBranch,
+	type ApiMetricSeries,
+} from "./api-metrics"
 import { Array as Arr } from "effect"
 
 const postgres: ApiMetricBranch = {
@@ -116,5 +122,19 @@ describe("apiMetricRows", () => {
 			expect(valuesOf(rows, "planetscale_api_latency_p99_ms")).toEqual([18.2])
 			expect(valuesOf(rows, "queries")).toEqual([])
 		}
+	})
+})
+
+describe("BASE_METRICS_BY_KIND", () => {
+	it("is the fallback the poll retries with: a strict subset of the full list", () => {
+		for (const kind of ["postgresql", "mysql"] as const) {
+			const full = apiMetricsFor(kind)
+			for (const name of BASE_METRICS_BY_KIND[kind]) {
+				expect(full).toContain(name)
+			}
+			expect(BASE_METRICS_BY_KIND[kind].length).toBeLessThan(full.length)
+		}
+		// The expansion names PlanetScale serves only for Postgres never reach a Vitess poll.
+		expect(apiMetricsFor("mysql")).not.toContain("planetscale_pods_iops_total")
 	})
 })

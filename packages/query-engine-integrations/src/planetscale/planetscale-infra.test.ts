@@ -5,7 +5,7 @@ import { planetscaleBranchInfraTimeseriesSQL, planetscaleInfraTimeseriesSQL } fr
 import { OrgId } from "@maple/domain"
 
 describe("planetscaleInfraTimeseriesSQL", () => {
-	it("buckets per-timestamp totals for one database", () => {
+	it("aligns branches per (branch, bucket) before summing them", () => {
 		const { sql } = compileUnsafe(planetscaleInfraTimeseriesSQL(), {
 			orgId: OrgId.make("org_1"),
 			startTime: "2026-07-02 00:00:00.000",
@@ -17,12 +17,16 @@ describe("planetscaleInfraTimeseriesSQL", () => {
 		expect(sql).toContain(
 			"coalesce(nullIf(metrics_gauge.Attributes['planetscale_database_name'], ''), metrics_gauge.Attributes['planetscale_database']) = 'main-db'",
 		)
-		// Inner per-timestamp grouping, outer bucketed aggregation.
-		expect(sql).toContain("GROUP BY t")
+		// Three levels: raw points -> per (branch, bucket) -> per bucket. Branches do
+		// not sample at the same instants, so raw timestamps must never be summed
+		// across branches directly.
+		expect(sql).toContain("GROUP BY t, branch")
 		expect(sql).toContain("toStartOfInterval")
+		expect(sql).toContain("GROUP BY branch, bucket")
 		expect(sql).toContain("GROUP BY bucket")
-		expect(sql).toContain("avg(points.totalConnections)")
-		expect(sql).toContain("max(points.cpuMax)")
+		expect(sql).toContain("sum(branchBuckets.connectionsAvg)")
+		expect(sql).toContain("sum(branchBuckets.queriesAvg)")
+		expect(sql).toContain("max(branchBuckets.cpuMax)")
 		expect(sql).toContain("ORDER BY bucket ASC")
 	})
 
@@ -50,18 +54,22 @@ describe("planetscaleInfraTimeseriesSQL", () => {
 						storageUsedBytes: "16140005376",
 						walBytes: "2281701376",
 						walSamples: "34",
+						queriesSamples: "12",
 						queries: "420.5",
 						queryErrors: "0",
+						rowsSamples: "12",
 						rowsRead: "18000",
 						rowsWritten: "900",
+						latencySamples: "12",
 						latencyP50Ms: "1.2",
 						latencyP95Ms: "6.5",
 						latencyP99Ms: "18",
-						workloadSamples: "60",
+						iopsSamples: "6",
 						iops: "310",
+						rssSamples: "6",
+						cacheSamples: "6",
 						memRssBytes: "1400000000",
 						memCacheBytes: "2100000000",
-						podSamples: "30",
 					},
 				]),
 			),
@@ -78,23 +86,27 @@ describe("planetscaleInfraTimeseriesSQL", () => {
 				storageUsedBytes: 16140005376,
 				walBytes: 2281701376,
 				walSamples: 34,
+				queriesSamples: 12,
 				queries: 420.5,
 				queryErrors: 0,
+				rowsSamples: 12,
 				rowsRead: 18000,
 				rowsWritten: 900,
+				latencySamples: 12,
 				latencyP50Ms: 1.2,
 				latencyP95Ms: 6.5,
 				latencyP99Ms: 18,
-				workloadSamples: 60,
+				iopsSamples: 6,
 				iops: 310,
+				rssSamples: 6,
+				cacheSamples: 6,
 				memRssBytes: 1400000000,
 				memCacheBytes: 2100000000,
-				podSamples: 30,
 			},
 		])
 	})
 
-	it("keeps every series' sample count apart from the aggregate it guards", () => {
+	it("gates each metric by its own sample count, never a sibling's", () => {
 		const { sql } = compileUnsafe(planetscaleInfraTimeseriesSQL(), {
 			orgId: OrgId.make("org_1"),
 			startTime: "2026-07-02 00:00:00.000",
@@ -102,9 +114,16 @@ describe("planetscaleInfraTimeseriesSQL", () => {
 			bucketSeconds: 300,
 			database: "main-db",
 		})
+		// A timestamp with queries but no latency must not average latency as 0 ms:
+		// each metric averages only over timestamps whose own count is positive.
+		expect(sql).toContain("avgIf(points.queriesAt, points.queriesN > 0)")
+		// The latency family gates at the web layer via latencySamples (L2's max is unguarded),
+		// so an absent series reads as a gap, never as 0 ms.
+		expect(sql).toContain("sum(branchBuckets.latencyPts) AS latencySamples")
+		expect(sql).toContain("max(branchBuckets.latencyP99)")
+		expect(sql).toContain("avgIf(points.iopsAt, points.iopsN > 0)")
 		// An outer alias equal to an inner column makes ClickHouse nest aggregates (code 184).
-		expect(sql).toContain("avgIf(points.queriesAt, points.workloadSamplesAt > 0)")
-		expect(sql).toContain("sum(points.walSamplesAt) AS walSamples")
+		expect(sql).toContain("sum(branchBuckets.walPts) AS walSamples")
 		expect(sql).toContain("planetscale_api_latency_p99_ms")
 	})
 
@@ -120,7 +139,13 @@ describe("planetscaleInfraTimeseriesSQL", () => {
 		expect(sql).toContain("planetscale_volume_available_bytes")
 		// Free space is scraped less often than capacity; buckets with no free-space
 		// sample must be excluded rather than read as zero bytes free.
-		expect(sql).toContain("availableSamples > 0")
+		expect(sql).toContain("availableN > 0")
+		// Capacity and used bytes come from the same branch-bucket average, so the
+		// rail can never pair a capacity from one moment with a used from another.
+		expect(sql).toContain(
+			"avgIf(points.capacityTotal, (points.availableN > 0 AND points.capacityTotal > 0))",
+		)
+		expect(sql).toContain("sum(branchBuckets.usedAvg)")
 		// Phrased so SQL precedence yields a percentage, see planetscale-storage.test.ts.
 		expect(sql).toContain("100 - (points.availableBytes / points.capacityBytes * 100)")
 	})

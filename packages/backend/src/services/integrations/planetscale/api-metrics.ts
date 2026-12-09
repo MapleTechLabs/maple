@@ -34,8 +34,12 @@ const WORKLOAD_METRICS = [
 	"latency_p99",
 ] as const
 
-/** Metrics requested per product kind; Vitess branches serve no pod or volume metrics. */
-export const API_METRICS_BY_KIND = {
+/**
+ * The metrics every kind served before the workload/pod expansion. If PlanetScale
+ * rejects the full list (HTTP 400 on an unknown name), the poll retries with just
+ * these so the long-standing series keep flowing.
+ */
+export const BASE_METRICS_BY_KIND = {
 	postgresql: [
 		"planetscale_pods_cpu_util_percentages",
 		"planetscale_pods_mem_util_percentages",
@@ -44,18 +48,25 @@ export const API_METRICS_BY_KIND = {
 		"planetscale_pgbouncer_current_connections",
 		"planetscale_wal_size_bytes",
 		"planetscale_replica_lag_seconds",
-		"planetscale_pods_iops_total",
-		"planetscale_primary_memory_rss_bytes",
-		"planetscale_primary_memory_active_cache_bytes",
-		...WORKLOAD_METRICS,
 	],
 	mysql: [
 		"connections",
 		"vtgate_cpu_avg_by_az",
 		"vtgate_memory_avg_by_az",
 		"planetscale_replica_lag_seconds",
-		...WORKLOAD_METRICS,
 	],
+} as const
+
+/** Pod/memory metrics only the Postgres report serves. */
+const EXPANSION_POSTGRES_METRICS = [
+	"planetscale_pods_iops_total",
+	"planetscale_primary_memory_rss_bytes",
+	"planetscale_primary_memory_active_cache_bytes",
+] as const
+/** Metrics requested per product kind; Vitess branches serve no pod or volume metrics. */
+export const API_METRICS_BY_KIND = {
+	postgresql: [...BASE_METRICS_BY_KIND.postgresql, ...EXPANSION_POSTGRES_METRICS, ...WORKLOAD_METRICS],
+	mysql: [...BASE_METRICS_BY_KIND.mysql, ...WORKLOAD_METRICS],
 } as const
 
 const WORKLOAD_RENAMES: ReadonlyArray<readonly [string, string]> = [

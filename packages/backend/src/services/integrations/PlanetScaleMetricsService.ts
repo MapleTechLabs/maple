@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto"
  * from there, capped at {@link MAX_BACKFILL_MS}, to {@link LAG_MS} before now, and moves only once
  * the window is ingested. The org row (`databaseId` "") is the tick lease and the failure summary.
  */
-import { IntegrationsPersistenceError, UserId } from "@maple/domain/http"
+import { IntegrationsPersistenceError, IntegrationsUpstreamError, UserId } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
 	PlanetscaleConnections,
@@ -50,6 +50,7 @@ import { branchPassesFilters, parseBranchFilters } from "./PlanetScaleDiscoveryS
 import { decodeConsumed, runPlanetScale, type SdkError } from "./planetscale/api"
 import {
 	ApiMetricSeries,
+	BASE_METRICS_BY_KIND,
 	apiMetricRows,
 	apiMetricsFor,
 	type ApiMetricBranch,
@@ -253,18 +254,44 @@ export class PlanetScaleMetricsService extends Context.Service<
 			const firstStartMs = Math.max(endMs - FIRST_WINDOW_MS, pausedUntil ?? 0)
 			const startMs = Math.max(watermarkAt ?? firstStartMs, endMs - MAX_BACKFILL_MS)
 			if (startMs > endMs) return 0
-			const response = yield* callApi(
-				connection,
-				`reading metrics of ${branch.organization}/${branch.database}/${branch.branch}`,
-				PlanetScale.getBranchMetrics({
-					organization: branch.organization,
-					database: branch.database,
-					branch: branch.branch,
-					// Repeated `metrics=` parameters keep only the last; one comma list keeps them all.
-					metrics: [Arr.join(apiMetricsFor(branch.kind), ",")],
-					from: DateTime.formatIso(DateTime.makeUnsafe(startMs)),
-					to: DateTime.formatIso(DateTime.makeUnsafe(endMs)),
-				}),
+			const readMetrics = (metrics: ReadonlyArray<string>) =>
+				callApi(
+					connection,
+					`reading metrics of ${branch.organization}/${branch.database}/${branch.branch}`,
+					PlanetScale.getBranchMetrics({
+						organization: branch.organization,
+						database: branch.database,
+						branch: branch.branch,
+						// Repeated `metrics=` parameters keep only the last; one comma list keeps them all.
+						metrics: [Arr.join(metrics, ",")],
+						from: DateTime.formatIso(DateTime.makeUnsafe(startMs)),
+						to: DateTime.formatIso(DateTime.makeUnsafe(endMs)),
+					}),
+				)
+			// The full list travels as one request, so a name PlanetScale does not know would
+			// fail the whole branch poll every tick and stall its watermark past the backfill.
+			// On an explicit bad-parameter rejection, fall back once to the long-served base
+			// list; authorization, rate-limit and transient failures keep their usual path.
+			const response = yield* readMetrics(apiMetricsFor(branch.kind)).pipe(
+				Effect.catchIf(
+					(error): error is IntegrationsUpstreamError =>
+						Schema.is(IntegrationsUpstreamError)(error) && error.status === 400,
+					() =>
+						readMetrics(
+							BASE_METRICS_BY_KIND[branch.kind === "postgresql" ? "postgresql" : "mysql"],
+						).pipe(
+							Effect.tapError(() =>
+								Effect.logWarning(
+									"PlanetScale metrics API rejected even the base metric list",
+								).pipe(
+									Effect.annotateLogs({
+										"maple.planetscale.database": branch.database,
+										"maple.planetscale.branch": branch.branch,
+									}),
+								),
+							),
+						),
+				),
 			)
 			const series = yield* decodeConsumed(
 				ApiMetricSeries,

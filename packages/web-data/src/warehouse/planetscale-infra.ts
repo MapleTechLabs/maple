@@ -29,16 +29,22 @@ export interface PlanetScaleInfraTimeseriesRow {
 	storageCapacityBytes: number | null
 	storageUsedBytes: number | null
 	walBytes: number | null
-	/** Per second; null when the metrics API served no workload series for this bucket. */
+	/** Per second; null when no branch reported the metric this bucket. */
+	queriesSamples: number
 	queries: number | null
 	queryErrors: number | null
+	rowsSamples: number
 	rowsRead: number | null
 	rowsWritten: number | null
+	latencySamples: number
 	/** Milliseconds. */
 	latencyP50Ms: number | null
 	latencyP95Ms: number | null
 	latencyP99Ms: number | null
+	iopsSamples: number
 	iops: number | null
+	rssSamples: number
+	cacheSamples: number
 	memRssBytes: number | null
 	memCacheBytes: number | null
 }
@@ -248,16 +254,22 @@ export const getPlanetScaleInfraTimeseries = Effect.fn("QueryEngine.getPlanetSca
 					storageCapacityBytes: sampled(row, "storageSamples", "storageCapacityBytes"),
 					storageUsedBytes: sampled(row, "storageSamples", "storageUsedBytes"),
 					walBytes: sampled(row, "walSamples", "walBytes"),
-					queries: sampled(row, "workloadSamples", "queries"),
-					queryErrors: sampled(row, "workloadSamples", "queryErrors"),
-					rowsRead: sampled(row, "workloadSamples", "rowsRead"),
-					rowsWritten: sampled(row, "workloadSamples", "rowsWritten"),
-					latencyP50Ms: sampled(row, "workloadSamples", "latencyP50Ms"),
-					latencyP95Ms: sampled(row, "workloadSamples", "latencyP95Ms"),
-					latencyP99Ms: sampled(row, "workloadSamples", "latencyP99Ms"),
-					iops: sampled(row, "podSamples", "iops"),
-					memRssBytes: sampled(row, "podSamples", "memRssBytes"),
-					memCacheBytes: sampled(row, "podSamples", "memCacheBytes"),
+					queriesSamples: Number(row.queriesSamples ?? 0),
+					queries: sampled(row, "queriesSamples", "queries"),
+					queryErrors: sampled(row, "queriesSamples", "queryErrors"),
+					rowsSamples: Number(row.rowsSamples ?? 0),
+					rowsRead: sampled(row, "rowsSamples", "rowsRead"),
+					rowsWritten: sampled(row, "rowsSamples", "rowsWritten"),
+					latencySamples: Number(row.latencySamples ?? 0),
+					latencyP50Ms: sampled(row, "latencySamples", "latencyP50Ms"),
+					latencyP95Ms: sampled(row, "latencySamples", "latencyP95Ms"),
+					latencyP99Ms: sampled(row, "latencySamples", "latencyP99Ms"),
+					iopsSamples: Number(row.iopsSamples ?? 0),
+					iops: sampled(row, "iopsSamples", "iops"),
+					rssSamples: Number(row.rssSamples ?? 0),
+					cacheSamples: Number(row.cacheSamples ?? 0),
+					memRssBytes: sampled(row, "rssSamples", "memRssBytes"),
+					memCacheBytes: sampled(row, "cacheSamples", "memCacheBytes"),
 				}
 			}),
 		}
