@@ -1519,7 +1519,16 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 									startedBy: { kind: "producer", producer: "incident_triage" },
 									nowMs: atMs,
 									messageId: `alert-flow-kickoff:${investigationId}`,
+									retryable: true,
 								})
+								if (!res.started && res.reason === "error") {
+									// Transient `beginTurn` RPC failure: propagate so `dieOnPortFailure`
+									// avoids journaling `"unavailable"` and the next tick retries cleanly
+									// with the same deduplicated `messageId`.
+									return yield* new AlertPersistenceError({
+										message: "Alert flow investigation kickoff RPC failed transiently",
+									})
+								}
 								// `res.started` is true for both a fresh start and an idempotent replay of the
 								// same `messageId` (`duplicate: true`); `reason === "busy"` means a different
 								// turn (e.g. a user chat message) holds the slot so this kickoff was not accepted.

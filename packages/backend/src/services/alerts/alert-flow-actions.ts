@@ -235,20 +235,28 @@ export const makeAlertFlowActions = (options: {
 							AlertPersistenceError | MapleDbError
 						> {
 							let statusPageSkippedResolved = false
-							if (action.kind === "status_page" && !isNew) {
-								// Lock the alert incident BEFORE locking the flow run so this matches
-								// `closeIncident`'s incident -> flow_run lock order and never AB-BA
-								// deadlocks with concurrent resolution, while still preventing a
-								// status-page entry from opening on an already-resolved incident.
+							if (!isNew) {
+								// Lock the alert incident BEFORE locking the flow run so every action matches
+								// `closeIncident`'s incident -> flow_run lock order and never AB-BA deadlocks.
 								const currentIncident = yield* db.run(
 									PG.from(AlertIncidents)
-										.select("status")
+										.select()
 										.where(($) => [$.orgId.eq(input.orgId), $.id.eq(incident.id)])
 										.forUpdate()
 										.limit(1),
 								)
-								if (currentIncident[0]?.status !== "open") {
-									statusPageSkippedResolved = true
+								const latest = currentIncident[0]
+								if (action.kind === "status_page") {
+									if (latest?.status !== "open") {
+										statusPageSkippedResolved = true
+									}
+								} else if (
+									latest !== undefined &&
+									(latest.status !== "open") !== isResolved
+								) {
+									// Incident status flipped while we prepared the notification payload:
+									// adopt the refreshed row so we re-prepare with the current status.
+									return { _tag: "Adopted", incident: latest }
 								}
 							}
 							// Locks the run: a tick whose claim lapsed acts on a run another tick now holds

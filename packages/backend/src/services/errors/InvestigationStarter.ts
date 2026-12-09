@@ -72,6 +72,12 @@ export interface StartInvestigationTurnInput {
 	readonly nowMs: number
 	/** Optional deterministic user message id so replayed kickoffs cannot start a second turn. */
 	readonly messageId?: string
+	/**
+	 * When true, a transient `beginTurn` RPC failure leaves the investigation row `investigating`
+	 * instead of marking it `failed`, so a durable caller (e.g. `AlertFlowRunner`) can retry with
+	 * the same `messageId`. Missing bindings still mark `failed` with `no_binding`.
+	 */
+	readonly retryable?: boolean
 	/** Extra span attributes merged into every outcome annotation. */
 	readonly annotations?: Record<string, string>
 }
@@ -252,7 +258,9 @@ export class InvestigationStarter extends Context.Service<InvestigationStarter, 
 					yield* Effect.logWarning("Investigation turn could not be started").pipe(
 						Effect.annotateLogs({ orgId, investigationId, error: summarizeCause(claimed.cause) }),
 					)
-					yield* markFailed(START_FAILED_ERROR)
+					if (input.retryable !== true) {
+						yield* markFailed(START_FAILED_ERROR)
+					}
 					yield* annotate("start_failed")
 					return { started: false, reason: "error" as const }
 				}

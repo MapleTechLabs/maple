@@ -615,4 +615,154 @@ describe("AlertFlowWorkflow (WorkflowEngine.layerMemory + TestClock)", () => {
 			}).pipe(Effect.provide(runOnMemory(ports)))
 		},
 	)
+
+	it.effect(
+		"scopes shared nodes across distinct lifecycle events (repeated + resolved) independently",
+		() => {
+			const graph = decodeGraph({
+				nodes: [
+					{ id: "sig_a", kind: "signal", rule_id: ruleA },
+					{ id: "notify_open", kind: "notify", destination_ids: [dest1], severity: "critical" },
+					{
+						id: "rep",
+						kind: "incident_event",
+						event: { type: "repeated", count: 2, within_minutes: 60 },
+					},
+					{ id: "res", kind: "incident_event", event: { type: "resolved" } },
+					{ id: "res_gather", kind: "gather", items: [{ type: "recent_deploys", limit: 3 }] },
+					{
+						id: "shared_branch",
+						kind: "branch",
+						paths: [
+							{
+								id: "has_deploys",
+								when: [{ field: "gather.res_gather.count", op: "gte", value: 1 }],
+							},
+						],
+					},
+					{ id: "notify_deploys", kind: "notify", destination_ids: [dest1], severity: "warning" },
+					{ id: "notify_other", kind: "notify", destination_ids: [dest1], severity: "warning" },
+				],
+				edges: [
+					{ from: "sig_a", to: "notify_open" },
+					{ from: "rep", to: "shared_branch" },
+					{ from: "res", to: "res_gather" },
+					{ from: "res_gather", to: "shared_branch" },
+					{ from: "shared_branch.has_deploys", to: "notify_deploys" },
+					{ from: "shared_branch.otherwise", to: "notify_other" },
+				],
+			})
+
+			let incident: IncidentFact | null = null
+			const actedNodes: Array<string> = []
+			const ports = makeStubPorts(graph, {
+				isTriggerBreaching: () => Effect.succeed(false),
+				countRepeatedIncidents: () => Effect.succeed(2),
+				act: (_p, _f, node) => {
+					actedNodes.push(node.id)
+					if (incident === null) {
+						incident = {
+							id: "0199e000-0000-7000-8000-000000000996" as IncidentFact["id"],
+							status: "open",
+							acknowledgedAt: null,
+							firstTriggeredAt: 0,
+						}
+					}
+					return Effect.succeed({
+						outcome: "sent",
+						detail: "notify: 1 queued",
+						incidentId: incident.id,
+						output: { queued: 1 },
+					})
+				},
+				readIncident: () => Effect.succeed(incident),
+				resolveRunIncident: () =>
+					Effect.sync(() => {
+						if (incident !== null) incident = { ...incident, status: "resolved" }
+					}),
+			})
+
+			return Effect.gen(function* () {
+				const result = yield* AlertFlowWorkflow.execute(makePayload())
+				assert.isTrue(result.acted)
+				// `rep` takes `otherwise` (`notify_other`) while `res` gathers deploys and takes `has_deploys` (`notify_deploys`).
+				assert.include(actedNodes, "notify_open")
+				assert.include(actedNodes, "notify_other")
+				assert.include(actedNodes, "notify_deploys")
+			}).pipe(Effect.provide(runOnMemory(ports)))
+		},
+	)
+
+	it.effect(
+		"handles prototype-key signal node ids like 'constructor' in causal signal provenance merges",
+		() => {
+			const graph = decodeGraph({
+				nodes: [
+					{ id: "constructor", kind: "signal", rule_id: ruleA },
+					{ id: "sig_b", kind: "signal", rule_id: ruleB },
+					{ id: "corr", kind: "correlate", mode: "all", within_minutes: 5, match_groups_on: [] },
+					{ id: "g", kind: "gather", items: [{ type: "error_traces", limit: 5 }] },
+					{
+						id: "route",
+						kind: "branch",
+						paths: [
+							{
+								id: "still_high",
+								when: [{ field: "signal.constructor.value", op: "gte", value: 5 }],
+							},
+						],
+					},
+					{ id: "notify_high", kind: "notify", destination_ids: [dest1], severity: "critical" },
+					{ id: "notify_low", kind: "notify", destination_ids: [dest1], severity: "warning" },
+				],
+				edges: [
+					{ from: "constructor", to: "corr" },
+					{ from: "sig_b", to: "corr" },
+					{ from: "constructor", to: "g" },
+					{ from: "corr.met", to: "route" },
+					{ from: "g", to: "route" },
+					{ from: "route.still_high", to: "notify_high" },
+					{ from: "route.otherwise", to: "notify_low" },
+				],
+			})
+
+			const actedNodes: Array<string> = []
+			const ports = makeStubPorts(graph, {
+				readSignals: () =>
+					Effect.succeed({
+						signals: new Map([
+							[`${ruleA}\u0000__total__`, 0],
+							[`${ruleB}\u0000__total__`, 0],
+						]),
+						values: new Map([
+							[`${ruleA}\u0000__total__`, { value: 2, severity: "warning" }],
+							[`${ruleB}\u0000__total__`, { value: 42, severity: "critical" }],
+						]),
+					}),
+				act: (_p, _f, node) => {
+					actedNodes.push(node.id)
+					return Effect.succeed({
+						outcome: "would_send",
+						detail: "shadow",
+						incidentId: null,
+						output: null,
+					})
+				},
+			})
+
+			return Effect.gen(function* () {
+				const base = makePayload({ mode: "shadow", triggerNodeId: "constructor" })
+				const result = yield* AlertFlowWorkflow.execute({
+					...base,
+					initialContext: {
+						...base.initialContext,
+						trigger: { ...base.initialContext.trigger, signalNodeId: "constructor" },
+						signals: {},
+					},
+				})
+				assert.isTrue(result.acted)
+				assert.deepStrictEqual(actedNodes, ["notify_low"])
+			}).pipe(Effect.provide(runOnMemory(ports)))
+		},
+	)
 })

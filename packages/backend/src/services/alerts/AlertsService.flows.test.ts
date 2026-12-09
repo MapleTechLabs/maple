@@ -2378,4 +2378,82 @@ describe("workflow engine v2 durability and consistency invariants", () => {
 			}).pipe(Effect.provide(setup(state)))
 		},
 	)
+
+	it.effect(
+		"retries investigation kickoff after a transient beginTurn RPC error instead of journaling unavailable",
+		() => {
+			const state = { tracesAggregateRows: errorRateRows(10) }
+			let rpcAttempts = 0
+			const seenMessageIds: Array<string> = []
+			const flakyRpcSessions = fakeChatSessions(() => ({
+				beginTurn: async (input: { sessionId: string; messageId: string }) => {
+					rpcAttempts += 1
+					seenMessageIds.push(input.messageId)
+					if (rpcAttempts === 1) {
+						throw new Error("simulated transient DO RPC failure")
+					}
+					return {
+						cursor: 0,
+						messageId: input.messageId,
+						turnMessageId: input.messageId,
+					}
+				},
+			}))
+			return Effect.gen(function* () {
+				const alerts = yield* alertServices
+				const flows = yield* AlertFlowsService
+				const database = yield* Database
+				const destination = yield* createWebhookDestination(alerts, orgId, userId)
+				const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
+				yield* flows.create(
+					orgId,
+					userId,
+					adminGrants,
+					new AlertFlowUpsertRequest({
+						mode: "live",
+						name: "Transient kickoff RPC retry",
+						graph: decodeGraph({
+							nodes: [
+								{ id: "errors", kind: "signal", rule_id: rule.id },
+								{ id: "inv", kind: "investigate", timeout_minutes: 10 },
+								{
+									id: "tell",
+									kind: "notify",
+									destination_ids: [destination.id],
+									severity: "critical",
+								},
+							],
+							edges: [
+								{ from: "errors", to: "inv" },
+								{ from: "inv.timeout", to: "tell" },
+							],
+						}),
+					}),
+				)
+				// Tick 2: admit succeeds, first beginTurn RPC rejects -> leaves investigation `investigating` (NOT failed) and does not route to timeout.
+				yield* minutes(2)
+				assert.strictEqual(rpcAttempts, 1)
+				const invMid = yield* database.execute((db) =>
+					db.run(
+						PG.from(Investigations)
+							.select("status")
+							.where(($) => [$.orgId.eq(orgId)]),
+					),
+				)
+				assert.deepStrictEqual(
+					Arr.map(invMid, (row) => row.status),
+					["investigating"],
+				)
+				const stepsAfterRpcBlip = yield* runSteps
+				assert.isFalse(Arr.some(stepsAfterRpcBlip, (s) => s.nodeId === "inv" && s.port === "timeout"))
+
+				// Tick 3: kickoff retries with the exact same deterministic messageId and succeeds!
+				yield* minutes(1)
+				assert.strictEqual(rpcAttempts, 2)
+				assert.strictEqual(seenMessageIds[0], seenMessageIds[1])
+				const stepsAfterRetry = yield* runSteps
+				assert.isFalse(Arr.some(stepsAfterRetry, (s) => s.nodeId === "inv" && s.port === "timeout"))
+			}).pipe(Effect.provide(setup(state, undefined, flakyRpcSessions)))
+		},
+	)
 })

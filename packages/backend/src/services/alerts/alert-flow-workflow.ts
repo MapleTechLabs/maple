@@ -110,6 +110,12 @@ export const investigationDoneDeferred = (nodeId: string) =>
 		success: InvestigationDonePayload,
 	})
 
+/** Completed by `InvestigationService.submitDiagnosis` to wake an in-flight run suspending on poll. */
+export const diagnosisReadyDeferred = (investigationId: string) =>
+	DurableDeferred.make(`diagnosis:${investigationId}:ready`, {
+		success: Schema.Struct({ submittedAtMs: Schema.Number }),
+	})
+
 export const repeatedFiredDeferred = (nodeId: string) =>
 	DurableDeferred.make(`repeated:${nodeId}:fired`, {
 		success: Schema.Struct({ firedAtMs: Schema.Number }),
@@ -334,7 +340,7 @@ interface NodeEval {
 	readonly acted: boolean
 	readonly incidentId: string | null
 	readonly context: FlowRunContext
-	readonly signalMeta: Readonly<Record<string, ValueProvenance>>
+	readonly signalMeta: ReadonlyMap<string, ValueProvenance>
 	readonly diagnosisMeta: ValueProvenance | null
 }
 
@@ -342,36 +348,38 @@ interface EvalPhase {
 	readonly key: string
 	readonly allowedNodes: ReadonlySet<string>
 	readonly activeIncident: IncidentFact | null
-	/** Nodes that also belong to the signal subgraph; when executed in a lifecycle phase, prefix activity names to avoid colliding with signal-phase memos. */
-	readonly sharedWithSignal: ReadonlySet<string> | null
+	/** Nodes reachable from more than one entry phase (signal or lifecycle); prefix activity/deferred/action keys in lifecycle phases to prevent cross-phase memo collisions. */
+	readonly sharedAcrossPhases: ReadonlySet<string> | null
 }
+
+const emptySignalMeta: ReadonlyMap<string, ValueProvenance> = new Map()
 
 const mergeUpstreamEvals = (
 	base: FlowRunContext,
 	upstream: ReadonlyArray<NodeEval>,
 ): {
 	readonly context: FlowRunContext
-	readonly signalMeta: Readonly<Record<string, ValueProvenance>>
+	readonly signalMeta: ReadonlyMap<string, ValueProvenance>
 	readonly diagnosisMeta: ValueProvenance | null
 } => {
 	const signals = { ...base.signals }
-	const signalMeta: Record<string, ValueProvenance> = {}
+	const signalMeta = new Map<string, ValueProvenance>()
 	let gather = { ...base.gather }
 	let diagnosis = base.diagnosis
 	let diagnosisMeta: ValueProvenance | null = null
 	for (const item of upstream) {
 		for (const [sigId, sigVal] of Rec.toEntries(item.context.signals)) {
-			const candidate = item.signalMeta[sigId] ?? null
-			const current = signalMeta[sigId] ?? null
+			const candidate = item.signalMeta.get(sigId) ?? null
+			const current = signalMeta.get(sigId) ?? null
 			const shouldAdopt =
-				!(sigId in signals) ||
+				!Rec.has(signals, sigId) ||
 				(candidate !== null &&
 					(current === null ||
 						candidate.depth > current.depth ||
 						(candidate.depth === current.depth && candidate.nodeId < current.nodeId)))
 			if (shouldAdopt) {
 				signals[sigId] = sigVal
-				if (candidate !== null) signalMeta[sigId] = candidate
+				if (candidate !== null) signalMeta.set(sigId, candidate)
 			}
 		}
 		gather = { ...gather, ...item.context.gather }
@@ -513,7 +521,7 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 		const incidentOpenedGate = Deferred.makeUnsafe<string | null>()
 
 		const activityNameFor = (phase: EvalPhase, baseName: string, nodeId: string): string =>
-			phase.sharedWithSignal !== null && phase.sharedWithSignal.has(nodeId)
+			phase.sharedAcrossPhases !== null && phase.sharedAcrossPhases.has(nodeId)
 				? `${phase.key}:${baseName}`
 				: baseName
 
@@ -555,7 +563,7 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 						acted: false,
 						incidentId: null,
 						context: baseContext,
-						signalMeta: {},
+						signalMeta: emptySignalMeta,
 						diagnosisMeta: null,
 					}
 				}
@@ -569,7 +577,7 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 							acted: false,
 							incidentId: null,
 							context: baseContext,
-							signalMeta: {},
+							signalMeta: emptySignalMeta,
 							diagnosisMeta: null,
 						}
 					}
@@ -606,7 +614,7 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 						acted: false,
 						incidentId: null,
 						context: baseContext,
-						signalMeta: {},
+						signalMeta: emptySignalMeta,
 						diagnosisMeta: null,
 					}
 				}
@@ -619,7 +627,7 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 							acted: false,
 							incidentId: null,
 							context: baseContext,
-							signalMeta: {},
+							signalMeta: emptySignalMeta,
 							diagnosisMeta: null,
 						}
 					}
@@ -630,7 +638,7 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 						acted: false,
 						incidentId: phase.activeIncident.id,
 						context: baseContext,
-						signalMeta: {},
+						signalMeta: emptySignalMeta,
 						diagnosisMeta: null,
 					}
 				}
@@ -645,7 +653,7 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 						acted: false,
 						incidentId: null,
 						context: baseContext,
-						signalMeta: {},
+						signalMeta: emptySignalMeta,
 						diagnosisMeta: null,
 					}
 				}
@@ -842,7 +850,7 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 			node: AlertFlowNode,
 			phase: EvalPhase,
 			context: FlowRunContext,
-			upstreamSignalMeta: Readonly<Record<string, ValueProvenance>>,
+			upstreamSignalMeta: ReadonlyMap<string, ValueProvenance>,
 			upstreamDiagnosisMeta: ValueProvenance | null,
 			upstreamActed: boolean,
 			upstreamIncidentId: string | null,
@@ -1054,13 +1062,26 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 									],
 								})
 
+						// Retire any scheduled correlate clock once the decision settles so waitingTokens
+						// and onSuspend's 1m correlate poll do not keep treating this node as pending.
+						const corrClock = DurableClock.make({
+							name: `correlate:${node.id}`,
+							duration: Duration.zero,
+						})
+						yield* engine.deferredDone(corrClock.deferred, {
+							workflowName: AlertFlowWorkflow._tag,
+							executionId,
+							deferredName: corrClock.deferred.name,
+							exit: Exit.succeed(undefined),
+						})
+
 						const nextContext = applyDelta(context, { signals: corrOutcome.signals })
-						const nextSignalMeta = { ...upstreamSignalMeta }
+						const nextSignalMeta = new Map(upstreamSignalMeta)
 						for (const sigId of Rec.keys(corrOutcome.signals)) {
-							nextSignalMeta[sigId] = {
+							nextSignalMeta.set(sigId, {
 								nodeId: node.id,
-								depth: (upstreamSignalMeta[sigId]?.depth ?? 0) + 1,
-							}
+								depth: (upstreamSignalMeta.get(sigId)?.depth ?? 0) + 1,
+							})
 						}
 						yield* Activity.make({
 							name: `node:${node.id}:record`,
@@ -1684,7 +1705,7 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 										}
 						const severity = node.kind === "status_page" ? "critical" : node.severity
 						const phaseActKey =
-							phase.sharedWithSignal !== null && phase.sharedWithSignal.has(node.id)
+							phase.sharedAcrossPhases !== null && phase.sharedAcrossPhases.has(node.id)
 								? `${phase.key}:${node.id}`
 								: undefined
 						const res = yield* Activity.make({
@@ -1779,7 +1800,7 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 			key: "signal",
 			allowedNodes: signalReachable,
 			activeIncident: null,
-			sharedWithSignal: null,
+			sharedAcrossPhases: null,
 		}
 
 		// If a live run already opened its incident on an earlier tick, let lifecycle monitoring
@@ -1792,11 +1813,29 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 		}
 
 		const lifecycleNodes = Arr.flatMap(graph.nodes, (n) => (n.kind === "incident_event" ? [n] : []))
+		const lifecycleSubgraphs = new Map<string, ReadonlySet<string>>(
+			Arr.map(lifecycleNodes, (n) => [n.id, reachableFrom([n.id])] as const),
+		)
+		// Any node reachable from more than one entry phase (signal + lifecycle OR two distinct
+		// lifecycle events like `repeated` and `resolved`) gets phase-scoped activity/deferred/action keys.
+		const phaseReachCounts = new Map<string, number>()
+		for (const id of signalReachable) {
+			phaseReachCounts.set(id, (phaseReachCounts.get(id) ?? 0) + 1)
+		}
+		for (const sub of lifecycleSubgraphs.values()) {
+			for (const id of sub) {
+				phaseReachCounts.set(id, (phaseReachCounts.get(id) ?? 0) + 1)
+			}
+		}
+		const sharedAcrossPhases = new Set<string>(
+			Arr.flatMap([...phaseReachCounts.entries()], ([id, count]) => (count > 1 ? [id] : [])),
+		)
+
 		const runLifecycleSubgraph = (
 			eventNode: AlertFlowNodeOf<"incident_event">,
 			incident: IncidentFact,
 		) => {
-			const sub = reachableFrom([eventNode.id])
+			const sub = lifecycleSubgraphs.get(eventNode.id) ?? reachableFrom([eventNode.id])
 			const sinks = Arr.filter([...sub], (id) =>
 				Arr.every(outgoingMap.get(id) ?? [], (target) => !sub.has(target)),
 			)
@@ -1804,7 +1843,7 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 				key: `lifecycle:${eventNode.id}`,
 				allowedNodes: sub,
 				activeIncident: incident,
-				sharedWithSignal: signalReachable,
+				sharedAcrossPhases,
 			}
 			return Effect.all(
 				Arr.map(sinks, (id) => evalNode(id, lifecyclePhase)),
@@ -1819,6 +1858,8 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 		const monitorOpenIncident = Effect.gen(function* () {
 			const engine = yield* WorkflowEngine.WorkflowEngine
 			const alreadyResolved = yield* engine.deferredResult(IncidentResolvedDeferred)
+			const resolveNote = `Resolved: ${facts.ruleNames.get(payload.triggerRuleId) ?? "the signal"} is back within its threshold`
+			let autoResolvedInTick = false
 			if (Option.isNone(alreadyResolved)) {
 				const currentIncident = yield* ports.readIncident(payload.orgId, payload.runId)
 				const nowMs = yield* currentDecisionNow
@@ -1834,12 +1875,9 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 					if (!breaching) {
 						yield* Activity.make({
 							name: "incident:auto_resolve",
-							execute: ports.resolveRunIncident(
-								payload.orgId,
-								payload.runId,
-								`Resolved: ${facts.ruleNames.get(payload.triggerRuleId) ?? "the signal"} is back within its threshold`,
-							),
+							execute: ports.resolveRunIncident(payload.orgId, payload.runId, resolveNote),
 						})
+						autoResolvedInTick = true
 						yield* engine.deferredDone(IncidentResolvedDeferred, {
 							workflowName: AlertFlowWorkflow._tag,
 							executionId,
@@ -1850,6 +1888,16 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 				}
 			}
 			yield* DurableDeferred.await(IncidentResolvedDeferred)
+			// If `IncidentResolvedDeferred` was already committed before status-page cleanup completed
+			// (e.g. crash between `closeIncident` and `resolveForAlertIncident`, or a manual resolve
+			// whose best-effort status-page announcement failed), durably run idempotent cleanup here
+			// so linked status-page incidents are never left open.
+			if (!autoResolvedInTick) {
+				yield* Activity.make({
+					name: "incident:ensure_cleanup",
+					execute: ports.resolveRunIncident(payload.orgId, payload.runId, resolveNote),
+				})
+			}
 		})
 
 		// Run the signal DAG and live incident lifecycle concurrently so recovery monitoring starts

@@ -9,9 +9,9 @@ import type { AlertFlowId, AlertFlowRunId, AlertRuleId, AlertSeverity, OrgId } f
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertFlowRuns, AlertFlows, AlertRuleStates } from "@maple/db/tables"
 import type { MapleDb } from "@maple/db/client"
-import { Array as Arr, Effect, Exit, Option } from "effect"
+import { Array as Arr, Effect, Exit, Option, Order } from "effect"
 import { TriggerEndedDeferred } from "./alert-flow-workflow"
-import { completeDeferredForActiveRuns } from "./pg-workflow-engine"
+import { completeDeferredForActiveRuns, lockFlowGroupSlot } from "./pg-workflow-engine"
 
 /** An enabled flow as the rule tick needs it: which rules it routes and what a run starts on. */
 export interface RoutingFlow {
@@ -93,6 +93,13 @@ export const openSignalEpisode = (
 	makeRunId: () => AlertFlowRunId,
 ) =>
 	Effect.gen(function* () {
+		// Serialize each `(flowId, groupKey)` slot in deterministic `flowId` order so a concurrent
+		// terminal completion either commits before our `startFlowRun` insert or observes our
+		// `AlertRuleStates.signalSince` write inside its `onComplete` handoff.
+		const sortedFlowIds = Arr.sort(Arr.dedupe(Arr.map(flows, (flow) => flow.id)), Order.String)
+		yield* Effect.forEach(sortedFlowIds, (flowId) => lockFlowGroupSlot(db, flowId, episode.groupKey), {
+			discard: true,
+		})
 		yield* db.run(
 			PG.update(AlertRuleStates)
 				.set({ signalSince: episode.nowMs, signalSeverity: episode.severity })

@@ -275,6 +275,13 @@ const encodeDeferredExitJsonString = <Success extends PureCodecSchema, Error ext
 }
 
 /**
+ * Serializes active-slot handoff between `openSignalEpisode` and terminal run completion for one
+ * `(flowId, groupKey)` so a new breach episode can never be missed while an older run completes.
+ */
+export const lockFlowGroupSlot = (db: MapleDb, flowId: AlertFlowId, groupKey: string) =>
+	db.execute(Orm.sql`select pg_advisory_xact_lock(hashtext(${flowId}), hashtext(${groupKey}))`)
+
+/**
  * Persists a deferred completion (first completion wins) and wakes the run so the next tick
  * processes it promptly. Safe to call from any producer (rule tick, API, investigation submit).
  */
@@ -1359,6 +1366,7 @@ export const runClaimedWorkflow = <
 				const written = yield* dbExecute((db) =>
 					db.transaction(
 						Effect.gen(function* () {
+							yield* lockFlowGroupSlot(db, run.flowId, run.groupKey)
 							const rows = yield* db.run(
 								PG.update(AlertFlowRuns)
 									.set({
@@ -1405,6 +1413,7 @@ export const runClaimedWorkflow = <
 				const written = yield* dbExecute((db) =>
 					db.transaction(
 						Effect.gen(function* () {
+							yield* lockFlowGroupSlot(db, run.flowId, run.groupKey)
 							const rows = yield* db.run(
 								PG.update(AlertFlowRuns)
 									.set({
