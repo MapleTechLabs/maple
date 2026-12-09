@@ -43,6 +43,7 @@ import { SlosService } from "@maple/backend/services/slos/SlosService"
 import { UsersReadService } from "@maple/backend/services/users/UsersReadService"
 import { AiSessionReadService } from "@maple/backend/services/ai-sessions/AiSessionReadService"
 import { AiEvaluationReadService } from "@maple/backend/services/ai-evaluations/AiEvaluationReadService"
+import { McpReadService } from "@maple/backend/services/mcp/McpReadService"
 import { IngestRuleService } from "@maple/backend/services/org/IngestRuleService"
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import { StatusPagesService } from "@maple/backend/services/status-pages/StatusPagesService"
@@ -100,6 +101,7 @@ export const unimplementedMcpToolServices = Layer.mergeAll(
 	Layer.mock(UsersReadService)({}),
 	Layer.mock(AiSessionReadService)({}),
 	Layer.mock(AiEvaluationReadService)({}),
+	Layer.mock(McpReadService)({}),
 	Layer.mock(IngestRuleService)({}),
 	Layer.mock(StatusPagesService)({}),
 	Layer.mock(StatusPageSnapshotBuilder)({}),

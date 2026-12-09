@@ -68,9 +68,10 @@ describe("setup snippets", () => {
 			expect(codeOf(framework)).toContain('OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"')
 	})
 
-	test("the Rust crates are pinned to versions built for each other", () => {
+	test("the Rust crates are pinned to versions built for each other and include TLS", () => {
 		expect(installOf("rust")).toContain("opentelemetry@0.31")
 		expect(installOf("rust")).toContain("tracing-opentelemetry@0.32")
+		expect(installOf("rust")).toContain("--features reqwest-rustls")
 	})
 
 	test("the coding-agent prompt carries the public key, never the private one", () => {
@@ -86,13 +87,13 @@ describe("setup snippets", () => {
 
 	test("someone who can read only the public key gets it in server setups too", () => {
 		const memberKeys = { privateKey: null, publicKey: "maple_pk_public" }
-		expect(codeOf("python", memberKeys)).toContain("Authorization=Bearer maple_pk_public")
+		expect(codeOf("python", memberKeys)).toContain("x-maple-ingest-key=maple_pk_public")
 		expect(serverKey(memberKeys)).toBe("maple_pk_public")
 		expect(serverKey(KEYS)).toBe("maple_sk_secret")
 	})
 
 	test("without a key the setup shows a placeholder, never another key", () => {
-		expect(codeOf("nodejs", NO_KEYS)).toContain("Authorization=Bearer <your-ingest-key>")
+		expect(codeOf("nodejs", NO_KEYS)).toContain("x-maple-ingest-key=<your-ingest-key>")
 		expect(codeOf("browser", { privateKey: "maple_sk_secret", publicKey: null })).toContain(
 			'ingestKey: "<your-ingest-key>"',
 		)

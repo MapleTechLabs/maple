@@ -9,10 +9,12 @@ import type { ThemeColors } from "@maple/views/charts/theme-colors"
 import { ChartEmpty } from "@maple/views/kit/ChartState"
 import { Badge } from "@maple/views/kit/Display"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
+import { Icon } from "@maple/views/kit/Icon"
 import { InlineCode } from "@maple/views/kit/InlineCode"
 import { Meter } from "@maple/views/kit/Meter"
 import { PanelHeader } from "@maple/views/kit/Panel"
 import { HStack } from "@maple/views/kit/Stack"
+import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { columnClass } from "@maple/views/kit/column.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
@@ -48,6 +50,19 @@ export const VolumeSpark = <M>(
 	values: ReadonlyArray<number>,
 ) => VolumeSparkCell(h, { chartId, values, color: spark.color, onMessage: spark.onMessage })
 
+/** A subtle "View traces" link in a chart or section header. */
+export const ViewTracesLink = <M>(
+	h: Html.H<M>,
+	href: string,
+	options: Readonly<{ label?: string | undefined; ariaLabel?: string | undefined }> = {},
+) => {
+	const link = TextLink(h, { size: "2xs", href, tone: "muted", isMono: true, className: "shrink-0 gap-1" })
+	return (options.ariaLabel === undefined ? link : link.attr("aria-label", options.ariaLabel)).children(
+		options.label ?? "View traces",
+		Icon(h, "ArrowRightIcon", { size: 10 }),
+	)
+}
+
 /** A chart cell: the title and legend, then the plot (or the empty note). */
 export const McpPlot = <M>(
 	h: Html.H<M>,
@@ -56,34 +71,51 @@ export const McpPlot = <M>(
 		chartId: string
 		title: string
 		action?: View.Content<M> | undefined
+		tracesHref?: string | undefined
+		tracesLabel?: string | undefined
+		tracesAriaLabel?: string | undefined
+		emptyMessage?: string | undefined
 		rows: ToolPlotInputs["rows"]
 		series: ToolPlotInputs["series"]
 		format: ToolPlotInputs["format"]
 		height: number
 		className?: string | undefined
 	}>,
-) =>
-	h.section
+) => {
+	const legend =
+		options.action ??
+		(options.series.length > 1
+			? SeriesLegend(h, {
+					items: Arr.map(options.series, (entry) => ({
+						key: entry.key,
+						label: entry.label,
+						color: `var(${entry.token})`,
+					})),
+				})
+			: undefined)
+	const headerAction =
+		options.tracesHref === undefined
+			? legend
+			: HStack(h, { gap: "3", align: "center", wrap: true }).children(
+					legend,
+					ViewTracesLink(h, options.tracesHref, {
+						label: options.tracesLabel,
+						ariaLabel: options.tracesAriaLabel ?? `View traces for ${options.title}`,
+					}),
+				)
+	return h.section
 		.class(cn("flex min-w-0 flex-col gap-3.5 border-b border-border px-6 py-5", options.className))
 		.children(
 			PanelHeader(h, {
 				title: options.title,
-				action:
-					options.action ??
-					(options.series.length > 1
-						? SeriesLegend(h, {
-								items: Arr.map(options.series, (entry) => ({
-									key: entry.key,
-									label: entry.label,
-									color: `var(${entry.token})`,
-								})),
-							})
-						: undefined),
+				action: headerAction,
 				divided: false,
 				className: "px-0 pt-0",
 			}),
 			options.rows.length === 0
-				? ChartEmpty(h, { height: options.height }, ["No calls in this window"])
+				? ChartEmpty(h, { height: options.height }, [
+						options.emptyMessage ?? "No calls in this window",
+					])
 				: ToolPlot(h, {
 						chartId: options.chartId,
 						ariaLabel: options.title,
@@ -99,6 +131,7 @@ export const McpPlot = <M>(
 						onMessage: (message) => env.onChart(options.chartId, message),
 					}),
 		)
+}
 
 /** A table section's heading row: the title, its count, and an optional right side. */
 export const SectionTitle = <M>(

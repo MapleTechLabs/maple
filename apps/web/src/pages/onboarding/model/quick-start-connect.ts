@@ -195,6 +195,9 @@ export const sendTestTrace = (apiKey: string) =>
 		Effect.orElseSucceed(() =>
 			ConnectMessage.FailedSendTestTrace({ message: `Couldn't reach ${ingestUrl}.` }),
 		),
+		Effect.catchDefect(() =>
+			Effect.succeed(ConnectMessage.FailedSendTestTrace({ message: `Couldn't reach ${ingestUrl}.` })),
+		),
 	)
 
 /**

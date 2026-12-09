@@ -162,6 +162,45 @@ describe("searchTraces by span name", () => {
 		}),
 	)
 
+	it.effect("normalizes attribute filter modes for span_search and list_traces", () =>
+		Effect.gen(function* () {
+			const recorded: Array<{ readonly pipe: string; readonly params: Record<string, unknown> }> = []
+			const executor: WarehouseExecutorApi = {
+				orgId: OrgId.make("org_test"),
+				compiledQuery: (compiled) => compiledQueryOf(compiled).decodeRows([]).pipe(Effect.orDie),
+				compiledQueryFirst: (compiled) =>
+					compiledQueryOf(compiled).decodeFirstRow([]).pipe(Effect.orDie),
+				query: (pipe, params) => {
+					recorded.push({ pipe, params })
+					return Effect.succeed({ data: [] as ReadonlyArray<never> })
+				},
+			}
+			const window = { startTime: "2026-04-01 05:30:00", endTime: "2026-04-01 06:00:00" }
+			yield* searchTraces({
+				timeRange: window,
+				spanName: "tools/call",
+				attributeFilters: [
+					{ key: "error.type", value: "rate_limited" },
+					{ key: "mcp.session.id", value: "", mode: "exists" },
+				],
+			}).pipe(Effect.provideService(WarehouseExecutor, executor))
+			yield* searchTraces({
+				timeRange: window,
+				attributeFilters: [{ key: "error.type", value: "", mode: "exists" }],
+			}).pipe(Effect.provideService(WarehouseExecutor, executor))
+
+			assert.strictEqual(recorded[0]?.pipe, "span_search")
+			assert.deepStrictEqual(recorded[0]?.params.attribute_filters, [
+				{ key: "error.type", value: "rate_limited", mode: "equals" },
+				{ key: "mcp.session.id", value: "", mode: "exists" },
+			])
+			assert.strictEqual(recorded[1]?.pipe, "list_traces")
+			assert.strictEqual(recorded[1]?.params.attribute_filter_key, "error.type")
+			assert.strictEqual(recorded[1]?.params.attribute_filter_exists, true)
+			assert.strictEqual(recorded[1]?.params.attribute_filter_value, undefined)
+		}),
+	)
+
 	it.effect(
 		"handles empty or whitespace-only traceId/spanId in span_search without throwing synchronously",
 		() =>

@@ -20,12 +20,14 @@ import { Array as Arr, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
 import { TimeWindow } from "../../data/time-range"
-import { NO_KEYS } from "../../kit/guided-setup"
+import { NO_KEYS, serverKey } from "../../kit/guided-setup"
 import { isOwnService, TEST_TRACE_SERVICE } from "../../kit/own-services"
 import type { FrameworkId } from "../../kit/sdk-snippets"
 import { getOnboardingSetupHint } from "../onboarding/model/onboarding-intent"
 import type { OnboardingRole } from "../onboarding/model/onboarding-role"
 import { QuickStartState } from "../onboarding/model/quick-start-state"
+import { AgentHandoff } from "../onboarding/quick-start/AgentHandoff"
+import { TestTrace } from "../onboarding/quick-start/model"
 import { ingestUrl } from "../../platform/ingest-url"
 import { AppRoute, hrefOf } from "../../route"
 import { ConnectInstructions, FrameworkPicker } from "../../kit/GuidedSetup"
@@ -42,6 +44,7 @@ export const SetupModel = Schema.Struct({
 	isPrivateKeyVisible: Schema.Boolean,
 	setupTab: Schema.String,
 	packageTab: Schema.String,
+	testTrace: TestTrace,
 	/** The last hour as the latest poll resolved it; `null` reads the page's entry or Reload window. */
 	pollWindow: Schema.NullOr(TimeWindow),
 	/** The last services a read found: a later failed poll keeps them, so the card does not un-detect them. */
@@ -55,6 +58,7 @@ export const initSetup = (storageKey: string): SetupModel => ({
 	isPrivateKeyVisible: false,
 	setupTab: "install",
 	packageTab: "npm",
+	testTrace: { _tag: "Idle" },
 	pollWindow: null,
 	found: null,
 })
@@ -193,21 +197,57 @@ const GuidedSetup = (h: H, model: SetupModel, data: SetupData, framework: string
 				onSetupTab: (value) => OverviewMessage.PickedSetupTab({ value }),
 				onPackageTab: (value) => OverviewMessage.PickedPackageTab({ value }),
 				variant: "boxed",
+				agentPrompt: AgentHandoff(h, {
+					key: "overview-agent-handoff",
+					props: {
+						surface: "overview_setup",
+						publicKey: ready?._tag === "Ready" ? ready.publicKey : "",
+						showsProgress: true,
+						isCompact: false,
+					},
+				}),
 			}),
 		),
 	)
 }
 
-/** "Listening for your first trace" while the card waits for data. */
-const WatchingStrip = (h: H) =>
-	HStack(h, {
-		gap: "2.5",
+/** "Listening for your first trace" + "Send test trace" while the card waits for data. */
+const WatchingStrip = (h: H, model: SetupModel, keys: AsyncResult.AsyncResult<SetupKeys>) => {
+	const ready = AsyncResult.isSuccess(keys) ? keys.value : null
+	const apiKey = ready?._tag === "Ready" ? serverKey(ready) : null
+	const { testTrace } = model
+	const send = Button(
+		h,
+		{
+			variant: "outline",
+			size: "sm",
+			isLoading: testTrace._tag === "Sending",
+			isDisabled: apiKey === null,
+		},
+		[testTrace._tag === "Sent" ? "Send another" : "Send test trace"],
+	)
+	return HStack(h, {
+		gap: "3",
 		align: "center",
+		justify: "between",
+		wrap: true,
 		className: "rounded-md border border-dashed border-border px-4 py-3",
 	}).children(
-		StatusDot(h, { tone: "ok" }),
-		Typography(h, { size: "xs", tone: "muted" }).children("Listening for your first trace"),
+		HStack(h, { gap: "2.5", align: "center", className: "min-w-48 flex-1" }).children(
+			StatusDot(h, { tone: testTrace._tag === "Failed" ? "crit" : "ok" }),
+			testTrace._tag === "Failed"
+				? Typography(h, { size: "xs", tone: "error" })
+						.attr("role", "alert")
+						.children(testTrace.message)
+				: Typography(h, { size: "xs", tone: "muted" }).children(
+						testTrace._tag === "Sent"
+							? `Test trace sent as ${TEST_TRACE_SERVICE}. Still listening for your app's first trace…`
+							: "Listening for your first trace",
+					),
+		),
+		apiKey === null ? send : send.on("click", OverviewMessage.ClickedSendTestTrace({ apiKey })),
 	)
+}
 
 /** The celebration, shown once non-demo telemetry is observed. */
 const Celebration = (h: H, serviceName: string | undefined) =>
@@ -278,7 +318,7 @@ const WaitingCard = (h: H, model: SetupModel, data: SetupData, state: QuickStart
 					.children(
 						CardPanel(h, "border-t p-5 space-y-5").children(
 							GuidedSetup(h, model, data, frameworkOf(state)),
-							WatchingStrip(h),
+							WatchingStrip(h, model, data.keys),
 						),
 					),
 			),

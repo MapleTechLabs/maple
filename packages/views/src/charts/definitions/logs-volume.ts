@@ -27,9 +27,9 @@ interface SeverityCell {
 	readonly isTop: boolean
 }
 
-const TOP_RADIUS = [2, 2, 0, 0] as const
+const TOP_RADIUS = [4, 4, 0, 0] as const
 /** The columns away from the cursor fade, so the hovered bucket reads at a glance. */
-const DIMMED_FILL_OPACITY = 0.35
+const DIMMED_FILL_OPACITY = 0.38
 /** A window with few buckets keeps columns, not slabs. */
 const MAX_BAR_THICKNESS = 24
 
@@ -89,6 +89,7 @@ export const buildLogsVolume = (spec: VolumeSpec): BuiltChart<SeverityCell, Date
 					z: (cell: SeverityCell) => cell.severity,
 					fill: (cell: SeverityCell) => color(cell.severity),
 					radius: (cell: SeverityCell) => (cell.isTop ? TOP_RADIUS : 0),
+					inset: 1.5,
 					maxThickness: MAX_BAR_THICKNESS,
 					layout: stack({ order: [...seriesKeys] }),
 					states: spec.isSelecting

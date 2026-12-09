@@ -7,6 +7,7 @@
 import { Query } from "effect/ui"
 import {
 	OrgClickHouseApplySchemaStatus,
+	OrgClickHouseCollectorConfigResponse,
 	OrgClickHouseSchemaDiffResponse,
 	OrgClickHouseSettingsResponse,
 } from "@maple/domain/http"
@@ -20,6 +21,7 @@ import { warehouseRead } from "./warehouse"
 export const ClickHouseSettingsTag = Query.Tag("clickHouseSettings")
 export const ClickHouseDiffTag = Query.Tag("clickHouseDiff")
 export const ClickHouseApplyStatusTag = Query.Tag("clickHouseApplyStatus")
+export const ClickHouseCollectorConfigTag = Query.Tag("clickHouseCollectorConfig")
 
 export const WarehouseTotals = Schema.Struct({
 	logs: Schema.Number,
@@ -83,6 +85,25 @@ export class ReadClickHouseApplyStatus extends Query.Service<ReadClickHouseApply
 			MapleInternalApiClient,
 			(client) => () =>
 				Effect.mapError(client.orgClickHouseSettings.applySchemaStatus(), toLoadFailure),
+		),
+	)
+}
+
+/** Pre-rendered OpenTelemetry Collector config for a configured BYO ClickHouse cluster. */
+export class ReadClickHouseCollectorConfig extends Query.Service<ReadClickHouseCollectorConfig>()(
+	"maple/ReadClickHouseCollectorConfig",
+	{
+		args: orgArgs,
+		success: OrgClickHouseCollectorConfigResponse,
+		error: LoadFailure,
+		staleTime: "30 seconds",
+		tags: [ClickHouseCollectorConfigTag],
+	},
+) {
+	static readonly layer = this.toLayer(
+		Effect.map(
+			MapleInternalApiClient,
+			(client) => () => Effect.mapError(client.orgClickHouseSettings.collectorConfig(), toLoadFailure),
 		),
 	)
 }

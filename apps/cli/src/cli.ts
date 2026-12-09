@@ -12,6 +12,7 @@ import { auth, login, logout, whoami } from "./commands/auth"
 import { use } from "./commands/config"
 import { api, get, patch, post, put } from "./commands/api"
 import { start, stop, reset, checkpoint, restore } from "./commands/server"
+import { doctor, runCommand, sendTest, status } from "./commands/setup-tools"
 import { schema } from "./commands/schema"
 import { archive } from "./commands/archive"
 import { deleteCommand } from "./commands/delete"
@@ -19,6 +20,7 @@ import { update } from "./commands/update"
 import { changelog } from "./commands/changelog"
 import { onboarding } from "./commands/onboarding"
 import { users, user, events } from "./commands/users"
+import { mcp } from "./commands/mcp"
 import { sourcemaps } from "./commands/sourcemaps"
 import { deployments } from "./commands/deployments"
 import { OutputFormatSetting } from "./lib/output"
@@ -52,6 +54,10 @@ export const cli = Command.make("maple").pipe(
 	Command.withSubcommands([
 		start,
 		stop,
+		status,
+		doctor,
+		sendTest,
+		runCommand,
 		reset,
 		checkpoint,
 		restore,
@@ -78,6 +84,7 @@ export const cli = Command.make("maple").pipe(
 		users,
 		user,
 		events,
+		mcp,
 		timeseries,
 		breakdown,
 		compare,

@@ -78,6 +78,14 @@ describe("ASSET_HEADER_RULES", () => {
 		expect(assetHeadersFor("/traces").get("x-frame-options")).toBe("DENY")
 	})
 
+	it("attaches a report-only script-src policy on app and share documents without tightening enforced CSP", () => {
+		const expected =
+			"script-src 'self' 'unsafe-inline' https://clerk.maple.dev https://*.clerk.accounts.dev https://challenges.cloudflare.com https://*.protect.clerk.com"
+		expect(assetHeadersFor("/traces").get("content-security-policy-report-only")).toBe(expected)
+		expect(assetHeadersFor("/share/tok_123").get("content-security-policy-report-only")).toBe(expected)
+		expect(assetHeadersFor("/traces").get("content-security-policy")).not.toContain("script-src")
+	})
+
 	it("caches hashed assets forever and the version file never", () => {
 		expect(assetHeadersFor("/assets/index-abc123.js").get("cache-control")).toBe(
 			"public, max-age=31536000, immutable",

@@ -29,9 +29,18 @@ Env-level vanilla ClickHouse raw SQL is enabled only when `MAPLE_AUTH_MODE=self_
 
 Maple runs user-authored SQL on a ClickHouse server in the server's read-only mode (`readonly=1`), with its time, memory and thread limits sent beside the statement, and refuses a `SETTINGS` clause in the SQL. An account whose own profile is `readonly=2` keeps that profile and still gets the limits; there the server allows whatever the account's grants allow, table functions included. An account whose profile is `readonly=1` refuses those limits, as it refuses the settings Maple sends with its own queries, so it cannot run Maple at all; use `readonly=2` for a read-only account. Read-only mode is one layer, not the boundary: configure the runtime ClickHouse account as SELECT-only on the Maple database. Apply schema migrations with a separate administrative account, and enforce server-side limits such as maximum execution time, memory, rows, and bytes read. Maple's client-side caps are a final response boundary. They do not replace a least-privilege role and server-side resource controls. See [ClickHouse's guidance for agent-authored queries](https://clickhouse.com/blog/how-to-set-up-clickhouse-for-agentic-analytics) for the corresponding database-side setup.
 
-### ClickHouse behind Cloudflare Access
+### Private access via Cloudflare Tunnel and Access
 
-An env-level ClickHouse can sit behind a Cloudflare Access application, for example one reached through a Cloudflare Tunnel with no public port. Issue a service token for the application and set `CLICKHOUSE_ACCESS_CLIENT_ID` and `CLICKHOUSE_ACCESS_CLIENT_SECRET`: every query to `CLICKHOUSE_URL` then carries the `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers beside the ClickHouse credentials. Both must be set together, only with `CLICKHOUSE_PROVIDER=clickhouse` and an `https://` `CLICKHOUSE_URL`; the API refuses to start otherwise. Revoking the token in Access cuts Maple off without touching ClickHouse.
+You do not need to expose ClickHouse on a public IP or open inbound firewall ports. Run ClickHouse on a private network and place a Cloudflare Tunnel (`cloudflared`) plus a Cloudflare Access application in front of its HTTP interface:
+
+1. **Create a Cloudflare Tunnel** next to your ClickHouse server and route a private hostname (for example `https://clickhouse.internal.example.com`) to your local ClickHouse HTTP port (`http://127.0.0.1:8123` or your internal Kubernetes Service). `cloudflared` dials outbound to Cloudflare, so no public ingress port is required on the ClickHouse host.
+2. **Protect the hostname with Cloudflare Access.** Create a self-hosted Access application for that hostname and attach a **Service Auth** policy (`Allow` -> `Service Token`).
+3. **Create a Service Token** in Cloudflare Zero Trust to obtain a `CF-Access-Client-Id` and `CF-Access-Client-Secret`.
+4. **Configure credentials in Maple:**
+    - **Per-org BYO (Settings -> Data platform):** enter the Tunnel `https://` URL together with the optional **Access client ID** and **Access client secret** fields. Maple encrypts the Access secret at rest with `MAPLE_INGEST_KEY_ENCRYPTION_KEY` (bound to the org and URL) and never returns it after save. Every per-org warehouse query, connection test, schema diff, and schema-apply workflow sends `CF-Access-Client-Id` and `CF-Access-Client-Secret` alongside the ClickHouse credentials.
+    - **Env-level fallback (self-hosted):** set `CLICKHOUSE_ACCESS_CLIENT_ID` and `CLICKHOUSE_ACCESS_CLIENT_SECRET`. Both must be set together, only with `CLICKHOUSE_PROVIDER=clickhouse` and an `https://` `CLICKHOUSE_URL`; the API refuses to start otherwise. When a per-org BYO row has its own Access credentials, per-org credentials take precedence; otherwise env-level Access credentials act as a fallback for `https://` endpoints.
+
+Revoking the service token in Cloudflare Access immediately cuts Maple off without touching ClickHouse.
 
 ### Routing precedence
 
@@ -42,14 +51,15 @@ For any given query the API resolves the upstream in this order:
 
 ### Configuring BYO ClickHouse via the UI
 
-Settings → "Bring your own ClickHouse" exposes:
+Settings -> Data platform exposes:
 
-- **ClickHouse URL:** the HTTP interface (e.g. `https://your-clickhouse.example.com:8123`).
+- **ClickHouse URL:** the HTTP interface (e.g. `https://your-clickhouse.example.com:8123` or a Cloudflare Tunnel hostname).
 - **User:** defaults to `default`. Applying the schema from the UI needs DDL privileges (CREATE TABLE / CREATE MATERIALIZED VIEW), and `SYSTEM MERGES` on the Maple database (migration 77 stops merges on `trace_index` and `trace_facets_hourly` while it changes their sorting keys; see [Migration 77 and stopped merges](#migration-77-and-stopped-merges)).
 - **Database:** defaults to `default`.
 - **Password:** optional; encrypted at rest. Leave it blank to keep the stored password when re-saving. Changing the URL, user or database requires re-entering it.
+- **Access client ID / Access client secret (optional):** Cloudflare Access service token credentials for reaching a private ClickHouse over `https://`. Both must be provided together. The secret is encrypted at rest and never returned after save; leave it blank on re-save to keep the stored secret for the same endpoint and client ID, or clear the client ID to remove both.
 
-On save, the API validates the connection with `SELECT 1` and persists the row. Save runs no DDL. The Schema card then shows a diff against the bundled schema, and **Apply schema** runs the migrations.
+On save, the API verifies the org holds the Bring Your Own Cloud add-on (when billing is configured), validates the connection with `SELECT 1`, and persists the row. Save runs no DDL. The Schema card then shows a diff against the bundled schema, and **Apply schema** runs the migrations.
 
 ## Applying the schema
 
@@ -146,6 +156,108 @@ Adjust by writing a follow-up migration if your retention requirements differ.
 >
 > Key a TTL off the same `toDate(...)` expression the table partitions on, so a part's rows expire together. With `ttl_only_drop_parts = 1` a part is dropped only once all of its rows have expired, so a monthly partition can outlive the TTL by up to a month. Without the setting, a TTL that cuts through a part makes ClickHouse rewrite the part to delete some of its rows, which on raw tables is a multi-TiB rewrite. If you run a cluster provisioned before migration 0045 and plan to lower a TTL, apply 0045 first.
 
+### Tiering MergeTree data to S3 (hot local disk, cold S3)
+
+To keep recent telemetry on fast local NVMe/SSD storage and automatically tier older parts to S3 (or S3-compatible object storage like R2 or GCS via HMAC), define a ClickHouse `storage_policy` with a local hot volume and an S3 cold volume, then attach TTL move rules to your raw tables.
+
+#### 1. Add the S3 disk and tiered storage policy
+
+Drop the following file at `/etc/clickhouse-server/config.d/s3_tiered_storage.xml` (ClickHouse 24.8+ / 26.2):
+
+```xml
+<clickhouse>
+  <storage_configuration>
+    <disks>
+      <!-- Cold object storage disk. Prefer IAM/instance credentials where available
+           by setting <use_environment_credentials>true</use_environment_credentials>
+           instead of static keys. -->
+      <s3_cold>
+        <type>s3</type>
+        <endpoint>https://your-bucket.s3.us-east-1.amazonaws.com/clickhouse/</endpoint>
+        <access_key_id from_env="CH_S3_ACCESS_KEY_ID" />
+        <secret_access_key from_env="CH_S3_SECRET_ACCESS_KEY" />
+        <metadata_path>/var/lib/clickhouse/disks/s3_cold/</metadata_path>
+      </s3_cold>
+    </disks>
+
+    <policies>
+      <s3_tiered>
+        <volumes>
+          <!-- Keep the hot volume named "default" on the "default" disk so
+               ALTER TABLE ... MODIFY SETTING storage_policy = 's3_tiered'
+               works on existing tables created with the built-in default policy. -->
+          <default>
+            <disk>default</disk>
+          </default>
+          <cold>
+            <disk>s3_cold</disk>
+          </cold>
+        </volumes>
+        <!-- Also spill parts to cold storage if the local disk drops below 10% free space. -->
+        <move_factor>0.1</move_factor>
+      </s3_tiered>
+    </policies>
+  </storage_configuration>
+</clickhouse>
+```
+
+Reload ClickHouse configuration (`SYSTEM RELOAD CONFIG`) or restart `clickhouse-server`, then verify that the disk and policy loaded:
+
+```sql
+SELECT name, type, path FROM system.disks;
+SELECT policy_name, volume_name, disks FROM system.storage_policies WHERE policy_name = 's3_tiered';
+```
+
+#### 2. Attach the policy and TTL MOVE rules to Maple tables
+
+Apply the policy to your high-volume raw tables and add a `TO VOLUME 'cold'` rule before the final `DELETE`. Key every TTL off the same `toDate(...)` expression the table partitions on so whole parts move and drop cleanly:
+
+```sql
+-- Logs: 3 days hot on local disk, move to S3 cold volume after 3 days, delete after 30 days.
+ALTER TABLE logs
+  MODIFY SETTING storage_policy = 's3_tiered';
+ALTER TABLE logs
+  MODIFY TTL
+    toDate(TimestampTime) + INTERVAL 3 DAY TO VOLUME 'cold',
+    toDate(TimestampTime) + INTERVAL 30 DAY DELETE;
+
+-- Traces: 3 days hot on local disk, move to S3 cold volume after 3 days, delete after 30 days.
+ALTER TABLE traces
+  MODIFY SETTING storage_policy = 's3_tiered';
+ALTER TABLE traces
+  MODIFY TTL
+    toDate(Timestamp) + INTERVAL 3 DAY TO VOLUME 'cold',
+    toDate(Timestamp) + INTERVAL 30 DAY DELETE;
+
+-- Metrics (repeat for metrics_gauge, metrics_histogram, metrics_exponential_histogram):
+ALTER TABLE metrics_sum
+  MODIFY SETTING storage_policy = 's3_tiered';
+ALTER TABLE metrics_sum
+  MODIFY TTL
+    toDate(TimeUnix) + INTERVAL 7 DAY TO VOLUME 'cold',
+    toDate(TimeUnix) + INTERVAL 90 DAY DELETE;
+```
+
+Check where active parts live as data ages:
+
+```sql
+SELECT
+  table,
+  disk_name,
+  count() AS parts,
+  formatReadableSize(sum(bytes_on_disk)) AS size
+FROM system.parts
+WHERE active AND database = currentDatabase()
+GROUP BY table, disk_name
+ORDER BY table, disk_name;
+```
+
+Operational notes:
+
+- **No schema drift in Maple:** Maple's schema diff compares table/view names and columns, so altering `storage_policy` and `TTL` on your cluster will not show up as drift.
+- **Do not add external S3 lifecycle expiration rules** on the ClickHouse bucket prefix. ClickHouse tracks S3 object metadata locally and deletes expired parts through its own `TTL ... DELETE` rules; external bucket expiration or Glacier transitions break part metadata.
+- **Cold-read performance:** if queries frequently scan cold partitions on S3, wrap `s3_cold` with a ClickHouse `cache` disk in `<disks>` and reference that cache disk in `<cold>` to keep hot S3 blocks on local SSD.
+
 ## Ingest options
 
 The maintained standalone path is **Option A: Maple's prebuilt OTel Collector image** (`mapleexporter` baked in). Hosted and self-hosted Maple deployments can also use the Rust ingest gateway's direct ClickHouse path once an org is marked ready. Three escape hatches stay supported for advanced setups.
@@ -198,9 +310,9 @@ helm install maple-otel oci://ghcr.io/mapletechlabs/charts/maple-otel \
 
 Apps then point `OTEL_EXPORTER_OTLP_ENDPOINT` at `http://maple-otel.maple.svc.cluster.local:4318`.
 
-**Anywhere else (Docker / VM / ECS / Nomad / …):** download a pre-rendered config from Maple:
+**Anywhere else (Docker / VM / ECS / Nomad / ...):** copy or download the pre-rendered config directly from **Settings -> Data platform -> OpenTelemetry Collector** (or fetch `GET /internal/org-clickhouse-settings/collector-config` with a signed-in dashboard session; API keys are refused):
 
-1. `GET /internal/org-clickhouse-settings/collector-config` with a signed-in dashboard session (API keys are refused, and there is no download button in the settings UI yet).
+1. Click **Download collector.yaml** (or copy the YAML block) in Settings -> Data platform.
 2. Drop the YAML next to a copy of the image and run:
 
     ```bash

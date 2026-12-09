@@ -454,7 +454,7 @@ export const createMapleIngest = ({ stage, region, hostname, profile, dbLogin }:
 						add: ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID", "SETPCAP"],
 					},
 				},
-				dockerSecurityOptions: ["no-new-privileges:true"],
+				dockerSecurityOptions: ["no-new-privileges"],
 				mountPoints: [
 					{ sourceVolume: "wal", containerPath: WAL_CONTAINER_DIR },
 					{

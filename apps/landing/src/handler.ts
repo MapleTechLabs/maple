@@ -1,4 +1,5 @@
 import { API_ORIGIN } from "./lib/agent-resources"
+import { REDIRECTS } from "./lib/redirects"
 import { Array as Arr, Record as Rec, String as Str } from "effect"
 
 export interface AssetsBinding {
@@ -107,6 +108,33 @@ const withHeaders = (response: Response, set: Record<string, string>): Response 
 const alternateLink = (twinUrl: URL): string => `<${twinUrl}>; rel="alternate"; type="text/markdown"`
 
 /**
+ * The moved page's new URL, query kept, or null. `/docs/api` and `/docs/api/` both match. Pages
+ * are served at `/path/`, so the slash goes on here: one hop, not a 301 then a 308.
+ */
+export const movedTo = (url: URL): string | null => {
+	const target = REDIRECTS.get(Str.replace(/(.)\/+$/, "$1")(url.pathname))
+	if (target === undefined) return null
+	const page = markdownTwin(target) === null || Str.endsWith("/")(target) ? target : `${target}/`
+	return `${page}${url.search}`
+}
+
+const LOCALE_PATH = /^\/(ja|ko)\//
+const CANONICAL = /<link\b[^>]*\brel="canonical"[^>]*\bhref="([^"]+)"/
+
+/**
+ * A `/ja/` or `/ko/` page with no translation is the English page under locale chrome, and
+ * declares the English URL canonical (`Layout.astro`). Search engines index the copy anyway,
+ * so it is sent to the page it names. Null when the page is its own canonical.
+ */
+export const fallbackCanonical = (pathname: string, html: string): string | null => {
+	const href = CANONICAL.exec(html)?.[1]
+	if (href === undefined) return null
+	const canonical = new URL(href, "https://maple.dev").pathname
+	const trim = Str.replace(/\/+$/, "")
+	return trim(canonical) === trim(pathname) ? null : canonical
+}
+
+/**
  * Serve one request over the assets: the markdown twin when asked for, the
  * asset itself, or the representation of "not found" the caller can use.
  */
@@ -124,6 +152,9 @@ export const handleRequest = async (request: Request, assets: AssetsBinding): Pr
 		if (candidate.ok && isMarkdown) return withHeaders(candidate, { Vary: "Accept" })
 	}
 
+	const moved = movedTo(url)
+	if (moved !== null) return new Response(null, { status: 301, headers: { Location: moved } })
+
 	const assetResponse = await assets.fetch(request)
 	// Workers Assets answers `/pricing` with a 307 to `/pricing/`. A temporary redirect
 	// keeps both URLs in Google's index; a permanent one folds them into the canonical.
@@ -131,6 +162,20 @@ export const handleRequest = async (request: Request, assets: AssetsBinding): Pr
 		const redirect = new Response(null, { status: 308, headers: assetResponse.headers })
 		// A markdown request never gets here, but a shared cache must not replay this to one.
 		return twinUrl ? withHeaders(redirect, { Vary: "Accept" }) : redirect
+	}
+	const isHtml = assetResponse.headers.get("Content-Type")?.includes("text/html") === true
+	if (assetResponse.ok && isHtml && LOCALE_PATH.test(url.pathname)) {
+		const html = await assetResponse.text()
+		const canonical = fallbackCanonical(url.pathname, html)
+		if (canonical !== null) {
+			const redirect = new Response(null, {
+				status: 301,
+				headers: { Location: `${canonical}${url.search}` },
+			})
+			return twinUrl ? withHeaders(redirect, { Vary: "Accept" }) : redirect
+		}
+		const page = new Response(html, assetResponse)
+		return twinUrl ? withHeaders(page, { Vary: "Accept", Link: alternateLink(twinUrl) }) : page
 	}
 	// Vary only on the paths that actually have two representations. Putting
 	// it on hashed CSS/JS/images would split their cache entries for nothing.

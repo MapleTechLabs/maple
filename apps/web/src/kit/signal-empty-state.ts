@@ -1,4 +1,5 @@
 import { type DocsPage } from "./docs"
+import type { FrameworkId } from "./sdk-snippets"
 import type { TelemetrySignalKind } from "@maple/views/data/signal-presence"
 
 // The dashboard's copy for a signal's empty state: where each signal comes from, and the setup page
@@ -9,6 +10,8 @@ export type SignalSetup = Readonly<{
 	action: string
 	setupDocs: DocsPage
 	guideDocs: DocsPage
+	setupFramework?: FrameworkId | undefined
+	setupTab?: "install" | "instrument" | "agent" | undefined
 }>
 
 /** Where each signal comes from, and the setup page and guide its empty state links. */
@@ -36,11 +39,13 @@ export const SIGNAL_SETUP = {
 		action: "Set up session replay",
 		setupDocs: "browserSdk",
 		guideDocs: "sessionReplay",
+		setupFramework: "browser",
 	},
 	product_events: {
 		source: "Send them with track() from the Maple browser SDK.",
 		action: "Set up product analytics",
 		setupDocs: "productEventsApi",
 		guideDocs: "webAnalytics",
+		setupFramework: "browser",
 	},
 } satisfies Record<TelemetrySignalKind, SignalSetup>

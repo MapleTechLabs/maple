@@ -12,6 +12,7 @@ import mdx from "@astrojs/mdx"
 import { paraglideVitePlugin } from "@inlang/paraglide-js"
 import { effectIslands } from "./src/effect-island/integration.ts"
 import { buildSeo, sitemapEntry, sitemapIncludes } from "./src/lib/build-seo.mjs"
+import { REDIRECTS } from "./src/lib/redirects.ts"
 import sitemap from "@astrojs/sitemap"
 import tailwindcss from "@tailwindcss/vite"
 import { siblingUrl } from "../../packages/infra/src/dev-urls.ts"
@@ -71,26 +72,8 @@ const DIST = new URL("./dist/", import.meta.url).pathname
 export default defineConfig({
 	site: SITE,
 	trailingSlash: "ignore",
-	redirects: {
-		// The monthly release became individual entries.
-		"/changelog/2026-07": "/changelog",
-		"/changelog/2026-07.md": "/changelog.md",
-		"/docs/sdks/overview": "/docs/instrumentation",
-		"/docs/session-replay/product-events-api": "/docs/product-events/api",
-		"/docs/session-replay/product-events-api.md": "/docs/product-events/api.md",
-		"/docs/api": "/docs/reference/api",
-		"/docs/api.md": "/docs/reference/api.md",
-		"/docs/mcp": "/docs/reference/mcp",
-		"/docs/mcp.md": "/docs/reference/mcp.md",
-		"/docs/local-mode/cli-reference": "/docs/reference/cli",
-		"/docs/local-mode/cli-reference.md": "/docs/reference/cli.md",
-		"/docs/guides/docker-infrastructure": "/docs/infrastructure/docker",
-		"/docs/guides/docker-infrastructure.md": "/docs/infrastructure/docker.md",
-		"/docs/guides/kubernetes-infrastructure": "/docs/infrastructure/kubernetes",
-		"/docs/guides/kubernetes-infrastructure.md": "/docs/infrastructure/kubernetes.md",
-		"/docs/agent-sessions/setup": "/docs/agent-sessions/overview",
-		"/docs/agent-sessions/setup.md": "/docs/agent-sessions/overview.md",
-	},
+	// Production answers these with a real 301 in the Worker (`src/handler.ts`).
+	redirects: Object.fromEntries(REDIRECTS),
 	i18n: {
 		locales: ["en", "ja", "ko"],
 		defaultLocale: "en",

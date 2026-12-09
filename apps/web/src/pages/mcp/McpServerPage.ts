@@ -41,6 +41,7 @@ import {
 	hrefOfView,
 	type Search,
 	SERVERS_CRUMB,
+	tracesHref,
 	widenedSearch,
 	widenLabel,
 	windowArgs,
@@ -57,6 +58,7 @@ export const McpServerMessage = UiSchema.TaggedEnum({
 	...TimeMessages,
 	ClickedWiden: {},
 	ClickedOpenTool: { tool: Schema.String },
+	ClickedOpenTraces: { href: Schema.String },
 	ClickedMetric: { metric: McpMetric },
 	ChangedSearchInput: { value: Schema.String },
 	CompletedSearchDebounce: { version: Schema.Number },
@@ -211,6 +213,7 @@ export const McpServerPageNoDeps = McpServerDef.make({
 					isReplace: false,
 				}),
 			),
+		ClickedOpenTraces: ($, { href }) => $.run(Navigate.make({ url: href, isReplace: false })),
 		ClickedMetric: ($, { metric }) =>
 			$.run(
 				navigateTo($.props.service, {
@@ -374,6 +377,8 @@ export const McpServerPageNoDeps = McpServerDef.make({
 						window,
 						toolCount: response.toolCount,
 						isFiltered: hasFilter(search, model.searchInput),
+						isFailingOnly: search.failing === true,
+						selectedClient: search.client,
 						metric: search.metric ?? "calls",
 						percentile: search.percentile ?? "p90",
 						onSelectMetric: (metric) => McpServerMessage.ClickedMetric({ metric }),
@@ -396,6 +401,12 @@ export const McpServerPageNoDeps = McpServerDef.make({
 							onArrow: (index) => McpServerMessage.ArrowedIdentity({ index }),
 						}),
 						onOpenTool: (tool) => McpServerMessage.ClickedOpenTool({ tool }),
+						onSelectClient: (client) =>
+							McpServerMessage.PickedClient({
+								value: search.client === client ? undefined : client,
+							}),
+						onOpenTraces: (href) => McpServerMessage.ClickedOpenTraces({ href }),
+						tracesHref: (target) => tracesHref({ service, search, ...target }),
 						nowMs,
 					}),
 				)

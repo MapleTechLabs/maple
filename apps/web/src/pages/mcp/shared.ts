@@ -1,4 +1,10 @@
 /** What every MCP hub page shares, framework free: its links, its window words and the wider preset. */
+import {
+	KNOWN_MCP_CLIENTS,
+	KNOWN_MCP_RPC_CLIENTS,
+	type McpClientKind,
+	UNKNOWN_MCP_CLIENT,
+} from "@maple/domain/mcp-clients"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { presetLabel } from "@maple/ui/lib/time-preset"
 import { chartBucketSecondsBetween } from "@maple/views/lib/infra-chart-units"
@@ -6,9 +12,10 @@ import { Array as Arr, Option, String as Str } from "effect"
 import type { TimeWindow } from "../../data/time-range"
 import type { PresetValue } from "../../kit/time-controls"
 import { AppRoute, hrefOf } from "../../route"
-import type { McpServersSearch } from "../../route/search"
+import type { McpServersSearch, TracesSearch } from "../../route/search"
 
 export type Search = typeof McpServersSearch.Type
+type TraceAttributeFilter = NonNullable<(typeof TracesSearch.Type)["attributeFilters"]>[number]
 
 export const DEFAULT_MCP_PRESET: PresetValue = "24h"
 
@@ -51,6 +58,161 @@ export const sessionHref = (service: string, sessionId: string, search: Search):
 /** The page of the end user a session belongs to, over the same window. */
 export const userHref = (userId: string, search: Search): string =>
 	hrefOf(AppRoute.UserDetail({ userId, search: windowSearch(search) }))
+
+export type McpTracesTarget = Readonly<{
+	service: string
+	search: Search
+	/** Defaults to `tools/call`. */
+	method?: string | undefined
+	/** Exact `gen_ai.tool.name`, or `null` to match spans with an absent/empty tool name. */
+	tool?: string | null | undefined
+	errorType?: string | undefined
+	/** Match any of these `error.type` values (single uses exact equality; multiple use `or`). */
+	errorTypes?: ReadonlyArray<string> | undefined
+	/** When `true` and no `errorType`/`errorTypes` is given, matches any span carrying `error.type`. */
+	failingOnly?: boolean | undefined
+}>
+
+type TraceAttributeClause = NonNullable<TraceAttributeFilter["or"]>[number]
+
+const clientAttributeFilters = (clientName: string): ReadonlyArray<TraceAttributeFilter> => {
+	if (clientName === UNKNOWN_MCP_CLIENT) {
+		return [
+			{ key: "vercel.rpc.client.name", value: "", matchMode: "exists" as const, negated: true },
+			{ key: "user_agent.original", value: "", matchMode: "exists" as const, negated: true },
+		]
+	}
+	const matchedRpc = Arr.filter(KNOWN_MCP_RPC_CLIENTS, (entry) => entry.name === clientName)
+	const rpcMatches: ReadonlyArray<TraceAttributeClause> = Arr.map(matchedRpc, (entry) => ({
+		key: "vercel.rpc.client.name",
+		value: entry.value,
+		matchMode: "contains" as const,
+	}))
+	const uaMatches: ReadonlyArray<TraceAttributeClause> = Arr.map(
+		Arr.filter(KNOWN_MCP_CLIENTS, (entry) => entry.name === clientName),
+		(entry) => ({ key: "user_agent.original", value: entry.prefix, matchMode: "contains" as const }),
+	)
+	const clauses: ReadonlyArray<TraceAttributeClause> =
+		rpcMatches.length > 0 || uaMatches.length > 0
+			? [...rpcMatches, ...uaMatches]
+			: [
+					{ key: "vercel.rpc.client.name", value: clientName },
+					{ key: "user_agent.original", value: clientName, matchMode: "contains" as const },
+				]
+	const first = clauses[0]
+	if (first === undefined) return []
+	const rest = clauses.slice(1)
+	const positive: TraceAttributeFilter = rest.length === 0 ? first : { ...first, or: rest }
+	// `contains` is case-insensitive, matching SQL's `lower(vercel.rpc.client.name)`, so exclude any
+	// longer known RPC label that contains a matched label (currently only `claude-code` for `claude`).
+	const excludedRpc: ReadonlyArray<TraceAttributeFilter> = Arr.map(
+		Arr.filter(
+			KNOWN_MCP_RPC_CLIENTS,
+			(other) =>
+				other.name !== clientName &&
+				Arr.some(matchedRpc, (entry) => Str.includes(entry.value)(other.value)),
+		),
+		(other) => ({
+			key: "vercel.rpc.client.name",
+			value: other.value,
+			matchMode: "contains" as const,
+			negated: true,
+		}),
+	)
+	return [positive, ...excludedRpc]
+}
+
+const kindAttributeFilters = (kind: McpClientKind): ReadonlyArray<TraceAttributeFilter> => {
+	if (kind === "unknown") {
+		const nonUnknownRpc = Arr.filter(KNOWN_MCP_RPC_CLIENTS, (entry) => entry.kind !== "unknown")
+		const nonUnknownUa = Arr.filter(KNOWN_MCP_CLIENTS, (entry) => entry.kind !== "unknown")
+		return [
+			...Arr.map(nonUnknownRpc, (entry) => ({
+				key: "vercel.rpc.client.name",
+				value: entry.value,
+				matchMode: "contains" as const,
+				negated: true,
+			})),
+			...Arr.map(nonUnknownUa, (entry) => ({
+				key: "user_agent.original",
+				value: entry.prefix,
+				matchMode: "contains" as const,
+				negated: true,
+			})),
+		]
+	}
+	const rpcMatches: ReadonlyArray<TraceAttributeClause> = Arr.map(
+		Arr.filter(KNOWN_MCP_RPC_CLIENTS, (entry) => entry.kind === kind),
+		(entry) => ({ key: "vercel.rpc.client.name", value: entry.value, matchMode: "contains" as const }),
+	)
+	const uaMatches: ReadonlyArray<TraceAttributeClause> = Arr.map(
+		Arr.filter(KNOWN_MCP_CLIENTS, (entry) => entry.kind === kind),
+		(entry) => ({ key: "user_agent.original", value: entry.prefix, matchMode: "contains" as const }),
+	)
+	const clauses: ReadonlyArray<TraceAttributeClause> = [...rpcMatches, ...uaMatches]
+	const first = clauses[0]
+	if (first === undefined) return []
+	const rest = clauses.slice(1)
+	return [rest.length === 0 ? first : { ...first, or: rest }]
+}
+
+/** `/traces` pre-filtered to matching MCP server spans over the same time window. */
+export const tracesHref = (target: McpTracesTarget): string => {
+	const scopedToToolbar = target.method === undefined
+	const queryTool = scopedToToolbar ? blankToUndefined(target.search.q) : undefined
+	const selectedClient = scopedToToolbar ? blankToUndefined(target.search.client) : undefined
+	const selectedKind = scopedToToolbar ? target.search.kind : undefined
+	const nonEmptyErrorTypes = Arr.filter(target.errorTypes ?? [], (value) => value !== "")
+	const errorFilter: ReadonlyArray<TraceAttributeFilter> =
+		target.errorType !== undefined && target.errorType !== ""
+			? [{ key: "error.type", value: target.errorType }]
+			: nonEmptyErrorTypes.length === 1 && nonEmptyErrorTypes[0] !== undefined
+				? [{ key: "error.type", value: nonEmptyErrorTypes[0] }]
+				: nonEmptyErrorTypes.length > 1 && nonEmptyErrorTypes[0] !== undefined
+					? [
+							{
+								key: "error.type",
+								value: nonEmptyErrorTypes[0],
+								or: Arr.map(nonEmptyErrorTypes.slice(1), (value) => ({
+									key: "error.type",
+									value,
+								})),
+							},
+						]
+					: target.failingOnly === true || (scopedToToolbar && target.search.failing === true)
+						? [{ key: "error.type", value: "", matchMode: "exists" as const }]
+						: []
+	const toolFilter: ReadonlyArray<TraceAttributeFilter> =
+		target.tool === null
+			? [{ key: "gen_ai.tool.name", value: "", matchMode: "exists" as const, negated: true }]
+			: target.tool !== undefined && target.tool !== ""
+				? [{ key: "gen_ai.tool.name", value: target.tool }]
+				: queryTool !== undefined
+					? [{ key: "gen_ai.tool.name", value: queryTool, matchMode: "contains" as const }]
+					: []
+	const clientFilter: ReadonlyArray<TraceAttributeFilter> =
+		selectedClient !== undefined ? clientAttributeFilters(selectedClient) : []
+	const kindFilter: ReadonlyArray<TraceAttributeFilter> =
+		selectedKind !== undefined ? kindAttributeFilters(selectedKind) : []
+	const attributeFilters: Array<TraceAttributeFilter> = [
+		{ key: "mcp.method.name", value: target.method ?? "tools/call" },
+		...toolFilter,
+		...clientFilter,
+		...kindFilter,
+		...errorFilter,
+	]
+	return hrefOf(
+		AppRoute.Traces({
+			search: {
+				...windowSearch(target.search),
+				timePreset: shownPreset(target.search),
+				services: [target.service],
+				rootOnly: false,
+				attributeFilters,
+			},
+		}),
+	)
+}
 
 /** What travels between a server's tabs: the window, the client selection and failing-only, not the search box. */
 export const tabSearch = (search: Search): Search => ({
