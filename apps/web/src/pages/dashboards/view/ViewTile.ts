@@ -254,14 +254,18 @@ const menuEventOf = (event: MenuEvents): Msg | undefined =>
 			? ViewTileMessage.ChangedMenuOpen({ open: event.open })
 			: undefined
 
+const domIdOf = (props: ViewTileProps): string =>
+	props.isExpanded === true ? `${props.widget.id}-expanded` : props.widget.id
+
 /** The tile's "Widget actions" kebab. */
 const WidgetMenu = (h: H, props: ViewTileProps) => {
 	const entries = menuEntriesOf(props)
 	if (entries.length === 0) return null
+	const domId = domIdOf(props)
 	return Menu(h, {
-		key: `widget-menu-${props.widget.id}`,
+		key: `widget-menu-${domId}`,
 		props: {
-			id: `dashboard-widget-menu-${props.widget.id}`,
+			id: `dashboard-widget-menu-${domId}`,
 			align: "end",
 			initialOpen: props.isMenuInitiallyOpen,
 			reportsOpen: true,
@@ -318,6 +322,8 @@ export const ViewTile = ViewTileDef.make({
 	view: (h, model) => {
 		const props = h.props
 		const widget = props.widget
+		const domId = domIdOf(props)
+		const renderWidget = props.isExpanded === true ? { ...widget, id: domId } : widget
 		const sparkSource = widget.display.sparkline?.dataSource
 		const sparkline =
 			props.sparkGate === null || sparkSource === undefined
@@ -359,13 +365,13 @@ export const ViewTile = ViewTileDef.make({
 				onSparklineChart: (message): Msg => ViewTileMessage.GotSparklineChartMessage({ message }),
 				errorDetails: (message) =>
 					ErrorDetails(h, {
-						id: `dashboard-error-details-${widget.id}`,
+						id: `dashboard-error-details-${domId}`,
 						message,
 						open: model.isDetailsOpen,
 						onOpenChange: (open) => ViewTileMessage.ChangedDetailsOpen({ open }),
 					}),
 			},
-			widget,
+			renderWidget,
 		)
 	},
 })

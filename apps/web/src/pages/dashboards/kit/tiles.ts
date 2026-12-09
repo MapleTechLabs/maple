@@ -36,6 +36,7 @@ import {
 	TruncatedTableCell,
 } from "@maple/views/kit/Table"
 import { TextLink } from "@maple/views/kit/TextLink"
+import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 
 export { formatStatValue } from "./tiles-stat"
@@ -322,10 +323,13 @@ const listCell = <M>(h: Html.H<M>, column: Column, index: number, row: Row) => {
 		(column.field === "traceId" || column.field === "spanName") &&
 		typeof value === "string" &&
 		value !== ""
-	const cell = isLink
+	return isLink
 		? TableCell(h, className)
-		: TruncatedTableCell(h, cn(className, "max-w-72")).attr("title", display)
-	return cell.attr("style", styleText(cellStyle(column))).children(content)
+				.attr("style", styleText(cellStyle(column)))
+				.children(content)
+		: TruncatedTableCell(h, cn(className, "max-w-72"))
+				.attr("style", styleText(cellStyle(column)))
+				.children(TruncatedText(h, { text: display }))
 }
 
 /** Raw rows, trace ids and span names as links, with truncated cell bodies and sticky headers. */
