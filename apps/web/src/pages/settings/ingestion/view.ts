@@ -13,19 +13,21 @@ import { StatusDot } from "@maple/views/kit/StatusDot"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { stripClass } from "@maple/views/kit/rule.helpers"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { docsUrl } from "../../../kit/docs"
-import { NO_KEYS, type SetupKeys } from "../../../kit/guided-setup"
+import { NO_KEYS, serverKey, type SetupKeys } from "../../../kit/guided-setup"
+import { isOwnService, TEST_TRACE_SERVICE } from "../../../kit/own-services"
 import { ingestUrl } from "../../../platform/ingest-url"
 import { CredentialRow } from "../../../kit/CredentialRow"
 import { ConnectInstructions, FrameworkIconStrip, FrameworkPicker } from "../../../kit/GuidedSetup"
 import { INLINE_LINK_CLASS, SettingsSection, SettingsSections } from "../../../kit/SettingsSection"
+import { AgentHandoff } from "../../onboarding/quick-start/AgentHandoff"
 import { MappingDialog, MappingDialogEvents } from "./MappingDialog"
 import {
 	canManageRules,
 	canRollKeys,
-	canViewKeys,
+	canViewPublicKey,
 	frameworkOf,
 	type IngestionCtx,
 	IngestionTabMessage as Msg,
@@ -36,11 +38,11 @@ import { deleteRuleDialog, ingestRulesSection } from "./view-rules"
 
 type H = Html.H<Msg>
 
-/** The org's own (non-`demo-`) services and their span rate. */
+/** The org's own (non-`demo-`, non-`maple-test`) services and their span rate. */
 const connectionOf = (ctx: IngestionCtx) => {
 	const overview = ctx.queries.overview
 	const rows = AsyncResult.isSuccess(overview) ? overview.value : []
-	const real = Arr.filter(rows, (row) => !Str.startsWith("demo-")(row.serviceName))
+	const real = Arr.filter(rows, (row) => isOwnService(row.serviceName))
 	const keys = ctx.queries.keys
 	return {
 		isConnected: real.length > 0,
@@ -112,13 +114,15 @@ const pointerRow = (h: H, options: Readonly<{ icon: IconName; text: string; href
 /** PrivateLink is set up per org by hand, so the request is an email with what we need to start. */
 const PRIVATE_LINK_REQUEST_URL = `mailto:support@maple.dev?subject=${encodeURIComponent("AWS PrivateLink request")}&body=${encodeURIComponent("AWS region:\nAWS account ID that will connect:\nMaple organization:\n")}`
 
-/** The OTLP endpoint plus the org's ingest key pair. The pair is admin-only, so members see the endpoint. */
-const endpointAndKeysSection = (h: H, ctx: IngestionCtx) =>
-	SettingsSection(
+/** The OTLP endpoint plus the org's ingest keys. Members read the public key; engineers & admins see both. */
+const endpointAndKeysSection = (h: H, ctx: IngestionCtx) => {
+	const quickStart = AsyncResult.isSuccess(ctx.queries.quickStart) ? ctx.queries.quickStart.value : null
+	const isChecklistHidden = quickStart?.checklistDismissed === true && !ctx.model.isChecklistReset
+	return SettingsSection(
 		h,
 		{
 			id: "ingestion-endpoint-heading",
-			title: canViewKeys(ctx.props) ? "Endpoint & keys" : "Endpoint",
+			title: canViewPublicKey(ctx.props) ? "Endpoint & keys" : "Endpoint",
 			description: ["Point your OTLP exporter at the endpoint and authenticate with an ingest key."],
 			padded: false,
 			actions: h.a
@@ -141,7 +145,7 @@ const endpointAndKeysSection = (h: H, ctx: IngestionCtx) =>
 						value: ingestUrl,
 					},
 				}),
-				canViewKeys(ctx.props) && ingestKeyRows(h, ctx),
+				canViewPublicKey(ctx.props) && ingestKeyRows(h, ctx),
 				pointerRow(h, {
 					icon: "ConnectionIcon",
 					text: "Give each sender its own token, rules and pause switch.",
@@ -156,9 +160,23 @@ const endpointAndKeysSection = (h: H, ctx: IngestionCtx) =>
 						href: PRIVATE_LINK_REQUEST_URL,
 						link: "Request PrivateLink",
 					}),
+				isChecklistHidden &&
+					HStack(h, {
+						gap: "2",
+						align: "center",
+						className: "text-muted-foreground px-4 py-2.5 text-xs",
+					}).children(
+						Icon(h, "CodeIcon", { size: 12, className: "shrink-0" }),
+						h.span.class("grow font-prose").children("The Overview setup guide is hidden."),
+						Button(h, { variant: "outline", size: "xs" }, ["Show setup guide"]).on(
+							"click",
+							Msg.ClickedResetOverviewChecklist(),
+						),
+					),
 			),
 		],
 	)
+}
 
 const rollKeyDialog = (h: H, ctx: IngestionCtx) =>
 	ConfirmDialog(h, {
@@ -177,6 +195,42 @@ const rollKeyDialog = (h: H, ctx: IngestionCtx) =>
 		isPending: ctx.model.isRolling,
 	})
 
+const TEST_TRACE_NOTE = {
+	Idle: "Verify your endpoint and ingest key right now by sending a sample trace from this page.",
+	Sending: "Sending test trace…",
+	Sent: `Sent as ${TEST_TRACE_SERVICE}. It appears in Traces within a few minutes.`,
+} as const
+
+const testTraceRow = (h: H, ctx: IngestionCtx, keys: SetupKeys) => {
+	const apiKey = serverKey(keys)
+	const { testTrace } = ctx.model
+	const send = Button(
+		h,
+		{
+			variant: "outline",
+			size: "sm",
+			isLoading: testTrace._tag === "Sending",
+			isDisabled: apiKey === null,
+		},
+		[testTrace._tag === "Sent" ? "Send another" : "Send test trace"],
+	)
+	return HStack(h, {
+		gap: "3",
+		justify: "between",
+		wrap: true,
+		className: "border-t px-4 py-3",
+	}).children(
+		testTrace._tag === "Failed"
+			? Typography(h, { size: "xs", tone: "error", as: "p", className: "min-w-48 flex-1" })
+					.attr("role", "alert")
+					.children(testTrace.message)
+			: Typography(h, { size: "xs", tone: "muted", as: "p", className: "min-w-48 flex-1" })
+					.attr("aria-live", "polite")
+					.children(TEST_TRACE_NOTE[testTrace._tag]),
+		apiKey === null ? send : send.on("click", Msg.ClickedSendTestTrace({ apiKey })),
+	)
+}
+
 const addServiceSection = (h: H, ctx: IngestionCtx) => {
 	const connection = connectionOf(ctx)
 	const isOpen = !connection.isConnected || ctx.model.isSetupExpanded
@@ -188,8 +242,8 @@ const addServiceSection = (h: H, ctx: IngestionCtx) => {
 			title: connection.isConnected ? "Add another service" : "Send your first telemetry",
 			description: [
 				connection.isConnected
-					? "Install steps for a new service, or let Claude Code wire it up for you."
-					: "Point your OpenTelemetry SDK at Maple, or let Claude Code wire it up for you.",
+					? "Install steps for a new service, or let your coding agent wire it up for you."
+					: "Point your OpenTelemetry SDK at Maple, or let your coding agent wire it up for you.",
 			],
 			padded: false,
 		},
@@ -212,7 +266,17 @@ const addServiceSection = (h: H, ctx: IngestionCtx) => {
 							onSetupTab: (value) => Msg.PickedSetupTab({ value }),
 							onPackageTab: (value) => Msg.PickedPackageTab({ value }),
 							variant: "flush",
+							agentPrompt: AgentHandoff(h, {
+								key: "ingestion-agent-handoff",
+								props: {
+									surface: "ingestion_settings",
+									publicKey: connection.keys.publicKey ?? "",
+									showsProgress: true,
+									isCompact: false,
+								},
+							}),
 						}),
+						testTraceRow(h, ctx, connection.keys),
 					)
 				: HStack(h, { gap: "3", className: "px-4 py-3" }).children(
 						FrameworkIconStrip(h),

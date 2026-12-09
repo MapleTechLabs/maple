@@ -244,6 +244,9 @@ const FRAMEWORK_OF = {
 	otel: "otel",
 } as const satisfies Record<StackLanguage, FrameworkId>
 
+/** The setup snippet for a single stack language. */
+export const frameworkForLanguage = (language: StackLanguage): FrameworkId => FRAMEWORK_OF[language]
+
 /** The setup snippet the checklist opens on: the first language picked, else OpenTelemetry for a platform-only stack. */
 export const frameworkOf = (answers: StackAnswers): FrameworkId | null => {
 	const first = answers.languages[0]

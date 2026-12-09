@@ -37,6 +37,7 @@ const shown = (arm: "handoff" | "control" = "handoff") =>
 			surface: "connect_step",
 			publicKey: "maple_pk_test",
 			showsProgress: true,
+			isCompact: false,
 		})
 		s.expectHas(
 			TrackAgentEvent.make({

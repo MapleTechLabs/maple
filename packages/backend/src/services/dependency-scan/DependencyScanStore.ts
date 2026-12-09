@@ -72,6 +72,8 @@ export interface StartScanInput {
 	readonly trigger: DependencyScanTrigger
 	/** Whether this scan reconciles the repository's findings. */
 	readonly defaultBranchHead: boolean
+	/** When the scan first read advisories, if before now; scans of a commit settle in this order. */
+	readonly startedAt?: number | undefined
 }
 
 /** One vulnerable package version one lockfile pins, matched to one advisory. */
@@ -496,7 +498,7 @@ export class DependencyScanStore extends Context.Service<DependencyScanStore, De
 									vulnerableCount: 0,
 									error: null,
 									advisoryFingerprint: null,
-									startedAt: now,
+									startedAt: input.startedAt ?? now,
 									finishedAt: null,
 								})
 								.returning(),

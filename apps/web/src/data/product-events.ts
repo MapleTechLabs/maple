@@ -25,7 +25,7 @@ export type ProductEvent =
 	| "onboarding_test_trace_sent"
 	/** The phone note's link to this setup was copied, to carry on from a computer. */
 	| "onboarding_setup_link_copied"
-	/** The coding-agent setup prompt was shown; `surface` is `connect_step` or `connect_panel`. */
+	/** The coding-agent setup prompt was shown; `surface` says where (the connect step, an empty state, ...). */
 	| "onboarding_agent_prompt_shown"
 	/** The agent prompt was copied; `has_handoff_code` is false for a `control` org or when the mint failed. */
 	| "onboarding_agent_prompt_copied"

@@ -6,9 +6,12 @@ import type { Html } from "effect/ui/html"
 import type { McpToolCatalogEntry } from "@maple/domain/http"
 import type { V2McpConnection } from "@maple/domain/http/v2"
 import type { LoadFailure } from "@maple/views/data/load-failure"
+import { LinkButton } from "@maple/views/kit/Button"
 import { CopyableField } from "@maple/views/kit/CopyableField"
+import { Icon } from "@maple/views/kit/Icon"
 import { InlineCode } from "@maple/views/kit/InlineCode"
 import { Label } from "@maple/views/kit/Label"
+import { HStack } from "@maple/views/kit/Stack"
 import { TabsView } from "@maple/views/kit/Tabs"
 import { TextLinkButton } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
@@ -17,10 +20,12 @@ import type { AsyncResult } from "effect/reactivity"
 import { mcpUrl } from "../../../platform/mcp-url"
 import {
 	claudeCodeCommand,
+	cursorInstallUrl,
 	isMcpClient,
 	MCP_CLIENTS,
 	type McpClient,
 	mcpClientConfig,
+	vscodeInstallUrl,
 } from "../../../kit/mcp-client-config"
 import { REPLAY_BLOCK_CLASS } from "../../../kit/replay-privacy"
 import { CodeBlock } from "../../../kit/CodeBlock"
@@ -88,19 +93,91 @@ const clientSnippets = (h: H, model: McpTabModel, client: McpClient) => {
 			]
 		case "cursor":
 			return [
-				snippet(
-					h,
-					"cursor:0",
-					[
-						"Add to ",
-						code(h, ".cursor/mcp.json"),
-						" in your project, or",
-						" ",
-						code(h, "~/.cursor/mcp.json"),
-						" for every project",
-					],
-					json,
-					"json",
+				h.div.class("space-y-4").children(
+					HStack(h, { gap: "3", align: "center", justify: "between", wrap: true }).children(
+						Typography(h, {
+							size: "xs",
+							tone: "muted",
+							as: "p",
+							className: "font-prose",
+						}).children(
+							"Install in one click, or paste the config into ",
+							code(h, ".cursor/mcp.json"),
+							".",
+						),
+						LinkButton(
+							h,
+							{
+								href: cursorInstallUrl(mcpEndpoint, apiKey),
+								variant: "outline",
+								size: "sm",
+								className: "gap-1.5",
+							},
+							[
+								Icon(h, "CursorIcon", { size: 14 }),
+								"Add to Cursor",
+								Icon(h, "ExternalLinkIcon", {
+									size: 12,
+									className: "text-muted-foreground",
+								}),
+							],
+						),
+					),
+					snippet(
+						h,
+						"cursor:0",
+						[
+							"Add to ",
+							code(h, ".cursor/mcp.json"),
+							" in your project, or",
+							" ",
+							code(h, "~/.cursor/mcp.json"),
+							" for every project",
+						],
+						json,
+						"json",
+					),
+				),
+			]
+		case "vscode":
+			return [
+				h.div.class("space-y-4").children(
+					HStack(h, { gap: "3", align: "center", justify: "between", wrap: true }).children(
+						Typography(h, {
+							size: "xs",
+							tone: "muted",
+							as: "p",
+							className: "font-prose",
+						}).children(
+							"Install in one click, or paste the config into ",
+							code(h, ".vscode/mcp.json"),
+							".",
+						),
+						LinkButton(
+							h,
+							{
+								href: vscodeInstallUrl(mcpEndpoint, apiKey),
+								variant: "outline",
+								size: "sm",
+								className: "gap-1.5",
+							},
+							[
+								Icon(h, "VsCodeIcon", { size: 14 }),
+								"Add to VS Code",
+								Icon(h, "ExternalLinkIcon", {
+									size: 12,
+									className: "text-muted-foreground",
+								}),
+							],
+						),
+					),
+					snippet(
+						h,
+						"vscode:0",
+						["Add to ", code(h, ".vscode/mcp.json"), " in your workspace"],
+						json,
+						"json",
+					),
 				),
 			]
 		case "windsurf":

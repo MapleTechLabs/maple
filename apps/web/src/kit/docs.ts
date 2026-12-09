@@ -27,6 +27,7 @@ export const DOCS = {
 	services: "/docs/explore/services",
 	serviceMap: "/docs/explore/service-map",
 	errors: "/docs/errors/overview",
+	sourceMaps: "/docs/errors/source-maps",
 	sessionReplay: "/docs/session-replay/replays",
 	browserSdk: "/docs/session-replay/browser-sdk",
 	identifyingUsers: "/docs/explore/users",

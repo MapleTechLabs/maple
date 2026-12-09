@@ -443,11 +443,15 @@ export class GetSetupServices extends Query.Service<GetSetupServices>()("maple/G
 	)
 }
 
+/** Shared quick-start localStorage read; invalidated whenever Overview or Settings writes it. */
+export const QuickStartTag = Query.Tag("quick-start")
+
 /** The stored quick-start progress, read once per mount; the page keeps its own edits on top. */
 export class ReadQuickStart extends Query.Service<ReadQuickStart>()("maple/ReadQuickStart", {
 	args: { storageKey: Schema.String },
 	success: QuickStartState,
 	staleTime: "Infinity",
+	tags: [QuickStartTag],
 }) {
 	static readonly layer = this.toLayer(({ storageKey }) => readQuickStartState(storageKey))
 }

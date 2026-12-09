@@ -32,12 +32,14 @@ import {
 	Exit,
 	Option,
 	Redacted,
+	Result,
 	Schema,
 	SchemaGetter,
 	Array as Arr,
 	Record as Rec,
 	String as Str,
 } from "effect"
+import { parseAuthMode } from "./auth-mode"
 import { type ClerkApi, clerkApiFor } from "./clerk-api"
 
 /**
@@ -381,7 +383,28 @@ const constantTimeEquals = (left: string, right: string): boolean => {
 	return leftBuffer.length === rightBuffer.length && timingSafeEqual(normalizedLeft, normalizedRight)
 }
 
-const getAuthMode = (mode: string): AuthMode => (Str.toLowerCase(mode) === "clerk" ? "clerk" : "self_hosted")
+/**
+ * An unrecognised `MAPLE_AUTH_MODE` that bypassed boot-time config validation.
+ * Misconfigured deployment, not a request that could be answered differently.
+ */
+export class InvalidAuthModeError extends Schema.TaggedError<InvalidAuthModeError>()(
+	"@maple/auth/InvalidAuthModeError",
+	{ value: Schema.String, message: Schema.String },
+) {}
+
+const getAuthMode = (mode: string): AuthMode => {
+	const parsed = parseAuthMode(mode)
+	if (Result.isSuccess(parsed)) return parsed.success
+	throw new InvalidAuthModeError({ value: Str.trim(mode), message: parsed.failure })
+}
+
+const requireAuthMode = (mode: string): Effect.Effect<AuthMode> =>
+	Result.match(parseAuthMode(mode), {
+		onSuccess: (authMode) => Effect.succeed(authMode),
+		onFailure: (message) =>
+			// oxlint-disable-next-line maple/no-effect-die -- an invalid auth mode is a misconfigured deployment
+			Effect.die(new InvalidAuthModeError({ value: Str.trim(mode), message })),
+	})
 
 const makeSelfHostedTenant = (defaultOrgId: string): TenantContext => ({
 	orgId: decodeOrgIdSync(defaultOrgId),
@@ -451,6 +474,7 @@ export interface AuthEnv {
 	readonly CLERK_JWT_KEY: Option.Option<Redacted.Redacted>
 }
 
+export { DEFAULT_AUTH_MODE, parseAuthMode } from "./auth-mode"
 export { MIN_ROOT_PASSWORD_LENGTH, rootPasswordProblem } from "./root-password"
 
 const getOptionalString = <A>(option: Option.Option<A>): A | undefined => Option.getOrUndefined(option)
@@ -527,7 +551,7 @@ export const makeLoginSelfHosted = (
 		SelfHostedLoginResponse,
 		SelfHostedAuthDisabledError | SelfHostedInvalidPasswordError
 	> {
-		if (getAuthMode(env.MAPLE_AUTH_MODE) !== "self_hosted") {
+		if ((yield* requireAuthMode(env.MAPLE_AUTH_MODE)) !== "self_hosted") {
 			return yield* new SelfHostedAuthDisabledError({
 				message: "Self-hosted password login is disabled",
 			})
@@ -573,7 +597,7 @@ export const makeRefreshSelfHostedSession = (
 	Effect.fn("AuthService.refreshSelfHostedSession")(function* (
 		token: string,
 	): Effect.fn.Return<SelfHostedLoginResponse, SelfHostedAuthDisabledError | UnauthorizedError> {
-		if (getAuthMode(env.MAPLE_AUTH_MODE) !== "self_hosted") {
+		if ((yield* requireAuthMode(env.MAPLE_AUTH_MODE)) !== "self_hosted") {
 			return yield* new SelfHostedAuthDisabledError({
 				message: "Self-hosted session renewal is disabled",
 			})
@@ -891,7 +915,7 @@ export const makeResolveClerkUser = (
 	Effect.fn("AuthService.resolveClerkUser")(function* (
 		headers: HeaderRecord,
 	): Effect.fn.Return<UserId, UnauthorizedError> {
-		if (getAuthMode(env.MAPLE_AUTH_MODE) !== "clerk" || !authenticateClerkRequest) {
+		if ((yield* requireAuthMode(env.MAPLE_AUTH_MODE)) !== "clerk" || !authenticateClerkRequest) {
 			return yield* unauthorized("A Clerk session is required")
 		}
 		// A user with no organization yet holds a pending session until they create one, so
@@ -941,7 +965,7 @@ export const makeResolveTenant = (
 		TenantContext,
 		UnauthorizedError | OrganizationAccessDeniedError | AuthorizationUnavailableError
 	> {
-		const authMode = getAuthMode(env.MAPLE_AUTH_MODE)
+		const authMode = yield* requireAuthMode(env.MAPLE_AUTH_MODE)
 
 		if (authMode === "clerk") {
 			if (!authenticateClerkRequest) {
