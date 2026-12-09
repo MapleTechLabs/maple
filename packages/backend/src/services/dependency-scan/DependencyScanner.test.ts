@@ -12,7 +12,6 @@ import {
 } from "@maple/domain/http"
 import {
 	Deferred,
-	Duration,
 	Effect,
 	Fiber,
 	Layer,
@@ -141,8 +140,10 @@ interface World {
 	readonly hidden: Set<string>
 	/** Per vulnerability id: a newer `modified`, and what the record OSV then serves changed. */
 	readonly revisions: Map<string, Revision>
-	/** How long listing the tree takes, as a slow provider would. */
-	treeDelay: Duration.Duration | undefined
+	/** When set, the next tree listing waits for `release` once it has listed the files. */
+	treeGate:
+		| { readonly reached: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> }
+		| undefined
 }
 
 interface Revision {
@@ -171,7 +172,7 @@ const world = (files: Record<string, string>): World => ({
 	calls: { resolveRef: 0, fetchTreeFiles: 0, querybatch: 0 },
 	hidden: new Set(),
 	revisions: new Map(),
-	treeDelay: undefined,
+	treeGate: undefined,
 })
 
 const source = (state: World) => ({
@@ -183,23 +184,26 @@ const source = (state: World) => ({
 				: Effect.fail(state.refusal)
 		}),
 	fetchTreeFiles: () =>
-		(state.treeDelay === undefined ? Effect.void : TestClock.adjust(state.treeDelay)).pipe(
-			Effect.andThen(
-				Effect.sync(() => {
-					state.calls.fetchTreeFiles += 1
-					const listing = {
-						truncated: state.truncated,
-						files: Arr.map([...state.files], ([path, blob]): VcsTreeFile => ({
-							path,
-							sha: blob.sha,
-							size: blob.size ?? blob.content.length,
-						})),
-					}
-					if (state.headAfterTree !== undefined) state.head = state.headAfterTree
-					return listing
-				}),
-			),
-		),
+		Effect.suspend(() => {
+			state.calls.fetchTreeFiles += 1
+			const listing = {
+				truncated: state.truncated,
+				files: Arr.map([...state.files], ([path, blob]): VcsTreeFile => ({
+					path,
+					sha: blob.sha,
+					size: blob.size ?? blob.content.length,
+				})),
+			}
+			if (state.headAfterTree !== undefined) state.head = state.headAfterTree
+			const gate = state.treeGate
+			state.treeGate = undefined
+			return gate === undefined
+				? Effect.succeed(listing)
+				: Deferred.succeed(gate.reached, undefined).pipe(
+						Effect.andThen(Deferred.await(gate.release)),
+						Effect.as(listing),
+					)
+		}),
 	fetchBlobText: (_installation: unknown, _repo: unknown, blobSha: string) =>
 		state.stallBlobs === undefined
 			? Effect.sync(() => {
@@ -910,8 +914,8 @@ describe("DependencyScanner scheduled rescans", () => {
 			})
 			assert.strictEqual(moved._tag, "Scanned")
 			assert.strictEqual(moved._tag === "Scanned" ? moved.scan.commitSha : null, sha("b"))
-			// The listed head is checked live once; a fast scan does not ask again before reconciling.
-			assert.strictEqual(state.calls.resolveRef, 1)
+			// A scan that writes a result checks the listed head first, then again before reconciling.
+			assert.strictEqual(state.calls.resolveRef, 2)
 			resetCalls(state)
 			yield* TestClock.adjust("12 hours")
 
@@ -1078,52 +1082,42 @@ describe("DependencyScanner scheduled rescans", () => {
 		}).pipe(Effect.provide(scannerFor(state)))
 	})
 
-	it.effect("asks for a validated head again only when the scan outlasted the recheck window", () =>
-		Effect.forEach(
-			[
-				{ treeDelay: undefined, resolveRef: 1 },
-				{ treeDelay: Duration.seconds(31), resolveRef: 2 },
-			],
-			({ treeDelay, resolveRef }) => {
-				const state = world(LOCKFILE)
-				return Effect.gen(function* () {
-					const scanner = yield* DependencyScanner
-					yield* scanner.scan(installation, repository, { trigger: "schedule" })
-					state.head = sha("b")
-					state.treeDelay = treeDelay
-					resetCalls(state)
-					yield* TestClock.adjust("12 hours")
-
-					const outcome = yield* scanner.scan(installation, repository, {
-						trigger: "schedule",
-						knownHead: { ref: "main", sha: sha("b") },
-					})
-					assert.strictEqual(outcome._tag === "Scanned" ? outcome.scan.error : "missing", null)
-					assert.strictEqual(state.calls.resolveRef, resolveRef)
-				}).pipe(Effect.provide(scannerFor(state)))
-			},
-			{ discard: true },
-		),
-	)
-
-	it.effect("does not reconcile when the branch moved during a scan that outlasted the window", () => {
+	it.effect("does not reconcile over a newer head scanned while it waited to start", () => {
 		const state = world(LOCKFILE)
 		return Effect.gen(function* () {
 			const scanner = yield* DependencyScanner
 			yield* scanner.scan(installation, repository, { trigger: "schedule" })
-			state.head = sha("b")
-			state.headAfterTree = sha("c")
-			state.treeDelay = Duration.seconds(31)
 			yield* TestClock.adjust("12 hours")
+			// b fixes lodash; the scan of b lists its tree, then waits there.
+			state.head = sha("b")
+			state.files.set("package-lock.json", { sha: "lock-up", content: packageLock("4.18.0") })
+			const gate = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+			state.treeGate = gate
+			const older = yield* scanner
+				.scan(installation, repository, {
+					trigger: "schedule",
+					knownHead: { ref: "main", sha: sha("b") },
+				})
+				.pipe(Effect.forkChild)
+			yield* Deferred.await(gate.reached)
 
-			const outcome = yield* scanner.scan(installation, repository, {
-				trigger: "schedule",
-				knownHead: { ref: "main", sha: sha("b") },
-			})
+			// c adds a vulnerable lockfile and is scanned to the end first.
+			state.head = sha("c")
+			state.files.set("web/package-lock.json", { sha: "lock-web", content: packageLock("4.17.15") })
+			const newer = yield* scanner.scan(installation, repository, { trigger: "push" })
+			assert.strictEqual(newer._tag === "Scanned" ? newer.scan.error : "missing", null)
+
+			yield* Deferred.succeed(gate.release, undefined)
+			const outcome = yield* Fiber.join(older)
 			assert.strictEqual(
 				outcome._tag === "Scanned" ? outcome.scan.error : null,
 				"main moved on to ccccccc during the scan",
 			)
+			const web = Arr.filter(
+				yield* findingsOf,
+				(finding) => finding.lockfilePath === "web/package-lock.json",
+			)
+			assert.isTrue(web.length > 0 && Arr.every(web, (finding) => finding.status === "open"))
 		}).pipe(Effect.provide(scannerFor(state)))
 	})
 

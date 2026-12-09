@@ -68,8 +68,6 @@ const PLAN_CACHE_BUCKET = "dependency-scan-plan"
 const PLAN_VERSION = 3
 /** Part of the advisory fingerprint: bump it so every stored fingerprint misses once. */
 const FINGERPRINT_VERSION = 2
-/** A head validated this recently is not asked for again before the scan is stored. */
-const HEAD_RECHECK_WINDOW_MS = 30_000
 /** Larger lockfiles are recorded as too large rather than read into the Worker's memory. */
 export const MAX_LOCKFILE_BYTES = 8 * 1024 * 1024
 /** Two lockfiles at a time keeps a monorepo's largest pair well inside a Worker's memory. */
@@ -658,27 +656,20 @@ export class DependencyScanner extends Context.Service<DependencyScanner, Depend
 					const validate = (hinted: GitCommitSha) =>
 						Effect.gen(function* () {
 							const live = yield* resolveLive
-							const validatedAt = yield* Clock.currentTimeMillis
 							const matches =
 								Result.isSuccess(live) && Option.getOrUndefined(live.success) === hinted
 							yield* Effect.annotateCurrentSpan(
 								"maple.depscan.head_source",
 								matches ? "branch_sync_validated" : "get_commit",
 							)
-							if (matches) return { checked: firstCheck, validatedAt }
+							if (matches) return firstCheck
 							const liveHead = yield* headOf(live)
 							if (Result.isFailure(liveHead))
-								return {
-									checked: Result.fail<DependencyScanOutcome>(liveHead.failure),
-									validatedAt,
-								}
-							return { checked: yield* checkAt(liveHead.success), validatedAt }
+								return Result.fail<DependencyScanOutcome>(liveHead.failure)
+							return yield* checkAt(liveHead.success)
 						})
-					// When a listed head was checked live; asking again seconds later learns nothing new.
-					const { checked, validatedAt } =
-						listedHead === undefined
-							? { checked: firstCheck, validatedAt: undefined }
-							: yield* validate(listedHead)
+					const checked: Checked =
+						listedHead === undefined ? firstCheck : yield* validate(listedHead)
 					if (Result.isFailure(checked)) return checked.failure
 					const { commitSha, precheck } = checked.success
 					const planOpt = Option.isSome(precheck)
@@ -781,24 +772,12 @@ export class DependencyScanner extends Context.Service<DependencyScanner, Depend
 							"maple.depscan.match_count": matches.length,
 						})
 						// A branch that moved on while this scan read it gets a newer scan; this one must not
-						// reconcile over it, whichever of the two settles last. A head validated moments ago
-						// is not asked for again; the store still keeps an older scan from undoing a newer one.
-						const now = yield* Clock.currentTimeMillis
-						const recheck =
-							defaultBranchHead &&
-							(validatedAt === undefined || now - validatedAt >= HEAD_RECHECK_WINDOW_MS)
-						if (defaultBranchHead)
-							yield* Effect.annotateCurrentSpan(
-								"maple.depscan.head_recheck",
-								recheck ? "ran" : "skipped",
-							)
-						const headNow = recheck
+						// reconcile over it, whichever of the two settles last.
+						const headNow = defaultBranchHead
 							? yield* provider
 									.resolveRef(installation, repo, ref)
 									.pipe(Effect.mapError(scanError(`Could not resolve ${ref}`)))
-							: defaultBranchHead
-								? Option.some(commitSha)
-								: Option.none()
+							: Option.none()
 						// Only the same SHA proves the head unchanged: a deleted branch is no head either.
 						const headChange = !defaultBranchHead
 							? undefined
