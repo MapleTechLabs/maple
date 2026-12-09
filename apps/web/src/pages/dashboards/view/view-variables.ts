@@ -88,7 +88,7 @@ export const VariableSelects = (h: H, options: VariablesOptions) => {
 		gap: "2",
 		align: "center",
 		wrap: true,
-		className: "border-t border-border-subtle pt-3",
+		className: "max-h-24 overflow-y-auto border-t border-border-subtle pt-3",
 	}).children(
 		...Arr.map(variables, (variable) => Control(h, options, variable)),
 		options.canManage &&

@@ -211,18 +211,17 @@ export const DashboardCanvas = <R>(h: H, ctx: CanvasContext<R>) => {
 		...(grid === null ? [] : ctx.sections(gridOf)),
 	]
 	return h.div
-		.class(
-			cn(
-				"group/canvas",
-				(grid === null || isLocked) && "is-layout-locked",
-				isEditableCanvas &&
-					"rounded-md border border-dashed border-border-subtle bg-surface-faint px-2.5 py-1",
-			),
-		)
+		.class(cn("group/canvas", (grid === null || isLocked) && "is-layout-locked"))
 		.onMount(MeasureViewGrid().pipe(Mount.map((width) => ViewMessage.MeasuredGrid({ width }))))
 		.children(
 			ctx.isEditing
-				? content
+				? isEditableCanvas
+					? h.div
+							.class(
+								"rounded-md border border-dashed border-border-subtle bg-surface-faint px-2.5 py-1",
+							)
+							.children(...content)
+					: content
 				: h.div
 						.attrs({
 							class: LINKED_ZOOM_CLASS,

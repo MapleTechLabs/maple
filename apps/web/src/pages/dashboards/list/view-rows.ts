@@ -12,6 +12,7 @@ import { ROW_FOCUSED_CLASS, rowFocusAttributes } from "@maple/views/kit/RowFocus
 import { RowActionsMenu } from "@maple/views/kit/RowActionsMenu"
 import { Skeleton, SkeletonSlowNote } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
+import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Array as Arr, String as Str } from "effect"
@@ -46,12 +47,17 @@ const RowTags = (h: H, tags: ReadonlyArray<string>) => {
 	return HStack(h, {
 		gap: "1",
 		align: "center",
+		shrink: true,
 		as: "span",
-		className: "hidden shrink-0 sm:inline-flex",
+		className: "hidden max-w-[45%] overflow-hidden md:inline-flex",
 	}).children(
-		...Arr.map(shown, (tag) => Badge(h, { variant: "muted", size: "xs" }).children(tag)),
+		...Arr.map(shown, (tag) =>
+			Badge(h, { variant: "muted", size: "xs", className: "max-w-24" }).children(
+				TruncatedText(h, { text: tag }),
+			),
+		),
 		overflow > 0 &&
-			Badge(h, { variant: "muted", size: "xs" })
+			Badge(h, { variant: "muted", size: "xs", className: "shrink-0" })
 				.attr("title", Arr.join(tags, ", "))
 				.children(`+${overflow}`),
 	)

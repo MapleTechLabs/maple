@@ -33,6 +33,7 @@ import {
 	chartRuntimeOf,
 	entryModel,
 	type Queries,
+	shownDocumentOf,
 	ViewDef,
 	type ViewModel,
 	type ViewProps,
@@ -106,7 +107,15 @@ const tileOf = (h: H, frame: Frame, document: DashboardDocument, isExpanded = fa
 	const themeColors = AsyncResult.isSuccess(queries.themeColors) ? queries.themeColors.value : null
 	const chartRuntime = chartRuntimeOf(queries)
 	return (widget: Widget) => {
-		const plan = tilePlanOf(ctx, model, slotOf(model, widget.id), widget)
+		const baseSlot = slotOf(model, widget.id)
+		const slot = isExpanded
+			? {
+					isRevealed: true,
+					widthPx: Math.max(baseSlot.widthPx ?? 0, 800),
+					...(baseSlot.isNarrowed === undefined ? undefined : { isNarrowed: baseSlot.isNarrowed }),
+				}
+			: baseSlot
+		const plan = tilePlanOf(ctx, model, slot, widget)
 		return ViewTile(h, {
 			key: isExpanded ? `expanded-${widget.id}` : widget.id,
 			props: {
@@ -320,6 +329,7 @@ const view: Impl["view"] = (h, model) => {
 								: [Preview(h, frame, previewed)]),
 						]
 	const document = board._tag === "Ready" ? board.document : null
+	const displayedDocument = shownDocumentOf(model, queries)
 	const isReadOnly = gate.isWriteBlocked || model.previewedVersionId !== null
 	const clock = { nowMs: model.nowMs ?? 0, timeZone: props.context.timeZone }
 	return h.div.class("contents").children(
@@ -329,6 +339,7 @@ const view: Impl["view"] = (h, model) => {
 				? { width: "full" }
 				: {
 						width: "full",
+						unpinHeaderOnMobile: true,
 						...(model.isHistoryOpen
 							? {
 									rightPanel: HistoryPanel(
@@ -468,7 +479,7 @@ const view: Impl["view"] = (h, model) => {
 					windowOf(model, timeRangeOf(props, document, gate.isEditing), props.context.timeZone),
 				),
 			}),
-		document !== null && ExpandedWidgetDialog(h, frame, document),
+		displayedDocument !== null && ExpandedWidgetDialog(h, frame, displayedDocument),
 		...(document === null
 			? []
 			: SectionDialogs(h, {
