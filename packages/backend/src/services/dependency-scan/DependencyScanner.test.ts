@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { EdgeCacheService, MemoryCacheBackendLive } from "@maple/cache"
 import {
@@ -11,6 +12,7 @@ import {
 } from "@maple/domain/http"
 import {
 	Deferred,
+	Duration,
 	Effect,
 	Fiber,
 	Layer,
@@ -26,6 +28,7 @@ import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testin
 import type { VcsTreeFile } from "@maple/backend/services/integrations/vcs/VcsProviderClient"
 import { DependencyScanSink } from "@maple/backend/services/integrations/vcs/PullRequestEventSink"
 import { PackageAdvisoryCatalog } from "@maple/backend/services/security/PackageAdvisoryCatalog"
+import { packageKey } from "@maple/domain/package-advisories"
 import osvFixture from "../security/__fixtures__/osv.json"
 import {
 	DependencyScanner,
@@ -136,8 +139,19 @@ interface World {
 	readonly calls: { resolveRef: number; fetchTreeFiles: number; querybatch: number }
 	/** Vulnerability ids OSV leaves out of its answer, as before an advisory is published. */
 	readonly hidden: Set<string>
-	/** Per vulnerability id: a newer `modified`, or a record OSV serves as withdrawn. */
-	readonly revisions: Map<string, { readonly modified?: string; readonly withdrawn?: string }>
+	/** Per vulnerability id: a newer `modified`, and what the record OSV then serves changed. */
+	readonly revisions: Map<string, Revision>
+	/** How long listing the tree takes, as a slow provider would. */
+	treeDelay: Duration.Duration | undefined
+}
+
+interface Revision {
+	readonly modified?: string
+	readonly withdrawn?: string
+	/** The database's own rating. */
+	readonly severity?: string
+	/** Replaces every `fixed` event of the record's ranges. */
+	readonly fixed?: string
 }
 
 const world = (files: Record<string, string>): World => ({
@@ -157,6 +171,7 @@ const world = (files: Record<string, string>): World => ({
 	calls: { resolveRef: 0, fetchTreeFiles: 0, querybatch: 0 },
 	hidden: new Set(),
 	revisions: new Map(),
+	treeDelay: undefined,
 })
 
 const source = (state: World) => ({
@@ -168,7 +183,8 @@ const source = (state: World) => ({
 				: Effect.fail(state.refusal)
 		}),
 	fetchTreeFiles: () =>
-		Effect.sync(() => {
+		(state.treeDelay === undefined ? Effect.void : TestClock.adjust(state.treeDelay)).pipe(
+			Effect.andThen(Effect.sync(() => {
 			state.calls.fetchTreeFiles += 1
 			const listing = {
 				truncated: state.truncated,
@@ -180,7 +196,8 @@ const source = (state: World) => ({
 			}
 			if (state.headAfterTree !== undefined) state.head = state.headAfterTree
 			return listing
-		}),
+		})),
+		),
 	fetchBlobText: (_installation: unknown, _repo: unknown, blobSha: string) =>
 		state.stallBlobs === undefined
 			? Effect.sync(() => {
@@ -248,10 +265,28 @@ const osv = (state: World) =>
 			const vuln = Option.getOrUndefined(
 				Arr.findFirst(osvFixture.vulns, (candidate) => candidate.id === id),
 			)
-			const withdrawn = state.revisions.get(id)?.withdrawn
-			return vuln === undefined
-				? json(request, { message: "not found" }, 404)
-				: json(request, withdrawn === undefined ? vuln : { ...vuln, withdrawn })
+			const revision = state.revisions.get(id)
+			if (vuln === undefined) return json(request, { message: "not found" }, 404)
+			const fixed = revision?.fixed
+			return json(request, {
+				...vuln,
+				...(revision?.withdrawn === undefined ? {} : { withdrawn: revision.withdrawn }),
+				...(revision?.severity === undefined
+					? {}
+					: { database_specific: { severity: revision.severity } }),
+				affected:
+					fixed === undefined
+						? vuln.affected
+						: Arr.map(vuln.affected, (affected) => ({
+								...affected,
+								ranges: Arr.map(affected.ranges, (range) => ({
+									...range,
+									events: Arr.map(range.events, (event) =>
+										"fixed" in event ? { fixed } : event,
+									),
+								})),
+							})),
+			})
 		}),
 	)
 
@@ -871,8 +906,8 @@ describe("DependencyScanner scheduled rescans", () => {
 			})
 			assert.strictEqual(moved._tag, "Scanned")
 			assert.strictEqual(moved._tag === "Scanned" ? moved.scan.commitSha : null, sha("b"))
-			// A scan that writes a result checks the listed head first, then again before reconciling.
-			assert.strictEqual(state.calls.resolveRef, 2)
+			// The listed head is checked live once; a fast scan does not ask again before reconciling.
+			assert.strictEqual(state.calls.resolveRef, 1)
 			resetCalls(state)
 			yield* TestClock.adjust("12 hours")
 
@@ -949,6 +984,140 @@ describe("DependencyScanner scheduled rescans", () => {
 			const outcome = yield* scanner.scan(installation, repository, { trigger: "schedule" })
 			assert.strictEqual(outcome._tag, "Scanned")
 			assert.isTrue(yield* minimistOpen)
+		}).pipe(Effect.provide(scannerFor(state)))
+	})
+
+	it.effect("skips a commit whose advisories OSV only re-touched, reading each new record once", () => {
+		const state = world(LOCKFILE)
+		return Effect.gen(function* () {
+			const scanner = yield* DependencyScanner
+			yield* scanner.scan(installation, repository, { trigger: "schedule" })
+			// OSV bumps `modified` on a record whose content stays the same.
+			state.revisions.set(MINIMIST_ADVISORY, { modified: "2026-12-08T00:00:00Z" })
+			resetCalls(state)
+			yield* TestClock.adjust("12 hours")
+
+			const outcome = yield* scanner.scan(installation, repository, { trigger: "schedule" })
+			assert.strictEqual(outcome._tag, "Unchanged")
+			assert.strictEqual((yield* scansOf).length, 1)
+			assert.isTrue(yield* minimistOpen)
+		}).pipe(Effect.provide(scannerFor(state)))
+	})
+
+	it.effect("scans in full when a record changes its fixed version or its rating", () =>
+		Effect.forEach(
+			[
+				{ name: "fixed version", revision: { fixed: "1.2.7" }, expect: ["critical", "1.2.7"] },
+				{ name: "rating", revision: { severity: "LOW" }, expect: ["low", "1.2.6"] },
+			],
+			({ name, revision, expect }) => {
+				const state = world(LOCKFILE)
+				return Effect.gen(function* () {
+					const scanner = yield* DependencyScanner
+					yield* scanner.scan(installation, repository, { trigger: "schedule" })
+					state.revisions.set(MINIMIST_ADVISORY, { modified: "2026-12-08T00:00:00Z", ...revision })
+					yield* TestClock.adjust("12 hours")
+
+					const outcome = yield* scanner.scan(installation, repository, { trigger: "schedule" })
+					assert.strictEqual(outcome._tag, "Scanned", name)
+					const minimist = Arr.filter(
+						yield* findingsOf,
+						(finding) => finding.advisoryId === MINIMIST_ADVISORY,
+					)
+					assert.deepStrictEqual(
+						Arr.map(minimist, (finding) => [finding.severity, finding.fixedIn]),
+						[expect],
+						name,
+					)
+				}).pipe(Effect.provide(scannerFor(state)))
+			},
+			{ discard: true },
+		),
+	)
+
+	it.effect("scans in full once over a fingerprint stored before the content fingerprint", () => {
+		const state = world(LOCKFILE)
+		return Effect.gen(function* () {
+			// The fingerprint a scan stored before: each package's sorted `id@modified` list.
+			const packages = Arr.map(
+				[
+					["lodash", "4.17.15"],
+					["minimist", "1.2.5"],
+				] as const,
+				([name, version]) => {
+					const index = Arr.findFirstIndex(
+						osvFixture.queries,
+						(query) => query.package.name === name && query.version === version,
+					)
+					const vulns = Option.match(index, {
+						onNone: () => [],
+						onSome: (i) => osvFixture.batch.results[i]?.vulns ?? [],
+					})
+					return [
+						packageKey({ ecosystem: "npm", name, version }),
+						Arr.map(vulns, (vuln) => `${vuln.id}@${vuln.modified}`).sort(),
+					] as const
+				},
+			)
+			yield* completedScanAt(
+				createHash("sha256").update(JSON.stringify({ version: 4, packages })).digest("hex"),
+			)
+			yield* TestClock.adjust("12 hours")
+			const scanner = yield* DependencyScanner
+			const first = yield* scanner.scan(installation, repository, { trigger: "schedule" })
+			assert.strictEqual(first._tag, "Scanned")
+			yield* TestClock.adjust("12 hours")
+			const again = yield* scanner.scan(installation, repository, { trigger: "schedule" })
+			assert.strictEqual(again._tag, "Unchanged")
+		}).pipe(Effect.provide(scannerFor(state)))
+	})
+
+	it.effect("asks for a validated head again only when the scan outlasted the recheck window", () =>
+		Effect.forEach(
+			[
+				{ treeDelay: undefined, resolveRef: 1 },
+				{ treeDelay: Duration.seconds(31), resolveRef: 2 },
+			],
+			({ treeDelay, resolveRef }) => {
+				const state = world(LOCKFILE)
+				return Effect.gen(function* () {
+					const scanner = yield* DependencyScanner
+					yield* scanner.scan(installation, repository, { trigger: "schedule" })
+					state.head = sha("b")
+					state.treeDelay = treeDelay
+					resetCalls(state)
+					yield* TestClock.adjust("12 hours")
+
+					const outcome = yield* scanner.scan(installation, repository, {
+						trigger: "schedule",
+						knownHead: { ref: "main", sha: sha("b") },
+					})
+					assert.strictEqual(outcome._tag === "Scanned" ? outcome.scan.error : "missing", null)
+					assert.strictEqual(state.calls.resolveRef, resolveRef)
+				}).pipe(Effect.provide(scannerFor(state)))
+			},
+			{ discard: true },
+		),
+	)
+
+	it.effect("does not reconcile when the branch moved during a scan that outlasted the window", () => {
+		const state = world(LOCKFILE)
+		return Effect.gen(function* () {
+			const scanner = yield* DependencyScanner
+			yield* scanner.scan(installation, repository, { trigger: "schedule" })
+			state.head = sha("b")
+			state.headAfterTree = sha("c")
+			state.treeDelay = Duration.seconds(31)
+			yield* TestClock.adjust("12 hours")
+
+			const outcome = yield* scanner.scan(installation, repository, {
+				trigger: "schedule",
+				knownHead: { ref: "main", sha: sha("b") },
+			})
+			assert.strictEqual(
+				outcome._tag === "Scanned" ? outcome.scan.error : null,
+				"main moved on to ccccccc during the scan",
+			)
 		}).pipe(Effect.provide(scannerFor(state)))
 	})
 

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { EdgeCacheService } from "@maple/cache"
 import type { DependencyScanRow } from "@maple/db/tables"
 import {
@@ -37,9 +38,9 @@ import { DependencyScanSink } from "@maple/backend/services/integrations/vcs/Pul
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import {
 	type AdvisoryQuery,
-	fingerprintOf,
 	MAX_VULNERABILITIES,
 	PackageAdvisoryCatalog,
+	type ResolvedAdvisories,
 } from "@maple/backend/services/security/PackageAdvisoryCatalog"
 import { type DependencyScanMatchInput, DependencyScanStore } from "./DependencyScanStore"
 import {
@@ -65,6 +66,10 @@ const PARSE_CACHE_TTL_SECONDS = 7 * 24 * 60 * 60
 const PLAN_CACHE_BUCKET = "dependency-scan-plan"
 /** Part of the plan cache key: bump it when lockfile or manifest selection changes. */
 const PLAN_VERSION = 3
+/** Part of the advisory fingerprint: bump it so every stored fingerprint misses once. */
+const FINGERPRINT_VERSION = 2
+/** A head validated this recently is not asked for again before the scan is stored. */
+const HEAD_RECHECK_WINDOW_MS = 30_000
 /** Larger lockfiles are recorded as too large rather than read into the Worker's memory. */
 export const MAX_LOCKFILE_BYTES = 8 * 1024 * 1024
 /** Two lockfiles at a time keeps a monorepo's largest pair well inside a Worker's memory. */
@@ -202,10 +207,48 @@ interface Prepared {
 	readonly plan: ScanPlan
 	readonly reads: ReadonlyArray<ReadLockfile>
 	readonly query: AdvisoryQuery
+	readonly advisories: ResolvedAdvisories
+	readonly matches: ReadonlyArray<DependencyScanMatchInput>
 	readonly unchanged: boolean
 }
 
 const EMPTY_PLAN: ScanPlan = { selected: [], skipped: [], omitted: 0 }
+
+const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
+
+/**
+ * A SHA-256 over every match as the scan stores it, sorted, plus the unread count and versions.
+ * Hashing content, not OSV's `modified`, keeps a record OSV re-touched without change from
+ * forcing a full scan; a new, withdrawn or edited advisory changes a match and so the hash.
+ */
+const fingerprintOf = (matches: ReadonlyArray<DependencyScanMatchInput>, unread: number): string => {
+	const rows = new Set(
+		Arr.map(matches, (match) =>
+			encodeJson([
+				match.lockfilePath,
+				match.ecosystem,
+				match.packageName,
+				match.version,
+				match.relation,
+				match.advisoryId,
+				match.aliases,
+				match.severity,
+				match.summary,
+				match.fixedIn,
+			]),
+		),
+	)
+	return createHash("sha256")
+		.update(
+			encodeJson({
+				version: FINGERPRINT_VERSION,
+				parser: PARSER_VERSION,
+				unread,
+				matches: [...rows].sort(),
+			}),
+		)
+		.digest("hex")
+}
 
 export class DependencyScanner extends Context.Service<DependencyScanner, DependencyScannerApi>()(
 	"@maple/backend/services/dependency-scan/DependencyScanner",
@@ -561,11 +604,19 @@ export class DependencyScanner extends Context.Service<DependencyScanner, Depend
 									const query = yield* catalog
 										.query(Arr.flatMap(reads, (read) => read.packages))
 										.pipe(Effect.mapError(scanError("Could not read advisories")))
+									// Records are cached by id and modification time, so this reads OSV only
+									// for a record it changed, once per cache location.
+									const advisories = yield* catalog
+										.resolve(query)
+										.pipe(Effect.mapError(scanError("Could not read advisories")))
+									const matches = matchesOf(reads, advisories.byPackage)
 									return Option.some<Prepared>({
 										plan: plan.value,
 										reads,
 										query,
-										unchanged: fingerprintOf(query, PARSER_VERSION) === fingerprint,
+										advisories,
+										matches,
+										unchanged: fingerprintOf(matches, advisories.unread) === fingerprint,
 									})
 								}).pipe(
 									// The full scan reads again and records the failure on its row.
@@ -607,20 +658,27 @@ export class DependencyScanner extends Context.Service<DependencyScanner, Depend
 					const validate = (hinted: GitCommitSha) =>
 						Effect.gen(function* () {
 							const live = yield* resolveLive
+							const validatedAt = yield* Clock.currentTimeMillis
 							const matches =
 								Result.isSuccess(live) && Option.getOrUndefined(live.success) === hinted
 							yield* Effect.annotateCurrentSpan(
 								"maple.depscan.head_source",
 								matches ? "branch_sync_validated" : "get_commit",
 							)
-							if (matches) return firstCheck
+							if (matches) return { checked: firstCheck, validatedAt }
 							const liveHead = yield* headOf(live)
 							if (Result.isFailure(liveHead))
-								return Result.fail<DependencyScanOutcome>(liveHead.failure)
-							return yield* checkAt(liveHead.success)
+								return {
+									checked: Result.fail<DependencyScanOutcome>(liveHead.failure),
+									validatedAt,
+								}
+							return { checked: yield* checkAt(liveHead.success), validatedAt }
 						})
-					const checked: Checked =
-						listedHead === undefined ? firstCheck : yield* validate(listedHead)
+					// When a listed head was checked live; asking again seconds later learns nothing new.
+					const { checked, validatedAt } =
+						listedHead === undefined
+							? { checked: firstCheck, validatedAt: undefined }
+							: yield* validate(listedHead)
 					if (Result.isFailure(checked)) return checked.failure
 					const { commitSha, precheck } = checked.success
 					const planOpt = Option.isSome(precheck)
@@ -700,30 +758,42 @@ export class DependencyScanner extends Context.Service<DependencyScanner, Depend
 
 					const run = Effect.gen(function* () {
 						// A scheduled precheck already asked OSV; its answer is reused, not asked for again.
-						const reads = Option.isSome(precheck)
-							? precheck.value.reads
-							: yield* readAll({ selected, skipped, omitted })
+						const { reads, advisories, matches } = Option.isSome(precheck)
+							? precheck.value
+							: yield* Effect.gen(function* () {
+									const reads = yield* readAll({ selected, skipped, omitted })
+									const advisories = yield* catalog
+										.query(Arr.flatMap(reads, (read) => read.packages))
+										.pipe(
+											Effect.flatMap(catalog.resolve),
+											Effect.mapError(scanError("Could not read advisories")),
+										)
+									return { reads, advisories, matches: matchesOf(reads, advisories.byPackage) }
+								})
 						const packages = Arr.flatMap(reads, (read) => read.packages)
-						const query = Option.isSome(precheck)
-							? precheck.value.query
-							: yield* catalog
-									.query(packages)
-									.pipe(Effect.mapError(scanError("Could not read advisories")))
-						const advisories = yield* catalog
-							.resolve(query)
-							.pipe(Effect.mapError(scanError("Could not read advisories")))
-						const matches = matchesOf(reads, advisories.byPackage)
 						yield* Effect.annotateCurrentSpan({
 							"maple.depscan.package_count": packages.length,
 							"maple.depscan.match_count": matches.length,
 						})
 						// A branch that moved on while this scan read it gets a newer scan; this one must not
-						// reconcile over it, whichever of the two settles last.
-						const headNow = defaultBranchHead
+						// reconcile over it, whichever of the two settles last. A head validated moments ago
+						// is not asked for again; the store still keeps an older scan from undoing a newer one.
+						const now = yield* Clock.currentTimeMillis
+						const recheck =
+							defaultBranchHead &&
+							(validatedAt === undefined || now - validatedAt >= HEAD_RECHECK_WINDOW_MS)
+						if (defaultBranchHead)
+							yield* Effect.annotateCurrentSpan(
+								"maple.depscan.head_recheck",
+								recheck ? "ran" : "skipped",
+							)
+						const headNow = recheck
 							? yield* provider
 									.resolveRef(installation, repo, ref)
 									.pipe(Effect.mapError(scanError(`Could not resolve ${ref}`)))
-							: Option.none()
+							: defaultBranchHead
+								? Option.some(commitSha)
+								: Option.none()
 						// Only the same SHA proves the head unchanged: a deleted branch is no head either.
 						const headChange = !defaultBranchHead
 							? undefined
@@ -751,7 +821,7 @@ export class DependencyScanner extends Context.Service<DependencyScanner, Depend
 								],
 								packageCount: packages.length,
 								matches,
-								advisoryFingerprint: fingerprintOf(query, PARSER_VERSION),
+								advisoryFingerprint: fingerprintOf(matches, advisories.unread),
 								// Any reason keeps this scan from reconciling: the branch changed, lockfiles went
 								// unrecorded, or advisories were left unread.
 								incomplete:
