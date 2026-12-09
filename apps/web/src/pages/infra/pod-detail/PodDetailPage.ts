@@ -204,7 +204,7 @@ export const PodDetailPageNoDeps = PodDetailDef.make({
 		const queries = h.queries
 		const summary = valueOf(queries.summary)
 		const window = windowOf(queries.window)
-		const namespace = search.namespace ?? summary?.namespace
+		const namespace = search.namespace
 		const workload = summary === null ? null : podWorkloadOf(summary)
 		const hero = PageHeroParts(h, {
 			kind: "Pod",
