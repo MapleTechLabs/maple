@@ -45,9 +45,16 @@ spec:
       affinity:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with .Values.agent.tolerations }}
+      {{- if or .Values.agent.tolerations .Values.presets.gpuMetrics.enabled }}
       tolerations:
+        {{- with .Values.agent.tolerations }}
         {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- if .Values.presets.gpuMetrics.enabled }}
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
+        {{- end }}
       {{- end }}
       containers:
         - name: otel-collector
@@ -68,7 +75,7 @@ spec:
             - name: otlp-grpc
               containerPort: {{ .Values.presets.otlpReceiver.grpc.containerPort }}
               protocol: TCP
-              {{- if .Values.presets.otlpReceiver.grpc.hostPort }}
+              {{- if and .Values.presets.otlpReceiver.grpc.hostPort (not .Values.presets.gkeAutopilot.enabled) }}
               hostPort: {{ .Values.presets.otlpReceiver.grpc.hostPort }}
               {{- end }}
             {{- end }}
@@ -76,7 +83,7 @@ spec:
             - name: otlp-http
               containerPort: {{ .Values.presets.otlpReceiver.http.containerPort }}
               protocol: TCP
-              {{- if .Values.presets.otlpReceiver.http.hostPort }}
+              {{- if and .Values.presets.otlpReceiver.http.hostPort (not .Values.presets.gkeAutopilot.enabled) }}
               hostPort: {{ .Values.presets.otlpReceiver.http.hostPort }}
               {{- end }}
             {{- end }}
@@ -105,13 +112,15 @@ spec:
             - name: config
               mountPath: /conf
               readOnly: true
+            {{- if eq (include "maple-k8s-infra.agent.podLogsEnabled" .) "true" }}
             - name: varlog
               mountPath: /var/log
               readOnly: true
             - name: varlibdockercontainers
               mountPath: /var/lib/docker/containers
               readOnly: true
-            {{- if and .Values.presets.hostMetrics.enabled .Values.presets.hostMetrics.rootPath }}
+            {{- end }}
+            {{- if and (eq (include "maple-k8s-infra.agent.hostMetricsEnabled" .) "true") .Values.presets.hostMetrics.rootPath }}
             - name: hostfs
               mountPath: {{ .Values.presets.hostMetrics.rootPath }}
               readOnly: true
@@ -124,13 +133,15 @@ spec:
         - name: config
           configMap:
             name: {{ include "maple-k8s-infra.agent.fullname" . }}
+        {{- if eq (include "maple-k8s-infra.agent.podLogsEnabled" .) "true" }}
         - name: varlog
           hostPath:
             path: /var/log
         - name: varlibdockercontainers
           hostPath:
             path: /var/lib/docker/containers
-        {{- if and .Values.presets.hostMetrics.enabled .Values.presets.hostMetrics.rootPath }}
+        {{- end }}
+        {{- if and (eq (include "maple-k8s-infra.agent.hostMetricsEnabled" .) "true") .Values.presets.hostMetrics.rootPath }}
         - name: hostfs
           hostPath:
             path: /
