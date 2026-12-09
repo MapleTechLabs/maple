@@ -154,17 +154,82 @@ describe("parsePrometheusText", () => {
 		const counter = familyByName(result.families, "http_requests")
 		expect(counter.type).toBe("counter")
 		expect(counter.unit).toBe("requests")
-		// exemplar suffix stripped, _created dropped
+		// exemplar kept on its sample, _created dropped
 		expect(counter.samples).toHaveLength(1)
 		expect(counter.samples[0]).toEqual({
 			name: "http_requests_total",
 			labels: { code: "200" },
 			value: 100,
 			timestampMs: null,
+			exemplar: { labels: { trace_id: "abc123" }, value: 1, timestampMs: null },
 		})
 
 		const mystery = familyByName(result.families, "mystery")
 		expect(mystery.type).toBe("untyped")
+	})
+
+	it("parses OpenMetrics exemplars on counter _total and histogram _bucket samples", () => {
+		const body = [
+			"# TYPE rpc_calls counter",
+			'rpc_calls_total{method="get"} 17 1520879607.789 # {trace_id="4bf92f3577b34da6a3ce929d0e0e4736",span_id="00f067aa0ba902b7"} 0.67 1520879607.5',
+			"# TYPE rpc_seconds histogram",
+			'rpc_seconds_bucket{le="0.01"} 0',
+			'rpc_seconds_bucket{le="0.1"} 8 # {} 0.054',
+			'rpc_seconds_bucket{le="1"} 11 # {trace_id="KOO5S4vxi0o"} 0.67',
+			'rpc_seconds_bucket{le="+Inf"} 17 # {trace_id="oHg5SJYRHA0",note="a # b"} 9.8 1520879607.789',
+			"rpc_seconds_count 17",
+			"rpc_seconds_sum 324789.3",
+			"# EOF",
+		].join("\n")
+
+		const result = parsePrometheusText(body)
+		expect(result.skippedLineCount).toBe(0)
+
+		const [counter] = familyByName(result.families, "rpc_calls").samples
+		expect(counter?.value).toBe(17)
+		expect(counter?.timestampMs).toBe(1520879607789)
+		expect(counter?.exemplar).toEqual({
+			labels: { trace_id: "4bf92f3577b34da6a3ce929d0e0e4736", span_id: "00f067aa0ba902b7" },
+			value: 0.67,
+			timestampMs: 1520879607500,
+		})
+
+		const buckets = familyByName(result.families, "rpc_seconds").samples
+		expect(buckets.map((sample) => sample.exemplar)).toEqual([
+			undefined,
+			{ labels: {}, value: 0.054, timestampMs: null },
+			{ labels: { trace_id: "KOO5S4vxi0o" }, value: 0.67, timestampMs: null },
+			{ labels: { trace_id: "oHg5SJYRHA0", note: "a # b" }, value: 9.8, timestampMs: 1520879607789 },
+			undefined,
+			undefined,
+		])
+	})
+
+	it("keeps the sample when its exemplar is malformed", () => {
+		const body = [
+			"# TYPE jobs counter",
+			'jobs_total{queue="a"} 5 # {trace_id="abc" 0.5',
+			'jobs_total{queue="b"} 6 # {trace_id="abc"}',
+			'jobs_total{queue="c"} 7 # {trace_id="abc"} fast',
+			'jobs_total{queue="d"} 8 # {trace_id="abc"} 0.5 soon',
+			'jobs_total{queue="e"} 9 # trace_id="abc" 0.5',
+			'jobs_total{queue="f"} 10 # {trace_id="abc"} 0.5 1520879607.789 extra',
+			'jobs_total{queue="g"} 11 # {trace_id="ok"} 0.5',
+		].join("\n")
+
+		const result = parsePrometheusText(body)
+		expect(result.skippedLineCount).toBe(0)
+		const samples = familyByName(result.families, "jobs").samples
+		expect(samples.map((sample) => sample.value)).toEqual([5, 6, 7, 8, 9, 10, 11])
+		expect(samples.map((sample) => sample.exemplar?.labels.trace_id)).toEqual([
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			"ok",
+		])
 	})
 
 	it("handles CRLF line endings and blank lines", () => {

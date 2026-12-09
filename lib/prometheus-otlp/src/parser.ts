@@ -1,13 +1,21 @@
 /**
  * Parser for the Prometheus text exposition format (text/plain; version=0.0.4)
- * with tolerance for OpenMetrics output (`# EOF`, `# UNIT`, exemplar suffixes,
- * `unknown` type, `_total`-suffixed counter samples).
+ * with tolerance for OpenMetrics output (`# EOF`, `# UNIT`, `unknown` type,
+ * `_total`-suffixed counter samples) and its exemplars, which only that format carries.
  *
  * Pure and total: malformed lines are skipped (counted in
- * `skippedLineCount`), never thrown.
+ * `skippedLineCount`), never thrown. A malformed exemplar drops alone.
  */
 
 type PromMetricType = "counter" | "gauge" | "histogram" | "summary" | "untyped"
+
+/** An OpenMetrics exemplar: one observation behind a sample, usually labelled with its trace. */
+export interface PromExemplar {
+	readonly labels: Readonly<Record<string, string>>
+	readonly value: number
+	/** When the observation was made, in epoch ms, or null when the exemplar has no timestamp. */
+	readonly timestampMs: number | null
+}
 
 export interface PromSample {
 	readonly name: string
@@ -16,6 +24,8 @@ export interface PromSample {
 	readonly value: number
 	/** Exposition timestamp in epoch ms, or null when the line has none. */
 	readonly timestampMs: number | null
+	/** The exemplar trailing the sample (`# {labels} value [timestamp]`), when it has a valid one. */
+	readonly exemplar?: PromExemplar
 }
 
 export interface PromMetricFamily {
@@ -149,6 +159,37 @@ interface ParsedSample {
 	readonly labels: Record<string, string>
 	readonly value: number
 	readonly timestampMs: number | null
+	readonly exemplar?: PromExemplar
+}
+
+interface ParsedValue {
+	readonly value: number
+	readonly timestampMs: number | null
+}
+
+/** A `value [timestamp]` pair; null when either token is malformed or more follow. */
+const parseValueAndTimestamp = (text: string): ParsedValue | null => {
+	const tokens = text.split(/[ \t]+/)
+	const [valueToken, timestampToken] = tokens
+	if (valueToken === undefined || tokens.length > 2) return null
+
+	const value = parseSampleValue(valueToken)
+	if (value === null) return null
+	if (timestampToken === undefined) return { value, timestampMs: null }
+
+	const rawTs = Number(timestampToken)
+	return Number.isNaN(rawTs) ? null : { value, timestampMs: normalizeTimestamp(rawTs) }
+}
+
+/** The text after a sample's `#`: `{labels} value [timestamp]`; null when malformed. */
+const parseExemplar = (text: string): PromExemplar | null => {
+	if (text[0] !== "{") return null
+	const parsed = parseLabels(text, 0)
+	if (parsed === null) return null
+	const rest = text.slice(parsed.end).trim()
+	if (rest.length === 0) return null
+	const valued = parseValueAndTimestamp(rest)
+	return valued === null ? null : { labels: parsed.labels, ...valued }
 }
 
 const parseSampleLine = (line: string): ParsedSample | null => {
@@ -165,7 +206,7 @@ const parseSampleLine = (line: string): ParsedSample | null => {
 		i = parsed.end
 	}
 
-	let rest = line.slice(i).trim()
+	const rest = line.slice(i).trim()
 	if (rest.length === 0) return null
 
 	// OpenMetrics exemplars trail the value/timestamp after a `#`:
@@ -173,23 +214,12 @@ const parseSampleLine = (line: string): ParsedSample | null => {
 	// The `#` cannot appear inside the value/timestamp tokens, so a plain
 	// index lookup is safe here (label values were already consumed above).
 	const exemplarStart = rest.indexOf("#")
-	if (exemplarStart >= 0) rest = rest.slice(0, exemplarStart).trim()
+	const valued = parseValueAndTimestamp(exemplarStart >= 0 ? rest.slice(0, exemplarStart).trim() : rest)
+	if (valued === null) return null
 
-	const tokens = rest.split(/[ \t]+/)
-	const [valueToken, timestampToken] = tokens
-	if (valueToken === undefined || tokens.length > 2) return null
-
-	const value = parseSampleValue(valueToken)
-	if (value === null) return null
-
-	let timestampMs: number | null = null
-	if (timestampToken !== undefined) {
-		const rawTs = Number(timestampToken)
-		if (Number.isNaN(rawTs)) return null
-		timestampMs = normalizeTimestamp(rawTs)
-	}
-
-	return { name, labels, value, timestampMs }
+	// A malformed exemplar is dropped on its own: the sample it trails is still good.
+	const exemplar = exemplarStart >= 0 ? parseExemplar(rest.slice(exemplarStart + 1).trim()) : null
+	return { name, labels, ...valued, ...(exemplar === null ? undefined : { exemplar }) }
 }
 
 const COMPONENT_SUFFIXES = ["_bucket", "_count", "_sum", "_total"] as const

@@ -30,11 +30,27 @@ interface OtlpKeyValue {
 	readonly value: { readonly stringValue: string }
 }
 
+/**
+ * Every field is present and the value is nested, not flattened: the receiving serde type has
+ * no defaults for an exemplar, and a point whose exemplar fails to decode is lost with it.
+ */
+interface OtlpExemplar {
+	readonly filteredAttributes: ReadonlyArray<OtlpKeyValue>
+	readonly timeUnixNano: string
+	/** Lowercase hex, or empty when the exemplar names no span. */
+	readonly spanId: string
+	/** Lowercase hex, or empty when the exemplar names no trace. */
+	readonly traceId: string
+	readonly value: { readonly asDouble: number }
+}
+
 interface OtlpNumberDataPoint {
 	readonly attributes: ReadonlyArray<OtlpKeyValue>
 	readonly startTimeUnixNano: string
 	readonly timeUnixNano: string
 	readonly asDouble: number
+	/** Absent when the sample has no exemplar. */
+	readonly exemplars?: ReadonlyArray<OtlpExemplar>
 }
 
 interface OtlpHistogramDataPoint {
@@ -45,6 +61,8 @@ interface OtlpHistogramDataPoint {
 	readonly sum?: number
 	readonly bucketCounts: ReadonlyArray<number>
 	readonly explicitBounds: ReadonlyArray<number>
+	/** The buckets' exemplars; absent when none has one. */
+	readonly exemplars?: ReadonlyArray<OtlpExemplar>
 }
 
 export interface OtlpMetric {
@@ -110,16 +128,43 @@ const mergeAttributes = (
 	return Object.entries(merged).map(([key, value]) => ({ key, value: { stringValue: value } }))
 }
 
-const numberDataPoint = (
-	ctx: ScrapeOtlpContext,
-	labels: Readonly<Record<string, string>>,
-	value: number,
-	timestampMs: number | null,
-): OtlpNumberDataPoint => ({
-	attributes: mergeAttributes(ctx, labels),
+const TRACE_ID_RE = /^[0-9a-f]{32}$/i
+const SPAN_ID_RE = /^[0-9a-f]{16}$/i
+
+/**
+ * A sample's exemplar as an OTLP one. `trace_id` and `span_id` labels that are W3C ids become
+ * the exemplar's ids, every other label a filtered attribute. An exemplar without a timestamp
+ * takes its sample's, as Prometheus does; a non-finite value cannot travel in JSON.
+ */
+const toExemplars = (ctx: ScrapeOtlpContext, sample: PromSample): ReadonlyArray<OtlpExemplar> => {
+	const exemplar = sample.exemplar
+	if (exemplar === undefined || !Number.isFinite(exemplar.value)) return []
+	const { trace_id: traceLabel = "", span_id: spanLabel = "" } = exemplar.labels
+	const traceId = TRACE_ID_RE.test(traceLabel) ? traceLabel.toLowerCase() : ""
+	const spanId = SPAN_ID_RE.test(spanLabel) ? spanLabel.toLowerCase() : ""
+	const kept = Object.entries(exemplar.labels).filter(
+		([key]) => !(key === "trace_id" && traceId !== "") && !(key === "span_id" && spanId !== ""),
+	)
+	return [
+		{
+			filteredAttributes: kept.map(([key, value]) => ({ key, value: { stringValue: value } })),
+			timeUnixNano: toUnixNano(exemplar.timestampMs ?? sample.timestampMs ?? ctx.scrapeTimeMs),
+			spanId,
+			traceId,
+			value: { asDouble: exemplar.value },
+		},
+	]
+}
+
+const withExemplars = (exemplars: ReadonlyArray<OtlpExemplar>) =>
+	exemplars.length === 0 ? undefined : { exemplars }
+
+const numberDataPoint = (ctx: ScrapeOtlpContext, sample: PromSample): OtlpNumberDataPoint => ({
+	attributes: mergeAttributes(ctx, sample.labels),
 	startTimeUnixNano: EPOCH_NANO,
-	timeUnixNano: toUnixNano(timestampMs ?? ctx.scrapeTimeMs),
-	asDouble: value,
+	timeUnixNano: toUnixNano(sample.timestampMs ?? ctx.scrapeTimeMs),
+	asDouble: sample.value,
+	...withExemplars(toExemplars(ctx, sample)),
 })
 
 /** Stable fingerprint of a label set, excluding a component label. */
@@ -139,6 +184,7 @@ const withoutLabel = (labels: Readonly<Record<string, string>>, name: string): R
 interface HistogramSeries {
 	labels: Record<string, string>
 	buckets: Array<{ le: number; cumulative: number }>
+	exemplars: Array<OtlpExemplar>
 	sum: number | null
 	count: number | null
 	timestampMs: number | null
@@ -175,7 +221,7 @@ const convertNumberFamily = (
 				state.dropped++
 				continue
 			}
-			dataPoints.push(numberDataPoint(ctx, sample.labels, sample.value, sample.timestampMs))
+			dataPoints.push(numberDataPoint(ctx, sample))
 		}
 		if (dataPoints.length === 0) continue
 		if (kind === "counter") {
@@ -212,6 +258,7 @@ const convertHistogramFamily = (
 			entry = {
 				labels: withoutLabel(sample.labels, "le"),
 				buckets: [],
+				exemplars: [],
 				sum: null,
 				count: null,
 				timestampMs: sample.timestampMs,
@@ -228,7 +275,9 @@ const convertHistogramFamily = (
 				state.dropped++
 				continue
 			}
-			seriesFor(sample).buckets.push({ le, cumulative: sample.value })
+			const entry = seriesFor(sample)
+			entry.buckets.push({ le, cumulative: sample.value })
+			entry.exemplars.push(...toExemplars(ctx, sample))
 		} else if (sample.name === `${family.name}_sum`) {
 			seriesFor(sample).sum = sample.value
 		} else if (sample.name === `${family.name}_count`) {
@@ -270,6 +319,7 @@ const convertHistogramFamily = (
 			...(entry.sum !== null && Number.isFinite(entry.sum) ? { sum: entry.sum } : undefined),
 			bucketCounts,
 			explicitBounds,
+			...withExemplars(entry.exemplars),
 		})
 	}
 
@@ -305,7 +355,7 @@ const convertSummaryFamily = (
 			state.dropped++
 			continue
 		}
-		const point = numberDataPoint(ctx, sample.labels, sample.value, sample.timestampMs)
+		const point = numberDataPoint(ctx, sample)
 		if (sample.name === `${family.name}_sum`) sumPoints.push(point)
 		else if (sample.name === `${family.name}_count`) countPoints.push(point)
 		else quantilePoints.push(point)

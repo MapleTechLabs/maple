@@ -302,7 +302,11 @@ describe("TargetFetcher", () => {
 			assert.isUndefined(recorded[1]?.headers["x-api-key"])
 			assert.isUndefined(recorded[1]?.headers["x-tenant-token"])
 			assert.strictEqual(recorded[1]?.headers["user-agent"], "maple-prometheus-scraper")
-			assert.isDefined(recorded[1]?.headers.accept)
+			// OpenMetrics first: it is the only text format that carries exemplars.
+			assert.match(
+				recorded[1]?.headers.accept ?? "",
+				/^application\/openmetrics-text;version=1\.0\.0,text\/plain;version=0\.0\.4;q=0\.5/,
+			)
 		}).pipe(Effect.provide(FetcherLive)),
 	)
 
