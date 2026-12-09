@@ -2827,7 +2827,7 @@ export class ContainerInfraTimeseriesResponse extends Schema.Class<ContainerInfr
 			value: Schema.Number,
 		}),
 	),
-	unit: Schema.Literals(["percent", "bytes", "seconds"]),
+	unit: Schema.Literals(["percent", "bytes", "bytes_per_second", "seconds"]),
 }) {}
 
 // Web Analytics
