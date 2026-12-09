@@ -629,6 +629,19 @@ describe("resolveReviewModel", () => {
 		}
 	})
 
+	it("keeps an EU fallback the EU instance serves and drops one it does not", () => {
+		const euEnv = { ...openRouterEnv, MAPLE_REGION: "eu" }
+		expect(resolveReviewModel(euEnv, undefined, Option.some("openai/gpt-6-luna")).fallback).toBe(
+			"anthropic/claude-haiku-5.5",
+		)
+		// DeepSeek's fallback, GLM, has no EU provider.
+		const deepseek = {
+			...euEnv,
+			MAPLE_REVIEW_MODEL_OPENROUTER: "deepseek/deepseek-v4.1-flash-1017:nitro",
+		}
+		expect(resolveReviewModel(deepseek).fallback).toBeUndefined()
+	})
+
 	it("sends no fallback for a deployment override outside the pickable list", () => {
 		const env = { ...openRouterEnv, MAPLE_REVIEW_MODEL_OPENROUTER: "anthropic/claude-sonnet-5" }
 		expect(resolveReviewModel(env).fallback).toBeUndefined()
