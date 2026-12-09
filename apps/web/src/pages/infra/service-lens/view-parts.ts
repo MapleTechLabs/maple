@@ -24,6 +24,7 @@ import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { docsUrl } from "../../../kit/docs"
+import type { TimeSearch } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
 import type { InfraKubernetesServiceSearch } from "../../../route/search"
 import { SectionHeading } from "../../../kit/SectionHeading"
@@ -134,6 +135,7 @@ export const PickAService = <M>(h: Html.H<M>, rail: RailState) =>
 			)
 
 export type PodsSectionInputs<M> = Readonly<{
+	timeSearch: TimeSearch
 	referenceTime: string
 	nowMs: number
 	timeZone: string
@@ -168,7 +170,7 @@ export const PodsSection = <M>(
 				: PodTable(h, page.data, {
 						sortBy: "saturation",
 						sortDir: "desc",
-						timeSearch: {},
+						timeSearch: inputs.timeSearch,
 						isWaiting: AsyncResult.isSuccess(pods) && pods.waiting,
 						referenceTime: inputs.referenceTime,
 						nowMs: inputs.nowMs,
@@ -182,7 +184,12 @@ export const PodsSection = <M>(
 }
 
 /** Which nodes the service landed on; nothing for one node. */
-export const PodDistribution = <M>(h: Html.H<M>, pods: ReadonlyArray<PodRow>, isWaiting: boolean) => {
+export const PodDistribution = <M>(
+	h: Html.H<M>,
+	pods: ReadonlyArray<PodRow>,
+	isWaiting: boolean,
+	timeSearch: TimeSearch = {},
+) => {
 	const byNode = Arr.sort(
 		[
 			...Arr.reduce(pods, new Map<string, { count: number; worst: number }>(), (map, pod) => {
@@ -209,7 +216,7 @@ export const PodDistribution = <M>(h: Html.H<M>, pods: ReadonlyArray<PodRow>, is
 				...Arr.map(byNode, ([node, { count, worst }]) =>
 					SelectableRow(h, {
 						isSelected: false,
-						href: hrefOf(AppRoute.InfraKubernetesNode({ nodeName: node, search: {} })),
+						href: hrefOf(AppRoute.InfraKubernetesNode({ nodeName: node, search: timeSearch })),
 						className:
 							"flex items-center gap-2.5 rounded-md border px-2.5 py-1.5 font-mono text-2xs hover:bg-surface-sunken active:bg-surface-sunken",
 					})

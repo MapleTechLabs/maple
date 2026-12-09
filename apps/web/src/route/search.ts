@@ -1057,6 +1057,9 @@ export const InfraGcpSearch = Schema.Struct({
 export const InfraHostsSearch = Schema.Struct({
 	q: StringParam,
 	scope: Schema.optional(Schema.Literals(["saturated", "elevated", "stale"])),
+	osTypes: OptionalStringArrayParam,
+	arches: OptionalStringArrayParam,
+	clouds: OptionalStringArrayParam,
 	...TimeRangeSearchFields,
 })
 
