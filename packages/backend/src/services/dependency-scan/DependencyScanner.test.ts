@@ -184,19 +184,21 @@ const source = (state: World) => ({
 		}),
 	fetchTreeFiles: () =>
 		(state.treeDelay === undefined ? Effect.void : TestClock.adjust(state.treeDelay)).pipe(
-			Effect.andThen(Effect.sync(() => {
-			state.calls.fetchTreeFiles += 1
-			const listing = {
-				truncated: state.truncated,
-				files: Arr.map([...state.files], ([path, blob]): VcsTreeFile => ({
-					path,
-					sha: blob.sha,
-					size: blob.size ?? blob.content.length,
-				})),
-			}
-			if (state.headAfterTree !== undefined) state.head = state.headAfterTree
-			return listing
-		})),
+			Effect.andThen(
+				Effect.sync(() => {
+					state.calls.fetchTreeFiles += 1
+					const listing = {
+						truncated: state.truncated,
+						files: Arr.map([...state.files], ([path, blob]): VcsTreeFile => ({
+							path,
+							sha: blob.sha,
+							size: blob.size ?? blob.content.length,
+						})),
+					}
+					if (state.headAfterTree !== undefined) state.head = state.headAfterTree
+					return listing
+				}),
+			),
 		),
 	fetchBlobText: (_installation: unknown, _repo: unknown, blobSha: string) =>
 		state.stallBlobs === undefined
@@ -270,10 +272,12 @@ const osv = (state: World) =>
 			const fixed = revision?.fixed
 			return json(request, {
 				...vuln,
-				...(revision?.withdrawn === undefined ? {} : { withdrawn: revision.withdrawn }),
-				...(revision?.severity === undefined
-					? {}
-					: { database_specific: { severity: revision.severity } }),
+				// JSON leaves out an undefined `withdrawn`.
+				withdrawn: revision?.withdrawn,
+				database_specific:
+					revision?.severity === undefined
+						? vuln.database_specific
+						: { severity: revision.severity },
 				affected:
 					fixed === undefined
 						? vuln.affected
@@ -987,7 +991,7 @@ describe("DependencyScanner scheduled rescans", () => {
 		}).pipe(Effect.provide(scannerFor(state)))
 	})
 
-	it.effect("skips a commit whose advisories OSV only re-touched, reading each new record once", () => {
+	it.effect("skips a commit whose advisories OSV only re-touched without changing them", () => {
 		const state = world(LOCKFILE)
 		return Effect.gen(function* () {
 			const scanner = yield* DependencyScanner
@@ -1060,7 +1064,9 @@ describe("DependencyScanner scheduled rescans", () => {
 				},
 			)
 			yield* completedScanAt(
-				createHash("sha256").update(JSON.stringify({ version: 4, packages })).digest("hex"),
+				createHash("sha256")
+					.update(JSON.stringify({ version: 4, packages }))
+					.digest("hex"),
 			)
 			yield* TestClock.adjust("12 hours")
 			const scanner = yield* DependencyScanner

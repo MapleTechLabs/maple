@@ -760,16 +760,21 @@ export class DependencyScanner extends Context.Service<DependencyScanner, Depend
 						// A scheduled precheck already asked OSV; its answer is reused, not asked for again.
 						const { reads, advisories, matches } = Option.isSome(precheck)
 							? precheck.value
-							: yield* Effect.gen(function* () {
-									const reads = yield* readAll({ selected, skipped, omitted })
-									const advisories = yield* catalog
-										.query(Arr.flatMap(reads, (read) => read.packages))
-										.pipe(
+							: yield* readAll({ selected, skipped, omitted }).pipe(
+									Effect.flatMap((reads) =>
+										catalog.query(Arr.flatMap(reads, (read) => read.packages)).pipe(
 											Effect.flatMap(catalog.resolve),
-											Effect.mapError(scanError("Could not read advisories")),
-										)
-									return { reads, advisories, matches: matchesOf(reads, advisories.byPackage) }
-								})
+											Effect.mapBoth({
+												onFailure: scanError("Could not read advisories"),
+												onSuccess: (advisories) => ({
+													reads,
+													advisories,
+													matches: matchesOf(reads, advisories.byPackage),
+												}),
+											}),
+										),
+									),
+								)
 						const packages = Arr.flatMap(reads, (read) => read.packages)
 						yield* Effect.annotateCurrentSpan({
 							"maple.depscan.package_count": packages.length,
