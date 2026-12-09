@@ -46,6 +46,22 @@ describe("planetscaleInfraTimeseriesSQL", () => {
 						// Numerics arrive quoted on BYO-ClickHouse.
 						storageUsedPercent: "66.9",
 						storageSamples: "288",
+						storageCapacityBytes: "100000595968",
+						storageUsedBytes: "16140005376",
+						walBytes: "2281701376",
+						walSamples: "34",
+						queries: "420.5",
+						queryErrors: "0",
+						rowsRead: "18000",
+						rowsWritten: "900",
+						latencyP50Ms: "1.2",
+						latencyP95Ms: "6.5",
+						latencyP99Ms: "18",
+						workloadSamples: "60",
+						iops: "310",
+						memRssBytes: "1400000000",
+						memCacheBytes: "2100000000",
+						podSamples: "30",
 					},
 				]),
 			),
@@ -58,8 +74,38 @@ describe("planetscaleInfraTimeseriesSQL", () => {
 				replicaLagMaxSeconds: 2,
 				storageUsedPercent: 66.9,
 				storageSamples: 288,
+				storageCapacityBytes: 100000595968,
+				storageUsedBytes: 16140005376,
+				walBytes: 2281701376,
+				walSamples: 34,
+				queries: 420.5,
+				queryErrors: 0,
+				rowsRead: 18000,
+				rowsWritten: 900,
+				latencyP50Ms: 1.2,
+				latencyP95Ms: 6.5,
+				latencyP99Ms: 18,
+				workloadSamples: 60,
+				iops: 310,
+				memRssBytes: 1400000000,
+				memCacheBytes: 2100000000,
+				podSamples: 30,
 			},
 		])
+	})
+
+	it("keeps every series' sample count apart from the aggregate it guards", () => {
+		const { sql } = compileUnsafe(planetscaleInfraTimeseriesSQL(), {
+			orgId: OrgId.make("org_1"),
+			startTime: "2026-07-02 00:00:00.000",
+			endTime: "2026-07-03 00:00:00.000",
+			bucketSeconds: 300,
+			database: "main-db",
+		})
+		// An outer alias equal to an inner column makes ClickHouse nest aggregates (code 184).
+		expect(sql).toContain("avgIf(points.queriesAt, points.workloadSamplesAt > 0)")
+		expect(sql).toContain("sum(points.walSamplesAt) AS walSamples")
+		expect(sql).toContain("planetscale_api_latency_p99_ms")
 	})
 
 	it("aggregates volume gauges without counting unsampled buckets as full", () => {

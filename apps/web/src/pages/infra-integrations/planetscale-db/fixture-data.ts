@@ -59,6 +59,19 @@ export const SERIES: ReadonlyArray<TimeseriesRow> = Arr.makeBy(12, (index) => ({
 	memMaxPercent: 60,
 	replicaLagMaxSeconds: 0.3,
 	storageUsedPercent: 70 + index * 0.2,
+	storageCapacityBytes: 100e9,
+	storageUsedBytes: 70e9 + index * 0.2e9,
+	walBytes: 2.3e9,
+	queries: 420 + index * 10,
+	queryErrors: 0.5,
+	rowsRead: 18_000 + index * 300,
+	rowsWritten: 900,
+	latencyP50Ms: 1.2,
+	latencyP95Ms: 6.5,
+	latencyP99Ms: 18 + index,
+	iops: 310,
+	memRssBytes: 1.4e9,
+	memCacheBytes: 2.1e9,
 }))
 
 const event = (

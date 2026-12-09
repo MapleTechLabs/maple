@@ -13,6 +13,7 @@ import {
 	formatLoad,
 	formatPercent,
 	formatRate,
+	formatStorageBytes,
 	formatThroughput,
 } from "@maple/ui/lib/format"
 import { Array as Arr, String as Str } from "effect"
@@ -42,6 +43,8 @@ export type ChartUnit =
 	| "load"
 	| "bytes_per_second"
 	| "bytes"
+	// Decimal (1000-based) bytes: storage a provider bills, so the figure matches its dashboard.
+	| "storage_bytes"
 	// Service-side units, so a span metric can share a strip stack with a
 	// kubeletstats gauge. `seconds` cannot stand in for latency: it rounds to
 	// whole seconds and renders anything at or below zero as an em dash.
@@ -84,6 +87,8 @@ export function formatValueWithUnit(value: number, unit: ChartUnit): string {
 			return formatBytesPerSecond(value)
 		case "bytes":
 			return formatBytes(value)
+		case "storage_bytes":
+			return formatStorageBytes(value)
 		case "milliseconds":
 			return formatLatency(value)
 		case "rate":

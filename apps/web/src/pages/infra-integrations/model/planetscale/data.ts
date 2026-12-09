@@ -35,6 +35,19 @@ export const TimeseriesRow = Schema.Struct({
 	memMaxPercent: Schema.Number,
 	replicaLagMaxSeconds: Schema.Number,
 	storageUsedPercent: Schema.NullOr(Schema.Number),
+	storageCapacityBytes: Schema.NullOr(Schema.Number),
+	storageUsedBytes: Schema.NullOr(Schema.Number),
+	walBytes: Schema.NullOr(Schema.Number),
+	queries: Schema.NullOr(Schema.Number),
+	queryErrors: Schema.NullOr(Schema.Number),
+	rowsRead: Schema.NullOr(Schema.Number),
+	rowsWritten: Schema.NullOr(Schema.Number),
+	latencyP50Ms: Schema.NullOr(Schema.Number),
+	latencyP95Ms: Schema.NullOr(Schema.Number),
+	latencyP99Ms: Schema.NullOr(Schema.Number),
+	iops: Schema.NullOr(Schema.Number),
+	memRssBytes: Schema.NullOr(Schema.Number),
+	memCacheBytes: Schema.NullOr(Schema.Number),
 })
 
 export type TimeseriesRow = typeof TimeseriesRow.Type

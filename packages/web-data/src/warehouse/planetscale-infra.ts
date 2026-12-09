@@ -25,7 +25,27 @@ export interface PlanetScaleInfraTimeseriesRow {
 	replicaLagMaxSeconds: number
 	/** Disk used (0–100), or null when the volume gauges didn't report this bucket. */
 	storageUsedPercent: number | null
+	/** Volume size and used bytes (every branch in scope), null with `storageUsedPercent`. */
+	storageCapacityBytes: number | null
+	storageUsedBytes: number | null
+	walBytes: number | null
+	/** Per second; null when the metrics API served no workload series for this bucket. */
+	queries: number | null
+	queryErrors: number | null
+	rowsRead: number | null
+	rowsWritten: number | null
+	/** Milliseconds. */
+	latencyP50Ms: number | null
+	latencyP95Ms: number | null
+	latencyP99Ms: number | null
+	iops: number | null
+	memRssBytes: number | null
+	memCacheBytes: number | null
 }
+
+/** A bucket's value when its series sampled there, else null: a gap, never a zero. */
+const sampled = (row: Record<string, unknown>, samplesKey: string, key: string): number | null =>
+	Number(row[samplesKey] ?? 0) > 0 ? Number(row[key] ?? 0) : null
 
 const GetPlanetScaleInfraTimeseriesInputSchema = Schema.Struct({
 	database: Schema.String,
@@ -225,6 +245,19 @@ export const getPlanetScaleInfraTimeseries = Effect.fn("QueryEngine.getPlanetSca
 					// Buckets with no free-space sample get null, not 0% — a gap in the
 					// series must read as a gap, never as an empty disk.
 					storageUsedPercent: samples > 0 ? Number(row.storageUsedPercent ?? 0) : null,
+					storageCapacityBytes: sampled(row, "storageSamples", "storageCapacityBytes"),
+					storageUsedBytes: sampled(row, "storageSamples", "storageUsedBytes"),
+					walBytes: sampled(row, "walSamples", "walBytes"),
+					queries: sampled(row, "workloadSamples", "queries"),
+					queryErrors: sampled(row, "workloadSamples", "queryErrors"),
+					rowsRead: sampled(row, "workloadSamples", "rowsRead"),
+					rowsWritten: sampled(row, "workloadSamples", "rowsWritten"),
+					latencyP50Ms: sampled(row, "workloadSamples", "latencyP50Ms"),
+					latencyP95Ms: sampled(row, "workloadSamples", "latencyP95Ms"),
+					latencyP99Ms: sampled(row, "workloadSamples", "latencyP99Ms"),
+					iops: sampled(row, "podSamples", "iops"),
+					memRssBytes: sampled(row, "podSamples", "memRssBytes"),
+					memCacheBytes: sampled(row, "podSamples", "memCacheBytes"),
 				}
 			}),
 		}

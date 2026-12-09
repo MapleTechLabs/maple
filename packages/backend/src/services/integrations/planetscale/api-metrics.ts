@@ -10,6 +10,8 @@
  *   `planetscale_volume_available_bytes`.
  * - Connections become `planetscale_api_connections`: on Postgres the API counts PgBouncer client
  *   connections, a different layer than Prometheus' edge connections, so it gets its own name.
+ * - The workload series the PlanetScale dashboard charts (queries, errors, rows, latency
+ *   percentiles, IOPS, memory bytes) have no Prometheus twin; they land as `planetscale_api_*`.
  *
  * A connection is either scraped (service token) or polled, never both, so a shared name never
  * holds two sources for one branch.
@@ -21,6 +23,17 @@ import {
 	type MetricGaugeRow,
 } from "@maple/backend/services/warehouse/metric-rows"
 
+/** The dashboard's workload graphs; both products serve them (pscale `metrics report`). */
+const WORKLOAD_METRICS = [
+	"queries",
+	"query_errors",
+	"rows_read",
+	"rows_written",
+	"latency_p50",
+	"latency_p95",
+	"latency_p99",
+] as const
+
 /** Metrics requested per product kind; Vitess branches serve no pod or volume metrics. */
 export const API_METRICS_BY_KIND = {
 	postgresql: [
@@ -31,14 +44,29 @@ export const API_METRICS_BY_KIND = {
 		"planetscale_pgbouncer_current_connections",
 		"planetscale_wal_size_bytes",
 		"planetscale_replica_lag_seconds",
+		"planetscale_pods_iops_total",
+		"planetscale_primary_memory_rss_bytes",
+		"planetscale_primary_memory_active_cache_bytes",
+		...WORKLOAD_METRICS,
 	],
 	mysql: [
 		"connections",
 		"vtgate_cpu_avg_by_az",
 		"vtgate_memory_avg_by_az",
 		"planetscale_replica_lag_seconds",
+		...WORKLOAD_METRICS,
 	],
 } as const
+
+const WORKLOAD_RENAMES: ReadonlyArray<readonly [string, string]> = [
+	["queries", "planetscale_api_queries"],
+	["query_errors", "planetscale_api_query_errors"],
+	["rows_read", "planetscale_api_rows_read"],
+	["rows_written", "planetscale_api_rows_written"],
+	["latency_p50", "planetscale_api_latency_p50_ms"],
+	["latency_p95", "planetscale_api_latency_p95_ms"],
+	["latency_p99", "planetscale_api_latency_p99_ms"],
+]
 
 export const apiMetricsFor = (kind: string): ReadonlyArray<string> =>
 	kind === "postgresql" ? API_METRICS_BY_KIND.postgresql : API_METRICS_BY_KIND.mysql
@@ -48,12 +76,14 @@ const RENAMES = {
 		["planetscale_pgbouncer_current_connections", "planetscale_api_connections"],
 		["planetscale_replica_lag_seconds", "planetscale_postgres_replica_lag_seconds"],
 		["planetscale_wal_size_bytes", "planetscale_postgres_wal_size_bytes"],
+		...WORKLOAD_RENAMES,
 	]),
 	mysql: new Map([
 		["connections", "planetscale_api_connections"],
 		["vtgate_cpu_avg_by_az", "planetscale_vtgate_cpu_util_percentages"],
 		["vtgate_memory_avg_by_az", "planetscale_vtgate_mem_util_percentages"],
 		["planetscale_replica_lag_seconds", "planetscale_mysql_replica_lag_seconds"],
+		...WORKLOAD_RENAMES,
 	]),
 }
 
@@ -72,6 +102,16 @@ const UNITS = new Map([
 	["planetscale_volume_capacity_bytes", "By"],
 	["planetscale_volume_available_bytes", "By"],
 	["planetscale_api_connections", "{connection}"],
+	["planetscale_api_queries", "{query}/s"],
+	["planetscale_api_query_errors", "{error}/s"],
+	["planetscale_api_rows_read", "{row}/s"],
+	["planetscale_api_rows_written", "{row}/s"],
+	["planetscale_api_latency_p50_ms", "ms"],
+	["planetscale_api_latency_p95_ms", "ms"],
+	["planetscale_api_latency_p99_ms", "ms"],
+	["planetscale_pods_iops_total", "{operation}/s"],
+	["planetscale_primary_memory_rss_bytes", "By"],
+	["planetscale_primary_memory_active_cache_bytes", "By"],
 ])
 
 /** The fields of a `MetricSeries` response this module reads; points are `[unix seconds, value]`. */

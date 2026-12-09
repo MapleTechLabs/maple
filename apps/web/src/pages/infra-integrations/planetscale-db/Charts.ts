@@ -7,6 +7,7 @@ import { cn } from "@maple/ui/lib/utils"
 import type * as Chart from "@maple/views/charts/chart"
 import type { ChartEventMarker } from "@maple/views/charts/event-marker-spec"
 import { CHART_EMPTY_MESSAGE } from "@maple/views/charts/infra-metric-chart"
+import { INFRA_CHART_TOKENS } from "@maple/views/charts/infra-metric-series"
 import { METRIC_LABELS, type PlanetScaleMetric } from "@maple/views/charts/planetscale-metric-series"
 import { resolveColor, type ThemeColors } from "@maple/views/charts/theme-colors"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
@@ -36,6 +37,8 @@ export const CHART_TOKENS = [
 	"--severity-warn",
 	"--severity-error",
 	...Rec.values(METRIC_COLORS),
+	// The usage section's infra charts (./Usage) resolve their series colours from these.
+	...INFRA_CHART_TOKENS,
 ]
 
 const LEAD: PlanetScaleMetric = "storageUsedPercent"

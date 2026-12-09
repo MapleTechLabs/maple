@@ -4995,7 +4995,23 @@ SELECT
           max(points.memMax) AS memMaxPercent,
           max(points.lagMax) AS replicaLagMaxSeconds,
           maxIf(100 - (points.availableBytes / points.capacityBytes * 100), (points.availableSamples > 0 AND points.capacityBytes > 0)) AS storageUsedPercent,
-          sum(points.availableSamples) AS storageSamples
+          sum(points.availableSamples) AS storageSamples,
+          ifNull(ifNotFinite(maxIf(points.capacityTotal, (points.availableSamples > 0 AND points.capacityTotal > 0)), 0), 0) AS storageCapacityBytes,
+          ifNull(ifNotFinite(maxIf(points.capacityTotal - points.availableTotal, (points.availableSamples > 0 AND points.capacityTotal > 0)), 0), 0) AS storageUsedBytes,
+          ifNull(ifNotFinite(maxIf(points.walAt, points.walSamplesAt > 0), 0), 0) AS walBytes,
+          sum(points.walSamplesAt) AS walSamples,
+          ifNull(ifNotFinite(avgIf(points.queriesAt, points.workloadSamplesAt > 0), 0), 0) AS queries,
+          ifNull(ifNotFinite(avgIf(points.queryErrorsAt, points.workloadSamplesAt > 0), 0), 0) AS queryErrors,
+          ifNull(ifNotFinite(avgIf(points.rowsReadAt, points.workloadSamplesAt > 0), 0), 0) AS rowsRead,
+          ifNull(ifNotFinite(avgIf(points.rowsWrittenAt, points.workloadSamplesAt > 0), 0), 0) AS rowsWritten,
+          ifNull(ifNotFinite(maxIf(points.latencyP50, points.workloadSamplesAt > 0), 0), 0) AS latencyP50Ms,
+          ifNull(ifNotFinite(maxIf(points.latencyP95, points.workloadSamplesAt > 0), 0), 0) AS latencyP95Ms,
+          ifNull(ifNotFinite(maxIf(points.latencyP99, points.workloadSamplesAt > 0), 0), 0) AS latencyP99Ms,
+          sum(points.workloadSamplesAt) AS workloadSamples,
+          ifNull(ifNotFinite(avgIf(points.iopsAt, points.podSamplesAt > 0), 0), 0) AS iops,
+          ifNull(ifNotFinite(maxIf(points.memRss, points.podSamplesAt > 0), 0), 0) AS memRssBytes,
+          ifNull(ifNotFinite(maxIf(points.memCache, points.podSamplesAt > 0), 0), 0) AS memCacheBytes,
+          sum(points.podSamplesAt) AS podSamples
         FROM (SELECT
           metrics_gauge.TimeUnix AS t,
           sumIf(metrics_gauge.Value, metrics_gauge.MetricName IN ('planetscale_edge_active_connections', 'planetscale_edge_postgres_active_connections', 'planetscale_api_connections')) AS totalConnections,
@@ -5004,10 +5020,26 @@ SELECT
           maxIf(metrics_gauge.Value, metrics_gauge.MetricName IN ('planetscale_mysql_replica_lag_seconds', 'planetscale_vttablet_replication_lag', 'planetscale_postgres_replica_lag_seconds')) AS lagMax,
           maxIf(metrics_gauge.Value, metrics_gauge.MetricName IN ('planetscale_volume_capacity_bytes')) AS capacityBytes,
           minIf(metrics_gauge.Value, metrics_gauge.MetricName IN ('planetscale_volume_available_bytes')) AS availableBytes,
-          countIf(metrics_gauge.MetricName IN ('planetscale_volume_available_bytes')) AS availableSamples
+          countIf(metrics_gauge.MetricName IN ('planetscale_volume_available_bytes')) AS availableSamples,
+          sumIf(metrics_gauge.Value, metrics_gauge.MetricName IN ('planetscale_volume_capacity_bytes')) AS capacityTotal,
+          sumIf(metrics_gauge.Value, metrics_gauge.MetricName IN ('planetscale_volume_available_bytes')) AS availableTotal,
+          sumIf(metrics_gauge.Value, metrics_gauge.MetricName IN ('planetscale_postgres_wal_size_bytes')) AS walAt,
+          countIf(metrics_gauge.MetricName IN ('planetscale_postgres_wal_size_bytes')) AS walSamplesAt,
+          sumIf(metrics_gauge.Value, metrics_gauge.MetricName = 'planetscale_api_queries') AS queriesAt,
+          sumIf(metrics_gauge.Value, metrics_gauge.MetricName = 'planetscale_api_query_errors') AS queryErrorsAt,
+          sumIf(metrics_gauge.Value, metrics_gauge.MetricName = 'planetscale_api_rows_read') AS rowsReadAt,
+          sumIf(metrics_gauge.Value, metrics_gauge.MetricName = 'planetscale_api_rows_written') AS rowsWrittenAt,
+          maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'planetscale_api_latency_p50_ms') AS latencyP50,
+          maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'planetscale_api_latency_p95_ms') AS latencyP95,
+          maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'planetscale_api_latency_p99_ms') AS latencyP99,
+          countIf(metrics_gauge.MetricName IN ('planetscale_api_queries', 'planetscale_api_query_errors', 'planetscale_api_rows_read', 'planetscale_api_rows_written', 'planetscale_api_latency_p50_ms', 'planetscale_api_latency_p95_ms', 'planetscale_api_latency_p99_ms')) AS workloadSamplesAt,
+          sumIf(metrics_gauge.Value, metrics_gauge.MetricName = 'planetscale_pods_iops_total') AS iopsAt,
+          sumIf(metrics_gauge.Value, metrics_gauge.MetricName = 'planetscale_primary_memory_rss_bytes') AS memRss,
+          sumIf(metrics_gauge.Value, metrics_gauge.MetricName = 'planetscale_primary_memory_active_cache_bytes') AS memCache,
+          countIf(metrics_gauge.MetricName IN ('planetscale_pods_iops_total', 'planetscale_primary_memory_rss_bytes', 'planetscale_primary_memory_active_cache_bytes')) AS podSamplesAt
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
-          AND metrics_gauge.MetricName IN ('planetscale_edge_active_connections', 'planetscale_edge_postgres_active_connections', 'planetscale_api_connections', 'planetscale_pods_cpu_util_percentages', 'planetscale_vtgate_cpu_util_percentages', 'planetscale_pods_mem_util_percentages', 'planetscale_vtgate_mem_util_percentages', 'planetscale_mysql_replica_lag_seconds', 'planetscale_vttablet_replication_lag', 'planetscale_postgres_replica_lag_seconds', 'planetscale_volume_capacity_bytes', 'planetscale_volume_available_bytes')
+          AND metrics_gauge.MetricName IN ('planetscale_edge_active_connections', 'planetscale_edge_postgres_active_connections', 'planetscale_api_connections', 'planetscale_pods_cpu_util_percentages', 'planetscale_vtgate_cpu_util_percentages', 'planetscale_pods_mem_util_percentages', 'planetscale_vtgate_mem_util_percentages', 'planetscale_mysql_replica_lag_seconds', 'planetscale_vttablet_replication_lag', 'planetscale_postgres_replica_lag_seconds', 'planetscale_volume_capacity_bytes', 'planetscale_volume_available_bytes', 'planetscale_postgres_wal_size_bytes', 'planetscale_api_queries', 'planetscale_api_query_errors', 'planetscale_api_rows_read', 'planetscale_api_rows_written', 'planetscale_api_latency_p50_ms', 'planetscale_api_latency_p95_ms', 'planetscale_api_latency_p99_ms', 'planetscale_pods_iops_total', 'planetscale_primary_memory_rss_bytes', 'planetscale_primary_memory_active_cache_bytes')
           AND coalesce(nullIf(metrics_gauge.Attributes['planetscale_database_name'], ''), metrics_gauge.Attributes['planetscale_database']) = 'maple-prd'
           AND coalesce(nullIf(metrics_gauge.Attributes['planetscale_branch_name'], ''), metrics_gauge.Attributes['planetscale_branch']) = 'main'
           AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
@@ -5026,7 +5058,23 @@ SELECT
           max(points.memMax) AS memMaxPercent,
           max(points.lagMax) AS replicaLagMaxSeconds,
           maxIf(100 - (points.availableBytes / points.capacityBytes * 100), (points.availableSamples > 0 AND points.capacityBytes > 0)) AS storageUsedPercent,
-          sum(points.availableSamples) AS storageSamples
+          sum(points.availableSamples) AS storageSamples,
+          ifNull(ifNotFinite(maxIf(points.capacityTotal, (points.availableSamples > 0 AND points.capacityTotal > 0)), 0), 0) AS storageCapacityBytes,
+          ifNull(ifNotFinite(maxIf(points.capacityTotal - points.availableTotal, (points.availableSamples > 0 AND points.capacityTotal > 0)), 0), 0) AS storageUsedBytes,
+          ifNull(ifNotFinite(maxIf(points.walAt, points.walSamplesAt > 0), 0), 0) AS walBytes,
+          sum(points.walSamplesAt) AS walSamples,
+          ifNull(ifNotFinite(avgIf(points.queriesAt, points.workloadSamplesAt > 0), 0), 0) AS queries,
+          ifNull(ifNotFinite(avgIf(points.queryErrorsAt, points.workloadSamplesAt > 0), 0), 0) AS queryErrors,
+          ifNull(ifNotFinite(avgIf(points.rowsReadAt, points.workloadSamplesAt > 0), 0), 0) AS rowsRead,
+          ifNull(ifNotFinite(avgIf(points.rowsWrittenAt, points.workloadSamplesAt > 0), 0), 0) AS rowsWritten,
+          ifNull(ifNotFinite(maxIf(points.latencyP50, points.workloadSamplesAt > 0), 0), 0) AS latencyP50Ms,
+          ifNull(ifNotFinite(maxIf(points.latencyP95, points.workloadSamplesAt > 0), 0), 0) AS latencyP95Ms,
+          ifNull(ifNotFinite(maxIf(points.latencyP99, points.workloadSamplesAt > 0), 0), 0) AS latencyP99Ms,
+          sum(points.workloadSamplesAt) AS workloadSamples,
+          ifNull(ifNotFinite(avgIf(points.iopsAt, points.podSamplesAt > 0), 0), 0) AS iops,
+          ifNull(ifNotFinite(maxIf(points.memRss, points.podSamplesAt > 0), 0), 0) AS memRssBytes,
+          ifNull(ifNotFinite(maxIf(points.memCache, points.podSamplesAt > 0), 0), 0) AS memCacheBytes,
+          sum(points.podSamplesAt) AS podSamples
         FROM (SELECT
           metrics_gauge.TimeUnix AS t,
           sumIf(metrics_gauge.Value, metrics_gauge.MetricName IN ('planetscale_edge_active_connections', 'planetscale_edge_postgres_active_connections', 'planetscale_api_connections')) AS totalConnections,
@@ -5035,10 +5083,26 @@ SELECT
           maxIf(metrics_gauge.Value, metrics_gauge.MetricName IN ('planetscale_mysql_replica_lag_seconds', 'planetscale_vttablet_replication_lag', 'planetscale_postgres_replica_lag_seconds')) AS lagMax,
           maxIf(metrics_gauge.Value, metrics_gauge.MetricName IN ('planetscale_volume_capacity_bytes')) AS capacityBytes,
           minIf(metrics_gauge.Value, metrics_gauge.MetricName IN ('planetscale_volume_available_bytes')) AS availableBytes,
-          countIf(metrics_gauge.MetricName IN ('planetscale_volume_available_bytes')) AS availableSamples
+          countIf(metrics_gauge.MetricName IN ('planetscale_volume_available_bytes')) AS availableSamples,
+          sumIf(metrics_gauge.Value, metrics_gauge.MetricName IN ('planetscale_volume_capacity_bytes')) AS capacityTotal,
+          sumIf(metrics_gauge.Value, metrics_gauge.MetricName IN ('planetscale_volume_available_bytes')) AS availableTotal,
+          sumIf(metrics_gauge.Value, metrics_gauge.MetricName IN ('planetscale_postgres_wal_size_bytes')) AS walAt,
+          countIf(metrics_gauge.MetricName IN ('planetscale_postgres_wal_size_bytes')) AS walSamplesAt,
+          sumIf(metrics_gauge.Value, metrics_gauge.MetricName = 'planetscale_api_queries') AS queriesAt,
+          sumIf(metrics_gauge.Value, metrics_gauge.MetricName = 'planetscale_api_query_errors') AS queryErrorsAt,
+          sumIf(metrics_gauge.Value, metrics_gauge.MetricName = 'planetscale_api_rows_read') AS rowsReadAt,
+          sumIf(metrics_gauge.Value, metrics_gauge.MetricName = 'planetscale_api_rows_written') AS rowsWrittenAt,
+          maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'planetscale_api_latency_p50_ms') AS latencyP50,
+          maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'planetscale_api_latency_p95_ms') AS latencyP95,
+          maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'planetscale_api_latency_p99_ms') AS latencyP99,
+          countIf(metrics_gauge.MetricName IN ('planetscale_api_queries', 'planetscale_api_query_errors', 'planetscale_api_rows_read', 'planetscale_api_rows_written', 'planetscale_api_latency_p50_ms', 'planetscale_api_latency_p95_ms', 'planetscale_api_latency_p99_ms')) AS workloadSamplesAt,
+          sumIf(metrics_gauge.Value, metrics_gauge.MetricName = 'planetscale_pods_iops_total') AS iopsAt,
+          sumIf(metrics_gauge.Value, metrics_gauge.MetricName = 'planetscale_primary_memory_rss_bytes') AS memRss,
+          sumIf(metrics_gauge.Value, metrics_gauge.MetricName = 'planetscale_primary_memory_active_cache_bytes') AS memCache,
+          countIf(metrics_gauge.MetricName IN ('planetscale_pods_iops_total', 'planetscale_primary_memory_rss_bytes', 'planetscale_primary_memory_active_cache_bytes')) AS podSamplesAt
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
-          AND metrics_gauge.MetricName IN ('planetscale_edge_active_connections', 'planetscale_edge_postgres_active_connections', 'planetscale_api_connections', 'planetscale_pods_cpu_util_percentages', 'planetscale_vtgate_cpu_util_percentages', 'planetscale_pods_mem_util_percentages', 'planetscale_vtgate_mem_util_percentages', 'planetscale_mysql_replica_lag_seconds', 'planetscale_vttablet_replication_lag', 'planetscale_postgres_replica_lag_seconds', 'planetscale_volume_capacity_bytes', 'planetscale_volume_available_bytes')
+          AND metrics_gauge.MetricName IN ('planetscale_edge_active_connections', 'planetscale_edge_postgres_active_connections', 'planetscale_api_connections', 'planetscale_pods_cpu_util_percentages', 'planetscale_vtgate_cpu_util_percentages', 'planetscale_pods_mem_util_percentages', 'planetscale_vtgate_mem_util_percentages', 'planetscale_mysql_replica_lag_seconds', 'planetscale_vttablet_replication_lag', 'planetscale_postgres_replica_lag_seconds', 'planetscale_volume_capacity_bytes', 'planetscale_volume_available_bytes', 'planetscale_postgres_wal_size_bytes', 'planetscale_api_queries', 'planetscale_api_query_errors', 'planetscale_api_rows_read', 'planetscale_api_rows_written', 'planetscale_api_latency_p50_ms', 'planetscale_api_latency_p95_ms', 'planetscale_api_latency_p99_ms', 'planetscale_pods_iops_total', 'planetscale_primary_memory_rss_bytes', 'planetscale_primary_memory_active_cache_bytes')
           AND coalesce(nullIf(metrics_gauge.Attributes['planetscale_database_name'], ''), metrics_gauge.Attributes['planetscale_database']) = 'maple-prd'
           AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'

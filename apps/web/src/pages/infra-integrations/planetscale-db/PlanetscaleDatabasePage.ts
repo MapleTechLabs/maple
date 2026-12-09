@@ -42,15 +42,8 @@ import type {
 	QueryInsights,
 	TimeseriesRow,
 } from "../model/planetscale/data"
-import {
-	activeFilterChips,
-	applyBranchFilters,
-	toggleFilterValue,
-} from "../model/planetscale/filters"
-import {
-	derivePlanetScaleSetup,
-	metricsCollectionFailing,
-} from "../model/planetscale/setup-steps"
+import { activeFilterChips, applyBranchFilters, toggleFilterValue } from "../model/planetscale/filters"
+import { derivePlanetScaleSetup, metricsCollectionFailing } from "../model/planetscale/setup-steps"
 import { PROVIDERS } from "../../../kit/providers"
 import { nextSort, type Sort, sortStateOf } from "../../../kit/table-sort"
 import { AppRoute, hrefOf } from "../../../route"
@@ -95,6 +88,7 @@ import {
 } from "../planetscale-kit/Notices"
 import { BreakdownLoading, BreakdownPanel } from "./Breakdown"
 import { BranchScope, CHART_TOKENS, ChartsSection } from "./Charts"
+import { UsageSection } from "./Usage"
 import {
 	candidatesOf,
 	type DatabaseState,
@@ -368,6 +362,18 @@ const DataSections = (h: H, inputs: SectionsInputs) => {
 					markers: eventsToChartMarkers(events),
 					emptyMessage: reason !== null ? BRANCH_ABSENCE_COPY[reason] : undefined,
 					selected,
+				}),
+			),
+		!neverCollectedOf(state) &&
+			h.section.class("space-y-3").children(
+				SectionHeading(h, { title: "Usage and workload" }),
+				UsageSection(h, {
+					timeseries: queries.timeseries,
+					theme: inputs.theme,
+					charts: model.charts,
+					initChart: INIT_CHART,
+					onChart: (chartId, message) => Msg.GotChartMessage({ chartId, message }),
+					timeZone: clock.timeZone,
 				}),
 			),
 		ActivitySection(h, queries.events, clock, (branch) => Msg.SelectedBranch({ branch })),

@@ -100,4 +100,21 @@ describe("apiMetricRows", () => {
 
 		expect(valuesOf(rows, "planetscale_api_connections")).toEqual([2])
 	})
+
+	it("lands the dashboard's workload series under planetscale_api_* names on both products", () => {
+		const response: ApiMetricSeries = {
+			series: [
+				{ metric: "queries", label: "Queries", points: [[T0, 42]] },
+				{ metric: "rows_read", label: "Rows read", points: [[T0, 9000]] },
+				{ metric: "latency_p99", label: "p99", points: [[T0, 18.2]] },
+			],
+		}
+		for (const kind of ["postgresql", "mysql"]) {
+			const rows = apiMetricRows({ ...postgres, kind }, response, window)
+			expect(valuesOf(rows, "planetscale_api_queries")).toEqual([42])
+			expect(valuesOf(rows, "planetscale_api_rows_read")).toEqual([9000])
+			expect(valuesOf(rows, "planetscale_api_latency_p99_ms")).toEqual([18.2])
+			expect(valuesOf(rows, "queries")).toEqual([])
+		}
+	})
 })

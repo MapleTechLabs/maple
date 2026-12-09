@@ -211,6 +211,7 @@ export const ChartSpec = UiSchema.TaggedEnum({
 			"load",
 			"bytes_per_second",
 			"bytes",
+			"storage_bytes",
 			"milliseconds",
 			"rate",
 			"count",
