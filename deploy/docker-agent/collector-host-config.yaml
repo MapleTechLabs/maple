@@ -2,7 +2,10 @@
 # (docker_stats + optional container logs) AND Linux host metrics (hostmetrics
 # via /hostfs read-only mount) in a single collector container.
 #
-# Mount the host root filesystem at /hostfs:ro in addition to the Docker socket:
+# Mount the host root filesystem at /hostfs:ro in addition to the Docker socket,
+# and run with `--network host` (or `network_mode: host` in Compose) so the
+# network scraper reads host interface counters from the host network namespace:
+#   --network host
 #   -v /:/hostfs:ro
 #   -v /var/run/docker.sock:/var/run/docker.sock:ro
 #   -v /var/lib/docker/containers:/var/lib/docker/containers:ro
@@ -127,10 +130,11 @@ processors:
     limit_mib: 512
     spike_limit_mib: 128
 
-  # `docker` runs before `system` so host.name reflects the Docker host rather
-  # than the agent container's random hostname.
+  # `docker` runs before cloud detectors and `system` so host.name keeps the
+  # Docker host's daemon identity (matching docker-config.yaml) while still
+  # enriching cloud.provider / cloud.region / host.id from cloud metadata.
   resourcedetection:
-    detectors: [env, ec2, gcp, azure, docker, system]
+    detectors: [env, docker, ec2, gcp, azure, system]
     timeout: 5s
     override: false
 

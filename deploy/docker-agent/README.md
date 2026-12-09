@@ -28,9 +28,11 @@ MAPLE_INGEST_KEY=YOUR_MAPLE_INGEST_KEY \
   docker compose -f deploy/docker-agent/docker-compose.yml up -d
 ```
 
-To collect both host and container metrics from a single container, uncomment the `/hostfs` and
-`collector-host-config.yaml` volume mounts in `docker-compose.yml` and pass
-`--config /etc/otel/docker-host-config.yaml`.
+To collect both host and container metrics from a single container, switch `ports:` to
+`network_mode: host` (so `hostmetrics` reads host network counters from the host network
+namespace), uncomment the `/hostfs` and `collector-host-config.yaml` volume mounts in
+`docker-compose.yml`, and pass `--config /etc/otel/docker-host-config.yaml`. By default, Compose
+binds OTLP ports `4317`/`4318` to `127.0.0.1`.
 
 All signals export over OTLP HTTP to Maple's ingest gateway, which owns ingest-key auth and org
 enrichment — same contract as the k8s chart. The end-user install guide (one-liner + compose

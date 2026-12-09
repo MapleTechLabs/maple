@@ -20,15 +20,21 @@ services:
       MAPLE_INGEST_KEY: ${MAPLE_INGEST_KEY:?MAPLE_INGEST_KEY is required}
       MAPLE_ENDPOINT: ${MAPLE_ENDPOINT:-https://ingest.maple.dev}
       MAPLE_ENVIRONMENT: ${MAPLE_ENVIRONMENT:-production}
+    # Bound to loopback by default so OTLP ingest isn't exposed to the network.
+    # Change to "4317:4317" / "4318:4318" if remote hosts need to send OTLP here.
     ports:
-      - "4317:4317"
-      - "4318:4318"
+      - "127.0.0.1:4317:4317"
+      - "127.0.0.1:4318:4318"
+    # To collect Linux host metrics (including host network counters from the
+    # host network namespace) alongside container telemetry in one container:
+    #   1. Replace `ports:` above with `network_mode: host`
+    #   2. Change `command:` to ["--config", "/etc/otel/docker-host-config.yaml"]
+    #   3. Uncomment the two volume mounts below
+    # network_mode: host
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - /var/lib/docker/containers:/var/lib/docker/containers:ro
       - maple-agent-state:/var/lib/otelcol
-      # Uncomment both lines below (and update `command` to /etc/otel/docker-host-config.yaml)
-      # to collect host metrics alongside container telemetry in one container:
       # - /:/hostfs:ro
       # - ./collector-host-config.yaml:/etc/otel/docker-host-config.yaml:ro
     # Note: the distroless image ships without a shell/wget, so container-side

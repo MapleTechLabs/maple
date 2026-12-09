@@ -277,14 +277,30 @@ data:
         metric_statements:
           - context: resource
             statements:
+              # When DCGM reports a workload pod (`exported_pod` or `pod`), clear the
+              # scraped dcgm-exporter pod's target identity before promoting workload
+              # labels so k8sattributes associates by workload (name, namespace) instead
+              # of matching the dcgm-exporter pod's k8s.pod.uid.
+              - delete_key(attributes, "k8s.pod.uid") where (attributes["exported_pod"] != nil and attributes["exported_pod"] != "") or (attributes["pod"] != nil and attributes["pod"] != "")
+              - delete_key(attributes, "k8s.pod.ip") where (attributes["exported_pod"] != nil and attributes["exported_pod"] != "") or (attributes["pod"] != nil and attributes["pod"] != "")
+              - delete_key(attributes, "k8s.pod.start_time") where (attributes["exported_pod"] != nil and attributes["exported_pod"] != "") or (attributes["pod"] != nil and attributes["pod"] != "")
+              - delete_key(attributes, "k8s.container.name") where (attributes["exported_pod"] != nil and attributes["exported_pod"] != "") or (attributes["pod"] != nil and attributes["pod"] != "")
+              - delete_key(attributes, "k8s.deployment.name") where (attributes["exported_pod"] != nil and attributes["exported_pod"] != "") or (attributes["pod"] != nil and attributes["pod"] != "")
+              - delete_key(attributes, "k8s.daemonset.name") where (attributes["exported_pod"] != nil and attributes["exported_pod"] != "") or (attributes["pod"] != nil and attributes["pod"] != "")
+              - delete_key(attributes, "k8s.replicaset.name") where (attributes["exported_pod"] != nil and attributes["exported_pod"] != "") or (attributes["pod"] != nil and attributes["pod"] != "")
+              - delete_key(attributes, "k8s.statefulset.name") where (attributes["exported_pod"] != nil and attributes["exported_pod"] != "") or (attributes["pod"] != nil and attributes["pod"] != "")
+              - delete_key(attributes, "k8s.job.name") where (attributes["exported_pod"] != nil and attributes["exported_pod"] != "") or (attributes["pod"] != nil and attributes["pod"] != "")
+              - delete_key(attributes, "k8s.cronjob.name") where (attributes["exported_pod"] != nil and attributes["exported_pod"] != "") or (attributes["pod"] != nil and attributes["pod"] != "")
+              # Overwrite scrape-target names whenever workload labels are non-empty
+              # (exported_* takes precedence over pod/namespace/container).
+              - set(attributes["k8s.pod.name"], attributes["pod"]) where attributes["pod"] != nil and attributes["pod"] != ""
               - set(attributes["k8s.pod.name"], attributes["exported_pod"]) where attributes["exported_pod"] != nil and attributes["exported_pod"] != ""
-              - set(attributes["k8s.pod.name"], attributes["pod"]) where attributes["k8s.pod.name"] == nil and attributes["pod"] != nil and attributes["pod"] != ""
-              - set(attributes["k8s.pod.name"], attributes["dcgm_pod"]) where attributes["k8s.pod.name"] == nil and attributes["dcgm_pod"] != nil
+              - set(attributes["k8s.pod.name"], attributes["dcgm_pod"]) where (attributes["k8s.pod.name"] == nil or attributes["k8s.pod.name"] == "") and attributes["dcgm_pod"] != nil
+              - set(attributes["k8s.namespace.name"], attributes["namespace"]) where attributes["namespace"] != nil and attributes["namespace"] != ""
               - set(attributes["k8s.namespace.name"], attributes["exported_namespace"]) where attributes["exported_namespace"] != nil and attributes["exported_namespace"] != ""
-              - set(attributes["k8s.namespace.name"], attributes["namespace"]) where attributes["k8s.namespace.name"] == nil and attributes["namespace"] != nil and attributes["namespace"] != ""
-              - set(attributes["k8s.namespace.name"], attributes["dcgm_namespace"]) where attributes["k8s.namespace.name"] == nil and attributes["dcgm_namespace"] != nil
+              - set(attributes["k8s.namespace.name"], attributes["dcgm_namespace"]) where (attributes["k8s.namespace.name"] == nil or attributes["k8s.namespace.name"] == "") and attributes["dcgm_namespace"] != nil
+              - set(attributes["k8s.container.name"], attributes["container"]) where attributes["container"] != nil and attributes["container"] != ""
               - set(attributes["k8s.container.name"], attributes["exported_container"]) where attributes["exported_container"] != nil and attributes["exported_container"] != ""
-              - set(attributes["k8s.container.name"], attributes["container"]) where attributes["k8s.container.name"] == nil and attributes["container"] != nil and attributes["container"] != ""
               - set(attributes["k8s.node.name"], attributes["k8s_node_name"]) where attributes["k8s_node_name"] != nil
               - delete_key(attributes, "exported_pod")
               - delete_key(attributes, "exported_namespace")
