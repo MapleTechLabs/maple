@@ -27,6 +27,7 @@ import type { ChartAbsolute } from "@maple/views/lib/infra-chart-units"
 import { Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { HostSeriesSummary, type SeriesRead } from "../../../kit/InfraCharts"
+import { unifiedBucketDomain } from "../service-lens/bucket-domain"
 
 export type MetricStripSpec<K extends string> = Readonly<{
 	metric: K
@@ -57,6 +58,7 @@ const StripChart = <K extends string, M>(
 	h: Html.H<M>,
 	inputs: StackedMetricsPanelInputs<K, M>,
 	strip: MetricStripSpec<K>,
+	xDomain: ReadonlyArray<string> | undefined,
 ) => {
 	const theme = inputs.theme
 	const chartId = `${inputs.idPrefix}-${strip.metric}`
@@ -73,6 +75,7 @@ const StripChart = <K extends string, M>(
 						chartId,
 						rows: series.rows,
 						unit: series.unit,
+						xDomain,
 						seriesLabel: strip.seriesLabel,
 						absolute: strip.absolute,
 						stacked: strip.stacked,
@@ -91,6 +94,7 @@ const MetricStripRow = <K extends string, M>(
 	h: Html.H<M>,
 	inputs: StackedMetricsPanelInputs<K, M>,
 	strip: MetricStripSpec<K>,
+	xDomain: ReadonlyArray<string> | undefined,
 ) =>
 	h.section
 		.key(strip.metric)
@@ -107,15 +111,26 @@ const MetricStripRow = <K extends string, M>(
 						.children(strip.caption),
 				),
 			// Let the strip grow to fit legend + plot + x-axis labels without clipping the next row.
-			h.div.class("min-w-0 py-2 lg:pl-4").children(StripChart(h, inputs, strip)),
+			h.div.class("min-w-0 py-2 lg:pl-4").children(StripChart(h, inputs, strip, xDomain)),
 		)
+
+const sharedDomainOf = <K extends string>(
+	strips: ReadonlyArray<MetricStripSpec<K>>,
+): ReadonlyArray<string> | undefined => {
+	const bucketLists = Arr.flatMap(strips, (strip) =>
+		AsyncResult.isSuccess(strip.series) ? [Arr.map(strip.series.value.rows, (row) => row.bucket)] : [],
+	)
+	const domain = unifiedBucketDomain(bucketLists)
+	return domain.length > 0 ? domain : undefined
+}
 
 /** Synchronized multi-signal panel: drag across any strip to zoom, hover to align all signals. */
 export const StackedMetricsPanel = <K extends string, M>(
 	h: Html.H<M>,
 	inputs: StackedMetricsPanelInputs<K, M>,
-) =>
-	Panel(h, { className: "overflow-visible" }).children(
+) => {
+	const xDomain = sharedDomainOf(inputs.strips)
+	return Panel(h, { className: "overflow-visible" }).children(
 		PanelHeader(h, {
 			title: inputs.title ?? "Metrics",
 			action: HStack(h, { gap: "4", align: "center" }).children(
@@ -128,5 +143,6 @@ export const StackedMetricsPanel = <K extends string, M>(
 		h.div
 			.attrs({ class: cn("px-4", LINKED_ZOOM_CLASS), style: styleText(LINKED_CURSOR_STYLE) })
 			.onMount(MountLinkedZoom({ timeZone: inputs.timeZone }).pipe(Mount.map(inputs.onLinkedCursor)))
-			.children(Arr.map(inputs.strips, (strip) => MetricStripRow(h, inputs, strip))),
+			.children(Arr.map(inputs.strips, (strip) => MetricStripRow(h, inputs, strip, xDomain))),
 	)
+}

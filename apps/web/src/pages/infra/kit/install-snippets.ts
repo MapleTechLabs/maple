@@ -235,7 +235,7 @@ export const HOST_CONFIG = `receivers:
                     match_type: strict
             network:
                 exclude:
-                    interfaces: [lo, lo0, "^docker.*", "^veth.*", "^br-.*"]
+                    interfaces: ["^lo$", "^lo0$", "^docker.*", "^veth.*", "^br-.*"]
                     match_type: regexp
 
 processors:

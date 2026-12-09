@@ -139,11 +139,11 @@ describe("kubernetes node", () => {
 					s.loaded("pods", PODS_PAGE)
 					s.expect(HtmlLocator.role("link", { name: /redis-0/ })).toHaveAttribute(
 						"href",
-						"/infra/kubernetes/pods/redis-0?namespace=data",
+						"/infra/kubernetes/pods/redis-0?namespace=data&timePreset=1h",
 					)
 					s.expect(HtmlLocator.role("link", { name: /Host metrics/ })).toHaveAttribute(
 						"href",
-						`/infra/hosts/${NODE_NAME}`,
+						`/infra/hosts/${NODE_NAME}?timePreset=1h`,
 					)
 					s.expect(HtmlLocator.role("link", { name: "Node logs" })).toHaveCount(1)
 					s.expect(HtmlLocator.role("link", { name: "Node traces" })).toHaveCount(1)

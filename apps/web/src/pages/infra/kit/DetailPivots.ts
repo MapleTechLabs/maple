@@ -6,12 +6,13 @@
  */
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
+import { quoteWhereValue } from "@maple/domain/where-clause"
 import { cn } from "@maple/ui/lib/utils"
 import { DetailRailGroup, DetailRailMetaRow } from "@maple/views/kit/DetailRail"
 import { Icon } from "@maple/views/kit/Icon"
 import type { IconName } from "@maple/views/kit/icon.helpers"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr } from "effect"
 import { HeroChip } from "../../../kit/InfraDetailParts"
 import type { TimeSearch } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
@@ -26,8 +27,14 @@ export type RailNavItem = Readonly<{
 	hint?: string | undefined
 }>
 
-const escapeWhereValue = (value: string): string =>
-	Str.replace(/"/g, '\\"')(Str.replace(/\\/g, "\\\\")(value))
+/**
+ * Carries explicit time bounds/preset, or materializes the source page's default preset so
+ * destination views (Logs, Traces, sibling infra pages) open on the same displayed window.
+ */
+export const effectiveTimeSearch = (search: TimeSearch, defaultPreset: string): TimeSearch =>
+	search.timePreset !== undefined || search.startTime !== undefined || search.endTime !== undefined
+		? { startTime: search.startTime, endTime: search.endTime, timePreset: search.timePreset }
+		: { startTime: undefined, endTime: undefined, timePreset: defaultPreset }
 
 /** Builds a Maple where-clause over OTel resource attributes (`resource.key = "value"`). */
 export const resourceWhereClause = (
@@ -35,7 +42,7 @@ export const resourceWhereClause = (
 ): string =>
 	Arr.join(
 		Arr.flatMap(attributes, ([key, value]) =>
-			value !== undefined && value !== "" ? [`resource.${key} = "${escapeWhereValue(value)}"`] : [],
+			value !== undefined && value !== "" ? [`resource.${key} = ${quoteWhereValue(value)}`] : [],
 		),
 		" AND ",
 	)

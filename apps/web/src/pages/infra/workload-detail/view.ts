@@ -85,8 +85,7 @@ export type RightPanelInputs = Readonly<{
 /** Cross-signal pivots, related namespace views, and copyable resource attributes. */
 export const RightPanel = <M>(h: Html.H<M>, inputs: RightPanelInputs) => {
 	const value = valueOf(inputs.summary)
-	const { timeSearch } = inputs
-	const namespace = inputs.namespace ?? value?.namespace
+	const { timeSearch, namespace } = inputs
 	const resourceAttrs = [
 		[`k8s.${inputs.kind}.name`, inputs.workloadName],
 		["k8s.namespace.name", namespace],

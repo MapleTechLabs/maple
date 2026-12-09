@@ -73,8 +73,12 @@ export const countHostScopes = (hosts: ReadonlyArray<HostRow>, reference: string
 	return { total: hosts.length, saturated, elevated, stale }
 }
 
-const matchesFacet = (selected: ReadonlyArray<string> | undefined, value: string | undefined): boolean =>
-	selected === undefined || selected.length === 0 || (value !== undefined && selected.includes(value))
+const matchesFacet = (selected: ReadonlyArray<string> | undefined, value: string | undefined): boolean => {
+	if (selected === undefined || selected.length === 0) return true
+	if (value === undefined) return false
+	const normalized = Str.trim(value)
+	return normalized !== "" && selected.includes(normalized)
+}
 
 /** The list's filter: scope, facets, then a case-insensitive name match. */
 export const filterHosts = (

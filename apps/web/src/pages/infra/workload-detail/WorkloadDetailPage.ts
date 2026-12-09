@@ -12,7 +12,7 @@ import { Array as Arr, Predicate, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { bucketSecondsForRange } from "../kit/constants"
 import { zoomSearchPatch } from "../../../kit/chart-zoom"
-import { kubernetesBreadcrumbs, pickTimeSearch } from "../../../kit/view-tabs"
+import { kubernetesBreadcrumbs } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraKubernetesWorkloadSearch } from "../../../route/search"
 import { idSource } from "../../../root/shell/source-link"
@@ -33,7 +33,7 @@ import {
 	WorkloadKind,
 	WorkloadMetric,
 } from "../../../queries/kubernetes"
-import { ClickableHeroChip } from "../kit/DetailPivots"
+import { ClickableHeroChip, effectiveTimeSearch } from "../kit/DetailPivots"
 import {
 	FrameControls,
 	FrameFields,
@@ -224,11 +224,11 @@ export const WorkloadDetailPageNoDeps = WorkloadDetailDef.make({
 	view: (h, model) => {
 		const props = h.props
 		const search = props.search
-		const timeSearch = pickTimeSearch(search)
+		const timeSearch = effectiveTimeSearch(search, DEFAULT_PRESET)
 		const queries = h.queries
 		const summary = valueOf(queries.summary)
 		const window = windowOf(queries.window)
-		const namespace = search.namespace ?? summary?.namespace
+		const namespace = search.namespace
 		const kindLabel = KIND_LABEL.get(props.kind) ?? props.kind
 		const hero = PageHeroParts(h, {
 			kind: kindLabel,

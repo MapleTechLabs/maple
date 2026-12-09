@@ -33,6 +33,7 @@ import {
 	ResolveInfraWindow,
 	RetryHostSummary,
 } from "../../../queries/infra"
+import { effectiveTimeSearch } from "../kit/DetailPivots"
 import {
 	FrameControls,
 	FrameFields,
@@ -243,7 +244,7 @@ export const HostDetailPageNoDeps = HostDetailDef.make({
 			onReject: (maxRangeSeconds) => Msg.RejectedTimeRange({ maxRangeSeconds }),
 		})
 		const loaded = valueOf(summary)
-		const timeSearch = pickTimeSearch(props.search)
+		const timeSearch = effectiveTimeSearch(props.search, DEFAULT_PRESET)
 		return h.div.class("contents").children(
 			DashboardPage(
 				h,

@@ -107,11 +107,24 @@ const UsageMeters = <M>(h: Html.H<M>, host: HostRow) =>
 		{ figureLane: true },
 	)
 
-const HostLink = <M>(h: Html.H<M>, host: HostRow, nowMs: number, timeZone: string, timeSearch: TimeSearch) =>
+const HostLink = <M>(
+	h: Html.H<M>,
+	host: HostRow,
+	nowMs: number,
+	timeZone: string,
+	startTime: string | undefined,
+	endTime: string | undefined,
+	timePreset: string | undefined,
+) =>
 	h.a
 		.key(host.hostName)
 		.attrs({
-			href: hrefOf(AppRoute.InfraHost({ hostName: host.hostName, search: timeSearch })),
+			href: hrefOf(
+				AppRoute.InfraHost({
+					hostName: host.hostName,
+					search: { startTime, endTime, timePreset },
+				}),
+			),
 			class: ROW_LINK_CLASS,
 		})
 		.children(
@@ -164,6 +177,14 @@ export const HostsTable = <M>(h: Html.H<M>, hosts: ReadonlyArray<HostRow>, input
 			? [DataTableEmpty(h, ["No hosts match these filters"], { onClear: inputs.onClearFilters })]
 			: // Rows are `h.lazy` on plain values: a search or sort reuses every row it keeps.
 				Arr.map(hosts, (host) =>
-					h.lazy(HostLink<M>, host, inputs.nowMs, inputs.timeZone, inputs.timeSearch),
+					h.lazy(
+						HostLink<M>,
+						host,
+						inputs.nowMs,
+						inputs.timeZone,
+						inputs.timeSearch.startTime,
+						inputs.timeSearch.endTime,
+						inputs.timeSearch.timePreset,
+					),
 				),
 	)

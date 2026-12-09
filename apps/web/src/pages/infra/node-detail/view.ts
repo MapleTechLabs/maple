@@ -144,8 +144,10 @@ const Stats = <M>(h: Html.H<M>, summary: Summary) =>
 export const SummaryArea = <M>(h: Html.H<M>, summary: SummaryRead) => {
 	const failure = failureOf(summary)
 	if (failure !== null) return ErrorState(h, { failure, title: "Couldn't load node metrics" })
+	const value = valueOf(summary)
+	if (value !== null) return Stats(h, value)
 	if (!AsyncResult.isSuccess(summary)) return StatRailLoading(h, 4, 4)
-	return summary.value === null ? NoMetricsMessage(h, "node") : Stats(h, summary.value)
+	return NoMetricsMessage(h, "node")
 }
 
 /** The allocatable a utilization chart divides by; none for usage charts or without allocatable. */

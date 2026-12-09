@@ -11,7 +11,7 @@ import { Array as Arr, Predicate, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { bucketSecondsForRange } from "../kit/constants"
 import { zoomSearchPatch } from "../../../kit/chart-zoom"
-import { kubernetesBreadcrumbs, pickTimeSearch } from "../../../kit/view-tabs"
+import { kubernetesBreadcrumbs } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraKubernetesNodeSearch } from "../../../route/search"
 import { idSource } from "../../../root/shell/source-link"
@@ -24,6 +24,7 @@ import { rejectedRangeTitle, TimeSearchPatch } from "../../../kit/TimeRangePicke
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { RefreshInfra, ResolveInfraWindow } from "../../../queries/infra"
 import { ListInfraPods, NodeMetric, ReadNodeSeries, ReadNodeSummary } from "../../../queries/kubernetes"
+import { effectiveTimeSearch } from "../kit/DetailPivots"
 import {
 	FrameControls,
 	FrameFields,
@@ -191,7 +192,7 @@ export const NodeDetailPageNoDeps = NodeDetailDef.make({
 	view: (h, model) => {
 		const props = h.props
 		const search = props.search
-		const timeSearch = pickTimeSearch(search)
+		const timeSearch = effectiveTimeSearch(search, DEFAULT_PRESET)
 		const queries = h.queries
 		const summary = valueOf(queries.summary)
 		const window = windowOf(queries.window)

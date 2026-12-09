@@ -56,6 +56,7 @@ import {
 	RefreshInfra,
 	ResolveInfraWindow,
 } from "../../../queries/infra"
+import { effectiveTimeSearch } from "../kit/DetailPivots"
 import {
 	FrameControls,
 	FrameFields,
@@ -212,7 +213,7 @@ const HostList = (h: H, state: ListState, hosts: ReadonlyArray<HostRow>, isWaiti
 	const scope = state.search.scope
 	const filtered = filterHosts(hosts, scope, state.search.q ?? "", state.referenceTime, state.search)
 	const sorted = sortRowsBy(filtered, state.model.sort, HOST_SORT_ACCESSORS)
-	const timeSearch = pickTimeSearch(state.search)
+	const timeSearch = effectiveTimeSearch(state.search, DEFAULT_PRESET)
 	return h.div
 		.attrs({
 			class: cn("space-y-4", refreshingClass(isWaiting)),

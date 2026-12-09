@@ -31,7 +31,7 @@ import {
 	ResolveInfraWindow,
 	RetryContainerSummary,
 } from "../../../queries/infra"
-import { ClickableHeroChip } from "../kit/DetailPivots"
+import { ClickableHeroChip, effectiveTimeSearch } from "../kit/DetailPivots"
 import {
 	FrameControls,
 	FrameFields,
@@ -215,7 +215,7 @@ export const ContainerDetailPageNoDeps = ContainerDetailDef.make({
 	view: (h, model) => {
 		const props = h.props
 		const search = props.search
-		const timeSearch = pickTimeSearch(search)
+		const timeSearch = effectiveTimeSearch(search, DEFAULT_PRESET)
 		const queries = h.queries
 		const summary = valueOf(queries.summary)
 		const hostName = summary?.hostName || search.host
