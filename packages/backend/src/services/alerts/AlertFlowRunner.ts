@@ -1827,18 +1827,9 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 					return { acted: false, ended: outcome.written }
 				}
 
-				// Suspended: check if `acted` moved to true during this tick.
-				const refreshed = yield* dbExecute((db) =>
-					db.run(
-						PG.from(AlertFlowRuns)
-							.select("acted")
-							.where(($) => [$.id.eq(run.id)])
-							.limit(1),
-					),
-				)
-				const nowActed = refreshed[0]?.acted ?? run.acted
+				// Suspended: read `acted` straight from the fenced `onSuspend` update (no extra unfenced read).
 				yield* Effect.annotateCurrentSpan({ "maple.alert_flow.status": outcome.status })
-				return { acted: nowActed && !run.acted, ended: false }
+				return { acted: outcome.written && outcome.acted && !run.acted, ended: false }
 			})
 
 			/** Writes the run back if this tick still holds its claim; the steps go with it. */

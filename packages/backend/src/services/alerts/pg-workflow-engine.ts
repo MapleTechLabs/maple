@@ -147,6 +147,7 @@ export class CurrentWorkflowMeta extends Context.Service<CurrentWorkflowMeta, Pg
 
 const StoredExitSchema = Schema.toCodecJson(Schema.Exit(Schema.Unknown, Schema.Unknown, Schema.Defect()))
 const UnknownJsonStringSchema = Schema.fromJsonString(Schema.Unknown)
+const StringArrayJsonSchema = Schema.fromJsonString(Schema.Array(Schema.String))
 const normalizeForJson = (exit: Exit.Exit<unknown, unknown>): Exit.Exit<unknown, unknown> =>
 	Exit.map(exit, (value) => (value === undefined ? null : value))
 
@@ -328,11 +329,13 @@ export const completeDeferredForActiveRuns = <Success extends PureCodecSchema, E
 				const storedJson = yield* encodeDeferredExitJsonString(options.deferred, options.exit)
 				const nodeId = nodeIdFromClockName(options.deferred.name)
 				const nowTs = msToSqlTimestamp(options.nowMs)
-				const runIdsCsv = Arr.join(options.runIds, ",")
+				const runIdsJson = yield* dieOnEngineFailure(
+					Schema.encodeEffect(StringArrayJsonSchema)(options.runIds),
+				)
 				yield* db.execute(
 					Orm.sql`insert into alert_flow_deferreds (org_id, run_id, name, node_id, exit_json, deliver_at, created_at, completed_at)
 						select ${options.orgId}, target.run_id, ${options.deferred.name}, ${nodeId}, ${storedJson}::jsonb, null, ${nowTs}::timestamptz, ${nowTs}::timestamptz
-						from unnest(string_to_array(${runIdsCsv}, ',')) as target(run_id)
+						from jsonb_array_elements_text(${runIdsJson}::jsonb) as target(run_id)
 						on conflict (run_id, name) do update
 						set exit_json = case when alert_flow_deferreds.completed_at is null then excluded.exit_json else alert_flow_deferreds.exit_json end,
 							completed_at = coalesce(alert_flow_deferreds.completed_at, excluded.completed_at)`,
@@ -342,7 +345,7 @@ export const completeDeferredForActiveRuns = <Success extends PureCodecSchema, E
 						set next_wake_at = least(coalesce(next_wake_at, ${nowTs}::timestamptz), ${nowTs}::timestamptz),
 							updated_at = ${nowTs}::timestamptz
 						where org_id = ${options.orgId}
-						  and id = any(string_to_array(${runIdsCsv}, ','))
+						  and id in (select jsonb_array_elements_text(${runIdsJson}::jsonb))
 						  and status in ('running', 'incident_open')`,
 				)
 			})
@@ -494,6 +497,7 @@ export type PgWorkflowRunOutcome<Success> =
 	| {
 			readonly outcome: "suspended"
 			readonly written: boolean
+			readonly acted: boolean
 			readonly status: "running" | "incident_open"
 			readonly nextWakeAt: number
 	  }
@@ -1315,10 +1319,12 @@ export const runClaimedWorkflow = <
 										$.attempt.eq(attempt),
 										$.status.in_("running", "incident_open"),
 									])
-									.returning("id"),
+									.returning("id", "acted"),
 							)
+							const updatedRow = rows[0]
 							return {
-								written: rows.length > 0,
+								written: updatedRow !== undefined,
+								acted: updatedRow?.acted ?? false,
 								status: suspendState.status,
 								nextWakeAt: effectiveNextWakeAt,
 							}
@@ -1328,6 +1334,7 @@ export const runClaimedWorkflow = <
 								() =>
 									Effect.succeed({
 										written: false,
+										acted: false,
 										status: "running" as const,
 										nextWakeAt: decideAt,
 									}),
@@ -1339,6 +1346,7 @@ export const runClaimedWorkflow = <
 				return {
 					outcome: "suspended" as const,
 					written: true,
+					acted: suspended.acted,
 					status: suspended.status,
 					nextWakeAt: suspended.nextWakeAt,
 				}
