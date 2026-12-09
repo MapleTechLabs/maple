@@ -30,3 +30,6 @@ CREATE INDEX IF NOT EXISTS "alert_flow_activities_org_idx" ON "alert_flow_activi
 --> statement-breakpoint
 -- metadata
 CREATE INDEX IF NOT EXISTS "alert_flow_deferreds_org_idx" ON "alert_flow_deferreds" USING btree ("org_id");
+--> statement-breakpoint
+-- metadata
+CREATE INDEX IF NOT EXISTS "alert_flow_runs_investigation_idx" ON "alert_flow_runs" USING btree ("org_id", "investigation_id") WHERE "investigation_id" is not null and "status" in ('running', 'incident_open');

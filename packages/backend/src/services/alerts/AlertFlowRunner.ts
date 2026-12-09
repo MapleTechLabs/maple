@@ -43,6 +43,7 @@ import { AlertFlowRunId, InvestigationId } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import * as CH from "@maple/query-engine/ch"
 import { formatWarehouseDateTime } from "@maple/query-engine"
+import type { MapleDb } from "@maple/db/client"
 import {
 	AlertFlowDeferreds,
 	AlertFlowRuns,
@@ -89,6 +90,7 @@ import {
 import {
 	decodeInterruptSignalReason,
 	INTERRUPT_SIGNAL_NAME,
+	lockFlowGroupSlot,
 	PG_WORKFLOW_LEASE_MS,
 	PG_WORKFLOW_LEASE_RENEW_MS,
 	runClaimedWorkflow,
@@ -641,37 +643,6 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 							}),
 						)
 
-			const startNextEpisodeRun = (run: AlertFlowRunRow, facts: RunFacts, episodeStart: number) =>
-				dbExecute((db) =>
-					Effect.gen(function* () {
-						const flows = yield* db.run(
-							PG.from(AlertFlows)
-								.select("id", "version", "mode", "graphJson", "enabled")
-								.where(($) => [$.orgId.eq(run.orgId), $.id.eq(run.flowId)])
-								.limit(1),
-						)
-						const flow = flows[0]
-						if (flow === undefined || !flow.enabled) return
-						const state = facts.values.get(signalKey(run.triggerRuleId, run.groupKey))
-						yield* startFlowRun(
-							db,
-							{ id: flow.id, version: flow.version, mode: flow.mode, graph: flow.graphJson },
-							{
-								orgId: run.orgId,
-								ruleId: run.triggerRuleId,
-								groupKey: run.groupKey,
-								severity: decodeSeverity(state?.severity ?? null),
-								value: state?.value ?? null,
-								labels:
-									Option.getOrElse(decodeContext(run.contextJson), () => null)?.trigger
-										.labels ?? {},
-								nowMs: episodeStart,
-							},
-							() => decodeRunIdSync(runtime.makeUuid()),
-						)
-					}),
-				)
-
 			const advance = Effect.fn("AlertFlowRunner.advance")(function* (
 				run: AlertFlowRunRow,
 				nowMs: number,
@@ -1208,11 +1179,8 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 						acted,
 					},
 					steps,
+					ended ? context.trigger.labels : undefined,
 				)
-				// A newer episode of the trigger that this run kept from starting its own run starts it now,
-				// only if our fenced write actually ended this run.
-				if (written && ended && triggerEpisode !== null && triggerEpisode !== run.startedAt)
-					yield* startNextEpisodeRun(run, facts, triggerEpisode)
 				yield* Effect.annotateCurrentSpan({
 					"maple.alert_flow.status": status,
 					"maple.alert_flow.steps": steps.length,
@@ -1389,9 +1357,10 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 							),
 						),
 					checkDeployInWindow: (orgId, serviceName, withinMinutes, atMs) =>
-						deployedWithin(orgId, serviceName, withinMinutes, atMs).pipe(
-							noteReadFailure("deploy_gate"),
-							Effect.orElseSucceed(() => false),
+						dieOnPortFailure(
+							deployedWithin(orgId, serviceName, withinMinutes, atMs).pipe(
+								noteReadFailure("deploy_gate"),
+							),
 						),
 					checkSilenced: (orgId, ruleId, groupKey, atMs) =>
 						dieOnPortFailure(alerts.flowSilenced(orgId, ruleId, groupKey, atMs)),
@@ -1767,51 +1736,7 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 							}
 						}),
 					onComplete: (db, completedRun) =>
-						Effect.gen(function* () {
-							const states = yield* db.run(
-								PG.from(AlertRuleStates)
-									.select("signalSince", "signalSeverity", "lastValue")
-									.where(($) => [
-										$.orgId.eq(completedRun.orgId),
-										$.ruleId.eq(completedRun.triggerRuleId),
-										$.groupKey.eq(completedRun.groupKey),
-									])
-									.limit(1),
-							)
-							const state = states[0]
-							const episodeStart = state?.signalSince ?? null
-							if (episodeStart === null || episodeStart === completedRun.startedAt) return
-							const flows = yield* db.run(
-								PG.from(AlertFlows)
-									.select("id", "version", "mode", "graphJson", "enabled")
-									.where(($) => [
-										$.orgId.eq(completedRun.orgId),
-										$.id.eq(completedRun.flowId),
-									])
-									.limit(1),
-							)
-							const flow = flows[0]
-							if (flow === undefined || !flow.enabled) return
-							yield* startFlowRun(
-								db,
-								{
-									id: flow.id,
-									version: flow.version,
-									mode: flow.mode,
-									graph: flow.graphJson,
-								},
-								{
-									orgId: completedRun.orgId,
-									ruleId: completedRun.triggerRuleId,
-									groupKey: completedRun.groupKey,
-									severity: decodeSeverity(state?.signalSeverity ?? null),
-									value: state?.lastValue ?? null,
-									labels: seedContext.trigger.labels,
-									nowMs: episodeStart,
-								},
-								() => decodeRunIdSync(runtime.makeUuid()),
-							)
-						}),
+						handoffSuccessorEpisode(db, completedRun, seedContext.trigger.labels),
 					statusForSuccess: (v) => (v.acted ? "completed" : "suppressed"),
 					leaseRenewMs: PG_WORKFLOW_LEASE_RENEW_MS,
 				}).pipe(Effect.provideService(AlertFlowPorts, ports))
@@ -1841,6 +1766,58 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 				return { acted: outcome.written && outcome.acted && !run.acted, ended: false }
 			})
 
+			/**
+			 * Starts a successor run inside the caller's terminal transaction (already holding
+			 * `lockFlowGroupSlot`) when a newer breach episode is open on the same `(flow, group)`.
+			 */
+			const handoffSuccessorEpisode = (
+				db: MapleDb,
+				completedRun: AlertFlowRunRow,
+				labels: Readonly<Record<string, string>>,
+			) =>
+				Effect.gen(function* () {
+					const states = yield* db.run(
+						PG.from(AlertRuleStates)
+							.select("signalSince", "signalSeverity", "lastValue")
+							.where(($) => [
+								$.orgId.eq(completedRun.orgId),
+								$.ruleId.eq(completedRun.triggerRuleId),
+								$.groupKey.eq(completedRun.groupKey),
+							])
+							.limit(1),
+					)
+					const state = states[0]
+					const episodeStart = state?.signalSince ?? null
+					if (episodeStart === null || episodeStart === completedRun.startedAt) return
+					const flows = yield* db.run(
+						PG.from(AlertFlows)
+							.select("id", "version", "mode", "graphJson", "enabled")
+							.where(($) => [$.orgId.eq(completedRun.orgId), $.id.eq(completedRun.flowId)])
+							.limit(1),
+					)
+					const flow = flows[0]
+					if (flow === undefined || !flow.enabled) return
+					yield* startFlowRun(
+						db,
+						{
+							id: flow.id,
+							version: flow.version,
+							mode: flow.mode,
+							graph: flow.graphJson,
+						},
+						{
+							orgId: completedRun.orgId,
+							ruleId: completedRun.triggerRuleId,
+							groupKey: completedRun.groupKey,
+							severity: decodeSeverity(state?.signalSeverity ?? null),
+							value: state?.lastValue ?? null,
+							labels,
+							nowMs: episodeStart,
+						},
+						() => decodeRunIdSync(runtime.makeUuid()),
+					)
+				})
+
 			/** Writes the run back if this tick still holds its claim; the steps go with it. */
 			const finish = (
 				run: AlertFlowRunRow,
@@ -1858,12 +1835,21 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 					>
 				>,
 				steps: ReadonlyArray<StepWrite>,
+				handoffLabels?: Readonly<Record<string, string>>,
 			) =>
 				Effect.gen(function* () {
 					const nowMs = yield* runtime.now
+					const isTerminal =
+						update.status === "completed" ||
+						update.status === "suppressed" ||
+						update.status === "cancelled" ||
+						update.status === "failed"
 					const written = yield* dbExecute((db) =>
 						db.transaction(
 							Effect.gen(function* () {
+								if (isTerminal) {
+									yield* lockFlowGroupSlot(db, run.flowId, run.groupKey)
+								}
 								const rows = yield* db.run(
 									PG.update(AlertFlowRuns)
 										.set({ ...update, claimedAt: null, failures: 0, updatedAt: nowMs })
@@ -1905,6 +1891,9 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 										),
 									{ discard: true },
 								)
+								if (handoffLabels !== undefined) {
+									yield* handoffSuccessorEpisode(db, run, handoffLabels)
+								}
 								return true
 							}),
 						),

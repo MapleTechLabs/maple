@@ -1,7 +1,7 @@
 {
 	"version": "1",
 	"dialect": "postgres",
-	"id": "87167c4f6085221986f93365b78b3950f10585491735ed2c493ef37becf1c856",
+	"id": "8738baa3fe7f03d271d46b227225114dc53662276b6191c942f5277c610e4506",
 	"prevIds": [
 		"217aa93b35b60266c06f6f4863d35131cc3a621cba0da1e290dc1a8ef68ea9a2"
 	],
@@ -24662,6 +24662,18 @@
 				"\"incident_id\""
 			],
 			"where": null
+		},
+		{
+			"kind": "index",
+			"table": "alert_flow_runs",
+			"name": "alert_flow_runs_investigation_idx",
+			"unique": false,
+			"method": "btree",
+			"columns": [
+				"\"org_id\"",
+				"\"investigation_id\""
+			],
+			"where": "\"investigation_id\" is not null and \"status\" in ('running', 'incident_open')"
 		},
 		{
 			"kind": "index",

@@ -323,6 +323,21 @@ describe("ChatSession turn mutex", () => {
 		})
 		assert.isDefined(first)
 		assert.isUndefined(first.duplicate)
+		// Replay while the turn is still running returns the real owning turnMessageId (never messageId).
+		const inFlightReplay = session.beginTurn({
+			sessionId: "org_test:inv-1",
+			messageId: "alert-flow-kickoff:inv-1",
+			text: "investigate",
+			tenant: TENANT,
+			origin: { kind: "autonomous", startedBy: { kind: "producer", producer: "incident_triage" } },
+			dedupeMessageId: true,
+		})
+		assert.isDefined(inFlightReplay)
+		assert.isTrue(inFlightReplay.duplicate)
+		assert.strictEqual(inFlightReplay.turnMessageId, first.turnMessageId)
+		assert.notStrictEqual(inFlightReplay.turnMessageId, inFlightReplay.messageId)
+		assert.isTrue(session.holdsTurn(inFlightReplay.turnMessageId))
+
 		session.endTurn(first.turnMessageId, { reason: "stop" })
 		assert.isFalse(session.running())
 
@@ -337,6 +352,8 @@ describe("ChatSession turn mutex", () => {
 		assert.isDefined(replay)
 		assert.isTrue(replay.duplicate)
 		assert.strictEqual(replay.messageId, "alert-flow-kickoff:inv-1")
+		assert.strictEqual(replay.turnMessageId, first.turnMessageId)
+		assert.notStrictEqual(replay.turnMessageId, replay.messageId)
 		assert.isFalse(session.running())
 
 		// Distinct from a different turn holding the slot: returns undefined (`busy`), not duplicate.

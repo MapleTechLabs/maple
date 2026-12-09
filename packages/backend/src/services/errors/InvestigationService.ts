@@ -869,8 +869,17 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 									nowMs,
 								})
 							}
+							return woken.length
 						}),
-					).pipe(Effect.ignore)
+					).pipe(
+						Effect.tap((wokenCount) =>
+							Effect.annotateCurrentSpan({ "maple.alert_flow.woken_runs": wokenCount }),
+						),
+						Effect.ignore({
+							log: "Warn",
+							message: "Failed to wake alert flow runs for diagnosis",
+						}),
+					)
 				}
 
 				// Deliberately does NOT meter. `request.inputTokens`/`outputTokens` are persisted onto

@@ -105,6 +105,10 @@ export const AlertFlowRuns = PG.table("alert_flow_runs", {
 	indexes: [
 		PG.index("alert_flow_runs_org_flow_idx", ["orgId", "flowId", "startedAt"]),
 		PG.index("alert_flow_runs_incident_idx", ["incidentId"]),
+		// Active diagnosis wake lookup from `InvestigationService.submitDiagnosis`.
+		PG.index("alert_flow_runs_investigation_idx", ["orgId", "investigationId"], {
+			where: `"investigation_id" is not null and "status" in ('running', 'incident_open')`,
+		}),
 		// The tick's scan: active runs only.
 		PG.index("alert_flow_runs_due_idx", ["nextWakeAt"], {
 			where: `"status" in ('running', 'incident_open')`,

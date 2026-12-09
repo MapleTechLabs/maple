@@ -211,6 +211,22 @@ export class InvestigationStarter extends Context.Service<InvestigationStarter, 
 						)
 						.pipe(Effect.asVoid)
 
+				const noteStartError = (error: string | null) =>
+					database
+						.execute((db) =>
+							db.run(
+								PG.update(Investigations)
+									.set({ error, updatedAt: nowMs })
+									.where(($) => [
+										$.orgId.eq(orgId),
+										$.id.eq(investigationId),
+										$.status.eq("investigating"),
+										...(error === null ? [$.error.isNotNull()] : []),
+									]),
+							),
+						)
+						.pipe(Effect.asVoid)
+
 				const sessionId = investigationSessionId(orgId, investigationId)
 				const stub = chatSessions?.session(sessionId)
 				if (stub === undefined) {
@@ -258,7 +274,12 @@ export class InvestigationStarter extends Context.Service<InvestigationStarter, 
 					yield* Effect.logWarning("Investigation turn could not be started").pipe(
 						Effect.annotateLogs({ orgId, investigationId, error: summarizeCause(claimed.cause) }),
 					)
-					if (input.retryable !== true) {
+					if (input.retryable === true) {
+						// Keep `status = "investigating"` so the durable caller can retry with the same
+						// `messageId`, while recording `START_FAILED_ERROR` on `error` so readers can
+						// distinguish a pending retry from a live turn if the caller never returns.
+						yield* noteStartError(START_FAILED_ERROR)
+					} else {
 						yield* markFailed(START_FAILED_ERROR)
 					}
 					yield* annotate("start_failed")
@@ -267,6 +288,14 @@ export class InvestigationStarter extends Context.Service<InvestigationStarter, 
 				if (claimed.value === undefined) {
 					yield* annotate("turn_in_flight")
 					return { started: false, reason: "busy" as const }
+				}
+				if (input.retryable === true) {
+					yield* noteStartError(null).pipe(
+						Effect.ignore({
+							log: "Warn",
+							message: "Failed to clear investigation start error",
+						}),
+					)
 				}
 
 				yield* annotate(claimed.value.duplicate === true ? "already_started" : "started")
