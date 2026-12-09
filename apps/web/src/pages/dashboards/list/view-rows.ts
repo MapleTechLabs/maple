@@ -5,6 +5,7 @@ import type { MenuEntry } from "@maple/views/kit/MenuView"
 import { Html } from "effect/ui/html"
 import { pluralize } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
+import { Badge } from "@maple/views/kit/Display"
 import { Icon } from "@maple/views/kit/Icon"
 import { IconButton } from "@maple/views/kit/IconButton"
 import { ROW_FOCUSED_CLASS, rowFocusAttributes } from "@maple/views/kit/RowFocus"
@@ -36,20 +37,43 @@ export type RowContext = Readonly<{
 const dashboardHref = (id: string) =>
 	hrefOf(AppRoute.Dashboard({ dashboardId: AppRoute.Dashboard.fields.dashboardId.make(id), search: {} }))
 
-/** The name, the reads line on narrow screens and the description. */
+const MAX_ROW_TAGS = 3
+
+const RowTags = (h: H, tags: ReadonlyArray<string>) => {
+	if (tags.length === 0) return null
+	const shown = tags.slice(0, MAX_ROW_TAGS)
+	const overflow = tags.length - shown.length
+	return HStack(h, {
+		gap: "1",
+		align: "center",
+		as: "span",
+		className: "hidden shrink-0 sm:inline-flex",
+	}).children(
+		...Arr.map(shown, (tag) => Badge(h, { variant: "muted", size: "xs" }).children(tag)),
+		overflow > 0 &&
+			Badge(h, { variant: "muted", size: "xs" })
+				.attr("title", Arr.join(tags, ", "))
+				.children(`+${overflow}`),
+	)
+}
+
+/** The name, optional tags, the reads line on narrow screens and the description. */
 const RowText = (h: H, dashboard: ListDashboard, widgets: string) => {
 	const isEmpty = dashboard.widgetCount === 0
 	const name = displayName(dashboard.name)
 	return VStack(h, { gap: "0.5", shrink: true, as: "span", className: "grow" }).children(
-		h.span
-			.attrs({
-				class: cn(
-					typographyClass({ size: "sm", weight: "medium", truncate: true }),
-					Str.trim(dashboard.name) !== "" ? "text-foreground" : "text-muted-foreground",
-				),
-				title: name,
-			})
-			.children(name),
+		HStack(h, { gap: "2", align: "center", shrink: true, as: "span" }).children(
+			h.span
+				.attrs({
+					class: cn(
+						typographyClass({ size: "sm", weight: "medium", truncate: true }),
+						Str.trim(dashboard.name) !== "" ? "text-foreground" : "text-muted-foreground",
+					),
+					title: name,
+				})
+				.children(name),
+			RowTags(h, dashboard.tags),
+		),
 		h.span.class("text-muted-foreground truncate font-mono text-2xs sm:hidden").children(
 			Arr.join(
 				Arr.filter([isEmpty ? "no widgets" : widgets, dashboard.readsShort], (part) => part !== ""),

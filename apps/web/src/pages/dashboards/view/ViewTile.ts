@@ -55,6 +55,8 @@ export const ViewTileProps = Schema.Struct({
 	variables: Schema.Record(Schema.String, Schema.UndefinedOr(ResolvedVariable)),
 	/** The menu starts open (a lab or parity state). */
 	isMenuInitiallyOpen: Schema.Boolean,
+	/** Drawn inside the full-width inspect dialog: hides the Expand menu item and linked cursor. */
+	isExpanded: Schema.optionalKey(Schema.Boolean),
 })
 export type ViewTileProps = typeof ViewTileProps.Type
 
@@ -216,6 +218,9 @@ const moveToEntry = (sections: ViewTileProps["sections"], widget: Widget): MenuE
 export const menuEntriesOf = (props: ViewTileProps): ReadonlyArray<MenuEntry<Msg>> => {
 	const { isEdit, widget, sections } = props
 	return [
+		...(props.isExpanded === true
+			? []
+			: [{ _tag: "Item", value: "expand", label: "Expand", icon: "MaximizeIcon" } as const]),
 		...(isEdit
 			? [
 					{ _tag: "Item", value: "edit", label: "Edit", icon: "PencilIcon" } as const,
@@ -334,7 +339,9 @@ export const ViewTile = ViewTileDef.make({
 				isEdit: props.isEdit,
 				menu: WidgetMenu(h, props),
 				isMenuOpen: model.isMenuOpen,
-				hasGrip: true,
+				hasGrip: props.isExpanded !== true,
+				isRefreshing: AsyncResult.isSuccess(h.queries.data) && h.queries.data.waiting,
+				isLinkedCursor: !props.isEdit && props.isExpanded !== true,
 				configure: props.isEdit ? ViewTileMessage.PickedAction({ value: "edit" }) : null,
 				chart: model.chart,
 				themeColors: props.themeColors,

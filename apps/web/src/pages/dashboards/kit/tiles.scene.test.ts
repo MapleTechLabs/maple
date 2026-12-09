@@ -249,3 +249,25 @@ describe("a Requests/sec chart tile", () => {
 			}),
 		))
 })
+
+describe("tile header description hint", () => {
+	it("surfaces widget display description behind an InfoHint", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const described: TileWidget = {
+					...LINE,
+					id: "described-stat",
+					visualization: "stat",
+					display: {
+						title: "Error budget",
+						description: "Remaining 30-day SLO burn budget.",
+					},
+				}
+				const s = yield* scene({
+					state: { _tag: "Ready", data: { _tag: "Value", value: 99.4 } },
+					widget: described,
+				})
+				s.expect(HtmlLocator.role("img", { name: "Remaining 30-day SLO burn budget." })).toExist()
+			}),
+		))
+})
