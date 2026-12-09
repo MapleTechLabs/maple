@@ -1020,22 +1020,22 @@ const containerInfraSumTimeseries = defineQuery({
 	cache: 15,
 	compile: (payload: ContainerInfraTimeseriesRequest, orgId: OrgId) => {
 		const spec = containerMetricSpec(payload.metric)
-		return CH.compile(
-			CH.containerSumTimeseriesQuery({
-				containerName: payload.containerName,
-				...(payload.hostName === undefined ? undefined : { hostName: payload.hostName }),
-				metricNames: spec.metricNames,
-				...(spec.metricLabels === undefined ? undefined : { metricLabels: spec.metricLabels }),
-				...(spec.groupByAttributeKey === undefined
-					? undefined
-					: { groupByAttributeKey: spec.groupByAttributeKey }),
-				...(spec.average === undefined ? undefined : { average: spec.average }),
-			}),
-			{
-				...windowParams(payload, orgId),
-				bucketSeconds: payload.bucketSeconds ?? 60,
-			},
-		)
+		const baseOpts = {
+			containerName: payload.containerName,
+			...(payload.hostName === undefined ? undefined : { hostName: payload.hostName }),
+			metricNames: spec.metricNames,
+			...(spec.metricLabels === undefined ? undefined : { metricLabels: spec.metricLabels }),
+			...(spec.groupByAttributeKey === undefined
+				? undefined
+				: { groupByAttributeKey: spec.groupByAttributeKey }),
+		}
+		const queryParams = {
+			...windowParams(payload, orgId),
+			bucketSeconds: payload.bucketSeconds ?? 60,
+		}
+		return spec.average
+			? CH.compile(CH.containerSumTimeseriesQuery({ ...baseOpts, average: true }), queryParams)
+			: CH.compile(CH.containerCounterRateTimeseriesQuery(baseOpts), queryParams)
 	},
 })
 

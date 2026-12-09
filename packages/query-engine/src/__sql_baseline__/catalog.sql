@@ -1114,6 +1114,66 @@ SELECT
         LIMIT 1001
         FORMAT JSON
 
+-- builder:containers:containerCounterRateTimeseriesQuery:blockio  [e972438c]
+SELECT
+          series_rates.bucket AS bucket,
+          series_rates.attributeValue AS attributeValue,
+          ifNull(ifNotFinite(sum(series_rates.rate), 0), 0) AS sumValue
+        FROM (SELECT
+          toStartOfInterval(deltas.TimeUnix, INTERVAL 300 SECOND) AS bucket,
+          deltas.attributeValue AS attributeValue,
+          deltas.series AS series,
+          sum(deltas.delta) / sum(deltas.elapsedSeconds) AS rate
+        FROM (SELECT
+          metrics_sum.TimeUnix AS TimeUnix,
+          metrics_sum.Attributes['operation'] AS attributeValue,
+          cityHash64(metrics_sum.ServiceName, metrics_sum.MetricName, cityHash64(mapSort(metrics_sum.Attributes)), cityHash64(mapSort(metrics_sum.ResourceAttributes))) AS series,
+          multiIf(AggregationTemporality = 1, metrics_sum.Value, metrics_sum.Value < lagInFrame(metrics_sum.Value, 1, metrics_sum.Value) OVER (PARTITION BY metrics_sum.ServiceName, metrics_sum.MetricName, cityHash64(mapSort(metrics_sum.Attributes)), cityHash64(mapSort(metrics_sum.ResourceAttributes)) ORDER BY metrics_sum.TimeUnix ASC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW), metrics_sum.Value, (metrics_sum.StartTimeUnix > lagInFrame(metrics_sum.TimeUnix, 1, metrics_sum.TimeUnix) OVER (PARTITION BY metrics_sum.ServiceName, metrics_sum.MetricName, cityHash64(mapSort(metrics_sum.Attributes)), cityHash64(mapSort(metrics_sum.ResourceAttributes)) ORDER BY metrics_sum.TimeUnix ASC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AND metrics_sum.StartTimeUnix < metrics_sum.TimeUnix), metrics_sum.Value, metrics_sum.Value - lagInFrame(metrics_sum.Value, 1, metrics_sum.Value) OVER (PARTITION BY metrics_sum.ServiceName, metrics_sum.MetricName, cityHash64(mapSort(metrics_sum.Attributes)), cityHash64(mapSort(metrics_sum.ResourceAttributes)) ORDER BY metrics_sum.TimeUnix ASC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)) AS delta,
+          multiIf((metrics_sum.StartTimeUnix < metrics_sum.TimeUnix AND ((AggregationTemporality = 1 AND toUnixTimestamp64Nano(metrics_sum.StartTimeUnix) > 0) OR metrics_sum.StartTimeUnix > lagInFrame(metrics_sum.TimeUnix, 1, metrics_sum.TimeUnix) OVER (PARTITION BY metrics_sum.ServiceName, metrics_sum.MetricName, cityHash64(mapSort(metrics_sum.Attributes)), cityHash64(mapSort(metrics_sum.ResourceAttributes)) ORDER BY metrics_sum.TimeUnix ASC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW))), toUnixTimestamp64Nano(metrics_sum.TimeUnix) / 1000000000 - (toUnixTimestamp64Nano(metrics_sum.StartTimeUnix) / 1000000000), toUnixTimestamp64Nano(metrics_sum.TimeUnix) / 1000000000 - (toUnixTimestamp64Nano(lagInFrame(metrics_sum.TimeUnix, 1, metrics_sum.TimeUnix) OVER (PARTITION BY metrics_sum.ServiceName, metrics_sum.MetricName, cityHash64(mapSort(metrics_sum.Attributes)), cityHash64(mapSort(metrics_sum.ResourceAttributes)) ORDER BY metrics_sum.TimeUnix ASC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)) / 1000000000)) AS elapsedSeconds
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00' - INTERVAL greatest(300, 300) SECOND
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.ResourceAttributes['container.name'] = 'api'
+          AND metrics_sum.ResourceAttributes['k8s.pod.name'] = ''
+          AND metrics_sum.MetricName IN ('container.blockio.io_service_bytes_recursive')) AS deltas
+        WHERE deltas.TimeUnix >= '2026-01-01 10:30:00'
+          AND deltas.elapsedSeconds > 0
+        GROUP BY bucket, attributeValue, series) AS series_rates
+        GROUP BY bucket, attributeValue
+        ORDER BY bucket ASC
+        FORMAT JSON
+
+-- builder:containers:containerCounterRateTimeseriesQuery:network  [893d0c08]
+SELECT
+          series_rates.bucket AS bucket,
+          series_rates.attributeValue AS attributeValue,
+          ifNull(ifNotFinite(sum(series_rates.rate), 0), 0) AS sumValue
+        FROM (SELECT
+          toStartOfInterval(deltas.TimeUnix, INTERVAL 300 SECOND) AS bucket,
+          deltas.attributeValue AS attributeValue,
+          deltas.series AS series,
+          sum(deltas.delta) / sum(deltas.elapsedSeconds) AS rate
+        FROM (SELECT
+          metrics_sum.TimeUnix AS TimeUnix,
+          multiIf(metrics_sum.MetricName = 'container.network.io.usage.rx_bytes', 'receive', metrics_sum.MetricName = 'container.network.io.usage.tx_bytes', 'transmit', '') AS attributeValue,
+          cityHash64(metrics_sum.ServiceName, metrics_sum.MetricName, cityHash64(mapSort(metrics_sum.Attributes)), cityHash64(mapSort(metrics_sum.ResourceAttributes))) AS series,
+          multiIf(AggregationTemporality = 1, metrics_sum.Value, metrics_sum.Value < lagInFrame(metrics_sum.Value, 1, metrics_sum.Value) OVER (PARTITION BY metrics_sum.ServiceName, metrics_sum.MetricName, cityHash64(mapSort(metrics_sum.Attributes)), cityHash64(mapSort(metrics_sum.ResourceAttributes)) ORDER BY metrics_sum.TimeUnix ASC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW), metrics_sum.Value, (metrics_sum.StartTimeUnix > lagInFrame(metrics_sum.TimeUnix, 1, metrics_sum.TimeUnix) OVER (PARTITION BY metrics_sum.ServiceName, metrics_sum.MetricName, cityHash64(mapSort(metrics_sum.Attributes)), cityHash64(mapSort(metrics_sum.ResourceAttributes)) ORDER BY metrics_sum.TimeUnix ASC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AND metrics_sum.StartTimeUnix < metrics_sum.TimeUnix), metrics_sum.Value, metrics_sum.Value - lagInFrame(metrics_sum.Value, 1, metrics_sum.Value) OVER (PARTITION BY metrics_sum.ServiceName, metrics_sum.MetricName, cityHash64(mapSort(metrics_sum.Attributes)), cityHash64(mapSort(metrics_sum.ResourceAttributes)) ORDER BY metrics_sum.TimeUnix ASC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)) AS delta,
+          multiIf((metrics_sum.StartTimeUnix < metrics_sum.TimeUnix AND ((AggregationTemporality = 1 AND toUnixTimestamp64Nano(metrics_sum.StartTimeUnix) > 0) OR metrics_sum.StartTimeUnix > lagInFrame(metrics_sum.TimeUnix, 1, metrics_sum.TimeUnix) OVER (PARTITION BY metrics_sum.ServiceName, metrics_sum.MetricName, cityHash64(mapSort(metrics_sum.Attributes)), cityHash64(mapSort(metrics_sum.ResourceAttributes)) ORDER BY metrics_sum.TimeUnix ASC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW))), toUnixTimestamp64Nano(metrics_sum.TimeUnix) / 1000000000 - (toUnixTimestamp64Nano(metrics_sum.StartTimeUnix) / 1000000000), toUnixTimestamp64Nano(metrics_sum.TimeUnix) / 1000000000 - (toUnixTimestamp64Nano(lagInFrame(metrics_sum.TimeUnix, 1, metrics_sum.TimeUnix) OVER (PARTITION BY metrics_sum.ServiceName, metrics_sum.MetricName, cityHash64(mapSort(metrics_sum.Attributes)), cityHash64(mapSort(metrics_sum.ResourceAttributes)) ORDER BY metrics_sum.TimeUnix ASC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)) / 1000000000)) AS elapsedSeconds
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00' - INTERVAL greatest(300, 300) SECOND
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.ResourceAttributes['container.name'] = 'api'
+          AND metrics_sum.ResourceAttributes['k8s.pod.name'] = ''
+          AND metrics_sum.MetricName IN ('container.network.io.usage.rx_bytes', 'container.network.io.usage.tx_bytes')) AS deltas
+        WHERE deltas.TimeUnix >= '2026-01-01 10:30:00'
+          AND deltas.elapsedSeconds > 0
+        GROUP BY bucket, attributeValue, series) AS series_rates
+        GROUP BY bucket, attributeValue
+        ORDER BY bucket ASC
+        FORMAT JSON
+
 -- builder:containers:containerCountersSummaryQuery:default  [d4e9180b]
 SELECT
           avg(hosts.memoryBytesAvg) AS memoryBytesAvg,
@@ -1295,22 +1355,6 @@ SELECT
         ORDER BY bucket ASC
         FORMAT JSON
 
--- builder:containers:containerSumTimeseriesQuery:blockio  [0408706f]
-SELECT
-          toStartOfInterval(metrics_sum.TimeUnix, INTERVAL 300 SECOND) AS bucket,
-          metrics_sum.Attributes['operation'] AS attributeValue,
-          sum(metrics_sum.Value) AS sumValue
-        FROM metrics_sum
-        WHERE metrics_sum.OrgId = 'org_sql_catalog'
-          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
-          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
-          AND metrics_sum.ResourceAttributes['container.name'] = 'api'
-          AND metrics_sum.ResourceAttributes['k8s.pod.name'] = ''
-          AND metrics_sum.MetricName IN ('container.blockio.io_service_bytes_recursive')
-        GROUP BY bucket, attributeValue
-        ORDER BY bucket ASC
-        FORMAT JSON
-
 -- builder:containers:containerSumTimeseriesQuery:memory-average  [40d16060]
 SELECT
           toStartOfInterval(metrics_sum.TimeUnix, INTERVAL 300 SECOND) AS bucket,
@@ -1323,22 +1367,6 @@ SELECT
           AND metrics_sum.ResourceAttributes['container.name'] = 'api'
           AND metrics_sum.ResourceAttributes['k8s.pod.name'] = ''
           AND metrics_sum.MetricName IN ('container.memory.usage.total')
-        GROUP BY bucket, attributeValue
-        ORDER BY bucket ASC
-        FORMAT JSON
-
--- builder:containers:containerSumTimeseriesQuery:network  [45d4d8c9]
-SELECT
-          toStartOfInterval(metrics_sum.TimeUnix, INTERVAL 300 SECOND) AS bucket,
-          multiIf(metrics_sum.MetricName = 'container.network.io.usage.rx_bytes', 'receive', metrics_sum.MetricName = 'container.network.io.usage.tx_bytes', 'transmit', '') AS attributeValue,
-          sum(metrics_sum.Value) AS sumValue
-        FROM metrics_sum
-        WHERE metrics_sum.OrgId = 'org_sql_catalog'
-          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
-          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
-          AND metrics_sum.ResourceAttributes['container.name'] = 'api'
-          AND metrics_sum.ResourceAttributes['k8s.pod.name'] = ''
-          AND metrics_sum.MetricName IN ('container.network.io.usage.rx_bytes', 'container.network.io.usage.tx_bytes')
         GROUP BY bucket, attributeValue
         ORDER BY bucket ASC
         FORMAT JSON

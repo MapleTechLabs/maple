@@ -22,9 +22,9 @@ function widgets(clusterName?: string): WidgetDef[] {
 			dataSource: metricsTimeseries({
 				id: "k8s-nodes",
 				name: "Nodes",
-				metricName: "k8s.node.condition_ready",
+				metricName: "k8s.node.condition",
 				metricType: "gauge",
-				whereClause: where,
+				whereClause: combineWhere(where, 'attr.type = "Ready"'),
 				groupBy: ["resource.k8s.node.name"],
 			}),
 			display: { title: "Node Ready Status", ...CHART_DISPLAY_LINE, unit: "number" },

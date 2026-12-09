@@ -30,6 +30,7 @@ import * as Datasources from "@maple/domain/tinybird/datasources"
 import { orgIdParam } from "../tables"
 import { containerRuntimeExpr, deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
 import { avgIfOrZero, facetAttrExpr, maxIfOrZero, type FacetOutput } from "./query-helpers"
+import { metricDeltaExpr } from "./metrics"
 import { finiteOrZero } from "./format"
 import type { SortDirection } from "./infra"
 import { Array as Arr } from "effect"
@@ -497,10 +498,13 @@ export function containerGaugeTimeseriesQuery(opts: ContainerGaugeTimeseriesOpts
 		.format("JSON")
 }
 
-// Container sum time-series — metrics_sum families. Cumulative counters
-// (network, block IO) surface bucketed sums: the UI renders relative shape,
-// not exact bytes/sec. Sampled non-monotonic sums (memory bytes) must set `average`
-// instead: summing samples would inflate the chart by samples-per-bucket.
+// Container sum time-series — metrics_sum families. Sampled non-monotonic sums
+// (memory bytes) set `average: true` so samples per bucket are averaged rather
+// than summed. Cumulative counters (network, block IO) compute reset-aware
+// bytes/sec rates using `metricDeltaExpr` (matching `hostNetworkTimeseriesQuery`).
+
+const COUNTER_LOOKBACK_SECONDS = 300
+const mapSort = CH.defineUntypedFn<[CH.Expr<unknown>]>("mapSort")
 
 export interface ContainerSumTimeseriesOpts {
 	containerName: string
@@ -546,6 +550,101 @@ export function containerSumTimeseriesQuery(opts: ContainerSumTimeseriesOpts) {
 			$.ResourceAttributes.get("k8s.pod.name").eq(""),
 			$.MetricName.in_(...opts.metricNames),
 		])
+		.groupBy("bucket", "attributeValue")
+		.orderBy(["bucket", "asc"])
+		.format("JSON")
+}
+
+/**
+ * Reset-aware per-second rate time series for cumulative container counters
+ * (Docker network rx/tx bytes and block I/O bytes), mirroring `hostNetworkTimeseriesQuery`.
+ */
+export function containerCounterRateTimeseriesQuery(opts: Omit<ContainerSumTimeseriesOpts, "average">) {
+	const labels = opts.metricLabels
+	const deltas = from(Datasources.metricsSum)
+		.select(($) => {
+			const attributesHash = CH.cityHash64(mapSort($.Attributes))
+			const resourceHash = CH.cityHash64(mapSort($.ResourceAttributes))
+			const previousSample = CH.windowSpec({
+				partitionBy: [$.ServiceName, $.MetricName, attributesHash, resourceHash],
+				orderBy: [[$.TimeUnix, "asc"]],
+				frame: CH.rowsBetween(CH.preceding(1), CH.currentRow),
+			})
+			const previousTime = CH.over(CH.lagInFrame($.TimeUnix, 1, $.TimeUnix), previousSample)
+			const isDelta = CH.dynamicColumn<number>("AggregationTemporality").eq(1)
+			const secondsSince = (fromTime: CH.Expr<DateTime.Utc>) =>
+				CH.toUnixTimestamp64Nano($.TimeUnix).div(1e9).sub(CH.toUnixTimestamp64Nano(fromTime).div(1e9))
+			return {
+				TimeUnix: $.TimeUnix,
+				attributeValue:
+					labels !== undefined && labels.length > 0
+						? CH.multiIf(
+								Arr.map(
+									labels,
+									([metricName, label]) =>
+										[$.MetricName.eq(metricName), CH.lit(label)] as const,
+								),
+								CH.lit(""),
+							)
+						: opts.groupByAttributeKey
+							? $.Attributes.get(opts.groupByAttributeKey)
+							: CH.lit(""),
+				series: CH.cityHash64($.ServiceName, $.MetricName, attributesHash, resourceHash),
+				delta: metricDeltaExpr({
+					value: $.Value,
+					previousValue: CH.over(CH.lagInFrame($.Value, 1, $.Value), previousSample),
+					startTime: $.StartTimeUnix,
+					previousTime,
+					time: $.TimeUnix,
+					isDeltaTemporality: isDelta,
+				}),
+				elapsedSeconds: CH.multiIf(
+					[
+						[
+							$.StartTimeUnix.lt($.TimeUnix).and(
+								CH.or(
+									isDelta.and(CH.toUnixTimestamp64Nano($.StartTimeUnix).gt(0)),
+									$.StartTimeUnix.gt(previousTime),
+								),
+							),
+							secondsSince($.StartTimeUnix),
+						],
+					],
+					secondsSince(previousTime),
+				),
+			}
+		})
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			$.TimeUnix.gte(
+				CH.intervalSub(
+					param.dateTime("startTime"),
+					CH.greatest_(param.int("bucketSeconds"), CH.lit(COUNTER_LOOKBACK_SECONDS)),
+				),
+			),
+			$.TimeUnix.lte(param.dateTime("endTime")),
+			$.ResourceAttributes.get("container.name").eq(opts.containerName),
+			CH.when(opts.hostName, (v: string) => $.ResourceAttributes.get("host.name").eq(v)),
+			$.ResourceAttributes.get("k8s.pod.name").eq(""),
+			$.MetricName.in_(...opts.metricNames),
+		])
+
+	const seriesRates = fromQuery(deltas, "deltas")
+		.select(($) => ({
+			bucket: CH.toStartOfInterval($.TimeUnix, param.int("bucketSeconds")),
+			attributeValue: $.attributeValue,
+			series: $.series,
+			rate: CH.sum($.delta).div(CH.sum($.elapsedSeconds)),
+		}))
+		.where(($) => [$.TimeUnix.gte(param.dateTime("startTime")), $.elapsedSeconds.gt(0)])
+		.groupBy("bucket", "attributeValue", "series")
+
+	return fromQuery(seriesRates, "series_rates")
+		.select(($) => ({
+			bucket: $.bucket,
+			attributeValue: $.attributeValue,
+			sumValue: finiteOrZero(CH.sum($.rate)),
+		}))
 		.groupBy("bucket", "attributeValue")
 		.orderBy(["bucket", "asc"])
 		.format("JSON")

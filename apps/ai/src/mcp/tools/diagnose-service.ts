@@ -26,6 +26,11 @@ const platformEntity = (kind: string) => {
 				kind: "planetscale_database",
 				trend: "CPU, memory, storage and connections over the window",
 			}
+		case "vercel_projects":
+			return {
+				kind: "vercel_project",
+				trend: "requests, 5xx, cache mix, latency and deployments over the window",
+			}
 		default:
 			return { kind: "railway_service", trend: "CPU and memory against its limits over the window" }
 	}
