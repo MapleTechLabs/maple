@@ -424,4 +424,195 @@ describe("AlertFlowWorkflow (WorkflowEngine.layerMemory + TestClock)", () => {
 			}).pipe(Effect.provide(runOnMemory(ports)))
 		},
 	)
+
+	it.effect(
+		"seeds trigger signal for lifecycle paths so a resolved branch reads signal.<trigger>.value",
+		() => {
+			const graph = decodeGraph({
+				nodes: [
+					{ id: "sig_a", kind: "signal", rule_id: ruleA },
+					{ id: "notify_open", kind: "notify", destination_ids: [dest1], severity: "critical" },
+					{ id: "resolved", kind: "incident_event", event: { type: "resolved" } },
+					{
+						id: "check_val",
+						kind: "branch",
+						paths: [
+							{
+								id: "high",
+								when: [{ field: "signal.sig_a.value", op: "gte", value: 5 }],
+							},
+						],
+					},
+					{ id: "notify_high", kind: "notify", destination_ids: [dest1], severity: "warning" },
+					{ id: "notify_low", kind: "notify", destination_ids: [dest1], severity: "warning" },
+				],
+				edges: [
+					{ from: "sig_a", to: "notify_open" },
+					{ from: "resolved", to: "check_val" },
+					{ from: "check_val.high", to: "notify_high" },
+					{ from: "check_val.otherwise", to: "notify_low" },
+				],
+			})
+
+			let incident: IncidentFact | null = null
+			const actedNodes: Array<string> = []
+			const ports = makeStubPorts(graph, {
+				isTriggerBreaching: () => Effect.succeed(false),
+				act: (_p, _f, node) => {
+					actedNodes.push(node.id)
+					if (incident === null) {
+						incident = {
+							id: "0199e000-0000-7000-8000-000000000998" as IncidentFact["id"],
+							status: "open",
+							acknowledgedAt: null,
+							firstTriggeredAt: 0,
+						}
+					}
+					return Effect.succeed({
+						outcome: "sent",
+						detail: "notify: 1 queued",
+						incidentId: incident.id,
+						output: { queued: 1 },
+					})
+				},
+				readIncident: () => Effect.succeed(incident),
+				resolveRunIncident: () =>
+					Effect.sync(() => {
+						if (incident !== null) incident = { ...incident, status: "resolved" }
+					}),
+			})
+
+			return Effect.gen(function* () {
+				// Start with empty `signals` just like AlertFlowRunner's immutable replay seed.
+				const base = makePayload()
+				const result = yield* AlertFlowWorkflow.execute({
+					...base,
+					initialContext: { ...base.initialContext, signals: {} },
+				})
+				assert.isTrue(result.acted)
+				assert.deepStrictEqual(actedNodes, ["notify_open", "notify_high"])
+			}).pipe(Effect.provide(runOnMemory(ports)))
+		},
+	)
+
+	it.effect(
+		"preserves a correlated signal sample over a gather path's inherited trigger value at an AND-join regardless of edge order",
+		() => {
+			const graph = decodeGraph({
+				nodes: [
+					{ id: "sig_a", kind: "signal", rule_id: ruleA },
+					{ id: "sig_b", kind: "signal", rule_id: ruleB },
+					{ id: "corr", kind: "correlate", mode: "all", within_minutes: 5, match_groups_on: [] },
+					{ id: "g", kind: "gather", items: [{ type: "error_traces", limit: 5 }] },
+					{
+						id: "route",
+						kind: "branch",
+						paths: [
+							{
+								id: "still_high",
+								when: [{ field: "signal.sig_a.value", op: "gte", value: 5 }],
+							},
+						],
+					},
+					{ id: "notify_high", kind: "notify", destination_ids: [dest1], severity: "critical" },
+					{ id: "notify_low", kind: "notify", destination_ids: [dest1], severity: "warning" },
+				],
+				edges: [
+					{ from: "sig_a", to: "corr" },
+					{ from: "sig_b", to: "corr" },
+					{ from: "sig_a", to: "g" },
+					// Place `g` (which inherited sig_a trigger value = 10) AFTER `corr` (which observed 2).
+					{ from: "corr.met", to: "route" },
+					{ from: "g", to: "route" },
+					{ from: "route.still_high", to: "notify_high" },
+					{ from: "route.otherwise", to: "notify_low" },
+				],
+			})
+
+			const actedNodes: Array<string> = []
+			const ports = makeStubPorts(graph, {
+				readSignals: () =>
+					Effect.succeed({
+						signals: new Map([
+							[`${ruleA}\u0000__total__`, 0],
+							[`${ruleB}\u0000__total__`, 0],
+						]),
+						values: new Map([
+							[`${ruleA}\u0000__total__`, { value: 2, severity: "warning" }],
+							[`${ruleB}\u0000__total__`, { value: 42, severity: "critical" }],
+						]),
+					}),
+				act: (_p, _f, node) => {
+					actedNodes.push(node.id)
+					return Effect.succeed({
+						outcome: "would_send",
+						detail: "shadow",
+						incidentId: null,
+						output: null,
+					})
+				},
+			})
+
+			return Effect.gen(function* () {
+				const result = yield* AlertFlowWorkflow.execute(makePayload({ mode: "shadow" }))
+				assert.isTrue(result.acted)
+				// sig_a dropped from 10 to 2 at correlate time, so branch must take `otherwise` (notify_low).
+				assert.deepStrictEqual(actedNodes, ["notify_low"])
+			}).pipe(Effect.provide(runOnMemory(ports)))
+		},
+	)
+
+	it.effect(
+		"passes distinct phase-scoped idempotency keys when a notify node is shared between signal and resolved phases",
+		() => {
+			const graph = decodeGraph({
+				nodes: [
+					{ id: "sig_a", kind: "signal", rule_id: ruleA },
+					{ id: "resolved", kind: "incident_event", event: { type: "resolved" } },
+					{ id: "shared_notify", kind: "notify", destination_ids: [dest1], severity: "critical" },
+				],
+				edges: [
+					{ from: "sig_a", to: "shared_notify" },
+					{ from: "resolved", to: "shared_notify" },
+				],
+			})
+
+			let incident: IncidentFact | null = null
+			const actCalls: Array<{ readonly nodeId: string; readonly key: string | undefined }> = []
+			const ports = makeStubPorts(graph, {
+				isTriggerBreaching: () => Effect.succeed(false),
+				act: (_p, _f, node, _a, _s, _c, _now, idempotencyKey) => {
+					actCalls.push({ nodeId: node.id, key: idempotencyKey })
+					if (incident === null) {
+						incident = {
+							id: "0199e000-0000-7000-8000-000000000997" as IncidentFact["id"],
+							status: "open",
+							acknowledgedAt: null,
+							firstTriggeredAt: 0,
+						}
+					}
+					return Effect.succeed({
+						outcome: "sent",
+						detail: "notify: 1 queued",
+						incidentId: incident.id,
+						output: { queued: 1 },
+					})
+				},
+				readIncident: () => Effect.succeed(incident),
+				resolveRunIncident: () =>
+					Effect.sync(() => {
+						if (incident !== null) incident = { ...incident, status: "resolved" }
+					}),
+			})
+
+			return Effect.gen(function* () {
+				const result = yield* AlertFlowWorkflow.execute(makePayload())
+				assert.isTrue(result.acted)
+				assert.deepStrictEqual(actCalls, [
+					{ nodeId: "shared_notify", key: undefined },
+					{ nodeId: "shared_notify", key: "lifecycle:resolved:shared_notify" },
+				])
+			}).pipe(Effect.provide(runOnMemory(ports)))
+		},
+	)
 })

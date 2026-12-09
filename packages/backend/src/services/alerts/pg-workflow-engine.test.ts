@@ -16,10 +16,13 @@ import { Activity, DurableClock, DurableDeferred, Workflow } from "effect/workfl
 import {
 	completeFlowDeferred,
 	CurrentWorkflowTx,
+	decodeInterruptSignalReason,
 	interruptFlowRun,
+	nodeIdFromClockName,
 	PgWorkflowTransactional,
 	readInterruptReason,
 	runClaimedWorkflow,
+	WorkflowActivityCommitter,
 	WorkflowActivityProjection,
 } from "./pg-workflow-engine"
 
@@ -933,4 +936,88 @@ describe("PgWorkflowEngine", () => {
 			assert.strictEqual(done.status, "cancelled")
 		}).pipe(Effect.provide(testDb.layer))
 	})
+
+	it.effect(
+		"ignores unconfirmed commitSuccessInTx when the caller transaction rolls back before returning a fallback value",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+
+			const execute = () =>
+				Effect.gen(function* () {
+					const database = yield* Database
+					const val = yield* Activity.make({
+						name: "caller:tx:rollback",
+						success: Schema.String,
+						execute: Effect.gen(function* () {
+							const committer = yield* WorkflowActivityCommitter
+							// Simulate a caller tx that writes the journal row, then rolls back before commit.
+							yield* database
+								.execute((db) =>
+									db.transaction(
+										Effect.gen(function* () {
+											yield* committer.commitSuccessInTx(db, "rolled_back_value", 1_000)
+											return yield* new DatabaseError({
+												message: "forced rollback",
+												cause: "forced",
+											})
+										}),
+									),
+								)
+								.pipe(Effect.ignore)
+							// Notice `committer.confirmCommitted()` was NOT called; return the fallback value.
+							return "fallback_value"
+						}),
+					})
+					return { status: "completed" as const, value: val }
+				})
+
+			return Effect.gen(function* () {
+				const database = yield* Database
+				const run1 = yield* seedRun(1)
+				const res = yield* runClaimedWorkflow({
+					database,
+					now: Effect.succeed(1_000),
+					run: run1,
+					decideAt: 1_000,
+					workflow: TestWorkflow,
+					payload: { runId },
+					execute,
+					onSuspend: (_db, _run, earliest, decideAt) =>
+						Effect.succeed({ status: "running", nextWakeAt: earliest ?? decideAt + 60_000 }),
+					statusForSuccess: (v) => v.status,
+					leaseRenewMs: null,
+				})
+				assert.strictEqual(res.outcome, "completed")
+				if (res.outcome === "completed") {
+					assert.strictEqual(res.value.value, "fallback_value")
+				}
+				const journaled = yield* database.execute((db) =>
+					db.run(
+						PG.from(AlertFlowActivities)
+							.select("name", "exitJson")
+							.where(($) => [$.runId.eq(runId)]),
+					),
+				)
+				assert.strictEqual(journaled.length, 1)
+				assert.strictEqual(journaled[0]?.name, "caller:tx:rollback")
+				assert.deepStrictEqual(journaled[0]?.exitJson, { _tag: "Success", value: "fallback_value" })
+			}).pipe(Effect.provide(testDb.layer))
+		},
+	)
+
+	it.effect("extracts node ids from lifecycle-prefixed clock names and decodes interrupt reasons", () =>
+		Effect.sync(() => {
+			assert.strictEqual(nodeIdFromClockName("DurableClock/wait:w1"), "w1")
+			assert.strictEqual(nodeIdFromClockName("DurableClock/lifecycle:res:wait:w1"), "w1")
+			assert.strictEqual(nodeIdFromClockName("DurableClock/lifecycle:res:investigate:inv_1"), "inv_1")
+			assert.strictEqual(
+				decodeInterruptSignalReason(
+					{ _tag: "Success", value: { reason: "the flow was disabled", resolveIncident: true } },
+					"fallback",
+				),
+				"the flow was disabled",
+			)
+			assert.strictEqual(decodeInterruptSignalReason(null, "fallback"), "fallback")
+		}),
+	)
 })

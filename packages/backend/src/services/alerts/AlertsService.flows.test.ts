@@ -2097,4 +2097,285 @@ describe("workflow engine v2 durability and consistency invariants", () => {
 			}).pipe(Effect.provide(setup(state)))
 		},
 	)
+
+	it.effect(
+		"retries investigation admission after a transient DB failure instead of permanently memoizing refusal (F10)",
+		() => {
+			const state = { tracesAggregateRows: errorRateRows(10) }
+			const testDb = createTestDb(trackedDbs)
+			return Effect.gen(function* () {
+				const alerts = yield* alertServices
+				const flows = yield* AlertFlowsService
+				const database = yield* Database
+				const destination = yield* createWebhookDestination(alerts, orgId, userId)
+				const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
+				yield* flows.create(
+					orgId,
+					userId,
+					adminGrants,
+					new AlertFlowUpsertRequest({
+						mode: "live",
+						name: "Transient admit failure retry",
+						graph: decodeGraph({
+							nodes: [
+								{ id: "errors", kind: "signal", rule_id: rule.id },
+								{ id: "inv", kind: "investigate", timeout_minutes: 10 },
+								{
+									id: "tell",
+									kind: "notify",
+									destination_ids: [destination.id],
+									severity: "critical",
+								},
+							],
+							edges: [
+								{ from: "errors", to: "inv" },
+								{ from: "inv.diagnosis", to: "tell" },
+							],
+						}),
+					}),
+				)
+				// Force the first `investigations` insert to fail with a transient DB error.
+				// Use a Postgres sequence because `nextval` is non-transactional and survives rollback.
+				yield* Effect.promise(() => executeSql(testDb, `CREATE SEQUENCE fail_inv_admit_once_seq`))
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						`CREATE OR REPLACE FUNCTION fail_inv_admit_once_fn() RETURNS trigger AS $$
+						BEGIN
+							IF nextval('fail_inv_admit_once_seq') = 1 THEN
+								RAISE EXCEPTION 'simulated transient investigation admission db blip';
+							END IF;
+							RETURN NEW;
+						END;
+						$$ LANGUAGE plpgsql`,
+					),
+				)
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						`CREATE TRIGGER fail_inv_admit_once BEFORE INSERT ON investigations
+						FOR EACH ROW EXECUTE FUNCTION fail_inv_admit_once_fn()`,
+					),
+				)
+
+				// Tick 2 opens the breach & hits the transient DB blip; Tick 3 retries and admits cleanly!
+				yield* minutes(2)
+				const invAfterBlip = yield* database.execute((db) =>
+					db.run(
+						PG.from(Investigations)
+							.select("id")
+							.where(($) => [$.orgId.eq(orgId)]),
+					),
+				)
+				assert.strictEqual(invAfterBlip.length, 0)
+				const stepsAfterBlip = yield* runSteps
+				assert.isFalse(Arr.some(stepsAfterBlip, (s) => s.nodeId === "inv" && s.port === "timeout"))
+
+				// Next tick: retry succeeds and admits the investigation cleanly!
+				yield* minutes(1)
+				const invAfterRetry = yield* database.execute((db) =>
+					db.run(
+						PG.from(Investigations)
+							.select("id", "status")
+							.where(($) => [$.orgId.eq(orgId)]),
+					),
+				)
+				assert.strictEqual(invAfterRetry.length, 1)
+				assert.strictEqual(invAfterRetry[0]?.status, "investigating")
+			}).pipe(
+				Effect.provide(
+					Layer.merge(
+						makeLayer(testDb, makeWarehouseStub(state), { chatSessions: stubChatSessions() }),
+						testDb.layer,
+					),
+				),
+			)
+		},
+	)
+
+	it.effect(
+		"retries investigation kickoff after a transient defect instead of permanently memoizing unavailable (F11)",
+		() => {
+			const state = { tracesAggregateRows: errorRateRows(10) }
+			let sessionLookups = 0
+			let turnsStarted = 0
+			const flakySessions: ChatSessionsApi = {
+				session: (sessionId) => {
+					sessionLookups += 1
+					if (sessionLookups === 1) {
+						throw new Error("simulated transient ChatSessions stub defect")
+					}
+					return fakeChatSessions(() => ({
+						beginTurn: async (input: { sessionId: string; messageId: string }) => {
+							turnsStarted += 1
+							return {
+								cursor: 0,
+								messageId: input.messageId,
+								turnMessageId: input.messageId,
+							}
+						},
+					})).session(sessionId)
+				},
+			}
+			return Effect.gen(function* () {
+				const alerts = yield* alertServices
+				const flows = yield* AlertFlowsService
+				const destination = yield* createWebhookDestination(alerts, orgId, userId)
+				const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
+				yield* flows.create(
+					orgId,
+					userId,
+					adminGrants,
+					new AlertFlowUpsertRequest({
+						mode: "live",
+						name: "Transient kickoff retry",
+						graph: decodeGraph({
+							nodes: [
+								{ id: "errors", kind: "signal", rule_id: rule.id },
+								{ id: "inv", kind: "investigate", timeout_minutes: 10 },
+								{
+									id: "tell",
+									kind: "notify",
+									destination_ids: [destination.id],
+									severity: "critical",
+								},
+							],
+							edges: [
+								{ from: "errors", to: "inv" },
+								{ from: "inv.timeout", to: "tell" },
+							],
+						}),
+					}),
+				)
+				// Tick 2: breach opens, admit succeeds, first kickoff hits transient defect -> NOT memoized as unavailable.
+				yield* minutes(2)
+				assert.strictEqual(sessionLookups, 1)
+				assert.strictEqual(turnsStarted, 0)
+				const stepsAfterBlip = yield* runSteps
+				assert.isFalse(Arr.some(stepsAfterBlip, (s) => s.nodeId === "inv" && s.port === "timeout"))
+
+				// Tick 3: kickoff retries and starts the autonomous turn cleanly!
+				yield* minutes(1)
+				assert.strictEqual(sessionLookups, 2)
+				assert.strictEqual(turnsStarted, 1)
+				const stepsAfterRetry = yield* runSteps
+				assert.isFalse(Arr.some(stepsAfterRetry, (s) => s.nodeId === "inv" && s.port === "timeout"))
+			}).pipe(Effect.provide(setup(state, undefined, flakySessions)))
+		},
+	)
+
+	it.effect(
+		"preserves the stored flow-disabled stop reason on the incident timeline when draining a legacy v1 run",
+		() => {
+			const state = { tracesAggregateRows: errorRateRows(10) }
+			return Effect.gen(function* () {
+				const alerts = yield* alertServices
+				const flows = yield* AlertFlowsService
+				const database = yield* Database
+				const destination = yield* createWebhookDestination(alerts, orgId, userId)
+				const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
+				const created = yield* flows.create(
+					orgId,
+					userId,
+					adminGrants,
+					new AlertFlowUpsertRequest({
+						mode: "live",
+						name: "Legacy v1 disable reason",
+						graph: graphFor(rule.id, destination.id),
+					}),
+				)
+				yield* minutes(3)
+				// Downgrade the active run to engineVersion = 1 to simulate a pre-deploy v1 run draining.
+				yield* database.execute((db) =>
+					db.run(
+						PG.update(AlertFlowRuns)
+							.set({ engineVersion: 1 })
+							.where(($) => [$.orgId.eq(orgId), $.flowId.eq(created.id)]),
+					),
+				)
+				yield* flows.update(
+					orgId,
+					userId,
+					adminGrants,
+					created.id,
+					new AlertFlowPatchRequest({ enabled: false }),
+				)
+				yield* minutes(1)
+				const events = yield* database.execute((db) =>
+					db.run(
+						PG.from(AlertIncidentEvents)
+							.select("type", "detail")
+							.where(($) => [$.orgId.eq(orgId), $.type.eq("resolved")]),
+					),
+				)
+				assert.strictEqual(events.length, 1)
+				assert.strictEqual(events[0]?.detail, "Resolved: the flow was disabled")
+			}).pipe(Effect.provide(setup(state)))
+		},
+	)
+
+	it.effect(
+		"queues both trigger and resolution notifications when signal and resolved phases share a notify node",
+		() => {
+			const state = { tracesAggregateRows: errorRateRows(10) }
+			return Effect.gen(function* () {
+				const alerts = yield* alertServices
+				const flows = yield* AlertFlowsService
+				const database = yield* Database
+				const destination = yield* createWebhookDestination(alerts, orgId, userId)
+				const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
+				yield* flows.create(
+					orgId,
+					userId,
+					adminGrants,
+					new AlertFlowUpsertRequest({
+						mode: "live",
+						name: "Shared notify across signal and resolved",
+						graph: decodeGraph({
+							nodes: [
+								{ id: "errors", kind: "signal", rule_id: rule.id },
+								{ id: "resolved", kind: "incident_event", event: { type: "resolved" } },
+								{
+									id: "tell",
+									kind: "notify",
+									destination_ids: [destination.id],
+									severity: "critical",
+								},
+							],
+							edges: [
+								{ from: "errors", to: "tell" },
+								{ from: "resolved", to: "tell" },
+							],
+						}),
+					}),
+				)
+				yield* minutes(3)
+				const triggerDeliveries = yield* database.execute((db) =>
+					db.run(
+						PG.from(AlertDeliveryEvents)
+							.select("eventType")
+							.where(($) => [$.orgId.eq(orgId)]),
+					),
+				)
+				assert.deepStrictEqual(
+					Arr.map(triggerDeliveries, (d) => d.eventType),
+					["trigger"],
+				)
+
+				// Signal recovers -> incident auto-resolves -> shared `tell` runs again for resolved phase!
+				state.tracesAggregateRows = errorRateRows(0)
+				yield* minutes(4)
+				const allDeliveries = yield* database.execute((db) =>
+					db.run(
+						PG.from(AlertDeliveryEvents)
+							.select("eventType")
+							.where(($) => [$.orgId.eq(orgId)]),
+					),
+				)
+				const resolveDeliveries = Arr.filter(allDeliveries, (d) => d.eventType === "resolve")
+				// Auto-resolve queues the incident's own all-clear + the shared resolved-phase notify queues its own resolve delivery.
+				assert.isAtLeast(resolveDeliveries.length, 2)
+			}).pipe(Effect.provide(setup(state)))
+		},
+	)
 })

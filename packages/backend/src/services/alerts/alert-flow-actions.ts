@@ -46,6 +46,11 @@ export interface AlertFlowActInput {
 	readonly runId: AlertFlowRunId
 	/** The node acting: each node acts at most once per run, however often its tick is retried. */
 	readonly nodeId: string
+	/**
+	 * Optional phase-scoped idempotency key when a shared node runs in a lifecycle phase
+	 * (`lifecycle:<eventId>:<nodeId>`). Defaults to `nodeId`.
+	 */
+	readonly idempotencyKey?: string
 	/** The runner's claim on the run: the act commits only while it still holds it. */
 	readonly attempt: number
 	readonly triggerRuleId: AlertRuleId
@@ -220,12 +225,32 @@ export const makeAlertFlowActions = (options: {
 						? yield* dbExecute((db) => loadEscalationChain(db, input.orgId, action.chainId))
 						: null
 				const deliveries = prepared?.deliveries ?? []
-				return yield* dbExecute((db) =>
+				const deliveryKeySuffix = input.idempotencyKey ?? input.nodeId
+				const isPhaseScopedReplay =
+					input.idempotencyKey !== undefined && input.idempotencyKey !== input.nodeId
+				const txOutcome = yield* dbExecute((db) =>
 					db.transaction(
 						Effect.gen(function* (): Effect.fn.Return<
 							FlowActTxOutcome,
 							AlertPersistenceError | MapleDbError
 						> {
+							let statusPageSkippedResolved = false
+							if (action.kind === "status_page" && !isNew) {
+								// Lock the alert incident BEFORE locking the flow run so this matches
+								// `closeIncident`'s incident -> flow_run lock order and never AB-BA
+								// deadlocks with concurrent resolution, while still preventing a
+								// status-page entry from opening on an already-resolved incident.
+								const currentIncident = yield* db.run(
+									PG.from(AlertIncidents)
+										.select("status")
+										.where(($) => [$.orgId.eq(input.orgId), $.id.eq(incident.id)])
+										.forUpdate()
+										.limit(1),
+								)
+								if (currentIncident[0]?.status !== "open") {
+									statusPageSkippedResolved = true
+								}
+							}
 							// Locks the run: a tick whose claim lapsed acts on a run another tick now holds
 							// at most after that tick commits, and then finds the attempt moved and stops.
 							const held = yield* db.run(
@@ -243,17 +268,20 @@ export const makeAlertFlowActions = (options: {
 									message: "The alert flow run's claim lapsed",
 								})
 							// A node that already acted (a retried tick) acts no more; two notify nodes to one
-							// destination each send.
-							const acted = yield* db.run(
-								PG.from(AlertFlowRunSteps)
-									.select("outcome", "outputJson")
-									.where(($) => [
-										$.runId.eq(input.runId),
-										$.nodeId.eq(input.nodeId),
-										$.outcome.in_("sent", "failed", "passed"),
-									])
-									.limit(1),
-							)
+							// destination each send. For phase-scoped v2 lifecycle executions of a shared node,
+							// `alert_flow_activities` (keyed by phase-prefixed activity name) guards retries.
+							const acted = isPhaseScopedReplay
+								? []
+								: yield* db.run(
+										PG.from(AlertFlowRunSteps)
+											.select("outcome", "outputJson")
+											.where(($) => [
+												$.runId.eq(input.runId),
+												$.nodeId.eq(input.nodeId),
+												$.outcome.in_("sent", "failed", "passed"),
+											])
+											.limit(1),
+									)
 							// A retried notify reports what its first attempt queued, so "reached nobody" holds.
 							const prior = acted[0]
 							if (prior !== undefined) {
@@ -316,7 +344,7 @@ export const makeAlertFlowActions = (options: {
 								Arr.map(deliveries, (delivery) => ({
 									...delivery,
 									incidentId: incident.id,
-									keySuffix: input.nodeId,
+									keySuffix: deliveryKeySuffix,
 								})),
 							)
 							if (chain !== null && prepared?.payload != null)
@@ -331,21 +359,9 @@ export const makeAlertFlowActions = (options: {
 									payload: prepared.payload,
 									nowMs: input.nowMs,
 								})
-							let statusPageSkippedResolved = false
 							let shown: FlowComponentOutcome | null = null
 							if (action.kind === "status_page") {
-								// Lock and recheck the alert incident inside the action transaction so
-								// concurrent signal recovery cannot resolve the incident and finish
-								// status-page cleanup before we open a brand-new status-page entry.
-								const currentIncident = yield* db.run(
-									PG.from(AlertIncidents)
-										.select("status")
-										.where(($) => [$.orgId.eq(input.orgId), $.id.eq(incident.id)])
-										.forUpdate()
-										.limit(1),
-								)
-								if (currentIncident[0]?.status !== "open") {
-									statusPageSkippedResolved = true
+								if (statusPageSkippedResolved) {
 									shown = "unchanged"
 								} else {
 									shown = yield* openForFlowComponent(db, {
@@ -432,6 +448,10 @@ export const makeAlertFlowActions = (options: {
 						}),
 					),
 				)
+				if (txOutcome._tag === "Acted" && Option.isSome(committer)) {
+					committer.value.confirmCommitted()
+				}
+				return txOutcome
 			}).pipe(Effect.mapError(toFlowPersistenceError))
 
 		const initial = yield* flowIncident(input, normalized)

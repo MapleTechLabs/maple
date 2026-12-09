@@ -272,6 +272,7 @@ export interface AlertFlowPortsApi {
 		severity: "warning" | "critical",
 		context: FlowRunContext,
 		nowMs: number,
+		idempotencyKey?: string,
 	) => Effect.Effect<FlowActStepOutcome>
 	readonly readIncident: (orgId: OrgId, runId: AlertFlowRunId) => Effect.Effect<IncidentFact | null>
 	readonly countRepeatedIncidents: (
@@ -322,7 +323,7 @@ interface NodeContextDelta {
 	readonly diagnosis?: FlowDiagnosisFacts | null
 }
 
-interface DiagnosisProvenance {
+interface ValueProvenance {
 	readonly nodeId: string
 	readonly depth: number
 }
@@ -333,7 +334,8 @@ interface NodeEval {
 	readonly acted: boolean
 	readonly incidentId: string | null
 	readonly context: FlowRunContext
-	readonly diagnosisMeta: DiagnosisProvenance | null
+	readonly signalMeta: Readonly<Record<string, ValueProvenance>>
+	readonly diagnosisMeta: ValueProvenance | null
 }
 
 interface EvalPhase {
@@ -347,13 +349,31 @@ interface EvalPhase {
 const mergeUpstreamEvals = (
 	base: FlowRunContext,
 	upstream: ReadonlyArray<NodeEval>,
-): { readonly context: FlowRunContext; readonly diagnosisMeta: DiagnosisProvenance | null } => {
-	let signals = { ...base.signals }
+): {
+	readonly context: FlowRunContext
+	readonly signalMeta: Readonly<Record<string, ValueProvenance>>
+	readonly diagnosisMeta: ValueProvenance | null
+} => {
+	const signals = { ...base.signals }
+	const signalMeta: Record<string, ValueProvenance> = {}
 	let gather = { ...base.gather }
 	let diagnosis = base.diagnosis
-	let diagnosisMeta: DiagnosisProvenance | null = null
+	let diagnosisMeta: ValueProvenance | null = null
 	for (const item of upstream) {
-		signals = { ...signals, ...item.context.signals }
+		for (const [sigId, sigVal] of Rec.toEntries(item.context.signals)) {
+			const candidate = item.signalMeta[sigId] ?? null
+			const current = signalMeta[sigId] ?? null
+			const shouldAdopt =
+				!(sigId in signals) ||
+				(candidate !== null &&
+					(current === null ||
+						candidate.depth > current.depth ||
+						(candidate.depth === current.depth && candidate.nodeId < current.nodeId)))
+			if (shouldAdopt) {
+				signals[sigId] = sigVal
+				if (candidate !== null) signalMeta[sigId] = candidate
+			}
+		}
 		gather = { ...gather, ...item.context.gather }
 		if (item.context.diagnosis !== null) {
 			const candidate = item.diagnosisMeta
@@ -376,6 +396,7 @@ const mergeUpstreamEvals = (
 			gather,
 			diagnosis,
 		},
+		signalMeta,
 		diagnosisMeta,
 	}
 }
@@ -473,6 +494,17 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 			),
 		)
 
+		// Immutable base context shared by both signal and lifecycle phases: carries the trigger
+		// signal seed so lifecycle branches (e.g. `resolved -> branch` checking `signal.<trigger>.value`)
+		// observe it, while gather/diagnosis outputs stay scoped to the paths that produced them.
+		const baseContext: FlowRunContext = {
+			...payload.initialContext,
+			signals: {
+				[payload.triggerNodeId]: { value: payload.initialContext.trigger.value },
+				...payload.initialContext.signals,
+			},
+		}
+
 		// Per-replay memoization of node evaluations, scoped by phase (`signal` vs `lifecycle:<id>`)
 		// so signal-phase evaluation never caches an `incident_event` node or shared node as inactive.
 		const evalCache = new Map<string, Deferred.Deferred<NodeEval>>()
@@ -522,7 +554,8 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 						takenPort: null,
 						acted: false,
 						incidentId: null,
-						context: payload.initialContext,
+						context: baseContext,
+						signalMeta: {},
 						diagnosisMeta: null,
 					}
 				}
@@ -535,7 +568,8 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 							takenPort: null,
 							acted: false,
 							incidentId: null,
-							context: payload.initialContext,
+							context: baseContext,
+							signalMeta: {},
 							diagnosisMeta: null,
 						}
 					}
@@ -555,7 +589,7 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 									startedAt: payload.startedAt,
 									endedAt: nowMs,
 								},
-								payload.initialContext,
+								baseContext,
 							)
 							return {
 								port: "out",
@@ -571,13 +605,8 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 						takenPort: res.port,
 						acted: false,
 						incidentId: null,
-						context: {
-							...payload.initialContext,
-							signals: {
-								...payload.initialContext.signals,
-								[node.id]: { value: payload.initialContext.trigger.value },
-							},
-						},
+						context: baseContext,
+						signalMeta: {},
 						diagnosisMeta: null,
 					}
 				}
@@ -589,7 +618,8 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 							takenPort: null,
 							acted: false,
 							incidentId: null,
-							context: payload.initialContext,
+							context: baseContext,
+							signalMeta: {},
 							diagnosisMeta: null,
 						}
 					}
@@ -599,7 +629,8 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 						takenPort: fired ? "out" : null,
 						acted: false,
 						incidentId: phase.activeIncident.id,
-						context: payload.initialContext,
+						context: baseContext,
+						signalMeta: {},
 						diagnosisMeta: null,
 					}
 				}
@@ -613,7 +644,8 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 						takenPort: null,
 						acted: false,
 						incidentId: null,
-						context: payload.initialContext,
+						context: baseContext,
+						signalMeta: {},
 						diagnosisMeta: null,
 					}
 				}
@@ -643,7 +675,7 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 					null
 
 				const merged = mergeUpstreamEvals(
-					payload.initialContext,
+					baseContext,
 					Arr.map(matched, ({ res }) => res),
 				)
 
@@ -654,6 +686,7 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 						acted: anyUpstreamActed,
 						incidentId: upstreamIncidentId,
 						context: merged.context,
+						signalMeta: merged.signalMeta,
 						diagnosisMeta: merged.diagnosisMeta,
 					}
 				}
@@ -662,6 +695,7 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 					node,
 					phase,
 					merged.context,
+					merged.signalMeta,
 					merged.diagnosisMeta,
 					anyUpstreamActed,
 					upstreamIncidentId,
@@ -808,7 +842,8 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 			node: AlertFlowNode,
 			phase: EvalPhase,
 			context: FlowRunContext,
-			upstreamDiagnosisMeta: DiagnosisProvenance | null,
+			upstreamSignalMeta: Readonly<Record<string, ValueProvenance>>,
+			upstreamDiagnosisMeta: ValueProvenance | null,
 			upstreamActed: boolean,
 			upstreamIncidentId: string | null,
 		): Effect.Effect<NodeEval, never, WorkflowNodeEnv> =>
@@ -844,6 +879,7 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 							acted: upstreamActed,
 							incidentId: upstreamIncidentId,
 							context,
+							signalMeta: upstreamSignalMeta,
 							diagnosisMeta: upstreamDiagnosisMeta,
 						}
 					}
@@ -1019,6 +1055,13 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 								})
 
 						const nextContext = applyDelta(context, { signals: corrOutcome.signals })
+						const nextSignalMeta = { ...upstreamSignalMeta }
+						for (const sigId of Rec.keys(corrOutcome.signals)) {
+							nextSignalMeta[sigId] = {
+								nodeId: node.id,
+								depth: (upstreamSignalMeta[sigId]?.depth ?? 0) + 1,
+							}
+						}
 						yield* Activity.make({
 							name: `node:${node.id}:record`,
 							success: NodeActivityResultSchema,
@@ -1057,6 +1100,7 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 							acted: upstreamActed,
 							incidentId: upstreamIncidentId,
 							context: nextContext,
+							signalMeta: nextSignalMeta,
 							diagnosisMeta: upstreamDiagnosisMeta,
 						}
 					}
@@ -1136,6 +1180,7 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 							acted: upstreamActed,
 							incidentId: upstreamIncidentId,
 							context,
+							signalMeta: upstreamSignalMeta,
 							diagnosisMeta: upstreamDiagnosisMeta,
 						}
 					}
@@ -1218,6 +1263,7 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 							acted: upstreamActed,
 							incidentId: upstreamIncidentId,
 							context,
+							signalMeta: upstreamSignalMeta,
 							diagnosisMeta: upstreamDiagnosisMeta,
 						}
 					}
@@ -1266,13 +1312,14 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 							context: applyDelta(context, {
 								...(res.gatherDelta === undefined ? undefined : { gather: res.gatherDelta }),
 							}),
+							signalMeta: upstreamSignalMeta,
 							diagnosisMeta: upstreamDiagnosisMeta,
 						}
 					}
 
 					case "investigate": {
 						const ruleName = facts.ruleNames.get(payload.triggerRuleId) ?? "an alert rule"
-						const nextDiagMeta: DiagnosisProvenance = {
+						const nextDiagMeta: ValueProvenance = {
 							nodeId: node.id,
 							depth: (upstreamDiagnosisMeta?.depth ?? 0) + 1,
 						}
@@ -1316,7 +1363,7 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 							}
 							const nextContext = applyDelta(context, { diagnosis: timeoutDiag })
 							yield* Activity.make({
-								name: `inv:${node.id}:refused`,
+								name: actName(`inv:${node.id}:refused`),
 								success: NodeActivityResultSchema,
 								execute: Effect.gen(function* () {
 									const nowMs = yield* currentDecisionNow
@@ -1349,6 +1396,7 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 								acted: upstreamActed,
 								incidentId: upstreamIncidentId,
 								context: nextContext,
+								signalMeta: upstreamSignalMeta,
 								diagnosisMeta: nextDiagMeta,
 							}
 						}
@@ -1415,12 +1463,13 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 								acted: upstreamActed,
 								incidentId: upstreamIncidentId,
 								context: nextContext,
+								signalMeta: upstreamSignalMeta,
 								diagnosisMeta: nextDiagMeta,
 							}
 						}
 
 						// Step 3: await diagnosis deferred raced against timeout clock (with live check before suspend).
-						const invDeferred = investigationDoneDeferred(node.id)
+						const invDeferred = investigationDoneDeferred(actName(node.id))
 						const engine = yield* WorkflowEngine.WorkflowEngine
 						const deadline = admitted.startedAtMs + node.timeout_minutes * MINUTE
 						const priorInv = yield* engine.deferredResult(invDeferred)
@@ -1480,7 +1529,7 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 						const invResult: InvestigationDonePayload = Option.isSome(settledInv)
 							? yield* settledInv.value
 							: yield* DurableDeferred.raceAll({
-									name: `inv:${node.id}:race`,
+									name: actName(`inv:${node.id}:race`),
 									success: InvestigationDonePayload,
 									error: Schema.Never,
 									effects: [
@@ -1490,7 +1539,7 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 											const remaining = Math.max(0, deadline - nowMs)
 											if (remaining > 0) {
 												yield* DurableClock.sleep({
-													name: `investigate:${node.id}`,
+													name: actName(`investigate:${node.id}`),
 													duration: Duration.millis(remaining),
 												})
 											}
@@ -1517,7 +1566,7 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 						// Retire the investigation timeout clock once settled so waitingTokens and
 						// poll-ceiling scheduling no longer treat this finished investigation as pending.
 						const invClock = DurableClock.make({
-							name: `investigate:${node.id}`,
+							name: actName(`investigate:${node.id}`),
 							duration: Duration.zero,
 						})
 						yield* engine.deferredDone(invClock.deferred, {
@@ -1577,6 +1626,7 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 							acted: upstreamActed,
 							incidentId: upstreamIncidentId,
 							context: nextContext,
+							signalMeta: upstreamSignalMeta,
 							diagnosisMeta: nextDiagMeta,
 						}
 					}
@@ -1613,6 +1663,7 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 							acted: upstreamActed,
 							incidentId: upstreamIncidentId,
 							context,
+							signalMeta: upstreamSignalMeta,
 							diagnosisMeta: upstreamDiagnosisMeta,
 						}
 					}
@@ -1632,6 +1683,10 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 											status: node.status,
 										}
 						const severity = node.kind === "status_page" ? "critical" : node.severity
+						const phaseActKey =
+							phase.sharedWithSignal !== null && phase.sharedWithSignal.has(node.id)
+								? `${phase.key}:${node.id}`
+								: undefined
 						const res = yield* Activity.make({
 							name: actName(`act:${node.id}`),
 							success: NodeActivityResultSchema,
@@ -1645,6 +1700,7 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 									severity,
 									context,
 									nowMs,
+									phaseActKey,
 								)
 								yield* attachProjection({
 									nodeId: node.id,
@@ -1676,6 +1732,7 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 							acted: true,
 							incidentId: resolvedIncidentId,
 							context,
+							signalMeta: upstreamSignalMeta,
 							diagnosisMeta: upstreamDiagnosisMeta,
 						}
 					}
@@ -1688,6 +1745,7 @@ export const executeAlertFlowWorkflow = (payload: AlertFlowWorkflowPayload, exec
 							acted: upstreamActed,
 							incidentId: upstreamIncidentId,
 							context,
+							signalMeta: upstreamSignalMeta,
 							diagnosisMeta: upstreamDiagnosisMeta,
 						}
 				}

@@ -87,6 +87,7 @@ import {
 	type DiagnosisReadResult,
 } from "./alert-flow-workflow"
 import {
+	decodeInterruptSignalReason,
 	INTERRUPT_SIGNAL_NAME,
 	PG_WORKFLOW_LEASE_MS,
 	PG_WORKFLOW_LEASE_RENEW_MS,
@@ -332,7 +333,7 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 							),
 							db.run(
 								PG.from(AlertFlowDeferreds)
-									.select("name")
+									.select("name", "exitJson")
 									.where(($) => [
 										$.orgId.eq(run.orgId),
 										$.runId.eq(run.id),
@@ -366,7 +367,10 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 							// A pending durable cancellation, a flow turned off, or a trigger rule deleted or disabled, stops the run.
 							stopReason:
 								interrupts.length > 0
-									? "the alert flow run was cancelled"
+									? decodeInterruptSignalReason(
+											interrupts[0]?.exitJson,
+											"the alert flow run was cancelled",
+										)
 									: !flow.enabled
 										? "the flow was disabled"
 										: !Arr.some(rules, (r) => r.id === run.triggerRuleId && r.enabled)
@@ -1279,17 +1283,18 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 				// carried into `initialContext`, while `signals`, `gather`, and `diagnosis` start empty
 				// so journaled deltas apply strictly along the DAG paths that produced them.
 				const storedContext = decodeContext(run.contextJson)
+				const triggerSeed = Option.isSome(storedContext)
+					? storedContext.value.trigger
+					: {
+							signalNodeId: run.triggerNodeId,
+							value: null,
+							severity: "critical",
+							groupKey: run.groupKey,
+							labels: {},
+						}
 				const seedContext: FlowRunContext = {
-					trigger: Option.isSome(storedContext)
-						? storedContext.value.trigger
-						: {
-								signalNodeId: run.triggerNodeId,
-								value: null,
-								severity: "critical",
-								groupKey: run.groupKey,
-								labels: {},
-							},
-					signals: {},
+					trigger: triggerSeed,
+					signals: { [run.triggerNodeId]: { value: triggerSeed.value } },
 					gather: {},
 					diagnosis: null,
 				}
@@ -1392,18 +1397,18 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 						dieOnPortFailure(alerts.flowSilenced(orgId, ruleId, groupKey, atMs)),
 					gatherItem: (orgId, item, atMs) => gatherItem(orgId, item, atMs),
 					admitInvestigation: (p, flowName, ruleName, node, context, atMs) =>
-						Effect.gen(function* () {
-							const committer = yield* Effect.serviceOption(WorkflowActivityCommitter)
-							const { subject, snapshot } = buildInvestigationPayload(
-								p,
-								flowName,
-								ruleName,
-								node,
-								context,
-							)
-							const investigationId = decodeInvestigationIdSync(runtime.makeUuid())
-							return yield* starter
-								.admit({
+						dieOnPortFailure(
+							Effect.gen(function* () {
+								const committer = yield* Effect.serviceOption(WorkflowActivityCommitter)
+								const { subject, snapshot } = buildInvestigationPayload(
+									p,
+									flowName,
+									ruleName,
+									node,
+									context,
+								)
+								const investigationId = decodeInvestigationIdSync(runtime.makeUuid())
+								const admission = yield* starter.admit({
 									orgId: p.orgId,
 									nowMs: atMs,
 									severity: snapshot.severity,
@@ -1470,78 +1475,56 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 											return true
 										}),
 								})
-								.pipe(
-									Effect.map((admission) =>
-										admission.admitted && admission.value
-											? { investigationId, startedAtMs: atMs }
-											: null,
-									),
-									Effect.catchCause((cause) =>
-										Cause.hasInterruptsOnly(cause)
-											? Effect.interrupt
-											: Effect.logWarning(
-													"Alert flow investigation admission failed",
-												).pipe(
-													Effect.annotateLogs({
-														runId: run.id,
-														error: summarizeCause(cause),
-													}),
-													Effect.as(null),
-												),
+								if (admission.admitted && admission.value) {
+									if (Option.isSome(committer)) {
+										committer.value.confirmCommitted()
+									}
+									return { investigationId, startedAtMs: atMs }
+								}
+								return null
+							}),
+						),
+					kickoffInvestigation: (p, flowName, ruleName, node, context, investigationId, atMs) =>
+						dieOnPortFailure(
+							Effect.gen(function* () {
+								// Check persisted investigation status first so a replay after a finished or failed
+								// turn returns the prior kickoff outcome without starting another autonomous turn.
+								const existing = yield* dbExecute((db) =>
+									db.run(
+										PG.from(Investigations)
+											.select("status")
+											.where(($) => [$.orgId.eq(p.orgId), $.id.eq(investigationId)])
+											.limit(1),
 									),
 								)
-						}),
-					kickoffInvestigation: (p, flowName, ruleName, node, context, investigationId, atMs) =>
-						Effect.gen(function* () {
-							// Check persisted investigation status first so a replay after a finished or failed
-							// turn returns the prior kickoff outcome without starting another autonomous turn.
-							const existing = yield* dbExecute((db) =>
-								db.run(
-									PG.from(Investigations)
-										.select("status")
-										.where(($) => [$.orgId.eq(p.orgId), $.id.eq(investigationId)])
-										.limit(1),
-								),
-							)
-							const status = existing[0]?.status
-							if (status === "diagnosed" || status === "inconclusive") {
-								return "started" as const
-							}
-							if (status === "failed") {
-								return "unavailable" as const
-							}
-							const { subject, snapshot } = buildInvestigationPayload(
-								p,
-								flowName,
-								ruleName,
-								node,
-								context,
-							)
-							const res = yield* starter.startTurn({
-								orgId: p.orgId,
-								investigationId,
-								subject,
-								snapshot,
-								startedBy: { kind: "producer", producer: "incident_triage" },
-								nowMs: atMs,
-								messageId: `alert-flow-kickoff:${investigationId}`,
-							})
-							// `res.started` is true for both a fresh start and an idempotent replay of the
-							// same `messageId` (`duplicate: true`); `reason === "busy"` means a different
-							// turn (e.g. a user chat message) holds the slot so this kickoff was not accepted.
-							return res.started ? ("started" as const) : ("unavailable" as const)
-						}).pipe(
-							Effect.catchCause((cause) =>
-								Cause.hasInterruptsOnly(cause)
-									? Effect.interrupt
-									: Effect.logWarning("Alert flow investigation did not start").pipe(
-											Effect.annotateLogs({
-												runId: run.id,
-												error: summarizeCause(cause),
-											}),
-											Effect.as("unavailable" as const),
-										),
-							),
+								const status = existing[0]?.status
+								if (status === "diagnosed" || status === "inconclusive") {
+									return "started" as const
+								}
+								if (status === "failed") {
+									return "unavailable" as const
+								}
+								const { subject, snapshot } = buildInvestigationPayload(
+									p,
+									flowName,
+									ruleName,
+									node,
+									context,
+								)
+								const res = yield* starter.startTurn({
+									orgId: p.orgId,
+									investigationId,
+									subject,
+									snapshot,
+									startedBy: { kind: "producer", producer: "incident_triage" },
+									nowMs: atMs,
+									messageId: `alert-flow-kickoff:${investigationId}`,
+								})
+								// `res.started` is true for both a fresh start and an idempotent replay of the
+								// same `messageId` (`duplicate: true`); `reason === "busy"` means a different
+								// turn (e.g. a user chat message) holds the slot so this kickoff was not accepted.
+								return res.started ? ("started" as const) : ("unavailable" as const)
+							}),
 						),
 					readDiagnosis: (orgId, investigationId, node) =>
 						dieOnPortFailure(
@@ -1591,7 +1574,7 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 								}),
 							),
 						),
-					act: (p, flowName, node, action, severity, context, atMs) => {
+					act: (p, flowName, node, action, severity, context, atMs, idempotencyKey) => {
 						if (p.mode === "shadow") {
 							return Effect.succeed({
 								outcome: "would_send" as const,
@@ -1609,6 +1592,7 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 										flowName,
 										runId: p.runId,
 										nodeId: node.id,
+										...(idempotencyKey === undefined ? undefined : { idempotencyKey }),
 										attempt: run.attempt,
 										triggerRuleId: p.triggerRuleId,
 										groupKey: p.groupKey,
@@ -1736,8 +1720,12 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 								),
 							])
 							const incidentOpen = incidents[0]?.status === "open"
-							const hasPendingInvestigate = Arr.some(pendingDeferreds, (d) =>
-								Str.startsWith("DurableClock/investigate:")(d.name),
+							const hasPendingInvestigate = Arr.some(
+								pendingDeferreds,
+								(d) =>
+									Str.startsWith("DurableClock/investigate:")(d.name) ||
+									(Str.startsWith("DurableClock/lifecycle:")(d.name) &&
+										Str.includes(":investigate:")(d.name)),
 							)
 							const hasPendingCorrelate = Arr.some(pendingDeferreds, (d) =>
 								Str.startsWith("DurableClock/correlate:")(d.name),
@@ -1745,7 +1733,9 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 							const hasPendingSignalWork = Arr.some(
 								pendingDeferreds,
 								(d) =>
-									d.deliverAt !== null && !Str.startsWith("DurableClock/unacked:")(d.name),
+									d.deliverAt !== null &&
+									!Str.startsWith("DurableClock/unacked:")(d.name) &&
+									!Str.startsWith("DurableClock/lifecycle:")(d.name),
 							)
 							const status =
 								incidentOpen && !hasPendingSignalWork

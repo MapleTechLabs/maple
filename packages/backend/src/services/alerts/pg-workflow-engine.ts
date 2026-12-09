@@ -96,11 +96,18 @@ export type WorkflowActivityEncodedValue = Record<string, unknown> | string | nu
 export class WorkflowActivityCommitter extends Context.Service<
 	WorkflowActivityCommitter,
 	{
+		/**
+		 * Writes the activity journal row (and attached projections) inside the caller's Postgres
+		 * transaction. Must be paired with `confirmCommitted()` only AFTER that transaction commits,
+		 * so a rolled-back or retried transaction can never fool the engine into replaying uncommitted state.
+		 */
 		readonly commitSuccessInTx: (
 			db: MapleDb,
 			encodedSuccessValue: WorkflowActivityEncodedValue,
 			nowMs: number,
 		) => Effect.Effect<void, MapleDbError>
+		/** Marks the last `commitSuccessInTx` call as durably committed after the caller's tx finishes. */
+		readonly confirmCommitted: () => void
 	}
 >()("@maple/backend/alerts/WorkflowActivityCommitter") {}
 
@@ -172,6 +179,15 @@ const encodeInterruptExitJsonString = (exit: Exit.Exit<InterruptSignalPayload>) 
 	)
 const decodeInterruptExit = Schema.decodeUnknownEffect(InterruptExitSchema)
 
+/** Extracts the stored interrupt reason from an `alert_flow_deferreds.exit_json` value, or returns `fallback`. */
+export const decodeInterruptSignalReason = (rawExitJson: unknown, fallback: string): string => {
+	const decoded = Schema.decodeUnknownOption(InterruptExitSchema)(rawExitJson)
+	if (Option.isSome(decoded) && Exit.isSuccess(decoded.value)) {
+		return decoded.value.value.reason
+	}
+	return fallback
+}
+
 class UnsupportedNestedWorkflowError extends Schema.TaggedError<UnsupportedNestedWorkflowError>()(
 	"@maple/backend/alerts/UnsupportedNestedWorkflowError",
 	{ message: Schema.String },
@@ -180,16 +196,18 @@ class UnsupportedNestedWorkflowError extends Schema.TaggedError<UnsupportedNeste
 const activityCacheKey = (name: string, attempt: number) => `${name}\u0000${attempt}`
 
 /**
- * Extracts a node id from a clock name formatted as `<kind>:<nodeId>` or `<kind>:<nodeId>:<suffix>`
- * (e.g. `wait:confirm`, `correlate:join`, `investigate:inv`, `unacked:esc`).
+ * Extracts a node id from a clock name formatted as `<kind>:<nodeId>`, `<kind>:<nodeId>:<suffix>`,
+ * or `lifecycle:<eventId>:<kind>:<nodeId>` (e.g. `wait:confirm`, `correlate:join`,
+ * `investigate:inv`, `unacked:esc`, `lifecycle:res:wait:confirm`).
  */
 export const nodeIdFromClockName = (clockName: string): string | null => {
 	const stripped = Str.startsWith("DurableClock/")(clockName)
 		? Str.slice("DurableClock/".length)(clockName)
 		: clockName
 	const parts = Str.split(stripped, ":")
-	const kind = parts[0]
-	const nodeId = parts[1]
+	const offset = parts[0] === "lifecycle" ? 2 : 0
+	const kind = parts[offset]
+	const nodeId = parts[offset + 1]
 	if (
 		nodeId !== undefined &&
 		nodeId.length > 0 &&
@@ -814,6 +832,7 @@ export const runClaimedWorkflow = <
 
 						let pendingStep: StepProjectionWrite | null = null
 						let pendingContext: Record<string, unknown> | null = null
+						let pendingCallerTxCommit: Exit.Exit<unknown, unknown> | null = null
 						let committedInCallerTx: Exit.Exit<unknown, unknown> | null = null
 						const projectionService = WorkflowActivityProjection.of({
 							setStep: (step) => {
@@ -859,9 +878,16 @@ export const runClaimedWorkflow = <
 							commitSuccessInTx: (db, encodedSuccessValue, nowMs) =>
 								Effect.gen(function* () {
 									const exit = Exit.succeed(encodedSuccessValue)
+									committedInCallerTx = null
+									pendingCallerTxCommit = null
 									yield* commitProjectionsAndJournal(db, exit, nowMs)
-									committedInCallerTx = exit
+									pendingCallerTxCommit = exit
 								}),
+							confirmCommitted: () => {
+								if (pendingCallerTxCommit !== null) {
+									committedInCallerTx = pendingCallerTxCommit
+								}
+							},
 						})
 
 						const runActivityBody = (
