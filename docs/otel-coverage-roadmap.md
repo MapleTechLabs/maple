@@ -279,14 +279,15 @@ files or racing on migration order.
 ### Wave 1a: one contract lane, lands first
 
 **Span detail contract** (T1, T2, T5, T6, T7, T11, T12): add links, events, scope, tracestate,
-sample rate and `truncated` to the span detail and hierarchy reads. One agent. The span panel lane
-and the trace tools lane both build on it.
+sample rate and `truncated` to the span detail and hierarchy reads. For T12, after a hinted read it
+compares the window with the trace's bounds in `trace_index` and widens the read when the trace runs
+past it. One agent. The span panel lane and the trace tools lane both build on it.
 
 ### Wave 1b: twenty parallel lanes, no migrations
 
 | Lane                            | Gaps                                      | Main files                                                     |
 | ------------------------------- | ----------------------------------------- | -------------------------------------------------------------- |
-| 1 Ingest protocol               | P1, P3, P4, P5, P6, P7, P10               | `ING/main.rs`, `grpc.rs`, `admission.rs`, `otlp_json.rs`       |
+| 1 Ingest protocol               | P1, P2, P3, P4, P5, P6, P7, P10           | `ING/main.rs`, `grpc.rs`, `admission.rs`, `otlp_json.rs`       |
 | 2 Ingest encoder                | M1, L8, L2 (number from text), R2, T8, T9 | `ENC`, `ING/ingest_rules.rs`                                   |
 | 3 Metrics query                 | M2, M4, M7 (agent unit)                   | `CHQ/metrics.ts`, `format-query-result.ts`                     |
 | 4 Span panel                    | T1, T5, T6, T7, T11 banner, T16           | `VIEWS/kit/traces`                                             |
