@@ -11,11 +11,13 @@
 #   -v /var/lib/docker/containers:/var/lib/docker/containers:ro
 #
 # Env contract: MAPLE_INGEST_KEY (required), MAPLE_ENDPOINT (self-hosted
-# override), MAPLE_ENVIRONMENT (deployment environment, default "production").
+# override), MAPLE_ENVIRONMENT (deployment environment, default "production"),
+# MAPLE_OTLP_BIND (bind address for OTLP 4317/4318, default "127.0.0.1" so
+# `--network host` never exposes unauthenticated OTLP to external interfaces).
 
 extensions:
   health_check:
-    endpoint: 0.0.0.0:13133
+    endpoint: 127.0.0.1:13133
   file_storage:
     directory: /var/lib/otelcol
     create_directory: true
@@ -24,9 +26,9 @@ receivers:
   otlp:
     protocols:
       grpc:
-        endpoint: 0.0.0.0:4317
+        endpoint: ${env:MAPLE_OTLP_BIND:-127.0.0.1}:4317
       http:
-        endpoint: 0.0.0.0:4318
+        endpoint: ${env:MAPLE_OTLP_BIND:-127.0.0.1}:4318
 
   hostmetrics:
     collection_interval: 30s
