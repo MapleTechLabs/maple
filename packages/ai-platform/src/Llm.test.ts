@@ -642,6 +642,13 @@ describe("resolveReviewModel", () => {
 		expect(resolveReviewModel(deepseek).fallback).toBeUndefined()
 	})
 
+	it("plans for the smaller window of the pick and its fallback", () => {
+		// GPT-6.2 Sol holds 1M; its fallback, Claude Sonnet 5.5, 950k.
+		const model = resolveReviewModel(openRouterEnv, undefined, Option.some("openai/gpt-6.2-sol"))
+		expect(model.fallback).toBe("anthropic/claude-sonnet-5.5")
+		expect(model.limits.context).toBe(950_000)
+	})
+
 	it("sends no fallback for a deployment override outside the pickable list", () => {
 		const env = { ...openRouterEnv, MAPLE_REVIEW_MODEL_OPENROUTER: "anthropic/claude-sonnet-5" }
 		expect(resolveReviewModel(env).fallback).toBeUndefined()
