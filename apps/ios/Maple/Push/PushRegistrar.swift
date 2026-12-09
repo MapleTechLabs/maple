@@ -45,6 +45,8 @@ final class PushRegistrar: NSObject {
 	/// The last attempt to get a token or register it failed, or the token never came.
 	private(set) var registrationFailed = false
 	@ObservationIgnored private var tokenWait: Task<Void, Never>?
+	/// Callers of `awaitDeviceToken`, resumed when APNs answers or their deadline passes.
+	@ObservationIgnored private var tokenWaiters: [UUID: CheckedContinuation<String?, Never>] = [:]
 
 	struct Delivery: Equatable {
 		var authorization: PageReachability.Authorization
@@ -223,6 +225,7 @@ final class PushRegistrar: NSObject {
 		let token = data.map { String(format: "%02x", $0) }.joined()
 		tokenWait?.cancel()
 		tokenWait = nil
+		defer { resumeTokenWaiters() }
 		// The same token comes back on every return to the foreground.
 		guard deviceToken != token else { return }
 		// A new token has not been tried yet: the registration that follows decides.
@@ -235,6 +238,30 @@ final class PushRegistrar: NSObject {
 		tokenWait?.cancel()
 		tokenWait = nil
 		registrationFailed = true
+		resumeTokenWaiters()
+	}
+
+	/// The APNs token, asking iOS for it when this launch has none yet. A launch
+	/// with no view tree (a push-to-start wake) never runs `refreshAuthorization`,
+	/// and a Live Activity's update token is filed under this one. Nil if APNs
+	/// does not answer within the deadline.
+	func awaitDeviceToken(within deadline: Duration = .seconds(10)) async -> String? {
+		if let deviceToken { return deviceToken }
+		UIApplication.shared.registerForRemoteNotifications()
+		let id = UUID()
+		return await withCheckedContinuation { continuation in
+			tokenWaiters[id] = continuation
+			Task { [weak self] in
+				try? await Task.sleep(for: deadline)
+				self?.tokenWaiters.removeValue(forKey: id)?.resume(returning: self?.deviceToken)
+			}
+		}
+	}
+
+	private func resumeTokenWaiters() {
+		let waiters = tokenWaiters
+		tokenWaiters.removeAll()
+		waiters.values.forEach { $0.resume(returning: deviceToken) }
 	}
 
 	// MARK: Preferences
@@ -611,6 +638,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 				if let session = PushRegistrar.shared.opener?.session {
 					await PagesWidgetPublisher.refresh(session: session)
 				}
+				// Ends any card whose incident resolved without an end push reaching it.
+				await LiveActivityController.shared.refreshRunningActivities()
 			}
 			completionHandler(.newData)
 		}
