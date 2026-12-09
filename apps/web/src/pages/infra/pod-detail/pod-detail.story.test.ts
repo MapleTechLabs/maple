@@ -126,4 +126,31 @@ describe("kubernetes pod", () => {
 				}),
 			),
 		).resolves.toBeUndefined())
+
+	it("omits the hero namespace chip and namespace filter when the URL carries no namespace", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* HtmlScene.make(
+						PodDetailPageNoDeps,
+						podDetailFixtureProps("org_acme", {}),
+					)
+					s.loaded("window", WINDOW_ANSWER)
+					s.loaded("summary", SUMMARY)
+					s.loaded("restarts", POD_RESTARTS)
+					s.keepPending("chartRuntime").keepPending("themeColors")
+					Arr.forEach(METRICS, (metric) => s.keepPending(metric))
+					s.expectMount(MountLinkedZoom({ timeZone: "UTC" }))
+					s.expect(HtmlLocator.role("link", { name: /^ns / })).toHaveCount(0)
+					const expectedParams = new URLSearchParams({
+						whereClause: `resource.k8s.pod.name = "${POD_NAME}"`,
+						timePreset: "1h",
+					})
+					s.expect(HtmlLocator.role("link", { name: "Pod logs" })).toHaveAttribute(
+						"href",
+						`/logs?${expectedParams.toString()}`,
+					)
+				}),
+			),
+		).resolves.toBeUndefined())
 })
