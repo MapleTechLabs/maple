@@ -81,9 +81,9 @@ export const VcsWebhookRouter = HttpRouter.use((router) =>
 									"vcs.webhook.jobs_enqueued": 0,
 								}).pipe(Effect.as(textResponse("accepted", 202)))
 							}
-							return dedupe.claim(provider.id, { deliveryId, rawBody: read.success }).pipe(
-								Effect.flatMap((claimed) => {
-									if (claimed._tag === "duplicate") {
+							return dedupe.check(provider.id, { deliveryId, rawBody: read.success }).pipe(
+								Effect.flatMap((checked) => {
+									if (checked._tag === "duplicate") {
 										return Effect.annotateCurrentSpan({
 											"http.response.status_code": 200,
 											"vcs.webhook.outcome": "duplicate",
@@ -91,17 +91,17 @@ export const VcsWebhookRouter = HttpRouter.use((router) =>
 										}).pipe(Effect.as(textResponse("duplicate", 200)))
 									}
 									return queue.sendBatch(jobs).pipe(
-										// Release the claim if enqueueing fails so a provider redelivery
-										// of the same delivery GUID succeeds once the queue recovers.
-										Effect.onError(() =>
-											dedupe.release(provider.id, claimed.keys).pipe(
-												Effect.tapError((releaseError) =>
+										// Record only after enqueueing: a crash in between can enqueue a
+										// redelivery twice (downstream dedupes) but never drops one.
+										Effect.tap(() =>
+											dedupe.record(provider.id, checked.keys).pipe(
+												Effect.tapError((recordError) =>
 													Effect.logWarning(
-														"[VCS] failed to release webhook dedupe claim after enqueue error",
+														"[VCS] failed to record webhook delivery after enqueue",
 													).pipe(
 														Effect.annotateLogs({
 															provider: provider.id,
-															error: releaseError.message,
+															error: recordError.message,
 														}),
 													),
 												),

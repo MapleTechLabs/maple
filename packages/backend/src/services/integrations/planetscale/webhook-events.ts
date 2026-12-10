@@ -93,10 +93,9 @@ export const planetScaleWebhookTimestampMillis = (payload: PlanetScaleWebhookPay
 	return Number.isSafeInteger(epochMs) ? epochMs : null
 }
 
-// Accepted clock skew / delivery age for the signed `timestamp` (epoch seconds), +/-10 min.
-// Keeps accepted deliveries well inside the 90-day receipt dedupe window and closes the
-// timestamp-less bypass where `occurredAtMs` fell back to `receivedAt`.
-export const PLANETSCALE_WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS = 10 * 60
+// Accepted age of the signed `timestamp`, +/-7 days: wide enough for PlanetScale retries
+// after an outage, well inside the 90-day receipt dedupe window that absorbs replays.
+export const PLANETSCALE_WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS = 7 * 24 * 60 * 60
 export const PLANETSCALE_WEBHOOK_TIMESTAMP_TOLERANCE_MS =
 	PLANETSCALE_WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS * 1_000
 

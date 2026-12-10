@@ -191,7 +191,7 @@ describe("VcsWebhookRouter", () => {
 		}),
 	)
 
-	it.live("releases the dedupe claim on enqueue failure so GitHub redeliver succeeds", () =>
+	it.live("records nothing when enqueue fails so GitHub redeliver succeeds", () =>
 		Effect.gen(function* () {
 			let attempts = 0
 			const enqueued: Array<ReadonlyArray<VcsSyncJob>> = []

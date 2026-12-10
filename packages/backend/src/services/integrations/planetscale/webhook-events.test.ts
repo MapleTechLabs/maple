@@ -74,7 +74,7 @@ describe("checkPlanetScaleWebhookTimestamp", () => {
 		...(timestamp === undefined ? undefined : { timestamp }),
 	})
 
-	it("accepts timestamps within the ±10 minute tolerance window (inclusive)", () => {
+	it("accepts timestamps within the tolerance window (inclusive)", () => {
 		assert.deepStrictEqual(checkPlanetScaleWebhookTimestamp(payloadWith(nowSec), nowMs), {
 			_tag: "ok",
 			timestampMs: nowMs,
