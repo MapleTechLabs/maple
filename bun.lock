@@ -659,6 +659,7 @@
     "packages/ai-platform": {
       "name": "@maple/ai-platform",
       "dependencies": {
+        "@effect/ai-anthropic": "catalog:effect",
         "@effect/ai-openai-compat": "catalog:effect",
         "@effect/ai-openrouter": "catalog:effect",
         "@maple/backend": "workspace:*",
@@ -1315,6 +1316,7 @@
       "@tanstack/charts-scales": "1.5.0",
     },
     "effect": {
+      "@effect/ai-anthropic": "4.2.1",
       "@effect/ai-openai-compat": "4.2.1",
       "@effect/ai-openrouter": "4.2.1",
       "@effect/platform-bun": "4.2.1",
@@ -1517,6 +1519,8 @@
     "@distilled.cloud/supabase": ["@distilled.cloud/supabase@1.0.0-rc.23", "", { "dependencies": { "@distilled.cloud/core": "1.0.0-rc.23" }, "peerDependencies": { "effect": "~4.1.7" } }, "sha512-ykB7lXe0YI9TM4jkpxRPKO/ppB6zLjPzEB5EKj+MS5d31/uZoCsZr2Z8SROy258mKG2svuTYpwzQj9FYuq+GlA=="],
 
     "@distilled.cloud/vercel": ["@distilled.cloud/vercel@1.0.0-rc.23", "", { "dependencies": { "@distilled.cloud/core": "1.0.0-rc.23" }, "peerDependencies": { "effect": "~4.1.7" } }, "sha512-MZcIn45pKLco+Gp0JhQes2jpY1Ok/KwpwH3D+NKGnf8VsINp8lwb7/sbaHgroM6jm3njMch4vKwG2S5hJExNzQ=="],
+
+    "@effect/ai-anthropic": ["@effect/ai-anthropic@4.2.1", "", { "peerDependencies": { "effect": "^4.2.1" } }, "sha512-HWES05v3WnIRfg9I7a1+g+uUs5phBK3KFv7ND00IGUV9MJMjZ9107jxL2xCs1ml0B0SIxmYaFCD8mHdvJYvfAQ=="],
 
     "@effect/ai-openai-compat": ["@effect/ai-openai-compat@4.2.1", "", { "peerDependencies": { "effect": "^4.2.1" } }, "sha512-wcLlc+Z2eiZBJ+JlaihPgSnv0orTCNf//hzNaXjwyHG0S5gUuS3UHerXXxfVGomRQf1EHPTMZPMcuMc9ocpxKw=="],
 
