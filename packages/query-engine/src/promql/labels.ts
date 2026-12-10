@@ -237,10 +237,34 @@ export const matcherCondition = ($: LabelColumns, matcher: LabelMatcher): CH.Con
 const serviceAliasExpr = ($: LabelColumns, label: CH.Expr<string>): CH.Expr<string> =>
 	sql(chString)`if(${label} != '', ${label}, ${serviceExpr($)})`
 
-const serviceExpr = ($: LabelColumns): CH.Expr<string> =>
+/** The series' service, as `serviceOf` reads it. */
+export const serviceExpr = ($: LabelColumns): CH.Expr<string> =>
 	sql(
 		chString,
 	)`if(${$.ResourceAttributes}['service.name'] != '', ${$.ResourceAttributes}['service.name'], ${$.ServiceName})`
+
+/** The info series the OpenTelemetry compatibility rules give every resource. */
+export const TARGET_INFO_NAME = "target_info"
+
+/** Resource keys `target_info` leaves out: bookkeeping, and the identity that is `job` and `instance`. */
+const TARGET_INFO_EXCLUDED_KEY = sql.raw(
+	"(startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR _k IN ('service.name', 'service.namespace', 'service.instance.id', 'job', 'instance'))",
+)
+
+/**
+ * The labels of a resource's `target_info` as one map, read like datapoint attributes: `job` and
+ * `instance` as its metrics carry them, then every other resource attribute, in key order.
+ */
+export const targetInfoLabelsExpr = ($: LabelColumns): CH.Expr<Record<string, string>> => {
+	const kept = sql`mapSort(mapFilter((_k, _v) -> NOT ${TARGET_INFO_EXCLUDED_KEY}, ${$.ResourceAttributes}))`
+	return sql(
+		chMap(chString, chString),
+	)`mapFromArrays(arrayConcat(['job', 'instance'], mapKeys(${kept})), arrayConcat([${jobExpr($)}, ${instanceExpr($)}], mapValues(${kept})))`
+}
+
+/** Whether a resource has an attribute beyond its identity; without one it has no `target_info`. */
+export const hasTargetInfoCondition = ($: LabelColumns): CH.Condition =>
+	sql.cond`arrayExists(_k -> NOT ${TARGET_INFO_EXCLUDED_KEY}, mapKeys(${$.ResourceAttributes}))`
 
 /** An `le` matcher on a series without a bucket bound, whose `le` is an attribute like any label. */
 export const attributeLeCondition = ($: LabelColumns, matcher: LabelMatcher): CH.Condition =>

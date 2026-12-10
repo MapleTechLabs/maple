@@ -24,10 +24,12 @@ import {
 	type PromqlPushdownRow,
 	promqlCatalogQuery,
 	type PromqlPushdownOpts,
+	type PromqlSelectorSource,
 	promqlPushdownGroupQuery,
 	promqlPushdownSeriesQuery,
 	promqlSelectorQuery,
 	promqlSeriesLabelsQuery,
+	TARGET_INFO_METRIC,
 } from "../ch/queries/promql"
 import {
 	attributeLeCondition,
@@ -37,9 +39,11 @@ import {
 	matcherCondition,
 	seriesLabels,
 	seriesMatchesAll,
+	TARGET_INFO_NAME,
 } from "./labels"
 import {
 	type CatalogMetric,
+	matchesValue,
 	type MetricComponent,
 	type MetricTable,
 	type OtelMetricType,
@@ -54,7 +58,7 @@ export interface SelectorPlanOptions {
 }
 
 export interface SelectorPlan {
-	readonly table: MetricTable
+	readonly table: PromqlSelectorSource
 	readonly component: MetricComponent
 	/** Stored name to the Prometheus name its series carry. */
 	readonly promNames: ReadonlyMap<string, string>
@@ -64,7 +68,7 @@ export interface SelectorPlan {
 const compileSelector = (
 	request: SelectorRequest,
 	group: {
-		readonly table: MetricTable
+		readonly table: PromqlSelectorSource
 		readonly component: MetricComponent
 		readonly targets: ReadonlyArray<PromNameTarget>
 	},
@@ -126,21 +130,50 @@ export const groupTargets = (
 	return [...groups.values()]
 }
 
-/** One compiled query per (table, component) the selector's name resolves to; none when nothing matches. */
+/**
+ * Whether a selector names `target_info` exactly. A regex or a missing name does not read it: those
+ * select stored metrics today, and the synthesized series must not change what they return.
+ */
+export const selectsTargetInfo = (matchers: ReadonlyArray<LabelMatcher>): boolean => {
+	const names = Arr.filter(matchers, (m) => m.name === "__name__")
+	return (
+		Arr.some(names, (m) => m.op === "=" && m.value === TARGET_INFO_NAME) &&
+		Arr.every(names, (m) => matchesValue(m, TARGET_INFO_NAME))
+	)
+}
+
+/** The synthesized `target_info`: one query over every metric table, read like a gauge. */
+const targetInfoPlan = (request: SelectorRequest, options: SelectorPlanOptions): SelectorPlan => ({
+	table: TARGET_INFO_NAME,
+	component: "value",
+	promNames: new Map([[TARGET_INFO_METRIC, TARGET_INFO_NAME]]),
+	compiled: compileSelector(
+		request,
+		{ table: TARGET_INFO_NAME, component: "value", targets: [] },
+		options,
+	),
+})
+
+/**
+ * One compiled query per (table, component) the selector's name resolves to, and one more for
+ * `target_info`, beside a stored metric of that name; none when nothing matches.
+ */
 export const buildSelectorQueries = (
 	request: SelectorRequest,
 	catalog: ReadonlyArray<CatalogMetric>,
 	options: SelectorPlanOptions,
-): ReadonlyArray<SelectorPlan> =>
-	Arr.map(groupTargets(resolveSelectorName(nameMatchersOf(request), catalog)), (group) => {
-		const promNames = new Map(Arr.map(group.targets, (t) => [targetKey(t), t.promName] as const))
-		return {
+): ReadonlyArray<SelectorPlan> => {
+	const stored = Arr.map(
+		groupTargets(resolveSelectorName(nameMatchersOf(request), catalog)),
+		(group): SelectorPlan => ({
 			table: group.table,
 			component: group.component,
-			promNames,
+			promNames: new Map(Arr.map(group.targets, (t) => [targetKey(t), t.promName] as const)),
 			compiled: compileSelector(request, group, options),
-		}
-	})
+		}),
+	)
+	return selectsTargetInfo(request.matchers) ? [...stored, targetInfoPlan(request, options)] : stored
+}
 
 /** ClickHouse prints the bucket bound with `toString`: `inf` for +Inf. */
 export const parseLe = (text: string): number => {
@@ -306,6 +339,8 @@ export const buildPushdownQuery = (
 	)
 	const target = targets[0]
 	if (targets.length !== 1 || target === undefined) return undefined
+	// A stored `target_info` is read beside the synthesized one, which only the selector read builds.
+	if (selectsTargetInfo(request.matchers)) return undefined
 	const labelMatchers = Arr.filter(request.matchers, (m) => m.name !== "__name__")
 	if (Arr.some(labelMatchers, (m) => m.name === "le")) return undefined
 	// Grouping reads `le` from the bucket bound; an `le` attribute on other data is not supported.

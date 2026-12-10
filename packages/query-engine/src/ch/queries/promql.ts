@@ -7,12 +7,19 @@
 
 import { Array as Arr, Schema, SchemaGetter } from "effect"
 import * as T from "@maple-dev/effect-orm/clickhouse"
-import { from, fromQuery, param, sql, table } from "@maple-dev/effect-orm/clickhouse"
+import { from, fromQuery, fromUnion, param, sql, table, unionAll } from "@maple-dev/effect-orm/clickhouse"
 import * as CH from "@maple-dev/effect-orm/expr"
 import { CHNumber } from "../schema"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { orgId, orgIdParam, utcSecondsParam } from "../tables"
-import { labelSetExpr, labelValueExpr } from "../../promql/labels"
+import {
+	hasTargetInfoCondition,
+	labelSetExpr,
+	labelValueExpr,
+	serviceExpr,
+	TARGET_INFO_NAME,
+	targetInfoLabelsExpr,
+} from "../../promql/labels"
 import { utcHourFloor } from "./query-helpers"
 
 /** Joins a stored metric's name and unit into the identity a selector row reports. */
@@ -33,10 +40,13 @@ export interface PromqlLabelColumns {
 	readonly ServiceName: CH.Expr<string>
 }
 
+/** What a selector reads: a metric table, or `target_info` synthesized from all four. */
+export type PromqlSelectorSource = PromqlMetricTable | typeof TARGET_INFO_NAME
+
 export interface PromqlSelectorOpts {
-	readonly table: PromqlMetricTable
+	readonly table: PromqlSelectorSource
 	readonly component: PromqlComponent
-	/** Stored (OTel name, unit) pairs; one query reads them all. */
+	/** Stored (OTel name, unit) pairs; one query reads them all. Unused for `target_info`. */
 	readonly targets: ReadonlyArray<{ readonly metricName: string; readonly unit: string }>
 	/** 0: one bucket per sample. */
 	readonly widthMs: number
@@ -149,22 +159,28 @@ const isClassicBuckets = (opts: PromqlSelectorOpts): boolean =>
  * fine ones) and emits its cumulative count at every bound the series needs (`exponentialPair`),
  * so each bound stays complete when the occupied range shifts, and a stale export marks them all.
  */
+/** A selector over one metric table. */
+type MetricScanOpts = PromqlSelectorOpts & { readonly table: PromqlMetricTable }
+
+/** The histogram columns of a scan that reads no buckets. */
+const noHistogramColumns = () => ({
+	scale: sql(T.int64)`toInt64(0)`,
+	offset: sql(T.int64)`toInt64(0)`,
+	counts: sql(T.array(T.float64))`emptyArrayFloat64()`,
+	below: sql(T.float64)`toFloat64(0)`,
+	m: sql(T.int64)`toInt64(0)`,
+	lowExp: sql(T.float64)`toFloat64(0)`,
+	highExp: sql(T.float64)`toFloat64(0)`,
+	bounds: sql(T.array(T.float64))`emptyArrayFloat64()`,
+	seriesBounds: sql(T.array(T.float64))`emptyArrayFloat64()`,
+})
+
 const histogramColumns = (
-	opts: PromqlSelectorOpts,
+	opts: MetricScanOpts,
 	$: PromqlLabelColumns & { readonly MetricName: CH.Expr<string>; readonly MetricUnit: CH.Expr<string> },
 ) => {
 	const series = sql`cityHash64(${$.MetricName}, ${$.MetricUnit}, ${labelSetExpr($, true)})`
-	const none = {
-		scale: sql(T.int64)`toInt64(0)`,
-		offset: sql(T.int64)`toInt64(0)`,
-		counts: sql(T.array(T.float64))`emptyArrayFloat64()`,
-		below: sql(T.float64)`toFloat64(0)`,
-		m: sql(T.int64)`toInt64(0)`,
-		lowExp: sql(T.float64)`toFloat64(0)`,
-		highExp: sql(T.float64)`toFloat64(0)`,
-		bounds: sql(T.array(T.float64))`emptyArrayFloat64()`,
-		seriesBounds: sql(T.array(T.float64))`emptyArrayFloat64()`,
-	}
+	const none = noHistogramColumns()
 	// A classic histogram's cumulative counts, and every bound the series has so a stale export
 	// (which carries no buckets) marks each of them.
 	if (isClassicBuckets(opts))
@@ -254,7 +270,7 @@ const exponentialPair = ($: {
 	)`arrayJoin(arrayPushBack(arrayMap(k -> [exp2(k * exp2(-${m})), ${atBound}], ${ks}), [inf, ${$.below} + arraySum(${$.counts})]))`
 }
 
-const scanQuery = (opts: PromqlSelectorOpts) =>
+const scanQuery = (opts: MetricScanOpts) =>
 	from(metricTable(opts.table))
 		.select(($) => ({
 			// Name and unit together: one name in two units is two metrics (`_seconds`, `_milliseconds`).
@@ -282,13 +298,78 @@ const scanQuery = (opts: PromqlSelectorOpts) =>
 			...opts.conditions($),
 		])
 
+const METRIC_TABLES = [
+	"metrics_sum",
+	"metrics_gauge",
+	"metrics_histogram",
+	"metrics_exponential_histogram",
+] as const satisfies ReadonlyArray<PromqlMetricTable>
+
+/** The identity `target_info` rows report: the name with no unit. */
+export const TARGET_INFO_METRIC = `${TARGET_INFO_NAME}${METRIC_UNIT_SEPARATOR}`
+
+const noAttributes = () => sql(stringMap)`CAST(map(), 'Map(String, String)')`
+
 /**
- * The series key: the series' resolved labels and nothing else, so rows that differ only in a
- * value the labels hide (a dropped resource key, an overridden or empty one) stay one series.
+ * One table's reports for `target_info`: a row per datapoint of a resource with attributes beyond
+ * its identity. The labels are built before the matchers, which read them as datapoint attributes.
  */
+const targetInfoReports = (tableName: PromqlMetricTable, opts: PromqlSelectorOpts) =>
+	from(metricTable(tableName))
+		.select(($) => ({
+			service: serviceExpr($),
+			labels: targetInfoLabelsExpr($),
+			at: sql(T.int64)`toUnixTimestamp64Milli(${$.TimeUnix})`,
+		}))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			sql.cond`${$.TimeUnix} > fromUnixTimestamp64Milli(toInt64(${param.int("startMs")}))`,
+			sql.cond`${$.TimeUnix} <= fromUnixTimestamp64Milli(toInt64(${param.int("endMs")}))`,
+			sql.cond`bitAnd(Flags, 1) = 0`,
+			hasTargetInfoCondition($),
+			...opts.conditions({
+				Attributes: targetInfoLabelsExpr($),
+				ResourceAttributes: noAttributes(),
+				ServiceName: serviceExpr($),
+			}),
+		])
+
+/**
+ * `target_info` as scan rows: value 1 for each resource at every time it reported a metric, in any
+ * of the tables. Its labels travel as datapoint attributes, so the stages after read it like a gauge.
+ */
+const targetInfoScanQuery = (opts: PromqlSelectorOpts) => {
+	const [first, ...rest] = METRIC_TABLES
+	const reports = unionAll(
+		targetInfoReports(first, opts),
+		...Arr.map(rest, (tableName) => targetInfoReports(tableName, opts)),
+	)
+	return fromUnion(reports, "reports")
+		.select(($) => ({
+			MetricName: sql(T.string)`${TARGET_INFO_METRIC}`,
+			ServiceName: $.service,
+			Attributes: $.labels,
+			ResourceAttributes: noAttributes(),
+			t: $.at,
+			isDelta: sql(T.uint8)`0`,
+			stale: sql(T.uint8)`0`,
+			pair: sql(T.array(T.float64))`[0, 1]`,
+			...noHistogramColumns(),
+		}))
+		.groupBy("ServiceName", "Attributes", "t")
+}
+
+/** The selector's scan rows, from its table or synthesized: both have the same columns. */
+const scannedQuery = (opts: PromqlSelectorOpts) => {
+	const { table: source } = opts
+	return source === TARGET_INFO_NAME
+		? fromQuery(targetInfoScanQuery(opts), "scan")
+		: fromQuery(scanQuery({ ...opts, table: source }), "scan")
+}
+
 /** Each sample as `[le, value]`: an exponential export expands into its bounds here, once. */
 const sampledQuery = (opts: PromqlSelectorOpts) =>
-	fromQuery(scanQuery(opts), "scan").select(($) => ({
+	scannedQuery(opts).select(($) => ({
 		MetricName: $.MetricName,
 		ServiceName: $.ServiceName,
 		Attributes: $.Attributes,
@@ -303,6 +384,10 @@ const sampledQuery = (opts: PromqlSelectorOpts) =>
 				: $.pair,
 	}))
 
+/**
+ * The series key: the series' resolved labels and nothing else, so rows that differ only in a
+ * value the labels hide (a dropped resource key, an overridden or empty one) stay one series.
+ */
 const keyedQuery = (opts: PromqlSelectorOpts) =>
 	fromQuery(sampledQuery(opts), "sampled")
 		.select(($) => ({

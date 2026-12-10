@@ -64,6 +64,7 @@ import {
 	matchesValue,
 	missingLabelMatchers,
 	resolveSelectorName,
+	selectsTargetInfo,
 	unknownLabelWarning,
 	unknownMetricWarning,
 	prometheusMetadata,
@@ -478,7 +479,9 @@ const make = Effect.gen(function* () {
 				},
 			),
 		)
+		// `target_info` is synthesized, so it is known whatever the catalog holds.
 		const resolves = (entry: (typeof exactNames)[number]) =>
+			selectsTargetInfo(entry.selector.matchers) ||
 			resolveSelectorName(entry.nameMatchers, catalog).length > 0
 		const unknown = Arr.filter(exactNames, (entry) => !resolves(entry))
 		const known = Arr.filter(exactNames, resolves)

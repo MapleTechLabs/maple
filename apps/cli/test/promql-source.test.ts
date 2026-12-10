@@ -1021,6 +1021,9 @@ describeWithChdb("PromQL selector source", () => {
 			"pod-2",
 		])
 		expect(names([], ORG_B)).toEqual(["i1"])
+		// Only the exact name reads it: a regex keeps returning the stored metrics it did before.
+		const byRegex = { ...request("x"), matchers: [{ name: "__name__", op: "=~", value: "target_.+" }] } as const
+		expect(select(db, ORG_B, byRegex).series).toEqual([])
 	})
 
 	test("a metric joins target_info on job and instance", () => {
