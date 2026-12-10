@@ -276,7 +276,10 @@ export const getPlanetScaleInfraTimeseries = Effect.fn("QueryEngine.getPlanetSca
 					memRssBytes: sampled(row, "rssSamples", "memRssBytes"),
 					memCacheBytes: sampled(row, "cacheSamples", "memCacheBytes"),
 					clusterSamples: Number(row.clusterSamples ?? 0),
-					clusterName: row.clusterName == null ? null : wireString(row.clusterName),
+					clusterName:
+						row.clusterName == null || row.clusterName === ""
+							? null
+							: wireString(row.clusterName),
 					clusterCpuCores: sampled(row, "clusterSamples", "clusterCpuCores"),
 					clusterRamBytes: sampled(row, "clusterSamples", "clusterRamBytes"),
 				}

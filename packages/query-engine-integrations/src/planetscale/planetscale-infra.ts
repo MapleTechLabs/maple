@@ -13,7 +13,7 @@
 // 3. per bucket: additive metrics (rates, bytes, connections) SUM the branches'
 //    bucket averages; extremes (utilization, latency, replica lag) take the
 //    worst branch. A database-wide `max()` would be dominated by ephemeral
-//    `pr-*` branches, which is why branch scoping exists — and why additive
+//    `pr-*` branches, which is why branch scoping exists, and why additive
 //    metrics must sum per-branch averages instead of collapsing raw timestamps
 //    across branches that were sampled milliseconds apart.
 
@@ -97,10 +97,10 @@ export interface PlanetScaleInfraTimeseriesOutput {
 }
 
 /**
- * Level 1 — per (branch, timestamp): connections are summed across series (one
+ * Level 1: per (branch, timestamp): connections are summed across series (one
  * per edge region), while utilization, lag, and the volume gauges take their
  * extreme. Each family's sample count rides along so level 2 can average a
- * metric only over the timestamps that actually reported it — a timestamp with
+ * metric only over the timestamps that actually reported it: a timestamp with
  * queries but no latency must contribute zero latency samples, not zero
  * milliseconds. Inner names end in `At`/`N` so no outer alias shadows the
  * column it aggregates (ClickHouse resolves aliases first).
@@ -164,7 +164,7 @@ const timeseriesInner = () =>
 		.groupBy("t", "branch")
 
 /**
- * Level 2 — per (branch, bucket): each metric averages over the branch's own
+ * Level 2: per (branch, bucket): each metric averages over the branch's own
  * timestamps that reported it. This is the alignment step: branches sampled
  * milliseconds apart land in the same bucket here, so level 3's cross-branch
  * sum compares like with like.
@@ -185,7 +185,7 @@ const branchBucketOuter = (inner: Inner) =>
 					$.availableN.gt(0).and($.capacityBytes.gt(0)),
 				),
 				storagePts: CH.countIf($.availableN.gt(0)),
-				// Same phrasing as planetscaleStorageSQL — `100 - free/capacity*100`,
+				// Same phrasing as planetscaleStorageSQL: `100 - free/capacity*100`,
 				// which is correct under plain SQL precedence where the intuitive
 				// `(capacity - free) / capacity * 100` would not be (the builder's
 				// arithmetic helpers don't parenthesize).
@@ -220,7 +220,7 @@ const branchBucketOuter = (inner: Inner) =>
 		.groupBy("branch", "bucket")
 
 /**
- * Level 3 — per bucket: additive metrics sum the branches' bucket averages;
+ * Level 3: per bucket: additive metrics sum the branches' bucket averages;
  * extremes take the worst branch. Per-metric point counts ride along so a
  * metric no branch reported stays a gap (`0` samples) instead of a zero.
  */
@@ -257,7 +257,8 @@ const bucketOuter = (branchBuckets: ReturnType<typeof branchBucketOuter>) =>
 			clusterSamples: CH.sum($.clusterPts),
 			clusterCpuCores: CH.max_($.clusterCpu),
 			clusterRamBytes: CH.max_($.clusterRam),
-			clusterName: CH.any_($.clusterSku),
+			// Only branches that reported a SKU, so a sizeless branch cannot blank the name.
+			clusterName: CH.anyIf($.clusterSku, $.clusterPts.gt(0)),
 		}))
 		.groupBy("bucket")
 		.orderBy(["bucket", "asc"])

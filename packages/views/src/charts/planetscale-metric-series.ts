@@ -1,4 +1,5 @@
 import {
+	formatBytes,
 	formatCpuCores,
 	formatDuration,
 	formatNumber,
@@ -46,6 +47,8 @@ export const formatWithAbsolute = (
 	const base = formatMetricValue(value, metric)
 	if (absolute === null || absolute === undefined) return base
 	if (metric === "cpuMaxPercent") return `${base} · ${formatCpuCores(absolute)} vCPU`
-	if (metric !== "storageUsedPercent" && metric !== "memMaxPercent") return base
-	return `${base} · ${formatStorageBytes(absolute)}`
+	// Storage reads in decimal as billed; memory in binary, matching the Memory chart.
+	if (metric === "storageUsedPercent") return `${base} · ${formatStorageBytes(absolute)}`
+	if (metric === "memMaxPercent") return `${base} · ${formatBytes(absolute)}`
+	return base
 }

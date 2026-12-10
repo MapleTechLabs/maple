@@ -215,26 +215,21 @@ export class PlanetScaleMetricsService extends Context.Service<
 							}),
 						).pipe(
 							Effect.map((items) =>
-								Arr.filterMap(
-									items as ReadonlyArray<{ name: string; cpu: string; ram: number }>,
-									(sku) => {
-										const cpuCores = parseCpuCores(sku.cpu)
-										const ramBytes =
-											Number.isFinite(sku.ram) && sku.ram > 0 ? sku.ram : null
-										if (cpuCores === null && ramBytes === null) return Result.failVoid
-										return Result.succeed([
-											sku.name,
-											{ name: sku.name, cpuCores, ramBytes },
-										] as const)
-									},
-								),
+								Arr.filterMap(items, (sku) => {
+									const cpuCores = parseCpuCores(sku.cpu)
+									const ramBytes = Number.isFinite(sku.ram) && sku.ram > 0 ? sku.ram : null
+									if (cpuCores === null && ramBytes === null) return Result.failVoid
+									const entry: readonly [string, ClusterSku] = [
+										sku.name,
+										{ name: sku.name, cpuCores, ramBytes },
+									]
+									return Result.succeed(entry)
+								}),
 							),
-							Effect.catchIf(
-								() => true,
-								() =>
-									Effect.annotateCurrentSpan("maple.planetscale.sku_fetch", "failed").pipe(
-										Effect.as([] as ReadonlyArray<readonly [string, ClusterSku]>),
-									),
+							Effect.catch(() =>
+								Effect.annotateCurrentSpan("maple.planetscale.sku_fetch", "failed").pipe(
+									Effect.as(Arr.empty<readonly [string, ClusterSku]>()),
+								),
 							),
 						),
 					{ concurrency: 2 },

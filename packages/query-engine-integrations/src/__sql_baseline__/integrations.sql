@@ -5019,7 +5019,7 @@ SELECT
           sum(branchBuckets.clusterPts) AS clusterSamples,
           max(branchBuckets.clusterCpu) AS clusterCpuCores,
           max(branchBuckets.clusterRam) AS clusterRamBytes,
-          any(branchBuckets.clusterSku) AS clusterName
+          anyIf(branchBuckets.clusterSku, branchBuckets.clusterPts > 0) AS clusterName
         FROM (SELECT
           points.branch AS branch,
           toStartOfInterval(points.t, INTERVAL 300 SECOND) AS bucket,
@@ -5133,7 +5133,7 @@ SELECT
           sum(branchBuckets.clusterPts) AS clusterSamples,
           max(branchBuckets.clusterCpu) AS clusterCpuCores,
           max(branchBuckets.clusterRam) AS clusterRamBytes,
-          any(branchBuckets.clusterSku) AS clusterName
+          anyIf(branchBuckets.clusterSku, branchBuckets.clusterPts > 0) AS clusterName
         FROM (SELECT
           points.branch AS branch,
           toStartOfInterval(points.t, INTERVAL 300 SECOND) AS bucket,

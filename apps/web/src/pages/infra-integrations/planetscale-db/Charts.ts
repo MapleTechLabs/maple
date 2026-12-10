@@ -122,10 +122,8 @@ const MetricCard = <M>(
 ) => {
 	const points = Arr.map(buckets, (row) => ({ bucket: row.bucket, value: row[metric] }))
 	const hasValues = Arr.some(points, (point) => point.value !== null)
-	// The absolute figure that rides beside the percent in the tooltip. PlanetScale serves
-	// no CPU-cores metric, so CPU stays percent-only; memory's bytes are its RSS, storage's
-	// are the used bytes. On multi-branch databases the percent is the worst branch while
-	// the bytes are summed over branches - exact for the single-branch databases here.
+	// The absolute beside the percent in the tooltip: used bytes, RSS bytes, instance cores.
+	// Database-wide, the percent is the worst branch while the bytes sum every branch.
 	const absoluteValues =
 		metric === "storageUsedPercent"
 			? Arr.map(buckets, (row) => row.storageUsedBytes)

@@ -398,8 +398,8 @@ export const ChartSpec = UiSchema.TaggedEnum({
 		points: Schema.Array(Schema.Struct({ bucket: Schema.String, value: Nullable(Schema.Number) })),
 		/**
 		 * The absolute figure per point (aligned by index, null when unknown), shown beside a
-		 * percentage in the tooltip: storage's used bytes, memory's resident bytes. PlanetScale
-		 * serves no CPU-cores metric, so CPU stays percent-only. Null = none.
+		 * percentage in the tooltip: storage's used bytes, memory's resident bytes, CPU's
+		 * instance cores from the cluster SKU. Null = none.
 		 */
 		absoluteValues: Schema.NullOr(Schema.Array(Nullable(Schema.Number))),
 		/** The series colour plus `border` / `background` chrome. */

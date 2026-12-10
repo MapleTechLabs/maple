@@ -4,7 +4,7 @@ import { formatWithAbsolute } from "./planetscale-metric-series"
 describe("formatWithAbsolute", () => {
 	it("rides the absolute bytes beside the percent", () => {
 		expect(formatWithAbsolute(72, 69.4e9, "storageUsedPercent")).toBe("72% · 69.4 GB")
-		expect(formatWithAbsolute(63, 1.4e9, "memMaxPercent")).toBe("63% · 1.4 GB")
+		expect(formatWithAbsolute(63, 1.5 * 2 ** 30, "memMaxPercent")).toBe("63% · 1.5 GB")
 		// Decimal units, as PlanetScale bills storage.
 		expect(formatWithAbsolute(72, 100e9, "storageUsedPercent")).toBe("72% · 100 GB")
 	})
