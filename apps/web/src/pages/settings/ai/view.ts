@@ -36,6 +36,7 @@ import { gridClass } from "@maple/views/kit/grid.helpers"
 import { vstackClass } from "@maple/views/kit/stack.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Option, String as Str } from "effect"
+import type { AiTabModel } from "./model"
 import { denialReason } from "../../../kit/session-grants"
 import { limitsUpdate, PASSES_PER_DAY_LIMITS, parseDailyLimit, RUNS_PER_DAY_LIMITS } from "./ai-triage-limits"
 import { GatedControl } from "../../../kit/GatedControl"
@@ -263,9 +264,142 @@ const KeyPanel = (h: H, ctx: AiCtx, current: OpenRouterKeyDocument): ReadonlyArr
 	return [KeyForm(h, ctx, current.configured)]
 }
 
+
+/** A text input of the own-endpoint form, with the kit's field state as KeyForm builds it. */
+const DraftField = (
+	h: H,
+	options: Readonly<{
+		model: AiTabModel
+		field: "baseUrl" | "model" | "apiKey"
+		label: string
+		placeholder: string
+		description: string
+		type?: "text" | "password"
+	}>,
+) => {
+	const value = options.model.providerDraft[options.field]
+	const state: FieldState = {
+		isInvalid: false,
+		isDirty: value !== "",
+		isFilled: value !== "",
+		isFocused: false,
+		isTouched: value !== "",
+	}
+	const ids = fieldIds(`model-provider-${options.field}`)
+	return Field(h, { state }).children(
+		FieldLabel(h, { ids, state }).children(options.label),
+		FieldInput(h, { ids, state })
+			.attrs({
+				type: options.type ?? "text",
+				autocomplete: "off",
+				placeholder: options.placeholder,
+			})
+			.disabled(options.model.providerWrite === "Saving")
+			.value(value)
+			.on("input", ({ value }) => Msg.ChangedProviderField({ field: options.field, value })),
+		FieldDescription(h, { ids, state }).children(options.description),
+	)
+}
+
+/** The form the three own-endpoint cards share, with `custom` also choosing a wire shape. */
+const EndpointForm = (h: H, ctx: AiCtx, picked: "openai" | "anthropic" | "custom") => {
+	const { model } = ctx
+	const isCustom = picked === "custom"
+	const isFederated = model.providerDraft.credential === "workload_identity"
+	return h.form
+		.class(vstackClass({ gap: "3" }))
+		.on("submit", Msg.SubmittedProvider(), { preventDefault: true })
+		.children(
+			isCustom &&
+				DraftField(h, {
+					model,
+					field: "baseUrl",
+					label: "Endpoint URL",
+					placeholder: "https://api.example.com/v1",
+					description: "Any gateway speaking this shape. It must be http(s).",
+				}),
+			DraftField(h, {
+				model,
+				field: "model",
+				label: "Model id",
+				placeholder: isCustom ? "their-model-name" : "the provider's default",
+				description: "Leave empty to use the provider's default model.",
+			}),
+			isCustom &&
+				HStack(h, { gap: "1.5" }).children(
+					Button(
+						h,
+						{
+							variant: model.providerDraft.protocol === "openai" ? "secondary" : "ghost",
+							size: "sm",
+							type: "button",
+						},
+						["OpenAI shape"],
+					).on("click", Msg.PickedProtocol({ protocol: "openai" })),
+					Button(
+						h,
+						{
+							variant: model.providerDraft.protocol === "anthropic" ? "secondary" : "ghost",
+							size: "sm",
+							type: "button",
+						},
+						["Anthropic shape"],
+					).on("click", Msg.PickedProtocol({ protocol: "anthropic" })),
+				),
+			HStack(h, { gap: "1.5" }).children(
+				Button(
+					h,
+					{
+						variant: model.providerDraft.credential === "api_key" ? "secondary" : "ghost",
+						size: "sm",
+						type: "button",
+					},
+					["API key"],
+				).on("click", Msg.PickedCredential({ credential: "api_key" })),
+				Button(
+					h,
+					{ variant: isFederated ? "secondary" : "ghost", size: "sm", type: "button" },
+					["Workload identity"],
+				).on("click", Msg.PickedCredential({ credential: "workload_identity" })),
+			),
+			isFederated
+				? Typography(h, { size: "xs", tone: "muted", as: "p", className: "leading-relaxed" }).children(
+						"Maple mints a short-lived OIDC token per turn. Configure the endpoint to trust the issuer this deployment publishes at /oidc/models; nothing is stored.",
+					)
+				: DraftField(h, {
+						model,
+						field: "apiKey",
+						label: "API key",
+						placeholder: "sk-...",
+						description: "Sealed before it is stored.",
+						type: "password",
+					}),
+			HStack(h, { gap: "1.5" }).children(
+				Button(
+					h,
+					{
+						type: "submit",
+						size: "sm",
+						isLoading: model.providerWrite === "Saving",
+						isDisabled: model.providerWrite !== "Idle",
+					},
+					["Save provider"],
+				),
+				Button(
+					h,
+					{ variant: "destructive-ghost", size: "sm", isDisabled: model.providerWrite !== "Idle" },
+					["Use Maple managed"],
+				).on("click", Msg.ClickedRemoveProvider()),
+			),
+		)
+}
+
 const ProviderChoice = (h: H, ctx: AiCtx, current: OpenRouterKeyDocument): ReadonlyArray<Content> => {
 	const isInUse = current.entitled && current.configured
-	const selected: Provider = ctx.model.picked ?? (isInUse ? "openrouter" : "managed")
+	const savedRow = valueOf(ctx.queries.provider)
+	const saved: Provider =
+		savedRow === null || savedRow.provider === "maple" ? "managed" : savedRow.provider
+	const selected: Provider = ctx.model.picked ?? (isInUse ? "openrouter" : saved)
 	return [
 		RadioGroup(h, { label: "Model provider", className: gridClass({ sm: 2, gap: "3" }) }).children(
 			ProviderCard(h, {
@@ -281,6 +415,30 @@ const ProviderChoice = (h: H, ctx: AiCtx, current: OpenRouterKeyDocument): Reado
 				badge: isInUse ? Badge(h, { variant: "ok" }).children("In use") : undefined,
 				description: "OpenRouter bills the tokens. Maple stops charging for AI usage.",
 				children: KeyPanel(h, ctx, current),
+			}),
+			ProviderCard(h, {
+				value: "openai",
+				selected,
+				title: "Your OpenAI key",
+				badge: saved === "openai" ? Badge(h, { variant: "ok" }).children("In use") : undefined,
+				description: "An OpenAI endpoint on your account. OpenAI bills the tokens.",
+				children: [EndpointForm(h, ctx, "openai")],
+			}),
+			ProviderCard(h, {
+				value: "anthropic",
+				selected,
+				title: "Your Anthropic key",
+				badge: saved === "anthropic" ? Badge(h, { variant: "ok" }).children("In use") : undefined,
+				description: "Claude on your account, with prompt caching. Anthropic bills the tokens.",
+				children: [EndpointForm(h, ctx, "anthropic")],
+			}),
+			ProviderCard(h, {
+				value: "custom",
+				selected,
+				title: "Other OpenAI- or Anthropic-shaped endpoint",
+				badge: saved === "custom" ? Badge(h, { variant: "ok" }).children("In use") : undefined,
+				description: "Any gateway or provider speaking either shape, at any URL.",
+				children: [EndpointForm(h, ctx, "custom")],
 			}),
 		),
 		ConfirmDialog(h, {

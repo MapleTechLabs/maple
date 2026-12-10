@@ -120,6 +120,8 @@ import {
 	RefreshOpenRouterKey,
 	RemoveOpenRouterKey,
 	RetryAiReads,
+	RemoveModelProvider,
+	SaveModelProvider,
 	SaveOpenRouterKey,
 	seededAiTab,
 	UpdateAiTriage,
@@ -174,8 +176,16 @@ import {
 	type SetupHealthTabModel,
 	seededSetupHealthTab,
 } from "../setup-health/SetupHealthTab"
-import { ReadAiTriageSettings, ReadOpenRouterKey } from "../../../queries/settings-ai"
-import type { AiTriageSettingsDocument, OpenRouterKeyDocument } from "@maple/domain/http"
+import {
+	ReadAiTriageSettings,
+	ReadModelProvider,
+	ReadOpenRouterKey,
+} from "../../../queries/settings-ai"
+import type {
+	AiTriageSettingsDocument,
+	ModelProviderDocument,
+	OpenRouterKeyDocument,
+} from "@maple/domain/http"
 import {
 	type AuditPage,
 	ListAuditEntries,
@@ -282,6 +292,7 @@ export type SettingsAnswers = Readonly<{
 	auditMembers?: ReadonlyArray<PersonOption> | undefined
 	/** The AI tab's reads; each never answers unless given. */
 	openRouterKey?: Answer<OpenRouterKeyDocument> | undefined
+	modelProvider?: Answer<ModelProviderDocument> | undefined
 	aiTriage?: Answer<AiTriageSettingsDocument> | undefined
 	/** The Retention tab's reads; each never answers unless given. */
 	retention?: Answer<V2RetentionPolicy> | undefined
@@ -437,6 +448,9 @@ const fixtureData = (answers: SettingsAnswers) =>
 		RefreshAuditLog.toLayer(() => Effect.void),
 		ScrollToAuditEntry.toLayer(() => Effect.void),
 		ReadOpenRouterKey.toLayer(() => answers.openRouterKey ?? Effect.never),
+		ReadModelProvider.toLayer(() => answers.modelProvider ?? Effect.never),
+		SaveModelProvider.toLayer(() => Effect.never),
+		RemoveModelProvider.toLayer(() => Effect.never),
 		ReadAiTriageSettings.toLayer(() => answers.aiTriage ?? Effect.never),
 		RetryAiReads.toLayer(() => Effect.void),
 		SaveOpenRouterKey.toLayer(() => Effect.never),

@@ -2,14 +2,22 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The AI tab's props, Model and messages: the model provider, auto-triage and its daily ceilings. */
 import { UiSchema } from "effect/ui"
-import type { AiTriageSettingsDocument, OpenRouterKeyDocument } from "@maple/domain/http"
+import type {
+	AiTriageSettingsDocument,
+	ModelProviderDocument,
+	OpenRouterKeyDocument,
+} from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { latestValueOf as valueOf } from "../../../queries/result"
 
-export const Provider = Schema.Literals(["managed", "openrouter"])
+/**
+ * Who runs the models: Maple's account, the OpenRouter add-on, or the org's own endpoint — an
+ * OpenAI- or Anthropic-shaped URL, with a stored key or a federation token.
+ */
+export const Provider = Schema.Literals(["managed", "openrouter", "openai", "anthropic", "custom"])
 export type Provider = typeof Provider.Type
 
 /** The two daily ceilings as typed, `null` while the form shows the saved values. */
@@ -20,6 +28,26 @@ export const LimitField = Schema.Literals(["maxRunsPerDay", "maxPassesPerDay"])
 export type LimitField = typeof LimitField.Type
 
 export const KeyWrite = Schema.Literals(["Idle", "Saving", "Removing"])
+
+/** Only `custom` lets the org choose the wire shape; the fixed providers imply it. */
+export const ModelProtocol = Schema.Literals(["openai", "anthropic"])
+export type ModelProtocol = typeof ModelProtocol.Type
+
+export const CredentialMode = Schema.Literals(["api_key", "workload_identity"])
+export type CredentialMode = typeof CredentialMode.Type
+
+export const ProviderField = Schema.Literals(["baseUrl", "model", "apiKey"])
+export type ProviderField = typeof ProviderField.Type
+
+/** The own-endpoint form, kept while a card is open. */
+export const ProviderDraft = Schema.Struct({
+	baseUrl: Schema.String,
+	model: Schema.String,
+	apiKey: Schema.String,
+	credential: CredentialMode,
+	protocol: ModelProtocol,
+})
+export type ProviderDraft = typeof ProviderDraft.Type
 export type KeyWrite = typeof KeyWrite.Type
 
 export const AiTabProps = Schema.Struct({
@@ -39,6 +67,9 @@ export const AiTabModel = Schema.Struct({
 	isKeyTouched: Schema.Boolean,
 	/** The one key write in flight: a save and a remove never overlap. */
 	keyWrite: KeyWrite,
+	/** The one provider write in flight, shared by every own-endpoint card. */
+	providerWrite: KeyWrite,
+	providerDraft: ProviderDraft,
 	isRemoveOpen: Schema.Boolean,
 	/** The confirm before attaching the OpenRouter add-on, and the attach in flight. */
 	isAddOnOpen: Schema.Boolean,
@@ -59,6 +90,8 @@ export const AI_TAB_ENTRY: AiTabModel = {
 	isKeyFocused: false,
 	isKeyTouched: false,
 	keyWrite: "Idle",
+	providerWrite: "Idle",
+	providerDraft: { baseUrl: "", model: "", apiKey: "", credential: "api_key", protocol: "openai" },
 	isRemoveOpen: false,
 	isAddOnOpen: false,
 	isAttachingAddOn: false,
@@ -75,6 +108,15 @@ export const AiTabMessage = UiSchema.TaggedEnum({
 	ClickedRetryKey: {},
 	ClickedRetryTriage: {},
 	PickedProvider: { provider: Provider },
+	PickedCredential: { credential: CredentialMode },
+	PickedProtocol: { protocol: ModelProtocol },
+	ChangedProviderField: { field: ProviderField, value: Schema.String },
+	SubmittedProvider: {},
+	SavedProvider: {},
+	FailedSaveProvider: failed,
+	ClickedRemoveProvider: {},
+	RemovedProvider: {},
+	FailedRemoveProvider: failed,
 	/** An arrow key moved the radio: pick it and focus it. */
 	MovedProvider: { provider: Provider, id: Schema.String },
 	CompletedFocusProvider: {},
@@ -113,6 +155,8 @@ export type AiTabMessage = typeof AiTabMessage.Type
 export type AiQueries = Readonly<{
 	key: AsyncResult.AsyncResult<OpenRouterKeyDocument, LoadFailure>
 	triage: AsyncResult.AsyncResult<AiTriageSettingsDocument, LoadFailure>
+	/** The org's own endpoint row: `maple` when it runs on Maple's account. */
+	provider: AsyncResult.AsyncResult<ModelProviderDocument, LoadFailure>
 }>
 
 export type AiCtx = Readonly<{ model: AiTabModel; props: AiTabProps; queries: AiQueries }>
