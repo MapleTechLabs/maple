@@ -5,6 +5,7 @@ import type { Html } from "effect/ui/html"
 import type {
 	ClickHouseTableDiffEntry,
 	OrgClickHouseApplySchemaStatus,
+	OrgClickHouseCollectorConfigResponse,
 	OrgClickHouseSchemaDiffResponse,
 	OrgClickHouseSettingsResponse,
 } from "@maple/domain/http"
@@ -45,6 +46,7 @@ import {
 	schemaDiffCounts,
 } from "./schema-apply-plan"
 import type { WarehouseTotals } from "../../../queries/settings-data-platform"
+import { CodeBlock } from "../../../kit/CodeBlock"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { SettingsSection, SettingsSections } from "../../../kit/SettingsSection"
 import { StatRail, StatRailItem } from "../../../kit/StatRail"
@@ -69,6 +71,7 @@ export type DataPlatformCtx = Readonly<{
 		settings: AsyncResult.AsyncResult<OrgClickHouseSettingsResponse, LoadFailure>
 		diff: AsyncResult.AsyncResult<OrgClickHouseSchemaDiffResponse, LoadFailure>
 		applyStatus: AsyncResult.AsyncResult<OrgClickHouseApplySchemaStatus, LoadFailure>
+		collectorConfig: AsyncResult.AsyncResult<OrgClickHouseCollectorConfigResponse, LoadFailure>
 		usage: AsyncResult.AsyncResult<WarehouseTotals, LoadFailure>
 	}>
 }>
@@ -192,6 +195,35 @@ const connectionPanel = (h: H, ctx: DataPlatformCtx, settings: OrgClickHouseSett
 				isDisabled: isBusy,
 				onInput: (value) => M.ChangedPassword({ value }),
 			}),
+			VStack(h, { gap: "3", className: "border-t pt-4" }).children(
+				VStack(h, { gap: "0.5" }).children(
+					Typography(h, { size: "xs", weight: "medium" }).children("Cloudflare Access (optional)"),
+					Typography(h, { size: "xs", tone: "muted" }).children(
+						"Authenticate private ClickHouse endpoints behind Cloudflare Tunnel and Access over HTTPS.",
+					),
+				),
+				Grid(h, { sm: 2, gap: "3" }).children(
+					TextField(h, {
+						name: "access-client-id",
+						label: "Access client ID",
+						placeholder: "Optional",
+						value: draft.accessClientId,
+						isDisabled: isBusy,
+						onInput: onField("accessClientId"),
+					}),
+					TextField(h, {
+						name: "access-client-secret",
+						label: "Access client secret",
+						type: "password",
+						placeholder: settings.hasAccessClientSecret
+							? "Leave blank to keep the current secret"
+							: "Optional",
+						value: model.accessClientSecret,
+						isDisabled: isBusy,
+						onInput: (value) => M.ChangedAccessClientSecret({ value }),
+					}),
+				),
+			),
 		),
 		HStack(h, {
 			align: "center",
@@ -592,6 +624,59 @@ const schemaSection = (h: H, ctx: DataPlatformCtx, settings: OrgClickHouseSettin
 	)
 }
 
+const collectorConfigSection = (h: H, ctx: DataPlatformCtx) => {
+	const config = Option.getOrNull(AsyncResult.value(ctx.queries.collectorConfig))
+	const failure = failureOf(ctx.queries.collectorConfig)
+	const download = Button(h, { variant: "outline", size: "sm", isDisabled: config === null }, [
+		Icon(h, "DownloadIcon", { size: 14 }),
+		"Download collector.yaml",
+	])
+	return SettingsSection<Msg, unknown>(
+		h,
+		{
+			id: "data-platform-collector-heading",
+			title: "OpenTelemetry Collector",
+			description: [
+				"Run Maple's collector in your own cloud to send traces, logs, and metrics directly to your ClickHouse.",
+			],
+			actions: config === null ? download : download.on("click", M.ClickedDownloadCollectorConfig()),
+		},
+		[
+			failure !== null
+				? ErrorState(h, {
+						failure,
+						title: "Couldn't load the collector config.",
+						variant: "inline",
+					})
+				: config === null
+					? Skeleton(h, { className: "h-48 w-full rounded-md" })
+					: VStack(h, { gap: "3" }).children(
+							Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
+								"Set ",
+								Typography(h, { mono: true, tone: "foreground" }).children(
+									config.passwordEnvVar,
+								),
+								" in your environment before running ",
+								Typography(h, { mono: true, tone: "foreground" }).children(config.image),
+								". Your ClickHouse password is never embedded in the file.",
+							),
+							CodeBlock(h, {
+								fileName: "collector.yaml",
+								lang: "yaml",
+								code: config.yaml,
+								copyKey: "data-platform-collector-yaml",
+								scrollLabel: "OpenTelemetry Collector YAML configuration",
+								fold: {
+									isOpen: ctx.model.showFullCollectorConfig,
+									lines: 18,
+									onToggle: M.ToggledCollectorConfig(),
+								},
+							}),
+						),
+		],
+	)
+}
+
 const STATS: ReadonlyArray<{
 	key: keyof WarehouseTotals
 	label: string
@@ -669,7 +754,9 @@ export const dataPlatformTabView = (h: H, ctx: DataPlatformCtx) => {
 						: connectionPanel(h, ctx, settings),
 			],
 		),
-		...(settings?.configured === true ? [schemaSection(h, ctx, settings)] : []),
+		...(settings?.configured === true
+			? [schemaSection(h, ctx, settings), collectorConfigSection(h, ctx)]
+			: []),
 		usageSection(h, ctx),
 	])
 }

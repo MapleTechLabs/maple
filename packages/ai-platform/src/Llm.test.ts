@@ -35,6 +35,7 @@ import {
 	loadLlmSettings,
 	resolveDecisionModel,
 	resolveReviewModel,
+	reviewModelFallback,
 	reviewReasoningEffort,
 	resolveSecurityAuditModel,
 	securityAuditModelId,
@@ -596,6 +597,61 @@ describe("resolveReviewModel", () => {
 				resolveReviewModel(openRouterEnv, undefined, Option.some(id)).limits.context,
 			).toBeGreaterThan(128_000)
 		}
+	})
+
+	it.effect("sends the pick's fallback after it in OpenRouter's models list", () =>
+		Effect.gen(function* () {
+			const request = yield* captureRequest(openRouterEnv, tags, (settings, callTags) =>
+				resolveReviewModel(settings, callTags, Option.some("meta/muse-ember-1.1:free")),
+			)
+			expect(request.body.model).toBe("meta/muse-ember-1.1:free")
+			expect(request.body.models).toEqual([
+				"meta/muse-ember-1.1:free",
+				"deepseek/deepseek-v4.1-flash-1017:nitro",
+			])
+		}),
+	)
+
+	it("gives every pick a fallback the same region serves", () => {
+		for (const { id, eu } of PR_REVIEW_MODELS) {
+			const fallback = reviewModelFallback(id)
+			expect(fallback).toBeDefined()
+			expect(fallback).not.toBe(id)
+			if (eu) {
+				expect(
+					Option.map(
+						Arr.findFirst(PR_REVIEW_MODELS, (model) => model.id === fallback),
+						(model) => model.eu,
+					),
+				).toEqual(Option.some(true))
+			}
+			expect(resolveReviewModel(openRouterEnv, undefined, Option.some(id)).fallback).toBe(fallback)
+		}
+	})
+
+	it("keeps an EU fallback the EU instance serves and drops one it does not", () => {
+		const euEnv = { ...openRouterEnv, MAPLE_REGION: "eu" }
+		expect(resolveReviewModel(euEnv, undefined, Option.some("openai/gpt-6-luna")).fallback).toBe(
+			"anthropic/claude-haiku-5.5",
+		)
+		// DeepSeek's fallback, GLM, has no EU provider.
+		const deepseek = {
+			...euEnv,
+			MAPLE_REVIEW_MODEL_OPENROUTER: "deepseek/deepseek-v4.1-flash-1017:nitro",
+		}
+		expect(resolveReviewModel(deepseek).fallback).toBeUndefined()
+	})
+
+	it("plans for the smaller window of the pick and its fallback", () => {
+		// GPT-6.2 Sol holds 1M; its fallback, Claude Sonnet 5.5, 950k.
+		const model = resolveReviewModel(openRouterEnv, undefined, Option.some("openai/gpt-6.2-sol"))
+		expect(model.fallback).toBe("anthropic/claude-sonnet-5.5")
+		expect(model.limits.context).toBe(950_000)
+	})
+
+	it("sends no fallback for a deployment override outside the pickable list", () => {
+		const env = { ...openRouterEnv, MAPLE_REVIEW_MODEL_OPENROUTER: "anthropic/claude-sonnet-5" }
+		expect(resolveReviewModel(env).fallback).toBeUndefined()
 	})
 
 	it("reviews on the triage model when agents run on Workers AI", () => {

@@ -25,7 +25,7 @@ data:
             endpoint: 0.0.0.0:{{ .Values.presets.otlpReceiver.http.containerPort }}
           {{- end }}
       {{- end }}
-      {{- if .Values.presets.hostMetrics.enabled }}
+      {{- if eq (include "maple-k8s-infra.agent.hostMetricsEnabled" .) "true" }}
       hostmetrics:
         collection_interval: {{ .Values.presets.hostMetrics.collectionInterval }}
         {{- if .Values.presets.hostMetrics.rootPath }}
@@ -50,7 +50,7 @@ data:
         metrics:
           {{- toYaml .Values.presets.kubeletMetrics.metrics | nindent 10 }}
       {{- end }}
-      {{- if .Values.presets.podLogs.enabled }}
+      {{- if eq (include "maple-k8s-infra.agent.podLogsEnabled" .) "true" }}
       filelog/k8s:
         include:
           {{- tpl (toYaml .Values.presets.podLogs.include) . | nindent 10 }}
@@ -152,6 +152,15 @@ data:
           insecure_skip_verify: {{ .Values.maple.ingest.tls.insecureSkipVerify }}
         headers:
           x-maple-ingest-key: "${env:MAPLE_INGEST_KEY}"
+        retry_on_failure:
+          enabled: true
+          initial_interval: 1s
+          max_interval: 30s
+          max_elapsed_time: 300s
+        sending_queue:
+          enabled: true
+          num_consumers: 8
+          queue_size: 10000
       {{- end }}
       {{- if .Values.maple.clickhouseExport.enabled }}
       maple:
@@ -218,13 +227,13 @@ data:
           processors: {{ include "maple-k8s-infra.baseProcessors" . }}
           exporters: {{ include "maple-k8s-infra.pipelineExporters" . }}
         {{- end }}
-        {{- if or .Values.presets.otlpReceiver.enabled .Values.presets.podLogs.enabled }}
+        {{- if or .Values.presets.otlpReceiver.enabled (eq (include "maple-k8s-infra.agent.podLogsEnabled" .) "true") }}
         logs:
           receivers: {{ include "maple-k8s-infra.agentLogReceivers" . }}
           processors: {{ include "maple-k8s-infra.baseProcessors" . }}
           exporters: {{ include "maple-k8s-infra.pipelineExporters" . }}
         {{- end }}
-        {{- if or .Values.presets.otlpReceiver.enabled .Values.presets.hostMetrics.enabled .Values.presets.kubeletMetrics.enabled }}
+        {{- if or .Values.presets.otlpReceiver.enabled (eq (include "maple-k8s-infra.agent.hostMetricsEnabled" .) "true") .Values.presets.kubeletMetrics.enabled }}
         metrics:
           receivers: {{ include "maple-k8s-infra.agentMetricReceivers" . }}
           processors: {{ include "maple-k8s-infra.baseProcessors" . }}
@@ -233,4 +242,18 @@ data:
       telemetry:
         logs:
           level: {{ .Values.config.serviceTelemetry.logs.level }}
+        {{- if and .Values.presets.collectorSelfTelemetry.enabled (eq (include "maple-k8s-infra.mapleExporterEnabled" .) "true") }}
+        metrics:
+          level: normal
+          readers:
+            - periodic:
+                interval: {{ .Values.presets.collectorSelfTelemetry.intervalMs }}
+                exporter:
+                  otlp:
+                    protocol: http/protobuf
+                    endpoint: "${env:MAPLE_INGEST_ENDPOINT}/v1/metrics"
+                    headers:
+                      - name: x-maple-ingest-key
+                        value: "${env:MAPLE_INGEST_KEY}"
+        {{- end }}
 {{- end -}}

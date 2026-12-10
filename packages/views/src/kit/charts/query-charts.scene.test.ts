@@ -214,6 +214,33 @@ describe("funnel drop-off hover", () => {
 					.toBeAbsent()
 			}),
 		))
+
+	it("keeps the lost-value cap aligned to the previous step when the bar hits its minimum height", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const ClampedDropoffPage = page("ClampedDropoffPage", (h, model) =>
+					FunnelDropoffChart(h, {
+						model,
+						onMessage,
+						data: [
+							{ name: "Visited", value: 10_000 },
+							{ name: "Signed up", value: 500 },
+							{ name: "Purchased", value: 50 },
+						],
+					}),
+				)
+				const s = yield* HtmlScene.make(ClampedDropoffPage, {})
+				s.expectMount(MeasureChartContainer())
+					.mounted(MeasureChartContainer, resized(900, 300))
+					.expect(
+						Locator.attr(
+							"style",
+							/bottom:\s*calc\(1\.5% \+ 2px\);.*height:\s*max\(0px, calc\(3\.5% - 2px\)\)/,
+						),
+					)
+					.toHaveCount(1)
+			}),
+		))
 })
 
 describe("paths hover", () => {

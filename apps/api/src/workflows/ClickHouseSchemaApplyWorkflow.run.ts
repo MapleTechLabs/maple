@@ -63,6 +63,7 @@ import {
 	CLICKHOUSE_MAX_RESPONSE_BYTES,
 	invalidateOrgRuntimeConfigMemo,
 	ORG_CH_CONFIG_CACHE_BUCKET,
+	resolveClickHouseAccessHeaders,
 	validateClickHouseCredentialTransport,
 } from "@maple/backend/services/org/OrgClickHouseSettingsService"
 import { durableStep, type DurableStepConfig } from "@maple/backend/platform/durable-step"
@@ -73,7 +74,7 @@ import {
 	PRIMARY_KEY_ENV,
 	type SecretKeyring,
 } from "@maple/backend/platform/SecretBox"
-import { clickHousePasswordSlot } from "@maple/backend/platform/secret-slots"
+import { clickHouseAccessSecretSlot, clickHousePasswordSlot } from "@maple/backend/platform/secret-slots"
 import { transitionRow } from "@maple/backend/platform/transition-row"
 import { readTextPrefix, readTextWithin } from "@maple/backend/services/auth/external-url"
 
@@ -186,6 +187,7 @@ interface ChConfig {
 	readonly user: string
 	readonly password: string
 	readonly database: string
+	readonly headers?: Readonly<Record<string, string>>
 }
 
 /** A ClickHouse HTTP call that did not return 2xx; `status` is absent when the request never completed. */
@@ -215,6 +217,7 @@ export const execClickHouse = (
 				"Content-Type": "text/plain",
 				"X-ClickHouse-User": cfg.user,
 				"X-ClickHouse-Database": cfg.database,
+				...cfg.headers,
 			},
 		}).pipe(HttpClientRequest.bodyText(sql))
 		const request =
@@ -383,10 +386,48 @@ const loadConfig = (
 							}),
 					)
 				: ""
-		yield* validateClickHouseCredentialTransport(row.chUrl, password).pipe(
+		const accessClientSecret =
+			row.accessClientSecretCiphertext && row.accessClientSecretIv && row.accessClientSecretTag
+				? yield* openSecret(
+						keyring,
+						clickHouseAccessSecretSlot,
+						{ orgId: row.orgId, chUrl: row.chUrl },
+						{
+							ciphertext: row.accessClientSecretCiphertext,
+							iv: row.accessClientSecretIv,
+							tag: row.accessClientSecretTag,
+						},
+						(message) =>
+							new SchemaApplyConfigError({
+								message: `Stored ClickHouse Access secret could not be decrypted: ${message}`,
+							}),
+					)
+				: ""
+		const hasAccessCredentials = (row.accessClientId ?? "").length > 0 && accessClientSecret.length > 0
+		yield* validateClickHouseCredentialTransport(row.chUrl, password, hasAccessCredentials).pipe(
 			Effect.mapError((error) => new SchemaApplyConfigError({ message: error.message })),
 		)
-		return { url: row.chUrl, user: row.chUser, password, database: row.chDatabase }
+		const envAccessClientId = yield* Config.option(Config.String("CLICKHOUSE_ACCESS_CLIENT_ID")).pipe(
+			Effect.orElseSucceed(() => Option.none<string>()),
+		)
+		const envAccessClientSecret = yield* Config.option(
+			Config.Redacted("CLICKHOUSE_ACCESS_CLIENT_SECRET"),
+		).pipe(Effect.orElseSucceed(() => Option.none<Redacted.Redacted>()))
+		const headers = resolveClickHouseAccessHeaders(
+			hasAccessCredentials ? { accessClientId: row.accessClientId, accessClientSecret } : {},
+			{
+				CLICKHOUSE_ACCESS_CLIENT_ID: envAccessClientId,
+				CLICKHOUSE_ACCESS_CLIENT_SECRET: envAccessClientSecret,
+			},
+			row.chUrl,
+		)
+		return {
+			url: row.chUrl,
+			user: row.chUser,
+			password,
+			database: row.chDatabase,
+			...(headers !== undefined ? { headers } : undefined),
+		}
 	})
 
 type RunPatch = Partial<{

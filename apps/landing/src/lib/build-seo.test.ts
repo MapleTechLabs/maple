@@ -2,14 +2,21 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { describe, expect, it } from "vitest"
-import { headFacts, sitemapEntry, sitemapIncludes, withTrailingSlashes } from "./build-seo.mjs"
+import {
+	headFacts,
+	sitemapEntry,
+	sitemapIncludes,
+	withCanonicalLinks,
+	withTrailingSlashes,
+} from "./build-seo.mjs"
 
 const pages = new Set(["/pricing", "/features/alerts", "/ja/pricing"])
 const isPage = (pathname: string) => pages.has(pathname)
 
 describe("withTrailingSlashes", () => {
 	it("adds the slash to a link that points at a page, keeping its query and fragment", () => {
-		const html = '<a class="x" href="/pricing">a</a><a href="/features/alerts#rules">b</a><a href="/ja/pricing?plan=startup">c</a>'
+		const html =
+			'<a class="x" href="/pricing">a</a><a href="/features/alerts#rules">b</a><a href="/ja/pricing?plan=startup">c</a>'
 		expect(withTrailingSlashes(html, isPage)).toBe(
 			'<a class="x" href="/pricing/">a</a><a href="/features/alerts/#rules">b</a><a href="/ja/pricing/?plan=startup">c</a>',
 		)
@@ -23,7 +30,30 @@ describe("withTrailingSlashes", () => {
 
 	it("does not touch stylesheet or icon links", () => {
 		const html = '<link rel="alternate" href="/pricing"><a href="/pricing">a</a>'
-		expect(withTrailingSlashes(html, isPage)).toBe('<link rel="alternate" href="/pricing"><a href="/pricing/">a</a>')
+		expect(withTrailingSlashes(html, isPage)).toBe(
+			'<link rel="alternate" href="/pricing"><a href="/pricing/">a</a>',
+		)
+	})
+})
+
+describe("withCanonicalLinks", () => {
+	const canonicalOf = (pathname: string) =>
+		pathname === "/ja/guides/otlp/"
+			? "/guides/otlp/"
+			: pathname === "/docs/api/"
+				? "/docs/reference/api"
+				: undefined
+
+	it("points links at the page their target declares canonical, keeping query and fragment", () => {
+		const html = '<a href="/ja/guides/otlp/#setup">a</a><a href="/docs/api/?x=1">b</a>'
+		expect(withCanonicalLinks(html, canonicalOf)).toBe(
+			'<a href="/guides/otlp/#setup">a</a><a href="/docs/reference/api?x=1">b</a>',
+		)
+	})
+
+	it("leaves self-canonical pages and other sites alone", () => {
+		const html = '<a href="/ja/pricing/">a</a><a href="https://maple.dev/docs/api/">b</a>'
+		expect(withCanonicalLinks(html, canonicalOf)).toBe(html)
 	})
 })
 

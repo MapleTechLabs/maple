@@ -18,6 +18,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Array as Arr, String as Str } from "effect"
+import type { StepId } from "../model/quick-start-state"
 import { isAlreadyInvited, type Team } from "../model/quick-start-team"
 import { AppRoute } from "../../../route/app-route"
 import { hrefOf } from "../../../route/routers"
@@ -152,7 +153,7 @@ const TeamSection = (h: H, team: Team, isBusy: boolean) =>
 	)
 
 /** The tools Maple plugs into, then teammates. Every part is optional. */
-export const TeamStep = (h: H, team: Team, orgName: string) => {
+export const TeamStep = (h: H, team: Team, orgName: string, backTo: StepId = "live") => {
 	const isBusy = team.pending !== null
 	return h.div.class(STEP_BODY_CLASS).children(
 		VStack(h, { gap: "2.5" }).children(
@@ -175,7 +176,7 @@ export const TeamStep = (h: H, team: Team, orgName: string) => {
 			leading: [
 				Button(h, { variant: "ghost", isDisabled: isBusy }, [Icon(h, "ArrowLeftIcon"), "Back"]).on(
 					"click",
-					QuickStartMessage.ClickedBack({ to: "live" }),
+					QuickStartMessage.ClickedBack({ to: backTo }),
 				),
 			],
 			actions: [

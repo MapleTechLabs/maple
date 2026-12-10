@@ -5,23 +5,32 @@ import { formatBytes, formatNumber, formatPercent } from "@maple/ui/lib/format"
 import type { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Button, LinkButton } from "@maple/views/kit/Button"
-import type { ThemeColors } from "@maple/views/kit/charts/ChartEnv"
 import type * as Chart from "@maple/views/kit/charts/Chart"
-import { DetailRailMetaRow } from "@maple/views/kit/DetailRail"
+import type { ThemeColors } from "@maple/views/kit/charts/ChartEnv"
 import { EmptyMessage } from "@maple/views/kit/Empty"
 import { ErrorState } from "@maple/views/kit/ErrorState"
-import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
-import { HStack } from "@maple/views/kit/Stack"
+import { HStack, VStack } from "@maple/views/kit/Stack"
 import { formatSeconds } from "@maple/views/lib/infra-chart-units"
+import { Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { absoluteOf, formatBytesUsedOfTotal, severityLevel } from "../kit/format"
 import { canWidenTimeRange } from "../../../kit/time-controls"
+import { pickTimeSearch, type TimeSearch } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
-import { K8sChart, type SeriesRead } from "../../../kit/InfraCharts"
+import type { SeriesRead } from "../../../kit/InfraCharts"
 import { ResourceAttributesCard, ResourceAttributesCardSkeleton } from "../../../kit/InfraDetailParts"
 import { StatRail, StatRailItem, StatRailLoading } from "../../../kit/StatRail"
 import type { ContainerMetric, ContainerSummary } from "../../../queries/infra"
+import {
+	CopyableMetaRow,
+	createAlertHref,
+	LinkedMetaRow,
+	logsHrefForResource,
+	RailLinksGroup,
+	tracesHrefForResource,
+} from "../kit/DetailPivots"
 import { failureOf, valueOf } from "../kit/results"
+import { StackedMetricsPanel } from "../kit/StackedMetricsPanel"
 import { ContainerDetailMessage as Msg, type H } from "./ContainerDetailPage"
 
 type Summary = NonNullable<ContainerSummary>
@@ -29,44 +38,110 @@ type SummaryRead = AsyncResult.AsyncResult<ContainerSummary, LoadFailure>
 
 const DEFAULT_PRESET = "1h"
 
-const METRIC_TABS: ReadonlyArray<Readonly<{ value: ContainerMetric; label: string }>> = [
-	{ value: "cpu", label: "CPU %" },
-	{ value: "memory_percent", label: "Mem / limit" },
-	{ value: "memory_bytes", label: "Memory" },
-	{ value: "network", label: "Network I/O" },
-	{ value: "disk_io", label: "Block I/O" },
+export const CONTAINER_METRIC_STRIPS: ReadonlyArray<
+	Readonly<{ metric: ContainerMetric; label: string; caption: string; seriesLabel: string }>
+> = [
+	{ metric: "cpu", label: "CPU", caption: "Container CPU utilization", seriesLabel: "CPU" },
+	{
+		metric: "memory_percent",
+		label: "Memory / limit",
+		caption: "Share of configured memory limit",
+		seriesLabel: "Memory / limit",
+	},
+	{
+		metric: "memory_bytes",
+		label: "Memory",
+		caption: "Working memory footprint",
+		seriesLabel: "Memory usage",
+	},
+	{
+		metric: "network",
+		label: "Network I/O",
+		caption: "Container RX / TX throughput",
+		seriesLabel: "Network I/O",
+	},
+	{
+		metric: "disk_io",
+		label: "Block I/O",
+		caption: "Disk read / write activity",
+		seriesLabel: "Block I/O",
+	},
 ]
 
-const METRIC_LABELS = new Map<ContainerMetric, string>([
-	["cpu", "CPU"],
-	["memory_percent", "Memory / limit"],
-	["memory_bytes", "Memory usage"],
-	["network", "Network I/O"],
-	["disk_io", "Block I/O"],
-])
+export type RightPanelInputs = Readonly<{
+	containerName: string
+	hostName: string | undefined
+	summary: SummaryRead
+	timeSearch: TimeSearch
+}>
 
-const Rail = (h: H, summary: Summary) =>
-	ResourceAttributesCard(h).children(
-		DetailRailMetaRow(h, { label: "container.name", value: summary.containerName }),
-		DetailRailMetaRow(h, { label: "container.id", value: summary.containerId }),
-		DetailRailMetaRow(h, { label: "container.image.name", value: summary.imageName }),
-		DetailRailMetaRow(h, { label: "container.runtime", value: summary.runtime }),
-		DetailRailMetaRow(h, { label: "host.name", value: summary.hostName }),
-		DetailRailMetaRow(h, { label: "compose.project", value: summary.composeProject }),
-		DetailRailMetaRow(h, { label: "compose.service", value: summary.composeService }),
-	)
-
-/** The attributes rail: its skeleton while loading, nothing once the summary failed or is empty. */
-export const RightPanel = (h: H, summary: SummaryRead) => {
-	const value = valueOf(summary)
-	if (value !== null) return Rail(h, value)
-	return failureOf(summary) === null && !AsyncResult.isSuccess(summary)
-		? ResourceAttributesCardSkeleton(h)
+/** Cross-signal pivots, related host/containers links, and copyable resource attributes. */
+export const RightPanel = (h: H, inputs: RightPanelInputs) => {
+	const value = valueOf(inputs.summary)
+	const { timeSearch } = inputs
+	const hostName = value?.hostName || inputs.hostName
+	// Docker filelog stamps `container.id`, while app OTLP often stamps `container.name`.
+	const logAttrs = value?.containerId
+		? ([["container.id", value.containerId]] as const)
+		: ([["container.name", inputs.containerName]] as const)
+	const traceAttrs = [
+		["container.name", inputs.containerName],
+		["host.name", hostName],
+	] as const
+	const explore = RailLinksGroup(h, "Explore", [
+		{ label: "Container logs", href: logsHrefForResource(logAttrs, timeSearch), icon: "FileIcon" },
+		{ label: "Container traces", href: tracesHrefForResource(traceAttrs, timeSearch), icon: "PulseIcon" },
+		{ label: "Create alert", href: createAlertHref(), icon: "BellIcon" },
+	])
+	const hostHref = hostName ? hrefOf(AppRoute.InfraHost({ hostName, search: timeSearch })) : undefined
+	const hostContainersHref = hostName
+		? hrefOf(AppRoute.InfraContainers({ search: { ...timeSearch, hostNames: [hostName] } }))
 		: undefined
+	const composeHref = value?.composeProject
+		? hrefOf(
+				AppRoute.InfraContainers({
+					search: { ...timeSearch, composeProjects: [value.composeProject] },
+				}),
+			)
+		: undefined
+	const related = RailLinksGroup(h, "Related", [
+		hostHref !== undefined ? { label: "Host", hint: hostName, href: hostHref, icon: "ServerIcon" } : null,
+		hostContainersHref !== undefined
+			? { label: "Containers on host", hint: hostName, href: hostContainersHref, icon: "BoxIcon" }
+			: null,
+		composeHref !== undefined && value?.composeProject
+			? { label: "Compose project", hint: value.composeProject, href: composeHref, icon: "LayersIcon" }
+			: null,
+	])
+	if (value === null) {
+		const isLoading = failureOf(inputs.summary) === null && !AsyncResult.isSuccess(inputs.summary)
+		return VStack(h).children(explore, related, isLoading ? ResourceAttributesCardSkeleton(h) : null)
+	}
+	return VStack(h).children(
+		explore,
+		related,
+		ResourceAttributesCard(h).children(
+			CopyableMetaRow(h, "container.name", value.containerName),
+			CopyableMetaRow(h, "container.id", value.containerId),
+			CopyableMetaRow(h, "container.image.name", value.imageName),
+			CopyableMetaRow(h, "container.runtime", value.runtime),
+			hostHref !== undefined
+				? LinkedMetaRow(h, { label: "host.name", value: value.hostName, href: hostHref })
+				: CopyableMetaRow(h, "host.name", value.hostName),
+			composeHref !== undefined
+				? LinkedMetaRow(h, {
+						label: "compose.project",
+						value: value.composeProject,
+						href: composeHref,
+					})
+				: CopyableMetaRow(h, "compose.project", value.composeProject),
+			CopyableMetaRow(h, "compose.service", value.composeService),
+		),
+	)
 }
 
 const Stats = (h: H, summary: Summary) =>
-	StatRail(h).children(
+	StatRail(h, { columns: 5 }).children(
 		StatRailItem(h, {
 			eyebrow: "CPU",
 			value: formatPercent(summary.cpuPct),
@@ -105,7 +180,11 @@ const NoData = (h: H, search: Search) =>
 				),
 			LinkButton(
 				h,
-				{ variant: "outline", size: "sm", href: hrefOf(AppRoute.InfraContainers({ search: {} })) },
+				{
+					variant: "outline",
+					size: "sm",
+					href: hrefOf(AppRoute.InfraContainers({ search: pickTimeSearch(search) })),
+				},
 				["Back to containers"],
 			),
 		),
@@ -120,47 +199,40 @@ export const SummaryArea = (h: H, summary: SummaryRead, search: Search) => {
 			title: "Couldn't load container metrics",
 			onRetry: Msg.ClickedRetrySummary(),
 		})
-	if (!AsyncResult.isSuccess(summary)) return StatRailLoading(h, 5)
+	if (!AsyncResult.isSuccess(summary)) return StatRailLoading(h, 5, 5)
 	return summary.value === null ? NoData(h, search) : Stats(h, summary.value)
 }
 
-export type MetricAreaInputs = Readonly<{
-	metric: ContainerMetric
+export type MetricsAreaInputs = Readonly<{
 	/** The container's summary, for the memory limit its percent chart divides by. */
 	summary: Summary | null
-	series: SeriesRead
-	chart: Chart.Model
+	series: Readonly<Record<ContainerMetric, SeriesRead>>
+	charts: Readonly<Record<string, Chart.Model>>
+	initChart: Chart.Model
 	theme: ThemeColors | null
 	runtime: ChartRuntime
 	timeZone: string
 }>
 
-/** The metric tabs and the selected metric's chart. */
-export const MetricArea = (h: H, inputs: MetricAreaInputs) => {
-	const metric = inputs.metric
-	return h.div.class("space-y-3").children(
-		SegmentedSelect(h, {
-			size: "xs",
-			options: METRIC_TABS,
-			value: metric,
-			onChange: (value) => Msg.ClickedMetric({ metric: value }),
-			ariaLabel: "Metric",
-		}),
-		K8sChart(h, {
-			model: inputs.chart,
-			onMessage: (message) => Msg.GotChartMessage({ metric, message }),
-			series: inputs.series,
-			chartId: `container-${metric}`,
-			seriesLabel: METRIC_LABELS.get(metric) ?? metric,
+/** All container metrics stacked in one linked-cursor, drag-to-zoom panel. */
+export const MetricsArea = (h: H, inputs: MetricsAreaInputs) =>
+	StackedMetricsPanel(h, {
+		idPrefix: "container",
+		strips: Arr.map(CONTAINER_METRIC_STRIPS, (strip) => ({
+			...strip,
+			series: inputs.series[strip.metric],
 			// Memory only: docker's CPU percent is not a share of a core count on every runtime.
 			absolute:
-				metric === "memory_percent"
+				strip.metric === "memory_percent"
 					? absoluteOf("bytes", inputs.summary?.memoryLimitBytes)
 					: undefined,
-			showThreshold: metric === "cpu" || metric === "memory_percent",
-			theme: inputs.theme,
-			runtime: inputs.runtime,
-			timeZone: inputs.timeZone,
-		}),
-	)
-}
+			showThreshold: strip.metric === "cpu" || strip.metric === "memory_percent",
+		})),
+		charts: inputs.charts,
+		initChart: inputs.initChart,
+		theme: inputs.theme,
+		runtime: inputs.runtime,
+		timeZone: inputs.timeZone,
+		onChart: (metric: ContainerMetric, message) => Msg.GotChartMessage({ metric, message }),
+		onLinkedCursor: (message) => Msg.GotLinkedCursor({ message }),
+	})

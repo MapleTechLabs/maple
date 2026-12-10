@@ -186,6 +186,7 @@ import type { BillingTabModel } from "../billing/model"
 import {
 	ApplyClickHouseSchema,
 	DisconnectClickHouse,
+	DownloadCollectorConfig,
 	RefreshDataPlatform,
 	SaveClickHouseConnection,
 	seededDataPlatformTab,
@@ -193,6 +194,7 @@ import {
 import type { DataPlatformTabModel } from "../data-platform/model"
 import {
 	ReadClickHouseApplyStatus,
+	ReadClickHouseCollectorConfig,
 	ReadClickHouseSchemaDiff,
 	ReadClickHouseSettings,
 	ReadWarehouseTotals,
@@ -200,6 +202,7 @@ import {
 } from "../../../queries/settings-data-platform"
 import type {
 	OrgClickHouseApplySchemaStatus,
+	OrgClickHouseCollectorConfigResponse,
 	OrgClickHouseSchemaDiffResponse,
 	OrgClickHouseSettingsResponse,
 } from "@maple/domain/http"
@@ -209,12 +212,22 @@ import {
 	DeleteMapping,
 	MoveIngestRules,
 	RefreshIngestion,
+	ResetOverviewChecklist,
 	RollIngestKey,
+	SaveQuickStartFramework,
 	seededIngestionTab,
+	SendIngestionTestTrace,
 	ToggleIngestRule,
 	ToggleMapping,
 	TriageRecommendation,
 } from "../ingestion/IngestionTab"
+import {
+	AgentMessage,
+	LoadAgentRun,
+	MintHandoff,
+	ResolveArm,
+	TrackAgentEvent,
+} from "../../onboarding/quick-start/agent-messages"
 import { SaveAttributeMapping } from "../ingestion/MappingDialog"
 import type { IngestionTabModel } from "../ingestion/model"
 import { ListAttributeMappings, ListRecommendations } from "../../../queries/recommendations"
@@ -297,6 +310,7 @@ export type SettingsAnswers = Readonly<{
 	clickHouseSettings?: Answer<OrgClickHouseSettingsResponse> | undefined
 	clickHouseDiff?: Answer<OrgClickHouseSchemaDiffResponse> | undefined
 	clickHouseApplyStatus?: Answer<OrgClickHouseApplySchemaStatus> | undefined
+	clickHouseCollectorConfig?: Answer<OrgClickHouseCollectorConfigResponse> | undefined
 	warehouseTotals?: Answer<WarehouseTotals> | undefined
 	/** The SSO & SCIM tab's reads; each never answers unless given. */
 	sso?: Answer<EnterpriseSsoDocument> | undefined
@@ -469,7 +483,14 @@ const fixtureData = (answers: SettingsAnswers) =>
 		ReadMappingAttributeKeys.toLayer(() => answers.attributeKeys ?? Effect.never),
 		ReadQuickStart.toLayer(() => Effect.succeed(answers.quickStart ?? DEFAULT_QUICK_START_STATE)),
 		RefreshIngestion.toLayer(() => Effect.void),
+		ResetOverviewChecklist.toLayer(() => Effect.never),
 		RollIngestKey.toLayer(() => Effect.never),
+		SaveQuickStartFramework.toLayer(() => Effect.never),
+		SendIngestionTestTrace.toLayer(() => Effect.never),
+		ResolveArm.toLayer(() => Effect.succeed(AgentMessage.ResolvedArm({ arm: "handoff" }))),
+		MintHandoff.toLayer(() => Effect.never),
+		LoadAgentRun.toLayer(() => Effect.succeed(AgentMessage.SucceededLoadRun({ run: null }))),
+		TrackAgentEvent.toLayer(() => Effect.succeed(AgentMessage.CompletedTrack())),
 		ApplyRecommendation.toLayer(() => Effect.never),
 		TriageRecommendation.toLayer(() => Effect.never),
 		ToggleMapping.toLayer(() => Effect.never),
@@ -481,11 +502,13 @@ const fixtureData = (answers: SettingsAnswers) =>
 		ReadClickHouseSettings.toLayer(() => answers.clickHouseSettings ?? Effect.never),
 		ReadClickHouseSchemaDiff.toLayer(() => answers.clickHouseDiff ?? Effect.never),
 		ReadClickHouseApplyStatus.toLayer(() => answers.clickHouseApplyStatus ?? Effect.never),
+		ReadClickHouseCollectorConfig.toLayer(() => answers.clickHouseCollectorConfig ?? Effect.never),
 		ReadWarehouseTotals.toLayer(() => answers.warehouseTotals ?? Effect.never),
 		RefreshDataPlatform.toLayer(() => Effect.void),
 		SaveClickHouseConnection.toLayer(() => Effect.never),
 		DisconnectClickHouse.toLayer(() => Effect.never),
 		ApplyClickHouseSchema.toLayer(() => Effect.never),
+		DownloadCollectorConfig.toLayer(() => Effect.void),
 		ReadEnterpriseSso.toLayer(() => answers.sso ?? Effect.never),
 		ListSsoMembers.toLayer(() => answers.ssoMembers ?? Effect.never),
 		WriteSso.toLayer(() => Effect.never),

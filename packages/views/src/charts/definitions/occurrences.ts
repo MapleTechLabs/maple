@@ -61,7 +61,15 @@ export const buildOccurrences = (spec: OccurrencesSpec): BuiltChart<Point, Date,
 					x: (point: Point) => bucketDate(point.bucket),
 					y: (point: Point) => liftCount(point.count),
 					fill: spec.color,
-					radius: 2,
+					inset: 1.5,
+					maxThickness: 28,
+					radius: [4, 4, 1, 1],
+					states: [
+						{
+							when: (context: { matches: (match: "x") => boolean }) => !context.matches("x"),
+							style: { fillOpacity: 0.38 },
+						},
+					],
 				}),
 				...(spec.markerColors === undefined
 					? []

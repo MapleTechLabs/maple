@@ -1,15 +1,18 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-/** `/infra/containers/$containerName`: one container's stats and metric charts (Effect UI). */
+/** `/infra/containers/$containerName`: one container's stats and metric strips (Effect UI). */
 import { Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import { INFRA_CHART_TOKENS } from "@maple/views/charts/infra-metric-series"
 import * as Chart from "@maple/views/kit/charts/Chart"
+import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import { Array as Arr, Predicate, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { bucketSecondsForRange } from "../kit/constants"
+import { zoomSearchPatch } from "../../../kit/chart-zoom"
 import { WIDEN_TIME_PRESET } from "../../../kit/time-controls"
+import { pickTimeSearch, type TimeSearch } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraContainerSearch } from "../../../route/search"
 import { idSource } from "../../../root/shell/source-link"
@@ -28,6 +31,7 @@ import {
 	ResolveInfraWindow,
 	RetryContainerSummary,
 } from "../../../queries/infra"
+import { ClickableHeroChip, effectiveTimeSearch } from "../kit/DetailPivots"
 import {
 	FrameControls,
 	FrameFields,
@@ -39,7 +43,7 @@ import {
 	windowOf,
 } from "../kit/Frame"
 import { valueOf } from "../kit/results"
-import { MetricArea, RightPanel, SummaryArea } from "./view"
+import { MetricsArea, RightPanel, SummaryArea } from "./view"
 
 export const DEFAULT_PRESET = "1h"
 
@@ -50,9 +54,9 @@ export const ContainerDetailProps = nativePageProps({
 export type ContainerDetailProps = typeof ContainerDetailProps.Type
 
 export const ContainerDetailMessage = UiSchema.TaggedEnum({
-	ClickedMetric: { metric: ContainerMetric },
 	ClickedRetrySummary: {},
 	ClickedWidenRange: {},
+	GotLinkedCursor: { message: LinkedCursorMessage },
 	GotChartMessage: { metric: ContainerMetric, message: Chart.Message },
 	ClickedReload: {},
 	CompletedReloadSpin: { version: Schema.Number },
@@ -63,7 +67,6 @@ export const ContainerDetailMessage = UiSchema.TaggedEnum({
 export type ContainerDetailMessage = typeof ContainerDetailMessage.Type
 
 const ContainerDetailModel = Schema.Struct({
-	metric: ContainerMetric,
 	charts: Schema.Record(Schema.String, Chart.Model),
 	...FrameFields,
 })
@@ -71,6 +74,28 @@ const ContainerDetailModel = Schema.Struct({
 export const CompleteContainerReloadSpin = reloadSpin("infra-container/CompleteReloadSpin", (version) =>
 	ContainerDetailMessage.CompletedReloadSpin({ version }),
 )
+
+const seriesArgs = (
+	props: ContainerDetailProps,
+	window: AsyncResult.AsyncResult<
+		{ readonly window: Readonly<{ startTime: string; endTime: string }> },
+		unknown
+	>,
+	metric: ContainerMetric,
+) =>
+	AsyncResult.isSuccess(window)
+		? {
+				orgId: props.context.orgId,
+				containerName: props.containerName,
+				hostName: props.search.host,
+				metric,
+				...window.value.window,
+				bucketSeconds: bucketSecondsForRange(
+					window.value.window.startTime,
+					window.value.window.endTime,
+				),
+			}
+		: undefined
 
 const ContainerDetailDef = Html.component({
 	name: "ContainerDetailPage",
@@ -95,21 +120,25 @@ const ContainerDetailDef = Html.component({
 						}
 					: undefined,
 		},
-		// The selected metric only; another tab loads when picked.
-		series: {
+		cpu: {
 			query: ReadContainerSeries,
-			args: ({ props, model, queries }) => {
-				if (!AsyncResult.isSuccess(queries.window)) return undefined
-				const window = queries.window.value.window
-				return {
-					orgId: props.context.orgId,
-					containerName: props.containerName,
-					hostName: props.search.host,
-					metric: model.metric,
-					...window,
-					bucketSeconds: bucketSecondsForRange(window.startTime, window.endTime),
-				}
-			},
+			args: ({ props, queries }) => seriesArgs(props, queries.window, "cpu"),
+		},
+		memory_percent: {
+			query: ReadContainerSeries,
+			args: ({ props, queries }) => seriesArgs(props, queries.window, "memory_percent"),
+		},
+		memory_bytes: {
+			query: ReadContainerSeries,
+			args: ({ props, queries }) => seriesArgs(props, queries.window, "memory_bytes"),
+		},
+		network: {
+			query: ReadContainerSeries,
+			args: ({ props, queries }) => seriesArgs(props, queries.window, "network"),
+		},
+		disk_io: {
+			query: ReadContainerSeries,
+			args: ({ props, queries }) => seriesArgs(props, queries.window, "disk_io"),
 		},
 		// The charts paint once the chart library loaded and the theme's colours are read.
 		chartRuntime: { query: LoadChartRuntime, args: () => ({}) },
@@ -119,20 +148,21 @@ const ContainerDetailDef = Html.component({
 
 export type H = Html.H<ContainerDetailMessage>
 
-/** Infrastructure, Containers, then this container. */
-export const breadcrumbsOf = (containerName: string) => [
-	{ label: "Infrastructure", href: "/infra" },
-	{ label: "Containers", href: "/infra/containers" },
+/** Infrastructure, Containers, then this container — preserving the active time window. */
+export const breadcrumbsOf = (containerName: string, timeSearch: TimeSearch = {}) => [
+	{ label: "Infrastructure", href: hrefOf(AppRoute.Infra({ search: timeSearch })) },
+	{ label: "Containers", href: hrefOf(AppRoute.InfraContainers({ search: timeSearch })) },
 	{ label: containerName },
 ]
 
 const navigate = (containerName: string, search: ContainerDetailProps["search"]) =>
 	Navigate.make({ url: hrefOf(AppRoute.InfraContainer({ containerName, search })), isReplace: false })
 
+const INIT_CHART = Chart.init()
+
 export const ContainerDetailPageNoDeps = ContainerDetailDef.make({
-	init: ($) => $.set({ metric: "cpu", charts: {}, ...initFrame() }),
+	init: ($) => $.set({ charts: {}, ...initFrame() }),
 	update: {
-		ClickedMetric: ($, { metric }) => (metric === $.model.metric ? $.model : $.evolve({ metric })),
 		ClickedRetrySummary: ($) => $.run(RetryContainerSummary.make({})),
 		ClickedWidenRange: ($) =>
 			$.run(
@@ -143,11 +173,17 @@ export const ContainerDetailPageNoDeps = ContainerDetailDef.make({
 					timePreset: WIDEN_TIME_PRESET,
 				}),
 			),
+		GotLinkedCursor: ($, { message }) =>
+			LinkedCursorMessage.match(message, {
+				CompletedMountLinkedCursor: () => $.model,
+				SelectedChartRange: (range) =>
+					$.run(navigate($.props.containerName, { ...$.props.search, ...zoomSearchPatch(range) })),
+			}),
 		GotChartMessage: ($, { metric, message }) =>
 			$.evolve({
 				charts: {
 					...$.model.charts,
-					[metric]: Chart.update($.model.charts[metric] ?? Chart.init(), message),
+					[metric]: Chart.update($.model.charts[metric] ?? INIT_CHART, message),
 				},
 			}),
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
@@ -173,14 +209,16 @@ export const ContainerDetailPageNoDeps = ContainerDetailDef.make({
 			),
 	},
 	subscriptions: ($) => [
-		reportBreadcrumbs(breadcrumbsOf($.props.containerName)),
+		reportBreadcrumbs(breadcrumbsOf($.props.containerName, pickTimeSearch($.props.search))),
 		reportSource(idSource(valueOf($.queries.summary)?.sourceId ?? "")),
 	],
 	view: (h, model) => {
 		const props = h.props
 		const search = props.search
+		const timeSearch = effectiveTimeSearch(search, DEFAULT_PRESET)
 		const queries = h.queries
 		const summary = valueOf(queries.summary)
+		const hostName = summary?.hostName || search.host
 		const hero = PageHeroParts(h, {
 			kind: "Container",
 			title: props.containerName,
@@ -188,13 +226,20 @@ export const ContainerDetailPageNoDeps = ContainerDetailDef.make({
 			description: "Container metrics from the Docker stats receiver.",
 			meta: Arr.filter(
 				[
-					summary?.hostName ? HeroChip(h, ["host ", summary.hostName]) : null,
+					hostName
+						? ClickableHeroChip(
+								h,
+								["host ", hostName],
+								hrefOf(AppRoute.InfraHost({ hostName, search: timeSearch })),
+							)
+						: null,
 					summary?.imageName ? HeroChip(h, ["image ", summary.imageName]) : null,
 					summary?.runtime ? HeroChip(h, ["runtime ", summary.runtime]) : null,
 				],
 				Predicate.isNotNull,
 			),
 		})
+		const isChartReady = AsyncResult.isSuccess(queries.chartRuntime)
 		return h.div.class("contents").children(
 			DashboardPage(
 				h,
@@ -213,25 +258,33 @@ export const ContainerDetailPageNoDeps = ContainerDetailDef.make({
 						onReject: (maxRangeSeconds) =>
 							ContainerDetailMessage.RejectedTimeRange({ maxRangeSeconds }),
 					}),
-					rightPanel: RightPanel(h, queries.summary),
+					rightPanel: RightPanel(h, {
+						containerName: props.containerName,
+						hostName,
+						summary: queries.summary,
+						timeSearch,
+					}),
 					gap: "md",
 				},
 				[
 					hero.body,
 					SummaryArea(h, queries.summary, search),
-					MetricArea(h, {
-						metric: model.metric,
+					MetricsArea(h, {
 						summary,
-						series: queries.series,
-						chart: model.charts[model.metric] ?? Chart.init(),
+						series: {
+							cpu: queries.cpu,
+							memory_percent: queries.memory_percent,
+							memory_bytes: queries.memory_bytes,
+							network: queries.network,
+							disk_io: queries.disk_io,
+						},
+						charts: model.charts,
+						initChart: INIT_CHART,
 						theme:
-							AsyncResult.isSuccess(queries.themeColors) &&
-							AsyncResult.isSuccess(queries.chartRuntime)
+							AsyncResult.isSuccess(queries.themeColors) && isChartReady
 								? queries.themeColors.value
 								: null,
-						runtime: AsyncResult.isSuccess(queries.chartRuntime)
-							? ChartRuntime.Ready()
-							: ChartRuntime.Loading(),
+						runtime: isChartReady ? ChartRuntime.Ready() : ChartRuntime.Loading(),
 						timeZone: props.context.timeZone,
 					}),
 				],

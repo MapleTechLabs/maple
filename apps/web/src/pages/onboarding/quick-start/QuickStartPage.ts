@@ -10,13 +10,7 @@ import { Html } from "effect/ui/html"
 import { Array as Arr, Record as Rec, Stream, String as Str } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { connectPollTicks } from "../model/quick-start-connect"
-import {
-	ADMIN_ONLY,
-	isAlreadyInvited,
-	loadingTeam,
-	ready,
-	selfHostedTeam,
-} from "../model/quick-start-team"
+import { ADMIN_ONLY, isAlreadyInvited, loadingTeam, ready, selfHostedTeam } from "../model/quick-start-team"
 import { isClerkAuthEnabled } from "../../../platform/auth-mode"
 import type { AsyncResult } from "effect/reactivity"
 import { ReadSetupKeys, type SetupKeys } from "../../../queries/overview"
@@ -77,6 +71,7 @@ import {
 } from "./model"
 import type { ScreenStep } from "./Shell"
 import { PlanStep } from "./PlanStep"
+import { isLiveOnlyTestTrace } from "./LiveStep"
 import { QuickStartScreen } from "./QuickStartView"
 
 /** The flow's key: one instance per Set up that starts a flow. */
@@ -380,6 +375,8 @@ export const QuickStartPage = QuickStartDef.make({
 						}),
 					),
 		PickedPackageTab: ($, { value }) => $.evolve({ connect: { ...$.model.connect, packageTab: value } }),
+		PickedFramework: ($, { framework }) =>
+			saved($, (state) => ({ ...state, selectedFramework: framework })),
 		CopiedSnippet: ($, { snippet }) =>
 			$.run(TrackConnectEvent.make({ event: "onboarding_snippet_copied", props: { snippet } })),
 		CopiedSetupLink: ($) =>
@@ -466,6 +463,13 @@ export const QuickStartPage = QuickStartDef.make({
 				Subscription.make("live-findings", presentCount($.model), () =>
 					Stream.make(QuickStartMessage.RequestedLiveFindings()),
 				),
+			// When only the synthetic test trace has arrived so far, keep polling findings until
+			// an own service shows up (adding an own trace leaves `presentCount` at 1).
+			step === "live" &&
+				isLiveOnlyTestTrace($.model.connect, $.model.live) &&
+				Subscription.make("live-findings-poll", true, () =>
+					connectPollTicks().pipe(Stream.map(() => QuickStartMessage.RequestedLiveFindings())),
+				),
 			step === "team" &&
 				isClerkAuthEnabled &&
 				Subscription.make("team", true, () => Stream.make(QuickStartMessage.RequestedTeam())),
@@ -510,9 +514,15 @@ export const QuickStartPage = QuickStartDef.make({
 					surface: "connect_step",
 					publicKey: keys._tag === "Ready" ? keys.publicKey : "",
 					showsProgress: true,
+					isCompact: false,
 				},
 			}),
-			teamStep: TeamStep(h, model.team, props.orgName),
+			teamStep: TeamStep(
+				h,
+				model.team,
+				props.orgName,
+				state.connectDeferred === true ? "connect" : "live",
+			),
 			teamPreview: TeamPreview(h),
 			drawer: ConnectDrawerFrame(h, {
 				isOpen: model.drawer?.isOpen === true,

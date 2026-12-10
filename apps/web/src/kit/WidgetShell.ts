@@ -38,11 +38,16 @@ const HeaderLegend = <M>(
 						align: "center",
 						shrink: true,
 						as: "span",
-						className: "shrink text-xs text-muted-foreground",
+						className: "shrink text-2xs text-muted-foreground",
 					})
 						.key(item.key)
 						.children(
-							Swatch(h, { color: item.color, dashed: item.dashed }),
+							Swatch(h, {
+								color: item.color,
+								dashed: item.dashed,
+								round: true,
+								className: "size-1.5",
+							}),
 							Typography(h, { truncate: true }).children(item.label),
 						),
 				),

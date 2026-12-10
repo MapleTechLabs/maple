@@ -1,15 +1,17 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-/** `/infra/kubernetes/nodes/$nodeName`: one node's capacity, metric charts and pods (Effect UI). */
+/** `/infra/kubernetes/nodes/$nodeName`: one node's capacity, metric strips and pods (Effect UI). */
 import { Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import { INFRA_CHART_TOKENS } from "@maple/views/charts/infra-metric-series"
 import * as Chart from "@maple/views/kit/charts/Chart"
+import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import { Array as Arr, Predicate, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { bucketSecondsForRange } from "../kit/constants"
-import { kubernetesBreadcrumbs, pickTimeSearch } from "../../../kit/view-tabs"
+import { zoomSearchPatch } from "../../../kit/chart-zoom"
+import { kubernetesBreadcrumbs } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraKubernetesNodeSearch } from "../../../route/search"
 import { idSource } from "../../../root/shell/source-link"
@@ -22,6 +24,7 @@ import { rejectedRangeTitle, TimeSearchPatch } from "../../../kit/TimeRangePicke
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { RefreshInfra, ResolveInfraWindow } from "../../../queries/infra"
 import { ListInfraPods, NodeMetric, ReadNodeSeries, ReadNodeSummary } from "../../../queries/kubernetes"
+import { effectiveTimeSearch } from "../kit/DetailPivots"
 import {
 	FrameControls,
 	FrameFields,
@@ -33,7 +36,7 @@ import {
 	windowOf,
 } from "../kit/Frame"
 import { valueOf } from "../kit/results"
-import { MetricArea, PodsOnNode, RightPanel, Stats } from "./view"
+import { MetricsArea, PodsOnNode, RightPanel, SummaryArea } from "./view"
 
 export const DEFAULT_PRESET = "1h"
 
@@ -41,7 +44,7 @@ export const NodeDetailProps = nativePageProps({ nodeName: Schema.String, search
 export type NodeDetailProps = typeof NodeDetailProps.Type
 
 export const NodeDetailMessage = UiSchema.TaggedEnum({
-	ClickedMetric: { metric: NodeMetric },
+	GotLinkedCursor: { message: LinkedCursorMessage },
 	GotChartMessage: { metric: NodeMetric, message: Chart.Message },
 	ClickedReload: {},
 	CompletedReloadSpin: { version: Schema.Number },
@@ -52,7 +55,6 @@ export const NodeDetailMessage = UiSchema.TaggedEnum({
 const Msg = NodeDetailMessage
 
 const NodeDetailModel = Schema.Struct({
-	metric: NodeMetric,
 	charts: Schema.Record(Schema.String, Chart.Model),
 	...FrameFields,
 })
@@ -63,6 +65,27 @@ export const CompleteNodeReloadSpin = reloadSpin("infra-node/CompleteReloadSpin"
 
 /** The pods on this node: `listPods` with `nodeNames: [nodeName]`, limit 200. */
 const NODE_PODS_LIMIT = 200
+
+const seriesArgs = (
+	props: NodeDetailProps,
+	window: AsyncResult.AsyncResult<
+		{ readonly window: Readonly<{ startTime: string; endTime: string }> },
+		unknown
+	>,
+	metric: NodeMetric,
+) =>
+	AsyncResult.isSuccess(window)
+		? {
+				orgId: props.context.orgId,
+				nodeName: props.nodeName,
+				metric,
+				...window.value.window,
+				bucketSeconds: bucketSecondsForRange(
+					window.value.window.startTime,
+					window.value.window.endTime,
+				),
+			}
+		: undefined
 
 const NodeDetailDef = Html.component({
 	name: "NodeDetailPage",
@@ -94,20 +117,25 @@ const NodeDetailDef = Html.component({
 						}
 					: undefined,
 		},
-		// The selected metric only; another tab loads when picked.
-		series: {
+		cpu_utilization: {
 			query: ReadNodeSeries,
-			args: ({ props, model, queries }) => {
-				if (!AsyncResult.isSuccess(queries.window)) return undefined
-				const window = queries.window.value.window
-				return {
-					orgId: props.context.orgId,
-					nodeName: props.nodeName,
-					metric: model.metric,
-					...window,
-					bucketSeconds: bucketSecondsForRange(window.startTime, window.endTime),
-				}
-			},
+			args: ({ props, queries }) => seriesArgs(props, queries.window, "cpu_utilization"),
+		},
+		memory_utilization: {
+			query: ReadNodeSeries,
+			args: ({ props, queries }) => seriesArgs(props, queries.window, "memory_utilization"),
+		},
+		cpu_usage: {
+			query: ReadNodeSeries,
+			args: ({ props, queries }) => seriesArgs(props, queries.window, "cpu_usage"),
+		},
+		memory_usage: {
+			query: ReadNodeSeries,
+			args: ({ props, queries }) => seriesArgs(props, queries.window, "memory_usage"),
+		},
+		uptime: {
+			query: ReadNodeSeries,
+			args: ({ props, queries }) => seriesArgs(props, queries.window, "uptime"),
 		},
 		chartRuntime: { query: LoadChartRuntime, args: () => ({}) },
 		themeColors: { query: ReadThemeColors, args: () => ({ tokens: INFRA_CHART_TOKENS }) },
@@ -117,15 +145,22 @@ const NodeDetailDef = Html.component({
 const navigate = (nodeName: string, search: NodeDetailProps["search"]) =>
 	Navigate.make({ url: hrefOf(AppRoute.InfraKubernetesNode({ nodeName, search })), isReplace: false })
 
+const INIT_CHART = Chart.init()
+
 export const NodeDetailPageNoDeps = NodeDetailDef.make({
-	init: ($) => $.set({ metric: "cpu_usage", charts: {}, ...initFrame() }),
+	init: ($) => $.set({ charts: {}, ...initFrame() }),
 	update: {
-		ClickedMetric: ($, { metric }) => (metric === $.model.metric ? $.model : $.evolve({ metric })),
+		GotLinkedCursor: ($, { message }) =>
+			LinkedCursorMessage.match(message, {
+				CompletedMountLinkedCursor: () => $.model,
+				SelectedChartRange: (range) =>
+					$.run(navigate($.props.nodeName, { ...$.props.search, ...zoomSearchPatch(range) })),
+			}),
 		GotChartMessage: ($, { metric, message }) =>
 			$.evolve({
 				charts: {
 					...$.model.charts,
-					[metric]: Chart.update($.model.charts[metric] ?? Chart.init(), message),
+					[metric]: Chart.update($.model.charts[metric] ?? INIT_CHART, message),
 				},
 			}),
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
@@ -157,6 +192,7 @@ export const NodeDetailPageNoDeps = NodeDetailDef.make({
 	view: (h, model) => {
 		const props = h.props
 		const search = props.search
+		const timeSearch = effectiveTimeSearch(search, DEFAULT_PRESET)
 		const queries = h.queries
 		const summary = valueOf(queries.summary)
 		const window = windowOf(queries.window)
@@ -199,30 +235,40 @@ export const NodeDetailPageNoDeps = NodeDetailDef.make({
 						onPick: (patch) => Msg.PickedTimeRange({ patch }),
 						onReject: (maxRangeSeconds) => Msg.RejectedTimeRange({ maxRangeSeconds }),
 					}),
-					rightPanel: RightPanel(h, queries.summary),
+					rightPanel: RightPanel(h, {
+						nodeName: props.nodeName,
+						summary: queries.summary,
+						timeSearch,
+					}),
 				},
 				[
 					h.div.class("space-y-6").children(
 						hero.body,
-						Stats(h, summary),
-						MetricArea(h, {
-							metric: model.metric,
+						SummaryArea(h, queries.summary),
+						MetricsArea(h, {
 							summary,
-							series: queries.series,
-							chart: model.charts[model.metric] ?? Chart.init(),
+							series: {
+								cpu_utilization: queries.cpu_utilization,
+								memory_utilization: queries.memory_utilization,
+								cpu_usage: queries.cpu_usage,
+								memory_usage: queries.memory_usage,
+								uptime: queries.uptime,
+							},
+							charts: model.charts,
+							initChart: INIT_CHART,
 							theme:
 								AsyncResult.isSuccess(queries.themeColors) && isChartReady
 									? queries.themeColors.value
 									: null,
 							runtime: isChartReady ? ChartRuntime.Ready() : ChartRuntime.Loading(),
 							timeZone: props.context.timeZone,
-							onMetric: (metric) => Msg.ClickedMetric({ metric }),
-							onChart: (message) => Msg.GotChartMessage({ metric: model.metric, message }),
+							onChart: (metric, message) => Msg.GotChartMessage({ metric, message }),
+							onLinkedCursor: (message) => Msg.GotLinkedCursor({ message }),
 						}),
 						PodsOnNode(
 							h,
 							{
-								timeSearch: pickTimeSearch(search),
+								timeSearch,
 								referenceTime: window?.window.endTime ?? "",
 								nowMs: window?.nowMs ?? 0,
 								timeZone: props.context.timeZone,

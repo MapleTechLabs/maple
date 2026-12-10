@@ -68,7 +68,9 @@ data:
         endpoint: {{ .Values.maple.clickhouse.endpoint | quote }}
         database: {{ .Values.maple.clickhouse.database | quote }}
         username: {{ .Values.maple.clickhouse.user | quote }}
+        {{- if or .Values.maple.clickhouse.password.value .Values.maple.clickhouse.password.existingSecret.name }}
         password: "${env:MAPLE_CLICKHOUSE_PASSWORD}"
+        {{- end }}
         org_id: {{ .Values.maple.orgId | quote }}
         {{- with .Values.maple.orgIdFromResourceAttribute }}
         org_id_from_resource_attribute: {{ . | quote }}

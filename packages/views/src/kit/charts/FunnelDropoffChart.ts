@@ -32,6 +32,13 @@ import { MeasureChartContainer } from "./ChartMounts"
 // `FunnelDropoffChart` (Effect UI), as `../../charts/funnel-dropoff-chart`: one column per step,
 // what was lost above each bar, and a hover card. The hovered column is the Model's `activeKey`.
 
+const DOTTED_GRID_IMAGE =
+	"repeating-linear-gradient(to right, color-mix(in oklch, var(--foreground) 14%, transparent) 0 2px, transparent 2px 6px)"
+const LOST_HATCH_IMAGE =
+	"repeating-linear-gradient(-45deg, color-mix(in oklch, var(--foreground) 5%, transparent) 0 4px, transparent 4px 8px)"
+const BAR_GAP_PX = 2
+const GRID_LEVELS = [25, 50, 75, 100] as const
+
 const TipRow = <M>(
 	h: Html.H<M>,
 	glyph: View.Content<M>,
@@ -54,7 +61,7 @@ const TipRow = <M>(
 const LeaversBlock = <M>(h: Html.H<M>, hovered: Step): ReadonlyArray<View.Content<M>> =>
 	hovered.leavers.length > 0 && hovered.dropped > 0
 		? [
-				Separator(h, "horizontal", "-mx-2.5 my-1.5 data-[orientation=horizontal]:w-auto"),
+				Separator(h, "horizontal", "-mx-3 my-1.5 data-[orientation=horizontal]:w-auto"),
 				Eyebrow(h, { as: "div", className: "mb-1 flex items-center gap-1.5" }, [
 					Icon(h, "ArrowDownIcon", { size: 10, className: TONE_TEXT.crit }),
 					"Dropped here went to",
@@ -74,11 +81,11 @@ const LeaversBlock = <M>(h: Html.H<M>, hovered: Step): ReadonlyArray<View.Conten
 								formatPercent(entry.share),
 							),
 						),
-						h.div.class("relative mt-0.5 h-1 rounded-sm bg-foreground/5").children(
+						h.div.class("relative mt-0.5 h-1 rounded-sm bg-foreground/[0.06]").children(
 							h.div.attrs({
 								class: cn(
 									"absolute inset-y-0 left-0 rounded-sm",
-									entry.ended ? "bg-foreground/25" : "bg-chart-2",
+									entry.ended ? "bg-foreground/25" : "bg-primary",
 								),
 								style: styleText({ width: `${entry.share * 100}%` }),
 							}),
@@ -91,7 +98,7 @@ const LeaversBlock = <M>(h: Html.H<M>, hovered: Step): ReadonlyArray<View.Conten
 const Tooltip = <M>(h: Html.H<M>, hovered: Step, prev: Step, left: number, unit: string | undefined) =>
 	h.div
 		.attrs({
-			class: "pointer-events-none absolute top-5 z-10 rounded-lg border bg-popover px-2.5 py-2 text-2xs shadow-popup",
+			class: "pointer-events-none absolute top-5 z-10 rounded-lg border bg-popover px-3 py-2.5 text-2xs shadow-popup",
 			style: styleText({ left: `${left}px`, width: `${DROPOFF_TIP_W}px` }),
 			"data-slot": "funnel-dropoff-tooltip",
 		})
@@ -159,33 +166,44 @@ const GroupBars = <M>(h: Html.H<M>, ctx: ColumnContext, step: Step, index: numbe
 					index > 0 &&
 						capH > 0 &&
 						h.div.attrs({
-							class: cn("absolute inset-x-0 rounded-xs", DROPOFF_LOST_CLASS),
-							style: styleText({ bottom: `${height * 100}%`, height: `${capH * 100}%` }),
+							class: cn("absolute inset-x-0 rounded-sm", DROPOFF_LOST_CLASS),
+							style: styleText({
+								bottom: `calc(${height * 100}% + ${BAR_GAP_PX}px)`,
+								height: `max(0px, calc(${capH * 100}% - ${BAR_GAP_PX}px))`,
+								"background-image": LOST_HATCH_IMAGE,
+							}),
 						}),
 					h.div.attrs({
-						class: "absolute inset-x-0 bottom-0 rounded-xs",
+						class: "absolute inset-x-0 bottom-0 rounded-sm rounded-b-2xs",
 						style: styleText({ height: `${height * 100}%`, "background-color": group.color }),
 					}),
 				)
 		}),
 	)
 
+const barPctOf = (step: Step) => Math.max(step.ofFirst * 100, step.value > 0 ? 1.5 : 0)
+
 const PlainBars = <M>(h: Html.H<M>, step: Step, prev: Step | undefined): ReadonlyArray<View.Content<M>> => {
-	const capH = prev !== undefined ? Math.max(0, prev.ofFirst - step.ofFirst) : 0
+	const barPct = barPctOf(step)
+	const capPct = prev !== undefined ? Math.max(0, barPctOf(prev) - barPct) : 0
 	return [
-		...(prev !== undefined && capH > 0
+		...(prev !== undefined && capPct > 0
 			? [
 					h.div.attrs({
 						class: cn("absolute inset-x-0 rounded-sm", DROPOFF_LOST_CLASS),
-						style: styleText({ bottom: `${step.ofFirst * 100}%`, height: `${capH * 100}%` }),
+						style: styleText({
+							bottom: `calc(${barPct}% + ${BAR_GAP_PX}px)`,
+							height: `max(0px, calc(${capPct}% - ${BAR_GAP_PX}px))`,
+							"background-image": LOST_HATCH_IMAGE,
+						}),
 						"data-slot": "funnel-dropoff-lost",
 					}),
 				]
 			: []),
 		h.div.attrs({
-			class: "absolute inset-x-0 bottom-0 rounded-sm bg-chart-2",
+			class: "absolute inset-x-0 bottom-0 rounded-sm rounded-b-2xs bg-primary",
 			style: styleText({
-				height: `${Math.max(step.ofFirst * 100, step.value > 0 ? 1.5 : 0)}%`,
+				height: `${barPct}%`,
 				transition: "height 220ms ease",
 			}),
 			"data-slot": "funnel-dropoff-bar",
@@ -235,36 +253,48 @@ const Pill = <M>(h: Html.H<M>, ctx: ColumnContext, step: Step, prev: Step, isLas
 		)
 }
 
-const Column = <M>(
+const StepHeader = <M>(
 	h: Html.H<M>,
 	ctx: ColumnContext,
 	step: Step,
 	index: number,
 	onMessage: (m: Message) => M,
 ) => {
-	const prev = ctx.visible[index - 1]
-	const fade = ctx.hover !== null && ctx.hover !== index ? 0.6 : 1
-	const isLast = index === ctx.steps.length - 1
-	return VStack(h, { shrink: true })
-		.attr("data-slot", "funnel-dropoff-step")
+	const isHovered = ctx.hover === index
+	return VStack(h, {
+		gap: "1",
+		shrink: true,
+		className: cn("-mx-1 rounded-sm px-1 py-1 leading-none", isHovered && "bg-foreground/[0.035]"),
+	})
 		.on("pointerenter", onMessage(Message.EnteredLegendItem({ key: String(index) })))
 		.children(
-			VStack(h, { gap: "1", className: "leading-none" }).children(
+			HStack(h, { gap: "1.5", align: "center", shrink: true }).children(
+				Typography(h, {
+					size: "3xs",
+					tone: "muted",
+					numeric: true,
+					className:
+						"flex size-4 shrink-0 items-center justify-center rounded-sm bg-foreground/[0.06]",
+				}).children(String(index + 1)),
 				h.span
 					.attrs({
 						class: cn(
 							"truncate text-2xs font-medium",
 							step.unnamed
 								? typographyClass({ tone: "muted", className: "italic" })
-								: "text-foreground-soft",
+								: isHovered
+									? "text-foreground"
+									: "text-foreground-soft",
 						),
 						title: step.name,
 					})
 					.children(step.name),
+			),
+			HStack(h, { gap: "2", align: "baseline", className: "pt-0.5" }).children(
 				Typography(h, {
-					size: "base",
+					size: "lg",
 					tone: "foreground",
-					weight: "semibold",
+					weight: "medium",
 					numeric: true,
 					truncate: true,
 				}).children(ctx.showPercent ? formatPercent(step.ofFirst) : fmtValue(step.value, ctx.unit)),
@@ -272,18 +302,30 @@ const Column = <M>(
 					ctx.showPercent ? fmtValue(step.value, ctx.unit) : index === 0 ? "entered" : "reached",
 				),
 			),
-			h.div
-				.attrs({
-					class: "relative mt-2.5 min-h-0 flex-1",
-					style: styleText({ opacity: String(fade), transition: "opacity 140ms ease" }),
-				})
-				.children(
-					ctx.isGrouped ? GroupBars(h, ctx, step, index) : PlainBars(h, step, prev),
-					prev !== undefined &&
-						ctx.showPercent &&
-						step.ofPrev !== null &&
-						Pill(h, ctx, step, prev, isLast),
-				),
+		)
+}
+
+const StepBarColumn = <M>(
+	h: Html.H<M>,
+	ctx: ColumnContext,
+	step: Step,
+	index: number,
+	onMessage: (m: Message) => M,
+) => {
+	const prev = ctx.visible[index - 1]
+	const isHovered = ctx.hover === index
+	const fade = ctx.hover !== null && !isHovered ? 0.42 : 1
+	const isLast = index === ctx.steps.length - 1
+	return h.div
+		.attrs({
+			class: cn("relative h-full min-w-0", isHovered && "rounded-sm bg-foreground/[0.035]"),
+			style: styleText({ opacity: String(fade), transition: "opacity 150ms ease" }),
+			"data-slot": "funnel-dropoff-step",
+		})
+		.on("pointerenter", onMessage(Message.EnteredLegendItem({ key: String(index) })))
+		.children(
+			ctx.isGrouped ? GroupBars(h, ctx, step, index) : PlainBars(h, step, prev),
+			prev !== undefined && ctx.showPercent && step.ofPrev !== null && Pill(h, ctx, step, prev, isLast),
 		)
 }
 
@@ -313,7 +355,7 @@ const Header = <M>(
 						HStack(h, { gap: "1", align: "center", shrink: true, as: "span" })
 							.attr("title", entry.name)
 							.children(
-								Swatch(h, { color: entry.color }),
+								Swatch(h, { color: entry.color, round: true, className: "size-1.5" }),
 								Typography(h, { truncate: true }).children(entry.name),
 							),
 					),
@@ -367,13 +409,40 @@ export const FunnelDropoffChart = <M>(h: Html.H<M>, options: ChartViewOptions<M>
 			Header(h, steps, legend, ctx.showPercent, options.unit),
 			h.div
 				.attrs({
-					class: "grid min-h-0 flex-1",
+					class: "grid shrink-0 border-b border-border-subtle pb-3",
 					style: styleText({
 						"grid-template-columns": `repeat(${visible.length}, minmax(0, 1fr))`,
 						"column-gap": `${DROPOFF_STEP_GAP}px`,
 					}),
 				})
-				.children(Arr.map(visible, (step, index) => Column(h, ctx, step, index, onMessage))),
+				.children(Arr.map(visible, (step, index) => StepHeader(h, ctx, step, index, onMessage))),
+			h.div.attrs({ class: "relative mt-3 min-h-0 flex-1" }).children(
+				h.div
+					.attrs({ "aria-hidden": "true", class: "pointer-events-none absolute inset-0" })
+					.children(
+						...Arr.map(GRID_LEVELS, (pct) =>
+							h.div.key(`grid-${pct}`).attrs({
+								class: "absolute inset-x-0 h-px",
+								style: styleText({
+									bottom: `${pct}%`,
+									"background-image": DOTTED_GRID_IMAGE,
+								}),
+							}),
+						),
+						h.div.class("absolute inset-x-0 bottom-0 h-px bg-foreground/25"),
+					),
+				h.div
+					.attrs({
+						class: "relative grid h-full",
+						style: styleText({
+							"grid-template-columns": `repeat(${visible.length}, minmax(0, 1fr))`,
+							"column-gap": `${DROPOFF_STEP_GAP}px`,
+						}),
+					})
+					.children(
+						Arr.map(visible, (step, index) => StepBarColumn(h, ctx, step, index, onMessage)),
+					),
+			),
 			hidden > 0 &&
 				h.div
 					.class("shrink-0 pt-1 text-3xs leading-none text-muted-foreground")

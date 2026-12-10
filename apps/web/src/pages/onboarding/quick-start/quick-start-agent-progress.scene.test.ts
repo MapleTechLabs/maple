@@ -19,6 +19,7 @@ const shown = (run: V2OnboardingAgentRun | null | "failed") =>
 			surface: "connect_step",
 			publicKey: "maple_pk_test",
 			showsProgress: true,
+			isCompact: false,
 		})
 		s.resolve(ResolveArm, AgentMessage.ResolvedArm({ arm: "handoff" }))
 			.resolve(TrackAgentEvent, AgentMessage.CompletedTrack())

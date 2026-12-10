@@ -8,12 +8,15 @@ import { LoadChartRuntime, ThemeColors } from "@maple/views/kit/charts/ChartEnv"
 import { Array as Arr, Effect, Schema } from "effect"
 import { currentWindow, TimeWindow } from "../../data/time-range"
 import { QuickStartState, writeQuickStartState } from "../onboarding/model/quick-start-state"
+import { sendTestTrace } from "../onboarding/model/quick-start-connect"
+import type { Resources } from "../../platform/resources"
 import { TimeSearchPatch } from "../../kit/TimeRangePicker"
 import {
 	OverviewFacetsTag,
 	OverviewRead,
 	OverviewReadTags,
 	OverviewTag,
+	QuickStartTag,
 	writeFacetsHint,
 } from "../../queries/overview"
 import { FacetsHint, SetupServiceRow } from "./data"
@@ -49,6 +52,9 @@ export const OverviewMessage = UiSchema.TaggedEnum({
 	ClickedRevealPrivateKey: {},
 	PickedSetupTab: { value: Schema.String },
 	PickedPackageTab: { value: Schema.String },
+	ClickedSendTestTrace: { apiKey: Schema.String },
+	SucceededSendTestTrace: {},
+	FailedSendTestTrace: { message: Schema.String },
 	/** A poll tick while the card waits for the first trace. */
 	TickedSetupPoll: {},
 	/** A setup read found these services; a later failed poll keeps them. */
@@ -100,12 +106,15 @@ export class RetryOverviewReads extends Command.Service<RetryOverviewReads>()("o
 	static readonly layer = this.toLayer(() => Effect.void)
 }
 
-export const SaveSetupState = Command.make(
-	"overview/SaveSetupState",
-	{ args: { storageKey: Schema.String, state: QuickStartState } },
-	({ storageKey, state }) =>
+export class SaveSetupState extends Command.Service<SaveSetupState>()("overview/SaveSetupState", {
+	args: { storageKey: Schema.String, state: QuickStartState },
+	success: OverviewMessage,
+	invalidates: () => [QuickStartTag],
+}) {
+	static readonly layer = this.toLayer(({ storageKey, state }) =>
 		Effect.as(writeQuickStartState(storageKey, state), OverviewMessage.CompletedSaveSetupState()),
-)
+	)
+}
 
 /** Re-resolves the last hour against the clock, so each poll sees what landed since entry. */
 export const ResolveSetupPollWindow = Command.make(
@@ -116,3 +125,33 @@ export const ResolveSetupPollWindow = Command.make(
 			OverviewMessage.ResolvedSetupPollWindow({ window }),
 		),
 )
+
+export class SendOverviewTestTrace extends Command.Service<SendOverviewTestTrace>()(
+	"overview/SendTestTrace",
+	{ args: { apiKey: Schema.String }, success: OverviewMessage },
+) {
+	static readonly layer = this.toLayer(
+		Effect.map(
+			Effect.context<Resources>(),
+			(context) =>
+				({ apiKey }) =>
+					Effect.map(sendTestTrace(apiKey), (sent) =>
+						sent._tag === "FailedSendTestTrace"
+							? OverviewMessage.FailedSendTestTrace({ message: sent.message })
+							: OverviewMessage.SucceededSendTestTrace(),
+					).pipe(
+						Effect.catchDefect((defect) =>
+							Effect.succeed(
+								OverviewMessage.FailedSendTestTrace({
+									message:
+										defect instanceof Error
+											? defect.message
+											: "Couldn't send test trace.",
+								}),
+							),
+						),
+						Effect.provideContext(context),
+					),
+		),
+	)
+}

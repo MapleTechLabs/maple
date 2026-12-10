@@ -24,6 +24,11 @@ CI runs it in the TypeScript quality shard.
 |                    | `AlertAllClear_BuggyStranded.cfg`                     | `NoStrandedPage` violated (flap-suppressed incident)                                             |
 |                    | `AlertAllClear_BuggyDuplicate.cfg`                    | `OneAllClear` violated (page lands between resolve and its all-clear)                            |
 |                    | `AlertAllClear_Vacuity.cfg`                           | `PageCanLand` violated                                                                           |
+| AlertFlowRun       | `AlertFlowRun.cfg`                                    | pass (modeled v2 safety: fenced enqueue <= 1, no divergent replay, no open incident on cancelled) |
+|                    | `AlertFlowRun_Unfenced.cfg`                           | `NoDoubleSend` violated (unfenced act read/write interleaves under lease lapse)                  |
+|                    | `AlertFlowRun_Unjournaled.cfg`                        | `NoDivergentReplay` violated (v1 unjournaled gate flips to suppressed after notify paged)        |
+|                    | `AlertFlowRun_Vacuity.cfg`                            | `NeverSent` violated                                                                             |
+|                    | `AlertFlowRun_CleanupVacuity.cfg`                     | `NeverCleanedUp` violated (interrupted incident_open run reaches CleanupResolve -> CleanupCancel) |
 
 The checker is [everystate](https://github.com/mattzcarey/everystate), pinned in the root
 `package.json`: TLC's input and output formats, no Java. One config by hand, with the counterexample trace:

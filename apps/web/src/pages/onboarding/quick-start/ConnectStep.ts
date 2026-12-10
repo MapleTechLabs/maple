@@ -15,20 +15,22 @@ import { Icon } from "@maple/views/kit/Icon"
 import { DividedList } from "@maple/views/kit/Rule"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
+import { TabsView } from "@maple/views/kit/Tabs"
 import { Typography } from "@maple/views/kit/Typography"
 import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { presenceOf, type TelemetrySignalKind } from "@maple/views/data/signal-presence"
-import { Array as Arr } from "effect"
+import { Array as Arr, Option } from "effect"
 import * as GuidedSetup from "../../../kit/guided-setup"
 import { TEST_TRACE_SERVICE } from "../../../kit/own-services"
 import {
+	frameworkForLanguage,
 	languageDocsOf,
 	STACK_LANGUAGES,
 	STACK_PLATFORMS,
 	type StackPlatform,
 } from "../model/onboarding-stack"
 import type { QuickStartState } from "../model/quick-start-state"
-import { ConnectInstructions } from "../../../kit/GuidedSetup"
+import { ConnectInstructions, FrameworkPicker } from "../../../kit/GuidedSetup"
 import { QuickStartMessage } from "./messages"
 import type { ConnectData, ConnectKeys as ConnectKeysSchema } from "./model"
 import { STEP_BODY_CLASS, StepFooter } from "./Shell"
@@ -169,29 +171,94 @@ const TestTraceRow = (h: H, connect: ConnectData, keys: ConnectKeys) => {
 	)
 }
 
-/** The languages picked, or every SDK there are snippets for when none was. */
-const LanguageMarks = (h: H, state: QuickStartState) =>
-	h.span.attrs({ "aria-hidden": "true", class: "flex items-center gap-1.5 max-sm:hidden" }).children(
-		...Arr.map(
-			state.stack.languages.length === 0
-				? ([
-						"FrameworkNodejsIcon",
-						"FrameworkPythonIcon",
-						"FrameworkGoIcon",
-						"OpenjdkIcon",
-						"RustIcon",
-						"GlobeIcon",
-					] as const)
-				: Arr.map(state.stack.languages, (language) => STACK_LANGUAGES[language].icon),
-			(name) =>
+/** Deduplicated languages by resolved SDK framework, preserving the user's pick order. */
+const uniqueStackLanguages = (state: QuickStartState) => {
+	const seenFrameworks = new Set<string>()
+	return Arr.filter(state.stack.languages, (language) => {
+		const fw = frameworkForLanguage(language)
+		if (seenFrameworks.has(fw)) return false
+		seenFrameworks.add(fw)
+		return true
+	})
+}
+
+const YourAppSection = <R>(h: H, inputs: ConnectInputs<R>, docs: ReturnType<typeof languageDocsOf>) => {
+	const { state, connect } = inputs
+	const uniqueLanguages = uniqueStackLanguages(state)
+	const frameworks = Arr.map(uniqueLanguages, frameworkForLanguage)
+	const preferredFramework = state.selectedFramework ?? "nodejs"
+	const activeFramework =
+		frameworks.length > 0 && !Arr.contains(frameworks, preferredFramework)
+			? (frameworks[0] ?? "nodejs")
+			: preferredFramework
+	const instructions = ConnectInstructions(h, {
+		framework: activeFramework,
+		keys: keysOf(inputs.keys),
+		setupTab: connect.setupTab,
+		packageTab: connect.packageTab,
+		onSetupTab: (value) => QuickStartMessage.PickedSetupTab({ value }),
+		onPackageTab: (value) => QuickStartMessage.PickedPackageTab({ value }),
+		onSnippetCopy: (snippet) => QuickStartMessage.CopiedSnippet({ snippet }),
+		variant: "boxed",
+		idBases: { setup: 60, packages: 70 },
+		agentPrompt: inputs.agentPrompt,
+		...(docs !== undefined && frameworks.length === 1 && { docs }),
+	})
+
+	if (uniqueLanguages.length > 1) {
+		return TabsView(h, {
+			key: "language-tabs",
+			idBase: 100,
+			values: frameworks,
+			selected: activeFramework,
+			onSelect: (framework) => QuickStartMessage.PickedFramework({ framework }),
+			ariaLabel: "Selected languages",
+			variant: "default",
+			labels: Arr.map(uniqueLanguages, (language) => STACK_LANGUAGES[language].label),
+			tabContent: (value, label) => {
+				const found = Arr.findFirst(
+					uniqueLanguages,
+					(language) => frameworkForLanguage(language) === value,
+				)
+				return Option.isSome(found)
+					? [Icon(h, STACK_LANGUAGES[found.value].icon, { size: 13 }), label]
+					: [label]
+			},
+			className: "flex flex-col gap-3",
+			tabClassName: "gap-1.5",
+			wrapList: (list) =>
+				HStack(h, { gap: "3", justify: "between", wrap: true, align: "center" }).children(
+					Eyebrow(h, { variant: "label", as: "h2", className: hstackClass({ gap: "2" }) }, [
+						"Your app",
+					]),
+					list,
+				),
+			panelClassName: "mt-0",
+			panel: () => (instructions === null ? [] : [instructions]),
+		})
+	}
+
+	const [only] = uniqueLanguages
+	return VStack(h, { gap: "3" }).children(
+		HStack(h, { gap: "3", justify: "between", wrap: true }).children(
+			Eyebrow(h, { variant: "label", as: "h2", className: hstackClass({ gap: "2" }) }, ["Your app"]),
+			only !== undefined &&
 				HStack(h, {
+					gap: "1.5",
 					align: "center",
-					justify: "center",
-					as: "span",
-					className: "size-6 rounded-sm border border-border bg-card",
-				}).children(Icon(h, name, { size: 14 })),
+					className:
+						"rounded-sm border border-border bg-card px-2 py-1 text-xs text-muted-foreground",
+				}).children(Icon(h, STACK_LANGUAGES[only].icon, { size: 14 }), STACK_LANGUAGES[only].label),
 		),
+		only === undefined &&
+			FrameworkPicker(h, {
+				selected: activeFramework,
+				compact: true,
+				onSelect: (framework) => QuickStartMessage.PickedFramework({ framework }),
+			}),
+		instructions,
 	)
+}
 
 const KeysNote = (h: H, keys: ConnectKeys) =>
 	keys._tag === "Failed"
@@ -224,25 +291,7 @@ export const ConnectStep = <R>(h: H, inputs: ConnectInputs<R>) => {
 				),
 			),
 		VStack(h, { gap: "3", as: "section" }).children(
-			HStack(h, { gap: "3", justify: "between" }).children(
-				Eyebrow(h, { variant: "label", as: "h2", className: hstackClass({ gap: "2" }) }, [
-					"Your app",
-				]),
-				LanguageMarks(h, state),
-			),
-			ConnectInstructions(h, {
-				framework: state.selectedFramework ?? "nodejs",
-				keys: keysOf(inputs.keys),
-				setupTab: connect.setupTab,
-				packageTab: connect.packageTab,
-				onSetupTab: (value) => QuickStartMessage.PickedSetupTab({ value }),
-				onPackageTab: (value) => QuickStartMessage.PickedPackageTab({ value }),
-				onSnippetCopy: (snippet) => QuickStartMessage.CopiedSnippet({ snippet }),
-				variant: "boxed",
-				idBases: { setup: 60, packages: 70 },
-				agentPrompt: inputs.agentPrompt,
-				...(docs !== undefined && { docs }),
-			}),
+			YourAppSection(h, inputs, docs),
 			KeysNote(h, inputs.keys),
 			TestTraceRow(h, connect, inputs.keys),
 		),

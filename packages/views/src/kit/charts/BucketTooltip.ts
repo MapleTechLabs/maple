@@ -16,19 +16,26 @@ import { Typography } from "../Typography"
 export type { BucketTooltip } from "../../charts/bucket-tooltip"
 
 export const BucketTooltipBody = <M>(h: Html.H<M>, tooltip: BucketTooltip) =>
-	h.div.class("grid min-w-[9rem] max-w-[22rem] items-start gap-1.5").children(
-		h.div.class("border-border-subtle border-b pb-1.5 text-muted-foreground").children(tooltip.heading),
-		h.div.class("grid gap-1.5").children(
+	h.div.class("grid min-w-[10rem] max-w-[22rem] items-start gap-1.5 text-2xs").children(
+		h.div
+			.class("border-border-subtle border-b pb-1.5 font-medium text-foreground")
+			.children(tooltip.heading),
+		h.div.class("grid gap-1").children(
 			Arr.map(tooltip.rows, (row, index) =>
 				h.div
 					.key(`${index}:${row.label}`)
 					.class(
 						row.label === tooltip.highlighted
-							? "flex w-full items-center gap-2 [&_*]:font-semibold"
-							: hstackClass({ gap: "2", className: "w-full" }),
+							? "flex w-full items-center gap-1.5 [&_*]:font-semibold"
+							: hstackClass({ gap: "1.5", className: "w-full" }),
 					)
 					.children(
-						Swatch(h, { color: row.color, dashed: row.dashed }),
+						Swatch(h, {
+							color: row.color,
+							dashed: row.dashed,
+							round: true,
+							className: "size-1.5",
+						}),
 						HStack(h, {
 							gap: "3",
 							align: "center",

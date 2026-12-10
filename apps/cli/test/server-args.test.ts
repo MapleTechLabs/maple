@@ -163,6 +163,7 @@ describe("buildDetachedChildArgs", () => {
 				"fail",
 				"--checkpoint-interval",
 				"off",
+				"--hosted-ui",
 			],
 		)
 	})
