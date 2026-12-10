@@ -72,7 +72,7 @@ pub(crate) struct AppConfig {
     pub(crate) org_max_in_flight: u64,
     /// Gateway instances sharing each source's requests/second limit.
     pub(crate) rate_limit_fleet_size: u32,
-    /// `INGEST_PUBLIC_KEY_RATE_LIMIT_RPS`: fleet-wide requests/second cap applied to
+    /// `INGEST_PUBLIC_KEY_RATE_LIMIT_RPS`: requests/second cap, split across `rate_limit_fleet_size`, for
     /// each org's default public ingest key (`maple_pk_`). `None` (set via `0`) disables
     /// the cap; private keys (`maple_sk_`) and source tokens (`maple_src_`) are unaffected.
     pub(crate) public_key_rate_limit_rps: Option<u32>,

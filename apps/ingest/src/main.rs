@@ -21792,6 +21792,23 @@ mod tests {
                 .err()
                 .expect("gRPC shares public key rate limit");
             assert_eq!(grpc_status.code(), tonic::Code::ResourceExhausted);
+            // RetryInfo makes OTLP exporters retry the batch instead of dropping it.
+            let details = grpc_status.details();
+            let needle = b"type.googleapis.com/google.rpc.RetryInfo";
+            assert!(
+                details.windows(needle.len()).any(|window| window == needle),
+                "throttled gRPC export must carry RetryInfo"
+            );
+
+            // The MAPLE_TEST sentinel is a public key too, but its acked exports are never throttled.
+            for attempt in 0..5 {
+                let (resolved, admission) =
+                    admit_grpc_export(&state, &bearer_headers(SENTINEL_TOKEN), Signal::Logs)
+                        .await
+                        .unwrap_or_else(|status| panic!("sentinel attempt {attempt}: {status}"));
+                assert_eq!(resolved.org_id, SENTINEL_ORG_ID);
+                assert_eq!(admission, KeyAdmission::Ingest);
+            }
 
             // Private key for the same org is never capped by public_key_rate_limit_rps.
             for attempt in 0..5 {

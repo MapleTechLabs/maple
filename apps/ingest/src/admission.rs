@@ -784,7 +784,10 @@ pub(crate) async fn authorize_source(
     signals: &[SourceSignal],
 ) -> Result<KeyAdmission, ApiError> {
     let Some(source) = &resolved_key.source else {
-        if matches!(resolved_key.key_type, IngestKeyType::Public) {
+        // The `MAPLE_TEST` sentinel resolves as a public key; its exports are acked and dropped.
+        if matches!(resolved_key.key_type, IngestKeyType::Public)
+            && resolved_key.org_id != SENTINEL_ORG_ID
+        {
             authorize_public_key(state, resolved_key, signals).await?;
         }
         return Ok(KeyAdmission::Ingest);
