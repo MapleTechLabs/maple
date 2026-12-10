@@ -1289,6 +1289,49 @@ describe("resolveRuntimeConfig caching", () => {
 		}).pipe(Effect.provide(buildLayer(testDb)))
 	})
 
+	it.effect("a saved database name outside the allowlist can still rotate its password", () => {
+		const testDb = createTestDb(cacheTrackedDbs)
+		const orgId = asOrgId("org_ch_legacy_database_name")
+		const userId = Schema.decodeSync(UserId)("user_ch")
+		const admin = Policy.grantsOf([asRole("org:admin")])
+		const { fetchImpl } = makeFetch(() => Promise.resolve(mockResponse("1\n", 200)))
+		const endpoint = { url: "https://clickhouse.example.test", user: "default" }
+		return Effect.gen(function* () {
+			const service = yield* OrgClickHouseSettingsService
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					`INSERT INTO org_clickhouse_settings
+					(org_id, ch_url, ch_user, ch_database, sync_status, created_at, updated_at, created_by, updated_by)
+					 VALUES ($1, $2, 'default', 'team telemetry', 'connected', NOW(), NOW(), 'u', 'u')`,
+					[orgId, endpoint.url],
+				),
+			)
+			const save = (database: string) =>
+				service
+					.upsert(
+						orgId,
+						userId,
+						admin,
+						new OrgClickHouseSettingsUpsertRequest({
+							...endpoint,
+							database,
+							password: "rotated",
+						}),
+					)
+					.pipe(Effect.provideService(FetchHttpClient.Fetch, fetchImpl), Effect.exit)
+
+			expect(Exit.isSuccess(yield* save("team telemetry"))).toBe(true)
+			const rotated = expectSome(yield* service.resolveRuntimeConfig(orgId))
+			expect(rotated.password).toBe("rotated")
+			expect(rotated.database).toBe("team telemetry")
+
+			expect(getError(yield* save("other telemetry"))).toBeInstanceOf(
+				OrgClickHouseSettingsValidationError,
+			)
+		}).pipe(Effect.provide(buildLayer(testDb)))
+	})
+
 	it.effect(
 		"escapes backslashes and quotes in database names when querying system tables in schemaDiff",
 		() => {

@@ -1262,10 +1262,14 @@ export class OrgClickHouseSettingsService extends Context.Service<
 					message: "ClickHouse user is required",
 				})
 			}
-			const dbName = yield* validateClickHouseDatabase(payload.database)
-
 			// Reuse stored secrets on blank re-save only when endpoint identifiers are unchanged.
 			const existingRow = yield* selectActiveRow(orgId)
+			// A saved name from before the allowlist stays valid, so its credentials can still rotate.
+			const keepsStoredDatabase =
+				Option.isSome(existingRow) && existingRow.value.chDatabase === Str.trim(payload.database)
+			const dbName = keepsStoredDatabase
+				? Str.trim(payload.database)
+				: yield* validateClickHouseDatabase(payload.database)
 			const sameEndpoint =
 				Option.isSome(existingRow) &&
 				existingRow.value.chUrl === url &&
