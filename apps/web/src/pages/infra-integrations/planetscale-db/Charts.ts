@@ -6,6 +6,7 @@ import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { cn } from "@maple/ui/lib/utils"
 import type * as Chart from "@maple/views/charts/chart"
 import type { ChartEventMarker } from "@maple/views/charts/event-marker-spec"
+import type { ChartSpec } from "@maple/views/charts/chart-spec"
 import { CHART_EMPTY_MESSAGE } from "@maple/views/charts/infra-metric-chart"
 import { INFRA_CHART_TOKENS } from "@maple/views/charts/infra-metric-series"
 import { METRIC_LABELS, type PlanetScaleMetric } from "@maple/views/charts/planetscale-metric-series"
@@ -118,6 +119,36 @@ const MetricCard = <M>(
 ) => {
 	const points = Arr.map(buckets, (row) => ({ bucket: row.bucket, value: row[metric] }))
 	const hasValues = Arr.some(points, (point) => point.value !== null)
+	// The absolute figure that rides beside the percent in the tooltip. PlanetScale serves
+	// no CPU-cores metric, so CPU stays percent-only; memory's bytes are its RSS, storage's
+	// are the used bytes. On multi-branch databases the percent is the worst branch while
+	// the bytes are summed over branches - exact for the single-branch databases here.
+	const absoluteValues =
+		metric === "storageUsedPercent"
+			? Arr.map(buckets, (row) => row.storageUsedBytes)
+			: metric === "memMaxPercent"
+				? Arr.map(buckets, (row) => row.memRssBytes)
+				: null
+	const gaugeSpec: Extract<ChartSpec, { readonly _tag: "PlanetScaleMetric" }> = {
+		_tag: "PlanetScaleMetric",
+		metric,
+		points,
+		absoluteValues: absoluteValues ?? null,
+		colors: {
+			[metric]: resolveColor(theme, METRIC_COLORS[metric]),
+			border: resolveColor(theme, "--border"),
+			background: resolveColor(theme, "--background"),
+		},
+		markers: options.markers,
+		markerColors: {
+			neutral: resolveColor(theme, "--muted-foreground"),
+			warn: resolveColor(theme, "--severity-warn"),
+			crit: resolveColor(theme, "--severity-error"),
+			label: resolveColor(theme, "--muted-foreground"),
+		},
+		timeZone: options.timeZone,
+	}
+
 	return ChartCard(
 		h,
 		{
@@ -137,24 +168,7 @@ const MetricCard = <M>(
 						chartId: `planetscale-${metric}`,
 						ariaLabel: METRIC_LABELS[metric],
 						height: CHART_HEIGHT,
-						spec: {
-							_tag: "PlanetScaleMetric",
-							metric,
-							points,
-							colors: {
-								[metric]: resolveColor(theme, METRIC_COLORS[metric]),
-								border: resolveColor(theme, "--border"),
-								background: resolveColor(theme, "--background"),
-							},
-							markers: options.markers,
-							markerColors: {
-								neutral: resolveColor(theme, "--muted-foreground"),
-								warn: resolveColor(theme, "--severity-warn"),
-								crit: resolveColor(theme, "--severity-error"),
-								label: resolveColor(theme, "--muted-foreground"),
-							},
-							timeZone: options.timeZone,
-						},
+						spec: gaugeSpec,
 					})
 				: ChartCardMessage(h, options.emptyMessage ?? CHART_EMPTY_MESSAGE),
 		],

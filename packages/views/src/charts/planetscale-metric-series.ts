@@ -1,4 +1,4 @@
-import { formatDuration, formatNumber, formatPercent } from "@maple/ui/lib/format"
+import { formatDuration, formatNumber, formatPercent, formatStorageBytes } from "@maple/ui/lib/format"
 import type { ChartSpec } from "./chart-spec"
 
 // The labels and value formats of the PlanetScale chart, shared by its definition and its card.
@@ -25,4 +25,20 @@ export const formatMetricValue = (value: number, metric: PlanetScaleMetric): str
 	if (metric === "storageUsedPercent") return formatStoragePercent(value)
 	if (metric === "replicaLagMaxSeconds") return formatLag(value)
 	return formatNumber(value)
+}
+
+/**
+ * The tooltip value with the absolute figure beside the percent, as the host charts read
+ * ("72% · 69.4 GB"): the percent is what the API serves, the bytes are what it measures.
+ * Decimal units, as PlanetScale bills storage.
+ */
+export const formatWithAbsolute = (
+	value: number,
+	absolute: number | null,
+	metric: PlanetScaleMetric,
+): string => {
+	const base = formatMetricValue(value, metric)
+	if (absolute === null || absolute === undefined) return base
+	if (metric !== "storageUsedPercent" && metric !== "memMaxPercent") return base
+	return `${base} · ${formatStorageBytes(absolute)}`
 }
