@@ -1,11 +1,13 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-// What `/infra/kubernetes/pods/$podName` draws and asks for, ported from the Foldkit scene test.
+// What `/infra/kubernetes/pods/$podName` draws and asks for.
 import { Component } from "effect/ui"
-import { HtmlScene } from "effect/ui/html/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
+import { LinkedCursorMessage, MountLinkedZoom } from "@maple/views/kit/charts/LinkedCursor"
 import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
+import { Navigate } from "../../../app-requests"
 import { RefreshInfra } from "../../../queries/infra"
 import { RetryPodSummary } from "../../../queries/kubernetes"
 import { CompletePodReloadSpin, PodDetailMessage as Msg, PodDetailPageNoDeps } from "./PodDetailPage"
@@ -15,6 +17,7 @@ import { podDetailFixtureProps } from "./fixtures"
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
 const WINDOW_ANSWER = { window: WINDOW, nowMs: NOW, locale: "en-US" }
+const METRICS = ["cpu_limit", "memory_limit", "cpu_usage", "cpu_request", "memory_request"] as const
 
 const shown = (search: PodDetailSearch = { namespace: "default" }) =>
 	Effect.gen(function* () {
@@ -24,7 +27,7 @@ const shown = (search: PodDetailSearch = { namespace: "default" }) =>
 		s.loaded("window", WINDOW_ANSWER)
 		s.loaded("summary", SUMMARY)
 		s.loaded("restarts", POD_RESTARTS)
-		s.loaded("series", SERIES)
+		Arr.forEach(METRICS, (metric) => s.loaded(metric, SERIES))
 		return s
 	})
 
@@ -35,15 +38,25 @@ const argsOf = (s: Steps, name: string): Record<string, unknown> | undefined => 
 	return typeof args === "object" && args !== null ? { ...args } : undefined
 }
 
+const navigatedTo = (s: Steps): string => {
+	const args = Option.getOrUndefined(
+		Arr.findFirst(s.pending, (pending) => pending.command.name === Navigate.key),
+	)?.command.args
+	s.resolve(Navigate, Component.noop)
+	return typeof args === "object" && args !== null && "url" in args ? String(args.url) : ""
+}
+
 describe("kubernetes pod", () => {
-	it("the window reads the summary, the selected metric and the pod's restarts in its namespace", () =>
+	it("the window reads the summary, every stacked pod metric and the pod's restarts in its namespace", () =>
 		expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* shown()
 					assert.deepInclude(argsOf(s, "summary"), { podName: POD_NAME, namespace: "default" })
 					assert.deepInclude(argsOf(s, "restarts"), { podNames: [POD_NAME], namespace: "default" })
-					assert.deepInclude(argsOf(s, "series"), { metric: "cpu_usage", namespace: "default" })
+					Arr.forEach(METRICS, (metric) =>
+						assert.deepInclude(argsOf(s, metric), { metric, namespace: "default" }),
+					)
 				}),
 			),
 		).resolves.toBeUndefined())
@@ -61,19 +74,30 @@ describe("kubernetes pod", () => {
 					s.props((props) => ({ ...props, search: { namespace: "shop" } }))
 					assert.deepStrictEqual(argsOf(s, "window"), windowArgs)
 					assert.deepInclude(argsOf(s, "summary"), { namespace: "shop", ...WINDOW })
-					s.keepPending("summary").keepPending("restarts").keepPending("series")
+					s.keepPending("summary").keepPending("restarts")
+					Arr.forEach(METRICS, (metric) => s.keepPending(metric))
 				}),
 			),
 		).resolves.toBeUndefined())
 
-	it("a metric tab reads that metric's series; Try again re-reads the summary alone", () =>
+	it("a drag across the strips zooms the URL and Try again refetches the summary alone", () =>
 		expect(
 			run(
 				Effect.gen(function* () {
-					const s = yield* shown()
-					s.send(Msg.ClickedMetric({ metric: "memory_limit" }))
-					assert.strictEqual(argsOf(s, "series")?.["metric"], "memory_limit")
-					s.loaded("series", SERIES)
+					const s = yield* shown({ namespace: "default", timePreset: "6h" })
+					s.send(
+						Msg.GotLinkedCursor({
+							message: LinkedCursorMessage.SelectedChartRange({
+								startMs: Date.UTC(2026, 9, 1, 10),
+								endMs: Date.UTC(2026, 9, 1, 11),
+							}),
+						}),
+					).expectExact(Navigate)
+					const url = navigatedTo(s)
+					assert.include(url, `/infra/kubernetes/pods/${POD_NAME}?`)
+					assert.include(url, "namespace=default")
+					assert.include(url, "startTime=")
+					assert.notInclude(url, "timePreset=6h")
 					s.send(Msg.ClickedRetrySummary())
 						.expectExact(RetryPodSummary)
 						.resolve(RetryPodSummary, Component.noop)
@@ -81,7 +105,7 @@ describe("kubernetes pod", () => {
 			),
 		).resolves.toBeUndefined())
 
-	it("restarted containers get their own table", () =>
+	it("renders restarts, linked zoom mount, and cross-signal explore links", () =>
 		expect(
 			run(
 				Effect.gen(function* () {
@@ -92,9 +116,40 @@ describe("kubernetes pod", () => {
 					s.loaded("window", WINDOW_ANSWER)
 					s.loaded("summary", SUMMARY)
 					s.loaded("restarts", POD_RESTARTS)
-					s.keepPending("series").keepPending("chartRuntime").keepPending("themeColors")
+					s.keepPending("chartRuntime").keepPending("themeColors")
+					Arr.forEach(METRICS, (metric) => s.keepPending(metric))
+					s.expectMount(MountLinkedZoom({ timeZone: "UTC" }))
 					s.expect(Locator.text("Container restarts")).toHaveCount(1)
 					s.expect(Locator.text("OOMKilled", { exact: true })).toHaveCount(1)
+					s.expect(HtmlLocator.role("link", { name: "Pod logs" })).toHaveCount(1)
+					s.expect(HtmlLocator.role("link", { name: "Pod traces" })).toHaveCount(1)
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("omits the hero namespace chip and namespace filter when the URL carries no namespace", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* HtmlScene.make(
+						PodDetailPageNoDeps,
+						podDetailFixtureProps("org_acme", {}),
+					)
+					s.loaded("window", WINDOW_ANSWER)
+					s.loaded("summary", SUMMARY)
+					s.loaded("restarts", POD_RESTARTS)
+					s.keepPending("chartRuntime").keepPending("themeColors")
+					Arr.forEach(METRICS, (metric) => s.keepPending(metric))
+					s.expectMount(MountLinkedZoom({ timeZone: "UTC" }))
+					s.expect(HtmlLocator.role("link", { name: /^ns / })).toHaveCount(0)
+					const expectedParams = new URLSearchParams({
+						whereClause: `resource.k8s.pod.name = "${POD_NAME}"`,
+						timePreset: "1h",
+					})
+					s.expect(HtmlLocator.role("link", { name: "Pod logs" })).toHaveAttribute(
+						"href",
+						`/logs?${expectedParams.toString()}`,
+					)
 				}),
 			),
 		).resolves.toBeUndefined())

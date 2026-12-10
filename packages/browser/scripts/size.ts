@@ -53,7 +53,11 @@ const BUDGET = {
 	 * (13.74 → 9.64 kB).
 	 */
 	deferred: 10.5,
-	lazy: 68,
+	/**
+	 * 68.5 since 2026-12: rrweb 2.2.2 → 2.4.0 (recorder stylesheet leak fix,
+	 * idempotent replay mutations) took main's 67.86 kB to 68.08 kB.
+	 */
+	lazy: 68.5,
 	/**
 	 * Our own eager code, with `@opentelemetry/api` and rrweb left external.
 	 *

@@ -249,6 +249,6 @@ export const serviceMapLayers = [
 	LoadServiceMapWorld.layer,
 	SaveServiceMapWorld.layer,
 	...appRequestsLayer,
-]
+] as const
 
 export const ServiceMapPage = ServiceMapPageNoDeps.pipe(Component.provide(serviceMapLayers))

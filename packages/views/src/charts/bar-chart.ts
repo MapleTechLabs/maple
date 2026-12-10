@@ -4,6 +4,7 @@ import { type ChartHostName } from "./chart-mounts"
 import { hiddenChartKeys, type SeriesMark, type TimeseriesLegendInputs } from "./timeseries-legend"
 import { bucketTimeseries, MAX_BAR_SERIES, OTHER_LABEL } from "./series/bucket-series"
 import { ChartSpec, rowsCache, specCache, type TimeseriesAxisSpec } from "./chart-spec"
+import { muteColor } from "./oklch"
 import { resolveColor, type ThemeColors } from "./theme-colors"
 import { type RateBasis, SERIES_FALLBACK_COLOR, seriesColorTokens, seriesDefinitionsOf } from "./timeseries"
 
@@ -24,6 +25,7 @@ export const BAR_CHART_TOKENS = [
 	"var(--severity-error)",
 	"var(--severity-fatal)",
 	"var(--muted-foreground)",
+	"--card",
 ]
 
 export interface BarChartInputs {
@@ -74,7 +76,11 @@ export const barChartParts = (model: Model, inputs: BarChartInputs) => {
 	const data = bucketBarSeries(inputs.data)
 	const { definitions } = seriesDefinitionsOf(data)
 	const tokens = seriesColorTokens(definitions)
-	const otherColor = resolveColor(inputs.theme, "--muted-foreground")
+	const otherColor = muteColor(
+		resolveColor(inputs.theme, "--muted-foreground"),
+		resolveColor(inputs.theme, "--card"),
+		0.52,
+	)
 	const colors = Rec.fromEntries(
 		Arr.map(definitions, (definition) => [
 			definition.chartKey,

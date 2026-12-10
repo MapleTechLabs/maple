@@ -14,6 +14,7 @@ import { Skeleton } from "@maple/views/kit/Skeleton"
 import { Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { unifiedBucketDomain } from "./bucket-domain"
+import { pickTimeSearch } from "../../../kit/view-tabs"
 import { deriveLensVerdict, lensHeadline, lensSubhead } from "./service-lens-summary"
 import type { SeriesData } from "../../../kit/series"
 import { CorrelationStrips, type StripSeries } from "../../../kit/CorrelationStrips"
@@ -155,6 +156,7 @@ export const LensBody = <M>(h: Html.H<M>, inputs: LensBodyInputs<M>) => {
 		PodsSection(
 			h,
 			{
+				timeSearch: pickTimeSearch(inputs.search),
 				referenceTime: window?.endTime ?? "",
 				nowMs: inputs.window?.nowMs ?? 0,
 				timeZone: inputs.timeZone,
@@ -162,6 +164,6 @@ export const LensBody = <M>(h: Html.H<M>, inputs: LensBodyInputs<M>) => {
 			},
 			inputs.pods,
 		),
-		workload === null ? null : PodDistribution(h, pods, isWaiting),
+		workload === null ? null : PodDistribution(h, pods, isWaiting, pickTimeSearch(inputs.search)),
 	)
 }

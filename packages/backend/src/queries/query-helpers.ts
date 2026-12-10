@@ -233,7 +233,7 @@ export const containerMetricSpec = (metric: ContainerInfraTimeseriesRequest["met
 					"container.network.io.usage.rx_bytes",
 					"container.network.io.usage.tx_bytes",
 				),
-				unit: "bytes" as const,
+				unit: "bytes_per_second" as const,
 				isSum: true,
 				average: undefined,
 				divideBy: undefined,
@@ -246,7 +246,7 @@ export const containerMetricSpec = (metric: ContainerInfraTimeseriesRequest["met
 		case "disk_io":
 			return {
 				metricNames: Arr.make("container.blockio.io_service_bytes_recursive"),
-				unit: "bytes" as const,
+				unit: "bytes_per_second" as const,
 				isSum: true,
 				average: undefined,
 				divideBy: undefined,

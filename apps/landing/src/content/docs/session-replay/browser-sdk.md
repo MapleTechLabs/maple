@@ -250,7 +250,7 @@ try {
 }
 ```
 
-The same error object is recorded once, even if your code reports it and then rethrows it, or [`traced`](#navigation-and-data-loading-spans) already recorded it. `captureException` accepts any thrown value: strings and plain objects are turned into an `Error`. Calls before `init()` do nothing.
+The same error object is recorded once, even if your code reports it and then rethrows it, or [`traced`](#navigation-and-data-loading-spans) already recorded it. `captureException` accepts any thrown value: strings and plain objects are turned into an `Error`. Up to 30 errors captured before `init()` are queued and flushed once `init()` runs (when `privacy.requireConsent` is `true` without consent yet, or when `tracing.enabled` is `false`, `init()` drains the queue and drops those pre-init errors rather than replaying them later).
 
 A cross-origin script that throws shows up in the browser as a bare "Script error." with no details, and the SDK skips it. Add the `crossorigin` attribute to the script tag to get the real error.
 

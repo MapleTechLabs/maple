@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { EdgeCacheService } from "@maple/cache"
 import type { DependencyScanRow } from "@maple/db/tables"
 import {
@@ -37,9 +38,9 @@ import { DependencyScanSink } from "@maple/backend/services/integrations/vcs/Pul
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import {
 	type AdvisoryQuery,
-	fingerprintOf,
 	MAX_VULNERABILITIES,
 	PackageAdvisoryCatalog,
+	type ResolvedAdvisories,
 } from "@maple/backend/services/security/PackageAdvisoryCatalog"
 import { type DependencyScanMatchInput, DependencyScanStore } from "./DependencyScanStore"
 import {
@@ -65,6 +66,8 @@ const PARSE_CACHE_TTL_SECONDS = 7 * 24 * 60 * 60
 const PLAN_CACHE_BUCKET = "dependency-scan-plan"
 /** Part of the plan cache key: bump it when lockfile or manifest selection changes. */
 const PLAN_VERSION = 3
+/** Part of the advisory fingerprint: bump it so every stored fingerprint misses once. */
+const FINGERPRINT_VERSION = 2
 /** Larger lockfiles are recorded as too large rather than read into the Worker's memory. */
 export const MAX_LOCKFILE_BYTES = 8 * 1024 * 1024
 /** Two lockfiles at a time keeps a monorepo's largest pair well inside a Worker's memory. */
@@ -202,10 +205,50 @@ interface Prepared {
 	readonly plan: ScanPlan
 	readonly reads: ReadonlyArray<ReadLockfile>
 	readonly query: AdvisoryQuery
+	readonly advisories: ResolvedAdvisories
+	readonly matches: ReadonlyArray<DependencyScanMatchInput>
+	/** Taken before OSV was asked; the scan reusing this answer starts then, so a scan that read later wins. */
+	readonly observedAt: number
 	readonly unchanged: boolean
 }
 
 const EMPTY_PLAN: ScanPlan = { selected: [], skipped: [], omitted: 0 }
+
+const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
+
+/**
+ * A SHA-256 over every match as the scan stores it, sorted, plus the unread count and versions.
+ * Hashing content, not OSV's `modified`, keeps a record OSV re-touched without change from
+ * forcing a full scan; a new, withdrawn or edited advisory changes a match and so the hash.
+ */
+const fingerprintOf = (matches: ReadonlyArray<DependencyScanMatchInput>, unread: number): string => {
+	const rows = new Set(
+		Arr.map(matches, (match) =>
+			encodeJson([
+				match.lockfilePath,
+				match.ecosystem,
+				match.packageName,
+				match.version,
+				match.relation,
+				match.advisoryId,
+				match.aliases,
+				match.severity,
+				match.summary,
+				match.fixedIn,
+			]),
+		),
+	)
+	return createHash("sha256")
+		.update(
+			encodeJson({
+				version: FINGERPRINT_VERSION,
+				parser: PARSER_VERSION,
+				unread,
+				matches: [...rows].sort(),
+			}),
+		)
+		.digest("hex")
+}
 
 export class DependencyScanner extends Context.Service<DependencyScanner, DependencyScannerApi>()(
 	"@maple/backend/services/dependency-scan/DependencyScanner",
@@ -558,14 +601,24 @@ export class DependencyScanner extends Context.Service<DependencyScanner, Depend
 									const plan = yield* planAt(commitSha)
 									if (Option.isNone(plan)) return Option.none<Prepared>()
 									const reads = yield* readAll(plan.value)
+									const observedAt = yield* Clock.currentTimeMillis
 									const query = yield* catalog
 										.query(Arr.flatMap(reads, (read) => read.packages))
 										.pipe(Effect.mapError(scanError("Could not read advisories")))
+									// Records are cached by id and modification time, so this reads OSV only
+									// for a record it changed, once per cache location.
+									const advisories = yield* catalog
+										.resolve(query)
+										.pipe(Effect.mapError(scanError("Could not read advisories")))
+									const matches = matchesOf(reads, advisories.byPackage)
 									return Option.some<Prepared>({
 										plan: plan.value,
 										reads,
 										query,
-										unchanged: fingerprintOf(query, PARSER_VERSION) === fingerprint,
+										advisories,
+										matches,
+										observedAt,
+										unchanged: fingerprintOf(matches, advisories.unread) === fingerprint,
 									})
 								}).pipe(
 									// The full scan reads again and records the failure on its row.
@@ -684,6 +737,7 @@ export class DependencyScanner extends Context.Service<DependencyScanner, Depend
 							ref: defaultBranchHead ? ref : null,
 							trigger: request.trigger,
 							defaultBranchHead,
+							startedAt: Option.isSome(precheck) ? precheck.value.observedAt : undefined,
 						})
 						.pipe(Effect.mapError(scanError("Could not record the scan")))
 					yield* Effect.annotateCurrentSpan({ "maple.depscan.scan_id": started.id })
@@ -700,19 +754,24 @@ export class DependencyScanner extends Context.Service<DependencyScanner, Depend
 
 					const run = Effect.gen(function* () {
 						// A scheduled precheck already asked OSV; its answer is reused, not asked for again.
-						const reads = Option.isSome(precheck)
-							? precheck.value.reads
-							: yield* readAll({ selected, skipped, omitted })
+						const { reads, advisories, matches } = Option.isSome(precheck)
+							? precheck.value
+							: yield* readAll({ selected, skipped, omitted }).pipe(
+									Effect.flatMap((reads) =>
+										catalog.query(Arr.flatMap(reads, (read) => read.packages)).pipe(
+											Effect.flatMap(catalog.resolve),
+											Effect.mapBoth({
+												onFailure: scanError("Could not read advisories"),
+												onSuccess: (advisories) => ({
+													reads,
+													advisories,
+													matches: matchesOf(reads, advisories.byPackage),
+												}),
+											}),
+										),
+									),
+								)
 						const packages = Arr.flatMap(reads, (read) => read.packages)
-						const query = Option.isSome(precheck)
-							? precheck.value.query
-							: yield* catalog
-									.query(packages)
-									.pipe(Effect.mapError(scanError("Could not read advisories")))
-						const advisories = yield* catalog
-							.resolve(query)
-							.pipe(Effect.mapError(scanError("Could not read advisories")))
-						const matches = matchesOf(reads, advisories.byPackage)
 						yield* Effect.annotateCurrentSpan({
 							"maple.depscan.package_count": packages.length,
 							"maple.depscan.match_count": matches.length,
@@ -751,7 +810,7 @@ export class DependencyScanner extends Context.Service<DependencyScanner, Depend
 								],
 								packageCount: packages.length,
 								matches,
-								advisoryFingerprint: fingerprintOf(query, PARSER_VERSION),
+								advisoryFingerprint: fingerprintOf(matches, advisories.unread),
 								// Any reason keeps this scan from reconciling: the branch changed, lockfiles went
 								// unrecorded, or advisories were left unread.
 								incomplete:

@@ -5,8 +5,8 @@ import { type Step } from "./funnel-dropoff-steps"
 
 const STEP_MIN_W = 76
 export const DROPOFF_TIP_W = 264
-export const DROPOFF_LOST_CLASS = "bg-foreground/[0.06]"
-export const DROPOFF_STEP_GAP = 12
+export const DROPOFF_LOST_CLASS = "border border-dashed border-border bg-foreground/[0.025]"
+export const DROPOFF_STEP_GAP = 14
 const PILL_TIME_MIN_W = 150
 const PILL_LOSS_MIN_W = 104
 

@@ -166,7 +166,7 @@ export const buildDetachedChildArgs = (options: DetachedChildArgs): string[] => 
 			? ["--minimum-raw-telemetry-retention-days", String(options.minimumRawTelemetryRetentionDays)]
 			: []),
 		...(options.reset ? ["--reset"] : []),
-		...(options.offline ? ["--offline"] : []),
+		...(options.offline ? ["--offline"] : ["--hosted-ui"]),
 		...Arr.flatMap(options.projectorModules ?? [], (path) => ["--projector-module", path]),
 	]
 }

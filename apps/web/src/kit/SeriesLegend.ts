@@ -21,9 +21,9 @@ export interface SeriesLegendItem<M> {
 }
 
 const STYLES = {
-	root: "flex flex-wrap items-center justify-end gap-x-3 gap-y-1",
+	root: "flex flex-wrap items-center justify-end gap-x-4 gap-y-1",
 	item: "inline-flex min-w-0 items-center gap-1.5",
-	swatch: "size-2",
+	swatch: "size-1.5",
 	label: "max-w-[24ch] truncate text-2xs text-muted-foreground",
 	value: "text-2xs text-foreground-soft tabular-nums",
 } as const
@@ -74,8 +74,7 @@ export const SeriesLegend = <M>(
 				.key(item.key)
 				.class(STYLES.item)
 				.children(
-					item.color !== undefined &&
-						Swatch(h, item.swatch ?? options.swatch ?? "square", item.color),
+					item.color !== undefined && Swatch(h, item.swatch ?? options.swatch ?? "dot", item.color),
 					item.label !== undefined &&
 						h.span.attrs({ class: STYLES.label, title: item.title }).children(item.label),
 					item.value !== undefined &&

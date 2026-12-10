@@ -63,8 +63,10 @@ For a self-hosted Maple deployment, add `--set maple.ingest.endpoint=https://you
 
 ## Defaults
 
-- Host metrics, kubelet metrics, cluster metrics, and OTLP receiving are enabled.
-- Pod logs, Kubernetes events, and Fargate metrics are disabled by default to keep ingestion volume predictable.
+- Host metrics (including swap/paging), kubelet metrics, cluster metrics, and OTLP receiving are enabled.
+- Pod logs, Kubernetes events, Fargate metrics, GKE Autopilot mode, NVIDIA GPU/DCGM metrics, and collector self-telemetry are disabled by default to keep ingestion volume and RBAC least-privilege predictable.
+- `/var/log` and `/var/lib/docker/containers` `hostPath` volumes are mounted on the DaemonSet **only** when `presets.podLogs.enabled=true` (and `presets.gkeAutopilot.enabled=false`).
+- `otlphttp/maple` enables `retry_on_failure` (exponential backoff up to 5m) and an in-memory `sending_queue` (`queue_size: 10000`) to buffer transient ingest outages.
 - The cluster collector runs one replica by default to avoid duplicate cluster-wide metrics.
 - The DaemonSet exposes host ports `4317` and `4318` by default for node-local application OTLP.
 
@@ -115,6 +117,38 @@ What it collects: per-pod CPU usage (cores) and memory working-set bytes for eve
 What it does **not** collect: host metrics (there is no host on Fargate), CPU/memory limit utilization, network I/O. The first two require the kubeletstats receiver, which Fargate doesn't expose; network I/O is left out of v1 because cAdvisor reports it as a counter that we'd need to rate-convert.
 
 The preset adds `nodes` + `nodes/proxy` permissions to the cluster collector's ClusterRole so the prometheus receiver can discover Fargate nodes and scrape them via the API server proxy — and, because every rule group in that ClusterRole is gated on the receiver (or processor) that needs it, a Fargate-only install gets *only* those two rules plus the `k8sattributes` reads. Turning on `presets.clusterMetrics` or `presets.k8sEvents` is what adds the broader workload/event reads. EC2-launched pods are filtered out of the Fargate scrape (relabel keeps only nodes labeled `eks.amazonaws.com/compute-type=fargate`), so there is no double-counting with the DaemonSet.
+
+## GKE Autopilot
+
+GKE Autopilot rejects workloads that bind `hostPort` or mount host paths such as `/` or `/var/log`. Enabling `presets.gkeAutopilot.enabled=true` automatically disables `hostMetrics`, `podLogs`, `hostPath` mounts, and `hostPort` bindings so the DaemonSet passes Autopilot admission while still collecting kubelet metrics, cluster metrics, and in-cluster OTLP over the Service:
+
+```bash
+helm upgrade --install maple-k8s-infra ./deploy/k8s-infra \
+  --namespace maple --create-namespace \
+  --set maple.ingestKey.value=YOUR_MAPLE_INGEST_KEY \
+  --set global.clusterName=production \
+  --set global.cloud=gcp \
+  --set presets.gkeAutopilot.enabled=true
+```
+
+## NVIDIA GPU Nodes (DCGM Exporter)
+
+If your cluster runs NVIDIA GPU Operator / `dcgm-exporter`, enable `presets.gpuMetrics.enabled=true` to:
+
+1. Add an `nvidia.com/gpu:NoSchedule` toleration to the agent DaemonSet so GPU nodes get full host/kubelet/OTLP coverage.
+2. Scrape `dcgm-exporter` pods (default port `9400`) from the cluster collector for `DCGM_FI_DEV_GPU_UTIL`, `DCGM_FI_DEV_MEM_COPY_UTIL`, `DCGM_FI_DEV_FB_USED`, `DCGM_FI_DEV_FB_FREE`, `DCGM_FI_DEV_GPU_TEMP`, `DCGM_FI_DEV_POWER_USAGE`, `DCGM_FI_DEV_SM_CLOCK`, and `DCGM_FI_DEV_XID_ERRORS`.
+
+```bash
+helm upgrade --install maple-k8s-infra ./deploy/k8s-infra \
+  --namespace maple --create-namespace \
+  --set maple.ingestKey.value=YOUR_MAPLE_INGEST_KEY \
+  --set global.clusterName=gpu-prod \
+  --set presets.gpuMetrics.enabled=true
+```
+
+## Collector Self-Telemetry
+
+Enable `presets.collectorSelfTelemetry.enabled=true` to export the collectors' own internal metrics (`otelcol_receiver_accepted_*`, `otelcol_exporter_send_failed_*`, `otelcol_exporter_queue_size`, `otelcol_processor_refused_*`) periodically to Maple over OTLP HTTP (`presets.collectorSelfTelemetry.intervalMs`, default `60000`).
 
 ## Validate
 

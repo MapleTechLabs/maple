@@ -667,7 +667,16 @@ export class ChatSession {
 		readonly tenant: ChatTurnTenantEncoded
 		/** Who is driving the turn, stated by whoever raised it. */
 		readonly origin: ChatTurnOrigin
-	}): { cursor: number; messageId: string; turnMessageId: string } | undefined {
+		/** When true, refuse starting a turn if `messageId` was already accepted in this session. */
+		readonly dedupeMessageId?: boolean
+	}):
+		| {
+				cursor: number
+				messageId: string
+				turnMessageId: string
+				readonly duplicate?: boolean
+		  }
+		| undefined {
 		if (!tenantOwnsSession(input)) return undefined
 		// The origin decides what the turn may reach, so it is held to its schema here, whoever
 		// called: one that does not decode starts nothing, and unknown keys do not travel on.
@@ -675,6 +684,20 @@ export class ChatSession {
 		if (Option.isNone(origin)) return undefined
 		this.expireStale({ sessionId: input.sessionId, origin: origin.value })
 		const cursor = this.cursor()
+		// Idempotent kickoff/submission: when requested, return a duplicate marker if this
+		// message id was already accepted in this session (whether still running or already ended)
+		// without starting a second turn, keeping `undefined` strictly for another turn holding the slot.
+		if (input.dedupeMessageId === true) {
+			const duplicateTurnId = this.findTurnIdForUserMessage(input.messageId)
+			if (duplicateTurnId !== undefined) {
+				return {
+					cursor,
+					messageId: input.messageId,
+					turnMessageId: duplicateTurnId,
+					duplicate: true,
+				}
+			}
+		}
 		// The assistant's message needs an id of its OWN. Reusing the user's meant `history()` found
 		// the user message when opening the assistant one, so every text delta was appended to the
 		// user's own bubble — "Say PONG" came back as "Say PONGPING" — and the client folded it the
@@ -692,6 +715,58 @@ export class ChatSession {
 		this.append({ type: "user-message", id: input.messageId, text: input.text })
 		this.startTurn(turnId, turn)
 		return { cursor, messageId: input.messageId, turnMessageId: turnId }
+	}
+
+	/**
+	 * Finds the real assistant turn id that owns a previously accepted user message (active slot,
+	 * event log, or folded history) so a `dedupeMessageId` replay never returns the user's message id
+	 * as `turnMessageId`.
+	 */
+	private findTurnIdForUserMessage(userMessageId: string): string | undefined {
+		const row = this.sessionRow()
+		if (row.running_message_id !== null && row.running_input !== null) {
+			const active = decodeTurnInput(row.running_input)
+			if (Option.isSome(active) && active.value.userMessageId === userMessageId) {
+				return row.running_message_id
+			}
+		}
+		const history = this.history()
+		const histIndex = Arr.findFirstIndex(
+			history,
+			(message) => message.role === "user" && message.id === userMessageId,
+		)
+		if (Option.isNone(histIndex)) return undefined
+		const userMsg = history[histIndex.value]
+		const nextMsg = history[histIndex.value + 1]
+		if (nextMsg !== undefined && nextMsg.role === "assistant" && nextMsg.id !== userMessageId) {
+			return nextMsg.id
+		}
+		// A completed turn that produced no assistant prose/tool-calls still records a top-level
+		// `turn-start`/`turn-end` event immediately after the `user-message` event.
+		let cursor = userMsg?.startSeq ?? 0
+		for (;;) {
+			const events = this.since(cursor, EVENTS_PAGE_LIMIT)
+			for (const event of events) {
+				if (event.type === "user-message") {
+					if (event.id === userMessageId) continue
+					// Next user turn began without a recorded turn id for `userMessageId`.
+					return `dup:${userMessageId}`
+				}
+				if (
+					(event.type === "turn-start" || event.type === "turn-end") &&
+					event.task === undefined &&
+					event.messageId !== userMessageId
+				) {
+					return event.messageId
+				}
+			}
+			const last = events.at(-1)
+			if (last === undefined || events.length < EVENTS_PAGE_LIMIT) break
+			cursor = last.seq
+		}
+		// Accepted user message exists in history without a recorded turn id (e.g. legacy snapshot):
+		// return a fresh non-user id so callers still never treat the user message id as a turn id.
+		return `dup:${userMessageId}`
 	}
 
 	/**

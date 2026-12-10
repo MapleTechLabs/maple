@@ -1,0 +1,240 @@
+<#
+.SYNOPSIS
+  Install or uninstall the Maple Host Agent (OpenTelemetry Collector Contrib) on Windows.
+
+.DESCRIPTION
+  Downloads otelcol-contrib, verifies its SHA-256 checksum, writes a hardened
+  host metrics config to C:\ProgramData\MapleAgent\config.yaml, validates it,
+  and registers the `maple-agent` Windows Service.
+
+.EXAMPLE
+  $env:MAPLE_INGEST_KEY = "YOUR_MAPLE_INGEST_KEY"
+  irm https://raw.githubusercontent.com/MapleTechLabs/maple/main/deploy/host-agent/install.ps1 | iex
+
+.EXAMPLE
+  $env:MAPLE_UNINSTALL = "1"
+  irm https://raw.githubusercontent.com/MapleTechLabs/maple/main/deploy/host-agent/install.ps1 | iex
+#>
+
+[CmdletBinding()]
+param(
+  [switch]$Uninstall
+)
+
+$ErrorActionPreference = "Stop"
+
+$OtelColVersion   = if ($env:OTELCOL_VERSION)   { $env:OTELCOL_VERSION }   else { "0.141.0" }
+$MapleEndpoint    = if ($env:MAPLE_ENDPOINT)    { $env:MAPLE_ENDPOINT }    else { "https://ingest.maple.dev" }
+$MapleEnvironment = if ($env:MAPLE_ENVIRONMENT) { $env:MAPLE_ENVIRONMENT } else { "production" }
+$MapleIngestKey   = $env:MAPLE_INGEST_KEY
+
+$InstallDir  = Join-Path $env:ProgramFiles "MapleAgent"
+$DataDir     = Join-Path $env:ProgramData "MapleAgent"
+$BinaryPath  = Join-Path $InstallDir "otelcol-contrib.exe"
+$ConfigPath  = Join-Path $DataDir "config.yaml"
+$ServiceName = "maple-agent"
+
+function Assert-Admin {
+  $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+  if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    throw "Please run PowerShell as Administrator to install or uninstall Maple Host Agent."
+  }
+}
+
+Assert-Admin
+
+if ($Uninstall -or $env:MAPLE_UNINSTALL -eq "1") {
+  $svc = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+  if ($svc) {
+    if ($svc.Status -ne "Stopped") {
+      Stop-Service -Name $ServiceName -Force
+    }
+    sc.exe delete $ServiceName | Out-Null
+  }
+  if (Test-Path $InstallDir) { Remove-Item -Recurse -Force $InstallDir }
+  if (Test-Path $DataDir)    { Remove-Item -Recurse -Force $DataDir }
+  Write-Host "Maple Host Agent uninstalled."
+  return
+}
+
+if ([string]::IsNullOrWhiteSpace($MapleIngestKey)) {
+  throw "MAPLE_INGEST_KEY environment variable is required."
+}
+
+$arch = switch ($env:PROCESSOR_ARCHITECTURE) {
+  "AMD64" { "amd64" }
+  "ARM64" { "arm64" }
+  default { throw "Unsupported Windows architecture: $env:PROCESSOR_ARCHITECTURE" }
+}
+
+$archiveName = "otelcol-contrib_${OtelColVersion}_windows_${arch}.tar.gz"
+$baseUrl     = "https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/v${OtelColVersion}"
+$tmpDir      = Join-Path ([System.IO.Path]::GetTempPath()) ("maple-agent-" + [guid]::NewGuid().ToString("N"))
+
+New-Item -ItemType Directory -Path $tmpDir -Force | Out-Null
+
+try {
+  $archivePath   = Join-Path $tmpDir $archiveName
+  $checksumsPath = Join-Path $tmpDir "checksums.txt"
+
+  Write-Host "Downloading otelcol-contrib v${OtelColVersion} (windows/${arch})..."
+  Invoke-WebRequest -Uri "${baseUrl}/${archiveName}" -OutFile $archivePath -UseBasicParsing
+  Invoke-WebRequest -Uri "${baseUrl}/checksums.txt" -OutFile $checksumsPath -UseBasicParsing
+
+  $expectedLine = Select-String -Path $checksumsPath -Pattern "  $([regex]::Escape($archiveName))$" | Select-Object -First 1
+  if ($expectedLine) {
+    $expectedHash = ($expectedLine.Line -split "\s+")[0].ToLowerInvariant()
+    $actualHash   = (Get-FileHash -Path $archivePath -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($actualHash -ne $expectedHash) {
+      throw "Checksum mismatch for ${archiveName}: expected ${expectedHash}, got ${actualHash}"
+    }
+  }
+
+  New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
+  New-Item -ItemType Directory -Path $DataDir -Force | Out-Null
+
+  # Stop existing service before replacing the binary.
+  $existingSvc = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+  if ($existingSvc -and $existingSvc.Status -ne "Stopped") {
+    Stop-Service -Name $ServiceName -Force
+  }
+
+  tar.exe -xzf $archivePath -C $tmpDir otelcol-contrib.exe
+  Copy-Item -Path (Join-Path $tmpDir "otelcol-contrib.exe") -Destination $BinaryPath -Force
+
+  $configContent = @"
+extensions:
+  health_check:
+    endpoint: 127.0.0.1:13133
+
+receivers:
+  hostmetrics:
+    collection_interval: 30s
+    scrapers:
+      cpu:
+        metrics:
+          system.cpu.utilization:
+            enabled: true
+      memory:
+        metrics:
+          system.memory.utilization:
+            enabled: true
+      paging: {}
+      disk: {}
+      filesystem:
+        metrics:
+          system.filesystem.utilization:
+            enabled: true
+      network:
+        exclude:
+          interfaces:
+            - "^Loopback.*"
+          match_type: regexp
+      processes: {}
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 256
+    spike_limit_mib: 64
+
+  resourcedetection:
+    detectors: [env, ec2, gcp, azure, system]
+    timeout: 5s
+    override: false
+
+  resource/env:
+    attributes:
+      - key: deployment.environment.name
+        value: `${env:MAPLE_ENVIRONMENT:-production}
+        action: insert
+      - key: deployment.environment
+        value: `${env:MAPLE_ENVIRONMENT:-production}
+        action: insert
+
+  batch:
+    timeout: 10s
+    send_batch_size: 2048
+
+exporters:
+  otlphttp/maple:
+    endpoint: `${env:MAPLE_ENDPOINT:-https://ingest.maple.dev}
+    compression: gzip
+    headers:
+      x-maple-ingest-key: `${env:MAPLE_INGEST_KEY}
+    retry_on_failure:
+      enabled: true
+      initial_interval: 1s
+      max_interval: 30s
+      max_elapsed_time: 300s
+    sending_queue:
+      enabled: true
+      num_consumers: 4
+      queue_size: 5000
+
+service:
+  extensions: [health_check]
+  pipelines:
+    metrics:
+      receivers: [hostmetrics]
+      processors: [memory_limiter, resourcedetection, resource/env, batch]
+      exporters: [otlphttp/maple]
+"@
+
+  Set-Content -Path $ConfigPath -Value $configContent -Encoding UTF8
+
+  # Restrict DataDir ACL to Administrators and SYSTEM before persisting credentials.
+  icacls $DataDir /inheritance:r /grant:r "SYSTEM:(OI)(CI)F" "Administrators:(OI)(CI)F" | Out-Null
+
+  # Validate config before registering/starting the service.
+  $env:MAPLE_ENDPOINT    = $MapleEndpoint
+  $env:MAPLE_ENVIRONMENT = $MapleEnvironment
+  & $BinaryPath validate --config="$ConfigPath" | Out-Null
+
+  if (-not $existingSvc) {
+    $binCmd = "`"$BinaryPath`" --config=`"$ConfigPath`""
+    sc.exe create $ServiceName binPath= $binCmd start= auto DisplayName= "Maple Host Agent" | Out-Null
+    sc.exe failure $ServiceName reset= 86400 actions= restart/5000/restart/10000/restart/30000 | Out-Null
+  }
+
+  # Scope env vars to this Windows Service only via registry MultiString Environment key
+  # so MAPLE_INGEST_KEY is not exposed globally to non-admin users.
+  $svcRegPath = "HKLM:\SYSTEM\CurrentControlSet\Services\${ServiceName}"
+  $svcEnv = @(
+    "MAPLE_INGEST_KEY=${MapleIngestKey}",
+    "MAPLE_ENDPOINT=${MapleEndpoint}",
+    "MAPLE_ENVIRONMENT=${MapleEnvironment}"
+  )
+  Set-ItemProperty -Path $svcRegPath -Name "Environment" -Value $svcEnv -Type MultiString
+
+  Start-Service -Name $ServiceName
+
+  $healthy = $false
+  for ($i = 0; $i -lt 10; $i++) {
+    try {
+      $resp = Invoke-WebRequest -Uri "http://127.0.0.1:13133/" -UseBasicParsing -TimeoutSec 2
+      if ($resp.StatusCode -eq 200) {
+        $healthy = $true
+        break
+      }
+    } catch {
+      Start-Sleep -Seconds 1
+    }
+  }
+
+  if ($healthy) {
+    Write-Host "Maple Host Agent is healthy (http://127.0.0.1:13133/)."
+  } else {
+    Write-Warning "Service started, but http://127.0.0.1:13133/ did not respond within 10s."
+  }
+
+  Write-Host ""
+  Write-Host "Installed Maple Host Agent (Windows Service):"
+  Write-Host "  Config:  ${ConfigPath}"
+  Write-Host "  Service: Get-Service ${ServiceName}"
+}
+finally {
+  if (Test-Path $tmpDir) {
+    Remove-Item -Recurse -Force $tmpDir
+  }
+}

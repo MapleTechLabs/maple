@@ -28,10 +28,21 @@ export const isShareDocument = (pathname: string): boolean =>
 /** Every document: no plugins, no `<base>` retargeting relative URLs. */
 const BASE_CSP = "object-src 'none'; base-uri 'self'"
 
+/**
+ * Audit-only script allowlist for observing unexpected external script hosts in browser CSP
+ * telemetry (`@maple/sdk-core/browser/reports.ts`) without risking Clerk login on satellite or
+ * custom FAPI domains. `'unsafe-inline'` stays allowed here because `index.html` runs an inline
+ * theme bootstrap script before first paint and the status-page editor uses inline scripts inside
+ * `<iframe srcdoc>` (which inherits the parent CSP); omitting it would emit a report on every load.
+ */
+const SCRIPT_SRC_REPORT_ONLY_CSP =
+	"script-src 'self' 'unsafe-inline' https://clerk.maple.dev https://*.clerk.accounts.dev https://challenges.cloudflare.com https://*.protect.clerk.com"
+
 export const APP_DOCUMENT_HEADERS: HeaderEntries = [
 	["X-Content-Type-Options", "nosniff"],
 	["Referrer-Policy", "strict-origin-when-cross-origin"],
 	["Content-Security-Policy", `${BASE_CSP}; frame-ancestors 'none'`],
+	["Content-Security-Policy-Report-Only", SCRIPT_SRC_REPORT_ONLY_CSP],
 	["X-Frame-Options", "DENY"],
 ]
 
@@ -39,6 +50,7 @@ export const SHARE_DOCUMENT_HEADERS: HeaderEntries = [
 	["X-Content-Type-Options", "nosniff"],
 	["Referrer-Policy", "no-referrer"],
 	["Content-Security-Policy", BASE_CSP],
+	["Content-Security-Policy-Report-Only", SCRIPT_SRC_REPORT_ONLY_CSP],
 ]
 
 export const documentHeaders = (pathname: string): HeaderEntries =>
