@@ -3711,13 +3711,13 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 			),
 	},
 	{
-		// Network splits direction into metric names → multiIf series labels.
+		// Network splits direction into metric names → multiIf series labels, reset-aware rates.
 		module: "containers",
-		name: "containerSumTimeseriesQuery",
+		name: "containerCounterRateTimeseriesQuery",
 		label: "network",
 		compile: () =>
 			CH.compileUnsafe(
-				CH.containerSumTimeseriesQuery({
+				CH.containerCounterRateTimeseriesQuery({
 					containerName: "api",
 					metricNames: [
 						"container.network.io.usage.rx_bytes",
@@ -3748,13 +3748,13 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 			),
 	},
 	{
-		// Block IO groups by the `operation` datapoint attribute instead.
+		// Block IO groups by the `operation` datapoint attribute, reset-aware rates.
 		module: "containers",
-		name: "containerSumTimeseriesQuery",
+		name: "containerCounterRateTimeseriesQuery",
 		label: "blockio",
 		compile: () =>
 			CH.compileUnsafe(
-				CH.containerSumTimeseriesQuery({
+				CH.containerCounterRateTimeseriesQuery({
 					containerName: "api",
 					metricNames: ["container.blockio.io_service_bytes_recursive"],
 					groupByAttributeKey: "operation",

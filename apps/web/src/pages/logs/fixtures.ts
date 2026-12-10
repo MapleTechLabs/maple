@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The logs pages on fixture data, for their tests and lab entries: no API, no writes. */
+import { setupPromptFixture } from "../../kit/setup-prompt-fixtures"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { type LogFixtureAnswers, logFixtureLayer } from "@maple/views/logs/fixture-layers"
 import type { LogRecord } from "@maple/views/kit/logs/log-row-view"
@@ -96,6 +97,7 @@ const logsListData = (fixture: LogsListFixture) =>
 		),
 		...Arr.map(SAVED_VIEW_WRITES, (write) => write.toLayer(() => Effect.never)),
 		logFixtureLayer(fixture),
+		setupPromptFixture(),
 	)
 
 const SAVED_VIEW_WRITES = [

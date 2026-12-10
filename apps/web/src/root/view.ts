@@ -28,6 +28,7 @@ import type { HostedServices, NativePageEntry } from "./pages"
 import {
 	isBarePageRoute,
 	mediaOf,
+	connectContextOf,
 	onboardingInputsOf,
 	openOnboardingKeyOf,
 	pageContextOf,
@@ -137,7 +138,7 @@ const Onboarding = (h: H, model: RootModel) =>
 	Option.match(Option.all([openOnboardingKeyOf(model), onboardingInputsOf(model)]), {
 		onNone: () => null,
 		onSome: ([key, inputs]) =>
-			OnboardingScreen(h, model.route, key, inputs, Option.getOrNull(pageContextOf(model))),
+			OnboardingScreen(h, model.route, key, inputs, Option.getOrNull(connectContextOf(model))),
 	})
 
 const ShellRoute = (h: H, model: RootModel, pages: Pages) =>

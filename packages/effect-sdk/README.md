@@ -42,7 +42,7 @@ Effect.runPromise(program.pipe(Effect.provide(TracerLive)))
 
 Commit SHA is auto-detected from `COMMIT_SHA`, `RAILWAY_GIT_COMMIT_SHA`, `VERCEL_GIT_COMMIT_SHA`, `CF_PAGES_COMMIT_SHA`, or `RENDER_GIT_COMMIT`.
 
-Environment is auto-detected from `MAPLE_ENVIRONMENT`, then `RAILWAY_ENVIRONMENT_NAME`, then `DEPLOYMENT_ENV`, falling back to `"development"`. On platforms outside that list (including Vercel), set `MAPLE_ENVIRONMENT` explicitly — `VERCEL_ENV` and `NODE_ENV` are not read.
+Environment is auto-detected from `MAPLE_ENVIRONMENT`, then `RAILWAY_ENVIRONMENT_NAME`, then `DEPLOYMENT_ENV`, then `VERCEL_ENV`, then `NODE_ENV`, falling back to `"development"`. Set `MAPLE_ENVIRONMENT` explicitly when you want a custom label (for example `"staging"` instead of `NODE_ENV=production`).
 
 ## Cloudflare Workers
 

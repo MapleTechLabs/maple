@@ -47,11 +47,13 @@ export const serviceVersion = Config.option(
  * Resolve deployment environment from platform-specific env vars.
  *
  * Priority: MAPLE_ENVIRONMENT > RAILWAY_ENVIRONMENT_NAME > DEPLOYMENT_ENV
- *         > "development"
+ *         > VERCEL_ENV > NODE_ENV > "development"
  */
 export const environment = Config.String("MAPLE_ENVIRONMENT").pipe(
 	Config.orElse(() => Config.String("RAILWAY_ENVIRONMENT_NAME")),
 	Config.orElse(() => Config.String("DEPLOYMENT_ENV")),
+	Config.orElse(() => Config.String("VERCEL_ENV")),
+	Config.orElse(() => Config.String("NODE_ENV")),
 	Config.withDefault("development"),
 )
 

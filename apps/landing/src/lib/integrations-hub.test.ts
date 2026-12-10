@@ -71,6 +71,7 @@ describe("HUB_CATEGORIES", () => {
 			// One Effect tile stands for the SDK's runtime-specific pages.
 			"/docs/sdks/effect-cloudflare",
 			"/docs/sdks/effect-client",
+			"/docs/sdks/effect-ui",
 			"/docs/sdks/effect-foldkit",
 			// One Cloudflare Workers tile stands for the Wrangler and Alchemy setup guides.
 			"/docs/guides/cloudflare-workers-wrangler",

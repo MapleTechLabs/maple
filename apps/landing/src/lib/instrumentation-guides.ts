@@ -211,6 +211,10 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
 				name: "Effect (browser)",
 			},
 			{
+				...lang("effect", "Effect SDK for Effect UI apps", "/docs/sdks/effect-ui"),
+				name: "Effect UI",
+			},
+			{
 				...lang("effect", "Effect SDK for Foldkit apps", "/docs/sdks/effect-foldkit"),
 				name: "Foldkit",
 			},

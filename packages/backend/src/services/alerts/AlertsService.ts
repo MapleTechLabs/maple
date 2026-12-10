@@ -2,6 +2,7 @@ import {
 	type AlertDeliveryFailure,
 	type AlertDestinationNotFoundError,
 	type AlertEvaluationResult,
+	type AlertFlowRunId,
 	type AlertForbiddenError,
 	type AlertIncidentDocument,
 	type AlertIncidentId,
@@ -33,7 +34,6 @@ import { AuditTrailService } from "@maple/backend/services/audit-trail/AuditTrai
 import { CostBudgetSource } from "@maple/backend/services/cost/CostBudgetSource"
 import { InvestigationStarter } from "@maple/backend/services/errors/InvestigationStarter"
 import { ChatConnectorRegistry } from "@maple/backend/services/integrations/chat-outbound"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
 import { OrgMembersService } from "@maple/backend/services/org/OrgMembersService"
 import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
@@ -159,6 +159,12 @@ export interface AlertsServiceApi {
 		incidentId: AlertIncidentId,
 		note: string,
 	) => Effect.Effect<void, AlertPersistenceError>
+	/** Resolves any incident belonging to `runId` (looked up by `flowRunId`, including status pages on retry). */
+	readonly flowResolveRun: (
+		orgId: OrgId,
+		runId: AlertFlowRunId,
+		note: string,
+	) => Effect.Effect<void, AlertPersistenceError>
 	/** Whether a silence covers the rule's group now: a flow gate's `silence` condition. */
 	readonly flowSilenced: (
 		orgId: OrgId,
@@ -209,7 +215,6 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 			const chatAlertPoster = yield* ChatAlertPoster
 			const memberNotifier = yield* AlertMemberNotifier
 			const orgMembers = yield* OrgMembersService
-			const featureFlags = yield* OrganizationFeatureFlagsService
 			const chatConnectors = yield* ChatConnectorRegistry
 			// Connectors a page can reach a person through; the rest are not paged at all.
 			const directMessageConnectors = new Set(
@@ -308,7 +313,6 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 				database,
 				runtime,
 				warehouse,
-				featureFlags,
 			})
 			const scheduler = makeAlertScheduler({
 				database,
@@ -384,6 +388,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 				resolveIncident: incidentResolution.resolveIncident,
 				flowAct: flowActions.flowAct,
 				flowResolve: flowActions.flowResolve,
+				flowResolveRun: flowActions.flowResolveRun,
 				flowSilenced: flowActions.flowSilenced,
 				runSchedulerTick,
 			} satisfies AlertsServiceApi
@@ -397,7 +402,6 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 				AlertMemberNotifier.layer,
 				OrgProductService.layer,
 				OrgMembersService.layer,
-				OrganizationFeatureFlagsService.layer,
 				ChatAlertPoster.layer,
 				LinearIssueTracker.layer,
 				MobilePushService.layer,

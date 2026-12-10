@@ -54,7 +54,7 @@ describe("hosts list", () => {
 					s.expect(HtmlLocator.role("button", { name: "Add host" })).toHaveCount(1)
 					s.expect(HtmlLocator.role("link", { name: /busy/ })).toHaveAttribute(
 						"href",
-						"/infra/hosts/busy",
+						"/infra/hosts/busy?timePreset=12h",
 					)
 					s.click(HtmlLocator.role("button", { name: /Elevated/ })).expectExact(Navigate)
 					assert.strictEqual(navigatedTo(s), "/infra/hosts?scope=elevated")
@@ -69,6 +69,26 @@ describe("hosts list", () => {
 					const s = yield* drawn([])
 					s.expect(Locator.text("No hosts reporting yet")).toHaveCount(1)
 					s.expect(HtmlLocator.role("button", { name: "Add host" })).toHaveCount(1)
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("toggles an OS facet option into the URL and narrows the table to matching hosts", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const hosts = [
+						host("linux-api", 0.5, { osType: " linux ", hostArch: "amd64", cloudProvider: "aws" }),
+						host("mac-build", 0.2, { osType: "darwin", hostArch: "arm64", cloudProvider: "gcp" }),
+					]
+					const s = yield* drawn(hosts)
+					s.click(HtmlLocator.role("checkbox", { name: "linux" })).expectExact(Navigate)
+					assert.strictEqual(navigatedTo(s), "/infra/hosts?osTypes=%5B%22linux%22%5D")
+
+					const filtered = yield* drawn(hosts, { osTypes: ["linux"] })
+					filtered.expect(Locator.text("1 of 2 hosts", { exact: true })).toHaveCount(1)
+					filtered.expect(HtmlLocator.role("link", { name: /linux-api/ })).toHaveCount(1)
+					filtered.expect(HtmlLocator.role("link", { name: /mac-build/ })).toHaveCount(0)
 				}),
 			),
 		).resolves.toBeUndefined())

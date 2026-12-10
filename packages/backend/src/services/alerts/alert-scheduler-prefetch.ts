@@ -30,7 +30,6 @@ import type { DatabaseApi } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { ALERTING_SYSTEM_USER_ID, systemTenant } from "@maple/backend/services/auth/system-tenant"
-import type { OrganizationFeatureFlagsServiceApi } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { routingFlowsByRule, selectRoutingFlows, type RoutingFlow } from "./alert-flow-routing"
 import { makePersistenceError } from "./alert-persistence"
@@ -48,9 +47,6 @@ import {
 // claim itself lives in the unpublished `alert_rule_claims` table so it never
 // enters Electric's replication stream. Mirrors STATE_HEARTBEAT_MS.
 const SCHEDULER_HEARTBEAT_MS = STATE_HEARTBEAT_MS
-
-/** How long a tick waits on an org's flags before leaving its flows as they are. */
-const FLAG_READ_WITHIN = Duration.seconds(2)
 
 // A Worker invocation has six outbound slots. The delivery drain runs beside these POSTs
 // with three and Postgres needs one, so a stalled insert never makes a page wait for a slot.
@@ -76,9 +72,8 @@ export const makeAlertSchedulerPrefetch = (options: {
 	readonly database: DatabaseApi
 	readonly runtime: AlertRuntimeApi
 	readonly warehouse: WarehouseQueryServiceApi
-	readonly featureFlags: OrganizationFeatureFlagsServiceApi
 }) => {
-	const { database, runtime, warehouse, featureFlags } = options
+	const { database, runtime, warehouse } = options
 	const now = runtime.now
 	const dbExecute = makeDbExecute(database, "AlertsService", makePersistenceError)
 
@@ -319,22 +314,9 @@ export const makeAlertSchedulerPrefetch = (options: {
 		)
 		const stateKeysByRule = Arr.groupBy(stateRows, (state) => ruleCacheKey(state.orgId, state.ruleId))
 
-		// The rollout flag gates the engine too: an org whose flag reads off keeps its rules' own
-		// incidents. Flags that cannot be read leave its flows as they are.
-		const flowOrgs = Arr.dedupe(Arr.map(flowRows, (flow) => flow.orgId))
-		const withdrawnOrgs = yield* Effect.forEach(
-			flowOrgs,
-			(orgId) =>
-				featureFlags
-					.known(orgId, FLAG_READ_WITHIN)
-					.pipe(
-						Effect.map((known) =>
-							Option.exists(known, (flags) => !flags.alertFlows) ? [orgId] : [],
-						),
-					),
-			{ concurrency: 8 },
-		).pipe(Effect.map((orgs) => new Set(Arr.flatten(orgs))))
-		const flowsByRule = routingFlowsByRule(Arr.filter(flowRows, (flow) => !withdrawnOrgs.has(flow.orgId)))
+		// Enabled alert flows stay routed even if the rollout flag flips off (the flag gates
+		// creating new flows only, per docs/multi-step-alerts-plan.md).
+		const flowsByRule = routingFlowsByRule(flowRows)
 		return {
 			flowsFor: (orgId, ruleId) => flowsByRule.get(ruleCacheKey(orgId, ruleId)) ?? [],
 			stateFor: (orgId, ruleId, groupKey) =>

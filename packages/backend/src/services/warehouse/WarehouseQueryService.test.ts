@@ -422,6 +422,89 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
+	it.effect("prefers per-org Access headers over env fallback and falls back to env when unset", () => {
+		const capturedConfigs: Array<ResolvedWarehouseConfig> = []
+		setClientFactory((config) =>
+			Effect.sync(() => {
+				capturedConfigs.push(config)
+				return { sql: () => Effect.succeed({ data: [] }), insert: () => Effect.void }
+			}),
+		)
+		const runCase = (
+			envOverrides: Record<string, string>,
+			orgAccess: { readonly accessClientId?: string; readonly accessClientSecret?: string },
+		) => {
+			const configLive = makeConfig(envOverrides, false)
+			const envLive = Env.layer.pipe(Layer.provide(configLive))
+			const tokenLive = tokenLayers(envLive)
+			const orgSettingsLive = Layer.succeed(
+				OrgClickHouseSettingsService,
+				makeOrgClickHouseSettingsStub({
+					resolveRuntimeConfig: () =>
+						Effect.succeedSome({
+							backend: "clickhouse" as const,
+							url: "https://byo-private.example",
+							user: "byo-user",
+							password: "byo-password",
+							database: "maple",
+							...orgAccess,
+						}),
+					invalidateRuntimeConfig: () => Effect.succeed(false),
+				}),
+			)
+			const layer = warehouseServiceLayer.pipe(
+				Layer.provide(FetchHttpClient.layer),
+				Layer.provide(Layer.mergeAll(envLive, tokenLive, orgSettingsLive)),
+			)
+			return WarehouseQueryService.use((service) =>
+				service.compiledQuery(
+					makeTenant(),
+					scopedSql("SELECT 1 FROM traces WHERE OrgId = 'org_test'"),
+				),
+			).pipe(Effect.provide(layer))
+		}
+
+		const envWithAccess = {
+			CLICKHOUSE_URL: "https://managed-private.example",
+			CLICKHOUSE_PROVIDER: "clickhouse",
+			CLICKHOUSE_ACCESS_CLIENT_ID: "env-id.access",
+			CLICKHOUSE_ACCESS_CLIENT_SECRET: "env-secret",
+		}
+
+		return Effect.gen(function* () {
+			// Per-org Access headers win over env-level Access headers.
+			yield* runCase(envWithAccess, {
+				accessClientId: "org-id.access",
+				accessClientSecret: "org-secret",
+			})
+			// When per-org Access headers are absent, env-level Access headers act as fallback.
+			yield* runCase(envWithAccess, {})
+			// When neither per-org nor env Access headers are set, no headers are attached.
+			yield* runCase({}, {})
+
+			const [perOrg, envFallback, none] = capturedConfigs
+			assert.strictEqual(perOrg?.kind, "clickhouse")
+			assert.strictEqual(envFallback?.kind, "clickhouse")
+			assert.strictEqual(none?.kind, "clickhouse")
+			if (
+				perOrg?.kind !== "clickhouse" ||
+				envFallback?.kind !== "clickhouse" ||
+				none?.kind !== "clickhouse"
+			) {
+				throw new Error("expected ClickHouse configs")
+			}
+			assert.deepStrictEqual(perOrg.headers, {
+				"CF-Access-Client-Id": "org-id.access",
+				"CF-Access-Client-Secret": "org-secret",
+			})
+			assert.deepStrictEqual(envFallback.headers, {
+				"CF-Access-Client-Id": "env-id.access",
+				"CF-Access-Client-Secret": "env-secret",
+			})
+			assert.strictEqual(none.headers, undefined)
+		})
+	})
+
 	it.effect("reports a failed settings read as a retryable warehouse outage", () => {
 		const source = new OrgClickHouseSettingsPersistenceError({ message: "database unavailable" })
 		const configLive = makeConfig({}, false)

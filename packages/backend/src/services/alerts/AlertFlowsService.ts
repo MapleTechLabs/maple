@@ -27,9 +27,7 @@ import {
 	type OrgId,
 	type UserId,
 } from "@maple/domain/http"
-import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { msToSqlTimestamp } from "@maple/backend/platform/time"
 import {
 	AlertDestinations,
 	AlertFlowRuns,
@@ -45,13 +43,15 @@ import {
 	type AlertFlowRunStepRow,
 } from "@maple/db/tables"
 import type { MapleDb } from "@maple/db/client"
-import { Array as Arr, Context, Effect, Layer, Order, Schema } from "effect"
+import { Array as Arr, Context, Effect, Layer, Option, Order, Schema } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import * as Policy from "@maple/domain/policy"
 import { lockOrgAlertRules, makePersistenceError } from "./alert-persistence"
 import { AlertRuntime } from "./AlertRuntime"
+import { AlertsService } from "./AlertsService"
+import { interruptFlowRun, interruptFlowRunsForFlow } from "./pg-workflow-engine"
 
 export const MAX_FLOWS_PER_ORG = 200
 export const MAX_RUNS_PER_PAGE = 100
@@ -90,7 +90,7 @@ export interface AlertFlowsServiceApi {
 		AlertFlowDocument,
 		FlowsError | AlertForbiddenError | AlertFlowInvalidError | AlertFlowNotFoundError
 	>
-	/** Cancels the flow's active runs; incidents it opened stay open. */
+	/** Cancels the flow's active runs and resolves any open incidents they created. */
 	readonly delete: (
 		orgId: OrgId,
 		permissions: Policy.Grants,
@@ -339,6 +339,7 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 			const database = yield* Database
 			const runtime = yield* AlertRuntime
 			const featureFlags = yield* OrganizationFeatureFlagsService
+			const alertsOption = yield* Effect.serviceOption(AlertsService)
 			const dbExecute = makeDbExecute(database, "AlertFlowsService", makePersistenceError)
 
 			const requireEnabled = Effect.fn("AlertFlowsService.requireEnabled")(function* (orgId: OrgId) {
@@ -395,18 +396,24 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 				})
 
 			/**
-			 * A disabled or deleted flow's runs are woken for the runner to stop: it resolves their
-			 * incidents and cancels them. The attempt bump fences out an act a tick has in flight.
+			 * A disabled or deleted flow's runs are interrupted and woken for the runner to stop:
+			 * it resolves their open incidents and cancels them. The attempt bump fences out an act
+			 * a tick has in flight.
 			 */
-			const stopActiveRuns = (db: MapleDb, orgId: OrgId, flowId: AlertFlowId, nowMs: number) =>
-				// One statement: the attempt bump fences a tick holding any of them, like a claim does.
-				db.execute(
-					Orm.sql`update alert_flow_runs
-						set attempt = attempt + 1, claimed_at = null,
-							next_wake_at = ${msToSqlTimestamp(nowMs)}::timestamptz,
-							updated_at = ${msToSqlTimestamp(nowMs)}::timestamptz
-						where org_id = ${orgId} and flow_id = ${flowId} and status in ('running', 'incident_open')`,
-				)
+			const stopActiveRuns = (
+				db: MapleDb,
+				orgId: OrgId,
+				flowId: AlertFlowId,
+				nowMs: number,
+				reason: string,
+			) =>
+				interruptFlowRunsForFlow(db, {
+					orgId,
+					flowId,
+					reason,
+					resolveIncident: true,
+					nowMs,
+				})
 
 			/**
 			 * Rules this flow stops reading go back to opening their own incidents. Their breach
@@ -624,7 +631,8 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 										createdBy: userId,
 									}),
 								)
-							if (request.enabled === false) yield* stopActiveRuns(db, orgId, flowId, nowMs)
+							if (request.enabled === false)
+								yield* stopActiveRuns(db, orgId, flowId, nowMs, "the flow was disabled")
 							const routed = row.enabled ? row.ruleIdsJson : []
 							yield* releaseRules(
 								db,
@@ -652,7 +660,7 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 							// As create/update: two deletes sharing a rule must not each see the other still reading it.
 							yield* lockOrgAlertRules(db, orgId)
 							const current = yield* findRow(db, orgId, flowId)
-							yield* stopActiveRuns(db, orgId, flowId, nowMs)
+							yield* stopActiveRuns(db, orgId, flowId, nowMs, "the flow was deleted")
 							yield* releaseRules(db, orgId, flowId, current.ruleIdsJson)
 							yield* db.run(
 								PG.deleteFrom(AlertFlowVersions).where(($) => [
@@ -751,12 +759,84 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 			) {
 				yield* requireManage(permissions)
 				const nowMs = yield* runtime.now
-				return yield* dbExecute((db) => {
-					// The attempt bump fences out a tick that holds the run: its act and its write both stop.
-					// A tick that claimed it between the read and the write moved `attempt`, so read again.
-					const cancelOnce = Effect.gen(function* () {
+				const hasAlerts = Option.isSome(alertsOption)
+				// Step 1: fence out any in-flight tick (`attempt + 1`) and persist the durable interrupt
+				// signal. When AlertsService is present, keep the run in its active status until incident
+				// cleanup completes so `AlertFlowRunner.selectDue` durably recovers cleanup on crash.
+				const fenced = yield* dbExecute((db) => {
+					const fenceOnce = Effect.gen(function* () {
 						const before = yield* findRun(db, orgId, runId)
-						if (before.status !== "running" && before.status !== "incident_open") return true
+						if (before.status !== "running" && before.status !== "incident_open") {
+							return { done: true as const, alreadyTerminal: true as const }
+						}
+						return yield* db.transaction(
+							Effect.gen(function* () {
+								const rows = yield* db.run(
+									PG.update(AlertFlowRuns)
+										.set(
+											hasAlerts
+												? {
+														nextWakeAt: nowMs,
+														claimedAt: null,
+														attempt: before.attempt + 1,
+														updatedAt: nowMs,
+													}
+												: {
+														status: "cancelled" as const,
+														endedAt: nowMs,
+														nextWakeAt: null,
+														claimedAt: null,
+														attempt: before.attempt + 1,
+														updatedAt: nowMs,
+													},
+										)
+										.where(($) => [
+											$.orgId.eq(orgId),
+											$.id.eq(runId),
+											$.attempt.eq(before.attempt),
+											$.status.in_("running", "incident_open"),
+										])
+										.returning("id"),
+								)
+								if (rows.length === 0) {
+									return { done: false as const, alreadyTerminal: false as const }
+								}
+								yield* interruptFlowRun(db, {
+									orgId,
+									runId,
+									reason: "the alert flow run was cancelled",
+									resolveIncident: true,
+									nowMs,
+								})
+								return { done: true as const, alreadyTerminal: false as const }
+							}),
+						)
+					})
+					return fenceOnce.pipe(
+						Effect.repeat({ until: (res) => res.done, times: CANCEL_TRIES - 1 }),
+					)
+				})
+				if (!fenced.done) {
+					return yield* new AlertPersistenceError({
+						message: "The run is being advanced right now; try cancelling it again.",
+					})
+				}
+
+				// Step 2: resolve the run's incident + status pages while the run is still durably
+				// selectable on crash (also runs for already-cancelled retries to finish status pages).
+				if (Option.isSome(alertsOption)) {
+					yield* alertsOption.value.flowResolveRun(
+						orgId,
+						runId,
+						"Resolved: the alert flow run was cancelled",
+					)
+				}
+
+				// Step 3: mark the run terminally cancelled now that incident cleanup has succeeded.
+				return yield* dbExecute((db) => {
+					const finalizeOnce = Effect.gen(function* () {
+						const current = yield* findRun(db, orgId, runId)
+						if (current.status !== "running" && current.status !== "incident_open") return true
 						const rows = yield* db.run(
 							PG.update(AlertFlowRuns)
 								.set({
@@ -764,29 +844,33 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 									endedAt: nowMs,
 									nextWakeAt: null,
 									claimedAt: null,
-									attempt: before.attempt + 1,
+									// Only bump attempt a second time if a tick claimed the run during step 2.
+									attempt:
+										current.claimedAt === null ? current.attempt : current.attempt + 1,
 									updatedAt: nowMs,
 								})
 								.where(($) => [
 									$.orgId.eq(orgId),
 									$.id.eq(runId),
-									$.attempt.eq(before.attempt),
+									$.attempt.eq(current.attempt),
 									$.status.in_("running", "incident_open"),
 								])
-								.returning(),
+								.returning("id"),
 						)
 						return rows.length > 0
 					})
 					return Effect.gen(function* () {
-						yield* cancelOnce.pipe(
-							Effect.repeat({ until: (done) => done, times: CANCEL_TRIES - 1 }),
-						)
+						if (hasAlerts && !fenced.alreadyTerminal) {
+							yield* finalizeOnce.pipe(
+								Effect.repeat({ until: (done) => done, times: CANCEL_TRIES - 1 }),
+							)
+						}
 						const run = yield* findRun(db, orgId, runId)
-						// Every try lost to a tick: say so rather than answer with a run still going.
-						if (run.status === "running" || run.status === "incident_open")
+						if (run.status === "running" || run.status === "incident_open") {
 							return yield* new AlertPersistenceError({
 								message: "The run is being advanced right now; try cancelling it again.",
 							})
+						}
 						const steps = yield* stepsOf(db, orgId, [runId])
 						return toRunDocument(run, steps)
 					})

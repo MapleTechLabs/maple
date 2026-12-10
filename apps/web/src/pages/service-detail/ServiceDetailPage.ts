@@ -785,6 +785,6 @@ export const serviceDetailLayers = [
 	RefreshServiceDetail.layer,
 	RetryServiceDetail.layer,
 	...appRequestsLayer,
-]
+] as const
 
 export const ServiceDetailPage = ServiceDetailPageNoDeps.pipe(Component.provide(serviceDetailLayers))

@@ -1029,6 +1029,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/settings-native-data-platform",
+		title: "Settings (Effect UI), Data platform",
+		description:
+			"The Effect UI /settings page on its Data platform tab inside the real shell (`?item=`): connected ClickHouse with schema diff and collector config, and not yet connected.",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/settings-native-domains",
 		title: "Settings (Effect UI), Domains",
 		description:

@@ -81,6 +81,7 @@ export const QuickStartMessage = UiSchema.TaggedEnum({
 	FailedSendTestTrace: { message: Schema.String },
 	PickedSetupTab: { value: Schema.String },
 	PickedPackageTab: { value: Schema.String },
+	PickedFramework: { framework: Schema.String },
 	/** A setup snippet's copy button wrote the clipboard. */
 	CopiedSnippet: { snippet: SetupSnippet },
 	/** The phone note's Copy link wrote the clipboard. */
