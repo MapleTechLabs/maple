@@ -216,11 +216,14 @@ export const DashboardCanvas = <R>(h: H, ctx: CanvasContext<R>) => {
 		.children(
 			ctx.isEditing
 				? isEditableCanvas
-					? h.div
-							.class(
-								"rounded-md border border-dashed border-border-subtle bg-surface-faint px-2.5 py-1",
-							)
-							.children(...content)
+					? h.div.class("relative py-1.5").children(
+							// Decorative edit frame bleeds into the page gutter without changing the grid's width.
+							h.div.attrs({
+								"aria-hidden": "true",
+								class: "pointer-events-none absolute -inset-x-2 inset-y-0 rounded-md border border-dashed border-border-subtle bg-surface-faint",
+							}),
+							h.div.class("relative").children(...content),
+						)
 					: content
 				: h.div
 						.attrs({

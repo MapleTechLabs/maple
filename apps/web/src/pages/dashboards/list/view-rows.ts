@@ -12,7 +12,6 @@ import { ROW_FOCUSED_CLASS, rowFocusAttributes } from "@maple/views/kit/RowFocus
 import { RowActionsMenu } from "@maple/views/kit/RowActionsMenu"
 import { Skeleton, SkeletonSlowNote } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
-import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Array as Arr, String as Str } from "effect"
@@ -47,39 +46,32 @@ const RowTags = (h: H, tags: ReadonlyArray<string>) => {
 	return HStack(h, {
 		gap: "1",
 		align: "center",
-		shrink: true,
+		wrap: true,
 		as: "span",
-		className: "hidden max-w-[45%] overflow-hidden md:inline-flex",
+		className: "hidden pt-0.5 sm:flex",
 	}).children(
-		...Arr.map(shown, (tag) =>
-			Badge(h, { variant: "muted", size: "xs", className: "max-w-24" }).children(
-				TruncatedText(h, { text: tag }),
-			),
-		),
+		...Arr.map(shown, (tag) => Badge(h, { variant: "muted", size: "xs" }).children(tag)),
 		overflow > 0 &&
-			Badge(h, { variant: "muted", size: "xs", className: "shrink-0" })
+			Badge(h, { variant: "muted", size: "xs" })
 				.attr("title", Arr.join(tags, ", "))
 				.children(`+${overflow}`),
 	)
 }
 
-/** The name, optional tags, the reads line on narrow screens and the description. */
+/** The name, the reads line on narrow screens, description and optional tags. */
 const RowText = (h: H, dashboard: ListDashboard, widgets: string) => {
 	const isEmpty = dashboard.widgetCount === 0
 	const name = displayName(dashboard.name)
 	return VStack(h, { gap: "0.5", shrink: true, as: "span", className: "grow" }).children(
-		HStack(h, { gap: "2", align: "center", shrink: true, as: "span" }).children(
-			h.span
-				.attrs({
-					class: cn(
-						typographyClass({ size: "sm", weight: "medium", truncate: true }),
-						Str.trim(dashboard.name) !== "" ? "text-foreground" : "text-muted-foreground",
-					),
-					title: name,
-				})
-				.children(name),
-			RowTags(h, dashboard.tags),
-		),
+		h.span
+			.attrs({
+				class: cn(
+					typographyClass({ size: "sm", weight: "medium", truncate: true }),
+					Str.trim(dashboard.name) !== "" ? "text-foreground" : "text-muted-foreground",
+				),
+				title: name,
+			})
+			.children(name),
 		h.span.class("text-muted-foreground truncate font-mono text-2xs sm:hidden").children(
 			Arr.join(
 				Arr.filter([isEmpty ? "no widgets" : widgets, dashboard.readsShort], (part) => part !== ""),
@@ -91,6 +83,7 @@ const RowText = (h: H, dashboard: ListDashboard, widgets: string) => {
 			h.span
 				.class("text-muted-foreground hidden truncate text-2xs sm:block")
 				.children(dashboard.description),
+		RowTags(h, dashboard.tags),
 	)
 }
 
@@ -129,7 +122,7 @@ export const DashboardRow = (h: H, context: RowContext, dashboard: ListDashboard
 	return (isFocused ? row.ref(DashboardsFocusedRow) : row).children(
 		h.span.attrs({
 			"aria-hidden": "true",
-			class: cn("h-13 w-0.5 shrink-0", isFavorite ? "bg-primary" : "bg-transparent"),
+			class: cn("w-0.5 shrink-0 self-stretch", isFavorite ? "bg-primary" : "bg-transparent"),
 		}),
 		h.a
 			.attrs({
