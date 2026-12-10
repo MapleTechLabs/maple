@@ -143,7 +143,12 @@ const Header = (h: H, buckets: ReadonlyArray<LogVolumeBucket>, total: number) =>
 			.children(
 				Arr.map(severityTotals(buckets), ({ severity, count }) =>
 					HStack(h, { as: "li", gap: "1.5", align: "center" }).children(
-						Swatch(h, { color: severityToken(severity), ariaHidden: true }),
+						Swatch(h, {
+							color: severityToken(severity),
+							round: true,
+							ariaHidden: true,
+							className: "size-1.5",
+						}),
 						Typography(h, { size: "2xs", tone: "muted", className: "uppercase" }).children(
 							severity,
 						),

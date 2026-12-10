@@ -60,6 +60,13 @@ rules:
     resources: ["nodes/proxy"]
     verbs: ["get"]
   {{- end }}
+  {{- if .Values.presets.gpuMetrics.enabled }}
+  # prometheus/gpu receiver — `kubernetes_sd_configs: role: pod` discovers
+  # NVIDIA DCGM Exporter pods on GPU nodes.
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+  {{- end }}
   {{- if .Values.processors.kubernetesAttributes.enabled }}
   # k8sattributes processor — runs in every cluster-collector pipeline, so it
   # needs its own reads even when k8s_cluster is off (a Fargate-only install

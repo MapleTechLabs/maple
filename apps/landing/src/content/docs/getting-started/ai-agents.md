@@ -123,7 +123,7 @@ Open-source skills teach a coding agent how to set up OpenTelemetry for Maple:
 Install them together with the per-language guides they read:
 
 ```bash
-bunx skills add MapleTechLabs/maple/skills --skill '*'
+npx skills add MapleTechLabs/maple/skills --skill '*'
 ```
 
 Then ask your agent:

@@ -25,13 +25,15 @@ import {
 	type AlertIncidentRow,
 } from "@maple/db/tables"
 import type { MapleDb } from "@maple/db/client"
-import { Context, Effect, Layer, Option, Schema, Array as Arr } from "effect"
+import { Context, Effect, Exit, Layer, Option, Schema, Array as Arr } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { makePersistenceError } from "./alert-persistence"
 import { acknowledgeDeliveryEventRow } from "./alert-delivery-rows"
 import { AlertRuntime } from "./AlertRuntime"
 import { rowToIncidentDocument } from "./AlertReadModelsService"
+import { IncidentAcknowledgedDeferred } from "./alert-flow-workflow"
+import { completeFlowDeferred } from "./pg-workflow-engine"
 
 /** Who acknowledged, and from where. A click from an unlinked chat account has a name and no user. */
 export interface AlertIncidentActor {
@@ -241,6 +243,15 @@ export class AlertIncidentAckService extends Context.Service<
 										createdAt: now,
 									}),
 								)
+							}
+							if (acknowledged && Option.isSome(changedRow) && changedRow.value.flowRunId !== null) {
+								yield* completeFlowDeferred(db, {
+									orgId,
+									runId: changedRow.value.flowRunId,
+									deferred: IncidentAcknowledgedDeferred,
+									exit: Exit.succeed({ acknowledgedAtMs: now }),
+									nowMs: now,
+								})
 							}
 							return rows
 						}),

@@ -257,6 +257,8 @@ impl FailureKind {
         match status {
             StatusCode::UNAUTHORIZED => &INGEST_UNAUTHORIZED,
             StatusCode::BAD_REQUEST => &INGEST_BAD_REQUEST,
+            StatusCode::NOT_FOUND => &INGEST_NOT_FOUND,
+            StatusCode::METHOD_NOT_ALLOWED => &INGEST_METHOD_NOT_ALLOWED,
             StatusCode::PAYMENT_REQUIRED => &INGEST_PLAN_LIMIT_REACHED,
             StatusCode::UNSUPPORTED_MEDIA_TYPE => &INGEST_UNSUPPORTED_MEDIA_TYPE,
             StatusCode::PAYLOAD_TOO_LARGE => &INGEST_PAYLOAD_TOO_LARGE,
@@ -284,6 +286,26 @@ pub(crate) static INGEST_BAD_REQUEST: FailureKind = FailureKind {
     recovery: "fix_request",
     retryable: false,
     error_kind: "bad_request",
+    retry_after_seconds: None,
+};
+
+pub(crate) static INGEST_NOT_FOUND: FailureKind = FailureKind {
+    tag: "@maple/ingest/NotFound",
+    code: "ingest_not_found",
+    title: "Unknown ingest endpoint",
+    recovery: "fix_request",
+    retryable: false,
+    error_kind: "not_found",
+    retry_after_seconds: None,
+};
+
+pub(crate) static INGEST_METHOD_NOT_ALLOWED: FailureKind = FailureKind {
+    tag: "@maple/ingest/MethodNotAllowed",
+    code: "ingest_method_not_allowed",
+    title: "HTTP method not allowed",
+    recovery: "fix_request",
+    retryable: false,
+    error_kind: "method_not_allowed",
     retry_after_seconds: None,
 };
 
@@ -576,6 +598,14 @@ impl ApiError {
 
     pub(crate) fn bad_request(message: impl Into<String>) -> Self {
         Self::new(StatusCode::BAD_REQUEST, message)
+    }
+
+    pub(crate) fn not_found(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::NOT_FOUND, message)
+    }
+
+    pub(crate) fn method_not_allowed(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::METHOD_NOT_ALLOWED, message)
     }
 
     pub(crate) fn unsupported_media_type(message: impl Into<String>) -> Self {

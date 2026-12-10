@@ -46,7 +46,10 @@ import {
 } from "@maple/query-engine/execution"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
 import { Env, orgScopedReadsApply } from "@maple/backend/platform/Env"
-import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
+import {
+	OrgClickHouseSettingsService,
+	resolveClickHouseAccessHeaders,
+} from "@maple/backend/services/org/OrgClickHouseSettingsService"
 import { TinybirdOrgTokenService } from "@maple/backend/services/integrations/TinybirdOrgTokenService"
 import { RetentionService } from "@maple/backend/services/retention/RetentionService"
 import { effectiveDataScope, rowFilterFor, SCOPED_DATASOURCES, type ScopedRead } from "./data-scope"
@@ -865,6 +868,11 @@ export class WarehouseQueryService extends Context.Service<WarehouseQueryService
 				if (Option.isSome(override)) {
 					yield* Effect.annotateCurrentSpan("clientSource", "org_override")
 					yield* Effect.annotateCurrentSpan("db.client", "clickhouse")
+					const accessHeaders = resolveClickHouseAccessHeaders(
+						override.value,
+						env,
+						override.value.url,
+					)
 					return {
 						source: "org-byo" as const,
 						config: {
@@ -873,6 +881,7 @@ export class WarehouseQueryService extends Context.Service<WarehouseQueryService
 							username: override.value.user,
 							password: override.value.password,
 							database: override.value.database,
+							...(accessHeaders !== undefined ? { headers: accessHeaders } : undefined),
 						},
 						clientCacheKey: purpose === "raw" ? `raw:${tenant.orgId}` : `read:${tenant.orgId}`,
 					}

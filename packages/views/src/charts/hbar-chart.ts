@@ -16,12 +16,12 @@ export const fmtValue = (value: number, unit?: string): string =>
 	unit !== undefined && unit !== "" ? formatValueByUnit(value, unit) : formatNumber(value)
 
 export const PCT_FLOOR = { floor: 0.001 }
-const ROW_GAP = 6
-const ROW_MIN_H = 18
+const ROW_GAP = 8
+const ROW_MIN_H = 20
 const ROW_FULL_H = ROW_MIN_H + ROW_GAP
-const ROW_MAX_H = 56
-const BAR_MIN_THICKNESS = 10
-const BAR_MAX_THICKNESS = 20
+const ROW_MAX_H = 48
+const BAR_MIN_THICKNESS = 8
+const BAR_MAX_THICKNESS = 14
 const BAR_MIN_PCT = 0.02
 const MORE_ROW_H = 16
 

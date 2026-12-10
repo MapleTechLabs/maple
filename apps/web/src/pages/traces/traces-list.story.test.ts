@@ -367,6 +367,28 @@ describe("traces list: the advanced filter", () => {
 		))
 })
 
+describe("traces list: never sent", () => {
+	it("the empty state leads with the setup prompt, then the way to set up by hand", async () => {
+		const html = await componentHtml(
+			TracesListPageNoDeps,
+			tracesListFixtureProps({}),
+			tracesListFixtureLayer({ list: "never", presence: "absent" }),
+		)
+		assert.include(html, "No traces yet")
+		// The prompt's own reads are `setup-prompt.scene.test.ts`'s; here, that it is mounted, and first.
+		assert.match(html, /data-slot="setup-prompt"[\s\S]*Set up tracing/)
+	})
+
+	it("an org that sends traces gets no prompt in a quiet window", async () => {
+		const html = await componentHtml(
+			TracesListPageNoDeps,
+			tracesListFixtureProps({ services: ["nowhere"] }),
+			tracesListFixtureLayer({ list: { ok: { ...FIXTURE_PAGE, rows: [] } } }),
+		)
+		assert.notInclude(html, 'data-slot="setup-prompt"')
+	})
+})
+
 describe("traces list: below md", () => {
 	it("the URL's peek draws no sheet: a phone opens the trace page instead", async () => {
 		const search = { peek: FIXTURE_PAGE.rows[0]?.traceId }

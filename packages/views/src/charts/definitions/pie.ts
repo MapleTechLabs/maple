@@ -27,9 +27,10 @@ const LABEL_MIN_FRACTION = 0.06
 const LABEL_RADIUS_DONUT = 0.5
 const LABEL_RADIUS_PIE = 0.62
 const HOVER_GROWTH = 1.035
-const REST_OPACITY = 0.55
+const REST_OPACITY = 0.45
 const PLOT_INSET = 8
-const SLICE_STROKE_WIDTH = 1.5
+const SLICE_GAP_ANGLE = 0.014
+const SLICE_CORNER_RADIUS = 3
 
 const fmtValue = (value: number, unit: string | null): string =>
 	unit ? formatValueByUnit(value, unit) : formatNumber(value)
@@ -107,7 +108,10 @@ const sliceTooltip = (
 
 export const buildPie = (spec: PieSpec): BuiltChart<PieSlice, number, number> => {
 	const { activeName, highlighted, donut, innerRadius, showLabels, showPercent, unit } = spec
-	const slices = pie(spec.rows, { value: (row: PieSliceRow) => row.value })
+	const slices = pie(spec.rows, {
+		value: (row: PieSliceRow) => row.value,
+		gapAngle: spec.rows.length > 1 ? SLICE_GAP_ANGLE : 0,
+	})
 	const active = activeName === null ? [] : Arr.filter(slices, (slice) => slice.name === activeName)
 	const rest = activeName === null ? slices : Arr.filter(slices, (slice) => slice.name !== activeName)
 
@@ -126,9 +130,9 @@ export const buildPie = (spec: PieSpec): BuiltChart<PieSlice, number, number> =>
 		startAngle: (slice: PieSlice) => slice.startAngle,
 		endAngle: (slice: PieSlice) => slice.endAngle,
 		innerRadius: innerRadiusFor,
+		cornerRadius: SLICE_CORNER_RADIUS,
 		fill: fillFor,
-		stroke: spec.background,
-		strokeWidth: SLICE_STROKE_WIDTH,
+		stroke: "none",
 	}
 
 	const arcs = [

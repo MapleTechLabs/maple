@@ -3,7 +3,7 @@ import { makeBucketAxis } from "../plot/bucket-axis"
 import { focusCrosshair } from "../plot/plot-focus"
 import { Y_GRID } from "../plot/plot-grid"
 import { formatDateInTimezone } from "@maple/ui/lib/timezone-format"
-import { areaY, d3Curve, defineChart, dot, lineY, ruleX, stack } from "@tanstack/charts"
+import { areaY, d3Curve, defineChart, dot, lineY, ruleX } from "@tanstack/charts"
 import { decorative } from "@tanstack/charts/mark/decorative"
 import { scaleLinear } from "@tanstack/charts-scales/linear"
 import { curveMonotoneX } from "d3-shape"
@@ -17,11 +17,12 @@ import { cursorTooltip } from "./plot-constants"
 type SpendSpec = Extract<ChartSpec, { readonly _tag: "SpendCumulative" }>
 type Point = SpendSpec["points"][number]
 
-/** One stacked band segment: a day, its band, and its dollars (`stack()` groups on `z`). */
+/** One stacked band segment: a day, its band, and its cumulative bounds. */
 interface SpendCell {
 	readonly point: Point
 	readonly band: string
-	readonly value: number | null
+	readonly bottom: number | null
+	readonly top: number | null
 }
 
 /** A band segment when the stack is hovered, or a bare day from the projection line. */
@@ -51,8 +52,15 @@ export const buildSpendCumulative = (spec: SpendSpec): BuiltChart<SpendDatum, Da
 		Arr.map(points, (point) => point.date),
 		SPEND_TIME_ZONE,
 	)
-	const cells: ReadonlyArray<SpendCell> = Arr.flatMap(points, (point) =>
-		Arr.map(keys, (band) => ({ point, band, value: point.bands[band] ?? null })),
+	const cells: ReadonlyArray<SpendCell> = Arr.flatMap(
+		points,
+		(point) =>
+			Arr.mapAccum(keys, 0, (running, band): readonly [number, SpendCell] => {
+				const value = point.bands[band]
+				if (value == null) return [running, { point, band, bottom: null, top: null }]
+				const top = running + value
+				return [top, { point, band, bottom: running, top }]
+			})[1],
 	)
 	// The series anchors the projection at today and the cycle's end only; every day between gets its
 	// point on that straight line so hovering a day to come reads its projected total.
@@ -72,18 +80,30 @@ export const buildSpendCumulative = (spec: SpendSpec): BuiltChart<SpendDatum, Da
 	}
 	const projectedPoints = Arr.filter(points, (point) => projectionOf(point) !== null)
 
+	const curve = d3Curve(curveMonotoneX)
 	const definition = defineChart({
 		marks: [
+			// Fills without an outline: a stroked area also draws its vertical sides and its floor.
 			areaY(cells, {
 				x: (cell: SpendCell) => at(cell.point),
-				y: (cell: SpendCell) => cell.value,
+				y: (cell: SpendCell) => cell.top,
+				y1: (cell: SpendCell) => cell.bottom,
 				z: (cell: SpendCell) => cell.band,
 				fill: (cell: SpendCell) => colorOf(cell.band),
-				fillOpacity: 0.35,
-				stroke: (cell: SpendCell) => colorOf(cell.band),
-				strokeWidth: 1,
-				curve: d3Curve(curveMonotoneX),
-				layout: stack({ order: [...keys] }),
+				fillOpacity: 0.28,
+				stroke: "none",
+				curve,
+			}),
+			...Arr.map(Arr.reverse(keys), (band) => {
+				const edge = Arr.filter(cells, (cell) => cell.band === band)
+				return lineY(edge, {
+					id: `edge-${band}`,
+					x: (cell: SpendCell) => at(cell.point),
+					y: (cell: SpendCell) => cell.top,
+					stroke: colorOf(band),
+					strokeWidth: 1.25,
+					curve,
+				})
 			}),
 			// The projection: today's actual total joined to where the cycle lands, dashed.
 			...(hasFuture

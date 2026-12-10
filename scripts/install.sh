@@ -100,7 +100,7 @@ ed25519_verify() {
 find_ed25519_openssl() {
 	printf 'r' >"$tmp/probe.msg"
 	printf '%s\n' "$ed25519_probe_sig" >"$tmp/probe.sig"
-	for _ossl in openssl /opt/homebrew/opt/openssl@3/bin/openssl /usr/local/opt/openssl@3/bin/openssl; do
+	for _ossl in openssl /opt/homebrew/opt/openssl@3/bin/openssl /opt/homebrew/opt/openssl/bin/openssl /usr/local/opt/openssl@3/bin/openssl /usr/local/opt/openssl/bin/openssl; do
 		case "$_ossl" in
 			/*) [ -x "$_ossl" ] || continue ;;
 			*) command -v "$_ossl" >/dev/null 2>&1 || continue ;;
@@ -123,7 +123,7 @@ verify_signature() {
 		return 0
 	fi
 	if ! ossl="$(find_ed25519_openssl)"; then
-		die "cannot verify the release signature: needs OpenSSL 3 (macOS: brew install openssl@3). Set MAPLE_SKIP_SIGNATURE=1 to install on the checksum alone."
+		die "cannot verify the release signature: needs OpenSSL 3 (macOS ships LibreSSL; install with \`brew install openssl@3\`, or re-run with MAPLE_SKIP_SIGNATURE=1 to verify SHA-256 checksum only)."
 	fi
 	curl -fsSL "${url}.sha256.sig" -o "$tmp/bundle.sha256.sig" \
 		|| die "could not fetch the release signature (${url}.sha256.sig). Set MAPLE_SKIP_SIGNATURE=1 to install without it."
@@ -240,23 +240,66 @@ if [ "$os" = "Darwin" ] && command -v xattr >/dev/null 2>&1; then
 	xattr -dr com.apple.quarantine "$INSTALL_DIR/maple" "$INSTALL_DIR/libchdb.so" 2>/dev/null || true
 fi
 
+is_safe_link_target() {
+	_target="$1/maple"
+	if [ ! -e "$_target" ] && [ ! -L "$_target" ]; then
+		return 0
+	fi
+	_existing_target="$(readlink "$_target" 2>/dev/null || true)"
+	case "$_existing_target" in
+		"$INSTALL_DIR"/* | "$INSTALL_DIR") return 0 ;;
+		*) return 1 ;;
+	esac
+}
+
 link_dir="${MAPLE_BIN_DIR:-}"
 if [ -z "$link_dir" ]; then
-	for d in /usr/local/bin "$HOME/.local/bin"; do
-		if [ -d "$d" ] && [ -w "$d" ]; then link_dir="$d"; break; fi
+	for d in /opt/homebrew/bin /usr/local/bin "$HOME/.local/bin"; do
+		if [ -d "$d" ] && [ -w "$d" ]; then
+			if is_safe_link_target "$d"; then
+				link_dir="$d"
+				break
+			fi
+			say "Note: leaving existing $d/maple untouched (not managed by $INSTALL_DIR)."
+		fi
 	done
-	[ -n "$link_dir" ] || link_dir="$HOME/.local/bin"
+	if [ -z "$link_dir" ] && is_safe_link_target "$HOME/.local/bin"; then
+		link_dir="$HOME/.local/bin"
+	fi
 fi
-mkdir -p "$link_dir"
-ln -sf "$INSTALL_DIR/maple" "$link_dir/maple"
+
+linked_path=""
+if [ -n "$link_dir" ]; then
+	mkdir -p "$link_dir"
+	ln -sf "$INSTALL_DIR/maple" "$link_dir/maple"
+	linked_path="$link_dir/maple"
+fi
 
 say ""
 say "✓ Installed to $INSTALL_DIR (maple + libchdb.so)"
-say "✓ Linked $link_dir/maple"
-case ":$PATH:" in
-	*":$link_dir:"*) ;;
-	*) say "" ; say "  $link_dir is not on your PATH yet — add:" ; say "    export PATH=\"$link_dir:\$PATH\"" ;;
-esac
+if [ -n "$linked_path" ]; then
+	say "✓ Linked $linked_path"
+	_resolved_maple="$(command -v maple 2>/dev/null || true)"
+	case ":$PATH:" in
+		*":$link_dir:"*)
+			if [ -n "$_resolved_maple" ] && [ "$_resolved_maple" != "$linked_path" ] && [ "$_resolved_maple" != "$INSTALL_DIR/maple" ]; then
+				say ""
+				say "  Note: \`maple\` on your PATH currently resolves to $_resolved_maple instead of $linked_path."
+				say "  Put $link_dir first on your PATH to use this install:"
+				say "    export PATH=\"$link_dir:\$PATH\""
+			fi
+			;;
+		*)
+			say ""
+			say "  $link_dir is not on your PATH yet — add:"
+			say "    export PATH=\"$link_dir:\$PATH\""
+			;;
+	esac
+else
+	say "Note: skipped linking maple because existing unmanaged binaries were found."
+	say "  Re-run with MAPLE_BIN_DIR=<dir> or add $INSTALL_DIR to your PATH:"
+	say "    export PATH=\"$INSTALL_DIR:\$PATH\""
+fi
 say ""
 say "Get started:"
 say "  maple start                 # OTLP ingest + embedded ClickHouse + UI on :4318"

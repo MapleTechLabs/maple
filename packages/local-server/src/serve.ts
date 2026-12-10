@@ -154,6 +154,7 @@ export interface ServerOptions {
 export class ServerBindError extends Schema.TaggedError<ServerBindError>()("@maple/cli/ServerBindError", {
 	hostname: Schema.String,
 	port: Schema.Number,
+	code: Schema.optional(Schema.String),
 	message: Schema.String,
 }) {}
 
@@ -173,15 +174,18 @@ export const ensurePortFree = (
 ): Effect.Effect<void, ServerBindError> =>
 	Effect.try({
 		try: () => Bun.listen({ hostname, port, socket: { data() {} } }).stop(true),
-		catch: (error) =>
-			new ServerBindError({
+		catch: (error) => {
+			const code = errnoCode(error)
+			const base = {
 				hostname,
 				port,
 				message:
-					errnoCode(error) === "EADDRINUSE"
+					code === "EADDRINUSE"
 						? `port ${port} on ${hostname} is already in use; choose another with ${portOption}, or stop whatever holds it`
 						: `cannot bind ${hostname}:${port}: ${describeError(error)}`,
-			}),
+			}
+			return new ServerBindError(code === undefined ? base : { ...base, code })
+		},
 	})
 
 /** Vite dev server origins for apps/local-ui (`vite --port 4319`), which proxies here. */
@@ -2191,16 +2195,14 @@ export const startServer = (
 			// Checkpoint restore may have resurrected retired rows. Replay before
 			// the listener is bound, so no restored representation is observable.
 			Effect.tap((loaded) =>
-				loaded
-					.replay(db)
-					.pipe(
-						Effect.mapError(
-							(error) =>
-								new ChdbError({
-									message: `failed to enforce retired-day authority: ${error.message}`,
-								}),
-						),
+				loaded.replay(db).pipe(
+					Effect.mapError(
+						(error) =>
+							new ChdbError({
+								message: `failed to enforce retired-day authority: ${error.message}`,
+							}),
 					),
+				),
 			),
 		)
 		// A delete that failed or crashed midway is journaled; finish it before

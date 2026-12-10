@@ -26,22 +26,18 @@ type ServiceRow = Readonly<{ serviceName: string; p95LatencyMs: number; errorRat
 
 /** The slowest service by p95 and the one failing most often; a service with no errors is not "most errors". */
 export const findingsOf = (rows: ReadonlyArray<ServiceRow>): LiveFindings => {
-	const slowest = Arr.reduce<ServiceRow, ServiceRow | null>(rows, null, (best, row) =>
+	const ownRows = Arr.filter(rows, (row) => isOwnService(row.serviceName))
+	const slowest = Arr.reduce<ServiceRow, ServiceRow | null>(ownRows, null, (best, row) =>
 		best === null || row.p95LatencyMs > best.p95LatencyMs ? row : best,
 	)
 	const failing = Arr.reduce<ServiceRow, ServiceRow | null>(
-		Arr.filter(rows, (row) => row.errorRate > 0),
+		Arr.filter(ownRows, (row) => row.errorRate > 0),
 		null,
 		(worst, row) => (worst === null || row.errorRate > worst.errorRate ? row : worst),
 	)
 	return {
 		serviceCount: new Set(Arr.map(rows, (row) => row.serviceName)).size,
-		ownServiceCount: new Set(
-			Arr.filter(
-				Arr.map(rows, (row) => row.serviceName),
-				isOwnService,
-			),
-		).size,
+		ownServiceCount: new Set(Arr.map(ownRows, (row) => row.serviceName)).size,
 		slowest:
 			slowest === null
 				? null

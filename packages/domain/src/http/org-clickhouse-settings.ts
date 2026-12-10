@@ -34,6 +34,8 @@ export class OrgClickHouseSettingsResponse extends Schema.Class<OrgClickHouseSet
 	chUrl: Schema.NullOr(Schema.String),
 	chUser: Schema.NullOr(Schema.String),
 	chDatabase: Schema.NullOr(Schema.String),
+	accessClientId: Schema.NullOr(Schema.String),
+	hasAccessClientSecret: Schema.Boolean,
 	syncStatus: Schema.NullOr(OrgClickHouseSettingsStatus),
 	lastSyncAt: Schema.NullOr(IsoDateTimeString),
 	lastSyncError: Schema.NullOr(Schema.String),
@@ -50,9 +52,8 @@ export class OrgClickHouseSettingsResponse extends Schema.Class<OrgClickHouseSet
 /**
  * Upsert payload for BYO ClickHouse settings.
  *
- * `password` is optional — some CH deployments don't authenticate, and on
- * re-save users can leave it blank to keep the previously stored secret. All
- * other fields are required.
+ * `password` and `accessClientSecret` are optional and write-only; on re-save,
+ * leaving a secret blank keeps the previously stored value for the same endpoint.
  */
 export class OrgClickHouseSettingsUpsertRequest extends Schema.Class<OrgClickHouseSettingsUpsertRequest>(
 	"OrgClickHouseSettingsUpsertRequest",
@@ -61,6 +62,8 @@ export class OrgClickHouseSettingsUpsertRequest extends Schema.Class<OrgClickHou
 	user: Schema.String,
 	password: Schema.optionalKey(Schema.String),
 	database: Schema.String,
+	accessClientId: Schema.optionalKey(Schema.String),
+	accessClientSecret: Schema.optionalKey(Schema.String),
 }) {}
 
 export class OrgClickHouseSettingsDeleteResponse extends Schema.Class<OrgClickHouseSettingsDeleteResponse>(

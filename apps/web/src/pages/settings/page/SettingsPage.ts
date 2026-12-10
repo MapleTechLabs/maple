@@ -284,6 +284,8 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 							timeZone,
 							pinnedNamespace: props.context.pinnedNamespace,
 							isHosted: visibility.isClerk,
+							initialFramework: props.search.framework ?? null,
+							initialSetupTab: props.search.setupTab ?? null,
 						},
 					}),
 				"data-sources":

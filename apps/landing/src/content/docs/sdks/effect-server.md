@@ -68,9 +68,11 @@ The server layer reads these variables when the matching config option is not se
 1. `MAPLE_ENVIRONMENT`
 2. `RAILWAY_ENVIRONMENT_NAME`
 3. `DEPLOYMENT_ENV`
-4. Falls back to `"development"`
+4. `VERCEL_ENV`
+5. `NODE_ENV`
+6. Falls back to `"development"`
 
-`VERCEL_ENV` and `NODE_ENV` are **not** read. On a platform that sets none of the three variables in the list, set `MAPLE_ENVIRONMENT` explicitly, or your telemetry lands under `development`.
+Set `MAPLE_ENVIRONMENT` explicitly whenever you want a custom environment label (for example `"staging"` when `NODE_ENV` is `"production"`).
 
 **Repository URL:** `MAPLE_REPOSITORY_URL`, then `GITHUB_SERVER_URL` + `GITHUB_REPOSITORY` (GitHub Actions), then `VERCEL_GIT_REPO_OWNER` + `VERCEL_GIT_REPO_SLUG`.
 
@@ -78,15 +80,15 @@ The SDK also detects the **runtime** (Node.js, Bun, Deno) and **cloud provider**
 
 ## Deployment platform notes
 
-Managed platforms expose the commit SHA automatically. The **environment** is only detected on Railway. Everywhere else, set `MAPLE_ENVIRONMENT` yourself:
+Managed platforms expose the commit SHA automatically. Railway and Vercel expose the environment automatically too; everywhere else, `NODE_ENV` is used as a fallback or you can set `MAPLE_ENVIRONMENT` explicitly:
 
-| Platform         | Commit SHA env var       | Environment                                 |
-| ---------------- | ------------------------ | ------------------------------------------- |
-| Railway          | `RAILWAY_GIT_COMMIT_SHA` | `RAILWAY_ENVIRONMENT_NAME` (automatic)      |
-| Vercel           | `VERCEL_GIT_COMMIT_SHA`  | Set `MAPLE_ENVIRONMENT`                     |
-| Cloudflare Pages | `CF_PAGES_COMMIT_SHA`    | Set `MAPLE_ENVIRONMENT`                     |
-| Render           | `RENDER_GIT_COMMIT`      | Set `MAPLE_ENVIRONMENT`                     |
-| Other hosts      | `COMMIT_SHA` (set in CI) | Set `MAPLE_ENVIRONMENT` or `DEPLOYMENT_ENV` |
+| Platform         | Commit SHA env var       | Environment                                              |
+| ---------------- | ------------------------ | -------------------------------------------------------- |
+| Railway          | `RAILWAY_GIT_COMMIT_SHA` | `RAILWAY_ENVIRONMENT_NAME` (automatic)                   |
+| Vercel           | `VERCEL_GIT_COMMIT_SHA`  | `VERCEL_ENV` (automatic)                                 |
+| Cloudflare Pages | `CF_PAGES_COMMIT_SHA`    | `NODE_ENV` or set `MAPLE_ENVIRONMENT`                    |
+| Render           | `RENDER_GIT_COMMIT`      | `NODE_ENV` or set `MAPLE_ENVIRONMENT`                    |
+| Other hosts      | `COMMIT_SHA` (set in CI) | `NODE_ENV`, or set `MAPLE_ENVIRONMENT`/`DEPLOYMENT_ENV`  |
 
 On other hosts, set `COMMIT_SHA` in your build pipeline and `MAPLE_ENVIRONMENT` at runtime.
 

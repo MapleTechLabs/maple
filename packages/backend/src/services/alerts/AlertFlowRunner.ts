@@ -4,7 +4,6 @@
  * `@maple/alerting-core/flows`, and writes the run back fenced by its claim's `attempt`. Actions go
  * through `AlertsService.flowAct`, which is idempotent per run, so a lost lease never pages twice.
  */
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import {
 	type FlowRunContext,
 	type FlowTokenState,
@@ -44,7 +43,9 @@ import { AlertFlowRunId, InvestigationId } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import * as CH from "@maple/query-engine/ch"
 import { formatWarehouseDateTime } from "@maple/query-engine"
+import type { MapleDb } from "@maple/db/client"
 import {
+	AlertFlowDeferreds,
 	AlertFlowRuns,
 	AlertFlowRunSteps,
 	AlertFlows,
@@ -60,7 +61,6 @@ import {
 	Cause,
 	Context,
 	DateTime,
-	Duration,
 	Effect,
 	Layer,
 	Option,
@@ -79,18 +79,33 @@ import { makePersistenceError } from "./alert-persistence"
 import { AlertRuntime } from "./AlertRuntime"
 import { AlertsService } from "./AlertsService"
 import { startFlowRun } from "./alert-flow-routing"
+import {
+	AlertFlowPorts,
+	AlertFlowWorkflow,
+	executeAlertFlowWorkflow,
+	type AlertFlowPortsApi,
+	type AlertFlowWorkflowPayload,
+	type DiagnosisReadResult,
+} from "./alert-flow-workflow"
+import {
+	decodeInterruptSignalReason,
+	INTERRUPT_SIGNAL_NAME,
+	lockFlowGroupSlot,
+	PG_WORKFLOW_LEASE_MS,
+	PG_WORKFLOW_LEASE_RENEW_MS,
+	runClaimedWorkflow,
+	WorkflowActivityCommitter,
+} from "./pg-workflow-engine"
 
 export const FLOW_RUNS_PER_TICK = 100
-/** A claim older than this is abandoned and another tick may take the run. */
-export const FLOW_RUN_LEASE_MS = 90_000
+/** A claim older than this is abandoned and another tick may take the run (renewed every 20s on v2). */
+export const FLOW_RUN_LEASE_MS = PG_WORKFLOW_LEASE_MS
 /**
  * A wake due this close after the tick is decided now, at its wake time: ticks are a minute apart,
  * so a one minute wait set by the last tick would otherwise slip to the tick after next.
  */
 export const FLOW_WAKE_SLACK_MS = 15_000
-/** How long a tick waits on an org's flags before leaving its runs going. */
-const FLAG_READ_WITHIN = Duration.seconds(2)
-/** Bounds one run's work per tick; a longer path continues next tick. */
+/** Bounds one v1 run's work per tick; a longer path continues next tick. */
 const MAX_NODES_PER_ADVANCE = 50
 /** While its incident is open a run looks again this often, for lifecycle events and resolves by hand. */
 const INCIDENT_POLL_MS = 5 * 60_000
@@ -214,19 +229,19 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 			const alerts = yield* AlertsService
 			const starter = yield* InvestigationStarter
 			const warehouse = yield* WarehouseQueryService
-			const featureFlags = yield* OrganizationFeatureFlagsService
 			const dbExecute = makeDbExecute(database, "AlertFlowRunner", makePersistenceError)
 
 			const selectDue = (nowMs: number) =>
 				dbExecute((db) =>
 					db.run(
 						PG.from(AlertFlowRuns)
-							.select("id", "attempt")
+							.select("id", "attempt", "nextWakeAt")
 							.where(($) => [
 								$.status.in_("running", "incident_open"),
 								$.nextWakeAt.lte(nowMs + FLOW_WAKE_SLACK_MS),
 								$.claimedAt.isNull().or($.claimedAt.lt(nowMs - FLOW_RUN_LEASE_MS)),
 							])
+							.orderBy(["nextWakeAt", "asc"], ["id", "asc"])
 							.limit(FLOW_RUNS_PER_TICK),
 					),
 				)
@@ -243,6 +258,7 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 									$.id.eq(due.id),
 									$.attempt.eq(due.attempt),
 									$.status.in_("running", "incident_open"),
+									$.claimedAt.isNull().or($.claimedAt.lt(nowMs - FLOW_RUN_LEASE_MS)),
 								])
 								.returning(),
 						),
@@ -290,7 +306,7 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 								node.kind === "signal" ? [node.rule_id] : [],
 							),
 						)
-						const [states, rules, incidents] = yield* Effect.all([
+						const [states, rules, incidents, interrupts] = yield* Effect.all([
 							Arr.isReadonlyArrayNonEmpty(ruleIds)
 								? db.run(
 										PG.from(AlertRuleStates)
@@ -317,6 +333,17 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 									.where(($) => [$.orgId.eq(run.orgId), $.flowRunId.eq(run.id)])
 									.limit(1),
 							),
+							db.run(
+								PG.from(AlertFlowDeferreds)
+									.select("name", "exitJson")
+									.where(($) => [
+										$.orgId.eq(run.orgId),
+										$.runId.eq(run.id),
+										$.name.eq(INTERRUPT_SIGNAL_NAME),
+										$.completedAt.isNotNull(),
+									])
+									.limit(1),
+							),
 						])
 						return {
 							graph,
@@ -339,12 +366,18 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 							),
 							ruleNames: new Map(Arr.map(rules, (r) => [r.id, r.name] as const)),
 							incident: incidents[0] ?? null,
-							// A flow turned off, or a trigger rule deleted or disabled, stops the run.
-							stopReason: !flow.enabled
-								? "the flow was disabled"
-								: !Arr.some(rules, (r) => r.id === run.triggerRuleId && r.enabled)
-									? "its rule was disabled or deleted"
-									: null,
+							// A pending durable cancellation, a flow turned off, or a trigger rule deleted or disabled, stops the run.
+							stopReason:
+								interrupts.length > 0
+									? decodeInterruptSignalReason(
+											interrupts[0]?.exitJson,
+											"the alert flow run was cancelled",
+										)
+									: !flow.enabled
+										? "the flow was disabled"
+										: !Arr.some(rules, (r) => r.id === run.triggerRuleId && r.enabled)
+											? "its rule was disabled or deleted"
+											: null,
 						} satisfies RunFacts
 					}),
 				)
@@ -610,37 +643,6 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 							}),
 						)
 
-			const startNextEpisodeRun = (run: AlertFlowRunRow, facts: RunFacts, episodeStart: number) =>
-				dbExecute((db) =>
-					Effect.gen(function* () {
-						const flows = yield* db.run(
-							PG.from(AlertFlows)
-								.select("id", "version", "mode", "graphJson", "enabled")
-								.where(($) => [$.orgId.eq(run.orgId), $.id.eq(run.flowId)])
-								.limit(1),
-						)
-						const flow = flows[0]
-						if (flow === undefined || !flow.enabled) return
-						const state = facts.values.get(signalKey(run.triggerRuleId, run.groupKey))
-						yield* startFlowRun(
-							db,
-							{ id: flow.id, version: flow.version, mode: flow.mode, graph: flow.graphJson },
-							{
-								orgId: run.orgId,
-								ruleId: run.triggerRuleId,
-								groupKey: run.groupKey,
-								severity: decodeSeverity(state?.severity ?? null),
-								value: state?.value ?? null,
-								labels:
-									Option.getOrElse(decodeContext(run.contextJson), () => null)?.trigger
-										.labels ?? {},
-								nowMs: episodeStart,
-							},
-							() => decodeRunIdSync(runtime.makeUuid()),
-						)
-					}),
-				)
-
 			const advance = Effect.fn("AlertFlowRunner.advance")(function* (
 				run: AlertFlowRunRow,
 				nowMs: number,
@@ -656,7 +658,7 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 				if (loaded === null || loaded.stopReason !== null) {
 					// Nothing will advance it again: close what it opened and end it.
 					const note = `Resolved: ${loaded?.stopReason ?? "the flow was deleted"}`
-					if (run.incidentId !== null) yield* alerts.flowResolve(run.orgId, run.incidentId, note)
+					yield* alerts.flowResolveRun(run.orgId, run.id, note)
 					yield* finish(run, { status: "cancelled", nextWakeAt: null, endedAt: nowMs }, [])
 					return { acted: false, ended: true }
 				}
@@ -1164,7 +1166,7 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 						: status === "incident_open"
 							? incidentWake
 							: null
-				yield* finish(
+				const written = yield* finish(
 					run,
 					{
 						status,
@@ -1177,16 +1179,644 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 						acted,
 					},
 					steps,
+					ended ? context.trigger.labels : undefined,
 				)
-				// A newer episode of the trigger that this run kept from starting its own run starts it now.
-				if (ended && triggerEpisode !== null && triggerEpisode !== run.startedAt)
-					yield* startNextEpisodeRun(run, facts, triggerEpisode)
 				yield* Effect.annotateCurrentSpan({
 					"maple.alert_flow.status": status,
 					"maple.alert_flow.steps": steps.length,
 				})
-				return { acted: acted && !run.acted, ended }
+				return { acted: written && acted && !run.acted, ended: written && ended }
 			})
+
+			const buildInvestigationPayload = (
+				payload: AlertFlowWorkflowPayload,
+				flowName: string,
+				ruleName: string,
+				node: AlertFlowNodeOf<"investigate">,
+				context: FlowRunContext,
+			) => {
+				const gathered = Arr.join(
+					Arr.map(Rec.toEntries(context.gather), ([id, g]) => `${id}: ${g.count} items`),
+					"; ",
+				)
+				const classify =
+					node.classify === undefined
+						? ""
+						: `\n\nAnswer this question: ${node.classify.question} Choose exactly one of: ${Arr.join(node.classify.choices, ", ")}. Start your headline with the choice you pick.`
+				const subject = new InvestigationFreeformSubject({
+					type: "freeform",
+					title: `${flowName}: ${ruleName} breached for ${payload.groupKey}`,
+					prompt: `The alert flow "${flowName}" reached an investigate step. ${ruleName} is breaching for group ${payload.groupKey} (value ${context.trigger.value ?? "unknown"}, severity ${context.trigger.severity}).${gathered === "" ? "" : ` Gathered: ${gathered}.`}${node.instructions === undefined ? "" : `\n\n${node.instructions}`}${classify}`,
+					contextRefs: [],
+				})
+				const snapshot = new InvestigationSubjectSnapshot({
+					title: subject.title,
+					scope: payload.groupKey,
+					status: "open",
+					severity: context.trigger.severity === "critical" ? "high" : "medium",
+					facts: [{ label: "Flow", value: flowName }],
+					references: [],
+					incidentStartedAt: decodeIsoSync(
+						DateTime.formatIso(DateTime.makeUnsafe(payload.startedAt)),
+					),
+					incidentEndedAt: null,
+					signalType: null,
+					observedValue: context.trigger.value,
+				})
+				return { subject, snapshot }
+			}
+
+			/**
+			 * Converts transient DB/RPC failures in `AlertFlowPorts` to defects so `PgWorkflowEngine`
+			 * never memoizes them as permanent activity errors and `AlertFlowRunner` retries on the
+			 * next tick.
+			 */
+			const dieOnPortFailure = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, never, R> =>
+				// oxlint-disable-next-line maple/no-effect-or-die -- AlertFlowPorts methods require E = never; transient DB/RPC failures must surface as defects so PgWorkflowEngine does not memoize them and AlertFlowRunner retries
+				Effect.orDie(effect)
+
+			const advanceV2 = Effect.fn("AlertFlowRunner.advanceV2")(function* (
+				run: AlertFlowRunRow,
+				nowMs: number,
+			) {
+				yield* Effect.annotateCurrentSpan({
+					orgId: run.orgId,
+					"maple.alert_flow.id": run.flowId,
+					"maple.alert_flow.run_id": run.id,
+					"maple.alert_flow.version": run.version,
+					"maple.alert_flow.mode": run.mode,
+					"maple.alert_flow.engine_version": run.engineVersion,
+				})
+				// Keep the replay seed immutable: only the trigger metadata from `run.contextJson` is
+				// carried into `initialContext`, while `signals`, `gather`, and `diagnosis` start empty
+				// so journaled deltas apply strictly along the DAG paths that produced them.
+				const storedContext = decodeContext(run.contextJson)
+				const triggerSeed = Option.isSome(storedContext)
+					? storedContext.value.trigger
+					: {
+							signalNodeId: run.triggerNodeId,
+							value: null,
+							severity: "critical",
+							groupKey: run.groupKey,
+							labels: {},
+						}
+				const seedContext: FlowRunContext = {
+					trigger: triggerSeed,
+					signals: { [run.triggerNodeId]: { value: triggerSeed.value } },
+					gather: {},
+					diagnosis: null,
+				}
+				const payload: AlertFlowWorkflowPayload = {
+					orgId: run.orgId,
+					runId: run.id,
+					flowId: run.flowId,
+					version: run.version,
+					mode: run.mode,
+					groupKey: run.groupKey,
+					triggerRuleId: run.triggerRuleId,
+					triggerNodeId: run.triggerNodeId,
+					startedAt: run.startedAt,
+					initialContext: seedContext,
+				}
+
+				const ports: AlertFlowPortsApi = {
+					loadFlowFacts: () =>
+						dieOnPortFailure(
+							loadFacts(run).pipe(
+								Effect.map((loaded) =>
+									loaded === null
+										? null
+										: {
+												graph: loaded.graph,
+												flowName: loaded.flowName,
+												ruleNames: loaded.ruleNames,
+												stopReason: loaded.stopReason,
+											},
+								),
+							),
+						),
+					readSignals: (_p, ruleIds) =>
+						dieOnPortFailure(
+							(Arr.isReadonlyArrayNonEmpty(ruleIds)
+								? dbExecute((db) =>
+										db.run(
+											PG.from(AlertRuleStates)
+												.select(
+													"ruleId",
+													"groupKey",
+													"signalSince",
+													"signalSeverity",
+													"lastValue",
+												)
+												.where(($) => [
+													$.orgId.eq(run.orgId),
+													$.ruleId.in_(...ruleIds),
+												]),
+										),
+									)
+								: Effect.succeed([])
+							).pipe(
+								Effect.map((states) => ({
+									signals: new Map(
+										Arr.map(
+											states,
+											(s) => [signalKey(s.ruleId, s.groupKey), s.signalSince] as const,
+										),
+									),
+									values: new Map(
+										Arr.map(
+											states,
+											(s) =>
+												[
+													signalKey(s.ruleId, s.groupKey),
+													{ value: s.lastValue, severity: s.signalSeverity },
+												] as const,
+										),
+									),
+								})),
+							),
+						),
+					isTriggerBreaching: () =>
+						dieOnPortFailure(
+							dbExecute((db) =>
+								db.run(
+									PG.from(AlertRuleStates)
+										.select("signalSince")
+										.where(($) => [
+											$.orgId.eq(run.orgId),
+											$.ruleId.eq(run.triggerRuleId),
+											$.groupKey.eq(run.groupKey),
+										])
+										.limit(1),
+								),
+							).pipe(
+								Effect.map((rows) => {
+									const since = rows[0]?.signalSince ?? null
+									return since !== null && since === run.startedAt
+								}),
+							),
+						),
+					checkDeployInWindow: (orgId, serviceName, withinMinutes, atMs) =>
+						dieOnPortFailure(
+							deployedWithin(orgId, serviceName, withinMinutes, atMs).pipe(
+								noteReadFailure("deploy_gate"),
+							),
+						),
+					checkSilenced: (orgId, ruleId, groupKey, atMs) =>
+						dieOnPortFailure(alerts.flowSilenced(orgId, ruleId, groupKey, atMs)),
+					gatherItem: (orgId, item, atMs) => gatherItem(orgId, item, atMs),
+					admitInvestigation: (p, flowName, ruleName, node, context, atMs) =>
+						dieOnPortFailure(
+							Effect.gen(function* () {
+								const committer = yield* Effect.serviceOption(WorkflowActivityCommitter)
+								const { subject, snapshot } = buildInvestigationPayload(
+									p,
+									flowName,
+									ruleName,
+									node,
+									context,
+								)
+								const investigationId = decodeInvestigationIdSync(runtime.makeUuid())
+								const admission = yield* starter.admit({
+									orgId: p.orgId,
+									nowMs: atMs,
+									severity: snapshot.severity,
+									annotations: { "maple.alert_flow.run_id": p.runId },
+									spend: (db) =>
+										Effect.gen(function* () {
+											const held = yield* db.run(
+												PG.from(AlertFlowRuns)
+													.select("id")
+													.where(($) => [
+														$.id.eq(run.id),
+														$.attempt.eq(run.attempt),
+													])
+													.forUpdate(),
+											)
+											if (held.length === 0) return false
+											yield* db.run(
+												PG.insertInto(Investigations).values({
+													id: investigationId,
+													orgId: p.orgId,
+													status: "investigating",
+													seededBy: "system",
+													subjectJson: subject,
+													snapshotJson: snapshot,
+													incidentKind: null,
+													incidentId: null,
+													issueId: null,
+													startedAt: atMs,
+													autonomousTurns: 1,
+													createdAt: atMs,
+													updatedAt: atMs,
+												}),
+											)
+											yield* db.run(
+												PG.update(AlertFlowRuns)
+													.set({ investigationId })
+													.where(($) => [
+														$.id.eq(run.id),
+														$.attempt.eq(run.attempt),
+													]),
+											)
+											yield* db.run(
+												PG.insertInto(AlertFlowRunSteps)
+													.values({
+														orgId: p.orgId,
+														runId: p.runId,
+														nodeId: node.id,
+														port: null,
+														outcome: "waiting",
+														detail: "investigating",
+														outputJson: null,
+														startedAt: atMs,
+														endedAt: null,
+													})
+													.onConflictDoNothing(),
+											)
+											if (Option.isSome(committer)) {
+												yield* committer.value.commitSuccessInTx(
+													db,
+													{ investigationId, startedAtMs: atMs },
+													atMs,
+												)
+											}
+											return true
+										}),
+								})
+								if (admission.admitted && admission.value) {
+									if (Option.isSome(committer)) {
+										committer.value.confirmCommitted()
+									}
+									return { investigationId, startedAtMs: atMs }
+								}
+								return null
+							}),
+						),
+					kickoffInvestigation: (p, flowName, ruleName, node, context, investigationId, atMs) =>
+						dieOnPortFailure(
+							Effect.gen(function* () {
+								// Check persisted investigation status first so a replay after a finished or failed
+								// turn returns the prior kickoff outcome without starting another autonomous turn.
+								const existing = yield* dbExecute((db) =>
+									db.run(
+										PG.from(Investigations)
+											.select("status")
+											.where(($) => [$.orgId.eq(p.orgId), $.id.eq(investigationId)])
+											.limit(1),
+									),
+								)
+								const status = existing[0]?.status
+								if (status === "diagnosed" || status === "inconclusive") {
+									return "started" as const
+								}
+								if (status === "failed") {
+									return "unavailable" as const
+								}
+								const { subject, snapshot } = buildInvestigationPayload(
+									p,
+									flowName,
+									ruleName,
+									node,
+									context,
+								)
+								const res = yield* starter.startTurn({
+									orgId: p.orgId,
+									investigationId,
+									subject,
+									snapshot,
+									startedBy: { kind: "producer", producer: "incident_triage" },
+									nowMs: atMs,
+									messageId: `alert-flow-kickoff:${investigationId}`,
+									retryable: true,
+								})
+								if (!res.started && res.reason === "error") {
+									// Transient `beginTurn` RPC failure: propagate so `dieOnPortFailure`
+									// avoids journaling `"unavailable"` and the next tick retries cleanly
+									// with the same deduplicated `messageId`.
+									return yield* new AlertPersistenceError({
+										message: "Alert flow investigation kickoff RPC failed transiently",
+									})
+								}
+								// `res.started` is true for both a fresh start and an idempotent replay of the
+								// same `messageId` (`duplicate: true`); `reason === "busy"` means a different
+								// turn (e.g. a user chat message) holds the slot so this kickoff was not accepted.
+								return res.started ? ("started" as const) : ("unavailable" as const)
+							}),
+						),
+					readDiagnosis: (orgId, investigationId, node) =>
+						dieOnPortFailure(
+							dbExecute((db) =>
+								db.run(
+									PG.from(Investigations)
+										.select(
+											"status",
+											"reportJson",
+											"confidence",
+											"severity",
+											"diagnosedAt",
+											"updatedAt",
+										)
+										.where(($) => [$.orgId.eq(orgId), $.id.eq(investigationId)])
+										.limit(1),
+								),
+							).pipe(
+								Effect.map((rows): DiagnosisReadResult => {
+									const row = rows[0]
+									if (row === undefined) return { status: "pending" }
+									if (row.status === "failed") return { status: "failed" }
+									if (row.status !== "diagnosed" && row.status !== "inconclusive")
+										return { status: "pending" }
+									const report = row.reportJson
+									const headline = report?.headline ?? report?.summary ?? null
+									const suspectedCause = report?.suspectedCause ?? null
+									return {
+										status: "done",
+										landedAtMs: row.diagnosedAt ?? row.updatedAt,
+										diagnosis: {
+											status: row.status,
+											confidence: row.confidence,
+											severity: row.severity,
+											classification:
+												node.classify === undefined
+													? null
+													: classifyDiagnosis(
+															node.classify.choices,
+															headline,
+															suspectedCause,
+														),
+											headline,
+											suspectedCause,
+										},
+									}
+								}),
+							),
+						),
+					act: (p, flowName, node, action, severity, context, atMs, idempotencyKey) => {
+						if (p.mode === "shadow") {
+							return Effect.succeed({
+								outcome: "would_send" as const,
+								detail: "shadow mode: nothing sent",
+								incidentId: null,
+								output: null,
+							})
+						}
+						return dieOnPortFailure(
+							alerts
+								.flowAct(
+									{
+										orgId: p.orgId,
+										flowId: p.flowId,
+										flowName,
+										runId: p.runId,
+										nodeId: node.id,
+										...(idempotencyKey === undefined ? undefined : { idempotencyKey }),
+										attempt: run.attempt,
+										triggerRuleId: p.triggerRuleId,
+										groupKey: p.groupKey,
+										severity,
+										value: context.trigger.value,
+										detail: context.diagnosis?.headline ?? null,
+										nowMs: atMs,
+									},
+									action,
+								)
+								.pipe(
+									Effect.map((result) => {
+										if (result.queued === null)
+											return {
+												outcome: "sent" as const,
+												detail: `${node.kind}: sent on an earlier attempt`,
+												incidentId: result.incidentId,
+												output: null,
+											}
+										if (result.statusPage === "missing")
+											return {
+												outcome: "failed" as const,
+												detail: "status_page: the page or component no longer exists",
+												incidentId: result.incidentId,
+												output: { statusPage: result.statusPage },
+											}
+										if (action.kind === "notify" && result.queued === 0)
+											return {
+												outcome: "failed" as const,
+												detail: "notify: no enabled destination to send to",
+												incidentId: result.incidentId,
+												output: { queued: 0 },
+											}
+										if (result.statusPage === "unchanged")
+											return {
+												outcome: "passed" as const,
+												detail: "status_page: the component is already on the incident",
+												incidentId: result.incidentId,
+												output: { statusPage: result.statusPage },
+											}
+										return {
+											outcome: "sent" as const,
+											detail: `${node.kind}: ${result.queued} queued`,
+											incidentId: result.incidentId,
+											output:
+												action.kind === "notify"
+													? { queued: result.queued }
+													: result.statusPage !== null
+														? { statusPage: result.statusPage }
+														: null,
+										}
+									}),
+								),
+						)
+					},
+					readIncident: (orgId, runId) =>
+						dieOnPortFailure(
+							dbExecute((db) =>
+								db.run(
+									PG.from(AlertIncidents)
+										.select("id", "status", "acknowledgedAt", "firstTriggeredAt")
+										.where(($) => [$.orgId.eq(orgId), $.flowRunId.eq(runId)])
+										.limit(1),
+								),
+							).pipe(Effect.map((rows) => rows[0] ?? null)),
+						),
+					countRepeatedIncidents: (orgId, flowId, withinMinutes, limit, atMs) =>
+						dieOnPortFailure(
+							dbExecute((db) =>
+								db.run(
+									PG.from(AlertIncidents)
+										.select("id")
+										.where(($) => [
+											$.orgId.eq(orgId),
+											$.flowId.eq(flowId),
+											$.firstTriggeredAt.gte(atMs - withinMinutes * MINUTE),
+										])
+										.limit(limit),
+								),
+							).pipe(Effect.map((rows) => rows.length)),
+						),
+					resolveRunIncident: (orgId, runId, note) =>
+						dieOnPortFailure(alerts.flowResolveRun(orgId, runId, note)),
+					noteWaitingStep: (orgId, runId, step) =>
+						dbExecute((db) =>
+							db.run(
+								PG.insertInto(AlertFlowRunSteps)
+									.values({
+										orgId,
+										runId,
+										nodeId: step.nodeId,
+										port: step.port,
+										outcome: step.outcome,
+										detail: step.detail,
+										outputJson: step.output,
+										startedAt: step.startedAt,
+										endedAt: step.endedAt,
+									})
+									.onConflictDoNothing(),
+							),
+						).pipe(Effect.asVoid, Effect.ignore),
+				}
+
+				const outcome = yield* runClaimedWorkflow({
+					database,
+					now: runtime.now,
+					run,
+					decideAt: nowMs,
+					workflow: AlertFlowWorkflow,
+					payload,
+					execute: executeAlertFlowWorkflow,
+					onSuspend: (db, _row, earliestClockMs, decideAt) =>
+						Effect.gen(function* () {
+							const [incidents, pendingDeferreds] = yield* Effect.all([
+								db.run(
+									PG.from(AlertIncidents)
+										.select("status")
+										.where(($) => [$.orgId.eq(run.orgId), $.flowRunId.eq(run.id)])
+										.limit(1),
+								),
+								db.run(
+									PG.from(AlertFlowDeferreds)
+										.select("name", "deliverAt")
+										.where(($) => [$.runId.eq(run.id), $.completedAt.isNull()]),
+								),
+							])
+							const incidentOpen = incidents[0]?.status === "open"
+							const hasPendingInvestigate = Arr.some(
+								pendingDeferreds,
+								(d) =>
+									Str.startsWith("DurableClock/investigate:")(d.name) ||
+									(Str.startsWith("DurableClock/lifecycle:")(d.name) &&
+										Str.includes(":investigate:")(d.name)),
+							)
+							const hasPendingCorrelate = Arr.some(pendingDeferreds, (d) =>
+								Str.startsWith("DurableClock/correlate:")(d.name),
+							)
+							const hasPendingSignalWork = Arr.some(
+								pendingDeferreds,
+								(d) =>
+									d.deliverAt !== null &&
+									!Str.startsWith("DurableClock/unacked:")(d.name) &&
+									!Str.startsWith("DurableClock/lifecycle:")(d.name),
+							)
+							const status =
+								incidentOpen && !hasPendingSignalWork
+									? ("incident_open" as const)
+									: ("running" as const)
+							const pollCeiling = Math.min(
+								hasPendingInvestigate
+									? decideAt + INVESTIGATION_POLL_MS
+									: Number.POSITIVE_INFINITY,
+								hasPendingCorrelate ? decideAt + MINUTE : Number.POSITIVE_INFINITY,
+								incidentOpen ? decideAt + INCIDENT_POLL_MS : Number.POSITIVE_INFINITY,
+							)
+							const computed = Math.min(
+								earliestClockMs ?? Number.POSITIVE_INFINITY,
+								pollCeiling,
+							)
+							return {
+								status,
+								nextWakeAt: Number.isFinite(computed) ? computed : decideAt + MINUTE,
+							}
+						}),
+					onComplete: (db, completedRun) =>
+						handoffSuccessorEpisode(db, completedRun, seedContext.trigger.labels),
+					statusForSuccess: (v) => (v.acted ? "completed" : "suppressed"),
+					leaseRenewMs: PG_WORKFLOW_LEASE_RENEW_MS,
+				}).pipe(Effect.provideService(AlertFlowPorts, ports))
+
+				if (outcome.outcome === "abandoned") {
+					yield* Effect.logWarning("Alert flow run claim lost before its write").pipe(
+						Effect.annotateLogs({ runId: run.id, attempt: run.attempt }),
+					)
+					return { acted: false, ended: false }
+				}
+
+				if (outcome.outcome === "completed") {
+					const ended = outcome.written
+					yield* Effect.annotateCurrentSpan({
+						"maple.alert_flow.status": outcome.value.acted ? "completed" : "suppressed",
+					})
+					return { acted: outcome.written && outcome.value.acted && !run.acted, ended }
+				}
+
+				if (outcome.outcome === "cancelled") {
+					yield* Effect.annotateCurrentSpan({ "maple.alert_flow.status": "cancelled" })
+					return { acted: false, ended: outcome.written }
+				}
+
+				// Suspended: read `acted` straight from the fenced `onSuspend` update (no extra unfenced read).
+				yield* Effect.annotateCurrentSpan({ "maple.alert_flow.status": outcome.status })
+				return { acted: outcome.written && outcome.acted && !run.acted, ended: false }
+			})
+
+			/**
+			 * Starts a successor run inside the caller's terminal transaction (already holding
+			 * `lockFlowGroupSlot`) when a newer breach episode is open on the same `(flow, group)`.
+			 */
+			const handoffSuccessorEpisode = (
+				db: MapleDb,
+				completedRun: AlertFlowRunRow,
+				labels: Readonly<Record<string, string>>,
+			) =>
+				Effect.gen(function* () {
+					const states = yield* db.run(
+						PG.from(AlertRuleStates)
+							.select("signalSince", "signalSeverity", "lastValue")
+							.where(($) => [
+								$.orgId.eq(completedRun.orgId),
+								$.ruleId.eq(completedRun.triggerRuleId),
+								$.groupKey.eq(completedRun.groupKey),
+							])
+							.limit(1),
+					)
+					const state = states[0]
+					const episodeStart = state?.signalSince ?? null
+					if (episodeStart === null || episodeStart === completedRun.startedAt) return
+					const flows = yield* db.run(
+						PG.from(AlertFlows)
+							.select("id", "version", "mode", "graphJson", "enabled")
+							.where(($) => [$.orgId.eq(completedRun.orgId), $.id.eq(completedRun.flowId)])
+							.limit(1),
+					)
+					const flow = flows[0]
+					if (flow === undefined || !flow.enabled) return
+					yield* startFlowRun(
+						db,
+						{
+							id: flow.id,
+							version: flow.version,
+							mode: flow.mode,
+							graph: flow.graphJson,
+						},
+						{
+							orgId: completedRun.orgId,
+							ruleId: completedRun.triggerRuleId,
+							groupKey: completedRun.groupKey,
+							severity: decodeSeverity(state?.signalSeverity ?? null),
+							value: state?.lastValue ?? null,
+							labels,
+							nowMs: episodeStart,
+						},
+						() => decodeRunIdSync(runtime.makeUuid()),
+					)
+				})
 
 			/** Writes the run back if this tick still holds its claim; the steps go with it. */
 			const finish = (
@@ -1205,12 +1835,21 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 					>
 				>,
 				steps: ReadonlyArray<StepWrite>,
+				handoffLabels?: Readonly<Record<string, string>>,
 			) =>
 				Effect.gen(function* () {
 					const nowMs = yield* runtime.now
+					const isTerminal =
+						update.status === "completed" ||
+						update.status === "suppressed" ||
+						update.status === "cancelled" ||
+						update.status === "failed"
 					const written = yield* dbExecute((db) =>
 						db.transaction(
 							Effect.gen(function* () {
+								if (isTerminal) {
+									yield* lockFlowGroupSlot(db, run.flowId, run.groupKey)
+								}
 								const rows = yield* db.run(
 									PG.update(AlertFlowRuns)
 										.set({ ...update, claimedAt: null, failures: 0, updatedAt: nowMs })
@@ -1252,6 +1891,9 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 										),
 									{ discard: true },
 								)
+								if (handoffLabels !== undefined) {
+									yield* handoffSuccessorEpisode(db, run, handoffLabels)
+								}
 								return true
 							}),
 						),
@@ -1260,6 +1902,7 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 						yield* Effect.logWarning("Alert flow run claim lost before its write").pipe(
 							Effect.annotateLogs({ runId: run.id, attempt: run.attempt }),
 						)
+					return written
 				})
 
 			const runTick = Effect.gen(function* () {
@@ -1275,31 +1918,13 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 							const run = claimed.value
 							// Anything that fails past the claim is this run's failure alone: the batch goes on.
 							const step = Effect.gen(function* () {
-								// The rollout flag withdrawn: the org's runs stop and close what they opened.
-								// Flags that cannot be read (the provider away) leave the run going.
-								const known = yield* featureFlags.known(run.orgId, FLAG_READ_WITHIN)
-								if (Option.exists(known, (flags) => !flags.alertFlows)) {
-									if (run.incidentId !== null)
-										yield* alerts.flowResolve(
-											run.orgId,
-											run.incidentId,
-											"Resolved: alert flows were turned off for this organization",
-										)
-									yield* finish(
-										run,
-										{ status: "cancelled", nextWakeAt: null, endedAt: nowMs },
-										[],
-									)
-									return { claimed: true, acted: false, ended: true, failed: false }
-								}
 								if (run.failures >= MAX_FAILURES) {
-									// A run given up on still closes what it opened, as a stopped run does.
-									if (run.incidentId !== null)
-										yield* alerts.flowResolve(
-											run.orgId,
-											run.incidentId,
-											"Resolved: the alert flow run failed to advance and was stopped",
-										)
+									// A run given up on still closes what it opened (looked up by flowRunId, never orphaned).
+									yield* alerts.flowResolveRun(
+										run.orgId,
+										run.id,
+										"Resolved: the alert flow run failed to advance and was stopped",
+									)
 									yield* finish(
 										run,
 										{ status: "failed", nextWakeAt: null, endedAt: nowMs },
@@ -1307,7 +1932,10 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 									)
 									return { claimed: true, acted: false, ended: true, failed: true }
 								}
-								const result = yield* advance(run, nowMs)
+								const result =
+									run.engineVersion >= 2
+										? yield* advanceV2(run, nowMs)
+										: yield* advance(run, nowMs)
 								return { ...result, claimed: true, failed: false }
 							})
 							return yield* step.pipe(
@@ -1380,13 +2008,7 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 ) {
 	/** Needs `AlertsService` from the caller, so it shares the tick's instance. */
 	static readonly layer = Layer.effect(this, this.make).pipe(
-		Layer.provide(
-			Layer.mergeAll(
-				InvestigationStarter.layer,
-				WarehouseQueryService.layer,
-				OrganizationFeatureFlagsService.layer,
-			),
-		),
+		Layer.provide(Layer.mergeAll(InvestigationStarter.layer, WarehouseQueryService.layer)),
 	)
 }
 

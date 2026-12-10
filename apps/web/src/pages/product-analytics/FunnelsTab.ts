@@ -523,7 +523,6 @@ const BreakdownTable = (
 									max: best === 0 ? 1 : best,
 									// Too narrow to read on a phone: the percentage beside it carries the value.
 									className: "flex-1 max-sm:hidden",
-									fillClassName: "bg-chart-2",
 								}),
 							),
 						),

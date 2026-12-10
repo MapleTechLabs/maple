@@ -16,11 +16,15 @@ import {
 	storageKeyOf,
 	writeQuickStartState,
 } from "../../onboarding/model/quick-start-state"
+import { sendTestTrace } from "../../onboarding/model/quick-start-connect"
+import { agentHandoffLayers } from "../../onboarding/quick-start/AgentHandoff"
 import { ruleHref } from "../ingest-rule/hrefs"
 import { moved } from "./rules"
 import { MapleApiV2Client } from "../../../platform/api-clients"
+import type { Resources } from "../../../platform/resources"
 import { Navigate, toast } from "../../../app-requests"
-import { ReadQuickStart } from "../../../queries/overview"
+import { isFrameworkId } from "../../../kit/sdk-snippets"
+import { QuickStartTag, ReadQuickStart } from "../../../queries/overview"
 import {
 	AttributeMappingsTag,
 	ListAttributeMappings,
@@ -108,14 +112,57 @@ export class RollIngestKey extends Command.Service<RollIngestKey>()("ingestion/R
 	)
 }
 
-export const SaveQuickStartFramework = Command.make(
+export class SaveQuickStartFramework extends Command.Service<SaveQuickStartFramework>()(
 	"ingestion/SaveFramework",
-	{ args: { storageKey: Schema.String, framework: Schema.String } },
-	({ storageKey, framework }) =>
+	{
+		args: { storageKey: Schema.String, framework: Schema.String },
+		success: Msg,
+		invalidates: () => [QuickStartTag],
+	},
+) {
+	static readonly layer = this.toLayer(({ storageKey, framework }) =>
 		Effect.flatMap(readQuickStartState(storageKey), (state) =>
 			writeQuickStartState(storageKey, { ...state, selectedFramework: framework }),
 		).pipe(Effect.as(Msg.SavedFramework())),
-)
+	)
+}
+
+export class ResetOverviewChecklist extends Command.Service<ResetOverviewChecklist>()(
+	"ingestion/ResetOverviewChecklist",
+	{
+		args: { storageKey: Schema.String },
+		success: Msg,
+		invalidates: () => [QuickStartTag],
+	},
+) {
+	static readonly layer = this.toLayer(({ storageKey }) =>
+		Effect.flatMap(readQuickStartState(storageKey), (state) =>
+			writeQuickStartState(storageKey, {
+				...state,
+				checklistDismissed: false,
+				checklistExpanded: true,
+			}),
+		).pipe(Effect.as(Msg.ResetOverviewChecklist())),
+	)
+}
+
+export class SendIngestionTestTrace extends Command.Service<SendIngestionTestTrace>()(
+	"ingestion/SendTestTrace",
+	{ args: { apiKey: Schema.String }, success: Msg },
+) {
+	static readonly layer = this.toLayer(
+		Effect.map(
+			Effect.context<Resources>(),
+			(context) =>
+				({ apiKey }) =>
+					Effect.map(sendTestTrace(apiKey), (sent) =>
+						sent._tag === "FailedSendTestTrace"
+							? Msg.FailedSendTestTrace({ message: sent.message })
+							: Msg.SucceededSendTestTrace(),
+					).pipe(Effect.provideContext(context)),
+		),
+	)
+}
 
 export class ApplyRecommendation extends Command.Service<ApplyRecommendation>()(
 	"ingestion/ApplyRecommendation",
@@ -376,6 +423,21 @@ const update: Update = {
 	SavedFramework: ($) => $.model,
 	PickedSetupTab: ($, { value }) => $.evolve({ setupTab: value }),
 	PickedPackageTab: ($, { value }) => $.evolve({ packageTab: value }),
+	ClickedSendTestTrace: ($, { apiKey }) =>
+		$.model.testTrace._tag === "Sending"
+			? $.model
+			: $.evolve({ testTrace: { _tag: "Sending" } }).run(SendIngestionTestTrace.make({ apiKey })),
+	SucceededSendTestTrace: ($) =>
+		$.evolve({ testTrace: { _tag: "Sent" } }).run(
+			toast("success", "Test trace sent", "It appears in Traces within a few minutes."),
+		),
+	FailedSendTestTrace: ($, { message }) => $.evolve({ testTrace: { _tag: "Failed", message } }),
+	ClickedResetOverviewChecklist: ($) =>
+		$.evolve({ isChecklistReset: true }).run(
+			ResetOverviewChecklist.make({ storageKey: quickStartKeyOf($.props.orgKey) }),
+		),
+	ResetOverviewChecklist: ($) =>
+		$.run(toast("success", "Overview setup guide restored", "Open Overview to see it again.")),
 	ClickedRecommendationTab: ($, { tab }) => $.evolve({ recommendationTab: tab }),
 	ClickedApplyRecommendation: ($, { id }) =>
 		Option.match(
@@ -549,8 +611,32 @@ const view: Impl["view"] = (h, model) => {
 	return ingestionTabView(h, ctx)
 }
 
+const INITIAL_SETUP_TABS: ReadonlySet<string> = new Set(["install", "instrument", "agent"])
+
 export const seededIngestionTab = (seed: Partial<IngestionTabModel> = {}) =>
-	IngestionTabDef.make({ init: () => ({ ...INGESTION_TAB_ENTRY, ...seed }), update, subscriptions, view })
+	IngestionTabDef.make({
+		init: ({ props }) => {
+			const base: IngestionTabModel = { ...INGESTION_TAB_ENTRY, ...seed }
+			const initialFramework =
+				props.initialFramework != null && isFrameworkId(props.initialFramework)
+					? props.initialFramework
+					: null
+			const initialSetupTab =
+				props.initialSetupTab != null && INITIAL_SETUP_TABS.has(props.initialSetupTab)
+					? props.initialSetupTab
+					: null
+			const hasInitialTarget = initialFramework !== null || initialSetupTab !== null
+			return {
+				...base,
+				framework: initialFramework ?? base.framework,
+				setupTab: initialSetupTab ?? base.setupTab,
+				isSetupExpanded: hasInitialTarget ? true : base.isSetupExpanded,
+			}
+		},
+		update,
+		subscriptions,
+		view,
+	})
 
 export const IngestionTab = seededIngestionTab()
 
@@ -565,7 +651,10 @@ export const ingestionTabLayers = [
 	ReadMappingAttributeKeys.layer,
 	ReadQuickStart.layer,
 	RefreshIngestion.layer,
+	ResetOverviewChecklist.layer,
 	RollIngestKey.layer,
+	SaveQuickStartFramework.layer,
+	SendIngestionTestTrace.layer,
 	ApplyRecommendation.layer,
 	TriageRecommendation.layer,
 	ToggleMapping.layer,
@@ -574,4 +663,5 @@ export const ingestionTabLayers = [
 	MoveIngestRules.layer,
 	DeleteIngestRule.layer,
 	...mappingDialogLayers,
+	...agentHandoffLayers,
 ] as const

@@ -25,7 +25,7 @@ const envSnippet = (token: string, serviceName: string, needsHttp = false): Sour
 	code: Arr.join(
 		[
 			`export OTEL_EXPORTER_OTLP_ENDPOINT="${ingestUrl}"`,
-			`export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer ${token}"`,
+			`export OTEL_EXPORTER_OTLP_HEADERS="x-maple-ingest-key=${token}"`,
 			`export OTEL_SERVICE_NAME="${serviceName}"`,
 			...(needsHttp ? [HTTP_PROTOCOL_LINE] : []),
 		],
@@ -88,7 +88,7 @@ const claudeCodeSnippet = (token: string): SourceSnippet => ({
 			"export OTEL_METRICS_EXPORTER=otlp",
 			"export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf",
 			`export OTEL_EXPORTER_OTLP_ENDPOINT="${ingestUrl}"`,
-			`export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20${token}"`,
+			`export OTEL_EXPORTER_OTLP_HEADERS="x-maple-ingest-key=${token}"`,
 		],
 		"\n",
 	),

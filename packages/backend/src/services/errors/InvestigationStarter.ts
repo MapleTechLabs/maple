@@ -70,6 +70,14 @@ export interface StartInvestigationTurnInput {
 	 */
 	readonly startedBy: AutonomousTurnStarter
 	readonly nowMs: number
+	/** Optional deterministic user message id so replayed kickoffs cannot start a second turn. */
+	readonly messageId?: string
+	/**
+	 * When true, a transient `beginTurn` RPC failure leaves the investigation row `investigating`
+	 * instead of marking it `failed`, so a durable caller (e.g. `AlertFlowRunner`) can retry with
+	 * the same `messageId`. Missing bindings still mark `failed` with `no_binding`.
+	 */
+	readonly retryable?: boolean
 	/** Extra span attributes merged into every outcome annotation. */
 	readonly annotations?: Record<string, string>
 }
@@ -203,6 +211,22 @@ export class InvestigationStarter extends Context.Service<InvestigationStarter, 
 						)
 						.pipe(Effect.asVoid)
 
+				const noteStartError = (error: string | null) =>
+					database
+						.execute((db) =>
+							db.run(
+								PG.update(Investigations)
+									.set({ error, updatedAt: nowMs })
+									.where(($) => [
+										$.orgId.eq(orgId),
+										$.id.eq(investigationId),
+										$.status.eq("investigating"),
+										...(error === null ? [$.error.isNotNull()] : []),
+									]),
+							),
+						)
+						.pipe(Effect.asVoid)
+
 				const sessionId = investigationSessionId(orgId, investigationId)
 				const stub = chatSessions?.session(sessionId)
 				if (stub === undefined) {
@@ -217,26 +241,47 @@ export class InvestigationStarter extends Context.Service<InvestigationStarter, 
 					buildIncidentContextMessage(AUTONOMOUS_KICKOFF_LEAD, input.subject, input.snapshot),
 					"",
 				)
-				const claimed = yield* Effect.exit(
-					stub.beginTurn({
-						sessionId,
-						messageId: SecureRandom.uuidV4Unsafe(),
-						text,
-						tenant: encodeChatTurnTenant({
-							orgId,
-							userId: internalServiceUserId,
-							roles: [],
-							authMode: "self_hosted",
-						}),
-						origin: { kind: "autonomous", startedBy: input.startedBy },
-					}),
-				)
+				const turnRequest: Parameters<typeof stub.beginTurn>[0] =
+					input.messageId === undefined
+						? {
+								sessionId,
+								messageId: SecureRandom.uuidV4Unsafe(),
+								text,
+								tenant: encodeChatTurnTenant({
+									orgId,
+									userId: internalServiceUserId,
+									roles: [],
+									authMode: "self_hosted",
+								}),
+								origin: { kind: "autonomous", startedBy: input.startedBy },
+							}
+						: {
+								sessionId,
+								messageId: input.messageId,
+								text,
+								tenant: encodeChatTurnTenant({
+									orgId,
+									userId: internalServiceUserId,
+									roles: [],
+									authMode: "self_hosted",
+								}),
+								origin: { kind: "autonomous", startedBy: input.startedBy },
+								dedupeMessageId: true,
+							}
+				const claimed = yield* Effect.exit(stub.beginTurn(turnRequest))
 
 				if (Exit.isFailure(claimed)) {
 					yield* Effect.logWarning("Investigation turn could not be started").pipe(
 						Effect.annotateLogs({ orgId, investigationId, error: summarizeCause(claimed.cause) }),
 					)
-					yield* markFailed(START_FAILED_ERROR)
+					if (input.retryable === true) {
+						// Keep `status = "investigating"` so the durable caller can retry with the same
+						// `messageId`, while recording `START_FAILED_ERROR` on `error` so readers can
+						// distinguish a pending retry from a live turn if the caller never returns.
+						yield* noteStartError(START_FAILED_ERROR)
+					} else {
+						yield* markFailed(START_FAILED_ERROR)
+					}
 					yield* annotate("start_failed")
 					return { started: false, reason: "error" as const }
 				}
@@ -244,8 +289,16 @@ export class InvestigationStarter extends Context.Service<InvestigationStarter, 
 					yield* annotate("turn_in_flight")
 					return { started: false, reason: "busy" as const }
 				}
+				if (input.retryable === true) {
+					yield* noteStartError(null).pipe(
+						Effect.ignore({
+							log: "Warn",
+							message: "Failed to clear investigation start error",
+						}),
+					)
+				}
 
-				yield* annotate("started")
+				yield* annotate(claimed.value.duplicate === true ? "already_started" : "started")
 				return { started: true as const }
 			})
 

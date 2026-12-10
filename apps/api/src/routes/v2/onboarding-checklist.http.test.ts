@@ -183,7 +183,7 @@ describe("GET /v2/onboarding/checklist", () => {
 				id: "connect_github",
 				title: "Connect GitHub",
 				completed: true,
-				href: "/integrations?integration=github",
+				href: "/sources/new?integration=github",
 				optional: false,
 			})
 			expect(checklist.steps[4]?.optional).toBe(true)
