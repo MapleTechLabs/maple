@@ -531,8 +531,7 @@ pub(super) fn encode_traces(
     let rows = &piece.estimate;
     let mut out = RowBuffer::with_capacity(rows.payload_bytes[RowKind::Trace.slot()]);
     let mut dropped = 0usize;
-    let sample_ratio = policy.clamped_ratio();
-    let sample_rate = 1.0 / sample_ratio;
+    let sample_rate = 1.0 / policy.clamped_ratio();
     let mut range = PieceRange::new(piece);
 
     for resource_spans in &request.resource_spans {
@@ -565,14 +564,15 @@ pub(super) fn encode_traces(
 
             for span in spans {
                 let trace_id = bytes_hex(&span.trace_id);
-                let should_keep = should_keep_trace(org_id, &trace_id, span, policy);
-                if !should_keep {
+                let kept = sampling_verdict(org_id, &trace_id, span, policy);
+                if kept == Sampling::Dropped {
                     dropped += 1;
                     continue;
                 }
 
                 let mut span_attrs = attr_map(&span.attributes);
-                if sample_ratio < 1.0
+                // Only a span the ratio kept stands for the ones it dropped.
+                if kept == Sampling::ByRatio
                     && !span_attrs.contains_key("SampleRate")
                     && !span.trace_state.contains("th:")
                 {
@@ -1205,10 +1205,24 @@ pub(crate) fn keeps_span(org_id: &str, span: &Span, policy: &SamplingPolicy) -> 
     should_keep_trace(org_id, &bytes_hex(&span.trace_id), span, policy)
 }
 
+/// What the gateway sampler decided for a span, which sets the weight it is stored with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Sampling {
+    Dropped,
+    /// Kept with certainty: nothing is sampled, or an always-keep rule matched.
+    Certain,
+    /// Kept by the ratio, so it stands for 1/ratio spans.
+    ByRatio,
+}
+
 pub(super) fn should_keep_trace(org_id: &str, trace_id: &str, span: &Span, policy: &SamplingPolicy) -> bool {
+    sampling_verdict(org_id, trace_id, span, policy) != Sampling::Dropped
+}
+
+pub(super) fn sampling_verdict(org_id: &str, trace_id: &str, span: &Span, policy: &SamplingPolicy) -> Sampling {
     let ratio = policy.clamped_ratio();
     if ratio >= 1.0 {
-        return true;
+        return Sampling::Certain;
     }
     if policy.always_keep_error_spans
         && span
@@ -1216,7 +1230,7 @@ pub(super) fn should_keep_trace(org_id: &str, trace_id: &str, span: &Span, polic
             .as_ref()
             .is_some_and(|status| status.code == status::StatusCode::Error as i32)
     {
-        return true;
+        return Sampling::Certain;
     }
     if let Some(ms) = policy.always_keep_slow_spans_ms {
         let duration_ms = span
@@ -1224,7 +1238,7 @@ pub(super) fn should_keep_trace(org_id: &str, trace_id: &str, span: &Span, polic
             .saturating_sub(span.start_time_unix_nano)
             / 1_000_000;
         if duration_ms >= ms {
-            return true;
+            return Sampling::Certain;
         }
     }
     let key = if trace_id.is_empty() {
@@ -1240,7 +1254,11 @@ pub(super) fn should_keep_trace(org_id: &str, trace_id: &str, span: &Span, polic
                   u64::MAX; the mantissa loss in between moves the threshold by less than one trace"
     )]
     let threshold = (ratio * u64::MAX as f64) as u64;
-    hash64(&key) <= threshold
+    if hash64(&key) <= threshold {
+        Sampling::ByRatio
+    } else {
+        Sampling::Dropped
+    }
 }
 
 fn format_sample_rate(sample_rate: f64) -> String {

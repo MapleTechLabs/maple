@@ -571,6 +571,82 @@ fn sampling_keeps_errors_even_when_ratio_low() {
     assert!(should_keep_trace("org_1", "trace", &span, &policy));
 }
 
+/// One resource and scope holding `spans`, for the sampling tests.
+fn spans_request(spans: Vec<Span>) -> ExportTraceServiceRequest {
+    ExportTraceServiceRequest {
+        resource_spans: vec![ResourceSpans {
+            resource: Some(Resource {
+                attributes: vec![string_kv("service.name", "checkout")],
+                ..Default::default()
+            }),
+            scope_spans: vec![ScopeSpans {
+                spans,
+                ..Default::default()
+            }],
+            ..Default::default()
+        }],
+    }
+}
+
+/// A span of a trace the ratio keeps, so the test never depends on one hash.
+fn ratio_kept_span(org_id: &str, policy: &SamplingPolicy) -> Span {
+    (1_u8..=255)
+        .map(|byte| Span {
+            trace_id: vec![byte; 16],
+            span_id: vec![9; 8],
+            name: "sampled".to_owned(),
+            ..Default::default()
+        })
+        .find(|span| should_keep_trace(org_id, &bytes_hex(&span.trace_id), span, policy))
+        .expect("a ratio of one half keeps some trace")
+}
+
+fn span_rows(frames: &[EncodedFrame]) -> BTreeMap<String, Value> {
+    let payload = std::str::from_utf8(&frames[0].payload).unwrap();
+    payload
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .map(|row| (row["span_name"].as_str().unwrap().to_owned(), row))
+        .collect()
+}
+
+#[test]
+fn only_ratio_sampled_spans_carry_the_sampling_weight() {
+    let policy = SamplingPolicy {
+        trace_sample_ratio: 0.5,
+        always_keep_error_spans: true,
+        always_keep_slow_spans_ms: Some(100),
+    };
+    let error = Span {
+        trace_id: vec![0xe1; 16],
+        span_id: vec![1; 8],
+        name: "error".to_owned(),
+        status: Some(Status {
+            code: status::StatusCode::Error as i32,
+            message: String::new(),
+        }),
+        ..Default::default()
+    };
+    let slow = Span {
+        trace_id: vec![0xe2; 16],
+        span_id: vec![2; 8],
+        name: "slow".to_owned(),
+        start_time_unix_nano: 1_700_000_000_000_000_000,
+        end_time_unix_nano: 1_700_000_000_500_000_000,
+        ..Default::default()
+    };
+    let request = spans_request(vec![error, slow, ratio_kept_span("org_1", &policy)]);
+
+    let (frames, _) =
+        encode_traces(&test_cfg().datasources, "org_1", &request, &policy, &[]).unwrap();
+    let rows = span_rows(&frames);
+
+    // An error or slow span was kept with certainty: it stands for itself alone.
+    assert_eq!(rows["error"]["span_attributes"].get("SampleRate"), None);
+    assert_eq!(rows["slow"]["span_attributes"].get("SampleRate"), None);
+    assert_eq!(rows["sampled"]["span_attributes"]["SampleRate"], "2");
+}
+
 #[test]
 fn wal_round_trips_frame() {
     let frame = EncodedFrame {

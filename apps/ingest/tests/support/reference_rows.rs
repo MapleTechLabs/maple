@@ -100,6 +100,7 @@ pub(crate) fn encode_traces(
 
                 let mut span_attrs = attr_map(&span.attributes);
                 if sample_ratio < 1.0
+                    && !always_kept(span, policy)
                     && !span_attrs.contains_key("SampleRate")
                     && !span.trace_state.contains("th:")
                 {
@@ -579,22 +580,8 @@ fn should_keep_trace(org_id: &str, trace_id: &str, span: &Span, policy: &Samplin
     if ratio >= 1.0 {
         return true;
     }
-    if policy.always_keep_error_spans
-        && span
-            .status
-            .as_ref()
-            .is_some_and(|status| status.code == status::StatusCode::Error as i32)
-    {
+    if always_kept(span, policy) {
         return true;
-    }
-    if let Some(ms) = policy.always_keep_slow_spans_ms {
-        let duration_ms = span
-            .end_time_unix_nano
-            .saturating_sub(span.start_time_unix_nano)
-            / 1_000_000;
-        if duration_ms >= ms {
-            return true;
-        }
     }
     let key = if trace_id.is_empty() {
         format!("{org_id}:{}", bytes_hex(&span.span_id))
@@ -610,6 +597,22 @@ fn should_keep_trace(org_id: &str, trace_id: &str, span: &Span, policy: &Samplin
     )]
     let threshold = (ratio * u64::MAX as f64) as u64;
     hash64(&key) <= threshold
+}
+
+/// An error or slow span the policy keeps whatever the ratio says: stored with no weight.
+fn always_kept(span: &Span, policy: &SamplingPolicy) -> bool {
+    let error = span
+        .status
+        .as_ref()
+        .is_some_and(|status| status.code == status::StatusCode::Error as i32);
+    let duration_ms = span
+        .end_time_unix_nano
+        .saturating_sub(span.start_time_unix_nano)
+        / 1_000_000;
+    (policy.always_keep_error_spans && error)
+        || policy
+            .always_keep_slow_spans_ms
+            .is_some_and(|ms| duration_ms >= ms)
 }
 
 fn format_sample_rate(sample_rate: f64) -> String {
