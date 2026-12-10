@@ -164,7 +164,7 @@ const WireConfig = Schema.Struct({
 	slug: Schema.String,
 	components: Schema.Array(WireConfigComponent),
 })
-type WireConfig = Schema.Schema.Type<typeof WireConfig>
+type WireConfig = typeof WireConfig.Type
 const decodeWireConfig = Schema.decodeUnknownEffect(WireConfig)
 
 const WireCustomDomain = Schema.Struct({
@@ -179,7 +179,7 @@ const WireCustomDomain = Schema.Struct({
 		}),
 	),
 })
-type WireCustomDomain = Schema.Schema.Type<typeof WireCustomDomain>
+type WireCustomDomain = typeof WireCustomDomain.Type
 const decodeWireCustomDomain = Schema.decodeUnknownEffect(WireCustomDomain)
 
 const unwrap = (value: string | Redacted.Redacted | undefined): string | undefined =>
@@ -259,7 +259,7 @@ export const StatusPageProvider = () =>
 			)
 
 			const configure = Effect.fn(function* (
-				page: Schema.Schema.Type<typeof WirePage>,
+				page: typeof WirePage.Type,
 				news: StatusPageProps,
 				olds: StatusPageProps | undefined,
 			) {

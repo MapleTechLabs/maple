@@ -46,7 +46,7 @@ const jsonLd = {
             <li class="flex items-center gap-1.5">
                 {index > 0 && <span class="text-fg-muted">/</span>}
                 {item.href ? (
-                    <a href={l(item.href)} class="text-fg-muted hover:text-fg transition-colors">{item.label}</a>
+                    <a href={l(item.href)} class="text-fg-muted hover:text-fg">{item.label}</a>
                 ) : (
                     <span class="text-fg">{item.label}</span>
                 )}

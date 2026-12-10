@@ -4,14 +4,15 @@ import path from "node:path"
 import { defineConfig } from "astro/config"
 import { Schema } from "effect"
 import { transformerNotationDiff, transformerNotationHighlight } from "@shikijs/transformers"
-import { unified } from "@astrojs/markdown-remark"
-import rehypeTableWrap from "./src/lib/rehype-table-wrap.mjs"
-import remarkInstallTabs from "./src/lib/remark-install-tabs.mjs"
+import { satteri } from "@astrojs/markdown-satteri"
+import { tableWrapPlugin } from "./src/lib/rehype-table-wrap.mjs"
+import { installTabsPlugin } from "./src/lib/remark-install-tabs.mjs"
 import { codeTheme } from "./src/lib/code-theme.mjs"
 import mdx from "@astrojs/mdx"
 import { paraglideVitePlugin } from "@inlang/paraglide-js"
-import { foldkitIslands } from "./src/foldkit-island/integration.ts"
+import { effectIslands } from "./src/effect-island/integration.ts"
 import { buildSeo, sitemapEntry, sitemapIncludes } from "./src/lib/build-seo.mjs"
+import { REDIRECTS } from "./src/lib/redirects.ts"
 import sitemap from "@astrojs/sitemap"
 import tailwindcss from "@tailwindcss/vite"
 import { siblingUrl } from "../../packages/infra/src/dev-urls.ts"
@@ -24,6 +25,7 @@ import { siblingUrl } from "../../packages/infra/src/dev-urls.ts"
 const rootEnv = readRootEnv()
 
 function readRootEnv() {
+	/** @type {Partial<Record<string, string>>} */
 	const values = {}
 	for (const file of [".env", ".env.local"]) {
 		const filePath = path.resolve(import.meta.dirname, "../..", file)
@@ -70,26 +72,8 @@ const DIST = new URL("./dist/", import.meta.url).pathname
 export default defineConfig({
 	site: SITE,
 	trailingSlash: "ignore",
-	redirects: {
-		// The monthly release became individual entries.
-		"/changelog/2026-07": "/changelog",
-		"/changelog/2026-07.md": "/changelog.md",
-		"/docs/sdks/overview": "/docs/instrumentation",
-		"/docs/session-replay/product-events-api": "/docs/product-events/api",
-		"/docs/session-replay/product-events-api.md": "/docs/product-events/api.md",
-		"/docs/api": "/docs/reference/api",
-		"/docs/api.md": "/docs/reference/api.md",
-		"/docs/mcp": "/docs/reference/mcp",
-		"/docs/mcp.md": "/docs/reference/mcp.md",
-		"/docs/local-mode/cli-reference": "/docs/reference/cli",
-		"/docs/local-mode/cli-reference.md": "/docs/reference/cli.md",
-		"/docs/guides/docker-infrastructure": "/docs/infrastructure/docker",
-		"/docs/guides/docker-infrastructure.md": "/docs/infrastructure/docker.md",
-		"/docs/guides/kubernetes-infrastructure": "/docs/infrastructure/kubernetes",
-		"/docs/guides/kubernetes-infrastructure.md": "/docs/infrastructure/kubernetes.md",
-		"/docs/agent-sessions/setup": "/docs/agent-sessions/overview",
-		"/docs/agent-sessions/setup.md": "/docs/agent-sessions/overview.md",
-	},
+	// Production answers these with a real 301 in the Worker (`src/handler.ts`).
+	redirects: Object.fromEntries(REDIRECTS),
 	i18n: {
 		locales: ["en", "ja", "ko"],
 		defaultLocale: "en",
@@ -109,10 +93,8 @@ export default defineConfig({
 	// silently joining adjacent inline elements across the marketing pages.
 	compressHTML: true,
 	markdown: {
-		// Stay on the remark pipeline: Sätteri doesn't run the Shiki transformers
-		// configured below. Revisit when the transformer story lands there.
-		// MDX inherits these plugins.
-		processor: unified({ remarkPlugins: [remarkInstallTabs], rehypePlugins: [rehypeTableWrap] }),
+		// MDX inherits the processor and its plugins.
+		processor: satteri({ mdastPlugins: [installTabsPlugin], hastPlugins: [tableWrapPlugin] }),
 		shikiConfig: {
 			theme: codeTheme,
 			wrap: true,
@@ -128,7 +110,7 @@ export default defineConfig({
 	},
 	integrations: [
 		mdx(),
-		foldkitIslands(),
+		effectIslands(),
 		sitemap({
 			i18n: {
 				defaultLocale: "en",

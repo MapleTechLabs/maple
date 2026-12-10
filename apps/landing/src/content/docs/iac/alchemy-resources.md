@@ -1,13 +1,13 @@
 ---
-title: "Alchemy resources"
-description: "Every Maple resource the Alchemy provider manages: props, outputs and lifecycle for dashboards, alert rules, alert destinations, uptime monitors, status pages, API keys and ingest keys."
+title: "Maple Alchemy provider resources"
+description: "Reference for every @maple-dev/alchemy resource: props, outputs, and lifecycle for dashboards, alert rules, destinations, monitors, and keys."
 group: "Infrastructure as Code"
 order: 2
 icon: "alchemy"
 navLabel: "Alchemy resources"
 ---
 
-The resources `@maple-dev/alchemy` manages. New here? Start with the [Alchemy quick start](/docs/iac/alchemy).
+This page lists the resources `@maple-dev/alchemy` manages. If you are new to the package, start with the [Alchemy quick start](/docs/iac/alchemy).
 
 | Resource                                           | Lifecycle                                                           | Main output     |
 | -------------------------------------------------- | ------------------------------------------------------------------- | --------------- |
@@ -16,6 +16,7 @@ The resources `@maple-dev/alchemy` manages. New here? Start with the [Alchemy qu
 | [`Maple.AlertRule`](#maplealertrule)               | Create, update in place, delete. Ownership-tagged per stack         | `ruleId`        |
 | [`Maple.UptimeMonitor`](#mapleuptimemonitor)       | Create, update in place, delete. Changing `config.type` replaces it | `monitorId`     |
 | [`Maple.StatusPage`](#maplestatuspage)             | Create, update in place, delete                                     | `statusPageId`  |
+| [`Maple.SourceMaps`](#maplesourcemaps)             | Upload when the maps change. Delete removes nothing                 | `uploaded`      |
 | [`Maple.ApiKey`](#mapleapikey)                     | Create, roll, revoke. Any other prop change replaces the key        | `secret`        |
 | [`Maple.IngestKeys`](#mapleingestkeys)             | Read-only singleton                                                 | `privateKey`    |
 
@@ -42,7 +43,7 @@ Effect.gen(function* () {
 | `name`                     | `string`         | Required                                                                                          |
 | `description`              | `string \| null` |                                                                                                   |
 | `tags`                     | `string[]`       |                                                                                                   |
-| `time_range`               | `object`         | e.g. `{ type: "relative", value: "12h" }`                                                         |
+| `time_range`               | `object`         | For example `{ type: "relative", value: "12h" }`                                                  |
 | `widgets`                  | `object[]`       | Typed by the API's widget schema (`Maple.DashboardWidget`)                                        |
 | `sections`                 | `object[]`       | Widgets join one with `section_id` and `tab_id`; their `layout` is relative to the section's grid |
 | `variables`                | `object[]`       | Typed by the API's variable schema (`Maple.DashboardVariable`)                                    |
@@ -85,6 +86,7 @@ Effect.gen(function* () {
 - Channel secrets (`integration_key`, `signing_secret`, `webhook_url`, `bot_token`, `token`) are write-only: the API never returns them. Pass them as `Redacted` values so they stay out of logs and plan output. Because they cannot be read back, the provider re-sends them on every update.
 - Changing `type` replaces the destination with a new ID.
 - Slack and other chat-connector destinations depend on integrations linked in Maple, so manage them in [Notification destinations](/docs/alerting/notification-destinations), not here.
+- `microsoft-teams`, `incident-io` and `linear` are available here and in the API, but not in the [Terraform](/docs/iac/terraform-resources#maple_alert_destination) or [Pulumi](/docs/iac/pulumi) providers.
 - Deleting a destination that rules still reference fails with a conflict. When the rules live in the same stack, Alchemy deletes them first.
 
 Outputs: `destinationId` (`dest_…`), `name`, `type`, `enabled`, `channelLabel` (the non-secret channel handle, such as a Telegram chat ID, or `null`).
@@ -137,13 +139,24 @@ Effect.gen(function* () {
 - `signal_type`: `error_rate`, `p95_latency`, `p99_latency`, `apdex`, `throughput`, `builder_query`, `raw_query`
 - `comparator`: `gt`, `gte`, `lt`, `lte`, `eq`, `neq`, `between`, `not_between`
 
-The props type refuses the combinations the API rejects, so they fail to type-check instead of failing the deploy: `group_by` and `exclude_service_names` only without `service_names`, and `exclude_service_names` only with `group_by: ["service.name"]`; `query_builder_draft` on `builder_query` only, which requires it; `raw_query_sql` and `raw_query_reducer` on `raw_query` only, which requires the SQL and reads no named services and no `group_by`; `threshold_upper` with `between` and `not_between` only, which require it; and no `alert_on_no_data` on a grouped rule. Every deploy sends `service_names`, `exclude_service_names`, `group_by` and `alert_on_no_data`, so removing one from props clears it. The API checks the rest, such as the SQL itself, and a failure there fails the deploy with a `400`. See [Alert rules](/docs/alerting/alert-rules) for what each signal measures.
+The props type refuses the combinations the API rejects, so they fail to type-check instead of failing the deploy:
+
+- `group_by` and `exclude_service_names` are allowed only without `service_names`.
+- `exclude_service_names` is allowed only with `group_by: ["service.name"]`.
+- `query_builder_draft` is allowed on `builder_query` rules only, and they require it.
+- `raw_query_sql` and `raw_query_reducer` are allowed on `raw_query` rules only. A `raw_query` rule requires the SQL and reads no named services and no `group_by`.
+- `threshold_upper` is allowed with `between` and `not_between` only, and they require it.
+- `alert_on_no_data` is not allowed on a grouped rule.
+
+Every deploy sends `service_names`, `exclude_service_names`, `group_by` and `alert_on_no_data`, so removing one from props clears it.
+
+The API checks the rest, such as the SQL itself. A failure there fails the deploy with a `400`. See [Alert rules](/docs/alerting/alert-rules) for what each signal measures.
 
 Outputs: `ruleId` (`alrt_…`), `name`, `enabled`.
 
 ### Ownership
 
-Each rule carries one `alchemy:<hash>` tag that identifies the stack, stage and logical resource that owns it. It uses one of Maple's 20 tag slots, which is why `tags` is capped at 19. The tag is what makes state recovery safe:
+Each rule carries one `alchemy:<hash>` tag that identifies the stack, stage and logical resource that owns it. The tag uses one of Maple's 20 tag slots, which is why `tags` is capped at 19. The tag is what makes state recovery safe:
 
 - If Alchemy state is lost, the provider finds the rule by name and takes it back only when the ownership tag matches.
 - A rule with the same name and no matching tag (created in the UI, or by another stack or stage) fails the deploy instead of being overwritten. To take it over deliberately, wrap the resource in Alchemy's `adopt(true)` or deploy with `--adopt`.
@@ -168,8 +181,8 @@ Effect.gen(function* () {
 | ------------------ | ---------- | ------------------------------------------------------------------------------------------------------ |
 | `name`             | `string`   | Required                                                                                               |
 | `config`           | `object`   | Required. `type` is `http`, `tcp`, `dns`, `multistep` or `heartbeat`; the rest as the API documents it |
-| `interval_seconds` | `number`   | 30 to 3600. Unset keeps Maple's                                                                        |
-| `failures_to_down` | `number`   | 1 to 10. Unset keeps Maple's                                                                           |
+| `interval_seconds` | `number`   | 30 to 3600. Unset keeps Maple's value                                                                  |
+| `failures_to_down` | `number`   | 1 to 10. Unset keeps Maple's value                                                                     |
 | `service_name`     | `string`   | Attach the monitor to a service. Unset means none                                                      |
 | `enabled`          | `boolean`  | Defaults to `true`                                                                                     |
 | `destination_ids`  | `string[]` | Notified when the monitor goes down or recovers. Unset means none                                      |
@@ -208,18 +221,58 @@ The props are the page's [config document](https://api.maple.dev/v2/docs) (`PUT 
 | `logo_url`, `logo_dark_url`, `favicon_url`                              | `string \| null`                       | An https URL, or a base64 `data:image/...` URL of at most 128 KB                                                                |
 | `show_powered_by`                                                       | `boolean`                              | Defaults to `true`                                                                                                              |
 | `auto_incidents`                                                        | `"off" \| "draft" \| "publish"`        | Defaults to `off`                                                                                                               |
-| `visibility`                                                            | `"public" \| "password" \| "internal"` | Unset keeps the page's (`public` for a new page)                                                                                |
+| `visibility`                                                            | `"public" \| "password" \| "internal"` | Unset keeps the page's visibility (`public` for a new page)                                                                     |
 | `theme`                                                                 | `object`                               | `preset`, `appearance`, `accent`, `background`, `text`, `card`, `border`, `radius`, `font`. Unset fields take the default theme |
-| `components`                                                            | `object[]`                             | Required, `[]` for none. In display order: `name`, `description`, `group`, `monitor_id`, `manual_status`, `show_uptime`                                  |
+| `components`                                                            | `object[]`                             | Required, `[]` for none. In display order: `name`, `description`, `group`, `monitor_id`, `manual_status`, `show_uptime`         |
 | `password`                                                              | `string \| Redacted`                   | Needed for `visibility: "password"`. Write-only to Maple, but kept in Alchemy state: protect the state as a credential          |
 | `custom_domain`                                                         | `string`                               | Also serve the page on this hostname. Not allowed on an `internal` page                                                         |
 
 - Components are matched to the page's existing ones by name, so their IDs, incidents and uptime history survive reordering and edits. Renaming a component recreates it; leaving one out deletes it.
-- Leave `manual_status` unset and an override a responder sets during an incident stays; a deploy does not undo it. `null` clears it.
+- When `manual_status` is unset, an override a responder sets during an incident stays: a deploy does not undo it. Set `manual_status` to `null` to clear the override.
 - `password` and `custom_domain` are only managed once declared: removing the prop removes the password or domain.
 - A new page is published once it is fully configured, so a half-made page is never served.
 
 Outputs: `statusPageId` (`stp_…`), `name`, `slug`, `components` (`{ componentId, name }[]`, for incidents posted through the API), `customDomain` (`{ hostname, cnameTarget, dnsRecords }` or `null`), `configVersion`. Incidents are operational and are not declared here. See [Status pages](/docs/alerting/status-pages).
+
+## Maple.SourceMaps
+
+Uploads a build's JavaScript source maps so [error stacks show original source](/docs/errors/source-maps). Pair it with the `mapleSourceMaps()` Vite plugin from the `@maple-dev/alchemy/vite` subpath, which gives each built JS file a debug id and moves its maps out of the deployed output into `.maple/sourcemaps/<output folder>`:
+
+```typescript
+// vite.config.ts
+import { mapleSourceMaps } from "@maple-dev/alchemy/vite"
+import { defineConfig } from "vite"
+
+export default defineConfig({ plugins: [mapleSourceMaps()] })
+```
+
+```typescript
+// alchemy.run.ts
+Effect.gen(function* () {
+	const web = yield* Cloudflare.Website.Vite("web")
+	yield* Maple.SourceMaps("web-sourcemaps", {
+		dir: ".maple/sourcemaps/client",
+		service: "web",
+		release: process.env.GITHUB_SHA,
+		after: web.hash,
+	})
+})
+```
+
+| Prop        | Type                     | Notes                                                                                                                      |
+| ----------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| `dir`       | `string`                 | Required. The plugin's maps directory, or any build output where each JS file has its map beside it                        |
+| `service`   | `string`                 | Required. The `service.name` the code reports                                                                              |
+| `release`   | `string`                 | The `service.version` the code reports. Maps without a debug id are skipped without it. Required with `matchBy: "release"` |
+| `urlPrefix` | `string`                 | The path the files are served under, prepended to each file path, such as `static/`                                        |
+| `after`     | `unknown`                | Any value from the build, such as the Website's `hash`. Orders the upload after the build. Not uploaded                    |
+| `matchBy`   | `"debugId" \| "release"` | `"debugId"` (default) uploads each map under its file's debug id. `"release"` matches by service, release and path         |
+
+- A deploy uploads only when the maps on disk, or `service`, `release`, `urlPrefix` or `matchBy`, changed. A deploy that skipped the build finds no maps, logs a warning and keeps the last upload's outputs.
+- Deleting the resource deletes no maps: errors from earlier releases still need them. Maple removes maps no stack has used for 90 days.
+- The Vite plugin takes `mapsDir` (where the maps go) and `environments` (default `["client"]`). It runs in Node and needs the optional `@effect/platform-node` and `vite` peer dependencies.
+
+Outputs: `uploaded` (maps sent by the last upload), `debugIds`, `digest`.
 
 ## Maple.ApiKey
 
@@ -269,7 +322,10 @@ Outputs: `publicKey`, `privateKey` (both `Redacted`), `publicRotatedAt`, `privat
 
 ## Drift and sync
 
-- A deploy compares declared props against what the API returns and patches only when they differ. Fields you leave out of props stay unmanaged, so edits to them in the UI are kept. An uptime monitor manages `service_name`, `enabled` and `destination_ids` even when unset (none, `true`, none). A status page is the exception: it is applied as a whole document, so unset fields take their defaults and a component added in the UI is deleted. Only an unset `manual_status` on a declared component, a `visibility` left unset, and a `password` or `custom_domain` the stack never declared, are left alone; removing a declared `password` or `custom_domain` removes it.
+- A deploy compares declared props against what the API returns and patches only when they differ. Fields you leave out of props stay unmanaged, so edits to them in the UI are kept.
+- An alert rule manages `service_names`, `exclude_service_names`, `group_by` and `alert_on_no_data` even when unset: every deploy sends them, so a value set in the UI is cleared.
+- An uptime monitor manages `service_name`, `enabled` and `destination_ids` even when unset (none, `true`, none).
+- A status page is the exception to unmanaged fields: it is applied as a whole document, so unset fields take their defaults and a component added in the UI is deleted. Only these are left alone: an unset `manual_status` on a declared component, a `visibility` left unset, and a `password` or `custom_domain` the stack never declared. Removing a declared `password` or `custom_domain` removes it.
 - `alchemy sync` restores declared dashboard fields, alert rule configuration and status pages to what the stack declares.
 - Alert destination secrets cannot be compared, so drift in them is only caught when you change the prop.
 
@@ -277,4 +333,22 @@ Outputs: `publicKey`, `privateKey` (both `Redacted`), `publicRotatedAt`, `privat
 
 The client retries `429` and `5xx` responses with bounded exponential backoff and honors `retry_after_seconds` from the [error envelope](/docs/reference/api#errors). The API allows 600 requests per 60 seconds per key, which a large stack stays well under.
 
-Failures surface as typed errors in Effect's error channel. An API failure is tagged with the server's own `@maple/http/…` error tag and carries the HTTP `status` and the [error body](/docs/reference/api#errors) (`type`, `code`, `message`); `Maple.MapleErrorTags` has the tags to `catchTag` on. Client-side failures are `MapleApiTransportError`, `MapleApiResponseDecodeError`, `MapleApiProtocolError` and `MapleApiRequestEncodingError`. Rule ownership conflicts are `MapleAlertRuleOwnershipError`, and invalid or reserved rule tags are `MapleAlertRuleTagsError`.
+Failures surface as typed errors in Effect's error channel:
+
+| Error tag / class | When it occurs |
+| --- | --- |
+| `@maple/http/…` (`Maple.MapleErrorTags`) | Server API error; carries HTTP `status` and the [error body](/docs/reference/api#errors) (`type`, `code`, `message`) |
+| `MapleApiTransportError` | Network or transport failure reaching the Maple API |
+| `MapleApiResponseDecodeError` | Unexpected response payload shape |
+| `MapleApiProtocolError` | HTTP protocol-level error |
+| `MapleApiRequestEncodingError` | Failed to serialize request payload |
+| `MapleAlertRuleOwnershipError` | Alert rule ownership conflict |
+| `MapleAlertRuleTagsError` | Invalid or reserved alert rule tags |
+| `MapleDashboardIdentityError` | Changed a deployed dashboard's `dashboardId` (declare a separate resource instead) |
+| `MapleSourceMapsReadError` | `Maple.SourceMaps` directory or manifest could not be read |
+
+## Next steps
+
+- [Maple Alchemy provider](/docs/iac/alchemy): quick start, Cloudflare Workers setup, and local development.
+- [Maple REST API](/docs/reference/api): underlying v2 endpoints and error envelope.
+- [Maple Terraform provider](/docs/iac/terraform): manage the same resources with Terraform.

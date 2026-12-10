@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Layer, Schema, Array as Arr, Option } from "effect"
-import { OrgId } from "@maple/domain/http"
+import { OrgId } from "@maple/primitives"
 import { WarehouseQuotaExceededError } from "@maple/domain/http/warehouse-errors"
 import { searchLogs } from "./search-logs"
 import { WarehouseExecutor } from "./WarehouseExecutor"
@@ -20,7 +20,7 @@ interface CapturedCalls {
 	pipeCalls: Array<{
 		pipe: string
 		params: Record<string, unknown>
-		options?: { settings?: { maxBlockSize?: number } }
+		options: { settings?: { maxBlockSize?: number } | undefined } | undefined
 	}>
 }
 
@@ -31,7 +31,7 @@ const makeMockExecutor = (captured: CapturedCalls): WarehouseExecutorApi => ({
 	query: (
 		pipe: string,
 		params: Record<string, unknown>,
-		options?: { settings?: { maxBlockSize?: number } },
+		options?: { settings?: { maxBlockSize?: number } | undefined },
 	) => {
 		captured.pipeCalls.push({ pipe, params, options })
 		return Effect.succeed({ data: [] as ReadonlyArray<never> })

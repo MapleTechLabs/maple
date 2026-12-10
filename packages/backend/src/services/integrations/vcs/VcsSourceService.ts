@@ -153,18 +153,35 @@ export interface VcsSourceServiceApi {
 const asPersistence = <A, E extends { readonly message: string }>(effect: Effect.Effect<A, E>) =>
 	effect.pipe(Effect.mapError((error) => new IntegrationsPersistenceError({ message: error.message })))
 
+const toUpstream = (error: { readonly message: string; readonly status?: number }) =>
+	new IntegrationsUpstreamError({
+		message: error.message,
+		...(!(error.status === undefined) ? { status: error.status } : undefined),
+	})
+
 const asUpstream = <A, E extends { readonly message: string; readonly status?: number }>(
 	effect: Effect.Effect<A, E>,
-) =>
-	effect.pipe(
-		Effect.mapError(
-			(error) =>
-				new IntegrationsUpstreamError({
-					message: error.message,
-					...(!(error.status === undefined) ? { status: error.status } : undefined),
-				}),
-		),
-	)
+) => effect.pipe(Effect.mapError(toUpstream))
+
+/**
+ * A clone credential refused because the installation cannot see the repository: GitHub answers
+ * 422 naming the installation for a repository dropped from its selection, 404/410 once it is gone.
+ * Other 422s (validation, abuse limits) stay upstream errors.
+ */
+const isRepositoryOutOfReach = (error: {
+	readonly _tag: string
+	readonly status?: number
+	readonly message: string
+}) =>
+	error._tag === "@maple/http/errors/VcsRepoUnavailableError" ||
+	error._tag === "@maple/http/errors/VcsInstallationGoneError" ||
+	(error.status === 422 && Str.includes("not accessible to the parent installation")(error.message))
+
+const repositoryOutOfReach = (repository: VcsRepositoryRef) =>
+	new VcsSourceRepositoryNotFoundError({
+		repository: `${repository.owner}/${repository.name}`,
+		message: `The code host app installed for this organization can no longer read '${repository.owner}/${repository.name}'. Grant the installation access to it again, or pick another repository from list_source_repositories.`,
+	})
 
 export class VcsSourceService extends Context.Service<VcsSourceService, VcsSourceServiceApi>()(
 	"@maple/backend/services/vcs/VcsSourceService",
@@ -186,8 +203,7 @@ export class VcsSourceService extends Context.Service<VcsSourceService, VcsSourc
 				return installations
 			})
 
-			// Both reads at once: every source and sandbox call checks access, and in sequence they
-			// were two round trips (one more per extra installation) in front of each call.
+			// Both reads at once: in sequence they were two round trips in front of each listing.
 			const connectedRepositories = Effect.fn("VcsSourceService.connectedRepositories")(function* (
 				orgId: OrgId,
 			) {
@@ -212,7 +228,15 @@ export class VcsSourceService extends Context.Service<VcsSourceService, VcsSourc
 				}) =>
 					asUpstream(providers.resolve(key.provider)).pipe(
 						Effect.flatMap((provider) =>
-							asUpstream(provider.fetchCloneCredentials(key.installation, key.repository)),
+							provider
+								.fetchCloneCredentials(key.installation, key.repository)
+								.pipe(
+									Effect.mapError((error) =>
+										isRepositoryOutOfReach(error)
+											? repositoryOutOfReach(key.repository)
+											: toUpstream(error),
+									),
+								),
 						),
 					),
 				{
@@ -248,14 +272,13 @@ export class VcsSourceService extends Context.Service<VcsSourceService, VcsSourc
 				orgId: OrgId,
 				fullName: string,
 			) {
-				const entries = yield* connectedRepositories(orgId)
-				const found = Option.getOrUndefined(
-					Arr.findFirst(
-						entries,
-						(entry) => Str.toLowerCase(entry.repository.fullName) === Str.toLowerCase(fullName),
-					),
-				)
+				// Access is checked live on every call: one indexed point read, never a cached snapshot.
+				yield* Effect.annotateCurrentSpan("maple.vcs.repo_lookup", "point")
+				const match = yield* asPersistence(repoStore.findActiveRepositoryByFullName(orgId, fullName))
+				const found = Option.getOrUndefined(match)
 				if (found === undefined) {
+					// A miss with no active installation keeps its "not connected" answer.
+					yield* activeInstallations(orgId)
 					return yield* new VcsSourceRepositoryNotFoundError({
 						repository: fullName,
 						message: `Repository '${fullName}' is not connected to this Maple organization. Call list_source_repositories to see the available repositories.`,

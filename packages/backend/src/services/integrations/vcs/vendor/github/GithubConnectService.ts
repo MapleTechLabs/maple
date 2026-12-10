@@ -20,6 +20,12 @@ import {
 	type VcsSyncJob,
 } from "@maple/domain/http"
 import { Clock, Context, Effect, Layer, Option, Array as Arr, String as Str } from "effect"
+import {
+	GITHUB_AUDIT_CATEGORIES,
+	type GithubAuditCategoryChanges,
+	type GithubAuditCategoryStates,
+	githubAuditCategoryStates,
+} from "@maple/domain/github-audit"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import type { OAuthAuthStateRow } from "@maple/db/tables"
 import { Env } from "@maple/backend/platform/Env"
@@ -83,6 +89,7 @@ interface GithubConnectStatus {
 	readonly repositorySelection: VcsRepoSelection | null
 	readonly ciTracesEnabled: boolean
 	readonly auditLogEnabled: boolean
+	readonly auditCategories: GithubAuditCategoryStates
 	readonly repositoryDiscovery: VcsRepositoryDiscovery | null
 	readonly repositories: ReadonlyArray<GithubRepoStatus>
 }
@@ -172,6 +179,14 @@ export interface GithubConnectServiceApi {
 		enabled: boolean,
 	) => Effect.Effect<
 		{ readonly enabled: boolean },
+		IntegrationsPersistenceError | IntegrationsValidationError
+	>
+	/** Collect the sent GitHub audit categories, or stop; returns every category's state after. */
+	readonly setAuditCategories: (
+		orgId: OrgId,
+		changes: GithubAuditCategoryChanges,
+	) => Effect.Effect<
+		{ readonly categories: GithubAuditCategoryStates },
 		IntegrationsPersistenceError | IntegrationsValidationError
 	>
 	/** Turn CI traces from GitHub Actions on or off for the org's active installation. */
@@ -334,6 +349,7 @@ export class GithubConnectService extends Context.Service<GithubConnectService, 
 				stateRow: OAuthAuthStateRow,
 				detail: Effect.Success<ReturnType<GithubAppClient["Service"]["getInstallation"]>>,
 				isSameOrgReconnect: boolean,
+				observedAt: number,
 			) {
 				const account = detail.account
 				if (account === null) {
@@ -367,6 +383,7 @@ export class GithubConnectService extends Context.Service<GithubConnectService, 
 							externalInstallationId: installationId,
 							reason: isSameOrgReconnect ? "updated" : "created",
 							requestId,
+							eventAt: observedAt,
 						})
 						.pipe(
 							Effect.tapError(() =>
@@ -538,6 +555,8 @@ export class GithubConnectService extends Context.Service<GithubConnectService, 
 					)
 				}
 
+				// Dated before the lookup, so a deletion GitHub records after it is the newer event.
+				const observedAt = yield* Clock.currentTimeMillis
 				const detail = yield* githubApp.getInstallation(installationId).pipe(
 					Effect.tapError((error) =>
 						Effect.annotateCurrentSpan({
@@ -596,7 +615,13 @@ export class GithubConnectService extends Context.Service<GithubConnectService, 
 						)
 					}
 				}
-				return yield* bindInstallation(installationId, stateRow, detail, isSameOrgReconnect)
+				return yield* bindInstallation(
+					installationId,
+					stateRow,
+					detail,
+					isSameOrgReconnect,
+					observedAt,
+				)
 			})
 
 			// One installation the user can see: a connectable choice, an account whose org
@@ -752,6 +777,7 @@ export class GithubConnectService extends Context.Service<GithubConnectService, 
 					)
 				}
 				const existing = yield* ownedInstallation(stateRow.orgId, installationId)
+				const observedAt = yield* Clock.currentTimeMillis
 				const detail = yield* githubApp.getInstallation(installationId).pipe(
 					Effect.tapError(() =>
 						Effect.annotateCurrentSpan({
@@ -762,7 +788,7 @@ export class GithubConnectService extends Context.Service<GithubConnectService, 
 					),
 					Effect.mapError(fromGithubError),
 				)
-				yield* bindInstallation(installationId, stateRow, detail, Option.isSome(existing))
+				yield* bindInstallation(installationId, stateRow, detail, Option.isSome(existing), observedAt)
 				return { connected: true }
 			})
 
@@ -829,6 +855,7 @@ export class GithubConnectService extends Context.Service<GithubConnectService, 
 						repositorySelection: active.repositorySelection,
 						ciTracesEnabled: active.ciTracesEnabled,
 						auditLogEnabled: active.auditLogEnabled,
+						auditCategories: githubAuditCategoryStates(active.auditCategories),
 						repositoryDiscovery: active.repositoryDiscovery,
 						repositories,
 					} satisfies GithubConnectStatus
@@ -856,6 +883,7 @@ export class GithubConnectService extends Context.Service<GithubConnectService, 
 						repositorySelection: null,
 						ciTracesEnabled: true,
 						auditLogEnabled: true,
+						auditCategories: githubAuditCategoryStates({}),
 						repositoryDiscovery: null,
 						repositories: [],
 					} satisfies GithubConnectStatus
@@ -880,6 +908,7 @@ export class GithubConnectService extends Context.Service<GithubConnectService, 
 					repositorySelection: deactivated.repositorySelection,
 					ciTracesEnabled: deactivated.ciTracesEnabled,
 					auditLogEnabled: deactivated.auditLogEnabled,
+					auditCategories: githubAuditCategoryStates(deactivated.auditCategories),
 					repositoryDiscovery: deactivated.repositoryDiscovery,
 					repositories,
 				} satisfies GithubConnectStatus
@@ -1110,6 +1139,42 @@ export class GithubConnectService extends Context.Service<GithubConnectService, 
 				return { enabled }
 			})
 
+			const setAuditCategories = Effect.fn("GithubConnectService.setAuditCategories")(function* (
+				orgId: OrgId,
+				changes: GithubAuditCategoryChanges,
+			) {
+				const notConnected = Effect.annotateCurrentSpan({
+					orgId,
+					"vcs.set_audit_categories.outcome": "not_connected",
+				}).pipe(
+					Effect.andThen(new IntegrationsValidationError({ message: "GitHub is not connected." })),
+				)
+				const installations = yield* asPersistence(repo.listInstallationsByOrg(orgId))
+				const active = Option.getOrUndefined(
+					Arr.findFirst(
+						installations,
+						(i) => i.provider === GITHUB_PROVIDER && i.status === "active",
+					),
+				)
+				if (active === undefined) return yield* notConnected
+				// The stored row after the write also holds concurrent saves of other categories.
+				const stored = yield* asPersistence(repo.setAuditCategories(orgId, active.id, changes))
+				if (Option.isNone(stored)) return yield* notConnected
+				const categories = githubAuditCategoryStates(stored.value)
+				yield* Effect.annotateCurrentSpan({
+					orgId,
+					"vcs.set_audit_categories.outcome": "changed",
+					"vcs.audit_categories.changed": Arr.join(
+						Arr.map(
+							Arr.filter(GITHUB_AUDIT_CATEGORIES, (spec) => changes[spec.id] !== undefined),
+							(spec) => spec.id,
+						),
+						",",
+					),
+				})
+				return { categories }
+			})
+
 			const setPrReviewEnabled = Effect.fn("GithubConnectService.setPrReviewEnabled")(function* (
 				orgId: OrgId,
 				repositoryId: VcsRepositoryId,
@@ -1243,6 +1308,7 @@ export class GithubConnectService extends Context.Service<GithubConnectService, 
 				setTrackedBranch,
 				setCiTracesEnabled,
 				setAuditLogEnabled,
+				setAuditCategories,
 				setPrReviewEnabled,
 				getPrReviewConfig,
 				getPrReviewSettings,

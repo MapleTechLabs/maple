@@ -1,4 +1,4 @@
-import { Headers, HttpRouter, HttpServerResponse, type HttpServerRequest } from "effect/http"
+import { Headers, HttpRouter, type HttpServerRequest } from "effect/http"
 import { OrgId } from "@maple/domain/http"
 import { Clock, Effect, Option, Result, Schema } from "effect"
 import { readBoundedText } from "@maple/backend/http/bounded-body"
@@ -15,6 +15,7 @@ import {
 	PlanetScaleWebhookQueue,
 	preparePlanetScaleWebhookJob,
 } from "@maple/backend/services/integrations/planetscale/PlanetScaleWebhookQueue"
+import { textResponse } from "./responses"
 
 // Public PlanetScale webhook receiver. NOT behind auth — authenticity comes
 // from the HMAC secret PlanetScale generated for the webhook Maple registered on
@@ -29,8 +30,6 @@ const ROUTE = "/api/integrations/planetscale/webhook/:connectionId"
 
 /** A delivery is a few kilobytes; this is read before the signature can be checked. */
 const PLANETSCALE_WEBHOOK_MAX_BYTES = 1024 * 1024
-
-const textResponse = (body: string, status: number) => HttpServerResponse.text(body, { status })
 
 const decodeOrgIdSync = Schema.decodeUnknownSync(OrgId)
 

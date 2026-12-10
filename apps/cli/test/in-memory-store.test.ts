@@ -151,7 +151,9 @@ describe("inMemoryStartFailuresKey", () => {
 		const exitCode = process.exitCode
 		expect(Exit.isFailure(await fail())).toBe(true)
 		await fail()
-		process.exitCode = exitCode
+		// `?? 0`, not the raw value: assigning `undefined` back is a no-op in Bun, so the 78 a
+		// chDB refusal sets would leak out and fail the whole run with every test passing.
+		process.exitCode = exitCode ?? 0
 
 		const record = await Effect.runPromise(
 			readStartFailureRecord(key).pipe(Effect.provide(BunServices.layer)),

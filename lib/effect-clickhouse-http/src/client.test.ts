@@ -52,7 +52,12 @@ describe("HTTP request contract", () => {
 				Effect.gen(function* () {
 					const client = yield* make({
 						...config,
-						settings: { max_threads: 1, max_execution_time: 5 },
+						settings: {
+							max_threads: 1,
+							max_execution_time: 5,
+							readonly: 1,
+							max_memory_usage: 1_000_000,
+						},
 					})
 					const query = client.query({
 						sql: "SELECT 42 AS n -- last comment",
@@ -116,6 +121,9 @@ describe("HTTP request contract", () => {
 		"https://warehouse.example/#secret",
 		"https://warehouse.example/?query=SELECT+2",
 		"https://warehouse.example/?password=p",
+		"https://warehouse.example/?session_id=s1",
+		"https://warehouse.example/?session_check=1",
+		"https://warehouse.example/?session_timeout=60",
 	]) {
 		it.effect(`rejects ambiguous or invalid endpoint ${url}`, () =>
 			withFetch(
@@ -253,6 +261,20 @@ describe("response errors and resource ownership", () => {
 			{},
 			"57",
 			"TABLE_ALREADY_EXISTS",
+		],
+		[
+			500,
+			"Code: 999. DB::Exception: Unknown table '(TIMEOUT_EXCEEDED)'. (UNKNOWN_TABLE) (version 25.8.40.3 (official build))",
+			{ "x-clickhouse-exception-code": "60" },
+			"60",
+			"UNKNOWN_TABLE",
+		],
+		[
+			500,
+			"Code: 47. DB::Exception: Unknown expression '(MEMORY_LIMIT_EXCEEDED)' in query. (UNKNOWN_IDENTIFIER) (query_id=abc-123)",
+			{},
+			"47",
+			"UNKNOWN_IDENTIFIER",
 		],
 	] as const) {
 		it.effect(`preserves HTTP ${status} and server identity ${expectedCode ?? "none"}`, () =>

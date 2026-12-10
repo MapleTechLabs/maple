@@ -7,26 +7,25 @@ import {
 	HashMap,
 	Option,
 	Ref,
+	Result,
 	Schedule,
 	Schema,
 	Array as Arr,
 	String as Str,
 } from "effect"
 import { trackOutboundSlot } from "@maple/cache"
+import { MAX_RAW_SQL_RESULT_BYTES, MAX_RAW_SQL_RESULT_ROWS } from "@maple/domain/raw-sql"
+import { WarehouseQueryRequest, WarehouseQueryResponse } from "@maple/domain/http/warehouse"
 import {
-	MAX_RAW_SQL_RESULT_BYTES,
-	MAX_RAW_SQL_RESULT_ROWS,
 	RawSqlValidationError,
-	WarehouseQueryRequest,
 	WarehouseQueryError,
-	WarehouseQueryResponse,
 	WarehouseResultDecodeError,
 	WarehouseScopeError,
 	WarehouseUpstreamError,
 	WarehouseValidationError,
-} from "@maple/domain/http"
+} from "@maple/domain/http/warehouse-errors"
 import type { WarehouseQueryName } from "@maple/domain/warehouse-queries"
-import { compilePipeQuery, type CompiledQuery, type TenantScope } from "../ch"
+import { compilePipeQuery, type CompiledQuery, type PipeRowMap, type TenantScope } from "../ch"
 import { parseStatement, withFormat, withSettings } from "@maple-dev/effect-orm/sql"
 import type { WarehouseDriverError } from "./driver-error"
 import type { WarehouseExecutorApi } from "../observability"
@@ -45,6 +44,8 @@ import {
 	type WarehouseReadExecutionError,
 } from "./errors"
 import { WarehouseResponseLimitError, type WarehouseResponseLimits } from "./response-limits"
+import { RAW_SQL_ROW_CAP_MESSAGE, type PreparedRawSqlSql } from "../runtime/raw-sql"
+import { canonicalJSON } from "@maple/query-client"
 import {
 	SQL_LOG_MAX,
 	SQL_TRACE_MAX,
@@ -83,15 +84,17 @@ import {
 } from "../capabilities"
 
 const CLIENT_CACHE_TTL_MS = 30_000
+const MAX_CLIENT_CACHE_ENTRIES = 256
 /**
  * Only BYO ClickHouse is probed now, and its answer changes solely when the
  * user migrates their cluster. The cache is isolate-local (and there are two
  * per isolate), so the TTL — not the map — is what bounds probe volume.
  */
 const CAPABILITIES_CACHE_TTL_MS = 60 * 60_000
+const MAX_CAPABILITIES_CACHE_ENTRIES = 256
 const CAPABILITIES_INSPECTION_TIMEOUT = Duration.seconds(2)
 const WarehouseCapabilityMetadataTarget = Schema.Literals(["version", "indexes", "columns", "settings"])
-type WarehouseCapabilityMetadataTarget = Schema.Schema.Type<typeof WarehouseCapabilityMetadataTarget>
+type WarehouseCapabilityMetadataTarget = typeof WarehouseCapabilityMetadataTarget.Type
 
 /** SQL that reached the executor still carrying a `__PARAM_…__` placeholder. */
 class UnresolvedQueryParamError extends Schema.TaggedError<UnresolvedQueryParamError>()(
@@ -110,8 +113,10 @@ class WarehouseCapabilityProbeError extends Schema.TaggedError<WarehouseCapabili
 
 const CAPABILITY_AWARE_PIPES: ReadonlySet<string> = new Set([
 	"list_logs",
+	"list_log_pattern_samples",
 	"logs_count",
 	"list_traces",
+	"traces_facets",
 	"custom_traces_timeseries",
 	"custom_traces_breakdown",
 	// Routes off the operation rollups only on a cluster the probe saw them on.
@@ -143,8 +148,37 @@ const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
 
 const sqlClientCacheKey = (config: ResolvedWarehouseConfig): string =>
 	config.kind === "tinybird"
-		? `tinybird:${config.host}:${config.token}`
-		: `${config.kind}:${config.url}:${config.username}:${config.password}:${config.database}`
+		? canonicalJSON(["tinybird", config.host, config.token])
+		: canonicalJSON([
+				config.kind,
+				config.url,
+				config.username,
+				config.password,
+				config.database,
+				config.headers ?? {},
+			])
+
+const putBoundedCache = <V extends { readonly expiresAt: number }>(
+	cache: HashMap.HashMap<string, V>,
+	key: string,
+	value: V,
+	nowMs: number,
+	maxEntries: number,
+): HashMap.HashMap<string, V> => {
+	let next = HashMap.set(cache, key, value)
+	if (HashMap.size(next) <= maxEntries) return next
+	next = HashMap.filter(next, (entry, entryKey) => entryKey === key || entry.expiresAt > nowMs)
+	if (HashMap.size(next) <= maxEntries) return next
+	const evictable = Arr.filter(Array.from(HashMap.entries(next)), ([entryKey]) => entryKey !== key).sort(
+		([, a], [, b]) => a.expiresAt - b.expiresAt,
+	)
+	const excess = HashMap.size(next) - maxEntries
+	for (let i = 0; i < excess && i < evictable.length; i++) {
+		const victim = evictable[i]
+		if (victim !== undefined) next = HashMap.remove(next, victim[0])
+	}
+	return next
+}
 
 // Only retry transient upstream failures (5xx, 408, rate-limit 429s, network blips). Non-transient
 // errors (auth, config, schema_drift, query) re-fail immediately — there's nothing to
@@ -152,7 +186,11 @@ const sqlClientCacheKey = (config: ResolvedWarehouseConfig): string =>
 // tail latency: at concurrency=4 in the alerting tick, a fully-degraded warehouse can
 // still let the tick finish within its 60s window.
 // `Schedule.max` recurs only while every schedule does, so `recurs(2)` is the cap.
-const TRANSIENT_RETRY_SCHEDULE = Schedule.max([Schedule.exponential("100 millis", 2.0), Schedule.recurs(2)])
+const MAX_TRANSIENT_RETRIES = 2
+const TRANSIENT_RETRY_SCHEDULE = Schedule.max([
+	Schedule.exponential("100 millis", 2.0),
+	Schedule.recurs(MAX_TRANSIENT_RETRIES),
+])
 
 // A 429 naming a daily or quota limit ("daily request limit exceeded (1000/day)") cannot
 // clear within the backoff, so retrying only adds latency. vCPU limits can clear and still retry.
@@ -178,6 +216,10 @@ const isTransientUpstreamError = (error: unknown): error is WarehouseUpstreamErr
 // WarehouseQueryError, so it fails fast instead of feeding the retry loop.
 const CLIENT_TIMEOUT_BUFFER_MS = 5_000
 const MANAGED_QUERY_HARD_TIMEOUT_MS = 30_000
+/** Backoff headroom above `(1 + MAX_TRANSIENT_RETRIES)` full attempt budgets. */
+const RETRY_TOTAL_DEADLINE_SLACK_MS = 1_000
+/** Staged telemetry threshold before enforcing a hard default response byte cap. */
+const LARGE_RESPONSE_BYTES_WARNING = 16 * 1024 * 1024
 
 const clientTimeoutMs = (
 	profile: QueryProfileName | undefined,
@@ -266,11 +308,17 @@ export const makeWarehouseExecutor = (deps: WarehouseExecutorDeps): WarehouseQue
 			}
 			const client = yield* deps.createClient(config)
 			yield* Ref.update(clientCache, (current) =>
-				HashMap.set(current, cacheKey, {
-					client,
-					cacheKey: configKey,
-					expiresAt: nowMs + CLIENT_CACHE_TTL_MS,
-				}),
+				putBoundedCache(
+					current,
+					cacheKey,
+					{
+						client,
+						cacheKey: configKey,
+						expiresAt: nowMs + CLIENT_CACHE_TTL_MS,
+					},
+					nowMs,
+					MAX_CLIENT_CACHE_ENTRIES,
+				),
 			)
 			return client
 		})
@@ -440,11 +488,17 @@ WHERE name = 'enable_full_text_index'`,
 		).pipe(
 			Effect.tap((result) =>
 				Ref.update(capabilitiesCache, (current) =>
-					HashMap.set(current, resolved.clientCacheKey, {
-						capabilities: result,
-						cacheKey: configKey,
-						expiresAt: nowMs + CAPABILITIES_CACHE_TTL_MS,
-					}),
+					putBoundedCache(
+						current,
+						resolved.clientCacheKey,
+						{
+							capabilities: result,
+							cacheKey: configKey,
+							expiresAt: nowMs + CAPABILITIES_CACHE_TTL_MS,
+						},
+						nowMs,
+						MAX_CAPABILITIES_CACHE_ENTRIES,
+					),
 				),
 			),
 			Effect.withSpan("WarehouseQueryService.inspectCapabilities", {
@@ -535,7 +589,11 @@ WHERE name = 'enable_full_text_index'`,
 			tenant,
 			purpose,
 			pipe,
-			execution === "trusted" ? { kind: "tenant", sql } : undefined,
+			execution === "trusted"
+				? { kind: "tenant", sql }
+				: execution === "cross-org"
+					? { kind: "cross-org" }
+					: undefined,
 		)
 		// Safety net for the silent-empty-table failure: an ingest-pinned table
 		// read against an org's own BYO ClickHouse returns no rows, not an error.
@@ -563,9 +621,10 @@ WHERE name = 'enable_full_text_index'`,
 		// Target identity, so a read joins the same service-map node the ingest
 		// gateway writes to instead of collapsing into a nameless per-system one.
 		yield* Effect.annotateCurrentSpan(warehouseTargetAttributes(resolved.config))
+		const resolvedSettings = resolveSettings(options)
 		const settings = dialect.stripTinybirdRestrictedSettings
-			? stripTinybirdRestrictedSettings(resolveSettings(options))
-			: resolveSettings(options)
+			? stripTinybirdRestrictedSettings(resolvedSettings)
+			: resolvedSettings
 		// Parsed once here and passed to the driver as a statement, so no driver
 		// re-derives from SQL text which terminal clauses it already carries.
 		const parsed = parseStatement(sql)
@@ -587,17 +646,16 @@ WHERE name = 'enable_full_text_index'`,
 		const finalSql = statement.text
 		const sqlLength = finalSql.length
 		const sqlTruncated = sqlLength > SQL_TRACE_MAX
+		const redactedSql = redactSqlLiterals(finalSql)
+		const bodyFingerprint = fingerprintSql(statement.body)
 		// Literals are customer data; the length and fingerprint below still describe the real statement.
-		yield* Effect.annotateCurrentSpan(
-			"db.query.text",
-			truncateSql(redactSqlLiterals(finalSql), SQL_TRACE_MAX),
-		)
+		yield* Effect.annotateCurrentSpan("db.query.text", truncateSql(redactedSql, SQL_TRACE_MAX))
 		yield* Effect.annotateCurrentSpan("db.query.length", sqlLength)
 		yield* Effect.annotateCurrentSpan("db.query.truncated", sqlTruncated)
 		// Fingerprint the body, not the rendered statement: SETTINGS and FORMAT
 		// vary with the backend and the cost profile, and hashing them forks one
 		// query into several shapes in the query-shape rollup, which keys on this.
-		yield* Effect.annotateCurrentSpan("db.query.fingerprint", fingerprintSql(statement.body))
+		yield* Effect.annotateCurrentSpan("db.query.fingerprint", bodyFingerprint)
 		// The conventions' low-cardinality identity: verb, first table, and their
 		// summary. Identical to what the shape rollup derives when the summary is
 		// absent, so emitting it forks no existing shape.
@@ -619,6 +677,10 @@ WHERE name = 'enable_full_text_index'`,
 		)
 		const attemptTimeoutMs = clientTimeoutMs(options?.profile, settings?.maxExecutionTime)
 		const retryAttempts = yield* Ref.make(0)
+		const isBudgetedLimit = <E>(
+			error: E | WarehouseResponseLimitError,
+		): error is WarehouseResponseLimitError =>
+			responseLimits !== undefined && Schema.is(WarehouseResponseLimitError)(error)
 		// A caller-supplied budget wins: a trusted query that knows its own response
 		// can blow the Worker heap (session replay's rrweb payloads) opts in
 		// explicitly. Raw SQL keeps its standing caps.
@@ -641,14 +703,25 @@ WHERE name = 'enable_full_text_index'`,
 					Effect.mapError((error) =>
 						Schema.is(WarehouseResponseLimitError)(error)
 							? // Only raw SQL restates this as a validation error — there the
-								// oversized result IS the caller's query problem. For a trusted
-								// query the limit is ours, so it propagates unchanged and the
-								// caller maps it to a domain error. Either way it never becomes a
-								// WarehouseUpstreamError, so the transient retry loop skips it
-								// instead of re-running a read that already exhausted the heap.
+								// oversized result IS the caller's query problem. For a budgeted
+								// trusted query the limit is explicit and propagates to the caller;
+								// for an unbudgeted trusted query (e.g. hitting the native driver's
+								// 16 MiB per-row ceiling), map to a non-transient WarehouseQueryError
+								// so the error channel matches TrustedSqlError and never retries.
 								execution === "raw"
-								? new RawSqlValidationError({ code: "ResourceLimit", message: error.message })
-								: error
+								? new RawSqlValidationError({
+										code: "ResourceLimit",
+										// The overflow row trips the driver's row cap first; say it the way callers match it.
+										message:
+											error.kind === "rows" ? RAW_SQL_ROW_CAP_MESSAGE : error.message,
+									})
+								: responseLimits === undefined
+									? new WarehouseQueryError({
+											message: error.message,
+											pipeName: pipe,
+											cause: error,
+										})
+									: error
 							: // `execution` decides authorship: raw SQL comes from the caller (the
 								// raw_sql widget, the `run_sql` MCP tool), so an analyzer complaint
 								// about it is their typo and must keep the database's own message.
@@ -681,7 +754,7 @@ WHERE name = 'enable_full_text_index'`,
 								),
 						}),
 					)
-		const result = yield* boundedAttempt.pipe(
+		const retriedAttempt = boundedAttempt.pipe(
 			Effect.tapError((error) =>
 				isTransientUpstreamError(error) ? Ref.update(retryAttempts, (n) => n + 1) : Effect.void,
 			),
@@ -689,6 +762,27 @@ WHERE name = 'enable_full_text_index'`,
 				schedule: TRANSIENT_RETRY_SCHEDULE,
 				while: isTransientUpstreamError,
 			}),
+		)
+		const totalDeadlineMs =
+			attemptTimeoutMs === undefined
+				? undefined
+				: attemptTimeoutMs * (1 + MAX_TRANSIENT_RETRIES) + RETRY_TOTAL_DEADLINE_SLACK_MS
+		const boundedWithRetries =
+			totalDeadlineMs === undefined
+				? retriedAttempt
+				: retriedAttempt.pipe(
+						Effect.timeoutOrElse({
+							duration: Duration.millis(totalDeadlineMs),
+							orElse: () =>
+								Effect.fail(
+									new WarehouseQueryError({
+										message: `Warehouse query ${pipe} exceeded ${totalDeadlineMs}ms total retry timeout`,
+										pipeName: pipe,
+									}),
+								),
+						}),
+					)
+		const result = yield* boundedWithRetries.pipe(
 			Effect.tapError((error) =>
 				Effect.gen(function* () {
 					const nowMs = yield* Clock.currentTimeMillis
@@ -702,7 +796,8 @@ WHERE name = 'enable_full_text_index'`,
 					yield* Effect.annotateCurrentSpan("db.total_duration_ms", totalElapsedMs)
 					yield* Effect.annotateCurrentSpan("db.retry.attempts", attempts)
 					yield* Effect.annotateCurrentSpan(warehouseFailureAttributes(error))
-					yield* Effect.logError("WarehouseQueryService.executeSql failed", {
+					const log = isBudgetedLimit(error) ? Effect.logWarning : Effect.logError
+					yield* log("WarehouseQueryService.executeSql failed", {
 						pipe,
 						context: options?.context,
 						orgId: tenant.orgId,
@@ -712,23 +807,46 @@ WHERE name = 'enable_full_text_index'`,
 						errorTag: error._tag,
 						// Driver messages quote the offending value; the caller still gets the original.
 						message: redactSqlLiterals(error.message),
-						sql: truncateSql(redactSqlLiterals(finalSql), SQL_LOG_MAX),
+						sql: truncateSql(redactedSql, SQL_LOG_MAX),
 						sqlLength,
-						sqlFingerprint: fingerprintSql(finalSql),
+						sqlFingerprint: bodyFingerprint,
 						profile: options?.profile,
 					})
 				}),
 			),
+			// A bounded read's caller set the budget and handles going over it (pages
+			// smaller, or reports too large), so the span ends Ok and `executeSqlOnce` fails.
+			// Without a caller budget the client's per-row ceiling is our own failure: stays Error.
+			Effect.catchIf(isBudgetedLimit, Effect.succeed),
 		)
+		if (Schema.is(WarehouseResponseLimitError)(result)) {
+			yield* Effect.annotateCurrentSpan("maple.warehouse.response_limit", result.kind)
+			return Result.fail(result)
+		}
 
 		yield* Effect.annotateCurrentSpan("result.rowCount", result.data.length)
 		yield* Effect.annotateCurrentSpan("db.response.returned_rows", result.data.length)
+		if (result.responseBytes !== undefined) {
+			yield* Effect.annotateCurrentSpan("db.response.bytes", result.responseBytes)
+			if (result.responseBytes > LARGE_RESPONSE_BYTES_WARNING) {
+				yield* Effect.logWarning("Warehouse query returned large response body", {
+					pipe,
+					context: options?.context,
+					orgId: tenant.orgId,
+					backend: resolved.config.kind,
+					responseBytes: result.responseBytes,
+					rowCount: result.data.length,
+					sqlFingerprint: bodyFingerprint,
+					profile: options?.profile,
+				})
+			}
+		}
 		const completedAtMs = yield* Clock.currentTimeMillis
 		yield* Effect.annotateCurrentSpan("db.duration_ms", completedAtMs - sqlStartedMs)
 		yield* Effect.annotateCurrentSpan("db.total_duration_ms", completedAtMs - startedAtMs)
 		const attempts = yield* Ref.get(retryAttempts)
 		yield* Effect.annotateCurrentSpan("db.retry.attempts", attempts)
-		return result.data
+		return Result.succeed(result.data)
 	})
 
 	function executeSqlOnce(
@@ -771,7 +889,9 @@ WHERE name = 'enable_full_text_index'`,
 		execution: SqlExecution,
 		responseLimits?: WarehouseResponseLimits,
 	): Effect.Effect<ReadonlyArray<Record<string, unknown>>, BoundedTrustedSqlError | RawSqlError> {
-		return executeSqlOnceEffect(tenant, sql, pipe, options, execution, responseLimits)
+		return executeSqlOnceEffect(tenant, sql, pipe, options, execution, responseLimits).pipe(
+			Effect.flatMap(Effect.fromResult),
+		)
 	}
 
 	/**
@@ -919,8 +1039,9 @@ WHERE name = 'enable_full_text_index'`,
 			})
 		}
 
+		const normalizedOptions = withDefaultProfile(options)
 		const capabilities = CAPABILITY_AWARE_PIPES.has(payload.pipeName)
-			? yield* resolveCapabilities(tenant, options)
+			? yield* resolveCapabilities(tenant, normalizedOptions)
 			: undefined
 		if (capabilities) yield* annotateCapabilityPlan(capabilities)
 		const lowered = compilePipeQuery(
@@ -960,7 +1081,7 @@ WHERE name = 'enable_full_text_index'`,
 			compiled.sql,
 			compiled.tenantScope,
 			payload.pipeName,
-			withCapabilitySettings(capabilities, options),
+			withCapabilitySettings(capabilities, normalizedOptions),
 		)
 		const decodedRows = yield* compiled.decodeRows(rows).pipe(
 			Effect.mapError(
@@ -1047,7 +1168,7 @@ WHERE name = 'enable_full_text_index'`,
 
 	const rawSqlQuery = Effect.fn("WarehouseQueryService.rawSqlQuery")(function* (
 		tenant: ExecutionTenant,
-		sql: string,
+		sql: PreparedRawSqlSql,
 		options?: Pick<SqlQueryOptions, "profile" | "context" | "settings">,
 	) {
 		// No OrgId assertion here on purpose. This path runs user-authored SQL,
@@ -1087,6 +1208,7 @@ WHERE name = 'enable_full_text_index'`,
 			? // The capability-aware form is only reachable from the two methods that
 				// resolve capabilities first. Baseline is the conservative stand-in — it
 				// generates the widest SQL — if a caller ever reaches here without them.
+				// oxlint-disable-next-line maple/no-effect-or-die -- the executor is the seam that decides a compile failure is a defect
 				Effect.orDie(compiled(capabilities ?? baselineWarehouseCapabilities()))
 			: resolveCompiledQuery(compiled)
 
@@ -1380,16 +1502,38 @@ WHERE name = 'enable_full_text_index'`,
 		)
 	})
 
+	// `resolveCapabilities` resolves the route on its way through, so warming
+	// it warms both. `ignore` keeps a failed warm-up invisible — the real
+	// query behind it fails with its own context a moment later.
+	const warmRoute = (tenant: ExecutionTenant, options?: SqlQueryOptions): Effect.Effect<void> =>
+		resolveCapabilities(tenant, options).pipe(
+			Effect.asVoid,
+			Effect.ignore,
+			Effect.withSpan("WarehouseQueryService.warmRoute", {
+				attributes: { orgId: tenant.orgId },
+			}),
+		)
+
 	// The facade only binds the tenant and defaults `query.context` — the
 	// canonical `WarehouseQueryService.executeSql` span carries all
 	// instrumentation, so no extra span layer is added here.
 	const asExecutor = (tenant: ExecutionTenant): WarehouseExecutorApi => ({
 		orgId: tenant.orgId,
-		query: <T>(pipe: WarehouseQueryName, params: Record<string, unknown>, options?: SqlQueryOptions) =>
+		query: <P extends WarehouseQueryName>(
+			pipe: P,
+			params: Record<string, unknown>,
+			options?: SqlQueryOptions,
+		) =>
 			query(tenant, new WarehouseQueryRequest({ pipeName: pipe, params }), {
 				context: `pipe:${pipe}`,
 				...options,
-			}).pipe(Effect.map((response) => ({ data: response.data as ReadonlyArray<T> }))),
+			}).pipe(
+				Effect.map((response) => ({
+					// SAFETY: `compilePipeQuery` decodes each pipe's rows with its builder schema and
+					// `WarehouseQueryResponse` serialises wire values matching `PipeRowMap[P]`.
+					data: response.data as ReadonlyArray<PipeRowMap[P]>,
+				})),
+			),
 		compiledQuery: <T>(compiled: CompiledQueryInput<T>, options?: SqlQueryOptions) =>
 			compiledQuery(tenant, compiled, { context: "warehouseExecutor.compiledQuery", ...options }),
 		compiledQueryFirst: <T>(compiled: CompiledQueryInput<T>, options?: SqlQueryOptions) =>
@@ -1397,6 +1541,7 @@ WHERE name = 'enable_full_text_index'`,
 				context: "warehouseExecutor.compiledQueryFirst",
 				...options,
 			}),
+		warmRoute: warmRoute(tenant),
 	})
 
 	return {
@@ -1407,17 +1552,7 @@ WHERE name = 'enable_full_text_index'`,
 		compiledQueryBounded,
 		compiledQueryWithCapabilities,
 		compiledQueryFirst,
-		// `resolveCapabilities` resolves the route on its way through, so warming
-		// it warms both. `ignore` keeps a failed warm-up invisible — the real
-		// query behind it fails with its own context a moment later.
-		warmRoute: (tenant, options) =>
-			resolveCapabilities(tenant, options).pipe(
-				Effect.asVoid,
-				Effect.ignore,
-				Effect.withSpan("WarehouseQueryService.warmRoute", {
-					attributes: { orgId: tenant.orgId },
-				}),
-			),
+		warmRoute,
 		ingest,
 		asExecutor,
 	} satisfies WarehouseQueryServiceApi

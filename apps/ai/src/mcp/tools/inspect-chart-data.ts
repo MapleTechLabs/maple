@@ -1,4 +1,4 @@
-import { McpInvalidInputError, McpQueryError, type McpToolRegistrar } from "./types"
+import { McpAuthInvalidError, McpInvalidInputError, McpQueryError, type McpToolRegistrar } from "./types"
 import { Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { InspectChartDataOutput } from "@maple/domain/mcp-outputs"
 import { dataSourceEndpoint } from "@maple/widgets/dashboard"
@@ -8,7 +8,7 @@ import { truncate } from "../lib/format"
 import { resolveDashboardTimeRange } from "../lib/resolve-dashboard-time-range"
 import { resolveTimeRange } from "../lib/time"
 import { loadDashboard } from "../lib/dashboard-mutations"
-import { stringifyJson, stringifyJsonPretty } from "../lib/json"
+import { asJson, stringifyJson, stringifyJsonPretty } from "../lib/json"
 import * as P from "../lib/params"
 import { doc, type DocBlock } from "../lib/tool-doc"
 
@@ -16,10 +16,6 @@ const TOOL = "inspect_chart_data"
 
 type Output = typeof InspectChartDataOutput.Type
 type QueryResult = Output["queries"][number]
-
-/** A value as JSON, or absent when it has no JSON form. JSON text drops `undefined` keys first. */
-const asJson = (value: unknown): Option.Option<Schema.Json> =>
-	Schema.decodeOption(Schema.fromJsonString(Schema.Json))(stringifyJson(value) ?? "")
 
 const decodeRows = Schema.decodeUnknownOption(
 	Schema.fromJsonString(Schema.Array(Schema.Record(Schema.String, Schema.Json))),
@@ -104,6 +100,7 @@ export function registerInspectChartDataTool(server: McpToolRegistrar) {
 			),
 		}),
 		hints: { readOnly: true },
+		permission: "telemetry:read",
 		phrases: ["Inspecting chart data"],
 		handler: Effect.fn("McpTool.inspectChartData")(function* ({
 			dashboard_id,
@@ -272,10 +269,15 @@ export function registerInspectChartDataTool(server: McpToolRegistrar) {
 					}
 				}
 				case "skipped":
-					return yield* new McpInvalidInputError({
-						message: outcome.detail,
-						parameter: "widget_id",
-					})
+					return yield* outcome.reason === "denied"
+						? new McpAuthInvalidError({
+								message: outcome.detail,
+								reason: "insufficient_permission",
+							})
+						: new McpInvalidInputError({
+								message: outcome.detail,
+								parameter: "widget_id",
+							})
 				case "inspection_error":
 					return yield* new McpQueryError({
 						message: `Inspection failed unexpectedly: ${outcome.message}`,

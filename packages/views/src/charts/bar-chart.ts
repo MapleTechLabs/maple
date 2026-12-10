@@ -1,14 +1,10 @@
-import { cn } from "@maple/ui/lib/utils"
-import { Option, Array as Arr, Record as Rec } from "effect"
-import { Submodel } from "foldkit"
-import type { Attribute, Html } from "foldkit/html"
-import type { Message, Model } from "./chart"
-import { type ChartHostName, MeasureChartContainer } from "./chart-mounts"
-import { hiddenChartKeys, type SeriesMark, timeseriesLegend } from "./timeseries-legend"
+import { Array as Arr, Record as Rec } from "effect"
+import type { Model } from "./chart"
+import { type ChartHostName } from "./chart-mounts"
+import { hiddenChartKeys, type SeriesMark, type TimeseriesLegendInputs } from "./timeseries-legend"
 import { bucketTimeseries, MAX_BAR_SERIES, OTHER_LABEL } from "./series/bucket-series"
-import { ChartSpec, ChartTooltip, rowsCache, specCache, type TimeseriesAxisSpec } from "./chart-spec"
-import { bucketTooltipBody } from "./bucket-tooltip"
-import { plotFrame } from "./plot-frame"
+import { ChartSpec, rowsCache, specCache, type TimeseriesAxisSpec } from "./chart-spec"
+import { muteColor } from "./oklch"
 import { resolveColor, type ThemeColors } from "./theme-colors"
 import { type RateBasis, SERIES_FALLBACK_COLOR, seriesColorTokens, seriesDefinitionsOf } from "./timeseries"
 
@@ -22,7 +18,14 @@ export const BAR_CHART_TOKENS = [
 	"var(--chart-3)",
 	"var(--chart-4)",
 	"var(--chart-5)",
+	"var(--severity-trace)",
+	"var(--severity-debug)",
+	"var(--severity-info)",
+	"var(--severity-warn)",
+	"var(--severity-error)",
+	"var(--severity-fatal)",
 	"var(--muted-foreground)",
+	"--card",
 ]
 
 export interface BarChartInputs {
@@ -35,12 +38,12 @@ export interface BarChartInputs {
 	readonly timeZone?: string | undefined
 	/** The clock the in-flight tail is judged against. */
 	readonly nowMs: number
-	readonly stacked?: boolean
-	readonly className?: string
-	readonly showTooltip?: boolean
+	readonly stacked?: boolean | undefined
+	readonly className?: string | undefined
+	readonly showTooltip?: boolean | undefined
 	readonly axis?: TimeseriesAxisSpec | undefined
 	readonly legend?: "hidden" | "visible" | "right" | undefined
-	readonly seriesStats?: boolean
+	readonly seriesStats?: boolean | undefined
 	/** A mark beside each series' name in the compact legend, by the series' label. */
 	readonly seriesMarks?: Readonly<Record<string, SeriesMark>> | undefined
 	/** A named chart host that draws only this chart (`"bar"`); the full host when absent. */
@@ -68,11 +71,16 @@ const barSpec = specCache(
 		ChartSpec.QueryBuilderBar({ data, ...rest }),
 )
 
-export const view = Submodel.defineView<Model, Message, BarChartInputs>((model, inputs, h) => {
+/** The series, legend inputs and spec the inputs draw; shared with the Effect UI port. */
+export const barChartParts = (model: Model, inputs: BarChartInputs) => {
 	const data = bucketBarSeries(inputs.data)
 	const { definitions } = seriesDefinitionsOf(data)
 	const tokens = seriesColorTokens(definitions)
-	const otherColor = resolveColor(inputs.theme, "--muted-foreground")
+	const otherColor = muteColor(
+		resolveColor(inputs.theme, "--muted-foreground"),
+		resolveColor(inputs.theme, "--card"),
+		0.52,
+	)
 	const colors = Rec.fromEntries(
 		Arr.map(definitions, (definition) => [
 			definition.chartKey,
@@ -92,49 +100,27 @@ export const view = Submodel.defineView<Model, Message, BarChartInputs>((model, 
 		mark: inputs.seriesMarks?.[definition.rawKey],
 	}))
 	const hidden = hiddenChartKeys(model.hiddenKeys, definitions)
-	const tooltipBody = (portal: Attribute<Message>): Option.Option<Html> =>
-		Option.flatMap(model.tooltip, (tooltip) =>
-			ChartTooltip.match(tooltip, {
-				Bucket: (bucket) => Option.some(bucketTooltipBody(h, bucket, portal)),
-				PieSlice: () => Option.none(),
-				NumericBin: () => Option.none(),
-				CategoricalBin: () => Option.none(),
-				HeatmapSlot: () => Option.none(),
-			}),
-		)
-	return h.div(
-		[h.Class(cn("h-full w-full", inputs.className)), h.OnMount(MeasureChartContainer())],
-		[
-			plotFrame(h, {
-				chartId: inputs.chartId,
-				className: "h-full w-full",
-				ariaLabel: "Time series",
-				...(inputs.host === undefined ? undefined : { host: inputs.host }),
-				spec: barSpec(data, {
-					colors,
-					fallbackColor: SERIES_FALLBACK_COLOR,
-					unit: inputs.unit ?? null,
-					...(inputs.rateBasis === undefined ? undefined : { rateBasis: inputs.rateBasis }),
-					timeZone: inputs.timeZone ?? null,
-					nowMs: inputs.nowMs,
-					stacked: inputs.stacked ?? false,
-					showTooltip: inputs.showTooltip ?? true,
-					...(hidden.length === 0 ? undefined : { hidden }),
-					...(inputs.axis === undefined ? undefined : { axis: inputs.axis }),
-				}),
-				legend: timeseriesLegend(h, model, {
-					series,
-					data,
-					definitions,
-					unit: inputs.unit,
-					rateBasis: inputs.rateBasis ?? "per_bucket",
-					nowMs: inputs.nowMs,
-					legend: inputs.legend,
-					seriesStats: inputs.seriesStats === true,
-				}),
-				legendPlacement: inputs.legend === "right" ? "right" : "bottom",
-				tooltipBody,
-			}),
-		],
-	)
-})
+	const spec = barSpec(data, {
+		colors,
+		fallbackColor: SERIES_FALLBACK_COLOR,
+		unit: inputs.unit ?? null,
+		...(inputs.rateBasis === undefined ? undefined : { rateBasis: inputs.rateBasis }),
+		timeZone: inputs.timeZone ?? null,
+		nowMs: inputs.nowMs,
+		stacked: inputs.stacked ?? false,
+		showTooltip: inputs.showTooltip ?? true,
+		...(hidden.length === 0 ? undefined : { hidden }),
+		...(inputs.axis === undefined ? undefined : { axis: inputs.axis }),
+	})
+	const legend: TimeseriesLegendInputs = {
+		series,
+		data,
+		definitions,
+		unit: inputs.unit,
+		rateBasis: inputs.rateBasis ?? "per_bucket",
+		nowMs: inputs.nowMs,
+		legend: inputs.legend,
+		seriesStats: inputs.seriesStats === true,
+	}
+	return { legend, spec }
+}

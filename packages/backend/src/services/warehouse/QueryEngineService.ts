@@ -15,6 +15,7 @@ import {
 	makeQueryEngineEvaluateSeries,
 	makeQueryEngineExecute,
 	resolveDirectRouteCachePolicy,
+	timeRangeCache,
 	validateTimeRange,
 	withTimeout,
 	type BucketGroupObs,
@@ -42,6 +43,7 @@ import {
 import { EdgeCacheService } from "@maple/cache"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { PromqlQueryService } from "@maple/backend/services/promql/PromqlQueryService"
+import { effectiveDataScopeKey } from "@maple/backend/services/warehouse/data-scope"
 import * as QueryEngineMetrics from "@maple/backend/observability/QueryEngineMetrics"
 
 // QueryEngineService — caching + orchestration. The pure lowering (validation,
@@ -216,6 +218,7 @@ export class QueryEngineService extends Context.Service<QueryEngineService, Quer
 
 			const canonicalResultCache = <Payload, Row>(
 				tenant: TenantContext,
+				dataScopeKey: string,
 				definition: QueryDefinition<Payload, Row>,
 				input: Payload,
 				nowMs: number,
@@ -226,6 +229,7 @@ export class QueryEngineService extends Context.Service<QueryEngineService, Quer
 				return {
 					key: buildDirectRouteCacheKey(
 						tenant.orgId,
+						dataScopeKey,
 						definition.id,
 						queryDefinitionCacheIdentity(definition, input),
 						policy,
@@ -265,12 +269,26 @@ export class QueryEngineService extends Context.Service<QueryEngineService, Quer
 			const legacyBlobCachedExecute = Effect.fn("QueryEngineService.legacyBlobCachedExecute")(
 				function* (tenant: TenantContext, request: QueryEngineExecuteRequest) {
 					const startMs = yield* Clock.currentTimeMillis
+					// The same scope the read runs under, so a limited role never shares an entry.
+					const dataScopeKey = yield* effectiveDataScopeKey(tenant)
 					const canonical = migratedDefinitionFor(request)?.apply((definition, input) =>
-						canonicalResultCache(tenant, definition, input, startMs),
+						canonicalResultCache(tenant, dataScopeKey, definition, input, startMs),
 					)
-					const key = canonical?.key ?? buildCacheKey(tenant.orgId, request)
+					const queryKind = request.query.kind
+					const timeRangePolicy =
+						canonical === undefined && (queryKind === "breakdown" || queryKind === "sparklines")
+							? timeRangeCache(
+									{ startTime: request.startTime, endTime: request.endTime },
+									startMs,
+								)
+							: undefined
+					const key =
+						canonical?.key ??
+						buildCacheKey(tenant.orgId, dataScopeKey, request, timeRangePolicy?.snapWindowSeconds)
 					const ttlSeconds =
-						canonical?.policy.ttlSeconds ?? cacheTtlForQueryKind(request.query.kind)
+						canonical?.policy.ttlSeconds ??
+						timeRangePolicy?.ttlSeconds ??
+						cacheTtlForQueryKind(queryKind)
 					const { value, hit } = yield* edgeCache.getOrCompute(
 						{
 							bucket: "qe-execute",
@@ -320,6 +338,7 @@ export class QueryEngineService extends Context.Service<QueryEngineService, Quer
 				const outcome = yield* bucketCache.getOrComputeBuckets(
 					{
 						orgId: tenant.orgId,
+						dataScopeKey: yield* effectiveDataScopeKey(tenant),
 						query: cacheQuery,
 						bucketSeconds,
 						startMs: range.startMs,
@@ -494,7 +513,14 @@ export class QueryEngineService extends Context.Service<QueryEngineService, Quer
 						// with its own error channel and span, exactly as before.
 						yield* warehouse.warmRoute(tenant)
 						const policy = resolveDirectRouteCachePolicy(policyInput)
-						const key = buildDirectRouteCacheKey(tenant.orgId, routeName, payload, policy)
+						const dataScopeKey = yield* effectiveDataScopeKey(tenant)
+						const key = buildDirectRouteCacheKey(
+							tenant.orgId,
+							dataScopeKey,
+							routeName,
+							payload,
+							policy,
+						)
 						const { value, hit } = yield* edgeCache.getOrCompute(
 							{
 								bucket: "qe-direct",

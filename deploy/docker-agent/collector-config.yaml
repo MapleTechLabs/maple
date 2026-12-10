@@ -125,6 +125,15 @@ exporters:
     compression: gzip
     headers:
       x-maple-ingest-key: ${env:MAPLE_INGEST_KEY}
+    retry_on_failure:
+      enabled: true
+      initial_interval: 1s
+      max_interval: 30s
+      max_elapsed_time: 300s
+    sending_queue:
+      enabled: true
+      num_consumers: 4
+      queue_size: 5000
 
 service:
   extensions: [health_check, file_storage]

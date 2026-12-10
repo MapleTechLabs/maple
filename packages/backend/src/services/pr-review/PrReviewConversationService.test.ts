@@ -12,12 +12,13 @@ import {
 	type PullRequestCiApprovedJob,
 	type PullRequestCommentJob,
 	type PullRequestHead,
+	VcsRepoPersistenceError,
 } from "@maple/domain/http"
 import { fakeChatSessionsLayer } from "@maple/backend/testing/chat-sessions-fake"
 import { envPorts } from "@maple/backend/platform/env-ports"
-import { Effect, Layer, Option, Schema } from "effect"
+import { Deferred, Effect, Fiber, Layer, Option, Schema, Array as Arr, Stream } from "effect"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { PrReviewFindings } from "@maple/db/tables"
+import { PrReviewFindings, PrReviewReplies } from "@maple/db/tables"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import {
@@ -36,6 +37,7 @@ import { FindingEmbedder } from "./FindingEmbedder"
 import { PrReviewService } from "./PrReviewService"
 import { PrReviewTelemetryService } from "./telemetry/PrReviewTelemetryService"
 import { applyEdits, editablePath, PrReviewConversationService } from "./PrReviewConversationService"
+import { at } from "../../testing/indexed"
 
 const trackedDbs: TestDb[] = []
 afterEach(() => cleanupTestDbs(trackedDbs))
@@ -94,11 +96,25 @@ const layerFor = (
 		readonly livePr?: { current: PullRequestHead }
 		/** Present and true: posting an answer fails. */
 		readonly postFails?: { value: boolean }
+		/** Present: posting signals it started, then never returns. */
+		readonly postHangs?: Deferred.Deferred<void>
+		/** Repository lookups by id that still succeed; each one spends one, then they fail. */
+		readonly repoLookups?: { left: number }
 		readonly files?: Readonly<Record<string, string>>
 	} = {},
 ) => {
 	const unused = () => Effect.die("not used by the conversation service")
 	const provider: VcsProviderClient = {
+		fetchRefusedPushes: unused,
+		repositorySizeBytes: unused,
+		fetchTreeFiles: unused,
+		fetchBlobText: unused,
+		fetchWorkflowJobAnnotations: unused,
+		streamWorkflowJobLog: () => Stream.die("not used by the review service"),
+		canReadRuleSuites: unused,
+		canReadWorkflowLogs: unused,
+		fetchBillingUsage: unused,
+		installationSettingsUrl: () => "https://github.com/settings/installations/1",
 		id: "github",
 		reviewerMention: "@maple-review-bot",
 		webhookSignatureHeader: "x-hub-signature-256",
@@ -136,19 +152,21 @@ const layerFor = (
 		fetchChangesSince: unused,
 		fetchPullRequestHead: () => Effect.sync(() => options.livePr?.current ?? options.pr ?? head()),
 		postPullRequestReply: (_installation, _repo, input) =>
-			options.postFails?.value === true
-				? Effect.die("GitHub is down")
-				: Effect.sync(() => {
-						recorded.posted.push({
-							body: input.body,
-							...(input.threadRootId === undefined
-								? undefined
-								: { threadRootId: input.threadRootId }),
-						})
-						return {
-							url: `https://github.com/octo/repo/pull/612#reply-${recorded.posted.length}`,
-						}
-					}),
+			options.postHangs !== undefined
+				? Effect.andThen(Deferred.succeed(options.postHangs, undefined), Effect.never)
+				: options.postFails?.value === true
+					? Effect.die("GitHub is down")
+					: Effect.sync(() => {
+							recorded.posted.push({
+								body: input.body,
+								...(input.threadRootId === undefined
+									? undefined
+									: { threadRootId: input.threadRootId }),
+							})
+							return {
+								url: `https://github.com/octo/repo/pull/612#reply-${recorded.posted.length}`,
+							}
+						}),
 		reactToComment: (_installation, _repo, input) =>
 			Effect.sync(() => {
 				recorded.reactions.push(`${input.commentId}:${input.content}`)
@@ -200,8 +218,22 @@ const layerFor = (
 			abort: async () => undefined,
 		})),
 	)
+	const repoLookups = options.repoLookups
+	const repository =
+		repoLookups === undefined
+			? testRepoLayer(testDb)
+			: Layer.effect(
+					VcsRepository,
+					Effect.map(VcsRepository, (repo) => ({
+						...repo,
+						getRepositoryById: (...args: Parameters<typeof repo.getRepositoryById>) =>
+							repoLookups.left-- > 0
+								? repo.getRepositoryById(...args)
+								: Effect.fail(new VcsRepoPersistenceError({ message: "database is down" })),
+					})),
+				).pipe(Layer.provide(testRepoLayer(testDb)))
 	const base = Layer.mergeAll(
-		testRepoLayer(testDb),
+		repository,
 		registry,
 		testDb.layer,
 		workerEnv,
@@ -442,6 +474,166 @@ describe("PrReviewConversationService", () => {
 				"duplicate",
 			)
 		}).pipe(Effect.provide(layerFor(testDb, recorded)))
+	})
+
+	it.effect("posts once when the same answer is submitted twice at the same time", () => {
+		const testDb = createTestDb(trackedDbs)
+		const recorded = record()
+		return Effect.gen(function* () {
+			yield* seed
+			const conversations = yield* PrReviewConversationService
+			const outcome = yield* conversations.onPullRequestComment(orgId, comment())
+			const answers = yield* Effect.all(
+				[
+					conversations.submitReply(orgId, outcome.replyId!, "First."),
+					conversations.submitReply(orgId, outcome.replyId!, "First."),
+				],
+				{ concurrency: "unbounded" },
+			)
+			assert.lengthOf(recorded.posted, 1)
+			assert.sameMembers(answers, [
+				"Reply posted.",
+				"This reply is already settled; nothing was posted.",
+			])
+		}).pipe(Effect.provide(layerFor(testDb, recorded)))
+	})
+
+	it.effect("closes a reply evicted mid-post without telling the pull request it failed", () => {
+		const testDb = createTestDb(trackedDbs)
+		const recorded = record()
+		return Effect.gen(function* () {
+			yield* seed
+			const database = yield* Database
+			const conversations = yield* PrReviewConversationService
+			const outcome = yield* conversations.onPullRequestComment(orgId, comment())
+			const replyId = outcome.replyId!
+			// The object went down after the claim: what it pushed or posted is unknown.
+			yield* database.execute((db) =>
+				db.run(
+					PG.update(PrReviewReplies)
+						.set({ status: "posting" })
+						.where(($) => [$.id.eq(replyId)]),
+				),
+			)
+			yield* conversations.failReply(orgId, replyId, "interrupted: evicted")
+			assert.lengthOf(recorded.posted, 0, 'no "couldn\'t finish" next to a real answer')
+			const rows = yield* database.execute((db) =>
+				db.run(
+					PG.from(PrReviewReplies)
+						.select("status", "error")
+						.where(($) => [$.id.eq(replyId)]),
+				),
+			)
+			assert.deepEqual(rows, [
+				{ status: "completed", error: "interrupted while posting the answer: interrupted: evicted" },
+			])
+			// And a late answer from the dead attempt posts nothing.
+			yield* conversations.submitReply(orgId, replyId, "Late.")
+			assert.lengthOf(recorded.posted, 0)
+		}).pipe(Effect.provide(layerFor(testDb, recorded)))
+	})
+
+	it.effect("closes a reply whose post was interrupted, and keeps it closed", () => {
+		const testDb = createTestDb(trackedDbs)
+		const recorded = record()
+		const postHangs = Deferred.makeUnsafe<void>()
+		return Effect.gen(function* () {
+			yield* seed
+			const database = yield* Database
+			const conversations = yield* PrReviewConversationService
+			const outcome = yield* conversations.onPullRequestComment(orgId, comment())
+			const replyId = outcome.replyId!
+			// The turn is aborted while the answer is being posted.
+			const submitting = yield* Effect.forkChild(conversations.submitReply(orgId, replyId, "Answer."))
+			yield* Deferred.await(postHangs)
+			yield* Fiber.interrupt(submitting)
+			yield* conversations.failReply(orgId, replyId, "the turn failed")
+			assert.lengthOf(recorded.posted, 0)
+			const rows = yield* database.execute((db) =>
+				db.run(
+					PG.from(PrReviewReplies)
+						.select("status", "error")
+						.where(($) => [$.id.eq(replyId)]),
+				),
+			)
+			assert.deepEqual(rows, [{ status: "completed", error: "interrupted while posting the answer" }])
+		}).pipe(Effect.provide(layerFor(testDb, recorded, { postHangs })))
+	})
+
+	it.effect("hands a reply back when it fails before anything reached the pull request", () => {
+		const testDb = createTestDb(trackedDbs)
+		const recorded = record()
+		const repoLookups = { left: Number.POSITIVE_INFINITY }
+		return Effect.gen(function* () {
+			yield* seed
+			const database = yield* Database
+			const conversations = yield* PrReviewConversationService
+			const outcome = yield* conversations.onPullRequestComment(orgId, comment())
+			const replyId = outcome.replyId!
+			const status = () =>
+				database.execute((db) =>
+					db.run(
+						PG.from(PrReviewReplies)
+							.select("status", "error")
+							.where(($) => [$.id.eq(replyId)]),
+					),
+				)
+			const before = yield* status()
+			repoLookups.left = 0
+			const failed = yield* Effect.flip(conversations.submitReply(orgId, replyId, "Answer."))
+			assert.equal(failed._tag, "@maple/http/pr-review/PrReviewPersistenceError")
+			assert.deepEqual(yield* status(), before)
+			repoLookups.left = Number.POSITIVE_INFINITY
+			yield* conversations.failReply(orgId, replyId, "the turn failed")
+			assert.deepEqual(
+				Arr.map(recorded.posted, (post) => post.body),
+				["I couldn't finish answering this. Mention me again to retry."],
+			)
+			assert.deepEqual(yield* status(), [{ status: "failed", error: "the turn failed" }])
+		}).pipe(Effect.provide(layerFor(testDb, recorded, { repoLookups })))
+	})
+
+	it.effect("closes a reply that fails after its fix was pushed, without a retry notice", () => {
+		const testDb = createTestDb(trackedDbs)
+		const recorded = record()
+		const repoLookups = { left: Number.POSITIVE_INFINITY }
+		return Effect.gen(function* () {
+			yield* seed
+			const database = yield* Database
+			const conversations = yield* PrReviewConversationService
+			const outcome = yield* conversations.onPullRequestComment(
+				orgId,
+				comment({ body: "@maple fix the null check" }),
+			)
+			const replyId = outcome.replyId!
+			yield* conversations.stageEdit(orgId, replyId, {
+				path: "src/a.ts",
+				oldText: "if (x) {",
+				newText: "if (x != null) {",
+			})
+			// The fix's lookup succeeds and it pushes; the lookup to post the answer then fails.
+			repoLookups.left = 1
+			yield* Effect.flip(conversations.submitReply(orgId, replyId, "Guarded the null case."))
+			assert.lengthOf(recorded.commits, 1)
+			repoLookups.left = Number.POSITIVE_INFINITY
+			yield* conversations.failReply(orgId, replyId, "the turn failed")
+			assert.lengthOf(recorded.posted, 0, 'no "couldn\'t finish" next to a pushed fix')
+			const rows = yield* database.execute((db) =>
+				db.run(
+					PG.from(PrReviewReplies)
+						.select("status", "error")
+						.where(($) => [$.id.eq(replyId)]),
+				),
+			)
+			assert.deepEqual(rows, [{ status: "completed", error: "interrupted while posting the answer" }])
+		}).pipe(
+			Effect.provide(
+				layerFor(testDb, recorded, {
+					repoLookups,
+					files: { "src/a.ts": "const a = 1\nif (x) {\n}\n" },
+				}),
+			),
+		)
 	})
 
 	it.effect("settles the open findings an answer names, and says so", () => {
@@ -775,8 +967,8 @@ describe("PrReviewConversationService", () => {
 					files: [{ path: "src/a.ts", content: "const a = 1\nif (x != null) {\n}\n" }],
 				},
 			])
-			assert.include(recorded.posted[0].body, "Guarded the null case.")
-			assert.include(recorded.posted[0].body, "Pushed `ccccccc` to `feat/orders`.")
+			assert.include(at(recorded.posted, 0).body, "Guarded the null case.")
+			assert.include(at(recorded.posted, 0).body, "Pushed `ccccccc` to `feat/orders`.")
 		}).pipe(
 			Effect.provide(
 				layerFor(testDb, recorded, { files: { "src/a.ts": "const a = 1\nif (x) {\n}\n" } }),
@@ -794,7 +986,7 @@ describe("PrReviewConversationService", () => {
 				comment({ body: "@maple fix it" }),
 			)
 			assert.equal(outcome.outcome, "failed")
-			assert.include(recordedA.posted[0].body, "write access")
+			assert.include(at(recordedA.posted, 0).body, "write access")
 			assert.lengthOf(recordedA.begun, 0)
 		}).pipe(Effect.provide(layerFor(createTestDb(trackedDbs), recordedA, { permission: "read" })))
 
@@ -807,7 +999,7 @@ describe("PrReviewConversationService", () => {
 				comment({ body: "@maple fix it" }),
 			)
 			assert.equal(outcome.outcome, "failed")
-			assert.include(recordedB.posted[0].body, "fork")
+			assert.include(at(recordedB.posted, 0).body, "fork")
 		}).pipe(
 			Effect.provide(
 				layerFor(createTestDb(trackedDbs), recordedB, {
@@ -833,7 +1025,7 @@ describe("PrReviewConversationService", () => {
 			moved.current = head({ headSha: sha("2222222222222222222222222222222222222222") })
 			yield* conversations.submitReply(orgId, outcome.replyId!, "Done.")
 			assert.lengthOf(recordedC.commits, 0)
-			assert.include(recordedC.posted[0].body, "the branch moved")
+			assert.include(at(recordedC.posted, 0).body, "the branch moved")
 		}).pipe(
 			Effect.provide(
 				Layer.suspend(() =>

@@ -1,9 +1,17 @@
 import { defineMaterializedView, node } from "@maple-dev/effect-orm/tinybird"
 import { AWS_METRIC_PREFIX } from "../aws-infra"
 import {
+	INFRA_ROLLUP_METRICS_SQL,
+	INFRA_ROLLUP_POINT_KEYS_SQL,
+	INFRA_ROLLUP_RESOURCE_KEYS_SQL,
+} from "../infra-rollup"
+import { ALTER_AFTER_RETENTION_ROLLOUT } from "./retention-rollout"
+import {
 	chPattern,
 	chRedactChain,
 	CUSTOM_FINGERPRINT_ATTRIBUTE,
+	CUSTOM_FINGERPRINT_DEFAULT_PATTERN,
+	CUSTOM_FINGERPRINT_EXTENSION_REDACTIONS,
 	CUSTOM_FINGERPRINT_MAX_CHARS,
 	CUSTOM_FINGERPRINT_REDACTIONS,
 	EFFECT_SPAN_FRAME_MARKER,
@@ -55,11 +63,16 @@ import {
 	errorEventsByTime,
 	errorFingerprintsMinutely,
 	errorFingerprintLineage,
+	aiEvaluations,
 	aiTraceIndex,
 	aiCrawlerRequests,
 	scannerRequests,
 	serviceRuntimesHourly,
 	userActivityHourly,
+	userActivityDaily,
+	userActiveDays,
+	USER_ACTIVE_DAYS_BUCKETS,
+	USER_ACTIVE_DAYS_ORIGINS,
 	CI_SERVICE_NAME,
 	ciJobs,
 	ciRuns,
@@ -73,12 +86,14 @@ import {
 	logsAggregatesHourly,
 	metricCatalog,
 	awsMetricsHourly,
+	infraMetricsHourly,
 	spanMetricsCallsHourly,
 	serviceOperationsMinutely,
 	serviceOperationsHourly,
 	serviceEndpointDetailsHourly,
 	productEvents,
 	identityLinks,
+	personProperties,
 } from "./datasources"
 import {
 	DB_NAMESPACE_ATTR_SQL,
@@ -88,8 +103,19 @@ import {
 	DB_SYSTEM_ATTR_SQL,
 } from "./db-query-shape-sql"
 import { MAPLE_AI_SESSION_ID_ATTR, MAPLE_AI_VENDOR_ID_ATTR, MAPLE_AI_VENDOR_VERSION_ATTR } from "../gen-ai"
-import { PRODUCT_EVENTS_TRACE_FILTER, PRODUCT_EVENTS_TRACE_PROJECTION_SQL } from "./product-event-attributes"
+import {
+	PERSON_PROPERTY_NEVER_SQL,
+	personPropertyAttributeKeySql,
+	personPropertySpanKeySql,
+	PRODUCT_EVENT_ATTRIBUTE_NAMESPACE,
+	PRODUCT_EVENT_GROUP_ID_KEY,
+	PRODUCT_EVENT_USER_ID_KEY,
+	PRODUCT_EVENTS_TRACE_FILTER,
+	PRODUCT_EVENTS_TRACE_PROJECTION_SQL,
+} from "./product-event-attributes"
 import { DEPLOYMENT_ENV_SQL, MESSAGING_DESTINATION_SQL } from "./semconv-renames"
+import { evaluationColumnsSql } from "./gen-ai-evaluation-sql"
+import { GEN_AI_EVALUATION_EVENT } from "../gen-ai-evaluation"
 import {
 	HTTP_SERVER_SPAN_SQL,
 	HTTP_STATUS_CODE_SQL,
@@ -500,7 +526,8 @@ export const serviceMapSpansMv = defineMaterializedView("service_map_spans_mv", 
           Duration,
           StatusCode,
           TraceState,
-          ${DEPLOYMENT_ENV_SQL} AS DeploymentEnv
+          ${DEPLOYMENT_ENV_SQL} AS DeploymentEnv,
+          RetentionDays
         FROM traces
         WHERE SpanKind IN ('Client', 'Producer', 'Server', 'Consumer')
       `,
@@ -521,7 +548,8 @@ export const serviceOverviewSpansMv = defineMaterializedView("service_overview_s
 	datasource: serviceOverviewSpans,
 	// Migration 0037's SpanKind/IsRoot are additive and older rows may read ''/0.
 	// Without this, Tinybird rebuilds the target by replaying 30 days of `traces`.
-	deploymentMethod: "alter",
+	// Held off while the RetentionDays rollout copies `traces` (see retention-rollout.ts).
+	...ALTER_AFTER_RETENTION_ROLLOUT,
 	nodes: [
 		node({
 			name: "service_overview_spans_mv_node",
@@ -538,7 +566,8 @@ export const serviceOverviewSpansMv = defineMaterializedView("service_overview_s
           SampleRate,
           ResourceAttributes['service.namespace'] AS ServiceNamespace,
           SpanKind,
-          toUInt8(ParentSpanId = '') AS IsRoot
+          toUInt8(ParentSpanId = '') AS IsRoot,
+          RetentionDays
         FROM traces
         WHERE SpanKind IN ('Server', 'Consumer') OR ParentSpanId = ''
       `,
@@ -671,7 +700,8 @@ export const serviceMapChildrenMv = defineMaterializedView("service_map_children
           Duration,
           StatusCode,
           TraceState,
-          ${DEPLOYMENT_ENV_SQL} AS DeploymentEnv
+          ${DEPLOYMENT_ENV_SQL} AS DeploymentEnv,
+          RetentionDays
         FROM traces
         WHERE SpanKind IN ('Server', 'Consumer')
           AND ParentSpanId != ''
@@ -938,8 +968,11 @@ export const serviceExternalEdgesHourlyMv = defineMaterializedView("service_exte
  */
 export const servicePlatformsHourlyMv = defineMaterializedView("service_platforms_hourly_mv", {
 	description:
-		"Pre-aggregates per-service hosting-platform resource attributes (k8s.*, cloud.*, faas.*) into hourly buckets for the service map's runtime-icon resolver.",
+		"Pre-aggregates per-service hosting-platform resource attributes (k8s.*, cloud.*, faas.*), instrumentation scopes, SDK self-report and span-kind counts into hourly buckets for the service map's platform and service-identity resolvers.",
 	datasource: servicePlatformsHourly,
+	// Migration 0074 adds the service-identity columns. A rebuild would replay `traces` (30 days)
+	// into this 365-day target and drop the rest; `alter` adds them in place.
+	deploymentMethod: "alter",
 	nodes: [
 		node({
 			name: "service_platforms_hourly_mv_node",
@@ -960,7 +993,16 @@ export const servicePlatformsHourlyMv = defineMaterializedView("service_platform
           max(ResourceAttributes['faas.name']) AS FaasName,
           max(ResourceAttributes['maple.sdk.type']) AS MapleSdkType,
           max(ResourceAttributes['process.runtime.name']) AS ProcessRuntimeName,
-          count() AS SpanCount
+          count() AS SpanCount,
+          -- Scope names are code-defined, not data; 32 per insert bounds a pathological one (the read caps again).
+          groupUniqArray(32)(ScopeName) AS ScopeNames,
+          max(ResourceAttributes['telemetry.sdk.name']) AS TelemetrySdkName,
+          max(ResourceAttributes['telemetry.sdk.language']) AS TelemetrySdkLanguage,
+          max(ResourceAttributes['os.name']) AS OsName,
+          count() AS ClassifiedSpanCount,
+          countIf(SpanKind = 'Server') AS ServerSpanCount,
+          countIf(SpanKind = 'Consumer') AS ConsumerSpanCount,
+          countIf(ParentSpanId = '') AS RootSpanCount
         FROM traces
         WHERE ServiceName != ''
         GROUP BY OrgId, Hour, ServiceName, DeploymentEnv
@@ -1106,6 +1148,9 @@ const errorEventsWithSql = `
 			)},
             1, ${CUSTOM_FINGERPRINT_MAX_CHARS}
           ) AS _customFp,
+          -- A user key holding the default placeholder keeps the default grouping and adds the rest.
+          match(_customFp, ${chPattern(CUSTOM_FINGERPRINT_DEFAULT_PATTERN)}) AS _customExtends,
+          ${chRedactChain("_customFp", CUSTOM_FINGERPRINT_EXTENSION_REDACTIONS)} AS _customExtension,
           -- JSON detection for the message signature below.
           isValidJSON(_msgText) AS _isJson,
           _isJson AND JSONType(_msgText) = 'Object' AS _isJsonObj,
@@ -1159,15 +1204,19 @@ const errorEventsWithSql = `
           if(length(_topFrames) > 0, _topFrames[1], '') AS _topFrame,
           arrayStringConcat(_topFrames, '\\n') AS _fpFrames,
           arrayStringConcat(_prevTopFrames, '\\n') AS _prevFpFrames,
-          if(
-            _customFp != '',
+          multiIf(
+            _customExtends AND _customExtension != '',
+            cityHash64(OrgId, ServiceName, _exType, _fpFrames, _msgSig, ${chPattern(FINGERPRINT_HASH_SALT)}, ${chPattern(CUSTOM_FINGERPRINT_ATTRIBUTE)}, _customExtension),
+            _customFp != '' AND NOT _customExtends,
             cityHash64(OrgId, ServiceName, ${chPattern(CUSTOM_FINGERPRINT_ATTRIBUTE)}, _customFp),
             cityHash64(OrgId, ServiceName, _exType, _fpFrames, _msgSig, ${chPattern(FINGERPRINT_HASH_SALT)})
           ) AS _hash,
           -- A span-keyed error leaves a bucket that held every span: no previous hash.
-          if(
-            _customFp != '' OR _spanKeyed,
+          multiIf(
+            (_customFp != '' AND NOT _customExtends) OR _spanKeyed,
             _hash,
+            _customExtends AND _customExtension != '',
+            cityHash64(OrgId, ServiceName, _exType, _prevFpFrames, _prevMsgSig, ${chPattern(PREVIOUS_FINGERPRINT_HASH_SALT)}, ${chPattern(CUSTOM_FINGERPRINT_ATTRIBUTE)}, _customExtension),
             cityHash64(OrgId, ServiceName, _exType, _prevFpFrames, _prevMsgSig, ${chPattern(PREVIOUS_FINGERPRINT_HASH_SALT)})
           ) AS _prevHash,
           -- Display-only, best-effort human label (decoupled from the fingerprint:
@@ -1377,9 +1426,10 @@ export const traceIndexMv = defineMaterializedView("trace_index_mv", {
           ServiceName,
           ${TRACE_BUCKET_EXPR} AS Bucket,
           min(Timestamp) AS MinTimestamp,
-          max(Timestamp) AS MaxTimestamp
+          max(Timestamp) AS MaxTimestamp,
+          RetentionDays
         FROM traces
-        GROUP BY OrgId, TraceId, ServiceName, Bucket
+        GROUP BY OrgId, TraceId, ServiceName, Bucket, RetentionDays
       `,
 		}),
 	],
@@ -1422,10 +1472,11 @@ export const aiTraceIndexMv = defineMaterializedView("ai_trace_index_mv", {
 	datasource: aiTraceIndex,
 	// Migration 0026's columns are additive, and the rows already in the target
 	// are explicitly allowed to carry ''/0 for them (see above). Without this,
-	// Tinybird migrates the target by replaying `traces` through this pipe — the
+	// Tinybird migrates the target by replaying `traces` through this pipe: the
 	// backfill that crashed the maple_us deploy with an internal error. `alter`
-	// adds the columns at promotion with no data movement.
-	deploymentMethod: "alter",
+	// adds the columns at promotion with no data movement. Held off while the
+	// RetentionDays rollout copies `traces` (see retention-rollout.ts).
+	...ALTER_AFTER_RETENTION_ROLLOUT,
 	nodes: [
 		node({
 			name: "ai_trace_index_mv_node",
@@ -1460,9 +1511,75 @@ export const aiTraceIndexMv = defineMaterializedView("ai_trace_index_mv", {
           ${GENAI_STATUS_MESSAGE_SQL} AS StatusMessage,
           ${GENAI_TOOL_DESCRIPTION_SQL} AS ToolDescription,
           ${GENAI_FAILED_TOOL_CALL_RESULT_SQL} AS FailedToolCallResult,
-          ${GENAI_ERROR_FINGERPRINT_SQL} AS ErrorFingerprint
+          ${GENAI_ERROR_FINGERPRINT_SQL} AS ErrorFingerprint,
+          RetentionDays
         FROM traces
         WHERE SpanAttributes['${MAPLE_AI_VENDOR_ID_ATTR}'] != ''
+      `,
+		}),
+	],
+})
+
+/**
+ * Populates `ai_evaluations` from OTLP log records named `gen_ai.evaluation.result`, the OTel
+ * spec's encoding of an evaluation. The ingest gateway copies the record's `event_name` into
+ * `LogAttributes['event.name']`; an emitter that sets the attribute itself lands here too. The
+ * record's span context is the evaluated span (the spec parents the event to it).
+ *
+ * Read by `ch/queries/ai-evaluations.ts` in the query engine: the evaluator summary, series, breakdown
+ * and score lists behind `/internal/ai-evaluations`, the Evals pages and the evaluation MCP tools.
+ * Raw logs cannot serve them: every read would scan 30 days of logs for one event name.
+ */
+export const aiEvaluationsMv = defineMaterializedView("ai_evaluations_mv", {
+	description:
+		"Populates ai_evaluations with OTLP log records named gen_ai.evaluation.result, one row per score, keyed to the span the record's context names.",
+	datasource: aiEvaluations,
+	nodes: [
+		node({
+			name: "ai_evaluations_mv_node",
+			sql: `
+        SELECT
+          OrgId,
+          Timestamp,${evaluationColumnsSql({ attrs: "LogAttributes", traceId: "TraceId", spanId: "SpanId", source: "otel" })},
+          ServiceName,
+          ${DEPLOYMENT_ENV_SQL} AS DeploymentEnv
+        FROM logs
+        WHERE LogAttributes['event.name'] = '${GEN_AI_EVALUATION_EVENT}'
+      `,
+		}),
+	],
+})
+
+/**
+ * Populates `ai_evaluations` from span events named `gen_ai.evaluation.result`: the encoding SDKs
+ * used before events moved to the Logs API (OTEP 4430), and what OpenLIT still emits. The span
+ * carrying the event is the evaluated span unless the event names a target. The row takes the carrying
+ * span's time and service, not the event's, so a scoped delete removes the scores with the span that
+ * sent them; a score is the evaluator's telemetry, like a log that names a trace.
+ *
+ * Read by the same evaluation queries as `ai_evaluations_mv`, so scores from either encoding meet in
+ * one table.
+ */
+export const aiEvaluationsSpanEventsMv = defineMaterializedView("ai_evaluations_span_events_mv", {
+	description:
+		"Populates ai_evaluations with span events named gen_ai.evaluation.result, one row per score at the event's own time, keyed to the span carrying the event.",
+	datasource: aiEvaluations,
+	nodes: [
+		node({
+			name: "ai_evaluations_span_events_mv_node",
+			sql: `
+        SELECT
+          OrgId,
+          EventTimestamp AS Timestamp,${evaluationColumnsSql({ attrs: "EventAttributes", traceId: "TraceId", spanId: "SpanId", source: "otel" })},
+          ServiceName,
+          ${DEPLOYMENT_ENV_SQL} AS DeploymentEnv
+        FROM traces
+        ARRAY JOIN
+          EventsName AS EventName,
+          EventsAttributes AS EventAttributes,
+          EventsTimestamp AS EventTimestamp
+        WHERE has(EventsName, '${GEN_AI_EVALUATION_EVENT}')
+          AND EventName = '${GEN_AI_EVALUATION_EVENT}'
       `,
 		}),
 	],
@@ -1489,7 +1606,8 @@ export const aiCrawlerRequestsMv = defineMaterializedView("ai_crawler_requests_m
           ${AI_CRAWLER_NAME_SQL} AS Crawler,
           ${REQUEST_HOST_SQL} AS Host,
           ${REQUEST_PATH_SQL} AS Path,
-          ${RESPONSE_STATUS_SQL} AS HttpStatus
+          ${RESPONSE_STATUS_SQL} AS HttpStatus,
+          RetentionDays
         FROM traces
         WHERE SpanKind = 'Server'
           AND ${AI_CRAWLER_INDEX_SQL} > 0
@@ -1508,7 +1626,8 @@ export const scannerRequestsMv = defineMaterializedView("scanner_requests_mv", {
 		"Populates scanner_requests with Server spans whose path matches a probe signature or whose user agent names a scanning tool, pre-extracting the signature, scanner, host, path, status, client address and user agent.",
 	datasource: scannerRequests,
 	// A catalog change only renames new rows; without this Tinybird replays 30 days of `traces`.
-	deploymentMethod: "alter",
+	// Held off while the RetentionDays rollout copies `traces` (see retention-rollout.ts).
+	...ALTER_AFTER_RETENTION_ROLLOUT,
 	nodes: [
 		node({
 			name: "scanner_requests_mv_node",
@@ -1524,7 +1643,8 @@ export const scannerRequestsMv = defineMaterializedView("scanner_requests_mv", {
           ${REQUEST_PATH_SQL} AS Path,
           ${RESPONSE_STATUS_SQL} AS HttpStatus,
           ${CLIENT_ADDRESS_SQL} AS ClientAddress,
-          ${SCANNER_USER_AGENT_SQL} AS UserAgent
+          ${SCANNER_USER_AGENT_SQL} AS UserAgent,
+          RetentionDays
         FROM traces
         WHERE SpanKind = 'Server'
           AND (${CRITICAL_PROBE_INDEX_SQL} > 0 OR ${OTHER_PROBE_INDEX_SQL} > 0 OR ${SCANNER_INDEX_SQL} > 0)
@@ -1653,6 +1773,95 @@ export const userActivityHourlyLogsMv = defineMaterializedView("user_activity_ho
 	],
 })
 
+// Cascades from `user_activity_hourly`, so spans and logs are rolled up once and the daily table
+// adds nothing to their ingest. Read by `userActivityDaysQuery` (the user page's calendar).
+export const userActivityDailyMv = defineMaterializedView("user_activity_daily_mv", {
+	description:
+		"Rolls user_activity_hourly up to UTC days per user, service and service.namespace: request, failed request, error span and log counts and distinct sessions.",
+	datasource: userActivityDaily,
+	// Tinybird refuses `alter` on a view's first deploy. Once it exists, set `deploymentMethod: "alter"`
+	// before changing it: it is a 365-day rollup over the 90-day hourly table, so a rebuild drops days 91-365.
+	nodes: [
+		node({
+			name: "user_activity_daily_mv_node",
+			sql: `
+        SELECT
+          OrgId,
+          ServiceNamespace,
+          UserId,
+          toStartOfDay(Hour) AS Day,
+          ServiceName,
+          sum(RequestCount) AS RequestCount,
+          sum(FailedRequestCount) AS FailedRequestCount,
+          sum(ErrorSpanCount) AS ErrorSpanCount,
+          sum(LogCount) AS LogCount,
+          sum(ErrorLogCount) AS ErrorLogCount,
+          uniqIfMergeState(SessionIds) AS SessionIds
+        FROM user_activity_hourly
+        GROUP BY OrgId, ServiceNamespace, UserId, Day, ServiceName
+      `,
+		}),
+	],
+})
+
+/** A month's first UTC day, and the bit of `user_active_days.Days` a UTC day sets in it. */
+const monthOf = (day: string): string => `toDateTime(toStartOfMonth(${day}), 'UTC')`
+const dayBitOf = (day: string): string => `groupBitOr(bitShiftLeft(toUInt32(1), toDayOfMonth(${day}) - 1))`
+const USER_BUCKET_SQL = `toUInt16(cityHash64(UserId) % ${USER_ACTIVE_DAYS_BUCKETS})`
+
+// Cascades from `user_activity_daily`, so spans and logs are rolled up once. Read by the Users page's
+// Analytics tab (`user-analytics.ts`). `groupBitOr` makes a day written twice the same day.
+export const userActiveDaysTelemetryMv = defineMaterializedView("user_active_days_telemetry_mv", {
+	description:
+		"Folds user_activity_daily into user_active_days: the UTC days a user sent spans or logs on, as one bitmask per month, service and service.namespace.",
+	datasource: userActiveDays,
+	nodes: [
+		node({
+			name: "user_active_days_telemetry_mv_node",
+			sql: `
+        SELECT
+          OrgId,
+          '${USER_ACTIVE_DAYS_ORIGINS.telemetry}' AS Origin,
+          ServiceNamespace,
+          ServiceName,
+          ${monthOf("toDate(Day, 'UTC')")} AS Month,
+          ${USER_BUCKET_SQL} AS Bucket,
+          UserId,
+          ${dayBitOf("toDate(Day, 'UTC')")} AS Days
+        FROM user_activity_daily
+        WHERE UserId != ''
+        GROUP BY OrgId, Origin, ServiceNamespace, ServiceName, Month, Bucket, UserId
+      `,
+		}),
+	],
+})
+
+// The events half: an event names a service and no namespace, and a browser event names neither.
+export const userActiveDaysEventsMv = defineMaterializedView("user_active_days_events_mv", {
+	description:
+		"Folds product_events into user_active_days: the UTC days a user sent a product event on, as one bitmask per month and service.",
+	datasource: userActiveDays,
+	nodes: [
+		node({
+			name: "user_active_days_events_mv_node",
+			sql: `
+        SELECT
+          OrgId,
+          '${USER_ACTIVE_DAYS_ORIGINS.events}' AS Origin,
+          '' AS ServiceNamespace,
+          ServiceName,
+          ${monthOf("toDate(Timestamp, 'UTC')")} AS Month,
+          ${USER_BUCKET_SQL} AS Bucket,
+          UserId,
+          ${dayBitOf("toDate(Timestamp, 'UTC')")} AS Days
+        FROM product_events
+        WHERE UserId != ''
+        GROUP BY OrgId, Origin, ServiceNamespace, ServiceName, Month, Bucket, UserId
+      `,
+		}),
+	],
+})
+
 /** Populates `ci_runs` with the root span of each CI trace: one row per workflow run attempt. */
 export const ciRunsMv = defineMaterializedView("ci_runs_mv", {
 	description:
@@ -1764,7 +1973,8 @@ export const traceListMvMv = defineMaterializedView("trace_list_mv_mv", {
             OR (SpanAttributes['http.response.status_code'] != '' AND toUInt16OrZero(SpanAttributes['http.response.status_code']) >= 500)
           ) AS HasError,
           TraceState,
-          ResourceAttributes['service.namespace'] AS ServiceNamespace
+          ResourceAttributes['service.namespace'] AS ServiceNamespace,
+          RetentionDays
         FROM traces
         WHERE ParentSpanId = ''
       `,
@@ -1794,9 +2004,10 @@ export const traceFacetsHourlyMv = defineMaterializedView("trace_facets_hourly_m
           count() AS TraceCount,
           min(Duration) AS DurationMin,
           max(Duration) AS DurationMax,
-          quantilesTDigestState(0.5, 0.95)(Duration) AS DurationQuantiles
+          quantilesTDigestState(0.5, 0.95)(Duration) AS DurationQuantiles,
+          RetentionDays
         FROM trace_list_mv
-        GROUP BY OrgId, Hour, ServiceName, SpanName, HttpMethod, HttpStatusCode, DeploymentEnv, ServiceNamespace, HasError
+        GROUP BY OrgId, Hour, ServiceName, SpanName, HttpMethod, HttpStatusCode, DeploymentEnv, ServiceNamespace, HasError, RetentionDays
       `,
 		}),
 	],
@@ -2019,6 +2230,50 @@ export const awsMetricsHourlyGaugeMv = defineMaterializedView("aws_metrics_hourl
 	// Tinybird refuses `alter` on a view's first deploy. Once it exists, set `deploymentMethod: "alter"`
 	// before changing it: the target is backfilled by hand (`BACKFILL skip`), so a rebuild empties it.
 	nodes: [node({ name: "aws_metrics_hourly_gauge_mv_node", sql: awsMetricsHourlySql("gauge") })],
+})
+
+// One row per infra series and hour, in `infra_metrics_hourly`'s column order. The infra pages read
+// whole hours from it; `INFRA_ROLLUP_METRICS` is the filter every routed read is tested against.
+const infraMetricsHourlySql = (metricType: "sum" | "gauge") => `
+        SELECT
+          OrgId,
+          '${metricType}' AS MetricType,
+          MetricName,
+          toStartOfHour(toDateTime(TimeUnix)) AS Hour,
+          mapFilter((k, v) -> has([${INFRA_ROLLUP_RESOURCE_KEYS_SQL}], k), ResourceAttributes) AS Resource,
+          mapFilter((k, v) -> has([${INFRA_ROLLUP_POINT_KEYS_SQL}], k), Attributes) AS Point,
+          sum(Value) AS Total,
+          count() AS Samples,
+          max(Value) AS Peak,
+          min(Value) AS Floor,
+          sumIf(Value, Value > 0) AS PositiveTotal,
+          countIf(Value > 0) AS PositiveSamples,
+          min(if(Value > 0, Value, inf)) AS PositiveFloor,
+          min(TimeUnix) AS FirstSeen,
+          max(TimeUnix) AS LastSeen,
+          argMinState(Value, TimeUnix) AS Earliest,
+          argMaxState(Value, TimeUnix) AS Latest,
+          argMaxState(TimeUnix, Value * 4294967296 - toUnixTimestamp(TimeUnix)) AS PeakAt,
+          RetentionDays
+        FROM metrics_${metricType}
+        WHERE MetricName IN (${INFRA_ROLLUP_METRICS_SQL})
+        GROUP BY OrgId, MetricType, MetricName, Hour, Resource, Point, RetentionDays
+      `
+
+export const infraMetricsHourlySumMv = defineMaterializedView("infra_metrics_hourly_sum_mv", {
+	description: "Rolls up the infra pages' sum metrics hourly per series into infra_metrics_hourly.",
+	datasource: infraMetricsHourly,
+	// Tinybird refuses `alter` on a view's first deploy. Once it exists, set `deploymentMethod: "alter"`
+	// before changing it, or a rebuild empties the target.
+	nodes: [node({ name: "infra_metrics_hourly_sum_mv_node", sql: infraMetricsHourlySql("sum") })],
+})
+
+export const infraMetricsHourlyGaugeMv = defineMaterializedView("infra_metrics_hourly_gauge_mv", {
+	description: "Rolls up the infra pages' gauge metrics hourly per series into infra_metrics_hourly.",
+	datasource: infraMetricsHourly,
+	// Tinybird refuses `alter` on a view's first deploy. Once it exists, set `deploymentMethod: "alter"`
+	// before changing it, or a rebuild empties the target.
+	nodes: [node({ name: "infra_metrics_hourly_gauge_mv_node", sql: infraMetricsHourlySql("gauge") })],
 })
 
 export const metricCatalogHistogramMv = defineMaterializedView("metric_catalog_histogram_mv", {
@@ -2474,7 +2729,8 @@ export const productEventsMv = defineMaterializedView("product_events_mv", {
           '' AS ServiceName,
           Attributes,
           '' AS TraceId,
-          '' AS SpanId
+          '' AS SpanId,
+          EventsRetentionDays AS RetentionDays
         FROM session_events
         WHERE Type IN ('navigation', 'custom')
       `,
@@ -2515,6 +2771,163 @@ export const productEventsTracesMv = defineMaterializedView("product_events_trac
  * target is a ReplacingMergeTree keyed on the pair, so seeing the v1 and v2 rows
  * of one session just re-inserts the same link.
  */
+/**
+ * Populates `identity_links` from server, mobile and trace product events that
+ * carry both ids, so a backend or app that sends an anonymous id before sign-in
+ * and a user id after stitches the same way a browser session does. Browser rows
+ * are left to `identity_links_mv`, which sees them once per session rather than
+ * once per event.
+ */
+export const identityLinksEventsMv = defineMaterializedView("identity_links_events_mv", {
+	description:
+		"Populates identity_links with every (VisitorId, UserId) pair on a server, mobile or trace product event.",
+	datasource: identityLinks,
+	nodes: [
+		node({
+			name: "identity_links_events_mv_node",
+			sql: `
+        SELECT
+          OrgId,
+          VisitorId,
+          UserId,
+          min(Timestamp) AS FirstSeen
+        FROM product_events
+        WHERE Source != 'browser' AND VisitorId != '' AND UserId != ''
+        GROUP BY OrgId, VisitorId, UserId
+      `,
+		}),
+	],
+})
+
+/**
+ * The `person_properties` projection of property operations, one output row per
+ * (Kind, Id, Key) in the insert block. `arrayJoin` names each operation's
+ * `$<op>.<property>` key `OpKey`; `value` reads its value.
+ * Expressions are repeated rather than aliased: `Kind` and `Key` would shadow
+ * source columns in the GROUP BY.
+ */
+const personPropertyOpsSql = (args: {
+	readonly source: string
+	readonly arrayJoin: string
+	readonly value: string
+	readonly userId: string
+	readonly groupId: string
+	readonly where?: string
+}): string => {
+	const isGroup = `startsWith(OpKey, '$group_')`
+	const kind = `if(${isGroup}, 'group', 'user')`
+	const id = `if(${isGroup}, ${args.groupId}, ${args.userId})`
+	const key = `substring(OpKey, position(OpKey, '.') + 1)`
+	const op = (name: string) =>
+		`replaceOne(substring(OpKey, 2, position(OpKey, '.') - 2), 'group_', '') = '${name}'`
+	return `
+        SELECT
+          OrgId,
+          ${kind} AS Kind,
+          ${id} AS Id,
+          ${key} AS Key,
+          maxIf(Timestamp, ${op("set")}) AS SetAt,
+          argMaxIfState(${args.value}, Timestamp, ${op("set")}) AS SetValue,
+          if(countIf(${op("set_once")}) = 0, ${PERSON_PROPERTY_NEVER_SQL}, minIf(Timestamp, ${op("set_once")})) AS OnceAt,
+          argMinIfState(${args.value}, Timestamp, ${op("set_once")}) AS OnceValue,
+          maxIf(Timestamp, ${op("unset")}) AS UnsetAt,
+          max(Timestamp) AS LastSeen
+        FROM ${args.source}
+        ARRAY JOIN ${args.arrayJoin}
+        WHERE ${args.where === undefined ? "" : `${args.where} AND `}${id} != '' AND ${key} != ''
+        GROUP BY OrgId, ${kind}, ${id}, ${key}
+      `
+}
+
+/** Applies the `$<op>.<property>` keys on product events to `person_properties`. */
+export const personPropertiesEventsMv = defineMaterializedView("person_properties_events_mv", {
+	description:
+		"Populates person_properties from the $set, $set_once and $unset (and $group_*) keys in product event attributes.",
+	datasource: personProperties,
+	nodes: [
+		node({
+			name: "person_properties_events_mv_node",
+			sql: personPropertyOpsSql({
+				source: "product_events",
+				arrayJoin: `arrayFilter(k -> ${personPropertyAttributeKeySql("k")}, mapKeys(Attributes)) AS OpKey`,
+				value: "Attributes[OpKey]",
+				userId: "UserId",
+				groupId: "GroupId",
+				// Page views come in on a sessions-only key, and trace rows carry their span's
+				// operations, which `person_properties_traces_mv` applies. Qualified: `Kind` is
+				// also this view's own output alias.
+				where: "product_events.Kind != 'navigation' AND Source != 'trace'",
+			}),
+		}),
+	],
+})
+
+/**
+ * Applies a product-event span's `maple.product_event.<op>.<property>` attributes
+ * to `person_properties`, under the same predicate `product_events_traces_mv`
+ * uses, so a span that is not an event sets nothing.
+ */
+export const personPropertiesTracesMv = defineMaterializedView("person_properties_traces_mv", {
+	description:
+		"Populates person_properties from the maple.product_event.set.*, set_once.*, unset.* (and group_*) attributes of product-event spans.",
+	datasource: personProperties,
+	nodes: [
+		node({
+			name: "person_properties_traces_mv_node",
+			sql: personPropertyOpsSql({
+				source: "traces",
+				arrayJoin: `arrayMap(
+          k -> concat('$', substring(k, ${PRODUCT_EVENT_ATTRIBUTE_NAMESPACE.length + 1})),
+          arrayFilter(k -> ${personPropertySpanKeySql("k")}, mapKeys(SpanAttributes))
+        ) AS OpKey`,
+				value: `SpanAttributes[concat('${PRODUCT_EVENT_ATTRIBUTE_NAMESPACE}', substring(OpKey, 2))]`,
+				userId: `SpanAttributes['${PRODUCT_EVENT_USER_ID_KEY}']`,
+				groupId: `SpanAttributes['${PRODUCT_EVENT_GROUP_ID_KEY}']`,
+				where: PRODUCT_EVENTS_TRACE_FILTER,
+			}),
+		}),
+	],
+})
+
+/**
+ * Applies browser `identify()` traits and the group's name to `person_properties`
+ * as `set`s stamped with the session's start: every row of a session repeats the
+ * identity it started with, so a later stamp would let a closing session overwrite
+ * a backend `set` made during it. A trait set to `''` is stored as `''`.
+ * `UserEmail` and `UserName` stay out: users' PII is kept 90 days
+ * (`user_activity_hourly`), and this table keeps a year.
+ */
+export const personPropertiesTraitsMv = defineMaterializedView("person_properties_traits_mv", {
+	description:
+		"Populates person_properties from session_replays identity: UserTraits on the user, GroupName on the group.",
+	datasource: personProperties,
+	nodes: [
+		node({
+			name: "person_properties_traits_mv_node",
+			sql: `
+        SELECT
+          OrgId,
+          Trait.1 AS Kind,
+          if(Trait.1 = 'group', GroupId, UserId) AS Id,
+          Trait.2 AS Key,
+          max(StartTime) AS SetAt,
+          argMaxIfState(Trait.3, StartTime, toUInt8(1)) AS SetValue,
+          ${PERSON_PROPERTY_NEVER_SQL} AS OnceAt,
+          argMinIfState('', StartTime, toUInt8(0)) AS OnceValue,
+          toDateTime64(0, 9, 'UTC') AS UnsetAt,
+          max(ifNull(EndTime, StartTime)) AS LastSeen
+        FROM session_replays
+        ARRAY JOIN arrayConcat(
+          arrayMap((k, v) -> ('user', k, v), mapKeys(UserTraits), mapValues(UserTraits)),
+          [('group', 'name', GroupName)]
+        ) AS Trait
+        WHERE if(Trait.1 = 'group', GroupId, UserId) != '' AND Trait.2 != '' AND (Trait.1 = 'user' OR Trait.3 != '')
+        GROUP BY OrgId, Trait.1, if(Trait.1 = 'group', GroupId, UserId), Trait.2
+      `,
+		}),
+	],
+})
+
 export const identityLinksMv = defineMaterializedView("identity_links_mv", {
 	description:
 		"Populates identity_links with every (VisitorId, UserId) pair observed on a session_replays row.",

@@ -4,7 +4,7 @@
 
 import type { DateTime } from "effect"
 import type { TracesMetric, TracesNumericAggregation } from "@maple/domain/query-engine"
-import { subqueryCond, subqueryExpr, untypedSubqueryExpr } from "@maple-dev/effect-orm/clickhouse"
+import { inSubquery, subqueryCond, subqueryExpr, untypedSubqueryExpr } from "@maple-dev/effect-orm/clickhouse"
 import * as CH from "@maple-dev/effect-orm/expr"
 import {
 	from,
@@ -33,6 +33,7 @@ import {
 	canUseServiceOverviewMv,
 	canUseTracesAggregatesMv,
 	errorsOnlyCondition,
+	inclusionCondition,
 	inclusionValues,
 	serviceOverviewWhereConditions,
 	tracesAggregatesWhereConditions,
@@ -41,6 +42,7 @@ import {
 	matchOrIn,
 	soleValue,
 	timeseriesBucket,
+	utcHourFloor,
 	wholeRangeEnd,
 } from "./query-helpers"
 import { Array as Arr, String as Str, Record as Rec } from "effect"
@@ -398,11 +400,11 @@ interface TracesQueryOpts extends TracesBaseWhereOpts {}
 export interface TracesTimeseriesOpts extends TracesQueryOpts {
 	metric: TracesMetric
 	needsSampling: boolean
-	groupBy?: readonly string[]
-	groupByAttributeKeys?: readonly string[]
-	groupByResourceAttributeKey?: string
-	bucketSeconds?: number
-	apdexThresholdMs?: number
+	groupBy?: readonly string[] | undefined
+	groupByAttributeKeys?: readonly string[] | undefined
+	groupByResourceAttributeKey?: string | undefined
+	bucketSeconds?: number | undefined
+	apdexThresholdMs?: number | undefined
 	/** When true, emit all metric columns regardless of the selected metric. Used by custom charts. */
 	allMetrics?: boolean
 	/**
@@ -410,7 +412,7 @@ export interface TracesTimeseriesOpts extends TracesQueryOpts {
 	 * with the largest peak count (across all buckets) are fetched — the long
 	 * tail is dropped server-side to avoid OOMing the browser tab.
 	 */
-	seriesLimit?: number
+	seriesLimit?: number | undefined
 	/**
 	 * Restricts which service-overview rollup tiers may answer. `"hour"` excludes
 	 * the minutely tier, which makes sub-hour buckets fall through to another
@@ -420,11 +422,11 @@ export interface TracesTimeseriesOpts extends TracesQueryOpts {
 	 * 0015 — not a rollout switch. See `makeRollupFallback` in
 	 * `apps/api/src/routes/internal/query-engine.http.ts`.
 	 */
-	overviewTiers?: "hour" | "minute"
+	overviewTiers?: "hour" | "minute" | undefined
 	/** One bucket per group over the whole range; see `timeseriesBucket`. Alert evaluation sets it. */
-	wholeRange?: boolean
+	wholeRange?: boolean | undefined
 	/** Fills `value`. Forces the raw `traces` route: no rollup carries SpanAttributes. */
-	numericAggregation?: TracesNumericAggregation
+	numericAggregation?: TracesNumericAggregation | undefined
 }
 
 export interface TracesTimeseriesOutput {
@@ -935,14 +937,14 @@ export function tracesTimeseriesQuery(
 export interface TracesBreakdownOpts extends TracesQueryOpts {
 	metric: TracesMetric
 	groupBy: string
-	groupByAttributeKey?: string
-	groupByResourceAttributeKey?: string
-	limit?: number
-	apdexThresholdMs?: number
+	groupByAttributeKey?: string | undefined
+	groupByResourceAttributeKey?: string | undefined
+	limit?: number | undefined
+	apdexThresholdMs?: number | undefined
 	/** When true, emit all metric columns regardless of the selected metric. Used by custom charts. */
 	allMetrics?: boolean
 	/** Fills `value` and ranks by it. Forces the raw `traces` route. */
-	numericAggregation?: TracesNumericAggregation
+	numericAggregation?: TracesNumericAggregation | undefined
 }
 
 export interface TracesBreakdownOutput {
@@ -1025,19 +1027,19 @@ export function tracesBreakdownQuery(opts: TracesBreakdownOpts) {
 
 export interface TracesListOpts extends TracesQueryOpts {
 	limit?: number
-	offset?: number
+	offset?: number | undefined
 	/**
 	 * Keyset pagination cursor. When set, only spans with `Timestamp < cursor`
 	 * are returned. Mutually exclusive with `offset` in practice — the DSL applies
 	 * both, but callers should pick one. Cursor is strictly preferred for deep
 	 * pages: offset still scans all skipped rows.
 	 */
-	cursor?: DateTime.Utc
-	columns?: readonly string[]
+	cursor?: DateTime.Utc | undefined
+	columns?: readonly string[] | undefined
 	/** Defaults to `"timestamp"`. */
-	sortBy?: TracesListSortKey
+	sortBy?: TracesListSortKey | undefined
 	/** Defaults to `"desc"`. */
-	sortDir?: TracesListSortDir
+	sortDir?: TracesListSortDir | undefined
 }
 
 export type TracesListSortKey = "timestamp" | "durationMs"
@@ -1073,15 +1075,12 @@ export interface TracesListOutput {
  * heavy columns are materialized only for the small slice of rows at/after the
  * cutoff. The outer `LIMIT` / `OFFSET` trims any ties at the cutoff timestamp.
  *
- * Sorting by `durationMs` keeps the same two-stage shape but moves the cutoff
- * onto the sort column — swapping only the stage-2 `ORDER BY` would sort by
- * duration *within the newest N rows* rather than across the window. The cutoff
- * is the tuple `(Duration, Timestamp)` rather than the scalar `Duration`:
- * durations tie constantly (every `Duration = 0` span), and a scalar
- * `Duration <= cutoff` gate on an ascending sort would drag the whole window
- * back into stage 2. ClickHouse compares tuples lexicographically, and both
- * order keys point the same way, so one comparison against the min (desc) or
- * max (asc) tuple gates exactly the rows the outer LIMIT/OFFSET can reach.
+ * Sorting by `durationMs` keeps the same two-stage shape and gates stage 2 on
+ * the `(Duration, Timestamp)` tuple so tied durations (such as `Duration = 0`
+ * spans) still bound stage 2 to the exact `limit + offset` slice. Because
+ * ClickHouse 24.8 lacks `Nullable(Tuple)`, empty stage-1 windows guard with
+ * `if(count() = 0, sentinel, min/max((d, ts)))` so an empty stage 1 still
+ * short-circuits stage 2 instead of matching the whole window against `(0, epoch)`.
  */
 export function tracesListQuery(opts: TracesListOpts) {
 	const limit = opts.limit ?? 25
@@ -1132,9 +1131,18 @@ export function tracesListQuery(opts: TracesListOpts) {
 				.orderBy(["d", sortDir], ["ts", sortDir])
 				.limit(limit + offset)
 			// Descending reads from the largest tuple down, so the cutoff is the
-			// smallest tuple in the slice — and vice versa.
+			// smallest tuple in the slice — and vice versa. ClickHouse 24.8 lacks
+			// Nullable(Tuple), so guard empty stage 1 with an unreachable sentinel
+			// tuple of the exact same `(UInt64, DateTime64(9, 'UTC'))` type.
 			const agg = sortDir === "desc" ? "min" : "max"
-			const cutoff = untypedSubqueryExpr(cutoffInner, (sql) => `(SELECT ${agg}((d, ts)) FROM (${sql}))`)
+			const emptySentinel =
+				sortDir === "desc"
+					? "(toUInt64(18446744073709551615), toDateTime64('2200-01-01 00:00:00', 9, 'UTC'))"
+					: "(toUInt64(0), toDateTime64(0, 9, 'UTC'))"
+			const cutoff = untypedSubqueryExpr(
+				cutoffInner,
+				(sql) => `(SELECT if(count() = 0, ${emptySentinel}, ${agg}((d, ts))) FROM (${sql}))`,
+			)
 			const sortKey = CH.untypedExpr("(Duration, Timestamp)")
 			return sortDir === "desc" ? sortKey.gte(cutoff) : sortKey.lte(cutoff)
 		}
@@ -1144,8 +1152,12 @@ export function tracesListQuery(opts: TracesListOpts) {
 			.where(baseWhere)
 			.orderBy(["ts", sortDir])
 			.limit(limit + offset)
-		const agg = sortDir === "desc" ? "min" : "max"
-		const cutoff = subqueryExpr(cutoffInner, T.dateTime64, (sql) => `(SELECT ${agg}(ts) FROM (${sql}))`)
+		const agg = sortDir === "desc" ? "minOrNull" : "maxOrNull"
+		const cutoff = subqueryExpr(
+			cutoffInner,
+			T.nullable(T.dateTime64),
+			(sql) => `(SELECT ${agg}(ts) FROM (${sql}))`,
+		)
 		return sortDir === "desc" ? $.Timestamp.gte(cutoff) : $.Timestamp.lte(cutoff)
 	}
 
@@ -1189,8 +1201,8 @@ export function tracesListQuery(opts: TracesListOpts) {
 // recent. OrgId-scoped per the Warehouse Query Pattern.
 
 export interface SlowTracesOpts {
-	service?: string
-	environment?: string
+	service?: string | undefined
+	environment?: string | undefined
 	limit?: number
 }
 
@@ -1234,7 +1246,7 @@ export function slowTracesQuery(opts: SlowTracesOpts) {
 // OrgId-scoped via `tracesBaseWhereConditions`.
 
 export interface SpanSearchOpts extends TracesQueryOpts {
-	traceId?: string
+	traceId?: string | undefined
 	limit?: number
 	offset?: number
 }
@@ -1274,7 +1286,7 @@ function spanSearchFrom<Name extends string>(
 	opts: SpanSearchOpts,
 	limit: number,
 	offset: number,
-	cutoff?: CH.Expr<DateTime.Utc>,
+	cutoff?: CH.Expr<DateTime.Utc | null>,
 ) {
 	const q = from(source)
 		.select(($) => ({
@@ -1301,6 +1313,42 @@ function spanSearchFrom<Name extends string>(
 	return offset > 0 ? q.offset(offset) : q
 }
 
+const HTTP_SERVER_PREFIX = "http.server "
+
+/**
+ * Services that wrote a span the span-name filter can match in the window, from
+ * `service_operations_hourly`. Its SpanName is the display form (`GET /route`), so each
+ * predicate matches a superset of the raw-or-display filter; `traces` still applies the exact one.
+ */
+function spanNameServices(opts: SpanSearchOpts) {
+	const spanNames = inclusionValues(opts.spanName, opts.spanNames)
+	if (spanNames === undefined || inclusionValues(opts.serviceName, opts.serviceNames) !== undefined)
+		return undefined
+	const needle = opts.matchModes?.spanName === "contains" ? soleValue(spanNames) : undefined
+	return from(Datasources.serviceOperationsHourly)
+		.select(($) => ({ service: $.ServiceName }))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			$.Hour.gte(utcHourFloor("startTime")),
+			$.Hour.lte(CH.toDateTime(utcSecondsParam("endTime"))),
+			needle === undefined
+				? // A raw `http.server GET` or `GET` with a route is stored as `GET <route>`.
+					CH.or(
+						inclusionCondition($.SpanName, spanNames),
+						...Arr.map(spanNames, (name) =>
+							$.SpanName.startsWith(
+								`${Str.startsWith(HTTP_SERVER_PREFIX)(name) ? Str.slice(HTTP_SERVER_PREFIX.length)(name) : name} `,
+							),
+						),
+					)
+				: // Any substring of a raw `http.server M` is one of `http.server M <route>`.
+					CH.positionCaseInsensitive(CH.concat(HTTP_SERVER_PREFIX, $.SpanName), CH.lit(needle)).gt(
+						0,
+					),
+		])
+		.groupBy("service")
+}
+
 export function spanSearchQuery(opts: SpanSearchOpts) {
 	const limit = opts.limit ?? 20
 	const offset = opts.offset ?? 0
@@ -1319,31 +1367,40 @@ export function spanSearchQuery(opts: SpanSearchOpts) {
 	// attribute Maps for every matching row in range before `LIMIT` discarded
 	// all but N (9–13 GB reads in production). Two-stage it exactly like
 	// `tracesListQuery`: stage 1 reads only `Timestamp` to find the cutoff,
-	// stage 2 reads the Maps only at/after it.
+	// stage 2 reads the Maps only at/after it. A span name without a service is narrowed to the
+	// services that emit it, so both stages seek the sort key instead of scanning every service.
+	const services = spanNameServices(opts)
 	const cutoffInner = from(Datasources.traces)
 		.select(($) => ({ ts: $.Timestamp }))
 		.where(($) => [
 			...tracesBaseWhereConditions($, opts),
 			CH.when(opts.traceId, (v: string) => $.TraceId.eq(v)),
+			services === undefined ? undefined : inSubquery($.ServiceName, services),
 		])
 		.orderBy(["ts", "desc"])
 		.limit(limit + offset)
-	const cutoff = subqueryExpr(cutoffInner, T.dateTime64, (sql) => `(SELECT min(ts) FROM (${sql}))`)
+	const cutoff = subqueryExpr(
+		cutoffInner,
+		T.nullable(T.dateTime64),
+		(sql) => `(SELECT minOrNull(ts) FROM (${sql}))`,
+	)
 
-	return spanSearchFrom(Datasources.traces, opts, limit, offset, cutoff)
+	return spanSearchFrom(Datasources.traces, opts, limit, offset, cutoff).where(($) => [
+		services === undefined ? undefined : inSubquery($.ServiceName, services),
+	])
 }
 
 export interface TracesRootListOpts extends TracesQueryOpts {
 	limit?: number
 	offset?: number
 	/** Only this trace's entry spans, seeked through `trace_index` within the query window. */
-	traceId?: string
+	traceId?: string | undefined
 	/**
 	 * Keyset pagination cursor. When set, only root spans with `Timestamp < cursor`
 	 * are returned. Strictly preferred over `offset` for deep pagination. Pass
 	 * `exactDateTime64(...)` to keep the nanoseconds a `DateTime.Utc` drops.
 	 */
-	cursor?: DateTime.Utc | CH.Expr<DateTime.Utc>
+	cursor?: DateTime.Utc | CH.Expr<DateTime.Utc> | undefined
 }
 
 export interface TracesRootListOutput {
@@ -1374,14 +1431,14 @@ export interface TracesRootListOutput {
 }
 
 export interface TraceSummariesOpts extends TracesBaseWhereOpts {
-	serviceName?: string
-	spanName?: string
-	hasError?: boolean
-	minDurationMs?: number
-	maxDurationMs?: number
-	httpMethod?: string
-	httpStatusCode?: string
-	deploymentEnv?: string
+	serviceName?: string | undefined
+	spanName?: string | undefined
+	hasError?: boolean | undefined
+	minDurationMs?: number | undefined
+	maxDurationMs?: number | undefined
+	httpMethod?: string | undefined
+	httpStatusCode?: string | undefined
+	deploymentEnv?: string | undefined
 	namespace?: string
 	spanScope?: "root"
 	httpRoute?: string
@@ -1571,7 +1628,11 @@ export function tracesRootListQuery(opts: TracesRootListOpts) {
 		.where(baseWhere)
 		.orderBy(["ts", "desc"])
 		.limit(limit + offset)
-	const cutoff = subqueryExpr(cutoffInner, T.dateTime64, (sql) => `(SELECT min(ts) FROM (${sql}))`)
+	const cutoff = subqueryExpr(
+		cutoffInner,
+		T.nullable(T.dateTime64),
+		(sql) => `(SELECT minOrNull(ts) FROM (${sql}))`,
+	)
 
 	// Stage 2: heavy SpanAttributes lookups read only for rows at/after the cutoff.
 	let q = from(Datasources.traces)
@@ -1609,7 +1670,7 @@ export function tracesRootListQuery(opts: TracesRootListOpts) {
 
 export interface TraceListOpts extends TracesQueryOpts {
 	limit?: number
-	offset?: number
+	offset?: number | undefined
 	/**
 	 * Keyset pagination cursor — the previous page's last row (`startTime`,
 	 * `traceId`). Composite because root timestamps are not unique: a bare
@@ -1617,15 +1678,15 @@ export interface TraceListOpts extends TracesQueryOpts {
 	 * timestamp. Strictly preferred over `offset` for deep pagination.
 	 * Only valid with the default `timestamp` sort.
 	 */
-	cursor?: { timestamp: DateTime.Utc; traceId: string }
+	cursor?: { timestamp: DateTime.Utc; traceId: string } | undefined
 	/**
 	 * `durationMs` sorts by the ROOT span's own duration, not the trace's
 	 * wall-clock extent — the wall clock only exists after stage 2 aggregates,
 	 * while pagination must be decided in stage 1 over `traces`. For a root the
 	 * two agree except when a child outlives its parent.
 	 */
-	sortBy?: TracesListSortKey
-	sortDir?: TracesListSortDir
+	sortBy?: TracesListSortKey | undefined
+	sortDir?: TracesListSortDir | undefined
 }
 
 export interface TraceListOutput {

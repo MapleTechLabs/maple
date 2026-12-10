@@ -23,13 +23,14 @@ const asTargetId = Schema.decodeUnknownSync(ScrapeTargetId)
 const asIso = Schema.decodeUnknownSync(IsoDateTimeString)
 const decodeTargets = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(InternalScrapeTarget)))
 
-// Only the first row is linked to a source; the rest must send without one.
-const FIRST_SOURCE = Schema.decodeSync(SourceId)("00000000-0000-4000-8000-0000000000aa")
+// Every enabled row has a source; each row its own, so the order of stamped ids is checkable.
+const sourceFor = (index: number) =>
+	Schema.decodeSync(SourceId)(`00000000-0000-4000-8000-0000000000a${index}`)
 
 const makeRow = (index: number): ScrapeTargetRow => ({
 	id: asTargetId(`00000000-0000-4000-8000-00000000000${index}`),
 	orgId: asOrgId(`org_${index % 2}`),
-	sourceId: index === 0 ? FIRST_SOURCE : null,
+	sourceId: sourceFor(index),
 	name: `PlanetScale ${index}`,
 	serviceName: null,
 	url: "https://api.planetscale.com/v1/organizations/acme/metrics",
@@ -162,8 +163,10 @@ describe("GET /api/internal/scrape-targets", () => {
 				Arr.map(harness.rows, (row) => row.id),
 			)
 			assert.strictEqual(response.body[1]?.ingestKey, "maple_pk_org_1")
-			assert.strictEqual(response.body[0]?.sourceId, publicSourceId(FIRST_SOURCE))
-			assert.isUndefined(response.body[1]?.sourceId)
+			assert.deepStrictEqual(
+				Arr.map(response.body, (target) => target.sourceId),
+				Arr.map(harness.rows, (row) => publicSourceId(row.sourceId)),
+			)
 		}),
 	)
 })

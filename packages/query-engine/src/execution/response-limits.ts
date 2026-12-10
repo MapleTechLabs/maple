@@ -1,7 +1,7 @@
 import { Schema } from "effect"
 
 export const WarehouseResponseLimitKind = Schema.Literals(["rows", "bytes"])
-export type WarehouseResponseLimitKind = Schema.Schema.Type<typeof WarehouseResponseLimitKind>
+export type WarehouseResponseLimitKind = typeof WarehouseResponseLimitKind.Type
 
 export interface WarehouseResponseLimits {
 	readonly maxRows: number

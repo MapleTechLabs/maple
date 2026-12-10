@@ -18,10 +18,11 @@ import {
 	type AlertDestinationId,
 	ChatConnectorId,
 	ChatWorkspaceId,
+	AlertRulePreviewRequest,
 	AlertRuleUpsertRequest,
 } from "@maple/domain/http"
+import * as Policy from "@maple/domain/policy"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { baselineWarehouseCapabilities } from "@maple/query-engine"
 import {
 	cleanupTestDbs,
 	createTestDb,
@@ -29,7 +30,6 @@ import {
 	queryFirstRow,
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
-import { compiledQueryOf } from "@maple/query-engine/execution"
 import {
 	getError,
 	emptyWarehouseRows,
@@ -40,13 +40,15 @@ import {
 	makeLayer,
 	asOrgId,
 	asUserId,
-	adminRoles,
-	memberRoles,
+	adminGrants,
+	asRoleName,
+	memberGrants,
 	createWebhookDestination,
 	createErrorRateRule,
 	okFetch,
 	alertServices,
 } from "./alerts-service-test-support"
+import { stubWarehouseRows } from "./alerts-warehouse-test-support"
 
 /** Fetch bodies arrive as a string or, from the Effect HTTP client, as bytes. */
 const requestBodyText = (body: RequestInit["body"]): string =>
@@ -70,7 +72,7 @@ describe("AlertsService", () => {
 				return yield* alerts.testRule(
 					orgId,
 					userId,
-					adminRoles,
+					adminGrants,
 					new AlertRuleUpsertRequest({
 						name: "Checkout error logs",
 						severity: "critical",
@@ -161,7 +163,7 @@ describe("AlertsService", () => {
 			const rule = yield* alerts.createRule(
 				orgId,
 				userId,
-				adminRoles,
+				adminGrants,
 				request(["checkout", "payments"], destination.id),
 			)
 			assert.deepStrictEqual([...rule.serviceNames], [])
@@ -219,7 +221,7 @@ describe("AlertsService", () => {
 				return yield* alerts.testRule(
 					orgId,
 					userId,
-					adminRoles,
+					adminGrants,
 					new AlertRuleUpsertRequest({
 						name: "Raw SQL alert",
 						severity: "critical",
@@ -258,6 +260,71 @@ describe("AlertsService", () => {
 		})
 	})
 
+	it.effect("refuses raw SQL rules to someone who manages alerts but cannot run SQL", () => {
+		const testDb = createTestDb(trackedDbs)
+		const alertsOnly = Policy.grantsOf([asRoleName("org:custom")], ["telemetry:read", "alerts:manage"])
+		const rawRule = new AlertRuleUpsertRequest({
+			name: "Raw SQL alert",
+			severity: "critical",
+			signalType: "raw_query",
+			rawQuerySql:
+				"SELECT count() AS value FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp)",
+			comparator: "gt",
+			threshold: 100,
+			windowMinutes: 5,
+			destinationIds: [],
+		})
+
+		return Effect.gen(function* () {
+			const alerts = yield* alertServices
+			const orgId = asOrgId("org_raw_sql_denied")
+			const userId = asUserId("user_raw_sql_denied")
+			const destination = yield* createWebhookDestination(alerts, orgId, userId)
+			const builderRule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
+
+			const refusals = yield* Effect.all([
+				alerts.createRule(orgId, userId, alertsOnly, rawRule).pipe(Effect.flip),
+				alerts.updateRule(orgId, userId, alertsOnly, builderRule.id, rawRule).pipe(Effect.flip),
+				alerts.testRule(orgId, userId, alertsOnly, rawRule).pipe(Effect.flip),
+				alerts
+					.previewRule(
+						orgId,
+						alertsOnly,
+						Schema.decodeSync(AlertRulePreviewRequest)({
+							rule: rawRule,
+							startTime: "2026-01-01T00:00:00.000Z",
+							endTime: "2026-01-01T00:30:00.000Z",
+						}),
+					)
+					.pipe(Effect.flip),
+			])
+			for (const refusal of refusals) {
+				assert.instanceOf(refusal, AlertForbiddenError)
+				assert.strictEqual(refusal.message, Policy.denialFor("query:sql").message)
+			}
+			// The same person still writes a builder rule; only raw SQL takes `query:sql`.
+			const renamed = yield* alerts.updateRule(
+				orgId,
+				userId,
+				alertsOnly,
+				builderRule.id,
+				new AlertRuleUpsertRequest({
+					name: "Renamed error rate",
+					severity: "critical",
+					serviceNames: ["checkout"],
+					signalType: "error_rate",
+					comparator: "gt",
+					threshold: 5,
+					windowMinutes: 5,
+					destinationIds: [destination.id],
+				}),
+			)
+			assert.deepStrictEqual([renamed.name, renamed.signalType], ["Renamed error rate", "error_rate"])
+		}).pipe(
+			Effect.provide(makeLayer(testDb, makeWarehouseStub({ tracesAggregateRows: emptyWarehouseRows }))),
+		)
+	})
+
 	it.effect("accepts a builder query when lowering emits a warning", () => {
 		const testDb = createTestDb(trackedDbs)
 
@@ -270,7 +337,7 @@ describe("AlertsService", () => {
 			const rule = yield* alerts.createRule(
 				orgId,
 				userId,
-				adminRoles,
+				adminGrants,
 				new AlertRuleUpsertRequest({
 					name: "Grouped metrics alert",
 					severity: "warning",
@@ -325,7 +392,7 @@ describe("AlertsService", () => {
 				return yield* alerts.createDestination(
 					asOrgId("org_pd_shape"),
 					asUserId("user_pd_shape"),
-					adminRoles,
+					adminGrants,
 					new PagerDutyAlertDestinationConfig({
 						type: "pagerduty",
 						name: "Paging",
@@ -375,7 +442,7 @@ describe("AlertsService", () => {
 				return yield* alerts.createDestination(
 					asOrgId("org_pd_invalid"),
 					asUserId("user_pd_invalid"),
-					adminRoles,
+					adminGrants,
 					new PagerDutyAlertDestinationConfig({
 						type: "pagerduty",
 						name: "Paging",
@@ -411,7 +478,7 @@ describe("AlertsService", () => {
 			const destination = yield* alerts.createDestination(
 				asOrgId("org_pd_ok"),
 				asUserId("user_pd_ok"),
-				adminRoles,
+				adminGrants,
 				new PagerDutyAlertDestinationConfig({
 					type: "pagerduty",
 					name: "Paging",
@@ -439,7 +506,7 @@ describe("AlertsService", () => {
 			const destination = yield* alerts.createDestination(
 				asOrgId("org_pd_open"),
 				asUserId("user_pd_open"),
-				adminRoles,
+				adminGrants,
 				new PagerDutyAlertDestinationConfig({
 					type: "pagerduty",
 					name: "Paging",
@@ -492,13 +559,13 @@ describe("AlertsService", () => {
 				.createDestination(
 					orgId,
 					userId,
-					adminRoles,
+					adminGrants,
 					new ChatAlertDestinationConfig({ ...request, channelId: "their-channel" }),
 				)
 				.pipe(Effect.flip)
 			assert.instanceOf(foreign, AlertValidationError)
 
-			const destination = yield* alerts.createDestination(orgId, userId, adminRoles, request)
+			const destination = yield* alerts.createDestination(orgId, userId, adminGrants, request)
 			// Connector and channel name come from the lookup, never the request.
 			assert.strictEqual(destination.chatConnector, "testchat")
 			assert.strictEqual(destination.chatWorkspaceId, workspaceId)
@@ -506,20 +573,20 @@ describe("AlertsService", () => {
 			assert.strictEqual(destination.channelLabel, "#incidents")
 
 			const refused = yield* alerts
-				.updateDestination(orgId, userId, adminRoles, destination.id, {
+				.updateDestination(orgId, userId, adminGrants, destination.id, {
 					type: "chat",
 					channelId: "their-channel",
 				})
 				.pipe(Effect.flip)
 			assert.instanceOf(refused, AlertValidationError)
 
-			const renamed = yield* alerts.updateDestination(orgId, userId, adminRoles, destination.id, {
+			const renamed = yield* alerts.updateDestination(orgId, userId, adminGrants, destination.id, {
 				type: "chat",
 				name: "Renamed",
 			})
 			assert.strictEqual(renamed.channelLabel, "#incidents")
 
-			const moved = yield* alerts.updateDestination(orgId, userId, adminRoles, destination.id, {
+			const moved = yield* alerts.updateDestination(orgId, userId, adminGrants, destination.id, {
 				type: "chat",
 				channelId: "channel-2",
 			})
@@ -554,7 +621,7 @@ describe("AlertsService", () => {
 			const created = yield* alerts.createDestination(
 				orgId,
 				userId,
-				adminRoles,
+				adminGrants,
 				new PagerDutyAlertDestinationConfig({
 					type: "pagerduty",
 					name: "Paging",
@@ -564,7 +631,7 @@ describe("AlertsService", () => {
 			)
 			assert.strictEqual(calls, 1) // create validated once
 
-			const updated = yield* alerts.updateDestination(orgId, userId, adminRoles, created.id, {
+			const updated = yield* alerts.updateDestination(orgId, userId, adminGrants, created.id, {
 				type: "pagerduty",
 				name: "Paging renamed",
 			})
@@ -589,12 +656,12 @@ describe("AlertsService", () => {
 			const destination = yield* alerts.createDestination(
 				orgId,
 				userId,
-				adminRoles,
+				adminGrants,
 				new EmailAlertDestinationConfig({
 					type: "email",
 					name: "On-call inbox",
 					enabled: true,
-					memberUserIds: ["user_ops", "user_oncall"],
+					memberUserIds: [asUserId("user_ops"), asUserId("user_oncall")],
 				}),
 			)
 			assert.strictEqual(destination.type, "email")
@@ -603,7 +670,7 @@ describe("AlertsService", () => {
 			assert.strictEqual(destination.channelLabel, "ops@acme.test")
 			assert.deepStrictEqual(destination.memberUserIds, ["user_ops", "user_oncall"])
 
-			const response = yield* alerts.testDestination(orgId, userId, adminRoles, destination.id)
+			const response = yield* alerts.testDestination(orgId, userId, adminGrants, destination.id)
 			assert.isTrue(response.success)
 			assert.deepStrictEqual(
 				Arr.map(sent, (s) => s.to),
@@ -633,12 +700,12 @@ describe("AlertsService", () => {
 				return yield* alerts.createDestination(
 					asOrgId("org_email_invalid"),
 					asUserId("user_email_invalid"),
-					adminRoles,
+					adminGrants,
 					new EmailAlertDestinationConfig({
 						type: "email",
 						name: "Bad",
 						enabled: true,
-						memberUserIds: ["user_stranger"],
+						memberUserIds: [asUserId("user_stranger")],
 					}),
 				)
 			}).pipe(
@@ -652,7 +719,7 @@ describe("AlertsService", () => {
 			const failure = getError(exit)
 			assert.instanceOf(failure, AlertRecipientSelectionError)
 			assert.include(failure.message, "not members")
-			assert.deepStrictEqual(failure.unknownUserIds, ["user_stranger"])
+			assert.deepStrictEqual(failure.unknownUserIds, [asUserId("user_stranger")])
 		})
 	})
 
@@ -666,17 +733,17 @@ describe("AlertsService", () => {
 			const created = yield* alerts.createDestination(
 				orgId,
 				userId,
-				adminRoles,
+				adminGrants,
 				new EmailAlertDestinationConfig({
 					type: "email",
 					name: "On-call inbox",
 					enabled: true,
-					memberUserIds: ["user_ops"],
+					memberUserIds: [asUserId("user_ops")],
 				}),
 			)
 
 			// Omitted member ids → recipients unchanged.
-			const renamed = yield* alerts.updateDestination(orgId, userId, adminRoles, created.id, {
+			const renamed = yield* alerts.updateDestination(orgId, userId, adminGrants, created.id, {
 				type: "email",
 				name: "Renamed inbox",
 			})
@@ -684,15 +751,15 @@ describe("AlertsService", () => {
 			assert.strictEqual(renamed.summary, "Ops Team")
 
 			// Supplied member ids → replaced wholesale.
-			const replaced = yield* alerts.updateDestination(orgId, userId, adminRoles, created.id, {
+			const replaced = yield* alerts.updateDestination(orgId, userId, adminGrants, created.id, {
 				type: "email",
-				memberUserIds: ["user_oncall", "user_lead"],
+				memberUserIds: [asUserId("user_oncall"), asUserId("user_lead")],
 			})
 			assert.strictEqual(replaced.summary, "oncall@acme.test +1 more")
 			assert.strictEqual(replaced.channelLabel, "oncall@acme.test")
 			assert.deepStrictEqual(replaced.memberUserIds, ["user_oncall", "user_lead"])
 
-			yield* alerts.testDestination(orgId, userId, adminRoles, created.id)
+			yield* alerts.testDestination(orgId, userId, adminGrants, created.id)
 			assert.deepStrictEqual(
 				Arr.map(sent, (s) => s.to),
 				["oncall@acme.test", "lead@acme.test"],
@@ -722,7 +789,7 @@ describe("AlertsService", () => {
 			yield* alerts.createRule(
 				orgId,
 				userId,
-				adminRoles,
+				adminGrants,
 				new AlertRuleUpsertRequest({
 					name: "All services error logs",
 					severity: "critical",
@@ -806,7 +873,7 @@ describe("AlertsService", () => {
 			const rule = yield* alerts.createRule(
 				orgId,
 				userId,
-				adminRoles,
+				adminGrants,
 				new AlertRuleUpsertRequest({
 					name: "Error logs by service (draft grouping)",
 					severity: "critical",
@@ -969,7 +1036,7 @@ describe("AlertsService", () => {
 			const withDestination = (overrides: Partial<{ threshold: number; groupBy: string[] }>) =>
 				new AlertRuleUpsertRequest({ ...request(overrides), destinationIds: [destination.id] })
 
-			const rule = yield* alerts.createRule(orgId, userId, adminRoles, withDestination({}))
+			const rule = yield* alerts.createRule(orgId, userId, adminGrants, withDestination({}))
 
 			yield* alerts.runSchedulerTick()
 			yield* TestClock.adjust(Duration.minutes(1))
@@ -979,7 +1046,7 @@ describe("AlertsService", () => {
 			assert.strictEqual(open.incidents[0]?.status, "open")
 
 			// A non-structural edit (threshold) keeps the incident open.
-			yield* alerts.updateRule(orgId, userId, adminRoles, rule.id, withDestination({ threshold: 12 }))
+			yield* alerts.updateRule(orgId, userId, adminGrants, rule.id, withDestination({ threshold: 12 }))
 			const afterThreshold = yield* alerts.listIncidents(orgId)
 			assert.strictEqual(afterThreshold.incidents[0]?.status, "open")
 
@@ -988,7 +1055,7 @@ describe("AlertsService", () => {
 			yield* alerts.updateRule(
 				orgId,
 				userId,
-				adminRoles,
+				adminGrants,
 				rule.id,
 				withDestination({ threshold: 12, groupBy: ["severity"] }),
 			)
@@ -1030,7 +1097,7 @@ describe("AlertsService", () => {
 				return yield* alerts.testRule(
 					orgId,
 					userId,
-					adminRoles,
+					adminGrants,
 					new AlertRuleUpsertRequest({
 						name: "Grouped test rule",
 						severity: "critical",
@@ -1090,7 +1157,7 @@ describe("AlertsService", () => {
 				const userId = asUserId("user_delete_guard")
 				const destination = yield* createWebhookDestination(alerts, orgId, userId)
 				yield* createErrorRateRule(alerts, orgId, userId, destination.id)
-				return yield* alerts.deleteDestination(orgId, adminRoles, destination.id)
+				return yield* alerts.deleteDestination(orgId, adminGrants, destination.id)
 			}).pipe(
 				Effect.provide(
 					makeLayer(testDb, makeWarehouseStub({ tracesAggregateRows: emptyWarehouseRows })),
@@ -1117,7 +1184,7 @@ describe("AlertsService", () => {
 				return yield* alerts.createDestination(
 					asOrgId("org_forbidden"),
 					asUserId("user_forbidden"),
-					memberRoles,
+					memberGrants,
 					new WebhookAlertDestinationConfig({
 						type: "webhook",
 						name: "Member webhook",
@@ -1151,7 +1218,7 @@ describe("AlertsService", () => {
 			const secondary = yield* alerts.createDestination(
 				orgId,
 				userId,
-				adminRoles,
+				adminGrants,
 				new WebhookAlertDestinationConfig({
 					type: "webhook",
 					name: "Secondary webhook",
@@ -1181,7 +1248,7 @@ describe("AlertsService", () => {
 			const created = yield* alerts.createRule(
 				orgId,
 				userId,
-				adminRoles,
+				adminGrants,
 				new AlertRuleUpsertRequest({
 					...baseRule,
 					destinationIds: [primary.id, secondary.id, primary.id],
@@ -1193,7 +1260,7 @@ describe("AlertsService", () => {
 			const updated = yield* alerts.updateRule(
 				orgId,
 				userId,
-				adminRoles,
+				adminGrants,
 				created.id,
 				new AlertRuleUpsertRequest({
 					...baseRule,
@@ -1241,7 +1308,7 @@ describe("AlertsService", () => {
 			const created = yield* alerts.createRule(
 				orgId,
 				userId,
-				adminRoles,
+				adminGrants,
 				new AlertRuleUpsertRequest({ ...baseRule, tags: ["Prod", " payments ", "prod", ""] }),
 			)
 			assert.deepStrictEqual(created.tags, ["prod", "payments"])
@@ -1254,7 +1321,7 @@ describe("AlertsService", () => {
 			const updated = yield* alerts.updateRule(
 				orgId,
 				userId,
-				adminRoles,
+				adminGrants,
 				created.id,
 				new AlertRuleUpsertRequest({ ...baseRule, tags: [] }),
 			)
@@ -1295,7 +1362,7 @@ describe("AlertsService", () => {
 			yield* alerts.createRule(
 				orgId,
 				userId,
-				adminRoles,
+				adminGrants,
 				new AlertRuleUpsertRequest({
 					name: "Multi-service error rate",
 					severity: "critical",
@@ -1361,15 +1428,7 @@ describe("AlertsService", () => {
 		const alertRows: ReadonlyArray<Record<string, unknown>> = [breachingRow, healthyRow]
 		const stub: WarehouseQueryServiceApi = {
 			...makeWarehouseStub({ tracesAggregateRows: emptyWarehouseRows }),
-			sqlQuery: () => Effect.succeed(alertRows),
-			compiledQuery: (_tenant, compiled) =>
-				compiledQueryOf(compiled).decodeRows(alertRows).pipe(Effect.orDie),
-			compiledQueryWithCapabilities: (_tenant, compile) =>
-				Effect.runSync(compile(baselineWarehouseCapabilities()))
-					.decodeRows(alertRows)
-					.pipe(Effect.orDie),
-			compiledQueryFirst: (_tenant, compiled) =>
-				compiledQueryOf(compiled).decodeFirstRow(alertRows).pipe(Effect.orDie),
+			...stubWarehouseRows(() => Effect.succeed(alertRows)),
 		}
 
 		return Effect.gen(function* () {
@@ -1382,7 +1441,7 @@ describe("AlertsService", () => {
 			yield* alerts.createRule(
 				orgId,
 				userId,
-				adminRoles,
+				adminGrants,
 				new AlertRuleUpsertRequest({
 					name: "All services error rate",
 					severity: "critical",

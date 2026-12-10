@@ -36,9 +36,9 @@ const surface = tone === "deep" ? "bg-bg-deep" : "bg-bg";
 
 <section class={`${surface} ${className}`}>
 	<div class="shell py-14 md:py-20">
-		<p class="text-[10px] font-medium uppercase tracking-[0.18em] text-fg-muted">{eyebrow}</p>
+		<p class="text-[10px] font-medium uppercase tracking-overline text-fg-muted">{eyebrow}</p>
 		<h2
-			class="mt-4 max-w-[24ch] font-display text-3xl font-medium leading-[1.08] tracking-[-0.02em] text-fg lg:text-[34px]"
+			class="mt-4 max-w-[24ch] font-display text-3xl font-medium leading-[1.08] tracking-tight text-fg lg:text-[34px]"
 		>
 			{title}
 		</h2>
@@ -47,13 +47,13 @@ const surface = tone === "deep" ? "bg-bg-deep" : "bg-bg";
 		<dl class="mt-8 md:mt-10">
 			{
 				items.map((item) => (
-					<div class="grid gap-x-8 gap-y-1.5 border-t border-border py-4 transition-colors hover:bg-bg-elevated lg:grid-cols-[12rem_17rem_1fr] lg:items-baseline">
+					<div class="grid gap-x-8 gap-y-1.5 border-t border-border py-4 hover:bg-bg-elevated lg:grid-cols-[12rem_17rem_1fr] lg:items-baseline">
 						{/* min-w-0 so a long attribute key wraps inside the gutter
 						    instead of widening the track. */}
-						<span class="op-key min-w-0 break-words pt-1 leading-relaxed lg:normal-case lg:tracking-[0.08em]">
+						<span class="op-key min-w-0 break-words pt-1 leading-relaxed lg:normal-case lg:tracking-normal">
 							{item.op}
 						</span>
-						<dt class="min-w-0 font-display text-base leading-snug tracking-[-0.01em] text-fg">
+						<dt class="min-w-0 font-display text-base leading-snug text-fg">
 							{item.title}
 						</dt>
 						<dd class="min-w-0 max-w-[72ch] text-[13px] leading-relaxed text-fg-muted">{item.body}</dd>

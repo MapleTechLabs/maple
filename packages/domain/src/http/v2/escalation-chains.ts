@@ -29,6 +29,7 @@ import {
 	EscalationChainPublicId,
 	OnCallSchedulePublicId,
 } from "./resource-ids"
+import { EndpointAccess, handlerChecks } from "../endpoint-access"
 
 export { EscalationChainPublicId } from "./resource-ids"
 
@@ -64,7 +65,7 @@ export const V2EscalationTarget = Schema.Union([
 	title: "Escalation target",
 	description: "Who one escalation step notifies: a destination, a member, or an on-call schedule.",
 })
-export type V2EscalationTarget = Schema.Schema.Type<typeof V2EscalationTarget>
+export type V2EscalationTarget = typeof V2EscalationTarget.Type
 
 // Bounded arrays on the wire, not tuples: generated clients do not all read `prefixItems`.
 // The refine narrows the decoded type to non-empty and goes first, so the checks carry the docs.
@@ -91,7 +92,7 @@ export const V2EscalationStep = Schema.Struct({
 	title: "Escalation step",
 	description: "Notify every target, then wait `wait_minutes` for an acknowledgement before the next step.",
 })
-export type V2EscalationStep = Schema.Schema.Type<typeof V2EscalationStep>
+export type V2EscalationStep = typeof V2EscalationStep.Type
 
 const V2EscalationSteps = Schema.Array(V2EscalationStep)
 	.pipe(Schema.refine(Arr.isReadonlyArrayNonEmpty, { message: "needs at least one step" }))
@@ -150,7 +151,7 @@ export const V2EscalationChain = Schema.Struct({
 		"An ordered paging policy. When an incident opens at a severity tier that names the chain, the tier's own destinations fire at once and the chain runs on top: each step notifies its targets, then waits for an acknowledgement before the next. Escalation stops when the incident is acknowledged or resolved.",
 	examples: [wireExample(escalationChainExample)],
 })
-export type V2EscalationChain = Schema.Schema.Type<typeof V2EscalationChain>
+export type V2EscalationChain = typeof V2EscalationChain.Type
 
 export const V2EscalationChainCreateParams = Schema.Struct({
 	name: EscalationChainName.annotate({ description: "Display name, 1 to 120 characters." }),
@@ -174,7 +175,7 @@ export const V2EscalationChainCreateParams = Schema.Struct({
 		}),
 	],
 })
-export type V2EscalationChainCreateParams = Schema.Schema.Type<typeof V2EscalationChainCreateParams>
+export type V2EscalationChainCreateParams = typeof V2EscalationChainCreateParams.Type
 
 export const V2EscalationChainUpdateParams = Schema.Struct({
 	name: Schema.optionalKey(EscalationChainName),
@@ -192,7 +193,7 @@ export const V2EscalationChainUpdateParams = Schema.Struct({
 		"Omitted fields are unchanged. An escalation already running finishes on the chain it started with.",
 	examples: [wireExample({ repeat_count: 2 })],
 })
-export type V2EscalationChainUpdateParams = Schema.Schema.Type<typeof V2EscalationChainUpdateParams>
+export type V2EscalationChainUpdateParams = typeof V2EscalationChainUpdateParams.Type
 
 export const V2EscalationChainDeleteResponse = Schema.Struct({
 	id: EscalationChainPublicId,
@@ -206,7 +207,7 @@ export const V2EscalationChainDeleteResponse = Schema.Struct({
 	description: "Confirmation that an escalation chain was deleted.",
 	examples: [wireExample({ id: escalationChainExample.id, object: "escalation_chain", deleted: true })],
 })
-export type V2EscalationChainDeleteResponse = Schema.Schema.Type<typeof V2EscalationChainDeleteResponse>
+export type V2EscalationChainDeleteResponse = typeof V2EscalationChainDeleteResponse.Type
 
 const EscalationChainList = ListOf(V2EscalationChain).annotate({
 	identifier: "EscalationChainList",
@@ -304,4 +305,5 @@ export class V2EscalationChainsApiGroup extends HttpApiGroup.make("escalationCha
 			description:
 				"Step-by-step paging for alert incidents: notify the first responder, wait for an acknowledgement, then widen the circle. A rule's severity tier names the chain it starts.",
 		}),
-	) {}
+	)
+	.annotate(EndpointAccess, handlerChecks("oncall:manage")) {}

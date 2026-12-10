@@ -29,7 +29,7 @@ export const EscalationTarget = Schema.Union([
 	EscalationUserTarget,
 	EscalationScheduleTarget,
 ]).annotate({ identifier: "@maple/EscalationTarget", title: "Escalation Target" })
-export type EscalationTarget = Schema.Schema.Type<typeof EscalationTarget>
+export type EscalationTarget = typeof EscalationTarget.Type
 
 export const EscalationWaitMinutes = Schema.Int.check(
 	Schema.isGreaterThanOrEqualTo(1),
@@ -41,12 +41,12 @@ export const EscalationStep = Schema.Struct({
 	targets: Schema.NonEmptyArray(EscalationTarget).check(Schema.isMaxLength(MAX_ESCALATION_STEP_TARGETS)),
 	waitMinutes: EscalationWaitMinutes,
 }).annotate({ identifier: "@maple/EscalationStep", title: "Escalation Step" })
-export type EscalationStep = Schema.Schema.Type<typeof EscalationStep>
+export type EscalationStep = typeof EscalationStep.Type
 
 export const EscalationSteps = Schema.NonEmptyArray(EscalationStep)
 	.check(Schema.isMaxLength(MAX_ESCALATION_STEPS))
 	.annotate({ identifier: "@maple/EscalationSteps", title: "Escalation Steps" })
-export type EscalationSteps = Schema.Schema.Type<typeof EscalationSteps>
+export type EscalationSteps = typeof EscalationSteps.Type
 
 /** How far an incident's escalation got. `active` waits on `nextStepAt`. */
 export const AlertEscalationRunStatus = Schema.Literals([
@@ -56,4 +56,4 @@ export const AlertEscalationRunStatus = Schema.Literals([
 	"exhausted",
 	"superseded",
 ]).annotate({ identifier: "@maple/AlertEscalationRunStatus", title: "Alert Escalation Run Status" })
-export type AlertEscalationRunStatus = Schema.Schema.Type<typeof AlertEscalationRunStatus>
+export type AlertEscalationRunStatus = typeof AlertEscalationRunStatus.Type

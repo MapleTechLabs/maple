@@ -86,7 +86,7 @@ export const buildQueryBuilderArea = (spec: AreaSpec): BuiltChart<TimeseriesRow,
 		Arr.filter(definitions, (definition) => !spec.hidden.includes(definition.chartKey)),
 		(definition) => ({
 			key: definition.chartKey,
-			label: definition.rawKey,
+			label: spec.seriesLabels?.[definition.rawKey] ?? definition.rawKey,
 			color: spec.colors[definition.chartKey] ?? spec.fallbackColor,
 		}),
 	)
@@ -146,7 +146,7 @@ export const buildQueryBuilderArea = (spec: AreaSpec): BuiltChart<TimeseriesRow,
 			fill: isStacked ? entry.color : gradientUrl(gradientIdFor(entry.key, partial)),
 			fillOpacity: fillOpacityFor(partial),
 			stroke: "none",
-			curve,
+			...(curve === undefined ? undefined : { curve }),
 		})
 
 	const edge = (rowSlice: ReadonlyArray<TimeseriesRow>, entry: Series, partial: boolean) =>
@@ -156,8 +156,8 @@ export const buildQueryBuilderArea = (spec: AreaSpec): BuiltChart<TimeseriesRow,
 			y: (row: TimeseriesRow) => topOf(row, entry.key),
 			stroke: entry.color,
 			strokeWidth: isStacked ? STACKED_STROKE_WIDTH : STROKE_WIDTH,
-			curve,
-			strokeDasharray: partial ? partialDash : undefined,
+			...(curve === undefined ? undefined : { curve }),
+			...(partial ? { strokeDasharray: partialDash } : undefined),
 		})
 
 	const gradients =

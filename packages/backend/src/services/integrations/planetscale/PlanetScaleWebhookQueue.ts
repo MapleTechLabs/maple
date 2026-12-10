@@ -22,7 +22,7 @@ export const PlanetScaleWebhookJob = Schema.Struct({
 	...PlanetScaleWebhookJobBase,
 	event: MapleCloudEventSchema,
 })
-export type PlanetScaleWebhookJob = Schema.Schema.Type<typeof PlanetScaleWebhookJob>
+export type PlanetScaleWebhookJob = typeof PlanetScaleWebhookJob.Type
 
 /** Consumer contract kept backward-compatible during rolling deployments. */
 const PlanetScaleWebhookQueueMessageBase = Schema.Union([PlanetScaleWebhookJob, LegacyPlanetScaleWebhookJob])
@@ -36,7 +36,7 @@ export const PlanetScaleWebhookQueueMessage = PlanetScaleWebhookQueueMessageBase
 		),
 	),
 )
-export type PlanetScaleWebhookQueueMessage = Schema.Schema.Type<typeof PlanetScaleWebhookQueueMessage>
+export type PlanetScaleWebhookQueueMessage = typeof PlanetScaleWebhookQueueMessage.Type
 
 /** Cloudflare's 128 KB body limit includes the complete serialized queue job. */
 export const MAX_PLANETSCALE_WEBHOOK_QUEUE_BYTES = 120 * 1024
@@ -59,7 +59,7 @@ const encodeJob = Schema.encodeSync(PlanetScaleWebhookJob)
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 
 export interface PreparedPlanetScaleWebhookJob {
-	readonly body: Schema.Codec.Encoded<typeof PlanetScaleWebhookJob>
+	readonly body: typeof PlanetScaleWebhookJob.Encoded
 	readonly byteLength: number
 }
 /** Capture the exact encoded body once, before both the HTTP cap check and queue send. */

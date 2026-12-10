@@ -121,7 +121,7 @@ const WebhookSchema = Schema.Struct({
 	enabled: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
 	events: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))),
 })
-type Webhook = Schema.Schema.Type<typeof WebhookSchema>
+type Webhook = typeof WebhookSchema.Type
 
 export type PlanetScaleWebhookSkipReason = "grant_revoked" | "missing_scope" | "not_https"
 

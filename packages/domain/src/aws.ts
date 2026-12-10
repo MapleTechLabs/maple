@@ -1,5 +1,4 @@
 import { Schema, Array as Arr, String as Str } from "effect"
-import type { OrganizationFeatureFlags } from "./organization-feature-flags"
 import {
 	type AwsAccountId,
 	type AwsConnectionId,
@@ -28,8 +27,6 @@ interface AwsModuleSpec {
 	readonly summary: string
 	/** Whether Maple reads anything with it yet. A planned module is not offered. */
 	readonly available: boolean
-	/** A module that is not `available` is still offered to an org with this rollout flag on. */
-	readonly rolloutFlag?: keyof OrganizationFeatureFlags
 	/** AWS managed policies attached when the module is on. Metadata only: never data reads. */
 	readonly managedPolicies: ReadonlyArray<string>
 	/** Actions of the module's own policy, beyond the managed ones. */
@@ -65,8 +62,7 @@ export const AWS_MODULE_SPECS = {
 		title: "Security scan",
 		summary:
 			"GuardDuty, Security Hub, Inspector and Access Analyzer findings, matched to the services they affect.",
-		available: false,
-		rolloutFlag: "cloudSecurity",
+		available: true,
 		managedPolicies: ["arn:aws:iam::aws:policy/SecurityAudit"],
 		// Every read the findings poller makes, so none hangs on the managed policy. SecurityAudit also
 		// allows CloudTrail's LookupEvents, so this module grants `audit` too.
@@ -128,17 +124,8 @@ export const AWS_MODULE_SPECS = {
 	},
 } as const satisfies Record<AwsModule, AwsModuleSpec>
 
-/** Whether an org with these rollout flags is offered the module, and may turn it on. */
-export const isAwsModuleAvailable = (module: AwsModule, flags: OrganizationFeatureFlags): boolean => {
-	const spec: AwsModuleSpec = AWS_MODULE_SPECS[module]
-	return spec.available || (spec.rolloutFlag !== undefined && flags[spec.rolloutFlag])
-}
-
-/** The rollout flag of a module that is built but offered only to orgs in its rollout. */
-export const awsModuleRolloutFlag = (module: AwsModule): keyof OrganizationFeatureFlags | undefined => {
-	const spec: AwsModuleSpec = AWS_MODULE_SPECS[module]
-	return spec.rolloutFlag
-}
+/** Whether Maple offers the module, and lets a connection turn it on. */
+export const isAwsModuleAvailable = (module: AwsModule): boolean => AWS_MODULE_SPECS[module].available
 
 /** Every connection's role starts with it. The cleanup keeps the OIDC provider while one is left. */
 export const AWS_ROLE_NAME_PREFIX = "MapleIntegration-"
@@ -173,7 +160,7 @@ export const AwsMetricStream = Schema.Struct({
 	regions: Schema.Array(AwsRegion).check(Schema.isMinLength(1), Schema.isMaxLength(20)),
 	namespaces: Schema.Array(AwsMetricNamespace).check(Schema.isMinLength(1)),
 })
-export type AwsMetricStream = Schema.Schema.Type<typeof AwsMetricStream>
+export type AwsMetricStream = typeof AwsMetricStream.Type
 
 export const awsRoleArn = (accountId: AwsAccountId, roleName: string) =>
 	`arn:aws:iam::${accountId}:role/${roleName}`

@@ -25,6 +25,7 @@ import {
 	RoleName,
 	UserId,
 } from "@maple/primitives"
+import { type Grants, PermissionName } from "./policy"
 
 /**
  * `"<orgId>:<tabId>"`. Mirrors the addressing Flue used (and the chat-agent Durable Object naming
@@ -73,7 +74,7 @@ export const prReplySessionId = (orgId: string, replyId: string): string => `${o
  * connector is answering in, and it stays free to be anchored on an alert later.
  */
 export const ChatMode = Schema.Literals(["default", "investigate", "pr-review", "pr-reply"])
-export type ChatMode = Schema.Schema.Type<typeof ChatMode>
+export type ChatMode = typeof ChatMode.Type
 
 /**
  * A session's mode, read off its tab prefix, and for a row-backed mode the raw id after it.
@@ -122,7 +123,7 @@ export const connectorSessionId = (
 ): ChatSessionId => makeChatSessionId(orgId, `${CONNECTOR_TAB_PREFIX}${connectorId}-${conversationKey}`)
 
 export const ChatRole = Schema.Literals(["user", "assistant"])
-export type ChatRole = Schema.Schema.Type<typeof ChatRole>
+export type ChatRole = typeof ChatRole.Type
 
 /**
  * A tool call made *by* a sub-agent.
@@ -136,11 +137,15 @@ export type ChatRole = Schema.Schema.Type<typeof ChatRole>
 export class ChatSubToolCall extends Schema.Class<ChatSubToolCall>("@maple/ChatSubToolCall")({
 	id: Schema.String,
 	name: Schema.String,
+	/** The phrase its `tool-call` event carried, when it carried one. */
+	label: Schema.optionalKey(Schema.String),
 	input: Schema.Unknown,
 	output: Schema.optionalKey(Schema.Unknown),
 	isError: Schema.optionalKey(Schema.Boolean),
 	/** The turn ended before this call settled. */
 	stopped: Schema.optionalKey(Schema.Boolean),
+	/** True when this sub-agent call is an approval-gated mutation that it paused on. */
+	proposed: Schema.optionalKey(Schema.Boolean),
 	textOffset: Schema.optionalKey(Schema.Number),
 }) {}
 
@@ -150,6 +155,8 @@ export class ChatSubMessage extends Schema.Class<ChatSubMessage>("@maple/ChatSub
 	text: Schema.String,
 	toolCalls: Schema.Array(ChatSubToolCall),
 	createdAt: Schema.Number,
+	/** Seq of the event that opened this sub-message; optional for legacy snapshots that predated it. */
+	startSeq: Schema.optionalKey(Schema.Number),
 }) {}
 
 /** A sub-agent run, hanging off the `task` tool call that started it. */
@@ -209,6 +216,9 @@ export class ChatMessage extends Schema.Class<ChatMessage>("@maple/ChatMessage")
 	startSeq: Schema.Number,
 }) {}
 
+/** Max events returned per `ChatSession.since(cursor)` page; shared across `apps/ai` and `apps/chat-bot`. */
+export const CHAT_EVENTS_PAGE_LIMIT = 500
+
 export class ChatHistoryResponse extends Schema.Class<ChatHistoryResponse>("@maple/ChatHistoryResponse")({
 	messages: Schema.Array(ChatMessage),
 	/** Cursor to resume the event stream from; `0` means "from the beginning". */
@@ -237,7 +247,7 @@ export const ChatTaskRef = Schema.Struct({
 	/** The assistant message that owns the `task` tool call. */
 	parentMessageId: Schema.String,
 })
-export type ChatTaskRef = Schema.Schema.Type<typeof ChatTaskRef>
+export type ChatTaskRef = typeof ChatTaskRef.Type
 
 /**
  * The prefix every delegation tool carries: one tool per sub-agent, named `task_<agent>`. Shared
@@ -368,7 +378,7 @@ export const ChatEvent = Schema.Union([
 	ChatTurnRetryEvent,
 	ChatTurnEndEvent,
 ]).pipe(Schema.toTaggedUnion("type"))
-export type ChatEvent = Schema.Schema.Type<typeof ChatEvent>
+export type ChatEvent = typeof ChatEvent.Type
 
 /** Distributive `Omit`, so each union member keeps its own discriminated shape. */
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
@@ -440,11 +450,16 @@ export const ChatTurnTenant = Schema.Struct({
 	orgId: OrgId,
 	userId: UserId,
 	roles: Schema.Array(RoleName),
+	/**
+	 * What the caller may do. Absent on a turn recorded before permissions existed, and from Maple's
+	 * own producers, which hold none of their own: read as what `roles` grant (`Policy.grantsOf`).
+	 */
+	permissions: Schema.optionalKey(Schema.Array(PermissionName)),
 	authMode: AuthMode,
 	/** Pre-resolved agent identity, when the caller authenticated as one. */
 	actorId: Schema.optionalKey(ActorId),
 })
-export type ChatTurnTenant = Schema.Schema.Type<typeof ChatTurnTenant>
+export type ChatTurnTenant = typeof ChatTurnTenant.Type
 
 /**
  * The plain, structured-cloneable form that actually crosses the Durable Object boundary.
@@ -472,12 +487,14 @@ export const AutonomousTurnStarter = Schema.Union([
 	}),
 	/**
 	 * A person started or restarted it, or wrote what it reads. `userId` is absent when nobody can
-	 * name them (a pull request's author). `roles` are what their credential held at that moment.
+	 * name them (a pull request's author). `roles` and `permissions` are what their credential held
+	 * at that moment; a start recorded without `permissions` reads as what `roles` grant.
 	 */
 	Schema.Struct({
 		kind: Schema.Literal("person"),
 		userId: Schema.optionalKey(UserId),
 		roles: Schema.Array(RoleName),
+		permissions: Schema.optionalKey(Schema.Array(PermissionName)),
 		/** Whether their credential could read data sources (a scoped key may not). Absent reads as no. */
 		mayReadDataSources: Schema.optionalKey(Schema.Boolean),
 	}),
@@ -547,18 +564,23 @@ export type ChatTurnOrigin = (typeof ChatTurnOrigin)["Encoded"]
  */
 export const CONNECTOR_TENANT_USER_ID = Schema.decodeSync(UserId)("chat-connector")
 
+/** What a connector turn nobody is named on holds: its tools only read telemetry. */
+export const ANONYMOUS_CONNECTOR_GRANTS = ["telemetry:read"] as const satisfies Grants
+
 /**
  * The turn identity a connector Worker hands `beginTurn`, already encoded for the DO hop.
  *
  * No roles, and there is no connector identity that carries any: a change is only ever applied as
  * a Maple user. A turn whose origin names an `actingUserId` is widened to that user's tenant on
- * the other side of the hop; one that names nobody stays here and is offered no mutating tool.
+ * the other side of the hop; one that names nobody stays here, holding
+ * {@link ANONYMOUS_CONNECTOR_GRANTS}, and is offered no mutating tool.
  */
 export const connectorTurnTenant = (orgId: OrgId): ChatTurnTenantEncoded =>
 	encodeChatTurnTenant({
 		orgId,
 		userId: CONNECTOR_TENANT_USER_ID,
 		roles: [],
+		permissions: ANONYMOUS_CONNECTOR_GRANTS,
 		authMode: "self_hosted",
 	})
 
@@ -598,7 +620,7 @@ export type ChatConnectorOrigin = Extract<ChatTurnOrigin, { readonly kind: "conn
  * matches them silently keeps looking for two.
  */
 export const ChatProposalDecision = Schema.Literals(["approve", "deny"])
-export type ChatProposalDecision = Schema.Schema.Type<typeof ChatProposalDecision>
+export type ChatProposalDecision = typeof ChatProposalDecision.Type
 
 /** Every decision there is, for a caller that has to match a wire value against them. */
 export const CHAT_PROPOSAL_DECISIONS = ChatProposalDecision.literals
@@ -608,7 +630,7 @@ export type ChatProposalApproval =
 	| {
 			/** A signed-in person in the Maple app. */
 			readonly approver: Extract<ChatTurnOrigin, { readonly kind: "app" }>
-			/** Who the route authenticated, with the roles they hold: the change runs as them. */
+			/** Who the route authenticated, with the permissions they hold: the change runs as them. */
 			readonly tenant: ChatTurnTenantEncoded
 	  }
 	| {
@@ -617,7 +639,7 @@ export type ChatProposalApproval =
 			 * The Maple user the approver's chat account is linked to, resolved by the host from its own
 			 * database — never from anything the click carried.
 			 *
-			 * The change runs as that user, under the roles they hold in the org at that moment.
+			 * The change runs as that user, under the permissions they hold in the org at that moment.
 			 * Required: a click nobody can attribute to a Maple user applies nothing.
 			 */
 			readonly actingUserId: UserId
@@ -655,9 +677,12 @@ export const originForTenant = (tenant: ChatTurnTenantEncoded): ChatTurnOrigin =
 	kind: tenant.userId === "internal-service" ? "autonomous" : "app",
 })
 
+/** The longest message a client may send; a longer one is a 400, never a stored turn. */
+export const MAX_CHAT_SEND_TEXT_CHARS = 32_000
+
 export class ChatSendRequest extends Schema.Class<ChatSendRequest>("@maple/ChatSendRequest")({
 	/** The full message text, with any client-side context preamble already folded in. */
-	text: Schema.String,
+	text: Schema.String.check(Schema.isMaxLength(MAX_CHAT_SEND_TEXT_CHARS)),
 }) {}
 
 export class ChatSendResponse extends Schema.Class<ChatSendResponse>("@maple/ChatSendResponse")({

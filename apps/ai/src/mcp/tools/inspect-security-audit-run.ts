@@ -5,7 +5,8 @@ import { CurrentMcpTenant } from "../tenant"
 import * as P from "../lib/params"
 import { truncate } from "../lib/format"
 import { doc, type NextCall } from "../lib/tool-doc"
-import { auditAccess, codeSeverityOf, runSummaryOf, SEVERITY_RANK } from "../lib/security"
+import { auditAccess, runSummaryOf } from "../lib/security-audit-runs"
+import { codeSeverityOf, SEVERITY_RANK } from "@maple/backend/services/security/findings/rows"
 import { McpInvalidInputError, McpQueryError, McpUnavailableError, type McpToolRegistrar } from "./types"
 
 const TOOL = "inspect_security_audit_run"
@@ -49,6 +50,7 @@ export function registerInspectSecurityAuditRunTool(server: McpToolRegistrar) {
 			repository: P.optionalText("Instead of run_id: this repository's (owner/name) latest run"),
 		}),
 		hints: { readOnly: true },
+		permission: "security:manage",
 		phrases: ["Inspecting a security audit run"],
 		handler: Effect.fn("McpTool.inspectSecurityAuditRun")(function* (params) {
 			const tenant = yield* CurrentMcpTenant

@@ -1,3 +1,4 @@
+import { at } from "../../../testing/indexed"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { BillingCustomerResolver } from "@maple/backend/services/billing/BillingCustomerResolver"
 import { Array as Arr, ConfigProvider, Effect, Exit, Layer, Option, Schema, String as Str } from "effect"
@@ -30,6 +31,13 @@ interface FakeClerk {
 	connections: Map<string, ClerkSsoConnection>
 	directories: Map<string, ClerkSsoDirectory & { connectionId: string }>
 	verifiedDomains: Array<string>
+	/** Organization domain records by id; a name belongs to one org at a time, like Clerk. */
+	orgDomains: Map<string, { orgId: string; name: string }>
+	/** Runs inside a domain create or ownership call, to change the world mid-request. */
+	onEnsureDomain: (() => Promise<void>) | null
+	onVerifyOwnership: (() => Promise<void>) | null
+	/** Runs before a domain delete reaches the fake provider. */
+	onDeleteDomain: (() => Promise<void>) | null
 	mappings: Map<string, Array<{ groupId: string; roleId: string }>>
 	bypass: Array<string>
 	/** Org members, and each user's verified email domains. */
@@ -41,6 +49,7 @@ interface FakeClerk {
 	onRotate: (() => Promise<void>) | null
 	emailDomains: Map<string, Array<string>>
 	nextId: number
+	domainSeq: number
 	/** The next `createConnection` fails with this Clerk status and message. */
 	rejectCreate: { status: number; message: string } | null
 	/** Clerk is down for deletes. */
@@ -62,6 +71,10 @@ const fakeClerk = (): FakeClerk => ({
 	connections: new Map(),
 	directories: new Map(),
 	verifiedDomains: [],
+	orgDomains: new Map(),
+	onEnsureDomain: null,
+	onVerifyOwnership: null,
+	onDeleteDomain: null,
 	mappings: new Map(),
 	bypass: [],
 	deprovisioned: "yes",
@@ -75,6 +88,7 @@ const fakeClerk = (): FakeClerk => ({
 		["user_dual", ["acme.com", "partner.io"]],
 	]),
 	nextId: 1,
+	domainSeq: 0,
 	rejectCreate: null,
 	failDeletes: false,
 	bypassLookups: 0,
@@ -89,10 +103,43 @@ const gatewayLayer = (clerk: FakeClerk) =>
 	Layer.succeed(ClerkSsoGateway, {
 		available: true,
 		listRoles: Effect.succeed(ROLES),
-		ensureOrgDomain: (orgId, domain) => Effect.succeed(`dmn_${orgId}_${domain}`),
-		verifyOrgDomainOwnership: (_orgId, domainId) =>
-			Effect.sync(() => void clerk.verifiedDomains.push(domainId)),
-		deleteOrgDomain: () => Effect.void,
+		ensureOrgDomain: (orgId, domain) =>
+			Effect.suspend(() => {
+				const held = Arr.findFirst(
+					Arr.map([...clerk.orgDomains], ([id, d]) => ({ id, ...d })),
+					(d) => d.name === domain,
+				)
+				// Another org holds the name: Clerk refuses, and this org's lookup cannot find it.
+				if (Option.isSome(held) && held.value.orgId !== orgId) {
+					return Effect.fail(
+						new ClerkRequestError({ message: "domain taken", status: 422, cause: null }),
+					)
+				}
+				// Already on this org (the Domains tab added it, or an earlier verify): reused.
+				const ensured = Option.isSome(held)
+					? { id: held.value.id, created: false }
+					: { id: `dmn_${orgId}_${domain}_${++clerk.domainSeq}`, created: true }
+				clerk.orgDomains.set(ensured.id, { orgId, name: domain })
+				const hook = clerk.onEnsureDomain
+				return hook === null ? Effect.succeed(ensured) : Effect.promise(hook).pipe(Effect.as(ensured))
+			}),
+		verifyOrgDomainOwnership: (_orgId, domainId) => {
+			const hook = clerk.onVerifyOwnership
+			const verify = Effect.suspend(() =>
+				clerk.orgDomains.has(domainId)
+					? Effect.sync(() => void clerk.verifiedDomains.push(domainId))
+					: Effect.fail(notFound()),
+			)
+			return hook === null ? verify : Effect.promise(hook).pipe(Effect.andThen(verify))
+		},
+		deleteOrgDomain: (_orgId, domainId) => {
+			const hook = clerk.onDeleteDomain
+			const remove = Effect.suspend(() => {
+				if (clerk.failDeletes) return Effect.fail(down())
+				return clerk.orgDomains.delete(domainId) ? Effect.void : Effect.fail(notFound())
+			})
+			return hook === null ? remove : Effect.promise(hook).pipe(Effect.andThen(remove))
+		},
 		getConnection: (id) => {
 			const c = clerk.connections.get(id)
 			return c === undefined ? Effect.fail(notFound()) : Effect.succeed(c)
@@ -307,7 +354,7 @@ const autumnStub = (entitled: boolean | "sso-only") =>
 		applyReward: die,
 		cancelPlans: die,
 		updateCustomerBillingControls: die,
-		updateCustomerName: die,
+		updateCustomerIdentity: die,
 	})
 
 const config = ConfigProvider.layer(
@@ -415,7 +462,7 @@ describe("EnterpriseSsoService", () => {
 
 				const verified = yield* verifiedDomain(world.dns, "acme.com")
 				assert.strictEqual(verified.domains[0]?.status, "verified")
-				assert.deepStrictEqual(world.clerk.verifiedDomains, ["dmn_org_acme_acme.com"])
+				assert.deepStrictEqual(world.clerk.verifiedDomains, ["dmn_org_acme_acme.com_1"])
 
 				// Only verified domains may route sign-ins to an IdP.
 				yield* sso.addDomain(ORG, ADMIN, "acme.io")
@@ -558,17 +605,20 @@ describe("EnterpriseSsoService", () => {
 					assert.isFalse(doc.scimEntitled)
 					assert.strictEqual(doc.connection?.enforced, true)
 
-					for (const write of [
-						sso.addDomain(ORG, ADMIN, "acme.io"),
-						sso.createDirectory(ORG),
-						sso.setEnforcement(ORG, true),
-					]) {
-						const error = yield* write.pipe(Effect.flip)
-						assert.strictEqual(
-							error._tag,
-							"@maple/http/enterprise-sso/EnterpriseSsoNotEntitledError",
-						)
-					}
+					yield* Effect.forEach(
+						[
+							Effect.asVoid(sso.addDomain(ORG, ADMIN, "acme.io")),
+							Effect.asVoid(sso.createDirectory(ORG)),
+							Effect.asVoid(sso.setEnforcement(ORG, true)),
+						],
+						(write) =>
+							Effect.map(Effect.flip(write), (error) =>
+								assert.strictEqual(
+									error._tag,
+									"@maple/http/enterprise-sso/EnterpriseSsoNotEntitledError",
+								),
+							),
+					)
 					const relaxed = yield* sso.setEnforcement(ORG, false)
 					assert.strictEqual(relaxed.connection?.enforced, false)
 				}),
@@ -768,7 +818,7 @@ describe("EnterpriseSsoService", () => {
 				yield* sso.createConnection(ORG, ADMIN, samlRequest(["acme.com"]))
 				// Another org's connection serves the user's second address.
 				world.clerk.connections.set("ent_partner", {
-					...[...world.clerk.connections.values()][0],
+					...at([...world.clerk.connections.values()], 0),
 					id: "ent_partner",
 					organizationId: OTHER_ORG,
 					domains: ["partner.io"],
@@ -899,7 +949,7 @@ describe("EnterpriseSsoService", () => {
 				// Another org added the user while they were only on its domain; both now serve them.
 				world.clerk.bypass.push("user_dual")
 				world.clerk.connections.set("ent_partner", {
-					...[...world.clerk.connections.values()][0],
+					...at([...world.clerk.connections.values()], 0),
 					id: "ent_partner",
 					organizationId: OTHER_ORG,
 					domains: ["partner.io"],
@@ -1386,6 +1436,359 @@ describe("EnterpriseSsoService", () => {
 				assert.isNull((yield* sso.get(ORG)).connection)
 				// A second attempt finds nothing left and succeeds.
 				yield* sso.removeForDeletedOrganization(ORG)
+			}),
+		)
+	})
+
+	it.effect("frees a removed domain at the identity provider so another org can verify it", () => {
+		const testDb = createTestDb(trackedDbs)
+		const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
+		return run(
+			testDb,
+			world,
+			Effect.gen(function* () {
+				const sso = yield* EnterpriseSsoService
+				yield* verifiedDomain(world.dns, "acme.com")
+				assert.strictEqual(world.clerk.orgDomains.size, 1)
+
+				const removed = yield* sso.removeDomain(ORG, "acme.com")
+				assert.deepStrictEqual(removed.domains, [])
+				assert.strictEqual(world.clerk.orgDomains.size, 0)
+
+				// The domain changed hands: the new owner proves it and the provider accepts it.
+				const added = yield* sso.addDomain(OTHER_ORG, ADMIN, "acme.com")
+				const record = added.domains[0]
+				world.dns.set(record?.recordName ?? "", [record?.recordValue ?? ""])
+				const other = yield* sso.verifyDomain(OTHER_ORG, "acme.com")
+				assert.strictEqual(other.domains[0]?.status, "verified")
+				assert.deepStrictEqual(
+					[...world.clerk.orgDomains.values()],
+					[{ orgId: OTHER_ORG, name: "acme.com" }],
+				)
+			}),
+		)
+	})
+
+	it.effect(
+		"keeps the domain when the identity provider cannot delete it, so removal can be retried",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
+			return run(
+				testDb,
+				world,
+				Effect.gen(function* () {
+					const sso = yield* EnterpriseSsoService
+					yield* verifiedDomain(world.dns, "acme.com")
+
+					world.clerk.failDeletes = true
+					const failed = yield* sso.removeDomain(ORG, "acme.com").pipe(Effect.flip)
+					assert.strictEqual(
+						failed._tag,
+						"@maple/http/enterprise-sso/EnterpriseSsoUnavailableError",
+					)
+					assert.strictEqual((yield* sso.get(ORG)).domains[0]?.status, "verified")
+					assert.strictEqual(world.clerk.orgDomains.size, 1)
+
+					world.clerk.failDeletes = false
+					yield* sso.removeDomain(ORG, "acme.com")
+					assert.deepStrictEqual((yield* sso.get(ORG)).domains, [])
+					assert.strictEqual(world.clerk.orgDomains.size, 0)
+				}),
+			)
+		},
+	)
+
+	it.effect("removes a domain whose provider record is already gone", () => {
+		const testDb = createTestDb(trackedDbs)
+		const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
+		return run(
+			testDb,
+			world,
+			Effect.gen(function* () {
+				const sso = yield* EnterpriseSsoService
+				yield* verifiedDomain(world.dns, "acme.com")
+				// Deleted in the provider's dashboard.
+				world.clerk.orgDomains.clear()
+				const removed = yield* sso.removeDomain(ORG, "acme.com")
+				assert.deepStrictEqual(removed.domains, [])
+			}),
+		)
+	})
+
+	it.effect("does not leave a provider record behind when the domain is removed during verify", () => {
+		const testDb = createTestDb(trackedDbs)
+		const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
+		return run(
+			testDb,
+			world,
+			Effect.gen(function* () {
+				const sso = yield* EnterpriseSsoService
+				const runPromise = Effect.runPromiseWith(yield* Effect.context<EnterpriseSsoService>())
+				const added = yield* sso.addDomain(ORG, ADMIN, "acme.com")
+				const record = added.domains[0]
+				world.dns.set(record?.recordName ?? "", [record?.recordValue ?? ""])
+
+				// Removed after the provider record is created, before verify records it.
+				world.clerk.onEnsureDomain = () => {
+					world.clerk.onEnsureDomain = null
+					return runPromise(sso.removeDomain(ORG, "acme.com")).then(() => undefined)
+				}
+				const early = yield* sso.verifyDomain(ORG, "acme.com")
+				assert.deepStrictEqual(early.domains, [])
+				assert.strictEqual(world.clerk.orgDomains.size, 0)
+
+				// Removed while the provider verifies ownership, after verify recorded the id.
+				const again = yield* sso.addDomain(ORG, ADMIN, "acme.com")
+				const next = again.domains[0]
+				world.dns.set(next?.recordName ?? "", [next?.recordValue ?? ""])
+				world.clerk.onVerifyOwnership = () => {
+					world.clerk.onVerifyOwnership = null
+					return runPromise(sso.removeDomain(ORG, "acme.com")).then(() => undefined)
+				}
+				yield* sso.verifyDomain(ORG, "acme.com").pipe(Effect.exit)
+				assert.deepStrictEqual((yield* sso.get(ORG)).domains, [])
+				assert.strictEqual(world.clerk.orgDomains.size, 0)
+			}),
+		)
+	})
+
+	it.effect("keeps a provider record the org already had when the SSO domain is removed", () => {
+		const testDb = createTestDb(trackedDbs)
+		const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
+		return run(
+			testDb,
+			world,
+			Effect.gen(function* () {
+				const sso = yield* EnterpriseSsoService
+				const runPromise = Effect.runPromiseWith(yield* Effect.context<EnterpriseSsoService>())
+				// Added in the Domains tab, e.g. for automatic invitations.
+				world.clerk.orgDomains.set("dmn_enrollment", { orgId: ORG, name: "acme.com" })
+				const verified = yield* verifiedDomain(world.dns, "acme.com")
+				assert.strictEqual(verified.domains[0]?.status, "verified")
+				yield* sso.removeDomain(ORG, "acme.com")
+				assert.deepStrictEqual([...world.clerk.orgDomains.keys()], ["dmn_enrollment"])
+
+				// The same when the row is removed while verify is using the reused record.
+				const added = yield* sso.addDomain(ORG, ADMIN, "acme.com")
+				const record = added.domains[0]
+				world.dns.set(record?.recordName ?? "", [record?.recordValue ?? ""])
+				world.clerk.onEnsureDomain = () => {
+					world.clerk.onEnsureDomain = null
+					return runPromise(sso.removeDomain(ORG, "acme.com")).then(() => undefined)
+				}
+				const early = yield* sso.verifyDomain(ORG, "acme.com")
+				assert.deepStrictEqual(early.domains, [])
+				assert.deepStrictEqual([...world.clerk.orgDomains.keys()], ["dmn_enrollment"])
+			}),
+		)
+	})
+
+	it.effect("a stale removal leaves a re-added domain and its provider record alone", () => {
+		const testDb = createTestDb(trackedDbs)
+		const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
+		return run(
+			testDb,
+			world,
+			Effect.gen(function* () {
+				const sso = yield* EnterpriseSsoService
+				const runPromise = Effect.runPromiseWith(yield* Effect.context<EnterpriseSsoService>())
+				yield* verifiedDomain(world.dns, "acme.com")
+				// While this removal waits on the provider, another one finishes and the domain is
+				// added and verified again.
+				world.clerk.onDeleteDomain = () => {
+					world.clerk.onDeleteDomain = null
+					return runPromise(
+						Effect.gen(function* () {
+							yield* sso.removeDomain(ORG, "acme.com")
+							yield* verifiedDomain(world.dns, "acme.com")
+						}),
+					).then(() => undefined)
+				}
+				yield* sso.removeDomain(ORG, "acme.com")
+				const after = yield* sso.get(ORG)
+				assert.strictEqual(after.domains[0]?.status, "verified")
+				assert.deepStrictEqual([...world.clerk.orgDomains.keys()], ["dmn_org_acme_acme.com_2"])
+			}),
+		)
+	})
+
+	it.effect("resets a re-added domain that reused the record a removal is deleting", () => {
+		const testDb = createTestDb(trackedDbs)
+		const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
+		return run(
+			testDb,
+			world,
+			Effect.gen(function* () {
+				const sso = yield* EnterpriseSsoService
+				const runPromise = Effect.runPromiseWith(yield* Effect.context<EnterpriseSsoService>())
+				yield* verifiedDomain(world.dns, "acme.com")
+				const [id, record] = [...world.clerk.orgDomains][0] ?? ["", { orgId: "", name: "" }]
+				// While this removal deletes the record, another removal sees it already gone, and the
+				// domain is re-added and verified, reusing the record that still exists.
+				world.clerk.onDeleteDomain = () => {
+					world.clerk.onDeleteDomain = () => {
+						world.clerk.onDeleteDomain = null
+						world.clerk.orgDomains.delete(id)
+						return Promise.resolve()
+					}
+					return runPromise(
+						Effect.gen(function* () {
+							yield* sso.removeDomain(ORG, "acme.com")
+							world.clerk.orgDomains.set(id, record)
+							const reused = yield* verifiedDomain(world.dns, "acme.com")
+							assert.strictEqual(reused.domains[0]?.status, "verified")
+						}),
+					).then(() => undefined)
+				}
+				yield* sso.removeDomain(ORG, "acme.com")
+				assert.strictEqual(world.clerk.orgDomains.size, 0)
+				assert.strictEqual((yield* sso.get(ORG)).domains[0]?.status, "pending")
+
+				const again = yield* verifiedDomain(world.dns, "acme.com")
+				assert.strictEqual(again.domains[0]?.status, "verified")
+				assert.strictEqual(world.clerk.orgDomains.size, 1)
+			}),
+		)
+	})
+
+	it.effect("never leaves a domain verified on a provider record cleanup deleted", () => {
+		const testDb = createTestDb(trackedDbs)
+		const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
+		return run(
+			testDb,
+			world,
+			Effect.gen(function* () {
+				const sso = yield* EnterpriseSsoService
+				const runPromise = Effect.runPromiseWith(yield* Effect.context<EnterpriseSsoService>())
+				const added = yield* sso.addDomain(ORG, ADMIN, "acme.com")
+				const record = added.domains[0]
+				world.dns.set(record?.recordName ?? "", [record?.recordValue ?? ""])
+				// Verify A creates a record, then its row is removed and re-added.
+				world.clerk.onEnsureDomain = () => {
+					world.clerk.onEnsureDomain = null
+					return runPromise(
+						Effect.gen(function* () {
+							yield* sso.removeDomain(ORG, "acme.com")
+							yield* sso.addDomain(ORG, ADMIN, "acme.com")
+						}),
+					).then(() => undefined)
+				}
+				// As A cleans up its record, verify B of the re-added row takes the same record.
+				world.clerk.onDeleteDomain = () => {
+					world.clerk.onDeleteDomain = null
+					return runPromise(verifiedDomain(world.dns, "acme.com")).then(() => undefined)
+				}
+				yield* sso.verifyDomain(ORG, "acme.com")
+				const after = yield* sso.get(ORG)
+				assert.strictEqual(after.domains[0]?.status, "pending")
+				assert.strictEqual(world.clerk.orgDomains.size, 0)
+
+				// Verifying again ties the row to a live record.
+				const again = yield* verifiedDomain(world.dns, "acme.com")
+				assert.strictEqual(again.domains[0]?.status, "verified")
+				assert.strictEqual(world.clerk.orgDomains.size, 1)
+				yield* sso.removeDomain(ORG, "acme.com")
+				assert.strictEqual(world.clerk.orgDomains.size, 0)
+			}),
+		)
+	})
+
+	it.effect("does not move a domain a concurrent verify finished onto a deleted record", () => {
+		const testDb = createTestDb(trackedDbs)
+		const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
+		return run(
+			testDb,
+			world,
+			Effect.gen(function* () {
+				const sso = yield* EnterpriseSsoService
+				const runPromise = Effect.runPromiseWith(yield* Effect.context<EnterpriseSsoService>())
+				const added = yield* sso.addDomain(ORG, ADMIN, "acme.com")
+				const record = added.domains[0]
+				world.dns.set(record?.recordName ?? "", [record?.recordValue ?? ""])
+				// Verify A creates a record that is then deleted, and verify B finishes on a new one.
+				world.clerk.onEnsureDomain = () => {
+					world.clerk.onEnsureDomain = null
+					world.clerk.orgDomains.clear()
+					return runPromise(sso.verifyDomain(ORG, "acme.com")).then(() => undefined)
+				}
+				const after = yield* sso.verifyDomain(ORG, "acme.com")
+				assert.strictEqual(after.domains[0]?.status, "verified")
+				assert.deepStrictEqual([...world.clerk.orgDomains.keys()], ["dmn_org_acme_acme.com_2"])
+				yield* sso.removeDomain(ORG, "acme.com")
+				assert.strictEqual(world.clerk.orgDomains.size, 0)
+			}),
+		)
+	})
+
+	it.effect("a re-added row that reuses a record an earlier verify created deletes it on removal", () => {
+		const testDb = createTestDb(trackedDbs)
+		const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
+		return run(
+			testDb,
+			world,
+			Effect.gen(function* () {
+				const sso = yield* EnterpriseSsoService
+				const runPromise = Effect.runPromiseWith(yield* Effect.context<EnterpriseSsoService>())
+				const added = yield* sso.addDomain(ORG, ADMIN, "acme.com")
+				const record = added.domains[0]
+				world.dns.set(record?.recordName ?? "", [record?.recordValue ?? ""])
+				// Verify A creates a record; its row is replaced, and the replacement verifies on it.
+				world.clerk.onEnsureDomain = () => {
+					world.clerk.onEnsureDomain = null
+					return runPromise(
+						Effect.gen(function* () {
+							yield* sso.removeDomain(ORG, "acme.com")
+							yield* verifiedDomain(world.dns, "acme.com")
+						}),
+					).then(() => undefined)
+				}
+				yield* sso.verifyDomain(ORG, "acme.com")
+				assert.strictEqual((yield* sso.get(ORG)).domains[0]?.status, "verified")
+				assert.strictEqual(world.clerk.orgDomains.size, 1)
+				yield* sso.removeDomain(ORG, "acme.com")
+				assert.strictEqual(world.clerk.orgDomains.size, 0)
+			}),
+		)
+	})
+
+	it.effect("removes a record a verify bound mid-removal, and keeps it retryable if that fails", () => {
+		const testDb = createTestDb(trackedDbs)
+		const world = { clerk: fakeClerk(), dns: new Map<string, Array<string>>(), entitled: true }
+		return run(
+			testDb,
+			world,
+			Effect.gen(function* () {
+				const sso = yield* EnterpriseSsoService
+				const runPromise = Effect.runPromiseWith(yield* Effect.context<EnterpriseSsoService>())
+				const added = yield* sso.addDomain(ORG, ADMIN, "acme.com")
+				const record = added.domains[0]
+				world.dns.set(record?.recordName ?? "", [record?.recordValue ?? ""])
+				// Verify A is proving its record when a removal starts. As the removal deletes that
+				// record, verify B binds the row to a new one, whose delete then fails.
+				world.clerk.onVerifyOwnership = () => {
+					world.clerk.onVerifyOwnership = null
+					world.clerk.onDeleteDomain = () => {
+						world.clerk.onDeleteDomain = () => {
+							world.clerk.onDeleteDomain = null
+							world.clerk.failDeletes = true
+							return Promise.resolve()
+						}
+						world.clerk.orgDomains.clear()
+						return runPromise(sso.verifyDomain(ORG, "acme.com")).then(() => undefined)
+					}
+					return runPromise(sso.removeDomain(ORG, "acme.com").pipe(Effect.exit)).then(
+						() => undefined,
+					)
+				}
+				yield* sso.verifyDomain(ORG, "acme.com").pipe(Effect.exit)
+				assert.strictEqual((yield* sso.get(ORG)).domains[0]?.status, "verified")
+				assert.deepStrictEqual([...world.clerk.orgDomains.keys()], ["dmn_org_acme_acme.com_2"])
+
+				world.clerk.failDeletes = false
+				yield* sso.removeDomain(ORG, "acme.com")
+				assert.deepStrictEqual((yield* sso.get(ORG)).domains, [])
+				assert.strictEqual(world.clerk.orgDomains.size, 0)
 			}),
 		)
 	})

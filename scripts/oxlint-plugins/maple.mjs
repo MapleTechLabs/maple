@@ -212,8 +212,177 @@ const noOrDieCompiledQuery = {
 	},
 }
 
+const CH_ROW_NUMBER_MESSAGE =
+	"A ClickHouse row field uses `CH.CHNumber`, not `Schema.Number`: UInt64 and Decimal values arrive quoted, and `Schema.Number` rejects them at decode time."
+
+const isSchemaNumber = (node) =>
+	node?.type === "MemberExpression" &&
+	!node.computed &&
+	node.object.type === "Identifier" &&
+	node.object.name === "Schema" &&
+	node.property.type === "Identifier" &&
+	node.property.name === "Number"
+
+const isSchemaStructCall = (node) =>
+	node?.type === "CallExpression" &&
+	node.callee.type === "MemberExpression" &&
+	!node.callee.computed &&
+	node.callee.object.type === "Identifier" &&
+	node.callee.object.name === "Schema" &&
+	node.callee.property.type === "Identifier" &&
+	node.callee.property.name === "Struct"
+
+// Shape-matched: a `Schema.Number` written directly as a field of a `Schema.Struct`. A decode
+// target (`Schema.decodeTo(Schema.Number, …)`) or a union member is a different job and passes.
+const chRowNumber = {
+	meta: {
+		type: "problem",
+		docs: { description: "Require `CH.CHNumber` for numeric ClickHouse row fields." },
+		messages: { chRowNumber: CH_ROW_NUMBER_MESSAGE },
+	},
+	create(context) {
+		return {
+			Property(node) {
+				if (!isSchemaNumber(node.value)) return
+				const object = node.parent
+				if (object?.type !== "ObjectExpression" || !isSchemaStructCall(object.parent)) return
+				context.report({ node: node.value, messageId: "chRowNumber" })
+			},
+		}
+	},
+}
+
 const NO_TRY_CATCH_MESSAGE =
 	"Do not use `try`/`catch`. A thrown exception is invisible to the type system, so it escapes the typed error channel, and one `catch` block flattens every failure into a single branch. Use the Effect primitive: `Effect.try`/`Effect.tryPromise` for a throwing call, `Schema.fromJsonString` for JSON, `Schema.decodeUnknown{Effect,Option,Sync}` for decoding, `Effect.catch`/`catchTag`/`catchDefect` to handle a failure, and `Effect.ensuring`/`Effect.addFinalizer` for a `finally`."
+
+const NO_YIELD_IN_LOOP_MESSAGE =
+	"Do not `yield*` inside a `for`/`while` loop in Effect code. Use `Effect.forEach(items, f, { discard: true })` for sequential iteration (it stops at the first failure like the loop did, and says so), add `concurrency` when the steps are independent, and `Effect.iterate`/`Effect.loop`/`Effect.whileLoop` or recursion for a stateful loop."
+
+const LOOP_TYPES = new Set([
+	"ForStatement",
+	"ForOfStatement",
+	"ForInStatement",
+	"WhileStatement",
+	"DoWhileStatement",
+])
+const FUNCTION_TYPES = new Set(["FunctionExpression", "FunctionDeclaration", "ArrowFunctionExpression"])
+const EFFECT_GEN_MEMBERS = new Set(["gen", "fn", "fnUntraced"])
+
+/** `Effect.gen`, `Effect.fn`, `Effect.fnUntraced`, or the call `Effect.fn("name")` returns. */
+const isEffectGenCallee = (callee) => {
+	const target = callee.type === "CallExpression" ? callee.callee : callee
+	return (
+		target.type === "MemberExpression" &&
+		!target.computed &&
+		target.object.type === "Identifier" &&
+		target.object.name === "Effect" &&
+		target.property.type === "Identifier" &&
+		EFFECT_GEN_MEMBERS.has(target.property.name)
+	)
+}
+
+/**
+ * `yield*` in the body of a loop whose nearest enclosing function is a generator handed to
+ * `Effect.gen`/`Effect.fn`. A yield in the loop header (`for (const x of yield* xs)`) runs once
+ * and is allowed; nested functions start a new scope.
+ */
+const noYieldInLoop = {
+	meta: {
+		type: "suggestion",
+		docs: {
+			description:
+				"Disallow `yield*` inside loops in Effect generators; use Effect's iteration combinators.",
+		},
+		messages: { noYieldInLoop: NO_YIELD_IN_LOOP_MESSAGE },
+	},
+	create(context) {
+		return {
+			YieldExpression(node) {
+				if (!node.delegate) return
+				let child = node
+				let inLoopBody = false
+				for (let current = node.parent; current; child = current, current = current.parent) {
+					if (LOOP_TYPES.has(current.type) && child === current.body) inLoopBody = true
+					if (!FUNCTION_TYPES.has(current.type)) continue
+					if (!inLoopBody || !current.generator) return
+					const call = current.parent
+					if (call?.type !== "CallExpression" || !isEffectGenCallee(call.callee)) return
+					context.report({ node, messageId: "noYieldInLoop" })
+					return
+				}
+			},
+		}
+	},
+}
+
+const NO_THROW_IN_EFFECT_MESSAGE =
+	"Do not `throw` in Effect code. A throw inside `Effect.gen` or an `Effect.sync`/`map`/`flatMap` callback becomes a defect: untyped, unhandleable, and invisible in the signature. Return `yield* new MyError(...)` (or `Effect.fail`) with a namespaced `Schema.TaggedError`. Wrapping a throwing API is what `Effect.try({ try, catch })` is for, and a throw inside its `try` is allowed."
+
+const EFFECT_MODULES = new Set(["Effect", "Layer", "Stream", "Schedule", "STM"])
+const TRY_MEMBERS = new Set(["try", "tryPromise"])
+
+/** `<Module>.<member>` where Module is an Effect data type namespace. */
+const effectMember = (callee) =>
+	callee?.type === "MemberExpression" &&
+	!callee.computed &&
+	callee.object.type === "Identifier" &&
+	EFFECT_MODULES.has(callee.object.name) &&
+	callee.property.type === "Identifier"
+		? callee.property.name
+		: undefined
+
+/**
+ * The function a `throw` belongs to is Effect code when it is a generator handed to
+ * `Effect.gen`/`Effect.fn`/`Effect.fnUntraced` (or the call `Effect.fn("name")` returns), or a
+ * callback passed straight to an Effect-namespace function. `Effect.try`/`tryPromise` are exempt:
+ * their `catch` turns the throw into a typed failure.
+ */
+const isEffectCode = (fn) => {
+	const parent = fn.parent
+	if (parent?.type === "CallExpression" && parent.arguments.includes(fn)) {
+		const callee = parent.callee
+		if (fn.generator) {
+			const target = callee.type === "CallExpression" ? callee.callee : callee
+			const member = effectMember(target)
+			return member === "gen" || member === "fn" || member === "fnUntraced"
+		}
+		const member = effectMember(callee)
+		return member !== undefined && !TRY_MEMBERS.has(member)
+	}
+	// `Effect.sync({ ... })`-style option objects: `{ try, catch }` stays exempt, other keys do not.
+	if (parent?.type === "Property" && parent.value === fn && parent.parent?.type === "ObjectExpression") {
+		const call = parent.parent.parent
+		if (call?.type !== "CallExpression" || !call.arguments.includes(parent.parent)) return false
+		const member = effectMember(call.callee)
+		return member !== undefined && !TRY_MEMBERS.has(member) && !fn.generator
+	}
+	return false
+}
+
+const FUNCTION_TYPES_FOR_THROW = new Set([
+	"FunctionExpression",
+	"FunctionDeclaration",
+	"ArrowFunctionExpression",
+])
+
+const noThrowInEffect = {
+	meta: {
+		type: "problem",
+		docs: { description: "Disallow `throw` inside Effect generators and Effect callbacks." },
+		messages: { noThrowInEffect: NO_THROW_IN_EFFECT_MESSAGE },
+	},
+	create(context) {
+		return {
+			ThrowStatement(node) {
+				for (let current = node.parent; current; current = current.parent) {
+					if (!FUNCTION_TYPES_FOR_THROW.has(current.type)) continue
+					if (isEffectCode(current)) context.report({ node, messageId: "noThrowInEffect" })
+					return
+				}
+			},
+		}
+	},
+}
 
 const noTryCatch = {
 	meta: {
@@ -266,15 +435,43 @@ const noEffectDie = {
 	},
 }
 
+const NO_EFFECT_OR_DIE_MESSAGE =
+	"Do not `orDie`. It is `Effect.die` for a whole error channel: every typed failure becomes a defect the caller cannot handle. `Effect.mapError` into a failure the contract declares, or narrow the producer's channel. If every failure here really is a defect (boot-time config, plain data that always encodes, a broken invariant), say why with `// oxlint-disable-next-line maple/no-effect-or-die -- <reason>`."
+
+const OR_DIE_OBJECTS = new Set(["Effect", "Layer", "Stream"])
+const OR_DIE_MEMBERS = new Set(["orDie", "orDieWith"])
+
+/**
+ * `Effect.orDie`, `Effect.orDieWith` and their `Layer`/`Stream` twins, call and value form alike:
+ * the channel-wide sibling of `no-effect-die`.
+ */
+const noEffectOrDie = {
+	meta: {
+		type: "problem",
+		docs: { description: "Disallow `orDie`, which converts every typed failure into a defect." },
+		messages: { noEffectOrDie: NO_EFFECT_OR_DIE_MESSAGE },
+	},
+	create(context) {
+		return {
+			MemberExpression(node) {
+				if (node.computed) return
+				if (node.object.type !== "Identifier" || !OR_DIE_OBJECTS.has(node.object.name)) return
+				if (node.property.type !== "Identifier" || !OR_DIE_MEMBERS.has(node.property.name)) return
+				context.report({ node, messageId: "noEffectOrDie" })
+			},
+		}
+	},
+}
+
 const NO_RAW_TOOL_LAYER_MESSAGE =
 	"Do not register agent tool handlers with `toolkit.toLayer` directly. @yielded/agent's `execute_tool` span is content-free, so a raw registration renders in Agent Sessions as a tool call with no arguments and no result — which is how `submit_diagnosis` shipped for months. Use `toolHandlersWithContent(toolkit, handlers)` from `apps/ai/src/platform/genai-spans.ts`, which returns both the wrapped handler map and its layer."
 
 /**
  * `<toolkit>.toLayer(...)`, which is the Effect AI `Toolkit` registration seam.
  *
- * The name is distinctive enough to match on its own: the only `toLayer` in the
- * repository is Toolkit's. `genai-spans.ts` owns the one permitted call and
- * disables the rule on that line.
+ * The name matches on its own, so `.oxlintrc.json` turns the rule on only in apps/ai,
+ * where the toolkits live (Effect UI's Query and Command services also have a `toLayer`).
+ * `genai-spans.ts` owns the one permitted call and disables the rule on that line.
  */
 const noRawToolLayer = {
 	meta: {
@@ -505,23 +702,33 @@ const noThrowingLiveRowDecode = {
 
 import { designRules } from "./design-rules.mjs"
 import { consistencyRules } from "./consistency-rules.mjs"
+import { eventRules } from "./event-rules.mjs"
+import { systomicRules } from "./systomic-rules.mjs"
 import { uiKitRules } from "./ui-kit-rules.mjs"
+import { conventionRules } from "./convention-rules.mjs"
 
 export default {
 	meta: { name: "maple" },
 	rules: {
 		...designRules,
+		...systomicRules,
 		...uiKitRules,
 		...consistencyRules,
+		...eventRules,
+		...conventionRules,
+		"ch-row-number": chRowNumber,
 		"dialog-body-padding": dialogBodyPadding,
 		"mcp-tracer-anticipated-errors": mcpTracerAnticipatedErrors,
 		"no-date-parse": noDateParse,
 		"no-effect-die": noEffectDie,
+		"no-effect-or-die": noEffectOrDie,
 		"no-ordie-compiled-query": noOrDieCompiledQuery,
 		"no-raw-tool-layer": noRawToolLayer,
 		"no-react-use-effect": noReactUseEffect,
 		"no-record-string-any": noRecordStringAny,
 		"no-throwing-live-row-decode": noThrowingLiveRowDecode,
+		"no-throw-in-effect": noThrowInEffect,
 		"no-try-catch": noTryCatch,
+		"no-yield-in-loop": noYieldInLoop,
 	},
 }

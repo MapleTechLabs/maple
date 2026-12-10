@@ -14,12 +14,15 @@ import {
 } from "effect"
 import { TestClock } from "effect/testing"
 import { OrgId, UserId } from "@maple/domain"
-import { RawSqlValidationError, WarehouseQueryRequest } from "@maple/domain/http"
+import { RawSqlValidationError, WarehouseQueryError } from "@maple/domain/http/warehouse-errors"
+import { WarehouseQueryRequest } from "@maple/domain/http/warehouse"
 import { compileUnsafe, listRuleChecksQuery, rawCompiledQuery } from "../ch"
 import { logBodySearchMode, type WarehouseCapabilities } from "../capabilities"
 import { makeWarehouseExecutor } from "./executor"
 import { WarehouseDriverError, warehouseDriverFailure } from "./driver-error"
 import { WarehouseResponseLimitError } from "./response-limits"
+import { RAW_SQL_ROW_CAP_MESSAGE } from "../runtime/raw-sql"
+import { unsafePreparedRawSqlForTests } from "../runtime/raw-sql-test-support"
 import type {
 	ExecutionTenant,
 	ResolvedWarehouseConfig,
@@ -79,7 +82,6 @@ const compiled = compileUnsafe(listRuleChecksQuery({ limit: 1, since: compiledSi
 	since: compiledSince,
 })
 const _ingestRouteIsPartOfTheCompiledType: "ingest" = compiled.route
-void _ingestRouteIsPartOfTheCompiledType
 
 // The old `sqlQuery(tenant, sql)` entry point took a raw string; scope now
 // travels on the compiled query, so these execution/span/retry tests wrap their
@@ -187,13 +189,17 @@ describe("makeWarehouseExecutor route scope", () => {
 				context: "crossOrg",
 				justification: "test",
 			})
-			yield* executor.rawSqlQuery(tenant, "SELECT 1 FROM traces WHERE OrgId = 'org_test'")
+			yield* executor.rawSqlQuery(
+				tenant,
+				unsafePreparedRawSqlForTests("SELECT 1 FROM traces WHERE OrgId = 'org_test'"),
+			)
 			yield* executor.ingest(tenant, "traces", [{ OrgId: "org_test" }])
 
 			assert.deepStrictEqual(scopes, [
 				["scoped", "tenant"],
 				["scopedIngestRead", "tenant"],
-				["crossOrg", undefined],
+				// Named, so a host can refuse it to a caller limited to part of one org.
+				["crossOrg", "cross-org"],
 				["rawSqlQuery", undefined],
 				["ingest:traces", undefined],
 			])
@@ -1404,12 +1410,16 @@ describe("makeWarehouseExecutor read-only raw SQL", () => {
 			const calls: Array<{ text: string; options: SqlOptions }> = []
 			yield* recording(clickhouseConfig, calls).rawSqlQuery(
 				tenant,
-				"SELECT 1 WHERE OrgId = 'org_test'",
+				unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
 				{ profile: "rawInteractive" },
 			)
 			const call = Option.getOrThrow(Arr.head(calls))
 			assert.deepStrictEqual(call.options?.readOnly, {
-				settings: { max_execution_time: 10, max_memory_usage: 512_000_000, max_threads: 2 },
+				settings: {
+					max_execution_time: 10,
+					max_memory_usage: 512_000_000,
+					max_threads: 2,
+				},
 			})
 			// Read-only mode refuses a SETTINGS clause, so the statement must not carry one.
 			assert.isFalse(/\bSETTINGS\b/i.test(call.text))
@@ -1431,7 +1441,7 @@ describe("makeWarehouseExecutor read-only raw SQL", () => {
 			const calls: Array<{ text: string; options: SqlOptions }> = []
 			yield* recording(tinybirdGatewayConfig, calls).rawSqlQuery(
 				tenant,
-				"SELECT 1 WHERE OrgId = 'org_test'",
+				unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
 				{ profile: "rawInteractive" },
 			)
 			const call = Option.getOrThrow(Arr.head(calls))
@@ -1462,10 +1472,43 @@ describe("makeWarehouseExecutor raw response limits", () => {
 					}),
 			})
 			const error = yield* Effect.flip(
-				executor.rawSqlQuery(tenant, "SELECT 1 WHERE OrgId = 'org_test'"),
+				executor.rawSqlQuery(
+					tenant,
+					unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
+				),
 			)
 			assert.instanceOf(error, RawSqlValidationError)
 			assert.strictEqual(error.code, "ResourceLimit")
+		}),
+	)
+
+	it.effect("states a driver row abort as the raw SQL row cap", () =>
+		Effect.gen(function* () {
+			const executor = makeWarehouseExecutor({
+				...makeDeps([]),
+				createClient: () =>
+					Effect.succeed({
+						sql: () =>
+							Effect.try({
+								try: () => {
+									throw new WarehouseResponseLimitError({
+										kind: "rows",
+										message: "ClickHouse response exceeded rows limit (1000)",
+									})
+								},
+								catch: warehouseDriverFailure,
+							}),
+						insert: () => Effect.void,
+					}),
+			})
+			const error = yield* Effect.flip(
+				executor.rawSqlQuery(
+					tenant,
+					unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
+				),
+			)
+			assert.instanceOf(error, RawSqlValidationError)
+			assert.strictEqual(error.message, RAW_SQL_ROW_CAP_MESSAGE)
 		}),
 	)
 
@@ -1498,6 +1541,99 @@ describe("makeWarehouseExecutor raw response limits", () => {
 				}),
 			)
 			assert.instanceOf(error, WarehouseResponseLimitError)
+		}),
+	)
+
+	it.effect("ends a bounded read over its budget with an Ok span the caller can page from", () =>
+		Effect.gen(function* () {
+			const { spans, tracer } = makeRecordingTracer()
+			const executor = makeWarehouseExecutor({
+				...makeDeps([]),
+				createClient: () =>
+					Effect.succeed({
+						sql: () =>
+							Effect.fail(
+								new WarehouseResponseLimitError({ kind: "bytes", message: "too large" }),
+							),
+						insert: () => Effect.void,
+					}),
+			})
+			const error = yield* Effect.flip(
+				executor
+					.compiledQueryBounded(tenant, compiled, {
+						context: "test",
+						responseLimits: { maxRows: 40, maxBytes: 8_000_000 },
+					})
+					.pipe(Effect.withTracer(tracer)),
+			)
+			assert.instanceOf(error, WarehouseResponseLimitError)
+			const span = Arr.getUnsafe(
+				Arr.filter(spans, (candidate) => candidate.name === "WarehouseQueryService.executeSql"),
+				0,
+			)
+			assert.isTrue(span.status._tag === "Ended" && Exit.isSuccess(span.status.exit))
+			assert.strictEqual(span.attributes.get("maple.warehouse.response_limit"), "bytes")
+		}),
+	)
+
+	it.effect(
+		"keeps an unbudgeted read that hits the client row ceiling an Error span and maps it to WarehouseQueryError",
+		() =>
+			Effect.gen(function* () {
+				const { spans, tracer } = makeRecordingTracer()
+				let attempts = 0
+				const executor = makeWarehouseExecutor({
+					...makeDeps([]),
+					createClient: () =>
+						Effect.succeed({
+							sql: () =>
+								Effect.suspend(() => {
+									attempts++
+									return Effect.fail(
+										new WarehouseResponseLimitError({
+											kind: "bytes",
+											message: "row too large",
+										}),
+									)
+								}),
+							insert: () => Effect.void,
+						}),
+				})
+				const error = yield* Effect.flip(
+					executor
+						.compiledQuery(tenant, compiled, { context: "test" })
+						.pipe(Effect.withTracer(tracer)),
+				)
+				assert.instanceOf(error, WarehouseQueryError)
+				assert.strictEqual(attempts, 1)
+				const span = Arr.getUnsafe(
+					Arr.filter(spans, (candidate) => candidate.name === "WarehouseQueryService.executeSql"),
+					0,
+				)
+				assert.isTrue(span.status._tag === "Ended" && Exit.isFailure(span.status.exit))
+				assert.isUndefined(span.attributes.get("maple.warehouse.response_limit"))
+			}),
+	)
+
+	it.effect("emits db.response.bytes span attribute when driver reports responseBytes", () =>
+		Effect.gen(function* () {
+			const { spans, tracer } = makeRecordingTracer()
+			const executor = makeWarehouseExecutor({
+				...makeDeps([]),
+				createClient: () =>
+					Effect.succeed({
+						sql: () => Effect.succeed({ data: [], responseBytes: 4096 }),
+						insert: () => Effect.void,
+					}),
+			})
+			yield* executor
+				.compiledQuery(tenant, compiled, { context: "test" })
+				.pipe(Effect.withTracer(tracer))
+			const span = Arr.getUnsafe(
+				Arr.filter(spans, (candidate) => candidate.name === "WarehouseQueryService.executeSql"),
+				0,
+			)
+			assert.strictEqual(span.attributes.get("db.response.bytes"), 4096)
 		}),
 	)
 
@@ -1606,7 +1742,10 @@ describe("makeWarehouseExecutor client cache partitions", () => {
 			})
 
 			yield* executor.compiledQuery(tenant, scoped("SELECT 1 WHERE OrgId = 'org_test'"))
-			yield* executor.rawSqlQuery(tenant, "SELECT 1 WHERE OrgId = 'org_test'")
+			yield* executor.rawSqlQuery(
+				tenant,
+				unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
+			)
 			yield* executor.ingest(tenant, "traces", [{ OrgId: "org_test", TraceId: "trace" }])
 			yield* executor.compiledQuery(tenant, scoped("SELECT 2 WHERE OrgId = 'org_test'"))
 
@@ -1721,6 +1860,63 @@ describe("makeWarehouseExecutor client timeout", () => {
 			// so the query is never cut off (it only rides the ambient Worker limit).
 			yield* TestClock.adjust(Duration.seconds(60))
 			assert.strictEqual(yield* Ref.get(outcome), "pending")
+		}),
+	)
+
+	it.effect("lets a healthy retry keep its full per-attempt budget within the schedule deadline", () =>
+		Effect.gen(function* () {
+			let attempts = 0
+			const executor = makeWarehouseExecutor({
+				createClient: () =>
+					Effect.succeed({
+						sql: () =>
+							Effect.suspend(() => {
+								attempts += 1
+								// Attempt 1 takes 6s and fails transiently; attempt 2 takes 6s and succeeds.
+								// With discovery's 10s attempt budget, the full retry deadline is 31s (3×10s + 1s),
+								// so the healthy retry is never cut short at 11s.
+								return Effect.sleep(Duration.seconds(6)).pipe(
+									Effect.andThen(
+										attempts === 1
+											? Effect.fail(
+													new WarehouseDriverError({
+														reason: "server",
+														status: 503,
+														message: "upstream overloaded",
+													}),
+												)
+											: Effect.succeed({ data: [{ c: 1 }] }),
+									),
+								)
+							}),
+						insert: () => Effect.void,
+					}),
+				resolveRoute: () =>
+					Effect.succeed({
+						source: "managed" as const,
+						config: tinybirdConfig,
+						clientCacheKey: "read:managed",
+					}),
+			})
+			const outcome = yield* Ref.make("pending")
+			yield* Effect.forkChild(
+				executor
+					.compiledQuery(tenant, untaggedCompiled, { profile: "discovery", context: "test" })
+					.pipe(
+						Effect.matchEffect({
+							onFailure: (error) => Ref.set(outcome, error._tag),
+							onSuccess: () => Ref.set(outcome, "success"),
+						}),
+					),
+			)
+			// At 10s: attempt 1 failed at 6s, retry backoff finished at 6.1s, attempt 2 is mid-flight.
+			yield* TestClock.adjust(Duration.seconds(10))
+			assert.strictEqual(yield* Ref.get(outcome), "pending")
+			assert.strictEqual(attempts, 2)
+			// At 13s: attempt 2 completes cleanly instead of being aborted early.
+			yield* TestClock.adjust(Duration.seconds(3))
+			assert.strictEqual(yield* Ref.get(outcome), "success")
+			assert.strictEqual(attempts, 2)
 		}),
 	)
 })
@@ -1852,7 +2048,7 @@ describe("makeWarehouseExecutor pipe rows", () => {
 					resourceAttributes: "{}",
 				}),
 			).asExecutor(tenant)
-			const { data } = yield* executor.query<Record<string, unknown>>("list_logs", window)
+			const { data } = yield* executor.query("list_logs", window)
 			assert.strictEqual(typeof data[0]?.timestamp, "string")
 			assert.strictEqual(data[0]?.timestamp, "2026-10-08 10:00:00.123")
 		}),
@@ -1874,8 +2070,134 @@ describe("makeWarehouseExecutor pipe rows", () => {
 					timestamp: "2026-10-08 10:00:00.123456789",
 				}),
 			).asExecutor(tenant)
-			const { data } = yield* executor.query<Record<string, unknown>>("span_search", window)
+			const { data } = yield* executor.query("span_search", window)
 			assert.strictEqual(typeof data[0]?.timestamp, "string")
+		}),
+	)
+
+	it.effect("applies the default aggregation cost profile on WarehouseQueryService.query", () =>
+		Effect.gen(function* () {
+			const sqls: Array<string> = []
+			const executor = makeWarehouseExecutor(
+				makeRecordingDeps({ config: clickhouseConfig, clientCacheKey: "read:org_test" }, sqls),
+			)
+			yield* executor.query(
+				tenant,
+				new WarehouseQueryRequest({
+					pipeName: "list_logs",
+					params: window,
+				}),
+			)
+			const sql = Option.getOrThrow(
+				Arr.findFirst(sqls, (candidate) => Str.includes("FROM logs")(candidate)),
+			)
+			assert.include(sql, "max_execution_time=30")
+			assert.include(sql, "max_memory_usage=4000000000")
+		}),
+	)
+})
+
+describe("makeWarehouseExecutor client cache keying, bounds, and dialect cancellation", () => {
+	it.effect("rebuilds cached clients when custom headers change, independent of key order", () =>
+		Effect.gen(function* () {
+			let created = 0
+			let currentHeaders: Record<string, string> | undefined = {
+				"CF-Access-Client-Id": "id-1",
+				"CF-Access-Client-Secret": "secret-1",
+			}
+			const executor = makeWarehouseExecutor({
+				createClient: () =>
+					Effect.sync(() => {
+						created++
+						return { sql: () => Effect.succeed({ data: [] }), insert: () => Effect.void }
+					}),
+				resolveRoute: () =>
+					Effect.succeed({
+						source: "org-byo" as const,
+						config: {
+							...clickhouseConfig,
+							...(currentHeaders ? { headers: currentHeaders } : undefined),
+						},
+						clientCacheKey: "read:org_headers",
+					}),
+			})
+
+			yield* executor.compiledQuery(tenant, untaggedCompiled, { context: "headers-1" })
+			assert.strictEqual(created, 1)
+
+			// Same headers in different insertion order → cache hit.
+			currentHeaders = {
+				"CF-Access-Client-Secret": "secret-1",
+				"CF-Access-Client-Id": "id-1",
+			}
+			yield* executor.compiledQuery(tenant, untaggedCompiled, { context: "headers-2" })
+			assert.strictEqual(created, 1)
+
+			// Rotated header value → cache miss, new client created.
+			currentHeaders = {
+				"CF-Access-Client-Id": "id-1",
+				"CF-Access-Client-Secret": "secret-2",
+			}
+			yield* executor.compiledQuery(tenant, untaggedCompiled, { context: "headers-3" })
+			assert.strictEqual(created, 2)
+		}),
+	)
+
+	it.effect("evicts entries once clientCache exceeds its maximum capacity", () =>
+		Effect.gen(function* () {
+			let created = 0
+			let routeIndex = 0
+			const executor = makeWarehouseExecutor({
+				createClient: () =>
+					Effect.sync(() => {
+						created++
+						return { sql: () => Effect.succeed({ data: [] }), insert: () => Effect.void }
+					}),
+				resolveRoute: () =>
+					Effect.succeed({
+						source: "org-byo" as const,
+						config: { ...clickhouseConfig, database: `db_${routeIndex}` },
+						clientCacheKey: `read:org_${routeIndex}`,
+					}),
+			})
+
+			for (let i = 0; i < 260; i++) {
+				routeIndex = i
+				yield* TestClock.adjust(Duration.millis(1))
+				yield* executor.compiledQuery(tenant, untaggedCompiled, { context: `cap-${i}` })
+			}
+			assert.strictEqual(created, 260)
+
+			// Entry 0 was oldest-to-expire and should have been evicted.
+			routeIndex = 0
+			yield* executor.compiledQuery(tenant, untaggedCompiled, { context: "cap-evicted" })
+			assert.strictEqual(created, 261)
+
+			// Entry 259 is still warm and should hit cache.
+			routeIndex = 259
+			yield* executor.compiledQuery(tenant, untaggedCompiled, { context: "cap-warm" })
+			assert.strictEqual(created, 261)
+		}),
+	)
+
+	it.effect("does not inline cancel_http_readonly_queries_on_client_close into SQL text", () =>
+		Effect.gen(function* () {
+			for (const config of [
+				clickhouseConfig,
+				tinybirdConfig,
+				tinybirdGatewayConfig,
+				chdbConfig,
+			] as const) {
+				const sqls: Array<string> = []
+				const executor = makeWarehouseExecutor(
+					makeRecordingDeps({ config, clientCacheKey: `read:${config.kind}` }, sqls),
+				)
+				yield* executor.compiledQuery(tenant, untaggedCompiled, { context: "cancel-setting" })
+				assert.isFalse(
+					Str.includes("cancel_http_readonly_queries_on_client_close")(sqls[0] ?? ""),
+					config.kind,
+				)
+			}
 		}),
 	)
 })

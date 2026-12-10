@@ -1,251 +1,281 @@
-import * as Animation from "@foldkit/ui/animation"
-import { Array as Arr } from "effect"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+// The Connect panel's behaviour, ported from `shell/connect-panel.scene.test.ts`: the reads an opening
+// sends, the live pill, the member and no-keys cases, the 15 s poll and the MCP card. The Foldkit test's
+// cross-opening cases (late keys, a mint or overview answer from an earlier opening, another org's answer)
+// are structural here: the body is mounted per opening and keyed by org, so those answers have no instance.
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
+import { Effect, type Scope } from "effect"
+import { describe, expect, it } from "vitest"
+import { labHandoff } from "../lab/onboarding-agent-fixture"
+import { cursorInstallUrl, vscodeInstallUrl } from "../kit/mcp-client-config"
+import { agentSetupPrompt } from "../kit/onboard-skill"
+import { apiPublicUrl } from "../platform/api-base-url"
 import { ingestUrl } from "../platform/ingest-url"
 import { mcpUrl } from "../platform/mcp-url"
-import { cursorInstallUrl, vscodeInstallUrl } from "../page/kit/mcp-client-config"
-import { click, Command, expect, given, Mount, role, scene, selector, text } from "foldkit/scene"
-import { describe, expect as expectVitest, test } from "vitest"
-import * as Popover from "@maple/views/ui/popover"
 import {
-	close,
-	FetchKeys,
-	FetchOverview,
-	init,
-	Message,
-	type Model,
-	ResolveWindow,
-	update,
-} from "./connect-panel"
-import { view } from "./connect-panel-view"
+	AgentMessage,
+	LoadAgentRun,
+	MintHandoff,
+	ResolveArm,
+	TrackAgentEvent,
+	WaitCopyStatus,
+	WritePrompt,
+} from "../pages/onboarding/quick-start/agent-messages"
+import { AgentHandoff } from "../pages/onboarding/quick-start/AgentHandoff"
+import {
+	ConnectMessage,
+	ConnectPanelBodyNoDeps,
+	FetchConnectKeys,
+	FetchConnectOverview,
+	ResolveConnectWindow,
+} from "./ConnectPanel"
 
-/** The top bar's Connect popover: the panel's reads go out when it opens. */
-const ORG = "org_a"
-const context = { orgId: ORG, pinnedNamespace: "prod" }
-const config = { update: (model: Model, message: Message) => update(model, message, context), view }
-const window = { startTime: "2026-10-19 10:00:00", endTime: "2026-10-19 11:00:00" }
+const scene = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
-const trigger = role("button", { name: "Connect" })
+const PROPS = { orgId: "org_a", pinnedNamespace: "prod" }
+const WINDOW = { startTime: "2026-10-19 10:00:00", endTime: "2026-10-19 11:00:00" }
+const LATER = { startTime: "2026-10-19 10:00:15", endTime: "2026-10-19 11:00:15" }
+/** The poll's Subscription key, as the scene reports it. */
+const POLL = 'connect-poll:"open"'
+const PUBLIC_KEY = "maple_pk_0123456789abcdef"
 
-/** Click Connect and settle the popover's open transition and its Mount (Commands map their own answers). */
-const opened = [
-	click(trigger),
-	Mount.resolve(Popover.MountPopover, Popover.Message.CompletedMountPopover()),
-	Command.resolve(Animation.WaitForPaint, Animation.Message.CompletedWaitForPaint({ generation: 1 })),
-	Command.resolve(Animation.WaitForAnimationSettled, Animation.Message.EndedAnimation({ generation: 1 })),
-]
+const ready = (privateKey: string | null) =>
+	ConnectMessage.LoadedKeys({ keys: { _tag: "Ready", publicKey: PUBLIC_KEY, privateKey } })
 
-describe("connect panel scene", () => {
-	test("opening shows the endpoint, reads the keys and the last hour, then the live pill", () => {
-		scene(
-			config,
-			given(init()),
-			expect(text("Connect your app")).toBeAbsent(),
-			...opened,
-			expect(role("dialog", { name: "Connect your app" })).toExist(),
-			expect(selector("#connect-ingest-endpoint")).toHaveValue(ingestUrl),
-			expect(text("Waiting for telemetry")).toExist(),
-			Command.resolve(
-				FetchKeys({ orgId: ORG }),
-				Message.SucceededLoadKeys({
-					orgId: ORG,
-					publicKey: "maple_pk_0123456789abcdef",
-					privateKey: "maple_sk_x",
-				}),
-			),
-			expect(selector("#connect-public-key")).toHaveValue("maple_pk_01234•••••••cdef"),
-			Command.resolve(ResolveWindow({ orgId: ORG }), Message.ResolvedWindow({ orgId: ORG, window })),
-			Command.resolve(
-				FetchOverview({ orgId: ORG, window, request: 1, pinnedNamespace: "prod" }),
-				Message.SucceededLoadOverview({
-					orgId: ORG,
-					request: 1,
-					services: [
-						{ serviceName: "demo-api", spanCount: 10 },
-						// Onboarding's test trace is not a connected app either.
-						{ serviceName: "maple-test", spanCount: 1 },
-						{ serviceName: "checkout", spanCount: 120 },
-					],
-				}),
-			),
-			expect(text("Connected · 1 service")).toExist(),
-		)
-	})
-
-	test("a member who cannot read the keys gets the settings note", () => {
-		scene(
-			config,
-			given(init()),
-			...opened,
-			Command.resolve(FetchKeys({ orgId: ORG }), Message.FailedLoadKeys({ orgId: ORG })),
-			Command.resolve(ResolveWindow({ orgId: ORG }), Message.ResolvedWindow({ orgId: ORG, window })),
-			Command.resolve(
-				FetchOverview({ orgId: ORG, window, request: 1, pinnedNamespace: "prod" }),
-				Message.FailedLoadOverview({ orgId: ORG, request: 1 }),
-			),
-			expect(role("link", { name: "Ingestion settings" })).toHaveAttr("href", "/settings/ingestion"),
-			// A failed status read makes no claim either way, matching Settings > Ingestion.
-			expect(text("Status unknown")).toExist(),
-			expect(text("Waiting for telemetry")).toBeAbsent(),
-		)
-	})
+/** The panel just opened: its reads are out (the agent prompt is its own component, below). */
+const opened = Effect.gen(function* () {
+	const s = yield* HtmlScene.make(ConnectPanelBodyNoDeps, PROPS)
+	s.expectHas(FetchConnectKeys.make()).expectHas(ResolveConnectWindow.make())
+	return s
 })
 
-describe("connect panel update", () => {
-	const open = (model: Model) =>
-		update(model, Message.GotPopoverMessage({ message: Popover.Message.ClickedTrigger() }), context)
-
-	test("another org's late answers are dropped and the poll re-reads the clock", () => {
-		const opened = update(
-			open(init()).model,
-			Message.ResolvedWindow({ orgId: ORG, window }),
-			context,
-		).model
-		const stale = update(
-			opened,
-			Message.SucceededLoadKeys({ orgId: "org_b", publicKey: "pk", privateKey: "sk" }),
-			context,
+/** The panel's agent prompt: shown once per opening (tracked, its arm read), copying only. */
+const shownPrompt = (publicKey: string) =>
+	Effect.gen(function* () {
+		const s = yield* HtmlScene.make(AgentHandoff, {
+			surface: "connect_panel",
+			publicKey,
+			showsProgress: false,
+			isCompact: false,
+		})
+		s.expectHas(
+			TrackAgentEvent.make({
+				event: "onboarding_agent_prompt_shown",
+				surface: "connect_panel",
+				hasHandoffCode: null,
+			}),
 		)
-		expectVitest(stale.model.keys).toEqual({ _tag: "Loading" })
-		const answered = update(
-			opened,
-			Message.SucceededLoadOverview({ orgId: ORG, request: 1, services: [] }),
-			context,
-		).model
-		const polled = update(answered, Message.TickedPoll(), context)
-		expectVitest(Arr.map(polled.commands ?? [], (command) => command.name)).toEqual([
-			"ResolveConnectWindow",
-		])
+			.resolve(ResolveArm, AgentMessage.ResolvedArm({ arm: "handoff" }))
+			.resolve(TrackAgentEvent, AgentMessage.CompletedTrack())
+			.resolve(LoadAgentRun, AgentMessage.SucceededLoadRun({ run: null }))
+		return s
 	})
 
-	test("a poll during a slow overview read waits for it, and the slow answer lands", () => {
-		const opened = update(
-			open(init()).model,
-			Message.ResolvedWindow({ orgId: ORG, window }),
-			context,
-		).model
-		expectVitest(update(opened, Message.TickedPoll(), context).commands ?? []).toEqual([])
-		const services = [{ serviceName: "checkout", spanCount: 3 }]
-		const landed = update(
-			opened,
-			Message.SucceededLoadOverview({ orgId: ORG, request: 1, services }),
-			context,
-		).model
-		expectVitest(landed.services).toEqual(services)
-		const polled = update(landed, Message.TickedPoll(), context)
-		expectVitest(Arr.map(polled.commands ?? [], (command) => command.name)).toEqual([
-			"ResolveConnectWindow",
-		])
-	})
-
-	test("a poll asks the overview for the last hour up to now and takes its answer", () => {
-		const opened = update(
-			open(init()).model,
-			Message.ResolvedWindow({ orgId: ORG, window }),
-			context,
-		).model
-		const later = { startTime: "2026-10-19 10:05:00", endTime: "2026-10-19 11:05:00" }
-		const polled = update(opened, Message.ResolvedWindow({ orgId: ORG, window: later }), context)
-		expectVitest(Arr.map(polled.commands ?? [], (command) => command.args)).toEqual([
-			{ orgId: ORG, window: later, request: 2, pinnedNamespace: "prod" },
-		])
-		const services = [{ serviceName: "checkout", spanCount: 3 }]
-		const landed = update(
-			polled.model,
-			Message.SucceededLoadOverview({ orgId: ORG, request: 2, services }),
-			context,
-		)
-		expectVitest(landed.model.services).toEqual(services)
-	})
-
-	test("a failed poll keeps the services already found", () => {
-		const opened = update(
-			open(init()).model,
-			Message.ResolvedWindow({ orgId: ORG, window }),
-			context,
-		).model
-		const services = [{ serviceName: "checkout", spanCount: 3 }]
-		const found = update(
-			opened,
-			Message.SucceededLoadOverview({ orgId: ORG, request: 1, services }),
-			context,
-		).model
-		const failed = update(found, Message.FailedLoadOverview({ orgId: ORG, request: 1 }), context)
-		expectVitest(failed.model.services).toEqual(services)
-	})
-
-	test("a failure from an earlier opening does not end the read in flight, even for the same window", () => {
-		const first = update(
-			open(init()).model,
-			Message.ResolvedWindow({ orgId: ORG, window }),
-			context,
-		).model
-		const closed = update(
-			first,
-			Message.GotPopoverMessage({ message: Popover.Message.ClickedClose() }),
-			context,
-		).model
-		const opened = update(
-			open(closed).model,
-			Message.ResolvedWindow({ orgId: ORG, window }),
-			context,
-		).model
-		const stale = update(opened, Message.FailedLoadOverview({ orgId: ORG, request: 1 }), context)
-		expectVitest(stale.model.isOverviewInFlight).toBe(true)
-		expectVitest(update(stale.model, Message.TickedPoll(), context).commands ?? []).toEqual([])
-	})
-
-	test("a reopen in the same org keeps the keys it read and does not read them again", () => {
-		const ready = update(
-			open(init()).model,
-			Message.SucceededLoadKeys({ orgId: ORG, publicKey: "pk", privateKey: "sk" }),
-			context,
-		)
-		const closed = update(
-			ready.model,
-			Message.GotPopoverMessage({ message: Popover.Message.ClickedClose() }),
-			context,
-		)
-		expectVitest(update(closed.model, Message.TickedPoll(), context).commands ?? []).toEqual([])
-		const reopened = open(closed.model)
-		expectVitest(
-			reopened.commands === undefined
-				? undefined
-				: Arr.map(reopened.commands, (command) => command.name),
-		).not.toContain("FetchConnectIngestKeys")
-		expectVitest(reopened.model.keys._tag).toBe("Ready")
-	})
-
-	test("navigating away closes an open panel and stops its poll", () => {
-		const polling = update(
-			open(init()).model,
-			Message.ResolvedWindow({ orgId: ORG, window }),
-			context,
-		).model
-		const closed = close(polling).model
-		expectVitest(closed.popover.isOpen).toBe(false)
-		expectVitest(update(closed, Message.TickedPoll(), context).commands ?? []).toEqual([])
-	})
-
-	test("the MCP card links straight into Cursor and VS Code, and to every other client", () => {
-		scene(
-			config,
-			given(init()),
-			...opened,
-			Command.resolve(FetchKeys({ orgId: ORG }), Message.FailedLoadKeys({ orgId: ORG })),
-			Command.resolve(ResolveWindow({ orgId: ORG }), Message.ResolvedWindow({ orgId: ORG, window })),
-			Command.resolve(
-				FetchOverview({ orgId: ORG, window, request: 1, pinnedNamespace: "prod" }),
-				Message.FailedLoadOverview({ orgId: ORG, request: 1 }),
+describe("connect panel scene", () => {
+	it("opening shows the endpoint, reads the keys and the last hour, then the live pill", () =>
+		expect(
+			scene(
+				Effect.gen(function* () {
+					const s = yield* opened
+					s.expect(HtmlLocator.role("heading", { name: "Connect your app" }))
+						.toExist()
+						.expect(Locator.text("Waiting for telemetry"))
+						.toExist()
+						.resolve(FetchConnectKeys, ready("maple_sk_x"))
+						.resolve(ResolveConnectWindow, ConnectMessage.ResolvedWindow({ window: WINDOW }))
+						.expectExact(FetchConnectOverview.make({ window: WINDOW, pinnedNamespace: "prod" }))
+						.resolve(
+							FetchConnectOverview,
+							ConnectMessage.SucceededLoadOverview({
+								services: [
+									{ serviceName: "demo-api", spanCount: 10 },
+									// Onboarding's test trace is not a connected app either.
+									{ serviceName: "maple-test", spanCount: 1 },
+									{ serviceName: "checkout", spanCount: 120 },
+								],
+							}),
+						)
+						.expect(Locator.text("Connected · 1 service"))
+						.toExist()
+					expect(s.get(HtmlLocator.label("Ingest endpoint")).props?.value).toBe(ingestUrl)
+					expect(s.get(HtmlLocator.label("Public key")).props?.value).toBe(
+						"maple_pk_01234•••••••cdef",
+					)
+				}),
 			),
-			expect(role("link", { name: "Add to Cursor" })).toHaveAttr(
-				"href",
-				cursorInstallUrl(`${mcpUrl}/mcp`),
+		).resolves.toBeUndefined())
+
+	it("Copy prompt mints a handoff and copies the prompt with its code, never the private key", () => {
+		const handoff = labHandoff()
+		const prompt = agentSetupPrompt(ingestUrl, PUBLIC_KEY, {
+			code: handoff.handoff_code,
+			apiUrl: apiPublicUrl,
+		})
+		expect(prompt).toContain("maple_ho_")
+		expect(prompt).not.toContain("maple_sk_")
+		return expect(
+			scene(
+				Effect.gen(function* () {
+					const s = yield* shownPrompt(PUBLIC_KEY)
+					s.expect(Locator.text("Handoff code (single use, 1 hour): ••••••••••"))
+						.toExist()
+						.click(HtmlLocator.role("button", { name: "Copy prompt" }))
+						.expectExact(MintHandoff.make({ publicKey: PUBLIC_KEY }))
+						.resolve(
+							MintHandoff,
+							AgentMessage.SucceededMint({ handoff, clipboard: "not_attempted" }),
+						)
+						.expectHas(WritePrompt.make({ text: prompt, generation: 1 }))
+						.expectHas(
+							TrackAgentEvent.make({
+								event: "onboarding_agent_prompt_copied",
+								surface: "connect_panel",
+								hasHandoffCode: true,
+							}),
+						)
+						.resolve(TrackAgentEvent, AgentMessage.CompletedTrack())
+						.resolve(WritePrompt, AgentMessage.SucceededWriteClipboard({ generation: 1 }))
+						.resolve(WaitCopyStatus, AgentMessage.CompletedWaitCopyStatus({ generation: 1 }))
+				}),
 			),
-			expect(role("link", { name: "Add to VS Code" })).toHaveAttr(
-				"href",
-				vscodeInstallUrl(`${mcpUrl}/mcp`),
-			),
-			expect(role("link", { name: "All clients" })).toHaveAttr("href", "/settings/mcp"),
-		)
+		).resolves.toBeUndefined()
 	})
+
+	it("a member copies the public key, and sees no private key field", () =>
+		expect(
+			scene(
+				Effect.gen(function* () {
+					const s = yield* opened
+					s.resolve(FetchConnectKeys, ready(null))
+						.expect(HtmlLocator.label("Public key"))
+						.toExist()
+						.expect(HtmlLocator.label("Private key"))
+						.toBeAbsent()
+						.resolve(ResolveConnectWindow, ConnectMessage.ResolvedWindow({ window: WINDOW }))
+						.resolve(FetchConnectOverview, ConnectMessage.FailedLoadOverview())
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("a member who cannot read the keys gets the settings note", () =>
+		expect(
+			scene(
+				Effect.gen(function* () {
+					const s = yield* opened
+					s.resolve(FetchConnectKeys, ConnectMessage.LoadedKeys({ keys: { _tag: "Failed" } }))
+						.resolve(ResolveConnectWindow, ConnectMessage.ResolvedWindow({ window: WINDOW }))
+						.resolve(FetchConnectOverview, ConnectMessage.FailedLoadOverview())
+						.expect(HtmlLocator.role("link", { name: "Ingestion settings" }))
+						.toHaveAttribute("href", "/settings/ingestion")
+						// A failed status read makes no claim either way, matching Settings > Ingestion.
+						.expect(Locator.text("Status unknown"))
+						.toExist()
+						.expect(Locator.text("Waiting for telemetry"))
+						.toBeAbsent()
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("the MCP card links straight into Cursor and VS Code, and to every other client", () =>
+		expect(
+			scene(
+				Effect.gen(function* () {
+					const s = yield* opened
+					const endpoint = `${mcpUrl}/mcp`
+					s.expect(HtmlLocator.role("link", { name: /Add to Cursor/ }))
+						.toHaveAttribute("href", cursorInstallUrl(endpoint))
+						.expect(HtmlLocator.role("link", { name: /Add to VS Code/ }))
+						.toHaveAttribute("href", vscodeInstallUrl(endpoint))
+						.expect(HtmlLocator.role("link", { name: /All clients/ }))
+						.toHaveAttribute("href", "/settings/mcp")
+						.expect(Locator.text(endpoint))
+						.toExist()
+						.resolve(FetchConnectKeys, ready("maple_sk_x"))
+						.resolve(ResolveConnectWindow, ConnectMessage.ResolvedWindow({ window: WINDOW }))
+						.resolve(FetchConnectOverview, ConnectMessage.FailedLoadOverview())
+				}),
+			),
+		).resolves.toBeUndefined())
+})
+
+describe("connect panel agent prompt", () => {
+	it("without the key the prompt cannot be copied, and says why", () =>
+		expect(
+			scene(
+				Effect.gen(function* () {
+					const s = yield* shownPrompt("")
+					// A prompt without the key would send to a placeholder ingest drops, so it cannot be copied.
+					s.expect(HtmlLocator.role("button", { name: "Copy prompt" }))
+						.toHaveAttribute("disabled", "")
+						.expect(
+							Locator.text(
+								"The prompt needs your ingest key, which has not loaded. Reload the page, or ask an admin for access to Ingestion settings.",
+							),
+						)
+						.toExist()
+				}),
+			),
+		).resolves.toBeUndefined())
+})
+
+describe("connect panel poll", () => {
+	it("polls only once the first window resolved, and a poll re-reads the clock", () =>
+		expect(
+			scene(
+				Effect.gen(function* () {
+					const s = yield* opened
+					expect(s.current.subscriptions()).not.toContain(POLL)
+					s.resolve(FetchConnectKeys, ready("maple_sk_x")).resolve(
+						ResolveConnectWindow,
+						ConnectMessage.ResolvedWindow({ window: WINDOW }),
+					)
+					expect(s.current.subscriptions()).toContain(POLL)
+					s.resolve(FetchConnectOverview, ConnectMessage.SucceededLoadOverview({ services: [] }))
+						.subscription(POLL, ConnectMessage.TickedPoll())
+						.expectHas(ResolveConnectWindow.make())
+						.resolve(ResolveConnectWindow, ConnectMessage.ResolvedWindow({ window: LATER }))
+						.expectHas(FetchConnectOverview.make({ window: LATER, pinnedNamespace: "prod" }))
+						.resolve(FetchConnectOverview, ConnectMessage.SucceededLoadOverview({ services: [] }))
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("a poll during a slow overview read waits for it, and the slow answer lands", () =>
+		expect(
+			scene(
+				Effect.gen(function* () {
+					const s = yield* opened
+					const services = [{ serviceName: "checkout", spanCount: 3 }]
+					s.resolve(FetchConnectKeys, ready("maple_sk_x"))
+						.resolve(ResolveConnectWindow, ConnectMessage.ResolvedWindow({ window: WINDOW }))
+						.keepPending(FetchConnectOverview)
+						.subscription(POLL, ConnectMessage.TickedPoll())
+					// The poll sent nothing: the slow read is the only work out.
+					s.expectExact(FetchConnectOverview.make({ window: WINDOW, pinnedNamespace: "prod" }))
+					s.resolve(FetchConnectOverview, ConnectMessage.SucceededLoadOverview({ services }))
+						.expect(Locator.text("Connected · 1 service"))
+						.toExist()
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("a failed poll keeps the services already found", () =>
+		expect(
+			scene(
+				Effect.gen(function* () {
+					const s = yield* opened
+					const services = [{ serviceName: "checkout", spanCount: 3 }]
+					s.resolve(FetchConnectKeys, ready("maple_sk_x"))
+						.resolve(ResolveConnectWindow, ConnectMessage.ResolvedWindow({ window: WINDOW }))
+						.resolve(FetchConnectOverview, ConnectMessage.SucceededLoadOverview({ services }))
+						.subscription(POLL, ConnectMessage.TickedPoll())
+						.resolve(ResolveConnectWindow, ConnectMessage.ResolvedWindow({ window: LATER }))
+						.resolve(FetchConnectOverview, ConnectMessage.FailedLoadOverview())
+						.expect(Locator.text("Connected · 1 service"))
+						.toExist()
+				}),
+			),
+		).resolves.toBeUndefined())
 })

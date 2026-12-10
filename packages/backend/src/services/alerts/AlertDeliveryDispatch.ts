@@ -11,6 +11,7 @@ import { Option, pipe, Array as Arr, String as Str } from "effect"
 import { replaceWith } from "@maple/strings"
 import type { AlertDestinationType, AlertEventType } from "@maple/domain/http"
 import type { DispatchContext } from "./delivery/context"
+import { isResolutionNote } from "./delivery/resolution-notes"
 import {
 	comparatorBreachPhrase,
 	discordEmbedColor,
@@ -99,6 +100,7 @@ export const buildSummaryLine = (context: SummaryLineContext, em: (value: string
 		return `This is a test notification. Live alerts fire when ${em(signal)} is ${comparatorBreachPhrase(context)} over a ${window} window.`
 	}
 	if (context.eventType === "resolve") {
+		if (isResolutionNote(context.detail)) return em(context.detail)
 		const now = context.value != null ? ` — now ${em(observed)}` : ""
 		return `${em(signal)} is back within its threshold (${formatThresholdSummary(context)})${now}.`
 	}
@@ -118,10 +120,16 @@ export const buildSummaryLine = (context: SummaryLineContext, em: (value: string
 const discordImage = (context: Pick<DispatchContext, "chartUrl">) =>
 	context.chartUrl ? { image: { url: context.chartUrl } } : {}
 
-const discordFooterText = (context: Pick<DispatchContext, "sparkline">): string =>
-	context.sparkline ? `\u{1F341} Maple Alerts  ·  ${context.sparkline}` : "\u{1F341} Maple Alerts"
+/** The sender line under an alert: Maple's leaf for Maple, the product's own name otherwise. */
+export const alertsSignatureOf = (productName: string): string =>
+	productName === "Maple" ? "\u{1F341} Maple Alerts" : `${productName} Alerts`
 
-export const buildDiscordEmbeds = (context: DispatchContext, linkUrl: string) => [
+const discordFooterText = (context: Pick<DispatchContext, "sparkline">, productName: string): string =>
+	context.sparkline
+		? `${alertsSignatureOf(productName)}  ·  ${context.sparkline}`
+		: alertsSignatureOf(productName)
+
+export const buildDiscordEmbeds = (context: DispatchContext, linkUrl: string, productName = "Maple") => [
 	{
 		title: `${eventTypeEmoji(context.eventType)} ${formatAlertHeadline(context)}`,
 		url: linkUrl,
@@ -134,12 +142,12 @@ export const buildDiscordEmbeds = (context: DispatchContext, linkUrl: string) =>
 			{ name: "Window", value: formatRuleWindow(context), inline: true },
 			{
 				name: "Links",
-				value: `[Open in Maple](${linkUrl})`,
+				value: `[Open in ${productName}](${linkUrl})`,
 				inline: false,
 			},
 		],
 		...discordImage(context),
-		footer: { text: discordFooterText(context) },
+		footer: { text: discordFooterText(context, productName) },
 	},
 ]
 
@@ -157,8 +165,11 @@ const escapeTelegramHtml = (value: string): string =>
 /** Telegram's hard cap on `sendMessage.text`. */
 const TELEGRAM_TEXT_LIMIT = 4096
 
-const telegramFooter = (context: Pick<DispatchContext, "sentAtMs" | "incidentId" | "sparkline">): string => {
-	const parts = ["\u{1F341} Maple Alerts"]
+const telegramFooter = (
+	context: Pick<DispatchContext, "sentAtMs" | "incidentId" | "sparkline">,
+	productName: string,
+): string => {
+	const parts = [escapeTelegramHtml(alertsSignatureOf(productName))]
 	if (context.sparkline) parts.push(`<code>${escapeTelegramHtml(context.sparkline)}</code>`)
 	if (context.incidentId) parts.push(`Incident <code>${escapeTelegramHtml(context.incidentId)}</code>`)
 	if (context.sentAtMs != null) parts.push(new Date(context.sentAtMs).toISOString())
@@ -181,7 +192,7 @@ const telegramBody = (title: string, lines: ReadonlyArray<string>): string =>
 	truncate(Arr.join([title, "", ...lines], "\n"), TELEGRAM_TEXT_LIMIT)
 
 /** No link arguments: Telegram carries both links in the inline keyboard. */
-export const buildTelegramText = (context: DispatchContext): string => {
+export const buildTelegramText = (context: DispatchContext, productName = "Maple"): string => {
 	const title = hasSignalHeadline(context.signalType)
 		? `${eventTypeEmoji(context.eventType)} <b>${escapeTelegramHtml(formatAlertHeadline(context))}</b>`
 		: `${eventTypeEmoji(context.eventType)} <b>${escapeTelegramHtml(context.ruleName)}</b> \u{2014} ${escapeTelegramHtml(formatEventTypeLabel(context.eventType))}`
@@ -189,7 +200,7 @@ export const buildTelegramText = (context: DispatchContext): string => {
 		escapeTelegramHtml(buildSummaryLine(context, (value) => value)),
 		"",
 		telegramDetailLine(context),
-		telegramFooter(context),
+		telegramFooter(context, productName),
 	])
 }
 
@@ -215,11 +226,12 @@ export const buildTelegramTextFromTemplate = (
 	title: string,
 	body: string,
 	context: Pick<DispatchContext, "sentAtMs" | "incidentId" | "sparkline">,
+	productName = "Maple",
 ): string =>
 	telegramBody(`<b>${escapeTelegramHtml(title)}</b>`, [
 		markdownToTelegramHtml(body),
 		"",
-		telegramFooter(context),
+		telegramFooter(context, productName),
 	])
 
 /**
@@ -308,6 +320,7 @@ export const buildDiscordEmbedsFromTemplate = (
 	body: string,
 	context: Pick<DispatchContext, "eventType" | "severity" | "sparkline" | "chartUrl">,
 	linkUrl: string,
+	productName = "Maple",
 ) => [
 	{
 		title: truncate(title, 256),
@@ -317,12 +330,12 @@ export const buildDiscordEmbedsFromTemplate = (
 		fields: [
 			{
 				name: "Links",
-				value: `[Open in Maple](${linkUrl})`,
+				value: `[Open in ${productName}](${linkUrl})`,
 				inline: false,
 			},
 		],
 		...discordImage(context),
-		footer: { text: discordFooterText(context) },
+		footer: { text: discordFooterText(context, productName) },
 	},
 ]
 

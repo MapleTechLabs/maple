@@ -1,13 +1,13 @@
 import { AlertRuleId, AnomalyIncidentId, DashboardId, EndUserId, ErrorIssueId } from "@maple/domain/http"
 import { SecurityAuditRunId, SecurityAuditTargetId } from "@maple/domain/security-audit"
 import { Schema } from "effect"
-import { defineRouteUnion } from "foldkit/route"
+import { defineTaggedUnion } from "@maple/views/data/tagged-union"
 import * as Search from "./search"
 
 const WorkloadKind = Search.InfraKubernetesWorkloadParams.fields.kind
 
 /** Every user-facing route (minus `/lab`), with its search. */
-export const AppRoute = defineRouteUnion({
+export const AppRoute = defineTaggedUnion({
 	Home: { search: Search.HomeSearch },
 	Account: { search: Search.AccountSearch },
 	CliLogin: { search: Search.CliLoginSearch },
@@ -15,6 +15,7 @@ export const AppRoute = defineRouteUnion({
 	Developer: { search: Search.DeveloperSearch },
 	Integrations: { search: Search.IntegrationsSearch },
 	Mcp: {},
+	Deployments: { search: Search.DeploymentsSearch },
 	McpAuthorize: { search: Search.McpAuthorizeSearch },
 	OrgRequired: { search: Search.OrgRequiredSearch },
 	QuickStart: { search: Search.QuickStartSearch },
@@ -39,9 +40,15 @@ export const AppRoute = defineRouteUnion({
 	AlertsSchedule: { scheduleId: Schema.String, search: Search.AlertsScheduleSearch },
 	AlertsEscalationChainNew: { search: Search.AlertsEscalationChainSearch },
 	AlertsEscalationChain: { chainId: Schema.String, search: Search.AlertsEscalationChainSearch },
+	AlertFlows: {},
+	AlertFlowNew: { search: Search.AlertFlowNewSearch },
+	AlertFlow: { flowId: Schema.String },
+	AlertFlowRun: { runId: Schema.String },
 	IngestRuleNew: { search: Search.IngestRuleNewSearch },
 	IngestRule: { ruleId: Schema.String },
 	BillingAiCredits: {},
+	/** `roleId`: a custom role's id, or a built-in role's name (`engineer`), which opens read-only. */
+	RoleEditor: { roleId: Schema.String },
 	AlertsStatusPage: { pageId: Schema.String, search: Search.AlertsStatusPageSearch },
 	StatusPages: {},
 	StatusPageNew: { search: Search.StatusPageNewSearch },
@@ -59,11 +66,15 @@ export const AppRoute = defineRouteUnion({
 	SecurityCodeRuns: { search: Search.SecurityRunsSearch },
 	SecurityExposure: {},
 	SecurityRuntimes: {},
+	SecuritySecrets: {},
+	SecurityIac: {},
 	SecurityDependencies: { search: Search.SecurityDependenciesSearch },
 	SecurityAuditLog: { search: Search.SecurityAuditLogSearch },
 	SecurityCloud: { search: Search.SecurityCloudSearch },
 	SecurityCloudFinding: { search: Search.SecurityCloudFindingSearch },
 	SecurityDevices: {},
+	SecurityFindings: { search: Search.SecurityAllFindingsSearch },
+	SecurityCompliance: { search: Search.SecurityComplianceSearch },
 	SecurityDetections: {},
 	SecurityDetectionNew: { search: Search.SecurityDetectionNewSearch },
 	SecurityRun: { runId: SecurityAuditRunId },
@@ -71,7 +82,6 @@ export const AppRoute = defineRouteUnion({
 	Dashboard: { dashboardId: DashboardId, search: Search.DashboardSearch },
 	DashboardsTemplates: { search: Search.DashboardsTemplatesSearch },
 	InfraLegacyHost: { hostName: Schema.String },
-	SecurityLegacyFindings: { search: Search.SecurityFindingsSearch },
 	SecurityLegacyRuns: { search: Search.SecurityRunsSearch },
 	SecurityLegacyRun: { runId: SecurityAuditRunId },
 	SecurityLegacyFinding: { targetId: SecurityAuditTargetId, fingerprint: Schema.String },
@@ -128,6 +138,8 @@ export const AppRoute = defineRouteUnion({
 	InfraVercelProject: { projectId: Schema.String, search: Search.InfraVercelProjectSearch },
 	InfraSupabaseProject: { projectRef: Schema.String, search: Search.InfraSupabaseProjectSearch },
 	AgentSessionTools: { search: Search.AgentSessionToolsSearch },
+	AgentSessionEvals: { search: Search.AgentSessionEvalsSearch },
+	AgentSessionEvaluator: { name: Schema.String, search: Search.AgentSessionEvaluatorSearch },
 	McpServers: { search: Search.McpServersSearch },
 	ErrorIssues: { search: Search.ErrorIssuesSearch },
 	InfraCloudflare: { search: Search.InfraCloudflareSearch },

@@ -1,4 +1,3 @@
-import { formatWarehouseDateTime } from "@maple/query-engine"
 import { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
 import { Clock, Effect, Schema, Array as Arr } from "effect"
 import { ListMetricsRequest, MetricName, MetricsSummaryRequest, ServiceName } from "@maple/domain/http"
@@ -12,6 +11,7 @@ import {
 	wireString,
 } from "./effect-utils"
 import { QUERY_BUILDER_METRIC_TYPES } from "@maple/query-model"
+import { default24hTimeRange as defaultTimeRange } from "./timeseries-utils"
 
 const MetricTypeSchema = Schema.Literals(QUERY_BUILDER_METRIC_TYPES)
 
@@ -208,17 +208,10 @@ const GetMetricAttributeKeysInputSchema = Schema.Struct({
 	scope: Schema.optional(Schema.Literals(["metric", "resource"])),
 })
 
-export type GetMetricAttributeKeysInput = Schema.Schema.Type<typeof GetMetricAttributeKeysInputSchema>
+export type GetMetricAttributeKeysInput = typeof GetMetricAttributeKeysInputSchema.Type
 
 export function getMetricAttributeKeys({ data }: { data: GetMetricAttributeKeysInput }) {
 	return getMetricAttributeKeysEffect({ data })
-}
-
-const defaultTimeRange = (nowMillis: number) => {
-	return {
-		startTime: formatWarehouseDateTime(nowMillis - 24 * 60 * 60 * 1000),
-		endTime: formatWarehouseDateTime(nowMillis),
-	}
 }
 
 const getMetricAttributeKeysEffect = Effect.fn("QueryEngine.getMetricAttributeKeys")(function* ({
@@ -262,7 +255,7 @@ const GetMetricAttributeValuesInputSchema = Schema.Struct({
 	scope: Schema.optional(Schema.Literals(["metric", "resource"])),
 })
 
-export type GetMetricAttributeValuesInput = Schema.Schema.Type<typeof GetMetricAttributeValuesInputSchema>
+export type GetMetricAttributeValuesInput = typeof GetMetricAttributeValuesInputSchema.Type
 
 export function getMetricAttributeValues({ data }: { data: GetMetricAttributeValuesInput }) {
 	return getMetricAttributeValuesEffect({ data })
@@ -319,7 +312,7 @@ const GetPromqlLabelValuesInputSchema = Schema.Struct({
 	match: Schema.optional(Schema.String),
 })
 
-export type GetPromqlLabelValuesInput = Schema.Schema.Type<typeof GetPromqlLabelValuesInputSchema>
+export type GetPromqlLabelValuesInput = typeof GetPromqlLabelValuesInputSchema.Type
 
 /** A Prometheus label's values through PromQL discovery, as the panels read them. */
 export const getPromqlLabelValues = Effect.fn("QueryEngine.getPromqlLabelValues")(function* ({

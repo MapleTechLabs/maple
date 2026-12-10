@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import { Array as Arr, ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema } from "effect"
-import { FetchHttpClient, HttpRouter } from "effect/http"
+import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
 import { MapleApiV2 } from "@maple/domain/http/v2"
@@ -58,7 +58,7 @@ const testConfig = (awsAvailable: boolean) =>
 	)
 
 /** What the warehouse holds for `/ingest`: each row as ClickHouse sends it, and the SQL it was asked. */
-const makeWarehouse = (rows: ReadonlyArray<unknown>) => {
+const makeWarehouse = (rows: ReadonlyArray<Record<string, unknown>>) => {
 	const asked: Array<string> = []
 	const service = makeWarehouseServiceStub({
 		compiledQuery: (_tenant, compiled) => {
@@ -72,7 +72,7 @@ const makeWarehouse = (rows: ReadonlyArray<unknown>) => {
 const makeHarness = (
 	options: {
 		readonly awsAvailable: boolean
-		readonly warehouseRows?: ReadonlyArray<unknown>
+		readonly warehouseRows?: ReadonlyArray<Record<string, unknown>>
 		/** Every rollout on, so `security` can be asked for. Off by default. */
 		readonly rolledOut?: boolean
 	} = {
@@ -120,7 +120,10 @@ const makeHarness = (
 		Layer.provideMerge(ApiV2RateLimiterAllowAllLayer),
 		Layer.provideMerge(servicesLive),
 	)
-	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(routes, { disableLogger: true })
+	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{ disableLogger: true },
+	)
 	const runtime = ManagedRuntime.make(servicesLive)
 
 	/** Root-role key (API keys resolve as `root` unless their metadata pins roles). */
@@ -128,7 +131,10 @@ const makeHarness = (
 		runtime.runPromise(
 			Effect.gen(function* () {
 				const service = yield* ApiKeysService
-				return yield* service.create(org, USER, { name: "aws-admin", scopes })
+				return yield* service.create(org, USER, {
+					name: "aws-admin",
+					...(scopes === undefined ? undefined : { scopes }),
+				})
 			}),
 		)
 
@@ -151,9 +157,9 @@ const makeHarness = (
 					authorization: `Bearer ${token}`,
 					...(body !== undefined ? { "content-type": "application/json" } : undefined),
 				},
-				body: body === undefined ? undefined : JSON.stringify(body),
+				...(body === undefined ? undefined : { body: JSON.stringify(body) }),
 			}),
-			Context.empty() as never,
+			Context.empty(),
 		)
 		const text = await response.text()
 		return { status: response.status, body: text.length === 0 ? null : JSON.parse(text) }
@@ -259,11 +265,25 @@ describe("v2 aws integration over HTTP", () => {
 		const refused = await harness.request("GET", `${CONNECTIONS}/${id}/setup`, reader.secret)
 		expect([refused.status, refused.body.error.code]).toEqual([403, "insufficient_scope"])
 		expect(refused.body.error.message).toContain('"integrations:write"')
-		// The refusal is recorded like every other scope refusal, against the key that tried.
+		// Each refusal is recorded against the key that tried: the scope refusal at the gate, and the
+		// member's two inside the handler, which name the permission it lacked.
 		const denied = await harness.audited("api.request")
-		expect(Arr.map(denied, (entry) => [entry.outcome, entry.apiKeyId, entry.metadata])).toEqual([
-			["denied", reader.id, { method: "GET", path: `${CONNECTIONS}/${id}/setup` }],
-		])
+		expect(Arr.map(denied, (entry) => [entry.outcome, entry.apiKeyId, entry.metadata])).toEqual(
+			expect.arrayContaining([
+				["denied", reader.id, { method: "GET", path: `${CONNECTIONS}/${id}/setup` }],
+				[
+					"denied",
+					member.id,
+					{ method: "GET", path: `${CONNECTIONS}/${id}/setup`, permission: "integrations:manage" },
+				],
+				[
+					"denied",
+					member.id,
+					{ method: "DELETE", path: `${CONNECTIONS}/${id}`, permission: "integrations:manage" },
+				],
+			]),
+		)
+		expect(denied).toHaveLength(3)
 		const writer = await harness.adminKey(["integrations:write"])
 		expect((await harness.request("GET", `${CONNECTIONS}/${id}/setup`, writer.secret)).status).toBe(200)
 
@@ -386,7 +406,7 @@ describe("v2 aws integration over HTTP", () => {
 		await harness.dispose()
 	})
 
-	it("offers and accepts the cost and audit modules for every org", async () => {
+	it("offers security, cost and audit to every org and accepts cost and audit", async () => {
 		const harness = makeHarness()
 		const admin = await harness.adminKey()
 		const availability = (body: { modules: ReadonlyArray<{ module: string; available: boolean }> }) =>
@@ -395,7 +415,9 @@ describe("v2 aws integration over HTTP", () => {
 				(module) => module.module,
 			)
 
+		// Cloud security findings are on for every org since the rollout flag went (#3216).
 		expect(availability((await harness.request("GET", BASE, admin.secret)).body)).toEqual([
+			"security",
 			"cost",
 			"audit",
 		])

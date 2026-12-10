@@ -4,21 +4,12 @@ import {
 	GcpCostSourceAdded,
 	GcpCostSourceRemoved,
 	GcpCostStatus,
-	IntegrationsForbiddenError,
 	MapleInternalApi,
 } from "@maple/domain/http"
 import { Effect } from "effect"
-import * as Policy from "@maple/domain/policy"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
 import { GcpCostSourceService } from "@maple/backend/services/cost/GcpCostSourceService"
-
-// A cost source is a connection like any other: the role that manages integrations manages it.
-const requireIntegrationsManager = (roles: CurrentTenant.TenantSchema["roles"]) =>
-	Policy.check(
-		roles,
-		"integrations:manage",
-		(denial) => new IntegrationsForbiddenError({ message: denial.message }),
-	)
+import { requireIntegrationsAccess as requireIntegrationsManager } from "./cost-connection-handlers"
 
 export const HttpGcpCostLive = HttpApiBuilder.group(MapleInternalApi, "gcpCost", (handlers) =>
 	Effect.gen(function* () {
@@ -35,7 +26,7 @@ export const HttpGcpCostLive = HttpApiBuilder.group(MapleInternalApi, "gcpCost",
 			.handle("add", ({ payload }) =>
 				Effect.gen(function* () {
 					const tenant = yield* CurrentTenant.Context
-					yield* requireIntegrationsManager(tenant.roles)
+					yield* requireIntegrationsManager(tenant.permissions)
 					const added = yield* sources.add(
 						tenant.orgId,
 						tenant.userId,
@@ -54,7 +45,7 @@ export const HttpGcpCostLive = HttpApiBuilder.group(MapleInternalApi, "gcpCost",
 			.handle("remove", ({ params }) =>
 				Effect.gen(function* () {
 					const tenant = yield* CurrentTenant.Context
-					yield* requireIntegrationsManager(tenant.roles)
+					yield* requireIntegrationsManager(tenant.permissions)
 					const removed = yield* sources.remove(tenant.orgId, params.exportId)
 					if (removed.removed) {
 						yield* recordHttpAudit("cost_source.deleted", { metadata: { provider: "gcp" } })

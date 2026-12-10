@@ -12,13 +12,18 @@ import {
 	type AlertSilenceMatchers,
 } from "@maple/domain/http"
 import { Schema } from "effect"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
-import { type AlertsServiceApi } from "./AlertsService"
+import {
+	cleanupTestDbs,
+	createTestDb,
+	executeSql,
+	queryFirstRow,
+	type TestDb,
+} from "@maple/backend/testing/test-pglite"
 import { AlertSilencesService } from "./AlertSilencesService"
 import { AlertIncidentAckService } from "./AlertIncidentAckService"
-import {
+import { type AlertServices,
 	DEFAULT_CLOCK_EPOCH_MS,
-	adminRoles,
+	adminGrants,
 	asOrgId,
 	asUserId,
 	createErrorRateRule,
@@ -26,7 +31,7 @@ import {
 	getError,
 	makeLayer,
 	makeWarehouseStub,
-	memberRoles,
+	memberGrants,
 	tracesRow,
 	alertServices,
 } from "./alerts-service-test-support"
@@ -68,13 +73,13 @@ const setup = () => {
 	return { state, sent, layer }
 }
 
-const tick = (alerts: AlertsServiceApi) =>
+const tick = (alerts: AlertServices) =>
 	Effect.gen(function* () {
 		yield* TestClock.adjust(Duration.minutes(1))
 		yield* alerts.runSchedulerTick()
 	})
 
-const ticks = (alerts: AlertsServiceApi, count: number) =>
+const ticks = (alerts: AlertServices, count: number) =>
 	Effect.forEach(Arr.range(1, count), () => tick(alerts), { discard: true })
 
 const silence = (matchers: AlertSilenceMatchers, minutes = 60) =>
@@ -84,7 +89,7 @@ const silence = (matchers: AlertSilenceMatchers, minutes = 60) =>
 		return yield* silences.create(
 			orgId,
 			userId,
-			adminRoles,
+			adminGrants,
 			new AlertSilenceCreateRequest({
 				reason: "deploy checkout v2.3",
 				matchers,
@@ -93,7 +98,7 @@ const silence = (matchers: AlertSilenceMatchers, minutes = 60) =>
 		)
 	})
 
-const deliveries = (alerts: AlertsServiceApi) =>
+const deliveries = (alerts: AlertServices) =>
 	alerts
 		.listDeliveryEvents(orgId)
 		.pipe(
@@ -102,7 +107,7 @@ const deliveries = (alerts: AlertsServiceApi) =>
 			),
 		)
 
-const createRule = (alerts: AlertsServiceApi) =>
+const createRule = (alerts: AlertServices) =>
 	Effect.gen(function* () {
 		const destination = yield* createWebhookDestination(alerts, orgId, userId)
 		return yield* createErrorRateRule(alerts, orgId, userId, destination.id)
@@ -154,7 +159,7 @@ describe("alert silences", () => {
 			const created = yield* silence({ services: ["checkout"] })
 			yield* ticks(alerts, 2)
 
-			yield* silences.end(orgId, userId, adminRoles, created.id)
+			yield* silences.end(orgId, userId, adminGrants, created.id)
 			yield* ticks(alerts, 3)
 
 			const [incident] = (yield* alerts.listIncidents(orgId)).incidents
@@ -165,6 +170,45 @@ describe("alert silences", () => {
 			assert.strictEqual(incident?.silenceId, created.id)
 		}).pipe(Effect.provide(layer))
 	})
+
+	it.effect(
+		"keeps a later notification time when the catch-up goes out after a delivery stamped it",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const state = { tracesAggregateRows: errorRateRows(10) as ReadonlyArray<Record<string, unknown>> }
+			const sent: Array<string> = []
+			const fetchImpl = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+				sent.push(new Headers(init?.headers).get("x-maple-event-type") ?? "")
+				return new Response("ok", { status: 200 })
+			}) as typeof fetch
+			return Effect.gen(function* () {
+				yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+				const alerts = yield* alertServices
+				const silences = yield* AlertSilencesService
+				yield* createRule(alerts)
+				const created = yield* silence({ services: ["checkout"] })
+				yield* ticks(alerts, 2)
+				yield* silences.end(orgId, userId, adminGrants, created.id)
+				// A delivery finishing out of order stamped the incident ahead of the next tick.
+				const later = (yield* Clock.currentTimeMillis) + 10 * 60_000
+				yield* Effect.promise(() =>
+					executeSql(testDb, "update alert_incidents set last_notified_at = $1", [new Date(later)]),
+				)
+				yield* tick(alerts)
+
+				const incident = yield* Effect.promise(() =>
+					queryFirstRow<{ lastNotifiedAt: Date | null; silencedAt: Date | null }>(
+						testDb,
+						`select last_notified_at as "lastNotifiedAt", silenced_at as "silencedAt" from alert_incidents`,
+						[],
+					),
+				)
+				assert.deepStrictEqual(sent, ["trigger"])
+				assert.isNull(incident?.silencedAt ?? null)
+				assert.strictEqual(incident?.lastNotifiedAt?.getTime(), later)
+			}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: fetchImpl })))
+		},
+	)
 
 	it.effect("sends the all-clear to whoever was paged before the silence began", () => {
 		const { state, sent, layer } = setup()
@@ -214,7 +258,7 @@ describe("alert silences", () => {
 
 			// Healthy from here on, so no breaching check gets to send the catch-up.
 			state.tracesAggregateRows = errorRateRows(0.5)
-			yield* silences.end(orgId, userId, adminRoles, created.id)
+			yield* silences.end(orgId, userId, adminGrants, created.id)
 			yield* ticks(alerts, 2)
 
 			assert.strictEqual((yield* alerts.listIncidents(orgId)).incidents[0]?.status, "resolved")
@@ -250,7 +294,7 @@ describe("alert silences", () => {
 			const scheduled = yield* silences.create(
 				orgId,
 				userId,
-				adminRoles,
+				adminGrants,
 				new AlertSilenceCreateRequest({
 					reason: "planned migration",
 					matchers: { ruleIds: [rule.id] },
@@ -313,7 +357,7 @@ describe("alert silences, pages in flight and reminders", () => {
 			assert.isNotNull(held?.silencedAt)
 			assert.strictEqual(held?.lastNotifiedAt, before?.lastNotifiedAt)
 
-			yield* silences.end(orgId, userId, adminRoles, created.id)
+			yield* silences.end(orgId, userId, adminGrants, created.id)
 			yield* ticks(alerts, 2)
 			assert.deepStrictEqual(yield* deliveries(alerts), [
 				"trigger:success",
@@ -352,7 +396,7 @@ describe("alert silences and acknowledgement", () => {
 			if (incident === undefined) return
 			yield* acks.acknowledge(orgId, incident.id, { userId, name: "Dana", source: "web" })
 
-			yield* silences.end(orgId, userId, adminRoles, created.id)
+			yield* silences.end(orgId, userId, adminGrants, created.id)
 			yield* ticks(alerts, 3)
 
 			assert.deepStrictEqual(yield* deliveries(alerts), ["trigger:silenced"])
@@ -385,7 +429,7 @@ describe("alert silences, acknowledgement and escalation", () => {
 			yield* alerts.createRule(
 				orgId,
 				userId,
-				adminRoles,
+				adminGrants,
 				new AlertRuleUpsertRequest({
 					name: "Checkout error rate tiers",
 					enabled: true,
@@ -421,7 +465,7 @@ describe("alert silences, acknowledgement and escalation", () => {
 			assert.isDefined(incident)
 			if (incident === undefined) return
 			yield* acks.acknowledge(orgId, incident.id, { userId, name: "Dana", source: "web" })
-			yield* silences.end(orgId, userId, adminRoles, created.id)
+			yield* silences.end(orgId, userId, adminGrants, created.id)
 			yield* ticks(alerts, 2)
 			assert.deepStrictEqual(sent, [])
 
@@ -445,20 +489,20 @@ describe("AlertSilencesService", () => {
 			const request = (endsAtMs: number, matchers: AlertSilenceMatchers = { tags: ["db"] }) =>
 				new AlertSilenceCreateRequest({ reason: "maintenance", matchers, endsAt: at(endsAtMs) })
 
-			const past = yield* Effect.exit(silences.create(orgId, userId, adminRoles, request(now - 1)))
+			const past = yield* Effect.exit(silences.create(orgId, userId, adminGrants, request(now - 1)))
 			const tooLong = yield* Effect.exit(
-				silences.create(orgId, userId, adminRoles, request(now + 31 * 24 * 60 * 60_000)),
+				silences.create(orgId, userId, adminGrants, request(now + 31 * 24 * 60 * 60_000)),
 			)
 			const unknownRule = yield* Effect.exit(
 				silences.create(
 					orgId,
 					userId,
-					adminRoles,
+					adminGrants,
 					request(now + 60_000, { ruleIds: [asRuleId("0b8f7c1e-2f61-4f1e-9d2a-3c4b5d6e7f80")] }),
 				),
 			)
 			const forbidden = yield* Effect.exit(
-				silences.create(orgId, userId, memberRoles, request(now + 60_000)),
+				silences.create(orgId, userId, memberGrants, request(now + 60_000)),
 			)
 
 			assert.isTrue(Exit.isFailure(past) && Schema.is(AlertValidationError)(getError(past)))
@@ -479,14 +523,14 @@ describe("AlertSilencesService", () => {
 			const extended = yield* silences.update(
 				orgId,
 				userId,
-				adminRoles,
+				adminGrants,
 				created.id,
 				new AlertSilenceUpdateRequest({ endsAt: at(DEFAULT_CLOCK_EPOCH_MS + 2 * 60 * 60_000) }),
 			)
 			assert.strictEqual(Date.parse(extended.endsAt) - Date.parse(created.endsAt), 60 * 60_000)
 
 			yield* TestClock.adjust(Duration.minutes(5))
-			const ended = yield* silences.end(orgId, userId, adminRoles, created.id)
+			const ended = yield* silences.end(orgId, userId, adminGrants, created.id)
 			assert.strictEqual(ended.status, "ended")
 			assert.lengthOf((yield* silences.list(orgId, { status: "active" })).silences, 0)
 			assert.deepStrictEqual(

@@ -1,15 +1,23 @@
+import * as Policy from "@maple/domain/policy"
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
 import { ConfigProvider, Effect, Layer, Schema, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { clickHouseVersionAtLeast } from "@maple/domain/clickhouse"
 import { OrgId, RawSqlValidationError, UserId, type TenantContext } from "@maple/domain/http"
 import { prepareRawSql } from "@maple/query-engine/runtime"
+import { unsafePreparedRawSqlForTests } from "@maple/query-engine/testing/raw-sql"
 import { parseStatement } from "@maple-dev/effect-orm/sql"
 import { EdgeCacheService, MemoryCacheBackendLive } from "@maple/cache"
 import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
 import { TinybirdOrgTokenService } from "@maple/backend/services/integrations/TinybirdOrgTokenService"
+import { RetentionService } from "@maple/backend/services/retention/RetentionService"
 import { Env } from "@maple/backend/platform/Env"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import {
+	cleanupTestDbs,
+	createTestDb,
+	type TestDb,
+	TestEdgeCacheLive,
+} from "@maple/backend/testing/test-pglite"
 import { WarehouseQueryService, __testables } from "./WarehouseQueryService"
 import {
 	applyRealMigrations,
@@ -23,7 +31,7 @@ import {
 
 const enabled = clickhouseE2eEnabled
 const database = uniqueDatabase("maple_raw_sql_e2e")
-const orgId = "org_raw_sql_e2e"
+const orgId = OrgId.make("org_raw_sql_e2e")
 
 const assertSearchSchemaApplied = async (): Promise<void> => {
 	const migrationRevision = Str.trim(
@@ -149,6 +157,7 @@ const tenant: TenantContext = {
 	orgId: asOrgId(orgId),
 	userId: asUserId("user_raw_sql_e2e"),
 	roles: [],
+	permissions: Policy.grantsOf([]),
 	authMode: "self_hosted",
 }
 
@@ -178,10 +187,15 @@ const buildLayer = () => {
 	const orgSettingsLive = OrgClickHouseSettingsService.layer.pipe(
 		Layer.provide(Layer.mergeAll(envLive, testDb.layer, edgeCacheLive)),
 	)
-	const tokensLive = TinybirdOrgTokenService.layer.pipe(Layer.provide(envLive))
+	const retentionLive = RetentionService.layer.pipe(
+		Layer.provide(Layer.merge(testDb.layer, TestEdgeCacheLive)),
+	)
+	const tokensLive = TinybirdOrgTokenService.layerWithoutDependencies.pipe(
+		Layer.provide(Layer.mergeAll(envLive, retentionLive)),
+	)
 	return Layer.effect(WarehouseQueryService, WarehouseQueryService.make).pipe(
 		Layer.provide(FetchHttpClient.layer),
-		Layer.provide(Layer.mergeAll(envLive, orgSettingsLive, tokensLive)),
+		Layer.provide(Layer.mergeAll(envLive, orgSettingsLive, tokensLive, retentionLive)),
 	)
 }
 
@@ -243,8 +257,9 @@ describe.skipIf(!enabled)("WarehouseQueryService ClickHouse raw-SQL E2E", () => 
 		() => {
 			const layer = buildLayer()
 			return Effect.gen(function* () {
+				// `traces` holds 2 rows for `orgId`, so crossing with numbers(500) yields 1,000 rows.
 				const exact = yield* expand(
-					`SELECT number, '${orgId}' AS OrgId FROM numbers(1000) WHERE $__orgFilter`,
+					"SELECT n.number FROM traces CROSS JOIN numbers(500) AS n WHERE $__orgFilter",
 				)
 				const rows = yield* WarehouseQueryService.use((service) =>
 					service.rawSqlQuery(tenant, exact.sql),
@@ -252,7 +267,7 @@ describe.skipIf(!enabled)("WarehouseQueryService ClickHouse raw-SQL E2E", () => 
 				assert.strictEqual(rows.length, 1000)
 
 				const overflow = yield* expand(
-					`SELECT number, '${orgId}' AS OrgId FROM numbers(50000) WHERE $__orgFilter LIMIT 50000`,
+					"SELECT n.number FROM traces CROSS JOIN numbers(25000) AS n WHERE $__orgFilter LIMIT 50000",
 				)
 				const error = yield* Effect.flip(
 					WarehouseQueryService.use((service) => service.rawSqlQuery(tenant, overflow.sql)),
@@ -270,7 +285,7 @@ describe.skipIf(!enabled)("WarehouseQueryService ClickHouse raw-SQL E2E", () => 
 			const layer = buildLayer()
 			return Effect.gen(function* () {
 				const query = yield* expand(
-					`SELECT number, repeat('x', 10000) AS payload, '${orgId}' AS OrgId FROM numbers(600) WHERE $__orgFilter`,
+					"SELECT n.number, repeat('x', 10000) AS payload FROM traces CROSS JOIN numbers(300) AS n WHERE $__orgFilter",
 				)
 				const error = yield* Effect.flip(
 					WarehouseQueryService.use((service) => service.rawSqlQuery(tenant, query.sql)),
@@ -291,7 +306,9 @@ describe.skipIf(!enabled)("WarehouseQueryService ClickHouse raw-SQL E2E", () => 
 				const settings = yield* WarehouseQueryService.use((service) =>
 					service.rawSqlQuery(
 						tenant,
-						"SELECT toString(getSetting('readonly')) AS readonly, toString(getSetting('max_execution_time')) AS seconds",
+						unsafePreparedRawSqlForTests(
+							"SELECT toString(getSetting('readonly')) AS readonly, toString(getSetting('max_execution_time')) AS seconds",
+						),
 						{ profile: "rawInteractive" },
 					),
 				)
@@ -301,7 +318,9 @@ describe.skipIf(!enabled)("WarehouseQueryService ClickHouse raw-SQL E2E", () => 
 					WarehouseQueryService.use((service) =>
 						service.rawSqlQuery(
 							tenant,
-							"SELECT * FROM file('maple_raw_sql_e2e_absent.csv', 'CSV', 'a String')",
+							unsafePreparedRawSqlForTests(
+								"SELECT * FROM file('maple_raw_sql_e2e_absent.csv', 'CSV', 'a String')",
+							),
 						),
 					),
 				)
@@ -309,7 +328,10 @@ describe.skipIf(!enabled)("WarehouseQueryService ClickHouse raw-SQL E2E", () => 
 
 				const lifted = yield* Effect.flip(
 					WarehouseQueryService.use((service) =>
-						service.rawSqlQuery(tenant, "SELECT 1 AS n SETTINGS readonly = 0"),
+						service.rawSqlQuery(
+							tenant,
+							unsafePreparedRawSqlForTests("SELECT 1 AS n SETTINGS readonly = 0"),
+						),
 					),
 				)
 				assert.match(lifted.message, /Cannot modify 'readonly'/)

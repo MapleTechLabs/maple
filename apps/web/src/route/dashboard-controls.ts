@@ -1,5 +1,5 @@
 import { DashboardRefreshIntervalSeconds, IsoDateTimeString, type TimeRange } from "@maple/domain/http"
-import { resolveRelativeRangeToWarehouse } from "@maple/query-engine"
+import { resolveRelativeRangeToWarehouse } from "@maple/query-client"
 import { DateTime, Option, Record as Rec, Schema, String as Str } from "effect"
 
 // Cross-widget dashboard controls live in the URL so a view is shareable and
@@ -19,16 +19,17 @@ export const VARIABLE_PARAM_PREFIX = "var-"
 
 export type VariableSearchParams = Record<`${typeof VARIABLE_PARAM_PREFIX}${string}`, unknown>
 
+/** The dashboard URL params; a patch sets a key to undefined to clear it. */
 export interface DashboardViewParams {
-	filter?: string
-	collapsed?: string
-	expanded?: string
-	tab?: string
-	widget?: string
-	refresh?: number | string
-	range?: string
-	from?: string
-	to?: string
+	filter?: string | undefined
+	collapsed?: string | undefined
+	expanded?: string | undefined
+	tab?: string | undefined
+	widget?: string | undefined
+	refresh?: number | string | undefined
+	range?: string | undefined
+	from?: string | undefined
+	to?: string | undefined
 }
 
 export type DashboardControlParams = VariableSearchParams & DashboardViewParams

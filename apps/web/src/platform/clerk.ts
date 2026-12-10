@@ -1,12 +1,16 @@
 import * as Policy from "@maple/domain/policy"
 import { OrgId, UserId } from "@maple/domain"
-import { organizationFeatureFlagsFrom } from "@maple/domain/organization-feature-flags"
+import {
+	organizationFeatureFlagsFrom,
+	type OrganizationFeatureFlags,
+} from "@maple/domain/organization-feature-flags"
 import {
 	MapleRegion,
 	organizationHomeRegion,
 	organizationRegionOpen,
 	organizationServedIn,
 } from "@maple/domain/organization-regions"
+import { APP } from "@/app"
 import { currentRegion } from "./region"
 import { bootedClerk, type ClerkLoadError } from "./clerk-boot"
 import { Clock, Duration, Effect, Option, Predicate, Queue, Schema, Stream, Array as Arr } from "effect"
@@ -104,10 +108,7 @@ export interface ClerkUserResource {
 		ClerkExternalAccountResource
 	>
 	readonly leaveOrganization: Write<string>
-	readonly organizationMemberships?: ReadonlyArray<{
-		readonly organization: ClerkOrganizationResource
-		readonly role?: string
-	}>
+	readonly organizationMemberships?: ReadonlyArray<ClerkUserMembership>
 	readonly getOrganizationMemberships: () => Promise<
 		ClerkPage<{ readonly organization: { readonly id: string } }>
 	>
@@ -130,9 +131,33 @@ export interface ClerkPublicUserData {
 	readonly imageUrl: string
 	readonly hasImage: boolean
 }
+/** One of the signed-in user's memberships (`user.organizationMemberships`). */
+export interface ClerkUserMembership {
+	readonly organization: ClerkOrganizationResource
+	readonly role?: string
+	/** Read-only to the browser; an `org:custom` membership carries its role here. */
+	readonly publicMetadata?: unknown
+}
+/**
+ * The permissions a membership holds: its Clerk role's, or for `org:custom` the ones its public
+ * metadata carries. None until Clerk has read the role.
+ */
+export const membershipGrants = (
+	membership: Pick<ClerkUserMembership, "role" | "publicMetadata">,
+): Option.Option<Policy.Grants> =>
+	Option.map(Option.fromNullishOr(membership.role), (role) =>
+		Policy.grantsOf(
+			[role],
+			role === Policy.CUSTOM_ROLE_CLERK_KEY
+				? Policy.customPermissionsFromMembershipMetadata(membership.publicMetadata)
+				: undefined,
+		),
+	)
 export interface ClerkMembershipResource {
 	readonly id: string
 	readonly role: string
+	/** An `org:custom` membership names its role here (`Policy.membershipRoleFromMetadata`). */
+	readonly publicMetadata?: unknown
 	readonly createdAt: Date
 	readonly publicUserData?: ClerkPublicUserData | null
 	readonly update: Write<{ role: string }>
@@ -212,6 +237,8 @@ export interface ClerkGlobal extends ClerkResources {
 	readonly unmountTaskSetupMFA: (element: HTMLDivElement) => void
 	readonly setActive: (params: { readonly organization: string | null }) => Promise<void>
 	readonly signOut: () => Promise<void>
+	/** Adds the development instance's browser token to a cross-origin URL; production returns it as is. */
+	readonly buildUrlWithAuth?: (url: string) => string
 	/** Clerk's re-verification modal, what `useReverification` opens (absent on a stub). */
 	readonly __internal_openReverification?: (props: {
 		readonly afterVerification: () => void
@@ -238,11 +265,12 @@ export const ClerkOrganization = Schema.Struct({
 	isRegionOpen: Schema.Boolean,
 	flags: Schema.Struct({
 		aiAutoTriage: Schema.Boolean,
-		cloudSecurity: Schema.Boolean,
+		alertFlows: Schema.Boolean,
 		dataSources: Schema.Boolean,
-		productAnalytics: Schema.Boolean,
-		profiling: Schema.Boolean,
+		deployments: Schema.Boolean,
+		llmEvals: Schema.Boolean,
 		securityAudit: Schema.Boolean,
+		securityPosture: Schema.Boolean,
 	}),
 })
 export type ClerkOrganization = typeof ClerkOrganization.Type
@@ -272,10 +300,18 @@ export const ClerkSnapshot = Schema.Struct({
 	memberships: Schema.Array(ClerkOrganization),
 	/** The user's membership role in the active org (`org:admin`), for the session's traits. */
 	maybeRole: Schema.Option(Schema.String),
+	/** What that membership may do, a custom role's permissions included; none until it is read. */
+	maybeGrants: Schema.Option(Schema.Array(Policy.PermissionName)),
 	/** The API treats a pending session as signed out, so the app shows the task instead. */
 	maybePendingTask: Schema.Option(PendingSessionTask),
 })
 export type ClerkSnapshot = typeof ClerkSnapshot.Type
+
+/** The org's rollout flags, with the features this app turns on for every org. */
+export const organizationFlagsOf = (publicMetadata: unknown): OrganizationFeatureFlags => ({
+	...organizationFeatureFlagsFrom(publicMetadata),
+	...APP.enabledFeatures,
+})
 
 const toOrganization = (organization: ClerkOrganizationResource, nowMs: number): ClerkOrganization => ({
 	id: OrgId.make(organization.id),
@@ -289,8 +325,14 @@ const toOrganization = (organization: ClerkOrganizationResource, nowMs: number):
 		organization.createdAt?.getTime(),
 		nowMs,
 	),
-	flags: organizationFeatureFlagsFrom(organization.publicMetadata),
+	flags: organizationFlagsOf(organization.publicMetadata),
 })
+
+const activeMembership = (resources: ClerkResources): Option.Option<ClerkUserMembership> =>
+	Arr.findFirst(
+		resources.user?.organizationMemberships ?? [],
+		(membership) => membership.organization.id === resources.organization?.id,
+	)
 
 const toSnapshot = (resources: ClerkResources): Effect.Effect<ClerkSnapshot> =>
 	Effect.map(Clock.currentTimeMillis, (nowMs) => ({
@@ -307,13 +349,10 @@ const toSnapshot = (resources: ClerkResources): Effect.Effect<ClerkSnapshot> =>
 		memberships: Arr.map(resources.user?.organizationMemberships ?? [], (membership) =>
 			toOrganization(membership.organization, nowMs),
 		),
-		maybeRole: Option.flatMap(
-			Arr.findFirst(
-				resources.user?.organizationMemberships ?? [],
-				(membership) => membership.organization.id === resources.organization?.id,
-			),
-			(membership) => Option.fromNullishOr(membership.role),
+		maybeRole: Option.flatMap(activeMembership(resources), (membership) =>
+			Option.fromNullishOr(membership.role),
 		),
+		maybeGrants: Option.flatMap(activeMembership(resources), membershipGrants),
 		maybePendingTask: Option.filter(
 			Option.fromNullishOr(
 				resources.session?.status === "pending" ? resources.session.currentTask?.key : null,
@@ -376,8 +415,8 @@ export const clerkTeamOrganization: Effect.Effect<Option.Option<ClerkTeamOrganiz
 		)
 		return Option.some<ClerkTeamOrganization>({
 			name: organization.name,
-			canManageMembers: Option.exists(membership, (found) =>
-				Policy.can(found.role === undefined ? [] : [found.role], "members:manage"),
+			canManageMembers: Option.exists(Option.flatMap(membership, membershipGrants), (grants) =>
+				Policy.can(grants, "members:manage"),
 			),
 			update: (input) =>
 				update === undefined ? missing() : update.call(organization, input).then(() => undefined),

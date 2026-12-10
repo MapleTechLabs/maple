@@ -12,6 +12,23 @@ import {
 } from "../lib/alert-rules"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
+import type { ListAlertRulesOutput } from "@maple/domain/mcp-outputs"
+
+const listNotices = (output: typeof ListAlertRulesOutput.Type) => {
+	const notices = [
+		...(output.services === undefined
+			? []
+			: [
+					"Service filter includes rules scoped to every service (Services: all) and raw_query rules whose SQL or name mentions the service.",
+				]),
+		...(Arr.some(output.rules, (r) => r.isDefault === true)
+			? [
+					"(default) marks the org's built-in anomaly rule: it cannot be scoped, disabled or deleted. Create a scoped anomaly rule instead, or silence it with remove_destination_ids listing the destinations it routes to.",
+				]
+			: []),
+	]
+	return notices.length === 0 ? undefined : { notices }
+}
 
 export function registerListAlertRulesTool(server: McpToolRegistrar) {
 	server.define({
@@ -29,6 +46,7 @@ export function registerListAlertRulesTool(server: McpToolRegistrar) {
 		}),
 		aliases: { service_names: "services" },
 		hints: { readOnly: true },
+		permission: "telemetry:read",
 		phrases: ["Listing alert rules", "Checking alert rules"],
 		handler: Effect.fn("McpTool.listAlertRules")(function* (params) {
 			const tenant = yield* CurrentMcpTenant
@@ -74,13 +92,7 @@ export function registerListAlertRulesTool(server: McpToolRegistrar) {
 				["Severity", output.severity],
 				["Enabled only", output.enabledOnly === true ? "yes" : undefined],
 			],
-			...(output.services === undefined
-				? undefined
-				: {
-						notices: [
-							"Service filter includes rules scoped to every service (Services: all) and raw_query rules whose SQL or name mentions the service.",
-						],
-					}),
+			...listNotices(output),
 			...(output.rules.length === 0
 				? {
 						empty: {
@@ -109,7 +121,7 @@ export function registerListAlertRulesTool(server: McpToolRegistrar) {
 								],
 								Arr.map(output.rules, (r) => [
 									r.id,
-									r.name,
+									r.isDefault === true ? `${r.name} (default)` : r.name,
 									r.signalType === "raw_query"
 										? "(raw SQL)"
 										: r.serviceNames.length > 0

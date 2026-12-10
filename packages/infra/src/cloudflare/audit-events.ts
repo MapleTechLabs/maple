@@ -58,10 +58,13 @@ export const AuditArchiveBucket = Cloudflare.R2.Bucket(
 	Effect.gen(function* () {
 		if (globalThis.__ALCHEMY_RUNTIME__) return {}
 		const { stage, region } = yield* stageDeployment
+		// oxlint-disable-next-line maple/no-effect-or-die -- unreadable deploy config should stop the deploy
 		const retentionDays = yield* auditArchiveRetentionDays.pipe(Effect.orDie)
 		const props: Cloudflare.R2.BucketProps = {
 			name: resolveWorkerName("audit-archive", stage, region),
-			jurisdiction: REGION_INFRA[region].storageJurisdiction,
+			...(REGION_INFRA[region].storageJurisdiction === undefined
+				? undefined
+				: { jurisdiction: REGION_INFRA[region].storageJurisdiction }),
 			locks: auditArchiveLocks(stage, retentionDays),
 		}
 		return props

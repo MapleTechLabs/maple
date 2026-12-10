@@ -1,7 +1,10 @@
+import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
 import { LiveActivitiesService } from "@maple/backend/services/push/LiveActivitiesService"
 import { MobileDevicesService } from "@maple/backend/services/push/MobileDevicesService"
 import { ApnsClient } from "@maple/backend/platform/Apns"
 import { MobilePushService } from "@maple/backend/services/push/MobilePushService"
+import { OrgMembershipService } from "@maple/backend/services/auth/OrgMembershipService"
 import { AlertMemberNotifier } from "@maple/backend/services/alerts/AlertMemberNotifier"
 import { ChatAlertPoster } from "@maple/backend/services/alerts/ChatAlertPoster"
 /**
@@ -13,7 +16,7 @@ import { ChatAlertPoster } from "@maple/backend/services/alerts/ChatAlertPoster"
  */
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import { Clock, ConfigProvider, Context, Effect, Layer, ManagedRuntime, Redacted, Schema } from "effect"
-import { FetchHttpClient, HttpRouter } from "effect/http"
+import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
 import { MapleApiV2 } from "@maple/domain/http/v2"
@@ -110,6 +113,7 @@ const makeHarness = () => {
 	const testDb = createTestDb(createdDbs)
 	const configLive = testConfig()
 	const envLive = EnvTestLive.pipe(Layer.provide(configLive))
+	const orgProductLive = OrgProductService.layer.pipe(Layer.provide(envLive))
 	const warehouseLive = Layer.succeed(WarehouseQueryService, warehouseStub)
 	const edgeCacheLive = EdgeCacheService.layer.pipe(Layer.provide(CacheBackendLive))
 	const bucketCacheLive = BucketCacheService.layer.pipe(Layer.provide(edgeCacheLive))
@@ -138,7 +142,7 @@ const makeHarness = () => {
 		isConfigured: false,
 		send: () => Effect.void,
 	})
-	const orgMembersLive = Layer.succeed(OrgMembersService, {
+	const orgMembersLive = Layer.mock(OrgMembersService)({
 		resolveMembers: () => Effect.succeed([]),
 	})
 	// Held by AlertsService only to hand an autonomous investigation turn its `submit_diagnosis`
@@ -160,6 +164,7 @@ const makeHarness = () => {
 				linearOAuthLive,
 				linearIssuesLive,
 				emailLive,
+				orgProductLive,
 				orgMembersLive,
 			),
 		),
@@ -170,17 +175,22 @@ const makeHarness = () => {
 	const alertRulesLive = AlertRulesService.layer.pipe(
 		Layer.provide(Layer.mergeAll(testDb.layer, runtimeLive)),
 	)
-	const alertsLive = Layer.effect(AlertsService, AlertsService.make).pipe(
-		Layer.provide(InvestigationStarter.layer),
-		Layer.provide(FetchHttpClient.layer),
-		Layer.provide(ChatAlertPoster.layer),
+	// Incident pushes and the pages a chain step sends to a person's phone.
+	const mobilePushLive = Layer.effect(MobilePushService, MobilePushService.make).pipe(
 		Layer.provide(
-			Layer.effect(MobilePushService, MobilePushService.make).pipe(
-				Layer.provide(
-					Layer.mergeAll(ApnsClient.layer, MobileDevicesService.layer, LiveActivitiesService.layer),
-				),
+			Layer.mergeAll(
+				ApnsClient.layer,
+				MobileDevicesService.layer,
+				LiveActivitiesService.layer,
+				Layer.mock(OrgMembershipService)({ directory: "none" }),
 			),
 		),
+	)
+	const alertsLive = Layer.effect(AlertsService, AlertsService.make).pipe(
+		Layer.provide(Layer.mergeAll(InvestigationStarter.layer, OrganizationFeatureFlagsService.allEnabled)),
+		Layer.provide(FetchHttpClient.layer),
+		Layer.provide(ChatAlertPoster.layer),
+		Layer.provide(mobilePushLive),
 		Layer.provide(
 			Layer.mergeAll(
 				envLive,
@@ -191,6 +201,7 @@ const makeHarness = () => {
 				linearOAuthLive,
 				linearIssuesLive,
 				emailLive,
+				orgProductLive,
 				orgMembersLive,
 				orgChSettingsLive,
 				investigationsLive,
@@ -199,8 +210,16 @@ const makeHarness = () => {
 				alertRulesLive,
 				Layer.effect(AlertMemberNotifier, AlertMemberNotifier.make).pipe(
 					Layer.provide(ChatAlertPoster.layer),
+					Layer.provide(mobilePushLive),
 					Layer.provide(
-						Layer.mergeAll(envLive, testDb.layer, runtimeLive, emailLive, orgMembersLive),
+						Layer.mergeAll(
+							envLive,
+							testDb.layer,
+							runtimeLive,
+							emailLive,
+							orgMembersLive,
+							orgProductLive,
+						),
 					),
 				),
 				UptimeAlertSource.layer.pipe(Layer.provide(testDb.layer)),
@@ -258,9 +277,12 @@ const makeHarness = () => {
 		Layer.provideMerge(ApiV2RateLimiterAllowAllLayer),
 		Layer.provideMerge(servicesLive),
 	)
-	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(routes, {
-		disableLogger: true,
-	})
+	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{
+			disableLogger: true,
+		},
+	)
 	const runtime = ManagedRuntime.make(servicesLive)
 	const ORG = Schema.decodeSync(OrgId)("org_alchemy_e2e")
 	const USER = Schema.decodeSync(UserId)("user_alchemy_e2e")
@@ -277,7 +299,7 @@ const makeHarness = () => {
 	/** Route the provider package's HTTP client at the in-process handler. */
 	const providerLayers = (secret: string) => {
 		const fetchToHandler = ((input: RequestInfo | URL, init?: RequestInit) =>
-			handler(new Request(input, init), Context.empty() as never)) as typeof globalThis.fetch
+			handler(new Request(input, init), Context.empty())) as typeof globalThis.fetch
 		const clientLive = Layer.effect(MapleApi, makeMapleApi).pipe(
 			Layer.provide(FetchHttpClient.layer),
 			Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetchToHandler)),
@@ -536,7 +558,6 @@ describe("@maple-dev/alchemy providers against the real v2 handlers", () => {
 					id: "hook",
 					fqn: "hook",
 					instanceId: "i-1",
-					news: undefined,
 					olds: { type: "webhook", name: "Ops hook", url: "https://example.com/hooks/maple" },
 					output: dest,
 					session,

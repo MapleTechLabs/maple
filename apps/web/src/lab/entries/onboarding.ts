@@ -1,328 +1,110 @@
-import { CatalogPlan, CatalogPlanItem, CatalogPlanItemPrice } from "@maple/domain/http"
-import { Effect, Schema, String as Str } from "effect"
-import { Command, Submodel } from "foldkit"
-import type { Html, HtmlBuilder } from "foldkit/html"
-import * as CreateOrg from "../../page/onboarding/create-org"
-import * as CreateOrgView from "../../page/onboarding/create-org-view"
-import * as PricingCardsView from "../../page/onboarding/pricing-cards-view"
-import { compliance } from "../../page/kit/compliance-line"
-import * as QuickStartTeamView from "../../page/onboarding/quick-start-team-view"
-import * as QuickStartView from "../../page/onboarding/quick-start-view"
-import { button, linkButton } from "@maple/views/ui/button"
-import { separator } from "@maple/views/ui/display"
-import * as CopyButton from "@maple/views/ui/copy-button"
-import { icon } from "@maple/views/ui/icon"
-import { defineLabWithFlags } from "../define"
-import { defineMessageUnion } from "foldkit/message"
-import * as PricingCards from "../../page/onboarding/pricing-cards"
-import * as QuickStart from "../../page/onboarding/quick-start"
-import { ConnectMessage, SETUP_LINK_COPY } from "../../page/onboarding/quick-start-connect"
-import { DEFAULT_QUICK_START_STATE, STEP_IDS } from "../../page/onboarding/quick-start-state"
-import { ready, TeamMessage, updateTeam } from "../../page/onboarding/quick-start-team"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { Array as Arr, Record as Rec, Schema } from "effect"
+import { createOrgFixturePage } from "../../pages/onboarding/create-org/fixtures"
+import {
+	type QuickStartFixture,
+	quickStartFixturePage,
+} from "../../pages/onboarding/quick-start/fixtures"
+import type { QuickStartProps } from "../../pages/onboarding/quick-start/model"
+import {
+	DEFAULT_QUICK_START_STATE,
+	STEP_IDS,
+	type StepId,
+} from "../../pages/onboarding/model/quick-start-state"
+import { labMount, nativeLab } from "../native-lab"
+import { LabAgentState } from "../onboarding-agent-fixture"
+import { fixtureNativeContext } from "../../context"
 
-// `/lab/onboarding`: the real quick-start screen with a sample catalog; checkout, rename and invites are
-// simulated and nothing is saved. `?step=stack` opens a later step (`org` is the create-org screen,
-// `region` the region step), Restart starts over.
-
-const meteredItem = (
-	featureId: string,
-	included: number,
-	amount: number,
-	billingUnits: number,
-	secondaryText: string,
-) =>
-	new CatalogPlanItem({
-		featureId,
-		included,
-		price: new CatalogPlanItemPrice({ amount, billingUnits, interval: "month" }),
-		display: { secondaryText },
-	})
-
-/** The lab's illustrative catalog, mirroring `apps/api/autumn.config.ts`. */
-export const PLANS = [
-	new CatalogPlan({
-		id: "startup",
-		name: "Startup",
-		price: { amount: 39, interval: "month" },
-		items: [
-			meteredItem("logs", 100, 0.3, 1, "then $0.3 per Logs"),
-			meteredItem("traces", 100, 0.3, 1, "then $0.3 per Traces"),
-			meteredItem("metrics", 100, 0.3, 1, "then $0.3 per Metrics"),
-			meteredItem("profiles", 10, 0.6, 1, "then $0.6 per Profiles"),
-			meteredItem("browser_sessions", 5000, 0.002, 1, "then $0.002 per browser session"),
-			meteredItem("product_events", 1_000_000, 0.005, 1000, "then $0.005 per 1,000 product events"),
-		],
-		customerEligibility: { trialAvailable: true },
-	}),
-]
+// `/lab/onboarding`: the quick-start screen (Effect UI) over fake requests, with a sample catalog;
+// checkout, the region save and invites are simulated and nothing is saved. `?step=stack` opens a
+// later step (`org` is the create-org screen, `region` the region step). `&agent=waiting|progress|
+// completed|expired|unclaimed|control` seeds the connect step's agent run; `&data=arriving` has
+// traces, logs and Cloudflare arrive. Reload the page to start over.
 
 const LAB_STEPS = ["org", "region", ...STEP_IDS] as const
-type LabStep = (typeof LAB_STEPS)[number]
-
-export const Model = Schema.Struct({
-	quickStart: QuickStart.Model,
-	/** The create-org screen, shown instead of the quick start until its form is sent. */
-	createOrg: Schema.NullOr(CreateOrg.Model),
-	needsRegion: Schema.Boolean,
-	/** Picking a sample plan stands in for checkout. */
-	hasPlan: Schema.Boolean,
-	isComplete: Schema.Boolean,
-	/** The name sent from the create-org screen, shown by the steps after it. */
-	orgName: Schema.String,
-	/** Bumped by Restart, so every step remounts. */
-	run: Schema.Number,
-})
-export type Model = typeof Model.Type
-
-export const Message = defineMessageUnion({
-	GotStepMessage: { message: QuickStart.Message },
-	ClickedRestart: {},
-	SimulatedTeamOperation: { message: TeamMessage },
-	GotCreateOrgMessage: { message: CreateOrg.Message },
-})
-export type Message = typeof Message.Type
-
 const Step = Schema.Literals(LAB_STEPS)
+type LabStep = typeof Step.Type
 
-const SAMPLE_ORG: CreateOrg.Model = {
-	_tag: "OrgRequired",
-	name: "Acme",
-	suggestedFrom: "acme.com",
-	region: "us",
-	isCreating: false,
-	errorMessage: null,
+const PROPS: QuickStartProps = {
+	orgId: "org_lab",
+	needsRegion: false,
+	hasPlan: true,
+	isPlanActive: true,
+	offer: "Trial",
+	isCheckoutReturn: false,
+	orgName: "Acme",
+	timeZone: "UTC",
+	connectContext: fixtureNativeContext({ orgId: "org_lab", timeZone: "UTC" }),
+}
+
+/** The steps before `step` done, with a sample stack picked past the stack step. */
+const stateAt = (step: StepId) => {
+	const index = STEP_IDS.indexOf(step)
+	return {
+		...DEFAULT_QUICK_START_STATE,
+		activeStep: step,
+		completedSteps: Rec.fromEntries(
+			Arr.map(Arr.take(STEP_IDS, index), (done): readonly [string, boolean] => [done, true]),
+		),
+		stack:
+			index > STEP_IDS.indexOf("stack")
+				? { languages: ["nodejs" as const, "python" as const], platforms: ["cloudflare" as const] }
+				: DEFAULT_QUICK_START_STATE.stack,
+	}
+}
+
+const fixtureOf = (step: StepId, agent: LabAgentState, isArriving: boolean): QuickStartFixture => ({
+	state: stateAt(step),
+	agent,
+	keys: { _tag: "Ready", publicKey: "maple_pk_lab", privateKey: "maple_sk_lab" },
+	present: isArriving ? ["traces", "logs"] : [],
+	connected: isArriving ? { cloudflare: true } : {},
 	invitations: [],
-	joiningId: null,
-	openingId: null,
-	createdOrgId: null,
-	invitationsError: null,
-}
-
-const quickStartStep = (step: LabStep): (typeof STEP_IDS)[number] =>
-	step === "org" || step === "region" ? "plan" : step
-
-export const init = (step: LabStep, run = 0): Model => ({
-	quickStart: {
-		...QuickStart.init("lab-onboarding").model,
-		state: { ...DEFAULT_QUICK_START_STATE, activeStep: quickStartStep(step) },
-		team: ready("Acme", [], true, null),
-	},
-	createOrg: step === "org" ? SAMPLE_ORG : null,
-	needsRegion: step === "org" || step === "region",
-	hasPlan: quickStartStep(step) !== "plan",
-	isComplete: false,
-	orgName: SAMPLE_ORG.name,
-	run,
 })
 
-type Return = { readonly model: Model; readonly commands?: ReadonlyArray<Command.Command<Message>> }
+const Flags = Schema.Struct({ step: Step, agent: LabAgentState, isArriving: Schema.Boolean })
+type Flags = typeof Flags.Type
 
-const withQuickStart = (model: Model, quickStart: QuickStart.Model): Model => ({ ...model, quickStart })
-
-/** The team step's own logic, with the Clerk calls swapped for the simulated ones. */
-const teamStep = (model: Model, message: TeamMessage): Return => {
-	const next = updateTeam(model.quickStart.team, message)
-	const operation = next.commands.length === 0 ? null : next.team.pending
-	return {
-		model: withQuickStart(model, { ...model.quickStart, team: next.team }),
-		commands:
-			operation === null
-				? []
-				: [
-						SimulateTeamOperation({
-							operation,
-							value:
-								operation === "rename" ? Str.trim(next.team.name) : Str.trim(next.team.email),
-						}),
-					],
-	}
-}
-
-/** The screen's update without its Commands; the sample team stays, as nothing here loads one. */
-const screenStep = (model: Model, message: QuickStart.Message): Model =>
-	withQuickStart(model, {
-		...QuickStart.update(model.quickStart, message, model.hasPlan).model,
-		team: model.quickStart.team,
-	})
-
-/** A snippet's or the agent prompt's copy, run for real: the clipboard needs nothing the lab lacks. */
-const copyStep = (model: Model, snippet: string, message: CopyButton.Message): Return => {
-	const connect = model.quickStart.connect
-	const next = CopyButton.update(connect.snippetCopies[snippet] ?? CopyButton.init(), message)
-	return {
-		model: withQuickStart(model, {
-			...model.quickStart,
-			connect: { ...connect, snippetCopies: { ...connect.snippetCopies, [snippet]: next.model } },
-		}),
-		commands: Command.mapMessages(next.commands ?? [], (child) =>
-			Message.GotStepMessage({
-				message: QuickStart.Message.GotConnectMessage({
-					message: ConnectMessage.GotSnippetCopyMessage({ snippet, message: child }),
-				}),
-			}),
-		),
-	}
-}
-
-/** The screen's own update, minus its saves, analytics and navigation; a sample plan's checkout just succeeds. */
-const stepMessage = (model: Model, message: QuickStart.Message): Return => {
-	switch (message._tag) {
-		case "GotTeamMessage":
-			return teamStep(model, message.message)
-		case "GotConnectMessage":
-			// The phone note's "Copy link" copies a sample address: the preview has no page to resume.
-			if (message.message._tag === "ClickedCopySetupLink")
-				return copyStep(
-					model,
-					SETUP_LINK_COPY,
-					CopyButton.Message.ClickedCopy({ text: "https://app.maple.dev/quick-start" }),
-				)
-			return message.message._tag === "GotSnippetCopyMessage"
-				? copyStep(model, message.message.snippet, message.message.message)
-				: { model: screenStep(model, message) }
-		case "ClickedRegionContinue":
-			return { model: { ...model, needsRegion: false } }
-		case "GotPricingMessage":
-			return message.message._tag === "ClickedPlan" ? { model: { ...model, hasPlan: true } } : { model }
-		case "ClickedContinue":
-			if (message.step === "team") return { model: { ...model, isComplete: true } }
-			return { model: screenStep(model, message) }
+const buildPage = (flags: Flags) => {
+	switch (flags.step) {
+		case "org":
+			return labMount("onboarding-org", createOrgFixturePage("none", true), {
+				email: "david@acme.dev",
+				fullName: "David Smith",
+				memberships: [],
+				showRegions: true,
+			})
+		case "region":
+			return labMount("onboarding-region", quickStartFixturePage(fixtureOf("plan", "none", false)), {
+				...PROPS,
+				needsRegion: true,
+				hasPlan: false,
+			})
+		case "plan":
+			return labMount("onboarding-plan", quickStartFixturePage(fixtureOf("plan", "none", false)), {
+				...PROPS,
+				hasPlan: false,
+				isPlanActive: false,
+			})
 		default:
-			return { model: screenStep(model, message) }
+			return labMount(
+				`onboarding-${flags.step}`,
+				quickStartFixturePage(fixtureOf(flags.step, flags.agent, flags.isArriving)),
+				PROPS,
+			)
 	}
 }
 
-export const update = (model: Model, message: Message): Return =>
-	Message.match<Return>(message, {
-		GotStepMessage: ({ message: child }) => stepMessage(model, child),
-		ClickedRestart: () => ({ model: init("org", model.run + 1) }),
-		SimulatedTeamOperation: ({ message: child }) => teamStep(model, child),
-		GotCreateOrgMessage: ({ message: child }) => createOrgStep(model, child),
-	})
-
-/** The create-org form's own edits; sending it moves on to the region step, nothing is created. */
-const createOrgStep = (model: Model, message: CreateOrg.Message): Return => {
-	if (model.createOrg === null) return { model }
-	switch (message._tag) {
-		case "ChangedName":
-		case "PickedRegion":
-			return { model: { ...model, createOrg: CreateOrg.update(model.createOrg, message).model } }
-		case "SubmittedCreate":
-			return Str.trim(model.createOrg.name) === ""
-				? { model }
-				: {
-						model: {
-							...model,
-							orgName: Str.trim(model.createOrg.name),
-							createOrg: null,
-							quickStart: {
-								...model.quickStart,
-								region: { ...model.quickStart.region, selected: model.createOrg.region },
-							},
-						},
-					}
-		default:
-			return { model }
-	}
+const option = <A>(search: URLSearchParams, schema: Schema.Codec<A>, name: string, fallback: A): A => {
+	const decoded = Schema.decodeUnknownOption(schema)(search.get(name))
+	return decoded._tag === "Some" ? decoded.value : fallback
 }
 
-const plansView = Submodel.defineView<null, PricingCards.Message>((_, h) =>
-	h.div([h.Class("space-y-6")], [PricingCardsView.planCards(h, PLANS, null), compliance(h)]),
+export const lab = nativeLab("Onboarding", (search) =>
+	buildPage({
+		step: option<LabStep>(search, Step, "step", "org"),
+		agent: option(search, LabAgentState, "agent", "none"),
+		isArriving: search.get("data") === "arriving",
+	}),
 )
-
-const complete = (h: HtmlBuilder<Message>): Html =>
-	h.div(
-		[h.Class("flex min-h-dvh flex-col items-center justify-center gap-6 px-6 py-16 text-center")],
-		[
-			icon(h, "MapleMark", { size: 56, className: "text-brand-maple" }),
-			h.h1([h.Class("text-2xl font-semibold")], ["Preview complete"]),
-			h.p(
-				[h.Class("max-w-md text-sm text-muted-foreground")],
-				[
-					"In the real flow, the last step opens the app. This preview ends here without creating data.",
-				],
-			),
-			button(h, { attributes: [h.OnClick(Message.ClickedRestart())] }, ["Try it again"]),
-		],
-	)
-
-const stepView = Submodel.defineView<Model, QuickStart.Message>(
-	(model, h) =>
-		QuickStartView.view(h, model.quickStart, {
-			timeZone: "UTC",
-			accountCluster: (label) =>
-				QuickStartView.accountClusterOf(h, [
-					label,
-					// A divider and a ghost button, so only the active step carries an underline.
-					separator(h, "vertical", "h-4"),
-					linkButton(h, { href: "/lab", size: "xs", variant: "ghost" }, ["Exit preview"]),
-				]),
-			needsRegion: model.needsRegion,
-			hasPlan: model.hasPlan,
-			orgName: model.orgName,
-			teamStep: (orgName) => QuickStartTeamView.teamStep(h, model.quickStart.team, orgName),
-			planStep: QuickStartTeamView.planStep(
-				h,
-				false,
-				h.submodel({
-					slotId: "lab-onboarding-plans",
-					model: null,
-					view: plansView,
-					toParentMessage: (message) => QuickStart.Message.GotPricingMessage({ message }),
-				}),
-			),
-		}) ?? h.empty,
-)
-
-const createOrgView = Submodel.defineView<CreateOrg.Model, CreateOrg.Message>((model, h) =>
-	CreateOrgView.view(h, model, "you@acme.com", []),
-)
-
-export const view = (model: Model, h: HtmlBuilder<Message>): Html =>
-	model.isComplete
-		? complete(h)
-		: model.createOrg !== null
-			? h.submodel({
-					slotId: "lab-onboarding-org",
-					model: model.createOrg,
-					view: createOrgView,
-					toParentMessage: (message) => Message.GotCreateOrgMessage({ message }),
-				})
-			: h.div(
-					[h.Key(String(model.run))],
-					[
-						h.submodel({
-							slotId: "lab-onboarding-step",
-							model,
-							view: stepView,
-							toParentMessage: (message) => Message.GotStepMessage({ message }),
-						}),
-					],
-				)
-
-/** `?step=stack` opens the preview on a later step. */
-const initialStep = (search: string): LabStep =>
-	Schema.decodeUnknownOption(Step)(new URLSearchParams(search).get("step")).pipe((step) =>
-		step._tag === "Some" ? step.value : "org",
-	)
-
-export const lab = defineLabWithFlags("Onboarding", {
-	Model,
-	Flags: Schema.Struct({ step: Step }),
-	flags: Effect.sync(() => ({ step: initialStep(window.location.search) })),
-	init: (flags) => ({ model: init(flags.step) }),
-	update,
-	view,
-})
-
-/** The lab's `actions`: a rename or invite succeeds at once and only changes the preview. */
-export const SimulateTeamOperation = Command.define("SimulateOnboardingTeamOperation", {
-	args: { operation: Schema.Literals(["rename", "invite"]), value: Schema.String },
-	messages: [Message.SimulatedTeamOperation],
-	execute: ({ operation, value }) =>
-		Effect.succeed(
-			Message.SimulatedTeamOperation({
-				message: TeamMessage.SucceededTeamOperation({ operation, value }),
-			}),
-		),
-})

@@ -9,7 +9,7 @@
  * Only URLs that actually resolve go in here. A dead link in the index is worse
  * than an absent section.
  */
-import type { APIRoute } from "astro"
+import type { APIContext } from "astro"
 import { competitors } from "../lib/competitors"
 import { features } from "../lib/features"
 import { useCases } from "../lib/use-cases"
@@ -26,7 +26,7 @@ import { Array as Arr } from "effect"
 const CONVENTION = (family: string) =>
 	`Append \`.md\` to any ${family} URL, or send \`Accept: text/markdown\`, to receive the raw markdown source.`
 
-export const GET: APIRoute = ({ site }) => {
+export const GET = ({ site }: Pick<APIContext, "site">) => {
 	const url = (path: string) => absolute(site, path)
 	const both = (label: string, path: string) => [
 		`- [${label} (Markdown)](${url(`${path}.md`)})`,
@@ -44,6 +44,13 @@ export const GET: APIRoute = ({ site }) => {
 			"For AI agents and automation, use the resources below.",
 			"",
 
+			"## Set up Maple with a coding agent",
+			"",
+			`To add Maple to a project, follow ${url("/SKILL.md")}. It installs OpenTelemetry across every service in the repo, sends traces, logs and metrics to Maple, and verifies that a real request arrives.`,
+			"",
+			`An agent reaches Maple through the \`maple\` CLI ([reference](${url("/docs/reference/cli.md")})) or the hosted MCP server at \`${API_ORIGIN}${API_PATHS.mcp}\` ([guide](${url(`${SITE_PATHS.mcpDocs}.md`)})).`,
+			"",
+
 			"## Documentation",
 			"",
 			CONVENTION("docs"),
@@ -55,7 +62,7 @@ export const GET: APIRoute = ({ site }) => {
 
 			"## Pricing",
 			"",
-			"One plan: $39 a month with 100 GB each of logs, traces and metrics included, then $0.30 per GB per signal; 5,000 browser sessions included, then $0.002 per session; 1M product events included, then $2 per million (page views not counted).",
+			"One plan: $39 a month with 100 GB each of logs, traces and metrics included, then $0.15 per GB per signal and $0.15 per GB-month stored, with retention set per signal; 5,000 browser sessions included, then $0.002 per session; 1M product events included, then $2 per million (page views not counted).",
 			"",
 			enterpriseOfferMarkdown(site),
 			"",

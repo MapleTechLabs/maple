@@ -5,7 +5,7 @@ import { Array as Arr, Duration, Effect, Layer } from "effect"
 import { TestClock } from "effect/testing"
 import {
 	DEFAULT_CLOCK_EPOCH_MS,
-	adminRoles,
+	adminGrants,
 	alertServices,
 	asOrgId,
 	asUserId,
@@ -14,8 +14,10 @@ import {
 	makeLayer,
 } from "@maple/backend/services/alerts/alerts-service-test-support"
 import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
-import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
-import { compiledQueryOf } from "@maple/query-engine/execution"
+import {
+	compiledQueryAnswering,
+	makeWarehouseServiceStub,
+} from "@maple/backend/testing/warehouse-test-support"
 import { AuditDetectionsService, type CreateAuditDetectionInput } from "./AuditDetectionsService"
 
 const trackedDbs: TestDb[] = []
@@ -30,10 +32,9 @@ const editorId = asUserId("user_audit_detections_editor")
 const harness = (matchingEvents = 0) => {
 	const testDb = createTestDb(trackedDbs)
 	const warehouse = makeWarehouseServiceStub({
-		compiledQuery: (_tenant, compiled, options) =>
-			compiledQueryOf(compiled)
-				.decodeRows(options?.context === "auditTrailCount" ? [{ events: matchingEvents }] : [])
-				.pipe(Effect.orDie),
+		compiledQuery: compiledQueryAnswering((_compiled, options) =>
+			options?.context === "auditTrailCount" ? [{ events: matchingEvents }] : [],
+		),
 	})
 	const detections = Layer.effect(AuditDetectionsService, AuditDetectionsService.make).pipe(
 		Layer.provide(testDb.layer),
@@ -387,13 +388,13 @@ describe("AuditDetectionsService", () => {
 
 				assert.lengthOf((yield* alerts.listRules(orgId)).rules, 0)
 				const refusedCreate = yield* alerts
-					.createRule(orgId, userId, adminRoles, request)
+					.createRule(orgId, userId, adminGrants, request)
 					.pipe(Effect.flip)
 				const refusedEdit = yield* alerts
-					.updateRule(orgId, userId, adminRoles, created.id, request)
+					.updateRule(orgId, userId, adminGrants, created.id, request)
 					.pipe(Effect.flip)
 				const refusedDelete = yield* alerts
-					.deleteRule(orgId, adminRoles, created.id)
+					.deleteRule(orgId, adminGrants, created.id)
 					.pipe(Effect.flip)
 
 				assert.deepStrictEqual(

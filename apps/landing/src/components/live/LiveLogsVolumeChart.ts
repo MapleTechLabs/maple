@@ -1,13 +1,15 @@
-import { bucketTooltipBody } from "@maple/views/charts/bucket-tooltip"
-import * as Chart from "@maple/views/charts/chart"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { Mount, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { ChartSpec } from "@maple/views/charts/chart-spec"
-import { plotFrame } from "@maple/views/charts/plot-frame"
-import { ResolveThemeColors, resolveColor, ThemeColors } from "@maple/views/charts/theme-colors"
+import { BucketTooltipOf } from "@maple/views/kit/charts/BucketTooltip"
+import * as Chart from "@maple/views/kit/charts/Chart"
+import { ResolveThemeColors, resolveColor, ThemeColors } from "@maple/views/kit/charts/ChartEnv"
+import { PlotFrame } from "@maple/views/kit/charts/PlotFrame"
+import { styleText } from "@maple/views/kit/style-text"
 import { Effect, Option, Schema, Array as Arr, Record as Rec } from "effect"
-import { Mount, Submodel, type Update } from "foldkit"
-import type { Html, HtmlBuilder } from "foldkit/html"
-import { defineMessageUnion } from "foldkit/message"
-import { makeIsland } from "../../foldkit-island/island"
+import { makeIsland } from "../../effect-island/island"
 import { formatNumber, stubBuckets, totalCount } from "./live-logs-volume-data"
 
 /**
@@ -31,9 +33,9 @@ const HEIGHT = 140
 const buckets = Arr.map(stubBuckets, ({ bucket, ...counts }) => ({ bucket, counts }))
 const total = totalCount(stubBuckets)
 
-// MODEL
+const LiveLogsVolumeChartProps = Schema.Struct({})
 
-const Model = Schema.Struct({
+const LiveLogsVolumeChartModel = Schema.Struct({
 	chart: Chart.Model,
 	/** Read off the page once the island runs; the server renders the empty plot box. */
 	themeColors: Schema.Option(ThemeColors),
@@ -42,42 +44,21 @@ const Model = Schema.Struct({
 	/** The chart has drawn; until then the static preview holds the box. */
 	isChartDrawn: Schema.Boolean,
 })
-type Model = typeof Model.Type
+type LiveLogsVolumeChartModel = typeof LiveLogsVolumeChartModel.Type
 
-// MESSAGE
-
-const Message = defineMessageUnion({
+const LiveLogsVolumeChartMessage = UiSchema.TaggedEnum({
 	ResolvedThemeColors: { colors: ThemeColors },
-	ReadTimeZone: { timeZone: Schema.String },
+	CompletedReadViewerTimeZone: { timeZone: Schema.String },
 	GotChartMessage: { message: Chart.Message },
 })
-type Message = typeof Message.Type
+type LiveLogsVolumeChartMessage = typeof LiveLogsVolumeChartMessage.Type
+
+type H = Html.H<LiveLogsVolumeChartMessage>
 
 /** The browser's time zone, as the old chart's `toLocaleTimeString` ticks used. */
-const ReadViewerTimeZone = Mount.define("ReadViewerTimeZone", {
-	messages: [Message.ReadTimeZone],
-	execute: () =>
-		Effect.sync(() =>
-			Message.ReadTimeZone({ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
-		),
-})
-
-// UPDATE
-
-const update = (model: Model, message: Message): Update.Return<Model, Message> =>
-	Message.match<Update.Return<Model, Message>>(message, {
-		ResolvedThemeColors: ({ colors }) => ({ model: { ...model, themeColors: Option.some(colors) } }),
-		ReadTimeZone: ({ timeZone }) => ({ model: { ...model, timeZone: Option.some(timeZone) } }),
-		GotChartMessage: ({ message: inner }) => ({
-			model: {
-				...model,
-				chart: Chart.update(model.chart, inner).model,
-				isChartDrawn: model.isChartDrawn || inner._tag === "CompletedMountChart",
-			},
-		}),
-	})
-
-// VIEW
+const ReadViewerTimeZone = Mount.make("ReadViewerTimeZone", {}, () =>
+	Effect.sync(() => Intl.DateTimeFormat().resolvedOptions().timeZone),
+)
 
 const spec = (colors: ThemeColors, timeZone: string): ChartSpec =>
 	ChartSpec.LogsVolume({
@@ -92,23 +73,6 @@ const spec = (colors: ThemeColors, timeZone: string): ChartSpec =>
 		timeZone,
 	})
 
-const plot = Submodel.defineView<Chart.Model, Chart.Message, Readonly<{ spec: ChartSpec }>>(
-	(model, inputs, h) =>
-		plotFrame(h, {
-			chartId: "landing-logs-volume",
-			host: "logs-volume",
-			spec: inputs.spec,
-			ariaLabel: "Log volume by severity",
-			className: "h-full",
-			tooltipBody: (portal) =>
-				Option.flatMap(model.tooltip, (tooltip) =>
-					tooltip._tag === "Bucket"
-						? Option.some(bucketTooltipBody(h, tooltip, portal))
-						: Option.none(),
-				),
-		}),
-)
-
 const stackedMax = Math.max(
 	1,
 	...Arr.map(stubBuckets, (bucket) => Arr.reduce(STACK_ORDER, 0, (sum, key) => sum + bucket[key])),
@@ -118,104 +82,117 @@ const stackedMax = Math.max(
  * The stub buckets as plain stacked columns, inset like the chart's plot area: what the server
  * renders and what shows until the chart has drawn over it.
  */
-const preview = (h: HtmlBuilder<Message>): Html =>
-	h.div(
-		[h.AriaHidden(true), h.Class("absolute inset-0 flex items-end gap-px pt-1 pb-[22px] pl-10")],
-		Arr.map(stubBuckets, (bucket) =>
-			h.div(
-				[h.Key(bucket.bucket), h.Class("flex h-full min-w-0 flex-1 flex-col-reverse")],
-				Arr.map(STACK_ORDER, (key) =>
-					h.div([
-						h.Style({
-							height: `${(bucket[key] / stackedMax) * 100}%`,
-							"background-color": `var(${SEVERITY_TOKENS[key]})`,
-						}),
-					]),
-				),
+const Preview = (h: H) =>
+	h.div
+		.class("absolute inset-0 flex items-end gap-px pt-1 pb-[22px] pl-10")
+		.attr("aria-hidden", "true")
+		.children(
+			Arr.map(stubBuckets, (bucket) =>
+				h.div
+					.class("flex h-full min-w-0 flex-1 flex-col-reverse")
+					.key(bucket.bucket)
+					.children(
+						Arr.map(STACK_ORDER, (key) =>
+							h.div.attr(
+								"style",
+								styleText({
+									height: `${(bucket[key] / stackedMax) * 100}%`,
+									"background-color": `var(${SEVERITY_TOKENS[key]})`,
+								}),
+							),
+						),
+					),
 			),
-		),
-	)
+		)
 
-const chartPlot = (h: HtmlBuilder<Message>, model: Model): ReadonlyArray<Html> =>
+const ChartPlot = (h: H, model: LiveLogsVolumeChartModel) =>
 	Option.match(Option.all({ colors: model.themeColors, timeZone: model.timeZone }), {
 		onNone: () => [],
 		onSome: ({ colors, timeZone }) => [
-			h.submodel({
-				slotId: "landing-logs-volume-plot",
-				model: model.chart,
-				view: plot,
-				viewInputs: { spec: spec(colors, timeZone) },
-				toParentMessage: (message) => Message.GotChartMessage({ message }),
+			PlotFrame(h, {
+				chartId: "landing-logs-volume",
+				host: "logs-volume",
+				spec: spec(colors, timeZone),
+				ariaLabel: "Log volume by severity",
+				className: "h-full",
+				onMessage: (message) => LiveLogsVolumeChartMessage.GotChartMessage({ message }),
+				tooltipBody: BucketTooltipOf(h, model.chart.tooltip),
 			}),
 		],
 	})
 
-const chartBox = (h: HtmlBuilder<Message>, model: Model): Html =>
-	h.div(
-		[
-			h.Class("relative w-full"),
-			h.Style({ height: `${HEIGHT}px` }),
-			h.OnMount(ResolveThemeColors({ tokens: THEME_TOKENS })),
-		],
-		[...(model.isChartDrawn ? [] : [preview(h)]), ...chartPlot(h, model)],
-	)
+const ChartBox = (h: H, model: LiveLogsVolumeChartModel) =>
+	h.div
+		.class("relative w-full")
+		.attr("style", styleText({ height: `${HEIGHT}px` }))
+		.onMount(
+			ResolveThemeColors({ tokens: THEME_TOKENS }).pipe(
+				Mount.map(({ colors }) => LiveLogsVolumeChartMessage.ResolvedThemeColors({ colors })),
+			),
+		)
+		.children(model.isChartDrawn ? null : Preview(h), ChartPlot(h, model))
 
-const view = (model: Model, h: HtmlBuilder<Message>): Html =>
-	h.div(
-		[h.Class("live-frame")],
-		[
-			h.div(
-				[h.Class("live-frame__head")],
-				[
-					h.span([], ["logs · volume · last 5h"]),
-					h.span(
-						[h.Class("live-frame__live")],
-						[h.span([h.Class("live-frame__live-dot")], []), "DEMO"],
+const LiveLogsVolumeChartRoot = Html.component({
+	name: "LiveLogsVolumeChart",
+	props: LiveLogsVolumeChartProps,
+	model: LiveLogsVolumeChartModel,
+	message: LiveLogsVolumeChartMessage,
+}).make({
+	init: () => ({
+		chart: Chart.init(),
+		themeColors: Option.none(),
+		timeZone: Option.none(),
+		isChartDrawn: false,
+	}),
+	update: {
+		ResolvedThemeColors: ($, { colors }) => $.evolve({ themeColors: Option.some(colors) }),
+		CompletedReadViewerTimeZone: ($, { timeZone }) => $.evolve({ timeZone: Option.some(timeZone) }),
+		GotChartMessage: ($, { message }) =>
+			$.evolve({
+				chart: Chart.update($.model.chart, message),
+				isChartDrawn: (isDrawn) => isDrawn || message._tag === "CompletedMountChart",
+			}),
+	},
+	view: (h, model) =>
+		h.div.class("live-frame").children(
+			h.div
+				.class("live-frame__head")
+				.children(
+					h.span("logs · volume · last 5h"),
+					h.span.class("live-frame__live").children(h.span.class("live-frame__live-dot"), "DEMO"),
+				),
+			h.div
+				.class("px-4 pt-3 pb-4")
+				.onMount(
+					ReadViewerTimeZone().pipe(
+						Mount.map((timeZone) =>
+							LiveLogsVolumeChartMessage.CompletedReadViewerTimeZone({ timeZone }),
+						),
 					),
-				],
-			),
-			h.div(
-				[h.Class("px-4 pt-3 pb-4"), h.OnMount(ReadViewerTimeZone())],
-				[
-					h.div(
-						[h.Class("mb-2 flex items-baseline gap-2")],
-						[
-							h.span(
-								[h.Class("text-fg text-sm font-medium tabular-nums")],
-								[`${formatNumber(total)} logs`],
-							),
-							h.span([h.Class("text-fg-muted text-xs")], ["in selected range"]),
-						],
-					),
-					chartBox(h, model),
-				],
-			),
-			h.div(
-				[
-					h.Class(
-						"border-border bg-bg-elevated text-fg-muted flex justify-between border-t px-3.5 py-2.5 text-[10px] uppercase tracking-wider",
-					),
-				],
-				[
-					h.span([], ["4 severities · 60 buckets · 5m each"]),
-					h.span([], ["warn cluster 11:10–11:40 · error blip 11:50"]),
-				],
-			),
-		],
-	)
+				)
+				.children(
+					h.div
+						.class("mb-2 flex items-baseline gap-2")
+						.children(
+							h.span
+								.class("text-fg text-sm font-medium tabular-nums")
+								.children(`${formatNumber(total)} logs`),
+							h.span.class("text-fg-muted text-xs").children("in selected range"),
+						),
+					ChartBox(h, model),
+				),
+			h.div
+				.class(
+					"border-border bg-bg-elevated text-fg-muted flex justify-between border-t px-3.5 py-2.5 text-[10px] uppercase tracking-caption",
+				)
+				.children(
+					h.span("4 severities · 60 buckets · 5m each"),
+					h.span("warn cluster 11:10–11:40 · error blip 11:50"),
+				),
+		),
+})
 
 export const LiveLogsVolumeChart = makeIsland({
-	name: "live-logs-volume-chart",
-	Props: Schema.Struct({}),
-	Model,
-	init: () => ({
-		model: {
-			chart: Chart.init(),
-			themeColors: Option.none(),
-			timeZone: Option.none(),
-			isChartDrawn: false,
-		},
-	}),
-	update,
-	view,
+	component: LiveLogsVolumeChartRoot,
+	Props: LiveLogsVolumeChartProps,
 })

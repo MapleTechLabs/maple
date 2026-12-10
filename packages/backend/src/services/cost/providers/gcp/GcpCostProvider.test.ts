@@ -177,12 +177,24 @@ const run = <A, E>(
 						),
 					),
 				),
+				// A key that cannot be read is the provider's `auth` failure; config never fails here.
+				Layer.orDie,
 			),
 		),
 	)
 
 const pull = (orgId: OrgId = ORG) =>
 	GcpCostProvider.use((provider) => provider.pull({ orgId, connectionRef: EXPORT_ID }, WINDOW))
+
+/** The parts of a BigQuery `jobs.query` body the tests read. */
+const QueryBody = Schema.Struct({
+	query: Schema.String,
+	requestId: Schema.String,
+	maximumBytesBilled: Schema.String,
+	queryParameters: Schema.Array(
+		Schema.Struct({ name: Schema.String, parameterValue: Schema.Struct({ value: Schema.String }) }),
+	),
+})
 
 const reasonOf = (error: CostProviderError) => ({ reason: error.reason, message: error.message })
 
@@ -207,7 +219,8 @@ describe("GcpCostProvider", () => {
 				const impersonated = Arr.findFirst(fake.calls, (call) =>
 					Str.endsWith(":generateAccessToken")(call.path),
 				)
-				assert.include(Option.getOrThrow(impersonated).path, READER)
+				// The SDK percent-encodes each path segment, `@` included.
+				assert.include(decodeURIComponent(Option.getOrThrow(impersonated).path), READER)
 				const query = Option.getOrThrow(
 					Arr.findFirst(
 						fake.calls,
@@ -217,7 +230,7 @@ describe("GcpCostProvider", () => {
 				assert.strictEqual(query.path, "/bigquery/v2/projects/acme-prod/queries")
 				assert.strictEqual(query.authorization, `Bearer ${READER_TOKEN}`)
 				assert.strictEqual(query.headers.get("x-goog-user-project"), "acme-prod")
-				const body = JSON.parse(query.body)
+				const body = Schema.decodeSync(Schema.fromJsonString(QueryBody))(query.body)
 				assert.include(body.query, `\`${TABLE}\``)
 				assert.include(body.query, "resource.global_name")
 				assert.include(
@@ -226,19 +239,13 @@ describe("GcpCostProvider", () => {
 				)
 				assert.include(body.query, "_PARTITIONTIME < TIMESTAMP(DATE_ADD(@end_day, INTERVAL 45 DAY))")
 				// The table is scanned once: the resource ranking runs over the grouped rows.
-				assert.lengthOf(body.query.split(TABLE), 2)
+				assert.lengthOf(Str.split(TABLE)(body.query), 2)
 				assert.isString(body.requestId)
-			// Unnamed charges rank after every named resource.
-			assert.include(body.query, "ORDER BY resource = '', resource_cost DESC")
+				// Unnamed charges rank after every named resource.
+				assert.include(body.query, "ORDER BY resource = '', resource_cost DESC")
 				assert.strictEqual(body.maximumBytesBilled, String(MAX_BYTES_BILLED))
 				assert.deepStrictEqual(
-					Arr.map(
-						body.queryParameters,
-						(p: { name: string; parameterValue: { value: string } }) => [
-							p.name,
-							p.parameterValue.value,
-						],
-					),
+					Arr.map(body.queryParameters, (p) => [p.name, p.parameterValue.value]),
 					[
 						["start_day", "2026-11-01"],
 						["end_day", "2026-11-04"],

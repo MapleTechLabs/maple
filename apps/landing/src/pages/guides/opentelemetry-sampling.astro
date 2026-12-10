@@ -207,6 +207,9 @@ const faqs = [
         <p>
             We ran the JavaScript version (SDK 2.12) against 10,000 traces of two spans each. It kept 984 traces, about the 10% asked for, and every kept child span belonged to a kept root. That is the behaviour you want: fewer traces, none of them broken.
         </p>
+        <p>
+            Not every runtime is sampled through these variables. On Cloudflare Workers the runtime's own OTLP export has a <code>head_sampling_rate</code> setting per Worker. See <a href="/guides/cloudflare-workers-tracing">Cloudflare Workers tracing with OpenTelemetry</a>, or <a href="/guides/effect-alchemy-cloudflare-workers-tracing">the Effect and Alchemy version</a>.
+        </p>
 
         <h3 id="collector-probabilistic" class="scroll-mt-24">Head-style sampling in the Collector</h3>
         <p>
@@ -303,12 +306,13 @@ const faqs = [
         <div class="guide-maple">
             <p class="guide-kicker">Maple</p>
             <h3>Sampled traces, unsampled numbers</h3>
-            <p>Maple reads the <code>th</code> threshold in <code>tracestate</code>, or a <code>SampleRate</code> attribute, and weights each span at ingest, so throughput and error rates estimate the traffic before sampling.</p>
+            <p>Maple reads the <code>th</code> threshold in <code>tracestate</code>, or a <code>SampleRate</code> attribute, and weights each span at ingest, so throughput and error rates estimate the traffic before sampling. <a href="/opentelemetry">OpenTelemetry with Maple</a> covers the rest of the setup.</p>
             <div class="mt-6 flex flex-wrap gap-3">
                 <a href="/docs/concepts/sampling-throughput" class="guide-button guide-button--primary">Sampling in Maple</a>
                 <a href="/docs/getting-started/quickstart" class="guide-button">Quickstart</a>
             </div>
         </div>
+        <p>Where to set the sampler in a specific framework: <a href="/guides/nextjs-opentelemetry">Next.js</a>, <a href="/guides/express-opentelemetry">Express</a>, <a href="/guides/fastapi-opentelemetry">FastAPI</a>, <a href="/guides/spring-boot-opentelemetry">Spring Boot</a>, <a href="/guides/rails-opentelemetry">Rails</a> and <a href="/guides/aspnet-core-opentelemetry">ASP.NET Core</a>.</p>
     </section>
 
     <section class="guide-sources">

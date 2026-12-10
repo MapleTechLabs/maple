@@ -1,13 +1,14 @@
 ---
-title: "Hosts"
-description: "Send host CPU, memory, disk, network and load metrics to Maple with the OpenTelemetry Collector host_metrics receiver, and read them on the Hosts page."
+title: "Host metrics monitoring (OpenTelemetry)"
+description: "Collect host CPU, memory, disk, network, and load metrics with the OpenTelemetry Collector host_metrics receiver and view them in Maple."
 group: "Infrastructure"
 order: 1
+navLabel: "Hosts"
 ---
 
 The **Hosts** page (**Infrastructure → Hosts**) lists every machine that sends OpenTelemetry host metrics to Maple, with its CPU, memory, disk and load. Each host has a detail page with charts over time and its platform metadata.
 
-Hosts appear from the OpenTelemetry `host_metrics` receiver. There are two ways to run it:
+Hosts come from the OpenTelemetry `host_metrics` receiver. There are two ways to run it:
 
 - **Kubernetes.** The `maple-k8s-infra` Helm chart runs it on every node. Follow [Kubernetes infrastructure](/docs/infrastructure/kubernetes) and your nodes appear here with no extra setup.
 - **Any other Linux, macOS or Windows host.** Run the OpenTelemetry Collector with the `host_metrics` receiver, as below.
@@ -16,7 +17,7 @@ The [Docker agent](/docs/infrastructure/docker) collects per-container metrics, 
 
 ## Prerequisites
 
-- The [OpenTelemetry Collector Contrib](https://github.com/open-telemetry/opentelemetry-collector-releases/releases) distribution (`otelcol-contrib`) on the host. It includes the `host_metrics` receiver and the `resource_detection` processor.
+- The [OpenTelemetry Collector Contrib](https://github.com/open-telemetry/opentelemetry-collector-releases/releases) distribution (`otelcol-contrib`) v0.153.0 or later on the host (older releases need the previous component names, see the notes below). It includes the `host_metrics` receiver and the `resource_detection` processor.
 - A private ingest key (`maple_sk_…`) from **Settings → Ingestion**.
 
 ## Configure the Collector
@@ -53,7 +54,7 @@ exporters:
         endpoint: https://ingest.maple.dev
         compression: gzip
         headers:
-            x-maple-ingest-key: ${env:MAPLE_INGEST_KEY}
+            Authorization: Bearer ${env:MAPLE_INGEST_KEY}
 
 service:
     pipelines:
@@ -71,10 +72,10 @@ MAPLE_INGEST_KEY=YOUR_INGEST_KEY otelcol-contrib --config config.yaml
 
 Notes on the config:
 
-- **The three `*.utilization` metrics must be enabled.** The `host_metrics` receiver leaves them off by default. The Hosts page reads them for CPU and memory, and the Host Metrics dashboard template for filesystems. DSK reads `system.filesystem.usage`, which is on by default, and the utilization metric when it is there.
+- **The three `*.utilization` metrics must be enabled.** The `host_metrics` receiver leaves them off by default. The Hosts page reads them for CPU and memory, and the Host Metrics dashboard template reads them for filesystems. DSK on the Hosts page reads `system.filesystem.usage`, which is on by default, and the filesystem utilization metric when it is there.
 - **`resource_detection` sets `host.name`.** Maple keys each host on `host.name`. The `system` detector also sets `os.type` and `host.arch`, which the detail page shows. Add a cloud detector (`ec2`, `gcp` or `azure`) to fill in `cloud.provider` and `cloud.region`.
 - **EU organizations** use `https://ingest.eu.maple.dev` as the endpoint.
-- **Older Collector releases use the previous names:** `hostmetrics`, `resourcedetection` and `otlphttp`.
+- **The component names need a recent Collector.** `otelcol-contrib` v0.153.0 or later accepts `host_metrics`, `resource_detection` and `otlp_http` (`otlp_http` arrived in v0.144.0, `host_metrics` in v0.151.0, `resource_detection` in v0.153.0). On an older release, use the previous names: `hostmetrics`, `resourcedetection` and `otlphttp`. Newer releases still accept those as deprecated aliases.
 
 If you already run a Collector on the host for application telemetry, add the `host_metrics` receiver and a `metrics` pipeline to it instead of running a second one.
 
@@ -88,7 +89,9 @@ If you already run a Collector on the host for application telemetry, add the `h
 | `system.cpu.load_average.15m` | **Load 15m** column and chart                                       |
 | `system.network.io`           | Network chart (bytes per second in and out, without loopback)       |
 
-The list shows each host's **Usage** (CPU, MEM and DSK), **Load 15m** and **Last seen**. DSK is the fullest mount's latest reading, as `df` shows it: used / (used + free). Search by name with **Search hosts…**. The band above the list splits the fleet by each host's busiest of CPU, memory and disk, and filters the list:
+The list shows each host's **Usage** (CPU, MEM and DSK), **Load 15m** and **Last seen**. DSK is the fullest mount's latest reading, as `df` shows it: used / (used + free). Search by name with **Search hosts…**.
+
+The band above the list splits the fleet by each host's busiest of CPU, memory and disk, and filters the list:
 
 | Filter                | Meaning                             |
 | --------------------- | ----------------------------------- |
@@ -107,7 +110,7 @@ Click a host to open its detail page: **CPU**, **Memory**, **Filesystem**, **Net
 ## Troubleshooting
 
 - **The host does not appear.** Check the Collector's output for exporter errors. A `401` means the ingest key is wrong or was rotated. Confirm `resource_detection` (`resourcedetection` on older Collectors) is in the pipeline: without `host.name`, Maple cannot list the host.
-- **The host appears but CPU, memory or disk read 0.** The matching `*.utilization` metric is not enabled in the receiver config.
+- **The host appears but CPU or memory read 0.** The matching `*.utilization` metric is not enabled in the receiver config.
 - **The host is under Stopped reporting.** The Collector stopped or cannot reach Maple. The host leaves that filter on its next report.
 - **Two rows for one machine.** `host.name` changed, for example after a hostname change or a container restart. Each distinct `host.name` is its own host.
 

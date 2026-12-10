@@ -5,13 +5,15 @@ import { seriesRuns, silenceBridges } from "../plot/series-gaps"
 import { linearYDomain, niceLinearDomain } from "../plot/plot-scales"
 import { formatErrorRate, formatNumber } from "@maple/ui/lib/format"
 import { formatDurationNs, formatToolMetric } from "@maple/web-data/lib/tool-analytics"
-import { type ChartValue, d3Curve, defineChart, dot, lineY } from "@tanstack/charts"
+import { areaY, type ChartValue, d3Curve, defineChart, dot, lineY } from "@tanstack/charts"
 import { scaleLinear } from "@tanstack/charts-scales/linear"
 import { curveMonotoneX } from "d3-shape"
 import { Option, Array as Arr } from "effect"
 import { formatExactCount } from "../../lib/locale"
 import { ChartTooltip, type ChartSpec } from "../chart-spec"
 import type { BuiltChart } from "./built-chart"
+import { verticalGradient } from "./fixed-metric-axes"
+import { gradientId, gradientUrl } from "./gradient-id"
 import { cursorTooltip, UNBOUNDED_FOCUS_DISTANCE } from "./plot-constants"
 
 // The agent tool series chart's definition and its series lines. TODO(tooltip-anchor): anchor the
@@ -75,27 +77,50 @@ export const buildToolSeries = (spec: ToolSeriesSpec): BuiltChart<Cell, ChartVal
 	)
 	const at = (cell: Cell) => bucketDate(bucketOf(cell.row))
 	const valueOf = (cell: Cell) => valueAt(cell.row, cell.key)
+	const isSingle = spec.series.length === 1
+	const singleEntry = isSingle ? spec.series[0] : undefined
+	const singleGradientId =
+		singleEntry === undefined ? null : gradientId("tool-series", spec.format, singleEntry.key)
+	const curve = d3Curve(curveMonotoneX)
 	const marks = Arr.flatMap(spec.series, (entry) => {
 		const cells = Arr.map(spec.rows, (row) => ({ row, key: entry.key }))
 		const { runs, lone, silences } = seriesRuns(cells, valueOf, at)
 		return [
 			silenceBridges(`${entry.key}-silence`, silences, at, valueOf, entry.color),
-			...Arr.map(runs, (run, index) =>
+			...Arr.flatMap(runs, (run, index) => [
+				...(isSingle && singleGradientId !== null
+					? [
+							areaY(run, {
+								id: `${entry.key}-band:${index}`,
+								x: at,
+								y: valueOf,
+								y1: () => yDomain[0],
+								fill: gradientUrl(singleGradientId),
+								fillOpacity: 1,
+								stroke: "none",
+								curve,
+							}),
+						]
+					: []),
 				lineY(run, {
 					id: `${entry.key}:${index}`,
 					x: at,
 					y: valueOf,
 					stroke: entry.color,
 					strokeWidth: LINE_WIDTH,
-					curve: d3Curve(curveMonotoneX),
+					curve,
 				}),
-			),
-			dot(lone, { x: at, y: valueOf, r: LINE_WIDTH + 1, fill: entry.color }),
+			]),
+			dot(lone, { x: at, y: valueOf, r: 2, fill: entry.color }),
 			focusDot(cells, at, valueOf, entry.color, spec.chrome),
 		]
 	})
 	return {
 		definition: defineChart({
+			gradients:
+				singleEntry !== undefined && singleGradientId !== null
+					? [verticalGradient(singleGradientId, singleEntry.color, 0.18, 0.01)]
+					: [],
 			marks: [...marks, focusCrosshair(spec.chrome)],
 			scales: {
 				x: {
@@ -110,7 +135,7 @@ export const buildToolSeries = (spec: ToolSeriesSpec): BuiltChart<Cell, ChartVal
 						ticks: {
 							size: 0,
 							padding: 8,
-							count: spec.tickCount ?? undefined,
+							...(spec.tickCount === null ? undefined : { count: spec.tickCount }),
 							format: (value: number) => (value === 0 ? "0" : formatOf(spec.format)(value)),
 						},
 					},

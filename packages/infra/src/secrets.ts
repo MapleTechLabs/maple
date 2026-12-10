@@ -21,7 +21,7 @@ export class MaplePgUrl extends Secret<MaplePgUrl>()("MAPLE_PG_URL", {
 // ingest gets only the append token its deploy reads with this one (`maple_ingest_append`).
 export class TinybirdToken extends Secret<TinybirdToken>()("TINYBIRD_TOKEN", {
 	issuer: "tinybird",
-	consumers: ["api", "ai", "alerting"],
+	consumers: ["api", "ai", "alerting", "pollers", "security-audit"],
 	derivedFor: ["ingest"],
 }) {}
 
@@ -35,12 +35,12 @@ export class WarehouseDeleteToken extends Secret<WarehouseDeleteToken>()("TINYBI
 
 export class TinybirdSigningKey extends Secret<TinybirdSigningKey>()("TINYBIRD_SIGNING_KEY", {
 	issuer: "tinybird",
-	consumers: ["api", "ai", "alerting"],
+	consumers: ["api", "ai", "alerting", "pollers", "security-audit"],
 }) {}
 
 export class ClickhousePassword extends Secret<ClickhousePassword>()("CLICKHOUSE_PASSWORD", {
 	issuer: "clickhouse",
-	consumers: ["api", "ai", "alerting"],
+	consumers: ["api", "ai", "alerting", "pollers", "security-audit"],
 }) {}
 
 /** The Cloudflare Access service token secret in front of an env-level ClickHouse. */
@@ -48,7 +48,7 @@ export class ClickhouseAccessClientSecret extends Secret<ClickhouseAccessClientS
 	"CLICKHOUSE_ACCESS_CLIENT_SECRET",
 	{
 		issuer: "cloudflare-access",
-		consumers: ["api", "ai", "alerting"],
+		consumers: ["api", "ai", "alerting", "pollers", "security-audit"],
 	},
 ) {}
 
@@ -56,7 +56,7 @@ export class ClickhouseAccessClientSecret extends Secret<ClickhouseAccessClientS
 
 export class MapleRootPassword extends Secret<MapleRootPassword>()("MAPLE_ROOT_PASSWORD", {
 	issuer: "maple",
-	consumers: ["api", "ai", "alerting", "electric-sync"],
+	consumers: ["api", "ai", "alerting", "pollers", "security-audit", "electric-sync"],
 }) {}
 
 /** Optional key self-hosted session tokens are signed from, so a token does not expose the root password. */
@@ -64,18 +64,18 @@ export class MapleSessionSigningSecret extends Secret<MapleSessionSigningSecret>
 	"MAPLE_SESSION_SIGNING_SECRET",
 	{
 		issuer: "maple",
-		consumers: ["api", "ai", "alerting", "electric-sync"],
+		consumers: ["api", "ai", "alerting", "pollers", "security-audit", "electric-sync"],
 	},
 ) {}
 
 export class ClerkSecretKey extends Secret<ClerkSecretKey>()("CLERK_SECRET_KEY", {
 	issuer: "clerk",
-	consumers: ["api", "ai", "alerting", "electric-sync"],
+	consumers: ["api", "ai", "alerting", "pollers", "security-audit", "electric-sync"],
 }) {}
 
 export class ClerkJwtKey extends Secret<ClerkJwtKey>()("CLERK_JWT_KEY", {
 	issuer: "clerk",
-	consumers: ["api", "ai", "alerting", "electric-sync"],
+	consumers: ["api", "ai", "alerting", "pollers", "security-audit", "electric-sync"],
 }) {}
 
 export class ClerkWebhookSecret extends Secret<ClerkWebhookSecret>()("CLERK_WEBHOOK_SECRET", {
@@ -84,6 +84,13 @@ export class ClerkWebhookSecret extends Secret<ClerkWebhookSecret>()("CLERK_WEBH
 	// A preview holding it could sign events that prd accepts.
 	environments: ["dev", "prod", "prod-eu"],
 }) {}
+
+// Google Ads fetches the conversion CSV with this as the Basic auth password. Only the default
+// region exports conversions; dev may hold its own value for local testing.
+export class GoogleAdsConversionsPassword extends Secret<GoogleAdsConversionsPassword>()(
+	"GOOGLE_ADS_CONVERSIONS_PASSWORD",
+	{ issuer: "maple", consumers: ["api"], environments: ["dev", "prod"] },
+) {}
 
 export class PreviewSigninKey extends Secret<PreviewSigninKey>()("PREVIEW_SIGNIN_KEY", {
 	issuer: "maple",
@@ -96,17 +103,25 @@ export class PreviewSigninKey extends Secret<PreviewSigninKey>()("PREVIEW_SIGNIN
 export class IngestKeyEncryptionKey extends Secret<IngestKeyEncryptionKey>()(
 	"MAPLE_INGEST_KEY_ENCRYPTION_KEY",
 	// ingest gets only its ClickHouse password slot keys (secret-slot-keys.ts).
-	{ issuer: "maple", consumers: ["api", "ai", "alerting", "chat-bot"], derivedFor: ["ingest"] },
+	{
+		issuer: "maple",
+		consumers: ["api", "ai", "alerting", "pollers", "security-audit", "chat-bot"],
+		derivedFor: ["ingest"],
+	},
 ) {}
 
 export class IngestKeyDecryptionKeys extends Secret<IngestKeyDecryptionKeys>()(
 	"MAPLE_INGEST_KEY_DECRYPTION_KEYS",
-	{ issuer: "maple", consumers: ["api", "ai", "alerting", "chat-bot"], derivedFor: ["ingest"] },
+	{
+		issuer: "maple",
+		consumers: ["api", "ai", "alerting", "pollers", "security-audit", "chat-bot"],
+		derivedFor: ["ingest"],
+	},
 ) {}
 
 export class IngestKeyLookupHmacKey extends Secret<IngestKeyLookupHmacKey>()(
 	"MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY",
-	{ issuer: "maple", consumers: ["api", "ai", "alerting", "ingest"] },
+	{ issuer: "maple", consumers: ["api", "ai", "alerting", "pollers", "security-audit", "ingest"] },
 ) {}
 
 export class ShareTokenHmacKey extends Secret<ShareTokenHmacKey>()("MAPLE_SHARE_TOKEN_HMAC_KEY", {
@@ -123,7 +138,7 @@ export class InternalServiceToken extends Secret<InternalServiceToken>()("INTERN
 
 export class SandboxInternalServiceToken extends Secret<SandboxInternalServiceToken>()(
 	"SANDBOX_INTERNAL_SERVICE_TOKEN",
-	{ issuer: "maple", consumers: ["ai", "sandbox"] },
+	{ issuer: "maple", consumers: ["ai", "api", "security-audit", "sandbox"] },
 ) {}
 
 export class ScraperInternalToken extends Secret<ScraperInternalToken>()("SD_INTERNAL_TOKEN", {
@@ -145,6 +160,8 @@ export class OtelIngestKey extends Secret<OtelIngestKey>()("MAPLE_OTEL_INGEST_KE
 		"audit-archive",
 		"ai",
 		"alerting",
+		"pollers",
+		"security-audit",
 		"org-eraser",
 		"chat-bot",
 		"electric-sync",
@@ -158,16 +175,33 @@ export class OtelIngestKey extends Secret<OtelIngestKey>()("MAPLE_OTEL_INGEST_KE
 	sharesProdValueWith: ["dev", "preview"],
 }) {}
 
+// Uploads the dashboard's source maps into Maple's own org at deploy (`source_maps:write` only). Prd
+// alone: dev and preview builds upload nothing.
+export class MapleSourceMapsApiKey extends Secret<MapleSourceMapsApiKey>()("MAPLE_SOURCEMAPS_API_KEY", {
+	issuer: "maple",
+	consumers: ["web"],
+	environments: PRD_ONLY,
+}) {}
+
+// Records each prd deploy into Maple's own org from the state store (`deployments:write` only). Read
+// at deploy time, like the source maps key; dev and preview deploys record nothing.
+export class MapleDeploymentsApiKey extends Secret<MapleDeploymentsApiKey>()("MAPLE_DEPLOYMENTS_API_KEY", {
+	issuer: "maple",
+	consumers: ["web"],
+	environments: PRD_ONLY,
+}) {}
+
 export class ProductEventsIngestKey extends Secret<ProductEventsIngestKey>()(
 	"MAPLE_PRODUCT_EVENTS_INGEST_KEY",
-	{ issuer: "maple", consumers: ["api"] },
+	// ai and pollers stamp an org's first data, which emits `first_data_received`.
+	{ issuer: "maple", consumers: ["api", "ai", "pollers"] },
 ) {}
 
 // Billing
 
 export class AutumnSecretKey extends Secret<AutumnSecretKey>()("AUTUMN_SECRET_KEY", {
 	issuer: "autumn",
-	consumers: ["api", "ai", "alerting", "landing", "ingest"],
+	consumers: ["api", "ai", "alerting", "pollers", "security-audit", "landing", "ingest"],
 }) {}
 
 export class AutumnWebhookSecret extends Secret<AutumnWebhookSecret>()("AUTUMN_WEBHOOK_SECRET", {
@@ -187,7 +221,7 @@ export class StripeSecretKey extends Secret<StripeSecretKey>()("STRIPE_SECRET_KE
 
 export class GithubAppPrivateKey extends Secret<GithubAppPrivateKey>()("GITHUB_APP_PRIVATE_KEY", {
 	issuer: "github",
-	consumers: ["api", "ai", "alerting"],
+	consumers: ["api", "ai", "alerting", "pollers", "security-audit"],
 	environments: PRD_ONLY,
 }) {}
 
@@ -212,27 +246,27 @@ export class GithubToken extends Secret<GithubToken>()("GITHUB_TOKEN", {
 
 export class LinearOAuthClientSecret extends Secret<LinearOAuthClientSecret>()("LINEAR_OAUTH_CLIENT_SECRET", {
 	issuer: "linear",
-	consumers: ["api", "alerting"],
+	consumers: ["api", "alerting", "pollers"],
 }) {}
 
 export class SearchConsoleClientSecret extends Secret<SearchConsoleClientSecret>()(
 	"GOOGLE_SEARCH_CONSOLE_CLIENT_SECRET",
-	{ issuer: "google", consumers: ["api", "ai", "alerting"] },
+	{ issuer: "google", consumers: ["api", "ai", "pollers"] },
 ) {}
 
 export class CloudflareOAuthClientSecret extends Secret<CloudflareOAuthClientSecret>()(
 	"CLOUDFLARE_OAUTH_CLIENT_SECRET",
-	{ issuer: "cloudflare", consumers: ["api", "alerting"], environments: PRD_ONLY },
+	{ issuer: "cloudflare", consumers: ["api", "pollers"], environments: PRD_ONLY },
 ) {}
 
 export class PlanetScaleOAuthClientSecret extends Secret<PlanetScaleOAuthClientSecret>()(
 	"PLANETSCALE_OAUTH_CLIENT_SECRET",
-	{ issuer: "planetscale", consumers: ["api", "alerting"], environments: PRD_ONLY },
+	{ issuer: "planetscale", consumers: ["api", "pollers"], environments: PRD_ONLY },
 ) {}
 
 export class SupabaseOAuthClientSecret extends Secret<SupabaseOAuthClientSecret>()(
 	"SUPABASE_OAUTH_CLIENT_SECRET",
-	{ issuer: "supabase", consumers: ["api", "alerting"] },
+	{ issuer: "supabase", consumers: ["api", "pollers"] },
 ) {}
 
 // Other third-party credentials
@@ -251,7 +285,7 @@ export class ApnsPrivateKey extends Secret<ApnsPrivateKey>()("APNS_PRIVATE_KEY",
 
 export class GcpServiceAccountKey extends Secret<GcpServiceAccountKey>()("MAPLE_GCP_SERVICE_ACCOUNT_KEY", {
 	issuer: "google",
-	consumers: ["alerting"],
+	consumers: ["pollers"],
 }) {}
 
 export class SupportSlackBotToken extends Secret<SupportSlackBotToken>()("MAPLE_SUPPORT_SLACK_BOT_TOKEN", {
@@ -262,5 +296,5 @@ export class SupportSlackBotToken extends Secret<SupportSlackBotToken>()("MAPLE_
 
 export class OpenRouterApiKey extends Secret<OpenRouterApiKey>()("OPENROUTER_API_KEY", {
 	issuer: "openrouter",
-	consumers: ["ai"],
+	consumers: ["ai", "security-audit"],
 }) {}

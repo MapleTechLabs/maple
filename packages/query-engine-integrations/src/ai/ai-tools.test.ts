@@ -29,7 +29,7 @@ import {
 	AI_TOOL_OCCURRENCES_LIMIT,
 	type AiToolErrorCallKey,
 } from "./ai-tools"
-import { AI_TOOLS_OTHER_SERIES_KEY } from "@maple/domain/http"
+import { AI_TOOLS_OTHER_SERIES_KEY } from "@maple/domain/http/ai-sessions"
 import { OrgId } from "@maple/domain"
 
 const params = {

@@ -1,8 +1,9 @@
 ---
-title: "Errors and issues"
+title: "Error tracking, issues, and fix verification"
 description: "How Maple groups error spans into issues, how an issue moves from triage to done, and how to claim, prioritize, and get notified about them."
 group: "Errors"
 order: 1
+navLabel: "Errors and issues"
 ---
 
 Maple turns error spans into **issues**. Every error span is fingerprinted, and all occurrences with the same fingerprint belong to one issue. An issue is the durable record of a bug: it has a workflow state, a severity, a lease for whoever is working on it, and a history. The **Errors** page lists your issues. Each issue page shows its stack, its occurrences, and the traces behind them.
@@ -13,11 +14,11 @@ An issue can flare up many times. Each flare-up is an **incident** under the iss
 
 An error is a span with status `Error`. Log severity does not create errors.
 
-Maple reads the exception from the span in this order:
+Maple reads exception details from the span in this order:
 
 1. The first `exception` span event: `exception.type`, `exception.message`, and `exception.stacktrace`.
-2. The span's status message, when there is no exception event.
-3. The span attributes `exception.type`, `exception.message`, and `exception.stacktrace`, then `error.type` and `error.message`.
+2. The span's status message, when there is no `exception` event. (For [fingerprinting](/docs/errors/grouping#fingerprints), a non-empty span status message takes precedence over the exception message.)
+3. The span attributes `exception.type`, `exception.message`, and `exception.stacktrace`, then `error.type` and `error.message`—used only when the span has neither an `exception` event nor a status message.
 
 If none of these are set, the error is labeled **Unknown Error**. Record exceptions on the span (most SDKs have a `recordException` call) to get a useful title and stack.
 
@@ -27,47 +28,27 @@ See [Errors and exceptions](/docs/concepts/otel-conventions#errors-and-exception
 
 ## How errors are grouped
 
-The fingerprint combines five things:
+Grouping happens in two steps. Each error span gets a fingerprint from the organization, the service, the exception type, its top 3 stack frames (your own code first) and a normalized message, so IDs and numbers in a message do not split it. A grouping key then merges fingerprints that are the same bug, for example the same specific error type and message thrown from different places. The environment is not part of either, so the same bug in staging and production is one issue.
 
-- The organization.
-- The service (`service.name`).
-- The exception type.
-- The top 3 stack frames, with line numbers, URL origins, bundle hashes, memory addresses, and minified function names removed.
-- A message signature: the first 120 characters of the message after emails, URLs, quoted values, IDs, and numbers are replaced with placeholders. IDs inside a URL path are replaced too, so one failing endpoint is one issue however many customers hit it. JSON messages are normalized by key.
+You can change the result: set `maple.fingerprint` in code, add grouping rules for your organization, merge issues, or split a fingerprint back out. The **Grouping** tab on an issue page explains why each fingerprint is there. See [Error grouping](/docs/errors/grouping) for the full rules.
 
-The message is the span's status message, or the exception's own message when the span has none. An error span with no exception or message, and no type beyond an HTTP status code, is grouped by the span that failed, and its issue is titled with the span name.
-
-The environment is not part of the fingerprint, so the same bug in staging and production is one issue.
+Minified browser code renames functions and files on every deploy. Upload [source maps](/docs/errors/source-maps) so stacks show your original code and browser errors group on it.
 
 ### Set the grouping yourself
 
-When the automatic grouping splits one bug into several issues, or merges two, set a `maple.fingerprint` attribute on the error span or on its exception event. Every error in a service that carries the same value becomes one issue, whatever its stack or message. The type, message and stack still show on the issue as usual.
+When the automatic grouping splits one bug into several issues, or merges two, set a `maple.fingerprint` attribute on the error span or its exception event. Every error in a service with the same value becomes one issue, unless the value contains `{{default}}`: that keeps the automatic grouping and splits it further. Use a fixed name for the failure, never a per-request value. See [Set the grouping yourself](/docs/errors/grouping#set-the-grouping-yourself) for the details and examples.
 
-```ts
-import { trace } from "@opentelemetry/api"
+### When a fingerprint becomes an issue
 
-const span = trace.getActiveSpan()
-span?.setAttribute("maple.fingerprint", "checkout-payment-declined")
-span?.recordException(error)
-```
+A new fingerprint becomes an issue on its first occurrence, usually within a minute of the error. This holds while your organization has opened fewer than 10 error issues in the last 24 hours. When several new fingerprints arrive in the same minute, they share the slots that are left, oldest first.
 
-With Effect, annotate the span the error fails:
+Once your organization has opened 10 error issues in the last 24 hours, a new fingerprint becomes an issue only after 3 occurrences. An organization gets there during a bad deploy, for example, or when a missing migration throws many different errors at once. The 3-occurrence rule keeps a storm of one-off errors from burying the issues that matter.
 
-```ts
-import { Effect } from "effect"
+While a fingerprint waits for its 3 occurrences:
 
-const charge = Effect.gen(function* () {
-	yield* Effect.annotateCurrentSpan("maple.fingerprint", "checkout-payment-declined")
-	// ...
-})
-```
-
-- The value is scoped to the organization and the service: the same value in two services is two issues.
-- A value on the exception event wins over one on the span. Surrounding whitespace is ignored, and only the first 200 characters count. An empty or whitespace-only value counts as unset, so the span's value applies; with neither set, Maple groups the error automatically.
-- Use a fixed name for the failure, never an ID or other per-request value, or every occurrence becomes its own issue.
-- Adding the attribute starts a new issue for those errors; the issue they had before stops receiving occurrences.
-
-A new fingerprint becomes an issue on its first occurrence, usually within a minute of the error. This holds while your organization has opened fewer than 10 error issues in the last 24 hours. When several new fingerprints arrive in the same minute, they share the slots that are left, oldest first. Past that, as during a bad deploy or a missing migration that throws many different errors at once, a new fingerprint becomes an issue only after 3 occurrences, so a storm of one-off errors cannot bury the issues that matter. Until a fingerprint gets there it notifies nobody. A waiting fingerprint is only looked at again when it recurs, so it can wait even after slots free up. One that waits for 7 days without a new occurrence is dropped.
+- It notifies nobody.
+- Maple looks at it again only when it recurs, so it can keep waiting after slots free up.
+- It is dropped after 7 days without a new occurrence.
 
 Issues come from three sources. The **Source** filter names them:
 
@@ -99,13 +80,13 @@ A **Done** issue becomes **Regressed** when a new occurrence arrives more than 1
 
 ### Won't fix and snooze
 
-**Won't fix** suppresses an issue. With a snooze time, the issue returns to **Triage** when it expires. Set a snooze time with the `transition_error_issue` MCP tool (`snooze_until`). The issue page shows when the snooze ends.
+**Won't fix** suppresses an issue. With a snooze time, the issue returns to **Triage** when the snooze expires. Set a snooze time with the `transition_error_issue` MCP tool (`snooze_until`). The issue page shows when the snooze ends.
 
 ### Fix verification
 
 Attach a GitHub pull request to an issue from the **Pull requests** panel (**Attach**). This requires the [GitHub integration](/docs/integrations/github). When the pull request merges, the issue moves to **Verifying** and a **Fix verification** card shows progress:
 
-- **Watching**: Maple is counting occurrences after the merge. The window is sized to see about 20 occurrences at the pre-merge rate, within a range set by severity: 30 minutes to 1 day for critical, 1 to 3 days for high, 4 hours to 7 days for medium, and 12 hours to 14 days for low or unset.
+- **Watching**: Maple is counting occurrences after the merge. The window is sized to see about 20 occurrences at the pre-merge rate, within a range set by severity: 30 minutes to 1 day for critical, 1 hour to 3 days for high, 4 hours to 7 days for medium, and 12 hours to 14 days for low or unset.
 - **Fix holds**: no occurrences from builds that postdate the merge. Issues with low, medium, or no severity close as **Done** automatically. High and critical issues show the verdict and wait for you to close them.
 - **Still broken**: the error kept firing. The issue returns to **In progress** or **In review**.
 - **Inconclusive**: the window ended without a clear answer. After a first inconclusive check, Maple watches for longer.
@@ -123,13 +104,27 @@ An issue has one lease at a time, so two people (or two agents) do not fix the s
 - **Extend** renews it.
 - **Release** gives it up. An **In progress** issue returns to **Todo**.
 
-A lease lasts 30 minutes by default. Any action by the holder renews it. When it expires, an issue still **In progress** returns to **Todo**. Moving an issue to **In progress** also takes the lease. Claiming fails while someone else holds it.
+A lease lasts 30 minutes by default. Any action by the holder renews it. When the lease expires, an issue still **In progress** returns to **Todo**.
+
+Moving an issue to **In progress** also takes the lease. Claiming fails while someone else holds the lease.
 
 ## Severity
 
 Severity is **Critical**, **High**, **Medium**, **Low**, or not set. Set it from the **Severity** select in the issue sidebar, or for several issues at once from the bulk bar. A severity you set by hand overrides one set by an agent or an alert rule.
 
-To route issues to destinations by severity, open **Settings → Automation** and turn on **Severity escalation**. Pick destinations per severity and click **Save policy**. **Min. AI confidence** on each severity sets how confident an AI diagnosis must be to notify; a severity you set by hand bypasses it. Under **Policy simulator**, pick a severity, decision source and AI confidence, then click **Evaluate policy** to see what the saved policy would do. Escalation fires once per issue and severity level, and only upward. When a manual severity change would notify destinations, Maple asks you to confirm with **Change severity and notify**. Only engineers and admins can change this policy.
+To route issues to destinations by severity:
+
+1. Open **Settings → Automation** and turn on **Severity escalation**.
+2. Pick destinations per severity.
+3. Click **Save policy**.
+
+Only engineers and admins can change this policy.
+
+**Min. AI confidence** on each severity sets how confident an AI diagnosis must be to notify. A severity you set by hand bypasses it.
+
+To see what the saved policy would do, pick a severity, decision source and AI confidence under **Policy simulator**, then click **Evaluate policy**.
+
+Escalation fires once per issue and severity level, and only upward. When a manual severity change would notify destinations, Maple asks you to confirm with **Change severity and notify**.
 
 ## Notifications
 
@@ -141,9 +136,23 @@ The error notification policy decides when Maple sends an issue to your [notific
 | Regression                | On      |
 | Incident resolved         | Off     |
 
-The minimum occurrence count (`min_occurrence_count`, default 1) is compared with the number of occurrences an incident opens with. It does not change when an issue opens. With the default of 1, a new error notifies on its first occurrence. Once your organization has opened 10 error issues in the last 24 hours, new errors need 3 occurrences to become an issue whatever the policy says, so a first-seen notification then needs at least 3, or the minimum count when that is higher. The count is checked once, when the incident opens: an incident that opens with fewer occurrences sends no first-seen notification, even if more arrive later. For a regression the minimum count applies as set. No destinations are selected by default, so nothing is sent until you add one.
+No destinations are selected by default, so nothing is sent until you add one.
 
-The Errors page has no screen for this policy. The `get_error_notification_policy` MCP tool reads it, including each destination's name and ID. Engineers and admins change it with `update_error_notification_policy`, which sets the destinations, the first-seen, regression, and resolve toggles, and the minimum count. Fields you leave out keep their value. `destination_ids` replaces the list: pass `[]` to clear it. An empty string is rejected rather than read as "no destinations".
+The minimum occurrence count (`min_occurrence_count`, default 1) is compared with the number of occurrences an incident opens with. It does not change when an issue opens.
+
+- With the default of 1, a new error notifies on its first occurrence, unless the next rule applies.
+- Once your organization has opened 10 error issues in the last 24 hours, new errors need 3 occurrences to become an issue whatever the policy says. A first-seen notification then needs at least 3, or the minimum count when that is higher.
+- For a regression the minimum count applies as set.
+
+The count is checked once, when the incident opens. An incident that opens with fewer occurrences than the minimum sends no first-seen notification, even if more arrive later.
+
+The Errors page has no screen for this policy. The `get_error_notification_policy` MCP tool reads the policy, including each destination's name and ID.
+
+Engineers and admins change the policy with `update_error_notification_policy`. It sets the destinations, the first-seen, regression and resolve toggles, and the minimum count.
+
+- Fields you leave out keep their value.
+- `destination_ids` replaces the list. Pass `[]` to clear it.
+- An empty string is rejected rather than read as "no destinations".
 
 An incident opens when an issue fires with no open incident. It resolves after 30 minutes without new occurrences, or when the issue is marked **Done**.
 
@@ -168,18 +177,19 @@ Columns: **Error**, **Trend · 24h**, **Events**, **Service**, **Status**, and *
 
 - Sort by **Most recent** (default), **Most errors**, or **Severity**.
 - Filter by severity, and in the sidebar by **Regressed only**, **Service**, **Environment**, and **Source**.
-- Select rows to **Claim** them, change **Severity** or **Move to** a new state in bulk. **Merge** folds duplicate issues into the one you keep, which takes their occurrences; the others are archived.
+- Select rows to **Claim** them, change **Severity** or **Move to** a new state in bulk. **Merge** folds duplicate issues into the one you keep, which takes their occurrences. The others are archived.
 - Right-click a row for **Change status**, **Open in new tab**, **Copy link**, **Copy ID**, and **Copy agent prompt**.
 
 The list loads 50 issues at a time. Click **Load more** for the next page.
 
 ## The issue page
 
-The header shows the service, the error title, severity, state, and an **Open incident** marker while one is open. It has three tabs:
+The header shows the service, the error title, severity, state, and an **Open incident** marker while one is open. It has four tabs (alert-backed issues show **Overview** and **Activity** only):
 
 - **Overview**: **What broke**, with the exception and where it was **Raised at** (the top stack frame); the **All time** event count, **First seen** and **Last seen**; an occurrence chart; and an **Incidents** table with each incident's status, reason (**First seen**, **Regression**, or **Manual**), and event count.
 - **Occurrences**: **Latest occurrences**, with time, service, message, and a link to each trace. Shown for issues from spans.
 - **Activity**: a timeline of state changes, claims, and comments. Add a comment with **Comment**. Markdown is supported.
+- **Grouping**: the fingerprints grouped into this issue, why they matched, and controls to split a fingerprint out. Shown for issues from spans. See [Error grouping](/docs/errors/grouping).
 
 <figure class="shot">
   <img src="/screenshots/docs/errors-02-issue.webp" alt="An issue page for @maple/cli/ServerError: the error message, culprit and fingerprint, event counts with first and last seen, an occurrences chart, a linked investigation, and a details panel with status, severity, priority, scope and pull requests." loading="lazy" />
@@ -216,13 +226,15 @@ The [MCP server](/docs/reference/mcp) covers the whole workflow:
 
 - **Errors show in traces but no issue appears.** The errors check runs every minute, so allow a minute or two. If your organization opened 10 or more error issues in the last 24 hours, a new fingerprint needs 3 occurrences to become an issue. Also check that the span status is `Error`, and that a 4xx span carries an exception.
 - **Many issues titled "Unknown Error".** Your spans set status `Error` without an exception. Record the exception on the span.
-- **One bug is split across many issues.** The message differs in a way the normalizer does not catch, or the stack differs in its top 3 frames. Put variable data in attributes instead of the exception message.
+- **One bug is split across many issues.** Open the issue's **Grouping** tab to see which rule keyed it. Put variable data in attributes instead of the exception message, or merge the issues. See [Error grouping](/docs/errors/grouping#troubleshooting).
 - **A fixed issue keeps regressing.** Old instances are still running. Set `service.version` on your services so occurrences from pre-fix builds do not count as regressions.
 - **No notifications arrive.** The policy has no destinations by default. Check it with `get_error_notification_policy` and add one with `update_error_notification_policy`.
 
 ## Next steps
 
 - [Traces](/docs/explore/traces): inspect the requests behind an occurrence.
+- [Error grouping](/docs/errors/grouping): grouping rules, merging and the Grouping tab.
+- [Source maps](/docs/errors/source-maps): readable stacks for minified browser code.
 - [Notification destinations](/docs/alerting/notification-destinations): set up Slack, email, and webhooks.
 - [GitHub](/docs/integrations/github): attach pull requests and verify fixes.
 - [MCP server](/docs/reference/mcp): let a coding agent triage and fix issues.

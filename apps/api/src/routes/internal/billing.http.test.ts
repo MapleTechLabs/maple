@@ -1,9 +1,10 @@
+import * as Policy from "@maple/domain/policy"
 import { assert, describe, it } from "@effect/vitest"
 import { BillingCustomerResolver } from "@maple/backend/services/billing/BillingCustomerResolver"
 import { BillingOrgService } from "@maple/backend/services/billing/BillingOrgService"
 import { PrReviewAnalyticsService } from "@maple/backend/services/pr-review/PrReviewAnalyticsService"
 import { ConfigProvider, Context, Effect, Layer, Schema, Array as Arr } from "effect"
-import { FetchHttpClient, HttpRouter } from "effect/http"
+import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import {
 	EdgeCacheService,
@@ -25,6 +26,7 @@ import {
 } from "@maple/backend/services/billing/autumn-client"
 import { AutumnClient, type AutumnResult } from "@maple/backend/services/billing/autumn-http"
 import { OrganizationService } from "@maple/backend/services/org/OrganizationService"
+import { AuthService } from "@maple/backend/services/auth/AuthService"
 import {
 	BillingApiGroup,
 	BillingConflictError,
@@ -43,7 +45,7 @@ import {
 } from "@maple/domain/http"
 import { DailySpendService } from "@maple/backend/services/billing/DailySpendService"
 import { ProductEventsService } from "@maple/backend/services/product-events/ProductEventsService"
-import { StripeClient } from "@maple/backend/services/billing/stripe-http"
+import { StripeClient, type StripeClientApi } from "@maple/backend/services/billing/stripe-http"
 import { decodeInvoices, HttpBillingLive, resolveCycleWindow, sumDailySpend } from "./billing.http"
 import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
 
@@ -109,7 +111,7 @@ describe("AutumnClient.updateCustomerBillingControls", () => {
 	it("uses Autumn's canonical customer update route and v2.3 wire shape", async () => {
 		let request: { readonly url: string; readonly init?: RequestInit } | undefined
 		const fetch = (async (input, init) => {
-			request = { url: new Request(input).url, init }
+			request = { url: new Request(input).url, ...(init === undefined ? undefined : { init }) }
 			return new Response(JSON.stringify({ id: ORG }), { status: 200 })
 		}) as typeof globalThis.fetch
 
@@ -213,8 +215,8 @@ describe("AutumnClient.updateCustomerBillingControls", () => {
 	})
 })
 
-describe("AutumnClient.updateCustomerName", () => {
-	it("renames the customer through customers.update", async () => {
+describe("AutumnClient.updateCustomerIdentity", () => {
+	it("sends only the given identity fields through customers.update", async () => {
 		let request: { readonly url: string; readonly body: string } | undefined
 		const fetch = (async (input, init) => {
 			request = { url: new Request(input).url, body: await new Response(init?.body).text() }
@@ -225,7 +227,7 @@ describe("AutumnClient.updateCustomerName", () => {
 			Effect.gen(function* () {
 				const autumn = yield* AutumnClient
 				return yield* autumn
-					.updateCustomerName(CUSTOMER, "Acme Inc")
+					.updateCustomerIdentity(CUSTOMER, { name: "Acme Inc" })
 					.pipe(Effect.provideService(FetchHttpClient.Fetch, fetch))
 			}).pipe(Effect.provide(autumnClientLayer)),
 		)
@@ -234,6 +236,9 @@ describe("AutumnClient.updateCustomerName", () => {
 		assert.deepStrictEqual(JSON.parse(request?.body ?? "{}"), { customer_id: ORG, name: "Acme Inc" })
 	})
 })
+
+// The one Autumn call a cached read makes, answered by `run`.
+const autumnOf = (run: Effect.Effect<AutumnResult>) => ({ getOrCreateCustomer: () => run })
 
 describe("readCustomerCached", () => {
 	it.effect("caches a 200 response: 2nd call hits the cache, upstream runs once", () =>
@@ -245,8 +250,8 @@ describe("readCustomerCached", () => {
 				return { statusCode: 200, response: { customer: ORG, calls } }
 			})
 
-			const first = yield* readCustomerCached(cache, CUSTOMER, run)
-			const second = yield* readCustomerCached(cache, CUSTOMER, run)
+			const first = yield* readCustomerCached(cache, autumnOf(run), CUSTOMER)
+			const second = yield* readCustomerCached(cache, autumnOf(run), CUSTOMER)
 
 			assert.strictEqual(calls, 1)
 			assert.isFalse(first.hit)
@@ -264,8 +269,8 @@ describe("readCustomerCached", () => {
 				return { statusCode: 500, response: { error: "boom" } }
 			})
 
-			const first = yield* readCustomerCached(cache, CUSTOMER, run)
-			const second = yield* readCustomerCached(cache, CUSTOMER, run)
+			const first = yield* readCustomerCached(cache, autumnOf(run), CUSTOMER)
+			const second = yield* readCustomerCached(cache, autumnOf(run), CUSTOMER)
 
 			assert.strictEqual(calls, 2)
 			assert.isFalse(first.hit)
@@ -283,10 +288,10 @@ describe("readCustomerCached", () => {
 				return { statusCode: 200, response: { calls } }
 			})
 
-			yield* readCustomerCached(cache, CUSTOMER, run)
-			yield* readCustomerCached(cache, CUSTOMER, run) // served from cache
+			yield* readCustomerCached(cache, autumnOf(run), CUSTOMER)
+			yield* readCustomerCached(cache, autumnOf(run), CUSTOMER) // served from cache
 			yield* cache.invalidate({ bucket: CUSTOMER_CACHE_BUCKET, key: ORG })
-			const after = yield* readCustomerCached(cache, CUSTOMER, run)
+			const after = yield* readCustomerCached(cache, autumnOf(run), CUSTOMER)
 
 			assert.strictEqual(calls, 2)
 			assert.isFalse(after.hit)
@@ -303,8 +308,8 @@ describe("readCustomerCached", () => {
 				return { statusCode: 200, response: { calls } }
 			})
 
-			yield* readCustomerCached(cache, BillingCustomerId.make("org_a"), run)
-			yield* readCustomerCached(cache, BillingCustomerId.make("org_b"), run)
+			yield* readCustomerCached(cache, autumnOf(run), BillingCustomerId.make("org_a"))
+			yield* readCustomerCached(cache, autumnOf(run), BillingCustomerId.make("org_b"))
 
 			assert.strictEqual(calls, 2)
 		}),
@@ -314,7 +319,7 @@ describe("readCustomerCached", () => {
 		Effect.gen(function* () {
 			const { cache, puts } = makeRecordingBackend()
 			const run = Effect.succeed({ statusCode: 200, response: activePlanResponse })
-			yield* readCustomerCached(cache, CUSTOMER, run)
+			yield* readCustomerCached(cache, autumnOf(run), CUSTOMER)
 			assert.deepStrictEqual(puts, [CUSTOMER_CACHE_TTL_SECONDS])
 		}),
 	)
@@ -323,7 +328,7 @@ describe("readCustomerCached", () => {
 		Effect.gen(function* () {
 			const { cache, puts } = makeRecordingBackend()
 			const run = Effect.succeed({ statusCode: 200, response: noPlanResponse })
-			yield* readCustomerCached(cache, CUSTOMER, run)
+			yield* readCustomerCached(cache, autumnOf(run), CUSTOMER)
 			assert.deepStrictEqual(puts, [CUSTOMER_CACHE_UNSETTLED_TTL_SECONDS])
 		}),
 	)
@@ -332,8 +337,43 @@ describe("readCustomerCached", () => {
 		Effect.gen(function* () {
 			const { cache, puts } = makeRecordingBackend()
 			const run = Effect.succeed({ statusCode: 200, response: lapsedPlanResponse })
-			yield* readCustomerCached(cache, CUSTOMER, run)
+			yield* readCustomerCached(cache, autumnOf(run), CUSTOMER)
 			assert.deepStrictEqual(puts, [CUSTOMER_CACHE_LAPSED_TTL_SECONDS])
+		}),
+	)
+
+	it.effect("caches an ended no-card trial as lapsed: Autumn drops its row but keeps trials_used", () =>
+		Effect.gen(function* () {
+			const { cache, puts } = makeRecordingBackend()
+			// The payload Autumn returned for a sandbox customer once its 1-day trial ended.
+			const run = Effect.succeed({
+				statusCode: 200,
+				response: { id: ORG, subscriptions: [], balances: {}, trialsUsed: [{ planId: "trial" }] },
+			})
+			yield* readCustomerCached(cache, autumnOf(run), CUSTOMER)
+			assert.deepStrictEqual(puts, [CUSTOMER_CACHE_LAPSED_TTL_SECONDS])
+		}),
+	)
+
+	it.effect("asks Autumn for trials_used, an ended trial's only trace, on every cached read", () =>
+		Effect.gen(function* () {
+			const requests: Array<{ customerId: string; expand: ReadonlyArray<string> }> = []
+			const autumn = {
+				getOrCreateCustomer: (customerId: string, options: { expand: ReadonlyArray<string> }) =>
+					Effect.sync(() => {
+						requests.push({ customerId, expand: options.expand })
+						return { statusCode: 200, response: noPlanResponse }
+					}),
+			}
+			yield* readCustomerCached(makeCache(), autumn, CUSTOMER)
+			assert.deepStrictEqual(
+				Arr.map(requests, (request) => request.customerId),
+				[ORG],
+			)
+			assert.includeMembers(
+				Arr.flatMap(requests, (request) => request.expand),
+				["trials_used", "subscriptions.plan"],
+			)
 		}),
 	)
 
@@ -341,7 +381,7 @@ describe("readCustomerCached", () => {
 		Effect.gen(function* () {
 			const { cache, puts } = makeRecordingBackend()
 			const run = Effect.succeed({ statusCode: 200, response: { error: "autumn_api_error" } })
-			yield* readCustomerCached(cache, CUSTOMER, run)
+			yield* readCustomerCached(cache, autumnOf(run), CUSTOMER)
 			assert.deepStrictEqual(puts, [CUSTOMER_CACHE_UNSETTLED_TTL_SECONDS])
 		}),
 	)
@@ -522,6 +562,7 @@ describe("summariseSubscriptions", () => {
 				"maple.billing.subscription_statuses": "expired,active,active",
 				"maple.billing.subscription_plan_ids": "startup,byoc,free",
 				"maple.billing.subscription_excluded": "-,addon,auto",
+				"maple.billing.trials_used": "",
 				"maple.billing.has_active_plan": false,
 				"maple.billing.has_plan_history": true,
 			},
@@ -534,6 +575,7 @@ describe("summariseSubscriptions", () => {
 			"maple.billing.subscription_statuses": "",
 			"maple.billing.subscription_plan_ids": "",
 			"maple.billing.subscription_excluded": "",
+			"maple.billing.trials_used": "",
 			"maple.billing.has_active_plan": false,
 			"maple.billing.has_plan_history": false,
 		})
@@ -555,6 +597,7 @@ describe("summariseSubscriptions", () => {
 				"maple.billing.subscription_statuses": "expired,-",
 				"maple.billing.subscription_plan_ids": "-,pro",
 				"maple.billing.subscription_excluded": "-,-",
+				"maple.billing.trials_used": "",
 				"maple.billing.has_active_plan": false,
 				"maple.billing.has_plan_history": true,
 			},
@@ -631,8 +674,14 @@ describe("billing writes over HTTP", () => {
 
 	const decodeTenant = Schema.decodeUnknownSync(CurrentTenant.TenantSchema)
 	const PAYER_ORG = Schema.decodeSync(OrgId)("org_billing_payer")
-	const tenantWithRoles = (roles: ReadonlyArray<string>) =>
-		decodeTenant({ orgId: ORG, userId: "user_billing_test", roles, authMode: "self_hosted" })
+	const tenantWithRoles = (roles: ReadonlyArray<string>, custom?: ReadonlyArray<Policy.Permission>) =>
+		decodeTenant({
+			orgId: ORG,
+			userId: "user_billing_test",
+			roles,
+			permissions: Policy.grantsOf(roles, custom),
+			authMode: "self_hosted",
+		})
 
 	const die = () => Effect.die(new Error("not reachable once the admin gate rejects"))
 
@@ -649,32 +698,59 @@ describe("billing writes over HTTP", () => {
 			forget: () => Effect.void,
 		})
 
+	const billingEnvLayer = Env.layer.pipe(
+		Layer.provide(
+			ConfigProvider.layer(
+				ConfigProvider.fromUnknown({
+					TINYBIRD_HOST: "https://api.tinybird.co",
+					TINYBIRD_TOKEN: "test-token",
+					MAPLE_AUTH_MODE: "self_hosted",
+					MAPLE_ROOT_PASSWORD: "test-root-password",
+					MAPLE_APP_BASE_URL: "https://maple.test",
+					MAPLE_API_BASE_URL: "https://api.maple.test",
+					MAPLE_ENVIRONMENT: "production",
+					MAPLE_INGEST_KEY_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString("base64"),
+					MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY: "maple-test-lookup-secret",
+				}),
+			),
+		),
+	)
+
 	const makeHarness = (
 		roles: ReadonlyArray<string>,
 		overrides: {
 			readonly autumn?: object
 			readonly organizations?: object
-			readonly stripe?: object
+			readonly auth?: object
+			readonly stripe?: Partial<StripeClientApi>
 			/** The org this one is billed through, when it is a member org. */
 			readonly billedThrough?: OrgId
 			readonly billingOrgs?: object
 			readonly codeReviews?: object
+			readonly dailySpend?: object
+			/** What an `org:custom` member holds. */
+			readonly custom?: ReadonlyArray<Policy.Permission>
 		} = {},
 	) => {
 		const routes = HttpApiBuilder.layer(BillingOnlyApi).pipe(
 			Layer.provide(HttpBillingLive),
 			Layer.provide(ApiErrorBoundaryLive),
+			Layer.provideMerge(billingEnvLayer),
 			Layer.provideMerge(
 				Layer.succeed(
 					CurrentTenant.SessionAuthorization,
 					CurrentTenant.SessionAuthorization.of({
 						bearer: (httpEffect) =>
-							Effect.provideService(httpEffect, CurrentTenant.Context, tenantWithRoles(roles)),
+							Effect.provideService(
+								httpEffect,
+								CurrentTenant.Context,
+								tenantWithRoles(roles, overrides.custom),
+							),
 					}),
 				),
 			),
 			Layer.provideMerge(Layer.succeed(EdgeCacheService, makeCache())),
-			Layer.provideMerge(Layer.succeed(DailySpendService, { get: die })),
+			Layer.provideMerge(Layer.succeed(DailySpendService, { get: die, ...overrides.dailySpend })),
 			Layer.provideMerge(
 				Layer.succeed(PrReviewAnalyticsService, {
 					analytics: die,
@@ -696,10 +772,18 @@ describe("billing writes over HTTP", () => {
 					...overrides.billingOrgs,
 				} as never),
 			),
-			Layer.provideMerge(Layer.succeed(ProductEventsService, { track: die, trackMany: die })),
-			Layer.provideMerge(Layer.succeed(StripeClient, { request: die, ...overrides.stripe })),
+			Layer.provideMerge(
+				Layer.succeed(ProductEventsService, { track: die, trackAll: die, enabled: false }),
+			),
+			Layer.provideMerge(Layer.mock(StripeClient)(overrides.stripe ?? {})),
 			Layer.provideMerge(
 				Layer.succeed(OrganizationService, { retrieve: die, ...overrides.organizations } as never),
+			),
+			Layer.provideMerge(
+				Layer.succeed(AuthService, {
+					getVerifiedPrimaryEmail: () => Effect.succeed(null),
+					...overrides.auth,
+				} as never),
 			),
 			Layer.provideMerge(
 				Layer.succeed(AutumnClient, {
@@ -709,7 +793,10 @@ describe("billing writes over HTTP", () => {
 				} as never),
 			),
 		)
-		const { handler, dispose } = HttpRouter.toWebHandler(routes as never, { disableLogger: true })
+		const { handler, dispose } = HttpRouter.toWebHandler(
+			routes.pipe(Layer.provide(HttpServer.layerServices)),
+			{ disableLogger: true },
+		)
 
 		const send = (method: string) => async (path: string, body?: unknown) => {
 			const response = await handler(
@@ -736,6 +823,214 @@ describe("billing writes over HTTP", () => {
 		} finally {
 			await harness.dispose()
 		}
+	})
+
+	describe("attach trial terms", () => {
+		const DAY_MS = 24 * 60 * 60 * 1000
+		type AttachOptions = {
+			readonly planId: string
+			readonly successUrl?: string | undefined
+			readonly trialDays?: number | null | undefined
+		}
+
+		// An admin attaching with the given subscriptions on file; records every attach and customer read.
+		const attachWith = async (
+			planId: string,
+			subscriptions: ReadonlyArray<Record<string, unknown>>,
+			autumnState: {
+				readonly trialsUsed?: ReadonlyArray<string>
+				readonly isTrialMissing?: boolean
+				/** The acting member's verified email. */
+				readonly memberEmail?: string
+			} = {},
+		) => {
+			const attaches: Array<AttachOptions> = []
+			const identities: Array<unknown> = []
+			let customerReads = 0
+			const harness = makeHarness(["org:admin"], {
+				auth: { getVerifiedPrimaryEmail: () => Effect.succeed(autumnState.memberEmail ?? null) },
+				organizations: {
+					retrieve: () =>
+						Effect.succeed({
+							id: ORG,
+							name: null,
+							slug: null,
+							imageUrl: null,
+							createdAtMs: null,
+						}),
+				},
+				autumn: {
+					getOrCreateCustomer: (
+						_customer: string,
+						options: { readonly expand: ReadonlyArray<string> },
+					) =>
+						Effect.sync(() => {
+							// Only the trial-terms read; the cached read ahead of attach looks for an email.
+							if (!options.expand.includes("subscriptions.plan")) customerReads += 1
+							return {
+								statusCode: 200,
+								response: {
+									id: ORG,
+									subscriptions,
+									trialsUsed: Arr.map(autumnState.trialsUsed ?? [], (id) => ({
+										planId: id,
+									})),
+								},
+							}
+						}),
+					updateCustomerIdentity: (_customerId: string, identity: unknown) =>
+						Effect.sync(() => {
+							identities.push(identity)
+							return { statusCode: 200, response: { id: ORG } }
+						}),
+					attach: (_customerId: string, options: AttachOptions) =>
+						Effect.sync(() => {
+							attaches.push(options)
+							return autumnState.isTrialMissing === true && options.planId === "trial"
+								? {
+										statusCode: 404,
+										response: {
+											message: "Product trial not found",
+											code: "product_not_found",
+										},
+									}
+								: {
+										statusCode: 200,
+										response: { paymentUrl: "https://checkout.stripe.test/c" },
+									}
+						}),
+				},
+			})
+			try {
+				const response = await harness.post("/internal/billing/attach", { planId })
+				return { response, attaches, customerReads, identities }
+			} finally {
+				await harness.dispose()
+			}
+		}
+
+		it("starts the trial on the plan's own terms for an org that never had a plan", async () => {
+			const { response, attaches } = await attachWith("trial", [])
+			assert.strictEqual(response.status, 200)
+			assert.deepStrictEqual(response.body, { paymentUrl: "https://checkout.stripe.test/c" })
+			assert.strictEqual(attaches.length, 1)
+			assert.strictEqual(attaches[0]?.planId, "trial")
+			assert.isUndefined(attaches[0]?.trialDays)
+		})
+
+		it("gives a no-card trial's customer the member's email, which only checkout used to set", async () => {
+			const { response, attaches, identities } = await attachWith("trial", [], {
+				memberEmail: "ada@acme.test",
+			})
+			assert.strictEqual(response.status, 200)
+			assert.strictEqual(attaches[0]?.planId, "trial")
+			assert.deepStrictEqual(identities, [{ email: "ada@acme.test" }])
+		})
+
+		it("answers a second trial click while the trial runs as done, without attaching again", async () => {
+			const { response, attaches } = await attachWith("trial", [
+				{ planId: "trial", status: "active", trialEndsAt: Date.now() + 10 * DAY_MS },
+			])
+			assert.strictEqual(response.status, 200)
+			assert.deepStrictEqual(response.body, {})
+			assert.deepStrictEqual(attaches, [])
+		})
+
+		it("refuses a second trial once the org has had any plan", async () => {
+			const histories = [
+				[{ planId: "trial", status: "expired", trialEndsAt: Date.now() - DAY_MS }],
+				[{ planId: "startup", status: "expired" }],
+			]
+			const outcomes = []
+			for (const subscriptions of histories) {
+				const { response, attaches } = await attachWith("trial", subscriptions)
+				outcomes.push([response.status, response.body._tag, attaches.length])
+			}
+			assert.deepStrictEqual(outcomes, [
+				[409, "@maple/http/errors/BillingConflictError", 0],
+				[409, "@maple/http/errors/BillingConflictError", 0],
+			])
+		})
+
+		it("refuses a trial Autumn counts as used even when no subscription row is left", async () => {
+			const { response, attaches } = await attachWith("trial", [], { trialsUsed: ["trial"] })
+			assert.strictEqual(response.status, 409)
+			assert.strictEqual(response.body._tag, "@maple/http/errors/BillingConflictError")
+			assert.deepStrictEqual(attaches, [])
+		})
+
+		it("falls back to a card trial on Startup while Autumn has no trial plan yet", async () => {
+			const { response, attaches } = await attachWith("trial", [], { isTrialMissing: true })
+			assert.strictEqual(response.status, 200)
+			assert.deepStrictEqual(response.body, { paymentUrl: "https://checkout.stripe.test/c" })
+			assert.deepStrictEqual(
+				Arr.map(attaches, (attach) => [attach.planId, attach.trialDays]),
+				[
+					["trial", undefined],
+					["startup", 14],
+				],
+			)
+		})
+
+		it("carries the trial's days left onto Startup, bills now once it ended, and gives a first plan the card trial", async () => {
+			const running = await attachWith("startup", [
+				{ planId: "trial", status: "active", trialEndsAt: Date.now() + 8.5 * DAY_MS },
+			])
+			const ended = await attachWith("startup", [
+				{ planId: "trial", status: "expired", trialEndsAt: Date.now() - DAY_MS },
+			])
+			const neverTrialed = await attachWith("startup", [])
+			// A plan held before gets no second trial. A no-card trial Autumn remembers with its row
+			// gone (Autumn deletes it at the end) bills now, like one whose row is still there.
+			const trialRemembered = await attachWith("startup", [], { trialsUsed: ["trial"] })
+			const lapsed = await attachWith("startup", [{ planId: "startup", status: "expired" }])
+			assert.deepStrictEqual(
+				Arr.map([running, ended, neverTrialed, trialRemembered, lapsed], ({ response, attaches }) => [
+					response.status,
+					attaches.length,
+					attaches[0]?.trialDays,
+				]),
+				[
+					[200, 1, 9],
+					[200, 1, null],
+					[200, 1, 14],
+					[200, 1, null],
+					[200, 1, undefined],
+				],
+			)
+		})
+
+		it("attaches an add-on without reading the customer for trial terms", async () => {
+			const { response, attaches, customerReads } = await attachWith("bringyourowncloud", [
+				{ planId: "trial", status: "active", trialEndsAt: Date.now() + 8.5 * DAY_MS },
+			])
+			assert.strictEqual(response.status, 200)
+			assert.strictEqual(customerReads, 0)
+			assert.strictEqual(attaches.length, 1)
+			assert.isUndefined(attaches[0]?.trialDays)
+		})
+	})
+
+	it("shows the daily spend chart to telemetry readers and billing managers, and no one else", async () => {
+		const spend = new DailySpendResponse({ days: [], cycleStart: 1_000, cycleEnd: 2_000 })
+		const overrides = {
+			dailySpend: { get: () => Effect.succeed(spend) },
+			autumn: {
+				getOrCreateCustomer: () =>
+					Effect.succeed({ statusCode: 200, response: { id: ORG, subscriptions: [] } }),
+			},
+		}
+		const outcomes = []
+		for (const custom of [["telemetry:read"], ["billing:manage"], []] as const) {
+			const harness = makeHarness(["org:custom"], { ...overrides, custom })
+			try {
+				const response = await harness.get("/internal/billing/daily-spend")
+				outcomes.push(response.status === 200 ? response.status : response.body.message)
+			} finally {
+				await harness.dispose()
+			}
+		}
+		assert.deepStrictEqual(outcomes, [200, 200, Policy.denialFor("billing:manage").message])
 	})
 
 	it("answers a details save against a customer Stripe no longer has as unavailable", async () => {
@@ -885,136 +1180,185 @@ describe("billing writes over HTTP", () => {
 		}
 	})
 
-	it("names the Autumn customer after the org before opening the portal", async () => {
-		const calls: Array<string> = []
-		const harness = makeHarness(["org:admin"], {
-			organizations: {
-				retrieve: () =>
-					Effect.succeed({
-						id: ORG,
-						name: "Acme Inc",
-						slug: null,
-						imageUrl: null,
-						createdAtMs: null,
-					}),
-			},
-			autumn: {
-				updateCustomerName: (_orgId: string, name: string) =>
-					Effect.sync(() => {
-						calls.push(`name:${name}`)
-						return { statusCode: 200, response: { id: ORG } }
-					}),
-				openCustomerPortal: () =>
-					Effect.sync(() => {
-						calls.push("portal")
-						return { statusCode: 200, response: { url: "https://billing.stripe.test/session" } }
-					}),
-			},
-		})
-		try {
-			const response = await harness.post("/internal/billing/portal", {
-				returnUrl: "https://maple.test/settings/billing",
-			})
-			assert.strictEqual(response.status, 200)
-			assert.deepStrictEqual(calls, ["name:Acme Inc", "portal"])
-		} finally {
-			await harness.dispose()
+	describe("identifying the Autumn customer before the portal", () => {
+		const acme = {
+			retrieve: () =>
+				Effect.succeed({ id: ORG, name: "Acme Inc", slug: null, imageUrl: null, createdAtMs: null }),
 		}
+		const customerWithEmail = (email: string | null) => () =>
+			Effect.succeed({ statusCode: 200, response: { id: ORG, email } })
+		const openPortal = (calls: Array<string>) => () =>
+			Effect.sync(() => {
+				calls.push("portal")
+				return { statusCode: 200, response: { url: "https://billing.stripe.test/session" } }
+			})
+		const recordIdentity =
+			(calls: Array<string>, statusCode = 200) =>
+			(_customer: string, identity: { readonly name?: string; readonly email?: string }) =>
+				Effect.sync(() => {
+					calls.push(`identify:${identity.name ?? "-"}:${identity.email ?? "-"}`)
+					return { statusCode, response: { id: ORG } }
+				})
+		const portal = (harness: ReturnType<typeof makeHarness>) =>
+			harness.post("/internal/billing/portal", { returnUrl: "https://maple.test/settings/billing" })
+
+		it("names it after the org and gives it the member's email when it has none", async () => {
+			const calls: Array<string> = []
+			const harness = makeHarness(["org:admin"], {
+				organizations: acme,
+				auth: { getVerifiedPrimaryEmail: () => Effect.succeed("ada@acme.test") },
+				autumn: {
+					getOrCreateCustomer: customerWithEmail(null),
+					updateCustomerIdentity: recordIdentity(calls),
+					openCustomerPortal: openPortal(calls),
+				},
+			})
+			try {
+				const response = await portal(harness)
+				assert.strictEqual(response.status, 200)
+				assert.deepStrictEqual(calls, ["identify:Acme Inc:ada@acme.test", "portal"])
+			} finally {
+				await harness.dispose()
+			}
+		})
+
+		it("keeps the email the customer already has", async () => {
+			const calls: Array<string> = []
+			const harness = makeHarness(["org:admin"], {
+				organizations: acme,
+				auth: { getVerifiedPrimaryEmail: () => Effect.succeed("ada@acme.test") },
+				autumn: {
+					getOrCreateCustomer: customerWithEmail("billing@acme.test"),
+					updateCustomerIdentity: recordIdentity(calls),
+					openCustomerPortal: openPortal(calls),
+				},
+			})
+			try {
+				const response = await portal(harness)
+				assert.strictEqual(response.status, 200)
+				assert.deepStrictEqual(calls, ["identify:Acme Inc:-", "portal"])
+			} finally {
+				await harness.dispose()
+			}
+		})
+
+		it("still opens the portal when identifying the customer fails", async () => {
+			const calls: Array<string> = []
+			const harness = makeHarness(["org:admin"], {
+				organizations: acme,
+				autumn: {
+					getOrCreateCustomer: customerWithEmail(null),
+					updateCustomerIdentity: recordIdentity(calls, 503),
+					openCustomerPortal: openPortal(calls),
+				},
+			})
+			try {
+				const response = await portal(harness)
+				assert.strictEqual(response.status, 200)
+			} finally {
+				await harness.dispose()
+			}
+		})
+
+		it("creates the customer already identified when it does not exist yet", async () => {
+			const calls: Array<string> = []
+			const harness = makeHarness(["org:admin"], {
+				organizations: acme,
+				auth: { getVerifiedPrimaryEmail: () => Effect.succeed("ada@acme.test") },
+				autumn: {
+					updateCustomerIdentity: recordIdentity(calls, 404),
+					getOrCreateCustomer: (
+						_customer: string,
+						options: {
+							readonly customerData?: {
+								readonly name?: string | null
+								readonly email?: string | null
+							}
+						},
+					) =>
+						Effect.sync(() => {
+							if (options.customerData !== undefined) {
+								calls.push(
+									`create:${options.customerData.name}:${options.customerData.email}`,
+								)
+							}
+							return { statusCode: 200, response: { id: ORG, email: null } }
+						}),
+					openCustomerPortal: openPortal(calls),
+				},
+			})
+			try {
+				const response = await portal(harness)
+				assert.strictEqual(response.status, 200)
+				assert.deepStrictEqual(calls, [
+					"identify:Acme Inc:ada@acme.test",
+					"create:Acme Inc:ada@acme.test",
+					"portal",
+				])
+			} finally {
+				await harness.dispose()
+			}
+		})
+
+		it("opens the portal without waiting on a stalled lookup", { timeout: 10_000 }, async () => {
+			const calls: Array<string> = []
+			const harness = makeHarness(["org:admin"], {
+				organizations: { retrieve: () => Effect.never },
+				autumn: {
+					getOrCreateCustomer: customerWithEmail(null),
+					openCustomerPortal: openPortal(calls),
+				},
+			})
+			try {
+				const response = await portal(harness)
+				assert.strictEqual(response.status, 200)
+			} finally {
+				await harness.dispose()
+			}
+		})
 	})
 
-	it("still opens the portal when naming the customer fails", async () => {
-		const harness = makeHarness(["org:admin"], {
-			organizations: {
-				retrieve: () =>
-					Effect.succeed({
-						id: ORG,
-						name: "Acme Inc",
-						slug: null,
-						imageUrl: null,
-						createdAtMs: null,
-					}),
-			},
+	it("gates /internal/billing/account/usage on telemetry:read or billing:manage and rejects scoped roles", async () => {
+		const spend = new DailySpendResponse({ days: [], cycleStart: 1_000, cycleEnd: 2_000 })
+		const overrides = {
+			dailySpend: { get: () => Effect.succeed(spend) },
 			autumn: {
-				updateCustomerName: () =>
-					Effect.succeed({ statusCode: 503, response: { message: "autumn down" } }),
-				openCustomerPortal: () =>
-					Effect.succeed({
-						statusCode: 200,
-						response: { url: "https://billing.stripe.test/session" },
-					}),
+				getOrCreateCustomer: () =>
+					Effect.succeed({ statusCode: 200, response: { id: ORG, subscriptions: [] } }),
 			},
-		})
-		try {
-			const response = await harness.post("/internal/billing/portal", {
-				returnUrl: "https://maple.test/settings/billing",
-			})
-			assert.strictEqual(response.status, 200)
-		} finally {
-			await harness.dispose()
 		}
+		const outcomes = []
+		for (const custom of [["telemetry:read"], ["billing:manage"], [Policy.SCOPED_READ], []] as const) {
+			const harness = makeHarness(["org:custom"], { ...overrides, custom })
+			try {
+				const response = await harness.get("/internal/billing/account/usage")
+				outcomes.push(response.status)
+			} finally {
+				await harness.dispose()
+			}
+		}
+		assert.deepStrictEqual(outcomes, [200, 200, 403, 403])
 	})
 
-	it("creates the customer already named when it does not exist yet", async () => {
-		const calls: Array<string> = []
-		const harness = makeHarness(["org:admin"], {
-			organizations: {
-				retrieve: () =>
-					Effect.succeed({
-						id: ORG,
-						name: "Acme Inc",
-						slug: null,
-						imageUrl: null,
-						createdAtMs: null,
-					}),
-			},
-			autumn: {
-				updateCustomerName: () =>
-					Effect.sync(() => {
-						calls.push("update")
-						return { statusCode: 404, response: { message: "customer not found" } }
-					}),
-				getOrCreateCustomer: (
-					_orgId: string,
-					options: { readonly customerData?: { readonly name?: string | null } },
-				) =>
-					Effect.sync(() => {
-						calls.push(`create:${options.customerData?.name}`)
-						return { statusCode: 200, response: { id: ORG } }
-					}),
-				openCustomerPortal: () =>
-					Effect.sync(() => {
-						calls.push("portal")
-						return { statusCode: 200, response: { url: "https://billing.stripe.test/session" } }
-					}),
-			},
-		})
+	it("rejects untrusted redirect URLs on attach and customer portal without calling Autumn", async () => {
+		const harness = makeHarness(["org:admin"])
 		try {
-			const response = await harness.post("/internal/billing/portal", {
-				returnUrl: "https://maple.test/settings/billing",
-			})
-			assert.strictEqual(response.status, 200)
-			assert.deepStrictEqual(calls, ["update", "create:Acme Inc", "portal"])
-		} finally {
-			await harness.dispose()
-		}
-	})
+			for (const badUrl of [
+				"https://evil.example/phish",
+				"javascript:alert(1)",
+				"https://user:pass@maple.test/settings/billing",
+			]) {
+				const attach = await harness.post("/internal/billing/attach", {
+					planId: "startup",
+					successUrl: badUrl,
+				})
+				assert.strictEqual(attach.status, 400, badUrl)
+				assert.strictEqual(attach.body._tag, "@maple/http/errors/BillingRequestError")
 
-	it("opens the portal without waiting on a stalled rename", { timeout: 10_000 }, async () => {
-		const harness = makeHarness(["org:admin"], {
-			organizations: { retrieve: () => Effect.never },
-			autumn: {
-				openCustomerPortal: () =>
-					Effect.succeed({
-						statusCode: 200,
-						response: { url: "https://billing.stripe.test/session" },
-					}),
-			},
-		})
-		try {
-			const response = await harness.post("/internal/billing/portal", {
-				returnUrl: "https://maple.test/settings/billing",
-			})
-			assert.strictEqual(response.status, 200)
+				const portal = await harness.post("/internal/billing/portal", { returnUrl: badUrl })
+				assert.strictEqual(portal.status, 400, badUrl)
+				assert.strictEqual(portal.body._tag, "@maple/http/errors/BillingRequestError")
+			}
 		} finally {
 			await harness.dispose()
 		}

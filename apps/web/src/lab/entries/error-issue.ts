@@ -1,269 +1,75 @@
-import { OrgId } from "@maple/domain"
-import * as Policy from "@maple/domain/policy"
-import {
-	ErrorIssueAffectedUsersResponse,
-	ErrorIssueEventsResponse,
-	ErrorIssueId,
-	ErrorIssuePullRequestsResponse,
-	ErrorIssueVerificationsResponse,
-	IssueEscalationAttemptsResponse,
-} from "@maple/domain/http"
-import { encodePublicId, V2ErrorIssueDetail } from "@maple/domain/http/v2"
-import { Effect, Option, Result, Schema, Array as Arr, String as Str } from "effect"
-import { Command } from "foldkit"
-import type { Html, HtmlBuilder } from "foldkit/html"
-import { toLoadFailure } from "@maple/views/data/load-failure"
-import type { PageContext } from "../../page/contract"
-import type { Resources } from "../../platform/resources"
-import { Message } from "../../page/errors/issue/message"
-import { Model } from "../../page/errors/issue/model"
-import { init as pageInit, update as pageUpdate } from "../../page/errors/issue/update"
-import { view as pageView } from "../../page/errors/issue/view"
-import { defineShellLab } from "../shell-lab"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { Array as Arr, Option } from "effect"
+import { defineNativePage } from "../../island"
+import { errorIssuePageSpec } from "../../pages/error-issue"
+import { ISSUE_ID } from "../../pages/error-issue/fixture-wire"
+import { issueIslandFixturePage } from "../../pages/error-issue/fixtures"
+import { ISSUE_STATES, type IssueState } from "../../pages/error-issue/issue-states"
+import { AppRoute } from "../../route"
+import { nativeShellLab } from "../native-shell-lab"
 
-// `/lab/error-issue`: the error issue page over one fixture issue, a surging high-severity error
-// with a regression, as a member or an analyst, who reads it and gets no triage control
-// (`?role=member|analyst&tab=overview|occurrences|activity`; `context=none` drops the samples' release
-// and user, for the table's setup prompt). API Commands are dropped; the page
-// is sent the answers its reads would get.
+// `/lab/error-issue?item=<state>`: the error issue page (Effect UI) inside the real shell, one
+// state at a time, over the fixtures its parity test holds to the Foldkit baselines. The analyst
+// states read the analyst's grants in the default shell.
 
-const context: PageContext = {
-	orgId: Schema.decodeSync(OrgId)("org_lab"),
-	pinnedNamespace: null,
-	timeZone: "UTC",
-}
-const issueId = Schema.decodeSync(ErrorIssueId)("0199a004-0000-7000-8000-000000000001")
-const NOW = Date.UTC(2026, 10, 1, 12)
-const WINDOW_MS = 12 * 60 * 60 * 1000
-const BUCKETS = 48
-const BUCKET_MS = WINDOW_MS / BUCKETS
+const ITEMS = [
+	"loaded",
+	"occurrences",
+	"activity",
+	"grouping",
+	"grouping-long",
+	"stack-resolved",
+	"stack-partial",
+	"stack-missing-map",
+	"no-context",
+	"alert-kind",
+	"merged",
+	"held",
+	"pull-request",
+	"verification",
+	"investigation",
+	"anomalies",
+	"attach-dialog",
+	"severity-confirm",
+	"loaded-analyst",
+	"activity-analyst",
+	"loading",
+	"failed",
+	"not-found",
+] as const
+type Item = (typeof ITEMS)[number]
 
-const warehouseTime = (ms: number) => Str.replace("T", " ")(Str.slice(0, 19)(new Date(ms).toISOString()))
-const window = { startTime: warehouseTime(NOW - WINDOW_MS), endTime: warehouseTime(NOW) }
+const stateOf = (item: Item): IssueState =>
+	Option.getOrElse(
+		Option.map(
+			Arr.findFirst(ISSUE_STATES, ([name]) => name === item),
+			([, state]) => state,
+		),
+		(): IssueState => ({ answers: {} }),
+	)
 
-/** A low steady rate that climbs into a surge over the last two hours. */
-const timeseries = Array.from({ length: BUCKETS }, (_, i) => ({
-	bucket: new Date(NOW - WINDOW_MS + i * BUCKET_MS).toISOString(),
-	count: i < 40 ? 4 + ((i * 7) % 9) : 30 + (i - 40) * 22,
-}))
-
-const detail = Schema.decodeSync(V2ErrorIssueDetail)({
-	id: encodePublicId("iss", issueId),
-	object: "error_issue",
-	kind: "error",
-	fingerprint_hash: "12660752272409977512",
-	service_name: "subscriptions-api",
-	exception_type: "TypeError",
-	exception_message: "Cannot read properties of undefined (reading 'plan')",
-	error_label: "TypeError",
-	top_frame: "at <anonymous> (/app/apps/subscriptions-api/dist/bundle/server.js)",
-	workflow_state: "triage",
-	priority: 1,
-	severity: "high",
-	severity_source: "manual",
-	source_ref: null,
-	assigned_actor: null,
-	lease_holder: null,
-	lease_expires_at: null,
-	claimed_at: null,
-	notes: null,
-	first_seen_at: "2026-10-28T09:12:00.000Z",
-	last_seen_at: "2026-11-01T11:58:00.000Z",
-	occurrence_count: 18_432,
-	resolved_at: null,
-	last_resolved_at: "2026-10-30T16:00:00.000Z",
-	last_regressed_at: "2026-11-01T10:04:00.000Z",
-	regression_count: 2,
-	resolved_versions: [],
-	snooze_until: null,
-	archived_at: null,
-	has_open_incident: true,
-	comment_count: 0,
-	open_pull_request_count: 0,
-	merged_pull_request_count: 0,
-	timeseries,
-	sample_traces: Arr.map([3, 9, 14, 26, 41], (minutesAgo, i) => ({
-		trace_id: `4bf92f3577b34da6a3ce929d0e0e47${Str.padStart(2, "0")(String(36 + i))}`,
-		span_id: `00f067aa0ba902b${i}`,
-		service_name: "subscriptions-api",
-		timestamp: new Date(NOW - minutesAgo * 60_000).toISOString(),
-		exception_message: "Cannot read properties of undefined (reading 'plan')",
-		duration_micros: 18_400 + i * 2_100,
-		deployment_environment: i === 3 ? "staging" : "production",
-		service_version: i < 3 ? "2026.11.01-4f1c2a9" : "2026.10.30-b81e0d4",
-		user_id: i === 2 ? null : (["usr_8f2k1", "usr_02mxq", null, "usr_tl91c", "usr_8f2k1"][i] ?? null),
-	})),
-	incidents: [
+const labPage = (item: Item) => {
+	const state = stateOf(item)
+	return defineNativePage(
+		"ErrorIssue",
+		issueIslandFixturePage({ ...state.answers, liveChartEnv: true }, state.seed ?? {}),
 		{
-			id: encodePublicId("einc", "0199a006-0000-7000-8000-000000000002"),
-			object: "error_incident",
-			issue_id: encodePublicId("iss", issueId),
-			status: "open",
-			reason: "regression",
-			first_triggered_at: "2026-11-01T10:04:00.000Z",
-			last_triggered_at: "2026-11-01T11:58:00.000Z",
-			resolved_at: null,
-			occurrence_count: 1_082,
+			...errorIssuePageSpec,
+			props: (_route, envelope) => ({
+				issueId: ISSUE_ID,
+				search: state.search ?? {},
+				...envelope,
+				context: { ...envelope.context, requiresSession: state.analyst ?? false },
+			}),
 		},
-	],
-	environments: [
-		{ name: "production", count: 1_104 },
-		{ name: "staging", count: 96 },
-	],
-	latest_stacktrace: Arr.join(
-		[
-			"TypeError: Cannot read properties of undefined (reading 'plan')",
-			"    at resolvePlan (/app/apps/subscriptions-api/src/billing/plan.ts:42:28)",
-			"    at SubscriptionService.renew (/app/apps/subscriptions-api/src/billing/subscription-service.ts:118:19)",
-			"    at async handleRenewal (/app/apps/subscriptions-api/src/routes/renewals.ts:31:5)",
-			"    at async /app/node_modules/hono/dist/compose.js:30:17",
-		],
-		"\n",
-	),
-})
-
-const affectedUsers = new ErrorIssueAffectedUsersResponse({
-	affectedUsers: 214,
-	hitsWithUser: 1_031,
-	hits: 1_200,
-	users: Arr.map(["usr_8f2k1", "usr_02mxq", "usr_tl91c"], (userId, i) => ({
-		userId,
-		hits: 42 - i * 11,
-		lastSeenMs: NOW - (i + 1) * 300_000,
-	})),
-	attributed: true,
-})
-
-/** The same issue with samples that carry no release and no user, as before either is set up. */
-const detailWithoutContext: typeof detail = {
-	...detail,
-	sample_traces: Arr.map(detail.sample_traces, (trace) => ({
-		...trace,
-		service_version: null,
-		user_id: null,
-	})),
-}
-
-/** Reads, writes and the window resolve go to the API; the lab answers them itself. */
-const isLocalCommand = (command: { readonly name: string }): boolean =>
-	!/^(Fetch|Run|Create|Link|Unlink|Comment|Evaluate|ResolveIssueWindow)/.test(command.name)
-
-type Step = Readonly<{ model: Model; commands: ReadonlyArray<Command.Command<Message, never, Resources>> }>
-
-const send = (step: Step, message: Message): Step => {
-	const next = pageUpdate(step.model, message, context)
-	return {
-		model: next.model,
-		commands: [...step.commands, ...Arr.filter(next.commands ?? [], isLocalCommand)],
-	}
-}
-
-const ROLES = ["member", "analyst"] as const
-const TABS = ["overview", "occurrences", "activity"] as const
-const CONTEXTS = ["full", "none"] as const
-const Flags = Schema.Struct({
-	role: Schema.Literals(ROLES),
-	tab: Schema.Literals(TABS),
-	context: Schema.Literals(CONTEXTS),
-})
-type Flags = typeof Flags.Type
-type LabRole = Flags["role"]
-type LabTab = Flags["tab"]
-
-const decodeRole = Schema.decodeUnknownOption(Schema.Literals(ROLES))
-const decodeTab = Schema.decodeUnknownOption(Schema.Literals(TABS))
-const decodeContext = Schema.decodeUnknownOption(Schema.Literals(CONTEXTS))
-
-const init = (flags: Flags) => {
-	const entered = pageInit({ issueId, search: flags.tab === "overview" ? {} : { tab: flags.tab } }, context)
-	const start: Step = { model: entered.model, commands: Arr.filter(entered.commands ?? [], isLocalCommand) }
-	// The session's grants for the role, as the page's own read would answer.
-	const granted = send(
-		start,
-		Message.CompletedFetchSession({
-			orgId: context.orgId,
-			grants: Policy.grantsOf([`org:${flags.role}`]),
-		}),
-	)
-	const windowed = send(granted, Message.CompletedResolveWindow({ window, nowMs: NOW, mode: "Load" }))
-	const keyOf = (
-		field: "detail" | "events" | "pullRequests" | "verifications" | "escalations" | "affectedUsers",
-	) => windowed.model[field].key ?? ""
-	return Arr.reduce(
-		[
-			Message.CompletedFetchDetail({
-				key: keyOf("detail"),
-				result: Result.succeed(flags.context === "none" ? detailWithoutContext : detail),
-			}),
-			Message.CompletedFetchAffectedUsers({
-				key: keyOf("affectedUsers"),
-				result: Result.succeed(affectedUsers),
-			}),
-			Message.CompletedFetchEvents({
-				key: keyOf("events"),
-				result: Result.succeed(new ErrorIssueEventsResponse({ events: [] })),
-			}),
-			Message.CompletedFetchPullRequests({
-				key: keyOf("pullRequests"),
-				result: Result.succeed(
-					new ErrorIssuePullRequestsResponse({ pullRequests: [], suggestedRepository: null }),
-				),
-			}),
-			Message.CompletedFetchVerifications({
-				key: keyOf("verifications"),
-				result: Result.succeed(new ErrorIssueVerificationsResponse({ verifications: [] })),
-			}),
-			Message.CompletedFetchEscalations({
-				key: keyOf("escalations"),
-				result: Result.succeed(new IssueEscalationAttemptsResponse({ attempts: [] })),
-			}),
-		],
-		windowed,
-		send,
 	)
 }
 
-/** The lab has no API, so a started investigation is answered at once with the failure the page shows. */
-const NO_API = Message.CompletedCreateInvestigation({
-	result: Result.fail(toLoadFailure("The lab has no API to start an investigation.")),
-})
-
-const update = (model: Model, message: Message) => {
-	const next = pageUpdate(model, message, context)
-	const commands = next.commands ?? []
-	if (!Arr.some(commands, (command) => command.name === "CreateErrorIssueInvestigation"))
-		return { model: next.model, commands: Arr.filter(commands, isLocalCommand) }
-	const settled = pageUpdate(next.model, NO_API, context)
-	return {
-		model: settled.model,
-		commands: Arr.filter([...commands, ...(settled.commands ?? [])], isLocalCommand),
-	}
-}
-
-const view = (model: Model, h: HtmlBuilder<Message>): Html =>
-	h.submodel({
-		slotId: "error-issue-lab",
-		model,
-		view: pageView,
-		viewInputs: { context },
-		toParentMessage: (message: Message) => message,
-	})
-
-export const lab = defineShellLab("Error issue", {
-	Model,
-	Message,
-	Flags,
-	flags: Effect.sync((): Flags => {
-		const params = new URLSearchParams(globalThis.location.search)
-		return {
-			role: Option.getOrElse(decodeRole(params.get("role")), (): LabRole => "member"),
-			tab: Option.getOrElse(decodeTab(params.get("tab")), (): LabTab => "overview"),
-			context: Option.getOrElse(decodeContext(params.get("context")), (): Flags["context"] => "full"),
-		}
-	}),
-	init,
-	update,
-	view,
-	currentPath: "/errors",
-	breadcrumbs: [{ label: "Errors" }, { label: "TypeError" }],
+export const lab = nativeShellLab("Error issue", {
+	path: "/lab/error-issue",
+	items: ITEMS,
+	route: AppRoute.ErrorIssue({ issueId: ISSUE_ID, search: {} }),
+	orgId: "org_lab_error_issue",
+	page: (item) => labPage(item),
 })

@@ -25,13 +25,13 @@ export const WorkflowState = Schema.Literals([
 	identifier: "@maple/WorkflowState",
 	title: "Workflow State",
 })
-export type WorkflowState = Schema.Schema.Type<typeof WorkflowState>
+export type WorkflowState = typeof WorkflowState.Type
 
 export const ActorType = Schema.Literals(["user", "agent"]).annotate({
 	identifier: "@maple/ActorType",
 	title: "Actor Type",
 })
-export type ActorType = Schema.Schema.Type<typeof ActorType>
+export type ActorType = typeof ActorType.Type
 
 /**
  * Canonical triage severity for issues of every kind. The same literal backs
@@ -42,7 +42,7 @@ export const IssueSeverity = Schema.Literals(["critical", "high", "medium", "low
 	identifier: "@maple/IssueSeverity",
 	title: "Issue Severity",
 })
-export type IssueSeverity = Schema.Schema.Type<typeof IssueSeverity>
+export type IssueSeverity = typeof IssueSeverity.Type
 
 /**
  * Who set the issue's current severity. Precedence is manual > ai > detector:
@@ -53,7 +53,7 @@ export const IssueSeveritySource = Schema.Literals(["detector", "ai", "manual"])
 	identifier: "@maple/IssueSeveritySource",
 	title: "Issue Severity Source",
 })
-export type IssueSeveritySource = Schema.Schema.Type<typeof IssueSeveritySource>
+export type IssueSeveritySource = typeof IssueSeveritySource.Type
 
 /**
  * What kind of signal backs the issue. "error" issues are fingerprint groups
@@ -66,14 +66,17 @@ export const IssueKind = Schema.Literals(["error", "alert", "integration"]).anno
 	identifier: "@maple/IssueKind",
 	title: "Issue Kind",
 })
-export type IssueKind = Schema.Schema.Type<typeof IssueKind>
+export type IssueKind = typeof IssueKind.Type
 
-/** Why an issue owns a fingerprint beyond its own: someone merged it in, or a version bump re-keyed it. */
-export const IssueFingerprintSource = Schema.Literals(["merge", "rekey"]).annotate({
+/**
+ * Why an issue owns a fingerprint beyond its own: someone merged it in, a version bump
+ * re-keyed it, or the tick grouped it with a hash sharing its grouping key.
+ */
+export const IssueFingerprintSource = Schema.Literals(["merge", "rekey", "group"]).annotate({
 	identifier: "@maple/IssueFingerprintSource",
 	title: "Issue Fingerprint Source",
 })
-export type IssueFingerprintSource = Schema.Schema.Type<typeof IssueFingerprintSource>
+export type IssueFingerprintSource = typeof IssueFingerprintSource.Type
 
 export const ErrorIssueEventType = Schema.Literals([
 	"created",
@@ -102,19 +105,19 @@ export const ErrorIssueEventType = Schema.Literals([
 	identifier: "@maple/ErrorIssueEventType",
 	title: "Error Issue Event Type",
 })
-export type ErrorIssueEventType = Schema.Schema.Type<typeof ErrorIssueEventType>
+export type ErrorIssueEventType = typeof ErrorIssueEventType.Type
 
 export const ErrorIncidentStatus = Schema.Literals(["open", "resolved"]).annotate({
 	identifier: "@maple/ErrorIncidentStatus",
 	title: "Error Incident Status",
 })
-export type ErrorIncidentStatus = Schema.Schema.Type<typeof ErrorIncidentStatus>
+export type ErrorIncidentStatus = typeof ErrorIncidentStatus.Type
 
 export const ErrorIncidentReason = Schema.Literals(["first_seen", "regression", "manual"]).annotate({
 	identifier: "@maple/ErrorIncidentReason",
 	title: "Error Incident Reason",
 })
-export type ErrorIncidentReason = Schema.Schema.Type<typeof ErrorIncidentReason>
+export type ErrorIncidentReason = typeof ErrorIncidentReason.Type
 
 /** Who escalated an issue, why, and where its delivery stands. */
 export const IssueEscalationSource = Schema.Literals(["ai", "manual"])

@@ -1,3 +1,4 @@
+import type { Permission } from "@maple/domain/policy"
 // BOUNDARY: This module intentionally carries opaque values; callers decode them before domain use.
 import { randomUUID } from "node:crypto"
 import {
@@ -18,19 +19,30 @@ import {
 	type InvestigationStatus,
 	InvestigationSubject,
 	type AnomalyTriageStatus,
-	MANUAL_INVESTIGATION_TRANSITIONS,
-	RESTARTABLE_INVESTIGATION_STATUSES,
-	reopenedInvestigationStatus,
 	type OrgId,
 	type SubmitDiagnosisRequest,
 	type UserId,
 } from "@maple/domain/http"
 import { AnomalyIncidentId, ErrorIssueId, InvestigationId, type RoleName } from "@maple/primitives"
+import { decideManualStatusChange, INVESTIGATION_TRANSITIONS } from "@maple/domain/investigation-lifecycle"
 import { productEventSpanAttributes } from "@maple/domain/tinybird/product-event-attributes"
 
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { AnomalyIncidents, Investigations, type InvestigationRow } from "@maple/db/tables"
-import { DateTime, Array as Arr, Clock, Context, Effect, Layer, Option, Schema, String as Str } from "effect"
+import { AlertFlowRuns, AnomalyIncidents, Investigations, type InvestigationRow } from "@maple/db/tables"
+import {
+	DateTime,
+	Array as Arr,
+	Clock,
+	Context,
+	Effect,
+	Exit,
+	Layer,
+	Option,
+	Schema,
+	String as Str,
+} from "effect"
+import { diagnosisReadyDeferred } from "@maple/backend/services/alerts/alert-flow-workflow"
+import { completeDeferredForActiveRuns } from "@maple/backend/services/alerts/pg-workflow-engine"
 import {
 	applyDiagnosisWrites,
 	applyInconclusiveWrites,
@@ -96,6 +108,8 @@ export interface ListInvestigationsOptions {
 export interface ManualStarter {
 	readonly userId: UserId | null
 	readonly roles: ReadonlyArray<RoleName>
+	/** What they may do: a custom role's permissions are not in its role name. */
+	readonly permissions: ReadonlyArray<Permission>
 	/** Whether the credential's scopes reach data sources: a session's do, a scoped key's may not. */
 	readonly mayReadDataSources: boolean
 }
@@ -432,6 +446,7 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 							kind: "person",
 							...(author === null ? undefined : { userId: author }),
 							roles: by.roles,
+							permissions: by.permissions,
 							mayReadDataSources: by.mayReadDataSources,
 						},
 						nowMs,
@@ -656,7 +671,7 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 							{
 								table: "investigations",
 								id,
-								from: RESTARTABLE_INVESTIGATION_STATUSES,
+								from: INVESTIGATION_TRANSITIONS.restart.from,
 								to: "investigating",
 							},
 							(from) =>
@@ -725,7 +740,6 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 					})
 				}
 				const fromStatus = current.status
-				if (fromStatus === status) return yield* documentFor(orgId, current)
 				const refuse = (message: string) =>
 					new InvestigationTransitionError({
 						message,
@@ -733,26 +747,17 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 						fromStatus,
 						toStatus: status,
 					})
-				// A resolved run reopens only to the verdict it reached, so that is its one allowed target.
-				const reopened =
-					fromStatus === "resolved"
-						? reopenedInvestigationStatus({
-								failed: current.error !== null,
-								diagnosed: current.diagnosedAt !== null,
-								hasReport: current.reportJson !== null,
-							})
-						: null
-				const allowed: ReadonlyArray<InvestigationStatus> =
-					reopened === null ? MANUAL_INVESTIGATION_TRANSITIONS[fromStatus] : [reopened]
-				if (!allowed.includes(status)) {
-					return yield* refuse(
-						fromStatus === "investigating"
-							? "This investigation is still running; its status settles when the run ends."
-							: reopened !== null
-								? `A resolved investigation can only reopen to '${reopened}', the verdict its run reached, not '${status}'.`
-								: `An investigation cannot move from '${fromStatus}' to '${status}' by hand. From '${fromStatus}' it can go to: ${Arr.join(allowed, ", ")}.`,
-					)
-				}
+				const decision = decideManualStatusChange(
+					{
+						status: fromStatus,
+						failed: current.error !== null,
+						diagnosed: current.diagnosedAt !== null,
+						hasReport: current.reportJson !== null,
+					},
+					status,
+				)
+				if (decision._tag === "Unchanged") return yield* documentFor(orgId, current)
+				if (decision._tag === "Refused") return yield* refuse(decision.message)
 				const updated = yield* dbExecute((db) =>
 					transitionRow({ table: "investigations", id, from: [fromStatus], to: status }, (from) =>
 						db.run(
@@ -839,6 +844,41 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 						[row],
 						request.partial === true ? "inconclusive" : "diagnosed",
 						nowMs,
+					)
+					// Wake any active alert flow run waiting on this investigation without waiting for its poll,
+					// and record a durable deferred completion so an in-flight tick suspending right now
+					// detects the unseen wake instead of overwriting `nextWakeAt` with its poll ceiling.
+					yield* dbExecute((db) =>
+						Effect.gen(function* () {
+							const woken = yield* db.run(
+								PG.update(AlertFlowRuns)
+									.set({ nextWakeAt: nowMs, updatedAt: nowMs })
+									.where(($) => [
+										$.orgId.eq(orgId),
+										$.investigationId.eq(id),
+										$.status.in_("running", "incident_open"),
+									])
+									.returning("id"),
+							)
+							if (Arr.isReadonlyArrayNonEmpty(woken)) {
+								yield* completeDeferredForActiveRuns(db, {
+									orgId,
+									runIds: Arr.map(woken, (row) => row.id),
+									deferred: diagnosisReadyDeferred(id),
+									exit: Exit.succeed({ submittedAtMs: nowMs }),
+									nowMs,
+								})
+							}
+							return woken.length
+						}),
+					).pipe(
+						Effect.tap((wokenCount) =>
+							Effect.annotateCurrentSpan({ "maple.alert_flow.woken_runs": wokenCount }),
+						),
+						Effect.ignore({
+							log: "Warn",
+							message: "Failed to wake alert flow runs for diagnosis",
+						}),
 					)
 				}
 

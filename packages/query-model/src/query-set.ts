@@ -24,4 +24,4 @@ export const QuerySetSchema = Schema.Struct({
 	formulas: Schema.optional(Schema.Array(QueryBuilderFormulaSchema)),
 	comparison: Schema.optional(QueryComparisonSchema),
 })
-export type QuerySet = Schema.Schema.Type<typeof QuerySetSchema>
+export type QuerySet = typeof QuerySetSchema.Type

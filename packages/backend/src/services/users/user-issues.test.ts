@@ -1,3 +1,5 @@
+import { RoleName, ServiceNamespace } from "@maple/domain/http"
+import * as Policy from "@maple/domain/policy"
 import { afterEach, assert, describe, expect, it } from "@effect/vitest"
 import { Array as Arr, DateTime, Effect, Exit, Layer, Option, Schema, String as Str } from "effect"
 import * as PG from "@maple-dev/effect-orm/postgres"
@@ -10,14 +12,19 @@ import {
 	WarehouseSchemaDriftError,
 	type TenantContext,
 } from "@maple/domain/http"
-import { compiledQueryOf } from "@maple/query-engine/execution"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
+import {
+	compiledQueryAnswering,
+	compiledQueryReading,
+	makeWarehouseServiceStub,
+} from "@maple/backend/testing/warehouse-test-support"
 import { affectedUsersResponse } from "@maple/backend/services/errors/ErrorIssueReadModelsService"
 import { readUserActivity, readUserIssues, readUserOverview } from "./users-reads"
 import { userIssueTotals } from "./user-issues"
+
+const asRole = Schema.decodeSync(RoleName)
 
 // One user's issues: fingerprints resolved to the issue the errors tick lands them on, and a
 // cluster whose `error_events` predates `UserId` (migration 0057) answering unattributed.
@@ -28,7 +35,8 @@ const asIssueId = Schema.decodeSync(ErrorIssueId)
 const tenant: TenantContext = {
 	orgId: ORG,
 	userId: Schema.decodeSync(UserId)("user_member"),
-	roles: ["org:admin"],
+	roles: [asRole("org:admin")],
+	permissions: Policy.grantsOf([asRole("org:admin")]),
 	authMode: "self_hosted",
 }
 const KEPT = asIssueId("00000000-0000-4000-8000-000000000001")
@@ -64,18 +72,21 @@ const missingUserId = new WarehouseSchemaDriftError({
 type Ran = Array<string>
 
 /** Answers by query context; `failWith` fails every query naming `error_events`, like an old cluster. */
-const warehouse = (rows: ReadonlyArray<unknown>, ran: Ran, failWith?: WarehouseSchemaDriftError) =>
+const warehouse = (
+	rows: ReadonlyArray<Record<string, unknown>>,
+	ran: Ran,
+	failWith?: WarehouseSchemaDriftError,
+) =>
 	Layer.succeed(
 		WarehouseQueryService,
 		makeWarehouseServiceStub({
-			compiledQuery: (_tenant, input, options) => {
-				const compiled = compiledQueryOf(input)
+			compiledQuery: compiledQueryReading((compiled, options) => {
 				const context = options?.context ?? ""
 				ran.push(context)
 				if (failWith !== undefined && Str.includes("error_events")(compiled.sql))
 					return Effect.fail(failWith)
-				return compiled.decodeRows(context === "userIssues" ? rows : []).pipe(Effect.orDie)
-			},
+				return Effect.succeed(context === "userIssues" ? rows : [])
+			}),
 		}),
 	)
 
@@ -97,11 +108,11 @@ const seed = Effect.gen(function* () {
 	})
 	yield* database.execute((db) =>
 		db.run(
-			PG.insertInto(ErrorIssues).values(
+			PG.insertInto(ErrorIssues).values([
 				issue(KEPT, ORG, "111", "in_progress"),
 				issue(MERGED, ORG, "222", "triage"),
 				issue(FOREIGN, OTHER_ORG, "333", "triage"),
-			),
+			]),
 		),
 	)
 	// `222` was merged into the kept issue: its next occurrences land there.
@@ -172,8 +183,7 @@ describe("readUserIssues", () => {
 			const noRollup = Layer.succeed(
 				WarehouseQueryService,
 				makeWarehouseServiceStub({
-					compiledQuery: (_tenant, input, options) => {
-						const compiled = compiledQueryOf(input)
+					compiledQuery: compiledQueryReading((compiled, options) => {
 						const context = options?.context ?? ""
 						sqls.push(compiled.sql)
 						if (Str.includes("user_activity_hourly")(compiled.sql))
@@ -193,13 +203,16 @@ describe("readUserIssues", () => {
 								: context === "userIssues"
 									? [row("111", 4, "2026-11-05 09:00:00")]
 									: []
-						return compiled.decodeRows(found).pipe(Effect.orDie)
-					},
+						return Effect.succeed(found)
+					}),
 				}),
 			)
 			return Effect.gen(function* () {
 				yield* seed
-				const scoped = new UserDetailRequest({ ...request, namespaces: ["storefront"] })
+				const scoped = new UserDetailRequest({
+					...request,
+					namespaces: [Schema.decodeSync(ServiceNamespace)("storefront")],
+				})
 				const response = yield* readUserIssues(tenant, scoped)
 				assert.isTrue(response.attributed)
 				assert.deepStrictEqual(
@@ -268,7 +281,7 @@ const summaryRow = {
 	lastSeen: "2026-11-05 14:30:00",
 }
 
-const overviewRows = new Map<string, ReadonlyArray<unknown>>([
+const overviewRows = new Map<string, ReadonlyArray<Record<string, unknown>>>([
 	["usersServiceNamespaces", [{ service: "checkout", namespace: "storefront", spans: "5" }]],
 	["mcpServices", []],
 	["userIssues", [row("111", 4, "2026-11-05 10:00:00")]],
@@ -313,12 +326,11 @@ describe("readUserOverview", () => {
 		const byContext = Layer.succeed(
 			WarehouseQueryService,
 			makeWarehouseServiceStub({
-				compiledQuery: (_tenant, input, options) => {
-					const compiled = compiledQueryOf(input)
+				compiledQuery: compiledQueryAnswering((_compiled, options) => {
 					const context = options?.context ?? ""
 					ran.push(context)
-					return compiled.decodeRows(overviewRows.get(context) ?? []).pipe(Effect.orDie)
-				},
+					return overviewRows.get(context) ?? []
+				}),
 			}),
 		)
 		const count = (context: string) => Arr.filter(ran, (ranContext) => ranContext === context).length

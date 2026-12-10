@@ -1,15 +1,17 @@
-import { bucketTooltipBody } from "@maple/views/charts/bucket-tooltip"
-import * as Chart from "@maple/views/charts/chart"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { Mount, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { ChartSpec } from "@maple/views/charts/chart-spec"
-import { plotFrame } from "@maple/views/charts/plot-frame"
-import { ResolveThemeColors, resolveColor, ThemeColors } from "@maple/views/charts/theme-colors"
 import { SERIES_FALLBACK_COLOR, seriesColorTokens, seriesDefinitionsOf } from "@maple/views/charts/timeseries"
+import { BucketTooltipOf } from "@maple/views/kit/charts/BucketTooltip"
+import * as Chart from "@maple/views/kit/charts/Chart"
+import { ResolveThemeColors, resolveColor, ThemeColors } from "@maple/views/kit/charts/ChartEnv"
+import { PlotFrame } from "@maple/views/kit/charts/PlotFrame"
+import { styleText } from "@maple/views/kit/style-text"
 import { Option, Schema, Array as Arr, Record as Rec } from "effect"
-import { Submodel, type Update } from "foldkit"
-import type { Html, HtmlBuilder } from "foldkit/html"
-import { defineMessageUnion } from "foldkit/message"
-import { makeIsland } from "../../foldkit-island/island"
-import { linePreview, plotLayer, RunClock, SCRIPT_MS } from "./live-script"
+import { makeIsland } from "../../effect-island/island"
+import { LinePreview, PlotLayer, RunClock, SCRIPT_MS } from "./live-script"
 
 /**
  * A latency chart as a dashboard draws it: the query builder's line chart (`QueryBuilderArea`,
@@ -54,9 +56,9 @@ const rowsAt = (minutes: number) =>
 /** Half a minute into the newest bucket: it is still filling. */
 const nowAt = (minutes: number) => START_MS + (minutes + WINDOW - 1) * BUCKET_MS + BUCKET_MS / 2
 
-// MODEL
+const LiveMetricsProps = Schema.Struct({})
 
-const Model = Schema.Struct({
+const LiveMetricsModel = Schema.Struct({
 	/** Minutes of example time that have passed since the frame started. */
 	minutes: Schema.Number,
 	chart: Chart.Model,
@@ -65,33 +67,16 @@ const Model = Schema.Struct({
 	/** The chart has drawn; until then the plain lines hold the box. */
 	isChartDrawn: Schema.Boolean,
 })
-type Model = typeof Model.Type
+type LiveMetricsModel = typeof LiveMetricsModel.Type
 
-// MESSAGE
-
-const Message = defineMessageUnion({
-	Advanced: { byMs: Schema.Number },
+const LiveMetricsMessage = UiSchema.TaggedEnum({
+	Ticked: { byMs: Schema.Number },
 	ResolvedThemeColors: { colors: ThemeColors },
 	GotChartMessage: { message: Chart.Message },
 })
-type Message = typeof Message.Type
+type LiveMetricsMessage = typeof LiveMetricsMessage.Type
 
-// UPDATE
-
-const update = (model: Model, message: Message): Update.Return<Model, Message> =>
-	Message.match<Update.Return<Model, Message>>(message, {
-		Advanced: ({ byMs }) => ({ model: { ...model, minutes: model.minutes + byMs / MS_PER_BUCKET } }),
-		ResolvedThemeColors: ({ colors }) => ({ model: { ...model, themeColors: Option.some(colors) } }),
-		GotChartMessage: ({ message: inner }) => ({
-			model: {
-				...model,
-				chart: Chart.update(model.chart, inner).model,
-				isChartDrawn: model.isChartDrawn || inner._tag === "CompletedMountChart",
-			},
-		}),
-	})
-
-// VIEW
+type H = Html.H<LiveMetricsMessage>
 
 const spec = (minutes: number, colors: ThemeColors): ChartSpec => {
 	const data = rowsAt(minutes)
@@ -119,26 +104,9 @@ const spec = (minutes: number, colors: ThemeColors): ChartSpec => {
 	})
 }
 
-const plot = Submodel.defineView<Chart.Model, Chart.Message, Readonly<{ spec: ChartSpec }>>(
-	(model, inputs, h) =>
-		plotFrame(h, {
-			chartId: "landing-metrics",
-			host: "area",
-			spec: inputs.spec,
-			ariaLabel: "Request latency percentiles for checkout-api over the last 36 minutes",
-			className: "h-full",
-			tooltipBody: (portal) =>
-				Option.flatMap(model.tooltip, (tooltip) =>
-					tooltip._tag === "Bucket"
-						? Option.some(bucketTooltipBody(h, tooltip, portal))
-						: Option.none(),
-				),
-		}),
-)
-
-const preview = (h: HtmlBuilder<Message>, minutes: number): Html => {
+const Preview = (h: H, minutes: number) => {
 	const rows = rowsAt(minutes)
-	return linePreview(
+	return LinePreview(
 		h,
 		Arr.map(PERCENTILES, (key) => ({
 			values: Arr.map(rows, (row) => row[key]),
@@ -148,96 +116,95 @@ const preview = (h: HtmlBuilder<Message>, minutes: number): Html => {
 	)
 }
 
-const chartPlot = (h: HtmlBuilder<Message>, model: Model): ReadonlyArray<Html> =>
+const ChartPlot = (h: H, model: LiveMetricsModel) =>
 	Option.match(model.themeColors, {
 		onNone: () => [],
 		onSome: (colors) => [
-			h.submodel({
-				slotId: "landing-metrics-plot",
-				model: model.chart,
-				view: plot,
-				viewInputs: { spec: spec(model.minutes, colors) },
-				toParentMessage: (message) => Message.GotChartMessage({ message }),
+			PlotFrame(h, {
+				chartId: "landing-metrics",
+				host: "area",
+				spec: spec(model.minutes, colors),
+				ariaLabel: "Request latency percentiles for checkout-api over the last 36 minutes",
+				className: "h-full",
+				onMessage: (message) => LiveMetricsMessage.GotChartMessage({ message }),
+				tooltipBody: BucketTooltipOf(h, model.chart.tooltip),
 			}),
 		],
 	})
 
 /** The newest complete minute, one figure per percentile: they change when a minute closes, not every frame. */
-const figures = (h: HtmlBuilder<Message>, minutes: number): Html => {
+const Figures = (h: H, minutes: number) => {
 	const latest = valuesAt(Math.floor(minutes) + WINDOW - 2)
-	return h.div(
-		[h.Class("mb-3 flex gap-x-5 whitespace-nowrap")],
+	return h.div.class("mb-3 flex gap-x-5 whitespace-nowrap").children(
 		Arr.map(PERCENTILES, (key) =>
-			h.div(
-				[h.Key(key), h.Class("flex items-baseline gap-2")],
-				[
-					h.span(
-						[
-							h.Class("inline-block size-2 self-center rounded-[2px]"),
-							h.Style({ "background-color": `var(--chart-${key})` }),
-						],
-						[],
-					),
-					h.span([h.Class("text-fg-muted text-xs")], [key]),
-					h.span(
-						[h.Class("text-fg text-sm font-medium tabular-nums")],
-						[`${Math.round(latest[key])} ms`],
-					),
-				],
-			),
+			h.div
+				.class("flex items-baseline gap-2")
+				.key(key)
+				.children(
+					h.span
+						.class("inline-block size-2 self-center rounded-[2px]")
+						.attr("style", styleText({ "background-color": `var(--chart-${key})` })),
+					h.span.class("text-fg-muted text-xs").children(key),
+					h.span
+						.class("text-fg text-sm font-medium tabular-nums")
+						.children(`${Math.round(latest[key])} ms`),
+				),
 		),
 	)
 }
 
-const view = (model: Model, h: HtmlBuilder<Message>): Html =>
-	h.div(
-		[h.Class("live-frame")],
-		[
-			h.div(
-				[h.Class("live-frame__head")],
-				[
-					h.span([], ["metrics · http.server.request.duration"]),
-					h.span(
-						[h.Class("live-frame__live")],
-						[h.span([h.Class("live-frame__live-dot")], []), "DEMO"],
+const LiveMetricsRoot = Html.component({
+	name: "LiveMetrics",
+	props: LiveMetricsProps,
+	model: LiveMetricsModel,
+	message: LiveMetricsMessage,
+}).make({
+	init: () => ({ minutes: 0, chart: Chart.init(), themeColors: Option.none(), isChartDrawn: false }),
+	update: {
+		Ticked: ($, { byMs }) => $.evolve({ minutes: (minutes) => minutes + byMs / MS_PER_BUCKET }),
+		ResolvedThemeColors: ($, { colors }) => $.evolve({ themeColors: Option.some(colors) }),
+		GotChartMessage: ($, { message }) =>
+			$.evolve({
+				chart: Chart.update($.model.chart, message),
+				isChartDrawn: (isDrawn) => isDrawn || message._tag === "CompletedMountChart",
+			}),
+	},
+	view: (h, model) =>
+		h.div.class("live-frame").children(
+			h.div
+				.class("live-frame__head")
+				.children(
+					h.span("metrics · http.server.request.duration"),
+					h.span.class("live-frame__live").children(h.span.class("live-frame__live-dot"), "DEMO"),
+				),
+			h.div
+				.class("px-4 pt-3.5 pb-4")
+				.onMount(
+					RunClock({ everyMs: FRAME_MS, forMs: SCRIPT_MS }).pipe(
+						Mount.map((byMs) => LiveMetricsMessage.Ticked({ byMs })),
 					),
-				],
-			),
-			h.div(
-				[h.Class("px-4 pt-3.5 pb-4"), h.OnMount(RunClock({ everyMs: FRAME_MS, forMs: SCRIPT_MS }))],
-				[
-					figures(h, model.minutes),
-					h.div(
-						[
-							h.Class("relative w-full"),
-							h.Style({ height: `${HEIGHT}px` }),
-							h.OnMount(ResolveThemeColors({ tokens: TOKENS })),
-						],
-						[
-							...(model.isChartDrawn ? [] : [preview(h, model.minutes)]),
-							plotLayer(h, model.isChartDrawn, chartPlot(h, model)),
-						],
-					),
-				],
-			),
-			h.div(
-				[
-					h.Class(
-						"border-border bg-bg-elevated text-fg-muted flex justify-between gap-4 border-t px-3.5 py-2.5 text-[10px] uppercase tracking-wider",
-					),
-				],
-				[h.span([], ["checkout-api · 1m buckets"]), h.span([], ["same spans as the trace view"])],
-			),
-		],
-	)
-
-export const LiveMetrics = makeIsland({
-	name: "live-metrics",
-	Props: Schema.Struct({}),
-	Model,
-	init: () => ({
-		model: { minutes: 0, chart: Chart.init(), themeColors: Option.none(), isChartDrawn: false },
-	}),
-	update,
-	view,
+				)
+				.children(
+					Figures(h, model.minutes),
+					h.div
+						.class("relative w-full")
+						.attr("style", styleText({ height: `${HEIGHT}px` }))
+						.onMount(
+							ResolveThemeColors({ tokens: TOKENS }).pipe(
+								Mount.map(({ colors }) => LiveMetricsMessage.ResolvedThemeColors({ colors })),
+							),
+						)
+						.children(
+							model.isChartDrawn ? null : Preview(h, model.minutes),
+							PlotLayer(h, model.isChartDrawn, ChartPlot(h, model)),
+						),
+				),
+			h.div
+				.class(
+					"border-border bg-bg-elevated text-fg-muted flex justify-between gap-4 border-t px-3.5 py-2.5 text-[10px] uppercase tracking-caption",
+				)
+				.children(h.span("checkout-api · 1m buckets"), h.span("same spans as the trace view")),
+		),
 })
+
+export const LiveMetrics = makeIsland({ component: LiveMetricsRoot, Props: LiveMetricsProps })

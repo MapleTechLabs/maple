@@ -7,6 +7,16 @@ import { ListMapleFeedbackOutput, SendMapleFeedbackOutput } from "./feedback"
 import { InspectInfraOutput, ListInfraOutput } from "./infra"
 import { DeleteSourceOutput, ListSourcesOutput, SourceMutationOutput } from "./sources"
 import { ListDataSourcesOutput, QueryDataSourceOutput } from "./data-sources"
+import { GetEvaluationScoresOutput, ListEvaluationsOutput } from "./evaluations"
+import {
+	BacktestAlertFlowOutput,
+	GetAlertFlowOutput,
+	GetAlertFlowRunOutput,
+	ListAlertFlowRunsOutput,
+	ListAlertFlowsOutput,
+	UpsertAlertFlowOutput,
+	ValidateAlertFlowOutput,
+} from "./alert-flows"
 import { SearchConsolePagesOutput, SearchConsoleQueriesOutput } from "./search-console"
 import { InspectUserOutput, ListUsersOutput } from "./users"
 import {
@@ -53,6 +63,7 @@ import {
 	GetIncidentTimelineOutput,
 	ListAlertChecksOutput,
 	PreviewAlertRuleOutput,
+	ResolveAlertIncidentOutput,
 	ListAlertDestinationsOutput,
 	ListAlertIncidentsOutput,
 	ListAlertRulesOutput,
@@ -90,6 +101,8 @@ import {
 } from "./dashboards"
 import { ErrorDetailOutput, FindErrorsOutput } from "./errors"
 import { QueryPromqlOutput } from "./promql"
+import { GetMetricExemplarsOutput } from "./metrics"
+import { GetMcpServerOverviewOutput, ListMcpServersOutput } from "./mcp-servers"
 import { GetInvestigationOutput } from "./investigations"
 import {
 	ClaimErrorIssueOutput,
@@ -103,6 +116,9 @@ import {
 	ReleaseErrorIssueOutput,
 	SetIssueSeverityOutput,
 	MergeErrorIssuesOutput,
+	ExplainErrorGroupingOutput,
+	ListSimilarErrorIssuesOutput,
+	DetachErrorFingerprintOutput,
 	TransitionErrorIssueOutput,
 	TransitionErrorIssuesOutput,
 	GetErrorNotificationPolicyOutput,
@@ -158,6 +174,7 @@ import {
 	ServiceDeploymentsOutput,
 } from "./service-activity"
 import { ProfileHotspotsOutput } from "./profiles"
+import { GetIngestSetupOutput, OnboardingStatusUpdateOutput } from "./onboarding"
 import {
 	FindSlowTracesOutput,
 	InspectSpanOutput,
@@ -252,6 +269,7 @@ export const McpToolOutputs = {
 	delete_alert_rule: DeleteAlertRuleOutput,
 	delete_dashboard: DeleteDashboardOutput,
 	acknowledge_alert_incident: AcknowledgeAlertIncidentOutput,
+	resolve_alert_incident: ResolveAlertIncidentOutput,
 	describe_dashboard_schema: DescribeDashboardSchemaOutput,
 	describe_warehouse_tables: DescribeWarehouseTablesOutput,
 	diagnose_service: DiagnoseServiceOutput,
@@ -265,8 +283,13 @@ export const McpToolOutputs = {
 	get_agent_tools_overview: GetAgentToolsOverviewOutput,
 	get_alert_rule: GetAlertRuleOutput,
 	get_dashboard: GetDashboardOutput,
+	get_evaluation_scores: GetEvaluationScoresOutput,
 	get_incident_timeline: GetIncidentTimelineOutput,
+	get_ingest_setup: GetIngestSetupOutput,
 	get_investigation: GetInvestigationOutput,
+	get_metric_exemplars: GetMetricExemplarsOutput,
+	get_mcp_server_overview: GetMcpServerOverviewOutput,
+	list_mcp_servers: ListMcpServersOutput,
 	get_instrumentation_recommendations: GetInstrumentationRecommendationsOutput,
 	get_service_top_operations: GetServiceTopOperationsOutput,
 	profile_hotspots: ProfileHotspotsOutput,
@@ -285,12 +308,20 @@ export const McpToolOutputs = {
 	link_pull_request: LinkPullRequestOutput,
 	list_agent_sessions: ListAgentSessionsOutput,
 	list_alert_checks: ListAlertChecksOutput,
+	list_evaluations: ListEvaluationsOutput,
 	list_ingest_rules: ListIngestRulesOutput,
 	preview_alert_rule: PreviewAlertRuleOutput,
 	list_alert_destinations: ListAlertDestinationsOutput,
 	list_alert_incidents: ListAlertIncidentsOutput,
 	list_alert_rules: ListAlertRulesOutput,
 	list_escalation_chains: ListEscalationChainsOutput,
+	list_alert_flows: ListAlertFlowsOutput,
+	get_alert_flow: GetAlertFlowOutput,
+	validate_alert_flow: ValidateAlertFlowOutput,
+	upsert_alert_flow: UpsertAlertFlowOutput,
+	backtest_alert_flow: BacktestAlertFlowOutput,
+	list_alert_flow_runs: ListAlertFlowRunsOutput,
+	get_alert_flow_run: GetAlertFlowRunOutput,
 	list_maintenance_windows: ListMaintenanceWindowsOutput,
 	list_oncall_schedules: ListOnCallSchedulesOutput,
 	list_alert_silences: ListAlertSilencesOutput,
@@ -314,6 +345,7 @@ export const McpToolOutputs = {
 	list_services: ListServicesOutput,
 	list_source_repositories: ListSourceRepositoriesOutput,
 	mine_log_patterns: MineLogPatternsOutput,
+	onboarding_status_update: OnboardingStatusUpdateOutput,
 	pr_changed_files: PrChangedFilesOutput,
 	pr_context: PrContextOutput,
 	pr_file_diff: PrFileDiffOutput,
@@ -362,6 +394,9 @@ export const McpToolOutputs = {
 	manage_status_page: familyOutput(McpToolFamilyActions.manage_status_page),
 	manage_uptime_monitor: familyOutput(McpToolFamilyActions.manage_uptime_monitor),
 	merge_error_issues: MergeErrorIssuesOutput,
+	explain_error_grouping: ExplainErrorGroupingOutput,
+	list_similar_error_issues: ListSimilarErrorIssuesOutput,
+	detach_error_fingerprint: DetachErrorFingerprintOutput,
 	transition_error_issue: TransitionErrorIssueOutput,
 	transition_error_issues: TransitionErrorIssuesOutput,
 	update_alert_rule: UpdateAlertRuleOutput,

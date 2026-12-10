@@ -53,6 +53,7 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 		}),
 		aliases: P.SERVICE_ALIASES,
 		hints: { readOnly: true },
+		permission: "telemetry:read",
 		phrases: ["Checking deployed versions", "Comparing releases"],
 		handler: Effect.fn("McpTool.serviceDeployments")(function* (params) {
 			const { st, et } = yield* WINDOW.resolve(params, TOOL)
@@ -74,8 +75,10 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 					const executor = yield* WarehouseExecutor
 					const compiled = CH.compile(
 						CH.serviceDeploymentsQuery({
-							serviceName: params.service,
-							environments: params.environment === undefined ? undefined : [params.environment],
+							...(params.service === undefined ? undefined : { serviceName: params.service }),
+							...(params.environment === undefined
+								? undefined
+								: { environments: [params.environment] }),
 							minutePrecision,
 							limit: params.limit,
 						}),

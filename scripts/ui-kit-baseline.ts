@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
 /**
  * Rewrites scripts/oxlint-plugins/ui-kit-baseline.json: the per-file counts the kit-first lint
- * rules (scripts/oxlint-plugins/ui-kit-rules.mjs, ratchet.mjs) still tolerate. Run it after fixing violations;
- * lint reports a file whose count dropped until the baseline follows.
+ * rules (scripts/oxlint-plugins/ui-kit-rules.mjs, consistency-rules.mjs, ratchet.mjs) still
+ * tolerate. Run it after fixing violations; lint reports a file whose count dropped until the
+ * baseline follows.
  *
  * The baseline only shrinks: an entry that would grow, or a new file, fails unless you pass
  * `--allow-increase` (for a rule landing, never for new code).
@@ -65,14 +66,19 @@ const { diagnostics } = Schema.decodeSync(Schema.fromJsonString(Report))(lint.st
 const counts: Record<string, Record<string, number>> = Rec.fromEntries(Arr.map(RULES, (rule) => [rule, {}]))
 for (const { code, filename } of diagnostics) {
 	const rule = code?.match(/^maple\((.+)\)$/)?.[1]
-	if (rule === undefined || !RULES.includes(rule)) continue
-	counts[rule][filename] = (counts[rule][filename] ?? 0) + 1
+	const ruleCounts = rule === undefined ? undefined : counts[rule]
+	if (rule === undefined || !RULES.includes(rule) || ruleCounts === undefined) continue
+	const normalized = filename.replaceAll("\\", "/")
+	ruleCounts[normalized] = (ruleCounts[normalized] ?? 0) + 1
 }
 
 const previous = Schema.decodeSync(Schema.fromJsonString(Baseline))(readFileSync(baselineFile, "utf8"))
 const grew = Arr.flatMap(RULES, (rule) =>
 	Arr.map(
-		Arr.filter(Rec.toEntries(counts[rule]), ([file, count]) => count > (previous[rule]?.[file] ?? 0)),
+		Arr.filter(
+			Rec.toEntries(counts[rule] ?? {}),
+			([file, count]) => count > (previous[rule]?.[file] ?? 0),
+		),
 		([file, count]) => `  ${rule}  ${file}: ${previous[rule]?.[file] ?? 0} → ${count}`,
 	),
 )
@@ -88,7 +94,7 @@ if (grew.length > 0 && !allowIncrease) {
 const sorted = Rec.fromEntries(
 	Arr.map(RULES, (rule) => [
 		rule,
-		Rec.fromEntries(Rec.toEntries(counts[rule]).sort(([a], [b]) => Str.localeCompare(b)(a))),
+		Rec.fromEntries(Rec.toEntries(counts[rule] ?? {}).sort(([a], [b]) => Str.localeCompare(b)(a))),
 	]),
 )
 writeFileSync(baselineFile, `${encodeJsonTabbed(sorted)}\n`)

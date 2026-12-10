@@ -9,7 +9,7 @@
 // not produce (see `buildTranscriptTurns`) — the last three a dispatched
 // fan-out that overlaps in time and so lands as concurrent CHAPTERS.
 
-import type { AiSessionGenAiValues, AiSessionSpan } from "@maple/domain/http"
+import type { AiSessionGenAiValues, AiSessionSpan } from "@maple/domain/http/ai-sessions"
 import { Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 
 import { spanStartMs } from "./session-turns"
@@ -179,37 +179,39 @@ function callAttributes(input: {
 		mapleOutputTokens: 900 + input.callIndex * 220 - reasoning,
 		mapleReasoningTokens: reasoning,
 		mapleCost: 0.11 + input.turnIndex * 0.02 + input.callIndex * 0.04,
-		errorType: input.failed ? "context_length_exceeded" : undefined,
-		inputMessages: input.prompt === undefined ? undefined : userMessages(input.prompt),
-		outputMessages: input.failed
+		...(input.failed ? { errorType: "context_length_exceeded" } : undefined),
+		...(input.prompt === undefined ? undefined : { inputMessages: userMessages(input.prompt) }),
+		...(input.failed
 			? undefined
-			: [
-					{
-						role: "assistant",
-						parts: [
-							{
-								type: "text",
-								// The closing call answers in markdown; the ones that go on
-								// to dispatch a tool stay one plain sentence.
-								content:
-									input.tool === undefined
-										? CLOSING_REPLY
-										: "I'll read the retry handler before changing anything — the fixed delay is only half the story, the idempotency key is what decides whether a duplicate delivery is charged twice.",
-							},
-							...(input.tool === undefined
-								? []
-								: [
-										{
-											type: "tool_call",
-											id: `toolu_${input.turnIndex}_${input.callIndex}`,
-											name: input.tool,
-											arguments: toolArguments(input.tool),
-										},
-									]),
-						],
-					},
-				],
-		responseFinishReasons: input.failed ? undefined : input.tool === undefined ? ["stop"] : ["tool_use"],
+			: {
+					outputMessages: [
+						{
+							role: "assistant",
+							parts: [
+								{
+									type: "text",
+									// The closing call answers in markdown; the ones that go on
+									// to dispatch a tool stay one plain sentence.
+									content:
+										input.tool === undefined
+											? CLOSING_REPLY
+											: "I'll read the retry handler before changing anything — the fixed delay is only half the story, the idempotency key is what decides whether a duplicate delivery is charged twice.",
+								},
+								...(input.tool === undefined
+									? []
+									: [
+											{
+												type: "tool_call",
+												id: `toolu_${input.turnIndex}_${input.callIndex}`,
+												name: input.tool,
+												arguments: toolArguments(input.tool),
+											},
+										]),
+							],
+						},
+					],
+					responseFinishReasons: input.tool === undefined ? ["stop"] : ["tool_use"],
+				}),
 	} satisfies AiSessionGenAiValues
 }
 
@@ -375,6 +377,8 @@ function buildBaseTurns(): readonly AiSessionSpan[] {
 			const tool = plan.tools[call]
 			if (tool !== undefined) {
 				const failedTool = failing && tool === "run_tests" && call === 0
+				const callResult = failedTool ? "exit 1 · 2 failing" : toolResult(tool)
+				const description = toolDescription(tool)
 				spans.push(
 					toolSpan({
 						spanId: `${agentId}-tool-${call}`,
@@ -388,9 +392,9 @@ function buildBaseTurns(): readonly AiSessionSpan[] {
 						genAi: {
 							toolCallId: `toolu_${index}_${call}`,
 							toolCallArguments: toolArguments(tool),
-							toolCallResult: failedTool ? "exit 1 · 2 failing" : toolResult(tool),
-							toolDescription: toolDescription(tool),
-							errorType: failedTool ? "tool_error" : undefined,
+							...(callResult === undefined ? undefined : { toolCallResult: callResult }),
+							...(description === undefined ? undefined : { toolDescription: description }),
+							...(failedTool ? { errorType: "tool_error" } : undefined),
 						},
 					}),
 				)

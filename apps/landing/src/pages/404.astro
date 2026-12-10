@@ -1,6 +1,6 @@
 ---
 import { getRelativeLocaleUrl } from "astro:i18n";
-import { buttonVariants } from "@maple/views/ui/button.styles";
+import { buttonVariants } from "@maple/views/kit/button.styles";
 import Layout from "../layouts/Layout.astro";
 import Nav from "../components/Nav.astro";
 import Footer from "../components/Footer.astro";
@@ -26,7 +26,7 @@ const destinations = [
                 <div class="max-w-[560px]">
                     <h1 id="not-found-title" class="grove__title text-fg">
                         <span class="block text-8xl md:text-[9rem]">404</span>
-                        <span class="mt-3 block text-2xl md:text-3xl tracking-[-0.03em]">Page not found</span>
+                        <span class="mt-3 block text-2xl md:text-3xl tracking-tight">Page not found</span>
                     </h1>
                     <p class="mt-5 max-w-[44ch] text-base md:text-lg leading-relaxed text-fg-muted">
                         Nothing lives at
@@ -42,7 +42,7 @@ const destinations = [
                 <div class="max-w-[880px]">
                     <div class="mt-14 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-px overflow-hidden rounded-xl border border-border bg-border">
                         {destinations.map((d) => (
-                            <a href={d.href} class="bg-bg p-4 transition-colors hover:bg-bg-elevated">
+                            <a href={d.href} class="bg-bg p-4 hover:bg-bg-elevated">
                                 <span class="block text-sm font-medium text-fg">{d.title}</span>
                                 <span class="mt-1 block text-sm text-fg-muted">{d.body}</span>
                             </a>
@@ -52,11 +52,11 @@ const destinations = [
                     <!-- Same recovery links the markdown 404 (src/worker.ts) gives agents. -->
                     <p class="mt-6 text-xs text-fg-muted">
                         Still lost?
-                        <a href="/contact" class="text-fg underline underline-offset-4 hover:text-primary transition-colors">Contact us</a>,
+                        <a href="/contact" class="text-fg underline underline-offset-4 hover:text-primary">Contact us</a>,
                         or browse the
-                        <a href="/sitemap-index.xml" class="text-fg underline underline-offset-4 hover:text-primary transition-colors">sitemap</a>
+                        <a href="/sitemap-index.xml" class="text-fg underline underline-offset-4 hover:text-primary">sitemap</a>
                         and
-                        <a href="/llms.txt" class="text-fg underline underline-offset-4 hover:text-primary transition-colors">llms.txt</a>.
+                        <a href="/llms.txt" class="text-fg underline underline-offset-4 hover:text-primary">llms.txt</a>.
                     </p>
                 </div>
             </div>

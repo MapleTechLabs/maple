@@ -1,18 +1,9 @@
 import { describe, it } from "@effect/vitest"
 import { ok, rejects, strictEqual } from "node:assert"
 import { createHash, randomUUID } from "node:crypto"
-import {
-	existsSync,
-	mkdirSync,
-	mkdtempSync,
-	readdirSync,
-	realpathSync,
-	rmSync,
-	symlinkSync,
-	writeFileSync,
-} from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { join } from "node:path"
 import {
 	activePointerPath,
 	buildingGenerationRoot,
@@ -30,7 +21,7 @@ import { SCHEMA_FINGERPRINT } from "@maple/local-server/schema-identity"
 import { rebuildCatalog } from "@maple/local-server/archives/listing"
 import { planArchiveGc, runArchiveGc, verifyCompletedGcInvariants } from "@maple/local-server/archives/gc"
 import { writeInitialIntent, type GcOperationIntent } from "@maple/local-server/archives/journal"
-import { Array as Arr, String as Str } from "effect"
+import { Effect, Array as Arr, String as Str } from "effect"
 
 // Hostile unit tests for archive garbage collection (Gate 3b). These cover the
 // deterministic deletion-set logic, keep-N retention, fail-closed on
@@ -121,23 +112,25 @@ const seedPublishedGeneration = async (
 			},
 		],
 	}
-	await promoteGeneration(archiveDir, signal, rangeDate, generationId, manifest, building)
+	await Effect.runPromise(
+		promoteGeneration(archiveDir, signal, rangeDate, generationId, manifest, building),
+	)
 	const manifestSha256 = createHash("sha256")
 		.update(JSON.stringify({ ...manifest, createdAt: opts.createdAt }))
 		.digest("hex")
 	if (opts.selectActive) {
-		await selectActiveGeneration(archiveDir, signal, rangeDate, generationId, null)
+		await Effect.runPromise(selectActiveGeneration(archiveDir, signal, rangeDate, generationId, null))
 	}
 	return { generationId, manifestSha256 }
 }
 
 const rebuildSignalCatalog = async (archiveDir: string, signal: string): Promise<void> => {
-	await rebuildCatalog(archiveDir, signal as never)
+	await Effect.runPromise(rebuildCatalog(archiveDir, signal as never))
 }
 
 describe("archive gc planning", () => {
 	it("keep=0 targets all superseded generations and retains only the active", async () => {
-		await withArchive(async (archiveDir, dataDir, scratchRoot) => {
+		await withArchive(async (archiveDir) => {
 			const old = await seedPublishedGeneration(archiveDir, { createdAt: "2026-06-02T00:00:00.000Z" })
 			const mid = await seedPublishedGeneration(archiveDir, { createdAt: "2026-06-03T00:00:00.000Z" })
 			const active = await seedPublishedGeneration(archiveDir, {
@@ -145,7 +138,7 @@ describe("archive gc planning", () => {
 				selectActive: true,
 			})
 			await rebuildSignalCatalog(archiveDir, "traces")
-			const plan = planArchiveGc(archiveDir, 0)
+			const plan = Effect.runSync(planArchiveGc(archiveDir, 0))
 			strictEqual(plan.deleteSet.length, 2)
 			strictEqual(
 				Arr.some(plan.deleteSet, (c) => c.generationId === old.generationId),
@@ -166,8 +159,6 @@ describe("archive gc planning", () => {
 				),
 				true,
 			)
-			void dataDir
-			void scratchRoot
 		})
 	})
 
@@ -182,7 +173,7 @@ describe("archive gc planning", () => {
 				selectActive: true,
 			})
 			await rebuildSignalCatalog(archiveDir, "traces")
-			const plan = planArchiveGc(archiveDir, 1)
+			const plan = Effect.runSync(planArchiveGc(archiveDir, 1))
 			strictEqual(plan.deleteSet.length, 1)
 			strictEqual(Arr.getUnsafe(plan.deleteSet, 0).generationId, oldest.generationId)
 			strictEqual(
@@ -201,7 +192,7 @@ describe("archive gc planning", () => {
 			await seedPublishedGeneration(archiveDir, { createdAt: "2026-06-02T00:00:00.000Z" })
 			await seedPublishedGeneration(archiveDir, { createdAt: "2026-06-03T00:00:00.000Z" })
 			await rebuildSignalCatalog(archiveDir, "traces")
-			const plan = planArchiveGc(archiveDir, 0)
+			const plan = Effect.runSync(planArchiveGc(archiveDir, 0))
 			strictEqual(plan.deleteSet.length, 0, "nothing targeted without an active pointer")
 			ok(
 				Arr.some(plan.excludedRanges, (r) => r.rangeStart === "2026-06-01"),
@@ -212,7 +203,7 @@ describe("archive gc planning", () => {
 
 	it("excludes a range whose active pointer is ambiguous/malformed", async () => {
 		await withArchive(async (archiveDir) => {
-			const old = await seedPublishedGeneration(archiveDir, { createdAt: "2026-06-02T00:00:00.000Z" })
+			await seedPublishedGeneration(archiveDir, { createdAt: "2026-06-02T00:00:00.000Z" })
 			await seedPublishedGeneration(archiveDir, {
 				createdAt: "2026-06-03T00:00:00.000Z",
 				selectActive: true,
@@ -229,11 +220,10 @@ describe("archive gc planning", () => {
 					rangeStart: "2026-06-01",
 				}),
 			)
-			const plan = planArchiveGc(archiveDir, 0)
+			const plan = Effect.runSync(planArchiveGc(archiveDir, 0))
 			// The range is excluded (ambiguous pointer); neither gen is targeted.
 			strictEqual(plan.deleteSet.length, 0)
 			ok(plan.excludedRanges.length >= 1, "range excluded for ambiguous pointer")
-			void old
 		})
 	})
 
@@ -261,7 +251,7 @@ describe("archive gc planning", () => {
 					selectedAt: "2026-06-04T00:00:00.000Z",
 				}),
 			)
-			const plan = planArchiveGc(archiveDir, 0)
+			const plan = Effect.runSync(planArchiveGc(archiveDir, 0))
 			strictEqual(plan.deleteSet.length, 0, "nothing targeted under a stale pointer")
 			ok(
 				Arr.some(
@@ -288,7 +278,7 @@ describe("archive gc planning", () => {
 				active.generationId,
 			)
 			writeFileSync(manifestPath, "{not valid json")
-			const plan = planArchiveGc(archiveDir, 0)
+			const plan = Effect.runSync(planArchiveGc(archiveDir, 0))
 			// Signal excluded entirely; nothing deleted.
 			strictEqual(plan.deleteSet.length, 0)
 			ok(
@@ -300,8 +290,8 @@ describe("archive gc planning", () => {
 
 	it("rejects an invalid keep value", async () => {
 		await withArchive(async (archiveDir) => {
-			await rejects(async () => planArchiveGc(archiveDir, -1), /invalid gc keep/)
-			await rejects(async () => planArchiveGc(archiveDir, 1.5), /invalid gc keep/)
+			await rejects(async () => Effect.runSync(planArchiveGc(archiveDir, -1)), /invalid gc keep/)
+			await rejects(async () => Effect.runSync(planArchiveGc(archiveDir, 1.5)), /invalid gc keep/)
 		})
 	})
 })
@@ -317,7 +307,9 @@ describe("archive gc execution", () => {
 			await rebuildSignalCatalog(archiveDir, "traces")
 			const oldGenPath = generationRoot(archiveDir, "traces", "2026-06-01", old.generationId)
 			ok(existsSync(oldGenPath), "old gen exists before dry-run")
-			const result = await runArchiveGc({ dataDir, archiveDir, scratchRoot, keep: 0, dryRun: true })
+			const result = await Effect.runPromise(
+				runArchiveGc({ dataDir, archiveDir, scratchRoot, keep: 0, dryRun: true }),
+			)
 			strictEqual(result.plan.deleteSet.length, 1)
 			strictEqual(result.deleted.length, 0)
 			ok(existsSync(oldGenPath), "old gen STILL exists after dry-run (nothing mutated)")
@@ -332,7 +324,9 @@ describe("archive gc execution", () => {
 				selectActive: true,
 			})
 			await rebuildSignalCatalog(archiveDir, "traces")
-			const result = await runArchiveGc({ dataDir, archiveDir, scratchRoot, keep: 0, dryRun: false })
+			const result = await Effect.runPromise(
+				runArchiveGc({ dataDir, archiveDir, scratchRoot, keep: 0, dryRun: false }),
+			)
 			strictEqual(result.deleted.length, 1)
 			ok(
 				!existsSync(generationRoot(archiveDir, "traces", "2026-06-01", old.generationId)),
@@ -343,15 +337,17 @@ describe("archive gc execution", () => {
 				"active gen retained",
 			)
 			// The pointer still selects the active generation.
-			const pointer = parseArchiveActivePointer(
-				JSON.parse(
-					require("node:fs").readFileSync(
-						activePointerPath(archiveDir, "traces", "2026-06-01"),
-						"utf8",
+			const pointer = Effect.runSync(
+				parseArchiveActivePointer(
+					JSON.parse(
+						require("node:fs").readFileSync(
+							activePointerPath(archiveDir, "traces", "2026-06-01"),
+							"utf8",
+						),
 					),
+					"traces",
+					"2026-06-01",
 				),
-				"traces",
-				"2026-06-01",
 			)
 			strictEqual(pointer.generationId, active.generationId)
 		})
@@ -365,7 +361,9 @@ describe("archive gc execution", () => {
 				selectActive: true,
 			})
 			await rebuildSignalCatalog(archiveDir, "traces")
-			await runArchiveGc({ dataDir, archiveDir, scratchRoot, keep: 0, dryRun: false })
+			await Effect.runPromise(
+				runArchiveGc({ dataDir, archiveDir, scratchRoot, keep: 0, dryRun: false }),
+			)
 			// No active operation entries (the op dir is moved to completed/; the
 			// empty active/ parent may remain but must hold no operation dirs).
 			const activeDir = join(archiveDir, "operations", "active")
@@ -402,23 +400,27 @@ describe("archive gc dry-run nonmutation with an active operation (Gate 3b repai
 			await rebuildSignalCatalog(archiveDir, "traces")
 			// Seed an active CREATE operation journal (an interrupted op present).
 			const op = randomUUID()
-			await writeInitialIntent({
-				archiveDir,
-				operationId: op,
-				generationId: randomUUID(),
-				signal: "traces",
-				rangeStart: "2026-06-01",
-				checkpointId: randomUUID(),
-				dataDir,
-				scratchRoot,
-				pinId: randomUUID(),
-				pinPurpose: `archive:${op}`,
-				scratchSubdir: `archive-${op}`,
-				baseActiveGenerationId: null,
-			})
+			await Effect.runPromise(
+				writeInitialIntent({
+					archiveDir,
+					operationId: op,
+					generationId: randomUUID(),
+					signal: "traces",
+					rangeStart: "2026-06-01",
+					checkpointId: randomUUID(),
+					dataDir,
+					scratchRoot,
+					pinId: randomUUID(),
+					pinPurpose: `archive:${op}`,
+					scratchSubdir: `archive-${op}`,
+					baseActiveGenerationId: null,
+				}),
+			)
 			const before = snapshot(archiveDir, dataDir)
 			// dry-run must NOT reconcile the active op or delete anything.
-			const result = await runArchiveGc({ dataDir, archiveDir, scratchRoot, keep: 0, dryRun: true })
+			const result = await Effect.runPromise(
+				runArchiveGc({ dataDir, archiveDir, scratchRoot, keep: 0, dryRun: true }),
+			)
 			const after = snapshot(archiveDir, dataDir)
 			strictEqual(before, after, "dry-run mutated durable state with an active op present")
 			// With an active op present, dry-run reports the blocker (no deletion set predicted).
@@ -435,7 +437,7 @@ describe("archive gc dry-run nonmutation with an active operation (Gate 3b repai
 			})
 			await rebuildSignalCatalog(archiveDir, "traces")
 			const before = snapshot(archiveDir, dataDir)
-			await runArchiveGc({ dataDir, archiveDir, scratchRoot, keep: 0, dryRun: true })
+			await Effect.runPromise(runArchiveGc({ dataDir, archiveDir, scratchRoot, keep: 0, dryRun: true }))
 			const after = snapshot(archiveDir, dataDir)
 			strictEqual(before, after, "dry-run mutated durable state on a clean archive")
 		})
@@ -475,7 +477,7 @@ describe("archive gc terminal invariant verification (Gate 3b repair)", () => {
 			} as GcOperationIntent
 			// The target source (the active gen) still exists → must fail closed.
 			await rejects(
-				async () => verifyCompletedGcInvariants(archiveDir, intent),
+				async () => Effect.runPromise(verifyCompletedGcInvariants(archiveDir, intent)),
 				/target source still exists/,
 			)
 		})
@@ -498,14 +500,9 @@ describe("archive gc terminal invariant verification (Gate 3b repair)", () => {
 				updatedAt: "x",
 			} as GcOperationIntent
 			await rejects(
-				async () => verifyCompletedGcInvariants(archiveDir, intent),
+				async () => Effect.runPromise(verifyCompletedGcInvariants(archiveDir, intent)),
 				/completedTargets === targets.length/,
 			)
 		})
 	})
 })
-
-void dirname
-void symlinkSync
-void readdirSync
-void rmSync

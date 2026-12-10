@@ -1,5 +1,4 @@
 import { Array as Arr, Effect, pipe } from "effect"
-import type { ServiceDependenciesOutput } from "../ch/queries/service-map"
 import { WarehouseExecutor } from "./WarehouseExecutor"
 import type { TimeRange, ServiceEdge } from "./types"
 
@@ -15,7 +14,7 @@ export const serviceMap = Effect.fn("Observability.serviceMap")(function* (input
 		"maple.query.environment": input.environment ?? "all",
 	})
 
-	const result = yield* executor.query<ServiceDependenciesOutput>(
+	const result = yield* executor.query(
 		"service_dependencies",
 		{
 			start_time: input.timeRange.startTime,

@@ -1,4 +1,4 @@
-import { createQueryDraft, type QueryBuilderQueryDraft } from "@maple/query-engine/query-builder"
+import { createQueryDraft, type QueryBuilderQueryDraft } from "@maple/query-client/query-builder"
 import type {
 	WidgetDataSourceSchema,
 	WidgetDisplayConfigSchema,

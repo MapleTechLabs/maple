@@ -160,8 +160,7 @@ export class CloudSecurityEventsService extends Context.Service<
 		) {
 			const { connectionId, orgId, accountId } = sender
 			yield* Effect.annotateCurrentSpan({ "maple.aws.connection_id": connectionId, orgId })
-			// A stack left deployed after the module was turned off: acknowledged, not kept. The rollout
-			// flag gates the page only; a failed flag read would drop events AWS does not retry.
+			// A stack left deployed after the module was turned off: acknowledged, not kept.
 			if (!Arr.contains(sender.modules, "security")) return ignored("module_off", orgId)
 			// Until a check has assumed the role, the account is not known to be the customer's.
 			if (sender.verifiedAt === null) return ignored("not_verified", orgId)
@@ -192,6 +191,7 @@ export class CloudSecurityEventsService extends Context.Service<
 				Arr.map(findings, (finding) => ({
 					...finding,
 					orgId,
+					provider: "aws" as const,
 					connectionId,
 					accountId,
 					region,
@@ -199,7 +199,7 @@ export class CloudSecurityEventsService extends Context.Service<
 				})),
 				syncedAt,
 			)
-			yield* store.recordPush({ orgId, connectionId, region, source }, syncedAt)
+			yield* store.recordPush({ orgId, provider: "aws", connectionId, region, source }, syncedAt)
 			return {
 				outcome: "stored",
 				reason: null,

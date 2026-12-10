@@ -16,14 +16,24 @@ import {
 	optionalPlain,
 	planetScaleOAuthEnv,
 	plainWithDefault,
+	searchConsoleOAuthEnv,
 	statusDomainsEnv,
 	supabaseOAuthEnv,
 } from "@maple/infra/env"
 import * as Secrets from "@maple/infra/secrets"
 
-export const apiConfiguredEnv = (stage: MapleStage, region: MapleRegion, domains: MapleDomains) =>
+export const apiConfiguredEnv = (
+	stage: MapleStage,
+	region: MapleRegion,
+	domains: MapleDomains,
+	/** Whether this deploy has a sandbox Worker: repository scans for secrets and misconfigurations run there. */
+	options: { readonly sandbox: boolean } = { sandbox: false },
+) =>
 	merge(
 		mapleServerEnv(stage, region, domains),
+		Secrets.InternalServiceToken.optional,
+		searchConsoleOAuthEnv,
+		...(options.sandbox ? [Secrets.SandboxInternalServiceToken.required] : []),
 		statusDomainsEnv(stage, region),
 		devOrgOverrideEnv(stage),
 		// PR previews only: the shared key behind the sign-in page's preview access form.
@@ -40,6 +50,8 @@ export const apiConfiguredEnv = (stage: MapleStage, region: MapleRegion, domains
 		// Webhook signing secrets; each receiver answers 503 until its secret is set.
 		Secrets.ClerkWebhookSecret.optional,
 		Secrets.AutumnWebhookSecret.optional,
+		// Basic auth for the Google Ads conversion upload; the route answers 503 until it is set.
+		Secrets.GoogleAdsConversionsPassword.optional,
 		// Defaults to MAPLE_INGEST_KEY; set to land product events in another org.
 		Secrets.ProductEventsIngestKey.optional,
 		// Billing details go straight to Stripe; Autumn has no API for them.

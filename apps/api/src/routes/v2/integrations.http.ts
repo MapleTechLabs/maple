@@ -30,6 +30,12 @@ import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
 import * as Policy from "@maple/domain/policy"
 import { Env } from "@maple/backend/platform/Env"
+import {
+	type AppOriginsConfig,
+	OAuthStatePrefix,
+	oauthStatePrefixOf,
+	productOfRequestOrigin,
+} from "@maple/backend/platform/app-origins"
 import { EdgeCacheService } from "@maple/cache"
 import {
 	PLANETSCALE_CALLBACK_PATH,
@@ -37,7 +43,10 @@ import {
 } from "@maple/backend/services/auth/PlanetScaleOAuthService"
 import { PlanetScaleConnectionService } from "@maple/backend/services/integrations/PlanetScaleConnectionService"
 import { PlanetScaleService } from "@maple/backend/services/integrations/PlanetScaleService"
+import { type CallbackOriginConfig, isTrustedCallbackOrigin } from "../../http/callback-origin"
 import { requirePerson } from "./require-person"
+
+export { type CallbackOriginConfig, isTrustedCallbackOrigin }
 
 /**
  * Best-effort origin of the incoming request. `x-forwarded-*` is client-supplied
@@ -61,53 +70,23 @@ export const resolveRequestOrigin = (req: HttpServerRequest.HttpServerRequest): 
 	})
 }
 
-const parseUrl = (url: string): Option.Option<URL> => Option.liftThrowable(() => new URL(url))()
-
-const isLocalHostname = (hostname: string) =>
-	hostname === "localhost" ||
-	Str.endsWith(".localhost")(hostname) ||
-	Str.startsWith("127.")(hostname) ||
-	hostname === "[::1]"
-
-/** The deploy's own origins, from Env; never from request headers. */
-export interface CallbackOriginConfig {
-	readonly MAPLE_APP_BASE_URL: string
-	readonly MAPLE_API_BASE_URL: string
-	/** `production`, `pr-<n>` or `development`. */
-	readonly MAPLE_ENVIRONMENT: string
-}
-
 /**
- * Whether an origin may be used as an OAuth callback origin. The callback is persisted
- * and replayed as `redirect_uri`, and `resolveRequestOrigin` reads client-set headers, so
- * only an explicit allow list passes:
- *
- *   - the configured app and API origins (scheme, host and port all match);
- *   - on a PR preview (`pr-<n>`), that PR's own `app-pr-<n>` / `api-pr-<n>.maple.dev`;
- *   - in development with a local app origin, local hosts (`*.localhost`, loopback).
+ * The OAuth state prefix for a connect flow whose request came from `origin` (the browser's
+ * `Origin` header, carried through the app's API proxy). Only a product's exact app origin marks
+ * it; the marker just picks which of the deploy's own dashboards the callback returns to.
  */
-export const isTrustedCallbackOrigin = (origin: string, config: CallbackOriginConfig): boolean => {
-	const parsed = parseUrl(origin)
-	if (Option.isNone(parsed)) return false
-	const candidate = parsed.value
-	if (candidate.protocol !== "https:" && candidate.protocol !== "http:") return false
-	const configured = Arr.flatMap([config.MAPLE_APP_BASE_URL, config.MAPLE_API_BASE_URL], (url) =>
-		Option.toArray(parseUrl(url)),
-	)
-	if (Arr.some(configured, (url) => url.origin === candidate.origin)) return true
-	const pr = /^pr-(\d+)$/.exec(config.MAPLE_ENVIRONMENT)
-	if (pr !== null) {
-		return [`https://app-pr-${pr[1]}.maple.dev`, `https://api-pr-${pr[1]}.maple.dev`].includes(
-			candidate.origin,
-		)
-	}
-	const appIsLocal = Arr.some(configured, (url) => isLocalHostname(url.hostname))
-	return (
-		config.MAPLE_ENVIRONMENT === "development" &&
-		appIsLocal &&
-		isLocalHostname(Str.toLowerCase(candidate.hostname))
-	)
-}
+export const dashboardStatePrefix = (origin: string | undefined, config: AppOriginsConfig): string =>
+	oauthStatePrefixOf(productOfRequestOrigin(origin, config))
+
+/** Runs a connect flow's start so the state it mints says which dashboard started it. */
+export const startedFromDashboard =
+	(config: AppOriginsConfig) =>
+	<A, E, R>(start: Effect.Effect<A, E, R>) =>
+		Effect.gen(function* () {
+			const request = yield* HttpServerRequest.HttpServerRequest
+			const prefix = dashboardStatePrefix(request.headers.origin, config)
+			return yield* Effect.provideService(start, OAuthStatePrefix, prefix)
+		})
 
 const toPlanetScaleStatus = (status: PlanetScaleIntegrationStatus): V2PlanetScaleIntegration => ({
 	object: "planetscale_integration",
@@ -244,7 +223,7 @@ export const HttpV2PlanetScaleIntegrationsLive = HttpApiBuilder.group(
 					.handle("connect", ({ payload }) =>
 						Effect.gen(function* () {
 							const tenant = yield* CurrentTenant.Context
-							yield* Policy.check(tenant.roles, "integrations:manage", (denial) =>
+							yield* Policy.check(tenant.permissions, "integrations:manage", (denial) =>
 								V2InsufficientPermissions.make(denial.message),
 							)
 							// The OAuth state is bound to `tenant.userId`, who must be the one finishing it.
@@ -270,9 +249,11 @@ export const HttpV2PlanetScaleIntegrationsLive = HttpApiBuilder.group(
 							const result = yield* planetscaleOAuth
 								.startConnect(tenant.orgId, tenant.userId, {
 									callbackUrl: `${origin}${PLANETSCALE_CALLBACK_PATH}`,
-									returnTo: payload.return_to,
+									...(payload.return_to === undefined
+										? undefined
+										: { returnTo: payload.return_to }),
 								})
-								.pipe(tapHttpErrors("PlanetScale connect failed"))
+								.pipe(startedFromDashboard(env), tapHttpErrors("PlanetScale connect failed"))
 							yield* recordHttpAudit("planetscale_integration.connect_started")
 							return {
 								object: "planetscale_integration.connect" as const,
@@ -286,7 +267,7 @@ export const HttpV2PlanetScaleIntegrationsLive = HttpApiBuilder.group(
 							const tenant = yield* CurrentTenant.Context
 							// Gated like `select_organization`: this drives the org picker
 							// while the connection is pending, and both need integrations:manage.
-							yield* Policy.check(tenant.roles, "integrations:manage", (denial) =>
+							yield* Policy.check(tenant.permissions, "integrations:manage", (denial) =>
 								V2InsufficientPermissions.make(denial.message),
 							)
 							const organizations = yield* planetscaleOAuth
@@ -304,14 +285,18 @@ export const HttpV2PlanetScaleIntegrationsLive = HttpApiBuilder.group(
 					.handle("selectOrganization", ({ payload }) =>
 						Effect.gen(function* () {
 							const tenant = yield* CurrentTenant.Context
-							yield* Policy.check(tenant.roles, "integrations:manage", (denial) =>
+							yield* Policy.check(tenant.permissions, "integrations:manage", (denial) =>
 								V2InsufficientPermissions.make(denial.message),
 							)
 							const status = yield* planetscale
 								.finalizeOrgSelection(tenant.orgId, {
 									organization: payload.organization,
-									includeBranches: payload.include_branches,
-									excludeBranches: payload.exclude_branches,
+									...(payload.include_branches === undefined
+										? undefined
+										: { includeBranches: payload.include_branches }),
+									...(payload.exclude_branches === undefined
+										? undefined
+										: { excludeBranches: payload.exclude_branches }),
 								})
 								.pipe(tapHttpErrors("PlanetScale organization selection failed"))
 							yield* recordHttpAudit("planetscale_integration.organization_selected", {
@@ -327,7 +312,7 @@ export const HttpV2PlanetScaleIntegrationsLive = HttpApiBuilder.group(
 					.handle("setMetricsToken", ({ payload }) =>
 						Effect.gen(function* () {
 							const tenant = yield* CurrentTenant.Context
-							yield* Policy.check(tenant.roles, "integrations:manage", (denial) =>
+							yield* Policy.check(tenant.permissions, "integrations:manage", (denial) =>
 								V2InsufficientPermissions.make(denial.message),
 							)
 							const status = yield* planetscale
@@ -350,7 +335,7 @@ export const HttpV2PlanetScaleIntegrationsLive = HttpApiBuilder.group(
 					.handle("updateFeatures", ({ payload }) =>
 						Effect.gen(function* () {
 							const tenant = yield* CurrentTenant.Context
-							yield* Policy.check(tenant.roles, "integrations:manage", (denial) =>
+							yield* Policy.check(tenant.permissions, "integrations:manage", (denial) =>
 								V2InsufficientPermissions.make(denial.message),
 							)
 							const status = yield* planetscale
@@ -378,7 +363,7 @@ export const HttpV2PlanetScaleIntegrationsLive = HttpApiBuilder.group(
 					.handle("disconnect", () =>
 						Effect.gen(function* () {
 							const tenant = yield* CurrentTenant.Context
-							yield* Policy.check(tenant.roles, "integrations:manage", (denial) =>
+							yield* Policy.check(tenant.permissions, "integrations:manage", (denial) =>
 								V2InsufficientPermissions.make(denial.message),
 							)
 							yield* planetscale
@@ -412,7 +397,7 @@ export const HttpV2PlanetScaleIntegrationsLive = HttpApiBuilder.group(
 							const tenant = yield* CurrentTenant.Context
 							// The response carries the webhook HMAC secret: integrations:manage here, and
 							// `requiredScopeForRoute` asks a scoped key for write on this GET.
-							yield* Policy.check(tenant.roles, "integrations:manage", (denial) =>
+							yield* Policy.check(tenant.permissions, "integrations:manage", (denial) =>
 								V2InsufficientPermissions.make(denial.message),
 							)
 							const config = yield* planetscale

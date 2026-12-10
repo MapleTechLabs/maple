@@ -1,7 +1,7 @@
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
 import { Schema } from "effect"
 import { SessionAuthorization } from "./current-tenant"
-import { AnalystAccess } from "./analyst-access"
+import { EndpointAccess, requires } from "./endpoint-access"
 
 // AI model detection: a model string as an instrumentation reported it
 // (`gen_ai.request.model`, an OpenRouter id, a Bedrock id) → the model's
@@ -27,7 +27,7 @@ export class DetectAiModelsRequest extends Schema.Class<DetectAiModelsRequest>("
 }) {}
 
 export const AiModelDetectionSource = Schema.Literals(["openrouter", "heuristic", "unknown"])
-export type AiModelDetectionSource = Schema.Schema.Type<typeof AiModelDetectionSource>
+export type AiModelDetectionSource = typeof AiModelDetectionSource.Type
 
 /** A brand's color on the light canvas and on the dark one, each holding 3:1 there. */
 export const AiModelBrandColor = Schema.Struct({
@@ -76,4 +76,4 @@ export class AiModelsInternalApiGroup extends HttpApiGroup.make("aiModelsInterna
 	.prefix("/internal/ai-models")
 	.middleware(SessionAuthorization)
 	// Every endpoint here only reads, so an analyst may call it.
-	.annotate(AnalystAccess, "read") {}
+	.annotate(EndpointAccess, requires("telemetry:read")) {}

@@ -1,0 +1,312 @@
+import { Array as Arr, Record as Rec, Schema } from "effect"
+import { decodeLogAttributeFilter, logAttributeQueryFilters } from "../../lib/log-attribute-filters"
+import { attributeChipText, toQueryAttributeFilter } from "../../lib/where-clause-filters"
+import { facetChipsOf } from "../../kit/filters/facet-lists"
+import type { LogsFilterInput } from "../log-source"
+import { clauseParams } from "./advanced-filter-sync"
+
+// What the logs explorer shows, as plain data: each app keeps it in its own URL (the dashboard's
+// typed search, Maple Local's hash) under the same names, so a filtered link reads the same in both.
+
+const StringList = Schema.optional(Schema.Array(Schema.String))
+const Contains = Schema.optional(Schema.Literal("contains"))
+
+const attributeFilterLeafFields = {
+	key: Schema.String,
+	value: Schema.String,
+	matchMode: Schema.optionalKey(Schema.Literals(["contains", "exists", "gt", "gte", "lt", "lte"])),
+	negated: Schema.optionalKey(Schema.Boolean),
+}
+
+/** A where clause's attribute predicate, with the other members of an `(a OR b)` group. */
+const AttributeFilterEntry = Schema.Struct({
+	...attributeFilterLeafFields,
+	or: Schema.optionalKey(Schema.Array(Schema.Struct(attributeFilterLeafFields))),
+})
+
+export const LogsMode = Schema.Literals(["list", "patterns"])
+export type LogsMode = typeof LogsMode.Type
+
+export const LogsQuery = Schema.Struct({
+	services: StringList,
+	severities: StringList,
+	deploymentEnvs: StringList,
+	deploymentEnvMatchMode: Contains,
+	namespaces: StringList,
+	namespaceMatchMode: Contains,
+	excludedServices: StringList,
+	excludedSeverities: StringList,
+	excludedDeploymentEnvs: StringList,
+	excludedNamespaces: StringList,
+	/** Exact attribute filters from a row or the sheet: `[!]log:<key>=<value>` / `[!]res:<key>=<value>`. */
+	attrs: StringList,
+	/** The advanced filter's clause; the facet params it sets are synced into their own params. */
+	whereClause: Schema.optional(Schema.String),
+	attributeFilters: Schema.optional(Schema.Array(AttributeFilterEntry)),
+	resourceAttributeFilters: Schema.optional(Schema.Array(AttributeFilterEntry)),
+	/** Attribute keys pinned as stream columns, in pin order. */
+	columns: StringList,
+	/** Substring match on the body. */
+	search: Schema.optional(Schema.String),
+	traceId: Schema.optional(Schema.String),
+	/** `patterns` clusters the matching logs instead of listing them (a source with `logPatterns`). */
+	mode: Schema.optional(LogsMode),
+})
+export type LogsQuery = typeof LogsQuery.Type
+
+/** The keys of `LogsQuery`: what a host copies out of (and back into) its own URL. */
+export const LOGS_QUERY_KEYS = Rec.keys(LogsQuery.fields)
+
+/** The `LogsQuery` part of a wider URL search. */
+export const logsQueryOf = (search: LogsQuery): LogsQuery =>
+	Rec.fromEntries(Arr.map(LOGS_QUERY_KEYS, (key) => [key, search[key]] as const))
+
+export const modeOf = (query: LogsQuery): LogsMode => query.mode ?? "list"
+
+/** The sidebar's facets, by their include param. */
+export const Facet = Schema.Literals(["severities", "deploymentEnvs", "namespaces", "services"])
+export type Facet = typeof Facet.Type
+
+export const EXCLUDED_OF = {
+	severities: "excludedSeverities",
+	deploymentEnvs: "excludedDeploymentEnvs",
+	namespaces: "excludedNamespaces",
+	services: "excludedServices",
+} as const satisfies Record<Facet, keyof LogsQuery>
+
+/** A facet's include param and its excluded twin. */
+export const paramsOf = (facet: Facet) => ({ include: facet, exclude: EXCLUDED_OF[facet] })
+
+type AttributeParam = "attributeFilters" | "resourceAttributeFilters"
+
+const joined = <A, B>(first: ReadonlyArray<A> | undefined, second: ReadonlyArray<B>) => {
+	const all: ReadonlyArray<A | B> = [...(first ?? []), ...second]
+	return all.length > 0 ? all : undefined
+}
+
+/** The `attrs` chips and the advanced filter's attribute predicates, as the requests take them. */
+export const attributeQueryFilters = (query: LogsQuery) => {
+	const chips = logAttributeQueryFilters(query.attrs)
+	const clause = (param: AttributeParam) => Arr.map(query[param] ?? [], toQueryAttributeFilter)
+	return {
+		attributeFilters: joined(chips.attributeFilters, clause("attributeFilters")),
+		resourceAttributeFilters: joined(chips.resourceAttributeFilters, clause("resourceAttributeFilters")),
+	}
+}
+
+/**
+ * The stream's filters. An app-wide namespace pin overrides the query's namespace filters (they
+ * stay in the URL; unpinning restores them).
+ */
+export const listFiltersOf = (query: LogsQuery, pinnedNamespace: string | null): LogsFilterInput => {
+	const isPinned = pinnedNamespace !== null
+	return {
+		serviceNames: query.services,
+		severities: query.severities,
+		environments: query.deploymentEnvs,
+		deploymentEnvMatchMode: query.deploymentEnvMatchMode,
+		namespaces: isPinned ? [pinnedNamespace] : query.namespaces,
+		namespaceMatchMode: isPinned ? undefined : query.namespaceMatchMode,
+		excludedServiceNames: query.excludedServices,
+		excludedSeverities: query.excludedSeverities,
+		excludedEnvironments: query.excludedDeploymentEnvs,
+		excludedNamespaces: isPinned ? undefined : query.excludedNamespaces,
+		search: query.search,
+		traceId: query.traceId,
+		...attributeQueryFilters(query),
+	}
+}
+
+/** The histogram counts the facet-filtered set: the body search narrows only the stream. */
+export const volumeFiltersOf = (query: LogsQuery, pinnedNamespace: string | null): LogsFilterInput => ({
+	...listFiltersOf(query, pinnedNamespace),
+	search: undefined,
+})
+
+/** Facet counts within the attribute-filtered set and the pin, so every option stays pickable. */
+export const facetFiltersOf = (query: LogsQuery, pinnedNamespace: string | null): LogsFilterInput => ({
+	namespaces: pinnedNamespace === null ? undefined : [pinnedNamespace],
+	...attributeQueryFilters(query),
+})
+
+/** How many filters narrow the stream: each non-empty facet or attribute list, the search, the trace scope. */
+export const activeFilterCount = (query: LogsQuery): number =>
+	Arr.filter(
+		[
+			query.services,
+			query.severities,
+			query.deploymentEnvs,
+			query.namespaces,
+			query.excludedServices,
+			query.excludedSeverities,
+			query.excludedDeploymentEnvs,
+			query.excludedNamespaces,
+			query.attrs,
+			query.attributeFilters,
+			query.resourceAttributeFilters,
+		],
+		(values) => (values?.length ?? 0) > 0,
+	).length +
+	(query.search ? 1 : 0) +
+	(query.traceId ? 1 : 0)
+
+/** Any filter narrowing the stream, the search and trace scope included. */
+export const hasActiveFilters = (query: LogsQuery): boolean => activeFilterCount(query) > 0
+
+/**
+ * The query's display state (columns, mode) with every filter key present and `undefined`, so a
+ * host that merges it over its wider URL search clears them there too.
+ */
+export const withoutFilters = (query: LogsQuery): LogsQuery => ({
+	...Rec.fromEntries(Arr.map(LOGS_QUERY_KEYS, (key) => [key, undefined] as const)),
+	columns: query.columns,
+	mode: query.mode,
+})
+
+/** The query without its exclusions: negated facets, attribute chips and clause predicates. */
+export const withoutExclusions = (query: LogsQuery): LogsQuery =>
+	withoutChips(
+		query,
+		Arr.filter(logFilterChips(query), (chip) => chip.negated),
+	)
+
+/** Every excluded value, for the empty state's "why is this empty" hint. */
+export const excludedValues = (query: LogsQuery): ReadonlyArray<string> =>
+	Arr.flatMap(
+		Arr.filter(logFilterChips(query), (chip) => chip.negated),
+		(chip: LogFilterChip) => chip.values,
+	)
+
+const FACETS = [
+	{ label: "Severity", include: "severities", exclude: "excludedSeverities" },
+	{ label: "Service", include: "services", exclude: "excludedServices" },
+	{ label: "Environment", include: "deploymentEnvs", exclude: "excludedDeploymentEnvs" },
+	{ label: "Namespace", include: "namespaces", exclude: "excludedNamespaces" },
+] as const
+
+export type ChipParam = (typeof FACETS)[number]["include" | "exclude"] | "traceId" | "attrs" | AttributeParam
+
+export interface LogFilterChip {
+	readonly param: ChipParam
+	readonly label: string
+	readonly values: ReadonlyArray<string>
+	readonly negated: boolean
+	/** Set on attribute chips: the one `attrs` entry the chip removes, not the whole param. */
+	readonly attr?: string
+	/** Set on advanced-filter attribute chips: the index of the entry the chip removes. */
+	readonly index?: number
+	/** The connector in place of is / is not (advanced-filter attribute chips). */
+	readonly operator?: string | undefined
+}
+
+/** The substring mode an include list carries (`env contains "prod"`); it goes when the list changes. */
+const matchModeOf = (param: string) =>
+	param === "deploymentEnvs"
+		? ("deploymentEnvMatchMode" as const)
+		: param === "namespaces"
+			? ("namespaceMatchMode" as const)
+			: undefined
+
+/** The query with `param`'s substring mode cleared, if it has one. */
+export const withoutMatchMode = (query: LogsQuery, param: string): LogsQuery => {
+	const mode = matchModeOf(param)
+	return mode === undefined ? query : { ...query, [mode]: undefined }
+}
+
+/** The applied filters, exclusions first; the trace scope leads them all. */
+export const logFilterChips = (query: LogsQuery): ReadonlyArray<LogFilterChip> => {
+	const attrs = Arr.flatMap(query.attrs ?? [], (entry) => {
+		const filter = decodeLogAttributeFilter(entry)
+		return filter ? [{ entry, filter }] : []
+	})
+	const facetChips = (isNegated: boolean): ReadonlyArray<LogFilterChip> =>
+		Arr.map(
+			facetChipsOf(FACETS, (param) => query[param], isNegated),
+			({ param, label, values }) => {
+				const mode = matchModeOf(param)
+				const operator = mode !== undefined && query[mode] === "contains" ? "contains" : undefined
+				return { param, label, values, negated: isNegated, operator }
+			},
+		)
+	const attrChips = (isNegated: boolean): ReadonlyArray<LogFilterChip> =>
+		Arr.map(
+			Arr.filter(attrs, (a) => a.filter.negated === isNegated),
+			({ entry, filter }) => ({
+				param: "attrs" as const,
+				label: filter.key,
+				values: [filter.value],
+				negated: isNegated,
+				attr: entry,
+			}),
+		)
+	const clauseChips = (isNegated: boolean): ReadonlyArray<LogFilterChip> =>
+		Arr.flatMap(["attributeFilters", "resourceAttributeFilters"] as const, (param) =>
+			Arr.flatMap(query[param] ?? [], (entry, index) => {
+				if ((entry.negated === true) !== isNegated) return []
+				const text = attributeChipText(param === "resourceAttributeFilters" ? "resource." : "", entry)
+				const values = text.value === "" ? [] : [text.value]
+				return [
+					{ param, label: text.label, values, operator: text.operator, negated: isNegated, index },
+				]
+			}),
+		)
+	return [
+		...(query.traceId
+			? [{ param: "traceId" as const, label: "Trace", values: [query.traceId], negated: false }]
+			: []),
+		...facetChips(true),
+		...attrChips(true),
+		...clauseChips(true),
+		...facetChips(false),
+		...attrChips(false),
+		...clauseChips(false),
+	]
+}
+
+/** The query with these chips' filters removed: a facet chip clears its param, an attribute chip its entry. */
+export const withoutChips = (query: LogsQuery, chips: ReadonlyArray<LogFilterChip>): LogsQuery => {
+	const cleared = Rec.fromEntries(
+		Arr.flatMap(
+			Arr.filter(chips, (chip) => chip.attr === undefined && chip.index === undefined),
+			(chip: LogFilterChip): ReadonlyArray<readonly [string, undefined]> => {
+				const mode = matchModeOf(chip.param)
+				return mode === undefined
+					? [[chip.param, undefined]]
+					: [
+							[chip.param, undefined],
+							[mode, undefined],
+						]
+			},
+		),
+	)
+	const dropped = new Set(Arr.flatMap(chips, (chip) => (chip.attr === undefined ? [] : [chip.attr])))
+	const attrs = Arr.filter(query.attrs ?? [], (entry) => !dropped.has(entry))
+	const kept = (param: AttributeParam) => {
+		const indexes = new Set(
+			Arr.flatMap(chips, (chip) =>
+				chip.param === param && chip.index !== undefined ? [chip.index] : [],
+			),
+		)
+		const rest = Arr.filter(query[param] ?? [], (_, index) => !indexes.has(index))
+		return rest.length > 0 ? rest : undefined
+	}
+	// A chip the advanced filter set takes the clause with it: the panel no longer describes the list.
+	const owned = clauseParams(query.whereClause)
+	const isClauseEdited = Arr.some(chips, (chip) => owned.includes(chip.param))
+	return {
+		...query,
+		...cleared,
+		attrs: attrs.length > 0 ? attrs : undefined,
+		attributeFilters: kept("attributeFilters"),
+		resourceAttributeFilters: kept("resourceAttributeFilters"),
+		whereClause: isClauseEdited ? undefined : query.whereClause,
+	}
+}
+
+/** The chip's id: its param, `attrs:<entry>` or `<param>:<index>`. */
+export const chipId = (chip: LogFilterChip): string =>
+	chip.attr !== undefined
+		? `attrs:${chip.attr}`
+		: chip.index !== undefined
+			? `${chip.param}:${chip.index}`
+			: chip.param

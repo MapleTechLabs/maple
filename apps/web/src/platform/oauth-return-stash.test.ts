@@ -5,7 +5,7 @@ import {
 } from "@maple/domain/http"
 import { Effect, Option, Array as Arr } from "effect"
 import { describe, expect, test } from "vitest"
-import { completeOAuthReturnWith } from "../page/integrations/oauth-return"
+import { completeOAuthReturnWith } from "../pages/integrations/model/oauth-return"
 import { captureOAuthReturn, peekOAuthReturn, type ReturnStorage } from "./oauth-return-stash"
 
 /** A tab's sessionStorage. */

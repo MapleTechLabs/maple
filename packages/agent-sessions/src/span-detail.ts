@@ -11,7 +11,7 @@
 // timestamps in the data, so none are returned, and a span that captured no
 // messages yields an empty list, not a placeholder transcript.
 
-import type { AiSessionSpan } from "@maple/domain/http"
+import type { AiSessionSpan } from "@maple/domain/http/ai-sessions"
 import { Option, Schema, Array as Arr, String as Str } from "effect"
 
 import { classifyAiSpan, isLlmCall } from "./session-turns"

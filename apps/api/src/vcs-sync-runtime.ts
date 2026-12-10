@@ -1,7 +1,12 @@
 import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
 import { Cause, Effect, Layer, Option } from "effect"
 import { EventBaseLive } from "@maple/backend/platform/DatabasePgLive"
-import { GithubAppClientSecret, GithubAppPrivateKey, GithubAppWebhookSecret } from "@maple/infra/secrets"
+import {
+	GithubAppClientSecret,
+	GithubAppPrivateKey,
+	GithubAppWebhookSecret,
+	SandboxInternalServiceToken,
+} from "@maple/infra/secrets"
 
 import { VcsScheduledSyncService } from "@maple/backend/services/integrations/vcs/VcsScheduledSyncService"
 import {
@@ -25,6 +30,7 @@ import {
 } from "@maple/backend/services/pr-review/pull-request-comment-handler"
 import { CiTraceSinkLive } from "@maple/backend/services/integrations/ci-traces/CiTraceService"
 import { DependencyScanSinkLive } from "@maple/backend/services/dependency-scan/DependencyScanner"
+import { RepoScanSinkFromSandbox } from "@maple/backend/services/repo-scan/live"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { AuditTrailEventSinkLive } from "@maple/backend/services/audit-trail/AuditTrailService"
 import { AuditEventsLive } from "./audit-events-runtime"
@@ -72,6 +78,8 @@ export const VcsSyncLive = VcsSyncService.layer.pipe(
 	Layer.provide(CiTraceSinkLive),
 	// Lockfile scans for known vulnerable dependencies, on pushes and installation syncs.
 	Layer.provide(DependencyScanSinkLive),
+	// Secrets and infrastructure-as-code misconfigurations, scanned in the repository sandbox.
+	Layer.provide(RepoScanSinkFromSandbox),
 	// Organization, member, repository and protection changes, written to the audit log.
 	Layer.provide(AuditTrailEventSinkLive.pipe(Layer.provide(AuditEventsLive))),
 	// No embedder here: the review's feedback filter runs where the review agent does.
@@ -81,6 +89,7 @@ export const VcsSyncLive = VcsSyncService.layer.pipe(
 			GithubAppPrivateKey.layer,
 			GithubAppClientSecret.layer,
 			GithubAppWebhookSecret.layer,
+			SandboxInternalServiceToken.layer,
 			EdgeCacheServiceLive,
 			FindingEmbedder.none,
 		),
@@ -119,6 +128,20 @@ export const runScheduledSync = Effect.gen(function* () {
 		),
 	),
 	Effect.withSpan("VcsScheduledSync.tick"),
+)
+
+// The refused-push cron: enqueue a rule suite scan per GitHub installation that collects them.
+export const runRuleSuiteScan = Effect.gen(function* () {
+	const scheduler = yield* VcsScheduledSyncService
+	const enqueued = yield* scheduler.runRuleSuiteScan
+	yield* Effect.annotateCurrentSpan({ "vcs.rule_suites.enqueued": enqueued })
+}).pipe(
+	Effect.tapCause((cause) =>
+		Effect.logError("[VCS] rule suite scan tick failed").pipe(
+			Effect.annotateLogs({ error: summarizeCause(cause) }),
+		),
+	),
+	Effect.withSpan("VcsRuleSuiteScan.tick"),
 )
 
 // No DLQ exists, so on the final delivery (attempt > max_retries) we persist a terminal status

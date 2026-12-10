@@ -1,21 +1,21 @@
 ---
-title: "Pulumi"
-description: "Manage Maple dashboards, alert rules, notification destinations, uptime monitors, scrape targets and API keys from Pulumi programs in TypeScript or Go."
+title: "Maple Pulumi provider (TypeScript & Go)"
+description: "Manage Maple dashboards, alert rules, destinations, uptime monitors, status pages, scrape targets, and API keys with Pulumi in TypeScript or Go."
 group: "Infrastructure as Code"
 order: 5
 icon: "pulumi"
 navLabel: "Pulumi"
 ---
 
-The Maple provider for [Pulumi](https://www.pulumi.com) manages Maple configuration from a Pulumi program: dashboards, alert rules and their destinations, uptime monitors, scrape targets and API keys. It is the [Terraform provider](/docs/iac/terraform) packaged for Pulumi, so it has the same resources, the same validation and talks to the same public [v2 API](/docs/reference/api).
+The Maple provider for [Pulumi](https://www.pulumi.com) manages Maple configuration from a Pulumi program: dashboards, alert rules and their destinations, uptime monitors, status pages, scrape targets and API keys. It is the [Terraform provider](/docs/iac/terraform) packaged for Pulumi, so it has the same resources and the same validation, and it talks to the same public [v2 API](/docs/reference/api).
 
-|            |                                                                                 |
-| ---------- | ------------------------------------------------------------------------------- |
-| TypeScript | [`@maple-dev/pulumi`](https://www.npmjs.com/package/@maple-dev/pulumi)          |
-| Go         | `github.com/MapleTechLabs/pulumi-maple/sdk/go/maple`, 0.2.0 or later            |
-| Pulumi     | 3.0 or later                                                                    |
-| Source     | [MapleTechLabs/pulumi-maple](https://github.com/MapleTechLabs/pulumi-maple)     |
-| Fields     | [Terraform resources](/docs/iac/terraform-resources), with names in `camelCase` |
+|            |                                                                                        |
+| ---------- | -------------------------------------------------------------------------------------- |
+| TypeScript | [`@maple-dev/pulumi`](https://www.npmjs.com/package/@maple-dev/pulumi), 0.3.0 or later |
+| Go         | `github.com/MapleTechLabs/pulumi-maple/sdk/go/maple`, 0.3.0 or later                   |
+| Pulumi     | 3.0 or later                                                                           |
+| Source     | [MapleTechLabs/pulumi-maple](https://github.com/MapleTechLabs/pulumi-maple)            |
+| Fields     | [Terraform resources](/docs/iac/terraform-resources), with names in `camelCase`        |
 
 ## Quick start
 
@@ -126,11 +126,12 @@ The rule shows up under **Alerts** in Maple. Change it in the program and run `p
 | `maple.AlertDestination` | [`maple_alert_destination`](/docs/iac/terraform-resources#maple_alert_destination) |
 | `maple.AlertRule`        | [`maple_alert_rule`](/docs/iac/terraform-resources#maple_alert_rule)               |
 | `maple.UptimeMonitor`    | [`maple_uptime_monitor`](/docs/iac/terraform-resources#maple_uptime_monitor)       |
+| `maple.StatusPage`       | [`maple_status_page`](/docs/iac/terraform-resources#maple_status_page)             |
 | `maple.ScrapeTarget`     | [`maple_scrape_target`](/docs/iac/terraform-resources#maple_scrape_target)         |
 | `maple.ApiKey`           | [`maple_api_key`](/docs/iac/terraform-resources#maple_api_key)                     |
 | `maple.getIngestKeys`    | [`maple_ingest_keys`](/docs/iac/terraform-resources#maple_ingest_keys) (function)  |
 
-Every field is the Terraform attribute in `camelCase`: `signal_type` is `signalType`, `destination_ids` is `destinationIds`. The [Terraform resource reference](/docs/iac/terraform-resources) lists each one, which are required and which take Maple's default when left out. Your editor shows the same through the SDK's types.
+Every field is the Terraform attribute in `camelCase`: `signal_type` is `signalType`, `destination_ids` is `destinationIds`, `group_by` is `groupBy`. Version 0.1.0 named that last field `groupBies`; 0.2.0 fixed it. `maple.StatusPage` needs 0.3.0 or later. The [Terraform resource reference](/docs/iac/terraform-resources) lists each field, which fields are required and which take Maple's default when left out. Your editor shows the same through the SDK's types.
 
 ## Bring existing configuration under Pulumi
 
@@ -157,7 +158,7 @@ new maple.UptimeMonitor("api", {
 })
 ```
 
-A value Maple fills in that you did not write, such as an HTTP monitor's `method: "GET"`, is not a change. A value you wrote that is different in Maple is, and the next `pulumi up` puts yours back.
+A value Maple fills in that you did not write, such as an HTTP monitor's `method: "GET"`, is not a change. A value you wrote that is different in Maple is a change, and the next `pulumi up` puts yours back.
 
 The quickest way to get a dashboard's widget documents is to build it in Maple and import it.
 
@@ -177,7 +178,7 @@ Reading ingest keys needs a key created by an org admin.
 
 ## Rotate API keys
 
-Set `rotate` on an API key to any value and change it to roll the key. Pulumi creates a replacement with the same name and scopes first, then revokes the old key, so anything that reads the key's `secret` picks up the new one in the same `pulumi up`:
+Set `rotate` on an API key to any value. Change the value to roll the key. Pulumi creates a replacement with the same name and scopes first, then revokes the old key, so anything that reads the key's `secret` picks up the new one in the same `pulumi up`:
 
 ```typescript
 const grafana = new maple.ApiKey("grafana", {
@@ -189,8 +190,14 @@ const grafana = new maple.ApiKey("grafana", {
 export const grafanaKey = grafana.secret
 ```
 
-This is the one difference from Terraform, which rolls the key in place: Pulumi cannot change a resource's ID during an update, so a rotation is a replacement. Changing any other field of a key, such as its scopes, replaces it too.
+Rotation is the one difference from Terraform, which rolls the key in place. Pulumi cannot change a resource's ID during an update, so a rotation is a replacement. Changing any other field of a key, such as its scopes, replaces it too.
 
 ## Removing things
 
-`pulumi destroy`, or deleting a resource from the program, deletes the dashboard, rule, destination, monitor or scrape target in Maple and revokes an API key. Removing an optional field clears it in Maple, except for the fields marked **default** in the [resource reference](/docs/iac/terraform-resources), which keep their last value.
+`pulumi destroy`, or deleting a resource from the program, deletes the dashboard, rule, destination, monitor, status page, or scrape target in Maple and revokes an API key. Removing an optional field clears it in Maple, except for the fields marked **default** in the [resource reference](/docs/iac/terraform-resources), which keep their last value (a few status page fields reset to a fixed default instead).
+
+## Next steps
+
+- [Terraform resources](/docs/iac/terraform-resources): full field reference for every resource (use `camelCase` in Pulumi).
+- [Alert rules](/docs/alerting/alert-rules): configure signals, thresholds, and notification routing.
+- [Build dashboards](/docs/dashboards/build-dashboards): build charts, templates, and variables.

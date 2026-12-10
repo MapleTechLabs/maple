@@ -31,7 +31,7 @@ import {
 	PrReviewReport,
 	type PrReviewFeedbackScope,
 	type PrReviewModel,
-	type PrReviewRepositoryConfig,
+	PrReviewRepositoryConfig,
 	type PrReviewSeverity,
 	type PrReviewSkipReason,
 	type PrReviewStatus,
@@ -47,6 +47,7 @@ import {
 	confidencePrReview,
 	type PrReviewAutoApproval,
 	prReviewAutoApproval,
+	prReviewDiffMayApprove,
 	prReviewDiffSignals,
 	isPrReviewDefectHistory,
 	prReviewConfidenceTone,
@@ -141,6 +142,7 @@ import {
 	wordSettledIssues,
 	nextHandles,
 	pathIgnored,
+	generatedPathsFromGitattributes,
 	renderFollowUp,
 	renderIgnoredPaths,
 	resolvedByHandle,
@@ -176,6 +178,21 @@ export const PR_REVIEW_RULE_FILES = ["CLAUDE.md", "AGENTS.md", ".maple/review.md
 
 /** Rules beyond this are cut; the agent can still read the rest when a decision needs it. */
 const RULES_MAX_CHARS = 30_000
+
+/** Read at the base beside the rule files: the paths it marks `linguist-generated` are never due. */
+const GITATTRIBUTES = ".gitattributes"
+
+/** The settings a pass runs under: the maintainers' ignored paths plus the generated ones. */
+export const withGeneratedPaths = (
+	config: PrReviewRepositoryConfig,
+	generated: ReadonlyArray<string>,
+): PrReviewRepositoryConfig =>
+	generated.length === 0
+		? config
+		: PrReviewRepositoryConfig.make({
+				...config,
+				ignorePaths: Arr.dedupe([...(config.ignorePaths ?? []), ...generated]),
+			})
 
 /** A rule file as read at the base commit. */
 export interface RepositoryRuleFile {
@@ -1285,6 +1302,26 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 			const update = (orgId: OrgId, reviewId: PrReviewId, values: PG.UpdateSetOf<typeof PrReviews>) =>
 				updateWhere(orgId, reviewId, undefined, values)
 
+			/** A write for one completed attempt; a no-op once the row was reclaimed for a new one. */
+			const updateAttempt = (
+				orgId: OrgId,
+				reviewId: PrReviewId,
+				commentAttempt: number,
+				values: PG.UpdateSetOf<typeof PrReviews>,
+			) =>
+				dbExecute((db) =>
+					db.run(
+						PG.update(PrReviews)
+							.set(values)
+							.where(($) => [
+								$.orgId.eq(orgId),
+								$.id.eq(reviewId),
+								$.status.eq("completed"),
+								$.commentAttempt.eq(commentAttempt),
+							]),
+					),
+				)
+
 			const toTracked = (row: PrReviewFindingRow): TrackedFinding => ({
 				id: row.id,
 				handle: row.handle,
@@ -1323,6 +1360,10 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 								wholeDiff: PG.sql(
 									PG.bool,
 								)`coalesce((${$.reportJson}->>'wholeDiff')::boolean, false)`,
+								// Reviewed files the pass left unread: the next pass is due them too.
+								unreviewed: PG.sql(
+									PG.array(PG.text),
+								)`array(select jsonb_array_elements_text(coalesce(${$.reportJson}->'unreviewed', '[]'::jsonb)))`,
 							}))
 							.where(($) => [
 								$.orgId.eq(orgId),
@@ -1566,7 +1607,11 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 							Effect.gen(function* () {
 								const hits = yield* provider
 									.searchCode(installation, ref, `"${item.name}"`, { limit: 10 })
-									.pipe(Effect.catchCause(() => Effect.succeed([])))
+									.pipe(
+										Effect.catchCause((cause) =>
+											Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.succeed([]),
+										),
+									)
 								const paths = Arr.filter(
 									[...new Set([item.path, ...Arr.map(hits, (hit) => hit.path)])],
 									isRuntimeSource,
@@ -1583,7 +1628,11 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 													? []
 													: [{ name: item.name, path, line }]
 											}),
-											Effect.catchCause(() => Effect.succeed([])),
+											Effect.catchCause((cause) =>
+												Cause.hasInterruptsOnly(cause)
+													? Effect.interrupt
+													: Effect.succeed([]),
+											),
 										),
 									{ concurrency: 3 },
 								)
@@ -1600,12 +1649,14 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 					Effect.timeout("20 seconds"),
 					Effect.withSpan("PrReviewService.telemetryFor"),
 					Effect.catchCause((cause) =>
-						Effect.logWarning(
-							"[PrReview] could not read production telemetry; reviewing the diff alone",
-						).pipe(
-							Effect.annotateLogs({ orgId, cause: summarizeCause(cause) }),
-							Effect.as(undefined),
-						),
+						Cause.hasInterruptsOnly(cause)
+							? Effect.interrupt
+							: Effect.logWarning(
+									"[PrReview] could not read production telemetry; reviewing the diff alone",
+								).pipe(
+									Effect.annotateLogs({ orgId, cause: summarizeCause(cause) }),
+									Effect.as(undefined),
+								),
 					),
 				)
 
@@ -1631,7 +1682,9 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 						({ name }) =>
 							provider.searchCode(installation, ref, `"${name}"`, { limit: 5 }).pipe(
 								Effect.map((hits) => [[name, searchVerdict(name, hits)] as const]),
-								Effect.catchCause(() => Effect.succeed([])),
+								Effect.catchCause((cause) =>
+									Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.succeed([]),
+								),
 							),
 						{ concurrency: 2 },
 					)
@@ -1652,43 +1705,87 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 					Effect.timeout("15 seconds"),
 					Effect.withSpan("PrReviewService.diffFactsFor"),
 					Effect.catchCause((cause) =>
-						Effect.logWarning(
-							"[PrReview] could not read the diff for the before-merge steps",
-						).pipe(
-							Effect.annotateLogs({ orgId, number, cause: summarizeCause(cause) }),
-							Effect.as(undefined),
-						),
+						Cause.hasInterruptsOnly(cause)
+							? Effect.interrupt
+							: Effect.logWarning(
+									"[PrReview] could not read the diff for the before-merge steps",
+								).pipe(
+									Effect.annotateLogs({ orgId, number, cause: summarizeCause(cause) }),
+									Effect.as(undefined),
+								),
 					),
 				)
 
 			/**
-			 * The repository's rule files at the base, for the kickoff. Best effort: `undefined` when
-			 * any read fails, and the agent reads them itself as it did before.
+			 * The repository's rule files at the base, for the kickoff, and the paths its
+			 * `.gitattributes` marks generated. Best effort: `undefined` when any read fails, and the
+			 * agent reads the rules itself as it did before.
 			 */
 			const repositoryRules = (orgId: OrgId, repo: VcsRepo, ref: string) =>
 				Effect.gen(function* () {
 					const target = yield* upstreamFor(orgId, repo)
 					if (Option.isNone(target)) return undefined
 					const { provider, installation, ref: repoRef } = target.value
-					const files = yield* Effect.forEach(
-						PR_REVIEW_RULE_FILES,
-						(path) => provider.fetchSourceFile(installation, repoRef, path, ref),
+					const [files, generated] = yield* Effect.all(
+						[
+							Effect.forEach(
+								PR_REVIEW_RULE_FILES,
+								(path) => provider.fetchSourceFile(installation, repoRef, path, ref),
+								{ concurrency: "unbounded" },
+							),
+							generatedPathsAt(orgId, repo, ref),
+						],
 						{ concurrency: "unbounded" },
 					)
-					return Arr.flatMap(files, (file) =>
-						Option.isSome(file) ? [{ path: file.value.path, content: file.value.content }] : [],
-					)
+					return {
+						rules: Arr.flatMap(files, (file) =>
+							Option.isSome(file)
+								? [{ path: file.value.path, content: file.value.content }]
+								: [],
+						),
+						generated: generated ?? [],
+					}
 				}).pipe(
 					// The review starts without them rather than late.
 					Effect.timeout("5 seconds"),
 					Effect.withSpan("PrReviewService.repositoryRules"),
 					Effect.catchCause((cause) =>
-						Effect.logWarning(
-							"[PrReview] could not read the repository rules; the agent reads them",
-						).pipe(
-							Effect.annotateLogs({ orgId, cause: summarizeCause(cause) }),
-							Effect.as(undefined),
-						),
+						Cause.hasInterruptsOnly(cause)
+							? Effect.interrupt
+							: Effect.logWarning(
+									"[PrReview] could not read the repository rules; the agent reads them",
+								).pipe(
+									Effect.annotateLogs({ orgId, cause: summarizeCause(cause) }),
+									Effect.as(undefined),
+								),
+					),
+				)
+
+			/**
+			 * The paths the base's `.gitattributes` marks generated, which a pass never reads.
+			 * `undefined` when it could not be read; an absent file marks none.
+			 */
+			const generatedPathsAt = (orgId: OrgId, repo: VcsRepo, ref: string) =>
+				Effect.gen(function* () {
+					const target = yield* upstreamFor(orgId, repo)
+					if (Option.isNone(target)) return undefined
+					const { provider, installation, ref: repoRef } = target.value
+					const file = yield* provider.fetchSourceFile(installation, repoRef, GITATTRIBUTES, ref)
+					return Option.match(file, {
+						onNone: (): ReadonlyArray<string> => [],
+						onSome: (found) => generatedPathsFromGitattributes(found.content),
+					})
+				}).pipe(
+					// Inside the rules read's own 5 seconds, so a slow read drops only these, not the rules.
+					Effect.timeout("3 seconds"),
+					Effect.withSpan("PrReviewService.generatedPathsAt"),
+					Effect.catchCause((cause) =>
+						Cause.hasInterruptsOnly(cause)
+							? Effect.interrupt
+							: Effect.logWarning("[PrReview] could not read the generated paths").pipe(
+									Effect.annotateLogs({ orgId, cause: summarizeCause(cause) }),
+									Effect.as(undefined),
+								),
 					),
 				)
 
@@ -1707,6 +1804,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 			 * Put a status notice on the review's own comment and its check run, so the
 			 * review shows as running in CI. Best effort, each on its own: a review that cannot say
 			 * it started still runs, and its finished result replaces both anyway.
+			 * `attempt`: the comment to write, when the caller holds one; else the row's current one.
 			 */
 			const postReviewStatus = (
 				orgId: OrgId,
@@ -1714,23 +1812,28 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 				repo: VcsRepo,
 				number: number,
 				notice: PrReviewStatusNotice,
+				attempt?: number,
 			) =>
 				Effect.gen(function* () {
 					const target = yield* upstreamFor(orgId, repo)
 					if (Option.isNone(target)) return
 					const { provider, installation, ref } = target.value
-					const attempt = yield* commentAttemptOf(orgId, reviewId)
-					const marker = prReviewCommentMarker(reviewId, attempt)
+					const marker = prReviewCommentMarker(
+						reviewId,
+						attempt ?? (yield* commentAttemptOf(orgId, reviewId)),
+					)
 					const warn = (what: string) =>
 						Effect.catchCause((cause: Cause.Cause<unknown>) =>
-							Effect.logWarning(`[PrReview] could not post the review status ${what}`).pipe(
-								Effect.annotateLogs({
-									orgId,
-									number,
-									status: notice.kind,
-									cause: summarizeCause(cause),
-								}),
-							),
+							Cause.hasInterruptsOnly(cause)
+								? Effect.interrupt
+								: Effect.logWarning(`[PrReview] could not post the review status ${what}`).pipe(
+										Effect.annotateLogs({
+											orgId,
+											number,
+											status: notice.kind,
+											cause: summarizeCause(cause),
+										}),
+									),
 						)
 					yield* Effect.all(
 						[
@@ -1754,14 +1857,16 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 					)
 				}).pipe(
 					Effect.catchCause((cause) =>
-						Effect.logWarning("[PrReview] could not post the review status").pipe(
-							Effect.annotateLogs({
-								orgId,
-								number,
-								status: notice.kind,
-								cause: summarizeCause(cause),
-							}),
-						),
+						Cause.hasInterruptsOnly(cause)
+							? Effect.interrupt
+							: Effect.logWarning("[PrReview] could not post the review status").pipe(
+									Effect.annotateLogs({
+										orgId,
+										number,
+										status: notice.kind,
+										cause: summarizeCause(cause),
+									}),
+								),
 					),
 					Effect.withSpan("PrReviewService.postReviewStatus", {
 						attributes: { orgId, "maple.pr_review.status_notice": notice.kind },
@@ -1987,12 +2092,14 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 				headSha: GitCommitSha,
 				baseSha: GitCommitSha | undefined,
 				nowMs: number,
+				config: PrReviewRepositoryConfig,
 			) {
 				const history = yield* loadReviewHistory(orgId, repo.id, number)
-				const previousSha = Option.getOrUndefined(
+				const previous = Option.getOrUndefined(
 					Arr.findFirst(history, (review) => review.headSha !== headSha),
-				)?.headSha
-				if (previousSha === undefined) return undefined
+				)
+				if (previous === undefined) return undefined
+				const previousSha = previous.headSha
 				const tracked = yield* loadTracked(orgId, repo.id, number)
 				const upstream = yield* upstreamFor(orgId, repo)
 				let changes: PullRequestDelta | undefined
@@ -2022,17 +2129,62 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 				const replies = latestReplies([...open, ...dismissed], synced.threads)
 				// A defect fixed since the last whole-diff pass, or one still open that this push may
 				// fix: this pass re-reads every file, so the fix is checked in the pass that sees it.
-				const recheck =
+				const defectRecheck =
 					uncheckedFixes(history, tracked) > 0 || Arr.some(open, isPrReviewDefectHistory)
+				// Only a pass over every file may approve, so a repository that approves reads the whole
+				// diff again whenever the pull request's history and Maple's own read of the diff still
+				// allow an approval. A warning ever dismissed or held back refuses for good.
+				const isIssue = (finding: { readonly severity: PrReviewSeverity }) =>
+					finding.severity !== "info"
+				const approvalRecheck =
+					!defectRecheck &&
+					config.autoApprove === true &&
+					Option.isSome(upstream) &&
+					!Arr.some(dismissed, isIssue) &&
+					(yield* loadHeldBack(orgId, repo.id, number)).length === 0 &&
+					(yield* upstream.value.provider
+						.fetchPullRequestFiles(upstream.value.installation, upstream.value.ref, number)
+						.pipe(
+							Effect.map(
+								({ files, truncated }) =>
+									// A file under an ignored path refuses whatever the pass says.
+									!Arr.some(files, (file) => pathIgnored(file.path, config.ignorePaths)) &&
+									prReviewDiffMayApprove(
+										prReviewDiffSignals({
+											files,
+											truncated,
+											isIgnored: () => false,
+										}),
+									),
+							),
+							// Unknown reads as no: the push is reviewed as it would be without approval.
+							Effect.timeout("15 seconds"),
+							Effect.catchCause(() =>
+								Effect.annotateCurrentSpan(
+									"maple.pr_review.recheck_listing_failed",
+									true,
+								).pipe(Effect.as(false)),
+							),
+						))
 				yield* Effect.annotateCurrentSpan({
 					"maple.pr_review.carried_open": open.length,
 					"maple.pr_review.changed_since": changes?.paths?.length ?? -1,
 					"maple.pr_review.history_rewritten": changes?.rewritten ?? false,
-					"maple.pr_review.recheck": recheck,
+					"maple.pr_review.recheck": defectRecheck || approvalRecheck,
+					"maple.pr_review.recheck_for_approval": approvalRecheck,
 					"maple.pr_review.carried_dismissed": dismissed.length,
 					"maple.pr_review.carried_replies": replies.size,
+					"maple.pr_review.carried_unread": previous.unreviewed.length,
 				})
-				return renderFollowUp({ previousSha, changes, open, recheck, replies, dismissed })
+				return renderFollowUp({
+					previousSha,
+					changes,
+					unread: previous.unreviewed,
+					open,
+					recheck: defectRecheck ? "defect" : approvalRecheck ? "approval" : undefined,
+					replies,
+					dismissed,
+				})
 			})
 
 			/** A review of the same pull request still running, whose head this delivery replaces. */
@@ -2199,6 +2351,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 					headSha,
 					job.baseSha,
 					nowMs,
+					config,
 				).pipe(
 					Effect.catchCause((cause) =>
 						Effect.logWarning(
@@ -2209,7 +2362,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 						),
 					),
 				)
-				const [rules, telemetry] = yield* Effect.all(
+				const [repositoryFacts, telemetry] = yield* Effect.all(
 					[
 						repositoryRules(orgId, repo, job.baseSha ?? job.baseRef ?? repo.defaultBranch),
 						telemetryFor(orgId, repo, job.number, headSha),
@@ -2241,9 +2394,11 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 						job.headRepoFullName !== null &&
 						Str.toLowerCase(job.headRepoFullName) !== Str.toLowerCase(repo.fullName),
 					body: job.body,
-					config,
+					// Generated files join the ignored paths for this pass only, so the coverage gate
+					// never asks for them; the stored settings stay the maintainers' own.
+					config: withGeneratedPaths(config, repositoryFacts?.generated ?? []),
 					...(followUp === undefined ? undefined : { followUp }),
-					...(rules === undefined ? undefined : { rules }),
+					...(repositoryFacts === undefined ? undefined : { rules: repositoryFacts.rules }),
 					...(telemetry === undefined ? undefined : { telemetry }),
 					isPrivate: repo.isPrivate,
 					// Off, the agent reads what a public repository's would.
@@ -3130,13 +3285,24 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 						Option.map((row) => row.heldBack),
 						Option.getOrUndefined,
 					) ?? 0) + heldBack
+				// The pass never read the generated paths, so approval counts them as ignored, which
+				// refuses it. Unknown generated paths refuse it too, as an unread diff does.
+				const generated =
+					config.autoApprove === true && Option.isSome(repository)
+						? yield* generatedPathsAt(
+								orgId,
+								repository.value,
+								review.baseSha ?? repository.value.defaultBranch,
+							)
+						: []
+				const approvalIgnores = [...(config.ignorePaths ?? []), ...(generated ?? [])]
 				const unignored = (paths: ReadonlyArray<string>) =>
-					Arr.filter(paths, (path) => !pathIgnored(path, config.ignorePaths))
+					Arr.filter(paths, (path) => !pathIgnored(path, approvalIgnores))
 				// Asked only when the repository approves: each costs a read the review itself does not need.
 				const authorLogin = config.autoApprove === true ? yield* authorLoginOf(orgId, reviewId) : null
 				const settledByWord = config.autoApprove === true ? wordSettledIssues(tracked) : []
 				const approvalSignals = {
-					diffUnavailable: read === undefined,
+					diffUnavailable: read === undefined || generated === undefined,
 					patchlessFiles: read === undefined ? 0 : unignored(read.patchless).length,
 					ignoredFiles: read === undefined ? 0 : read.paths.length - unignored(read.paths).length,
 					// From Maple's own read of the diff, never from what the model said it read.
@@ -3146,7 +3312,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 								diff: prReviewDiffSignals({
 									files: read.files,
 									truncated: read.truncated,
-									isIgnored: (path) => pathIgnored(path, config.ignorePaths),
+									isIgnored: (path) => pathIgnored(path, approvalIgnores),
 								}),
 							}),
 					...(request.submitted === undefined ? undefined : { submitted: request.submitted }),
@@ -3244,23 +3410,36 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 				})
 				// From an active state only. A review superseded while its completion call was in
 				// flight stays `skipped`, and its stale findings never reach the pull request.
-				const stored = yield* updateWhere(orgId, reviewId, ACTIVE_STATUSES, {
-					status: "completed",
-					reportJson: report,
-					heldBack: heldBackHere,
-					score,
-					model: request.model ?? null,
-					inputTokens: request.inputTokens ?? null,
-					outputTokens: request.outputTokens ?? null,
-					finishedAt: nowMs,
-					updatedAt: nowMs,
-					...(Option.isNone(repository)
-						? { publishError: "repository is no longer connected" }
-						: Option.isNone(installation)
-							? { publishError: "installation is no longer connected" }
-							: undefined),
-				})
-				if (!stored) {
+				const storedRows = yield* dbExecute((db) =>
+					db.run(
+						PG.update(PrReviews)
+							.set({
+								status: "completed",
+								reportJson: report,
+								heldBack: heldBackHere,
+								score,
+								model: request.model ?? null,
+								inputTokens: request.inputTokens ?? null,
+								outputTokens: request.outputTokens ?? null,
+								finishedAt: nowMs,
+								updatedAt: nowMs,
+								...(Option.isNone(repository)
+									? { publishError: "repository is no longer connected" }
+									: Option.isNone(installation)
+										? { publishError: "installation is no longer connected" }
+										: undefined),
+							})
+							.where(($) => [
+								$.orgId.eq(orgId),
+								$.id.eq(reviewId),
+								$.status.in_(...ACTIVE_STATUSES),
+							])
+							.returning("commentAttempt"),
+					),
+				)
+				// The attempt this submission completed; later writes are guarded on it.
+				const attempt = storedRows[0]?.commentAttempt
+				if (attempt === undefined) {
 					yield* Effect.annotateCurrentSpan({
 						"maple.pr_review.published": false,
 						"maple.pr_review.stale_submission": review.status,
@@ -3385,7 +3564,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 				const ref = { externalRepoId: repo.externalRepoId, owner: repo.owner, name: repo.name }
 				const provider = yield* providers.resolve(repo.provider).pipe(Effect.result)
 				if (Result.isFailure(provider)) {
-					yield* update(orgId, reviewId, {
+					yield* updateAttempt(orgId, reviewId, attempt, {
 						publishError: Str.slice(0, 500)(provider.failure.message),
 						updatedAt: nowMs,
 					})
@@ -3394,11 +3573,19 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 				// An early end gets the retry notice, not a half review that reads as finished. The partial
 				// report stays stored for the review page.
 				if (request.partial === true) {
-					yield* postReviewStatus(orgId, reviewId, repo, review.number, {
-						kind: "failed",
-						headSha: review.headSha,
-						reason: request.partialReason ?? "ended_early",
-					})
+					// Its own comment: a repeat that reclaimed the row already wrote a newer one.
+					yield* postReviewStatus(
+						orgId,
+						reviewId,
+						repo,
+						review.number,
+						{
+							kind: "failed",
+							headSha: review.headSha,
+							reason: request.partialReason ?? "ended_early",
+						},
+						attempt,
+					)
 					// A review of the same head asked for again may end early after an approval; what it
 					// saw is unknown, so the approval goes.
 					if (config.autoApprove === true) {
@@ -3422,7 +3609,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 					}
 					const publicationInput = {
 						reviewId,
-						commentAttempt: yield* commentAttemptOf(orgId, reviewId),
+						commentAttempt: attempt,
 						repositoryUrl: repo.htmlUrl,
 						isPrivate: repo.isPrivate,
 						number: review.number,
@@ -3452,7 +3639,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 							"[PrReview] could not publish the review to the provider",
 						).pipe(Effect.annotateLogs({ orgId, reviewId, error: published.failure.message }))
 						yield* Effect.annotateCurrentSpan({ "maple.pr_review.published": false })
-						yield* update(orgId, reviewId, {
+						yield* updateAttempt(orgId, reviewId, attempt, {
 							publishError: Str.slice(0, 500)(published.failure.message),
 							updatedAt: nowMs,
 						})
@@ -3462,7 +3649,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 						}
 					} else {
 						yield* Effect.annotateCurrentSpan({ "maple.pr_review.published": true })
-						yield* update(orgId, reviewId, {
+						yield* updateAttempt(orgId, reviewId, attempt, {
 							checkRunUrl: published.success.checkRunUrl,
 							commentUrl: published.success.commentUrl,
 							reviewUrl: published.success.reviewUrl,

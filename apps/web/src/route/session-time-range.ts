@@ -1,4 +1,4 @@
-import { resolveRelativeRangeToWarehouse } from "@maple/query-engine"
+import { resolveRelativeRangeToWarehouse } from "@maple/query-client"
 import { normalizeTimestampInput } from "@maple/ui/lib/timezone-format"
 import { DateTime, Option, Predicate, Schema, Array as Arr, String as Str } from "effect"
 import type { AppRoute, RouteTag } from "./app-route"
@@ -38,6 +38,8 @@ const CEILINGS: ReadonlyMap<RouteTag, number> = new Map<RouteTag, number>([
 			"ErrorIssue",
 			"AgentSessionTool",
 			"AgentSessionTools",
+			"AgentSessionEvals",
+			"AgentSessionEvaluator",
 			"McpServers",
 			"McpServer",
 			"McpServerTool",

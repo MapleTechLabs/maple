@@ -1,151 +1,169 @@
-import { Option } from "effect"
-import type { HtmlBuilder } from "foldkit/html"
-import {
-	all,
-	Command,
-	click,
-	expect,
-	expectAll,
-	given,
-	Mount,
-	role,
-	scene,
-	withViewInputs,
-} from "foldkit/scene"
-import { describe, expect as expectVitest, test } from "vitest"
-import { SaveCollapsedNavGroups } from "./command"
-import { Message } from "./message"
-import { init, type Model } from "./model"
-import { MeasureSidebarOverflow } from "./mounts"
-import { update } from "./update"
-import { frameView } from "./view"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+// The sidebar's nav groups, ported from `shell/nav-groups.scene.test.ts`: a group label folds its rows,
+// a folded group keeps the current page's row, one link is the current page, and the collapsed rail
+// shows every row. Saving the folded set is the root's (`SaveCollapsedNavGroups`), tested with it.
+import { Html } from "effect/ui/html"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Array as Arr, Effect, Schema } from "effect"
+import { describe, expect, it } from "vitest"
+import { shellNavGroups } from "../root/shell/state"
+import { NavGroups } from "./NavGroups"
+import { NO_TIP } from "./OnCallPill"
 
-// The sidebar's group labels fold their rows, remembered across reloads.
+const Host = Html.component({
+	name: "NavGroupsHost",
+	props: Schema.Struct({
+		currentPath: Schema.String,
+		isSidebarOpen: Schema.Boolean,
+		initiallyFolded: Schema.Array(Schema.String),
+	}),
+	model: Schema.Struct({ folded: Schema.Array(Schema.String) }),
+	message: Schema.String,
+}).make({
+	init: ($) => ({ folded: $.props.initiallyFolded }),
+	update: ($, groupId) =>
+		$.evolve({
+			folded: (folded) =>
+				Arr.contains(folded, groupId)
+					? Arr.filter(folded, (id) => id !== groupId)
+					: [...folded, groupId],
+		}),
+	view: (h, model) =>
+		h.nav.children(
+			NavGroups(h, {
+				groups: shellNavGroups(null),
+				currentPath: h.props.currentPath,
+				isSidebarOpen: h.props.isSidebarOpen,
+				isMobile: false,
+				collapsedNavGroups: model.folded,
+				surfaces: null,
+				alertsInboxCount: null,
+				tip: NO_TIP,
+				openSectionMenu: null,
+				onToggleGroup: (groupId) => groupId,
+				onToggleSectionMenu: (title) => title,
+			}),
+		),
+})
 
-const flags = { isMobile: false, theme: "dark", pinnedNamespaces: {}, dashboardFavorites: [] } as const
+type Props = typeof Host.props.Type
 
-const signedIn = (overrides: Partial<Model> = {}): Model => ({
-	...init(flags),
-	maybeOrgId: Option.some("org_parity"),
-	hasRequestedSidebarData: true,
+const run = (props: Props, steps: (s: HtmlScene.Steps<typeof Host>) => void) =>
+	Effect.runPromise(
+		Effect.scoped(
+			Effect.gen(function* () {
+				steps(yield* HtmlScene.make(Host, props))
+			}),
+		),
+	)
+
+/** A resolved run is a passed one: each `expect` step throws on a failed check. */
+const expectScene = (props: Props, steps: (s: HtmlScene.Steps<typeof Host>) => void) =>
+	expect(run(props, steps)).resolves.toBeUndefined()
+
+const at = (currentPath: string, overrides: Partial<Props> = {}): Props => ({
+	currentPath,
+	isSidebarOpen: true,
+	initiallyFolded: [],
 	...overrides,
 })
 
-const shellAt = (currentPath: string) => {
-	const frame = withViewInputs(frameView, {
-		currentPath,
-		breadcrumbs: [{ label: "Overview" }],
-		page: () => null,
-		topbarActions: () => null,
-	})()
-	return (model: Model, h: HtmlBuilder<Message>) => frame(model, h)
-}
-
-const analyze = role("button", { name: "Analyze" })
-const dashboards = role("link", { name: "Dashboards" })
-const measured = Mount.resolve(MeasureSidebarOverflow, Message.MeasuredSidebarOverflow())
+const analyze = HtmlLocator.role("button", { name: "Analyze" })
+const triage = HtmlLocator.role("button", { name: "Triage" })
+const dashboards = HtmlLocator.role("link", { name: "Dashboards" })
+const explore = HtmlLocator.role("link", { name: "Explore" })
 
 describe("sidebar groups", () => {
-	test("a group label folds its rows, saves the folded set, and unfolds again", () => {
-		scene(
-			{ update, view: shellAt("/") },
-			given(signedIn()),
-			measured,
-			expect(analyze).toHaveAttr("aria-expanded", "true"),
-			expect(dashboards).toExist(),
-			click(analyze),
-			Command.expectExact(SaveCollapsedNavGroups({ groups: ["analyze"] })),
-			Command.resolve(SaveCollapsedNavGroups, Message.CompletedSaveNavGroups()),
-			expect(analyze).toHaveAttr("aria-expanded", "false"),
-			expect(dashboards).toBeAbsent(),
-			expect(role("link", { name: "Errors" })).toExist(),
-			click(analyze),
-			Command.expectExact(SaveCollapsedNavGroups({ groups: [] })),
-			Command.resolve(SaveCollapsedNavGroups, Message.CompletedSaveNavGroups()),
-			expect(dashboards).toExist(),
+	it("a group label folds its rows and unfolds again", async () => {
+		await expectScene(at("/"), (s) =>
+			s
+				.expect(analyze)
+				.toHaveAttribute("aria-expanded", "true")
+				.expect(dashboards)
+				.toExist()
+				.click(analyze)
+				.expect(analyze)
+				.toHaveAttribute("aria-expanded", "false")
+				.expect(dashboards)
+				.toBeAbsent()
+				.expect(HtmlLocator.role("link", { name: "Errors" }))
+				.toExist()
+				.click(analyze)
+				.expect(dashboards)
+				.toExist(),
 		)
 	})
 
-	test("a folded group read from storage starts folded", () => {
-		scene(
-			{ update, view: shellAt("/") },
-			given(signedIn({ collapsedNavGroups: ["triage"] })),
-			measured,
-			expect(role("button", { name: "Triage" })).toHaveAttr("aria-expanded", "false"),
-			expect(role("link", { name: "Alerts" })).toBeAbsent(),
+	it("a folded group read from storage starts folded", async () => {
+		await expectScene(at("/", { initiallyFolded: ["triage"] }), (s) =>
+			s
+				.expect(triage)
+				.toHaveAttribute("aria-expanded", "false")
+				.expect(HtmlLocator.role("link", { name: "Alerts" }))
+				.toBeAbsent(),
 		)
 	})
 
-	test("folding the group holding the current page keeps only the current page's row", () => {
-		const triage = role("button", { name: "Triage" })
-		scene(
-			{ update, view: shellAt("/alerts") },
-			given(signedIn()),
-			measured,
-			expect(role("link", { name: "Errors" })).toExist(),
-			click(triage),
-			Command.resolve(SaveCollapsedNavGroups, Message.CompletedSaveNavGroups()),
-			expect(triage).toHaveAttr("aria-expanded", "false"),
-			expect(role("link", { name: "Alerts" })).toExist(),
-			expect(role("link", { name: "Errors" })).toBeAbsent(),
-			expect(role("link", { name: "Review & CI" })).toBeAbsent(),
+	it("folding the group holding the current page keeps only the current page's row", async () => {
+		await expectScene(at("/alerts"), (s) =>
+			s
+				.expect(HtmlLocator.role("link", { name: "Errors" }))
+				.toExist()
+				.click(triage)
+				.expect(triage)
+				.toHaveAttribute("aria-expanded", "false")
+				.expect(HtmlLocator.role("link", { name: "Alerts" }))
+				.toExist()
+				.expect(HtmlLocator.role("link", { name: "Errors" }))
+				.toBeAbsent()
+				.expect(HtmlLocator.role("link", { name: "Review & CI" }))
+				.toBeAbsent(),
 		)
 	})
 
-	test("a folded group on a sub-item's page keeps the section row and that sub-item alone", () => {
-		const explore = role("link", { name: "Explore" })
-		const logs = role("link", { name: "Logs" })
-		scene(
-			{ update, view: shellAt("/logs") },
-			given(signedIn()),
-			measured,
-			// Open: the tint is the sub-item's, the parent only keeps its weight.
-			expect(logs).toHaveAttr("data-active", "true"),
-			expect(explore).toHaveAttr("data-active", "child"),
-			click(analyze),
-			Command.resolve(SaveCollapsedNavGroups, Message.CompletedSaveNavGroups()),
-			// Still Logs: the section row alone would link to Traces and name no current page.
-			expect(logs).toHaveAttr("data-active", "true"),
-			expect(explore).toHaveAttr("data-active", "child"),
-			expect(role("link", { name: "Traces" })).toBeAbsent(),
-			expect(dashboards).toBeAbsent(),
+	it("a folded group on a sub-item's page keeps the section row and that sub-item alone", async () => {
+		const logs = HtmlLocator.role("link", { name: "Logs" })
+		await expectScene(at("/logs"), (s) =>
+			s
+				// Open: the tint is the sub-item's, the parent only keeps its weight.
+				.expect(logs)
+				.toHaveAttribute("data-active", "true")
+				.expect(explore)
+				.toHaveAttribute("data-active", "child")
+				.click(analyze)
+				// Still Logs: the section row alone would link to Traces and name no current page.
+				.expect(logs)
+				.toHaveAttribute("data-active", "true")
+				.expect(explore)
+				.toHaveAttribute("data-active", "child")
+				.expect(HtmlLocator.role("link", { name: "Traces" }))
+				.toBeAbsent()
+				.expect(dashboards)
+				.toBeAbsent(),
 		)
 	})
 
-	test("one link is the current page: the sub-item, with its group open or folded", () => {
-		const explore = role("link", { name: "Explore" })
-		const current = all.role("link", { current: "page" })
-		scene(
-			// Explore links to `/traces`, the page its Traces sub-item is.
-			{ update, view: shellAt("/traces") },
-			given(signedIn()),
-			measured,
-			expectAll(current).toHaveCount(1),
-			expect(role("link", { name: "Traces" })).toHaveAttr("aria-current", "page"),
-			expect(explore).toHaveAttr("data-active", "child"),
-			click(analyze),
-			Command.resolve(SaveCollapsedNavGroups, Message.CompletedSaveNavGroups()),
-			expectAll(current).toHaveCount(1),
-			expect(role("link", { name: "Traces" })).toHaveAttr("aria-current", "page"),
-			expect(explore).toHaveAttr("data-active", "child"),
+	it("one link is the current page: the sub-item, with its group open or folded", async () => {
+		const traces = HtmlLocator.role("link", { name: "Traces" })
+		// Explore links to `/traces`, the page its Traces sub-item is.
+		await expectScene(at("/traces"), (s) =>
+			s
+				.expect(traces)
+				.toHaveAttribute("aria-current", "page")
+				.expect(explore)
+				.toHaveAttributes({ "data-active": "child", "aria-current": false })
+				.click(analyze)
+				.expect(traces)
+				.toHaveAttribute("aria-current", "page")
+				.expect(explore)
+				.toHaveAttribute("data-active", "child"),
 		)
 	})
 
-	test("the collapsed rail shows every row of a folded group and its labels are no tab stops", () => {
-		scene(
-			{ update, view: shellAt("/") },
-			given(signedIn({ isSidebarOpen: false, collapsedNavGroups: ["analyze"] })),
-			measured,
-			expect(dashboards).toExist(),
-			expect(analyze).toBeAbsent(),
+	it("the collapsed rail shows every row of a folded group and its labels are no tab stops", async () => {
+		await expectScene(at("/", { isSidebarOpen: false, initiallyFolded: ["analyze"] }), (s) =>
+			s.expect(dashboards).toExist().expect(analyze).toBeAbsent(),
 		)
-	})
-
-	test("folding persists only the groups the user folded", () => {
-		const folded = update(
-			update(signedIn(), Message.ClickedNavGroup({ groupId: "monitor" })).model,
-			Message.ClickedNavGroup({ groupId: "triage" }),
-		)
-		expectVitest(folded.model.collapsedNavGroups).toEqual(["monitor", "triage"])
 	})
 })

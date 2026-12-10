@@ -5,6 +5,31 @@ import { MapleApiV2, isoTimestamp } from "@maple/domain/http/v2"
 import { Effect, Array as Arr } from "effect"
 import { LiveActivitiesService } from "@maple/backend/services/push/LiveActivitiesService"
 import { MobileDevicesService, type MobileDevice } from "@maple/backend/services/push/MobileDevicesService"
+import { MobilePushService } from "@maple/backend/services/push/MobilePushService"
+import { requirePerson } from "./require-person"
+
+/** The keys a registration named; an absent one keeps the device's current choice. */
+const devicePreferences = (preferences: {
+	readonly critical_incidents?: boolean | undefined
+	readonly warning_incidents?: boolean | undefined
+	readonly resolved_incidents?: boolean | undefined
+	readonly new_error_issues?: boolean | undefined
+	readonly anomalies?: boolean | undefined
+}) => ({
+	...(preferences.critical_incidents === undefined
+		? undefined
+		: { criticalIncidents: preferences.critical_incidents }),
+	...(preferences.warning_incidents === undefined
+		? undefined
+		: { warningIncidents: preferences.warning_incidents }),
+	...(preferences.resolved_incidents === undefined
+		? undefined
+		: { resolvedIncidents: preferences.resolved_incidents }),
+	...(preferences.new_error_issues === undefined
+		? undefined
+		: { newErrorIssues: preferences.new_error_issues }),
+	...(preferences.anomalies === undefined ? undefined : { anomalies: preferences.anomalies }),
+})
 
 const toV2 = (device: MobileDevice): V2MobileDevice => ({
 	id: device.id,
@@ -32,14 +57,16 @@ export const HttpV2MobileDevicesLive = HttpApiBuilder.group(MapleApiV2, "mobileD
 	Effect.gen(function* () {
 		const devices = yield* MobileDevicesService
 		const activities = yield* LiveActivitiesService
+		const push = yield* MobilePushService
 
-		/** The device the credential belongs to, or a 404 rather than a key. */
+		/** The caller's own device, or a 404 rather than leaking or touching another member's. */
 		const requireDevice = Effect.fn("HttpV2MobileDevices.requireDevice")(function* (
 			orgId: CurrentTenant.TenantSchema["orgId"],
+			userId: CurrentTenant.TenantSchema["userId"],
 			token: string,
 		) {
 			const device = yield* devices.find(orgId, "ios", token)
-			if (device === null) {
+			if (device === null || device.userId !== userId) {
 				return yield* new MobileDeviceNotFoundError({
 					message: "Device not registered",
 					token,
@@ -51,6 +78,7 @@ export const HttpV2MobileDevicesLive = HttpApiBuilder.group(MapleApiV2, "mobileD
 		return handlers
 			.handle("list", () =>
 				Effect.gen(function* () {
+					yield* requirePerson
 					const tenant = yield* CurrentTenant.Context
 					const rows = yield* devices.listForUser(tenant.orgId, tenant.userId)
 					return {
@@ -63,6 +91,7 @@ export const HttpV2MobileDevicesLive = HttpApiBuilder.group(MapleApiV2, "mobileD
 			)
 			.handle("register", ({ params, payload }) =>
 				Effect.gen(function* () {
+					yield* requirePerson
 					const tenant = yield* CurrentTenant.Context
 					const device = yield* devices.register(tenant.orgId, tenant.userId, {
 						platform: payload.platform,
@@ -75,24 +104,33 @@ export const HttpV2MobileDevicesLive = HttpApiBuilder.group(MapleApiV2, "mobileD
 						preferences:
 							payload.preferences === undefined
 								? undefined
-								: {
-										criticalIncidents: payload.preferences.critical_incidents,
-										warningIncidents: payload.preferences.warning_incidents,
-										resolvedIncidents: payload.preferences.resolved_incidents,
-										newErrorIssues: payload.preferences.new_error_issues,
-										anomalies: payload.preferences.anomalies,
-									},
+								: devicePreferences(payload.preferences),
 					})
 					return toV2(device)
 				}),
 			)
+			.handle("testPage", () =>
+				Effect.gen(function* () {
+					yield* requirePerson
+					const tenant = yield* CurrentTenant.Context
+					const summary = yield* push.testPage(tenant.orgId, tenant.userId)
+					return {
+						object: "mobile_test_page" as const,
+						configured: summary.configured,
+						sent: summary.sent,
+						failed: summary.failed,
+						unregistered: summary.unregistered,
+					}
+				}).pipe(Effect.withSpan("HttpV2MobileDevices.testPage")),
+			)
 			.handle("registerLiveActivity", ({ params, payload }) =>
 				Effect.gen(function* () {
+					yield* requirePerson
 					const tenant = yield* CurrentTenant.Context
 					// The activity belongs to a device, and the device is what says
 					// which APNs host its tokens live on — an activity whose device is
 					// gone could never be pushed to.
-					const device = yield* requireDevice(tenant.orgId, params.token)
+					const device = yield* requireDevice(tenant.orgId, tenant.userId, params.token)
 					const activity = yield* activities.register({
 						orgId: tenant.orgId,
 						deviceId: device.id,
@@ -113,8 +151,9 @@ export const HttpV2MobileDevicesLive = HttpApiBuilder.group(MapleApiV2, "mobileD
 			)
 			.handle("endLiveActivity", ({ params }) =>
 				Effect.gen(function* () {
+					yield* requirePerson
 					const tenant = yield* CurrentTenant.Context
-					const device = yield* requireDevice(tenant.orgId, params.token)
+					const device = yield* requireDevice(tenant.orgId, tenant.userId, params.token)
 					yield* activities.endForDevice(
 						tenant.orgId,
 						device.id,
@@ -132,6 +171,7 @@ export const HttpV2MobileDevicesLive = HttpApiBuilder.group(MapleApiV2, "mobileD
 			)
 			.handle("unregister", ({ params }) =>
 				Effect.gen(function* () {
+					yield* requirePerson
 					const tenant = yield* CurrentTenant.Context
 					// One token, one platform for now; the path is platform-agnostic
 					// so Android can join without a route change.

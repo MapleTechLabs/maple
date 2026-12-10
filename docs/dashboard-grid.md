@@ -7,14 +7,14 @@ resize and keyboard rearranging. It replaced react-grid-layout 2.3.0 (and its `r
 
 ## Pieces
 
-| Where                                                                          | What                                                                                                           |
-| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| `lib/grid-engine/src/layout.ts`                                                | Pure layout ops: `normalizeLayout`, `compact`, `moveItem`, `resizeItem`, `nudgeItem`, clamping, `changedItems` |
-| `lib/grid-engine/src/geometry.ts`                                              | Cells <-> px: `itemRect`, `cellAt`, `sizeAt`                                                                   |
-| `apps/web/src/page/dashboards/view/grid.ts`, `view-grid.ts`            | The canvas grid per container: normalizes the stored layout, places cells with `grid-column`/`grid-row`        |
-| `apps/web/src/page/dashboards/view/gesture.ts`, `keyboard-move.ts`     | Pointer drag and resize, keyboard rearranging                                                                  |
-| `apps/web/src/page/dashboards/view/layout-commit.ts`                   | The single commit on drop                                                                                      |
-| `apps/web/src/page/dashboards/kit/grid-breakpoints.ts` | Tiers and `projectLayout` (Maple's responsive policy, not grid mechanics)                                      |
+| Where                                                                  | What                                                                                                           |
+| ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `lib/grid-engine/src/layout.ts`                                        | Pure layout ops: `normalizeLayout`, `compact`, `moveItem`, `resizeItem`, `nudgeItem`, clamping, `changedItems` |
+| `lib/grid-engine/src/geometry.ts`                                      | Cells <-> px: `itemRect`, `cellAt`, `sizeAt`                                                                   |
+| `apps/web/src/native/pages/dashboards/view/grid.ts`, `view-grid.ts`    | The canvas grid per container: normalizes the stored layout, places cells with `grid-column`/`grid-row`        |
+| `apps/web/src/native/pages/dashboards/view/gestures.ts`, `grid-dom.ts` | Pointer drag and resize, keyboard rearranging                                                                  |
+| `apps/web/src/native/pages/dashboards/view/update-grid.ts`             | The single commit on drop (`UpdateBoardLayouts`)                                                               |
+| `apps/web/src/native/pages/dashboards/kit/grid-breakpoints.ts`         | Tiers and `projectLayout` (Maple's responsive policy, not grid mechanics)                                      |
 
 ## Rules worth knowing
 
@@ -43,16 +43,41 @@ resize and keyboard rearranging. It replaced react-grid-layout 2.3.0 (and its `r
 
 ## Tests
 
-| Layer                                                                                              | Where                                                       | Run                                                                |
-| -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------ |
-| Engine invariants (fast-check): no overlaps, in bounds, packed, idempotent, identity kept, settles | `lib/grid-engine/test/properties.test.ts`                   | `bun run --cwd lib/grid-engine test`                               |
-| Frozen react-grid-layout answers                                                                   | `lib/grid-engine/test/golden.test.ts`                       | same                                                               |
-| Geometry by hand and round-trip                                                                    | `lib/grid-engine/test/geometry.test.ts`                     | same                                                               |
-| Dashboard view: grid, narrow tiers, sections, share, history (Scene tests)                         | `apps/web/src/page/dashboards/view/*.scene.test.ts` | `bunx vitest run src/page/dashboards/view` (in `apps/web`) |
+| Layer                                                                                              | Where                                                 | Run                                                                |
+| -------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------ |
+| Engine invariants (fast-check): no overlaps, in bounds, packed, idempotent, identity kept, settles | `lib/grid-engine/test/properties.test.ts`             | `bun run --cwd lib/grid-engine test`                               |
+| Frozen react-grid-layout answers                                                                   | `lib/grid-engine/test/golden.test.ts`                 | same                                                               |
+| Geometry by hand and round-trip                                                                    | `lib/grid-engine/test/geometry.test.ts`               | same                                                               |
+| Dashboard view: grid, narrow tiers, sections, share, history (Story tests)                         | `apps/web/src/native/pages/dashboards/view/*.test.ts` | `bunx vitest run src/native/pages/dashboards/view` (in `apps/web`) |
 
-## Measured against react-grid-layout
+## Benchmark
 
-`docs/benchmarks/dashboard-grid-2026-10-08.json`, same board, renderer and store semantics. For
-one drag across a 50-widget board: 12 React commits instead of 182, ~86 ms of React work instead
-of ~495 ms, no dropped frames or long tasks (the old grid had 2 and 1), and the same 28 widgets
-moved. Resize: 9 commits instead of 122. Mount: 1 commit instead of 2, no layout shift in either.
+`/lab/bench/dashboard-grid?n=50` draws the native dashboard view in edit mode, in the real shell, over a
+generated `n`-widget board (rows of stats, pairs of charts, wide tables; static markdown tiles with a
+heading and a 12-item list, so nothing is fetched). Drops land in the bench's own board, so a moved
+tile stays where it fell. `window.__dashboardGridBench` (`apps/web/src/lab/bench/dashboard-grid-harness.ts`):
+
+- `ready`: every tile's grip is on the page. `mount()`: lab start to `ready`, layout shift, DOM commits.
+- `beginInteraction()` / `endInteraction()`: frames (p95, dropped over 1.5 frames), long tasks,
+  blocking time, `commits` (DOM mutation batches that are more than the lifted tile following the
+  pointer) and `contentRenders` (batches that reached a tile's card panel; a drag should make none).
+- `layoutWrites()`: how many drops committed and how many widgets the last one carried.
+
+Drive it with playwright-core (headless Chromium, 1440 wide): a 60-step pointer drag of the first
+stat across the board, a 40-step resize of the first chart's corner, and a keyboard move (Space, six
+ArrowDown, two ArrowRight, Space).
+
+`docs/benchmarks/dashboard-grid-native-2026-12-02.json` (Vite dev build, so absolute times run high):
+
+| Board     | Mount                           | Drag                                                                    | Resize                                                | Keyboard                  |
+| --------- | ------------------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------- | ------------------------- |
+| 50 tiles  | 141-175 ms, no shift, 4 commits | 14 commits, 0 dropped frames, no long tasks, 1 write of 25              | 11 commits, 0 dropped, 1 write of 15                  | 10 commits, 1 write of 14 |
+| 200 tiles | 268-303 ms, no shift, 4 commits | 14 commits, 4 dropped, 1-2 long tasks (4-7 ms blocking), 1 write of 175 | 15 commits, 10-11 dropped (p95 33 ms), 1 write of 165 | 10 commits, 1 write of 14 |
+
+No interaction re-rendered a tile's content. At 200 tiles a resize is the one gesture that drops frames.
+
+The Foldkit view's run against react-grid-layout (`docs/benchmarks/dashboard-grid-2026-10-08.json`,
+same board shape, 50 widgets) counted React commits: one drag took 12 commits instead of 182 and
+~86 ms of React work instead of ~495 ms, no dropped frames or long tasks (the old grid had 2 and 1);
+a resize 9 commits instead of 122; mount 1 commit instead of 2. Commits there and here are counted
+differently (React commits, then DOM mutation batches), so compare each run with its own era.

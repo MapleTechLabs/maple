@@ -1,29 +1,45 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
 import "./styles.css"
 
+import { Component } from "effect/ui"
+import { BrowserHost } from "effect/ui/html"
+import { syncSkeletonSweeps } from "@maple/views/kit/skeleton-clock"
+import { Effect, Layer } from "effect"
+import {
+	readIsMobile,
+	readLocalEnv,
+	readRememberedRange,
+	readSidebarOpen,
+	readTheme,
+	readTimeFormat,
+} from "./env"
+import { RootRequests } from "./requests"
 import { ResourcesLive } from "./platform/resources"
-import { Runtime } from "foldkit"
-import { syncSkeletonSweeps } from "@maple/views/ui/skeleton-clock"
-import { Flags, flags, init, Message, Model, subscriptions, update, view } from "./main"
+import { rootCommandLayers } from "./root/commands"
+import { currentHash, LocalRootNoDeps } from "./root/LocalRoot"
 
 syncSkeletonSweeps()
 
-const container = document.getElementById("app") ?? document.body
+/** Read before the first render: where the server is, the URL, the remembered range, the sidebar. */
+const props = Effect.all({
+	env: readLocalEnv,
+	hash: Effect.sync(() => currentHash()),
+	rememberedRange: readRememberedRange,
+	isSidebarOpen: readSidebarOpen,
+	isMobile: readIsMobile,
+	theme: readTheme,
+	timeFormat: readTimeFormat,
+})
 
-Runtime.run(
-	Runtime.makeApplication({
-		Model,
-		Flags,
-		init,
-		update,
-		view,
-		subscriptions,
-		resources: ResourcesLive,
-		container,
-		routing: {
-			onUrlRequest: (request) => Message.ClickedLink({ request }),
-			onUrlChange: (url) => Message.ChangedUrl({ url }),
-		},
-		devTools: { Message },
-	}),
-	{ flags },
+const LocalRoot = LocalRootNoDeps.pipe(Component.provide(rootCommandLayers))
+
+const container = document.getElementById("root") ?? document.body
+
+Effect.runFork(
+	Layer.launch(
+		BrowserHost.mount(LocalRoot, props, container).pipe(
+			Layer.provide(Layer.mergeAll(RootRequests.layer, ResourcesLive)),
+		),
+	),
 )

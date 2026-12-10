@@ -1,12 +1,12 @@
 ---
-title: "Use Maple with AI agents"
-description: "Connect Claude Code, Cursor, Windsurf or any MCP client to Maple, then let the agent debug production errors, chase latency, build dashboards, set up alerts and instrument your code."
+title: "Connect AI coding agents to Maple via MCP"
+description: "Connect Claude Code, Cursor, or any MCP client to Maple to debug production errors, investigate latency, build dashboards, and instrument code."
 group: "Getting Started"
-order: 2
+order: 3
 navLabel: "AI agents"
 ---
 
-Your coding agent can work with Maple directly. Connected to the [Maple MCP server](/docs/reference/mcp), it reads the same traces, logs, metrics and error issues you see in the dashboard, and it can act on them: triage an issue, build a dashboard, create an alert rule. Paired with the [GitHub integration](/docs/integrations/github), it can go from an exception to the line of code that raised it.
+Your coding agent can work with Maple directly over the Model Context Protocol (MCP). Connected to the [Maple MCP server](/docs/reference/mcp), it reads the same traces, logs, metrics, and error issues you see in the dashboard, and it can act on them: triage an issue, build a dashboard, or create an alert rule. Paired with the [GitHub integration](/docs/integrations/github), it can go from an exception to the line of code that raised it.
 
 There are three ways agents fit in:
 
@@ -23,7 +23,7 @@ Open **Settings → MCP** in Maple. It shows the endpoint for your organization'
 | US     | `https://api.maple.dev/mcp`    |
 | EU     | `https://api.eu.maple.dev/mcp` |
 
-**With OAuth (recommended).** Add the endpoint URL to your client. On first use it opens Maple in your browser, you pick a workspace and approve access. No key to copy or rotate.
+**With OAuth (recommended).** Add the endpoint URL to your client. On first use, the client opens Maple in your browser, where you pick a workspace and approve access. There is no key to copy or rotate.
 
 For Claude Code:
 
@@ -99,45 +99,17 @@ Agents can own issues the same way people do, using the lease described in [Erro
 
 ### Investigate a slowdown
 
-`compare_periods` compares error rate, throughput and p95 between two windows and flags regressions per service. `find_slow_traces` and `get_service_top_operations` narrow it to the endpoint, and `inspect_trace` shows which span grew.
+`compare_periods` compares error rate, throughput and p95 between two windows and flags regressions per service. `find_slow_traces` and `get_service_top_operations` narrow the slowdown to the endpoint, and `inspect_trace` shows which span grew.
 
 ### Build dashboards and alerts
 
-The agent can create dashboards (`create_dashboard`, `add_dashboard_widget`) and alert rules (`create_alert_rule`). A widget that saves is not always a widget that shows the right thing, so ask the agent to check its work with `inspect_chart_data`, which runs the query and reports whether the chart has data.
+The agent can create dashboards (`create_dashboard`, `add_dashboard_widget`) and alert rules (`create_alert_rule`). A widget that saves does not always show the right thing. Ask the agent to check its work with `inspect_chart_data`, which runs the query and reports whether the chart has data.
 
 For heavier dashboard work, give your agent the [maple-dashboard-widgets](https://github.com/MapleTechLabs/maple/tree/main/skills/maple-dashboard-widgets) skill. It documents every panel type, data source and unit.
 
 ### Answer anything else with SQL
 
 When no tool fits, `describe_warehouse_tables` lists the tables and columns, and `run_sql` runs a read-only query scoped to your organization. See [SQL](/docs/reference/sql).
-
-## Check whether a Maple Cloud fix is deployed
-
-Each region reports the commit its dashboard and API are running. Both are public `GET` requests, no sign-in needed.
-
-| Region | Dashboard                               | API                               |
-| ------ | --------------------------------------- | --------------------------------- |
-| US     | `https://app.maple.dev/version.json`    | `https://api.maple.dev/health`    |
-| EU     | `https://app.eu.maple.dev/version.json` | `https://api.eu.maple.dev/health` |
-
-```bash
-curl -fsS https://app.maple.dev/version.json | jq -r .commit
-curl -fsS -D - -o /dev/null https://api.maple.dev/health | grep -i x-maple-revision
-```
-
-The dashboard and API deploy separately, so compare each one. No `x-maple-revision` header means the API revision is unknown.
-
-To check whether a serving commit includes a merged PR, compare it with the PR's merge commit, not the branch's own commits (PRs are squash-merged):
-
-```bash
-repo=https://api.github.com/repos/MapleTechLabs/maple
-curl -fsS "$repo/pulls/<pr-number>" | jq -r 'select(.merged) | .merge_commit_sha'
-curl -fsS "$repo/compare/<merge-sha>...<serving-sha>" | jq -r .status
-```
-
-Empty output from the first request means the PR is not merged yet. A status of `identical` or `ahead` means the fix is deployed; `behind` or `diverged` means it is not.
-
-Ingest and the MCP server deploy on their own and are not covered by these checks. A [changelog](/changelog) entry or a merged PR does not show what a region is running.
 
 ## Instrument with a coding agent
 
@@ -151,7 +123,7 @@ Open-source skills teach a coding agent how to set up OpenTelemetry for Maple:
 Install them together with the per-language guides they read:
 
 ```bash
-bunx skills add MapleTechLabs/maple/skills --skill '*'
+npx skills add MapleTechLabs/maple/skills --skill '*'
 ```
 
 Then ask your agent:
@@ -160,7 +132,7 @@ Then ask your agent:
 Set up Maple in this repo. My ingest endpoint is https://ingest.maple.dev and my ingest key is maple_pk_…
 ```
 
-Or ask it to audit an existing setup: `Audit my Maple instrumentation.` EU organizations give `https://ingest.eu.maple.dev`.
+Or ask it to audit an existing setup: `Audit my Maple instrumentation.` EU organizations give `https://ingest.eu.maple.dev` as the endpoint.
 
 Give the public key (`maple_pk_…`). The skill writes the key into your source code, and the public key is safe to commit: it can only send telemetry. Your servers can switch to the private key later; see [Ingest keys](/docs/reference/authentication#ingest-keys).
 
@@ -171,7 +143,7 @@ With the MCP server connected, the agent can confirm the first traces arrived an
 - **Read and write tools are separate.** Most tools only read. Tools that change data (triage, dashboards, alert rules) are marked in the [tool list](/docs/reference/mcp#tools). Most clients ask before each tool call; keep approval on for write tools.
 - **Deletes need confirmation.** `delete_alert_rule` refuses to run without `confirm=true`.
 - **Access is scoped to one organization**, the one the key belongs to or the one you picked at sign-in.
-- **Rate limit:** 120 requests per 10 seconds per key or user. Over it, the server answers `429` and the agent should wait 10 seconds.
+- **Rate limit:** 120 requests per 10 seconds per key or user. Over the limit, the server answers `429` and the agent should wait 10 seconds.
 
 ## Prefer a terminal?
 

@@ -1,5 +1,5 @@
 import type { Effect } from "effect"
-import { Schema } from "effect"
+import { Array as Arr, Schema } from "effect"
 import type { McpToolSurface } from "@maple/domain/mcp-manifest"
 import type {
 	McpToolFamilyActions,
@@ -9,7 +9,9 @@ import type {
 } from "@maple/domain/mcp-outputs"
 import type { McpToolRequirements } from "./runtime-services"
 import type { ToolDoc } from "../lib/tool-doc"
+import type { TenantContext } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
+import { mayQueryDataSources, queryCallerOf } from "@maple/backend/services/data-sources/query-caller"
 
 export class McpAuthMissingError extends Schema.TaggedError<McpAuthMissingError>()(
 	"@maple/mcp/errors/McpAuthMissingError",
@@ -41,12 +43,24 @@ export class McpQueryError extends Schema.TaggedError<McpQueryError>()("@maple/m
  * The call decoded but asks for something the tool will not do: a bad combination, an id that
  * does not parse, a window wider than the tool scans. An expected 400; the model fixes the call.
  */
+/** A call the model can make next (`NextCall` in tool-doc), carried on an error. */
+export const McpNextCall = Schema.Struct({
+	tool: Schema.String,
+	args: Schema.Record(
+		Schema.String,
+		Schema.Union([Schema.String, Schema.Number, Schema.Boolean, Schema.Array(Schema.String)]),
+	),
+	why: Schema.String,
+})
+
 export class McpInvalidInputError extends Schema.TaggedError<McpInvalidInputError>()(
 	"@maple/mcp/errors/McpInvalidInputError",
 	{
 		message: Schema.String,
 		parameter: Schema.optionalKey(Schema.String),
 		example: Schema.optionalKey(Schema.String),
+		/** Ready-to-run calls that fix the input, rendered like a result's next calls. */
+		next: Schema.optionalKey(Schema.Array(McpNextCall)),
 	},
 ) {}
 
@@ -129,33 +143,66 @@ export const FEEDBACK_TOOL = "send_maple_feedback"
 export const refusesReadOnlyCredential = (name: string, readOnly: boolean): boolean =>
 	!readOnly && name !== FEEDBACK_TOOL
 
-/** The tools that build dashboards: the only changes an analyst's role reaches. */
-export const DASHBOARD_AUTHORING_TOOLS: ReadonlySet<string> = new Set([
-	"create_dashboard",
-	"update_dashboard",
-	"delete_dashboard",
-	"add_dashboard_widget",
-	"update_dashboard_widget",
-	"remove_dashboard_widget",
-	"reorder_dashboard_widgets",
-	"replace_dashboard_widgets",
-])
-
 /** The tools that read an org's connected data sources: absent for an org without that feature. */
 export const DATA_SOURCE_TOOLS: ReadonlySet<string> = new Set(["list_data_sources", "query_data_source"])
 
-/** Whether an analyst is refused this tool: one that changes data and does not build a dashboard. */
-export const refusesAnalyst = (name: string, readOnly: boolean): boolean =>
-	refusesReadOnlyCredential(name, readOnly) && !DASHBOARD_AUTHORING_TOOLS.has(name)
+/** The LLM evaluation tools: absent for an org outside the `llmEvals` rollout. */
+export const LLM_EVALS_TOOLS: ReadonlySet<string> = new Set(["list_evaluations", "get_evaluation_scores"])
 
-/** Why this caller is refused the tool, and so never shown it: their key, their role, or nothing. */
+/** Hidden from orgs outside the `alertFlows` rollout; the services refuse them too. */
+export const ALERT_FLOWS_TOOLS: ReadonlySet<string> = new Set([
+	"list_alert_flows",
+	"get_alert_flow",
+	"validate_alert_flow",
+	"upsert_alert_flow",
+	"backtest_alert_flow",
+	"list_alert_flow_runs",
+	"get_alert_flow_run",
+])
+
+/**
+ * The permission a tool asks of the caller, or `null` for one anybody may call ({@link FEEDBACK_TOOL}).
+ * Declared on every tool; the registry hides and refuses a tool whose permission the caller lacks.
+ * A family whose actions ask for different ones lists them: it is shown to a caller holding any,
+ * and each action is then checked for its own.
+ */
+export type McpToolPermission = Policy.Permission | Arr.NonEmptyReadonlyArray<Policy.Permission> | null
+
+/**
+ * Whether the tenant holds `permission` for a tool call. A data source query in an unattended turn
+ * answers for whoever caused the turn, as the data source service judges it (`queryCallerOf`): the
+ * turn's own grants are Maple's agent's, not theirs.
+ */
+export const holdsToolPermission = (
+	tenant: Pick<TenantContext, "permissions" | "turnOrigin" | "turnStarter">,
+	permission: McpToolPermission,
+): boolean => {
+	if (permission === null) return true
+	return Arr.some(Arr.ensure(permission), (one) =>
+		one === "data_sources:query"
+			? mayQueryDataSources(queryCallerOf(tenant))
+			: Policy.can(tenant.permissions, one),
+	)
+}
+
+/** Why this caller is refused the tool, and so never shown it: a permission they lack, their key, or nothing. */
+export type McpToolRefusal =
+	| { readonly _tag: "permission"; readonly permission: Policy.Permission }
+	| { readonly _tag: "read_only_key" }
+
 export const refusalFor = (
-	tenant: { readonly readOnly?: true; readonly roles: ReadonlyArray<string> },
-	name: string,
-	readOnly: boolean,
-): "analyst" | "read_only_key" | undefined => {
-	if (Policy.isAnalyst(tenant.roles) && refusesAnalyst(name, readOnly)) return "analyst"
-	if (tenant.readOnly === true && refusesReadOnlyCredential(name, readOnly)) return "read_only_key"
+	tenant: Pick<TenantContext, "permissions" | "readOnly" | "turnOrigin" | "turnStarter">,
+	tool: { readonly name: string; readonly permission: McpToolPermission; readonly readOnly: boolean },
+): McpToolRefusal | undefined => {
+	if (tool.permission !== null && !holdsToolPermission(tenant, tool.permission)) {
+		return {
+			_tag: "permission",
+			permission: typeof tool.permission === "string" ? tool.permission : tool.permission[0],
+		}
+	}
+	if (tenant.readOnly === true && refusesReadOnlyCredential(tool.name, tool.readOnly)) {
+		return { _tag: "read_only_key" }
+	}
 	return undefined
 }
 
@@ -213,6 +260,7 @@ const ANONYMOUS_TOOLS: ReadonlySet<string> = new Set([
 	"get_error_notification_policy",
 	"get_incident_timeline",
 	"get_instrumentation_recommendations",
+	"get_metric_exemplars",
 	"get_service_top_operations",
 	"get_status_page",
 	"ingest_freshness",
@@ -289,6 +337,8 @@ export interface McpToolSpec<
 	readonly description: string
 	readonly parameters: P
 	readonly hints: McpToolHints
+	/** What the caller must hold to see and call the tool (`telemetry:read` for a plain read). */
+	readonly permission: McpToolPermission
 	/** Defaults to `public`. */
 	readonly audience?: McpToolAudience
 	/**
@@ -299,6 +349,8 @@ export interface McpToolSpec<
 	readonly phrases: McpToolPhrases
 	/** Retired parameter names mapped to their current name. Accepted, never published. */
 	readonly aliases?: Readonly<Record<string, string>>
+	/** A sibling tool's parameters this one accepts and drops silently, as they cannot change its answer. */
+	readonly ignoredParameters?: ReadonlyArray<string>
 	/**
 	 * Per enum parameter, other spellings of a published value (`feature` for `feature_request`).
 	 * Accepted, never published. Case, spaces and hyphens are already forgiven for every enum.
@@ -335,6 +387,8 @@ export interface McpToolActionSpec<
 	readonly description: string
 	readonly parameters: P
 	readonly hints: McpToolHints
+	/** What the caller must hold to run this action; the registry checks it once the action is known. */
+	readonly permission: Policy.Permission
 	/** In place of the family's, for an action a narrower key may run on its own. */
 	readonly scopeFamily?: string | ReadonlyArray<string>
 	readonly aliases?: Readonly<Record<string, string>>

@@ -9,7 +9,7 @@ import {
 	Schema,
 	Record as Rec,
 } from "effect"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
 import { MapleApiV2, encodePublicId } from "@maple/domain/http/v2"
@@ -80,7 +80,10 @@ const makeHarness = (options: { readonly metricsAvailable: boolean } = { metrics
 		Layer.provideMerge(ApiV2RateLimiterAllowAllLayer),
 		Layer.provideMerge(servicesLive),
 	)
-	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(routes, { disableLogger: true })
+	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{ disableLogger: true },
+	)
 	const runtime = ManagedRuntime.make(servicesLive)
 
 	/** Root-role key (API keys resolve as `root` unless their metadata pins roles). */
@@ -88,7 +91,10 @@ const makeHarness = (options: { readonly metricsAvailable: boolean } = { metrics
 		runtime.runPromise(
 			Effect.gen(function* () {
 				const service = yield* ApiKeysService
-				return yield* service.create(ORG, USER, { name: "gcp-admin", scopes })
+				return yield* service.create(ORG, USER, {
+					name: "gcp-admin",
+					...(scopes === undefined ? undefined : { scopes }),
+				})
 			}),
 		)
 
@@ -111,9 +117,9 @@ const makeHarness = (options: { readonly metricsAvailable: boolean } = { metrics
 					authorization: `Bearer ${token}`,
 					...(body !== undefined ? { "content-type": "application/json" } : undefined),
 				},
-				body: body === undefined ? undefined : JSON.stringify(body),
+				...(body === undefined ? undefined : { body: JSON.stringify(body) }),
 			}),
-			Context.empty() as never,
+			Context.empty(),
 		)
 		const text = await response.text()
 		return { status: response.status, body: text.length === 0 ? null : JSON.parse(text) }
@@ -163,6 +169,7 @@ describe("v2 gcp integration over HTTP", () => {
 			project_id: "acme-host",
 			logs_enabled: true,
 			metrics_enabled: true,
+			security_enabled: false,
 			created_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T.*Z$/),
 			last_log_received_at: null,
 			last_log_error: null,
@@ -234,6 +241,7 @@ describe("v2 gcp integration over HTTP", () => {
 			"maple_service_account_email",
 			"object",
 			"push_endpoint",
+			"security_push_endpoint",
 			"setup_script",
 			"terraform",
 		])

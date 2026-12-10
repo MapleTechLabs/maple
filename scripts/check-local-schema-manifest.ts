@@ -1,4 +1,4 @@
-import { Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Result, Schema, Array as Arr, String as Str } from "effect"
 import { createHash } from "node:crypto"
 import { existsSync, readFileSync } from "node:fs"
 import {
@@ -49,21 +49,23 @@ if (new Set(names).size !== names.length)
 	fail("local structural schema manifest contains duplicate object names")
 
 for (const entry of localSchemaHistory()) {
-	try {
-		resolveMigrationChain(
-			{
-				version: entry.version,
-				fingerprint: entry.fingerprint,
-				digest: entry.digest,
-				chdb: CURRENT_LOCAL_SCHEMA.chdb,
-			},
-			CURRENT_LOCAL_SCHEMA,
-		)
-	} catch (error) {
+	const reached = Effect.runSync(
+		Effect.result(
+			resolveMigrationChain(
+				{
+					version: entry.version,
+					fingerprint: entry.fingerprint,
+					digest: entry.digest,
+					chdb: CURRENT_LOCAL_SCHEMA.chdb,
+				},
+				CURRENT_LOCAL_SCHEMA,
+			),
+		),
+	)
+	if (Result.isFailure(reached))
 		fail(
-			`local schema history entry v${entry.version} cannot reach current v${CURRENT_LOCAL_SCHEMA.version} through the registered migration graph: ${error instanceof Error ? error.message : String(error)}`,
+			`local schema history entry v${entry.version} cannot reach current v${CURRENT_LOCAL_SCHEMA.version} through the registered migration graph: ${reached.failure.message}`,
 		)
-	}
 }
 
 const historyPath = "packages/local-server/src/local-schema-history.ts"

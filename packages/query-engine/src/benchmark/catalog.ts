@@ -175,14 +175,20 @@ export const pipeFixtures: ReadonlyArray<PipeFixture> = [
 		params: { service_name: "api", metric: "apdex", environment: "production" },
 	},
 
-	// NB: the pipe adapter never forwards `bucket_seconds` into the query opts,
-	// so none of these can reach the annual service-overview rollup — see
-	// `pipePathReachesAnnualRoute`. The annual route lives in the QuerySpec
-	// fixtures below.
+	// The pipe adapter forwards `bucket_seconds` into `tracesTimeseriesQuery`,
+	// reaching both the hourly+minutely (3600s) and minutely-only (300s) annual
+	// service-overview rollup tiers.
 	{
 		pipe: "custom_traces_timeseries",
 		label: "root-only",
+		route: "traces_timeseries:annual",
 		params: { root_only: "1", bucket_seconds: 3600 },
+	},
+	{
+		pipe: "custom_traces_timeseries",
+		label: "root-only-minutely",
+		route: "traces_timeseries:annual",
+		params: { root_only: "1", bucket_seconds: 300 },
 	},
 	{ pipe: "custom_traces_timeseries", label: "ungrouped", params: { bucket_seconds: 3600 } },
 	{
@@ -268,6 +274,13 @@ export const pipeFixtures: ReadonlyArray<PipeFixture> = [
 			service: "api",
 			trace_id: TRACE_ID,
 		},
+		allCapabilities: true,
+	},
+	{ pipe: "list_log_pattern_samples", label: "default", params: {}, allCapabilities: true },
+	{
+		pipe: "list_log_pattern_samples",
+		label: "searched-asc",
+		params: { search: "timeout", service: "api", order: "asc", limit: 1000 },
 		allCapabilities: true,
 	},
 	{ pipe: "logs_count", label: "default", params: {}, allCapabilities: true },
@@ -1220,8 +1233,8 @@ export const mergeQueryCatalogs = (...catalogs: ReadonlyArray<ReadonlyArray<Cata
  * Analyzer-only decoder metadata stays on the in-memory catalog. */
 export const suiteFromCatalog = (
 	entries: ReadonlyArray<CatalogEntry>,
-): Effect.Effect<Suite, BenchmarkError> =>
-	validateSuite({
+): Effect.Effect<Suite, BenchmarkError> => {
+	const suite: Suite = {
 		source: "maple-query-catalog",
 		samples: Arr.map(entries, (entry) => ({
 			id: entry.id,
@@ -1231,7 +1244,10 @@ export const suiteFromCatalog = (
 			fingerprint: entry.fingerprint,
 			inputs: "sql-catalog-fixtures-v1",
 		})),
-	})
+	}
+	// validateSuite succeeds with its input; its declared result type is wider than `Suite`.
+	return validateSuite(suite).pipe(Effect.as(suite))
+}
 
 /** One entry per distinct SQL shape, keeping the first fixture that produced it. */
 export function dedupeByFingerprint(entries: ReadonlyArray<CatalogEntry>): ReadonlyArray<CatalogEntry> {
@@ -1297,6 +1313,10 @@ const ROLLUP_TABLE_RE = /\w_(?:hourly|minutely|daily)\b|\w_aggregates_\w/
 const RAW_TABLE_RE =
 	/\bFROM\s+(?:traces|logs|service_map_spans|service_map_children|service_overview_spans|trace_list_mv)\b/
 
+/** A rollup read only for the set of services a raw scan is narrowed to: no rows to splice. */
+const SERVICE_SET_SUBQUERY_RE =
+	/IN \(SELECT\s+(\w+)\.ServiceName AS service\s+FROM \1\s+WHERE[\s\S]*?GROUP BY service\)/g
+
 /**
  * The `firstFullBucket` fragment `makeGrain` emits. Structural rather than a
  * string match on the whole expression: what matters is that the boundary is
@@ -1334,7 +1354,7 @@ export function unsplicedTwoTierQueries(entries: ReadonlyArray<CatalogEntry>): R
 		Arr.filter(
 			entries,
 			(entry) =>
-				ROLLUP_TABLE_RE.test(entry.sql) &&
+				ROLLUP_TABLE_RE.test(Str.replace(SERVICE_SET_SUBQUERY_RE, "")(entry.sql)) &&
 				RAW_TABLE_RE.test(entry.sql) &&
 				!hasSpliceBoundary(entry.sql),
 		),
@@ -1406,21 +1426,23 @@ export function routeCoverage(): ReadonlyMap<string, { true: number; false: numb
 }
 
 /**
- * The pipe adapter drops `bucketSeconds` on the floor
- * (`pipeParamsToTracesTimeseriesOpts` returns opts without it), so no pipe
- * request can satisfy the `>= 3600` clause and the annual rollup is unreachable
- * from the CLI/MCP surface — the same logical chart takes a different route
- * depending on which door it came through.
- *
- * Asserted rather than fixed: closing it is a routing change with its own
- * performance profile, and it deserves its own PR. This exists so that change is
- * a deliberate one — the assertion fails the moment the adapter starts
- * forwarding the bucket width.
+ * Verifies the pipe adapter forwards `bucketSeconds` into `tracesTimeseriesQuery`
+ * so `custom_traces_timeseries` reaches the annual service-overview rollup tiers
+ * (`service_overview_hourly` and `service_overview_minutely`).
  */
 export function pipePathReachesAnnualRoute(): boolean {
-	return Arr.some(
-		collectPipeCatalog(),
+	const entries = collectPipeCatalog()
+	const hasHourly = Arr.some(
+		entries,
 		(entry) =>
 			entry.name === "custom_traces_timeseries" && Str.includes("service_overview_hourly")(entry.sql),
 	)
+	const hasMinutelyOnly = Arr.some(
+		entries,
+		(entry) =>
+			entry.name === "custom_traces_timeseries" &&
+			Str.includes("service_overview_minutely")(entry.sql) &&
+			!Str.includes("service_overview_hourly")(entry.sql),
+	)
+	return hasHourly && hasMinutelyOnly
 }

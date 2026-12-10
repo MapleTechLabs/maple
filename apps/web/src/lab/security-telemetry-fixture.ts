@@ -1,4 +1,4 @@
-import type { Exposure, Runtimes } from "../page/security/telemetry/model"
+import type { Exposure, Runtimes } from "../pages/security/telemetry/derive"
 import { Array as Arr } from "effect"
 
 // Fixtures for the Security Center's Exposure and Runtimes tabs, for `/lab/security` and the page's

@@ -5,7 +5,7 @@
  * engraving). Other pages use the narrower `aside` column over the dot-grid veil.
  * No eyebrow: the breadcrumb above the title already names the page.
  */
-import { buttonVariants } from "@maple/views/ui/button.styles";
+import { buttonVariants } from "@maple/views/kit/button.styles";
 import * as m from "../../paraglide/messages.js";
 import Breadcrumb from "../Breadcrumb.astro";
 import HeroCta from "../HeroCta.astro";
@@ -53,7 +53,7 @@ const hasProduct = Astro.slots.has("product");
 		<div class:list={["min-w-0", illustration && !hasProduct && "page-hero__copy"]}>
 			<h1
 				class:list={[
-					"max-w-[20ch] font-display text-[2.375rem] font-semibold leading-[1.03] tracking-[-0.025em] text-fg sm:text-5xl",
+					"max-w-[20ch] font-display text-[2.375rem] font-semibold leading-[1.03] tracking-tight text-fg sm:text-5xl",
 					hasProduct ? "page-hero__title xl:text-[3.25rem]" : "lg:text-6xl",
 				]}
 			>

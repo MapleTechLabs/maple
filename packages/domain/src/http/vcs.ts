@@ -2,6 +2,7 @@ import { Effect, Schema, String as Str } from "effect"
 import { OrgId, UserId } from "@maple/primitives"
 import { PullRequestLinkState } from "./fix-verification"
 import { AuditTrailEventSchema } from "../audit-trail"
+import { GithubAuditCategoryOverrides } from "../github-audit"
 
 import {
 	GitCommitSha,
@@ -73,6 +74,8 @@ export class VcsInstallation extends Schema.Class<VcsInstallation>("VcsInstallat
 	ciTracesEnabled: Schema.Boolean,
 	/** Whether the installation's audit events go to the Security audit log. On unless the org turned it off. */
 	auditLogEnabled: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(true))),
+	/** The audit categories the org changed from their default (`@maple/domain/github-audit`). */
+	auditCategories: GithubAuditCategoryOverrides.pipe(Schema.withConstructorDefault(Effect.succeed({}))),
 	repositoryDiscovery: Schema.NullOr(VcsRepositoryDiscovery).pipe(
 		Schema.withConstructorDefault(Effect.succeed(null)),
 	),
@@ -183,7 +186,7 @@ export const PullRequestSummary = Schema.Struct({
 	mergedAtMs: Schema.NullOr(Schema.Number),
 	mergeCommitSha: Schema.NullOr(Schema.String),
 })
-export type PullRequestSummary = Schema.Schema.Type<typeof PullRequestSummary>
+export type PullRequestSummary = typeof PullRequestSummary.Type
 
 export const PullRequestFileStatus = Schema.Literals([
 	"added",
@@ -194,7 +197,7 @@ export const PullRequestFileStatus = Schema.Literals([
 	"changed",
 	"unchanged",
 ])
-export type PullRequestFileStatus = Schema.Schema.Type<typeof PullRequestFileStatus>
+export type PullRequestFileStatus = typeof PullRequestFileStatus.Type
 
 /** One file of a pull request's diff, as the provider reports it. */
 export const PullRequestFile = Schema.Struct({
@@ -206,7 +209,7 @@ export const PullRequestFile = Schema.Struct({
 	/** The unified diff of this file; null when the provider withholds it (binary, or too large). */
 	patch: Schema.NullOr(Schema.String),
 })
-export type PullRequestFile = Schema.Schema.Type<typeof PullRequestFile>
+export type PullRequestFile = typeof PullRequestFile.Type
 
 /**
  * What a reviewer reads around a pull request's diff: its commits, what people and other bots
@@ -231,7 +234,7 @@ export const PullRequestContext = Schema.Struct({
 		}),
 	),
 })
-export type PullRequestContext = Schema.Schema.Type<typeof PullRequestContext>
+export type PullRequestContext = typeof PullRequestContext.Type
 
 /**
  * An inline review comment on the new side of the diff; `startLine` makes it span a range. `key`
@@ -266,8 +269,8 @@ export const PullRequestReviewThread = Schema.Struct({
 		}),
 	),
 })
-export type PullRequestReviewThread = Schema.Schema.Type<typeof PullRequestReviewThread>
-export type PullRequestReviewComment = Schema.Schema.Type<typeof PullRequestReviewComment>
+export type PullRequestReviewThread = typeof PullRequestReviewThread.Type
+export type PullRequestReviewComment = typeof PullRequestReviewComment.Type
 
 export const PullRequestCheckAnnotation = Schema.Struct({
 	path: Schema.String,
@@ -277,7 +280,7 @@ export const PullRequestCheckAnnotation = Schema.Struct({
 	title: Schema.String,
 	message: Schema.String,
 })
-export type PullRequestCheckAnnotation = Schema.Schema.Type<typeof PullRequestCheckAnnotation>
+export type PullRequestCheckAnnotation = typeof PullRequestCheckAnnotation.Type
 
 /**
  * What a provider posts back onto a pull request for one review: a check run on the head commit
@@ -316,7 +319,7 @@ export const PullRequestReviewPublication = Schema.Struct({
 		]),
 	),
 })
-export type PullRequestReviewPublication = Schema.Schema.Type<typeof PullRequestReviewPublication>
+export type PullRequestReviewPublication = typeof PullRequestReviewPublication.Type
 
 /**
  * What an approval request came to: `approved` and `withdrawn` did what was asked; the rest are why
@@ -334,7 +337,7 @@ export const PullRequestApprovalOutcome = Schema.Literals([
 	"too_many_reviews",
 	"unsupported",
 ])
-export type PullRequestApprovalOutcome = Schema.Schema.Type<typeof PullRequestApprovalOutcome>
+export type PullRequestApprovalOutcome = typeof PullRequestApprovalOutcome.Type
 
 export const PullRequestReviewPublished = Schema.Struct({
 	checkRunUrl: Schema.NullOr(Schema.String),
@@ -345,7 +348,7 @@ export const PullRequestReviewPublished = Schema.Struct({
 	/** What became of the publication's `approval`; absent when it asked for none. */
 	approval: Schema.optionalKey(PullRequestApprovalOutcome),
 })
-export type PullRequestReviewPublished = Schema.Schema.Type<typeof PullRequestReviewPublished>
+export type PullRequestReviewPublished = typeof PullRequestReviewPublished.Type
 
 /** Normalized repository, returned by a provider and persisted by the repo. */
 export const RepoUpsertInput = Schema.Struct({
@@ -358,7 +361,7 @@ export const RepoUpsertInput = Schema.Struct({
 	isPrivate: Schema.Boolean,
 	isArchived: Schema.Boolean,
 })
-export type RepoUpsertInput = Schema.Schema.Type<typeof RepoUpsertInput>
+export type RepoUpsertInput = typeof RepoUpsertInput.Type
 
 /** Normalized commit, returned by a provider (or extracted from a push). */
 export const CommitUpsertInput = Schema.Struct({
@@ -372,7 +375,7 @@ export const CommitUpsertInput = Schema.Struct({
 	committedAt: Schema.Number,
 	htmlUrl: Schema.String,
 })
-export type CommitUpsertInput = Schema.Schema.Type<typeof CommitUpsertInput>
+export type CommitUpsertInput = typeof CommitUpsertInput.Type
 
 /**
  * Normalized branch, returned by a provider's fetchBranches. Names + head only —
@@ -383,7 +386,7 @@ export const BranchUpsertInput = Schema.Struct({
 	name: Schema.String,
 	headSha: Schema.NullOr(Schema.String),
 })
-export type BranchUpsertInput = Schema.Schema.Type<typeof BranchUpsertInput>
+export type BranchUpsertInput = typeof BranchUpsertInput.Type
 
 /**
  * Result of a provider commit fetch: the normalized commits, plus an optional
@@ -422,7 +425,7 @@ export const VcsRepositoryRef = Schema.Struct({
 	owner: Schema.String,
 	name: Schema.String,
 })
-export type VcsRepositoryRef = Schema.Schema.Type<typeof VcsRepositoryRef>
+export type VcsRepositoryRef = typeof VcsRepositoryRef.Type
 
 export const VcsInstallationSyncReason = Schema.Literals([
 	"created",
@@ -438,7 +441,7 @@ export const VcsInstallationSyncReason = Schema.Literals([
 	// transition and no sibling purge; it is a pure data refresh.
 	"scheduled",
 ]).annotate({ identifier: "@maple/VcsInstallationSyncReason", title: "VCS Installation Sync Reason" })
-export type VcsInstallationSyncReason = Schema.Schema.Type<typeof VcsInstallationSyncReason>
+export type VcsInstallationSyncReason = typeof VcsInstallationSyncReason.Type
 
 // Jobs carry only `externalInstallationId` (+ provider); the sync orchestrator resolves `orgId`
 // from the installation row (a webhook handler has no DB access and cannot know the Maple org).
@@ -450,8 +453,10 @@ export const InstallationSyncJob = Schema.Struct({
 	/** Only this connect's job may acknowledge its repository discovery. */
 	requestId: Schema.optionalKey(Schema.String),
 	deliveryId: Schema.optionalKey(Schema.String),
+	/** When the event happened (epoch ms), so a retried or reordered status event can't undo a newer one. */
+	eventAt: Schema.optionalKey(Schema.Number),
 })
-export type InstallationSyncJob = Schema.Schema.Type<typeof InstallationSyncJob>
+export type InstallationSyncJob = typeof InstallationSyncJob.Type
 
 // Walk the repo's tracked branch over a window, upserting each commit found onto
 // the repo (commits belong to the repo, not a branch). Enqueued for the single
@@ -477,7 +482,7 @@ export const SyncCommitsJob = Schema.Struct({
 	// permanently throttled installation can't requeue forever. Absent ⇒ 0.
 	staleAttempts: Schema.optionalKey(Schema.Number),
 })
-export type SyncCommitsJob = Schema.Schema.Type<typeof SyncCommitsJob>
+export type SyncCommitsJob = typeof SyncCommitsJob.Type
 
 // A push event's commits, applied incrementally — purely best-effort enrichment.
 // GitHub caps `commits` at 2048 per delivery and never splits a push across
@@ -495,7 +500,7 @@ export const PushJob = Schema.Struct({
 	commits: Schema.Array(CommitUpsertInput),
 	deliveryId: Schema.optionalKey(Schema.String),
 })
-export type PushJob = Schema.Schema.Type<typeof PushJob>
+export type PushJob = typeof PushJob.Type
 
 // List + reconcile a repo's branches (names only — never the commits on them).
 // Enqueued per repo by an installation-sync; re-lists from the provider, prunes
@@ -508,8 +513,10 @@ export const SyncBranchesJob = Schema.Struct({
 	externalRepoId: Schema.String,
 	owner: Schema.String,
 	name: Schema.String,
+	/** Set by the scheduled sync: enqueue the dependency scan after the listing, with the head it found. */
+	scanDependencies: Schema.optionalKey(Schema.Boolean),
 })
-export type SyncBranchesJob = Schema.Schema.Type<typeof SyncBranchesJob>
+export type SyncBranchesJob = typeof SyncBranchesJob.Type
 
 // A branch create/delete webhook (`create`/`delete`, ref_type=branch). Mutates
 // the branch table directly — no provider call. Deleting the repo's tracked
@@ -524,7 +531,7 @@ export const BranchEventJob = Schema.Struct({
 	branch: Schema.String,
 	deliveryId: Schema.optionalKey(Schema.String),
 })
-export type BranchEventJob = Schema.Schema.Type<typeof BranchEventJob>
+export type BranchEventJob = typeof BranchEventJob.Type
 
 // A pull request webhook. Unlike every other job here this one touches no VCS
 // table: it is forwarded to the errors side, which owns the issue⇄PR link and
@@ -556,6 +563,10 @@ export const PullRequestEventJob = Schema.Struct({
 	merged: Schema.Boolean,
 	mergeCommitSha: Schema.NullOr(Schema.String),
 	mergedAtMs: Schema.NullOr(Schema.Number),
+	/** GitHub's `updated_at`, which orders events that arrive out of order. Absent on older jobs. */
+	updatedAtMs: Schema.optionalKey(Schema.Number),
+	/** GitHub's `state` for the PR, so an `edited` close keeps it closed. Absent on older jobs. */
+	prState: Schema.optionalKey(Schema.Literals(["open", "closed"])),
 	deliveryId: Schema.optionalKey(Schema.String),
 	// The commits the review runs against. `optionalKey` so a job queued before
 	// these fields existed still decodes; the review trigger skips a job without a head.
@@ -574,7 +585,7 @@ export const PullRequestEventJob = Schema.Struct({
 	 */
 	deferredReview: Schema.optionalKey(Schema.Boolean),
 })
-export type PullRequestEventJob = Schema.Schema.Type<typeof PullRequestEventJob>
+export type PullRequestEventJob = typeof PullRequestEventJob.Type
 
 /**
  * A comment on a pull request that mentions Maple: in the conversation, or on a review thread.
@@ -600,7 +611,7 @@ export const PullRequestCommentJob = Schema.Struct({
 	line: Schema.optionalKey(Schema.Number),
 	deliveryId: Schema.optionalKey(Schema.String),
 })
-export type PullRequestCommentJob = Schema.Schema.Type<typeof PullRequestCommentJob>
+export type PullRequestCommentJob = typeof PullRequestCommentJob.Type
 
 /**
  * A person ticked or unticked "Before merge" steps on a review comment. Mapped from an `edited`
@@ -618,7 +629,7 @@ export const PullRequestChecklistJob = Schema.Struct({
 	ticks: Schema.Array(Schema.Struct({ key: Schema.String, done: Schema.Boolean })),
 	deliveryId: Schema.optionalKey(Schema.String),
 })
-export type PullRequestChecklistJob = Schema.Schema.Type<typeof PullRequestChecklistJob>
+export type PullRequestChecklistJob = typeof PullRequestChecklistJob.Type
 
 /**
  * Someone other than the author ran CI on a pull request: approved a fork's workflows, or re-ran
@@ -644,7 +655,7 @@ export const PullRequestCiApprovedJob = Schema.Struct({
 	pullRequestNumbers: Schema.Array(Schema.Number),
 	deliveryId: Schema.optionalKey(Schema.String),
 })
-export type PullRequestCiApprovedJob = Schema.Schema.Type<typeof PullRequestCiApprovedJob>
+export type PullRequestCiApprovedJob = typeof PullRequestCiApprovedJob.Type
 
 /**
  * A finished CI workflow run (GitHub `workflow_run`, action `completed`). Becomes the root span of
@@ -675,7 +686,7 @@ export const WorkflowRunJob = Schema.Struct({
 	completedAtMs: Schema.Number,
 	deliveryId: Schema.optionalKey(Schema.String),
 })
-export type WorkflowRunJob = Schema.Schema.Type<typeof WorkflowRunJob>
+export type WorkflowRunJob = typeof WorkflowRunJob.Type
 
 export const WorkflowStep = Schema.Struct({
 	number: Schema.Number,
@@ -684,7 +695,7 @@ export const WorkflowStep = Schema.Struct({
 	startedAtMs: Schema.Number,
 	completedAtMs: Schema.Number,
 })
-export type WorkflowStep = Schema.Schema.Type<typeof WorkflowStep>
+export type WorkflowStep = typeof WorkflowStep.Type
 
 /** A finished CI job (GitHub `workflow_job`, action `completed`), with its steps. */
 export const WorkflowJobJob = Schema.Struct({
@@ -711,7 +722,7 @@ export const WorkflowJobJob = Schema.Struct({
 	steps: Schema.Array(WorkflowStep),
 	deliveryId: Schema.optionalKey(Schema.String),
 })
-export type WorkflowJobJob = Schema.Schema.Type<typeof WorkflowJobJob>
+export type WorkflowJobJob = typeof WorkflowJobJob.Type
 
 /**
  * What a CI job reported about itself: test failures, compiler errors and the runner's own
@@ -725,7 +736,7 @@ export const WorkflowJobAnnotation = Schema.Struct({
 	path: Schema.NullOr(Schema.String),
 	startLine: Schema.NullOr(Schema.Number),
 })
-export type WorkflowJobAnnotation = Schema.Schema.Type<typeof WorkflowJobAnnotation>
+export type WorkflowJobAnnotation = typeof WorkflowJobAnnotation.Type
 
 /** A pull request's head as the reviewer needs it to answer, and to commit a fix. */
 export const PullRequestHead = Schema.Struct({
@@ -743,7 +754,7 @@ export const PullRequestHead = Schema.Struct({
 	/** Null when the head repository was deleted. */
 	headRepoFullName: Schema.NullOr(Schema.String),
 })
-export type PullRequestHead = Schema.Schema.Type<typeof PullRequestHead>
+export type PullRequestHead = typeof PullRequestHead.Type
 
 /** What started a dependency scan; only a scan of the tracked branch head reconciles findings. */
 export const DependencyScanTrigger = Schema.Literals(["push", "schedule", "manual", "production"])
@@ -758,8 +769,27 @@ export const DependencyScanJob = Schema.Struct({
 	externalRepoId: Schema.String,
 	trigger: DependencyScanTrigger,
 	commitSha: Schema.optionalKey(GitCommitSha),
+	// The tracked branch head a branch sync just listed. A scheduled scan of that branch uses it
+	// instead of asking the provider; unlike `commitSha` it keeps the scheduled precheck.
+	knownHead: Schema.optionalKey(Schema.Struct({ ref: Schema.String, sha: GitCommitSha })),
 })
-export type DependencyScanJob = Schema.Schema.Type<typeof DependencyScanJob>
+export type DependencyScanJob = typeof DependencyScanJob.Type
+
+/** What started a repository scan (secrets and infrastructure as code). */
+export const RepoScanTrigger = Schema.Literals(["push", "schedule", "manual"])
+export type RepoScanTrigger = typeof RepoScanTrigger.Type
+
+// Scan one repository's tracked branch head for secrets and misconfigurations in the sandbox.
+export const RepoScanJob = Schema.Struct({
+	kind: Schema.Literal("repo-scan"),
+	provider: VcsProviderId,
+	externalInstallationId: Schema.String,
+	externalRepoId: Schema.String,
+	trigger: RepoScanTrigger,
+	/** How many times the job waited for a checkout the sandbox was still cloning. */
+	checkoutWaits: Schema.optionalKey(Schema.Number),
+})
+export type RepoScanJob = typeof RepoScanJob.Type
 
 /**
  * An audit event a provider webhook carried (an org member added, a repository deleted, the app
@@ -770,14 +800,32 @@ export const AuditEventJob = Schema.Struct({
 	provider: VcsProviderId,
 	externalInstallationId: Schema.String,
 	event: AuditTrailEventSchema,
+	/**
+	 * A force push to a branch other than the default: the worker checks whether one of the
+	 * branch's open pull requests belongs to someone other than the pusher.
+	 */
+	forcedBranch: Schema.optionalKey(Schema.Struct({ repository: VcsRepositoryRef, branch: Schema.String })),
 	/** How many times the job waited for its installation to be stored (a connect still finishing). */
 	installationWaits: Schema.optionalKey(Schema.Number),
 	deliveryId: Schema.optionalKey(Schema.String),
 })
-export type AuditEventJob = Schema.Schema.Type<typeof AuditEventJob>
+export type AuditEventJob = typeof AuditEventJob.Type
+
+/**
+ * Read the pushes an installation's rulesets refused since each repository's last read, for the
+ * audit log. A scan stops after a bounded number of repositories and continues after the last one.
+ */
+export const RuleSuiteScanJob = Schema.Struct({
+	kind: Schema.Literal("rule-suite-scan"),
+	provider: VcsProviderId,
+	externalInstallationId: Schema.String,
+	afterRepositoryId: Schema.optionalKey(VcsRepositoryId),
+})
+export type RuleSuiteScanJob = typeof RuleSuiteScanJob.Type
 
 export const VcsSyncJob = Schema.Union([
 	AuditEventJob,
+	RuleSuiteScanJob,
 	InstallationSyncJob,
 	SyncCommitsJob,
 	PushJob,
@@ -790,8 +838,9 @@ export const VcsSyncJob = Schema.Union([
 	WorkflowRunJob,
 	WorkflowJobJob,
 	DependencyScanJob,
+	RepoScanJob,
 ])
-export type VcsSyncJob = Schema.Schema.Type<typeof VcsSyncJob>
+export type VcsSyncJob = typeof VcsSyncJob.Type
 
 export class VcsRepoPersistenceError extends Schema.TaggedError<VcsRepoPersistenceError>()(
 	"@maple/http/errors/VcsRepoPersistenceError",

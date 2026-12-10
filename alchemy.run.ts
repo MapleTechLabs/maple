@@ -22,6 +22,7 @@ import {
 	AuditArchiveBucket,
 	AiWorker,
 	SandboxWorker,
+	SecurityAuditWorker,
 	declareStatusDomainsOrigin,
 	formatMapleDeployment,
 	formatMapleStage,
@@ -39,7 +40,7 @@ import {
 	resolvePlanetscaleDatabase,
 	resolveWorkerName,
 } from "@maple/infra/cloudflare"
-import { DB_ACCESS_ROLES } from "@maple/db/roles"
+import { DB_ACCESS_ROLES, INGEST_GATEWAY_ROLE, ingestRoleMembershipSql } from "@maple/db/roles"
 import { IngestRoleMembership, mapleDbProviders } from "@maple/infra/ingest-role-membership"
 import { deployedDomains, type MapleProfile, resolveMapleProfile } from "@maple/infra/profile"
 import * as Acm from "@maple/infra/acm"
@@ -47,8 +48,16 @@ import { createAwsSecurityBaseline } from "@maple/infra/security-baseline"
 import { optionalPlain, plainWithDefault, requiredPlain } from "@maple/infra/env"
 import * as Portless from "@maple/alchemy-portless"
 import { DEV_PROCESS_APPS, selectedDevApps, type DevApp } from "@maple/infra/dev-urls"
+import {
+	selfMapleProviders,
+	uploadWebSourceMaps,
+	uploadWorkerSourceMaps,
+} from "@maple/infra/self-source-maps"
+import { selfRecordDeploys } from "@maple/infra/self-deployments"
 import MapleAiLive, { MapleAi } from "./apps/ai/src/worker.ts"
 import Alerting from "./apps/alerting/src/worker.ts"
+import Pollers from "./apps/pollers/src/worker.ts"
+import SecurityAudit from "./apps/security-audit/src/worker.ts"
 import OrgEraser from "./apps/org-eraser/src/worker.ts"
 import ChatBotLive, { ChatBot } from "./apps/chat-bot/src/worker.ts"
 import MapleApi from "./apps/api/src/worker.ts"
@@ -62,7 +71,9 @@ import { createMapleScraper } from "./apps/scraper/alchemy.run.ts"
 import Landing from "./apps/landing/src/worker.ts"
 import LocalUi from "./apps/local-ui/src/worker.ts"
 import Web from "./apps/web/src/worker.ts"
-import { Array as Arr } from "effect"
+import { WEB_SERVICE_NAME } from "./apps/web/src/platform/service-identity.ts"
+import { WEB_SOURCE_MAPS_DIR } from "./apps/web/source-maps-dir.ts"
+import { Array as Arr, String as Str } from "effect"
 
 // Infisical defines CLOUDFLARE_DEFAULT_ACCOUNT_ID; alchemy reads CLOUDFLARE_ACCOUNT_ID.
 if (!process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_DEFAULT_ACCOUNT_ID) {
@@ -118,6 +129,8 @@ const sharedHyperdrive = (connection: Cloudflare.Hyperdrive.Connection) => ({
 	ai: connection,
 	"chat-bot": connection,
 	alerting: connection,
+	pollers: connection,
+	"security-audit": connection,
 })
 
 /**
@@ -150,9 +163,10 @@ const declarePreviewDb = ({ stage, region }: MapleDeployment, profile: MapleProf
 	})
 
 /**
- * The gateway's login with no built-in role, granted `maple_ingest` (its tables only) before the
- * fleet uses it: the task env carries the id the grant echoes. `MAPLE_INGEST_DB_SCOPED_ROLE=1`
- * switches to it; turning the switch off brings back the all-tables login (docs/infra.md).
+ * The gateway's login with no built-in role, granted `maple_ingest` (its tables and health columns
+ * only) before the fleet uses it: the task env carries the id the grant echoes. Default on prd;
+ * set `MAPLE_INGEST_DB_SCOPED_ROLE=0` (or `false`) only as an emergency rollback to the all-tables
+ * login (docs/infra.md).
  */
 const scopedIngestLogin = (database: string, schema: Planetscale.PostgresBranch) =>
 	Effect.gen(function* () {
@@ -187,14 +201,18 @@ const declarePrdDb = ({ stage, region }: MapleDeployment, profile: MapleProfile)
 		}).pipe(RemovalPolicy.retain())
 		// Runtime logins read and write rows but own nothing; migrations run as the branch owner.
 		// Changing roles is a create-first replace (the ingest role's id is in the task env).
-		const ingest =
-			(yield* optionalPlain("MAPLE_INGEST_DB_SCOPED_ROLE")).MAPLE_INGEST_DB_SCOPED_ROLE === "1"
-				? yield* scopedIngestLogin(database, schema)
-				: yield* Planetscale.PostgresRole("ingest-gateway", {
-						database,
-						branch: schema,
-						inheritedRoles: [...DB_ACCESS_ROLES.readWrite],
-					}).pipe(Effect.map((role) => ({ id: role.id, url: role.connectionUrlPooled })))
+		// Defaults to the scoped `maple_ingest` role on prd unless explicitly opted out.
+		const scopedRoleOpt = (yield* optionalPlain("MAPLE_INGEST_DB_SCOPED_ROLE"))
+			.MAPLE_INGEST_DB_SCOPED_ROLE
+		const normalizedScopedRoleOpt = Str.toLowerCase(Str.trim(scopedRoleOpt ?? ""))
+		const useScopedIngestRole = !Arr.contains(["0", "false", "no", "off"], normalizedScopedRoleOpt)
+		const ingest = useScopedIngestRole
+			? yield* scopedIngestLogin(database, schema)
+			: yield* Planetscale.PostgresRole("ingest-gateway", {
+					database,
+					branch: schema,
+					inheritedRoles: [...DB_ACCESS_ROLES.readWrite],
+				}).pipe(Effect.map((role) => ({ id: role.id, url: role.connectionUrlPooled })))
 		// Id must not be `"electric"` (the ECS service's id): alchemy keys state by id alone.
 		// Stays on `postgres`: PlanetScale grants REPLICATION only alongside it.
 		const electricRole = profile.deploys.electric
@@ -230,12 +248,12 @@ const declarePrdDb = ({ stage, region }: MapleDeployment, profile: MapleProfile)
 					originConnectionLimit: 8,
 				})
 			})
-		// alerting has its own config; the rest share api's (docs/infra.md).
+		// alerting and pollers share the background config; the rest share api's (docs/infra.md).
 		const api = yield* hyperdrive("api")
 		const alerting = yield* hyperdrive("alerting")
 		return {
 			...resources,
-			hyperdrives: { ...sharedHyperdrive(api), alerting },
+			hyperdrives: { ...sharedHyperdrive(api), alerting, pollers: alerting },
 		} satisfies MapleDbResources
 	})
 
@@ -319,11 +337,18 @@ const providers =
 		// Its credential lookup runs when the layer is built, and `bun dev` never yields the branch.
 		// The ingest login's membership grant reuses the hosted database's credentials.
 		Layer.provideMerge(
-			isDevServer ? Layer.empty : mapleDbProviders.pipe(Layer.provideMerge(Planetscale.providers())),
+			isDevServer
+				? Layer.empty
+				: mapleDbProviders({
+						groupRole: INGEST_GATEWAY_ROLE,
+						grantSql: ingestRoleMembershipSql,
+					}).pipe(Layer.provideMerge(Planetscale.providers())),
 		),
 		// Previews only; prd and dev deploys carry no NEON_API_KEY.
 		Layer.provideMerge(!isDevServer && process.env.NEON_API_KEY ? Neon.providers() : Layer.empty),
 		Layer.provideMerge(Portless.providers()),
+		// Uploads web's source maps; inert without the prd-only key.
+		Layer.provideMerge(selfMapleProviders),
 	)
 
 export default Alchemy.Stack(
@@ -333,7 +358,8 @@ export default Alchemy.Stack(
 		// silently (docs/infra.md).
 		providers,
 		// ALCHEMY_LOCAL_STATE=1 uses .alchemy/ file state instead of the account-wide store.
-		state: process.env.ALCHEMY_LOCAL_STATE ? Alchemy.localState() : Cloudflare.state(),
+		// Prd deploys record themselves on Maple's Deployments page (`MAPLE_DEPLOYMENTS_API_KEY`).
+		state: process.env.ALCHEMY_LOCAL_STATE ? Alchemy.localState() : selfRecordDeploys(Cloudflare.state()),
 	},
 	Effect.gen(function* () {
 		const { stage, region, domains, profile, urls, db } = yield* MapleStack
@@ -374,7 +400,7 @@ export default Alchemy.Stack(
 		// where alchemy would bind it as a secret.
 		if (profile.database === "managed") yield* ManagedMapleDb
 
-		// Yielded before ai, which binds it as `SANDBOX`.
+		// Yielded before ai and api, which bind it as `SANDBOX`.
 		const sandbox = profile.deploys.sandbox ? yield* MapleSandbox : undefined
 		// Yielded before api, which binds it. The Live layer registers the chat Durable
 		// Object class in the bundle's exports.
@@ -383,7 +409,19 @@ export default Alchemy.Stack(
 			sandbox === undefined ? withLive : Effect.provideService(withLive, SandboxWorker, sandbox),
 		)
 		yield* serveWorker("ai", ai)
-		const api = yield* Effect.provideService(MapleApi, AiWorker, ai)
+		// Dedicated security-audit Worker: hosts SecurityAuditWorkflow and `/api/security-audit/*` writes/settings.
+		const securityAudit = yield* sandbox === undefined
+			? SecurityAudit
+			: Effect.provideService(SecurityAudit, SandboxWorker, sandbox)
+		yield* serveWorker("security-audit", securityAudit)
+		// The sandbox too where one deploys: api's VCS sync runs the repository scans in it.
+		const api = yield* Effect.provideService(MapleApi, AiWorker, ai).pipe(
+			Effect.provideService(SecurityAuditWorker, securityAudit),
+			(withWorkers) =>
+				sandbox === undefined
+					? withWorkers
+					: Effect.provideService(withWorkers, SandboxWorker, sandbox),
+		)
 		yield* serveWorker("api", api)
 
 		// Sole consumer of the audit queue: writes the write-once copy, then feeds api's
@@ -429,6 +467,14 @@ export default Alchemy.Stack(
 		// A vite-source Worker: alchemy owns its build and dev server. Binds api as `API`.
 		const web = yield* Effect.provideService(Web, ApiWorker, api)
 		yield* serveWorker("web", web)
+		// Its source maps, moved out of the deployed assets by the Vite plugin (apps/web/vite.config.ts),
+		// uploaded after the build under the service and release its telemetry reports.
+		if (!isDevServer)
+			yield* uploadWebSourceMaps({
+				dir: path.resolve(import.meta.dirname, WEB_SOURCE_MAPS_DIR),
+				service: WEB_SERVICE_NAME,
+				after: web.hash,
+			})
 
 		// StaticSites run their production build even on `alchemy dev`, so dev uses
 		// `DEV_PROCESS_APPS` instead. Shared across instances: deployed by `us` alone.
@@ -439,6 +485,14 @@ export default Alchemy.Stack(
 
 		const alerting = yield* Effect.provideService(Alerting, AiWorker, ai)
 		yield* serveWorker("alerting", alerting)
+		if (!isDevServer)
+			yield* uploadWorkerSourceMaps({ fqn: "alerting", service: "alerting", after: alerting.versionId })
+
+		// Third-party integration pollers, syncs and digests, split out of alerting.
+		const pollers = yield* Pollers
+		yield* serveWorker("pollers", pollers)
+		if (!isDevServer)
+			yield* uploadWorkerSourceMaps({ fqn: "pollers", service: "pollers", after: pollers.versionId })
 
 		// Erases deleted orgs' data on a cron; never served, it alone holds the warehouse delete token.
 		const orgEraser = yield* OrgEraser
@@ -491,6 +545,8 @@ export default Alchemy.Stack(
 			landingWorker: landing?.workerName,
 			localUiWorker: localUi?.workerName,
 			alertingWorker: alerting.workerName,
+			pollersWorker: pollers.workerName,
+			securityAuditWorker: securityAudit.workerName,
 			orgEraserWorker: orgEraser.workerName,
 			chatBotWorker: chatBot.workerName,
 		}

@@ -76,6 +76,32 @@ describe("toUsageRows", () => {
 		])
 	})
 
+	it("names the zone a charge is billed to as its resource, apart from the same metric's other zones", () => {
+		const zoned = (zone: string, cost: number) => ({
+			...recorded,
+			ServiceName: "Argo Smart Routing",
+			ServiceFamilyName: "Argo",
+			ZoneId: `id-${zone}`,
+			ZoneName: zone,
+			BilledCost: cost,
+			EffectiveCost: cost,
+			ListCost: cost,
+		})
+		const rows = usage([
+			zoned("shop.example.com", 4),
+			zoned("api.example.com", 6),
+			{ ...zoned("", 1), ZoneName: null },
+		])
+		expect(Arr.map(rows, (row) => [row.resourceId, row.resourceType, row.billedCost])).toEqual([
+			["shop.example.com", "zone", 4],
+			["api.example.com", "zone", 6],
+			// A zone the row names only by id keeps that id.
+			["id-", "zone", 1],
+		])
+		// A charge measured for the whole account names no zone.
+		expect(Arr.map(usage([recorded]), (row) => [row.resourceId, row.resourceType])).toEqual([["", ""]])
+	})
+
 	it("leaves out rows inside the included allowance, and keeps one billed nothing at a list price", () => {
 		const rows = usage([
 			usageRow("2026-10-03", "Workers", "Workers Requests (First 10M are included)", 0),

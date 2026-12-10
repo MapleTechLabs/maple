@@ -329,7 +329,7 @@ export const windowValues = (w: Window): number[] => {
 	return out
 }
 
-/** double_exponential_smoothing (formerly holt_winters), Prometheus semantics. */
+/** double_exponential_smoothing, Prometheus semantics. */
 export const doubleExponentialSmoothing = (
 	values: ReadonlyArray<number>,
 	sf: number,

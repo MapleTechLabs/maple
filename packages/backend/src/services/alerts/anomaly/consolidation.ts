@@ -51,7 +51,7 @@ export const IncidentFingerprintEntry = Schema.Struct({
 	attachedAt: Schema.Number,
 	resolvedAt: Schema.NullOr(Schema.Number),
 })
-export type IncidentFingerprintEntry = Schema.Schema.Type<typeof IncidentFingerprintEntry>
+export type IncidentFingerprintEntry = typeof IncidentFingerprintEntry.Type
 
 /** The incident columns the fingerprint helpers need. */
 export interface IncidentFingerprintSource {

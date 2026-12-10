@@ -14,6 +14,7 @@ const seen = (client: string, kind: string, connects: number, sources: number, c
 	client,
 	kind,
 	calls,
+	errors: 0,
 	connects,
 	sources,
 	lastSeen: DateTime.makeUnsafe(Date.UTC(2026, 10, 1, 12, 0)),
@@ -25,15 +26,17 @@ const reach = [
 	seen("executor", "internal", 45, 1),
 ]
 const calls = [
-	{ client: "curl", kind: "script", calls: 2283, errors: 8 },
-	{ client: "Claude Code", kind: "agent", calls: 242, errors: 12 },
+	{ client: "curl", kind: "script", calls: 2283, errors: 8, p50: 110_000_000, p95: 420_000_000 },
+	{ client: "Claude Code", kind: "agent", calls: 242, errors: 12, p50: 180_000_000, p95: 950_000_000 },
 ]
 
 describe("clientItems", () => {
-	it("gives each caller its connects and sources", () => {
+	it("gives each caller its connects, sources and latency", () => {
 		expect(clientItems(calls, reach)[1]).toMatchObject({
 			name: "Claude Code",
 			calls: 242,
+			p50: 180_000_000,
+			p95: 950_000_000,
 			connects: 620,
 			sources: 25,
 			lastSeenMs: Date.UTC(2026, 10, 1, 12, 0),

@@ -148,6 +148,12 @@ export interface WarehouseBackendDialect {
 	 * `docs/self-hosted-clickhouse.md`. Tinybird scopes raw SQL with the per-org token instead.
 	 */
 	readonly readOnlyRawSql: boolean
+	/**
+	 * Send `cancel_http_readonly_queries_on_client_close=1` so an aborted or timed-out
+	 * HTTP request immediately stops executing on the server. Vanilla ClickHouse only —
+	 * Tinybird restricts the setting, and chDB is embedded rather than HTTP.
+	 */
+	readonly cancelOnClientClose: boolean
 }
 
 /** Single source of truth for per-backend behavior. */
@@ -165,6 +171,7 @@ export const BackendDialect: Record<WarehouseBackendKind, WarehouseBackendDialec
 		pinSessionTimezoneUtc: false,
 		managedSchema: true,
 		readOnlyRawSql: false,
+		cancelOnClientClose: false,
 	},
 	"tinybird-gateway": {
 		driver: "clickhouse-web",
@@ -178,6 +185,7 @@ export const BackendDialect: Record<WarehouseBackendKind, WarehouseBackendDialec
 		pinSessionTimezoneUtc: false,
 		managedSchema: true,
 		readOnlyRawSql: false,
+		cancelOnClientClose: false,
 	},
 	clickhouse: {
 		driver: "clickhouse-web",
@@ -191,6 +199,7 @@ export const BackendDialect: Record<WarehouseBackendKind, WarehouseBackendDialec
 		pinSessionTimezoneUtc: true,
 		managedSchema: false,
 		readOnlyRawSql: true,
+		cancelOnClientClose: true,
 	},
 	chdb: {
 		driver: "clickhouse-web",
@@ -204,5 +213,6 @@ export const BackendDialect: Record<WarehouseBackendKind, WarehouseBackendDialec
 		pinSessionTimezoneUtc: true,
 		managedSchema: false,
 		readOnlyRawSql: false,
+		cancelOnClientClose: false,
 	},
 } satisfies Record<WarehouseBackendKind, WarehouseBackendDialect>

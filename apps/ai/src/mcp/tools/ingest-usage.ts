@@ -83,6 +83,7 @@ export function registerIngestUsageTool(server: McpToolRegistrar) {
 		}),
 		aliases: P.SERVICE_ALIASES,
 		hints: { readOnly: true },
+		permission: "telemetry:read",
 		phrases: ["Measuring ingest volume"],
 		handler: Effect.fn("McpTool.ingestUsage")(function* (params) {
 			const { st, et } = yield* WINDOW.resolve(params, TOOL)
@@ -96,7 +97,9 @@ export function registerIngestUsageTool(server: McpToolRegistrar) {
 				Effect.gen(function* () {
 					const executor = yield* WarehouseExecutor
 					const compiled = CH.compile(
-						CH.serviceUsageQuery({ serviceName: params.service }),
+						CH.serviceUsageQuery(
+							params.service === undefined ? {} : { serviceName: params.service },
+						),
 						{ orgId: executor.orgId, startTime: st, endTime: et },
 						{ rowSchema: CH.serviceUsageRowSchema },
 					)

@@ -120,9 +120,9 @@ const assetColors = [
 ];
 
 const uiColors = [
-    { name: "--primary", value: "oklch(0.714 0.154 59)", note: "brand accent, dark theme" },
-    { name: "--primary", value: "oklch(0.66 0.16 59)", note: "brand accent, light theme" },
-    { name: "--background", value: "oklch(0.207 0.008 67)", note: "app ground, dark theme" },
+    { name: "--primary", value: "oklch(0.74 0.15 62)", note: "brand accent, dark theme" },
+    { name: "--primary", value: "oklch(0.7 0.155 60)", note: "brand accent, light theme" },
+    { name: "--background", value: "oklch(0.19 0.005 70)", note: "app ground, dark theme" },
     { name: "--amber-deep", value: "oklch(0.55 0.16 55)", note: "landing accent, pressed" },
     { name: "--amber-soft", value: "oklch(0.78 0.12 65)", note: "landing accent, raised" },
 ];
@@ -219,12 +219,12 @@ const rules = [
                 </p>
             </div>
 
-            <div class="mb-4 text-[10px] uppercase tracking-[0.18em] text-fg-muted">Lockup</div>
+            <div class="mb-4 text-[10px] uppercase tracking-overline text-fg-muted">Lockup</div>
             <div class="grid sm:grid-cols-2 gap-4 mb-12">
                 {lockups.map((a) => <BrandAssetTile {...a} wide />)}
             </div>
 
-            <div class="mb-4 text-[10px] uppercase tracking-[0.18em] text-fg-muted">Mark</div>
+            <div class="mb-4 text-[10px] uppercase tracking-overline text-fg-muted">Mark</div>
             <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {marks.map((a) => <BrandAssetTile {...a} />)}
             </div>
@@ -247,7 +247,7 @@ const rules = [
                 </p>
             </div>
 
-            <div class="mb-4 text-[10px] uppercase tracking-[0.18em] text-fg-muted">
+            <div class="mb-4 text-[10px] uppercase tracking-overline text-fg-muted">
                 Artwork: hex is authoritative
             </div>
             <div class="grid sm:grid-cols-3 gap-4 mb-12">
@@ -269,7 +269,7 @@ const rules = [
                 }
             </div>
 
-            <div class="mb-4 text-[10px] uppercase tracking-[0.18em] text-fg-muted">
+            <div class="mb-4 text-[10px] uppercase tracking-overline text-fg-muted">
                 Interface: oklch is authoritative
             </div>
             <div class="ui-tokens">
@@ -439,7 +439,6 @@ const rules = [
         font-weight: 500;
         padding: 10px 18px;
         border-radius: 8px;
-        transition: background 0.15s;
     }
     .brand-cta:hover {
         background: var(--amber-soft);
@@ -500,7 +499,6 @@ const rules = [
         cursor: pointer;
         flex-shrink: 0;
         min-width: 52px;
-        transition: color 0.15s, border-color 0.15s;
     }
     .sw__copy:hover,
     .ui-token__copy:hover {

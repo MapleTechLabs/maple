@@ -2,9 +2,7 @@ import {
 	claimReplayMode,
 	clearPendingChunk,
 	clearPendingEvents,
-	clearSessionSink,
 	configurePrivacy,
-	getActiveSink,
 	getObservedTraceIds,
 	getSession,
 	hasConsent,
@@ -20,6 +18,7 @@ import {
 	setVisitorTracking,
 	startEventSink,
 	startMetadataSession,
+	stopEventSink,
 	type MetadataSessionHandle,
 	type SessionEventSink,
 } from "@maple/browser-session"
@@ -282,16 +281,12 @@ function start(rawConfig: MapleBrowserConfig): MapleBrowserHandle {
 		const replayShutdown = previous.replay?.shutdown({ flush })
 		const metadataShutdown = previous.metadata?.shutdown({ flush })
 		const currentSessionId = previous.replay?.sessionId ?? previous.metadata?.sessionId
-		const liveSink = getActiveSink()
-		const sink =
-			liveSink && currentSessionId && liveSink.sessionId === currentSessionId ? liveSink : previous.sink
-		// The flush takes the buffer now; detaching before awaiting it sends events
-		// emitted meanwhile to the pending queue, which the next sink drains.
-		const flushed = flush ? sink.flush(true) : undefined
-		sink.stop()
-		if (sink !== previous.sink) previous.sink.stop()
-		clearSessionSink(currentSessionId ?? previous.initialSessionId)
-		await flushed
+		await stopEventSink({
+			sink: previous.sink,
+			sessionId: currentSessionId,
+			clearSessionId: currentSessionId ?? previous.initialSessionId,
+			flush,
+		})
 		// Awaiting the import too keeps `shutdown()` a real quiescence point: it
 		// resolves with no replay work still scheduled behind it.
 		await Promise.allSettled([replayShutdown, metadataShutdown, previous.replayPending])

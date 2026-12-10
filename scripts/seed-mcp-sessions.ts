@@ -56,8 +56,8 @@ const span = (options: {
 	parentSpanId?: string
 	attributes: Record<string, string>
 	status?: "Ok" | "Error" | "Unset"
-	message?: string
-	link?: Readonly<{ traceId: string; spanId: string }>
+	message?: string | undefined
+	link?: Readonly<{ traceId: string; spanId: string }> | undefined
 }): string => {
 	const spanId = hex(16)
 	rows.push({
@@ -100,7 +100,7 @@ type Request = Readonly<{
 	tool?: string
 	durationMs: number
 	errorType?: string
-	message?: string
+	message?: string | undefined
 	/** The caller's trace and span from `params._meta`: the span's parent. */
 	caller?: Readonly<{ traceId: string; spanId: string }>
 }>

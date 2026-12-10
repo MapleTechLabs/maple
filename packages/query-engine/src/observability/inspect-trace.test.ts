@@ -180,7 +180,7 @@ describe("inspectTrace", () => {
 		}),
 	)
 
-	it.effect("finds a trace older than a week in the widest tier", () =>
+	it.effect("finds a trace older than a week in the month tier", () =>
 		Effect.gen(function* () {
 			const captured: Captured = { pipeCalls: [], probes: [] }
 			const result = yield* run(
@@ -190,14 +190,63 @@ describe("inspectTrace", () => {
 				}),
 			)
 			assert.strictEqual(result.spanCount, 1)
-			assert.lengthOf(captured.probes, 3)
-			// 30 days before NOW bounds the widest tier, which stops where the week tier began.
+			// Day and week miss, the month tier holds it, and the day below that tier is checked.
+			assert.lengthOf(captured.probes, 4)
 			assert.include(captured.probes[2], "Timestamp >= '2026-03-11 00:00:00'")
 			assert.include(captured.probes[2], "Timestamp < '2026-04-03 00:00:00'")
+			// No probe reaches the 730-day edge.
+			assert.isFalse(Arr.some(captured.probes, Str.includes("2024-04-10")))
 			const [read] = hierarchyCalls(captured)
 			assert.lengthOf(hierarchyCalls(captured), 1)
 			assert.strictEqual(read?.params.start_time, "2026-03-20 07:00:00")
 			assert.strictEqual(read?.params.end_time, "2026-03-20 09:00:00")
+		}),
+	)
+
+	it.effect("reaches a trace past 30 days unless the org's horizon is shorter", () =>
+		Effect.gen(function* () {
+			// 68 days before NOW.
+			const stored = {
+				window: { start: "2026-02-01 08:00:00", end: "2026-02-01 08:00:00" },
+				probeTimestamp: "2026-02-01 08:00:00.250000000",
+			}
+			const within30Days = yield* run(makeExecutor({ pipeCalls: [], probes: [] }, stored), {
+				widenedLookbackHours: 30 * 24,
+			})
+			assert.strictEqual(within30Days.spanCount, 0)
+
+			const captured: Captured = { pipeCalls: [], probes: [] }
+			const kept = yield* run(makeExecutor(captured, stored), { widenedLookbackHours: 90 * 24 })
+			assert.strictEqual(kept.spanCount, 1)
+			// 90 days before NOW bounds the tier that holds it.
+			assert.include(captured.probes[3], "Timestamp >= '2026-01-10 00:00:00'")
+			const [read] = hierarchyCalls(captured)
+			assert.strictEqual(read?.params.start_time, "2026-02-01 07:00:00")
+
+			// A caller that does not know the horizon reaches it too.
+			const byDefault = yield* run(makeExecutor({ pipeCalls: [], probes: [] }, stored))
+			assert.strictEqual(byDefault.spanCount, 1)
+		}),
+	)
+
+	it.effect("probes no further back than a shorter lookback", () =>
+		Effect.gen(function* () {
+			const captured: Captured = { pipeCalls: [], probes: [] }
+			// 21 days before NOW, and the lookback is three.
+			const result = yield* run(
+				makeExecutor(captured, {
+					window: { start: "2026-03-20 08:00:00", end: "2026-03-20 08:00:00" },
+					probeTimestamp: "2026-03-20 08:00:00.250000000",
+				}),
+				{ widenedLookbackHours: 3 * 24 },
+			)
+			assert.strictEqual(result.spanCount, 0)
+			assert.lengthOf(captured.probes, 2)
+			assert.deepStrictEqual(result.scanned, {
+				startTime: "2026-04-07 00:00:00",
+				endTime: "2026-04-10 00:00:00",
+				widened: false,
+			})
 		}),
 	)
 
@@ -206,11 +255,12 @@ describe("inspectTrace", () => {
 			const captured: Captured = { pipeCalls: [], probes: [] }
 			const result = yield* run(makeExecutor(captured, {}))
 			assert.strictEqual(result.spanCount, 0)
-			assert.lengthOf(captured.probes, 3)
+			// 24h, 7d, 30d, 90d, 365d, then the rest of the 730 days.
+			assert.lengthOf(captured.probes, 6)
 			// trace_index is written with the spans, so a miss there skips the span read.
 			assert.lengthOf(captured.pipeCalls, 0)
 			assert.deepStrictEqual(result.scanned, {
-				startTime: "2026-03-11 00:00:00",
+				startTime: "2024-04-10 00:00:00",
 				endTime: "2026-04-10 00:00:00",
 				widened: false,
 			})
@@ -229,7 +279,7 @@ describe("inspectTrace", () => {
 			)
 			assert.strictEqual(result.spanCount, 1)
 			// A hint read nothing near now, so the tiers start open-ended at the last day.
-			assert.lengthOf(captured.probes, 3)
+			assert.lengthOf(captured.probes, 4)
 			assert.notInclude(captured.probes[0], "Timestamp <")
 			assert.strictEqual(hierarchyCalls(captured)[0]?.params.start_time, "2026-04-05 11:00:00")
 			assert.deepStrictEqual(result.scanned, {
@@ -296,4 +346,170 @@ describe("inspectTrace", () => {
 			{ startMs: NOW - 3 * day, endMs: NOW - day },
 		])
 	})
+
+	it.effect(
+		"skips hierarchy rows with empty or whitespace-only spanId instead of throwing synchronously",
+		() =>
+			Effect.gen(function* () {
+				const malformedExecutor: WarehouseExecutorApi = {
+					orgId: OrgId.make("org_test"),
+					compiledQuery: (compiled) => compiledQueryOf(compiled).decodeRows([]).pipe(Effect.orDie),
+					compiledQueryFirst: (compiled) =>
+						compiledQueryOf(compiled).decodeFirstRow([]).pipe(Effect.orDie),
+					query: (pipe) => {
+						const data: ReadonlyArray<Record<string, unknown>> =
+							pipe === "span_hierarchy"
+								? [{ ...spanRow, spanId: "" }, { ...spanRow, spanId: "   " }, spanRow]
+								: []
+						return Effect.succeed({ data: data as ReadonlyArray<never> })
+					},
+				}
+				const result = yield* run(malformedExecutor, {
+					timeRange: { startTime: "2026-04-09 11:00:00", endTime: "2026-04-09 13:00:00" },
+				})
+				assert.strictEqual(result.spanCount, 1)
+				assert.lengthOf(result.spans, 1)
+				assert.strictEqual(result.spans[0]?.spanId, spanRow.spanId)
+			}),
+	)
+
+	it.effect(
+		"keeps padded spanIds linked and re-parents children of dropped spans onto their ancestor",
+		() =>
+			Effect.gen(function* () {
+				const malformedExecutor: WarehouseExecutorApi = {
+					orgId: OrgId.make("org_test"),
+					compiledQuery: (compiled) => compiledQueryOf(compiled).decodeRows([]).pipe(Effect.orDie),
+					compiledQueryFirst: (compiled) =>
+						compiledQueryOf(compiled).decodeFirstRow([]).pipe(Effect.orDie),
+					query: (pipe) => {
+						const data: ReadonlyArray<Record<string, unknown>> =
+							pipe === "span_hierarchy"
+								? [
+										{
+											...spanRow,
+											spanId: "root000000000001",
+											parentSpanId: "",
+											durationMs: 120,
+										},
+										{
+											...spanRow,
+											spanId: "  mid0000000000002  ",
+											parentSpanId: "root000000000001",
+											durationMs: 60,
+										},
+										{
+											...spanRow,
+											spanId: "leaf000000000003",
+											parentSpanId: "  mid0000000000002  ",
+											durationMs: 20,
+										},
+										{
+											...spanRow,
+											spanId: "   ",
+											parentSpanId: "root000000000001",
+											durationMs: 50,
+										},
+										{
+											...spanRow,
+											spanId: "reparented000004",
+											parentSpanId: "   ",
+											durationMs: 15,
+										},
+									]
+								: []
+						return Effect.succeed({ data: data as ReadonlyArray<never> })
+					},
+				}
+				const result = yield* run(malformedExecutor, {
+					timeRange: { startTime: "2026-04-09 11:00:00", endTime: "2026-04-09 13:00:00" },
+				})
+				assert.strictEqual(result.spanCount, 4)
+				assert.lengthOf(result.spans, 1)
+				assert.strictEqual(result.rootDurationMs, 120)
+				const root = result.spans[0]
+				assert.strictEqual(root?.spanId, "root000000000001")
+				assert.deepStrictEqual(
+					Arr.map(root?.children ?? [], (c) => c.spanId),
+					["mid0000000000002", "reparented000004"],
+				)
+				assert.deepStrictEqual(
+					Arr.map(root?.children[0]?.children ?? [], (c) => c.spanId),
+					["leaf000000000003"],
+				)
+			}),
+	)
+
+	it.effect("keeps a padded self-parent span as a root instead of dropping it from the tree", () =>
+		Effect.gen(function* () {
+			const selfParentExecutor: WarehouseExecutorApi = {
+				orgId: OrgId.make("org_test"),
+				compiledQuery: (compiled) => compiledQueryOf(compiled).decodeRows([]).pipe(Effect.orDie),
+				compiledQueryFirst: (compiled) =>
+					compiledQueryOf(compiled).decodeFirstRow([]).pipe(Effect.orDie),
+				query: (pipe) => {
+					const data: ReadonlyArray<Record<string, unknown>> =
+						pipe === "span_hierarchy"
+							? [
+									{
+										...spanRow,
+										spanId: "  self000000000001  ",
+										parentSpanId: "  self000000000001  ",
+										durationMs: 42,
+									},
+								]
+							: []
+					return Effect.succeed({ data: data as ReadonlyArray<never> })
+				},
+			}
+			const result = yield* run(selfParentExecutor, {
+				timeRange: { startTime: "2026-04-09 11:00:00", endTime: "2026-04-09 13:00:00" },
+			})
+			assert.strictEqual(result.spanCount, 1)
+			assert.lengthOf(result.spans, 1)
+			assert.strictEqual(result.spans[0]?.spanId, "self000000000001")
+			assert.strictEqual(result.rootDurationMs, 42)
+		}),
+	)
+
+	it.effect("breaks multi-node parent cycles instead of dropping cyclic spans from roots", () =>
+		Effect.gen(function* () {
+			const cyclicExecutor: WarehouseExecutorApi = {
+				orgId: OrgId.make("org_test"),
+				compiledQuery: (compiled) => compiledQueryOf(compiled).decodeRows([]).pipe(Effect.orDie),
+				compiledQueryFirst: (compiled) =>
+					compiledQueryOf(compiled).decodeFirstRow([]).pipe(Effect.orDie),
+				query: (pipe) => {
+					const data: ReadonlyArray<Record<string, unknown>> =
+						pipe === "span_hierarchy"
+							? [
+									{
+										...spanRow,
+										spanId: "spanA00000000001",
+										parentSpanId: "spanB00000000002",
+										durationMs: 25,
+									},
+									{
+										...spanRow,
+										spanId: "spanB00000000002",
+										parentSpanId: "  spanA00000000001  ",
+										durationMs: 30,
+									},
+								]
+							: []
+					return Effect.succeed({ data: data as ReadonlyArray<never> })
+				},
+			}
+			const result = yield* run(cyclicExecutor, {
+				timeRange: { startTime: "2026-04-09 11:00:00", endTime: "2026-04-09 13:00:00" },
+			})
+			assert.strictEqual(result.spanCount, 2)
+			assert.lengthOf(result.spans, 1)
+			assert.strictEqual(result.spans[0]?.spanId, "spanB00000000002")
+			assert.deepStrictEqual(
+				Arr.map(result.spans[0]?.children ?? [], (c) => c.spanId),
+				["spanA00000000001"],
+			)
+		}),
+	)
 })

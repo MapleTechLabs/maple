@@ -12,13 +12,13 @@ import { CONTRIBUTORS } from "../../lib/changelog-meta";
 import { highlight } from "../../lib/guide-highlight";
 import { getOffer, money, rateLabel } from "../../lib/pricing-offer";
 
-const pageTitle = "Sentry Pricing 2026: Free Plan Limits and Plan Costs | Maple";
+const pageTitle = "Sentry Pricing: Free Plan Limits and Plan Costs | Maple";
 const pageDescription =
-    "Sentry pricing for 2026: the free Developer plan, Team and Business prices, per-unit rates for errors, spans and replays, and two worked monthly bills.";
+    "Sentry pricing explained: the free Developer plan, Team and Business prices, per-unit rates for errors, spans and replays, and two worked monthly bills.";
 const published = "2026-10-19";
-const updated = "2026-10-20";
-const updatedLabel = "October 20, 2026";
-const verified = "2026-10-20";
+const updated = "2026-11-29";
+const updatedLabel = "November 29, 2026";
+const verified = "2026-11-29";
 const author = CONTRIBUTORS.jeremyfunk;
 const authorUrl = `https://github.com/${author.github}`;
 
@@ -212,7 +212,7 @@ const siteUrl = Astro.site?.toString().replace(/\/$/, "") ?? "https://maple.dev"
 const articleJsonLd = {
     "@context": "https://schema.org",
     "@type": "TechArticle",
-    headline: "Sentry pricing in 2026",
+    headline: "Sentry pricing, explained",
     description: pageDescription,
     datePublished: published,
     dateModified: updated,
@@ -242,24 +242,22 @@ const articleJsonLd = {
     <main>
         <header class="relative overflow-hidden border-b border-border pt-[19px]">
             <div
-                class="pointer-events-none absolute inset-0"
-                aria-hidden="true"
-                style="background-image: linear-gradient(to right, oklch(1 0 0 / 4%) 1px, transparent 1px), linear-gradient(to bottom, oklch(1 0 0 / 4%) 1px, transparent 1px); background-size: 60px 60px; mask-image: radial-gradient(ellipse 78% 68% at 22% 26%, black, transparent);"
+                class="line-grid-veil" aria-hidden="true"
             >
             </div>
             <div class="shell relative pb-16 pt-20 md:pb-20 md:pt-28">
-                <div class="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-fg-muted">
+                <div class="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-overline text-fg-muted">
                     <span class="border border-primary/40 px-2 py-1 text-primary">Pricing</span>
                     <span>9 min read</span>
                 </div>
                 <h1 class="mt-6 max-w-[18ch] font-display text-[clamp(40px,6.3vw,72px)] font-medium leading-[0.98] tracking-[-0.045em] text-fg">
-                    Sentry pricing in 2026
+                    Sentry pricing, explained
                 </h1>
                 <p class="mt-7 max-w-[54ch] font-display text-[17px] leading-[1.6] text-fg-muted md:text-lg">
                     What each plan costs, what the free plan includes, and how errors, spans and replays add up to a monthly bill.
                 </p>
                 <div class="mt-7 flex flex-wrap items-center gap-x-5 gap-y-2 font-mono text-[10px] text-fg-muted">
-                    <a href={authorUrl} rel="noopener" class="flex items-center gap-2 transition-colors hover:text-fg">
+                    <a href={authorUrl} rel="noopener" class="flex items-center gap-2 hover:text-fg">
                         <img src={author.avatar} alt={author.name} width="20" height="20" class="h-5 w-5 rounded-full ring-1 ring-border" />
                         <span>By {author.name}</span>
                     </a>
@@ -330,7 +328,7 @@ const articleJsonLd = {
 
                     <h3 id="seer" class="scroll-mt-24">Seer, the AI add-on</h3>
                     <p>
-                        Seer, Sentry's AI debugging agent, is a separate subscription on Team and Business at <strong>$40 per active contributor per month</strong>. An active contributor is anyone who opens two or more pull requests in a month against a repository connected to Sentry with a Seer feature turned on. Seer is billed on its own line and does not draw from the pay-as-you-go budget.
+                        Seer, Sentry's AI debugging agent, is a separate subscription on Team and Business at <strong>$40 per active contributor per month</strong>. An active contributor is anyone who opens two or more pull requests in a month against a repository connected to Sentry with a Seer feature turned on. Seer is billed on its own line and does not draw from the pay-as-you-go budget. Sentry's pricing page says this model is being replaced by credit-based Seer pricing on December 8, 2026; Sentry had not published the credit price when this guide was verified.
                     </p>
 
                     <h3 id="discounts" class="scroll-mt-24">Discounts</h3>
@@ -573,7 +571,7 @@ const articleJsonLd = {
                         </table>
                     </div>
                     <p>
-                        Errors and spans are most of the bill, and they are the two categories where Business costs twice as much as Team. Reserving that volume instead of paying as you go takes 20% off those lines. Seer for 15 active contributors would add $600 a month on either plan.
+                        Errors and spans are most of the bill, and they are the two categories where Business costs twice as much as Team. Reserving that volume instead of paying as you go takes 20% off those lines. Under the per-contributor model, Seer for 15 active contributors would add $600 a month on either plan.
                     </p>
 
                     <h3 id="reduce" class="scroll-mt-24">Lowering the bill</h3>
@@ -666,6 +664,7 @@ const articleJsonLd = {
                         <li><a href="https://docs.sentry.io/pricing/quotas/spike-protection/" target="_blank" rel="noopener noreferrer">Sentry docs: Spike protection</a></li>
                         <li><a href="https://docs.sentry.io/platforms/javascript/session-replay/" target="_blank" rel="noopener noreferrer">Sentry docs: Session replay for JavaScript</a></li>
                         <li><a href="https://develop.sentry.dev/self-hosted/" target="_blank" rel="noopener noreferrer">Sentry developer docs: Self-hosted Sentry</a></li>
+                        <li><a href="/alternatives/sentry">Sentry alternatives</a></li>
                         <li><a href="/docs/errors/overview">Maple docs: Errors and issues</a></li>
                         <li><a href="/docs/session-replay/replays">Maple docs: Replays</a></li>
                     </ul>

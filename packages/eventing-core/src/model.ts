@@ -74,7 +74,7 @@ export const SignalScalarSchema = Schema.Union([
 	TimestampSignalScalar,
 	DurationSignalScalar,
 ]).annotate({ identifier: "SignalScalar" })
-export type SignalScalar = Schema.Schema.Type<typeof SignalScalarSchema>
+export type SignalScalar = typeof SignalScalarSchema.Type
 export type SignalScalarType = SignalScalar["type"]
 
 export const SignalLiteralSchema = Schema.Union([
@@ -85,17 +85,17 @@ export const SignalLiteralSchema = Schema.Union([
 	TimestampSignalScalar,
 	DurationSignalScalar,
 ]).annotate({ identifier: "SignalLiteral" })
-export type SignalLiteral = Schema.Schema.Type<typeof SignalLiteralSchema>
+export type SignalLiteral = typeof SignalLiteralSchema.Type
 
 export const FieldNamespaceSchema = Schema.Literals(["signal", "resource", "scope", "attribute", "body"])
-export type FieldNamespace = Schema.Schema.Type<typeof FieldNamespaceSchema>
+export type FieldNamespace = typeof FieldNamespaceSchema.Type
 
 export const FieldRefSchema = Schema.Struct({
 	namespace: FieldNamespaceSchema,
 	key: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512)),
 	type: Schema.Literals(["string", "boolean", "int64", "float64", "timestamp", "duration"]),
 }).annotate({ identifier: "SignalFieldRef" })
-export type FieldRef = Schema.Schema.Type<typeof FieldRefSchema>
+export type FieldRef = typeof FieldRefSchema.Type
 
 export interface AllPredicate {
 	readonly op: "all"
@@ -193,7 +193,7 @@ export const ProjectorRefSchema = Schema.Struct({
 	version: Schema.Int.check(Schema.isGreaterThan(0)),
 	config: Schema.Unknown,
 })
-export type ProjectorRef = Schema.Schema.Type<typeof ProjectorRefSchema>
+export type ProjectorRef = typeof ProjectorRefSchema.Type
 
 export const SignalProjectionSpecSchema = Schema.Struct({
 	id: NonEmptyIdentifier,
@@ -205,7 +205,7 @@ export const SignalProjectionSpecSchema = Schema.Struct({
 	projector: ProjectorRefSchema,
 	activeFrom: Rfc3339Timestamp,
 }).annotate({ identifier: "SignalProjectionSpec" })
-export type SignalProjectionSpec = Schema.Schema.Type<typeof SignalProjectionSpecSchema>
+export type SignalProjectionSpec = typeof SignalProjectionSpecSchema.Type
 
 export interface NormalizedSignal<TData = unknown> {
 	readonly sourceKind: string

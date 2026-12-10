@@ -65,10 +65,11 @@ export const AlertEscalationRuns = PG.table("alert_escalation_runs", {
 		PG.index("alert_escalation_runs_live_idx", ["status", "nextStepAt"], {
 			where: `"status" in ('active', 'acknowledged')`,
 		}),
-		// At most one live run per incident: a newer tier's chain supersedes the old one.
+		// One live run per chain on an incident. A rule's newer tier supersedes its old chain in code;
+		// an alert flow can page two chains on one incident.
 		PG.uniqueIndex<AlertEscalationRunsColumns>(
-			"alert_escalation_runs_live_incident_idx",
-			["incidentId"],
+			"alert_escalation_runs_live_incident_chain_idx",
+			["incidentId", "chainId"],
 			{
 				where: ($) => $.status.in_("active", "acknowledged"),
 			},
@@ -99,7 +100,7 @@ export const AlertMemberNotifications = PG.table("alert_member_notifications", {
 		incidentId: PG.column(PG.brand(PG.text, AlertIncidentId), { name: "incident_id" }),
 		runId: PG.column(PG.brand(PG.text, AlertEscalationRunId), { name: "run_id" }),
 		userId: PG.column(PG.brand(PG.text, UserId), { name: "user_id" }),
-		/** `email`, or the chat connector a direct message goes through. */
+		/** `email`, `push` for the member's phones, or the chat connector a direct message goes through. */
 		channel: PG.text,
 		status: PG.brand(PG.text, AlertIncidentPageStatus),
 		/** Attempts started; a claim counts one before it sends. */
@@ -123,6 +124,8 @@ export const AlertMemberNotifications = PG.table("alert_member_notifications", {
 		PG.uniqueIndex("alert_member_notifications_dedupe_idx", ["dedupeKey"]),
 		PG.index("alert_member_notifications_due_idx", ["status", "scheduledAt"]),
 		PG.index("alert_member_notifications_org_incident_idx", ["orgId", "incidentId"]),
+		// "What paged me": one person's pages in an org, without reading everyone's.
+		PG.index("alert_member_notifications_org_user_idx", ["orgId", "userId"]),
 	],
 	foreignKeys: [
 		PG.foreignKey({

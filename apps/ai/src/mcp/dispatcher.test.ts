@@ -1,8 +1,10 @@
 import { assert, describe, expect, it } from "@effect/vitest"
+import * as Policy from "@maple/domain/policy"
+import { ANONYMOUS_CONNECTOR_GRANTS } from "@maple/domain/chat-session"
 import { Context, Effect, Layer, Option, Schema, Tracer, Array as Arr, String as Str } from "effect"
 import type { McpToolNotFoundError } from "@maple/domain/mcp-tool-contract"
 import { ActorId } from "@maple/primitives"
-import { familyActionOf, McpToolExecutor } from "./dispatcher"
+import { familyActionOf, invalidInputText, McpToolExecutor } from "./dispatcher"
 import { listMcpTools } from "./tool-descriptors-render"
 import { MCP_ANTICIPATED_ERROR_IDENTIFIERS, recordExpectedMcpFailure } from "./expected-failures"
 import {
@@ -13,8 +15,10 @@ import {
 	toOutputSchema,
 } from "./tools/registry"
 import type { McpToolRuntimeRequirements } from "./tools/runtime-services"
+import { McpInvalidInputError } from "./tools/types"
 import type { TenantContext } from "@maple/domain/http"
 import { AuditLogService, makeMemoryAuditLog } from "@maple/backend/services/audit/AuditLogService"
+import { CurrentDataScope, effectiveDataScope } from "@maple/backend/services/warehouse/data-scope"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { WarehouseQueryError } from "@maple/domain"
@@ -30,6 +34,7 @@ const TENANT: TenantContext = {
 	orgId: "org_test" as TenantContext["orgId"],
 	userId: "user_test" as TenantContext["userId"],
 	roles: [],
+	permissions: Policy.grantsOf([]),
 	authMode: "self_hosted",
 }
 
@@ -88,6 +93,21 @@ describe("familyActionOf", () => {
 		expect(familyActionOf("manage_slo", { action: "drop everything" })).toBeUndefined()
 		expect(familyActionOf("manage_slo", { slo: "Checkout" })).toBeUndefined()
 		expect(familyActionOf("run_sql", { action: "create" })).toBeUndefined()
+	})
+})
+
+describe("invalidInputText", () => {
+	it("lists the calls a refusal suggests, after the reason", () => {
+		const text = invalidInputText(
+			new McpInvalidInputError({
+				message: "the default rule cannot be scoped",
+				parameter: "services",
+				next: [{ tool: "create_alert_rule", args: { signal_type: "anomaly" }, why: "a scoped rule" }],
+			}),
+		)
+		expect(text).toBe(
+			'Invalid input (`services`): the default rule cannot be scoped\nNext:\n- `create_alert_rule signal_type="anomaly"`: a scoped rule',
+		)
 	})
 })
 
@@ -252,6 +272,18 @@ describe("MCP dispatcher", () => {
 			const bot = new Set(Arr.map(mapleToolCatalogFor("bot"), (d) => d.name))
 			const mcp = new Set(Arr.map(mapleToolCatalogFor("mcp"), (d) => d.name))
 			expect(Arr.filter(WITHHELD_READS, (name) => !bot.has(name) || !mcp.has(name))).toEqual([])
+		})
+
+		it("offers that surface only tools a turn nobody is named on may call", () => {
+			const needing = Arr.filter(
+				mapleToolCatalogFor("bot_anonymous"),
+				(tool) =>
+					tool.permission !== null &&
+					!Arr.every(Arr.ensure(tool.permission), (one) =>
+						Policy.can(ANONYMOUS_CONNECTOR_GRANTS, one),
+					),
+			)
+			expect(Arr.map(needing, (tool) => tool.name)).toEqual([])
 		})
 
 		it.effect("refuses by name, as an unknown tool, every tool that surface does not list", () =>
@@ -581,6 +613,68 @@ describe("MCP dispatcher", () => {
 				)
 				assert.isDefined(dispatchSpan)
 				expect(dispatchSpan.attributes.get("result.isError")).toBe(false)
+			}),
+		)
+
+		it.effect("runs a namespace-scoped tenant's MCP read under Namespaces([its namespaces])", () =>
+			Effect.gen(function* () {
+				const observed: Array<{
+					readonly requestScope: Policy.DataScope
+					readonly effectiveScope: Policy.DataScope
+				}> = []
+				const warehouse = makeWarehouseServiceStub({
+					rawSqlQuery: (tenant) =>
+						Effect.gen(function* () {
+							observed.push({
+								requestScope: yield* CurrentDataScope,
+								effectiveScope: yield* effectiveDataScope(tenant),
+							})
+							return []
+						}),
+				})
+				const executor = yield* McpToolExecutor.make.pipe(
+					Effect.provide(
+						Context.make(AuditLogService, makeMemoryAuditLog()).pipe(
+							Context.add(WarehouseQueryService, warehouse),
+						) as Context.Context<McpToolRuntimeRequirements>,
+					),
+					Effect.provide(unusedRepositoryServices),
+				)
+				const scopedTenant: TenantContext = {
+					...TENANT,
+					permissions: [Policy.SCOPED_READ, "query:sql"],
+					namespaces: ["checkout"],
+				}
+				const scopedResult = yield* executor.execute(
+					scopedTenant,
+					"run_sql",
+					{ sql: "SELECT 1 FROM traces WHERE $__orgFilter" },
+					"mcp",
+				)
+				expect(scopedResult.isError).not.toBe(true)
+
+				const unlimitedTenant: TenantContext = {
+					...TENANT,
+					permissions: Policy.grantsOf(["org:analyst"]),
+				}
+				const unlimitedResult = yield* executor.execute(
+					unlimitedTenant,
+					"run_sql",
+					{ sql: "SELECT 1 FROM traces WHERE $__orgFilter" },
+					"mcp",
+				)
+				expect(unlimitedResult.isError).not.toBe(true)
+
+				expect(observed).toEqual([
+					{
+						requestScope: { _tag: "Namespaces", namespaces: ["checkout"] },
+						effectiveScope: { _tag: "Namespaces", namespaces: ["checkout"] },
+					},
+					{
+						requestScope: Policy.ALL_DATA,
+						effectiveScope: Policy.ALL_DATA,
+					},
+				])
 			}),
 		)
 	})

@@ -1,11 +1,24 @@
 import { HttpApiBuilder } from "effect/http-api"
 import { HttpServerRequest } from "effect/http"
-import { Effect, Option, Schema } from "effect"
+import { Array as Arr, Effect, Option, Schema } from "effect"
 import { CatalogPlan, CatalogPlansResponse, MapleApi } from "@maple/domain/http"
 import { decodeUpstream, ensureOk } from "@maple/backend/services/billing/autumn-client"
 import { AutumnClient } from "@maple/backend/services/billing/autumn-http"
 import { AuthService } from "@maple/backend/services/auth/AuthService"
 import { BillingCustomerResolver } from "@maple/backend/services/billing/BillingCustomerResolver"
+import { TRIAL_PLAN_ID } from "@maple/domain/billing"
+import { MAPLE_PRODUCT_ID, type Products, productOfPlan } from "@maple/domain/product"
+import { Env } from "@maple/backend/platform/Env"
+
+/** Tags each plan a configured product sells with that product, so a dashboard lists its own. */
+export const withPlanProducts = (
+	plans: ReadonlyArray<CatalogPlan>,
+	products: Products,
+): ReadonlyArray<CatalogPlan> =>
+	Arr.map(plans, (plan) => {
+		const product = productOfPlan(products, plan.id)
+		return product === MAPLE_PRODUCT_ID ? plan : new CatalogPlan({ ...plan, product })
+	})
 
 // The plan catalog is the one billing operation that is NOT internal-only: it is
 // served unauthenticated so a transient token-settle gap renders prices instead
@@ -16,6 +29,7 @@ export const HttpBillingPublicLive = HttpApiBuilder.group(MapleApi, "billingPubl
 		const auth = yield* AuthService
 		const autumn = yield* AutumnClient
 		const billingCustomers = yield* BillingCustomerResolver
+		const env = yield* Env
 
 		return handlers.handle("listPlans", () =>
 			Effect.gen(function* () {
@@ -35,7 +49,13 @@ export const HttpBillingPublicLive = HttpApiBuilder.group(MapleApi, "billingPubl
 				// Autumn wraps the catalog as `{ list: [...] }`.
 				const list = (response as { list?: unknown })?.list ?? response
 				const plans = yield* decodeUpstream(Schema.Array(CatalogPlan), list)
-				return new CatalogPlansResponse({ plans })
+				// The no-card trial is started by onboarding, never picked from the catalog.
+				return new CatalogPlansResponse({
+					plans: withPlanProducts(
+						Arr.filter(plans, (plan) => plan.id !== TRIAL_PLAN_ID),
+						env.products,
+					),
+				})
 			}),
 		)
 	}),

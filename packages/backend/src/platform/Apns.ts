@@ -59,6 +59,8 @@ export interface ApnsPush {
 	/** Deep-link and grouping data delivered to the app alongside the alert. */
 	readonly data: Record<string, string>
 	readonly threadId?: string | undefined
+	/** The notification category the app registered, which is what puts its action buttons on the banner. */
+	readonly category?: string | undefined
 	/**
 	 * `undefined` plays the default sound, an explicit `null` plays none.
 	 *
@@ -79,24 +81,36 @@ export interface ApnsPush {
  * the content state. Getting the token/event pairing wrong is a 400 from Apple
  * with `BadDeviceToken`, not a no-op.
  */
-export interface ApnsLiveActivityPush {
+interface ApnsLiveActivityCommon {
 	/** Push-to-start token for `start`; the activity's update token otherwise. */
 	readonly pushToken: string
 	readonly environment: MobilePushEnvironment
 	readonly bundleId: string
-	readonly event: "start" | "update" | "end"
-	/** Required for `start`; ignored by Apple otherwise. */
-	readonly attributesType?: string | undefined
-	readonly attributes?: Record<string, unknown> | undefined
 	readonly contentState: Record<string, unknown>
 	/** Seconds. After this the activity renders as stale rather than as current. */
 	readonly staleAfterSeconds?: number | undefined
-	/** Seconds from now at which an ended activity leaves the Lock Screen. */
-	readonly dismissAfterSeconds?: number | undefined
-	/** Optional banner alongside the activity — `start` only, in practice. */
-	readonly alert?: ApnsAlert | undefined
 	readonly priority?: 5 | 10 | undefined
 }
+
+export interface ApnsLiveActivityStart extends ApnsLiveActivityCommon {
+	readonly event: "start"
+	readonly attributesType: string
+	readonly attributes: Record<string, unknown>
+	/** ActivityKit starts nothing from a push without one. It carries no sound of its own. */
+	readonly alert: ApnsAlert
+	readonly dismissAfterSeconds?: undefined
+}
+
+export interface ApnsLiveActivityChange extends ApnsLiveActivityCommon {
+	readonly event: "update" | "end"
+	/** Seconds from now at which an ended activity leaves the Lock Screen. */
+	readonly dismissAfterSeconds?: number | undefined
+	readonly attributesType?: undefined
+	readonly attributes?: undefined
+	readonly alert?: undefined
+}
+
+export type ApnsLiveActivityPush = ApnsLiveActivityStart | ApnsLiveActivityChange
 
 /**
  * A background push: no alert, no sound, no badge — just `content-available`,
@@ -182,6 +196,7 @@ const UNREGISTERED_REASONS = new Set([
 ])
 
 const TOKEN_TTL_MS = 50 * 60 * 1000
+const APNS_REQUEST_TIMEOUT = "10 seconds"
 
 interface ApnsConfig {
 	readonly teamId: string
@@ -328,6 +343,7 @@ export class ApnsClient extends Context.Service<ApnsClient, ApnsClientApi>()(
 						},
 						...(push.sound === null ? undefined : { sound: push.sound ?? "default" }),
 						...(push.threadId !== undefined ? { "thread-id": push.threadId } : undefined),
+						...(push.category !== undefined ? { category: push.category } : undefined),
 						...(push.interruptionLevel !== undefined
 							? { "interruption-level": push.interruptionLevel }
 							: undefined),
@@ -393,9 +409,12 @@ export class ApnsClient extends Context.Service<ApnsClient, ApnsClientApi>()(
 				body: unknown,
 			) {
 				const request = yield* HttpClientRequest.bodyJson(
-					HttpClientRequest.post(`${APNS_HOSTS[environment]}/3/device/${pushToken}`, {
-						headers,
-					}),
+					HttpClientRequest.post(
+						`${APNS_HOSTS[environment]}/3/device/${encodeURIComponent(pushToken)}`,
+						{
+							headers,
+						},
+					),
 					body,
 				).pipe(
 					Effect.mapError(
@@ -403,11 +422,10 @@ export class ApnsClient extends Context.Service<ApnsClient, ApnsClientApi>()(
 					),
 				)
 
-				const response = yield* http
-					.execute(request)
-					.pipe(
-						Effect.mapError((cause) => new ApnsError({ message: "APNs request failed", cause })),
-					)
+				const response = yield* http.execute(request).pipe(
+					Effect.timeout(APNS_REQUEST_TIMEOUT),
+					Effect.mapError((cause) => new ApnsError({ message: "APNs request failed", cause })),
+				)
 				yield* Effect.annotateCurrentSpan({ "http.response.status_code": response.status })
 
 				if (response.status === 200) {
@@ -417,7 +435,10 @@ export class ApnsClient extends Context.Service<ApnsClient, ApnsClientApi>()(
 					} satisfies ApnsSendResult
 				}
 
-				const text = yield* response.text.pipe(Effect.orElseSucceed(() => ""))
+				const text = yield* response.text.pipe(
+					Effect.timeout(APNS_REQUEST_TIMEOUT),
+					Effect.orElseSucceed(() => ""),
+				)
 				const parsed = decodeReason(text)
 				const reason = Option.map(parsed, (r) => r.reason).pipe(
 					Option.getOrElse(() => `HTTP ${response.status}`),
@@ -459,8 +480,8 @@ export class ApnsClient extends Context.Service<ApnsClient, ApnsClientApi>()(
 						timestamp: nowSeconds,
 						event: push.event,
 						"content-state": push.contentState,
-						...(push.event === "start" && push.attributesType !== undefined
-							? { "attributes-type": push.attributesType, attributes: push.attributes ?? {} }
+						...(push.event === "start"
+							? { "attributes-type": push.attributesType, attributes: push.attributes }
 							: undefined),
 						...(push.staleAfterSeconds !== undefined
 							? { "stale-date": nowSeconds + push.staleAfterSeconds }
@@ -468,7 +489,7 @@ export class ApnsClient extends Context.Service<ApnsClient, ApnsClientApi>()(
 						...(push.event === "end" && push.dismissAfterSeconds !== undefined
 							? { "dismissal-date": nowSeconds + push.dismissAfterSeconds }
 							: undefined),
-						...(push.alert !== undefined
+						...(push.event === "start"
 							? {
 									alert: {
 										title: push.alert.title,

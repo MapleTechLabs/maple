@@ -26,6 +26,11 @@ const platformEntity = (kind: string) => {
 				kind: "planetscale_database",
 				trend: "CPU, memory, storage and connections over the window",
 			}
+		case "vercel_projects":
+			return {
+				kind: "vercel_project",
+				trend: "requests, 5xx, and cache mix over the window plus current deployment inventory",
+			}
 		default:
 			return { kind: "railway_service", trend: "CPU and memory against its limits over the window" }
 	}
@@ -36,7 +41,7 @@ export function registerDiagnoseServiceTool(server: McpToolRegistrar) {
 		name: "diagnose_service",
 		title: "Diagnose Service",
 		description:
-			"Deep investigation of one service: health metrics, Apdex, top errors, recent traces and logs, the Kubernetes workload it runs as, and the connected-platform resources behind it (its Railway service or Cloudflare Worker, and the PlanetScale databases it calls). Use after list_services identifies a problem service.",
+			"Deep investigation of one service: health metrics, Apdex, top errors, recent traces and logs, the Kubernetes workload it runs as, and the connected-platform resources behind it (its Railway service, Cloudflare Worker, or Vercel project, and the PlanetScale databases it calls). Use after list_services identifies a problem service.",
 		parameters: Schema.Struct({
 			service: P.text("The service (exact `service.name`)"),
 			...WINDOW.fields,
@@ -45,6 +50,7 @@ export function registerDiagnoseServiceTool(server: McpToolRegistrar) {
 		aliases: P.SERVICE_ALIASES,
 		untrustedOutput: true,
 		hints: { readOnly: true },
+		permission: "telemetry:read",
 		phrases: ["Diagnosing a service", "Checking a service's health"],
 		handler: Effect.fn("McpTool.diagnoseService")(function* (params) {
 			const { st, et } = yield* WINDOW.resolve(params, "diagnose_service")
@@ -64,7 +70,9 @@ export function registerDiagnoseServiceTool(server: McpToolRegistrar) {
 					diagnoseService({
 						serviceName: params.service,
 						timeRange: { startTime: st, endTime: et },
-						environment: params.environment,
+						...(params.environment === undefined
+							? undefined
+							: { environment: params.environment }),
 					}).pipe(
 						provideWarehouseExecutorFromTenant(tenant),
 						Effect.mapError(toMcpQueryError("service_overview")),

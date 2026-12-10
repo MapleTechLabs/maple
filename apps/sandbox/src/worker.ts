@@ -9,11 +9,12 @@ import { SandboxExecRequest, SandboxExecResponse, SandboxRunUnavailable } from "
 import { DurableObject } from "cloudflare:workers"
 import { Duration, Effect, Option, Schema } from "effect"
 import { SandboxCallError, type SandboxContainer, commandArgv, execute, isTimedOut } from "./checkout"
-import { type ExecutorEnv, runExecutorProbe } from "./executor"
+import type { ExecutorEnv } from "./executor"
 import { handle } from "./handle"
 import {
 	MIRROR_BACKUP_KEY,
 	type MirrorBackupHost,
+	MirrorHostCallError,
 	backupMirror,
 	decodeStoredMirrorBackup,
 	restoreMirror,
@@ -66,10 +67,10 @@ const decoder = new TextDecoder()
 export class Sandbox extends DurableObject<SandboxWorkerEnv> {
 	private readonly backups: DirectoryBackup | undefined
 	/** Set up once per container; cleared when the container stops so the next call starts one. */
-	private setup: Promise<void> | undefined
+	private setup: Effect.Effect<void, SandboxCallError> | undefined
 	private backupRunning = false
 	/** Shared in-flight restore: two clones claimed at once must not both replace the seed. */
-	private restoring: Promise<void> | undefined
+	private restoring: Effect.Effect<void> | undefined
 
 	constructor(ctx: DurableObjectState, env: SandboxWorkerEnv) {
 		super(ctx, env)
@@ -107,19 +108,16 @@ export class Sandbox extends DurableObject<SandboxWorkerEnv> {
 			return Effect.fail(
 				new SandboxCallError({ message: "no container is bound to this Durable Object" }),
 			)
-		return attempt("start the container", () => {
-			if (this.setup === undefined || !container.running) {
-				this.setup = (async () => {
-					// The image and instance size come from the application: `default` scheduling policy.
-					if (!container.running) container.start({ enableInternet: true })
-					await container.setInactivityTimeout(INACTIVITY_TIMEOUT_MS)
-				})().catch((cause: unknown) => {
-					this.setup = undefined
-					return Promise.reject(cause)
-				})
-			}
-			return this.setup
-		}).pipe(Effect.as(container))
+		if (this.setup === undefined || !container.running) {
+			const setup = attempt("start the container", () => {
+				// The image and instance size come from the application: `default` scheduling policy.
+				if (!container.running) container.start({ enableInternet: true })
+				return container.setInactivityTimeout(INACTIVITY_TIMEOUT_MS)
+			}).pipe(Effect.tapError(() => Effect.sync(() => (this.setup = undefined))))
+			// Shared by every call until it fails or the container stops: one start per container.
+			this.setup = Effect.runSync(Effect.cached(setup))
+		}
+		return Effect.as(this.setup, container)
 	})
 
 	private readonly port: SandboxContainer = {
@@ -128,10 +126,12 @@ export class Sandbox extends DurableObject<SandboxWorkerEnv> {
 				const container = yield* this.running
 				const argv = [...commandArgv(command, options?.timeout)]
 				const [elapsed, output] = yield* Effect.timed(
-					attempt(`run ${argv[0]}`, async () => {
-						const process = await container.exec(argv, { env: EXEC_ENV, cwd: options?.cwd })
-						return process.output()
-					}),
+					attempt(`run ${argv[0]}`, () =>
+						container.exec(argv, {
+							env: EXEC_ENV,
+							...(options?.cwd === undefined ? undefined : { cwd: options.cwd }),
+						}),
+					).pipe(Effect.flatMap((process) => attempt(`run ${argv[0]}`, () => process.output()))),
 				)
 				const duration = Duration.toMillis(elapsed)
 				return {
@@ -153,55 +153,61 @@ export class Sandbox extends DurableObject<SandboxWorkerEnv> {
 					}),
 				),
 			).pipe(Effect.asVoid),
-		restoreMirror: Effect.promise(() => this.restoreMirror()),
+		restoreMirror: Effect.suspend(() => this.restoreMirror()),
 		backupMirror: Effect.sync(() => this.backupMirror()),
 	}
 
 	private mirrorHost(): MirrorBackupHost {
 		const backups = this.backups
-		const unavailable = () =>
-			Promise.reject(new SandboxCallError({ message: "this Worker has no backup bucket" }))
+		const storage = this.ctx.storage
+		/** A host call: the backup bucket's, once the container runs. */
+		const withBackups = <A>(use: (backups: DirectoryBackup) => Effect.Effect<A, MirrorHostCallError>) =>
+			backups === undefined
+				? Effect.fail(
+						new MirrorHostCallError({
+							cause: new SandboxCallError({ message: "this Worker has no backup bucket" }),
+						}),
+					)
+				: this.running.pipe(
+						Effect.mapError((cause) => new MirrorHostCallError({ cause })),
+						Effect.andThen(use(backups)),
+					)
+		const hostCall = <A>(run: () => Promise<A>) =>
+			Effect.tryPromise({ try: run, catch: (cause) => new MirrorHostCallError({ cause }) })
 		return {
 			configured: backups !== undefined,
-			exec: (command) => Effect.runPromise(this.port.exec(command)),
-			createBackup: async (options) => {
-				if (backups === undefined) return unavailable()
-				await Effect.runPromise(this.running)
-				return backups.backup(options)
-			},
-			restoreBackup: async (record, dir) => {
-				if (backups === undefined) return unavailable()
-				await Effect.runPromise(this.running)
-				return backups.restore(record, { dir }).then(
-					() => "restored" as const,
-					// Missing, or no longer what the record describes: either way, never usable again.
-					(cause: unknown) =>
-						SandboxBackupError.is(cause) &&
-						(cause.code === "BACKUP_NOT_FOUND" || cause.code === "BACKUP_INTEGRITY")
-							? ("gone" as const)
-							: Promise.reject(cause),
-				)
-			},
-			readBackup: async () =>
-				Option.flatMap(Option.fromNullishOr(await this.ctx.storage.get(MIRROR_BACKUP_KEY)), (value) =>
-					decodeStoredMirrorBackup(value),
+			exec: (command) =>
+				this.port.exec(command).pipe(Effect.mapError((cause) => new MirrorHostCallError({ cause }))),
+			createBackup: (options) => withBackups((backups) => hostCall(() => backups.backup(options))),
+			restoreBackup: (record, dir) =>
+				withBackups((backups) =>
+					hostCall(() => backups.restore(record, { dir })).pipe(
+						Effect.as("restored" as const),
+						Effect.catch(({ cause }) =>
+							// Missing, or no longer what the record describes: either way, never usable again.
+							SandboxBackupError.is(cause) &&
+							(cause.code === "BACKUP_NOT_FOUND" || cause.code === "BACKUP_INTEGRITY")
+								? Effect.succeed("gone" as const)
+								: Effect.fail(new MirrorHostCallError({ cause })),
+						),
+					),
 				),
+			readBackup: hostCall(() => storage.get(MIRROR_BACKUP_KEY)).pipe(
+				Effect.map((value) => Option.flatMap(Option.fromNullishOr(value), decodeStoredMirrorBackup)),
+			),
 			writeBackup: (backup) =>
-				this.ctx.storage.put(MIRROR_BACKUP_KEY, {
-					record: backup.record,
-					createdAt: backup.createdAt,
-				}),
-			forgetBackup: async () => {
-				await this.ctx.storage.delete(MIRROR_BACKUP_KEY)
-			},
+				hostCall(() =>
+					storage.put(MIRROR_BACKUP_KEY, { record: backup.record, createdAt: backup.createdAt }),
+				),
+			forgetBackup: hostCall(() => storage.delete(MIRROR_BACKUP_KEY)).pipe(Effect.asVoid),
 			now: () => Date.now(),
 		}
 	}
 
-	/** Best effort and never rejects: a failed restore only costs a full fetch. */
-	private restoreMirror(): Promise<void> {
-		this.restoring ??= Effect.runPromise(
-			restoreMirror(this.mirrorHost()).pipe(
+	/** Best effort and never fails: a failed restore only costs a full fetch. */
+	private restoreMirror(): Effect.Effect<void> {
+		if (this.restoring === undefined) {
+			const restore = restoreMirror(this.mirrorHost()).pipe(
 				Effect.tap((outcome) =>
 					Effect.logInfo("sandbox mirror restore").pipe(
 						Effect.annotateLogs({ "maple.sandbox.mirror.restore": outcome }),
@@ -213,11 +219,11 @@ export class Sandbox extends DurableObject<SandboxWorkerEnv> {
 					),
 				),
 				Effect.asVoid,
-			),
-			// Not `Effect.ensuring`: on a synchronous finish it would clear before the assignment.
-		).finally(() => {
-			this.restoring = undefined
-		})
+				// Cleared when it settles, so the next cold call restores again.
+				Effect.ensuring(Effect.sync(() => (this.restoring = undefined))),
+			)
+			this.restoring = Effect.runSync(Effect.cached(restore))
+		}
 		return this.restoring
 	}
 
@@ -264,7 +270,4 @@ export default {
 				),
 			),
 		),
-	// The execution sandbox's platform probe; a no-op once this probe version has a report.
-	scheduled: (_controller: ScheduledController, env: SandboxWorkerEnv, ctx: ExecutionContext): void =>
-		ctx.waitUntil(Effect.runPromise(runExecutorProbe(env))),
 }

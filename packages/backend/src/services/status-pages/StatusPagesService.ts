@@ -62,10 +62,12 @@ import {
 	type StatusPageTheme,
 	sha256Base64Url,
 	themeContrastIssue,
+	incidentTransitionIssue,
 	STATUS_PAGE_MAX_URL_LENGTH,
 	STATUS_PAGE_MAX_IMAGE_BYTES,
 	STATUS_PAGE_UPDATE_MAX_LENGTH,
 	isStatusPageImageDataUrl,
+	isResolvedStatus as isClosedStatus,
 } from "@maple/domain/status-page"
 import {
 	hashStatusPagePassword,
@@ -322,7 +324,6 @@ const MAINTENANCE_STATUSES: ReadonlySet<StatusPageIncidentStatus> = new Set([
 	"in_progress",
 	"completed",
 ])
-const isClosedStatus = (status: StatusPageIncidentStatus) => status === "resolved" || status === "completed"
 
 const toPersistenceError = (error: unknown) =>
 	new StatusPagePersistenceError({
@@ -331,6 +332,13 @@ const toPersistenceError = (error: unknown) =>
 	})
 
 const invalid = (message: string) => new StatusPageValidationError({ message })
+
+/** The incident's status changed between this write's read and its update; the write retries. */
+class StatusPageIncidentStatusRaced extends Schema.TaggedError<StatusPageIncidentStatusRaced>()(
+	"@maple/backend/status-pages/StatusPageIncidentStatusRaced",
+	{ message: Schema.String, incidentId: StatusPageIncidentId },
+) {}
+const STATUS_RACE_RETRIES = 2
 const pageNotFound = (pageId: StatusPageId) =>
 	new StatusPageNotFoundError({ pageId, message: "Status page not found" })
 const componentNotFound = (componentId: StatusPageComponentId) =>
@@ -1572,12 +1580,23 @@ export class StatusPagesService extends Context.Service<StatusPagesService, Stat
 				const body = yield* validateUpdateBody(input.body)
 				const componentIds =
 					input.componentIds === undefined ? undefined : [...new Set(input.componentIds)]
-				const now = yield* Clock.currentTimeMillis
 				yield* dbExecute((db) =>
 					db.transaction(
 						Effect.gen(function* () {
 							const current = yield* findIncident(db, orgId, incidentId)
-							yield* validateStatusForKind(current.kind, input.status)
+							// Read per attempt: a retry after a concurrent sweep judges against the time now.
+							const now = yield* Clock.currentTimeMillis
+							const issue = incidentTransitionIssue(
+								current.kind,
+								current.status,
+								input.status,
+								{
+									scheduledStart: current.scheduledStart,
+									scheduledEnd: current.scheduledEnd,
+									now,
+								},
+							)
+							if (issue !== null) return yield* invalid(issue)
 							if (componentIds !== undefined)
 								yield* ensureComponentsOnPage(db, orgId, current.pageId, componentIds)
 							const closed = isClosedStatus(input.status)
@@ -1585,7 +1604,7 @@ export class StatusPagesService extends Context.Service<StatusPagesService, Stat
 								if (!closed) return yield* invalid("Only a closing update sets when it ended")
 								yield* validateResolvedAt(input.resolvedAt, current.startedAt, now)
 							}
-							yield* db.run(
+							const written = yield* db.run(
 								PG.update(StatusPageIncidents)
 									.set({
 										status: input.status,
@@ -1598,8 +1617,19 @@ export class StatusPagesService extends Context.Service<StatusPagesService, Stat
 											: null,
 										updatedAt: now,
 									})
-									.where(($) => [$.orgId.eq(orgId), $.id.eq(incidentId)]),
+									// Compare-and-set on the status read: a concurrent sweep or import retries this.
+									.where(($) => [
+										$.orgId.eq(orgId),
+										$.id.eq(incidentId),
+										$.status.eq(current.status),
+									])
+									.returning("id"),
 							)
+							if (written.length === 0)
+								return yield* new StatusPageIncidentStatusRaced({
+									message: "Incident status changed concurrently",
+									incidentId,
+								})
 							yield* db.run(
 								PG.insertInto(StatusPageIncidentUpdates).values({
 									id: StatusPageIncidentUpdateId.make(randomUUID()),
@@ -1617,6 +1647,17 @@ export class StatusPagesService extends Context.Service<StatusPagesService, Stat
 								yield* replaceIncidentComponents(db, orgId, incidentId, componentIds)
 							yield* bumpPage(db, orgId, current.pageId)
 						}),
+					),
+				).pipe(
+					Effect.retry({
+						times: STATUS_RACE_RETRIES,
+						while: (error) =>
+							error._tag === "@maple/backend/status-pages/StatusPageIncidentStatusRaced",
+					}),
+					Effect.catchTag("@maple/backend/status-pages/StatusPageIncidentStatusRaced", () =>
+						Effect.fail(
+							invalid("The incident changed while this update was saved; reload and try again"),
+						),
 					),
 				)
 				return yield* requireIncident(orgId, incidentId)

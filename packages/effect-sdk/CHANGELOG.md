@@ -1,5 +1,48 @@
 # @maple-dev/effect-sdk
 
+## 0.18.0
+
+### Minor Changes
+
+- 6d3cab7: Effect UI: Command spans now say how the Command ended and what started it. `maple.effect_ui.command.outcome` is `Completed`, `Interrupted` (with `maple.effect_ui.command.interrupt_reason`, e.g. `switch` when a newer run replaced it) or `Failed`; `maple.effect_ui.command.result` names the message it sent back; `maple.effect_ui.command.wait` and `maple.effect_ui.command.outstanding` record a wait for refetches; `maple.effect_ui.source` and `maple.effect_ui.source_name` say where the issuing message came from (a `click`, another Command, a query). The messages a Command sends are events on its span, and other messages during a page load or navigation are events on that span, at most 50 per span. Only message tags, names and components are recorded, never message contents, models or props. A Command span now exports once the runtime logs its end, at its own end time.
+- de6ecda: `@maple-dev/effect-sdk/effect-ui` now imports Effect UI from `effect/ui`, which ships in `effect` 4.2. Drop the `@effect/ui` preview package and upgrade `effect` to 4.2 or later to use this entry; the other entries still work with `effect` 4.1.6.
+
+### Patch Changes
+
+- 4d8088d: Effect UI: a stream query no longer holds a page load or navigation open. Its span lasts as long as its stream, so a page with a stream query open (a theme, a sync engine's subscription) kept its navigation running until the 30s cap, marked `maple.navigation.interrupted`. The query now lets go of the navigation once its first value reaches the page, and the navigation ends when its other children go quiet. The stream's span is unchanged and still exports when the stream closes.
+
+## 0.17.2
+
+### Patch Changes
+
+- 6794ee4: The default error filters also drop failures of the scripts Firefox for iOS injects into pages (the engine's errors for its missing `__firefox__` global).
+- 0f0d253: Effect UI: Command and query spans started during a page load or navigation are its children again, so `pageload <Route>` and `navigate <Route>` spans export with their real duration. Effect UI starts every such span with `root: true`, which the navigation tracer used to skip.
+
+## 0.17.1
+
+### Patch Changes
+
+- edb4a4c: `dispose()` on the flushable presets now sends what a failed flush left in its 60s cooldown, and the spans, logs and metrics that land while its POST is in flight. `MapleEvents` sends its last batch in `maxBatchSize` chunks when its scope closes and refuses `track` afterwards.
+- c50dd39: Stopping the Effect SDK client session no longer drops events emitted while the final flush is in flight; they queue for the next session's sink, as in the browser SDK.
+- c50dd39: A session that rotates while the tab is hidden (for example on a background span after the idle timeout) now starts paused: it posts an `ended` row and stops capture at the idle timeout instead of posting `active` and arming a heartbeat that never gets an `ended` row. When that paused run stops (tab close, idle timeout or another rotation), it posts one more `ended` row if its trace ids or counts changed since, so traces from later background spans stay linked to the session.
+
+## 0.17.0
+
+### Minor Changes
+
+- 01a97f2: `Maple.layer` (server and browser) takes `maxQueueSize` and `onDrop`. Since Effect 4.1.6 the OTLP exporter holds at most 2048 spans and 2048 log records waiting to export (or `maxBatchSize`, if larger) and drops new ones past that, which happens while the ingest endpoint is unreachable or slower than the app. `maxQueueSize` changes the limit, and `onDrop` receives `{ signal, count, total }` for each drop. Without `onDrop` the SDK now warns on `console` when a signal's dropped total reaches 1, 10, 100 and so on, where before the drops were silent. The `effect` peer floor rises to 4.1.6, the first release whose exporter reads these options. The `ExportDrop` type is exported from `@maple-dev/effect-sdk/server` and `/client`.
+
+## 0.16.0
+
+### Minor Changes
+
+- a49f40c: New `privacy.persistence: "cookieless"` mode. Like `"memory"`, the SDK stores nothing on the device (no cookies, Web Storage or IndexedDB). Unlike `"memory"`, unique visitors are still counted: the ingest gateway derives a visitor id that changes every UTC day, from a salt it deletes after two days. Unique visitors are counted within a day, not across days, and new vs returning is unavailable. Consent under `requireConsent`, Global Privacy Control, `respectDoNotTrack` with Do Not Track, and `persistVisitorId: false` still turn the visitor id off. If two SDKs on a page set different modes, `"memory"` wins.
+- 7601363: `MapleEvents` writes user and account properties. Any `track()` call takes `set`, `setOnce` and `unset` for the user and `groupSet`, `groupSetOnce` and `groupUnset` for the account, and two new calls send them on their own: `identify(userId, { set, setOnce, unset, visitorId })` and `groupIdentify(groupId, properties)`. Passing `visitorId` to `identify` links the device to the user, so their events before sign-in count as theirs.
+
+### Patch Changes
+
+- 0aec646: The SDK no longer depends on `std-env`: runtime and hosting provider detection for the `cloud.*`, `faas.*`, `process.runtime.*` and `os.type` resource attributes is built in, with the same rules and results. Environment variables are read only as detection needs them, and one that cannot be read (for example denied by Deno's `--deny-env`) counts as unset instead of failing telemetry startup. The package now has no runtime dependencies besides its `effect` peer.
+
 ## 0.15.0
 
 ### Minor Changes

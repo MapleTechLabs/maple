@@ -25,6 +25,7 @@ import {
 	type TenantContext,
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
+import type { MapleDb } from "@maple/db/client"
 import {
 	AnomalyDetectorSettings,
 	type AnomalyDetectorSettingsRow,
@@ -93,11 +94,7 @@ import {
 import { isMissingServiceOverviewMinutely } from "@maple/backend/services/warehouse/missing-table"
 import { selectBaselineExclusions } from "./alert-maintenance-window-store"
 import { issueSeverityFromAlert } from "@maple/backend/services/errors/severity-map"
-import {
-	batchDetectorStates,
-	DETECTOR_STATE_FLUSH_CONCURRENCY,
-	effectiveOtherStates,
-} from "./anomaly/detector-state-batch"
+import { batchDetectorStates, effectiveOtherStates } from "./anomaly/detector-state-batch"
 import { rollingCountBuckets } from "./anomaly/rolling-counts"
 import { hysteresisConfigFor } from "./anomaly/hysteresis-config"
 import { foldObservation } from "@maple/alerting-core/hysteresis"
@@ -325,6 +322,7 @@ const make: Effect.Effect<
 	 * the tick read). A manual resolve or an overlapping tick's reopen wins: false, nothing written.
 	 */
 	const resolveOpenIncident = (
+		db: MapleDb,
 		orgId: OrgId,
 		incidentId: AnomalyIncidentRow["id"],
 		set: Omit<Partial<AnomalyIncidentRow>, "status">,
@@ -333,23 +331,19 @@ const make: Effect.Effect<
 		transitionRow(
 			{ table: "anomaly_incidents", id: incidentId, from: ["open"], to: "resolved" },
 			(from) =>
-				dbExecute((db) =>
-					db.run(
-						PG.update(AnomalyIncidents)
-							.set({ ...set, status: "resolved" })
-							.where(($) => [
-								$.orgId.eq(orgId),
-								$.id.eq(incidentId),
-								$.status.in_(...from),
-								...(guard.reopenCount === undefined
-									? []
-									: [$.reopenCount.eq(guard.reopenCount)]),
-								...(guard.triggeredBefore === undefined
-									? []
-									: [$.lastTriggeredAt.lt(guard.triggeredBefore)]),
-							])
-							.returning("id"),
-					),
+				db.run(
+					PG.update(AnomalyIncidents)
+						.set({ ...set, status: "resolved" })
+						.where(($) => [
+							$.orgId.eq(orgId),
+							$.id.eq(incidentId),
+							$.status.in_(...from),
+							...(guard.reopenCount === undefined ? [] : [$.reopenCount.eq(guard.reopenCount)]),
+							...(guard.triggeredBefore === undefined
+								? []
+								: [$.lastTriggeredAt.lt(guard.triggeredBefore)]),
+						])
+						.returning("id"),
 				),
 		).pipe(
 			Effect.as(true),
@@ -780,39 +774,44 @@ const make: Effect.Effect<
 		if (row.status === "resolved") return incidentToDocument(row)
 		const nowMs = yield* Clock.currentTimeMillis
 		yield* dbExecute((db) =>
-			db.run(
-				PG.update(AnomalyIncidents)
-					.set({
-						status: "resolved",
-						resolveReason: "manual",
-						resolvedAt: nowMs,
-						updatedAt: nowMs,
-					})
-					.where(($) => [
-						$.orgId.eq(orgId),
-						$.id.eq(incidentId),
-						// Guard against a concurrent tick resolving first.
-						$.status.eq("open"),
-					]),
-			),
-		)
-		// Detector-state consistency: clear the open pointer and start the
-		// cooldown so the next tick doesn't immediately re-open the series.
-		// Matched on openIncidentId (not detectorKey) so every series feeding
-		// a consolidated incident is cleared, and a newer incident's state is
-		// never clobbered.
-		yield* dbExecute((db) =>
-			db.run(
-				PG.update(AnomalyDetectorStates)
-					.set({
-						openIncidentId: null,
-						lastResolvedAt: nowMs,
-						lastIncidentId: incidentId,
-						consecutiveBreaches: 0,
-						consecutiveHealthy: 0,
-						updatedAt: nowMs,
-					})
-					.where(($) => [$.orgId.eq(orgId), $.openIncidentId.eq(incidentId)]),
+			db.transaction(
+				Effect.gen(function* () {
+					const updated = yield* db.run(
+						PG.update(AnomalyIncidents)
+							.set({
+								status: "resolved",
+								resolveReason: "manual",
+								resolvedAt: nowMs,
+								updatedAt: nowMs,
+							})
+							.where(($) => [
+								$.orgId.eq(orgId),
+								$.id.eq(incidentId),
+								// Guard against a concurrent tick resolving first.
+								$.status.eq("open"),
+							])
+							.returning("id"),
+					)
+					if (updated.length === 0) return
+					// Detector-state consistency: clear the open pointer and start the
+					// cooldown atomically with the incident resolve so the next tick
+					// doesn't immediately re-open the series or observe a split write.
+					// Matched on openIncidentId (not detectorKey) so every series feeding
+					// a consolidated incident is cleared, and a newer incident's state is
+					// never clobbered.
+					yield* db.run(
+						PG.update(AnomalyDetectorStates)
+							.set({
+								openIncidentId: null,
+								lastResolvedAt: nowMs,
+								lastIncidentId: incidentId,
+								consecutiveBreaches: 0,
+								consecutiveHealthy: 0,
+								updatedAt: nowMs,
+							})
+							.where(($) => [$.orgId.eq(orgId), $.openIncidentId.eq(incidentId)]),
+					)
+				}),
 			),
 		)
 		const refreshed = yield* requireIncidentRow(orgId, incidentId)
@@ -1426,34 +1425,33 @@ const make: Effect.Effect<
 	 * on connections to the same origin pool, not on this loop in isolation.
 	 */
 	const flushDetectorStates = Effect.fnUntraced(function* (
+		db: MapleDb,
 		writes: MutableHashMap.MutableHashMap<string, AnomalyDetectorStateRow>,
 	) {
 		yield* Effect.forEach(
 			batchDetectorStates(Arr.map(Arr.fromIterable(writes), ([, row]) => row)),
 			(chunk) =>
-				dbExecute((db) =>
-					db.run(
-						PG.insertInto(AnomalyDetectorStates)
-							.values(chunk)
-							.onConflictDoUpdate({
-								target: ["orgId", "detectorKey"],
-								set: (_, excluded) => ({
-									consecutiveBreaches: excluded.consecutiveBreaches,
-									consecutiveHealthy: excluded.consecutiveHealthy,
-									lastStatus: excluded.lastStatus,
-									lastValue: excluded.lastValue,
-									baselineMedian: excluded.baselineMedian,
-									lastSampleCount: excluded.lastSampleCount,
-									lastEvaluatedAt: excluded.lastEvaluatedAt,
-									openIncidentId: excluded.openIncidentId,
-									lastResolvedAt: excluded.lastResolvedAt,
-									lastIncidentId: excluded.lastIncidentId,
-									updatedAt: excluded.updatedAt,
-								}),
+				db.run(
+					PG.insertInto(AnomalyDetectorStates)
+						.values(chunk)
+						.onConflictDoUpdate({
+							target: ["orgId", "detectorKey"],
+							set: (_, excluded) => ({
+								consecutiveBreaches: excluded.consecutiveBreaches,
+								consecutiveHealthy: excluded.consecutiveHealthy,
+								lastStatus: excluded.lastStatus,
+								lastValue: excluded.lastValue,
+								baselineMedian: excluded.baselineMedian,
+								lastSampleCount: excluded.lastSampleCount,
+								lastEvaluatedAt: excluded.lastEvaluatedAt,
+								openIncidentId: excluded.openIncidentId,
+								lastResolvedAt: excluded.lastResolvedAt,
+								lastIncidentId: excluded.lastIncidentId,
+								updatedAt: excluded.updatedAt,
 							}),
-					),
+						}),
 				),
-			{ concurrency: DETECTOR_STATE_FLUSH_CONCURRENCY, discard: true },
+			{ discard: true },
 		)
 	})
 
@@ -1705,701 +1703,896 @@ const make: Effect.Effect<
 			return ratioB - ratioA
 		})
 		const orderedDecisions = [...openDecisions, ...Arr.filter(decisions, (d) => d.transition !== "open")]
-		let openBudget = MAX_OPENS_PER_TICK
 
-		// Detector-state writes are accumulated here and flushed as one multi-row
-		// upsert after the loop, rather than one `dbExecute` per decision: that was
-		// a round trip per row, ~70 per org tick on average and 628 at peak. The
-		// invocation's pool is reused across executes, so it saves round trips, not dials.
-		//
-		// Keyed by `detectorKey` rather than a plain list: the consolidated-incident
-		// refcount below has to see this tick's own buffered writes, and last-wins
-		// on a repeated key is what the sequential per-row loop did anyway. Safe to
-		// mutate directly — the `Effect.forEach` below is sequential (no
-		// `concurrency` option), so writes cannot interleave.
-		const detectorStateWrites = MutableHashMap.empty<string, AnomalyDetectorStateRow>()
+		interface PendingTriage {
+			readonly incidentId: AnomalyIncidentRow["id"]
+			readonly errorIssueId: AnomalyIncidentRow["errorIssueId"]
+			readonly evaluation: AnomalyEvaluation
+		}
 
-		yield* Effect.forEach(
-			orderedDecisions,
-			Effect.fnUntraced(function* (decision) {
-				const { evaluation } = decision
-				const transition = decision.transition
+		interface TxStats {
+			incidentsOpened: number
+			incidentsAttached: number
+			incidentsReopened: number
+			incidentsContinued: number
+			incidentsResolved: number
+		}
 
-				let openIncidentId = decision.state?.openIncidentId ?? null
-				// Epoch ms, as stored; the reopen-window arithmetic below reads it directly.
-				let lastResolvedAt = decision.state?.lastResolvedAt ?? null
-				let lastIncidentId = decision.state?.lastIncidentId ?? null
+		interface PersistedDecisions {
+			readonly txStats: TxStats
+			readonly pendingTriages: ReadonlyArray<PendingTriage>
+		}
 
-				if (transition === "open") {
-					const errorIssueId =
-						evaluation.fingerprintHash !== null
-							? (issueIdByFingerprint.get(evaluation.fingerprintHash) ?? null)
-							: null
-					let handled = false
+		const emptyTxStats = (): TxStats => ({
+			incidentsOpened: 0,
+			incidentsAttached: 0,
+			incidentsReopened: 0,
+			incidentsContinued: 0,
+			incidentsResolved: 0,
+		})
 
-					// 1) Attach: a co-onset error spike on a service that already has
-					// an open spike incident is the same underlying event — fold it in
-					// instead of opening (and triaging) a duplicate.
-					if (evaluation.signalType === "error_spike" && evaluation.fingerprintHash !== null) {
-						const attachKey = attachKeyFor(evaluation.serviceName, evaluation.deploymentEnv)
-						const target = openSpikeByServiceEnv.get(attachKey)
-						if (
-							target !== undefined &&
-							canAttach(
-								{
-									firstTriggeredAt: target.row.firstTriggeredAt,
-									lastReopenedAt: target.row.lastReopenedAt,
-								},
-								nowMs,
-							)
-						) {
-							target.entries = upsertFingerprintEntry(target.entries, {
-								fingerprintHash: evaluation.fingerprintHash,
-								errorIssueId,
-								detectorKey: evaluation.detectorKey,
-								openedValue: evaluation.value,
-								lastValue: evaluation.value,
-								severity: evaluation.severity,
-								attachedAt: nowMs,
-								resolvedAt: null,
-							})
-							const severity = headlineSeverity(target.entries, target.row.severity)
-							const fingerprintsJson = target.entries
-							const updated = yield* dbExecute((db) =>
-								db.run(
-									PG.update(AnomalyIncidents)
-										.set({
-											fingerprintsJson,
-											severity,
-											lastTriggeredAt: nowMs,
+		const emptyPersisted = (): PersistedDecisions => ({
+			txStats: emptyTxStats(),
+			pendingTriages: [],
+		})
+
+		// Persist all incident transitions and detector-state writes for this org in one
+		// transaction so a mid-tick failure never leaves incidents and detector states diverged.
+		// All attempt state is cloned inside the transaction callback so contention retries start
+		// from the clean pre-transaction snapshot. AI triage enqueueing runs only after commit.
+		const persisted: PersistedDecisions =
+			orderedDecisions.length === 0
+				? emptyPersisted()
+				: yield* dbExecute((db) =>
+						db.transaction(
+							Effect.gen(function* () {
+								// Lock the org claim row through commit and verify this tick still
+								// owns it so a retried transaction from an older tick cannot
+								// overwrite observations committed by a newer tick.
+								const [claimRow] = yield* db.run(
+									PG.from(AnomalyDetectorSettings)
+										.select("lastTickAt")
+										.where(($) => [$.orgId.eq(orgId)])
+										.forUpdate()
+										.limit(1),
+								)
+								if (claimRow === undefined || claimRow.lastTickAt !== nowMs) {
+									return emptyPersisted()
+								}
+								const txStats = emptyTxStats()
+								let openBudget = MAX_OPENS_PER_TICK
+								const txIncidentById = new Map<string, IncidentRuntime>()
+								const txOpenSpikeByServiceEnv = new Map<string, IncidentRuntime>()
+								for (const [id, runtime] of incidentById) {
+									txIncidentById.set(id, {
+										row: runtime.row,
+										entries: [...runtime.entries],
+									})
+								}
+								for (const [key, runtime] of openSpikeByServiceEnv) {
+									const cloned = txIncidentById.get(runtime.row.id)
+									if (cloned !== undefined) txOpenSpikeByServiceEnv.set(key, cloned)
+								}
+								const detectorStateWrites = MutableHashMap.empty<
+									string,
+									AnomalyDetectorStateRow
+								>()
+								const pendingTriages: PendingTriage[] = []
+
+								yield* Effect.forEach(
+									orderedDecisions,
+									Effect.fnUntraced(function* (decision) {
+										const { evaluation } = decision
+										const transition = decision.transition
+
+										let openIncidentId = decision.state?.openIncidentId ?? null
+										// Epoch ms, as stored; the reopen-window arithmetic below reads it directly.
+										let lastResolvedAt = decision.state?.lastResolvedAt ?? null
+										let lastIncidentId = decision.state?.lastIncidentId ?? null
+
+										if (transition === "open") {
+											const errorIssueId =
+												evaluation.fingerprintHash !== null
+													? (issueIdByFingerprint.get(evaluation.fingerprintHash) ??
+														null)
+													: null
+											let handled = false
+
+											// 1) Attach: a co-onset error spike on a service that already has
+											// an open spike incident is the same underlying event — fold it in
+											// instead of opening (and triaging) a duplicate.
+											if (
+												evaluation.signalType === "error_spike" &&
+												evaluation.fingerprintHash !== null
+											) {
+												const attachKey = attachKeyFor(
+													evaluation.serviceName,
+													evaluation.deploymentEnv,
+												)
+												const target = txOpenSpikeByServiceEnv.get(attachKey)
+												if (
+													target !== undefined &&
+													canAttach(
+														{
+															firstTriggeredAt: target.row.firstTriggeredAt,
+															lastReopenedAt: target.row.lastReopenedAt,
+														},
+														nowMs,
+													)
+												) {
+													target.entries = upsertFingerprintEntry(target.entries, {
+														fingerprintHash: evaluation.fingerprintHash,
+														errorIssueId,
+														detectorKey: evaluation.detectorKey,
+														openedValue: evaluation.value,
+														lastValue: evaluation.value,
+														severity: evaluation.severity,
+														attachedAt: nowMs,
+														resolvedAt: null,
+													})
+													const severity = headlineSeverity(
+														target.entries,
+														target.row.severity,
+													)
+													const fingerprintsJson = target.entries
+													const updated = yield* db.run(
+														PG.update(AnomalyIncidents)
+															.set({
+																fingerprintsJson,
+																severity,
+																lastTriggeredAt: nowMs,
+																updatedAt: nowMs,
+															})
+															.where(($) => [
+																$.orgId.eq(orgId),
+																$.id.eq(target.row.id),
+																// A manual resolve may race the tick; never attach to
+																// a resolved incident.
+																$.status.eq("open"),
+															])
+															.returning("id"),
+													)
+													if (updated.length === 0) {
+														txIncidentById.delete(target.row.id)
+														txOpenSpikeByServiceEnv.delete(attachKey)
+													} else {
+														target.row = {
+															...target.row,
+															fingerprintsJson,
+															severity,
+															lastTriggeredAt: nowMs,
+														}
+														openIncidentId = target.row.id
+														lastIncidentId = target.row.id
+														txStats.incidentsAttached += 1
+														handled = true
+													}
+												}
+											}
+
+											// 2) Reopen: a re-breach shortly after an auto-resolve is the same
+											// event flapping — reopen the prior incident (keeping its triage
+											// result) instead of inserting a duplicate row.
+											if (
+												!handled &&
+												openBudget > 0 &&
+												lastIncidentId !== null &&
+												lastResolvedAt !== null &&
+												nowMs - lastResolvedAt <= REOPEN_WINDOW_MS
+											) {
+												const reopenTargetId = lastIncidentId
+												const priorRows = yield* db.run(
+													PG.from(AnomalyIncidents)
+														.select()
+														.where(($) => [
+															$.orgId.eq(orgId),
+															$.id.eq(reopenTargetId),
+														])
+														.limit(1),
+												)
+												const prior = priorRows[0]
+												if (
+													prior !== undefined &&
+													shouldReopen(prior, lastResolvedAt, nowMs)
+												) {
+													let entries = parseRowFingerprints(prior)
+													if (evaluation.fingerprintHash !== null) {
+														const existing = Arr.findFirst(
+															entries,
+															(e) =>
+																e.fingerprintHash ===
+																evaluation.fingerprintHash,
+														)
+														entries = upsertFingerprintEntry(entries, {
+															fingerprintHash: evaluation.fingerprintHash,
+															errorIssueId: Option.match(existing, {
+																onNone: () => errorIssueId,
+																onSome: (e) => e.errorIssueId ?? errorIssueId,
+															}),
+															detectorKey: evaluation.detectorKey,
+															openedValue: Option.match(existing, {
+																onNone: () => evaluation.value,
+																onSome: (e) => e.openedValue,
+															}),
+															lastValue: evaluation.value,
+															severity: evaluation.severity,
+															attachedAt: Option.match(existing, {
+																onNone: () => nowMs,
+																onSome: (e) => e.attachedAt,
+															}),
+															resolvedAt: null,
+														})
+													}
+													const severity = headlineSeverity(
+														entries,
+														evaluation.severity,
+													)
+													const fingerprintsJson = entries
+													// The reopening series becomes the incident's primary — a
+													// consolidated incident may be reopened by any of its
+													// fingerprints, and `detectorKey` must point at a live one.
+													const reopenSet = {
+														status: "open" as const,
+														resolveReason: null,
+														resolvedAt: null,
+														reopenCount: prior.reopenCount + 1,
+														lastReopenedAt: nowMs,
+														severity,
+														lastObservedValue: evaluation.value,
+														lastSampleCount: evaluation.sampleCount,
+														lastTriggeredAt: nowMs,
+														detectorKey: evaluation.detectorKey,
+														fingerprintHash: evaluation.fingerprintHash,
+														fingerprintsJson,
+														updatedAt: nowMs,
+													}
+													const updated = yield* db.run(
+														PG.update(AnomalyIncidents)
+															.set(reopenSet)
+															.where(($) => [
+																$.orgId.eq(orgId),
+																$.id.eq(prior.id),
+																$.status.eq("resolved"),
+															])
+															.returning("id"),
+													)
+													if (updated.length !== 0) {
+														const runtime: IncidentRuntime = {
+															row: { ...prior, ...reopenSet },
+															entries,
+														}
+														txIncidentById.set(prior.id, runtime)
+														if (prior.signalType === "error_spike") {
+															txOpenSpikeByServiceEnv.set(
+																attachKeyFor(
+																	prior.serviceName,
+																	prior.deploymentEnv,
+																),
+																runtime,
+															)
+														}
+														openIncidentId = prior.id
+														lastIncidentId = prior.id
+														openBudget -= 1
+														txStats.incidentsReopened += 1
+														handled = true
+													}
+												}
+											}
+
+											// 3) New incident.
+											if (!handled && openBudget > 0) {
+												const incidentId = newIncidentId()
+												const entries: IncidentFingerprintEntry[] =
+													evaluation.fingerprintHash !== null
+														? [
+																{
+																	fingerprintHash:
+																		evaluation.fingerprintHash,
+																	errorIssueId,
+																	detectorKey: evaluation.detectorKey,
+																	openedValue: evaluation.value,
+																	lastValue: evaluation.value,
+																	severity: evaluation.severity,
+																	attachedAt: nowMs,
+																	resolvedAt: null,
+																},
+															]
+														: []
+												const insertValues = {
+													id: incidentId,
+													orgId,
+													detectorKey: evaluation.detectorKey,
+													signalType: evaluation.signalType,
+													serviceName: evaluation.serviceName,
+													deploymentEnv: evaluation.deploymentEnv,
+													fingerprintHash: evaluation.fingerprintHash,
+													errorIssueId,
+													status: "open" as const,
+													severity: evaluation.severity,
+													openedValue: evaluation.value,
+													baselineMedian: evaluation.baselineMedian,
+													baselineSigma: evaluation.baselineSigma,
+													thresholdValue: evaluation.threshold,
+													lastObservedValue: evaluation.value,
+													lastSampleCount: evaluation.sampleCount,
+													firstTriggeredAt: nowMs,
+													lastTriggeredAt: nowMs,
+													triageStatus: "none" as const,
+													dedupeKey: `${orgId}:${evaluation.detectorKey}`,
+													fingerprintsJson: entries,
+													reopenCount: 0,
+													lastReopenedAt: null,
+													createdAt: nowMs,
+													updatedAt: nowMs,
+												}
+												// `anomaly_incidents_open_detector_idx` allows one open incident
+												// per detector. The org claim is a bare TTL CAS, so a tick that
+												// outruns ORG_LOCK_TTL_MS can overlap the next one and both can
+												// reach here for the same detector; the loser must not create a
+												// second incident or enqueue a second triage.
+												const insertedIncident = yield* db.run(
+													PG.insertInto(AnomalyIncidents)
+														.values(insertValues)
+														.onConflictDoNothing()
+														.returning("id"),
+												)
+												if (insertedIncident.length === 0) {
+													yield* Effect.logWarning(
+														"Skipped duplicate anomaly incident open: another tick won the race",
+													).pipe(
+														Effect.annotateLogs({
+															orgId,
+															detectorKey: evaluation.detectorKey,
+														}),
+													)
+													return
+												}
+												const runtime: IncidentRuntime = {
+													row: {
+														...insertValues,
+														resolvedAt: null,
+														resolveReason: null,
+													},
+													entries,
+												}
+												txIncidentById.set(incidentId, runtime)
+												if (evaluation.signalType === "error_spike") {
+													txOpenSpikeByServiceEnv.set(
+														attachKeyFor(
+															evaluation.serviceName,
+															evaluation.deploymentEnv,
+														),
+														runtime,
+													)
+												}
+												openIncidentId = incidentId
+												lastIncidentId = incidentId
+												openBudget -= 1
+												txStats.incidentsOpened += 1
+												// Defer AI auto-triage until after this transaction commits.
+												pendingTriages.push({ incidentId, errorIssueId, evaluation })
+											}
+										} else if (transition === "continue" && openIncidentId !== null) {
+											const incidentId = openIncidentId
+											const runtime = txIncidentById.get(incidentId)
+											if (
+												runtime !== undefined &&
+												evaluation.fingerprintHash !== null
+											) {
+												const fingerprintHash = evaluation.fingerprintHash
+												const existing = Arr.findFirst(
+													runtime.entries,
+													(e) => e.fingerprintHash === fingerprintHash,
+												)
+												runtime.entries = upsertFingerprintEntry(runtime.entries, {
+													fingerprintHash,
+													errorIssueId:
+														Option.getOrNull(
+															Option.flatMapNullishOr(
+																existing,
+																(e) => e.errorIssueId,
+															),
+														) ??
+														issueIdByFingerprint.get(fingerprintHash) ??
+														null,
+													detectorKey: evaluation.detectorKey,
+													openedValue: Option.match(existing, {
+														onNone: () => evaluation.value,
+														onSome: (e) => e.openedValue,
+													}),
+													lastValue: evaluation.value,
+													severity: evaluation.severity,
+													attachedAt: Option.match(existing, {
+														onNone: () => nowMs,
+														onSome: (e) => e.attachedAt,
+													}),
+													resolvedAt: null,
+												})
+											}
+											const severity =
+												runtime !== undefined && runtime.entries.length > 0
+													? headlineSeverity(runtime.entries, evaluation.severity)
+													: evaluation.severity
+											const fingerprintsJson =
+												runtime !== undefined ? runtime.entries : undefined
+											// Only the primary series moves the headline value; an attached
+											// fingerprint still bumps lastTriggeredAt (and severity) so the
+											// no-data sweep can't resolve a still-firing shared incident.
+											const isPrimary =
+												runtime === undefined ||
+												runtime.row.detectorKey === evaluation.detectorKey
+											const continueSet = isPrimary
+												? {
+														lastObservedValue: evaluation.value,
+														lastSampleCount: evaluation.sampleCount,
+														severity,
+														lastTriggeredAt: nowMs,
+														updatedAt: nowMs,
+														...(fingerprintsJson !== undefined
+															? { fingerprintsJson }
+															: undefined),
+													}
+												: {
+														severity,
+														lastTriggeredAt: nowMs,
+														updatedAt: nowMs,
+														...(fingerprintsJson !== undefined
+															? { fingerprintsJson }
+															: undefined),
+													}
+											const updated = yield* db.run(
+												PG.update(AnomalyIncidents)
+													.set(continueSet)
+													.where(($) => [
+														$.orgId.eq(orgId),
+														$.id.eq(incidentId),
+														// Guard against a manual resolve landing between the
+														// state read and this update — never "continue" a
+														// resolved incident.
+														$.status.eq("open"),
+													])
+													.returning("id"),
+											)
+											if (updated.length === 0) {
+												// Externally resolved (manual resolve raced the tick): drop the
+												// pointer and start the cooldown locally so the state upsert
+												// below doesn't re-point at the resolved incident.
+												openIncidentId = null
+												lastResolvedAt = nowMs
+												lastIncidentId = incidentId
+												txIncidentById.delete(incidentId)
+											} else {
+												if (runtime !== undefined) {
+													runtime.row = { ...runtime.row, ...continueSet }
+												}
+												lastIncidentId = incidentId
+												txStats.incidentsContinued += 1
+											}
+										} else if (
+											transition === "noop" &&
+											evaluation.status === "healthy" &&
+											openIncidentId !== null
+										) {
+											const incidentId = openIncidentId
+											const runtime = txIncidentById.get(incidentId)
+											if (
+												runtime !== undefined &&
+												evaluation.fingerprintHash !== null
+											) {
+												const existing = Arr.findFirst(
+													runtime.entries,
+													(entry) =>
+														entry.fingerprintHash === evaluation.fingerprintHash,
+												)
+												if (Option.isSome(existing)) {
+													runtime.entries = upsertFingerprintEntry(
+														runtime.entries,
+														{
+															...existing.value,
+															lastValue: evaluation.value,
+														},
+													)
+												}
+											}
+											const isPrimary =
+												runtime === undefined ||
+												runtime.row.detectorKey === evaluation.detectorKey
+											const recoverySet = {
+												updatedAt: nowMs,
+												...(isPrimary
+													? {
+															lastObservedValue: evaluation.value,
+															lastSampleCount: evaluation.sampleCount,
+														}
+													: undefined),
+												...(runtime !== undefined && runtime.entries.length > 0
+													? { fingerprintsJson: runtime.entries }
+													: undefined),
+											}
+											const updated = yield* db.run(
+												PG.update(AnomalyIncidents)
+													.set(recoverySet)
+													.where(($) => [
+														$.orgId.eq(orgId),
+														$.id.eq(incidentId),
+														$.status.eq("open"),
+													])
+													.returning("id"),
+											)
+											if (updated.length === 0) {
+												openIncidentId = null
+												lastResolvedAt = nowMs
+												lastIncidentId = incidentId
+												txIncidentById.delete(incidentId)
+											} else if (runtime !== undefined) {
+												runtime.row = { ...runtime.row, ...recoverySet }
+											}
+										} else if (transition === "resolve" && openIncidentId !== null) {
+											const incidentId = openIncidentId
+											const runtime = txIncidentById.get(incidentId)
+											if (
+												runtime !== undefined &&
+												evaluation.fingerprintHash !== null
+											) {
+												const existing = Arr.findFirst(
+													runtime.entries,
+													(entry) =>
+														entry.fingerprintHash === evaluation.fingerprintHash,
+												)
+												if (Option.isSome(existing)) {
+													runtime.entries = upsertFingerprintEntry(
+														runtime.entries,
+														{
+															...existing.value,
+															lastValue: evaluation.value,
+														},
+													)
+												}
+												runtime.entries = markFingerprintResolved(
+													runtime.entries,
+													evaluation.fingerprintHash,
+													nowMs,
+												)
+											}
+											const isPrimary =
+												runtime === undefined ||
+												runtime.row.detectorKey === evaluation.detectorKey
+											// Refcount: a consolidated incident only resolves once no other
+											// series still points at it.
+											//
+											// These rows are pre-tick truth. Detector-state writes are buffered
+											// until `flushDetectorStates` runs after this loop, so a sibling that
+											// already recovered earlier in this same pass still reads as pointing
+											// here — and two siblings recovering in one tick would each see the
+											// other and neither would close the incident. `effectiveOtherStates`
+											// overlays the buffered writes to fix that, which is also why there is
+											// no `LIMIT 1`: the one row it returned could be the very row the
+											// overlay removes, hiding a genuinely live sibling behind it.
+											const persistedOtherStates = yield* db.run(
+												PG.from(AnomalyDetectorStates)
+													// lastSampleCount is carried so the promotion below can write the
+													// incident's `last_sample_count` from the promoted series' own count.
+													.select(
+														"detectorKey",
+														"fingerprintHash",
+														"lastSampleCount",
+													)
+													.where(($) => [
+														$.orgId.eq(orgId),
+														$.openIncidentId.eq(incidentId),
+														$.detectorKey.neq(evaluation.detectorKey),
+													]),
+											)
+											const otherStates = effectiveOtherStates({
+												persisted: persistedOtherStates,
+												pending: Arr.map(
+													Arr.fromIterable(detectorStateWrites),
+													([, row]) => row,
+												),
+												currentDetectorKey: evaluation.detectorKey,
+												incidentId,
+											})
+											const [nextState] = otherStates
+											let keepPointer = false
+											if (nextState === undefined) {
+												// A lost race leaves the row to its winner: a manual resolve drops the pointer, an
+												// overlapping tick that kept it firing (continue or reopen) keeps it.
+												const resolved = yield* resolveOpenIncident(
+													db,
+													orgId,
+													incidentId,
+													{
+														resolveReason: "returned_to_baseline",
+														resolvedAt: nowMs,
+														...(isPrimary
+															? {
+																	lastObservedValue: evaluation.value,
+																	lastSampleCount: evaluation.sampleCount,
+																}
+															: undefined),
+														updatedAt: nowMs,
+														...(runtime !== undefined &&
+														runtime.entries.length > 0
+															? { fingerprintsJson: runtime.entries }
+															: undefined),
+													},
+													runtime === undefined
+														? {}
+														: {
+																reopenCount: runtime.row.reopenCount,
+																triggeredBefore:
+																	runtime.row.lastTriggeredAt + 1,
+															},
+												)
+												if (resolved) {
+													txStats.incidentsResolved += 1
+												} else {
+													const current = yield* db.run(
+														PG.from(AnomalyIncidents)
+															.select("status")
+															.where(($) => [
+																$.orgId.eq(orgId),
+																$.id.eq(incidentId),
+															])
+															.limit(1),
+													)
+													keepPointer = current[0]?.status === "open"
+												}
+												// Still open means it stays this tick's attach target too.
+												if (!keepPointer) {
+													txIncidentById.delete(incidentId)
+													if (
+														runtime !== undefined &&
+														runtime.row.signalType === "error_spike"
+													) {
+														const attachKey = attachKeyFor(
+															runtime.row.serviceName,
+															runtime.row.deploymentEnv,
+														)
+														if (
+															txOpenSpikeByServiceEnv.get(attachKey) === runtime
+														) {
+															txOpenSpikeByServiceEnv.delete(attachKey)
+														}
+													}
+												}
+											} else {
+												// Other fingerprints are still firing: the incident stays open.
+												// If the departing series was the primary, promote a remaining
+												// one — `detectorKey` must always point at a live series for the
+												// continue branch and manual resolve to find it.
+												const next = nextState
+												const nextEntry =
+													next.fingerprintHash === null || runtime === undefined
+														? Option.none<IncidentFingerprintEntry>()
+														: Arr.findFirst(
+																runtime.entries,
+																(entry) =>
+																	entry.fingerprintHash ===
+																	next.fingerprintHash,
+															)
+												const detachSet = {
+													updatedAt: nowMs,
+													...(runtime !== undefined && runtime.entries.length > 0
+														? {
+																fingerprintsJson: runtime.entries,
+																severity: headlineSeverity(
+																	runtime.entries,
+																	runtime.row.severity,
+																),
+															}
+														: undefined),
+													...(isPrimary
+														? {
+																detectorKey: next.detectorKey,
+																fingerprintHash: next.fingerprintHash,
+																...(Option.isSome(nextEntry)
+																	? {
+																			lastObservedValue:
+																				nextEntry.value.lastValue,
+																			// The count comes from the promoted series' state row, not
+																			// from the fingerprint entry: entries carry only a value.
+																			lastSampleCount:
+																				next.lastSampleCount ?? 0,
+																		}
+																	: undefined),
+															}
+														: undefined),
+												}
+												yield* db.run(
+													PG.update(AnomalyIncidents)
+														.set(detachSet)
+														.where(($) => [
+															$.orgId.eq(orgId),
+															$.id.eq(incidentId),
+															$.status.eq("open"),
+														]),
+												)
+												if (runtime !== undefined) {
+													runtime.row = { ...runtime.row, ...detachSet }
+												}
+											}
+											if (!keepPointer) {
+												openIncidentId = null
+												lastResolvedAt = nowMs
+											}
+											lastIncidentId = incidentId
+										}
+
+										MutableHashMap.set(detectorStateWrites, evaluation.detectorKey, {
+											orgId,
+											detectorKey: evaluation.detectorKey,
+											signalType: evaluation.signalType,
+											serviceName: evaluation.serviceName,
+											deploymentEnv: evaluation.deploymentEnv,
+											fingerprintHash: evaluation.fingerprintHash,
+											consecutiveBreaches: decision.consecutiveBreaches,
+											consecutiveHealthy: decision.consecutiveHealthy,
+											lastStatus: evaluation.status,
+											lastValue: evaluation.value,
+											baselineMedian: evaluation.baselineMedian,
+											lastSampleCount: evaluation.sampleCount,
+											lastEvaluatedAt: nowMs,
+											openIncidentId,
+											lastResolvedAt,
+											lastIncidentId,
 											updatedAt: nowMs,
 										})
-										.where(($) => [
-											$.orgId.eq(orgId),
-											$.id.eq(target.row.id),
-											// A manual resolve may race the tick; never attach to
-											// a resolved incident.
-											$.status.eq("open"),
-										])
-										.returning("id"),
-								),
-							)
-							if (updated.length === 0) {
-								incidentById.delete(target.row.id)
-								openSpikeByServiceEnv.delete(attachKey)
-							} else {
-								target.row = {
-									...target.row,
-									fingerprintsJson,
-									severity,
-									lastTriggeredAt: nowMs,
-								}
-								openIncidentId = target.row.id
-								lastIncidentId = target.row.id
-								stats.incidentsAttached += 1
-								handled = true
-							}
-						}
-					}
-
-					// 2) Reopen: a re-breach shortly after an auto-resolve is the same
-					// event flapping — reopen the prior incident (keeping its triage
-					// result) instead of inserting a duplicate row.
-					if (
-						!handled &&
-						openBudget > 0 &&
-						lastIncidentId !== null &&
-						lastResolvedAt !== null &&
-						nowMs - lastResolvedAt <= REOPEN_WINDOW_MS
-					) {
-						const reopenTargetId = lastIncidentId
-						const priorRows = yield* dbExecute((db) =>
-							db.run(
-								PG.from(AnomalyIncidents)
-									.select()
-									.where(($) => [$.orgId.eq(orgId), $.id.eq(reopenTargetId)])
-									.limit(1),
-							),
-						)
-						const prior = priorRows[0]
-						if (prior !== undefined && shouldReopen(prior, lastResolvedAt, nowMs)) {
-							let entries = parseRowFingerprints(prior)
-							if (evaluation.fingerprintHash !== null) {
-								const existing = Arr.findFirst(
-									entries,
-									(e) => e.fingerprintHash === evaluation.fingerprintHash,
+									}),
+									{ discard: true },
 								)
-								entries = upsertFingerprintEntry(entries, {
-									fingerprintHash: evaluation.fingerprintHash,
-									errorIssueId: Option.match(existing, {
-										onNone: () => errorIssueId,
-										onSome: (e) => e.errorIssueId ?? errorIssueId,
-									}),
-									detectorKey: evaluation.detectorKey,
-									openedValue: Option.match(existing, {
-										onNone: () => evaluation.value,
-										onSome: (e) => e.openedValue,
-									}),
-									lastValue: evaluation.value,
-									severity: evaluation.severity,
-									attachedAt: Option.match(existing, {
-										onNone: () => nowMs,
-										onSome: (e) => e.attachedAt,
-									}),
-									resolvedAt: null,
-								})
-							}
-							const severity = headlineSeverity(entries, evaluation.severity)
-							const fingerprintsJson = entries
-							// The reopening series becomes the incident's primary — a
-							// consolidated incident may be reopened by any of its
-							// fingerprints, and `detectorKey` must point at a live one.
-							const reopenSet = {
-								status: "open" as const,
-								resolveReason: null,
-								resolvedAt: null,
-								reopenCount: prior.reopenCount + 1,
-								lastReopenedAt: nowMs,
-								severity,
-								lastObservedValue: evaluation.value,
-								lastSampleCount: evaluation.sampleCount,
-								lastTriggeredAt: nowMs,
-								detectorKey: evaluation.detectorKey,
-								fingerprintHash: evaluation.fingerprintHash,
-								fingerprintsJson,
-								updatedAt: nowMs,
-							}
-							const updated = yield* dbExecute((db) =>
-								db.run(
-									PG.update(AnomalyIncidents)
-										.set(reopenSet)
-										.where(($) => [
-											$.orgId.eq(orgId),
-											$.id.eq(prior.id),
-											$.status.eq("resolved"),
-										])
-										.returning("id"),
-								),
-							)
-							if (updated.length !== 0) {
-								const runtime: IncidentRuntime = { row: { ...prior, ...reopenSet }, entries }
-								incidentById.set(prior.id, runtime)
-								if (prior.signalType === "error_spike") {
-									openSpikeByServiceEnv.set(
-										attachKeyFor(prior.serviceName, prior.deploymentEnv),
-										runtime,
-									)
-								}
-								openIncidentId = prior.id
-								lastIncidentId = prior.id
-								openBudget -= 1
-								stats.incidentsReopened += 1
-								handled = true
-							}
-						}
-					}
 
-					// 3) New incident.
-					if (!handled && openBudget > 0) {
-						const incidentId = newIncidentId()
-						const entries: IncidentFingerprintEntry[] =
-							evaluation.fingerprintHash !== null
-								? [
-										{
-											fingerprintHash: evaluation.fingerprintHash,
-											errorIssueId,
-											detectorKey: evaluation.detectorKey,
-											openedValue: evaluation.value,
-											lastValue: evaluation.value,
-											severity: evaluation.severity,
-											attachedAt: nowMs,
-											resolvedAt: null,
-										},
-									]
-								: []
-						const insertValues = {
-							id: incidentId,
-							orgId,
-							detectorKey: evaluation.detectorKey,
+								yield* flushDetectorStates(db, detectorStateWrites)
+								return { txStats, pendingTriages }
+							}),
+						),
+					)
+
+		stats.incidentsOpened += persisted.txStats.incidentsOpened
+		stats.incidentsAttached += persisted.txStats.incidentsAttached
+		stats.incidentsReopened += persisted.txStats.incidentsReopened
+		stats.incidentsContinued += persisted.txStats.incidentsContinued
+		stats.incidentsResolved += persisted.txStats.incidentsResolved
+
+		// AI auto-triage (org opt-in) runs only after the incident + detector-state
+		// transaction has committed.
+		yield* Effect.forEach(
+			persisted.pendingTriages,
+			Effect.fnUntraced(function* ({ incidentId, errorIssueId, evaluation }) {
+				yield* Effect.gen(function* () {
+					const triage = yield* maybeEnqueueTriage({
+						orgId,
+						incidentKind: "anomaly",
+						incidentId,
+						...(errorIssueId == null ? undefined : { issueId: errorIssueId }),
+						context: {
 							signalType: evaluation.signalType,
 							serviceName: evaluation.serviceName,
 							deploymentEnv: evaluation.deploymentEnv,
 							fingerprintHash: evaluation.fingerprintHash,
-							errorIssueId,
-							status: "open" as const,
-							severity: evaluation.severity,
-							openedValue: evaluation.value,
-							baselineMedian: evaluation.baselineMedian,
-							baselineSigma: evaluation.baselineSigma,
+							// Same two-scale mismatch as the alert path: unmapped, a `warning`
+							// anomaly reached the snapshot as an unclassified incident.
+							severity: issueSeverityFromAlert(evaluation.severity),
+							observedValue: evaluation.value,
 							thresholdValue: evaluation.threshold,
-							lastObservedValue: evaluation.value,
-							lastSampleCount: evaluation.sampleCount,
-							firstTriggeredAt: nowMs,
-							lastTriggeredAt: nowMs,
-							triageStatus: "none" as const,
-							dedupeKey: `${orgId}:${evaluation.detectorKey}`,
-							fingerprintsJson: entries,
-							reopenCount: 0,
-							lastReopenedAt: null,
-							createdAt: nowMs,
-							updatedAt: nowMs,
-						}
-						// `anomaly_incidents_open_detector_idx` allows one open incident
-						// per detector. The org claim is a bare TTL CAS, so a tick that
-						// outruns ORG_LOCK_TTL_MS can overlap the next one and both can
-						// reach here for the same detector; the loser must not create a
-						// second incident or enqueue a second triage.
-						const insertedIncident = yield* dbExecute((db) =>
-							db.run(
-								PG.insertInto(AnomalyIncidents)
-									.values(insertValues)
-									.onConflictDoNothing()
-									.returning("id"),
-							),
-						)
-						if (insertedIncident.length === 0) {
-							yield* Effect.logWarning(
-								"Skipped duplicate anomaly incident open: another tick won the race",
-							).pipe(Effect.annotateLogs({ orgId, detectorKey: evaluation.detectorKey }))
-							return
-						}
-						const runtime: IncidentRuntime = {
-							row: { ...insertValues, resolvedAt: null, resolveReason: null },
-							entries,
-						}
-						incidentById.set(incidentId, runtime)
-						if (evaluation.signalType === "error_spike") {
-							openSpikeByServiceEnv.set(
-								attachKeyFor(evaluation.serviceName, evaluation.deploymentEnv),
-								runtime,
-							)
-						}
-						openIncidentId = incidentId
-						lastIncidentId = incidentId
-						openBudget -= 1
-						stats.incidentsOpened += 1
-
-						// AI auto-triage (org opt-in). Never fails — a triage problem can't
-						// take down the detector tick. Attaches and reopens never enqueue:
-						// the event was (or is being) triaged under its incident already.
-						const triage = yield* maybeEnqueueTriage({
-							orgId,
-							incidentKind: "anomaly",
-							incidentId,
-							issueId: errorIssueId ?? undefined,
-							context: {
-								signalType: evaluation.signalType,
-								serviceName: evaluation.serviceName,
-								deploymentEnv: evaluation.deploymentEnv,
-								fingerprintHash: evaluation.fingerprintHash,
-								// Same two-scale mismatch as the alert path: unmapped, a `warning`
-								// anomaly reached the snapshot as an unclassified incident.
-								severity: issueSeverityFromAlert(evaluation.severity),
-								observedValue: evaluation.value,
-								thresholdValue: evaluation.threshold,
-								startedAtMs: nowMs,
-							},
-						}).pipe(
-							Effect.provideService(Database, database),
-							Effect.provideService(InvestigationStarter, starter),
-						)
-						// A gate skip is recorded as `skipped`, not left at `none`: the
-						// incident was judged, and the hub should say so rather than
-						// read as one automation never reached.
-						const triageStatus = triage.enqueued
-							? "pending"
-							: isTriageSkipReason(triage.reason)
-								? "skipped"
-								: null
-						if (triageStatus !== null) {
-							yield* dbExecute((db) =>
-								db.run(
-									PG.update(AnomalyIncidents)
-										.set({ triageStatus, updatedAt: nowMs })
-										// Only from `none`: a run that already finished set its own status.
-										.where(($) => [
-											$.orgId.eq(orgId),
-											$.id.eq(incidentId),
-											$.triageStatus.eq("none"),
-										]),
-								),
-							)
-						}
-					}
-				} else if (transition === "continue" && openIncidentId !== null) {
-					const incidentId = openIncidentId
-					const runtime = incidentById.get(incidentId)
-					if (runtime !== undefined && evaluation.fingerprintHash !== null) {
-						const fingerprintHash = evaluation.fingerprintHash
-						const existing = Arr.findFirst(
-							runtime.entries,
-							(e) => e.fingerprintHash === fingerprintHash,
-						)
-						runtime.entries = upsertFingerprintEntry(runtime.entries, {
-							fingerprintHash,
-							errorIssueId:
-								Option.getOrNull(Option.flatMapNullishOr(existing, (e) => e.errorIssueId)) ??
-								issueIdByFingerprint.get(fingerprintHash) ??
-								null,
-							detectorKey: evaluation.detectorKey,
-							openedValue: Option.match(existing, {
-								onNone: () => evaluation.value,
-								onSome: (e) => e.openedValue,
-							}),
-							lastValue: evaluation.value,
-							severity: evaluation.severity,
-							attachedAt: Option.match(existing, {
-								onNone: () => nowMs,
-								onSome: (e) => e.attachedAt,
-							}),
-							resolvedAt: null,
-						})
-					}
-					const severity =
-						runtime !== undefined && runtime.entries.length > 0
-							? headlineSeverity(runtime.entries, evaluation.severity)
-							: evaluation.severity
-					const fingerprintsJson = runtime !== undefined ? runtime.entries : undefined
-					// Only the primary series moves the headline value; an attached
-					// fingerprint still bumps lastTriggeredAt (and severity) so the
-					// no-data sweep can't resolve a still-firing shared incident.
-					const isPrimary =
-						runtime === undefined || runtime.row.detectorKey === evaluation.detectorKey
-					const continueSet = isPrimary
-						? {
-								lastObservedValue: evaluation.value,
-								lastSampleCount: evaluation.sampleCount,
-								severity,
-								lastTriggeredAt: nowMs,
-								updatedAt: nowMs,
-								...(fingerprintsJson !== undefined ? { fingerprintsJson } : undefined),
-							}
-						: {
-								severity,
-								lastTriggeredAt: nowMs,
-								updatedAt: nowMs,
-								...(fingerprintsJson !== undefined ? { fingerprintsJson } : undefined),
-							}
-					const updated = yield* dbExecute((db) =>
-						db.run(
-							PG.update(AnomalyIncidents)
-								.set(continueSet)
-								.where(($) => [
-									$.orgId.eq(orgId),
-									$.id.eq(incidentId),
-									// Guard against a manual resolve landing between the
-									// state read and this update — never "continue" a
-									// resolved incident.
-									$.status.eq("open"),
-								])
-								.returning("id"),
-						),
+							startedAtMs: nowMs,
+						},
+					}).pipe(
+						Effect.provideService(Database, database),
+						Effect.provideService(InvestigationStarter, starter),
 					)
-					if (updated.length === 0) {
-						// Externally resolved (manual resolve raced the tick): drop the
-						// pointer and start the cooldown locally so the state upsert
-						// below doesn't re-point at the resolved incident.
-						openIncidentId = null
-						lastResolvedAt = nowMs
-						lastIncidentId = incidentId
-						incidentById.delete(incidentId)
-					} else {
-						if (runtime !== undefined) {
-							runtime.row = { ...runtime.row, ...continueSet }
-						}
-						lastIncidentId = incidentId
-						stats.incidentsContinued += 1
-					}
-				} else if (
-					transition === "noop" &&
-					evaluation.status === "healthy" &&
-					openIncidentId !== null
-				) {
-					const incidentId = openIncidentId
-					const runtime = incidentById.get(incidentId)
-					if (runtime !== undefined && evaluation.fingerprintHash !== null) {
-						const existing = Arr.findFirst(
-							runtime.entries,
-							(entry) => entry.fingerprintHash === evaluation.fingerprintHash,
-						)
-						if (Option.isSome(existing)) {
-							runtime.entries = upsertFingerprintEntry(runtime.entries, {
-								...existing.value,
-								lastValue: evaluation.value,
-							})
-						}
-					}
-					const isPrimary =
-						runtime === undefined || runtime.row.detectorKey === evaluation.detectorKey
-					const recoverySet = {
-						updatedAt: nowMs,
-						...(isPrimary
-							? {
-									lastObservedValue: evaluation.value,
-									lastSampleCount: evaluation.sampleCount,
-								}
-							: undefined),
-						...(runtime !== undefined && runtime.entries.length > 0
-							? { fingerprintsJson: runtime.entries }
-							: undefined),
-					}
-					const updated = yield* dbExecute((db) =>
-						db.run(
-							PG.update(AnomalyIncidents)
-								.set(recoverySet)
-								.where(($) => [$.orgId.eq(orgId), $.id.eq(incidentId), $.status.eq("open")])
-								.returning("id"),
-						),
-					)
-					if (updated.length === 0) {
-						openIncidentId = null
-						lastResolvedAt = nowMs
-						lastIncidentId = incidentId
-						incidentById.delete(incidentId)
-					} else if (runtime !== undefined) {
-						runtime.row = { ...runtime.row, ...recoverySet }
-					}
-				} else if (transition === "resolve" && openIncidentId !== null) {
-					const incidentId = openIncidentId
-					const runtime = incidentById.get(incidentId)
-					if (runtime !== undefined && evaluation.fingerprintHash !== null) {
-						const existing = Arr.findFirst(
-							runtime.entries,
-							(entry) => entry.fingerprintHash === evaluation.fingerprintHash,
-						)
-						if (Option.isSome(existing)) {
-							runtime.entries = upsertFingerprintEntry(runtime.entries, {
-								...existing.value,
-								lastValue: evaluation.value,
-							})
-						}
-						runtime.entries = markFingerprintResolved(
-							runtime.entries,
-							evaluation.fingerprintHash,
-							nowMs,
-						)
-					}
-					const isPrimary =
-						runtime === undefined || runtime.row.detectorKey === evaluation.detectorKey
-					// Refcount: a consolidated incident only resolves once no other
-					// series still points at it.
-					//
-					// These rows are pre-tick truth. Detector-state writes are buffered
-					// until `flushDetectorStates` runs after this loop, so a sibling that
-					// already recovered earlier in this same pass still reads as pointing
-					// here — and two siblings recovering in one tick would each see the
-					// other and neither would close the incident. `effectiveOtherStates`
-					// overlays the buffered writes to fix that, which is also why there is
-					// no `LIMIT 1`: the one row it returned could be the very row the
-					// overlay removes, hiding a genuinely live sibling behind it.
-					const persistedOtherStates = yield* dbExecute((db) =>
-						db.run(
-							PG.from(AnomalyDetectorStates)
-								// lastSampleCount is carried so the promotion below can write the
-								// incident's `last_sample_count` from the promoted series' own count.
-								.select("detectorKey", "fingerprintHash", "lastSampleCount")
-								.where(($) => [
-									$.orgId.eq(orgId),
-									$.openIncidentId.eq(incidentId),
-									$.detectorKey.neq(evaluation.detectorKey),
-								]),
-						),
-					)
-					const otherStates = effectiveOtherStates({
-						persisted: persistedOtherStates,
-						pending: Arr.map(Arr.fromIterable(detectorStateWrites), ([, row]) => row),
-						currentDetectorKey: evaluation.detectorKey,
-						incidentId,
-					})
-					const [nextState] = otherStates
-					let keepPointer = false
-					if (nextState === undefined) {
-						// A lost race leaves the row to its winner: a manual resolve drops the pointer, an
-						// overlapping tick that kept it firing (continue or reopen) keeps it.
-						const resolved = yield* resolveOpenIncident(
-							orgId,
-							incidentId,
-							{
-								resolveReason: "returned_to_baseline",
-								resolvedAt: nowMs,
-								...(isPrimary
-									? {
-											lastObservedValue: evaluation.value,
-											lastSampleCount: evaluation.sampleCount,
-										}
-									: undefined),
-								updatedAt: nowMs,
-								...(runtime !== undefined && runtime.entries.length > 0
-									? { fingerprintsJson: runtime.entries }
-									: undefined),
-							},
-							runtime === undefined
-								? {}
-								: {
-										reopenCount: runtime.row.reopenCount,
-										triggeredBefore: runtime.row.lastTriggeredAt + 1,
-									},
-						)
-						if (resolved) {
-							stats.incidentsResolved += 1
-						} else {
-							const current = yield* dbExecute((db) =>
-								db.run(
-									PG.from(AnomalyIncidents)
-										.select("status")
-										.where(($) => [$.orgId.eq(orgId), $.id.eq(incidentId)])
-										.limit(1),
-								),
-							)
-							keepPointer = current[0]?.status === "open"
-						}
-						// Still open means it stays this tick's attach target too.
-						if (!keepPointer) {
-							incidentById.delete(incidentId)
-							if (runtime !== undefined && runtime.row.signalType === "error_spike") {
-								const attachKey = attachKeyFor(
-									runtime.row.serviceName,
-									runtime.row.deploymentEnv,
-								)
-								if (openSpikeByServiceEnv.get(attachKey) === runtime) {
-									openSpikeByServiceEnv.delete(attachKey)
-								}
-							}
-						}
-					} else {
-						// Other fingerprints are still firing: the incident stays open.
-						// If the departing series was the primary, promote a remaining
-						// one — `detectorKey` must always point at a live series for the
-						// continue branch and manual resolve to find it.
-						const next = nextState
-						const nextEntry =
-							next.fingerprintHash === null || runtime === undefined
-								? Option.none<IncidentFingerprintEntry>()
-								: Arr.findFirst(
-										runtime.entries,
-										(entry) => entry.fingerprintHash === next.fingerprintHash,
-									)
-						const detachSet = {
-							updatedAt: nowMs,
-							...(runtime !== undefined && runtime.entries.length > 0
-								? {
-										fingerprintsJson: runtime.entries,
-										severity: headlineSeverity(runtime.entries, runtime.row.severity),
-									}
-								: undefined),
-							...(isPrimary
-								? {
-										detectorKey: next.detectorKey,
-										fingerprintHash: next.fingerprintHash,
-										...(Option.isSome(nextEntry)
-											? {
-													lastObservedValue: nextEntry.value.lastValue,
-													// The count comes from the promoted series' state row, not
-													// from the fingerprint entry: entries carry only a value.
-													lastSampleCount: next.lastSampleCount ?? 0,
-												}
-											: undefined),
-									}
-								: undefined),
-						}
+					// A gate skip is recorded as `skipped`, not left at `none`: the
+					// incident was judged, and the hub should say so rather than
+					// read as one automation never reached.
+					const triageStatus = triage.enqueued
+						? "pending"
+						: isTriageSkipReason(triage.reason)
+							? "skipped"
+							: null
+					if (triageStatus !== null) {
 						yield* dbExecute((db) =>
 							db.run(
 								PG.update(AnomalyIncidents)
-									.set(detachSet)
+									.set({ triageStatus, updatedAt: nowMs })
+									// Only from `none`: a run that already finished set its own status.
 									.where(($) => [
 										$.orgId.eq(orgId),
 										$.id.eq(incidentId),
-										$.status.eq("open"),
+										$.triageStatus.eq("none"),
 									]),
 							),
 						)
-						if (runtime !== undefined) {
-							runtime.row = { ...runtime.row, ...detachSet }
-						}
 					}
-					if (!keepPointer) {
-						openIncidentId = null
-						lastResolvedAt = nowMs
-					}
-					lastIncidentId = incidentId
-				}
-
-				MutableHashMap.set(detectorStateWrites, evaluation.detectorKey, {
-					orgId,
-					detectorKey: evaluation.detectorKey,
-					signalType: evaluation.signalType,
-					serviceName: evaluation.serviceName,
-					deploymentEnv: evaluation.deploymentEnv,
-					fingerprintHash: evaluation.fingerprintHash,
-					consecutiveBreaches: decision.consecutiveBreaches,
-					consecutiveHealthy: decision.consecutiveHealthy,
-					lastStatus: evaluation.status,
-					lastValue: evaluation.value,
-					baselineMedian: evaluation.baselineMedian,
-					lastSampleCount: evaluation.sampleCount,
-					lastEvaluatedAt: nowMs,
-					openIncidentId,
-					lastResolvedAt,
-					lastIncidentId,
-					updatedAt: nowMs,
-				})
+				}).pipe(
+					// Isolate per-incident triage failures so one incident cannot block
+					// triage enqueueing for remaining incidents in the same tick.
+					Effect.catchCauseIf(
+						(cause) => !Cause.hasInterruptsOnly(cause),
+						(cause) =>
+							Effect.logWarning("Anomaly triage enqueue failed").pipe(
+								Effect.annotateLogs({
+									orgId,
+									incidentId,
+									cause: Cause.pretty(cause),
+								}),
+							),
+					),
+				)
 			}),
 			{ discard: true },
 		)
-
-		yield* flushDetectorStates(detectorStateWrites)
 
 		// No-data sweep: open incidents whose series stopped reporting entirely
 		// resolve after an hour of silence (mirrors ErrorsService auto-resolve).
-		const staleIncidents = yield* dbExecute((db) =>
-			db.run(
-				PG.from(AnomalyIncidents)
-					.select()
-					.where(($) => [
-						$.orgId.eq(orgId),
-						$.status.eq("open"),
-						$.lastTriggeredAt.lt(nowMs - NO_DATA_RESOLVE_MS),
-					]),
-			),
-		)
-		yield* Effect.forEach(
-			staleIncidents,
-			Effect.fnUntraced(function* (incident) {
-				// Re-checks staleness: an overlapping tick's continue or reopen bumps lastTriggeredAt,
-				// and a manual resolve keeps its reason. Detector states clear only when this row moved.
-				const resolved = yield* resolveOpenIncident(
-					orgId,
-					incident.id,
-					{ resolveReason: "no_data", resolvedAt: nowMs, updatedAt: nowMs },
-					{ triggeredBefore: nowMs - NO_DATA_RESOLVE_MS },
-				)
-				if (!resolved) return
-				// Matched on openIncidentId so every series feeding a consolidated
-				// incident is cleared, not just the primary.
-				yield* dbExecute((db) =>
-					db.run(
-						PG.update(AnomalyDetectorStates)
+		// Bounded per tick and executed in one transaction so incident resolution
+		// and detector-state cleanup stay atomic.
+		const NO_DATA_SWEEP_BATCH_LIMIT = 100
+		const staleCutoff = nowMs - NO_DATA_RESOLVE_MS
+		const resolvedStaleCount = yield* dbExecute((db) =>
+			db.transaction(
+				Effect.gen(function* () {
+					const staleIncidents = yield* db.run(
+						PG.from(AnomalyIncidents)
+							.select("id")
+							.where(($) => [
+								$.orgId.eq(orgId),
+								$.status.eq("open"),
+								$.lastTriggeredAt.lt(staleCutoff),
+							])
+							.orderBy(($) => [[$.lastTriggeredAt, "asc"]])
+							.limit(NO_DATA_SWEEP_BATCH_LIMIT),
+					)
+					if (staleIncidents.length === 0) return 0
+					const staleIds = Arr.map(staleIncidents, (incident) => incident.id)
+					// Re-checks staleness and open status: an overlapping tick's continue or
+					// reopen bumps lastTriggeredAt, and a manual resolve keeps its reason.
+					const resolvedRows = yield* db.run(
+						PG.update(AnomalyIncidents)
 							.set({
+								status: "resolved",
+								resolveReason: "no_data",
+								resolvedAt: nowMs,
+								updatedAt: nowMs,
+							})
+							.where(($) => [
+								$.orgId.eq(orgId),
+								PG.inList($.id, staleIds),
+								$.status.eq("open"),
+								$.lastTriggeredAt.lt(staleCutoff),
+							])
+							.returning("id"),
+					)
+					if (resolvedRows.length === 0) return 0
+					const resolvedIds = Arr.map(resolvedRows, (row) => row.id)
+					// Matched on openIncidentId so every series feeding a consolidated
+					// incident is cleared, not just the primary.
+					yield* db.run(
+						PG.update(AnomalyDetectorStates)
+							.set(($) => ({
 								openIncidentId: null,
 								lastResolvedAt: nowMs,
-								lastIncidentId: incident.id,
+								lastIncidentId: $.openIncidentId,
 								consecutiveBreaches: 0,
 								consecutiveHealthy: 0,
 								updatedAt: nowMs,
-							})
-							.where(($) => [$.orgId.eq(orgId), $.openIncidentId.eq(incident.id)]),
-					),
-				)
-				stats.incidentsResolved += 1
-			}),
-			{ discard: true },
+							}))
+							.where(($) => [$.orgId.eq(orgId), $.openIncidentId.in_(...resolvedIds)]),
+					)
+					return resolvedRows.length
+				}),
+			),
 		)
+		stats.incidentsResolved += resolvedStaleCount
 
 		if (runRetention) {
 			yield* dbExecute((db) =>
 				db.run(
 					PG.deleteFrom(AnomalyDetectorStates).where(($) => [
 						$.orgId.eq(orgId),
+						// Keep detector state for any incident still waiting in the bounded
+						// no-data sweep until the sweep resolves it and clears openIncidentId.
+						$.openIncidentId.isNull(),
 						$.lastEvaluatedAt.lt(nowMs - STATE_RETENTION_MS),
 					]),
 				),

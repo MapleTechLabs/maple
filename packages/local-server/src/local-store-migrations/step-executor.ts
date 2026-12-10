@@ -2,7 +2,16 @@
 // The one executor behind every row of `steps.ts`: clone the stopped store, alter
 // the clone, bootstrap the target snapshot over it, verify, and never touch the source.
 import { resolve } from "node:path"
-import { Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { DateTime, Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	finishZeroKeyRepairSql,
+	keyColumnProbeSql,
+	readyTableProbeSql,
+	stagedPartitionsSql,
+	zeroKeyRepairStatements,
+	zeroKeyRowsProbeSql,
+	type RepairZeroKeyColumnSpec,
+} from "@maple/domain/clickhouse"
 import { readRawTelemetryRetentionDays, type Chdb } from "../chdb"
 import { decodeJsonObjectRows } from "../chdb-rows"
 import type {
@@ -19,23 +28,14 @@ import {
 	rawRowCounts,
 	retainedRawRowCounts,
 	strictDecoder,
-	UnsignedDecimal,
 } from "./journal-codecs"
+import { asMigrationError, LocalMigrationStepError, RowCountMismatch } from "./errors"
+import { syscallError } from "../store-errors"
 
-/** A journaled step state or progress this build cannot resume, or a count query with no row. */
-export class LocalMigrationStepError extends Schema.TaggedError<LocalMigrationStepError>()(
-	"@maple/cli/LocalMigrationStepError",
-	{ message: Schema.String, moduleId: Schema.String },
-) {}
+export { LocalMigrationStepError, RowCountMismatch } from "./errors"
 
-/** A row count the target does not reproduce; `table` names the table or the count key. */
-export class RowCountMismatch extends Schema.TaggedError<RowCountMismatch>()("@maple/cli/RowCountMismatch", {
-	message: Schema.String,
-	moduleId: Schema.String,
-	table: Schema.String,
-	expected: UnsignedDecimal,
-	actual: UnsignedDecimal,
-}) {}
+/** Runs synchronous chDB work inside a module lifecycle, keeping typed failures as themselves. */
+const inDb = <A>(run: () => A) => Effect.try({ try: run, catch: asMigrationError })
 
 /** One typed schema change; each renders to idempotent SQL run against the staged target. */
 export type StepOperation =
@@ -49,6 +49,12 @@ export type StepOperation =
 	| { readonly op: "drop"; readonly kind: "TABLE" | "VIEW"; readonly names: ReadonlyArray<string> }
 	| { readonly op: "backfill"; readonly statements: ReadonlyArray<string> }
 	| { readonly op: "modify-ttl"; readonly table: string; readonly ttl: string }
+	| {
+			readonly op: "add-sorting-column"
+			readonly table: string
+			readonly column: readonly [name: string, type: string, defaultExpression: string]
+			readonly sortingKey: ReadonlyArray<string>
+	  }
 
 export const addColumns = (
 	table: string,
@@ -85,6 +91,59 @@ export const backfill = (...statements: ReadonlyArray<string>): StepOperation =>
 /** `ttl` is the full TTL expression; MODIFY TTL replaces the table's previous one. */
 export const modifyTtl = (table: string, ttl: string): StepOperation => ({ op: "modify-ttl", table, ttl })
 
+/**
+ * Adds a column and appends it to the sorting key in the ALTER that adds it (the only way a column
+ * joins an existing key), then sets its DEFAULT, which ClickHouse refuses on a column added to the
+ * key. Old parts read the DEFAULT. Merges on the table stop around the pair, so none can write the
+ * column's 0 into a part before the DEFAULT exists. A failure between them leaves merges stopped
+ * only on the staged target, which is never cut over; the stop lives in the chDB session, and a
+ * resumed apply reruns every statement. A resumed store can hold 0s a merge wrote before the
+ * DEFAULT existed, and ClickHouse refuses UPDATE on a key column, so the 0 rows then move to the
+ * DEFAULT through a staging table (`RepairZeroKeyColumnSpec` in `@maple/domain/clickhouse`): each
+ * statement is safe to rerun after a crash at any point, and a clean run stages nothing.
+ * `sortingKey` is the full new key. Rerunning converges.
+ */
+export const addSortingColumn = (
+	table: string,
+	column: readonly [name: string, type: string, defaultExpression: string],
+	sortingKey: ReadonlyArray<string>,
+): StepOperation => ({ op: "add-sorting-column", table, column, sortingKey })
+
+/** The `add-sorting-column` operation's 0-row repair, as the self-managed apply runs it. */
+const zeroKeyRepair = (
+	operation: Extract<StepOperation, { readonly op: "add-sorting-column" }>,
+): RepairZeroKeyColumnSpec => ({
+	kind: "repair-zero-key-column",
+	table: operation.table,
+	column: operation.column[0],
+	value: Number(operation.column[2]),
+})
+
+/**
+ * Runs each `add-sorting-column` repair from the store's state now, after `stepStatements`: what it
+ * runs depends on the 0 rows and staging tables found, so it resumes from any crash point.
+ */
+const runZeroKeyRepairs = (
+	db: Pick<Chdb, "query" | "exec">,
+	operations: ReadonlyArray<StepOperation>,
+): void => {
+	const found = (sql: string) => decodeJsonObjectRows(db.query(sql)).length > 0
+	for (const operation of operations) {
+		if (operation.op !== "add-sorting-column") continue
+		const spec = zeroKeyRepair(operation)
+		const keyed = found(keyColumnProbeSql(spec, ""))
+		const ready = keyed && found(readyTableProbeSql(spec, ""))
+		const zeros = keyed && !ready && found(zeroKeyRowsProbeSql(spec, ""))
+		const planned = zeroKeyRepairStatements(spec, "", { keyed, ready, zeros })
+		for (const statement of planned.statements) db.exec(statement)
+		if (!planned.finish) continue
+		const partitions = Arr.flatMap(decodeJsonObjectRows(db.query(stagedPartitionsSql(spec, ""))), (row) =>
+			typeof row.p === "string" ? [row.p] : [],
+		)
+		for (const statement of finishZeroKeyRepairSql(spec, "", partitions)) db.exec(statement)
+	}
+}
+
 const operationSql = (operation: StepOperation): ReadonlyArray<string> => {
 	switch (operation.op) {
 		case "add-columns":
@@ -105,10 +164,28 @@ const operationSql = (operation: StepOperation): ReadonlyArray<string> => {
 			return operation.statements
 		case "modify-ttl":
 			return [`ALTER TABLE ${operation.table} MODIFY TTL ${operation.ttl}`]
+		case "add-sorting-column": {
+			const [name, type, defaultExpression] = operation.column
+			return [
+				`SYSTEM STOP MERGES ${operation.table}`,
+				`ALTER TABLE ${operation.table} ADD COLUMN IF NOT EXISTS ${name} ${type}, MODIFY ORDER BY (${Arr.join(operation.sortingKey, ", ")})`,
+				`ALTER TABLE ${operation.table} MODIFY COLUMN ${name} ${type} DEFAULT ${defaultExpression}`,
+				`SYSTEM START MERGES ${operation.table}`,
+			]
+		}
 	}
 }
 
-/** The exact statements a list of operations runs, in order. */
+/** Runs a list of operations: their statements, then any 0-row repair. */
+export const applyStepOperations = (
+	db: Pick<Chdb, "query" | "exec">,
+	operations: ReadonlyArray<StepOperation>,
+): void => {
+	for (const statement of stepStatements(operations)) db.exec(statement)
+	runZeroKeyRepairs(db, operations)
+}
+
+/** The exact statements a list of operations runs, in order (a 0-row repair runs after). */
 export const stepStatements = (operations: ReadonlyArray<StepOperation>): ReadonlyArray<string> =>
 	Arr.flatMap(operations, operationSql)
 
@@ -325,9 +402,7 @@ export const stepModule = (spec: StepSpec): LocalStoreMigrationModule<StepState,
 	const run = (
 		db: Pick<Chdb, "query" | "exec">,
 		operations: ReadonlyArray<StepOperation> | undefined,
-	): void => {
-		for (const statement of stepStatements(operations ?? [])) db.exec(statement)
-	}
+	): void => applyStepOperations(db, operations ?? [])
 
 	const verifyCounts = (db: Pick<Chdb, "query" | "exec">, counts: StepCounts, state: StepState): void => {
 		const expected = decodeCountGroup(counts.group, state[counts.group])
@@ -392,78 +467,96 @@ export const stepModule = (spec: StepSpec): LocalStoreMigrationModule<StepState,
 		],
 		decodeState,
 		decodeProgress,
-		preflight: async (context) => {
-			await context.ensureCapacity()
-			const retentionDays = readRawTelemetryRetentionDays(context.dataDir)
-			const countedOn = Str.slice(0, 10)(new Date().toISOString())
-			const measured = await context.openSource(
-				(db) => {
-					const manifest = expectedManifest(source.manifest, retentionDays)
-					assertPhysicalSchema(db, manifest)
-					const rawRows = retainedRawRowCounts(db, manifest, countedOn)
-					const counts =
-						spec.counts === undefined
-							? undefined
-							: Arr.map(
-									spec.counts.measure,
-									([key, sql]) => [key, scalarCount(db, sql)] as const,
-								)
-					return { rawRows, counts: counts === undefined ? undefined : Rec.fromEntries(counts) }
-				},
-				{ schemaSql: source.sql, bootstrapSchema: false },
-			)
-			return makeState(measured.rawRows, measured.counts, retentionDays, countedOn)
-		},
-		prepareTarget: async (context, state) => {
-			await context.closeStores()
-			const sourceDir = resolve(context.sourceDataDir)
-			const targetDir = resolve(context.targetDataDir)
-			if (sourceDir !== targetDir) await cloneStoreForStaging(sourceDir, targetDir)
-			return state
-		},
-		apply: async (context, state) => {
-			if ((spec.beforeBootstrap ?? []).length > 0)
-				await context.openTarget((db) => run(db, spec.beforeBootstrap), {
-					schemaSql: source.sql,
-					bootstrapSchema: false,
-				})
-			return context.openTarget(
-				(db) => {
-					run(db, spec.afterBootstrap)
-					return spec.custom === undefined ? INSTALLED : spec.custom.apply(db, state)
-				},
-				{ schemaSql: target.sql, bootstrapSchema: true },
-			)
-		},
-		verify: async (context, state, progress) => {
-			await context.openTarget(
-				(db) => {
-					assertPhysicalSchema(db, expectedManifest(target.manifest, state.retentionDays))
-					// Counted against the source's TTLs, as at preflight; older journals compare exact.
-					const targetRows =
-						typeof state.countedOn === "string"
-							? retainedRawRowCounts(
-									db,
-									expectedManifest(source.manifest, state.retentionDays),
-									state.countedOn,
-								)
-							: rawRowCounts(db)
-					for (const table of RAW_TABLES) {
-						if (targetRows[table] !== state.rawRows[table])
-							throw new RowCountMismatch({
-								message: `${label} raw telemetry verification failed for ${table}`,
+		preflight: (context) =>
+			Effect.gen(function* () {
+				yield* context.ensureCapacity
+				const retentionDays = yield* inDb(() => readRawTelemetryRetentionDays(context.dataDir))
+				const now = yield* DateTime.now
+				const countedOn = DateTime.formatIsoDateUtc(now)
+				const measured = yield* context.openSource(
+					(db) =>
+						inDb(() => {
+							const manifest = expectedManifest(source.manifest, retentionDays)
+							assertPhysicalSchema(db, manifest)
+							const rawRows = retainedRawRowCounts(db, manifest, countedOn)
+							const counts =
+								spec.counts === undefined
+									? undefined
+									: Arr.map(
+											spec.counts.measure,
+											([key, sql]) => [key, scalarCount(db, sql)] as const,
+										)
+							return {
+								rawRows,
+								counts: counts === undefined ? undefined : Rec.fromEntries(counts),
+							}
+						}),
+					{ schemaSql: source.sql, bootstrapSchema: false },
+				)
+				return makeState(measured.rawRows, measured.counts, retentionDays, countedOn)
+			}),
+		prepareTarget: (context, state) =>
+			Effect.gen(function* () {
+				yield* context.closeStores
+				const sourceDir = resolve(context.sourceDataDir)
+				const targetDir = resolve(context.targetDataDir)
+				if (sourceDir !== targetDir)
+					yield* Effect.tryPromise({
+						try: () => cloneStoreForStaging(sourceDir, targetDir),
+						catch: syscallError,
+					})
+				return state
+			}),
+		apply: (context, state) =>
+			Effect.gen(function* () {
+				if ((spec.beforeBootstrap ?? []).length > 0)
+					yield* context.openTarget((db) => inDb(() => run(db, spec.beforeBootstrap)), {
+						schemaSql: source.sql,
+						bootstrapSchema: false,
+					})
+				return yield* context.openTarget(
+					(db) =>
+						inDb(() => {
+							run(db, spec.afterBootstrap)
+							return spec.custom === undefined ? INSTALLED : spec.custom.apply(db, state)
+						}),
+					{ schemaSql: target.sql, bootstrapSchema: true },
+				)
+			}),
+		verify: (context, state, progress) =>
+			context.openTarget(
+				(db) =>
+					Effect.gen(function* () {
+						const targetRows = yield* inDb(() => {
+							assertPhysicalSchema(db, expectedManifest(target.manifest, state.retentionDays))
+							// Counted against the source's TTLs, as at preflight; older journals compare exact.
+							return typeof state.countedOn === "string"
+								? retainedRawRowCounts(
+										db,
+										expectedManifest(source.manifest, state.retentionDays),
+										state.countedOn,
+									)
+								: rawRowCounts(db)
+						})
+						const mismatch = Arr.findFirst(
+							RAW_TABLES,
+							(table) => targetRows[table] !== state.rawRows[table],
+						)
+						if (Option.isSome(mismatch))
+							return yield* new RowCountMismatch({
+								message: `${label} raw telemetry verification failed for ${mismatch.value}`,
 								moduleId: spec.id,
-								table,
-								expected: state.rawRows[table] ?? "0",
-								actual: targetRows[table] ?? "0",
+								table: mismatch.value,
+								expected: state.rawRows[mismatch.value] ?? "0",
+								actual: targetRows[mismatch.value] ?? "0",
 							})
-					}
-					if (spec.counts !== undefined) verifyCounts(db, spec.counts, state)
-					spec.custom?.verify(db, state, progress)
-				},
+						yield* inDb(() => {
+							if (spec.counts !== undefined) verifyCounts(db, spec.counts, state)
+							spec.custom?.verify(db, state, progress)
+						})
+					}),
 				{ schemaSql: target.sql, bootstrapSchema: false },
-			)
-		},
-		recover: async (_context, state, progress) => ({ state, progress }),
+			),
+		recover: (_context, state, progress) => Effect.succeed({ state, progress }),
 	}
 }

@@ -1,0 +1,42 @@
+[
+ {
+  "RuleID": "generic-api-key",
+  "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
+  "StartLine": 2,
+  "EndLine": 2,
+  "StartColumn": 2,
+  "EndColumn": 65,
+  "Match": "aws_secret_access_key = REDACTED",
+  "Secret": "REDACTED",
+  "File": "config.ini",
+  "SymlinkFile": "",
+  "Commit": "1a8482839377fe69328e9d260bb288eb33c63267",
+  "Entropy": 5.221928,
+  "Author": "Fixture",
+  "Email": "fixture@example.com",
+  "Date": "2026-12-01T18:10:32Z",
+  "Message": "add config",
+  "Tags": [],
+  "Fingerprint": "1a8482839377fe69328e9d260bb288eb33c63267:config.ini:generic-api-key:2"
+ },
+ {
+  "RuleID": "aws-access-token",
+  "Description": "Identified a pattern that may indicate AWS credentials, risking unauthorized cloud resource access and data breaches on AWS platforms.",
+  "StartLine": 1,
+  "EndLine": 1,
+  "StartColumn": 21,
+  "EndColumn": 40,
+  "Match": "REDACTED",
+  "Secret": "REDACTED",
+  "File": "config.ini",
+  "SymlinkFile": "",
+  "Commit": "1a8482839377fe69328e9d260bb288eb33c63267",
+  "Entropy": 4.0841837,
+  "Author": "Fixture",
+  "Email": "fixture@example.com",
+  "Date": "2026-12-01T18:10:32Z",
+  "Message": "add config",
+  "Tags": [],
+  "Fingerprint": "1a8482839377fe69328e9d260bb288eb33c63267:config.ini:aws-access-token:1"
+ }
+]

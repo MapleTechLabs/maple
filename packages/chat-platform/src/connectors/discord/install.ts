@@ -136,18 +136,20 @@ const leaveGuild = Effect.fn("Discord.request", { kind: "client" })(function* (
 		"url.template": "/users/@me/guilds/{guild.id}",
 	})
 	const httpClient = yield* HttpClient.HttpClient
-	const response = yield* httpClient
-		.execute(
-			HttpClientRequest.delete(`${API_BASE}/users/@me/guilds/${guildId}`, {
-				headers: { authorization: `Bot ${Redacted.value(token)}` },
-			}),
-		)
-		// The reason only: the request carries the token.
-		.pipe(
-			Effect.mapError((error) =>
-				revokeFailed(`Leaving the Discord server failed: ${error.reason._tag}`),
-			),
-		)
+	const response = yield* (
+		httpClient
+			.execute(
+				HttpClientRequest.delete(`${API_BASE}/users/@me/guilds/${guildId}`, {
+					headers: { authorization: `Bot ${Redacted.value(token)}` },
+				}),
+			)
+			// The reason only: the request carries the token.
+			.pipe(
+				Effect.mapError((error) =>
+					revokeFailed(`Leaving the Discord server failed: ${error.reason._tag}`),
+				),
+			)
+	)
 	yield* Effect.annotateCurrentSpan({ "http.response.status_code": response.status })
 	// 404: the bot is in no such server, which is the state this call is for.
 	if (response.status === 404) return

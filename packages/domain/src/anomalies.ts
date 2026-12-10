@@ -12,34 +12,34 @@ export const AnomalySignalType = Schema.Literals([
 	identifier: "@maple/AnomalySignalType",
 	title: "Anomaly Signal Type",
 })
-export type AnomalySignalType = Schema.Schema.Type<typeof AnomalySignalType>
+export type AnomalySignalType = typeof AnomalySignalType.Type
 
 export const AnomalyIncidentStatus = Schema.Literals(["open", "resolved"]).annotate({
 	identifier: "@maple/AnomalyIncidentStatus",
 	title: "Anomaly Incident Status",
 })
-export type AnomalyIncidentStatus = Schema.Schema.Type<typeof AnomalyIncidentStatus>
+export type AnomalyIncidentStatus = typeof AnomalyIncidentStatus.Type
 
 export const AnomalyIncidentSeverity = Schema.Literals(["warning", "critical"]).annotate({
 	identifier: "@maple/AnomalyIncidentSeverity",
 	title: "Anomaly Incident Severity",
 })
-export type AnomalyIncidentSeverity = Schema.Schema.Type<typeof AnomalyIncidentSeverity>
+export type AnomalyIncidentSeverity = typeof AnomalyIncidentSeverity.Type
 
 export const AnomalyResolveReason = Schema.Literals(["returned_to_baseline", "no_data", "manual"]).annotate({
 	identifier: "@maple/AnomalyResolveReason",
 	title: "Anomaly Resolve Reason",
 })
-export type AnomalyResolveReason = Schema.Schema.Type<typeof AnomalyResolveReason>
+export type AnomalyResolveReason = typeof AnomalyResolveReason.Type
 
 export const AnomalySensitivity = Schema.Literals(["low", "normal", "high"]).annotate({
 	identifier: "@maple/AnomalySensitivity",
 	title: "Anomaly Sensitivity",
 })
-export type AnomalySensitivity = Schema.Schema.Type<typeof AnomalySensitivity>
+export type AnomalySensitivity = typeof AnomalySensitivity.Type
 
 export const AnomalyTriageStatus = Schema.Literals(["none", "pending", "completed", "skipped"]).annotate({
 	identifier: "@maple/AnomalyTriageStatus",
 	title: "Anomaly Triage Status",
 })
-export type AnomalyTriageStatus = Schema.Schema.Type<typeof AnomalyTriageStatus>
+export type AnomalyTriageStatus = typeof AnomalyTriageStatus.Type

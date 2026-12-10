@@ -1,15 +1,16 @@
-import type { CloudFindingSeverity, CloudFindingStatus } from "@maple/domain/cloud-security"
-import { DateTime, Option, Schema, String as Str } from "effect"
-import type { CloudFindingWrite } from "./CloudSecurityStore"
+import {
+	CloudComplianceStatus,
+	type CloudFindingSeverity,
+	type CloudFindingStatus,
+} from "@maple/domain/cloud-security"
+import { Array as Arr, DateTime, Option, Schema, String as Str } from "effect"
+import type { CloudFindingBody } from "./CloudSecurityStore"
 
 // A finding as one of the four services reported it, in the stored shape. Shared by the poller's
 // readers and the EventBridge receiver, so it imports no AWS SDK.
 
 /** A finding as a reader saw it, before the connection's columns are stamped on. */
-export type FindingRead = Omit<
-	CloudFindingWrite,
-	"orgId" | "connectionId" | "accountId" | "region" | "source"
->
+export type FindingRead = CloudFindingBody
 
 /** A finding's service record above this many bytes keeps only its columns. */
 const DETAIL_LIMIT_BYTES = 16 * 1024
@@ -67,6 +68,8 @@ export const readFinding = (
 		readonly lastSeenAt: number | undefined
 		readonly updatedAt: number | undefined
 		readonly detail: Record<string, unknown>
+		/** Security Hub's control result; absent for every other service. */
+		readonly compliance?: SecurityHubCompliance
 	},
 	nowMs: number,
 ): Option.Option<FindingRead> => {
@@ -96,6 +99,9 @@ export const readFinding = (
 		lastSeenAt: Math.min(finding.lastSeenAt ?? updatedAt, nowMs),
 		providerUpdatedAt: updatedAt,
 		detail: detailOf(finding.detail),
+		securityControlId: finding.compliance?.securityControlId ?? null,
+		relatedRequirements: finding.compliance?.relatedRequirements ?? [],
+		complianceStatus: finding.compliance?.status ?? null,
 	})
 }
 
@@ -103,6 +109,37 @@ export const readFinding = (
 
 /** Security Hub also carries GuardDuty, Inspector and Access Analyzer findings, read from them directly. */
 export const AGGREGATED_PRODUCTS = ["GuardDuty", "Inspector", "IAM Access Analyzer"]
+
+/** The control fields of a Security Hub finding, kept as columns so they survive a dropped detail. */
+export interface SecurityHubCompliance {
+	readonly securityControlId: string | null
+	readonly relatedRequirements: ReadonlyArray<string>
+	/** Null on an archived result: the check no longer runs on that resource. */
+	readonly status: CloudComplianceStatus | null
+}
+
+/** Requirement ids kept per finding; a control maps to a few dozen across every standard at most. */
+const REQUIREMENTS_MAX = 100
+const isComplianceStatus = Schema.is(CloudComplianceStatus)
+
+export const securityHubCompliance = (finding: {
+	readonly recordState: string | undefined
+	readonly securityControlId: string | undefined
+	readonly relatedRequirements: ReadonlyArray<unknown> | undefined
+	readonly status: string | undefined
+}): SecurityHubCompliance => ({
+	securityControlId:
+		finding.securityControlId === undefined || finding.securityControlId === ""
+			? null
+			: truncate(finding.securityControlId, LABEL_MAX_CHARS),
+	relatedRequirements: Arr.take(
+		Arr.flatMap(finding.relatedRequirements ?? [], (entry) =>
+			typeof entry === "string" && entry !== "" ? [truncate(entry, LABEL_MAX_CHARS)] : [],
+		),
+		REQUIREMENTS_MAX,
+	),
+	status: finding.recordState === "ARCHIVED" || !isComplianceStatus(finding.status) ? null : finding.status,
+})
 
 export const securityHubStatus = (finding: {
 	readonly recordState: string | undefined

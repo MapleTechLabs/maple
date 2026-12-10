@@ -1,14 +1,14 @@
+import {
+	classifyServiceIdentity,
+	EMPTY_SERVICE_IDENTITY_SIGNALS,
+	type ServiceIdentitySignals,
+} from "@maple/domain/service-identity"
 import { ServiceName } from "@maple/domain"
 import { Schema } from "effect"
-import type { MapBundle } from "../page/service-map/model"
+import type { MapBundle } from "../pages/service-map/data"
 
 // `/lab/service-map-runtimes`: the fleet topology over one hour. `fleet-web` and `fleet-worker`
 // call `fleet-api` (Google Cloud Run), which reads Postgres. No Kubernetes anywhere.
-
-/** 2026-10-24T15:00:00Z. */
-export const MAP_RUNTIMES_NOW = 1_792_854_000_000
-
-export const MAP_RUNTIMES_SELECTED = "fleet-api"
 
 const DURATION_SECONDS = 3600
 const name = Schema.decodeSync(ServiceName)
@@ -48,6 +48,7 @@ const platform = (
 		cloudProvider: string
 		faasName: string
 		runtime: string
+		identity: Partial<ServiceIdentitySignals>
 	}>,
 ) => ({
 	serviceName: name(serviceName),
@@ -58,9 +59,10 @@ const platform = (
 	faasName: row.faasName,
 	mapleSdkType: "",
 	runtime: row.runtime,
+	identity: classifyServiceIdentity({ ...EMPTY_SERVICE_IDENTITY_SIGNALS, ...row.identity }),
 })
 
-export const MAP_RUNTIMES_BUNDLE: MapBundle["value"] = {
+export const MAP_RUNTIMES_BUNDLE: MapBundle = {
 	edges: [
 		{ sourceService: "fleet-web", targetService: "fleet-api", ...edgeStats(98_200, 140, 21.4, 920) },
 		{ sourceService: "fleet-worker", targetService: "fleet-api", ...edgeStats(44_100, 52, 28.9, 1_310) },
@@ -87,6 +89,11 @@ export const MAP_RUNTIMES_BUNDLE: MapBundle["value"] = {
 			cloudProvider: "gcp",
 			faasName: "fleet-api",
 			runtime: "go",
+			identity: {
+				scopeNames: ["go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin"],
+				serverSpans: 98_000,
+				classifiedSpans: 151_480,
+			},
 		}),
 		platform("fleet-worker", {
 			platform: "gcp",
@@ -94,6 +101,7 @@ export const MAP_RUNTIMES_BUNDLE: MapBundle["value"] = {
 			cloudProvider: "gcp",
 			faasName: "fleet-worker",
 			runtime: "go",
+			identity: { consumerSpans: 42_000, classifiedSpans: 61_900 },
 		}),
 		platform("fleet-web", {
 			platform: "web",
@@ -101,6 +109,7 @@ export const MAP_RUNTIMES_BUNDLE: MapBundle["value"] = {
 			cloudProvider: "",
 			faasName: "",
 			runtime: "browser",
+			identity: { scopeNames: ["next.js"], serverSpans: 30_000, classifiedSpans: 128_400 },
 		}),
 	],
 	/** No Kubernetes: the bundle's workload rows are empty. */

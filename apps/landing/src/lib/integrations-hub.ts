@@ -87,6 +87,13 @@ const languages: HubTile[] = [
 		icon: { lang: "python" },
 	},
 	{
+		name: "Apache Airflow",
+		keywords: "python dag scheduler workflow orchestration etl",
+		hint: "DAG runs, task failures, scheduler",
+		href: doc("guides/instrumentation-airflow"),
+		icon: { mark: "apacheairflow" },
+	},
+	{
 		name: "Go",
 		hint: "net/http, gRPC, database/sql",
 		href: doc("guides/instrumentation-go"),
@@ -127,6 +134,13 @@ const languages: HubTile[] = [
 		icon: { lang: "laravel" },
 	},
 	{
+		name: "PHP",
+		keywords: "symfony wordpress composer",
+		hint: "Symfony, WordPress, OTLP",
+		href: doc("guides/instrumentation-php"),
+		icon: { lang: "laravel" },
+	},
+	{
 		name: "Ruby",
 		keywords: "rails sinatra sidekiq",
 		hint: "Rails, Sinatra, Sidekiq",
@@ -138,6 +152,13 @@ const languages: HubTile[] = [
 		hint: m.intg_hint_workers,
 		href: doc("guides/instrumentation-cloudflare-workers"),
 		icon: { mark: "cloudflare" },
+	},
+	{
+		name: "AWS Lambda",
+		keywords: "serverless functions amazon",
+		hint: "Node.js, Python",
+		href: doc("guides/instrumentation-aws-lambda"),
+		icon: { mark: "aws" },
 	},
 	{
 		name: "Browser",

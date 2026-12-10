@@ -22,6 +22,16 @@ export const INGEST_INSERT_DATASOURCES = [
 ] as const
 
 /**
+ * Columns the gateway writes to Tinybird but leaves out of its self-managed ClickHouse insert,
+ * so the table default fills them there: a cluster below migration 75 has no `RetentionDays`,
+ * one below 76 no `EventsRetentionDays`.
+ */
+export const SELF_MANAGED_INSERT_OMITTED_COLUMNS: ReadonlySet<string> = new Set([
+	"RetentionDays",
+	"EventsRetentionDays",
+])
+
+/**
  * Every datasource the append token covers: the insert list plus the audit trail, which the
  * gateway writes outside it. Emitted into Rust as `APPEND_TOKEN_DATASOURCES`, where a test holds
  * the gateway's own datasource constants to it.

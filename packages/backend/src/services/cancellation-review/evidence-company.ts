@@ -27,14 +27,13 @@ import { StripeClient } from "@maple/backend/services/billing/stripe-http"
 import { OrganizationService } from "@maple/backend/services/org/OrganizationService"
 import { type MemberActivity, OrgMembersService } from "@maple/backend/services/org/OrgMembersService"
 import { type CancellationEvidenceInput, daysBeforeCancel, knownAtCancel, redactText } from "./evidence-input"
+import { inDomains, isFreeMail } from "@maple/backend/platform/email-class"
 import {
 	DISPOSABLE_DOMAINS,
-	FREE_MAIL_DOMAINS,
-	FREE_MAIL_PROVIDERS,
 	MAPLE_DOMAINS,
 	RESERVED_SUFFIXES,
 	WILDCARD_DNS_DOMAINS,
-} from "./free-mail-domains"
+} from "@maple/backend/platform/free-mail-domains"
 import { replaceWith } from "@maple/strings"
 
 type Billing = NonNullable<Section["billing"]>
@@ -82,11 +81,6 @@ export const billingOf = (profile: BillingProfile | null): Billing => ({
 	})),
 })
 
-const inDomains = (domains: ReadonlySet<string>, domain: string): boolean => {
-	const labels = Str.split(".")(domain)
-	return Arr.some(labels, (_, index) => domains.has(Arr.join(labels.slice(index), ".")))
-}
-
 const isReserved = (domain: string): boolean =>
 	inDomains(DISPOSABLE_DOMAINS, domain) ||
 	inDomains(MAPLE_DOMAINS, domain) ||
@@ -101,15 +95,6 @@ const afterAt = (email: string): number =>
 /** Maple's own staff, whose other orgs are the customers they help. */
 export const isMapleStaff = (email: string): boolean =>
 	inDomains(MAPLE_DOMAINS, Str.toLowerCase(Str.trim(Str.slice(afterAt(email))(email))))
-
-/** A listed free-mail domain or its subdomain, or a provider under any country ending (`yahoo.com.br`). */
-export const isFreeMail = (domain: string): boolean => {
-	const [provider, ...rest] = Str.split(".")(domain)
-	return (
-		inDomains(FREE_MAIL_DOMAINS, domain) ||
-		(FREE_MAIL_PROVIDERS.has(provider) && /^[a-z]{2,3}(?:\.[a-z]{2})?$/.test(Arr.join(rest, ".")))
-	)
-}
 
 const byLocale: Order.Order<string> = (self, that) => Str.localeCompare(that)(self)
 

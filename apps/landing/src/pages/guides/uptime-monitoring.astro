@@ -109,14 +109,12 @@ const articleJsonLd = {
     <main>
         <header class="relative overflow-hidden border-b border-border pt-[19px]">
             <div
-                class="pointer-events-none absolute inset-0"
-                aria-hidden="true"
-                style="background-image: linear-gradient(to right, oklch(1 0 0 / 4%) 1px, transparent 1px), linear-gradient(to bottom, oklch(1 0 0 / 4%) 1px, transparent 1px); background-size: 60px 60px; mask-image: radial-gradient(ellipse 78% 68% at 22% 26%, black, transparent);"
+                class="line-grid-veil" aria-hidden="true"
             >
             </div>
             <div class="shell relative pb-16 pt-20 md:pb-24 md:pt-28">
                 <div>
-                    <div class="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-fg-muted">
+                    <div class="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-overline text-fg-muted">
                         <span class="border border-primary/40 px-2 py-1 text-primary">Availability</span>
                         <span>7 min read</span>
                     </div>
@@ -127,7 +125,7 @@ const articleJsonLd = {
                         Find out within minutes when a service stops answering or starts failing requests. Alert on the traces your services already send, then add checks for the endpoints, ports and DNS records that real traffic cannot cover.
                     </p>
                     <div class="mt-7 flex flex-wrap items-center gap-x-5 gap-y-2 font-mono text-[10px] text-fg-muted">
-                        <a href={authorUrl} rel="noopener" class="flex items-center gap-2 transition-colors hover:text-fg">
+                        <a href={authorUrl} rel="noopener" class="flex items-center gap-2 hover:text-fg">
                             <img src={author.avatar} alt={author.name} width="20" height="20" class="h-5 w-5 rounded-full ring-1 ring-border" />
                             <span>By {author.name}</span>
                         </a>
@@ -363,7 +361,7 @@ const articleJsonLd = {
                     </div>
 
                     <p>
-                        Each HTTP check sends a <code>traceparent</code> header. When the service is instrumented, a failed check opens as the trace your service recorded for that request, so the probe and the traces from the earlier sections end up in one view. A down monitor can also drive a component on a <a href="/docs/alerting/status-pages">status page</a>.
+                        Each HTTP check sends a <code>traceparent</code> header. When the service is instrumented, a failed check opens as the trace your service recorded for that request, so the probe and the traces from the earlier sections end up in one view. A down monitor can also drive a component on a <a href="/docs/alerting/status-pages">status page</a> (see <a href="/features/uptime-monitoring">uptime monitoring</a> and <a href="/features/status-pages">status pages</a> for an overview of both).
                     </p>
                     <p>
                         Checks run from one location per region: US East for organizations in the US region, Frankfurt for the EU. That covers whether the endpoint answers from the internet. It does not show that users on another continent are cut off, which needs probers in several regions.
@@ -410,7 +408,7 @@ const articleJsonLd = {
                         </p>
                         <div class="mt-6 flex flex-wrap gap-3">
                             <a href="/docs/alerting/uptime-monitoring" class="guide-button guide-button--primary">Set up uptime monitoring</a>
-                            <a href="/docs/getting-started/introduction" class="guide-button">Instrument an application</a>
+                            <a href="/docs/instrumentation" class="guide-button">Instrument an application</a>
                         </div>
                     </div>
                 </section>

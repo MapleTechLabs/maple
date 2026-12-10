@@ -90,6 +90,7 @@ function makeIncident(overrides: Record<string, unknown> = {}): AlertIncidentDoc
 		acknowledgedByUserId: null,
 		acknowledgedByName: null,
 		acknowledgedVia: null,
+		firstAcknowledgedAt: null,
 		errorIssueId: null,
 		silenceId: null,
 		silencedAt: null,
@@ -153,6 +154,25 @@ describe("deriveOverview", () => {
 		expect(overview.healthCounts).toEqual({ firing: 1, attention: 0, healthy: 0, disabled: 1 })
 		expect(overview.openIncidents).toHaveLength(1)
 		expect(overview.incidentsByRule.get(RULE_A)).toHaveLength(1)
+	})
+
+	it("a rule a live flow routes, or any rule while the flows are unread, is not flagged as notifying nobody", () => {
+		const unrouted = {
+			rules: [makeRule({ id: RULE_A, destinationIds: [] })],
+			incidents: [],
+			states: [makeState({ rule_id: RULE_A })],
+			deliveryEvents: [],
+			now: NOW,
+		}
+		expect(deriveOverview(unrouted).derivedByRuleId.get(RULE_A)?.attention.noDestinations).toBe(true)
+		expect(
+			deriveOverview({ ...unrouted, flowRoutedRuleIds: new Set([RULE_A]) }).derivedByRuleId.get(RULE_A)
+				?.attention.noDestinations,
+		).toBe(false)
+		expect(
+			deriveOverview({ ...unrouted, isFlowRoutingUnknown: true }).derivedByRuleId.get(RULE_A)?.attention
+				.noDestinations,
+		).toBe(false)
 	})
 
 	it("only counts open incidents toward firing", () => {

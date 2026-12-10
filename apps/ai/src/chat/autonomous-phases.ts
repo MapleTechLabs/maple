@@ -13,7 +13,7 @@ import type { AgentCompletion, AgentDefinition } from "./agents"
 import type { AutonomousOutcome, PhaseKind } from "./autonomous-outcome"
 import { CLOSE_OUT_MAX_DURATION } from "./budgets"
 import { withToolTranscript } from "./close-out"
-import { reviewFailureReason } from "./review/failure"
+import { providerErrorDetails, reviewFailureReason } from "./review/failure"
 import type { ChatRunOutcome } from "./run"
 
 /** A phase with less than this much of the pass's clock left is not started. */
@@ -71,14 +71,21 @@ export const runAutonomousPhases = <E, R>(input: AutonomousPhasesInput<E, R>): E
 			Effect.map((result) => ({ result, raised: undefined })),
 			Effect.catchCauseIf(
 				(cause) => !Cause.hasInterruptsOnly(cause),
-				(cause) =>
-					Effect.logWarning("Autonomous pass failed; closing it out").pipe(
-						Effect.annotateLogs({ ...input.logAnnotations, cause: summarizeCause(cause) }),
+				(cause) => {
+					// A provider's 400 reads "Provider returned error"; its reason is only in the body.
+					const details = providerErrorDetails(cause)
+					return Effect.logWarning("Autonomous pass failed; closing it out").pipe(
+						Effect.annotateLogs({
+							...input.logAnnotations,
+							cause: summarizeCause(cause),
+							...details,
+						}),
 						Effect.as({
 							result: { submitted: false, compactions: 0 },
 							raised: reviewFailureReason(cause, { ownKey: input.ownKey }),
 						}),
-					),
+					)
+				},
 			),
 			Effect.map(({ result, raised }) => {
 				input.onCompactions?.(result.compactions)
@@ -133,13 +140,14 @@ export const runAutonomousPhases = <E, R>(input: AutonomousPhasesInput<E, R>): E
 			}
 			if (!outcome.submitted() && outcome.failure() === undefined) outcome.fail("answered_in_prose")
 		}
-		// A provider error mid-response (an upstream 500 after reasoning had streamed) is past the
-		// engine's own retry. The pass, or its continuation, resumes once from its transcript.
+		// A provider error mid-response (an upstream 500 after reasoning had streamed) or a malformed
+		// response is past the engine's own retry. The pass resumes once from its transcript.
 		const resumePrompt = completion.resumePrompt
+		const failure = outcome.failure()
 		if (
 			resumePrompt !== undefined &&
 			!outcome.submitted() &&
-			outcome.failure() === "provider_unavailable" &&
+			(failure === "provider_unavailable" || failure === "model_error") &&
 			holdsTurn()
 		) {
 			const remaining = yield* remainingAgent

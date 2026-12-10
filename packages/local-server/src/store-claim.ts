@@ -1,6 +1,6 @@
 // Ownership of a local store: the PID file that serializes every process
 // opening it, with stale-claim takeover and legacy-sidecar adoption.
-import { Clock, Effect, Option, String as Str } from "effect"
+import { Array as Arr, Clock, Effect, Option, String as Str } from "effect"
 import { randomUUID } from "node:crypto"
 import { linkSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
@@ -216,18 +216,23 @@ export const claimPidFileExclusive = <E>(
 			catch: stateFileError(dirname(pidPath), "create"),
 		})
 		const content = String(process.pid)
-		for (let attempt = 0; attempt < 4; attempt++) {
-			if (yield* createExclusive(pidPath, content)) return
-			const observed = yield* readPidSnapshot(pidPath)
-			if (Option.isNone(observed)) continue
-			const owner = yield* pidOwner(observed.value)
-			if (owner.kind === "live") {
-				if (owner.pid === options.handoverFrom) return yield* replaceFile(pidPath, content)
-				return yield* Effect.fail(busy(owner.pid))
-			}
-			yield* takeOverStalePidFile(pidPath, observed.value, busy)
-		}
-		return yield* Effect.fail(busy(undefined))
+		const attempt = (remaining: number): Effect.Effect<void, E | ServerStateFileError> =>
+			remaining === 0
+				? Effect.fail(busy(undefined))
+				: Effect.gen(function* () {
+						if (yield* createExclusive(pidPath, content)) return
+						const observed = yield* readPidSnapshot(pidPath)
+						if (Option.isNone(observed)) return yield* attempt(remaining - 1)
+						const owner = yield* pidOwner(observed.value)
+						if (owner.kind === "live") {
+							if (owner.pid === options.handoverFrom)
+								return yield* replaceFile(pidPath, content)
+							return yield* Effect.fail(busy(owner.pid))
+						}
+						yield* takeOverStalePidFile(pidPath, observed.value, busy)
+						return yield* attempt(remaining - 1)
+					})
+		return yield* attempt(4)
 	})
 
 /** Remove the PID file only while it still names this process. */
@@ -244,16 +249,27 @@ export const releasePidFile = (pidPath: string): Effect.Effect<void> =>
 export const locatePidFile = (
 	dataDir: string,
 ): Effect.Effect<Option.Option<{ path: string; snapshot: PidFileSnapshot }>> =>
-	Effect.gen(function* () {
-		const candidates = [
+	Effect.suspend(() =>
+		firstPidSnapshot([
 			serverPidPath(dataDir),
 			...(ownsLegacySidecars(dataDir) ? [legacySidecarPath(dataDir, SERVER_PID_NAME)] : []),
-		]
-		for (const path of candidates) {
-			const snapshot = yield* readPidSnapshot(path)
-			if (Option.isSome(snapshot)) return Option.some({ path, snapshot: snapshot.value })
-		}
-		return Option.none()
+		]),
+	)
+
+/** The first of `paths` holding a readable PID file, read in order. */
+const firstPidSnapshot = (
+	paths: ReadonlyArray<string>,
+): Effect.Effect<Option.Option<{ path: string; snapshot: PidFileSnapshot }>> =>
+	Arr.matchLeft(paths, {
+		onEmpty: () => Effect.succeedNone,
+		onNonEmpty: (path, rest) =>
+			readPidSnapshot(path).pipe(
+				Effect.flatMap((snapshot) =>
+					Option.isSome(snapshot)
+						? Effect.succeedSome({ path, snapshot: snapshot.value })
+						: firstPidSnapshot(rest),
+				),
+			),
 	})
 
 /** Refuse when a live server owns `dataDir`, including one an older maple

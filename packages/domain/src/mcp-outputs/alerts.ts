@@ -37,6 +37,8 @@ export const AlertRuleRow = Schema.Struct({
 	),
 	createdAt: Schema.String,
 	updatedAt: Schema.String,
+	/** The org's built-in default anomaly rule: it cannot be scoped, disabled or deleted. */
+	isDefault: Schema.optionalKey(Schema.Boolean),
 })
 
 export const ListAlertRulesOutput = Schema.Struct({
@@ -382,6 +384,14 @@ export const AcknowledgeAlertIncidentOutput = Schema.Struct({
 	acknowledgedBy: NullableString,
 	/** False when the incident was already in the requested state. */
 	changed: Schema.Boolean,
+})
+
+export const ResolveAlertIncidentOutput = Schema.Struct({
+	id: Schema.String,
+	ruleId: Schema.String,
+	ruleName: Schema.String,
+	status: Schema.String,
+	resolvedAt: NullableString,
 })
 
 export const GetIncidentTimelineOutput = Schema.Struct({

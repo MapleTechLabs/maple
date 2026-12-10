@@ -1,17 +1,31 @@
-import * as Page from "../time-range-lab"
-import { defineShellLab } from "../shell-lab"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { Clock, Effect, Option } from "effect"
+import { readEffectiveTimeZone, readSelectedTimeZone } from "../../platform/time-zone"
+import { AppRoute } from "../../route"
+import { labShellPage } from "../native-lab"
+import { nativeShellLab } from "../native-shell-lab"
+import { TimeRangeLab } from "../time-range-lab"
 
-// `/lab/time-range`: the time range picker over plain state.
-// TODO(picker): the "D" hotkey, the timezone list and the custom tab are the picker's own gaps.
+// `/lab/time-range`: the time range picker (Effect UI) over plain state, inside the real shell.
 
-export const lab = defineShellLab("Time range picker", {
-	Model: Page.Model,
-	Message: Page.Message,
-	Flags: Page.Flags,
-	flags: Page.flags,
-	init: Page.init,
-	update: Page.update,
-	view: Page.view,
-	currentPath: "/lab/time-range",
-	breadcrumbs: [{ label: "Lab" }, { label: "Time range picker" }],
+export const lab = nativeShellLab("Time range picker", {
+	path: "/lab/time-range",
+	items: ["picker"],
+	route: AppRoute.NotFound({ path: "/lab/time-range" }),
+	orgId: "org_lab_time_range",
+	stateBar: false,
+	page: () =>
+		labShellPage(
+			"LabTimeRange",
+			TimeRangeLab,
+			Effect.runSync(
+				Effect.all({
+					nowMs: Clock.currentTimeMillis,
+					selectedTimeZone: Effect.map(readSelectedTimeZone, Option.getOrNull),
+					effectiveTimeZone: readEffectiveTimeZone,
+				}),
+			),
+			[{ label: "Lab" }, { label: "Time range picker" }],
+		),
 })

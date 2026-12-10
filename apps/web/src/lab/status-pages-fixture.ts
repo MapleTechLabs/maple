@@ -3,24 +3,22 @@ import type { V2StatusPage } from "@maple/domain/http/v2"
 import { DEFAULT_STATUS_PAGE_THEME, type StatusPagePublicSnapshot } from "@maple/domain/status-page"
 import { Schema, Array as Arr } from "effect"
 import { makeComponent, makeDays, makeSnapshot } from "@maple/status-page/fixtures"
-import { type StatusPageSummary, summarizePage } from "../page/status-pages/shared/derive"
-import { incident } from "../page/status-pages/shared/test-pages"
+import { type StatusPageSummary, summarizePage } from "../pages/status-pages/model/shared/derive"
+import { incident } from "../pages/status-pages/model/shared/test-pages"
 
 // `/lab/status-pages` fixture: a live page with upcoming maintenance, an internal one whose last
 // publish failed, with a draft incident, and a draft page with no components yet.
 // The live and internal pages have uploaded favicons.
 
 export const LAB_ORG = "org_lab_status_pages"
+/** `statusPageOrgKey(LAB_ORG)`, fixed here because the labs seed their models synchronously. */
+export const LAB_ORG_KEY = "b00995ea1f46"
 
 /** Uploaded images as the API stores them: base64 `data:` URLs. */
 export const LAB_FAVICON =
 	"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3Qgd2lkdGg9IjMyIiBoZWlnaHQ9IjMyIiByeD0iNyIgZmlsbD0iI2U4NTkwYyIvPjxwYXRoIGQ9Ik05IDI0IDE2IDhsNyAxNmgtNGwtMy03LTMgN3oiIGZpbGw9IiNmZmYiLz48L3N2Zz4="
 const LAB_FAVICON_TOOLS =
 	"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PGNpcmNsZSBjeD0iMTYiIGN5PSIxNiIgcj0iMTYiIGZpbGw9IiMyYjhhM2UiLz48cmVjdCB4PSIxMCIgeT0iMTAiIHdpZHRoPSIxMiIgaGVpZ2h0PSIxMiIgcng9IjIiIGZpbGw9IiNmZmYiLz48L3N2Zz4="
-export const LAB_LOGO =
-	"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNjAgMzIiPjxyZWN0IHdpZHRoPSIzMiIgaGVpZ2h0PSIzMiIgcng9IjciIGZpbGw9IiNlODU5MGMiLz48cGF0aCBkPSJNOSAyNCAxNiA4bDcgMTZoLTRsLTMtNy0zIDd6IiBmaWxsPSIjZmZmIi8+PHRleHQgeD0iNDIiIHk9IjIzIiBmb250LWZhbWlseT0ic3lzdGVtLXVpLHNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iMjAiIGZvbnQtd2VpZ2h0PSI3MDAiIGZpbGw9IiMxYzE5MTciPkFjbWU8L3RleHQ+PC9zdmc+"
-export const LAB_LOGO_DARK =
-	"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNjAgMzIiPjxyZWN0IHdpZHRoPSIzMiIgaGVpZ2h0PSIzMiIgcng9IjciIGZpbGw9IiNlODU5MGMiLz48cGF0aCBkPSJNOSAyNCAxNiA4bDcgMTZoLTRsLTMtNy0zIDd6IiBmaWxsPSIjMWMxOTE3Ii8+PHRleHQgeD0iNDIiIHk9IjIzIiBmb250LWZhbWlseT0ic3lzdGVtLXVpLHNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iMjAiIGZvbnQtd2VpZ2h0PSI3MDAiIGZpbGw9IiNmYWZhZjkiPkFjbWU8L3RleHQ+PC9zdmc+"
 export const LAB_NOW_MS = Date.UTC(2026, 9, 1, 12, 0)
 
 const MINUTE = 60_000

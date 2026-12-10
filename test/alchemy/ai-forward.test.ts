@@ -19,11 +19,13 @@ import {
 	type MapleStackContext,
 	parseMapleDeploymentEffect,
 	resolveMapleDomains,
+	SecurityAuditWorker,
 } from "@maple/infra/cloudflare"
 import { resolveMapleProfile } from "@maple/infra/profile"
 import { withSecretGuard } from "@maple/infra/secret-guard"
 import MapleAiLive, { MapleAi } from "../../apps/ai/src/worker.ts"
 import MapleApi from "../../apps/api/src/worker.ts"
+import SecurityAudit from "../../apps/security-audit/src/worker.ts"
 
 /** `MapleStackLive` from alchemy.run.ts for a dev stage, minus portless and the declared DB. */
 const TestMapleStack = Layer.effect(
@@ -51,13 +53,16 @@ const Stack = Alchemy.Stack(
 	{
 		providers: Cloudflare.providers(),
 		state: Alchemy.localState(),
-		secrets: existsSync(envFile) ? [Secrets.DotEnv({ path: envFile })] : undefined,
+		...(existsSync(envFile) && { secrets: [Secrets.DotEnv({ path: envFile })] }),
 	},
 	Effect.gen(function* () {
 		// Same order and secret guard as alchemy.run.ts: the DB URL is read outside any Worker init.
 		yield* ManagedMapleDb
 		const ai = yield* Effect.provide(MapleAi, MapleAiLive)
-		const api = yield* Effect.provideService(MapleApi, AiWorker, ai)
+		const securityAudit = yield* SecurityAudit
+		const api = yield* Effect.provideService(MapleApi, AiWorker, ai).pipe(
+			Effect.provideService(SecurityAuditWorker, securityAudit),
+		)
 		return { apiUrl: api.url }
 	}).pipe(Effect.provide(TestMapleStack), withSecretGuard),
 )

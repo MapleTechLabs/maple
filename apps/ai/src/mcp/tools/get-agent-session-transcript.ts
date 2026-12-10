@@ -97,7 +97,8 @@ function toRow(
 ): Row | undefined {
 	const base = { depth: row.depth, turn }
 	switch (row.kind) {
-		case "turn":
+		case "turn": {
+			const reason = stopReason(row.turn)
 			return {
 				...base,
 				kind: "turn",
@@ -106,10 +107,11 @@ function toRow(
 				...(row.turn.agentName === undefined ? undefined : { agentName: row.turn.agentName }),
 				...(row.turn.label === undefined ? undefined : { text: row.turn.label }),
 				failed: row.turn.failed,
-				...(stopReason(row.turn) === undefined ? undefined : { reason: stopReason(row.turn) }),
+				...(reason === undefined ? undefined : { reason }),
 				llmCalls: row.llmCalls,
 				toolCalls: row.toolCalls,
 			}
+		}
 		case "user":
 			return {
 				...base,
@@ -219,7 +221,8 @@ function toRow(
 				),
 			}
 		}
-		case "structure":
+		case "structure": {
+			const text = row.failed ? failureDetailText(row.span) : undefined
 			return {
 				...base,
 				kind: "structure",
@@ -227,8 +230,9 @@ function toRow(
 				durationMs: row.span.durationMs,
 				meta: row.label,
 				failed: row.failed,
-				...(row.failed ? { text: failureDetailText(row.span) } : undefined),
+				...(text === undefined ? undefined : { text }),
 			}
+		}
 		case "note":
 			return {
 				...base,
@@ -386,16 +390,19 @@ export function distinguishingOpenings(
 	)
 }
 
-const turnSummary = (turn: SessionTurn, sessionStartMs: number): Output["turns"][number] => ({
-	turn: turn.index,
-	anchorKind: turn.anchorKind,
-	...(turn.agentName === undefined ? undefined : { agentName: turn.agentName }),
-	offsetMs: Math.max(0, turn.startMs - sessionStartMs),
-	durationMs: turn.durationMs,
-	failed: turn.failed,
-	...(turn.label === undefined ? undefined : { label: turn.label }),
-	...(stopReason(turn) === undefined ? undefined : { stopReason: stopReason(turn) }),
-})
+const turnSummary = (turn: SessionTurn, sessionStartMs: number): Output["turns"][number] => {
+	const reason = stopReason(turn)
+	return {
+		turn: turn.index,
+		anchorKind: turn.anchorKind,
+		...(turn.agentName === undefined ? undefined : { agentName: turn.agentName }),
+		offsetMs: Math.max(0, turn.startMs - sessionStartMs),
+		durationMs: turn.durationMs,
+		failed: turn.failed,
+		...(turn.label === undefined ? undefined : { label: turn.label }),
+		...(reason === undefined ? undefined : { stopReason: reason }),
+	}
+}
 
 export function registerGetAgentSessionTranscriptTool(server: McpToolRegistrar) {
 	server.define({
@@ -428,6 +435,7 @@ export function registerGetAgentSessionTranscriptTool(server: McpToolRegistrar) 
 		}),
 		untrustedOutput: true,
 		hints: { readOnly: true },
+		permission: "telemetry:read",
 		phrases: ["Reading an agent session"],
 		handler: Effect.fn("McpTool.getAgentSessionTranscript")(
 			function* (params) {

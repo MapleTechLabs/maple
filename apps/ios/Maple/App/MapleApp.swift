@@ -1,6 +1,7 @@
 import ClerkKit
 import Maple
 import MapleAPI
+import MapleWidgetData
 import SwiftUI
 
 @main
@@ -31,6 +32,16 @@ struct MapleApp: App {
 		_opener = State(initialValue: opener)
 		// Notification taps arrive on the app delegate, outside the view tree.
 		PushRegistrar.shared.opener = opener
+		// The Lock Screen card's Acknowledge is performed in this process with no
+		// view tree either; a launch for it finds its handler here.
+		IncidentActivityActions.acknowledge = { incidentId, organizationId in
+			let incident = await PushRegistrar.shared.acknowledgeWithoutScreen(
+				incidentId: incidentId,
+				organizationId: organizationId,
+				surface: .liveActivity
+			)
+			await LiveActivityController.shared.incidentChanged(incidentId: incidentId, to: incident)
+		}
 		// Before Clerk and the API client, so a cold launch is inside a session.
 		Self.startTelemetry()
 		// And before anything it should measure. Ends at the first frame, in
@@ -61,16 +72,14 @@ struct MapleApp: App {
 		_clerk = State(initialValue: clerk)
 
 		// The client is constructed once: it holds no per-org state, because the
-		// organization travels in the token rather than in a header.
-		let api: any MapleAPI
-		do {
-			api = try Telemetry.Launch.step(Telemetry.Name.apiClientInit) {
-				try MapleClient(tokens: tokens, baseURL: AppConfig.apiBaseURL)
-			}
-		} catch {
-			fatalError("Invalid API base URL: \(error)")
+		// organization travels in the token rather than in a header, and each
+		// request goes to that organization's region.
+		let regions = OrganizationRegions()
+		regions.recordRestoredSession()
+		let api: any MapleAPI = Telemetry.Launch.step(Telemetry.Name.apiClientInit) {
+			MapleClient(tokens: tokens, servers: AppConfig.apiServers, regions: regions)
 		}
-		let session = SessionController(api: api, tokens: tokens)
+		let session = SessionController(api: api, tokens: tokens, regions: regions)
 		_session = State(initialValue: session)
 		// After `Clerk.configure` above, which is what restores the session this
 		// reads. A launch into the background for a `BGAppRefreshTask` or a
@@ -79,6 +88,14 @@ struct MapleApp: App {
 		// no context, and did nothing at all. `MainTabView` still calls
 		// `configure` with the verified membership list and overrides this.
 		WidgetPublisher.shared.bootstrap(api: api)
+		// Same reason: a push-to-start wakes the app with no view tree to hand
+		// the new card's update token over, and without it no resolve can end it.
+		if clerk.session != nil {
+			LiveActivityController.shared.bootstrap(
+				api: api,
+				organizationId: clerk.session?.lastActiveOrganizationId
+			)
+		}
 		// Assigned here rather than in `body`: a tap that launched the app can
 		// reach the delegate before the first frame, and an opener with no
 		// session parks every destination it is handed.
@@ -102,9 +119,8 @@ struct MapleApp: App {
 		var options = MapleOptions()
 		// Only our own API carries `traceparent`. Clerk is a third party and has
 		// no use for our trace ids; the default would send the header everywhere.
-		// The configured API's host joins them, so EU and preview builds trace end to end too.
-		options.tracing.tracePropagationTargets =
-			["api.maple.dev", "api-staging.maple.dev", "localhost"] + [AppConfig.apiBaseURL?.host].compactMap { $0 }
+		// Every region's API host is ours, and so is a configured local or preview one.
+		options.tracing.tracePropagationTargets = ["api-staging.maple.dev", "localhost"] + AppConfig.apiServers.hosts
 		// Masking off: a fully masked replay of this app is a screen of grey
 		// rectangles and tells us nothing about how the dashboard is used.
 		// Set explicitly rather than inherited so the trade-off stays visible —

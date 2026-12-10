@@ -1,18 +1,18 @@
 ---
-title: "Browser SDK"
-description: "Instrument a website with OpenTelemetry tracing, logs, Web Vitals, error capture and session replay using the @maple-dev/browser SDK."
+title: "Browser SDK: RUM, tracing & replay"
+description: "Set up @maple-dev/browser for OpenTelemetry browser tracing, RUM, Web Vitals, session replay, Web analytics, custom events, and consent."
 group: "Session Replay"
 order: 1
+navLabel: "Browser SDK"
 ---
 
-`@maple-dev/browser` adds OpenTelemetry tracing, logs, Web Vitals, error capture and session replay to a website in one package. Everything it sends is OpenTelemetry (OTLP traces and logs), apart from the replay recording itself. Every span and every replay event carries the same `session.id`, so a trace links to the replay that produced it, and a replay links to its traces.
+`@maple-dev/browser` adds OpenTelemetry browser tracing (Real User Monitoring / RUM), logs, Core Web Vitals, error capture, Web analytics, custom events, and session replay to a website in one package. Everything it sends is OpenTelemetry (OTLP traces and logs), apart from the replay recording itself. Every span and replay event carries the same `session.id`, linking traces and replays together.
 
-<div class="flex flex-wrap gap-2 mb-8 not-prose">
-    <span class="text-[10px] uppercase tracking-wider px-2 py-1 border border-border text-fg-muted">Browsers</span>
-    <span class="text-[10px] uppercase tracking-wider px-2 py-1 border border-border text-fg-muted">Beta</span>
-</div>
-
-> **Using Effect?** The browser entry point of `@maple-dev/effect-sdk` has the same replay engine built in, with the recorder in a lazily loaded chunk. See [Session Replay & Sessions](/docs/sdks/effect-client#session-replay-and-sessions). Run replay from one SDK, not both.
+> **One SDK, three capabilities:**
+> - **Framework route spans, data loaders & SSR trace joining:** start with [Frontend tracing](/docs/frontend).
+> - **Drop-in session replay, RUM, Web Vitals & full options:** you're in the right place.
+> - **Web analytics without video recordings:** set `replay: { enabled: false }`—page views, sessions, and `track()` events still feed [Web analytics](/docs/product-events/web-analytics).
+> - **Using Effect?** `@maple-dev/effect-sdk/client` includes the same replay engine lazily loaded; see [Effect SDK in the browser](/docs/sdks/effect-client#session-replay-and-sessions). Run replay from one SDK, not both.
 
 ## Install
 
@@ -30,7 +30,7 @@ import { MapleBrowser } from "@maple-dev/browser"
 MapleBrowser.init({
 	ingestKey: "maple_pk_...", // public ingest key
 	serviceName: "acme-web",
-	region: "eu", // only for EU organizations; omit for the US region
+	// region: "eu", // uncomment for EU organizations
 })
 ```
 
@@ -38,7 +38,7 @@ Use a **public** ingest key (`maple_pk_…`) from **Settings → Ingestion**, or
 
 That single call:
 
-- starts OpenTelemetry browser tracing, auto-instrumenting `fetch` and exporting to Maple's ingest (`POST /v1/traces`);
+- starts OpenTelemetry browser tracing, auto-instrumenting `fetch` and `XMLHttpRequest` and exporting to Maple's ingest (`POST /v1/traces`);
 - records uncaught errors and unhandled promise rejections as error spans;
 - records the session with rrweb, in chunks of about 5 seconds or 100 KB, gzipped with the browser's `CompressionStream` and uploaded to `POST /v1/sessionReplays/blob`;
 - writes session metadata at start (`active`) and on page hide (`ended`), including the trace ids observed during the session.
@@ -49,50 +49,74 @@ The SDK is best-effort. A telemetry network failure never throws into your app.
 
 ## Configuration
 
-Every field accepted by `MapleBrowser.init`:
+Every field accepted by `MapleBrowser.init`, grouped by area:
 
-| Option                                 | Type                                                     | Default                                   | Description                                                                                                                                                                |
-| -------------------------------------- | -------------------------------------------------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `serviceName`                          | `string`                                                 | none                                      | **Required.** Service name reported on traces and stored on replay sessions.                                                                                               |
-| `ingestKey`                            | `string`                                                 | none                                      | Public ingest key (`maple_pk_...`), sent as `Authorization: Bearer`. Leave it unset only when `endpoint` points at your own proxy that adds the key.                       |
-| `region`                               | `"us"` \| `"eu"`                                         | `"us"`                                    | Region of your Maple organization. `"us"` sends to `https://ingest.maple.dev`, `"eu"` to `https://ingest.eu.maple.dev`. Ignored when `endpoint` is set.                    |
-| `endpoint`                             | `string`                                                 | from `region`                             | Ingest base URL. Overrides `region`. Use it for a proxy.                                                                                                                   |
-| `serviceNamespace`                     | `string`                                                 | none                                      | Logical group this service belongs to, sent as the `service.namespace` resource attribute on traces.                                                                       |
-| `serviceVersion`                       | `string`                                                 | none                                      | Service version or commit SHA, attached to traces.                                                                                                                         |
-| `environment`                          | `string`                                                 | none                                      | Deployment environment, for example `"production"`.                                                                                                                        |
-| `user`                                 | `object`                                                 | none                                      | End-user identity: `id`, `email`, `username`, `groupId`, `groupName`, `traits`. Attached to the session and to browser spans. See [Identifying users](#identifying-users). |
-| `userId`                               | `string`                                                 | none                                      | **Deprecated.** A bare user id. Use `user` instead. When both are set, `user` wins.                                                                                        |
-| `tracing.enabled`                      | `boolean`                                                | `true`                                    | Enable OpenTelemetry browser tracing.                                                                                                                                      |
-| `tracing.instrumentFetch`              | `boolean`                                                | `true`                                    | Create spans for `fetch()` calls. Set `false` when another tracer (such as the Effect client SDK) already instruments requests, to avoid duplicate network spans.          |
-| `tracing.instrumentXhr`                | `boolean`                                                | `true`                                    | Create spans for `XMLHttpRequest` calls (axios and older clients). Turn it off for the same reason as `instrumentFetch`.                                                   |
-| `tracing.captureErrors`                | `boolean`                                                | `true`                                    | Record uncaught errors and unhandled promise rejections as error spans. Turn it off only when another tool owns the page's global error handlers.                          |
-| `tracing.propagateTraceHeaderCorsUrls` | `Array<string \| RegExp>`                                | `[]`                                      | Cross-origin URLs whose `fetch()` and XHR requests carry the `traceparent` header. See [Connect browser and backend traces](#connect-browser-and-backend-traces).          |
-| `tracing.sampleRate`                   | `number`                                                 | `1`                                       | Fraction of sessions whose traces are exported, `0` to `1`. Error spans are always exported. See [Sampling](#sampling).                                                    |
-| `tracing.captureHeaders`               | `{ request?, response? }`                                | none                                      | Header names to record on `fetch`/XHR spans. See [Request and response detail](#request-and-response-detail).                                                              |
-| `tracing.longFrames`                   | `boolean`                                                | `false`                                   | Span main-thread frames of 100ms or more. See [Jank](#jank).                                                                                                               |
-| `tracing.slowInteractions`             | `boolean`                                                | `false`                                   | Span interactions of 200ms or more. See [Jank](#jank).                                                                                                                     |
-| `errors`                               | `object`                                                 | see [Filtering errors](#filtering-errors) | `ignore`, `denyUrls`, `allowUrls`, `beforeCapture`, `defaultFilters`, `captureHttpStatus` and `ignoreNetworkFailuresFor`.                                                  |
-| `breadcrumbs`                          | `boolean`                                                | `true`                                    | Keep the last clicks, inputs, navigations and console lines, and send them with the next error. See [Breadcrumbs](#breadcrumbs).                                           |
-| `webVitals`                            | `boolean`                                                | `true`                                    | Report Core Web Vitals. See [Web Vitals](#web-vitals).                                                                                                                     |
-| `logs.captureConsole`                  | `Array<"debug" \| "log" \| "info" \| "warn" \| "error">` | `[]`                                      | Console levels sent as logs as they happen. See [Logs](#logs).                                                                                                             |
-| `reporting.csp`                        | `boolean`                                                | `true`                                    | Content Security Policy violations as logs. See [Browser reports](#browser-reports).                                                                                       |
-| `reporting.browserReports`             | `boolean`                                                | `false`                                   | Browser deprecation and intervention reports as logs.                                                                                                                      |
-| `transport.offline`                    | `boolean`                                                | `false`                                   | Keep batches that could not be sent and send them later. See [Offline](#offline).                                                                                          |
-| `replay.enabled`                       | `boolean`                                                | `true`                                    | Enable session recording.                                                                                                                                                  |
-| `replay.sampleRate`                    | `number`                                                 | `1`                                       | Fraction of sessions to record, `0` to `1`. See [Sampling](#sampling).                                                                                                     |
-| `replay.onErrorSampleRate`             | `number`                                                 | `0`                                       | Fraction of the sessions not recorded that keep the last minute in memory and upload it only if an error happens. See [Replay on error](#replay-on-error).                 |
-| `replay.canvasFps`                     | `number`                                                 | off                                       | Record `<canvas>` content at this many frames per second. Never with `privacy.maskAllText`.                                                                                |
-| `replay.networkBodies`                 | `{ urls, maxLength? }`                                   | none                                      | Keep request and response bodies of these URLs in the replay. See [Request and response detail](#request-and-response-detail).                                             |
-| `privacy.maskAllInputs`                | `boolean`                                                | `true`                                    | Mask all `<input>` values in the recording.                                                                                                                                |
-| `privacy.maskAllText`                  | `boolean`                                                | `false`                                   | Mask all text in the recording, and omit captured click-target text from session events.                                                                                   |
-| `privacy.sanitizeUrl`                  | `(url: string) => string`                                | none                                      | Rewrite every URL before it leaves the page. See [Redacting URLs](#redacting-urls).                                                                                        |
-| `privacy.persistVisitorId`             | `boolean`                                                | `true`                                    | Store a persistent visitor id (localStorage and cookie) so unique and returning visitors can be counted. Turning it off also deletes any id already stored.                |
-| `privacy.persistence`                  | `"browser" \| "memory"`                                  | `"browser"`                               | `"memory"` keeps everything in memory: no cookies, Web Storage or IndexedDB, and no visitor id. See [Memory-only mode](#memory-only-mode).                                 |
-| `privacy.crossSubdomainCookie`         | `boolean`                                                | `true`                                    | Scope the visitor-id cookie to the registered domain so sibling subdomains share it. See [Linking a marketing site to your app](#linking-a-marketing-site-to-your-app).    |
-| `privacy.cookieDomain`                 | `string`                                                 | probed                                    | Explicit cookie `Domain=` (no leading dot). `""` forces a host-only cookie.                                                                                                |
-| `privacy.requireConsent`               | `boolean`                                                | `false`                                   | Capture nothing until `MapleBrowser.setConsent(true)`. See [Consent](#consent).                                                                                            |
-| `privacy.captureUserEmail`             | `boolean`                                                | `true`                                    | Store the email passed to `identify()`.                                                                                                                                    |
-| `privacy.respectDoNotTrack`            | `boolean`                                                | `false`                                   | Treat `navigator.doNotTrack` like Global Privacy Control (suppresses the persistent visitor id).                                                                           |
+### Core & identity
+
+| Option             | Type               | Default       | Description                                                                                                                                                                     |
+| ------------------ | ------------------ | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `serviceName`      | `string`           | none          | **Required.** Service name reported on traces and stored on replay sessions.                                                                                                    |
+| `ingestKey`        | `string`           | none          | Public ingest key (`maple_pk_...`), sent as `Authorization: Bearer`. Leave unset only when `endpoint` points at your own proxy that adds the key.                               |
+| `region`           | `"us"` \| `"eu"`   | `"us"`        | Region of your Maple organization (`"us"` → `https://ingest.maple.dev`, `"eu"` → `https://ingest.eu.maple.dev`). Ignored when `endpoint` is set.                                |
+| `endpoint`         | `string`           | from `region` | Ingest base URL. Overrides `region`. Use it for a first-party proxy.                                                                                                            |
+| `serviceNamespace` | `string`           | none          | Logical group this service belongs to, sent as `service.namespace` on traces.                                                                                                   |
+| `serviceVersion`   | `string`           | none          | Service version or commit SHA, attached to traces.                                                                                                                              |
+| `environment`      | `string`           | none          | Deployment environment, for example `"production"`.                                                                                                                             |
+| `user`             | `object`           | none          | End-user identity: `id`, `email`, `username`, `groupId`, `groupName`, `traits`. See [Identifying users](#identifying-users).                                                    |
+| `transport.offline`| `boolean`          | `false`       | Keep batches that could not be sent in IndexedDB and send them later. See [Offline](#offline).                                                                                  |
+| `userId`           | `string`           | none          | **Deprecated.** Bare user ID. Use `user` instead (`user` wins when both are set).                                                                                               |
+
+### Tracing & performance
+
+| Option                                 | Type                      | Default | Description                                                                                                                                             |
+| -------------------------------------- | ------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tracing.enabled`                      | `boolean`                 | `true`  | Enable OpenTelemetry browser tracing.                                                                                                                   |
+| `tracing.instrumentFetch`              | `boolean`                 | `true`  | Create spans for `fetch()` calls. Set `false` when another tracer already instruments requests.                                                         |
+| `tracing.instrumentXhr`                | `boolean`                 | `true`  | Create spans for `XMLHttpRequest` calls (axios and older clients).                                                                                      |
+| `tracing.propagateTraceHeaderCorsUrls` | `Array<string \| RegExp>` | `[]`    | Cross-origin URLs whose `fetch()` and XHR requests carry `traceparent`. See [Connect browser and backend traces](#connect-browser-and-backend-traces). |
+| `tracing.sampleRate`                   | `number`                  | `1`     | Fraction of sessions whose traces are exported (`0` to `1`). Error spans always export. See [Sampling](#sampling).                                      |
+| `tracing.captureHeaders`               | `{ request?, response? }` | none    | Header names to record on `fetch`/XHR spans. See [Request and response detail](#request-and-response-detail).                                           |
+| `tracing.longFrames`                   | `boolean`                 | `false` | Span main-thread frames of 100 ms or more. See [Jank](#jank).                                                                                           |
+| `tracing.slowInteractions`             | `boolean`                 | `false` | Span interactions of 200 ms or more. See [Jank](#jank).                                                                                                 |
+| `webVitals`                            | `boolean`                 | `true`  | Report Core Web Vitals. See [Web Vitals](#web-vitals).                                                                                                  |
+
+### Errors, logs & browser reports
+
+| Option                     | Type                                                     | Default                                   | Description                                                                                                                        |
+| -------------------------- | -------------------------------------------------------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `tracing.captureErrors`    | `boolean`                                                | `true`                                    | Record uncaught errors and unhandled promise rejections as error spans.                                                            |
+| `errors`                   | `object`                                                 | see [Filtering errors](#filtering-errors) | `ignore`, `denyUrls`, `allowUrls`, `beforeCapture`, `defaultFilters`, `captureHttpStatus`, and `ignoreNetworkFailuresFor`.         |
+| `breadcrumbs`              | `boolean`                                                | `true`                                    | Keep recent clicks, inputs, navigations, and console lines and attach them to errors. See [Breadcrumbs](#breadcrumbs).             |
+| `logs.captureConsole`      | `Array<"debug" \| "log" \| "info" \| "warn" \| "error">` | `[]`                                      | Console levels sent as logs as they happen. See [Logs](#logs).                                                                     |
+| `reporting.csp`            | `boolean`                                                | `true`                                    | Content Security Policy violations as logs. See [Browser reports](#browser-reports).                                               |
+| `reporting.browserReports` | `boolean`                                                | `false`                                   | Browser deprecation and intervention reports as logs.                                                                              |
+
+### Session replay
+
+| Option                     | Type                   | Default | Description                                                                                                                               |
+| -------------------------- | ---------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `replay.enabled`           | `boolean`              | `true`  | Enable session recording. Setting `false` still sends page views, sessions, and `track()` events for Web analytics.                       |
+| `replay.sampleRate`        | `number`               | `1`     | Fraction of sessions to record (`0` to `1`). See [Sampling](#sampling).                                                                   |
+| `replay.onErrorSampleRate` | `number`               | `0`     | Fraction of unsampled sessions that buffer the last minute in memory and upload only on error. See [Replay on error](#replay-on-error).   |
+| `replay.canvasFps`         | `number`               | off     | Record `<canvas>` content at this FPS (never with `privacy.maskAllText`).                                                                 |
+| `replay.networkBodies`     | `{ urls, maxLength? }` | none    | Keep request and response bodies for matching URLs in replay. See [Request and response detail](#request-and-response-detail).            |
+
+### Privacy & consent
+
+Full details in [Browser SDK privacy, consent & masking](/docs/session-replay/privacy-and-consent):
+
+| Option                         | Type                                   | Default     | Description                                                                                                       |
+| ------------------------------ | -------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------- |
+| `privacy.requireConsent`       | `boolean`                              | `false`     | Capture nothing until `MapleBrowser.setConsent(true)`.                                                            |
+| `privacy.persistence`          | `"browser" \| "memory" \| "cookieless"` | `"browser"` | `"memory"` and `"cookieless"` store nothing on the device; `"cookieless"` derives a daily gateway visitor ID.     |
+| `privacy.persistVisitorId`     | `boolean`                              | `true`      | Store a persistent visitor ID (`localStorage` + cookie). Turning off deletes any stored ID.                       |
+| `privacy.crossSubdomainCookie` | `boolean`                              | `true`      | Scope the visitor-ID cookie to the registered domain so sibling subdomains share one visitor.                     |
+| `privacy.cookieDomain`         | `string`                               | probed      | Explicit cookie `Domain=` (no leading dot). `""` forces a host-only cookie.                                       |
+| `privacy.maskAllInputs`        | `boolean`                              | `true`      | Mask all `<input>` values in recordings.                                                                          |
+| `privacy.maskAllText`          | `boolean`                              | `false`     | Mask all rendered text in recordings and omit click-target text from session events.                              |
+| `privacy.sanitizeUrl`          | `(url: string) => string`              | none        | Rewrite every URL before export, after built-in credential redaction.                                             |
+| `privacy.captureUserEmail`     | `boolean`                              | `true`      | Store the email passed to `identify()`.                                                                           |
+| `privacy.respectDoNotTrack`    | `boolean`                              | `false`     | Treat `navigator.doNotTrack` like Global Privacy Control (suppresses persistent visitor ID).                      |
 
 A fully-specified call:
 
@@ -122,7 +146,9 @@ Every span and replay event the SDK emits carries one **`session.id`** (a `crypt
 
 The session is stored in `sessionStorage` under the key `maple.session`, so it **survives reloads within a tab**. `sessionStorage` is per tab, so **each tab or window gets its own session**. When `sessionStorage` is unavailable (for example in some private-browsing modes), the SDK keeps the session in memory for the life of the page.
 
-The replay chunk a page is still sending when it unloads is kept in `sessionStorage` under `maple.replay.pending` and sent by the next page of the same session in that tab, if that page starts recording within ten minutes. Revoking consent removes it; with `privacy.requireConsent`, it is sent once consent is granted on that next page, unless it was revoked in between.
+When a page unloads while it is still sending a replay chunk, the SDK keeps the chunk in `sessionStorage` under `maple.replay.pending`. The next page of the same session in that tab sends it, if that page starts recording within ten minutes.
+
+Revoking consent removes the stored chunk. With `privacy.requireConsent`, the chunk is sent once consent is granted on that next page, unless consent was revoked in between.
 
 Client-side route changes in a single-page app do **not** start a new session. Session boundaries are purely time-based.
 
@@ -224,7 +250,7 @@ try {
 }
 ```
 
-The same error object is recorded once, even if your code reports it and then rethrows it, or [`traced`](#navigation-and-data-loading-spans) already recorded it. `captureException` accepts any thrown value: strings and plain objects are turned into an `Error`. Calls before `init()` do nothing.
+The same error object is recorded once, even if your code reports it and then rethrows it, or [`traced`](#navigation-and-data-loading-spans) already recorded it. `captureException` accepts any thrown value: strings and plain objects are turned into an `Error`. Up to 30 errors captured before `init()` are queued and flushed once `init()` runs (when `privacy.requireConsent` is `true` without consent yet, or when `tracing.enabled` is `false`, `init()` drains the queue and drops those pre-init errors rather than replaying them later).
 
 A cross-origin script that throws shows up in the browser as a bare "Script error." with no details, and the SDK skips it. Add the `crossorigin` attribute to the script tag to get the real error.
 
@@ -246,7 +272,7 @@ MapleBrowser.init({
 })
 ```
 
-Errors thrown by browser extensions and the harmless `ResizeObserver loop` notices are dropped by default. Set `errors.defaultFilters: false` to keep them.
+Errors thrown by browser extensions, the harmless `ResizeObserver loop` notices, and the errors Firefox for iOS's injected scripts raise when its `__firefox__` global is missing (`Can't find variable: __firefox__`, `evaluating 'window.__firefox__.…'`) are dropped by default. Other errors from scripts a browser injects are still recorded. Set `errors.defaultFilters: false` to keep them.
 
 ### Failed HTTP requests
 
@@ -260,7 +286,10 @@ errors: {
 } // a 404 from a search box is expected here
 ```
 
-A request that gets no response at all (offline, DNS, CORS, or a timeout from `AbortSignal.timeout()`) is an error. A request your code aborts with its own `AbortController` is not, and neither is one the browser cancelled because the page unloaded (including a `location.reload()`), was hidden or went offline while it was in flight: that span is marked `maple.connection_lost` instead.
+A request that gets no response at all (offline, DNS, CORS, or a timeout from `AbortSignal.timeout()`) is an error. Two kinds of request are not:
+
+- A request your code aborts with its own `AbortController`.
+- A request the browser canceled because the page unloaded (including a `location.reload()`), was hidden or went offline while the request was in flight. That span is marked `maple.connection_lost` instead.
 
 Some requests are expected to fail, such as analytics beacons an ad blocker stops. List them and their failures stop counting as errors (a string is an absolute URL prefix, a RegExp is tested against the full URL):
 
@@ -342,7 +371,7 @@ replay: {
 }
 ```
 
-Only text and JSON bodies are kept, cut to `maxLength` characters (1,000 by default, which is also the most Maple stores), and nothing is kept with `privacy.maskAllText`. Bodies can contain personal data, so list only endpoints whose payloads you are allowed to record.
+Only text and JSON bodies are kept, cut to `maxLength` characters (1,000 by default, which is also the most Maple stores). Nothing is kept with `privacy.maskAllText`. Bodies can contain personal data, so list only endpoints whose payloads you are allowed to record.
 
 ## Browser reports
 
@@ -350,7 +379,7 @@ Content Security Policy violations are sent as `maple.browser.csp_violation` war
 
 ## Navigation and data-loading spans
 
-Three calls turn one click into one trace: a navigation span, the data-loading spans under it, the `fetch()` spans those make, and the backend spans behind them. Call them from your router's hooks. The [framework examples](#framework-examples) show where for React and Next.js.
+Three calls turn one click into one trace: a navigation span, the data-loading spans under it, the `fetch()` spans those make, and the backend spans behind them. Call them from your router's hooks, or follow a dedicated [Frontend tracing guide](/docs/frontend) for Next.js, React Router, TanStack, Vue/Nuxt, SvelteKit, Angular, or Astro.
 
 ```ts
 // the router starts a navigation
@@ -365,16 +394,16 @@ const project = await MapleBrowser.traced("loader /projects/:id", () => fetchPro
 MapleBrowser.endNavigation("/projects/:id")
 ```
 
-- `startNavigation(path)` opens a `pageload` span on the first call and a `navigate` span on every later one, with the path as `url.path`. A navigation still open is ended with `maple.navigation.interrupted: true`. The page load joins the server render's trace when the document response has a `Server-Timing: traceparent;desc="…"` entry or the page a `<meta name="traceparent">` tag.
+- `startNavigation(path)` opens a `pageload` span on the first call and a `navigate` span on every later one, with the path as `url.path`. A navigation still open is ended with `maple.navigation.interrupted: true`. The page load joins the server render's trace when the document response has a `Server-Timing: traceparent;desc="…"` entry or the page has a `<meta name="traceparent">` tag.
 - The page load starts at the browser's navigation start, and once the page has loaded it gets child spans for fetching the HTML (`documentFetch`, with `dns`, `connect`, `request` and `response` under it), `domProcessing` and `loadEvent`.
 - `endNavigation(route?)` renames the span to `navigate <route>` (or `pageload <route>`) and ends it. It does nothing when no navigation is open.
 - `traced(name, fn, options?)` runs `fn` in a span under the open navigation and returns its result unchanged. A throw is recorded on the span, marks it `Error`, and is rethrown; `isFailure` returning `false` leaves the span `Ok`. An error `traced` recorded isn't reported again by `captureException` or the global handlers.
 
 Using React Router or TanStack Router? `instrumentReactRouter` and `instrumentTanStackRouter` from `@maple-dev/browser/react` make these calls for you. See [React](#react).
 
-The browser has no async context: only requests `fn` starts before its first `await` nest under its span. Start independent requests together, with `Promise.all`.
+The browser has no async context, so only the requests that `fn` starts before its first `await` nest under its span. Start independent requests together, with `Promise.all`.
 
-All three do nothing on the server, before `init()`, with tracing disabled or before consent is granted; `traced` then only runs `fn`. A page load that happened before consent isn't traced later: the next navigation is a `navigate` span. Leaving the page or calling `shutdown()` ends an open navigation as interrupted, so it still exports.
+All three do nothing on the server, before `init()`, with tracing disabled or before consent is granted. In those cases `traced` only runs `fn`. A page load that happened before consent isn't traced later: the next navigation is a `navigate` span. Leaving the page or calling `shutdown()` ends an open navigation as interrupted, so it still exports.
 
 ## Custom events
 
@@ -386,85 +415,17 @@ MapleBrowser.track("checkout_completed", { plan: "pro", seats: 12 })
 
 Names are capped at 128 characters. Props are capped at 32 keys, 64-character keys, 1024-character values and 8 KB in total. Values are converted to strings (`Date` to ISO, objects to JSON; `null`, `undefined` and functions are dropped). Calls before `init()` finishes are queued, and `track()` never throws.
 
-Every session event, page views and `track()` calls alike, carries the person it belongs to: the visitor id, plus the `id` and `groupId` from `identify()`. That is what lets a funnel follow one person from an anonymous marketing visit through sign-in, and lets browser events line up with the same user's [server-side events](/docs/sdks/effect-server#server-side-track). Identity is resolved when the batch is sent, so an `identify()` shortly after `init()` still lands on the first page view. The visitor id is empty when the visitor cookie is off (consent not granted, Global Privacy Control, `persistVisitorId: false`). Events from older SDK builds arrive with no identity.
+Every session event, page views and `track()` calls alike, carries the person it belongs to: the visitor id, plus the `id` and `groupId` from `identify()`. That identity lets a funnel follow one person from an anonymous marketing visit through sign-in, and lets browser events line up with the same user's [server-side events](/docs/sdks/effect-server#server-side-track).
 
-## Linking a marketing site to your app
-
-The visitor id is stored in **both** localStorage and a cookie scoped to your registered domain, so `example.com` and `app.example.com` resolve to the same visitor. Initialize the SDK on both and an anonymous visit links to the signed-in sessions it later becomes. On a replay, the link next to **Visitor ID** lists every session from that visitor, which shows the whole journey.
-
-The **session** id is not shared: each origin keeps its own session, and the visitor id is the join key between them.
-
-The SDK finds the cookie domain by probing, without a public-suffix list. Override it when the default is wrong:
-
-```ts
-MapleBrowser.init({
-	// …
-	privacy: {
-		crossSubdomainCookie: true, // default; false keeps the cookie host-only
-		cookieDomain: "example.com", // explicit override
-	},
-})
-```
+Identity is resolved when the batch is sent, so an `identify()` shortly after `init()` still lands on the first page view. The visitor id is empty when the visitor cookie is off (consent not granted, Global Privacy Control, `persistVisitorId: false`). Events from older SDK builds arrive with no identity.
 
 ## Consent
 
-Capture is on by default. Set `privacy.requireConsent` to hold everything until the user agrees, then call `setConsent()`:
-
-```ts
-MapleBrowser.init({ ingestKey, serviceName, privacy: { requireConsent: true } })
-
-// once the banner is accepted
-MapleBrowser.setConsent(true)
-```
-
-Revoking stops capture without uploading what is buffered, and a later grant starts a new session. Global Privacy Control is honored regardless of `requireConsent`. It suppresses the persistent visitor id (the one cross-session identifier the SDK stores) and leaves session-scoped capture alone. `doNotTrack` is ignored unless you set `privacy.respectDoNotTrack`. `privacy.persistVisitorId: false` turns the visitor id off entirely and deletes any already stored. `privacy.captureUserEmail: false` keeps the email from `identify()` out of Maple.
-
-### Memory-only mode
-
-For sites that must not store anything on the device, set `privacy.persistence: "memory"`:
-
-```ts
-MapleBrowser.init({ ingestKey, serviceName, privacy: { persistence: "memory" } })
-```
-
-The SDK then writes no cookies, localStorage, sessionStorage or IndexedDB. Sessions, replays, traces, errors and `track()` events still work within a page load. What you give up:
-
-- **Each page load is a new session.** A reload or a full-page navigation starts a new session and a new replay. Single-page apps keep one session across client-side navigation.
-- **No visitor id.** Unique, new and returning visitors are not counted, and an anonymous visit cannot be linked to the account it becomes. `identify()` still attaches the user to the current session.
-- **Nothing is kept for later.** `transport.offline` stores no failed batches, and the last replay chunk of a closing page is sent only if the upload finishes before the page unloads.
-
-Turning it on also deletes the visitor id and visit cookies from an earlier configuration. The setting only tightens: if two SDKs on a page disagree, memory-only wins.
+Set `privacy.requireConsent: true` to hold capture until the user accepts your consent banner, then call `MapleBrowser.setConsent(true)`. For consent banners, **memory-only** and **cookieless** persistence modes, Global Privacy Control, and cross-subdomain visitor cookies, see [Browser SDK privacy, consent & masking](/docs/session-replay/privacy-and-consent).
 
 ## Privacy and masking
 
-`maskAllInputs` is **on by default**, so every `<input>` value is masked before it leaves the browser. Set `maskAllText: true` to also mask all rendered text.
-
-To block specific elements or subtrees, use rrweb's attributes:
-
-- `data-rr-block` attribute, or the `.rr-block` class: block an element and its subtree. It is recorded as a placeholder.
-- `.rr-ignore` class: ignore input events on an element.
-
-```html
-<div class="rr-block">
-	<!-- never captured in the replay -->
-	<CreditCardForm />
-</div>
-```
-
-### Redacting URLs
-
-The SDK already replaces the values of credential-shaped query and fragment parameters (`token`, `code`, `access_token`, `password` and similar) in every URL it sends. To redact more, pass `privacy.sanitizeUrl`. It runs after the built-in redaction, on session entry and exit URLs, event rows, network events, replay metadata and span attributes:
-
-```ts
-MapleBrowser.init({
-	ingestKey: "maple_pk_...",
-	serviceName: "acme-web",
-	privacy: {
-		// hide invite codes in paths like /invite/abc123
-		sanitizeUrl: (url) => url.replace(/\/invite\/[^/?#]+/, "/invite/:code"),
-	},
-})
-```
+`privacy.maskAllInputs` is **on by default**, credential-shaped URL parameters are scrubbed automatically, and `data-rr-block` / `.rr-block` blocks sensitive subtrees. For masking rules, `maskAllText`, and custom `privacy.sanitizeUrl` redaction, see [Browser SDK privacy, consent & masking](/docs/session-replay/privacy-and-consent#privacy-and-masking).
 
 ## Sampling
 
@@ -502,7 +463,18 @@ A single session records at most **1 GiB** of decompressed replay data. Past tha
 
 Normal sessions are far below this. The limit stops a runaway recording, which in practice means canvas capture, unmasked media, or a page whose DOM changes continuously. `replay.sampleRate` does not help here, because it drops whole sessions. Mask or block the noisy subtree instead.
 
-## Framework examples
+## Framework setup
+
+For full framework guides—including route-template navigation spans, data loaders, error boundaries, source maps, and SSR trace joining—follow the guide for your framework:
+
+- [Next.js (App Router)](/docs/frontend/nextjs)
+- [React Router](/docs/frontend/react-router)
+- [TanStack Router & Start](/docs/frontend/tanstack)
+- [Vue & Nuxt](/docs/frontend/vue)
+- [SvelteKit](/docs/frontend/sveltekit)
+- [Angular](/docs/frontend/angular)
+- [Astro](/docs/frontend/astro)
+- [Other SPA / MPA frameworks](/docs/frontend/other)
 
 ### Plain HTML
 
@@ -517,94 +489,25 @@ Normal sessions are far below this. The limit stops a runaway recording, which i
 </script>
 ```
 
-### React and Vite
-
-Initialize at the top of your client entry point so it runs once before the app renders:
-
-```ts
-// src/maple.ts
-import { MapleBrowser } from "@maple-dev/browser"
-
-MapleBrowser.init({
-	ingestKey: import.meta.env.VITE_MAPLE_INGEST_KEY,
-	serviceName: "acme-web",
-	environment: import.meta.env.MODE,
-})
-```
-
-```ts
-// src/main.tsx
-import "./maple" // import first, before rendering
-import { createRoot } from "react-dom/client"
-import { App } from "./App"
-
-createRoot(document.getElementById("root")!).render(<App />)
-```
-
 ### React
 
-`@maple-dev/browser/react` adds an error boundary, a handler for React 19's root error options, and router integrations that record navigations for you:
+`@maple-dev/browser/react` provides `MapleErrorBoundary`, React 19's `mapleReactErrorHandler()`, and router helpers (`instrumentReactRouter`, `instrumentTanStackRouter`):
 
 ```tsx
-import { createBrowserRouter, RouterProvider } from "react-router"
-import { instrumentReactRouter, mapleReactErrorHandler, MapleErrorBoundary } from "@maple-dev/browser/react"
-
-const router = createBrowserRouter(routes)
-instrumentReactRouter(router) // or instrumentTanStackRouter(router)
+import { createRoot } from "react-dom/client"
+import { mapleReactErrorHandler, MapleErrorBoundary } from "@maple-dev/browser/react"
 
 createRoot(document.getElementById("root")!, {
 	onCaughtError: mapleReactErrorHandler(),
 	onUncaughtError: mapleReactErrorHandler(),
 }).render(
 	<MapleErrorBoundary fallback={({ reset }) => <button onClick={reset}>Try again</button>}>
-		<RouterProvider router={router} />
+		<App />
 	</MapleErrorBoundary>,
 )
 ```
 
-- `MapleErrorBoundary` reports a render error once, with the component stack, and renders `fallback`.
-- `instrumentReactRouter` works with data routers (`createBrowserRouter`). A navigation starts when the router starts loading and ends when its loaders finish, named after the route (`navigate /projects/:id`).
-- `instrumentTanStackRouter` does the same, named after the route's full path (`navigate /projects/$projectId`). Changing only search params is not a navigation.
-
-With a router integration, don't call `startNavigation` and `endNavigation` yourself.
-
-### Next.js
-
-Next.js exposes `NEXT_PUBLIC_*` variables through `process.env`, not `import.meta.env`. Initialize from a client component and render it in the root layout:
-
-```tsx
-// app/maple.tsx
-"use client"
-
-import { MapleBrowser } from "@maple-dev/browser"
-
-// init() is a no-op during server rendering, so module scope is safe here.
-MapleBrowser.init({
-	ingestKey: process.env.NEXT_PUBLIC_MAPLE_INGEST_KEY!,
-	serviceName: "acme-web",
-	environment: process.env.NODE_ENV,
-})
-
-export function Maple() {
-	return null
-}
-```
-
-```tsx
-// app/layout.tsx
-import { Maple } from "./maple"
-
-export default function RootLayout({ children }: { children: React.ReactNode }) {
-	return (
-		<html lang="en">
-			<body>
-				<Maple />
-				{children}
-			</body>
-		</html>
-	)
-}
-```
+For full React Router and TanStack Router setup (including loaders and SSR), see [React Router](/docs/frontend/react-router) and [TanStack Router & Start](/docs/frontend/tanstack).
 
 ## Verify
 
@@ -616,9 +519,10 @@ Load a page with the SDK installed, click around for a few seconds, then leave t
 
 ## Troubleshooting
 
-- **Nothing arrives, and requests to the ingest endpoint return `401`.** The ingest key is wrong, or it belongs to the other region. EU keys need `region: "eu"`.
+- **Nothing arrives, and requests to the ingest endpoint return `401`.** The ingest key is wrong, or it belongs to the other region. EU keys need `region: "eu"`. Also confirm you used a public key (`maple_pk_…`), not a private key (`maple_sk_…`).
+- **Requests are blocked by CSP or ad blockers.** Add `https://ingest.maple.dev` (or `https://ingest.eu.maple.dev`) to `connect-src` in your Content Security Policy. To avoid ad-blocker interference, proxy ingest through your own domain and pass it as `endpoint`.
 - **No replay, but traces arrive.** Check `replay.enabled` and `replay.sampleRate`, and whether `requireConsent` is on without a `setConsent(true)` call.
-- **Cross-origin API calls fail after adding `propagateTraceHeaderCorsUrls`.** The API's CORS preflight does not allow `traceparent`. Add it to `Access-Control-Allow-Headers`.
+- **Cross-origin API calls fail after adding `propagateTraceHeaderCorsUrls`.** The API's CORS preflight does not allow `traceparent`. Add `traceparent` (and `tracestate`) to `Access-Control-Allow-Headers`.
 - **Browser and backend spans are in separate traces.** The API origin is not in `propagateTraceHeaderCorsUrls`, or the backend does not read `traceparent`.
 - **Each error appears twice.** Another tool on the page also handles uncaught errors and reports them to Maple. Set `tracing.captureErrors: false` so only one of them does.
 - **Duplicate network spans.** Another tracer, such as the Effect client SDK, also instruments `fetch`. Set `tracing.instrumentFetch: false`.
@@ -630,7 +534,8 @@ Load a page with the SDK installed, click around for a few seconds, then leave t
 
 ## Next steps
 
-- [Frontend tracing](/docs/frontend): navigation, data-loading and error spans for your framework, linked to your backend.
+- [Privacy, consent & masking](/docs/session-replay/privacy-and-consent): consent banners, cookieless/memory-only modes, DOM masking, and URL scrubbing.
+- [Frontend tracing](/docs/frontend): navigation, data-loading, and error spans for your framework, linked to your backend.
 - [Replays](/docs/session-replay/replays): find and play back sessions.
 - [Product events](/docs/product-events/overview): funnels on `track()` and server-side events.
-- [Web analytics](/docs/product-events/web-analytics): visitors, pages and referrers from the same SDK.
+- [Web analytics](/docs/product-events/web-analytics): visitors, pages, and referrers from the same SDK.

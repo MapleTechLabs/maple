@@ -23,7 +23,7 @@ export const IncidentDisposition = Schema.Literals(["investigate", "monitor", "n
 	identifier: "@maple/IncidentDisposition",
 	title: "Incident Disposition",
 })
-export type IncidentDisposition = Schema.Schema.Type<typeof IncidentDisposition>
+export type IncidentDisposition = typeof IncidentDisposition.Type
 
 /** A probability the decision model returned, `0` to `1` inclusive. */
 export const TriageProbability = Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 })).annotate({

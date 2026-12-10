@@ -44,8 +44,8 @@ const spanOf = (i: number) => {
 
 <section class={`bg-bg-deep ${className}`}>
 	<div class="shell py-12 md:py-16">
-		<p class="text-[10px] font-medium uppercase tracking-[0.18em] text-fg-muted">{eyebrow}</p>
-		<h2 class="mt-3 max-w-[24ch] font-display text-xl font-medium leading-[1.15] tracking-[-0.02em] text-fg md:text-2xl">
+		<p class="text-[10px] font-medium uppercase tracking-overline text-fg-muted">{eyebrow}</p>
+		<h2 class="mt-3 max-w-[24ch] font-display text-xl font-medium leading-[1.15] tracking-tight text-fg md:text-2xl">
 			{title}
 		</h2>
 
@@ -56,14 +56,14 @@ const spanOf = (i: number) => {
 				links.map((link, i) => (
 					<a
 						href={link.href}
-						class:list={["group flex flex-col gap-1.5 bg-bg p-5 transition-colors hover:bg-bg-elevated md:p-6", spanOf(i)]}
+						class:list={["group flex flex-col gap-1.5 bg-bg p-5 hover:bg-bg-elevated md:p-6", spanOf(i)]}
 					>
-						<h3 class="flex items-center justify-between gap-3 font-display text-base leading-snug tracking-[-0.01em] text-fg md:text-lg">
+						<h3 class="flex items-center justify-between gap-3 font-display text-base leading-snug text-fg md:text-lg">
 							<span class="flex min-w-0 items-center gap-2.5">
 								{link.mark && <BrandMarkIcon id={link.mark} class="h-[18px] w-[18px] shrink-0" />}
 								{link.name}
 							</span>
-							<span class="text-sm text-fg-muted transition-colors group-hover:text-fg" aria-hidden="true">→</span>
+							<span class="text-sm text-fg-muted group-hover:text-fg" aria-hidden="true">→</span>
 						</h3>
 						<p class:list={["max-w-[46ch] text-[13px] leading-relaxed text-fg-muted", link.mark && "pl-7"]}>{link.desc}</p>
 					</a>

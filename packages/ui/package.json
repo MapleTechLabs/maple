@@ -15,9 +15,8 @@
 	},
 	"dependencies": {
 		"@maple/domain": "workspace:*",
-		"@maple/query-engine": "workspace:*",
+		"@maple/query-client": "workspace:*",
 		"@maple/strings": "workspace:*",
-		"clsx": "catalog:ui",
 		"effect": "catalog:effect",
 		"tailwind-merge": "catalog:tailwind"
 	},

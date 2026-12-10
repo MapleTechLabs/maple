@@ -42,7 +42,7 @@ const CLIENT_PASSTHROUGH_PARAMS = [
 const UPSTREAM_TIMEOUT = Duration.seconds(30)
 
 /**
- * Strips the Electric Cloud source secret out of anything headed for telemetry.
+ * Strips the Electric API secret out of anything headed for telemetry.
  *
  * The upstream URL carries `secret=…`, and error text routinely embeds that URL,
  * so any failure string that reaches a span or a log has to come through here
@@ -107,7 +107,6 @@ export const buildUpstreamSyncUrl = (args: {
 	readonly electricUrl: string
 	readonly request: SyncRequest
 	readonly orgId: string
-	readonly sourceId?: string | undefined
 	readonly secret?: string | undefined
 }): string => {
 	const def = lookupSubscription(args.request.shape)
@@ -143,9 +142,7 @@ export const buildUpstreamSyncUrl = (args: {
 		// The projection is pinned too — a shape that drops secret / oversized
 		// columns must never let the client widen it back to `SELECT *`.
 		...(def.columns ? { columns: Arr.join(def.columns, ",") } : undefined),
-		// `source_id` is Electric Cloud only; `secret` is sent by both (Cloud's
-		// source secret, or self-hosted `ELECTRIC_SECRET`).
-		...(args.sourceId ? { source_id: args.sourceId } : undefined),
+		// Self-hosted Electric authenticates shape requests via `?secret=` when `ELECTRIC_SECRET` is set.
 		...(args.secret ? { secret: args.secret } : undefined),
 	} satisfies Record<string, string>
 
@@ -161,21 +158,6 @@ export const buildUpstreamSyncUrl = (args: {
 
 	return url.toString()
 }
-
-/**
- * Both Electric deployments authenticate a shape request with a `secret`; only
- * Electric Cloud pairs it with a `source_id` naming which source to read.
- *
- * So the rule is one-directional. A `source_id` with no `secret` is a deploy
- * that inherited half its credentials, and forwarding it is a guaranteed 401 —
- * better treated as "not configured" and taking the 503 graceful-degrade path.
- * A bare `secret` is not that case: it is exactly how a self-hosted upstream is
- * addressed. Pure + exported so the rule is unit-tested.
- */
-export const isElectricConfigCoherent = (creds: {
-	readonly sourceId: Option.Option<unknown>
-	readonly secret: Option.Option<unknown>
-}): boolean => Option.isNone(creds.sourceId) || Option.isSome(creds.secret)
 
 export interface ElectricUpstreamResponse {
 	readonly status: number
@@ -204,9 +186,9 @@ export interface ElectricClientApi {
  * The Electric upstream, as a service.
  *
  * Everything that talks to Electric lives behind this interface: the pinned URL,
- * the Cloud credentials, the coherence rule, the timeout policy, and the decision
- * that a 5xx is a failure. The route knows none of it, and a test can replace the
- * whole thing with a recording stub to exercise the handler's own behaviour.
+ * the upstream secret, the timeout policy, and the decision that a 5xx is a
+ * failure. The route knows none of it, and a test can replace the whole thing
+ * with a recording stub to exercise the handler's own behaviour.
  */
 export class ElectricClient extends Context.Service<ElectricClient, ElectricClientApi>()(
 	"@maple/electric-sync/ElectricClient",
@@ -215,51 +197,22 @@ export class ElectricClient extends Context.Service<ElectricClient, ElectricClie
 			const config = yield* SyncConfig
 			const client = yield* HttpClient.HttpClient
 
-			// Checked on the raw `Option`s — presence is the whole question, so nothing
-			// is flattened until a value is actually needed on the URL below.
-			const configCoherent = isElectricConfigCoherent({
-				sourceId: config.ELECTRIC_SOURCE_ID,
-				secret: config.ELECTRIC_SECRET,
-			})
 			const electricUrl = Option.getOrUndefined(config.ELECTRIC_URL)
-			const sourceId = Option.getOrUndefined(config.ELECTRIC_SOURCE_ID)
 			const secret = Option.match(config.ELECTRIC_SECRET, {
 				onNone: () => undefined,
 				onSome: Redacted.value,
 			})
 
-			// Detect a half-configured deploy once at isolate startup rather than per
-			// request, and log so the misconfiguration is discoverable in telemetry.
-			if (electricUrl && !configCoherent) {
-				yield* Effect.logWarning(
-					"Electric sync disabled: ELECTRIC_SOURCE_ID is set without ELECTRIC_SECRET — Electric Cloud needs both (self-hosted needs neither, or ELECTRIC_SECRET alone)",
-				).pipe(
-					Effect.annotateLogs({
-						hasSourceId: Option.isSome(config.ELECTRIC_SOURCE_ID),
-						hasSecret: Option.isSome(config.ELECTRIC_SECRET),
-					}),
-				)
-			}
-
 			// Availability decided once, as a value: success carries the base URL, so
 			// "we are configured" and "here is the URL to use" cannot drift apart and
 			// nothing downstream has to assert the URL is present.
-			const availability: Result.Result<string, ElectricNotConfigured> = !electricUrl
-				? Result.fail(
+			const availability: Result.Result<string, ElectricNotConfigured> = electricUrl
+				? Result.succeed(electricUrl)
+				: Result.fail(
 						new ElectricNotConfigured({
 							message: "Electric sync is not configured (no ELECTRIC_URL)",
-							reason: "missing_url",
 						}),
 					)
-				: configCoherent
-					? Result.succeed(electricUrl)
-					: Result.fail(
-							new ElectricNotConfigured({
-								message:
-									"Electric Cloud credentials are half-configured (ELECTRIC_URL + ELECTRIC_SOURCE_ID set, ELECTRIC_SECRET missing)",
-								reason: "incoherent_credentials",
-							}),
-						)
 
 			const ensureConfigured = Effect.asVoid(Effect.fromResult(availability))
 
@@ -269,7 +222,6 @@ export class ElectricClient extends Context.Service<ElectricClient, ElectricClie
 					electricUrl,
 					request,
 					orgId,
-					sourceId,
 					secret,
 				})
 

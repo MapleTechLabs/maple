@@ -31,13 +31,19 @@ export const HttpDigestLive = HttpApiBuilder.group(MapleInternalApi, "digest", (
 					}
 					return yield* digest.upsertSubscription(tenant.orgId, tenant.userId, {
 						email,
-						enabled: payload.enabled,
-						dayOfWeek: payload.dayOfWeek,
-						sendHour: payload.sendHour,
-						timezone: payload.timezone,
-						namespaces: payload.namespaces,
-						environments: payload.environments,
-						webAnalyticsEnabled: payload.webAnalyticsEnabled,
+						...(payload.enabled === undefined ? undefined : { enabled: payload.enabled }),
+						...(payload.dayOfWeek === undefined ? undefined : { dayOfWeek: payload.dayOfWeek }),
+						...(payload.sendHour === undefined ? undefined : { sendHour: payload.sendHour }),
+						...(payload.timezone === undefined ? undefined : { timezone: payload.timezone }),
+						...(payload.namespaces === undefined
+							? undefined
+							: { namespaces: payload.namespaces }),
+						...(payload.environments === undefined
+							? undefined
+							: { environments: payload.environments }),
+						...(payload.webAnalyticsEnabled === undefined
+							? undefined
+							: { webAnalyticsEnabled: payload.webAnalyticsEnabled }),
 					})
 				}),
 			)

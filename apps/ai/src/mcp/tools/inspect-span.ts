@@ -4,6 +4,7 @@ import { withTenantExecutor } from "../lib/query-warehouse"
 import { CurrentMcpTenant } from "../tenant"
 import { formatDurationFromMs, toSecondTimestamp, untrustedText } from "../lib/format"
 import * as P from "../lib/params"
+import { readHorizonDays } from "../lib/read-horizon"
 import { doc, type DocBlock } from "../lib/tool-doc"
 import { DateTime, Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { hasAiSignal, renderAiSpan } from "../lib/render-ai-span"
@@ -163,8 +164,8 @@ export function registerInspectSpanTool(server: McpToolRegistrar) {
 		description:
 			"Full attribute set for one span, with its stored name, status and duration; `inspect_trace` shows only a trimmed set per span. For a span that ran on a cloud platform (a Cloudflare Worker, a Lambda or other `cloud.*`/`faas.*` producer) it summarizes the platform fields. For an AI agent span (an LLM call, a tool execution, an agent invocation) it also decodes the captured messages and the tool calls it made or executed, with each call's result resolved from the rest of the trace.",
 		parameters: Schema.Struct({
-			trace_id: P.text("The trace ID the span belongs to"),
-			span_id: P.text("The span ID to inspect (from `inspect_trace` output)"),
+			trace_id: P.traceId("The trace ID the span belongs to"),
+			span_id: P.spanId("The span ID to inspect (from `inspect_trace` output)"),
 			timestamp: P.optionalTimestamp(
 				"Timestamp of the span (from search_traces or inspect_trace). Reads the hour around it and skips the lookup of the trace's bounds",
 			),
@@ -176,6 +177,7 @@ export function registerInspectSpanTool(server: McpToolRegistrar) {
 		}),
 		untrustedOutput: true,
 		hints: { readOnly: true },
+		permission: "telemetry:read",
 		phrases: ["Inspecting a span", "Reading span details"],
 		handler: Effect.fn("McpTool.inspectSpan")(function* ({
 			trace_id,
@@ -190,8 +192,15 @@ export function registerInspectSpanTool(server: McpToolRegistrar) {
 					? undefined
 					: Option.getOrUndefined(Option.map(DateTime.make(timestampMs), DateTime.toDateUtc))
 
+			// Without a timestamp the trace is located as far back as the org keeps traces.
+			const lookbackHours = (yield* readHorizonDays("traces")) * 24
 			const result = yield* withTenantExecutor(
-				spanDetail({ traceId: trace_id, spanId: span_id, timestampHint }),
+				spanDetail({
+					traceId: trace_id,
+					spanId: span_id,
+					...(timestampHint === undefined ? undefined : { timestampHint }),
+					lookbackHours,
+				}),
 			).pipe(Effect.catchTags(warehouseToMcpHandlers("span_detail")))
 
 			// The decoded view needs the whole trace, not this span alone: the

@@ -8,6 +8,8 @@ import {
 	RecommendationIssueNotFoundError,
 	RecommendationIssuePersistenceError,
 	RecommendationIssuesListResponse,
+	RecommendationIssueTransitionError,
+	type RecommendationIssueStatus,
 	type TenantContext,
 } from "@maple/domain/http"
 import { canonicalKeysToProbe, detectAttributeRecommendations, planReconcileIssues } from "./recommendations"
@@ -26,6 +28,11 @@ import { WarehouseQueryService } from "@maple/backend/services/warehouse/Warehou
 
 type IssueRow = OrgRecommendationIssueRow
 
+export interface RecommendationTransitionResult {
+	readonly issues: ReadonlyArray<RecommendationIssue>
+	readonly changed: boolean
+}
+
 export interface RecommendationIssueServiceApi {
 	/** Reconciles live telemetry → persisted issues, then returns the full numbered list. */
 	readonly listReconciled: (
@@ -35,21 +42,31 @@ export interface RecommendationIssueServiceApi {
 		tenant: TenantContext,
 		id: RecommendationIssueId,
 	) => Effect.Effect<
-		RecommendationIssuesListResponse,
-		RecommendationIssueNotFoundError | RecommendationIssuePersistenceError
+		RecommendationTransitionResult,
+		| RecommendationIssueNotFoundError
+		| RecommendationIssueTransitionError
+		| RecommendationIssuePersistenceError
 	>
 	readonly reopen: (
 		tenant: TenantContext,
 		id: RecommendationIssueId,
 	) => Effect.Effect<
-		RecommendationIssuesListResponse,
-		RecommendationIssueNotFoundError | RecommendationIssuePersistenceError
+		RecommendationTransitionResult,
+		| RecommendationIssueNotFoundError
+		| RecommendationIssueTransitionError
+		| RecommendationIssuePersistenceError
 	>
 }
 
 const decodeIssueIdSync = Schema.decodeUnknownSync(RecommendationIssueId)
 const decodeKindSync = Schema.decodeUnknownSync(RecommendationIssueKind)
 const decodeIsoSync = Schema.decodeUnknownSync(IsoDateTimeString)
+
+/** The statuses a user may move an issue from; applied and resolved belong to reconcile. */
+const USER_TRANSITIONS = {
+	dismissed: ["open"],
+	open: ["dismissed"],
+} as const satisfies Partial<Record<RecommendationIssueStatus, ReadonlyArray<RecommendationIssueStatus>>>
 
 const toPersistenceError = (error: DatabaseError) =>
 	new RecommendationIssuePersistenceError({ message: error.message })
@@ -246,6 +263,7 @@ export class RecommendationIssueService extends Context.Service<
 		const setStatus = Effect.fn("RecommendationIssueService.setStatus")(function* (
 			tenant: TenantContext,
 			id: RecommendationIssueId,
+			to: keyof typeof USER_TRANSITIONS,
 			fields: Partial<OrgRecommendationIssueInsert>,
 		) {
 			const orgId = tenant.orgId
@@ -253,12 +271,13 @@ export class RecommendationIssueService extends Context.Service<
 			const existing = yield* dbExecute((db) =>
 				db.run(
 					PG.from(OrgRecommendationIssues)
-						.select("id")
+						.select("id", "status")
 						.where(($) => [$.orgId.eq(orgId), $.id.eq(id)])
 						.limit(1),
 				),
 			)
-			if (Option.isNone(Option.fromNullishOr(existing[0]))) {
+			const current = existing[0]
+			if (current === undefined) {
 				yield* Effect.logWarning("Recommendation issue not found").pipe(
 					Effect.annotateLogs({ issueId: id, orgId }),
 				)
@@ -268,25 +287,72 @@ export class RecommendationIssueService extends Context.Service<
 				})
 			}
 
+			const refuse = (from: RecommendationIssueStatus) =>
+				new RecommendationIssueTransitionError({
+					id,
+					from,
+					to,
+					message: `This recommendation is ${from}, so it cannot be ${to === "open" ? "reopened" : "dismissed"}.`,
+				})
+			// A repeated request (a double click, a retry) finds the issue already there.
+			if (current.status === to) {
+				const response = yield* listResponse(orgId)
+				return { issues: response.issues, changed: false }
+			}
+			const allowed: ReadonlyArray<RecommendationIssueStatus> = USER_TRANSITIONS[to]
+			if (!allowed.includes(current.status)) return yield* refuse(current.status)
+
 			const now = yield* Clock.currentTimeMillis
-			yield* dbExecute((db) =>
-				db.run(
-					PG.update(OrgRecommendationIssues)
-						.set({ ...fields, updatedAt: now })
-						.where(($) => [$.orgId.eq(orgId), $.id.eq(id)]),
+			// Only from the status read: a reconcile or another user's move since then wins.
+			// Run the transition and list reload in one transaction so a reload failure rolls back
+			// the update rather than leaving a committed transition unaudited on retry.
+			const updated = yield* dbExecute((db) =>
+				db.transaction(
+					Effect.gen(function* () {
+						const moved = yield* db.run(
+							PG.update(OrgRecommendationIssues)
+								.set({ ...fields, updatedAt: now })
+								.where(($) => [$.orgId.eq(orgId), $.id.eq(id), $.status.eq(current.status)])
+								.returning("id"),
+						)
+						if (moved.length === 0) return null
+						const rows = yield* db.run(
+							PG.from(OrgRecommendationIssues)
+								.select()
+								.where(($) => [$.orgId.eq(orgId)])
+								.orderBy(["number", "asc"]),
+						)
+						return Arr.map(rows, rowToIssue)
+					}),
 				),
 			)
-			return yield* listResponse(orgId)
+			if (updated !== null) {
+				return { issues: updated, changed: true }
+			}
+			const latest = yield* dbExecute((db) =>
+				db.run(
+					PG.from(OrgRecommendationIssues)
+						.select("status")
+						.where(($) => [$.orgId.eq(orgId), $.id.eq(id)])
+						.limit(1),
+				),
+			)
+			const status = latest[0]?.status
+			if (status !== undefined && status !== to) return yield* refuse(status)
+			const response = yield* listResponse(orgId)
+			return { issues: response.issues, changed: false }
 		})
 
 		// Dismissal closes the issue like reconcile's applied/resolved do, so it stamps resolvedAt too.
 		const dismiss = (tenant: TenantContext, id: RecommendationIssueId) =>
 			Clock.currentTimeMillis.pipe(
-				Effect.flatMap((now) => setStatus(tenant, id, { status: "dismissed", resolvedAt: now })),
+				Effect.flatMap((now) =>
+					setStatus(tenant, id, "dismissed", { status: "dismissed", resolvedAt: now }),
+				),
 			)
 
 		const reopen = (tenant: TenantContext, id: RecommendationIssueId) =>
-			setStatus(tenant, id, { status: "open", resolvedAt: null })
+			setStatus(tenant, id, "open", { status: "open", resolvedAt: null })
 
 		return { listReconciled, dismiss, reopen } satisfies RecommendationIssueServiceApi
 	}),

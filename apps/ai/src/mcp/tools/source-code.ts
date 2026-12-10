@@ -59,6 +59,7 @@ export function registerSourceCodeTools(server: McpToolRegistrar) {
 			"List source repositories connected to this Maple organization. Use before source investigation when telemetry does not identify an exact vcs.repository.url.full. Returns only repositories the organization's GitHub App installation can access.",
 		parameters: Schema.Struct({}),
 		hints: HINTS,
+		permission: "telemetry:read",
 		audience: AGENT,
 		phrases: ["Listing repositories"],
 		handler: Effect.fn("McpTool.listSourceRepositories")(function* () {
@@ -122,7 +123,9 @@ export function registerSourceCodeTools(server: McpToolRegistrar) {
 			limit: P.limit({ default: 10, max: 20, noun: "matches" }),
 		}),
 		hints: HINTS,
+		permission: "telemetry:read",
 		audience: AGENT,
+		untrustedOutput: true,
 		phrases: ["Searching the code", "Searching source code"],
 		handler: Effect.fn("McpTool.searchSourceCode")(function* ({ repository, query, path, limit }) {
 			const trimmed = Str.trim(query)
@@ -216,7 +219,7 @@ export function registerSourceCodeTools(server: McpToolRegistrar) {
 					["URL", match.htmlUrl],
 					["Lines", match.lines?.join(", ")],
 				]),
-				...Arr.map(match.snippets, (snippet) => doc.code("", snippet)),
+				...Arr.map(match.snippets, (snippet) => doc.untrusted(snippet)),
 			]),
 			next: Arr.map(output.matches.slice(0, 3), (match) =>
 				doc.next(
@@ -249,7 +252,9 @@ export function registerSourceCodeTools(server: McpToolRegistrar) {
 			end_line: P.optionalNumber(`Last line to return; at most ${MAX_FILE_LINES} lines per call`),
 		}),
 		hints: HINTS,
+		permission: "telemetry:read",
 		audience: AGENT,
+		untrustedOutput: true,
 		phrases: ["Reading a source file", "Reading the code"],
 		handler: Effect.fn("McpTool.readSourceFile")(function* ({
 			repository,
@@ -332,8 +337,7 @@ export function registerSourceCodeTools(server: McpToolRegistrar) {
 				...(output.lines.length === 0
 					? []
 					: [
-							doc.code(
-								"",
+							doc.untrusted(
 								Arr.join(
 									Arr.map(
 										output.lines,

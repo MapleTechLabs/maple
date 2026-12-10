@@ -6,6 +6,7 @@ import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngin
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { PromqlQueryService } from "@maple/backend/services/promql/PromqlQueryService"
 import { DashboardWidgetDataService, type WidgetDataRequest } from "./DashboardWidgetDataService"
+import { at } from "../../testing/indexed"
 
 const asIsoDateTimeString = Schema.decodeUnknownSync(IsoDateTimeString)
 const asOrgId = Schema.decodeUnknownSync(OrgId)
@@ -237,7 +238,7 @@ describe("DashboardWidgetDataService", () => {
 		// resolver that reported narrowing while still scanning 30 days would be
 		// the exact bug this asserts against.
 		expect(windows.length).toBeGreaterThan(0)
-		const executed = windows[0]
+		const executed = at(windows, 0)
 		const spanSeconds = (Date.parse(`${executed.endTime}Z`) - Date.parse(`${executed.startTime}Z`)) / 1000
 		expect(spanSeconds).toBe(MAX_LIST_RANGE_SECONDS)
 		expect(executed.endTime).toBe(WINDOW.endTime)
@@ -304,6 +305,7 @@ describe("DashboardWidgetDataService.resolveBatch", () => {
 						window: BATCH_WINDOW,
 						variableValues: {},
 						canRead: (family) => family === "traces",
+						canRunRawSql: true,
 					},
 				),
 			),
@@ -341,6 +343,7 @@ describe("DashboardWidgetDataService.resolveBatch", () => {
 					window: BATCH_WINDOW,
 					variableValues: {},
 					canRead,
+					canRunRawSql: true,
 				}),
 			),
 		)
@@ -361,6 +364,7 @@ describe("DashboardWidgetDataService.resolveBatch", () => {
 					window: BATCH_WINDOW,
 					variableValues: {},
 					canRead: (family) => family === "logs",
+					canRunRawSql: true,
 				}),
 			),
 		)
@@ -394,6 +398,7 @@ describe("DashboardWidgetDataService.resolveBatch", () => {
 					window: BATCH_WINDOW,
 					variableValues: {},
 					canRead: (family) => family === "logs",
+					canRunRawSql: true,
 				}),
 			),
 		)
@@ -418,6 +423,7 @@ describe("DashboardWidgetDataService.resolveBatch", () => {
 					window: BATCH_WINDOW,
 					variableValues: {},
 					canRead: () => true,
+					canRunRawSql: true,
 				}),
 			),
 		)
@@ -437,6 +443,7 @@ describe("DashboardWidgetDataService.resolveBatch", () => {
 					window: BATCH_WINDOW,
 					variableValues: {},
 					canRead: () => true,
+					canRunRawSql: true,
 				}),
 			),
 		)
@@ -482,6 +489,7 @@ describe("DashboardWidgetDataService.resolveBatch", () => {
 					window: BATCH_WINDOW,
 					variableValues: {},
 					canRead: () => true,
+					canRunRawSql: true,
 				}),
 			),
 		)
@@ -521,6 +529,7 @@ describe("DashboardWidgetDataService.resolveBatch", () => {
 					window: BATCH_WINDOW,
 					variableValues: {},
 					canRead: () => true,
+					canRunRawSql: true,
 				}),
 			),
 		)
@@ -597,6 +606,7 @@ describe("DashboardWidgetDataService with a promql widget", () => {
 						window: HOUR,
 						variableValues: {},
 						canRead,
+						canRunRawSql: true,
 					}),
 				),
 			)

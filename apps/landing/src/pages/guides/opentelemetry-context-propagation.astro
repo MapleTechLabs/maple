@@ -211,7 +211,7 @@ const faqs = [
     <section id="automatic" class="scroll-mt-24">
         <h2>Automatic propagation</h2>
         <p>
-            For HTTP and gRPC you rarely touch any of this. The instrumentation for HTTP clients (such as <code>fetch</code>, <code>undici</code>, <code>requests</code> or <code>httpx</code>) injects <code>traceparent</code> into outgoing requests, and the instrumentation for servers and frameworks (such as Express, Fastify, Django or FastAPI) extracts it from incoming ones. Install both sides and traces connect.
+            For HTTP and gRPC you rarely touch any of this. The instrumentation for HTTP clients (such as <code>fetch</code>, <code>undici</code>, <code>requests</code> or <code>httpx</code>) injects <code>traceparent</code> into outgoing requests, and the instrumentation for servers and frameworks (such as <a href="/guides/express-opentelemetry">Express</a>, Fastify, Django or <a href="/guides/fastapi-opentelemetry">FastAPI</a>) extracts it from incoming ones. Install both sides and traces connect.
         </p>
         <p>
             The condition is that <em>both</em> sides are instrumented. A service with server instrumentation but no client instrumentation receives the trace and then starts a new one for every downstream call. The trace in your backend stops at that service, and the downstream service's spans show up as separate traces.
@@ -257,6 +257,7 @@ const faqs = [
         <p>
             Propagation also solves a logging problem. If every log line written during a request carries that request's trace ID, you can go from an error log to the full trace, and from a slow span to the log lines around it. The trace ID is the join key between the two.
         </p>
+        <p>Framework specifics: <a href="/guides/django-logging">Django logging</a>, <a href="/guides/go-slog">Go slog</a>, <a href="/guides/rails-opentelemetry">Rails</a>, <a href="/guides/spring-boot-opentelemetry">Spring Boot</a> and <a href="/guides/aspnet-core-opentelemetry">ASP.NET Core</a>.</p>
         <p>
             There are two ways in. <strong>Log correlation</strong> adds <code>trace_id</code> and <code>span_id</code> to the log lines your logger already writes, to stdout or a file. <strong>Log export</strong> sends log records through the OpenTelemetry SDK over OTLP, where trace and span IDs are fields of every record. Many setups use both. The examples below show correlation, since it works with any log pipeline.
         </p>
@@ -309,7 +310,7 @@ const faqs = [
         <div class="guide-maple">
             <p class="guide-kicker">Maple</p>
             <h3>From a log line to its trace</h3>
-            <p>Maple links logs to traces by trace ID, so a log line with <code>trace_id</code> opens the request it came from.</p>
+            <p>Maple links logs to traces by trace ID, so a log line with <code>trace_id</code> opens the request it came from. <a href="/opentelemetry">OpenTelemetry with Maple</a> covers the SDK setup, and the <a href="/docs/concepts/otel-conventions">OpenTelemetry conventions</a> page lists the attributes Maple reads.</p>
             <div class="mt-6 flex flex-wrap gap-3">
                 <a href="/docs/explore/logs" class="guide-button guide-button--primary">Logs in Maple</a>
                 <a href="/docs/concepts/missing-root-spans" class="guide-button">Missing root spans</a>

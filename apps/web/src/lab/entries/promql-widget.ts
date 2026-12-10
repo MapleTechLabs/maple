@@ -1,6 +1,35 @@
-import { defineLab } from "../define"
-import { Model, init, update, view } from "../promql-widget-lab"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { DashboardId } from "@maple/domain/http"
+import { defineNativePage } from "../../island"
+import { dashboardWidgetSpec } from "../../pages/dashboards/widget"
+import { AppRoute } from "../../route"
+import { nativeShellLab } from "../native-shell-lab"
+import { PROMQL_LAB_ITEMS, type PromqlLabItem, promqlLabPage } from "../promql-widget-lab"
 
-// `/lab/promql-widget`: the widget editor over a PromQL line chart, `?state=error` for a parse error.
+// `/lab/promql-widget?item=<state>`: the widget editor (Effect UI) over a PromQL line chart inside the
+// real shell: `error` for a parse error, `metrics` and `values` for the autocomplete's lists.
 
-export const lab = defineLab("PromQL widget", { Model, init, update, view })
+const labPage = (item: PromqlLabItem) =>
+	defineNativePage("DashboardWidget", promqlLabPage(item), {
+		...dashboardWidgetSpec,
+		props: (_route, envelope) => ({
+			...envelope,
+			dashboardId: DashboardId.make("dash_platform"),
+			widgetId: "rate",
+			search: {},
+			context: { ...envelope.context, requiresSession: true },
+		}),
+	})
+
+export const lab = nativeShellLab("PromQL widget", {
+	path: "/lab/promql-widget",
+	items: PROMQL_LAB_ITEMS,
+	route: AppRoute.DashboardWidget({
+		dashboardId: DashboardId.make("dash_platform"),
+		widgetId: "rate",
+		search: {},
+	}),
+	orgId: "org_lab_promql_widget",
+	page: (item) => labPage(item),
+})

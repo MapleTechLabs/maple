@@ -25,7 +25,7 @@ export class GithubCostProvider extends Context.Service<GithubCostProvider, Cost
 		make: Effect.gen(function* () {
 			const database = yield* Database
 			const registry = yield* VcsProviderRegistry
-			// The registry always has GitHub: a miss is a broken build, not a pull's failure.
+			// oxlint-disable-next-line maple/no-effect-or-die -- the registry always has GitHub: a miss is a broken build, not a pull's failure.
 			const github = yield* Effect.orDie(registry.resolve("github"))
 			const dbExecute = makeDbExecute(database, "GithubCostProvider", () =>
 				failed("upstream", "GitHub installation database error"),

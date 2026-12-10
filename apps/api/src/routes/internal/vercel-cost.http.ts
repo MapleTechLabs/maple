@@ -1,24 +1,15 @@
 import { HttpApiBuilder } from "effect/http-api"
 import {
 	CurrentTenant,
-	IntegrationsForbiddenError,
 	MapleInternalApi,
 	VercelCostSourceAdded,
 	VercelCostSourceRemoved,
 	VercelCostStatus,
 } from "@maple/domain/http"
 import { Effect } from "effect"
-import * as Policy from "@maple/domain/policy"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
 import { VercelCostSourceService } from "@maple/backend/services/cost/VercelCostSourceService"
-
-// A cost source is a connection like any other: the role that manages integrations manages it.
-const requireIntegrationsManager = (roles: CurrentTenant.TenantSchema["roles"]) =>
-	Policy.check(
-		roles,
-		"integrations:manage",
-		(denial) => new IntegrationsForbiddenError({ message: denial.message }),
-	)
+import { requireIntegrationsAccess as requireIntegrationsManager } from "./cost-connection-handlers"
 
 export const HttpVercelCostLive = HttpApiBuilder.group(MapleInternalApi, "vercelCost", (handlers) =>
 	Effect.gen(function* () {
@@ -35,7 +26,7 @@ export const HttpVercelCostLive = HttpApiBuilder.group(MapleInternalApi, "vercel
 			.handle("add", ({ payload }) =>
 				Effect.gen(function* () {
 					const tenant = yield* CurrentTenant.Context
-					yield* requireIntegrationsManager(tenant.roles)
+					yield* requireIntegrationsManager(tenant.permissions)
 					const added = yield* sources.add(tenant.orgId, payload.teamId)
 					// Adding what is a source already changed nothing, so it leaves no entry.
 					if (added.created) {
@@ -49,7 +40,7 @@ export const HttpVercelCostLive = HttpApiBuilder.group(MapleInternalApi, "vercel
 			.handle("remove", () =>
 				Effect.gen(function* () {
 					const tenant = yield* CurrentTenant.Context
-					yield* requireIntegrationsManager(tenant.roles)
+					yield* requireIntegrationsManager(tenant.permissions)
 					const removed = yield* sources.remove(tenant.orgId)
 					// Removing what is not there changed nothing, so it leaves no entry.
 					if (removed.removed) {

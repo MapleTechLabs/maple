@@ -10,13 +10,15 @@
  * All are ratcheted by `ui-kit-baseline.json` so they land with their burndown.
  */
 import { classStrings, splitToken } from "./design-rules.mjs"
+import { chainAfter, classArguments, classChunks, elementSites } from "./markup.mjs"
 import { ratcheted } from "./ratchet.mjs"
 
-/** Where kit components come from: the shared kit and each app's page kit. */
-const KIT_SOURCE = /(?:@maple\/views\/ui\/|\/page\/kit\/|^\.\.?\/(?:\.\.\/)*kit\/)/
+/** Where kit components come from: the shared Effect UI kit and each app's kit. */
+const KIT_SOURCE = /(?:@maple\/views\/kit\/|^\.\.?\/(?:\.\.\/)*kit\/)/
 /**
- * Kit components that own their whole look. Wrappers that draw none (`pressable`, `truncatedText`,
- * `hstack`, `typography`) take type and colour in className by design.
+ * Kit components that own their whole look, by name with a lowercase first letter (`Badge` is
+ * `badge`). Wrappers that draw none (`Pressable`, `TruncatedText`, `HStack`, `Typography`) are not
+ * checked yet; their className is still layout only.
  */
 const LOOK_OWNERS = new Set([
 	"avatarFallback",
@@ -35,7 +37,7 @@ const LOOK_OWNERS = new Set([
 	"panel",
 	"sectionHeading",
 	"separator",
-	"sortableHead",
+	"sortButton",
 	"tableHead",
 	"textLink",
 ])
@@ -53,18 +55,8 @@ const isVisualIdentity = (token) => {
 	return TYPE_UTILITY.test(bare) || RADIUS_SHADOW_UTILITY.test(bare) || COLOR_UTILITY.test(bare)
 }
 
-/** String chunks of a class expression: literals, template quasis, `cn(...)` / ternary branches. */
-const classChunks = (node) => {
-	if (node === null || node === undefined) return []
-	if (node.type === "Literal" && typeof node.value === "string") return [node.value]
-	if (node.type === "TemplateLiteral") return node.quasis.map((quasi) => quasi.value.raw)
-	if (node.type === "ConditionalExpression")
-		return [...classChunks(node.consequent), ...classChunks(node.alternate)]
-	if (node.type === "LogicalExpression") return classChunks(node.right)
-	if (node.type === "CallExpression" && node.callee.type === "Identifier" && node.callee.name === "cn")
-		return node.arguments.flatMap(classChunks)
-	return []
-}
+const lookOwner = (name) =>
+	LOOK_OWNERS.has(name) || LOOK_OWNERS.has(`${name.charAt(0).toLowerCase()}${name.slice(1)}`)
 
 const kitClassLayoutOnly = ratcheted("kit-class-layout-only", {
 	description: "A kit component's className places it; its look comes from its options.",
@@ -79,7 +71,7 @@ const kitClassLayoutOnly = ratcheted("kit-class-layout-only", {
 				for (const specifier of node.specifiers)
 					if (
 						specifier.type === "ImportSpecifier" &&
-						LOOK_OWNERS.has(specifier.imported.name ?? specifier.local.name)
+						lookOwner(specifier.imported.name ?? specifier.local.name)
 					)
 						kitNames.add(specifier.local.name)
 			},
@@ -99,6 +91,8 @@ const kitClassLayoutOnly = ratcheted("kit-class-layout-only", {
 						? classChunks(argument)
 						: []
 				})
+				// `Badge(h, options).class("…")` restyles the builder the kit returned.
+				chunks.push(...classArguments(chainAfter(node).calls).flatMap(classChunks))
 				for (const chunk of chunks)
 					for (const token of chunk.split(/\s+/).filter(Boolean))
 						if (isVisualIdentity(token)) push(node, { token, component: callee.name })
@@ -107,30 +101,16 @@ const kitClassLayoutOnly = ratcheted("kit-class-layout-only", {
 	},
 })
 
-const builderElement = (node) =>
-	node.callee.type === "MemberExpression" &&
-	node.callee.object.type === "Identifier" &&
-	node.callee.object.name === "h" &&
-	node.callee.property.type === "Identifier"
-		? node.callee.property.name
-		: undefined
+const noVariant = (token) => splitToken(token).variants.length === 0
 
-const classTokensOf = (node) => {
-	const attributes = node.arguments[0]?.type === "ArrayExpression" ? node.arguments[0].elements : []
-	for (const attribute of attributes) {
-		if (attribute?.type !== "CallExpression" || builderElement(attribute) !== "Class") continue
-		return classChunks(attribute.arguments[0])
-			.flatMap((chunk) => chunk.split(/\s+/))
-			.filter(Boolean)
-			.filter((token) => splitToken(token).variants.length === 0)
-	}
-	return []
-}
+const STACKS = new Set(["VStack", "HStack"])
 
-/** `vstack(h, { as, className }, …)`: a stack is a raw element with a className, so it counts too. */
+/**
+ * `VStack(h, { as, className }).class(…)`: a stack is a raw element with a className, so it counts
+ * too.
+ */
 const stackElement = (node) => {
-	if (node.callee.type !== "Identifier" || (node.callee.name !== "vstack" && node.callee.name !== "hstack"))
-		return
+	if (node.callee.type !== "Identifier" || !STACKS.has(node.callee.name)) return
 	const options = node.arguments[1]
 	if (options?.type !== "ObjectExpression") return
 	const value = (key) =>
@@ -143,17 +123,18 @@ const stackElement = (node) => {
 	const as = value("as")
 	return {
 		element: as?.type === "Literal" && typeof as.value === "string" ? as.value : "div",
-		tokens: classChunks(value("className"))
+		tokens: [value("className"), ...classArguments(chainAfter(node).calls)]
+			.flatMap(classChunks)
 			.flatMap((chunk) => chunk.split(/\s+/))
 			.filter(Boolean)
-			.filter((token) => splitToken(token).variants.length === 0),
+			.filter(noVariant),
 	}
 }
 
 /** A raw element whose classes rebuild a kit look → the kit call that draws it. */
 const KIT_LOOKS = [
 	{
-		kit: "`statusDot` (ui/display)",
+		kit: "`StatusDot` (kit/StatusDot)",
 		element: /^(span|div)$/,
 		match: (t) =>
 			t.some((x) => /^rounded-(full|dot)$/.test(x)) &&
@@ -162,7 +143,7 @@ const KIT_LOOKS = [
 			!t.some((x) => /^(absolute|animate-)/.test(x)),
 	},
 	{
-		kit: "`badge` (ui/display)",
+		kit: "`Badge` (kit/Display)",
 		element: /^span$/,
 		match: (t) =>
 			t.some((x) => /^rounded(-|$)/.test(x)) &&
@@ -173,7 +154,7 @@ const KIT_LOOKS = [
 			!t.some((x) => x === "bg-surface-float" || x === "border-dashed"),
 	},
 	{
-		kit: "`actionBar` (ui/action-bar)",
+		kit: "`ActionBar` (kit/ActionBar)",
 		element: /./,
 		match: (t) =>
 			t.includes("sticky") &&
@@ -181,7 +162,7 @@ const KIT_LOOKS = [
 			t.some((x) => x === "border-t" || x === "shadow-popup"),
 	},
 	{
-		kit: "`dividedList` (ui/rule)",
+		kit: "`DividedList` (kit/Rule)",
 		element: /./,
 		match: (t) =>
 			t.includes("divide-y") && t.includes("border") && t.some((x) => x.startsWith("rounded")),
@@ -192,19 +173,24 @@ const noHandrolledKitLook = ratcheted("no-handrolled-kit-look", {
 	description: "A kit look is drawn by the kit call, not rebuilt from classes.",
 	message:
 		"A `{{element}}` element rebuilds {{kit}} from raw classes, so it drifts from the kit (size, tone, edge). Call the kit; if it lacks a variant, add one there.",
-	collect: (_context, push) => ({
-		CallExpression(node) {
-			const stack = stackElement(node)
-			const element = builderElement(node) ?? stack?.element
-			if (element === undefined) return
-			const tokens = stack?.tokens ?? classTokensOf(node)
+	collect: (context, push) => {
+		const check = (node, element, tokens) => {
 			if (tokens.length === 0) return
 			const look = KIT_LOOKS.find(
 				(candidate) => candidate.element.test(element) && candidate.match(tokens),
 			)
 			if (look !== undefined) push(node, { element, kit: look.kit })
-		},
-	}),
+		}
+		return {
+			...elementSites(context, (site) =>
+				check(site.node, site.element, site.chunkTokens().filter(noVariant)),
+			),
+			CallExpression(node) {
+				const stack = stackElement(node)
+				if (stack !== undefined) check(node, stack.element, stack.tokens)
+			},
+		}
+	},
 })
 
 /** Copy that docs/design-rules.md settles. */
@@ -223,6 +209,56 @@ const COPY = [
 	},
 ]
 
+/** Calls whose children are a control's label. */
+const LABEL_CALLS = new Set([
+	"button",
+	"Button",
+	"linkButton",
+	"LinkButton",
+	"menuItem",
+	"MenuItem",
+	"textLink",
+	"TextLink",
+])
+/** Option keys that hold a control's label. */
+const isLabelKey = (name) => name === "label" || name.endsWith("Label")
+
+const rootCallOf = (call) => {
+	let cur = call
+	while (
+		cur?.type === "CallExpression" &&
+		cur.callee.type === "MemberExpression" &&
+		!cur.callee.computed &&
+		cur.callee.object.type === "CallExpression"
+	)
+		cur = cur.callee.object
+	return cur
+}
+
+/** A string that is a control's label: a label call's child, or a `label`-style option. */
+const isControlLabel = (node) => {
+	const expr = node.type === "TemplateElement" ? node.parent : node
+	const parent = expr?.parent
+	if (parent?.type === "Property" && parent.value === expr && parent.key.type === "Identifier")
+		return isLabelKey(parent.key.name)
+	const call = parent?.type === "ArrayExpression" ? parent.parent : parent
+	if (call?.type !== "CallExpression") return false
+	if (call.callee.type === "Identifier")
+		return parent?.type === "ArrayExpression" && LABEL_CALLS.has(call.callee.name)
+	if (
+		call.callee.type === "MemberExpression" &&
+		!call.callee.computed &&
+		call.callee.property.name === "children"
+	) {
+		const root = rootCallOf(call)
+		return root.callee.type === "Identifier" && LABEL_CALLS.has(root.callee.name)
+	}
+	return false
+}
+
+/** A control labelled with the word Retry ("Retry sync"); field names like "Retry policy" are text, not controls. */
+const RETRY_LABEL = /\bRetry\b(?!ing)/
+
 const uiCopy = ratcheted("ui-copy", {
 	description: "UI copy follows docs/design-rules.md.",
 	message: '"{{text}}" breaks a copy rule. Write {{fix}} (docs/design-rules.md, Copy).',
@@ -230,6 +266,11 @@ const uiCopy = ratcheted("ui-copy", {
 		const check = (node, text) => {
 			const rule = COPY.find(({ pattern }) => pattern.test(text))
 			if (rule !== undefined) push(node, { text: text.slice(0, 60), fix: rule.fix })
+			else if (RETRY_LABEL.test(text) && isControlLabel(node))
+				push(node, {
+					text: text.slice(0, 60),
+					fix: '"Try again" (or "{verb} again"), the kit error-state\'s label',
+				})
 		}
 		return {
 			Literal(node) {
@@ -257,7 +298,14 @@ const uiCopy = ratcheted("ui-copy", {
 })
 
 /** Kit calls and option keys that hold a one-line empty message. */
-const EMPTY_CALLS = new Set(["emptyTitle", "emptyMessage", "dataTableEmpty", "tableEmpty"])
+const EMPTY_CALLS = new Set([
+	"emptyTitle",
+	"EmptyTitle",
+	"emptyMessage",
+	"EmptyMessage",
+	"dataTableEmpty",
+	"DataTableEmpty",
+])
 const EMPTY_KEYS = new Set(["emptyText", "emptyMessage", "emptyTitle"])
 const isOneLineSentence = (text) => /[^.]\.$/.test(text.trim()) && !/[.?!]\s/.test(text.trim())
 
@@ -293,6 +341,19 @@ const emptyCopy = ratcheted("empty-copy", {
 						continue
 					report(node, strings(argument))
 				}
+				for (const { method, args } of chainAfter(node).calls) {
+					if (method !== "children") continue
+					if (
+						args.some(
+							(argument) =>
+								argument?.type === "CallExpression" ||
+								(argument?.type === "ArrayExpression" &&
+									argument.elements.some((element) => element?.type === "CallExpression")),
+						)
+					)
+						continue
+					report(node, args.flatMap(strings))
+				}
 			},
 			Property(node) {
 				if (node.key.type === "Identifier" && EMPTY_KEYS.has(node.key.name))
@@ -300,6 +361,39 @@ const emptyCopy = ratcheted("empty-copy", {
 			},
 		}
 	},
+})
+
+const firstString = (node) => {
+	if (node?.type === "Literal" && typeof node.value === "string") return node.value
+	if (node?.type === "TemplateLiteral") return node.quasis[0]?.value.cooked ?? ""
+	return undefined
+}
+
+/** The text a call's children array starts with, when its first child is a string. */
+const leadingText = (node) => firstString(node?.type === "ArrayExpression" ? node.elements[0] : undefined)
+
+const failureNotEmpty = ratcheted("failure-not-empty", {
+	description: "A failed load is an error state, not an empty message.",
+	message:
+		'"{{text}}" is a failure drawn as an empty message, with no Try again. Use `errorState` (ui/error-state), `variant: "quiet"` for one line, with the page\'s retry Message.',
+	collect: (_context, push) => ({
+		CallExpression(node) {
+			if (
+				node.callee.type !== "Identifier" ||
+				(node.callee.name !== "emptyMessage" && node.callee.name !== "EmptyMessage")
+			)
+				return
+			const chainedText = chainAfter(node)
+				.calls.filter(({ method }) => method === "children")
+				.flatMap(({ args }) => args)
+				.map((argument) =>
+					argument?.type === "ArrayExpression" ? leadingText(argument) : firstString(argument),
+				)
+				.find((value) => value !== undefined)
+			const text = node.arguments.map(leadingText).find((value) => value !== undefined) ?? chainedText
+			if (text !== undefined && /^Couldn['’]t\b/.test(text)) push(node, { text: text.slice(0, 60) })
+		},
+	}),
 })
 
 const tokenRatchet = (name, description, message, isBad) =>
@@ -315,7 +409,7 @@ const tokenRatchet = (name, description, message, isBad) =>
 const surfaceTranslucency = tokenRatchet(
 	"surface-translucency",
 	"A translucent surface is a surface token.",
-	"`{{token}}` hand-picks a see-through surface. Use `bg-surface-well` (an inset well on a card), `bg-surface-float` with `backdrop-blur-sm` (a label over a chart, map or media) or `bg-scrim` (behind a dialog); a new role gets a new token in tokens.css.",
+	"`{{token}}` hand-picks a see-through surface. Use `bg-surface-well` (an inset well on a card), `bg-surface-float` with `backdrop-blur-sm` (a label over a chart, map or media) `bg-scrim` (behind a dialog) or `bg-scrim-panel` (beside a side panel); a new role gets a new token in tokens.css.",
 	({ utility }) => /^bg-(background|card|popover|sidebar)\/\d+$/.test(utility),
 )
 
@@ -349,7 +443,7 @@ const SHEET_WIDTH = /^!?(?:min-w|max-w|w)-.+$/
 const sheetSize = ratcheted("sheet-size", {
 	description: "A side sheet's width is its `size`.",
 	message:
-		"`{{token}}` sizes a side sheet by hand. Pass `size`: `default` (a form or filters), `detail` (a peek at one item), `wide` (a log, a review, a guide) or `full` (a trace waterfall).",
+		"`{{token}}` sizes a side sheet by hand. Pass `size`: `default` (filters or a few fields), `detail` (a peek at one item), `form` (a create or edit form), `wide` (a log, a review, a guide) or `full` (a trace waterfall).",
 	collect: (_context, push) => ({
 		ObjectExpression(node) {
 			const property = (key) =>
@@ -385,11 +479,15 @@ const oneStepTrail = {
 		docs: { description: "Step progress is drawn by the kit's answerTrail, never hand-rolled." },
 		messages: {
 			oneStepTrail:
-				"A hand-rolled step trail. Use `answerTrail` from `@maple/views/ui/answer-trail` so every wizard shows progress the same way: done steps as answer chips, the current one underlined.",
+				"A hand-rolled step trail. Use `AnswerTrail` from `@maple/views/kit/AnswerTrail` so every wizard shows progress the same way: done steps as answer chips, the current one underlined.",
 		},
 	},
 	create(context) {
-		if ((context.filename ?? context.getFilename()).endsWith("packages/views/src/ui/answer-trail.ts"))
+		const filename = (context.filename ?? context.getFilename()).replaceAll("\\", "/")
+		if (
+			filename.endsWith("packages/views/src/kit/AnswerTrail.ts") ||
+			filename.endsWith("packages/views/src/kit/answer-trail.helpers.ts")
+		)
 			return {}
 		const isStep = (node) => node?.type === "Literal" && node.value === "step"
 		return {
@@ -420,6 +518,7 @@ const oneStepTrail = {
 
 export const consistencyRules = {
 	"empty-copy": emptyCopy,
+	"failure-not-empty": failureNotEmpty,
 	"kit-class-layout-only": kitClassLayoutOnly,
 	"no-arbitrary-z": noArbitraryZ,
 	"no-handrolled-kit-look": noHandrolledKitLook,

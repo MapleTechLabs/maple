@@ -17,7 +17,7 @@ import {
 	RoleName,
 	UserId,
 } from "@maple/primitives"
-import { QueryBuilderQueryDraftSchema } from "./query-engine"
+import { QueryBuilderQueryDraftSchema } from "@maple/query-model"
 import { HttpTaggedError } from "./error-policy"
 import { AnomalySignalType } from "./anomalies"
 
@@ -39,7 +39,7 @@ export const AlertDestinationType = Schema.Literals([
 	identifier: "@maple/AlertDestinationType",
 	title: "Alert Destination Type",
 })
-export type AlertDestinationType = Schema.Schema.Type<typeof AlertDestinationType>
+export type AlertDestinationType = typeof AlertDestinationType.Type
 
 export const AlertSignalType = Schema.Literals([
 	"error_rate",
@@ -63,7 +63,7 @@ export const AlertSignalType = Schema.Literals([
 	identifier: "@maple/AlertSignalType",
 	title: "Alert Signal Type",
 })
-export type AlertSignalType = Schema.Schema.Type<typeof AlertSignalType>
+export type AlertSignalType = typeof AlertSignalType.Type
 
 /** Signal types whose rule another resource owns: hidden from and refused by the generic rule APIs. */
 export const MANAGED_SIGNAL_TYPES = [
@@ -80,7 +80,7 @@ export const AlertGroupByDimension = Schema.String.check(Schema.isMinLength(1), 
 	identifier: "@maple/AlertGroupByDimension",
 	title: "Alert Group By Dimension",
 })
-export type AlertGroupByDimension = Schema.Schema.Type<typeof AlertGroupByDimension>
+export type AlertGroupByDimension = typeof AlertGroupByDimension.Type
 
 export const AlertGroupBy = Schema.Array(AlertGroupByDimension)
 	.pipe(Schema.check(Schema.isMinLength(1)))
@@ -88,7 +88,7 @@ export const AlertGroupBy = Schema.Array(AlertGroupByDimension)
 		identifier: "@maple/AlertGroupBy",
 		title: "Alert Group By",
 	})
-export type AlertGroupBy = Schema.Schema.Type<typeof AlertGroupBy>
+export type AlertGroupBy = typeof AlertGroupBy.Type
 
 export const AlertComparator = Schema.Literals([
 	"gt",
@@ -103,7 +103,7 @@ export const AlertComparator = Schema.Literals([
 	identifier: "@maple/AlertComparator",
 	title: "Alert Comparator",
 })
-export type AlertComparator = Schema.Schema.Type<typeof AlertComparator>
+export type AlertComparator = typeof AlertComparator.Type
 
 /**
  * Comparators that require a second threshold (`thresholdUpper`).
@@ -130,7 +130,7 @@ export const AlertIncidentStatus = Schema.Literals(["open", "resolved"]).annotat
 	identifier: "@maple/AlertIncidentStatus",
 	title: "Alert Incident Status",
 })
-export type AlertIncidentStatus = Schema.Schema.Type<typeof AlertIncidentStatus>
+export type AlertIncidentStatus = typeof AlertIncidentStatus.Type
 
 /**
  * Why an open incident is waiting on telemetry instead of resolving. The
@@ -148,13 +148,20 @@ export const AlertIncidentHoldReason = Schema.Literals([
 	identifier: "@maple/AlertIncidentHoldReason",
 	title: "Alert Incident Hold Reason",
 })
-export type AlertIncidentHoldReason = Schema.Schema.Type<typeof AlertIncidentHoldReason>
+export type AlertIncidentHoldReason = typeof AlertIncidentHoldReason.Type
 
-export const AlertIncidentAckSource = Schema.Literals(["web", "api", "mcp", "slack", "discord"]).annotate({
+export const AlertIncidentAckSource = Schema.Literals([
+	"web",
+	"api",
+	"mcp",
+	"slack",
+	"discord",
+	"mobile",
+]).annotate({
 	identifier: "@maple/AlertIncidentAckSource",
 	title: "Alert Incident Acknowledgement Source",
 })
-export type AlertIncidentAckSource = Schema.Schema.Type<typeof AlertIncidentAckSource>
+export type AlertIncidentAckSource = typeof AlertIncidentAckSource.Type
 
 /**
  * The incident activity log. `ack_cleared` is written by the scheduler when an
@@ -166,11 +173,13 @@ export const AlertIncidentEventType = Schema.Literals([
 	"unacknowledged",
 	"ack_cleared",
 	"paged",
+	"on_call_gap",
+	"resolved",
 ]).annotate({
 	identifier: "@maple/AlertIncidentEventType",
 	title: "Alert Incident Event Type",
 })
-export type AlertIncidentEventType = Schema.Schema.Type<typeof AlertIncidentEventType>
+export type AlertIncidentEventType = typeof AlertIncidentEventType.Type
 
 /** The notifications the public API reports; `acknowledge` stays internal (see AlertEventType). */
 export const AlertNotificationEventType = Schema.Literals([
@@ -182,7 +191,7 @@ export const AlertNotificationEventType = Schema.Literals([
 	identifier: "@maple/AlertEventType",
 	title: "Alert Event Type",
 })
-export type AlertNotificationEventType = Schema.Schema.Type<typeof AlertNotificationEventType>
+export type AlertNotificationEventType = typeof AlertNotificationEventType.Type
 
 /**
  * Every delivery the queue sends. `acknowledge` (a PagerDuty sync) is kept out of the public API:
@@ -198,13 +207,13 @@ export const AlertEventType = Schema.Literals([
 
 export const isAlertNotificationEventType = (type: AlertEventType): type is AlertNotificationEventType =>
 	type !== "acknowledge"
-export type AlertEventType = Schema.Schema.Type<typeof AlertEventType>
+export type AlertEventType = typeof AlertEventType.Type
 
 export const AlertEvaluationStatus = Schema.Literals(["breached", "healthy", "skipped"]).annotate({
 	identifier: "@maple/AlertEvaluationStatus",
 	title: "Alert Evaluation Status",
 })
-export type AlertEvaluationStatus = Schema.Schema.Type<typeof AlertEvaluationStatus>
+export type AlertEvaluationStatus = typeof AlertEvaluationStatus.Type
 
 /**
  * Status of a recorded check row in the audit trail. Superset of
@@ -216,7 +225,7 @@ export const AlertCheckStatus = Schema.Literals(["breached", "healthy", "skipped
 	identifier: "@maple/AlertCheckStatus",
 	title: "Alert Check Status",
 })
-export type AlertCheckStatus = Schema.Schema.Type<typeof AlertCheckStatus>
+export type AlertCheckStatus = typeof AlertCheckStatus.Type
 
 /**
  * Why a check was skipped: the window had no data, fewer samples than the
@@ -226,7 +235,7 @@ export const AlertSkipReason = Schema.Literals(["no_data", "below_min_samples", 
 	identifier: "@maple/AlertSkipReason",
 	title: "Alert Skip Reason",
 })
-export type AlertSkipReason = Schema.Schema.Type<typeof AlertSkipReason>
+export type AlertSkipReason = typeof AlertSkipReason.Type
 
 const ChannelLabel = Schema.String.pipe(Schema.check(Schema.isMinLength(1), Schema.isTrimmed()))
 
@@ -285,12 +294,12 @@ export const AlertThreshold = Schema.Struct({
 	/** Escalation chain an incident at this tier starts, on top of its destinations. */
 	escalationChainId: Schema.optionalKey(Schema.NullOr(EscalationChainId)),
 }).annotate({ identifier: "@maple/AlertThreshold", title: "Alert Threshold" })
-export type AlertThreshold = Schema.Schema.Type<typeof AlertThreshold>
+export type AlertThreshold = typeof AlertThreshold.Type
 
 export const AlertThresholds = Schema.NonEmptyArray(AlertThreshold)
 	.check(Schema.isMaxLength(2))
 	.annotate({ identifier: "@maple/AlertThresholds", title: "Alert Thresholds" })
-export type AlertThresholds = Schema.Schema.Type<typeof AlertThresholds>
+export type AlertThresholds = typeof AlertThresholds.Type
 
 export const ALERT_SEVERITY_RANK = { warning: 1, critical: 2 } as const satisfies Record<
 	AlertSeverity,
@@ -558,7 +567,7 @@ export const AlertDestinationCreateRequest = Schema.Union([
 	ChatAlertDestinationConfig,
 	LinearAlertDestinationConfig,
 ])
-export type AlertDestinationCreateRequest = Schema.Schema.Type<typeof AlertDestinationCreateRequest>
+export type AlertDestinationCreateRequest = typeof AlertDestinationCreateRequest.Type
 
 export class UpdatePagerDutyAlertDestinationConfig extends Schema.Class<UpdatePagerDutyAlertDestinationConfig>(
 	"UpdatePagerDutyAlertDestinationConfig",
@@ -686,7 +695,7 @@ export const AlertDestinationUpdateRequest = Schema.Union([
 		...UpdateLinearAlertDestinationConfig.fields,
 	}),
 ])
-export type AlertDestinationUpdateRequest = Schema.Schema.Type<typeof AlertDestinationUpdateRequest>
+export type AlertDestinationUpdateRequest = typeof AlertDestinationUpdateRequest.Type
 
 export class AlertDestinationDocument extends Schema.Class<AlertDestinationDocument>(
 	"AlertDestinationDocument",
@@ -754,7 +763,7 @@ export const AlertNotificationTemplateOverride = Schema.Struct({
 	title: Schema.optionalKey(Schema.NullOr(TemplateString)),
 	body: Schema.optionalKey(Schema.NullOr(TemplateString)),
 }).annotate({ identifier: "@maple/AlertNotificationTemplateOverride" })
-export type AlertNotificationTemplateOverride = Schema.Schema.Type<typeof AlertNotificationTemplateOverride>
+export type AlertNotificationTemplateOverride = typeof AlertNotificationTemplateOverride.Type
 
 /**
  * User-customizable notification message. `title` + Markdown `body` use
@@ -770,7 +779,7 @@ export const AlertNotificationTemplate = Schema.Struct({
 		Schema.NullOr(Schema.Record(Schema.String, AlertNotificationTemplateOverride)),
 	),
 }).annotate({ identifier: "@maple/AlertNotificationTemplate" })
-export type AlertNotificationTemplate = Schema.Schema.Type<typeof AlertNotificationTemplate>
+export type AlertNotificationTemplate = typeof AlertNotificationTemplate.Type
 
 /**
  * The variables available to notification templates. Every value is a
@@ -1066,6 +1075,8 @@ export class AlertIncidentDocument extends Schema.Class<AlertIncidentDocument>("
 	/** Display name of whoever acknowledged, as the source reported it. */
 	acknowledgedByName: Schema.NullOr(Schema.String),
 	acknowledgedVia: Schema.NullOr(AlertIncidentAckSource),
+	/** When the incident was first acknowledged; kept after it is unacknowledged or resolves. */
+	firstAcknowledgedAt: Schema.NullOr(IsoDateTimeString),
 	errorIssueId: Schema.NullOr(ErrorIssueId),
 	/** Anomaly rules only: the anomaly incident this alert incident pages on. */
 	anomalyIncidentId: Schema.optionalKey(Schema.NullOr(AnomalyIncidentId)),
@@ -1084,13 +1095,13 @@ export const AlertIncidentPage = Schema.Struct({
 	userId: UserId,
 	/** The member's display name, or null when the directory could not name them. */
 	name: Schema.NullOr(Schema.String),
-	/** `email`, or the chat connector of the direct message (`slack`, `discord`). */
+	/** `email`, `push` (their phones), or the chat connector of the direct message (`slack`, `discord`). */
 	channel: Schema.String,
 	status: AlertIncidentPageStatus,
 	/** Why it was not sent, for a `failed` or `skipped` page. */
 	errorMessage: Schema.NullOr(Schema.String),
 })
-export type AlertIncidentPage = Schema.Schema.Type<typeof AlertIncidentPage>
+export type AlertIncidentPage = typeof AlertIncidentPage.Type
 
 export class AlertIncidentEventDocument extends Schema.Class<AlertIncidentEventDocument>(
 	"AlertIncidentEventDocument",
@@ -1104,6 +1115,8 @@ export class AlertIncidentEventDocument extends Schema.Class<AlertIncidentEventD
 	source: Schema.NullOr(AlertIncidentAckSource),
 	/** Set on a `paged` event. */
 	page: Schema.optionalKey(AlertIncidentPage),
+	/** Set on an `on_call_gap` event: the schedules that had nobody on call. */
+	detail: Schema.optionalKey(Schema.String),
 	createdAt: IsoDateTimeString,
 }) {}
 
@@ -1160,7 +1173,8 @@ export class AlertForbiddenError extends HttpTaggedError<AlertForbiddenError>()(
 		message: "You do not have permission to perform this alert operation.",
 		retry: "never",
 		recovery: "request_access",
-		exposure: "redacted",
+		// Every message names the permission or scope missing, which is what the viewer needs.
+		exposure: "public_message",
 	},
 ) {}
 
@@ -1531,7 +1545,7 @@ export const AlertIncidentTransition = Schema.Literals(["none", "opened", "conti
 	identifier: "@maple/AlertIncidentTransition",
 	title: "Alert Incident Transition",
 })
-export type AlertIncidentTransition = Schema.Schema.Type<typeof AlertIncidentTransition>
+export type AlertIncidentTransition = typeof AlertIncidentTransition.Type
 
 export class AlertCheckDocument extends Schema.Class<AlertCheckDocument>("AlertCheckDocument")({
 	timestamp: IsoDateTimeString,

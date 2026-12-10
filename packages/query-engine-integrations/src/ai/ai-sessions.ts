@@ -129,20 +129,21 @@ import {
 	inSubquery,
 	param,
 	QueryBuilderDefect,
-	unionAll,
-	type CHUnionQuery,
+	type CHQuery,
 	type ColumnAccessor,
+	type ColumnDefs,
 } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { exactDateTime64, inTraces, orgIdParam, paramTraceWindow } from "@maple/query-engine/ch/tables"
 import { CHNumber } from "@maple/query-engine/ch/schema"
+import { type AiEvaluationMatch, aiEvaluationMatchSubqueries, likeLiteral } from "@maple/query-engine/ch"
 import {
 	AI_SESSION_SPANS_MAX_SPANS,
 	AI_SESSION_SUMMARY_MAX_TURNS,
 	type AiSessionSortDir,
 	type AiSessionSortKey,
 	type AiSessionSpanScope,
-} from "@maple/domain/http"
+} from "@maple/domain/http/ai-sessions"
 import {
 	MAPLE_AI_SESSION_ID_ATTR,
 	MAPLE_AI_STAMP_ATTRS,
@@ -310,28 +311,28 @@ const mapFilterKeys = (
  * The filters the page and the list share; both apply them on `ai_trace_index`,
  * each as a per-trace existence test — see `indexTraces`. One per index
  * column, so each selects exactly the population `aiSessionFacetsQuery`
- * counted for it.
+ * counted for it. Callers forward request fields, so an undefined filter is no filter.
  */
 export interface AiSessionFilterOpts {
-	readonly vendorIds?: readonly string[]
-	readonly serviceNames?: readonly string[]
-	readonly deploymentEnvs?: readonly string[]
-	readonly models?: readonly string[]
-	readonly agentNames?: readonly string[]
-	readonly toolNames?: readonly string[]
+	readonly vendorIds?: readonly string[] | undefined
+	readonly serviceNames?: readonly string[] | undefined
+	readonly deploymentEnvs?: readonly string[] | undefined
+	readonly models?: readonly string[] | undefined
+	readonly agentNames?: readonly string[] | undefined
+	readonly toolNames?: readonly string[] | undefined
 	/**
 	 * A session id or trace id, or the leading characters of one — what a
 	 * reader pastes from a ticket, a log line, or the list row itself. Matched
 	 * as a prefix against both id columns of the index.
 	 */
-	readonly search?: string
+	readonly search?: string | undefined
 }
 
 export interface AiSessionPageOpts extends AiSessionFilterOpts {
 	/** Sessions returned, most recently started first unless `sortBy` says otherwise. */
-	readonly limit?: number
+	readonly limit?: number | undefined
 	/** Sessions skipped before `limit` applies — the list's next page. */
-	readonly offset?: number
+	readonly offset?: number | undefined
 	// Session-level filters — `HAVING` on the ranked session row, over the
 	// measures the index carries per span (migration 0026). A failure here is
 	// a failed AGENT span; the row's `errorSpanCount` counts every span of the
@@ -339,28 +340,31 @@ export interface AiSessionPageOpts extends AiSessionFilterOpts {
 	// badge and not matched by the filter. A duration here is the extent of
 	// the agent spans, which the true extent trails by minutes at most (see
 	// `FAN_OUT_PAD_SECONDS`).
-	readonly hasErrors?: boolean
+	readonly hasErrors?: boolean | undefined
 	/** Drop the `trace:` sessions — traces whose vendor exposes no session key. */
-	readonly excludeTraceSessions?: boolean
-	readonly durationMinMs?: number
-	readonly durationMaxMs?: number
-	readonly costMin?: number
-	readonly costMax?: number
-	readonly tokensMin?: number
-	readonly tokensMax?: number
-	readonly llmCallsMin?: number
-	readonly llmCallsMax?: number
-	readonly toolCallsMin?: number
-	readonly toolCallsMax?: number
-	readonly sortBy?: AiSessionSortKey
-	readonly sortDir?: AiSessionSortDir
+	readonly excludeTraceSessions?: boolean | undefined
+	readonly durationMinMs?: number | undefined
+	readonly durationMaxMs?: number | undefined
+	readonly costMin?: number | undefined
+	readonly costMax?: number | undefined
+	readonly tokensMin?: number | undefined
+	readonly tokensMax?: number | undefined
+	readonly llmCallsMin?: number | undefined
+	readonly llmCallsMax?: number | undefined
+	readonly toolCallsMin?: number | undefined
+	readonly toolCallsMax?: number | undefined
+	/** Only sessions with a latest score of this evaluator and verdict in the window: a session-scope
+	 *  score naming the session, or a score of one of its traces. */
+	readonly evaluation?: AiEvaluationMatch | undefined
+	readonly sortBy?: AiSessionSortKey | undefined
+	readonly sortDir?: AiSessionSortDir | undefined
 	/**
 	 * The page to read, as `aiSessionRankQuery` ranked it under the same
 	 * filters: the read then covers these sessions alone, over the page's own
 	 * bounds (`fanOutStart`/`fanOutEnd`) and never past the window's `endTime`,
 	 * and neither pages nor filters again. Never empty — see `AiSessionDetailsOpts`.
 	 */
-	readonly sessionIds?: readonly string[]
+	readonly sessionIds?: readonly string[] | undefined
 }
 
 export interface AiSessionPageOutput {
@@ -466,7 +470,7 @@ export function idSearchPattern(search: string): string {
 		needle = Str.slice(MAPLE_AI_TRACE_SESSION_PREFIX.length)(needle)
 	}
 	while (Str.endsWith("…")(needle)) needle = Str.slice(0, -1)(needle)
-	return `${Str.replace(/[\\%_]/g, "\\$&")(needle)}%`
+	return `${likeLiteral(needle)}%`
 }
 
 /** Distinct models/agents collected per trace for the list row. */
@@ -720,6 +724,22 @@ const indexSessions = <Bounds extends IndexBounds>(
 		}))
 		.groupBy("sessionId")
 
+/** The session each scored trace is filed under, over the window's whole index. */
+const sessionsOfScoredTraces = (traceIds: ReturnType<typeof aiEvaluationMatchSubqueries>["traceIds"]) =>
+	fromQuery(
+		from(Datasources.aiTraceIndex)
+			.select(($) => ({ traceId: $.TraceId, sessionId: sessionKey(CH.max_($.SessionId), $.TraceId) }))
+			.where(($) => [
+				$.OrgId.eq(orgIdParam),
+				$.Timestamp.gte(param.dateTime("startTime")),
+				$.Timestamp.lte(param.dateTime("endTime")),
+				inSubquery($.TraceId, traceIds),
+			])
+			.groupBy("traceId")
+			.having(($) => [isSessionTraceCond($)]),
+		"scored_traces",
+	).select(($) => ({ sessionId: $.sessionId }))
+
 /**
  * The page: which sessions the list shows, in what order, and everything a
  * row shows about them that the index can answer — the read the list renders
@@ -776,6 +796,7 @@ const pagePlan = (opts: AiSessionPageOpts) => {
 	// The `HAVING` and `WHERE` levels see the aliases by name only.
 	const column = {
 		sessionId: CH.dynamicColumn("sessionId", T.string),
+		traceId: CH.dynamicColumn("traceId", T.string),
 		errorAgentSpans: CH.dynamicColumn<number>("errorAgentSpans", T.float64),
 		agentDurationMs: CH.dynamicColumn<number>("agentDurationMs", T.float64),
 		cost: CH.dynamicColumn<number>("cost", T.float64),
@@ -828,6 +849,14 @@ const pagePlan = (opts: AiSessionPageOpts) => {
 		CH.when(opts.durationMaxMs, (v) => column.agentDurationMs.lte(v)),
 		CH.when(opts.toolCallsMin, (v) => column.toolCalls.gte(v)),
 		CH.when(opts.toolCallsMax, (v) => column.toolCalls.lte(v)),
+		// A score on any trace of the session matches the whole session: the scored traces resolve to
+		// sessions over the whole index, not over the traces the other filters kept.
+		CH.when(opts.evaluation, (match) => {
+			const scored = aiEvaluationMatchSubqueries(match)
+			return inSubquery(column.sessionId, scored.sessionIds).or(
+				inSubquery(column.sessionId, sessionsOfScoredTraces(scored.traceIds)),
+			)
+		}),
 	]
 	return { column, order, ranksOnSession, paged, sessionFilters }
 }
@@ -1166,54 +1195,84 @@ export type AiSessionFacetType = "vendor" | "service" | "environment" | "model" 
  * `uniqExact` rather than `uniq`: session counts are small enough that the exact
  * aggregate costs nothing, and the number has to agree with the list beside it.
  */
-export function aiSessionFacetsQuery(): CHUnionQuery<AiSessionFacetsOutput> {
-	const facet = (
-		facetType: AiSessionFacetType,
-		name: ($: ColumnAccessor<typeof Datasources.aiTraceIndex.columns>) => CH.Expr<string>,
-	) => {
-		const perTrace = from(Datasources.aiTraceIndex)
-			.select(($) => ({
-				traceId: $.TraceId,
-				// Over EVERY span of the trace, not only those carrying the value:
-				// the session id sits on the turn-owning span and the model on the
-				// chat span beneath it, so keying the trace off the value-bearing
-				// rows alone would file it as a sessionless trace of its own — and
-				// count a session once per trace that names the value. A blank
-				// option filters nothing and is not offered, hence the `If`; a trace
-				// naming nothing yields no row from the `arrayJoin` below.
-				rawSessionId: CH.max_($.SessionId),
-				names: CH.groupUniqArrayIf(MAX_NAMES_PER_TRACE)(name($), name($).neq("")),
-			}))
-			.where(($) => [
-				// Every UNION ALL branch reads a table, so every branch carries the org
-				// predicate itself — see this file's header.
-				$.OrgId.eq(orgIdParam),
-				$.Timestamp.gte(param.dateTime("startTime")),
-				$.Timestamp.lte(param.dateTime("endTime")),
-			])
-			.groupBy("traceId")
-			// The list's population, so a facet never counts a session it cannot show.
-			.having(($) => [isSessionTraceCond($)])
+export function aiSessionFacetsQuery(): CHQuery<ColumnDefs, AiSessionFacetsOutput> {
+	const perTrace = from(Datasources.aiTraceIndex)
+		.select(($) => ({
+			traceId: $.TraceId,
+			// Over EVERY span of the trace, not only those carrying the value:
+			// the session id sits on the turn-owning span and the model on the
+			// chat span beneath it, so keying the trace off the value-bearing
+			// rows alone would file it as a sessionless trace of its own — and
+			// count a session once per trace that names the value. A blank
+			// option filters nothing and is not offered, hence the `If`; a trace
+			// naming nothing yields no row from the `arrayJoin` below.
+			rawSessionId: CH.max_($.SessionId),
+			vendors: CH.groupUniqArrayIf(MAX_NAMES_PER_TRACE)($.VendorId, $.VendorId.neq("")),
+			services: CH.groupUniqArrayIf(MAX_NAMES_PER_TRACE)($.ServiceName, $.ServiceName.neq("")),
+			environments: CH.groupUniqArrayIf(MAX_NAMES_PER_TRACE)(
+				$.DeploymentEnv,
+				$.DeploymentEnv.neq(""),
+			),
+			models: CH.groupUniqArrayIf(MAX_NAMES_PER_TRACE)($.Model, $.Model.neq("")),
+			agents: CH.groupUniqArrayIf(MAX_NAMES_PER_TRACE)($.AgentName, $.AgentName.neq("")),
+			tools: CH.groupUniqArrayIf(MAX_NAMES_PER_TRACE)($.ToolName, $.ToolName.neq("")),
+		}))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			$.Timestamp.gte(param.dateTime("startTime")),
+			$.Timestamp.lte(param.dateTime("endTime")),
+		])
+		.groupBy("traceId")
+		// The list's population, so a facet never counts a session it cannot show.
+		.having(($) => [isSessionTraceCond($)])
 
-		return fromQuery(perTrace, "facet_traces")
-			.select(($) => ({
-				name: CH.arrayJoin($.names),
-				count: CH.uniqExact(sessionKey($.rawSessionId, $.traceId)),
-				facetType: CH.lit(facetType),
-			}))
-			.groupBy("name")
-			.orderBy(["count", "desc"])
-			.limit(50)
-	}
+	const unnested = fromQuery(perTrace, "facet_traces").select(($) => ({
+		traceId: $.traceId,
+		rawSessionId: $.rawSessionId,
+		facet: CH.untypedExpr(
+			"arrayJoin(arrayConcat(" +
+				"arrayMap(n -> tuple('vendor', toString(n)), vendors), " +
+				"arrayMap(n -> tuple('service', toString(n)), services), " +
+				"arrayMap(n -> tuple('environment', toString(n)), environments), " +
+				"arrayMap(n -> tuple('model', toString(n)), models), " +
+				"arrayMap(n -> tuple('agent', toString(n)), agents), " +
+				"arrayMap(n -> tuple('tool', toString(n)), tools)))",
+		),
+	}))
 
-	return unionAll(
-		facet("vendor", ($) => $.VendorId),
-		facet("service", ($) => $.ServiceName),
-		facet("environment", ($) => $.DeploymentEnv),
-		facet("model", ($) => $.Model),
-		facet("agent", ($) => $.AgentName),
-		facet("tool", ($) => $.ToolName),
-	).format("JSON")
+	const counted = fromQuery(unnested, "facet_entries")
+		.select(($) => ({
+			name: CH.rawExpr("tupleElement(facet, 2)", T.string),
+			count: CH.uniqExact(sessionKey($.rawSessionId, $.traceId)),
+			facetType: CH.rawExpr("tupleElement(facet, 1)", T.string),
+		}))
+		.groupBy("facetType", "name")
+
+	const ranked = fromQuery(counted, "facet_counts").select(($) => ({
+		name: $.name,
+		count: $.count,
+		facetType: $.facetType,
+		facetRank: CH.over(
+			CH.rawExpr("row_number()", T.uint64),
+			CH.windowSpec({
+				partitionBy: [$.facetType],
+				orderBy: [
+					[$.count, "desc"],
+					[$.name, "asc"],
+				],
+			}),
+		),
+	}))
+
+	return fromQuery(ranked, "facet_ranked")
+		.select(($) => ({
+			name: $.name,
+			count: $.count,
+			facetType: $.facetType,
+		}))
+		.where(($) => [$.facetRank.lte(50)])
+		.orderBy(["facetType", "asc"], ["count", "desc"], ["name", "asc"])
+		.format("JSON")
 }
 
 /** The session measures the list's range filters read, by the name the list row gives each. */
@@ -1390,11 +1449,11 @@ export function aiTraceWindowQuery() {
 }
 
 export interface AiSessionSpansOpts {
-	readonly limit?: number
+	readonly limit?: number | undefined
 	/** `all` when absent. See `AiSessionSpanScope` in `@maple/domain/http`. */
-	readonly scope?: AiSessionSpanScope
+	readonly scope?: AiSessionSpanScope | undefined
 	/** Spans strictly after this `(timestamp, spanId)` position — the previous page's last row. */
-	readonly after?: { readonly timestamp: string; readonly spanId: string }
+	readonly after?: { readonly timestamp: string; readonly spanId: string } | undefined
 }
 
 export interface AiTraceSpansOpts extends AiSessionSpansOpts {
@@ -1402,7 +1461,7 @@ export interface AiTraceSpansOpts extends AiSessionSpansOpts {
 	 * Read these traces rather than the one `traceId` param names. For the
 	 * per-turn read the detail page makes: the turn already knows its traces.
 	 */
-	readonly traceIds?: readonly string[]
+	readonly traceIds?: readonly string[] | undefined
 }
 
 export const aiSessionSpansRowSchema = Schema.Struct({
@@ -1784,6 +1843,31 @@ export function aiTraceTotalsQuery() {
 			$.Timestamp.lte(param.dateTime("endTime")),
 			inTraces((id) => id.eq(param.string("traceId")), paramTraceWindow()),
 		])
+		.format("JSON")
+}
+
+/** Responses one read resolves: a session's model calls, or an evaluator page's scores. */
+export const AI_RESPONSE_SPANS_LIMIT = 2_000
+
+/**
+ * The span each provider response (`gen_ai.response.id`) came from, for evaluation scores that name
+ * only a response. By the traces' model calls, or by the responses themselves. A response two
+ * traces observed (the app's span and a gateway's mirror) resolves to either.
+ */
+export function aiResponseSpansQuery(
+	by: { readonly traceIds: readonly string[] } | { readonly responseIds: readonly string[] },
+) {
+	return from(Datasources.aiTraceIndex)
+		.select(($) => ({ responseId: $.ResponseId, traceId: CH.any_($.TraceId), spanId: CH.any_($.SpanId) }))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			$.Timestamp.gte(param.dateTime("startTime")),
+			$.Timestamp.lte(param.dateTime("endTime")),
+			$.ResponseId.neq(""),
+			"traceIds" in by ? CH.inList($.TraceId, by.traceIds) : CH.inList($.ResponseId, by.responseIds),
+		])
+		.groupBy("responseId")
+		.limit(AI_RESPONSE_SPANS_LIMIT)
 		.format("JSON")
 }
 

@@ -1,17 +1,42 @@
-import { dark } from "@clerk/themes"
+// Clerk's prebuilt `dark` theme, inlined. It stays a base theme: Clerk resolves each layer on its
+// own, so our legacy keys below (colorText, colorInputBackground) still beat its canonical ones.
+const clerkDarkBaseTheme = {
+	variables: {
+		colorBackground: "#212126",
+		colorNeutral: "white",
+		colorPrimary: "#ffffff",
+		colorPrimaryForeground: "black",
+		colorForeground: "white",
+		colorInputForeground: "white",
+		colorInput: "#26262B",
+	},
+	// Dark-on-light provider marks would vanish on the dark card.
+	elements: {
+		providerIcon__apple: { filter: "invert(1)" },
+		providerIcon__github: { filter: "invert(1)" },
+		providerIcon__okx_wallet: { filter: "invert(1)" },
+		providerIcon__vercel: { filter: "invert(1)" },
+		activeDeviceIcon: {
+			"--cl-chassis-bottom": "#d2d2d2",
+			"--cl-chassis-back": "#e6e6e6",
+			"--cl-chassis-screen": "#e6e6e6",
+			"--cl-screen": "#111111",
+		},
+	},
+}
 
 // Provider-wide theme: every Clerk surface (user button popover, re-verification
 // modal, organization switcher) keeps its own card chrome on top of these tokens.
 export const clerkAppearance = {
-	baseTheme: dark,
+	baseTheme: clerkDarkBaseTheme,
 	variables: {
-		colorBackground: "oklch(0.207 0.008 67)",
-		colorInputBackground: "oklch(0.33 0.015 72)",
-		colorText: "oklch(0.91 0.016 74)",
-		colorTextSecondary: "oklch(0.603 0.023 72)",
-		colorPrimary: "oklch(0.714 0.154 59)",
+		colorBackground: "oklch(0.19 0.005 70)",
+		colorInputBackground: "oklch(0.3 0.006 70)",
+		colorText: "oklch(0.955 0.005 80)",
+		colorTextSecondary: "oklch(0.7 0.009 75)",
+		colorPrimary: "oklch(0.74 0.15 62)",
 		colorDanger: "oklch(0.654 0.176 30)",
-		colorInputText: "oklch(0.91 0.016 74)",
+		colorInputText: "oklch(0.955 0.005 80)",
 		borderRadius: "0px",
 		fontFamily: "'Geist Mono Variable', monospace",
 	},
@@ -30,22 +55,22 @@ export const clerkAuthCardAppearance = {
 		// Clerk derives every border, hover fill and backdrop from `colorNeutral`,
 		// whose dark-theme default is white — which put neutral-white hairlines on a
 		// warm-gray canvas. Seeding it with our foreground keeps the whole card warm.
-		colorNeutral: "oklch(0.91 0.016 74)",
-		colorForeground: "oklch(0.91 0.016 74)",
-		colorMutedForeground: "oklch(0.603 0.023 72)",
-		colorMuted: "oklch(0.26 0.012 67)",
-		colorBorder: "oklch(0.33 0.015 72)",
+		colorNeutral: "oklch(0.955 0.005 80)",
+		colorForeground: "oklch(0.955 0.005 80)",
+		colorMutedForeground: "oklch(0.7 0.009 75)",
+		colorMuted: "oklch(0.245 0.005 70)",
+		colorBorder: "oklch(0.26 0.005 70)",
 		// The form is unboxed on --background, so a field needs its own tonal step to
 		// read as a field: --input at the 32% the app's own <Input> uses, flattened.
-		colorInput: "oklch(0.246 0.01 70)",
-		colorInputBackground: "oklch(0.246 0.01 70)",
-		colorInputForeground: "oklch(0.91 0.016 74)",
+		colorInput: "oklch(0.225 0.005 70)",
+		colorInputBackground: "oklch(0.225 0.005 70)",
+		colorInputForeground: "oklch(0.955 0.005 80)",
 		// Clerk's default is #000 on the accent; the system bans pure black.
-		colorPrimaryForeground: "oklch(0.207 0.008 67)",
-		colorRing: "oklch(0.58 0.02 65)",
+		colorPrimaryForeground: "oklch(0.18 0.01 62)",
+		colorRing: "oklch(0.6 0.01 70)",
 		colorWarning: "oklch(0.8 0.15 84)",
 		colorSuccess: "oklch(0.658 0.134 151)",
-		colorShadow: "oklch(0.207 0.008 67)",
+		colorShadow: "oklch(0.19 0.005 70)",
 	},
 	layout: {
 		logoPlacement: "none" as const,

@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
+import { nth } from "@maple/backend/testing/nth"
 import { generateKeyPairSync } from "node:crypto"
 import {
 	ConfigProvider,
@@ -67,6 +68,7 @@ const INSTALLATION = Schema.decodeSync(VcsInstallation)({
 	suspendedAt: null,
 	ciTracesEnabled: true,
 	auditLogEnabled: true,
+	auditCategories: {},
 	repositoryDiscovery: null,
 	installedByUserId: "user_1",
 	createdAt: 0,
@@ -101,7 +103,7 @@ const providerLayer = (
 		requests.push(url)
 		bodies.push(body ?? "")
 		authorizations.push(headers["authorization"])
-		return responses[next++]
+		return nth(responses, next++)
 	})
 	return Layer.effect(GithubProvider, GithubProvider.make).pipe(
 		Layer.provide(
@@ -155,7 +157,7 @@ describe("GithubProvider pull requests", () => {
 			assert.strictEqual(prs[2]?.isDraft, true)
 			assert.strictEqual(prs[0]?.headRef, "fix/null-customer")
 
-			const listUrl = requests[1]
+			const listUrl = nth(requests, 1)
 			assert.match(listUrl, /\/repos\/octo\/shop\/pulls\?/)
 			assert.match(listUrl, /state=all/)
 			assert.match(listUrl, /sort=updated/)
@@ -173,7 +175,7 @@ describe("GithubProvider pull requests", () => {
 			yield* Effect.gen(function* () {
 				const provider = yield* GithubProvider
 				yield* provider.fetchPullRequests(INSTALLATION, REPO, { limit: 5_000 })
-				assert.match(requests[1], /per_page=100/)
+				assert.match(nth(requests, 1), /per_page=100/)
 			}).pipe(Effect.provide(layer))
 		}),
 	)
@@ -189,7 +191,7 @@ describe("GithubProvider pull requests", () => {
 			const pr = yield* provider.fetchPullRequest(INSTALLATION, REPO, 612)
 			assert.isTrue(Option.isSome(pr))
 			assert.strictEqual(Option.getOrThrow(pr).state, "closed")
-			assert.match(requests[1], /\/repos\/octo\/shop\/pulls\/612$/)
+			assert.match(nth(requests, 1), /\/repos\/octo\/shop\/pulls\/612$/)
 		}).pipe(Effect.provide(layer))
 	})
 
@@ -233,6 +235,32 @@ describe("GithubProvider commits", () => {
 			yield* Effect.gen(function* () {
 				const provider = yield* GithubProvider
 				const exit = yield* Effect.exit(provider.fetchCommit(INSTALLATION, REPO, sha))
+				assert.isTrue(Exit.isFailure(exit))
+			}).pipe(Effect.provide(layer))
+		}),
+	)
+})
+
+describe("GithubProvider workflow job annotations", () => {
+	it.effect("answers no annotations for a check run GitHub no longer has", () =>
+		Effect.gen(function* () {
+			const layer = providerLayer([tokenResponse(), jsonResponse({ message: "Not Found" }, 404)])
+			yield* Effect.gen(function* () {
+				const provider = yield* GithubProvider
+				const annotations = yield* provider.fetchWorkflowJobAnnotations(INSTALLATION, REPO, "991")
+				assert.deepStrictEqual(annotations, [])
+			}).pipe(Effect.provide(layer))
+		}),
+	)
+
+	it.effect("still fails when GitHub refuses for another reason", () =>
+		Effect.gen(function* () {
+			const layer = providerLayer([tokenResponse(), jsonResponse({ message: "Bad credentials" }, 401)])
+			yield* Effect.gen(function* () {
+				const provider = yield* GithubProvider
+				const exit = yield* Effect.exit(
+					provider.fetchWorkflowJobAnnotations(INSTALLATION, REPO, "991"),
+				)
 				assert.isTrue(Exit.isFailure(exit))
 			}).pipe(Effect.provide(layer))
 		}),
@@ -319,14 +347,14 @@ describe("GithubProvider publishing a review", () => {
 			})
 			assert.equal(started.url, "https://github.com/octo/shop/runs/7")
 			assert.include(requests[1], "/commits/abc123/check-runs?check_name=Maple%20%2F%20observability")
-			assert.isTrue(Str.endsWith("/repos/octo/shop/check-runs")(requests[2]))
+			assert.isTrue(Str.endsWith("/repos/octo/shop/check-runs")(nth(requests, 2)))
 			assert.include(bodies[2], `"status":"in_progress"`)
 			assert.notInclude(bodies[2], "conclusion")
 
 			const published = yield* provider.publishPullRequestReview(INSTALLATION, REPO, publication())
 			assert.equal(published.checkRunUrl, "https://github.com/octo/shop/runs/7")
 			// The running one is moved on, not duplicated.
-			assert.isTrue(Str.endsWith("/repos/octo/shop/check-runs/7")(requests[4]))
+			assert.isTrue(Str.endsWith("/repos/octo/shop/check-runs/7")(nth(requests, 4)))
 			assert.include(bodies[4], `"conclusion":"success"`)
 			assert.notInclude(bodies[4], "head_sha")
 		}).pipe(Effect.provide(layer))
@@ -1045,7 +1073,9 @@ describe("GithubProvider reading why a CI job failed", () => {
 			const provider = yield* GithubProvider
 			const annotations = yield* provider.fetchWorkflowJobAnnotations(INSTALLATION, REPO, "555")
 			assert.isTrue(
-				Str.endsWith("/repos/octo/shop/check-runs/555/annotations?per_page=100&page=1")(requests[1]),
+				Str.endsWith("/repos/octo/shop/check-runs/555/annotations?per_page=100&page=1")(
+					nth(requests, 1),
+				),
 			)
 			assert.deepStrictEqual(annotations, [
 				{
@@ -1106,7 +1136,7 @@ describe("GithubProvider reading a CI job's log", () => {
 			const lines = yield* provider
 				.streamWorkflowJobLog(INSTALLATION, REPO, "555")
 				.pipe(Stream.runCollect)
-			assert.isTrue(Str.endsWith("/repos/octo/shop/actions/jobs/555/logs")(requests[1]))
+			assert.isTrue(Str.endsWith("/repos/octo/shop/actions/jobs/555/logs")(nth(requests, 1)))
 			assert.strictEqual(authorizations[1], "token installation-token")
 			assert.strictEqual(requests[2], SIGNED_URL)
 			assert.isUndefined(authorizations[2])
@@ -1133,7 +1163,7 @@ describe("GithubProvider reading a CI job's log", () => {
 				assert.isFalse(yield* provider.canReadWorkflowLogs(INSTALLATION))
 				assert.isFalse(yield* provider.canReadWorkflowLogs(INSTALLATION))
 				assert.lengthOf(requests, 1)
-				assert.isTrue(Str.endsWith("/app/installations/42/access_tokens")(requests[0]))
+				assert.isTrue(Str.endsWith("/app/installations/42/access_tokens")(nth(requests, 0)))
 			}).pipe(Effect.provide(layer))
 		},
 	)
@@ -1245,13 +1275,43 @@ describe("GithubProvider hiding earlier review comments", () => {
 					keep: "<!-- maple-pr-review r3 0 -->",
 				})
 				assert.equal(hidden, 1)
-				assert.deepEqual(JSON.parse(bodies[2]).variables, { ids: ["IC_1", "IC_2"] })
+				assert.deepEqual(JSON.parse(nth(bodies, 2)).variables, { ids: ["IC_1", "IC_2"] })
 				assert.include(bodies[3], "classifier: OUTDATED")
-				assert.deepEqual(JSON.parse(bodies[3]).variables, { id: "IC_2" })
+				assert.deepEqual(JSON.parse(nth(bodies, 3)).variables, { id: "IC_2" })
 				assert.lengthOf(requests, 4)
 			}).pipe(Effect.provide(layer))
 		},
 	)
+
+	it.effect("keeps a newer attempt's comment when an older attempt publishes late", () => {
+		const requests: Array<string> = []
+		const bodies: Array<string> = []
+		const layer = providerLayer(
+			[
+				tokenResponse(),
+				jsonResponse([
+					comment(1, "<!-- maple-pr-review r0 0 -->\n## Maple review", 123456),
+					comment(2, "<!-- maple-pr-review r1 0 -->\n## Maple review", 123456),
+					// A rerun of r1 posted its own comment before attempt 0 published.
+					comment(3, "<!-- maple-pr-review r1 1 -->\nReviewing", 123456),
+				]),
+				jsonResponse({ data: { nodes: [{ id: "IC_1", isMinimized: false }] } }),
+				jsonResponse({ data: { minimizeComment: { minimizedComment: { isMinimized: true } } } }),
+			],
+			requests,
+			bodies,
+		)
+		return Effect.gen(function* () {
+			const provider = yield* GithubProvider
+			const hidden = yield* provider.hideEarlierComments(INSTALLATION, REPO, {
+				number: 612,
+				prefix: "<!-- maple-pr-review ",
+				keep: "<!-- maple-pr-review r1 0 -->",
+			})
+			assert.equal(hidden, 1)
+			assert.deepEqual(JSON.parse(nth(bodies, 2)).variables, { ids: ["IC_1"] })
+		}).pipe(Effect.provide(layer))
+	})
 
 	it.effect("reads nothing more when no earlier review is shown", () => {
 		const requests: Array<string> = []

@@ -6,7 +6,7 @@ import { Clock, Effect, Option, Schema, Array as Arr, Record as Rec, String as S
 import { existsSync } from "node:fs"
 import type { Chdb } from "./chdb"
 import { decodeJsonEachRow, decodeRowCounts } from "./chdb-rows"
-import { durableJson, durableRemove } from "./durable-files"
+import { type DurableFileError, durableJson, durableRemove } from "./durable-files"
 import { readRealFile } from "./local-token"
 import {
 	type LocalSchemaManifest,
@@ -49,7 +49,16 @@ export type TableDeletePlan =
 			 *  rebuild cannot recompute them, and a scoped delete does not address them. */
 			readonly keep?: string
 	  }
-	| { readonly strategy: "excluded"; readonly reason: string }
+	| {
+			readonly strategy: "excluded"
+			readonly reason: string
+			/**
+			 * Set on user identity tables some views write from deletable events and spans: a
+			 * replay into them merges to the rows already stored, and they hold who a user is,
+			 * not a service's telemetry, so a scoped delete leaves them to their TTL.
+			 */
+			readonly identityFromTelemetry?: true
+	  }
 
 const RESOURCE: DimensionSource = { resourceAttributes: "ResourceAttributes" }
 const DEPLOYMENT_ENV: DimensionSource = { column: "DeploymentEnv" }
@@ -99,6 +108,9 @@ const edges = (target: string): TableDeletePlan => ({
 })
 const NOT_TELEMETRY = "control-plane history, not telemetry; local mode never writes it"
 const SESSION_DATA = "browser session data, not service telemetry; its TTL removes it"
+/** Kept by a scoped delete: values written by a deleted service's events stay until the TTL. */
+const USER_IDENTITY =
+	"user identity and properties: a scoped delete keeps what deleted events and spans wrote here until its TTL removes it"
 
 /** Delete strategy per table name; keys are checked against the schema at runtime. */
 export type TableDeletePlans = Readonly<Record<string, TableDeletePlan>>
@@ -106,6 +118,7 @@ export type TableDeletePlans = Readonly<Record<string, TableDeletePlan>>
 /** Every table in the local schema; `validateDeletePlan` fails when one is missing. */
 export const TABLE_DELETE_PLAN = {
 	ai_crawler_requests: derived("Timestamp", { env: null }),
+	ai_evaluations: derived("Timestamp"),
 	ai_trace_index: derived("Timestamp"),
 	alert_checks: { strategy: "excluded", reason: NOT_TELEMETRY },
 	attribute_keys_hourly: unkeyed("Hour"),
@@ -119,7 +132,9 @@ export const TABLE_DELETE_PLAN = {
 	error_events_by_time: derived("Timestamp"),
 	error_fingerprints_minutely: unkeyed("Minute"),
 	error_fingerprint_lineage: unkeyed("Minute"),
-	identity_links: { strategy: "excluded", reason: SESSION_DATA },
+	identity_links: { strategy: "excluded", reason: USER_IDENTITY, identityFromTelemetry: true },
+	// No ServiceName column: a scoped delete recomputes it from the raw points.
+	infra_metrics_hourly: unkeyed("Hour"),
 	logs: raw("Timestamp"),
 	logs_aggregates_hourly: derived("Hour", { namespace: SERVICE_NAMESPACE }),
 	metric_catalog: derived("Hour", { env: null }),
@@ -127,6 +142,7 @@ export const TABLE_DELETE_PLAN = {
 	metrics_gauge: raw("TimeUnix"),
 	metrics_histogram: raw("TimeUnix"),
 	metrics_sum: raw("TimeUnix"),
+	person_properties: { strategy: "excluded", reason: USER_IDENTITY, identityFromTelemetry: true },
 	product_events: derived("Timestamp", { env: null, keep: "Source = 'browser'" }),
 	profiles: raw("Timestamp"),
 	scanner_requests: derived("Timestamp", { env: null }),
@@ -170,6 +186,10 @@ export const TABLE_DELETE_PLAN = {
 	traces: raw("Timestamp"),
 	traces_aggregates_hourly: derived("Hour"),
 	user_activity_hourly: derived("Hour", { namespace: SERVICE_NAMESPACE, env: null }),
+	user_activity_daily: derived("Day", { namespace: SERVICE_NAMESPACE, env: null }),
+	// A month of a user's days in one bitmask. Kept: a rebuild clears and refills by the hour, which
+	// would empty a whole month and refill one day of it, and the events view carries no namespace.
+	user_active_days: { strategy: "excluded", reason: USER_IDENTITY, identityFromTelemetry: true },
 } satisfies TableDeletePlans
 
 const lookup =
@@ -183,6 +203,9 @@ export const tablePlan = lookup(TABLE_DELETE_PLAN)
 const ROLLUP_SOURCE = "traces"
 
 type ScopedPlan = Extract<TableDeletePlan, { strategy: "scoped" }>
+
+const keepsIdentity = (plan: TableDeletePlan | undefined): boolean =>
+	plan?.strategy === "excluded" && plan.identityFromTelemetry === true
 
 const declares = (entry: ScopedPlan, dimension: Dimension): boolean => entry[dimension] !== null
 
@@ -449,6 +472,7 @@ export const validateDeletePlan = (
 			}
 			// Re-inserting fires the views this table feeds; their own recompute must wipe that.
 			for (const view of Arr.filter(views, (candidate) => candidate.sources.includes(rebuild.table))) {
+				if (keepsIdentity(plans[view.target])) continue
 				const downstream = rebuilt.get(view.target)
 				if (downstream === undefined)
 					problems.push(
@@ -476,7 +500,7 @@ export const validateDeletePlan = (
 
 	// Rows derived from deletable telemetry must never land in an excluded table.
 	for (const view of views) {
-		if (plans[view.target]?.strategy !== "excluded") continue
+		if (plans[view.target]?.strategy !== "excluded" || keepsIdentity(plans[view.target])) continue
 		for (const source of view.sources)
 			if (plans[source] !== undefined && plans[source].strategy !== "excluded")
 				problems.push(`${view.name}: writes excluded ${view.target} from ${source}`)
@@ -586,14 +610,17 @@ const affectedHours = (
 			rebuild.method === "service-map-rollup"
 				? [ROLLUP_SOURCE]
 				: Arr.map(rebuild.views, (view) => view.source)
-		const hours = new Set<number>()
-		for (const source of new Set(sources)) {
+		const found = yield* Effect.forEach(Arr.dedupe(sources), (source) => {
 			const filter = Arr.findFirst(plan.filters, (candidate) => candidate.table === source)
-			const found = Option.isNone(filter)
-				? (upstream.get(source) ?? [])
-				: yield* distinctHours(db, source, (yield* scopedPlan(source)).time, filter.value.predicate)
-			for (const hour of found) hours.add(hour)
-		}
+			return Option.isNone(filter)
+				? Effect.succeed(upstream.get(source) ?? [])
+				: scopedPlan(source).pipe(
+						Effect.flatMap((entry) =>
+							distinctHours(db, source, entry.time, filter.value.predicate),
+						),
+					)
+		})
+		const hours = new Set(Arr.flatten(found))
 		if (rebuild.method === "service-map-rollup" && hours.size > 0) {
 			// Only sealed hours: an open hour is still the rollup loop's to seal.
 			const sealedHours = yield* distinctHours(
@@ -684,48 +711,61 @@ const recomputeViaViews = (
 			const day = Math.floor(hour / 86_400)
 			days.set(day, [...(days.get(day) ?? []), hour])
 		}
-		for (const view of rebuild.views) {
-			const sourceObject = Arr.findFirst(manifest.objects, (o) => o.name === view.source)
-			const source = yield* scopedPlan(view.source)
-			if (Option.isNone(sourceObject))
-				return yield* new ScopedDeleteError({
-					message: `${view.name}: unknown source ${view.source}`,
-				})
-			const sourceColumns = Arr.join(
-				Arr.map(sourceObject.value.columns, (c) => c.name),
-				", ",
-			)
-			// The view's own output columns, so the INSERT matches by name, not position.
-			const columns = yield* run(`columns of ${view.name}`, () =>
-				Arr.map(
-					decodeNames(
-						db.query(
-							`SELECT name FROM system.columns WHERE database = currentDatabase() AND table = ${sqlString(view.name)} ORDER BY position`,
+		yield* Effect.forEach(
+			rebuild.views,
+			(view) =>
+				Effect.gen(function* () {
+					const sourceObject = Arr.findFirst(manifest.objects, (o) => o.name === view.source)
+					const source = yield* scopedPlan(view.source)
+					if (Option.isNone(sourceObject))
+						return yield* new ScopedDeleteError({
+							message: `${view.name}: unknown source ${view.source}`,
+						})
+					const sourceColumns = Arr.join(
+						Arr.map(sourceObject.value.columns, (c) => c.name),
+						", ",
+					)
+					// The view's own output columns, so the INSERT matches by name, not position.
+					const columns = yield* run(`columns of ${view.name}`, () =>
+						Arr.map(
+							decodeNames(
+								db.query(
+									`SELECT name FROM system.columns WHERE database = currentDatabase() AND table = ${sqlString(view.name)} ORDER BY position`,
+								),
+							),
+							(row) => row.name,
 						),
-					),
-					(row) => row.name,
-				),
-			)
-			if (columns.length === 0)
-				return yield* new ScopedDeleteError({ message: `${view.name}: no columns in system.columns` })
-			for (const dayHours of days.values()) {
-				const scope = Arr.join(
-					[
-						...scopePredicates(source, request, rebuild.scope),
-						`${hourOf(source.time)} IN (${hourList(dayHours)})`,
-					],
-					" AND ",
-				)
-				const body = Str.replace(
-					fromPattern(view.source),
-					`FROM (SELECT ${sourceColumns} FROM ${view.source} WHERE ${scope}) AS ${view.source}`,
-				)(view.body)
-				const list = Arr.join(columns, ", ")
-				yield* run(`recompute ${rebuild.table} via ${view.name}`, () =>
-					db.exec(`INSERT INTO ${rebuild.table} (${list}) SELECT ${list} FROM (${body})`),
-				)
-			}
-		}
+					)
+					if (columns.length === 0)
+						return yield* new ScopedDeleteError({
+							message: `${view.name}: no columns in system.columns`,
+						})
+					const list = Arr.join(columns, ", ")
+					yield* Effect.forEach(
+						days.values(),
+						(dayHours) => {
+							const scope = Arr.join(
+								[
+									...scopePredicates(source, request, rebuild.scope),
+									`${hourOf(source.time)} IN (${hourList(dayHours)})`,
+								],
+								" AND ",
+							)
+							const body = Str.replace(
+								fromPattern(view.source),
+								`FROM (SELECT ${sourceColumns} FROM ${view.source} WHERE ${scope}) AS ${view.source}`,
+							)(view.body)
+							return run(`recompute ${rebuild.table} via ${view.name}`, () =>
+								db.exec(
+									`INSERT INTO ${rebuild.table} (${list}) SELECT ${list} FROM (${body})`,
+								),
+							)
+						},
+						{ discard: true },
+					)
+				}),
+			{ discard: true },
+		)
 	})
 
 /** Clear whole hours of the rollup's tables, then seal each hour again from surviving spans. */
@@ -740,16 +780,27 @@ const recomputeServiceMap = (
 			...new Set(Arr.flatMap(rebuilds, (rebuild) => hoursByTable[rebuild.table] ?? [])),
 		].sort((a, b) => a - b)
 		if (hours.length === 0) return
-		for (const rebuild of rebuilds) yield* clearHours(db, rebuild, request, hours)
-		for (const hour of hours) {
-			const statements = yield* serviceMapRollupInserts(hour * 1000).pipe(
-				Effect.mapError(
-					(cause) =>
-						new ScopedDeleteError({ message: `service map rollup: ${cause.message}`, cause }),
+		yield* Effect.forEach(rebuilds, (rebuild) => clearHours(db, rebuild, request, hours), {
+			discard: true,
+		})
+		yield* Effect.forEach(
+			hours,
+			(hour) =>
+				serviceMapRollupInserts(hour * 1000).pipe(
+					Effect.mapError(
+						(cause) =>
+							new ScopedDeleteError({ message: `service map rollup: ${cause.message}`, cause }),
+					),
+					Effect.flatMap((statements) =>
+						Effect.forEach(
+							statements,
+							(statement) => run("recompute service map", () => db.exec(statement)),
+							{ discard: true },
+						),
+					),
 				),
-			)
-			for (const statement of statements) yield* run("recompute service map", () => db.exec(statement))
-		}
+			{ discard: true },
+		)
 	})
 
 const applyFilters = (db: Db, filters: ResolvedPlan["filters"]) =>
@@ -794,11 +845,16 @@ const readPending = (dataDir: string) =>
 		return Option.some(pending)
 	})
 
-const writeFile = (label: string, f: () => Promise<void>) =>
-	Effect.tryPromise({
-		try: f,
-		catch: (cause) => new ScopedDeleteError({ message: `${label}: ${String(cause)}`, cause }),
-	})
+const writeFile = (label: string, write: Effect.Effect<void, DurableFileError>) =>
+	write.pipe(
+		Effect.mapError(
+			(error) =>
+				new ScopedDeleteError({
+					message: `${label}: ${error.cause instanceof Error ? error.cause.toString() : error.message}`,
+					cause: error.cause ?? error,
+				}),
+		),
+	)
 
 const assertPlanSound = (manifest: LocalSchemaManifest) => {
 	const problems = validateDeletePlan(manifest)
@@ -828,13 +884,20 @@ const planHours = (
 		const all = new Map<string, ReadonlyArray<number>>()
 		const kept: Record<string, number[]> = {}
 		const skipped: Record<string, number> = {}
-		for (const rebuild of plan.rebuilds) {
-			const hours = yield* affectedHours(db, plan, rebuild, request, all)
-			all.set(rebuild.table, hours)
-			const split = recomputable(manifest, rebuild, hours, nowMs)
-			kept[rebuild.table] = split.kept
-			skipped[rebuild.table] = split.skipped.length
-		}
+		// Sequential: each rebuild reads the hours of the rebuilds before it from `all`.
+		yield* Effect.forEach(
+			plan.rebuilds,
+			(rebuild) =>
+				affectedHours(db, plan, rebuild, request, all).pipe(
+					Effect.map((hours) => {
+						all.set(rebuild.table, hours)
+						const split = recomputable(manifest, rebuild, hours, nowMs)
+						kept[rebuild.table] = split.kept
+						skipped[rebuild.table] = split.skipped.length
+					}),
+				),
+			{ discard: true },
+		)
 		return { kept, skipped }
 	})
 
@@ -844,22 +907,25 @@ const applyPending = (db: Db, manifest: LocalSchemaManifest, dataDir: string, pe
 		const plan = resolvePlan(manifest, pending.request)
 		yield* applyFilters(db, plan.filters)
 		// Views in dependency order, so each recompute wipes what its source's re-insert cascaded.
-		for (const rebuild of plan.rebuilds)
-			if (rebuild.method === "views")
-				yield* recomputeViaViews(
+		yield* Effect.forEach(
+			Arr.filter(plan.rebuilds, (rebuild) => rebuild.method === "views"),
+			(rebuild) =>
+				recomputeViaViews(
 					db,
 					manifest,
 					rebuild,
 					pending.request,
 					pending.rebuildHours[rebuild.table] ?? [],
-				)
+				),
+			{ discard: true },
+		)
 		yield* recomputeServiceMap(
 			db,
 			Arr.filter(plan.rebuilds, (rebuild) => rebuild.method === "service-map-rollup"),
 			pending.request,
 			pending.rebuildHours,
 		)
-		yield* writeFile("remove pending delete journal", () => durableRemove(pendingDeletePath(dataDir)))
+		yield* writeFile("remove pending delete journal", durableRemove(pendingDeletePath(dataDir)))
 	})
 
 /** Finish a delete an earlier failure or crash left journaled. Run before serving. */
@@ -911,28 +977,36 @@ export const runScopedDelete = (
 			return yield* new ScopedDeleteError({
 				message: `cannot delete from ${Arr.join(plan.unsupported, ", ")} for this request`,
 			})
-		const tables: ScopedDeleteTableReport[] = []
-		for (const { table, predicate } of plan.filters)
-			tables.push({ table, strategy: "filter", rows: yield* countRows(db, table, predicate) })
+		const filterReports = yield* Effect.forEach(plan.filters, ({ table, predicate }) =>
+			Effect.map(countRows(db, table, predicate), (rows): ScopedDeleteTableReport => ({
+				table,
+				strategy: "filter",
+				rows,
+			})),
+		)
 		const hours = yield* planHours(db, manifest, plan, request, nowMs)
-		for (const rebuild of plan.rebuilds) {
-			const kept = hours.kept[rebuild.table] ?? []
-			const entry = yield* scopedPlan(rebuild.table)
-			tables.push({
-				table: rebuild.table,
-				strategy: "rebuild",
-				rows:
-					kept.length === 0
-						? 0
-						: yield* countRows(
-								db,
-								rebuild.table,
-								rebuildTargetPredicate(entry, rebuild, request, kept),
-							),
-				rebuiltHours: kept.length,
-				skippedHours: hours.skipped[rebuild.table] ?? 0,
-			})
-		}
+		const rebuildReports = yield* Effect.forEach(plan.rebuilds, (rebuild) =>
+			Effect.gen(function* () {
+				const kept = hours.kept[rebuild.table] ?? []
+				const entry = yield* scopedPlan(rebuild.table)
+				const report: ScopedDeleteTableReport = {
+					table: rebuild.table,
+					strategy: "rebuild",
+					rows:
+						kept.length === 0
+							? 0
+							: yield* countRows(
+									db,
+									rebuild.table,
+									rebuildTargetPredicate(entry, rebuild, request, kept),
+								),
+					rebuiltHours: kept.length,
+					skippedHours: hours.skipped[rebuild.table] ?? 0,
+				}
+				return report
+			}),
+		)
+		const tables: ScopedDeleteTableReport[] = [...filterReports, ...rebuildReports]
 		for (const { table, reason } of plan.excluded)
 			tables.push({ table, strategy: "excluded", rows: 0, reason })
 		tables.sort((a, b) => Str.localeCompare(b.table)(a.table))
@@ -945,9 +1019,7 @@ export const runScopedDelete = (
 		if (options.dryRun) return report
 
 		const pending: PendingDelete = { formatVersion: 1, request, rebuildHours: hours.kept }
-		yield* writeFile("write pending delete journal", () =>
-			durableJson(pendingDeletePath(dataDir), pending),
-		)
+		yield* writeFile("write pending delete journal", durableJson(pendingDeletePath(dataDir), pending))
 		yield* applyPending(db, manifest, dataDir, pending)
 		return report
 	})

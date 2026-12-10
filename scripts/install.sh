@@ -29,6 +29,8 @@
 #                        writable of /usr/local/bin, ~/.local/bin)
 #   MAPLE_SKIP_CHECKSUM  set to 1 to skip SHA-256 and signature verification (not recommended)
 #   MAPLE_SKIP_SIGNATURE set to 1 to skip only the release signature check (not recommended)
+#   MAPLE_HANDOFF        handoff code from Maple's agent prompt: signs the CLI in
+#                        after installing (`maple auth login` reads it; never printed)
 set -eu
 
 REPO="MapleTechLabs/maple"
@@ -98,7 +100,7 @@ ed25519_verify() {
 find_ed25519_openssl() {
 	printf 'r' >"$tmp/probe.msg"
 	printf '%s\n' "$ed25519_probe_sig" >"$tmp/probe.sig"
-	for _ossl in openssl /opt/homebrew/opt/openssl@3/bin/openssl /usr/local/opt/openssl@3/bin/openssl; do
+	for _ossl in openssl /opt/homebrew/opt/openssl@3/bin/openssl /opt/homebrew/opt/openssl/bin/openssl /usr/local/opt/openssl@3/bin/openssl /usr/local/opt/openssl/bin/openssl; do
 		case "$_ossl" in
 			/*) [ -x "$_ossl" ] || continue ;;
 			*) command -v "$_ossl" >/dev/null 2>&1 || continue ;;
@@ -121,7 +123,7 @@ verify_signature() {
 		return 0
 	fi
 	if ! ossl="$(find_ed25519_openssl)"; then
-		die "cannot verify the release signature: needs OpenSSL 3 (macOS: brew install openssl@3). Set MAPLE_SKIP_SIGNATURE=1 to install on the checksum alone."
+		die "cannot verify the release signature: needs OpenSSL 3 (macOS ships LibreSSL; install with \`brew install openssl@3\`, or re-run with MAPLE_SKIP_SIGNATURE=1 to verify SHA-256 checksum only)."
 	fi
 	curl -fsSL "${url}.sha256.sig" -o "$tmp/bundle.sha256.sig" \
 		|| die "could not fetch the release signature (${url}.sha256.sig). Set MAPLE_SKIP_SIGNATURE=1 to install without it."
@@ -163,14 +165,29 @@ if [ -z "$tag" ]; then
 	# curl error; we give our own clear message below. Not /releases/latest:
 	# the npm packages publish releases too, so take the newest `v*` tag. Drafts
 	# are invisible to anonymous calls and CLI prereleases are not tagged `vX.Y.Z`.
+	# Each platform uploads its own bundle, so a release can lack this one (its
+	# build never got a runner): take the newest that has it, like `maple update`.
 	# Pages on while a page holds only package releases.
+	newest=""
 	for page in 1 2 3 4 5; do
-		tag="$(curl -sSL "https://api.github.com/repos/$REPO/releases?per_page=100&page=$page" \
-			| sed -n 's/.*"tag_name": *"\(v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)".*/\1/p' | head -1)"
-		[ -n "$tag" ] && break
+		releases="$(curl -sSL "https://api.github.com/repos/$REPO/releases?per_page=100&page=$page")"
+		for candidate in $(printf '%s\n' "$releases" \
+			| sed -n 's/.*"tag_name": *"\(v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)".*/\1/p'); do
+			[ -n "$newest" ] || newest="$candidate"
+			# The quoted asset name only matches the `name` field, not a download URL.
+			bundle="\"maple-${candidate}-${target}.tar.gz"
+			if printf '%s\n' "$releases" | grep -Fq "${bundle}\"" \
+				&& printf '%s\n' "$releases" | grep -Fq "${bundle}.sha256\""; then
+				tag="$candidate"
+				break 2
+			fi
+		done
 	done
+	if [ -n "$tag" ] && [ "$tag" != "$newest" ]; then
+		say "Maple ${newest} has no ${target} bundle yet; installing ${tag}, the newest that does."
+	fi
 fi
-[ -n "$tag" ] || die "no release found for $REPO — check https://github.com/$REPO/releases or set MAPLE_VERSION to pin a tag"
+[ -n "$tag" ] || die "no release with a ${target} bundle found for $REPO — check https://github.com/$REPO/releases or set MAPLE_VERSION to pin a tag"
 
 name="maple-${tag}-${target}"
 url="https://github.com/$REPO/releases/download/${tag}/${name}.tar.gz"
@@ -223,25 +240,77 @@ if [ "$os" = "Darwin" ] && command -v xattr >/dev/null 2>&1; then
 	xattr -dr com.apple.quarantine "$INSTALL_DIR/maple" "$INSTALL_DIR/libchdb.so" 2>/dev/null || true
 fi
 
+is_safe_link_target() {
+	_target="$1/maple"
+	if [ ! -e "$_target" ] && [ ! -L "$_target" ]; then
+		return 0
+	fi
+	_existing_target="$(readlink "$_target" 2>/dev/null || true)"
+	case "$_existing_target" in
+		"$INSTALL_DIR"/* | "$INSTALL_DIR") return 0 ;;
+		*) return 1 ;;
+	esac
+}
+
 link_dir="${MAPLE_BIN_DIR:-}"
 if [ -z "$link_dir" ]; then
-	for d in /usr/local/bin "$HOME/.local/bin"; do
-		if [ -d "$d" ] && [ -w "$d" ]; then link_dir="$d"; break; fi
+	for d in /opt/homebrew/bin /usr/local/bin "$HOME/.local/bin"; do
+		if [ -d "$d" ] && [ -w "$d" ]; then
+			if is_safe_link_target "$d"; then
+				link_dir="$d"
+				break
+			fi
+			say "Note: leaving existing $d/maple untouched (not managed by $INSTALL_DIR)."
+		fi
 	done
-	[ -n "$link_dir" ] || link_dir="$HOME/.local/bin"
+	if [ -z "$link_dir" ] && is_safe_link_target "$HOME/.local/bin"; then
+		link_dir="$HOME/.local/bin"
+	fi
 fi
-mkdir -p "$link_dir"
-ln -sf "$INSTALL_DIR/maple" "$link_dir/maple"
+
+linked_path=""
+if [ -n "$link_dir" ]; then
+	mkdir -p "$link_dir"
+	ln -sf "$INSTALL_DIR/maple" "$link_dir/maple"
+	linked_path="$link_dir/maple"
+fi
 
 say ""
 say "✓ Installed to $INSTALL_DIR (maple + libchdb.so)"
-say "✓ Linked $link_dir/maple"
-case ":$PATH:" in
-	*":$link_dir:"*) ;;
-	*) say "" ; say "  $link_dir is not on your PATH yet — add:" ; say "    export PATH=\"$link_dir:\$PATH\"" ;;
-esac
+if [ -n "$linked_path" ]; then
+	say "✓ Linked $linked_path"
+	_resolved_maple="$(command -v maple 2>/dev/null || true)"
+	case ":$PATH:" in
+		*":$link_dir:"*)
+			if [ -n "$_resolved_maple" ] && [ "$_resolved_maple" != "$linked_path" ] && [ "$_resolved_maple" != "$INSTALL_DIR/maple" ]; then
+				say ""
+				say "  Note: \`maple\` on your PATH currently resolves to $_resolved_maple instead of $linked_path."
+				say "  Put $link_dir first on your PATH to use this install:"
+				say "    export PATH=\"$link_dir:\$PATH\""
+			fi
+			;;
+		*)
+			say ""
+			say "  $link_dir is not on your PATH yet — add:"
+			say "    export PATH=\"$link_dir:\$PATH\""
+			;;
+	esac
+else
+	say "Note: skipped linking maple because existing unmanaged binaries were found."
+	say "  Re-run with MAPLE_BIN_DIR=<dir> or add $INSTALL_DIR to your PATH:"
+	say "    export PATH=\"$INSTALL_DIR:\$PATH\""
+fi
 say ""
 say "Get started:"
 say "  maple start                 # OTLP ingest + embedded ClickHouse + UI on :4318"
 say "  maple services              # query the running server"
 say "  maple traces"
+
+# A handoff code signs the new CLI in for a coding agent's setup. `maple auth
+# login` reads MAPLE_HANDOFF from the environment, so the code is never echoed.
+if [ -n "${MAPLE_HANDOFF:-}" ]; then
+	say ""
+	say "Signing in with the handoff code…"
+	"$INSTALL_DIR/maple" auth login \
+		|| die "installed, but sign-in failed; copy the agent prompt from Maple again, then run: MAPLE_HANDOFF=<code> maple auth login"
+fi

@@ -30,12 +30,12 @@ const facts = ["1 process", "1 port", "0 containers", "0 accounts"];
 		<div class="grid items-center gap-14 lg:grid-cols-[minmax(0,1fr)_minmax(0,520px)] lg:gap-16">
 			<!-- Left: headline + install -->
 			<div class="lph-rise">
-				<p class="text-[10px] font-medium uppercase tracking-[0.18em] text-fg-muted">
+				<p class="text-[10px] font-medium uppercase tracking-overline text-fg-muted">
 					Maple Local · free · works offline
 				</p>
 
 				<h1
-					class="mt-6 max-w-[16ch] font-display text-4xl font-semibold leading-[1.04] tracking-[-0.025em] text-fg sm:text-5xl md:text-6xl"
+					class="mt-6 max-w-[16ch] font-display text-4xl font-semibold leading-[1.04] tracking-tight text-fg sm:text-5xl md:text-6xl"
 				>
 					The local observability stack, in one command.
 				</h1>
@@ -55,7 +55,7 @@ const facts = ["1 process", "1 port", "0 containers", "0 accounts"];
 				<div class="mt-6 flex flex-wrap items-center gap-3">
 					<a
 						href="/docs/local-mode"
-						class="inline-flex h-10 items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+						class="inline-flex h-10 items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
 					>
 						Read the docs
 					</a>
@@ -63,7 +63,7 @@ const facts = ["1 process", "1 port", "0 containers", "0 accounts"];
 						href="https://github.com/MapleTechLabs/maple"
 						target="_blank"
 						rel="noopener noreferrer"
-						class="inline-flex h-10 items-center justify-center rounded-lg border border-border px-4 text-sm font-medium text-fg transition-colors hover:bg-bg-elevated"
+						class="inline-flex h-10 items-center justify-center rounded-lg border border-border px-4 text-sm font-medium text-fg hover:bg-bg-elevated"
 					>
 						View on GitHub
 					</a>
@@ -156,7 +156,6 @@ const facts = ["1 process", "1 port", "0 containers", "0 accounts"];
 		border-radius: calc(var(--radius-lg) - 4px);
 		padding: 5px 10px;
 		cursor: pointer;
-		transition: color 140ms ease, background-color 140ms ease;
 	}
 	.lph__copy:hover {
 		color: var(--foreground);

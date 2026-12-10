@@ -10,15 +10,13 @@ import {
 } from "@maple/domain/http"
 import { Clock, Context, Duration, Effect, Layer, Redacted, String as Str } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
-import { CostConnectionStore, type CostConnectionStoreError } from "./CostConnectionStore"
+import { CostConnectionStore, refused, toPersistenceError } from "./CostConnectionStore"
 import * as AnthropicCost from "./providers/anthropic/anthropic-cost-api"
 import { addDays, utcToday } from "./sync-plan"
 
 const VALIDATE_TIMEOUT = Duration.seconds(20)
 
 const UNCHECKED = "Could not check this key with Anthropic. Try again."
-
-const refused = (message: string) => new CostConnectionValidationError({ message })
 
 /** Which call of the check failed decides what a refusal means: the key itself, or its access. */
 const toKeyError =
@@ -37,9 +35,6 @@ const toKeyError =
 		}
 		return new CostConnectionPersistenceError({ message: UNCHECKED })
 	}
-
-const toPersistenceError = (error: CostConnectionStoreError) =>
-	new CostConnectionPersistenceError({ message: error.message })
 
 /** Shaped like an Admin API key: anything else is never sent to Anthropic. */
 const couldBeAdminKey = (key: string): boolean =>

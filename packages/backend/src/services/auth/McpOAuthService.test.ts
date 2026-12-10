@@ -1,3 +1,4 @@
+import * as Policy from "@maple/domain/policy"
 import { createHash } from "node:crypto"
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import { OrgId, RoleName, UserId } from "@maple/domain/http"
@@ -13,6 +14,7 @@ import {
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
 import { AuthService } from "./AuthService"
 import { matchesMcpOAuthRedirectUri, McpOAuthService, validateMcpOAuthRedirectUri } from "./McpOAuthService"
+import { at } from "../../testing/indexed"
 
 const createdDbs: TestDb[] = []
 afterEach(() => cleanupTestDbs(createdDbs))
@@ -47,7 +49,7 @@ const verifier = "maple-mcp-oauth-verifier-that-is-long-enough-1234567890"
 const challenge = createHash("sha256").update(verifier).digest("base64url")
 
 /** Register → authorize → approve → exchange, the shortest path to a live grant. */
-const issueGrant = Effect.fnUntraced(function* (oauth: McpOAuthService, clientName: string) {
+const issueGrant = Effect.fnUntraced(function* (oauth: McpOAuthService["Service"], clientName: string) {
 	const client = yield* oauth.register({ clientName, redirectUris: [redirectUri] }, "127.0.0.1")
 	const started = yield* oauth.startAuthorization(
 		{
@@ -66,6 +68,7 @@ const issueGrant = Effect.fnUntraced(function* (oauth: McpOAuthService, clientNa
 		orgId,
 		userId,
 		roles: [memberRole],
+		permissions: Policy.grantsOf([memberRole]),
 		userEmail: null,
 	})
 	const tokens = yield* oauth.exchangeAuthorizationCode(
@@ -185,6 +188,7 @@ describe("McpOAuthService", () => {
 				orgId,
 				userId,
 				roles: [memberRole],
+				permissions: Policy.grantsOf([memberRole]),
 				userEmail: "member@example.com",
 			})
 			const callback = new URL(approved.redirectUri)
@@ -271,6 +275,7 @@ describe("McpOAuthService", () => {
 				orgId,
 				userId,
 				roles: [memberRole],
+				permissions: Policy.grantsOf([memberRole]),
 				userEmail: null,
 			})
 			const first = yield* oauth.exchangeAuthorizationCode(
@@ -355,7 +360,13 @@ describe("McpOAuthService", () => {
 					"127.0.0.1",
 				)
 				const approvedRequest = new URL((yield* authorize).consentUrl).searchParams.get("request_id")!
-				yield* oauth.approve(approvedRequest, { orgId, userId, roles: [memberRole], userEmail: null })
+				yield* oauth.approve(approvedRequest, {
+					orgId,
+					userId,
+					roles: [memberRole],
+					permissions: Policy.grantsOf([memberRole]),
+					userEmail: null,
+				})
 
 				const plantedCode = "attacker-chosen-authorization-code"
 				yield* Effect.promise(() =>
@@ -393,7 +404,13 @@ describe("McpOAuthService", () => {
 					),
 				)
 				const approval = yield* oauth
-					.approve(pendingRequest, { orgId, userId, roles: [memberRole], userEmail: null })
+					.approve(pendingRequest, {
+						orgId,
+						userId,
+						roles: [memberRole],
+						permissions: Policy.grantsOf([memberRole]),
+						userEmail: null,
+					})
 					.pipe(Effect.flip)
 				expect(approval._tag).toBe("@maple/http/errors/McpOAuthAuthorizationNotFoundError")
 			}).pipe(Effect.provide(makeLayer(db)))
@@ -534,8 +551,8 @@ describe("McpOAuthService", () => {
 					"select family_expires_at from mcp_oauth_refresh_tokens order by created_at desc limit 1",
 				),
 			)
-			expect(DateTime.toEpochMillis(DateTime.makeUnsafe(after.rows[0].family_expires_at))).toBe(
-				DateTime.toEpochMillis(DateTime.makeUnsafe(before.rows[0].family_expires_at)),
+			expect(DateTime.toEpochMillis(DateTime.makeUnsafe(at(after.rows, 0).family_expires_at))).toBe(
+				DateTime.toEpochMillis(DateTime.makeUnsafe(at(before.rows, 0).family_expires_at)),
 			)
 		}).pipe(Effect.provide(makeLayer(db)))
 	})
@@ -569,9 +586,99 @@ describe("McpOAuthService", () => {
 			expect(callback.searchParams.get("state")).toBe("denial-state")
 			expect((yield* oauth.inspect(requestId)).status).toBe("denied")
 			const conflict = yield* oauth
-				.approve(requestId, { orgId, userId, roles: [memberRole], userEmail: null })
+				.approve(requestId, {
+					orgId,
+					userId,
+					roles: [memberRole],
+					permissions: Policy.grantsOf([memberRole]),
+					userEmail: null,
+				})
 				.pipe(Effect.flip)
 			expect(conflict._tag).toBe("@maple/http/errors/McpOAuthAuthorizationConflictError")
+		}).pipe(Effect.provide(makeLayer(db)))
+	})
+
+	it.effect("refuses refresh when the backing access key is revoked concurrently and mints nothing", () => {
+		const db = createTestDb(createdDbs)
+		return Effect.gen(function* () {
+			const oauth = yield* McpOAuthService
+			const apiKeys = yield* ApiKeysService
+			const grant = yield* issueGrant(oauth, "Race Client")
+			const resolved = yield* apiKeys.resolveByKey(grant.tokens.access_token)
+			expect(Option.isSome(resolved)).toBe(true)
+			if (Option.isNone(resolved)) return
+
+			// Simulate concurrent revocation racing refresh: both serialize on the family lock
+			// with no AB-BA deadlock, and a revoked grant cannot mint replacement tokens.
+			const [revoked, refreshExit] = yield* Effect.all(
+				[
+					apiKeys.revoke(orgId, resolved.value.keyId),
+					Effect.exit(
+						oauth.refresh(
+							{ refreshToken: grant.tokens.refresh_token, clientId: grant.clientId, resource },
+							"127.0.0.1",
+						),
+					),
+				],
+				{ concurrency: 2 },
+			)
+			expect(revoked.revoked).toBe(true)
+
+			if (Exit.isFailure(refreshExit)) {
+				const err = Option.getOrUndefined(Exit.findErrorOption(refreshExit))
+				expect(err?._tag).toBe("@maple/backend/errors/McpOAuthProtocolError")
+				const liveKeys = yield* Effect.promise(() =>
+					db.pglite.query<{ count: string }>("select count(*) as count from api_keys where revoked = false"),
+				)
+				expect(Number(liveKeys.rows[0]?.count)).toBe(0)
+			} else {
+				// If refresh won the family lock first, it rotated the key and then revoke revoked the
+				// family (leaving neither the old nor the rotated key active, nor any live refresh token).
+				const liveKeys = yield* Effect.promise(() =>
+					db.pglite.query<{ count: string }>("select count(*) as count from api_keys where revoked = false"),
+				)
+				const liveTokens = yield* Effect.promise(() =>
+					db.pglite.query<{ count: string }>(
+						"select count(*) as count from mcp_oauth_refresh_tokens where revoked_at is null",
+					),
+				)
+				expect(Number(liveKeys.rows[0]?.count)).toBe(0)
+				expect(Number(liveTokens.rows[0]?.count)).toBe(0)
+			}
+		}).pipe(Effect.provide(makeLayer(db)))
+	})
+
+	it.effect("fails with invalid_grant and revokes the family if the old access key row is already revoked", () => {
+		const db = createTestDb(createdDbs)
+		return Effect.gen(function* () {
+			const oauth = yield* McpOAuthService
+			const grant = yield* issueGrant(oauth, "Direct Revoke Client")
+
+			// Revoke only the ApiKeys row (leaving mcp_oauth_refresh_tokens.revoked_at null)
+			// to exercise the atomic `revoked = false` check inside refresh's transaction.
+			yield* Effect.promise(() => db.pglite.query("update api_keys set revoked = true"))
+
+			const failure = yield* oauth
+				.refresh(
+					{ refreshToken: grant.tokens.refresh_token, clientId: grant.clientId, resource },
+					"127.0.0.1",
+				)
+				.pipe(Effect.flip)
+			expect(failure._tag).toBe("@maple/backend/errors/McpOAuthProtocolError")
+			if (failure._tag === "@maple/backend/errors/McpOAuthProtocolError") {
+				expect(failure.error).toBe("invalid_grant")
+			}
+
+			const liveKeys = yield* Effect.promise(() =>
+				db.pglite.query<{ count: string }>("select count(*) as count from api_keys where revoked = false"),
+			)
+			const liveRefresh = yield* Effect.promise(() =>
+				db.pglite.query<{ count: string }>(
+					"select count(*) as count from mcp_oauth_refresh_tokens where revoked_at is null",
+				),
+			)
+			expect(Number(liveKeys.rows[0]?.count)).toBe(0)
+			expect(Number(liveRefresh.rows[0]?.count)).toBe(0)
 		}).pipe(Effect.provide(makeLayer(db)))
 	})
 })

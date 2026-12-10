@@ -9,7 +9,7 @@ import {
 	DataSourceProductionCallLimit,
 	DataSourceSqlQueryLimit,
 } from "@maple/backend/platform/bindings"
-import { WorkersAiGateway } from "../platform/WorkersAiHttpClient"
+import { WorkersAiGateway } from "@maple/ai-platform/workers-ai-http-client"
 import { BoundAiClients } from "../worker/bindings"
 import { makeChatSessionActivation, type ProposalApplier, type TurnRunner } from "./ChatSession"
 import type { ApplyChatProposalInput } from "./apply-proposal"
@@ -196,14 +196,12 @@ describe("the ChatSession Durable Object on alchemy's form", () => {
 				runs,
 				applies,
 				ports: {
-					run: (input: RunChatSessionTurnInput) => {
-						runs.push(input)
-						return Promise.resolve()
-					},
-					apply: (input: ApplyChatProposalInput) => {
-						applies.push(input)
-						return Promise.resolve({ output: "Created alert rule ar_1.", isError: false })
-					},
+					run: (input: RunChatSessionTurnInput) => Effect.sync(() => void runs.push(input)),
+					apply: (input: ApplyChatProposalInput) =>
+						Effect.sync(() => {
+							applies.push(input)
+							return { output: "Created alert rule ar_1.", isError: false }
+						}),
 				},
 			}
 		}

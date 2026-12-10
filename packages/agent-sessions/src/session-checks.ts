@@ -10,7 +10,7 @@
 // reads as inspected rather than empty, and a check the instrumentation cannot
 // support says what to capture instead of passing silently.
 
-import type { AiSessionSpan } from "@maple/domain/http"
+import type { AiSessionSpan } from "@maple/domain/http/ai-sessions"
 
 import { formatNumber, formatSessionDuration } from "@maple/domain/format"
 import {

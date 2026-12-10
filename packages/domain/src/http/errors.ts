@@ -43,7 +43,10 @@ import {
 	IssueSeveritySource,
 	WorkflowState,
 } from "../error-issues"
-import { AnalystAccess } from "./analyst-access"
+import { EndpointAccess, handlerChecks, requires } from "./endpoint-access"
+import { SymbolicatedStack } from "../errors/js-stack"
+import { GroupingRule } from "../tinybird/grouping"
+import { GroupingConfig, OrgGroupingRule } from "../tinybird/grouping-rules"
 export {
 	ActorType,
 	ErrorIncidentReason,
@@ -336,6 +339,8 @@ export class ErrorIssueDetailResponse extends Schema.Class<ErrorIssueDetailRespo
 	environments: Schema.Array(ErrorIssueEnvironment),
 	// The newest stack trace in the window; null when no occurrence there carried one.
 	latestStacktrace: Schema.NullOr(Schema.String),
+	// That stack mapped through the org's source maps; null when there is no stack.
+	latestStack: Schema.NullOr(SymbolicatedStack),
 }) {}
 
 export class ErrorIncidentsListResponse extends Schema.Class<ErrorIncidentsListResponse>(
@@ -399,6 +404,76 @@ export class ErrorIssueSetSeverityRequest extends Schema.Class<ErrorIssueSetSeve
 )({
 	severity: Schema.NullOr(IssueSeverity),
 	note: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(2_000))),
+}) {}
+
+/**
+ * One fingerprint an issue owns, and why: the grouping key's rule and the inputs it read
+ * from the hash's latest sample. `rule` is null when the hash has not been keyed (no
+ * sample in range, or its span could not be read), so it groups with nothing.
+ */
+export class ErrorIssueFingerprintGrouping extends Schema.Class<ErrorIssueFingerprintGrouping>(
+	"ErrorIssueFingerprintGrouping",
+)({
+	fingerprintHash: Schema.String,
+	/** How the issue came to own it: its own hash, a merge, a version bump or the grouping key. */
+	source: Schema.Literals(["primary", "merge", "rekey", "group"]),
+	rule: Schema.NullOr(GroupingRule),
+	/** The org rule that grouped it, by title or id, when `rule` is `org-rule`. */
+	orgRule: Schema.NullOr(Schema.String),
+	/** Unmerged or detached by hand: never grouped again. */
+	pinned: Schema.Boolean,
+	exceptionType: Schema.String,
+	/** The message as the key read it, values redacted. */
+	messageSignature: Schema.String,
+	/** The frames the key read, top first. Empty when the rule does not read frames. */
+	frames: Schema.Array(Schema.String),
+	/** The frames skipped as a dependency's or a runtime's. */
+	skippedFrames: Schema.Array(Schema.String),
+	/** The `maple.fingerprint` value, when the error carried one. */
+	customKey: Schema.NullOr(Schema.String),
+	sampledAt: Schema.NullOr(IsoDateTimeString),
+}) {}
+
+export class ErrorIssueGroupingResponse extends Schema.Class<ErrorIssueGroupingResponse>(
+	"ErrorIssueGroupingResponse",
+)({
+	fingerprints: Schema.Array(ErrorIssueFingerprintGrouping),
+	/** More fingerprints than the response explains; the rest are left out. */
+	truncated: Schema.Boolean,
+}) {}
+
+/** An open issue that may be the same bug: same service and type, a similar message. */
+export class ErrorIssueSimilarIssue extends Schema.Class<ErrorIssueSimilarIssue>("ErrorIssueSimilarIssue")({
+	id: ErrorIssueId,
+	serviceName: Schema.String,
+	exceptionType: Schema.String,
+	exceptionMessage: Schema.String,
+	errorLabel: Schema.String,
+	workflowState: WorkflowState,
+	occurrenceCount: Schema.Number,
+	lastSeenAt: IsoDateTimeString,
+	/** Share of message words the two have in common, 0 to 1. */
+	similarity: Schema.Number,
+}) {}
+
+export class ErrorIssueSimilarResponse extends Schema.Class<ErrorIssueSimilarResponse>(
+	"ErrorIssueSimilarResponse",
+)({
+	issues: Schema.Array(ErrorIssueSimilarIssue),
+}) {}
+
+/** The whole rule list, replacing the stored one if it is still the one the editor loaded. */
+export class GroupingRulesUpdateRequest extends Schema.Class<GroupingRulesUpdateRequest>(
+	"GroupingRulesUpdateRequest",
+)({
+	rules: GroupingConfig.fields.rules,
+	/** `updatedAt` of the rules the edit started from; null when there were none. */
+	expectedUpdatedAt: Schema.NullOr(IsoDateTimeString),
+}) {}
+
+export class GroupingConfigDocument extends Schema.Class<GroupingConfigDocument>("GroupingConfigDocument")({
+	rules: Schema.Array(OrgGroupingRule),
+	updatedAt: Schema.NullOr(IsoDateTimeString),
 }) {}
 
 /** How many issues one merge folds into the kept one. */
@@ -524,7 +599,7 @@ export const EscalationConfidence = Schema.Literals(["low", "medium", "high"]).a
 	identifier: "@maple/EscalationConfidence",
 	title: "Escalation Confidence",
 })
-export type EscalationConfidence = Schema.Schema.Type<typeof EscalationConfidence>
+export type EscalationConfidence = typeof EscalationConfidence.Type
 
 export class IssueEscalationPolicyRule extends Schema.Class<IssueEscalationPolicyRule>(
 	"IssueEscalationPolicyRule",
@@ -562,7 +637,7 @@ export const IssueListCursorFields = Schema.Struct({
 	lastSeenAt: Schema.Number,
 	id: ErrorIssueId,
 }).annotate({ identifier: "@maple/IssueListCursorFields" })
-export type IssueListCursorFields = Schema.Schema.Type<typeof IssueListCursorFields>
+export type IssueListCursorFields = typeof IssueListCursorFields.Type
 
 export const IssueListCursor = Schema.String.pipe(
 	Schema.decodeTo(Schema.String, {
@@ -578,7 +653,7 @@ export const IssueSeverityListCursorFields = Schema.Struct({
 	lastSeenAt: Schema.Number,
 	id: ErrorIssueId,
 }).annotate({ identifier: "@maple/IssueSeverityListCursorFields" })
-export type IssueSeverityListCursorFields = Schema.Schema.Type<typeof IssueSeverityListCursorFields>
+export type IssueSeverityListCursorFields = typeof IssueSeverityListCursorFields.Type
 
 export const IssueSeverityListCursor = Schema.String.pipe(
 	Schema.decodeTo(Schema.String, {
@@ -649,7 +724,7 @@ export const EscalationSkipReason = Schema.Literals([
 	identifier: "@maple/EscalationSkipReason",
 	title: "Escalation Skip Reason",
 })
-export type EscalationSkipReason = Schema.Schema.Type<typeof EscalationSkipReason>
+export type EscalationSkipReason = typeof EscalationSkipReason.Type
 
 export class EscalationPolicyEvaluationRequest extends Schema.Class<EscalationPolicyEvaluationRequest>(
 	"EscalationPolicyEvaluationRequest",
@@ -826,7 +901,7 @@ export class ErrorsApiGroup extends HttpApiGroup.make("errors")
 				ErrorIssueTransitionError,
 				ErrorValidationError,
 			],
-		}),
+		}).annotate(EndpointAccess, requires("error_issues:triage")),
 	)
 	.add(
 		HttpApiEndpoint.post("claimIssue", "/issues/:issueId/claim", {
@@ -839,14 +914,14 @@ export class ErrorsApiGroup extends HttpApiGroup.make("errors")
 				ErrorIssueLeaseConflictError,
 				ErrorIssueTransitionError,
 			],
-		}),
+		}).annotate(EndpointAccess, requires("error_issues:triage")),
 	)
 	.add(
 		HttpApiEndpoint.post("heartbeatIssue", "/issues/:issueId/heartbeat", {
 			params: { issueId: ErrorIssueId },
 			success: ErrorIssueDocument,
 			error: [ErrorPersistenceError, ErrorIssueNotFoundError, ErrorIssueLeaseConflictError],
-		}),
+		}).annotate(EndpointAccess, requires("error_issues:triage")),
 	)
 	.add(
 		HttpApiEndpoint.post("releaseIssue", "/issues/:issueId/release", {
@@ -859,7 +934,7 @@ export class ErrorsApiGroup extends HttpApiGroup.make("errors")
 				ErrorIssueLeaseConflictError,
 				ErrorIssueTransitionError,
 			],
-		}),
+		}).annotate(EndpointAccess, requires("error_issues:triage")),
 	)
 	.add(
 		HttpApiEndpoint.post("commentOnIssue", "/issues/:issueId/comments", {
@@ -867,7 +942,7 @@ export class ErrorsApiGroup extends HttpApiGroup.make("errors")
 			payload: ErrorIssueCommentRequest,
 			success: ErrorIssueEventDocument,
 			error: [ErrorPersistenceError, ErrorIssueNotFoundError],
-		}),
+		}).annotate(EndpointAccess, requires("error_issues:triage")),
 	)
 	.add(
 		HttpApiEndpoint.put("setIssueSeverity", "/issues/:issueId/severity", {
@@ -875,7 +950,7 @@ export class ErrorsApiGroup extends HttpApiGroup.make("errors")
 			payload: ErrorIssueSetSeverityRequest,
 			success: ErrorIssueDocument,
 			error: [ErrorPersistenceError, ErrorIssueNotFoundError],
-		}),
+		}).annotate(EndpointAccess, requires("error_issues:triage")),
 	)
 	.add(
 		HttpApiEndpoint.post("mergeIssues", "/issues/:issueId/merge", {
@@ -883,14 +958,52 @@ export class ErrorsApiGroup extends HttpApiGroup.make("errors")
 			payload: ErrorIssueMergeRequest,
 			success: ErrorIssueDocument,
 			error: [ErrorPersistenceError, ErrorIssueNotFoundError, ErrorValidationError],
-		}),
+		}).annotate(EndpointAccess, requires("error_issues:triage")),
 	)
 	.add(
 		HttpApiEndpoint.post("unmergeIssue", "/issues/:issueId/unmerge", {
 			params: { issueId: ErrorIssueId },
 			success: ErrorIssueDocument,
 			error: [ErrorPersistenceError, ErrorIssueNotFoundError, ErrorValidationError],
+		}).annotate(EndpointAccess, requires("error_issues:triage")),
+	)
+	.add(
+		HttpApiEndpoint.get("getIssueGrouping", "/issues/:issueId/grouping", {
+			params: { issueId: ErrorIssueId },
+			success: ErrorIssueGroupingResponse,
+			error: [ErrorPersistenceError, ErrorIssueNotFoundError, ...warehouseReadHttpErrors],
+		}).annotate(AuditedRead, "telemetry.read"),
+	)
+	.add(
+		HttpApiEndpoint.get("listSimilarIssues", "/issues/:issueId/similar", {
+			params: { issueId: ErrorIssueId },
+			success: ErrorIssueSimilarResponse,
+			error: [ErrorPersistenceError, ErrorIssueNotFoundError],
 		}),
+	)
+	.add(
+		HttpApiEndpoint.post(
+			"detachIssueFingerprint",
+			"/issues/:issueId/fingerprints/:fingerprintHash/detach",
+			{
+				params: { issueId: ErrorIssueId, fingerprintHash: Schema.String },
+				success: ErrorIssueDocument,
+				error: [ErrorPersistenceError, ErrorIssueNotFoundError, ErrorValidationError],
+			},
+		),
+	)
+	.add(
+		HttpApiEndpoint.get("getGroupingRules", "/grouping-rules", {
+			success: GroupingConfigDocument,
+			error: ErrorPersistenceError,
+		}),
+	)
+	.add(
+		HttpApiEndpoint.put("updateGroupingRules", "/grouping-rules", {
+			payload: GroupingRulesUpdateRequest,
+			success: GroupingConfigDocument,
+			error: [ErrorForbiddenError, ErrorPersistenceError, ErrorValidationError],
+		}).annotate(EndpointAccess, requires("error_policy:manage")),
 	)
 	.add(
 		HttpApiEndpoint.get("listIssueEvents", "/issues/:issueId/events", {
@@ -919,14 +1032,14 @@ export class ErrorsApiGroup extends HttpApiGroup.make("errors")
 			payload: IssueEscalationPolicyUpsertRequest,
 			success: IssueEscalationPolicyDocument,
 			error: [ErrorForbiddenError, ErrorPersistenceError, ErrorValidationError],
-		}),
+		}).annotate(EndpointAccess, handlerChecks("error_policy:manage")),
 	)
 	.add(
 		HttpApiEndpoint.post("evaluateEscalationPolicy", "/escalation-policy/evaluate", {
 			payload: EscalationPolicyEvaluationRequest,
 			success: EscalationPolicyEvaluationDocument,
 			error: ErrorPersistenceError,
-		}).annotate(AnalystAccess, "read"),
+		}).annotate(EndpointAccess, requires("telemetry:read")),
 	)
 	.add(
 		HttpApiEndpoint.get("listIssueEscalations", "/issues/:issueId/escalations", {
@@ -962,14 +1075,14 @@ export class ErrorsApiGroup extends HttpApiGroup.make("errors")
 			payload: ErrorIssueLinkPullRequestRequest,
 			success: ErrorIssuePullRequestDocument,
 			error: [ErrorPersistenceError, ErrorIssueNotFoundError, ErrorIssuePullRequestInvalidError],
-		}),
+		}).annotate(EndpointAccess, requires("error_issues:triage")),
 	)
 	.add(
 		HttpApiEndpoint.delete("unlinkIssuePullRequest", "/issues/:issueId/pull-requests/:pullRequestId", {
 			params: { issueId: ErrorIssueId, pullRequestId: ErrorIssuePullRequestId },
 			success: ErrorIssuePullRequestsResponse,
 			error: [ErrorPersistenceError, ErrorIssueNotFoundError, ErrorIssuePullRequestNotFoundError],
-		}),
+		}).annotate(EndpointAccess, requires("error_issues:triage")),
 	)
 	.add(
 		HttpApiEndpoint.get("listIssueVerifications", "/issues/:issueId/verifications", {
@@ -979,4 +1092,5 @@ export class ErrorsApiGroup extends HttpApiGroup.make("errors")
 		}),
 	)
 	.prefix("/internal/errors")
-	.middleware(SessionAuthorization) {}
+	.middleware(SessionAuthorization)
+	.annotate(EndpointAccess, requires("telemetry:read")) {}

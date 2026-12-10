@@ -1,5 +1,7 @@
 import type {
 	UserDetailRequest,
+	UsersAnalyticsIntervalRequest,
+	UsersAnalyticsRequest,
 	UsersFacetsRequest,
 	UsersGroupsRequest,
 	UsersListRequest,
@@ -9,7 +11,14 @@ import { Context, Effect, Layer } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import {
+	readUsersActivitySeries,
+	readUsersLifecycle,
+	readUsersRetention,
+	readUsersScopes,
+} from "./user-analytics"
+import {
 	readUserActivity,
+	readUserCalendar,
 	readUserIssues,
 	readUserLogs,
 	readUserOverview,
@@ -47,6 +56,16 @@ const make = Effect.gen(function* () {
 		traces: (tenant: TenantContext, request: UserDetailRequest) =>
 			provide(readUserTraces(tenant, request)),
 		logs: (tenant: TenantContext, request: UserDetailRequest) => provide(readUserLogs(tenant, request)),
+		calendar: (tenant: TenantContext, request: UserDetailRequest) =>
+			provide(readUserCalendar(tenant, request)),
+		analyticsActivity: (tenant: TenantContext, request: UsersAnalyticsRequest) =>
+			provide(readUsersActivitySeries(tenant, request)),
+		analyticsLifecycle: (tenant: TenantContext, request: UsersAnalyticsIntervalRequest) =>
+			provide(readUsersLifecycle(tenant, request)),
+		analyticsRetention: (tenant: TenantContext, request: UsersAnalyticsIntervalRequest) =>
+			provide(readUsersRetention(tenant, request)),
+		analyticsScopes: (tenant: TenantContext, request: UsersFacetsRequest) =>
+			provide(readUsersScopes(tenant, request)),
 	}
 })
 

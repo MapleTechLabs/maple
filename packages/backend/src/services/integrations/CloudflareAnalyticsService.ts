@@ -2245,76 +2245,72 @@ export class CloudflareAnalyticsService extends Context.Service<
 					"maple.cloudflare.account_id": accountId,
 					"maple.cloudflare.hyperdrive_config_count": configs.length,
 				})
-				const existingRows = yield* dbExecute((db) =>
-					db.run(
-						PG.from(CloudflareHyperdriveConfigs)
-							.select()
-							.where(($) => [$.orgId.eq(orgId)]),
-					),
+				const dedupedConfigs = Array.from(
+					new Map(Arr.map(configs, (config) => [config.id, config])).values(),
 				)
-				const existingByConfigId = new Map(Arr.map(existingRows, (row) => [row.configId, row]))
-				const upstreamIds = new Set(Arr.map(configs, (config) => config.id))
+				const upstreamIds = Arr.map(dedupedConfigs, (config) => config.id)
 
-				yield* Effect.forEach(
-					configs,
-					(config) => {
-						const values = {
-							accountId,
-							name: config.name,
-							originHost: config.origin.host,
-							originPort: config.origin.port,
-							originScheme: config.origin.scheme,
-							originDatabase: config.origin.database,
-							originUser: config.origin.user,
-							deletedAt: null,
-							updatedAt: now,
-						}
-						const existing = existingByConfigId.get(config.id)
-						return existing !== undefined
-							? dbExecute((db) =>
+				yield* dbExecute((db) =>
+					db.transaction(
+						Effect.gen(function* () {
+							yield* Effect.forEach(
+								Arr.chunksOf(dedupedConfigs, 250),
+								(chunk) =>
 									db.run(
-										PG.update(CloudflareHyperdriveConfigs)
-											.set(values)
-											.where(($) => [$.id.eq(existing.id)]),
+										PG.insertInto(CloudflareHyperdriveConfigs)
+											.values(
+												Arr.map(chunk, (config) => ({
+													id: randomUUID(),
+													orgId,
+													accountId,
+													configId: config.id,
+													name: config.name,
+													originHost: config.origin.host,
+													originPort: config.origin.port,
+													originScheme: config.origin.scheme,
+													originDatabase: config.origin.database,
+													originUser: config.origin.user,
+													deletedAt: null,
+													createdAt: now,
+													updatedAt: now,
+												})),
+											)
+											.onConflictDoUpdate({
+												target: ["orgId", "configId"],
+												set: (_, excluded) => ({
+													accountId: excluded.accountId,
+													name: excluded.name,
+													originHost: excluded.originHost,
+													originPort: excluded.originPort,
+													originScheme: excluded.originScheme,
+													originDatabase: excluded.originDatabase,
+													originUser: excluded.originUser,
+													deletedAt: null,
+													updatedAt: excluded.updatedAt,
+												}),
+											}),
 									),
-								)
-							: dbExecute((db) =>
-									db.run(
-										PG.insertInto(CloudflareHyperdriveConfigs).values({
-											id: randomUUID(),
-											orgId,
-											configId: config.id,
-											createdAt: now,
-											...values,
-										}),
-									),
-								)
-					},
-					{ concurrency: 4, discard: true },
-				)
+								{ discard: true },
+							)
 
-				// Soft-delete only THIS account's vanished configs — a sibling account's inventory
-				// is invisible to this listing and must not be reaped by it. Pre-multi-account rows
-				// (null accountId) are adopted by whichever account's reconcile still sees them.
-				// Never off a truncated listing: a config past the cap was unseen, not removed.
-				yield* Effect.forEach(
-					Arr.filter(
-						existingRows,
-						(row) =>
-							!configsTruncated &&
-							!upstreamIds.has(row.configId) &&
-							row.deletedAt === null &&
-							(row.accountId == null || row.accountId === accountId),
+							// Soft-delete only THIS account's vanished configs — a sibling account's inventory
+							// is invisible to this listing and must not be reaped by it. Pre-multi-account rows
+							// (null accountId) are adopted by whichever account's reconcile still sees them.
+							// Never off a truncated listing: a config past the cap was unseen, not removed.
+							if (!configsTruncated) {
+								yield* db.run(
+									PG.update(CloudflareHyperdriveConfigs)
+										.set({ deletedAt: now, updatedAt: now })
+										.where(($) => [
+											$.orgId.eq(orgId),
+											$.deletedAt.isNull(),
+											PG.or($.accountId.isNull(), $.accountId.eq(accountId)),
+											upstreamIds.length > 0 ? PG.notInList($.configId, upstreamIds) : undefined,
+										]),
+								)
+							}
+						}),
 					),
-					(row) =>
-						dbExecute((db) =>
-							db.run(
-								PG.update(CloudflareHyperdriveConfigs)
-									.set({ deletedAt: now, updatedAt: now })
-									.where(($) => [$.id.eq(row.id)]),
-							),
-						),
-					{ concurrency: 4, discard: true },
 				)
 			},
 		)
@@ -2824,7 +2820,7 @@ export class CloudflareAnalyticsService extends Context.Service<
 																failure.message,
 																now,
 																{
-																	disable: failure.disable,
+																	disable: failure.disable === true,
 																},
 															)
 															for (const row of rows)
@@ -2835,7 +2831,7 @@ export class CloudflareAnalyticsService extends Context.Service<
 																failure.message,
 																now,
 																{
-																	disable: failure.disable,
+																	disable: failure.disable === true,
 																},
 															)
 														}

@@ -22,5 +22,10 @@ export const HttpUsersInternalLive = HttpApiBuilder.group(MapleInternalApi, "use
 			.handle("traces", withTenant(users.traces))
 			.handle("logs", withTenant(users.logs))
 			.handle("issues", withTenant(users.issues))
+			.handle("calendar", withTenant(users.calendar))
+			.handle("analyticsActivity", withTenant(users.analyticsActivity))
+			.handle("analyticsLifecycle", withTenant(users.analyticsLifecycle))
+			.handle("analyticsRetention", withTenant(users.analyticsRetention))
+			.handle("analyticsScopes", withTenant(users.analyticsScopes))
 	}),
 )

@@ -1,7 +1,7 @@
 /**
- * The alerting ticks and their cron routing, kept apart from the Worker shell
+ * The core alerting ticks and their cron routing, kept apart from the Worker shell
  * (`./worker.ts`) so the schedule and its concurrency groups can be
- * characterized without acquiring production drivers — and so the api layer
+ * characterized without acquiring production drivers — and so the backend layer
  * graph this file drags in is imported on the first fire, not at startup and
  * not in the deploy process, where the Worker's init also runs.
  */
@@ -9,46 +9,23 @@ import { AlertsService, type AlertSchedulerLane } from "@maple/backend/services/
 import { AnomalyDetectionService } from "@maple/backend/services/alerts/AnomalyDetectionService"
 import { AlertMaintenanceWindowsService } from "@maple/backend/services/alerts/AlertMaintenanceWindowsService"
 import { AnomalyAlertSource } from "@maple/backend/services/alerts/anomaly/AnomalyAlertSource"
-import { CloudflareAnalyticsService } from "@maple/backend/services/integrations/CloudflareAnalyticsService"
-import { DigestService } from "@maple/backend/services/digest/DigestService"
-import { WebAnalyticsDigestService } from "@maple/backend/services/digest/WebAnalyticsDigestService"
 import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
 import { Env } from "@maple/backend/platform/Env"
 import {
 	ApnsPrivateKey,
-	CloudflareOAuthClientSecret,
-	GcpServiceAccountKey,
 	GithubAppClientSecret,
 	GithubAppPrivateKey,
 	GithubAppWebhookSecret,
 	LinearOAuthClientSecret,
-	PlanetScaleOAuthClientSecret,
-	SearchConsoleClientSecret,
 	StatusDomainsApiToken,
-	SupabaseOAuthClientSecret,
 } from "@maple/infra/secrets"
 import { ErrorsService } from "@maple/backend/services/errors/ErrorsService"
 import { EscalationService } from "@maple/backend/services/alerts/EscalationService"
+import { AlertFlowRunner } from "@maple/backend/services/alerts/AlertFlowRunner"
 import { FixVerificationTickService } from "@maple/backend/services/errors/FixVerificationTickService"
-import { GcpMetricsService } from "@maple/backend/services/integrations/GcpMetricsService"
 import { IncidentClassifier } from "@maple/backend/services/errors/IncidentClassifier"
 import { DatabasePgLive } from "@maple/backend/platform/DatabasePgLive"
-import { PlanetScaleMetricsService } from "@maple/backend/services/integrations/PlanetScaleMetricsService"
-import { PlanetScaleService } from "@maple/backend/services/integrations/PlanetScaleService"
-import { PrReviewPostMergeService } from "@maple/backend/services/pr-review/PrReviewPostMergeService"
-import { RailwayMetricsService } from "@maple/backend/services/integrations/RailwayMetricsService"
-import { SearchConsoleImportService } from "@maple/backend/services/integrations/SearchConsoleImportService"
-import { AwsConnectionService } from "@maple/backend/services/integrations/AwsConnectionService"
-import { CostSyncService } from "@maple/backend/services/cost/CostSyncService"
-import { AwsSecurityFindingsService } from "@maple/backend/services/cloud-security/AwsSecurityFindingsService"
-import { FleetAuditService } from "@maple/backend/services/integrations/FleetAuditService"
-import { FleetFindingsService } from "@maple/backend/services/integrations/FleetFindingsService"
-import { SecretResealService } from "@maple/backend/services/secrets/SecretResealService"
-import { SupabaseConnectionService } from "@maple/backend/services/integrations/SupabaseConnectionService"
-import { SupabaseInsightsService } from "@maple/backend/services/integrations/SupabaseInsightsService"
-import { SupabaseLogsService } from "@maple/backend/services/integrations/SupabaseLogsService"
 import { ServiceMapRollupService } from "@maple/backend/services/service-map/ServiceMapRollupService"
-import { VercelIntegrationService } from "@maple/backend/services/integrations/VercelIntegrationService"
 import { StatusPageCustomDomainsService } from "@maple/backend/services/status-pages/StatusPageCustomDomainsService"
 import { StatusPagePublisher } from "@maple/backend/services/status-pages/StatusPagePublisher"
 import { StatusPageReconciler } from "@maple/backend/services/status-pages/StatusPageReconciler"
@@ -59,7 +36,17 @@ import {
 import { layerMapleDbConnection } from "@maple/backend/platform/pg-connection-source"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { withPgConnectionScope } from "@maple/backend/platform/pg-connection-scope"
-import { EmailSender, type EmailSenderClient } from "@maple/backend/platform/bindings"
+import {
+	EmailSender,
+	type EmailSenderClient,
+	type MapleDbConnection,
+	type ObjectStore,
+	SourceMapReadBucket,
+} from "@maple/backend/platform/bindings"
+import {
+	StackSymbolicator,
+	type StackSymbolicatorApi,
+} from "@maple/backend/services/sourcemaps/StackSymbolicator"
 import { type ChatSessionNamespace, chatSessionsLayerIfBound } from "@maple/backend/platform/chat-sessions"
 import { envPorts } from "@maple/backend/platform/env-ports"
 import { Cause, Clock, Effect, Layer, Option, Array as Arr, Record as Rec } from "effect"
@@ -83,92 +70,138 @@ const statusPagesLayerIfBound = (bindings: Option.Option<StatusPageBindings>) =>
 			),
 	})
 
-/** The secrets the ticks' services read. Unbound here, a secret reads as absent (`resources/env.ts`). */
-const TickSecretsLive = Layer.mergeAll(
-	ApnsPrivateKey.layer,
-	CloudflareOAuthClientSecret.layer,
-	GcpServiceAccountKey.layer,
+/**
+ * The symbolicator over the read-only source map bucket, built once per isolate by the shell
+ * (`worker.ts`) so its caches outlive a tick. Its database holds only the connection string;
+ * each execute uses the running lane's connection scope.
+ */
+export const makeStackSymbolicator = (
+	env: AlertingWorkerEnv,
+	bucket: ObjectStore,
+): Effect.Effect<StackSymbolicatorApi> =>
+	Effect.service(StackSymbolicator).pipe(
+		// oxlint-disable-next-line effecttsgo/strict-effect-provide
+		Effect.provide(
+			StackSymbolicator.layer.pipe(
+				Layer.provide(Layer.succeed(SourceMapReadBucket, bucket)),
+				Layer.provide(DatabasePgLive),
+				Layer.provide(layerMapleDbConnection(env)),
+			),
+		),
+	)
+
+/** Source-mapped grouping keys, only where the shell bound the source map bucket. */
+const stackSymbolicatorIfBound = (symbolicator: Option.Option<StackSymbolicatorApi>) =>
+	Option.match(symbolicator, {
+		onNone: () => Layer.empty,
+		onSome: (api) => Layer.succeed(StackSymbolicator, api),
+	})
+
+const GithubAppSecretsLive = Layer.mergeAll(
 	GithubAppClientSecret.layer,
 	GithubAppPrivateKey.layer,
 	GithubAppWebhookSecret.layer,
-	LinearOAuthClientSecret.layer,
-	PlanetScaleOAuthClientSecret.layer,
-	SearchConsoleClientSecret.layer,
-	StatusDomainsApiToken.layer,
-	SupabaseOAuthClientSecret.layer,
 )
 
-/**
- * The tick graph for one fire. Deliberately without a tracer or logger of its
- * own: those come from the SDK the Worker bridge builds into each fire's
- * scope (`WorkerTelemetry` on the shell's init), and a layer here that
- * provided either would shadow them — `worker-telemetry.test.ts` pins that
- * a tick's spans still reach the export.
- */
-export const layerTick = (
+const laneLayerFactories = (
 	env: AlertingWorkerEnv,
 	email: Option.Option<EmailSenderClient> = Option.none(),
 	chatSessions?: ChatSessionNamespace,
 	statusPages: Option.Option<StatusPageBindings> = Option.none(),
-) =>
-	Layer.mergeAll(
-		AlertsService.layer,
-		AlertMaintenanceWindowsService.layer,
-		AnomalyDetectionService.layer,
-		AnomalyAlertSource.layer,
-		CloudflareAnalyticsService.layer,
-		GcpMetricsService.layer,
-		PlanetScaleService.layer,
-		PlanetScaleMetricsService.layer,
-		RailwayMetricsService.layer,
-		VercelIntegrationService.layer,
-		SearchConsoleImportService.layer,
-		AwsConnectionService.layer,
-		CostSyncService.layer,
-		AwsSecurityFindingsService.layer,
-		FleetAuditService.layer,
-		FleetFindingsService.layer,
-		SecretResealService.layer,
-		SupabaseConnectionService.layer,
-		SupabaseLogsService.layer,
-		SupabaseInsightsService.layer,
-		DigestService.layer,
-		WebAnalyticsDigestService.layer,
-		ErrorsService.layer,
-		FixVerificationTickService.layer,
-		EscalationService.layer,
-		ServiceMapRollupService.layer,
-		PrReviewPostMergeService.layer,
-		// Read by `maybeEnqueueTriage` when present; its absence means every
-		// incident opened here is investigated unclassified.
-		IncidentClassifier.layer,
-		statusPagesLayerIfBound(statusPages),
-	).pipe(
-		Layer.provide(
-			Layer.mergeAll(
-				Env.layer,
-				TickSecretsLive,
-				DatabasePgLive,
-				EdgeCacheServiceLive,
-				FetchHttpClient.layer,
-			),
-		),
+	symbolicator: Option.Option<StackSymbolicatorApi> = Option.none(),
+) => {
+	const dbConnection = layerMapleDbConnection(env)
+	const base = Layer.mergeAll(Env.layer, DatabasePgLive, EdgeCacheServiceLive, FetchHttpClient.layer).pipe(
 		Layer.provideMerge(
 			Layer.mergeAll(
-				layerMapleDbConnection(env),
+				dbConnection,
 				envPorts(env),
 				chatSessionsLayerIfBound(chatSessions, env),
 				Layer.succeed(EmailSender, email),
 			),
 		),
 	)
+	return {
+		alert: () =>
+			Layer.mergeAll(AlertsService.layer, IncidentClassifier.layer).pipe(
+				Layer.provide(Layer.mergeAll(ApnsPrivateKey.layer, LinearOAuthClientSecret.layer)),
+				Layer.provide(base),
+				Layer.provideMerge(dbConnection),
+			),
+		alert_long_query: () =>
+			Layer.mergeAll(AlertsService.layer, IncidentClassifier.layer).pipe(
+				Layer.provide(Layer.mergeAll(ApnsPrivateKey.layer, LinearOAuthClientSecret.layer)),
+				Layer.provide(base),
+				Layer.provideMerge(dbConnection),
+			),
+		error: () =>
+			Layer.mergeAll(
+				ErrorsService.layer.pipe(Layer.provide(stackSymbolicatorIfBound(symbolicator))),
+				FixVerificationTickService.layer,
+				IncidentClassifier.layer,
+			).pipe(
+				Layer.provide(Layer.mergeAll(LinearOAuthClientSecret.layer, GithubAppSecretsLive)),
+				Layer.provide(base),
+				Layer.provideMerge(dbConnection),
+			),
+		escalation: () =>
+			Layer.mergeAll(
+				EscalationService.layer,
+				// One AlertsService for the flow runner's actions.
+				AlertFlowRunner.layer.pipe(Layer.provideMerge(AlertsService.layer)),
+				// Read by `maybeEnqueueTriage` when present.
+				IncidentClassifier.layer,
+				statusPagesLayerIfBound(statusPages),
+			).pipe(
+				Layer.provide(
+					Layer.mergeAll(
+						ApnsPrivateKey.layer,
+						LinearOAuthClientSecret.layer,
+						StatusDomainsApiToken.layer,
+					),
+				),
+				Layer.provide(base),
+				Layer.provideMerge(dbConnection),
+			),
+		anomaly: () =>
+			Layer.mergeAll(
+				AnomalyDetectionService.layer,
+				AnomalyAlertSource.layer,
+				IncidentClassifier.layer,
+			).pipe(Layer.provide(base), Layer.provideMerge(dbConnection)),
+		service_map_rollup: () =>
+			ServiceMapRollupService.layer.pipe(Layer.provide(base), Layer.provideMerge(dbConnection)),
+		maintenance_windows: () =>
+			AlertMaintenanceWindowsService.layer.pipe(Layer.provide(base), Layer.provideMerge(dbConnection)),
+	}
+}
+
+type LaneLayerFactories = ReturnType<typeof laneLayerFactories>
+
+/**
+ * The tick graph for one placed lane. Deliberately without a tracer or logger of its
+ * own: those come from the SDK the Worker bridge builds into each fire's
+ * scope (`WorkerTelemetry` on the shell's init), and a layer here that
+ * provided either would shadow them — `worker-telemetry.test.ts` pins that
+ * a tick's spans still reach the export.
+ */
+export const layerTick = <L extends TickLane>(
+	lane: L,
+	env: AlertingWorkerEnv,
+	email: Option.Option<EmailSenderClient> = Option.none(),
+	chatSessions?: ChatSessionNamespace,
+	statusPages: Option.Option<StatusPageBindings> = Option.none(),
+	symbolicator: Option.Option<StackSymbolicatorApi> = Option.none(),
+): ReturnType<LaneLayerFactories[L]> =>
+	laneLayerFactories(env, email, chatSessions, statusPages, symbolicator)[lane]() as ReturnType<
+		LaneLayerFactories[L]
+	>
 
 /**
  * Standard tick failure isolation. A broken tick must not fail the whole scheduled
- * invocation (several ticks share one cron dispatch), so genuine failures are logged and
- * swallowed — but interrupt-only causes (isolate teardown) are re-raised so the shell can
- * treat them as a cancelled fire instead of logging a phantom tick failure. Mirrors the
- * per-org guards inside the tick services.
+ * invocation, so genuine failures are logged and swallowed — but interrupt-only causes
+ * (isolate teardown) are re-raised so the shell can treat them as a cancelled fire instead
+ * of logging a phantom tick failure. Mirrors the per-org guards inside the tick services.
  */
 export const catchTickFailure = (label: string) =>
 	Effect.catchCause((cause: Cause.Cause<unknown>) =>
@@ -258,6 +291,15 @@ const fixVerificationTick = makeTick(
 	}),
 )
 
+const alertFlowsTick = makeTick(
+	AlertFlowRunner.use((runner) => runner.runTick),
+	"alert_flows",
+	(result) =>
+		result.claimed > 0
+			? { claimed: result.claimed, acted: result.acted, ended: result.ended, failed: result.failed }
+			: undefined,
+)
+
 const escalationTick = makeTick(
 	EscalationService.use((escalations) => escalations.runEscalationTick),
 	"escalation",
@@ -272,35 +314,6 @@ const escalationTick = makeTick(
 				}
 			: undefined,
 )
-
-const opsDigestTick = makeTick(
-	DigestService.use((digest) => digest.runDigestTick()),
-	"digest",
-	(result) => ({
-		sentCount: result.sentCount,
-		errorCount: result.errorCount,
-		skipped: result.skipped,
-	}),
-)
-
-const webAnalyticsDigestTick = makeTick(
-	WebAnalyticsDigestService.use((digest) => digest.runTick()),
-	"web_analytics_digest",
-	(result) => ({
-		sentCount: result.sentCount,
-		errorCount: result.errorCount,
-		skipped: result.skipped,
-	}),
-)
-
-// Sequential: the ops digest tick runs the daily Clerk member sweep that seeds
-// the subscriber rows both emails read.
-const digestTick = Effect.andThen(opsDigestTick, webAnalyticsDigestTick)
-
-// The onboarding drip moved to maple-portal (`camp_onboarding`), which owns the
-// sequence, its send log and its suppression list. `org_onboarding_state` stays
-// here — the in-app checklist still uses the rest of that table — and so do its
-// four `*_email_sent_at` columns, which are what the portal's backfill reads.
 
 const serviceMapRollupTick = makeTick(
 	ServiceMapRollupService.use((rollup) => rollup.runRollupTick),
@@ -341,7 +354,6 @@ const anomalyDefaultRulesTick = makeTick(
 
 const anomalyTick = Effect.andThen(anomalyDetectionTick, anomalyDefaultRulesTick)
 
-// Its own lane, so a failure only logs and never touches the digest or another lane.
 const maintenanceWindowsTick = makeTick(
 	Effect.gen(function* () {
 		const nowMs = yield* Clock.currentTimeMillis
@@ -357,248 +369,6 @@ const maintenanceWindowsTick = makeTick(
 					maintenanceWindowFailures: result.failures,
 					maintenanceWindowPages: result.pages,
 					maintenanceWindowBudgetExhausted: result.budgetExhausted,
-				}
-			: undefined,
-)
-
-const cloudflareAnalyticsTick = makeTick(
-	CloudflareAnalyticsService.use((analytics) => analytics.pollAllOrgs),
-	"cloudflare_analytics",
-	(result) => ({
-		orgs: result.orgs,
-		rowsIngested: result.rowsIngested,
-		skipped: result.skipped,
-		failures: result.failures,
-		perOrg: result.perOrg,
-	}),
-)
-
-const gcpMetricsTick = makeTick(
-	GcpMetricsService.use((gcp) => gcp.pollAll),
-	"gcp_metrics",
-	(result) =>
-		result.polled + result.deferred > 0
-			? {
-					polled: result.polled,
-					deferred: result.deferred,
-					rowsIngested: result.rowsIngested,
-					failures: result.failures,
-					incompleteMetrics: result.incompleteMetrics,
-					calls: result.calls,
-				}
-			: undefined,
-)
-
-const planetScaleTick = makeTick(
-	PlanetScaleService.use((planetscale) => planetscale.pollAllOrgs),
-	"planetscale",
-	(result) =>
-		result.orgs > 0
-			? {
-					orgs: result.orgs,
-					refreshed: result.refreshed,
-					skipped: result.skipped,
-					failures: result.failures,
-					deployEvents: result.deployEvents,
-				}
-			: undefined,
-)
-
-const planetScaleMetricsTick = makeTick(
-	PlanetScaleMetricsService.use((metrics) => metrics.pollAll),
-	"planetscale_metrics",
-	(result) =>
-		result.polled > 0
-			? {
-					orgs: result.orgs,
-					polled: result.polled,
-					branches: result.branches,
-					rowsIngested: result.rowsIngested,
-					failures: result.failures,
-				}
-			: undefined,
-)
-
-const awsConnectionsTick = makeTick(
-	AwsConnectionService.use((aws) => aws.checkDue),
-	"aws_connections",
-	(result) =>
-		result.due > 0
-			? {
-					due: result.due,
-					checked: result.checked,
-					failures: result.failures,
-				}
-			: undefined,
-)
-
-const secretResealTick = makeTick(
-	SecretResealService.use((secrets) => secrets.resealDue),
-	"secret_reseal",
-	// Logged every pass, zeros included: a key is only retired once this reports nothing remaining.
-	(result) => ({
-		secretsResealed: result.resealed,
-		secretsResealFailed: result.failed,
-		secretsResealRemaining: result.remaining,
-	}),
-)
-
-const railwayMetricsTick = makeTick(
-	RailwayMetricsService.use((railway) => railway.pollAllOrgs),
-	"railway_metrics",
-	(result) =>
-		result.orgs > 0
-			? {
-					orgs: result.orgs,
-					rowsIngested: result.rowsIngested,
-					skipped: result.skipped,
-					failures: result.failures,
-				}
-			: undefined,
-)
-
-const costSyncTick = makeTick(
-	CostSyncService.use((cost) => cost.pollAllSources),
-	"cost_sync",
-	(result) =>
-		result.due > 0
-			? {
-					due: result.due,
-					synced: result.synced,
-					skipped: result.skipped,
-					failures: result.failures,
-					rowsWritten: result.rowsWritten,
-					requests: result.requests,
-				}
-			: undefined,
-)
-
-const awsSecurityTick = makeTick(
-	AwsSecurityFindingsService.use((security) => security.pollAll),
-	"aws_security",
-	(result) =>
-		result.connections > 0
-			? {
-					connections: result.connections,
-					failedConnections: result.failedConnections,
-					reads: result.reads,
-					findings: result.findings,
-				}
-			: undefined,
-)
-
-const fleetTick = makeTick(
-	FleetAuditService.use((fleet) => fleet.pollAll),
-	"fleet",
-	(result) =>
-		result.connections > 0
-			? {
-					connections: result.connections,
-					failedConnections: result.failedConnections,
-					events: result.events,
-				}
-			: undefined,
-)
-
-const fleetFindingsTick = makeTick(
-	FleetFindingsService.use((fleet) => fleet.syncDue),
-	"fleet_findings",
-	(result) =>
-		result.connections > 0
-			? {
-					connections: result.connections,
-					failedConnections: result.failedConnections,
-					policies: result.policies,
-					vulnerabilities: result.vulnerabilities,
-				}
-			: undefined,
-)
-
-const vercelTick = makeTick(
-	VercelIntegrationService.use((vercel) => vercel.pollAllOrgs),
-	"vercel",
-	(result) =>
-		result.orgs > 0
-			? {
-					orgs: result.orgs,
-					deploymentsUpserted: result.deploymentsUpserted,
-					drainsRepaired: result.drainsRepaired,
-					skipped: result.skipped,
-					failures: result.failures,
-				}
-			: undefined,
-)
-
-const searchConsoleTick = makeTick(
-	SearchConsoleImportService.use((searchConsole) => searchConsole.pollAllSites),
-	"search_console",
-	(result) =>
-		result.due > 0
-			? {
-					due: result.due,
-					imported: result.imported,
-					skipped: result.skipped,
-					failures: result.failures,
-					rowsWritten: result.rowsWritten,
-					days: result.days,
-				}
-			: undefined,
-)
-
-const supabaseDiscoveryTick = makeTick(
-	SupabaseConnectionService.use((supabase) => supabase.discoverAllOrgs),
-	"supabase_discovery",
-	(result) =>
-		result.orgs > 0
-			? {
-					orgs: result.orgs,
-					discovered: result.discovered,
-					skipped: result.skipped,
-					failures: result.failures,
-				}
-			: undefined,
-)
-
-const supabaseLogsTick = makeTick(
-	SupabaseLogsService.use((supabase) => supabase.pollAllOrgs),
-	"supabase_logs",
-	(result) =>
-		result.orgs > 0
-			? {
-					orgs: result.orgs,
-					rows: result.rows,
-					skipped: result.skipped,
-					failures: result.failures,
-				}
-			: undefined,
-)
-
-const supabaseInsightsTick = makeTick(
-	SupabaseInsightsService.use((supabase) => supabase.pollAllOrgs),
-	"supabase_insights",
-	(result) =>
-		result.orgs > 0
-			? {
-					orgs: result.orgs,
-					advisorsRead: result.advisorsRead,
-					queriesRead: result.queriesRead,
-					skipped: result.skipped,
-					failures: result.failures,
-				}
-			: undefined,
-)
-
-const prReviewPostMergeTick = makeTick(
-	PrReviewPostMergeService.use((service) => service.runTick),
-	"pr_review_post_merge",
-	(result) =>
-		result.examined > 0
-			? {
-					examined: result.examined,
-					reported: result.reported,
-					waiting: result.waiting,
-					gaveUp: result.gaveUp,
-					failedRows: result.failedRows,
 				}
 			: undefined,
 )
@@ -664,36 +434,16 @@ const scheduledTicks = {
 	alert: schedulerTick("standard", "scheduler"),
 	alertLongQuery: schedulerTick("long_query", "scheduler_long_query"),
 	anomaly: anomalyTick,
-	awsConnections: awsConnectionsTick,
-	awsSecurity: awsSecurityTick,
-	cloudflareAnalytics: cloudflareAnalyticsTick,
-	costSync: costSyncTick,
-	digest: digestTick,
 	error: errorTick,
 	escalation: escalationTick,
-	fleet: fleetTick,
-	fleetFindings: fleetFindingsTick,
+	alertFlows: alertFlowsTick,
 	fixVerification: fixVerificationTick,
-	gcpMetrics: gcpMetricsTick,
 	maintenanceWindows: maintenanceWindowsTick,
-	planetScale: planetScaleTick,
-	planetScaleMetrics: planetScaleMetricsTick,
-	prReviewPostMerge: prReviewPostMergeTick,
-	railwayMetrics: railwayMetricsTick,
-	searchConsole: searchConsoleTick,
-	secretReseal: secretResealTick,
 	serviceMapRollup: serviceMapRollupTick,
 	statusPages: statusPagesTick,
-	supabaseDiscovery: supabaseDiscoveryTick,
-	supabaseLogs: supabaseLogsTick,
-	supabaseInsights: supabaseInsightsTick,
-	vercel: vercelTick,
 }
 
 export type ScheduledTickName = keyof typeof scheduledTicks
-type ScheduledServices = {
-	readonly [Name in ScheduledTickName]: Effect.Services<(typeof scheduledTicks)[Name]>
-}[ScheduledTickName]
 
 export type ScheduledTickPrograms<R = never> = {
 	readonly [Name in ScheduledTickName]: Effect.Effect<void, never, R>
@@ -713,36 +463,43 @@ const LANE_TICKS = {
 	// `fixVerification` is chained onto `error` rather than given its own lane: a window this
 	// minute's error tick just refuted must already be settled when the verification tick looks at it.
 	error: ["error", "fixVerification"],
-	// Status pages ride the escalation lane: the minute cron is one connection under its cap.
-	escalation: ["escalation", "statusPages"],
+	// Status pages and alert flow runs ride the escalation lane.
+	escalation: ["escalation", "alertFlows", "statusPages"],
 	anomaly: ["anomaly"],
-	cloudflare_analytics: ["cloudflareAnalytics"],
-	gcp_metrics: ["gcpMetrics"],
-	// Metrics ride the inventory's lane: the 5-minute cron is at its six-connection cap, and
-	// they read the branch list the inventory just refreshed.
-	planetscale: ["planetScale", "planetScaleMetrics"],
-	railway_metrics: ["railwayMetrics"],
-	pr_review_post_merge: ["prReviewPostMerge"],
-	digest: ["digest"],
 	service_map_rollup: ["serviceMapRollup"],
-	aws_connections: ["awsConnections"],
-	// Moves stored credentials onto the current key (docs/secret-encryption.md).
-	secret_reseal: ["secretReseal"],
-	supabase_discovery: ["supabaseDiscovery"],
-	supabase_logs: ["supabaseLogs"],
-	supabase_insights: ["supabaseInsights"],
 	maintenance_windows: ["maintenanceWindows"],
-	search_console: ["searchConsole"],
-	cost_sync: ["costSync"],
-	aws_security: ["awsSecurity"],
-	fleet: ["fleet"],
-	fleet_findings: ["fleetFindings"],
-	vercel: ["vercel"],
 } as const satisfies Record<TickLane, ReadonlyArray<ScheduledTickName>>
 
 /** The program a lane runs: its ticks one after another. */
-const laneProgram = <R>(lane: TickLane, ticks: ScheduledTickPrograms<R>): Effect.Effect<void, never, R> =>
-	Effect.forEach(LANE_TICKS[lane], (name) => ticks[name], { discard: true })
+const laneProgram =
+	<L extends TickLane>(lane: L) =>
+	<R>(ticks: {
+		readonly [K in (typeof LANE_TICKS)[L][number]]: Effect.Effect<void, never, R>
+	}): Effect.Effect<void, never, R> =>
+		Effect.forEach(LANE_TICKS[lane], (name: (typeof LANE_TICKS)[L][number]) => ticks[name], {
+			discard: true,
+		})
+
+/** Bound a lane's effect by its cron deadline, logging and completing if it overruns. */
+const withLaneDeadline = <R>(
+	cron: string,
+	lane: TickLane,
+	deadline: `${number} ${"seconds" | "minutes"}`,
+	effect: Effect.Effect<void, never, R>,
+): Effect.Effect<void, never, R> =>
+	effect.pipe(
+		Effect.timeoutOrElse({
+			duration: deadline,
+			orElse: () =>
+				Effect.logError("Alerting lane exceeded its deadline and was interrupted").pipe(
+					Effect.annotateLogs({
+						"maple.alerting.cron": cron,
+						"maple.alerting.lane": lane,
+						"maple.alerting.deadline": deadline,
+					}),
+				),
+		}),
+	)
 
 /**
  * One lane of `cron`, bounded by the cron's deadline. Kept apart from the
@@ -761,26 +518,54 @@ export const selectLaneProgram = <R>(
 			Effect.annotateLogs({ cron, lane }),
 		)
 	}
-	return laneProgram(lane, ticks).pipe(
-		Effect.timeoutOrElse({
-			duration: schedule.deadline,
-			orElse: () =>
-				Effect.logError("Alerting lane exceeded its deadline and was interrupted").pipe(
-					Effect.annotateLogs({
-						"maple.alerting.cron": cron,
-						"maple.alerting.lane": lane,
-						"maple.alerting.deadline": schedule.deadline,
-					}),
-				),
-		}),
-	)
+	return withLaneDeadline(cron, lane, schedule.deadline, laneProgram(lane)(ticks))
+}
+
+/** Run the exact ticks for `lane` with ONLY `lane`'s services and secret layers. */
+const runLane = (
+	cron: string,
+	lane: TickLane,
+	deadline: `${number} ${"seconds" | "minutes"}`,
+	env: AlertingWorkerEnv,
+	email: Option.Option<EmailSenderClient>,
+	chatSessions: ChatSessionNamespace,
+	statusPages: Option.Option<StatusPageBindings>,
+	symbolicator: Option.Option<StackSymbolicatorApi>,
+) => {
+	const runWith = <L extends TickLane, R, E>(
+		l: L,
+		layer: Layer.Layer<R | MapleDbConnection, E>,
+		ticks: { readonly [K in (typeof LANE_TICKS)[L][number]]: Effect.Effect<void, never, NoInfer<R>> },
+	) =>
+		withPgConnectionScope(withLaneDeadline(cron, l, deadline, laneProgram(l)(ticks))).pipe(
+			// One lane is one application run: the layer is built here and released
+			// with it, as the async entry's ManagedRuntime was.
+			// oxlint-disable-next-line effecttsgo/strict-effect-provide
+			Effect.provide(layer),
+		)
+	const layers = laneLayerFactories(env, email, chatSessions, statusPages, symbolicator)
+	switch (lane) {
+		case "alert":
+			return runWith(lane, layers.alert(), scheduledTicks)
+		case "alert_long_query":
+			return runWith(lane, layers.alert_long_query(), scheduledTicks)
+		case "error":
+			return runWith(lane, layers.error(), scheduledTicks)
+		case "escalation":
+			return runWith(lane, layers.escalation(), scheduledTicks)
+		case "anomaly":
+			return runWith(lane, layers.anomaly(), scheduledTicks)
+		case "service_map_rollup":
+			return runWith(lane, layers.service_map_rollup(), scheduledTicks)
+		case "maintenance_windows":
+			return runWith(lane, layers.maintenance_windows(), scheduledTicks)
+	}
 }
 
 /**
  * One lane of a cron fire, over the layer graph built from this invocation's
  * env and released when the lane completes. Each lane has its own Postgres
- * pool: lanes used to share one per fire, so one stalled statement held every
- * tick in it (alert, error and escalation together) for as long as it hung.
+ * pool and builds only the services and secrets its own ticks require.
  * The deadline sits inside the scope, so an interrupted lane's pool is closed.
  */
 export const runScheduled = (
@@ -790,10 +575,13 @@ export const runScheduled = (
 	email: Option.Option<EmailSenderClient>,
 	chatSessions: ChatSessionNamespace,
 	statusPages: Option.Option<StatusPageBindings>,
-) =>
-	withPgConnectionScope(selectLaneProgram<ScheduledServices>(cron, lane, scheduledTicks)).pipe(
-		// One lane is one application run: the layer is built here and released
-		// with it, as the async entry's ManagedRuntime was.
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide
-		Effect.provide(layerTick(env, email, chatSessions, statusPages)),
-	)
+	symbolicator: Option.Option<StackSymbolicatorApi> = Option.none(),
+) => {
+	const schedule = scheduleFor(cron)
+	if (schedule === undefined || !isLaneOf(cron, lane)) {
+		return Effect.logWarning("Skipping unknown alerting cron lane").pipe(
+			Effect.annotateLogs({ cron, lane }),
+		)
+	}
+	return runLane(cron, lane, schedule.deadline, env, email, chatSessions, statusPages, symbolicator)
+}

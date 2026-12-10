@@ -299,7 +299,7 @@ const GithubApiCommitSchema = Schema.Struct({
 	}),
 	author: Schema.NullOr(GithubApiCommitUser),
 })
-export type GithubApiCommit = Schema.Schema.Type<typeof GithubApiCommitSchema>
+export type GithubApiCommit = typeof GithubApiCommitSchema.Type
 
 /** A commit walk: complete, or cut short with the commits fetched so far. */
 type CommitWalk =
@@ -340,8 +340,36 @@ const GithubApiPullRequestSchema = Schema.Struct({
 	head: Schema.Struct({ ref: Schema.String }),
 	base: Schema.Struct({ ref: Schema.String }),
 })
-export type GithubApiPullRequest = Schema.Schema.Type<typeof GithubApiPullRequestSchema>
+export type GithubApiPullRequest = typeof GithubApiPullRequestSchema.Type
 const GithubApiPullRequestList = Schema.Array(GithubApiPullRequestSchema)
+
+/** A push or merge a repository's rulesets evaluated (`GET /repos/{o}/{r}/rulesets/rule-suites`). */
+const GithubApiRuleSuiteSchema = Schema.Struct({
+	id: Schema.Number,
+	actor_id: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+	actor_name: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	before_sha: Schema.optionalKey(Schema.String),
+	after_sha: Schema.optionalKey(Schema.String),
+	ref: Schema.String,
+	pushed_at: Schema.String,
+	result: Schema.String,
+})
+export type GithubApiRuleSuite = typeof GithubApiRuleSuiteSchema.Type
+const GithubApiRuleSuiteList = Schema.Array(GithubApiRuleSuiteSchema)
+
+/** Which rules of one rule suite passed or failed. */
+const GithubApiRuleSuiteDetailSchema = Schema.Struct({
+	rule_evaluations: Schema.optionalKey(
+		Schema.Array(
+			Schema.Struct({
+				rule_type: Schema.String,
+				result: Schema.String,
+				enforcement: Schema.optionalKey(Schema.String),
+			}),
+		),
+	),
+})
+export type GithubApiRuleSuiteDetail = typeof GithubApiRuleSuiteDetailSchema.Type
 
 // One file of a pull request's diff. `patch` is absent for binary files and for
 // files GitHub judges too large to inline; the caller reads those another way.
@@ -400,7 +428,7 @@ const GithubApiPullRequestHead = Schema.Struct({
 		),
 	}),
 })
-export type GithubApiPullRequestHead = Schema.Schema.Type<typeof GithubApiPullRequestHead>
+export type GithubApiPullRequestHead = typeof GithubApiPullRequestHead.Type
 const GithubApiCreatedComment = Schema.Struct({ id: Schema.Number, html_url: Schema.String })
 const GithubApiCollaboratorPermission = Schema.Struct({ permission: Schema.String })
 const GithubApiGitCommit = Schema.Struct({
@@ -463,7 +491,7 @@ const GithubApiComparison = Schema.Struct({
 		),
 	),
 })
-export type GithubApiComparison = Schema.Schema.Type<typeof GithubApiComparison>
+export type GithubApiComparison = typeof GithubApiComparison.Type
 const GithubGraphqlErrors = Schema.optionalKey(
 	Schema.NullOr(Schema.Array(Schema.Struct({ message: Schema.String }))),
 )
@@ -523,7 +551,7 @@ const GithubReviewThreadsResponse = Schema.Struct({
 	errors: GithubGraphqlErrors,
 })
 const GithubMutationResponse = Schema.Struct({ errors: GithubGraphqlErrors })
-export type GithubApiDiscussionComment = Schema.Schema.Type<typeof GithubApiDiscussionCommentList>[number]
+export type GithubApiDiscussionComment = (typeof GithubApiDiscussionCommentList.Type)[number]
 
 const GithubApiCheckRunSchema = Schema.Struct({
 	id: Schema.Number,
@@ -556,7 +584,7 @@ const GithubApiListedReview = Schema.Struct({
 	/** The head the review was given on; absent when its commit is gone from the repository. */
 	commit_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
-export type GithubApiListedReview = Schema.Schema.Type<typeof GithubApiListedReview>
+export type GithubApiListedReview = typeof GithubApiListedReview.Type
 const GithubApiListedReviewList = Schema.Array(GithubApiListedReview)
 
 /** GitHub accepts at most this many annotations per check-run request. */
@@ -626,7 +654,7 @@ const GithubContentFileSchema = Schema.Struct({
 	encoding: Schema.String,
 	content: Schema.String,
 })
-type GithubContentFile = Schema.Schema.Type<typeof GithubContentFileSchema>
+type GithubContentFile = typeof GithubContentFileSchema.Type
 
 const decodeRepositorySize = Schema.decodeUnknownEffect(Schema.Struct({ size: Schema.Number }))
 const decodeOAuthToken = Schema.decodeUnknownEffect(GithubOAuthTokenResponse)
@@ -640,6 +668,8 @@ const decodeCommitList = Schema.decodeUnknownEffect(GithubApiCommitList)
 const decodeCommit = Schema.decodeUnknownEffect(GithubApiCommitSchema)
 const decodeBranchList = Schema.decodeUnknownEffect(GithubApiBranchList)
 const decodePullRequestList = Schema.decodeUnknownEffect(GithubApiPullRequestList)
+const decodeRuleSuiteList = Schema.decodeUnknownEffect(GithubApiRuleSuiteList)
+const decodeRuleSuiteDetail = Schema.decodeUnknownEffect(GithubApiRuleSuiteDetailSchema)
 const decodePullRequest = Schema.decodeUnknownEffect(GithubApiPullRequestSchema)
 const decodePullRequestFiles = Schema.decodeUnknownEffect(GithubApiPullRequestFileList)
 const decodeCheckRun = Schema.decodeUnknownEffect(GithubApiCheckRunSchema)
@@ -1008,17 +1038,20 @@ export class GithubAppClient extends Context.Service<GithubAppClient>()(
 					permissions === undefined ||
 					permissions[permission] === "read" ||
 					permissions[permission] === "write"
-			const grantsActions = grants("actions")
-			const canReadActions = Effect.fnUntraced(function* (externalInstallationId: string) {
-				const token = yield* installationToken(externalInstallationId)
-				const now = yield* Clock.currentTimeMillis
-				if (grantsActions(token) || now - token.mintedAtMs < PERMISSION_DENIAL_RECHECK_MS) {
-					return grantsActions(token)
-				}
-				yield* installationTokens.remove(externalInstallationId)
-				const refreshed = yield* installationToken(externalInstallationId)
-				return grantsActions(refreshed)
-			})
+			const canRead = (granted: (token: InstallationToken) => boolean) =>
+				Effect.fnUntraced(function* (externalInstallationId: string) {
+					const token = yield* installationToken(externalInstallationId)
+					const now = yield* Clock.currentTimeMillis
+					if (granted(token) || now - token.mintedAtMs < PERMISSION_DENIAL_RECHECK_MS) {
+						return granted(token)
+					}
+					yield* installationTokens.remove(externalInstallationId)
+					const refreshed = yield* installationToken(externalInstallationId)
+					return granted(refreshed)
+				})
+			const canReadActions = canRead(grants("actions"))
+			// Rule insights need repository `administration: read`.
+			const canReadAdministration = canRead(grants("administration"))
 
 			const authedGet = (
 				_config: ResolvedAppConfig,
@@ -1355,11 +1388,12 @@ export class GithubAppClient extends Context.Service<GithubAppClient>()(
 				repo: string,
 				limit: number,
 				head?: string,
+				state?: "open" | "all",
 			) {
 				const config = yield* resolveConfig
 				const token = yield* mintInstallationToken(externalInstallationId)
 				const params = new URLSearchParams({
-					...(head === undefined ? { state: "all" } : { state: "open", head }),
+					...(head === undefined ? { state: "all" } : { state: state ?? "open", head }),
 					sort: "updated",
 					direction: "desc",
 					per_page: String(Math.min(limit, PER_PAGE)),
@@ -1375,6 +1409,59 @@ export class GithubAppClient extends Context.Service<GithubAppClient>()(
 				return yield* decodePullRequestList(json).pipe(
 					Effect.mapError(
 						(cause) => new GithubAppError({ message: "Unexpected pull requests payload", cause }),
+					),
+				)
+			})
+
+			// One page of the rule suites a repository's rulesets failed, newest first. Needs the
+			// repository's Administration: read; `timePeriod` is GitHub's own window (hour, day, week).
+			const listFailedRuleSuites = Effect.fn("GithubAppClient.listFailedRuleSuites")(function* (
+				externalInstallationId: string,
+				owner: string,
+				repo: string,
+				timePeriod: "hour" | "day" | "week",
+				page: number,
+			) {
+				const config = yield* resolveConfig
+				const token = yield* mintInstallationToken(externalInstallationId)
+				const params = new URLSearchParams({
+					rule_suite_result: "fail",
+					time_period: timePeriod,
+					per_page: String(PER_PAGE),
+					page: String(page),
+				})
+				const response = yield* authedGet(
+					config,
+					token,
+					`${config.apiBaseUrl}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/rulesets/rule-suites?${params.toString()}`,
+				)
+				if (!isOk(response)) return yield* failure(response, "List rule suites", "repository")
+				const json = yield* parseJson(response, "List rule suites")
+				return yield* decodeRuleSuiteList(json).pipe(
+					Effect.mapError(
+						(cause) => new GithubAppError({ message: "Unexpected rule suites payload", cause }),
+					),
+				)
+			})
+
+			const getRuleSuite = Effect.fn("GithubAppClient.getRuleSuite")(function* (
+				externalInstallationId: string,
+				owner: string,
+				repo: string,
+				ruleSuiteId: number,
+			) {
+				const config = yield* resolveConfig
+				const token = yield* mintInstallationToken(externalInstallationId)
+				const response = yield* authedGet(
+					config,
+					token,
+					`${config.apiBaseUrl}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/rulesets/rule-suites/${ruleSuiteId}`,
+				)
+				if (!isOk(response)) return yield* failure(response, "Get rule suite", "repository")
+				const json = yield* parseJson(response, "Get rule suite")
+				return yield* decodeRuleSuiteDetail(json).pipe(
+					Effect.mapError(
+						(cause) => new GithubAppError({ message: "Unexpected rule suite payload", cause }),
 					),
 				)
 			})
@@ -1610,8 +1697,8 @@ export class GithubAppClient extends Context.Service<GithubAppClient>()(
 
 			/**
 			 * Hide this App's earlier comments that start with `prefix` as outdated, all but the one
-			 * carrying `keep`. Already hidden ones are skipped, so a push costs one call per newly
-			 * outdated comment. Answers how many it hid.
+			 * carrying `keep` and any posted after it. Already hidden ones are skipped, so a push costs
+			 * one call per newly outdated comment. Answers how many it hid.
 			 */
 			const minimizeEarlierComments = Effect.fn("GithubAppClient.minimizeEarlierComments")(function* (
 				externalInstallationId: string,
@@ -1624,7 +1711,7 @@ export class GithubAppClient extends Context.Service<GithubAppClient>()(
 				const config = yield* resolveConfig
 				const token = yield* mintInstallationToken(externalInstallationId)
 				const base = `${config.apiBaseUrl}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`
-				const earlier = yield* Stream.paginate(1, (page: number) =>
+				const matching = yield* Stream.paginate(1, (page: number) =>
 					Effect.gen(function* () {
 						const response = yield* authedGet(
 							config,
@@ -1647,10 +1734,17 @@ export class GithubAppClient extends Context.Service<GithubAppClient>()(
 					Stream.filter(
 						(comment) =>
 							String(comment.performed_via_github_app?.id ?? "") === config.appId &&
-							Str.startsWith(prefix)(comment.body ?? "") &&
-							!Str.includes(keep)(comment.body ?? ""),
+							Str.startsWith(prefix)(comment.body ?? ""),
 					),
 					Stream.runCollect,
+				)
+				// Only comments posted before the kept one: a newer review's comment stays shown.
+				const kept = Arr.filter(matching, (comment) => Str.includes(keep)(comment.body ?? ""))
+				const keptId =
+					kept.length === 0 ? Infinity : Math.max(...Arr.map(kept, (comment) => comment.id))
+				const earlier = Arr.filter(
+					matching,
+					(comment) => comment.id < keptId && !Str.includes(keep)(comment.body ?? ""),
 				)
 				const ids = Arr.flatMap(earlier, (comment) =>
 					comment.node_id === undefined ? [] : [comment.node_id],
@@ -1900,7 +1994,7 @@ export class GithubAppClient extends Context.Service<GithubAppClient>()(
 				)
 				// An edited file keeps its mode (an executable stays executable); only a new file is
 				// 100644. Walked one directory at a time, since a recursive listing truncates.
-				const trees = new Map<string, Schema.Schema.Type<typeof GithubApiGitTreeListing>["tree"]>()
+				const trees = new Map<string, (typeof GithubApiGitTreeListing.Type)["tree"]>()
 				const listTree = Effect.fnUntraced(function* (sha: string) {
 					const cached = trees.get(sha)
 					if (cached !== undefined) return cached
@@ -2128,13 +2222,20 @@ export class GithubAppClient extends Context.Service<GithubAppClient>()(
 					},
 					"Create pull request review",
 				)
+				// 422 is GitHub declining this review (a line outside the diff): an answer, so none.
+				if (statusOf(response) === 422) {
+					yield* Effect.annotateCurrentSpan("vcs.pull_request.review_refused", true)
+					return Option.none<typeof GithubApiReviewSchema.Type>()
+				}
 				if (!isOk(response))
 					return yield* failure(response, "Create pull request review", "repository")
 				const json = yield* parseJson(response, "Create pull request review")
 				return yield* decodeReview(json).pipe(
-					Effect.mapError(
-						(cause) => new GithubAppError({ message: "Unexpected review payload", cause }),
-					),
+					Effect.mapBoth({
+						onSuccess: Option.some,
+						onFailure: (cause) =>
+							new GithubAppError({ message: "Unexpected review payload", cause }),
+					}),
 				)
 			})
 
@@ -2570,6 +2671,8 @@ export class GithubAppClient extends Context.Service<GithubAppClient>()(
 							token,
 							`${url}?per_page=${PER_PAGE}&page=${page}`,
 						)
+						// A re-run or deleted job's check run is gone: it has no annotations, not a failure.
+						if (isGoneStatus(statusOf(response))) return [[], Option.none<number>()] as const
 						if (!isOk(response))
 							return yield* failure(response, "List check run annotations", "repository")
 						const checkRunAnnotationsJson = yield* parseJson(
@@ -2818,6 +2921,7 @@ export class GithubAppClient extends Context.Service<GithubAppClient>()(
 
 			return {
 				mintInstallationToken,
+				canReadAdministration,
 				checkAccountAdmin,
 				listInstallationRepositories,
 				listBranches,
@@ -2826,6 +2930,8 @@ export class GithubAppClient extends Context.Service<GithubAppClient>()(
 				getRepositorySizeKib,
 				listPullRequests,
 				getPullRequest,
+				listFailedRuleSuites,
+				getRuleSuite,
 				listPullRequestFiles,
 				getPullRequestContext,
 				listReviewThreads,

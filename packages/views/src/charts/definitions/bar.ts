@@ -26,11 +26,12 @@ type BarSpec = Extract<ChartSpec, { readonly _tag: "QueryBuilderBar" }>
 
 /** Matches the Recharts `maxBarSize={48}`. */
 const MAX_BAR_THICKNESS = 48
-const BAR_RADIUS = 2
+const BAR_RADIUS = 4
 const STACK_TOP_RADIUS = [BAR_RADIUS, BAR_RADIUS, 0, 0] as const
-const PARTIAL_FILL_OPACITY = 0.45
-const DIMMED_FILL_OPACITY = 0.3
-const DIMMED_PARTIAL_FILL_OPACITY = 0.15
+const STANDALONE_RADIUS = [BAR_RADIUS, BAR_RADIUS, 1, 1] as const
+const PARTIAL_FILL_OPACITY = 0.55
+const DIMMED_FILL_OPACITY = 0.38
+const DIMMED_PARTIAL_FILL_OPACITY = 0.25
 
 /** One bar: a bucket, a series, and the value where the two meet. */
 interface BarCell {
@@ -183,13 +184,11 @@ export const buildQueryBuilderBar = (spec: BarSpec): BuiltChart<BarCell, ChartVa
 				cell.partial === partialLane ? floored(cell.base + liftBar(cell.value)) : null,
 			z: (cell: BarCell) => cell.key,
 			fill: (cell: BarCell) => cell.color,
-			fillOpacity: partialLane ? PARTIAL_FILL_OPACITY : undefined,
+			...(partialLane ? { fillOpacity: PARTIAL_FILL_OPACITY } : undefined),
 			maxThickness: MAX_BAR_THICKNESS,
 			// Only the column's top is rounded: a bar stands on the baseline, a segment on the one under it.
-			radius: spec.stacked
-				? (cell: BarCell) => (cell.top ? STACK_TOP_RADIUS : 0)
-				: { end: BAR_RADIUS, stack: "each" },
-			layout: spec.stacked ? undefined : group(),
+			radius: spec.stacked ? (cell: BarCell) => (cell.top ? STACK_TOP_RADIUS : 0) : STANDALONE_RADIUS,
+			...(spec.stacked ? undefined : { layout: group() }),
 			states: [
 				{
 					when: (context: { matches: (match: "x") => boolean }) => !context.matches("x"),

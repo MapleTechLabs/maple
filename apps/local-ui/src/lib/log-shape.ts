@@ -4,12 +4,11 @@
 // list rows and the detail drawer share one decoded, identity-stable value.
 
 import { SpanId, TraceId } from "@maple/domain"
-import { warehouseDateTimeToIso } from "@maple/query-engine"
+import { warehouseDateTimeToIso } from "@maple/query-client"
 import type { LogsListOutput } from "@maple/query-engine/ch"
 import { parseAttributes } from "@maple/ui/lib/span-tree"
-import { severityRank } from "@maple/ui/lib/severity"
-import type { LogRecord } from "@maple/views/ui/logs/log-row-view"
-import { Option, Schema, String as Str } from "effect"
+import type { LogRecord } from "@maple/views/kit/logs/log-row-view"
+import { Option, Schema } from "effect"
 
 /** One log row, attribute maps already decoded. */
 export const LocalLog = Schema.Struct({
@@ -64,12 +63,3 @@ export const toLogRecord = (log: LocalLog): LogRecord => ({
 	logAttributes: log.logAttributes,
 	resourceAttributes: log.resourceAttributes,
 })
-
-/** `logKey` of the log a `toLogRecord` came from. */
-export const logRecordKey = (record: LogRecord): string =>
-	`${record.exactTimestamp}|${record.serviceName}|${record.traceId ?? ""}|${record.spanId ?? ""}|${record.recordIdentity ?? ""}`
-
-/** Most severe first; unknown levels after the known ones, alphabetically. */
-export function compareSeverity(a: string, b: string): number {
-	return severityRank(a) !== severityRank(b) ? severityRank(a) - severityRank(b) : Str.localeCompare(b)(a)
-}

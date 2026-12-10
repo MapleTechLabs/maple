@@ -1,97 +1,73 @@
-import * as Chart from "@maple/views/charts/chart"
-import * as PathsChart from "@maple/views/charts/paths-chart"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { formatNumber } from "@maple/ui/lib/format"
-import { panel, panelChartBody, panelHeader } from "@maple/views/ui/panel"
-import { panelTitleStyles } from "@maple/views/ui/panel.styles"
-import { typography } from "@maple/views/ui/typography"
+import * as Chart from "@maple/views/kit/charts/Chart"
+import { PathsChart } from "@maple/views/kit/charts/PathsChart"
+import { Panel, PanelChartBody, PanelHeader } from "@maple/views/kit/Panel"
+import { Typography } from "@maple/views/kit/Typography"
+import { panelTitleStyles } from "@maple/views/kit/panel.styles"
 import { Schema } from "effect"
-import type { Update } from "foldkit"
-import type { Html, HtmlBuilder } from "foldkit/html"
-import { defineMessageUnion } from "foldkit/message"
-import { makeIsland } from "../../foldkit-island/island"
+import { makeIsland } from "../../effect-island/island"
 import { PATHS, PATHS_ANCHOR, pathsTotal } from "./live-product-data"
 
 // The dashboard's Product analytics paths over an invented signup week, drawn by the same
 // `@maple/views` paths view the page uses. Hover a node to follow the people through it.
 
-// MODEL
+const LiveProductPathsProps = Schema.Struct({})
 
-const Model = Schema.Struct({ chart: Chart.Model })
-type Model = typeof Model.Type
+const LiveProductPathsModel = Schema.Struct({ chart: Chart.Model })
 
-// MESSAGE
-
-const Message = defineMessageUnion({
+const LiveProductPathsMessage = UiSchema.TaggedEnum({
 	GotChartMessage: { message: Chart.Message },
 })
-type Message = typeof Message.Type
 
-type H = HtmlBuilder<Message>
-
-/** `panelTitle` as a span: the blog's article styles restyle every `h3` inside it. */
-const title = (h: H, children: ReadonlyArray<string>): Html => h.span([h.Class(panelTitleStyles)], children)
-
-// UPDATE
-
-const update = (model: Model, message: Message): Update.Return<Model, Message> =>
-	Message.match<Update.Return<Model, Message>>(message, {
-		GotChartMessage: ({ message: inner }) => ({
-			model: { chart: Chart.update(model.chart, inner).model },
-		}),
-	})
-
-// VIEW
-
-const view = (model: Model, h: H): Html =>
-	h.div(
-		[h.Class("live-frame")],
-		[
-			h.div(
-				[h.Class("live-frame__head")],
-				[
-					h.span([], ["/product-analytics · paths · last 7 days"]),
-					h.span(
-						[h.Class("live-frame__live")],
-						[h.span([h.Class("live-frame__live-dot")], []), "DEMO"],
-					),
-				],
-			),
+const LiveProductPathsRoot = Html.component({
+	name: "LiveProductPaths",
+	props: LiveProductPathsProps,
+	model: LiveProductPathsModel,
+	message: LiveProductPathsMessage,
+}).make({
+	init: () => ({ chart: Chart.init() }),
+	update: {
+		GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message) }),
+	},
+	view: (h, model) =>
+		h.div.class("live-frame").children(
+			h.div
+				.class("live-frame__head")
+				.children(
+					h.span("/product-analytics · paths · last 7 days"),
+					h.span.class("live-frame__live").children(h.span.class("live-frame__live-dot"), "DEMO"),
+				),
 			// The frame is set in mono for its head; the page inside reads in the product's face.
-			h.div(
-				[h.Class("bg-background p-3 font-sans text-foreground sm:p-5")],
-				[
-					panel(h, {}, [
-						panelHeader(h, {
-							divided: false,
-							className: "px-3 pt-2.5",
-							children: [
-								title(h, [`What people did after ${PATHS_ANCHOR}`]),
-								typography(h, { size: "xs", tone: "muted", numeric: true }, [
-									`${formatNumber(pathsTotal)} people`,
-								]),
-							],
+			h.div.class("bg-background p-3 font-sans text-foreground sm:p-5").children(
+				Panel(h).children(
+					PanelHeader(h, {
+						divided: false,
+						className: "px-3 pt-2.5",
+						content: [
+							// `PanelTitle` as a span: the blog's article styles restyle every `h3` inside it.
+							h.span.class(panelTitleStyles).children(`What people did after ${PATHS_ANCHOR}`),
+							Typography(h, { size: "xs", tone: "muted", numeric: true }).children(
+								`${formatNumber(pathsTotal)} people`,
+							),
+						],
+					}),
+					// The chart lays out once it has measured its box: the height holds it until then.
+					PanelChartBody(h).children(
+						PathsChart(h, {
+							model: model.chart,
+							onMessage: (message) => LiveProductPathsMessage.GotChartMessage({ message }),
+							data: PATHS,
+							className: "h-96",
+							direction: "after",
 						}),
-						// The chart lays out once it has measured its box: the height holds it until then.
-						panelChartBody(h, [
-							h.submodel({
-								slotId: "landing-product-paths",
-								model: model.chart,
-								view: PathsChart.view,
-								viewInputs: { data: PATHS, className: "h-96", direction: "after" },
-								toParentMessage: (message) => Message.GotChartMessage({ message }),
-							}),
-						]),
-					]),
-				],
+					),
+				),
 			),
-		],
-	)
-
-export const LiveProductPaths = makeIsland({
-	name: "live-product-paths",
-	Props: Schema.Struct({}),
-	Model,
-	init: () => ({ model: { chart: Chart.init() } }),
-	update,
-	view,
+		),
 })
+
+export const LiveProductPaths = makeIsland({ component: LiveProductPathsRoot, Props: LiveProductPathsProps })

@@ -16,6 +16,8 @@ export interface OrgMember {
 	readonly name: string | null
 	/** Provider-hosted avatar; Clerk serves one for every user, initials included. */
 	readonly imageUrl: string | null
+	/** The directory's role key (`org:admin`); absent from a directory that names none. */
+	readonly role?: string
 }
 
 /** One membership's role and timestamps. */
@@ -133,6 +135,7 @@ const make = Effect.gen(function* () {
 					email,
 					name: memberName(member),
 					imageUrl: member.public_user_data?.image_url ?? null,
+					role: member.role,
 				},
 			]
 		})
@@ -160,7 +163,9 @@ const make = Effect.gen(function* () {
 				),
 			{ concurrency: 2 },
 		)
-		const byId = new Map(Arr.map(Arr.flatten(users), (user) => [user.id, user] as const))
+		// Without `pagination: "cursor"` Clerk answers a bare array; the SDK types both shapes.
+		const pages = Arr.map(users, (body) => (Arr.isArray(body) ? body : body.data))
+		const byId = new Map(Arr.map(Arr.flatten(pages), (user) => [user.id, user] as const))
 		return Arr.map(memberships, (member): MemberActivity => {
 			const user = byId.get(member.public_user_data?.user_id ?? "")
 			return {

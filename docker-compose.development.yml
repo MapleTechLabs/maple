@@ -66,7 +66,7 @@ services:
     otel-collector:
         build:
             context: .
-            dockerfile: otel/otel-collector.Dockerfile
+            dockerfile: deploy/k8s-infra/Dockerfile.otel-collector-maple
         ports:
             - "4317:4317"
             - "4318:4318"

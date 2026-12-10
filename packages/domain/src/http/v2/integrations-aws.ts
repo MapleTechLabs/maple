@@ -15,6 +15,7 @@ import { V2InsufficientPermissions } from "./errors"
 import { publicErrors } from "./public-error"
 import { V2WarehouseReadErrors } from "./query-errors"
 import { PublicId, PublicIdPrefixes } from "./public-id"
+import { EndpointAccess, handlerChecks, requires } from "../endpoint-access"
 
 // AWS integration. No OAuth and no stored AWS secret: an org registers a connection for an account,
 // an administrator deploys the generated CloudFormation stack, and Maple assumes the role it creates
@@ -120,7 +121,7 @@ export const V2AwsConnection = Schema.Struct({
 	description: "One connected AWS account.",
 	examples: [wireExample(connectionExample)],
 })
-export type V2AwsConnection = Schema.Schema.Type<typeof V2AwsConnection>
+export type V2AwsConnection = typeof V2AwsConnection.Type
 
 export const V2AwsModuleInfo = Schema.Struct({
 	module: AwsModule,
@@ -161,7 +162,7 @@ export const V2AwsIntegration = Schema.Struct({
 		}),
 	],
 })
-export type V2AwsIntegration = Schema.Schema.Type<typeof V2AwsIntegration>
+export type V2AwsIntegration = typeof V2AwsIntegration.Type
 
 const modulesField = (description: string) =>
 	Schema.optionalKey(Schema.Array(AwsModule)).annotate({ description, examples: [[]] })
@@ -177,7 +178,7 @@ export const V2AwsCreateConnectionRequest = Schema.Struct({
 	title: "AWS connection create request",
 	examples: [wireExample({ account_id: "123456789012" })],
 })
-export type V2AwsCreateConnectionRequest = Schema.Schema.Type<typeof V2AwsCreateConnectionRequest>
+export type V2AwsCreateConnectionRequest = typeof V2AwsCreateConnectionRequest.Type
 
 export const V2AwsUpdateConnectionRequest = Schema.Struct({
 	modules: modulesField(
@@ -194,7 +195,7 @@ export const V2AwsUpdateConnectionRequest = Schema.Struct({
 	description: "Omitted fields are unchanged. AWS follows once the stack from `setup` is deployed again.",
 	examples: [wireExample({ modules: [] })],
 })
-export type V2AwsUpdateConnectionRequest = Schema.Schema.Type<typeof V2AwsUpdateConnectionRequest>
+export type V2AwsUpdateConnectionRequest = typeof V2AwsUpdateConnectionRequest.Type
 
 const SCRIPT_EXAMPLE = "set -euo pipefail\n…\naws cloudformation deploy --stack-name maple-integration-…\n"
 
@@ -243,7 +244,7 @@ export const V2AwsSetup = Schema.Struct({
 	description:
 		"The ways to set up one AWS connection: the CloudShell script, or the same resources in the console or as code. Maple confirms the setup by assuming the role.",
 })
-export type V2AwsSetup = Schema.Schema.Type<typeof V2AwsSetup>
+export type V2AwsSetup = typeof V2AwsSetup.Type
 
 export const V2AwsIngestGroup = Schema.Struct({
 	namespace: Schema.String.annotate({
@@ -265,7 +266,7 @@ export const V2AwsIngestGroup = Schema.Struct({
 	}),
 	last_point_at: Timestamp.annotate({ description: "The newest data point." }),
 }).annotate({ identifier: "AwsIngestGroup", title: "AWS ingest by namespace and region" })
-export type V2AwsIngestGroup = Schema.Schema.Type<typeof V2AwsIngestGroup>
+export type V2AwsIngestGroup = typeof V2AwsIngestGroup.Type
 
 export const V2AwsIngest = Schema.Struct({
 	object: Schema.Literal("aws_connection.ingest").annotate({
@@ -285,7 +286,7 @@ export const V2AwsIngest = Schema.Struct({
 	title: "AWS connection ingest",
 	description: "The metrics one connection's stream delivered over the last hour, as Maple stored them.",
 })
-export type V2AwsIngest = Schema.Schema.Type<typeof V2AwsIngest>
+export type V2AwsIngest = typeof V2AwsIngest.Type
 
 export const V2AwsConnectionDeleteResponse = Schema.Struct({
 	id: AwsConnectionPublicId,
@@ -303,7 +304,7 @@ export const V2AwsConnectionDeleteResponse = Schema.Struct({
 	identifier: "AwsConnectionDeleteResponse",
 	title: "AWS connection delete response",
 })
-export type V2AwsConnectionDeleteResponse = Schema.Schema.Type<typeof V2AwsConnectionDeleteResponse>
+export type V2AwsConnectionDeleteResponse = typeof V2AwsConnectionDeleteResponse.Type
 
 const [alreadyConnected, unavailable, validation, connectionNotFound, integrationPersistence] = publicErrors(
 	AwsAccountAlreadyConnectedError,
@@ -374,14 +375,16 @@ export class V2AwsIntegrationsApiGroup extends HttpApiGroup.make("awsIntegration
 				unavailable,
 				integrationPersistence,
 			],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "getAwsConnectionSetup",
-				summary: "Render a connection's setup",
-				description:
-					"Returns the CloudShell script, the CloudFormation template and the Terraform file that set up one connection. With a metric stream set they contain its access key and, with the security module, the events key, so this requires an org-admin or engineer role and the `integrations:write` scope, although it is a GET. A read that returns a key is recorded in the audit log, without the key.",
-			}),
-		),
+		})
+			.annotate(EndpointAccess, handlerChecks("integrations:manage"))
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "getAwsConnectionSetup",
+					summary: "Render a connection's setup",
+					description:
+						"Returns the CloudShell script, the CloudFormation template and the Terraform file that set up one connection. With a metric stream set they contain its access key and, with the security module, the events key, so this requires an org-admin or engineer role and the `integrations:write` scope, although it is a GET. A read that returns a key is recorded in the audit log, without the key.",
+				}),
+			),
 	)
 	.add(
 		HttpApiEndpoint.post("rotateEventsKey", "/connections/:id/events_key/rotate", {
@@ -421,14 +424,17 @@ export class V2AwsIntegrationsApiGroup extends HttpApiGroup.make("awsIntegration
 			params: connectionParams,
 			success: V2AwsIngest,
 			error: [connectionNotFound, integrationPersistence, ...V2WarehouseReadErrors],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "getAwsConnectionIngest",
-				summary: "See what a connection sends",
-				description:
-					"Returns the CloudWatch metrics the connection's stream delivered over the last hour, by namespace and region: how many metrics, data points and resources, and when the newest point arrived. Requires the `integrations:read` scope.",
-			}),
-		),
+		})
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "getAwsConnectionIngest",
+					summary: "See what a connection sends",
+					description:
+						"Returns the CloudWatch metrics the connection's stream delivered over the last hour, by namespace and region: how many metrics, data points and resources, and when the newest point arrived. Requires the `integrations:read` scope.",
+				}),
+			)
+			// Read from the warehouse: the connection's own telemetry.
+			.annotate(EndpointAccess, requires("telemetry:read")),
 	)
 	.add(
 		HttpApiEndpoint.delete("deleteConnection", "/connections/:id", {
@@ -452,4 +458,5 @@ export class V2AwsIntegrationsApiGroup extends HttpApiGroup.make("awsIntegration
 			description:
 				"Connect AWS accounts: register a connection, choose what Maple may read, fetch the CloudFormation stack that sets it up, and see whether Maple can assume its role.",
 		}),
-	) {}
+	)
+	.annotate(EndpointAccess, handlerChecks("integrations:manage")) {}

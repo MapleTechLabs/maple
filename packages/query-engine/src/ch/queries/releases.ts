@@ -30,10 +30,10 @@ export const PLACEHOLDER_COMMIT_SHAS: readonly string[] = ["", "unknown", "N/A"]
 
 export interface ReleasesListOpts {
 	readonly serviceName?: string
-	readonly serviceNames?: readonly string[]
-	readonly environments?: readonly string[]
-	readonly namespaces?: readonly string[]
-	readonly excludedEnvironments?: readonly string[]
+	readonly serviceNames?: readonly string[] | undefined
+	readonly environments?: readonly string[] | undefined
+	readonly namespaces?: readonly string[] | undefined
+	readonly excludedEnvironments?: readonly string[] | undefined
 	readonly excludedNamespaces?: readonly string[]
 	readonly limit?: number
 }
@@ -264,12 +264,12 @@ export function commitServicesQuery(commitSha: string) {
 export const commitServicesRowSchema = Schema.Struct({ serviceName: Schema.String })
 
 export interface ReleaseVerificationOpts {
-	readonly serviceName?: string
-	readonly environments?: readonly string[]
+	readonly serviceName?: string | undefined
+	readonly environments?: readonly string[] | undefined
 	/** One commit across every service it reached. */
-	readonly commitSha?: string
+	readonly commitSha?: string | undefined
 	/** Bounds the minutes read to these services (the ones a commit reached). */
-	readonly serviceNames?: readonly string[]
+	readonly serviceNames?: readonly string[] | undefined
 	readonly limit?: number
 }
 

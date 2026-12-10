@@ -18,7 +18,7 @@ const { stars, class: className = "" } = Astro.props;
 			target="_blank"
 			rel="noopener noreferrer"
 			aria-label="GitHub"
-			class={`items-center text-fg-muted transition-colors hover:text-fg ${className}`}
+			class={`items-center text-fg-muted hover:text-fg ${className}`}
 		>
 			<svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d={OCTOCAT_PATH} /></svg>
 		</a>
@@ -28,7 +28,7 @@ const { stars, class: className = "" } = Astro.props;
 			target="_blank"
 			rel="noopener noreferrer"
 			aria-label={`Star Maple on GitHub, ${formatStars(stars)} stars`}
-			class={`items-stretch h-7 overflow-hidden rounded-lg border border-border text-fg-muted transition-colors hover:border-fg-muted/40 hover:text-fg ${className}`}
+			class={`items-stretch h-7 overflow-hidden rounded-lg border border-border text-fg-muted hover:border-fg-muted/40 hover:text-fg ${className}`}
 		>
 			<span class="flex items-center px-2.5">
 				<svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d={OCTOCAT_PATH} /></svg>

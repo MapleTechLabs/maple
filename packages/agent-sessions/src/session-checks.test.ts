@@ -1,4 +1,4 @@
-import type { AiSessionGenAiValues } from "@maple/domain/http"
+import type { AiSessionGenAiValues } from "@maple/domain/http/ai-sessions"
 import { describe, expect, it } from "vitest"
 
 import { buildSessionChecks, type SessionCheck } from "./session-checks"
@@ -395,7 +395,7 @@ describe("buildSessionChecks", () => {
 					providerName: "openai",
 					mapleInputTokens: 2_000,
 					usageCacheReadInputTokens: 0,
-					usageCacheCreationInputTokens: write,
+					...(write === undefined ? undefined : { usageCacheCreationInputTokens: write }),
 				})),
 				"prompt-cache",
 			)

@@ -1,4 +1,5 @@
 import { Array as Arr, Option, Record as Rec, Schema, String as Str } from "effect"
+import { classifyEmailDomain, emailDomainOf } from "@maple/backend/platform/email-class"
 import type { ProductEventInput } from "./ProductEventsService"
 
 /**
@@ -7,8 +8,9 @@ import type { ProductEventInput } from "./ProductEventsService"
  * schema is deliberately loose — Clerk adds fields freely and a decode failure
  * here would 400 a delivery we would otherwise have handled.
  *
- * No raw email leaves this module: `email_domain` is the only address-derived
- * attribute, and it is enough to separate consumer from company signups.
+ * No raw email leaves this module: an address only ever becomes its domain
+ * (`email_domain`) or its class (`email_class`, `signup_email_class`: `work` or
+ * `personal`), which is enough to separate consumer from company signups.
  */
 
 const ClerkEmailAddress = Schema.Struct({
@@ -27,6 +29,8 @@ export const ClerkUserCreatedData = Schema.Struct({
 	external_accounts: Schema.optionalKey(Schema.Array(ClerkExternalAccount)),
 	/** Epoch ms. */
 	created_at: Schema.optionalKey(Schema.Number),
+	/** Browser-written at sign-up; read only through `decodeAdClick`. */
+	unsafe_metadata: Schema.optionalKey(Schema.Unknown),
 })
 
 /**
@@ -43,11 +47,23 @@ export const ClerkUserCreatedData = Schema.Struct({
  * with is still re-read from Clerk.
  */
 export const ClerkOrganizationMembershipData = Schema.Struct({
-	organization: Schema.Struct({ id: Schema.String }),
-	public_user_data: Schema.Struct({ user_id: Schema.String }),
+	/** The membership's own id (`orgmem_...`); a rejoin gets a new one. */
+	id: Schema.optionalKey(Schema.String),
+	organization: Schema.Struct({
+		id: Schema.String,
+		/** The user who created the org; absent for one created without a user. */
+		created_by: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	}),
+	public_user_data: Schema.Struct({
+		user_id: Schema.String,
+		/** The member's primary identifier, normally an address. Read only for its class. */
+		identifier: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	}),
 	role: Schema.optionalKey(Schema.String),
+	/** Carries a custom role's permissions (`maple_role`); read with `Policy.customPermissionsFromMembershipMetadata`. */
+	public_metadata: Schema.optionalKey(Schema.Unknown),
 })
-export type ClerkOrganizationMembershipData = Schema.Schema.Type<typeof ClerkOrganizationMembershipData>
+export type ClerkOrganizationMembershipData = typeof ClerkOrganizationMembershipData.Type
 
 /** The membership verbs Maple audits, keyed by Clerk's event type. */
 export const CLERK_MEMBERSHIP_EVENTS = {
@@ -100,7 +116,7 @@ export const ClerkWebhookEnvelope = Schema.Struct({
 	/** Epoch ms of the event (Clerk stamps this on every delivery). */
 	timestamp: Schema.optionalKey(Schema.Number),
 })
-export type ClerkWebhookEnvelope = Schema.Schema.Type<typeof ClerkWebhookEnvelope>
+export type ClerkWebhookEnvelope = typeof ClerkWebhookEnvelope.Type
 
 export const decodeClerkEnvelope = Schema.decodeUnknownEffect(Schema.fromJsonString(ClerkWebhookEnvelope))
 export const decodeClerkUserCreated = Schema.decodeUnknownEffect(ClerkUserCreatedData)
@@ -108,7 +124,7 @@ export const decodeClerkOrganizationMembership = Schema.decodeUnknownEffect(Cler
 export const decodeClerkUserDeleted = Schema.decodeUnknownEffect(ClerkUserDeletedData)
 export const decodeClerkUserUpdated = Schema.decodeUnknownEffect(ClerkUserUpdatedData)
 export const decodeClerkDirectoryGroup = Schema.decodeUnknownEffect(ClerkDirectoryGroupData)
-type ClerkUserCreatedData = Schema.Schema.Type<typeof ClerkUserCreatedData>
+type ClerkUserCreatedData = typeof ClerkUserCreatedData.Type
 
 const emailDomain = (data: ClerkUserCreatedData): string | undefined => {
 	const addresses = data.email_addresses ?? []
@@ -119,12 +135,9 @@ const emailDomain = (data: ClerkUserCreatedData): string | undefined => {
 		),
 		() => Arr.head(addresses),
 	)
-	const email = Option.flatMapNullishOr(primary, (entry) => entry.email_address)
-	if (Option.isNone(email)) return undefined
-	const at = Str.lastIndexOf("@")(email.value)
-	if (Option.isNone(at)) return undefined
-	const domain = Str.toLowerCase(Str.trim(Str.slice(at.value + 1)(email.value)))
-	return domain.length > 0 ? domain : undefined
+	return emailDomainOf(
+		Option.getOrUndefined(Option.flatMapNullishOr(primary, (entry) => entry.email_address)),
+	)
 }
 
 /** `oauth_google` → `google`; no external account → `email`. */
@@ -143,6 +156,7 @@ export const signupCompletedEvent = (
 	envelopeTimestamp: number | undefined,
 ): ProductEventInput => {
 	const domain = emailDomain(data)
+	const emailClass = classifyEmailDomain(domain)
 	return {
 		name: "signup_completed",
 		userId: data.id,
@@ -150,15 +164,34 @@ export const signupCompletedEvent = (
 		attributes: {
 			sign_up_source: signUpSource(data),
 			...(domain !== undefined ? { email_domain: domain } : undefined),
+			...(emailClass !== undefined ? { email_class: emailClass } : undefined),
 		},
 	}
+}
+
+/** Account property holding the mailbox class of the member who created the org. */
+export const SIGNUP_EMAIL_CLASS_PROPERTY = "signup_email_class"
+
+/**
+ * The creator's mailbox class, only on the creator's own join: a later member must not
+ * decide it. A creator who rejoins an org that has no value yet still writes their own.
+ */
+const signupEmailClass = (
+	event: ClerkMembershipEventType,
+	data: ClerkOrganizationMembershipData,
+): Record<string, string> | undefined => {
+	if (event !== "organizationMembership.created") return undefined
+	if (data.organization.created_by !== data.public_user_data.user_id) return undefined
+	const emailClass = classifyEmailDomain(emailDomainOf(data.public_user_data.identifier))
+	return emailClass === undefined ? undefined : { [SIGNUP_EMAIL_CLASS_PROPERTY]: emailClass }
 }
 
 /**
  * A membership that started or ended → `member_joined` / `member_removed`, on
  * the member and the org. A role change emits nothing: the identify trait
  * carries the current role. `role` is Clerk's role key (`org:admin`), never a
- * name or address.
+ * name or address. The creator's join also writes the org's `signup_email_class`
+ * once (`group_set_once`), so any event of the org can be split by it.
  */
 export const membershipProductEvent = (
 	event: ClerkMembershipEventType,
@@ -166,11 +199,13 @@ export const membershipProductEvent = (
 	envelopeTimestamp: number | undefined,
 ): ProductEventInput | undefined => {
 	if (event === "organizationMembership.updated") return undefined
+	const groupSetOnce = signupEmailClass(event, data)
 	return {
 		name: event === "organizationMembership.created" ? "member_joined" : "member_removed",
 		userId: data.public_user_data.user_id,
 		groupId: data.organization.id,
 		timestamp: envelopeTimestamp,
 		...(data.role !== undefined ? { attributes: { role: data.role } } : undefined),
+		...(groupSetOnce !== undefined ? { groupSetOnce } : undefined),
 	}
 }

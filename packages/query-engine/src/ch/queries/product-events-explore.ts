@@ -19,6 +19,7 @@ import {
 	type ProductEventsSessionGroupBy,
 } from "@maple/domain/query-engine"
 import * as Datasources from "@maple/domain/tinybird/datasources"
+import { personPropertyAttributeKeySql } from "@maple/domain/tinybird/product-event-attributes"
 import { orgIdParam, utcSecondsParam } from "../tables"
 import { buildAttrFilterCondition } from "../../traces-shared"
 import { finalizeTimeseries } from "./series-cap"
@@ -27,6 +28,7 @@ import { replaysWhere, needsSessionSemiJoin, type WebAnalyticsFilters } from "./
 import { WEB_ANALYTICS_UNSET } from "@maple/domain/query-engine"
 import { Array as Arr, Record as Rec } from "effect"
 import type { OpenJoinAccessor, OpenJoinQuery } from "./product-events"
+import { propertyFilterCondition, propertyValuesById } from "./person-properties"
 
 type EventsColumns = typeof Datasources.productEvents.columns
 type EventsAccessor = ColumnAccessor<EventsColumns>
@@ -37,42 +39,46 @@ export type ProductEventsGroupByKey = ProductEventsGroupBy | "none"
 
 /** The filter surface shared by every shape here — the `ProductEventsFilters` domain struct, flat. */
 export interface ProductEventsQueryOpts {
-	eventNames?: readonly string[]
-	kinds?: readonly string[]
-	sources?: readonly string[]
-	hosts?: readonly string[]
-	pagePaths?: readonly string[]
-	serviceNames?: readonly string[]
-	userIds?: readonly string[]
-	groupIds?: readonly string[]
-	excludedEventNames?: readonly string[]
-	excludedKinds?: readonly string[]
-	excludedSources?: readonly string[]
-	excludedHosts?: readonly string[]
-	excludedPagePaths?: readonly string[]
-	excludedServiceNames?: readonly string[]
-	attributeFilters?: readonly AttributeFilter[]
-	groupByAttributeKey?: string
-	valueAttributeKey?: string
-	referrerHost?: string
-	country?: string
-	deviceType?: string
-	browserName?: string
-	osName?: string
-	language?: string
-	utmSource?: string
-	utmMedium?: string
-	utmCampaign?: string
-	visitorType?: "new" | "returning"
+	eventNames?: readonly string[] | undefined
+	kinds?: readonly string[] | undefined
+	sources?: readonly string[] | undefined
+	hosts?: readonly string[] | undefined
+	pagePaths?: readonly string[] | undefined
+	serviceNames?: readonly string[] | undefined
+	userIds?: readonly string[] | undefined
+	groupIds?: readonly string[] | undefined
+	excludedEventNames?: readonly string[] | undefined
+	excludedKinds?: readonly string[] | undefined
+	excludedSources?: readonly string[] | undefined
+	excludedHosts?: readonly string[] | undefined
+	excludedPagePaths?: readonly string[] | undefined
+	excludedServiceNames?: readonly string[] | undefined
+	attributeFilters?: readonly AttributeFilter[] | undefined
+	groupByAttributeKey?: string | undefined
+	userPropertyFilters?: readonly AttributeFilter[] | undefined
+	groupPropertyFilters?: readonly AttributeFilter[] | undefined
+	groupByUserPropertyKey?: string | undefined
+	groupByGroupPropertyKey?: string | undefined
+	valueAttributeKey?: string | undefined
+	referrerHost?: string | undefined
+	country?: string | undefined
+	deviceType?: string | undefined
+	browserName?: string | undefined
+	osName?: string | undefined
+	language?: string | undefined
+	utmSource?: string | undefined
+	utmMedium?: string | undefined
+	utmCampaign?: string | undefined
+	visitorType?: "new" | "returning" | undefined
 }
 
 export interface ProductEventsTimeseriesOpts extends ProductEventsQueryOpts {
 	metric: ProductEventsMetric
-	groupBy?: readonly ProductEventsGroupByKey[]
+	groupBy?: readonly ProductEventsGroupByKey[] | undefined
 	bucketSeconds?: number
-	seriesLimit?: number
+	seriesLimit?: number | undefined
 	/** One bucket per group over the whole range; see `timeseriesBucket`. Alert evaluation sets it. */
-	wholeRange?: boolean
+	wholeRange?: boolean | undefined
 	/** With `wholeRange`: count the instant `endTime` too, as the bucketed read of the window does. */
 	closedEnd?: boolean
 }
@@ -88,7 +94,7 @@ export interface ProductEventsTimeseriesOutput {
 export interface ProductEventsBreakdownOpts extends ProductEventsQueryOpts {
 	metric: ProductEventsMetric
 	groupBy: ProductEventsGroupBy
-	limit?: number
+	limit?: number | undefined
 }
 
 export interface ProductEventsBreakdownOutput {
@@ -97,7 +103,7 @@ export interface ProductEventsBreakdownOutput {
 }
 
 export interface ProductEventsListOpts extends ProductEventsQueryOpts {
-	limit?: number
+	limit?: number | undefined
 }
 
 export interface ProductEventsListOutput {
@@ -193,6 +199,12 @@ function eventConditions($: EventsAccessor, opts: ProductEventsQueryOpts): Array
 		notInListOpt($.PagePath, opts.excludedPagePaths),
 		notInListOpt($.ServiceName, opts.excludedServiceNames),
 		...Arr.map(opts.attributeFilters ?? [], (filter) => buildAttrFilterCondition(filter, "Attributes")),
+		...Arr.map(opts.userPropertyFilters ?? [], (filter) =>
+			propertyFilterCondition($.UserId, "user", filter),
+		),
+		...Arr.map(opts.groupPropertyFilters ?? [], (filter) =>
+			propertyFilterCondition($.GroupId, "group", filter),
+		),
 		sessionSemiJoin($, opts),
 	]
 }
@@ -305,15 +317,42 @@ function sessionDimensions(keys: ReadonlyArray<ProductEventsSessionGroupBy>) {
 		.groupBy("SessionId")
 }
 
-/** `product_events`, joined to its sessions' dimensions only when a group-by reads one. */
-function eventsGroupedBy(groupBy: ReadonlyArray<ProductEventsGroupByKey>): OpenJoinQuery<EventsColumns> {
-	const events: OpenJoinQuery<EventsColumns> = from(Datasources.productEvents)
+const USER_PROPERTY_ALIAS = "up"
+const GROUP_PROPERTY_ALIAS = "gp"
+
+/**
+ * `product_events`, joined to its sessions' dimensions, and to its user's or group's current
+ * property value, only when a group-by reads one.
+ */
+function eventsGroupedBy(
+	groupBy: ReadonlyArray<ProductEventsGroupByKey>,
+	opts: ProductEventsQueryOpts,
+): OpenJoinQuery<EventsColumns> {
+	let events: OpenJoinQuery<EventsColumns> = from(Datasources.productEvents)
 	const keys = Arr.dedupe(Arr.filter(groupBy, isSessionGroupBy))
-	return keys.length === 0
-		? events
-		: events.leftJoinQuery(sessionDimensions(keys), SESSION_ALIAS, (event, session) =>
-				event.SessionId.eq(session.SessionId),
-			)
+	if (keys.length > 0)
+		events = events.leftJoinQuery(sessionDimensions(keys), SESSION_ALIAS, (event, session) =>
+			event.SessionId.eq(session.SessionId),
+		)
+	if (Arr.contains(groupBy, "user_property"))
+		events = events.leftJoinQuery(
+			propertyValuesById("user", opts.groupByUserPropertyKey ?? ""),
+			USER_PROPERTY_ALIAS,
+			(event, property) => event.UserId.eq(property.Id),
+		)
+	if (Arr.contains(groupBy, "group_property"))
+		events = events.leftJoinQuery(
+			propertyValuesById("group", opts.groupByGroupPropertyKey ?? ""),
+			GROUP_PROPERTY_ALIAS,
+			(event, property) => event.GroupId.eq(property.Id),
+		)
+	return events
+}
+
+/** A joined property value; `''` for an event whose user or group has none. */
+const joinedValue = ($: GroupedAccessor, alias: string): CH.Expr<string> => {
+	const value = $[alias]?.value
+	return value === undefined ? CH.lit("") : CH.coalesce(value, CH.lit(""))
 }
 
 function dimensionColumn(
@@ -343,6 +382,10 @@ function dimensionColumn(
 			return $.GroupId
 		case "attribute":
 			return $.Attributes.get(attributeKey ?? "")
+		case "user_property":
+			return joinedValue($, USER_PROPERTY_ALIAS)
+		case "group_property":
+			return joinedValue($, GROUP_PROPERTY_ALIAS)
 	}
 }
 
@@ -372,7 +415,7 @@ const TS_COLUMNS: ColumnDefs = {
 export function productEventsTimeseriesQuery(
 	opts: ProductEventsTimeseriesOpts,
 ): CHQuery<ColumnDefs, ProductEventsTimeseriesOutput> {
-	const inner = eventsGroupedBy(opts.groupBy ?? [])
+	const inner = eventsGroupedBy(opts.groupBy ?? [], opts)
 		.select(($) => ({
 			bucket: timeseriesBucket($.Timestamp, opts.wholeRange),
 			groupName: groupNameExpr($, opts),
@@ -395,7 +438,7 @@ export function productEventsTimeseriesQuery(
 export function productEventsBreakdownQuery(
 	opts: ProductEventsBreakdownOpts,
 ): CHQuery<ColumnDefs, ProductEventsBreakdownOutput> {
-	return eventsGroupedBy([opts.groupBy])
+	return eventsGroupedBy([opts.groupBy], opts)
 		.select(($) => ({
 			name: dimensionColumn($, opts.groupBy, opts.groupByAttributeKey),
 			value: metricExpr($, opts.metric, opts.valueAttributeKey),
@@ -436,7 +479,7 @@ export function productEventsListQuery(
 }
 
 export interface ProductEventAttributeKeysOpts extends ProductEventsQueryOpts {
-	limit?: number
+	limit?: number | undefined
 }
 
 export interface ProductEventAttributeKeysOutput {
@@ -449,8 +492,14 @@ export function productEventAttributeKeysQuery(
 	opts: ProductEventAttributeKeysOpts = {},
 ): CHQuery<ColumnDefs, ProductEventAttributeKeysOutput> {
 	return from(Datasources.productEvents)
-		.select(($) => ({
-			attributeKey: CH.arrayJoin(CH.mapKeys($.Attributes)),
+		.select(() => ({
+			// The `$set.*`-style keys are property writes, read through `person_properties` instead.
+			attributeKey: CH.arrayJoin(
+				CH.rawExpr<ReadonlyArray<string>>(
+					`arrayFilter(k -> NOT ${personPropertyAttributeKeySql("k")}, mapKeys(Attributes))`,
+					T.array(T.string),
+				),
+			),
 			usageCount: CH.count(),
 		}))
 		.where(($) => eventConditions($, opts))
@@ -462,7 +511,7 @@ export function productEventAttributeKeysQuery(
 
 export interface ProductEventAttributeValuesOpts extends ProductEventsQueryOpts {
 	attributeKey: string
-	limit?: number
+	limit?: number | undefined
 }
 
 export interface ProductEventAttributeValuesOutput {

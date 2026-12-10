@@ -10,7 +10,7 @@ import {
 	type ToolSeriesPoint,
 	type ToolTotals,
 } from "@maple/web-data/lib/tool-analytics"
-import type { ErrorDetail } from "../page/agent-sessions/tool/error-modal-model"
+import type { ErrorDetail } from "../pages/agent-sessions/tool/modal-data"
 import {
 	BUCKET_MS,
 	BUCKETS,
@@ -440,9 +440,6 @@ const ERROR_GROUPS = new Map<string, ReadonlyArray<ErrorGroupSpec>>([
 	],
 ])
 
-/** The tools the lab's detail view can open, and the shape each one shows. */
-export const DETAIL_TOOLS = ["submit_candidate", "query_data", "sandbox_exec", "grep"] as const
-
 /** Which of a group's variants the `index`-th sample is, spread by their counts. */
 function variantIndex(index: number, counts: ReadonlyArray<number>): number {
 	const total = Arr.reduce(counts, 0, (sum, count) => sum + count)
@@ -513,7 +510,11 @@ const SAMPLE_SESSION_IDS = [
 export function buildToolErrorDetailFixture(
 	tool: string,
 	row: ToolErrorRow,
-	options: { readonly session?: string; readonly variant?: string; readonly pages: number },
+	options: {
+		readonly session?: string | undefined
+		readonly variant?: string | undefined
+		readonly pages: number
+	},
 ): {
 	readonly detail: ErrorDetail
 	readonly occurrences: ReadonlyArray<ToolErrorOccurrenceRow>

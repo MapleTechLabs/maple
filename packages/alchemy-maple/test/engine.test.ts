@@ -120,6 +120,7 @@ const makeHarness = () => {
 				else documents.delete(path)
 				return Effect.void
 			}),
+		upload: (path) => Effect.die(`unexpected upload ${path}`),
 	}
 	const providers = Layer.effect(
 		Providers,
@@ -189,7 +190,10 @@ describe("Alchemy engine lifecycle", () => {
 			const program = (name: string, scopes?: string[]) =>
 				Effect.gen(function* () {
 					const dashboard = yield* Dashboard("name", { name })
-					const key = yield* ApiKey("key", { name: dashboard.name, scopes })
+					const key = yield* ApiKey("key", {
+						name: dashboard.name,
+						...(scopes === undefined ? undefined : { scopes }),
+					})
 					return { id: key.keyId, secret: key.secret }
 				})
 			return h.run(

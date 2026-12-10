@@ -1,8 +1,10 @@
 import { assert, describe, it } from "@effect/vitest"
+import { nth } from "@maple/backend/testing/nth"
 import { VcsQueueError, type VcsSyncJob } from "@maple/domain/http"
 import {
 	type QueueProducer,
 	QueueSendError,
+	RepoScanQueueProducer,
 	VcsBackfillQueueProducer,
 	VcsSyncQueueProducer,
 } from "@maple/backend/platform/bindings"
@@ -11,6 +13,7 @@ import {
 	MESSAGING_SYSTEM,
 	QUEUE_BATCH_MAX_BYTES,
 	QUEUE_BATCH_MAX_MESSAGES,
+	REPO_SCAN_QUEUE,
 	VCS_BACKFILL_QUEUE,
 	VCS_SYNC_QUEUE,
 	type VcsQueueName,
@@ -43,6 +46,7 @@ const fakeQueueEnv = (opts?: { reject?: boolean }) => {
 	const layer = Layer.mergeAll(
 		Layer.succeed(VcsSyncQueueProducer, producer(VCS_SYNC_QUEUE)),
 		Layer.succeed(VcsBackfillQueueProducer, producer(VCS_BACKFILL_QUEUE)),
+		Layer.succeed(RepoScanQueueProducer, producer(REPO_SCAN_QUEUE)),
 	)
 	return { layer, chunks, sentTo }
 }
@@ -73,7 +77,7 @@ const assertChunksValid = (chunks: ReadonlyArray<ReadonlyArray<CapturedMessage>>
 	}
 }
 
-const installSyncJob = (i: number): VcsSyncJob => ({
+const installSyncJob = (i: number): Extract<VcsSyncJob, { readonly kind: "installation-sync" }> => ({
 	kind: "installation-sync",
 	provider: "github",
 	externalInstallationId: String(i),
@@ -164,6 +168,7 @@ describe("VcsSyncQueue routing", () => {
 			const queue = yield* VcsSyncQueue
 			yield* queue.sendBatch([installSyncJob(1), pushJob(1, 10), scan, connectSync])
 			yield* queue.send(scan)
+			yield* queue.send({ ...scan, kind: "repo-scan" })
 			yield* queue.send(pushJob(2, 10))
 			const kindsOn = (name: VcsQueueName) => {
 				const sent = Arr.filter(sentTo, (s) => s.queue === name)
@@ -175,6 +180,8 @@ describe("VcsSyncQueue routing", () => {
 				"dependency-scan",
 				"dependency-scan",
 			])
+			// A scan runs for minutes: its own queue, whose consumer takes one per invocation.
+			assert.deepStrictEqual(kindsOn(REPO_SCAN_QUEUE), ["repo-scan"])
 		}).pipe(provideQueue(layer))
 	})
 })
@@ -208,7 +215,7 @@ describe("VcsSyncQueue.sendBatch chunking", () => {
 			const queue = yield* VcsSyncQueue
 			yield* queue.sendBatch(jobs)
 			// Sanity: a single job is under the byte cap (so the split is genuine).
-			assert.ok(bodyBytes(chunks.flat()[0]) < QUEUE_BATCH_MAX_BYTES)
+			assert.ok(bodyBytes(nth(chunks.flat(), 0)) < QUEUE_BATCH_MAX_BYTES)
 			assertChunksValid(chunks)
 			assert.deepStrictEqual(chunkSizes(chunks), [2, 2, 1])
 		}).pipe(provideQueue(layer))
@@ -225,7 +232,7 @@ describe("VcsSyncQueue.sendBatch chunking", () => {
 			yield* queue.sendBatch(jobs)
 			assertChunksValid(chunks)
 			assert.ok(
-				Arr.some(chunks, (c) => c.length === 1 && bodyBytes(c[0]) > QUEUE_BATCH_MAX_BYTES),
+				Arr.some(chunks, (c) => c.length === 1 && bodyBytes(nth(c, 0)) > QUEUE_BATCH_MAX_BYTES),
 				"oversized message is sent in a chunk of its own",
 			)
 			// All three jobs survive across the chunks (nothing silently dropped).

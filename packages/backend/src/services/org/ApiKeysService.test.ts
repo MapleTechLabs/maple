@@ -1,7 +1,17 @@
+import { at } from "../../testing/indexed"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { Clock, ConfigProvider, Effect, Exit, Layer, Option, Schema, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
-import { ApiKeyId, ApiKeyNotFoundError, OrgId, UserId } from "@maple/domain/http"
+import {
+	ApiKeyId,
+	ApiKeyNotFoundError,
+	DeviceInstallationInUseError,
+	OrgId,
+	RoleName,
+	UserId,
+} from "@maple/domain/http"
+import * as Policy from "@maple/domain/policy"
+import { pinAuthority } from "@maple/backend/services/auth/pinned-authority"
 import { Env } from "@maple/backend/platform/Env"
 import { ApiKeysService } from "./ApiKeysService"
 import {
@@ -222,7 +232,7 @@ describe("ApiKeysService.roll", () => {
 				name: "widget",
 				scopes: [],
 				expiresInSeconds: 3600,
-				roles: [],
+				pinned: { roles: [] },
 			})
 
 			const oauthExit = yield* Effect.exit(svc.roll(orgId, asUserId("user_a"), oauth.id, {}))
@@ -283,7 +293,10 @@ describe("ApiKeysService.roll", () => {
 				assert.strictEqual(succeeded.length, 1, "exactly one roll may win the source row")
 				const losers = Arr.filter(exits, Exit.isFailure)
 				assert.strictEqual(losers.length, 1)
-				assert.instanceOf(Option.getOrUndefined(Exit.findErrorOption(losers[0])), ApiKeyNotFoundError)
+				assert.instanceOf(
+					Option.getOrUndefined(Exit.findErrorOption(at(losers, 0))),
+					ApiKeyNotFoundError,
+				)
 
 				const counts = yield* countKeys(testDb, orgId)
 				assert.deepStrictEqual(
@@ -467,6 +480,177 @@ describe("ApiKeysService across orgs", () => {
 
 			yield* assertUntouched(keyA, ORG_A)
 			yield* assertUntouched(keyB, ORG_B)
+		}).pipe(Effect.provide(makeLayer(testDb)))
+	})
+})
+
+describe("ApiKeysService.resolveByKey pinned authority", () => {
+	const customRole = Schema.decodeSync(RoleName)(Policy.CUSTOM_ROLE_CLERK_KEY)
+
+	it.effect("resolves a custom-role key with the permissions pinned at mint", () => {
+		const testDb = createTestDb(trackedDbs)
+
+		return Effect.gen(function* () {
+			const svc = yield* ApiKeysService
+			const pinned = pinAuthority({
+				roles: [customRole],
+				permissions: ["telemetry:read", "alerts:manage"],
+			})
+			const created = yield* svc.create(asOrgId("org_a"), asUserId("user_a"), {
+				name: "custom mcp",
+				kind: "mcp",
+				metadataJson: { source: "maple_mcp", ...pinned },
+			})
+
+			const resolved = yield* svc.resolveByKey(created.secret)
+
+			assert.isTrue(Option.isSome(resolved))
+			if (Option.isSome(resolved)) {
+				assert.deepStrictEqual(resolved.value.roles, [customRole])
+				assert.sameMembers([...resolved.value.permissions], ["telemetry:read", "alerts:manage"])
+			}
+		}).pipe(Effect.provide(makeLayer(testDb)))
+	})
+
+	it.effect("gives a custom-role key without pinned codes nothing, and an unpinned key everything", () => {
+		const testDb = createTestDb(trackedDbs)
+
+		return Effect.gen(function* () {
+			const svc = yield* ApiKeysService
+			const bare = yield* svc.create(asOrgId("org_a"), asUserId("user_a"), {
+				name: "custom without codes",
+				kind: "mcp",
+				metadataJson: { source: "maple_mcp", roles: [customRole] },
+			})
+			const unpinned = yield* svc.create(asOrgId("org_a"), asUserId("user_a"), { name: "automation" })
+
+			const bareResolved = yield* svc.resolveByKey(bare.secret)
+			const unpinnedResolved = yield* svc.resolveByKey(unpinned.secret)
+
+			assert.deepStrictEqual(
+				Option.map(bareResolved, (key) => key.permissions),
+				Option.some([]),
+			)
+			assert.deepStrictEqual(
+				Option.map(unpinnedResolved, (key) => key.permissions),
+				Option.some(Policy.allPermissions),
+			)
+		}).pipe(Effect.provide(makeLayer(testDb)))
+	})
+
+	it.effect("preserves pinned namespaces on a namespace-scoped custom-role key", () => {
+		const testDb = createTestDb(trackedDbs)
+
+		return Effect.gen(function* () {
+			const svc = yield* ApiKeysService
+			const pinned = pinAuthority({
+				roles: [customRole],
+				permissions: [Policy.SCOPED_READ],
+				namespaces: ["payments", "checkout", "payments"],
+			})
+			const created = yield* svc.create(asOrgId("org_a"), asUserId("user_a"), {
+				name: "scoped custom",
+				kind: "standard",
+				scopes: ["traces:read"],
+				metadataJson: { source: "maple_api_key", ...pinned },
+			})
+
+			const resolved = yield* svc.resolveByKey(created.secret)
+
+			assert.isTrue(Option.isSome(resolved))
+			if (Option.isSome(resolved)) {
+				assert.deepStrictEqual(resolved.value.namespaces, ["checkout", "payments"])
+			}
+		}).pipe(Effect.provide(makeLayer(testDb)))
+	})
+})
+
+describe("ApiKeysService device key ownership", () => {
+	it.effect("scopes device key replacement and revocation to the owning user", () => {
+		const testDb = createTestDb(trackedDbs)
+
+		return Effect.gen(function* () {
+			const svc = yield* ApiKeysService
+			const first = yield* svc.replaceDeviceKey(ORG_A, USER_A, {
+				deviceId: "install-1",
+				name: "Home Screen widgets",
+				scopes: ["widget_summary:read"],
+				expiresInSeconds: 60,
+				pinned: { roles: [] },
+			})
+
+			// Another user cannot overwrite a live credential for the same installation.
+			const conflict = yield* Effect.exit(
+				svc.replaceDeviceKey(ORG_A, USER_B, {
+					deviceId: "install-1",
+					name: "Home Screen widgets",
+					scopes: ["widget_summary:read"],
+					expiresInSeconds: 60,
+					pinned: { roles: [] },
+				}),
+			)
+			assert.instanceOf(
+				Option.getOrUndefined(Exit.findErrorOption(conflict)),
+				DeviceInstallationInUseError,
+			)
+
+			// Another user's revoke touches nothing.
+			assert.strictEqual(yield* svc.revokeDeviceKeys(ORG_A, USER_B, "install-1"), 0)
+			assert.isTrue(Option.isSome(yield* svc.resolveByKey(first.secret)))
+
+			// Once expired, another user may claim the installation.
+			yield* TestClock.adjust("2 minutes")
+			const claimed = yield* svc.replaceDeviceKey(ORG_A, USER_B, {
+				deviceId: "install-1",
+				name: "Home Screen widgets",
+				scopes: ["widget_summary:read"],
+				expiresInSeconds: 3600,
+				pinned: { roles: [] },
+			})
+			assert.isTrue(Option.isSome(yield* svc.resolveByKey(claimed.secret)))
+			assert.strictEqual(yield* svc.revokeDeviceKeys(ORG_A, USER_B, "install-1"), 1)
+			assert.isTrue(Option.isNone(yield* svc.resolveByKey(claimed.secret)))
+		}).pipe(Effect.provide(makeLayer(testDb)))
+	})
+
+	it.effect("getManageable hides device and MCP OAuth keys behind ApiKeyNotFoundError", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			const svc = yield* ApiKeysService
+			const standard = yield* svc.create(ORG_A, USER_A, { name: "standard-key" })
+			const device = yield* svc.replaceDeviceKey(ORG_A, USER_A, {
+				deviceId: "install-hidden",
+				name: "Home Screen widgets",
+				scopes: ["widget_summary:read"],
+				expiresInSeconds: 3600,
+				pinned: { roles: [] },
+			})
+			const mcpOAuth = yield* svc.create(ORG_A, USER_A, {
+				name: "Claude OAuth",
+				kind: "mcp",
+				scopes: ["mcp:tools"],
+				metadataJson: {
+					source: "maple_mcp_oauth",
+					roles: ["org:member"],
+					clientId: "client_1",
+					resource: "https://api.example.com/mcp",
+				},
+			})
+
+			const found = yield* svc.getManageable(ORG_A, standard.id)
+			assert.strictEqual(found.id, standard.id)
+
+			const deviceExit = yield* Effect.exit(svc.getManageable(ORG_A, device.id))
+			assert.isTrue(Exit.isFailure(deviceExit))
+			assert.instanceOf(Option.getOrUndefined(Exit.findErrorOption(deviceExit)), ApiKeyNotFoundError)
+
+			const oauthExit = yield* Effect.exit(svc.getManageable(ORG_A, mcpOAuth.id))
+			assert.isTrue(Exit.isFailure(oauthExit))
+			assert.instanceOf(Option.getOrUndefined(Exit.findErrorOption(oauthExit)), ApiKeyNotFoundError)
+
+			// Internal get still resolves both rows for caller checks and revocation.
+			assert.strictEqual((yield* svc.get(ORG_A, device.id)).id, device.id)
+			assert.strictEqual((yield* svc.get(ORG_A, mcpOAuth.id)).id, mcpOAuth.id)
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 })

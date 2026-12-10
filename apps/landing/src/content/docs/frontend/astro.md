@@ -1,15 +1,15 @@
 ---
 title: "Frontend tracing for Astro"
-description: "Trace Astro page loads, ClientRouter navigations and island errors with @maple-dev/browser, and join the first page load to the server render of on-demand pages."
+description: "Trace Astro page loads, ClientRouter navigations, and island errors with OpenTelemetry, and join on-demand server renders to pageload spans."
 group: "Frontend"
 order: 7
 navLabel: "Astro"
 icon: "astro"
 ---
 
-This page sets up `@maple-dev/browser` in an Astro site. Every document load becomes a `pageload` span and, with `<ClientRouter />`, every client-side navigation a `navigate` span, both named after the page's route (`/projects/[id]`). For pages rendered on demand, the page load joins the server render's trace.
+This page sets up `@maple-dev/browser` in an Astro site. Every document load becomes a `pageload` span. With `<ClientRouter />`, every client-side navigation becomes a `navigate` span. Both are named after the page's route (`/projects/[id]`). For pages rendered on demand, the page load joins the server render's trace.
 
-It covers the browser setup, connecting your API, island errors, and the server half with the Node adapter. Checked against Astro 7.4 and `@maple-dev/browser` 0.14.
+It covers the browser setup, connecting your API, island errors and the server half with the Node adapter. Checked against Astro 7.4 and `@maple-dev/browser` 0.14.
 
 ## Quick setup with a coding agent
 
@@ -65,9 +65,9 @@ document.addEventListener("astro:page-load", endNavigation)
 
 Astro only exposes `PUBLIC_`-prefixed environment variables to browser code. The public key can only write telemetry, so it is safe to ship. For an EU organization, add `region: "eu"`.
 
-Same-origin requests always carry the `traceparent` header, so your server's spans join the browser's trace. `propagateTraceHeaderCorsUrls` adds your APIs on other origins. Each must allow the header in its CORS preflight (`Access-Control-Allow-Headers: content-type, traceparent, tracestate`), or the browser blocks the request, and needs OpenTelemetry to read it ([Instrument your application](/docs/instrumentation)). List only your own APIs.
+Same-origin requests always carry the `traceparent` header, so your server's spans join the browser's trace. `propagateTraceHeaderCorsUrls` adds your APIs on other origins. Each API must allow the header in its CORS preflight (`Access-Control-Allow-Headers: content-type, traceparent, tracestate`), or the browser blocks the request. Each also needs OpenTelemetry to read the header ([Instrument your application](/docs/instrumentation)). List only your own APIs.
 
-Import it from the base layout every page renders, and write the route template onto `<html>`:
+Import `src/maple.ts` from the base layout every page renders, and write the route template onto `<html>`:
 
 ```astro
 ---
@@ -89,9 +89,9 @@ import { ClientRouter } from "astro:transitions"
 </html>
 ```
 
-`<ClientRouter />` is optional; drop it and the same script traces a multi-page site. Keep the `<script>` without `is:inline` so Astro bundles it once per page. A page that doesn't use the layout needs the same `<script>` and `data-route`.
+`<ClientRouter />` is optional. Without it, the same script traces a multi-page site. Keep the `<script>` without `is:inline` so Astro bundles it once per page. A page that doesn't use the layout needs the same `<script>` and `data-route`.
 
-Requests islands make are their own traces, not children of the page load or navigation span. They still join your backend's trace through `traceparent`.
+Requests that islands make are their own traces, not children of the page load or navigation span. They still join your backend's trace through `traceparent`.
 
 ## Report island errors
 
@@ -199,7 +199,10 @@ import { defineMiddleware } from "astro:middleware"
 
 export const onRequest = defineMiddleware(async ({ request, routePattern }, next) => {
 	// Name the server's request span after the route (GET /projects/[id]), like the browser spans
-	trace.getActiveSpan()?.setAttribute("http.route", routePattern).updateName(`${request.method} ${routePattern}`)
+	trace
+		.getActiveSpan()
+		?.setAttribute("http.route", routePattern)
+		.updateName(`${request.method} ${routePattern}`)
 
 	const response = await next()
 
@@ -229,6 +232,37 @@ Build and start the server (the commands above), load a page and click around, t
 - a direct load of an on-demand page: `pageload <route>` under the server's `GET <route>` span;
 - a `<ClientRouter />` click: `navigate <route>` > `load page` > `fetch`, with the server's span under the `fetch`;
 - a request to your API: the API's span under the `fetch` span.
+
+## Upload source maps
+
+Without source maps, browser errors show minified stacks, such as `Kc` at `index-Bx81.js:1:48213`. `@maple-dev/vite` gives each built file a debug id, keeps the maps out of the deployed output and uploads them during the build. It needs Vite 6 or later (Astro 5 or later) and `@maple-dev/browser` 0.17.0 or later. Astro builds with Vite, so the plugin goes under `vite.plugins` in `astro.config.mjs`.
+
+```bash
+npm install -D @maple-dev/vite
+```
+
+```ts
+// astro.config.mjs
+import { mapleSourceMaps } from "@maple-dev/vite"
+
+export default defineConfig({
+	vite: {
+		plugins: [mapleSourceMaps({ service: "acme-web" })],
+	},
+})
+```
+
+In CI, set `MAPLE_API_KEY` for the build step: an API key with the **Source maps** write scope, from **Settings → Keys**. Without it, the plugin keeps the maps in `.maple/sourcemaps` and uploads nothing, so add `.maple` to `.gitignore`. Set `service` to the `serviceName` you pass to `init()`. The plugin only processes the browser bundle. Every option is on the [Source maps](/docs/errors/source-maps#upload-with-the-vite-plugin) page.
+
+## Troubleshooting
+
+Start in the browser's developer tools. Open the **Network** tab, filter by `maple`, and reload. The SDK posts spans to `https://ingest.maple.dev/v1/traces` (`ingest.eu.maple.dev` for EU organizations), and session data to `/v1/sessionEvents` and `/v1/sessionReplays/…` on the same host. Each should answer `200`.
+
+- **No requests to the ingest host at all.** `init()` did not run in the browser. Check that the page uses the base layout with the `<script>` that imports `../maple`, and that `PUBLIC_MAPLE_INGEST_KEY` was set when you built: Astro inlines it at build time.
+- **The requests fail with no status, or show as blocked.** Ad blockers and privacy extensions often block telemetry hosts. Try a private window with extensions off. To keep data from visitors who run a blocker, forward requests through a path on your own domain and set `endpoint` to it in `init()`. The SDK appends `/v1/traces` and the other paths to `endpoint`.
+- **The console reports a Content Security Policy violation.** Your `Content-Security-Policy` needs the ingest host in `connect-src`: `connect-src 'self' https://ingest.maple.dev`, or `https://ingest.eu.maple.dev` for an EU organization (or your proxy's origin).
+- **The ingest host answers `401`.** The key is wrong, was regenerated, or belongs to the other region. EU organizations add `region: "eu"`. Only the public key (`maple_pk_…`) belongs in browser code. A private key (`maple_sk_…`) also authenticates, but anyone can read it from your bundle. If one shipped, regenerate it under **Settings → Ingestion** and use the public key.
+- **Browser and backend spans land in separate traces.** Click the API request in the Network tab and check its request headers for `traceparent`. Same-origin requests always carry it. A request to another origin carries it only when its full URL matches an entry in `propagateTraceHeaderCorsUrls`: a string matches as a URL prefix (`"https://api.acme.com"`), a RegExp is tested against the whole URL. A different scheme, subdomain or port is enough to miss. If the request then fails with a CORS error, the API must list `traceparent` in `Access-Control-Allow-Headers`.
 
 ## Next steps
 

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { assert, describe, it } from "@effect/vitest"
 import { Schema, Array as Arr } from "effect"
-import { InternalScrapeTarget } from "@maple/domain/http"
+import { InternalScrapeTarget } from "@maple/domain/http/scraper-internal"
 import {
 	convertFamiliesToOtlp,
 	countDataPoints,

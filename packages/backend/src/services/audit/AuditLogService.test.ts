@@ -1,3 +1,4 @@
+import * as Policy from "@maple/domain/policy"
 import { describe, expect, it } from "@effect/vitest"
 import { AfterResponse } from "@maple/backend/platform/after-response"
 import { AuditEventsQueueProducer, QueueSendError } from "@maple/backend/platform/bindings"
@@ -19,6 +20,7 @@ import {
 	auditDroppedTotal,
 	recordHttpAudit,
 } from "./AuditLogService"
+import { at } from "../../testing/indexed"
 
 const asOrgId = Schema.decodeUnknownSync(OrgId)
 const asUserId = Schema.decodeUnknownSync(UserId)
@@ -123,11 +125,11 @@ describe("AuditLogService (warehouse-backed)", () => {
 			)
 
 			expect(warehouse.ingested).toHaveLength(1)
-			expect(warehouse.ingested[0].datasource).toBe(AUDIT_LOG_DATASOURCE)
+			expect(at(warehouse.ingested, 0).datasource).toBe(AUDIT_LOG_DATASOURCE)
 			// A lost audit row is a Warn, never an Error span that opens an issue.
-			expect(warehouse.ingested[0].bestEffort).toBe(true)
-			expect(warehouse.ingested[0].retryTransient).toBe(true)
-			const row = warehouse.ingested[0].rows[0]
+			expect(at(warehouse.ingested, 0).bestEffort).toBe(true)
+			expect(at(warehouse.ingested, 0).retryTransient).toBe(true)
+			const row = at(at(warehouse.ingested, 0).rows, 0)
 			expect(row.OrgId).toBe(ORG)
 			expect(row.ActorType).toBe("user")
 			expect(row.UserId).toBe(USER)
@@ -177,7 +179,7 @@ describe("AuditLogService (warehouse-backed)", () => {
 					ActorId: USER,
 					TargetType: "dashboard",
 					TargetId: encodePublicId(PublicIdPrefixes.dashboard, DASHBOARD_ID),
-					OccurredAt: warehouse.ingested[0].rows[0].OccurredAt,
+					OccurredAt: at(at(warehouse.ingested, 0).rows, 0).OccurredAt,
 				}),
 			])
 		}),
@@ -394,7 +396,7 @@ describe("AuditLogService (warehouse-backed)", () => {
 			)
 
 			expect(rows).toHaveLength(1)
-			const entry = rows[0]
+			const entry = at(rows, 0)
 			expect(entry.orgId).toBe(ORG)
 			expect(entry.userId).toBe(USER)
 			expect(entry.apiKeyId).toBeNull()
@@ -421,9 +423,9 @@ describe("AuditLogService (warehouse-backed)", () => {
 					Layer.effect(AuditLogService, AuditLogService.make).pipe(Layer.provide(warehouse.layer)),
 				),
 			)
-			expect(rows[0].changes).toBeNull()
-			expect(rows[0].changedFields).toBeNull()
-			expect(rows[0].metadata).toBeNull()
+			expect(at(rows, 0).changes).toBeNull()
+			expect(at(rows, 0).changedFields).toBeNull()
+			expect(at(rows, 0).metadata).toBeNull()
 		}),
 	)
 
@@ -452,7 +454,10 @@ describe("AuditLogService (warehouse-backed)", () => {
 			expect(plain).not.toContain("ActorType =")
 			expect(plain).not.toContain("has(ChangedFields")
 			expect(plain).not.toContain("endsWith(")
-			expect(plain).toMatch(/ORDER BY occurredAt DESC, id DESC/)
+			expect(plain).toContain("GROUP BY occurredAt, id")
+			expect(plain).toContain("max(audit_log.RecordedAt) AS recordedAt")
+			expect(plain).toContain("argMax(audit_log.Action, audit_log.RecordedAt) AS action")
+			expect(plain).toMatch(/GROUP BY occurredAt, id\s+ORDER BY occurredAt DESC, id DESC/)
 			expect(filtered).toContain("ActorType = 'api_key'")
 			expect(filtered).toContain("has(ChangedFields, 'scopes')")
 			expect(filtered).toContain("NOT (endsWith(audit_log.Action, '.called'))")
@@ -506,7 +511,7 @@ describe("AuditLogService.layerMemory", () => {
 				"dashboard.created",
 			])
 
-			const oldest = rows[2]
+			const oldest = at(rows, 2)
 			expect(oldest.actorType).toBe("user")
 			expect(oldest.userId).toBe(USER)
 			expect(oldest.source).toBe("dashboard")
@@ -514,7 +519,7 @@ describe("AuditLogService.layerMemory", () => {
 			expect(oldest.resourceId).toBe(encodePublicId(PublicIdPrefixes.dashboard, DASHBOARD_ID))
 			expect(oldest.metadata).toEqual({ name: "First" })
 
-			const newest = rows[0]
+			const newest = at(rows, 0)
 			expect(newest.actorType).toBe("agent")
 			expect(newest.actorLabel).toBe("triage-bot")
 		}).pipe(Effect.provide(AuditLogService.layerMemory)),
@@ -539,10 +544,22 @@ describe("AuditLogService.layerMemory", () => {
 
 			const denied = yield* audit.list(ORG, { outcome: "denied", limit: 10, offset: 0 })
 			expect(Arr.map(denied, (row) => row.action)).toEqual(["alert_rule.deleted"])
-			expect(denied[0].denialReason).toBe("missing role: admin")
+			expect(at(denied, 0).denialReason).toBe("missing role: admin")
 
 			const secondPage = yield* audit.list(ORG, { limit: 2, offset: 2 })
 			expect(Arr.map(secondPage, (row) => row.action)).toEqual([
+				"alert_rule.updated",
+				"dashboard.created",
+			])
+
+			const firstTwo = yield* audit.list(ORG, { limit: 2, offset: 0 })
+			const boundary = at(firstTwo, 1)
+			const keysetPage = yield* audit.list(ORG, {
+				limit: 2,
+				offset: 0,
+				before: { occurredAtMs: boundary.occurredAt.getTime(), id: boundary.id },
+			})
+			expect(Arr.map(keysetPage, (row) => row.action)).toEqual([
 				"alert_rule.updated",
 				"dashboard.created",
 			])
@@ -563,8 +580,8 @@ describe("AuditLogService.layerMemory", () => {
 
 			const rows = yield* audit.list(ORG, { changedField: "name", limit: 10, offset: 0 })
 			expect(Arr.map(rows, (row) => row.action)).toEqual(["dashboard.updated"])
-			expect(rows[0].changedFields).toEqual(["name"])
-			expect(rows[0].changes).toEqual({
+			expect(at(rows, 0).changedFields).toEqual(["name"])
+			expect(at(rows, 0).changes).toEqual({
 				fields: ["name"],
 				before: { name: "a" },
 				after: { name: "b" },
@@ -666,27 +683,88 @@ describe("AuditLogService.layerMemory", () => {
 			orgId: ORG,
 			userId: USER,
 			roles: [],
+			permissions: Policy.grantsOf([]),
 			authMode: "self_hosted",
 		})
 
-		const recordAs = (info: AuditActorInfo | undefined) =>
+		const recordAs = (
+			info: AuditActorInfo | undefined,
+			options?: {
+				readonly tenant?: CurrentTenant.TenantSchema
+				readonly metadata?: Record<string, unknown>
+			},
+		) =>
 			Effect.gen(function* () {
 				const audit = yield* AuditLogService
-				yield* recordHttpAudit("dashboard.created", { resourceId: DASHBOARD_ID })
+				yield* recordHttpAudit("dashboard.created", {
+					resourceId: DASHBOARD_ID,
+					...(options?.metadata !== undefined ? { metadata: options.metadata } : undefined),
+				})
 				const rows = yield* audit.list(ORG, { limit: 1, offset: 0 })
-				return rows[0]
+				return at(rows, 0)
 			}).pipe(
-				Effect.provideService(CurrentTenant.Context, tenant),
+				Effect.provideService(CurrentTenant.Context, options?.tenant ?? tenant),
 				Effect.provideService(CurrentAuditActor, info),
 				Effect.provide(AuditLogService.layerMemory),
 			)
 
-		it.effect("attributes an API-key request to the key, not the dashboard", () =>
+		it.effect("attributes an API-key request to the key and preserves its frozen label", () =>
 			Effect.gen(function* () {
-				const row = yield* recordAs({ type: "api_key", apiKeyId: API_KEY, source: "api" })
+				const row = yield* recordAs({
+					type: "api_key",
+					apiKeyId: API_KEY,
+					label: "Deploy bot",
+					source: "api",
+				})
 				expect(row.actorType).toBe("api_key")
 				expect(row.source).toBe("api")
 				expect(row.apiKeyId).toBe(API_KEY)
+				expect(row.actorLabel).toBe("Deploy bot")
+			}),
+		)
+
+		it.effect("preserves a device credential's label on mutations", () =>
+			Effect.gen(function* () {
+				const row = yield* recordAs({
+					type: "user",
+					label: "Device credential",
+					source: "api",
+					client: "mobile",
+				})
+				expect(row.actorType).toBe("user")
+				expect(row.source).toBe("api")
+				expect(row.actorLabel).toBe("Device credential")
+			}),
+		)
+
+		it.effect("stamps impersonation metadata onto mutations", () =>
+			Effect.gen(function* () {
+				const impersonatedTenant = new CurrentTenant.TenantSchema({
+					orgId: ORG,
+					userId: USER,
+					roles: [],
+					permissions: Policy.grantsOf([]),
+					authMode: "clerk",
+					impersonation: { actorId: "user_support", sessionId: "sess_imp_1" },
+				})
+				const withoutCallerMeta = yield* recordAs(
+					{ type: "user", source: "dashboard" },
+					{ tenant: impersonatedTenant },
+				)
+				expect(withoutCallerMeta.metadata).toEqual({
+					impersonator_id: "user_support",
+					impersonation_session_id: "sess_imp_1",
+				})
+
+				const withCallerMeta = yield* recordAs(
+					{ type: "user", source: "dashboard" },
+					{ tenant: impersonatedTenant, metadata: { name: "First" } },
+				)
+				expect(withCallerMeta.metadata).toEqual({
+					name: "First",
+					impersonator_id: "user_support",
+					impersonation_session_id: "sess_imp_1",
+				})
 			}),
 		)
 
@@ -703,6 +781,7 @@ describe("AuditLogService.layerMemory", () => {
 				const row = yield* recordAs({ type: "system", source: "system" })
 				expect(row.actorType).toBe("system")
 				expect(row.source).toBe("system")
+				expect(row.userId).toBeNull()
 			}),
 		)
 
@@ -713,6 +792,7 @@ describe("AuditLogService.layerMemory", () => {
 				expect(row.source).toBe("dashboard")
 				expect(row.userId).toBe(USER)
 				expect(row.apiKeyId).toBeNull()
+				expect(row.actorId).toBeNull()
 			}),
 		)
 	})

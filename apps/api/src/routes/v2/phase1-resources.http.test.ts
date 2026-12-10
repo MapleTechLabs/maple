@@ -1,3 +1,4 @@
+import * as Policy from "@maple/domain/policy"
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import {
 	ConfigProvider,
@@ -11,7 +12,7 @@ import {
 	Record as Rec,
 	String as Str,
 } from "effect"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import {
 	ActorDocument,
@@ -73,9 +74,15 @@ import { DashboardPersistenceService } from "@maple/backend/services/dashboards/
 import { SharedDashboardService } from "@maple/backend/services/dashboards/SharedDashboardService"
 import { ErrorsService } from "@maple/backend/services/errors/ErrorsService"
 import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsService"
-import { ErrorIssueReadModelsService } from "@maple/backend/services/errors/ErrorIssueReadModelsService"
+import {
+	ErrorIssueReadModelsService,
+	type ErrorIssueReadModelsServiceApi,
+} from "@maple/backend/services/errors/ErrorIssueReadModelsService"
 import { ErrorIssueWorkflowService } from "@maple/backend/services/errors/ErrorIssueWorkflowService"
-import { InvestigationService } from "@maple/backend/services/errors/InvestigationService"
+import {
+	InvestigationService,
+	type InvestigationServiceApi,
+} from "@maple/backend/services/errors/InvestigationService"
 import { OrganizationService } from "@maple/backend/services/org/OrganizationService"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import {
@@ -84,6 +91,10 @@ import {
 	Phase1ResourceStubsLayer,
 	WarehouseServiceStubLayer,
 } from "./v2-test-support"
+import type {
+	CompiledQueryStub,
+	WarehouseServiceStubOverrides,
+} from "@maple/backend/testing/warehouse-test-support"
 import { SessionReplayReadService } from "@maple/backend/services/session-replays/SessionReplayReadService"
 import { ReplayBlobStore } from "@maple/backend/services/session-replays/ReplayBlobStore"
 import { UsersReadService } from "@maple/backend/services/users/UsersReadService"
@@ -355,6 +366,7 @@ const errorIssueDetailFixture = new ErrorIssueDetailResponse({
 	incidents: [errorIncidentFixture],
 	environments: [new ErrorIssueEnvironment({ name: "production", count: 12 })],
 	latestStacktrace: null,
+	latestStack: null,
 })
 
 const die = () => Effect.die(new Error("not exercised in this test harness"))
@@ -363,18 +375,31 @@ const dieSync = (): never => {
 }
 
 /** Empty warehouse — enough to exercise the session_replays envelope + 404 paths. */
-const warehouseStub = makeWarehouseServiceStub({
-	rawSqlQuery: () => Effect.succeed([]),
-	compiledQuery: (_tenant, compiled) => compiledQueryOf(compiled).decodeRows([]).pipe(Effect.orDie),
-	// Replay payload reads go through the bounded variant (they carry an explicit
-	// response-byte ceiling), so the stub has to answer it too.
-	compiledQueryBounded: (_tenant, compiled) => compiledQueryOf(compiled).decodeRows([]).pipe(Effect.orDie),
-	compiledQueryFirst: () => Effect.succeedNone,
-	// Handlers warm the org route before fanning out; the real one resolves
-	// route + capabilities, which this stub has nothing to resolve.
-	warmRoute: () => Effect.void,
-	ingest: () => Effect.void,
-})
+const noRows: CompiledQueryStub = (_tenant, compiled) =>
+	compiledQueryOf(compiled).decodeRows([]).pipe(Effect.orDie)
+
+/** The empty warehouse, with some methods replaced by a test that fills them. */
+const warehouseStubWith = (overrides: WarehouseServiceStubOverrides = {}) =>
+	makeWarehouseServiceStub({
+		rawSqlQuery: () => Effect.succeed([]),
+		compiledQuery: noRows,
+		// Replay payload reads go through the bounded variant (they carry an explicit
+		// response-byte ceiling), so the stub has to answer it too.
+		compiledQueryBounded: (_tenant, compiled) =>
+			compiledQueryOf(compiled).decodeRows([]).pipe(Effect.orDie),
+		compiledQueryFirst: () => Effect.succeedNone,
+		// Handlers warm the org route before fanning out; the real one resolves
+		// route + capabilities, which this stub has nothing to resolve.
+		warmRoute: () => Effect.void,
+		ingest: () => Effect.void,
+		...overrides,
+	})
+
+const warehouseStub = warehouseStubWith()
+
+const decodeUserIds = Schema.decodeUnknownSync(
+	Schema.Struct({ data: Schema.Array(Schema.Struct({ id: Schema.String })) }),
+)
 
 const testConfig = () =>
 	ConfigProvider.layer(
@@ -414,11 +439,11 @@ const makeHarness = (
 	// over the inert stubs in Phase1ResourceStubsLayer.
 	let lastIssueListCall: {
 		readonly orgId: string
-		readonly options: Record<string, unknown>
+		readonly options: Parameters<ErrorIssueReadModelsServiceApi["listIssues"]>[1]
 	} | null = null
 	let lastIssueDetailCall: {
 		readonly orgId: string
-		readonly options: Record<string, unknown>
+		readonly options: Parameters<ErrorIssueReadModelsServiceApi["getIssue"]>[2]
 	} | null = null
 	const issueReadFailureEffect = () => {
 		switch (issueReadFailure) {
@@ -469,7 +494,7 @@ const makeHarness = (
 				return Effect.succeed(investigationFixture)
 		}
 	}
-	const restartInvestigation = () =>
+	const restartInvestigation = (): ReturnType<InvestigationServiceApi["restartInvestigation"]> =>
 		investigationStartMode === "restart_not_found"
 			? Effect.fail(
 					new InvestigationNotFoundError({
@@ -505,6 +530,8 @@ const makeHarness = (
 			restartInvestigation: (_org, _id, by) =>
 				Effect.sync(() => manualStarters.push(by)).pipe(Effect.andThen(restartInvestigation())),
 			updateStatus: () => Effect.succeed(investigationFixture),
+			recordProgress: die,
+			failInvestigation: die,
 			submitDiagnosis: die,
 		}),
 		Layer.succeed(AnomalyDetectionService, {
@@ -569,8 +596,10 @@ const makeHarness = (
 			},
 			countOpenIssuesByService: () => Effect.succeed([]),
 			countIssues: () => Effect.succeed(0),
+			listIssueAffectedUsers: die,
 			listIssueIncidents: die,
 			listOpenIncidents: die,
+			findIncident: die,
 			listIncidentsOfIssues: die,
 		}),
 		// The anomalies group still exercises the issue-link audit mutation.
@@ -609,6 +638,8 @@ const makeHarness = (
 		}),
 		Layer.succeed(ErrorIssueWorkflowService, {
 			rowToIssue: dieSync,
+			fingerprintHashesOf: die,
+			recordEventAudit: () => Effect.void,
 			requireIssue: die,
 			issuesWithOpenIncidents: die,
 			hydrateIssueRows: die,
@@ -653,13 +684,14 @@ const makeHarness = (
 			collectActorDocs: die,
 			findOwnedAgentActor: die,
 		}),
-		Layer.succeed(OrganizationService, {
+		Layer.mock(OrganizationService)({
 			retrieve: (orgId) =>
 				Effect.succeed({
 					id: orgId,
 					name: "Acme Inc",
 					slug: "acme",
 					createdAtMs: Date.parse("2026-01-15T12:00:00.000Z"),
+					imageUrl: null,
 				}),
 		}),
 		Layer.succeed(WarehouseQueryService, warehouseService),
@@ -707,9 +739,12 @@ const makeHarness = (
 		Layer.provideMerge(servicesLive),
 	)
 
-	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(routes, {
-		disableLogger: true,
-	})
+	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{
+			disableLogger: true,
+		},
+	)
 	const runtime = ManagedRuntime.make(servicesLive)
 
 	const request = async (
@@ -726,9 +761,9 @@ const makeHarness = (
 						: undefined),
 					...(options.body !== undefined ? { "content-type": "application/json" } : undefined),
 				},
-				body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+				...(options.body === undefined ? undefined : { body: JSON.stringify(options.body) }),
 			}),
-			Context.empty() as never,
+			Context.empty(),
 		)
 		const text = await response.text()
 		return {
@@ -738,16 +773,29 @@ const makeHarness = (
 		}
 	}
 
-	const bootstrapKey = (scopes?: ReadonlyArray<string>, roles?: ReadonlyArray<string>) =>
+	const bootstrapKey = (
+		scopes?: ReadonlyArray<string>,
+		roles?: ReadonlyArray<string>,
+		permissionCodes?: ReadonlyArray<number>,
+	) =>
 		runtime.runPromise(
 			Effect.gen(function* () {
 				const service = yield* ApiKeysService
 				return yield* service.create(ORG, USER, {
 					name: "phase1-test",
-					scopes,
+					...(scopes === undefined ? undefined : { scopes }),
 					...(roles === undefined
 						? undefined
-						: { metadataJson: { source: "maple_cli", roles, deviceName: "laptop" } }),
+						: {
+								metadataJson: {
+									source: "maple_cli",
+									roles,
+									deviceName: "laptop",
+									...(permissionCodes === undefined
+										? undefined
+										: { permissions: permissionCodes }),
+								},
+							}),
 				})
 			}),
 		)
@@ -928,7 +976,28 @@ describe("v2 error_issues over HTTP", () => {
 		})
 		expect(refused.status).toBe(403)
 		expect(refused.body.error.code).toBe("insufficient_permissions")
-		expect(refused.body.error.message).toContain("Analysts can read Maple")
+		expect(refused.body.error.message).toContain("You need Triage error issues")
+		expect(harness.issueActions()).toEqual([])
+		await harness.dispose()
+	})
+
+	it("refuses triage to a custom role that holds only telemetry:read", async () => {
+		const harness = makeHarness()
+		const key = await harness.bootstrapKey(
+			undefined,
+			["org:custom"],
+			Policy.encodePermissions(["telemetry:read"]),
+		)
+
+		const read = await harness.request("GET", `/v2/error_issues/${ISS_ID}`, { token: key.secret })
+		expect(read.status).toBe(200)
+
+		const refused = await harness.request("POST", `/v2/error_issues/${ISS_ID}/claim`, {
+			token: key.secret,
+			body: {},
+		})
+		expect(refused.status).toBe(403)
+		expect(refused.body.error.message).toContain("You need Triage error issues")
 		expect(harness.issueActions()).toEqual([])
 		await harness.dispose()
 	})
@@ -1194,7 +1263,7 @@ describe("v2 investigations over HTTP", () => {
 		expect(restarted.body.id).toBe(INV_ID)
 		await successHarness.dispose()
 
-		const missingHarness = makeHarness(warehouseStub, false, "restart_not_found")
+		const missingHarness = makeHarness(warehouseStub, "none", "restart_not_found")
 		const missingKey = await missingHarness.bootstrapKey()
 		const missing = await missingHarness.request("POST", `/v2/investigations/${MISSING_INV_ID}/restart`, {
 			token: missingKey.secret,
@@ -1214,7 +1283,7 @@ describe("v2 investigations over HTTP", () => {
 			},
 		}
 
-		const unavailableHarness = makeHarness(warehouseStub, false, "unavailable")
+		const unavailableHarness = makeHarness(warehouseStub, "none", "unavailable")
 		const unavailableKey = await unavailableHarness.bootstrapKey()
 		const unavailable = await unavailableHarness.request("POST", "/v2/investigations", {
 			token: unavailableKey.secret,
@@ -1531,8 +1600,7 @@ describe("v2 session_replays over HTTP", () => {
 			// every column the SELECT names.
 			attributes: "{}",
 		}))
-		const transcriptWarehouse: WarehouseQueryServiceApi = {
-			...warehouseStub,
+		const transcriptWarehouse = warehouseStubWith({
 			compiledQuery: (_tenant, compiled, options) => {
 				if (options?.context !== "v2SessionTranscript") {
 					return compiledQueryOf(compiled).decodeRows([]).pipe(Effect.orDie)
@@ -1544,7 +1612,7 @@ describe("v2 session_replays over HTTP", () => {
 					.decodeRows(transcriptRows.slice(offset, offset + limit))
 					.pipe(Effect.orDie)
 			},
-		}
+		})
 		const harness = makeHarness(transcriptWarehouse)
 		const key = await harness.bootstrapKey()
 		const sessionId = encodePublicId("srep", "sess_105_events")
@@ -1617,6 +1685,7 @@ describe("v2 session_replays over HTTP", () => {
 			byteSize: 100_000,
 			events: "[]",
 			isCheckpoint: seq % 20 === 0 ? 1 : 0,
+			retentionDays: 30,
 		}))
 
 		/** Serves rows honouring the ChunkSeq predicates + LIMIT/OFFSET in the SQL. */
@@ -1631,8 +1700,7 @@ describe("v2 session_replays over HTTP", () => {
 					offset + limit,
 				)
 			}
-			return {
-				...warehouseStub,
+			return warehouseStubWith({
 				compiledQuery: (_tenant, compiled) =>
 					compiledQueryOf(compiled)
 						.decodeRows(serve(compiledQueryOf(compiled).sql))
@@ -1641,7 +1709,7 @@ describe("v2 session_replays over HTTP", () => {
 					compiledQueryOf(compiled)
 						.decodeRows(serve(compiledQueryOf(compiled).sql))
 						.pipe(Effect.orDie),
-			}
+			})
 		}
 
 		it("serves a manifest with no payloads, and the caps a client must size against", async () => {
@@ -1706,13 +1774,14 @@ describe("v2 session_replays over HTTP", () => {
 			// snapshot, so some existing recordings have no checkpoint anywhere.
 			// The manifest must still describe them — the client anchors on chunk 0.
 			const legacyRows = Arr.map(chunkRows, (row) => ({ ...row, isCheckpoint: 0 }))
-			const harness = makeHarness({
-				...warehouseStub,
-				compiledQuery: (_tenant, compiled) =>
-					compiledQueryOf(compiled).decodeRows(legacyRows).pipe(Effect.orDie),
-				compiledQueryBounded: (_tenant, compiled) =>
-					compiledQueryOf(compiled).decodeRows(legacyRows).pipe(Effect.orDie),
-			})
+			const harness = makeHarness(
+				warehouseStubWith({
+					compiledQuery: (_tenant, compiled) =>
+						compiledQueryOf(compiled).decodeRows(legacyRows).pipe(Effect.orDie),
+					compiledQueryBounded: (_tenant, compiled) =>
+						compiledQueryOf(compiled).decodeRows(legacyRows).pipe(Effect.orDie),
+				}),
+			)
 			const key = await harness.bootstrapKey()
 			const sessionId = encodePublicId("srep", "sess_legacy")
 
@@ -1731,16 +1800,17 @@ describe("v2 session_replays over HTTP", () => {
 			// a bodyless 500 — hence the Number() coercion in both handlers.
 			const quotedRows = Arr.map(chunkRows.slice(0, 2), (row) => ({
 				...row,
-				byteSize: String(row.byteSize) as number,
-				eventCount: String(row.eventCount) as number,
+				byteSize: String(row.byteSize),
+				eventCount: String(row.eventCount),
 			}))
-			const harness = makeHarness({
-				...warehouseStub,
-				compiledQuery: (_tenant, compiled) =>
-					compiledQueryOf(compiled).decodeRows(quotedRows).pipe(Effect.orDie),
-				compiledQueryBounded: (_tenant, compiled) =>
-					compiledQueryOf(compiled).decodeRows(quotedRows).pipe(Effect.orDie),
-			})
+			const harness = makeHarness(
+				warehouseStubWith({
+					compiledQuery: (_tenant, compiled) =>
+						compiledQueryOf(compiled).decodeRows(quotedRows).pipe(Effect.orDie),
+					compiledQueryBounded: (_tenant, compiled) =>
+						compiledQueryOf(compiled).decodeRows(quotedRows).pipe(Effect.orDie),
+				}),
+			)
 			const key = await harness.bootstrapKey()
 			const sessionId = encodePublicId("srep", "sess_quoted")
 
@@ -1771,18 +1841,19 @@ describe("v2 session_replays over HTTP", () => {
 				...chunkRows[0],
 				chunkSeq: seq,
 			}))
-			const harness = makeHarness({
-				...warehouseStub,
-				compiledQueryBounded: (_tenant, compiled) => {
-					const limit = Number(
-						/LIMIT\s+(\d+)/i.exec(compiledQueryOf(compiled).sql)?.[1] ?? manyRows.length,
-					)
-					const offset = Number(/OFFSET\s+(\d+)/i.exec(compiledQueryOf(compiled).sql)?.[1] ?? 0)
-					return compiledQueryOf(compiled)
-						.decodeRows(manyRows.slice(offset, offset + limit))
-						.pipe(Effect.orDie)
-				},
-			})
+			const harness = makeHarness(
+				warehouseStubWith({
+					compiledQueryBounded: (_tenant, compiled) => {
+						const limit = Number(
+							/LIMIT\s+(\d+)/i.exec(compiledQueryOf(compiled).sql)?.[1] ?? manyRows.length,
+						)
+						const offset = Number(/OFFSET\s+(\d+)/i.exec(compiledQueryOf(compiled).sql)?.[1] ?? 0)
+						return compiledQueryOf(compiled)
+							.decodeRows(manyRows.slice(offset, offset + limit))
+							.pipe(Effect.orDie)
+					},
+				}),
+			)
 			const key = await harness.bootstrapKey()
 			const sessionId = encodePublicId("srep", "sess_bigpage")
 
@@ -1811,11 +1882,12 @@ describe("v2 session_replays over HTTP", () => {
 				events: "",
 				byteSize: 5_000_000,
 			}))
-			const harness = makeHarness({
-				...warehouseStub,
-				compiledQueryBounded: (_tenant, compiled) =>
-					compiledQueryOf(compiled).decodeRows(hugeBlobRows).pipe(Effect.orDie),
-			})
+			const harness = makeHarness(
+				warehouseStubWith({
+					compiledQueryBounded: (_tenant, compiled) =>
+						compiledQueryOf(compiled).decodeRows(hugeBlobRows).pipe(Effect.orDie),
+				}),
+			)
 			const key = await harness.bootstrapKey()
 			const sessionId = encodePublicId("srep", "sess_blobs_toobig")
 
@@ -1835,11 +1907,12 @@ describe("v2 session_replays over HTTP", () => {
 				events: "",
 				byteSize: 100_000,
 			}))
-			const harness = makeHarness({
-				...warehouseStub,
-				compiledQueryBounded: (_tenant, compiled) =>
-					compiledQueryOf(compiled).decodeRows(blobRows).pipe(Effect.orDie),
-			})
+			const harness = makeHarness(
+				warehouseStubWith({
+					compiledQueryBounded: (_tenant, compiled) =>
+						compiledQueryOf(compiled).decodeRows(blobRows).pipe(Effect.orDie),
+				}),
+			)
 			const key = await harness.bootstrapKey()
 			const sessionId = encodePublicId("srep", "sess_blobs_ok")
 
@@ -1860,16 +1933,17 @@ describe("v2 session_replays over HTTP", () => {
 			// The regression that motivated all of this: the old failure claimed the
 			// database was unavailable and invited a retry that could only fail the
 			// same way. This one names the cause and says what to change.
-			const harness = makeHarness({
-				...warehouseStub,
-				compiledQueryBounded: () =>
-					Effect.fail(
-						new WarehouseResponseLimitError({
-							kind: "bytes",
-							message: "response too large",
-						}),
-					),
-			})
+			const harness = makeHarness(
+				warehouseStubWith({
+					compiledQueryBounded: () =>
+						Effect.fail(
+							new WarehouseResponseLimitError({
+								kind: "bytes",
+								message: "response too large",
+							}),
+						),
+				}),
+			)
 			const key = await harness.bootstrapKey()
 			const sessionId = encodePublicId("srep", "sess_toobig")
 
@@ -1964,8 +2038,7 @@ describe("v2 users over HTTP", () => {
 			mobileRequests: 0,
 		})
 		// Answers the list like the warehouse would: the keyset HAVING, then the LIMIT.
-		const usersWarehouse: WarehouseQueryServiceApi = {
-			...warehouseStub,
+		const usersWarehouse = warehouseStubWith({
 			compiledQuery: (_tenant, compiled, options) => {
 				const query = compiledQueryOf(compiled)
 				if (options?.context !== "usersList") return query.decodeRows([]).pipe(Effect.orDie)
@@ -1980,13 +2053,13 @@ describe("v2 users over HTTP", () => {
 				)
 				return query.decodeRows(Arr.map(kept.slice(0, limit), row)).pipe(Effect.orDie)
 			},
-		}
+		})
 		const harness = makeHarness(usersWarehouse)
 		const key = await harness.bootstrapKey(["users:read"])
 
 		const first = await harness.request("GET", `/v2/users?${WINDOW}&limit=2`, { token: key.secret })
 		expect(first.status).toBe(200)
-		expect(Arr.map(first.body.data, (user: { id: string }) => user.id)).toEqual(["u_a", "u_b"])
+		expect(Arr.map(decodeUserIds(first.body).data, (user) => user.id)).toEqual(["u_a", "u_b"])
 		expect(first.body.has_more).toBe(true)
 		expect(typeof first.body.next_cursor).toBe("string")
 
@@ -1996,7 +2069,7 @@ describe("v2 users over HTTP", () => {
 			{ token: key.secret },
 		)
 		expect(second.status).toBe(200)
-		expect(Arr.map(second.body.data, (user: { id: string }) => user.id)).toEqual(["u_c"])
+		expect(Arr.map(decodeUserIds(second.body).data, (user) => user.id)).toEqual(["u_c"])
 		expect(second.body.has_more).toBe(false)
 		expect(second.body.next_cursor).toBeNull()
 
@@ -2109,6 +2182,7 @@ describe("v2 users wire mapping over HTTP", () => {
 				country: "GB",
 				traitKeys: ["plan"],
 				traitValues: ["pro"],
+				traitsAt: "2026-11-01 02:00:00",
 				firstSeen: "2026-11-01 02:00:00",
 				lastSeen: "2026-11-01 10:00:00",
 			},
@@ -2256,15 +2330,14 @@ describe("v2 users wire mapping over HTTP", () => {
 			},
 		],
 	} satisfies Record<string, ReadonlyArray<unknown>>
-	const rowsByContext = new Map<string, ReadonlyArray<unknown>>(Rec.toEntries(rows))
+	const rowsByContext = new Map<string, ReadonlyArray<Record<string, unknown>>>(Rec.toEntries(rows))
 
-	const usersWarehouse: WarehouseQueryServiceApi = {
-		...warehouseStub,
+	const usersWarehouse = warehouseStubWith({
 		compiledQuery: (_tenant, compiled, options) =>
 			compiledQueryOf(compiled)
 				.decodeRows(rowsByContext.get(options?.context ?? "") ?? [])
 				.pipe(Effect.orDie),
-	}
+	})
 
 	const seedIssue = Effect.gen(function* () {
 		const database = yield* Database

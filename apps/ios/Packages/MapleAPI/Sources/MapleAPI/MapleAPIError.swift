@@ -18,6 +18,9 @@ public enum MapleAPIError: Error, Sendable {
 	case transport(any Error)
 	/// A 2xx response whose body did not match the schema.
 	case decoding(any Error)
+	/// The app does not know which region the organization lives in, so it cannot
+	/// tell which API host serves it. Never sent anywhere on a guess.
+	case unknownRegion(organizationId: String)
 }
 
 /// The `error` object inside a Maple error envelope.
@@ -36,12 +39,46 @@ public struct MapleAPIErrorBody: Codable, Hashable, Sendable {
 	public let retryAfterSeconds: Double?
 	public let retryAt: String?
 	public let param: String?
+	/// Failure-specific values the server allowlists, such as `org_region`.
+	public let details: [String: MapleErrorDetail]?
 
 	private enum CodingKeys: String, CodingKey {
 		case tag = "_tag"
-		case type, code, title, message, retryable, recovery, param
+		case type, code, title, message, retryable, recovery, param, details
 		case retryAfterSeconds = "retry_after_seconds"
 		case retryAt = "retry_at"
+	}
+}
+
+/// One value of an error's `details`: the server sends strings, numbers or booleans.
+public enum MapleErrorDetail: Codable, Hashable, Sendable {
+	case string(String)
+	case number(Double)
+	case bool(Bool)
+
+	public init(from decoder: any Decoder) throws {
+		let container = try decoder.singleValueContainer()
+		if let value = try? container.decode(Bool.self) {
+			self = .bool(value)
+		} else if let value = try? container.decode(Double.self) {
+			self = .number(value)
+		} else {
+			self = .string(try container.decode(String.self))
+		}
+	}
+
+	public func encode(to encoder: any Encoder) throws {
+		var container = encoder.singleValueContainer()
+		switch self {
+		case .string(let value): try container.encode(value)
+		case .number(let value): try container.encode(value)
+		case .bool(let value): try container.encode(value)
+		}
+	}
+
+	public var stringValue: String? {
+		if case .string(let value) = self { return value }
+		return nil
 	}
 }
 
@@ -97,7 +134,7 @@ extension MapleAPIError {
 		switch self {
 		case .api(_, let error): error.retryable
 		case .transport: true
-		case .notAuthenticated, .unexpectedStatus, .decoding: false
+		case .notAuthenticated, .unexpectedStatus, .decoding, .unknownRegion: false
 		}
 	}
 
@@ -114,6 +151,7 @@ extension MapleAPIError {
 		case .unexpectedStatus: "Something went wrong"
 		case .transport: "Can't reach Maple"
 		case .decoding: "Unexpected response"
+		case .unknownRegion: "Organization not available"
 		}
 	}
 
@@ -130,6 +168,8 @@ extension MapleAPIError {
 			"Check your connection and try again."
 		case .decoding:
 			"Maple returned data this version of the app can't read."
+		case .unknownRegion:
+			"Maple couldn't tell which region this organization's data lives in. Pull to refresh, or switch organizations and back."
 		}
 	}
 }

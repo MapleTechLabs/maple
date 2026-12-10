@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto"
+import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { Clock, ConfigProvider, Duration, Effect, Layer, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
@@ -39,7 +40,7 @@ interface DispatchCall {
 
 const makeHarness = (
 	dispatchResult: { delivered: number; failed: number } = { delivered: 1, failed: 0 },
-	options: { readonly dieOnDispatch?: boolean } = {},
+	options: { readonly dieOnDispatch?: boolean; readonly baseUrl?: string } = {},
 ) => {
 	const calls: DispatchCall[] = []
 	const dispatcherStub = Layer.succeed(NotificationDispatcher, {
@@ -69,6 +70,9 @@ const makeHarness = (
 	const base = testDb.layer.pipe(Layer.provideMerge(Env.layer), Layer.provide(testConfig()))
 	const layer = Layer.effect(EscalationService, EscalationService.make).pipe(
 		Layer.provide(dispatcherStub),
+		Layer.provide(
+			OrgProductService.fixed(options.baseUrl === undefined ? {} : { baseUrl: options.baseUrl }),
+		),
 		Layer.provideMerge(base),
 	)
 	return { calls, layer, testDb }
@@ -222,6 +226,22 @@ describe("EscalationService.runEscalationTick", () => {
 					error: null,
 				},
 			])
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("a product's org gets an escalation that opens the issue in its own app", () => {
+		const { calls, layer } = makeHarness(undefined, { baseUrl: "https://app.acme.test" })
+		return Effect.gen(function* () {
+			const issueId = asIssueId(randomUUID())
+			yield* seedIssue(issueId)
+			yield* seedEscalation(issueId)
+			yield* seedPolicy(highRule())
+
+			yield* (yield* EscalationService).runEscalationTick
+
+			const issueUrl = `https://app.acme.test/errors/issues/${issueId}`
+			assert.strictEqual(calls[0]?.request.linkUrl, issueUrl)
+			assert.strictEqual(asRecord(asRecord(calls[0]?.request.escalation).issue).linkUrl, issueUrl)
 		}).pipe(Effect.provide(layer))
 	})
 
@@ -421,6 +441,8 @@ describe("EscalationService.runEscalationTick", () => {
 			let rows = yield* loadEscalations
 			assert.strictEqual(rows[0]?.status, "queued")
 			assert.strictEqual(rows[0]?.attempts, 1)
+			// A requeued row is not processed: the pre-dispatch flip's stamp must not survive it.
+			assert.strictEqual(rows[0]?.processedAt, null)
 			assert.deepStrictEqual(rows[0]?.deliveryResultsJson, [
 				{
 					destinationId: DESTINATION_ID,
@@ -507,10 +529,14 @@ describe("EscalationService.runEscalationTick", () => {
 			const original = testDb.pglite.query.bind(testDb.pglite)
 			Object.defineProperty(testDb.pglite, "query", {
 				configurable: true,
-				value: (sql: string, ...rest: unknown[]) =>
+				value: (
+					sql: string,
+					params?: Parameters<typeof original>[1],
+					options?: Parameters<typeof original>[2],
+				) =>
 					Str.startsWith("SELECT")(sql) && Str.includes('FROM "error_issues"')(sql)
 						? Promise.reject(new Error("issue read failed"))
-						: original(sql, ...rest),
+						: original(sql, params, options),
 			})
 
 			const service = yield* EscalationService

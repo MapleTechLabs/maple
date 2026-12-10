@@ -1,13 +1,18 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Option, Schema, String as Str } from "effect"
 import { ScrapeResultReportList } from "@maple/domain/http"
+import { SourceId } from "@maple/primitives"
 import { isValidInternalBearer } from "@maple/backend/services/auth/internal-auth"
 import { toInternalScrapeTarget } from "./scraper-internal.http"
 
 describe("internal bearer auth", () => {
-	it("validates internal bearer tokens with exact match", () => {
+	it("validates internal bearer tokens with exact match and case-insensitive scheme", () => {
 		assert.isTrue(isValidInternalBearer("Bearer secret-token", "secret-token"))
+		assert.isTrue(isValidInternalBearer("bearer secret-token", "secret-token"))
+		assert.isTrue(isValidInternalBearer("BEARER secret-token", "secret-token"))
 		assert.isFalse(isValidInternalBearer("Bearer wrong", "secret-token"))
+		assert.isFalse(isValidInternalBearer("Bearer ", "secret-token"))
+		assert.isFalse(isValidInternalBearer("Basic secret-token", "secret-token"))
 		assert.isFalse(isValidInternalBearer(undefined, "secret-token"))
 		assert.isFalse(isValidInternalBearer("Bearer secret-token", undefined))
 		assert.isFalse(isValidInternalBearer("secret-token", "secret-token"))
@@ -27,7 +32,7 @@ describe("toInternalScrapeTarget", () => {
 		targetType: "prometheus",
 		scrapeIntervalSeconds: 15,
 		labelsJson: { env: "prod" },
-		sourceId: null,
+		sourceId: Schema.decodeSync(SourceId)("00000000-0000-4000-8000-0000000000aa"),
 	}
 
 	const INGEST_KEY = "maple_pk_test_key"

@@ -29,11 +29,11 @@ export const DashboardData: DashboardSchema<DashboardData> = nativeWire(V2Dashbo
 export interface DashboardWidget extends Schema.Codec.Encoded<typeof V2DashboardWidget> {}
 export const DashboardWidget: DashboardSchema<DashboardWidget> = nativeWire(V2DashboardWidget)
 
-export type DashboardVariable = Schema.Codec.Encoded<typeof V2DashboardVariable>
+export type DashboardVariable = typeof V2DashboardVariable.Encoded
 export const DashboardVariable: DashboardSchema<DashboardVariable> = nativeWire(V2DashboardVariable)
 
 export interface DashboardSection extends Schema.Codec.Encoded<typeof V2DashboardSection> {}
 export const DashboardSection: DashboardSchema<DashboardSection> = nativeWire(V2DashboardSection)
 
-export type DashboardTimeRange = Schema.Codec.Encoded<typeof V2TimeRange>
+export type DashboardTimeRange = typeof V2TimeRange.Encoded
 export const DashboardTimeRange: DashboardSchema<DashboardTimeRange> = nativeWire(V2TimeRange)

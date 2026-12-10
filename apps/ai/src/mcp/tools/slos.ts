@@ -37,11 +37,11 @@ const canManage = (tool: string) =>
 	Effect.gen(function* () {
 		const tenant = yield* CurrentMcpTenant
 		yield* Policy.check(
-			tenant.roles,
-			"alerts:manage",
-			() =>
+			tenant.permissions,
+			"slos:manage",
+			(denial) =>
 				new McpUnavailableError({
-					message: `${tool} changes the organization's SLOs and their burn-rate alerts, which only org admins and engineers may do. Ask an admin or engineer, or change it in Maple.`,
+					message: `${tool} changes the organization's SLOs and their burn-rate alerts. ${denial.message}`,
 					capability: "org_admin",
 				}),
 		)
@@ -152,12 +152,13 @@ export function registerSloTools(server: McpToolRegistrar) {
 		name: "list_slos",
 		title: "List SLOs",
 		description:
-			"Every SLO with its current SLI, error budget left and the worst burn rate over the 5m, 30m, 1h and 6h windows. SLOs whose burn-rate alert tier is breaching come first (critical, then warning), then the least budget left. inspect_slo shows one SLO's windows and alerting.",
+			"Every SLO with its current SLI, error budget left and the worst burn rate over the 5m, 30m, 1h, 2h, 6h and 24h windows. SLOs whose burn-rate alert tier is breaching come first (critical, then warning), then the least budget left. inspect_slo shows one SLO's windows and alerting.",
 		parameters: Schema.Struct({
 			service: P.service("Only SLOs on this service (exact `service.name`)"),
 		}),
 		aliases: P.SERVICE_ALIASES,
 		hints: { readOnly: true, destructive: false, idempotent: true },
+		permission: "telemetry:read",
 		scopeFamily: "slos",
 		phrases: ["Checking SLOs"],
 		handler: Effect.fn("McpTool.listSlos")(function* (params) {
@@ -203,8 +204,8 @@ export function registerSloTools(server: McpToolRegistrar) {
 					budgetRemaining: status.budgetRemaining,
 					worstBurnRate: worst?.burnRate ?? null,
 					worstBurnWindow: worst === undefined ? null : windowLabel(worst.windowMinutes),
-					burning: burningTier(status.burnWindows),
-					holding: anyTierHolding(status.burnWindows),
+					burning: burningTier(status.burnWindows, slo.targetPercent),
+					holding: anyTierHolding(status.burnWindows, slo.targetPercent),
 					statusError: null,
 				}
 			})
@@ -259,7 +260,8 @@ export function registerSloTools(server: McpToolRegistrar) {
 									row.worstBurnWindow === null
 										? "-"
 										: `${burn(row.worstBurnRate)} (${row.worstBurnWindow})`,
-									row.burning ?? (row.holding ? "holding (no recent events)" : "-"),
+									row.burning ??
+										(row.holding ? "holding (no events, or too few to judge)" : "-"),
 								]),
 							),
 						],
@@ -274,11 +276,12 @@ export function registerSloTools(server: McpToolRegistrar) {
 		name: "inspect_slo",
 		title: "Inspect SLO",
 		description:
-			"One SLO in full: its config (service, environments, SLI, target, window), where it stands now (total and good events, SLI, error budget left, the burn rate of each 5m, 30m, 1h and 6h window and which alert tier breaches) and its burn-rate alerting (on or off, destinations per tier, alert rule id).",
+			"One SLO in full: its config (service, environments, SLI, target, window), where it stands now (total and good events, SLI, error budget left, the burn rate of each window from 5m to 24h and which alert tier breaches) and its burn-rate alerting (on or off, destinations per tier, alert rule id).",
 		parameters: Schema.Struct({
 			slo: P.text("The SLO's name or id (list_slos lists them)"),
 		}),
 		hints: { readOnly: true, destructive: false, idempotent: true },
+		permission: "telemetry:read",
 		scopeFamily: "slos",
 		phrases: ["Inspecting an SLO"],
 		handler: Effect.fn("McpTool.inspectSlo")(function* (params) {
@@ -295,7 +298,7 @@ export function registerSloTools(server: McpToolRegistrar) {
 				}),
 				Effect.catchTags(warehouseReadToMcpHandlers("inspect_slo")),
 			)
-			return { slo: toSloConfigRow(slo), status: toSloStatusRow(status) }
+			return { slo: toSloConfigRow(slo), status: toSloStatusRow(status, slo.targetPercent) }
 		}),
 		render: (output) => {
 			const breached = Arr.filter(output.status.tiers, (tier) => tier.breached)
@@ -376,6 +379,7 @@ export function registerSloTools(server: McpToolRegistrar) {
 			}),
 			aliases: P.SERVICE_ALIASES,
 			hints: { readOnly: false, destructive: false, idempotent: false },
+			permission: "slos:manage",
 			handler: Effect.fn("McpTool.createSlo")(function* (params) {
 				const tenant = yield* canManage(TOOL)
 				const service = yield* SlosService
@@ -418,6 +422,7 @@ export function registerSloTools(server: McpToolRegistrar) {
 			}),
 			aliases: P.SERVICE_ALIASES,
 			hints: { readOnly: false, destructive: false, idempotent: true },
+			permission: "slos:manage",
 			handler: Effect.fn("McpTool.updateSlo")(function* (params) {
 				const tenant = yield* canManage(TOOL)
 				const service = yield* SlosService
@@ -461,6 +466,7 @@ export function registerSloTools(server: McpToolRegistrar) {
 				confirm: P.flag("Must be true. There is no undo."),
 			}),
 			hints: { readOnly: false, destructive: true, idempotent: false },
+			permission: "slos:manage",
 			handler: Effect.fn("McpTool.deleteSlo")(function* (params) {
 				// A member is refused before being asked to confirm, as create and update are.
 				const tenant = yield* canManage(TOOL)

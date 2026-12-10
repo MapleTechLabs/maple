@@ -25,7 +25,7 @@ export const MergeChecklistLabels = Schema.Struct({
 	/** Why, for the next person who reads the case. */
 	note: Schema.optionalKey(Schema.String),
 })
-export type MergeChecklistLabels = Schema.Schema.Type<typeof MergeChecklistLabels>
+export type MergeChecklistLabels = typeof MergeChecklistLabels.Type
 
 /** Every case's labels by id, kept apart so a re-snapshot never touches what a person wrote. */
 export const MergeChecklistLabelFile = Schema.Record(Schema.String, MergeChecklistLabels)
@@ -42,7 +42,7 @@ export const MergeChecklistCase = Schema.Struct({
 	/** Each name the diff reads, ruled on at the base commit with a whole-word `git grep`. */
 	verdicts: Schema.Record(Schema.String, NameVerdictSchema),
 })
-export type MergeChecklistCase = Schema.Schema.Type<typeof MergeChecklistCase>
+export type MergeChecklistCase = typeof MergeChecklistCase.Type
 
 /** Every all-caps token in a line: each reader takes the name it reads as one. */
 const capsTokens = (text: string): ReadonlyArray<string> =>

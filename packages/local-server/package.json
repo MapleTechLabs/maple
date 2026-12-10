@@ -9,7 +9,7 @@
 		"./*": "./src/*.ts"
 	},
 	"scripts": {
-		"test": "bun test --max-concurrency=1 src/otlp/encode.test.ts src/otlp/profiles.test.ts src/otlp/ai-stamp.test.ts src/session-ingest.test.ts test/*.test.ts",
+		"test": "bun test --max-concurrency=1 src/otlp/encode.test.ts src/otlp/profiles.test.ts src/otlp/ai-stamp.test.ts src/session-ingest.test.ts src/insert-batcher.test.ts test/*.test.ts",
 		"typecheck": "tsrs --noEmit"
 	},
 	"dependencies": {
@@ -18,13 +18,12 @@
 		"@maple/eventing-core": "workspace:*",
 		"@maple/ingest-rules": "workspace:*",
 		"@maple/query-engine": "workspace:*",
-		"effect": "catalog:effect",
-		"protobufjs": "^8.8.1"
+		"effect": "catalog:effect"
 	},
 	"devDependencies": {
-		"@types/bun": "^1.4.4",
+		"@types/bun": "^1.4.5",
 		"@types/node": "catalog:tooling",
-		"fast-check": "^4.10.2",
+		"fast-check": "^4.11.0",
 		"typescript": "catalog:tooling",
 		"vitest": "catalog:"
 	}

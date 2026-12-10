@@ -1,21 +1,24 @@
 import { randomUUID } from "node:crypto"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { ConfigProvider, Effect, Layer, Array as Arr, Option } from "effect"
+import { ConfigProvider, Effect, Layer, Array as Arr, Option, Schema } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { TestClock } from "effect/testing"
-import { OrgId, UserId, WarehouseQueryError } from "@maple/domain/http"
+import { AuthorizationUnavailableError, OrgId, UserId, WarehouseQueryError } from "@maple/domain/http"
+import * as Policy from "@maple/domain/policy"
 import type { WeeklyDigestProps } from "@maple/email/weekly-digest-core"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { DigestSubscriptions } from "@maple/db/tables"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { EmailService } from "@maple/backend/platform/EmailService"
 import { Env } from "@maple/backend/platform/Env"
+import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
+import { ProductId } from "@maple/domain/product"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
-import { compiledQueryOf } from "@maple/query-engine/execution"
+import { compiledQueryReading, makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { EdgeCacheService, makeEdgeCacheService, makeMemoryBackend } from "@maple/cache"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
-import { DigestService } from "./DigestService"
+import { OrgMembershipService } from "@maple/backend/services/auth/OrgMembershipService"
+import { DigestService, digestRecipientsOf } from "./DigestService"
 import { MAX_DIGEST_GROUPS_PER_TICK } from "./weekly-digest-tick"
 import { quarantineOrgWarehouse } from "@maple/backend/services/warehouse/warehouse-org-quarantine"
 
@@ -109,7 +112,7 @@ const seriesRow = (bucket: string, count: number, errorRate: number) => ({
  * Anything unlisted answers with no rows. Both windows of a summary or
  * namespace breakdown share one context, so they share one fixture.
  */
-type WarehouseFixture = Readonly<Record<string, ReadonlyArray<unknown>>>
+type WarehouseFixture = Readonly<Record<string, ReadonlyArray<Record<string, unknown>>>>
 
 type SeenQuery = { context: string; sql: string }
 
@@ -127,37 +130,85 @@ const makeWarehouseStub = (
 	Layer.succeed(
 		WarehouseQueryService,
 		makeWarehouseServiceStub({
-			compiledQuery: (_tenant, input, options) =>
-				Effect.suspend(() => {
-					const compiled = compiledQueryOf(input)
-					const context = options?.context ?? ""
-					seen?.push({ context, sql: compiled.sql })
-					if (failing.has(context)) {
-						return Effect.fail(
-							new WarehouseQueryError({
-								message: `stubbed failure for ${context}`,
-								pipeName: context,
-							}),
-						)
-					}
-					return compiled.decodeRows(fixture[context] ?? []).pipe(Effect.orDie)
-				}),
+			compiledQuery: compiledQueryReading((compiled, options) => {
+				const context = options?.context ?? ""
+				seen?.push({ context, sql: compiled.sql })
+				if (failing.has(context)) {
+					return Effect.fail(
+						new WarehouseQueryError({
+							message: `stubbed failure for ${context}`,
+							pipeName: context,
+						}),
+					)
+				}
+				return Effect.succeed(fixture[context] ?? [])
+			}),
 		}),
+	)
+
+interface DirectoryMember {
+	readonly role: string
+	readonly customPermissions?: ReadonlyArray<Policy.Permission>
+}
+
+/**
+ * Clerk's memberships by user id; without them the deployment has no directory (self-hosted).
+ * `clerk.down` fails the org listing while set; `clerk.listings` counts them.
+ */
+const makeDirectory = (
+	members?: ReadonlyMap<string, DirectoryMember>,
+	clerk: { down: boolean; listings: number } = { down: false, listings: 0 },
+) =>
+	Layer.mock(OrgMembershipService)(
+		members === undefined
+			? { directory: "none" }
+			: {
+					directory: "clerk",
+					orgGrants: () =>
+						Effect.suspend(() => {
+							clerk.listings++
+							return clerk.down
+								? Effect.fail(new AuthorizationUnavailableError({ message: "Clerk is down" }))
+								: Effect.succeed(
+										new Map(
+											Arr.map(
+												Arr.fromIterable(members),
+												([userId, member]) =>
+													[
+														UserId.make(userId),
+														Policy.grantsOf(
+															[member.role],
+															member.customPermissions,
+														),
+													] as const,
+											),
+										),
+									)
+						}),
+				},
 	)
 
 const makeHarness = (
 	fixture: WarehouseFixture = defaultFixture,
 	seen?: Array<SeenQuery>,
 	failing?: ReadonlySet<string>,
+	directory?: ReadonlyMap<string, DirectoryMember>,
+	clerk?: { down: boolean; listings: number },
+	products: Layer.Layer<OrgProductService, never, Env> = OrgProductService.layer,
 ) => {
 	const sends: string[] = []
-	const messages: Array<{ to: string; html: string; headers: Readonly<Record<string, string>> }> = []
+	const messages: Array<{
+		to: string
+		html: string
+		headers: Readonly<Record<string, string>>
+		fromName: string | undefined
+	}> = []
 	const emailStub = Layer.succeed(EmailService, {
 		isConfigured: true,
 		send: (to, _subject, html, options) =>
 			Effect.sync(() => {
 				sends.push(to)
-				messages.push({ to, html, headers: options?.headers ?? {} })
+				messages.push({ to, html, headers: options?.headers ?? {}, fromName: options?.fromName })
 			}),
 	})
 	const edgeCache = makeEdgeCacheService(makeMemoryBackend())
@@ -167,9 +218,11 @@ const makeHarness = (
 		Layer.provide(
 			Layer.mergeAll(
 				emailStub,
+				products,
 				makeWarehouseStub(fixture, seen, failing),
 				Layer.succeed(EdgeCacheService, edgeCache),
 				SecureRandom.layerWebCrypto,
+				makeDirectory(directory, clerk),
 			),
 		),
 		Layer.provideMerge(base),
@@ -238,6 +291,52 @@ describe("DigestService.runDigestTick", () => {
 				assert.strictEqual(row.lastSentAt, TICK_MS)
 				assert.strictEqual(row.lastAttemptedAt, TICK_MS)
 			}
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("sends only to subscribers whose role still reads telemetry", () => {
+		const directory = new Map<string, DirectoryMember>([
+			["user-reader", { role: "org:custom", customPermissions: ["telemetry:read"] }],
+			["user-blind", { role: "org:custom", customPermissions: ["billing:manage"] }],
+		])
+		const { sends, layer } = makeHarness(defaultFixture, undefined, undefined, directory)
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(TICK_MS)
+			yield* seedSub({ email: "reader@example.com", userId: "user-reader" })
+			yield* seedSub({ email: "blind@example.com", userId: "user-blind" })
+			yield* seedSub({ email: "departed@example.com", userId: "user-departed" })
+
+			const digest = yield* DigestService
+			const result = yield* digest.runDigestTick()
+
+			assert.deepStrictEqual(sends, ["reader@example.com"])
+			assert.strictEqual(result.sentCount, 1)
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("lists the org once a tick, and leaves the window open when the listing fails", () => {
+		const directory = new Map<string, DirectoryMember>([
+			["user-a", { role: "org:member" }],
+			["user-b", { role: "org:member" }],
+		])
+		const clerk = { down: true, listings: 0 }
+		const { sends, layer } = makeHarness(defaultFixture, undefined, undefined, directory, clerk)
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(TICK_MS)
+			const aId = yield* seedSub({ email: "a@example.com", userId: "user-a" })
+			yield* seedSub({ email: "b@example.com", userId: "user-b" })
+			const digest = yield* DigestService
+
+			const failed = yield* digest.runDigestTick()
+			assert.deepStrictEqual([sends, failed.sentCount, clerk.listings], [[], 0, 1])
+			// Not claimed, so the next tick that day tries again.
+			assert.strictEqual((yield* getSub(aId)).lastAttemptedAt, null)
+
+			clerk.down = false
+			yield* TestClock.setTime(TICK_MS + 15 * 60 * 1000)
+			const retried = yield* digest.runDigestTick()
+			assert.deepStrictEqual(sends.sort(), ["a@example.com", "b@example.com"])
+			assert.deepStrictEqual([retried.sentCount, clerk.listings], [2, 2])
 		}).pipe(Effect.provide(layer))
 	})
 
@@ -415,6 +514,31 @@ describe("DigestService.runDigestTick", () => {
 })
 
 describe("DigestService.unsubscribeByToken", () => {
+	it.effect("a product's org gets its digest from the product, unsubscribing on the product's app", () => {
+		const { messages, layer } = makeHarness(
+			defaultFixture,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			OrgProductService.fixed({
+				productId: Schema.decodeSync(ProductId)("acme"),
+				name: "Acme",
+				baseUrl: "https://app.acme.test",
+				fromName: "Acme",
+			}),
+		)
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(TICK_MS)
+			yield* seedSub({ email: "a@example.com" })
+			yield* (yield* DigestService).runDigestTick()
+			const sent = Option.getOrUndefined(Arr.findFirst(messages, (m) => m.to === "a@example.com"))
+			assert.isDefined(sent)
+			assert.include(sent.html, "https://app.acme.test/unsubscribe?token=")
+			assert.strictEqual(sent.fromName, "Acme")
+		}).pipe(Effect.provide(layer))
+	})
+
 	it.effect("each recipient gets their own link, and it opts them out without a session", () => {
 		const { messages, layer } = makeHarness()
 		return Effect.gen(function* () {
@@ -969,6 +1093,33 @@ describe("DigestService — subscriber opt-out", () => {
 	})
 })
 
+describe("digestRecipientsOf", () => {
+	it("enrolls only members with an address whose role reads telemetry", () => {
+		const member = (userId: string, role: string, publicMetadata: unknown = {}) => ({
+			role,
+			public_metadata: publicMetadata,
+			public_user_data: { identifier: `${userId}@example.com`, user_id: userId },
+		})
+		const customRole = (list: ReadonlyArray<Policy.Permission>) => ({
+			[Policy.MEMBERSHIP_ROLE_METADATA_KEY]: {
+				id: "role_abcdefabcdef",
+				permissions: Policy.encodePermissions(list),
+			},
+		})
+		const recipients = digestRecipientsOf(ORG_ID, [
+			member("user-analyst", "org:analyst"),
+			member("user-reader", "org:custom", customRole(["telemetry:read"])),
+			member("user-billing", "org:custom", customRole(["billing:manage"])),
+			member("user-unset", "org:custom"),
+			{ role: "org:admin", public_metadata: {} },
+		])
+		assert.deepStrictEqual(
+			Arr.map(recipients, (recipient) => recipient.userId),
+			["user-analyst", "user-reader"],
+		)
+	})
+})
+
 describe("DigestService.reconcileSubscriptions", () => {
 	const subsOf = (orgId: OrgId) =>
 		Effect.gen(function* () {
@@ -1017,6 +1168,29 @@ describe("DigestService.reconcileSubscriptions", () => {
 				"member-1@example.com",
 				"member-2@example.com",
 			])
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("stops every digest of an org Clerk no longer lists", () => {
+		const { layer } = makeHarness()
+		const deletedOrg = OrgId.make("org_digest_deleted")
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(TICK_MS)
+			const digest = yield* DigestService
+			yield* digest.reconcileSubscriptions([
+				{ orgId: deletedOrg, userId: UserId.make("user-gone"), email: "gone@example.com" },
+				{ orgId: ORG_ID, userId: UserId.make("user-kept"), email: "kept@example.com" },
+			])
+
+			// The org is deleted: Clerk lists only the other one now.
+			yield* digest.reconcileSubscriptions([
+				{ orgId: ORG_ID, userId: UserId.make("user-kept"), email: "kept@example.com" },
+			])
+
+			const [gone] = yield* subsOf(deletedOrg)
+			assert.strictEqual(gone?.enabled, false)
+			assert.strictEqual(gone?.webAnalyticsEnabled, false)
+			assert.isTrue(Arr.every(yield* subsOf(ORG_ID), (row) => row.enabled))
 		}).pipe(Effect.provide(layer))
 	})
 

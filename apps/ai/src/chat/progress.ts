@@ -26,7 +26,7 @@ import {
 
 /** `ChatToolCallEvent.input` is `Schema.Unknown` on the wire; this is the one parse into a record. */
 export const ToolCallInput = Schema.Record(Schema.String, Schema.Unknown)
-export type ToolCallInput = Schema.Schema.Type<typeof ToolCallInput>
+export type ToolCallInput = typeof ToolCallInput.Type
 
 const decode = Schema.decodeUnknownOption(ToolCallInput)
 

@@ -9,7 +9,7 @@ export const DeviceCredentialPublicJwk = Schema.Struct({
 	x: Schema.String,
 	y: Schema.String,
 })
-export type DeviceCredentialPublicJwk = Schema.Schema.Type<typeof DeviceCredentialPublicJwk>
+export type DeviceCredentialPublicJwk = typeof DeviceCredentialPublicJwk.Type
 
 /** What an App Attest verification established, kept for audit and later assertion checks. */
 export const DeviceCredentialAttestation = Schema.Struct({
@@ -20,7 +20,7 @@ export const DeviceCredentialAttestation = Schema.Struct({
 	receipt: Schema.optionalKey(Schema.String),
 	verifiedAt: Schema.Number,
 })
-export type DeviceCredentialAttestation = Schema.Schema.Type<typeof DeviceCredentialAttestation>
+export type DeviceCredentialAttestation = typeof DeviceCredentialAttestation.Type
 
 const deviceCredentialsColumns = {
 	id: PG.brand(PG.text, DeviceCredentialId),
@@ -31,6 +31,8 @@ const deviceCredentialsColumns = {
 	/** RFC 7638 SHA-256 thumbprint of `publicJwk`, base64url. A key is never registered twice. */
 	jkt: PG.text,
 	roles: PG.jsonb(Schema.Array(RoleName)),
+	/** Permission codes pinned next to the roles when one of them is a custom role. */
+	permissions: PG.nullable(PG.jsonb(Schema.Array(Schema.Int))),
 	scopes: PG.jsonb(Schema.Array(Schema.String)),
 	attested: PG.column(PG.bool, { default: false }),
 	attestation: PG.nullable(PG.jsonb(DeviceCredentialAttestation)),

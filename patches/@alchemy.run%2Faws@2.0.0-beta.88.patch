@@ -1,0 +1,608 @@
+diff --git a/lib/AutoScaling/AutoScalingGroup.d.ts b/lib/AutoScaling/AutoScalingGroup.d.ts
+index 17fd982..b8aa0f1 100644
+--- a/lib/AutoScaling/AutoScalingGroup.d.ts
++++ b/lib/AutoScaling/AutoScalingGroup.d.ts
+@@ -89,6 +89,11 @@ export interface AutoScalingGroupProps {
+      * Termination policies for scale-in.
+      */
+     terminationPolicies?: string[];
++    /**
++     * Whether newly launched instances are protected from scale-in by default.
++     * Required by ECS capacity providers with `managedTerminationProtection: "ENABLED"`.
++     */
++    newInstancesProtectedFromScaleIn?: boolean;
+     /**
+      * Instance attributes (vCPUs, memory, burstable, generations, …) to launch
+      * by instead of the launch template's instance type. Auto Scaling picks
+@@ -168,6 +173,10 @@ export interface AutoScalingGroup extends Resource<"AWS.AutoScaling.AutoScalingG
+      * Termination policies applied on scale-in.
+      */
+     terminationPolicies?: string[];
++    /**
++     * Whether newly launched instances are protected from scale-in by default.
++     */
++    newInstancesProtectedFromScaleIn?: boolean;
+     /**
+      * Instance requirements of the group's mixed instances policy, when it
+      * launches by attributes rather than a fixed instance type.
+diff --git a/lib/AutoScaling/AutoScalingGroup.js b/lib/AutoScaling/AutoScalingGroup.js
+index 49465c3..d46c06a 100644
+--- a/lib/AutoScaling/AutoScalingGroup.js
++++ b/lib/AutoScaling/AutoScalingGroup.js
+@@ -231,6 +231,7 @@ export const AutoScalingGroupProvider = () => Provider.effect(AutoScalingGroup,
+             healthCheckGracePeriod: group.HealthCheckGracePeriod,
+             defaultCooldown: group.DefaultCooldown,
+             terminationPolicies: group.TerminationPolicies ?? [],
++            newInstancesProtectedFromScaleIn: group.NewInstancesProtectedFromScaleIn,
+             instanceRequirements: mixed?.Overrides?.find((o) => o.InstanceRequirements)
+                 ?.InstanceRequirements,
+             availabilityZoneDistribution: group.AvailabilityZoneDistribution,
+@@ -317,6 +318,7 @@ export const AutoScalingGroupProvider = () => Provider.effect(AutoScalingGroup,
+                     HealthCheckGracePeriod: toSeconds(news.healthCheckGracePeriod),
+                     DefaultCooldown: toSeconds(news.defaultCooldown),
+                     TerminationPolicies: news.terminationPolicies,
++                    NewInstancesProtectedFromScaleIn: news.newInstancesProtectedFromScaleIn,
+                     Tags: toTags(autoScalingGroupName, desiredTags),
+                 })
+                     .pipe(retryInstanceProfilePropagation, Effect.catchTag("AlreadyExistsFault", () => Effect.void));
+@@ -350,6 +352,7 @@ export const AutoScalingGroupProvider = () => Provider.effect(AutoScalingGroup,
+                 HealthCheckGracePeriod: toSeconds(news.healthCheckGracePeriod),
+                 DefaultCooldown: toSeconds(news.defaultCooldown),
+                 TerminationPolicies: news.terminationPolicies,
++                NewInstancesProtectedFromScaleIn: news.newInstancesProtectedFromScaleIn,
+             })
+                 .pipe(retryInstanceProfilePropagation);
+             // Sync target groups — observed cloud attachments vs desired.
+diff --git a/lib/CloudTrail/Trail.js b/lib/CloudTrail/Trail.js
+index 6206d37..ea9ad8c 100644
+--- a/lib/CloudTrail/Trail.js
++++ b/lib/CloudTrail/Trail.js
+@@ -118,6 +118,8 @@ export const Trail = Resource("AWS.CloudTrail.Trail");
+ const retryThroughBucketPropagation = (self) => Effect.retry(self, {
+     while: (e) => e._tag === "InsufficientS3BucketPolicyException" ||
+         e._tag === "S3BucketDoesNotExistException" ||
++        e._tag === "InvalidCloudWatchLogsLogGroupArnException" ||
++        e._tag === "InvalidCloudWatchLogsRoleArnException" ||
+         e._tag === "ConflictException",
+     schedule: Schedule.max([Schedule.fixed("3 seconds"), Schedule.recurs(10)]),
+ });
+diff --git a/lib/Config/ConfigurationRecorder.js b/lib/Config/ConfigurationRecorder.js
+index 2a7fa33..a07dbe7 100644
+--- a/lib/Config/ConfigurationRecorder.js
++++ b/lib/Config/ConfigurationRecorder.js
+@@ -66,6 +66,11 @@ const retryWhileInvalidRole = (self) => Effect.retry(self, {
+     while: (e) => e._tag === "InvalidRoleException",
+     schedule: Schedule.max([Schedule.fixed("2 seconds"), Schedule.recurs(20)]),
+ });
++// Starting needs a delivery channel, which needs the recorder: retry while the channel lands.
++const retryWhileNoChannel = (self) => Effect.retry(self, {
++    while: (e) => e._tag === "NoAvailableDeliveryChannelException",
++    schedule: Schedule.max([Schedule.fixed("2 seconds"), Schedule.recurs(30)]),
++});
+ export const ConfigurationRecorderProvider = () => Provider.effect(ConfigurationRecorder, Effect.gen(function* () {
+     const createRecorderName = Effect.fn(function* (id, props) {
+         return props.name ?? (yield* createPhysicalName({ id, maxLength: 256 }));
+@@ -185,9 +190,9 @@ export const ConfigurationRecorderProvider = () => Provider.effect(Configuration
+                 })
+                     .pipe(Effect.map((r) => (r.ConfigurationRecordersStatus ?? []).at(0)?.recording ?? false), Effect.catchTag("NoSuchConfigurationRecorderException", () => Effect.succeed(false)));
+                 if (news.recording && !status) {
+-                    yield* config.startConfigurationRecorder({
++                    yield* retryWhileNoChannel(config.startConfigurationRecorder({
+                         ConfigurationRecorderName: name,
+-                    });
++                    }));
+                 }
+                 else if (!news.recording && status) {
+                     yield* config.stopConfigurationRecorder({
+diff --git a/lib/ECS/Service.d.ts b/lib/ECS/Service.d.ts
+index e1678ed..9f0b605 100644
+--- a/lib/ECS/Service.d.ts
++++ b/lib/ECS/Service.d.ts
+@@ -90,6 +90,13 @@ export interface ServiceLoadBalancerRule {
+      * `priority` to resolve it (the engine never probes for free slots).
+      */
+     priority?: number;
++    /**
++     * Protocol version of the target group this rule forwards to. `GRPC`
++     * needs an HTTPS listener; its health check defaults to the ALB's
++     * `/AWS.ALB/healthcheck` with gRPC code 12, and `successCodes` in a
++     * `health` override are gRPC codes.
++     */
++    protocolVersion?: "HTTP1" | "HTTP2" | "GRPC";
+ }
+ /** Object form of the {@link ServiceLoadBalancerConfig.domain} prop. */
+ export interface ServiceDomainConfig {
+@@ -174,6 +181,16 @@ export interface ServiceLoadBalancerConfig {
+      * group is a typed error ({@link ServiceHealthTargetNotFound}).
+      */
+     health?: Record<string, ServiceTargetHealthCheck>;
++    /**
++     * Owned-only: raw load-balancer attributes forwarded to `AWS.ELBv2.LoadBalancer`
++     * (e.g. `routing.http.drop_invalid_header_fields.enabled`, `deletion_protection.enabled`).
++     */
++    attributes?: Record<string, string>;
++    /**
++     * Owned-only: TLS security policy forwarded to composed HTTPS/TLS `AWS.ELBv2.Listener`s
++     * (e.g. `ELBSecurityPolicy-TLS13-1-2-2021-06`).
++     */
++    sslPolicy?: string;
+ }
+ /**
+  * @internal Resolved managed-ingress wiring computed by the Service factory's
+@@ -195,6 +212,8 @@ export interface ServiceManagedIngress {
+     securityGroupId?: string;
+     /** Custom domain pointed at the owned load balancer (URL derivation prefers it). */
+     domain?: string;
++    /** Listener rules attaching the target groups. Only a dependency: ECS refuses a target group with no load balancer, so the service update must wait for them. */
++    ruleArns?: string[];
+     /** Target groups to wire into the ECS service definition. */
+     targets: {
+         /** ARN of the composed target group. */
+diff --git a/lib/ECS/Service.js b/lib/ECS/Service.js
+index d3f3f6c..c1ee1da 100644
+--- a/lib/ECS/Service.js
++++ b/lib/ECS/Service.js
+@@ -891,8 +891,8 @@ const composeManagedIngress = (id, props, lbProp) => Effect.gen(function* () {
+     const byoTask = taskRefOf(props);
+     const defaultContainerPort = byoTask !== undefined ? byoTask.port : (props.port ?? 3000);
+     const tgSpecs = new Map();
+-    const ensureTgSpec = (forward, container) => {
+-        const key = `${forward ? `${forward.port}/${forward.protocol}` : "default"}|${container ?? ""}`;
++    const ensureTgSpec = (forward, container, protocolVersion) => {
++        const key = `${forward ? `${forward.port}/${forward.protocol}` : "default"}|${container ?? ""}${protocolVersion ? `|${protocolVersion}` : ""}`;
+         if (!tgSpecs.has(key)) {
+             tgSpecs.set(key, {
+                 key,
+@@ -900,6 +900,7 @@ const composeManagedIngress = (id, props, lbProp) => Effect.gen(function* () {
+                     "TargetGroup",
+                     forward ? `${forward.port}-${forward.protocol}` : undefined,
+                     container,
++                    protocolVersion?.toLowerCase(),
+                 ]
+                     .filter((part) => part !== undefined)
+                     .join("-"),
+@@ -912,6 +913,7 @@ const composeManagedIngress = (id, props, lbProp) => Effect.gen(function* () {
+                 container,
+                 forwardPort: forward?.port,
+                 forwardProtocol: forward?.protocol,
++                protocolVersion,
+             });
+         }
+         return key;
+@@ -944,7 +946,7 @@ const composeManagedIngress = (id, props, lbProp) => Effect.gen(function* () {
+                 type: "forward",
+                 tgKey: ensureTgSpec(rule.forward !== undefined
+                     ? yield* parseListenSpec(id, rule.forward, "forward")
+-                    : undefined, rule.container),
++                    : undefined, rule.container, rule.protocolVersion),
+             };
+         normalized.push({
+             index,
+@@ -1052,16 +1054,20 @@ const composeManagedIngress = (id, props, lbProp) => Effect.gen(function* () {
+         // A path/successCodes override on a network target group opts its
+         // health check into HTTP; otherwise NLB targets get TCP checks.
+         const wantsHttpCheck = health?.path !== undefined || health?.successCodes !== undefined;
++        const isGrpcTg = spec.protocolVersion === "GRPC";
+         targetGroups.set(spec.key, yield* TargetGroup(spec.logicalId, {
+             vpcId: network.vpcId,
+             port: spec.port,
+             protocol: spec.protocol,
+             targetType: usesAwsvpc(props) ? "ip" : "instance",
++            protocolVersion: spec.protocolVersion,
+             healthCheckPath: isNetworkTg
+                 ? wantsHttpCheck
+                     ? (health?.path ?? "/")
+                     : undefined
+-                : (health?.path ?? props.healthCheckPath ?? "/"),
++                : isGrpcTg
++                    ? (health?.path ?? "/AWS.ALB/healthcheck")
++                    : (health?.path ?? props.healthCheckPath ?? "/"),
+             healthCheckProtocol: isNetworkTg && wantsHttpCheck ? "HTTP" : undefined,
+             // Fast-converge defaults: targets go healthy in ~20s instead of
+             // the AWS default ~150s, and drain in 30s instead of 300s.
+@@ -1069,7 +1075,11 @@ const composeManagedIngress = (id, props, lbProp) => Effect.gen(function* () {
+             healthCheckTimeout: health?.timeout,
+             healthyThresholdCount: health?.healthyThreshold ?? 2,
+             unhealthyThresholdCount: health?.unhealthyThreshold ?? 2,
+-            matcher: health?.successCodes !== undefined ? { HttpCode: health.successCodes } : undefined,
++            matcher: isGrpcTg
++                ? { GrpcCode: health?.successCodes ?? "12" }
++                : health?.successCodes !== undefined
++                    ? { HttpCode: health.successCodes }
++                    : undefined,
+             attributes: { "deregistration_delay.timeout_seconds": "30" },
+             tags: props.tags,
+         }));
+@@ -1115,6 +1125,7 @@ const composeManagedIngress = (id, props, lbProp) => Effect.gen(function* () {
+             securityGroups: (props.securityGroups ?? [
+                 managedSg.groupId,
+             ]),
++            attributes: config.attributes,
+             tags: props.tags,
+         });
+         for (const spec of ownedListenSpecs.values()) {
+@@ -1152,6 +1163,7 @@ const composeManagedIngress = (id, props, lbProp) => Effect.gen(function* () {
+                 port: spec.port,
+                 protocol: spec.protocol.toUpperCase(),
+                 certificateArn: spec.protocol === "https" || spec.protocol === "tls" ? certificateArn : undefined,
++                sslPolicy: spec.protocol === "https" || spec.protocol === "tls" ? config.sslPolicy : undefined,
+                 defaultActions,
+             }));
+         }
+@@ -1179,6 +1191,7 @@ const composeManagedIngress = (id, props, lbProp) => Effect.gen(function* () {
+     // ── listener rules ──────────────────────────────────────────────────
+     const chain = yield* Namespace.CurrentChain;
+     const namespacePrefix = [...chain].reverse().join("/");
++    const ruleArns = [];
+     for (const r of normalized) {
+         if (defaultsTaken.has(r)) {
+             continue;
+@@ -1193,13 +1206,14 @@ const composeManagedIngress = (id, props, lbProp) => Effect.gen(function* () {
+                 ? r.listen
+                 : config.listener;
+         const priority = r.rule.priority ?? deriveRulePriority(`${namespacePrefix}/${ruleId}`);
+-        yield* ListenerRule(ruleId, {
++        const listenerRule = yield* ListenerRule(ruleId, {
+             listenerArn: ruleListener.listenerArn,
+             priority,
+             conditions,
+             actions: [actionToListenerAction(r.action)],
+             tags: props.tags,
+         });
++        ruleArns.push(listenerRule.ruleArn);
+     }
+     // ── primary listener (attrs + URL derivation) ───────────────────────
+     const primary = owned
+@@ -1230,6 +1244,7 @@ const composeManagedIngress = (id, props, lbProp) => Effect.gen(function* () {
+         listenerProtocol: primary.protocol,
+         securityGroupId: managedSg?.groupId,
+         domain: domain?.name,
++        ...(ruleArns.length > 0 ? { ruleArns } : {}),
+         targets: [...tgSpecs.values()].map((spec) => ({
+             targetGroupArn: targetGroups.get(spec.key).targetGroupArn,
+             containerPort: spec.forwardPort,
+diff --git a/lib/IAM/Policy.js b/lib/IAM/Policy.js
+index a5727f5..9269c32 100644
+--- a/lib/IAM/Policy.js
++++ b/lib/IAM/Policy.js
+@@ -365,6 +365,32 @@ export const PolicyProvider = () => Provider.effect(Policy, Effect.gen(function*
+                         .pipe(Effect.catchTag("NoSuchEntityException", () => Effect.void));
+                 }
+             }
++            // IAM refuses to delete a policy still attached to a role, user or group
++            // (DeleteConflictException), e.g. one whose role left state without being deleted.
++            const attached = yield* iam
++                .listEntitiesForPolicy({ PolicyArn: output.policyArn })
++                .pipe(Effect.catchTag("NoSuchEntityException", () => Effect.undefined));
++            for (const role of attached?.PolicyRoles ?? []) {
++                if (role.RoleName) {
++                    yield* iam
++                        .detachRolePolicy({ RoleName: role.RoleName, PolicyArn: output.policyArn })
++                        .pipe(Effect.catchTag("NoSuchEntityException", () => Effect.void));
++                }
++            }
++            for (const user of attached?.PolicyUsers ?? []) {
++                if (user.UserName) {
++                    yield* iam
++                        .detachUserPolicy({ UserName: user.UserName, PolicyArn: output.policyArn })
++                        .pipe(Effect.catchTag("NoSuchEntityException", () => Effect.void));
++                }
++            }
++            for (const group of attached?.PolicyGroups ?? []) {
++                if (group.GroupName) {
++                    yield* iam
++                        .detachGroupPolicy({ GroupName: group.GroupName, PolicyArn: output.policyArn })
++                        .pipe(Effect.catchTag("NoSuchEntityException", () => Effect.void));
++                }
++            }
+             yield* iam
+                 .deletePolicy({
+                 PolicyArn: output.policyArn,
+diff --git a/src/AutoScaling/AutoScalingGroup.ts b/src/AutoScaling/AutoScalingGroup.ts
+index d22fe97..b1dae7a 100644
+--- a/src/AutoScaling/AutoScalingGroup.ts
++++ b/src/AutoScaling/AutoScalingGroup.ts
+@@ -100,6 +100,11 @@ export interface AutoScalingGroupProps {
+    * Termination policies for scale-in.
+    */
+   terminationPolicies?: string[];
++  /**
++   * Whether newly launched instances are protected from scale-in by default.
++   * Required by ECS capacity providers with `managedTerminationProtection: "ENABLED"`.
++   */
++  newInstancesProtectedFromScaleIn?: boolean;
+   /**
+    * Instance attributes (vCPUs, memory, burstable, generations, …) to launch
+    * by instead of the launch template's instance type. Auto Scaling picks
+@@ -183,6 +188,10 @@ export interface AutoScalingGroup extends Resource<
+      * Termination policies applied on scale-in.
+      */
+     terminationPolicies?: string[];
++    /**
++     * Whether newly launched instances are protected from scale-in by default.
++     */
++    newInstancesProtectedFromScaleIn?: boolean;
+     /**
+      * Instance requirements of the group's mixed instances policy, when it
+      * launches by attributes rather than a fixed instance type.
+@@ -481,6 +490,7 @@ export const AutoScalingGroupProvider = () =>
+           healthCheckGracePeriod: group.HealthCheckGracePeriod,
+           defaultCooldown: group.DefaultCooldown,
+           terminationPolicies: group.TerminationPolicies ?? [],
++          newInstancesProtectedFromScaleIn: group.NewInstancesProtectedFromScaleIn,
+           instanceRequirements: mixed?.Overrides?.find((o) => o.InstanceRequirements)
+             ?.InstanceRequirements,
+           availabilityZoneDistribution: group.AvailabilityZoneDistribution,
+@@ -581,6 +591,7 @@ export const AutoScalingGroupProvider = () =>
+                 HealthCheckGracePeriod: toSeconds(news.healthCheckGracePeriod),
+                 DefaultCooldown: toSeconds(news.defaultCooldown),
+                 TerminationPolicies: news.terminationPolicies,
++                NewInstancesProtectedFromScaleIn: news.newInstancesProtectedFromScaleIn,
+                 Tags: toTags(autoScalingGroupName, desiredTags),
+               } as any)
+               .pipe(
+@@ -628,6 +639,7 @@ export const AutoScalingGroupProvider = () =>
+               HealthCheckGracePeriod: toSeconds(news.healthCheckGracePeriod),
+               DefaultCooldown: toSeconds(news.defaultCooldown),
+               TerminationPolicies: news.terminationPolicies,
++              NewInstancesProtectedFromScaleIn: news.newInstancesProtectedFromScaleIn,
+             } as any)
+             .pipe(retryInstanceProfilePropagation);
+ 
+diff --git a/src/CloudTrail/Trail.ts b/src/CloudTrail/Trail.ts
+index c81306c..89fa882 100644
+--- a/src/CloudTrail/Trail.ts
++++ b/src/CloudTrail/Trail.ts
+@@ -326,6 +326,8 @@ const retryThroughBucketPropagation = <A, E extends { _tag: string }, R>(
+     while: (e) =>
+       e._tag === "InsufficientS3BucketPolicyException" ||
+       e._tag === "S3BucketDoesNotExistException" ||
++      e._tag === "InvalidCloudWatchLogsLogGroupArnException" ||
++      e._tag === "InvalidCloudWatchLogsRoleArnException" ||
+       e._tag === "ConflictException",
+     schedule: Schedule.max([Schedule.fixed("3 seconds"), Schedule.recurs(10)]),
+   });
+diff --git a/src/Config/ConfigurationRecorder.ts b/src/Config/ConfigurationRecorder.ts
+index 31685d3..e84efd7 100644
+--- a/src/Config/ConfigurationRecorder.ts
++++ b/src/Config/ConfigurationRecorder.ts
+@@ -191,6 +191,15 @@ const retryWhileInvalidRole = <A, E extends { readonly _tag: string }, R>(
+     schedule: Schedule.max([Schedule.fixed("2 seconds"), Schedule.recurs(20)]),
+   });
+ 
++// Starting needs a delivery channel, which needs the recorder: retry while the channel lands.
++const retryWhileNoChannel = <A, E extends { readonly _tag: string }, R>(
++  self: Effect.Effect<A, E, R>,
++): Effect.Effect<A, E, R> =>
++  Effect.retry(self, {
++    while: (e) => e._tag === "NoAvailableDeliveryChannelException",
++    schedule: Schedule.max([Schedule.fixed("2 seconds"), Schedule.recurs(30)]),
++  });
++
+ export const ConfigurationRecorderProvider = () =>
+   Provider.effect(
+     ConfigurationRecorder,
+@@ -359,9 +368,11 @@ export const ConfigurationRecorderProvider = () =>
+                 ),
+               );
+             if (news.recording && !status) {
+-              yield* config.startConfigurationRecorder({
+-                ConfigurationRecorderName: name,
+-              });
++              yield* retryWhileNoChannel(
++                config.startConfigurationRecorder({
++                  ConfigurationRecorderName: name,
++                }),
++              );
+             } else if (!news.recording && status) {
+               yield* config.stopConfigurationRecorder({
+                 ConfigurationRecorderName: name,
+diff --git a/src/ECS/Service.ts b/src/ECS/Service.ts
+index d4f458f..254f1e5 100644
+--- a/src/ECS/Service.ts
++++ b/src/ECS/Service.ts
+@@ -153,6 +153,13 @@ export interface ServiceLoadBalancerRule {
+    * `priority` to resolve it (the engine never probes for free slots).
+    */
+   priority?: number;
++  /**
++   * Protocol version of the target group this rule forwards to. `GRPC`
++   * needs an HTTPS listener; its health check defaults to the ALB's
++   * `/AWS.ALB/healthcheck` with gRPC code 12, and `successCodes` in a
++   * `health` override are gRPC codes.
++   */
++  protocolVersion?: "HTTP1" | "HTTP2" | "GRPC";
+ }
+ 
+ /** Object form of the {@link ServiceLoadBalancerConfig.domain} prop. */
+@@ -240,6 +247,16 @@ export interface ServiceLoadBalancerConfig {
+    * group is a typed error ({@link ServiceHealthTargetNotFound}).
+    */
+   health?: Record<string, ServiceTargetHealthCheck>;
++  /**
++   * Owned-only: raw load-balancer attributes forwarded to `AWS.ELBv2.LoadBalancer`
++   * (e.g. `routing.http.drop_invalid_header_fields.enabled`, `deletion_protection.enabled`).
++   */
++  attributes?: Record<string, string>;
++  /**
++   * Owned-only: TLS security policy forwarded to composed HTTPS/TLS `AWS.ELBv2.Listener`s
++   * (e.g. `ELBSecurityPolicy-TLS13-1-2-2021-06`).
++   */
++  sslPolicy?: string;
+ }
+ 
+ /**
+@@ -262,6 +279,8 @@ export interface ServiceManagedIngress {
+   securityGroupId?: string;
+   /** Custom domain pointed at the owned load balancer (URL derivation prefers it). */
+   domain?: string;
++  /** Listener rules attaching the target groups. Only a dependency: ECS refuses a target group with no load balancer, so the service update must wait for them. */
++  ruleArns?: string[];
+   /** Target groups to wire into the ECS service definition. */
+   targets: {
+     /** ARN of the composed target group. */
+@@ -1922,13 +1941,15 @@ const composeManagedIngress = (
+       container: string | undefined;
+       forwardPort: number | undefined;
+       forwardProtocol: ServiceListenerProtocol | undefined;
++      protocolVersion: ServiceLoadBalancerRule["protocolVersion"];
+     }
+     const tgSpecs = new Map<string, TgSpec>();
+     const ensureTgSpec = (
+       forward: ParsedListen | undefined,
+       container: string | undefined,
++      protocolVersion?: ServiceLoadBalancerRule["protocolVersion"],
+     ): string => {
+-      const key = `${forward ? `${forward.port}/${forward.protocol}` : "default"}|${container ?? ""}`;
++      const key = `${forward ? `${forward.port}/${forward.protocol}` : "default"}|${container ?? ""}${protocolVersion ? `|${protocolVersion}` : ""}`;
+       if (!tgSpecs.has(key)) {
+         tgSpecs.set(key, {
+           key,
+@@ -1936,6 +1957,7 @@ const composeManagedIngress = (
+             "TargetGroup",
+             forward ? `${forward.port}-${forward.protocol}` : undefined,
+             container,
++            protocolVersion?.toLowerCase(),
+           ]
+             .filter((part): part is string => part !== undefined)
+             .join("-"),
+@@ -1948,6 +1970,7 @@ const composeManagedIngress = (
+           container,
+           forwardPort: forward?.port,
+           forwardProtocol: forward?.protocol,
++          protocolVersion,
+         });
+       }
+       return key;
+@@ -1997,6 +2020,7 @@ const composeManagedIngress = (
+                   ? yield* parseListenSpec(id, rule.forward, "forward")
+                   : undefined,
+                 rule.container,
++                rule.protocolVersion,
+               ),
+             };
+       normalized.push({
+@@ -2123,6 +2147,7 @@ const composeManagedIngress = (
+       // A path/successCodes override on a network target group opts its
+       // health check into HTTP; otherwise NLB targets get TCP checks.
+       const wantsHttpCheck = health?.path !== undefined || health?.successCodes !== undefined;
++      const isGrpcTg = spec.protocolVersion === "GRPC";
+       targetGroups.set(
+         spec.key,
+         yield* TargetGroup(spec.logicalId, {
+@@ -2130,11 +2155,14 @@ const composeManagedIngress = (
+           port: spec.port as number,
+           protocol: spec.protocol,
+           targetType: usesAwsvpc(props) ? "ip" : "instance",
++          protocolVersion: spec.protocolVersion,
+           healthCheckPath: isNetworkTg
+             ? wantsHttpCheck
+               ? (health?.path ?? "/")
+               : undefined
+-            : (health?.path ?? props.healthCheckPath ?? "/"),
++            : isGrpcTg
++              ? (health?.path ?? "/AWS.ALB/healthcheck")
++              : (health?.path ?? props.healthCheckPath ?? "/"),
+           healthCheckProtocol: isNetworkTg && wantsHttpCheck ? "HTTP" : undefined,
+           // Fast-converge defaults: targets go healthy in ~20s instead of
+           // the AWS default ~150s, and drain in 30s instead of 300s.
+@@ -2142,8 +2170,11 @@ const composeManagedIngress = (
+           healthCheckTimeout: health?.timeout,
+           healthyThresholdCount: health?.healthyThreshold ?? 2,
+           unhealthyThresholdCount: health?.unhealthyThreshold ?? 2,
+-          matcher:
+-            health?.successCodes !== undefined ? { HttpCode: health.successCodes } : undefined,
++          matcher: isGrpcTg
++            ? { GrpcCode: health?.successCodes ?? "12" }
++            : health?.successCodes !== undefined
++              ? { HttpCode: health.successCodes }
++              : undefined,
+           attributes: { "deregistration_delay.timeout_seconds": "30" },
+           tags: props.tags,
+         }),
+@@ -2193,6 +2224,7 @@ const composeManagedIngress = (
+         securityGroups: (props.securityGroups ?? [
+           managedSg!.groupId,
+         ]) as unknown as SecurityGroupId[],
++        attributes: config.attributes,
+         tags: props.tags,
+       });
+       for (const spec of ownedListenSpecs.values()) {
+@@ -2241,6 +2273,8 @@ const composeManagedIngress = (
+               | "TLS",
+             certificateArn:
+               spec.protocol === "https" || spec.protocol === "tls" ? certificateArn : undefined,
++            sslPolicy:
++              spec.protocol === "https" || spec.protocol === "tls" ? config.sslPolicy : undefined,
+             defaultActions,
+           }),
+         );
+@@ -2274,6 +2308,7 @@ const composeManagedIngress = (
+     // ── listener rules ──────────────────────────────────────────────────
+     const chain = yield* Namespace.CurrentChain;
+     const namespacePrefix = [...chain].reverse().join("/");
++    const ruleArns: string[] = [];
+     for (const r of normalized) {
+       if (defaultsTaken.has(r)) {
+         continue;
+@@ -2289,13 +2324,14 @@ const composeManagedIngress = (
+           ? r.listen
+           : config.listener!;
+       const priority = r.rule.priority ?? deriveRulePriority(`${namespacePrefix}/${ruleId}`);
+-      yield* ListenerRule(ruleId, {
++      const listenerRule = yield* ListenerRule(ruleId, {
+         listenerArn: ruleListener.listenerArn as any,
+         priority,
+         conditions,
+         actions: [actionToListenerAction(r.action)],
+         tags: props.tags,
+       });
++      ruleArns.push(listenerRule.ruleArn as unknown as string);
+     }
+ 
+     // ── primary listener (attrs + URL derivation) ───────────────────────
+@@ -2330,6 +2366,7 @@ const composeManagedIngress = (
+       listenerProtocol: primary.protocol as string,
+       securityGroupId: managedSg?.groupId as unknown as string | undefined,
+       domain: domain?.name,
++      ...(ruleArns.length > 0 ? { ruleArns } : {}),
+       targets: [...tgSpecs.values()].map((spec) => ({
+         targetGroupArn: targetGroups.get(spec.key)!.targetGroupArn as unknown as string,
+         containerPort: spec.forwardPort,
+diff --git a/src/IAM/Policy.ts b/src/IAM/Policy.ts
+index c86310e..570ed2d 100644
+--- a/src/IAM/Policy.ts
++++ b/src/IAM/Policy.ts
+@@ -558,6 +558,32 @@ export const PolicyProvider = () =>
+                 .pipe(Effect.catchTag("NoSuchEntityException", () => Effect.void));
+             }
+           }
++          // IAM refuses to delete a policy still attached to a role, user or group
++          // (DeleteConflictException), e.g. one whose role left state without being deleted.
++          const attached = yield* iam
++            .listEntitiesForPolicy({ PolicyArn: output.policyArn })
++            .pipe(Effect.catchTag("NoSuchEntityException", () => Effect.undefined));
++          for (const role of attached?.PolicyRoles ?? []) {
++            if (role.RoleName) {
++              yield* iam
++                .detachRolePolicy({ RoleName: role.RoleName, PolicyArn: output.policyArn })
++                .pipe(Effect.catchTag("NoSuchEntityException", () => Effect.void));
++            }
++          }
++          for (const user of attached?.PolicyUsers ?? []) {
++            if (user.UserName) {
++              yield* iam
++                .detachUserPolicy({ UserName: user.UserName, PolicyArn: output.policyArn })
++                .pipe(Effect.catchTag("NoSuchEntityException", () => Effect.void));
++            }
++          }
++          for (const group of attached?.PolicyGroups ?? []) {
++            if (group.GroupName) {
++              yield* iam
++                .detachGroupPolicy({ GroupName: group.GroupName, PolicyArn: output.policyArn })
++                .pipe(Effect.catchTag("NoSuchEntityException", () => Effect.void));
++            }
++          }
+           yield* iam
+             .deletePolicy({
+               PolicyArn: output.policyArn,

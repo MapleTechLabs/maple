@@ -12,7 +12,7 @@ import {
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { PrReviews } from "@maple/db/tables"
-import { DateTime, Effect, Layer, Option, Schema } from "effect"
+import { DateTime, Effect, Layer, Option, Schema, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
@@ -97,6 +97,16 @@ const layerFor = (
 ) => {
 	const unused = () => Effect.die("not used by the post-merge tick")
 	const provider: VcsProviderClient = {
+		fetchRefusedPushes: unused,
+		repositorySizeBytes: unused,
+		fetchTreeFiles: unused,
+		fetchBlobText: unused,
+		fetchWorkflowJobAnnotations: unused,
+		streamWorkflowJobLog: () => Stream.die("not used by the review service"),
+		canReadRuleSuites: unused,
+		canReadWorkflowLogs: unused,
+		fetchBillingUsage: unused,
+		installationSettingsUrl: () => "https://github.com/settings/installations/1",
 		id: "github",
 		reviewerMention: "@maple-review-bot",
 		webhookSignatureHeader: "x-hub-signature-256",

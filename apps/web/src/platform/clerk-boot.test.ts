@@ -8,10 +8,13 @@ afterEach(() => {
 })
 
 /** A signed-out clerk-js already on `window`, so no script tag is injected. */
-const stubClerk = (pathname: string, settles = true) => {
-	const load = vi.fn(() => (settles ? Promise.resolve() : new Promise<void>(() => {})))
+const stubClerk = (pathname: string, settles = true, search = "") => {
+	const load = vi.fn((_options: Readonly<Record<string, unknown>>) =>
+		settles ? Promise.resolve() : new Promise<void>(() => {}),
+	)
 	vi.stubEnv("VITE_MAPLE_AUTH_MODE", "clerk")
-	vi.stubGlobal("location", { pathname })
+	const origin = "https://app.maple.test"
+	vi.stubGlobal("location", { pathname, origin, href: `${origin}${pathname}${search}` })
 	vi.stubGlobal("window", { Clerk: { load, user: null, session: null, organization: null } })
 	return load
 }
@@ -67,5 +70,49 @@ describe("clerk boot", () => {
 		expect(attributes.get("maple.clerk.booted_early")).toBe(true)
 		expect(attributes.get("maple.clerk.load_start_ms")).toEqual(expect.any(Number))
 		expect(attributes.get("maple.clerk.load_end_ms")).toEqual(expect.any(Number))
+	})
+})
+
+describe("clerk boot options", () => {
+	test("Maple's own sign-in reads no products and keeps Clerk's default redirect origins", async () => {
+		const fetch = vi.fn()
+		vi.stubGlobal("fetch", fetch)
+		const load = stubClerk("/sign-in", true, "?redirect_url=%2Ftraces")
+		await loadModules()
+		expect(fetch).not.toHaveBeenCalled()
+		expect(load.mock.calls[0]?.[0]).not.toHaveProperty("allowedRedirectOrigins")
+		expect(load.mock.calls[0]?.[0]).not.toHaveProperty("isSatellite")
+	})
+
+	test("a redirect to a product's app reads the products and allows that app's origin", async () => {
+		const fetch = vi.fn(() =>
+			Promise.resolve(
+				Response.json({
+					products: [{ id: "acme", name: "Acme", appUrl: "https://app.acme.test" }],
+				}),
+			),
+		)
+		vi.stubGlobal("fetch", fetch)
+		const load = stubClerk("/sign-in", true, "?redirect_url=https%3A%2F%2Fapp.acme.test%2F")
+		await loadModules()
+		await vi.waitFor(() => expect(load).toHaveBeenCalled())
+		expect(fetch).toHaveBeenCalledTimes(1)
+		expect(load.mock.calls[0]?.[0]).toMatchObject({
+			allowedRedirectOrigins: ["https://app.maple.test", "https://app.acme.test"],
+		})
+	})
+
+	test("a satellite build loads as a satellite that signs in on the primary", async () => {
+		vi.stubEnv("VITE_CLERK_SATELLITE_DOMAIN", "other.test")
+		vi.stubEnv("VITE_CLERK_SIGN_IN_URL", "https://app.maple.test/sign-in")
+		vi.stubEnv("VITE_CLERK_SIGN_UP_URL", "https://app.maple.test/sign-up")
+		const load = stubClerk("/")
+		await loadModules()
+		expect(load.mock.calls[0]?.[0]).toMatchObject({
+			isSatellite: true,
+			signInUrl: "https://app.maple.test/sign-in",
+			signUpUrl: "https://app.maple.test/sign-up",
+			afterSignOutUrl: expect.stringMatching(/^https:\/\/app\.maple\.test\/sign-in\?redirect_url=/),
+		})
 	})
 })

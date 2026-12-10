@@ -6,6 +6,7 @@ import * as SearchConsole from "@distilled.cloud/gcp/searchconsole_v1"
 import { Effect, Layer, Option, Redacted, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import type { HttpClient } from "effect/http"
 import type * as VendorHttp from "../vendor-http"
+import { VendorFailureKind } from "../vendor-http"
 import * as VendorSdk from "../vendor-sdk"
 
 const SEARCH_CONSOLE_API_ORIGIN = "https://www.googleapis.com"
@@ -26,6 +27,8 @@ export class SearchConsoleApiError extends Schema.TaggedError<SearchConsoleApiEr
 		message: Schema.String,
 		/** HTTP status Google answered; absent for transport failures and timeouts. */
 		status: Schema.optionalKey(Schema.Number),
+		/** How the call failed; outages and throttling are Google's, an undecodable answer may be ours. */
+		kind: Schema.optionalKey(VendorFailureKind),
 	},
 ) {}
 
@@ -108,7 +111,10 @@ type SearchConsoleError = SearchConsoleTokenRejectedError | SearchConsoleApiErro
 const toSearchConsoleError =
 	(unexpected: string) =>
 	(error: VendorHttp.VendorHttpError): SearchConsoleError => {
-		const status = error.status === undefined ? undefined : { status: error.status }
+		const fields = {
+			kind: error.kind,
+			...(error.status === undefined ? undefined : { status: error.status }),
+		}
 		const detail = error.detail === undefined ? "" : `: ${Str.slice(0, 300)(error.detail)}`
 		switch (error.kind) {
 			case "unauthorized":
@@ -118,14 +124,14 @@ const toSearchConsoleError =
 			case "forbidden":
 				return new SearchConsoleApiError({
 					message: `Google denied access to this Search Console property${detail}`,
-					...status,
+					...fields,
 				})
 			case "rate_limited":
-				return new SearchConsoleApiError({ message: "Search Console quota exceeded", ...status })
+				return new SearchConsoleApiError({ message: "Search Console quota exceeded", ...fields })
 			case "timeout":
-				return new SearchConsoleApiError({ message: "Search Console request timed out" })
+				return new SearchConsoleApiError({ message: "Search Console request timed out", ...fields })
 			case "invalid_response":
-				return new SearchConsoleApiError({ message: unexpected })
+				return new SearchConsoleApiError({ message: unexpected, ...fields })
 			case "not_found":
 			case "upstream":
 				return new SearchConsoleApiError({
@@ -133,7 +139,7 @@ const toSearchConsoleError =
 						error.status === undefined
 							? "Search Console request failed"
 							: `Search Console returned ${error.status}${detail}`,
-					...status,
+					...fields,
 				})
 		}
 	}
@@ -160,7 +166,8 @@ const searchConsoleClient = (httpClient: HttpClient.HttpClient, accessToken: str
 			Gcp.fromAccessToken({ accessToken: Redacted.make(accessToken) }),
 			Layer.succeed(Gcp.Retry.Retry, { while: () => false }),
 			// The SDK's default host is `searchconsole.googleapis.com`; this keeps the one Maple has used.
-			Gcp.Endpoint.of(SEARCH_CONSOLE_API_ORIGIN),
+			// Provided as a parsed URL: `Endpoint.of` would add a ConfigError for a constant that parses.
+			Layer.succeed(Gcp.Endpoint.Endpoint, Option.some(new URL(SEARCH_CONSOLE_API_ORIGIN))),
 		),
 		statusByTag: STATUS_BY_TAG,
 		toError: toSearchConsoleError(unexpected),
@@ -200,7 +207,7 @@ export const querySearchAnalytics = Effect.fn("SearchConsole.querySearchAnalytic
 	).call(
 		SearchAnalyticsResponse,
 		// The site URL is one path segment, encoded whole by the SDK.
-		SearchConsole.querySearchanalytics({ siteUrl, body: { ...body, dimensions: [...body.dimensions] } }),
+		SearchConsole.querySearchanalytics({ siteUrl, ...body, dimensions: [...body.dimensions] }),
 		// Not retried here: the import's own day-by-day backoff decides when a failed day runs again.
 		{ method: "POST", operation: "querying Search Analytics" },
 	)

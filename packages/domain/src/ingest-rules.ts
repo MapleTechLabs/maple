@@ -1,5 +1,7 @@
-import { Array as Arr, Option, Record as Rec, Schema, String as Str } from "effect"
+import { Array as Arr, Option, Order, Record as Rec, Schema, String as Str } from "effect"
 import { IngestRuleId } from "@maple/primitives"
+import { RE2JS } from "re2js"
+import { expandGrok, type ExpandedGrok } from "./ingest-grok"
 
 // Customer ingest rules: drop or redact telemetry before the gateway stores or bills it.
 // This file is the contract. The Rust gateway (`apps/ingest/src/ingest_rules.rs`) and the TS
@@ -23,10 +25,28 @@ export const INGEST_RULE_LIMITS = {
 	 * gateway refuses an org whose regexes really compile past 16 MiB, so this keeps headroom.
 	 */
 	regexBudgetPerOrg: 8,
+	/** Steps in one parse rule. */
+	parseSteps: 10,
+	parsePrefixLength: 64,
+	/** A parse regex or grok pattern as written; grok expands past it. */
+	parsePatternLength: 1024,
+	/** JSON parsing reads at most this many UTF-8 bytes; a longer value fails. */
+	jsonBytes: 64 * 1024,
+	/** Deeper JSON or structured bodies fail rather than flatten. */
+	jsonDepth: 16,
+	/** A JSON step writes at most this many attributes; more fails and writes none. */
+	jsonFields: 128,
+	/** A step writes at most this many bytes of keys and values (`parseOutputSize`); more fails and writes none. */
+	parseOutputBytes: 64 * 1024,
 } as const
 
+/** Log attribute a failed parse step sets, e.g. `regex: no match`. A rule keeps its first failure. */
+export const PARSE_ERROR_KEY = "maple.parse.error"
+/** Where Remove rules list the attribute keys they took off a span or log; parse steps never write it. */
+export const REDACTED_KEYS_KEY = "maple.redacted.keys"
+
 export const IngestRuleSignal = Schema.Literals(["traces", "logs", "metrics"])
-export type IngestRuleSignal = Schema.Schema.Type<typeof IngestRuleSignal>
+export type IngestRuleSignal = typeof IngestRuleSignal.Type
 
 /**
  * - `service_name`: the resource's `service.name`.
@@ -46,7 +66,7 @@ export const IngestRuleField = Schema.Literals([
 	"span_kind",
 	"span_status",
 ])
-export type IngestRuleField = Schema.Schema.Type<typeof IngestRuleField>
+export type IngestRuleField = typeof IngestRuleField.Type
 
 export const IngestRuleOp = Schema.Literals([
 	"eq",
@@ -61,7 +81,7 @@ export const IngestRuleOp = Schema.Literals([
 	"lt",
 	"gte",
 ])
-export type IngestRuleOp = Schema.Schema.Type<typeof IngestRuleOp>
+export type IngestRuleOp = typeof IngestRuleOp.Type
 
 export const IngestRuleCondition = Schema.Struct({
 	field: IngestRuleField,
@@ -73,7 +93,7 @@ export const IngestRuleCondition = Schema.Struct({
 	/** List operand: in, not_in. */
 	values: Schema.optionalKey(Schema.Array(Schema.String)),
 })
-export type IngestRuleCondition = Schema.Schema.Type<typeof IngestRuleCondition>
+export type IngestRuleCondition = typeof IngestRuleCondition.Type
 
 export const IngestRuleDetector = Schema.Literals([
 	"email",
@@ -85,14 +105,14 @@ export const IngestRuleDetector = Schema.Literals([
 	"phone",
 	"iban",
 ])
-export type IngestRuleDetector = Schema.Schema.Type<typeof IngestRuleDetector>
+export type IngestRuleDetector = typeof IngestRuleDetector.Type
 
 /** Where a redact rule looks. `events` is span event attributes (`exception.message`). */
 export const IngestRuleScope = Schema.Literals(["attributes", "resource", "events", "body"])
-export type IngestRuleScope = Schema.Schema.Type<typeof IngestRuleScope>
+export type IngestRuleScope = typeof IngestRuleScope.Type
 
 export const IngestRuleRedactMethod = Schema.Literals(["mask", "hash", "remove"])
-export type IngestRuleRedactMethod = Schema.Schema.Type<typeof IngestRuleRedactMethod>
+export type IngestRuleRedactMethod = typeof IngestRuleRedactMethod.Type
 
 export const IngestRuleDropAction = Schema.TaggedStruct("drop", {
 	/** Share of matching records kept, 0 to 100. Sampled on trace id, so traces stay whole. */
@@ -107,8 +127,67 @@ export const IngestRuleRedactAction = Schema.TaggedStruct("redact", {
 	scopes: Schema.Array(IngestRuleScope),
 	method: IngestRuleRedactMethod,
 })
-export const IngestRuleAction = Schema.Union([IngestRuleDropAction, IngestRuleRedactAction])
-export type IngestRuleAction = Schema.Schema.Type<typeof IngestRuleAction>
+/** What a parse step reads: the log body, or a log attribute by `key`. */
+export const IngestParseSource = Schema.Literals(["body", "attribute"])
+export type IngestParseSource = typeof IngestParseSource.Type
+
+const parseSource = {
+	source: IngestParseSource,
+	/** Required for `attribute`, absent for `body`. */
+	key: Schema.optionalKey(Schema.String),
+}
+/** Prepended to every attribute key the step writes. */
+const parsePrefix = { prefix: Schema.optionalKey(Schema.String) }
+
+export const IngestTimestampFormat = Schema.Literals([
+	"rfc3339",
+	"unix_s",
+	"unix_ms",
+	"unix_us",
+	"unix_ns",
+	"common_log",
+])
+export type IngestTimestampFormat = typeof IngestTimestampFormat.Type
+
+/** A JSON object (or a structured body) flattened into attributes with dotted keys. */
+export const IngestParseJsonStep = Schema.TaggedStruct("json", { ...parseSource, ...parsePrefix })
+/** Named capture groups become attributes. */
+export const IngestParseRegexStep = Schema.TaggedStruct("regex", {
+	...parseSource,
+	pattern: Schema.String,
+	...parsePrefix,
+})
+/** `%{PATTERN:field}` references to the curated library (`@maple/domain/ingest-grok`). */
+export const IngestParseGrokStep = Schema.TaggedStruct("grok", {
+	...parseSource,
+	pattern: Schema.String,
+	...parsePrefix,
+})
+/** Sets the log severity from a level name or number. */
+export const IngestParseSeverityStep = Schema.TaggedStruct("severity", parseSource)
+/** Sets the log timestamp. */
+export const IngestParseTimestampStep = Schema.TaggedStruct("timestamp", {
+	...parseSource,
+	format: IngestTimestampFormat,
+})
+export const IngestParseStep = Schema.Union([
+	IngestParseJsonStep,
+	IngestParseRegexStep,
+	IngestParseGrokStep,
+	IngestParseSeverityStep,
+	IngestParseTimestampStep,
+])
+export type IngestParseStep = typeof IngestParseStep.Type
+
+/** Steps run in order on logs the rule's conditions match. */
+export const IngestRuleParseAction = Schema.TaggedStruct("parse", { steps: Schema.Array(IngestParseStep) })
+
+export const IngestRuleAction = Schema.Union([
+	IngestRuleDropAction,
+	IngestRuleRedactAction,
+	IngestRuleParseAction,
+])
+export type IngestRuleAction = typeof IngestRuleAction.Type
 
 /** The part of a rule the engines evaluate; ids, names and timestamps live on the stored row. */
 export const IngestRuleSpec = Schema.Struct({
@@ -116,7 +195,7 @@ export const IngestRuleSpec = Schema.Struct({
 	conditions: Schema.Array(IngestRuleCondition),
 	action: IngestRuleAction,
 })
-export type IngestRuleSpec = Schema.Schema.Type<typeof IngestRuleSpec>
+export type IngestRuleSpec = typeof IngestRuleSpec.Type
 
 export const SEVERITY_LEVELS = { trace: 1, debug: 5, info: 9, warn: 13, error: 17, fatal: 21 } as const
 export type SeverityLevel = keyof typeof SEVERITY_LEVELS
@@ -168,6 +247,29 @@ const UNPORTABLE_REGEX: ReadonlyArray<readonly [RegExp, string]> = [
 	[/(?!^)\(\?[a-zA-Z-]+[):]/u, "inline flags are only supported as a leading (?i)"],
 	[/^\(\?(?!i\))[a-zA-Z-]+\)/u, "only the (?i) inline flag is supported"],
 ]
+
+const SURROGATE_ESCAPE_AT = /^u(?:[dD][89a-fA-F][0-9a-fA-F]{2}|\{0*[dD][89a-fA-F][0-9a-fA-F]{2}\})/u
+
+/**
+ * True when `pattern` contains a UTF-16 surrogate escape (`\uD800`..`\uDFFF` or `\u{D800}`..`\u{DFFF}`)
+ * preceded by an odd number of consecutive backslashes (an active escape rather than escaped literal text).
+ */
+const hasSurrogateEscape = (pattern: string): boolean => {
+	let at = 0
+	while (at < pattern.length) {
+		if (pattern[at] !== "\\") {
+			at += 1
+			continue
+		}
+		let slashes = 0
+		while (pattern[at + slashes] === "\\") slashes += 1
+		if (slashes % 2 === 1 && SURROGATE_ESCAPE_AT.test(Str.slice(at + slashes)(pattern))) {
+			return true
+		}
+		at += slashes
+	}
+	return false
+}
 
 interface Quantifier {
 	readonly min: number
@@ -576,12 +678,31 @@ const hasRepeatedAssertion = (pattern: string): boolean => {
 	return false
 }
 
+/** True when a class starts with a literal `]` (`[]...]`, `[^]...]`), which the engines read differently. */
+const opensClassWithBracket = (source: string): boolean => {
+	let inClass = false
+	for (let at = 0; at < source.length; at += 1) {
+		const char = source[at]
+		if (char === "\\") at += 1
+		else if (inClass) inClass = char !== "]"
+		else if (char === "[") {
+			const next = source[at + 1] === "^" ? at + 2 : at + 1
+			if (source[next] === "]") return true
+			inClass = true
+			at = next - 1
+		}
+	}
+	return false
+}
+
 /** Null when the pattern is in the subset both the Rust `regex` crate and JS `RegExp` accept. */
 export const regexProblem = (pattern: string): string | null => {
 	if (pattern.length === 0) return "pattern is empty"
 	if (pattern.length > INGEST_RULE_LIMITS.patternLength)
 		return `pattern is longer than ${INGEST_RULE_LIMITS.patternLength} characters`
 	for (const [probe, message] of UNPORTABLE_REGEX) if (probe.test(pattern)) return message
+	if (hasSurrogateEscape(pattern))
+		return "UTF-16 surrogate escapes are not supported; use \\u{...} for Unicode code points"
 	if (hasRepeatedAssertion(pattern)) return "\\b, \\B, ^ and $ cannot be repeated"
 	if (portableRegexSource(splitRegexFlags(pattern).source) === null)
 		return "inside [...], use explicit characters instead of \\D, \\W, \\S, \\b, \\B or a nested ["
@@ -606,12 +727,97 @@ export const compileIngestRegex = (pattern: string, global = true): Option.Optio
 		: compileRegex(portable, `${global ? "g" : ""}${ignoreCase ? "i" : ""}u`)
 }
 
-/** The regexes a rule compiles in the gateway: regex conditions and redact patterns. */
+const compileRe2 = Option.liftThrowable((source: string) => RE2JS.compile(source))
+const GROUP_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u
+
+/**
+ * Parse patterns run on linear-time engines in both places (the gateway's `regex` crate and
+ * RE2JS here), so unlike redact patterns they may repeat freely. They keep to the syntax both
+ * accept, with `\d`, `\w`, `\s` and `\b` meaning their ASCII forms. Null when usable.
+ */
+const parseRegexProblem = (source: string): string | null => {
+	for (const [probe, message] of UNPORTABLE_REGEX) if (probe.test(source)) return message
+	if (hasSurrogateEscape(source))
+		return "UTF-16 surrogate escapes are not supported; use \\u{...} for Unicode code points"
+	if (/\\[QEC]/u.test(source)) return "\\Q, \\E and \\C are not supported"
+	if (opensClassWithBracket(source)) return "write a ] at the start of a class as \\]"
+	if (portableRegexSource(splitRegexFlags(source).source) === null)
+		return "inside [...], use explicit characters instead of \\D, \\W, \\S, \\b, \\B or a nested ["
+	if (Option.isNone(compileRe2(source))) return "pattern is not a valid regular expression"
+	const { source: body, ignoreCase } = splitRegexFlags(source)
+	if (compiledRegexWeight(body, ignoreCase) > 0.85)
+		return "pattern is too large for the gateway to compile; repeat \\p{...} less or use fewer counted repeats"
+	return null
+}
+
+/** The capture group names a parse regex sets, in group order. */
+export const parseRegexGroups = (pattern: string): ReadonlyArray<string> =>
+	Option.match(compileRe2(pattern), {
+		onNone: () => [],
+		onSome: (compiled) =>
+			Arr.map(
+				Arr.sort(
+					Rec.toEntries<string, number>(compiled.namedGroups()),
+					Order.mapInput(Order.Number, ([, index]: readonly [string, number]) => index),
+				),
+				([name]) => name,
+			),
+	})
+
+/** The regex a regex or grok step runs, with its fields; a problem string when it has none. */
+export const parsePatternRegex = (
+	step: Extract<IngestParseStep, { readonly _tag: "regex" | "grok" }>,
+): ExpandedGrok | string => {
+	if (step.pattern.length === 0) return "pattern is empty"
+	if (step.pattern.length > INGEST_RULE_LIMITS.parsePatternLength)
+		return `pattern is longer than ${INGEST_RULE_LIMITS.parsePatternLength} characters`
+	if (step._tag === "grok") {
+		if (/\(\?P?<[A-Za-z_]/u.test(step.pattern))
+			return "name fields with %{PATTERN:field}, not (?<name>...)"
+		const expanded = expandGrok(step.pattern)
+		if (typeof expanded === "string") return expanded
+		if (expanded.fields.length === 0) return "name at least one field, like %{WORD:method}"
+		return parseRegexProblem(expanded.regex) ?? expanded
+	}
+	const problem = parseRegexProblem(step.pattern)
+	if (problem !== null) return problem
+	const groups = parseRegexGroups(step.pattern)
+	if (groups.length === 0) return "add a named group, like (?<status>[0-9]+)"
+	const invalid = Arr.findFirst(groups, (name) => !GROUP_NAME.test(name))
+	if (Option.isSome(invalid)) return `group name ${invalid.value} may use letters, digits and _ only`
+	return { regex: step.pattern, fields: Arr.map(groups, (name) => ({ name, type: "string" as const })) }
+}
+
+const parseStepProblem = (step: IngestParseStep): string | null => {
+	if (step.source === "attribute" && (step.key === undefined || Str.trim(step.key).length === 0))
+		return "an attribute source needs a key"
+	if (step.source === "body" && step.key !== undefined) return "the body takes no key"
+	if (step.key !== undefined && step.key.length > INGEST_RULE_LIMITS.valueLength)
+		return "the key is too long"
+	if (step._tag === "json" || step._tag === "regex" || step._tag === "grok") {
+		if ((step.prefix?.length ?? 0) > INGEST_RULE_LIMITS.parsePrefixLength)
+			return `the prefix is longer than ${INGEST_RULE_LIMITS.parsePrefixLength} characters`
+	}
+	if (step._tag === "regex" || step._tag === "grok") {
+		const regex = parsePatternRegex(step)
+		return typeof regex === "string" ? regex : null
+	}
+	return null
+}
+
+/** The regexes a rule compiles in the gateway: regex conditions, redact patterns and parse patterns. */
 const ruleRegexes = (spec: IngestRuleSpec): ReadonlyArray<string> => [
 	...Arr.flatMap(spec.conditions, (condition) =>
 		condition.op === "regex" && condition.value !== undefined ? [condition.value] : [],
 	),
 	...(spec.action._tag === "redact" ? spec.action.patterns : []),
+	...(spec.action._tag === "parse"
+		? Arr.flatMap(spec.action.steps, (step) => {
+				if (step._tag !== "regex" && step._tag !== "grok") return []
+				const regex = parsePatternRegex(step)
+				return typeof regex === "string" ? [] : [regex.regex]
+			})
+		: []),
 ]
 
 /** Estimated MiB of compiled regex the rules need together; see `regexBudgetCost`. */
@@ -695,6 +901,18 @@ export const ingestRuleProblems = (spec: IngestRuleSpec): ReadonlyArray<string> 
 	const budget = regexBudgetProblem([spec], "this rule's regexes are")
 	if (budget !== null) problems.push(budget)
 	const action = spec.action
+	if (action._tag === "parse") {
+		if (spec.signals.length !== 1 || spec.signals[0] !== "logs")
+			problems.push("parse rules apply to logs only")
+		if (action.steps.length === 0) problems.push("add at least one step")
+		if (action.steps.length > INGEST_RULE_LIMITS.parseSteps)
+			problems.push(`at most ${INGEST_RULE_LIMITS.parseSteps} steps`)
+		Arr.forEach(action.steps, (step, index) => {
+			const problem = parseStepProblem(step)
+			if (problem !== null) problems.push(`step ${index + 1}: ${problem}`)
+		})
+		return problems
+	}
 	if (action._tag === "drop") {
 		if (!Number.isInteger(action.keepPercent) || action.keepPercent < 0 || action.keepPercent > 100)
 			problems.push("keep percent is a whole number from 0 to 100")
@@ -738,7 +956,7 @@ export const IngestRule = Schema.Struct({
 	createdAt: Schema.Number,
 	updatedAt: Schema.Number,
 })
-export type IngestRule = Schema.Schema.Type<typeof IngestRule>
+export type IngestRule = typeof IngestRule.Type
 
 const OP_WORDS = {
 	eq: "is",
@@ -753,6 +971,14 @@ const OP_WORDS = {
 	lt: "is below",
 	gte: "is at least",
 } satisfies Record<IngestRuleOp, string>
+
+const PARSE_STEP_WORDS = {
+	json: "JSON",
+	regex: "regex",
+	grok: "grok",
+	severity: "severity",
+	timestamp: "timestamp",
+} satisfies Record<IngestParseStep["_tag"], string>
 
 const describeCondition = (condition: IngestRuleCondition): string => {
 	const subject = condition.key === undefined ? Str.replace("_", " ")(condition.field) : condition.key
@@ -771,6 +997,13 @@ export const summarizeIngestRule = (spec: IngestRuleSpec): string => {
 			: ` where ${Arr.join(Arr.map(spec.conditions, describeCondition), " and ")}`
 	const signals = Arr.join(spec.signals, " and ")
 	const action = spec.action
+	if (action._tag === "parse") {
+		const steps = Arr.join(
+			Arr.map(action.steps, (step) => PARSE_STEP_WORDS[step._tag]),
+			", then ",
+		)
+		return `Parse ${signals} with ${steps === "" ? "no steps" : steps}${where}`
+	}
 	if (action._tag === "drop") {
 		const keep = action.keepPercent > 0 ? ` (keep ${action.keepPercent}%)` : ""
 		return `Drop ${signals}${where}${keep}`

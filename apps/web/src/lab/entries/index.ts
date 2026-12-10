@@ -1,9 +1,13 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { Html } from "effect/ui/html"
+import { Eyebrow } from "@maple/views/kit/Eyebrow"
+import { Array as Arr, Schema } from "effect"
+import { DashboardPage } from "../../kit/DashboardPage"
+import { AppRoute } from "../../route"
+import { labShellPage } from "../native-lab"
+import { nativeShellLab } from "../native-shell-lab"
 import { LAB_ENTRIES, type LabEntry as RegistryEntry } from "../registry"
-import type { Html, HtmlBuilder } from "foldkit/html"
-import { dashboardPage } from "../../page/kit/dashboard-page"
-import { eyebrow } from "@maple/views/ui/eyebrow"
-import { defineStaticShellLab } from "../static-shell-lab"
-import { Array as Arr } from "effect"
 
 // `/lab`: every lab and bench surface, read from the registry.
 
@@ -20,78 +24,77 @@ const SECTIONS: ReadonlyArray<{ kind: RegistryEntry["kind"]; title: string; blur
 	},
 ]
 
-const entryCard = <M>(h: HtmlBuilder<M>, entry: RegistryEntry): Html =>
-	h.li(
-		[],
-		[
-			h.a(
-				[
-					h.Href(entry.path),
-					h.Class(
-						"flex h-full flex-col gap-1 rounded-md border bg-card p-3 hover:bg-surface-sunken active:bg-surface-sunken",
+const EntryCard = <M>(h: Html.H<M>, entry: RegistryEntry) =>
+	h.li.key(entry.path).children(
+		h.a
+			.attrs({
+				href: entry.path,
+				class: "flex h-full flex-col gap-1 rounded-md border bg-card p-3 hover:bg-surface-sunken active:bg-surface-sunken",
+			})
+			.children(
+				h.span
+					.class("flex items-baseline justify-between gap-2")
+					.children(
+						h.span.class("text-sm font-medium").children(entry.title),
+						h.span.class("font-mono text-2xs text-muted-foreground").children(entry.path),
 					),
-				],
-				[
-					h.span(
-						[h.Class("flex items-baseline justify-between gap-2")],
-						[
-							h.span([h.Class("text-sm font-medium")], [entry.title]),
-							h.span([h.Class("font-mono text-2xs text-muted-foreground")], [entry.path]),
-						],
-					),
-					h.span([h.Class("text-xs text-muted-foreground")], [entry.description]),
-					...(entry.session === "required"
-						? [
-								h.span(
-									[
-										h.Class(
-											"mt-1 self-start rounded-sm border px-1.5 py-0.5 text-3xs uppercase tracking-caption text-muted-foreground",
-										),
-									],
-									["Session required"],
-								),
-							]
-						: []),
-				],
+				h.span.class("text-xs text-muted-foreground").children(entry.description),
+				...(entry.session === "required"
+					? [
+							h.span
+								.class(
+									"mt-1 self-start rounded-sm border px-1.5 py-0.5 text-3xs uppercase tracking-caption text-muted-foreground",
+								)
+								.children("Session required"),
+						]
+					: []),
 			),
-		],
 	)
 
-const page = <M>(h: HtmlBuilder<M>): Html =>
-	dashboardPage(h, {}, [
-		h.div(
-			[h.Class("flex flex-col")],
-			[
-				h.div(
-					[h.Class("border-b px-4 py-3")],
-					[
-						h.h1([h.Class("text-sm font-semibold")], ["Lab"]),
-						h.p(
-							[h.Class("text-xs text-muted-foreground")],
-							[
+const LabIndex = Html.component({
+	name: "LabIndex",
+	model: Schema.Struct({}),
+	message: Schema.Never,
+}).make({
+	init: () => ({}),
+	update: ($) => $.model,
+	view: (h) =>
+		DashboardPage(h, {}, [
+			h.div.class("flex flex-col").children(
+				h.div
+					.class("border-b px-4 py-3")
+					.children(
+						h.h1.class("text-sm font-semibold").children("Lab"),
+						h.p
+							.class("text-xs text-muted-foreground")
+							.children(
 								"Dev-only surfaces. Everything here is a 404 in production and stays out of the startup bundle.",
-							],
-						),
-					],
-				),
+							),
+					),
 				...Arr.map(SECTIONS, (section) =>
-					h.section(
-						[h.Key(section.kind), h.Class("border-b px-4 py-4")],
-						[
-							eyebrow(h, { variant: "label", as: "h2" }, [section.title]),
-							h.p([h.Class("mt-1 text-xs text-muted-foreground")], [section.blurb]),
-							h.ul(
-								[h.Class("mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3")],
-								Arr.map(
+					h.section
+						.key(section.kind)
+						.class("border-b px-4 py-4")
+						.children(
+							Eyebrow(h, { variant: "label", as: "h2" }, [section.title]),
+							h.p.class("mt-1 text-xs text-muted-foreground").children(section.blurb),
+							h.ul.class("mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3").children(
+								...Arr.map(
 									Arr.filter(LAB_ENTRIES, (entry) => entry.kind === section.kind),
-									(entry) => entryCard(h, entry),
+									(entry) => EntryCard(h, entry),
 								),
 							),
-						],
-					),
+						),
 				),
-			],
-		),
-	])
+			),
+		]),
+})
 
-export const lab = defineStaticShellLab("Lab", { currentPath: "/lab", breadcrumbs: [{ label: "Lab" }], page })
+export const lab = nativeShellLab("Lab", {
+	path: "/lab",
+	items: ["index"],
+	route: AppRoute.NotFound({ path: "/lab" }),
+	orgId: "org_lab",
+	stateBar: false,
+	page: () => labShellPage("LabIndex", LabIndex, {}, [{ label: "Lab" }]),
+})

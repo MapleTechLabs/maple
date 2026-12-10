@@ -9,8 +9,8 @@ import {
 	wireString,
 	runWarehouseQueryV2,
 } from "./effect-utils"
+import { default24hTimeRange as defaultTimeRange } from "./timeseries-utils"
 
-import { formatWarehouseDateTime } from "@maple/query-engine"
 /**
  * /infra/planetscale data access. The fleet view composes the polled inventory
  * (integrations `planetscaleDatabases`) with the service-map stat rollups; the
@@ -37,13 +37,6 @@ const GetPlanetScaleInfraTimeseriesInputSchema = Schema.Struct({
 })
 
 export type GetPlanetScaleInfraTimeseriesInput = (typeof GetPlanetScaleInfraTimeseriesInputSchema)["Encoded"]
-
-const defaultTimeRange = (nowMillis: number) => {
-	return {
-		startTime: formatWarehouseDateTime(nowMillis - 24 * 60 * 60 * 1000),
-		endTime: formatWarehouseDateTime(nowMillis),
-	}
-}
 
 /** The v2 wire format is ISO-8601; every caller in here still speaks epoch ms. */
 const toIso = (epochMs: number) => new Date(epochMs).toISOString()

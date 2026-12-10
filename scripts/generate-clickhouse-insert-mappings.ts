@@ -8,6 +8,7 @@ import { clickHouseSchemaVersion } from "../packages/domain/src/clickhouse/migra
 import { projectRevision as clickHouseProjectRevision } from "../packages/domain/src/generated/clickhouse-schema"
 import {
 	INGEST_INSERT_DATASOURCES,
+	SELF_MANAGED_INSERT_OMITTED_COLUMNS,
 	INGEST_WRITTEN_DATASOURCES,
 } from "../packages/domain/src/tinybird/ingest-token"
 import { buildTinybirdProjectManifest } from "../packages/domain/src/tinybird/project-manifest"
@@ -84,9 +85,10 @@ const renderedLocalResult = await format(localOutputPath, renderedLocalSource, {
 	tabWidth: 4,
 	useTabs: true,
 })
-if (renderedLocalResult.errors.length > 0) {
+const [firstRenderedLocalResultError] = renderedLocalResult.errors
+if (firstRenderedLocalResultError !== undefined) {
 	throw new Error(
-		`Failed to format generated local insert mappings: ${renderedLocalResult.errors[0].message}`,
+		`Failed to format generated local insert mappings: ${firstRenderedLocalResultError.message}`,
 	)
 }
 const renderedLocal = renderedLocalResult.code
@@ -162,9 +164,13 @@ function buildMapping(
 			continue
 		}
 		const isComputedIdentityPath = jsonPath === `$.${column}` || jsonPath === `$.${column}[:]`
-		if (jsonPath === null || (hasDefaultExpression && isComputedIdentityPath)) {
-			// No JSON path, or a computed DEFAULT column the gateway never emits.
-			// Omit it so ClickHouse/Tinybird computes the default expression.
+		if (
+			jsonPath === null ||
+			(hasDefaultExpression && isComputedIdentityPath) ||
+			SELF_MANAGED_INSERT_OMITTED_COLUMNS.has(column)
+		) {
+			// No JSON path, a computed DEFAULT column the gateway never emits, or one it leaves
+			// out for self-managed clusters. Omit it so ClickHouse/Tinybird computes the default expression.
 			continue
 		}
 		const leaf = jsonLeaf(table, column, jsonPath)
@@ -182,13 +188,13 @@ function buildMapping(
 function jsonLeaf(table: string, column: string, jsonPath: string): string {
 	// Accept `$.field` and `$.field[:]` (array). Anything else is a nested or
 	// expression path we don't auto-map for local ingest.
-	const match = /^\$\.([A-Za-z_][A-Za-z0-9_]*)(\[:\])?$/.exec(jsonPath)
-	if (!match) {
+	const field = /^\$\.([A-Za-z_][A-Za-z0-9_]*)(\[:\])?$/.exec(jsonPath)?.[1]
+	if (field === undefined) {
 		throw new Error(
 			`Unsupported jsonPath "${jsonPath}" for ${table}.${column}; generator only handles top-level $.field and $.field[:] paths.`,
 		)
 	}
-	return match[1]
+	return field
 }
 
 function renderRustMappings(revision: string, datasources: Record<string, DatasourceMapping>): string {

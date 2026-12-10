@@ -1,6 +1,6 @@
-import { type AuthEnv, rootPasswordProblem } from "@maple/auth"
+import { type AuthEnv, parseAuthMode, rootPasswordProblem } from "@maple/auth"
 import { optionalRedacted, optionalString, stringWithDefault } from "@maple/infra/config-helpers"
-import { Config, Context, Effect, Layer, Option, Redacted, Schema, String as Str } from "effect"
+import { Config, Context, Effect, Layer, Option, Redacted, Result, Schema, String as Str } from "effect"
 
 // Only the Electric upstream (`ELECTRIC_*`) and the `AuthEnv` fields `makeResolveTenant` reads,
 // never the full `@maple/api` `Env`, so this worker needs none of the API's other variables.
@@ -16,16 +16,14 @@ class SyncConfigInvalidError extends Schema.TaggedError<SyncConfigInvalidError>(
 
 export interface SyncConfigValues extends AuthEnv {
 	readonly ELECTRIC_URL: Option.Option<string>
-	readonly ELECTRIC_SOURCE_ID: Option.Option<string>
 	readonly ELECTRIC_SECRET: Option.Option<Redacted.Redacted>
 }
 
 const syncConfig = Config.all({
 	// Electric upstream: base URL of the Electric HTTP API (docker `electric`
-	// locally, Electric Cloud in prod) + optional Cloud source credentials. Absent
-	// ELECTRIC_URL disables sync (the proxy 503s).
+	// locally, self-hosted ECS `apps/electric` in prod) + optional API secret.
+	// Absent ELECTRIC_URL disables sync (the proxy 503s).
 	ELECTRIC_URL: optionalString("ELECTRIC_URL"),
-	ELECTRIC_SOURCE_ID: optionalString("ELECTRIC_SOURCE_ID"),
 	ELECTRIC_SECRET: optionalRedacted("ELECTRIC_SECRET"),
 	// Auth (mirrors the AuthEnv subset of @maple/api's Env — same defaults).
 	MAPLE_AUTH_MODE: stringWithDefault("MAPLE_AUTH_MODE", "self_hosted"),
@@ -49,7 +47,14 @@ const syncConfig = Config.all({
 // surface as a per-request defect instead of a startup error.
 const makeSyncConfig = Effect.gen(function* () {
 	const config: SyncConfigValues = yield* syncConfig
-	const authMode = Str.toLowerCase(config.MAPLE_AUTH_MODE)
+	const parsedAuthMode = parseAuthMode(config.MAPLE_AUTH_MODE)
+	if (Result.isFailure(parsedAuthMode)) {
+		return yield* new SyncConfigInvalidError({
+			variable: "MAPLE_AUTH_MODE",
+			message: parsedAuthMode.failure,
+		})
+	}
+	const authMode = parsedAuthMode.success
 
 	if (Str.trim(config.MAPLE_DEFAULT_ORG_ID).length === 0) {
 		return yield* new SyncConfigInvalidError({
@@ -86,7 +91,7 @@ const makeSyncConfig = Effect.gen(function* () {
 		})
 	}
 
-	return SyncConfig.of(config)
+	return SyncConfig.of({ ...config, MAPLE_AUTH_MODE: authMode })
 })
 
 export class SyncConfig extends Context.Service<SyncConfig, SyncConfigValues>()(

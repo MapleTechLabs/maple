@@ -9,7 +9,7 @@ const Port = Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 1, 
 const TimeoutMs = Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 1000, maximum: 30000 }))
 
 export const UptimeHttpMethod = Schema.Literals(["GET", "HEAD", "POST"])
-export type UptimeHttpMethod = Schema.Schema.Type<typeof UptimeHttpMethod>
+export type UptimeHttpMethod = typeof UptimeHttpMethod.Type
 
 /** `2xx`-style class or an exact code such as `204`. */
 export const UptimeStatusMatcher = Schema.String.check(Schema.isPattern(/^([1-5]xx|[1-5]\d\d)$/u))
@@ -26,7 +26,7 @@ export const UptimeAssertion = Schema.Union([
 	Schema.TaggedStruct("header", { name: NonEmpty, op: Schema.Literal("equals"), value: Schema.String }),
 	Schema.TaggedStruct("header", { name: NonEmpty, op: Schema.Literal("contains"), value: NonEmpty }),
 ])
-export type UptimeAssertion = Schema.Schema.Type<typeof UptimeAssertion>
+export type UptimeAssertion = typeof UptimeAssertion.Type
 
 export const UptimeTcpConfig = Schema.TaggedStruct("tcp", {
 	host: NonEmpty,
@@ -34,7 +34,7 @@ export const UptimeTcpConfig = Schema.TaggedStruct("tcp", {
 	timeoutMs: TimeoutMs,
 })
 export const UptimeDnsRecordType = Schema.Literals(["A", "AAAA", "CNAME", "MX", "TXT", "NS"])
-export type UptimeDnsRecordType = Schema.Schema.Type<typeof UptimeDnsRecordType>
+export type UptimeDnsRecordType = typeof UptimeDnsRecordType.Type
 export const UptimeDnsConfig = Schema.TaggedStruct("dns", {
 	hostname: NonEmpty,
 	recordType: UptimeDnsRecordType,
@@ -43,7 +43,7 @@ export const UptimeDnsConfig = Schema.TaggedStruct("dns", {
 	timeoutMs: TimeoutMs,
 })
 export const UptimeStepMethod = Schema.Literals(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"])
-export type UptimeStepMethod = Schema.Schema.Type<typeof UptimeStepMethod>
+export type UptimeStepMethod = typeof UptimeStepMethod.Type
 
 /** A variable a step extracts for later steps: `[A-Za-z_][A-Za-z0-9_]*`, used as `{{name}}`. */
 export const UptimeVariableName = Schema.String.check(Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/u))
@@ -56,7 +56,7 @@ export const UptimeExtraction = Schema.Struct({
 		Schema.TaggedStruct("header", { name: NonEmpty }),
 	]),
 })
-export type UptimeExtraction = Schema.Schema.Type<typeof UptimeExtraction>
+export type UptimeExtraction = typeof UptimeExtraction.Type
 
 /** Most steps one multi-step check runs. */
 export const UPTIME_MAX_STEPS = 10
@@ -143,9 +143,9 @@ const storedRequests = requestSchemas(false)
 
 export const UptimeHttpConfig = limitedRequests.http
 export const UptimeStep = limitedRequests.step
-export type UptimeStep = Schema.Schema.Type<typeof UptimeStep>
+export type UptimeStep = typeof UptimeStep.Type
 export const UptimeMultiStepConfig = limitedRequests.multistep
-export type UptimeMultiStepConfig = Schema.Schema.Type<typeof UptimeMultiStepConfig>
+export type UptimeMultiStepConfig = typeof UptimeMultiStepConfig.Type
 
 export const UptimeHeartbeatSchedule = Schema.Union([
 	Schema.TaggedStruct("interval", {
@@ -153,7 +153,7 @@ export const UptimeHeartbeatSchedule = Schema.Union([
 	}),
 	Schema.TaggedStruct("cron", { expression: NonEmpty, timezone: NonEmpty }),
 ])
-export type UptimeHeartbeatSchedule = Schema.Schema.Type<typeof UptimeHeartbeatSchedule>
+export type UptimeHeartbeatSchedule = typeof UptimeHeartbeatSchedule.Type
 export const UptimeHeartbeatConfig = Schema.TaggedStruct("heartbeat", {
 	schedule: UptimeHeartbeatSchedule,
 	graceSeconds: Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 0, maximum: 86400 })),
@@ -174,7 +174,7 @@ export const UptimeMonitorConfig = Schema.Union([
 	UptimeMultiStepConfig,
 	UptimeHeartbeatConfig,
 ])
-export type UptimeMonitorConfig = Schema.Schema.Type<typeof UptimeMonitorConfig>
+export type UptimeMonitorConfig = typeof UptimeMonitorConfig.Type
 /**
  * The config as a row holds it: the same shapes without the size limits, so a monitor saved
  * before them still reads. New input is checked against `UptimeMonitorConfig`.
@@ -194,7 +194,7 @@ export const UptimeRecentCheck = Schema.Struct({
 	ok: Schema.Boolean,
 	durationMs: Schema.NullOr(Schema.Number),
 })
-export type UptimeRecentCheck = Schema.Schema.Type<typeof UptimeRecentCheck>
+export type UptimeRecentCheck = typeof UptimeRecentCheck.Type
 export const UPTIME_RECENT_LIMIT = 60
 
 /** The TLS certificate an HTTPS check's first hop presented. */
@@ -204,7 +204,7 @@ export const UptimeCertificate = Schema.Struct({
 	subject: Schema.String,
 	issuer: Schema.String,
 })
-export type UptimeCertificate = Schema.Schema.Type<typeof UptimeCertificate>
+export type UptimeCertificate = typeof UptimeCertificate.Type
 
 /**
  * The alert group an HTTPS monitor's certificate is observed under, beside the monitor's own.
@@ -249,7 +249,7 @@ export const UptimeCheckDetail = Schema.Struct({
 	/** HTTPS checks: the newest certificate seen, kept through failed checks that could not read one. */
 	certificate: Schema.optionalKey(UptimeCertificate),
 })
-export type UptimeCheckDetail = Schema.Schema.Type<typeof UptimeCheckDetail>
+export type UptimeCheckDetail = typeof UptimeCheckDetail.Type
 
 // Probe contract: `/api/internal/uptime-*`, behind the SD_INTERNAL_TOKEN bearer.
 
@@ -343,8 +343,10 @@ const quoted = (value: string): string =>
 export const capCheckError = (error: string): string =>
 	error.length <= UPTIME_MAX_ERROR_LENGTH ? error : `${Str.slice(0, UPTIME_MAX_ERROR_LENGTH - 3)(error)}...`
 
+const decodeJsonOption = Schema.decodeOption(Schema.fromJsonString(Schema.Unknown))
+
 const parseJson = (body: string | null): Option.Option<unknown> =>
-	body === null ? Option.none() : Option.liftThrowable(JSON.parse)(body)
+	body === null ? Option.none() : decodeJsonOption(body)
 
 /** The first failing assertion as one sentence, or `null` when every assertion passes. */
 export const firstFailedAssertion = (
@@ -447,7 +449,7 @@ export interface UptimeCheckRequest {
 
 /** Our user-agent first so a configured one wins; `extraHeaders` (traceparent) last so they always apply. */
 export const uptimeHttpRequest = (
-	config: Schema.Schema.Type<typeof UptimeHttpConfig>,
+	config: typeof UptimeHttpConfig.Type,
 	extraHeaders: Readonly<Record<string, string>> = {},
 ): UptimeCheckRequest => {
 	const contentType = Option.getOrUndefined(
@@ -475,7 +477,7 @@ export const UptimeMonitorStateSnapshot = Schema.Struct({
 	consecutiveFailures: Schema.Number,
 	consecutiveSuccesses: Schema.Number,
 })
-export type UptimeMonitorStateSnapshot = Schema.Schema.Type<typeof UptimeMonitorStateSnapshot>
+export type UptimeMonitorStateSnapshot = typeof UptimeMonitorStateSnapshot.Type
 
 /**
  * Applies one check: down after `failuresToDown` failures in a row, back up on the first
@@ -503,7 +505,7 @@ export const appendRecentCheck = (
 	check: UptimeRecentCheck,
 ): ReadonlyArray<UptimeRecentCheck> => [...recent, check].slice(-UPTIME_RECENT_LIMIT)
 
-export type UptimeHeartbeatConfig = Schema.Schema.Type<typeof UptimeHeartbeatConfig>
+export type UptimeHeartbeatConfig = typeof UptimeHeartbeatConfig.Type
 
 /** Parses a heartbeat's cron schedule in its own time zone; `None` when either is invalid. */
 export const parseHeartbeatCron = (expression: string, timezone: string): Option.Option<Cron.Cron> =>

@@ -58,7 +58,6 @@ import {
 import { McpQueryBudgetError } from "../tools/types"
 import { CurrentMcpRequestTenant } from "../tenant"
 import type { TenantContext } from "@maple/domain/http"
-import { MCP_TOOLS_BUILT_HEADER } from "@maple/infra/isolate-age"
 import { mcpCaller, mcpMessageTracer, withMetaTraceContext } from "./span-conventions"
 import { canonicalToolCall, retiredOutputKey } from "../tools/tool-name-aliases"
 
@@ -407,6 +406,7 @@ export const layerStatelessMcpHttp = (options: {
 					if (!Arr.some(messages, isInitializeMessage)) {
 						const initializeJson = yield* encodeJson(
 							syntheticInitialize(options.protocol.protocolVersion),
+							// oxlint-disable-next-line maple/no-effect-or-die -- encoding plain data to JSON cannot fail
 						).pipe(Effect.orDie)
 						const synthetic = parser.decode(initializeJson) as ReadonlyArray<FromClientEncoded>
 						yield* Effect.forEach(synthetic, (message) => write(message, true), { discard: true })
@@ -510,8 +510,6 @@ export const layerStatelessMcpHttp = (options: {
 					)
 					return HttpServerResponse.text(parser.encode(visible) as string, {
 						contentType: serialization.contentType,
-						// api moves it onto its own span and strips it: this request's CPU shows only there.
-						...(builtInline ? { headers: { [MCP_TOOLS_BUILT_HEADER]: "1" } } : undefined),
 					})
 				})
 

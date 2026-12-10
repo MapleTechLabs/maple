@@ -146,12 +146,16 @@ const runSequence = (requests: ReadonlyArray<Request>, backend: EdgeCacheBackend
 	Effect.gen(function* () {
 		const svc = yield* BucketCacheService
 		const outcomes: BucketCacheOutcome[] = []
+		const scannedMsByRequest: number[] = []
 		let warehouseCalls = 0
+		let scannedMs = 0
 
 		for (const request of requests) {
+			let requestScannedMs = 0
 			const outcome = yield* svc.getOrComputeBuckets(
 				{
 					orgId: request.org ?? orgId,
+					dataScopeKey: "all",
 					query: request.query ?? DEFAULT_QUERY,
 					bucketSeconds: request.bucketSeconds ?? BUCKET_SECONDS,
 					startMs: request.startMs,
@@ -159,13 +163,17 @@ const runSequence = (requests: ReadonlyArray<Request>, backend: EdgeCacheBackend
 				},
 				({ startMs, endMs }) => {
 					warehouseCalls++
+					const width = Math.max(0, endMs - startMs)
+					requestScannedMs += width
+					scannedMs += width
 					return Effect.succeed(warehousePointsFor(startMs, endMs))
 				},
 			)
 			outcomes.push(outcome)
+			scannedMsByRequest.push(requestScannedMs)
 		}
 
-		return { outcomes, warehouseCalls }
+		return { outcomes, warehouseCalls, scannedMs, scannedMsByRequest }
 	}).pipe(Effect.provide(makeTestLive(backend, config)))
 
 /** The same sequence with the cache bypassed — ground truth for the points. */
@@ -196,27 +204,33 @@ describe("bucket cache hit rate — dashboard access patterns", () => {
 	it.live("keeps a sliding 1h window above 95% coverage once warm", () => {
 		// A "last 1h" widget refreshed every 15s for 5 minutes.
 		const windowMs = 60 * MIN
+		const stepMs = 15_000
 		const requests: Request[] = []
 		for (let tick = 0; tick < 20; tick++) {
-			const endMs = BASE_MS + tick * 15_000
+			const endMs = BASE_MS + tick * stepMs
 			requests.push({ startMs: endMs - windowMs, endMs })
 		}
 
 		const { backend } = makeInstrumentedBackend()
 
 		return Effect.gen(function* () {
-			const { outcomes } = yield* runSequence(requests, backend)
+			const { outcomes, scannedMsByRequest } = yield* runSequence(requests, backend)
 
 			assertMatchesOracle(outcomes, requests)
 
 			// Skip the cold first request; the steady state is what the user feels.
 			const steady = outcomes.slice(1)
+			const steadyScanned = scannedMsByRequest.slice(1)
 			expect(coverageOf(steady)).toBeGreaterThanOrEqual(0.95)
 
-			// Coalescing must hold: a warm request costs at most the settled gap
-			// plus the live tail, never one query per gap.
+			// Coalescing must hold without re-scanning the cached interior: each warm
+			// tick costs at most 2 warehouse queries and scans only the unaligned
+			// leading partial bucket + trailing advancement, never the whole 1h window.
 			for (const outcome of steady) {
 				expect(outcome.warehouseQueryCount).toBeLessThanOrEqual(2)
+			}
+			for (const tickScannedMs of steadyScanned) {
+				expect(tickScannedMs).toBeLessThanOrEqual(2 * BUCKET_MS + stepMs)
 			}
 		})
 	})
@@ -312,7 +326,13 @@ describe("bucket cache hit rate — dashboard access patterns", () => {
 
 			// Org A fills the cache with points tagged to itself.
 			const a = yield* svc.getOrComputeBuckets(
-				{ orgId, query: DEFAULT_QUERY, bucketSeconds: BUCKET_SECONDS, ...window },
+				{
+					orgId,
+					dataScopeKey: "all",
+					query: DEFAULT_QUERY,
+					bucketSeconds: BUCKET_SECONDS,
+					...window,
+				},
 				({ startMs, endMs }) =>
 					Effect.succeed(
 						Arr.map(warehousePointsFor(startMs, endMs), (p) => ({
@@ -325,7 +345,13 @@ describe("bucket cache hit rate — dashboard access patterns", () => {
 			// Org B issues a byte-identical query shape.
 			let bComputed = false
 			const b = yield* svc.getOrComputeBuckets(
-				{ orgId: otherOrgId, query: DEFAULT_QUERY, bucketSeconds: BUCKET_SECONDS, ...window },
+				{
+					orgId: otherOrgId,
+					dataScopeKey: "all",
+					query: DEFAULT_QUERY,
+					bucketSeconds: BUCKET_SECONDS,
+					...window,
+				},
 				({ startMs, endMs }) => {
 					bComputed = true
 					return Effect.succeed(
@@ -449,7 +475,13 @@ describe("bucket cache hit rate — degraded backends", () => {
 			const degraded = yield* Effect.gen(function* () {
 				const svc = yield* BucketCacheService
 				return yield* svc.getOrComputeBuckets(
-					{ orgId, query: DEFAULT_QUERY, bucketSeconds: BUCKET_SECONDS, ...fixed },
+					{
+						orgId,
+						dataScopeKey: "all",
+						query: DEFAULT_QUERY,
+						bucketSeconds: BUCKET_SECONDS,
+						...fixed,
+					},
 					compute,
 				)
 			}).pipe(Effect.provide(makeTestLive(hangingReads(inner), makeConfig(), READ_TIMEOUT_MS)))
@@ -463,7 +495,13 @@ describe("bucket cache hit rate — degraded backends", () => {
 			const recovered = yield* Effect.gen(function* () {
 				const svc = yield* BucketCacheService
 				return yield* svc.getOrComputeBuckets(
-					{ orgId, query: DEFAULT_QUERY, bucketSeconds: BUCKET_SECONDS, ...fixed },
+					{
+						orgId,
+						dataScopeKey: "all",
+						query: DEFAULT_QUERY,
+						bucketSeconds: BUCKET_SECONDS,
+						...fixed,
+					},
 					compute,
 				)
 			}).pipe(Effect.provide(makeTestLive(inner)))
@@ -488,7 +526,7 @@ describe("bucket cache hit rate — degraded backends", () => {
 			const svc = yield* BucketCacheService
 			// A dead cache must degrade to "uncached", never to a failed request.
 			const outcome = yield* svc.getOrComputeBuckets(
-				{ orgId, query: DEFAULT_QUERY, bucketSeconds: BUCKET_SECONDS, ...fixed },
+				{ orgId, dataScopeKey: "all", query: DEFAULT_QUERY, bucketSeconds: BUCKET_SECONDS, ...fixed },
 				({ startMs, endMs }) => Effect.succeed(warehousePointsFor(startMs, endMs)),
 			)
 
@@ -571,7 +609,13 @@ describe("bucket cache hit rate — concurrency", () => {
 				widgets,
 				(window) =>
 					svc.getOrComputeBuckets(
-						{ orgId, query: DEFAULT_QUERY, bucketSeconds: BUCKET_SECONDS, ...window },
+						{
+							orgId,
+							dataScopeKey: "all",
+							query: DEFAULT_QUERY,
+							bucketSeconds: BUCKET_SECONDS,
+							...window,
+						},
 						({ startMs, endMs }) => Effect.succeed(warehousePointsFor(startMs, endMs)),
 					),
 				{ concurrency: "unbounded" },

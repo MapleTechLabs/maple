@@ -1,7 +1,14 @@
 import { HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api"
 import { Schema } from "effect"
 import { AuditLogEntryId } from "@maple/primitives"
-import { AuditActorType, AuditLogPersistenceError, AuditLogSource, AuditOutcome } from "../audit-log"
+import {
+	AuditActorType,
+	AuditedRead,
+	AuditLogPersistenceError,
+	AuditLogSource,
+	AuditOutcome,
+} from "../audit-log"
+import { EndpointAccess, requires } from "../endpoint-access"
 import { AuthorizationV2 } from "./auth"
 import { wireExample, ListOf, ListQuery, Timestamp } from "./envelopes"
 import { V2InsufficientPermissions, V2ParameterInvalid } from "./errors"
@@ -45,7 +52,7 @@ export const V2AuditChanges = Schema.Struct({
 	title: "Audit Log Changes",
 	description: "The before/after diff an update applied, keyed by field name.",
 })
-export type V2AuditChanges = Schema.Schema.Type<typeof V2AuditChanges>
+export type V2AuditChanges = typeof V2AuditChanges.Type
 
 const auditLogEntryExample = {
 	id: "alog_4CzLmR1pTxWvYbNhQd82Kf",
@@ -143,14 +150,14 @@ export const V2AuditLogEntry = Schema.Struct({
 		"One entry in the organization's append-only audit log: an allowed or denied action performed by a user, API key, or agent against a Maple resource.",
 	examples: [wireExample(auditLogEntryExample)],
 })
-export type V2AuditLogEntry = Schema.Schema.Type<typeof V2AuditLogEntry>
+export type V2AuditLogEntry = typeof V2AuditLogEntry.Type
 
 /** Which part of the log a listing covers: changes, data access (reads, tool calls, SQL), or both. */
 export const V2AuditLogKind = Schema.Literals(["all", "changes", "access"]).annotate({
 	identifier: "AuditLogKind",
 	title: "Audit log kind",
 })
-export type V2AuditLogKind = Schema.Schema.Type<typeof V2AuditLogKind>
+export type V2AuditLogKind = typeof V2AuditLogKind.Type
 
 export const V2AuditLogQuery = Schema.Struct({
 	...ListQuery.fields,
@@ -223,7 +230,7 @@ export const V2AuditLogQuery = Schema.Struct({
 	description:
 		"Pagination plus optional actor, action, outcome, resource, changed-field, request, and time-window filters.",
 })
-export type V2AuditLogQuery = Schema.Schema.Type<typeof V2AuditLogQuery>
+export type V2AuditLogQuery = typeof V2AuditLogQuery.Type
 
 const [auditLogPersistence] = publicErrors(AuditLogPersistenceError)
 
@@ -239,17 +246,20 @@ export class V2AuditLogApiGroup extends HttpApiGroup.make("auditLog")
 			query: V2AuditLogQuery,
 			success: AuditLogEntryList,
 			error: [V2ParameterInvalid.schema, V2InsufficientPermissions.schema, auditLogPersistence],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "listAuditLogEntries",
-				summary: "List audit log entries",
-				description:
-					"Returns your organization's audit log, newest first, optionally filtered by actor, action, outcome, resource, changed field, request, and time window. Cursor-paginated. Session callers must be organization administrators; API keys require the `audit_log:read` scope.",
-			}),
-		),
+		})
+			.annotate(EndpointAccess, requires("audit_log:read"))
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "listAuditLogEntries",
+					summary: "List audit log entries",
+					description:
+						"Returns your organization's audit log, newest first, optionally filtered by actor, action, outcome, resource, changed field, request, and time window. Cursor-paginated. Session callers must be organization administrators; API keys require the `audit_log:read` scope.",
+				}),
+			),
 	)
 	.prefix("/v2/audit_log")
 	.middleware(AuthorizationV2)
+	.annotate(AuditedRead, "audit_log.read")
 	.annotateMerge(
 		OpenApi.annotations({
 			title: "Audit Log",

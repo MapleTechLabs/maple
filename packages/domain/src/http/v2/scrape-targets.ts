@@ -22,6 +22,7 @@ import { wireExample, ListOf, ListQuery, Timestamp } from "./envelopes"
 import { V2InsufficientPermissions, V2ParameterInvalid } from "./errors"
 import { publicErrors } from "./public-error"
 import { PublicId, PublicIdPrefixes } from "./public-id"
+import { EndpointAccess, handlerChecks, requires } from "../endpoint-access"
 
 /** `scrp_…` public ID ⇄ internal `ScrapeTargetId` (raw UUID). */
 export const ScrapeTargetPublicId = PublicId(PublicIdPrefixes.scrapeTarget, ScrapeTargetId)
@@ -130,7 +131,7 @@ export const V2ScrapeTarget = Schema.Struct({
 		"A metrics endpoint Maple scrapes on a schedule — a Prometheus endpoint you host, or PlanetScale branch metrics discovered from an organization. Scraped samples flow into your metrics like any other telemetry. Credentials are write-only: responses carry `has_credentials` instead.",
 	examples: [wireExample(scrapeTargetExample)],
 })
-export type V2ScrapeTarget = Schema.Schema.Type<typeof V2ScrapeTarget>
+export type V2ScrapeTarget = typeof V2ScrapeTarget.Type
 
 export const V2ScrapeTargetCreateParams = Schema.Struct({
 	name: NonEmptyString.annotate({
@@ -197,7 +198,7 @@ export const V2ScrapeTargetCreateParams = Schema.Struct({
 		}),
 	],
 })
-export type V2ScrapeTargetCreateParams = Schema.Schema.Type<typeof V2ScrapeTargetCreateParams>
+export type V2ScrapeTargetCreateParams = typeof V2ScrapeTargetCreateParams.Type
 
 export const V2ScrapeTargetUpdateParams = Schema.Struct({
 	name: Schema.optionalKey(NonEmptyString),
@@ -234,7 +235,7 @@ export const V2ScrapeTargetUpdateParams = Schema.Struct({
 	description: "Request body for updating a scrape target. Omitted fields are left unchanged.",
 	examples: [wireExample({ enabled: false })],
 })
-export type V2ScrapeTargetUpdateParams = Schema.Schema.Type<typeof V2ScrapeTargetUpdateParams>
+export type V2ScrapeTargetUpdateParams = typeof V2ScrapeTargetUpdateParams.Type
 
 export const V2ScrapeTargetDeleteResponse = Schema.Struct({
 	id: ScrapeTargetPublicId,
@@ -250,7 +251,7 @@ export const V2ScrapeTargetDeleteResponse = Schema.Struct({
 	description: "Confirmation that a scrape target was deleted.",
 	examples: [wireExample({ id: "scrp_YofPTrK9782DWwcnXhpcCw", object: "scrape_target", deleted: true })],
 })
-export type V2ScrapeTargetDeleteResponse = Schema.Schema.Type<typeof V2ScrapeTargetDeleteResponse>
+export type V2ScrapeTargetDeleteResponse = typeof V2ScrapeTargetDeleteResponse.Type
 
 export const V2ScrapeTargetProbeResult = Schema.Struct({
 	object: Schema.Literal("scrape_target.probe_result").annotate({
@@ -279,7 +280,7 @@ export const V2ScrapeTargetProbeResult = Schema.Struct({
 		}),
 	],
 })
-export type V2ScrapeTargetProbeResult = Schema.Schema.Type<typeof V2ScrapeTargetProbeResult>
+export type V2ScrapeTargetProbeResult = typeof V2ScrapeTargetProbeResult.Type
 
 /** One persisted scheduled-scrape attempt. */
 export const V2ScrapeTargetCheck = Schema.Struct({
@@ -324,7 +325,7 @@ export const V2ScrapeTargetCheck = Schema.Struct({
 		}),
 	],
 })
-export type V2ScrapeTargetCheck = Schema.Schema.Type<typeof V2ScrapeTargetCheck>
+export type V2ScrapeTargetCheck = typeof V2ScrapeTargetCheck.Type
 
 export const V2ScrapeTargetChecksQuery = Schema.Struct({
 	...ListQuery.fields,
@@ -343,7 +344,7 @@ export const V2ScrapeTargetChecksQuery = Schema.Struct({
 	title: "Scrape target checks query",
 	description: "Pagination plus optional time-window filters for the checks list.",
 })
-export type V2ScrapeTargetChecksQuery = Schema.Schema.Type<typeof V2ScrapeTargetChecksQuery>
+export type V2ScrapeTargetChecksQuery = typeof V2ScrapeTargetChecksQuery.Type
 
 const [
 	scrapeNotFound,
@@ -387,14 +388,16 @@ export class V2ScrapeTargetsApiGroup extends HttpApiGroup.make("scrapeTargets")
 			query: ListQuery,
 			success: ScrapeTargetList,
 			error: [V2ParameterInvalid.schema, scrapePersistence, scrapeStoredConfigInvalid],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "listScrapeTargets",
-				summary: "List scrape targets",
-				description:
-					"Returns your organization's scrape targets, most recently created first. Cursor-paginated. Requires the `scrape_targets:read` scope.",
-			}),
-		),
+		})
+			.annotate(EndpointAccess, handlerChecks("scrape_targets:manage"))
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "listScrapeTargets",
+					summary: "List scrape targets",
+					description:
+						"Returns your organization's scrape targets, most recently created first. Cursor-paginated. Requires the `scrape_targets:read` scope.",
+				}),
+			),
 	)
 	.add(
 		HttpApiEndpoint.post("create", "/", {
@@ -421,14 +424,16 @@ export class V2ScrapeTargetsApiGroup extends HttpApiGroup.make("scrapeTargets")
 			params: { id: ScrapeTargetPublicId },
 			success: V2ScrapeTarget,
 			error: [scrapeNotFound, scrapePersistence, scrapeStoredConfigInvalid],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "getScrapeTarget",
-				summary: "Retrieve a scrape target",
-				description:
-					"Returns a single scrape target by its `scrp_…` ID. Requires the `scrape_targets:read` scope.",
-			}),
-		),
+		})
+			.annotate(EndpointAccess, handlerChecks("scrape_targets:manage"))
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "getScrapeTarget",
+					summary: "Retrieve a scrape target",
+					description:
+						"Returns a single scrape target by its `scrp_…` ID. Requires the `scrape_targets:read` scope.",
+				}),
+			),
 	)
 	.add(
 		HttpApiEndpoint.patch("update", "/:id", {
@@ -492,14 +497,16 @@ export class V2ScrapeTargetsApiGroup extends HttpApiGroup.make("scrapeTargets")
 			query: V2ScrapeTargetChecksQuery,
 			success: ScrapeTargetCheckList,
 			error: [V2ParameterInvalid.schema, scrapeNotFound, scrapePersistence],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "listScrapeTargetChecks",
-				summary: "List scrape checks",
-				description:
-					"Returns recent scheduled-scrape attempts for the target, newest first, optionally bounded by `since`/`until`. Cursor-paginated over the most recent 200 checks. Requires the `scrape_targets:read` scope.",
-			}),
-		),
+		})
+			.annotate(EndpointAccess, requires("telemetry:read"))
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "listScrapeTargetChecks",
+					summary: "List scrape checks",
+					description:
+						"Returns recent scheduled-scrape attempts for the target, newest first, optionally bounded by `since`/`until`. Cursor-paginated over the most recent 200 checks. Requires the `scrape_targets:read` scope.",
+				}),
+			),
 	)
 	.prefix("/v2/scrape_targets")
 	.middleware(AuthorizationV2)
@@ -509,4 +516,5 @@ export class V2ScrapeTargetsApiGroup extends HttpApiGroup.make("scrapeTargets")
 			description:
 				"Metrics endpoints Maple scrapes on a schedule — self-hosted Prometheus endpoints and PlanetScale branch metrics. Manage targets, probe them on demand, and inspect recent scrape checks. Credentials are write-only.",
 		}),
-	) {}
+	)
+	.annotate(EndpointAccess, handlerChecks("scrape_targets:manage")) {}

@@ -1,6 +1,14 @@
 import { v2RouteNotFoundBody } from "@maple/domain/http/v2"
 import { describe, expect, it } from "vitest"
-import { apiNotFoundBody, handleRequest, isApiPath, markdownTwin, notFoundMarkdown } from "./handler"
+import {
+	apiNotFoundBody,
+	fallbackCanonical,
+	handleRequest,
+	isApiPath,
+	markdownTwin,
+	movedTo,
+	notFoundMarkdown,
+} from "./handler"
 import { String as Str } from "effect"
 
 /**
@@ -10,6 +18,10 @@ import { String as Str } from "effect"
 const assets = (files: Record<string, string>) => ({
 	fetch: async (request: Request): Promise<Response> => {
 		const { pathname } = new URL(request.url)
+		// Workers Assets (auto-trailing-slash) sends a directory page's bare path to its slash form.
+		if (!Str.endsWith("/")(pathname) && `${pathname}/index.html` in files) {
+			return new Response(null, { status: 307, headers: { Location: `${pathname}/` } })
+		}
 		// Workers Assets resolves a directory request to its index.html.
 		const resolved =
 			Str.endsWith("/")(pathname) && !(pathname in files) ? `${pathname}index.html` : pathname
@@ -33,6 +45,11 @@ const env = {
 		"/_astro/app.js": "console.log(1)",
 		"/404.html": "<html>not found</html>",
 		"/docs/404/index.html": "<html>docs not found</html>",
+		"/docs/reference/api/index.html": "<html>api</html>",
+		"/ja/compare/x/index.html":
+			'<link rel="canonical" href="https://maple.dev/ja/compare/x/"><html>翻訳</html>',
+		"/ja/guides/y/index.html":
+			'<link rel="canonical" href="https://maple.dev/guides/y/"><html>english</html>',
 	}),
 }
 
@@ -98,6 +115,58 @@ describe("markdown content negotiation", () => {
 	})
 })
 
+describe("trailing slash", () => {
+	it("redirects a bare page path to its slash form permanently, so search engines fold the two", async () => {
+		const res = await get("/pricing", { Accept: BROWSER_ACCEPT })
+		expect(res.status).toBe(308)
+		expect(res.headers.get("Location")).toBe("/pricing/")
+		// The same URL answers markdown clients with the twin, so caches key it on Accept.
+		expect(res.headers.get("Vary")).toBe("Accept")
+	})
+
+	it("serves the slash form directly", async () => {
+		const res = await get("/pricing/", { Accept: BROWSER_ACCEPT })
+		expect(res.status).toBe(200)
+	})
+})
+
+describe("moved pages", () => {
+	it("sends a moved page to its target's slash form in one hop, and keeps .md targets as files", () => {
+		expect(movedTo(new URL("https://maple.dev/changelog/2026-07"))).toBe("/changelog/")
+		expect(movedTo(new URL("https://maple.dev/docs/api.md"))).toBe("/docs/reference/api.md")
+		expect(movedTo(new URL("https://maple.dev/pricing/"))).toBeNull()
+	})
+
+	it("answers a moved page with a permanent redirect, with or without the slash, keeping the query", async () => {
+		for (const path of ["/docs/api", "/docs/api/"]) {
+			const res = await get(path, { Accept: BROWSER_ACCEPT })
+			expect(res.status).toBe(301)
+			expect(res.headers.get("Location")).toBe("/docs/reference/api/")
+		}
+		const res = await get("/docs/mcp/?ref=x")
+		expect(res.headers.get("Location")).toBe("/docs/reference/mcp/?ref=x")
+	})
+})
+
+describe("untranslated locale pages", () => {
+	it("sends a locale copy that names the English page canonical to that page", async () => {
+		const res = await get("/ja/guides/y/?a=1", { Accept: BROWSER_ACCEPT })
+		expect(res.status).toBe(301)
+		expect(res.headers.get("Location")).toBe("/guides/y/?a=1")
+	})
+
+	it("serves a translated page as is", async () => {
+		const res = await get("/ja/compare/x/", { Accept: BROWSER_ACCEPT })
+		expect(res.status).toBe(200)
+		expect(await res.text()).toContain("翻訳")
+		expect(res.headers.get("Vary")).toBe("Accept")
+	})
+
+	it("ignores pages without a canonical", () => {
+		expect(fallbackCanonical("/ja/x/", "<html></html>")).toBeNull()
+	})
+})
+
 describe("404 handling", () => {
 	it("returns the docs 404 page for missing docs paths", async () => {
 		const response = await get("/docs/nope", { Accept: BROWSER_ACCEPT })
@@ -114,7 +183,12 @@ describe("404 handling", () => {
 	})
 
 	it("returns a markdown 404 with recovery links to non-browser clients", async () => {
-		for (const headers of [{ Accept: "*/*" }, {}, { Accept: "text/markdown" }]) {
+		const acceptHeaders: ReadonlyArray<Record<string, string>> = [
+			{ Accept: "*/*" },
+			{},
+			{ Accept: "text/markdown" },
+		]
+		for (const headers of acceptHeaders) {
 			const response = await get("/some-path-that-does-not-exist", headers)
 			expect(response.status).toBe(404)
 			expect(response.headers.get("Content-Type")).toBe("text/markdown; charset=utf-8")

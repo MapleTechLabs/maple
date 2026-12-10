@@ -115,6 +115,8 @@ describe("materialized projection order", () => {
 	it("keeps materialized projections aligned with target datasource column order", () => {
 		const targets = [
 			["ai_trace_index", "ai_trace_index_mv"],
+			["ai_evaluations", "ai_evaluations_mv"],
+			["ai_evaluations", "ai_evaluations_span_events_mv"],
 			["service_usage", "service_usage_logs_mv"],
 			["service_usage", "service_usage_traces_mv"],
 			["service_usage", "service_usage_metrics_sum_mv"],
@@ -127,8 +129,13 @@ describe("materialized projection order", () => {
 			["service_runtimes_hourly", "service_runtimes_hourly_mv"],
 			["user_activity_hourly", "user_activity_hourly_traces_mv"],
 			["user_activity_hourly", "user_activity_hourly_logs_mv"],
+			["user_activity_daily", "user_activity_daily_mv"],
+			["user_active_days", "user_active_days_telemetry_mv"],
+			["user_active_days", "user_active_days_events_mv"],
 			["aws_metrics_hourly", "aws_metrics_hourly_sum_mv"],
 			["aws_metrics_hourly", "aws_metrics_hourly_gauge_mv"],
+			["infra_metrics_hourly", "infra_metrics_hourly_sum_mv"],
+			["infra_metrics_hourly", "infra_metrics_hourly_gauge_mv"],
 			["ci_runs", "ci_runs_mv"],
 			["ci_jobs", "ci_jobs_mv"],
 			["service_map_edges_hourly", "service_map_edges_hourly_ingest_mv"],

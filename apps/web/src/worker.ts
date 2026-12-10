@@ -41,7 +41,7 @@ const props = Effect.gen(function* () {
 		},
 		memo: siteBuildMemo(),
 		workersDev: true,
-		domain: domains.web,
+		...(domains.web !== undefined && { domain: domains.web }),
 		env: {
 			// Share previews go over the service binding, which still needs an absolute URL.
 			...(urls.api === "" ? undefined : { MAPLE_API_BASE_URL: urls.api }),
@@ -92,7 +92,7 @@ const props = Effect.gen(function* () {
 		},
 	}
 }).pipe(
-	// `Website.Vite` requires `never` errors; every `plainFrom` here has a default.
+	// oxlint-disable-next-line maple/no-effect-or-die -- `Website.Vite` requires `never` errors; every `plainFrom` here has a default.
 	Effect.orDie,
 )
 

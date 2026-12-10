@@ -1,0 +1,108 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import type { Html } from "effect/ui/html"
+import type { MapleRegion } from "@maple/domain/organization-regions"
+import { cn } from "@maple/ui/lib/utils"
+import { Array as Arr } from "effect"
+
+// Each region's flag on one 3:2 box (Effect UI), as onboarding's `region-flag`.
+
+const W = 60
+const H = 40
+
+const REGION_FLAG_COLORS = {
+	us: { primary: "#B22234", secondary: "#3C3B6E", white: "#FFFFFF" },
+	eu: { primary: "#003399", secondary: "#FFCC00" },
+} as const
+
+/** The flags' outline, drawn white at 14% so it shows on dark surfaces. */
+const OUTLINE = REGION_FLAG_COLORS.us.white
+
+const US_STRIPE = H / 13
+const US_CANTON_W = W * 0.4
+const US_CANTON_H = US_STRIPE * 7
+const US_STARS = Arr.flatMap(
+	Arr.makeBy(9, (row) => row),
+	(row) =>
+		Arr.makeBy(row % 2 === 0 ? 6 : 5, (col) => ({
+			cx: (row % 2 === 0 ? 2 : 4) * (US_CANTON_W / 24) + col * 4 * (US_CANTON_W / 24),
+			cy: (row + 1) * (US_CANTON_H / 10),
+		})),
+)
+
+const EU_OUTER = H / 18
+const EU_STAR_POINTS = Arr.join(
+	Arr.makeBy(10, (i) => {
+		const angle = -Math.PI / 2 + (i * Math.PI) / 5
+		const radius = i % 2 === 0 ? EU_OUTER : EU_OUTER * 0.382
+		return `${(radius * Math.cos(angle)).toFixed(3)},${(radius * Math.sin(angle)).toFixed(3)}`
+	}),
+	" ",
+)
+const EU_STARS = Arr.makeBy(12, (i) => {
+	const angle = (i * Math.PI) / 6
+	return { x: W / 2 + (H / 3) * Math.sin(angle), y: H / 2 - (H / 3) * Math.cos(angle) }
+})
+
+const usFlag = <M>(h: Html.H<M>) => {
+	const { primary, secondary, white } = REGION_FLAG_COLORS.us
+	return [
+		h.rect.attrs({ width: String(W), height: String(H), fill: white }),
+		...Arr.makeBy(7, (i) =>
+			h.rect.attrs({
+				y: String(i * 2 * US_STRIPE),
+				width: String(W),
+				height: String(US_STRIPE),
+				fill: primary,
+			}),
+		),
+		h.rect.attrs({ width: String(US_CANTON_W), height: String(US_CANTON_H), fill: secondary }),
+		...Arr.map(US_STARS, (star) =>
+			h.circle.attrs({ cx: String(star.cx), cy: String(star.cy), r: "0.55", fill: white }),
+		),
+	]
+}
+
+const euFlag = <M>(h: Html.H<M>) => {
+	const { primary, secondary } = REGION_FLAG_COLORS.eu
+	return [
+		h.rect.attrs({ width: String(W), height: String(H), fill: primary }),
+		...Arr.map(EU_STARS, (star) =>
+			h.polygon.attrs({
+				points: EU_STAR_POINTS,
+				transform: `translate(${star.x} ${star.y})`,
+				fill: secondary,
+			}),
+		),
+	]
+}
+
+/** The region's flag, rounded and outlined so it sits on dark surfaces. */
+export const RegionFlag = <M>(h: Html.H<M>, region: MapleRegion, className?: string) => {
+	const clipId = `region-flag-${region}`
+	return h.svg
+		.attrs({
+			viewBox: `0 0 ${W} ${H}`,
+			role: "img",
+			"aria-label": region === "eu" ? "Flag of the European Union" : "Flag of the United States",
+			class: cn("h-8 w-12 shrink-0", className),
+		})
+		.children(
+			h.defs.children(
+				h.clipPath
+					.attr("id", clipId)
+					.children(h.rect.attrs({ width: String(W), height: String(H), rx: "4" })),
+			),
+			h.g.attr("clip-path", `url(#${clipId})`).children(region === "eu" ? euFlag(h) : usFlag(h)),
+			h.rect.attrs({
+				x: "0.5",
+				y: "0.5",
+				width: String(W - 1),
+				height: String(H - 1),
+				rx: "3.5",
+				fill: "none",
+				stroke: OUTLINE,
+				"stroke-opacity": "0.14",
+			}),
+		)
+}

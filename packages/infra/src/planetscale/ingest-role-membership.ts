@@ -5,7 +5,6 @@ import { type SqlExecutor, withPgExecutor } from "@alchemy.run/sql/Migrations"
 import { stripSslQueryParams } from "@alchemy.run/sql/PostgresDriver"
 import * as planetscale from "@distilled.cloud/planetscale"
 import { Credentials } from "@distilled.cloud/planetscale/Credentials"
-import { INGEST_GATEWAY_ROLE, ingestRoleMembershipSql } from "@maple/db/roles"
 import { isResolved } from "alchemy/Diff"
 import * as Provider from "alchemy/Provider"
 import { Resource } from "alchemy/Resource"
@@ -98,57 +97,63 @@ const withAdminSession = <A, E, R>(
 				),
 	)
 
-const grant = (props: IngestRoleMembershipProps) =>
+export interface IngestRoleMembershipConfig {
+	readonly groupRole: string
+	readonly grantSql: (login: string) => string
+}
+
+const grant = (props: IngestRoleMembershipProps, config: IngestRoleMembershipConfig) =>
 	Effect.gen(function* () {
 		const { organization } = yield* yield* Credentials
 		yield* withAdminSession(
 			{ organization, database: props.database, branch: props.branch },
-			(executor) => executor.query(ingestRoleMembershipSql(props.login)),
+			(executor) => executor.query(config.grantSql(props.login)),
 		)
 		return {
 			loginId: props.loginId,
 			login: props.login,
-			groupRole: INGEST_GATEWAY_ROLE,
+			groupRole: config.groupRole,
 			url: props.url,
 		}
 	}).pipe(
 		Effect.mapError(
 			(cause) =>
 				new IngestRoleGrantError({
-					message: `could not grant ${INGEST_GATEWAY_ROLE} to the ingest login`,
+					message: `could not grant ${config.groupRole} to the ingest login`,
 					login: props.login,
 					cause,
 				}),
 		),
 	)
 
-export const IngestRoleMembershipProvider = Provider.succeed(IngestRoleMembership, {
-	diff: Effect.fn(function* ({ news, olds }) {
-		if (!isResolved(news)) return undefined
-		const same =
-			news.login === olds.login &&
-			news.loginId === olds.loginId &&
-			news.branch === olds.branch &&
-			news.database === olds.database &&
-			// State from before the URL was echoed has none; that is an update, not a crash.
-			Redacted.isRedacted(olds.url) &&
-			Redacted.value(news.url) === Redacted.value(olds.url)
-		return same ? undefined : ({ action: "update" } as const)
-	}),
-	read: Effect.fn(function* ({ output }) {
-		return output
-	}),
-	reconcile: Effect.fn(function* ({ news }) {
-		return yield* grant(news)
-	}),
-	// The login goes with its own role resource; nothing to revoke from a deleted login.
-	delete: () => Effect.void,
-})
+export const IngestRoleMembershipProvider = (config: IngestRoleMembershipConfig) =>
+	Provider.succeed(IngestRoleMembership, {
+		diff: Effect.fn(function* ({ news, olds }) {
+			if (!isResolved(news)) return undefined
+			const same =
+				news.login === olds.login &&
+				news.loginId === olds.loginId &&
+				news.branch === olds.branch &&
+				news.database === olds.database &&
+				// State from before the URL was echoed has none; that is an update, not a crash.
+				Redacted.isRedacted(olds.url) &&
+				Redacted.value(news.url) === Redacted.value(olds.url)
+			return same ? undefined : ({ action: "update" } as const)
+		}),
+		read: Effect.fn(function* ({ output }) {
+			return output
+		}),
+		reconcile: Effect.fn(function* ({ news }) {
+			return yield* grant(news, config)
+		}),
+		// The login goes with its own role resource; nothing to revoke from a deleted login.
+		delete: () => Effect.void,
+	})
 
 export class MapleDbProviders extends Provider.ProviderCollection<MapleDbProviders>()("MapleDb") {}
 
 /** Needs the hosted database's credentials and HTTP client, which its own providers layer exports. */
-export const mapleDbProviders = Layer.effect(
-	MapleDbProviders,
-	Provider.collection([IngestRoleMembership]),
-).pipe(Layer.provide(IngestRoleMembershipProvider))
+export const mapleDbProviders = (config: IngestRoleMembershipConfig) =>
+	Layer.effect(MapleDbProviders, Provider.collection([IngestRoleMembership])).pipe(
+		Layer.provide(IngestRoleMembershipProvider(config)),
+	)

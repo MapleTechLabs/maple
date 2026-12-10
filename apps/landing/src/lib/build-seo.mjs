@@ -21,12 +21,26 @@ export const withTrailingSlashes = (html, isPage) =>
 		return `${open}${pathname}/${cut === -1 ? "" : href.slice(cut)}${close}`
 	})
 
+/**
+ * Points links at the page their target declares canonical: an untranslated `/ja/` page or a
+ * moved-page stub would otherwise cost a redirect per click and per crawl.
+ */
+export const withCanonicalLinks = (html, canonicalOf) =>
+	html.replace(ANCHOR_HREF, (match, open, href, close) => {
+		if (!href.startsWith("/") || href.startsWith("//")) return match
+		const cut = href.search(/[?#]/)
+		const target = canonicalOf(cut === -1 ? href : href.slice(0, cut))
+		return target === undefined ? match : `${open}${target}${cut === -1 ? "" : href.slice(cut)}${close}`
+	})
+
 const attr = (tag, name) => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1]
 
 /** The canonical URL, hreflang alternates and last-modified date a page declares in its head. */
 export const headFacts = (html) => {
 	const links = html.match(/<link\b[^>]*>/g) ?? []
-	const canonical = links.map((tag) => (attr(tag, "rel") === "canonical" ? attr(tag, "href") : undefined)).find(Boolean)
+	const canonical = links
+		.map((tag) => (attr(tag, "rel") === "canonical" ? attr(tag, "href") : undefined))
+		.find(Boolean)
 	const alternates = links.flatMap((tag) => {
 		const lang = attr(tag, "hreflang")
 		const url = attr(tag, "href")
@@ -84,17 +98,36 @@ export const buildSeo = ({ site }) => ({
 			const dist = fileURLToPath(dir)
 			const seen = new Map()
 			const isPage = (pathname) => {
-				if (!seen.has(pathname)) seen.set(pathname, fs.existsSync(path.join(dist, pathname, "index.html")))
+				if (!seen.has(pathname))
+					seen.set(pathname, fs.existsSync(path.join(dist, pathname, "index.html")))
 				return seen.get(pathname)
+			}
+			const canonicals = new Map()
+			const canonicalOf = (pathname) => {
+				if (!canonicals.has(pathname)) {
+					const facts = builtPage(dist, site, `${site}${pathname}`)
+					const canonical = facts?.canonical ? new URL(facts.canonical).pathname : undefined
+					const trim = (value) => value.replace(/\/+$/, "")
+					canonicals.set(
+						pathname,
+						canonical && trim(canonical) !== trim(pathname) ? canonical : undefined,
+					)
+				}
+				return canonicals.get(pathname)
 			}
 			for (const file of htmlFiles(dist)) {
 				const html = fs.readFileSync(file, "utf8")
-				const fixed = withTrailingSlashes(html, isPage)
+				const fixed = withTrailingSlashes(withCanonicalLinks(html, canonicalOf), isPage)
 				if (fixed !== html) fs.writeFileSync(file, fixed)
 			}
 			const sitemap = path.join(dist, "sitemap-0.xml")
-			if (!fs.existsSync(sitemap) || !fs.readFileSync(sitemap, "utf8").includes(`<loc>${site}/</loc>`)) {
-				throw new Error(`build-seo: ${sitemap} does not list ${site}/, so the sitemap filter dropped the site`)
+			if (
+				!fs.existsSync(sitemap) ||
+				!fs.readFileSync(sitemap, "utf8").includes(`<loc>${site}/</loc>`)
+			) {
+				throw new Error(
+					`build-seo: ${sitemap} does not list ${site}/, so the sitemap filter dropped the site`,
+				)
 			}
 		},
 	},

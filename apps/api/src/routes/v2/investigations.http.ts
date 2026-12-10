@@ -130,8 +130,8 @@ const toInternalSubject = (subject: V2InvestigationCreateSubject): Investigation
 				contextRefs: subject.context_refs,
 			})
 
-const toInternalSnapshot = (snapshot: V2InvestigationCreateParams["snapshot"] | undefined) =>
-	snapshot === undefined ? undefined : Schema.decodeSync(InvestigationSubjectSnapshot)(snapshot)
+const toInternalSnapshot = (snapshot: NonNullable<V2InvestigationCreateParams["snapshot"]>) =>
+	Schema.decodeSync(InvestigationSubjectSnapshot)(snapshot)
 
 const toV2Investigation = Effect.fn("HttpV2Investigations.toV2Investigation")(function* (
 	doc: InvestigationDocument,
@@ -205,10 +205,12 @@ const serializeInvestigation = (doc: InvestigationDocument) =>
 export const manualStarter = (tenant: {
 	readonly userId: ManualStarter["userId"]
 	readonly roles: ManualStarter["roles"]
+	readonly permissions: ManualStarter["permissions"]
 	readonly scopes?: ReadonlyArray<string> | undefined
 }): ManualStarter => ({
 	userId: tenant.userId,
 	roles: tenant.roles,
+	permissions: tenant.permissions,
 	mayReadDataSources: scopeAllows(tenant.scopes, { family: "data_sources", access: "read" }),
 })
 

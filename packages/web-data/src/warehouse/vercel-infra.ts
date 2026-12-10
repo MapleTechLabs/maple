@@ -10,7 +10,7 @@ import {
 	VercelInfraWindowRequest,
 	VercelRealUsersDimension,
 } from "@maple/domain/http"
-import { formatWarehouseDateTime } from "@maple/query-engine"
+import { formatWarehouseDateTime } from "@maple/query-client"
 import { MapleInternalHttp } from "./warehouse-services"
 import { WarehouseDateTimeString, decodeInput, runWarehouseQuery } from "./effect-utils"
 
@@ -43,8 +43,8 @@ const present = <K extends string, V>(key: K, value: V | undefined): Partial<Rec
 
 /** The filter's two fields, or none: the request schemas take neither key when there is no filter. */
 const filterOf = (input: {
-	readonly filterBy?: VercelInfraBreakdownDimension
-	readonly filterValue?: string
+	readonly filterBy?: VercelInfraBreakdownDimension | undefined
+	readonly filterValue?: string | undefined
 }) =>
 	input.filterBy === undefined || input.filterValue === undefined
 		? {}
@@ -84,7 +84,10 @@ export type VercelWindowInput = (typeof WindowInputSchema)["Encoded"]
 export type VercelTimeseriesInput = (typeof TimeseriesInputSchema)["Encoded"]
 export type VercelProjectInput = (typeof ProjectInputSchema)["Encoded"]
 
-const resolveRange = (input: { startTime?: string; endTime?: string }, nowMillis: number) => ({
+const resolveRange = (
+	input: { startTime?: string | undefined; endTime?: string | undefined },
+	nowMillis: number,
+) => ({
 	startTime: input.startTime ?? formatWarehouseDateTime(nowMillis - 24 * 60 * 60 * 1000),
 	endTime: input.endTime ?? formatWarehouseDateTime(nowMillis),
 })

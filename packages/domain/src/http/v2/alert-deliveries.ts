@@ -1,3 +1,4 @@
+import { EndpointAccess, requires } from "../endpoint-access"
 import { HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api"
 import { Schema } from "effect"
 import {
@@ -42,7 +43,7 @@ export const V2AlertDelivery = Schema.Struct({
 	description:
 		"One notification delivery attempt produced by an alert rule. This is the canonical delivery-history resource used by both the dashboard and API clients.",
 })
-export type V2AlertDelivery = Schema.Schema.Type<typeof V2AlertDelivery>
+export type V2AlertDelivery = typeof V2AlertDelivery.Type
 
 const DeliveriesQuery = Schema.Struct({
 	...ListQuery.fields,
@@ -89,4 +90,5 @@ export class V2AlertDeliveriesApiGroup extends HttpApiGroup.make("alertDeliverie
 			title: "Alert Deliveries",
 			description: "Read-only notification delivery history for alert rules.",
 		}),
-	) {}
+	)
+	.annotate(EndpointAccess, requires("telemetry:read")) {}

@@ -30,6 +30,8 @@ import * as Datasources from "@maple/domain/tinybird/datasources"
 import { orgIdParam } from "../tables"
 import { containerRuntimeExpr, deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
 import { avgIfOrZero, facetAttrExpr, maxIfOrZero, type FacetOutput } from "./query-helpers"
+import { metricDeltaExpr } from "./metrics"
+import { finiteOrZero } from "./format"
 import type { SortDirection } from "./infra"
 import { Array as Arr } from "effect"
 
@@ -70,26 +72,26 @@ const CONTAINER_SORT_TIEBREAK: ReadonlyArray<[ContainerSortKey | "cpuPctPeak", S
 ]
 
 export interface ListContainersOpts {
-	search?: string
-	containerNames?: ReadonlyArray<string>
-	hostNames?: ReadonlyArray<string>
-	images?: ReadonlyArray<string>
-	composeProjects?: ReadonlyArray<string>
-	composeServices?: ReadonlyArray<string>
-	environments?: ReadonlyArray<string>
-	excludedContainerNames?: ReadonlyArray<string>
-	excludedHostNames?: ReadonlyArray<string>
-	excludedImages?: ReadonlyArray<string>
-	excludedComposeProjects?: ReadonlyArray<string>
-	excludedComposeServices?: ReadonlyArray<string>
-	excludedEnvironments?: ReadonlyArray<string>
+	search?: string | undefined
+	containerNames?: ReadonlyArray<string> | undefined
+	hostNames?: ReadonlyArray<string> | undefined
+	images?: ReadonlyArray<string> | undefined
+	composeProjects?: ReadonlyArray<string> | undefined
+	composeServices?: ReadonlyArray<string> | undefined
+	environments?: ReadonlyArray<string> | undefined
+	excludedContainerNames?: ReadonlyArray<string> | undefined
+	excludedHostNames?: ReadonlyArray<string> | undefined
+	excludedImages?: ReadonlyArray<string> | undefined
+	excludedComposeProjects?: ReadonlyArray<string> | undefined
+	excludedComposeServices?: ReadonlyArray<string> | undefined
+	excludedEnvironments?: ReadonlyArray<string> | undefined
 	/** Defaults to `saturation` — see ContainerSortKey. */
-	sortBy?: ContainerSortKey
-	sortDir?: SortDirection
+	sortBy?: ContainerSortKey | undefined
+	sortDir?: SortDirection | undefined
 	/** One-click fleet scope from the summary band. */
-	scope?: ContainerScope
-	limit?: number
-	offset?: number
+	scope?: ContainerScope | undefined
+	limit?: number | undefined
+	offset?: number | undefined
 }
 
 export interface ListContainersOutput {
@@ -113,10 +115,50 @@ export interface ListContainersOutput {
 	readonly uptimeSeconds: number
 	/** greatest(cpuPctPeak, memoryPctPeak). */
 	readonly saturation: number
+	/**
+	 * `container.memory.usage.total` peak and `.limit` (the host's memory when none is set), the pair
+	 * `container.memory.percent` divides; both 0 when the counters were not sent, the limit 0 when it
+	 * changed within the window.
+	 */
+	readonly memoryBytesPeak: number
+	readonly memoryLimitBytes: number
 }
 
+/**
+ * The memory byte counters, per (name, host), over the samples the list's filters select (an image
+ * filter keeps a reused name's old image out); docker_stats sends them as sums. The limit is given
+ * only while it held still, so the peak usage over it is the peak percent beside it; a container whose
+ * limit changed within the window gets 0, no figure, rather than a limit paired with another sample's
+ * usage.
+ */
+const containerMemoryBytesQuery = (opts: ListContainersOpts) =>
+	from(Datasources.metricsSum)
+		.select(($) => {
+			const isLimit = $.MetricName.eq("container.memory.usage.limit")
+			const limitMax = maxIfOrZero($.Value, isLimit)
+			return {
+				containerName: $.ResourceAttributes.get("container.name"),
+				hostName: $.ResourceAttributes.get("host.name"),
+				memoryBytesPeak: maxIfOrZero($.Value, $.MetricName.eq("container.memory.usage.total")),
+				memoryLimitBytes: CH.if_(
+					limitMax.eq(CH.ifNotFinite(CH.minIf($.Value, isLimit), 0)),
+					limitMax,
+					CH.lit(0),
+				),
+			}
+		})
+		.where(($) => [
+			...containerBaseConditions($, ["container.memory.usage.total", "container.memory.usage.limit"]),
+			...containerFilterConditions($, opts),
+		])
+		.groupBy("containerName", "hostName")
+
+type MetricColumns =
+	| ColumnAccessor<typeof Datasources.metricsGauge.columns>
+	| ColumnAccessor<typeof Datasources.metricsSum.columns>
+
 const containerBaseConditions = (
-	$: ColumnAccessor<typeof Datasources.metricsGauge.columns>,
+	$: MetricColumns,
 	metricNames: ReadonlyArray<string> = CONTAINER_METRIC_NAMES,
 ): Array<CH.Condition | undefined> => [
 	$.OrgId.eq(orgIdParam),
@@ -146,7 +188,7 @@ const CONTAINER_FACETS = [
 }>
 
 const containerFilterConditions = (
-	$: ColumnAccessor<typeof Datasources.metricsGauge.columns>,
+	$: MetricColumns,
 	opts: ListContainersOpts,
 ): Array<CH.Condition | undefined> => [
 	CH.when(opts.search, (v: string) =>
@@ -202,6 +244,9 @@ export function listContainersQuery(opts: ListContainersOpts = {}) {
 	// and scoping both operate on aggregates, and one code path beats saving a
 	// subquery ClickHouse flattens anyway.
 	return fromQuery(grouped, "containers")
+		.leftJoinQuery(containerMemoryBytesQuery(opts), "bytes", (c, bytes) =>
+			c.containerName.eq(bytes.containerName).and(c.hostName.eq(bytes.hostName)),
+		)
 		.select(($) => ({
 			containerName: $.containerName,
 			hostName: $.hostName,
@@ -219,6 +264,8 @@ export function listContainersQuery(opts: ListContainersOpts = {}) {
 			cpuLimitCores: $.cpuLimitCores,
 			uptimeSeconds: $.uptimeSeconds,
 			saturation: $.saturation,
+			memoryBytesPeak: finiteOrZero($.bytes.memoryBytesPeak),
+			memoryLimitBytes: finiteOrZero($.bytes.memoryLimitBytes),
 		}))
 		.where(($) => [opts.scope ? containerScopeCondition($, opts.scope) : undefined])
 		.orderBy(...(orderBy as Array<[never, SortDirection]>))
@@ -291,7 +338,7 @@ export function listContainersSummaryQuery(opts: ListContainersOpts = {}) {
 export interface ContainerDetailSummaryOpts {
 	containerName: string
 	/** Optional narrowing — container names collide across hosts. */
-	hostName?: string
+	hostName?: string | undefined
 }
 
 export interface ContainerDetailSummaryOutput {
@@ -347,7 +394,7 @@ export function containerDetailSummaryQuery(opts: ContainerDetailSummaryOpts) {
 
 export interface ContainerCountersSummaryOpts {
 	containerName: string
-	hostName?: string
+	hostName?: string | undefined
 }
 
 export interface ContainerCountersSummaryOutput {
@@ -367,7 +414,14 @@ export function containerCountersSummaryQuery(opts: ContainerCountersSummaryOpts
 		.select(($) => ({
 			hostName: $.ResourceAttributes.get("host.name"),
 			memoryBytesAvg: avgIfOrZero($.Value, $.MetricName.eq("container.memory.usage.total")),
-			memoryLimitBytes: maxIfOrZero($.Value, $.MetricName.eq("container.memory.usage.limit")),
+			// Given only while it held still, so the average bytes over it are the average percent.
+			memoryLimitBytes: CH.if_(
+				maxIfOrZero($.Value, $.MetricName.eq("container.memory.usage.limit")).eq(
+					CH.ifNotFinite(CH.minIf($.Value, $.MetricName.eq("container.memory.usage.limit")), 0),
+				),
+				maxIfOrZero($.Value, $.MetricName.eq("container.memory.usage.limit")),
+				CH.lit(0),
+			),
 			restartsDelta: CH.ifNotFinite(
 				CH.maxIf($.Value, $.MetricName.eq("container.restarts")).sub(
 					CH.minIf($.Value, $.MetricName.eq("container.restarts")),
@@ -444,10 +498,13 @@ export function containerGaugeTimeseriesQuery(opts: ContainerGaugeTimeseriesOpts
 		.format("JSON")
 }
 
-// Container sum time-series — metrics_sum families. Cumulative counters
-// (network, block IO) surface bucketed sums: the UI renders relative shape,
-// not exact bytes/sec. Sampled non-monotonic sums (memory bytes) must set `average`
-// instead: summing samples would inflate the chart by samples-per-bucket.
+// Container sum time-series — metrics_sum families. Sampled non-monotonic sums
+// (memory bytes) set `average: true` so samples per bucket are averaged rather
+// than summed. Cumulative counters (network, block IO) compute reset-aware
+// bytes/sec rates using `metricDeltaExpr` (matching `hostNetworkTimeseriesQuery`).
+
+const COUNTER_LOOKBACK_SECONDS = 300
+const mapSort = CH.defineUntypedFn<[CH.Expr<unknown>]>("mapSort")
 
 export interface ContainerSumTimeseriesOpts {
 	containerName: string
@@ -493,6 +550,110 @@ export function containerSumTimeseriesQuery(opts: ContainerSumTimeseriesOpts) {
 			$.ResourceAttributes.get("k8s.pod.name").eq(""),
 			$.MetricName.in_(...opts.metricNames),
 		])
+		.groupBy("bucket", "attributeValue")
+		.orderBy(["bucket", "asc"])
+		.format("JSON")
+}
+
+/**
+ * Reset-aware per-second rate time series for cumulative container counters
+ * (Docker network rx/tx bytes and block I/O bytes), mirroring `hostNetworkTimeseriesQuery`.
+ */
+export function containerCounterRateTimeseriesQuery(opts: Omit<ContainerSumTimeseriesOpts, "average">) {
+	const labels = opts.metricLabels
+	const deltas = from(Datasources.metricsSum)
+		.select(($) => {
+			const attributesHash = CH.cityHash64(mapSort($.Attributes))
+			const resourceHash = CH.cityHash64(mapSort($.ResourceAttributes))
+			const previousSample = CH.windowSpec({
+				partitionBy: [$.ServiceName, $.MetricName, attributesHash, resourceHash],
+				orderBy: [[$.TimeUnix, "asc"]],
+				frame: CH.rowsBetween(CH.preceding(1), CH.currentRow),
+			})
+			const previousTime = CH.over(CH.lagInFrame($.TimeUnix, 1, $.TimeUnix), previousSample)
+			const isDelta = CH.dynamicColumn<number>("AggregationTemporality").eq(1)
+			const secondsSince = (fromTime: CH.Expr<DateTime.Utc>) =>
+				CH.toUnixTimestamp64Nano($.TimeUnix).div(1e9).sub(CH.toUnixTimestamp64Nano(fromTime).div(1e9))
+			return {
+				TimeUnix: $.TimeUnix,
+				attributeValue:
+					labels !== undefined && labels.length > 0
+						? CH.multiIf(
+								Arr.map(
+									labels,
+									([metricName, label]) =>
+										[$.MetricName.eq(metricName), CH.lit(label)] as const,
+								),
+								CH.lit(""),
+							)
+						: opts.groupByAttributeKey
+							? $.Attributes.get(opts.groupByAttributeKey)
+							: CH.lit(""),
+				// Diff each container.id incarnation independently via `resourceHash` above, then
+				// group by logical (host, container, attributes) series so recreated incarnations
+				// inside one bucket combine across non-overlapping time instead of double-counting.
+				series: CH.cityHash64(
+					$.ServiceName,
+					$.MetricName,
+					attributesHash,
+					$.ResourceAttributes.get("host.name"),
+					$.ResourceAttributes.get("container.name"),
+				),
+				delta: metricDeltaExpr({
+					value: $.Value,
+					previousValue: CH.over(CH.lagInFrame($.Value, 1, $.Value), previousSample),
+					startTime: $.StartTimeUnix,
+					previousTime,
+					time: $.TimeUnix,
+					isDeltaTemporality: isDelta,
+				}),
+				elapsedSeconds: CH.multiIf(
+					[
+						[
+							$.StartTimeUnix.lt($.TimeUnix).and(
+								CH.or(
+									isDelta.and(CH.toUnixTimestamp64Nano($.StartTimeUnix).gt(0)),
+									$.StartTimeUnix.gt(previousTime),
+								),
+							),
+							secondsSince($.StartTimeUnix),
+						],
+					],
+					secondsSince(previousTime),
+				),
+			}
+		})
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			$.TimeUnix.gte(
+				CH.intervalSub(
+					param.dateTime("startTime"),
+					CH.greatest_(param.int("bucketSeconds"), CH.lit(COUNTER_LOOKBACK_SECONDS)),
+				),
+			),
+			$.TimeUnix.lte(param.dateTime("endTime")),
+			$.ResourceAttributes.get("container.name").eq(opts.containerName),
+			CH.when(opts.hostName, (v: string) => $.ResourceAttributes.get("host.name").eq(v)),
+			$.ResourceAttributes.get("k8s.pod.name").eq(""),
+			$.MetricName.in_(...opts.metricNames),
+		])
+
+	const seriesRates = fromQuery(deltas, "deltas")
+		.select(($) => ({
+			bucket: CH.toStartOfInterval($.TimeUnix, param.int("bucketSeconds")),
+			attributeValue: $.attributeValue,
+			series: $.series,
+			rate: CH.sum($.delta).div(CH.sum($.elapsedSeconds)),
+		}))
+		.where(($) => [$.TimeUnix.gte(param.dateTime("startTime")), $.elapsedSeconds.gt(0)])
+		.groupBy("bucket", "attributeValue", "series")
+
+	return fromQuery(seriesRates, "series_rates")
+		.select(($) => ({
+			bucket: $.bucket,
+			attributeValue: $.attributeValue,
+			sumValue: finiteOrZero(CH.sum($.rate)),
+		}))
 		.groupBy("bucket", "attributeValue")
 		.orderBy(["bucket", "asc"])
 		.format("JSON")

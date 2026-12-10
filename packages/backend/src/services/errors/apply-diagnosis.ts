@@ -14,6 +14,7 @@ import {
 	type InvestigationSubjectType,
 	type OrgId,
 } from "@maple/domain/http"
+import { INVESTIGATION_TRANSITIONS } from "@maple/domain/investigation-lifecycle"
 import { ErrorIssueEventId, ErrorIssueId, type InvestigationId } from "@maple/primitives"
 import { createHash } from "node:crypto"
 import { Effect, identity, Option, Schema, Array as Arr, String as Str } from "effect"
@@ -99,15 +100,9 @@ export interface ApplyDiagnosisInput {
 export type DiagnosisOutcome = "applied" | "dropped"
 
 /**
- * A diagnosis lands on a run still going, or supersedes an earlier verdict (an attended
- * follow-up). A run already `failed` (the stale sweep gave up on it) or `resolved` by a person
- * keeps its state: the late report is dropped, not written.
+ * A report outside the transition's `from` set (a run the stale sweep failed, or one a person
+ * resolved) keeps its state: the late write is dropped, not applied.
  */
-const DIAGNOSABLE_STATUSES = ["investigating", "diagnosed", "inconclusive"] as const
-
-/** A partial only ever closes out the autonomous pass that is still running. */
-const PARTIAL_STATUSES = ["investigating"] as const
-
 const dropLateWrite = (
 	investigationId: InvestigationId,
 	to: InvestigationStatus,
@@ -143,7 +138,7 @@ const writeDiagnosis = (orm: MapleDb, input: ApplyDiagnosisInput) =>
 		const landed = yield* dropLateWrite(
 			input.investigationId,
 			"diagnosed",
-			DIAGNOSABLE_STATUSES,
+			INVESTIGATION_TRANSITIONS.diagnose.from,
 			(from) =>
 				orm.run(
 					PG.update(Investigations)
@@ -274,31 +269,35 @@ export interface ApplyInconclusiveInput {
  *   render in a destructive box. The report replaces it.
  */
 const writeInconclusive = (orm: MapleDb, input: ApplyInconclusiveInput) =>
-	dropLateWrite(input.investigationId, "inconclusive", PARTIAL_STATUSES, (from) =>
-		orm.run(
-			PG.update(Investigations)
-				.set({
-					status: "inconclusive",
-					reportJson: input.report,
-					severity: null,
-					// Always low, whatever the report says. Nothing was established, and a
-					// partial that claims medium confidence in a lead is a promotion nobody
-					// made, reintroduced one layer down.
-					confidence: "low",
-					model: input.model,
-					inputTokens: input.inputTokens,
-					outputTokens: input.outputTokens,
-					error: null,
-					diagnosedAt: null,
-					updatedAt: input.nowMs,
-				})
-				.where(($) => [
-					$.orgId.eq(input.orgId),
-					$.id.eq(input.investigationId),
-					$.status.in_(...from),
-				])
-				.returning("id"),
-		),
+	dropLateWrite(
+		input.investigationId,
+		"inconclusive",
+		INVESTIGATION_TRANSITIONS.concludePartial.from,
+		(from) =>
+			orm.run(
+				PG.update(Investigations)
+					.set({
+						status: "inconclusive",
+						reportJson: input.report,
+						severity: null,
+						// Always low, whatever the report says. Nothing was established, and a
+						// partial that claims medium confidence in a lead is a promotion nobody
+						// made, reintroduced one layer down.
+						confidence: "low",
+						model: input.model,
+						inputTokens: input.inputTokens,
+						outputTokens: input.outputTokens,
+						error: null,
+						diagnosedAt: null,
+						updatedAt: input.nowMs,
+					})
+					.where(($) => [
+						$.orgId.eq(input.orgId),
+						$.id.eq(input.investigationId),
+						$.status.in_(...from),
+					])
+					.returning("id"),
+			),
 	)
 
 /**

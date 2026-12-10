@@ -1,24 +1,19 @@
+import * as Policy from "@maple/domain/policy"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Array as Arr, ConfigProvider, Effect, Exit, Layer, Schema } from "effect"
+import { Array as Arr, ConfigProvider, Effect, Layer, Schema } from "effect"
 import { HttpClient } from "effect/http"
-import {
-	DISABLED_ORGANIZATION_FEATURE_FLAGS,
-	ENABLED_ORGANIZATION_FEATURE_FLAGS,
-	type OrganizationFeatureFlags,
-} from "@maple/domain/organization-feature-flags"
 import { RoleName, type TenantContext, WarehouseUpstreamError } from "@maple/domain/http"
-import { AwsAccountId, AwsRegion, OrgId, UserId } from "@maple/primitives"
+import { AwsAccountId, AwsRegion, GcpLocation, GcpProjectId, OrgId, UserId } from "@maple/primitives"
 import { CH } from "@maple/query-engine"
-import { compiledQueryOf } from "@maple/query-engine/execution"
 import { Env } from "@maple/backend/platform/Env"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
+import { compiledQueryReading, makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { AwsConnectionService } from "../integrations/AwsConnectionService"
+import { GcpConnectorService } from "../integrations/GcpConnectorService"
 import { MAPLE_TEST_OIDC_KEY, makeFakeAws } from "../integrations/aws/fake-aws"
 import { affectedServicesOf, CloudSecurityReadService } from "./CloudSecurityReadService"
-import { type CloudFindingWrite, CloudSecurityStore } from "./CloudSecurityStore"
+import { type AwsFindingWrite, CloudSecurityStore } from "./CloudSecurityStore"
 
 const trackedDbs: TestDb[] = []
 afterEach(() => cleanupTestDbs(trackedDbs))
@@ -44,17 +39,17 @@ const tenant: TenantContext = {
 	orgId,
 	userId,
 	roles: [Schema.decodeSync(RoleName)("org:admin")],
+	permissions: Policy.grantsOf([Schema.decodeSync(RoleName)("org:admin")]),
 	authMode: "self_hosted",
 }
 
 type Warehouse = "answers" | "fails" | "capped"
 
-const makeWorld = (flags: OrganizationFeatureFlags, warehouse: Warehouse = "answers") => {
+const makeWorld = (warehouse: Warehouse = "answers") => {
 	const testDb = createTestDb(trackedDbs)
 	const reads: Array<string> = []
 	const warehouseStub = makeWarehouseServiceStub({
-		compiledQuery: (_tenant, compiled) => {
-			const query = compiledQueryOf(compiled)
+		compiledQuery: compiledQueryReading((query) => {
 			reads.push(query.sql)
 			return warehouse === "fails"
 				? Effect.fail(
@@ -64,45 +59,41 @@ const makeWorld = (flags: OrganizationFeatureFlags, warehouse: Warehouse = "answ
 						}),
 					)
 				: warehouse === "capped"
-					? query
-							.decodeRows(
-								Arr.makeBy(CH.CLOUD_RESOURCE_SERVICES_MAX_ROWS + 1, (index) => ({
-									match: matchTag("host.id", "", "i-0abc1234def567890"),
-									service: `service-${index}`,
-									requests: "1",
-								})),
-							)
-							.pipe(Effect.orDie)
-					: query
-							.decodeRows([
-								{
-									match: matchTag("host.id", "", "i-0abc1234def567890"),
-									service: "checkout-api",
-									requests: "1200",
-								},
-								{
-									match: matchTag("host.id", "", "i-0abc1234def567890"),
-									service: "cart",
-									requests: "40",
-								},
-								{
-									match: matchTag("faas.name", "111111111111/us-east-1", "checkout-fn"),
-									service: "payments",
-									requests: "9",
-								},
-							])
-							.pipe(Effect.orDie)
-		},
+					? Effect.succeed(
+							Arr.makeBy(CH.CLOUD_RESOURCE_SERVICES_MAX_ROWS + 1, (index) => ({
+								match: matchTag("host.id", "", "i-0abc1234def567890"),
+								service: `service-${index}`,
+								requests: "1",
+							})),
+						)
+					: Effect.succeed([
+							{
+								match: matchTag("host.id", "", "i-0abc1234def567890"),
+								service: "checkout-api",
+								requests: "1200",
+							},
+							{
+								match: matchTag("host.id", "", "i-0abc1234def567890"),
+								service: "cart",
+								requests: "40",
+							},
+							{
+								match: matchTag("faas.name", "111111111111/us-east-1", "checkout-fn"),
+								service: "payments",
+								requests: "9",
+							},
+						])
+		}),
 	})
 	const layer = Layer.effect(CloudSecurityReadService, CloudSecurityReadService.make).pipe(
 		Layer.provideMerge(
 			Layer.mergeAll(
 				CloudSecurityStore.layer,
 				Layer.effect(AwsConnectionService, AwsConnectionService.make),
+				Layer.effect(GcpConnectorService, GcpConnectorService.make),
 			),
 		),
 		Layer.provide(Layer.succeed(WarehouseQueryService, warehouseStub)),
-		Layer.provide(OrganizationFeatureFlagsService.fixed(flags)),
 		Layer.provide(testDb.layer),
 		Layer.provide(Env.layer),
 		Layer.provide(Layer.succeed(HttpClient.HttpClient, makeFakeAws().client)),
@@ -111,7 +102,7 @@ const makeWorld = (flags: OrganizationFeatureFlags, warehouse: Warehouse = "answ
 	return { testDb, layer, reads }
 }
 
-const connect = (modules: ReadonlyArray<"security" | "metrics">) =>
+const connect = (modules: ReadonlyArray<"security">) =>
 	AwsConnectionService.use((connections) =>
 		connections.create(orgId, userId, {
 			accountId: Schema.decodeSync(AwsAccountId)("111111111111"),
@@ -121,12 +112,13 @@ const connect = (modules: ReadonlyArray<"security" | "metrics">) =>
 
 const finding = (
 	connection: {
-		readonly id: CloudFindingWrite["connectionId"]
-		readonly accountId: CloudFindingWrite["accountId"]
+		readonly id: AwsFindingWrite["connectionId"]
+		readonly accountId: AwsFindingWrite["accountId"]
 	},
-	overrides: Partial<CloudFindingWrite> = {},
-): CloudFindingWrite => ({
+	overrides: Partial<AwsFindingWrite> = {},
+): AwsFindingWrite => ({
 	orgId,
+	provider: "aws" as const,
 	connectionId: connection.id,
 	accountId: connection.accountId,
 	region,
@@ -207,19 +199,8 @@ describe("affectedServicesOf", () => {
 })
 
 describe("CloudSecurityReadService", () => {
-	it.effect("refuses an org outside the cloudSecurity rollout", () => {
-		const world = makeWorld(DISABLED_ORGANIZATION_FEATURE_FLAGS)
-		return Effect.gen(function* () {
-			const reads = yield* CloudSecurityReadService
-			const exit = yield* Effect.exit(reads.overview(tenant))
-			assert.isTrue(Exit.isFailure(exit))
-			const listed = yield* Effect.flip(reads.listFindings(tenant, {}))
-			assert.strictEqual(listed._tag, "@maple/http/errors/CloudSecurityDisabledError")
-		}).pipe(Effect.provide(world.layer))
-	})
-
 	it.effect("lists findings with the services that carried their resource", () => {
-		const world = makeWorld(ENABLED_ORGANIZATION_FEATURE_FLAGS)
+		const world = makeWorld()
 		return Effect.gen(function* () {
 			const store = yield* CloudSecurityStore
 			const reads = yield* CloudSecurityReadService
@@ -254,7 +235,7 @@ describe("CloudSecurityReadService", () => {
 	})
 
 	it.effect("asks for a function name once per account and region it is named in", () => {
-		const world = makeWorld(ENABLED_ORGANIZATION_FEATURE_FLAGS)
+		const world = makeWorld()
 		return Effect.gen(function* () {
 			const store = yield* CloudSecurityStore
 			const reads = yield* CloudSecurityReadService
@@ -279,7 +260,7 @@ describe("CloudSecurityReadService", () => {
 	})
 
 	it.effect("still lists findings, flagged unmatched, when the warehouse fails", () => {
-		const world = makeWorld(ENABLED_ORGANIZATION_FEATURE_FLAGS, "fails")
+		const world = makeWorld("fails")
 		return Effect.gen(function* () {
 			const store = yield* CloudSecurityStore
 			const reads = yield* CloudSecurityReadService
@@ -294,7 +275,7 @@ describe("CloudSecurityReadService", () => {
 	it.effect(
 		"flags a capped telemetry answer unmatched, since a resource may have lost its services",
 		() => {
-			const world = makeWorld(ENABLED_ORGANIZATION_FEATURE_FLAGS, "capped")
+			const world = makeWorld("capped")
 			return Effect.gen(function* () {
 				const store = yield* CloudSecurityStore
 				const reads = yield* CloudSecurityReadService
@@ -307,7 +288,7 @@ describe("CloudSecurityReadService", () => {
 	)
 
 	it.effect("reads no telemetry for an empty page", () => {
-		const world = makeWorld(ENABLED_ORGANIZATION_FEATURE_FLAGS)
+		const world = makeWorld()
 		return Effect.gen(function* () {
 			const reads = yield* CloudSecurityReadService
 			const page = yield* reads.listFindings(tenant, {})
@@ -319,13 +300,14 @@ describe("CloudSecurityReadService", () => {
 	it.effect(
 		"says whether each connection asks for the security module and whether the role grants it",
 		() => {
-			const world = makeWorld(ENABLED_ORGANIZATION_FEATURE_FLAGS)
+			const world = makeWorld()
 			return Effect.gen(function* () {
 				const reads = yield* CloudSecurityReadService
 				const store = yield* CloudSecurityStore
 				const connection = yield* connect(["security"])
 				yield* store.recordServiceState({
 					orgId,
+					provider: "aws" as const,
 					connectionId: connection.id,
 					region,
 					source: "inspector",
@@ -358,8 +340,50 @@ describe("CloudSecurityReadService", () => {
 		},
 	)
 
+	it.effect("lists GCP connectors: requested until a findings read gets through, then granted", () => {
+		const world = makeWorld()
+		return Effect.gen(function* () {
+			const reads = yield* CloudSecurityReadService
+			const store = yield* CloudSecurityStore
+			const gcp = yield* GcpConnectorService
+			const project = Schema.decodeSync(GcpProjectId)("acme-prod")
+			const connector = yield* gcp.create(orgId, userId, {
+				scopeType: "project",
+				scopeId: project,
+				projectId: project,
+				logsEnabled: true,
+				metricsEnabled: false,
+				securityEnabled: false,
+			})
+			const modules = Effect.map(reads.overview(tenant), (overview) =>
+				Arr.map(overview.connections, (c) => [c.provider, c.module]),
+			)
+			assert.deepStrictEqual(yield* modules, [["gcp", "not_requested"]])
+			yield* Effect.promise(() =>
+				world.testDb.pglite.query(`UPDATE gcp_connectors SET security_enabled = true`),
+			)
+			const state = (value: "denied" | "enabled") =>
+				store.recordServiceState({
+					orgId,
+					provider: "gcp",
+					connectionId: connector.id,
+					region: Schema.decodeSync(GcpLocation)("global"),
+					source: "security_command_center",
+					state: value,
+					cursorAt: null,
+					windowMs: null,
+					lastError: null,
+					checkedAt: 7,
+				})
+			yield* state("denied")
+			assert.deepStrictEqual(yield* modules, [["gcp", "requested"]])
+			yield* state("enabled")
+			assert.deepStrictEqual(yield* modules, [["gcp", "granted"]])
+		}).pipe(Effect.provide(world.layer))
+	})
+
 	it.effect("answers not found for a finding outside the org's store", () => {
-		const world = makeWorld(ENABLED_ORGANIZATION_FEATURE_FLAGS)
+		const world = makeWorld()
 		return Effect.gen(function* () {
 			const reads = yield* CloudSecurityReadService
 			const connection = yield* connect(["security"])
@@ -376,7 +400,7 @@ describe("CloudSecurityReadService", () => {
 	})
 
 	it.effect("returns one finding with its detail and affected services", () => {
-		const world = makeWorld(ENABLED_ORGANIZATION_FEATURE_FLAGS)
+		const world = makeWorld()
 		return Effect.gen(function* () {
 			const store = yield* CloudSecurityStore
 			const reads = yield* CloudSecurityReadService

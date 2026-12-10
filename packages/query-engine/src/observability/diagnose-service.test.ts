@@ -19,7 +19,8 @@ const run = (rowsByPipe: Record<string, ReadonlyArray<Record<string, unknown>>>,
 			return Effect.succeed({ data: (rowsByPipe[pipe] ?? []) as ReadonlyArray<never> })
 		},
 	}
-	return diagnoseService({ serviceName: "checkout", timeRange, environment }).pipe(
+	const input = { serviceName: "checkout", timeRange }
+	return diagnoseService(environment === undefined ? input : { ...input, environment }).pipe(
 		Effect.provideService(WarehouseExecutor, executor),
 		Effect.map((result) => ({ result, calls })),
 	)
@@ -78,6 +79,13 @@ describe("diagnoseService", () => {
 			]) {
 				assert.strictEqual(envOf(pipe), "production", pipe)
 			}
+			const overviewParams = Option.getOrUndefined(
+				Option.map(
+					Arr.findFirst(calls, (c) => c.pipe === "service_overview"),
+					(c) => c.params,
+				),
+			)
+			assert.strictEqual(overviewParams?.service_name, "checkout")
 		}),
 	)
 })

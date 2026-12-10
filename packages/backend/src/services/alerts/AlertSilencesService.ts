@@ -14,7 +14,6 @@ import {
 	type AlertSilenceStatus,
 	type AlertSilenceUpdateRequest,
 	type OrgId,
-	type RoleName,
 	type UserId,
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
@@ -24,7 +23,7 @@ import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { timestampMs } from "@maple/backend/platform/time"
 import * as Policy from "@maple/domain/policy"
-import { makePersistenceError } from "./alert-persistence"
+import { makePersistenceError, validationError } from "./alert-persistence"
 import { AlertRuntime } from "./AlertRuntime"
 import { selectSilences, silenceRowToDocument, type StoredSilenceRow } from "./alert-silence-store"
 
@@ -55,7 +54,7 @@ export interface AlertSilencesServiceApi {
 	readonly create: (
 		orgId: OrgId,
 		userId: UserId,
-		roles: ReadonlyArray<RoleName>,
+		permissions: Policy.Grants,
 		request: AlertSilenceCreateRequest,
 	) => Effect.Effect<
 		AlertSilenceDocument,
@@ -64,7 +63,7 @@ export interface AlertSilencesServiceApi {
 	readonly update: (
 		orgId: OrgId,
 		userId: UserId,
-		roles: ReadonlyArray<RoleName>,
+		permissions: Policy.Grants,
 		silenceId: AlertSilenceId,
 		request: AlertSilenceUpdateRequest,
 	) => Effect.Effect<
@@ -75,15 +74,13 @@ export interface AlertSilencesServiceApi {
 	readonly end: (
 		orgId: OrgId,
 		userId: UserId,
-		roles: ReadonlyArray<RoleName>,
+		permissions: Policy.Grants,
 		silenceId: AlertSilenceId,
 	) => Effect.Effect<
 		AlertSilenceDocument,
 		AlertForbiddenError | AlertValidationError | AlertPersistenceError | AlertSilenceNotFoundError
 	>
 }
-
-const validationError = (message: string) => new AlertValidationError({ message, details: [message] })
 
 export class AlertSilencesService extends Context.Service<AlertSilencesService, AlertSilencesServiceApi>()(
 	"@maple/backend/services/alerts/AlertSilencesService",
@@ -93,14 +90,13 @@ export class AlertSilencesService extends Context.Service<AlertSilencesService, 
 			const runtime = yield* AlertRuntime
 			const dbExecute = makeDbExecute(database, "AlertSilencesService", makePersistenceError)
 
-			const requireManage = (roles: ReadonlyArray<RoleName>) =>
+			const requireManage = (permissions: Policy.Grants) =>
 				Policy.check(
-					roles,
+					permissions,
 					"alerts:manage",
 					(denial) =>
 						new AlertForbiddenError({
 							message: denial.message,
-							...(roles.length > 0 ? { roles: [...roles] } : undefined),
 						}),
 				)
 
@@ -230,10 +226,10 @@ export class AlertSilencesService extends Context.Service<AlertSilencesService, 
 			const create = Effect.fn("AlertSilencesService.create")(function* (
 				orgId: OrgId,
 				userId: UserId,
-				roles: ReadonlyArray<RoleName>,
+				permissions: Policy.Grants,
 				request: AlertSilenceCreateRequest,
 			) {
-				yield* requireManage(roles)
+				yield* requireManage(permissions)
 				const nowMs = yield* runtime.now
 				const requestedStart = request.startsAt === undefined ? nowMs : timestampMs(request.startsAt)
 				if (requestedStart < nowMs - START_SKEW_MS)
@@ -284,11 +280,11 @@ export class AlertSilencesService extends Context.Service<AlertSilencesService, 
 			const update = Effect.fn("AlertSilencesService.update")(function* (
 				orgId: OrgId,
 				userId: UserId,
-				roles: ReadonlyArray<RoleName>,
+				permissions: Policy.Grants,
 				silenceId: AlertSilenceId,
 				request: AlertSilenceUpdateRequest,
 			) {
-				yield* requireManage(roles)
+				yield* requireManage(permissions)
 				const nowMs = yield* runtime.now
 				const current = yield* findRow(orgId, silenceId)
 				yield* requireUnmanaged(orgId, current)
@@ -337,10 +333,10 @@ export class AlertSilencesService extends Context.Service<AlertSilencesService, 
 			const end = Effect.fn("AlertSilencesService.end")(function* (
 				orgId: OrgId,
 				userId: UserId,
-				roles: ReadonlyArray<RoleName>,
+				permissions: Policy.Grants,
 				silenceId: AlertSilenceId,
 			) {
-				yield* requireManage(roles)
+				yield* requireManage(permissions)
 				const nowMs = yield* runtime.now
 				const current = yield* findRow(orgId, silenceId)
 				yield* requireUnmanaged(orgId, current)

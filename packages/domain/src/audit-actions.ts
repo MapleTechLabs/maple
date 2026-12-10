@@ -25,6 +25,10 @@ export const AuditResources = {
 		prefix: PublicIdPrefixes.alertDestination,
 		verbs: ["created", "updated", "deleted", "disabled"],
 	},
+	alert_incident: {
+		prefix: PublicIdPrefixes.alertIncident,
+		verbs: ["acknowledged", "unacknowledged", "resolved"],
+	},
 	alert_rule: { prefix: PublicIdPrefixes.alertRule, verbs: ["created", "updated", "deleted"] },
 	alert_silence: { prefix: PublicIdPrefixes.alertSilence, verbs: ["created", "updated", "ended"] },
 	alert_maintenance_window: {
@@ -34,14 +38,21 @@ export const AuditResources = {
 	anomaly_incident: { prefix: PublicIdPrefixes.anomalyIncident, verbs: ["resolved"] },
 	/** Org-singleton settings, no resource id. */
 	anomaly_settings: { verbs: ["updated"] },
+	/** The organization's retention, or one source's (`source_updated`, the source id in `metadata`). */
+	retention: { verbs: ["updated", "source_updated"] },
 	/** Refused requests, recorded by the auth layers; the route is in `metadata`. */
 	api: { verbs: ["request"] },
 	api_key: { prefix: PublicIdPrefixes.apiKey, verbs: ["created", "rolled", "revoked"] },
+	/** Reads of the organization's audit log, recorded by the auth layers via `AuditedRead`. */
+	audit_log: { verbs: ["read"] },
 	attribute_mapping: {
 		prefix: PublicIdPrefixes.attributeMapping,
 		verbs: ["created", "updated", "deleted"],
 	},
 	ingest_rule: { prefix: PublicIdPrefixes.ingestRule, verbs: ["created", "updated", "deleted"] },
+	/** An uploaded JavaScript source map; its path and release are in `metadata`. */
+	source_map: { prefix: PublicIdPrefixes.sourceMap, verbs: ["uploaded", "deleted"] },
+	deployment: { prefix: PublicIdPrefixes.deployment, verbs: ["recorded"] },
 	/** External data sources; `metadata` says whether a secret changed, never its value. */
 	data_source: {
 		prefix: PublicIdPrefixes.dataSource,
@@ -106,9 +117,17 @@ export const AuditResources = {
 		prefix: PublicIdPrefixes.escalationChain,
 		verbs: ["created", "updated", "deleted"],
 	},
+	alert_flow: {
+		prefix: PublicIdPrefixes.alertFlow,
+		verbs: ["created", "updated", "deleted"],
+	},
+	alert_flow_run: {
+		prefix: PublicIdPrefixes.alertFlowRun,
+		verbs: ["cancelled"],
+	},
 	oncall_schedule: {
 		prefix: PublicIdPrefixes.oncallSchedule,
-		verbs: ["created", "updated", "deleted"],
+		verbs: ["created", "updated", "deleted", "calendar_feed_created", "calendar_feed_deleted"],
 	},
 	oncall_override: {
 		prefix: PublicIdPrefixes.oncallOverride,
@@ -136,8 +155,11 @@ export const AuditResources = {
 		prefix: PublicIdPrefixes.source,
 		verbs: ["created", "updated", "paused", "resumed", "rolled", "deleted"],
 	},
-	/** Org-singleton public/private pair; which one rolled is in `metadata`. */
-	ingest_key: { verbs: ["rolled"] },
+	/**
+	 * Org-singleton public/private pair; which one rolled is in `metadata`.
+	 * `private_read` records reading the private key, never the key itself.
+	 */
+	ingest_key: { verbs: ["rolled", "private_read"] },
 	/** An MCP client's OAuth grant; the client and the member who approved it are in `metadata`. */
 	mcp_connection: { prefix: PublicIdPrefixes.mcpConnection, verbs: ["granted", "revoked"] },
 	/** A `maple auth login` approved in the dashboard; the device name is in `metadata`. */
@@ -186,6 +208,8 @@ export const AuditResources = {
 	cost_source_key: { verbs: ["updated", "deleted"] },
 	/** A cost source that reads through a connection the org already has; which one is in `metadata`. */
 	cost_source: { verbs: ["created", "deleted"] },
+	/** Which telemetry service a resource, cloud service or account's cost counts toward. */
+	cost_service_link: { verbs: ["updated", "deleted"] },
 	/**
 	 * Org membership, learned from Clerk's webhook; the web app changes members
 	 * in Clerk directly, so nothing reaches Maple's own API. The member is the
@@ -197,6 +221,12 @@ export const AuditResources = {
 	 * deleted org has no public ID left to resolve.
 	 */
 	organization: { verbs: ["deleted", "region_chosen"] },
+	/**
+	 * A custom role, defined in the Clerk organization's metadata. No prefix: its `role_…` id is
+	 * already public, so it travels in `metadata` with the name.
+	 */
+	role: { verbs: ["created", "updated", "deleted"] },
+	recommendation: { prefix: PublicIdPrefixes.recommendation, verbs: ["dismissed", "reopened"] },
 	scrape_target: { prefix: PublicIdPrefixes.scrapeTarget, verbs: ["created", "updated", "deleted"] },
 	uptime_monitor: { prefix: PublicIdPrefixes.uptimeMonitor, verbs: ["created", "updated", "deleted"] },
 	slo: { prefix: PublicIdPrefixes.slo, verbs: ["created", "updated", "deleted"] },
@@ -232,10 +262,19 @@ export const AuditResources = {
 	},
 	/** A person's triage of a security audit finding; target, fingerprint, status and reason in `metadata`. */
 	security_audit_finding: { verbs: ["triaged"] },
+	/**
+	 * A person's triage of a repository scan finding (a secret or an infrastructure misconfiguration);
+	 * the finding, its repository, the status before and after and the reason in `metadata`.
+	 */
+	repo_scan_finding: { verbs: ["triaged"] },
 	/** An admin stopping an in-progress security audit run; target and run id in `metadata`. */
 	security_audit_run: { verbs: ["cancelled"] },
 	/** An admin changing the org's audit spend limit or default models; the new values in `metadata`. */
 	security_audit_settings: { verbs: ["updated"] },
+	/** A finding's owner or due date set by hand, or its issue filed; details in `metadata`. */
+	security_finding: { verbs: ["triaged", "ticket_created", "ticket_unlinked"] },
+	/** The org's finding due-date policy and overdue notice destinations; new values in `metadata`. */
+	security_finding_policy: { verbs: ["updated"] },
 	/**
 	 * Reads of recorded browser sessions, the surface most likely to carry
 	 * end-user data. Recorded by the auth layers from the `AuditedRead` annotation.
@@ -275,19 +314,26 @@ export const AuditResourceLabels = {
 	agent_feedback: "Agent feedback",
 	ai_provider_key: "AI provider key",
 	alert_destination: "Alert destination",
+	alert_incident: "Alert incident",
 	alert_rule: "Alert rule",
 	enterprise_sso: "SSO and SCIM",
 	escalation_chain: "Escalation chain",
+	alert_flow: "Alert flow",
+	alert_flow_run: "Alert flow run",
 	oncall_schedule: "On-call schedule",
 	oncall_override: "On-call override",
 	alert_silence: "Alert silence",
 	alert_maintenance_window: "Maintenance window",
 	anomaly_incident: "Anomaly",
 	anomaly_settings: "Anomaly detection",
+	retention: "Retention",
 	api: "API",
 	api_key: "API key",
+	audit_log: "Audit log",
 	attribute_mapping: "Attribute mapping",
 	ingest_rule: "Ingest rule",
+	source_map: "Source map",
+	deployment: "Deployment",
 	data_source: "Data source",
 	dashboard: "Dashboard",
 	chat_integration: "Chat integration",
@@ -309,8 +355,11 @@ export const AuditResourceLabels = {
 	code_review: "Code review",
 	cost_source_key: "Cost source key",
 	cost_source: "Cost source",
+	cost_service_link: "Cost service link",
 	member: "Member",
 	organization: "Organization",
+	role: "Role",
+	recommendation: "Recommendation",
 	scrape_target: "Scrape target",
 	uptime_monitor: "Uptime monitor",
 	slo: "SLO",
@@ -319,7 +368,10 @@ export const AuditResourceLabels = {
 	status_page_incident: "Status page incident",
 	security_audit_finding: "Security audit finding",
 	security_audit_run: "Security audit run",
+	repo_scan_finding: "Repository scan finding",
 	security_audit_settings: "Security audit settings",
+	security_finding: "Security finding",
+	security_finding_policy: "Security finding due-date policy",
 	source: "Source",
 	session_replay: "Session replay",
 	support_channel: "Support channel",
@@ -339,6 +391,9 @@ export const AuditActionLabels = {
 	"alert_destination.updated": "Updated alert destination",
 	"alert_destination.deleted": "Deleted alert destination",
 	"alert_destination.disabled": "Disabled alert destination",
+	"alert_incident.acknowledged": "Acknowledged alert incident",
+	"alert_incident.unacknowledged": "Unacknowledged alert incident",
+	"alert_incident.resolved": "Resolved alert incident",
 	"alert_rule.created": "Created alert rule",
 	"alert_rule.updated": "Updated alert rule",
 	"alert_rule.deleted": "Deleted alert rule",
@@ -361,11 +416,17 @@ export const AuditActionLabels = {
 	"escalation_chain.created": "Created escalation chain",
 	"escalation_chain.updated": "Updated escalation chain",
 	"escalation_chain.deleted": "Deleted escalation chain",
+	"alert_flow.created": "Created alert flow",
+	"alert_flow.updated": "Updated alert flow",
+	"alert_flow.deleted": "Deleted alert flow",
+	"alert_flow_run.cancelled": "Cancelled alert flow run",
 	"oncall_schedule.created": "Created on-call schedule",
 	"oncall_schedule.updated": "Updated on-call schedule",
 	"oncall_schedule.deleted": "Deleted on-call schedule",
 	"oncall_override.created": "Created on-call override",
 	"oncall_override.deleted": "Deleted on-call override",
+	"oncall_schedule.calendar_feed_created": "Created on-call calendar link",
+	"oncall_schedule.calendar_feed_deleted": "Turned off on-call calendar link",
 	"alert_silence.created": "Silenced alerts",
 	"alert_silence.updated": "Updated alert silence",
 	"alert_silence.ended": "Ended alert silence",
@@ -374,14 +435,20 @@ export const AuditActionLabels = {
 	"alert_maintenance_window.deleted": "Deleted maintenance window",
 	"anomaly_incident.resolved": "Resolved anomaly",
 	"anomaly_settings.updated": "Updated anomaly detection",
+	"retention.updated": "Changed retention",
+	"retention.source_updated": "Changed a source's retention",
 	"api.request": "Made API request",
 	"api_key.created": "Created API key",
 	"api_key.rolled": "Rolled API key",
 	"api_key.revoked": "Revoked API key",
+	"audit_log.read": "Read audit log",
 	"attribute_mapping.created": "Created attribute mapping",
 	"attribute_mapping.updated": "Updated attribute mapping",
 	"attribute_mapping.deleted": "Deleted attribute mapping",
 	"ingest_rule.created": "Created ingest rule",
+	"source_map.uploaded": "Uploaded source map",
+	"source_map.deleted": "Deleted source map",
+	"deployment.recorded": "Recorded deployment",
 	"ingest_rule.updated": "Updated ingest rule",
 	"ingest_rule.deleted": "Deleted ingest rule",
 	"data_source.created": "Connected data source",
@@ -440,6 +507,7 @@ export const AuditActionLabels = {
 	"aws_connection.events_key_read": "Read AWS events key",
 	"aws_connection.events_key_rotated": "Rotated AWS events key",
 	"ingest_key.rolled": "Rolled ingest key",
+	"ingest_key.private_read": "Read private ingest key",
 	"source.created": "Created source",
 	"source.updated": "Updated source",
 	"source.paused": "Paused source",
@@ -472,11 +540,18 @@ export const AuditActionLabels = {
 	"cost_source_key.deleted": "Removed cost source key",
 	"cost_source.created": "Added cost source",
 	"cost_source.deleted": "Removed cost source",
+	"cost_service_link.updated": "Linked cost to a service",
+	"cost_service_link.deleted": "Removed a cost service link",
 	"member.added": "Added member",
 	"member.role_changed": "Changed member role",
 	"member.removed": "Removed member",
 	"organization.deleted": "Deleted organization",
 	"organization.region_chosen": "Chose data region",
+	"role.created": "Created role",
+	"role.updated": "Updated role",
+	"role.deleted": "Deleted role",
+	"recommendation.dismissed": "Dismissed recommendation",
+	"recommendation.reopened": "Reopened recommendation",
 	"scrape_target.created": "Created scrape target",
 	"scrape_target.updated": "Updated scrape target",
 	"scrape_target.deleted": "Deleted scrape target",
@@ -507,7 +582,12 @@ export const AuditActionLabels = {
 	"status_page_incident.update_posted": "Posted status page update",
 	"security_audit_finding.triaged": "Triaged security audit finding",
 	"security_audit_run.cancelled": "Cancelled security audit run",
+	"repo_scan_finding.triaged": "Triaged repository scan finding",
 	"security_audit_settings.updated": "Updated security audit spend limit and models",
+	"security_finding.triaged": "Set a security finding's owner or due date",
+	"security_finding.ticket_created": "Filed a Linear issue for a security finding",
+	"security_finding.ticket_unlinked": "Unlinked a security finding's Linear issue",
+	"security_finding_policy.updated": "Updated security finding due dates",
 	"session_replay.read": "Viewed session replay",
 	"support_channel.created": "Created support channel",
 	"support_channel.invite_sent": "Sent support channel invite",
@@ -547,6 +627,7 @@ export const AUDIT_ACCESS_ACTION_SUFFIXES = [
 	// Reading a setup or a configuration that carries a key or a secret changes nothing.
 	"_key_read",
 	"_secret_read",
+	".private_read",
 ] as const
 
 /** True for an access action (see {@link AUDIT_ACCESS_ACTION_SUFFIXES}). */

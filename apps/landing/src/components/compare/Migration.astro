@@ -23,9 +23,9 @@ const lines = diff.split("\n").map((text) => ({ text, added: /maple/i.test(text)
 
 <section id="migration" class="scroll-mt-28 bg-bg-deep">
 	<div class="shell py-16 md:py-24">
-		<p class="text-[10px] font-medium uppercase tracking-[0.18em] text-fg-muted">{m.cmp_migration_eyebrow()}</p>
+		<p class="text-[10px] font-medium uppercase tracking-overline text-fg-muted">{m.cmp_migration_eyebrow()}</p>
 		<h2
-			class="mt-4 max-w-[22ch] font-display text-3xl font-medium leading-[1.05] tracking-[-0.02em] text-fg md:text-[40px]"
+			class="mt-4 max-w-[22ch] font-display text-3xl font-medium leading-[1.05] tracking-tight text-fg md:text-[40px]"
 		>
 			{m.cmp_migration_title({ name: competitorName })}
 		</h2>
@@ -38,7 +38,7 @@ const lines = diff.split("\n").map((text) => ({ text, added: /maple/i.test(text)
 						<li class="grid gap-x-6 gap-y-2 border-b border-border py-5 sm:grid-cols-[2.5rem_1fr] lg:py-6">
 							<span class="text-[11px] font-medium tabular-nums text-fg-muted">{String(i + 1).padStart(2, "0")}</span>
 							<div class="min-w-0">
-								<h3 class="font-display text-base leading-snug tracking-[-0.01em] text-fg md:text-lg">{step.title}</h3>
+								<h3 class="font-display text-base leading-snug text-fg md:text-lg">{step.title}</h3>
 								<p class="mt-2 max-w-[58ch] text-[13px] leading-relaxed text-fg-muted">{step.body}</p>
 							</div>
 						</li>

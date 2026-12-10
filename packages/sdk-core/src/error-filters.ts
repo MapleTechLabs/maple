@@ -37,8 +37,8 @@ export interface ErrorFilterOptions {
 	 */
 	readonly ignoreNetworkFailuresFor?: ReadonlyArray<string | RegExp>
 	/**
-	 * Drop errors thrown from browser extensions and the benign `ResizeObserver
-	 * loop` notices. Default true.
+	 * Drop errors thrown from browser extensions, scripts the browser itself
+	 * injects, and the benign `ResizeObserver loop` notices. Default true.
 	 */
 	readonly defaultFilters?: boolean
 }
@@ -47,7 +47,12 @@ export interface ErrorFilterOptions {
 export type ErrorFilter = (error: Error, hint: ErrorFilterHint, frameUrl?: string) => boolean
 
 const EXTENSION_URL = /^(?:chrome|moz|safari(?:-web)?|ms-browser)-extension:\/\//
-const BENIGN_MESSAGES = [/^ResizeObserver loop (?:limit exceeded|completed with undelivered notifications)/]
+const BENIGN_MESSAGES = [
+	/^ResizeObserver loop (?:limit exceeded|completed with undelivered notifications)/,
+	// Firefox for iOS injects scripts (reader mode, autofill) that read its own `__firefox__`
+	// global. Only the engine's missing-global messages, so app errors naming it are kept.
+	/^(?:Can't find variable: __firefox__$|__firefox__ is not defined$|undefined is not an object \(evaluating '(?:window\.)?__firefox__\.)/,
+]
 
 const URL_SCHEME = /^[a-z][\w+.-]*:\/\//i
 const DIGITS = /^\d+$/

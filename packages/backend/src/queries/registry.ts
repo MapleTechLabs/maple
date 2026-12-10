@@ -992,11 +992,22 @@ const hostInfraGaugeTimeseries = defineQuery({
 					CH.hostGaugeTimeseriesQuery({
 						hostName: payload.hostName,
 						metricName: spec.metricName,
-						groupByAttributeKey: spec.groupByAttributeKey,
+						...(spec.groupByAttributeKey === undefined
+							? undefined
+							: { groupByAttributeKey: spec.groupByAttributeKey }),
 					}),
 					params,
 				)
 	},
+})
+
+// The filesystem strip's per-mount sizes, beside its percents ("62% · 120 GB").
+const hostInfraFilesystemTotals = defineQuery({
+	id: "hostInfraFilesystemTotals",
+	profile: "aggregation",
+	cache: 15,
+	compile: (payload: HostInfraTimeseriesRequest, orgId: OrgId) =>
+		CH.compile(CH.hostFilesystemTotalsQuery(payload), windowParams(payload, orgId)),
 })
 
 // Same split as the host defs: sum metrics (network, block IO, memory bytes)
@@ -1009,20 +1020,22 @@ const containerInfraSumTimeseries = defineQuery({
 	cache: 15,
 	compile: (payload: ContainerInfraTimeseriesRequest, orgId: OrgId) => {
 		const spec = containerMetricSpec(payload.metric)
-		return CH.compile(
-			CH.containerSumTimeseriesQuery({
-				containerName: payload.containerName,
-				hostName: payload.hostName,
-				metricNames: spec.metricNames,
-				metricLabels: spec.metricLabels,
-				groupByAttributeKey: spec.groupByAttributeKey,
-				average: spec.average,
-			}),
-			{
-				...windowParams(payload, orgId),
-				bucketSeconds: payload.bucketSeconds ?? 60,
-			},
-		)
+		const baseOpts = {
+			containerName: payload.containerName,
+			...(payload.hostName === undefined ? undefined : { hostName: payload.hostName }),
+			metricNames: spec.metricNames,
+			...(spec.metricLabels === undefined ? undefined : { metricLabels: spec.metricLabels }),
+			...(spec.groupByAttributeKey === undefined
+				? undefined
+				: { groupByAttributeKey: spec.groupByAttributeKey }),
+		}
+		const queryParams = {
+			...windowParams(payload, orgId),
+			bucketSeconds: payload.bucketSeconds ?? 60,
+		}
+		return spec.average
+			? CH.compile(CH.containerSumTimeseriesQuery({ ...baseOpts, average: true }), queryParams)
+			: CH.compile(CH.containerCounterRateTimeseriesQuery(baseOpts), queryParams)
 	},
 })
 
@@ -1035,9 +1048,9 @@ const containerInfraGaugeTimeseries = defineQuery({
 		return CH.compile(
 			CH.containerGaugeTimeseriesQuery({
 				containerName: payload.containerName,
-				hostName: payload.hostName,
+				...(payload.hostName === undefined ? undefined : { hostName: payload.hostName }),
 				metricName: Arr.headNonEmpty(spec.metricNames),
-				divideBy: spec.divideBy,
+				...(spec.divideBy === undefined ? undefined : { divideBy: spec.divideBy }),
 			}),
 			{
 				...windowParams(payload, orgId),
@@ -1140,7 +1153,12 @@ export const Queries = {
 		cache: 15,
 		compile: (payload: GetLogRequest, orgId: OrgId) => {
 			const { startTime, endTime } = partitionWindowAround(payload.timestamp)
-			return CH.compile(CH.getLogByKeyQuery(payload), {
+			const key = {
+				serviceName: payload.serviceName,
+				...(payload.traceId === undefined ? undefined : { traceId: payload.traceId }),
+				...(payload.spanId === undefined ? undefined : { spanId: payload.spanId }),
+			}
+			return CH.compile(CH.getLogByKeyQuery(key), {
 				orgId,
 				startTime,
 				endTime,
@@ -1221,7 +1239,7 @@ export const Queries = {
 			CH.compile(
 				CH.podGaugeTimeseriesQuery({
 					podName: payload.podName,
-					namespace: payload.namespace,
+					...(payload.namespace === undefined ? undefined : { namespace: payload.namespace }),
 					metricName: podMetricSpec(payload.metric).metricName,
 				}),
 				{
@@ -1257,9 +1275,9 @@ export const Queries = {
 				CH.workloadGaugeTimeseriesQuery({
 					kind: payload.kind,
 					workloadName: payload.workloadName,
-					namespace: payload.namespace,
+					...(payload.namespace === undefined ? undefined : { namespace: payload.namespace }),
 					metricName: workloadMetricSpec(payload.metric).metricName,
-					groupByPod: payload.groupByPod,
+					...(payload.groupByPod === undefined ? undefined : { groupByPod: payload.groupByPod }),
 				}),
 				{
 					...windowParams(payload, orgId),
@@ -1354,6 +1372,7 @@ export const Queries = {
 	cloudflareInfraZoneFacets,
 	hostInfraNetworkTimeseries,
 	hostInfraGaugeTimeseries,
+	hostInfraFilesystemTotals,
 	containerInfraSumTimeseries,
 	containerInfraGaugeTimeseries,
 	cloudflareInfraZoneBreakdownTotals,

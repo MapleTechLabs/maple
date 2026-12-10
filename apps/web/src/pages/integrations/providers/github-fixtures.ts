@@ -1,0 +1,106 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/** GitHub's card on fixture data, for its parity and behaviour tests and the lab. */
+import { VcsRepositoryId } from "@maple/domain/http"
+import * as Policy from "@maple/domain/policy"
+import { Effect, Layer, Schema } from "effect"
+import { ShowToast } from "../../../app-requests"
+import { GithubStatus } from "../../../queries/integrations"
+import { FAILURE } from "../detail/piece-states"
+import type { ProviderCardProps } from "../detail/provider-card"
+import { INTEGRATIONS_NOW } from "../fixture-data"
+import { RetryStatuses } from "../hub-messages"
+import { GithubCardDef, githubCardImpl } from "./github"
+import {
+	DeleteGithubRepository,
+	type GithubCardModel,
+	initGithubCard,
+	SetGithubAuditCategory,
+	SetGithubAuditLog,
+	SetGithubCiTraces,
+	SetGithubTrackedBranch,
+} from "./github-model"
+import { EMPTY_SELECTION, GITHUB_STATUSES, type GithubCase, REPO_OLD, SELECTION } from "./github-states"
+
+const repoIdOf = Schema.decodeSync(VcsRepositoryId)
+
+export const githubProps = (c: GithubCase): ProviderCardProps => ({
+	integration: "github",
+	orgId: "org_parity",
+	timeZone: "UTC",
+	nowMs: INTEGRATIONS_NOW,
+	grants: c.grants ?? Policy.allPermissions,
+	isStarting: c.isStarting === true,
+	isAttemptOut: false,
+	disconnect: { open: c.dialog !== undefined, isPending: c.dialog === "pending" },
+	connectedVersion: 0,
+	...(c.selection !== undefined && {
+		picker: {
+			selection: c.selection === "full" ? SELECTION : EMPTY_SELECTION,
+			selecting: c.selecting ?? null,
+		},
+	}),
+})
+
+/** The status answering as `case` has it (never, while loading); writes never answer. */
+export const githubLayer = (c: GithubCase) =>
+	Layer.mergeAll(
+		GithubStatus.toLayer(() =>
+			c.status === undefined
+				? Effect.never
+				: c.status === "failed"
+					? Effect.fail(FAILURE)
+					: Effect.succeed(GITHUB_STATUSES[c.status]),
+		),
+		SetGithubCiTraces.toLayer(() => Effect.never),
+		SetGithubAuditLog.toLayer(() => Effect.never),
+		SetGithubAuditCategory.toLayer(() => Effect.never),
+		SetGithubTrackedBranch.toLayer(() => Effect.never),
+		DeleteGithubRepository.toLayer(() => Effect.never),
+		ShowToast.toLayer(() => Effect.void),
+		RetryStatuses.toLayer(() => Effect.void),
+	)
+
+/** The card as `case` left it: a switch saving, a dialog or the branch popover open. */
+export const githubModelOf = (c: GithubCase): GithubCardModel => {
+	const base = initGithubCard()
+	const status = c.status === undefined || c.status === "failed" ? null : GITHUB_STATUSES[c.status]
+	const change = c.branchChange
+	return {
+		...base,
+		isRefreshing: c.isRefreshing === true,
+		refreshVersion: c.isRefreshing === true ? 1 : 0,
+		...(c.saving === "ciTraces" && {
+			ciTraces: !(status?.ciTracesEnabled ?? true),
+			ciTracesServer: status?.ciTracesEnabled ?? true,
+			isSavingCiTraces: true,
+		}),
+		...(c.saving === "auditLog" && {
+			auditLog: !(status?.auditLogEnabled ?? true),
+			auditLogServer: status?.auditLogEnabled ?? true,
+			isSavingAuditLog: true,
+		}),
+		...(c.saving === "securityAlerts" && {
+			auditCategories: [{ id: "securityAlerts", enabled: true, isSaving: true }],
+		}),
+		...(c.repoDelete !== undefined && {
+			repoToDelete: repoIdOf(REPO_OLD),
+			isDeleteOpen: true,
+			deletingRepo: c.repoDelete === "pending" ? repoIdOf(REPO_OLD) : null,
+		}),
+		...(c.branchOpen !== undefined && {
+			branchRepo: repoIdOf(c.branchOpen.repoId),
+			branchQuery: c.branchOpen.query ?? "",
+		}),
+		...(change !== undefined && {
+			pendingBranch: { repoId: repoIdOf(change.repoId), branch: change.branch },
+			isBranchDialogOpen: true,
+			savingBranches: change.isSaving
+				? [{ repoId: repoIdOf(change.repoId), branch: change.branch }]
+				: [],
+		}),
+	}
+}
+
+export const seededGithubCard = (c: GithubCase) =>
+	GithubCardDef.make({ ...githubCardImpl, init: ($) => $.set(githubModelOf(c)) })

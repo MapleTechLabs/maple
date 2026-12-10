@@ -1,4 +1,6 @@
 import { Array as Arr, String as Str } from "effect"
+import { DEFAULT_RETENTION_DAYS } from "@maple/domain/retention"
+import { DATA_RATES, DAYS_PER_MONTH, INCLUDED_STORAGE_GB_MONTHS } from "@maple/domain/storage-pricing"
 /**
  * Vendor price models: the arithmetic behind the pricing calculator and the
  * server-rendered receipts on `/compare/*`.
@@ -28,7 +30,7 @@ export const VENDORS = [
 export type Vendor = (typeof VENDORS)[number]
 
 /** Month the list prices were last checked against the vendors' pages. */
-export const PRICES_VERIFIED = "2026-09"
+export const PRICES_VERIFIED = "2026-11"
 
 export interface SliderConfig {
 	key: string
@@ -36,6 +38,7 @@ export interface SliderConfig {
 	min: number
 	max: number
 	step: number
+	/** On the slider's step grid from `min`: the browser snaps any other value, and the island then prices that. */
 	default: number
 	unit: string
 }
@@ -70,7 +73,7 @@ export const vendorConfigs = {
 				label: "Log volume",
 				min: 10,
 				max: 10000,
-				step: 50,
+				step: 10,
 				default: 100,
 				unit: "GB/mo",
 			},
@@ -94,7 +97,7 @@ export const vendorConfigs = {
 				label: "Log volume",
 				min: 10,
 				max: 10000,
-				step: 50,
+				step: 10,
 				default: 100,
 				unit: "GB/mo",
 			},
@@ -103,7 +106,7 @@ export const vendorConfigs = {
 				label: "Trace volume",
 				min: 10,
 				max: 10000,
-				step: 50,
+				step: 10,
 				default: 100,
 				unit: "GB/mo",
 			},
@@ -143,7 +146,7 @@ export const vendorConfigs = {
 				label: "Metric data points / mo",
 				min: 10,
 				max: 20000,
-				step: 50,
+				step: 10,
 				default: 500,
 				unit: "M",
 			},
@@ -157,7 +160,7 @@ export const vendorConfigs = {
 				label: "Log volume",
 				min: 10,
 				max: 10000,
-				step: 50,
+				step: 10,
 				default: 100,
 				unit: "GB/mo",
 			},
@@ -166,7 +169,7 @@ export const vendorConfigs = {
 				label: "Trace volume",
 				min: 10,
 				max: 10000,
-				step: 50,
+				step: 10,
 				default: 100,
 				unit: "GB/mo",
 			},
@@ -175,7 +178,7 @@ export const vendorConfigs = {
 				label: "Metric volume",
 				min: 10,
 				max: 10000,
-				step: 50,
+				step: 10,
 				default: 100,
 				unit: "GB/mo",
 			},
@@ -189,7 +192,7 @@ export const vendorConfigs = {
 				label: "Log volume",
 				min: 10,
 				max: 10000,
-				step: 50,
+				step: 10,
 				default: 100,
 				unit: "GB/mo",
 			},
@@ -198,7 +201,7 @@ export const vendorConfigs = {
 				label: "Trace volume",
 				min: 10,
 				max: 10000,
-				step: 50,
+				step: 10,
 				default: 100,
 				unit: "GB/mo",
 			},
@@ -207,7 +210,7 @@ export const vendorConfigs = {
 				label: "Metric samples / mo",
 				min: 10,
 				max: 20000,
-				step: 50,
+				step: 10,
 				default: 500,
 				unit: "M",
 			},
@@ -221,7 +224,7 @@ export const vendorConfigs = {
 				label: "Log volume",
 				min: 10,
 				max: 10000,
-				step: 50,
+				step: 10,
 				default: 100,
 				unit: "GB/mo",
 			},
@@ -230,7 +233,7 @@ export const vendorConfigs = {
 				label: "Trace volume",
 				min: 10,
 				max: 10000,
-				step: 50,
+				step: 10,
 				default: 100,
 				unit: "GB/mo",
 			},
@@ -239,7 +242,7 @@ export const vendorConfigs = {
 				label: "Metric volume",
 				min: 10,
 				max: 10000,
-				step: 50,
+				step: 10,
 				default: 100,
 				unit: "GB/mo",
 			},
@@ -262,7 +265,7 @@ export const vendorConfigs = {
 				label: "Log volume",
 				min: 10,
 				max: 10000,
-				step: 50,
+				step: 10,
 				default: 100,
 				unit: "GB/mo",
 			},
@@ -271,7 +274,7 @@ export const vendorConfigs = {
 				label: "Trace volume",
 				min: 10,
 				max: 10000,
-				step: 50,
+				step: 10,
 				default: 100,
 				unit: "GB/mo",
 			},
@@ -280,7 +283,7 @@ export const vendorConfigs = {
 				label: "Metric volume",
 				min: 10,
 				max: 10000,
-				step: 50,
+				step: 10,
 				default: 100,
 				unit: "GB/mo",
 			},
@@ -296,7 +299,7 @@ export const vendorConfigs = {
 				label: "Metric data points / mo",
 				min: 10,
 				max: 20000,
-				step: 50,
+				step: 10,
 				default: 500,
 				unit: "M",
 			},
@@ -370,14 +373,16 @@ const datadog = (values: Record<string, number>): Estimate => {
 
 const grafana = (values: Record<string, number>): Estimate => {
 	// Published pay-as-you-go: $19/mo platform fee, metrics $6.50 per 1k active
-	// series beyond 10k free, logs & traces $0.55/GB ($0.05 process + $0.40
-	// write + $0.10 retain for the plan's 30 days) beyond 50 GB free each, $8
-	// per active user beyond 3 free.
+	// series beyond 10k free, logs & traces $0.05/GB processed on every GB plus
+	// $0.40/GB written beyond 50 GB free each (Grafana's invoice docs: the
+	// allowance offsets writes only, and retain bills only past the plan's 30
+	// days), $8 per active user beyond 3 free.
 	const platformFee = 19
 	const metricSeriesK = values.metricSeries
 	const metricsOverage = Math.max(0, metricSeriesK - 10) * 6.5
-	const logsOverage = Math.max(0, values.logVolume - 50) * 0.55
-	const tracesOverage = Math.max(0, values.traceVolume - 50) * 0.55
+	const perGb = (gb: number) => gb * 0.05 + Math.max(0, gb - 50) * 0.4
+	const logsOverage = perGb(values.logVolume)
+	const tracesOverage = perGb(values.traceVolume)
 	const userCost = Math.max(0, values.teamSize - 3) * 8
 
 	return {
@@ -385,8 +390,12 @@ const grafana = (values: Record<string, number>): Estimate => {
 		breakdown: [
 			{ label: "Platform fee", value: platformFee, detail: "Base plan" },
 			{ label: "Metrics", value: metricsOverage, detail: `${metricSeriesK}k series (10k free)` },
-			{ label: "Logs", value: logsOverage, detail: `${values.logVolume} GB (50 GB free)` },
-			{ label: "Traces", value: tracesOverage, detail: `${values.traceVolume} GB (50 GB free)` },
+			{ label: "Logs", value: logsOverage, detail: `${values.logVolume} GB (50 GB written free)` },
+			{
+				label: "Traces",
+				value: tracesOverage,
+				detail: `${values.traceVolume} GB (50 GB written free)`,
+			},
 			{ label: "Users", value: userCost, detail: `${values.teamSize} users × $8 (3 free)` },
 		],
 	}
@@ -662,8 +671,9 @@ export const estimateVendor = (vendor: Vendor, values: Record<string, number>): 
 /** What Maple charges for the same workload, converted into decoded OTLP volume. */
 export const estimateMaple = (vendor: Vendor, values: Record<string, number>): Estimate => {
 	// Maple Startup (autumn.config.ts): $39/mo with 100 GB included per signal
-	// (logs, traces, metrics) and $0.30/GB overage billed per signal; the
-	// allowances are not a fungible 300 GB pool. Maple meters decoded OTLP
+	// (logs, traces, metrics) and $0.15/GB overage billed per signal; the
+	// allowances are not a fungible 300 GB pool. Stored GB past what the included
+	// GB needs at the default retention is $0.15 per GB-month, priced at the default retention. Maple meters decoded OTLP
 	// payload bytes; where a competitor bills in counts instead of volume, the
 	// branch converts using a per-item byte estimate documented at that branch.
 	const baseCost = 39
@@ -714,14 +724,36 @@ export const estimateMaple = (vendor: Vendor, values: Record<string, number>): E
 	}
 
 	const overageGB = Math.max(0, logsGB - 100) + Math.max(0, tracesGB - 100) + Math.max(0, metricsGB - 100)
-	const overage = overageGB * 0.3
+	const overage = overageGB * DATA_RATES.ingestPerGb
+	// A month's ingest, kept its default period, is that many months of it stored. Each signal
+	// includes its own GB-months; only what is stored past them is billed.
+	const storedPastIncluded = (gb: number, days: number, signal: "logs" | "traces" | "metrics") =>
+		Math.max(0, (gb * days) / DAYS_PER_MONTH - INCLUDED_STORAGE_GB_MONTHS[signal])
+	const storedGB =
+		storedPastIncluded(logsGB, DEFAULT_RETENTION_DAYS.logs, "logs") +
+		storedPastIncluded(tracesGB, DEFAULT_RETENTION_DAYS.traces, "traces") +
+		storedPastIncluded(metricsGB, DEFAULT_RETENTION_DAYS.metrics, "metrics")
+	const storage = storedGB * DATA_RATES.storagePerGbMonth
 
 	return {
-		total: baseCost + overage,
+		total: baseCost + overage + storage,
 		breakdown: [
-			{ label: "Startup plan", value: baseCost, detail: "100 GB per signal included" },
+			{
+				label: "Startup plan",
+				value: baseCost,
+				detail: "100 GB per signal, kept for its default retention",
+			},
 			...(overage > 0
-				? [{ label: "Overage", value: overage, detail: `${Math.round(overageGB)} GB over × $0.30` }]
+				? [{ label: "Overage", value: overage, detail: `${Math.round(overageGB)} GB over × $0.15` }]
+				: []),
+			...(storage > 0
+				? [
+						{
+							label: "Storage",
+							value: storage,
+							detail: `${Math.round(storedGB)} GB-month past what's included × $0.15`,
+						},
+					]
 				: []),
 			{ label: "Team seats", value: 0, detail: "No per-seat fees" },
 		],
@@ -734,7 +766,7 @@ export const estimateMaple = (vendor: Vendor, values: Record<string, number>): E
  */
 export const vendorCaveat = {
 	grafana:
-		"Grafana bills active series at one data point a minute, so the Maple estimate converts 1k series to about 4.32 GB a month at 0.1 KB per decoded data point. Grafana's $0.55/GB is process, write and retain at the plan's 30 days.",
+		"Grafana bills active series at one data point a minute, so the Maple estimate converts 1k series to about 4.32 GB a month at 0.1 KB per decoded data point. Grafana logs and traces are $0.05/GB processed on every GB plus $0.40/GB written past 50 GB free; retention past the plan's 30 days is not modeled.",
 	datadog:
 		"Trace volume is estimated at about 25 GB of spans per APM host a month. Datadog log indexing assumes 1 KB per event with 15% of events indexed.",
 	"new-relic":
@@ -742,13 +774,13 @@ export const vendorCaveat = {
 	dash0: "Dash0 bills per data point, ingestion plus storage at the default retention. The Maple estimate converts at 1 KB per span or log record and 0.1 KB per metric data point; your ratio depends on attribute sizes.",
 	openobserve:
 		"OpenObserve is modeled at its headline $0.50/GB, which already includes the 30% annual-commitment discount. Query fees and retention beyond 30 days are not modeled, which favors OpenObserve.",
-	axiom: "Axiom is modeled on Axiom Cloud's rate card: $25 a month, data loading at $0.12/GB beyond 1 TB free, query compute at $0.20/GB-hour beyond 100 GB-hours free, and storage at $0.03/GB a month beyond 100 GB at Axiom's documented 95% compression and one month of retention. Pre-purchase credit discounts and the SSO, Directory Sync, RBAC and audit log add-ons are not modeled. Maple has no query or storage meter, so its estimate is ingest only.",
+	axiom: "Axiom is modeled on Axiom Cloud's rate card: $25 a month, data loading at $0.12/GB beyond 1 TB free, query compute at $0.20/GB-hour beyond 100 GB-hours free, and storage at $0.03/GB a month beyond 100 GB at Axiom's documented 95% compression and one month of retention. Pre-purchase credit discounts and the SSO, Directory Sync, RBAC and audit log add-ons are not modeled. Maple has no query meter; its storage is priced at the default retention.",
 	signoz: "SigNoz is modeled on the Teams plan at default retention: logs and traces $0.30/GB at 15 days, metrics $0.10 per million samples at one month, and the $49 base fee with $49 of usage included. Longer retention raises both rates and is not modeled, which favors SigNoz. The Maple estimate converts metric samples at 0.1 KB per data point.",
 	"better-stack":
 		"Better Stack is modeled on pay-as-you-go in its Europe region, its cheapest: logs and traces at $0.10/GB ingested plus $0.05/GB a month retained for 30 days, metrics at $0.50/GB a month retained, less the free tier. US rates are 50% higher and not modeled, which favors Better Stack. Bundles, query boost, Responder licenses for on-call and uptime, and the SSO and audit log add-ons are not modeled. Better Stack meters metrics by uncompressed stored size, mapped one to one onto Maple's decoded OTLP bytes.",
 	honeycomb:
-		"Honeycomb is modeled on the 2026 Pro rate, $3.00 per million events from $150 for 50M, with metric data points included at five per event. Pro is sold in four fixed tiers up to 750M and the estimate prices the exact volume instead of the next tier up; span events and links, which Honeycomb also counts as events, are not modeled. Both favor Honeycomb. Legacy Pro plans at $1.30 per million run until December 31, 2026. The Maple estimate converts at 1 KB per span or log record and 0.1 KB per metric data point; wide events shift the ratio toward Honeycomb.",
+		"Honeycomb is modeled on the 2026 Pro rate, $3.00 per million events from $150 for 50M, with metric data points included at five per event. Pro is sold in four fixed tiers up to 750M and the estimate prices the exact volume instead of the next tier up; span events and links, which Honeycomb also counts as events, are not modeled. Both favor Honeycomb. Legacy Pro plans at $1.30 per million keep that rate until December 31, 2026; after it, Honeycomb moves each one to the closest 2026 tier at its next billing boundary, unless the team locked legacy pricing for one annual term at a 20% increase. The Maple estimate converts at 1 KB per span or log record and 0.1 KB per metric data point; wide events shift the ratio toward Honeycomb.",
 } satisfies Record<Vendor, string>
 
 export const MAPLE_PRICING_NOTE =
-	"Maple pricing based on the Startup plan ($39/mo with 100 GB included per signal (logs, traces, metrics), then $0.30/GB, billed per signal), metered on uncompressed (decoded OTLP) bytes."
+	"Maple pricing based on the Startup plan ($39/mo with 100 GB included per signal (logs, traces, metrics), then $0.15/GB, billed per signal), with storage at the default retention (30 days for logs and traces, 90 for metrics) included and $0.15 per GB-month stored past it, metered on uncompressed (decoded OTLP) bytes."

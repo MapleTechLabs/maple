@@ -36,7 +36,7 @@ const props = Effect.gen(function* () {
 		...mapleWorkerProps("chat-bot", stack),
 		// Vendors store this webhook URL, so it must stay stable across deploys (prod only).
 		workersDev: false,
-		domain: domains.chat,
+		...(domains.chat === undefined ? undefined : { domain: domains.chat }),
 		// `devEnv` last, so `.env.local` cannot override the inter-app URLs.
 		env: {
 			...mapleDbEnv(db, "chat-bot"),
@@ -110,6 +110,7 @@ export default ChatBot.make(
 						Layer.provideMerge(workerEnvLayer(env)),
 					),
 				).pipe(Scope.provide(scope))
+				// oxlint-disable-next-line maple/no-effect-or-die -- a router that cannot be built cannot serve any request
 			}).pipe(Effect.orDie),
 		)
 

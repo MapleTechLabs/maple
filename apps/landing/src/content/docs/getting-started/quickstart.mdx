@@ -1,8 +1,9 @@
 ---
-title: "Quickstart"
-description: "Send your first trace to Maple in about five minutes, from your own stack or with a single curl request."
+title: "Quickstart: send your first OpenTelemetry trace"
+description: "Send your first OpenTelemetry trace to Maple in five minutes using Node.js, Next.js, Python, Go, Java, .NET, Laravel, Ruby, Effect, or curl."
 group: "Getting Started"
 order: 2
+navLabel: "Quickstart"
 ---
 
 import LanguageTabs from "../../../components/docs/LanguageTabs.astro"
@@ -30,11 +31,13 @@ Every OpenTelemetry SDK reads these standard variables:
 ```bash
 export OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.maple.dev"
 # EU organizations use https://ingest.eu.maple.dev
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20YOUR_INGEST_KEY"
 export OTEL_SERVICE_NAME="quickstart"
 ```
 
-The endpoint is the base URL. Maple takes OTLP over HTTP (protobuf or JSON) and OTLP over gRPC on the same host and port 443, so your SDK's default protocol works as long as the exporter package for it is installed. HTTP exporters append `/v1/traces`, `/v1/logs` and `/v1/metrics` themselves; gRPC exporters use the base URL as is. You never need port `4317`.
+The endpoint is the base URL. Encode the space after `Bearer` as `%20` in `OTEL_EXPORTER_OTLP_HEADERS` (as required by the OpenTelemetry environment variable spec). Maple takes OTLP over HTTP (protobuf or JSON) and OTLP over gRPC on the same host and port 443, so your SDK's default protocol works as long as the exporter package for it is installed.
+
+HTTP exporters append `/v1/traces`, `/v1/logs` and `/v1/metrics` themselves. gRPC exporters use the base URL as is. You never need port `4317`.
 
 ## 4. Send a trace
 
@@ -88,7 +91,7 @@ export function register() {
 }
 ```
 
-Start the dev server with `npm run dev` and open a page. Each request becomes a trace with spans for rendering, route handlers and server `fetch()` calls. On Next.js 13.4 and 14, enable the instrumentation hook first; see the [Next.js guide](/docs/guides/instrumentation-nextjs), which also covers logs and metrics.
+Start the dev server with `npm run dev` and open a page. Each request becomes a trace with spans for rendering, route handlers and server `fetch()` calls. On Next.js 13.4 and 14, enable the instrumentation hook first. See the [Next.js guide](/docs/guides/instrumentation-nextjs), which also covers logs and metrics.
 
 </LanguageTab>
 
@@ -101,7 +104,7 @@ pip install opentelemetry-distro opentelemetry-exporter-otlp-proto-http
 opentelemetry-bootstrap -a install
 ```
 
-Set the protocol to match the HTTP exporter installed above (the distro defaults to gRPC, which needs `opentelemetry-exporter-otlp-proto-grpc` instead), then start your app through the `opentelemetry-instrument` wrapper. No code changes:
+Set the protocol to match the HTTP exporter installed above. The distro defaults to gRPC, which needs `opentelemetry-exporter-otlp-proto-grpc` instead. Then start your app through the `opentelemetry-instrument` wrapper. No code changes:
 
 ```bash
 export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
@@ -159,7 +162,7 @@ func main() {
 }
 ```
 
-Run it with `go run .` and call `curl localhost:8080/hello`. Each request becomes a server span, named after `OTEL_SERVICE_NAME`. For logs, metrics, gRPC and `database/sql`, see the [Go guide](/docs/guides/instrumentation-go).
+Run it with `go run .` and call `curl localhost:8080/hello`. Each request becomes a server span under the service named by `OTEL_SERVICE_NAME`. For logs, metrics, gRPC, and `database/sql`, see the [Go guide](/docs/guides/instrumentation-go).
 
 </LanguageTab>
 
@@ -222,7 +225,7 @@ Laravel reads its configuration from `.env`, so put the values from step 3 there
 # .env
 OTEL_SERVICE_NAME=quickstart
 OTEL_EXPORTER_OTLP_ENDPOINT=https://ingest.maple.dev
-OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"
+OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20YOUR_INGEST_KEY"
 ```
 
 Send a request to your app. Each request becomes a trace with spans for database queries, Redis commands and `Http` facade calls. The PHP SDK sends `http/protobuf` by default. If protobuf export fails in your environment, set `OTEL_EXPORTER_OTLP_PROTOCOL=http/json`. For queues, logs and metrics, see the [Laravel guide](/docs/guides/instrumentation-laravel).
@@ -332,6 +335,12 @@ Open **Explore → Traces** and filter **Service** to `quickstart` (or your `OTE
 - **The ingest endpoint answers 401.** The key is wrong, or it belongs to the other region. A US key is rejected by `ingest.eu.maple.dev` and the other way around. The US endpoint's error message reads `Invalid ingest key. Keys are region-specific: if your Maple org is in the EU, send to https://ingest.eu.maple.dev.` The EU endpoint's message points to `https://ingest.maple.dev` instead. See [Regions](/docs/reference/regions).
 - **Nothing shows up.** Check that the endpoint has no port. Maple serves OTLP over HTTP and gRPC on port 443, so an endpoint ending in `:4317` or `:4318` does not connect. Set `OTEL_LOG_LEVEL=debug` (or your SDK's equivalent) to print export errors.
 - **The trace shows up under the wrong service name.** A name like `unknown_service` means `OTEL_SERVICE_NAME` was not set in the shell (or `.env`) that started the app, so the SDK fell back to a default `service.name`.
+- **The ingest endpoint answers 429.** Too many requests are in flight for your organization, or its ingest queue is full. Nothing was written, and OpenTelemetry exporters resend the batch after a short delay on their own. A steady stream of 429s means your exporters send more, or more often, than the limits allow; see [Limits](/docs/reference/limits).
+- **The ingest endpoint answers 402.** Your organization has no active subscription, or its plan limit is reached. Check **Settings → Billing & usage**.
+- **Requests return 200 but some data never appears.** An [ingest rule](/docs/ingestion/ingest-rules) may drop it before it is stored. A dropped span or log is not an error, so the exporter reports no failure.
+- **Some traces appear, others never do.** Check your sampler. `OTEL_TRACES_SAMPLER_ARG=0` with a ratio sampler (`traceidratio` or `parentbased_traceidratio`) records no traces at all, and a low ratio records only a few.
+- **Data stopped after a key was regenerated.** The public key also works on servers, so a server set up with the public key stops sending when someone regenerates it, for example after it leaked in a browser bundle. Use the private key (`maple_sk_…`) on servers so the two can be rotated separately.
+- **The service shows up, but the trace does not.** Check the **Environment** filter. It reads `deployment.environment`, so a filter set to `production` hides data from an app that reports `development` or no environment.
 - **Still nothing.** Check the time range on the Traces page. For the curl span, your machine's clock sets the timestamp.
 
 More status codes and their meaning are in the [Ingest API reference](/docs/reference/ingest#status-codes).

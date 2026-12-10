@@ -7,11 +7,26 @@ import { annotateAuthSpan } from "@maple/backend/services/auth/auth-span"
 import { CurrentAuditActor } from "@maple/backend/services/auth/audit-actor"
 import { recordImpersonation } from "@maple/backend/services/auth/impersonation-audit"
 import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
-import { withAuditedRead } from "@maple/backend/services/audit/audit-access"
+import { type AuditedReadSubject, withAuditedRead } from "@maple/backend/services/audit/audit-access"
 import { Env } from "@maple/backend/platform/Env"
 import { OrganizationRegionService } from "@maple/backend/services/org/OrganizationRegionService"
 import { getBearerToken } from "./bearer-token"
-import { checkAnalystAccess } from "./analyst-gate"
+import { watchHandlerAccess } from "./access-span"
+import { recordAccessDenial } from "./audit-denial"
+import { checkEndpointAccess } from "./endpoint-gate"
+import { provideRequestTenant } from "./request-tenant"
+import { OrgMembershipService } from "./OrgMembershipService"
+
+/**
+ * The session resolver both layers use. The membership directory looks up an `org:custom`
+ * session's permissions; it is required, so a graph that forgets it does not build (the header
+ * stays refused).
+ */
+const sessionResolver = Effect.gen(function* () {
+	const env = yield* Env
+	const membership = yield* OrgMembershipService
+	return makeResolveTenant(env, { customRoleDirectory: membership.verify })
+})
 
 /**
  * Authorization for the internal API: Clerk sessions only.
@@ -29,10 +44,9 @@ import { checkAnalystAccess } from "./analyst-gate"
 export const SessionAuthorizationLive = Layer.effect(
 	CurrentTenant.SessionAuthorization,
 	Effect.gen(function* () {
-		const env = yield* Env
 		const audit = yield* AuditLogService
 		const regions = yield* OrganizationRegionService
-		const resolveTenant = makeResolveTenant(env)
+		const resolveTenant = yield* sessionResolver
 
 		return CurrentTenant.SessionAuthorization.of({
 			bearer: (httpEffect, options) =>
@@ -50,17 +64,23 @@ export const SessionAuthorizationLive = Layer.effect(
 					yield* annotateAuthSpan("session", { orgId: tenant.orgId, userId: tenant.userId })
 					yield* regions.ensureServedHere(tenant.orgId)
 					yield* recordImpersonation(audit, request, tenant, "dashboard")
-					yield* checkAnalystAccess(tenant.roles, options)
-					const actor = { type: "user", source: "dashboard" } as const
+					const auditActor = { type: "user", source: "dashboard" } as const
+					const caller: AuditedReadSubject = {
+						orgId: tenant.orgId,
+						actor: { type: "user", userId: tenant.userId },
+						source: auditActor.source,
+						...(tenant.impersonation !== undefined
+							? { impersonation: tenant.impersonation }
+							: undefined),
+					}
+					const recordDenied = recordAccessDenial(audit, request, caller)
+					yield* checkEndpointAccess(tenant.permissions, options, recordDenied)
 					return yield* httpEffect.pipe(
-						Effect.provideService(CurrentTenant.Context, new CurrentTenant.TenantSchema(tenant)),
-						Effect.provideService(CurrentAuditActor, actor),
+						watchHandlerAccess(options, recordDenied),
+						provideRequestTenant(new CurrentTenant.TenantSchema(tenant)),
+						Effect.provideService(CurrentAuditActor, auditActor),
 						// Telemetry and replay reads are recorded (see `AuditedRead`).
-						withAuditedRead(audit, request, options, {
-							orgId: tenant.orgId,
-							actor: { type: "user", userId: tenant.userId },
-							source: actor.source,
-						}),
+						withAuditedRead(audit, request, options, caller),
 					)
 				}),
 		})
@@ -74,9 +94,8 @@ export const SessionAuthorizationLive = Layer.effect(
 export const RegionlessSessionAuthorizationLive = Layer.effect(
 	CurrentTenant.RegionlessSessionAuthorization,
 	Effect.gen(function* () {
-		const env = yield* Env
 		const audit = yield* AuditLogService
-		const resolveTenant = makeResolveTenant(env)
+		const resolveTenant = yield* sessionResolver
 
 		return CurrentTenant.RegionlessSessionAuthorization.of({
 			bearer: (httpEffect, options) =>
@@ -90,16 +109,22 @@ export const RegionlessSessionAuthorizationLive = Layer.effect(
 					const tenant = yield* resolveTenant(request.headers)
 					yield* annotateAuthSpan("session", { orgId: tenant.orgId, userId: tenant.userId })
 					yield* recordImpersonation(audit, request, tenant, "dashboard")
-					yield* checkAnalystAccess(tenant.roles, options)
-					const actor = { type: "user", source: "dashboard" } as const
+					const auditActor = { type: "user", source: "dashboard" } as const
+					const caller: AuditedReadSubject = {
+						orgId: tenant.orgId,
+						actor: { type: "user", userId: tenant.userId },
+						source: auditActor.source,
+						...(tenant.impersonation !== undefined
+							? { impersonation: tenant.impersonation }
+							: undefined),
+					}
+					const recordDenied = recordAccessDenial(audit, request, caller)
+					yield* checkEndpointAccess(tenant.permissions, options, recordDenied)
 					return yield* httpEffect.pipe(
-						Effect.provideService(CurrentTenant.Context, new CurrentTenant.TenantSchema(tenant)),
-						Effect.provideService(CurrentAuditActor, actor),
-						withAuditedRead(audit, request, options, {
-							orgId: tenant.orgId,
-							actor: { type: "user", userId: tenant.userId },
-							source: actor.source,
-						}),
+						watchHandlerAccess(options, recordDenied),
+						provideRequestTenant(new CurrentTenant.TenantSchema(tenant)),
+						Effect.provideService(CurrentAuditActor, auditActor),
+						withAuditedRead(audit, request, options, caller),
 					)
 				}),
 		})

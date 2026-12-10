@@ -1,6 +1,6 @@
 ---
 title: "Frontend tracing for Angular"
-description: "Trace Angular Router navigations, resolvers and HttpClient requests as OpenTelemetry traces linked to your backend, report errors Angular's ErrorHandler catches, and join the @angular/ssr render to the browser page load."
+description: "Trace Angular Router navigations, resolvers, HttpClient calls, and ErrorHandler errors with OpenTelemetry, and link @angular/ssr to page loads."
 group: "Frontend"
 order: 6
 navLabel: "Angular"
@@ -13,7 +13,7 @@ The SDK has no Angular-specific entry, so you add two small files that connect `
 
 ## Quick setup with a coding agent
 
-Copy this prompt into Claude Code, Codex, Cursor or another agent that can run shell commands. It installs the [maple-frontend-tracing](https://github.com/MapleTechLabs/maple/tree/main/skills/maple-frontend-tracing) skill, which contains every step of this guide.
+Copy this prompt into Claude Code, Codex, Cursor or another agent that can run shell commands. It installs the [maple-frontend-tracing](https://github.com/MapleTechLabs/maple/tree/main/skills/maple-frontend-tracing) skill, which contains every step of this page.
 
 ```text
 Set up Maple frontend tracing in this project.
@@ -61,7 +61,9 @@ import { appConfig } from "./app/app.config"
 bootstrapApplication(App, appConfig).catch((err) => console.error(err))
 ```
 
-`init()` instruments `fetch` and `XMLHttpRequest`, so `HttpClient` is traced with its default fetch backend and with `withXhr()`. It also records uncaught errors and starts session replay. For an EU organization add `region: "eu"`. With `@angular/ssr`, `main.ts` is the browser entry only. Every option is in the [Browser SDK reference](/docs/session-replay/browser-sdk).
+`init()` instruments `fetch` and `XMLHttpRequest`, so `HttpClient` is traced with its default fetch backend and with `withXhr()`. It also records uncaught errors and starts session replay.
+
+For an EU organization, add `region: "eu"`. With `@angular/ssr`, `main.ts` is the browser entry only. Every option is in the [Browser SDK reference](/docs/session-replay/browser-sdk).
 
 ## Connect browser traces to your API
 
@@ -71,7 +73,7 @@ Requests to the page's own origin carry a W3C `traceparent` header, so your back
 Access-Control-Allow-Headers: content-type, traceparent
 ```
 
-Only list your own APIs: third parties would receive your trace ids, and many reject the preflight. The backend needs an OpenTelemetry HTTP server instrumentation to read the header; see [Instrument your application](/docs/instrumentation).
+List only your own APIs: third parties would receive your trace ids, and many reject the preflight. The backend needs an OpenTelemetry HTTP server instrumentation to read the header; see [Instrument your application](/docs/instrumentation).
 
 ## Router navigations
 
@@ -186,7 +188,7 @@ export const projectResolver: ResolveFn<[Project, Member[]]> = (route) => {
 
 The resolver span is a child of the navigation span, and both `HttpClient` requests are its children: `firstValueFrom` subscribes at once, and `HttpClient` starts the request during the subscribe. A resolver that throws marks its span `Error` with the exception, once.
 
-The browser has no async context, so only requests started before the first `await` nest under the span; a later one starts a trace of its own. For a request that depends on an earlier one, keep the context and run it inside:
+The browser has no async context, so only requests started before the first `await` nest under the span. A later request starts a trace of its own. For a request that needs an earlier result, save the context before the first `await` and run the request inside it:
 
 ```ts
 // src/app/projects/project.resolver.ts
@@ -248,7 +250,7 @@ The resolver span stays `Ok`, and the navigation span is `navigate /not-found` w
 
 ## Errors Angular catches
 
-Angular catches errors from templates, lifecycle hooks and event listeners and hands them to `ErrorHandler`, so they never reach the SDK's global handlers. Report them from your own:
+Angular catches errors from templates, lifecycle hooks and event listeners and hands them to `ErrorHandler`, so they never reach the SDK's global handlers. Report them from your own `ErrorHandler`:
 
 ```ts
 // src/app/maple-error-handler.ts
@@ -279,7 +281,7 @@ If your app already has an `ErrorHandler`, add these lines to it instead. Each e
 
 ## Server-side rendering
 
-With `@angular/ssr`, the first page load starts on your Node server. Start the OpenTelemetry Node SDK as in the [Node.js guide](/docs/guides/instrumentation-nodejs), keeping its `register()` call since the server build is an ES module, and preload it:
+With `@angular/ssr`, the first page load starts on your Node server. Start the OpenTelemetry Node SDK as in the [Node.js guide](/docs/guides/instrumentation-nodejs). Keep the guide's `register()` call, since the server build is an ES module. Then preload the SDK file:
 
 ```bash
 node --import ./tracing.mjs dist/acme-web/server/server.mjs
@@ -329,9 +331,38 @@ export const projectResolver: ResolveFn<Project> = (route) => {
 }
 ```
 
-- **Why:** the SDK sends spans in batches, on a 2-second timer. Started inside Angular's zone, that timer makes Angular treat the app as busy (`ApplicationRef.isStable` is false) for about 2 seconds after each navigation. Anything that waits for a stable app waits too, such as end-to-end tests and service worker registration.
-- `provideMapleTracing()` already does this for navigation spans.
-- The router still resumes inside Angular's zone, so change detection works as before.
+The SDK sends spans in batches, on a 2-second timer. Started inside Angular's zone, that timer makes Angular treat the app as busy (`ApplicationRef.isStable` is false) for about 2 seconds after each navigation. Anything that waits for a stable app waits too, such as end-to-end tests and service worker registration.
+
+`provideMapleTracing()` already runs outside the zone for navigation spans. The router still resumes inside Angular's zone, so change detection works as before.
+
+## Upload source maps
+
+Without source maps, browser errors show minified stacks, such as `Kc` at `index-Bx81.js:1:48213`. The Angular CLI builds with esbuild, not Vite, so use the Maple CLI.
+
+1. Emit hidden source maps in the production build. In `angular.json`, under `architect.build.configurations.production`, set `"sourceMap": { "scripts": true, "hidden": true }`. Hidden maps are written without a `sourceMappingURL` comment.
+2. After the build, add debug ids and upload the maps with the [Maple CLI](/docs/reference/cli) 0.6.0 or later:
+
+    ```bash
+    maple sourcemaps inject dist/acme-web/browser
+    maple sourcemaps upload dist/acme-web/browser --service acme-web
+    ```
+
+3. Delete the `.map` files from `dist/acme-web/browser` before you deploy if you do not want them served.
+4. If the app uses Angular's service worker, regenerate `ngsw.json` after injecting, because `inject` changes the files it lists hashes for: `npx ngsw-config dist/acme-web/browser ngsw-config.json`.
+
+`inject` rewrites the built scripts. With `subresourceIntegrity` on in `angular.json`, the `integrity` hashes in `index.html` no longer match and the browser refuses to load the app. In that case skip `inject` and match by release instead: run only `upload` with `--service` and `--release`, and set `serviceVersion` in `init()` to the same release.
+
+`upload` needs `MAPLE_API_URL` and `MAPLE_API_TOKEN` in CI: the token is an API key with the **Source maps** write scope, from **Settings → Keys**. Set `--service` to the `serviceName` you pass to `init()`. Matching by debug id needs `@maple-dev/browser` 0.17.0 or later. Replace `acme-web` in the path with your project's name. The [Source maps](/docs/errors/source-maps#upload-with-the-cli) page has every flag.
+
+## Troubleshooting
+
+Start in the browser's developer tools. Open the **Network** tab, filter by `maple`, and reload. The SDK posts spans to `https://ingest.maple.dev/v1/traces` (`ingest.eu.maple.dev` for EU organizations), and session data to `/v1/sessionEvents` and `/v1/sessionReplays/…` on the same host. Each should answer `200`.
+
+- **No requests to the ingest host at all.** `init()` did not run in the browser. Check that `src/main.ts` imports `./maple` on its first line. With `@angular/ssr`, the browser runs only `main.ts`, not `main.server.ts`.
+- **The requests fail with no status, or show as blocked.** Ad blockers and privacy extensions often block telemetry hosts. Try a private window with extensions off. To keep data from visitors who run a blocker, forward requests through a path on your own domain and set `endpoint` to it in `init()`. The SDK appends `/v1/traces` and the other paths to `endpoint`.
+- **The console reports a Content Security Policy violation.** Your `Content-Security-Policy` needs the ingest host in `connect-src`: `connect-src 'self' https://ingest.maple.dev`, or `https://ingest.eu.maple.dev` for an EU organization (or your proxy's origin).
+- **The ingest host answers `401`.** The key is wrong, was regenerated, or belongs to the other region. EU organizations add `region: "eu"`. Only the public key (`maple_pk_…`) belongs in browser code. A private key (`maple_sk_…`) also authenticates, but anyone can read it from your bundle. If one shipped, regenerate it under **Settings → Ingestion** and use the public key.
+- **Browser and backend spans land in separate traces.** Click the API request in the Network tab and check its request headers for `traceparent`. Same-origin requests always carry it. A request to another origin carries it only when its full URL matches an entry in `propagateTraceHeaderCorsUrls`: a string matches as a URL prefix (`"https://api.acme.com"`), a RegExp is tested against the whole URL. A different scheme, subdomain or port is enough to miss. If the request then fails with a CORS error, the API must list `traceparent` in `Access-Control-Allow-Headers`.
 
 ## Next steps
 

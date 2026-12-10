@@ -42,10 +42,24 @@ final class LiveActivityController {
 
 	struct Context {
 		var api: any MapleAPI
-		var organizationId: String
+		/// Nil after a headless launch with no remembered organization. Each
+		/// activity names its own, so nothing sent depends on this.
+		var organizationId: String?
 	}
 
 	private init() {}
+
+	/// Called from `MapleApp.init`, so a launch with no view tree still observes.
+	/// A push-to-start wakes the app in the background to hand over the new
+	/// card's update token; with only `configure` (which runs in `MainTabView`)
+	/// that token reached the server only once someone opened the app, so the
+	/// resolve had nothing to end and the card stayed until swiped away.
+	func bootstrap(api: any MapleAPI, organizationId: String?) {
+		// The view tree always knows better; this only ever fills a gap.
+		guard context == nil else { return }
+		context = Context(api: api, organizationId: organizationId)
+		startObserving()
+	}
 
 	/// Called once the app knows who is signed in. The observation tasks are
 	/// started on the first call and left running: activities outlive any one
@@ -116,6 +130,28 @@ final class LiveActivityController {
 	private func observe(_ activity: Activity<IncidentActivityAttributes>) {
 		guard activityObservers[activity.id] == nil else { return }
 		let incidentId = activity.attributes.incidentId
+		let organizationId = activity.attributes.organizationId
+
+		// One card per incident. A critical incident starts an activity for
+		// everyone, and a page can start one for the person paged: when both
+		// reach the same phone the later one is taken down again.
+		let isDuplicate = Activity<IncidentActivityAttributes>.activities.contains { other in
+			other.id != activity.id && other.attributes.incidentId == incidentId
+				&& activityObservers[other.id] != nil
+		}
+		if isDuplicate {
+			let duplicateId = activity.id
+			Task {
+				// Looked up again rather than captured: an `Activity` is not
+				// Sendable, and one fresh from the system's list may be awaited on.
+				for running in Activity<IncidentActivityAttributes>.activities where running.id == duplicateId {
+					await running.end(nil, dismissalPolicy: .immediate)
+				}
+			}
+			return
+		}
+		// What a push cannot say: who has the incident and who is paged next.
+		Task { await self.incidentChanged(incidentId: incidentId, to: nil) }
 
 		let tokens = Task { [weak self] in
 			for await data in activity.pushTokenUpdates {
@@ -123,6 +159,7 @@ final class LiveActivityController {
 				await self.submit(
 					activityId: activity.id,
 					incidentId: incidentId,
+					organizationId: organizationId,
 					pushToken: Self.hex(data)
 				)
 			}
@@ -133,7 +170,7 @@ final class LiveActivityController {
 				guard let self else { return }
 				switch state {
 				case .dismissed, .ended:
-					await self.forget(activityId: activity.id, incidentId: incidentId)
+					await self.forget(activityId: activity.id, incidentId: incidentId, organizationId: organizationId)
 				// `stale` is still on screen — the content is old, not gone, and
 				// the next push is what fixes it.
 				case .active, .stale:
@@ -150,15 +187,93 @@ final class LiveActivityController {
 	/// After an org switch: the tokens are unchanged, but the new org's server
 	/// rows know nothing about them.
 	private func resubmitRunningActivities() async {
-		for activity in Activity<IncidentActivityAttributes>.activities {
+		// Only the cards being watched. A second card for an incident is on its
+		// way out, and the server keeps one token per phone and incident: sending
+		// its token would route the updates to a card that is about to go.
+		for activity in Activity<IncidentActivityAttributes>.activities where activityObservers[activity.id] != nil {
 			guard let data = activity.pushToken else { continue }
 			await submit(
 				activityId: activity.id,
 				incidentId: activity.attributes.incidentId,
+				organizationId: activity.attributes.organizationId,
 				pushToken: Self.hex(data)
 			)
 		}
 	}
+
+	// MARK: Who has the incident
+
+	/// Bring the cards for an incident in step with it: who acknowledged, who
+	/// the next escalation step pages and when. Pass the incident when it is
+	/// already in hand (the answer to an Acknowledge), or nil to read it.
+	///
+	/// The app does this because the server's pushes carry only the numbers, and
+	/// a content state replaces the previous one whole: the next push drops
+	/// these fields again, which reads as "unacknowledged, nothing known about
+	/// the next page" until the app next runs.
+	func incidentChanged(incidentId: String, to known: AlertIncident?) async {
+		let running = Activity<IncidentActivityAttributes>.activities
+			.filter { $0.attributes.incidentId == incidentId }
+			.map { (id: $0.id, organizationId: $0.attributes.organizationId) }
+		guard let first = running.first else { return }
+		let session = PushRegistrar.shared.opener?.session
+		var incident = known
+		if incident == nil, let api = session?.api {
+			incident = try? await Self.api(api, for: first.organizationId).alertIncident(id: incidentId)
+		}
+		guard let incident else { return }
+		for card in running {
+			await Self.show(incident, onActivity: card.id, viewerUserId: session?.currentUserId)
+		}
+	}
+
+	/// Every running card, re-read. Called when the app comes to the front.
+	func refreshRunningActivities() async {
+		let incidentIds = Set(Activity<IncidentActivityAttributes>.activities.map(\.attributes.incidentId))
+		for incidentId in incidentIds {
+			await incidentChanged(incidentId: incidentId, to: nil)
+		}
+	}
+
+	private static func show(_ incident: AlertIncident, onActivity activityId: String, viewerUserId: String?) async {
+		// Looked up by id rather than passed in: an `Activity` is not Sendable,
+		// and one fresh from the system's list may be awaited on.
+		for activity in Activity<IncidentActivityAttributes>.activities where activity.id == activityId {
+			var state = activity.content.state
+			switch incident.responseState {
+			case .resolved:
+				// The end push was missed, or the incident was resolved by hand
+				// from this phone: close the card the way the server would have.
+				state.status = .resolved
+				state.acknowledgedBy = nil
+				state.nextPageAt = nil
+				state.nextPagePeople = nil
+				await activity.end(
+					ActivityContent(state: state, staleDate: nil),
+					dismissalPolicy: .after(Date().addingTimeInterval(Self.resolvedLinger))
+				)
+				continue
+			case .acknowledged(let acknowledgement):
+				state.acknowledgedBy = acknowledgement.by.label(viewerUserId: viewerUserId)
+				state.nextPageAt = nil
+				state.nextPagePeople = nil
+			case .unacknowledged(let next):
+				state.acknowledgedBy = nil
+				state.nextPageAt = next?.at
+				state.nextPagePeople = next?.peopleSummary(viewerUserId: viewerUserId)
+			}
+			guard state != activity.content.state else { continue }
+			// Stale once the next page is due: the card then stops claiming a
+			// countdown it can no longer keep.
+			await activity.update(
+				ActivityContent(state: state, staleDate: state.nextPageAt ?? activity.content.staleDate)
+			)
+		}
+	}
+
+	/// How long a resolved card stays before it clears itself, as after the
+	/// server's own end push.
+	private static let resolvedLinger: TimeInterval = 5 * 60
 
 	// MARK: Fixtures
 
@@ -170,8 +285,14 @@ final class LiveActivityController {
 	/// real session: the button that calls it is behind `FixtureAPI.isEnabled`.
 	func startPreviewActivity() {
 		guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+		// The fixture's own paging incident, so Acknowledge on the card goes
+		// through the same fixture log the app's screens read.
+		var attributes = IncidentActivityAttributes.sample
+		attributes.incidentId = "inc_checkout_now"
+		attributes.organizationId = nil
+		attributes.startedAt = Date().addingTimeInterval(-161)
 		_ = try? Activity.request(
-			attributes: IncidentActivityAttributes.sample,
+			attributes: attributes,
 			content: ActivityContent(
 				state: .sample,
 				staleDate: Date().addingTimeInterval(20 * 60)
@@ -186,14 +307,16 @@ final class LiveActivityController {
 	/// Posting an activity's update token is what stops a Lock Screen card
 	/// freezing on the numbers it started with. It fails silently by design, so
 	/// the span is the only place that failure is ever recorded.
-	private func submit(activityId: String, incidentId: String, pushToken: String) async {
-		guard let context, let deviceToken = PushRegistrar.shared.deviceToken else { return }
+	private func submit(activityId: String, incidentId: String, organizationId: String?, pushToken: String) async {
+		// Awaited: a background launch asks APNs again, so the token is not there yet.
+		guard let context, let deviceToken = await PushRegistrar.shared.awaitDeviceToken() else { return }
+		let api = Self.api(context.api, for: organizationId)
 		await Telemetry.span(
 			Telemetry.Name.liveActivitySubmit,
 			attributes: [Telemetry.Key.liveActivityAction: .string("register")]
 		) { span in
 			await self.submit(
-				context: context,
+				api: api,
 				deviceToken: deviceToken,
 				activityId: activityId,
 				incidentId: incidentId,
@@ -204,7 +327,7 @@ final class LiveActivityController {
 	}
 
 	private func submit(
-		context: Context,
+		api: any MapleAPI,
 		deviceToken: String,
 		activityId: String,
 		incidentId: String,
@@ -212,7 +335,7 @@ final class LiveActivityController {
 		span: Span?
 	) async {
 		do {
-			try await context.api.registerLiveActivity(
+			try await api.registerLiveActivity(
 				deviceToken: deviceToken,
 				incidentId: incidentId,
 				activityId: activityId,
@@ -230,18 +353,26 @@ final class LiveActivityController {
 		}
 	}
 
-	private func forget(activityId: String, incidentId: String) async {
-		if let context, let deviceToken = PushRegistrar.shared.deviceToken {
+	private func forget(activityId: String, incidentId: String, organizationId: String?) async {
+		if let context, let deviceToken = await PushRegistrar.shared.awaitDeviceToken() {
+			let api = Self.api(context.api, for: organizationId)
 			await Telemetry.span(
 				Telemetry.Name.liveActivityEnd,
 				attributes: [Telemetry.Key.liveActivityAction: .string("end")]
 			) { _ in
-				try? await context.api.endLiveActivity(deviceToken: deviceToken, incidentId: incidentId)
+				try? await api.endLiveActivity(deviceToken: deviceToken, incidentId: incidentId)
 			}
 		}
 		// After the request, not before: this cancels the task that is running
 		// this very function, and a cancelled task cannot make a network call.
 		activityObservers.removeValue(forKey: activityId)?.forEach { $0.cancel() }
+	}
+
+	/// The incident's own organization, and with it its region: the activity can
+	/// belong to an organization other than the one on screen. Activities started
+	/// before the payload named one fall back to the active organization.
+	private static func api(_ api: any MapleAPI, for organizationId: String?) -> any MapleAPI {
+		organizationId.map { api.scoped(to: $0) } ?? api
 	}
 
 	private static func hex(_ data: Data) -> String {

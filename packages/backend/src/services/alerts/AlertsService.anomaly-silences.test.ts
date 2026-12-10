@@ -12,12 +12,11 @@ import { Array as Arr, Clock, Duration, Effect, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
-import { type AlertsServiceApi } from "./AlertsService"
 import { AlertSilencesService } from "./AlertSilencesService"
 import { AnomalyAlertSource } from "./anomaly/AnomalyAlertSource"
-import {
+import { type AlertServices,
 	DEFAULT_CLOCK_EPOCH_MS,
-	adminRoles,
+	adminGrants,
 	asOrgId,
 	asUserId,
 	createWebhookDestination,
@@ -87,13 +86,13 @@ const insertCheckoutAnomaly = Effect.gen(function* () {
  * An anomaly rule over every service in production, whose critical tier pages a webhook. Only Maple
  * creates the fully unscoped default, so the environment scope stands in for it here.
  */
-const createUnscopedAnomalyRule = (alerts: AlertsServiceApi) =>
+const createUnscopedAnomalyRule = (alerts: AlertServices) =>
 	Effect.gen(function* () {
 		const destination = yield* createWebhookDestination(alerts, orgId, userId)
 		return yield* alerts.createRule(
 			orgId,
 			userId,
-			adminRoles,
+			adminGrants,
 			new AlertRuleUpsertRequest({
 				name: "Production anomalies",
 				enabled: true,
@@ -122,7 +121,7 @@ const silence = (matchers: AlertSilenceMatchers) =>
 		return yield* silences.create(
 			orgId,
 			userId,
-			adminRoles,
+			adminGrants,
 			new AlertSilenceCreateRequest({
 				reason: "checkout maintenance",
 				matchers,
@@ -131,7 +130,7 @@ const silence = (matchers: AlertSilenceMatchers) =>
 		)
 	})
 
-const ticks = (alerts: AlertsServiceApi, count: number) =>
+const ticks = (alerts: AlertServices, count: number) =>
 	Effect.forEach(
 		Arr.range(1, count),
 		() =>
@@ -142,7 +141,7 @@ const ticks = (alerts: AlertsServiceApi, count: number) =>
 		{ discard: true },
 	)
 
-const deliveries = (alerts: AlertsServiceApi) =>
+const deliveries = (alerts: AlertServices) =>
 	alerts
 		.listDeliveryEvents(orgId)
 		.pipe(
@@ -206,7 +205,7 @@ describe("alert silences on anomaly rules", () => {
 			yield* ticks(alerts, 2)
 			assert.deepStrictEqual(sent, [])
 
-			yield* silences.end(orgId, userId, adminRoles, created.id)
+			yield* silences.end(orgId, userId, adminGrants, created.id)
 			yield* ticks(alerts, 3)
 
 			const [incident] = (yield* alerts.listIncidents(orgId)).incidents

@@ -1,14 +1,16 @@
-import { bucketTooltipBody } from "@maple/views/charts/bucket-tooltip"
-import * as Chart from "@maple/views/charts/chart"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { Mount, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { ChartSpec } from "@maple/views/charts/chart-spec"
-import { plotFrame } from "@maple/views/charts/plot-frame"
-import { ResolveThemeColors, resolveColor, ThemeColors } from "@maple/views/charts/theme-colors"
+import { BucketTooltipOf } from "@maple/views/kit/charts/BucketTooltip"
+import * as Chart from "@maple/views/kit/charts/Chart"
+import { ResolveThemeColors, resolveColor, ThemeColors } from "@maple/views/kit/charts/ChartEnv"
+import { PlotFrame } from "@maple/views/kit/charts/PlotFrame"
+import { styleText } from "@maple/views/kit/style-text"
 import { Option, Schema, Array as Arr } from "effect"
-import { Submodel, type Update } from "foldkit"
-import type { Html, HtmlBuilder } from "foldkit/html"
-import { defineMessageUnion } from "foldkit/message"
-import { makeIsland } from "../../foldkit-island/island"
-import { gapMs, linePreview, noise, plotLayer, RunClock, SCRIPT_MS } from "./live-script"
+import { makeIsland } from "../../effect-island/island"
+import { gapMs, LinePreview, noise, PlotLayer, RunClock, SCRIPT_MS } from "./live-script"
 
 /**
  * The Web Analytics page's traffic chart (`AnalyticsTraffic`, through the `analytics-traffic`
@@ -80,9 +82,9 @@ const tilesAt = (model: Readonly<{ visits: number; pageViews: number; online: nu
 	]
 }
 
-// MODEL
+const LiveWebAnalyticsProps = Schema.Struct({})
 
-const Model = Schema.Struct({
+const LiveWebAnalyticsModel = Schema.Struct({
 	/** Visits that have landed since the frame started, and the pages they read. */
 	visits: Schema.Number,
 	pageViews: Schema.Number,
@@ -95,51 +97,18 @@ const Model = Schema.Struct({
 	/** The chart has drawn; until then the plain lines hold the box. */
 	isChartDrawn: Schema.Boolean,
 })
-type Model = typeof Model.Type
+type LiveWebAnalyticsModel = typeof LiveWebAnalyticsModel.Type
 
-// MESSAGE
-
-const Message = defineMessageUnion({
-	Advanced: { byMs: Schema.Number },
+const LiveWebAnalyticsMessage = UiSchema.TaggedEnum({
+	Ticked: { byMs: Schema.Number },
 	ResolvedThemeColors: { colors: ThemeColors },
 	GotChartMessage: { message: Chart.Message },
 })
-type Message = typeof Message.Type
+type LiveWebAnalyticsMessage = typeof LiveWebAnalyticsMessage.Type
 
-// UPDATE
+type H = Html.H<LiveWebAnalyticsMessage>
 
-const update = (model: Model, message: Message): Update.Return<Model, Message> =>
-	Message.match<Update.Return<Model, Message>>(message, {
-		Advanced: ({ byMs }) => {
-			const left = model.untilNextMs - byMs
-			if (left > 0) return { model: { ...model, untilNextMs: left } }
-			const visits = model.visits + 1
-			return {
-				model: {
-					...model,
-					visits,
-					pageViews: model.pageViews + pagesOf(visits),
-					online: Math.min(
-						ONLINE.most,
-						Math.max(ONLINE.least, model.online + onlineChangeOf(visits)),
-					),
-					untilNextMs: left + gapMs(visits, QUICK_MS, SLOW_MS),
-				},
-			}
-		},
-		ResolvedThemeColors: ({ colors }) => ({ model: { ...model, themeColors: Option.some(colors) } }),
-		GotChartMessage: ({ message: inner }) => ({
-			model: {
-				...model,
-				chart: Chart.update(model.chart, inner).model,
-				isChartDrawn: model.isChartDrawn || inner._tag === "CompletedMountChart",
-			},
-		}),
-	})
-
-// VIEW
-
-const spec = (model: Model, colors: ThemeColors): ChartSpec =>
+const spec = (model: LiveWebAnalyticsModel, colors: ThemeColors): ChartSpec =>
 	ChartSpec.AnalyticsTraffic({
 		points: pointsAt(model.visits, model.pageViews),
 		series: [
@@ -158,26 +127,9 @@ const spec = (model: Model, colors: ThemeColors): ChartSpec =>
 		isNarrow: false,
 	})
 
-const plot = Submodel.defineView<Chart.Model, Chart.Message, Readonly<{ spec: ChartSpec }>>(
-	(model, inputs, h) =>
-		plotFrame(h, {
-			chartId: "landing-analytics",
-			host: "analytics-traffic",
-			spec: inputs.spec,
-			ariaLabel: "Unique visitors and page views over the last 7 days",
-			className: "h-full",
-			tooltipBody: (portal) =>
-				Option.flatMap(model.tooltip, (tooltip) =>
-					tooltip._tag === "Bucket"
-						? Option.some(bucketTooltipBody(h, tooltip, portal))
-						: Option.none(),
-				),
-		}),
-)
-
-const preview = (h: HtmlBuilder<Message>, model: Model): Html => {
+const Preview = (h: H, model: LiveWebAnalyticsModel) => {
 	const points = pointsAt(model.visits, model.pageViews)
-	return linePreview(
+	return LinePreview(
 		h,
 		[
 			{ values: Arr.map(points, (point) => point.companion), color: PAGE_VIEWS_TOKEN },
@@ -187,105 +139,124 @@ const preview = (h: HtmlBuilder<Message>, model: Model): Html => {
 	)
 }
 
-const chartPlot = (h: HtmlBuilder<Message>, model: Model): ReadonlyArray<Html> =>
+const ChartPlot = (h: H, model: LiveWebAnalyticsModel) =>
 	Option.match(model.themeColors, {
 		onNone: () => [],
 		onSome: (colors) => [
-			h.submodel({
-				slotId: "landing-analytics-plot",
-				model: model.chart,
-				view: plot,
-				viewInputs: { spec: spec(model, colors) },
-				toParentMessage: (message) => Message.GotChartMessage({ message }),
+			PlotFrame(h, {
+				chartId: "landing-analytics",
+				host: "analytics-traffic",
+				spec: spec(model, colors),
+				ariaLabel: "Unique visitors and page views over the last 7 days",
+				className: "h-full",
+				onMessage: (message) => LiveWebAnalyticsMessage.GotChartMessage({ message }),
+				tooltipBody: BucketTooltipOf(h, model.chart.tooltip),
 			}),
 		],
 	})
 
-const tiles = (h: HtmlBuilder<Message>, model: Model): Html =>
-	h.div(
-		[h.Class("border-border grid grid-cols-2 border-b sm:grid-cols-4")],
-		Arr.map(tilesAt(model), (tile) =>
-			h.div(
-				[
-					h.Key(tile.label),
-					h.Class("border-border flex flex-col gap-1 border-r px-4 py-3 last:border-r-0"),
-				],
-				[
-					h.span([h.Class("text-fg-muted text-[10px] uppercase tracking-wider")], [tile.label]),
-					h.span([h.Class("text-fg text-lg font-medium tabular-nums")], [tile.value]),
-				],
+const Tiles = (h: H, model: LiveWebAnalyticsModel) =>
+	h.div
+		.class("border-border grid grid-cols-2 border-b sm:grid-cols-4")
+		.children(
+			Arr.map(tilesAt(model), (tile) =>
+				h.div
+					.class("border-border flex flex-col gap-1 border-r px-4 py-3 last:border-r-0")
+					.key(tile.label)
+					.children(
+						h.span
+							.class("text-fg-muted text-[10px] uppercase tracking-caption")
+							.children(tile.label),
+						h.span.class("text-fg text-lg font-medium tabular-nums").children(tile.value),
+					),
 			),
-		),
-	)
+		)
 
-const legendEntry = (h: HtmlBuilder<Message>, label: string, token: string): Html =>
-	h.span(
-		[h.Key(label), h.Class("flex items-center gap-1.5")],
-		[
-			h.span(
-				[h.Class("inline-block size-2 rounded-[2px]"), h.Style({ "background-color": token })],
-				[],
-			),
+const LegendEntry = (h: H, label: string, token: string) =>
+	h.span
+		.class("flex items-center gap-1.5")
+		.key(label)
+		.children(
+			h.span
+				.class("inline-block size-2 rounded-[2px]")
+				.attr("style", styleText({ "background-color": token })),
 			label,
-		],
-	)
+		)
 
-const view = (model: Model, h: HtmlBuilder<Message>): Html =>
-	h.div(
-		[h.Class("live-frame")],
-		[
-			h.div(
-				[h.Class("live-frame__head")],
-				[
-					h.span([], ["web analytics · last 7 days"]),
-					h.span(
-						[h.Class("live-frame__live")],
-						[h.span([h.Class("live-frame__live-dot")], []), "DEMO"],
-					),
-				],
-			),
-			tiles(h, model),
-			h.div(
-				[h.Class("px-4 pt-3 pb-4"), h.OnMount(RunClock({ everyMs: FRAME_MS, forMs: SCRIPT_MS }))],
-				[
-					h.div(
-						[h.Class("text-fg-muted mb-2 flex gap-4 text-xs")],
-						[
-							legendEntry(h, "Unique visitors", VISITORS_TOKEN),
-							legendEntry(h, "Page views", PAGE_VIEWS_TOKEN),
-						],
-					),
-					h.div(
-						[
-							h.Class("relative w-full"),
-							h.Style({ height: `${HEIGHT}px` }),
-							h.OnMount(ResolveThemeColors({ tokens: TOKENS })),
-						],
-						[
-							...(model.isChartDrawn ? [] : [preview(h, model)]),
-							plotLayer(h, model.isChartDrawn, chartPlot(h, model)),
-						],
-					),
-				],
-			),
-		],
-	)
-
-export const LiveWebAnalytics = makeIsland({
-	name: "live-web-analytics",
-	Props: Schema.Struct({}),
-	Model,
+const LiveWebAnalyticsRoot = Html.component({
+	name: "LiveWebAnalytics",
+	props: LiveWebAnalyticsProps,
+	model: LiveWebAnalyticsModel,
+	message: LiveWebAnalyticsMessage,
+}).make({
 	init: () => ({
-		model: {
-			visits: 0,
-			pageViews: 0,
-			online: ONLINE.atStart,
-			untilNextMs: 700,
-			chart: Chart.init(),
-			themeColors: Option.none(),
-			isChartDrawn: false,
-		},
+		visits: 0,
+		pageViews: 0,
+		online: ONLINE.atStart,
+		untilNextMs: 700,
+		chart: Chart.init(),
+		themeColors: Option.none(),
+		isChartDrawn: false,
 	}),
-	update,
-	view,
+	update: {
+		Ticked: ($, { byMs }) => {
+			const left = $.model.untilNextMs - byMs
+			if (left > 0) return $.evolve({ untilNextMs: left })
+			const visits = $.model.visits + 1
+			return $.evolve({
+				visits,
+				pageViews: (pageViews) => pageViews + pagesOf(visits),
+				online: (online) =>
+					Math.min(ONLINE.most, Math.max(ONLINE.least, online + onlineChangeOf(visits))),
+				untilNextMs: left + gapMs(visits, QUICK_MS, SLOW_MS),
+			})
+		},
+		ResolvedThemeColors: ($, { colors }) => $.evolve({ themeColors: Option.some(colors) }),
+		GotChartMessage: ($, { message }) =>
+			$.evolve({
+				chart: Chart.update($.model.chart, message),
+				isChartDrawn: (isDrawn) => isDrawn || message._tag === "CompletedMountChart",
+			}),
+	},
+	view: (h, model) =>
+		h.div.class("live-frame").children(
+			h.div
+				.class("live-frame__head")
+				.children(
+					h.span("web analytics · last 7 days"),
+					h.span.class("live-frame__live").children(h.span.class("live-frame__live-dot"), "DEMO"),
+				),
+			Tiles(h, model),
+			h.div
+				.class("px-4 pt-3 pb-4")
+				.onMount(
+					RunClock({ everyMs: FRAME_MS, forMs: SCRIPT_MS }).pipe(
+						Mount.map((byMs) => LiveWebAnalyticsMessage.Ticked({ byMs })),
+					),
+				)
+				.children(
+					h.div
+						.class("text-fg-muted mb-2 flex gap-4 text-xs")
+						.children(
+							LegendEntry(h, "Unique visitors", VISITORS_TOKEN),
+							LegendEntry(h, "Page views", PAGE_VIEWS_TOKEN),
+						),
+					h.div
+						.class("relative w-full")
+						.attr("style", styleText({ height: `${HEIGHT}px` }))
+						.onMount(
+							ResolveThemeColors({ tokens: TOKENS }).pipe(
+								Mount.map(({ colors }) =>
+									LiveWebAnalyticsMessage.ResolvedThemeColors({ colors }),
+								),
+							),
+						)
+						.children(
+							model.isChartDrawn ? null : Preview(h, model),
+							PlotLayer(h, model.isChartDrawn, ChartPlot(h, model)),
+						),
+				),
+		),
 })
+
+export const LiveWebAnalytics = makeIsland({ component: LiveWebAnalyticsRoot, Props: LiveWebAnalyticsProps })

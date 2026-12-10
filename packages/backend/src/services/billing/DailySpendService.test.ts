@@ -1,10 +1,13 @@
+import { RoleName } from "@maple/domain/http"
+import * as Policy from "@maple/domain/policy"
 import { describe, expect, it } from "@effect/vitest"
 import { Array as Arr, Effect, Layer, Schema, String as Str } from "effect"
 import { OrgId, UserId, WarehouseSchemaDriftError, type TenantContext } from "@maple/domain/http"
-import { compiledQueryOf } from "@maple/query-engine/execution"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
+import { compiledQueryReading, makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { DailySpendService } from "./DailySpendService"
+
+const asRole = Schema.decodeSync(RoleName)
 
 // The billing chart's daily volume: profile bytes from service_usage become profilesGB, and a
 // cluster whose service_usage predates the profile columns still answers, with no profiles.
@@ -12,7 +15,8 @@ import { DailySpendService } from "./DailySpendService"
 const tenant: TenantContext = {
 	orgId: Schema.decodeSync(OrgId)("org_daily_spend"),
 	userId: Schema.decodeSync(UserId)("user_admin"),
-	roles: ["org:admin"],
+	roles: [asRole("org:admin")],
+	permissions: Policy.grantsOf([asRole("org:admin")]),
 	authMode: "self_hosted",
 }
 
@@ -44,13 +48,12 @@ const layer = (signalRows: ReadonlyArray<Record<string, unknown>>, failWith?: Wa
 			Layer.succeed(
 				WarehouseQueryService,
 				makeWarehouseServiceStub({
-					compiledQuery: (_tenant, input, options) => {
-						const compiled = compiledQueryOf(input)
+					compiledQuery: compiledQueryReading((compiled, options) => {
 						if (failWith !== undefined && Str.includes("ProfileSizeBytes")(compiled.sql))
 							return Effect.fail(failWith)
 						const rows = options?.context === "billingDailySignalVolume" ? signalRows : []
-						return compiled.decodeRows(rows).pipe(Effect.orDie)
-					},
+						return Effect.succeed(rows)
+					}),
 				}),
 			),
 		),

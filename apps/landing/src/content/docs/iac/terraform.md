@@ -1,6 +1,6 @@
 ---
-title: "Terraform"
-description: "Declare Maple dashboards, alert rules, notification destinations, uptime monitors, status pages, scrape targets and API keys in Terraform, next to the infrastructure they watch."
+title: "Maple Terraform provider (IaC)"
+description: "Manage Maple dashboards, alert rules, destinations, uptime monitors, status pages, scrape targets, and API keys as code with Terraform."
 group: "Infrastructure as Code"
 order: 3
 icon: "terraform"
@@ -35,7 +35,7 @@ terraform {
   required_providers {
     maple = {
       source  = "mapletechlabs/maple"
-      version = "~> 0.1"
+      version = "~> 0.2"
     }
   }
 }
@@ -109,7 +109,7 @@ resource "maple_uptime_monitor" "api" {
 }
 ```
 
-A value Maple fills in that you did not write, such as an HTTP monitor's `method = "GET"`, is not a change. A value you wrote that is different in Maple is, and the next apply puts yours back.
+A value Maple fills in that you did not write, such as an HTTP monitor's `method = "GET"`, is not a change. A value you wrote that is different in Maple is a change, and the next apply puts yours back.
 
 The quickest way to get a dashboard's widget documents is to build it in Maple and import it.
 
@@ -121,7 +121,7 @@ Notification credentials (`integration_key`, a webhook's `url` and `signing_secr
 
 ## Rotate API keys
 
-Set `rotate` on an API key to any value and change it to roll the key. Maple revokes the old key and issues a replacement with the same name and scopes, a new ID and a new secret, so anything that reads `maple_api_key.<name>.secret` picks up the new one on the same apply:
+Set `rotate` on an API key to any value. Change the value to roll the key. Maple revokes the old key and issues a replacement with the same name and scopes, a new ID and a new secret, so anything that reads `maple_api_key.<name>.secret` picks up the new one on the same apply:
 
 ```hcl
 resource "time_rotating" "quarterly" {
@@ -154,4 +154,10 @@ Reading ingest keys needs a key created by an org admin.
 
 ## Removing things
 
-`terraform destroy`, or deleting a resource from the configuration, deletes the dashboard, rule, destination, monitor or scrape target in Maple and revokes an API key. Removing an optional attribute from the configuration clears it in Maple, except for the attributes marked **default** in the [resource reference](/docs/iac/terraform-resources), which keep their last value.
+`terraform destroy`, or deleting a resource from the configuration, deletes the dashboard, rule, destination, monitor, status page or scrape target in Maple and revokes an API key. Removing an optional attribute from the configuration clears it in Maple, except for the attributes marked **default** in the [resource reference](/docs/iac/terraform-resources), which keep their last value. A few status page attributes are the exception: they reset to a fixed default instead.
+
+## Next steps
+
+- [Maple Terraform provider resources](/docs/iac/terraform-resources): full argument and attribute reference.
+- [Maple Pulumi provider](/docs/iac/pulumi): manage the same resources in TypeScript or Go.
+- [Alert rules](/docs/alerting/alert-rules): configure signals, thresholds, and notification routing.

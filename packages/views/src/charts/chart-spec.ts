@@ -1,5 +1,7 @@
-import { Schema } from "effect"
-import { defineTaggedUnion } from "foldkit/schema"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { Array as Arr, Record as Rec, Schema } from "effect"
+import { UiSchema } from "effect/ui"
 import { ChartEventMarker, MarkerColors } from "./event-marker-spec"
 
 /**
@@ -59,7 +61,7 @@ export const FixedMetricRow = Schema.Record(
 )
 export type FixedMetricRow = typeof FixedMetricRow.Type
 
-export const ChartSpec = defineTaggedUnion({
+export const ChartSpec = UiSchema.TaggedEnum({
 	/**
 	 * The agent tool series chart and the tool detail grid: one
 	 * monotone line per series over zero-filled buckets, colours resolved, ticks in the metric's unit.
@@ -116,18 +118,6 @@ export const ChartSpec = defineTaggedUnion({
 		useLogY: Schema.Boolean,
 		showTooltip: Schema.Boolean,
 	},
-	/** The services table's trend line. */
-	Sparkline: {
-		values: Schema.Array(Schema.Number),
-		color: Schema.String,
-		gradientId: Schema.String,
-		fillStart: Schema.Number,
-		fillEnd: Schema.Number,
-		/** Bumped when the data arrives again: every new result rebuilds the definition. */
-		revision: Schema.Number,
-		/** Absent is linear. */
-		curve: Schema.optionalKey(Schema.Literals(["linear", "monotone"])),
-	},
 	/**
 	 * The query-builder area chart (unstacked, linear): the query's rows as returned, the resolved colour
 	 * per series key (`s1..sN`), and the clock that decides the in-flight tail.
@@ -139,6 +129,8 @@ export const ChartSpec = defineTaggedUnion({
 		colors: Schema.Record(Schema.String, Schema.String),
 		/** Series keys the legend hid: not painted, and not on the y axis. */
 		hidden: Schema.Array(Schema.String),
+		/** Tooltip names by series key, when the key is an identity ("A") rather than text to show. */
+		seriesLabels: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
 		fallbackColor: Schema.String,
 		chrome: Schema.Struct({ border: Schema.String, background: Schema.String }),
 		unit: Nullable(Schema.String),
@@ -224,6 +216,13 @@ export const ChartSpec = defineTaggedUnion({
 			"count",
 		]),
 		seriesLabel: Nullable(Schema.String),
+		/** What the shares are of (`ChartAbsolute`), for "45% · 7.2 GB" tooltips; absent for a share alone. */
+		absolute: Schema.optionalKey(
+			Schema.Struct({
+				unit: Schema.Literals(["cores", "bytes"]),
+				totals: Schema.Record(Schema.String, Schema.Number),
+			}),
+		),
 		stacked: Schema.Boolean,
 		showThreshold: Schema.Boolean,
 		/** Bucket ISO strings the x axis spans (siblings sharing one axis); `null` domains over the rows. */
@@ -447,6 +446,10 @@ export const ChartSpec = defineTaggedUnion({
 		yDomain: Schema.Array(Schema.String),
 		/** The y tick text per category, already shortened and truncated into the gutter. */
 		yLabels: Schema.Record(Schema.String, Schema.String),
+		/** The x tick text per category (time columns read as clock times); absent is the raw value. */
+		xLabels: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+		/** The x labels are already spaced at an even step (blank between), so the axis does not thin them. */
+		xLabelsSpaced: Schema.optionalKey(Schema.Boolean),
 		margin: Nullable(
 			Schema.Struct({
 				top: Schema.Number,
@@ -487,10 +490,39 @@ const encodeUncached = Schema.encodeSync(ChartSpecJson)
 const encodedCache = new WeakMap<ChartSpec, string>()
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 
+/** An array this long is a spec's rows: keyed by identity, never put into a cache key. */
+const ROWS_LENGTH = 16
+/** Encodings per rows array, by the JSON of the spec's other fields; a few variants each. */
+const encodedByRows = new WeakMap<ReadonlyArray<unknown>, Map<string, string>>()
+const VARIANTS_PER_ROWS = 8
+
+/**
+ * A spec rebuilt each render over the same rows (a page re-rendered for a hover) encodes the
+ * same: its rows array is the key, so only its small other fields are read. Rows are never edited in place.
+ */
+const encodeByRows = (spec: ChartSpec): string => {
+	const fields: Readonly<Record<string, unknown>> = spec
+	const large = Arr.flatMap(Rec.toEntries(fields), ([field, value]) =>
+		Arr.isArray(value) && value.length >= ROWS_LENGTH ? [{ field, rows: value }] : [],
+	)
+	const only = large.length === 1 ? large[0] : undefined
+	if (only === undefined) return encodeUncached(spec)
+	const { field, rows } = only
+	const key = encodeJson({ ...spec, [field]: null })
+	const variants = encodedByRows.get(rows) ?? new Map<string, string>()
+	const known = variants.get(key)
+	if (known !== undefined) return known
+	const encoded = encodeUncached(spec)
+	if (variants.size >= VARIANTS_PER_ROWS) variants.clear()
+	variants.set(key, encoded)
+	encodedByRows.set(rows, variants)
+	return encoded
+}
+
 export const encodeChartSpec = (spec: ChartSpec): string => {
 	const cached = encodedCache.get(spec)
 	if (cached !== undefined) return cached
-	const encoded = encodeUncached(spec)
+	const encoded = encodeByRows(spec)
 	encodedCache.set(spec, encoded)
 	return encoded
 }
@@ -499,7 +531,7 @@ export const encodeChartSpec = (spec: ChartSpec): string => {
  * A spec builder that keeps the last spec per rows array, with the JSON of its other fields: a chart
  * re-rendered over the same rows (a hover) gets the same spec back, and so the same encoding.
  */
-export const specCache = <Rows extends ReadonlyArray<unknown>, Rest extends object, S extends ChartSpec>(
+export const specCache = <Rows extends ReadonlyArray<unknown>, Rest extends object, S extends object>(
 	build: (data: Rows, rest: Rest) => S,
 ): ((data: Rows, rest: Rest) => S) => {
 	const cache = new WeakMap<Rows, Readonly<{ rest: string; spec: S }>>()
@@ -533,7 +565,7 @@ export const rowsCache = <Rows extends ReadonlyArray<unknown>, A extends object>
 export const decodeChartSpec = Schema.decodeUnknownOption(ChartSpecJson)
 
 /** What a tooltip body renders: the focused datum, reduced to data. */
-export const ChartTooltip = defineTaggedUnion({
+export const ChartTooltip = UiSchema.TaggedEnum({
 	PieSlice: {
 		name: Schema.String,
 		value: Schema.Number,

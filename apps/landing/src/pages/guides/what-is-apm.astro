@@ -87,14 +87,12 @@ const articleJsonLd = {
     <main>
         <header class="relative overflow-hidden border-b border-border pt-[19px]">
             <div
-                class="pointer-events-none absolute inset-0"
-                aria-hidden="true"
-                style="background-image: linear-gradient(to right, oklch(1 0 0 / 4%) 1px, transparent 1px), linear-gradient(to bottom, oklch(1 0 0 / 4%) 1px, transparent 1px); background-size: 60px 60px; mask-image: radial-gradient(ellipse 78% 68% at 22% 26%, black, transparent);"
+                class="line-grid-veil" aria-hidden="true"
             >
             </div>
             <div class="shell relative grid gap-12 pb-16 pt-20 md:pb-24 md:pt-28 lg:grid-cols-[minmax(0,1.05fr)_minmax(340px,0.75fr)] lg:items-center lg:gap-16">
                 <div>
-                    <div class="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-fg-muted">
+                    <div class="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-overline text-fg-muted">
                         <span class="border border-primary/40 px-2 py-1 text-primary">APM fundamentals</span>
                         <span>12 min read</span>
                     </div>
@@ -246,6 +244,9 @@ const articleJsonLd = {
                     <p>
                         Open instrumentation does not choose an APM backend for you. It separates the code that produces telemetry from the platform that stores, queries, visualizes, and alerts on it. Your instrumentation code survives a change of vendor, so switching backends doesn't mean re-instrumenting.
                     </p>
+                    <p>
+                        The <a href="/guides/opentelemetry-collector">OpenTelemetry in production</a> series covers the pieces in order: the Collector, <a href="/guides/otlp">OTLP</a>, <a href="/guides/opentelemetry-sampling">sampling</a>, <a href="/guides/opentelemetry-context-propagation">context propagation</a>, and <a href="/guides/metric-cardinality">metric cardinality</a>.
+                    </p>
                 </section>
 
                 <section id="apm-signals" class="scroll-mt-24">
@@ -294,7 +295,7 @@ const articleJsonLd = {
                         <div><span>T+12</span><div><h3>Prove</h3><p>The release is rolled back. Pool wait, database span duration, and checkout p99 return to baseline together.</p></div></div>
                     </div>
                     <p>
-                        No single chart answered the question. Each step led to the next: alert to service, service to operation, operation to trace, span to log, and release to a before-and-after comparison. That is what APM looks like in practice.
+                        No single chart answered the question. Each step led to the next: alert to service, service to operation, operation to trace, span to log, and release to a before-and-after comparison. That is what APM looks like in practice. For a longer walk through the same kind of regression, read <a href="/guides/api-latency">when API p99 jumps but p50 doesn't</a>.
                     </p>
                 </section>
 
@@ -350,7 +351,7 @@ const articleJsonLd = {
                             Maple receives standard OpenTelemetry traces, logs, and metrics, then connects them across the <a href="/features/service-catalog">service catalog and map</a>, <a href="/features/distributed-tracing">distributed traces</a>, <a href="/features/error-tracking">grouped errors</a>, correlated logs, dashboards, and alerts. You instrument once, the telemetry stays portable, and an investigation uses one data model throughout.
                         </p>
                         <div class="mt-6 flex flex-wrap gap-3">
-                            <a href="/docs/getting-started/introduction" class="guide-button guide-button--primary">Instrument an application</a>
+                            <a href="/docs/instrumentation" class="guide-button guide-button--primary">Instrument an application</a>
                             <a href="/use-cases/api-performance" class="guide-button">See the API performance workflow</a>
                         </div>
                     </div>

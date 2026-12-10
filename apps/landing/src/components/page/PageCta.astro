@@ -21,7 +21,7 @@ const { title, lede, artwork, artworkAlt = "" } = Astro.props;
 	{artwork && <img class="cta-art" src={artwork} alt={artworkAlt} width="2172" height="724" loading="lazy" decoding="async" />}
 	<div class="relative shell py-24 text-center md:py-32 cta-content">
 		<h2
-			class="mx-auto max-w-[24ch] font-display text-4xl font-medium leading-[1.04] tracking-[-0.02em] sm:text-5xl"
+			class="mx-auto max-w-[24ch] font-display text-4xl font-medium leading-[1.04] tracking-tight sm:text-5xl"
 		>
 			{title}
 		</h2>
@@ -29,7 +29,7 @@ const { title, lede, artwork, artworkAlt = "" } = Astro.props;
 		<div class="mt-10 flex flex-wrap items-center justify-center gap-3">
 			<a
 				href={APP_SIGN_UP_URL}
-				class:list={["inline-flex h-11 items-center justify-center rounded-lg px-5 text-sm font-medium transition-colors", artwork ? "ink-button" : "bg-foreground text-background hover:bg-foreground/90"]}
+				class:list={["inline-flex h-11 items-center justify-center rounded-lg px-5 text-sm font-medium", artwork ? "ink-button" : "bg-foreground text-background hover:bg-foreground/90"]}
 			>
 				{m.cta_bookend_primary()}
 			</a>
@@ -37,7 +37,7 @@ const { title, lede, artwork, artworkAlt = "" } = Astro.props;
 				href="https://github.com/MapleTechLabs/maple"
 				target="_blank"
 				rel="noopener noreferrer"
-				class="inline-flex h-11 items-center justify-center rounded-lg border border-current/40 px-5 text-sm font-medium transition-colors hover:bg-current/10"
+				class="inline-flex h-11 items-center justify-center rounded-lg border border-current/40 px-5 text-sm font-medium hover:bg-current/10"
 			>
 				{m.cta_github()}
 			</a>
@@ -46,7 +46,6 @@ const { title, lede, artwork, artworkAlt = "" } = Astro.props;
 </section>
 
 <style>
-	.illustrated-cta::before { display: none; }
 	.cta-art {
 		position: absolute;
 		inset: auto 0 0;

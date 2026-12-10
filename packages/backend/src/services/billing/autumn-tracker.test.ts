@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { ConfigProvider, Effect, Layer } from "effect"
+import { Cause, ConfigProvider, Deferred, Effect, Exit, Fiber, Layer } from "effect"
 import { HttpClient, HttpClientResponse, type HttpClientRequest } from "effect/http"
 import { BillingCustomerId } from "@maple/domain/http"
 import { trackSecurityAuditCharge } from "./autumn-tracker"
@@ -79,6 +79,32 @@ describe("trackSecurityAuditCharge", () => {
 			yield* track("org_a", 1).pipe(Effect.provide(withEnv({}, captured)))
 			yield* track("org_a", 0).pipe(Effect.provide(withEnv(BILLED, captured)))
 			assert.deepStrictEqual(captured, [])
+		}),
+	)
+
+	it.effect("propagates fiber interruption instead of swallowing it in sendUsage", () =>
+		Effect.gen(function* () {
+			const started = yield* Deferred.make<void>()
+			const hangingClient = HttpClient.make(() =>
+				Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
+			)
+			const layer = Layer.mergeAll(
+				ConfigProvider.layer(ConfigProvider.fromUnknown(BILLED)),
+				Layer.succeed(HttpClient.HttpClient, hangingClient),
+			)
+			const fiber = yield* Effect.forkChild(
+				trackSecurityAuditCharge({
+					customerId: BillingCustomerId.make("org_a"),
+					runId: "run-1",
+					agentId: "hunter-w1-1",
+					kind: "sandbox",
+					usd: 0.02,
+				}).pipe(Effect.provide(layer)),
+			)
+			yield* Deferred.await(started)
+			yield* Fiber.interrupt(fiber)
+			const exit = yield* Fiber.await(fiber)
+			assert.isTrue(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause))
 		}),
 	)
 })

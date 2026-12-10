@@ -8,6 +8,7 @@ export default defineConfig({
 		"client/index": "./src/client/index.ts",
 		"cloudflare/index": "./src/cloudflare/index.ts",
 		"foldkit/index": "./src/foldkit/index.ts",
+		"effect-ui/index": "./src/effect-ui/index.ts",
 	},
 	format: "esm",
 	// Types are emitted by tsgo in one pass rooted at the tsconfig's directory,

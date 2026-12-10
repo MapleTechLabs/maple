@@ -1,5 +1,6 @@
 import * as Clerk from "@distilled.cloud/clerk"
 import * as Policy from "@maple/domain/policy"
+import { MAPLE_PRODUCT_ID, type ProductId, organizationCreationMetadata } from "@maple/domain/product"
 import { ownBillingCustomer } from "@maple/backend/services/billing/billing-customer"
 import {
 	ChooseOrganizationRegionResponse,
@@ -8,7 +9,6 @@ import {
 	OrganizationProviderError,
 	OrganizationRegionLockedError,
 	OrgId,
-	RoleName,
 	type UserId,
 } from "@maple/domain/http"
 import {
@@ -104,6 +104,7 @@ const PURGE_ORDER: ReadonlyArray<TableName> = [
 	"GcpResources",
 	// Before the connections they point at: a surviving row would keep the cost sync pulling.
 	"CostSources",
+	"CostServiceLinks",
 	// Also removed with their connection, by the foreign key.
 	"CloudSecurityFindings",
 	"CloudSecurityServiceStates",
@@ -112,13 +113,15 @@ const PURGE_ORDER: ReadonlyArray<TableName> = [
 	"ErrorIssueEvents",
 	"ErrorIssueStates",
 	"ErrorIncidents",
-	// The aliases go with the issues they point at.
+	// The aliases go with the issues they point at, and the keys that grouped them.
 	"ErrorIssueFingerprints",
+	"ErrorGroupingKeys",
 	// A `waiting` row left behind is due work: the verification tick scans every org's and
 	// would pick it up on each run, for an issue that is purged below.
 	"ErrorIssueVerifications",
 	"ErrorIssues",
 	"ErrorNotificationPolicies",
+	"ErrorGroupingConfigs",
 	"Actors",
 	"VcsInstallations",
 	"VcsRepositories",
@@ -184,10 +187,14 @@ const PURGE_ORDER: ReadonlyArray<TableName> = [
 	"FeatureRequests",
 	// A deleted member org stops being billed to anyone. A billing org with members is refused.
 	"OrgBillingLinks",
+	"OrgDeletionReservations",
 	// Drop rules and the hash salt: a recreated org must not silently lose data to old rules.
 	"OrgIngestRules",
 	"OrgIngestRuleSettings",
 	"OrgIngestRuleStats",
+	// Stored bytes are billed from it: a recreated org must not inherit the old org's storage.
+	"IngestStorageLedger",
+	"StorageBillingRuns",
 	// APNs update tokens for running Live Activities. `mobile_devices` is purged
 	// here already; leaving these behind keeps a live push channel open.
 	"LiveActivities",
@@ -202,12 +209,18 @@ const PURGE_ORDER: ReadonlyArray<TableName> = [
 	"SecurityAuditUnits",
 	"SecurityAuditRuns",
 	"SecurityAuditTargets",
+	// Who owns each security finding, its due date and ticket, and the due-date policy.
+	"SecurityFindingTracking",
+	"SecurityFindingPolicies",
 	// The team's hand-built service map world: a recreated org starts from an empty map.
 	"ServiceMapWorldEntities",
 	// Which of the org's dependencies are vulnerable, per repository and commit.
 	"DependencyScans",
 	"DependencyScanMatches",
 	"DependencyFindings",
+	// Which secrets and misconfigurations the org's repositories hold.
+	"RepoScans",
+	"RepoScanFindings",
 	// Same purge, different column: these record an *approval* rather than ownership.
 	"McpOAuthAuthorizations",
 	"CliDeviceAuthorizations",
@@ -310,16 +323,20 @@ export interface OrganizationInfo {
 }
 
 export interface OrganizationServiceApi {
-	/** Creates a Clerk organization owned by `userId`, living in `region` from the start. */
+	/**
+	 * Creates a Clerk organization owned by `userId`, living in `region` from the start, marked
+	 * with `productId` when it was made from another product's app.
+	 */
 	readonly create: (
 		userId: UserId,
 		name: string,
 		region: MapleRegion,
+		productId?: ProductId,
 	) => Effect.Effect<CreateOrganizationResponse, OrganizationProviderError>
 	/** Sets the region of an organization created without one, while it is still onboarding. */
 	readonly chooseRegion: (
 		orgId: OrgId,
-		roles: ReadonlyArray<RoleName>,
+		permissions: Policy.Grants,
 		region: MapleRegion,
 	) => Effect.Effect<
 		ChooseOrganizationRegionResponse,
@@ -328,18 +345,14 @@ export interface OrganizationServiceApi {
 	readonly retrieve: (orgId: OrgId) => Effect.Effect<OrganizationInfo, OrganizationProviderError>
 }
 
-/** Fails unless the caller administers the organization; `action` completes "Only admins can ...". */
+/** Fails unless the caller may change the organization's settings. */
 export const requireOrganizationAdmin = Effect.fn("OrganizationService.requireAdmin")(function* (
-	roles: ReadonlyArray<RoleName>,
-	action: string,
+	permissions: Policy.Grants,
 ) {
 	return yield* Policy.check(
-		roles,
+		permissions,
 		"organization:manage",
-		(denial) =>
-			new OrganizationForbiddenError({
-				message: `Only ${Policy.holdersPhrase(denial.required)} can ${action}.`,
-			}),
+		(denial) => new OrganizationForbiddenError({ message: denial.message }),
 	)
 })
 
@@ -388,8 +401,13 @@ export class OrganizationService extends Context.Service<OrganizationService, Or
 				userId: UserId,
 				name: string,
 				region: MapleRegion,
+				productId: ProductId = MAPLE_PRODUCT_ID,
 			) {
-				yield* Effect.annotateCurrentSpan({ "tenant.userId": userId, "maple.org_region": region })
+				yield* Effect.annotateCurrentSpan({
+					"tenant.userId": userId,
+					"maple.org_region": region,
+					"maple.org_product": productId,
+				})
 				const clerk = clerkClient()
 				if (Option.isNone(clerk)) {
 					return yield* new OrganizationProviderError({
@@ -401,7 +419,7 @@ export class OrganizationService extends Context.Service<OrganizationService, Or
 						Clerk.createOrganization({
 							name,
 							created_by: userId,
-							public_metadata: organizationRegionMetadata(region),
+							public_metadata: organizationCreationMetadata(region, productId),
 						}),
 					)
 					.pipe(Effect.mapError(toProviderError))
@@ -419,11 +437,11 @@ export class OrganizationService extends Context.Service<OrganizationService, Or
 
 			const chooseRegion = Effect.fn("OrganizationService.chooseRegion")(function* (
 				orgId: OrgId,
-				roles: ReadonlyArray<RoleName>,
+				permissions: Policy.Grants,
 				region: MapleRegion,
 			) {
 				yield* Effect.annotateCurrentSpan({ orgId, "maple.org_region": region })
-				yield* requireOrganizationAdmin(roles, "choose the data region")
+				yield* requireOrganizationAdmin(permissions)
 				const clerk = clerkClient()
 				if (Option.isNone(clerk)) {
 					return yield* new OrganizationProviderError({
@@ -448,7 +466,7 @@ export class OrganizationService extends Context.Service<OrganizationService, Or
 					})
 				}
 				const customer = yield* autumn
-					.getOrCreateCustomer(ownBillingCustomer(orgId), { expand: [] })
+					.getOrCreateCustomer(ownBillingCustomer(orgId), { expand: ["trials_used"] })
 					.pipe(Effect.mapError((error) => toProviderError(error)))
 				if (customer.statusCode !== 200) {
 					return yield* new OrganizationProviderError({

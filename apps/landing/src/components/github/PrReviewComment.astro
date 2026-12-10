@@ -32,7 +32,7 @@ const keyChanges = [
 		href={PR_URL}
 		target="_blank"
 		rel="noopener noreferrer"
-		class="flex min-w-0 items-center gap-2.5 border-b border-border bg-bg-elevated px-4 py-2.5 transition-colors hover:text-fg"
+		class="flex min-w-0 items-center gap-2.5 border-b border-border bg-bg-elevated px-4 py-2.5 hover:text-fg"
 	>
 		<BrandMarkIcon id="github" class="h-3.5 w-3.5 shrink-0 text-fg-muted" />
 		{full && <span class="font-mono text-[11px] text-fg-muted">MapleTechLabs/maple</span>}
@@ -57,7 +57,7 @@ const keyChanges = [
 				<div class="flex items-end gap-[3px]" aria-hidden="true">
 					{meter.map((on) => <span class:list={["w-1 rounded-[1px]", full ? "h-[18px]" : "h-3.5", on ? "bg-severity-warn" : "bg-input"]} />)}
 				</div>
-				<span class:list={["font-display font-semibold tracking-[-0.01em] text-fg", full ? "text-xl" : "text-[15px]"]}>
+				<span class:list={["font-display font-semibold text-fg", full ? "text-xl" : "text-[15px]"]}>
 					{CONFIDENCE}/10
 				</span>
 				<span class="rounded-full border border-border bg-bg-elevated px-2 py-px font-mono text-[11px] text-warning-foreground">

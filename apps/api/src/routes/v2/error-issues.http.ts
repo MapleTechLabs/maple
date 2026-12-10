@@ -114,6 +114,7 @@ export const toV2IssueDetail = (detail: ErrorIssueDetailResponse): V2ErrorIssueD
 	incidents: Arr.map(detail.incidents, toV2Incident),
 	environments: Arr.map(detail.environments, (env) => ({ name: env.name, count: env.count })),
 	latest_stacktrace: detail.latestStacktrace,
+	latest_stack: detail.latestStack,
 })
 
 const decodeCursor = (
@@ -183,8 +184,10 @@ export const HttpV2ErrorIssuesLive = HttpApiBuilder.group(MapleApiV2, "errorIssu
 					const sort = query.sort ?? "last_seen"
 					const cursor = yield* decodeCursor(query.cursor, sort)
 					const response = yield* readModels.listIssues(tenant.orgId, {
-						workflowState: query.workflow_state,
-						severity: query.severity,
+						...(query.workflow_state === undefined
+							? undefined
+							: { workflowState: query.workflow_state }),
+						...(query.severity === undefined ? undefined : { severity: query.severity }),
 						kind: query.kind,
 						service: query.service_name,
 						fingerprintHashes: parseFingerprintHashes(query.fingerprint_hash),
@@ -199,7 +202,7 @@ export const HttpV2ErrorIssuesLive = HttpApiBuilder.group(MapleApiV2, "errorIssu
 						includeArchived: query.include_archived === "true",
 						sort,
 						limit: query.limit ?? 20,
-						cursor,
+						...(cursor === undefined ? undefined : { cursor }),
 					})
 
 					return {
@@ -230,10 +233,14 @@ export const HttpV2ErrorIssuesLive = HttpApiBuilder.group(MapleApiV2, "errorIssu
 				Effect.gen(function* () {
 					const tenant = yield* CurrentTenant.Context
 					const detail = yield* readModels.getIssue(tenant.orgId, params.id, {
-						startTime: query.start_time,
-						endTime: query.end_time,
-						bucketSeconds: query.bucket_seconds,
-						sampleLimit: query.sample_limit,
+						...(query.start_time === undefined ? undefined : { startTime: query.start_time }),
+						...(query.end_time === undefined ? undefined : { endTime: query.end_time }),
+						...(query.bucket_seconds === undefined
+							? undefined
+							: { bucketSeconds: query.bucket_seconds }),
+						...(query.sample_limit === undefined
+							? undefined
+							: { sampleLimit: query.sample_limit }),
 					})
 
 					return toV2IssueDetail(detail)

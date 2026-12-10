@@ -14,7 +14,7 @@ import {
 	type V2ErrorIssueActor,
 	type V2ErrorIssueDetail,
 } from "@maple/domain/http/v2"
-import { warehouseDateTimeToIso } from "@maple/query-engine"
+import { warehouseDateTimeToIso } from "@maple/query-client"
 import { Schema, Array as Arr } from "effect"
 
 const asIso = Schema.decodeUnknownSync(IsoDateTimeString)
@@ -54,7 +54,7 @@ export const buildServiceOpenIssuesQuery = (
 		: undefined),
 })
 
-const actorFromV2 = (actor: V2ErrorIssueActor): ActorDocument =>
+export const actorFromV2 = (actor: V2ErrorIssueActor): ActorDocument =>
 	new ActorDocument({
 		id: actor.id,
 		type: actor.type,
@@ -145,4 +145,6 @@ export const errorIssueDetailFromV2 = (detail: V2ErrorIssueDetail): ErrorIssueDe
 			(env) => new ErrorIssueEnvironment({ name: env.name, count: env.count }),
 		),
 		latestStacktrace: detail.latest_stacktrace ?? null,
+		// Absent from an API deployed before source maps.
+		latestStack: detail.latest_stack ?? null,
 	})

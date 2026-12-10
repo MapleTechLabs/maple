@@ -1,16 +1,14 @@
-import {
-	chatConnectorConfig,
-	chatConnectorOutboundConfig,
-	type ChatConnectorConfig,
-	type ConnectorConfig,
-} from "@maple/chat-platform"
+import type { ChatConnectorConfig, ConnectorConfig } from "@maple/chat-platform"
+import { chatConnectorConfig, chatConnectorOutboundConfig } from "@maple/chat-platform/config"
 import { optionalRedacted, optionalString, stringWithDefault } from "@maple/infra/config-helpers"
 import { Config, Context, Effect, Layer, Option, Redacted, Result, Schema, String as Str } from "effect"
 import { type MapleRegion, parseMapleRegion } from "@maple/domain/organization-regions"
+import { parseProducts, type Products } from "@maple/domain/product"
 import { type SecretKeyring, secretKeyringFrom } from "./SecretBox"
 import { DEFAULT_AUTUMN_API_URL } from "@maple/backend/services/billing/autumn-api"
 import { ingestKeyLookupHmacKeyFrom } from "./credential-tokens"
-import { rootPasswordProblem } from "@maple/auth"
+import { parseAuthMode } from "@maple/auth/auth-mode"
+import { rootPasswordProblem } from "@maple/auth/root-password"
 
 /** Fatal misconfiguration discovered at startup: fails the layer build, so the worker refuses to boot. */
 class EnvValidationError extends Schema.TaggedError<EnvValidationError>()(
@@ -52,6 +50,8 @@ export interface EnvConfig {
 	readonly MAPLE_SHARE_TOKEN_HMAC_KEY: Option.Option<Redacted.Redacted>
 	readonly MAPLE_INGEST_PUBLIC_URL: string
 	readonly MAPLE_APP_BASE_URL: string
+	/** Products besides Maple, as JSON (`@maple/domain/product`); parsed into `EnvApi.products`. */
+	readonly MAPLE_PRODUCTS: Option.Option<string>
 	/**
 	 * This worker's own canonical public origin, e.g. `https://api.maple.dev`.
 	 * Anything the API publishes about itself — the MCP `server.json` remote URL,
@@ -223,6 +223,7 @@ const envConfig = Config.all({
 	MAPLE_SHARE_TOKEN_HMAC_KEY: optionalRedacted("MAPLE_SHARE_TOKEN_HMAC_KEY"),
 	MAPLE_INGEST_PUBLIC_URL: stringWithDefault("MAPLE_INGEST_PUBLIC_URL", "http://127.0.0.1:3474"),
 	MAPLE_APP_BASE_URL: stringWithDefault("MAPLE_APP_BASE_URL", "http://127.0.0.1:3471"),
+	MAPLE_PRODUCTS: optionalString("MAPLE_PRODUCTS"),
 	MAPLE_API_BASE_URL: stringWithDefault("MAPLE_API_BASE_URL", "http://127.0.0.1:3472"),
 	MAPLE_STATUS_DOMAINS_ZONE_ID: optionalString("MAPLE_STATUS_DOMAINS_ZONE_ID"),
 	MAPLE_STATUS_DOMAINS_CNAME_TARGET: optionalString("MAPLE_STATUS_DOMAINS_CNAME_TARGET"),
@@ -405,14 +406,16 @@ const makeEnv = Effect.gen(function* () {
 		})
 	}
 
+	const parsedAuthMode = parseAuthMode(env.MAPLE_AUTH_MODE)
+	if (Result.isFailure(parsedAuthMode)) {
+		return yield* new EnvValidationError({ message: parsedAuthMode.failure })
+	}
+	const authMode = parsedAuthMode.success
+
 	// At boot, not at the first query: with several orgs on one Tinybird workspace, every tenant read
 	// runs on an org-scoped token so Tinybird itself keeps it to its org. Single-org self-hosted has
 	// nothing to isolate and may leave the key unset.
-	if (
-		Str.toLowerCase(env.MAPLE_AUTH_MODE) !== "self_hosted" &&
-		managedReadsAreTinybird(env) &&
-		!hasTinybirdSigningKey
-	) {
+	if (authMode !== "self_hosted" && managedReadsAreTinybird(env) && !hasTinybirdSigningKey) {
 		return yield* new EnvValidationError({
 			message:
 				"A multi-org deployment reading Tinybird needs TINYBIRD_SIGNING_KEY and TINYBIRD_WORKSPACE_ID: every tenant read runs on an org-scoped token",
@@ -438,8 +441,6 @@ const makeEnv = Effect.gen(function* () {
 		)
 	}
 
-	const authMode = Str.toLowerCase(env.MAPLE_AUTH_MODE)
-
 	if (authMode !== "clerk" && Option.isNone(env.MAPLE_ROOT_PASSWORD)) {
 		return yield* new EnvValidationError({
 			message: "MAPLE_ROOT_PASSWORD is required when MAPLE_AUTH_MODE=self_hosted",
@@ -462,8 +463,16 @@ const makeEnv = Effect.gen(function* () {
 		}
 	}
 
+	// A bad product list fails the boot: its orgs' links and origins would silently go to Maple.
+	const products = parseProducts(Option.getOrUndefined(env.MAPLE_PRODUCTS), env.MAPLE_APP_BASE_URL)
+	if (Result.isFailure(products)) {
+		return yield* new EnvValidationError({ message: products.failure })
+	}
+
 	return Env.of({
 		...env,
+		MAPLE_AUTH_MODE: authMode,
+		products: products.success,
 		secretKeyring: secretKeyringFrom({
 			primary: Redacted.value(env.MAPLE_INGEST_KEY_ENCRYPTION_KEY),
 			decryptOnly: Option.map(env.MAPLE_INGEST_KEY_DECRYPTION_KEYS, Redacted.value),
@@ -492,6 +501,8 @@ export const orgScopedReadsApply = (
 
 /** The config, plus the keys every service that encrypts or hashes would otherwise parse itself. */
 export interface EnvApi extends EnvConfig {
+	/** The products besides Maple this deploy serves, from `MAPLE_PRODUCTS`; empty by default. */
+	readonly products: Products
 	/** The keys stored secrets are sealed and opened with; read through `secretKeyringFromEnv`. */
 	readonly secretKeyring: Result.Result<SecretKeyring, string>
 	/** `MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY`, trimmed; read through `ingestKeyLookupHmacKey`. */

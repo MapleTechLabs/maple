@@ -9,21 +9,12 @@ import {
 	SCHEMA_DIGEST,
 	SCHEMA_FINGERPRINT,
 } from "@maple/local-server/schema-identity"
+import * as Migrations from "@maple/local-server/local-store-migrations"
 import {
-	abandonLocalStoreMigration,
-	abandonLocalStoreMigrationPreservingSource,
-	executeMigrationModule,
-	executeMigrationChain,
 	formatMigrationPlan,
 	identityFromMarker,
 	legacyToCurrentModule,
 	localStoreMigrations,
-	planMigration,
-	readMigrationJournal,
-	resolveMigrationChain,
-	runLocalStoreMigration,
-	promoteLocalStoreMigration,
-	validateMigrationRegistry,
 	type LocalStoreMigration,
 	type MigrationModuleContext,
 } from "@maple/local-server/local-store-migrations"
@@ -69,7 +60,28 @@ import { stepStatements } from "@maple/local-server/local-store-migrations/step-
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Option, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Effect, Option, Array as Arr, Record as Rec, String as Str } from "effect"
+
+// The coordinator is Effect; these run it the way a caller would, so assertions read as before.
+const abandonLocalStoreMigration = (dataDir: string) =>
+	Effect.runPromise(Migrations.abandonLocalStoreMigration(dataDir))
+const abandonLocalStoreMigrationPreservingSource = (dataDir: string) =>
+	Effect.runPromise(Migrations.abandonLocalStoreMigrationPreservingSource(dataDir))
+const executeMigrationModule = (...args: Parameters<typeof Migrations.executeMigrationModule>) =>
+	Effect.runPromise(Migrations.executeMigrationModule(...args))
+const executeMigrationChain = (...args: Parameters<typeof Migrations.executeMigrationChain>) =>
+	Effect.runPromise(Migrations.executeMigrationChain(...args))
+const readMigrationJournal = (dataDir: string) => Effect.runPromise(Migrations.readMigrationJournal(dataDir))
+const runLocalStoreMigration = (options: Migrations.RunMigrationOptions) =>
+	Effect.runPromise(Migrations.runLocalStoreMigration(options))
+const promoteLocalStoreMigration = (...args: Parameters<typeof Migrations.promoteLocalStoreMigration>) =>
+	Effect.runPromise(Migrations.promoteLocalStoreMigration(...args))
+const planMigration = (...args: Parameters<typeof Migrations.planMigration>) =>
+	Effect.runSync(Migrations.planMigration(...args))
+const resolveMigrationChain = (...args: Parameters<typeof Migrations.resolveMigrationChain>) =>
+	Effect.runSync(Migrations.resolveMigrationChain(...args))
+const validateMigrationRegistry = (...args: Parameters<typeof Migrations.validateMigrationRegistry>) =>
+	Effect.runSync(Migrations.validateMigrationRegistry(...args))
 
 const LOCAL_SCHEMA_V1 = localSchemaIdentity(1)
 
@@ -203,6 +215,9 @@ describe("current local schema identity", () => {
 		expect(Arr.filter([...currentNames], (name) => !v5Names.has(name))).toEqual([
 			"ai_crawler_requests",
 			"ai_crawler_requests_mv",
+			"ai_evaluations",
+			"ai_evaluations_mv",
+			"ai_evaluations_span_events_mv",
 			"ai_trace_index",
 			"ai_trace_index_mv",
 			"audit_log",
@@ -218,7 +233,15 @@ describe("current local schema identity", () => {
 			"error_fingerprint_lineage",
 			"error_fingerprint_lineage_mv",
 			"identity_links",
+			"identity_links_events_mv",
 			"identity_links_mv",
+			"infra_metrics_hourly",
+			"infra_metrics_hourly_gauge_mv",
+			"infra_metrics_hourly_sum_mv",
+			"person_properties",
+			"person_properties_events_mv",
+			"person_properties_traces_mv",
+			"person_properties_traits_mv",
 			"product_events",
 			"product_events_mv",
 			"product_events_traces_mv",
@@ -244,6 +267,11 @@ describe("current local schema identity", () => {
 			"trace_facets_hourly_mv",
 			"trace_index",
 			"trace_index_mv",
+			"user_active_days",
+			"user_active_days_events_mv",
+			"user_active_days_telemetry_mv",
+			"user_activity_daily",
+			"user_activity_daily_mv",
 			"user_activity_hourly",
 			"user_activity_hourly_logs_mv",
 			"user_activity_hourly_traces_mv",
@@ -304,7 +332,13 @@ describe("current local schema identity", () => {
 			// every projection into this table has to match that order.
 			"TraceId",
 			"SpanId",
+			"RetentionDays",
 		])
+		// Aggregating: v69 appends its RetentionDays to the sorting key.
+		const traceIndex = Option.getOrUndefined(
+			Arr.findFirst(LOCAL_SCHEMA_MANIFEST.objects, (object) => object.name === "trace_index"),
+		)
+		expect(traceIndex?.orderBy).toBe("(OrgId, TraceId, ServiceName, Bucket, RetentionDays)")
 		const productEventsView = Option.getOrUndefined(
 			Arr.findFirst(LOCAL_SCHEMA_MANIFEST.objects, (object) => object.name === "product_events_mv"),
 		)
@@ -329,10 +363,12 @@ describe("current local schema identity", () => {
 				{ onNone: () => [], onSome: (object) => Arr.map(object.columns, (column) => column.name) },
 			)
 		expect(sessionEventColumns(localSchemaSnapshot(10).manifest)).not.toContain("VisitorId")
-		expect(sessionEventColumns(LOCAL_SCHEMA_MANIFEST).slice(-3)).toEqual([
+		expect(sessionEventColumns(LOCAL_SCHEMA_MANIFEST).slice(-5)).toEqual([
 			"VisitorId",
 			"UserId",
 			"GroupId",
+			"RetentionDays",
+			"EventsRetentionDays",
 		])
 		const v10Names = new Set(Arr.map(localSchemaSnapshot(10).manifest.objects, (object) => object.name))
 		// The frozen v11 manifest, not the current one: v14 adds objects of its
@@ -365,6 +401,9 @@ describe("current local schema identity", () => {
 		expect(Arr.filter([...currentSchemaNames], (name) => !v13Names.has(name))).toEqual([
 			"ai_crawler_requests",
 			"ai_crawler_requests_mv",
+			"ai_evaluations",
+			"ai_evaluations_mv",
+			"ai_evaluations_span_events_mv",
 			"ai_trace_index",
 			"ai_trace_index_mv",
 			"audit_log",
@@ -379,6 +418,14 @@ describe("current local schema identity", () => {
 			"cost_daily",
 			"error_fingerprint_lineage",
 			"error_fingerprint_lineage_mv",
+			"identity_links_events_mv",
+			"infra_metrics_hourly",
+			"infra_metrics_hourly_gauge_mv",
+			"infra_metrics_hourly_sum_mv",
+			"person_properties",
+			"person_properties_events_mv",
+			"person_properties_traces_mv",
+			"person_properties_traits_mv",
 			"product_events_traces_mv",
 			"profiles",
 			"scanner_requests",
@@ -402,6 +449,11 @@ describe("current local schema identity", () => {
 			"trace_facets_hourly_mv",
 			"trace_index",
 			"trace_index_mv",
+			"user_active_days",
+			"user_active_days_events_mv",
+			"user_active_days_telemetry_mv",
+			"user_activity_daily",
+			"user_activity_daily_mv",
 			"user_activity_hourly",
 			"user_activity_hourly_logs_mv",
 			"user_activity_hourly_traces_mv",
@@ -514,11 +566,11 @@ describe("local migration registry", () => {
 			dispositions: [],
 			decodeState: (value) => value,
 			decodeProgress: (value) => value,
-			preflight: async () => undefined,
-			prepareTarget: async (_context, state) => state,
-			apply: async (_context, _state, progress) => progress,
-			verify: async () => undefined,
-			recover: async () => ({}),
+			preflight: () => Effect.undefined,
+			prepareTarget: (_context, state) => Effect.succeed(state),
+			apply: (_context, _state, progress) => Effect.succeed(progress),
+			verify: () => Effect.void,
+			recover: () => Effect.succeed({}),
 		}
 		expect(() =>
 			validateMigrationRegistry([{ ...duplicate }, { ...duplicate, id: "duplicate-2" }]),
@@ -542,22 +594,26 @@ describe("local migration registry", () => {
 			dispositions: [],
 			decodeState: (value) => value,
 			decodeProgress: (value) => value,
-			preflight: async () => {
-				events.push("preflight")
-				return { state: "prepared" }
-			},
-			prepareTarget: async (_context, state) => {
-				events.push("prepareTarget")
-				return state
-			},
-			apply: async (_context, _state, _progress) => {
-				events.push("apply")
-				return { rows: 1 }
-			},
-			verify: async () => {
-				events.push("verify")
-			},
-			recover: async () => ({}),
+			preflight: () =>
+				Effect.gen(function* () {
+					events.push("preflight")
+					return { state: "prepared" }
+				}),
+			prepareTarget: (_context, state) =>
+				Effect.gen(function* () {
+					events.push("prepareTarget")
+					return state
+				}),
+			apply: (_context, _state, _progress) =>
+				Effect.gen(function* () {
+					events.push("apply")
+					return { rows: 1 }
+				}),
+			verify: () =>
+				Effect.gen(function* () {
+					events.push("verify")
+				}),
+			recover: () => Effect.succeed({}),
 		}
 		const chain = resolveMigrationChain(LEGACY_LOCAL_SCHEMA, v2.to, [legacyToCurrentModule, v2])
 		expect(Arr.map(chain, (migration) => migration.id)).toEqual([
@@ -579,11 +635,11 @@ describe("local migration registry", () => {
 				to: v2.to,
 				status: "pending",
 			},
-			openSource: () => Promise.reject(new Error("fixture module never opens the source")),
-			openTarget: () => Promise.reject(new Error("fixture module never opens the target")),
-			closeStores: async () => undefined,
-			ensureCapacity: async () => undefined,
-			saveStep: async () => undefined,
+			openSource: () => Effect.die("fixture module never opens the source"),
+			openTarget: () => Effect.die("fixture module never opens the target"),
+			closeStores: Effect.void,
+			ensureCapacity: Effect.void,
+			saveStep: () => Effect.void,
 		}
 		await executeMigrationModule(v2, context, context.step, { prepareTarget: true })
 		expect(events).toEqual(["preflight", "prepareTarget", "apply", "verify"])
@@ -591,21 +647,25 @@ describe("local migration registry", () => {
 		const verifiedEvents: string[] = []
 		const verifiedModule: LocalStoreMigration = {
 			...v2,
-			prepareTarget: async () => {
-				verifiedEvents.push("prepareTarget")
-				return { state: "unexpected" }
-			},
-			apply: async () => {
-				verifiedEvents.push("apply")
-				return { rows: 2 }
-			},
-			verify: async () => {
-				verifiedEvents.push("verify")
-			},
-			recover: async () => {
-				verifiedEvents.push("recover")
-				return {}
-			},
+			prepareTarget: () =>
+				Effect.gen(function* () {
+					verifiedEvents.push("prepareTarget")
+					return { state: "unexpected" }
+				}),
+			apply: () =>
+				Effect.gen(function* () {
+					verifiedEvents.push("apply")
+					return { rows: 2 }
+				}),
+			verify: () =>
+				Effect.gen(function* () {
+					verifiedEvents.push("verify")
+				}),
+			recover: () =>
+				Effect.gen(function* () {
+					verifiedEvents.push("recover")
+					return {}
+				}),
 		}
 		const verifiedStep = {
 			...context.step,
@@ -718,12 +778,15 @@ describe("local migration registry", () => {
 			)
 			for (const check of step.counts?.checks ?? []) expect(measured.has(check.key)).toBe(true)
 			// Every statement is idempotent, so a resumed apply lands where it left off. MODIFY TTL
-			// sets a fixed expression, so re-running it changes nothing.
+			// and MODIFY COLUMN ... DEFAULT set a fixed expression, and SYSTEM STOP/START MERGES set a
+			// state, so re-running them changes nothing; an ALTER ... DELETE WHERE removes what is left.
 			for (const statement of stepStatements([
 				...(step.beforeBootstrap ?? []),
 				...(step.afterBootstrap ?? []),
 			]))
-				expect(statement).toMatch(/IF (NOT )?EXISTS|^DELETE FROM |^INSERT INTO | MODIFY TTL /)
+				expect(statement).toMatch(
+					/IF (NOT )?EXISTS|^DELETE FROM |^INSERT INTO |^ALTER TABLE \w+ DELETE WHERE | MODIFY TTL | MODIFY COLUMN \w+ \w+ DEFAULT |^SYSTEM (STOP|START) MERGES /,
+				)
 		}
 	})
 
@@ -747,17 +810,11 @@ describe("marker v2 durability", () => {
 		const dataDir = join(root, "data")
 		await mkdir(dataDir, { recursive: true })
 		try {
-			const first = await ensureStoreMarkerDurable(
-				dataDir,
-				CURRENT_LOCAL_SCHEMA,
-				"first",
-				"2026-01-01T00:00:00.000Z",
+			const first = await Effect.runPromise(
+				ensureStoreMarkerDurable(dataDir, CURRENT_LOCAL_SCHEMA, "first", "2026-01-01T00:00:00.000Z"),
 			)
-			const second = await ensureStoreMarkerDurable(
-				dataDir,
-				CURRENT_LOCAL_SCHEMA,
-				"second",
-				"2027-01-01T00:00:00.000Z",
+			const second = await Effect.runPromise(
+				ensureStoreMarkerDurable(dataDir, CURRENT_LOCAL_SCHEMA, "second", "2027-01-01T00:00:00.000Z"),
 			)
 			expect(second.formatVersion).toBe(2)
 			expect(second.storeId).toBe(first.storeId)
@@ -829,20 +886,26 @@ describe("durable migration recovery", () => {
 				...verifiedWithoutStateAndProgress
 			} = Arr.getUnsafe(base.chain, 0)
 			const { progress: _missingProgress, ...verifiedWithoutProgress } = Arr.getUnsafe(base.chain, 0)
-			await durableJson(migrationJournalPath(dataDir), {
-				...base,
-				chain: [{ ...verifiedWithoutStateAndProgress, status: "verified" }],
-			})
+			await Effect.runPromise(
+				durableJson(migrationJournalPath(dataDir), {
+					...base,
+					chain: [{ ...verifiedWithoutStateAndProgress, status: "verified" }],
+				}),
+			)
 			await expect(readMigrationJournal(dataDir)).rejects.toThrow(/no persisted state/)
-			await durableJson(migrationJournalPath(dataDir), {
-				...base,
-				chain: [{ ...verifiedWithoutProgress, status: "verified" }],
-			})
+			await Effect.runPromise(
+				durableJson(migrationJournalPath(dataDir), {
+					...base,
+					chain: [{ ...verifiedWithoutProgress, status: "verified" }],
+				}),
+			)
 			await expect(readMigrationJournal(dataDir)).rejects.toThrow(/no persisted progress/)
-			await durableJson(migrationJournalPath(dataDir), {
-				...base,
-				chain: [{ ...base.chain[0], progress: { sourceInventory: [], copied: {} } }],
-			})
+			await Effect.runPromise(
+				durableJson(migrationJournalPath(dataDir), {
+					...base,
+					chain: [{ ...base.chain[0], progress: { sourceInventory: [], copied: {} } }],
+				}),
+			)
 			// The message is the schema's, so this asserts the failing field rather
 			// than the phrasing: an array where the inventory map belongs.
 			await expect(readMigrationJournal(dataDir)).rejects.toThrow(/sourceInventory/)
@@ -896,17 +959,21 @@ describe("durable migration recovery", () => {
 		try {
 			await mkdir(join(dataDir, "store"), { recursive: true })
 			await mkdir(sourceDataDir, { recursive: true })
-			await durableJson(storeMarkerPath(sourceDataDir), {
-				chdb: CURRENT_LOCAL_SCHEMA.chdb,
-				maple: "test",
-				createdAt: journal.createdAt,
-				schema: LEGACY_SCHEMA_FINGERPRINT,
-			})
-			await ensureStoreMarkerDurable(dataDir, LOCAL_SCHEMA_V1, "test", journal.createdAt, {
-				activation: "staging",
-				storeId: targetStoreId,
-			})
-			await durableJson(migrationJournalPath(dataDir), journal)
+			await Effect.runPromise(
+				durableJson(storeMarkerPath(sourceDataDir), {
+					chdb: CURRENT_LOCAL_SCHEMA.chdb,
+					maple: "test",
+					createdAt: journal.createdAt,
+					schema: LEGACY_SCHEMA_FINGERPRINT,
+				}),
+			)
+			await Effect.runPromise(
+				ensureStoreMarkerDurable(dataDir, LOCAL_SCHEMA_V1, "test", journal.createdAt, {
+					activation: "staging",
+					storeId: targetStoreId,
+				}),
+			)
+			await Effect.runPromise(durableJson(migrationJournalPath(dataDir), journal))
 
 			const abandoned = await abandonLocalStoreMigration(dataDir)
 			expect(abandoned).not.toBeNull()
@@ -915,7 +982,7 @@ describe("durable migration recovery", () => {
 			// Restore the canonical journal to model an operator choosing resume
 			// instead of reset. The target data has already been promoted; only the
 			// final active marker write was interrupted.
-			await durableJson(migrationJournalPath(dataDir), journal)
+			await Effect.runPromise(durableJson(migrationJournalPath(dataDir), journal))
 			const preview = await runLocalStoreMigration({ dataDir, dryRun: true })
 			expect("chain" in preview && Arr.map(preview.chain, (step) => step.id)).toEqual([
 				"local-0000-to-0001-raw-replay",
@@ -972,16 +1039,18 @@ describe("durable migration recovery", () => {
 		}
 		try {
 			await mkdir(join(dataDir, "store"), { recursive: true })
-			await durableJson(storeMarkerPath(dataDir), {
-				chdb: CURRENT_LOCAL_SCHEMA.chdb,
-				maple: "test",
-				createdAt: journal.createdAt,
-				schema: LEGACY_SCHEMA_FINGERPRINT,
-			})
+			await Effect.runPromise(
+				durableJson(storeMarkerPath(dataDir), {
+					chdb: CURRENT_LOCAL_SCHEMA.chdb,
+					maple: "test",
+					createdAt: journal.createdAt,
+					schema: LEGACY_SCHEMA_FINGERPRINT,
+				}),
+			)
 			// A file where promotion expects the target root makes it throw before `promotion-started`.
 			await mkdir(migrationRoot, { recursive: true })
 			await Bun.write(join(migrationRoot, "target"), "not a directory")
-			await durableJson(migrationJournalPath(dataDir), journal)
+			await Effect.runPromise(durableJson(migrationJournalPath(dataDir), journal))
 
 			const failure = await runLocalStoreMigration({ dataDir }).then(
 				() => undefined,
@@ -1032,28 +1101,33 @@ describe("durable migration recovery", () => {
 					throw new Error(`${id} progress is invalid`)
 				return value
 			},
-			preflight: async (context) => {
-				events.push(
-					`${id}:preflight:${context.sourceDataDir === context.targetDataDir ? "shared" : "separate"}`,
-				)
-				return { module: id, version: 1 }
-			},
-			prepareTarget: async (context, state) => {
-				events.push(`${id}:prepareTarget`)
-				await mkdir(context.targetDataDir, { recursive: true })
-				return state
-			},
-			apply: async (_context, _state, _progress) => {
-				events.push(`${id}:apply`)
-				return { rows: 1 }
-			},
-			verify: async () => {
-				events.push(`${id}:verify`)
-			},
-			recover: async () => {
-				events.push(`${id}:recover`)
-				return {}
-			},
+			preflight: (context) =>
+				Effect.gen(function* () {
+					events.push(
+						`${id}:preflight:${context.sourceDataDir === context.targetDataDir ? "shared" : "separate"}`,
+					)
+					return { module: id, version: 1 }
+				}),
+			prepareTarget: (context, state) =>
+				Effect.gen(function* () {
+					events.push(`${id}:prepareTarget`)
+					yield* Effect.promise(() => mkdir(context.targetDataDir, { recursive: true }))
+					return state
+				}),
+			apply: (_context, _state, _progress) =>
+				Effect.gen(function* () {
+					events.push(`${id}:apply`)
+					return { rows: 1 }
+				}),
+			verify: () =>
+				Effect.gen(function* () {
+					events.push(`${id}:verify`)
+				}),
+			recover: () =>
+				Effect.gen(function* () {
+					events.push(`${id}:recover`)
+					return {}
+				}),
 		})
 
 		const runScenario = async (scenarioRoot: string, resumeSecondStep: boolean): Promise<string[]> => {
@@ -1107,20 +1181,24 @@ describe("durable migration recovery", () => {
 				createdAt: "2026-01-01T00:00:00.000Z",
 			}
 			await mkdir(join(dataDir, "store"), { recursive: true })
-			await durableJson(storeMarkerPath(dataDir), {
-				chdb: CURRENT_LOCAL_SCHEMA.chdb,
-				maple: "test",
-				createdAt: journal.createdAt,
-				schema: LEGACY_SCHEMA_FINGERPRINT,
-			})
+			await Effect.runPromise(
+				durableJson(storeMarkerPath(dataDir), {
+					chdb: CURRENT_LOCAL_SCHEMA.chdb,
+					maple: "test",
+					createdAt: journal.createdAt,
+					schema: LEGACY_SCHEMA_FINGERPRINT,
+				}),
+			)
 			if (resumeSecondStep) {
 				await mkdir(targetDataDir, { recursive: true })
-				await ensureStoreMarkerDurable(targetDataDir, LOCAL_SCHEMA_V1, "test", journal.createdAt, {
-					activation: "staging",
-					storeId: journal.targetStoreId,
-				})
+				await Effect.runPromise(
+					ensureStoreMarkerDurable(targetDataDir, LOCAL_SCHEMA_V1, "test", journal.createdAt, {
+						activation: "staging",
+						storeId: journal.targetStoreId,
+					}),
+				)
 			}
-			await durableJson(migrationJournalPath(dataDir), journal)
+			await Effect.runPromise(durableJson(migrationJournalPath(dataDir), journal))
 			const completed = await executeMigrationChain(dataDir, journal, [first, second])
 			if (resumeSecondStep) {
 				expect(events).toEqual([])
@@ -1196,18 +1274,22 @@ describe("durable migration recovery", () => {
 		}
 		try {
 			await mkdir(join(dataDir, "store"), { recursive: true })
-			await durableJson(storeMarkerPath(dataDir), {
-				chdb: CURRENT_LOCAL_SCHEMA.chdb,
-				maple: "test",
-				createdAt: journal.createdAt,
-				schema: LEGACY_SCHEMA_FINGERPRINT,
-			})
+			await Effect.runPromise(
+				durableJson(storeMarkerPath(dataDir), {
+					chdb: CURRENT_LOCAL_SCHEMA.chdb,
+					maple: "test",
+					createdAt: journal.createdAt,
+					schema: LEGACY_SCHEMA_FINGERPRINT,
+				}),
+			)
 			await mkdir(targetDataDir, { recursive: true })
-			await ensureStoreMarkerDurable(targetDataDir, LOCAL_SCHEMA_V1, "test", journal.createdAt, {
-				activation: "staging",
-				storeId: journal.targetStoreId,
-			})
-			await durableJson(migrationJournalPath(dataDir), journal)
+			await Effect.runPromise(
+				ensureStoreMarkerDurable(targetDataDir, LOCAL_SCHEMA_V1, "test", journal.createdAt, {
+					activation: "staging",
+					storeId: journal.targetStoreId,
+				}),
+			)
+			await Effect.runPromise(durableJson(migrationJournalPath(dataDir), journal))
 			const quarantine = await abandonLocalStoreMigrationPreservingSource(dataDir)
 			expect(quarantine).not.toBeNull()
 			expect(await Bun.file(migrationJournalPath(dataDir)).exists()).toBe(false)
@@ -1224,7 +1306,7 @@ describe("durable migration recovery", () => {
 				currentStepIndex: 1,
 				chain: Arr.map(journal.chain, (step) => ({ ...step, status: "completed" as const })),
 			}
-			await durableJson(migrationJournalPath(dataDir), promotionJournal)
+			await Effect.runPromise(durableJson(migrationJournalPath(dataDir), promotionJournal))
 			await expect(abandonLocalStoreMigrationPreservingSource(dataDir)).rejects.toThrow(
 				/promotion started/,
 			)
@@ -1271,18 +1353,22 @@ describe("durable migration recovery", () => {
 		}
 		try {
 			await mkdir(join(dataDir, "store"), { recursive: true })
-			await durableJson(storeMarkerPath(dataDir), {
-				chdb: CURRENT_LOCAL_SCHEMA.chdb,
-				maple: "test",
-				createdAt: journal.createdAt,
-				schema: LEGACY_SCHEMA_FINGERPRINT,
-			})
+			await Effect.runPromise(
+				durableJson(storeMarkerPath(dataDir), {
+					chdb: CURRENT_LOCAL_SCHEMA.chdb,
+					maple: "test",
+					createdAt: journal.createdAt,
+					schema: LEGACY_SCHEMA_FINGERPRINT,
+				}),
+			)
 			await mkdir(targetDataDir, { recursive: true })
-			await ensureStoreMarkerDurable(targetDataDir, LOCAL_SCHEMA_V1, "test", journal.createdAt, {
-				activation: "staging",
-				storeId: journal.targetStoreId,
-			})
-			await durableJson(migrationJournalPath(dataDir), journal)
+			await Effect.runPromise(
+				ensureStoreMarkerDurable(targetDataDir, LOCAL_SCHEMA_V1, "test", journal.createdAt, {
+					activation: "staging",
+					storeId: journal.targetStoreId,
+				}),
+			)
+			await Effect.runPromise(durableJson(migrationJournalPath(dataDir), journal))
 			await expect(readMigrationJournal(dataDir)).rejects.toThrow(/not available/)
 			expect(await readMigrationJournalStructure(dataDir)).toMatchObject({ migrationId })
 
@@ -1334,15 +1420,17 @@ describe("durable migration recovery", () => {
 		try {
 			await mkdir(join(dataDir, "store"), { recursive: true })
 			await Bun.write(join(dataDir, "store", "part.bin"), "live")
-			await durableJson(storeMarkerPath(dataDir), {
-				chdb: CURRENT_LOCAL_SCHEMA.chdb,
-				maple: "test",
-				createdAt: journal.createdAt,
-				schema: LEGACY_SCHEMA_FINGERPRINT,
-			})
+			await Effect.runPromise(
+				durableJson(storeMarkerPath(dataDir), {
+					chdb: CURRENT_LOCAL_SCHEMA.chdb,
+					maple: "test",
+					createdAt: journal.createdAt,
+					schema: LEGACY_SCHEMA_FINGERPRINT,
+				}),
+			)
 			// The sentinel a killed migration leaves on the source it had open.
 			await Bun.write(storeOpenMarkerPath(dataDir), "999\n")
-			await durableJson(migrationJournalPath(dataDir), journal)
+			await Effect.runPromise(durableJson(migrationJournalPath(dataDir), journal))
 			expect(isStoreDirty(dataDir)).toBe(true)
 
 			const quarantine = await abandonLocalStoreMigrationPreservingSource(dataDir)
@@ -1804,7 +1892,9 @@ describe("v10 -> v11 product events module", () => {
 	it("recovers by keeping whatever state and progress were persisted", async () => {
 		const progress = { installed: true } as const
 		await expect(
-			v10ToV11ProductEventsModule.recover({} as MigrationModuleContext, state as never, progress),
+			Effect.runPromise(
+				v10ToV11ProductEventsModule.recover({} as MigrationModuleContext, state as never, progress),
+			),
 		).resolves.toEqual({ state, progress })
 	})
 })
@@ -1874,18 +1964,18 @@ describe("legacy raw replay 64-bit exactness", () => {
 				to: LOCAL_SCHEMA_V1,
 				status: "running" as const,
 			},
-			openSource: async (fn) => fn(fakeSourceDb),
-			openTarget: async (fn) => fn(fakeTargetDb),
-			closeStores: async () => undefined,
-			ensureCapacity: async () => undefined,
-			saveStep: async () => undefined,
+			openSource: (fn) => fn(fakeSourceDb),
+			openTarget: (fn) => fn(fakeTargetDb),
+			closeStores: Effect.void,
+			ensureCapacity: Effect.void,
+			saveStep: () => Effect.void,
 		}
 		const columns = [
 			{ name: "Timestamp", type: "DateTime64(9)" },
 			{ name: "Duration", type: "UInt64" },
 		]
 		const initial: RawReplayProgress = { sourceInventory: {}, copied: {} }
-		await legacyTestables.copyTable(context, LEGACY_RAW_TABLES[1], columns, initial)
+		await Effect.runPromise(legacyTestables.copyTable(context, LEGACY_RAW_TABLES[1], columns, initial))
 
 		// The source SELECT must override the connection-wide unquoted 64-bit
 		// output; without it chDB emits Duration as a JSON number and the decode

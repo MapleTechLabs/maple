@@ -1,19 +1,33 @@
 // TEST-SEAM: This focused test replaces process-global modules that have no instance-level injection seam.
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("../session/session", () => ({
 	markActivity: vi.fn(),
 	noteNavigation: vi.fn(),
 }))
-vi.mock("../platform/transport", async (importOriginal) => ({
-	...(await importOriginal<typeof import("../platform/transport")>()),
-	postSessionEvents: vi.fn(async () => "accepted" as const),
-}))
+vi.mock("../platform/transport", async (importOriginal) => {
+	const original = await importOriginal<typeof import("../platform/transport")>()
+	const postSessionEvents = vi.fn<typeof original.postSessionEvents>(async () => "accepted")
+	return {
+		...original,
+		postSessionEvents,
+		// One request per flush, answered as the `postSessionEvents` mock says.
+		postSessionEventParts: vi.fn<typeof original.postSessionEventParts>(
+			async (config, rows, keepalive) => [
+				{ outcome: await postSessionEvents(config, rows, keepalive), rows },
+			],
+		),
+	}
+})
 
-const { resetSinkForTests, setActiveTraceIdProvider, startEventSink } = await import("./events-sink")
-const { postSessionEvents } = await import("../platform/transport")
+const { getActiveSink, onSessionEvent, resetSinkForTests, setActiveTraceIdProvider, startEventSink } =
+	await import("./events-sink")
+const { track } = await import("./track")
+const { postSessionEventParts, postSessionEvents } = await import("../platform/transport")
 const session = await import("../session/session")
 const { resetVisitorCacheForTests, setVisitorTracking } = await import("../identity/visitor")
+const { configurePrivacy, mayPersistIdentifier, resetConsentForTests } = await import("../identity/consent")
+const { COOKIELESS_VISITOR_ID } = await import("../identity/row-visitor")
 
 const CONFIG = {
 	endpoint: "https://ingest.test",
@@ -164,6 +178,43 @@ describe("startEventSink identity stamping", () => {
 			expect(row.group_id).toBe("")
 		}
 		sink.stop()
+	})
+
+	describe("cookieless persistence", () => {
+		afterEach(() => resetConsentForTests())
+
+		const rowsFor = async (sessionId: string): Promise<ReadonlyArray<Record<string, unknown>>> => {
+			setVisitorTracking(mayPersistIdentifier())
+			const sink = startEventSink(CONFIG, sessionId)
+			sink.emit({ type: "custom", message: "signup_completed" })
+			await sink.flush()
+			sink.stop()
+			return postedRows()
+		}
+
+		it("asks the gateway for a visitor id and stores nothing", async () => {
+			window.sessionStorage.clear()
+			document.cookie.split(";").forEach((pair) => {
+				const name = pair.split("=")[0]?.trim()
+				if (name) document.cookie = `${name}=; max-age=0; path=/`
+			})
+			configurePrivacy({ persistence: "cookieless" })
+			const rows = await rowsFor("sess-cookieless-1")
+
+			expect(rows.length).toBeGreaterThan(0)
+			expect(rows.every((row) => row.visitor_id === COOKIELESS_VISITOR_ID)).toBe(true)
+			expect(window.localStorage.length).toBe(0)
+			expect(window.sessionStorage.length).toBe(0)
+			expect(document.cookie).toBe("")
+		})
+
+		it("sends an empty visitor id while consent is not granted", async () => {
+			configurePrivacy({ persistence: "cookieless", requireConsent: true })
+			const rows = await rowsFor("sess-cookieless-2")
+
+			expect(rows.length).toBeGreaterThan(0)
+			expect(rows.every((row) => row.visitor_id === "")).toBe(true)
+		})
 	})
 })
 
@@ -370,6 +421,262 @@ describe("startEventSink resend after a failed flush", () => {
 		await sink.flush(true)
 		expect(post).toHaveBeenCalledTimes(1)
 		sink.stop()
+	})
+})
+
+// A rotated session's sink must not take its unsent rows down with it, nor send
+// any of them twice: `session_events` has no dedup.
+describe("startEventSink session rotation", () => {
+	const post = vi.mocked(postSessionEvents)
+	const parts = vi.mocked(postSessionEventParts)
+	const sent = (message: string) =>
+		parts.mock.calls.flatMap(([, rows]) => rows).filter((row) => row.message === message)
+
+	beforeEach(() => {
+		resetSinkForTests()
+		post.mockReset().mockResolvedValue("accepted")
+		parts.mockClear()
+	})
+
+	it("rotates past a sink an older SDK copy published without a handover, flushing it as that copy did", () => {
+		const legacy = startEventSink(CONFIG, "sess-legacy-old")
+		Reflect.set(globalThis, "__MAPLE_SESSION_EVENT_SINK__", {
+			sessionId: "sess-legacy-old",
+			sink: legacy,
+		})
+		legacy.emit({ type: "custom", message: "legacy-row" })
+		const next = startEventSink(CONFIG, "sess-legacy-new")
+
+		expect(getActiveSink()).toBe(next)
+		expect(sent("legacy-row")).toHaveLength(1)
+		const button = document.createElement("button")
+		document.body.appendChild(button)
+		button.click()
+		expect([legacy.getClickCount(), next.getClickCount()]).toEqual([0, 1])
+		next.stop()
+	})
+
+	it("gives rows never sent before the rotation their one retry on the next sink", async () => {
+		vi.useFakeTimers()
+		try {
+			const old = startEventSink(CONFIG, "sess-rotate-unsent-old")
+			post.mockResolvedValueOnce("retry").mockResolvedValueOnce("retry")
+			old.emit({ type: "custom", message: "attempted" })
+			await old.flush()
+			old.emit({ type: "custom", message: "checkout" })
+			const next = startEventSink(CONFIG, "sess-rotate-unsent-new")
+			await vi.advanceTimersByTimeAsync(5_000)
+			await vi.advanceTimersByTimeAsync(10_000)
+			await next.flush()
+
+			// `attempted` had its retry in the next sink's first POST; `checkout` had not.
+			expect(sent("attempted")).toHaveLength(2)
+			expect(sent("checkout")).toHaveLength(2)
+			expect(sent("checkout")[1]?.session_id).toBe("sess-rotate-unsent-old")
+			next.stop()
+		} finally {
+			vi.useRealTimers()
+		}
+	})
+
+	it("passes on only the part of a split keepalive flush that ingest asked to retry", async () => {
+		vi.useFakeTimers()
+		try {
+			const old = startEventSink(CONFIG, "sess-rotate-split-old")
+			let answer = () => {}
+			parts.mockImplementationOnce(
+				(_config, rows) =>
+					new Promise((resolve) => {
+						answer = () =>
+							resolve([
+								{ outcome: "accepted", rows: rows.slice(0, -1) },
+								{ outcome: "retry", rows: rows.slice(-1) },
+							])
+					}),
+			)
+			old.emit({ type: "custom", message: "stored-part" })
+			old.emit({ type: "custom", message: "retry-part" })
+			const flushing = old.flush(true)
+			const next = startEventSink(CONFIG, "sess-rotate-split-new")
+			answer()
+			await flushing
+			await vi.advanceTimersByTimeAsync(5_000)
+			await next.flush()
+
+			expect(sent("stored-part")).toHaveLength(1)
+			expect(sent("retry-part")).toHaveLength(2)
+			next.stop()
+		} finally {
+			vi.useRealTimers()
+		}
+	})
+
+	it("forwards a late answer through a sink that rotated again and finished its own POSTs", async () => {
+		vi.useFakeTimers()
+		try {
+			const first = startEventSink(CONFIG, "sess-chain-a")
+			let answer = (_: "retry") => {}
+			post.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+			first.emit({ type: "custom", message: "late" })
+			const flushing = first.flush()
+			startEventSink(CONFIG, "sess-chain-b")
+			const last = startEventSink(CONFIG, "sess-chain-c")
+			answer("retry")
+			await flushing
+			await vi.advanceTimersByTimeAsync(5_000)
+			await last.flush()
+
+			expect(sent("late")).toHaveLength(2)
+			expect(sent("late")[1]?.session_id).toBe("sess-chain-a")
+			last.stop()
+		} finally {
+			vi.useRealTimers()
+		}
+	})
+
+	it("hands rows held back by ingest's backoff to the next session's sink, which sends them once", async () => {
+		vi.useFakeTimers()
+		try {
+			const old = startEventSink(CONFIG, "sess-rotate-old")
+			post.mockResolvedValueOnce("retry")
+			old.emit({ type: "custom", message: "refused-once" })
+			await old.flush()
+			old.emit({ type: "custom", message: "buffered" })
+			const next = startEventSink(CONFIG, "sess-rotate-new")
+			await vi.advanceTimersByTimeAsync(5_000)
+			await next.flush()
+
+			expect(sent("refused-once")).toHaveLength(2)
+			expect(sent("buffered")).toHaveLength(1)
+			expect(sent("buffered")[0]?.session_id).toBe("sess-rotate-old")
+			next.stop()
+		} finally {
+			vi.useRealTimers()
+		}
+	})
+
+	it("passes on the rows of a POST in flight at the rotation that ingest asks to retry", async () => {
+		vi.useFakeTimers()
+		try {
+			const old = startEventSink(CONFIG, "sess-rotate-old-2")
+			let answer = (_: "retry" | "accepted") => {}
+			post.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+			old.emit({ type: "custom", message: "in-flight" })
+			const flushing = old.flush()
+			const next = startEventSink(CONFIG, "sess-rotate-new-2")
+			answer("retry")
+			await flushing
+			await vi.advanceTimersByTimeAsync(5_000)
+			await next.flush()
+
+			expect(sent("in-flight")).toHaveLength(2)
+			expect(sent("in-flight")[1]?.session_id).toBe("sess-rotate-old-2")
+			next.stop()
+		} finally {
+			vi.useRealTimers()
+		}
+	})
+
+	it("sends a POST in flight at the rotation only once when ingest stores it", async () => {
+		const old = startEventSink(CONFIG, "sess-rotate-old-3")
+		let answer = (_: "accepted") => {}
+		post.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+		old.emit({ type: "custom", message: "stored" })
+		const flushing = old.flush()
+		const next = startEventSink(CONFIG, "sess-rotate-new-3")
+		answer("accepted")
+		await flushing
+		await next.flush()
+		await next.flush()
+
+		expect(sent("stored")).toHaveLength(1)
+		next.stop()
+	})
+
+	it("keeps the backoff ingest asked for across a rotation that leaves no rows behind", async () => {
+		vi.useFakeTimers()
+		try {
+			const old = startEventSink(CONFIG, "sess-backoff-old")
+			post.mockResolvedValueOnce("retry").mockResolvedValueOnce("retry")
+			old.emit({ type: "custom", message: "dropped-after-retry" })
+			await old.flush()
+			await vi.advanceTimersByTimeAsync(5_000)
+			// The second retry answer doubled the backoff to 10s and kept no rows.
+			const next = startEventSink(CONFIG, "sess-backoff-new")
+			next.emit({ type: "custom", message: "waits" })
+			await next.flush()
+			expect(sent("waits")).toHaveLength(0)
+
+			await vi.advanceTimersByTimeAsync(10_000)
+			await next.flush()
+			expect(sent("waits")).toHaveLength(1)
+			next.stop()
+		} finally {
+			vi.useRealTimers()
+		}
+	})
+
+	it("sends a track() made during the replacement's first page view once, from the replacement", async () => {
+		const markActivity = vi.mocked(session.markActivity)
+		const old = startEventSink(CONFIG, "sess-reentry-old")
+		let tracked = false
+		const unsubscribe = onSessionEvent((ev) => {
+			if (ev.type !== "navigation" || tracked) return
+			tracked = true
+			track("during-start")
+		})
+		markActivity.mockReturnValue({
+			id: "sess-reentry-new",
+			startedAt: Date.now(),
+			lastActivityAt: Date.now(),
+			chunkSeq: 0,
+		})
+		try {
+			old.emit({ type: "click", targetSelector: "button" })
+			const next = getActiveSink()
+			await next?.flush()
+
+			expect(next?.sessionId).toBe("sess-reentry-new")
+			expect(next?.getPageViews()).toBe(1)
+			expect(sent("during-start")).toHaveLength(1)
+			expect(sent("during-start")[0]?.session_id).toBe("sess-reentry-new")
+			next?.stop()
+		} finally {
+			unsubscribe()
+			markActivity.mockReset()
+		}
+	})
+
+	it("keeps a sink's rows on its own endpoint and key when another config takes over", async () => {
+		const old = startEventSink(CONFIG, "sess-channel-old")
+		old.emit({ type: "custom", message: "tenant-a" })
+		const next = startEventSink(
+			{ ...CONFIG, endpoint: "https://other.test", ingestKey: "other-key" },
+			"sess-channel-new",
+		)
+		await next.flush()
+
+		const channels = parts.mock.calls
+			.filter(([, rows]) => rows.some((row) => row.message === "tenant-a"))
+			.map(([config]) => [config.endpoint, config.ingestKey])
+		expect(channels).toEqual([["https://ingest.test", "k"]])
+		next.stop()
+	})
+
+	it("re-queues nothing on a sink stopped with its POST in flight", async () => {
+		const sink = startEventSink(CONFIG, "sess-stopped")
+		let answer = (_: "failed") => {}
+		post.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+		sink.emit({ type: "custom", message: "last" })
+		const flushing = sink.flush()
+		sink.stop()
+		answer("failed")
+		await flushing
+		await sink.flush()
+		await sink.flush(true)
+
+		expect(sent("last")).toHaveLength(1)
+		expect(post).toHaveBeenCalledTimes(1)
 	})
 })
 

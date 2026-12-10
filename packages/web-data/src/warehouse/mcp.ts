@@ -60,7 +60,7 @@ const McpSessionInput = Schema.Struct({
 export type McpSessionInput = typeof McpSessionInput.Type
 
 /** Absent optionals stay absent on the wire. */
-const selection = (input: { client?: string; kind?: McpClientKind }) => ({
+const selection = (input: { client?: string | undefined; kind?: McpClientKind | undefined }) => ({
 	...(input.client !== undefined && { client: input.client }),
 	...(input.kind !== undefined && { kind: input.kind }),
 })

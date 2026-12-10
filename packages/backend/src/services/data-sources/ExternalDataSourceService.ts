@@ -484,9 +484,14 @@ export class ExternalDataSourceService extends Context.Service<
 			} satisfies DriverConnection
 		})
 
+		/**
+		 * The row a probe or catalog read started from. Its result lands only while the row is
+		 * unchanged (`updatedAt`), so a slow result for an old connection never overwrites a newer one.
+		 */
+		type ReadSource = Pick<ExternalDataSourceRow, "orgId" | "id" | "updatedAt">
+
 		const recordStatus = (
-			orgId: OrgId,
-			id: ExternalDataSourceId,
+			source: ReadSource,
 			patch: Partial<
 				Pick<
 					ExternalDataSourceRow,
@@ -503,16 +508,20 @@ export class ExternalDataSourceService extends Context.Service<
 				db.run(
 					PG.update(ExternalDataSources)
 						.set(patch)
-						.where(($) => [$.orgId.eq(orgId), $.id.eq(id)]),
+						.where(($) => [
+							$.orgId.eq(source.orgId),
+							$.id.eq(source.id),
+							$.updatedAt.eq(source.updatedAt),
+						]),
 				),
 			)
 
 		const storeCatalog = Effect.fn("ExternalDataSourceService.storeCatalog")(function* (
-			orgId: OrgId,
-			id: ExternalDataSourceId,
+			source: ReadSource,
 			catalog: SourceCatalog,
 			previousRefreshAt: number | null,
 		) {
+			const { orgId, id } = source
 			// Strictly after the last refresh, so "seen by the latest refresh" never ties with an older one.
 			const clock = yield* Clock.currentTimeMillis
 			const now = previousRefreshAt === null ? clock : Math.max(clock, previousRefreshAt + 1)
@@ -521,6 +530,22 @@ export class ExternalDataSourceService extends Context.Service<
 			yield* dbExecute((db) =>
 				db.transaction(
 					Effect.gen(function* () {
+						// First, so it locks the row: a catalog read from a connection since replaced stores nothing.
+						const current = yield* db.run(
+							PG.update(ExternalDataSources)
+								.set({
+									catalogRefreshedAt: now,
+									catalogError: null,
+									examples: catalog.examples,
+								})
+								.where(($) => [
+									$.orgId.eq(orgId),
+									$.id.eq(id),
+									$.updatedAt.eq(source.updatedAt),
+								])
+								.returning("id"),
+						)
+						if (current.length === 0) return
 						yield* Effect.forEach(
 							Arr.chunksOf(entries, 200),
 							(chunk) =>
@@ -579,15 +604,6 @@ export class ExternalDataSourceService extends Context.Service<
 								),
 							{ discard: true },
 						)
-						yield* db.run(
-							PG.update(ExternalDataSources)
-								.set({
-									catalogRefreshedAt: now,
-									catalogError: null,
-									examples: catalog.examples,
-								})
-								.where(($) => [$.orgId.eq(orgId), $.id.eq(id)]),
-						)
 					}),
 				),
 			)
@@ -614,7 +630,7 @@ export class ExternalDataSourceService extends Context.Service<
 						),
 				}),
 			)
-			yield* storeCatalog(row.orgId, row.id, catalog, row.catalogRefreshedAt)
+			yield* storeCatalog(row, catalog, row.catalogRefreshedAt)
 		})
 
 		/** Catalog failures are recorded on the source, not raised: the source itself is fine. */
@@ -622,17 +638,17 @@ export class ExternalDataSourceService extends Context.Service<
 			captureCatalog(row).pipe(
 				Effect.catchTags({
 					"@maple/data-sources/Validation": (error) =>
-						recordStatus(row.orgId, row.id, { catalogError: errorText(error) }),
+						recordStatus(row, { catalogError: errorText(error) }),
 					"@maple/data-sources/Connection": (error) =>
-						recordStatus(row.orgId, row.id, { catalogError: errorText(error) }),
+						recordStatus(row, { catalogError: errorText(error) }),
 					"@maple/data-sources/Query": (error) =>
-						recordStatus(row.orgId, row.id, { catalogError: errorText(error) }),
+						recordStatus(row, { catalogError: errorText(error) }),
 					"@maple/data-sources/Timeout": (error) =>
-						recordStatus(row.orgId, row.id, { catalogError: errorText(error) }),
+						recordStatus(row, { catalogError: errorText(error) }),
 					"@maple/data-sources/Limit": (error) =>
-						recordStatus(row.orgId, row.id, { catalogError: errorText(error) }),
+						recordStatus(row, { catalogError: errorText(error) }),
 					"@maple/data-sources/RateLimited": (error) =>
-						recordStatus(row.orgId, row.id, { catalogError: errorText(error) }),
+						recordStatus(row, { catalogError: errorText(error) }),
 					"@maple/data-sources/Persistence": (error) =>
 						Effect.logWarning("Could not store the data source catalog").pipe(
 							Effect.annotateLogs({ sourceId: row.id, error: error.message }),
@@ -931,7 +947,7 @@ export class ExternalDataSourceService extends Context.Service<
 			}
 			const connection = yield* connectionFor(row)
 			const result = yield* runTest(driver.success, connection, row)
-			yield* recordStatus(orgId, id, {
+			yield* recordStatus(row, {
 				status: result.ok ? "ok" : "error",
 				lastCheckedAt: yield* Clock.currentTimeMillis,
 				lastError: result.error ?? null,
@@ -945,7 +961,7 @@ export class ExternalDataSourceService extends Context.Service<
 		) {
 			const row = yield* resolveById(orgId, id)
 			yield* captureCatalog(row).pipe(
-				Effect.tapError((error) => recordStatus(orgId, id, { catalogError: errorText(error) })),
+				Effect.tapError((error) => recordStatus(row, { catalogError: errorText(error) })),
 			)
 			return yield* Effect.flatMap(resolveById(orgId, id), documentForPeople)
 		})
@@ -1065,7 +1081,7 @@ export class ExternalDataSourceService extends Context.Service<
 		) {
 			if (caller.kind === "principal") {
 				yield* Policy.check(
-					caller.roles,
+					caller.permissions,
 					"data_sources:query",
 					(denial) =>
 						new DataSourceForbiddenError({

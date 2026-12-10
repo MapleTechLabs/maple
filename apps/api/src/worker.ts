@@ -10,6 +10,8 @@ import {
 	mapleDbEnv,
 	MapleStack,
 	mapleWorkerProps,
+	SandboxWorker,
+	SecurityAuditWorker,
 } from "@maple/infra/cloudflare"
 import { WORKER_PURE_OPTIONS } from "@maple/infra/worker-build"
 import { IsolateAge } from "@maple/infra/isolate-age"
@@ -18,7 +20,7 @@ import { WorkerTelemetry } from "@maple/infra/worker-telemetry"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { makeRandom } from "alchemy/Random"
 import * as AlchemyTelemetry from "alchemy/Telemetry"
-import { Effect } from "effect"
+import { Effect, Option } from "effect"
 import { makeVcsSyncIsolateCaches } from "@maple/backend/services/integrations/vcs/vcs-sync-isolate-caches"
 import { ApiObservabilityLive } from "./http/api-observability"
 import { apiTelemetryOptions } from "./telemetry-options"
@@ -37,10 +39,17 @@ const props = Effect.gen(function* () {
 	if (globalThis.__ALCHEMY_RUNTIME__) return { main: import.meta.url }
 	const stack = yield* MapleStack
 	const { stage, region, domains, devEnv, db } = stack
-	// api keeps the hostname and OAuth, and forwards `/mcp` and chat to maple-ai.
+	// api keeps the hostname and OAuth, and forwards `/mcp` and chat to maple-ai,
+	// and `/api/security-audit/*` writes/settings to maple-security-audit.
 	const ai = yield* AiWorker
+	const securityAudit = yield* SecurityAuditWorker
 	// Resolved up front so a misconfigured deploy fails before applying anything.
-	const configuredEnv = yield* resolveWorkerEnv("api", apiConfiguredEnv(stage, region, domains))
+	// Absent on stages without a sandbox; repository scans are then neither queued nor run.
+	const sandbox = yield* Effect.serviceOption(SandboxWorker)
+	const configuredEnv = yield* resolveWorkerEnv(
+		"api",
+		apiConfiguredEnv(stage, region, domains, { sandbox: stack.profile.deploys.sandbox }),
+	)
 	return {
 		main: import.meta.url,
 		...mapleWorkerProps("api", stack),
@@ -49,11 +58,13 @@ const props = Effect.gen(function* () {
 		// dial of a cold isolate (docs/infra-history.md, "The cold-start regression").
 		build: { output: { strictExecutionOrder: false }, pure: WORKER_PURE_OPTIONS },
 		// Custom domain, not a zone route: routes create no DNS, so pr hosts would NXDOMAIN.
-		domain: domains.api,
+		...(domains.api === undefined ? undefined : { domain: domains.api }),
 		// `devEnv` last, so `.env.local` cannot override the inter-app URLs.
 		env: {
 			...mapleDbEnv(db, "api"),
 			AI_WORKER: ai,
+			SECURITY_AUDIT_WORKER: securityAudit,
+			...(Option.isSome(sandbox) ? { SANDBOX: sandbox.value } : undefined),
 			// VCS sync batches hop through it so they run where placement applies.
 			[SELF_BINDING]: Cloudflare.Workers.Self,
 			// Minted once and kept in state; bound to this Worker alone.

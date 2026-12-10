@@ -259,9 +259,8 @@ pub fn record_stage_error(span: &Span, error_type: &str, detail: &str, server_fa
 }
 
 /// Downstream-forward client-kind span. `peer_service` is the canonical name of
-/// the destination service as it appears in the service map (see
-/// `.agents/skills/maple-telemetry-conventions/rules/service-map-attribution.md`
-/// for the registry). `url.full` and `server.address` are recorded later inside
+/// the destination service as it appears in trace search; reuse the name other
+/// call sites already emit for the same peer. `url.full` and `server.address` are recorded later inside
 /// `forward_to_collector` because the URL is computed there.
 pub fn forward_client_span(
     peer_service: &'static str,
@@ -310,6 +309,7 @@ pub fn grpc_server_span(rpc_service: &'static str, signal_path: &'static str) ->
         "maple.ingest.rules.count" = Empty,
         "maple.ingest.rules.dropped_items" = Empty,
         "maple.ingest.rules.redacted_values" = Empty,
+        "maple.ingest.rules.parse_failed" = Empty,
     )
 }
 
@@ -458,6 +458,20 @@ pub fn wal_commit_internal_span(destination: &'static str) -> Span {
     )
 }
 
+/// Background boot WAL replay span while a lane sheds live accepts.
+pub fn wal_replay_internal_span(lane: usize) -> Span {
+    info_span!(
+        "ingest.wal.replay",
+        otel.kind = "internal",
+        otel.status_code = Empty,
+        otel.status_description = Empty,
+        "maple.ingest.reject_reason" = Empty,
+        "error.type" = Empty,
+        "maple.ingest.lane" = lane,
+        "maple.ingest.replayed_frames" = Empty,
+    )
+}
+
 /// One export attempt against Tinybird or ClickHouse.
 ///
 /// One span per *attempt*, not per batch, so a retry storm is visible as a
@@ -499,6 +513,8 @@ pub fn export_client_span(
         "maple.ingest.datasource" = datasource,
         "maple.ingest.attempt" = attempt,
         "maple.ingest.row_count" = rows,
+        // The one stamp a Tinybird batch's rows carry; unset for unstamped tables.
+        "maple.ingest.retention_days" = Empty,
         "maple.ingest.outcome" = Empty,
         "maple.org_id" = Empty,
     )
@@ -609,11 +625,16 @@ mod tests {
             accept_internal_span("traces", "clickhouse"),
             encode_rows_internal_span("traces"),
             wal_commit_internal_span("tinybird"),
+            wal_replay_internal_span(0),
             export_client_span("tinybird.export", "tinybird", "spans", 0, 1, 1),
             grpc_server_span("svc", "traces"),
         ] {
             assert_declares(&span, &fields);
         }
+        assert_declares(
+            &wal_replay_internal_span(0),
+            &["maple.ingest.lane", "maple.ingest.replayed_frames"],
+        );
     }
 
     #[test]

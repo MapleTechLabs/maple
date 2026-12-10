@@ -110,6 +110,12 @@ const orEmpty = <A>(effect: Effect.Effect<ReadonlyArray<A>, ClerkRequestError>) 
 		),
 	)
 
+/** The identity provider's domain record a verify uses, and whether that verify created it. */
+interface ProviderRecord {
+	readonly id: string
+	readonly owned: boolean
+}
+
 /** Best-effort undo of a Clerk object Maple failed to record; a failure is logged, never raised. */
 const undo = (what: string, effect: Effect.Effect<void, ClerkRequestError>) =>
 	effect.pipe(
@@ -280,13 +286,7 @@ export class EnterpriseSsoService extends Context.Service<EnterpriseSsoService, 
 			const entitlements = (orgId: OrgId): Effect.Effect<Entitlements> => {
 				const all = (state: Entitlement): Entitlements => ({ sso: state, scim: state })
 				return billingCustomers.customerFor(orgId).pipe(
-					Effect.flatMap((customerId) =>
-						readCustomerCached(
-							edgeCache,
-							customerId,
-							autumn.getOrCreateCustomer(customerId, { expand: ["subscriptions.plan"] }),
-						),
-					),
+					Effect.flatMap((customerId) => readCustomerCached(edgeCache, autumn, customerId)),
 					Effect.flatMap(({ result }) => ensureOk(result)),
 					Effect.map((customer): Entitlements => ({
 						sso: customerHasFlag(customer, ADD_ON_FEATURES.sso) ? "entitled" : "not_entitled",
@@ -628,24 +628,140 @@ export class EnterpriseSsoService extends Context.Service<EnterpriseSsoService, 
 						message: `No matching TXT record at ${challengeRecordName(domain)} yet. DNS changes can take a few minutes to appear.`,
 					})
 				}
-				const clerkDomainId = yield* clerk
-					.ensureOrgDomain(orgId, domain)
-					.pipe(Effect.mapError(fromClerk))
-				yield* clerk.verifyOrgDomainOwnership(orgId, clerkDomainId).pipe(Effect.mapError(fromClerk))
+				const ensured = yield* clerk.ensureOrgDomain(orgId, domain).pipe(Effect.mapError(fromClerk))
+				// A retry that finds the record this row's earlier verify created still owns it.
+				const record: ProviderRecord = {
+					id: ensured.id,
+					owned: ensured.created || (row.clerkDomainOwned && row.clerkDomainId === ensured.id),
+				}
+				// Recorded before the ownership step, so a removal from here on finds and deletes it.
+				if (!(yield* stampDomain(orgId, domain, row.challenge, record, {}))) {
+					return yield* get(orgId)
+				}
+				yield* clerk.verifyOrgDomainOwnership(orgId, record.id).pipe(Effect.mapError(fromClerk))
 				const now = yield* Clock.currentTimeMillis
+				yield* stampDomain(orgId, domain, row.challenge, record, {
+					status: "verified",
+					verifiedAt: now,
+				})
+				return yield* get(orgId)
+			})
+
+			/** Deletes the identity provider's domain record; one already gone counts as deleted. */
+			const deleteProviderDomain = (orgId: OrgId, clerkDomainId: string) =>
+				clerk.deleteOrgDomain(orgId, clerkDomainId).pipe(
+					Effect.catchIf(
+						(e) => e.status === 404,
+						() => Effect.void,
+					),
+				)
+
+			/**
+			 * Best-effort delete of an owned provider record no row of the domain holds. A verify that
+			 * takes the record during the delete has its row reset to pending, never left on a dead record.
+			 */
+			const releaseProviderDomain = Effect.fn("EnterpriseSsoService.releaseProviderDomain")(function* (
+				orgId: OrgId,
+				domain: string,
+				clerkDomainId: string,
+			) {
+				const rows = yield* loadDomains(orgId)
+				if (Arr.some(rows, (r) => r.domain === domain && r.clerkDomainId === clerkDomainId)) {
+					// The row that took it (as reused) inherits the claim, so its removal deletes it.
+					yield* dbExecute((db) =>
+						db.run(
+							PG.update(OrgSsoDomains)
+								.set({ clerkDomainOwned: true })
+								.where(($) => [
+									$.orgId.eq(orgId),
+									$.domain.eq(domain),
+									$.clerkDomainId.eq(clerkDomainId),
+								]),
+						),
+					)
+					return
+				}
+				const gone = yield* deleteProviderDomain(orgId, clerkDomainId).pipe(
+					Effect.as(true),
+					Effect.tapError((error) =>
+						Effect.logError("Could not delete the identity provider's domain record").pipe(
+							Effect.annotateLogs({ error: error.message }),
+						),
+					),
+					Effect.orElseSucceed(() => false),
+				)
+				if (!gone) return
 				yield* dbExecute((db) =>
 					db.run(
 						PG.update(OrgSsoDomains)
-							.set({ status: "verified", clerkDomainId, verifiedAt: now })
-							// The row whose challenge was checked: one removed and re-added meanwhile stays pending.
+							.set({
+								status: "pending",
+								clerkDomainId: null,
+								clerkDomainOwned: false,
+								verifiedAt: null,
+							})
 							.where(($) => [
 								$.orgId.eq(orgId),
 								$.domain.eq(domain),
-								$.challenge.eq(row.challenge),
+								$.clerkDomainId.eq(clerkDomainId),
 							]),
 					),
 				)
-				return yield* get(orgId)
+			})
+
+			/**
+			 * Stamps the row whose challenge was checked. A miss means it was removed, re-added or
+			 * verified meanwhile, so an owned provider record made for it is released.
+			 */
+			const stampDomain = Effect.fn("EnterpriseSsoService.stampDomain")(function* (
+				orgId: OrgId,
+				domain: string,
+				challenge: string,
+				record: ProviderRecord,
+				set: { readonly status?: "verified"; readonly verifiedAt?: number },
+			) {
+				const verifying = set.status === "verified"
+				// A reused record marks the row unowned only when it held a different one, so a
+				// concurrent verify of the same row that created the record keeps its claim.
+				if (!record.owned && !verifying) {
+					yield* dbExecute((db) =>
+						db.run(
+							PG.update(OrgSsoDomains)
+								.set({ clerkDomainId: record.id, clerkDomainOwned: false })
+								.where(($) => [
+									$.orgId.eq(orgId),
+									$.domain.eq(domain),
+									$.challenge.eq(challenge),
+									$.status.eq("pending"),
+									PG.or($.clerkDomainId.isNull(), $.clerkDomainId.neq(record.id)),
+								]),
+						),
+					)
+				}
+				const values: typeof set & { readonly clerkDomainId: string; clerkDomainOwned?: true } = {
+					...set,
+					clerkDomainId: record.id,
+				}
+				if (record.owned) values.clerkDomainOwned = true
+				const stamped = yield* dbExecute((db) =>
+					db.run(
+						PG.update(OrgSsoDomains)
+							.set(values)
+							.where(($) => [
+								$.orgId.eq(orgId),
+								$.domain.eq(domain),
+								$.challenge.eq(challenge),
+								// Verified only while the row still holds the record proven, not one a release
+								// reset; the first stamp never rewrites a row a concurrent verify finished.
+								verifying ? $.clerkDomainId.eq(record.id) : $.status.eq("pending"),
+							])
+							.returning("domain"),
+					),
+				)
+				if (stamped.length > 0) return true
+				yield* Effect.annotateCurrentSpan({ "maple.sso.domain_stamp_missed": true })
+				if (record.owned) yield* releaseProviderDomain(orgId, domain, record.id)
+				return false
 			})
 
 			const removeDomain = Effect.fn("EnterpriseSsoService.removeDomain")(function* (
@@ -654,7 +770,7 @@ export class EnterpriseSsoService extends Context.Service<EnterpriseSsoService, 
 			) {
 				const domain = normalizeDomain(raw)
 				yield* Effect.annotateCurrentSpan({ orgId, "maple.sso.domain": domain })
-				yield* requireDomainRow(orgId, domain)
+				const existing = yield* requireDomainRow(orgId, domain)
 				const row = yield* loadConnectionRow(orgId)
 				if (Option.isSome(row)) {
 					const connection = yield* orMissing(
@@ -667,12 +783,71 @@ export class EnterpriseSsoService extends Context.Service<EnterpriseSsoService, 
 						})
 					}
 				}
-				yield* dbExecute((db) =>
+				// A verify can bind a new record mid-removal; the row is then read and removed again.
+				const changed = yield* removeDomainRow(orgId, domain, existing)
+				if (Option.isNone(changed)) return yield* get(orgId)
+				const stillChanged = yield* removeDomainRow(orgId, domain, changed.value)
+				if (Option.isSome(stillChanged)) {
+					return yield* new EnterpriseSsoConflictError({
+						message: `${domain} is being verified. Try removing it again in a few seconds.`,
+					})
+				}
+				return yield* get(orgId)
+			})
+
+			/**
+			 * Deletes the row read, with its owned provider record. Returns the row again when a verify
+			 * changed its record in between, so nothing it holds is dropped without a retry.
+			 */
+			const removeDomainRow = Effect.fn("EnterpriseSsoService.removeDomainRow")(function* (
+				orgId: OrgId,
+				domain: string,
+				existing: OrgSsoDomainRow,
+			) {
+				// Only a record SSO created is deleted; one the Domains tab added stays with the org.
+				// It goes first: if the row delete then fails, a retry still has its id.
+				const ownedId = existing.clerkDomainOwned ? existing.clerkDomainId : null
+				if (ownedId !== null) {
+					yield* deleteProviderDomain(orgId, ownedId).pipe(Effect.mapError(fromClerk))
+					// A re-added row that reused the record during the delete goes back to pending.
+					yield* dbExecute((db) =>
+						db.run(
+							PG.update(OrgSsoDomains)
+								.set({
+									status: "pending",
+									clerkDomainId: null,
+									clerkDomainOwned: false,
+									verifiedAt: null,
+								})
+								.where(($) => [
+									$.orgId.eq(orgId),
+									$.domain.eq(domain),
+									$.clerkDomainId.eq(ownedId),
+									$.challenge.neq(existing.challenge),
+								]),
+						),
+					)
+				}
+				// The challenge pins the row that was read; a re-added replacement is left alone.
+				const deleted = yield* dbExecute((db) =>
 					db.run(
-						PG.deleteFrom(OrgSsoDomains).where(($) => [$.orgId.eq(orgId), $.domain.eq(domain)]),
+						PG.deleteFrom(OrgSsoDomains)
+							.where(($) => [
+								$.orgId.eq(orgId),
+								$.domain.eq(domain),
+								$.challenge.eq(existing.challenge),
+								existing.clerkDomainId === null
+									? $.clerkDomainId.isNull()
+									: $.clerkDomainId.eq(existing.clerkDomainId),
+								$.clerkDomainOwned.eq(existing.clerkDomainOwned),
+							])
+							.returning("domain"),
 					),
 				)
-				return yield* get(orgId)
+				if (deleted.length > 0) return Option.none<OrgSsoDomainRow>()
+				yield* Effect.annotateCurrentSpan({ "maple.sso.domain_changed_during_removal": true })
+				const rows = yield* loadDomains(orgId)
+				return Arr.findFirst(rows, (r) => r.domain === domain && r.challenge === existing.challenge)
 			})
 
 			/**

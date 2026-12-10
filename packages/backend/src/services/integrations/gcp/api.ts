@@ -60,6 +60,7 @@ const GcpApi = Schema.Literals([
 	"Cloud Monitoring",
 	"Cloud Asset Inventory",
 	"BigQuery",
+	"Security Command Center",
 ])
 
 export class GcpApiError extends Schema.TaggedError<GcpApiError>()("@maple/api/integrations/GcpApiError", {
@@ -171,8 +172,8 @@ const googleDetailOf = (parsed: unknown) => {
 
 const googleDetail = (body: string) => googleDetailOf(Option.getOrNull(decodeJsonBody(body)))
 
-// The SDK keeps the envelope's gRPC `status` (or `code` on an unmapped status), `message` and
-// `details`; the same reading applies to them as to a whole body.
+// The SDK's status classes keep the parsed envelope as `body`; read it as a whole body. Other
+// errors keep the gRPC `status` (or `code` on an unmapped status), `message` and `details`.
 const decodeSdkRefusal = Schema.decodeUnknownOption(
 	Schema.Struct({
 		status: Schema.optionalKey(Schema.Unknown),
@@ -181,17 +182,24 @@ const decodeSdkRefusal = Schema.decodeUnknownOption(
 		details: Schema.optionalKey(Schema.Unknown),
 	}),
 )
+const decodeSdkEnvelope = Schema.decodeUnknownOption(
+	Schema.Struct({ body: Schema.Struct({ error: Schema.Record(Schema.String, Schema.Unknown) }) }),
+)
 
 const sdkGoogleDetail = (error: VendorSdk.SdkFailure) =>
-	Option.match(decodeSdkRefusal(error), {
-		onNone: () => "||",
-		onSome: (refusal) =>
-			googleDetailOf({
-				error: {
-					status: typeof refusal.status === "string" ? refusal.status : refusal.code,
-					message: refusal.message,
-					details: refusal.details,
-				},
+	Option.match(decodeSdkEnvelope(error), {
+		onSome: ({ body }) => googleDetailOf(body),
+		onNone: () =>
+			Option.match(decodeSdkRefusal(error), {
+				onNone: () => "||",
+				onSome: (refusal) =>
+					googleDetailOf({
+						error: {
+							status: typeof refusal.status === "string" ? refusal.status : refusal.code,
+							message: refusal.message,
+							details: refusal.details,
+						},
+					}),
 			}),
 	})
 
@@ -361,7 +369,8 @@ export const fetchMapleAccessToken = Effect.fnUntraced(function* (
 	return response.access_token
 })
 
-const ImpersonatedToken = Schema.Struct({ accessToken: Schema.RedactedFromValue(Schema.String) })
+// The SDK marks the token sensitive and hands it over already `Redacted`.
+const ImpersonatedToken = Schema.Struct({ accessToken: Schema.Redacted(Schema.String) })
 
 /** A connector's reader account, signed in. Its project pays the quota for what it reads. */
 export interface GcpReader {
@@ -394,7 +403,8 @@ export const impersonateReader = Effect.fnUntraced(function* (
 			ImpersonatedToken,
 			IamCredentials.generateAccessTokenProjectsServiceAccounts({
 				name: `projects/-/serviceAccounts/${account}`,
-				body: { scope: [READER_SCOPE], lifetime: `${TOKEN_LIFETIME_SECONDS}s` },
+				scope: [READER_SCOPE],
+				lifetime: `${TOKEN_LIFETIME_SECONDS}s`,
 			}),
 			{ method: "POST", operation: "impersonating the reader" },
 		)
@@ -616,3 +626,31 @@ export const listSqlInstancesPage = (
 		}),
 		{ operation: "listing Cloud SQL instances" },
 	)
+
+const SCC_URL = "https://securitycenter.googleapis.com"
+/** Findings per `findings.list` page; Google's maximum is 1000. */
+export const SCC_PAGE_SIZE = 1000
+
+/** One page of findings. Each result is kept raw: the mapper decodes it, and the rest is its detail. */
+const SccFindingsPage = Schema.Struct({
+	listFindingsResults: Schema.optionalKey(Schema.Array(Schema.Unknown)),
+	nextPageToken: Schema.optionalKey(Schema.String),
+})
+
+/**
+ * One page of the scope's findings across all its sources, at the `global` location. Plain HTTP:
+ * the SDK has no Security Command Center module. `parent` is `projects/x`, `folders/n` or
+ * `organizations/n`, from the connector, never from a caller.
+ */
+export const listSccFindingsPage = (
+	httpClient: HttpClient.HttpClient,
+	reader: GcpReader,
+	parent: string,
+	filter: string,
+	pageToken: string | undefined,
+) =>
+	google(httpClient, "Security Command Center", SCC_URL, asReader(reader)).json(SccFindingsPage, {
+		path: `/v2/${parent}/sources/-/locations/global/findings`,
+		query: { pageSize: SCC_PAGE_SIZE, filter, pageToken },
+		operation: "listing findings",
+	})

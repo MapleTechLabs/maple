@@ -22,6 +22,7 @@ import {
 	extractColumnDefinition,
 	featureSupportedByVersion,
 	migrations as clickHouseMigrations,
+	migrationFailureIsSkippable,
 	parseEmittedStatement,
 	performanceOnlySearchColumns,
 	qualifyStatementForDatabase,
@@ -30,7 +31,10 @@ import {
 	recordMigrationSql,
 	selectAppliedVersionsSql,
 	selectFeatureRevisionsSql,
+	sortingKeyMigrationColumns,
 	createSchemaFeaturesTableSql,
+	defaultRestored,
+	runZeroKeyRepair,
 	createSchemaMigrationsTableSql,
 	type ActualTable,
 	type ApplyStep,
@@ -42,6 +46,7 @@ import {
 	Cause,
 	Clock,
 	Config,
+	Duration,
 	Effect,
 	Option,
 	Predicate,
@@ -55,8 +60,11 @@ import { EdgeCacheService } from "@maple/cache"
 import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
 import { Database, type DatabaseApi, type DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import {
+	CLICKHOUSE_MAX_RESPONSE_BYTES,
 	invalidateOrgRuntimeConfigMemo,
 	ORG_CH_CONFIG_CACHE_BUCKET,
+	resolveClickHouseAccessHeaders,
+	validateClickHouseCredentialTransport,
 } from "@maple/backend/services/org/OrgClickHouseSettingsService"
 import { durableStep, type DurableStepConfig } from "@maple/backend/platform/durable-step"
 import {
@@ -66,8 +74,9 @@ import {
 	PRIMARY_KEY_ENV,
 	type SecretKeyring,
 } from "@maple/backend/platform/SecretBox"
-import { clickHousePasswordSlot } from "@maple/backend/platform/secret-slots"
+import { clickHouseAccessSecretSlot, clickHousePasswordSlot } from "@maple/backend/platform/secret-slots"
 import { transitionRow } from "@maple/backend/platform/transition-row"
+import { readTextPrefix, readTextWithin } from "@maple/backend/services/auth/external-url"
 
 /**
  * Bust the cached runtime config after the workflow writes to
@@ -133,15 +142,18 @@ const causeMessage = (cause: Cause.Cause<unknown>): string => {
 	return error instanceof Error ? error.message : String(error)
 }
 
-/** An optional step may be skipped, but a lost fence must still stop the run. */
-const isSkippable = <E>(cause: Cause.Cause<E>): boolean =>
-	!Cause.hasInterrupts(cause) &&
-	!Arr.some(
+/** The run stopped owning the cluster: interrupted (it replays) or superseded by a newer run. */
+const runWasLost = <E>(cause: Cause.Cause<E>): boolean =>
+	Cause.hasInterrupts(cause) ||
+	Arr.some(
 		cause.reasons,
 		(reason) =>
 			Cause.isFailReason(reason) &&
 			Predicate.isTagged(reason.error, "@maple/api/workflows/SchemaApplyRunSupersededError"),
 	)
+
+/** An optional step may be skipped, but a lost fence must still stop the run. */
+const isSkippable = <E>(cause: Cause.Cause<E>): boolean => !runWasLost(cause)
 
 /**
  * Optional feature metadata must never decide whether the correctness schema
@@ -159,17 +171,23 @@ export const loadOptionalFeatureState = <E, R>(
 		return state
 	}).pipe(
 		Effect.catchCause((cause) =>
-			Effect.succeed<OptionalFeatureState>({ available: false, reason: causeMessage(cause) }),
+			Cause.hasInterruptsOnly(cause)
+				? Effect.interrupt
+				: Effect.succeed<OptionalFeatureState>({ available: false, reason: causeMessage(cause) }),
 		),
 	)
 
 const STEP: DurableStepConfig = { retries: { limit: 5, delay: "2 seconds", backoff: "exponential" } }
+const CLICKHOUSE_REQUEST_TIMEOUT = "60 seconds"
+/** Long-running DDL and backfill chunks run under `withRunHeartbeat`; keep their HTTP deadline sized for the durable step budget rather than cutting off legitimate backfills at 60s. */
+const CLICKHOUSE_DDL_TIMEOUT = "10 minutes"
 
 interface ChConfig {
 	readonly url: string
 	readonly user: string
 	readonly password: string
 	readonly database: string
+	readonly headers?: Readonly<Record<string, string>>
 }
 
 /** A ClickHouse HTTP call that did not return 2xx; `status` is absent when the request never completed. */
@@ -183,10 +201,13 @@ const toClickHouseExecError = (cause: unknown): ClickHouseExecError =>
 		? cause
 		: new ClickHouseExecError({ message: cause instanceof Error ? cause.message : String(cause) })
 
+const CLICKHOUSE_ERROR_PREFIX_BYTES = 16 * 1024
+
 /** The one ClickHouse HTTP implementation; redirects are refused, never followed. */
-const execClickHouse = (
+export const execClickHouse = (
 	cfg: ChConfig,
 	sql: string,
+	timeout: Duration.Input = CLICKHOUSE_REQUEST_TIMEOUT,
 ): Effect.Effect<string, ClickHouseExecError, HttpClient.HttpClient> =>
 	Effect.gen(function* () {
 		const client = yield* HttpClient.HttpClient
@@ -196,16 +217,21 @@ const execClickHouse = (
 				"Content-Type": "text/plain",
 				"X-ClickHouse-User": cfg.user,
 				"X-ClickHouse-Database": cfg.database,
+				...cfg.headers,
 			},
 		}).pipe(HttpClientRequest.bodyText(sql))
 		const request =
 			cfg.password.length > 0
 				? HttpClientRequest.setHeader(base, "X-ClickHouse-Key", cfg.password)
 				: base
+		// The timeout covers the initial response and reading the body separately (up to 2x `timeout`,
+		// e.g. 2x `CLICKHOUSE_DDL_TIMEOUT` for DDL/planning calls) so neither phase can hang unbounded.
 		const response = yield* client
 			.execute(request)
-			.pipe(Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }))
-		const text = yield* response.text
+			.pipe(
+				Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
+				Effect.timeout(timeout),
+			)
 		if (response.status >= 300 && response.status < 400) {
 			return yield* new ClickHouseExecError({
 				status: response.status,
@@ -213,30 +239,34 @@ const execClickHouse = (
 			})
 		}
 		if (response.status < 200 || response.status >= 300) {
+			const { text } = yield* readTextPrefix(response, CLICKHOUSE_ERROR_PREFIX_BYTES).pipe(
+				Effect.catchReason("HttpClientError", "EmptyBodyError", () =>
+					Effect.succeed({ text: "", truncated: false }),
+				),
+				Effect.timeout(timeout),
+			)
 			return yield* new ClickHouseExecError({
 				status: response.status,
 				message: `ClickHouse ${response.status}: ${Str.slice(0, 500)(Str.split("\n")(text)[0])}`,
 			})
 		}
-		return text
-	}).pipe(Effect.catchTag("HttpClientError", (error) => Effect.fail(toClickHouseExecError(error))))
+		return yield* readTextWithin(response, CLICKHOUSE_MAX_RESPONSE_BYTES).pipe(
+			Effect.catchReason("HttpClientError", "EmptyBodyError", () => Effect.succeed("")),
+			Effect.timeout(timeout),
+		)
+	}).pipe(
+		Effect.catchTags({
+			"@maple/safe-fetch/ResponseTooLargeError": (error) => Effect.fail(toClickHouseExecError(error)),
+			HttpClientError: (error) => Effect.fail(toClickHouseExecError(error)),
+			TimeoutError: (error) => Effect.fail(toClickHouseExecError(error)),
+		}),
+	)
 
-/** `expandMigrationToSteps` takes a Promise `exec`, so each call runs back through `execClickHouse`. */
 const planMigrationSteps = (
 	cfg: ChConfig,
 	migration: (typeof clickHouseMigrations)[number],
 ): Effect.Effect<ReadonlyArray<ApplyStep>, ClickHouseExecError, HttpClient.HttpClient> =>
-	Effect.gen(function* () {
-		const context = yield* Effect.context<HttpClient.HttpClient>()
-		const run = Effect.runPromiseWith(context)
-		return yield* Effect.tryPromise({
-			try: (signal) =>
-				expandMigrationToSteps(migration, cfg.database, (sql) =>
-					run(execClickHouse(cfg, sql), { signal }),
-				),
-			catch: toClickHouseExecError,
-		})
-	})
+	expandMigrationToSteps(migration, cfg.database, (sql) => execClickHouse(cfg, sql, CLICKHOUSE_DDL_TIMEOUT))
 
 /**
  * The queries are ours and ask for JSONEachRow, so a line that does not decode
@@ -356,26 +386,48 @@ const loadConfig = (
 							}),
 					)
 				: ""
-		const parsedUrl = yield* Effect.try({
-			try: () => new URL(row.chUrl),
-			catch: () => new SchemaApplyConfigError({ message: "Stored ClickHouse URL is invalid" }),
-		})
-		if (parsedUrl.username.length > 0 || parsedUrl.password.length > 0) {
-			return yield* new SchemaApplyConfigError({
-				message: "Stored ClickHouse credentials must not be embedded in the URL",
-			})
+		const accessClientSecret =
+			row.accessClientSecretCiphertext && row.accessClientSecretIv && row.accessClientSecretTag
+				? yield* openSecret(
+						keyring,
+						clickHouseAccessSecretSlot,
+						{ orgId: row.orgId, chUrl: row.chUrl },
+						{
+							ciphertext: row.accessClientSecretCiphertext,
+							iv: row.accessClientSecretIv,
+							tag: row.accessClientSecretTag,
+						},
+						(message) =>
+							new SchemaApplyConfigError({
+								message: `Stored ClickHouse Access secret could not be decrypted: ${message}`,
+							}),
+					)
+				: ""
+		const hasAccessCredentials = (row.accessClientId ?? "").length > 0 && accessClientSecret.length > 0
+		yield* validateClickHouseCredentialTransport(row.chUrl, password, hasAccessCredentials).pipe(
+			Effect.mapError((error) => new SchemaApplyConfigError({ message: error.message })),
+		)
+		const envAccessClientId = yield* Config.option(Config.String("CLICKHOUSE_ACCESS_CLIENT_ID")).pipe(
+			Effect.orElseSucceed(() => Option.none<string>()),
+		)
+		const envAccessClientSecret = yield* Config.option(
+			Config.Redacted("CLICKHOUSE_ACCESS_CLIENT_SECRET"),
+		).pipe(Effect.orElseSucceed(() => Option.none<Redacted.Redacted>()))
+		const headers = resolveClickHouseAccessHeaders(
+			hasAccessCredentials ? { accessClientId: row.accessClientId, accessClientSecret } : {},
+			{
+				CLICKHOUSE_ACCESS_CLIENT_ID: envAccessClientId,
+				CLICKHOUSE_ACCESS_CLIENT_SECRET: envAccessClientSecret,
+			},
+			row.chUrl,
+		)
+		return {
+			url: row.chUrl,
+			user: row.chUser,
+			password,
+			database: row.chDatabase,
+			...(headers !== undefined ? { headers } : undefined),
 		}
-		if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
-			return yield* new SchemaApplyConfigError({
-				message: "Stored ClickHouse URL must use HTTP or HTTPS",
-			})
-		}
-		if (password.length > 0 && parsedUrl.protocol !== "https:") {
-			return yield* new SchemaApplyConfigError({
-				message: "Stored ClickHouse URL must use HTTPS when a password is configured",
-			})
-		}
-		return { url: row.chUrl, user: row.chUser, password, database: row.chDatabase }
 	})
 
 type RunPatch = Partial<{
@@ -464,7 +516,23 @@ export const withRunHeartbeat = <A, E, R>(fence: RunFence, statement: Effect.Eff
 
 /** Claims the step for this run, then runs its statement under the heartbeat. */
 const fencedExec = (fence: RunFence, cfg: ChConfig, patch: RunPatch, sql: string) =>
-	updateRun(fence, patch).pipe(Effect.andThen(withRunHeartbeat(fence, execClickHouse(cfg, sql))))
+	updateRun(fence, patch).pipe(
+		Effect.andThen(withRunHeartbeat(fence, execClickHouse(cfg, sql, CLICKHOUSE_DDL_TIMEOUT))),
+	)
+
+/**
+ * A planned step's statement, or for a 0-row repair each statement it decides on from the cluster's
+ * state as it runs. The repair is safe to rerun from any point, so a replayed durable step resumes it.
+ */
+export const execPlannedStep = <E, R>(
+	step: Pick<ApplyStep, "sql" | "repair">,
+	exec: (sql: string) => Effect.Effect<string, E, R>,
+): Effect.Effect<string, E, R> => {
+	const repair = step.repair
+	if (repair === undefined) return exec(step.sql)
+	// A statement's own failure (a superseded run included) is what the step fails with.
+	return runZeroKeyRepair(repair, exec).pipe(Effect.as(""))
+}
 
 const parseDesiredTables = (): ReadonlyArray<DesiredTable> => {
 	const out: DesiredTable[] = []
@@ -520,34 +588,125 @@ const fetchActualSchema = (
 		return result
 	})
 
+/**
+ * The snapshot pass's DDL: create each missing object and add each missing column. A column a
+ * migration adds to a sorting key is left to it (`sortingKeyMigrationColumns`), since an existing
+ * column can no longer join the key.
+ */
+export const snapshotDiffStatements = (
+	desired: ReadonlyArray<DesiredTable>,
+	actual: ReadonlyMap<string, ActualTable>,
+	database: string,
+): ReadonlyArray<string> => {
+	const desiredByName = new Map(Arr.map(desired, (t) => [t.name, t]))
+	return Arr.flatMap(computeSchemaDiff({ tables: desired }, actual), (entry) => {
+		const table = desiredByName.get(entry.name)
+		if (!table) return []
+		if (entry.status === "missing") {
+			return [qualifyStatementForDatabase(table.createStatement, database)]
+		}
+		if (entry.status !== "drifted" || entry.kind !== "table") return []
+		const missing = Arr.filter(
+			entry.columnDrifts,
+			(drift) =>
+				drift.kind === "missing" && !sortingKeyMigrationColumns.has(`${entry.name}.${drift.column}`),
+		)
+		return Arr.flatMap(missing, (drift) => {
+			const colDef = extractColumnDefinition(table.createStatement, drift.column)
+			return colDef
+				? [
+						`ALTER TABLE ${quoteClickHouseIdentifier(database)}.${quoteClickHouseIdentifier(entry.name)} ADD COLUMN IF NOT EXISTS ${colDef}`,
+					]
+				: []
+		})
+	})
+}
+
 const reconcileSchemaSnapshot = (
 	cfg: ChConfig,
 ): Effect.Effect<void, ClickHouseExecError, HttpClient.HttpClient> =>
 	Effect.gen(function* () {
-		const desired = parseDesiredTables()
-		const desiredByName = new Map(Arr.map(desired, (t) => [t.name, t]))
 		const actual = yield* fetchActualSchema(cfg)
-		const statements = Arr.flatMap(computeSchemaDiff({ tables: desired }, actual), (entry) => {
-			const table = desiredByName.get(entry.name)
-			if (!table) return []
-			if (entry.status === "missing") {
-				return [qualifyStatementForDatabase(table.createStatement, cfg.database)]
-			}
-			if (entry.status !== "drifted" || entry.kind !== "table") return []
-			const missing = Arr.filter(entry.columnDrifts, (drift) => drift.kind === "missing")
-			return Arr.flatMap(missing, (drift) => {
-				const colDef = extractColumnDefinition(table.createStatement, drift.column)
-				return colDef
-					? [
-							`ALTER TABLE ${quoteClickHouseIdentifier(cfg.database)}.${quoteClickHouseIdentifier(entry.name)} ADD COLUMN IF NOT EXISTS ${colDef}`,
-						]
-					: []
-			})
-		})
+		const statements = snapshotDiffStatements(parseDesiredTables(), actual, cfg.database)
 		yield* Effect.forEach(statements, (statement) => execClickHouse(cfg, statement), {
 			discard: true,
 		})
 	})
+
+/** A failed step left merges stopped because its key column's DEFAULT could not be restored. */
+export class SchemaApplyMergesLeftStoppedError extends Schema.TaggedError<SchemaApplyMergesLeftStoppedError>()(
+	"@maple/api/workflows/SchemaApplyMergesLeftStoppedError",
+	{ message: Schema.String },
+) {}
+
+/** What a planned step's failure cleanup runs, each through the run fence. */
+export type MergeCleanupStep = "restore-default" | "verify-default" | "restart-merges"
+
+/**
+ * Runs one planned step. When it fails inside a STOP/START MERGES pair, merges restart first and the
+ * step's own failure is what the run reports. A pair that sets a key column's DEFAULT has it set
+ * again and read back first; unconfirmed, merges stay stopped (a merge would store 0) and the run
+ * fails with the step's message and the statements to run by hand. Skipped when the run was lost:
+ * an interrupted run replays the step with merges still stopped, and a superseded one must not
+ * restart merges a newer run may have stopped. `cleanup` goes through the run fence for the same reason.
+ */
+export const runPlannedStep = <A, E, R, E2, R2>(
+	step: Pick<ApplyStep, "onFailure" | "restoreBeforeRestart">,
+	run: Effect.Effect<A, E, R>,
+	cleanup: (label: MergeCleanupStep, sql: string) => Effect.Effect<string, E2, R2>,
+): Effect.Effect<A, E | SchemaApplyMergesLeftStoppedError, R | R2> => {
+	const restart = step.onFailure
+	if (restart === undefined) return run
+	const restore = step.restoreBeforeRestart
+	const confirmed =
+		restore === undefined
+			? Effect.succeed(true)
+			: Effect.exit(cleanup("restore-default", restore.sql)).pipe(
+					Effect.andThen(cleanup("verify-default", restore.verifySql)),
+					Effect.map((response) => defaultRestored(restore, response)),
+					Effect.catchCause((cause) =>
+						Effect.logError("[schema-apply] could not confirm the restored DEFAULT").pipe(
+							Effect.annotateLogs({
+								"maple.clickhouse.restore_sql": restore.sql,
+								"maple.clickhouse.restore_error": causeMessage(cause),
+							}),
+							Effect.as(false),
+						),
+					),
+				)
+	return run.pipe(
+		Effect.catchCauseIf(
+			(cause) => !runWasLost(cause),
+			(cause) =>
+				Effect.flatMap(
+					confirmed,
+					(restored): Effect.Effect<never, E | SchemaApplyMergesLeftStoppedError, R2> =>
+						restored
+							? Effect.exit(
+									cleanup("restart-merges", restart).pipe(
+										// The step's failure is what the run reports; a failed restart is logged so it is not lost.
+										Effect.tapCause((restartCause) =>
+											Effect.logError(
+												"Restarting merges after a failed schema step failed",
+											).pipe(
+												Effect.annotateLogs({
+													"maple.clickhouse.restart_sql": restart,
+													"maple.clickhouse.restart_error":
+														causeMessage(restartCause),
+												}),
+											),
+										),
+									),
+								).pipe(Effect.andThen(Effect.failCause(cause)))
+							: Effect.fail(
+									new SchemaApplyMergesLeftStoppedError({
+										message: `${causeMessage(cause)}\n${restore?.recovery ?? ""}`,
+									}),
+								),
+				),
+		),
+	)
+}
 
 interface SkippedFeature {
 	readonly id: string
@@ -562,7 +721,11 @@ export const runClickHouseSchemaApply = (
 	payload: SchemaApplyWorkflowPayload,
 ): Effect.Effect<
 	SchemaApplyWorkflowResult,
-	SchemaApplyPayloadError | SchemaApplyConfigError | ClickHouseExecError | DatabaseError,
+	| SchemaApplyPayloadError
+	| SchemaApplyConfigError
+	| ClickHouseExecError
+	| DatabaseError
+	| SchemaApplyMergesLeftStoppedError,
 	Database | Cloudflare.WorkflowStep | HttpClient.HttpClient
 > =>
 	Effect.gen(function* () {
@@ -631,7 +794,10 @@ export const runClickHouseSchemaApply = (
 			Effect.catchTag("@maple/api/workflows/SchemaApplyRunSupersededError", () =>
 				Effect.succeed<SchemaApplyWorkflowResult>({ status: "superseded", appliedVersions: [] }),
 			),
-			Effect.catchCause((cause) => markFailed(cause).pipe(Effect.andThen(Effect.failCause(cause)))),
+			Effect.catchCauseIf(
+				(cause) => !Cause.hasInterruptsOnly(cause),
+				(cause) => markFailed(cause).pipe(Effect.andThen(Effect.failCause(cause))),
+			),
 		)
 	})
 
@@ -702,20 +868,31 @@ const applySchema = (fence: RunFence) =>
 						(s, index) =>
 							// Progress rides inside the step: the body replays, so a write there
 							// would repeat, and a clock read there would differ per replay.
-							durableStep(
-								`m${migration.version}:${s.name}`,
-								fencedExec(
-									fence,
-									cfg,
-									{
-										phase: `migration ${migration.version} · ${s.name}`,
-										currentMigration: migration.version,
-										stepsTotal: steps.length,
-										stepsDone: index,
-									},
-									s.sql,
+							runPlannedStep(
+								s,
+								durableStep(
+									`m${migration.version}:${s.name}`,
+									execPlannedStep(s, (sql) =>
+										fencedExec(
+											fence,
+											cfg,
+											{
+												phase: `migration ${migration.version} · ${s.name}`,
+												currentMigration: migration.version,
+												stepsTotal: steps.length,
+												stepsDone: index,
+											},
+											sql,
+										),
+									),
+									STEP,
 								),
-								STEP,
+								(label, sql) =>
+									durableStep(
+										`m${migration.version}:${s.name}:${label}`,
+										fencedExec(fence, cfg, { phase: "restarting merges" }, sql),
+										STEP,
+									),
 							),
 						{ discard: true },
 					)
@@ -780,20 +957,31 @@ const applySchema = (fence: RunFence) =>
 						yield* Effect.forEach(
 							steps,
 							(migrationStep, index) =>
-								durableStep(
-									`performance-m${migration.version}:${migrationStep.name}`,
-									fencedExec(
-										fence,
-										cfg,
-										{
-											phase: `performance migration ${migration.version} · ${index + 1}/${steps.length}`,
-											currentMigration: migration.version,
-											stepsTotal: steps.length,
-											stepsDone: index,
-										},
-										migrationStep.sql,
+								runPlannedStep(
+									migrationStep,
+									durableStep(
+										`performance-m${migration.version}:${migrationStep.name}`,
+										execPlannedStep(migrationStep, (sql) =>
+											fencedExec(
+												fence,
+												cfg,
+												{
+													phase: `performance migration ${migration.version} · ${index + 1}/${steps.length}`,
+													currentMigration: migration.version,
+													stepsTotal: steps.length,
+													stepsDone: index,
+												},
+												sql,
+											),
+										),
+										STEP,
 									),
-									STEP,
+									(label, sql) =>
+										durableStep(
+											`performance-m${migration.version}:${migrationStep.name}:${label}`,
+											fencedExec(fence, cfg, { phase: "restarting merges" }, sql),
+											STEP,
+										),
 								),
 							{ discard: true },
 						)
@@ -805,15 +993,18 @@ const applySchema = (fence: RunFence) =>
 						appliedSet.add(migration.version)
 						appliedVersions.push(migration.version)
 					})
-					// A performance migration that cannot be installed is skipped, never fatal.
+					// A performance migration that cannot be installed is skipped, unless it drops a
+					// view it recreates (`failureIsFatal`): that fails the run, ingest stays ready.
 					return yield* applyPerformanceMigration.pipe(
-						Effect.catchCauseIf(isSkippable, (cause) =>
-							Effect.sync(() => {
-								skippedFeatures.push({
-									id: `migration_${migration.version}`,
-									reason: causeMessage(cause),
-								})
-							}),
+						Effect.catchCauseIf(
+							(cause) => migrationFailureIsSkippable(migration) && isSkippable(cause),
+							(cause) =>
+								Effect.sync(() => {
+									skippedFeatures.push({
+										id: `migration_${migration.version}`,
+										reason: causeMessage(cause),
+									})
+								}),
 						),
 					)
 				}),

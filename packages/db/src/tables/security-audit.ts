@@ -125,6 +125,7 @@ export const SecurityAuditUnits = PG.table("security_audit_units", {
 		unit: PG.jsonb(CoverageUnit),
 	},
 	primaryKey: ["runId", "coverageId"],
+	indexes: [PG.index("security_audit_units_org_idx", ["orgId"])],
 	tenantColumn: "orgId",
 })
 
@@ -146,6 +147,7 @@ export const SecurityAuditRunFindings = PG.table("security_audit_run_findings", 
 		record: PG.jsonb(Finding),
 	},
 	primaryKey: ["runId", "fingerprint"],
+	indexes: [PG.index("security_audit_run_findings_org_idx", ["orgId"])],
 	tenantColumn: "orgId",
 })
 
@@ -214,7 +216,10 @@ export const SecurityAuditEvents = PG.table("security_audit_events", {
 		outputTokens: PG.column(PG.nullable(PG.int8), { name: "output_tokens" }),
 	},
 	primaryKey: ["id"],
-	indexes: [PG.index("security_audit_events_run_at_idx", ["runId", "at"])],
+	indexes: [
+		PG.index("security_audit_events_run_at_idx", ["runId", "at"]),
+		PG.index("security_audit_events_org_idx", ["orgId"]),
+	],
 	tenantColumn: "orgId",
 })
 

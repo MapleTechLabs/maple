@@ -1,15 +1,15 @@
 ---
-title: "Ruby instrumentation"
-description: "Instrument a Ruby or Rails application with OpenTelemetry and send traces to Maple."
+title: "Ruby OpenTelemetry instrumentation"
+description: "Instrument a Ruby, Rails, Sinatra, or Sidekiq app with OpenTelemetry to send traces (plus optional logs and metrics) to Maple."
 group: "Instrumentation"
 order: 14
 navLabel: "Ruby"
 sdk: "ruby"
 ---
 
-This guide sets up the OpenTelemetry Ruby SDK so your Rails, Sinatra or plain Ruby application sends traces to Maple, with instrumentation for Rails, Active Record, Sidekiq, Net::HTTP and the other libraries in `opentelemetry-instrumentation-all`.
+This guide sets up the OpenTelemetry Ruby SDK so your Rails, Sinatra or plain Ruby application sends traces to Maple, with instrumentation for Rails, Active Record, Sidekiq, Net::HTTP and the other libraries in `opentelemetry-instrumentation-all`. Logs and metrics need extra gems that are still in development; see [Logs and metrics](#logs-and-metrics).
 
-To have a coding agent do this setup, use the [maple-onboard](https://github.com/MapleTechLabs/maple/tree/main/skills/maple-onboard) skill, and [maple-audit](https://github.com/MapleTechLabs/maple/tree/main/skills/maple-audit) to check an existing setup.
+To have a coding agent do this setup, use the [maple-onboard](https://github.com/MapleTechLabs/maple/tree/main/skills/maple-onboard) skill. To check an existing setup, use [maple-audit](https://github.com/MapleTechLabs/maple/tree/main/skills/maple-audit).
 
 ## Prerequisites
 
@@ -56,16 +56,22 @@ The batch span processor restarts its export thread after a fork, so Puma in clu
 
 ## Environment variables
 
-The SDK and the exporter read the standard variables, so the endpoint and key stay out of source:
+The SDK and the exporter read the standard variables:
 
 ```bash
 export OTEL_SERVICE_NAME="my-rails-app"
 export OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.maple.dev"
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20YOUR_INGEST_KEY"
 export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production,vcs.repository.url.full=https://github.com/acme/my-rails-app"
 ```
 
-EU organizations use `https://ingest.eu.maple.dev`. The exporter appends `/v1/traces` to the endpoint itself. `OTEL_SERVICE_NAME` overrides the `service_name` set in the initializer, so you can drop that line once the variable is set everywhere.
+EU organizations use `https://ingest.eu.maple.dev`. The exporter appends `/v1/traces` to the endpoint itself.
+
+Because nothing in the initializer names an endpoint, switching to [Maple Local](/docs/local-mode) is one variable: set `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318` and drop the headers. The Ruby exporter already speaks OTLP over HTTP, which is what Maple Local accepts.
+
+An ingest key can only write telemetry to your organization. It cannot read data or call the Maple API, so keeping it in committed deploy config is fine for private code. In a public repository, keep it in your secret store.
+
+A `service_name` set in the initializer wins over `OTEL_SERVICE_NAME`. To configure it from the environment, drop that line or read the variable yourself: `c.service_name = ENV.fetch("OTEL_SERVICE_NAME", "my-rails-app")`.
 
 The Ruby exporter speaks OTLP over HTTP with protobuf encoding only. Leave `OTEL_EXPORTER_OTLP_PROTOCOL` unset or set it to `http/protobuf`; with `grpc` the SDK logs a warning and exports nothing. To compress batches, set `OTEL_EXPORTER_OTLP_COMPRESSION=gzip`.
 
@@ -149,7 +155,7 @@ Most attributes are optional. These unlock specific features.
 
 ### Commits and GitHub
 
-Set `vcs.ref.head.revision` (the full 40-character commit SHA) and `vcs.repository.url.full` on the resource. They drive deploy markers, the Releases page and, with the [GitHub integration](/docs/integrations/github), commit hover cards on traces. Read the SHA from your CI or host at build time, such as `GITHUB_SHA` or `HEROKU_SLUG_COMMIT`, not from `git` at runtime:
+Set `vcs.ref.head.revision` (the full 40-character commit SHA) and `vcs.repository.url.full` on the resource. `vcs.ref.head.revision` drives deploy markers and the **Recent deploys** panel on each service page. With the [GitHub integration](/docs/integrations/github), the two attributes also drive commit hover cards on traces. Read the SHA from your CI or host at build time, such as `GITHUB_SHA` or `HEROKU_SLUG_COMMIT`, not from `git` at runtime:
 
 ```bash
 export OTEL_RESOURCE_ATTRIBUTES="vcs.repository.url.full=https://github.com/acme/api,vcs.ref.head.revision=$GITHUB_SHA"
@@ -161,7 +167,77 @@ The `pg`, `mysql2` and `trilogy` instrumentations set the standard `db.*` attrib
 
 ## Logs and metrics
 
-The Ruby SDK's trace support is stable. Its metrics and logs SDKs (`opentelemetry-metrics-sdk`, `opentelemetry-logs-sdk` and their OTLP exporters) are still experimental, and their APIs can change between releases. This guide covers traces only. If you try the experimental exporters, they use the same endpoint and headers.
+Traces are the only stable signal in OpenTelemetry Ruby. The logs and metrics SDKs work and export to Maple, but OpenTelemetry lists both as in development: the gems are on `0.x` versions, and their APIs and configuration can change between releases. Pin their versions and check the changelogs when you upgrade.
+
+Add the SDKs, their OTLP exporters and the `Logger` bridge:
+
+```ruby
+# Gemfile
+gem "opentelemetry-metrics-sdk"
+gem "opentelemetry-exporter-otlp-metrics"
+gem "opentelemetry-logs-sdk"
+gem "opentelemetry-exporter-otlp-logs"
+gem "opentelemetry-instrumentation-logger"
+```
+
+Require them in the initializer before `OpenTelemetry::SDK.configure`:
+
+```ruby
+# config/initializers/opentelemetry.rb
+require "opentelemetry/sdk"
+require "opentelemetry/exporter/otlp"
+require "opentelemetry-metrics-sdk"
+require "opentelemetry-exporter-otlp-metrics"
+require "opentelemetry-logs-sdk"
+require "opentelemetry/exporter/otlp_logs"
+require "opentelemetry/instrumentation/all"
+require "opentelemetry/instrumentation/logger"
+
+OpenTelemetry::SDK.configure do |c|
+  c.service_name = "my-rails-app"
+  c.use_all
+end
+```
+
+With the gems loaded, `configure` sets up an OTLP metrics exporter (every 60 seconds by default) and a batched OTLP logs exporter. Both read the same `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_HEADERS` as the trace exporter and append `/v1/metrics` and `/v1/logs`. `OTEL_METRICS_EXPORTER=none` or `OTEL_LOGS_EXPORTER=none` turns one off.
+
+`use_all` installs every instrumentation that is loaded, so requiring `opentelemetry/instrumentation/logger` is enough to turn the bridge on. The `Logger` instrumentation sends each record written through Ruby's `Logger`, including `Rails.logger`, as an OpenTelemetry log record with the active trace context, so Maple links log lines to their traces. Your existing log output keeps working.
+
+Record custom metrics from a meter:
+
+```ruby
+METER = OpenTelemetry.meter_provider.meter("my-rails-app")
+ORDERS = METER.create_counter("orders.processed", unit: "orders", description: "Orders processed")
+
+ORDERS.add(1, attributes: { "payment.method" => "card" })
+```
+
+If you would rather not run development-status gems, keep the trace setup above and get logs in another way: write them to stdout or a file and have an [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/) read them with its `filelog` receiver and export them to Maple over OTLP. Include the trace ID in each line (for example from `OpenTelemetry::Trace.current_span.context.hex_trace_id`) so the logs still link to traces.
+
+## Sampling
+
+The SDK keeps every trace by default. To keep a share of them, set a parent-based ratio sampler:
+
+```bash
+export OTEL_TRACES_SAMPLER=parentbased_traceidratio
+export OTEL_TRACES_SAMPLER_ARG=0.1   # keep 10% of new traces
+```
+
+The ratio applies to traces that start in this service. A request that arrives with a `traceparent` header follows the caller's decision, so a trace is kept or dropped as a whole across services. Sampling changes how Maple counts requests, so read [Sampling and throughput](/docs/concepts/sampling-throughput) before you lower the ratio.
+
+## Shutdown and flush
+
+Spans, log records and metrics are exported in batches from background threads, so the last ones are still in memory when the process stops. Scripts, rake tasks and one-off jobs often exit before the next batch goes out, so shut the providers down on exit:
+
+```ruby
+at_exit do
+  OpenTelemetry.tracer_provider.shutdown
+  OpenTelemetry.meter_provider.shutdown   # only with opentelemetry-metrics-sdk
+  OpenTelemetry.logger_provider.shutdown  # only with opentelemetry-logs-sdk
+end
+```
+
+`shutdown` flushes what is left and stops the export threads. Drop the lines for signals you do not send. To flush without stopping, call `force_flush` instead. A process killed with `SIGKILL` loses its last batch.
 
 ## Verify
 
@@ -173,11 +249,13 @@ Your service also appears on the **Services** page once its first spans arrive.
 
 ## Troubleshooting
 
-- **`401` responses.** The key is wrong, was copied from the other region, or the header is malformed. `OTEL_EXPORTER_OTLP_HEADERS` takes `Authorization=Bearer YOUR_INGEST_KEY`. See [Ingest API status codes](/docs/reference/ingest#status-codes).
+- **`401` responses.** The key is wrong, was copied from the other region, or the header is malformed. `OTEL_EXPORTER_OTLP_HEADERS` takes `Authorization=Bearer%20YOUR_INGEST_KEY`. See [Ingest API status codes](/docs/reference/ingest#status-codes).
 - **`The grpc transport protocol is not supported` in the log.** `OTEL_EXPORTER_OTLP_PROTOCOL` is set to `grpc`, often inherited from a shared environment. Unset it or set `http/protobuf`.
 - **`please add opentelemetry-exporter-otlp to your Gemfile` in the log.** The exporter gem is missing from the bundle, so spans are not exported.
 - **Network.** From the machine running the app, run `curl -i https://ingest.maple.dev/v1/traces -X POST`. Any HTTP status code means the host can reach Maple. A timeout or DNS error means a firewall or proxy is blocking outbound HTTPS.
 - **Nothing exported.** Set `OTEL_LOG_LEVEL=debug` to print the SDK's export errors. For a quick local check, set `OTEL_TRACES_EXPORTER=console` to print spans to stdout instead of sending them. Scripts that exit right away must call `OpenTelemetry.tracer_provider.shutdown` first.
+
+Job linking, Puma forking and logs with trace IDs are covered in [OpenTelemetry for Ruby on Rails](/guides/rails-opentelemetry).
 
 ## Next steps
 

@@ -4,9 +4,11 @@ import {
 	AlertDeliveryError,
 	AlertDeliveryRejectedError,
 	ChatAlertDestinationConfig,
+	DiscordAlertDestinationConfig,
 	PagerDutyAlertDestinationConfig,
 	WebhookAlertDestinationConfig,
 } from "@maple/domain/http"
+import { ProductId } from "@maple/domain/product"
 import { ChatAlertPoster } from "./ChatAlertPoster"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { Array as Arr, Clock, Duration, Effect, Layer, Schema, String as Str, DateTime, Option } from "effect"
@@ -19,7 +21,6 @@ import {
 	WarehouseQueryError,
 } from "@maple/domain/http"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { type AlertsServiceApi } from "./AlertsService"
 import { baselineWarehouseCapabilities } from "@maple/query-engine"
 import {
 	cleanupTestDbs,
@@ -28,8 +29,8 @@ import {
 	queryFirstRow,
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
-import { compiledQueryOf } from "@maple/query-engine/execution"
 import {
+	type AlertServices,
 	emptyWarehouseRows,
 	tracesRow,
 	makeWarehouseStub,
@@ -37,13 +38,18 @@ import {
 	makeLayer,
 	asOrgId,
 	asUserId,
-	adminRoles,
+	adminGrants,
 	createWebhookDestination,
 	createErrorRateRule,
 	okFetch,
 	insertDeliveryEventRow,
 	alertServices,
 } from "./alerts-service-test-support"
+import {
+	aroundWarehouseQueries,
+	resolveStubCompiled,
+	stubCompiledQuery,
+} from "./alerts-warehouse-test-support"
 
 /** Fetch bodies arrive as a string or, from the Effect HTTP client, as bytes. */
 const requestBodyText = (body: RequestInit["body"]): string =>
@@ -138,6 +144,127 @@ describe("AlertsService delivery lease freshness", () => {
 	})
 })
 
+describe("AlertsService delivery that outlived its claim", () => {
+	const INCIDENT_ID = "00000000-0000-4000-8000-000000000391"
+
+	// The send outlives the lease: another worker reclaims the row mid-send.
+	const runTakenOverDelivery = (orgSuffix: string, status: number) => {
+		const fixedTime = 1_710_000_420_000
+		const testDb = createTestDb(trackedDbs)
+		const orgId = asOrgId(`org_claim_lost_${orgSuffix}`)
+		const userId = asUserId(`user_claim_lost_${orgSuffix}`)
+		let sends = 0
+		const fetchImpl = (async () => {
+			sends += 1
+			await executeSql(
+				testDb,
+				`update alert_delivery_events set claimed_by = 'another-worker'
+				 where delivery_key = 'claim-lost' and attempt_number = 1`,
+				[],
+			)
+			return new Response(status === 200 ? "ok" : "unavailable", { status })
+		}) as typeof fetch
+
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(fixedTime)
+			const alerts = yield* alertServices
+			const destination = yield* createWebhookDestination(alerts, orgId, userId)
+			const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
+			yield* Effect.promise(() =>
+				executeSql(testDb, "update alert_rules set query_spec_json = $1::jsonb where id = $2", [
+					"{}",
+					rule.id,
+				]),
+			)
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					`insert into alert_incidents (
+					   id, org_id, rule_id, incident_key, rule_name, group_key, signal_type,
+					   severity, status, comparator, threshold, first_triggered_at,
+					   last_triggered_at, dedupe_key, created_at, updated_at
+					 ) values (
+					   $1, $2, $3, $1, 'Rule', 'checkout', 'error_rate', 'critical', 'open',
+					   'gt', 5, now(), now(), 'claim-lost', now(), now()
+					 )`,
+					[INCIDENT_ID, orgId, rule.id],
+				),
+			)
+			yield* Effect.promise(() =>
+				insertDeliveryEventRow(testDb, {
+					id: "00000000-0000-4000-8000-000000000392",
+					orgId,
+					incidentId: INCIDENT_ID,
+					ruleId: rule.id,
+					destinationId: destination.id,
+					deliveryKey: "claim-lost",
+					eventType: "test",
+					attemptNumber: 1,
+					status: "queued",
+					scheduledAt: fixedTime - 10,
+					payloadJson: JSON.stringify({
+						eventType: "test",
+						incidentId: INCIDENT_ID,
+						incidentStatus: "open",
+						dedupeKey: "claim-lost",
+						observed: { value: 0, sampleCount: 0 },
+					}),
+				}),
+			)
+			yield* alerts.runSchedulerTick()
+
+			const attempts = yield* Effect.promise(() =>
+				queryFirstRow<{ count: number }>(
+					testDb,
+					`select count(*)::int as count from alert_delivery_events where delivery_key = 'claim-lost'`,
+					[],
+				),
+			)
+			const incident = yield* Effect.promise(() =>
+				queryFirstRow<{ lastNotifiedAt: Date | null }>(
+					testDb,
+					`select last_notified_at as "lastNotifiedAt" from alert_incidents where id = $1`,
+					[INCIDENT_ID],
+				),
+			)
+			const original = yield* Effect.promise(() =>
+				queryFirstRow<{ status: string; claimedBy: string | null }>(
+					testDb,
+					`select status, claimed_by as "claimedBy" from alert_delivery_events
+					 where delivery_key = 'claim-lost' and attempt_number = 1`,
+					[],
+				),
+			)
+			return { sends, attempts: attempts?.count, incident, original }
+		}).pipe(
+			Effect.provide(
+				makeLayer(testDb, makeWarehouseStub({ tracesAggregateRows: emptyWarehouseRows }), {
+					fetch: fetchImpl,
+				}),
+			),
+		)
+	}
+
+	it.effect("a failed send whose claim was taken over queues no retry", () =>
+		Effect.gen(function* () {
+			const result = yield* runTakenOverDelivery("fail", 503)
+			assert.strictEqual(result.sends, 1)
+			// The new owner decides the row's outcome and any retry.
+			assert.strictEqual(result.attempts, 1)
+			assert.deepStrictEqual(result.original, { status: "processing", claimedBy: "another-worker" })
+		}),
+	)
+
+	it.effect("a successful send whose claim was taken over does not stamp the incident", () =>
+		Effect.gen(function* () {
+			const result = yield* runTakenOverDelivery("ok", 200)
+			assert.strictEqual(result.sends, 1)
+			assert.strictEqual(result.incident?.lastNotifiedAt, null)
+			assert.deepStrictEqual(result.original, { status: "processing", claimedBy: "another-worker" })
+		}),
+	)
+})
+
 describe("AlertsService delivery drain across destinations", () => {
 	it.effect("a slow destination costs its own rows, not another destination's page", () => {
 		const fixedTime = 1_710_000_450_000
@@ -161,7 +288,7 @@ describe("AlertsService delivery drain across destinations", () => {
 			const fast = yield* alerts.createDestination(
 				orgId,
 				userId,
-				adminRoles,
+				adminGrants,
 				new WebhookAlertDestinationConfig({
 					type: "webhook",
 					name: "Fast webhook",
@@ -262,16 +389,7 @@ describe("AlertsService tick isolation", () => {
 			(orgId: string) =>
 			<A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
 				orgId === crashingOrg ? Effect.die(new Error("warehouse client bug")) : effect
-		const stub: WarehouseQueryServiceApi = {
-			...base,
-			sqlQuery: (tenant, ...rest) => crashFor(tenant.orgId)(base.sqlQuery(tenant, ...rest)),
-			rawSqlQuery: (tenant, ...rest) => crashFor(tenant.orgId)(base.rawSqlQuery(tenant, ...rest)),
-			compiledQuery: (tenant, ...rest) => crashFor(tenant.orgId)(base.compiledQuery(tenant, ...rest)),
-			compiledQueryWithCapabilities: (tenant, ...rest) =>
-				crashFor(tenant.orgId)(base.compiledQueryWithCapabilities(tenant, ...rest)),
-			compiledQueryFirst: (tenant, ...rest) =>
-				crashFor(tenant.orgId)(base.compiledQueryFirst(tenant, ...rest)),
-		}
+		const stub = aroundWarehouseQueries(base, ({ tenant }, effect) => crashFor(tenant.orgId)(effect))
 
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
@@ -444,33 +562,45 @@ describe("AlertsService chat digests", () => {
 	const fixedTime = 1_710_000_900_000
 	const workspaceId = Schema.decodeSync(ChatWorkspaceId)("44444444-4444-4444-8444-444444444444")
 
-	/** Queues `count` trigger deliveries for one chat destination, runs a tick, and reads the queue. */
+	const digestIncidentId = "00000000-0000-4000-8000-000000000950"
+
+	/**
+	 * Queues `count` trigger deliveries for one chat destination, runs a tick, and reads the queue.
+	 * `resolvesWhilePosting` puts them on one incident that resolves while the digest is posted.
+	 */
 	const runBurst = (
 		count: number,
-		outcome: "posted" | "rate_limited" | "rejected",
+		outcome: "posted" | "skipped" | "rate_limited" | "rejected",
 		eventTypeOf: (n: number) => string = () => "trigger",
+		resolvesWhilePosting = false,
 	) => {
 		const testDb = createTestDb(trackedDbs)
 		const posts: Array<string> = []
 		const poster = Layer.succeed(ChatAlertPoster, {
 			post: (request) =>
-				Effect.suspend(() => {
+				Effect.gen(function* () {
 					const card = request.blocks[0]
 					posts.push(card?.kind === "alert" ? card.title : "")
-					if (outcome === "posted")
-						return Effect.succeed({
+					if (resolvesWhilePosting)
+						yield* Effect.promise(() =>
+							executeSql(
+								testDb,
+								"update alert_incidents set status = 'resolved', resolved_at = $2 where id = $1",
+								[digestIncidentId, new Date(fixedTime)],
+							),
+						)
+					if (outcome === "posted" || outcome === "skipped")
+						return {
 							connectorName: "Test Chat",
-							messageId: `message-${posts.length}`,
-						})
+							messageId: outcome === "posted" ? `message-${posts.length}` : null,
+						}
 					const fields = {
 						message: "Discord refused this message",
 						destinationType: "chat" as const,
 					}
-					return Effect.fail(
-						outcome === "rejected"
-							? new AlertDeliveryRejectedError(fields)
-							: new AlertDeliveryError(fields),
-					)
+					return yield* outcome === "rejected"
+						? new AlertDeliveryRejectedError(fields)
+						: new AlertDeliveryError(fields)
 				}),
 			postDirect: () => Effect.die("no person is paged here"),
 			findChannel: () =>
@@ -488,7 +618,7 @@ describe("AlertsService chat digests", () => {
 			const destination = yield* alerts.createDestination(
 				orgId,
 				userId,
-				adminRoles,
+				adminGrants,
 				new ChatAlertDestinationConfig({
 					type: "chat",
 					name: "Incidents",
@@ -497,12 +627,33 @@ describe("AlertsService chat digests", () => {
 				}),
 			)
 			const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
+			if (resolvesWhilePosting) {
+				// Break the rule's stored query so the tick does not resolve the incident itself.
+				yield* Effect.promise(() =>
+					executeSql(testDb, "update alert_rules set query_spec_json = $1::jsonb where id = $2", [
+						"{}",
+						rule.id,
+					]),
+				)
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						`INSERT INTO alert_incidents
+					   (id, org_id, rule_id, incident_key, rule_name, group_key, signal_type, severity, status,
+					    comparator, threshold, first_triggered_at, last_triggered_at, dedupe_key,
+					    created_at, updated_at)
+					 VALUES ($1, $2, $3, 'k', 'Checkout error rate', '__total__', 'error_rate', 'warning', 'open',
+					    'gt', 5, $4, $4, 'dedupe-digest', $4, $4)`,
+						[digestIncidentId, orgId, rule.id, new Date(fixedTime - 120_000)],
+					),
+				)
+			}
 			yield* Effect.forEach(Arr.range(1, count), (n) =>
 				Effect.promise(() =>
 					insertDeliveryEventRow(testDb, {
 						id: `00000000-0000-4000-8000-${Str.padStart(12, "0")(String(900 + n))}`,
 						orgId,
-						incidentId: null,
+						incidentId: resolvesWhilePosting ? digestIncidentId : null,
 						ruleId: rule.id,
 						destinationId: destination.id,
 						deliveryKey: `digest-${n}`,
@@ -533,7 +684,15 @@ describe("AlertsService chat digests", () => {
 					[destination.id],
 				),
 			)
-			return { posts, queue: queue?.summary ?? "", health }
+			const allClears = yield* Effect.promise(() =>
+				queryFirstRow<{ count: number }>(
+					testDb,
+					`select count(*)::int as count from alert_delivery_events
+					 where incident_id = $1 and event_type = 'resolve'`,
+					[digestIncidentId],
+				),
+			)
+			return { posts, queue: queue?.summary ?? "", health, allClears: allClears?.count ?? 0 }
 		}).pipe(
 			Effect.provide(
 				makeLayer(
@@ -552,6 +711,22 @@ describe("AlertsService chat digests", () => {
 			const { posts, queue } = yield* runBurst(5, "posted")
 			assert.deepStrictEqual(posts, ["\u{1F514} 5 alert notifications"])
 			assert.strictEqual(queue, Arr.join(Array(5).fill("success@1"), ","))
+		}),
+	)
+
+	it.effect("queues one all-clear for a digest that landed after its incident resolved", () =>
+		Effect.gen(function* () {
+			const { queue, allClears } = yield* runBurst(5, "posted", undefined, true)
+			assert.strictEqual(queue, Arr.join(Array(5).fill("success@1"), ","))
+			assert.strictEqual(allClears, 1)
+		}),
+	)
+
+	it.effect("queues no all-clear for a digest the workspace skipped", () =>
+		Effect.gen(function* () {
+			const { queue, allClears } = yield* runBurst(5, "skipped", undefined, true)
+			assert.strictEqual(queue, Arr.join(Array(5).fill("success@1"), ","))
+			assert.strictEqual(allClears, 0)
 		}),
 	)
 
@@ -628,7 +803,7 @@ describe("AlertsService chat destination test", () => {
 			const destination = yield* alerts.createDestination(
 				orgId,
 				userId,
-				adminRoles,
+				adminGrants,
 				new ChatAlertDestinationConfig({
 					type: "chat",
 					name: "Incidents",
@@ -636,7 +811,7 @@ describe("AlertsService chat destination test", () => {
 					channelId: "channel-1",
 				}),
 			)
-			const tested = yield* alerts.testDestination(orgId, userId, adminRoles, destination.id)
+			const tested = yield* alerts.testDestination(orgId, userId, adminGrants, destination.id)
 			assert.strictEqual(
 				tested.message,
 				"Skipped: alert notifications are off for this Test Chat workspace",
@@ -650,6 +825,64 @@ describe("AlertsService chat destination test", () => {
 					undefined,
 					poster,
 				),
+			),
+		)
+	})
+})
+
+describe("alert delivery for a product org", () => {
+	it.effect("a product org's webhook and chat messages link to its app and carry its name", () => {
+		const testDb = createTestDb(trackedDbs)
+		const bodies: Array<{ readonly url: string; readonly body: string }> = []
+		const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			bodies.push({
+				url: String(input instanceof Request ? input.url : input),
+				body: requestBodyText(init?.body),
+			})
+			return new Response("ok", { status: 200 })
+		}) as typeof fetch
+		return Effect.gen(function* () {
+			const alerts = yield* alertServices
+			const orgId = asOrgId("org_product_delivery")
+			const userId = asUserId("user_product_delivery")
+			const webhook = yield* createWebhookDestination(alerts, orgId, userId)
+			const discord = yield* alerts.createDestination(
+				orgId,
+				userId,
+				adminGrants,
+				new DiscordAlertDestinationConfig({
+					type: "discord",
+					name: "Alerts channel",
+					webhookUrl: "https://discord.com/api/webhooks/1/token",
+				}),
+			)
+			yield* alerts.testDestination(orgId, userId, adminGrants, webhook.id)
+			yield* alerts.testDestination(orgId, userId, adminGrants, discord.id)
+
+			const sentTo = (host: string) =>
+				Arr.findFirst(bodies, (sent) => Str.includes(host)(sent.url)).pipe(
+					Option.map((sent) => sent.body),
+					Option.getOrElse(() => ""),
+				)
+			const payload: { readonly linkUrl?: string; readonly product?: { readonly name: string } } =
+				JSON.parse(sentTo("example.com"))
+			assert.match(payload.linkUrl ?? "", /^https:\/\/app\.acme\.test\//)
+			assert.deepStrictEqual(payload.product, { name: "Acme" })
+			const discordBody = sentTo("discord.com")
+			assert.include(discordBody, "Open in Acme")
+			assert.include(discordBody, "https://app.acme.test/")
+			assert.notInclude(discordBody, "Open in Maple")
+		}).pipe(
+			Effect.provide(
+				makeLayer(testDb, makeWarehouseStub({ tracesAggregateRows: emptyWarehouseRows }), {
+					fetch: fetchImpl,
+					orgLinks: {
+						productId: Schema.decodeSync(ProductId)("acme"),
+						name: "Acme",
+						baseUrl: "https://app.acme.test",
+						fromName: "Acme",
+					},
+				}),
 			),
 		)
 	})
@@ -759,10 +992,12 @@ describe("AlertsService held incidents", () => {
 	 * start time: yesterday is a day back, observed ends at the tick, and
 	 * anything else is the onset baseline.
 	 */
-	const makeLivenessStub = (state: {
+	interface LivenessStubState {
 		rows: ReadonlyArray<Record<string, unknown>>
 		liveness: LivenessState
-	}): WarehouseQueryServiceApi => {
+	}
+
+	const makeLivenessStub = (state: LivenessStubState): WarehouseQueryServiceApi => {
 		const evaluationRows = () => Effect.succeed(state.rows)
 		// A `serviceNames` rule evaluates one service-filtered plan per service;
 		// honour that filter so a silent service really sees an empty window.
@@ -776,28 +1011,26 @@ describe("AlertsService held incidents", () => {
 		return {
 			...makeWarehouseStub({ tracesAggregateRows: emptyWarehouseRows }),
 			warmRoute: () => Effect.void,
-			sqlQuery: evaluationRows,
 			rawSqlQuery: evaluationRows,
-			compiledQuery: (_tenant, compiled) =>
-				Effect.gen(function* () {
-					const query = compiledQueryOf(compiled)
-					// The org-wide pulse (a rule with no service scope): same counts,
-					// union shape.
-					if (Str.includes("service_overview_spans")(query.sql)) {
-						const startMs = probeWindowStartMs(query.sql) ?? state.liveness.nowMs
-						return yield* query.decodeRows([
-							{ signal: "spans", count: probeCount(state.liveness, startMs), lastSeen: "" },
-						])
-					}
-					return yield* query.decodeRows(rowsForQuery(query.sql))
-				}).pipe(Effect.orDie),
+			compiledQuery: stubCompiledQuery((_options, _tenant, readSql) => {
+				const sql = readSql()
+				// The org-wide pulse (a rule with no service scope): same counts,
+				// union shape.
+				if (Str.includes("service_overview_spans")(sql)) {
+					const startMs = probeWindowStartMs(sql) ?? state.liveness.nowMs
+					return Effect.succeed([
+						{ signal: "spans", count: probeCount(state.liveness, startMs), lastSeen: "" },
+					])
+				}
+				return Effect.succeed(rowsForQuery(sql))
+			}),
 			compiledQueryWithCapabilities: (_tenant, compile) => {
 				const query = Effect.runSync(compile(baselineWarehouseCapabilities()))
 				return query.decodeRows(rowsForQuery(query.sql)).pipe(Effect.orDie)
 			},
 			compiledQueryFirst: (_tenant, compiled) =>
 				Effect.gen(function* () {
-					const query = compiledQueryOf(compiled)
+					const query = resolveStubCompiled(compiled)
 					if (!Str.includes("service_operations_minutely")(query.sql)) {
 						return yield* query.decodeFirstRow(state.rows).pipe(Effect.orDie)
 					}
@@ -826,7 +1059,7 @@ describe("AlertsService held incidents", () => {
 	 * in the skipped path — see the multi-service test below.
 	 */
 	const createTwoServiceRule = (
-		alerts: AlertsServiceApi,
+		alerts: AlertServices,
 		orgId: ReturnType<typeof asOrgId>,
 		userId: ReturnType<typeof asUserId>,
 		destinationId: AlertDestinationId,
@@ -837,7 +1070,7 @@ describe("AlertsService held incidents", () => {
 		alerts.createRule(
 			orgId,
 			userId,
-			adminRoles,
+			adminGrants,
 			new AlertRuleUpsertRequest({
 				name: "Grouped error rate",
 				severity: "critical",
@@ -855,14 +1088,14 @@ describe("AlertsService held incidents", () => {
 			}),
 		)
 
-	const tickAfter = (state: { liveness: LivenessState }, alerts: AlertsServiceApi, minutes: number) =>
+	const tickAfter = (state: { liveness: LivenessState }, alerts: AlertServices, minutes: number) =>
 		Effect.gen(function* () {
 			yield* TestClock.adjust(Duration.minutes(minutes))
 			state.liveness.nowMs = yield* Clock.currentTimeMillis
 			yield* alerts.runSchedulerTick()
 		})
 
-	const paymentsIncident = (alerts: AlertsServiceApi, orgId: ReturnType<typeof asOrgId>) =>
+	const paymentsIncident = (alerts: AlertServices, orgId: ReturnType<typeof asOrgId>) =>
 		Effect.map(alerts.listIncidents(orgId), (list) => {
 			const incident = Option.getOrUndefined(
 				Arr.findFirst(list.incidents, (i) => i.groupKey === "payments"),
@@ -1102,7 +1335,7 @@ describe("AlertsService held incidents", () => {
 		// checkout stays loud throughout; only payments thins out. The probe must
 		// scope to the quiet service: summed with checkout the ratio is 189/344 and
 		// checkout's traffic would vouch for payments.
-		const state = {
+		const state: LivenessStubState = {
 			rows: [breaching("checkout"), breaching("payments")],
 			liveness: {
 				observed: 19,
@@ -1198,7 +1431,7 @@ describe("AlertsService PagerDuty acknowledgements", () => {
 			const destination = yield* alerts.createDestination(
 				orgId,
 				userId,
-				adminRoles,
+				adminGrants,
 				new PagerDutyAlertDestinationConfig({
 					type: "pagerduty",
 					name: "On-call",

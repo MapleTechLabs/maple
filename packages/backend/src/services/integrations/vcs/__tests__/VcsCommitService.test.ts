@@ -1,4 +1,5 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
+import { nth } from "@maple/backend/testing/nth"
 import {
 	IntegrationsNotConnectedError,
 	type OrgId,
@@ -6,7 +7,7 @@ import {
 	VcsCommitShaInvalidError,
 } from "@maple/domain/http"
 import { Effect, Layer, Schema, Array as Arr, String as Str, Option, Order } from "effect"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { cleanupTestDbs, createTestDb, type TestDb, testEdgeCache } from "@maple/backend/testing/test-pglite"
 import { GithubAppClient } from "@maple/backend/services/integrations/vcs/vendor/github/GithubAppClient"
 import type { HttpClient } from "effect/http"
 import { GithubProvider } from "@maple/backend/services/integrations/vcs/vendor/github/GithubProvider"
@@ -52,7 +53,8 @@ const routedHttp = (resolvable: (repoName: string, sha: string) => boolean) => {
 		if (Option.isSome(commitMatch)) {
 			const match = commitMatch.value
 			calls.commitGets += 1
-			const [, repoName, sha] = match
+			const repoName = nth(match, 1)
+			const sha = nth(match, 2)
 			return resolvable(repoName, Str.toLowerCase(sha))
 				? jsonResponse(commitBody(Str.toLowerCase(sha)))
 				: jsonResponse({ message: "No commit found for SHA" }, { status: 404 })
@@ -77,7 +79,7 @@ const commitLayer = (testDb: TestDb, http: Layer.Layer<HttpClient.HttpClient>) =
 	)
 	const registry = Layer.effect(VcsProviderRegistry, VcsProviderRegistry.make).pipe(Layer.provide(provider))
 	const service = Layer.effect(VcsCommitService, VcsCommitService.make).pipe(
-		Layer.provide(Layer.mergeAll(data, registry)),
+		Layer.provide(Layer.mergeAll(data, registry, testEdgeCache(testDb))),
 	)
 	return Layer.mergeAll(service, data)
 }
@@ -184,7 +186,8 @@ describe("VcsCommitService.resolveCommitDetail", () => {
 				const svc = yield* VcsCommitService
 				const repo = yield* VcsRepository
 				const orgId = asOrgId("org_test")
-				// Two repos — the first 404s, the second resolves; the probe must continue.
+				// One repo 404s and one resolves: a 404 never ends the probe. Repos are asked
+				// concurrently and the first hit stops the rest, so the call count is not fixed.
 				yield* seed(repo, orgId, [
 					{ externalRepoId: "6", name: "other" },
 					{ externalRepoId: "7", name: "repo" },
@@ -196,7 +199,6 @@ describe("VcsCommitService.resolveCommitDetail", () => {
 				assert.strictEqual(detail.repoFullName, "octo/repo")
 				assert.strictEqual(detail.authorLogin, "octocat")
 				assert.strictEqual(Str.split("\n")(detail.message)[0], "Fix the thing")
-				assert.ok(calls.commitGets >= 2, "should have probed both repos")
 
 				// It was persisted: now stored, no further provider calls.
 				const before = calls.commitGets
@@ -308,7 +310,7 @@ describe("VcsCommitService.resolveCommitDetails", () => {
 				Arr.sort(SHAS, Order.String),
 			)
 			assert.ok(Arr.every(details, (d) => d.resolved === "stored"))
-			assert.strictEqual(details[0].repoFullName, "octo/repo")
+			assert.strictEqual(nth(details, 0).repoFullName, "octo/repo")
 			// The whole batch must be two reads, not one per SHA.
 			assert.strictEqual(calls.commitGets, 0)
 		}).pipe(Effect.provide(commitLayer(testDb, layer)))
@@ -404,14 +406,16 @@ describe("VcsCommitService.resolveCommitRanges", () => {
 			const orgId = asOrgId("org_test")
 			yield* seedHistory(repo, orgId)
 
-			const [wide, narrow] = yield* svc.resolveCommitRanges(
+			const ranges = yield* svc.resolveCommitRanges(
 				orgId,
 				[
-					{ base: SHAS[0], head: SHAS[4] },
-					{ base: SHAS[2], head: SHAS[3] },
+					{ base: nth(SHAS, 0), head: nth(SHAS, 4) },
+					{ base: nth(SHAS, 2), head: nth(SHAS, 3) },
 				],
 				{ limit: 2 },
 			)
+			const wide = nth(ranges, 0)
+			const narrow = nth(ranges, 1)
 			assert.strictEqual(wide.status, "resolved")
 			assert.strictEqual(wide.totalCount, 4)
 			assert.deepStrictEqual(
@@ -420,7 +424,7 @@ describe("VcsCommitService.resolveCommitRanges", () => {
 			)
 			assert.strictEqual(wide.repoFullName, "octo/repo")
 			assert.strictEqual(narrow.totalCount, 1)
-			assert.strictEqual(narrow.commits[0].sha, SHAS[3])
+			assert.strictEqual(nth(narrow.commits, 0).sha, nth(SHAS, 3))
 			assert.strictEqual(calls.commitGets, 0)
 		}).pipe(Effect.provide(commitLayer(testDb, layer)))
 	})
@@ -437,9 +441,9 @@ describe("VcsCommitService.resolveCommitRanges", () => {
 			const results = yield* svc.resolveCommitRanges(
 				orgId,
 				[
-					{ base: Str.repeat(40)("f"), head: SHAS[4] },
-					{ base: SHAS[4], head: SHAS[0] },
-					{ base: "v1.2.0", head: SHAS[1] },
+					{ base: Str.repeat(40)("f"), head: nth(SHAS, 4) },
+					{ base: nth(SHAS, 4), head: nth(SHAS, 0) },
+					{ base: "v1.2.0", head: nth(SHAS, 1) },
 				],
 				{ limit: 10 },
 			)

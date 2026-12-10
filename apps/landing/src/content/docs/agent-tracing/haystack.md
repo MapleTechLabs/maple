@@ -232,7 +232,7 @@ A streamed `OpenAIChatGenerator` reply carries no token counts unless you ask fo
 OpenAIChatGenerator(model="gpt-4o-mini", generation_kwargs={"stream_options": {"include_usage": True}})
 ```
 
-Cost only appears with `OpenRouterChatGenerator`. Other providers show tokens and read as **unpriced**.
+Cost only appears with `OpenRouterChatGenerator`. Other providers show tokens and read as unpriced.
 
 ## Flush before short-lived processes exit
 
@@ -243,14 +243,13 @@ try:
     handle_message(chat_id, history, text)
 finally:
     provider.force_flush()
-    provider.shutdown()
 ```
 
-Long-running servers only need `provider.shutdown()` in their shutdown hook.
+For scripts that are about to exit—or long-running servers in their shutdown hook—call `provider.shutdown()` instead (do not call `shutdown()` in a warm serverless handler or notebook, because it stops future exports).
 
 ## Verify
 
-Run a conversation of at least two turns, one with a tool call, and open **Agent sessions** filtered by your service name. You should see one session per conversation id, labelled Haystack, with one turn per `pipeline.run()`, model calls with tokens, and tool calls with failed ones marked.
+Run a conversation of at least two turns, one with a tool call, and open **Agent sessions** filtered by your service name. You should see one session per conversation id, labeled **Haystack**, with one turn per `pipeline.run()`, model calls with tokens, and tool calls with failed ones marked.
 
 ## Troubleshooting
 
@@ -264,3 +263,4 @@ Run a conversation of at least two turns, one with a tool call, and open **Agent
 ## Next steps
 
 - [Agent Sessions overview](/docs/agent-sessions/overview)
+- [All agent tracing guides](/docs/agent-tracing): compare supported frameworks, provider SDKs, and gateways.

@@ -58,6 +58,15 @@ impl DecodeMemory {
         self.total_bytes
     }
 
+    /// Maximum bytes an idle pool can grant at once (rounded down to whole KiB
+    /// and capped by the semaphore's permit limit).
+    pub fn usable_bytes(&self) -> u64 {
+        let kibibytes = usize::try_from(self.total_bytes / Self::UNIT)
+            .unwrap_or(Semaphore::MAX_PERMITS)
+            .min(Semaphore::MAX_PERMITS);
+        (kibibytes as u64).saturating_mul(Self::UNIT)
+    }
+
     /// An empty reservation against this budget.
     pub fn reservation(&self) -> DecodeReservation {
         DecodeReservation {
@@ -103,6 +112,37 @@ impl DecodeReservation {
         self.held
             .as_ref()
             .map_or(0, |held| held.num_permits() as u64 * DecodeMemory::UNIT)
+    }
+
+    /// Maximum bytes the underlying pool can grant when idle.
+    pub fn pool_usable_bytes(&self) -> u64 {
+        self.memory.usable_bytes()
+    }
+
+    /// Ensures this reservation holds at least `target` bytes (rounded up to whole
+    /// KiB), acquiring only the delta above what is already held.
+    pub fn try_reserve_to(&mut self, target: u64) -> bool {
+        let held = self.held_bytes();
+        if target <= held {
+            return true;
+        }
+        let target_kib = target.div_ceil(DecodeMemory::UNIT);
+        let held_kib = held / DecodeMemory::UNIT;
+        let Ok(delta) = u32::try_from(target_kib.saturating_sub(held_kib)) else {
+            return false;
+        };
+        if delta == 0 {
+            return true;
+        }
+        let Ok(permit) = Arc::clone(&self.memory.kibibytes).try_acquire_many_owned(delta) else {
+            return false;
+        };
+        match &mut self.held {
+            Some(existing) => existing.merge(permit),
+            None => self.held = Some(permit),
+        }
+        self.memory.report();
+        true
     }
 
     /// Gives back all but `keep` bytes (rounded up to whole KiB) of what is held.
@@ -169,6 +209,36 @@ pub fn protobuf_cost(signal: OtlpSignal, payload: &[u8], budget: u64) -> Result<
 /// tree and the typed request built from it are both alive at the peak.
 pub fn json_cost(payload: &[u8], budget: u64) -> Result<u64, OverBudget> {
     let mut meter = Meter::new(budget);
+    json_cost_into(payload, &mut meter)?;
+    Ok(meter.total())
+}
+
+/// Estimated bytes parsing an NDJSON (or JSON array) delivery allocates.
+///
+/// Matches [`crate::vercel_logs::parse`]: when the first non-whitespace byte is
+/// `[`, the payload is costed as a single JSON array; otherwise each non-blank
+/// line is costed independently into a shared meter so a malformed line (such
+/// as an unmatched `}` or excessive nesting) cannot short-circuit costing of
+/// subsequent valid lines.
+pub fn ndjson_cost(payload: &[u8], budget: u64) -> Result<u64, OverBudget> {
+    let starts_array = payload
+        .iter()
+        .find(|byte| !byte.is_ascii_whitespace())
+        .is_some_and(|byte| *byte == b'[');
+    if starts_array {
+        return json_cost(payload, budget);
+    }
+    let mut meter = Meter::new(budget);
+    for line in payload.split(|byte| *byte == b'\n') {
+        if line.iter().all(u8::is_ascii_whitespace) {
+            continue;
+        }
+        json_cost_into(line, &mut meter)?;
+    }
+    Ok(meter.total())
+}
+
+fn json_cost_into(payload: &[u8], meter: &mut Meter) -> Result<(), OverBudget> {
     // Each open container; deeper than serde_json's limit fails to parse.
     let mut open = [JsonContainer::default(); JSON_MAX_DEPTH];
     let mut depth = 0_usize;
@@ -207,7 +277,7 @@ pub fn json_cost(payload: &[u8], budget: u64) -> Result<u64, OverBudget> {
             b'{' | b'[' => {
                 meter.charge(JSON_VALUE)?;
                 if depth == JSON_MAX_DEPTH {
-                    return Ok(meter.total());
+                    return Ok(());
                 }
                 open[depth] = JsonContainer {
                     array: byte == b'[',
@@ -217,7 +287,7 @@ pub fn json_cost(payload: &[u8], budget: u64) -> Result<u64, OverBudget> {
             }
             b'}' | b']' => {
                 let Some(top) = depth.checked_sub(1) else {
-                    return Ok(meter.total());
+                    return Ok(());
                 };
                 depth = top;
                 let closed = open[top];
@@ -254,7 +324,7 @@ pub fn json_cost(payload: &[u8], budget: u64) -> Result<u64, OverBudget> {
             _ => {}
         }
     }
-    Ok(meter.total())
+    Ok(())
 }
 
 #[derive(Clone, Copy, Default)]
@@ -903,5 +973,45 @@ mod tests {
         );
         let many = format!("{{\"resourceLogs\":[{}{{}}]}}", "{},".repeat(1_000));
         assert!(json_cost(many.as_bytes(), u64::MAX).unwrap() > 1_000 * JSON_TYPED);
+    }
+
+    #[test]
+    fn ndjson_cost_charges_lines_after_malformed_prefix_and_enforces_ceiling() {
+        let valid_line = format!(r#"{{"a":"{}"}}"#, "x".repeat(1024));
+        let single_cost = json_cost(valid_line.as_bytes(), u64::MAX).unwrap();
+        assert!(single_cost > 2 * 1024);
+
+        // Unmatched closing brace on line 1 short-circuits single-doc `json_cost`
+        // to zero, but `ndjson_cost` must still charge every subsequent line.
+        let prefixed_brace = format!("}}\n{valid_line}\n{valid_line}\n");
+        assert_eq!(json_cost(prefixed_brace.as_bytes(), u64::MAX).unwrap(), 0);
+        let ndjson_total = ndjson_cost(prefixed_brace.as_bytes(), u64::MAX).unwrap();
+        assert_eq!(ndjson_total, 2 * single_cost);
+        assert_eq!(
+            ndjson_cost(prefixed_brace.as_bytes(), ndjson_total),
+            Ok(ndjson_total)
+        );
+        assert_eq!(
+            ndjson_cost(prefixed_brace.as_bytes(), ndjson_total - 1),
+            Err(OverBudget)
+        );
+
+        // Excessively nested object line 1 stays in NDJSON mode and still charges line 2.
+        let deep_line = format!(r#"{{"a":{}"#, "[".repeat(JSON_MAX_DEPTH + 4));
+        let prefix_cost = json_cost(deep_line.as_bytes(), u64::MAX).unwrap();
+        let prefixed_deep = format!("{deep_line}\n{valid_line}");
+        let deep_total = ndjson_cost(prefixed_deep.as_bytes(), u64::MAX).unwrap();
+        assert_eq!(deep_total, prefix_cost + single_cost);
+        assert_eq!(
+            ndjson_cost(prefixed_deep.as_bytes(), prefix_cost + single_cost - 1),
+            Err(OverBudget)
+        );
+
+        // Leading whitespace followed by `[` delegates to array `json_cost`.
+        let array_payload = format!("  \n[{valid_line},{valid_line}]");
+        assert_eq!(
+            ndjson_cost(array_payload.as_bytes(), u64::MAX),
+            json_cost(array_payload.as_bytes(), u64::MAX)
+        );
     }
 }

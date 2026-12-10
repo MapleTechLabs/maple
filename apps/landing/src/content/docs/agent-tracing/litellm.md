@@ -1,6 +1,6 @@
 ---
-title: "Trace LiteLLM agents and the LiteLLM Proxy with OpenTelemetry"
-description: "Send LiteLLM's model-call spans to Maple from the Python SDK or the LiteLLM Proxy, and add the agent and tool spans that group each conversation into one Agent Session."
+title: "Trace LiteLLM SDK & Proxy with OpenTelemetry"
+description: "Send LiteLLM Python SDK or Proxy spans to Maple with OpenTelemetry, plus agent and tool spans for one Agent Session per conversation."
 group: "AI Gateways"
 order: 3
 navLabel: "LiteLLM"
@@ -49,7 +49,7 @@ For an EU organization, use `https://ingest.eu.maple.dev`.
 
 ## Register LiteLLM's v2 logger
 
-Use the v2 logger (`OpenTelemetryV2`). The default v1 logger makes every call its own session. Pass it your `TracerProvider`:
+Use the v2 logger (`OpenTelemetryV2`). The default v1 logger makes every call its own session. Pass the v2 logger your `TracerProvider`:
 
 ```py
 # tracing.py
@@ -236,7 +236,9 @@ async def call_model(conversation_id: str, messages: list, tools: list | None):
     )
 ```
 
-Don't also instrument the OpenAI client in the app, or calls and tokens double. On this path the session page's LLM call count shows 2x the real number. Tokens, cost and the transcript are correct.
+Don't also instrument the OpenAI client in the app, or calls and tokens double.
+
+On the proxy path, the session page's LLM call count shows 2x the real number. Tokens, cost and the transcript are correct.
 
 ## Flush before a short-lived process exits
 
@@ -285,3 +287,4 @@ Run a conversation with two messages and a tool call, then open **Agent sessions
 
 - [Agent Sessions overview](/docs/agent-sessions/overview)
 - [LiteLLM: OpenTelemetry v2](https://docs.litellm.ai/docs/observability/opentelemetry_v2)
+- [All agent tracing guides](/docs/agent-tracing): compare supported frameworks, provider SDKs, and gateways.

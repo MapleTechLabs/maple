@@ -42,6 +42,8 @@ import { V2ParameterInvalid } from "./errors"
 import { publicError, publicErrors } from "./public-error"
 import { V2ManagedWarehouseErrors, V2QueryEngineRouteErrors, V2WarehouseErrors } from "./query-errors"
 import { AlertIncidentPublicId, AlertRulePublicId, EscalationChainPublicId } from "./resource-ids"
+import { EndpointAccess, handlerChecks, requires } from "../endpoint-access"
+import { AuditedRead } from "../audit-log"
 
 export { AlertIncidentPublicId, AlertRulePublicId } from "./resource-ids"
 
@@ -88,7 +90,7 @@ export const V2AlertThreshold = Schema.Struct({
 	title: "Alert threshold",
 	description: "One severity tier of an alert rule.",
 })
-export type V2AlertThreshold = Schema.Schema.Type<typeof V2AlertThreshold>
+export type V2AlertThreshold = typeof V2AlertThreshold.Type
 
 // A bounded array on the wire, not a tuple: generated clients (the iOS app's) do not
 // all read `prefixItems`. The refine narrows the decoded type to non-empty.
@@ -345,7 +347,7 @@ export const V2AlertRule = Schema.Struct({
 		"A monitor that evaluates a built-in signal, query-builder query, or raw SQL over a rolling window and opens incidents when the threshold condition holds for enough consecutive checks. Metrics use the same query-builder path as metric charts. Notifications are delivered to the referenced alert destinations.",
 	examples: [wireExample(alertRuleExample)],
 })
-export type V2AlertRule = Schema.Schema.Type<typeof V2AlertRule>
+export type V2AlertRule = typeof V2AlertRule.Type
 
 const MutationTxidFields = {
 	txid: Schema.optionalKey(PostgresTransactionId),
@@ -362,7 +364,7 @@ export const V2AlertRuleMutationResponse = Schema.Struct({
 		"The alert rule state after a create or update. `txid` is optional reconciliation metadata for ElectricSQL-integrated clients; other public API consumers do not need it.",
 	examples: [wireExample({ ...alertRuleExample, txid: "81234" })],
 })
-export type V2AlertRuleMutationResponse = Schema.Schema.Type<typeof V2AlertRuleMutationResponse>
+export type V2AlertRuleMutationResponse = typeof V2AlertRuleMutationResponse.Type
 
 export const V2AlertRuleDeleteResponse = Schema.Struct({
 	id: AlertRulePublicId,
@@ -386,7 +388,7 @@ export const V2AlertRuleDeleteResponse = Schema.Struct({
 		}),
 	],
 })
-export type V2AlertRuleDeleteResponse = Schema.Schema.Type<typeof V2AlertRuleDeleteResponse>
+export type V2AlertRuleDeleteResponse = typeof V2AlertRuleDeleteResponse.Type
 
 const createParamsFields = {
 	name: NonEmptyString.annotate({
@@ -495,7 +497,7 @@ export const V2AlertRuleCreateParams = Schema.Struct(createParamsFields).annotat
 		}),
 	],
 })
-export type V2AlertRuleCreateParams = Schema.Schema.Type<typeof V2AlertRuleCreateParams>
+export type V2AlertRuleCreateParams = typeof V2AlertRuleCreateParams.Type
 
 /** Every field optional: a true PATCH — omitted fields are left unchanged. */
 export const V2AlertRuleUpdateParams = Schema.Struct({
@@ -534,7 +536,7 @@ export const V2AlertRuleUpdateParams = Schema.Struct({
 	description: "Request body for updating an alert rule. Omitted fields are left unchanged.",
 	examples: [wireExample({ enabled: false })],
 })
-export type V2AlertRuleUpdateParams = Schema.Schema.Type<typeof V2AlertRuleUpdateParams>
+export type V2AlertRuleUpdateParams = typeof V2AlertRuleUpdateParams.Type
 
 export const V2AlertRuleTestParams = Schema.Struct({
 	rule: V2AlertRuleCreateParams,
@@ -548,7 +550,7 @@ export const V2AlertRuleTestParams = Schema.Struct({
 	title: "Alert rule test parameters",
 	description: "Request body for a one-off evaluation of a rule definition against live data.",
 })
-export type V2AlertRuleTestParams = Schema.Schema.Type<typeof V2AlertRuleTestParams>
+export type V2AlertRuleTestParams = typeof V2AlertRuleTestParams.Type
 
 export const V2AlertRuleTestResult = Schema.Struct({
 	object: Schema.Literal("alert_rule.test_result").annotate({
@@ -591,7 +593,7 @@ export const V2AlertRuleTestResult = Schema.Struct({
 		}),
 	],
 })
-export type V2AlertRuleTestResult = Schema.Schema.Type<typeof V2AlertRuleTestResult>
+export type V2AlertRuleTestResult = typeof V2AlertRuleTestResult.Type
 
 export const V2AlertRulePreviewParams = Schema.Struct({
 	rule: V2AlertRuleCreateParams,
@@ -607,7 +609,7 @@ export const V2AlertRulePreviewParams = Schema.Struct({
 	description:
 		"Request body for previewing what a rule definition would have observed over a historical range.",
 })
-export type V2AlertRulePreviewParams = Schema.Schema.Type<typeof V2AlertRulePreviewParams>
+export type V2AlertRulePreviewParams = typeof V2AlertRulePreviewParams.Type
 
 const V2AlertRulePreviewPoint = Schema.Struct({
 	bucket: Timestamp.annotate({ description: "End of the evaluation window this point describes." }),
@@ -740,7 +742,7 @@ export const V2AlertRulePreviewResult = Schema.Struct({
 		}),
 	],
 })
-export type V2AlertRulePreviewResult = Schema.Schema.Type<typeof V2AlertRulePreviewResult>
+export type V2AlertRulePreviewResult = typeof V2AlertRulePreviewResult.Type
 
 export const V2AlertCheck = Schema.Struct({
 	object: Schema.Literal("alert_check").annotate({
@@ -822,7 +824,7 @@ export const V2AlertCheck = Schema.Struct({
 		}),
 	],
 })
-export type V2AlertCheck = Schema.Schema.Type<typeof V2AlertCheck>
+export type V2AlertCheck = typeof V2AlertCheck.Type
 
 const ChecksQuery = Schema.Struct({
 	...ListQuery.fields,
@@ -962,14 +964,16 @@ export class V2AlertRulesApiGroup extends HttpApiGroup.make("alertRules")
 				alertPersistence,
 				alertRuleDestinationNotFound,
 			],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "createAlertRule",
-				summary: "Create an alert rule",
-				description:
-					"Creates an alert rule. Referenced `destination_ids` must exist. Requires an org-admin role and the `alerts:write` scope.",
-			}),
-		),
+		})
+			.annotate(EndpointAccess, handlerChecks("alerts:manage", "query:sql"))
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "createAlertRule",
+					summary: "Create an alert rule",
+					description:
+						"Creates an alert rule. Referenced `destination_ids` must exist. Requires an org-admin role and the `alerts:write` scope.",
+				}),
+			),
 	)
 	.add(
 		HttpApiEndpoint.get("retrieve", "/:id", {
@@ -999,14 +1003,16 @@ export class V2AlertRulesApiGroup extends HttpApiGroup.make("alertRules")
 				alertRuleDestinationNotFound,
 				alertRuleStoredConfigInvalid,
 			],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "updateAlertRule",
-				summary: "Update an alert rule",
-				description:
-					'Updates an alert rule. Omitted fields are left unchanged — `{"enabled": false}` pauses a rule without touching its condition. Requires an org-admin role and the `alerts:write` scope.',
-			}),
-		),
+		})
+			.annotate(EndpointAccess, handlerChecks("alerts:manage", "query:sql"))
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "updateAlertRule",
+					summary: "Update an alert rule",
+					description:
+						'Updates an alert rule. Omitted fields are left unchanged — `{"enabled": false}` pauses a rule without touching its condition. Requires an org-admin role and the `alerts:write` scope.',
+				}),
+			),
 	)
 	.add(
 		HttpApiEndpoint.delete("delete", "/:id", {
@@ -1037,14 +1043,21 @@ export class V2AlertRulesApiGroup extends HttpApiGroup.make("alertRules")
 				...V2WarehouseErrors,
 				...V2QueryEngineRouteErrors,
 			],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "testAlertRule",
-				summary: "Test an alert rule",
-				description:
-					"Evaluates a rule definition once against live data without saving it, optionally delivering a test notification. Requires an org-admin role, the `alerts:write` scope, and read scopes for the telemetry the rule queries (`traces:read` for the built-in signals, the draft's source for `builder_query`, and all of `traces:read`, `logs:read`, `metrics:read` for `raw_query`).",
-			}),
-		),
+		})
+			// It answers with the rule's live result, so it reads telemetry.
+			.annotate(EndpointAccess, [
+				requires("telemetry:read"),
+				handlerChecks("alerts:manage", "query:sql"),
+			])
+			.annotate(AuditedRead, "telemetry.read")
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "testAlertRule",
+					summary: "Test an alert rule",
+					description:
+						"Evaluates a rule definition once against live data without saving it, optionally delivering a test notification. Requires an org-admin role, the `alerts:write` scope, and read scopes for the telemetry the rule queries (`traces:read` for the built-in signals, the draft's source for `builder_query`, and all of `traces:read`, `logs:read`, `metrics:read` for `raw_query`).",
+				}),
+			),
 	)
 	.add(
 		HttpApiEndpoint.post("preview", "/preview", {
@@ -1057,14 +1070,20 @@ export class V2AlertRulesApiGroup extends HttpApiGroup.make("alertRules")
 				...V2WarehouseErrors,
 				...V2QueryEngineRouteErrors,
 			],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "previewAlertRule",
-				summary: "Preview an alert rule",
-				description:
-					"Replays a rule definition over a historical range and returns the per-window observations and would-have-fired spans. Read-only (sends nothing). Requires the `alerts:read` scope (`alerts:write` for `raw_query`) plus read scopes for the telemetry the rule queries (`traces:read` for the built-in signals, the draft's source for `builder_query`, and all of `traces:read`, `logs:read`, `metrics:read` for `raw_query`).",
-			}),
-		),
+		})
+			.annotate(EndpointAccess, [
+				requires("telemetry:read"),
+				handlerChecks("alerts:manage", "query:sql"),
+			])
+			.annotate(AuditedRead, "telemetry.read")
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "previewAlertRule",
+					summary: "Preview an alert rule",
+					description:
+						"Replays a rule definition over a historical range and returns the per-window observations and would-have-fired spans. Read-only (sends nothing). Requires the `alerts:read` scope (`alerts:write` for `raw_query`) plus read scopes for the telemetry the rule queries (`traces:read` for the built-in signals, the draft's source for `builder_query`, and all of `traces:read`, `logs:read`, `metrics:read` for `raw_query`).",
+				}),
+			),
 	)
 	.add(
 		HttpApiEndpoint.get("checks", "/:id/checks", {
@@ -1077,14 +1096,16 @@ export class V2AlertRulesApiGroup extends HttpApiGroup.make("alertRules")
 				alertRuleNotFound,
 				...V2ManagedWarehouseErrors,
 			],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "listAlertRuleChecks",
-				summary: "List a rule's checks",
-				description:
-					"Returns the rule's recorded evaluations (its audit trail), newest first, optionally filtered by group key and time range. Requires the `alerts:read` scope.",
-			}),
-		),
+		})
+			.annotate(EndpointAccess, requires("telemetry:read"))
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "listAlertRuleChecks",
+					summary: "List a rule's checks",
+					description:
+						"Returns the rule's recorded evaluations (its audit trail), newest first, optionally filtered by group key and time range. Requires the `alerts:read` scope.",
+				}),
+			),
 	)
 	.add(
 		HttpApiEndpoint.get("checksSummary", "/:id/checks/summary", {
@@ -1092,14 +1113,16 @@ export class V2AlertRulesApiGroup extends HttpApiGroup.make("alertRules")
 			query: AlertCheckSummaryQuery,
 			success: AlertCheckSummary,
 			error: [alertValidation, alertPersistence, alertRuleNotFound, ...V2ManagedWarehouseErrors],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "summarizeAlertRuleChecks",
-				summary: "Summarize a rule's checks",
-				description:
-					"Returns adaptive check-history buckets for a range of up to 365 days. Requires the `alerts:read` scope.",
-			}),
-		),
+		})
+			.annotate(EndpointAccess, requires("telemetry:read"))
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "summarizeAlertRuleChecks",
+					summary: "Summarize a rule's checks",
+					description:
+						"Returns adaptive check-history buckets for a range of up to 365 days. Requires the `alerts:read` scope.",
+				}),
+			),
 	)
 	.prefix("/v2/alerts/rules")
 	.middleware(AuthorizationV2)
@@ -1109,4 +1132,5 @@ export class V2AlertRulesApiGroup extends HttpApiGroup.make("alertRules")
 			description:
 				"Monitors over your telemetry: error rate, latency percentiles, Apdex, throughput, metrics, query-builder queries, and raw SQL. Rules evaluate on a rolling window, open incidents after consecutive breaches, and notify their alert destinations. Mutations are admin-only.",
 		}),
-	) {}
+	)
+	.annotate(EndpointAccess, handlerChecks("alerts:manage")) {}

@@ -2,6 +2,9 @@
 	"include": ["src/**/*.ts", "scripts/**/*.ts", "vitest.config.ts"],
 	"compilerOptions": {
 		"noUncheckedIndexedAccess": true,
+		"noImplicitReturns": true,
+		"exactOptionalPropertyTypes": true,
+		"noImplicitOverride": true,
 		"target": "ES2023",
 		"module": "ESNext",
 		"lib": ["ES2023", "DOM", "DOM.Iterable"],

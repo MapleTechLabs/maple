@@ -1,8 +1,14 @@
+import * as Policy from "@maple/domain/policy"
 import { describe, expect, it } from "@effect/vitest"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
-import { MapleInternalApi } from "@maple/domain/http"
-import { MapleApiV2 } from "@maple/domain/http/v2"
-import type { HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
+import { AuditLogPersistenceError, CurrentTenant, MapleInternalApi } from "@maple/domain/http"
+import {
+	MapleApiV2,
+	V2InsufficientPermissions,
+	V2InvalidCredentials,
+	V2ParameterInvalid,
+} from "@maple/domain/http/v2"
+import { HttpApi, type HttpApiEndpoint, type HttpApiGroup } from "effect/http-api"
 import { OrgId, UserId } from "@maple/primitives"
 import { Effect, Result, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
@@ -12,6 +18,7 @@ import { ActorId } from "@maple/primitives"
 import { makeMemoryAuditLog } from "./AuditLogService"
 import { auditAttribution, recordMcpToolAudit, recordRawSqlAudit, withAuditedRead } from "./audit-access"
 import { AuditLogService } from "./AuditLogService"
+import { at } from "../../testing/indexed"
 
 const ORG = Schema.decodeSync(OrgId)("org_audit_access_test")
 const USER = Schema.decodeSync(UserId)("user_audit_access_test")
@@ -29,16 +36,19 @@ const CONNECTOR_ORIGIN: ChatTurnOrigin = {
 }
 
 /** The `{ group, endpoint }` a security middleware receives for one endpoint. */
-const endpointOf = (
-	api: { readonly groups: Record<string, HttpApiGroup.Top> },
+const endpointOf = <Id extends string, Groups extends HttpApiGroup.Constraint>(
+	api: HttpApi.HttpApi<Id, Groups>,
 	group: string,
 	name: string,
 ) => {
-	const found = api.groups[group]
-	if (found === undefined) throw new Error(`no group ${group}`)
-	const endpoint = found.endpoints[name] as HttpApiEndpoint.Top | undefined
-	if (endpoint === undefined) throw new Error(`no endpoint ${group}.${name}`)
-	return { group: found, endpoint }
+	const found: Array<{ readonly group: HttpApiGroup.Top; readonly endpoint: HttpApiEndpoint.Top }> = []
+	HttpApi.reflect(api, {
+		predicate: (candidate) =>
+			candidate.group.identifier === group && candidate.endpoint.identifier === name,
+		onGroup: () => undefined,
+		onEndpoint: (matched) => void found.push({ group: matched.group, endpoint: matched.endpoint }),
+	})
+	return at(found, 0)
 }
 
 const request = (method: string, url: string, body?: string) =>
@@ -53,6 +63,18 @@ const request = (method: string, url: string, body?: string) =>
 class HandlerFailure extends Schema.TaggedError<HandlerFailure>()("HandlerFailure", {
 	message: Schema.String,
 }) {}
+
+class AnnotatedNotFound extends Schema.TaggedError<AnnotatedNotFound>()(
+	"AnnotatedNotFound",
+	{ message: Schema.String },
+	{ httpApiStatus: 404 },
+) {}
+
+class AnnotatedForbidden extends Schema.TaggedError<AnnotatedForbidden>()(
+	"AnnotatedForbidden",
+	{ message: Schema.String },
+	{ httpApiStatus: 403 },
+) {}
 
 const subject = {
 	orgId: ORG,
@@ -72,15 +94,111 @@ describe("withAuditedRead", () => {
 
 			const entries = yield* audit.list(ORG, { limit: 10, offset: 0 })
 			expect(entries).toHaveLength(1)
-			const entry = entries[0]
+			const entry = at(entries, 0)
 			expect(entry.action).toBe("telemetry.read")
 			expect(entry.userId).toBe(USER)
 			expect(entry.requestId).toBe("ray-1")
 			expect(entry.metadata).toMatchObject({
 				endpoint: "queryEngine.executeBatch",
 				method: "POST",
+				path: "/internal/query-engine/execute-batch",
 				status: 200,
 				body: '{"requests":[]}',
+			})
+		}),
+	)
+
+	it.effect("strips query strings from paths and redacts URL secrets in POST bodies", () =>
+		Effect.gen(function* () {
+			const audit = makeMemoryAuditLog()
+			const options = endpointOf(MapleInternalApi, "queryEngine", "executeBatch")
+			const ok = Effect.succeed(HttpServerResponse.empty({ status: 200 }))
+
+			const jsonReq = request(
+				"POST",
+				"/internal/query-engine/execute-batch?token=s3cr3t-query",
+				JSON.stringify({
+					service: "api",
+					url: "https://scraper:p4ss@metrics.example.com/metrics?api_key=k3y-123",
+				}),
+			)
+			yield* withAuditedRead(audit, jsonReq, options, subject)(ok)
+			yield* TestClock.adjust("1 second")
+
+			const textReq = request(
+				"POST",
+				"/internal/query-engine/execute-batch?secret=abc",
+				"https://scraper:p4ss@metrics.example.com/metrics?token=t1",
+			)
+			yield* withAuditedRead(audit, textReq, options, subject)(ok)
+
+			const [textEntry, jsonEntry] = yield* audit.list(ORG, { limit: 10, offset: 0 })
+			expect(jsonEntry?.metadata).toMatchObject({
+				path: "/internal/query-engine/execute-batch",
+				body: '{"service":"api","url":"https://metrics.example.com/metrics"}',
+			})
+			expect(textEntry?.metadata).toMatchObject({
+				path: "/internal/query-engine/execute-batch",
+				body: "https://metrics.example.com/metrics",
+			})
+		}),
+	)
+
+	it.effect("records audit_log.read for v2 audit log listing", () =>
+		Effect.gen(function* () {
+			const audit = makeMemoryAuditLog()
+			const ok = Effect.succeed(HttpServerResponse.empty({ status: 200 }))
+			yield* withAuditedRead(
+				audit,
+				request("GET", "/v2/audit_log?limit=20&cursor=alogc_abc"),
+				endpointOf(MapleApiV2, "auditLog", "list"),
+				subject,
+			)(ok)
+
+			const entries = yield* audit.list(ORG, { limit: 10, offset: 0 })
+			expect(entries).toHaveLength(1)
+			expect(at(entries, 0).action).toBe("audit_log.read")
+			expect(at(entries, 0).metadata).toMatchObject({
+				endpoint: "auditLog.list",
+				path: "/v2/audit_log",
+				status: 200,
+			})
+		}),
+	)
+
+	it.effect("stamps impersonation metadata from subject or CurrentTenant on audited reads", () =>
+		Effect.gen(function* () {
+			const audit = makeMemoryAuditLog()
+			const ok = Effect.succeed(HttpServerResponse.empty({ status: 200 }))
+			const options = endpointOf(MapleApiV2, "traces", "retrieve")
+
+			yield* withAuditedRead(audit, request("GET", "/v2/traces/t1"), options, {
+				...subject,
+				impersonation: { actorId: "user_support", sessionId: "sess_subject" },
+			})(ok)
+			yield* TestClock.adjust("1 second")
+			yield* withAuditedRead(audit, request("GET", "/v2/traces/t2"), options, subject)(ok).pipe(
+				Effect.provideService(
+					CurrentTenant.Context,
+					new CurrentTenant.TenantSchema({
+						orgId: ORG,
+						userId: USER,
+						roles: [],
+						permissions: Policy.grantsOf([]),
+						authMode: "clerk",
+						impersonation: { actorId: "user_admin", sessionId: "sess_ctx" },
+					}),
+				),
+			)
+
+			const [fromCtx, fromSubject] = yield* audit.list(ORG, { limit: 10, offset: 0 })
+			expect(fromSubject?.metadata).toMatchObject({
+				impersonator_id: "user_support",
+				impersonation_session_id: "sess_subject",
+			})
+			expect(fromCtx?.metadata).toMatchObject({
+				impersonator_id: "user_admin",
+				impersonation_session_id: "sess_ctx",
 			})
 		}),
 	)
@@ -160,7 +278,61 @@ describe("withAuditedRead", () => {
 			expect(Result.isFailure(outcome)).toBe(true)
 			const entries = yield* audit.list(ORG, { limit: 10, offset: 0 })
 			expect(entries).toHaveLength(1)
-			expect(entries[0].metadata).toMatchObject({ status: 0, endpoint: "traces.retrieve" })
+			expect(at(entries, 0).metadata).toMatchObject({ status: 0, endpoint: "traces.retrieve" })
+		}),
+	)
+
+	it.effect("records the HTTP status of typed HTTP errors when a read fails", () =>
+		Effect.gen(function* () {
+			const audit = makeMemoryAuditLog()
+			const options = endpointOf(MapleApiV2, "traces", "retrieve")
+			const failWith = (url: string, error: unknown) =>
+				withAuditedRead(audit, request("GET", url), options, subject)(Effect.fail(error)).pipe(
+					Effect.result,
+				)
+
+			yield* failWith("/v2/traces/t1", V2ParameterInvalid.make("bad param"))
+			yield* TestClock.adjust("1 second")
+			yield* failWith("/v2/traces/t2", new AuditLogPersistenceError({ message: "down" }))
+			yield* TestClock.adjust("1 second")
+			yield* failWith("/v2/traces/t3", new AnnotatedNotFound({ message: "missing" }))
+			yield* TestClock.adjust("1 second")
+			yield* failWith("/v2/traces/t4", { constructor: null })
+
+			const entries = yield* audit.list(ORG, { limit: 10, offset: 0 })
+			expect(Arr.map(entries, (entry) => entry.metadata?.status)).toEqual([0, 404, 503, 400])
+		}),
+	)
+
+	it.effect("suppresses denial-audited auth errors and records other handler 403s as denied", () =>
+		Effect.gen(function* () {
+			const audit = makeMemoryAuditLog()
+			const options = endpointOf(MapleApiV2, "auditLog", "list")
+			yield* withAuditedRead(
+				audit,
+				request("GET", "/v2/audit_log"),
+				options,
+				subject,
+			)(Effect.fail(V2InsufficientPermissions.make("denied"))).pipe(Effect.result)
+			yield* withAuditedRead(
+				audit,
+				request("GET", "/v2/audit_log"),
+				options,
+				subject,
+			)(Effect.fail(V2InvalidCredentials.make("unauthenticated"))).pipe(Effect.result)
+			yield* withAuditedRead(
+				audit,
+				request("GET", "/v2/audit_log"),
+				options,
+				subject,
+			)(Effect.fail(new AnnotatedForbidden({ message: "scoped clickhouse denied" }))).pipe(
+				Effect.result,
+			)
+
+			const entries = yield* audit.list(ORG, { limit: 10, offset: 0 })
+			expect(entries).toHaveLength(1)
+			expect(at(entries, 0).outcome).toBe("denied")
+			expect(at(entries, 0).metadata?.status).toBe(403)
 		}),
 	)
 })
@@ -289,6 +461,7 @@ describe("recordMcpToolAudit", () => {
 					orgId: ORG,
 					userId: CONNECTOR_PLACEHOLDER_USER,
 					roles: [],
+					permissions: Policy.grantsOf([]),
 					authMode: "self_hosted",
 					actorId: CONNECTOR_ACTOR,
 					// The display name is the platform's, so its length is not Maple's to trust.
@@ -315,6 +488,26 @@ describe("recordMcpToolAudit", () => {
 		}).pipe(Effect.provide(AuditLogService.layerMemory)),
 	)
 
+	it.effect("names a family's action, so a create reads apart from an update", () =>
+		Effect.gen(function* () {
+			const audit = yield* AuditLogService
+			yield* recordMcpToolAudit({
+				...toolCall,
+				name: "manage_slo",
+				action: "create",
+				tenant: {
+					orgId: ORG,
+					userId: CONNECTOR_PLACEHOLDER_USER,
+					roles: [],
+					permissions: Policy.grantsOf([]),
+					authMode: "self_hosted",
+				},
+			})
+			const [entry] = yield* audit.list(ORG, { limit: 10, offset: 0 })
+			expect(entry?.metadata).toMatchObject({ tool: "manage_slo", tool_action: "create" })
+		}).pipe(Effect.provide(AuditLogService.layerMemory)),
+	)
+
 	it.effect("stores a tool call's URL parameters without their userinfo and query", () =>
 		Effect.gen(function* () {
 			const audit = yield* AuditLogService
@@ -327,7 +520,13 @@ describe("recordMcpToolAudit", () => {
 					steps: [{ url: "https://api.example.com/login?api_key=k3y-123" }],
 					service: "api",
 				},
-				tenant: { orgId: ORG, userId: USER, roles: [], authMode: "self_hosted" },
+				tenant: {
+					orgId: ORG,
+					userId: USER,
+					roles: [],
+					permissions: Policy.grantsOf([]),
+					authMode: "self_hosted",
+				},
 			})
 
 			const [entry] = yield* audit.list(ORG, { limit: 10, offset: 0 })
@@ -349,7 +548,13 @@ describe("recordMcpToolAudit", () => {
 				...toolCall,
 				name: "create_note",
 				input: { body, link: "https://docs.example.com/runbook?step=2" },
-				tenant: { orgId: ORG, userId: USER, roles: [], authMode: "self_hosted" },
+				tenant: {
+					orgId: ORG,
+					userId: USER,
+					roles: [],
+					permissions: Policy.grantsOf([]),
+					authMode: "self_hosted",
+				},
 			})
 
 			const [entry] = yield* audit.list(ORG, { limit: 10, offset: 0 })
@@ -376,7 +581,13 @@ describe("recordMcpToolAudit", () => {
 					shallow: nest(5, "https://metrics.example.com/metrics?token=s3cr3t-token"),
 					deep: nest(100_000, "https://metrics.example.com/metrics?token=d33p-token"),
 				},
-				tenant: { orgId: ORG, userId: USER, roles: [], authMode: "self_hosted" },
+				tenant: {
+					orgId: ORG,
+					userId: USER,
+					roles: [],
+					permissions: Policy.grantsOf([]),
+					authMode: "self_hosted",
+				},
 			})
 
 			const entries = yield* audit.list(ORG, { limit: 10, offset: 0 })
@@ -401,6 +612,7 @@ describe("recordMcpToolAudit", () => {
 					orgId: ORG,
 					userId: SERVICE_USER,
 					roles: [],
+					permissions: Policy.grantsOf([]),
 					authMode: "self_hosted",
 					turnOrigin: { kind: "autonomous" },
 					chatMode: "pr-review",
@@ -447,13 +659,13 @@ describe("recordRawSqlAudit", () => {
 				["telemetry.sql_executed", "allowed"],
 				["telemetry.sql_executed", "denied"],
 			])
-			expect(entries[1].denialReason).toBe("missing $__orgFilter")
-			expect(entries[0].metadata).toMatchObject({
+			expect(at(entries, 1).denialReason).toBe("missing $__orgFilter")
+			expect(at(entries, 0).metadata).toMatchObject({
 				sql: "SELECT 1",
 				row_count: 3,
 				context: "mcp.run_sql",
 			})
-			expect(entries[0].source).toBe("mcp")
+			expect(at(entries, 0).source).toBe("mcp")
 		}).pipe(
 			Effect.provideService(CurrentAuditActor, { type: "api_key", source: "mcp" }),
 			Effect.provide(AuditLogService.layerMemory),

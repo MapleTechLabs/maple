@@ -15,6 +15,24 @@
 
 export type ProductEvent =
 	| "onboarding_step_completed"
+	/** A step was left undone on purpose ("I'll do this later" on connect); `sent_test_trace` and `setup_tab` say what was tried. */
+	| "onboarding_step_deferred"
+	/** A setup tab was opened on the connect step; `tab` is `install`, `instrument` or `agent`. */
+	| "onboarding_setup_tab_picked"
+	/** A setup snippet was copied on the connect step; `snippet` is `install` or `instrument`. */
+	| "onboarding_snippet_copied"
+	/** The connect step's test trace reached ingest. */
+	| "onboarding_test_trace_sent"
+	/** The phone note's link to this setup was copied, to carry on from a computer. */
+	| "onboarding_setup_link_copied"
+	/** The coding-agent setup prompt was shown; `surface` says where (the connect step, an empty state, ...). */
+	| "onboarding_agent_prompt_shown"
+	/** The agent prompt was copied; `has_handoff_code` is false for a `control` org or when the mint failed. */
+	| "onboarding_agent_prompt_copied"
+	/** The page saw the agent's first report (an unclaimed run that expires never counts). */
+	| "onboarding_agent_run_reported"
+	/** The page saw the agent close its run as completed. */
+	| "onboarding_agent_run_completed"
 	/** The org admin redeemed the onboarding-checklist credit from the top bar. */
 	| "onboarding_reward_claimed"
 	| "integration_connected"
@@ -30,8 +48,6 @@ export type ProductEvent =
 	| "slo_created"
 	/** A status page was created, as a draft or published. */
 	| "status_page_created"
-	/** The onboarding connect step saw the org's first telemetry arrive; `signal` is its kind. */
-	| "first_data_received"
 	| "alert_rule_created"
 	| "api_key_created"
 	| "dashboard_created"

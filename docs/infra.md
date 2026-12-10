@@ -10,9 +10,12 @@ order not to break the code; incidents, measurements and retired designs live in
 `apps/ai` hosts every agent surface: the MCP transport and its tools, and the `ChatSession`
 Durable Object, which runs every investigation (its autonomous pass and the follow-up
 conversation on its page), pull request review, and the Slack/Discord bot's threads.
-`apps/api` keeps the hostname and forwards `/mcp`, `/api/chat/*` and `/internal/chat/*` to it
-over a service binding, so the OAuth issuer and the RFC 8707 resource identifiers never move
-off api's origin.
+Those paths stay on api's hostname, so the OAuth issuer and the RFC 8707 resource identifiers
+never move off api's origin. On deployed stages maple-ai claims them as zone routes on that
+hostname (`@maple/infra/ai-routes`), which Cloudflare runs ahead of api's custom domain, so a
+`/mcp` call never wakes an api isolate. Where no route exists (dev stages, api's workers.dev URL)
+`apps/api` forwards the same paths over its service binding, and the security audit's writes
+always go that way, since a route cannot match a method.
 
 Two things a future change here needs to know:
 
@@ -596,14 +599,17 @@ future, and no DDL, TRUNCATE or ownership. Only migrations, which alchemy runs o
 `postgres` role, change the schema. Electric stays on `postgres` because PlanetScale grants
 REPLICATION only with it.
 
-The ingest gateway can instead run on a login scoped to its own tables. The
+The ingest gateway runs on a login scoped to its own tables by default on prd. The
 `ingest_gateway_role` migration creates `maple_ingest` (NOLOGIN) with exactly
-`INGEST_GATEWAY_GRANTS` (`@maple/db/roles`). With `MAPLE_INGEST_DB_SCOPED_ROLE=1` (a GitHub
-environment variable per region, read by the prd deploy) the deploy creates a login that inherits
-no built-in role, grants it `maple_ingest` as a short-lived admin login
+`INGEST_GATEWAY_GRANTS` (`@maple/db/roles`). By default (when the GitHub environment variable
+`MAPLE_INGEST_DB_SCOPED_ROLE` per region, read by the prd deploy, is unset or anything other than
+`0`, `false`, `no`, or `off`, ignoring case and surrounding whitespace), the prd deploy creates a
+login that inherits no built-in role, grants it `maple_ingest` as a short-lived admin login
 (`IngestRoleMembership`, `@maple/infra/ingest-role-membership`), and only then rolls the
-gateway onto it; the all-tables login is deleted at the end of that deploy. Unset or `0` restores
-the all-tables login on the next deploy. A table the gateway starts using needs a grant
+gateway onto it; the all-tables login is deleted at the end of that deploy. Setting the GitHub
+environment variable `MAPLE_INGEST_DB_SCOPED_ROLE=0` (or `false`, `no`, `off`, case-insensitive)
+for the region restores the all-tables login on the next prd deploy. A table the gateway starts
+using needs a grant
 migration, an `INGEST_GATEWAY_GRANTS` entry and a new statement in `roles.test.ts`'s gateway
 fixtures; the test checks the grants and runs those fixed statements, not the gateway's own queries. The US prd Hyperdrive configs are dashboard-managed, so their
 credentials are outside the deploy.
@@ -628,6 +634,25 @@ and bound from the Worker's props (`refMapleDbHyperdrives` and `mapleDbEnv`,
 `packages/infra/src/cloudflare/maple-db.ts`); no cloud resource is created and the origin
 credentials stay in the dashboard. A config id that no longer exists
 fails the plan.
+
+## Products besides Maple
+
+The same API can serve other products' dashboards, each deployed on its own. `MAPLE_PRODUCTS`
+(a plain value on api, alerting and maple-ai, absent by default) is a JSON array of
+`{ id, name, appUrl, emailFromName, planIds, emailMarkUrl? }` (`@maple/domain/product`); a bad
+list fails the boot. An org created from a product's app (matched by the request's exact
+`Origin`) gets Clerk public metadata `product: <id>`; absent means Maple. That org's links,
+emails, tickets and digests open its product's app (`OrgProductService`), OAuth and chat
+callbacks started there return to it, and catalog plans in `planIds` carry `product`.
+A product only picks links and names: access to the security product stays with
+`SecurityProductAccess` (the rollout flag or a plan with the `security_product` feature).
+
+A product's app on its own domain signs in as an auth satellite of the production instance: its
+build sets `VITE_CLERK_SATELLITE_DOMAIN` and the primary's absolute sign-in and sign-up URLs, and
+the satellite domain plus its `clerk.<domain>` CNAME are added in the auth provider's dashboard.
+Maple's sign-in returns to a product's exact app origin and shows its name, from the public
+`GET /api/auth/products` (id, name, app URL, mark; cached five minutes). Details and steps:
+[`dashboard-apps.md`](dashboard-apps.md#signing-in-on-its-own-domain).
 
 ## Status page custom domains
 

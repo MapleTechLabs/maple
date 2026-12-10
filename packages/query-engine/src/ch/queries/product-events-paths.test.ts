@@ -49,7 +49,8 @@ describe("productEventsPathsQuery", () => {
 		)
 		expect(sql).toContain("WHERE anchorIdx > 0")
 		expect(sql).toContain("WHERE tupleElement(edge, 1) <= 3")
-		expect(sql).toContain("groupArray(tuple(name, n))), 1, 4) AS head")
+		expect(sql).toContain("dense_rank() OVER (PARTITION BY edge_totals.hop ORDER BY")
+		expect(sql).toContain("ranked.toRank <= 4")
 		expect(sql).toContain("'$other'")
 	})
 
@@ -66,9 +67,14 @@ describe("productEventsPathsQuery", () => {
 		expect(sql).toContain("arrayFirstIndex(x -> x.4 = 1, arrayReverse(evs))")
 	})
 
-	it("reads product_events twice: once for the anchor, once for the hops", () => {
+	// An org-scoped warehouse token resolves a CTE only at the level that declares it,
+	// and the window-function rewrite reads `flatQuery` (`path_hops`) only once.
+	it("declares no CTE and reads path_hops only once", () => {
 		const { sql } = compileUnsafe(Result.getOrThrow(productEventsPathsQuery(base)), params)
-		expect(Arr.fromIterable(Str.matchAll(/FROM product_events AS e/g)(sql)).length).toBe(2)
+		expect(sql).not.toMatch(/\bWITH\s+\w+\s+AS\s*\(/i)
+		expect(Arr.fromIterable(Str.matchAll(/AS path_hops\b/g)(sql))).toHaveLength(1)
+		// Only the anchor subquery and the event rows subquery read `product_events` once each.
+		expect(Arr.fromIterable(Str.matchAll(/FROM product_events AS e/g)(sql))).toHaveLength(2)
 	})
 
 	it("names page views by path and applies include / exclude before sequencing", () => {

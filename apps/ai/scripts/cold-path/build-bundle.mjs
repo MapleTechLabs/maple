@@ -30,7 +30,7 @@ const entry = resolve(entryDir, "entry.ts")
 writeFileSync(
 	entry,
 	makeEffectVirtualEntry(
-		{ ChatSession: { kind: "durableObject" }, SecurityAuditWorkflow: { kind: "workflow" } },
+		{ ChatSession: { kind: "durableObject" } },
 		{ name: "maple", stage: "cold-path" },
 	)(resolve("apps/ai/src/worker.ts")),
 )

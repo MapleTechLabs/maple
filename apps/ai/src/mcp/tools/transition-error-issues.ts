@@ -23,6 +23,7 @@ export function registerTransitionErrorIssuesTool(server: McpToolRegistrar) {
 			),
 		}),
 		hints: { readOnly: false, destructive: false, idempotent: true },
+		permission: "error_issues:triage",
 		phrases: ["Updating several issues' status"],
 		handler: Effect.fn("McpTool.transitionErrorIssues")(function* (params) {
 			const tenant = yield* CurrentMcpTenant
@@ -30,8 +31,8 @@ export function registerTransitionErrorIssuesTool(server: McpToolRegistrar) {
 			const actorId = yield* resolveActorId(tenant)
 			const results = yield* runIssueBatch(entries, (id) =>
 				transitionIssueFrom(tenant.orgId, actorId, id, params.to_state, {
-					note: params.note,
-					snoozeUntil: params.snooze_until,
+					...(params.note === undefined ? undefined : { note: params.note }),
+					...(params.snooze_until === undefined ? undefined : { snoozeUntil: params.snooze_until }),
 				}).pipe(
 					Effect.map(({ issue, fromState }) => ({
 						fromState,

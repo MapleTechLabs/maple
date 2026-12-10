@@ -1,5 +1,5 @@
 import { Array as Arr } from "effect"
-import type { ServiceProfile } from "../page/services/detail/model"
+import type { ServiceProfile } from "../pages/service-detail/data"
 
 // `/lab/service-profiles`: one hour of CPU profiles from `checkout-api`, a small Node service, written
 // by hand. Stacks are root first; own code lives under `/app/src`, the rest is libraries and runtime.

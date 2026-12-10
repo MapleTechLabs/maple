@@ -16,29 +16,13 @@
  */
 
 import type * as Duration from "effect/Duration"
-
-/** Fan-out cap for tool calls issued in the same assistant turn. */
-export const TOOL_CONCURRENCY = 4
-
-/**
- * Consecutive tool-call *failures* that mean the model is stuck rather than working.
- *
- * Five, because tool errors are returned to the model: rewriting a rejected query two or three times
- * is the model working, and one batch can fail `TOOL_CONCURRENCY` calls at once. Five in a row says
- * nothing in the results is being read. It becomes the policy's `repeatedFailureLimit`, and a
- * success resets the count.
- *
- * Note what it does *not* bound: identical calls that keep succeeding. That guard lives with the
- * tool handlers, as `IDENTICAL_CALL_LIMIT` in `@/mcp/tools/llm-tools`, because refusing there is a
- * returned failure the model can read, and enough of those trip this limit, which stops the run.
- */
-export const REPEATED_TOOL_CALLS = 5
-
-/**
- * Retries of a model call that failed with a 429 or 5xx before any content streamed. The engine backs
- * off from one to thirty seconds (longer when the provider sends `retryAfter`), inside `maxDuration`.
- */
-export const MODEL_RETRIES = 3
+export {
+	liveContextLimit,
+	MAX_LIVE_CONTEXT_TOKENS,
+	MODEL_RETRIES,
+	REPEATED_TOOL_CALLS,
+	TOOL_CONCURRENCY,
+} from "@maple/ai-platform/budgets"
 
 /**
  * What one kind of turn may spend.
@@ -105,8 +89,9 @@ export const INVESTIGATION_BUDGET: AgentBudget = {
  */
 export const PR_REVIEW_BUDGET: AgentBudget = {
 	maxToolCalls: 500,
-	// This plus `CLOSE_OUT_MAX_DURATION` and the margin must stay under `TURN_STALE_MS`.
-	maxDuration: "10 minutes",
+	// This plus `CLOSE_OUT_MAX_DURATION` and the margin must stay under `TURN_STALE_MS`. 15, as an
+	// investigation: a review reasons at high effort, and its children run six minutes each.
+	maxDuration: "15 minutes",
 	tokenBudget: 64_000_000,
 	completionReserveTokens: 48_000,
 	runStatus: true,
@@ -139,33 +124,3 @@ export const CHAT_BUDGET: AgentBudget = {
 	tokenBudget: 16_000_000,
 	completionReserveTokens: 32_000,
 }
-
-/**
- * The largest prompt one model call may carry before the engine compacts.
- *
- * This used to be the model's entire context window, which made compaction unreachable: a single
- * call would have had to reach a million tokens on `glm-5.3-flash` before anything pruned, while the
- * worst call actually observed was 140k. The `CompactionPolicy` underneath it had therefore never
- * run, and `agents.ts` claimed compaction was "the engine's job" when it was nobody's.
- *
- * Two bounds, because the failure modes differ by model. The fraction keeps a small-window model
- * from compacting into a prompt that leaves no room for its own output. The absolute cap is what
- * bites on a million-token model, and is set above the observed p95 of 98k so compaction stays
- * exceptional.
- *
- * Do not set this near the floor. It is a hard rail, not a nudge: when compaction cannot fit the
- * next prompt underneath it the engine raises `ContextBudgetError` and the run dies. The floor is
- * the system prompt plus the tool schemas plus `CompactionPolicy.keepRecentTokens` (20k), so the
- * headroom above it is what keeps a long run alive.
- */
-export const MAX_LIVE_CONTEXT_TOKENS = 128_000
-const LIVE_CONTEXT_FRACTION = 0.6
-
-/**
- * The security audit's cap. Its agents start from an empty history, but a coverage critic's first
- * prompt carries the whole ledger: 113k tokens on a large monorepo, so 128k killed it after one read.
- */
-export const AUDIT_MAX_LIVE_CONTEXT_TOKENS = 600_000
-
-export const liveContextLimit = (modelContextTokens: number, cap: number = MAX_LIVE_CONTEXT_TOKENS): number =>
-	Math.max(1, Math.min(Math.floor(modelContextTokens * LIVE_CONTEXT_FRACTION), cap))

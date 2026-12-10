@@ -2,7 +2,7 @@ import { OpenAiClient } from "@effect/ai-openai-compat"
 import { OpenRouterClient } from "@effect/ai-openrouter"
 import { Config, Effect, Layer, Option, Redacted } from "effect"
 import { FetchHttpClient } from "effect/http"
-import { openRouterApiUrl, resolveTriageModel, type LlmSettings } from "../platform/Llm"
+import { openRouterApiUrl, resolveTriageModel, type LlmSettings } from "@maple/ai-platform/llm"
 
 const EvalEnv = Config.all({
 	apiKey: Config.option(Config.NonEmptyString("OPENROUTER_API_KEY")),

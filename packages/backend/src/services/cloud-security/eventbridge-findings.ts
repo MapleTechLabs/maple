@@ -1,5 +1,5 @@
 import {
-	type CloudFindingSource,
+	type AwsFindingSource,
 	cloudFindingSeverityOfLabel,
 	cloudFindingSeverityOfScore,
 } from "@maple/domain/cloud-security"
@@ -14,6 +14,7 @@ import {
 	inspectorStatus,
 	msOf,
 	readFinding,
+	securityHubCompliance,
 	securityHubStatus,
 } from "./finding-read"
 
@@ -123,6 +124,8 @@ const securityHubFinding = (finding: Json, nowMs: number): Option.Option<Finding
 	const resource = resources[0]
 	const types = finding["Types"]
 	const firstType = Arr.isArray(types) && typeof types[0] === "string" ? types[0] : undefined
+	const compliance = objectAt(finding, "Compliance")
+	const requirements = compliance?.["RelatedRequirements"]
 	return readFinding(
 		{
 			findingId: id,
@@ -132,7 +135,7 @@ const securityHubFinding = (finding: Json, nowMs: number): Option.Option<Finding
 			severity: cloudFindingSeverityOfLabel(textAt(objectAt(finding, "Severity"), "Label")),
 			status: securityHubStatus({
 				recordState: textAt(finding, "RecordState"),
-				complianceStatus: textAt(objectAt(finding, "Compliance"), "Status"),
+				complianceStatus: textAt(compliance, "Status"),
 				workflowStatus: textAt(objectAt(finding, "Workflow"), "Status"),
 			}),
 			resourceType: textAt(resource, "Type"),
@@ -148,6 +151,12 @@ const securityHubFinding = (finding: Json, nowMs: number): Option.Option<Finding
 				remediation: finding["Remediation"],
 				resources,
 			},
+			compliance: securityHubCompliance({
+				recordState: textAt(finding, "RecordState"),
+				securityControlId: textAt(compliance, "SecurityControlId"),
+				relatedRequirements: Arr.isArray(requirements) ? requirements : undefined,
+				status: textAt(compliance, "Status"),
+			}),
 		},
 		nowMs,
 	)
@@ -234,7 +243,7 @@ export const MAX_FINDINGS_PER_EVENT = 100
 
 /** What one event says, for one service in one region of one account. */
 export interface FindingEvent {
-	readonly source: CloudFindingSource
+	readonly source: AwsFindingSource
 	readonly region: AwsRegion
 	readonly findings: ReadonlyArray<FindingRead>
 	/** Findings left out: another account's, or with no id or time. */
@@ -267,7 +276,7 @@ export const findingEvent = (
 	const eventAccount = textAt(event, "account")
 	const ours = (account: string | undefined) => (account ?? eventAccount) === accountId
 	const of = (
-		findingSource: CloudFindingSource,
+		findingSource: AwsFindingSource,
 		candidates: ReadonlyArray<Json>,
 		accountOf: (candidate: Json) => string | undefined,
 		read: (candidate: Json) => Option.Option<FindingRead>,

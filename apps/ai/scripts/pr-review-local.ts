@@ -33,6 +33,7 @@ import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { ChatMessage, ChatToolCall } from "@maple/domain/chat-session"
 import { PermissionRule } from "@maple/domain/permission"
+import * as Policy from "@maple/domain/policy"
 import {
 	GitCommitSha,
 	OrgId,
@@ -88,7 +89,7 @@ import {
 	renderPullRequestContext,
 } from "../src/mcp/tools/pull-request"
 import type { McpToolResult } from "../src/mcp/tools/types"
-import { layerLlm, loadLlmSettings, resolveReviewModel, type ResolvedModel } from "../src/platform/Llm"
+import { layerLlm, loadLlmSettings, resolveReviewModel, type ResolvedModel } from "@maple/ai-platform/llm"
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url))
 
@@ -865,7 +866,8 @@ interface ToolRecord {
 	readonly id: string
 	readonly name: string
 	readonly input: unknown
-	output?: string
+	/** Undefined when the tool's output could not be rendered. */
+	output?: string | undefined
 	isError?: boolean
 }
 
@@ -987,6 +989,7 @@ export const reviewLocally = async (
 		orgId,
 		userId: Schema.decodeSync(UserId)("internal-service"),
 		roles: [],
+		permissions: Policy.grantsOf([]),
 		authMode: "self_hosted",
 	}
 	const env = { ...process.env }
@@ -997,6 +1000,7 @@ export const reviewLocally = async (
 	const model =
 		injected.model ??
 		resolveReviewModel(settings, { surface: "chat", orgId, sessionId, turnId: messageId })
+	const rules = readRules(clone.dir, pr.base.sha)
 	const kickoff = buildReviewKickoff({
 		repository,
 		number: args.number,
@@ -1010,7 +1014,7 @@ export const reviewLocally = async (
 		fork:
 			pr.head.repo !== null && Str.toLowerCase(pr.head.repo.full_name) !== Str.toLowerCase(repository),
 		body: pr.body,
-		rules: readRules(clone.dir, pr.base.sha),
+		...(rules === undefined ? undefined : { rules }),
 		// A local run posts nothing, so it reads what a private repository's review reads.
 		isPrivate: true,
 		mapleTools: true,
@@ -1023,7 +1027,7 @@ export const reviewLocally = async (
 		dir: clone.dir,
 		headSha: pr.head.sha,
 		allowExec: args.allowExec,
-		historical: args.historical,
+		...(args.historical === undefined ? undefined : { historical: args.historical }),
 	})
 
 	const tools: Array<ToolRecord> = []

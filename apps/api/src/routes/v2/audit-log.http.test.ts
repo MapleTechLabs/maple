@@ -1,10 +1,20 @@
 import { describe, expect, it } from "@effect/vitest"
-import { Schema } from "effect"
-import { UserId } from "@maple/primitives"
+import { Effect, Result, Schema } from "effect"
+import { Base64Url } from "effect/encoding"
+import { AuditLogEntryId, UserId } from "@maple/primitives"
+import { encodeOffsetCursor } from "@maple/domain/http/v2"
 import type { AuditLogEntry } from "@maple/backend/services/audit/audit-event"
-import { actorAvatarUrl, actorDisplayName, type ActorProfile } from "./audit-log.http"
+import {
+	actorAvatarUrl,
+	actorDisplayName,
+	decodeAuditLogCursor,
+	encodeAuditLogCursor,
+	MAX_AUDIT_LOG_OFFSET,
+	type ActorProfile,
+} from "./audit-log.http"
 
 const USER = Schema.decodeSync(UserId)("user_audit_route_test")
+const ENTRY_ID = Schema.decodeSync(AuditLogEntryId)("9d2c1e3a-6a1b-4f0e-9c1d-2b3a4c5d6e7f")
 
 const directory = (profile: ActorProfile) => new Map([[USER, profile]])
 const ada: ActorProfile = { name: "Ada Lovelace", imageUrl: "https://img.test/ada.png" }
@@ -65,4 +75,45 @@ describe("actorAvatarUrl", () => {
 		const noFace: ActorProfile = { name: "Ada Lovelace", imageUrl: null }
 		expect(actorAvatarUrl({ actorType: "user", userId: USER }, directory(noFace))).toBeNull()
 	})
+})
+
+describe("audit log pagination cursor", () => {
+	it.effect("round-trips a keyset cursor on (occurredAtMs, id)", () =>
+		Effect.gen(function* () {
+			const occurredAtMs = Date.UTC(2026, 7, 29, 9, 12, 0, 412)
+			const cursor = encodeAuditLogCursor(occurredAtMs, ENTRY_ID)
+			expect(cursor).toMatch(/^alogc_/)
+			const decoded = yield* decodeAuditLogCursor(cursor)
+			expect(decoded).toEqual({ offset: 0, before: { occurredAtMs, id: ENTRY_ID } })
+		}),
+	)
+
+	it.effect("accepts bounded legacy offset cursors and rejects deeper offsets", () =>
+		Effect.gen(function* () {
+			expect(yield* decodeAuditLogCursor(undefined)).toEqual({ offset: 0 })
+			expect(yield* decodeAuditLogCursor(encodeOffsetCursor(50))).toEqual({ offset: 50 })
+			expect(yield* decodeAuditLogCursor(encodeOffsetCursor(MAX_AUDIT_LOG_OFFSET))).toEqual({
+				offset: MAX_AUDIT_LOG_OFFSET,
+			})
+			const tooDeep = yield* decodeAuditLogCursor(encodeOffsetCursor(MAX_AUDIT_LOG_OFFSET + 1)).pipe(
+				Effect.result,
+			)
+			expect(Result.isFailure(tooDeep)).toBe(true)
+		}),
+	)
+
+	it.effect("rejects malformed cursors and out-of-range Date timestamps", () =>
+		Effect.gen(function* () {
+			const badKeyset = yield* decodeAuditLogCursor("alogc_not-valid-json").pipe(Effect.result)
+			const badPrefix = yield* decodeAuditLogCursor("bogus_cursor").pipe(Effect.result)
+			const overflowTs = `alogc_${Base64Url.encode(`[8640000000000001,"${ENTRY_ID}"]`)}`
+			const negativeTs = `alogc_${Base64Url.encode(`[-1,"${ENTRY_ID}"]`)}`
+			const tooLarge = yield* decodeAuditLogCursor(overflowTs).pipe(Effect.result)
+			const tooSmall = yield* decodeAuditLogCursor(negativeTs).pipe(Effect.result)
+			expect(Result.isFailure(badKeyset)).toBe(true)
+			expect(Result.isFailure(badPrefix)).toBe(true)
+			expect(Result.isFailure(tooLarge)).toBe(true)
+			expect(Result.isFailure(tooSmall)).toBe(true)
+		}),
+	)
 })

@@ -21,7 +21,10 @@ import {
 	unsplicedTwoTierQueries,
 } from "./catalog"
 import { builderFixtures } from "./builders"
+import * as EffectOrmClickhouse from "@maple-dev/effect-orm/clickhouse"
+import * as CH from "../ch"
 import * as activityQueries from "../ch/queries/activity"
+import * as aiEvaluationQueries from "../ch/queries/ai-evaluations"
 import * as alertCheckQueries from "../ch/queries/alert-checks"
 import * as ciRunsQueries from "../ch/queries/ci-runs"
 import * as auditLogQueries from "../ch/queries/audit-log"
@@ -33,12 +36,14 @@ import * as awsIngestQueries from "../ch/queries/aws-ingest"
 import * as containerQueries from "../ch/queries/containers"
 import * as errorQueries from "../ch/queries/errors"
 import * as infraQueries from "../ch/queries/infra"
+import * as ingestRulePreviewQueries from "../ch/queries/ingest-rule-preview"
 import * as livenessQueries from "../ch/queries/liveness"
 import * as signalPresenceQueries from "../ch/queries/signal-presence"
 import * as sourceUsageQueries from "../ch/queries/source-usage"
 import * as logQueries from "../ch/queries/logs"
 import * as mcpQueries from "../ch/queries/mcp"
 import * as userQueries from "../ch/queries/users"
+import * as userAnalyticsQueries from "../ch/queries/user-analytics"
 import * as metricQueries from "../ch/queries/metrics"
 import * as serviceInfraQueries from "../ch/queries/service-infra"
 import * as serviceMapRollupQueries from "../ch/queries/service-map-rollup"
@@ -48,6 +53,8 @@ import * as serviceApiQueries from "../ch/queries/service-api"
 import * as serviceEndpointDetailQueries from "../ch/queries/service-endpoint-details"
 import * as serviceOperationQueries from "../ch/queries/service-operations"
 import * as prReviewQueries from "../ch/queries/pr-review"
+import * as profileQueries from "../ch/queries/profiles"
+import * as promqlQueries from "../ch/queries/promql"
 import * as serviceQueries from "../ch/queries/services"
 import * as sloQueries from "../ch/queries/slos"
 import * as releaseQueries from "../ch/queries/releases"
@@ -60,6 +67,7 @@ import * as webAnalyticsAiQueries from "../ch/queries/web-analytics-ai"
 import * as securityTelemetryQueries from "../ch/queries/security-telemetry"
 import * as cloudResourceQueries from "../ch/queries/cloud-resources"
 import * as userActivityQueries from "../ch/queries/user-activity"
+import * as personPropertiesQueries from "../ch/queries/person-properties"
 import * as productEventQueries from "../ch/queries/product-events"
 import * as productEventPathQueries from "../ch/queries/product-events-paths"
 import * as productEventRetentionQueries from "../ch/queries/product-events-retention"
@@ -67,6 +75,7 @@ import * as productEventCohortQueries from "../ch/queries/product-events-cohort"
 import * as productEventExploreQueries from "../ch/queries/product-events-explore"
 import * as topOperationQueries from "../ch/queries/top-operations"
 import * as traceQueries from "../ch/queries/traces"
+import * as uptimeQueries from "../ch/queries/uptime"
 
 // Builders that read across every tenant on purpose. Each must declare
 // `.crossTenant()` and run through `WarehouseQueryService.crossOrgQuery`, which
@@ -251,11 +260,8 @@ describe("sql catalog", () => {
 		}
 	})
 
-	// Documents a real asymmetry between the two entry surfaces. If someone makes
-	// the pipe adapter forward bucketSeconds, this fails and the annual fixtures
-	// above need a pipe twin.
-	it("keeps the annual route unreachable from the pipe adapter", () => {
-		expect(pipePathReachesAnnualRoute()).toBe(false)
+	it("routes the annual custom_traces_timeseries pipe fixtures to both rollup tiers", () => {
+		expect(pipePathReachesAnnualRoute()).toBe(true)
 	})
 
 	it("dedupes to fewer fingerprints than fixtures", () => {
@@ -281,6 +287,7 @@ describe("sql catalog", () => {
 
 const QUERY_MODULES: Record<string, Record<string, unknown>> = {
 	activity: activityQueries,
+	"ai-evaluations": aiEvaluationQueries,
 	"alert-checks": alertCheckQueries,
 	"audit-log": auditLogQueries,
 	"audit-trail": auditTrailQueries,
@@ -291,10 +298,13 @@ const QUERY_MODULES: Record<string, Record<string, unknown>> = {
 	containers: containerQueries,
 	errors: errorQueries,
 	infra: infraQueries,
+	"ingest-rule-preview": ingestRulePreviewQueries,
 	liveness: livenessQueries,
 	logs: logQueries,
 	mcp: mcpQueries,
 	metrics: metricQueries,
+	profiles: profileQueries,
+	promql: promqlQueries,
 	"service-infra": serviceInfraQueries,
 	"service-map-rollup": serviceMapRollupQueries,
 	"service-map": serviceMapQueries,
@@ -319,13 +329,16 @@ const QUERY_MODULES: Record<string, Record<string, unknown>> = {
 	"security-telemetry": securityTelemetryQueries,
 	"cloud-resources": cloudResourceQueries,
 	"user-activity": userActivityQueries,
+	"person-properties": personPropertiesQueries,
 	"product-events": productEventQueries,
 	"product-events-paths": productEventPathQueries,
 	"product-events-retention": productEventRetentionQueries,
 	"product-events-cohort": productEventCohortQueries,
 	"product-events-explore": productEventExploreQueries,
 	traces: traceQueries,
+	uptime: uptimeQueries,
 	users: userQueries,
+	"user-analytics": userAnalyticsQueries,
 } satisfies Record<string, Record<string, unknown>>
 
 /**
@@ -416,6 +429,30 @@ describe("builder coverage", () => {
 			}
 		}
 		expect(missing, `builders with no fixture and no exemption:\n${Arr.join(missing, "\n")}`).toEqual([])
+	})
+
+	it("lists every query module exported from the ch barrel in QUERY_MODULES", () => {
+		const dslExports: ReadonlySet<string> = new Set(Rec.keys(EffectOrmClickhouse))
+		const facadeHelpers: ReadonlySet<string> = new Set(["compilePipeQuery", "rawCompiledQuery"])
+		const coveredExports = new Set<string>()
+		for (const module of Rec.values(QUERY_MODULES)) {
+			for (const [exportName, value] of Rec.toEntries(module)) {
+				if (typeof value === "function" && /(Query|SQL)$/.test(exportName)) {
+					coveredExports.add(exportName)
+				}
+			}
+		}
+		const unlisted: Array<string> = []
+		for (const [exportName, value] of Rec.toEntries(CH)) {
+			if (typeof value !== "function") continue
+			if (!/(Query|SQL)$/.test(exportName)) continue
+			if (dslExports.has(exportName) || facadeHelpers.has(exportName)) continue
+			if (!coveredExports.has(exportName)) unlisted.push(exportName)
+		}
+		expect(
+			unlisted,
+			`CH barrel exports missing from QUERY_MODULES:\n${Arr.join(unlisted, "\n")}`,
+		).toEqual([])
 	})
 
 	it("keeps the exemption list free of stale entries", () => {

@@ -6,12 +6,14 @@ import {
 	RecommendationIssueNotFoundError,
 	RecommendationIssuePersistenceError,
 	RecommendationIssueStatus,
+	RecommendationIssueTransitionError,
 } from "../recommendation-issues"
 import { AuthorizationV2 } from "./auth"
 import { wireExample, ListOf, ListQuery, Timestamp } from "./envelopes"
 import { V2ParameterInvalid } from "./errors"
 import { PublicId, PublicIdPrefixes } from "./public-id"
 import { publicErrors } from "./public-error"
+import { EndpointAccess, requires } from "../endpoint-access"
 
 /** `rec_…` public ID ⇄ internal `RecommendationIssueId` (raw UUID). */
 export const RecommendationPublicId = PublicId(PublicIdPrefixes.recommendation, RecommendationIssueId)
@@ -81,11 +83,12 @@ export const V2Recommendation = Schema.Struct({
 		"An instrumentation improvement detected from your live telemetry — for example a non-canonical attribute name that should be renamed. Recommendations are reconciled automatically against incoming data; dismiss ones you don't plan to act on.",
 	examples: [wireExample(recommendationExample)],
 })
-export type V2Recommendation = Schema.Schema.Type<typeof V2Recommendation>
+export type V2Recommendation = typeof V2Recommendation.Type
 
-const [recommendationNotFound, recommendationPersistence] = publicErrors(
+const [recommendationNotFound, recommendationPersistence, recommendationTransition] = publicErrors(
 	RecommendationIssueNotFoundError,
 	RecommendationIssuePersistenceError,
+	RecommendationIssueTransitionError,
 )
 
 const RecommendationList = ListOf(V2Recommendation).annotate({
@@ -115,29 +118,33 @@ export class V2InstrumentationRecommendationsApiGroup extends HttpApiGroup.make(
 		HttpApiEndpoint.post("dismiss", "/:id/dismiss", {
 			params: { id: RecommendationPublicId },
 			success: V2Recommendation,
-			error: [recommendationNotFound, recommendationPersistence],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "dismissInstrumentationRecommendation",
-				summary: "Dismiss an instrumentation recommendation",
-				description:
-					"Marks an instrumentation recommendation as dismissed so it stops appearing as actionable. Requires the `instrumentation:write` scope.",
-			}),
-		),
+			error: [recommendationNotFound, recommendationTransition, recommendationPersistence],
+		})
+			.annotate(EndpointAccess, requires("recommendations:triage"))
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "dismissInstrumentationRecommendation",
+					summary: "Dismiss an instrumentation recommendation",
+					description:
+						"Marks an instrumentation recommendation as dismissed so it stops appearing as actionable. Requires the `instrumentation:write` scope.",
+				}),
+			),
 	)
 	.add(
 		HttpApiEndpoint.post("reopen", "/:id/reopen", {
 			params: { id: RecommendationPublicId },
 			success: V2Recommendation,
-			error: [recommendationNotFound, recommendationPersistence],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "reopenInstrumentationRecommendation",
-				summary: "Reopen an instrumentation recommendation",
-				description:
-					"Returns a dismissed instrumentation recommendation to the `open` state. Requires the `instrumentation:write` scope.",
-			}),
-		),
+			error: [recommendationNotFound, recommendationTransition, recommendationPersistence],
+		})
+			.annotate(EndpointAccess, requires("recommendations:triage"))
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "reopenInstrumentationRecommendation",
+					summary: "Reopen an instrumentation recommendation",
+					description:
+						"Returns a dismissed instrumentation recommendation to the `open` state. Requires the `instrumentation:write` scope.",
+				}),
+			),
 	)
 	.prefix("/v2/instrumentation/recommendations")
 	.middleware(AuthorizationV2)
@@ -147,4 +154,5 @@ export class V2InstrumentationRecommendationsApiGroup extends HttpApiGroup.make(
 			description:
 				"Automatically detected instrumentation improvements — attribute renames toward canonical semantic conventions, double emissions, and naming violations. List them, and dismiss or reopen individual recommendations.",
 		}),
-	) {}
+	)
+	.annotate(EndpointAccess, requires("telemetry:read")) {}

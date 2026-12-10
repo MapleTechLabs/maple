@@ -14,10 +14,12 @@ const replacements = {
 export const codeTheme = {
 	...vitesseDark,
 	name: "maple-vitesse-dark",
-	tokenColors: vitesseDark.tokenColors?.map((token) => {
-		const fg = token.settings.foreground?.toLowerCase()
-		return fg && fg in replacements
-			? { ...token, settings: { ...token.settings, foreground: replacements[fg] } }
-			: token
+	...(vitesseDark.tokenColors !== undefined && {
+		tokenColors: vitesseDark.tokenColors.map((token) => {
+			const fg = token.settings.foreground?.toLowerCase()
+			return fg && fg in replacements
+				? { ...token, settings: { ...token.settings, foreground: replacements[fg] } }
+				: token
+		}),
 	}),
 }

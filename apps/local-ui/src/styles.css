@@ -4,6 +4,7 @@
    names here (enforced by `bun run check:tokens`). Must come after tailwindcss. */
 @import "@maple/ui/styles/tokens.css";
 @import "@maple/ui/styles/chart-skeleton.css";
+@import "@maple/ui/styles/command-motion.css";
 @import "@maple/ui/styles/syntax-tokens.css";
 /* Upright faces only (~160 kB): dist/ is inlined into the local binary. */
 @import "@fontsource-variable/geist-mono/wght.css";
@@ -12,18 +13,6 @@
 @source "../../../packages/ui/src";
 @source "./";
 @source "../../../packages/views/src";
-
-/* Loading spinner: step the Nucleo "Pixel Essential" loader frame by frame so it reads as
-   a retro pixel loader. Only the spinner (role="status") uses animate-spin here. */
-@keyframes pixel-spin {
-	to {
-		transform: rotate(360deg);
-	}
-}
-
-[role="status"].animate-spin {
-	animation: pixel-spin 1s steps(8, end) infinite;
-}
 
 /* Stale-data notice: wait a beat before showing, so a fast load never flashes it. */
 @keyframes stale-notice-in {
@@ -34,12 +23,4 @@
 
 .stale-notice {
 	animation: stale-notice-in 150ms ease-out 800ms both;
-}
-
-/* Base UI injects this rule from `utils/styles.mjs` for scroll area viewports and select lists. */
-.base-ui-disable-scrollbar {
-	scrollbar-width: none;
-}
-.base-ui-disable-scrollbar::-webkit-scrollbar {
-	display: none;
 }

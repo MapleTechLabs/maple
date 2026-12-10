@@ -1,6 +1,7 @@
 // SAFETY-FILE: JSON rows here come from fixed internal formats and are validated before domain use.
 // BOUNDARY: This module intentionally carries opaque values; callers decode them before domain use.
 import { randomUUID } from "node:crypto"
+import { BRING_YOUR_OWN_CLOUD_FEATURE_ID, customerHasFlag } from "@maple/domain/billing"
 import * as Policy from "@maple/domain/policy"
 import {
 	IsoDateTimeString,
@@ -19,20 +20,10 @@ import {
 	OrgClickHouseSettingsValidationError,
 	type OrgClickHouseSettingsUpsertRequest,
 	OrgId,
-	RoleName,
 	UserId,
 } from "@maple/domain/http"
-import {
-	clickHouseSchemaVersion,
-	computeSchemaDiff,
-	migrations as clickHouseMigrations,
-	parseEmittedStatement,
-	performanceOnlySearchColumns,
-	type ActualTable,
-	type DesiredTable,
-	type TableDiffEntry,
-} from "@maple/domain/clickhouse"
-import { EdgeCacheService } from "@maple/cache"
+import type { ActualTable, DesiredTable, TableDiffEntry } from "@maple/domain/clickhouse"
+import { EdgeCacheService, sharedAcrossPartitions } from "@maple/cache"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
 	OrgClickHouseSchemaApplyRuns,
@@ -47,6 +38,7 @@ import {
 	Effect,
 	Layer,
 	Option,
+	Redacted,
 	Ref,
 	Schedule,
 	Schema,
@@ -64,29 +56,34 @@ import {
 	secretKeyringFromEnv,
 	type SecretKeyring,
 } from "@maple/backend/platform/SecretBox"
-import { clickHousePasswordSlot, type ClickHousePasswordRef } from "@maple/backend/platform/secret-slots"
+import {
+	clickHouseAccessSecretSlot,
+	clickHousePasswordSlot,
+	type ClickHousePasswordRef,
+} from "@maple/backend/platform/secret-slots"
 import { forkRequestScoped } from "@maple/backend/platform/fork-request-scoped"
-import { readTextWithin, validateExternalUrl } from "@maple/safe-fetch"
+import { BillingCustomerResolver } from "@maple/backend/services/billing/BillingCustomerResolver"
+import { ensureOk, readCustomerCached } from "@maple/backend/services/billing/autumn-client"
+import { AutumnClient } from "@maple/backend/services/billing/autumn-http"
+import { parseExternalUrl, readTextWithin, validateExternalUrl } from "@maple/safe-fetch"
 
 /**
  * Resolved per-org backend config, returned to the runtime SQL layer.
- *
- * Only ClickHouse is supported for BYO now — the BYO-Tinybird path was
- * retired. Default Maple-managed Tinybird Cloud rows have no persisted
- * settings row, so callers will see `Option.none()` from
- * `resolveRuntimeConfig` for those orgs.
+ * Default Maple-managed rows have no settings row and return `Option.none()`.
  */
-type RuntimeBackendConfig = {
+export type RuntimeBackendConfig = {
 	readonly backend: "clickhouse"
 	readonly url: string
 	readonly user: string
 	readonly password: string
 	readonly database: string
+	readonly accessClientId?: string
+	readonly accessClientSecret?: string
 }
 
 type ActiveRow = OrgClickHouseSettingsRow
 
-/** The columns `resolveRuntimeConfig` actually caches — see `selectCachedRow`. */
+/** The columns `resolveRuntimeConfig` actually caches; see `selectCachedRow`. */
 type CachedSettingsRow = Pick<
 	ActiveRow,
 	| "schemaVersion"
@@ -97,6 +94,10 @@ type CachedSettingsRow = Pick<
 	| "chPasswordCiphertext"
 	| "chPasswordIv"
 	| "chPasswordTag"
+	| "accessClientId"
+	| "accessClientSecretCiphertext"
+	| "accessClientSecretIv"
+	| "accessClientSecretTag"
 >
 
 // In-isolate value cache for the runtime-config lookup, served
@@ -241,6 +242,10 @@ const CachedChSettings = Schema.Struct({
 	chPasswordCiphertext: Schema.NullOr(Schema.String),
 	chPasswordIv: Schema.NullOr(Schema.String),
 	chPasswordTag: Schema.NullOr(Schema.String),
+	accessClientId: Schema.NullOr(Schema.String),
+	accessClientSecretCiphertext: Schema.NullOr(Schema.String),
+	accessClientSecretIv: Schema.NullOr(Schema.String),
+	accessClientSecretTag: Schema.NullOr(Schema.String),
 })
 type CachedChSettings = typeof CachedChSettings.Type
 
@@ -267,6 +272,10 @@ const toCachedChSettings = (row: CachedSettingsRow): CachedChSettings => ({
 	chPasswordCiphertext: row.chPasswordCiphertext,
 	chPasswordIv: row.chPasswordIv,
 	chPasswordTag: row.chPasswordTag,
+	accessClientId: row.accessClientId,
+	accessClientSecretCiphertext: row.accessClientSecretCiphertext,
+	accessClientSecretIv: row.accessClientSecretIv,
+	accessClientSecretTag: row.accessClientSecretTag,
 })
 
 const decodeIsoDateTimeStringSync = Schema.decodeUnknownSync(IsoDateTimeString)
@@ -290,7 +299,7 @@ export const decodeSkippedEntries = (
 export interface OrgClickHouseSettingsServiceApi {
 	readonly get: (
 		orgId: OrgId,
-		roles: ReadonlyArray<RoleName>,
+		permissions: Policy.Grants,
 	) => Effect.Effect<
 		OrgClickHouseSettingsResponse,
 		OrgClickHouseSettingsForbiddenError | OrgClickHouseSettingsPersistenceError
@@ -298,7 +307,7 @@ export interface OrgClickHouseSettingsServiceApi {
 	readonly upsert: (
 		orgId: OrgId,
 		userId: UserId,
-		roles: ReadonlyArray<RoleName>,
+		permissions: Policy.Grants,
 		payload: OrgClickHouseSettingsUpsertRequest,
 	) => Effect.Effect<
 		OrgClickHouseSettingsResponse,
@@ -311,14 +320,14 @@ export interface OrgClickHouseSettingsServiceApi {
 	>
 	readonly delete: (
 		orgId: OrgId,
-		roles: ReadonlyArray<RoleName>,
+		permissions: Policy.Grants,
 	) => Effect.Effect<
 		OrgClickHouseSettingsDeleteResponse,
 		OrgClickHouseSettingsForbiddenError | OrgClickHouseSettingsPersistenceError
 	>
 	readonly schemaDiff: (
 		orgId: OrgId,
-		roles: ReadonlyArray<RoleName>,
+		permissions: Policy.Grants,
 	) => Effect.Effect<
 		OrgClickHouseSchemaDiffResponse,
 		| OrgClickHouseSettingsForbiddenError
@@ -331,7 +340,7 @@ export interface OrgClickHouseSettingsServiceApi {
 	readonly applySchema: (
 		orgId: OrgId,
 		userId: UserId,
-		roles: ReadonlyArray<RoleName>,
+		permissions: Policy.Grants,
 	) => Effect.Effect<
 		OrgClickHouseApplySchemaStarted,
 		| OrgClickHouseSettingsForbiddenError
@@ -340,7 +349,7 @@ export interface OrgClickHouseSettingsServiceApi {
 	>
 	readonly applySchemaStatus: (
 		orgId: OrgId,
-		roles: ReadonlyArray<RoleName>,
+		permissions: Policy.Grants,
 	) => Effect.Effect<
 		OrgClickHouseApplySchemaStatus,
 		OrgClickHouseSettingsForbiddenError | OrgClickHouseSettingsPersistenceError
@@ -396,7 +405,7 @@ export interface OrgClickHouseSettingsServiceApi {
 	) => Effect.Effect<boolean, OrgClickHouseSettingsPersistenceError>
 	readonly collectorConfig: (
 		orgId: OrgId,
-		roles: ReadonlyArray<RoleName>,
+		permissions: Policy.Grants,
 	) => Effect.Effect<
 		OrgClickHouseCollectorConfigResponse,
 		| OrgClickHouseSettingsForbiddenError
@@ -438,6 +447,65 @@ const decryptToken = (
 	openSecret(keyring, clickHousePasswordSlot, ref, encrypted, () =>
 		toEncryptionError("Failed to decrypt ClickHouse password"),
 	)
+
+const encryptAccessSecret = (
+	keyring: SecretKeyring,
+	ref: ClickHousePasswordRef,
+	plaintext: string,
+): Effect.Effect<EncryptedValue, OrgClickHouseSettingsEncryptionError> =>
+	sealSecret(keyring, clickHouseAccessSecretSlot, ref, plaintext, () =>
+		toEncryptionError("Failed to encrypt ClickHouse Access client secret"),
+	)
+
+const decryptAccessSecret = (
+	keyring: SecretKeyring,
+	ref: ClickHousePasswordRef,
+	encrypted: EncryptedValue,
+): Effect.Effect<string, OrgClickHouseSettingsEncryptionError> =>
+	openSecret(keyring, clickHouseAccessSecretSlot, ref, encrypted, () =>
+		toEncryptionError("Failed to decrypt ClickHouse Access client secret"),
+	)
+
+const hasStoredAccessSecret = (
+	row: Pick<ActiveRow, "accessClientSecretCiphertext" | "accessClientSecretIv" | "accessClientSecretTag">,
+): boolean =>
+	row.accessClientSecretCiphertext !== null &&
+	row.accessClientSecretIv !== null &&
+	row.accessClientSecretTag !== null
+
+/** Pick per-org Access headers first, falling back to env-level Access credentials over HTTPS. */
+export const resolveClickHouseAccessHeaders = (
+	orgAccess: {
+		readonly accessClientId?: string | null | undefined
+		readonly accessClientSecret?: string | null | undefined
+	},
+	envAccess: {
+		readonly CLICKHOUSE_ACCESS_CLIENT_ID: Option.Option<string>
+		readonly CLICKHOUSE_ACCESS_CLIENT_SECRET: Option.Option<Redacted.Redacted>
+	},
+	url: string,
+): Readonly<Record<string, string>> | undefined => {
+	const isHttps = Str.startsWith("https://")(Str.toLowerCase(Str.trim(url)))
+	if (!isHttps) return undefined
+	const orgClientId = Str.trim(orgAccess.accessClientId ?? "")
+	const orgClientSecret = Str.trim(orgAccess.accessClientSecret ?? "")
+	if (orgClientId.length > 0 && orgClientSecret.length > 0) {
+		return {
+			"CF-Access-Client-Id": orgClientId,
+			"CF-Access-Client-Secret": orgClientSecret,
+		}
+	}
+	return Option.match(
+		Option.all([envAccess.CLICKHOUSE_ACCESS_CLIENT_ID, envAccess.CLICKHOUSE_ACCESS_CLIENT_SECRET]),
+		{
+			onNone: () => undefined,
+			onSome: ([id, secret]) => ({
+				"CF-Access-Client-Id": id,
+				"CF-Access-Client-Secret": Redacted.value(secret),
+			}),
+		},
+	)
+}
 
 // Image reference baked into the rendered collector config. Bumping this
 // here is the single edit needed to roll customers onto a newer maple-otel
@@ -573,8 +641,14 @@ const renderCollectorYaml = (input: {
  */
 const quoteYaml = (value: string): string => `"${Str.replace(/[\\"]/g, "\\$&")(value)}"`
 
-const normalizeHttpUrl = (raw: string): Effect.Effect<string, OrgClickHouseSettingsValidationError> =>
+export const normalizeHttpUrl = (raw: string): Effect.Effect<string, OrgClickHouseSettingsValidationError> =>
 	validateExternalUrl(raw).pipe(
+		Effect.mapError(
+			(error) =>
+				new OrgClickHouseSettingsValidationError({
+					message: error.reason === "invalid_url" ? "ClickHouse URL is invalid" : error.message,
+				}),
+		),
 		Effect.flatMap((url) =>
 			url.username.length > 0 || url.password.length > 0
 				? Effect.fail(
@@ -583,48 +657,42 @@ const normalizeHttpUrl = (raw: string): Effect.Effect<string, OrgClickHouseSetti
 								"ClickHouse credentials must use the user/password fields, not URL userinfo",
 						}),
 					)
-				: Effect.succeed(Str.replace(/\/+$/, "")(Str.trim(raw))),
-		),
-		Effect.mapError(
-			(error) =>
-				new OrgClickHouseSettingsValidationError({
-					message: error.message,
-				}),
+				: url.search !== "" || url.hash !== ""
+					? Effect.fail(
+							new OrgClickHouseSettingsValidationError({
+								message:
+									"Use the bare HTTP interface URL, without query parameters or a fragment.",
+							}),
+						)
+					: Effect.succeed(Str.replace(/\/+$/, "")(Str.trim(raw))),
 		),
 	)
 
 export const validateClickHouseCredentialTransport = (
 	url: string,
 	password: string,
+	hasAccessCredentials = false,
 ): Effect.Effect<void, OrgClickHouseSettingsValidationError> =>
-	Effect.try({
-		try: () => new URL(url),
-		catch: () =>
-			new OrgClickHouseSettingsValidationError({ message: "Stored ClickHouse URL is invalid" }),
-	}).pipe(
-		Effect.flatMap((parsed) => {
-			if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-				return Effect.fail(
-					new OrgClickHouseSettingsValidationError({
-						message: "ClickHouse URLs must use HTTP or HTTPS",
-					}),
-				)
-			}
-			if (parsed.username.length > 0 || parsed.password.length > 0) {
-				return Effect.fail(
-					new OrgClickHouseSettingsValidationError({
-						message: "ClickHouse credentials must not be embedded in the URL",
-					}),
-				)
-			}
-			return password.length > 0 && parsed.protocol !== "https:"
+	Effect.fromResult(parseExternalUrl(url)).pipe(
+		Effect.mapError(
+			(error) =>
+				new OrgClickHouseSettingsValidationError({
+					message:
+						error.reason === "invalid_url" ? "Stored ClickHouse URL is invalid" : error.message,
+				}),
+		),
+		Effect.flatMap((parsed) =>
+			(password.length > 0 || hasAccessCredentials) && parsed.protocol !== "https:"
 				? Effect.fail(
 						new OrgClickHouseSettingsValidationError({
-							message: "ClickHouse URLs must use HTTPS when a password is configured",
+							message:
+								password.length > 0
+									? "ClickHouse URLs must use HTTPS when a password is configured"
+									: "ClickHouse URLs must use HTTPS when Access credentials are configured",
 						}),
 					)
-				: Effect.void
-		}),
+				: Effect.void,
+		),
 	)
 
 const isIsoDateTime = (value: number | null | undefined) =>
@@ -635,7 +703,20 @@ const decodeStatus = (raw: string | null | undefined): "connected" | "error" | n
 	return null
 }
 
-const parseDesiredTables = (): ReadonlyArray<DesiredTable> => {
+/**
+ * The bundled ClickHouse migrations, DDL parser and schema version: about 1 MB of source that only
+ * an org with its own ClickHouse, or the schema admin endpoints, ever reads. Imported on first use
+ * so a managed org's cold request never compiles it.
+ */
+export const loadClickHouseSchema = Effect.promise(() => import("@maple/domain/clickhouse"))
+
+type ClickHouseSchemaModule = Effect.Success<typeof loadClickHouseSchema>
+
+const parseDesiredTables = ({
+	migrations: clickHouseMigrations,
+	parseEmittedStatement,
+	performanceOnlySearchColumns,
+}: ClickHouseSchemaModule): ReadonlyArray<DesiredTable> => {
 	const out: DesiredTable[] = []
 	for (const stmt of clickHouseMigrations[0]?.statements ?? []) {
 		// The snapshot (migration 0001) is pure DDL strings; backfill specs (only
@@ -664,6 +745,7 @@ export interface ClickHouseExecConfig {
 	readonly user: string
 	readonly password: string
 	readonly database: string
+	readonly headers?: Readonly<Record<string, string>>
 }
 
 const buildClickHouseHeaders = (config: ClickHouseExecConfig): Record<string, string> => {
@@ -671,6 +753,7 @@ const buildClickHouseHeaders = (config: ClickHouseExecConfig): Record<string, st
 		"Content-Type": "text/plain",
 		"X-ClickHouse-User": config.user,
 		"X-ClickHouse-Database": config.database,
+		...config.headers,
 	} satisfies Record<string, string>
 	if (config.password.length > 0) {
 		headers["X-ClickHouse-Key"] = config.password
@@ -790,7 +873,7 @@ const mapStatusToError = (
 }
 
 /** Schema reads and DDL answers are small; a body past this is not ClickHouse's. */
-const CLICKHOUSE_MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+export const CLICKHOUSE_MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 
 const execClickHouseWithClient = (client: HttpClient.HttpClient, config: ClickHouseExecConfig, sql: string) =>
 	Effect.gen(function* () {
@@ -916,13 +999,16 @@ export class OrgClickHouseSettingsService extends Context.Service<
 		const dbExecute = makeDbExecute(database, "OrgClickHouseSettingsService", toPersistenceError)
 		const env = yield* Env
 		const httpClient = yield* HttpClient.HttpClient
+		const autumn = yield* AutumnClient
+		const billingCustomers = yield* BillingCustomerResolver
 		const keyring = yield* secretKeyringFromEnv(env, toEncryptionError)
 		// Dev-only way past a per-org BYO row; the environment gate keeps it off deploys.
 		const ignoreOrgClickHouse = env.MAPLE_ENVIRONMENT === "development" && env.MAPLE_IGNORE_ORG_CLICKHOUSE
 		// The background schema-apply Workflow, bound only by the api Worker that hosts it.
 		// Read optionally so other hosts and tests still construct the service.
 		const schemaApplyWorkflow = yield* Effect.serviceOption(SchemaApplyWorkflow)
-		const edgeCache = yield* EdgeCacheService
+		// Shared by every caller of the org, so never filed under a caller's cache partition.
+		const edgeCache = yield* Effect.map(EdgeCacheService, sharedAcrossPartitions)
 
 		// Memoize the parsed desired-schema snapshot per service instance. The
 		// snapshot is static, so we parse it at most once and reuse it.
@@ -930,20 +1016,47 @@ export class OrgClickHouseSettingsService extends Context.Service<
 		const getDesiredTables = Effect.gen(function* () {
 			const cached = yield* Ref.get(desiredTablesCache)
 			if (cached) return cached
-			const parsed = parseDesiredTables()
+			const schema = yield* loadClickHouseSchema
+			const parsed = parseDesiredTables(schema)
 			yield* Ref.set(desiredTablesCache, parsed)
 			return parsed
 		})
 
 		const requireAdmin = Effect.fn("OrgClickHouseSettingsService.requireAdmin")(function* (
-			roles: ReadonlyArray<RoleName>,
+			permissions: Policy.Grants,
 		) {
 			return yield* Policy.check(
-				roles,
+				permissions,
 				"warehouse:manage",
 				(denial) => new OrgClickHouseSettingsForbiddenError({ message: denial.message }),
 			)
 		})
+
+		type ByocEntitlement = "entitled" | "not_entitled" | "unknown"
+
+		// Billing that is not configured (self-hosted, local dev) grants all add-ons.
+		const checkByocEntitlement = (orgId: OrgId): Effect.Effect<ByocEntitlement> =>
+			billingCustomers.customerFor(orgId).pipe(
+				Effect.flatMap((customerId) => readCustomerCached(edgeCache, autumn, customerId)),
+				Effect.flatMap(({ result }) => ensureOk(result)),
+				Effect.map((customer): ByocEntitlement =>
+					customerHasFlag(customer, BRING_YOUR_OWN_CLOUD_FEATURE_ID) ? "entitled" : "not_entitled",
+				),
+				Effect.catchTags({
+					"@maple/http/errors/BillingNotConfiguredError": () =>
+						Effect.succeed<ByocEntitlement>("entitled"),
+					"@maple/http/errors/BillingUpstreamError": (error) =>
+						Effect.logWarning("Could not read Bring Your Own Cloud entitlement").pipe(
+							Effect.annotateLogs({ orgId, error: error.message }),
+							Effect.as<ByocEntitlement>("unknown"),
+						),
+					"@maple/http/errors/BillingAccountPersistenceError": (error) =>
+						Effect.logWarning("Could not read Bring Your Own Cloud entitlement").pipe(
+							Effect.annotateLogs({ orgId, error: error.message }),
+							Effect.as<ByocEntitlement>("unknown"),
+						),
+				}),
+			)
 
 		const selectActiveRow = Effect.fn("OrgClickHouseSettingsService.selectActiveRow")(function* (
 			orgId: OrgId,
@@ -978,6 +1091,10 @@ export class OrgClickHouseSettingsService extends Context.Service<
 							"chPasswordCiphertext",
 							"chPasswordIv",
 							"chPasswordTag",
+							"accessClientId",
+							"accessClientSecretCiphertext",
+							"accessClientSecretIv",
+							"accessClientSecretTag",
 						)
 						.where(($) => [$.orgId.eq(orgId)])
 						.limit(1),
@@ -1045,12 +1162,35 @@ export class OrgClickHouseSettingsService extends Context.Service<
 					)
 				: Effect.succeed("")
 
+		const decryptStoredAccessSecret = (
+			orgId: OrgId,
+			row: Pick<
+				ActiveRow,
+				"chUrl" | "accessClientSecretCiphertext" | "accessClientSecretIv" | "accessClientSecretTag"
+			>,
+		): Effect.Effect<string, OrgClickHouseSettingsEncryptionError> =>
+			row.accessClientSecretCiphertext !== null &&
+			row.accessClientSecretIv !== null &&
+			row.accessClientSecretTag !== null
+				? decryptAccessSecret(
+						keyring,
+						{ orgId, chUrl: row.chUrl },
+						{
+							ciphertext: row.accessClientSecretCiphertext,
+							iv: row.accessClientSecretIv,
+							tag: row.accessClientSecretTag,
+						},
+					)
+				: Effect.succeed("")
+
 		const toResponse = (row: ActiveRow | null | undefined): OrgClickHouseSettingsResponse =>
 			new OrgClickHouseSettingsResponse({
 				configured: row != null,
 				chUrl: row?.chUrl ?? null,
 				chUser: row?.chUser ?? null,
 				chDatabase: row?.chDatabase ?? null,
+				accessClientId: row?.accessClientId ?? null,
+				hasAccessClientSecret: row != null && hasStoredAccessSecret(row),
 				syncStatus: decodeStatus(row?.syncStatus),
 				lastSyncAt: isIsoDateTime(row?.lastSyncAt ?? null),
 				lastSyncError: row?.lastSyncError ?? null,
@@ -1059,10 +1199,10 @@ export class OrgClickHouseSettingsService extends Context.Service<
 
 		const get = Effect.fn("OrgClickHouseSettingsService.get")(function* (
 			orgId: OrgId,
-			roles: ReadonlyArray<RoleName>,
+			permissions: Policy.Grants,
 		) {
 			yield* Effect.annotateCurrentSpan("orgId", orgId)
-			yield* requireAdmin(roles)
+			yield* requireAdmin(permissions)
 			const row = yield* selectActiveRow(orgId)
 			return toResponse(Option.getOrUndefined(row))
 		})
@@ -1070,12 +1210,24 @@ export class OrgClickHouseSettingsService extends Context.Service<
 		const upsert = Effect.fn("OrgClickHouseSettingsService.upsert")(function* (
 			orgId: OrgId,
 			userId: UserId,
-			roles: ReadonlyArray<RoleName>,
+			permissions: Policy.Grants,
 			payload: OrgClickHouseSettingsUpsertRequest,
 		) {
 			yield* Effect.annotateCurrentSpan("orgId", orgId)
 			yield* Effect.annotateCurrentSpan("tenant.userId", userId)
-			yield* requireAdmin(roles)
+			yield* requireAdmin(permissions)
+
+			const entitled = yield* checkByocEntitlement(orgId)
+			if (entitled === "not_entitled") {
+				return yield* new OrgClickHouseSettingsForbiddenError({
+					message: "Add the Bring Your Own Cloud add-on to configure your own ClickHouse.",
+				})
+			}
+			if (entitled === "unknown") {
+				return yield* new OrgClickHouseSettingsPersistenceError({
+					message: "Could not confirm your Bring Your Own Cloud add-on with billing. Try again.",
+				})
+			}
 
 			const url = yield* normalizeHttpUrl(payload.url)
 			const user = Str.trim(payload.user)
@@ -1091,34 +1243,69 @@ export class OrgClickHouseSettingsService extends Context.Service<
 				})
 			}
 
-			// If the user left the password blank on a re-save, reuse the existing
-			// stored password (decrypted from the previous row) ONLY when the URL,
-			// user, and database are unchanged. Otherwise we'd be silently sending
-			// the stored credential to a different host — an SSRF / credential
-			// disclosure path. Force the user to re-enter the password when any
-			// connection identifier changes.
+			// Reuse stored secrets on blank re-save only when endpoint identifiers are unchanged.
 			const existingRow = yield* selectActiveRow(orgId)
+			const sameEndpoint =
+				Option.isSome(existingRow) &&
+				existingRow.value.chUrl === url &&
+				existingRow.value.chUser === user &&
+				existingRow.value.chDatabase === dbName
+
 			let plainPassword = Str.trim(payload.password ?? "")
 			if (plainPassword.length === 0 && Option.isSome(existingRow)) {
-				const existing = existingRow.value
-				const sameEndpoint =
-					existing.chUrl === url && existing.chUser === user && existing.chDatabase === dbName
 				if (!sameEndpoint) {
 					return yield* new OrgClickHouseSettingsValidationError({
 						message: "Password is required when changing the ClickHouse URL, user, or database",
 					})
 				}
-				plainPassword = yield* decryptStoredPassword(existing.orgId, existing)
+				plainPassword = yield* decryptStoredPassword(existingRow.value.orgId, existingRow.value)
 			}
-			yield* validateClickHouseCredentialTransport(url, plainPassword)
 
-			// Connect-and-validate: hit the cluster with `SELECT 1` so a typo'd
-			// host or token surfaces here rather than after the user closes the
-			// dialog. No DDL is run — applying the schema is a separate explicit
-			// action via the diff/apply endpoints.
+			const accessClientId = Str.trim(payload.accessClientId ?? "")
+			let plainAccessSecret = Str.trim(payload.accessClientSecret ?? "")
+			if (accessClientId.length === 0 && plainAccessSecret.length > 0) {
+				return yield* new OrgClickHouseSettingsValidationError({
+					message: "Access client ID is required when setting an Access client secret",
+				})
+			}
+			if (accessClientId.length > 0 && plainAccessSecret.length === 0) {
+				if (
+					Option.isSome(existingRow) &&
+					sameEndpoint &&
+					existingRow.value.accessClientId === accessClientId &&
+					hasStoredAccessSecret(existingRow.value)
+				) {
+					plainAccessSecret = yield* decryptStoredAccessSecret(
+						existingRow.value.orgId,
+						existingRow.value,
+					)
+				} else {
+					return yield* new OrgClickHouseSettingsValidationError({
+						message:
+							"Access client secret is required when setting or changing the Access client ID or endpoint",
+					})
+				}
+			}
+
+			const hasAccessCredentials = accessClientId.length > 0 && plainAccessSecret.length > 0
+			yield* validateClickHouseCredentialTransport(url, plainPassword, hasAccessCredentials)
+
+			const accessHeaders = resolveClickHouseAccessHeaders(
+				hasAccessCredentials ? { accessClientId, accessClientSecret: plainAccessSecret } : {},
+				env,
+				url,
+			)
+
+			// Validate connectivity with SELECT 1 before saving; DDL runs separately.
 			yield* execClickHouseWithClient(
 				httpClient,
-				{ url, user, password: plainPassword, database: dbName },
+				{
+					url,
+					user,
+					password: plainPassword,
+					database: dbName,
+					...(accessHeaders !== undefined ? { headers: accessHeaders } : undefined),
+				},
 				"SELECT 1",
 			)
 
@@ -1126,6 +1313,9 @@ export class OrgClickHouseSettingsService extends Context.Service<
 				plainPassword.length > 0
 					? yield* encryptToken(keyring, { orgId, chUrl: url }, plainPassword)
 					: null
+			const encryptedAccessSecret = hasAccessCredentials
+				? yield* encryptAccessSecret(keyring, { orgId, chUrl: url }, plainAccessSecret)
+				: null
 
 			const now = yield* Clock.currentTimeMillis
 			yield* dbExecute((db) =>
@@ -1139,11 +1329,14 @@ export class OrgClickHouseSettingsService extends Context.Service<
 							chPasswordIv: encryptedPassword?.iv ?? null,
 							chPasswordTag: encryptedPassword?.tag ?? null,
 							chDatabase: dbName,
+							accessClientId: hasAccessCredentials ? accessClientId : null,
+							accessClientSecretCiphertext: encryptedAccessSecret?.ciphertext ?? null,
+							accessClientSecretIv: encryptedAccessSecret?.iv ?? null,
+							accessClientSecretTag: encryptedAccessSecret?.tag ?? null,
 							syncStatus: "connected",
 							lastSyncAt: now,
 							lastSyncError: null,
-							// schemaVersion is preserved across re-saves; credentials
-							// changing doesn't invalidate the schema apply state.
+							// Preserve schemaVersion across credential re-saves.
 							schemaVersion: Option.isSome(existingRow)
 								? existingRow.value.schemaVersion
 								: null,
@@ -1161,6 +1354,10 @@ export class OrgClickHouseSettingsService extends Context.Service<
 								chPasswordIv: encryptedPassword?.iv ?? null,
 								chPasswordTag: encryptedPassword?.tag ?? null,
 								chDatabase: dbName,
+								accessClientId: hasAccessCredentials ? accessClientId : null,
+								accessClientSecretCiphertext: encryptedAccessSecret?.ciphertext ?? null,
+								accessClientSecretIv: encryptedAccessSecret?.iv ?? null,
+								accessClientSecretTag: encryptedAccessSecret?.tag ?? null,
 								syncStatus: "connected",
 								lastSyncAt: now,
 								lastSyncError: null,
@@ -1178,10 +1375,10 @@ export class OrgClickHouseSettingsService extends Context.Service<
 
 		const deleteSettings = Effect.fn("OrgClickHouseSettingsService.delete")(function* (
 			orgId: OrgId,
-			roles: ReadonlyArray<RoleName>,
+			permissions: Policy.Grants,
 		) {
 			yield* Effect.annotateCurrentSpan("orgId", orgId)
-			yield* requireAdmin(roles)
+			yield* requireAdmin(permissions)
 			yield* dbExecute((db) =>
 				db.run(PG.deleteFrom(OrgClickHouseSettings).where(($) => [$.orgId.eq(orgId)])),
 			)
@@ -1192,24 +1389,34 @@ export class OrgClickHouseSettingsService extends Context.Service<
 		const loadConfigForRow = (row: ActiveRow) =>
 			Effect.gen(function* () {
 				const password = yield* decryptStoredPassword(row.orgId, row)
-				yield* validateClickHouseCredentialTransport(row.chUrl, password)
+				const accessClientSecret = yield* decryptStoredAccessSecret(row.orgId, row)
+				const hasAccessCredentials =
+					(row.accessClientId ?? "").length > 0 && accessClientSecret.length > 0
+				yield* validateClickHouseCredentialTransport(row.chUrl, password, hasAccessCredentials)
+				const accessHeaders = resolveClickHouseAccessHeaders(
+					hasAccessCredentials ? { accessClientId: row.accessClientId, accessClientSecret } : {},
+					env,
+					row.chUrl,
+				)
 				return {
 					url: row.chUrl,
 					user: row.chUser,
 					password,
 					database: row.chDatabase,
+					...(accessHeaders !== undefined ? { headers: accessHeaders } : undefined),
 				}
 			})
 
 		const schemaDiff = Effect.fn("OrgClickHouseSettingsService.schemaDiff")(function* (
 			orgId: OrgId,
-			roles: ReadonlyArray<RoleName>,
+			permissions: Policy.Grants,
 		) {
 			yield* Effect.annotateCurrentSpan("orgId", orgId)
-			yield* requireAdmin(roles)
+			yield* requireAdmin(permissions)
 			const row = yield* requireActiveRow(orgId)
 			const config = yield* loadConfigForRow(row)
 			const actual = yield* fetchActualSchema(httpClient, config)
+			const { computeSchemaDiff, clickHouseSchemaVersion } = yield* loadClickHouseSchema
 			const entries = computeSchemaDiff({ tables: yield* getDesiredTables }, actual)
 
 			// Self-heal the recorded schema version. The ingest gateway only routes an
@@ -1262,11 +1469,11 @@ export class OrgClickHouseSettingsService extends Context.Service<
 		const applySchema = Effect.fn("OrgClickHouseSettingsService.applySchema")(function* (
 			orgId: OrgId,
 			userId: UserId,
-			roles: ReadonlyArray<RoleName>,
+			permissions: Policy.Grants,
 		) {
 			yield* Effect.annotateCurrentSpan("orgId", orgId)
 			yield* Effect.annotateCurrentSpan("tenant.userId", userId)
-			yield* requireAdmin(roles)
+			yield* requireAdmin(permissions)
 			yield* requireActiveRow(orgId)
 
 			// Resolve the binding BEFORE claiming: a missing binding must not leave
@@ -1373,10 +1580,10 @@ export class OrgClickHouseSettingsService extends Context.Service<
 
 		const applySchemaStatus = Effect.fn("OrgClickHouseSettingsService.applySchemaStatus")(function* (
 			orgId: OrgId,
-			roles: ReadonlyArray<RoleName>,
+			permissions: Policy.Grants,
 		) {
 			yield* Effect.annotateCurrentSpan("orgId", orgId)
-			yield* requireAdmin(roles)
+			yield* requireAdmin(permissions)
 			const rows = yield* dbExecute((db) =>
 				db.run(
 					PG.from(OrgClickHouseSchemaApplyRuns)
@@ -1459,6 +1666,10 @@ export class OrgClickHouseSettingsService extends Context.Service<
 								"chPasswordCiphertext",
 								"chPasswordIv",
 								"chPasswordTag",
+								"accessClientId",
+								"accessClientSecretCiphertext",
+								"accessClientSecretIv",
+								"accessClientSecretTag",
 							)
 							.where(($) => [$.orgId.in_(...orgIds)]),
 					),
@@ -1532,10 +1743,8 @@ export class OrgClickHouseSettingsService extends Context.Service<
 			// remove. Refreshing the memo from a shared entry that writes evict is
 			// the intended convergence path, not a staleness leak.
 			const work = readSharedOrPostgres(orgId).pipe(
-				Effect.flatMap((value) =>
-					Clock.currentTimeMillis.pipe(
-						Effect.map((writeNowMs) => storeCachedSettings(orgId, value, writeNowMs)),
-					),
+				Effect.zipWith(Clock.currentTimeMillis, (value, writeNowMs) =>
+					storeCachedSettings(orgId, value, writeNowMs),
 				),
 				Effect.tapError((error) =>
 					Effect.logWarning("Org ClickHouse config refresh failed; serving stale").pipe(
@@ -1693,26 +1902,40 @@ export class OrgClickHouseSettingsService extends Context.Service<
 		 * Ciphertexts that did not open straight from Postgres, so a broken row is not re-read per
 		 * call. A marker expires: the reseal pass may repair the row behind the cache.
 		 */
-		const unopenablePasswords = new Map<
+		const unopenableSecrets = new Map<
 			OrgId,
-			{ readonly ciphertext: string | null; readonly atMs: number }
+			{
+				readonly passwordCiphertext: string | null
+				readonly accessCiphertext: string | null
+				readonly atMs: number
+			}
 		>()
 
+		const decryptCachedSecrets = (orgId: OrgId, cached: CachedChSettings) =>
+			Effect.all({
+				password: decryptStoredPassword(orgId, cached),
+				accessClientSecret: decryptStoredAccessSecret(orgId, cached),
+			})
+
 		/**
-		 * The cached settings with their password opened. The cache outlives a reseal and a key
-		 * rotation, so a triple that will not open is dropped and the row read again, once: `null`
-		 * when the row is gone by then.
+		 * Opens the cached password and Access secret, retrying once from Postgres on decrypt failure
+		 * so a stale cache entry survives key rotation or resealing.
 		 */
-		const openCachedPassword = (orgId: OrgId, cached: CachedChSettings) =>
-			decryptStoredPassword(orgId, cached).pipe(
-				Effect.map((password) => ({ settings: cached, password })),
+		const openCachedSecrets = (orgId: OrgId, cached: CachedChSettings) =>
+			decryptCachedSecrets(orgId, cached).pipe(
+				Effect.map(({ password, accessClientSecret }) => ({
+					settings: cached,
+					password,
+					accessClientSecret,
+				})),
 				Effect.catchTag("@maple/http/errors/OrgClickHouseSettingsEncryptionError", (error) =>
 					Effect.gen(function* () {
 						const nowMs = yield* Clock.currentTimeMillis
-						const marker = unopenablePasswords.get(orgId)
+						const marker = unopenableSecrets.get(orgId)
 						if (
 							marker !== undefined &&
-							marker.ciphertext === cached.chPasswordCiphertext &&
+							marker.passwordCiphertext === cached.chPasswordCiphertext &&
+							marker.accessCiphertext === cached.accessClientSecretCiphertext &&
 							nowMs - marker.atMs < UNOPENABLE_PASSWORD_RECHECK_MS
 						) {
 							return yield* error
@@ -1720,17 +1943,21 @@ export class OrgClickHouseSettingsService extends Context.Service<
 						yield* invalidateRuntimeConfigCache(orgId)
 						const fresh = yield* resolveCachedSettings(orgId)
 						if (fresh === null) return null
-						const password = yield* decryptStoredPassword(orgId, fresh).pipe(
+						const { password, accessClientSecret } = yield* decryptCachedSecrets(
+							orgId,
+							fresh,
+						).pipe(
 							Effect.tapError(() =>
 								Effect.sync(() =>
-									unopenablePasswords.set(orgId, {
-										ciphertext: fresh.chPasswordCiphertext,
+									unopenableSecrets.set(orgId, {
+										passwordCiphertext: fresh.chPasswordCiphertext,
+										accessCiphertext: fresh.accessClientSecretCiphertext,
 										atMs: nowMs,
 									}),
 								),
 							),
 						)
-						return { settings: fresh, password }
+						return { settings: fresh, password, accessClientSecret }
 					}),
 				),
 			)
@@ -1746,23 +1973,25 @@ export class OrgClickHouseSettingsService extends Context.Service<
 				if (cached === null) {
 					return Option.none<RuntimeBackendConfig>()
 				}
-				// Reads always use the org's ClickHouse when configured — we must NOT fall
-				// back to Tinybird here, or we'd hide data already written to CH. But the
-				// ingest gateway only *writes* to CH when `schema_version` matches the running
-				// `clickHouseSchemaVersion`, so a stale value means ingest is silently landing
-				// in Tinybird while we read CH. Surface that split as a span attribute for
-				// alerting; the schemaDiff path self-heals the value when the live schema is
-				// in sync.
+				// Reads use the org's ClickHouse when configured; annotate drift so stale
+				// schema_version rows surface in telemetry.
+				const { clickHouseSchemaVersion } = yield* loadClickHouseSchema
 				yield* Effect.annotateCurrentSpan(
 					"maple.clickhouse.schema_drift",
 					cached.schemaVersion !== clickHouseSchemaVersion,
 				)
-				const opened = yield* openCachedPassword(orgId, cached)
+				const opened = yield* openCachedSecrets(orgId, cached)
 				if (opened === null) {
 					return Option.none<RuntimeBackendConfig>()
 				}
-				const { settings, password } = opened
-				yield* validateClickHouseCredentialTransport(settings.chUrl, password).pipe(
+				const { settings, password, accessClientSecret } = opened
+				const accessClientId = Str.trim(settings.accessClientId ?? "")
+				const hasAccessCredentials = accessClientId.length > 0 && accessClientSecret.length > 0
+				yield* validateClickHouseCredentialTransport(
+					settings.chUrl,
+					password,
+					hasAccessCredentials,
+				).pipe(
 					Effect.mapError(
 						(cause) =>
 							new OrgClickHouseSettingsStoredConfigInvalidError({
@@ -1777,6 +2006,7 @@ export class OrgClickHouseSettingsService extends Context.Service<
 					user: settings.chUser,
 					password,
 					database: settings.chDatabase,
+					...(hasAccessCredentials ? { accessClientId, accessClientSecret } : undefined),
 				})
 			},
 		)
@@ -1804,20 +2034,18 @@ export class OrgClickHouseSettingsService extends Context.Service<
 			function* (orgId: OrgId) {
 				if (ignoreOrgClickHouse) return false
 				const row = yield* selectCachedRow(orgId)
-				return (
-					Option.isSome(row) &&
-					row.value.syncStatus === "connected" &&
-					row.value.schemaVersion === clickHouseSchemaVersion
-				)
+				if (Option.isNone(row) || row.value.syncStatus !== "connected") return false
+				const { clickHouseSchemaVersion } = yield* loadClickHouseSchema
+				return row.value.schemaVersion === clickHouseSchemaVersion
 			},
 		)
 
 		const collectorConfig = Effect.fn("OrgClickHouseSettingsService.collectorConfig")(function* (
 			orgId: OrgId,
-			roles: ReadonlyArray<RoleName>,
+			permissions: Policy.Grants,
 		) {
 			yield* Effect.annotateCurrentSpan("orgId", orgId)
-			yield* requireAdmin(roles)
+			yield* requireAdmin(permissions)
 			const row = yield* requireActiveRow(orgId)
 			const password = yield* decryptStoredPassword(row.orgId, row)
 			yield* validateClickHouseCredentialTransport(row.chUrl, password)
@@ -1849,5 +2077,8 @@ export class OrgClickHouseSettingsService extends Context.Service<
 		} satisfies OrgClickHouseSettingsServiceApi
 	}),
 }) {
-	static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(FetchHttpClient.layer))
+	static readonly layer = Layer.effect(this, this.make).pipe(
+		Layer.provide(Layer.mergeAll(AutumnClient.layer, BillingCustomerResolver.layer)),
+		Layer.provide(FetchHttpClient.layer),
+	)
 }

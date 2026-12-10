@@ -1,0 +1,601 @@
+---
+import GuidePage from "../../components/guides/GuidePage.astro";
+import Code from "../../components/guides/Code.astro";
+import { CONTRIBUTORS } from "../../lib/changelog-meta";
+
+const toc = [
+    { depth: 2, slug: "two-ways", text: "Two ways to trace a Worker" },
+    { depth: 2, slug: "native-export", text: "Set up the native OTLP export" },
+    { depth: 3, slug: "create-destinations", text: "Create the OTLP destinations" },
+    { depth: 3, slug: "observability-block", text: "The observability block" },
+    { depth: 3, slug: "native-troubleshooting", text: "When nothing arrives" },
+    { depth: 3, slug: "custom-spans", text: "Custom spans without an SDK" },
+    { depth: 3, slug: "native-limits", text: "What it does not do" },
+    { depth: 2, slug: "sdk", text: "Trace with the OpenTelemetry SDK" },
+    { depth: 2, slug: "bundled-stacks", text: "Why stacks stay bundled" },
+    { depth: 2, slug: "source-maps", text: "Source maps with Wrangler" },
+    { depth: 3, slug: "matching", text: "How a frame finds its map" },
+    { depth: 3, slug: "upload", text: "Upload on every deploy" },
+    { depth: 3, slug: "map-size", text: "The 10 MiB cap" },
+    { depth: 2, slug: "verify", text: "Verify and debug" },
+    { depth: 2, slug: "choosing", text: "Which to use" },
+];
+
+const nativeJsonc = `// wrangler.jsonc
+{
+  "observability": {
+    "traces": {
+      "enabled": true,
+      "destinations": ["maple-traces"]
+    },
+    "logs": {
+      "enabled": true,
+      "destinations": ["maple-logs"]
+    }
+  }
+}`;
+
+const nativeToml = `# wrangler.toml
+[observability.traces]
+enabled = true
+destinations = ["maple-traces"]
+
+[observability.logs]
+enabled = true
+destinations = ["maple-logs"]`;
+
+const nativeOptional = `"traces": {
+  "enabled": true,
+  "destinations": ["maple-traces"],
+  "head_sampling_rate": 0.1,
+  "persist": false
+}`;
+
+const nativeDeploy = `npx wrangler deploy`;
+
+const bundledStack = `Error: plan not found
+    at index.js:10925:60
+    at AsyncLocalStorageContextManager.with (index.js:9412:36)`;
+
+const wranglerInstall = `npm install @opentelemetry/api@1.9.1 @opentelemetry/sdk-trace-base@2.12.1 \\
+  @opentelemetry/exporter-trace-otlp-http@0.223.2 @opentelemetry/resources@2.12.1 \\
+  @opentelemetry/context-async-hooks@2.12.1
+
+npx wrangler secret put MAPLE_INGEST_KEY`;
+
+const wranglerConfig = `// wrangler.jsonc
+{
+  "name": "my-worker",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "upload_source_maps": true
+}`;
+
+const wranglerTelemetry = `// src/telemetry.ts
+import { context, SpanStatusCode, type Span } from "@opentelemetry/api"
+import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks"
+import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http"
+import { resourceFromAttributes } from "@opentelemetry/resources"
+import { BasicTracerProvider, BatchSpanProcessor } from "@opentelemetry/sdk-trace-base"
+
+export interface Env {
+  MAPLE_INGEST_KEY?: string
+  COMMIT_SHA?: string
+}
+
+export const SERVICE_NAME = "my-worker"
+
+// Built once per isolate, from the env of the first request.
+let provider: BasicTracerProvider | undefined
+
+export const telemetry = (env: Env) => {
+  if (provider === undefined) {
+    // Carries the active span across awaits, so a span opened inside another becomes its child.
+    context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable())
+    provider = new BasicTracerProvider({
+      resource: resourceFromAttributes({
+        "service.name": SERVICE_NAME,
+        ...(env.COMMIT_SHA ? { "service.version": env.COMMIT_SHA } : {}),
+        "deployment.environment.name": "production",
+      }),
+      // A missing key disables export. It never stops the Worker.
+      spanProcessors: env.MAPLE_INGEST_KEY
+        ? [
+            new BatchSpanProcessor(
+              new OTLPTraceExporter({
+                url: "https://ingest.maple.dev/v1/traces", // EU: https://ingest.eu.maple.dev/v1/traces
+                headers: { authorization: \`Bearer \${env.MAPLE_INGEST_KEY}\` },
+              }),
+            ),
+          ]
+        : [],
+    })
+  }
+  return { provider, tracer: provider.getTracer(SERVICE_NAME) }
+}
+
+export const recordError = (span: Span, error: unknown) => {
+  const err = error instanceof Error ? error : new Error(String(error))
+  span.recordException(err)
+  span.setStatus({ code: SpanStatusCode.ERROR, message: err.message })
+}`;
+
+const wranglerHandler = `// src/index.ts
+import { SpanKind } from "@opentelemetry/api"
+import { recordError, telemetry, type Env } from "./telemetry"
+
+export default {
+  async fetch(request, env, ctx) {
+    const { provider, tracer } = telemetry(env)
+    const url = new URL(request.url)
+    return tracer.startActiveSpan(
+      \`\${request.method} \${url.pathname}\`,
+      { kind: SpanKind.SERVER },
+      async (span) => {
+        try {
+          const response = await handle(request, env)
+          span.setAttribute("http.response.status_code", response.status)
+          return response
+        } catch (error) {
+          recordError(span, error)
+          span.setAttribute("http.response.status_code", 500)
+          return new Response("Internal Server Error", { status: 500 })
+        } finally {
+          span.end()
+          ctx.waitUntil(provider.forceFlush())
+        }
+      },
+    )
+  },
+} satisfies ExportedHandler<Env>
+
+async function handle(request: Request, env: Env): Promise<Response> {
+  const { tracer } = telemetry(env)
+  // A child of the request's span: the context manager knows which span is active.
+  return tracer.startActiveSpan("load plan", async (span) => {
+    try {
+      if (new URL(request.url).pathname === "/fail") throw new Error("plan not found")
+      return new Response("ok")
+    } finally {
+      span.end()
+    }
+  })
+}`;
+
+const wranglerDeploy = `- name: Deploy and upload source maps
+  run: |
+    curl -fsSL https://maple.dev/cli/install | sh
+    npx wrangler deploy --outdir dist --var COMMIT_SHA:$GITHUB_SHA
+    maple sourcemaps upload dist --service my-worker --release $GITHUB_SHA
+  env:
+    CLOUDFLARE_API_TOKEN: \${{ secrets.CLOUDFLARE_API_TOKEN }}
+    CLOUDFLARE_ACCOUNT_ID: \${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    MAPLE_API_URL: https://api.maple.dev # EU: https://api.eu.maple.dev
+    MAPLE_API_TOKEN: \${{ secrets.MAPLE_API_TOKEN }}`;
+
+const uploadFirst = `npx wrangler deploy --dry-run --outdir dist --var COMMIT_SHA:$GITHUB_SHA
+maple sourcemaps upload dist --service my-worker --release $GITHUB_SHA
+npx wrangler deploy --var COMMIT_SHA:$GITHUB_SHA`;
+
+const curlUpload = `curl --fail-with-body -X POST "$MAPLE_API_URL/v2/source_maps?minified_path=index.js&service=my-worker&version=$GITHUB_SHA" \\
+  -H "Authorization: Bearer $MAPLE_API_TOKEN" \\
+  -H "Content-Type: application/json" \\
+  --data-binary @dist/index.js.map`;
+
+const stripSources = `jq -c 'del(.sourcesContent)' dist/index.js.map > dist/index.js.map.tmp && mv dist/index.js.map.tmp dist/index.js.map`;
+
+const faqs = [
+    {
+        question: "How do I trace a Cloudflare Worker with OpenTelemetry?",
+        answer:
+            "There are two ways. Workers Observability can export the runtime's own spans and logs over OTLP with no code changes. Or run the OpenTelemetry JS SDK inside the Worker: build a tracer provider with an OTLP HTTP exporter, register a context manager, wrap the fetch handler in a server span, and flush with ctx.waitUntil(provider.forceFlush()) after the response.",
+    },
+    {
+        question: "How do I create an OTLP destination for Cloudflare Workers?",
+        answer:
+            "In the Cloudflare dashboard go to Observability, then Destinations, and select Add destination. Give it a name, pick Traces or Logs, enter the OTLP endpoint for that signal, add an Authorization header and select Save. Cloudflare sends a test export before it saves. Then list the destination's name in the observability block of each Worker's Wrangler config and redeploy.",
+    },
+    {
+        question: "Does Cloudflare Workers support OpenTelemetry natively?",
+        answer:
+            "Yes. Workers Observability exports traces and logs over OTLP to any endpoint that accepts OTLP over HTTP with JSON encoding. The runtime records spans for handlers, outbound fetch calls and binding calls, and Cloudflare has a tracing API for custom spans. Metrics are not exported this way.",
+    },
+    {
+        question: "Why is my Worker's stack trace still minified with upload_source_maps on?",
+        answer:
+            "upload_source_maps sends the map to Cloudflare, which uses it to remap stacks in its own real-time logs and Tail Workers. The stack your code reads from the error is unchanged, and that string is what your telemetry sends. The backend that receives the stack needs its own copy of the map.",
+    },
+    {
+        question: "Where does Wrangler write the source map?",
+        answer:
+            "Run wrangler deploy with --outdir. Wrangler writes the bundle it uploads into that directory with its map beside it, unless upload_source_maps is false. An entry file src/index.ts gives index.js and index.js.map.",
+    },
+    {
+        question: "Why are my Worker's child spans separate traces?",
+        answer:
+            "No context manager is registered. A tracer provider alone does not track the active span, so a span opened inside the handler gets no parent. Register AsyncLocalStorageContextManager from @opentelemetry/context-async-hooks once per isolate and turn on the nodejs_compat flag.",
+    },
+    {
+        question: "Why do my Worker's spans never arrive?",
+        answer:
+            "With the SDK, most often the export was never flushed. A Worker has no long-lived process, so a batch span processor's timer may never fire. End the span, then call ctx.waitUntil(provider.forceFlush()). Also check that the ingest key secret is set on the deployed Worker. With the native export, check that the destination names in the Wrangler config match the dashboard exactly and that the Worker was redeployed.",
+    },
+    {
+        question: "What should service.version be on a Cloudflare Worker?",
+        answer:
+            "The same release id you upload the source maps under, usually the git commit. In Maple a Worker's map is found by service name, release and file path, so a Worker that reports no service.version, or a different one, gets no mapped frames.",
+    },
+    {
+        question: "How large can a Worker source map be?",
+        answer:
+            "Maple refuses a map over 10 MiB. Most of a large map is sourcesContent, the copy of every source file. Removing it keeps the file, function and line mapping and only removes the code shown around the line.",
+    },
+];
+---
+
+<GuidePage
+    pageTitle="Cloudflare Workers tracing with OpenTelemetry | Maple"
+    description="Trace a Cloudflare Worker with OpenTelemetry: set up OTLP destinations for the native export, run the JS SDK with Wrangler, and upload source maps."
+    title="Cloudflare Workers tracing with OpenTelemetry"
+    lede="Trace a plain Worker deployed with Wrangler. Set up Cloudflare's native OTLP export step by step, add the OpenTelemetry JS SDK for a release you control and errors with their stack, and upload source maps so error stacks name your files."
+    category="Cloudflare Workers"
+    readMinutes={13}
+    published="2026-11-29"
+    modified="2026-11-29"
+    author={CONTRIBUTORS.makisuo}
+    toc={toc}
+    faqs={faqs}
+>
+    <section>
+        <p>
+            A <strong>Cloudflare Worker</strong> is harder to trace than a server process for two reasons. It has no long-lived process, so nothing exports spans in the background unless you ask the runtime to wait. And it ships as one bundled file, so an error's stack trace names a position in <code>index.js</code>, not the file you wrote.
+        </p>
+        <p>
+            This guide is for a Worker written in plain TypeScript or JavaScript and deployed with <code>wrangler deploy</code>. It covers the native OTLP export, the OpenTelemetry JS SDK, and source maps. The examples send to Maple, but the tracing code is plain OpenTelemetry and works with any OTLP endpoint.
+        </p>
+        <div class="guide-callout">
+            <p class="guide-kicker">Using Effect and Alchemy?</p>
+            <p>
+                A Worker written with Effect and deployed with Alchemy needs less code than this. See <a href="/guides/effect-alchemy-cloudflare-workers-tracing">Effect and Alchemy on Cloudflare Workers: OpenTelemetry tracing</a>.
+            </p>
+        </div>
+        <div class="guide-takeaways">
+            <p class="guide-kicker">Key takeaways</p>
+            <ul>
+                <li>Spans leave a Worker in one of two ways: Cloudflare's native OTLP export, or an SDK in your code that you flush with <code>ctx.waitUntil</code>.</li>
+                <li>The native export is configured in two places: destinations in the Cloudflare dashboard, and an <code>observability</code> block in the Wrangler config.</li>
+                <li>With an SDK, register a context manager, or child spans become separate traces.</li>
+                <li>Cloudflare's <code>upload_source_maps</code> only remaps stacks in Cloudflare's own logs. The stack your telemetry sends still points at the bundle.</li>
+                <li>Your tracing backend needs its own copy of the map. Maple finds it by service, release and file path.</li>
+                <li>Set <code>service.version</code> on the Worker to the release you upload the maps under. The git commit works for both.</li>
+                <li>Keep each map under 10 MiB. Removing <code>sourcesContent</code> is usually enough.</li>
+            </ul>
+        </div>
+    </section>
+
+    <section id="two-ways" class="scroll-mt-24">
+        <h2>Two ways to trace a Cloudflare Worker</h2>
+        <p>
+            A trace needs spans, and something has to record them and send them. On Workers there are two sources. The runtime can record spans itself, or your code can record them with an OpenTelemetry SDK. Both send OTLP over HTTP, and one Worker can use both.
+        </p>
+        <div class="guide-table">
+            <table>
+                <thead><tr><th></th><th>Native OTLP export</th><th>OpenTelemetry JS SDK</th></tr></thead>
+                <tbody>
+                    <tr><td>Code changes</td><td>None</td><td>A tracer provider and a wrapped handler</td></tr>
+                    <tr><td>Spans you get</td><td>Handler, outbound <code>fetch</code>, binding calls and RPC, plus custom spans through Cloudflare's tracing API</td><td>The ones your code opens</td></tr>
+                    <tr><td>Logs</td><td><code>console</code> output and invocation logs</td><td>Not covered in this guide</td></tr>
+                    <tr><td>Flush</td><td>Handled by the runtime</td><td><code>ctx.waitUntil(provider.forceFlush())</code></td></tr>
+                    <tr><td><code>service.version</code> you control</td><td>Not verified</td><td>Yes, on the resource</td></tr>
+                    <tr><td>Error stack on the span</td><td>Not verified</td><td>Yes, with <code>recordException</code></td></tr>
+                </tbody>
+            </table>
+        </div>
+        <p>
+            Start with the native export if you want to see requests and subrequests today. It can carry your own spans too. Add the SDK when you need a <code>service.version</code> you set yourself and errors recorded with their stack, which is what source maps need. The next two sections set up each one.
+        </p>
+    </section>
+
+    <section id="native-export" class="scroll-mt-24">
+        <h2>Set up Cloudflare's native OTLP export</h2>
+        <p>
+            Workers Observability can export a Worker's traces and logs to any OTLP endpoint. The runtime records the spans, so there is no SDK to install and no flush to get right. You get a span for each <code>fetch</code>, <code>scheduled</code> and <code>queue</code> invocation, for each outbound <code>fetch</code> call and for each binding call such as KV, R2 and Durable Objects, plus <code>console</code> output as logs. Metrics are not exported this way.
+        </p>
+        <p>You need:</p>
+        <ul class="guide-list">
+            <li><strong>Wrangler 4.35.0 or later.</strong> That is the first release whose config schema has <code>observability.traces</code> and <code>destinations</code>. We found it by checking the schema of each published release, not from Cloudflare's docs.</li>
+            <li>A private ingest key, which starts with <code>maple_sk_</code>, from <strong>Settings → Ingestion</strong> in Maple.</li>
+        </ul>
+
+        <p>
+            Cloudflare's export docs name no plan requirement, as of November 29, 2026. What costs money is the copy Cloudflare keeps. From December 1, 2026, Workers logs and traces that Cloudflare stores count toward the account's Observability ingestion and storage usage, on Free and Paid plans. The allowances and rates are on <a href="https://developers.cloudflare.com/observability/pricing/" target="_blank" rel="noopener noreferrer">Cloudflare's pricing page</a>. Setting <code>persist</code> to <code>false</code>, shown below, exports without storing that copy.
+        </p>
+
+        <h3 id="create-destinations" class="scroll-mt-24">Create the OTLP destinations in the Cloudflare dashboard</h3>
+        <p>
+            A destination is a named OTLP endpoint with its headers. It carries one signal, so you create two: one for traces and one for logs.
+        </p>
+        <ol class="guide-list">
+            <li>In the Cloudflare dashboard, go to <strong>Observability → Destinations</strong>. This is at the account level, not inside a Worker.</li>
+            <li>Select <strong>Add destination</strong>, fill in the traces column below, and select <strong>Save</strong>.</li>
+            <li>Select <strong>Add destination</strong> again, fill in the logs column, and select <strong>Save</strong>.</li>
+        </ol>
+        <div class="guide-table">
+            <table>
+                <thead><tr><th>Field</th><th>Traces destination</th><th>Logs destination</th></tr></thead>
+                <tbody>
+                    <tr><td>Destination name</td><td><code>maple-traces</code></td><td><code>maple-logs</code></td></tr>
+                    <tr><td>Destination type</td><td>Traces</td><td>Logs</td></tr>
+                    <tr><td>OTLP endpoint</td><td><code>https://ingest.maple.dev/v1/traces</code></td><td><code>https://ingest.maple.dev/v1/logs</code></td></tr>
+                    <tr><td>Custom headers</td><td colspan="2"><code>Authorization</code>: <code>Bearer YOUR_INGEST_KEY</code></td></tr>
+                </tbody>
+            </table>
+        </div>
+        <p>
+            Cloudflare sends a test export with those headers before it saves the destination. A wrong key or endpoint fails here, at save, not later.
+        </p>
+        <p>
+            An EU organization uses the EU host in both destinations: <code>https://ingest.eu.maple.dev/v1/traces</code> and <code>https://ingest.eu.maple.dev/v1/logs</code>. A key from one region is refused by the other.
+        </p>
+        <p>
+            Destinations belong to the Cloudflare account, not to one Worker. You create these two once, and every Worker in the account can reference them by name.
+        </p>
+
+        <h3 id="observability-block" class="scroll-mt-24">Reference them in wrangler.jsonc or wrangler.toml</h3>
+        <p>
+            Creating a destination sends nothing by itself. Each Worker opts in with an <code>observability</code> block in its Wrangler config. The names in <code>destinations</code> must match the destination names exactly.
+        </p>
+        <Code title="wrangler.jsonc" code={nativeJsonc} lang="json" />
+        <p>The same in TOML:</p>
+        <Code title="wrangler.toml" code={nativeToml} />
+        <p>Then redeploy. Cloudflare says events may take several minutes to reach the destination.</p>
+        <Code code={nativeDeploy} lang="shell" />
+        <p>
+            Both blocks also take <code>head_sampling_rate</code>, the share of invocations to record from <code>0</code> to <code>1</code>, and <code>persist</code>. Setting <code>persist</code> to <code>false</code> sends the data only to your destination and not to Cloudflare's own dashboard.
+        </p>
+        <Code code={nativeOptional} lang="json" />
+        <p>
+            To check it, send a few requests, wait a few minutes and open <strong>Explore → Traces</strong> in Maple. Cloudflare names the service after the Worker script. The <a href="/docs/guides/instrumentation-cloudflare-workers">native export docs</a> list every span and attribute you get.
+        </p>
+
+        <h3 id="native-troubleshooting" class="scroll-mt-24">When nothing arrives</h3>
+        <div class="guide-table">
+            <table>
+                <thead><tr><th>Symptom</th><th>Cause</th></tr></thead>
+                <tbody>
+                    <tr><td>The destination's status is <strong>Never run</strong></td><td>Cloudflare has delivered nothing yet. A name in <code>destinations</code> does not match the dashboard exactly, the Worker was not redeployed after the change, it has had no traffic, the sampling rate is too low, or Wrangler is older than 4.35.0 and does not know the <code>traces</code> and <code>destinations</code> keys</td></tr>
+                    <tr><td>The destination's status is <strong>Error</strong>, or saving it fails</td><td>Cloudflare could not deliver. The endpoint is wrong, the key is wrong or belongs to the other region, or the header value is not <code>Bearer </code> followed by the key. Maple's ingest answers <code>401</code> for a bad key</td></tr>
+                    <tr><td>Traces arrive but logs do not, or the reverse</td><td>A destination's type does not match its path: <strong>Traces</strong> goes with <code>/v1/traces</code>, <strong>Logs</strong> with <code>/v1/logs</code></td></tr>
+                </tbody>
+            </table>
+        </div>
+
+        <h3 id="custom-spans" class="scroll-mt-24">Custom spans without an SDK</h3>
+        <p>
+            The native export is not limited to the spans the runtime records. Cloudflare documents a tracing API for your own spans: <code>import &#123; tracing &#125; from "cloudflare:workers"</code>, or <code>ctx.tracing</code> in a handler. <code>tracing.enterSpan(name, callback)</code> opens a span that ends when the callback returns or its promise settles. <code>startActiveSpan</code>, <code>startSpan</code> and <code>getActiveSpan</code> cover manual cases. A custom span nests under the active span, and <code>fetch</code> and binding calls made inside it become its children. Spans take attributes, a status and <code>recordException</code>.
+        </p>
+        <p>
+            Custom spans need <code>observability.traces.enabled</code> set to <code>true</code>. Cloudflare's page names no compatibility date, but Alchemy's source treats <code>2026-07-28</code> as the earliest date that has <code>tracing.startActiveSpan</code>, and the config in this guide uses <code>2025-09-01</code>. Use a recent <code>compatibility_date</code> before you try it.
+        </p>
+        <p>
+            Cloudflare documents that <code>recordException</code> with an <code>Error</code> records its name, message and stack on an event that appears in OpenTelemetry exports. Workers tracing is in open beta. We have not run custom spans against Maple, so the attribute names on arrival are not verified. If spans for your own logic are all you need, try it before adding an SDK.
+        </p>
+
+        <h3 id="native-limits" class="scroll-mt-24">What the native export does not do</h3>
+        <p>Its limits, as of this writing:</p>
+        <ul class="guide-list">
+            <li><strong>Traces stop at the Worker.</strong> Cloudflare says trace IDs are not propagated to services outside of Cloudflare, so a backend the Worker calls starts its own trace.</li>
+            <li><strong>Some spans show 0 ms.</strong> The runtime only advances the clock on I/O, as a Spectre mitigation, so pure CPU work between two I/O calls has no duration.</li>
+            <li><strong>Any non-2xx response is an error span.</strong> That includes a 404 from a bot. Maple opens no error issue for a 4xx span with no exception attached, so this stays out of the issue list.</li>
+            <li><strong>Names can change.</strong> Cloudflare's tracing is in beta and its span and attribute names are not final.</li>
+        </ul>
+        <div class="guide-callout">
+            <p class="guide-kicker">Not verified for source maps</p>
+            <p>
+                A mapped stack needs two things on each error: an <code>exception</code> event with <code>exception.stacktrace</code> on the span, and a <code>service.version</code> that equals the release the maps were uploaded under. Cloudflare documents that <code>recordException</code> on a custom span exports the stack. We have not verified under which attribute names it reaches Maple, or that the native export lets you set <code>service.version</code>. We make no claim either way. With the SDK you set <code>service.version</code> in code and we have seen the stack arrive, which is why the source map setup below uses it.
+            </p>
+        </div>
+        <p>
+            When you run both, keep the native export for binding and subrequest spans and for <code>console</code> logs, and use the SDK for the release and for errors. Two things to know. Give the SDK the Worker script's name as <code>service.name</code> if you want one service in the list. And we have not verified that the runtime's spans and the SDK's spans share a trace ID, so check that on your own Worker before relying on it.
+        </p>
+    </section>
+
+    <section id="sdk" class="scroll-mt-24">
+        <h2>Trace a Worker with the OpenTelemetry JS SDK</h2>
+        <p>
+            The second source is an SDK in your own code. Its case here is narrow: the resource carries a <code>service.version</code> you set, and <code>recordException</code> puts the error's stack on the span (see What we ran, below). You build a tracer provider with an OTLP HTTP exporter, open a server span around the handler, and add child spans and attributes where you want them. Three things differ from a Node.js server:
+        </p>
+        <ul class="guide-list">
+            <li><strong>Flush per request.</strong> A batch processor's timer cannot be relied on after the response is sent. End the span, then pass the flush to <code>ctx.waitUntil</code>, which keeps the invocation alive until the export finishes without delaying the response.</li>
+            <li><strong>Build the provider lazily.</strong> Secrets and variables arrive in <code>env</code> on the first request, not at module load. Create the provider on first use and keep it in a module variable, so one isolate reuses it.</li>
+            <li><strong>Register a context manager.</strong> A bare tracer provider does not know which span is active. Without <code>AsyncLocalStorageContextManager</code>, a span you open inside the handler has no parent and shows up as its own trace. It needs the <code>nodejs_compat</code> flag: without the flag the build fails on a Node.js import.</li>
+        </ul>
+        <p>
+            Install the packages at these versions and store the ingest key as a secret:
+        </p>
+        <Code code={wranglerInstall} lang="shell" />
+        <p>
+            The versions are pinned on purpose. On November 29, 2026, installing these package names without versions fails with npm's <code>ERESOLVE</code>: the 2.x line of <code>@opentelemetry/sdk-trace-base</code> (2.12.x) needs <code>@opentelemetry/api</code> below 1.10.0, and the newest <code>@opentelemetry/api</code> is 1.10.0. The 3.x line moved the tracing SDK to a new package with renamed classes, and the code below is written for 2.x.
+        </p>
+        <p>
+            Turn on <code>nodejs_compat</code> and source maps. Wrangler writes a <code>.map</code> file next to the bundle unless <code>upload_source_maps</code> is <code>false</code>. From Wrangler 4.150.0 it also uploads the map to Cloudflare by default, and <code>true</code> only makes a map it cannot resolve fail the deploy. On earlier versions <code>true</code> is what turns the upload on.
+        </p>
+        <Code title="wrangler.jsonc" code={wranglerConfig} lang="json" />
+        <p>
+            The tracer provider and the context manager are set up once per isolate. The resource carries <code>service.name</code> and <code>service.version</code>:
+        </p>
+        <Code title="src/telemetry.ts" code={wranglerTelemetry} lang="typescript" />
+        <p>
+            The handler opens a server span, records errors on it, and flushes after the response. <code>handle</code> opens a second span, which becomes a child of the first:
+        </p>
+        <Code title="src/index.ts" code={wranglerHandler} lang="typescript" />
+        <p>
+            <code>span.recordException</code> writes <code>exception.type</code>, <code>exception.message</code> and <code>exception.stacktrace</code> on an <code>exception</code> event. Maple reads that event to open an issue. The stack on it is the bundled one, which the rest of this guide fixes.
+        </p>
+        <div class="guide-callout">
+            <p class="guide-kicker">What we ran</p>
+            <p>
+                We ran this code as printed under <code>wrangler dev</code> with Wrangler 4.169.0 and the package versions above, with only the exporter URL changed to a local HTTP listener. Each request produced one OTLP <code>POST</code> to <code>/v1/traces</code> with the <code>Authorization</code> header. The <code>load plan</code> span had the request span as its parent, in the same trace. A request to <code>/fail</code> produced an <code>exception</code> event with the stack on the request span. We have not run it as a deployed Worker against Maple's ingest.
+            </p>
+        </div>
+    </section>
+
+    <section id="bundled-stacks" class="scroll-mt-24">
+        <h2>Why a Worker's stack trace stays bundled</h2>
+        <p>
+            Wrangler deploys a Worker as a bundle. Your TypeScript files and their dependencies become one JavaScript file, <code>index.js</code> for an entry file <code>src/index.ts</code>. When code in that bundle throws, the engine builds <code>error.stack</code> from what it is running, which is the bundle:
+        </p>
+        <Code title="Illustrative" code={bundledStack} output />
+        <p>
+            The positions are correct and useless. Wrangler does not minify unless you set <code>minify</code>, so the frame points at a line deep inside <code>index.js</code>, here line 10925 of a bundle that is mostly the SDK. With <code>"minify": true</code> the bundle is one or two long lines and the column carries the position. Either way it is the bundle, not your file. The path in front of <code>index.js</code> depends on where the code runs, which is why the upload below matches on the end of the path. A source map is the file that says which original file, line and name a position came from.
+        </p>
+        <p>
+            Cloudflare has source map support of its own. Wrangler sends the map to Cloudflare with the deploy, by default from 4.150.0. Cloudflare uses it to remap stacks in its real-time logs and in Tail Workers. It does not change what your code sees.
+        </p>
+        <p>
+            That matters for tracing, because the stack your telemetry sends is the string your code read from the error. <code>span.recordException(err)</code> copies <code>err.stack</code> into <code>exception.stacktrace</code> as is. So a Worker with <code>upload_source_maps</code> on shows mapped stacks in Cloudflare's logs and bundled stacks everywhere else. The backend that receives the spans has to do the mapping itself, with a map you give it.
+        </p>
+    </section>
+
+    <section id="source-maps" class="scroll-mt-24">
+        <h2>Source maps for a Worker deployed with Wrangler</h2>
+        <p>
+            The fix has two halves. Wrangler writes a map for the bundle, and the deploy step uploads that map to the backend. The map does not need to be public: it sits next to the bundle on the build machine and never ships to users.
+        </p>
+
+        <h3 id="matching" class="scroll-mt-24">How a frame finds its map</h3>
+        <p>
+            A backend holds many maps: one per file, per service, per deploy. For each stack frame it has to pick the right one. Browser bundles can carry a debug id that names the map directly. Worker telemetry reports no debug ids, so in Maple a Worker's map is matched on three values:
+        </p>
+        <div class="guide-table">
+            <table>
+                <thead><tr><th>Value</th><th>On the error</th><th>On the upload</th></tr></thead>
+                <tbody>
+                    <tr><td>Service</td><td><code>service.name</code> on the span's resource</td><td><code>--service</code></td></tr>
+                    <tr><td>Release</td><td><code>service.version</code> on the span's resource</td><td><code>--release</code></td></tr>
+                    <tr><td>Path</td><td>The file path in the stack frame</td><td>The JS file's path inside the <code>--outdir</code> directory</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <p>
+            The path match is by suffix on whole segments. A map uploaded as <code>index.js</code> matches a frame at <code>file:///bundle/index.js</code>, and <code>assets/app.js</code> matches <code>https://cdn.example.com/static/assets/app.js</code>, but <code>app.js</code> does not match <code>assets/myapp.js</code>.
+        </p>
+        <p>
+            The release is the part that goes wrong most often. The rule is short: <strong><code>service.version</code> must equal the release the maps were uploaded under</strong>. A bundle changes on every deploy, so a map only fits the deploy it was built with. Use one value for both, and make it something both the Worker and the upload step can read. The git commit is the usual choice. A Worker that reports no <code>service.version</code> gets no mapped frames, whatever was uploaded.
+        </p>
+        <p>
+            Maple applies maps when an issue is shown. The stored error keeps the raw stack as the Worker sent it, and the issue page has a <strong>Raw</strong> view of it. More detail is in the <a href="/docs/errors/source-maps">source maps docs</a>.
+        </p>
+
+        <h3 id="upload" class="scroll-mt-24">Set the release and upload on every deploy</h3>
+        <p>
+            The tracer provider above reads <code>service.version</code> from the <code>COMMIT_SHA</code> variable. Pass the commit to the Worker with <code>--var</code>, build to a directory with <code>--outdir</code>, then upload that directory under the same commit. A deploy without the <code>--var</code> flag removes the variable, so pass it every time.
+        </p>
+        <Code title="GitHub Actions step" code={wranglerDeploy} lang="yaml" />
+        <ul class="guide-list">
+            <li><code>--outdir dist</code> makes Wrangler write the bundle it uploads with its map beside it. The bundle is named after the entry file, so <code>src/index.ts</code> gives <code>index.js</code> and <code>index.js.map</code>.</li>
+            <li><code>--service</code> is the <code>service.name</code> on the resource. <code>--release</code> is the value passed as <code>COMMIT_SHA</code>. Without <code>--release</code>, the CLI uses <code>git rev-parse HEAD</code> in <code>dist</code>, which equals <code>GITHUB_SHA</code> only when CI builds that same commit.</li>
+            <li><code>MAPLE_API_TOKEN</code> is an API key with the <code>source_maps:write</code> scope, created by an engineer or admin under <strong>Settings → Keys</strong>. It is not the ingest key.</li>
+            <li>The upload needs the Maple CLI 0.6.0 or later. It exits non-zero when nothing uploads or an upload fails, so CI stops there.</li>
+        </ul>
+        <div class="guide-callout">
+            <p class="guide-kicker">Check the frame path</p>
+            <p>
+                The map uploads under the path <code>index.js</code>, with no URL prefix. We expect a deployed Worker's frames to read <code>index.js</code> or <code>file:///bundle/index.js</code>, and both match. That is an assumption, not something we have measured on every Wrangler version. If frames stay unmapped, open the issue's <strong>Raw</strong> stack and compare the path there with the uploaded one.
+            </p>
+        </div>
+        <p>
+            This step deploys first. If the upload then fails, the Worker is live without maps for that release. Maple applies maps when an issue is shown, so running the upload again with the same release fixes the stacks that already arrived. To never have that gap, build without deploying, upload, then deploy:
+        </p>
+        <Code code={uploadFirst} lang="shell" />
+        <p>
+            This builds twice. With Wrangler 4.169.0, two builds of the same source gave a byte-identical <code>index.js</code> and identical mappings, so the map from the first build fits the second. Check that on your own project before relying on it.
+        </p>
+        <p>Without the CLI, one request per map does the upload. <code>MAPLE_API_URL</code> is your region's API, <code>https://api.maple.dev</code> or <code>https://api.eu.maple.dev</code>, and <code>--fail-with-body</code> makes CI fail on a rejected upload:</p>
+        <Code code={curlUpload} lang="shell" />
+
+        <h3 id="map-size" class="scroll-mt-24">The 10 MiB cap and sourcesContent</h3>
+        <p>
+            Maple refuses a map over 10 MiB, and the CLI skips such a map with a warning. A Worker that bundles many dependencies can pass that size. Most of the weight is <code>sourcesContent</code>, a copy of every original source file embedded in the map so a tool can show the code around a line.
+        </p>
+        <p>
+            The mappings themselves are small. Remove <code>sourcesContent</code> before the upload and frames still resolve to your file, function and line. What you lose is the code excerpt on the issue page.
+        </p>
+        <Code code={stripSources} lang="shell" />
+    </section>
+
+    <section id="verify" class="scroll-mt-24">
+        <h2>Verify and debug</h2>
+        <ol class="guide-list">
+            <li>Deploy. The upload prints <code>uploaded index.js</code> with the map's size.</li>
+            <li>Request <code>/fail</code>, the path where the sample's <code>handle</code> throws. It answers 500.</li>
+            <li>In <strong>Explore → Traces</strong>, open the request's trace. The <code>load plan</code> span sits under the request span. The request span has an <code>exception</code> event, and its resource has <code>service.version</code> equal to the commit.</li>
+            <li>Open the issue in <strong>Errors</strong>. The stack trace should show <strong>Source mapped</strong>, with frames in your <code>src/</code> files. <strong>Raw</strong> shows the bundled stack the Worker sent, in <code>index.js</code>.</li>
+        </ol>
+        <p>When a step fails, the cause is nearly always one of these:</p>
+        <div class="guide-table">
+            <table>
+                <thead><tr><th>Symptom</th><th>Cause</th></tr></thead>
+                <tbody>
+                    <tr><td>Every span is its own trace</td><td>No context manager is registered, or <code>nodejs_compat</code> is missing</td></tr>
+                    <tr><td>No traces at all</td><td><code>MAPLE_INGEST_KEY</code> is not set on the deployed Worker (<code>npx wrangler secret list</code>), or <code>ctx.waitUntil(provider.forceFlush())</code> is never reached</td></tr>
+                    <tr><td>Frames stay bundled</td><td><code>service.version</code> on the error differs from the uploaded release or is missing (a deploy without <code>--var COMMIT_SHA:…</code>), or <code>service.name</code> differs from <code>--service</code></td></tr>
+                    <tr><td>Service and release match, frames still bundled</td><td>The frame's path in the <strong>Raw</strong> stack does not end with the uploaded path</td></tr>
+                    <tr><td>No issue to look at</td><td>The error was caught and answered without <code>recordException</code>, so there is no stack to map</td></tr>
+                    <tr><td>Frames map but show no code</td><td>The map has no <code>sourcesContent</code>, which is expected after removing it</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <p>
+            To compare the two sides, list what was uploaded with <code>GET /v2/source_maps?service=my-worker</code> and read the span's resource attributes next to it. The CLI's own skip messages are explained in the <a href="/docs/guides/cloudflare-workers-wrangler#troubleshooting">Wrangler docs page</a>.
+        </p>
+    </section>
+
+    <section id="choosing" class="scroll-mt-24">
+        <h2>Which to use</h2>
+        <div class="guide-table">
+            <table>
+                <thead><tr><th>Situation</th><th>Approach</th></tr></thead>
+                <tbody>
+                    <tr><td>You want request, subrequest and binding spans with no code changes</td><td>The native OTLP export, with two destinations</td></tr>
+                    <tr><td>You also want spans for your own logic, and nothing else</td><td>The native export with Cloudflare's custom spans API (beta, not verified against Maple)</td></tr>
+                    <tr><td>You want error stacks mapped to source, under a release you set</td><td>The OpenTelemetry JS SDK and <code>maple sourcemaps upload</code></td></tr>
+                    <tr><td>You want mapped errors and the runtime's binding spans</td><td>The SDK and the native export together</td></tr>
+                    <tr><td>The Worker is written with Effect and deployed with Alchemy</td><td>The <a href="/guides/effect-alchemy-cloudflare-workers-tracing">Effect and Alchemy guide</a></td></tr>
+                </tbody>
+            </table>
+        </div>
+        <p>
+            Whichever you pick, two rules stay the same: flush before the invocation ends, and upload each deploy's maps under the release its Worker reports.
+        </p>
+
+        <div class="guide-maple">
+            <p class="guide-kicker">Maple</p>
+            <h3>Set it up step by step</h3>
+            <p>The docs have each path as a reference page, with prerequisites, EU endpoints and troubleshooting.</p>
+            <div class="mt-6 flex flex-wrap gap-3">
+                <a href="/docs/guides/cloudflare-workers-wrangler" class="guide-button guide-button--primary">Worker with Wrangler</a>
+                <a href="/docs/guides/instrumentation-cloudflare-workers" class="guide-button">Native OTLP export</a>
+                <a href="/docs/errors/source-maps" class="guide-button">Source maps</a>
+            </div>
+        </div>
+    </section>
+
+    <section class="guide-sources">
+        <h2>Sources and further reading</h2>
+        <ul>
+            <li><a href="https://developers.cloudflare.com/observability/export/opentelemetry/" target="_blank" rel="noopener noreferrer">Cloudflare docs: Export to OpenTelemetry destinations</a></li>
+            <li><a href="https://developers.cloudflare.com/workers/observability/opentelemetry-export/" target="_blank" rel="noopener noreferrer">Cloudflare docs: OpenTelemetry export for Workers</a></li>
+            <li><a href="https://developers.cloudflare.com/workers/observability/traces/known-limitations/" target="_blank" rel="noopener noreferrer">Cloudflare docs: Tracing known limitations</a></li>
+            <li><a href="https://developers.cloudflare.com/workers/observability/traces/custom-spans/" target="_blank" rel="noopener noreferrer">Cloudflare docs: Custom spans</a></li>
+            <li><a href="https://developers.cloudflare.com/observability/pricing/" target="_blank" rel="noopener noreferrer">Cloudflare docs: Observability pricing</a></li>
+            <li><a href="https://developers.cloudflare.com/workers/observability/source-maps/" target="_blank" rel="noopener noreferrer">Cloudflare docs: Source maps and stack traces</a></li>
+            <li><a href="https://opentelemetry.io/docs/specs/semconv/exceptions/exceptions-spans/" target="_blank" rel="noopener noreferrer">OpenTelemetry: Semantic conventions for exceptions on spans</a></li>
+            <li><a href="/guides/effect-alchemy-cloudflare-workers-tracing">Guide: Effect and Alchemy on Cloudflare Workers</a></li>
+            <li><a href="/docs/guides/instrumentation-cloudflare-workers">Maple docs: Cloudflare Workers instrumentation (native export)</a></li>
+            <li><a href="/docs/guides/cloudflare-workers-wrangler">Maple docs: Cloudflare Worker with Wrangler</a></li>
+            <li><a href="/docs/errors/source-maps">Maple docs: Source maps</a></li>
+        </ul>
+    </section>
+</GuidePage>

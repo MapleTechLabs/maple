@@ -26,7 +26,7 @@ import {
 	storeMarkerPath,
 	UNVERSIONED_STORE,
 } from "@maple/local-server/store-version"
-import { durableWrite } from "@maple/local-server/durable-files"
+import { durableJson } from "@maple/local-server/durable-files"
 import {
 	abandonLocalStoreMigration,
 	localMigrationIsIncomplete,
@@ -122,7 +122,6 @@ import {
 	isLoopbackHostname,
 	optionalEnvString,
 } from "@maple/local-server/local-address"
-import { encodeJsonPretty } from "@maple/local-server/json"
 
 const remoteUiUrl = (): Effect.Effect<string, ServerOptionError> =>
 	Effect.flatMap(configuredLocalUiUrl, (configured) =>
@@ -161,8 +160,8 @@ export const authSummary = (auth: RemoteAuth, bindHost: string): string | undefi
 }
 
 /** The startup banner shown once the server is listening. `dashboardUrl` is the
- *  URL the user should open (the auto-updating `local.maple.dev` by default, or
- *  the bundled same-origin UI with `--offline`); `undefined` when no UI. */
+ *  URL the user should open (the bundled same-origin UI by default, or
+ *  `local.maple.dev` with `--hosted-ui`); `undefined` when no UI. */
 const startBanner = (
 	bindAddr: string,
 	connectAddr: string,
@@ -184,11 +183,13 @@ const startBanner = (
 		...(connectAddr === bindAddr ? [] : [row("connect", cyan(connectAddr))]),
 		row("OTLP/HTTP", `POST ${dim("/v1/{traces,logs,metrics}")}`),
 		row("env", `export OTEL_EXPORTER_OTLP_ENDPOINT=${connectAddr}`),
+		`${Str.repeat(11)(" ")}export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`,
+		`${Str.repeat(11)(" ")}export OTEL_SERVICE_NAME=my-service`,
 		row("query", `POST ${dim("/local/query")}`),
 		...(dashboardUrl
 			? [
 					row("dashboard", cyan(dashboardUrl)),
-					...(offline ? [] : [`${Str.repeat(11)(" ")}${dim("· bundled UI: pass --offline")}`]),
+					...(offline ? [`${Str.repeat(11)(" ")}${dim("· hosted UI: pass --hosted-ui")}`] : []),
 				]
 			: []),
 		inMemory === undefined
@@ -269,9 +270,12 @@ const fetchLocalStatus = (
 		Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
 	)
 
-const port = Flag.Int("port").pipe(
-	Flag.withDescription("Port for OTLP/HTTP ingest, the query API, and the bundled UI"),
-	Flag.withDefault(DEFAULT_LOCAL_PORT),
+const port = Flag.optional(
+	Flag.Int("port").pipe(
+		Flag.withDescription(
+			`Port for OTLP/HTTP ingest, the query API, and the bundled UI (default: ${DEFAULT_LOCAL_PORT}, auto-falls back if busy)`,
+		),
+	),
 )
 
 const host = Flag.String("host").pipe(
@@ -388,11 +392,38 @@ const inMemoryFlag = Flag.Boolean("in-memory").pipe(
 )
 
 const offlineFlag = Flag.Boolean("offline").pipe(
+	Flag.withDescription("Use the UI bundled in this binary (now the default; kept for compatibility)"),
+	Flag.withDefault(false),
+)
+
+const hostedUiFlag = Flag.Boolean("hosted-ui").pipe(
 	Flag.withDescription(
-		"Use the UI bundled in this binary (served from the configured bind host) instead of local.maple.dev",
+		"Point the dashboard banner at the hosted local.maple.dev UI instead of the bundled same-origin UI",
 	),
 	Flag.withDefault(false),
 )
+
+const openFlag = Flag.Boolean("open").pipe(
+	Flag.withDescription("Open the local dashboard in your browser once ready"),
+	Flag.withDefault(false),
+)
+
+const openUrlInBrowser = (url: string): void => {
+	const cmd =
+		process.platform === "darwin"
+			? ["open", url]
+			: process.platform === "win32"
+				? ["cmd", "/c", "start", "", url]
+				: ["xdg-open", url]
+	Effect.runSync(
+		Effect.try({
+			try: () => {
+				Bun.spawn(cmd, { stdout: "ignore", stderr: "ignore" })
+			},
+			catch: () => "open-failed" as const,
+		}).pipe(Effect.ignore),
+	)
+}
 
 const logFilePath = (dataDir: string): string => dataDirSidecarPath(dataDir, "maple.log")
 
@@ -508,7 +539,7 @@ const ensureInitialCheckpoint = (
 	hadLiveData: boolean,
 ): Effect.Effect<Option.Option<number>> =>
 	Effect.gen(function* () {
-		const availability = yield* Effect.promise(() => checkpointAvailability(target.dataDir))
+		const availability = yield* checkpointAvailability(target.dataDir)
 		if (!needsInitialCheckpoint(availability, hadLiveData)) return Option.none<number>()
 
 		yield* Effect.sync(() =>
@@ -643,30 +674,32 @@ const checkpointRefreshLoop = (
 	Effect.gen(function* () {
 		let lastTakenAtMs = Option.getOrUndefined(initialTakenAtMs)
 		const statusUrl = serverUrl(target.host, target.port)
-		while (true) {
-			const backoff = yield* checkpointRefreshBackoff(target.dataDir, interval)
-			const note = formatCheckpointRefreshBackoff(
-				backoff,
-				mapleCommand(
-					"checkpoint",
-					commandScope({ dataDir: target.dataDir, port: target.port, host: target.host }),
-				),
-			)
-			if (note !== null) yield* Effect.sync(() => process.stderr.write(dim(`◌ ${note}\n`)))
-			yield* Effect.sleep(backoff.delay)
-			if (lastTakenAtMs !== undefined) {
-				const status = yield* fetchLocalStatus(statusUrl, "5 seconds")
-				if (!storeChangedSince(Option.getOrUndefined(status), lastTakenAtMs)) {
-					debugLog(
-						"checkpoint refresh skipped",
-						"nothing ingested or deleted since the last checkpoint",
-					)
-					continue
+		return yield* Effect.forever(
+			Effect.gen(function* () {
+				const backoff = yield* checkpointRefreshBackoff(target.dataDir, interval)
+				const note = formatCheckpointRefreshBackoff(
+					backoff,
+					mapleCommand(
+						"checkpoint",
+						commandScope({ dataDir: target.dataDir, port: target.port, host: target.host }),
+					),
+				)
+				if (note !== null) yield* Effect.sync(() => process.stderr.write(dim(`◌ ${note}\n`)))
+				yield* Effect.sleep(backoff.delay)
+				if (lastTakenAtMs !== undefined) {
+					const status = yield* fetchLocalStatus(statusUrl, "5 seconds")
+					if (!storeChangedSince(Option.getOrUndefined(status), lastTakenAtMs)) {
+						debugLog(
+							"checkpoint refresh skipped",
+							"nothing ingested or deleted since the last checkpoint",
+						)
+						return
+					}
 				}
-			}
-			const startedAt = yield* Clock.currentTimeMillis
-			if (yield* takeCheckpointQuietly(target, "refresh")) lastTakenAtMs = startedAt
-		}
+				const startedAt = yield* Clock.currentTimeMillis
+				if (yield* takeCheckpointQuietly(target, "refresh")) lastTakenAtMs = startedAt
+			}),
+		)
 	})
 
 const fileSize = (path: string): number =>
@@ -715,6 +748,7 @@ interface DetachedStart {
 	readonly port: number
 	readonly dataDir: string
 	readonly offline: boolean
+	readonly open: boolean
 	readonly hostedUiUrl: string | undefined
 	readonly chdbConfigFile: string | undefined
 	readonly onDirtyStore: DirtyStorePolicy
@@ -791,41 +825,50 @@ const startDetached = (options: DetachedStart) =>
 		// One span for the whole readiness wait, never one per probe.
 		const readiness = yield* Effect.gen(function* () {
 			const startedAt = yield* Clock.currentTimeMillis
-			let noticed = false
-			for (
-				let attempt = 1;
-				(yield* Clock.currentTimeMillis) - startedAt < BACKGROUND_READY_TIMEOUT_MS;
-				attempt++
-			) {
-				yield* Effect.sleep(`${BACKGROUND_READY_POLL_MS} millis`)
-				if (!childRunning()) {
-					yield* Effect.annotateCurrentSpan({
-						"maple.server.probe_attempt": attempt,
-						"maple.server.exited_early": true,
-					})
-					return { kind: "exited" } satisfies ChildReadiness
-				}
-				const status = yield* fetchLocalStatus(probeAddr)
-				// Fallback for a server without `/local/status`: the discovery file
-				// is only written once the child is listening.
-				const discovery: Option.Option<ServerDiscovery> = Option.isSome(status)
-					? Option.none()
-					: yield* readDiscovery(serverDiscoveryPath(options.dataDir))
-				if (
-					(Option.isSome(status) && status.value.pid === child.pid) ||
-					(Option.isSome(discovery) && discovery.value.pid === child.pid)
-				) {
-					yield* Effect.annotateCurrentSpan({ "maple.server.probe_attempt": attempt })
-					return { kind: "ready" } satisfies ChildReadiness
-				}
-				if (!noticed && (yield* Clock.currentTimeMillis) - startedAt > BACKGROUND_SLOW_NOTICE_MS) {
-					noticed = true
-					yield* Effect.sync(() =>
-						process.stderr.write(dim("◌ still opening the store (large stores take longer)…\n")),
-					)
-				}
-			}
-			return { kind: "timeout" } satisfies ChildReadiness
+			// Recursion depth is bounded by the readiness timeout over the poll interval.
+			const probe = (
+				attempt: number,
+				noticed: boolean,
+			): Effect.Effect<ChildReadiness, never, HttpClient.HttpClient> =>
+				Effect.gen(function* () {
+					if ((yield* Clock.currentTimeMillis) - startedAt >= BACKGROUND_READY_TIMEOUT_MS) {
+						return { kind: "timeout" } satisfies ChildReadiness
+					}
+					yield* Effect.sleep(`${BACKGROUND_READY_POLL_MS} millis`)
+					if (!childRunning()) {
+						yield* Effect.annotateCurrentSpan({
+							"maple.server.probe_attempt": attempt,
+							"maple.server.exited_early": true,
+						})
+						return { kind: "exited" } satisfies ChildReadiness
+					}
+					const status = yield* fetchLocalStatus(probeAddr)
+					// Fallback for a server without `/local/status`: the discovery file
+					// is only written once the child is listening.
+					const discovery: Option.Option<ServerDiscovery> = Option.isSome(status)
+						? Option.none()
+						: yield* readDiscovery(serverDiscoveryPath(options.dataDir))
+					if (
+						(Option.isSome(status) && status.value.pid === child.pid) ||
+						(Option.isSome(discovery) && discovery.value.pid === child.pid)
+					) {
+						yield* Effect.annotateCurrentSpan({ "maple.server.probe_attempt": attempt })
+						return { kind: "ready" } satisfies ChildReadiness
+					}
+					if (
+						!noticed &&
+						(yield* Clock.currentTimeMillis) - startedAt > BACKGROUND_SLOW_NOTICE_MS
+					) {
+						yield* Effect.sync(() =>
+							process.stderr.write(
+								dim("◌ still opening the store (large stores take longer)…\n"),
+							),
+						)
+						return yield* probe(attempt + 1, true)
+					}
+					return yield* probe(attempt + 1, noticed)
+				})
+			return yield* probe(1, false)
 		}).pipe(Effect.withSpan("server.wait_ready", { attributes: { "server.address": probeAddr } }))
 
 		if (readiness.kind === "exited") {
@@ -867,7 +910,7 @@ const startDetached = (options: DetachedStart) =>
 			: options.hostedUiUrl === undefined
 				? undefined
 				: hostedDashboardUrl(options.hostedUiUrl, options.port)
-		yield* Effect.sync(() =>
+		yield* Effect.sync(() => {
 			process.stderr.write(
 				`${green("✓")} maple started in background ${dim(`(PID ${child.pid})`)}\n` +
 					`  ${dim("listening")} ${cyan(underline(bindAddr))}\n` +
@@ -875,10 +918,15 @@ const startDetached = (options: DetachedStart) =>
 					(dashboardUrl === undefined ? "" : `  ${dim("dashboard")} ${cyan(dashboardUrl)}\n`) +
 					(options.authLine === undefined ? "" : `  ${dim("auth")}      ${options.authLine}\n`) +
 					`  ${dim("env")}       export OTEL_EXPORTER_OTLP_ENDPOINT=${connectAddr}\n` +
+					`            export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf\n` +
+					`            export OTEL_SERVICE_NAME=my-service\n` +
 					`  ${dim("logs")}      ${prettyPath(logPath)}\n` +
 					`  ${dim("stop")}      ${bold(mapleCommand("stop", options.scope))}\n`,
-			),
-		)
+			)
+			if (options.open && dashboardUrl !== undefined) {
+				openUrlInBrowser(dashboardUrl)
+			}
+		})
 	})
 
 /** After a reset or wipe: the pre-reset checkpoints stay, pinned against rotation. */
@@ -910,6 +958,8 @@ export const start = Command.make("start", {
 	minimumRawTelemetryRetentionDays: minimumRawTelemetryRetentionDaysFlag,
 	background: backgroundFlag,
 	offline: offlineFlag,
+	hostedUi: hostedUiFlag,
+	open: openFlag,
 	reset: resetFlag,
 	onDirtyStore: onDirtyStoreFlag,
 	checkpointInterval: checkpointIntervalFlag,
@@ -975,18 +1025,23 @@ export const start = Command.make("start", {
 							"expected a duration like 45s, 30m or 2h, or `off`",
 					})
 				}
-				// `--offline` trusts no hosted origin at all, so none is configured.
-				const hostedUiUrl = a.offline ? undefined : yield* remoteUiUrl()
+				// Same-origin bundled UI is the default to avoid browser Private Network Access
+				// prompts; `--hosted-ui` opts into the auto-updating `local.maple.dev` UI
+				// unless `--offline` was also passed explicitly.
+				const offline = a.offline || !a.hostedUi
+				const hostedUiUrl = offline ? undefined : yield* remoteUiUrl()
 				const advertiseHostEnv = yield* optionalEnvString("MAPLE_LOCAL_ADVERTISE_HOST")
 				const advertiseHost = yield* validatedHost(
 					"--advertise-host / MAPLE_LOCAL_ADVERTISE_HOST",
 					resolveAdvertiseHost(Option.getOrUndefined(a.advertiseHost), advertiseHostEnv, bindHost),
 				)
-				return { bindHost, auth, checkpointInterval, hostedUiUrl, advertiseHost }
+				return { bindHost, auth, checkpointInterval, offline, hostedUiUrl, advertiseHost }
 			}).pipe(guardStart)
 			if (options === undefined) return
-			const { bindHost, auth, checkpointInterval, hostedUiUrl, advertiseHost } = options
-			const scope = commandScope({ dataDir, port: a.port, host: bindHost })
+			const { bindHost, auth, checkpointInterval, offline, hostedUiUrl, advertiseHost } = options
+			const explicitPort = Option.getOrUndefined(a.port)
+			const initialPort = explicitPort ?? DEFAULT_LOCAL_PORT
+			const scope = commandScope({ dataDir, port: initialPort, host: bindHost })
 			const pidPath = serverPidPath(dataDir)
 
 			yield* adoptSidecars(dataDir)
@@ -1027,22 +1082,55 @@ export const start = Command.make("start", {
 					// Holding the claim, any discovery file left behind is a dead server's.
 					yield* removeStaleDiscovery(discoveryPath)
 
-					// A taken port fails here, before anything touches the store, rather
-					// than after a reset or wipe (or, detached, only in the child's log).
-					yield* ensurePortFree(bindHost, a.port)
+					// A taken port fails when explicitly requested via `--port`, before touching the
+					// store. When using the default port (4318), fall back to an available port if busy.
+					let targetPort = initialPort
+					if (explicitPort !== undefined) {
+						yield* ensurePortFree(bindHost, explicitPort)
+					} else {
+						const defaultFree = yield* ensurePortFree(bindHost, DEFAULT_LOCAL_PORT).pipe(
+							Effect.as(true),
+							Effect.catchIf(
+								(err) => err.code === "EADDRINUSE",
+								() => Effect.succeed(false),
+							),
+						)
+						if (!defaultFree) {
+							// Preflight binding port 0 on `bindHost` before store recovery/reset.
+							yield* ensurePortFree(bindHost, 0)
+							targetPort = 0
+							yield* Effect.sync(() =>
+								process.stderr.write(
+									dim(
+										`◌ port ${DEFAULT_LOCAL_PORT} on ${bindHost} is in use; picking an available port automatically\n`,
+									),
+								),
+							)
+						}
+					}
 
 					// The detached child owns initialization and recovery under the handed-over
 					// PID claim. The parent must not reset a store before that child validates
 					// its modules (which can behave differently in a fresh process).
 					if (a.background) {
+						if (targetPort === 0) {
+							const probe = Bun.serve({
+								hostname: bindHost,
+								port: 0,
+								fetch: () => new Response(),
+							})
+							targetPort = probe.port ?? DEFAULT_LOCAL_PORT
+							void probe.stop(true)
+						}
 						return yield* startDetached({
 							projectorModules,
 							reset: a.reset,
 							bindHost,
 							advertiseHost,
-							port: a.port,
+							port: targetPort,
 							dataDir,
-							offline: a.offline,
+							offline,
+							open: a.open,
 							hostedUiUrl,
 							chdbConfigFile: Option.getOrUndefined(a.chdbConfigFile),
 							onDirtyStore,
@@ -1063,15 +1151,16 @@ export const start = Command.make("start", {
 					// before reset, compatibility, dirty-store, or directory creation logic.
 					yield* reconcileCheckpointRecovery(dataDir)
 
-					const migrationIncomplete = yield* Effect.tryPromise({
-						try: () => localMigrationIsIncomplete(dataDir),
-						catch: (error) =>
-							new LocalStoreMigrationError({
-								dataDir,
-								phase: "read-journal",
-								message: `cannot read the local migration journal: ${describeError(error)}`,
-							}),
-					})
+					const migrationIncomplete = yield* localMigrationIsIncomplete(dataDir).pipe(
+						Effect.mapError(
+							(error) =>
+								new LocalStoreMigrationError({
+									dataDir,
+									phase: "read-journal",
+									message: `cannot read the local migration journal: ${describeError(error)}`,
+								}),
+						),
+					)
 					if (migrationIncomplete && !a.reset) {
 						return yield* new LocalStoreMigrationError({
 							dataDir,
@@ -1085,15 +1174,16 @@ export const start = Command.make("start", {
 						})
 					}
 					if (migrationIncomplete) {
-						yield* Effect.tryPromise({
-							try: () => abandonLocalStoreMigration(dataDir),
-							catch: (error) =>
-								new LocalStoreMigrationError({
-									dataDir,
-									phase: "preserve",
-									message: `could not preserve the unfinished migration before reset: ${describeError(error)}`,
-								}),
-						})
+						yield* abandonLocalStoreMigration(dataDir).pipe(
+							Effect.mapError(
+								(error) =>
+									new LocalStoreMigrationError({
+										dataDir,
+										phase: "preserve",
+										message: `could not preserve the unfinished migration before reset: ${describeError(error)}`,
+									}),
+							),
+						)
 					}
 
 					if (a.reset) {
@@ -1147,9 +1237,7 @@ export const start = Command.make("start", {
 												: ""),
 									})
 								case "dirty": {
-									const availability = yield* Effect.promise(() =>
-										checkpointAvailability(dataDir),
-									)
+									const availability = yield* checkpointAvailability(dataDir)
 									return yield* new LocalStoreDirtyError({
 										dataDir,
 										policy: "fail",
@@ -1182,7 +1270,7 @@ export const start = Command.make("start", {
 					const blocker = yield* storeBlocker(dataDir)
 					if (blocker?.kind === "dirty" && onDirtyStore !== "fail") {
 						if (onDirtyStore === "restore-checkpoint") {
-							const availability = yield* Effect.promise(() => checkpointAvailability(dataDir))
+							const availability = yield* checkpointAvailability(dataDir)
 							if (!availability.available) {
 								return yield* new LocalStoreDirtyError({
 									dataDir,
@@ -1251,13 +1339,17 @@ export const start = Command.make("start", {
 							),
 						),
 						// None when offline: only the same-origin bundled UI is trusted.
-						corsOrigin: hostedUiUrl === undefined ? undefined : hostedUiOrigin(hostedUiUrl),
+						...(hostedUiUrl === undefined
+							? undefined
+							: { corsOrigin: hostedUiOrigin(hostedUiUrl) }),
 						advertiseHost,
-						port: a.port,
+						port: targetPort,
 						dataDir,
-						configFile: chdbConfigFile,
-						minimumRawTelemetryRetentionDays: requestedRetentionDays,
-						assets,
+						...(chdbConfigFile === undefined ? undefined : { configFile: chdbConfigFile }),
+						...(requestedRetentionDays === undefined
+							? undefined
+							: { minimumRawTelemetryRetentionDays: requestedRetentionDays }),
+						...(assets === undefined ? undefined : { assets }),
 						auth,
 						projectors,
 						telemetryLayer: TelemetryLayer,
@@ -1278,19 +1370,13 @@ export const start = Command.make("start", {
 					}
 					const startedAt = yield* Effect.map(DateTime.now, DateTime.formatIso)
 					yield* Effect.acquireRelease(
-						Effect.tryPromise({
-							try: () =>
-								durableWrite(
-									discoveryPath,
-									`${encodeJsonPretty({
-										pid: process.pid,
-										url: probeAddr,
-										dataDir,
-										startedAt,
-									} satisfies ServerDiscovery)}\n`,
-								),
-							catch: stateFileError(discoveryPath, "write"),
-						}).pipe(
+						durableJson(discoveryPath, {
+							pid: process.pid,
+							url: probeAddr,
+							dataDir,
+							startedAt,
+						} satisfies ServerDiscovery).pipe(
+							Effect.mapError(stateFileError(discoveryPath, "write")),
 							Effect.catch((error) =>
 								Effect.sync(() => process.stderr.write(dim(`◌ ${error.message}\n`))),
 							),
@@ -1307,20 +1393,23 @@ export const start = Command.make("start", {
 								? `${connectAddr}/`
 								: undefined
 							: hostedDashboardUrl(hostedUiUrl, boundPort)
-					yield* Effect.sync(() =>
+					yield* Effect.sync(() => {
 						process.stderr.write(
 							startBanner(
 								bindAddr,
 								connectAddr,
 								dataDir,
 								dashboardUrl,
-								a.offline,
+								offline,
 								boundScope,
 								authSummary(auth, bindHost),
 								inMemory,
 							),
-						),
-					)
+						)
+						if (a.open && dashboardUrl !== undefined) {
+							openUrlInBrowser(dashboardUrl)
+						}
+					})
 
 					const target: CheckpointTarget = {
 						dataDir,
@@ -1374,11 +1463,13 @@ const statusConfirmsPid = (
 			...(Option.isSome(discovery) && discovery.value.pid === pid ? [discovery.value.url] : []),
 			serverProbeUrl(probeHost, scope.port ?? DEFAULT_LOCAL_PORT),
 		]
-		for (const url of urls) {
-			const status = yield* fetchLocalStatus(url, "1 second")
-			if (Option.isSome(status) && status.value.pid === pid) return true
-		}
-		return false
+		const match = yield* Effect.findFirst(urls, (url) =>
+			Effect.map(
+				fetchLocalStatus(url, "1 second"),
+				(status) => Option.isSome(status) && status.value.pid === pid,
+			),
+		)
+		return Option.isSome(match)
 	})
 
 export const stop = Command.make("stop", { dataDir: dataDirFlag }).pipe(
@@ -1441,37 +1532,49 @@ export const stop = Command.make("stop", { dataDir: dataDirFlag }).pipe(
 				),
 			)
 
-			let waitingNoted = checkpointRunning
-			// The ordinary budget restarts once a running checkpoint releases the lock.
-			let deadline = STOP_TIMEOUT_MS
-			for (let elapsed = 0; signalled; elapsed += STOP_POLL_MS) {
-				yield* Effect.sleep(`${STOP_POLL_MS} millis`)
-				if (!isProcessAlive(pid)) break
-				// One dot per half-second regardless of the poll rate.
-				if (elapsed % 500 === 0) yield* Effect.sync(() => process.stderr.write(dim(".")))
-				const busy = maintenanceInProgress(dataDir)
-				if (busy) deadline = elapsed + STOP_TIMEOUT_MS
-				if (busy && !waitingNoted) {
-					waitingNoted = true
-					yield* Effect.sync(() =>
-						process.stderr.write(
-							dim("\n◌ a checkpoint is in progress, waiting for it to finish"),
-						),
-					)
-				}
-				if (elapsed >= Math.min(deadline, STOP_CHECKPOINT_TIMEOUT_MS)) {
-					yield* Effect.sync(() => process.stderr.write("\n"))
-					return yield* new ServerStopTimeoutError({
-						pid,
-						timeoutMs: busy ? STOP_CHECKPOINT_TIMEOUT_MS : STOP_TIMEOUT_MS,
-						message: busy
-							? `maple (PID ${pid}) is still finishing a checkpoint and exits once it completes; ` +
-								`run \`${mapleCommand("stop", scope)}\` again to keep waiting.`
-							: `maple did not stop within ${STOP_TIMEOUT_MS / 1000}s. As a last resort, ` +
-								`\`kill -9 ${pid}\`; the next start will then find the store not cleanly closed.`,
-					})
-				}
+			interface StopWait {
+				readonly elapsed: number
+				readonly deadline: number
+				readonly waitingNoted: boolean
 			}
+			// Tail recursion through flatMap keeps a long checkpoint wait stack-flat.
+			const waitForExit = (wait: StopWait): Effect.Effect<void, ServerStopTimeoutError> =>
+				Effect.gen(function* () {
+					const { elapsed } = wait
+					yield* Effect.sleep(`${STOP_POLL_MS} millis`)
+					if (!isProcessAlive(pid)) return Option.none<StopWait>()
+					// One dot per half-second regardless of the poll rate.
+					if (elapsed % 500 === 0) yield* Effect.sync(() => process.stderr.write(dim(".")))
+					const busy = maintenanceInProgress(dataDir)
+					// The ordinary budget restarts once a running checkpoint releases the lock.
+					const deadline = busy ? elapsed + STOP_TIMEOUT_MS : wait.deadline
+					if (busy && !wait.waitingNoted) {
+						yield* Effect.sync(() =>
+							process.stderr.write(
+								dim("\n◌ a checkpoint is in progress, waiting for it to finish"),
+							),
+						)
+					}
+					if (elapsed >= Math.min(deadline, STOP_CHECKPOINT_TIMEOUT_MS)) {
+						yield* Effect.sync(() => process.stderr.write("\n"))
+						return yield* new ServerStopTimeoutError({
+							pid,
+							timeoutMs: busy ? STOP_CHECKPOINT_TIMEOUT_MS : STOP_TIMEOUT_MS,
+							message: busy
+								? `maple (PID ${pid}) is still finishing a checkpoint and exits once it completes; ` +
+									`run \`${mapleCommand("stop", scope)}\` again to keep waiting.`
+								: `maple did not stop within ${STOP_TIMEOUT_MS / 1000}s. As a last resort, ` +
+									`\`kill -9 ${pid}\`; the next start will then find the store not cleanly closed.`,
+						})
+					}
+					return Option.some({
+						elapsed: elapsed + STOP_POLL_MS,
+						deadline,
+						waitingNoted: wait.waitingNoted || busy,
+					})
+				}).pipe(Effect.flatMap(Option.match({ onNone: () => Effect.void, onSome: waitForExit })))
+			if (signalled)
+				yield* waitForExit({ elapsed: 0, deadline: STOP_TIMEOUT_MS, waitingNoted: checkpointRunning })
 
 			const current = yield* readPidSnapshot(pidPath)
 			if (Option.isSome(current) && current.value.pid === pid)
@@ -1512,15 +1615,16 @@ export const reset = Command.make("reset", { dataDir: dataDirFlag, yes: yesFlag 
 						claimPidFileExclusive(serverPidPath(dataDir), { busy: runningRefusal(scope) }),
 						() => releasePidFile(serverPidPath(dataDir)),
 					)
-					const abandonedMigration = yield* Effect.tryPromise({
-						try: () => abandonLocalStoreMigration(dataDir),
-						catch: (error) =>
-							new LocalStoreMigrationError({
-								dataDir,
-								phase: "preserve",
-								message: `could not preserve the unfinished migration before reset: ${describeError(error)}`,
-							}),
-					})
+					const abandonedMigration = yield* abandonLocalStoreMigration(dataDir).pipe(
+						Effect.mapError(
+							(error) =>
+								new LocalStoreMigrationError({
+									dataDir,
+									phase: "preserve",
+									message: `could not preserve the unfinished migration before reset: ${describeError(error)}`,
+								}),
+						),
+					)
 					const { preserved } = yield* resetLiveStorePreservingCheckpoints(dataDir)
 					yield* Effect.sync(() =>
 						process.stderr.write(
@@ -1643,7 +1747,7 @@ export const restore = Command.make("restore", {
 					yield* reconcileCheckpointRecovery(dataDir)
 
 					// Fail fast, and legibly, when there is nothing to restore.
-					const availability = yield* Effect.promise(() => checkpointAvailability(dataDir))
+					const availability = yield* checkpointAvailability(dataDir)
 					if (!availability.available) {
 						return yield* new CheckpointUnavailableError({
 							dataDir,

@@ -1,3 +1,4 @@
+import { Effect } from "effect"
 // RED→GREEN probe (round 5): a row containing NULL nullable columns must STILL
 // be value-sensitive in its NON-NULL columns. This is the reviewer's round-5
 // finding: round-5's `isNull(c), c` passed a bare nullable value into
@@ -32,12 +33,14 @@ mkdirSync(h.outDir, { recursive: true })
 const exportOnce = (db: ReturnType<typeof h.openDb>, suffix: string): string => {
 	const dir = join(h.outDir, `shards-${suffix}`)
 	mkdirSync(dir, { recursive: true })
-	const written = exportSignalShards(db, archiveSignal("metrics_histogram"), "2026-06-29", dir, {
-		writerThreads: 1,
-		rowGroupRows: 10_000,
-		maxShardRows: 500_000,
-		maxShardBytes: 256 * 1024 * 1024,
-	})
+	const written = Effect.runSync(
+		exportSignalShards(db, archiveSignal("metrics_histogram"), "2026-06-29", dir, {
+			writerThreads: 1,
+			rowGroupRows: 10_000,
+			maxShardRows: 500_000,
+			maxShardBytes: 256 * 1024 * 1024,
+		}),
+	)
 	rmSync(dir, { recursive: true, force: true })
 	if (written.length !== 1) h.fail(`expected 1 shard for ${suffix}, got ${written.length}`)
 	return Arr.getUnsafe(written, 0).complexDigest

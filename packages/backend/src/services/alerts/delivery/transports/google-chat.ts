@@ -1,6 +1,6 @@
 import { Option, pipe, Schema, Array as Arr, String as Str } from "effect"
 import { replaceWith } from "@maple/strings"
-import { buildSummaryLine } from "../../AlertDeliveryDispatch"
+import { alertsSignatureOf, buildSummaryLine } from "../../AlertDeliveryDispatch"
 import {
 	alertAccentColor,
 	displayGroup,
@@ -61,7 +61,7 @@ const threadedUrl = (webhookUrl: string): string =>
 	)
 
 const buildGoogleChatMessage = (input: RenderInput<Config>) => {
-	const { context, templated, linkUrl, chatUrl } = input
+	const { context, templated, linkUrl, chatUrl, productName } = input
 	const accent = alertAccentColor(context.eventType, context.severity)
 	const group = displayGroup(context)
 	const title = templated?.title ?? `${eventTypeEmoji(context.eventType)} ${formatAlertHeadline(context)}`
@@ -95,7 +95,7 @@ const buildGoogleChatMessage = (input: RenderInput<Config>) => {
 			{
 				cardId: "maple-alert",
 				card: {
-					header: { title: truncate(title, 200), subtitle: "\u{1F341} Maple Alerts" },
+					header: { title: truncate(title, 200), subtitle: alertsSignatureOf(productName) },
 					sections: [
 						{
 							widgets: [
@@ -115,11 +115,11 @@ const buildGoogleChatMessage = (input: RenderInput<Config>) => {
 									buttonList: {
 										buttons: [
 											{
-												text: "Open in Maple",
+												text: `Open in ${productName}`,
 												onClick: { openLink: { url: linkUrl } },
 											},
 											{
-												text: "✨ Ask Maple AI",
+												text: `✨ Ask ${productName} AI`,
 												onClick: { openLink: { url: chatUrl } },
 											},
 										],

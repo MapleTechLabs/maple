@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
-import { durableJson, durableRename, syncDirectory } from "../durable-files"
+import { type DurableFileError, durableJson, durableRename, syncDirectory } from "../durable-files"
 import {
 	activePointerPath,
 	archiveRoot,
@@ -10,13 +10,16 @@ import {
 	ensurePrivateDirectory,
 	rangeRoot,
 	validateArchiveId,
+	validateArchiveIdOrThrow,
 	validateRangeDate,
 } from "./paths"
-import { Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { DateTime, Effect, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { NonEmptyString, NonNegativeSafeInt, Sha256Lower } from "./schemas"
 import { parseArchiveActivePointer } from "./manifest"
 import { archiveSignal } from "./signals"
 import { decodeJsonSync } from "../json"
+import { describeError } from "../store-errors"
+import { ArchiveError, refuse } from "./errors"
 
 // Crash-recovery journal for archive generation. Each entry records the last
 // fsync-complete boundary before the next destructive step, so it may trail the
@@ -163,7 +166,7 @@ export type ArchiveOperationIntent = CreateOperationIntent | GcOperationIntent
 
 /** Directory holding a single active operation's journal. */
 export const operationDir = (archiveDir: string, operationId: string): string =>
-	join(activeOperationsRoot(archiveDir), `archive-${validateArchiveId(operationId, "operation")}`)
+	join(activeOperationsRoot(archiveDir), `archive-${validateArchiveIdOrThrow(operationId, "operation")}`)
 
 /** `<archiveDir>/operations/active/` — holds the single permitted active op. */
 export const activeOperationsRoot = (archiveDir: string): string => join(operationsRoot(archiveDir), "active")
@@ -180,29 +183,52 @@ const intentPath = (archiveDir: string, operationId: string): string =>
 const isRecord = (value: unknown): value is Record<string, unknown> =>
 	typeof value === "object" && value !== null
 
+const nowIso: Effect.Effect<string> = Effect.map(DateTime.now, DateTime.formatIso)
+
+/** Reads, decoders and path builders fail with their own message, as they did when thrown. */
+const io = <A>(run: () => A): Effect.Effect<A, ArchiveError> =>
+	Effect.try({ try: run, catch: (cause) => new ArchiveError({ message: describeError(cause) }) })
+
+/** A durable write failure keeps the syscall's message. */
+const durable = <A>(write: Effect.Effect<A, DurableFileError>): Effect.Effect<A, ArchiveError> =>
+	write.pipe(Effect.mapError((error) => new ArchiveError({ message: error.message })))
+
 const decodeCountValue = Schema.decodeUnknownSync(NonNegativeSafeInt)
 
 /** Same rule as the GC targets' byte counts, with the field named in the error. */
-const decodeCount = (value: unknown, field: string): number => {
-	try {
-		return decodeCountValue(value)
-	} catch {
-		throw new Error(`archive operation gc intent has invalid ${field}: ${String(value)}`)
-	}
-}
+const decodeCount = (value: unknown, field: string): Effect.Effect<number, ArchiveError> =>
+	io(() => decodeCountValue(value)).pipe(
+		Effect.mapError(
+			() =>
+				new ArchiveError({
+					message: `archive operation gc intent has invalid ${field}: ${String(value)}`,
+				}),
+		),
+	)
 
 const decodeSha256 = Schema.decodeUnknownSync(Sha256Lower)
 
-const requiredString = (value: unknown, field: string): string => {
-	if (typeof value !== "string" || value.length === 0)
-		throw new Error(`journal field ${field} missing or not a string`)
-	return value
-}
+const requiredString = (value: unknown, field: string): Effect.Effect<string, ArchiveError> =>
+	typeof value !== "string" || value.length === 0
+		? refuse(`journal field ${field} missing or not a string`)
+		: Effect.succeed(value)
+
+const isOperationKind = (value: string): value is ArchiveOperationKind =>
+	Arr.some(ARCHIVE_OPERATION_KINDS, (kind) => kind === value)
+
+const isOperationPhase = (value: string): value is ArchiveOperationPhase =>
+	Arr.some(ARCHIVE_OPERATION_PHASES, (phase) => phase === value)
+
+const signalName = (value: unknown, field: string): Effect.Effect<string, ArchiveError> =>
+	requiredString(value, field).pipe(Effect.flatMap((name) => io(() => archiveSignal(name).name)))
+
+const archiveId = (value: unknown, field: string, kind: string): Effect.Effect<string, ArchiveError> =>
+	requiredString(value, field).pipe(Effect.flatMap((id) => validateArchiveId(id, kind)))
 
 /**
  * Strict parse of an operation intent. Validates format version, the `kind`
  * discriminator, every identity, phase, and path containment, then dispatches
- * create-vs-gc field parsing. Throws on any defect (fail-closed); the caller
+ * create-vs-gc field parsing. Fails on any defect (fail-closed); the caller
  * preserves the offending files. Parsed identities are validated to be real
  * archive IDs / range dates so a corrupted or hand-edited journal cannot direct
  * reconciliation at arbitrary paths. A v2 (pre-kind) record is rejected here;
@@ -214,53 +240,55 @@ export const parseArchiveOperationIntent = (
 	raw: unknown,
 	expectedDataDir?: string,
 	expectedScratchRoot?: string,
-): ArchiveOperationIntent => {
-	if (!isRecord(raw)) throw new Error("archive operation intent is not a record")
-	if (raw.formatVersion !== ARCHIVE_OPERATION_FORMAT_VERSION) {
-		throw new Error(`unsupported archive operation format version: ${String(raw.formatVersion)}`)
-	}
-	const kind = requiredString(raw.kind, "kind") as ArchiveOperationKind
-	if (!ARCHIVE_OPERATION_KINDS.includes(kind)) {
-		throw new Error(`invalid archive operation kind: ${kind}`)
-	}
-	const operationId = validateArchiveId(requiredString(raw.operationId, "operationId"), "operation")
-	const phase = requiredString(raw.phase, "phase") as ArchiveOperationPhase
-	if (!ARCHIVE_OPERATION_PHASES.includes(phase)) {
-		throw new Error(`invalid archive operation phase: ${phase}`)
-	}
-	// Kind-phase strictness: a phase label must be valid for the operation kind.
-	// A GC intent may only be intent / gc-collecting / complete; a create intent
-	// may only use create-eligible phases. This prevents a GC op from carrying a
-	// create-only phase (which would let a phase label substitute for reality).
-	const validPhases = kind === "create" ? CREATE_PHASES : GC_PHASES
-	if (!validPhases.has(phase)) {
-		throw new Error(`archive operation phase ${phase} is not valid for kind ${kind}`)
-	}
-	const recordedArchiveDir = resolve(requiredString(raw.archiveDir, "archiveDir"))
-	const recordedDataDir = resolve(requiredString(raw.dataDir, "dataDir"))
-	const recordedScratchRoot = resolve(requiredString(raw.scratchRoot, "scratchRoot"))
-	if (recordedArchiveDir !== resolve(archiveDir)) {
-		throw new Error(
-			`archive operation root mismatch: journal ${recordedArchiveDir}, invocation ${resolve(archiveDir)}`,
-		)
-	}
-	if (expectedDataDir !== undefined && recordedDataDir !== resolve(expectedDataDir)) {
-		throw new Error(
-			`archive operation data root mismatch: journal ${recordedDataDir}, invocation ${resolve(expectedDataDir)}`,
-		)
-	}
-	if (expectedScratchRoot !== undefined && recordedScratchRoot !== resolve(expectedScratchRoot)) {
-		throw new Error(
-			`archive operation scratch root mismatch: journal ${recordedScratchRoot}, invocation ${resolve(expectedScratchRoot)}`,
-		)
-	}
-	const createdAt = requiredString(raw.createdAt, "createdAt")
-	const updatedAt = requiredString(raw.updatedAt, "updatedAt")
-	// Roots are recorded for inspection/recovery; they are not authority to act
-	// outside the archive root. The archive root itself is re-derived.
-	if (kind === "create")
-		return parseCreateIntent(
-			raw,
+): Effect.Effect<ArchiveOperationIntent, ArchiveError> =>
+	Effect.gen(function* () {
+		if (!isRecord(raw)) return yield* refuse("archive operation intent is not a record")
+		if (raw.formatVersion !== ARCHIVE_OPERATION_FORMAT_VERSION) {
+			return yield* refuse(`unsupported archive operation format version: ${String(raw.formatVersion)}`)
+		}
+		const kind = yield* requiredString(raw.kind, "kind")
+		if (!isOperationKind(kind)) {
+			return yield* refuse(`invalid archive operation kind: ${kind}`)
+		}
+		const operationId = yield* archiveId(raw.operationId, "operationId", "operation")
+		const phase = yield* requiredString(raw.phase, "phase")
+		if (!isOperationPhase(phase)) {
+			return yield* refuse(`invalid archive operation phase: ${phase}`)
+		}
+		// Kind-phase strictness: a phase label must be valid for the operation kind.
+		// A GC intent may only be intent / gc-collecting / complete; a create intent
+		// may only use create-eligible phases. This prevents a GC op from carrying a
+		// create-only phase (which would let a phase label substitute for reality).
+		const validPhases = kind === "create" ? CREATE_PHASES : GC_PHASES
+		if (!validPhases.has(phase)) {
+			return yield* refuse(`archive operation phase ${phase} is not valid for kind ${kind}`)
+		}
+		const archiveDirField = yield* requiredString(raw.archiveDir, "archiveDir")
+		const dataDirField = yield* requiredString(raw.dataDir, "dataDir")
+		const scratchRootField = yield* requiredString(raw.scratchRoot, "scratchRoot")
+		const recordedArchiveDir = resolve(archiveDirField)
+		const recordedDataDir = resolve(dataDirField)
+		const recordedScratchRoot = resolve(scratchRootField)
+		if (recordedArchiveDir !== resolve(archiveDir)) {
+			return yield* refuse(
+				`archive operation root mismatch: journal ${recordedArchiveDir}, invocation ${resolve(archiveDir)}`,
+			)
+		}
+		if (expectedDataDir !== undefined && recordedDataDir !== resolve(expectedDataDir)) {
+			return yield* refuse(
+				`archive operation data root mismatch: journal ${recordedDataDir}, invocation ${resolve(expectedDataDir)}`,
+			)
+		}
+		if (expectedScratchRoot !== undefined && recordedScratchRoot !== resolve(expectedScratchRoot)) {
+			return yield* refuse(
+				`archive operation scratch root mismatch: journal ${recordedScratchRoot}, invocation ${resolve(expectedScratchRoot)}`,
+			)
+		}
+		const createdAt = yield* requiredString(raw.createdAt, "createdAt")
+		const updatedAt = yield* requiredString(raw.updatedAt, "updatedAt")
+		// Roots are recorded for inspection/recovery; they are not authority to act
+		// outside the archive root. The archive root itself is re-derived.
+		const common = {
 			operationId,
 			phase,
 			recordedArchiveDir,
@@ -268,144 +296,135 @@ export const parseArchiveOperationIntent = (
 			recordedScratchRoot,
 			createdAt,
 			updatedAt,
-		)
-	return parseGcIntent(
-		raw,
-		operationId,
-		phase,
-		recordedArchiveDir,
-		recordedDataDir,
-		recordedScratchRoot,
-		createdAt,
-		updatedAt,
-	)
+		}
+		return kind === "create" ? yield* parseCreateIntent(raw, common) : yield* parseGcIntent(raw, common)
+	})
+
+interface IntentCommon {
+	readonly operationId: string
+	readonly phase: ArchiveOperationPhase
+	readonly recordedArchiveDir: string
+	readonly recordedDataDir: string
+	readonly recordedScratchRoot: string
+	readonly createdAt: string
+	readonly updatedAt: string
 }
 
 const parseCreateIntent = (
 	raw: Record<string, unknown>,
-	operationId: string,
-	phase: ArchiveOperationPhase,
-	recordedArchiveDir: string,
-	recordedDataDir: string,
-	recordedScratchRoot: string,
-	createdAt: string,
-	updatedAt: string,
-): CreateOperationIntent => {
-	const generationId = validateArchiveId(requiredString(raw.generationId, "generationId"), "generation")
-	const signal = archiveSignal(requiredString(raw.signal, "signal")).name
-	const rangeStart = validateRangeDate(requiredString(raw.rangeStart, "rangeStart"))
-	const checkpointId = validateArchiveId(requiredString(raw.checkpointId, "checkpointId"), "checkpoint")
-	const pinId = validateArchiveId(requiredString(raw.pinId, "pinId"), "pin")
-	const scratchSubdir = requiredString(raw.scratchSubdir, "scratchSubdir")
-	if (scratchSubdir !== `archive-${operationId}`) {
-		throw new Error(`invalid scratch subdir in journal: ${scratchSubdir}`)
-	}
-	const pinPurpose = requiredString(raw.pinPurpose, "pinPurpose")
-	if (pinPurpose !== `archive:${generationId}`) {
-		throw new Error(`archive operation pin purpose does not match generation: ${pinPurpose}`)
-	}
-	const manifestSha256Raw = raw.manifestSha256
-	let manifestSha256: string | null
-	try {
-		manifestSha256 = manifestSha256Raw === null ? null : decodeSha256(manifestSha256Raw)
-	} catch {
-		throw new Error("invalid archive operation manifestSha256")
-	}
-	if (phaseRequiresManifest(phase) !== (manifestSha256 !== null)) {
-		throw new Error(`archive operation manifest hash is inconsistent with phase ${phase}`)
-	}
-	const baseActiveGenerationIdRaw = raw.baseActiveGenerationId
-	const baseActiveGenerationId =
-		baseActiveGenerationIdRaw === null
-			? null
-			: validateArchiveId(
-					requiredString(baseActiveGenerationIdRaw, "baseActiveGenerationId"),
-					"base generation",
-				)
-	return {
-		formatVersion: ARCHIVE_OPERATION_FORMAT_VERSION,
-		kind: "create",
-		operationId,
-		generationId,
-		signal,
-		rangeStart,
-		checkpointId,
-		archiveDir: recordedArchiveDir,
-		dataDir: recordedDataDir,
-		scratchRoot: recordedScratchRoot,
-		pinId,
-		pinPurpose,
-		scratchSubdir,
-		manifestSha256,
-		baseActiveGenerationId,
-		phase,
-		createdAt,
-		updatedAt,
-	}
-}
+	common: IntentCommon,
+): Effect.Effect<CreateOperationIntent, ArchiveError> =>
+	Effect.gen(function* () {
+		const { operationId, phase } = common
+		const generationId = yield* archiveId(raw.generationId, "generationId", "generation")
+		const signal = yield* signalName(raw.signal, "signal")
+		const rangeStart = yield* requiredString(raw.rangeStart, "rangeStart").pipe(
+			Effect.flatMap(validateRangeDate),
+		)
+		const checkpointId = yield* archiveId(raw.checkpointId, "checkpointId", "checkpoint")
+		const pinId = yield* archiveId(raw.pinId, "pinId", "pin")
+		const scratchSubdir = yield* requiredString(raw.scratchSubdir, "scratchSubdir")
+		if (scratchSubdir !== `archive-${operationId}`) {
+			return yield* refuse(`invalid scratch subdir in journal: ${scratchSubdir}`)
+		}
+		const pinPurpose = yield* requiredString(raw.pinPurpose, "pinPurpose")
+		if (pinPurpose !== `archive:${generationId}`) {
+			return yield* refuse(`archive operation pin purpose does not match generation: ${pinPurpose}`)
+		}
+		const manifestSha256Raw = raw.manifestSha256
+		const manifestSha256 =
+			manifestSha256Raw === null
+				? null
+				: yield* io(() => decodeSha256(manifestSha256Raw)).pipe(
+						Effect.mapError(
+							() => new ArchiveError({ message: "invalid archive operation manifestSha256" }),
+						),
+					)
+		if (phaseRequiresManifest(phase) !== (manifestSha256 !== null)) {
+			return yield* refuse(`archive operation manifest hash is inconsistent with phase ${phase}`)
+		}
+		const baseActiveGenerationIdRaw = raw.baseActiveGenerationId
+		const baseActiveGenerationId =
+			baseActiveGenerationIdRaw === null
+				? null
+				: yield* archiveId(baseActiveGenerationIdRaw, "baseActiveGenerationId", "base generation")
+		return {
+			formatVersion: ARCHIVE_OPERATION_FORMAT_VERSION,
+			kind: "create" as const,
+			operationId,
+			generationId,
+			signal,
+			rangeStart,
+			checkpointId,
+			archiveDir: common.recordedArchiveDir,
+			dataDir: common.recordedDataDir,
+			scratchRoot: common.recordedScratchRoot,
+			pinId,
+			pinPurpose,
+			scratchSubdir,
+			manifestSha256,
+			baseActiveGenerationId,
+			phase,
+			createdAt: common.createdAt,
+			updatedAt: common.updatedAt,
+		}
+	})
 
 const parseGcIntent = (
 	raw: Record<string, unknown>,
-	operationId: string,
-	phase: ArchiveOperationPhase,
-	recordedArchiveDir: string,
-	recordedDataDir: string,
-	recordedScratchRoot: string,
-	createdAt: string,
-	updatedAt: string,
-): GcOperationIntent => {
-	const keepRaw = decodeCount(raw.keep, "keep")
-	const completedTargetsRaw = decodeCount(raw.completedTargets, "completedTargets")
-	const targetsRaw = raw.targets
-	if (!Arr.isArray(targetsRaw)) {
-		throw new Error("archive operation gc intent targets is not an array")
-	}
-	const targets: GcTarget[] = Arr.map(targetsRaw, (t, i) => parseGcTarget(t, i))
-	if (completedTargetsRaw > targets.length) {
-		throw new Error(
-			`archive operation gc intent completedTargets ${completedTargetsRaw} exceeds targets ${targets.length}`,
-		)
-	}
-	// Duplicate-target detection: each (signal, range, generationId) must be unique.
-	// A duplicate would let collection double-count or confuse the resume cursor.
-	const seenKeys = new Set<string>()
-	for (const t of targets) {
-		const key = `${t.signal}/${t.rangeStart}/${t.generationId}`
-		if (seenKeys.has(key)) {
-			throw new Error(`archive operation gc intent has a duplicate target: ${key}`)
+	common: IntentCommon,
+): Effect.Effect<GcOperationIntent, ArchiveError> =>
+	Effect.gen(function* () {
+		const { phase } = common
+		const keepRaw = yield* decodeCount(raw.keep, "keep")
+		const completedTargetsRaw = yield* decodeCount(raw.completedTargets, "completedTargets")
+		const targetsRaw = raw.targets
+		if (!Arr.isArray(targetsRaw)) {
+			return yield* refuse("archive operation gc intent targets is not an array")
 		}
-		seenKeys.add(key)
-	}
-	// Phase/cursor consistency (the core fix for the premature-complete defect):
-	// - intent requires completedTargets === 0
-	// - gc-collecting allows 0 <= completedTargets <= targets.length
-	// - complete REQUIRES completedTargets === targets.length (the terminal state
-	//   is only reachable after every target is collected + catalogs repaired)
-	if (phase === "intent" && completedTargetsRaw !== 0) {
-		throw new Error(
-			`archive operation gc intent phase intent requires completedTargets 0, got ${completedTargetsRaw}`,
-		)
-	}
-	if (phase === "complete" && completedTargetsRaw !== targets.length) {
-		throw new Error(
-			`archive operation gc intent phase complete requires completedTargets === targets.length (${targets.length}), got ${completedTargetsRaw}`,
-		)
-	}
-	return {
-		formatVersion: ARCHIVE_OPERATION_FORMAT_VERSION,
-		kind: "gc",
-		operationId,
-		keep: keepRaw,
-		targets,
-		completedTargets: completedTargetsRaw,
-		archiveDir: recordedArchiveDir,
-		dataDir: recordedDataDir,
-		scratchRoot: recordedScratchRoot,
-		phase,
-		createdAt,
-		updatedAt,
-	}
-}
+		const targets = yield* Effect.forEach(targetsRaw, (t: unknown, i) => parseGcTarget(t, i))
+		if (completedTargetsRaw > targets.length) {
+			return yield* refuse(
+				`archive operation gc intent completedTargets ${completedTargetsRaw} exceeds targets ${targets.length}`,
+			)
+		}
+		// Duplicate-target detection: each (signal, range, generationId) must be unique.
+		// A duplicate would let collection double-count or confuse the resume cursor.
+		const keys = Arr.map(targets, (t) => `${t.signal}/${t.rangeStart}/${t.generationId}`)
+		const duplicate = Arr.findFirst(keys, (key, index) => Arr.take(keys, index).includes(key))
+		if (duplicate._tag === "Some") {
+			return yield* refuse(`archive operation gc intent has a duplicate target: ${duplicate.value}`)
+		}
+		// Phase/cursor consistency (the core fix for the premature-complete defect):
+		// - intent requires completedTargets === 0
+		// - gc-collecting allows 0 <= completedTargets <= targets.length
+		// - complete REQUIRES completedTargets === targets.length (the terminal state
+		//   is only reachable after every target is collected + catalogs repaired)
+		if (phase === "intent" && completedTargetsRaw !== 0) {
+			return yield* refuse(
+				`archive operation gc intent phase intent requires completedTargets 0, got ${completedTargetsRaw}`,
+			)
+		}
+		if (phase === "complete" && completedTargetsRaw !== targets.length) {
+			return yield* refuse(
+				`archive operation gc intent phase complete requires completedTargets === targets.length (${targets.length}), got ${completedTargetsRaw}`,
+			)
+		}
+		return {
+			formatVersion: ARCHIVE_OPERATION_FORMAT_VERSION,
+			kind: "gc" as const,
+			operationId: common.operationId,
+			keep: keepRaw,
+			targets,
+			completedTargets: completedTargetsRaw,
+			archiveDir: common.recordedArchiveDir,
+			dataDir: common.recordedDataDir,
+			scratchRoot: common.recordedScratchRoot,
+			phase,
+			createdAt: common.createdAt,
+			updatedAt: common.updatedAt,
+		}
+	})
 
 /**
  * One GC target exactly as the journal recorded it.
@@ -434,29 +453,34 @@ const RecordedGcTarget = Schema.Struct({
 
 const decodeRecordedGcTarget = Schema.decodeUnknownSync(RecordedGcTarget)
 
-const parseGcTarget = (raw: unknown, index: number): GcTarget => {
-	let recorded: typeof RecordedGcTarget.Type
-	try {
-		recorded = decodeRecordedGcTarget(raw)
-	} catch (error) {
-		throw new Error(
-			`archive gc target ${index} is malformed: ${error instanceof Error ? error.message : String(error)}`,
+const parseGcTarget = (raw: unknown, index: number): Effect.Effect<GcTarget, ArchiveError> =>
+	Effect.gen(function* () {
+		const recorded = yield* io(() => decodeRecordedGcTarget(raw)).pipe(
+			Effect.mapError(
+				(error) =>
+					new ArchiveError({
+						message: `archive gc target ${index} is malformed: ${error.message}`,
+					}),
+			),
 		)
-	}
-	return {
-		signal: archiveSignal(recorded.signal).name,
-		rangeStart: validateRangeDate(recorded.rangeStart),
-		generationId: validateArchiveId(recorded.generationId, "generation"),
-		createdAt: recorded.createdAt,
-		manifestSha256: recorded.manifestSha256,
-		bytes: recorded.bytes,
-		shards: recorded.shards,
-		recordedActiveGenerationId: validateArchiveId(
+		const signal = yield* io(() => archiveSignal(recorded.signal).name)
+		const rangeStart = yield* validateRangeDate(recorded.rangeStart)
+		const generationId = yield* validateArchiveId(recorded.generationId, "generation")
+		const recordedActiveGenerationId = yield* validateArchiveId(
 			recorded.recordedActiveGenerationId,
 			"active generation",
-		),
-	}
-}
+		)
+		return {
+			signal,
+			rangeStart,
+			generationId,
+			createdAt: recorded.createdAt,
+			manifestSha256: recorded.manifestSha256,
+			bytes: recorded.bytes,
+			shards: recorded.shards,
+			recordedActiveGenerationId,
+		}
+	})
 
 /**
  * Migrate a v2 (pre-kind) create intent record to v3 under the maintenance lock.
@@ -473,22 +497,23 @@ export const migrateV2CreateIntent = (
 	raw: unknown,
 	expectedDataDir?: string,
 	expectedScratchRoot?: string,
-): Record<string, unknown> => {
-	if (!isRecord(raw)) throw new Error("archive operation intent is not a record (v2 migration)")
-	if (raw.formatVersion !== 2) {
-		throw new Error(`v2 migration requires formatVersion 2, got ${String(raw.formatVersion)}`)
-	}
-	// Re-validate every v2 field strictly before lifting. Reuse the create parser
-	// by synthesizing a v3 record: parse it, then emit it. This guarantees the
-	// migrated record passes the v3 parser byte-for-byte.
-	const lifted: Record<string, unknown> = {
-		...raw,
-		formatVersion: ARCHIVE_OPERATION_FORMAT_VERSION,
-		kind: "create",
-	} satisfies Record<string, unknown>
-	parseArchiveOperationIntent(archiveDir, lifted, expectedDataDir, expectedScratchRoot)
-	return lifted
-}
+): Effect.Effect<Record<string, unknown>, ArchiveError> =>
+	Effect.gen(function* () {
+		if (!isRecord(raw)) return yield* refuse("archive operation intent is not a record (v2 migration)")
+		if (raw.formatVersion !== 2) {
+			return yield* refuse(`v2 migration requires formatVersion 2, got ${String(raw.formatVersion)}`)
+		}
+		// Re-validate every v2 field strictly before lifting. Reuse the create parser
+		// by synthesizing a v3 record: parse it, then emit it. This guarantees the
+		// migrated record passes the v3 parser byte-for-byte.
+		const lifted: Record<string, unknown> = {
+			...raw,
+			formatVersion: ARCHIVE_OPERATION_FORMAT_VERSION,
+			kind: "create",
+		} satisfies Record<string, unknown>
+		yield* parseArchiveOperationIntent(archiveDir, lifted, expectedDataDir, expectedScratchRoot)
+		return lifted
+	})
 
 /**
  * If the single active operation's intent is a legacy v2 record, durably migrate
@@ -500,34 +525,39 @@ export const migrateV2CreateIntent = (
  * No-op when there is no active op, more than one (ambiguous), or the record is
  * already v3. A malformed v2 record fails migration and reconcile fails closed.
  */
-export const migrateActiveIntentIfLegacy = async (
+export const migrateActiveIntentIfLegacy = (
 	archiveDir: string,
 	expectedDataDir?: string,
 	expectedScratchRoot?: string,
-): Promise<boolean> => {
-	// Consume the ONE authoritative inspector. All pre-write checks — no-symlink,
-	// real-file, directory/record identity binding, clean v2 lift — run INSIDE the
-	// inspector BEFORE this function rewrites anything. A symlinked intent, a
-	// mismatched ID, or a corrupt v2 record is detected (and surfaced fail-closed)
-	// before any durableJson write. Never reread through a weaker path.
-	const inspection = inspectActiveOperation(archiveDir, expectedDataDir, expectedScratchRoot)
-	if (inspection === null) return false
-	if (inspection.kind === "fail-closed") {
-		// Unsafe state: surface as an error (reconciliation must fail closed, not
-		// silently skip migration). The caller is inside the maintenance lock and
-		// will propagate this as a nonzero failure.
-		throw new Error(`refusing to migrate unsafe active operation: ${inspection.reason}`)
-	}
-	if (inspection.kind !== "v2") return false // v3 (or gc): nothing to migrate.
-	const path = intentPath(archiveDir, inspection.operationId)
-	// Re-derive the lifted record (the inspector validated it already; recompute
-	// rather than stash, to keep the inspector read-only).
-	const lifted = migrateV2CreateIntent(archiveDir, inspection.raw, expectedDataDir, expectedScratchRoot)
-	const { durableJson } = await import("../durable-files")
-	await durableJson(path, lifted)
-	await syncDirectory(operationDir(archiveDir, inspection.operationId))
-	return true
-}
+): Effect.Effect<boolean, ArchiveError> =>
+	Effect.gen(function* () {
+		// Consume the ONE authoritative inspector. All pre-write checks — no-symlink,
+		// real-file, directory/record identity binding, clean v2 lift — run INSIDE the
+		// inspector BEFORE this function rewrites anything. A symlinked intent, a
+		// mismatched ID, or a corrupt v2 record is detected (and surfaced fail-closed)
+		// before any durableJson write. Never reread through a weaker path.
+		const inspection = yield* inspectActiveOperation(archiveDir, expectedDataDir, expectedScratchRoot)
+		if (inspection === null) return false
+		if (inspection.kind === "fail-closed") {
+			// Unsafe state: surface as an error (reconciliation must fail closed, not
+			// silently skip migration). The caller is inside the maintenance lock and
+			// will propagate this as a nonzero failure.
+			return yield* refuse(`refusing to migrate unsafe active operation: ${inspection.reason}`)
+		}
+		if (inspection.kind !== "v2") return false // v3 (or gc): nothing to migrate.
+		const path = intentPath(archiveDir, inspection.operationId)
+		// Re-derive the lifted record (the inspector validated it already; recompute
+		// rather than stash, to keep the inspector read-only).
+		const lifted = yield* migrateV2CreateIntent(
+			archiveDir,
+			inspection.raw,
+			expectedDataDir,
+			expectedScratchRoot,
+		)
+		yield* durable(durableJson(path, lifted))
+		yield* durable(syncDirectory(operationDir(archiveDir, inspection.operationId)))
+		return true
+	})
 
 /** Read and strictly parse the intent for an operation dir. */
 const readIntent = (
@@ -535,13 +565,14 @@ const readIntent = (
 	operationId: string,
 	expectedDataDir?: string,
 	expectedScratchRoot?: string,
-): ArchiveOperationIntent => {
-	const path = intentPath(archiveDir, operationId)
-	assertNoSymlinkSync(archiveDir, path, "archive operation intent")
-	assertRealFileSync(path, "archive operation intent")
-	const parsed = decodeJsonSync(readFileSync(path, "utf8"))
-	return parseArchiveOperationIntent(archiveDir, parsed, expectedDataDir, expectedScratchRoot)
-}
+): Effect.Effect<ArchiveOperationIntent, ArchiveError> =>
+	Effect.gen(function* () {
+		const path = yield* io(() => intentPath(archiveDir, operationId))
+		yield* assertNoSymlinkSync(archiveDir, path, "archive operation intent")
+		yield* assertRealFileSync(path, "archive operation intent")
+		const parsed = yield* io(() => decodeJsonSync(readFileSync(path, "utf8")))
+		return yield* parseArchiveOperationIntent(archiveDir, parsed, expectedDataDir, expectedScratchRoot)
+	})
 
 /**
  * Persist the initial intent BEFORE pin acquisition or any allocation. The
@@ -549,7 +580,7 @@ const readIntent = (
  * the operation will allocate, so a crash between journal-write and allocation
  * leaves a reconcilable record of intended ownership.
  */
-export const writeInitialIntent = async (intent: {
+export const writeInitialIntent = (intent: {
 	readonly archiveDir: string
 	readonly operationId: string
 	readonly generationId: string
@@ -562,34 +593,35 @@ export const writeInitialIntent = async (intent: {
 	readonly pinPurpose: string
 	readonly scratchSubdir: string
 	readonly baseActiveGenerationId: string | null
-}): Promise<void> => {
-	const dir = operationDir(intent.archiveDir, intent.operationId)
-	await ensurePrivateDirectory(dir, archiveRoot(intent.archiveDir))
-	await assertNoSymlink(intent.archiveDir, dir, "archive operation")
-	const now = new Date().toISOString()
-	const record: CreateOperationIntent = {
-		formatVersion: ARCHIVE_OPERATION_FORMAT_VERSION,
-		kind: "create",
-		operationId: intent.operationId,
-		generationId: intent.generationId,
-		signal: intent.signal,
-		rangeStart: intent.rangeStart,
-		checkpointId: intent.checkpointId,
-		archiveDir: resolve(intent.archiveDir),
-		dataDir: resolve(intent.dataDir),
-		scratchRoot: resolve(intent.scratchRoot),
-		pinId: intent.pinId,
-		pinPurpose: intent.pinPurpose,
-		scratchSubdir: intent.scratchSubdir,
-		manifestSha256: null,
-		baseActiveGenerationId: intent.baseActiveGenerationId,
-		phase: "intent",
-		createdAt: now,
-		updatedAt: now,
-	}
-	await durableJson(intentPath(intent.archiveDir, intent.operationId), record)
-	await syncDirectory(dir)
-}
+}): Effect.Effect<void, ArchiveError> =>
+	Effect.gen(function* () {
+		const dir = yield* io(() => operationDir(intent.archiveDir, intent.operationId))
+		yield* ensurePrivateDirectory(dir, archiveRoot(intent.archiveDir))
+		yield* assertNoSymlink(intent.archiveDir, dir, "archive operation")
+		const now = yield* nowIso
+		const record: CreateOperationIntent = {
+			formatVersion: ARCHIVE_OPERATION_FORMAT_VERSION,
+			kind: "create",
+			operationId: intent.operationId,
+			generationId: intent.generationId,
+			signal: intent.signal,
+			rangeStart: intent.rangeStart,
+			checkpointId: intent.checkpointId,
+			archiveDir: resolve(intent.archiveDir),
+			dataDir: resolve(intent.dataDir),
+			scratchRoot: resolve(intent.scratchRoot),
+			pinId: intent.pinId,
+			pinPurpose: intent.pinPurpose,
+			scratchSubdir: intent.scratchSubdir,
+			manifestSha256: null,
+			baseActiveGenerationId: intent.baseActiveGenerationId,
+			phase: "intent",
+			createdAt: now,
+			updatedAt: now,
+		}
+		yield* durable(durableJson(intentPath(intent.archiveDir, intent.operationId), record))
+		yield* durable(syncDirectory(dir))
+	})
 
 /**
  * Advance the recorded phase to the next completed durable boundary. Called
@@ -597,104 +629,105 @@ export const writeInitialIntent = async (intent: {
  * validates the transition is a forward step, and rewrites it durably.
  * `manifestSha256` applies only to create intents (ignored for gc).
  */
-export const advancePhase = async (
+export const advancePhase = (
 	archiveDir: string,
 	operationId: string,
 	next: ArchiveOperationPhase,
 	manifestSha256?: string,
-): Promise<ArchiveOperationIntent> => {
-	const current = readIntent(archiveDir, operationId)
-	// Allow re-advancing to the same phase (idempotent reconciliation replay)
-	// but refuse a backward or invalid transition.
-	if (PHASE_ORDER[next] < PHASE_ORDER[current.phase]) {
-		throw new Error(`archive operation phase regression: ${current.phase} -> ${next}`)
-	}
-	let updated: ArchiveOperationIntent
-	if (current.kind === "create") {
-		const nextManifestSha256 = next === "aborted" ? null : (manifestSha256 ?? current.manifestSha256)
+): Effect.Effect<ArchiveOperationIntent, ArchiveError> =>
+	Effect.gen(function* () {
+		const current = yield* readIntent(archiveDir, operationId)
+		// Allow re-advancing to the same phase (idempotent reconciliation replay)
+		// but refuse a backward or invalid transition.
+		if (PHASE_ORDER[next] < PHASE_ORDER[current.phase]) {
+			return yield* refuse(`archive operation phase regression: ${current.phase} -> ${next}`)
+		}
+		const updatedAt = yield* nowIso
+		const nextManifestSha256 =
+			current.kind !== "create" || next === "aborted"
+				? null
+				: (manifestSha256 ?? current.manifestSha256)
 		if (
+			current.kind === "create" &&
 			phaseRequiresManifest(next) &&
 			(nextManifestSha256 === null || !/^[0-9a-f]{64}$/.test(nextManifestSha256))
 		) {
-			throw new Error(`archive operation phase ${next} requires a manifest SHA-256`)
+			return yield* refuse(`archive operation phase ${next} requires a manifest SHA-256`)
 		}
-		updated = {
-			...current,
-			phase: next,
-			manifestSha256: nextManifestSha256,
-			updatedAt: new Date().toISOString(),
-		}
-	} else {
-		updated = { ...current, phase: next, updatedAt: new Date().toISOString() }
-	}
-	await durableJson(intentPath(archiveDir, operationId), updated)
-	await syncDirectory(operationDir(archiveDir, operationId))
-	return updated
-}
+		const updated: ArchiveOperationIntent =
+			current.kind === "create"
+				? { ...current, phase: next, manifestSha256: nextManifestSha256, updatedAt }
+				: { ...current, phase: next, updatedAt }
+		yield* durable(durableJson(intentPath(archiveDir, operationId), updated))
+		yield* durable(syncDirectory(operationDir(archiveDir, operationId)))
+		return updated
+	})
 
 /**
  * Persist the initial GC intent BEFORE any collection. Records the FROZEN
  * deletion set computed under the maintenance lock, so a crashed/resumed GC
  * deletes exactly what the original decided — never re-expanded.
  */
-export const writeGcIntent = async (intent: {
+export const writeGcIntent = (intent: {
 	readonly archiveDir: string
 	readonly operationId: string
 	readonly dataDir: string
 	readonly scratchRoot: string
 	readonly keep: number
 	readonly targets: ReadonlyArray<GcTarget>
-}): Promise<void> => {
-	const dir = operationDir(intent.archiveDir, intent.operationId)
-	await ensurePrivateDirectory(dir, archiveRoot(intent.archiveDir))
-	await assertNoSymlink(intent.archiveDir, dir, "archive operation")
-	const now = new Date().toISOString()
-	const record: GcOperationIntent = {
-		formatVersion: ARCHIVE_OPERATION_FORMAT_VERSION,
-		kind: "gc",
-		operationId: intent.operationId,
-		keep: intent.keep,
-		targets: intent.targets,
-		completedTargets: 0,
-		archiveDir: resolve(intent.archiveDir),
-		dataDir: resolve(intent.dataDir),
-		scratchRoot: resolve(intent.scratchRoot),
-		phase: "intent",
-		createdAt: now,
-		updatedAt: now,
-	}
-	await durableJson(intentPath(intent.archiveDir, intent.operationId), record)
-	await syncDirectory(dir)
-}
+}): Effect.Effect<void, ArchiveError> =>
+	Effect.gen(function* () {
+		const dir = yield* io(() => operationDir(intent.archiveDir, intent.operationId))
+		yield* ensurePrivateDirectory(dir, archiveRoot(intent.archiveDir))
+		yield* assertNoSymlink(intent.archiveDir, dir, "archive operation")
+		const now = yield* nowIso
+		const record: GcOperationIntent = {
+			formatVersion: ARCHIVE_OPERATION_FORMAT_VERSION,
+			kind: "gc",
+			operationId: intent.operationId,
+			keep: intent.keep,
+			targets: intent.targets,
+			completedTargets: 0,
+			archiveDir: resolve(intent.archiveDir),
+			dataDir: resolve(intent.dataDir),
+			scratchRoot: resolve(intent.scratchRoot),
+			phase: "intent",
+			createdAt: now,
+			updatedAt: now,
+		}
+		yield* durable(durableJson(intentPath(intent.archiveDir, intent.operationId), record))
+		yield* durable(syncDirectory(dir))
+	})
 
 /**
  * Rewrite a GC intent's progress cursor (completedTargets) + phase. Used by the
  * crash-safe collector after each target completes so a resume resumes at the
  * right point. The frozen target list is never mutated.
  */
-export const persistGcProgress = async (
+export const persistGcProgress = (
 	archiveDir: string,
 	operationId: string,
 	completedTargets: number,
 	phase: ArchiveOperationPhase,
-): Promise<GcOperationIntent> => {
-	const current = readIntent(archiveDir, operationId)
-	if (current.kind !== "gc") {
-		throw new Error(`archive operation is not a gc operation: ${operationId}`)
-	}
-	if (PHASE_ORDER[phase] < PHASE_ORDER[current.phase]) {
-		throw new Error(`archive operation phase regression: ${current.phase} -> ${phase}`)
-	}
-	const updated: GcOperationIntent = {
-		...current,
-		completedTargets,
-		phase,
-		updatedAt: new Date().toISOString(),
-	}
-	await durableJson(intentPath(archiveDir, operationId), updated)
-	await syncDirectory(operationDir(archiveDir, operationId))
-	return updated
-}
+): Effect.Effect<GcOperationIntent, ArchiveError> =>
+	Effect.gen(function* () {
+		const current = yield* readIntent(archiveDir, operationId)
+		if (current.kind !== "gc") {
+			return yield* refuse(`archive operation is not a gc operation: ${operationId}`)
+		}
+		if (PHASE_ORDER[phase] < PHASE_ORDER[current.phase]) {
+			return yield* refuse(`archive operation phase regression: ${current.phase} -> ${phase}`)
+		}
+		const updated: GcOperationIntent = {
+			...current,
+			completedTargets,
+			phase,
+			updatedAt: yield* nowIso,
+		}
+		yield* durable(durableJson(intentPath(archiveDir, operationId), updated))
+		yield* durable(syncDirectory(operationDir(archiveDir, operationId)))
+		return updated
+	})
 
 /**
  * Enumerate active operation dirs under `operations/active/`. Returns the
@@ -704,29 +737,28 @@ export const persistGcProgress = async (
  *
  * Returns at most the IDs present; the caller enforces "at most one".
  */
-export const listActiveOperationIds = (archiveDir: string): string[] => {
-	const root = activeOperationsRoot(archiveDir)
-	if (!existsSync(root)) return []
-	assertNoSymlinkSync(archiveDir, root, "archive active operations root")
-	const rootInfo = lstatSync(root)
-	if (!rootInfo.isDirectory()) {
-		throw new Error(`archive active operations root is not a real directory: ${root}`)
-	}
-	const entries = readdirSync(root, { withFileTypes: true })
-	const ids: string[] = []
-	for (const entry of entries) {
-		// Any non-directory entry (file, symlink, socket) is unrecognized debris.
-		if (!entry.isDirectory() || entry.isSymbolicLink()) {
-			throw new Error(`unrecognized active operation debris: ${join(root, entry.name)}`)
+export const listActiveOperationIds = (archiveDir: string): Effect.Effect<string[], ArchiveError> =>
+	Effect.gen(function* () {
+		const root = activeOperationsRoot(archiveDir)
+		if (!existsSync(root)) return []
+		yield* assertNoSymlinkSync(archiveDir, root, "archive active operations root")
+		const rootInfo = yield* io(() => lstatSync(root))
+		if (!rootInfo.isDirectory()) {
+			return yield* refuse(`archive active operations root is not a real directory: ${root}`)
 		}
-		const prefix = "archive-"
-		if (!Str.startsWith(prefix)(entry.name)) {
-			throw new Error(`unrecognized active operation entry: ${join(root, entry.name)}`)
-		}
-		ids.push(validateArchiveId(Str.slice(prefix.length)(entry.name), "operation"))
-	}
-	return ids
-}
+		const entries = yield* io(() => readdirSync(root, { withFileTypes: true }))
+		return yield* Effect.forEach(entries, (entry) => {
+			// Any non-directory entry (file, symlink, socket) is unrecognized debris.
+			if (!entry.isDirectory() || entry.isSymbolicLink()) {
+				return refuse(`unrecognized active operation debris: ${join(root, entry.name)}`)
+			}
+			const prefix = "archive-"
+			if (!Str.startsWith(prefix)(entry.name)) {
+				return refuse(`unrecognized active operation entry: ${join(root, entry.name)}`)
+			}
+			return validateArchiveId(Str.slice(prefix.length)(entry.name), "operation")
+		})
+	})
 
 export interface ActiveOperation {
 	readonly operationId: string
@@ -743,19 +775,20 @@ export const readActiveOperation = (
 	archiveDir: string,
 	expectedDataDir?: string,
 	expectedScratchRoot?: string,
-): ActiveOperation | null => {
-	const inspected = inspectActiveOperation(archiveDir, expectedDataDir, expectedScratchRoot)
-	if (inspected === null) return null
-	if (inspected.kind === "fail-closed") {
-		throw new Error(inspected.reason)
-	}
-	// inspectActiveOperation returns a v3 snapshot only (it fail-closes on v2,
-	// since v2 must be migrated before it can be a v3 ActiveOperation).
-	if (inspected.formatVersion !== 3) {
-		throw new Error(`unexpected inspection format version: ${inspected.formatVersion}`)
-	}
-	return { operationId: inspected.operationId, dir: inspected.dir, intent: inspected.intent }
-}
+): Effect.Effect<ActiveOperation | null, ArchiveError> =>
+	Effect.gen(function* () {
+		const inspected = yield* inspectActiveOperation(archiveDir, expectedDataDir, expectedScratchRoot)
+		if (inspected === null) return null
+		if (inspected.kind === "fail-closed") {
+			return yield* refuse(inspected.reason)
+		}
+		// inspectActiveOperation returns a v3 snapshot only (it fail-closes on v2,
+		// since v2 must be migrated before it can be a v3 ActiveOperation).
+		if (inspected.formatVersion !== 3) {
+			return yield* refuse(`unexpected inspection format version: ${inspected.formatVersion}`)
+		}
+		return { operationId: inspected.operationId, dir: inspected.dir, intent: inspected.intent }
+	})
 
 /**
  * A V2 active-operation snapshot: the record has been read through the guarded
@@ -823,134 +856,134 @@ export const inspectActiveOperation = (
 	archiveDir: string,
 	expectedDataDir?: string,
 	expectedScratchRoot?: string,
-): ActiveOperationInspection => {
-	let ids: string[]
-	try {
-		ids = listActiveOperationIds(archiveDir)
-	} catch (error) {
-		// The authoritative enumerator throws on debris / unreadable root (rather
+): Effect.Effect<ActiveOperationInspection> =>
+	Effect.gen(function* () {
+		const failClosed = (reason: string): FailClosedInspection => ({ kind: "fail-closed", reason })
+		// The authoritative enumerator fails on debris / unreadable root (rather
 		// than filtering to absence). Surface as fail-closed.
-		const reason = error instanceof Error ? error.message : String(error)
-		return { kind: "fail-closed", reason: `active operations directory is unsafe: ${reason}` }
-	}
-	const [operationId] = ids
-	if (operationId === undefined) return null
-	if (ids.length > 1) {
-		return {
-			kind: "fail-closed",
-			reason: `${ids.length} active operations are ambiguous; manual inspection required`,
+		const listed = yield* Effect.result(listActiveOperationIds(archiveDir))
+		if (listed._tag === "Failure") {
+			return failClosed(`active operations directory is unsafe: ${listed.failure.message}`)
 		}
-	}
-	const dir = operationDir(archiveDir, operationId)
-	const path = intentPath(archiveDir, operationId)
-	if (!existsSync(path)) {
-		return { kind: "fail-closed", reason: `active operation is missing its intent.json: ${dir}` }
-	}
-	// Read through the SAME guarded path as readIntent — no bare readFileSync.
-	// These assertions throw on a symlinked intent or a non-regular file.
-	let raw: unknown
-	try {
-		assertNoSymlinkSync(archiveDir, path, "archive operation intent")
-		assertRealFileSync(path, "archive operation intent")
-		raw = decodeJsonSync(readFileSync(path, "utf8"))
-	} catch (error) {
-		const reason = error instanceof Error ? error.message : String(error)
-		return { kind: "fail-closed", reason: `active operation intent is unreadable/unsafe: ${reason}` }
-	}
-	if (!isRecord(raw)) {
-		return { kind: "fail-closed", reason: `active operation intent is not a record: ${dir}` }
-	}
-	if (raw.formatVersion === 2) {
-		// V2: validate it lifts cleanly AND bind its operationId to the directory.
-		// migrateV2CreateIntent parses the lifted record (internal-field validation);
-		// it does NOT know the directory name, so bind it here.
-		let lifted: Record<string, unknown>
-		try {
-			lifted = migrateV2CreateIntent(archiveDir, raw, expectedDataDir, expectedScratchRoot)
-		} catch (error) {
-			const reason = error instanceof Error ? error.message : String(error)
-			return {
-				kind: "fail-closed",
-				reason: `active v2 intent is corrupt and will not migrate: ${reason}`,
+		const ids = listed.success
+		const [operationId] = ids
+		if (operationId === undefined) return null
+		if (ids.length > 1) {
+			return failClosed(`${ids.length} active operations are ambiguous; manual inspection required`)
+		}
+		const dir = operationDir(archiveDir, operationId)
+		const path = intentPath(archiveDir, operationId)
+		if (!existsSync(path)) {
+			return failClosed(`active operation is missing its intent.json: ${dir}`)
+		}
+		// Read through the SAME guarded path as readIntent — no bare readFileSync.
+		// These assertions fail on a symlinked intent or a non-regular file.
+		const read = yield* Effect.result(
+			Effect.gen(function* () {
+				yield* assertNoSymlinkSync(archiveDir, path, "archive operation intent")
+				yield* assertRealFileSync(path, "archive operation intent")
+				return yield* io(() => decodeJsonSync(readFileSync(path, "utf8")))
+			}),
+		)
+		if (read._tag === "Failure") {
+			return failClosed(`active operation intent is unreadable/unsafe: ${read.failure.message}`)
+		}
+		const raw = read.success
+		if (!isRecord(raw)) {
+			return failClosed(`active operation intent is not a record: ${dir}`)
+		}
+		if (raw.formatVersion === 2) {
+			// V2: validate it lifts cleanly AND bind its operationId to the directory.
+			// migrateV2CreateIntent parses the lifted record (internal-field validation);
+			// it does NOT know the directory name, so bind it here.
+			const lifted = yield* Effect.result(
+				migrateV2CreateIntent(archiveDir, raw, expectedDataDir, expectedScratchRoot),
+			)
+			if (lifted._tag === "Failure") {
+				return failClosed(
+					`active v2 intent is corrupt and will not migrate: ${lifted.failure.message}`,
+				)
 			}
-		}
-		// Bind the directory ID to the record's operationId. A v2 record for
-		// operation B inside directory A fails closed and is never rewritten.
-		const recordedOperationId = lifted.operationId
-		if (typeof recordedOperationId !== "string" || recordedOperationId !== operationId) {
-			return {
-				kind: "fail-closed",
-				reason: `archive operation identity mismatch (directory: ${operationId}; intent: ${String(recordedOperationId)})`,
+			// Bind the directory ID to the record's operationId. A v2 record for
+			// operation B inside directory A fails closed and is never rewritten.
+			const recordedOperationId = lifted.success.operationId
+			if (typeof recordedOperationId !== "string" || recordedOperationId !== operationId) {
+				return failClosed(
+					`archive operation identity mismatch (directory: ${operationId}; intent: ${String(recordedOperationId)})`,
+				)
 			}
+			return { kind: "v2", operationId, dir, formatVersion: 2, raw } satisfies V2ActiveOperationSnapshot
 		}
-		return { kind: "v2", operationId, dir, formatVersion: 2, raw }
-	}
-	if (raw.formatVersion === ARCHIVE_OPERATION_FORMAT_VERSION) {
-		// V3: strict parse + directory/record identity binding.
-		let intent: ArchiveOperationIntent
-		try {
-			intent = parseArchiveOperationIntent(archiveDir, raw, expectedDataDir, expectedScratchRoot)
-		} catch (error) {
-			const reason = error instanceof Error ? error.message : String(error)
-			return { kind: "fail-closed", reason: `active operation intent is strict-invalid: ${reason}` }
-		}
-		if (intent.operationId !== operationId) {
-			return {
-				kind: "fail-closed",
-				reason: `archive operation identity mismatch (directory: ${operationId}; intent: ${intent.operationId})`,
+		if (raw.formatVersion === ARCHIVE_OPERATION_FORMAT_VERSION) {
+			// V3: strict parse + directory/record identity binding.
+			const parsed = yield* Effect.result(
+				parseArchiveOperationIntent(archiveDir, raw, expectedDataDir, expectedScratchRoot),
+			)
+			if (parsed._tag === "Failure") {
+				return failClosed(`active operation intent is strict-invalid: ${parsed.failure.message}`)
 			}
+			const intent = parsed.success
+			if (intent.operationId !== operationId) {
+				return failClosed(
+					`archive operation identity mismatch (directory: ${operationId}; intent: ${intent.operationId})`,
+				)
+			}
+			return {
+				kind: intent.kind === "create" ? "create-v3" : "gc",
+				operationId,
+				dir,
+				formatVersion: 3,
+				intent,
+			} satisfies V3ActiveOperationSnapshot
 		}
-		return {
-			kind: intent.kind === "create" ? "create-v3" : "gc",
-			operationId,
-			dir,
-			formatVersion: 3,
-			intent,
-		}
-	}
-	return {
-		kind: "fail-closed",
-		reason: `active operation intent has unsupported format version: ${String(raw.formatVersion)}`,
-	}
-}
+		return failClosed(
+			`active operation intent has unsupported format version: ${String(raw.formatVersion)}`,
+		)
+	})
 
 /**
  * Move a completed operation's journal from `operations/active/` to the retained
  * `operations/completed/` location so it no longer blocks later work. The
  * completed record is retained for inspection (D-004: never silently deleted).
  */
-export const archiveCompletedOperation = async (archiveDir: string, operationId: string): Promise<void> => {
-	const activeDir = operationDir(archiveDir, operationId)
-	const completedDir = completedOperationsRoot(archiveDir)
-	await ensurePrivateDirectory(completedDir, archiveRoot(archiveDir))
-	const dest = join(completedDir, `archive-${validateArchiveId(operationId, "operation")}`)
-	if (existsSync(dest)) {
-		// A completed record already exists for this id — ambiguous; fail closed
-		// rather than overwriting retained history.
-		throw new Error(`completed archive operation already exists; refusing to overwrite: ${dest}`)
-	}
-	await durableRename(activeDir, dest)
-	await syncDirectory(activeOperationsRoot(archiveDir))
-}
+export const archiveCompletedOperation = (
+	archiveDir: string,
+	operationId: string,
+): Effect.Effect<void, ArchiveError> =>
+	Effect.gen(function* () {
+		const activeDir = yield* io(() => operationDir(archiveDir, operationId))
+		const completedDir = completedOperationsRoot(archiveDir)
+		yield* ensurePrivateDirectory(completedDir, archiveRoot(archiveDir))
+		const id = yield* validateArchiveId(operationId, "operation")
+		const dest = join(completedDir, `archive-${id}`)
+		if (existsSync(dest)) {
+			// A completed record already exists for this id — ambiguous; fail closed
+			// rather than overwriting retained history.
+			return yield* refuse(`completed archive operation already exists; refusing to overwrite: ${dest}`)
+		}
+		yield* durable(durableRename(activeDir, dest))
+		yield* durable(syncDirectory(activeOperationsRoot(archiveDir)))
+	})
 
 /**
  * Read the active generation id currently selected by the pointer for a
- * (signal, range), or null if no pointer exists. Throws on a malformed or
+ * (signal, range), or null if no pointer exists. Fails on a malformed or
  * location-mismatched pointer (binding the pointer to its on-disk location).
  */
 export const readActiveGenerationId = (
 	archiveDir: string,
 	signal: string,
 	rangeDate: string,
-): string | null => {
-	const pointerPath = activePointerPath(archiveDir, signal, rangeDate)
-	if (!existsSync(pointerPath)) return null
-	assertNoSymlinkSync(archiveDir, pointerPath, "archive active pointer")
-	assertRealFileSync(pointerPath, "archive active pointer")
-	const parsed = decodeJsonSync(readFileSync(pointerPath, "utf8"))
-	const pointer = parseArchiveActivePointer(parsed, signal, rangeDate)
-	return pointer.generationId
-}
+): Effect.Effect<string | null, ArchiveError> =>
+	Effect.gen(function* () {
+		const pointerPath = yield* io(() => activePointerPath(archiveDir, signal, rangeDate))
+		if (!existsSync(pointerPath)) return null
+		yield* assertNoSymlinkSync(archiveDir, pointerPath, "archive active pointer")
+		yield* assertRealFileSync(pointerPath, "archive active pointer")
+		const parsed = yield* io(() => decodeJsonSync(readFileSync(pointerPath, "utf8")))
+		const pointer = yield* parseArchiveActivePointer(parsed, signal, rangeDate)
+		return pointer.generationId
+	})
 
 /**
  * Resolve the base active generation id strictly, returning null only when there
@@ -960,7 +993,7 @@ export const resolveBaseActiveGenerationId = (
 	archiveDir: string,
 	signal: string,
 	rangeDate: string,
-): string | null => readActiveGenerationId(archiveDir, signal, rangeDate)
+): Effect.Effect<string | null, ArchiveError> => readActiveGenerationId(archiveDir, signal, rangeDate)
 
 /**
  * Pre-allocate the owned building and final-generation paths from the archive
@@ -987,16 +1020,20 @@ export const ownedPathsFor = (intent: {
  * with the on-disk pointer for that location. Used by reconcile to validate that
  * the recorded CAS base still matches reality before flipping the pointer.
  */
-export const assertPointerConsistent = (archiveDir: string, intent: CreateOperationIntent): void => {
-	const current = readActiveGenerationId(archiveDir, intent.signal, intent.rangeStart)
-	// The pointer must either still select the recorded base, or already select
-	// the intended generation (an earlier promotion completed). Anything else
-	// means concurrent activity moved the pointer and a blind flip would clobber
-	// it — fail closed.
-	if (current !== intent.baseActiveGenerationId && current !== intent.generationId) {
-		throw new Error(
-			`archive active pointer no longer matches the recorded base for ${intent.signal}/${intent.rangeStart}: ` +
-				`recorded base ${intent.baseActiveGenerationId}, now ${current} (concurrent activity; refusing to clobber)`,
-		)
-	}
-}
+export const assertPointerConsistent = (
+	archiveDir: string,
+	intent: CreateOperationIntent,
+): Effect.Effect<void, ArchiveError> =>
+	Effect.gen(function* () {
+		const current = yield* readActiveGenerationId(archiveDir, intent.signal, intent.rangeStart)
+		// The pointer must either still select the recorded base, or already select
+		// the intended generation (an earlier promotion completed). Anything else
+		// means concurrent activity moved the pointer and a blind flip would clobber
+		// it — fail closed.
+		if (current !== intent.baseActiveGenerationId && current !== intent.generationId) {
+			return yield* refuse(
+				`archive active pointer no longer matches the recorded base for ${intent.signal}/${intent.rangeStart}: ` +
+					`recorded base ${intent.baseActiveGenerationId}, now ${current} (concurrent activity; refusing to clobber)`,
+			)
+		}
+	})

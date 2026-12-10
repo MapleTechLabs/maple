@@ -3,9 +3,22 @@ import { constTrue } from "effect/Function"
 import { FetchHttpClient, HttpBody, HttpClient, HttpClientRequest, Url } from "effect/http"
 import type { HttpClientError, HttpClientResponse } from "effect/http"
 
+export const UrlValidationReason = Schema.Literals([
+	"invalid_url",
+	"disallowed_scheme",
+	"embedded_credentials",
+	"blocked_host",
+	"too_many_redirects",
+	"invalid_redirect_location",
+	"method_downgrade",
+	"protocol_downgrade",
+])
+export type UrlValidationReason = typeof UrlValidationReason.Type
+
 export class UrlValidationError extends Schema.TaggedError<UrlValidationError>()(
 	"@maple/safe-fetch/UrlValidationError",
 	{
+		reason: UrlValidationReason,
 		message: Schema.String,
 		url: Schema.optional(Schema.String),
 	},
@@ -178,34 +191,52 @@ const isPrivateHost = (hostname: string): boolean => {
 export const parseExternalUrl = (raw: string): Result.Result<URL, UrlValidationError> => {
 	const trimmed = Str.trim(raw)
 	if (trimmed.length === 0) {
-		return Result.fail(new UrlValidationError({ message: "URL is required" }))
+		return Result.fail(new UrlValidationError({ reason: "invalid_url", message: "URL is required" }))
 	}
 	if (!URL.canParse(trimmed)) {
-		return Result.fail(new UrlValidationError({ message: `Invalid URL: ${trimmed}`, url: trimmed }))
+		return Result.fail(
+			new UrlValidationError({
+				reason: "invalid_url",
+				message: `Invalid URL: ${trimmed}`,
+				url: trimmed,
+			}),
+		)
 	}
 	const parsed = new URL(trimmed)
 	if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
 		return Result.fail(
 			new UrlValidationError({
+				reason: "disallowed_scheme",
 				message: `URL scheme '${parsed.protocol}' is not allowed; use http or https`,
 				url: trimmed,
 			}),
 		)
 	}
 	if (parsed.hostname.length === 0) {
-		return Result.fail(new UrlValidationError({ message: "URL must include a hostname", url: trimmed }))
+		return Result.fail(
+			new UrlValidationError({
+				reason: "invalid_url",
+				message: "URL must include a hostname",
+				url: trimmed,
+			}),
+		)
 	}
 	// Credentials in the URL are both a way to smuggle a second host past a
 	// reader (`https://real.example.com@internal/`, where the parser's host is
 	// `internal`) and a way to have Maple replay them at the destination.
 	if (parsed.username !== "" || parsed.password !== "") {
 		return Result.fail(
-			new UrlValidationError({ message: "URL must not embed credentials", url: trimmed }),
+			new UrlValidationError({
+				reason: "embedded_credentials",
+				message: "URL must not embed credentials",
+				url: trimmed,
+			}),
 		)
 	}
 	if (isPrivateHost(parsed.hostname)) {
 		return Result.fail(
 			new UrlValidationError({
+				reason: "blocked_host",
 				message: `URL host '${parsed.hostname}' is not allowed (loopback, private, or metadata range)`,
 				url: trimmed,
 			}),
@@ -226,8 +257,13 @@ const MAX_REDIRECTS = 5
  */
 const CREDENTIAL_HEADERS = ["authorization", "cookie", "proxy-authorization"] as const
 
-const withoutCredentialHeaders = (request: HttpClientRequest.HttpClientRequest) =>
-	Arr.reduce(CREDENTIAL_HEADERS, request, (next, name) => HttpClientRequest.removeHeader(next, name))
+const withoutCredentialHeaders = (
+	request: HttpClientRequest.HttpClientRequest,
+	extraStripHeaders: ReadonlyArray<string>,
+) =>
+	Arr.reduce([...CREDENTIAL_HEADERS, ...extraStripHeaders], request, (next, name) =>
+		HttpClientRequest.removeHeader(next, name),
+	)
 
 const withoutHeaders = (request: HttpClientRequest.HttpClientRequest, keep: ReadonlySet<string>) =>
 	Arr.reduce(
@@ -248,6 +284,20 @@ export interface GuardOptions {
 	readonly strictRedirects?: boolean
 	/** With `strictRedirects`: headers the caller sets itself (not user config), kept across origins. */
 	readonly ownHeaders?: ReadonlyArray<string>
+	/**
+	 * Additional header names to drop on a cross-origin redirect alongside the built-in
+	 * credential headers (`authorization`, `cookie`, `proxy-authorization`).
+	 */
+	readonly stripCrossOriginHeaders?: ReadonlyArray<string>
+	/**
+	 * Refuse a redirect that would downgrade a non-GET/HEAD request (e.g. a webhook POST) into a
+	 * bodyless GET, so callers get a clear rejection rather than a false 200 acknowledgement.
+	 */
+	readonly rejectMethodDowngrade?: boolean
+	/**
+	 * Refuse a redirect that would downgrade an HTTPS request to plaintext HTTP.
+	 */
+	readonly rejectProtocolDowngrade?: boolean
 }
 
 const SEE_OTHER_STATUSES: ReadonlySet<number> = new Set([301, 302, 303])
@@ -287,7 +337,12 @@ const fetchRedirectRequest = (request: HttpClientRequest.HttpClientRequest, stat
 const requestUrl = (request: HttpClientRequest.HttpClientRequest) =>
 	Effect.fromResult(Url.make(request.url, request.urlParams, Option.getOrUndefined(request.hash))).pipe(
 		Effect.mapError(
-			() => new UrlValidationError({ message: `Invalid URL: ${request.url}`, url: request.url }),
+			() =>
+				new UrlValidationError({
+					reason: "invalid_url",
+					message: `Invalid URL: ${request.url}`,
+					url: request.url,
+				}),
 		),
 	)
 
@@ -340,6 +395,7 @@ const pinTo =
 			)
 			if (Option.isNone(preferred) || Arr.some(addresses, isPrivateAddress)) {
 				return yield* new UrlValidationError({
+					reason: "blocked_host",
 					message: `URL host '${url.hostname}' resolves to a loopback, private, or metadata address`,
 				})
 			}
@@ -360,8 +416,13 @@ const guardWith = <E, R, E2>(
 	options: GuardOptions,
 ): HttpClient.HttpClient.With<E | E2 | UrlValidationError, R> => {
 	const strict = options.strictRedirects === true
+	const extraStripHeaders = Arr.map(options.stripCrossOriginHeaders ?? [], (name) => Str.toLowerCase(name))
+	const strippedSet: ReadonlySet<string> = new Set(extraStripHeaders)
 	const ownHeaders: ReadonlySet<string> = new Set(
-		Arr.map(options.ownHeaders ?? [], (name) => Str.toLowerCase(name)),
+		Arr.filter(
+			Arr.map(options.ownHeaders ?? [], (name) => Str.toLowerCase(name)),
+			(name) => !strippedSet.has(name),
+		),
 	)
 	const send = ({ request, serverName }: Dial) =>
 		Effect.serviceOption(FetchHttpClient.RequestInit).pipe(
@@ -391,7 +452,7 @@ const guardWith = <E, R, E2>(
 				previousOrigin !== null && validated.origin !== previousOrigin
 					? strict
 						? withoutHeaders(request, ownHeaders)
-						: withoutCredentialHeaders(request)
+						: withoutCredentialHeaders(request, extraStripHeaders)
 					: request
 			const dialed = yield* dial(outgoing, validated)
 			const response = yield* send(dialed)
@@ -402,20 +463,45 @@ const guardWith = <E, R, E2>(
 			if (!location) return response
 			if (redirects >= MAX_REDIRECTS) {
 				return yield* new UrlValidationError({
+					reason: "too_many_redirects",
 					message: `Too many redirects (>${MAX_REDIRECTS})`,
 					url: validated.toString(),
 				})
 			}
 			if (!URL.canParse(location, validated.href)) {
-				return yield* new UrlValidationError({ message: "Redirect has an invalid Location header" })
+				return yield* new UrlValidationError({
+					reason: "invalid_redirect_location",
+					message: "Redirect has an invalid Location header",
+				})
 			}
 			const target = new URL(location, validated)
-			const next = HttpClientRequest.setUrl(
-				strict
-					? strictRedirectRequest(outgoing, response.status, target.origin !== validated.origin)
-					: fetchRedirectRequest(outgoing, response.status),
-				target,
-			)
+			if (
+				options.rejectProtocolDowngrade &&
+				validated.protocol === "https:" &&
+				target.protocol === "http:"
+			) {
+				return yield* new UrlValidationError({
+					reason: "protocol_downgrade",
+					message: `Refused redirect (${response.status}) that would downgrade HTTPS to HTTP`,
+					url: validated.toString(),
+				})
+			}
+			const redirected = strict
+				? strictRedirectRequest(outgoing, response.status, target.origin !== validated.origin)
+				: fetchRedirectRequest(outgoing, response.status)
+			if (
+				options?.rejectMethodDowngrade &&
+				outgoing.method !== "GET" &&
+				outgoing.method !== "HEAD" &&
+				redirected.method !== outgoing.method
+			) {
+				return yield* new UrlValidationError({
+					reason: "method_downgrade",
+					message: `Refused redirect (${response.status}) that would drop the ${outgoing.method} request body`,
+					url: validated.toString(),
+				})
+			}
+			const next = HttpClientRequest.setUrl(redirected, target)
 			return yield* hop(next, redirects + 1, validated.origin)
 		})
 

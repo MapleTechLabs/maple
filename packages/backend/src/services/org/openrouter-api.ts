@@ -6,7 +6,8 @@
  */
 import * as API from "@distilled.cloud/core/api"
 import * as Category from "@distilled.cloud/core/category"
-import { makeRestProtocol } from "@distilled.cloud/core/protocol-rest"
+import { API_ERRORS } from "@distilled.cloud/core/errors"
+import { restProtocol } from "@distilled.cloud/core/protocol-rest"
 import * as T from "@distilled.cloud/core/trait"
 import { OPENROUTER_KEY_MAX_LENGTH } from "@maple/domain/http"
 import { Context, Effect, Predicate, Redacted, Schema, String as Str } from "effect"
@@ -97,15 +98,16 @@ const errorEnvelope = (body: unknown) => {
 	const error = body.error
 	if (!Predicate.isObject(error)) return undefined
 	return {
-		code: Predicate.hasProperty(error, "code") && Predicate.isNumber(error.code) ? error.code : undefined,
-		message:
-			Predicate.hasProperty(error, "message") && Predicate.isString(error.message)
-				? error.message
-				: undefined,
+		...(Predicate.hasProperty(error, "code") && Predicate.isNumber(error.code)
+			? { code: error.code }
+			: undefined),
+		...(Predicate.hasProperty(error, "message") && Predicate.isString(error.message)
+			? { message: error.message }
+			: undefined),
 	}
 }
 
-const OpenRouterProtocol = makeRestProtocol<Config>({
+const OpenRouterProtocol = restProtocol({
 	// Resolved per request on the calling fiber, so each call runs on the key it was given.
 	// The SDK treats a bare service key as a service whose value is itself an Effect.
 	credentials: Effect.suspend(() => Credentials),
@@ -116,6 +118,10 @@ const OpenRouterProtocol = makeRestProtocol<Config>({
 	parseError: ({ cause }) => new OpenRouterParseError({ cause }),
 })
 
+// Core's status classes (429 TooManyRequests, 503 ServiceUnavailable, ...) for any status an
+// operation does not declare itself; the protocol only maps the classes it is given.
+const serviceErrors = API_ERRORS
+
 const GetKeyRequest = Schema.Struct({}).pipe(T.Http({ method: "GET", uri: "/key", code: 200 }))
 
 /** Who the key is. Answers 200 for any live key, whatever its plan. */
@@ -123,6 +129,7 @@ export const getKey = API.make(() => ({
 	input: GetKeyRequest,
 	output: Schema.Unknown,
 	errors: [Unauthorized, Forbidden],
+	serviceErrors,
 	protocol: OpenRouterProtocol,
 }))
 
@@ -176,6 +183,7 @@ const getActivityBody = API.make(() => ({
 	input: GetActivityRequest,
 	output: Schema.Unknown,
 	errors: [BadRequest, Unauthorized, Forbidden],
+	serviceErrors,
 	protocol: OpenRouterProtocol,
 }))
 
@@ -197,6 +205,7 @@ export const createChatCompletion = API.make(() => ({
 	input: CreateChatCompletionRequest,
 	output: Schema.Unknown,
 	errors: [BadRequest, Unauthorized, PaymentRequired, Forbidden, NotFound],
+	serviceErrors,
 	protocol: OpenRouterProtocol,
 }))
 

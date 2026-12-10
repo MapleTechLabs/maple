@@ -1,0 +1,15 @@
+diff --git a/index.d.ts b/index.d.ts
+index 2d299a3..92cdde9 100755
+--- a/index.d.ts
++++ b/index.d.ts
+@@ -424,9 +424,7 @@ declare const scheduler: Scheduler;
+ declare const performance: Performance;
+ declare const Cloudflare: Cloudflare;
+ declare const origin: string;
+-declare var Buffer: any;
+-declare var process: any;
+-declare var global: ServiceWorkerGlobalScope;
++// Patched (maple): Buffer/process/global removed so @types/node's typed globals win (workerd#7539).
+ declare function setImmediate(
+   $function: (...param0: any[]) => void,
+   ...args: any[]

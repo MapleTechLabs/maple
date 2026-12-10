@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Option, Schema, Array as Arr } from "effect"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
-import { OrgId, UserId } from "@maple/domain/http"
+import { ApiKeyResponse, OrgId, RoleName, UserId } from "@maple/domain/http"
 import { MapleApiV2 } from "@maple/domain/http/v2"
+import * as Policy from "@maple/domain/policy"
 import { API_CORS_OPTIONS } from "@maple/backend/http/api-cors"
 import { Env } from "@maple/backend/platform/Env"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
@@ -44,14 +45,25 @@ const testConfig = () =>
 		}),
 	)
 
-const makeHarness = (checkRateLimit: RateLimiterApi["check"] = () => Effect.succeed("allowed" as const)) => {
+const makeHarness = (
+	checkRateLimit: RateLimiterApi["check"] = () => Effect.succeed("allowed" as const),
+	options: {
+		readonly decorateApiKeys?: (
+			service: Effect.Success<typeof ApiKeysService.make>,
+		) => Effect.Success<typeof ApiKeysService.make>
+	} = {},
+) => {
 	const testDb = createTestDb(createdDbs)
 	// One instance shared by the router and the test, so a test can read what a request recorded.
 	const audit = makeMemoryAuditLog()
 	const auditLive = Layer.succeed(AuditLogService, audit)
 	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
+	const apiKeysLayer =
+		options.decorateApiKeys === undefined
+			? ApiKeysService.layer
+			: Layer.effect(ApiKeysService, Effect.map(ApiKeysService.make, options.decorateApiKeys))
 	const servicesLive = Layer.mergeAll(
-		ApiKeysService.layer,
+		apiKeysLayer,
 		AuthService.layer,
 		DashboardPersistenceService.layer,
 		SharedDashboardService.layer,
@@ -75,9 +87,12 @@ const makeHarness = (checkRateLimit: RateLimiterApi["check"] = () => Effect.succ
 		Layer.provideMerge(HttpRouter.cors(API_CORS_OPTIONS)),
 	)
 
-	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(routes, {
-		disableLogger: true,
-	})
+	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{
+			disableLogger: true,
+		},
+	)
 	// Seed runtime for direct service access (bootstrap keys without HTTP).
 	const runtime = ManagedRuntime.make(servicesLive)
 
@@ -102,9 +117,9 @@ const makeHarness = (checkRateLimit: RateLimiterApi["check"] = () => Effect.succ
 					...(options.origin !== undefined ? { origin: options.origin } : undefined),
 					...options.headers,
 				},
-				body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+				...(options.body === undefined ? undefined : { body: JSON.stringify(options.body) }),
 			}),
-			Context.empty() as never,
+			Context.empty(),
 		)
 		const text = await response.text()
 		return {
@@ -127,7 +142,7 @@ const makeHarness = (checkRateLimit: RateLimiterApi["check"] = () => Effect.succ
 				const service = yield* ApiKeysService
 				return yield* service.create(ORG, options.userId ?? USER, {
 					name: scopes === undefined ? "root-key" : `scoped:${Arr.join(scopes, ",")}`,
-					scopes,
+					...(scopes === undefined ? undefined : { scopes }),
 					kind,
 					...(options.metadataJson !== undefined
 						? { metadataJson: options.metadataJson }
@@ -160,7 +175,7 @@ const makeHarness = (checkRateLimit: RateLimiterApi["check"] = () => Effect.succ
 					name: "Home Screen widgets",
 					scopes: ["widget_summary:read"],
 					expiresInSeconds: 14 * 86_400,
-					roles: ["org:member"],
+					pinned: { roles: [Schema.decodeSync(RoleName)("org:member")] },
 				})
 			}),
 		)
@@ -566,7 +581,8 @@ describe("v2 api_keys over HTTP", () => {
 			type: "permission_error",
 			code: "insufficient_permissions",
 			title: "Permission required",
-			message: "Only org admins and engineers can create restricted API keys.",
+			message:
+				"You need Create restricted API keys to create restricted API keys. Admin and Engineer have it.",
 			retryable: false,
 			recovery: "request_access",
 		})
@@ -963,6 +979,107 @@ describe("v2 api_keys over HTTP", () => {
 		expect(second.status).toBe(200)
 		expect(second.body.data).toHaveLength(1)
 		expect(second.body.has_more).toBe(false)
+		await harness.dispose()
+	})
+
+	it("hides device and MCP OAuth keys from GET /v2/api_keys/:id", async () => {
+		const harness = makeHarness()
+		const { encodePublicId } = await import("@maple/domain/http/v2")
+		const root = await harness.bootstrapKey()
+		const device = await harness.bootstrapDeviceKey(harness.USER, "install-hidden-http")
+		const mcpOAuth = await harness.bootstrapKey(["mcp:tools"], "mcp", {
+			metadataJson: {
+				source: "maple_mcp_oauth",
+				roles: ["org:member"],
+				clientId: "client_1",
+				resource: "https://api.example.com/mcp",
+			},
+		})
+
+		const deviceGet = await harness.request("GET", `/v2/api_keys/${encodePublicId("key", device.id)}`, {
+			token: root.secret,
+		})
+		expect(deviceGet.status).toBe(404)
+		expect(deviceGet.body.error.code).toBe("api_key_not_found")
+
+		const oauthGet = await harness.request("GET", `/v2/api_keys/${encodePublicId("key", mcpOAuth.id)}`, {
+			token: root.secret,
+		})
+		expect(oauthGet.status).toBe(404)
+		expect(oauthGet.body.error.code).toBe("api_key_not_found")
+		await harness.dispose()
+	})
+
+	it("lets key-creating custom roles without telemetry:read list and retrieve keys", async () => {
+		const harness = makeHarness()
+		const { encodePublicId } = await import("@maple/domain/http/v2")
+		const target = await harness.bootstrapKey()
+		const targetPath = `/v2/api_keys/${encodePublicId("key", target.id)}`
+
+		const customKey = (permissions: ReadonlyArray<Policy.Permission>) =>
+			harness.bootstrapKey(undefined, "standard", {
+				metadataJson: {
+					source: "maple_cli",
+					roles: [Policy.CUSTOM_ROLE_CLERK_KEY],
+					permissions: [...Policy.encodePermissions(permissions)],
+					deviceName: "laptop",
+				},
+			})
+
+		// `api_keys:manage` has `customRoles: false`, so only these two key-creation permissions
+		// can be held by a custom role without `telemetry:read`.
+		for (const allowedPerms of [["api_keys:create_mcp"], ["api_keys:create_restricted"]] as const) {
+			const caller = await customKey(allowedPerms)
+			expect((await harness.request("GET", "/v2/api_keys", { token: caller.secret })).status).toBe(200)
+			expect((await harness.request("GET", targetPath, { token: caller.secret })).status).toBe(200)
+		}
+
+		const billingOnly = await customKey(["billing:manage"])
+		const deniedList = await harness.request("GET", "/v2/api_keys", { token: billingOnly.secret })
+		expect(deniedList.status).toBe(403)
+		expect(deniedList.body.error.code).toBe("insufficient_permissions")
+
+		const deniedGet = await harness.request("GET", targetPath, { token: billingOnly.secret })
+		expect(deniedGet.status).toBe(403)
+		expect(deniedGet.body.error.code).toBe("insufficient_permissions")
+		await harness.dispose()
+	})
+
+	it("refuses create and roll when the calling key was revoked or expired after auth", async () => {
+		let simulate: "none" | "revoked" | "expired" = "none"
+		let callerId: string | undefined
+		const harness = makeHarness(undefined, {
+			decorateApiKeys: (service) => ({
+				...service,
+				get: (orgId, keyId) =>
+					Effect.map(service.get(orgId, keyId), (row) => {
+						if (keyId !== callerId || simulate === "none") return row
+						return simulate === "revoked"
+							? new ApiKeyResponse({ ...row, revoked: true, revokedAt: Date.now() })
+							: new ApiKeyResponse({ ...row, expiresAt: Date.now() - 1000 })
+					}),
+			}),
+		})
+		const { encodePublicId } = await import("@maple/domain/http/v2")
+		const caller = await harness.bootstrapKey()
+		callerId = caller.id
+		const target = await harness.bootstrapKey(["traces:read"])
+		const rollPath = `/v2/api_keys/${encodePublicId("key", target.id)}/roll`
+
+		for (const mode of ["revoked", "expired"] as const) {
+			simulate = mode
+			const createRes = await harness.request("POST", "/v2/api_keys", {
+				token: caller.secret,
+				body: { name: `should-fail-${mode}` },
+			})
+			expect(createRes.status).toBe(403)
+			expect(createRes.body.error.code).toBe("insufficient_permissions")
+			expect(createRes.body.error.message).toBe("The calling API key is no longer valid.")
+
+			const rollRes = await harness.request("POST", rollPath, { token: caller.secret })
+			expect(rollRes.status).toBe(403)
+			expect(rollRes.body.error.code).toBe("insufficient_permissions")
+		}
 		await harness.dispose()
 	})
 })

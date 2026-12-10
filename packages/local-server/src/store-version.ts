@@ -12,9 +12,17 @@ import { basename, dirname, join, resolve } from "node:path"
 import { Effect, Schema, SchemaGetter, Array as Arr, String as Str } from "effect"
 import { CHDB_VERSION } from "./version"
 import { Digest64, Fingerprint16, IsoOrUnknown } from "./identity-schema"
-import { durableRemove, durableRenameSync, durableWrite, durableWriteFileSync } from "./durable-files"
-import { decodeJsonSync, encodeJson, encodeJsonPretty } from "./json"
-import { syscallError } from "./store-errors"
+import {
+	type DurableFileError,
+	durableRemove,
+	durableRenameSync,
+	durableJson,
+	durableWrite,
+	durableWriteFileSync,
+	runDurablePromise,
+} from "./durable-files"
+import { decodeJsonSync, encodeJson } from "./json"
+import { describeError, syscallError } from "./store-errors"
 import { livePidInFile } from "./process-liveness"
 
 export const STORE_MARKER_FORMAT_VERSION = 2 as const
@@ -178,24 +186,23 @@ export const markStoreOpen = (dataDir: string): void => {
 /** Durable variant used by migration connections. A migration may open a
  * store many times and must leave evidence even if the process dies during
  * chDB connect/bootstrap, before the connection can be closed normally. */
-export const markStoreOpenDurable = async (dataDir: string): Promise<void> => {
-	await durableWrite(storeOpenMarkerPath(dataDir), `${process.pid}\n`)
-}
+export const markStoreOpenDurable = (dataDir: string): Effect.Effect<void, DurableFileError> =>
+	durableWrite(storeOpenMarkerPath(dataDir), `${process.pid}\n`)
 
 /** Clear the clean-shutdown sentinel. Best effort: a missing marker is fine. */
-export const markStoreClosed = (dataDir: string): void => {
-	try {
-		unlinkSync(storeOpenMarkerPath(dataDir))
-	} catch {
-		// already gone, nothing to clear
-	}
-}
+export const markStoreClosed = (dataDir: string): void =>
+	Effect.runSync(
+		Effect.try({ try: () => unlinkSync(storeOpenMarkerPath(dataDir)), catch: syscallError }).pipe(
+			Effect.ignore,
+		),
+	)
 
 /** Durably clear the clean-shutdown sentinel for a restore transaction. */
-export const markStoreClosedDurable = async (dataDir: string): Promise<void> => {
-	const path = storeOpenMarkerPath(dataDir)
-	if (existsSync(path)) await durableRemove(path)
-}
+export const markStoreClosedDurable = (dataDir: string): Effect.Effect<void, DurableFileError> =>
+	Effect.suspend(() => {
+		const path = storeOpenMarkerPath(dataDir)
+		return existsSync(path) ? durableRemove(path) : Effect.void
+	})
 
 /** True when the store holds data and was not cleanly closed. */
 export const isStoreDirty = (dataDir: string): boolean => {
@@ -276,21 +283,27 @@ const StoreMarkerV1Schema = Schema.Struct({
 const decodeMarkerV1 = Schema.decodeUnknownSync(StoreMarkerV1Schema)
 const decodeMarkerV2 = Schema.decodeUnknownSync(StoreMarkerV2Schema)
 
-const parseMarker = (value: unknown): StoreMarker => {
+/** Fails with the reason a marker is malformed, as the user sees it. */
+const parseMarker = (value: unknown): Effect.Effect<StoreMarker, string> => {
 	if (typeof value !== "object" || value === null || Arr.isArray(value)) {
-		throw new Error("marker must contain a non-empty chdb string")
+		return Effect.fail("marker must contain a non-empty chdb string")
 	}
-	const formatVersion = (value as { readonly formatVersion?: unknown }).formatVersion
+	const formatVersion = "formatVersion" in value ? value.formatVersion : undefined
 	if (formatVersion !== undefined && formatVersion !== 1 && formatVersion !== STORE_MARKER_FORMAT_VERSION) {
-		throw new Error(`unsupported marker format ${encodeJson(formatVersion)}`)
+		return Effect.try({ try: () => encodeJson(formatVersion), catch: describeError }).pipe(
+			Effect.flatMap((format) => Effect.fail(`unsupported marker format ${format}`)),
+		)
 	}
 	if (formatVersion === STORE_MARKER_FORMAT_VERSION) {
-		const marker = decodeMarkerV2(value)
-		// The one default a struct cannot express: an unrecorded creator is the
-		// running version, not "unknown".
-		return marker.createdByMaple === "unknown" ? { ...marker, createdByMaple: marker.maple } : marker
+		return Effect.try({ try: () => decodeMarkerV2(value), catch: describeError }).pipe(
+			// The one default a struct cannot express: an unrecorded creator is the
+			// running version, not "unknown".
+			Effect.map((marker): StoreMarker =>
+				marker.createdByMaple === "unknown" ? { ...marker, createdByMaple: marker.maple } : marker,
+			),
+		)
 	}
-	return decodeMarkerV1(value)
+	return Effect.try({ try: () => decodeMarkerV1(value), catch: describeError })
 }
 
 /** Read the marker with an explicit missing/malformed distinction. */
@@ -298,11 +311,15 @@ export const readMarkerState = (dataDir: string): MarkerReadState => {
 	adoptLegacySidecarsQuietly(dataDir)
 	const path = storeMarkerPath(dataDir)
 	if (!existsSync(path)) return { kind: "missing" }
-	try {
-		return { kind: "valid", marker: parseMarker(decodeJsonSync(readFileSync(path, "utf8"))) }
-	} catch (error) {
-		return { kind: "malformed", message: error instanceof Error ? error.message : String(error) }
-	}
+	return Effect.runSync(
+		Effect.try({ try: () => decodeJsonSync(readFileSync(path, "utf8")), catch: describeError }).pipe(
+			Effect.flatMap(parseMarker),
+			Effect.match({
+				onSuccess: (marker): MarkerReadState => ({ kind: "valid", marker }),
+				onFailure: (message): MarkerReadState => ({ kind: "malformed", message }),
+			}),
+		),
+	)
 }
 
 /** Read a marker, or null when missing/unparseable (legacy API). */
@@ -329,9 +346,7 @@ export const makeStoreMarker = (
 	schema: string,
 	options: StoreMarkerWriteOptions = {},
 ): StoreMarkerV2 => {
-	if (options.schemaVersion === undefined) {
-		throw new Error("a schemaVersion is required for a v2 marker")
-	}
+	// A missing schemaVersion fails the decode below, like any other invalid field.
 	// Constructing through the same schema the reader decodes with is the point:
 	// the fingerprint and digest rules are stated once, and a marker this build
 	// writes is a marker this build can read back.
@@ -350,63 +365,78 @@ export const makeStoreMarker = (
 	})
 }
 
+/** A store marker could not be written: the identity on disk is not the one expected. */
+export class StoreMarkerError extends Schema.TaggedError<StoreMarkerError>()("@maple/cli/StoreMarkerError", {
+	dataDir: Schema.String,
+	message: Schema.String,
+}) {}
+
 /** Upgrade a legacy marker or create a new marker, preserving immutable
  * provenance when it already exists. */
-export const ensureStoreMarkerDurable = async (
+export const ensureStoreMarkerDurable = (
 	dataDir: string,
 	identity: { readonly version: number; readonly digest: string; readonly fingerprint: string },
 	maple: string,
 	now = new Date().toISOString(),
 	options: Pick<StoreMarkerWriteOptions, "activation" | "lastMigration" | "storeId"> = {},
-): Promise<StoreMarkerV2> => {
-	const existing = readMarker(dataDir)
-	if (existing?.formatVersion === STORE_MARKER_FORMAT_VERSION) {
-		if (options.storeId !== undefined && existing.storeId !== options.storeId) {
-			throw new Error(
-				`store marker identity mismatch: expected store ${options.storeId}, found ${existing.storeId}`,
-			)
+): Effect.Effect<StoreMarkerV2, StoreMarkerError | DurableFileError> =>
+	Effect.gen(function* () {
+		const existing = readMarker(dataDir)
+		if (existing?.formatVersion === STORE_MARKER_FORMAT_VERSION) {
+			if (options.storeId !== undefined && existing.storeId !== options.storeId) {
+				return yield* new StoreMarkerError({
+					dataDir,
+					message: `store marker identity mismatch: expected store ${options.storeId}, found ${existing.storeId}`,
+				})
+			}
+			if (
+				existing.activation === "staging" &&
+				options.activation !== "active" &&
+				existing.storeId === (options.storeId ?? existing.storeId) &&
+				existing.schemaVersion === identity.version &&
+				existing.schemaDigest === identity.digest &&
+				existing.schema === identity.fingerprint
+			) {
+				return existing
+			}
+			const updated: StoreMarkerV2 = {
+				...existing,
+				schemaVersion: identity.version,
+				schemaDigest: identity.digest,
+				schema: identity.fingerprint,
+				activation: options.activation ?? existing.activation,
+				...(!(options.lastMigration === undefined)
+					? { lastMigration: options.lastMigration }
+					: undefined),
+			}
+			yield* durableJson(storeMarkerPath(dataDir), updated)
+			return updated
 		}
-		if (
-			existing.activation === "staging" &&
-			options.activation !== "active" &&
-			existing.storeId === (options.storeId ?? existing.storeId) &&
-			existing.schemaVersion === identity.version &&
-			existing.schemaDigest === identity.digest &&
-			existing.schema === identity.fingerprint
-		) {
-			return existing
-		}
-		const updated: StoreMarkerV2 = {
-			...existing,
-			schemaVersion: identity.version,
-			schemaDigest: identity.digest,
-			schema: identity.fingerprint,
-			activation: options.activation ?? existing.activation,
-			...(!(options.lastMigration === undefined)
-				? { lastMigration: options.lastMigration }
-				: undefined),
-		}
-		await durableWrite(storeMarkerPath(dataDir), `${encodeJsonPretty(updated)}\n`)
-		return updated
-	}
 
-	const created = makeStoreMarker(maple, now, identity.fingerprint, {
-		...identity,
-		schemaVersion: identity.version,
-		schemaDigest: identity.digest,
-		createdAt: existing?.createdAt !== undefined ? existing.createdAt : now,
-		createdByMaple: existing?.maple,
-		storeId: options.storeId ?? existing?.storeId,
-		activation: options.activation,
-		lastMigration: options.lastMigration,
+		const storeId = options.storeId ?? existing?.storeId
+		const created = yield* Effect.try({
+			try: () =>
+				makeStoreMarker(maple, now, identity.fingerprint, {
+					...identity,
+					schemaVersion: identity.version,
+					schemaDigest: identity.digest,
+					createdAt: existing?.createdAt !== undefined ? existing.createdAt : now,
+					...(existing?.maple === undefined ? undefined : { createdByMaple: existing.maple }),
+					...(storeId === undefined ? undefined : { storeId }),
+					...(options.activation === undefined ? undefined : { activation: options.activation }),
+					...(options.lastMigration === undefined
+						? undefined
+						: { lastMigration: options.lastMigration }),
+				}),
+			catch: (cause) => new StoreMarkerError({ dataDir, message: describeError(cause) }),
+		})
+		yield* durableJson(storeMarkerPath(dataDir), created)
+		return created
 	})
-	await durableWrite(storeMarkerPath(dataDir), `${encodeJsonPretty(created)}\n`)
-	return created
-}
 
 /** Durable writer used by checkpoint restore. It preserves the existing store
  * id and creation timestamp rather than rewriting them. */
-export const writeStoreMarkerDurable = async (
+export const writeStoreMarkerDurable = (
 	dataDir: string,
 	maple: string,
 	now: string,
@@ -415,19 +445,32 @@ export const writeStoreMarkerDurable = async (
 		readonly schemaVersion: number
 		readonly schemaDigest: string
 	},
-): Promise<void> => {
-	await ensureStoreMarkerDurable(
-		dataDir,
-		{
-			version: options.schemaVersion,
-			digest: options.schemaDigest,
-			fingerprint: schema,
-		},
-		maple,
-		now,
-		options,
+): Effect.Effect<void, StoreMarkerError | DurableFileError> =>
+	Effect.asVoid(
+		ensureStoreMarkerDurable(
+			dataDir,
+			{
+				version: options.schemaVersion,
+				digest: options.schemaDigest,
+				fingerprint: schema,
+			},
+			maple,
+			now,
+			options,
+		),
 	)
-}
+
+// Promise edge for checkpoints and local store migrations, not yet on Effect.
+export const markStoreOpenDurablePromise = (dataDir: string): Promise<void> =>
+	runDurablePromise(markStoreOpenDurable(dataDir))
+export const markStoreClosedDurablePromise = (dataDir: string): Promise<void> =>
+	runDurablePromise(markStoreClosedDurable(dataDir))
+export const ensureStoreMarkerDurablePromise = (
+	...args: Parameters<typeof ensureStoreMarkerDurable>
+): Promise<StoreMarkerV2> => runDurablePromise(ensureStoreMarkerDurable(...args))
+export const writeStoreMarkerDurablePromise = (
+	...args: Parameters<typeof writeStoreMarkerDurable>
+): Promise<void> => runDurablePromise(writeStoreMarkerDurable(...args))
 
 /** Stable normalized bundled-schema text used by both the legacy short
  * fingerprint and the v2 full digest. This is intentionally not described as

@@ -1,3 +1,6 @@
+import { Effect } from "effect"
+import { ArchiveError, refuse } from "./errors"
+
 // Archive export tuning.
 //
 // Maple Local exports with one fixed set of values, `DEFAULT_ARCHIVE_TUNING`,
@@ -57,10 +60,8 @@ export interface ArchiveTuningOverrides {
 const isPositiveInt = (value: unknown): value is number =>
 	typeof value === "number" && Number.isInteger(value) && value > 0
 
-const requirePositiveInt = (value: unknown, key: string): number => {
-	if (!isPositiveInt(value)) throw new Error(`archive tuning ${key} must be a positive integer`)
-	return value
-}
+const requirePositiveInt = (value: unknown, key: string): Effect.Effect<number, ArchiveError> =>
+	isPositiveInt(value) ? Effect.succeed(value) : refuse(`archive tuning ${key} must be a positive integer`)
 
 /**
  * Build an {@link ArchiveTuning} from defaults plus optional overrides, then
@@ -78,62 +79,65 @@ const requirePositiveInt = (value: unknown, key: string): number => {
  * CLI layer from the deployment's configured paths); this parser does not
  * invent them.
  */
-export const resolveArchiveTuning = (overrides: ArchiveTuningOverrides): ArchiveTuning => {
-	const writerThreads = requirePositiveInt(
-		overrides.writerThreads ?? DEFAULT_ARCHIVE_TUNING.writerThreads,
-		"writerThreads",
-	)
-	const rowGroupRows = requirePositiveInt(
-		overrides.rowGroupRows ?? DEFAULT_ARCHIVE_TUNING.rowGroupRows,
-		"rowGroupRows",
-	)
-	const maxShardRows = requirePositiveInt(
-		overrides.maxShardRows ?? DEFAULT_ARCHIVE_TUNING.maxShardRows,
-		"maxShardRows",
-	)
-	const maxShardBytes = requirePositiveInt(
-		overrides.maxShardBytes ?? DEFAULT_ARCHIVE_TUNING.maxShardBytes,
-		"maxShardBytes",
-	)
-	const targetChunkBytes = requirePositiveInt(
-		overrides.targetChunkBytes ?? DEFAULT_ARCHIVE_TUNING.targetChunkBytes,
-		"targetChunkBytes",
-	)
-	const minFreeSpaceReserve = requirePositiveInt(
-		overrides.minFreeSpaceReserve ?? DEFAULT_ARCHIVE_TUNING.minFreeSpaceReserve,
-		"minFreeSpaceReserve",
-	)
-	if (!overrides.archiveDir) throw new Error("archive tuning requires an archive directory")
-	if (!overrides.scratchRoot) throw new Error("archive tuning requires a scratch root")
-	if (rowGroupRows > maxShardRows) {
-		throw new Error("archive tuning rowGroupRows must not exceed maxShardRows")
-	}
-	// A single row group at the broadest type should fit within a shard's byte
-	// budget; otherwise a shard of one row group could already exceed it.
-	const minShardBytesForRowGroup = rowGroupRows * 1024
-	if (maxShardBytes < minShardBytesForRowGroup) {
-		throw new Error(
-			`archive tuning maxShardBytes (${maxShardBytes}) is too small for rowGroupRows ` +
-				`(${rowGroupRows}); raise maxShardBytes or lower rowGroupRows`,
+export const resolveArchiveTuning = (
+	overrides: ArchiveTuningOverrides,
+): Effect.Effect<ArchiveTuning, ArchiveError> =>
+	Effect.gen(function* () {
+		const writerThreads = yield* requirePositiveInt(
+			overrides.writerThreads ?? DEFAULT_ARCHIVE_TUNING.writerThreads,
+			"writerThreads",
 		)
-	}
-	if (minFreeSpaceReserve >= targetChunkBytes) {
-		throw new Error("archive tuning minFreeSpaceReserve must be smaller than targetChunkBytes")
-	}
-	if (writerThreads > 32) {
-		throw new Error("archive tuning writerThreads must not exceed 32")
-	}
-	return {
-		writerThreads,
-		rowGroupRows,
-		maxShardRows,
-		maxShardBytes,
-		targetChunkBytes,
-		minFreeSpaceReserve,
-		archiveDir: overrides.archiveDir,
-		scratchRoot: overrides.scratchRoot,
-	}
-}
+		const rowGroupRows = yield* requirePositiveInt(
+			overrides.rowGroupRows ?? DEFAULT_ARCHIVE_TUNING.rowGroupRows,
+			"rowGroupRows",
+		)
+		const maxShardRows = yield* requirePositiveInt(
+			overrides.maxShardRows ?? DEFAULT_ARCHIVE_TUNING.maxShardRows,
+			"maxShardRows",
+		)
+		const maxShardBytes = yield* requirePositiveInt(
+			overrides.maxShardBytes ?? DEFAULT_ARCHIVE_TUNING.maxShardBytes,
+			"maxShardBytes",
+		)
+		const targetChunkBytes = yield* requirePositiveInt(
+			overrides.targetChunkBytes ?? DEFAULT_ARCHIVE_TUNING.targetChunkBytes,
+			"targetChunkBytes",
+		)
+		const minFreeSpaceReserve = yield* requirePositiveInt(
+			overrides.minFreeSpaceReserve ?? DEFAULT_ARCHIVE_TUNING.minFreeSpaceReserve,
+			"minFreeSpaceReserve",
+		)
+		if (!overrides.archiveDir) return yield* refuse("archive tuning requires an archive directory")
+		if (!overrides.scratchRoot) return yield* refuse("archive tuning requires a scratch root")
+		if (rowGroupRows > maxShardRows) {
+			return yield* refuse("archive tuning rowGroupRows must not exceed maxShardRows")
+		}
+		// A single row group at the broadest type should fit within a shard's byte
+		// budget; otherwise a shard of one row group could already exceed it.
+		const minShardBytesForRowGroup = rowGroupRows * 1024
+		if (maxShardBytes < minShardBytesForRowGroup) {
+			return yield* refuse(
+				`archive tuning maxShardBytes (${maxShardBytes}) is too small for rowGroupRows ` +
+					`(${rowGroupRows}); raise maxShardBytes or lower rowGroupRows`,
+			)
+		}
+		if (minFreeSpaceReserve >= targetChunkBytes) {
+			return yield* refuse("archive tuning minFreeSpaceReserve must be smaller than targetChunkBytes")
+		}
+		if (writerThreads > 32) {
+			return yield* refuse("archive tuning writerThreads must not exceed 32")
+		}
+		return {
+			writerThreads,
+			rowGroupRows,
+			maxShardRows,
+			maxShardBytes,
+			targetChunkBytes,
+			minFreeSpaceReserve,
+			archiveDir: overrides.archiveDir,
+			scratchRoot: overrides.scratchRoot,
+		}
+	})
 
 /** The effective tuning recorded in a manifest, so a generation is reproducible. */
 export interface ArchiveTuningRecord {

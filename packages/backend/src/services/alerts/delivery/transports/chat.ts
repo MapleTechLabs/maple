@@ -1,6 +1,6 @@
 import type { ChatAlertBlock, ChatBlock } from "@maple/chat-platform"
 import { Effect } from "effect"
-import { buildSummaryLine } from "../../AlertDeliveryDispatch"
+import { alertsSignatureOf, buildSummaryLine } from "../../AlertDeliveryDispatch"
 import {
 	displayGroup,
 	eventTypeEmoji,
@@ -31,6 +31,8 @@ export interface ChatAlertCardInput {
 	}
 	readonly templated: RenderInput<Config>["templated"]
 	readonly linkUrl: string
+	/** The org's product, as the button reads; Maple when absent. */
+	readonly productName?: string
 }
 
 /**
@@ -38,7 +40,7 @@ export interface ChatAlertCardInput {
  * which is where its mention-neutralising lives, so a rule named `@everyone` pings nobody.
  *
  * The same card the legacy bot destination posts: the event and rule as the title, what was
- * observed against the threshold, severity and group as fields, the chart, an Open in Maple button,
+ * observed against the threshold, severity and group as fields, the chart, an Open in <product> button,
  * and a footer carrying the sparkline, the incident and the time. A rule's own template, when it
  * has one, replaces the title and the summary and drops the fields, as it does there.
  */
@@ -68,7 +70,7 @@ const ackControl = (context: ChatAlertCardInput["context"]): Pick<ChatAlertBlock
 		: {}
 
 export const buildChatAlertBlocks = (input: ChatAlertCardInput): ReadonlyArray<ChatBlock> => {
-	const { context, templated, linkUrl } = input
+	const { context, templated, linkUrl, productName = "Maple" } = input
 	const group = displayGroup(context)
 	const card: Omit<ChatAlertBlock, "title" | "summary" | "fields"> = {
 		...ackControl(context),
@@ -76,9 +78,9 @@ export const buildChatAlertBlocks = (input: ChatAlertCardInput): ReadonlyArray<C
 		color: alertAccentColor(context.eventType, context.severity),
 		imageUrl: context.chartUrl ?? null,
 		imageAlt: `${context.ruleName} over the alert window`,
-		links: [{ label: "Open in Maple", url: linkUrl, primary: true }],
+		links: [{ label: `Open in ${productName}`, url: linkUrl, primary: true }],
 		footer: [
-			"\u{1F341} Maple Alerts",
+			alertsSignatureOf(productName),
 			// Ahead of the incident: on a renotify it is the only part that differs from the last one.
 			...(context.sparkline ? [`\`${context.sparkline}\``] : []),
 			...(context.incidentId ? [`Incident \`${context.incidentId}\``] : []),

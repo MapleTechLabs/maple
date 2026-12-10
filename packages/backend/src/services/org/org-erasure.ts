@@ -5,12 +5,20 @@ import { Investigations, OrgErasures, PrReviewReplies, PrReviews, type OrgErasur
 import { prReplySessionId, prReviewSessionId } from "@maple/domain/chat-session"
 import type { OrgErasureKind } from "@maple/domain/org-erasure"
 import { WAREHOUSE_ERASURE_TARGETS, warehouseErasureRank } from "@maple/domain/tinybird/org-erasure-plan"
+import { RETENTION_PERIODS } from "@maple/domain/retention"
 import type { OrgId } from "@maple/primitives"
 import { Array as Arr, Clock, Duration, Effect, Option, Schema } from "effect"
-import { ChatSessions, ReplayBlobEraser } from "@maple/backend/platform/bindings"
+import {
+	ChatSessions,
+	type ObjectPrefixEraser,
+	ReplayBlobEraser,
+	SourceMapEraser,
+} from "@maple/backend/platform/bindings"
 import { Database, type DatabaseApi } from "@maple/backend/platform/DatabaseLive"
 import { describeCause } from "@maple/backend/platform/describe-cause"
 import { WarehouseDeleteClient } from "@maple/backend/services/warehouse/WarehouseDeleteClient"
+import { replayRetentionPrefix } from "@maple/backend/services/session-replays/ReplayBlobStore"
+import { sourceMapOrgPrefix } from "@maple/backend/services/sourcemaps/source-map-files"
 
 /**
  * Erasing what a deleted organization left outside Postgres: its agent conversations (one
@@ -21,6 +29,12 @@ import { WarehouseDeleteClient } from "@maple/backend/services/warehouse/Warehou
 
 /** Where the ingest gateway writes an org's replay chunks (`replayObjectKey`); the slash keeps `org_a` off `org_ab`. */
 export const replayPrefix = (orgId: OrgId): string => `v1/${orgId}/`
+
+/** Every prefix an org's replay chunks can sit under: the legacy one, then one per retention period. */
+export const replayPrefixes = (orgId: OrgId): ReadonlyArray<string> => [
+	replayPrefix(orgId),
+	...Arr.map(RETENTION_PERIODS, (days) => `${replayRetentionPrefix(days)}${replayPrefix(orgId)}`),
+]
 
 const INSERT_CHUNK = 500
 
@@ -52,11 +66,12 @@ const insertErasures = (
 		{ discard: true },
 	)
 
-/** Queue the erasures that need no rows read: replay prefix and warehouse datasources. Re-queuing is a no-op. */
+/** Queue the erasures that need no rows read: object prefixes and warehouse datasources. Re-queuing is a no-op. */
 export const queueOrgErasures = (db: MapleDb, orgId: OrgId, now: number) =>
 	Effect.gen(function* () {
 		const targets: ReadonlyArray<readonly [OrgErasureKind, string]> = [
-			["replay_blobs", replayPrefix(orgId)],
+			...Arr.map(replayPrefixes(orgId), (prefix) => ["replay_blobs", prefix] as const),
+			["source_maps", sourceMapOrgPrefix(orgId)],
 			...Arr.map(WAREHOUSE_ERASURE_TARGETS, (target) => ["warehouse", target.datasource] as const),
 		]
 		yield* insertErasures(db, orgId, now, targets)
@@ -122,6 +137,8 @@ export class OrgErasureError extends Schema.TaggedError<OrgErasureError>()(
 	{
 		message: Schema.String,
 		cause: Schema.Defect(),
+		/** True when polling an in-flight warehouse delete job failed (distinct from the job itself failing). */
+		pollFailure: Schema.optional(Schema.Boolean),
 	},
 ) {}
 
@@ -134,6 +151,8 @@ const SESSION_CONCURRENCY = 4
 const WAREHOUSE_ORGS = 50
 /** Delete jobs in flight at once across every org; the warehouse runs them one by one anyway. */
 export const MAX_WAREHOUSE_JOBS = 2
+/** Consecutive failed status polls before clearing `jobId` so a broken job cannot hold a slot forever. */
+export const MAX_WAREHOUSE_STATUS_ATTEMPTS = 5
 const MAX_BACKOFF = Duration.hours(24)
 
 /** 5 minutes after the first failure, doubling to a day. */
@@ -143,9 +162,11 @@ export const erasureBackoffMs = (attempts: number): number =>
 		Duration.toMillis(MAX_BACKOFF),
 	)
 
-type Outcome = "done" | "more"
+/** "released": the step already gave its claim back, with whatever it wrote. */
+type Outcome = "done" | "more" | "released"
 const DONE: Outcome = "done"
 const MORE: Outcome = "more"
+const RELEASED: Outcome = "released"
 
 const eraseChatSession = (row: OrgErasureRow): Effect.Effect<Outcome, OrgErasureError> =>
 	Effect.gen(function* () {
@@ -166,36 +187,112 @@ const eraseChatSession = (row: OrgErasureRow): Effect.Effect<Outcome, OrgErasure
 		return DONE
 	})
 
-const eraseReplayBlobs = (row: OrgErasureRow): Effect.Effect<Outcome, OrgErasureError> =>
-	Effect.gen(function* () {
-		const eraser = yield* Effect.serviceOption(ReplayBlobEraser)
-		if (Option.isNone(eraser)) return DONE
-		const deletePage = eraser.value.deletePage
-		const loop = (pagesLeft: number): Effect.Effect<Outcome, OrgErasureError> =>
-			deletePage(row.target).pipe(
-				Effect.mapError(
-					(error) => new OrgErasureError({ message: error.message, cause: error.cause }),
-				),
-				Effect.flatMap((deleted) => {
-					if (deleted === 0) return Effect.succeed<Outcome>("done")
-					return pagesLeft <= 1 ? Effect.succeed<Outcome>("more") : loop(pagesLeft - 1)
-				}),
-			)
-		return yield* loop(REPLAY_PAGES_PER_TICK)
-	})
+/** Deletes the objects under the row's prefix, a bounded number of listing pages per tick. */
+const erasePrefix = (
+	row: OrgErasureRow,
+	eraser: Option.Option<ObjectPrefixEraser>,
+): Effect.Effect<Outcome, OrgErasureError> => {
+	// No binding means this host never stored such objects, so there is nothing to erase.
+	if (Option.isNone(eraser)) return Effect.succeed(DONE)
+	const deletePage = eraser.value.deletePage
+	const loop = (pagesLeft: number): Effect.Effect<Outcome, OrgErasureError> =>
+		deletePage(row.target).pipe(
+			Effect.mapError((error) => new OrgErasureError({ message: error.message, cause: error.cause })),
+			Effect.flatMap((deleted) => {
+				if (deleted === 0) return Effect.succeed<Outcome>("done")
+				return pagesLeft <= 1 ? Effect.succeed<Outcome>("more") : loop(pagesLeft - 1)
+			}),
+		)
+	return loop(REPLAY_PAGES_PER_TICK)
+}
 
-const setJob = (database: DatabaseApi, id: string, jobId: string | null) =>
+const eraseReplayBlobs = (row: OrgErasureRow) =>
+	Effect.flatMap(Effect.serviceOption(ReplayBlobEraser), (eraser) => erasePrefix(row, eraser))
+
+const eraseSourceMaps = (row: OrgErasureRow) =>
+	Effect.flatMap(Effect.serviceOption(SourceMapEraser), (eraser) => erasePrefix(row, eraser))
+
+/** A tick holds a row this long; past it, the row is free for the next tick to claim. */
+export const ERASURE_LEASE_MS = Duration.toMillis(Duration.minutes(15))
+
+/**
+ * A row as this tick claimed it. Every later write matches the lease and `attempts` (and `jobId`
+ * where it sets one), so a tick whose lease lapsed changes nothing a newer tick wrote.
+ */
+interface Claim {
+	readonly row: OrgErasureRow
+	readonly lease: number
+}
+
+/** Takes the row unless another tick holds it or changed it since it was read. */
+const claimRow = (database: DatabaseApi, row: OrgErasureRow, now: number) =>
+	database
+		.execute((db) =>
+			db.run(
+				PG.update(OrgErasures)
+					.set({ claimedUntil: now + ERASURE_LEASE_MS })
+					.where(($) => [
+						$.id.eq(row.id),
+						PG.or($.claimedUntil.isNull(), $.claimedUntil.lte(now)),
+						$.attempts.eq(row.attempts),
+						$.pollFailures.eq(row.pollFailures),
+						row.jobId === null ? $.jobId.isNull() : $.jobId.eq(row.jobId),
+					])
+					.returning(($) => ({ id: $.id })),
+			),
+		)
+		.pipe(
+			Effect.map((rows) =>
+				rows.length > 0
+					? Option.some<Claim>({ row, lease: now + ERASURE_LEASE_MS })
+					: Option.none<Claim>(),
+			),
+		)
+
+/** Applies `set` while this tick still holds the row as it last wrote it; false when it does not. */
+const updateClaimed = (
+	database: DatabaseApi,
+	claim: Claim,
+	jobId: string | null,
+	set: Partial<
+		Pick<
+			OrgErasureRow,
+			"jobId" | "claimedUntil" | "attempts" | "pollFailures" | "lastError" | "nextAttemptAt"
+		>
+	>,
+) =>
+	database
+		.execute((db) =>
+			db.run(
+				PG.update(OrgErasures)
+					.set(set)
+					.where(($) => [
+						$.id.eq(claim.row.id),
+						$.claimedUntil.eq(claim.lease),
+						$.attempts.eq(claim.row.attempts),
+						jobId === null ? $.jobId.isNull() : $.jobId.eq(jobId),
+					])
+					.returning(($) => ({ id: $.id })),
+			),
+		)
+		.pipe(Effect.map((rows) => rows.length > 0))
+
+/** Deletes the finished row unless another tick took it over. */
+const deleteClaimed = (database: DatabaseApi, claim: Claim) =>
 	database.execute((db) =>
 		db.run(
-			PG.update(OrgErasures)
-				.set({ jobId })
-				.where(($) => [$.id.eq(id)]),
+			PG.deleteFrom(OrgErasures).where(($) => [
+				$.id.eq(claim.row.id),
+				$.claimedUntil.eq(claim.lease),
+				$.attempts.eq(claim.row.attempts),
+			]),
 		),
 	)
 
 /** Starts the datasource's delete job, then polls it on later ticks until it finishes. */
-const eraseWarehouseRows = (row: OrgErasureRow, database: DatabaseApi) =>
+const eraseWarehouseRows = (claim: Claim, database: DatabaseApi) =>
 	Effect.gen(function* () {
+		const row = claim.row
 		const client = yield* Effect.serviceOption(WarehouseDeleteClient)
 		if (Option.isNone(client)) {
 			return yield* new OrgErasureError({
@@ -207,25 +304,47 @@ const eraseWarehouseRows = (row: OrgErasureRow, database: DatabaseApi) =>
 			new OrgErasureError({ message: error.message, cause: error.cause })
 		if (row.jobId === null) {
 			const jobId = yield* client.value.submit(row.target, row.orgId).pipe(Effect.mapError(failed))
-			yield* setJob(database, row.id, jobId)
-			return MORE
+			// Reset consecutive poll failures for this newly accepted job without touching cumulative attempts.
+			const recorded = yield* updateClaimed(database, claim, null, {
+				jobId,
+				pollFailures: 0,
+				claimedUntil: null,
+			})
+			if (!recorded) {
+				yield* Effect.logWarning("[org-erasure] Lease lost before the job was recorded").pipe(
+					Effect.annotateLogs({ orgId: row.orgId, "maple.org_erasure.job_id": jobId }),
+				)
+			}
+			return RELEASED
 		}
-		const state = yield* client.value.status(row.jobId).pipe(Effect.mapError(failed))
+		const state = yield* client.value.status(row.jobId).pipe(
+			Effect.mapError(
+				(error) =>
+					new OrgErasureError({
+						message: error.message,
+						cause: error.cause,
+						pollFailure: true,
+					}),
+			),
+		)
 		if (state._tag === "Pending") return MORE
 		if (state._tag === "Done") return DONE
-		// A failed job is started afresh after the backoff.
-		yield* setJob(database, row.id, null)
+		// A failed job is started afresh after the backoff; a newer tick's job is left alone.
+		yield* updateClaimed(database, claim, row.jobId, { jobId: null })
 		return yield* new OrgErasureError({ message: state.message, cause: row.jobId })
 	})
 
-const eraseTarget = (row: OrgErasureRow, database: DatabaseApi) => {
+const eraseTarget = (claim: Claim, database: DatabaseApi) => {
+	const row = claim.row
 	switch (row.kind) {
 		case "chat_session":
 			return eraseChatSession(row)
 		case "replay_blobs":
 			return eraseReplayBlobs(row)
+		case "source_maps":
+			return eraseSourceMaps(row)
 		case "warehouse":
-			return eraseWarehouseRows(row, database)
+			return eraseWarehouseRows(claim, database)
 	}
 }
 
@@ -237,20 +356,44 @@ const eraseTarget = (row: OrgErasureRow, database: DatabaseApi) => {
  */
 const warehouseRowsToRun = (database: DatabaseApi, now: number) =>
 	Effect.gen(function* () {
-		const inFlight = yield* database.execute((db) =>
+		// Count every job in flight — both rows with a jobId and rows actively leased while awaiting
+		// their submission response — so concurrent ticks cannot exceed MAX_WAREHOUSE_JOBS, while
+		// only returning due, unleased in-flight rows for polling this tick.
+		const [inFlightCountRow] = yield* database.execute((db) =>
+			db.run(
+				PG.from(OrgErasures)
+					.select(() => ({ count: PG.count() }))
+					.where(($) => [
+						$.kind.eq("warehouse"),
+						PG.or($.jobId.isNotNull(), $.claimedUntil.gt(now)),
+					]),
+			),
+		)
+		const inFlightCount = Number(inFlightCountRow?.count ?? 0)
+		const dueInFlight = yield* database.execute((db) =>
 			db.run(
 				PG.from(OrgErasures)
 					.select()
-					.where(($) => [$.kind.eq("warehouse"), $.jobId.isNotNull()]),
+					.where(($) => [
+						$.kind.eq("warehouse"),
+						$.jobId.isNotNull(),
+						$.nextAttemptAt.lte(now),
+						PG.or($.claimedUntil.isNull(), $.claimedUntil.lte(now)),
+					]),
 			),
 		)
-		const slots = Math.max(0, MAX_WAREHOUSE_JOBS - inFlight.length)
-		if (slots === 0) return inFlight
+		const slots = Math.max(0, MAX_WAREHOUSE_JOBS - inFlightCount)
+		if (slots === 0) return dueInFlight
 		const orgRows = yield* database.execute((db) =>
 			db.run(
 				PG.from(OrgErasures)
 					.select(($) => ({ orgId: $.orgId, firstDue: PG.min($.nextAttemptAt) }))
-					.where(($) => [$.kind.eq("warehouse"), $.nextAttemptAt.lte(now), $.jobId.isNull()])
+					.where(($) => [
+						$.kind.eq("warehouse"),
+						$.nextAttemptAt.lte(now),
+						$.jobId.isNull(),
+						PG.or($.claimedUntil.isNull(), $.claimedUntil.lte(now)),
+					])
 					.groupBy("orgId")
 					.orderBy(($) => [
 						[PG.min($.nextAttemptAt), "asc"],
@@ -259,7 +402,7 @@ const warehouseRowsToRun = (database: DatabaseApi, now: number) =>
 					.limit(WAREHOUSE_ORGS),
 			),
 		)
-		if (orgRows.length === 0) return inFlight
+		if (orgRows.length === 0) return dueInFlight
 		const orgs = Arr.map(orgRows, (row) => row.orgId)
 		const pending = yield* database.execute((db) =>
 			db.run(
@@ -282,11 +425,99 @@ const warehouseRowsToRun = (database: DatabaseApi, now: number) =>
 					row.orgId === orgId &&
 					row.jobId === null &&
 					row.nextAttemptAt <= now &&
+					(row.claimedUntil === null || row.claimedUntil <= now) &&
 					warehouseErasureRank(row.target) === topRank(orgId),
 			),
 		)
-		return [...inFlight, ...Arr.take(fresh, slots)]
+		return [...dueInFlight, ...Arr.take(fresh, slots)]
 	})
+
+/** Erases one claimed row and records the outcome; false when the erase failed. */
+const eraseClaimed = (claim: Claim, database: DatabaseApi, now: number) => {
+	const row = claim.row
+	return eraseTarget(claim, database).pipe(
+		Effect.flatMap((outcome) => {
+			if (outcome === "done") return deleteClaimed(database, claim)
+			// "more" gives the row back still due, resetting any transient poll-failure streak so
+			// healthy polls don't accumulate toward abandoning an active warehouse job.
+			if (outcome === "more")
+				return updateClaimed(database, claim, row.jobId, {
+					claimedUntil: null,
+					...(row.kind === "warehouse" && row.pollFailures > 0 ? { pollFailures: 0 } : undefined),
+				})
+			return Effect.void
+		}),
+		Effect.as(true),
+		Effect.catchTag("@maple/backend/org/OrgErasureError", (error) =>
+			Effect.logWarning("[org-erasure] Erase failed; retrying later").pipe(
+				Effect.annotateLogs({
+					"maple.org_erasure.kind": row.kind,
+					"maple.org_erasure.attempts": row.attempts + 1,
+					orgId: row.orgId,
+					cause: describeCause(error.cause) ?? "",
+				}),
+				Effect.andThen(
+					database.execute((db) =>
+						Effect.gen(function* () {
+							// After MAX_WAREHOUSE_STATUS_ATTEMPTS consecutive poll failures on an in-flight
+							// warehouse job, clear jobId atomically alongside the backoff schedule so a dead
+							// job cannot hold a global warehouse slot indefinitely.
+							const isWarehousePoll =
+								row.kind === "warehouse" && row.jobId !== null && error.pollFailure === true
+							const nextPollFailures = isWarehousePoll ? row.pollFailures + 1 : 0
+							const dropStuckJob =
+								isWarehousePoll && nextPollFailures >= MAX_WAREHOUSE_STATUS_ATTEMPTS
+							// Poll failures back off on consecutive `pollFailures` rather than cumulative
+							// `row.attempts` so a row with prior history still polls promptly and hits the
+							// drop threshold instead of pinning a warehouse slot for a full day on the first blip.
+							const retryAt =
+								now +
+								erasureBackoffMs(
+									isWarehousePoll && !dropStuckJob ? row.pollFailures : row.attempts,
+								)
+							// The lease is the guard here: a failed job already cleared its own jobId.
+							const recorded = yield* db.run(
+								PG.update(OrgErasures)
+									.set({
+										...(dropStuckJob
+											? { jobId: null, pollFailures: 0 }
+											: isWarehousePoll
+												? { pollFailures: nextPollFailures }
+												: row.kind === "warehouse" && row.pollFailures > 0
+													? { pollFailures: 0 }
+													: undefined),
+										attempts: row.attempts + 1,
+										lastError: error.message,
+										nextAttemptAt: retryAt,
+										claimedUntil: null,
+									})
+									.where(($) => [
+										$.id.eq(row.id),
+										$.claimedUntil.eq(claim.lease),
+										$.attempts.eq(row.attempts),
+										$.pollFailures.eq(row.pollFailures),
+									])
+									.returning(($) => ({ id: $.id })),
+							)
+							// The org's other warehouse targets wait behind this one, so they wait as long.
+							if (row.kind !== "warehouse" || recorded.length === 0) return
+							yield* db.run(
+								PG.update(OrgErasures)
+									.set({ nextAttemptAt: retryAt })
+									.where(($) => [
+										$.orgId.eq(row.orgId),
+										$.kind.eq("warehouse"),
+										$.nextAttemptAt.lt(retryAt),
+									]),
+							)
+						}),
+					),
+				),
+				Effect.as(false),
+			),
+		),
+	)
+}
 
 /**
  * One drain tick: erase every due target. A finished one loses its row; one with more to delete
@@ -300,7 +531,11 @@ export const runOrgErasures = Effect.gen(function* () {
 		db.run(
 			PG.from(OrgErasures)
 				.select()
-				.where(($) => [$.nextAttemptAt.lte(now), $.kind.neq("warehouse")])
+				.where(($) => [
+					$.nextAttemptAt.lte(now),
+					$.kind.neq("warehouse"),
+					PG.or($.claimedUntil.isNull(), $.claimedUntil.lte(now)),
+				])
 				.orderBy(($) => [[$.nextAttemptAt, "asc"]])
 				.limit(DRAIN_BATCH),
 		),
@@ -310,60 +545,19 @@ export const runOrgErasures = Effect.gen(function* () {
 	const results = yield* Effect.forEach(
 		due,
 		(row) =>
-			eraseTarget(row, database).pipe(
-				// "more" leaves the row due, so the next tick carries on where this one stopped.
-				Effect.flatMap((outcome) =>
-					outcome === "done"
-						? database.execute((db) =>
-								db.run(PG.deleteFrom(OrgErasures).where(($) => [$.id.eq(row.id)])),
-							)
-						: Effect.void,
-				),
-				Effect.as(true),
-				Effect.catchTag("@maple/backend/org/OrgErasureError", (error) =>
-					Effect.logWarning("[org-erasure] Erase failed; retrying later").pipe(
-						Effect.annotateLogs({
-							"maple.org_erasure.kind": row.kind,
-							"maple.org_erasure.attempts": row.attempts + 1,
-							orgId: row.orgId,
-							cause: describeCause(error.cause) ?? "",
-						}),
-						Effect.andThen(
-							database.execute((db) =>
-								Effect.gen(function* () {
-									const retryAt = now + erasureBackoffMs(row.attempts)
-									yield* db.run(
-										PG.update(OrgErasures)
-											.set({
-												attempts: row.attempts + 1,
-												lastError: error.message,
-												nextAttemptAt: retryAt,
-											})
-											.where(($) => [$.id.eq(row.id)]),
-									)
-									// The org's other warehouse targets wait behind this one, so they wait as long.
-									if (row.kind !== "warehouse") return
-									yield* db.run(
-										PG.update(OrgErasures)
-											.set({ nextAttemptAt: retryAt })
-											.where(($) => [
-												$.orgId.eq(row.orgId),
-												$.kind.eq("warehouse"),
-												$.nextAttemptAt.lt(retryAt),
-											]),
-									)
-								}),
-							),
-						),
-						Effect.as(false),
-					),
-				),
+			Effect.flatMap(claimRow(database, row, now), (claim) =>
+				// Another tick holds the row, or changed it since this one read it.
+				Option.isNone(claim)
+					? Effect.succeed(Option.none<boolean>())
+					: Effect.asSome(eraseClaimed(claim.value, database, now)),
 			),
 		{ concurrency: SESSION_CONCURRENCY },
 	)
-	const failed = Arr.filter(results, (ok) => !ok).length
+	const ran = Arr.getSomes(results)
+	const failed = Arr.filter(ran, (ok) => !ok).length
 	yield* Effect.annotateCurrentSpan({
 		"maple.org_erasure.due": due.length,
+		"maple.org_erasure.skipped": due.length - ran.length,
 		"maple.org_erasure.failed": failed,
 	})
 }).pipe(

@@ -14,7 +14,7 @@ use opentelemetry_proto::tonic::collector::logs::v1::ExportLogsServiceRequest;
 use opentelemetry_proto::tonic::collector::metrics::v1::ExportMetricsServiceRequest;
 use opentelemetry_proto::tonic::collector::profiles::v1development::ExportProfilesServiceRequest;
 use opentelemetry_proto::tonic::collector::trace::v1::ExportTraceServiceRequest;
-use opentelemetry_proto::tonic::common::v1::{any_value, AnyValue, KeyValue};
+use opentelemetry_proto::tonic::common::v1::{any_value, AnyValue, ArrayValue, KeyValue};
 use opentelemetry_proto::tonic::logs::v1::LogRecord;
 use opentelemetry_proto::tonic::metrics::v1::{
     metric, Exemplar, ExponentialHistogramDataPoint, HistogramDataPoint, NumberDataPoint,
@@ -28,6 +28,9 @@ use regex_automata::util::syntax;
 use regex_automata::{Input, MatchKind};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
+
+mod parse;
+pub use parse::{ParseSource, ParseStepSpec, TimestampFormat, PARSE_ERROR_KEY};
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -45,6 +48,9 @@ pub const REQUEST_SCAN_BYTES: u64 = 1 << 30;
 /// non-ASCII text, so bytes alone do not bound the time.
 pub const REQUEST_SCAN_TIME: Duration = Duration::from_secs(2);
 const MASK: &str = "[REDACTED]";
+/// Lists the attributes a **Remove** rule took off a span or log, so the record shows they were
+/// there (Maple's redaction convention). Never on metrics: a point's attributes are its series.
+pub const REDACTED_KEYS: &str = "maple.redacted.keys";
 
 /// The stored rule's id (any string the caller uses to attribute stats).
 pub type RuleId = String;
@@ -158,6 +164,8 @@ pub enum ActionSpec {
         scopes: Vec<RedactScope>,
         method: RedactMethod,
     },
+    /// Runs after drops and redaction, which then also covers what it wrote; logs only.
+    Parse { steps: Vec<ParseStepSpec> },
 }
 
 /// The evaluated part of a rule, as `packages/domain/src/ingest-rules.ts` encodes it.
@@ -169,14 +177,16 @@ pub struct IngestRuleSpec {
     pub action: ActionSpec,
 }
 
-/// A rule that could not be compiled; it is skipped, never applied.
+/// A rule that could not be compiled.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InvalidRule {
     pub id: RuleId,
     pub reason: String,
 }
 
-/// The org's rule regexes compile past `ORG_REGEX_BYTES` together, so none of its rules apply.
+/// The org's rule regexes compile past `ORG_REGEX_BYTES` together. No partial rule set is
+/// installed: the gateway refuses the org's payloads until its rules fit, which the API's save-time
+/// check (`orgRegexBudgetProblem`, counting parse patterns too) keeps from happening.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RegexBudgetExceeded {
     /// Compiled bytes when compiling stopped.
@@ -212,6 +222,11 @@ impl ScanBudget {
         self.remaining == 0 || self.expired
     }
 
+    /// Reads the clock now, for work that charges few bytes between `charge`'s own reads.
+    fn check_clock(&mut self) {
+        self.expired = self.expired || Instant::now() >= self.deadline;
+    }
+
     fn charge(&mut self, bytes: usize) {
         self.remaining = self
             .remaining
@@ -234,6 +249,8 @@ pub struct RuleCounters {
     pub dropped_bytes: u64,
     /// Values replaced or removed, plus each detector or pattern match.
     pub redacted_values: u64,
+    /// Logs a parse rule ran on where a step failed (`maple.parse.error` was set).
+    pub parse_failed: u64,
 }
 
 impl RuleCounters {
@@ -242,6 +259,7 @@ impl RuleCounters {
         self.dropped += other.dropped;
         self.dropped_bytes += other.dropped_bytes;
         self.redacted_values += other.redacted_values;
+        self.parse_failed += other.parse_failed;
     }
 }
 
@@ -250,6 +268,13 @@ impl RuleCounters {
 pub struct RuleStats {
     pub per_rule: Vec<RuleCounters>,
     pub total: RuleCounters,
+    /// Net encoded bytes parse rules (and the redaction of the keys they wrote) changed kept logs
+    /// by, plus the `maple.redacted.keys` notes on spans and logs; metering takes it back out, so
+    /// neither ever moves the bill.
+    pub parse_size_change: i64,
+    /// Estimated heap the attributes parse rules wrote hold; row admission reserves it on top
+    /// of the decoded payload's.
+    pub parse_heap_added: u64,
 }
 
 impl RuleStats {
@@ -271,6 +296,7 @@ impl RuleStats {
 const SIGNAL_TRACES: u8 = 1;
 const SIGNAL_LOGS: u8 = 1 << 1;
 const SIGNAL_METRICS: u8 = 1 << 2;
+const ALL_SIGNALS: u8 = SIGNAL_TRACES | SIGNAL_LOGS | SIGNAL_METRICS;
 
 const SCOPE_ATTRIBUTES: u8 = 1;
 const SCOPE_RESOURCE: u8 = 1 << 1;
@@ -314,6 +340,8 @@ struct CompiledCondition {
 /// A case-insensitive key glob: `*` matches any run of characters.
 #[derive(Debug)]
 struct KeyGlob {
+    /// The lower-cased pattern, as `maple.redacted.keys` lists what it removed.
+    pattern: String,
     /// The lower-cased pattern split on `*`; one segment means an exact key.
     segments: Vec<String>,
 }
@@ -323,6 +351,7 @@ impl KeyGlob {
         let lower = pattern.to_lowercase();
         Self {
             segments: lower.split('*').map(str::to_owned).collect(),
+            pattern: lower,
         }
     }
 
@@ -367,6 +396,7 @@ struct Redaction {
 enum CompiledAction {
     Drop { keep_percent: u8 },
     Redact(Redaction),
+    Parse(Vec<parse::CompiledStep>),
 }
 
 #[derive(Debug)]
@@ -385,10 +415,15 @@ impl CompiledRule {
         });
         let patterns: &[Regex] = match &self.action {
             CompiledAction::Redact(redaction) => &redaction.patterns,
-            CompiledAction::Drop { .. } => &[],
+            CompiledAction::Drop { .. } | CompiledAction::Parse(_) => &[],
+        };
+        let steps: &[parse::CompiledStep] = match &self.action {
+            CompiledAction::Parse(steps) => steps,
+            _ => &[],
         };
         conditions
             .chain(patterns.iter().map(Regex::memory_usage))
+            .chain(steps.iter().map(parse::CompiledStep::regex_bytes))
             .fold(0, usize::saturating_add)
     }
 }
@@ -400,10 +435,16 @@ pub struct CompiledRules {
     rules: Vec<CompiledRule>,
     /// Union of every rule's signal bits, so a signal no rule reads is skipped.
     signals: u8,
+    /// Signals covered by a redact rule that failed to parse or compile; those signals fail closed.
+    blocked_signals: u8,
+    /// Some rule parses logs.
+    parses: bool,
     hash_salt: String,
     /// One payload's pass budget; `REQUEST_SCAN_BYTES` and `REQUEST_SCAN_TIME` outside tests.
     scan_bytes: u64,
     scan_time: Duration,
+    /// All parse rules' bytes per payload; `parse::PAYLOAD_SCAN_BYTES` outside tests.
+    parse_payload_bytes: u64,
 }
 
 impl Default for CompiledRules {
@@ -412,9 +453,12 @@ impl Default for CompiledRules {
             ids: Vec::new(),
             rules: Vec::new(),
             signals: 0,
+            blocked_signals: 0,
+            parses: false,
             hash_salt: String::new(),
             scan_bytes: REQUEST_SCAN_BYTES,
             scan_time: REQUEST_SCAN_TIME,
+            parse_payload_bytes: parse::PAYLOAD_SCAN_BYTES,
         }
     }
 }
@@ -504,6 +548,7 @@ fn compile_rule(spec: IngestRuleSpec) -> Result<CompiledRule, String> {
             scopes: scopes.iter().fold(0, |bits, s| bits | scope_bit(*s)),
             method,
         }),
+        ActionSpec::Parse { steps } => CompiledAction::Parse(parse::compile_steps(steps)?),
     };
     Ok(CompiledRule {
         signals,
@@ -513,8 +558,12 @@ fn compile_rule(spec: IngestRuleSpec) -> Result<CompiledRule, String> {
 }
 
 impl CompiledRules {
-    /// Compiles rules in `position` order; a rule that fails to compile is reported and skipped.
-    /// Stops at the rule that takes the org's regexes past `ORG_REGEX_BYTES`.
+    /// Compiles rules in `position` order.
+    ///
+    /// Rules that fail to compile are reported in `Vec<InvalidRule>`. When a failing rule is a
+    /// `redact` rule, its covered signals are marked blocked (`is_signal_blocked`) so only those
+    /// signals fail closed instead of storing unredacted telemetry, while unaffected signals keep
+    /// flowing. Regexes past `ORG_REGEX_BYTES` refuse the whole org with [`RegexBudgetExceeded`].
     pub fn compile(
         rules: Vec<(RuleId, IngestRuleSpec)>,
         hash_salt: String,
@@ -526,6 +575,8 @@ impl CompiledRules {
         let mut invalid = Vec::new();
         let mut regex_bytes = 0usize;
         for (id, spec) in rules {
+            let is_redact = matches!(spec.action, ActionSpec::Redact { .. });
+            let spec_signals = spec.signals.clone();
             match compile_rule(spec) {
                 Ok(rule) => {
                     regex_bytes = regex_bytes.saturating_add(rule.regex_bytes());
@@ -533,10 +584,16 @@ impl CompiledRules {
                         return Err(RegexBudgetExceeded { bytes: regex_bytes });
                     }
                     compiled.signals |= rule.signals;
+                    compiled.parses |= matches!(rule.action, CompiledAction::Parse(_));
                     compiled.rules.push(rule);
                     compiled.ids.push(id);
                 }
-                Err(reason) => invalid.push(InvalidRule { id, reason }),
+                Err(reason) => {
+                    if is_redact {
+                        compiled.block_signals(&spec_signals);
+                    }
+                    invalid.push(InvalidRule { id, reason });
+                }
             }
         }
         Ok((compiled, invalid))
@@ -547,6 +604,14 @@ impl CompiledRules {
     pub fn with_scan_budget(mut self, bytes: u64, time: Duration) -> Self {
         self.scan_bytes = bytes;
         self.scan_time = time;
+        self
+    }
+
+    /// Replaces `parse::PAYLOAD_SCAN_BYTES`, so a test can spend the parse budget.
+    #[cfg(test)]
+    #[must_use]
+    fn with_parse_budget(mut self, bytes: u64) -> Self {
+        self.parse_payload_bytes = bytes;
         self
     }
 
@@ -573,6 +638,27 @@ impl CompiledRules {
     /// True when some rule reads this signal, so a caller can skip the payload otherwise.
     pub fn covers(&self, signal: IngestSignal) -> bool {
         self.reads(signal_bit(signal))
+    }
+
+    /// Marks `signals` as fail-closed (or every signal when `signals` is empty).
+    pub fn block_signals(&mut self, signals: &[IngestSignal]) {
+        if signals.is_empty() {
+            self.blocked_signals = ALL_SIGNALS;
+        } else {
+            for signal in signals {
+                self.blocked_signals |= signal_bit(*signal);
+            }
+        }
+    }
+
+    /// True when a broken redact rule covers `signal` and payloads on it must be refused.
+    pub fn is_signal_blocked(&self, signal: IngestSignal) -> bool {
+        self.blocked_signals & signal_bit(signal) != 0
+    }
+
+    /// True when any signal has a broken redact rule (profiles apply every redact rule).
+    pub fn has_blocked_signals(&self) -> bool {
+        self.blocked_signals != 0
     }
 
     fn reads(&self, signal: u8) -> bool {
@@ -605,7 +691,26 @@ fn format_double(value: f64) -> String {
     format!("{value}")
 }
 
-fn probe_value(value: Option<&AnyValue>) -> Probe<'_> {
+/// Printable UTF-8 text carried in a `BytesValue`, matching `telemetry::any_value_text`.
+/// Binary payloads — invalid UTF-8 or any control character other than `\t`, `\n`, `\r` —
+/// return `None`.
+fn printable_utf8(bytes: &[u8]) -> Option<&str> {
+    std::str::from_utf8(bytes)
+        .ok()
+        .filter(|text| !text.chars().any(|c| c.is_control() && !matches!(c, '\t' | '\n' | '\r')))
+}
+
+/// Classifies `bytes` as printable UTF-8 while charging the scan to `budget`.
+/// Returns `None` without scanning if `budget` is already spent.
+fn printable_utf8_budgeted<'a>(bytes: &'a [u8], budget: &mut ScanBudget) -> Option<&'a str> {
+    if budget.spent() {
+        return None;
+    }
+    budget.charge(bytes.len());
+    printable_utf8(bytes)
+}
+
+fn probe_value<'a>(value: Option<&'a AnyValue>, budget: &mut ScanBudget) -> Probe<'a> {
     match value.and_then(|v| v.value.as_ref()) {
         Some(any_value::Value::StringValue(text)) => Probe::Text(Cow::Borrowed(text.as_str())),
         Some(any_value::Value::IntValue(int)) => Probe::Text(Cow::Owned(int.to_string())),
@@ -613,13 +718,22 @@ fn probe_value(value: Option<&AnyValue>) -> Probe<'_> {
             Probe::Text(Cow::Borrowed(if *flag { "true" } else { "false" }))
         }
         Some(any_value::Value::DoubleValue(double)) => Probe::Text(Cow::Owned(format_double(*double))),
+        Some(any_value::Value::BytesValue(bytes)) => match printable_utf8_budgeted(bytes, budget) {
+            Some(text) => Probe::Text(Cow::Borrowed(text)),
+            None => Probe::Opaque,
+        },
         _ => Probe::Opaque,
     }
 }
 
-fn find_attribute<'a>(attributes: &'a [KeyValue], key: &str) -> Probe<'a> {
-    match attributes.iter().find(|kv| kv.key == key) {
-        Some(kv) => probe_value(kv.value.as_ref()),
+/// Last-wins lookup, matching `telemetry::attr_map` when ClickHouse stores duplicate keys.
+fn find_attribute<'a>(
+    attributes: &'a [KeyValue],
+    key: &str,
+    budget: &mut ScanBudget,
+) -> Probe<'a> {
+    match attributes.iter().rev().find(|kv| kv.key == key) {
+        Some(kv) => probe_value(kv.value.as_ref(), budget),
         None => Probe::Missing,
     }
 }
@@ -676,16 +790,41 @@ fn borrowed(text: Option<&str>) -> Probe<'_> {
 
 impl CompiledCondition {
     fn matches(&self, record: &RecordView<'_>, budget: &mut ScanBudget) -> bool {
+        if matches!(self.op, ConditionOp::Exists | ConditionOp::NotExists) {
+            let present = match self.field {
+                ConditionField::ServiceName => true,
+                ConditionField::Name => record.name.is_some(),
+                ConditionField::Attribute => {
+                    record.attributes.iter().any(|kv| kv.key == self.key)
+                }
+                ConditionField::ResourceAttribute => {
+                    record.resource.iter().any(|kv| kv.key == self.key)
+                }
+                ConditionField::Body => {
+                    record.body.as_ref().is_some_and(|body| body.value.is_some())
+                }
+                ConditionField::Severity => record.severity.is_some(),
+                ConditionField::SpanKind => record.span_kind.is_some(),
+                ConditionField::SpanStatus => record.span_status.is_some(),
+            };
+            return if self.op == ConditionOp::Exists {
+                present
+            } else {
+                !present
+            };
+        }
         let probe = match self.field {
-            ConditionField::ServiceName => match find_attribute(record.resource, "service.name") {
-                Probe::Missing => Probe::Text(Cow::Borrowed("")),
-                found => found,
-            },
+            ConditionField::ServiceName => {
+                match find_attribute(record.resource, "service.name", budget) {
+                    Probe::Missing => Probe::Text(Cow::Borrowed("")),
+                    found => found,
+                }
+            }
             ConditionField::Name => borrowed(record.name),
-            ConditionField::Attribute => find_attribute(record.attributes, &self.key),
-            ConditionField::ResourceAttribute => find_attribute(record.resource, &self.key),
+            ConditionField::Attribute => find_attribute(record.attributes, &self.key, budget),
+            ConditionField::ResourceAttribute => find_attribute(record.resource, &self.key, budget),
             ConditionField::Body => match record.body {
-                Some(body) if body.value.is_some() => probe_value(Some(body)),
+                Some(body) if body.value.is_some() => probe_value(Some(body), budget),
                 _ => Probe::Missing,
             },
             ConditionField::Severity => return self.matches_severity(record.severity),
@@ -947,6 +1086,55 @@ fn string_value(text: String) -> Option<AnyValue> {
     })
 }
 
+/// The encoded size of a record's attributes field, as it sits in the record.
+fn attributes_len(attributes: &[KeyValue]) -> i64 {
+    i64::try_from(prost::encoding::message::encoded_len_repeated(1, attributes)).unwrap_or(i64::MAX)
+}
+
+/// Adds `removed` to the record's `maple.redacted.keys`, always a string array: the keys an array
+/// already lists (or a comma-separated string), then the new ones sorted, each once.
+fn note_removed_keys(attributes: &mut Vec<KeyValue>, removed: Vec<String>) {
+    let existing = attributes.iter().position(|kv| kv.key == REDACTED_KEYS);
+    let mut keys: Vec<String> = match existing.and_then(|at| attributes[at].value.as_ref()?.value.as_ref()) {
+        Some(any_value::Value::ArrayValue(array)) => array
+            .values
+            .iter()
+            .filter_map(|item| match item.value.as_ref() {
+                Some(any_value::Value::StringValue(key)) => Some(key.clone()),
+                _ => None,
+            })
+            .collect(),
+        Some(any_value::Value::StringValue(list)) => list
+            .split(',')
+            .map(str::trim)
+            .filter(|key| !key.is_empty())
+            .map(str::to_owned)
+            .collect(),
+        _ => Vec::new(),
+    };
+    // Each key once, the sender's own repeats included, as the TS engine's `Arr.dedupe` does. A set,
+    // not a scan: the sender picks how many attributes a record has.
+    let mut seen = std::collections::HashSet::with_capacity(keys.len() + removed.len());
+    let keys: Vec<String> = keys
+        .drain(..)
+        .chain(removed)
+        .filter(|key| seen.insert(key.clone()))
+        .collect();
+    let value = Some(AnyValue {
+        value: Some(any_value::Value::ArrayValue(ArrayValue {
+            values: keys.into_iter().filter_map(string_value).collect(),
+        })),
+    });
+    match existing {
+        Some(at) => attributes[at].value = value,
+        None => attributes.push(KeyValue {
+            key: REDACTED_KEYS.to_owned(),
+            value,
+            ..Default::default()
+        }),
+    }
+}
+
 fn lowercase_key(key: &str) -> Cow<'_, str> {
     if key.is_ascii() && !key.bytes().any(|b| b.is_ascii_uppercase()) {
         Cow::Borrowed(key)
@@ -971,11 +1159,16 @@ impl Redactor<'_> {
     }
 
     fn key_matches(&self, key: &str) -> bool {
+        self.matching_glob(key).is_some()
+    }
+
+    /// The first of the rule's key globs the key matches.
+    fn matching_glob(&self, key: &str) -> Option<&KeyGlob> {
         if self.redaction.keys.is_empty() {
-            return false;
+            return None;
         }
         let lower = lowercase_key(key);
-        self.redaction.keys.iter().any(|glob| glob.matches(&lower))
+        self.redaction.keys.iter().find(|glob| glob.matches(&lower))
     }
 
     fn replacement(&self, label: &'static str, matched: &str) -> Cow<'static, str> {
@@ -987,16 +1180,34 @@ impl Redactor<'_> {
 
     /// Redacts a record's, resource's, event's or exemplar's attributes in place.
     fn redact_attributes(&mut self, attributes: &mut Vec<KeyValue>) {
-        attributes.retain_mut(|kv| self.redact_entry(kv, true));
+        attributes.retain_mut(|kv| self.redact_entry(kv, true, false));
+    }
+
+    /// As `redact_attributes`, adding to `removed` (sorted and deduped later) the rule's pattern that
+    /// removed each attribute, never the key itself: a key name the sender wrote can be private
+    /// (`user.a@b.co`), while the pattern is text the customer wrote in the rule.
+    fn redact_attributes_noting(&mut self, attributes: &mut Vec<KeyValue>, removed: &mut Vec<String>) {
+        attributes.retain_mut(|kv| {
+            let pattern = self.matching_glob(&kv.key).map(|glob| glob.pattern.clone());
+            let keep = self.redact_entry(kv, true, true);
+            if let (false, Some(pattern)) = (keep, pattern) {
+                removed.push(pattern);
+            }
+            keep
+        });
     }
 
     /// Returns false when the entry is to be removed. Protected keys only route and bill at the
     /// top level; inside a kvlist they are customer data.
-    fn redact_entry(&mut self, kv: &mut KeyValue, top_level: bool) -> bool {
+    /// `keeps_note`: a span or log record's own attributes, where the gateway writes the note.
+    fn redact_entry(&mut self, kv: &mut KeyValue, top_level: bool, keeps_note: bool) -> bool {
         if top_level && is_protected_key(&kv.key) {
             return true;
         }
-        if self.key_matches(&kv.key) {
+        // `maple.redacted.keys` is Maple's note: no key rule removes or replaces it (that would undo
+        // it on a second pass), but detectors and patterns still scan what a sender put in it.
+        let is_note = top_level && keeps_note && kv.key == REDACTED_KEYS;
+        if !is_note && self.key_matches(&kv.key) {
             self.count += 1;
             match self.redaction.method {
                 RedactMethod::Remove => return false,
@@ -1021,13 +1232,25 @@ impl Redactor<'_> {
     fn redact_value(&mut self, value: &mut AnyValue) {
         match value.value.as_mut() {
             Some(any_value::Value::StringValue(text)) => self.scan_string(text),
+            Some(any_value::Value::BytesValue(bytes)) => {
+                if !self.scans_text() || bytes.is_empty() {
+                    return;
+                }
+                let Some(full_text) = printable_utf8_budgeted(bytes, self.budget) else {
+                    return;
+                };
+                let cut = floor_char_boundary(full_text, SCAN_BYTES);
+                if let Some(rewritten) = self.scan_head(&full_text[..cut]) {
+                    bytes.splice(..cut, rewritten.into_bytes());
+                }
+            }
             Some(any_value::Value::ArrayValue(array)) => {
                 for item in &mut array.values {
                     self.redact_value(item);
                 }
             }
             Some(any_value::Value::KvlistValue(list)) => {
-                list.values.retain_mut(|kv| self.redact_entry(kv, false));
+                list.values.retain_mut(|kv| self.redact_entry(kv, false, false));
             }
             _ => {}
         }
@@ -1038,38 +1261,41 @@ impl Redactor<'_> {
         if !self.scans_text() {
             return;
         }
-        let redaction = self.redaction;
         let cut = floor_char_boundary(text, SCAN_BYTES);
-        let rewritten = {
-            let mut head: Cow<'_, str> = Cow::Borrowed(&text[..cut]);
-            // A mask is a fresh boundary, so it can complete a match an earlier pass rejected:
-            // masking repeats until a pass finds nothing. Masks never match a detector; a hash
-            // can, so hashing runs once.
-            loop {
-                let mut found = false;
-                for detector in &redaction.detectors {
-                    if let Some(next) = self.replace_detector(*detector, &head) {
-                        head = Cow::Owned(next);
-                        found = true;
-                    }
-                }
-                if !found || matches!(redaction.method, RedactMethod::Hash) {
-                    break;
-                }
-            }
-            for pattern in &redaction.patterns {
-                if let Some(next) = self.replace_pattern(pattern, &head) {
-                    head = Cow::Owned(next);
-                }
-            }
-            match head {
-                Cow::Owned(head) => Some(head),
-                Cow::Borrowed(_) => None,
-            }
-        };
-        if let Some(mut head) = rewritten {
+        if let Some(mut head) = self.scan_head(&text[..cut]) {
             head.push_str(&text[cut..]);
             *text = head;
+        }
+    }
+
+    /// Runs detectors then patterns over a bounded UTF-8 prefix (`head.len() <= SCAN_BYTES`).
+    /// Returns `Some(rewritten)` only when at least one match modified `head`.
+    fn scan_head(&mut self, slice: &str) -> Option<String> {
+        let redaction = self.redaction;
+        let mut head: Cow<'_, str> = Cow::Borrowed(slice);
+        // A mask is a fresh boundary, so it can complete a match an earlier pass rejected:
+        // masking repeats until a pass finds nothing. Masks never match a detector; a hash
+        // can, so hashing runs once.
+        loop {
+            let mut found = false;
+            for detector in &redaction.detectors {
+                if let Some(next) = self.replace_detector(*detector, &head) {
+                    head = Cow::Owned(next);
+                    found = true;
+                }
+            }
+            if !found || matches!(redaction.method, RedactMethod::Hash) {
+                break;
+            }
+        }
+        for pattern in &redaction.patterns {
+            if let Some(next) = self.replace_pattern(pattern, &head) {
+                head = Cow::Owned(next);
+            }
+        }
+        match head {
+            Cow::Owned(head) => Some(head),
+            Cow::Borrowed(_) => None,
         }
     }
 
@@ -1138,11 +1364,15 @@ impl Redactor<'_> {
 struct RecordTargets<'a> {
     attributes: &'a mut Vec<KeyValue>,
     events: &'a mut [span::Event],
+    /// Span links; their `attributes` fall under the `attributes` scope.
+    links: &'a mut [span::Link],
     /// Metric exemplars; their `filtered_attributes` fall under the `attributes` scope.
     exemplars: &'a mut [Exemplar],
     body: Option<&'a mut AnyValue>,
     /// Span status message, scanned under the `attributes` scope.
     status_message: Option<&'a mut String>,
+    /// Spans and logs list the attributes a rule removes in `maple.redacted.keys`.
+    notes_removed: bool,
 }
 
 /// One `apply_*` call: scratch space reused across records plus the stats sink.
@@ -1154,7 +1384,15 @@ struct Pass<'a> {
     matched: Vec<bool>,
     /// Resource-scoped redact rules a surviving record of the current resource matched.
     resource_hits: Vec<bool>,
+    /// Scope-attribute redact rules a surviving record of the current scope matched.
+    scope_hits: Vec<bool>,
     budget: ScanBudget,
+    /// Per parse rule, started on first use; past it the rule stops parsing this payload.
+    parse_budgets: Vec<Option<ScanBudget>>,
+    /// What all parse rules may spend on this payload together.
+    parse_total: Option<ScanBudget>,
+    /// Attribute keys the current record's parse rules wrote.
+    written_keys: Vec<String>,
 }
 
 impl<'a> Pass<'a> {
@@ -1166,7 +1404,69 @@ impl<'a> Pass<'a> {
             stats,
             matched: vec![false; rules.len()],
             resource_hits: vec![false; rules.len()],
+            scope_hits: vec![false; rules.len()],
             budget: ScanBudget::new(rules.scan_bytes, rules.scan_time),
+            parse_budgets: Vec::new(),
+            parse_total: None,
+            written_keys: Vec::new(),
+        }
+    }
+
+    /// Runs the parse rules in order on a kept log, each matched against the log as the
+    /// previous ones left it. A rule or payload past its parse budget records a failure.
+    fn parse_record(&mut self, resource: &[KeyValue], record: &mut LogRecord) {
+        self.written_keys.clear();
+        let rules = self.rules;
+        if !rules.parses {
+            return;
+        }
+
+        for (index, rule) in rules.rules.iter().enumerate() {
+            let CompiledAction::Parse(steps) = &rule.action else {
+                continue;
+            };
+            let view = RecordView {
+                resource,
+                attributes: &record.attributes,
+                name: None,
+                body: record.body.as_ref(),
+                severity: log_severity(record),
+                span_kind: None,
+                span_status: None,
+                trace_id: &record.trace_id,
+            };
+            if self.parse_budgets.len() < rules.len() {
+                self.parse_budgets.resize_with(rules.len(), || None);
+            }
+            let total = self
+                .parse_total
+                .get_or_insert_with(|| ScanBudget::new(self.rules.parse_payload_bytes, parse::PAYLOAD_SCAN_TIME));
+            let budget = self.parse_budgets[index]
+                .get_or_insert_with(|| ScanBudget::new(parse::RULE_SCAN_BYTES, parse::RULE_SCAN_TIME));
+            // The payload's deadline caps the rule's, so the clock read before each step honours both.
+            budget.deadline = budget.deadline.min(total.deadline);
+            total.check_clock();
+            budget.check_clock();
+            // A rule may spend no more than the payload has left.
+            budget.remaining = if total.spent() { 0 } else { budget.remaining.min(total.remaining) };
+            let before = budget.remaining;
+            // Conditions and steps both spend the parse budgets, never the one that refuses the
+            // payload; their time is kept off the redaction deadline at once, so a later rule's
+            // conditions are not judged against a clock parsing used up. A spent budget cannot run
+            // a regex condition, so the rule matches only on conditions that need no scan.
+            let started = Instant::now();
+            let matched = rule.matches(self.signal, &view, budget);
+            let failed = matched && parse::run_steps(steps, record, budget, &mut self.written_keys).is_some();
+            self.budget.deadline += started.elapsed();
+            total.charge(usize::try_from(before - budget.remaining).unwrap_or(usize::MAX));
+            if !matched {
+                continue;
+            }
+            let counters = &mut self.stats.per_rule[index];
+            counters.matched += 1;
+            if failed {
+                counters.parse_failed += 1;
+            }
         }
     }
 
@@ -1186,6 +1486,10 @@ impl<'a> Pass<'a> {
         let mut dropped_by = None;
         let mut bucket = None;
         for (index, rule) in self.rules.rules.iter().enumerate() {
+            if matches!(rule.action, CompiledAction::Parse(_)) {
+                self.matched[index] = false;
+                continue;
+            }
             let hit = rule.matches(self.signal, view, &mut self.budget);
             self.matched[index] = hit;
             if !hit {
@@ -1204,7 +1508,7 @@ impl<'a> Pass<'a> {
                         dropped_by = Some(index);
                     }
                 }
-                CompiledAction::Drop { .. } => {}
+                CompiledAction::Drop { .. } | CompiledAction::Parse(_) => {}
             }
         }
         if let Some(index) = dropped_by {
@@ -1219,6 +1523,7 @@ impl<'a> Pass<'a> {
     /// Applies the matched redact rules in order to a surviving record.
     fn redact_record(&mut self, mut targets: RecordTargets<'_>) {
         let rules = self.rules;
+        let mut removed = Vec::new();
         for (index, rule) in rules.rules.iter().enumerate() {
             let CompiledAction::Redact(redaction) = &rule.action else {
                 continue;
@@ -1233,7 +1538,15 @@ impl<'a> Pass<'a> {
                 count: 0,
             };
             if redaction.scopes & SCOPE_ATTRIBUTES != 0 {
-                redactor.redact_attributes(targets.attributes);
+                if targets.notes_removed {
+                    redactor.redact_attributes_noting(targets.attributes, &mut removed);
+                } else {
+                    redactor.redact_attributes(targets.attributes);
+                }
+                targets
+                    .links
+                    .iter_mut()
+                    .for_each(|link| redactor.redact_attributes(&mut link.attributes));
                 targets
                     .exemplars
                     .iter_mut()
@@ -1253,9 +1566,92 @@ impl<'a> Pass<'a> {
                     redactor.redact_value(body);
                 }
             }
+            if redaction.scopes & SCOPE_ATTRIBUTES != 0 {
+                self.scope_hits[index] = true;
+            }
             if redaction.scopes & SCOPE_RESOURCE != 0 {
                 self.resource_hits[index] = true;
             }
+            self.stats.per_rule[index].redacted_values += redactor.count;
+        }
+        if !removed.is_empty() {
+            // Sorted, so the list never depends on the order attributes arrive in.
+            removed.sort_unstable();
+            removed.dedup();
+            let before = attributes_len(targets.attributes);
+            note_removed_keys(targets.attributes, removed);
+            // The note is Maple's, not the sender's: metering takes its bytes back out.
+            let added = attributes_len(targets.attributes) - before;
+            self.stats.parse_size_change = self.stats.parse_size_change.saturating_add(added);
+        }
+    }
+
+    /// Whether a matched redact rule covers attributes or the body, and so the keys parsing writes.
+    fn redacts_written(&self) -> bool {
+        self.rules.rules.iter().zip(&self.matched).any(|(rule, matched)| {
+            *matched
+                && matches!(&rule.action, CompiledAction::Redact(redaction)
+                    if redaction.scopes & (SCOPE_ATTRIBUTES | SCOPE_BODY) != 0)
+        })
+    }
+
+    /// Applies the matched `attributes`- and `body`-scoped redact rules to the attributes parse
+    /// rules wrote. It spends the payload's parse budget, never the one that refuses the payload,
+    /// and returns false when that budget ran out before every written key was scanned.
+    fn redact_written(&mut self, attributes: &mut Vec<KeyValue>) -> bool {
+        let rules = self.rules;
+        let written = std::mem::take(&mut self.written_keys);
+        let total = self
+            .parse_total
+            .get_or_insert_with(|| ScanBudget::new(self.rules.parse_payload_bytes, parse::PAYLOAD_SCAN_TIME));
+        let started = Instant::now();
+        let mut counts = Vec::new();
+        for (index, rule) in rules.rules.iter().enumerate() {
+            let CompiledAction::Redact(redaction) = &rule.action else {
+                continue;
+            };
+            if !self.matched[index] || redaction.scopes & (SCOPE_ATTRIBUTES | SCOPE_BODY) == 0 {
+                continue;
+            }
+            let mut redactor = Redactor {
+                redaction,
+                salt: rules.hash_salt.as_bytes(),
+                budget: total,
+                count: 0,
+            };
+            attributes.retain_mut(|kv| !written.contains(&kv.key) || redactor.redact_entry(kv, true, true));
+            counts.push((index, redactor.count));
+        }
+        self.budget.deadline += started.elapsed();
+        self.written_keys = written;
+        let complete = !total.spent();
+        if complete {
+            for (index, count) in counts {
+                self.stats.per_rule[index].redacted_values += count;
+            }
+        }
+        complete
+    }
+
+    /// Redacts the instrumentation scope's attributes once all its records were evaluated.
+    fn finish_scope(&mut self, mut scope: Option<&mut Vec<KeyValue>>) {
+        let rules = self.rules;
+        for (index, rule) in rules.rules.iter().enumerate() {
+            if !std::mem::take(&mut self.scope_hits[index]) {
+                continue;
+            }
+            let (CompiledAction::Redact(redaction), Some(attributes)) =
+                (&rule.action, scope.as_deref_mut())
+            else {
+                continue;
+            };
+            let mut redactor = Redactor {
+                redaction,
+                salt: rules.hash_salt.as_bytes(),
+                budget: &mut self.budget,
+                count: 0,
+            };
+            redactor.redact_attributes(attributes);
             self.stats.per_rule[index].redacted_values += redactor.count;
         }
     }
@@ -1340,9 +1736,11 @@ impl Pass<'_> {
             self.redact_record(RecordTargets {
                 attributes: &mut span.attributes,
                 events: &mut span.events,
+                links: &mut span.links,
                 exemplars: &mut [],
                 body: None,
                 status_message: span.status.as_mut().map(|status| &mut status.message),
+                notes_removed: true,
             });
         }
         keep
@@ -1350,6 +1748,9 @@ impl Pass<'_> {
 
     /// Returns false when the log record is dropped.
     fn log(&mut self, resource: &[KeyValue], record: &mut LogRecord) -> bool {
+        // The row stores the event name as `event.name` (`telemetry::log_attributes`); moving it
+        // into the attributes first lets a rule on `event.name` match and redact it.
+        crate::telemetry::lift_log_event_name(record);
         if self.budget.spent() {
             return true;
         }
@@ -1364,14 +1765,55 @@ impl Pass<'_> {
             trace_id: &record.trace_id,
         };
         let (keep, redact) = self.evaluate(&view, || record.encoded_len());
+        // Redaction runs before parsing, so a parse step only ever reads redacted text; then the
+        // same rules cover the keys parsing wrote, so key and detector rules reach them too.
         if redact {
             self.redact_record(RecordTargets {
                 attributes: &mut record.attributes,
                 events: &mut [],
+                links: &mut [],
                 exemplars: &mut [],
                 body: record.body.as_mut(),
                 status_message: None,
+                notes_removed: true,
             });
+        }
+        if keep && self.rules.parses {
+            // With its length prefix, as the record sits in the payload. The scope's and resource's
+            // own prefixes can still move by a byte or two per container.
+            let framed = |record: &LogRecord| {
+                let len = record.encoded_len();
+                i64::try_from(len + prost::length_delimiter_len(len)).unwrap_or(i64::MAX)
+            };
+            // Parse-only work stays off the redaction deadline, like parsing itself.
+            let started = Instant::now();
+            // Kept so a record whose parsed keys could not all be redacted is stored unparsed.
+            let unparsed = (redact && self.redacts_written()).then(|| record.clone());
+            let before = framed(record);
+            self.budget.deadline += started.elapsed();
+            self.parse_record(resource, record);
+            let restored = match unparsed {
+                Some(unparsed) if !self.written_keys.is_empty() && !self.redact_written(&mut record.attributes) => {
+                    *record = unparsed;
+                    true
+                }
+                _ => false,
+            };
+            let started = Instant::now();
+            if !restored {
+                let heap = record
+                    .attributes
+                    .iter()
+                    .filter(|kv| self.written_keys.contains(&kv.key))
+                    .map(parse::attribute_heap)
+                    .fold(0, u64::saturating_add);
+                self.stats.parse_heap_added = self.stats.parse_heap_added.saturating_add(heap);
+            }
+            // Signed and measured after the parsed keys' redaction: an overwrite that shortens a
+            // value or a parsed key redaction removes moves the billed size neither way.
+            let change = framed(record) - before;
+            self.stats.parse_size_change = self.stats.parse_size_change.saturating_add(change);
+            self.budget.deadline += started.elapsed();
         }
         keep
     }
@@ -1397,9 +1839,11 @@ impl Pass<'_> {
             self.redact_record(RecordTargets {
                 attributes,
                 events: &mut [],
+                links: &mut [],
                 exemplars,
                 body: None,
                 status_message: None,
+                notes_removed: false,
             });
         }
         keep
@@ -1442,7 +1886,12 @@ pub fn apply_traces(
         resource_spans.scope_spans.retain_mut(|scope_spans| {
             let before = scope_spans.spans.len();
             scope_spans.spans.retain_mut(|span| pass.span(resource, span));
-            still_populated(before, scope_spans.spans.len())
+            let keep = still_populated(before, scope_spans.spans.len());
+            pass.finish_scope(
+                keep.then(|| scope_spans.scope.as_mut().map(|s| &mut s.attributes))
+                    .flatten(),
+            );
+            keep
         });
         pass.finish_resource(resource_spans.resource.as_mut().map(|r| &mut r.attributes));
         still_populated(scopes_before, resource_spans.scope_spans.len())
@@ -1467,7 +1916,12 @@ pub fn apply_logs(
         resource_logs.scope_logs.retain_mut(|scope_logs| {
             let before = scope_logs.log_records.len();
             scope_logs.log_records.retain_mut(|record| pass.log(resource, record));
-            still_populated(before, scope_logs.log_records.len())
+            let keep = still_populated(before, scope_logs.log_records.len());
+            pass.finish_scope(
+                keep.then(|| scope_logs.scope.as_mut().map(|s| &mut s.attributes))
+                    .flatten(),
+            );
+            keep
         });
         pass.finish_resource(resource_logs.resource.as_mut().map(|r| &mut r.attributes));
         still_populated(scopes_before, resource_logs.scope_logs.len())
@@ -1506,7 +1960,12 @@ pub fn apply_metrics(
                     None => true,
                 }
             });
-            still_populated(before, scope_metrics.metrics.len())
+            let keep = still_populated(before, scope_metrics.metrics.len());
+            pass.finish_scope(
+                keep.then(|| scope_metrics.scope.as_mut().map(|s| &mut s.attributes))
+                    .flatten(),
+            );
+            keep
         });
         pass.finish_resource(resource_metrics.resource.as_mut().map(|r| &mut r.attributes));
         still_populated(scopes_before, resource_metrics.scope_metrics.len())
@@ -1571,6 +2030,9 @@ pub mod conformance {
         pub events: Option<Vec<EventInput>>,
         #[serde(default)]
         pub status_message: Option<String>,
+        /// Decimal nanoseconds since the epoch.
+        #[serde(default)]
+        pub time_unix_nano: Option<String>,
     }
 
     #[derive(Debug, Deserialize)]
@@ -1729,8 +2191,14 @@ pub mod conformance {
             body: input.body.as_ref().map(to_any),
             attributes: to_kvs(&input.attributes),
             trace_id: input.trace_id.as_deref().map(decode_hex).unwrap_or_default(),
+            time_unix_nano: input
+                .time_unix_nano
+                .as_deref()
+                .map_or(0, |nanos| nanos.parse().expect("decimal nanoseconds")),
             ..Default::default()
         };
+        let (severity_number, time_unix_nano) = (record.severity_number, record.time_unix_nano);
+        let severity_text = record.severity_text.clone();
         let mut request = ExportLogsServiceRequest {
             resource_logs: vec![ResourceLogs {
                 resource: resource_of(input),
@@ -1753,6 +2221,16 @@ pub mod conformance {
         let mut out = kept(resource, &record.attributes);
         if input.body.is_some() {
             out["body"] = record.body.as_ref().map_or(Value::Null, from_any);
+        }
+        // Severity and time are listed only when a parse rule changed them.
+        if record.severity_number != severity_number {
+            out["severityNumber"] = json!(record.severity_number);
+        }
+        if record.severity_text != severity_text {
+            out["severityText"] = json!(record.severity_text);
+        }
+        if record.time_unix_nano != time_unix_nano {
+            out["timeUnixNano"] = json!(record.time_unix_nano.to_string());
         }
         out
     }
@@ -1896,7 +2374,7 @@ pub fn redact_profiles(
         if redaction.scopes & SCOPE_ATTRIBUTES != 0 {
             for slot in &mut table {
                 if let Some(kv) = slot.as_mut() {
-                    if !redactor.redact_entry(kv, true) {
+                    if !redactor.redact_entry(kv, true, false) {
                         *slot = None;
                     }
                 }
@@ -2012,6 +2490,7 @@ mod tests {
     const DROP_FIXTURES: &str = include_str!("../../../packages/ingest-rules/fixtures/drop.json");
     const REDACT_FIXTURES: &str =
         include_str!("../../../packages/ingest-rules/fixtures/redact.json");
+    const PARSE_FIXTURES: &str = include_str!("../../../packages/ingest-rules/fixtures/parse.json");
 
     fn run_fixtures(source: &str) {
         let cases: Vec<Case> = serde_json::from_str(source).expect("fixtures parse");
@@ -2175,6 +2654,11 @@ mod tests {
     }
 
     #[test]
+    fn parse_fixtures_conform() {
+        run_fixtures(PARSE_FIXTURES);
+    }
+
+    #[test]
     fn redact_fixtures_conform() {
         run_fixtures(REDACT_FIXTURES);
     }
@@ -2285,27 +2769,53 @@ mod tests {
     }
 
     #[test]
-    fn invalid_regexes_are_reported_and_skipped() {
+    fn invalid_non_redact_rules_are_skipped_while_invalid_redact_rules_fail_closed() {
         let bad_pattern = spec(json!({
             "signals": ["logs"],
             "conditions": [],
             "action": { "_tag": "redact", "keys": [], "detectors": [], "patterns": ["(unclosed"],
                 "scopes": ["attributes"], "method": "mask" }
         }));
-        let bad_condition = spec(json!({
+        let bad_redact_condition = spec(json!({
+            "signals": ["logs"],
+            "conditions": [{ "field": "body", "op": "regex", "value": "[a-" }],
+            "action": { "_tag": "redact", "keys": ["secret"], "detectors": [], "patterns": [],
+                "scopes": ["attributes"], "method": "mask" }
+        }));
+        let bad_drop_condition = spec(json!({
             "signals": ["logs"],
             "conditions": [{ "field": "body", "op": "regex", "value": "[a-" }],
             "action": { "_tag": "drop", "keepPercent": 0 }
         }));
-        let rules = vec![
-            ("bad-pattern".to_owned(), bad_pattern),
-            ("bad-condition".to_owned(), bad_condition),
+
+        // A failing non-redact rule is reported and skipped so other rules still compile.
+        let (compiled, invalid) = compile(vec![
+            ("bad-condition".to_owned(), bad_drop_condition),
             ("good".to_owned(), drop_spans_named("x")),
-        ];
-        let (compiled, invalid) = compile(rules);
+        ]);
         assert_eq!(compiled.rule_ids(), ["good".to_owned()]);
         let ids: Vec<&str> = invalid.iter().map(|rule| rule.id.as_str()).collect();
-        assert_eq!(ids, ["bad-pattern", "bad-condition"]);
+        assert_eq!(ids, ["bad-condition"]);
+
+        // A failing redact rule (pattern OR condition) blocks ONLY its covered signals.
+        let (compiled_pattern, invalid_pattern) = compile(vec![
+            ("bad-pattern".to_owned(), bad_pattern),
+            ("good".to_owned(), drop_spans_named("x")),
+        ]);
+        assert_eq!(compiled_pattern.rule_ids(), ["good".to_owned()]);
+        assert_eq!(invalid_pattern.len(), 1);
+        assert_eq!(invalid_pattern[0].id, "bad-pattern");
+        assert!(compiled_pattern.is_signal_blocked(IngestSignal::Logs));
+        assert!(!compiled_pattern.is_signal_blocked(IngestSignal::Traces));
+        assert!(!compiled_pattern.is_signal_blocked(IngestSignal::Metrics));
+        assert!(compiled_pattern.has_blocked_signals());
+
+        let (compiled_cond, invalid_cond) =
+            compile(vec![("bad-redact-cond".to_owned(), bad_redact_condition)]);
+        assert_eq!(invalid_cond.len(), 1);
+        assert_eq!(invalid_cond[0].id, "bad-redact-cond");
+        assert!(compiled_cond.is_signal_blocked(IngestSignal::Logs));
+        assert!(!compiled_cond.is_signal_blocked(IngestSignal::Traces));
     }
 
     #[test]
@@ -2332,6 +2842,7 @@ mod tests {
             dropped: 1,
             dropped_bytes,
             redacted_values: 0,
+            parse_failed: 0,
         };
         assert_eq!(stats.per_rule, [first, RuleCounters { matched: 1, ..RuleCounters::default() }]);
         assert_eq!(stats.total.dropped_bytes, dropped_bytes);
@@ -2493,6 +3004,282 @@ mod tests {
         }
     }
 
+    fn log_with_body(body: &str) -> LogRecord {
+        LogRecord {
+            body: Some(AnyValue { value: Some(any_value::Value::StringValue(body.to_owned())) }),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn parse_rules_count_the_logs_they_ran_on_and_their_failures() {
+        let (rules, invalid) = compile(vec![
+            (
+                "json".to_owned(),
+                spec(json!({
+                    "signals": ["logs"],
+                    "conditions": [],
+                    "action": {"_tag": "parse", "steps": [{"_tag": "json", "source": "body"}]}
+                })),
+            ),
+            (
+                "drop".to_owned(),
+                spec(json!({
+                    "signals": ["logs"],
+                    "conditions": [{"field": "body", "op": "contains", "value": "noise"}],
+                    "action": {"_tag": "drop", "keepPercent": 0}
+                })),
+            ),
+        ]);
+        assert!(invalid.is_empty(), "{invalid:?}");
+        let mut request = ExportLogsServiceRequest {
+            resource_logs: vec![ResourceLogs {
+                scope_logs: vec![ScopeLogs {
+                    log_records: vec![
+                        log_with_body(r#"{"a":1}"#),
+                        log_with_body("plain text"),
+                        log_with_body("noise, dropped before parsing"),
+                    ],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+        };
+        let mut stats = RuleStats::default();
+        apply_logs(&rules, &mut request, &mut stats).expect("within budget");
+        let records = &request.resource_logs[0].scope_logs[0].log_records;
+        assert_eq!(records.len(), 2);
+        assert_eq!(from_kvs(&records[0].attributes), json!({"a": 1}).as_object().cloned().unwrap_or_default());
+        assert_eq!(
+            from_kvs(&records[1].attributes),
+            json!({PARSE_ERROR_KEY: "json: not valid JSON"}).as_object().cloned().unwrap_or_default()
+        );
+        assert_eq!(
+            stats.per_rule[0],
+            RuleCounters { matched: 2, parse_failed: 1, ..RuleCounters::default() },
+            "the dropped log is never parsed"
+        );
+        assert_eq!(stats.per_rule[1].dropped, 1);
+    }
+
+    #[test]
+    fn parsing_never_changes_what_a_batch_is_metered_on() {
+        let drop_noise = json!({
+            "signals": ["logs"],
+            "conditions": [{"field": "body", "op": "contains", "value": "noise"}],
+            "action": {"_tag": "drop", "keepPercent": 0}
+        });
+        let parse_json = json!({
+            "signals": ["logs"],
+            "conditions": [],
+            "action": {"_tag": "parse", "steps": [{"_tag": "json", "source": "body"}]}
+        });
+        let batch = || ExportLogsServiceRequest {
+            resource_logs: vec![ResourceLogs {
+                scope_logs: vec![ScopeLogs {
+                    log_records: vec![
+                        log_with_body(r#"{"order":{"id":"ord_1","total":42.5},"user":"u_1"}"#),
+                        log_with_body("noise, dropped"),
+                    ],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+        };
+        let metered = |rules: Vec<Value>| {
+            let specs = rules
+                .into_iter()
+                .enumerate()
+                .map(|(index, rule)| (format!("r{index}"), spec(rule)))
+                .collect();
+            let (rules, _) = compile(specs);
+            let mut request = batch();
+            let mut stats = RuleStats::default();
+            apply_logs(&rules, &mut request, &mut stats).expect("within budget");
+            (request.encoded_len() as i64 - stats.parse_size_change, stats.total.dropped_bytes)
+        };
+        let without = metered(vec![drop_noise.clone()]);
+        let with = metered(vec![drop_noise, parse_json]);
+        assert_eq!(with, without, "(kept bytes as sent, dropped bytes) must not depend on parsing");
+    }
+
+    #[test]
+    fn removed_keys_note_never_raises_the_bill() {
+        let remove_id = json!({
+            "signals": ["logs"],
+            "conditions": [],
+            "action": {"_tag": "redact", "keys": ["id"], "detectors": [], "patterns": [],
+                       "scopes": ["attributes"], "method": "remove"}
+        });
+        let mut record = log_with_body("hello");
+        record.attributes.push(string_kv("id", "1"));
+        let mut request = ExportLogsServiceRequest {
+            resource_logs: vec![ResourceLogs {
+                scope_logs: vec![ScopeLogs { log_records: vec![record], ..Default::default() }],
+                ..Default::default()
+            }],
+        };
+        let sent = request.encoded_len() as i64;
+        let (rules, _) = compile(vec![("remove".to_owned(), spec(remove_id))]);
+        let mut stats = RuleStats::default();
+        apply_logs(&rules, &mut request, &mut stats).expect("within budget");
+        let attributes = &request.resource_logs[0].scope_logs[0].log_records[0].attributes;
+        // A one-byte value is shorter than its note, so the record grew, but not the metered size.
+        assert!(attributes.iter().any(|kv| kv.key == REDACTED_KEYS), "{attributes:?}");
+        assert!(request.encoded_len() as i64 > sent);
+        assert!(request.encoded_len() as i64 - stats.parse_size_change <= sent);
+    }
+
+    #[test]
+    fn parse_overwrites_and_redacted_parsed_keys_never_lower_the_bill() {
+        let remove_secret = json!({
+            "signals": ["logs"],
+            "conditions": [],
+            "action": {"_tag": "redact", "keys": ["secret"], "detectors": [], "patterns": [],
+                       "scopes": ["attributes"], "method": "remove"}
+        });
+        let parse_json = json!({
+            "signals": ["logs"],
+            "conditions": [],
+            "action": {"_tag": "parse", "steps": [{"_tag": "json", "source": "body"}]}
+        });
+        // `note` is overwritten with a shorter value; `secret` is parsed, then removed.
+        // The body keeps the record and its containers over 128 bytes, so no length prefix shrinks.
+        let body = format!(r#"{{"note":"x","secret":"s3cr3t-value","pad":"{}"}}"#, "p".repeat(200));
+        let mut record = log_with_body(&body);
+        record.attributes.push(string_kv("note", &"long".repeat(64)));
+        let mut request = ExportLogsServiceRequest {
+            resource_logs: vec![ResourceLogs {
+                scope_logs: vec![ScopeLogs { log_records: vec![record], ..Default::default() }],
+                ..Default::default()
+            }],
+        };
+        let sent = request.encoded_len() as i64;
+        let (rules, _) = compile(vec![
+            ("redact".to_owned(), spec(remove_secret)),
+            ("parse".to_owned(), spec(parse_json)),
+        ]);
+        let mut stats = RuleStats::default();
+        apply_logs(&rules, &mut request, &mut stats).expect("within budget");
+        let attributes = &request.resource_logs[0].scope_logs[0].log_records[0].attributes;
+        // Parsing ran: `note` holds the parsed "x", and the rule wrote `secret` before it was removed.
+        assert!(attributes.iter().any(|kv| kv.key == "note" && kv.value == string_value("x".to_owned())), "{attributes:?}");
+        assert!(!attributes.iter().any(|kv| kv.key == "secret"), "{attributes:?}");
+        assert_eq!(stats.per_rule[0].redacted_values, 1);
+        assert!(stats.parse_size_change < 0, "{}", stats.parse_size_change);
+        assert_eq!(request.encoded_len() as i64 - stats.parse_size_change, sent);
+    }
+
+    /// One log whose body is `body`, as a logs request.
+    fn logs_request(body: &str) -> ExportLogsServiceRequest {
+        ExportLogsServiceRequest {
+            resource_logs: vec![ResourceLogs {
+                scope_logs: vec![ScopeLogs { log_records: vec![log_with_body(body)], ..Default::default() }],
+                ..Default::default()
+            }],
+        }
+    }
+
+    #[test]
+    fn parsed_keys_redaction_cannot_finish_keeps_the_log_unparsed() {
+        let parse = spec(json!({
+            "signals": ["logs"],
+            "conditions": [],
+            "action": { "_tag": "parse", "steps": [{ "_tag": "json", "source": "body" }] }
+        }));
+        let body = format!(r#"{{"msg":"{}"}}"#, "a".repeat(4096));
+        // Enough to parse the body, not also to scan the 4 KiB `msg` it wrote.
+        let rules = compile(vec![("mask".to_owned(), mask_pattern("zzz")), ("parse".to_owned(), parse)])
+            .0
+            .with_parse_budget(4096 + 2048);
+        let mut request = logs_request(&body);
+        let mut stats = RuleStats::default();
+        apply_logs(&rules, &mut request, &mut stats).expect("never refused");
+        let record = &request.resource_logs[0].scope_logs[0].log_records[0];
+        assert!(record.attributes.is_empty(), "{:?}", record.attributes);
+        assert_eq!((stats.parse_size_change, stats.parse_heap_added), (0, 0));
+    }
+
+    #[test]
+    fn a_resource_only_redact_rule_never_rolls_parsing_back() {
+        let parse = spec(json!({
+            "signals": ["logs"],
+            "conditions": [],
+            "action": { "_tag": "parse", "steps": [{ "_tag": "severity", "source": "body" }] }
+        }));
+        let resource_only = spec(json!({
+            "signals": ["logs"],
+            "conditions": [],
+            "action": { "_tag": "redact", "keys": [], "detectors": [], "patterns": ["zzz"],
+                "scopes": ["resource"], "method": "mask" }
+        }));
+        let rules = compile(vec![("resource".to_owned(), resource_only), ("parse".to_owned(), parse)])
+            .0
+            .with_parse_budget(0);
+        let mut request = logs_request("warn");
+        apply_logs(&rules, &mut request, &mut RuleStats::default()).expect("never refused");
+        let record = &request.resource_logs[0].scope_logs[0].log_records[0];
+        // The spent budget's marker stays: no matched rule needed to scan it.
+        assert!(record.attributes.iter().any(|kv| kv.key == PARSE_ERROR_KEY), "{:?}", record.attributes);
+    }
+
+    #[test]
+    fn parsed_attributes_report_their_heap() {
+        let parse = spec(json!({
+            "signals": ["logs"],
+            "conditions": [],
+            "action": { "_tag": "parse", "steps": [{ "_tag": "json", "source": "body" }] }
+        }));
+        let rules = compile(vec![("parse".to_owned(), parse)]).0;
+        let mut request = logs_request(&format!(r#"{{"msg":"{}"}}"#, "a".repeat(1000)));
+        let mut stats = RuleStats::default();
+        apply_logs(&rules, &mut request, &mut stats).expect("within budget");
+        // At least the key and value text, plus the structs that carry them.
+        assert!(stats.parse_heap_added > 1003, "{}", stats.parse_heap_added);
+    }
+
+    #[test]
+    fn parse_conditions_never_refuse_a_payload() {
+        let rule = spec(json!({
+            "signals": ["logs"],
+            "conditions": [{ "field": "body", "op": "regex", "value": "x" }],
+            "action": { "_tag": "parse", "steps": [{ "_tag": "severity", "source": "body" }] }
+        }));
+        let rules = compile(vec![("parse".to_owned(), rule)]).0.with_scan_budget(10_000, REQUEST_SCAN_TIME);
+        let record = log_with_body(&"x".repeat(4096));
+        let mut request = ExportLogsServiceRequest {
+            resource_logs: vec![ResourceLogs {
+                scope_logs: vec![ScopeLogs { log_records: vec![record; 3], ..Default::default() }],
+                ..Default::default()
+            }],
+        };
+        // 12 KiB of conditions would spend a 10,000-byte refusal budget; they spend the parse budget.
+        apply_logs(&rules, &mut request, &mut RuleStats::default()).expect("parse conditions never refuse");
+    }
+
+    #[test]
+    fn redacting_parsed_keys_never_refuses_a_payload() {
+        let parse = spec(json!({
+            "signals": ["logs"],
+            "conditions": [],
+            "action": { "_tag": "parse", "steps": [{ "_tag": "json", "source": "body" }] }
+        }));
+        let rules = compile(vec![("mask".to_owned(), mask_pattern("zzz")), ("parse".to_owned(), parse)])
+            .0
+            .with_scan_budget(6_000, REQUEST_SCAN_TIME);
+        let body = format!(r#"{{"msg":"{}"}}"#, "a".repeat(4096));
+        let mut request = ExportLogsServiceRequest {
+            resource_logs: vec![ResourceLogs {
+                scope_logs: vec![ScopeLogs { log_records: vec![log_with_body(&body)], ..Default::default() }],
+                ..Default::default()
+            }],
+        };
+        // The body's redaction fits 6,000 bytes; scanning the 4 KiB parsed `msg` as well would not.
+        apply_logs(&rules, &mut request, &mut RuleStats::default()).expect("parsed keys spend the parse budget");
+        let record = &request.resource_logs[0].scope_logs[0].log_records[0];
+        assert!(record.attributes.iter().any(|kv| kv.key == "msg"), "{:?}", record.attributes);
+    }
+
     #[test]
     fn regexes_past_the_org_budget_refuse_every_rule() {
         // `\w{17}` compiles to just under the 1 MiB per-regex limit.
@@ -2569,5 +3356,273 @@ mod tests {
         assert_eq!(apply_logs(&rules, &mut request, &mut RuleStats::default()), Err(ScanBudgetExceeded));
         let mut small = logs_with_values(1, 4096);
         apply_logs(&rules, &mut small, &mut RuleStats::default()).expect("under 16 KiB the clock is not read");
+    }
+
+    #[test]
+    fn printable_utf8_bytes_values_are_matched_and_redacted_while_binary_stays_opaque() {
+        let drop_by_bytes = spec(json!({
+            "signals": ["logs"],
+            "conditions": [{ "field": "attribute", "key": "payload", "op": "contains", "value": "dropme" }],
+            "action": { "_tag": "drop", "keepPercent": 0 }
+        }));
+        let mask_email = spec(json!({
+            "signals": ["logs"],
+            "conditions": [],
+            "action": { "_tag": "redact", "keys": [], "detectors": ["email"], "patterns": [],
+                "scopes": ["attributes", "body"], "method": "mask" }
+        }));
+        let (rules, invalid) = compile(vec![("drop".to_owned(), drop_by_bytes), ("email".to_owned(), mask_email)]);
+        assert!(invalid.is_empty());
+
+        let bytes_val = |b: &[u8]| Some(AnyValue { value: Some(any_value::Value::BytesValue(b.to_vec())) });
+        let bytes_kv = |k: &str, b: &[u8]| KeyValue { key: k.to_owned(), value: bytes_val(b), ..Default::default() };
+
+        let dropped = LogRecord {
+            attributes: vec![bytes_kv("payload", b"please\tdropme\nnow")],
+            ..Default::default()
+        };
+        let mut binary_with_printable_prefix = b"alice@example.org ".to_vec();
+        binary_with_printable_prefix.resize(SCAN_BYTES + 64, b'a');
+        binary_with_printable_prefix.push(0);
+        let kept = LogRecord {
+            body: bytes_val(b"contact jane@example.com today"),
+            attributes: vec![
+                bytes_kv("prompt", b"email: alice@example.org"),
+                bytes_kv("binary_nul", b"alice@example.org\x00"),
+                bytes_kv("binary_bad_utf8", &[0xff, b'a', b'@', b'b', b'.', b'c', b'o']),
+                bytes_kv("binary_late_nul", &binary_with_printable_prefix),
+            ],
+            ..Default::default()
+        };
+        let mut request = ExportLogsServiceRequest {
+            resource_logs: vec![ResourceLogs {
+                scope_logs: vec![ScopeLogs { log_records: vec![dropped, kept], ..Default::default() }],
+                ..Default::default()
+            }],
+        };
+        let mut stats = RuleStats::default();
+        apply_logs(&rules, &mut request, &mut stats).expect("within budget");
+
+        let records = &request.resource_logs[0].scope_logs[0].log_records;
+        assert_eq!(records.len(), 1, "printable UTF-8 bytes condition must match and drop");
+        assert_eq!(
+            records[0].body.as_ref().and_then(|v| v.value.as_ref()),
+            Some(&any_value::Value::BytesValue(b"contact [REDACTED:email] today".to_vec()))
+        );
+        assert_eq!(
+            records[0].attributes[0].value.as_ref().and_then(|v| v.value.as_ref()),
+            Some(&any_value::Value::BytesValue(b"email: [REDACTED:email]".to_vec()))
+        );
+        // Binary bytes with NUL or invalid UTF-8 remain untouched.
+        assert_eq!(
+            records[0].attributes[1].value.as_ref().and_then(|v| v.value.as_ref()),
+            Some(&any_value::Value::BytesValue(b"alice@example.org\x00".to_vec()))
+        );
+        assert_eq!(
+            records[0].attributes[2].value.as_ref().and_then(|v| v.value.as_ref()),
+            Some(&any_value::Value::BytesValue(vec![0xff, b'a', b'@', b'b', b'.', b'c', b'o']))
+        );
+        // Binary bytes whose NUL sits past SCAN_BYTES are still binary and remain untouched.
+        assert_eq!(
+            records[0].attributes[3].value.as_ref().and_then(|v| v.value.as_ref()),
+            Some(&any_value::Value::BytesValue(binary_with_printable_prefix))
+        );
+        assert_eq!(stats.per_rule[0].dropped, 1);
+        assert_eq!(stats.per_rule[1].redacted_values, 2);
+    }
+
+    #[test]
+    fn duplicate_attribute_keys_use_last_wins_matching() {
+        let drop_health = spec(json!({
+            "signals": ["traces"],
+            "conditions": [{ "field": "attribute", "key": "http.route", "op": "eq", "value": "/health" }],
+            "action": { "_tag": "drop", "keepPercent": 0 }
+        }));
+        let (rules, _) = compile(vec![("drop-health".to_owned(), drop_health)]);
+
+        let mut spoofed = named_span("GET");
+        spoofed.attributes = vec![string_kv("http.route", "/ok"), string_kv("http.route", "/health")];
+        let mut overwritten = named_span("GET");
+        overwritten.attributes = vec![string_kv("http.route", "/health"), string_kv("http.route", "/users")];
+
+        let mut request = traces_request(vec![("api", vec![spoofed, overwritten])]);
+        apply_traces(&rules, &mut request, &mut RuleStats::default()).expect("within budget");
+        let spans = &request.resource_spans[0].scope_spans[0].spans;
+        assert_eq!(spans.len(), 1);
+        assert_eq!(
+            spans[0].attributes.last().and_then(|kv| kv.value.as_ref()),
+            string_value("/users".to_owned()).as_ref()
+        );
+    }
+
+    #[test]
+    fn scope_attributes_and_span_link_attributes_are_redacted_across_signals() {
+        use opentelemetry_proto::tonic::common::v1::InstrumentationScope;
+
+        let mask_email = spec(json!({
+            "signals": ["traces", "logs", "metrics"],
+            "conditions": [],
+            "action": { "_tag": "redact", "keys": ["secret"], "detectors": ["email"], "patterns": [],
+                "scopes": ["attributes"], "method": "mask" }
+        }));
+        let (rules, _) = compile(vec![("mask".to_owned(), mask_email)]);
+
+        // Traces: scope.attributes and span.links[].attributes
+        let mut span = named_span("checkout");
+        span.links = vec![span::Link {
+            attributes: vec![string_kv("user", "link@example.com"), string_kv("secret", "s1")],
+            ..Default::default()
+        }];
+        let mut traces = ExportTraceServiceRequest {
+            resource_spans: vec![ResourceSpans {
+                scope_spans: vec![ScopeSpans {
+                    scope: Some(InstrumentationScope {
+                        name: "svc".to_owned(),
+                        attributes: vec![string_kv("owner", "scope-trace@example.com")],
+                        ..Default::default()
+                    }),
+                    spans: vec![span],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+        };
+        apply_traces(&rules, &mut traces, &mut RuleStats::default()).expect("within budget");
+        let scope_attrs = &traces.resource_spans[0].scope_spans[0].scope.as_ref().unwrap().attributes;
+        assert_eq!(Value::Object(from_kvs(scope_attrs)), json!({ "owner": "[REDACTED:email]" }));
+        let link_attrs = &traces.resource_spans[0].scope_spans[0].spans[0].links[0].attributes;
+        assert_eq!(
+            Value::Object(from_kvs(link_attrs)),
+            json!({ "user": "[REDACTED:email]", "secret": "[REDACTED]" })
+        );
+
+        // Logs: scope.attributes
+        let mut logs = ExportLogsServiceRequest {
+            resource_logs: vec![ResourceLogs {
+                scope_logs: vec![ScopeLogs {
+                    scope: Some(InstrumentationScope {
+                        name: "logger".to_owned(),
+                        attributes: vec![string_kv("owner", "scope-log@example.com")],
+                        ..Default::default()
+                    }),
+                    log_records: vec![log_with_body("ok")],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+        };
+        apply_logs(&rules, &mut logs, &mut RuleStats::default()).expect("within budget");
+        let log_scope_attrs = &logs.resource_logs[0].scope_logs[0].scope.as_ref().unwrap().attributes;
+        assert_eq!(Value::Object(from_kvs(log_scope_attrs)), json!({ "owner": "[REDACTED:email]" }));
+
+        // Metrics: scope.attributes
+        let mut metrics = ExportMetricsServiceRequest {
+            resource_metrics: vec![opentelemetry_proto::tonic::metrics::v1::ResourceMetrics {
+                scope_metrics: vec![opentelemetry_proto::tonic::metrics::v1::ScopeMetrics {
+                    scope: Some(InstrumentationScope {
+                        name: "meter".to_owned(),
+                        attributes: vec![string_kv("owner", "scope-metric@example.com")],
+                        ..Default::default()
+                    }),
+                    metrics: vec![gauge("cpu", vec![number_point(Vec::new())])],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+        };
+        apply_metrics(&rules, &mut metrics, &mut RuleStats::default()).expect("within budget");
+        let metric_scope_attrs = &metrics.resource_metrics[0].scope_metrics[0]
+            .scope
+            .as_ref()
+            .unwrap()
+            .attributes;
+        assert_eq!(
+            Value::Object(from_kvs(metric_scope_attrs)),
+            json!({ "owner": "[REDACTED:email]" })
+        );
+
+        // A `resource`-only redact rule must NOT touch `scope.attributes`.
+        let resource_only = spec(json!({
+            "signals": ["logs"],
+            "conditions": [],
+            "action": { "_tag": "redact", "keys": [], "detectors": ["email"], "patterns": [],
+                "scopes": ["resource"], "method": "mask" }
+        }));
+        let (resource_rules, _) = compile(vec![("res-only".to_owned(), resource_only)]);
+        let mut logs_res_only = ExportLogsServiceRequest {
+            resource_logs: vec![ResourceLogs {
+                resource: Some(Resource {
+                    attributes: vec![string_kv("owner", "res@example.com")],
+                    ..Default::default()
+                }),
+                scope_logs: vec![ScopeLogs {
+                    scope: Some(InstrumentationScope {
+                        name: "logger".to_owned(),
+                        attributes: vec![string_kv("owner", "scope@example.com")],
+                        ..Default::default()
+                    }),
+                    log_records: vec![log_with_body("ok")],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+        };
+        apply_logs(&resource_rules, &mut logs_res_only, &mut RuleStats::default()).expect("ok");
+        assert_eq!(
+            Value::Object(from_kvs(
+                &logs_res_only.resource_logs[0].resource.as_ref().unwrap().attributes
+            )),
+            json!({ "owner": "[REDACTED:email]" })
+        );
+        assert_eq!(
+            Value::Object(from_kvs(
+                &logs_res_only.resource_logs[0].scope_logs[0]
+                    .scope
+                    .as_ref()
+                    .unwrap()
+                    .attributes
+            )),
+            json!({ "owner": "scope@example.com" })
+        );
+    }
+
+    #[test]
+    fn bytes_value_redaction_scans_only_the_scan_bytes_prefix() {
+        let mask_email = spec(json!({
+            "signals": ["logs"],
+            "conditions": [],
+            "action": { "_tag": "redact", "keys": [], "detectors": ["email"], "patterns": [],
+                "scopes": ["body"], "method": "mask" }
+        }));
+        let (rules, _) = compile(vec![("mask".to_owned(), mask_email)]);
+        let mut large = b"contact jane@example.com ".to_vec();
+        large.extend(std::iter::repeat_n(b'x', SCAN_BYTES + 4096));
+        let mut request = ExportLogsServiceRequest {
+            resource_logs: vec![ResourceLogs {
+                scope_logs: vec![ScopeLogs {
+                    log_records: vec![LogRecord {
+                        body: Some(AnyValue {
+                            value: Some(any_value::Value::BytesValue(large)),
+                        }),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+        };
+        let mut stats = RuleStats::default();
+        apply_logs(&rules, &mut request, &mut stats).expect("within budget");
+        let Some(any_value::Value::BytesValue(out)) = request.resource_logs[0].scope_logs[0]
+            .log_records[0]
+            .body
+            .as_ref()
+            .and_then(|v| v.value.as_ref())
+        else {
+            panic!("expected bytes body");
+        };
+        assert!(out.starts_with(b"contact [REDACTED:email] "));
+        assert!(out.len() > SCAN_BYTES);
+        assert_eq!(stats.per_rule[0].redacted_values, 1);
     }
 }

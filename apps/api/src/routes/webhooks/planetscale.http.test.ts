@@ -20,7 +20,7 @@ import {
 	MAX_PLANETSCALE_WEBHOOK_QUEUE_BYTES,
 	PlanetScaleWebhookQueue,
 	PlanetScaleWebhookQueueError,
-	type PlanetScaleWebhookJob,
+	PlanetScaleWebhookJob,
 } from "@maple/backend/services/integrations/planetscale/PlanetScaleWebhookQueue"
 import { PlanetScaleConnectionService } from "@maple/backend/services/integrations/PlanetScaleConnectionService"
 import { PlanetScaleWebhookService } from "@maple/backend/services/integrations/PlanetScaleWebhookService"
@@ -59,7 +59,16 @@ const makeRouterLayer = (
 		Layer.provide(Layer.mergeAll(PlanetScaleConnectionService.layer, PlanetScaleWebhookService.layer)),
 		Layer.provide(FetchHttpClient.layer),
 		Layer.provide(testDb.layer),
-		Layer.provide(Layer.succeed(PlanetScaleWebhookQueue, { send: (prepared) => send(prepared.body) })),
+		Layer.provide(
+			Layer.succeed(PlanetScaleWebhookQueue, {
+				// The queue carries the encoded body; decode it back to the job the producer built.
+				send: (prepared) =>
+					Schema.decodeEffect(PlanetScaleWebhookJob)(prepared.body).pipe(
+						Effect.orDie,
+						Effect.flatMap(send),
+					),
+			}),
+		),
 		Layer.provide(EnvTestLive),
 		Layer.provide(makeConfig()),
 	)

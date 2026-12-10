@@ -26,7 +26,7 @@ import type { ArchiveGenerationManifest } from "@maple/local-server/archives/man
 import { CHDB_VERSION, MAPLE_VERSION } from "@maple/local-server/version"
 import { RequestQuiescenceGate } from "@maple/local-server/serve"
 import { SCHEMA_FINGERPRINT } from "@maple/local-server/schema-identity"
-import { Option, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Effect, Option, Array as Arr, Record as Rec, String as Str } from "effect"
 
 const sha256 = (value: string): string => createHash("sha256").update(value).digest("hex")
 
@@ -111,7 +111,7 @@ const seedCompleteDay = async (
 	const generations = Rec.fromEntries(
 		Arr.map(ARCHIVE_SIGNALS, (signal) => [signal.name, seed(archiveDir, signal.name, date)]),
 	) as Record<ArchiveSignalName, string>
-	for (const signal of ARCHIVE_SIGNALS) await rebuildCatalog(archiveDir, signal.name)
+	for (const signal of ARCHIVE_SIGNALS) await Effect.runPromise(rebuildCatalog(archiveDir, signal.name))
 	return generations
 }
 
@@ -192,7 +192,7 @@ const writeRetiredLedger = (
 describe("durable retired-day authority", () => {
 	it("rejects malformed or non-canonical ledgers", () => {
 		throws(
-			() => parseRetiredDayLedger({ formatVersion: 1, retiredDays: [], extra: true }),
+			() => Effect.runSync(parseRetiredDayLedger({ formatVersion: 1, retiredDays: [], extra: true })),
 			/unknown field extra/,
 		)
 	})
@@ -245,7 +245,7 @@ describe("durable retired-day authority", () => {
 			) as Record<ArchiveSignalName, string>
 			writeRetiredLedger(dataDir, date, generations)
 			const mocked = mockDb({ date })
-			new RetiredDayAuthority(dataDir).replay(mocked.db)
+			Effect.runSync(new RetiredDayAuthority(dataDir).replay(mocked.db))
 			for (const signal of ARCHIVE_SIGNALS) strictEqual(mocked.counts.get(signal.name), 0)
 			strictEqual(
 				Arr.every(mocked.execs, (sql) => Str.includes("toDate(")(sql) && Str.includes("'UTC'")(sql)),
@@ -259,14 +259,16 @@ describe("server-coordinated live retirement", () => {
 		fixture(async (_root, dataDir, archiveDir) => {
 			await seedCompleteDay(archiveDir, "2026-01-01")
 			const mocked = mockDb({ date: "2026-01-01" })
-			await retireLiveDayInServer({
-				db: mocked.db,
-				authority: new RetiredDayAuthority(dataDir),
-				archiveDir,
-				rangeDate: "2026-01-01",
-				now: Date.parse("2026-01-03T00:00:00.000Z"),
-			})
-			strictEqual(readRetiredDayLedger(dataDir).retiredDays.length, 1)
+			await Effect.runPromise(
+				retireLiveDayInServer({
+					db: mocked.db,
+					authority: new RetiredDayAuthority(dataDir),
+					archiveDir,
+					rangeDate: "2026-01-01",
+					now: Date.parse("2026-01-03T00:00:00.000Z"),
+				}),
+			)
+			strictEqual(Effect.runSync(readRetiredDayLedger(dataDir)).retiredDays.length, 1)
 			strictEqual(existsSync(join(dataDir, "retention")), false)
 			strictEqual(mocked.execs.length, ARCHIVE_SIGNALS.length)
 			strictEqual(
@@ -287,13 +289,15 @@ describe("server-coordinated live retirement", () => {
 				archiveDigest: "1:2:3:42",
 			})
 			await rejects(
-				retireLiveDayInServer({
-					db: mocked.db,
-					authority: new RetiredDayAuthority(dataDir),
-					archiveDir,
-					rangeDate: "2026-01-01",
-					now: Date.parse("2026-01-03T00:00:00.000Z"),
-				}),
+				Effect.runPromise(
+					retireLiveDayInServer({
+						db: mocked.db,
+						authority: new RetiredDayAuthority(dataDir),
+						archiveDir,
+						rangeDate: "2026-01-01",
+						now: Date.parse("2026-01-03T00:00:00.000Z"),
+					}),
+				),
 				/content digest mismatch/,
 			)
 			strictEqual(mocked.execs.length, 0)
@@ -309,21 +313,29 @@ describe("server-coordinated live retirement", () => {
 				corruptDuringDigest: () => writeFileSync(shard, "NOPE"),
 			})
 			await rejects(
-				retireLiveDayInServer({
-					db: mocked.db,
-					authority: new RetiredDayAuthority(dataDir),
-					archiveDir,
-					rangeDate: "2026-01-01",
-					now: Date.parse("2026-01-03T00:00:00.000Z"),
-				}),
+				Effect.runPromise(
+					retireLiveDayInServer({
+						db: mocked.db,
+						authority: new RetiredDayAuthority(dataDir),
+						archiveDir,
+						rangeDate: "2026-01-01",
+						now: Date.parse("2026-01-03T00:00:00.000Z"),
+					}),
+				),
 				/SHA-256 mismatch/,
 			)
 			strictEqual(mocked.execs.length, 0)
 		}))
 
 	it("enforces an explicit UTC sealing lag", () => {
-		strictEqual(assertSealedUtcDay("2026-01-01", 24, Date.parse("2026-01-03T00:00:00Z")), "2026-01-01")
-		throws(() => assertSealedUtcDay("2026-01-01", 24, Date.parse("2026-01-02T23:59:59Z")), /not sealed/)
+		strictEqual(
+			Effect.runSync(assertSealedUtcDay("2026-01-01", 24, Date.parse("2026-01-03T00:00:00Z"))),
+			"2026-01-01",
+		)
+		throws(
+			() => Effect.runSync(assertSealedUtcDay("2026-01-01", 24, Date.parse("2026-01-02T23:59:59Z"))),
+			/not sealed/,
+		)
 	})
 })
 
@@ -350,7 +362,7 @@ describe("archive expiration", () => {
 			const date = "2026-01-01"
 			const generations = await seedCompleteDay(archiveDir, date)
 			writeRetiredLedger(dataDir, date, generations)
-			await expireArchiveDay({ dataDir, archiveDir, scratchRoot, rangeDate: date })
+			await Effect.runPromise(expireArchiveDay({ dataDir, archiveDir, scratchRoot, rangeDate: date }))
 			for (const signal of ARCHIVE_SIGNALS)
 				strictEqual(existsSync(rangeRoot(archiveDir, signal.name, date)), false)
 		}))
@@ -360,7 +372,7 @@ describe("archive expiration", () => {
 			const date = "2026-01-01"
 			await seedCompleteDay(archiveDir, date)
 			await rejects(
-				expireArchiveDay({ dataDir, archiveDir, scratchRoot, rangeDate: date }),
+				Effect.runPromise(expireArchiveDay({ dataDir, archiveDir, scratchRoot, rangeDate: date })),
 				/is not retired/,
 			)
 			strictEqual(existsSync(rangeRoot(archiveDir, "logs", date)), true)
@@ -385,7 +397,7 @@ describe("archive expiration", () => {
 				})}\n`,
 			)
 			rmSync(rangeRoot(archiveDir, "logs", date), { recursive: true })
-			await expireArchiveDay({ dataDir, archiveDir, scratchRoot, rangeDate: date })
+			await Effect.runPromise(expireArchiveDay({ dataDir, archiveDir, scratchRoot, rangeDate: date }))
 			for (const signal of ARCHIVE_SIGNALS)
 				strictEqual(existsSync(rangeRoot(archiveDir, signal.name, date)), false)
 		}))
@@ -409,7 +421,7 @@ describe("archive expiration", () => {
 				})}\n`,
 			)
 			await rejects(
-				expireArchiveDay({ dataDir, archiveDir, scratchRoot, rangeDate: date }),
+				Effect.runPromise(expireArchiveDay({ dataDir, archiveDir, scratchRoot, rangeDate: date })),
 				/canonical completed prefix/,
 			)
 			strictEqual(existsSync(rangeRoot(archiveDir, "logs", date)), true)

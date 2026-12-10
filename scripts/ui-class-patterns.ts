@@ -19,9 +19,9 @@ const encodeJsonTabbed = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown,
 const root = join(import.meta.dir, "..")
 /** Each scanned source root and the paths under it that are kit or fixtures, not pages. */
 const SOURCES = [
-	{ dir: join(root, "apps/web/src"), exempt: /^(page\/kit|lab)\// },
-	{ dir: join(root, "apps/local-ui/src"), exempt: /^page\/kit\// },
-	{ dir: join(root, "packages/views/src"), exempt: /^(ui|fixtures)\// },
+	{ dir: join(root, "apps/web/src"), exempt: /^(kit|lab)\// },
+	{ dir: join(root, "apps/local-ui/src"), exempt: /^kit\// },
+	{ dir: join(root, "packages/views/src"), exempt: /^(kit|testing|fixtures)\// },
 ]
 const baselineFile = join(root, "scripts/ui-class-patterns.json")
 const MIN_FILES = 3
@@ -50,10 +50,10 @@ const patternOf = (raw: string): string | undefined => {
 
 const filesByPattern = new Map<string, Set<string>>()
 const pageFiles = Arr.flatMap(SOURCES, ({ dir, exempt }) => [
-	...walk(dir, (path) => exempt.test(relative(dir, path))),
+	...walk(dir, (path) => exempt.test(relative(dir, path).replaceAll("\\", "/"))),
 ])
 for (const file of pageFiles) {
-	const path = relative(root, file)
+	const path = relative(root, file).replaceAll("\\", "/")
 	for (const match of readFileSync(file, "utf8").matchAll(/"([^"\n]*)"|`([^`$\n]*)`/g)) {
 		const pattern = patternOf(match[1] ?? match[2] ?? "")
 		if (pattern === undefined) continue
@@ -104,7 +104,7 @@ const report = (title: string, rows: ReadonlyArray<{ pattern: string; count: num
 
 if (grew.length > 0 && !process.argv.includes("--allow-increase")) {
 	report(
-		"These class strings now repeat in more page files. Use the kit instead of copying them (see apps/web/CLAUDE.md):\n",
+		"These class strings now repeat in more page files. Call the kit component instead; if none fits, add one to packages/views/src/kit (or apps/web/src/kit for a page-level piece) and move every copy onto it (packages/views/src/kit/INDEX.md lists the kit):\n",
 		grew,
 	)
 	process.exit(1)

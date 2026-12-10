@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { DateTime, Effect, Layer, Schema, Scope, Array as Arr, String as Str } from "effect"
+import { DateTime, Deferred, Effect, Fiber, Layer, Schema, Scope, Array as Arr, String as Str } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
 import { afterEach, expect, vi } from "vitest"
 import { make, makeHandle, MapleEvents } from "./events.js"
@@ -119,6 +119,56 @@ describe("MapleEvents (server)", () => {
 		}),
 	)
 
+	it.effect("writes user and account properties on events, identify and groupIdentify", () =>
+		Effect.gen(function* () {
+			const { posts, layer } = stubClient()
+			yield* withEvents(config, layer, (events) =>
+				Effect.gen(function* () {
+					yield* events.track("plan_started", {
+						userId: "user_1",
+						groupId: "org_1",
+						set: { plan: "pro", seats: 12, gone: null },
+						unset: ["trial_ends", " "],
+						groupSet: { tier: "gold" },
+					})
+					yield* events.identify("user_1", {
+						visitorId: "install-1",
+						setOnce: { first_plan: "free" },
+					})
+					yield* events.groupIdentify("org_1", { industry: "fintech" }, { unset: ["legacy"] })
+					yield* events.flush
+				}),
+			)
+
+			const lines = posts[0]?.lines ?? []
+			expect(lines).toEqual([
+				expect.objectContaining({
+					name: "plan_started",
+					attributes: {},
+					set: { plan: "pro", seats: "12" },
+					unset: ["trial_ends"],
+					group_set: { tier: "gold" },
+				}),
+				expect.objectContaining({
+					name: "$identify",
+					user_id: "user_1",
+					visitor_id: "install-1",
+					set_once: { first_plan: "free" },
+				}),
+				expect.objectContaining({
+					name: "$groupidentify",
+					user_id: "",
+					group_id: "org_1",
+					group_set: { industry: "fintech" },
+					group_unset: ["legacy"],
+				}),
+			])
+			// An event without property writes sends none of the fields.
+			expect(lines[1]).not.toHaveProperty("set")
+			expect(lines[0]).not.toHaveProperty("set_once")
+		}),
+	)
+
 	it.effect("batches: nothing is posted until flush, and flush with an empty buffer posts nothing", () =>
 		Effect.gen(function* () {
 			const { posts, layer } = stubClient()
@@ -161,6 +211,39 @@ describe("MapleEvents (server)", () => {
 		}),
 	)
 
+	it.effect("sends the backlog built up behind a slow POST in one request", () =>
+		Effect.gen(function* () {
+			const released = yield* Deferred.make<void>()
+			const posts: Array<number> = []
+			const client = HttpClient.make((request) => {
+				const body = request.body
+				const text = body._tag === "Uint8Array" ? new TextDecoder().decode(body.body) : ""
+				posts.push(Arr.filter(Str.split("\n")(text), (line) => line.length > 0).length)
+				const answer = Effect.succeed(
+					HttpClientResponse.fromWeb(request, new Response(null, { status: 200 })),
+				)
+				return posts.length === 1 ? Effect.andThen(Deferred.await(released), answer) : answer
+			})
+			yield* withEvents(
+				{ ...config, maxBatchSize: 2 },
+				Layer.succeed(HttpClient.HttpClient, client),
+				(events) =>
+					Effect.gen(function* () {
+						yield* Effect.forEach(["a", "b"], (name) => events.track(name), { discard: true })
+						yield* Effect.yieldNow
+						yield* Effect.yieldNow
+						// The first POST is still in flight while six more events arrive.
+						yield* Effect.forEach(["c", "d", "e", "f", "g", "h"], (name) => events.track(name), {
+							discard: true,
+						})
+						yield* Deferred.succeed(released, undefined)
+						yield* events.flush
+						expect(posts).toEqual([2, 6])
+					}),
+			)
+		}),
+	)
+
 	it.effect("drains the buffer when the scope closes", () =>
 		Effect.gen(function* () {
 			const { posts, layer } = stubClient()
@@ -171,6 +254,75 @@ describe("MapleEvents (server)", () => {
 			yield* Scope.close(scope, undefined as never)
 			expect(posts).toHaveLength(1)
 			expect(Arr.getUnsafe(Arr.getUnsafe(posts, 0).lines, 0).name).toBe("shutdown_event")
+		}),
+	)
+
+	it.effect("closes with the scope: the last events go out, later tracks are refused", () =>
+		Effect.gen(function* () {
+			const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+			const { posts, layer } = stubClient()
+			const scope = yield* Scope.make()
+			const events = yield* make({ ...config, maxBatchSize: 2 }).pipe(
+				Effect.provide(layer),
+				Scope.provide(scope),
+			)
+			yield* Effect.forEach(["a", "b", "c", "d", "e"], (name) => events.track(name), {
+				discard: true,
+			})
+			yield* Scope.close(scope, undefined as never)
+			expect(Arr.map(posts, (post) => Arr.map(post.lines, (line) => line.name))).toEqual([
+				["a", "b", "c", "d", "e"],
+			])
+
+			yield* events.track("late")
+			yield* events.flush
+			expect(posts).toHaveLength(1)
+			expect(warn).toHaveBeenCalledTimes(1)
+		}),
+	)
+
+	it.effect("closing during a POST waits for it, then sends the rest once", () =>
+		Effect.gen(function* () {
+			const started = yield* Deferred.make<void>()
+			const released = yield* Deferred.make<void>()
+			const posts: Array<Array<unknown>> = []
+			const client = HttpClient.make((request) => {
+				const body = request.body
+				const text = body._tag === "Uint8Array" ? new TextDecoder().decode(body.body) : ""
+				posts.push(
+					Arr.map(
+						Arr.filter(Str.split("\n")(text), (line) => line.length > 0),
+						(line) => parseLine(line).name,
+					),
+				)
+				const answer = Effect.succeed(
+					HttpClientResponse.fromWeb(request, new Response(null, { status: 200 })),
+				)
+				return posts.length === 1
+					? Deferred.succeed(started, undefined).pipe(
+							Effect.andThen(Deferred.await(released)),
+							Effect.andThen(answer),
+						)
+					: answer
+			})
+			const scope = yield* Scope.make()
+			const events = yield* make({ ...config, maxBatchSize: 2 }).pipe(
+				Effect.provideService(HttpClient.HttpClient, client),
+				Scope.provide(scope),
+			)
+			yield* Effect.forEach(["a", "b"], (name) => events.track(name), { discard: true })
+			yield* Deferred.await(started)
+			yield* events.track("c")
+
+			const closing = yield* Effect.forkChild(Scope.close(scope, undefined as never))
+			yield* Effect.yieldNow
+			yield* Effect.yieldNow
+			expect(closing.pollUnsafe()).toBeUndefined()
+			expect(posts).toHaveLength(1)
+
+			yield* Deferred.succeed(released, undefined)
+			yield* Fiber.join(closing)
+			expect(posts).toEqual([["a", "b"], ["c"]])
 		}),
 	)
 

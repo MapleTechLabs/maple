@@ -1,12 +1,11 @@
 import * as PG from "@maple-dev/effect-orm/postgres"
+import { GithubAuditCategoryOverrides } from "@maple/domain/github-audit"
 import {
 	PrReviewCategory,
 	PrReviewFindingStatus,
 	PrReviewId,
 	PrReviewMergeStepKind,
 	PrReviewMergeStepStatus,
-	PrReviewPostMerge,
-	PrReviewPostMergeStatus,
 	PrReviewReport,
 	PrReviewReplyCommand,
 	PrReviewReplyId,
@@ -15,8 +14,12 @@ import {
 	PrReviewSeverity,
 	PrReviewSkipReason,
 	PrReviewStatus,
+} from "@maple/domain/http/pr-review"
+import {
+	PrReviewPostMerge,
+	PrReviewPostMergeStatus,
 	PrReviewTelemetry,
-} from "@maple/domain/http"
+} from "@maple/domain/http/pr-review-telemetry"
 import {
 	GitCommitSha,
 	VcsAccountType,
@@ -65,10 +68,17 @@ export const VcsInstallations = PG.table("vcs_installations", {
 		}),
 		status: PG.column(PG.brand(PG.text, VcsInstallStatus), { default: "active" }),
 		suspendedAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "suspended_at" }),
+		/** When the newest status event applied: an older, redelivered event is ignored. */
+		statusChangedAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "status_changed_at" }),
 		/** Opt-out: finished CI workflow runs become traces unless the org turns this off. */
 		ciTracesEnabled: PG.column(PG.bool, { name: "ci_traces_enabled", default: true }),
 		/** Opt-out: organization, member and repository changes go to the Security audit log. */
 		auditLogEnabled: PG.column(PG.bool, { name: "audit_log_enabled", default: true }),
+		/** The audit categories the org turned on or off; a category not listed keeps its default. */
+		auditCategories: PG.column(PG.jsonb(GithubAuditCategoryOverrides), {
+			name: "audit_categories",
+			default: {},
+		}),
 		repositoryDiscovery: PG.column(PG.nullable(PG.jsonb(VcsRepositoryDiscovery)), {
 			name: "repository_discovery",
 		}),
@@ -134,6 +144,8 @@ export const VcsRepositories = PG.table("vcs_repositories", {
 		prReviewConfig: PG.column(PG.nullable(PG.jsonb(PrReviewRepositoryConfig)), {
 			name: "pr_review_config",
 		}),
+		/** When the newest refused push the audit log read for this repository happened; null before the first read. */
+		ruleSuitesReadUntil: PG.column(PG.nullable(PG.timestamptzMillis), { name: "rule_suites_read_until" }),
 		createdAt: PG.column(PG.timestamptzMillis, { name: "created_at" }),
 		updatedAt: PG.column(PG.timestamptzMillis, { name: "updated_at" }),
 	},
@@ -141,6 +153,8 @@ export const VcsRepositories = PG.table("vcs_repositories", {
 	indexes: [
 		PG.uniqueIndex("vcs_repositories_org_repo_idx", ["orgId", "provider", "externalRepoId"]),
 		PG.index("vcs_repositories_org_idx", ["orgId"]),
+		// Source access checks look one repository up by its name, case-insensitively.
+		PG.index("vcs_repositories_org_full_name_idx", () => ["org_id", "lower(full_name)"]),
 		PG.index("vcs_repositories_installation_idx", ["installationId"]),
 	],
 	tenantColumn: "orgId",
@@ -183,6 +197,8 @@ export const VcsCommits = PG.table("vcs_commits", {
 		// index also serves the cascade delete's `WHERE repository_id IN (…)`.
 		PG.uniqueIndex("vcs_commits_repo_sha_idx", ["repositoryId", "sha"]),
 		PG.index("vcs_commits_org_sha_idx", ["orgId", "sha"]),
+		// Serves the probe's per-repo recent-activity ranking (`committed_at > since`).
+		PG.index("vcs_commits_org_committed_idx", ["orgId", "committedAt"]),
 	],
 	tenantColumn: "orgId",
 })
@@ -441,7 +457,10 @@ export const PrReviewEdits = PG.table("pr_review_edits", {
 		createdAt: PG.column(PG.timestamptzMillis, { name: "created_at" }),
 	},
 	primaryKey: ["id"],
-	indexes: [PG.uniqueIndex("pr_review_edits_reply_seq_idx", ["replyId", "seq"])],
+	indexes: [
+		PG.uniqueIndex("pr_review_edits_reply_seq_idx", ["replyId", "seq"]),
+		PG.index("pr_review_edits_org_idx", ["orgId"]),
+	],
 	tenantColumn: "orgId",
 })
 

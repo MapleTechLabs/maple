@@ -1,18 +1,7 @@
 import { defineRule } from "@oxlint/plugins";
 
-import type { ESTree, Scope, SourceCode, Variable } from "@oxlint/plugins";
-
-type RuntimeFunction = ESTree.ArrowFunctionExpression | ESTree.Function;
-
-type Parameter = ESTree.ParamPattern;
-
-function isRuntimeFunction(node: ESTree.Node): node is RuntimeFunction {
-	return (
-		node.type === "ArrowFunctionExpression" ||
-		node.type === "FunctionDeclaration" ||
-		node.type === "FunctionExpression"
-	);
-}
+import type { ESTree, SourceCode, Variable } from "@oxlint/plugins";
+import { isRuntimeFunction, parameterAnnotation, resolveVariable } from "../shared/ast.ts";
 
 function isInsideTypeGuard(node: ESTree.Node): boolean {
 	let current: ESTree.Node | null = node.parent;
@@ -23,17 +12,6 @@ function isInsideTypeGuard(node: ESTree.Node): boolean {
 		current = current.parent;
 	}
 	return false;
-}
-
-function parameterAnnotation(parameter: Parameter): ESTree.TSTypeAnnotation | null | undefined {
-	if (parameter.type === "TSParameterProperty") return parameterAnnotation(parameter.parameter);
-	if (parameter.type === "RestElement") {
-		return parameter.typeAnnotation ?? parameterAnnotation(parameter.argument);
-	}
-	if (parameter.type === "AssignmentPattern") {
-		return parameter.typeAnnotation ?? parameter.left.typeAnnotation;
-	}
-	return parameter.typeAnnotation;
 }
 
 function isInsideUnknownBoundary(node: ESTree.Node): boolean {
@@ -49,24 +27,12 @@ function isInsideUnknownBoundary(node: ESTree.Node): boolean {
 	return false;
 }
 
-function resolveVariable(
-	sourceCode: SourceCode,
-	identifier: ESTree.IdentifierReference,
-): Variable | null {
-	let scope: Scope | null = sourceCode.getScope(identifier);
-	while (scope !== null) {
-		const variable = scope.set.get(identifier.name);
-		if (variable !== undefined) return variable;
-		scope = scope.upper;
-	}
-	return null;
-}
-
-function containsUnknownOrAny(type: ESTree.TSType | null | undefined): boolean {
+function containsUnknownOrAny(type: ESTree.TSTupleElement | null | undefined): boolean {
 	if (type === null || type === undefined) return false;
 	if (type.type === "TSUnknownKeyword" || type.type === "TSAnyKeyword") return true;
 	switch (type.type) {
 		case "TSArrayType":
+			return containsUnknownOrAny(type.elementType);
 		case "TSOptionalType":
 		case "TSParenthesizedType":
 		case "TSRestType":

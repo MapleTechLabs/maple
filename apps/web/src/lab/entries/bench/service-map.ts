@@ -1,3 +1,7 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { Command, Component, Mount, Subscription, UiSchema } from "effect/ui"
+import { BrowserHost, Html } from "effect/ui/html"
 import {
 	BENCH_CLOUDFLARE_SERVICES,
 	type BenchParams as LegacyBenchParams,
@@ -6,24 +10,20 @@ import {
 	generateBenchGraph,
 	refreshBenchMetrics,
 } from "@maple/views/fixtures/service-map-bench-fixture"
+import { Eyebrow } from "@maple/views/kit/Eyebrow"
+import { mapCommands } from "@maple/views/kit/service-map/MapCommands"
+import { ServiceMapView } from "@maple/views/kit/service-map/ServiceMapView"
 import type { DeclutterFocus } from "@maple/views/service-map/graph/service-map-declutter"
-import { cn } from "@maple/ui/lib/utils"
-import { Effect, Option, Schema, Stream, Array as Arr } from "effect"
-import { Command, Mount, Subscription, type Update } from "foldkit"
-import type { Html, HtmlBuilder } from "foldkit/html"
-import { defineMessageUnion } from "foldkit/message"
-import { pushUrl } from "foldkit/navigation"
-import { AttachBenchHarness, HarnessMessage } from "@maple/views/service-map/map/bench-harness"
+import { benchHarnessStream, HarnessMessage } from "@maple/views/service-map/map/bench-harness"
 import { buildSourceGraph } from "@maple/views/service-map/map/graph"
 import * as ServiceMap from "@maple/views/service-map/map/service-map"
-import { view as serviceMapView } from "@maple/views/service-map/map/view"
 import * as Canvas from "@maple/views/service-map/xyflow/canvas"
-import { eyebrow } from "@maple/views/ui/eyebrow"
-import { defineLabWithFlags } from "../../define"
-import { foldLabToasts, initLabToasts, labRoot } from "../../toasts"
-import * as Toast from "@maple/views/ui/toast"
+import { cn } from "@maple/ui/lib/utils"
+import { Array as Arr, Effect, Option, Schema, Stream } from "effect"
+import { nativeTelemetry } from "../../../platform/telemetry"
+import type { LabEntry } from "../../define"
 
-// `/lab/bench/service-map`:
+// `/lab/bench/service-map` (Effect UI):
 // the synthetic topology at `?services=&edges=&rps=&seed=&groups=&minTraffic=&focus=`, with the
 // namespace-group switch and the `window.__smBench` perf harness.
 
@@ -57,19 +57,17 @@ const readParams = Effect.sync((): BenchParams => {
 	}
 })
 
-const Model = Schema.Struct({ params: BenchParams, map: ServiceMap.Model, toasts: Toast.Model })
-type Model = typeof Model.Type
+const BenchModel = Schema.Struct({ params: BenchParams, map: ServiceMap.Model })
+type BenchModel = typeof BenchModel.Type
 
-const Message = defineMessageUnion({
+const BenchMessage = UiSchema.TaggedEnum({
 	GotMapMessage: { message: ServiceMap.Message },
 	ClickedNamespaceGroups: { groups: Schema.Number },
-	CompletedPushBenchUrl: {},
-	GotHarnessMessage: { message: HarnessMessage },
-	GotToastMessage: { message: Toast.Message },
+	RequestedHarnessCamera: { message: HarnessMessage },
 })
-type Message = typeof Message.Type
+type BenchMessage = typeof BenchMessage.Type
 
-const toMap = (message: ServiceMap.Message): Message => Message.GotMapMessage({ message })
+const toMap = (message: ServiceMap.Message): BenchMessage => BenchMessage.GotMapMessage({ message })
 
 const initMap = (params: BenchParams) => {
 	// The bench renders revision 0 of its metric refresh, not the raw generated graph.
@@ -94,133 +92,121 @@ const initMap = (params: BenchParams) => {
 }
 
 /** Push the group count into the URL. */
-const PushBenchGroups = Command.define("PushBenchGroups", {
-	args: { groups: Schema.Number },
-	messages: [Message.CompletedPushBenchUrl],
-	execute: ({ groups }) =>
-		Effect.sync(() => {
-			const search = new URLSearchParams(location.search)
-			search.set("groups", String(groups))
-			return `${location.pathname}?${search}`
-		}).pipe(Effect.flatMap(pushUrl), Effect.as(Message.CompletedPushBenchUrl())),
-})
+const PushBenchGroups = Command.make("PushBenchGroups", { args: { groups: Schema.Number } }, ({ groups }) =>
+	Effect.sync(() => {
+		const search = new URLSearchParams(location.search)
+		search.set("groups", String(groups))
+		history.pushState(null, "", `${location.pathname}?${search}`)
+	}).pipe(Effect.as(Component.noop)),
+)
 
-const init = (params: BenchParams): Update.Return<Model, Message> => {
-	const map = initMap(params)
-	return {
-		model: { params, map: map.model, toasts: initLabToasts() },
-		commands: Command.mapMessages(map.commands, toMap),
-	}
-}
+/** Installs `window.__smBench` on the bench root; its camera requests return as messages. */
+const AttachBenchHarness = Mount.makeStream("AttachBenchHarness", {}, (element: HTMLElement) =>
+	benchHarnessStream(element),
+)
 
-const foldToasts = foldLabToasts<Model, Message>((message) => Message.GotToastMessage({ message }))
-
-const update = (model: Model, message: Message): Update.Return<Model, Message> =>
-	Message.match(message, {
-		GotMapMessage: ({ message: mapMessage }) => {
-			const next = ServiceMap.update(model.map, mapMessage)
-			return {
-				model: { ...model, map: next.model },
-				commands: Command.mapMessages(next.commands, toMap),
-			}
-		},
-		// The bench is keyed on its params, so a new grouping starts a fresh map.
-		ClickedNamespaceGroups: ({ groups }) => {
-			const fresh = init({ ...model.params, groups })
-			return {
-				model: { ...fresh.model, toasts: model.toasts },
-				commands: [...(fresh.commands ?? []), PushBenchGroups({ groups })],
-			}
-		},
-		CompletedPushBenchUrl: () => ({ model }),
-		GotToastMessage: ({ message }) => foldToasts(model, message),
-		// The perf harness pins and frames the camera the way a user gesture would.
-		GotHarnessMessage: ({ message: harness }) =>
-			update(
-				model,
-				toMap(
-					HarnessMessage.match(harness, {
-						RequestedCamera: ({ viewport }) =>
-							ServiceMap.Message.GotCanvasMessage({
-								message: Canvas.Message.ChangedViewport({ viewport }),
-							}),
-						RequestedFit: () => ServiceMap.Message.ClickedResort(),
-					}),
-				),
-			),
-	})
-
-const subscriptions = Subscription.make<Model, Message>()((entry) => ({
-	reducedMotion: entry(
-		{},
-		{
-			modelToDependencies: () => ({}),
-			dependenciesToStream: () => Stream.map(ServiceMap.reducedMotionChanges, toMap),
-		},
-	),
-}))
+const mapStepCommands = (step: ServiceMap.MapStep) =>
+	Arr.map(mapCommands(step.effects), (command) => Command.map(command, toMap))
 
 const GROUP_OPTIONS = [0, 3, 6, 10]
 
+type H = Html.H<BenchMessage>
+
 /** The namespace-group switch drawn over the map. */
-const groupSwitch = (h: HtmlBuilder<Message>, groups: number): Html =>
-	h.div(
-		[
-			h.Class(
-				"absolute left-1/2 top-2 z-60 flex -translate-x-1/2 items-center gap-1 rounded-md border border-border bg-surface-float px-2 py-1 backdrop-blur-sm",
-			),
-		],
-		[
-			eyebrow(h, {}, ["Namespace groups"]),
+const GroupSwitch = (h: H, groups: number) =>
+	h.div
+		.class(
+			"absolute left-1/2 top-2 z-60 flex -translate-x-1/2 items-center gap-1 rounded-md border border-border bg-surface-float px-2 py-1 backdrop-blur-sm",
+		)
+		.children(
+			Eyebrow(h, {}, ["Namespace groups"]),
 			...Arr.map(GROUP_OPTIONS, (option) =>
-				h.button(
-					[
-						h.Type("button"),
-						h.OnClick(Message.ClickedNamespaceGroups({ groups: option })),
-						h.Class(
-							cn(
-								"rounded-sm px-1.5 py-0.5 font-mono text-2xs",
-								option === groups
-									? "bg-primary text-primary-foreground"
-									: "text-muted-foreground hover:text-foreground active:text-foreground",
-							),
+				h.button
+					.attrs({
+						type: "button",
+						class: cn(
+							"rounded-sm px-1.5 py-0.5 font-mono text-2xs",
+							option === groups
+								? "bg-primary text-primary-foreground"
+								: "text-muted-foreground hover:text-foreground active:text-foreground",
 						),
-					],
-					[option === 0 ? "off" : String(option)],
+					})
+					.on("click", BenchMessage.ClickedNamespaceGroups({ groups: option }))
+					.children(option === 0 ? "off" : String(option)),
+			),
+		)
+
+const ServiceMapBench = Html.component({
+	name: "ServiceMapBench",
+	props: BenchParams,
+	model: BenchModel,
+	message: BenchMessage,
+}).make({
+	init: ($) => {
+		const map = initMap($.props)
+		return $.set({ params: $.props, map: map.model }).run(...mapStepCommands(map))
+	},
+	update: {
+		GotMapMessage: ($, { message }) => {
+			const next = ServiceMap.update($.model.map, message)
+			return $.evolve({ map: next.model }).run(...mapStepCommands(next))
+		},
+		// A new grouping starts a fresh map, as the page keyed on its params would.
+		ClickedNamespaceGroups: ($, { groups }) => {
+			const params = { ...$.model.params, groups }
+			const map = initMap(params)
+			return $.set({ params, map: map.model })
+				.run(...mapStepCommands(map))
+				.run(PushBenchGroups.make({ groups }))
+		},
+		// The perf harness pins and frames the camera the way a user gesture would.
+		RequestedHarnessCamera: ($, { message }) => {
+			const next = ServiceMap.update(
+				$.model.map,
+				HarnessMessage.match(message, {
+					RequestedCamera: ({ viewport }) =>
+						ServiceMap.Message.GotCanvasMessage({
+							message: Canvas.Message.ChangedViewport({ viewport }),
+						}),
+					RequestedFit: () => ServiceMap.Message.ClickedResort(),
+				}),
+			)
+			return $.evolve({ map: next.model }).run(...mapStepCommands(next))
+		},
+	},
+	subscriptions: () => [
+		Subscription.make("service-map-motion", true, () =>
+			Stream.map(ServiceMap.reducedMotionChanges, toMap),
+		),
+	],
+	view: (h, model) =>
+		h.div.class("relative h-dvh w-screen").children(
+			GroupSwitch(h, model.params.groups),
+			h.div
+				.attrs({ class: "h-dvh w-screen bg-background", "data-testid": "service-map-bench" })
+				.onMount(
+					AttachBenchHarness().pipe(
+						Mount.map((message) => BenchMessage.RequestedHarnessCamera({ message })),
+					),
+				)
+				.children(ServiceMapView(h, { model: model.map, onMessage: toMap })),
+		),
+})
+
+export const lab: LabEntry = {
+	title: "Service map",
+	start: (container) => {
+		Effect.runFork(
+			Effect.scoped(
+				Effect.andThen(
+					BrowserHost.mountEffect(ServiceMapBench, readParams, container, {
+						head: false,
+						key: "service-map-bench",
+						// oxlint-disable-next-line effecttsgo/strict-effect-provide -- the bench's mount is its entry point
+					}).pipe(Effect.provide(nativeTelemetry)),
+					Effect.never,
 				),
 			),
-		],
-	)
-
-const view = (model: Model, h: HtmlBuilder<Message>): Html =>
-	labRoot(h, model.toasts, (message) => Message.GotToastMessage({ message }), page(model, h))
-
-const page = (model: Model, h: HtmlBuilder<Message>): Html =>
-	h.div(
-		[h.Class("relative h-screen w-screen")],
-		[
-			groupSwitch(h, model.params.groups),
-			h.div(
-				[
-					h.Class("h-screen w-screen bg-background"),
-					h.DataAttribute("testid", "service-map-bench"),
-					h.OnMount(
-						Mount.mapMessage(AttachBenchHarness(), (message) =>
-							Message.GotHarnessMessage({ message }),
-						),
-					),
-				],
-				[serviceMapView(h, model.map, toMap)],
-			),
-		],
-	)
-
-export const lab = defineLabWithFlags("Service map", {
-	Model,
-	Flags: BenchParams,
-	flags: readParams,
-	init,
-	update,
-	view,
-	subscriptions,
-})
+		)
+	},
+}

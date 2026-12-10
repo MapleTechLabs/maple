@@ -28,6 +28,45 @@ edge grain wrong double-counts every span in the first and last partial bucket, 
 still looks reasonable. See the comment on `edgeGrain` in
 `packages/query-engine/src/ch/queries/traces.ts`.
 
+The raw tables (`RETENTION_SIGNAL_DATASOURCES` in `packages/domain/src/retention.ts`) carry a
+`RetentionDays` column: the days the row is stored for. The ingest gateway stamps it from the
+source's retention policy; a row written without it takes the signal's default. On the managed
+warehouse each raw table is partitioned `(RetentionDays, toDate(<time column>))` with
+`TTL toDate(<time column>) + toIntervalDay(RetentionDays)` and `ttl_only_drop_parts = 1`, so every
+partition holds one period and expires whole. The 30d in the table above is the default.
+
+The row-level projections of `traces` (`trace_index`, `trace_list_mv`, `service_map_spans`,
+`service_map_children`, `service_overview_spans`, `ai_trace_index`, `ai_crawler_requests`,
+`scanner_requests`) copy the span's `RetentionDays` and share its TTL rule, so a trace and its
+index are due to expire on the same day. ClickHouse removes expired parts in the background, table
+by table, so one can still be readable for a while after the other is gone. Rollups keep their
+fixed periods, except `trace_facets_hourly`: it keeps one row per `RetentionDays` (in its sorting
+key) and expires each at `least(RetentionDays, 30)` days, the same day as the `trace_list_mv` row it
+counts. Removal is asynchronous here too, so until a merge drops the facet row the traces sidebar
+can still count a span the list no longer shows; hours past 30 days read `trace_list_mv`. `product_events`
+expires at the source's `events` period: direct rows carry the gateway's stamp, and the two views
+copy `EventsRetentionDays` from the `session_events` or `traces` row, which the gateway stamps
+with the source's events period (`events_retention_days`), never that row's own `RetentionDays`.
+
+### Follow-up: end the RetentionDays rollout
+
+The deploy that partitions the raw tables by `RetentionDays` carries one-shot config, all keyed off
+`RETENTION_ROLLOUT_PENDING` in `packages/domain/src/tinybird/retention-rollout.ts`:
+
+- `SELECT *` forward queries on every datasource fed from a raw table,
+- `SELECT *, toUInt16(30) AS RetentionDays` on the span projections and `trace_facets_hourly`, and
+  `SELECT *, toUInt16(365) AS RetentionDays` on `product_events`,
+- no `deploymentMethod: "alter"` on `service_overview_spans_mv`, `ai_trace_index_mv` and
+  `scanner_requests_mv`.
+
+Once that deploy is live in every workspace, set the flag to `false` in the next PR and run
+`bun run tinybird:manifest`. Left on, the next deploy that copies one of these tables resets
+every stamped row to the default period. `retention-rollout.test.ts` holds the config to the flag.
+
+Self-managed ClickHouse and Maple Local keep one period per table: their inserts never write the
+column (`SELF_MANAGED_INSERT_OMITTED_COLUMNS`), so the DDL emitter turns the row-level layout back
+into a daily partition and a fixed TTL at the column default.
+
 ---
 
 ## When a materialized view is justified
@@ -161,7 +200,7 @@ nothing errors. The counts come out wrong on a chart that looks fine.
 `packages/query-engine/src/ch/queries/rollup-splice.ts` owns that boundary:
 `utcInteriorConditions(bucketColumn, grain)` for the rollup branch, `edgeCondition(tsColumn,
 grain)` for the raw branch, defined as its complement. Traces, logs, services,
-service-operations, the service map and the AWS infra metrics use them.
+service-operations, the service map, the AWS infra metrics and the infra pages use them.
 
 The service-map family used to hand-roll it, and drifted. `serviceDependencies`
 hand-rolled the boundary correctly. `serviceDbEdges`, `serviceExternalEdges` and the
@@ -223,6 +262,47 @@ like a real alert rule as well as a dashboard query.
 
 Steps 5 and 6 are expensive, so **batch removals into one migration** instead of shipping
 them one at a time. Migration `0019_mv_sweep` is the worked example.
+
+### The infra pages' rollup
+
+`infra_metrics_hourly` keeps the host, Kubernetes and container metrics in `INFRA_ROLLUP_METRICS`
+(`packages/domain/src/infra-rollup.ts`), with `ResourceAttributes` and `Attributes` cut to the keys the
+pages read. The list and detail queries read it through `infraPartials`
+(`packages/query-engine/src/ch/queries/infra-partials.ts`): each query names the keys it reads, and
+reading any other key is a type error, not an empty hour. Raw points sort by series and then time, so
+each raw edge costs its whole day partition: a 7-day hosts list reads about 16M rows (1.7s) instead
+of 133M (19s). The chDB suite `apps/cli/test/infra-metrics-hourly.test.ts`
+compares every routed read with its raw twin.
+
+### The Users analytics table
+
+`user_active_days` holds the UTC days each end user was active on: one row per user, month, service
+and origin, where bit `n` of `Days` is day `n + 1` of `Month`. Its two views fold
+`user_activity_daily` (spans and logs, origin `telemetry`) and `product_events` (origin `events`) into
+it with `groupBitOr`, so a day written twice is the same day and a backfill chunk can split a month.
+Every read of the Users page's Analytics tab (`ch/queries/user-analytics.ts`) goes through it.
+
+Lifecycle and retention look a year back to tell a user's first day. Read from the sources that is
+every `user_activity_daily` row and every product event of the year, grouped by user and day.
+Measured 2026-12-05 on ClickHouse 26.2, two threads, a seeded org of 300k users, 100M product events
+and 35M daily rows, same results from both:
+
+| read             | before: rows, memory, time | after: rows, memory, time |
+| :--------------- | -------------------------: | ------------------------: |
+| lifecycle, weeks |       137M, 5.5 GiB, 7.5 s |      18M, 0.14 GiB, 1.3 s |
+| retention, weeks |       137M, 5.5 GiB, 7.1 s |      18M, 0.14 GiB, 1.3 s |
+| active users     |        58M, 3.2 GiB, 9.1 s |     8.5M, 0.21 GiB, 1.1 s |
+
+An org of 25k users reads in about 0.1 s. What is left scales with rows, and one production org
+sends 42 million users in five weeks, which no read can fold whole. So `Bucket`
+(`cityHash64(UserId) % 1024`) sits in the sorting key before the user: `usersActiveRowsQuery` counts
+the rows of bucket 0 (13 ms), and past 2 million rows a read takes `Bucket < k`, a share of the users
+with all of their days, and scales its counts by `1024 / k`. Every panel sizes the same year, so they
+count the same users. Measured on that org in production (60M stored rows): a 32nd of its users reads
+in 0.4 to 0.9 s per panel and a 16th in 0.7 to 1.6 s, with daily actives 0.05% apart between the two.
+The response's `sampleRate` says a share was read, and the page shows it.
+Suite: `apps/api/scripts/bench-suites/users-analytics.ts`; the chDB suite
+`apps/cli/test/user-analytics.test.ts` checks every read against a plain reading of the same rows.
 
 ### Backfilling a rollup deployed with `BACKFILL skip`
 

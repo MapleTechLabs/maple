@@ -23,7 +23,7 @@ describe("compliance in the .md twins", () => {
 	})
 
 	it("/llms.txt states the audit log and the certification status", async () => {
-		const body = await (await llmsTxt(context)).text()
+		const body = await llmsTxt(context).text()
 		expect(body).toContain("## Security and compliance")
 		expect(body).toMatch(/append-only audit log records every action .+ kept for six years/)
 		expect(body).toContain("SOC 2 Type II and ISO 27001 audits are in progress.")

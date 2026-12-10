@@ -18,7 +18,7 @@ export const EcPublicJwk = Schema.Struct({
 	x: Schema.String,
 	y: Schema.String,
 })
-export type EcPublicJwk = Schema.Schema.Type<typeof EcPublicJwk>
+export type EcPublicJwk = typeof EcPublicJwk.Type
 
 const COORDINATE = /^[A-Za-z0-9_-]{43}$/u
 const SEGMENT = /^[A-Za-z0-9_-]*$/u

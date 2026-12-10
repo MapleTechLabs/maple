@@ -48,7 +48,7 @@ const attributeKeys = (window: Window, service: string | undefined) =>
 			exploreAttributeKeys({
 				source: "traces",
 				scope,
-				service,
+				...(service === undefined ? undefined : { service }),
 				timeRange: window,
 				limit: 500,
 			}),

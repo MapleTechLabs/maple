@@ -14,6 +14,7 @@
  */
 import { chatActionControlId, chatAlertAckControlId, type ChatActionToken } from "../../action-token"
 import type { ChatAlertBlock, ChatBlock, ChatToolActivity } from "../../render/blocks"
+import { truncate as clamp } from "@maple/strings"
 import { escapeMrkdwn, toMrkdwn } from "./mrkdwn"
 import { Array as Arr, String as Str } from "effect"
 
@@ -147,9 +148,6 @@ export const DENY_ACTION = "maple_deny"
 
 /** A message with nothing in it: Slack rejects a post carrying neither text nor blocks. */
 export const EMPTY_TEXT = "—"
-
-const clamp = (text: string, max: number): string =>
-	text.length <= max ? text : `${Str.slice(0, max - 1)(text)}…`
 
 const section = (text: string): SlackSection => ({
 	type: "section",

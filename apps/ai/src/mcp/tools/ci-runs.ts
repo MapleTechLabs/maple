@@ -97,6 +97,7 @@ export function registerCiRunsTool(server: McpToolRegistrar) {
 			limit: P.limit({ default: 20, max: 100, noun: "runs to list" }),
 		}),
 		hints: { readOnly: true },
+		permission: "telemetry:read",
 		// Maple's own agents only: the org's CI history is not for third-party MCP clients.
 		audience: "agent",
 		phrases: ["Checking CI runs", "Reading workflow runs"],
@@ -114,9 +115,13 @@ export function registerCiRunsTool(server: McpToolRegistrar) {
 					const runs = yield* executor.compiledQuery(
 						CH.compile(
 							CH.ciRunsQuery({
-								pipeline: params.pipeline,
-								repository: params.repository,
-								branch: params.branch,
+								...(params.pipeline === undefined
+									? undefined
+									: { pipeline: params.pipeline }),
+								...(params.repository === undefined
+									? undefined
+									: { repository: params.repository }),
+								...(params.branch === undefined ? undefined : { branch: params.branch }),
 								limit: SUMMARY_CAP,
 							}),
 							window,

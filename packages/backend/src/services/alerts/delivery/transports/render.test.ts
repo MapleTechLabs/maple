@@ -79,6 +79,7 @@ const inputFor = <Config>(
 	config,
 	context,
 	linkUrl: LINK,
+	productName: "Maple",
 	chatUrl: CHAT,
 	payloadJson: '{"canonical":"payload"}',
 	templated: null,

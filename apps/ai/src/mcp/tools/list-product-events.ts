@@ -44,6 +44,7 @@ export function registerListProductEventsTool(server: McpToolRegistrar) {
 		}),
 		untrustedOutput: true,
 		hints: { readOnly: true },
+		permission: "telemetry:read",
 		phrases: ["Listing product events"],
 		handler: Effect.fn("McpTool.listProductEvents")(function* (params) {
 			const { st, et } = yield* WINDOW.resolve(params, TOOL)
@@ -65,13 +66,17 @@ export function registerListProductEventsTool(server: McpToolRegistrar) {
 					endTime: et,
 					limit: narrowed ? QUERY_MAX : limit,
 					filters: {
-						host: params.host,
-						pagePath: params.page_path,
-						referrerHost: params.referrer_host,
-						country: params.country,
-						utmSource: params.utm_source,
-						utmMedium: params.utm_medium,
-						utmCampaign: params.utm_campaign,
+						...(params.host === undefined ? undefined : { host: params.host }),
+						...(params.page_path === undefined ? undefined : { pagePath: params.page_path }),
+						...(params.referrer_host === undefined
+							? undefined
+							: { referrerHost: params.referrer_host }),
+						...(params.country === undefined ? undefined : { country: params.country }),
+						...(params.utm_source === undefined ? undefined : { utmSource: params.utm_source }),
+						...(params.utm_medium === undefined ? undefined : { utmMedium: params.utm_medium }),
+						...(params.utm_campaign === undefined
+							? undefined
+							: { utmCampaign: params.utm_campaign }),
 					},
 				}),
 			).pipe(Effect.catchTags(warehouseToMcpHandlers(TOOL)))

@@ -1,8 +1,9 @@
 ---
-title: "Heartbeat monitors"
-description: "Watch cron jobs and scheduled workers in Maple: the job pings a URL when it finishes, and Maple alerts when a ping is late or the job reports a failure. Setup, the ping URL, schedules, grace periods and limits."
+title: "Heartbeat monitors for cron jobs"
+description: "Monitor cron jobs and scheduled workers in Maple with heartbeat pings. Alert automatically when a job runs late, never starts, or reports failure."
 group: "Alerting"
 order: 5.5
+navLabel: "Heartbeat monitors"
 ---
 
 A heartbeat monitor watches a job that runs on a schedule, such as a cron job, a nightly export or a queue worker. The job sends a request to a ping URL each time it finishes. When a ping arrives later than the schedule allows, or the job reports a failure, the monitor goes down and opens an incident. This page covers creating a monitor, sending pings, and when the monitor goes down and recovers.
@@ -20,8 +21,9 @@ You need the engineer or admin role in the organization.
     - **Every…**: an interval of at least 60 seconds, such as 24 hours. Use this when the job runs at a fixed interval.
     - **Cron expression**: the job's cron expression, such as `0 2 * * *`, and the **Time zone** it runs in. Use the same expression as the job's crontab.
 5. Set **Grace period**: how late a ping may be before the monitor goes down. The default is 30 minutes.
+   > **Tip:** If your job pings at the *end* of its run, set the grace period longer than the job's maximum runtime (for example, a job scheduled at `0 2 * * *` that runs for 40 minutes needs a grace period above 40 minutes, or it will page every night at 02:30).
 6. Optional: pick the **Service** the job belongs to. A down monitor then shows up in that service's health.
-7. Under **Notify**, add the [notification destinations](/docs/alerting/notification-destinations) to alert. Without one, the incident still opens in the inbox.
+7. Under **Notify**, add the [notification destinations](/docs/alerting/notification-destinations) to alert (heartbeat monitors notify destinations directly rather than escalation chains). Without one, the incident still opens in the inbox.
 8. Click **Create monitor**.
 
 <figure class="shot">
@@ -82,7 +84,7 @@ A new monitor starts as **pending** and waits for its first ping. The monitor's 
 - **Failure ping.** A ping to `/fail` puts the monitor down at once, with the error "The job reported a failure".
 - **Recovery.** The next success ping puts the monitor back up.
 
-Maple checks each heartbeat every minute. A down monitor opens an [incident](/docs/alerting/incidents) and notifies its destinations, again every 30 minutes while it stays down, and resolves it on the next check after a success ping.
+Maple checks each heartbeat every minute. A down monitor opens an [incident](/docs/alerting/incidents) and notifies its destinations, then notifies them again every 30 minutes while it stays down and nobody has acknowledged the incident. Maple resolves the incident on the next check after a success ping.
 
 When the job pings at its end, the grace period has to cover how long the job runs. A job on `0 2 * * *` that runs for 40 minutes pings at 02:40, so with a 30-minute grace period the monitor goes down at 02:30 every night and recovers at 02:40. Set the grace period above the job's longest run.
 
@@ -92,19 +94,20 @@ When the job pings at its end, the grace period has to cover how long the job ru
 
 On the [MCP server](/docs/reference/mcp), `manage_uptime_monitor action=create` with `kind` set to `heartbeat` creates a monitor. It takes:
 
-- `heartbeat_interval_seconds` (at least 60), or `cron` with an optional `timezone` (default `UTC`). Pass one, not both.
+- `heartbeat_interval_seconds` (at least 60), or `cron` with an optional `time_zone` (default `UTC`). Pass one, not both.
 - `grace_seconds`: 0 to 86400. The default is 300, not the 30 minutes the app uses.
 - `destination_ids` and `service`, both optional.
 
 The result includes the ping URL (`monitor.heartbeatUrl`) and a curl line for the job (`pingCommand`).
 
-In Terraform, use [`maple_uptime_monitor`](/docs/iac/terraform-resources#maple_uptime_monitor) and set `type = "heartbeat"` inside `config`, as in the [example](/docs/iac/terraform-resources#maple_uptime_monitor). Its read-only `heartbeat_url` attribute is the ping URL. In [Pulumi](/docs/iac/pulumi) it is `maple.UptimeMonitor` and `heartbeatUrl`.
+In Terraform, use [`maple_uptime_monitor`](/docs/iac/terraform-resources#maple_uptime_monitor) and set `type = "heartbeat"` inside `config`, as in the [example](/docs/iac/terraform-resources#maple_uptime_monitor). Its read-only `heartbeat_url` attribute is the ping URL. In [Pulumi](/docs/iac/pulumi), the resource is `maple.UptimeMonitor` and the attribute is `heartbeatUrl`.
 
-## Limits
+## Limits and pricing
 
+- Every plan includes **10 uptime monitors** (shared across HTTP, TCP, DNS, multi-step, and heartbeat monitors). Paid plans bill **$0.50 per extra monitor per month** (see [Billing](/docs/reference/billing)).
 - The interval is at least 60 seconds.
 - The grace period is 0 seconds to 24 hours.
-- The token in the URL is the only credential: anyone with the URL can send pings. Only engineers and admins see it, in the app and in the API. The URL does not change when you edit the monitor. To replace a leaked URL, delete the monitor and create a new one.
+- **Securing the ping URL:** The token in the URL is the only credential—anyone with the URL can send pings. Only engineers and admins see the URL in the app and API. The URL does not change when you edit the monitor; to replace a leaked URL, delete the monitor and create a new one.
 
 ## Next steps
 

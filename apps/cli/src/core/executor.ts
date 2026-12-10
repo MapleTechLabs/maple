@@ -1,6 +1,5 @@
-import { Clock, Effect, Schema } from "effect"
+import { Clock, Effect } from "effect"
 import { HttpClient } from "effect/http"
-import { OrgId, UserId } from "@maple/domain/http"
 import {
 	makeWarehouseExecutor,
 	WarehouseDriverError,
@@ -8,12 +7,16 @@ import {
 	type WarehouseSqlClient,
 } from "@maple/query-engine/execution"
 import type { WarehouseExecutorApi } from "@maple/query-engine/observability"
-import { executeLocalQuery, type LocalQueryError } from "@maple/query-engine/local"
+import {
+	executeLocalQuery,
+	LOCAL_ORG_ID,
+	LOCAL_USER_ID,
+	type LocalQueryError,
+} from "@maple/query-engine/local"
 import { debugLog } from "../lib/debug"
 
 /** The single tenant every local store is written under. */
-export const LOCAL_ORG_ID = Schema.decodeSync(OrgId)("local")
-const LOCAL_USER_ID = Schema.decodeSync(UserId)("local")
+export { LOCAL_ORG_ID }
 const LOCAL_TENANT = { orgId: LOCAL_ORG_ID, userId: LOCAL_USER_ID, authMode: "local" as const }
 
 /**

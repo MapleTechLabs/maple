@@ -1,38 +1,54 @@
-import { OrgId } from "@maple/domain"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import * as Policy from "@maple/domain/policy"
 import { DashboardDocument, RawSqlDisplayType } from "@maple/domain/http"
-import { parseWarehouseDateTime, promqlRowsForDisplay } from "@maple/query-engine"
-import { Effect, Option, Record as Rec, Result, Schema, Array as Arr, String as Str } from "effect"
-import { Command } from "foldkit"
-import type { Html, HtmlBuilder } from "foldkit/html"
-import type { PageContext } from "../page/contract"
-import { FetchWidget } from "../page/dashboards/widget/command"
-import { Message } from "../page/dashboards/widget/message"
-import { Model } from "../page/dashboards/widget/model"
-import { update as pageUpdate } from "../page/dashboards/widget/page-update"
-import { init as pageInit } from "../page/dashboards/widget/update"
-import { view as pageView } from "../page/dashboards/widget/view"
-import { promqlLabDiscovery, promqlLabResult } from "./promql-widget-fixture"
+import { parseWarehouseDateTime, promqlRowsForDisplay } from "@maple/query-client"
+import { Component } from "effect/ui"
 import {
-	DelayPromqlParse,
+	Array as Arr,
+	Effect,
+	Layer,
+	Option,
+	Record as Rec,
+	Result,
+	Schema,
+	Stream,
+	String as Str,
+} from "effect"
+import { appRequestsLayer } from "../app-requests"
+import { seededFrom } from "../pages/dashboards/widget/data"
+import { ENTRY_MODEL, type WidgetEditorModel } from "../pages/dashboards/widget/def"
+import {
 	FetchPromqlDiscovery,
-	ReadPromqlCaret,
-} from "../page/dashboards/widget/promql-step"
+	GenerateEditorId,
+	GenerateListQueryId,
+	SaveDashboardWidget,
+	WidgetEditorMessage,
+} from "../pages/dashboards/widget/messages"
+import { type PromqlState, promqlContextOf } from "../pages/dashboards/widget/promql"
+import { promqlParseError } from "../pages/dashboards/widget/promql-complete"
+import { discoveryKey, discoveryRequestsFor } from "../pages/dashboards/widget/promql-suggest"
+import { seededWidgetEditorPage } from "../pages/dashboards/widget/WidgetEditorPage"
+import { LoadChartRuntime, ReadThemeColors } from "../queries/chart-env"
+import {
+	LiveWidgetBoard,
+	ReadWidgetMetricKeys,
+	ReadWidgetPreview,
+	ReadWidgetSuggestions,
+	ReadWidgetVariableOptions,
+} from "../queries/dashboard-widget"
+import { ListMetricOptions, ReadAutocompleteLookups } from "../queries/rule-editor"
+import { ReadSessionGrants } from "../queries/session-grants"
+import { ReadWhereKeyValues } from "../queries/where-values"
+import { promqlLabDiscovery, promqlLabResult } from "./promql-widget-fixture"
 
-// The widget editor over a PromQL line chart. Its preview fetches are answered here with
-// rows from the real `promqlRowsForDisplay`, so the lab needs no API and no session.
-
-export { Message, Model }
-
-const context: PageContext = {
-	orgId: Schema.decodeSync(OrgId)("org_lab"),
-	pinnedNamespace: null,
-	timeZone: "UTC",
-}
+// The widget editor (Effect UI) over a PromQL line chart. Its preview and the autocomplete's reads are
+// answered here, with rows from the real `promqlRowsForDisplay`, so the lab needs no API and no session.
 
 const NOW = parseWarehouseDateTime("2026-11-15 12:00:00")
 
-const document = Schema.decodeSync(DashboardDocument)({
-	id: "dash_lab",
+export const PROMQL_LAB_BOARD = Schema.decodeSync(DashboardDocument)({
+	id: "dash_platform",
 	name: "Prometheus",
 	timeRange: { type: "relative", value: "1h" },
 	widgets: [
@@ -54,6 +70,16 @@ const document = Schema.decodeSync(DashboardDocument)({
 	schemaVersion: 3,
 })
 
+/** `?item=`: the opened chart, a parse error, completing a metric name, or a label's values. */
+export const PROMQL_LAB_ITEMS = ["chart", "error", "metrics", "values"] as const
+export type PromqlLabItem = (typeof PROMQL_LAB_ITEMS)[number]
+
+const TYPED = {
+	error: "sum by (job) (rate(http_server_request_duration_seconds_count[$__rate_interval])",
+	metrics: "sum by (job) (rate(http_server",
+	values: 'sum by (job) (rate(http_server_request_duration_seconds_count{job="',
+} satisfies Readonly<Record<Exclude<PromqlLabItem, "chart">, string>>
+
 const PreviewParams = Schema.Struct({
 	promql: Schema.String,
 	legendFormat: Schema.optional(Schema.String),
@@ -66,127 +92,89 @@ const isBalanced = (query: string): boolean =>
 		depth < 0 ? depth : char === "(" ? depth + 1 : char === ")" ? depth - 1 : depth,
 	) === 0
 
-const LabFetchWidget = Command.define("LabFetchPromqlPreview", {
-	args: { key: Schema.String, params: Schema.Record(Schema.String, Schema.Unknown) },
-	messages: [Message.CompletedFetchWidget],
-	execute: ({ key, params }) =>
-		Effect.sync(() => {
-			const decoded = Schema.decodeUnknownOption(PreviewParams)(params)
-			if (Option.isNone(decoded) || !isBalanced(decoded.value.promql)) {
-				return Message.CompletedFetchWidget({
-					key,
-					result: Result.fail({
-						title: null,
-						message: "Invalid PromQL: 1:72: parse error: unclosed left parenthesis",
-						kind: "decode",
+const REFUSED = {
+	title: null,
+	message: "Invalid PromQL: 1:72: parse error: unclosed left parenthesis",
+	kind: "decode",
+} as const
+
+const previewOf = (params: unknown) =>
+	Option.match(
+		Option.filter(Schema.decodeUnknownOption(PreviewParams)(params), ({ promql }) => isBalanced(promql)),
+		{
+			onNone: () => Effect.fail(REFUSED),
+			onSome: ({ legendFormat, displayType }) =>
+				Effect.succeed({
+					data: promqlRowsForDisplay(promqlLabResult(NOW), {
+						...(legendFormat === undefined ? undefined : { legendFormat }),
+						...(displayType === undefined ? undefined : { displayType }),
 					}),
-				})
-			}
-			const { legendFormat, displayType } = decoded.value
-			const rows = promqlRowsForDisplay(promqlLabResult(NOW), {
-				...(legendFormat === undefined ? undefined : { legendFormat }),
-				...(displayType === undefined ? undefined : { displayType }),
-			})
-			return Message.CompletedFetchWidget({ key, result: Result.succeed({ data: rows }) })
-		}),
-})
-
-const FetchArgs = Schema.Struct({ key: Schema.String, params: Schema.Record(Schema.String, Schema.Unknown) })
-const DiscoveryArgs = Schema.Struct({ key: Schema.String, label: Schema.optional(Schema.String) })
-
-const discoveryAnswer = (args: typeof DiscoveryArgs.Type) =>
-	Message.CompletedFetchPromqlDiscovery({
-		key: args.key,
-		result: Result.succeed(promqlLabDiscovery(args.label)),
-	})
-
-const LabFetchDiscovery = Command.define("LabFetchPromqlDiscovery", {
-	args: { key: Schema.String, label: Schema.optional(Schema.String) },
-	messages: [Message.CompletedFetchPromqlDiscovery],
-	execute: (args) => Effect.succeed(discoveryAnswer(args)),
-})
-
-type PageCommand = NonNullable<ReturnType<typeof pageUpdate>["commands"]>[number]
-
-/** Preview fetches answered here; any other request that would reach the API is dropped. */
-const offline = (commands: ReadonlyArray<PageCommand> | undefined): ReadonlyArray<PageCommand> =>
-	Arr.flatMap(commands ?? [], (command) => {
-		if (command.name === FetchWidget.name) {
-			return Option.match(Schema.decodeUnknownOption(FetchArgs)(command.args), {
-				onNone: () => [],
-				onSome: (args) => [LabFetchWidget(args)],
-			})
-		}
-		if (command.name === FetchPromqlDiscovery.name) {
-			return Option.match(Schema.decodeUnknownOption(DiscoveryArgs)(command.args), {
-				onNone: () => [],
-				onSome: (args) => [LabFetchDiscovery(args)],
-			})
-		}
-		return Str.startsWith("Fetch")(command.name) || command.name === "SaveWidget" ? [] : [command]
-	})
-
-const BROKEN_QUERY = "sum by (job) (rate(http_server_request_duration_seconds_count[$__rate_interval])"
-
-/** `?state=` opens the editor on a state: `error`, `metrics` (completing a metric) or `values`. */
-const STATES = {
-	error: BROKEN_QUERY,
-	metrics: "sum by (job) (rate(http_server",
-	values: 'sum by (job) (rate(http_server_request_duration_seconds_count{job="',
-} satisfies Record<string, string>
-
-const labState = (): string | null =>
-	typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("state")
-
-/** Typing the state's query, its parse and its caret, with no DOM read or delay. */
-const typed = (query: string): ReadonlyArray<Message> => [
-	Message.ChangedPromql({ value: query }),
-	Message.ElapsedPromqlParseDelay({ seq: 1 }),
-	...(labState() === "error" ? [] : [Message.GotPromqlCaret({ caret: query.length, opens: true })]),
-]
-
-type Step = Readonly<{ model: Model; commands: ReadonlyArray<PageCommand> }>
-
-/** A seeding step: discovery answered at once, the caret and parse delay left to the messages. */
-const seed = (step: Step, message: Message): Step => {
-	const next = pageUpdate(step.model, message, context)
-	const discovered = Arr.flatMap(next.commands ?? [], (command) =>
-		command.name === FetchPromqlDiscovery.name
-			? Option.toArray(
-					Option.map(Schema.decodeUnknownOption(DiscoveryArgs)(command.args), discoveryAnswer),
-				)
-			: [],
+				}),
+		},
 	)
-	const kept = Arr.filter(
-		offline(next.commands),
-		(command) =>
-			command.name !== ReadPromqlCaret.name &&
-			command.name !== DelayPromqlParse.name &&
-			command.name !== "LabFetchPromqlDiscovery",
-	)
-	return Arr.reduce(discovered, { model: next.model, commands: [...step.commands, ...kept] }, seed)
+
+/** The PromQL state typed to `query`: parsed, the caret at its end, the list open where it completes. */
+const typedPromql = (promql: PromqlState, query: string, isOpen: boolean): PromqlState => {
+	const typed: PromqlState = {
+		...promql,
+		draft: { ...promql.draft, query },
+		parseSeq: 1,
+		isSettled: true,
+		parseError: promqlParseError(query),
+		caret: query.length,
+		completion: isOpen ? { activeIndex: 0 } : null,
+	}
+	const context = promqlContextOf(typed)
+	const requests = context === null ? [] : discoveryRequestsFor(context, typed.discovery, true)
+	return {
+		...typed,
+		discovery: {
+			requested: Arr.map(requests, discoveryKey),
+			entries: Rec.fromEntries(
+				Arr.map(
+					requests,
+					(request) => [discoveryKey(request), promqlLabDiscovery(request.label)] as const,
+				),
+			),
+		},
+	}
 }
 
-export const init = () => {
-	const opened = pageInit({ dashboardId: "dash_lab", widgetId: "rate", search: {} }, context)
-	const query = Arr.findFirst(Rec.toEntries(STATES), ([name]) => name === labState()).pipe(
-		Option.map(([, text]) => text),
-		Option.getOrUndefined,
-	)
-	return Arr.reduce(
-		[
-			Message.CompletedReadClock({ nowMs: NOW }),
-			Message.UpdatedDashboard({ orgId: context.orgId, maybeDocument: Option.some(document) }),
-			...(query === undefined ? [] : typed(query)),
-		],
-		{ model: opened.model, commands: offline(opened.commands) },
-		seed,
-	)
+/** The editor opened on the chart, then typed as `item`. */
+export const promqlLabSeed = (item: PromqlLabItem): WidgetEditorModel => {
+	const widget = Option.getOrThrow(Arr.head(PROMQL_LAB_BOARD.widgets))
+	const opened = { ...seededFrom(ENTRY_MODEL, PROMQL_LAB_BOARD, widget), nowMs: NOW }
+	return item === "chart" || opened.promql === null
+		? opened
+		: { ...opened, promql: typedPromql(opened.promql, TYPED[item], item !== "error") }
 }
 
-export const update = (model: Model, message: Message) => {
-	const next = pageUpdate(model, message, context)
-	return { model: next.model, commands: offline(next.commands) }
-}
+/** The page's reads and writes on the lab's board; writes and lookups the lab has no data for never answer. */
+export const promqlLabLayer = Layer.mergeAll(
+	LiveWidgetBoard.toLayer(() => Stream.make(PROMQL_LAB_BOARD)),
+	ReadWidgetPreview.toLayer(({ params }) => previewOf(params)),
+	ReadThemeColors.layer,
+	LoadChartRuntime.layer,
+	ReadSessionGrants.toLayer(() => Effect.succeed(Policy.allPermissions)),
+	ReadWidgetMetricKeys.toLayer(() => Effect.never),
+	ReadWidgetVariableOptions.toLayer(() => Effect.never),
+	ReadWidgetSuggestions.toLayer(() => Effect.never),
+	ListMetricOptions.toLayer(() => Effect.never),
+	ReadAutocompleteLookups.toLayer(() => Effect.never),
+	ReadWhereKeyValues.toLayer(() => Effect.never),
+	FetchPromqlDiscovery.toLayer(({ key, label }) =>
+		Effect.succeed(
+			WidgetEditorMessage.CompletedFetchPromqlDiscovery({
+				key,
+				result: Result.succeed(promqlLabDiscovery(label)),
+			}),
+		),
+	),
+	SaveDashboardWidget.toLayer(() => Effect.never),
+	GenerateListQueryId.toLayer(() => Effect.never),
+	GenerateEditorId.toLayer(() => Effect.never),
+)
 
-export const view = (model: Model, h: HtmlBuilder<Message>): Html => pageView(model, { context }, h)
+/** The page seeded as `item`, with the real app requests, for the shell lab's island. */
+export const promqlLabPage = (item: PromqlLabItem) =>
+	seededWidgetEditorPage(promqlLabSeed(item)).pipe(Component.provide([promqlLabLayer, ...appRequestsLayer]))

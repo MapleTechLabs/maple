@@ -1,4 +1,4 @@
-import { startOfDayInTimeZone } from "@maple/query-engine/datetime"
+import { startOfDayInTimeZone } from "@maple/query-client/datetime"
 import { isValidRawSql } from "@maple/domain/raw-sql"
 import {
 	AlertCheckDocument,
@@ -44,7 +44,7 @@ import {
 	buildTimeseriesQuerySpec,
 	createQueryDraft,
 	type QueryBuilderQueryDraft,
-} from "@maple/query-engine/query-builder"
+} from "@maple/query-client/query-builder"
 import { EMPTY_VALUE, formatErrorRate, formatLatency, formatNumber } from "@maple/ui/lib/format"
 import { getBrowserTimeZone } from "@maple/ui/lib/timezone"
 import {
@@ -218,7 +218,7 @@ export function formatSignalValue(signalType: AlertSignalType, value: number | n
 /** What decides a threshold's unit: the signal, and for builder rules the aggregation. */
 export type ThresholdSubject = {
 	readonly signalType: AlertSignalType
-	readonly queryBuilderDraft?: { readonly dataSource: string; readonly aggregation: string }
+	readonly queryBuilderDraft?: { readonly dataSource: string; readonly aggregation: string } | undefined
 }
 
 const isPercentSignal = (subject: ThresholdSubject): boolean =>

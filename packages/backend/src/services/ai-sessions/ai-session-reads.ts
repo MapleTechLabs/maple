@@ -56,13 +56,13 @@ import { WarehouseQueryService } from "@maple/backend/services/warehouse/Warehou
  * to both reads so a trace resolves to the same session in each.
  */
 const countedFilters = (payload: {
-	readonly vendorIds?: ReadonlyArray<string>
-	readonly serviceNames?: ReadonlyArray<string>
-	readonly deploymentEnvs?: ReadonlyArray<string>
-	readonly models?: ReadonlyArray<string>
-	readonly agentNames?: ReadonlyArray<string>
-	readonly toolNames?: ReadonlyArray<string>
-	readonly search?: string
+	readonly vendorIds?: ReadonlyArray<string> | undefined
+	readonly serviceNames?: ReadonlyArray<string> | undefined
+	readonly deploymentEnvs?: ReadonlyArray<string> | undefined
+	readonly models?: ReadonlyArray<string> | undefined
+	readonly agentNames?: ReadonlyArray<string> | undefined
+	readonly toolNames?: ReadonlyArray<string> | undefined
+	readonly search?: string | undefined
 }) => ({
 	vendorIds: payload.vendorIds,
 	serviceNames: payload.serviceNames,
@@ -198,6 +198,7 @@ export const listAiSessions = Effect.fn("AiSessionReads.list")(function* (
 		llmCallsMax: payload.llmCallsMax,
 		toolCallsMin: payload.toolCallsMin,
 		toolCallsMax: payload.toolCallsMax,
+		evaluation: payload.evaluation,
 		sortBy: payload.sortBy,
 		sortDir: payload.sortDir,
 	}
@@ -337,7 +338,7 @@ export const readAiSessionFacets = Effect.fn("AiSessionReads.facets")(function* 
 ) {
 	const warehouse = yield* WarehouseQueryService
 	yield* Effect.annotateCurrentSpan({ orgId: tenant.orgId })
-	const compiled = CH.compileUnion(Integrations.aiSessionFacetsQuery(), {
+	const compiled = CH.compile(Integrations.aiSessionFacetsQuery(), {
 		orgId: tenant.orgId,
 		startTime: payload.startTime,
 		endTime: payload.endTime,
@@ -346,7 +347,7 @@ export const readAiSessionFacets = Effect.fn("AiSessionReads.facets")(function* 
 		profile: "list",
 		context: "aiSessionsFacets",
 	})
-	// One UNION ALL result carrying every dimension, split by facetType.
+	// Single-scan result carrying every dimension, split by facetType.
 	const pick = (facetType: Integrations.AiSessionFacetType) =>
 		Arr.map(
 			Arr.filter(rows, (row) => row.facetType === facetType),
@@ -413,61 +414,72 @@ export const readAiSessionSpans = Effect.fn("AiSessionReads.spans")(function* (
 		return new GetAiSessionSpansResponse({ data: [] })
 	}
 	const limit = payload.limit ?? AI_SESSION_SPANS_MAX_SPANS
-	// One row past the page: the extra row is what distinguishes a
-	// session that exactly fills the page from one with a page after.
-	const opts = {
-		limit: limit + 1,
-		scope: payload.scope,
-		after: payload.after,
-	}
-	const rowSchema = { rowSchema: Integrations.aiSessionSpansRowSchema }
 	const context =
 		payload.traceIds !== undefined
 			? "aiTracesSpans"
 			: traceId === undefined
 				? "aiSessionSpans"
 				: "aiTraceSpans"
-	const compiled =
-		payload.traceIds !== undefined
-			? CH.compile(
-					Integrations.aiTraceSpansQuery({ ...opts, traceIds: payload.traceIds }),
-					{ orgId: tenant.orgId, ...window },
-					rowSchema,
-				)
-			: traceId === undefined
+	const readRows = (fetch: number) => {
+		const opts = {
+			limit: fetch,
+			scope: payload.scope,
+			after: payload.after,
+		}
+		const rowSchema = { rowSchema: Integrations.aiSessionSpansRowSchema }
+		const compiled =
+			payload.traceIds !== undefined
 				? CH.compile(
-						Integrations.aiSessionSpansQuery(opts),
-						{ orgId: tenant.orgId, sessionId: payload.sessionId, ...window },
+						Integrations.aiTraceSpansQuery({ ...opts, traceIds: payload.traceIds }),
+						{ orgId: tenant.orgId, ...window },
 						rowSchema,
 					)
-				: CH.compile(
-						Integrations.aiTraceSpansQuery(opts),
-						{ orgId: tenant.orgId, traceId, ...window },
-						rowSchema,
-					)
-	const rows = yield* warehouse
-		.compiledQueryBounded(tenant, compiled, {
-			profile: "list",
-			context,
-			responseLimits: {
-				maxRows: limit + 1,
-				maxBytes: MAX_AI_SESSION_SPANS_RESPONSE_BYTES,
-			},
-		})
-		.pipe(
-			Effect.catchTag("@maple/query-engine/execution/WarehouseResponseLimitError", () =>
-				Effect.fail(
-					new AiSessionTooLargeError({
-						sessionId: payload.sessionId,
-						message: "AI session spans exceeded the response byte limit.",
-					}),
+				: traceId === undefined
+					? CH.compile(
+							Integrations.aiSessionSpansQuery(opts),
+							{ orgId: tenant.orgId, sessionId: payload.sessionId, ...window },
+							rowSchema,
+						)
+					: CH.compile(
+							Integrations.aiTraceSpansQuery(opts),
+							{ orgId: tenant.orgId, traceId, ...window },
+							rowSchema,
+						)
+		return warehouse
+			.compiledQueryBounded(tenant, compiled, {
+				profile: "list",
+				context,
+				responseLimits: {
+					maxRows: fetch,
+					maxBytes: MAX_AI_SESSION_SPANS_RESPONSE_BYTES,
+				},
+			})
+			.pipe(
+				Effect.catchTag("@maple/query-engine/execution/WarehouseResponseLimitError", () =>
+					Effect.fail(
+						new AiSessionTooLargeError({
+							sessionId: payload.sessionId,
+							message: "AI session spans exceeded the response byte limit.",
+						}),
+					),
 				),
-			),
-		)
+			)
+	}
+	// One row past the page tells a full last page from one with more after it. A one-span page
+	// whose lookahead row alone breaks the byte cap is read again without it, keeping its cursor.
+	const lookahead = yield* readRows(limit + 1).pipe(
+		Effect.map((rows) => ({ rows, assumeMore: false })),
+		Effect.catchTag("@maple/http/ai-sessions/AiSessionTooLargeError", (error) =>
+			limit === 1
+				? readRows(1).pipe(Effect.map((rows) => ({ rows, assumeMore: true })))
+				: Effect.fail(error),
+		),
+	)
+	const rows = lookahead.rows
 	const page = rows.slice(0, limit)
 	const last = page[page.length - 1]
 	const nextCursor =
-		rows.length > limit && last !== undefined
+		(rows.length > limit || (lookahead.assumeMore && rows.length === limit)) && last !== undefined
 			? { timestamp: last.timestamp, spanId: last.spanId }
 			: undefined
 	yield* Effect.annotateCurrentSpan({
@@ -849,12 +861,12 @@ export const readAiToolErrorSamples = Effect.fn("AiSessionReads.toolErrorSamples
  * so which one is drawn is a choice the client makes without a round trip.
  */
 const toolsSelection = (payload: {
-	readonly tool?: string
-	readonly model?: string
-	readonly service?: string
-	readonly env?: string
-	readonly search?: string
-	readonly failingOnly?: boolean
+	readonly tool?: string | undefined
+	readonly model?: string | undefined
+	readonly service?: string | undefined
+	readonly env?: string | undefined
+	readonly search?: string | undefined
+	readonly failingOnly?: boolean | undefined
 }) => ({
 	tool: payload.tool,
 	model: payload.model,

@@ -28,6 +28,7 @@ export function registerDbQueryVolumeTool(server: McpToolRegistrar) {
 		}),
 		aliases: P.SERVICE_ALIASES,
 		hints: { readOnly: true },
+		permission: "telemetry:read",
 		phrases: ["Ranking database queries"],
 		handler: Effect.fn("McpTool.dbQueryVolume")(function* (params) {
 			const { st, et } = yield* WINDOW.resolve(params, TOOL)
@@ -43,9 +44,11 @@ export function registerDbQueryVolumeTool(server: McpToolRegistrar) {
 					const executor = yield* WarehouseExecutor
 					const compiled = CH.compile(
 						CH.dbQueryVolumeQuery({
-							serviceName: params.service,
-							dbSystem: params.db_system,
-							deploymentEnv: params.environment,
+							...(params.service === undefined ? undefined : { serviceName: params.service }),
+							...(params.db_system === undefined ? undefined : { dbSystem: params.db_system }),
+							...(params.environment === undefined
+								? undefined
+								: { deploymentEnv: params.environment }),
 							limit: params.limit,
 						}),
 						{ orgId: executor.orgId, startTime: st, endTime: et },

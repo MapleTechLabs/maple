@@ -29,24 +29,24 @@ export type SpanData = typeof SpanData.Type
 export interface SpanNodeData extends SpanData {
 	readonly children: ReadonlyArray<SpanNodeData>
 	readonly depth: number
-	readonly isMissing?: boolean | undefined
-	readonly clockSkewMs?: number | undefined
+	readonly isMissing?: boolean
+	readonly clockSkewMs?: number
 }
 
 /** The encoded side: ids are plain strings on the wire. */
 interface SpanNodeEncoded extends Omit<typeof SpanData.Encoded, "children"> {
 	readonly children: ReadonlyArray<SpanNodeEncoded>
 	readonly depth: number
-	readonly isMissing?: boolean | undefined
-	readonly clockSkewMs?: number | undefined
+	readonly isMissing?: boolean
+	readonly clockSkewMs?: number
 }
 
 export const SpanNodeData: Schema.Codec<SpanNodeData, SpanNodeEncoded> = Schema.Struct({
 	...spanFields,
 	children: Schema.Array(Schema.suspend((): Schema.Codec<SpanNodeData, SpanNodeEncoded> => SpanNodeData)),
 	depth: Schema.Number,
-	isMissing: Schema.optional(Schema.Boolean),
-	clockSkewMs: Schema.optional(Schema.Number),
+	isMissing: Schema.optionalKey(Schema.Boolean),
+	clockSkewMs: Schema.optionalKey(Schema.Number),
 })
 
 export const TraceData = Schema.Struct({
@@ -64,13 +64,32 @@ const TimelineEvent = Schema.Struct({ name: Schema.String, offsetMs: Schema.Numb
 export const SpanEvents = Schema.Record(Schema.String, Schema.Array(TimelineEvent))
 export type SpanEvents = typeof SpanEvents.Type
 
+const spanNodes = new WeakMap<SpanNodeData, SpanNode>()
+
 /**
  * The trace helpers take mutable `SpanNode`s; the Model's tree is readonly. They never mutate
- * what they are given, so the tree is copied once at the boundary into their shape.
+ * what they are given, so each node is copied once into their shape and the copy is shared.
  */
-export const toSpanNode = (node: SpanNodeData): SpanNode => ({
-	...node,
-	spanAttributes: { ...node.spanAttributes },
-	resourceAttributes: { ...node.resourceAttributes },
-	children: Arr.map(node.children, toSpanNode),
-})
+export const toSpanNode = (node: SpanNodeData): SpanNode => {
+	const cached = spanNodes.get(node)
+	if (cached !== undefined) return cached
+	const copy: SpanNode = {
+		...node,
+		spanAttributes: { ...node.spanAttributes },
+		resourceAttributes: { ...node.resourceAttributes },
+		children: Arr.map(node.children, toSpanNode),
+	}
+	spanNodes.set(node, copy)
+	return copy
+}
+
+const rootNodes = new WeakMap<ReadonlyArray<SpanNodeData>, Array<SpanNode>>()
+
+/** The roots in the helpers' shape, copied once per tree. */
+export const toSpanNodes = (rootSpans: ReadonlyArray<SpanNodeData>): Array<SpanNode> => {
+	const cached = rootNodes.get(rootSpans)
+	if (cached !== undefined) return cached
+	const nodes = Arr.map(rootSpans, toSpanNode)
+	rootNodes.set(rootSpans, nodes)
+	return nodes
+}

@@ -61,10 +61,11 @@ describe("upsertWithSource", () => {
 					),
 				)
 			const created = yield* upsert(null)
+			assert.exists(created)
 			assert.lengthOf(yield* sourceIds(testDb), 1)
-			const reused = yield* upsert(created?.sourceId ?? null)
-			assert.strictEqual(reused?.sourceId, created?.sourceId)
-			assert.deepStrictEqual(yield* sourceIds(testDb), [created?.sourceId])
+			const reused = yield* upsert(created.sourceId)
+			assert.strictEqual(reused?.sourceId, created.sourceId)
+			assert.deepStrictEqual(yield* sourceIds(testDb), [created.sourceId])
 		}).pipe(Effect.provide(testDb.layer))
 	})
 

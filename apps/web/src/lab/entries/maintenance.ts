@@ -1,16 +1,21 @@
-import { defineShellLab } from "../shell-lab"
-import { breadcrumbs, Flags, flags, init, Message, Model, update, view } from "../maintenance-lab"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { stateOf } from "../../pages/alerts/hub/states"
+import { hubNativeLab } from "../hub-native-lab"
 
-// `/lab/maintenance`: maintenance windows in the alerts hub, their dialog and filtered silences (`?state=`).
+// `/lab/maintenance?item=`: maintenance windows (Effect UI): the section populated and empty, the
+// window dialog new and editing, a delete, and the Silences section unfiltered and filtered to one
+// window.
 
-export const lab = defineShellLab("Maintenance windows", {
-	Model,
-	Message,
-	Flags,
-	flags,
-	init,
-	update,
-	view,
-	currentPath: "/lab/maintenance",
-	breadcrumbs,
+export const lab = hubNativeLab("Maintenance windows", {
+	path: "/lab/maintenance",
+	items: [
+		["list", stateOf("maintenance")],
+		["empty", stateOf("maintenance-empty")],
+		["dialog-new", stateOf("dialog-new-window")],
+		["dialog-edit", stateOf("dialog-edit-window")],
+		["delete", stateOf("dialog-delete-window")],
+		["silences", stateOf("silences")],
+		["silences-filtered", stateOf("silences-window")],
+	],
 })

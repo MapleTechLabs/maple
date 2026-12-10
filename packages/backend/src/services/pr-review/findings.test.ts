@@ -4,6 +4,7 @@ import {
 	capUnsourcedPrivacyCriticals,
 	findingSettlers,
 	followUpScope,
+	generatedPathsFromGitattributes,
 	latestReplies,
 	ignoredPathsInKickoff,
 	mergeSavedFindings,
@@ -19,7 +20,7 @@ import {
 	withoutRepeats,
 	wordSettledIssues,
 } from "./findings"
-import { Array as Arr } from "effect"
+import { Array as Arr, String as Str } from "effect"
 
 const tracked = (overrides: Partial<TrackedFinding> = {}): TrackedFinding => ({
 	id: "row-1",
@@ -382,7 +383,113 @@ describe("pathIgnored", () => {
 	})
 })
 
+describe("generatedPathsFromGitattributes", () => {
+	it("reads the paths marked linguist-generated as ignore patterns", () => {
+		const patterns = generatedPathsFromGitattributes(
+			Arr.join(
+				[
+					"# generated",
+					"**/__parity__/** linguist-generated=true",
+					"apps/ios/openapi.json linguist-generated",
+					"/schema.json linguist-generated=true",
+					"*.snap linguist-generated",
+					"routeTree.gen.ts linguist-generated=true",
+					"docs/** linguist-documentation",
+					"!keep.ts linguist-generated",
+					"*.ts text eol=lf",
+				],
+				"\n",
+			),
+		)
+		assert.deepStrictEqual(patterns, [
+			"**/__parity__/**",
+			"apps/ios/openapi.json",
+			"schema.json",
+			"*.snap",
+			"**/routeTree.gen.ts",
+		])
+		assert.isTrue(pathIgnored("apps/web/src/native/pages/users/__parity__/analytics.html", patterns))
+		assert.isTrue(pathIgnored("apps/web/src/routeTree.gen.ts", patterns))
+		assert.isFalse(pathIgnored("apps/web/src/native/pages/users/AnalyticsView.ts", patterns))
+	})
+
+	it("leaves out a pattern the settings schema would refuse", () => {
+		const long = `${Str.repeat(200)("a")}.json`
+		assert.deepStrictEqual(generatedPathsFromGitattributes(`src/${long} linguist-generated\n`), [])
+		assert.deepStrictEqual(generatedPathsFromGitattributes(`${long} linguist-generated\n`), [])
+	})
+
+	it("marks nothing when a later line unmarks a path", () => {
+		for (const unset of ["-linguist-generated", "linguist-generated=false", "!linguist-generated"])
+			assert.deepStrictEqual(
+				generatedPathsFromGitattributes(`src/** linguist-generated\nsrc/manual.ts ${unset}\n`),
+				[],
+			)
+	})
+
+	it("ignores an unset named in a comment", () => {
+		assert.deepStrictEqual(
+			generatedPathsFromGitattributes(
+				"# Use -linguist-generated to unmark\nsrc/gen/** linguist-generated\n",
+			),
+			["src/gen/**"],
+		)
+	})
+
+	it("reads nothing from a file without generated paths", () => {
+		assert.deepStrictEqual(generatedPathsFromGitattributes("* text=auto\n"), [])
+	})
+})
+
 describe("renderFollowUp", () => {
+	it("keeps files the last pass left unread in the next pass's scope", () => {
+		const kickoff = Arr.join(
+			renderFollowUp({
+				previousSha: "abcdef1234",
+				changes: { paths: ["src/a.ts"], rewritten: false },
+				unread: ["src/b.ts", "src/a.ts"],
+				open: [],
+			}),
+			"\n",
+		)
+		assert.deepStrictEqual(followUpScope(kickoff), ["src/a.ts", "src/b.ts"])
+		assert.include(kickoff, "files the last review left unread")
+	})
+
+	it.each([
+		["changed files", 80, 1],
+		["files left unread", 1, 80],
+	])("asks for the whole diff when %s outnumber the listing", (_label, changedCount, unreadCount) => {
+		const kickoff = Arr.join(
+			renderFollowUp({
+				previousSha: "abcdef1234",
+				changes: {
+					paths: Arr.makeBy(changedCount, (i) => `src/changed-${i}.ts`),
+					rewritten: false,
+				},
+				unread: Arr.makeBy(unreadCount, (i) => `src/unread-${i}.ts`),
+				open: [],
+			}),
+			"\n",
+		)
+		// No scope: every reviewed file is due, the changed ones and the unread ones alike.
+		assert.isUndefined(followUpScope(kickoff))
+		assert.include(kickoff, "review the whole diff")
+	})
+
+	it("is not 'nothing changed' while an unread file is still due", () => {
+		const kickoff = Arr.join(
+			renderFollowUp({
+				previousSha: "abcdef1234",
+				changes: { paths: [], rewritten: false },
+				unread: ["src/b.ts"],
+				open: [],
+			}),
+			"\n",
+		)
+		assert.deepStrictEqual(followUpScope(kickoff), ["src/b.ts"])
+	})
+
 	it("names the changed files and the open handles, and asks for a judgement per finding", () => {
 		const text = Arr.join(
 			renderFollowUp({
@@ -417,7 +524,7 @@ describe("renderFollowUp", () => {
 			previousSha: "abcdef1234",
 			changes: { paths: ["src/a.ts"], rewritten: false },
 			open: [],
-			recheck: true,
+			recheck: "defect",
 		})
 		assert.include(Arr.join(followUp, "\n"), "review the whole diff")
 		assert.isUndefined(followUpScope(Arr.join(["Review pull request #7.", ...followUp], "\n")))
@@ -488,9 +595,11 @@ describe("followUpScope", () => {
 		assert.isUndefined(followUpScope(kickoff(undefined, true)))
 	})
 
-	it("reads back the listed files when the list is cut", () => {
+	it("names no scope when more files changed than the list holds, so every file is due", () => {
 		const paths = Array.from({ length: 70 }, (_, i) => `src/f${i}.ts`)
-		assert.deepEqual(followUpScope(kickoff(paths)), paths.slice(0, 60))
+		assert.isUndefined(followUpScope(kickoff(paths)))
+		const listed = paths.slice(0, 60)
+		assert.deepEqual(followUpScope(kickoff(listed)), listed)
 	})
 
 	it("is empty when nothing changed and undefined when the kickoff names no scope", () => {

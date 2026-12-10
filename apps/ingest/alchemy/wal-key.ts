@@ -28,32 +28,46 @@ const ADMIN_ACTIONS = [
 const accountOf = (roleArn: string) => roleArn.split(":")[4] ?? ""
 
 /**
- * The WAL key's policy: `users` may encrypt and decrypt through S3 in `region`, and nobody
- * else may use the key at all. `users[0]` is the gateway's task role.
+ * The WAL key's policy: only the gateway's task role may encrypt and decrypt through S3 in
+ * `region` for `bucketName`, and nobody else may use the key for data operations at all.
+ *
+ * `kms:EncryptionContext:aws:s3:arn` carries the bucket ARN when S3 Bucket Keys are enabled
+ * (`bucketKeyEnabled: true`) and the object ARN (`bucket/*`) for object-level keys, so both
+ * forms for this bucket are permitted.
  */
 export const walKeyPolicy = ({
 	region,
-	users,
+	bucketName,
+	taskRoleArn,
 }: {
 	region: string
-	users: readonly [string, ...string[]]
+	bucketName: string
+	taskRoleArn: string
 }): PolicyDocument => ({
 	Version: "2012-10-17",
 	Statement: [
 		{
 			Sid: "KeyAdministration",
 			Effect: "Allow",
-			Principal: { AWS: `arn:aws:iam::${accountOf(users[0])}:root` },
+			Principal: { AWS: `arn:aws:iam::${accountOf(taskRoleArn)}:root` },
 			Action: ADMIN_ACTIONS,
 			Resource: "*",
 		},
 		{
 			Sid: "WalSegmentsThroughS3",
 			Effect: "Allow",
-			Principal: { AWS: [...users] },
-			Action: ["kms:Decrypt", "kms:GenerateDataKey", "kms:DescribeKey"],
+			Principal: { AWS: [taskRoleArn] },
+			Action: ["kms:Decrypt", "kms:GenerateDataKey"],
 			Resource: "*",
-			Condition: { StringEquals: { "kms:ViaService": `s3.${region}.amazonaws.com` } },
+			Condition: {
+				StringEquals: { "kms:ViaService": `s3.${region}.amazonaws.com` },
+				ArnLike: {
+					"kms:EncryptionContext:aws:s3:arn": [
+						`arn:aws:s3:::${bucketName}`,
+						`arn:aws:s3:::${bucketName}/*`,
+					],
+				},
+			},
 		},
 	],
 })

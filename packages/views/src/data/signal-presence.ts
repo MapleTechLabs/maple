@@ -1,5 +1,5 @@
 import { Option, Schema } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { LoadFailure } from "./load-failure"
 
 // Whether a signal ever reached the store, so an empty list can tell "never connected" from

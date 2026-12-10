@@ -20,11 +20,23 @@ export type SearchConsoleSortKey = (typeof SEARCH_CONSOLE_SORT_KEYS)[number]
 /** Optional narrowing shared by the page and query lists. Values are inlined as escaped literals. */
 export interface SearchConsoleFilters {
 	/** Lowercase ISO 3166 alpha-3, as Google reports it. */
-	readonly country?: string
-	readonly device?: string
+	readonly country?: string | undefined
+	readonly device?: string | undefined
 	/** A full page URL. */
-	readonly page?: string
-	readonly query?: string
+	readonly page?: string | undefined
+	readonly query?: string | undefined
+}
+
+/**
+ * The page URL as given, plus its path with one trailing slash added or removed. Google reports
+ * whichever form it crawled, so `https://acme.dev/docs` and `https://acme.dev/docs/` are the same
+ * page split across two rows. The query string and fragment are kept as they are.
+ */
+export const pageUrlVariants = (page: string): ReadonlyArray<string> => {
+	const path = Str.replace(/[?#][\s\S]*$/, "")(page)
+	const rest = Str.slice(path.length)(page)
+	const toggled = Str.endsWith("/")(path) ? Str.slice(0, -1)(path) : `${path}/`
+	return [page, `${toggled}${rest}`]
 }
 
 type DailyAccessor = ColumnAccessor<typeof Datasources.searchConsoleDaily.columns>
@@ -51,7 +63,7 @@ function dailyWhere(
 		$.Date.lte(utcSecondsParam("endDate")),
 		CH.when(filters.country, (v: string) => $.Country.eq(v)),
 		CH.when(filters.device, (v: string) => $.Device.eq(v)),
-		CH.when(filters.page, (v: string) => $.Page.eq(v)),
+		CH.when(filters.page, (v: string) => CH.inList($.Page, pageUrlVariants(v))),
 		CH.when(filters.query, (v: string) => $.Query.eq(v)),
 	]
 }
@@ -207,10 +219,10 @@ export function searchConsoleTimeseriesQuery() {
 }
 
 export interface SearchConsoleSortOpts {
-	readonly sortBy?: SearchConsoleSortKey
+	readonly sortBy?: SearchConsoleSortKey | undefined
 	/** Defaults to descending, except position, where lower is better. */
-	readonly sortDir?: "asc" | "desc"
-	readonly limit?: number
+	readonly sortDir?: "asc" | "desc" | undefined
+	readonly limit?: number | undefined
 }
 
 export interface SearchConsoleListOpts extends SearchConsoleFilters, SearchConsoleSortOpts {}
@@ -218,7 +230,7 @@ export interface SearchConsoleListOpts extends SearchConsoleFilters, SearchConso
 /** The page grain has no query, country or device, so a page list narrows by page only. */
 export interface SearchConsolePageListOpts extends SearchConsoleSortOpts {
 	/** A full page URL. */
-	readonly page?: string
+	readonly page?: string | undefined
 }
 
 const sortDirOf = (opts: SearchConsoleSortOpts): "asc" | "desc" =>

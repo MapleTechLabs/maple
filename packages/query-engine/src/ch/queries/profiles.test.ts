@@ -2,12 +2,7 @@ import { describe, expect, it } from "@effect/vitest"
 import { String as Str } from "effect"
 import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
 import { OrgId } from "@maple/domain"
-import {
-	PROFILE_STACKS_CAP,
-	profileSampleTypesQuery,
-	profileStacksQuery,
-	profileTimeseriesQuery,
-} from "./profiles"
+import { PROFILE_STACKS_CAP, profileSampleTypesQuery, profileStacksQuery } from "./profiles"
 
 // What the queries return is exercised against real rows through Maple Local's embedded
 // ClickHouse; these pin the scoping every read depends on.
@@ -30,15 +25,12 @@ const compiled = {
 		oneLine(compileUnsafe(profileStacksQuery(opts), params).sql),
 	types: (opts: Parameters<typeof profileSampleTypesQuery>[0]) =>
 		oneLine(compileUnsafe(profileSampleTypesQuery(opts), params).sql),
-	timeseries: (opts: Parameters<typeof profileTimeseriesQuery>[0]) =>
-		oneLine(compileUnsafe(profileTimeseriesQuery(opts), params).sql),
 }
 
 describe("profile queries", () => {
 	it.each([
 		["stacks", compiled.stacks({ service: true })],
 		["sample types", compiled.types({ service: true })],
-		["timeseries", compiled.timeseries({ service: true })],
 	])("%s read only the caller's org, service and window", (_name, sql) => {
 		expect(sql).toContain("profiles.OrgId = 'org_1'")
 		expect(sql).toContain("profiles.ServiceName = 'checkout'")
@@ -60,9 +52,6 @@ describe("profile queries", () => {
 		const sql = compiled.stacks({ service: true, unit: true })
 		expect(sql).toContain("profiles.SampleType = 'cpu'")
 		expect(sql).toContain("profiles.SampleUnit = 'nanoseconds'")
-		expect(compiled.timeseries({ service: true, unit: true })).toContain(
-			"profiles.SampleUnit = 'nanoseconds'",
-		)
 	})
 
 	it("lists a sample type once per unit, so two units of one type are never added together", () => {

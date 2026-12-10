@@ -1,5 +1,62 @@
 # @maple-dev/alchemy
 
+## 0.9.0
+
+### Minor Changes
+
+- 56e5835: `Maple.recordDeploys(store)` wraps a stack's state store so each deploy shows on Maple's Deployments page, with its release, outcome and resource graph, and no CI step. Writes go to your store untouched. Maple receives resource identity and wiring (never props, outputs or secrets) and the CI run's commit, actor and URL. Runs that change nothing (dev, plan, destroy, a no-change deploy) are not recorded. A missing `MAPLE_API_KEY` or an unreachable API is a warning, never a failed deploy.
+
+    `Maple.recordDeploysWith(api, options)(store)` does the same with a Maple client you build yourself, for a key read from your own secrets setup rather than `MAPLE_API_KEY`.
+
+## 0.8.4
+
+### Patch Changes
+
+- Updated dependencies [6d3cab7]
+- Updated dependencies [de6ecda]
+- Updated dependencies [4d8088d]
+    - @maple-dev/effect-sdk@0.18.0
+
+## 0.8.3
+
+### Patch Changes
+
+- Updated dependencies [6794ee4]
+- Updated dependencies [0f0d253]
+    - @maple-dev/effect-sdk@0.17.2
+
+## 0.8.2
+
+### Patch Changes
+
+- Updated dependencies [edb4a4c]
+- Updated dependencies [c50dd39]
+- Updated dependencies [c50dd39]
+    - @maple-dev/effect-sdk@0.17.1
+
+## 0.8.1
+
+### Patch Changes
+
+- 262e616: New package `@maple-dev/vite`: `mapleSourceMaps()` source maps for any Vite build, no Alchemy needed. It turns on hidden source maps, gives each built JS file a debug id, moves the maps out of the deployed output and uploads them to Maple at the end of `vite build`, with `MAPLE_API_KEY` (or `apiKey`). Without a key it warns and keeps the maps on disk; `failOnError` fails the build on a failed upload. `@maple-dev/alchemy` shares the same plugin core and upload planning, with no behaviour change.
+- Updated dependencies [01a97f2]
+    - @maple-dev/effect-sdk@0.17.0
+
+## 0.8.0
+
+### Minor Changes
+
+- 6cfae23: Automatic source map uploads. `@maple-dev/alchemy/vite` exports `mapleSourceMaps()`, a Vite plugin that turns on hidden source maps, gives each built JS file a debug id and moves the maps out of the deployed output into `.maple/sourcemaps/<outDir>` with a manifest. The new `Maple.SourceMaps` resource uploads them through `POST /v2/source_maps` after the build, again only when the maps changed; deleting it keeps the uploaded maps, which earlier releases still need. `matchBy: "release"` uploads without debug ids, for telemetry that reports none. `MapleApiContract` gains `upload` for raw request bodies.
+
+## 0.7.1
+
+### Patch Changes
+
+- Updated dependencies [a49f40c]
+- Updated dependencies [0aec646]
+- Updated dependencies [7601363]
+    - @maple-dev/effect-sdk@0.16.0
+
 ## 0.7.0
 
 ### Minor Changes

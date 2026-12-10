@@ -1,12 +1,10 @@
 import * as Retry from "@distilled.cloud/aws/Retry"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { ENABLED_ORGANIZATION_FEATURE_FLAGS } from "@maple/domain/organization-feature-flags"
 import { AwsAccountId, type AwsModule, AwsRegion, OrgId, UserId } from "@maple/primitives"
-import { Array as Arr, ConfigProvider, Effect, Layer, Option, Schema, String as Str } from "effect"
+import { Array as Arr, ConfigProvider, Effect, Layer, Schema, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { HttpClient } from "effect/http"
 import { Env } from "@maple/backend/platform/Env"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import { AwsConnectionService } from "../integrations/AwsConnectionService"
 import { MAPLE_TEST_OIDC_KEY, makeFakeAws } from "../integrations/aws/fake-aws"
@@ -48,11 +46,6 @@ const makeWorld = () => {
 	const testDb = createTestDb(trackedDbs)
 	const sts = makeFakeAws()
 	const aws = makeFakeAwsSecurity(sts.client)
-	const rolledOut = new Set<OrgId>([orgId])
-	const flagsOf = (org: OrgId) => ({
-		...ENABLED_ORGANIZATION_FEATURE_FLAGS,
-		cloudSecurity: rolledOut.has(org),
-	})
 	const audit: Array<{ readonly orgId: OrgId; readonly event: AuditTrailEvent }> = []
 	const layer = Layer.mergeAll(
 		Layer.effect(AwsSecurityFindingsService, AwsSecurityFindingsService.make),
@@ -70,18 +63,12 @@ const makeWorld = () => {
 				providerStats: () => Effect.die("unused"),
 			}),
 		),
-		Layer.provide(
-			Layer.succeed(OrganizationFeatureFlagsService, {
-				flags: (org) => Effect.sync(() => flagsOf(org)),
-				known: (org) => Effect.sync(() => Option.some(flagsOf(org))),
-			}),
-		),
 		Layer.provide(testDb.layer),
 		Layer.provide(Env.layer),
 		Layer.provide(Layer.succeed(HttpClient.HttpClient, aws.client)),
 		Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(config))),
 	)
-	return { testDb, sts, aws, rolledOut, audit, layer }
+	return { testDb, sts, aws, audit, layer }
 }
 
 type World = ReturnType<typeof makeWorld>
@@ -255,7 +242,7 @@ describe("AwsSecurityFindingsService", () => {
 	it.effect("leaves out Security Hub's copies of the other services and closes passed controls", () => {
 		const world = makeWorld()
 		const at = Date.parse("2026-11-01T00:00:00Z")
-		const region = {
+		const region: Required<Pick<FakeRegion, "securityhub">> = {
 			securityhub: [
 				{
 					id: "sh-control",
@@ -304,6 +291,43 @@ describe("AwsSecurityFindingsService", () => {
 					["sh-passed", "resolved"],
 				],
 			)
+		}).pipe(Effect.provide(world.layer))
+	})
+
+	it.effect("reads failed checks first on a first read, so passes never use up their pages", () => {
+		const world = makeWorld()
+		const at = Date.parse("2026-11-01T00:00:00Z")
+		// More passes, all older, than a poll's pages hold; one failed check after them.
+		const passes = Arr.makeBy(2_100, (index) => ({
+			id: `sh-pass-${index}`,
+			productName: "Security Hub",
+			generatorId: "security-control/S3.8",
+			title: "S3 public access block",
+			label: "INFORMATIONAL",
+			updatedAtMs: at + index,
+			compliance: "PASSED" as const,
+		}))
+		world.aws.regions["us-east-1"] = {
+			securityhub: [
+				...passes,
+				{
+					id: "sh-failed",
+					productName: "Security Hub",
+					generatorId: "security-control/IAM.4",
+					title: "Root access key",
+					label: "CRITICAL",
+					updatedAtMs: at + 10_000,
+					compliance: "FAILED" as const,
+				},
+			],
+		}
+		return Effect.gen(function* () {
+			yield* connect(world)
+			yield* poll
+			const rows = yield* findingRows(world)
+			assert.isTrue(Arr.some(rows, (row) => row.finding_id === "sh-failed" && row.status === "active"))
+			// The passes take what pages are left: kept as evidence, up to where the read stopped.
+			assert.isTrue(Arr.some(rows, (row) => row.finding_id === "sh-pass-0"))
 		}).pipe(Effect.provide(world.layer))
 	})
 
@@ -358,6 +382,7 @@ describe("AwsSecurityFindingsService", () => {
 			yield* store.recordPush(
 				{
 					orgId,
+					provider: "aws" as const,
 					connectionId: connection.id,
 					region: Schema.decodeSync(AwsRegion)("us-east-1"),
 					source: "guardduty",
@@ -376,6 +401,7 @@ describe("AwsSecurityFindingsService", () => {
 			const usEast = Schema.decodeSync(AwsRegion)("us-east-1")
 			yield* store.recordServiceState({
 				orgId,
+				provider: "aws" as const,
 				connectionId: connection.id,
 				region: usEast,
 				source: "guardduty",
@@ -417,7 +443,7 @@ describe("AwsSecurityFindingsService", () => {
 		}).pipe(Effect.provide(world.layer))
 	})
 
-	it.effect("reads no findings outside the rollout or without the security grant", () => {
+	it.effect("reads no findings without the security grant", () => {
 		const world = makeWorld()
 		world.aws.regions["us-east-1"] = { guardduty: [sshBruteForce()] }
 		return Effect.gen(function* () {
@@ -435,19 +461,17 @@ describe("AwsSecurityFindingsService", () => {
 					"UPDATE aws_connections SET granted_modules = '[\"security\"]'::jsonb",
 				),
 			)
-			world.rolledOut.clear()
-			// Outside the rollout only the audit log is read, which the security policy also allows.
+			// The security policy also allows CloudTrail, so the audit log is read alongside the findings.
 			assert.strictEqual((yield* poll).connections, 1)
-			assert.isFalse(Arr.some(world.aws.requests, (request) => request.service === "guardduty"))
+			assert.isTrue(Arr.some(world.aws.requests, (request) => request.service === "guardduty"))
 			assert.isTrue(Arr.some(world.aws.requests, (request) => request.service === "cloudtrail"))
 		}).pipe(Effect.provide(world.layer))
 	})
-	it.effect("reads only CloudTrail for the audit module, outside the findings rollout too", () => {
+	it.effect("reads only CloudTrail for the audit module", () => {
 		const world = makeWorld()
 		world.aws.regions["us-east-1"] = { guardduty: [sshBruteForce()] }
 		return Effect.gen(function* () {
 			yield* connect(world, ["audit"], ["audit"])
-			world.rolledOut.clear()
 			assert.strictEqual((yield* poll).connections, 1)
 			assert.deepStrictEqual(Arr.dedupe(Arr.map(world.aws.requests, (request) => request.service)), [
 				"account",
@@ -627,7 +651,7 @@ describe("AwsSecurityFindingsService", () => {
 		}
 		// A newer finding moves the cursor past the control, so only the reconcile can see it again.
 		const newer = { ...control, id: "sh-2", generatorId: "S3.1", updatedAtMs: NOW - 60_000 }
-		const region = { securityhub: [control, newer] }
+		const region: Required<Pick<FakeRegion, "securityhub">> = { securityhub: [control, newer] }
 		world.aws.regions["us-east-1"] = region
 		return Effect.gen(function* () {
 			yield* connect(world)
@@ -770,7 +794,6 @@ describe("AwsSecurityFindingsService", () => {
 	it.effect("writes each org's findings only under that org and its own account", () => {
 		const world = makeWorld()
 		const otherOrg = Schema.decodeSync(OrgId)("org_other")
-		world.rolledOut.add(otherOrg)
 		world.aws.regions["us-east-1"] = {
 			guardduty: [
 				sshBruteForce({ id: "gd-a" }),
@@ -872,6 +895,7 @@ describe("AwsSecurityFindingsService", () => {
 			const store = yield* CloudSecurityStore
 			yield* store.recordServiceState({
 				orgId,
+				provider: "aws" as const,
 				connectionId: connection.id,
 				region: Schema.decodeSync(AwsRegion)("us-east-1"),
 				source: "cloudtrail",
@@ -948,6 +972,7 @@ describe("AwsSecurityFindingsService", () => {
 			const store = yield* CloudSecurityStore
 			yield* store.recordServiceState({
 				orgId,
+				provider: "aws" as const,
 				connectionId: connection.id,
 				region: Schema.decodeSync(AwsRegion)("us-east-1"),
 				source: "cloudtrail",
@@ -996,6 +1021,7 @@ describe("AwsSecurityFindingsService", () => {
 			const store = yield* CloudSecurityStore
 			yield* store.recordServiceState({
 				orgId,
+				provider: "aws" as const,
 				connectionId: connection.id,
 				region: Schema.decodeSync(AwsRegion)("us-east-1"),
 				source: "cloudtrail",
@@ -1060,7 +1086,7 @@ describe("AwsSecurityFindingsService", () => {
 			updatedAtMs: NOW - 3600_000,
 		}
 		const newer = { ...control, id: "sh-2", generatorId: "S3.1", updatedAtMs: NOW - 60_000 }
-		const region = { securityhub: [control, newer] }
+		const region: Required<Pick<FakeRegion, "securityhub">> = { securityhub: [control, newer] }
 		world.aws.regions["us-east-1"] = region
 		return Effect.gen(function* () {
 			yield* connect(world)

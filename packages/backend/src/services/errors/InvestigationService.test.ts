@@ -1,3 +1,4 @@
+import * as Policy from "@maple/domain/policy"
 import { randomUUID } from "node:crypto"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { Cause, ConfigProvider, Effect, Exit, Layer, Schema, Array as Arr, Clock, Tracer } from "effect"
@@ -78,15 +79,17 @@ const makeLayer = () => makeHarness().layer
 
 const ORG = Schema.decodeSync(OrgId)("org_investigation_test")
 /** A manual start by a key or session nobody is named for. */
-const NOBODY = { userId: null, roles: [], mayReadDataSources: false } as const
+const NOBODY = { userId: null, roles: [], permissions: [], mayReadDataSources: false } as const
 const MEMBER = {
 	userId: Schema.decodeSync(UserId)("user_member"),
 	roles: [Schema.decodeSync(RoleName)("org:member")],
+	permissions: Policy.grantsOf(["org:member"]),
 	mayReadDataSources: true,
 }
 const ENGINEER = {
 	userId: Schema.decodeSync(UserId)("user_engineer"),
 	roles: [Schema.decodeSync(RoleName)("org:engineer")],
+	permissions: Policy.grantsOf(["org:engineer"]),
 	mayReadDataSources: true,
 }
 const asInvestigationId = Schema.decodeUnknownSync(InvestigationId)
@@ -440,6 +443,7 @@ describe("InvestigationService", () => {
 			yield* service.createAndStartInvestigation(ORG, NOBODY, freeformRequest("why is checkout slow"))
 			assert.lengthOf(events(), 1)
 			const [event] = events()
+			assert.isDefined(event)
 			assert.strictEqual(event.attributes.get("maple.product_event.group_id"), ORG)
 			assert.strictEqual(event.attributes.get("maple.product_event.prop.subject_type"), "freeform")
 			yield* service.createAndStartInvestigation(ORG, NOBODY, criticalIncidentRequest("err_once"))
@@ -540,7 +544,9 @@ describe("InvestigationService", () => {
 			)
 			assert.strictEqual(started.status, "investigating")
 			assert.lengthOf(chat.beginTurns, 1)
-			assert.include(chat.beginTurns[0].text, "err_incident")
+			const [turn] = chat.beginTurns
+			assert.isDefined(turn)
+			assert.include(turn.text, "err_incident")
 
 			const rows = yield* database.execute((db) =>
 				db.run(
@@ -572,6 +578,7 @@ describe("InvestigationService", () => {
 						kind: "person",
 						userId: ENGINEER.userId,
 						roles: ENGINEER.roles,
+						permissions: ENGINEER.permissions,
 						mayReadDataSources: false,
 					},
 				})
@@ -599,6 +606,7 @@ describe("InvestigationService", () => {
 					kind: "person",
 					userId: MEMBER.userId,
 					roles: ENGINEER.roles,
+					permissions: ENGINEER.permissions,
 					mayReadDataSources: true,
 				},
 			})
@@ -623,6 +631,7 @@ describe("InvestigationService", () => {
 					kind: "person",
 					userId: ENGINEER.userId,
 					roles: ENGINEER.roles,
+					permissions: ENGINEER.permissions,
 					mayReadDataSources: true,
 				},
 			})
@@ -924,9 +933,11 @@ describe("InvestigationService", () => {
 			// Labelled sections, not a bare JSON blob. The two facts the prompt opens
 			// by demanding — the interval and the identifiers — were being buried in
 			// one, and the model routinely skipped both.
-			assert.include(chat.beginTurns[0].text, "## Interval")
-			assert.include(chat.beginTurns[0].text, "err_autonomous_start")
-			assert.include(chat.beginTurns[0].text, '"snapshot"')
+			const [turn] = chat.beginTurns
+			assert.isDefined(turn)
+			assert.include(turn.text, "## Interval")
+			assert.include(turn.text, "err_autonomous_start")
+			assert.include(turn.text, '"snapshot"')
 
 			const database = yield* Database
 			const databaseRows = yield* database.execute((db) =>

@@ -14,12 +14,8 @@ import {
 	type FindingFilters,
 	matchesFilters,
 	postureText,
+	mcpRowOf,
 	rankFindings,
-	readCode,
-	readDependencies,
-	readExposure,
-	readRuntimes,
-	requireSecurityReader,
 	repositoryCoverage,
 	repositoryServicesOf,
 	runtimeArea,
@@ -27,7 +23,12 @@ import {
 	SEVERITY_FLOORS,
 	STATUS_FILTERS,
 	unreadRepository,
-} from "../lib/security"
+} from "@maple/backend/services/security/findings/rows"
+import { cloudArea, devicesArea } from "@maple/backend/services/security/findings/rows-stored"
+import {
+	cloudStatusesOf,
+	SecurityFindingsService,
+} from "@maple/backend/services/security/SecurityFindingsService"
 import { attackChainReasons } from "@maple/domain/security-telemetry"
 import type { McpToolRegistrar } from "./types"
 
@@ -41,6 +42,8 @@ const AREA_LABEL = {
 	dependencies: "Dependencies",
 	exposure: "Exposure",
 	runtimes: "Runtimes",
+	cloud: "Cloud",
+	devices: "Devices",
 } satisfies Record<SecurityArea, string>
 
 /** The call's filters as next-call arguments, so a follow-up keeps what the user asked for. */
@@ -68,12 +71,12 @@ const filterNotes = (results: ReadonlyArray<AreaResult>, filters: FindingFilters
 			: [
 					`${unmapped} code audit finding${unmapped === 1 ? " is" : "s are"} in a repository no production service is known to run (no service reports a commit of it), so the service filter leaves ${unmapped === 1 ? "it" : "them"} out.`,
 				]
-	const telemetry = count("exposure") + count("runtimes")
+	const perService = count("exposure") + count("runtimes") + count("cloud") + count("devices")
 	const repository =
-		filters.repository === undefined || telemetry === 0
+		filters.repository === undefined || perService === 0
 			? []
 			: [
-					`Exposure and runtime findings are per service, not per repository: the repository filter leaves out all ${telemetry}. Filter by service for those.`,
+					`Exposure, runtime, cloud and device findings are per service, resource or device, not per repository: the repository filter leaves out all ${perService}. Filter by service for those.`,
 				]
 	return [...service, ...repository]
 }
@@ -84,8 +87,9 @@ export function registerListSecurityFindingsTool(server: McpToolRegistrar) {
 		title: "List Security Findings",
 		description:
 			"Security Center findings, worst first: code audit vulnerabilities (`code`), vulnerable lockfile packages (`dependencies`), " +
-			"scanner probes services answered with a 2xx and who is scanning (`exposure`), outdated or CVE-affected runtimes (`runtimes`). " +
-			"No `area` gives an overview of all four; an `area` lists every finding with detail. " +
+			"scanner probes services answered with a 2xx and who is scanning (`exposure`), outdated or CVE-affected runtimes (`runtimes`), " +
+			"cloud provider findings (`cloud`) and failing device policies and device CVEs (`devices`). " +
+			"No `area` gives an overview of every area set up; an `area` lists every finding with detail. " +
 			"inspect_security_finding reads one finding or answers 'are we affected by CVE-...'.",
 		parameters: Schema.Struct({
 			area: P.optionalOneOf(
@@ -98,7 +102,7 @@ export function registerListSecurityFindingsTool(server: McpToolRegistrar) {
 			),
 			status: P.optionalOneOf(
 				STATUS_FILTERS,
-				"Triage state of code and dependency findings (default open). Telemetry findings are always current",
+				"Triage state of code, dependency and cloud findings (default open). Telemetry and device findings are always current",
 			),
 			repository: P.optionalText("Only code and dependency findings of this repository (owner/name)"),
 			service: P.service(
@@ -109,37 +113,46 @@ export function registerListSecurityFindingsTool(server: McpToolRegistrar) {
 			...WINDOW.fields,
 		}),
 		hints: { readOnly: true },
+		permission: "security:manage",
 		phrases: ["Checking security findings", "Reading the Security Center"],
 		handler: Effect.fn("McpTool.listSecurityFindings")(function* (params) {
 			const tenant = yield* CurrentMcpTenant
-			yield* requireSecurityReader(tenant)
 			const { st, et } = yield* WINDOW.resolve(params, TOOL)
 			const window = { startTime: st, endTime: et }
-			// A repository filter has nothing to keep in the per-service telemetry areas, so the overview skips them.
-			const telemetry = (area: SecurityArea) => area === "exposure" || area === "runtimes"
+			const findings = yield* SecurityFindingsService
+			// A repository filter has nothing to keep in the per-service areas, so the overview skips them.
+			const perService = (area: SecurityArea) => area !== "code" && area !== "dependencies"
 			const wanted = (area: SecurityArea) =>
 				params.area === undefined
-					? params.repository === undefined || !telemetry(area)
+					? params.repository === undefined || !perService(area)
 					: params.area === area
 			const skip = Effect.undefined
+			const status = params.status ?? "open"
 			// Code findings borrow the dependency scanner's repository-to-service join, so they read it too.
-			const [codeRead, dependencyRead, exposure, runtimes] = yield* Effect.all(
+			const [codeRead, dependencyRead, exposure, runtimes, cloud, devices] = yield* Effect.all(
 				[
-					wanted("code") ? readCode(tenant) : skip,
+					wanted("code") ? findings.readCode(tenant) : skip,
 					wanted("dependencies") || wanted("code")
-						? readDependencies(tenant, { repository: params.repository })
+						? findings.readDependencies(tenant, { repository: params.repository })
 						: skip,
-					wanted("exposure") ? readExposure(tenant, window) : skip,
-					wanted("runtimes") ? readRuntimes(tenant, window) : skip,
+					wanted("exposure") ? findings.readExposure(tenant, window) : skip,
+					wanted("runtimes") ? findings.readRuntimes(tenant, window) : skip,
+					wanted("cloud") ? findings.readCloud(tenant, cloudStatusesOf(status)) : skip,
+					wanted("devices") ? findings.readDevices(tenant) : skip,
 				],
-				{ concurrency: 4 },
+				{ concurrency: 6 },
 			)
 			const filters: FindingFilters = {
 				severity: params.severity,
-				status: params.status ?? "open",
+				status,
 				repository: params.repository,
 				service: params.service,
 			}
+			// Cloud and devices join the overview once the org has them set up; asked for by name, they always show.
+			const setUp = (result: AreaResult) =>
+				params.area !== undefined ||
+				(result.area !== "cloud" && result.area !== "devices") ||
+				(result.state !== "not_enabled" && result.state !== "not_connected")
 			const results = Arr.filter(
 				[
 					codeRead === undefined
@@ -150,8 +163,10 @@ export function registerListSecurityFindingsTool(server: McpToolRegistrar) {
 						: dependencyArea(dependencyRead),
 					exposure === undefined ? undefined : exposureArea(exposure),
 					runtimes === undefined ? undefined : runtimeArea(runtimes),
+					cloud === undefined ? undefined : cloudArea(cloud),
+					devices === undefined ? undefined : devicesArea(devices),
 				],
-				(result) => result !== undefined,
+				(result): result is AreaResult => result !== undefined && setUp(result),
 			)
 			const matched = Arr.map(results, (result) =>
 				Arr.filter(result.rows, (row) => matchesFilters(row, filters)),
@@ -197,7 +212,10 @@ export function registerListSecurityFindingsTool(server: McpToolRegistrar) {
 					counts: countBySeverity(matched[i] ?? []),
 					matched: matched[i]?.length ?? 0,
 				})),
-				findings: rankFindings(matched.flat()).slice(params.offset, params.offset + params.limit),
+				findings: Arr.map(
+					rankFindings(matched.flat()).slice(params.offset, params.offset + params.limit),
+					mcpRowOf,
+				),
 				offset: params.offset,
 				notes: [
 					...Arr.flatMap(unread, (entry) => (entry === undefined ? [] : [entry.note])),
@@ -257,20 +275,15 @@ export function registerListSecurityFindingsTool(server: McpToolRegistrar) {
 		render: (output) => {
 			const matched = Arr.reduce(output.areas, 0, (n, area) => n + area.matched)
 			const nextCalls: Array<NextCall> = []
-			// A caller who could not read the code audit must not be told a repository is "not set up".
 			const codeState = output.areas.find((area) => area.area === "code")?.state
-			const auditUnknown =
-				codeState === "forbidden"
-					? "admins and engineers only"
-					: codeState === "not_enabled"
-						? "not enabled"
-						: "unknown"
+			const auditUnknown = codeState === "not_enabled" ? "not enabled" : "unknown"
 			// Telemetry ids resolve over a window: hand inspect the one this listing read.
 			const inspectArgs = (row: Output["findings"][number]) =>
 				row.area === "exposure" || row.area === "runtimes"
 					? { id: row.id, start_time: output.window.startTime, end_time: output.window.endTime }
 					: { id: row.id }
-			const worst = output.findings[0]
+			// Cloud and device findings have no inspect view: their pages in the dashboard have the detail.
+			const worst = output.findings.find((row) => row.area !== "cloud" && row.area !== "devices")
 			if (worst !== undefined)
 				nextCalls.push(
 					doc.next("inspect_security_finding", inspectArgs(worst), "the worst finding in full"),
@@ -325,10 +338,14 @@ export function registerListSecurityFindingsTool(server: McpToolRegistrar) {
 				scope: [
 					[
 						"Status",
-						Arr.some(output.areas, (area) => area.area === "code" || area.area === "dependencies")
+						Arr.some(
+							output.areas,
+							(area) =>
+								area.area === "code" || area.area === "dependencies" || area.area === "cloud",
+						)
 							? output.filters.status === "all"
-								? "any (code and dependency findings)"
-								: `${output.filters.status} (code and dependency findings)`
+								? "any (code, dependency and cloud findings)"
+								: `${output.filters.status} (code, dependency and cloud findings)`
 							: undefined,
 					],
 					[

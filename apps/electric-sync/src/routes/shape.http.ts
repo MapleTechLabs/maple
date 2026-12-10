@@ -1,8 +1,15 @@
-import { Effect } from "effect"
+import { Effect, Match } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
+import type {
+	AuthorizationUnavailableError,
+	OrganizationAccessDeniedError,
+	UnauthorizedError,
+} from "@maple/domain/http/tenant"
 import { TenantResolver } from "../auth/TenantResolver"
 import { ElectricClient } from "../electric/ElectricClient"
-import { errorResponse, type SyncError, Unauthorized } from "../errors"
+import { subscriptionPermission } from "@maple/domain/electric-shapes"
+import * as Policy from "@maple/domain/policy"
+import { AuthorizationUnavailable, errorResponse, Forbidden, type SyncError, Unauthorized } from "../errors"
 import { decodeSyncRequest } from "../shapes/request"
 import { syncResponseHeaders } from "./headers"
 
@@ -63,10 +70,33 @@ export const ElectricSyncRouter = HttpRouter.use((router) =>
 			// unable to tell "sync is off" from "your session expired".
 			yield* electric.ensureConfigured
 
-			const tenant = yield* tenants
-				.resolve(req.headers)
-				.pipe(Effect.mapError((error) => new Unauthorized({ message: error.message })))
+			const tenant = yield* tenants.resolve(req.headers).pipe(
+				Effect.mapError(
+					Match.type<
+						UnauthorizedError | OrganizationAccessDeniedError | AuthorizationUnavailableError
+					>().pipe(
+						Match.tag(
+							"@maple/http/errors/UnauthorizedError",
+							(error) => new Unauthorized({ message: error.message }),
+						),
+						Match.tag(
+							"@maple/http/errors/OrganizationAccessDeniedError",
+							(error) => new Forbidden({ message: error.message }),
+						),
+						Match.tag(
+							"@maple/http/errors/AuthorizationUnavailableError",
+							(error) => new AuthorizationUnavailable({ message: error.message }),
+						),
+						Match.exhaustive,
+					),
+				),
+			)
 			yield* Effect.annotateCurrentSpan("orgId", tenant.orgId)
+
+			const needed = subscriptionPermission(request.shape)
+			if (needed !== null && !Policy.can(tenant.permissions, needed)) {
+				return yield* new Forbidden({ message: Policy.denialFor(needed).message })
+			}
 
 			const upstream = yield* electric.fetchShape(request, tenant.orgId)
 
@@ -89,6 +119,7 @@ export const ElectricSyncRouter = HttpRouter.use((router) =>
 				Effect.catchTags({
 					"@maple/electric-sync/ShapeRequestInvalid": rejectClient,
 					"@maple/electric-sync/Unauthorized": rejectClient,
+					"@maple/electric-sync/Forbidden": rejectClient,
 				}),
 				// The rest are real failures. Annotate while the span is still current,
 				// then let them through it so it carries `Error` + the error's message,
@@ -96,6 +127,8 @@ export const ElectricSyncRouter = HttpRouter.use((router) =>
 				Effect.tapError(annotate),
 				Effect.withSpan("electric_sync.shape"),
 				Effect.catchTags({
+					"@maple/electric-sync/AuthorizationUnavailable": (error) =>
+						Effect.succeed(respond(error)),
 					"@maple/electric-sync/ElectricNotConfigured": (error) => Effect.succeed(respond(error)),
 					"@maple/electric-sync/ElectricUpstreamUnreachable": (error) =>
 						Effect.succeed(respond(error)),

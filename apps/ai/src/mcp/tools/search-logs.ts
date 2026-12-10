@@ -70,6 +70,7 @@ export function registerSearchLogsTool(server: McpToolRegistrar) {
 		aliases: { ...P.SERVICE_ALIASES, query: "search" },
 		untrustedOutput: true,
 		hints: { readOnly: true },
+		permission: "telemetry:read",
 		phrases: ["Searching logs", "Reading through logs"],
 		handler: Effect.fn("McpTool.searchLogs")(function* (params) {
 			const byTrace =
@@ -87,11 +88,11 @@ export function registerSearchLogsTool(server: McpToolRegistrar) {
 
 			const result = yield* searchLogs({
 				timeRange: { startTime: st, endTime: et },
-				service: params.service,
-				severity: params.severity,
-				search: params.search,
-				traceId: params.trace_id,
-				spanId: params.span_id,
+				...(params.service === undefined ? undefined : { service: params.service }),
+				...(params.severity === undefined ? undefined : { severity: params.severity }),
+				...(params.search === undefined ? undefined : { search: params.search }),
+				...(params.trace_id === undefined ? undefined : { traceId: params.trace_id }),
+				...(params.span_id === undefined ? undefined : { spanId: params.span_id }),
 				limit: params.limit,
 				offset: params.offset,
 			}).pipe(

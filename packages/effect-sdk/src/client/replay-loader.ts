@@ -4,9 +4,7 @@ import {
 	claimReplaySample,
 	clearPendingChunk,
 	clearPendingEvents,
-	clearSessionSink,
 	configurePrivacy,
-	getActiveSink,
 	getSession,
 	hasConsent,
 	isLikelyBot,
@@ -17,6 +15,7 @@ import {
 	rotateSession,
 	setVisitorTracking,
 	startEventSink,
+	stopEventSink,
 	type SessionEventSink,
 	type MetadataSessionHandle,
 } from "@maple/browser-session"
@@ -81,8 +80,15 @@ export const startClientSession = (config: ClientSessionConfig): ClientSessionHa
 	const removeSanitizer = configurePrivacy(config.privacy)
 	if (!hasConsent()) clearPendingEvents()
 	// React Native exposes window without a browser DOM or Web Crypto.
-	if (typeof window === "undefined" || typeof document === "undefined" || readSessionSink())
+	if (typeof window === "undefined" || typeof document === "undefined") {
 		return { stop: () => Promise.resolve(removeSanitizer()) }
+	}
+	// Another SDK already captures this page. Visitor tracking is page-wide, so this
+	// copy's privacy still applies to the id that owner sends.
+	if (readSessionSink()) {
+		if (!mayPersistIdentifier()) setVisitorTracking(false)
+		return { stop: () => Promise.resolve(removeSanitizer()) }
+	}
 
 	const engineConfig = {
 		endpoint: Str.replace(/\/$/, "")(config.endpoint),
@@ -114,13 +120,13 @@ export const startClientSession = (config: ClientSessionConfig): ClientSessionHa
 		const replayShutdown = previous.replay?.shutdown({ flush })
 		const metadataShutdown = previous.metadata?.shutdown({ flush })
 		const currentSessionId = previous.replay?.sessionId ?? previous.metadata?.sessionId
-		const liveSink = getActiveSink()
-		const sink =
-			liveSink && currentSessionId && liveSink.sessionId === currentSessionId ? liveSink : previous.sink
-		if (flush) await sink.flush(true)
-		sink.stop()
-		if (sink !== previous.sink) previous.sink.stop()
-		if (currentSessionId) clearSessionSink(currentSessionId)
+		// Detach before awaiting the flush: events emitted during it queue for the next sink.
+		await stopEventSink({
+			sink: previous.sink,
+			sessionId: currentSessionId,
+			clearSessionId: currentSessionId,
+			flush,
+		})
 		await Promise.all([replayShutdown, metadataShutdown])
 	}
 

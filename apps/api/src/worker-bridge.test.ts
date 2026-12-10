@@ -6,6 +6,9 @@ import { v2WorkerUnavailableDefinition } from "@maple/domain/http/v2-worker-unav
 import { workerTelemetryConfig } from "@maple/infra/worker-telemetry"
 import { McpOAuthProtocolError } from "@maple/backend/services/auth/McpOAuthService"
 import { TransitionConflictError } from "@maple/backend/platform/transition-row"
+import { PromqlBadQueryError, PromqlExecutionError } from "@maple/backend/services/promql/PromqlQueryService"
+import { DpopProofRejected } from "@maple/backend/services/auth/device/dpop-proof"
+import { DeviceTokenRejected } from "@maple/backend/services/auth/DeviceCredentialsService"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type { HttpEffect } from "alchemy/Http"
 import {
@@ -23,12 +26,16 @@ import {
 } from "effect"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
-import { AiWorkerFetcher, MapleDbConnection } from "@maple/backend/platform/bindings"
+import {
+	AiWorkerFetcher,
+	MapleDbConnection,
+	SecurityAuditWorkerFetcher,
+} from "@maple/backend/platform/bindings"
 import { workerEnvLayer } from "@maple/infra/worker-runtime"
 import { cachedRecoverable } from "@maple/infra/cached-recoverable"
 import { recordRenderedFailure } from "@maple/backend/http/rendered-failure"
 import { runAfterResponse } from "@maple/backend/platform/after-response"
-import { SHARE_BODY_MAX_BYTES, buildIsolateHandler, makeFetch } from "./worker/http"
+import { SHARE_BODY_MAX_BYTES, buildIsolateHandler, makeFetch, oversizedShareBody } from "./worker/http"
 import { apiTelemetryOptions } from "./telemetry-options"
 
 /**
@@ -84,14 +91,15 @@ interface RecordedRequest {
 	readonly body: string | null
 }
 
-const stubFetch = (recorded: Array<RecordedRequest>): typeof globalThis.fetch =>
-	(async (input: string | URL | Request, init?: RequestInit) => {
+const stubFetch =
+	(recorded: Array<RecordedRequest>): typeof globalThis.fetch =>
+	async (input: string | URL | Request, init?: RequestInit) => {
 		recorded.push({
 			url: input instanceof Request ? input.url : String(input),
 			body: typeof init?.body === "string" ? init.body : null,
 		})
 		return new Response("{}", { status: 200 })
-	}) as typeof globalThis.fetch
+	}
 
 const exportedSpans = (recorded: ReadonlyArray<RecordedRequest>): Array<ExportedSpan> => {
 	const traceRequests = Arr.filter(recorded, (request) => Str.endsWith("/v1/traces")(request.url))
@@ -166,6 +174,7 @@ const env = {
 const noPorts = Layer.mergeAll(
 	Layer.succeed(MapleDbConnection, Option.none()),
 	Layer.succeed(AiWorkerFetcher, Option.none()),
+	Layer.succeed(SecurityAuditWorkerFetcher, Option.none()),
 	workerEnvLayer(env),
 )
 
@@ -184,7 +193,15 @@ const renderedServerErrorApp: Effect.Effect<HttpEffect> = Effect.succeed(
 )
 
 /** A handler whose inner span fails with `error`, which the route answers as a 4xx. */
-const answeredAs4xx = (error: McpOAuthProtocolError | TransitionConflictError): Effect.Effect<HttpEffect> =>
+const answeredAs4xx = (
+	error:
+		| McpOAuthProtocolError
+		| TransitionConflictError
+		| PromqlBadQueryError
+		| PromqlExecutionError
+		| DpopProofRejected
+		| DeviceTokenRejected,
+): Effect.Effect<HttpEffect> =>
 	Effect.succeed(
 		Effect.fail(error).pipe(
 			Effect.withSpan("Probe.inner"),
@@ -292,7 +309,10 @@ const event = (
 			| undefined = Cloudflare.Workers.makeRequestHandler(fetch)({
 			kind: "Cloudflare.Workers.WorkerEvent",
 			type: "fetch",
-			input: new Request(`http://api.maple.test${path}`, { method, headers }),
+			input: new Request(`http://api.maple.test${path}`, {
+				method,
+				...(headers === undefined ? undefined : { headers }),
+			}),
 		})
 		assert.isDefined(fetchEvent)
 		const response: Response = yield* fetchEvent.pipe(Effect.provide(services), Scope.provide(request))
@@ -591,6 +611,10 @@ describe("the api Worker through alchemy's bridge", () => {
 					expected: ["diagnosed"],
 					target: "investigating",
 				}),
+				new PromqlBadQueryError({ message: "empty query" }),
+				new PromqlExecutionError({ message: "too many series" }),
+				new DpopProofRejected({ reason: "replay", message: "The proof jti was already used." }),
+				new DeviceTokenRejected({ reason: "expired", message: "Device token expired" }),
 			],
 			(error) =>
 				Effect.gen(function* () {
@@ -615,6 +639,44 @@ describe("the api Worker through alchemy's bridge", () => {
 			assert.strictEqual(server.length, 1)
 			assert.notStrictEqual(server[0]?.status.code, 2 /* Error */)
 			assert.strictEqual(statusCodeOf(server[0]), 404)
+		}),
+	)
+
+	it.effect("refuses oversized share bodies even with repeated slashes or uppercase path segments", () =>
+		Effect.gen(function* () {
+			const { response } = yield* event("POST", "//V2//Share/token-1", notFoundApp, {
+				"content-length": String(SHARE_BODY_MAX_BYTES + 1),
+			})
+			assert.strictEqual(response.status, 413)
+		}),
+	)
+
+	it.effect("refuses share bodies with malformed content-length headers before the route graph", () =>
+		Effect.gen(function* () {
+			for (const bad of ["", " ", "-1", "NaN", "12.5", "1e2", " 512", "512 "]) {
+				assert.isTrue(
+					oversizedShareBody("POST", "/v2/share/widget-data", { "content-length": bad }),
+					`expected malformed content-length ${JSON.stringify(bad)} to be refused`,
+				)
+			}
+			assert.isTrue(oversizedShareBody("POST", "/v2/share/widget-data", {}))
+			assert.isTrue(
+				oversizedShareBody("POST", "/v2/share/widget-data", {
+					"content-length": String(SHARE_BODY_MAX_BYTES + 1),
+				}),
+			)
+			assert.isFalse(oversizedShareBody("POST", "/v2/share/widget-data", { "content-length": "0" }))
+			assert.isFalse(
+				oversizedShareBody("POST", "/v2/share/widget-data", {
+					"content-length": String(SHARE_BODY_MAX_BYTES),
+				}),
+			)
+			for (const bad of ["", "-1", "NaN"]) {
+				const { response } = yield* event("POST", "/v2/share/widget-data", Effect.die("not built"), {
+					"content-length": bad,
+				})
+				assert.strictEqual(response.status, 413)
+			}
 		}),
 	)
 })

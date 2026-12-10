@@ -6,6 +6,9 @@ node_modules
 **/node_modules
 target
 **/target
+# Build output. A local dist/ would also overwrite what the image built (scraper's effect-sdk).
+dist
+**/dist
 apps/api/.data
 apps/api/.data/**
 .env

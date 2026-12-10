@@ -12,7 +12,7 @@ import {
 	OrgId,
 } from "@maple/domain/http"
 import { Array as Arr, ConfigProvider, Context, Effect, Layer, Schema } from "effect"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
 import { Env } from "@maple/backend/platform/Env"
@@ -20,6 +20,7 @@ import { AuditLogService, makeMemoryAuditLog } from "@maple/backend/services/aud
 import { AuthService } from "@maple/backend/services/auth/AuthService"
 import { CliDeviceAuthService } from "@maple/backend/services/auth/CliDeviceAuthService"
 import { McpOAuthService } from "@maple/backend/services/auth/McpOAuthService"
+import { OrgMembershipService } from "@maple/backend/services/auth/OrgMembershipService"
 import { SessionAuthorizationLive } from "@maple/backend/services/auth/SessionAuthorizationLive"
 import { OrganizationRegionService } from "@maple/backend/services/org/OrganizationRegionService"
 import { HttpAuthSessionLive } from "./auth.http"
@@ -53,6 +54,10 @@ const makeHarness = (
 		readonly audit?: AuditLogService["Service"]
 	} = {},
 ) => {
+	const auditLayer =
+		services.audit !== undefined
+			? Layer.succeed(AuditLogService, services.audit)
+			: Layer.mock(AuditLogService)({})
 	const routes = HttpApiBuilder.layer(AuthSessionOnlyApi).pipe(
 		Layer.provide(HttpAuthSessionLive),
 		Layer.provide(ApiErrorBoundaryLive),
@@ -62,16 +67,19 @@ const makeHarness = (
 				Layer.mock(CliDeviceAuthService)(services.cli ?? {}),
 				Layer.mock(McpOAuthService)(services.mcp ?? {}),
 				Layer.mock(AuthService)(services.auth ?? {}),
-				services.audit !== undefined
-					? Layer.succeed(AuditLogService, services.audit)
-					: Layer.mock(AuditLogService)({}),
-				Layer.mock(OrganizationRegionService)({ ensureServedHere: () => Effect.void }),
+				auditLayer,
+				Layer.mock(OrganizationRegionService)({ region: "us", ensureServedHere: () => Effect.void }),
+				Layer.mock(OrgMembershipService)({ directory: "none" }),
 			),
 		),
 		Layer.provide(Env.layer),
 		Layer.provide(ConfigLive),
+		HttpRouter.provideRequest(auditLayer),
 	)
-	const { handler, dispose } = HttpRouter.toWebHandler(routes as never, { disableLogger: true })
+	const { handler, dispose } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{ disableLogger: true },
+	)
 
 	const call = async (method: string, path: string, bearer: string) => {
 		// SAFETY: the handler's second argument is the Worker environment context,
@@ -132,6 +140,7 @@ describe("login approval endpoints", () => {
 
 	it("records an approved CLI login with the device it was for", async () => {
 		const audit = makeMemoryAuditLog()
+		const approvedCodes: Array<string> = []
 		const harness = makeHarness({
 			audit,
 			auth: { getUserEmail: () => Effect.succeed("root@maple.test") },
@@ -145,13 +154,18 @@ describe("login approval endpoints", () => {
 							status: "pending",
 						}),
 					),
-				approve: () => Effect.succeed(new CliDeviceActionResponse({ status: "approved" })),
+				approve: (userCode) => {
+					approvedCodes.push(userCode)
+					return Effect.succeed(new CliDeviceActionResponse({ status: "approved" }))
+				},
 			},
 		})
 		try {
 			const token = await harness.sessionToken()
 			const response = await harness.call("POST", "cli/device/ABCD-EFGH/approve", token)
 			expect(response.status).toBe(200)
+			// The path param is `Redacted` on the wire schema; the service still gets the code itself.
+			expect(approvedCodes).toEqual(["ABCD-EFGH"])
 			const entries = await Effect.runPromise(
 				audit.list(DEFAULT_ORG, { action: "cli_session.approved", limit: 10, offset: 0 }),
 			)

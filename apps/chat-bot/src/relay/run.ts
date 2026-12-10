@@ -10,11 +10,9 @@
 import type { ChatConnector, ConnectorCredentials, InboundEvent } from "@maple/chat-platform"
 import { connectors } from "@maple/chat-platform/connectors"
 import type { ChatConnectorId, OrgId } from "@maple/primitives"
-import {
-	AlertIncidentAckSource,
-	AlertIncidentId,
-	type IntegrationsPersistenceError,
-} from "@maple/domain/http"
+import { AlertIncidentAckSource } from "@maple/domain/http/alerts"
+import { AlertIncidentId } from "@maple/primitives"
+import type { IntegrationsPersistenceError } from "@maple/domain/http/integrations"
 import { AlertIncidentAckService } from "@maple/backend/services/alerts/AlertIncidentAckService"
 import { AlertChatCardService } from "@maple/backend/services/alerts/AlertChatCardService"
 import { runtimeTelemetry } from "@maple/infra/worker-telemetry"
@@ -288,7 +286,7 @@ interface RelayEnvironment {
 
 const relayEnvironment: Effect.Effect<RelayEnvironment> = Effect.gen(function* () {
 	return {
-		// Every setting recovers its own ConfigError (`optionalSetting`), so this cannot fail.
+		// oxlint-disable-next-line maple/no-effect-or-die -- every setting recovers its own ConfigError (`optionalSetting`), so this cannot fail.
 		settings: yield* Effect.orDie(relaySettings),
 		chatSessions: yield* Effect.serviceOption(ChatSessions),
 	}
@@ -348,37 +346,35 @@ const ports = (
  * connection, is dropped here: the event cannot be answered on a platform there is no credential
  * for, and the trigger already says so once per isolate.
  */
-export const runInboundEvent = async (host: RelayHost, event: InboundEvent): Promise<void> => {
+export const runInboundEvent = (host: RelayHost, event: InboundEvent): Effect.Effect<void> => {
 	const found = Arr.findFirst(connectors, (candidate) => candidate.id === event.connector)
-	if (Option.isNone(found)) return
+	if (Option.isNone(found)) return Effect.void
 	const connector = found.value
 
-	await Effect.runPromise(
-		Effect.gen(function* () {
-			const config = yield* resolveConnectorConfig(connector)
-			if (config._tag === "missing") return
-			const environment = yield* relayEnvironment
-			yield* relayWithWorkspace(
-				event,
-				config.config,
-				lookupWorkspace(
-					host,
-					environment.settings,
-					connector,
-					event.connector,
-					event.workspaceId,
-					// The person behind the event: who clicked, or who asked. A connector without an
-					// `identity` half skips the second query anyway.
-					event.type === "action"
-						? event.actor.id
-						: event.type === "message"
-							? event.author.id
-							: undefined,
-				),
-				(resolveWorkspace) => ports(host, environment, connector, resolveWorkspace),
-			)
-		}).pipe(inRuntime(host)),
-	)
+	return Effect.gen(function* () {
+		const config = yield* resolveConnectorConfig(connector)
+		if (config._tag === "missing") return
+		const environment = yield* relayEnvironment
+		yield* relayWithWorkspace(
+			event,
+			config.config,
+			lookupWorkspace(
+				host,
+				environment.settings,
+				connector,
+				event.connector,
+				event.workspaceId,
+				// The person behind the event: who clicked, or who asked. A connector without an
+				// `identity` half skips the second query anyway.
+				event.type === "action"
+					? event.actor.id
+					: event.type === "message"
+						? event.author.id
+						: undefined,
+			),
+			(resolveWorkspace) => ports(host, environment, connector, resolveWorkspace),
+		)
+	}).pipe(inRuntime(host))
 }
 
 /** This Worker's runtime for an event's or a settle's Effect, and the flush that exports its spans. */
@@ -401,10 +397,10 @@ const inRuntime =
  * Settle a turn an evicted activation was relaying, through the same connector, config and lazy
  * workspace read a new event gets. The conversation ports only a new message asks are inert.
  */
-export const settleInboundTurn = async (
+export const settleInboundTurn = (
 	host: Pick<RelayHost, "env" | "chatSessions" | "recordTurn">,
 	stored: unknown,
-): Promise<SettleOutcome> => {
+): Effect.Effect<SettleOutcome> => {
 	const checkpoint = decodeRelayTurnCheckpoint(stored)
 	const connector = Option.flatMap(checkpoint, (turn) =>
 		Arr.findFirst(connectors, (candidate) => candidate.id === turn.connector),
@@ -417,30 +413,26 @@ export const settleInboundTurn = async (
 		// A settle renders from a finished log, so it never outlives its timeout to hand anything off.
 		handOffTurn: () => Effect.void,
 	}
-	return Effect.runPromise(
-		Effect.gen(function* () {
-			const config = Option.isNone(connector)
-				? undefined
-				: yield* resolveConnectorConfig(connector.value)
-			if (Option.isNone(checkpoint) || Option.isNone(connector) || config?._tag !== "ready") {
-				yield* Effect.logWarning("A turn checkpoint this build cannot settle was dropped")
-				return "done" satisfies SettleOutcome
-			}
-			const environment = yield* relayEnvironment
-			const { target } = checkpoint.value
-			return yield* withWorkspace(
-				config.config,
-				lookupWorkspace(
-					relayHost,
-					environment.settings,
-					connector.value,
-					checkpoint.value.connector,
-					target.workspaceId,
-					undefined,
-				),
-				(resolveWorkspace) => ports(relayHost, environment, connector.value, resolveWorkspace),
-				(settlePorts) => settleRelayedTurn(checkpoint.value, settlePorts),
-			)
-		}).pipe(inRuntime(host)),
-	)
+	return Effect.gen(function* () {
+		const config = Option.isNone(connector) ? undefined : yield* resolveConnectorConfig(connector.value)
+		if (Option.isNone(checkpoint) || Option.isNone(connector) || config?._tag !== "ready") {
+			yield* Effect.logWarning("A turn checkpoint this build cannot settle was dropped")
+			return "done" satisfies SettleOutcome
+		}
+		const environment = yield* relayEnvironment
+		const { target } = checkpoint.value
+		return yield* withWorkspace(
+			config.config,
+			lookupWorkspace(
+				relayHost,
+				environment.settings,
+				connector.value,
+				checkpoint.value.connector,
+				target.workspaceId,
+				undefined,
+			),
+			(resolveWorkspace) => ports(relayHost, environment, connector.value, resolveWorkspace),
+			(settlePorts) => settleRelayedTurn(checkpoint.value, settlePorts),
+		)
+	}).pipe(inRuntime(host))
 }

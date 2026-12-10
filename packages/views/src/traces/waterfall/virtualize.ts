@@ -1,6 +1,5 @@
 import { Virtualizer } from "@tanstack/virtual-core"
 import { type Stream, Array as Arr, Option } from "effect"
-import { Mount } from "foldkit"
 import {
 	batchedOnChange,
 	DOM_OPTIONS,
@@ -10,9 +9,8 @@ import {
 	sameRows,
 	splitAttribute,
 	virtualizerStream,
-	whileLive,
-} from "../../lib/virtualizer"
-import { Message, type VirtualRow } from "./model"
+} from "../../lib/virtualizer.helpers"
+import { type VirtualRow } from "./model"
 
 /** The scroller carries the visible rows' span ids and the selection, so the Mount sees each change. */
 export const KEYS_ATTRIBUTE = "waterfall-keys"
@@ -28,7 +26,8 @@ const keysOf = (scroller: HTMLElement): ReadonlyArray<string> => splitAttribute(
 const rowsOf = (scroller: HTMLElement): ReadonlyArray<HTMLElement> =>
 	Array.from(scroller.querySelectorAll<HTMLElement>(":scope > div > [data-index]"))
 
-type WindowMessage = typeof Message.ChangedVirtualWindow.Type
+/** What the virtualizer reports, built by each framework's binding. */
+export type WindowReport<A> = (window: { rows: ReadonlyArray<VirtualRow>; totalSize: number }) => A
 
 /**
  * The waterfall's scroll-to-selected: retry across frames, latch only once
@@ -126,8 +125,8 @@ type VirtualizerState = {
 }
 
 /** The row virtualizer keyed by span id, measuring every mounted row, plus the scroll effect. */
-const virtualize = (scroller: HTMLElement): Stream.Stream<WindowMessage> =>
-	virtualizerStream<WindowMessage>((offer) => {
+export const virtualize = <A>(scroller: HTMLElement, report: WindowReport<A>): Stream.Stream<A> =>
+	virtualizerStream<A>((offer) => {
 		const state: VirtualizerState = {
 			keys: keysOf(scroller),
 			rows: [],
@@ -145,7 +144,7 @@ const virtualize = (scroller: HTMLElement): Stream.Stream<WindowMessage> =>
 			if (totalSize === state.totalSize && sameRows(rows, state.rows)) return
 			state.rows = rows
 			state.totalSize = totalSize
-			offer(Message.ChangedVirtualWindow({ rows, totalSize }))
+			offer(report({ rows, totalSize }))
 		}
 		const onChange = batchedOnChange(state, emitWindow)
 		const options = () => ({
@@ -180,8 +179,3 @@ const virtualize = (scroller: HTMLElement): Stream.Stream<WindowMessage> =>
 		}
 		return attach(scroller, { state, virtualizer, emitWindow, options, measure, runScrollEffect })
 	})
-
-export const VirtualizeWaterfall = Mount.defineStream("VirtualizeWaterfall", {
-	messages: [Message.ChangedVirtualWindow],
-	execute: ({ element, viewStateChanges }) => whileLive(element, viewStateChanges, virtualize),
-})

@@ -12,7 +12,7 @@ export const Operator = Schema.Literals([
 	"exists",
 	"!exists",
 ])
-export type Operator = Schema.Schema.Type<typeof Operator>
+export type Operator = typeof Operator.Type
 
 export const ParsedClause = Schema.Struct({
 	key: Schema.String,
@@ -21,7 +21,7 @@ export const ParsedClause = Schema.Struct({
 	operator: Operator,
 	value: Schema.String,
 })
-export type ParsedClause = Schema.Schema.Type<typeof ParsedClause>
+export type ParsedClause = typeof ParsedClause.Type
 
 export class WhereClauseParseWarning extends Schema.TaggedError<WhereClauseParseWarning>()(
 	"@maple/where-clause/errors/WhereClauseParseWarning",

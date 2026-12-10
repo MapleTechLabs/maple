@@ -22,8 +22,10 @@ import { MCP_PRODUCT_EVENTS_MAX_HOURS } from "../lib/time"
 import { formatNumber, formatPercent, truncate } from "../lib/format"
 import { stringifyJson } from "../lib/json"
 import * as P from "../lib/params"
+import { PROPERTY_FILTER_FIELDS, propertyFilterArgs, propertyFiltersOf } from "../lib/attribute-filters"
 import { doc, type DocBlock } from "../lib/tool-doc"
 import { sessionRetentionNote } from "../lib/product-identity"
+import { readHorizonDays } from "../lib/read-horizon"
 
 const TOOL = "query_paths"
 const WINDOW = P.timeWindow({ defaultHours: 7 * 24, maxHours: MCP_PRODUCT_EVENTS_MAX_HOURS })
@@ -141,18 +143,20 @@ export function registerQueryPathsTool(server: McpToolRegistrar) {
 			device_type: P.optionalText(
 				"Only persons with a session on this device type (desktop, mobile, tablet).",
 			),
+			...PROPERTY_FILTER_FIELDS,
 		}),
 		untrustedOutput: true,
 		hints: { readOnly: true },
+		permission: "telemetry:read",
 		phrases: ["Tracing paths", "Following what people did next"],
 		handler: Effect.fn("McpTool.queryPaths")(function* (params) {
 			const { st, et } = yield* WINDOW.resolve(params, TOOL)
 			const anchor = params.anchor_json
 			const filters = {
-				host: params.host,
-				country: params.country,
-				utmSource: params.utm_source,
-				deviceType: params.device_type,
+				...(params.host === undefined ? undefined : { host: params.host }),
+				...(params.country === undefined ? undefined : { country: params.country }),
+				...(params.utm_source === undefined ? undefined : { utmSource: params.utm_source }),
+				...(params.device_type === undefined ? undefined : { deviceType: params.device_type }),
 			}
 			const givenFilters = Rec.filter(
 				{
@@ -164,10 +168,12 @@ export function registerQueryPathsTool(server: McpToolRegistrar) {
 				(value): value is string => value !== undefined,
 			)
 			const nowMs = yield* Clock.currentTimeMillis
+			const sessionsKeptDays = yield* readHorizonDays("sessions")
 			const sessionNote = sessionRetentionNote(
 				{ startTime: st, endTime: et },
 				nowMs,
-				Arr.some(Rec.values(filters), (value) => value !== undefined),
+				Object.keys(filters).length > 0,
+				sessionsKeptDays,
 			)
 			const direction = params.direction ?? "after"
 			const depth = params.depth ?? DEFAULT_PATHS_DEPTH
@@ -202,6 +208,7 @@ export function registerQueryPathsTool(server: McpToolRegistrar) {
 					include: params.include ?? "all",
 					...(exclude.length > 0 ? { exclude } : undefined),
 					filters,
+					...(yield* propertyFiltersOf(params)),
 					startTime: st,
 					endTime: et,
 				}),
@@ -232,7 +239,9 @@ export function registerQueryPathsTool(server: McpToolRegistrar) {
 				keyBy,
 				windowSeconds,
 				...(sessionNote === undefined ? undefined : { sessionNote }),
-				...(Rec.isEmptyRecord(givenFilters) ? undefined : { filters: givenFilters }),
+				...(Rec.isEmptyRecord({ ...givenFilters, ...propertyFilterArgs(params) })
+					? undefined
+					: { filters: { ...givenFilters, ...propertyFilterArgs(params) } }),
 				...pathHops(rows),
 			}
 		}),

@@ -9,7 +9,7 @@ import {
 } from "@maple/domain/http"
 import { Clock, Context, Duration, Effect, Layer, Redacted, Array as Arr, String as Str } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
-import { CostConnectionStore, type CostConnectionStoreError } from "./CostConnectionStore"
+import { CostConnectionStore, refused, toPersistenceError } from "./CostConnectionStore"
 import * as OpenAiCosts from "./providers/openai/openai-costs-api"
 import { MAX_PULL_PAGES, unixDayStart } from "./providers/openai/OpenAiCostProvider"
 import { addDays, utcToday } from "./sync-plan"
@@ -17,8 +17,6 @@ import { addDays, utcToday } from "./sync-plan"
 const VALIDATE_TIMEOUT = Duration.seconds(20)
 /** Days of spend the check reads for the key's organization: one page of daily buckets. */
 const VALIDATE_DAYS = 180
-
-const refused = (message: string) => new CostConnectionValidationError({ message })
 
 const toKeyError = (
 	error: OpenAiCosts.OpenAiCostsError,
@@ -32,9 +30,6 @@ const toKeyError = (
 	}
 	return new CostConnectionPersistenceError({ message: "Could not check this key with OpenAI. Try again." })
 }
-
-const toPersistenceError = (error: CostConnectionStoreError) =>
-	new CostConnectionPersistenceError({ message: error.message })
 
 /** An Admin API key: `sk-admin-` and printable text, unbroken. Nothing else is ever sent as one. */
 const couldBeKey = (key: string): boolean =>

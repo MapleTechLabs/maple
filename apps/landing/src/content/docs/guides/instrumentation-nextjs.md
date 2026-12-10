@@ -1,6 +1,6 @@
 ---
-title: "Next.js instrumentation"
-description: "Instrument a Next.js application with @vercel/otel and send traces, logs, and metrics to Maple."
+title: "Next.js OpenTelemetry instrumentation"
+description: "Set up OpenTelemetry in Next.js (App Router and Pages Router) with @vercel/otel to send traces, logs, and metrics to Maple."
 group: "Instrumentation"
 order: 6
 navLabel: "Next.js"
@@ -9,7 +9,7 @@ sdk: "nextjs"
 
 This guide sets up OpenTelemetry in a Next.js application with `@vercel/otel`, so the spans Next.js emits for requests, rendering, route handlers and middleware reach Maple, along with your logs and metrics. It works with the App Router and the Pages Router.
 
-To have a coding agent do this setup, use the [maple-onboard](https://github.com/MapleTechLabs/maple/tree/main/skills/maple-onboard) skill, and [maple-audit](https://github.com/MapleTechLabs/maple/tree/main/skills/maple-audit) to check an existing setup.
+To have a coding agent do this setup, use the [maple-onboard](https://github.com/MapleTechLabs/maple/tree/main/skills/maple-onboard) skill. To check an existing setup, use [maple-audit](https://github.com/MapleTechLabs/maple/tree/main/skills/maple-audit).
 
 ## Prerequisites
 
@@ -45,7 +45,11 @@ import { PeriodicExportingMetricReader } from "@opentelemetry/sdk-metrics"
 import { OTLPLogExporter } from "@opentelemetry/exporter-logs-otlp-proto"
 import { OTLPMetricExporter } from "@opentelemetry/exporter-metrics-otlp-proto"
 
-const MAPLE_ENDPOINT = "https://ingest.maple.dev" // EU: https://ingest.eu.maple.dev
+// OTEL_EXPORTER_OTLP_ENDPOINT switches to Maple Local (http://127.0.0.1:4318) without a code change.
+const MAPLE_ENDPOINT = (process.env.OTEL_EXPORTER_OTLP_ENDPOINT || "https://ingest.maple.dev").replace(
+	/\/$/,
+	"",
+) // EU: https://ingest.eu.maple.dev
 const MAPLE_KEY = "YOUR_INGEST_KEY"
 
 const headers = { authorization: `Bearer ${MAPLE_KEY}` }
@@ -80,7 +84,7 @@ export function register() {
 
 `traceExporter` takes an exporter instance. `OTLPHttpProtoTraceExporter` is exported by `@vercel/otel` and sends OTLP over HTTP with protobuf encoding. It also runs in the Edge runtime.
 
-The example puts the endpoint and key in source. An ingest key can only write telemetry to your organization. It cannot read data or call the Maple API. Keeping it in source means the SDK always starts with a complete configuration, so a deploy that is missing an environment variable cannot silently turn telemetry off. To keep the key out of source, use [environment variables](#environment-variables) instead.
+The example puts the key in source and uses the cloud endpoint unless `OTEL_EXPORTER_OTLP_ENDPOINT` is set, which is how you point it at [Maple Local](/docs/local-mode). An ingest key can only write telemetry to your organization. It cannot read data or call the Maple API. Keeping it in source means the SDK always starts with a complete configuration, so a deploy that is missing an environment variable cannot silently turn telemetry off. That is fine for a private repository. In a public repository, keep the key out of source with [environment variables](#environment-variables) or a secret store.
 
 ### Next.js 13.4 and 14
 
@@ -101,11 +105,11 @@ When you leave out `traceExporter`, `@vercel/otel` configures an OTLP trace expo
 OTEL_SERVICE_NAME="my-next-app"
 OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.maple.dev"
 OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
-OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"
+OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20YOUR_INGEST_KEY"
 OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production,vcs.repository.url.full=https://github.com/acme/my-next-app"
 ```
 
-`instrumentation.ts` then only needs `registerOTel({ serviceName: "my-next-app" })`. The log and metric exporters from the Configure step read `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_HEADERS` too, so you can construct them without a `url` or `headers`.
+`instrumentation.ts` then only needs `registerOTel({ serviceName: "my-next-app" })`. The log and metric exporters from the Configure step read `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_HEADERS` too, so you can construct them without a `url` or `headers`. In `OTEL_EXPORTER_OTLP_HEADERS` the space after `Bearer` is written `%20`, because the specification URL-decodes header values.
 
 ## Auto-instrumentation
 
@@ -115,7 +119,9 @@ Next.js emits spans for its own work, and `@vercel/otel` exports them:
 - **Rendering:** spans for App Router rendering, Pages Router `getServerSideProps`, and route handler execution.
 - **`fetch`:** outgoing `fetch()` calls from server code get client spans, and the trace context is propagated to the service you call.
 
-Set `NEXT_OTEL_VERBOSE=1` to get more spans from Next.js internals. Next.js does not produce metrics of its own, so the metric reader exports the metrics you record with the `@opentelemetry/api` meter.
+Set `NEXT_OTEL_VERBOSE=1` to get more spans from Next.js internals.
+
+Next.js does not produce metrics of its own, so the metric reader exports the metrics you record with the `@opentelemetry/api` meter.
 
 ## Custom spans
 
@@ -151,7 +157,7 @@ Most attributes are optional. These unlock specific features.
 
 ### Commits and GitHub
 
-Set `vcs.ref.head.revision` (the full 40-character commit SHA) and `vcs.repository.url.full` on the resource. They drive deploy markers, the Releases page and, with the [GitHub integration](/docs/integrations/github), commit hover cards on traces. The resource in [Configure](#configure) already sets both. Read the SHA from your CI or host at build time, such as `GITHUB_SHA` or `VERCEL_GIT_COMMIT_SHA`, not from `git` at runtime:
+Set `vcs.ref.head.revision` (the full 40-character commit SHA) and `vcs.repository.url.full` on the resource. `vcs.ref.head.revision` drives deploy markers and the **Recent deploys** panel on each service page. With the [GitHub integration](/docs/integrations/github), the two attributes also drive commit hover cards on traces. The resource in [Configure](#configure) already sets both. Read the SHA from your CI or host at build time, such as `GITHUB_SHA` or `VERCEL_GIT_COMMIT_SHA`, not from `git` at runtime:
 
 ```bash
 export OTEL_RESOURCE_ATTRIBUTES="vcs.repository.url.full=https://github.com/acme/api,vcs.ref.head.revision=$GITHUB_SHA"
@@ -159,7 +165,7 @@ export OTEL_RESOURCE_ATTRIBUTES="vcs.repository.url.full=https://github.com/acme
 
 ### Databases
 
-Database instrumentation sets these attributes for you. For a driver without instrumentation, set them on a `Client` span:
+Database instrumentation sets the `db.*` attributes for you. For a driver without instrumentation, set them on a `Client` span:
 
 ```typescript
 import { SpanKind } from "@opentelemetry/api"
@@ -194,6 +200,27 @@ Log records emitted through the OpenTelemetry log SDK during an active server sp
 
 `instrumentation.ts` runs in the Edge runtime as well as in Node.js. The trace exporter works in both. The metric reader exports on a 60-second timer, so metrics are only reliable from the Node.js runtime.
 
+## Sampling
+
+`@vercel/otel` records every trace by default and reads the standard sampler variables. To keep a share of new traces, set the standard sampler variables:
+
+```bash
+export OTEL_TRACES_SAMPLER="parentbased_traceidratio"
+export OTEL_TRACES_SAMPLER_ARG="0.1" # keep 10% of new traces
+```
+
+`parentbased_traceidratio` follows the decision of the caller for requests that arrive with a `traceparent`, so a trace is kept or dropped as a whole across services. Maple can only weight sampled spans back up to the traffic you served when the sample rate reaches it, as a `th` value in `tracestate` or a `SampleRate` span attribute. Read [Sampling and throughput](/docs/concepts/sampling-throughput) before you turn sampling on.
+
+## Shutdown and flush
+
+On Vercel, `@vercel/otel` holds each function invocation open with the platform's `waitUntil` until the spans of that request are flushed. Logs and metrics still export on their own timers (metrics every 60 seconds), so the records of a function that is frozen right after a request can arrive late or not at all.
+
+On a long-lived server (`next start`, a container), the batch processors export in the background. `registerOTel` returns no handle to shut the SDK down, so the last few seconds of telemetry can be lost when the process stops. Give the server a few seconds between `SIGTERM` and the kill signal.
+
+## Browser tracing
+
+`instrumentation.ts` only covers server code. To trace page loads and navigations in the browser, and to join the first page load to the server render's trace, follow [Frontend tracing for Next.js](/docs/frontend/nextjs).
+
 ## Verify
 
 1. Run `next dev` or deploy, then open a page or call a route handler a few times.
@@ -204,10 +231,12 @@ Your service also appears on the **Services** page once its first spans arrive.
 
 ## Troubleshooting
 
-- **`401` responses.** The key is wrong, was copied from the other region, or the header is malformed. The header must be `Authorization: Bearer YOUR_INGEST_KEY`. In `OTEL_EXPORTER_OTLP_HEADERS` it is written `Authorization=Bearer YOUR_INGEST_KEY`. See [Ingest API status codes](/docs/reference/ingest#status-codes).
+- **`401` responses.** The key is wrong, was copied from the other region, or the header is malformed. The header must be `Authorization: Bearer YOUR_INGEST_KEY`. In `OTEL_EXPORTER_OTLP_HEADERS` it is written `Authorization=Bearer%20YOUR_INGEST_KEY`. See [Ingest API status codes](/docs/reference/ingest#status-codes).
 - **Wrong path or port.** Maple accepts OTLP over HTTP and gRPC on port 443, so the endpoint has no port. Endpoints set in code need the full signal path (`/v1/traces`); `OTEL_EXPORTER_OTLP_ENDPOINT` takes only the base URL.
 - **Network.** From the machine running the app, run `curl -i https://ingest.maple.dev/v1/traces -X POST`. Any HTTP status code means the host can reach Maple. A timeout or DNS error means a firewall or proxy is blocking outbound HTTPS.
 - **Nothing exported.** Check that `instrumentation.ts` is in the project root, or in `src/` for a `src` layout, and not inside `app/` or `pages/`. On Next.js 13.4 and 14, check that `experimental.instrumentationHook` is set.
+
+For span names per router feature, propagation and the errors people hit, see the [Next.js OpenTelemetry guide](/guides/nextjs-opentelemetry).
 
 ## Next steps
 

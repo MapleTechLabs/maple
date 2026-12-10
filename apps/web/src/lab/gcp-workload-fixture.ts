@@ -7,11 +7,11 @@ import type { GcpInfraServiceId } from "@maple/domain/gcp-infra"
 import { GcpProjectId } from "@maple/primitives"
 import type { GcpResource } from "@maple/domain/http"
 
-import type { GcpBucketPoint } from "../page/infra-integrations/gcp/charts"
-import type { GcpStatement, GcpTracedQuery } from "../page/infra-integrations/gcp/cloud-sql-signals"
-import type { StatementSpan } from "../page/infra-integrations/gcp/data"
-import type { GcpCloudSqlInstance } from "../page/infra-integrations/gcp/inventory"
-import { GCP_IDLE_IN_TRANSACTION, type GcpReplica } from "../page/infra-integrations/gcp/list-model"
+import type { GcpBucketPoint } from "../pages/infra-integrations/model/gcp/charts"
+import type { GcpStatement, GcpTracedQuery } from "../pages/infra-integrations/model/gcp/cloud-sql-signals"
+import type { StatementSpan } from "../pages/infra-integrations/model/gcp/data"
+import type { GcpCloudSqlInstance } from "../pages/infra-integrations/model/gcp/inventory"
+import { GCP_IDLE_IN_TRANSACTION, type GcpReplica } from "../pages/infra-integrations/model/gcp/list-model"
 
 /** Six hours of five-minute buckets, as `chartBucketSeconds` picks them for that window. */
 export const BUCKET_SECONDS = 300
@@ -319,10 +319,3 @@ export const WORKLOADS = {
 		},
 	},
 } satisfies Record<"run" | "sql", LabWorkload>
-
-export const PAGES = ["run", "sql"] as const
-export type LabPage = (typeof PAGES)[number]
-export const PAGE_LABEL = {
-	run: "Cloud Run · checkout-api",
-	sql: "Cloud SQL · orders-db",
-} satisfies Record<LabPage, string>

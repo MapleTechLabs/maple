@@ -1,6 +1,6 @@
 ---
 title: "Frontend tracing for other frameworks"
-description: "Trace navigations, data loading and caught errors in a single-page app with any router, or in a server-rendered multi-page app, and link them to your backend."
+description: "Trace SPA navigations, data loaders, MPA page loads, and caught errors in any JavaScript framework with @maple-dev/browser and OpenTelemetry."
 group: "Frontend"
 order: 8
 navLabel: "Other frameworks"
@@ -52,7 +52,7 @@ Import `./maple` first in your client entry, before the app renders and before o
 
 ## Connect browser traces to your backend
 
-Each request span sends a W3C `traceparent` header, and your backend's span joins the same trace. Same-origin requests always send it; a request to another origin only when its URL matches `propagateTraceHeaderCorsUrls`. That API must allow the header in its CORS preflight:
+Each request span sends a W3C `traceparent` header, and your backend's span joins the same trace. Same-origin requests always send the header. A request to another origin sends it only when its URL matches `propagateTraceHeaderCorsUrls`. That API must allow the header in its CORS preflight:
 
 ```http
 Access-Control-Allow-Headers: content-type, authorization, traceparent, tracestate
@@ -64,7 +64,7 @@ List only your own APIs: third parties would receive your trace ids, and many re
 
 Three calls turn one route change into one trace:
 
-- `MapleBrowser.startNavigation(path)` opens a span. The first call in a page is `pageload`, later calls are `navigate`. A navigation still open is ended with `maple.navigation.interrupted: true` and keeps the generic name.
+- `MapleBrowser.startNavigation(path)` opens a span. The first call in a page is `pageload`, later calls are `navigate`. If a navigation is still open, the call ends it with `maple.navigation.interrupted: true`, and that span keeps the generic name.
 - `MapleBrowser.traced(name, fn, { isFailure })` runs a route's data loading in a child span. A throw marks the span `Error` and is rethrown, unless `isFailure` returns `false`.
 - `MapleBrowser.endNavigation(template)` renames the span to `navigate /projects/:id` and ends it.
 
@@ -92,7 +92,8 @@ export async function navigate(path: string, redirected = false): Promise<void> 
 	const { route, params } = match(path) // route.path is the template: "/projects/:id"
 	const { load } = route
 	try {
-		const data = load && (await MapleBrowser.traced(`loader ${route.path}`, () => load(params), { isFailure }))
+		const data =
+			load && (await MapleBrowser.traced(`loader ${route.path}`, () => load(params), { isFailure }))
 		if (id !== latest) return // a newer navigation owns the open span
 		route.render(data, params)
 	} catch (error) {
@@ -127,7 +128,8 @@ function onLocationChange() {
 
 document.addEventListener("click", (event) => {
 	const link = (event.target as Element).closest("a")
-	if (!link || link.origin !== location.origin || event.button !== 0 || event.metaKey || event.ctrlKey) return
+	if (!link || link.origin !== location.origin || event.button !== 0 || event.metaKey || event.ctrlKey)
+		return
 	event.preventDefault()
 	history.pushState(null, "", link.href)
 	onLocationChange()
@@ -147,10 +149,10 @@ What you get:
 
 ### Using a router library
 
-Look for these in its API and make the same calls:
+Look for these in the library's API and make the same calls:
 
 - **Navigation start** (`beforeNavigate`, `beforeEach`, `NavigationStart`, `useBeforeLeave`): `startNavigation(path)`. If the router emits nothing for the first route, call `startNavigation(location.pathname)` after `init`. Skip redirects the router starts while a navigation is open, or the first span ends as interrupted.
-- **Navigation end** (`afterNavigate`, `afterEach`, `NavigationEnd`, a router state going from loading to idle), including failed and cancelled navigations: `endNavigation(template)`.
+- **Navigation end** (`afterNavigate`, `afterEach`, `NavigationEnd`, a router state going from loading to idle), including failed and canceled navigations: `endNavigation(template)`.
 - **Route template**: a property like `path`, `fullPath`, `pattern` or `routeConfig.path` on the last matched route. Nested routers store a segment per level; join them.
 - **Data loading** (`loader`, `load`, `resolve`, a guard that fetches): wrap it in `traced("loader <template>", fn, { isFailure })`. Return `false` from `isFailure` for the router's control-flow throws (redirect, not found).
 
@@ -173,7 +175,7 @@ async function loadUser({ id }: Params) {
 }
 ```
 
-Install it yourself even though the SDK depends on it: strict package managers like pnpm don't resolve the SDK's copy for you.
+Install `@opentelemetry/api` yourself even though the SDK depends on it: strict package managers like pnpm don't resolve the SDK's copy for you.
 
 ## Multi-page apps
 
@@ -197,7 +199,7 @@ Bundle it with your asset pipeline, for example `npx esbuild assets/maple.ts --b
 
 ### Join the server's trace
 
-The page load joins the trace of the request that rendered the page when the response carries a `Server-Timing: traceparent;desc="…"` entry or the page a `<meta name="traceparent">` tag. Maple has no server helper for this: set up OpenTelemetry on the server ([Instrument your application](/docs/instrumentation)), then write the active span's context into the response. In Node.js:
+The page load joins the trace of the request that rendered the page when the response carries a `Server-Timing: traceparent;desc="…"` entry or the page has a `<meta name="traceparent">` tag. Maple has no server helper for this: set up OpenTelemetry on the server ([Instrument your application](/docs/instrumentation)), then write the active span's context into the response. In Node.js:
 
 ```bash
 npm install @opentelemetry/api
@@ -227,6 +229,32 @@ MapleBrowser.captureException(error)
 ```
 
 It skips errors `traced` already recorded, and records each error object once, so reporting and then rethrowing is safe.
+
+## Upload source maps
+
+Without source maps, browser errors show minified stacks, such as `Kc` at `index-Bx81.js:1:48213`. If you build with Vite 6 or later, use the `@maple-dev/vite` plugin described on the [Source maps](/docs/errors/source-maps#upload-with-the-vite-plugin) page. With any other bundler, use the Maple CLI.
+
+1. Emit source maps next to each built file, without a public `sourceMappingURL` comment: webpack `devtool: "hidden-source-map"`, esbuild `--sourcemap=external`, or the equivalent setting of your bundler.
+2. After the build, add debug ids and upload the maps with the [Maple CLI](/docs/reference/cli) 0.6.0 or later:
+
+    ```bash
+    maple sourcemaps inject dist
+    maple sourcemaps upload dist --service acme-web
+    ```
+
+3. Delete the `.map` files from `dist` before you deploy if you do not want them served.
+
+`upload` needs `MAPLE_API_URL` and `MAPLE_API_TOKEN` in CI: the token is an API key with the **Source maps** write scope, from **Settings → Keys**. Set `--service` to the `serviceName` you pass to `init()`. Matching by debug id needs `@maple-dev/browser` 0.17.0 or later. Replace `dist` with your build's output directory. The [Source maps](/docs/errors/source-maps#upload-with-the-cli) page has every flag.
+
+## Troubleshooting
+
+Start in the browser's developer tools. Open the **Network** tab, filter by `maple`, and reload. The SDK posts spans to `https://ingest.maple.dev/v1/traces` (`ingest.eu.maple.dev` for EU organizations), and session data to `/v1/sessionEvents` and `/v1/sessionReplays/…` on the same host. Each should answer `200`.
+
+- **No requests to the ingest host at all.** `init()` did not run in the browser. Check that your client entry imports `./maple` before anything else, and that the key variable was set when you built, if your bundler inlines it at build time.
+- **The requests fail with no status, or show as blocked.** Ad blockers and privacy extensions often block telemetry hosts. Try a private window with extensions off. To keep data from visitors who run a blocker, forward requests through a path on your own domain and set `endpoint` to it in `init()`. The SDK appends `/v1/traces` and the other paths to `endpoint`.
+- **The console reports a Content Security Policy violation.** Your `Content-Security-Policy` needs the ingest host in `connect-src`: `connect-src 'self' https://ingest.maple.dev`, or `https://ingest.eu.maple.dev` for an EU organization (or your proxy's origin).
+- **The ingest host answers `401`.** The key is wrong, was regenerated, or belongs to the other region. EU organizations add `region: "eu"`. Only the public key (`maple_pk_…`) belongs in browser code. A private key (`maple_sk_…`) also authenticates, but anyone can read it from your bundle. If one shipped, regenerate it under **Settings → Ingestion** and use the public key.
+- **Browser and backend spans land in separate traces.** Click the API request in the Network tab and check its request headers for `traceparent`. Same-origin requests always carry it. A request to another origin carries it only when its full URL matches an entry in `propagateTraceHeaderCorsUrls`: a string matches as a URL prefix (`"https://api.acme.com"`), a RegExp is tested against the whole URL. A different scheme, subdomain or port is enough to miss. If the request then fails with a CORS error, the API must list `traceparent` in `Access-Control-Allow-Headers`.
 
 ## Next steps
 

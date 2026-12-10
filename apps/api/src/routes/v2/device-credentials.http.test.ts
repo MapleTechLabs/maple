@@ -1,8 +1,9 @@
 import { generateKeyPairSync, createHash, randomUUID } from "node:crypto"
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import { EdgeCacheService } from "@maple/cache"
-import { OrgId, UserId } from "@maple/domain/http"
-import { MapleApiV2 } from "@maple/domain/http/v2"
+import { OrganizationWrongRegionError, OrgId, RoleName, UserId } from "@maple/domain/http"
+import * as Policy from "@maple/domain/policy"
+import { MapleApiV2, V2RateLimited } from "@maple/domain/http/v2"
 import {
 	ConfigProvider,
 	Context,
@@ -15,7 +16,7 @@ import {
 	Array as Arr,
 	String as Str,
 } from "effect"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { Env } from "@maple/backend/platform/Env"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
@@ -26,6 +27,7 @@ import { DeviceCredentialsService } from "@maple/backend/services/auth/DeviceCre
 import { AppAttestTrustAnchor } from "@maple/backend/services/auth/device/app-attest"
 import { MembershipRevocationService } from "@maple/backend/services/auth/MembershipRevocationService"
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
+import { OrganizationRegionService } from "@maple/backend/services/org/OrganizationRegionService"
 import { AuthService } from "@maple/backend/services/auth/AuthService"
 import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
 import { SharedDashboardService } from "@maple/backend/services/dashboards/SharedDashboardService"
@@ -38,6 +40,7 @@ import {
 	WarehouseServiceStubLayer,
 	Phase1ResourceStubsLayer,
 	TelemetryServiceStubsLayer,
+	MobilePushServiceUnusedLayer,
 } from "./v2-test-support"
 import { TelemetryReadService } from "@maple/backend/services/warehouse/TelemetryReadService"
 import { HttpV2DeviceCredentialsLive, HttpV2DeviceTokensLive } from "./device-credentials.http"
@@ -163,8 +166,7 @@ const testConfig = () =>
 	)
 
 const edgeCacheStub = Layer.succeed(EdgeCacheService, {
-	getOrCompute: (_options, compute) =>
-		compute.pipe(Effect.map((value) => ({ value, status: "miss" as const, readMs: 0, wrote: false }))),
+	getOrCompute: (_options, compute) => compute.pipe(Effect.map((value) => ({ value, hit: false }))),
 	invalidate: () => Effect.void,
 	rawGetDetailed: () => Effect.succeed({ status: "miss" as const, value: Option.none(), readMs: 0 }),
 	rawGet: () => Effect.succeedNone,
@@ -172,7 +174,25 @@ const edgeCacheStub = Layer.succeed(EdgeCacheService, {
 	rawDelete: () => Effect.void,
 })
 
-const makeHarness = (trustAnchor?: Uint8Array, limited?: (key: string) => boolean) => {
+/** An instance in the US region serving no organization: every one lives in the EU. */
+const servedInEuOnly = Layer.mock(OrganizationRegionService)({
+	region: "us",
+	ensureServedHere: (orgId) =>
+		Effect.fail(
+			new OrganizationWrongRegionError({
+				message: "This organization lives in the EU region.",
+				orgId,
+				orgRegion: "eu",
+				region: "us",
+			}),
+		),
+})
+
+const makeHarness = (
+	trustAnchor?: Uint8Array,
+	limited?: (key: string) => boolean,
+	regions?: Layer.Layer<OrganizationRegionService>,
+) => {
 	const testDb = createTestDb(createdDbs)
 	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
 	const base = Layer.mergeAll(envLive, testDb.layer, edgeCacheStub, AuditLogService.layerMemory)
@@ -213,14 +233,18 @@ const makeHarness = (trustAnchor?: Uint8Array, limited?: (key: string) => boolea
 				),
 				HttpV2ErrorIssuesLive,
 				HttpV2ApiKeysLive,
-				HttpV2MobileDevicesLive,
+				HttpV2MobileDevicesLive.pipe(Layer.provide(MobilePushServiceUnusedLayer)),
 			),
 		),
 		Layer.provide(V2TransportErrorBoundaryLive),
 		Layer.provide(WarehouseServiceStubLayer),
 		Layer.provide(Phase1ResourceStubsLayer),
 		Layer.provide(TelemetryServiceStubsLayer),
-		Layer.provideMerge(ApiAuthorizationV2Live),
+		Layer.provideMerge(
+			regions === undefined
+				? ApiAuthorizationV2Live
+				: ApiAuthorizationV2Live.pipe(Layer.provide(regions)),
+		),
 		Layer.provideMerge(
 			limited === undefined
 				? ApiV2RateLimiterAllowAllLayer
@@ -231,7 +255,10 @@ const makeHarness = (trustAnchor?: Uint8Array, limited?: (key: string) => boolea
 		),
 		Layer.provideMerge(servicesLive),
 	)
-	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(routes, { disableLogger: true })
+	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{ disableLogger: true },
+	)
 	const runtime = ManagedRuntime.make(servicesLive)
 
 	const send = async (method: string, path: string, headers: Record<string, string>, body?: unknown) => {
@@ -244,7 +271,7 @@ const makeHarness = (trustAnchor?: Uint8Array, limited?: (key: string) => boolea
 				},
 				...(body === undefined ? undefined : { body: JSON.stringify(body) }),
 			}),
-			Context.empty() as never,
+			Context.empty(),
 		)
 		const text = await response.text()
 		return {
@@ -329,7 +356,7 @@ const makeHarness = (trustAnchor?: Uint8Array, limited?: (key: string) => boolea
 	/** Whoever the self-hosted session resolves to, read back from the registered row. */
 	const sessionUser = Effect.promise(() =>
 		testDb.pglite.query<{ user_id: string }>("select user_id from device_credentials limit 1"),
-	).pipe(Effect.map((result) => Schema.decodeSync(UserId)(result.rows[0]?.user_id)))
+	).pipe(Effect.map((result) => Schema.decodeUnknownSync(UserId)(result.rows[0]?.user_id)))
 
 	const sql = (statement: string, params: ReadonlyArray<unknown>) =>
 		testDb.pglite.query(statement, [...params])
@@ -366,19 +393,35 @@ const withHarness = (body: (harness: Harness) => Promise<void>, trustAnchor?: Ui
 const isAuthorized = (status: number) => status !== 401 && status !== 403
 
 /** Register as an arbitrary member, which the self-hosted session cannot be. */
-const registerAs = (harness: Harness, userId: UserId, key: DeviceKey) =>
+const registerAs = (harness: Harness, userId: UserId, key: DeviceKey, roles: ReadonlyArray<RoleName> = []) =>
 	harness.runtime.runPromiseExit(
 		Effect.gen(function* () {
 			const devices = yield* DeviceCredentialsService
 			const path = `/v2/device_credentials/${INSTALLATION}`
 			const dpop = yield* Effect.promise(() => proof(key, { htm: "PUT", htu: `${BASE}${path}` }))
 			return yield* devices.register(
-				{ orgId: ORG, userId, roles: [] },
+				{ orgId: ORG, userId, roles, permissions: Policy.grantsOf(roles) },
 				{ installationId: INSTALLATION, publicJwk: key.jwk },
 				{ proof: dpop, method: "PUT", path },
 			)
 		}),
 	)
+
+describe("organization served in another region", () => {
+	it("refuses a session with the organization's region, so the app can switch hosts", async () => {
+		const harness = makeHarness(undefined, undefined, servedInEuOnly)
+		try {
+			const secret = await harness.sessionKey()
+			const response = await harness.send("GET", "/v2/services", { authorization: `Bearer ${secret}` })
+			expect(response.status).toBe(403)
+			expect(response.body.error._tag).toBe("@maple/http/errors/OrganizationWrongRegionError")
+			expect(response.body.error.code).toBe("organization_wrong_region")
+			expect(response.body.error.details).toEqual({ org_region: "eu" })
+		} finally {
+			await harness.dispose()
+		}
+	})
+})
 
 describe("device credential registration", () => {
 	it(
@@ -391,7 +434,7 @@ describe("device credential registration", () => {
 			expect(registered.body.object).toBe("device_credential")
 			expect(registered.body.id).toMatch(/^dcred_/)
 			expect(registered.body.jkt).toBe(key.jkt)
-			expect(registered.body.scopes).toEqual(["widget_summary:read"])
+			expect(registered.body.scopes).toEqual(["widget_summary:read", "widget_summary:write"])
 			expect(registered.body.attested).toBe(false)
 			const created = Date.parse(registered.body.created_at)
 			expect(Date.parse(registered.body.expires_at) - created).toBe(30 * 24 * 60 * 60 * 1000)
@@ -443,6 +486,30 @@ describe("device credential registration", () => {
 	)
 
 	it(
+		"gives a key registered before a scope existed that scope on its next refresh",
+		withHarness(async (harness) => {
+			const { secret, key } = await harness.enrolled()
+			await harness.sql(`update device_credentials set scopes = '["widget_summary:read"]'::jsonb`, [])
+			const refreshed = await harness.register(secret, key)
+			expect(refreshed.body.scopes).toEqual(["widget_summary:read", "widget_summary:write"])
+		}),
+	)
+
+	it(
+		"keeps the widget's write scope from a member who may not respond to incidents, and takes it back on a refresh",
+		withHarness(async (harness) => {
+			const key = await newDeviceKey()
+			const scopesAs = async (role: string) => {
+				const exit = await registerAs(harness, OTHER_USER, key, [Schema.decodeSync(RoleName)(role)])
+				return Exit.isSuccess(exit) ? exit.value.scopes : null
+			}
+			expect(await scopesAs("org:member")).toEqual(["widget_summary:read", "widget_summary:write"])
+			// The same key again, after a move to a role that only reads.
+			expect(await scopesAs("org:analyst")).toEqual(["widget_summary:read"])
+		}),
+	)
+
+	it(
 		"rejects a key that is not on the P-256 curve",
 		withHarness(async (harness) => {
 			const secret = await harness.sessionKey()
@@ -468,7 +535,7 @@ describe("device token issuance", () => {
 				object: "device_token",
 				token_type: "DPoP",
 				expires_in: 3600,
-				scope: "widget_summary:read",
+				scope: "widget_summary:read widget_summary:write",
 			})
 			const [, payload] = Str.split(".")(String(issued.body.access_token))
 			const claims = JSON.parse(Buffer.from(payload ?? "", "base64url").toString("utf8"))
@@ -662,9 +729,13 @@ describe("device credential lifecycle", () => {
 			})
 			expect(revoked.status).toBe(200)
 			expect((await harness.token(key)).status).toBe(401)
+			const replaysBefore = (await harness.sql("select key from device_proof_replays", [])).rows.length
 			const response = await harness.call("GET", "/v2/widget_summary", key, accessToken)
 			expect(response.status).toBe(401)
 			expect(response.wwwAuthenticate).toContain('error="invalid_token"')
+			// A revoked credential must be rejected before recording the proof jti.
+			const replaysAfter = await harness.sql("select key from device_proof_replays", [])
+			expect(replaysAfter.rows).toHaveLength(replaysBefore)
 		}),
 	)
 
@@ -962,4 +1033,83 @@ describe("device token rate limits", () => {
 			await harness.dispose()
 		}
 	})
+
+	it("rejects a rate-limited DPoP resource request before recording its proof jti", async () => {
+		let limitDevice = false
+		const harness = makeHarness(undefined, (key) => limitDevice && Str.startsWith("v2dev:")(key))
+		try {
+			const { key, accessToken } = await harness.enrolled()
+			const path = "/v2/widget_summary"
+			const dpop = await proof(key, { htm: "GET", htu: `${BASE}${path}`, accessToken })
+			const replaysBefore = (await harness.sql("select key from device_proof_replays", [])).rows.length
+
+			limitDevice = true
+			const limited = await harness.send("GET", path, {
+				authorization: `DPoP ${accessToken}`,
+				dpop,
+			})
+			expect(limited.status).toBe(429)
+			expect(limited.body.error.code).toBe("rate_limited")
+			const replaysWhileLimited = await harness.sql("select key from device_proof_replays", [])
+			expect(replaysWhileLimited.rows).toHaveLength(replaysBefore)
+
+			// Once the limit lifts, the same proof still succeeds because its jti was never spent.
+			limitDevice = false
+			const allowed = await harness.send("GET", path, {
+				authorization: `DPoP ${accessToken}`,
+				dpop,
+			})
+			expect(isAuthorized(allowed.status)).toBe(true)
+			const replaysAfter = await harness.sql("select key from device_proof_replays", [])
+			expect(replaysAfter.rows).toHaveLength(replaysBefore + 1)
+		} finally {
+			await harness.dispose()
+		}
+	})
+
+	it(
+		"does not record a proof replay or touch last_used_at when authenticate admit rejects",
+		withHarness(async (harness) => {
+			const { key, accessToken } = await harness.enrolled()
+			await harness.sql("update device_credentials set last_used_at = null", [])
+			const replaysBefore = (await harness.sql("select key from device_proof_replays", [])).rows.length
+			const path = "/v2/widget_summary"
+			const dpop = await proof(key, { htm: "GET", htu: `${BASE}${path}`, accessToken })
+
+			const rejected = await harness.runtime.runPromiseExit(
+				Effect.gen(function* () {
+					const devices = yield* DeviceCredentialsService
+					return yield* devices.authenticate(
+						accessToken,
+						{ proof: dpop, method: "GET", path },
+						() => Effect.fail(V2RateLimited.make(undefined, { retryAfterSeconds: 60 })),
+					)
+				}),
+			)
+			expect(Exit.isFailure(rejected)).toBe(true)
+			const replaysAfterReject = await harness.sql("select key from device_proof_replays", [])
+			expect(replaysAfterReject.rows).toHaveLength(replaysBefore)
+			const untouched = await harness.sql(
+				"select id from device_credentials where last_used_at is not null",
+				[],
+			)
+			expect(untouched.rows).toHaveLength(0)
+
+			// An admitted call with the same proof succeeds, spends the jti, and updates last_used_at.
+			const accepted = await harness.runtime.runPromiseExit(
+				Effect.gen(function* () {
+					const devices = yield* DeviceCredentialsService
+					return yield* devices.authenticate(accessToken, { proof: dpop, method: "GET", path })
+				}),
+			)
+			expect(Exit.isSuccess(accepted)).toBe(true)
+			const replaysAfterAccept = await harness.sql("select key from device_proof_replays", [])
+			expect(replaysAfterAccept.rows).toHaveLength(replaysBefore + 1)
+			const touched = await harness.sql(
+				"select id from device_credentials where last_used_at is not null",
+				[],
+			)
+			expect(touched.rows).toHaveLength(1)
+		}),
+	)
 })

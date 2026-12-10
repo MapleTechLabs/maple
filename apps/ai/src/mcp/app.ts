@@ -1,6 +1,9 @@
 import { MAPLE_MCP_SERVER_VERSION } from "@maple/domain/mcp-manifest"
 import { MAPLE_MCP_SERVER_INSTRUCTIONS, mcpServerInstructions } from "./server-instructions"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+import {
+	OrganizationFeatureFlagsService,
+	type OrganizationFeatureFlagsRequirements,
+} from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import { McpProtocol, McpServer } from "effect/ai"
 import { RpcSerialization } from "effect/rpc"
 import { Cause, Effect, Layer, Option, Array as Arr, String as Str } from "effect"
@@ -13,9 +16,10 @@ import { IncidentTriagePrompt } from "./prompts/incident-triage"
 import { InstructionsResource } from "./resources/instructions"
 import { DataSourcesResource } from "./resources/data-sources"
 import type { McpToolExecutorLoader } from "./executor-loader"
-import { CurrentMcpRequestTenant, CurrentMcpTenant } from "./tenant"
+import { CurrentMcpRequestTenant, CurrentMcpTenant, toRequestTenantSchema } from "./tenant"
 import { resolveHttpMcpTenant } from "./lib/resolve-tenant"
 import { type AuditActorInfo, CurrentAuditActor } from "@maple/backend/services/auth/audit-actor"
+import { provideRequestTenant } from "@maple/backend/services/auth/request-tenant"
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
 import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsService"
 import { AuthService } from "@maple/backend/services/auth/AuthService"
@@ -165,6 +169,7 @@ const McpAuthorizationMiddleware = HttpRouter.middleware<{ provides: CurrentMcpT
 							if (outcome === "limited") return mcpRateLimited()
 							return yield* Effect.provideService(httpEffect, CurrentMcpTenant, tenant).pipe(
 								Effect.provideService(CurrentMcpRequestTenant, tenant),
+								provideRequestTenant(toRequestTenantSchema(tenant)),
 								// Without this an MCP mutation reads the reference's `undefined`
 								// default and is audited as a dashboard session. The credential
 								// kind is all this layer can see — `resolveMcpTenantContext`
@@ -233,7 +238,7 @@ type McpLiveLayer = Layer.Layer<
 	| HttpRouter.HttpRouter
 	| ApiKeysService
 	| AuthService
-	| Env
+	| OrganizationFeatureFlagsRequirements
 	| ErrorActorsService
 	| McpToolExecutorLoader
 	| McpToolRateLimiter
@@ -241,7 +246,7 @@ type McpLiveLayer = Layer.Layer<
 
 /** The transport over one reading of the org rollout flags, which decide what an org is shown. */
 export const mcpLiveWithFeatureFlags = (
-	featureFlags: Layer.Layer<OrganizationFeatureFlagsService, never, Env>,
+	featureFlags: Layer.Layer<OrganizationFeatureFlagsService, never, OrganizationFeatureFlagsRequirements>,
 ): McpLiveLayer =>
 	Layer.mergeAll(
 		McpHttpLive,

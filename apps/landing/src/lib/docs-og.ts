@@ -56,6 +56,9 @@ const GROUP_ART = new Map([
 	["Session Replay", "browser-sessions"],
 	["Product Events", "browser-sessions"],
 	["Integrations", "service-catalog"],
+	["Investigations", "ai-mcp-integration"],
+	["Ingestion", "log-management"],
+	["Cost", "metrics-dashboards"],
 ])
 const DEFAULT_ART = "log-management"
 
@@ -106,8 +109,8 @@ interface DocsOgInput {
 	readonly title: string
 	readonly description: string
 	readonly group: string
-	readonly sdk?: LanguageId
-	readonly icon?: BrandMarkId
+	readonly sdk?: LanguageId | undefined
+	readonly icon?: BrandMarkId | undefined
 }
 
 /** Headline size by length: short titles carry the thumbnail, the longest (~80 chars) must still fit three lines. */

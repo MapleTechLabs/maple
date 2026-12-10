@@ -71,9 +71,6 @@
 	background: var(--home-orange);
 	color: var(--home-paper);
 }
-.monumental-home .drenched-amber::before {
-	display: none;
-}
 .monumental-home .drenched-amber :where(a, button):focus-visible {
 	outline-color: var(--home-paper);
 }
@@ -128,7 +125,6 @@
 	font-size: 12px;
 	line-height: 1;
 	color: var(--home-orange);
-	transition: background-color 150ms ease;
 }
 .monument-announce__text {
 	text-decoration: underline;
@@ -215,6 +211,24 @@
 	margin-top: 26px;
 	flex-wrap: wrap;
 }
+/* Sits on the buttons' left edge; the check is the only amber in the line. */
+.monument-hero__note {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+	margin-top: 16px;
+	font-size: 13px;
+	line-height: 1.5;
+	letter-spacing: 0.005em;
+	color: color-mix(in oklab, var(--home-ink) 68%, var(--home-paper));
+	text-wrap: balance;
+}
+.monument-hero__note svg {
+	flex: none;
+	/* Centres the 14px glyph on the first text line. */
+	margin-top: calc((1lh - 14px) / 2);
+	color: var(--home-orange);
+}
 .monument-hero__colophon {
 	position: absolute;
 	bottom: 21px;
@@ -290,9 +304,6 @@
 	font-size: 12px;
 	line-height: 1.3;
 	text-shadow: none;
-	transition:
-		border-color 150ms ease,
-		background-color 150ms ease;
 }
 .monument-story:hover {
 	border-color: color-mix(in oklab, var(--home-orange) 55%, transparent);
@@ -724,6 +735,9 @@ html[lang="ja"] .monument-hero h1 span {
 	}
 	.monument-actions {
 		margin-top: 20px;
+	}
+	.monument-hero__note {
+		margin-top: 12px;
 	}
 	.monument-hero__colophon {
 		display: none;

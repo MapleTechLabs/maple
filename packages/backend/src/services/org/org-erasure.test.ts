@@ -1,5 +1,5 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Effect, Layer, Option, Order, Schema, Array as Arr, String as Str } from "effect"
+import { Deferred, Effect, Fiber, Layer, Option, Order, Schema, Array as Arr, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { TestClock } from "effect/testing"
 import * as PG from "@maple-dev/effect-orm/postgres"
@@ -13,17 +13,21 @@ import { fakeChatSessionsLayer } from "@maple/backend/testing/chat-sessions-fake
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { countOrgRows, ORG_A, ORG_B, seedOrgRow } from "@maple/backend/testing/test-two-orgs"
 import {
+	WarehouseDeleteError,
 	type WarehouseDeleteJobState,
 	WarehouseDeleteClient,
 } from "@maple/backend/services/warehouse/WarehouseDeleteClient"
 import {
+	ERASURE_LEASE_MS,
 	erasureBackoffMs,
 	MAX_WAREHOUSE_JOBS,
+	MAX_WAREHOUSE_STATUS_ATTEMPTS,
 	purgeConversationRows,
 	queueOrgErasures,
-	replayPrefix,
+	replayPrefixes,
 	runOrgErasures,
 } from "./org-erasure"
+import { RETENTION_PERIODS } from "@maple/domain/retention"
 
 const trackedDbs: TestDb[] = []
 afterEach(() => cleanupTestDbs(trackedDbs))
@@ -89,13 +93,16 @@ const warehouseRow = (
 	jobId: string | null,
 	orgId: OrgId = ORG_A,
 	nextAttemptAt = 0,
+	overrides: Partial<Pick<OrgErasureRow, "attempts" | "pollFailures">> = {},
 ): OrgErasureRow => ({
 	id: `${orgId}:${datasource}`,
 	orgId,
 	kind: "warehouse",
 	target: datasource,
 	jobId,
-	attempts: 0,
+	claimedUntil: null,
+	attempts: overrides.attempts ?? 0,
+	pollFailures: overrides.pollFailures ?? 0,
 	lastError: null,
 	nextAttemptAt,
 	createdAt: 0,
@@ -167,12 +174,19 @@ describe("queueOrgErasures and purgeConversationRows", () => {
 					),
 					[1, 1, 1],
 				)
+				// The legacy prefix and one per retention period.
 				assert.deepStrictEqual(
-					Arr.map(
-						Arr.filter(rows, (row) => row.kind === "replay_blobs"),
-						(row) => row.target,
+					Arr.sort(
+						Arr.map(
+							Arr.filter(rows, (row) => row.kind === "replay_blobs"),
+							(row) => row.target,
+						),
+						Order.String,
 					),
-					[`v1/${ORG_A}/`],
+					Arr.sort(
+						[`v1/${ORG_A}/`, ...Arr.map(RETENTION_PERIODS, (days) => `r${days}/v1/${ORG_A}/`)],
+						Order.String,
+					),
 				)
 				// The rows naming them are gone with the queuing; another org's stay.
 				const left = (orgId: OrgId) =>
@@ -206,12 +220,12 @@ describe("runOrgErasures", () => {
 				),
 			)
 			assert.isTrue(Arr.every(sessions.erased, (input) => input.orgId === ORG_A))
-			// Two full pages, then the empty listing that says the prefix is clear.
-			assert.deepStrictEqual(bucket.prefixes, [
-				replayPrefix(ORG_A),
-				replayPrefix(ORG_A),
-				replayPrefix(ORG_A),
-			])
+			// Every prefix listed until empty: two full pages, then one empty listing per prefix.
+			assert.deepStrictEqual(
+				Arr.sort(Arr.dedupe(bucket.prefixes), Order.String),
+				Arr.sort(replayPrefixes(ORG_A), Order.String),
+			)
+			assert.strictEqual(bucket.prefixes.length, replayPrefixes(ORG_A).length + 2)
 			assert.deepStrictEqual(yield* nonWarehouse, [])
 		}).pipe(Effect.provide([testDb.layer, sessions.layer, bucket.layer]))
 	})
@@ -280,7 +294,8 @@ describe("runOrgErasures", () => {
 
 			yield* runOrgErasures
 			assert.deepStrictEqual(yield* nonWarehouse, [])
-			assert.strictEqual(bucket.prefixes.length, 26)
+			// 25 full pages, then one empty listing per prefix.
+			assert.strictEqual(bucket.prefixes.length, 25 + replayPrefixes(ORG_A).length)
 		}).pipe(Effect.provide([testDb.layer, sessions.layer, bucket.layer]))
 	})
 
@@ -431,6 +446,254 @@ describe("runOrgErasures", () => {
 			assert.strictEqual(waiting?.lastError, "The warehouse delete token is not provisioned")
 		}).pipe(Effect.provide([testDb.layer, unprovisioned]))
 	})
+
+	it.effect("submits one job when two ticks overlap on the same row", () => {
+		const testDb = createTestDb(trackedDbs)
+		const entered = Deferred.makeUnsafe<void>()
+		const release = Deferred.makeUnsafe<void>()
+		const submitted: Array<string> = []
+		const client = Layer.succeed(WarehouseDeleteClient, {
+			submit: (datasource) =>
+				Effect.gen(function* () {
+					submitted.push(datasource)
+					const n = submitted.length
+					if (n === 1) {
+						yield* Deferred.succeed(entered, undefined)
+						yield* Deferred.await(release)
+					}
+					return `job-${n}`
+				}),
+			status: () => Effect.succeed<WarehouseDeleteJobState>({ _tag: "Pending" }),
+		})
+		return Effect.gen(function* () {
+			const database = yield* Database
+			yield* database.execute((db) =>
+				db.run(PG.insertInto(OrgErasures).values([warehouseRow("traces", null)])),
+			)
+			const first = yield* Effect.forkChild(runOrgErasures)
+			yield* Deferred.await(entered)
+			// The second tick runs to the end while the first is still submitting.
+			yield* runOrgErasures
+			yield* Deferred.succeed(release, undefined)
+			yield* Fiber.join(first)
+
+			assert.deepStrictEqual(submitted, ["traces"])
+			const [row] = yield* erasures
+			assert.strictEqual(row?.jobId, "job-1")
+			assert.strictEqual(row?.attempts, 0)
+		}).pipe(Effect.provide([testDb.layer, client]))
+	})
+
+	it.effect("leaves a newer tick's job alone when a stale tick sees the old one fail", () => {
+		const testDb = createTestDb(trackedDbs)
+		const stalled = Deferred.makeUnsafe<void>()
+		const release = Deferred.makeUnsafe<void>()
+		let polls = 0
+		const client = Layer.succeed(WarehouseDeleteClient, {
+			submit: () => Effect.succeed("job-new"),
+			status: (jobId) =>
+				Effect.gen(function* () {
+					polls += 1
+					// The first poll hangs past its lease, then reports the old job failed.
+					if (polls === 1) {
+						yield* Deferred.succeed(stalled, undefined)
+						yield* Deferred.await(release)
+					}
+					return jobId === "job-old"
+						? { _tag: "Failed", message: "too many parts" }
+						: { _tag: "Pending" }
+				}),
+		})
+		return Effect.gen(function* () {
+			const database = yield* Database
+			yield* database.execute((db) =>
+				db.run(PG.insertInto(OrgErasures).values([warehouseRow("traces", "job-old")])),
+			)
+			const stale = yield* Effect.forkChild(runOrgErasures)
+			yield* Deferred.await(stalled)
+			// Past the stale tick's lease, later ticks see the failure and start a new job.
+			yield* TestClock.adjust(ERASURE_LEASE_MS + 1)
+			yield* runOrgErasures
+			yield* TestClock.adjust(erasureBackoffMs(0))
+			yield* runOrgErasures
+			const [restarted] = yield* erasures
+			assert.strictEqual(restarted?.jobId, "job-new")
+
+			yield* Deferred.succeed(release, undefined)
+			yield* Fiber.join(stale)
+			const [row] = yield* erasures
+			assert.strictEqual(row?.jobId, "job-new")
+			assert.strictEqual(row?.attempts, 1)
+		}).pipe(Effect.provide([testDb.layer, client]))
+	})
+
+	it.effect(
+		"backs off failing in-flight warehouse status polls and clears jobId after the failure threshold so slots are never starved",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const polled: Array<string> = []
+			const submitted: Array<OrgId> = []
+			const client = Layer.succeed(WarehouseDeleteClient, {
+				submit: (_datasource, orgId) =>
+					Effect.sync(() => {
+						submitted.push(orgId)
+						return `job-${orgId}`
+					}),
+				status: (jobId) =>
+					Effect.suspend(() => {
+						polled.push(jobId)
+						return Effect.fail(
+							new WarehouseDeleteError({ message: "warehouse 500", cause: undefined }),
+						)
+					}),
+			})
+			return Effect.gen(function* () {
+				const database = yield* Database
+				const stuckA = warehouseRow("traces", "job-stuck-a", ORG_A, 0)
+				const stuckB = warehouseRow("traces", "job-stuck-b", ORG_B, 0)
+				const waitingOrg = orgNamed("org_waiting")
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(OrgErasures).values([
+							stuckA,
+							stuckB,
+							warehouseRow("traces", null, waitingOrg, 0),
+						]),
+					),
+				)
+
+				// First failure: both in-flight jobs are polled, fail, back off, and keep their jobIds (holding slots).
+				yield* runOrgErasures
+				assert.strictEqual(polled.length, 2)
+				assert.deepStrictEqual(submitted, [])
+
+				// Next tick before backoff expires: backed-off in-flight jobs are NOT polled again, and slots remain full.
+				yield* runOrgErasures
+				assert.strictEqual(polled.length, 2)
+				assert.deepStrictEqual(submitted, [])
+
+				// Advance through the remaining status-poll failures up to MAX_WAREHOUSE_STATUS_ATTEMPTS.
+				for (let attempt = 1; attempt < MAX_WAREHOUSE_STATUS_ATTEMPTS; attempt += 1) {
+					yield* TestClock.adjust(erasureBackoffMs(attempt - 1))
+					yield* runOrgErasures
+				}
+
+				const rowsAfterThreshold = yield* erasures
+				const afterA = Arr.findFirst(rowsAfterThreshold, (row) => row.orgId === ORG_A)
+				const afterB = Arr.findFirst(rowsAfterThreshold, (row) => row.orgId === ORG_B)
+				assert.strictEqual(Option.getOrThrow(afterA).jobId, null)
+				assert.strictEqual(Option.getOrThrow(afterA).attempts, MAX_WAREHOUSE_STATUS_ATTEMPTS)
+				assert.strictEqual(Option.getOrThrow(afterB).jobId, null)
+				assert.strictEqual(Option.getOrThrow(afterB).attempts, MAX_WAREHOUSE_STATUS_ATTEMPTS)
+
+				// Now slots are free, so the waiting org gets submitted on the next tick.
+				yield* runOrgErasures
+				assert.deepStrictEqual(submitted, [waitingOrg])
+			}).pipe(Effect.provide([testDb.layer, client]))
+		},
+	)
+
+	it.effect(
+		"bases warehouse poll-failure backoff on consecutive pollFailures rather than cumulative attempts",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			let polls = 0
+			const client = Layer.succeed(WarehouseDeleteClient, {
+				submit: () => Effect.succeed("job-resubmitted"),
+				status: () =>
+					Effect.suspend(() => {
+						polls += 1
+						return Effect.fail(
+							new WarehouseDeleteError({ message: "warehouse 500", cause: undefined }),
+						)
+					}),
+			})
+			return Effect.gen(function* () {
+				const database = yield* Database
+				// Prior cumulative attempts would produce a 24h backoff if used for status polling.
+				const priorAttempts = 10
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(OrgErasures).values([
+							warehouseRow("traces", "job-with-history", ORG_A, 0, {
+								attempts: priorAttempts,
+								pollFailures: 0,
+							}),
+						]),
+					),
+				)
+
+				// First poll failure backs off by pollFailures (0 => 5m), not cumulative attempts (10 => 24h).
+				yield* runOrgErasures
+				const [afterFirst] = yield* erasures
+				assert.strictEqual(polls, 1)
+				assert.strictEqual(afterFirst?.pollFailures, 1)
+				assert.strictEqual(afterFirst?.attempts, priorAttempts + 1)
+				assert.strictEqual(afterFirst?.nextAttemptAt, erasureBackoffMs(0))
+
+				// Advancing by erasureBackoffMs(pollFailures) reaches the drop threshold without waiting days.
+				for (let failure = 1; failure < MAX_WAREHOUSE_STATUS_ATTEMPTS; failure += 1) {
+					yield* TestClock.adjust(erasureBackoffMs(failure - 1))
+					yield* runOrgErasures
+				}
+
+				const [afterDrop] = yield* erasures
+				assert.strictEqual(polls, MAX_WAREHOUSE_STATUS_ATTEMPTS)
+				assert.strictEqual(afterDrop?.jobId, null)
+				assert.strictEqual(afterDrop?.pollFailures, 0)
+				assert.strictEqual(afterDrop?.attempts, priorAttempts + MAX_WAREHOUSE_STATUS_ATTEMPTS)
+			}).pipe(Effect.provide([testDb.layer, client]))
+		},
+	)
+
+	it.effect(
+		"excludes actively leased non-warehouse rows from the drain batch so unleased rows make progress",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const sessions = chatSessions()
+			const bucket = replayBucket(0)
+			return Effect.gen(function* () {
+				const database = yield* Database
+				const leased = Arr.map(Arr.range(1, 55), (n) => ({
+					id: `leased-${n}`,
+					orgId: ORG_A,
+					kind: "chat_session" as const,
+					target: `${ORG_A}:inv-leased-${n}`,
+					jobId: null,
+					claimedUntil: ERASURE_LEASE_MS,
+					attempts: 0,
+					lastError: null,
+					nextAttemptAt: 0,
+					createdAt: 0,
+				}))
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(OrgErasures).values([
+							...leased,
+							{
+								id: "ready",
+								orgId: ORG_A,
+								kind: "chat_session",
+								target: `${ORG_A}:inv-ready`,
+								jobId: null,
+								claimedUntil: null,
+								attempts: 0,
+								lastError: null,
+								nextAttemptAt: 100,
+								createdAt: 0,
+							},
+						]),
+					),
+				)
+				yield* TestClock.adjust(200)
+				yield* runOrgErasures
+				assert.deepStrictEqual(
+					Arr.map(sessions.erased, (entry) => entry.sessionId),
+					[`${ORG_A}:inv-ready`],
+				)
+			}).pipe(Effect.provide([testDb.layer, sessions.layer, bucket.layer]))
+		},
+	)
 
 	it.effect("backs off quickly first and settles at a day", () => {
 		assert.deepStrictEqual(

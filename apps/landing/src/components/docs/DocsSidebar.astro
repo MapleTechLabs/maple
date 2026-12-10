@@ -42,7 +42,7 @@ const rowClass = (active: boolean) =>
         <section class="mb-7" aria-labelledby={headingId(groupName)}>
             <h3
                 id={headingId(groupName)}
-                class="mb-2 flex items-center gap-2 pl-3 pr-2.5 text-[10px] font-medium uppercase tracking-[0.18em] text-fg-muted"
+                class="mb-2 flex items-center gap-2 pl-3 pr-2.5 text-[10px] font-medium uppercase tracking-overline text-fg-muted"
             >
                 {isDocGroup(groupName) && (
                     <DocsCategoryIcon name={groupName} class="h-3.5 w-3.5 shrink-0 text-primary/80" />
@@ -59,7 +59,7 @@ const rowClass = (active: boolean) =>
                             <a
                                 href={`/docs/${doc.id}`}
                                 aria-current={active ? "page" : undefined}
-                                class:list={["flex items-center gap-2 px-2.5 py-1.5 text-[13px] leading-5 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary", rowClass(active)]}
+                                class:list={["flex items-center gap-2 px-2.5 py-1.5 text-[13px] leading-5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring", rowClass(active)]}
                             >
                                 {doc.data.sdk ? (
                                     <LanguageLogo id={doc.data.sdk} class="h-3.5 w-3.5 shrink-0" />
@@ -85,7 +85,7 @@ const rowClass = (active: boolean) =>
                                                     href={`/docs/${child.id}`}
                                                     aria-current={on ? "page" : undefined}
                                                     class:list={[
-                                                        "-ml-px flex items-center gap-2 py-1 pl-3 pr-2 text-[13px] leading-5 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary",
+                                                        "-ml-px flex items-center gap-2 py-1 pl-3 pr-2 text-[13px] leading-5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
                                                         on
                                                             ? "text-primary border-l border-primary"
                                                             : "text-fg-muted hover:text-fg border-l border-transparent",

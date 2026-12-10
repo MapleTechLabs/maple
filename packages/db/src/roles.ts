@@ -1,8 +1,11 @@
 import { String as Str } from "effect"
 import {
 	AwsConnections,
+	CookielessSalts,
+	CookielessVisits,
 	CloudflareLogpushConnectors,
 	GcpConnectors,
+	IngestStorageLedger,
 	OrgBillingLinks,
 	OrgClickHouseSettings,
 	OrgIngestAttributeMappings,
@@ -11,6 +14,7 @@ import {
 	OrgIngestRuleStats,
 	OrgIngestRules,
 	OrgIngestSamplingPolicies,
+	OrgRetentionPolicies,
 	Sources,
 	VercelProjects,
 } from "./tables"
@@ -34,16 +38,20 @@ export type DbAccess = keyof typeof DB_ACCESS_ROLES
  */
 export const INGEST_GATEWAY_ROLE = "maple_ingest"
 
-export type TablePrivilege = "SELECT" | "INSERT" | "UPDATE"
+export type TablePrivilege = "SELECT" | "INSERT" | "UPDATE" | "DELETE"
+
+export interface IngestGatewayTableGrant {
+	readonly table: { readonly name: string }
+	readonly privileges: ReadonlyArray<TablePrivilege>
+	/** Columns the gateway may `UPDATE` when it does not hold table-wide `UPDATE`. */
+	readonly updateColumns?: ReadonlyArray<string>
+}
 
 /**
  * Exactly what the gateway's Postgres store (`PostgresKeyStore`, apps/ingest/src/main.rs) runs.
- * A statement on a table or privilege not listed here is refused once the switch is on.
+ * A statement on a table, privilege, or column not listed here is refused.
  */
-export const INGEST_GATEWAY_GRANTS: ReadonlyArray<{
-	readonly table: { readonly name: string }
-	readonly privileges: ReadonlyArray<TablePrivilege>
-}> = [
+export const INGEST_GATEWAY_GRANTS: ReadonlyArray<IngestGatewayTableGrant> = [
 	{ table: OrgIngestKeys, privileges: ["SELECT"] },
 	{ table: OrgClickHouseSettings, privileges: ["SELECT"] },
 	{ table: OrgIngestSamplingPolicies, privileges: ["SELECT"] },
@@ -52,13 +60,43 @@ export const INGEST_GATEWAY_GRANTS: ReadonlyArray<{
 	{ table: OrgIngestRules, privileges: ["SELECT"] },
 	{ table: OrgIngestRuleSettings, privileges: ["SELECT"] },
 	{ table: OrgBillingLinks, privileges: ["SELECT"] },
-	// Last used / last rejected on sources, and each connector's health columns.
-	{ table: Sources, privileges: ["SELECT", "UPDATE"] },
-	{ table: CloudflareLogpushConnectors, privileges: ["SELECT", "UPDATE"] },
-	{ table: GcpConnectors, privileges: ["SELECT", "UPDATE"] },
-	{ table: AwsConnections, privileges: ["SELECT", "UPDATE"] },
+	// Read with each key and connector, to stamp rows with how long their source keeps them.
+	{ table: OrgRetentionPolicies, privileges: ["SELECT"] },
+	// Last used / last rejected on sources, and each connector's health columns (column-scoped UPDATE).
+	{
+		table: Sources,
+		privileges: ["SELECT"],
+		updateColumns: ["last_used_at", "last_rejected_at", "last_rejection"],
+	},
+	{
+		table: CloudflareLogpushConnectors,
+		privileges: ["SELECT"],
+		updateColumns: ["last_received_at", "last_error", "updated_at"],
+	},
+	{
+		table: GcpConnectors,
+		privileges: ["SELECT"],
+		updateColumns: [
+			"last_received_at",
+			"last_error",
+			"updated_at",
+			"applied_logs_enabled",
+			"applied_metrics_enabled",
+			"setup_reported_at",
+		],
+	},
+	{
+		table: AwsConnections,
+		privileges: ["SELECT"],
+		updateColumns: ["stream_last_received_at", "stream_last_error"],
+	},
 	// The hourly upsert (`ON CONFLICT ... DO UPDATE` reads the row it adds to). No serial column.
 	{ table: OrgIngestRuleStats, privileges: ["SELECT", "INSERT", "UPDATE"] },
+	// The same upsert for the bytes each day keeps, which storage is billed from.
+	{ table: IngestStorageLedger, privileges: ["SELECT", "INSERT", "UPDATE"] },
+	// Cookieless visitors: the gateway mints the day's salt, claims visits, and deletes both once stale.
+	{ table: CookielessSalts, privileges: ["SELECT", "INSERT", "DELETE"] },
+	{ table: CookielessVisits, privileges: ["SELECT", "INSERT", "UPDATE", "DELETE"] },
 ]
 
 const sqlLiteral = (value: string) => `'${Str.replaceAll("'", "''")(value)}'`

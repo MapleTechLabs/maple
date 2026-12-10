@@ -64,6 +64,21 @@ describe("relatedGuides", () => {
 		])
 	})
 
+	it("uses a guide's own related list, in its order, across categories", () => {
+		const withRelated: GuideCategory[] = [
+			categories[0],
+			{
+				...categories[1],
+				guides: [{ ...guide("/guides/x"), related: ["/guides/b", "/guides/w", "/guides/gone"] }],
+			},
+			{ ...categories[1], id: "rest", guides: [guide("/guides/w")] },
+		]
+		expect(relatedGuides("/guides/x", 3, withRelated).map((g) => g.href)).toEqual([
+			"/guides/b",
+			"/guides/w",
+		])
+	})
+
 	it("caps the count and returns nothing for an unknown page", () => {
 		expect(relatedGuides("/guides/x", 2, categories)).toHaveLength(2)
 		expect(relatedGuides("/pricing", 3, categories)).toEqual([])

@@ -1,6 +1,6 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { Cause, Effect, Exit, Fiber, Layer, Option, Schema, Array as Arr } from "effect"
+import { Cause, Effect, Exit, Fiber, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { OrgId } from "@maple/domain/http"
@@ -18,15 +18,29 @@ import { parseSecretKeyring, sealSecret } from "@maple/backend/platform/SecretBo
 import { clickHousePasswordSlot } from "@maple/backend/platform/secret-slots"
 import { workerEnvLayer } from "@maple/infra/worker-runtime"
 import {
+	expandMigrationToSteps,
+	migrations,
+	parseEmittedStatement,
+	type ActualTable,
+	type ApplyStep,
+	type DesiredTable,
+} from "@maple/domain/clickhouse"
+import { latestSnapshotStatements } from "@maple/domain/generated/clickhouse-schema"
+import {
+	ClickHouseExecError,
+	execClickHouse,
 	loadOptionalFeatureState,
 	runClickHouseSchemaApply,
+	runPlannedStep,
+	SchemaApplyRunSupersededError,
+	snapshotDiffStatements,
 	withRunHeartbeat,
 } from "./ClickHouseSchemaApplyWorkflow.run"
 
 /** The step's Effect as `task` hands it over, with the body context already provided. */
-const stepEffect = <T>(options: Cloudflare.WorkflowTaskOptions<T, any, any>): Effect.Effect<T> =>
+const stepEffect = <T, E>(options: Cloudflare.WorkflowTaskOptions<T, any, any, E>): Effect.Effect<T, E> =>
 	// SAFETY: alchemy's own step wrapper makes the same narrowing before it runs the Effect.
-	options.effect as Effect.Effect<T>
+	options.effect as Effect.Effect<T, E>
 
 /** Runs each durable step's Effect directly — no retries, no persistence. */
 const inlineStep: Cloudflare.WorkflowStep["Service"] = {
@@ -85,6 +99,18 @@ describe("loadOptionalFeatureState", () => {
 			}
 		}),
 	)
+
+	it.effect("re-propagates interrupts instead of collapsing them to unavailable", () =>
+		Effect.gen(function* () {
+			const exit = yield* Effect.exit(
+				loadOptionalFeatureState({
+					...successfulReads,
+					ensureBookkeeping: Effect.interrupt,
+				}),
+			)
+			assert.isTrue(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause))
+		}),
+	)
 })
 
 describe("runClickHouseSchemaApply failure bookkeeping", () => {
@@ -116,14 +142,14 @@ describe("runClickHouseSchemaApply failure bookkeeping", () => {
 			),
 		)
 
-	/** A settings row loadConfig accepts: no password, plain HTTP to a port nothing listens on. */
-	const seedSettings = (testDb: TestDb, orgId: string) =>
+	/** A settings row loadConfig accepts: no password, plain HTTP to an external host. */
+	const seedSettings = (testDb: TestDb, orgId: string, chUrl = "http://clickhouse.example.test:8123") =>
 		Effect.promise(() =>
 			executeSql(
 				testDb,
 				`INSERT INTO org_clickhouse_settings (org_id, ch_url, ch_user, ch_database, sync_status, created_at, updated_at, created_by, updated_by)
-				 VALUES ($1, 'http://127.0.0.1:9', 'default', 'default', 'connected', now(), now(), 'u', 'u')`,
-				[orgId],
+				 VALUES ($1, $2, 'default', 'default', 'connected', now(), now(), 'u', 'u')`,
+				[orgId, chUrl],
 			),
 		)
 
@@ -134,10 +160,11 @@ describe("runClickHouseSchemaApply failure bookkeeping", () => {
 				{ primary: key, decryptOnly: Option.none() },
 				(message) => message,
 			)
+			const chUrl = "http://clickhouse.example.test:8123"
 			const sealed = yield* sealSecret(
 				keyring,
 				clickHousePasswordSlot,
-				{ orgId, chUrl: "http://127.0.0.1:9" },
+				{ orgId, chUrl },
 				"stored-password",
 				(message) => message,
 			)
@@ -145,8 +172,8 @@ describe("runClickHouseSchemaApply failure bookkeeping", () => {
 				executeSql(
 					testDb,
 					`INSERT INTO org_clickhouse_settings (org_id, ch_url, ch_user, ch_database, ch_password_ciphertext, ch_password_iv, ch_password_tag, sync_status, created_at, updated_at, created_by, updated_by)
-					 VALUES ($1, 'http://127.0.0.1:9', 'default', 'default', $2, $3, $4, 'connected', now(), now(), 'u', 'u')`,
-					[orgId, sealed.ciphertext, sealed.iv, sealed.tag],
+					 VALUES ($1, $2, 'default', 'default', $3, $4, $5, 'connected', now(), now(), 'u', 'u')`,
+					[orgId, chUrl, sealed.ciphertext, sealed.iv, sealed.tag],
 				),
 			)
 		}).pipe(Effect.orDie)
@@ -286,6 +313,53 @@ describe("runClickHouseSchemaApply failure bookkeeping", () => {
 			assert.include(row?.error_message ?? "", "MAPLE_INGEST_KEY_ENCRYPTION_KEY")
 		}),
 	)
+
+	it.effect("refuses loopback and metadata ClickHouse URLs before connecting", () =>
+		Effect.gen(function* () {
+			const testDb = createTestDb(trackedDbs)
+			yield* seedQueuedRun(testDb, "org_wf_ssrf")
+			yield* seedSettings(testDb, "org_wf_ssrf", "http://169.254.169.254/latest/meta-data/")
+
+			const exit = yield* runFor(
+				testDb,
+				{ MAPLE_INGEST_KEY_ENCRYPTION_KEY: ENCRYPTION_KEY },
+				"org_wf_ssrf",
+			)
+			assert.include(failureMessage(exit), "not allowed")
+
+			const row = yield* readRun(testDb, "org_wf_ssrf")
+			assert.strictEqual(row?.status, "failed")
+		}),
+	)
+
+	it.effect("leaves the run status untouched when interrupted (DO reset replay)", () =>
+		Effect.gen(function* () {
+			const testDb = createTestDb(trackedDbs)
+			yield* seedQueuedRun(testDb, "org_wf_interrupt")
+			yield* seedSettings(testDb, "org_wf_interrupt")
+
+			const interruptingStep: Cloudflare.WorkflowStep["Service"] = {
+				...inlineStep,
+				do: () => Effect.interrupt,
+			}
+			const exit = yield* runClickHouseSchemaApply({ orgId: "org_wf_interrupt", runId: "run-1" }).pipe(
+				Effect.provide([
+					testDb.layer,
+					Layer.succeed(Cloudflare.WorkflowStep, interruptingStep),
+					workerEnvLayer({ MAPLE_INGEST_KEY_ENCRYPTION_KEY: ENCRYPTION_KEY }),
+					FetchHttpClient.layer,
+				]),
+				Effect.scoped,
+				Effect.exit,
+			)
+			assert.isTrue(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause))
+
+			const row = yield* readRun(testDb, "org_wf_interrupt")
+			assert.strictEqual(row?.status, "queued")
+			assert.strictEqual(row?.error_message, null)
+			assert.strictEqual((yield* readSyncStatus(testDb, "org_wf_interrupt"))?.sync_status, "connected")
+		}),
+	)
 })
 
 describe("withRunHeartbeat", () => {
@@ -336,4 +410,253 @@ describe("withRunHeartbeat", () => {
 			assert.strictEqual(yield* updatedAt(testDb), 5 * 60_000)
 		}).pipe(Effect.provide(testDb.layer))
 	})
+})
+
+describe("snapshotDiffStatements", () => {
+	/** The snapshot's own table, and the same table on a v75 cluster: every column but `dropped`. */
+	const tableAt = (name: string, dropped: ReadonlyArray<string>) => {
+		const statement = Arr.findFirst(latestSnapshotStatements, (stmt) =>
+			Str.startsWith(`CREATE TABLE IF NOT EXISTS ${name} (`)(stmt),
+		).pipe(Option.getOrThrow)
+		const parsed = parseEmittedStatement(statement)
+		assert.isTrue(parsed?.kind === "table")
+		const columns = parsed?.kind === "table" ? parsed.columns : []
+		const desired: DesiredTable = { name, kind: "table", columns, createStatement: statement }
+		const actual: ActualTable = {
+			name,
+			kind: "table",
+			columns: Arr.filter(columns, (column) => !dropped.includes(column.name)),
+		}
+		return { desired, actual }
+	}
+
+	it("leaves the columns 0077 adds to a sorting key to 0077, and still adds other missing columns", () => {
+		const tables = [
+			tableAt("trace_index", ["RetentionDays"]),
+			tableAt("trace_facets_hourly", ["RetentionDays"]),
+			tableAt("service_map_spans", ["RetentionDays"]),
+		]
+		const statements = snapshotDiffStatements(
+			Arr.map(tables, (table) => table.desired),
+			new Map(Arr.map(tables, (table) => [table.actual.name, table.actual])),
+			"maple",
+		)
+		assert.deepStrictEqual(statements, [
+			"ALTER TABLE `maple`.`service_map_spans` ADD COLUMN IF NOT EXISTS RetentionDays UInt16 DEFAULT 30",
+		])
+	})
+})
+
+describe("runPlannedStep", () => {
+	const retentionStorageSteps = expandMigrationToSteps(
+		Option.getOrThrow(Arr.findFirst(migrations, (candidate) => candidate.version === 77)),
+		"maple",
+		() => Effect.succeed(""),
+	)
+	/** A cluster that rejects `failing`, and answers the DEFAULT read-back with `defaultNow`. */
+	const cluster = (failing: string, defaultNow: string) => {
+		const executed: string[] = []
+		const exec = (sql: string) =>
+			Effect.suspend(() => {
+				executed.push(sql)
+				if (Str.startsWith(failing)(sql))
+					return Effect.fail(new ClickHouseDenied({ message: "BAD_ARGUMENTS" }))
+				return Effect.succeed(
+					Str.startsWith("SELECT default_expression")(sql)
+						? `{"default_expression":"${defaultNow}"}\n`
+						: "",
+				)
+			})
+		return { executed, exec }
+	}
+	const applyAll = (
+		steps: ReadonlyArray<ApplyStep>,
+		exec: (sql: string) => Effect.Effect<string, ClickHouseDenied>,
+	) =>
+		Effect.exit(
+			Effect.forEach(
+				steps,
+				(step) => runPlannedStep(step, exec(step.sql), (_label, sql) => exec(sql)),
+				{
+					discard: true,
+				},
+			),
+		)
+
+	it.effect(
+		"restores the DEFAULT, then restarts merges, when 0077's key ALTER fails; the ALTER's failure stands",
+		() =>
+			Effect.gen(function* () {
+				const steps = yield* retentionStorageSteps
+				const { executed, exec } = cluster("ALTER TABLE trace_index ADD COLUMN", "30")
+				const exit = yield* applyAll(steps, exec)
+				assert.deepStrictEqual(
+					Option.map(Exit.findErrorOption(exit), (error) => error.message),
+					Option.some("BAD_ARGUMENTS"),
+				)
+				assert.deepStrictEqual(executed.slice(-4), [
+					"ALTER TABLE trace_index ADD COLUMN IF NOT EXISTS RetentionDays UInt16, MODIFY ORDER BY (OrgId, TraceId, ServiceName, Bucket, RetentionDays)",
+					"ALTER TABLE trace_index MODIFY COLUMN RetentionDays UInt16 DEFAULT 30",
+					"SELECT default_expression FROM system.columns WHERE database = 'maple' AND table = 'trace_index' AND name = 'RetentionDays' FORMAT JSONEachRow",
+					"SYSTEM START MERGES trace_index",
+				])
+			}),
+	)
+
+	it.effect("leaves merges stopped when the DEFAULT cannot be restored, and says what to run", () =>
+		Effect.gen(function* () {
+			const steps = yield* retentionStorageSteps
+			const { executed, exec } = cluster("ALTER TABLE trace_index MODIFY COLUMN", "")
+			const exit = yield* applyAll(steps, exec)
+			const failure = Exit.findErrorOption(exit)
+			assert.deepStrictEqual(
+				Option.map(failure, (error) => error._tag),
+				Option.some("@maple/api/workflows/SchemaApplyMergesLeftStoppedError"),
+			)
+			const message = Option.getOrThrow(Option.map(failure, (error) => error.message))
+			assert.isTrue(Str.startsWith("BAD_ARGUMENTS\n")(message))
+			assert.include(message, "`ALTER TABLE trace_index MODIFY COLUMN RetentionDays UInt16 DEFAULT 30`")
+			assert.include(message, "`SYSTEM START MERGES trace_index`")
+			assert.notInclude(executed, "SYSTEM START MERGES trace_index")
+		}),
+	)
+
+	it.effect("keeps the step's failure when the restart fails, and restarts nothing for a lost run", () =>
+		Effect.gen(function* () {
+			const restarts: string[] = []
+			const step = { onFailure: "SYSTEM START MERGES t" }
+			const restart = (_label: string, sql: string) =>
+				Effect.sync(() => restarts.push(sql)).pipe(
+					Effect.andThen(Effect.fail(new ClickHouseDenied({ message: "START denied" }))),
+				)
+			const failed = yield* Effect.exit(
+				runPlannedStep(step, Effect.fail(new ClickHouseDenied({ message: "ALTER denied" })), restart),
+			)
+			assert.deepStrictEqual(
+				Option.map(Exit.findErrorOption(failed), (error) => error.message),
+				Option.some("ALTER denied"),
+			)
+			const interrupted = yield* Effect.exit(runPlannedStep(step, Effect.interrupt, restart))
+			assert.isTrue(Exit.hasInterrupts(interrupted))
+			assert.deepStrictEqual(restarts, ["SYSTEM START MERGES t"])
+
+			// A newer run owns the cluster and may have merges stopped for its own key change.
+			const superseded = yield* Effect.exit(
+				runPlannedStep(
+					step,
+					Effect.fail(
+						new SchemaApplyRunSupersededError({
+							message: "run reclaimed",
+							orgId: Schema.decodeSync(OrgId)("org_superseded"),
+							runId: "run-old",
+						}),
+					),
+					restart,
+				),
+			)
+			assert.deepStrictEqual(
+				Option.map(Exit.findErrorOption(superseded), (error) => error._tag),
+				Option.some("@maple/api/workflows/SchemaApplyRunSupersededError"),
+			)
+			assert.deepStrictEqual(restarts, ["SYSTEM START MERGES t"])
+		}),
+	)
+})
+
+describe("execClickHouse response bounds", () => {
+	const cfg = {
+		url: "https://clickhouse.example.test",
+		user: "default",
+		password: "secret",
+		database: "maple",
+	}
+
+	it.effect("rejects a 307 redirect without reading the response body", () =>
+		Effect.gen(function* () {
+			let bodyPulled = false
+			const redirectResponse = new Response(
+				new ReadableStream<Uint8Array>(
+					{
+						pull(controller) {
+							bodyPulled = true
+							controller.enqueue(new TextEncoder().encode("redirect body"))
+							controller.close()
+						},
+					},
+					{ highWaterMark: 0 },
+				),
+				{ status: 307, headers: { Location: "https://evil.example/steal" } },
+			)
+			const fetchImpl: typeof fetch = async () => redirectResponse
+
+			const error = yield* Effect.flip(
+				execClickHouse(cfg, "SELECT 1").pipe(
+					Effect.provide(FetchHttpClient.layer),
+					Effect.provideService(FetchHttpClient.Fetch, fetchImpl),
+				),
+			)
+			assert.instanceOf(error, ClickHouseExecError)
+			assert.strictEqual(error.status, 307)
+			assert.include(error.message, "redirect")
+			assert.isFalse(bodyPulled)
+			assert.isFalse(redirectResponse.bodyUsed)
+		}),
+	)
+
+	it.effect("rejects an oversized 2xx response body without buffering past the limit", () =>
+		Effect.gen(function* () {
+			let pulls = 0
+			const chunk = new Uint8Array(64 * 1024).fill(65)
+			const fetchImpl: typeof fetch = async () =>
+				new Response(
+					new ReadableStream<Uint8Array>({
+						pull(controller) {
+							pulls++
+							controller.enqueue(chunk)
+						},
+					}),
+					{ status: 200 },
+				)
+
+			const error = yield* Effect.flip(
+				execClickHouse(cfg, "SELECT 1").pipe(
+					Effect.provide(FetchHttpClient.layer),
+					Effect.provideService(FetchHttpClient.Fetch, fetchImpl),
+				),
+			)
+			assert.instanceOf(error, ClickHouseExecError)
+			assert.include(error.message, "exceeded")
+			assert.isBelow(pulls, 200)
+		}),
+	)
+
+	it.effect("treats a bodyless 204 DDL response as an empty string", () =>
+		Effect.gen(function* () {
+			const fetchImpl: typeof fetch = async () => new Response(null, { status: 204 })
+
+			const text = yield* execClickHouse(
+				cfg,
+				"CREATE TABLE IF NOT EXISTS t (a UInt8) ENGINE = Memory",
+			).pipe(
+				Effect.provide(FetchHttpClient.layer),
+				Effect.provideService(FetchHttpClient.Fetch, fetchImpl),
+			)
+			assert.strictEqual(text, "")
+		}),
+	)
+
+	it.effect("preserves the HTTP status on a bodyless non-2xx error response", () =>
+		Effect.gen(function* () {
+			const fetchImpl: typeof fetch = async () => new Response(null, { status: 502 })
+
+			const error = yield* Effect.flip(
+				execClickHouse(cfg, "SELECT 1").pipe(
+					Effect.provide(FetchHttpClient.layer),
+					Effect.provideService(FetchHttpClient.Fetch, fetchImpl),
+				),
+			)
+			assert.instanceOf(error, ClickHouseExecError)
+			assert.strictEqual(error.status, 502)
+		}),
+	)
 })

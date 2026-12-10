@@ -1,7 +1,12 @@
-import { organizationFeatureFlagsFrom } from "@maple/domain/organization-feature-flags"
-import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
+import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-client"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { type SpanProfile, type SpanProfileRequest, TraceSource } from "@maple/views/traces/trace-source"
+import {
+	type SpanLogsRequest,
+	spanLogsWindowMs,
+	type SpanProfile,
+	type SpanProfileRequest,
+	TraceSource,
+} from "@maple/views/traces/trace-source"
 import { listLogs } from "@maple/web-data/warehouse/logs"
 import { getProfile } from "@maple/web-data/warehouse/profiles"
 import { getSpanDetail } from "@maple/web-data/warehouse/traces"
@@ -11,7 +16,6 @@ import {
 	WarehouseExecutor,
 } from "@maple/web-data/warehouse/warehouse-services"
 import { Context, Effect, Layer, Option, Array as Arr } from "effect"
-import { isClerkAuthEnabled } from "../platform/auth-mode"
 
 // The trace views' reads over the API: `getSpanDetail`, `listLogs` and the span's profile, on the
 // warehouse services.
@@ -19,28 +23,14 @@ import { isClerkAuthEnabled } from "../platform/auth-mode"
 /** The profile's rows carry a slice's first sample time; a slow export can stamp it a little off. */
 const PROFILE_PAD_MS = 60_000
 
-/** Whether an org has the `profiling` rollout: self-hosted has every rollout, hosted reads Clerk. */
-export const hasProfilingRollout = (isClerkAuth: boolean, publicMetadata: unknown): boolean =>
-	!isClerkAuth || organizationFeatureFlagsFrom(publicMetadata).profiling
-
-/** The org's `profiling` rollout flag, read on every call: this layer outlives an org switch. */
-const readProfilingFlag: Effect.Effect<boolean> = Effect.sync(() =>
-	hasProfilingRollout(isClerkAuthEnabled, window.Clerk?.organization?.publicMetadata),
-)
-
 /**
  * The stacks sampled while a span and its descendants ran: the sample types linked to them, then
- * the stacks of one. None when nothing is linked, and for an org outside the `profiling` rollout,
- * which sends no request.
+ * the stacks of one. None when nothing is linked.
  */
-export const fetchSpanProfile = (
-	request: SpanProfileRequest,
-	isProfilingEnabled: Effect.Effect<boolean> = readProfilingFlag,
-) =>
+export const fetchSpanProfile = (request: SpanProfileRequest) =>
 	Effect.gen(function* () {
 		const startMs = parseWarehouseDateTime(request.startTime)
 		if (!Number.isFinite(startMs) || request.spanIds.length === 0) return Option.none<SpanProfile>()
-		if (!(yield* isProfilingEnabled)) return Option.none<SpanProfile>()
 		const profile = yield* getProfile({
 			data: {
 				traceId: request.traceId,
@@ -56,6 +46,32 @@ export const fetchSpanProfile = (
 			stacks,
 		}))
 	})
+
+/**
+ * The logs emitted within one span, newest first, read in the span's own window padded an hour
+ * each side. An unparseable start leaves the window to the read's default (the last day).
+ */
+export const fetchSpanLogs = ({ traceId, spanId, limit, startTime, durationMs }: SpanLogsRequest) => {
+	const startMs = parseWarehouseDateTime(startTime)
+	const window = Number.isFinite(startMs) ? spanLogsWindowMs(startMs, durationMs) : null
+	const bounds =
+		window === null
+			? {}
+			: {
+					startTime: formatWarehouseDateTime(window.startMs),
+					endTime: formatWarehouseDateTime(window.endMs),
+				}
+	return listLogs({ data: { traceId, spanId, limit, ...bounds } }).pipe(
+		Effect.map((response) =>
+			Arr.map(response.data, (log, index) => ({
+				key: `${index}:${log.timestamp}`,
+				timestamp: log.timestamp,
+				severityText: log.severityText,
+				body: log.body,
+			})),
+		),
+	)
+}
 
 export const TraceSourceLive = Layer.effect(
 	TraceSource,
@@ -82,20 +98,8 @@ export const TraceSourceLive = Layer.effect(
 					}),
 					Effect.provideContext(services),
 				),
-			spanLogs: ({ traceId, spanId, limit }) =>
-				listLogs({ data: { traceId, spanId, limit } }).pipe(
-					Effect.mapBoth({
-						onSuccess: (response) =>
-							Arr.map(response.data, (log, index) => ({
-								key: `${index}:${log.timestamp}`,
-								timestamp: log.timestamp,
-								severityText: log.severityText,
-								body: log.body,
-							})),
-						onFailure: toLoadFailure,
-					}),
-					Effect.provideContext(services),
-				),
+			spanLogs: (request) =>
+				fetchSpanLogs(request).pipe(Effect.mapError(toLoadFailure), Effect.provideContext(services)),
 			spanProfile: (request) =>
 				fetchSpanProfile(request).pipe(
 					Effect.mapError(toLoadFailure),

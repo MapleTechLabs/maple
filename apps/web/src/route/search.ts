@@ -30,7 +30,8 @@ import {
 } from "@maple/query-model"
 import { TOOL_METRICS, TOOL_PERCENTILES } from "@maple/web-data/lib/tool-analytics"
 import { VARIABLE_PARAM_PREFIX } from "./dashboard-controls"
-import { HUB_SORTS, HUB_VIEWS, LEGACY_HUB_VIEWS, SEVERITY_FILTERS } from "../page/errors/hub/hub-params"
+import { FRAMEWORK_IDS } from "../kit/sdk-snippets"
+import { HUB_SORTS, HUB_VIEWS, LEGACY_HUB_VIEWS, SEVERITY_FILTERS } from "../pages/errors/hub-params"
 
 /**
  * A string as a link wrote it. The search format reads an unquoted `404`, `true` or `null` as
@@ -212,6 +213,7 @@ export const accountTabValues = [
 export const settingsTabValues = [
 	"general",
 	"members",
+	"roles",
 	"domains",
 	"sso",
 	"billing",
@@ -222,11 +224,12 @@ export const settingsTabValues = [
 	"ingestion",
 	"data-platform",
 	"data-sources",
+	"retention",
 	"setup-health",
 	"automation",
 ] as const
 
-export const ISSUE_TABS = ["overview", "occurrences", "activity"] as const
+export const ISSUE_TABS = ["overview", "occurrences", "activity", "grouping"] as const
 export const INVESTIGATION_TABS = ["overview", "evidence", "chat", "transcript"] as const
 
 const SortDirParam = Schema.optional(Schema.Literals(["asc", "desc"]))
@@ -250,6 +253,8 @@ export const AccountSearch = Schema.Struct({
 
 export const CliLoginSearch = Schema.Struct({
 	user_code: StringParam,
+	/** The region whose API issued the code, set by that API in the link it prints. */
+	region: StringParam,
 })
 
 // Keeps `tab` only when it is a string; the route redirects to /integrations.
@@ -298,6 +303,21 @@ export const ServiceMapSearch = Schema.Struct({
 	...TimeRangeSearchFields,
 })
 
+const optionalSupportedLiteral = <const Values extends ReadonlyArray<string>>(values: Values) =>
+	Schema.optional(
+		Schema.Union([
+			Schema.Literals(values),
+			LenientString.pipe(
+				Schema.decodeTo(Schema.Undefined, {
+					decode: SchemaGetter.transform(() => undefined),
+					encode: SchemaGetter.forbidden(() => "Only supported values can be encoded"),
+				}),
+			),
+		]),
+	)
+
+const INGESTION_SETUP_TABS = ["install", "instrument", "agent"] as const
+
 const settingsSearchFields = {
 	checkout: Schema.optional(Schema.Literal("complete")),
 	range: StringParam,
@@ -313,6 +333,9 @@ const settingsSearchFields = {
 	affected: StringParam,
 	request: StringParam,
 	entry: StringParam,
+	// Ingestion deep links from empty states: preselect a supported framework or setup tab.
+	framework: optionalSupportedLiteral(FRAMEWORK_IDS),
+	setupTab: optionalSupportedLiteral(INGESTION_SETUP_TABS),
 	// Data sources deep links from `/integrations`: one source, or the connect form of a kind.
 	source: StringParam,
 	connect: Schema.optional(Schema.Literals(DATA_SOURCE_KINDS)),
@@ -394,9 +417,20 @@ export const AlertsScheduleSearch = Schema.Struct({})
 /** `/alerts/escalation-chains/new` and `/:chainId`. */
 export const AlertsEscalationChainSearch = Schema.Struct({})
 
+/** `/alerts/flows/new`: `template` opens a template's graph; `fromRule` seeds it from one rule. */
+export const AlertFlowNewSearch = Schema.Struct({
+	template: StringParam,
+	fromRule: StringParam,
+})
+
 /** `/settings/ingestion/rules/new`: `template` prefills the editor from an empty-state template. */
 export const IngestRuleNewSearch = Schema.Struct({
 	template: StringParam,
+	/** A suggested rule (`ingest-rule/suggested.ts`): its service, log level or span name, keep percent. */
+	service: StringParam,
+	level: StringParam,
+	span: StringParam,
+	keep: NumberParam,
 })
 
 /** The retired `/alerts/status-pages/$pageId`: `tab` picks the view its redirect opens. */
@@ -490,6 +524,8 @@ export const MetricSearch = Schema.Struct({
 	groupBy: StringParam,
 	step: StringParam,
 	bd: StringParam,
+	/** A histogram's chart: absent is the aggregation's line, `distribution` the bucket heatmap. */
+	display: Schema.optional(Schema.Literals(["distribution"])),
 	...TimeRangeSearchFields,
 })
 
@@ -555,6 +591,9 @@ export const AgentSessionsSearch = Schema.Struct({
 	llmCallsMax: NumberParam,
 	toolCallsMin: NumberParam,
 	toolCallsMax: NumberParam,
+	/** The evaluation score filter: an evaluator's name and the verdict its latest score has. */
+	evaluator: StringParam,
+	evaluatorVerdict: Schema.optional(Schema.Literals(["pass", "fail"])),
 	sortBy: Schema.optional(AiSessionSortKey),
 	sortDir: Schema.optional(AiSessionSortDir),
 })
@@ -639,6 +678,7 @@ export const COST_GROUP_BYS = [
 	"region",
 	"resource",
 	"account",
+	"service",
 ] as const
 
 /**
@@ -655,6 +695,7 @@ export const CostSearch = Schema.Struct({
 	region: OptionalStringArrayParam,
 	resource: OptionalStringArrayParam,
 	account: OptionalStringArrayParam,
+	service: OptionalStringArrayParam,
 })
 
 /**
@@ -669,6 +710,7 @@ export const CostBudgetNewSearch = Schema.Struct({
 	region: OptionalStringArrayParam,
 	resource: OptionalStringArrayParam,
 	account: OptionalStringArrayParam,
+	service: OptionalStringArrayParam,
 })
 export type CostBudgetNewSearch = typeof CostBudgetNewSearch.Type
 
@@ -706,13 +748,14 @@ export const InvestigationsSearch = Schema.Struct({
 const attributeFilterParamFields = {
 	key: Schema.String,
 	value: Schema.String,
-	matchMode: Schema.optional(Schema.Literals(["contains", "exists", "gt", "gte", "lt", "lte"])),
-	negated: Schema.optional(Schema.Union([Schema.Boolean, BooleanFromStringParam])),
+	// Inside a JSON param: an unset key is absent, never undefined.
+	matchMode: Schema.optionalKey(Schema.Literals(["contains", "exists", "gt", "gte", "lt", "lte"])),
+	negated: Schema.optionalKey(Schema.Union([Schema.Boolean, BooleanFromStringParam])),
 }
 
 const AttributeFilterParam = Schema.Struct({
 	...attributeFilterParamFields,
-	or: Schema.optional(Schema.Array(Schema.Struct(attributeFilterParamFields))),
+	or: Schema.optionalKey(Schema.Array(Schema.Struct(attributeFilterParamFields))),
 })
 
 export const LogsSearch = Schema.Struct({
@@ -778,6 +821,14 @@ export const UsersSearch = Schema.Struct({
 	groups: OptionalStringArrayParam,
 	/** `group`: one row per `identify()` group instead of per user. */
 	groupBy: Schema.optional(Schema.Literal("group")),
+	/** The services the analytics view is narrowed to, under the namespaces in effect. */
+	services: OptionalStringArrayParam,
+	/** `analytics`: active users, retention and engagement instead of the directory. */
+	view: Schema.optional(Schema.Literal("analytics")),
+	/** The retention grid's cohort interval on the analytics view; absent is `week`. */
+	retention: Schema.optional(Schema.Literals(["day", "week", "month"])),
+	/** The lifecycle chart's bucket on the analytics view; absent is `day`. */
+	lifecycle: Schema.optional(Schema.Literals(["day", "week", "month"])),
 	...TimeRangeSearchFields,
 })
 
@@ -943,6 +994,16 @@ export const AgentSessionToolsSearch = Schema.Struct({
 	...TimeRangeSearchFields,
 })
 
+export const AgentSessionEvalsSearch = Schema.Struct({
+	...TimeRangeSearchFields,
+})
+
+/** `failing` keeps the failing scores alone in the scores table. */
+export const AgentSessionEvaluatorSearch = Schema.Struct({
+	failing: BooleanParam,
+	...TimeRangeSearchFields,
+})
+
 export const InfraCloudflareSearch = Schema.Struct({
 	...TimeRangeSearchFields,
 	view: Schema.optional(Schema.Literals(CLOUDFLARE_VIEWS)),
@@ -996,6 +1057,9 @@ export const InfraGcpSearch = Schema.Struct({
 export const InfraHostsSearch = Schema.Struct({
 	q: StringParam,
 	scope: Schema.optional(Schema.Literals(["saturated", "elevated", "stale"])),
+	osTypes: OptionalStringArrayParam,
+	arches: OptionalStringArrayParam,
+	clouds: OptionalStringArrayParam,
 	...TimeRangeSearchFields,
 })
 
@@ -1155,6 +1219,31 @@ export const SecurityRunsSearch = Schema.Struct({
 	target: StringParam,
 })
 /** One repository's breakdown on the Dependencies tab; absent shows them all. */
+/**
+ * `/security/findings`, the All findings page. Plain strings, so an old code audit link to this path
+ * still parses and `flaggedRouteRedirect` can carry what fits over to `/security/code/findings`.
+ */
+export const SecurityAllFindingsSearch = Schema.Struct({
+	/** One source (`code`, `dependencies`, `cloud`, ...); absent shows every source. */
+	source: StringParam,
+	/** A severity floor: this severity or worse. */
+	severity: StringParam,
+	/** A triage state, or `all`; absent shows open findings. */
+	status: StringParam,
+	q: StringParam,
+	/** `mine`, `unassigned` or a member's user id; absent is anyone. */
+	owner: StringParam,
+	/** `1` shows only findings past their due date. */
+	overdue: StringParam,
+})
+export type SecurityAllFindingsSearch = typeof SecurityAllFindingsSearch.Type
+
+/** The Compliance page's framework; absent or unknown shows SOC 2. */
+export const SecurityComplianceSearch = Schema.Struct({
+	framework: Schema.optional(Schema.Literals(["soc2", "iso27001", "cis_aws"])),
+})
+export type SecurityComplianceSearch = typeof SecurityComplianceSearch.Type
+
 export const SecurityDependenciesSearch = Schema.Struct({
 	repo: StringParam,
 	/** The repositories or advisories table; absent shows the matrix, or a repository's upgrade plan. */
@@ -1176,6 +1265,8 @@ export type SecurityAuditLogSearch = typeof SecurityAuditLogSearch.Type
 export const SecurityCloudSearch = Schema.Struct({
 	status: StringParam,
 	severity: StringParam,
+	/** `aws` or `gcp`. */
+	provider: StringParam,
 	source: StringParam,
 	account: StringParam,
 	region: StringParam,
@@ -1193,6 +1284,10 @@ export const SecurityCloudFindingSearch = Schema.Struct({
 })
 export type SecurityCloudFindingSearch = typeof SecurityCloudFindingSearch.Type
 
+/** `/deployments`: `id` names the deploy the detail shows; without it, the newest. */
+export const DeploymentsSearch = Schema.Struct({ id: StringParam })
+export type DeploymentsSearch = typeof DeploymentsSearch.Type
+
 /**
  * `/security/detections/new`: `detectionId` edits that detection. The rest prefill a new one: a
  * ready-made `template`, or the audit log's filters. The form drops a value it has no name for.
@@ -1203,7 +1298,7 @@ export const SecurityDetectionNewSearch = Schema.Struct({
 	provider: StringParam,
 	category: StringParam,
 	outcome: StringParam,
-	/** The platform's own action name, matched exactly. */
+	/** The platform's own action name; a detection also counts its sub-actions. */
 	action: StringParam,
 })
 export type SecurityDetectionNewSearch = typeof SecurityDetectionNewSearch.Type

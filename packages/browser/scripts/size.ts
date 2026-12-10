@@ -5,7 +5,7 @@
  * The number that matters is not the size of our `dist/` — that ships
  * unminified and with every dependency left external, so reading it tells you
  * almost nothing. What a visitor downloads is the *bundled, minified, gzipped*
- * graph their bundler produces, OpenTelemetry and rrweb included. This builds
+ * graph their bundler produces, the OpenTelemetry API and rrweb included. This builds
  * exactly that and splits it three ways:
  *
  *   eager    — the entry plus everything statically reachable from it. Paid by
@@ -24,6 +24,12 @@ import { gzipSync } from "node:zlib"
 /** Ceilings in gzipped KB. Raise deliberately, with the reason in the commit. */
 const BUDGET = {
 	/**
+	 * 38.5 since 2026-11: the OpenTelemetry JS SDK, instrumentations and OTLP
+	 * transformer were replaced by in-house code (only `@opentelemetry/api` is left),
+	 * and eager fell 46.12 → 37.25 kB.
+	 * 39 since 2026-11: main measured 38.20 kB; the session event sink lifecycle and the
+	 * offline queue stop, which keep rows from being lost or sent twice, add ~0.46 kB.
+	 *
 	 * 47 since 2026-10: main already measured 45.26 kB; the SDK hardening pass
 	 * (surrogate-safe text, UUID fallback, consent purge, wider URL redaction,
 	 * status-aware retries, the consent settle window) added ~1.25 kB before any sampling.
@@ -37,24 +43,32 @@ const BUDGET = {
 	 * code, the rest chunk-split overhead now that a second chunk shares the OTel
 	 * core). Was 38 for navigation spans.
 	 */
-	eager: 47,
+	eager: 39,
 	/**
-	 * Every page load, after `init()`, off the critical path: the OTel logs SDK,
+	 * Every page load, after `init()`, off the critical path: the logs pipeline,
 	 * document timing, `web-vitals` (~3.3 kB), breadcrumbs,
 	 * reports, the offline queue and long-frame/interaction spans. 14.5 since
 	 * 2026-10: main measured 14.04 kB; the logs pagehide flush adds ~0.1 kB.
+	 * 10.5 since 2026-11: the in-house logs pipeline replaced the OTel logs SDK
+	 * (13.74 → 9.64 kB).
 	 */
-	deferred: 14.5,
-	lazy: 68,
+	deferred: 10.5,
 	/**
-	 * Our own eager code, with OpenTelemetry and rrweb left external.
+	 * 68.5 since 2026-12: rrweb 2.2.2 → 2.4.0 (recorder stylesheet leak fix,
+	 * idempotent replay mutations) took main's 67.86 kB to 68.08 kB.
+	 */
+	lazy: 68.5,
+	/**
+	 * Our own eager code, with `@opentelemetry/api` and rrweb left external.
 	 *
-	 * Tracked separately because the headline `eager` number is dominated by
-	 * OTel, which many host apps already ship — for them the marginal cost of
-	 * this SDK is this line, not that one. It is also the only figure a change
-	 * to our source can move — the other two are ~90% third-party and would
-	 * absorb a doubling of our code without crossing a ceiling — so this is the
-	 * one that makes a regression legible. Kept deliberately tight.
+	 * Tracked separately because it is the figure a change to our source moves
+	 * most legibly: the API is what a host app that already uses OpenTelemetry
+	 * shares with us, so for it the marginal cost of this SDK is this line.
+	 * Kept deliberately tight.
+	 *
+	 * 35 since 2026-11: the span, log, propagation, request instrumentation and
+	 * OTLP/JSON code that came from OpenTelemetry JS packages is first-party now,
+	 * so it moved into this line (26.07 → 34.36 kB) while `eager` fell by 8.9 kB.
 	 *
 	 * 11, not the 5 this once read: that 5 was calibrated against a measurement
 	 * that counted only the entry chunk and silently dropped the shared chunk
@@ -81,8 +95,14 @@ const BUDGET = {
 	 * cross-origin requests only), prefix CORS URLs and the no-response status cleanup (~0.2 kB).
 	 * 26: requests a reload cancels are not errors (spans and their rejections), and
 	 * `errors.ignoreNetworkFailuresFor`, sampled-out sessions included (~0.55 kB).
+	 * 26.5 since 2026-11: `persistence: "cookieless"` (the row visitor rule, memory-wins
+	 * guard against older copies) measured 26.07 kB.
+	 * 35.5 since 2026-11: main measured 34.97 kB; `maple.exception.debug_ids` (source map debug
+	 * ids on every exception event, on the capture path) adds ~0.2 kB.
+	 * 36 since 2026-11: main measured 35.31 kB; the session event sink lifecycle (rotation
+	 * handoff, per-part upload outcomes) and the offline queue stop add ~0.48 kB.
 	 */
-	firstParty: 26,
+	firstParty: 36,
 }
 
 /** How close to a ceiling counts as worth warning about. */
@@ -137,13 +157,12 @@ const chunks = await measure(result.outputs)
  */
 const eagerChunks = (group: Chunk[]): Chunk[] => {
 	const entryChunk = group.find((chunk) => chunk.name.startsWith("index.")) ?? group[0]
+	if (entryChunk === undefined) return []
 	const names = new Set<string>([entryChunk.name])
 	const queue = [entryChunk]
-	while (queue.length > 0) {
-		const chunk = queue.pop()!
-		for (const match of chunk.text.matchAll(/(?:from|import)\s*"\.\/([^"]+)"/g)) {
-			const name = match[1]
-			if (names.has(name)) continue
+	for (let chunk = queue.pop(); chunk !== undefined; chunk = queue.pop()) {
+		for (const [, name] of chunk.text.matchAll(/(?:from|import)\s*"\.\/([^"]+)"/g)) {
+			if (name === undefined || names.has(name)) continue
 			const next = group.find((candidate) => candidate.name === name)
 			if (!next) continue
 			names.add(name)
@@ -163,14 +182,14 @@ const lazy = notEager.filter(isReplay)
 const deferred = notEager.filter((chunk) => !isReplay(chunk))
 const total = (group: Chunk[]): number => group.reduce((sum, chunk) => sum + chunk.gzip, 0)
 
-// Same entry, dependencies left external: what a host app that already ships
-// OpenTelemetry pays to add this SDK. The lazy chunk is rrweb-dominated and
+// Same entry, the API and rrweb left external: what a host app that already ships
+// `@opentelemetry/api` pays to add this SDK. The lazy chunk is rrweb-dominated and
 // disappears entirely here, so only the eager side is meaningful.
 // Walked, not filtered to `index.*`: code splitting can park first-party code
 // in a shared chunk the entry statically imports, which is exactly as eager as
 // the entry itself. Filtering by name silently excluded it — that is how ~30 kB
 // of bundled `effect/Schema` sat inside budget while this line reported 3.5 kB.
-const firstParty = eagerChunks(await measure((await build(["@opentelemetry/*", "rrweb"])).outputs))
+const firstParty = eagerChunks(await measure((await build(["@opentelemetry/api", "rrweb"])).outputs))
 
 const report = (label: string, group: Chunk[], budget: number): boolean => {
 	const gzip = total(group)

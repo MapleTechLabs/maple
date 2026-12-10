@@ -1,5 +1,5 @@
 import { rawSqlIssue } from "@maple/domain/raw-sql"
-import { rawSqlDisplayTypeFor, widgetTypeByVisualization } from "@maple/domain/http"
+import { widgetTypeByVisualization } from "@maple/domain/http"
 import type { RawSqlDisplayType, WidgetDataSourceSchema } from "@maple/domain/http"
 import {
 	dataSourcePromql,
@@ -14,8 +14,6 @@ import {
 // its twin in apps/web/src/page/dashboards/widget/raw-sql.ts.
 
 type WidgetDataSource = typeof WidgetDataSourceSchema.Type
-
-export { rawSqlDisplayTypeFor as visualizationToDisplayType }
 
 export function buildRawSqlDataSource(args: {
 	visualization: string

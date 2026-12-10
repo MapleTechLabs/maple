@@ -1,8 +1,9 @@
+import * as Policy from "@maple/domain/policy"
+import { RoleName } from "@maple/domain/http"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { Effect, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
 import { OrgId, UserId, type TenantContext } from "@maple/domain/http"
 import { SETUP_AUDIT_CHECKS } from "./setup-audit"
-import { compiledQueryOf } from "@maple/query-engine/execution"
 import {
 	cleanupTestDbs,
 	createTestDb,
@@ -15,18 +16,36 @@ import { OnboardingService } from "@maple/backend/services/org/OnboardingService
 import { OrganizationService } from "@maple/backend/services/org/OrganizationService"
 import { SetupAuditService } from "@maple/backend/services/org/SetupAuditService"
 import { SignalPresenceService } from "@maple/backend/services/org/SignalPresenceService"
+import {
+	type ProductEventInput,
+	ProductEventsService,
+} from "@maple/backend/services/product-events/ProductEventsService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
+import {
+	compiledQueryAnswering,
+	makeWarehouseServiceStub,
+} from "@maple/backend/testing/warehouse-test-support"
+
+const asRole = Schema.decodeSync(RoleName)
 
 const trackedDbs: TestDb[] = []
+/** Product events the audit emitted, in order. */
+let emitted: Array<ProductEventInput> = []
 afterEach(() => {
 	rowsBySql = []
+	emitted = []
 	return cleanupTestDbs(trackedDbs)
 })
 
 const ORG = Schema.decodeSync(OrgId)("org_setup_audit")
 const USER = Schema.decodeSync(UserId)("user_setup_audit")
-const tenant: TenantContext = { orgId: ORG, userId: USER, roles: ["org:admin"], authMode: "self_hosted" }
+const tenant: TenantContext = {
+	orgId: ORG,
+	userId: USER,
+	roles: [asRole("org:admin")],
+	permissions: Policy.grantsOf([asRole("org:admin")]),
+	authMode: "self_hosted",
+}
 
 type Probe = "present" | "absent" | "unavailable"
 
@@ -61,28 +80,27 @@ const signalPresence = (probe: Probe) =>
 const sqlByContext = new Map<string, string>()
 
 /** Rows served to any query whose SQL contains the key; everything else returns no rows. */
-let rowsBySql: ReadonlyArray<readonly [string, ReadonlyArray<unknown>]> = []
+let rowsBySql: ReadonlyArray<readonly [string, ReadonlyArray<Record<string, unknown>>]> = []
 const allSql: Array<string> = []
 
 const warehouse = Layer.succeed(
 	WarehouseQueryService,
 	makeWarehouseServiceStub({
-		compiledQuery: (_tenant, compiled, options) => {
-			const query = compiledQueryOf(compiled)
+		compiledQuery: compiledQueryAnswering((query, options) => {
 			if (options?.context) sqlByContext.set(options.context, query.sql)
 			allSql.push(query.sql)
 			const rows = Option.match(
 				Arr.findFirst(rowsBySql, ([needle]) => Str.includes(needle)(query.sql)),
 				{ onNone: () => [], onSome: ([, served]) => served },
 			)
-			return query.decodeRows(rows).pipe(Effect.orDie)
-		},
+			return rows
+		}),
 	}),
 )
 
 const ORG_CREATED_AT = Date.UTC(2025, 0, 1)
 
-const organizations = Layer.succeed(OrganizationService, {
+const organizations = Layer.mock(OrganizationService)({
 	retrieve: (orgId) =>
 		Effect.succeed({ id: orgId, name: null, slug: null, imageUrl: null, createdAtMs: ORG_CREATED_AT }),
 })
@@ -93,7 +111,15 @@ const makeLayer = (testDb: TestDb, probe: Probe) =>
 			Layer.mergeAll(
 				warehouse,
 				signalPresence(probe),
-				OnboardingService.layer,
+				OnboardingService.layer.pipe(
+					Layer.provide(
+						Layer.succeed(ProductEventsService, {
+							enabled: true,
+							track: (event) => Effect.sync(() => void emitted.push(event)),
+							trackAll: (events) => Effect.sync(() => void emitted.push(...events)),
+						}),
+					),
+				),
 				organizations,
 				IntegrationInventoryService.layer,
 			),
@@ -133,6 +159,33 @@ describe("SetupAuditService first-data stamping", () => {
 		}).pipe(Effect.provide(makeLayer(testDb, "present")))
 	})
 
+	it.effect("emits first_data_received for the stamp, and not again once the org is stamped", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			yield* seedUnstampedRow(testDb)
+			yield* SetupAuditService.use((audit) => audit.run(tenant))
+			yield* SetupAuditService.use((audit) => audit.run(tenant))
+			assert.deepStrictEqual(
+				Arr.map(emitted, (event) => ({
+					name: event.name,
+					groupId: event.groupId,
+					userId: event.userId,
+					attributes: event.attributes,
+				})),
+				[
+					{
+						name: "first_data_received",
+						groupId: ORG,
+						// The seeded row names no one, so the person running the audit.
+						userId: USER,
+						// Sessions are present too, but only backend telemetry counts as first data.
+						attributes: { signals: "traces", first_signal: "traces" },
+					},
+				],
+			)
+		}).pipe(Effect.provide(makeLayer(testDb, "present")))
+	})
+
 	it.effect("creates the row dated by the org's creation time when the org has no onboarding state", () => {
 		const testDb = createTestDb(trackedDbs)
 		return Effect.gen(function* () {
@@ -153,6 +206,7 @@ describe("SetupAuditService first-data stamping", () => {
 			assert.strictEqual(report.checks.length, 0)
 			const row = yield* firstDataInDb(testDb)
 			assert.isNull(row?.first_data_received_at ?? null)
+			assert.deepStrictEqual(emitted, [])
 		}).pipe(Effect.provide(makeLayer(testDb, "absent")))
 	})
 

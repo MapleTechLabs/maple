@@ -255,7 +255,7 @@ const DeployRequestSchema = Schema.Struct({
 		),
 	),
 })
-type DeployRequest = Schema.Schema.Type<typeof DeployRequestSchema>
+type DeployRequest = typeof DeployRequestSchema.Type
 
 // Query Insights list row (GET .../branches/{branch}/insights) — only the
 // fields we surface; latencies/durations are milliseconds.

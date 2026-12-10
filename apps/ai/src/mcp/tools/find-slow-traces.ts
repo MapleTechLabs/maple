@@ -25,6 +25,7 @@ export function registerFindSlowTracesTool(server: McpToolRegistrar) {
 		aliases: P.SERVICE_ALIASES,
 		untrustedOutput: true,
 		hints: { readOnly: true },
+		permission: "telemetry:read",
 		phrases: ["Finding slow traces", "Looking for slow requests"],
 		handler: Effect.fn("McpTool.findSlowTraces")(function* (params) {
 			const { st, et } = yield* WINDOW.resolve(params, "find_slow_traces")
@@ -32,8 +33,8 @@ export function registerFindSlowTracesTool(server: McpToolRegistrar) {
 			const result = yield* withTenantExecutor(
 				findSlowTraces({
 					timeRange: { startTime: st, endTime: et },
-					service: params.service,
-					environment: params.environment,
+					...(params.service === undefined ? undefined : { service: params.service }),
+					...(params.environment === undefined ? undefined : { environment: params.environment }),
 					limit: params.limit,
 				}),
 			).pipe(Effect.catchTags(warehouseToMcpHandlers("find_slow_traces")))

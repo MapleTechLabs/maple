@@ -1,7 +1,7 @@
 import { randomBytes, timingSafeEqual } from "node:crypto"
 import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, type Stats } from "node:fs"
 import { Effect, Schema, String as Str } from "effect"
-import { durableFileError, durableWrite } from "./durable-files"
+import { durableFileError, durableWritePromise } from "./durable-files"
 import { errnoCode } from "./store-errors"
 
 /** A credential or ledger path that is a symlink or a non-file; refused rather than followed. */
@@ -70,7 +70,7 @@ const readPrivateFile = (path: string, label: string): string =>
 
 export const ensureLocalToken = async (path: string, label: string): Promise<string> => {
 	if (lstatSync(path, { throwIfNoEntry: false }) === undefined)
-		await durableWrite(path, `${randomBytes(32).toString("hex")}\n`)
+		await durableWritePromise(path, `${randomBytes(32).toString("hex")}\n`)
 	const token = Str.trim(readPrivateFile(path, label))
 	return Schema.decodeSync(Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u)))(token)
 }

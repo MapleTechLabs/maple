@@ -73,7 +73,7 @@ const AiToolsSelection = Schema.Struct({
 	search: Schema.optional(Schema.String.check(Schema.isMinLength(1))),
 	failingOnly: Schema.optional(Schema.Boolean),
 })
-export type AiToolsSelection = Schema.Schema.Type<typeof AiToolsSelection>
+export type AiToolsSelection = typeof AiToolsSelection.Type
 
 const AiToolSeriesInput = Schema.Struct({
 	...AiToolsSelection.fields,
@@ -82,7 +82,7 @@ const AiToolSeriesInput = Schema.Struct({
 	 *  page sends `none` — see the domain request. */
 	split: Schema.optional(Schema.Literals(["tool", "model", "none"])),
 })
-export type AiToolSeriesInput = Schema.Schema.Type<typeof AiToolSeriesInput>
+export type AiToolSeriesInput = typeof AiToolSeriesInput.Type
 
 /** The selection minus the window, spread into a request payload. */
 const selectionFields = (input: AiToolsSelection) => ({
@@ -171,7 +171,7 @@ const AiToolTotalsInput = Schema.Struct({
 	...AiToolsSelection.fields,
 	periods: Schema.optional(Schema.Array(AiToolsPeriod)),
 })
-export type AiToolTotalsInput = Schema.Schema.Type<typeof AiToolTotalsInput>
+export type AiToolTotalsInput = typeof AiToolTotalsInput.Type
 
 export const getAiToolTotals = Effect.fn("AiSessionTools.totals")(function* ({
 	data,
@@ -259,13 +259,13 @@ const AiToolErrorsInput = Schema.Struct({
 		Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: AI_TOOL_ERRORS_MAX })),
 	),
 })
-export type AiToolErrorsInput = Schema.Schema.Type<typeof AiToolErrorsInput>
+export type AiToolErrorsInput = typeof AiToolErrorsInput.Type
 
 const AiToolErrorDetailInput = Schema.Struct({
 	...AiToolErrorsSelection.fields,
 	fingerprint: AiToolErrorFingerprint,
 })
-export type AiToolErrorDetailInput = Schema.Schema.Type<typeof AiToolErrorDetailInput>
+export type AiToolErrorDetailInput = typeof AiToolErrorDetailInput.Type
 
 const AiToolErrorSamplesInput = Schema.Struct({
 	...AiToolErrorDetailInput.fields,
@@ -274,7 +274,7 @@ const AiToolErrorSamplesInput = Schema.Struct({
 	/** The previous page's cursor, exactly as the read handed it back. */
 	before: Schema.optional(AiToolErrorSampleCursor),
 })
-export type AiToolErrorSamplesInput = Schema.Schema.Type<typeof AiToolErrorSamplesInput>
+export type AiToolErrorSamplesInput = typeof AiToolErrorSamplesInput.Type
 
 export function mapToolErrors(rows: ReadonlyArray<AiToolErrorItem>): ReadonlyArray<ToolErrorRow> {
 	return Arr.map(rows, (row) => ({

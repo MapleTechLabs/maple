@@ -1,0 +1,17 @@
+/* The service map's empty state: the ghost graph's one flowing link. Foldkit drew this as a
+   <style> inside the SVG; Effect UI's tag vocabulary has no <style>, so it ships here. */
+@keyframes sm-empty-flow {
+	to {
+		stroke-dashoffset: -16;
+	}
+}
+
+.sm-empty-flow {
+	animation: sm-empty-flow 1.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.sm-empty-flow {
+		animation: none;
+	}
+}

@@ -4,7 +4,7 @@
  * first screen sits beside the headline. It reuses ScrollStory's `.story-*` classes but not its
  * hooks. The steps are two lists because the pane's grid area ends where the second step begins.
  */
-import { buttonVariants } from "@maple/views/ui/button.styles";
+import { buttonVariants } from "@maple/views/kit/button.styles";
 import * as m from "../../paraglide/messages.js";
 import Breadcrumb from "../Breadcrumb.astro";
 import HeroCta from "../HeroCta.astro";
@@ -76,7 +76,7 @@ const INLINE_CROP = { x: 0.18, y: 0, zoom: 1.22 };
 		<div class="uc-grid shell pb-14 pt-8 md:pb-20 lg:pt-14">
 			<div class="uc-lead min-w-0" data-lead>
 				<h1
-					class="uc-title max-w-[20ch] font-display text-[2.375rem] font-semibold leading-[1.03] tracking-[-0.025em] text-fg sm:text-5xl xl:text-[3.25rem]"
+					class="uc-title max-w-[20ch] font-display text-[2.375rem] font-semibold leading-[1.03] tracking-tight text-fg sm:text-5xl xl:text-[3.25rem]"
 				>
 					{title}
 				</h1>
@@ -160,8 +160,8 @@ const INLINE_CROP = { x: 0.18, y: 0, zoom: 1.22 };
 			}
 
 			<div class="uc-head min-w-0" data-lead>
-				<p class="text-[10px] font-medium uppercase tracking-[0.18em] text-fg-muted">{storyEyebrow}</p>
-				<h2 class="mt-4 max-w-[20ch] font-display text-3xl font-medium leading-[1.08] tracking-[-0.02em] text-fg lg:text-[34px]">
+				<p class="text-[10px] font-medium uppercase tracking-overline text-fg-muted">{storyEyebrow}</p>
+				<h2 class="mt-4 max-w-[20ch] font-display text-3xl font-medium leading-[1.08] tracking-tight text-fg lg:text-[34px]">
 					{storyTitle}
 				</h2>
 				<p class="mt-4 max-w-[52ch] text-sm leading-relaxed text-fg-muted">{storyLede}</p>
@@ -186,7 +186,7 @@ const INLINE_CROP = { x: 0.18, y: 0, zoom: 1.22 };
 										{step.elapsed} · {constantLabel} <span class="text-fg">{constant}</span>
 									</span>
 								</div>
-								<h3 class="col-start-2 mt-3 font-display text-xl leading-snug tracking-[-0.01em] text-fg md:text-2xl">
+								<h3 class="col-start-2 mt-3 font-display text-xl leading-snug text-fg md:text-2xl">
 									{step.title}
 								</h3>
 								<p class="col-start-2 mt-4 max-w-[46ch] text-sm leading-relaxed text-fg-muted">{step.body}</p>

@@ -325,6 +325,13 @@ describe("error_detail", () => {
 		expect(text).not.toContain('service=""')
 	})
 
+	it("points inspect_span at the failing span with the trace's start", async () => {
+		const text = markdown(await call("error_detail", { fingerprint: FINGERPRINT }))
+		expect(text).toContain(
+			`inspect_span trace_id="${traceRow.traceId}" span_id="${traceRow.errorSpanId}" timestamp="2026-09-21 09:59:00"`,
+		)
+	})
+
 	it("keeps an explicit window as given", async () => {
 		const output = Schema.decodeUnknownSync(ErrorDetailOutput)(
 			(

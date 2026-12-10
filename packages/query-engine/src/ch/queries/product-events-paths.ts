@@ -18,11 +18,12 @@
 // condition, never a string.
 
 import * as CH from "@maple-dev/effect-orm/expr"
-import { param, from, fromQuery, inSubquery, table } from "@maple-dev/effect-orm/clickhouse"
+import { param, from, fromQuery, inSubquery } from "@maple-dev/effect-orm/clickhouse"
 import type { CHQuery, ColumnDefs } from "@maple-dev/effect-orm/clickhouse"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import { Result, Schema, Array as Arr, String as Str } from "effect"
 import * as Datasources from "@maple/domain/tinybird/datasources"
+import type { AttributeFilter } from "@maple/domain/query-engine"
 import { orgIdParam } from "../tables"
 import { CHNumber } from "../schema"
 import {
@@ -34,6 +35,7 @@ import {
 	epochMs,
 	flag,
 	hasPopulationFilter,
+	personPropertyConditions,
 	identityLinksByVisitor,
 	matchingPersonsSubquery,
 	personKey,
@@ -60,10 +62,13 @@ export interface ProductEventsPathsOpts {
 	readonly keyBy: FunnelKeyBy
 	/** How far from the anchor a hop may be, in seconds. */
 	readonly windowSeconds: number
-	readonly include?: PathsInclude
+	readonly include?: PathsInclude | undefined
 	/** Names (event names / page paths) dropped before sequencing — heartbeats, "/". */
-	readonly exclude?: ReadonlyArray<string>
+	readonly exclude?: ReadonlyArray<string> | undefined
 	readonly filters?: ProductEventsFilters
+	/** User and account property filters, as a funnel takes them (`personPropertyConditions`). */
+	readonly userPropertyFilters?: ReadonlyArray<AttributeFilter>
+	readonly groupPropertyFilters?: ReadonlyArray<AttributeFilter>
 }
 
 export const PATHS_MAX_DEPTH = 5
@@ -160,6 +165,7 @@ function pathEventsBranch(opts: ProductEventsPathsOpts, filters: ProductEventsFi
 		hasPopulationFilter(filters)
 			? inSubquery(keyOf($), matchingPersonsSubquery(keyBy, filters))
 			: undefined,
+		...personPropertyConditions(keyBy, keyOf($), opts),
 	]
 
 	// Each person's anchor instant. Rows are read by `idx_event_name` for an
@@ -273,73 +279,82 @@ export function productEventsPathsQuery(
 			toNode: CH.rawExpr<string>("tupleElement(edge, 3)", T.string),
 		}))
 		.where(() => [CH.rawCond(`tupleElement(edge, 1) <= ${opts.depth}`)])
-	// The hop rows are read three times below (ranking, and both sides of the
-	// mapping join); a CTE evaluates the per-person sequencing once.
-	const flat = table("path_hops", {
-		external: true,
-		columns: {
-			key: T.string,
-			hop: T.uint32,
-			fromNode: T.string,
-			toNode: T.string,
-		},
-	})
-
-	// The named nodes: per column (a `toNode` at `hop`), the `branches` most
-	// visited. Ranked with a per-column array head rather than `LIMIT BY`.
-	const nodeCounts = from(flat)
-		.select(($) => ({ hop: $.hop, name: $.toNode, n: CH.count() }))
-		.where(($) => [$.toNode.neq("")])
-		.groupBy("hop", "name")
-	const ranked = fromQuery(nodeCounts, "node_counts")
+	// Single read of `flatQuery` (no CTE — Tinybird org tokens cannot resolve
+	// nested CTEs): aggregate edges once, compute per-column incoming/outgoing
+	// totals and deterministic `dense_rank()` over each hop, then fold nodes
+	// past `branches` into `$other`. Empty `toNode` (`''`, "Ended") sorts after
+	// all named nodes so it never consumes one of the top `branches` slots.
+	const edgeCounts = fromQuery(flatQuery, "path_hops")
 		.select(($) => ({
 			hop: $.hop,
-			head: CH.untypedExpr(
-				`arraySlice(arrayReverseSort(x -> x.2, groupArray(tuple(name, n))), 1, ${opts.branches})`,
-			),
+			fromNode: $.fromNode,
+			toNode: $.toNode,
+			n: CH.count(),
 		}))
-		.groupBy("hop")
-	const keptEntries = fromQuery(ranked, "ranked").select(($) => ({
+		.groupBy("hop", "fromNode", "toNode")
+
+	const edgeTotals = fromQuery(edgeCounts, "edge_counts").select(($) => ({
 		hop: $.hop,
-		entry: CH.untypedExpr("arrayJoin(head)"),
-	}))
-	const kept = fromQuery(keptEntries, "kept_entries").select(($) => ({
-		hop: $.hop,
-		// The hop this node's OUTGOING edges sit at, so an edge's `fromNode` joins on it.
-		nextHop: ($.hop as CH.Expr<number>).add(1),
-		name: CH.rawExpr<string>("tupleElement(entry, 1)", T.string),
+		fromNode: $.fromNode,
+		toNode: $.toNode,
+		n: $.n,
+		fromTotal: CH.over(CH.sum($.n), CH.windowSpec({ partitionBy: [$.hop, $.fromNode] })),
+		toTotal: CH.over(CH.sum($.n), CH.windowSpec({ partitionBy: [$.hop, $.toNode] })),
 	}))
 
-	const mapped = from(flat, "h")
-		.withCTE("path_hops", flatQuery)
-		.leftJoinQuery(kept, "kf", (h, kf) => h.hop.eq(kf.nextHop).and(h.fromNode.eq(kf.name)))
-		.leftJoinQuery(kept, "kt", (h, kt) => h.hop.eq(kt.hop).and(h.toNode.eq(kt.name)))
-		.select(($) => {
-			const hop = $.hop as CH.Expr<number>
-			const fromName = $.fromNode as CH.Expr<string>
-			const toName = $.toNode as CH.Expr<string>
-			const keptFrom = CH.coalesce($.kf.name, CH.lit(""))
-			const keptTo = CH.coalesce($.kt.name, CH.lit(""))
-			return {
-				hop,
-				// Column 0 is the anchor alone, so a first hop's `fromNode` is always named.
-				fromNode: CH.multiIf(
-					[
-						[hop.eq(1), fromName],
-						[keptFrom.neq(""), fromName],
+	const ranked = fromQuery(edgeTotals, "edge_totals").select(($) => {
+		const fromIsEmpty = CH.if_($.fromNode.eq(""), CH.lit(1), CH.lit(0))
+		const toIsEmpty = CH.if_($.toNode.eq(""), CH.lit(1), CH.lit(0))
+		return {
+			hop: $.hop,
+			fromNode: $.fromNode,
+			toNode: $.toNode,
+			n: $.n,
+			fromRank: CH.over(
+				CH.rawExpr("dense_rank()", T.uint64),
+				CH.windowSpec({
+					partitionBy: [$.hop],
+					orderBy: [
+						[fromIsEmpty, "asc"],
+						[$.fromTotal, "desc"],
+						[$.fromNode, "asc"],
 					],
-					CH.lit(PATHS_OTHER),
-				),
-				toNode: CH.multiIf(
-					[
-						[toName.eq(""), CH.lit("")],
-						[keptTo.neq(""), toName],
+				}),
+			),
+			toRank: CH.over(
+				CH.rawExpr("dense_rank()", T.uint64),
+				CH.windowSpec({
+					partitionBy: [$.hop],
+					orderBy: [
+						[toIsEmpty, "asc"],
+						[$.toTotal, "desc"],
+						[$.toNode, "asc"],
 					],
-					CH.lit(PATHS_OTHER),
-				),
-				count: CH.count(),
-			}
-		})
+				}),
+			),
+		}
+	})
+
+	const mapped = fromQuery(ranked, "ranked")
+		.select(($) => ({
+			hop: $.hop,
+			// Column 0 is the anchor alone, so a first hop's `fromNode` is always named.
+			fromNode: CH.multiIf(
+				[
+					[$.hop.eq(1), $.fromNode],
+					[$.fromNode.neq("").and($.fromRank.lte(opts.branches)), $.fromNode],
+				],
+				CH.lit(PATHS_OTHER),
+			),
+			toNode: CH.multiIf(
+				[
+					[$.toNode.eq(""), CH.lit("")],
+					[$.toRank.lte(opts.branches), $.toNode],
+				],
+				CH.lit(PATHS_OTHER),
+			),
+			count: CH.sum($.n),
+		}))
 		.groupBy("hop", "fromNode", "toNode")
 
 	return Result.succeed(
