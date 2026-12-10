@@ -1,5 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { isEmptyError, type WidgetDataState } from "../model/kit/data-state"
@@ -28,6 +29,10 @@ export type ShellOptions<M> = Readonly<{
 	/** The drag grip (edit mode); the grid watches presses on it. */
 	hasGrip: boolean
 	title: string
+	/** Optional description shown behind an info hint beside the title. */
+	description?: string | undefined
+	/** Background refresh in flight while keeping prior data visible. */
+	isRefreshing?: boolean | undefined
 	isEdit: boolean
 	/** The actions menu (trigger and portal), or `null` when the tile offers none. */
 	menu: View.Content<M> | null
@@ -105,12 +110,15 @@ export const widgetShell = <M>(
 	children: ReadonlyArray<View.Content<M>>,
 ) =>
 	Card(h, "group/card @container/widget h-full flex flex-col").children(
-		CardHeader(h, "py-2.5").children(
+		CardHeader(h, "px-3 py-2.5").children(
 			HStack(h, { gap: "2", shrink: true }).children(
 				options.isEdit && options.hasGrip ? [grip(h, options.title)] : [],
 				Eyebrow(h, { variant: "label", as: "div", className: "min-w-0 truncate" }, [
 					options.title,
 				]).attr("title", options.title),
+				options.description === undefined || options.description === ""
+					? []
+					: [InfoHint(h, options.description)],
 				options.timeRangeLabel === undefined ? [] : [timeRangeChip(h, options.timeRangeLabel)],
 				options.warnings === undefined || options.warnings.length === 0
 					? []
@@ -132,9 +140,14 @@ export const widgetShell = <M>(
 						).children(options.menu),
 					],
 		),
-		CardPanel(h, cn("overflow-hidden", options.contentClassName ?? "flex-1 min-h-0 p-2")).children(
-			children,
-		),
+		CardPanel(
+			h,
+			cn(
+				"overflow-hidden",
+				options.contentClassName ?? "flex-1 min-h-0 px-3 pb-2.5",
+				refreshingClass(options.isRefreshing === true),
+			),
+		).children(children),
 		options.footer === undefined
 			? []
 			: [h.div.class("shrink-0 px-3 pb-2.5 text-2xs text-muted-foreground").children(options.footer)],

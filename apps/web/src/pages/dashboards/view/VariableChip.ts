@@ -14,6 +14,7 @@ import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"
 import { Combobox, ComboboxEvents } from "@maple/views/kit/Combobox"
 import { ComboboxChipsInput, ComboboxHiddenInput, ComboboxListPopup } from "@maple/views/kit/ComboboxView"
+import { Separator } from "@maple/views/kit/Display"
 import { Icon } from "@maple/views/kit/Icon"
 import { isPopupMounted, isPopupOpen } from "@maple/views/kit/presence"
 import { HStack } from "@maple/views/kit/Stack"
@@ -130,6 +131,7 @@ export const VariableChip = VariableChipDef.make({
 			view: (combobox) => {
 				const triggerId = `${id}-trigger`
 				const isOpen = isPopupOpen(combobox.phase)
+				const isFiltered = props.value !== null && !props.value.isAll && props.value.value !== ""
 				return h.span.class("contents").children(
 					HStack(h, { align: "stretch", inline: true, as: "span" })
 						.attr("data-variable-anchor", id)
@@ -142,20 +144,27 @@ export const VariableChip = VariableChipDef.make({
 											variant: "outline",
 											size: "sm",
 											mono: true,
+											isAccented: isFiltered,
 											className: "max-w-64 gap-1.5",
 											isDisabled: props.value === null && props.options.loading,
 											slot: "combobox-trigger",
 										},
 										[
-											Typography(h, { tone: "muted" }).children(label),
+											Typography(h, { tone: "muted", className: "shrink-0" }).children(
+												label,
+											),
+											Separator(h, "vertical", "h-3.5 shrink-0"),
 											h.span
 												.class(
 													cn(
 														"truncate",
-														props.value === null &&
-															(props.options.error === null
+														props.value === null
+															? props.options.error === null
 																? "text-muted-foreground"
-																: TONE_TEXT.crit),
+																: TONE_TEXT.crit
+															: props.value.isAll
+																? "text-foreground-soft"
+																: "text-foreground",
 													),
 												)
 												.children(displayValue(props)),
