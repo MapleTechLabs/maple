@@ -21495,4 +21495,93 @@ mod tests {
             );
         }
     }
+
+    /// What OTLP says a receiver answers with: retryable throttles, permanent
+    /// refusals, export responses and `Status` bodies.
+    mod otlp_protocol {
+        use super::*;
+        use maple_ingest::rpc_status;
+
+        /// The delay of the `RetryInfo` in a gRPC status's details, in seconds.
+        fn grpc_retry_delay(status: &tonic::Status) -> Option<i64> {
+            rpc_status::Status::decode(status.details())
+                .ok()?
+                .retry_delay_seconds()
+        }
+
+        /// An exporter retries `RESOURCE_EXHAUSTED` only when it carries a `RetryInfo`.
+        #[tokio::test]
+        async fn grpc_own_throttles_carry_retry_info() {
+            use tonic::codegen::Service as _;
+
+            let queue_dir = unique_main_test_dir("grpc-retry-info");
+            let store = Arc::new(FakeKeyStore::default());
+            let raw_key = "maple_sk_test_grpc_retry_info";
+            store.insert_private(
+                raw_key,
+                KeyRow {
+                    org_id: "org_grpc_retry_info".to_owned(),
+                    self_managed: false,
+                    clickhouse_ready: false,
+                },
+            );
+            let mut state = test_app_state(
+                store,
+                queue_dir.clone(),
+                "http://127.0.0.1:1".to_owned(),
+                Duration::from_millis(5),
+            )
+            .await;
+            state.org_inflight_limiter = OrgInFlightLimiter::new(1);
+            let state = Arc::new(state);
+            let mut router = grpc_router(Arc::clone(&state));
+
+            // The org's one in-flight slot is taken.
+            let slot = state
+                .org_inflight_limiter
+                .try_acquire("org_grpc_retry_info")
+                .unwrap();
+            let frame = grpc_frame(&test_log_request("throttled").encode_to_vec());
+            let refused = router
+                .call(grpc_export_request(raw_key, frame))
+                .await
+                .unwrap();
+            drop(slot);
+            let status = tonic::Status::from_header_map(refused.headers()).unwrap();
+            assert_eq!(status.code(), tonic::Code::ResourceExhausted);
+            assert_eq!(grpc_retry_delay(&status), Some(1), "the HTTP path's Retry-After");
+
+            // A source over its own requests/second limit.
+            let status = grpc::grpc_status_for_key_rejection(&ApiError::tagged(
+                StatusCode::TOO_MANY_REQUESTS,
+                &admission::INGEST_KEY_RATE_LIMITED,
+                "Ingest key rate limit reached",
+            ));
+            assert_eq!(status.code(), tonic::Code::ResourceExhausted);
+            assert_eq!(grpc_retry_delay(&status), Some(1));
+
+            // The org's queue is full, and an export lane is backed up.
+            for (refusal, delay) in [
+                (PipelineError::Throttled("org queue full"), 1),
+                (PipelineError::Backpressure("lane full"), 2),
+            ] {
+                let status = grpc::grpc_status_for_refusal(api_error_from_pipeline(&refusal));
+                assert_eq!(status.code(), tonic::Code::ResourceExhausted);
+                assert_eq!(grpc_retry_delay(&status), Some(delay));
+            }
+
+            // A throttle with no known delay falls back to the code exporters always retry.
+            let no_delay = ApiError::tagged(
+                StatusCode::TOO_MANY_REQUESTS,
+                &admission::INGEST_INTERNAL_ERROR,
+                "throttled",
+            );
+            assert_eq!(
+                grpc::grpc_status_for_throttle(&no_delay).code(),
+                tonic::Code::Unavailable
+            );
+
+            drop(std::fs::remove_dir_all(&queue_dir));
+        }
+    }
 }

@@ -13,9 +13,11 @@ use maple_ingest::decode_budget::DecodeReservation;
 use maple_ingest::metrics;
 use maple_ingest::otel::grpc_server_span;
 use maple_ingest::retention::{RetentionOverrides, RetentionStamps};
+use maple_ingest::rpc_status::Status as RpcStatus;
 use opentelemetry_proto::tonic::collector::logs::v1::ExportLogsServiceRequest;
 use opentelemetry_proto::tonic::collector::metrics::v1::ExportMetricsServiceRequest;
 use opentelemetry_proto::tonic::collector::trace::v1::ExportTraceServiceRequest;
+use prost::Message as _;
 use tracing::{debug, warn, Instrument, Span};
 
 use crate::admission::{
@@ -153,6 +155,17 @@ pub(crate) fn grpc_status_for_collector_rejection(status: StatusCode) -> tonic::
     }
 }
 
+/// The gateway's own throttle. An exporter retries `RESOURCE_EXHAUSTED` only when it
+/// carries a `RetryInfo`, so a throttle with no known delay is `UNAVAILABLE` instead.
+pub(crate) fn grpc_status_for_throttle(error: &ApiError) -> tonic::Status {
+    let Some(seconds) = error.kind.retry_after_seconds else {
+        return tonic::Status::unavailable(error.message.clone());
+    };
+    let code = tonic::Code::ResourceExhausted;
+    let details = RpcStatus::new(code as i32, error.message.clone()).with_retry_delay(seconds);
+    tonic::Status::with_details(code, error.message.clone(), details.encode_to_vec().into())
+}
+
 /// The three OTLP services behind `grpc_admission`, which decodes every export
 /// itself and hands tonic one empty message, so tonic never parses client bytes.
 pub(crate) fn grpc_router(state: Arc<AppState>) -> Router {
@@ -227,8 +240,8 @@ pub(crate) async fn grpc_admission(
                 if admission != KeyAdmission::Drop && resolved.org_id != SENTINEL_ORG_ID {
                     let Some(org_permit) = state.org_inflight_limiter.try_acquire(&resolved.org_id)
                     else {
-                        return tonic::Status::resource_exhausted("Per-org ingest limit exceeded")
-                            .into_http();
+                        let limited = ApiError::too_many_requests("Per-org ingest limit exceeded");
+                        return grpc_status_for_throttle(&limited).into_http();
                     };
                     match decode_grpc_export(&state, &mut request, signal).await {
                         Ok(export) => {
@@ -533,7 +546,7 @@ pub(crate) fn grpc_status_for_key_rejection(error: &ApiError) -> tonic::Status {
     match error.status {
         StatusCode::UNAUTHORIZED => tonic::Status::unauthenticated(message),
         StatusCode::FORBIDDEN => tonic::Status::permission_denied(message),
-        StatusCode::TOO_MANY_REQUESTS => tonic::Status::resource_exhausted(message),
+        StatusCode::TOO_MANY_REQUESTS => grpc_status_for_throttle(error),
         _ => tonic::Status::unavailable(message),
     }
 }
@@ -786,16 +799,21 @@ pub(crate) async fn accept_grpc_decoded(
             }
             Ok(())
         }
-        // OTLP exporters retry neither `INTERNAL` nor `INVALID_ARGUMENT`; resending would be refused
-        // again. A scan-budget refusal drops a healthy sender's data, so it must read as an error.
-        Err(error) if error.error_kind() == INGEST_RULES_SCAN_BUDGET.error_kind => {
-            Err(tonic::Status::internal(error.message))
-        }
-        Err(error) => match error.status {
-            StatusCode::TOO_MANY_REQUESTS => Err(tonic::Status::resource_exhausted(error.message)),
-            StatusCode::PAYLOAD_TOO_LARGE => Err(tonic::Status::invalid_argument(error.message)),
-            _ => Err(tonic::Status::unavailable(error.message)),
-        },
+        Err(error) => Err(grpc_status_for_refusal(error)),
+    }
+}
+
+/// gRPC code for a `process_decoded_payload` refusal.
+pub(crate) fn grpc_status_for_refusal(error: ApiError) -> tonic::Status {
+    // OTLP exporters retry neither `INTERNAL` nor `INVALID_ARGUMENT`; resending would be refused
+    // again. A scan-budget refusal drops a healthy sender's data, so it must read as an error.
+    if error.error_kind() == INGEST_RULES_SCAN_BUDGET.error_kind {
+        return tonic::Status::internal(error.message);
+    }
+    match error.status {
+        StatusCode::TOO_MANY_REQUESTS => grpc_status_for_throttle(&error),
+        StatusCode::PAYLOAD_TOO_LARGE => tonic::Status::invalid_argument(error.message),
+        _ => tonic::Status::unavailable(error.message),
     }
 }
 
