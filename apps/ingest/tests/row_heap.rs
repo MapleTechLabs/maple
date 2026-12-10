@@ -189,10 +189,10 @@ fn pipeline_config(queue_dir: PathBuf) -> TinybirdConfig {
         wal_shards: 1,
         wal_segment_max_bytes: maple_ingest::telemetry::WAL_SEGMENT_MAX_BYTES,
         wal_store_heartbeat_interval: maple_ingest::wal_store::DEFAULT_HEARTBEAT_INTERVAL,
-        batch_max_rows: 5_000,
-        batch_max_bytes: 4 * 1024 * 1024,
-        queue_max_age: Duration::ZERO,
         // Never reached: the export would allocate on this thread while it is measured.
+        batch_max_rows: usize::MAX,
+        batch_max_bytes: usize::MAX,
+        queue_max_age: Duration::ZERO,
         batch_max_wait: Duration::from_secs(3_600),
         export_max_attempts: 1,
         clickhouse_export_timeout: Duration::from_secs(5),
@@ -454,6 +454,23 @@ fn cases() -> Vec<Case> {
                 attributes: tiny_attributes(50_000),
                 ..Default::default()
             })),
+        ),
+        realistic(
+            "event-named log records",
+            Request::Logs(logs_under(
+                vec![kv("service.name", any_value::Value::StringValue("evaluator".to_owned()))],
+                None,
+                (0..2_000)
+                    .map(|_| LogRecord {
+                        event_name: "gen_ai.evaluation.result".to_owned(),
+                        attributes: vec![kv(
+                            "gen_ai.evaluation.name",
+                            any_value::Value::StringValue("Relevance".to_owned()),
+                        )],
+                        ..Default::default()
+                    })
+                    .collect(),
+            )),
         ),
         hostile(
             "wide log attributes",

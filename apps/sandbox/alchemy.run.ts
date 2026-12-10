@@ -35,7 +35,7 @@ const mirrorBackups = Effect.gen(function* () {
 	const jurisdiction = REGION_INFRA[region].storageJurisdiction
 	const bucket = yield* Cloudflare.R2.Bucket("sandbox-mirrors", {
 		name: bucketName,
-		jurisdiction,
+		...(jurisdiction !== undefined && { jurisdiction }),
 		lifecycleRules: [
 			{
 				id: "expire-mirror-backups",
@@ -62,8 +62,6 @@ const props = Effect.gen(function* () {
 		...mapleWorkerProps("sandbox", stack),
 		// Reached only over a service binding: no route, no hostname.
 		workersDev: false,
-		// Hourly, and a no-op once the current probe version has reported.
-		crons: ["23 * * * *"],
 		observability: assetWorkerObservability(destinations),
 		env: {
 			// Fleet scheduling on purpose: `durable_object` has no `maxInstances` cap, and

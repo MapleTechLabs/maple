@@ -51,7 +51,7 @@ const belt = [...oneCopy, ...oneCopy];
 	variant === "rail" ? (
 		<div class="flex flex-col gap-3">
 		<div class="flex flex-wrap items-center gap-x-7 gap-y-3">
-			<p class="w-full text-[10px] uppercase tracking-[0.2em] text-fg-muted sm:w-auto sm:mr-1">
+			<p class="w-full text-[10px] uppercase tracking-overline text-fg-muted sm:w-auto sm:mr-1">
 				{m.customers_eyebrow()}
 			</p>
 			{base.map((logo) => {
@@ -61,7 +61,7 @@ const belt = [...oneCopy, ...oneCopy];
 				const inner = (
 					<>
 						<Logo class="logo-cell__mark h-6 w-auto" />
-						<span class="font-display text-sm font-semibold tracking-[-0.01em]">{logo.name}</span>
+						<span class="font-display text-sm font-semibold">{logo.name}</span>
 					</>
 				);
 				return logo.href ? (
@@ -70,7 +70,7 @@ const belt = [...oneCopy, ...oneCopy];
 						target="_blank"
 						rel="noopener noreferrer"
 						aria-label={logo.name}
-						class="inline-flex items-center gap-3 text-fg-muted transition-colors hover:text-fg"
+						class="inline-flex items-center gap-3 text-fg-muted hover:text-fg"
 					>
 						{inner}
 					</a>
@@ -106,7 +106,7 @@ const belt = [...oneCopy, ...oneCopy];
 		<Fragment>
 <section class="border-y border-border bg-bg">
 	<div class="mx-auto max-w-6xl px-6 py-14 md:py-20">
-		<p class="text-center text-[11px] uppercase tracking-[0.2em] text-fg-muted mb-10">
+		<p class="text-center text-[11px] uppercase tracking-overline text-fg-muted mb-10">
 			{m.customers_eyebrow()}
 		</p>
 		<div class="logo-marquee">

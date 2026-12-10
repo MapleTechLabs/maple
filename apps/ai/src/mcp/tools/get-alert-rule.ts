@@ -40,6 +40,7 @@ export function registerGetAlertRuleTool(server: McpToolRegistrar) {
 			rule_id: P.resourceId("alertRule", "Alert rule ID"),
 		}),
 		hints: { readOnly: true },
+		permission: "telemetry:read",
 		phrases: ["Reading an alert rule"],
 		handler: Effect.fn("McpTool.getAlertRule")(function* (params) {
 			const tenant = yield* CurrentMcpTenant
@@ -121,6 +122,12 @@ export function registerGetAlertRuleTool(server: McpToolRegistrar) {
 				doc.fields([
 					["ID", rule.id],
 					["Status", rule.enabled ? "Enabled" : "Disabled"],
+					[
+						"Default rule",
+						rule.isDefault === true
+							? "yes: Maple keeps it enabled and unscoped; scope anomaly alerts with a new rule from create_alert_rule"
+							: undefined,
+					],
 					["Severity", rule.severity],
 					["Signal", rule.signalType],
 					...ruleConditionFields(rule),

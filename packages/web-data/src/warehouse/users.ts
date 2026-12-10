@@ -5,6 +5,9 @@ import {
 	EndUserId,
 	ServiceNamespace,
 	UserDetailRequest,
+	UsersAnalyticsInterval,
+	UsersAnalyticsIntervalRequest,
+	UsersAnalyticsRequest,
 	UsersFacetsRequest,
 	UsersGroupsRequest,
 	UsersListRequest,
@@ -137,6 +140,109 @@ export const getUserLogs = Effect.fn("Users.logs")(function* ({ data }: { data: 
 		Effect.gen(function* () {
 			const client = yield* MapleInternalHttp
 			return yield* client.usersInternal.logs({ payload: detailRequest(input) })
+		}),
+	)
+})
+
+/** The user's active days over a year, for the activity calendar. */
+export const getUserCalendar = Effect.fn("Users.calendar")(function* ({ data }: { data: UserDetailInput }) {
+	const input = yield* decodeInput(UserDetailInput, data, "userCalendar")
+	return yield* runWarehouseQuery("userCalendar", () =>
+		Effect.gen(function* () {
+			const client = yield* MapleInternalHttp
+			return yield* client.usersInternal.calendar({ payload: detailRequest(input) })
+		}),
+	)
+})
+
+// The analytics view (`/users?view=analytics`).
+
+const UsersAnalyticsInput = Schema.Struct({
+	...UsersWindowInput.fields,
+	/** The picked services, under the namespaces in effect. */
+	services: Schema.optional(
+		Schema.Array(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(255))).check(
+			Schema.isMaxLength(50),
+		),
+	),
+})
+export type UsersAnalyticsInput = typeof UsersAnalyticsInput.Encoded
+
+const UsersAnalyticsIntervalInput = Schema.Struct({
+	...UsersAnalyticsInput.fields,
+	interval: UsersAnalyticsInterval,
+})
+export type UsersAnalyticsIntervalInput = typeof UsersAnalyticsIntervalInput.Encoded
+
+const scopeOf = (input: typeof UsersAnalyticsInput.Type) => ({
+	...windowOf(input),
+	...(input.services !== undefined && input.services.length > 0 && { services: input.services }),
+})
+
+/** Active users per day over the window, and the days-active spread of its last 28 days. */
+export const getUsersActivity = Effect.fn("Users.analyticsActivity")(function* ({
+	data,
+}: {
+	data: UsersAnalyticsInput
+}) {
+	const input = yield* decodeInput(UsersAnalyticsInput, data, "usersActivity")
+	return yield* runWarehouseQuery("usersActivity", () =>
+		Effect.gen(function* () {
+			const client = yield* MapleInternalHttp
+			return yield* client.usersInternal.analyticsActivity({
+				payload: new UsersAnalyticsRequest(scopeOf(input)),
+			})
+		}),
+	)
+})
+
+/** Each bucket's new, reactivated and retained users, and the ones who left. */
+export const getUsersLifecycle = Effect.fn("Users.analyticsLifecycle")(function* ({
+	data,
+}: {
+	data: UsersAnalyticsIntervalInput
+}) {
+	const input = yield* decodeInput(UsersAnalyticsIntervalInput, data, "usersLifecycle")
+	return yield* runWarehouseQuery("usersLifecycle", () =>
+		Effect.gen(function* () {
+			const client = yield* MapleInternalHttp
+			return yield* client.usersInternal.analyticsLifecycle({
+				payload: new UsersAnalyticsIntervalRequest({ ...scopeOf(input), interval: input.interval }),
+			})
+		}),
+	)
+})
+
+/** Cohorts by first-seen interval, and how many of each came back in the intervals after. */
+export const getUsersRetention = Effect.fn("Users.analyticsRetention")(function* ({
+	data,
+}: {
+	data: UsersAnalyticsIntervalInput
+}) {
+	const input = yield* decodeInput(UsersAnalyticsIntervalInput, data, "usersRetention")
+	return yield* runWarehouseQuery("usersRetention", () =>
+		Effect.gen(function* () {
+			const client = yield* MapleInternalHttp
+			return yield* client.usersInternal.analyticsRetention({
+				payload: new UsersAnalyticsIntervalRequest({ ...scopeOf(input), interval: input.interval }),
+			})
+		}),
+	)
+})
+
+/** The namespaces and services with active users, for the analytics rail; `namespaces` is the org pin. */
+export const getUsersScopes = Effect.fn("Users.analyticsScopes")(function* ({
+	data,
+}: {
+	data: UsersWindowInput
+}) {
+	const input = yield* decodeInput(UsersWindowInput, data, "usersScopes")
+	return yield* runWarehouseQuery("usersScopes", () =>
+		Effect.gen(function* () {
+			const client = yield* MapleInternalHttp
+			return yield* client.usersInternal.analyticsScopes({
+				payload: new UsersFacetsRequest(windowOf(input)),
+			})
 		}),
 	)
 })

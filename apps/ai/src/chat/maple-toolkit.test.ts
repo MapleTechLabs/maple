@@ -1,5 +1,6 @@
 /** The Maple toolkit a chat run offers, and what it pins for a review session. */
 import { UserId, OrgId } from "@maple/primitives"
+import * as Policy from "@maple/domain/policy"
 import type { TenantContext } from "@maple/domain/http"
 import { Effect, Schema } from "effect"
 import { assert, describe, it } from "vitest"
@@ -15,6 +16,7 @@ const tenantFor = (userId: UserId): TenantContext => ({
 	orgId,
 	userId,
 	roles: [],
+	permissions: Policy.grantsOf([]),
 	authMode: "self_hosted",
 })
 
@@ -39,6 +41,7 @@ describe("buildChatToolkit", () => {
 			tenantFor(human),
 			PR_REVIEW_RULESET,
 			"chat",
+			"record",
 			undefined,
 			undefined,
 			undefined,
@@ -65,6 +68,7 @@ describe("buildChatToolkit", () => {
 			tenantFor(human),
 			PR_REVIEW_RULESET,
 			"chat",
+			"record",
 			undefined,
 			undefined,
 			undefined,
@@ -92,6 +96,7 @@ describe("buildChatToolkit", () => {
 			tenantFor(human),
 			PR_REVIEW_RULESET,
 			"chat",
+			"record",
 			undefined,
 			undefined,
 			undefined,
@@ -111,6 +116,7 @@ describe("buildChatToolkit", () => {
 			tenantFor(human),
 			PR_REVIEW_RULESET,
 			"chat",
+			"record",
 			undefined,
 			undefined,
 			undefined,
@@ -125,7 +131,7 @@ describe("buildChatToolkit", () => {
 
 	it("does not let a review list the organization's other repositories", () => {
 		const { executor } = recordingExecutor()
-		const { handlers } = buildChatToolkit(executor, tenantFor(human), PR_REVIEW_RULESET, "chat")
+		const { handlers } = buildChatToolkit(executor, tenantFor(human), PR_REVIEW_RULESET, "chat", "record")
 
 		assert.isUndefined(handlers.list_source_repositories)
 	})

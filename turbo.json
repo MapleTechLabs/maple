@@ -1,6 +1,7 @@
 {
 	"$schema": "https://turborepo.com/schema.json",
 	"ui": "tui",
+	"agentGuidance": false,
 	"globalPassThroughEnv": ["*"],
 	"concurrency": "15",
 	"tasks": {
@@ -61,6 +62,10 @@
 		// alchemy-maple, browser). Re-add `^typecheck` only if TS project references land.
 		"typecheck": {
 			"dependsOn": ["^build"]
+		},
+		// Its e2e fixture imports the package by name, which resolves to its own dist/.
+		"@maple-dev/browser#typecheck": {
+			"dependsOn": ["^build", "build"]
 		},
 		"test": {
 			"dependsOn": ["^build"],

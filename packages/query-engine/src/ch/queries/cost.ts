@@ -2,11 +2,18 @@
 // whose IngestedAt is that day's max, since a provider restates recent days and can drop keys an
 // older pull still holds. Pinned to the managed route: written through `ingest` only.
 
-import { Array as Arr, type DateTime } from "effect"
+import { Array as Arr, type DateTime, Option, Order } from "effect"
 import * as CH from "@maple-dev/effect-orm/expr"
-import { from, fromQuery } from "@maple-dev/effect-orm/clickhouse"
+import { defineFn, from, fromQuery } from "@maple-dev/effect-orm/clickhouse"
+import * as T from "@maple-dev/effect-orm/clickhouse"
 import type { ColumnAccessor } from "@maple-dev/effect-orm/clickhouse"
-import { COST_EMPTY_DAY_CATEGORY, type CostDimension, type CostMetric } from "@maple/domain/cost"
+import {
+	COST_EMPTY_DAY_CATEGORY,
+	type CostDimension,
+	type CostLinkMatch,
+	type CostMetric,
+	type CostServiceLinkRule,
+} from "@maple/domain/cost"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { orgIdParam, utcSecondsParam } from "../tables"
 
@@ -19,13 +26,19 @@ export const COST_OTHER_KEY = "__other__"
  * list reads no rows. In `values`, an empty or missing list does not narrow its dimension.
  */
 export interface CostFilters {
-	readonly sourceIds?: ReadonlyArray<string>
-	readonly values?: Partial<Record<CostDimension, ReadonlyArray<string>>>
+	readonly sourceIds?: ReadonlyArray<string> | undefined
+	readonly values?: Partial<Record<CostDimension, ReadonlyArray<string>>> | undefined
 	/**
 	 * Keeps only the rows billed in this currency, '' included. Nothing converts, so a read
 	 * without it adds every currency together: only `costCurrenciesQuery` may go without.
 	 */
-	readonly currency?: string
+	readonly currency?: string | undefined
+	/**
+	 * The org's service links. A row with no `ServiceName` of its own takes the service its
+	 * resource, else its cloud service, else its account is linked to. Only reads that group or
+	 * filter by service need them: the rest sum the same either way.
+	 */
+	readonly serviceLinks?: ReadonlyArray<CostServiceLinkRule> | undefined
 }
 
 type DailyAccessor = ColumnAccessor<typeof Datasources.costDaily.columns>
@@ -67,7 +80,46 @@ const pickDimension = (fields: ByDimension<CH.Expr<string>>, dimension: CostDime
 	}
 }
 
-const dailyDimensions = ($: DailyAccessor) => ({
+/** The fields a link can match, in the order a row takes its service from them. */
+const LINK_MATCH_ORDER: ReadonlyArray<CostLinkMatch> = ["resource", "cloud_service", "account"]
+
+/** `transform(value, from, to, default)`: one hash lookup, whatever the number of links. */
+const transform = defineFn<
+	[CH.Expr<string>, CH.Expr<ReadonlyArray<string>>, CH.Expr<ReadonlyArray<number>>, CH.Expr<number>],
+	number
+>("transform", T.uint32)
+
+/**
+ * A row's service: its own `ServiceName`, else the first link that matches it. Each field maps
+ * its linked values to a position in one list of the services, so a service name is written
+ * once however many values link to it; position 0 is no service ('').
+ */
+const linkedService = ($: DailyAccessor, links: ReadonlyArray<CostServiceLinkRule>): CH.Expr<string> => {
+	if (links.length === 0) return $.ServiceName
+	const field = (match: CostLinkMatch) =>
+		match === "resource" ? $.ResourceId : match === "cloud_service" ? $.CloudService : $.AccountId
+	const services = Arr.sort(Arr.dedupe(Arr.map(links, (link) => link.serviceName)), Order.String)
+	const positionOf = (serviceName: string) =>
+		Arr.findFirstIndex(services, (name) => name === serviceName).pipe(Option.getOrElse(() => -1)) + 1
+	// Innermost is the last field asked: an account's link applies only where nothing nearer matched.
+	const position = Arr.reduceRight(LINK_MATCH_ORDER, CH.lit(0), (fallback: CH.Expr<number>, match) => {
+		const matching = Arr.filter(links, (link) => link.match === match)
+		if (matching.length === 0) return fallback
+		return transform(
+			field(match),
+			CH.arrayOf(...Arr.map(matching, (link) => CH.lit(link.value))),
+			CH.arrayOf(...Arr.map(matching, (link) => CH.lit(positionOf(link.serviceName)))),
+			fallback,
+		)
+	})
+	return CH.if_(
+		$.ServiceName.neq(""),
+		$.ServiceName,
+		CH.arrayElement(CH.arrayOf(...Arr.map(services, (name) => CH.lit(name))), position),
+	)
+}
+
+const dailyDimensions = ($: DailyAccessor, links: ReadonlyArray<CostServiceLinkRule> = []) => ({
 	provider: $.Provider,
 	account: $.AccountId,
 	cloudService: $.CloudService,
@@ -75,7 +127,7 @@ const dailyDimensions = ($: DailyAccessor) => ({
 	usageType: $.UsageType,
 	region: $.Region,
 	resource: $.ResourceId,
-	service: $.ServiceName,
+	service: linkedService($, links),
 })
 
 const DIMENSIONS: ReadonlyArray<CostDimension> = [
@@ -113,47 +165,64 @@ function newestPulls(filters: CostFilters, startParam: StartParam) {
 
 /** The rows of each day's newest pull; copies of one row (an ingest retry) collapse in the GROUP BY. */
 function latestRows(filters: CostFilters, metric: CostMetric, startParam: StartParam = "startDate") {
-	return from(Datasources.costDaily)
-		.innerJoinQuery(newestPulls(filters, startParam), "newest", (row, newest) =>
-			row.SourceId.eq(newest.sourceId)
-				.and(row.Date.eq(newest.date))
-				.and(row.IngestedAt.eq(newest.ingestedAt)),
-		)
-		.select(($) => ({
-			date: $.Date,
-			sourceId: $.SourceId,
-			...dailyDimensions($),
-			chargeCategory: $.ChargeCategory,
-			currency: $.Currency,
-			cost: CH.max_(metric === "billed" ? $.BilledCost : $.EffectiveCost),
-			estimated: CH.max_($.Estimated),
-		}))
-		.where(($) => [
-			...windowWhere($, filters, startParam),
-			// The empty-day row counts as a pull above, so it supersedes the day, and is no cost row here.
-			$.ChargeCategory.neq(COST_EMPTY_DAY_CATEGORY),
-			...Arr.map(DIMENSIONS, (dimension) =>
-				CH.when(nonEmpty(filters.values?.[dimension]), (values) =>
-					CH.inList(pickDimension(dailyDimensions($), dimension), values),
+	const linksService = (filters.serviceLinks ?? []).length > 0
+	return (
+		from(Datasources.costDaily)
+			.innerJoinQuery(newestPulls(filters, startParam), "newest", (row, newest) =>
+				row.SourceId.eq(newest.sourceId)
+					.and(row.Date.eq(newest.date))
+					.and(row.IngestedAt.eq(newest.ingestedAt)),
+			)
+			.select(($) => ({
+				date: $.Date,
+				sourceId: $.SourceId,
+				...dailyDimensions($, filters.serviceLinks),
+				// Rows that differ only in their stored service are different charges: a link that
+				// resolves them to one service must not collapse them as copies of one row.
+				...(linksService ? { storedService: $.ServiceName } : undefined),
+				chargeCategory: $.ChargeCategory,
+				currency: $.Currency,
+				cost: CH.max_(metric === "billed" ? $.BilledCost : $.EffectiveCost),
+				estimated: CH.max_($.Estimated),
+			}))
+			.where(($) => [
+				...windowWhere($, filters, startParam),
+				// The empty-day row counts as a pull above, so it supersedes the day, and is no cost row here.
+				$.ChargeCategory.neq(COST_EMPTY_DAY_CATEGORY),
+				...Arr.map(
+					Arr.filter(DIMENSIONS, (dimension) => dimension !== "service" || !linksService),
+					(dimension) =>
+						CH.when(nonEmpty(filters.values?.[dimension]), (values) =>
+							CH.inList(pickDimension(dailyDimensions($), dimension), values),
+						),
 				),
-			),
-			// Here, not in `newestPulls`: a pull in another currency still supersedes the day.
-			CH.when(filters.currency, (currency) => $.Currency.eq(currency)),
-		])
-		.groupBy(
-			"date",
-			"sourceId",
-			"provider",
-			"account",
-			"cloudService",
-			"serviceCategory",
-			"usageType",
-			"region",
-			"resource",
-			"service",
-			"chargeCategory",
-			"currency",
-		)
+				// Here, not in `newestPulls`: a pull in another currency still supersedes the day.
+				CH.when(filters.currency, (currency) => $.Currency.eq(currency)),
+			])
+			// With links the service is a long expression: narrowed on its alias, it is inlined once.
+			.having(() => [
+				linksService
+					? CH.when(nonEmpty(filters.values?.service), (values) =>
+							CH.inList(CH.dynamicColumn("service", T.string), values),
+						)
+					: undefined,
+			])
+			.groupBy(
+				"date",
+				"sourceId",
+				"provider",
+				"account",
+				"cloudService",
+				"serviceCategory",
+				"usageType",
+				"region",
+				"resource",
+				"service",
+				...(linksService ? (["storedService"] as const) : []),
+				"chargeCategory",
+				"currency",
+			)
+	)
 }
 
 const costLatest = (filters: CostFilters, metric: CostMetric, startParam: StartParam) =>
@@ -164,7 +233,7 @@ const total = (sum: CH.Expr<number | null>): CH.Expr<number> => CH.ifNull(sum, C
 
 export interface CostReadOpts extends CostFilters {
 	/** Defaults to `billed`. */
-	readonly metric?: CostMetric
+	readonly metric?: CostMetric | undefined
 }
 
 export interface CostTotalsOutput {
@@ -219,7 +288,7 @@ export interface CostCurrenciesOutput {
  * previousStartDate, startDate, endDate.
  */
 export function costCurrenciesQuery(opts: Omit<CostReadOpts, "currency"> = {}) {
-	const filters = { sourceIds: opts.sourceIds, values: opts.values }
+	const filters = { sourceIds: opts.sourceIds, values: opts.values, serviceLinks: opts.serviceLinks }
 	return (
 		costLatest(filters, opts.metric ?? "billed", "previousStartDate")
 			.select(($) => {
@@ -241,9 +310,9 @@ export function costCurrenciesQuery(opts: Omit<CostReadOpts, "currency"> = {}) {
 
 export interface CostTimeseriesOpts extends CostReadOpts {
 	/** Splits each day by this dimension. Without it every day is one row with key ''. */
-	readonly dimension?: CostDimension
+	readonly dimension?: CostDimension | undefined
 	/** With `dimension`: the keys to keep as their own series; the rest fold into `COST_OTHER_KEY`. */
-	readonly keys?: ReadonlyArray<string>
+	readonly keys?: ReadonlyArray<string> | undefined
 }
 
 export interface CostTimeseriesOutput {
@@ -284,8 +353,8 @@ export type CostBreakdownSortKey = (typeof COST_BREAKDOWN_SORT_KEYS)[number]
 export interface CostBreakdownOpts extends CostReadOpts {
 	readonly dimension: CostDimension
 	/** `cost`: largest in the window first. `change`: largest move against the period before, either way. */
-	readonly sortBy?: CostBreakdownSortKey
-	readonly limit?: number
+	readonly sortBy?: CostBreakdownSortKey | undefined
+	readonly limit?: number | undefined
 }
 
 export interface CostBreakdownOutput {
@@ -316,30 +385,6 @@ export function costBreakdownQuery(opts: CostBreakdownOpts) {
 		.groupBy("key")
 		.orderBy([opts.sortBy === "change" ? "changeSize" : "cost", "desc"], ["key", "asc"])
 		.limit(opts.limit ?? 50)
-		.format("JSON")
-		.route("ingest")
-}
-
-export interface CostSourceCoverageOutput {
-	readonly sourceId: string
-	/** First and last usage day stored for the source, at midnight UTC. */
-	readonly firstDate: DateTime.Utc
-	readonly lastDate: DateTime.Utc
-	readonly lastPulledAt: DateTime.Utc
-}
-
-/** The span of days each source has stored, over every pull. Params: orgId, startDate, endDate. */
-export function costSourceCoverageQuery(opts: CostFilters = {}) {
-	return from(Datasources.costDaily)
-		.select(($) => ({
-			sourceId: $.SourceId,
-			firstDate: CH.min_($.Date),
-			lastDate: CH.max_($.Date),
-			lastPulledAt: CH.max_($.IngestedAt),
-		}))
-		.where(($) => windowWhere($, opts, "startDate"))
-		.groupBy("sourceId")
-		.orderBy(["sourceId", "asc"])
 		.format("JSON")
 		.route("ingest")
 }

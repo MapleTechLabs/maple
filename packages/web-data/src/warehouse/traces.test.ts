@@ -16,7 +16,7 @@ vi.mock("./effect-utils", async () => {
 })
 
 import { isWarehouseApiError } from "./effect-utils"
-import { getTracesFacets, listTraces } from "./traces"
+import { earliestStartTime, getTracesFacets, listTraces } from "./traces"
 
 describe("tinybird traces attribute filter params", () => {
 	beforeEach(() => {
@@ -249,4 +249,27 @@ describe("tinybird traces attribute filter params", () => {
 			expect(executeQueryEngineMock).not.toHaveBeenCalled()
 		}).pipe(mockedWarehouse),
 	)
+})
+
+describe("earliestStartTime", () => {
+	it("is the earliest span's start as written, and nothing for no spans", () => {
+		expect(
+			earliestStartTime([
+				{ startTime: "2026-10-01 00:00:02.000" },
+				{ startTime: "2026-10-01 00:00:00.500" },
+				{ startTime: "2026-10-01 00:00:01.000" },
+			]),
+		).toBe("2026-10-01 00:00:00.500")
+		expect(earliestStartTime([])).toBeUndefined()
+	})
+
+	it("keeps the first of two equal starts and passes over one it cannot read", () => {
+		expect(
+			earliestStartTime([
+				{ startTime: "2026-10-01T00:00:01Z" },
+				{ startTime: "not a time" },
+				{ startTime: "2026-10-01T00:00:01.000Z" },
+			]),
+		).toBe("2026-10-01T00:00:01Z")
+	})
 })

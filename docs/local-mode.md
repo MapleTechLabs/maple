@@ -178,7 +178,7 @@ language in front:
 | Embedded ClickHouse  | `packages/local-server/src/chdb.ts`           | `dlopen`s `libchdb` via `bun:ffi` (the `chdb_*` accessor C API) and holds a single connection for the process.                                                                                                                                                                                                                                                                                                                                                                             |
 | OTLP → rows          | `packages/local-server/src/otlp/`             | Decodes OTLP protobuf/JSON (protobufjs) and encodes each signal to per-table NDJSON, matching the generated `local-inserts.json` schema exactly. Ported from the production Rust encoders so row shapes can't diverge.                                                                                                                                                                                                                                                                     |
 | Session ingest       | `packages/local-server/src/session-ingest.ts` | `@maple-dev/browser` sessions: `POST /v1/sessionReplays/meta` (NDJSON into `session_replays`), `/v1/sessionReplays/blob` (one gzipped rrweb chunk per request into `session_replay_events`, events stored inline, inflated size capped at 15 MiB) and `/v1/sessionEvents` (NDJSON into `session_events`; `product_events_mv` copies navigation and custom rows into `product_events`). Same clamps as the hosted gateway. Maple Local lists sessions; the replay player is dashboard-only. |
-| UI (SPA)             | `apps/local-ui` (Vite + Foldkit)              | Pages compile queries with `CH.compile(...)` and POST to `/local/query`. The same build is deployed to `local.maple.dev` (the default) **and** inlined into the binary as the `--offline` fallback (see [release bundle](#release-bundle)); it picks its query base URL from `window.location` at runtime (see [Where the UI comes from](#where-the-ui-comes-from)).                                                                                                                       |
+| UI (SPA)             | `apps/local-ui` (Vite + Effect UI)            | Pages compile queries with `CH.compile(...)` and POST to `/local/query`. The same build is deployed to `local.maple.dev` (the default) **and** inlined into the binary as the `--offline` fallback (see [release bundle](#release-bundle)); it picks its query base URL from `window.location` at runtime (see [Where the UI comes from](#where-the-ui-comes-from)).                                                                                                                       |
 
 chDB allows exactly one connection per process and isn't safe to call
 concurrently. The long-lived `maple start` process owns the connection, and
@@ -274,6 +274,20 @@ Start failures are recorded in `~/.maple/in-memory.start-failures.json`, so a
 supervisor retrying a failing `--in-memory` start still backs off. A run
 killed with `kill -9` leaves its temp directory behind, and the next
 `--in-memory` start deletes every such directory whose server is gone.
+
+### Vite dev servers
+
+`mapleLocal()` in `@maple-dev/vite` (`packages/vite/src/local.ts`) runs
+`maple start --offline` beside `vite dev`, one server per project: the store is
+`<root>/.maple/local/data` (or `--in-memory` with `mode: "memory"`) and the
+port is derived from the store path, falling back to any free port. Its output
+goes to the store's `maple.log`, not a pipe, so a server still checkpointing
+after Vite exits never writes to a closed pipe. A Vite restart keeps the
+server (references are counted per resolved config and released on Vite 8's
+`closeServer` hook, or `server.close()` before it, after a 2s grace); the last
+close sends SIGTERM. A server already running on the same store, found through
+its `maple-server.json`, is reused and never stopped. The browser reaches the
+server directly: loopback origins already pass the CORS check.
 
 ### Service map rollup
 
@@ -598,6 +612,16 @@ a hosted loopback client.
 `MAPLE_LOCAL_ADVERTISE_HOST` (or `--advertise-host`) controls the client-facing
 URL printed for wildcard binds. If omitted, wildcard IPv4/IPv6 binds advertise
 their matching loopback address instead of the unusable `0.0.0.0` or `::`.
+
+### Pages shared with the dashboard
+
+A telemetry page both apps show is one component in `packages/views` that reads through a
+source service: the dashboard implements it over the API, Maple Local over `/local/query` with
+the same `@maple/query-engine` builders. The logs page is `@maple/views/logs/explorer` on
+`LogSource` (`apps/local-ui/src/data/log-explorer-reads.ts` is Local's half, and
+`apps/cli/test/local-log-explorer.test.ts` runs its reads on chDB). A feature only one backend
+has is an optional source method: Local mines log patterns in the browser, so its source has
+`logPatterns` and the page shows a Patterns mode; the dashboard's source does not, so it hides it.
 
 ## Dev workflow
 

@@ -118,6 +118,8 @@ export const ListMetricsMetricRow = Schema.Struct({
 	metricUnit: Schema.String,
 	isMonotonic: Schema.Boolean,
 	dataPointCount: Schema.Number,
+	/** The names query_promql reads it by, one per component (`_bucket`, `_count`, `_sum` for a histogram). */
+	promqlNames: Schema.Array(Schema.String),
 })
 
 export const ListMetricsOutput = Schema.Struct({
@@ -157,6 +159,8 @@ export const ExploreAttributesOutput = Schema.Struct({
 	/** source=metrics: the metric the keys/values were scoped to, and its type. */
 	metricName: Schema.optionalKey(Schema.String),
 	metricType: Schema.optionalKey(Schema.String),
+	/** source=product_events: the event the props were read from, when one was named. */
+	eventName: Schema.optionalKey(Schema.String),
 })
 
 const PeriodServiceStats = Schema.Struct({
@@ -253,6 +257,10 @@ export const QueryDataQueryContextSchema = Schema.Struct({
 	eventKind: Schema.optionalKey(Schema.String),
 	host: Schema.optionalKey(Schema.String),
 	pagePath: Schema.optionalKey(Schema.String),
+	/** product_events: the session dimensions filtered on, by parameter name (`country`, `utm_source`...). */
+	sessionFilters: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+	/** product_events: the numeric property a `sum`/`avg`/percentile metric read. */
+	valueAttribute: Schema.optionalKey(Schema.String),
 	spanName: Schema.optionalKey(Schema.String),
 	rootSpansOnly: Schema.optionalKey(Schema.Boolean),
 	environments: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -265,7 +273,9 @@ export const QueryDataQueryContextSchema = Schema.Struct({
 			Schema.Struct({
 				key: Schema.String,
 				value: Schema.optionalKey(Schema.String),
+				values: Schema.optionalKey(Schema.Array(Schema.String)),
 				mode: Schema.String,
+				negated: Schema.optionalKey(Schema.Boolean),
 			}),
 		),
 	),
@@ -285,6 +295,11 @@ export const QueryDataOutput = Schema.Struct({
 	warnings: Schema.optionalKey(Schema.Array(Schema.String)),
 	queryContext: QueryDataQueryContextSchema,
 	unit: QueryDataUnitSchema,
+	/**
+	 * product_events timeseries with no group_by: the metric over the whole window. For a distinct
+	 * count (users, groups...) this is not the sum of the buckets.
+	 */
+	total: Schema.optionalKey(Schema.Number),
 	result: Schema.Union([
 		Schema.Struct({
 			kind: Schema.Literal("timeseries"),
@@ -325,6 +340,8 @@ export const RunSqlOutput = Schema.Struct({
 	expandedSql: Schema.optionalKey(Schema.String),
 	/** The result stopped at the 1,000-row cap, so more rows may exist. */
 	atRowCap: Schema.optionalKey(Schema.Boolean),
+	/** The `limit` the call set; when `rowCount` reaches it, more rows may exist. */
+	limit: Schema.optionalKey(Schema.Number),
 	/** What the server changed in the SQL before (re)running it: misspelt columns, keyword aliases, unreadable `SELECT *`. */
 	rewrites: Schema.optionalKey(Schema.Array(RunSqlRewrite)),
 	/** Tables read that live only in Maple's managed warehouse; set on an empty result. */

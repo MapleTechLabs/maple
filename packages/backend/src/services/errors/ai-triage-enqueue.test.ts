@@ -134,10 +134,10 @@ const enableWithLimits = (maxRunsPerDay: number, maxPassesPerDay: number) =>
  * `beginTurn` call on the investigation's session.
  */
 const fakeChatSession = (options?: { readonly busy?: boolean }) => {
-	const turns: Array<{ sessionId: string; text: string }> = []
+	const turns: Array<{ sessionId: string; text: string; origin: unknown }> = []
 	const chatSessions: ChatSessionsApi = fakeChatSessions(() => ({
-		beginTurn: async (input: { sessionId: string; messageId: string; text: string }) => {
-			turns.push({ sessionId: input.sessionId, text: input.text })
+		beginTurn: async (input: { sessionId: string; messageId: string; text: string; origin: unknown }) => {
+			turns.push({ sessionId: input.sessionId, text: input.text, origin: input.origin })
 			return options?.busy === true
 				? undefined
 				: { cursor: 0, messageId: input.messageId, turnMessageId: input.messageId }
@@ -236,8 +236,15 @@ describe("maybeEnqueueTriage", () => {
 			const result = yield* maybeEnqueueTriage(criticalInput(chat.chatSessions, "incident-critical"))
 			assert.isTrue(result.enqueued)
 			assert.lengthOf(chat.turns, 1)
-			assert.strictEqual(chat.turns[0].sessionId, `${ORG}:inv-${result.investigationId}`)
-			assert.include(chat.turns[0].text, "checkout-api")
+			const [turn] = chat.turns
+			assert.isDefined(turn)
+			assert.strictEqual(turn.sessionId, `${ORG}:inv-${result.investigationId}`)
+			assert.include(turn.text, "checkout-api")
+			// Raised by the incident, so no person answers for what the pass reads.
+			assert.deepStrictEqual(turn.origin, {
+				kind: "autonomous",
+				startedBy: { kind: "producer", producer: "incident_triage" },
+			})
 
 			const database = yield* Database
 			const rows = yield* database.execute((db) =>
@@ -516,6 +523,8 @@ describe("maybeEnqueueTriage", () => {
 
 			const first = yield* maybeEnqueueTriage(issueInput("incident-1", issueId, chat.chatSessions))
 			assert.isTrue(first.enqueued)
+			const firstId = first.investigationId
+			assert.isDefined(firstId)
 			yield* database.execute((db) =>
 				db.run(
 					PG.update(Investigations)
@@ -530,7 +539,7 @@ describe("maybeEnqueueTriage", () => {
 			assert.deepStrictEqual(second, {
 				enqueued: false,
 				reason: "recently_diagnosed",
-				priorInvestigationId: first.investigationId,
+				priorInvestigationId: firstId,
 			})
 
 			// A regression is the one thing that makes that diagnosis stale on purpose.
@@ -639,6 +648,8 @@ describe("maybeEnqueueTriage", () => {
 			// A diagnosed run on the first issue, with the headline the classifier is shown.
 			const first = yield* maybeEnqueueTriage(issueInput("incident-1", known, chat.chatSessions))
 			assert.isTrue(first.enqueued)
+			const firstId = first.investigationId
+			assert.isDefined(firstId)
 			yield* database.execute((db) =>
 				db.run(
 					PG.update(Investigations)
@@ -667,7 +678,7 @@ describe("maybeEnqueueTriage", () => {
 					dispositionConfidence: 0.8,
 					severity: "high",
 					matchedPrior: new IncidentTriagePriorMatch({
-						investigationId: first.investigationId!,
+						investigationId: firstId,
 						probability: 0.94,
 					}),
 				}),
@@ -678,13 +689,13 @@ describe("maybeEnqueueTriage", () => {
 			assert.deepStrictEqual(result, {
 				enqueued: false,
 				reason: "covered_by_prior",
-				priorInvestigationId: first.investigationId,
+				priorInvestigationId: firstId,
 			})
 			assert.lengthOf(chat.turns, 1)
 
 			const offered = classifier.requests[0]?.priorDiagnoses ?? []
 			assert.lengthOf(offered, 1)
-			assert.strictEqual(offered[0]?.investigationId, first.investigationId)
+			assert.strictEqual(offered[0]?.investigationId, firstId)
 			assert.strictEqual(offered[0]?.exceptionType, "@maple/cli/CheckpointCreateError")
 			assert.match(offered[0]?.headline ?? "", /schema v11/)
 		}).pipe(Effect.provide(makeLayer())),

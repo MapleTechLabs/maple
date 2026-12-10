@@ -46,12 +46,9 @@ const GUARDED_FILES = [
 	"apps/api/src/routes/v2/integrations-chat.http.ts",
 	"apps/api/src/routes/chat-integration.http.ts",
 	// The dashboard's integrations page: the catalog and the chat card, dialog and callback.
-	"apps/web/src/page/integrations/catalog.ts",
-	"apps/web/src/page/integrations/chat.ts",
-	"apps/web/src/page/integrations/chat-callback.ts",
-	"apps/web/src/page/integrations/update-chat.ts",
-	"apps/web/src/page/integrations/view-chat.ts",
-	"apps/web/src/page/integrations/view-chat-card.ts",
+	"apps/web/src/pages/integrations/model/catalog.ts",
+	"apps/web/src/pages/integrations/model/chat.ts",
+	"apps/web/src/pages/integrations/model/chat-callback.ts",
 ]
 
 const VENDORS = ["discord", "hazel", "slack", "teams", "telegram", "whatsapp"]

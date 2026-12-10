@@ -20,9 +20,12 @@ import { FetchHttpClient } from "effect/http"
 import {
 	buildResolved,
 	fetchTransport,
+	finalFlush,
+	type FlushMode,
 	guardFlush,
 	makeSerializedFlush,
 	type Resolved,
+	regularFlush,
 	runFlush,
 	makeSignalState,
 } from "../shared/flush-core.js"
@@ -280,7 +283,7 @@ export const make = (config: MapleFlushableConfig = {}): FlushableTelemetry => {
 	// It covers resource resolution, which runs before `runFlush` absorbs the
 	// per-signal transport errors.
 	const serialized = makeSerializedFlush(
-		guardFlush("[MapleServerSDK]", async (): Promise<void> => {
+		guardFlush("[MapleServerSDK]", async (mode: FlushMode): Promise<void> => {
 			const resolved = await ensureResolved()
 			await runFlush({
 				resolved,
@@ -293,13 +296,14 @@ export const make = (config: MapleFlushableConfig = {}): FlushableTelemetry => {
 				transport: fetchTransport,
 				logPrefix: "[MapleServerSDK]",
 				onNoOp: noOpNotice,
+				mode,
 			})
 		}),
 	)
 
 	/** Set by the first `dispose()`: later flushes and disposes do nothing more. */
 	let disposal: Promise<void> | undefined
-	const flush = (): Promise<void> => (disposal === undefined ? serialized() : Promise.resolve())
+	const flush = (): Promise<void> => (disposal === undefined ? serialized(regularFlush) : Promise.resolve())
 
 	const intervalMs =
 		config.autoFlushInterval === undefined
@@ -323,8 +327,10 @@ export const make = (config: MapleFlushableConfig = {}): FlushableTelemetry => {
 			clearInterval(timer)
 			timer = undefined
 		}
-		await serialized()
-		// Spans ended through `layer` after this are dropped rather than buffered for good.
+		// Sends past a cooldown (a collector that failed a minute ago may be back), then sends
+		// what ended during that POST once the buffers are sealed.
+		await serialized(finalFlush)
+		// Closes the buffers, so spans ended through `layer` from here on are refused.
 		spans.setDisabled(true)
 		logs.setDisabled(true)
 		metrics.setDisabled(true)

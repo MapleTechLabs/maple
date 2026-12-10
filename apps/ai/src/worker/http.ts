@@ -1,7 +1,12 @@
-import { IsolateAge, isolateStampHeaders } from "@maple/infra/isolate-age"
+import { IsolateAge } from "@maple/infra/isolate-age"
 import { WorkerPlatformLive, forIsolate, bridgeHandler, waitUntilOfEvent } from "@maple/infra/worker-http"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
-import { AfterResponse } from "@maple/backend/platform/after-response"
+import { provideAfterResponse } from "@maple/backend/platform/after-response"
+import {
+	API_CORS_RESPONSE_HEADERS,
+	API_TIMING_ALLOW_ORIGIN,
+	apiCorsPreflightResponse,
+} from "@maple/backend/http/api-cors"
 /**
  * The AI Worker's request path: the route graph built once per isolate on the
  * first request, and the `fetch` handler the bridge serves around it.
@@ -80,10 +85,9 @@ export const buildApp = (isolate: Context.Context<never>, ports: AiPortsLayer) =
  * can report health when an unrelated binding is unavailable. `/mcp` runs on its
  * own graph, so a cold `/mcp` request does not load the other routes.
  *
- * No CORS preflight branch here, unlike api's: the api owns the origin and
- * answers `OPTIONS` before it forwards, so a second set of headers from this
- * Worker would be a duplicate `access-control-allow-origin`, which browsers
- * reject outright.
+ * A zone route sends `/mcp` and chat here straight from api's hostname, so this
+ * Worker answers that origin's preflight and `timing-allow-origin` as api does.
+ * A request api forwards never brings a preflight: api answers it first.
  */
 export const makeFetch = <E, EMcp = E>(
 	app: Effect.Effect<HttpEffect, E>,
@@ -103,24 +107,26 @@ export const makeFetch = <E, EMcp = E>(
 			if (request.method === "GET" && path === "/health") {
 				return yield* healthResponse
 			}
+			// Byte-equal to api's, which answers this origin's preflights everywhere else.
+			if (request.method === "OPTIONS") return HttpServerResponse.fromWeb(apiCorsPreflightResponse())
 
 			// Before the graph builds, so its failures count too and cold and warm compare unconditioned.
-			// The stamp goes back to the caller, whose span is the only one that sees cold-start CPU.
-			const stamp = yield* isolateAge.record
+			yield* isolateAge.record
 			const built = yield* Effect.exit(path === "/mcp" ? mcpApp : app)
 			if (Exit.isFailure(built)) {
 				yield* Effect.logError("AI worker route graph failed to build", built.cause).pipe(
 					Effect.annotateLogs({ method: request.method, path }),
 				)
+				// Headers like api's 503: a browser's chat call reaches this Worker by route.
 				return HttpServerResponse.text("maple-ai is unavailable", {
 					status: 503,
-					headers: isolateStampHeaders(stamp),
+					headers: { ...API_CORS_RESPONSE_HEADERS, "timing-allow-origin": API_TIMING_ALLOW_ORIGIN },
 				})
 			}
 			const afterResponse = yield* afterResponseRunner
 			return yield* withPgConnectionScope(built.value).pipe(
-				Effect.map(HttpServerResponse.setHeaders(isolateStampHeaders(stamp))),
-				Effect.provideService(AfterResponse, afterResponse),
+				Effect.map(HttpServerResponse.setHeader("timing-allow-origin", API_TIMING_ALLOW_ORIGIN)),
+				provideAfterResponse(afterResponse),
 			)
 		}).pipe(
 			// oxlint-disable-next-line effecttsgo/strict-effect-provide -- the request IS the boundary the ports belong to.

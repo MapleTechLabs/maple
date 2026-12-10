@@ -1,29 +1,50 @@
-import { Context, Effect, Option, Schema, String as Str } from "effect"
+import {
+	Array as Arr,
+	Context,
+	Effect,
+	Option,
+	Predicate,
+	Record as Rec,
+	Schema,
+	SchemaAST,
+	String as Str,
+} from "effect"
 import type { HttpServerRequest, HttpServerResponse } from "effect/http"
 import type { HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
-import { AuditedRead, type AuditLogSource, type TenantContext } from "@maple/domain/http"
-import { CONNECTOR_TENANT_USER_ID, type ChatMode, type ChatTurnOrigin } from "@maple/domain/chat-session"
-import { mapleAgentLabel } from "@maple/domain/audit-actions"
-import { chatConnectorAgentName } from "@maple/domain/system-agents"
-import type { ActorId, OrgId, UserId } from "@maple/primitives"
+import {
+	AuditedRead,
+	CurrentTenant,
+	PublicHttpErrorPolicyTypeId,
+	type SessionImpersonation,
+	type TenantContext,
+} from "@maple/domain/http"
+import { redactWholeUrlSecrets } from "@maple/domain/url-redaction"
+import type { OrgId } from "@maple/primitives"
 import type { McpToolSurface } from "@maple/domain/mcp-manifest"
-import type { AuditActorInfo } from "@maple/backend/services/auth/audit-actor"
 import { CurrentAuditActor } from "@maple/backend/services/auth/audit-actor"
 import {
-	type AuditActorRef,
 	AuditLogService,
 	type AuditLogServiceApi,
 	currentRequestForensics,
 	httpRequestForensics,
 } from "./AuditLogService"
+import {
+	type AuditAttribution,
+	type AuditTenant,
+	auditAttribution,
+	impersonationMetadata,
+	originMetadata,
+} from "./audit-attribution"
+
+export { type AuditAttribution, type AuditTenant, auditAttribution, impersonationMetadata, originMetadata }
 
 /**
  * Access auditing: who read what. HIPAA's audit-control standard covers every
  * access to protected data, not only changes, so three read surfaces record
  * entries alongside the mutation trail —
  *
- * - HTTP endpoints annotated `AuditedRead` (telemetry and session replays),
- *   wrapped by the auth layers via {@link withAuditedRead};
+ * - HTTP endpoints annotated `AuditedRead` (telemetry, session replays, and the
+ *   audit log), wrapped by the auth layers via {@link withAuditedRead};
  * - every MCP tool invocation, from the executor via {@link recordMcpToolAudit};
  * - every raw SQL statement, via {@link recordRawSqlAudit}.
  */
@@ -32,6 +53,8 @@ import {
 const MAX_SNAPSHOT_CHARS = 2_000
 
 const encodeJson = Schema.encodeOption(Schema.fromJsonString(Schema.Unknown))
+const decodeJsonOption = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
+const httpApiStatus = SchemaAST.resolveAt<number>("httpApiStatus")
 
 /** A JSON rendering of `value` capped at {@link MAX_SNAPSHOT_CHARS}. */
 export const snapshot = (value: unknown): string => {
@@ -39,110 +62,110 @@ export const snapshot = (value: unknown): string => {
 	return text.length > MAX_SNAPSHOT_CHARS ? `${Str.slice(0, MAX_SNAPSHOT_CHARS)(text)}…` : text
 }
 
-export interface AuditAttribution {
-	readonly actor: AuditActorRef
-	readonly source: AuditLogSource
-}
-
-/** Bound on one forensic origin field — a platform id or a display name, not a payload. */
-const MAX_ORIGIN_FIELD_CHARS = 200
-
-const clip = (value: string): string =>
-	value.length > MAX_ORIGIN_FIELD_CHARS ? `${Str.slice(0, MAX_ORIGIN_FIELD_CHARS)(value)}…` : value
+/** Nesting kept of a tool call's parameters; a value below it is stored as {@link TOO_DEEP}. */
+const MAX_PARAMS_DEPTH = 32
+const TOO_DEEP = "<nested too deep>"
 
 /**
- * Who was behind a chat-platform turn. The external identity answers the
- * question an auditor asks of such an entry — which person, in which workspace
- * — and it is forensic context, never an identity Maple resolves anything by.
+ * A tool call's parameters as the JSON kept on record. A tool is handed scrape and check URLs, so
+ * a string that is a URL with a token is cut to scheme, host and path. The depth is bounded:
+ * the caller chooses the input, and it must leave an entry whatever its shape.
  */
-export const originMetadata = (origin: ChatTurnOrigin | undefined) =>
-	origin?.kind === "connector"
-		? {
-				connector: clip(origin.connectorId),
-				workspace_id: clip(origin.workspaceId),
-				external_user_id: clip(origin.externalUserId),
-				display_name: clip(origin.displayName),
-			}
-		: undefined
-
-/** The tenant facts attribution needs; both `TenantContext` and `TenantSchema` satisfy it. */
-export interface AuditTenant {
-	readonly orgId: OrgId
-	readonly userId: UserId
-	readonly actorId?: ActorId | undefined
-	readonly mcpClientName?: string | undefined
-	readonly turnOrigin?: ChatTurnOrigin | undefined
-	readonly chatMode?: ChatMode | undefined
+const recordableParams = (value: unknown, depth: number): Schema.Json => {
+	if (depth > MAX_PARAMS_DEPTH) return TOO_DEEP
+	if (typeof value === "string") return redactWholeUrlSecrets(value)
+	if (typeof value === "number" || typeof value === "boolean" || value === null) return value
+	if (Arr.isArray(value)) return Arr.map(value, (item) => recordableParams(item, depth + 1))
+	if (!Predicate.isObject(value)) return null
+	return Rec.map(Rec.filter(value, Predicate.isNotUndefined), (item) => recordableParams(item, depth + 1))
 }
 
-/**
- * Attribute an action performed under `tenant`. The credential and surface
- * come from the auth layer's `CurrentAuditActor` when one set it; an agent
- * tenant (pinned `actorId`) is recorded as the agent acting on the user's
- * behalf; nothing set means a dashboard session, never a guessed credential.
- *
- * An agent turn is attributed by its origin instead, because who acted is not
- * something the surface it arrived on can answer: Maple's own unattended pass
- * is `system`, and a chat-platform turn is the connector's agent actor.
- */
-export const auditAttribution = (tenant: AuditTenant, info: AuditActorInfo | undefined): AuditAttribution => {
-	const origin = tenant.turnOrigin
-	// Maple acting on its own, through an internal token or a pass nobody is reading.
-	if (info?.type === "system" || origin?.kind === "autonomous") {
-		// Named for the agent pass that ran ("Maple code review"), so it does not read as a bare "System".
-		const label = tenant.chatMode !== undefined ? mapleAgentLabel(tenant.chatMode) : null
-		return { actor: { type: "system", ...(label !== null ? { label } : undefined) }, source: "system" }
-	}
-	// A person on a chat platform, holding that platform's identity and no Maple
-	// user: the connector's agent is the actor, and who asked is metadata. The
-	// label is set even when the actor row could not be resolved, so such an entry
-	// still says which connector it came from.
-	//
-	// Unless they linked. A connector that can prove who clicked runs the change as the Maple user
-	// behind that chat account, and the tenant then carries a real user id instead of the
-	// placeholder — so the entry names the person, and the connector stays on it as metadata.
-	if (origin?.kind === "connector" && tenant.userId === CONNECTOR_TENANT_USER_ID) {
-		return {
-			actor: {
-				type: "agent",
-				...(tenant.actorId !== undefined ? { actorId: tenant.actorId } : undefined),
-				label: chatConnectorAgentName(origin.connectorId),
-			},
-			source: "chat_platform",
+/** Pathname only — strips any query string or fragment so query tokens never enter audit metadata. */
+const requestPathname = (url: string): string => {
+	if (URL.canParse(url)) return new URL(url).pathname
+	const withoutQuery = Option.match(Str.indexOf("?")(url), {
+		onNone: () => url,
+		onSome: (queryStart) => Str.slice(0, queryStart)(url),
+	})
+	return Option.match(Str.indexOf("#")(withoutQuery), {
+		onNone: () => withoutQuery,
+		onSome: (hashStart) => Str.slice(0, hashStart)(withoutQuery),
+	})
+}
+
+/** Redact URL secrets inside a POST read body before bounding its size. */
+const redactRequestBody = (raw: string): string =>
+	Option.match(decodeJsonOption(raw), {
+		onSome: (parsed) => snapshot(recordableParams(parsed, 0)),
+		onNone: () => snapshot(redactWholeUrlSecrets(raw)),
+	})
+
+const policyStatusOf = (ctor: Function): number | undefined => {
+	if (!(PublicHttpErrorPolicyTypeId in ctor)) return undefined
+	const definition = (
+		ctor as {
+			readonly [PublicHttpErrorPolicyTypeId]?: { readonly policy?: { readonly status?: number } }
 		}
+	)[PublicHttpErrorPolicyTypeId]
+	return definition?.policy?.status
+}
+
+const annotatedStatusOf = (ctor: Function): number | undefined => {
+	if (!("ast" in ctor)) return undefined
+	const ast = (ctor as { readonly ast?: unknown }).ast
+	if (typeof ast !== "object" || ast === null || !("annotations" in ast)) return undefined
+	const annotations = (ast as { readonly annotations?: unknown }).annotations
+	if (typeof annotations !== "object" || annotations === null || !("httpApiStatus" in annotations)) {
+		return undefined
 	}
-	if (tenant.actorId !== undefined) {
-		return {
-			actor: {
-				type: "agent",
-				actorId: tenant.actorId,
-				userId: tenant.userId,
-				...(tenant.mcpClientName !== undefined ? { label: tenant.mcpClientName } : undefined),
-			},
-			source: info?.source ?? "mcp",
-		}
+	const status = (annotations as { readonly httpApiStatus?: unknown }).httpApiStatus
+	return typeof status === "number" ? status : undefined
+}
+
+/** Error tags already audited as `outcome: "denied"` by `recordAccessDenial`. */
+const DENIAL_AUDITED_ERROR_TAGS = new Set([
+	"@maple/http/errors/LimitedRoleError",
+	"@maple/http/errors/UnauthorizedError",
+	"@maple/http/v2/InsufficientPermissionsError",
+	"@maple/http/v2/InsufficientScopeError",
+	"@maple/http/v2/InvalidCredentialsError",
+])
+
+const isDenialAuditedError = (error: unknown): boolean =>
+	typeof error === "object" &&
+	error !== null &&
+	"_tag" in error &&
+	typeof (error as { readonly _tag?: unknown })._tag === "string" &&
+	DENIAL_AUDITED_ERROR_TAGS.has((error as { readonly _tag: string })._tag)
+
+/** Resolve the HTTP status a typed failure maps to, or 0 when the failure carries none. */
+const errorHttpStatus = (endpoint: HttpApiEndpoint.Top, error: unknown): number => {
+	if (typeof error !== "object" || error === null) return 0
+	const ctor = (error as { readonly constructor?: unknown }).constructor
+	if (typeof ctor === "function") {
+		const fromPolicy = policyStatusOf(ctor)
+		if (fromPolicy !== undefined) return fromPolicy
+		const fromClass = annotatedStatusOf(ctor)
+		if (fromClass !== undefined) return fromClass
 	}
-	return {
-		actor: {
-			type: info?.type ?? "user",
-			userId: tenant.userId,
-			...(info?.apiKeyId !== undefined ? { apiKeyId: info.apiKeyId } : undefined),
-			...(info?.label !== undefined ? { label: info.label } : undefined),
-		},
-		source: info?.source ?? "dashboard",
+	for (const schema of endpoint.error) {
+		if (Schema.is(schema)(error)) return httpApiStatus(schema.ast) ?? 500
 	}
+	return 0
 }
 
 export interface AuditedReadSubject extends AuditAttribution {
 	readonly orgId: OrgId
+	readonly impersonation?: SessionImpersonation | undefined
 }
 
 /**
  * Wrap an authenticated endpoint response so that, when the endpoint is
  * annotated `AuditedRead`, the call is recorded once it completes — with the
- * HTTP status, the route, the request path, and (for POST searches) a bounded
- * snapshot of the body that says what was queried. A typed failure still
- * records an attempt; an interrupt records nothing.
+ * HTTP status, the route, the request pathname, and (for POST searches) a
+ * redacted, bounded snapshot of the body that says what was queried. A typed
+ * failure still records an attempt with its HTTP status (or 0 when unknown);
+ * an interrupt records nothing.
  */
 export const withAuditedRead =
 	(
@@ -160,7 +183,7 @@ export const withAuditedRead =
 			Context.get(options.endpoint.annotations, AuditedRead) ??
 			Context.get(options.group.annotations, AuditedRead)
 		if (action === undefined) return httpEffect
-		const record = (status: number) =>
+		const record = (status: number, outcome?: "allowed" | "denied") =>
 			Effect.gen(function* () {
 				// The handler already consumed (and cached) the body, so this is a
 				// read of the same text, never a second parse of the stream.
@@ -168,19 +191,29 @@ export const withAuditedRead =
 					request.method === "GET" || request.method === "HEAD"
 						? undefined
 						: yield* request.text.pipe(Effect.option)
+				const tenantOption = yield* Effect.serviceOption(CurrentTenant.Context)
+				const impersonation =
+					subject.impersonation ??
+					Option.getOrUndefined(
+						Option.flatMap(tenantOption, (tenant) => Option.fromNullishOr(tenant.impersonation)),
+					)
+				const sanitizedBody =
+					body !== undefined && body._tag === "Some" && body.value !== ""
+						? redactRequestBody(body.value)
+						: undefined
 				yield* audit.record({
 					orgId: subject.orgId,
 					actor: subject.actor,
 					source: subject.source,
 					action,
+					...(outcome !== undefined ? { outcome } : undefined),
 					metadata: {
 						endpoint: `${options.group.identifier}.${options.endpoint.identifier}`,
 						method: request.method,
-						path: request.url,
+						path: requestPathname(request.url),
 						status,
-						...(body !== undefined && body._tag === "Some" && body.value !== ""
-							? { body: snapshot(body.value) }
-							: undefined),
+						...(sanitizedBody !== undefined ? { body: sanitizedBody } : undefined),
+						...impersonationMetadata(impersonation),
 					},
 					...httpRequestForensics(request),
 				})
@@ -188,8 +221,14 @@ export const withAuditedRead =
 		return httpEffect.pipe(
 			Effect.tap((response) => record(response.status)),
 			// A rejected read (bad parameters, not found) is still an attempt;
-			// 0 says the status was never produced.
-			Effect.tapError(() => record(0)),
+			// record its HTTP status when the error carries one, else 0.
+			// Errors already emitted by `recordAccessDenial` are suppressed to avoid
+			// conflicting rows; other handler-level 401/403 failures are recorded as denied.
+			Effect.tapError((error) => {
+				if (isDenialAuditedError(error)) return Effect.void
+				const status = errorHttpStatus(options.endpoint, error)
+				return record(status, status === 401 || status === 403 ? "denied" : undefined)
+			}),
 		)
 	}
 
@@ -198,6 +237,8 @@ export interface McpToolAuditInput {
 	readonly name: string
 	/** The tool's human title, so the audit log can read "Search Repository Checkout", not `sandbox_grep`. */
 	readonly title?: string | undefined
+	/** A tool family's action (`create`, `update`, ...); the name alone merges them. */
+	readonly action?: string | undefined
 	readonly input: unknown
 	readonly surface: McpToolSurface
 	readonly isError: boolean
@@ -220,12 +261,14 @@ export const recordMcpToolAudit = (input: McpToolAuditInput) =>
 			metadata: {
 				tool: input.name,
 				...(input.title !== undefined ? { tool_title: input.title } : undefined),
+				...(input.action !== undefined ? { tool_action: input.action } : undefined),
 				surface: input.surface,
 				// Which Maple agent ran it (investigation, code review, ...); absent for a public MCP call.
 				...(input.tenant.chatMode !== undefined ? { agent: input.tenant.chatMode } : undefined),
 				is_error: input.isError,
-				params: snapshot(input.input),
+				params: snapshot(recordableParams(input.input, 0)),
 				...originMetadata(input.tenant.turnOrigin),
+				...impersonationMetadata(input.tenant.impersonation),
 			},
 			...forensics,
 		})
@@ -278,6 +321,7 @@ export const recordRawSqlAudit = (input: RawSqlAuditInput) =>
 				// A statement read on someone's behalf is the entry an auditor asks about
 				// first, so it carries who asked rather than leaving that to its tool entry.
 				...originMetadata(input.tenant.turnOrigin),
+				...impersonationMetadata(input.tenant.impersonation),
 			},
 			...forensics,
 		})

@@ -58,6 +58,17 @@ import schemaV57Sql from "./schema/history/local-schema-v57.sql" with { type: "t
 import schemaV58Sql from "./schema/history/local-schema-v58.sql" with { type: "text" }
 import schemaV59Sql from "./schema/history/local-schema-v59.sql" with { type: "text" }
 import schemaV60Sql from "./schema/history/local-schema-v60.sql" with { type: "text" }
+import schemaV61Sql from "./schema/history/local-schema-v61.sql" with { type: "text" }
+import schemaV62Sql from "./schema/history/local-schema-v62.sql" with { type: "text" }
+import schemaV63Sql from "./schema/history/local-schema-v63.sql" with { type: "text" }
+import schemaV64Sql from "./schema/history/local-schema-v64.sql" with { type: "text" }
+import schemaV65Sql from "./schema/history/local-schema-v65.sql" with { type: "text" }
+import schemaV66Sql from "./schema/history/local-schema-v66.sql" with { type: "text" }
+import schemaV67Sql from "./schema/history/local-schema-v67.sql" with { type: "text" }
+import schemaV68Sql from "./schema/history/local-schema-v68.sql" with { type: "text" }
+import schemaV69Sql from "./schema/history/local-schema-v69.sql" with { type: "text" }
+import schemaV70Sql from "./schema/history/local-schema-v70.sql" with { type: "text" }
+import schemaV71Sql from "./schema/history/local-schema-v71.sql" with { type: "text" }
 import { Array as Arr } from "effect"
 import { buildLocalSchemaManifest, type LocalSchemaManifest } from "./schema-manifest"
 import { LEGACY_LOCAL_SCHEMA, LEGACY_LOCAL_SCHEMA_VERSION, type LocalSchemaIdentity } from "./schema-identity"
@@ -132,6 +143,17 @@ const SNAPSHOT_SQL: ReadonlyArray<string> = [
 	schemaV58Sql,
 	schemaV59Sql,
 	schemaV60Sql,
+	schemaV61Sql,
+	schemaV62Sql,
+	schemaV63Sql,
+	schemaV64Sql,
+	schemaV65Sql,
+	schemaV66Sql,
+	schemaV67Sql,
+	schemaV68Sql,
+	schemaV69Sql,
+	schemaV70Sql,
+	schemaV71Sql,
 ]
 
 export interface LocalSchemaSnapshot {

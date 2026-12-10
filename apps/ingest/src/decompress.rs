@@ -16,22 +16,33 @@ pub enum GunzipError {
     clippy::disallowed_types,
     reason = "the one bounded wrapper around the raw decoder"
 )]
-fn bounded_reader(body: &[u8], max_decoded: usize) -> impl Read + '_ {
+fn gunzip_single_member(
+    body: &[u8],
+    max_decoded: usize,
+    mut sink: impl std::io::Write,
+) -> Result<u64, GunzipError> {
     let read_limit = u64::try_from(max_decoded)
         .unwrap_or(u64::MAX)
         .saturating_add(1);
-    flate2::read::GzDecoder::new(body).take(read_limit)
-}
-
-/// Gunzips `body`, failing with `TooLarge` once more than `max_decoded` bytes come out.
-pub fn gunzip_bounded(body: &[u8], max_decoded: usize) -> Result<Vec<u8>, GunzipError> {
-    let mut decompressed = Vec::new();
-    bounded_reader(body, max_decoded)
-        .read_to_end(&mut decompressed)
-        .map_err(GunzipError::Invalid)?;
-    if decompressed.len() > max_decoded {
+    let mut reader = flate2::bufread::GzDecoder::new(body).take(read_limit);
+    let len = std::io::copy(&mut reader, &mut sink).map_err(GunzipError::Invalid)?;
+    if len > u64::try_from(max_decoded).unwrap_or(u64::MAX) {
         return Err(GunzipError::TooLarge);
     }
+    if !reader.into_inner().into_inner().is_empty() {
+        return Err(GunzipError::Invalid(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "data after the first gzip member",
+        )));
+    }
+    Ok(len)
+}
+
+/// Gunzips a single-member `body`, failing with `TooLarge` once more than
+/// `max_decoded` bytes come out, or `Invalid` on a second member or trailing bytes.
+pub fn gunzip_bounded(body: &[u8], max_decoded: usize) -> Result<Vec<u8>, GunzipError> {
+    let mut decompressed = Vec::new();
+    gunzip_single_member(body, max_decoded, &mut decompressed)?;
     Ok(decompressed)
 }
 
@@ -63,14 +74,10 @@ pub fn gunzip_declared(body: &[u8], declared: usize) -> Result<Vec<u8>, GunzipEr
     Ok(decompressed)
 }
 
-/// Decompressed length of `body` without keeping the bytes, under the same ceiling.
+/// Decompressed length of a single-member `body` without keeping the bytes, under
+/// the same ceiling. A second member or trailing bytes are `Invalid`.
 pub fn gunzip_len_bounded(body: &[u8], max_decoded: usize) -> Result<u64, GunzipError> {
-    let len = std::io::copy(&mut bounded_reader(body, max_decoded), &mut std::io::sink())
-        .map_err(GunzipError::Invalid)?;
-    if len > u64::try_from(max_decoded).unwrap_or(u64::MAX) {
-        return Err(GunzipError::TooLarge);
-    }
-    Ok(len)
+    gunzip_single_member(body, max_decoded, std::io::sink())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -215,6 +222,32 @@ mod tests {
         ));
         assert!(matches!(
             gunzip_len_bounded(b"nope", 1024),
+            Err(GunzipError::Invalid(_))
+        ));
+    }
+
+    #[test]
+    fn bounded_readers_reject_multi_member_and_trailing_bytes() {
+        let first = gzip(&[1; 16]);
+        let mut two_members = first.clone();
+        two_members.extend(gzip(&[2; 64 * 1024]));
+        assert!(matches!(
+            gunzip_len_bounded(&two_members, 1024),
+            Err(GunzipError::Invalid(_))
+        ));
+        assert!(matches!(
+            gunzip_bounded(&two_members, 1024),
+            Err(GunzipError::Invalid(_))
+        ));
+
+        let mut trailing = first;
+        trailing.extend([0; 4]);
+        assert!(matches!(
+            gunzip_len_bounded(&trailing, 1024),
+            Err(GunzipError::Invalid(_))
+        ));
+        assert!(matches!(
+            gunzip_bounded(&trailing, 1024),
             Err(GunzipError::Invalid(_))
         ));
     }

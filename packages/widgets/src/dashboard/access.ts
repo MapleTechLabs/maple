@@ -22,7 +22,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const isString = (value: unknown): value is string => typeof value === "string"
 
 // Re-exported for the `@maple/widgets/dashboard` barrel.
-export { QUERY_RESULT_ENDPOINTS, RAW_SQL_ENDPOINT } from "./legacy-endpoints"
+export { PROMQL_ENDPOINT, QUERY_RESULT_ENDPOINTS, RAW_SQL_ENDPOINT } from "./legacy-endpoints"
 
 /**
  * The endpoint name, for consumers that still dispatch on it.
@@ -105,11 +105,11 @@ export const dataSourceQuerySet = (dataSource: unknown): WidgetQuerySet | null =
 	return {
 		resultShape: resultKind,
 		queries: Arr.isArray(fields.queries) ? (fields.queries as QuerySet["queries"]) : [],
-		formulas: Arr.isArray(fields.formulas) ? (fields.formulas as QuerySet["formulas"]) : undefined,
-		comparison: isRecord(fields.comparison) ? fields.comparison : undefined,
-		defaultLimit: typeof fields.defaultLimit === "number" ? fields.defaultLimit : undefined,
-		limit: typeof fields.limit === "number" ? fields.limit : undefined,
-		columns: Arr.isArray(fields.columns) ? (fields.columns as ReadonlyArray<string>) : undefined,
+		...(Arr.isArray(fields.formulas) ? { formulas: fields.formulas as QuerySet["formulas"] } : undefined),
+		...(isRecord(fields.comparison) ? { comparison: fields.comparison } : undefined),
+		...(typeof fields.defaultLimit === "number" ? { defaultLimit: fields.defaultLimit } : undefined),
+		...(typeof fields.limit === "number" ? { limit: fields.limit } : undefined),
+		...(Arr.isArray(fields.columns) ? { columns: fields.columns as ReadonlyArray<string> } : undefined),
 	}
 }
 
@@ -136,9 +136,63 @@ export const dataSourceRawSql = (dataSource: unknown): RawSqlDataSource | null =
 		// An empty string is representable and meaningful — a raw-SQL widget saved
 		// before any SQL was written. Callers warn about it; they don't get null.
 		sql: typeof source.sql === "string" ? source.sql : "",
-		displayType: typeof source.displayType === "string" ? source.displayType : undefined,
-		granularitySeconds:
-			typeof source.granularitySeconds === "number" ? source.granularitySeconds : undefined,
+		...(typeof source.displayType === "string" ? { displayType: source.displayType } : undefined),
+		...(typeof source.granularitySeconds === "number"
+			? { granularitySeconds: source.granularitySeconds }
+			: undefined),
+	}
+}
+
+/** Where a widget can hold a data source: the tile itself, and a stat's sparkline. */
+export interface WidgetDataSources {
+	readonly dataSource?: unknown
+	readonly display?: { readonly sparkline?: { readonly dataSource?: unknown } | undefined } | undefined
+}
+
+/** Every raw SQL text on these widgets, tiles and sparklines alike. */
+const rawSqlTexts = (widgets: ReadonlyArray<WidgetDataSources>): ReadonlyArray<string> =>
+	Arr.flatMap(widgets, (widget) =>
+		Arr.flatMap([widget.dataSource, widget.display?.sparkline?.dataSource], (dataSource) => {
+			const rawSql = dataSourceRawSql(dataSource)
+			return rawSql === null ? [] : [rawSql.sql]
+		}),
+	)
+
+/** Whether any of these widgets runs raw SQL, in its tile or a stat's sparkline. */
+export const holdsRawSql = (widgets: ReadonlyArray<WidgetDataSources>): boolean =>
+	rawSqlTexts(widgets).length > 0
+
+/**
+ * Whether `after` holds raw SQL that `before` did not: a new SQL widget, or a changed text. Saving
+ * SQL a board already had is not writing SQL; who may write it is the caller's rule.
+ */
+export const addsRawSql = (
+	before: ReadonlyArray<WidgetDataSources>,
+	after: ReadonlyArray<WidgetDataSources>,
+): boolean => {
+	const existing = new Set(rawSqlTexts(before))
+	return Arr.some(rawSqlTexts(after), (sql) => !existing.has(sql))
+}
+
+export interface PromqlDataSource {
+	query: string
+	legendFormat?: string
+	minStepSeconds?: number
+	displayType?: string
+}
+
+/** The PromQL payload of a v3 `promql` source; v2 never stored one. */
+export const dataSourcePromql = (dataSource: unknown): PromqlDataSource | null => {
+	if (!isRecord(dataSource) || dataSource.kind !== "promql") return null
+	return {
+		query: typeof dataSource.query === "string" ? dataSource.query : "",
+		...(typeof dataSource.legendFormat === "string"
+			? { legendFormat: dataSource.legendFormat }
+			: undefined),
+		...(typeof dataSource.minStepSeconds === "number"
+			? { minStepSeconds: dataSource.minStepSeconds }
+			: undefined),
+		...(typeof dataSource.displayType === "string" ? { displayType: dataSource.displayType } : undefined),
 	}
 }
 

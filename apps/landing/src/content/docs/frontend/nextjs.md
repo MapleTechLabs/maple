@@ -1,19 +1,19 @@
 ---
 title: "Frontend tracing for Next.js"
-description: "Trace App Router navigations and error boundaries in the browser with @maple-dev/browser, and join the first page load to the Next.js server render in one OpenTelemetry trace."
+description: "Add browser tracing to Next.js App Router with @maple-dev/browser: trace navigations, error boundaries, and join pageload spans to SSR server traces."
 group: "Frontend"
 order: 3
 navLabel: "Next.js"
 icon: "nextjs"
 ---
 
-This page sets up `@maple-dev/browser` in a Next.js App Router app: a span for every page load and navigation, named after the route template (`navigate /projects/[id]`), errors from `error.tsx` and `global-error.tsx`, and a first page load that joins the server render's trace.
+This page sets up `@maple-dev/browser` in a Next.js App Router app: a span for every page load and navigation, named after the route template (`navigate /projects/[id]`), errors from `error.tsx` and `global-error.tsx`, and a first page load that joins the server render's trace. Looking for server-only Next.js tracing (Route Handlers, Server Components, Edge)? Start with [Next.js instrumentation](/docs/guides/instrumentation-nextjs).
 
 It needs Next.js 15.3 or later, for `instrumentation-client.ts`. The examples use a `src/` directory and were tested with Next.js 16.4, `@vercel/otel` 2.3 and `@maple-dev/browser` 0.14.
 
 ## Quick setup with a coding agent
 
-Copy this prompt into Claude Code, Codex, Cursor or another agent that can run shell commands. It installs the [maple-frontend-tracing](https://github.com/MapleTechLabs/maple/tree/main/skills/maple-frontend-tracing) skill, which contains every step on this page.
+Copy this prompt into Claude Code, Codex, Cursor or another agent that can run shell commands. It installs the [maple-frontend-tracing](https://github.com/MapleTechLabs/maple/tree/main/skills/maple-frontend-tracing) skill, which contains every step of this page.
 
 ```text
 Set up Maple frontend tracing in this project.
@@ -37,7 +37,7 @@ npm install @maple-dev/browser @vercel/otel
 }
 ```
 
-Without it, npm installs an `@opentelemetry/api` that is too old for the browser SDK, and the build fails with `Export logs doesn't exist in target module`.
+Without the override, npm installs an `@opentelemetry/api` that is too old for the browser SDK, and the build fails with `Export logs doesn't exist in target module`.
 
 ## Initialize the SDK
 
@@ -58,7 +58,7 @@ MapleBrowser.init({
 ```
 
 - Use the public `maple_pk_` key from **Settings → Ingestion**. Next.js inlines `NEXT_PUBLIC_*` variables at build time, so set it where you build. EU organizations add `region: "eu"`.
-- `init()` traces `fetch` and `XMLHttpRequest`, records uncaught errors, Web Vitals and session replay. The [Browser SDK reference](/docs/session-replay/browser-sdk) lists every option.
+- `init()` traces `fetch` and `XMLHttpRequest`, and records uncaught errors, Web Vitals and session replay. The [Browser SDK reference](/docs/session-replay/browser-sdk) lists every option.
 - Same-origin requests (route handlers, Server Component payloads) always carry `traceparent`. `propagateTraceHeaderCorsUrls` adds APIs on other origins. Each must allow `traceparent` in `Access-Control-Allow-Headers`, or the browser blocks the request. List only your own APIs.
 
 ## Trace navigations
@@ -125,7 +125,7 @@ Start the page load and export the hook from `instrumentation-client.ts`:
 import { MapleBrowser } from "@maple-dev/browser"
 import { startNavigation } from "./maple-navigation"
 
-MapleBrowser.init({ /* as above */ })
+MapleBrowser.init({/* as above */})
 
 // Next.js reports client-side navigations only, so the page load starts here
 startNavigation(location.pathname)
@@ -178,7 +178,13 @@ Each `error.tsx` is a React error boundary, so the errors it catches never reach
 import { MapleBrowser } from "@maple-dev/browser"
 import { useEffect } from "react"
 
-export default function ErrorPage({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+export default function ErrorPage({
+	error,
+	reset,
+}: {
+	error: Error & { digest?: string }
+	reset: () => void
+}) {
 	useEffect(() => {
 		// A digest means a Server Component threw: Next.js already recorded it on its server span
 		if (!error.digest) MapleBrowser.captureException(error)
@@ -197,31 +203,24 @@ Add the same effect to `global-error.tsx`, which replaces the whole document whe
 
 - A Server Component error reaches the browser with a `digest`. Next.js records the original exception on its server span (`render route (app) /route` on a page load, `RSC GET /route` on a client navigation), so the browser skips it.
 - Each error is recorded once. `captureException` skips an error object the SDK already recorded, such as a root layout error the global handler caught in `next dev`.
-- A client component that throws on a full page load fails twice: on the server render span, and in the browser. Those are two executions of the bug. After a client navigation, only the browser one happens.
+- A client component that throws on a full page load fails twice: on the server render span and in the browser. Those are two executions of the bug. After a client navigation, only the browser failure happens.
 - `global-error.tsx` unmounts `MapleNavigation`, so the navigation that hit the error ends as interrupted.
 
 ## Join the page load to the server render
 
-The `pageload` span joins the server's trace when the page carries a `<meta name="traceparent">` tag. Next.js renders one with its experimental `clientTraceMetadata` option, from the trace that `instrumentation.ts` sets up:
+The `pageload` span joins the server's trace when the page carries a `<meta name="traceparent">` tag. Next.js renders one from the trace that `instrumentation.ts` sets up, with its experimental `clientTraceMetadata` option.
+
+Set up the server first: follow [Next.js instrumentation](/docs/guides/instrumentation-nextjs#install) to install the OpenTelemetry server packages and add `src/instrumentation.ts`, which sends traces, logs, and metrics with the private key (`maple_sk_…`) and sets `deployment.environment.name`. Then add the one browser-specific piece: if the server renders with `fetch()` calls to your own APIs on other origins, list them in `instrumentationConfig`, so those calls carry `traceparent` too:
 
 ```ts
-// src/instrumentation.ts
-import { OTLPHttpProtoTraceExporter, registerOTel } from "@vercel/otel"
-
-export function register() {
-	registerOTel({
-		serviceName: "acme-next",
-		traceExporter: new OTLPHttpProtoTraceExporter({
-			url: "https://ingest.maple.dev/v1/traces", // EU: https://ingest.eu.maple.dev/v1/traces
-			headers: { authorization: `Bearer ${process.env.MAPLE_INGEST_KEY}` }, // private key, maple_sk_...
-		}),
-		instrumentationConfig: {
-			// Server-side fetch() only sends traceparent to these origins
-			fetch: { propagateContextUrls: [/^https:\/\/api\.acme\.com\//] },
-		},
-	})
-}
+// src/instrumentation.ts, in the registerOTel() call from the server guide
+instrumentationConfig: {
+	// Server-side fetch() only sends traceparent to these origins
+	fetch: { propagateContextUrls: [/^https:\/\/api\.acme\.com\//] },
+},
 ```
+
+Turn on the meta tag:
 
 ```ts
 // next.config.ts, in the config object
@@ -254,6 +253,33 @@ In `next dev`, Strict Mode runs effects twice, so requests started in an effect 
 - `redirect()` during a client navigation gives an unnamed `navigate` span for the old path, ended as interrupted, then `navigate /new-route`. A redirect on a page load is an HTTP redirect, so there's one `pageload` for the target.
 - A URL that matches no route is `/_not-found`. A `<Link>` to one makes Next.js reload the page: the `navigate` span ends as interrupted, and the new document reports `pageload /_not-found`. `notFound()` in a matched route keeps that route's template.
 - Templates are rebuilt from param values, so a static segment with the same value as a param, like `/users/settings/settings` for `/users/[name]/settings`, can be named wrong. An optional catch-all `[[...slug]]` is named `[...slug]`.
+
+## Upload source maps
+
+Without source maps, browser errors show minified stacks, such as `Kc` at `index-Bx81.js:1:48213`. Next.js builds with webpack or Turbopack, not Vite, so use the Maple CLI.
+
+1. Emit browser source maps: set `productionBrowserSourceMaps: true` in `next.config.ts`. Next.js writes each map next to its chunk under `.next/static`.
+2. After the build, add debug ids and upload the maps with the [Maple CLI](/docs/reference/cli) 0.6.0 or later:
+
+    ```bash
+    maple sourcemaps inject .next/static
+    maple sourcemaps upload .next/static --service acme-web
+    ```
+
+3. Delete the `.map` files from `.next/static` before you deploy if you do not want them served.
+
+`upload` needs `MAPLE_API_URL` and `MAPLE_API_TOKEN` in CI: the token is an API key with the **Source maps** write scope, from **Settings → Keys**. Set `--service` to the `serviceName` you pass to `init()`. Matching by debug id needs `@maple-dev/browser` 0.17.0 or later. On a host that builds for you, such as Vercel, run the two commands in your `build` script after `next build`, so they run on the files that get deployed. The [Source maps](/docs/errors/source-maps#upload-with-the-cli) page has every flag.
+
+## Troubleshooting
+
+Start in the browser's developer tools. Open the **Network** tab, filter by `maple`, and reload. The SDK posts spans to `https://ingest.maple.dev/v1/traces` (`ingest.eu.maple.dev` for EU organizations), and session data to `/v1/sessionEvents` and `/v1/sessionReplays/…` on the same host. Each should answer `200`.
+
+- **No requests to the ingest host at all.** `init()` did not run in the browser. Check that the file is named `instrumentation-client.ts` and sits next to `instrumentation.ts` (in `src/` if you use one), and that `NEXT_PUBLIC_MAPLE_INGEST_KEY` was set when you built: Next.js inlines it at build time.
+- **The requests fail with no status, or show as blocked.** Ad blockers and privacy extensions often block telemetry hosts. Try a private window with extensions off. To keep data from visitors who run a blocker, forward requests through a path on your own domain and set `endpoint` to it in `init()`. The SDK appends `/v1/traces` and the other paths to `endpoint`.
+- **The console reports a Content Security Policy violation.** Your `Content-Security-Policy` needs the ingest host in `connect-src`: `connect-src 'self' https://ingest.maple.dev`, or `https://ingest.eu.maple.dev` for an EU organization (or your proxy's origin).
+- **The ingest host answers `401`.** The key is wrong, was regenerated, or belongs to the other region. EU organizations add `region: "eu"`. Only the public key (`maple_pk_…`) belongs in browser code. A private key (`maple_sk_…`) also authenticates, but anyone can read it from your bundle. If one shipped, regenerate it under **Settings → Ingestion** and use the public key.
+- **Browser and backend spans land in separate traces.** Click the API request in the Network tab and check its request headers for `traceparent`. Same-origin requests always carry it. A request to another origin carries it only when its full URL matches an entry in `propagateTraceHeaderCorsUrls`: a string matches as a URL prefix (`"https://api.acme.com"`), a RegExp is tested against the whole URL. A different scheme, subdomain or port is enough to miss. If the request then fails with a CORS error, the API must list `traceparent` in `Access-Control-Allow-Headers`.
+- **The page load starts its own trace.** Static (prerendered) pages carry no `traceparent` meta tag, so their `pageload` cannot join a server trace. For dynamic routes, check that `clientTraceMetadata` is on. Server-side `fetch()` calls to APIs on other origins are listed in `propagateContextUrls` in `instrumentation.ts`, not in `propagateTraceHeaderCorsUrls`; see [Join the page load to the server render](#join-the-page-load-to-the-server-render).
 
 ## Next steps
 

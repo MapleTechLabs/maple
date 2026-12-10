@@ -1,7 +1,20 @@
 import { HttpApiMiddleware, HttpApiSecurity, OpenApi } from "effect/http-api"
-import { Schema, Array as Arr, String as Str } from "effect"
+import { Context as EffectContext, Schema, Array as Arr, String as Str } from "effect"
 import { ApiKeyLookupPersistenceError, type ApiKeyKind } from "../api-keys"
-import { AuthorizationUnavailableError, Context, UnauthorizedError } from "../current-tenant"
+import {
+	AuthorizationUnavailableError,
+	Context,
+	OrganizationWrongRegionError,
+	UnauthorizedError,
+} from "../current-tenant"
+import {
+	type CalledEndpoint,
+	decideEndpointAccess,
+	type EndpointAccessDecision,
+	isUnmarked,
+	ScopedTelemetry,
+} from "../endpoint-access"
+import { type Permission, SCOPED_READ } from "../../policy"
 import {
 	V2InsufficientPermissions,
 	V2InsufficientScope,
@@ -39,6 +52,7 @@ export class AuthorizationV2 extends HttpApiMiddleware.Service<
 		V2RateLimited.schema,
 		V2OrganizationAccessDenied.schema,
 		V2NoActiveOrganization.schema,
+		publicError(OrganizationWrongRegionError),
 		publicError(ApiKeyLookupPersistenceError),
 		publicError(UnauthorizedError),
 		publicError(AuthorizationUnavailableError),
@@ -83,7 +97,7 @@ export const V2Scope = Schema.String.check(
 		"Permission grant on a restricted API key. Grammar: `<family>:read`, `<family>:write`, or `*` (all). The family is the first path segment under `/v2` (e.g. `api_keys`, `dashboards`, `alerts`). `write` implies `read`; a key with no scopes has full access.",
 	examples: ["api_keys:read", "dashboards:write", "*"],
 })
-export type V2Scope = Schema.Schema.Type<typeof V2Scope>
+export type V2Scope = typeof V2Scope.Type
 
 export interface RequiredScope {
 	/** First path segment under /v2, e.g. "api_keys". */
@@ -96,7 +110,11 @@ const READ_ONLY_POST_PATHS = new Set([
 	"/v2/session_replays/search",
 	"/v2/session_replays/for_trace",
 	"/v2/alerts/rules/preview",
+	// Checks a graph without saving it.
+	"/v2/alerts/flows/validate",
+	"/v2/alerts/flows/backtest",
 	"/v2/status_pages/preview",
+	"/v2/ingest_rules/preview",
 	"/v2/services/health",
 	"/v2/traces/search",
 	"/v2/traces/timeseries",
@@ -106,6 +124,13 @@ const READ_ONLY_POST_PATHS = new Set([
 	"/v2/logs/breakdown",
 	"/v2/metrics/timeseries",
 	"/v2/metrics/breakdown",
+	// The Prometheus query API; Grafana POSTs its reads as forms.
+	"/v2/metrics/prometheus/api/v1/query",
+	"/v2/metrics/prometheus/api/v1/query_range",
+	"/v2/metrics/prometheus/api/v1/series",
+	"/v2/metrics/prometheus/api/v1/labels",
+	"/v2/metrics/prometheus/api/v1/query_exemplars",
+	"/v2/metrics/prometheus/api/v1/format_query",
 	// Live proxies to PlanetScale, POST because the window + filters make a long
 	// key that belongs in a body — reads, not writes.
 	"/v2/integrations/planetscale/query_insights",
@@ -124,9 +149,19 @@ const isReadOnlyPost = (path: string): boolean =>
 	READ_ONLY_POST_PATHS.has(path) || Arr.some(READ_ONLY_POST_PATTERNS, (pattern) => pattern.test(path))
 
 /**
+ * GETs whose answer carries a stored secret, by route template: a scoped key needs write for
+ * them, like the POSTs that hand the same kind of secret out.
+ */
+const WRITE_SCOPED_GET_PATHS = new Set([
+	"/v2/integrations/planetscale/webhook_config",
+	"/v2/integrations/aws/connections/:id/setup",
+])
+
+/**
  * Mechanical scope derivation: the resource family is the first path segment
  * after `/v2/`. GET/HEAD and explicitly registered read-only POST queries require
- * read access; mutation methods require write access.
+ * read access, except the GETs registered in `WRITE_SCOPED_GET_PATHS`; mutation
+ * methods require write access.
  *
  * `routePath` must be the router's **matched route template** (`/v2/api_keys`,
  * `/v2/api_keys/:keyId`), never the raw request URL. The router matches
@@ -138,16 +173,42 @@ const isReadOnlyPost = (path: string): boolean =>
 export const requiredScopeForRoute = (method: string, routePath: string): RequiredScope | null => {
 	const [, family] = /^\/v2\/([a-z][a-z0-9_]*)(?:\/|$)/.exec(routePath) ?? []
 	if (family === undefined) return null
-	const access =
-		method === "GET" || method === "HEAD" || (method === "POST" && isReadOnlyPost(routePath))
-			? "read"
-			: "write"
-	return { family, access }
+	const isRead =
+		method === "GET" || method === "HEAD"
+			? !WRITE_SCOPED_GET_PATHS.has(routePath)
+			: method === "POST" && isReadOnlyPost(routePath)
+	return { family, access: isRead ? "read" : "write" }
 }
 
 /**
- * Endpoints any standard API key of the org may call, whatever its scopes: an agent holding a
- * narrow key must still be able to report a problem with Maple and see what it reported.
+ * Whether an unmarked `/v2` write is a read by the scope registry (a POST search). `routePath` is
+ * the matched route template.
+ */
+export const isRegisteredRead = (called: CalledEndpoint, routePath: string): boolean =>
+	isUnmarked(called) && requiredScopeForRoute(called.endpoint.method, routePath)?.access === "read"
+
+/**
+ * {@link decideEndpointAccess} for `/v2`: a registered read needs `telemetry:read` (or
+ * `telemetry:read_scoped` when marked with {@link ScopedTelemetry}) rather than being refused.
+ */
+export const decideEndpointAccessV2 = (
+	permissions: ReadonlyArray<Permission>,
+	called: CalledEndpoint,
+	routePath: string,
+): EndpointAccessDecision => {
+	if (!isRegisteredRead(called, routePath)) return decideEndpointAccess(permissions, called)
+	const scopedAnswers =
+		EffectContext.get(called.endpoint.annotations, ScopedTelemetry) &&
+		Arr.contains(permissions, SCOPED_READ)
+	return Arr.contains(permissions, "telemetry:read") || scopedAnswers
+		? { _tag: "Allowed" }
+		: { _tag: "Denied", permission: "telemetry:read" }
+}
+
+/**
+ * Endpoints any `standard` API key of the org may call regardless of its scopes: an agent holding a
+ * narrow key can still file Maple product feedback and read the org's submitted feedback.
+ * Does not exempt `device` or `mcp` keys (see {@link SCOPE_EXEMPT_KINDS}).
  */
 const SCOPE_EXEMPT_ROUTES = new Set(["POST /v2/agent_feedback", "GET /v2/agent_feedback"])
 

@@ -21,7 +21,7 @@ import {
 	serverError,
 	type ClickHouseError,
 } from "./errors"
-import { decodeRows, type Limits } from "./protocol"
+import { decodeRows, type DecodeStats, type Limits } from "./protocol"
 
 const secureRandom = SecureRandom.make(SecureRandom.randomBytesUnsafe)
 
@@ -32,6 +32,11 @@ export interface ClientConfig {
 	readonly username?: string
 	readonly password?: Redacted.Redacted
 	readonly settings?: Readonly<Record<string, string | number>>
+	/**
+	 * Extra request headers, such as a zero-trust proxy's service token in front of the server.
+	 * They cannot replace the client's own (`authorization`, content and framing headers).
+	 */
+	readonly headers?: Readonly<Record<string, Redacted.Redacted>>
 }
 export interface QueryOptions {
 	/** SQL without a terminal FORMAT or semicolon. Values must already be safely bound. */
@@ -46,6 +51,8 @@ export type Row = Record<string, unknown>
 export interface QueryResult {
 	readonly data: ReadonlyArray<Row>
 	readonly queryId: string
+	/** Total decompressed response body bytes consumed from the server. */
+	readonly responseBytes: number
 }
 export interface Client {
 	/** Emits rows as they arrive. A later failure invalidates the overall query. */
@@ -58,9 +65,11 @@ export interface Client {
 interface OpenQuery {
 	readonly queryId: string
 	readonly rows: Stream.Stream<Row, ClickHouseError>
+	readonly stats: DecodeStats
 }
 
 const reserved = new Set(["query", "query_id", "database", "user", "password", "default_format"])
+const reservedEndpointParams = new Set([...reserved, "session_id", "session_check", "session_timeout"])
 const validSettings = (settings: ClientConfig["settings"]) =>
 	Arr.every(
 		Rec.toEntries(settings ?? {}),
@@ -69,6 +78,24 @@ const validSettings = (settings: ClientConfig["settings"]) =>
 			!reserved.has(key) &&
 			(typeof value === "string" || Number.isFinite(value)),
 	)
+const reservedHeaders = new Set([
+	"authorization",
+	"connection",
+	"content-length",
+	"content-type",
+	"host",
+	"transfer-encoding",
+])
+const validHeaders = (headers: ClientConfig["headers"]) =>
+	Arr.every(Rec.toEntries(headers ?? {}), ([name, value]) => {
+		const lower = Str.toLowerCase(name)
+		return (
+			/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name) &&
+			!reservedHeaders.has(lower) &&
+			!Str.startsWith("x-clickhouse-")(lower) &&
+			!/[\r\n\0]/.test(Redacted.value(value))
+		)
+	})
 const validLimits = (limits: Limits | undefined) =>
 	// @effect-diagnostics-next-line preferEffectRecord:off -- not a record type; Rec.values would need a cast
 	Arr.every(Object.values(limits ?? {}), (n) => n === undefined || (Number.isSafeInteger(n) && n >= 0))
@@ -120,8 +147,9 @@ export const make = (
 			endpoint.username ||
 			endpoint.password ||
 			endpoint.hash ||
-			Arr.some([...endpoint.searchParams.keys()], (key) => reserved.has(key)) ||
+			Arr.some([...endpoint.searchParams.keys()], (key) => reservedEndpointParams.has(key)) ||
 			!validSettings(config.settings) ||
+			!validHeaders(config.headers) ||
 			Str.includes(":")(config.username ?? "default")
 		) {
 			return yield* new ClickHouseConfigError({
@@ -134,6 +162,7 @@ export const make = (
 		const authorization = `Basic ${Base64.encode(
 			`${config.username ?? "default"}:${config.password ? Redacted.value(config.password) : ""}`,
 		)}`
+		const extraHeaders = Rec.map(config.headers ?? {}, Redacted.value)
 
 		const open = (
 			options: QueryOptions,
@@ -157,6 +186,7 @@ export const make = (
 				for (const [key, value] of Rec.toEntries({ ...config.settings, ...options.settings }))
 					url.searchParams.set(key, String(value))
 				const request = HttpClientRequest.post(url).pipe(
+					HttpClientRequest.setHeaders(extraHeaders),
 					HttpClientRequest.setHeader("authorization", authorization),
 					HttpClientRequest.bodyText(
 						`${options.sql}\nFORMAT ${options.format ?? "JSONEachRow"}`,
@@ -197,12 +227,16 @@ export const make = (
 					const text = yield* errorText(body)
 					return yield* serverError(text, response.status, id, exceptionCode)
 				}
+				const exceptionTag = response.headers["x-clickhouse-exception-tag"]
+				const stats: DecodeStats = { bytes: 0 }
 				return {
 					queryId: id,
+					stats,
 					rows: decodeRows(
 						body,
-						{ ...info, exceptionTag: response.headers["x-clickhouse-exception-tag"] },
+						{ ...info, ...(exceptionTag === undefined ? undefined : { exceptionTag }) },
 						options.limits ?? {},
+						stats,
 					),
 				}
 			})
@@ -221,6 +255,7 @@ export const make = (
 						Effect.map(Stream.runCollect(query.rows), (data) => ({
 							data,
 							queryId: query.queryId,
+							responseBytes: query.stats.bytes,
 						})),
 					),
 				),

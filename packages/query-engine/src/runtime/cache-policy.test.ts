@@ -103,6 +103,7 @@ describe("timeRangeCache", () => {
 		const keyAt = (nowMs: number) =>
 			buildDirectRouteCacheKey(
 				"org_test",
+				"all",
 				"serviceOverview",
 				{ startTime: at(nowMs - 24 * HOUR), endTime: at(nowMs) },
 				timeRangeCache({ startTime: at(nowMs - 24 * HOUR), endTime: at(nowMs) }, nowMs),
@@ -115,6 +116,7 @@ describe("timeRangeCache", () => {
 		const legacyKeyAt = (nowMs: number) =>
 			buildDirectRouteCacheKey(
 				"org_test",
+				"all",
 				"serviceOverview",
 				{ startTime: at(nowMs - 24 * HOUR), endTime: at(nowMs) },
 				15,
@@ -129,6 +131,7 @@ describe("timeRangeCache", () => {
 		const keyAt = (nowMs: number) =>
 			buildDirectRouteCacheKey(
 				"org_test",
+				"all",
 				"serviceOverview",
 				{ startTime: at(nowMs - 15 * MINUTE), endTime: at(nowMs) },
 				timeRangeCache({ startTime: at(nowMs - 15 * MINUTE), endTime: at(nowMs) }, nowMs),
@@ -142,5 +145,18 @@ describe("timeRangeCache", () => {
 		assert.strictEqual(versioned(liveRange(24 * HOUR), NOW_MS).version, 3)
 		// Unversioned policies stay on 1, matching `makeDirectRouteCachePolicy`.
 		assert.strictEqual(timeRangeCache(liveRange(24 * HOUR), NOW_MS).version, 1)
+	})
+
+	it("accepts fractional-second warehouse timestamps identically to whole seconds", () => {
+		const whole = timeRangeCache(liveRange(24 * HOUR), NOW_MS)
+		const fractional = timeRangeCache(
+			{
+				startTime: `${at(NOW_MS - 24 * HOUR)}.123`,
+				endTime: `${at(NOW_MS)}.987`,
+			},
+			NOW_MS,
+		)
+		assert.strictEqual(fractional.snapWindowSeconds, whole.snapWindowSeconds)
+		assert.strictEqual(fractional.ttlSeconds, whole.ttlSeconds)
 	})
 })

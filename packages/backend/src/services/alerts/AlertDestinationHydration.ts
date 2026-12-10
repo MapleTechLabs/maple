@@ -82,8 +82,8 @@ const DestinationSecretConfigSchema = Schema.Union([
 	}),
 ])
 
-export type DestinationPublicConfig = Schema.Schema.Type<typeof DestinationPublicConfigSchema>
-export type DestinationSecretConfig = Schema.Schema.Type<typeof DestinationSecretConfigSchema>
+export type DestinationPublicConfig = typeof DestinationPublicConfigSchema.Type
+export type DestinationSecretConfig = typeof DestinationSecretConfigSchema.Type
 
 export const SecretConfigFromJson = Schema.fromJsonString(DestinationSecretConfigSchema)
 

@@ -12,7 +12,7 @@ import { ListOf, ListQuery, Timestamp, wireExample } from "./envelopes"
 import { V2ParameterInvalid } from "./errors"
 import { publicError } from "./public-error"
 import { AgentFeedbackPublicId } from "./resource-ids"
-import { AnalystAccess } from "../analyst-access"
+import { EndpointAccess } from "../endpoint-access"
 
 const isNotBlank = Schema.makeFilter((value: string) => Str.trim(value).length > 0, {
 	description: "Must contain a non-whitespace character",
@@ -76,7 +76,7 @@ export const V2AgentFeedback = Schema.Struct({
 		"Feedback about Maple sent by an agent: a bug it hit, a capability it missed, docs that misled it. Read by the Maple team.",
 	examples: [wireExample(agentFeedbackExample)],
 })
-export type V2AgentFeedback = Schema.Schema.Type<typeof V2AgentFeedback>
+export type V2AgentFeedback = typeof V2AgentFeedback.Type
 
 export const V2AgentFeedbackCreateParams = Schema.Struct({
 	kind: AgentFeedbackKind,
@@ -120,7 +120,7 @@ export const V2AgentFeedbackCreateParams = Schema.Struct({
 		},
 	],
 })
-export type V2AgentFeedbackCreateParams = Schema.Schema.Type<typeof V2AgentFeedbackCreateParams>
+export type V2AgentFeedbackCreateParams = typeof V2AgentFeedbackCreateParams.Type
 
 const persistence = publicError(AgentFeedbackPersistenceError)
 
@@ -136,7 +136,7 @@ export class V2AgentFeedbackApiGroup extends HttpApiGroup.make("agentFeedback")
 			success: V2AgentFeedback,
 			error: [persistence],
 		})
-			.annotate(AnalystAccess, "personal")
+			.annotate(EndpointAccess, "personal")
 			.annotateMerge(
 				OpenApi.annotations({
 					identifier: "createAgentFeedback",

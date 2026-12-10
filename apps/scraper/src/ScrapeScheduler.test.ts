@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Duration, Effect, Exit, Layer, Option, Redacted, Schema, Array as Arr, String as Str } from "effect"
 import { TestClock } from "effect/testing"
-import { InternalScrapeTarget, type ScrapeResultReport } from "@maple/domain/http"
+import { InternalScrapeTarget, type ScrapeResultReport } from "@maple/domain/http/scraper-internal"
 import { ApiClient, ApiRequestError, type ApiClientApi } from "./ApiClient"
 import { ScraperEnv, type ScraperEnvConfig } from "./Env"
 import { DELIVERY_BLOCKED_BACKOFF, startJitterMs } from "./policy"
@@ -64,6 +64,7 @@ const testEnv: ScraperEnvConfig = {
 	SCRAPER_OTLP_MAX_DATA_POINTS: 10_000,
 	SCRAPER_OTLP_MAX_BODY_BYTES: 4 * 1024 * 1024,
 	UPTIME_CONCURRENCY: 20,
+	UPTIME_ORG_CONCURRENCY: 4,
 	PORT: 0,
 }
 

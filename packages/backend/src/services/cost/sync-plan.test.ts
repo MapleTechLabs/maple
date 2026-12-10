@@ -687,7 +687,7 @@ describe("planCostSync request budgets", () => {
 	})
 
 	it("pulls nothing at the monthly budget: no first pull, no head, no history", () => {
-		const held = { mode: "idle", budget: "monthly" }
+		const held = { mode: "idle" as const, budget: "monthly" as const }
 		assert.deepStrictEqual(planCostSync(billed(NEW, now, MONTHLY_REQUEST_BUDGET), now), held)
 		assert.deepStrictEqual(planCostSync(billed(headDue, now, MONTHLY_REQUEST_BUDGET), now), held)
 		assert.deepStrictEqual(planCostSync(billed(walking, now, MONTHLY_REQUEST_BUDGET + 1), now), held)

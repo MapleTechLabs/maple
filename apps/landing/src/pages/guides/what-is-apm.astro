@@ -6,7 +6,7 @@ import BottomCTA from "../../components/BottomCTA.astro";
 import Breadcrumb from "../../components/Breadcrumb.astro";
 import FAQ from "../../components/FAQ.astro";
 import SeoHead from "../../components/SeoHead.astro";
-import TableOfContents from "../../components/TableOfContents.astro";
+import GuideBody from "../../components/guides/GuideBody.astro";
 
 const pageTitle = "What Is APM? Application Performance Monitoring Explained";
 const pageDescription =
@@ -76,6 +76,7 @@ const articleJsonLd = {
     <script is:inline type="application/ld+json" set:html={JSON.stringify(articleJsonLd)} />
     <Nav />
     <Breadcrumb
+        class="shell pt-4"
         items={[
             { label: "Home", href: "/" },
             { label: "Guides", href: "/guides" },
@@ -86,14 +87,12 @@ const articleJsonLd = {
     <main>
         <header class="relative overflow-hidden border-b border-border pt-[19px]">
             <div
-                class="pointer-events-none absolute inset-0"
-                aria-hidden="true"
-                style="background-image: linear-gradient(to right, oklch(1 0 0 / 4%) 1px, transparent 1px), linear-gradient(to bottom, oklch(1 0 0 / 4%) 1px, transparent 1px); background-size: 60px 60px; mask-image: radial-gradient(ellipse 78% 68% at 22% 26%, black, transparent);"
+                class="line-grid-veil" aria-hidden="true"
             >
             </div>
-            <div class="relative mx-auto grid max-w-6xl gap-12 px-6 pb-16 pt-20 md:pb-24 md:pt-28 lg:grid-cols-[minmax(0,1.05fr)_minmax(340px,0.75fr)] lg:items-center lg:gap-16">
+            <div class="shell relative grid gap-12 pb-16 pt-20 md:pb-24 md:pt-28 lg:grid-cols-[minmax(0,1.05fr)_minmax(340px,0.75fr)] lg:items-center lg:gap-16">
                 <div>
-                    <div class="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-fg-muted">
+                    <div class="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-overline text-fg-muted">
                         <span class="border border-primary/40 px-2 py-1 text-primary">APM fundamentals</span>
                         <span>12 min read</span>
                     </div>
@@ -109,7 +108,7 @@ const articleJsonLd = {
                     </div>
                 </div>
 
-                <div class="rounded-xl border border-border bg-bg-deep p-4 shadow-2xl shadow-black/20 md:p-5" aria-label="The five questions a useful APM workflow answers">
+                <div class="rounded-xl border border-border bg-bg-deep p-4 md:p-5" aria-label="The five questions a useful APM workflow answers">
                     <div class="flex items-center justify-between border-b border-border pb-3 font-mono text-[10px] text-fg-muted">
                         <span>apm / investigation</span>
                         <span class="text-primary">5 questions</span>
@@ -138,20 +137,7 @@ const articleJsonLd = {
             </div>
         </header>
 
-        <nav aria-label="Guide sections" class="border-b border-border bg-bg-deep">
-            <div class="mx-auto flex max-w-6xl gap-6 overflow-x-auto px-6 py-4 font-mono text-[10px] whitespace-nowrap text-fg-muted">
-                {toc.map(([id, label]) => (
-                    <a href={`#${id}`} class="transition-colors hover:text-primary">{label}</a>
-                ))}
-            </div>
-        </nav>
-
-        <div class="mx-auto grid max-w-6xl gap-12 px-6 py-16 md:py-24 lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-16">
-            <aside class="hidden lg:block">
-                <TableOfContents headings={tocHeadings} class="sticky top-28" />
-            </aside>
-
-            <article class="guide-copy min-w-0">
+        <GuideBody headings={tocHeadings} class="guide-copy">
                 <section id="definition" class="scroll-mt-24">
                     <p class="guide-eyebrow">01 · Definition</p>
                     <h2>APM measures how an application behaves and helps explain why</h2>
@@ -258,6 +244,9 @@ const articleJsonLd = {
                     <p>
                         Open instrumentation does not choose an APM backend for you. It separates the code that produces telemetry from the platform that stores, queries, visualizes, and alerts on it. Your instrumentation code survives a change of vendor, so switching backends doesn't mean re-instrumenting.
                     </p>
+                    <p>
+                        The <a href="/guides/opentelemetry-collector">OpenTelemetry in production</a> series covers the pieces in order: the Collector, <a href="/guides/otlp">OTLP</a>, <a href="/guides/opentelemetry-sampling">sampling</a>, <a href="/guides/opentelemetry-context-propagation">context propagation</a>, and <a href="/guides/metric-cardinality">metric cardinality</a>.
+                    </p>
                 </section>
 
                 <section id="apm-signals" class="scroll-mt-24">
@@ -306,7 +295,7 @@ const articleJsonLd = {
                         <div><span>T+12</span><div><h3>Prove</h3><p>The release is rolled back. Pool wait, database span duration, and checkout p99 return to baseline together.</p></div></div>
                     </div>
                     <p>
-                        No single chart answered the question. Each step led to the next: alert to service, service to operation, operation to trace, span to log, and release to a before-and-after comparison. That is what APM looks like in practice.
+                        No single chart answered the question. Each step led to the next: alert to service, service to operation, operation to trace, span to log, and release to a before-and-after comparison. That is what APM looks like in practice. For a longer walk through the same kind of regression, read <a href="/guides/api-latency">when API p99 jumps but p50 doesn't</a>.
                     </p>
                 </section>
 
@@ -362,7 +351,7 @@ const articleJsonLd = {
                             Maple receives standard OpenTelemetry traces, logs, and metrics, then connects them across the <a href="/features/service-catalog">service catalog and map</a>, <a href="/features/distributed-tracing">distributed traces</a>, <a href="/features/error-tracking">grouped errors</a>, correlated logs, dashboards, and alerts. You instrument once, the telemetry stays portable, and an investigation uses one data model throughout.
                         </p>
                         <div class="mt-6 flex flex-wrap gap-3">
-                            <a href="/docs/getting-started/introduction" class="guide-button guide-button--primary">Instrument an application</a>
+                            <a href="/docs/instrumentation" class="guide-button guide-button--primary">Instrument an application</a>
                             <a href="/use-cases/api-performance" class="guide-button">See the API performance workflow</a>
                         </div>
                     </div>
@@ -378,8 +367,7 @@ const articleJsonLd = {
                         <li><a href="https://www.dash0.com/application-performance-management" target="_blank" rel="noopener noreferrer">Dash0: Application performance management</a></li>
                     </ul>
                 </section>
-            </article>
-        </div>
+        </GuideBody>
     </main>
 
     <FAQ items={faqs} />
@@ -392,7 +380,7 @@ const articleJsonLd = {
     .guide-copy .guide-eyebrow { margin: 0 0 0.9rem; font-family: var(--font-mono); font-size: 10px; line-height: 1.4; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted-foreground); }
     .guide-copy h2 { max-width: 21ch; margin: 0 0 1.5rem; font-family: var(--font-display); font-size: clamp(1.75rem, 4vw, 2.5rem); font-weight: 500; line-height: 1.08; letter-spacing: -0.03em; color: var(--foreground); text-wrap: balance; }
     .guide-copy h3 { margin: 2.5rem 0 0.8rem; font-family: var(--font-display); font-size: 1.15rem; font-weight: 550; line-height: 1.3; letter-spacing: -0.015em; color: var(--foreground); }
-    .guide-copy > section > p:not(.guide-eyebrow, .guide-kicker), .guide-copy .guide-answer p { max-width: 70ch; margin: 0 0 1.15rem; font-size: 15px; line-height: 1.8; color: var(--muted-foreground); }
+    .guide-copy > section > p:not(.guide-eyebrow, .guide-kicker), .guide-copy .guide-answer p { max-width: 38em; margin: 0 0 1.15rem; font-size: 15px; line-height: 1.8; color: var(--muted-foreground); }
     .guide-copy strong { font-weight: 600; color: var(--foreground); }
     .guide-copy a:not(.guide-button) { color: var(--primary); text-decoration: underline; text-decoration-color: color-mix(in oklab, var(--primary) 42%, transparent); text-underline-offset: 3px; transition: color 150ms ease; }
     .guide-copy a:not(.guide-button):hover { color: var(--foreground); }

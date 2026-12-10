@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
-import { Array as Arr, Option } from "effect"
-import { findingEvent } from "./eventbridge-findings"
+import { Array as Arr, Option, String as Str } from "effect"
+import { IAM6_CONTROL_FINDING } from "./asff-samples"
+import { findingEvent, MAX_FINDINGS_PER_EVENT } from "./eventbridge-findings"
 
 // Events as EventBridge delivers them, trimmed from the samples in each service's documentation.
 
@@ -18,7 +19,10 @@ const envelope = (source: string, detailType: string, detail: unknown, region = 
 	detail,
 })
 
-const read = (event: unknown) => Option.getOrUndefined(findingEvent(ACCOUNT, event))
+/** The tests' "now": every sample is dated before it unless a test says otherwise. */
+const NOW = Date.parse("2026-11-17T00:00:00Z")
+
+const read = (event: unknown) => Option.getOrUndefined(findingEvent(ACCOUNT, event, NOW))
 
 describe("findingEvent", () => {
 	it("reads a GuardDuty finding about an instance, with its count and first and last sighting", () => {
@@ -115,6 +119,54 @@ describe("findingEvent", () => {
 		expect(event?.skipped).toBe(2)
 	})
 
+	it("keeps a control result's control id, requirements and status, passed ones included", () => {
+		const event = read(
+			envelope("aws.securityhub", "Security Hub Findings - Imported", {
+				findings: [
+					IAM6_CONTROL_FINDING,
+					{
+						...IAM6_CONTROL_FINDING,
+						Id: "passed",
+						Compliance: { ...IAM6_CONTROL_FINDING.Compliance, Status: "PASSED" },
+					},
+					{ ...IAM6_CONTROL_FINDING, Id: "archived", RecordState: "ARCHIVED" },
+				],
+			}),
+		)
+		expect(
+			Arr.map(event?.findings ?? [], (f) => [
+				f.findingId === IAM6_CONTROL_FINDING.Id ? "failed" : f.findingId,
+				f.status,
+				f.securityControlId,
+				f.complianceStatus,
+			]),
+		).toEqual([
+			["failed", "active", "IAM.6", "FAILED"],
+			["passed", "resolved", "IAM.6", "PASSED"],
+			// An archived result no longer runs on its resource: no status to count.
+			["archived", "resolved", "IAM.6", null],
+		])
+		expect(event?.findings[0]?.relatedRequirements).toEqual(
+			IAM6_CONTROL_FINDING.Compliance.RelatedRequirements,
+		)
+	})
+
+	it("keeps the control columns when the finding is too large to keep its detail", () => {
+		const event = read(
+			envelope("aws.securityhub", "Security Hub Findings - Imported", {
+				findings: [
+					{
+						...IAM6_CONTROL_FINDING,
+						Remediation: { Recommendation: { Text: Str.repeat(20_000)("x") } },
+					},
+				],
+			}),
+		)
+		expect(event?.findings[0]?.detail).toBeNull()
+		expect(event?.findings[0]?.securityControlId).toBe("IAM.6")
+		expect(event?.findings[0]?.relatedRequirements).toContain("CIS AWS Foundations Benchmark v3.0.0/1.6")
+	})
+
 	it("reads Inspector's event times, which are not ISO", () => {
 		const event = read(
 			envelope("aws.inspector2", "Inspector2 Finding", {
@@ -196,6 +248,58 @@ describe("findingEvent", () => {
 			title: "Unused IAM role",
 			status: "resolved",
 		})
+	})
+
+	it("holds a finding dated ahead of now to now", () => {
+		const event = read(
+			envelope("aws.guardduty", "GuardDuty Finding", {
+				accountId: ACCOUNT,
+				id: "ahead",
+				type: "Recon:EC2/PortProbeUnprotectedPort",
+				createdAt: "2999-01-01T00:00:00Z",
+				updatedAt: "2999-01-02T00:00:00Z",
+				service: { eventFirstSeen: "2999-01-01T00:00:00Z", eventLastSeen: "2999-01-02T00:00:00Z" },
+			}),
+		)
+		expect(event?.findings[0]).toMatchObject({
+			findingId: "ahead",
+			firstSeenAt: NOW,
+			lastSeenAt: NOW,
+			providerUpdatedAt: NOW,
+		})
+	})
+
+	it("takes a bounded number of findings from one Security Hub event", () => {
+		const finding = (index: number) => ({
+			Id: `sh-${index}`,
+			ProductName: "Security Hub",
+			AwsAccountId: ACCOUNT,
+			Region: "us-east-1",
+			UpdatedAt: "2026-11-16T11:00:00.000Z",
+		})
+		const extra = 25
+		const event = read(
+			envelope("aws.securityhub", "Security Hub Findings - Imported", {
+				findings: Arr.makeBy(MAX_FINDINGS_PER_EVENT + extra, finding),
+			}),
+		)
+		expect(event?.findings).toHaveLength(MAX_FINDINGS_PER_EVENT)
+		expect(event?.findings.at(-1)?.findingId).toBe(`sh-${MAX_FINDINGS_PER_EVENT - 1}`)
+		expect([event?.skipped, event?.overCap]).toEqual([0, extra])
+	})
+
+	it("takes a finding that names no account as the event's account, and skips one that names neither", () => {
+		const detail = {
+			id: "no-account",
+			type: "Recon:EC2/PortProbeUnprotectedPort",
+			updatedAt: "2026-11-16T11:59:58Z",
+		}
+		const own = read(envelope("aws.guardduty", "GuardDuty Finding", detail))
+		expect(Arr.map(own?.findings ?? [], (f) => f.findingId)).toEqual(["no-account"])
+		const { account: _account, ...anonymous } = envelope("aws.guardduty", "GuardDuty Finding", detail)
+		expect(read(anonymous)).toMatchObject({ findings: [], skipped: 1 })
+		const foreign = { ...envelope("aws.guardduty", "GuardDuty Finding", detail), account: "222222222222" }
+		expect(read(foreign)).toMatchObject({ findings: [], skipped: 1 })
 	})
 
 	it("ignores events the setup does not forward", () => {

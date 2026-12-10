@@ -19,8 +19,8 @@ import type {
 	AlertEventType,
 	AlertEvaluationResult,
 	AlertSeverity,
-} from "@maple/domain/http"
-export type { AlertComparator, AlertEventType, AlertEvaluationStatus } from "@maple/domain/http"
+} from "@maple/domain/http/alerts"
+export type { AlertComparator, AlertEventType, AlertEvaluationStatus } from "@maple/domain/http/alerts"
 export * from "./tiers"
 export * from "./escalation"
 export * from "./oncall"
@@ -284,7 +284,10 @@ export const projectAlertLifecycleEvent = (
 export interface AlertLifecycleInput {
 	readonly policy: AlertLifecyclePolicy
 	readonly evaluation: AlertEvaluation
-	/** Null for a group never evaluated; a null `history` (pre-tier row) is replayed from its counters. */
+	/**
+	 * Null for a group never evaluated. A null `history` (pre-tier row) is replayed from its counters
+	 * when the rule is still one tier in a row, and starts over otherwise.
+	 */
 	readonly state:
 		| (Omit<AlertLifecycleState, "history"> & { readonly history?: ReadonlyArray<number> | null })
 		| null
@@ -292,6 +295,13 @@ export interface AlertLifecycleInput {
 	readonly nowMs: number
 	/** Most recent notification for a resolved incident with the same rule and group. */
 	readonly previousNotificationAtMs?: number | null
+	/** The highest severity the incident behind that notification reached; null when unknown. */
+	readonly previousNotificationSeverity?: AlertSeverity | null
+	/**
+	 * How recent that notification must be for a reopen to count as a flap. Defaults to the
+	 * reminder interval; a group reminded rarely (once a day) names a shorter one.
+	 */
+	readonly flapWindowMinutes?: number
 	/** Set after the host's liveness gate permits recovery, including an expired hold ceiling. */
 	readonly allowNoDataResolution?: boolean
 }
@@ -397,7 +407,15 @@ export const planAlertLifecycle = (input: AlertLifecycleInput): Effect.Effect<Al
 			breachWindow: policy.breachWindow,
 			healthyToResolve: policy.consecutiveHealthyRequired,
 		}
-		const counters = input.state ?? { consecutiveBreaches: 0, consecutiveHealthy: 0, history: [] }
+		// A row from before histories (#1509) replays only for the rules that existed then: one tier,
+		// breaches in a row. A rule since edited to more starts that row over.
+		const replayable =
+			input.state?.history != null ||
+			(policy.severities.length <= 1 && policy.breachWindow <= policy.consecutiveBreachesRequired)
+		const counters =
+			input.state !== null && replayable
+				? input.state
+				: { consecutiveBreaches: 0, consecutiveHealthy: 0, history: [] }
 		const seedSeverity =
 			current ??
 			Arr.reduce<AlertSeverity, AlertSeverity>(
@@ -429,9 +447,17 @@ export const planAlertLifecycle = (input: AlertLifecycleInput): Effect.Effect<Al
 		if (openIncident === null) {
 			if (next === null) return noTransition(state, null)
 			const previousNotificationAtMs = input.previousNotificationAtMs ?? null
+			const previousSeverity = input.previousNotificationSeverity ?? null
+			// A reopen above anything the earlier incident reached is news, not a flap.
+			const worsened =
+				previousSeverity !== null &&
+				next !== previousSeverity &&
+				maxSeverity(next, previousSeverity) === next
 			const flapSuppressed =
+				!worsened &&
 				previousNotificationAtMs != null &&
-				previousNotificationAtMs >= nowMs - policy.renotifyIntervalMinutes * 60_000
+				previousNotificationAtMs >=
+					nowMs - (input.flapWindowMinutes ?? policy.renotifyIntervalMinutes) * 60_000
 			return {
 				state,
 				transition: "opened",

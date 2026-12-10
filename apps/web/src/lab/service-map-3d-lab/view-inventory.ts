@@ -1,81 +1,67 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
 import { formatErrorRate } from "@maple/ui/lib/format"
-import { health, HEALTH_COLOR } from "../../page/service-map/three/spatial-layout"
-import type { Node3D } from "../../page/service-map/three/types"
+import { health, HEALTH_COLOR } from "../../pages/service-map/model/three/spatial-layout"
+import type { Node3D } from "../../pages/service-map/model/three/types"
 import { SERVICE_MAP_3D_TOPOLOGY } from "../service-map-3d/fixture"
-import type { Html, HtmlBuilder } from "foldkit/html"
-import { input } from "@maple/views/ui/input"
-import { statusDot } from "@maple/views/ui/status-dot"
-import { Message, type Model } from "./update"
+import { Lab3dMessage as Message, type Lab3dModel as Model } from "./model"
 import { Array as Arr, Order, String as Str } from "effect"
+import type { Html } from "effect/ui/html"
+import { styleText } from "@maple/views/kit/style-text"
+import { Input } from "@maple/views/kit/Input"
+import { StatusDot } from "@maple/views/kit/StatusDot"
 
 // The service inventory with nothing selected: the searchable list sorted by error rate.
 
 export const topology = SERVICE_MAP_3D_TOPOLOGY
-type H = HtmlBuilder<Message>
+type H = Html.H<Message>
 
-export const healthDot = (h: H, node: Node3D): Html =>
-	statusDot(h, {
-		tone: "custom",
-		attributes: [h.Style({ "background-color": HEALTH_COLOR[health(node.errorRate)] })],
-	})
+export const healthDot = (h: H, node: Node3D) =>
+	StatusDot(h, { tone: "custom" }).attr(
+		"style",
+		styleText({ backgroundColor: HEALTH_COLOR[health(node.errorRate)] }),
+	)
 
 const ROW_CLASS =
 	"group flex w-full items-center gap-2 px-4 py-2.5 text-left hover:bg-surface-strong active:bg-surface-strong focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2"
 
-const row = (h: H, node: Node3D): Html =>
-	h.button(
-		[
-			h.Key(node.id),
-			h.Type("button"),
-			h.OnClick(Message.ClickedNode({ nodeId: node.id })),
-			h.Class(ROW_CLASS),
-			h.AriaLabel(`Inspect ${node.label}`),
-		],
-		[
+const row = (h: H, node: Node3D) =>
+	h.button
+		.class(ROW_CLASS)
+		.attrs({ type: "button", "aria-label": `Inspect ${node.label}` })
+		.key(node.id)
+		.on("click", Message.ClickedNode({ nodeId: node.id }))
+		.children(
 			healthDot(h, node),
-			h.span(
-				[h.Class("min-w-0 flex-1")],
-				[
-					h.span([h.Class("block truncate text-xs")], [node.label]),
-					h.span(
-						[h.Class("mt-0.5 block text-3xs text-muted-foreground")],
-						[node.kind === "service" ? node.namespace : node.kind],
-					),
-				],
+			h.span
+				.class("min-w-0 flex-1")
+				.children(
+					h.span.class("block truncate text-xs").children(node.label),
+					h.span
+						.class("mt-0.5 block text-3xs text-muted-foreground")
+						.children(node.kind === "service" ? node.namespace : node.kind),
+				),
+			h.span
+				.class("shrink-0 text-2xs tabular-nums text-muted-foreground")
+				.children(formatErrorRate(node.errorRate)),
+		)
+
+const header = (h: H, model: Model) =>
+	h.div.class("border-b p-4").children(
+		h.div
+			.class("flex items-center justify-between")
+			.children(
+				h.h2.class("text-xs font-semibold").children("Services & dependencies"),
+				h.span.class("text-xs text-muted-foreground").children(String(topology.nodes.length)),
 			),
-			h.span(
-				[h.Class("shrink-0 text-2xs tabular-nums text-muted-foreground")],
-				[formatErrorRate(node.errorRate)],
-			),
-		],
+		h.p.class("mt-2 text-2xs text-muted-foreground").children("Select a node to inspect its calls."),
+		Input(h, { id: "service-map-3d-find", className: "mt-4 h-8 text-base sm:text-xs" })
+			.attrs({ "aria-label": "Find a service", placeholder: "Find a service…" })
+			.value(model.query)
+			.on("input", ({ value }) => Message.ChangedQuery({ value })),
 	)
 
-const header = (h: H, model: Model): Html =>
-	h.div(
-		[h.Class("border-b p-4")],
-		[
-			h.div(
-				[h.Class("flex items-center justify-between")],
-				[
-					h.h2([h.Class("text-xs font-semibold")], ["Services & dependencies"]),
-					h.span([h.Class("text-xs text-muted-foreground")], [String(topology.nodes.length)]),
-				],
-			),
-			h.p([h.Class("mt-2 text-2xs text-muted-foreground")], ["Select a node to inspect its calls."]),
-			input(h, {
-				id: "service-map-3d-find",
-				className: "mt-4 h-8 text-xs",
-				attributes: [
-					h.AriaLabel("Find a service"),
-					h.Placeholder("Find a service…"),
-					h.Value(model.query),
-					h.OnInput((value) => Message.ChangedQuery({ value })),
-				],
-			}),
-		],
-	)
-
-export const inventory = (h: H, model: Model): Html => {
+export const inventory = (h: H, model: Model) => {
 	const needle = Str.toLowerCase(Str.trim(model.query))
 	const sorted = Arr.sort(
 		Arr.filter(topology.nodes, (node) =>
@@ -87,54 +73,43 @@ export const inventory = (h: H, model: Model): Html => {
 		Arr.filter(topology.nodes, (node) => health(node.errorRate) === level).length
 	const degraded = countOf("elevated")
 	const failing = countOf("degraded")
-	return h.aside(
-		[
-			h.Class(
-				"flex h-96 min-h-0 flex-col overflow-hidden border-t bg-background xl:h-auto xl:border-t-0 xl:border-l",
-			),
-			h.AriaLabel("Service inventory"),
-		],
-		[
+	return h.aside
+		.class(
+			"flex h-96 min-h-0 flex-col overflow-hidden border-t bg-background xl:h-auto xl:border-t-0 xl:border-l",
+		)
+		.attr("aria-label", "Service inventory")
+		.children(
 			header(h, model),
-			h.div(
-				[
-					h.Class(
-						"flex items-center justify-between border-b px-4 py-2.5 text-2xs text-muted-foreground",
-					),
-				],
-				[
-					h.span([h.Class("whitespace-nowrap")], ["By error rate"]),
-					h.span(
-						[h.Class("whitespace-nowrap")],
-						[
-							h.span(
-								[h.Class(degraded > 0 ? "text-severity-warn" : "")],
-								[`${degraded} degraded`],
-							),
+			h.div
+				.class(
+					"flex items-center justify-between border-b px-4 py-2.5 text-2xs text-muted-foreground",
+				)
+				.children(
+					h.span.class("whitespace-nowrap").children("By error rate"),
+					h.span
+						.class("whitespace-nowrap")
+						.children(
+							h.span
+								.class(degraded > 0 ? "text-severity-warn" : "")
+								.children(`${degraded} degraded`),
 							" · ",
-							h.span([h.Class(failing > 0 ? "text-severity-error" : "")], [`${failing} error`]),
-						],
-					),
-				],
+							h.span
+								.class(failing > 0 ? "text-severity-error" : "")
+								.children(`${failing} error`),
+						),
+				),
+			h.div.class("min-h-0 flex-1 overflow-y-auto py-1").children(
+				sorted.length === 0
+					? [
+							h.p
+								.class("p-4 text-xs text-muted-foreground")
+								.children(`No services match “${model.query}”.`),
+						]
+					: [],
+				Arr.map(sorted, (node) => row(h, node)),
 			),
-			h.div(
-				[h.Class("min-h-0 flex-1 overflow-y-auto py-1")],
-				[
-					...(sorted.length === 0
-						? [
-								h.p(
-									[h.Class("p-4 text-xs text-muted-foreground")],
-									[`No services match “${model.query}”.`],
-								),
-							]
-						: []),
-					...Arr.map(sorted, (node) => row(h, node)),
-				],
-			),
-			h.p(
-				[h.Class("border-t px-4 py-3 text-3xs leading-relaxed text-muted-foreground")],
-				["Sample health thresholds", h.br([]), "Degraded > 1% · Error > 5% errors"],
-			),
-		],
-	)
+			h.p
+				.class("border-t px-4 py-3 text-3xs leading-relaxed text-muted-foreground")
+				.children("Sample health thresholds", h.br, "Degraded > 1% · Error > 5% errors"),
+		)
 }

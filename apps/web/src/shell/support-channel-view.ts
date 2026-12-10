@@ -1,171 +1,189 @@
-import type { V2SupportChannel } from "@maple/domain/http/v2"
-import { Option } from "effect"
-import { AsyncData, Submodel } from "foldkit"
-import type { Html, HtmlBuilder } from "foldkit/html"
-import { button, linkButton } from "@maple/views/ui/button"
-import * as DialogView from "@maple/views/ui/dialog-view"
-import { errorState } from "@maple/views/ui/error-state"
-import { icon } from "@maple/views/ui/icon"
-import { skeleton } from "@maple/views/ui/skeleton"
-import { Message, type Model } from "./support-channel"
-import { typography } from "@maple/views/ui/typography"
-import { hstackClass } from "@maple/views/ui/stack"
-import { textLink } from "@maple/views/ui/text-link"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { UiSchema } from "effect/ui"
+import type { Html } from "effect/ui/html"
+import { V2SupportChannel } from "@maple/domain/http/v2"
+import { LoadFailure } from "@maple/views/data/load-failure"
+import { Button, LinkButton } from "@maple/views/kit/Button"
+import type { DialogParts } from "@maple/views/kit/DialogView"
+import {
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogPanel,
+	DialogPortal,
+	DialogTitle,
+} from "@maple/views/kit/DialogView"
+import { ErrorState } from "@maple/views/kit/ErrorState"
+import { Icon } from "@maple/views/kit/Icon"
+import { Skeleton } from "@maple/views/kit/Skeleton"
+import { TextLink } from "@maple/views/kit/TextLink"
+import { Typography } from "@maple/views/kit/Typography"
+import { hstackClass } from "@maple/views/kit/stack.helpers"
+import { Schema } from "effect"
 
-type H = HtmlBuilder<Message>
+// The support channel dialog's content (Effect UI), as `shell/support-channel-view`: the header, then a
+// skeleton, the read's error, the invite outcome or the channel's offer. `SupportChannelDialog` owns the
+// read and the invite; this view draws what they answered.
 
-const ID = "shell-support-channel"
+export const SUPPORT_CHANNEL_ID = "shell-support-channel"
 
-const panel = (h: H, children: ReadonlyArray<Html>, className?: string): Html =>
-	DialogView.dialogPanel(h, "dialog", ID, children, className)
+/** The channel read, as the body draws it. */
+export const ChannelState = UiSchema.TaggedEnum({
+	Loading: {},
+	Failed: { failure: LoadFailure },
+	Loaded: { channel: V2SupportChannel },
+})
+export type ChannelState = typeof ChannelState.Type
 
-/** An outline button that is a link into Slack, in a new tab. */
-const openInSlackButton = (h: H, url: string): Html =>
-	linkButton(
-		h,
-		{
-			variant: "outline",
-			href: url,
-			attributes: [
-				h.AriaLabel("Open in Slack"),
-				h.Attribute("target", "_blank"),
-				h.Attribute("rel", "noopener noreferrer"),
-			],
-		},
-		["Open in Slack", icon(h, "ExternalLinkIcon")],
-	)
+export const SupportChannelBody = Schema.Struct({
+	channel: ChannelState,
+	/** The invite that was just sent: the body switches to "Invite sent to ...". */
+	invited: Schema.NullOr(V2SupportChannel),
+	isInviting: Schema.Boolean,
+	inviteError: Schema.NullOr(LoadFailure),
+	/** The Clerk user's primary address, or `null`. */
+	email: Schema.NullOr(Schema.String),
+})
+export type SupportChannelBody = typeof SupportChannelBody.Type
 
-const invitedBody = (h: H, invited: V2SupportChannel): ReadonlyArray<Html> => [
-	panel(h, [
-		typography(h, { size: "sm", as: "p" }, [
+export interface SupportChannelMessages<M> {
+	readonly retry: M
+	readonly invite: M
+}
+
+const ID = SUPPORT_CHANNEL_ID
+
+const Panel = <M>(h: Html.H<M>, className?: string) => DialogPanel(h, "dialog", ID, { className })
+
+const OpenInSlack = <M>(h: Html.H<M>, url: string) =>
+	LinkButton(h, { variant: "outline", href: url }, ["Open in Slack", Icon(h, "ExternalLinkIcon")]).attrs({
+		"aria-label": "Open in Slack",
+		target: "_blank",
+		rel: "noopener noreferrer",
+	})
+
+const InvitedBody = <M>(h: Html.H<M>, invited: V2SupportChannel) => [
+	Panel(h).children(
+		Typography(h, { size: "sm", as: "p" }).children(
 			"Invite sent to ",
-			typography(h, { weight: "medium" }, [invited.invited_email ?? ""]),
+			Typography(h, { weight: "medium" }).children(invited.invited_email ?? ""),
 			". Open the email or Slack and accept it to add",
 			" ",
-			typography(h, { mono: true }, ["#", invited.channel_name ?? ""]),
+			Typography(h, { mono: true }).children("#", invited.channel_name ?? ""),
 			" to your workspace.",
-		]),
-	]),
-	...(invited.slack_url
-		? [DialogView.dialogFooter(h, "dialog", [openInSlackButton(h, invited.slack_url)])]
-		: []),
+		),
+	),
+	invited.slack_url !== null &&
+		invited.slack_url !== "" &&
+		DialogFooter(h, "dialog").children(OpenInSlack(h, invited.slack_url)),
 ]
 
-/** Skeleton, the read's error, the invite outcome or the channel's offer. */
-const body = (h: H, model: Model, email: Option.Option<string>): ReadonlyArray<Html> => {
-	if (model.invited !== null) return invitedBody(h, model.invited)
-	return AsyncData.match(model.channel, {
-		onIdle: () => loadingBody(h),
-		onLoading: () => loadingBody(h),
-		onFailure: (failure) => [
-			panel(h, [errorState(h, { failure, onRetry: Message.ClickedRetry(), variant: "inline" })]),
-		],
-		onRefreshing: (channel) => channelBody(h, model, channel, email),
-		onStale: ({ data }) => channelBody(h, model, data, email),
-		onSuccess: (channel) => channelBody(h, model, channel, email),
-	})
-}
-
-const loadingBody = (h: H): ReadonlyArray<Html> => [
-	panel(h, [skeleton(h, "h-4 w-full"), skeleton(h, "h-4 w-2/3")], "space-y-2"),
+const LoadingBody = <M>(h: Html.H<M>) => [
+	Panel(h, "space-y-2").children(
+		Skeleton(h, { className: "h-4 w-full" }),
+		Skeleton(h, { className: "h-4 w-2/3" }),
+	),
 ]
 
-/** The support channel dialog; `email` is the Clerk user's primary address. */
-export const view = Submodel.defineView<Model, Message, Readonly<{ email: Option.Option<string> }>>(
-	(model, inputs, h) =>
-		h.submodel({
-			slotId: ID,
-			model: model.dialog,
-			view: DialogView.view,
-			viewInputs: {
-				hasTrigger: false,
-				hasDescription: true,
-				toView: ({ portal }) => portal,
-				toContent: () => [
-					DialogView.dialogHeader(h, "dialog", [
-						DialogView.dialogTitle(
-							h,
-							"dialog",
-							ID,
-							[icon(h, "SlackIcon", { size: 18 }), "Shared Slack channel"],
-							hstackClass({ gap: "2" }),
-						),
-						DialogView.dialogDescription(
-							h,
-							"dialog",
-							ID,
-							"A private channel between your team and the people who build Maple, in your own Slack workspace.",
-						),
-					]),
-					...(model.dialog.isOpen ? body(h, model, inputs.email) : []),
-				],
-			},
-			toParentMessage: (message) => Message.GotDialogMessage({ message }),
-		}),
-)
+const Unavailable = <M>(h: Html.H<M>) => [
+	Panel(h).children(
+		Typography(h, { size: "sm", tone: "muted", as: "p" }).children(
+			"Shared Slack channels are not set up on this Maple instance. Email",
+			" ",
+			TextLink(h, {
+				href: "mailto:support@maple.dev",
+				tone: "inherit",
+				className: "inline underline",
+			}).children("support@maple.dev"),
+			" ",
+			"and we will get back to you.",
+		),
+	),
+]
 
-const channelBody = (
-	h: H,
-	model: Model,
+const ChannelBody = <M>(
+	h: Html.H<M>,
+	body: SupportChannelBody,
 	channel: V2SupportChannel,
-	email: Option.Option<string>,
-): ReadonlyArray<Html> => {
-	if (channel.status === "unavailable")
-		return [
-			panel(h, [
-				typography(h, { size: "sm", tone: "muted", as: "p" }, [
-					"Shared Slack channels are not set up on this Maple instance. Email",
-					" ",
-					textLink(
-						h,
-						{ href: "mailto:support@maple.dev", tone: "inherit", className: "inline underline" },
-						["support@maple.dev"],
-					),
-					" ",
-					"and we will get back to you.",
-				]),
-			]),
-		]
-	const target = Option.match(email, {
-		onNone: (): Html | string => "your email",
-		onSome: (address) => typography(h, { weight: "medium" }, [address]),
-	})
+	messages: SupportChannelMessages<M>,
+) => {
+	if (channel.status === "unavailable") return Unavailable(h)
+	const target =
+		body.email === null ? "your email" : Typography(h, { weight: "medium" }).children(body.email)
 	const isActive = channel.status === "active"
 	return [
-		panel(
-			h,
-			[
-				isActive
-					? typography(h, { size: "sm", as: "p" }, [
-							"Your team's channel is ",
-							typography(h, { mono: true }, ["#", channel.channel_name ?? ""]),
-							". We will send a Slack Connect invite to ",
-							target,
-							" so you can join it.",
-						])
-					: typography(h, { size: "sm", as: "p" }, [
-							"We will create the channel and send a Slack Connect invite to ",
-							target,
-							". Accept it in Slack and the channel shows up in your workspace. Teammates can join the same way from here.",
-						]),
-				...(model.inviteError === null
-					? []
-					: [
-							errorState(h, {
-								failure: model.inviteError,
-								title: "Couldn't send the invite",
-								variant: "inline",
-								className: "py-0",
-							}),
-						]),
-			],
-			"space-y-3",
+		Panel(h, "space-y-3").children(
+			isActive
+				? Typography(h, { size: "sm", as: "p" }).children(
+						"Your team's channel is ",
+						Typography(h, { mono: true }).children("#", channel.channel_name ?? ""),
+						". We will send a Slack Connect invite to ",
+						target,
+						" so you can join it.",
+					)
+				: Typography(h, { size: "sm", as: "p" }).children(
+						"We will create the channel and send a Slack Connect invite to ",
+						target,
+						". Accept it in Slack and the channel shows up in your workspace. Teammates can join the same way from here.",
+					),
+			body.inviteError !== null &&
+				ErrorState(h, {
+					failure: body.inviteError,
+					title: "Couldn't send the invite",
+					variant: "inline",
+					className: "py-0",
+				}),
 		),
-		DialogView.dialogFooter(h, "dialog", [
-			...(isActive && channel.slack_url ? [openInSlackButton(h, channel.slack_url)] : []),
-			button(h, { isLoading: model.isInviting, attributes: [h.OnClick(Message.ClickedInvite())] }, [
-				isActive ? "Send me an invite" : "Create channel",
-			]),
-		]),
+		DialogFooter(h, "dialog").children(
+			isActive &&
+				channel.slack_url !== null &&
+				channel.slack_url !== "" &&
+				OpenInSlack(h, channel.slack_url),
+			Button(h, { isLoading: body.isInviting }, [isActive ? "Send me an invite" : "Create channel"]).on(
+				"click",
+				messages.invite,
+			),
+		),
 	]
 }
+
+const Body = <M>(h: Html.H<M>, body: SupportChannelBody, messages: SupportChannelMessages<M>) => {
+	if (body.invited !== null) return InvitedBody(h, body.invited)
+	switch (body.channel._tag) {
+		case "Loading":
+			return LoadingBody(h)
+		case "Failed":
+			return [
+				Panel(h).children(
+					ErrorState(h, {
+						failure: body.channel.failure,
+						onRetry: messages.retry,
+						variant: "inline",
+					}),
+				),
+			]
+		case "Loaded":
+			return ChannelBody(h, body, body.channel.channel, messages)
+	}
+}
+
+/** The popup inside the dialog's portal, or `null` once it closed and settled. */
+export const SupportChannelContent = <M>(
+	h: Html.H<M>,
+	dialog: DialogParts,
+	body: SupportChannelBody,
+	messages: SupportChannelMessages<M>,
+) =>
+	DialogPortal(h, dialog, { hasDescription: true })?.children(
+		DialogHeader(h, "dialog").children(
+			DialogTitle(h, "dialog", ID, hstackClass({ gap: "2" })).children(
+				Icon(h, "SlackIcon", { size: 18 }),
+				"Shared Slack channel",
+			),
+			DialogDescription(h, "dialog", ID).children(
+				"A private channel between your team and the people who build Maple, in your own Slack workspace.",
+			),
+		),
+		...(dialog.isMounted ? Body(h, body, messages) : []),
+	) ?? null

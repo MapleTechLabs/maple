@@ -1,8 +1,8 @@
 /**
  * Alchemy provider for Maple resources.
  *
- * Declare Maple API keys, ingest keys, dashboards, alert destinations, and
- * alert rules in your `alchemy.run.ts`, authenticated with a `maple_ak_…`
+ * Declare Maple API keys, ingest keys, dashboards, alert destinations, alert
+ * rules, uptime monitors, status pages and source map uploads in your `alchemy.run.ts`, authenticated with a `maple_ak_…`
  * API key against the Maple public v2 API.
  *
  * @example
@@ -56,6 +56,7 @@ export {
 	MapleAlertRuleOwnershipError,
 	MapleAlertRuleTagsError,
 	MapleDashboardIdentityError,
+	MapleSourceMapsReadError,
 	MapleApiRequestEncodingError,
 	MapleApiResponseDecodeError,
 	MapleApiResponseReadError,
@@ -75,4 +76,27 @@ export { IngestKeys, IngestKeysProvider, type IngestKeysProps } from "./IngestKe
 export { listAll, MapleApi, MapleApiFromHttpClient, MapleApiLive, type MapleApiContract } from "./MapleApi"
 export { DEFAULT_BASE_URL, fromEnv, MapleEnvironment } from "./MapleEnvironment"
 export { Providers, providers, providersWithDependencies } from "./Providers"
+export {
+	minifiedPathFor,
+	SourceMaps,
+	SourceMapsProvider,
+	sourceMapsDigest,
+	type SourceMapsProps,
+} from "./SourceMaps"
+export {
+	StatusPage,
+	StatusPageProvider,
+	type StatusPageComponentProps,
+	type StatusPageComponentStatus,
+	type StatusPageDnsRecord,
+	type StatusPageProps,
+	type StatusPageThemeProps,
+} from "./StatusPage"
+export { recordDeploys, recordDeploysWith, type RecordDeploysOptions } from "./RecordDeploys"
 export { Telemetry, type TelemetryProps, type TelemetrySdkOptions } from "./Telemetry"
+export {
+	UptimeMonitor,
+	UptimeMonitorProvider,
+	type UptimeMonitorKind,
+	type UptimeMonitorProps,
+} from "./UptimeMonitor"

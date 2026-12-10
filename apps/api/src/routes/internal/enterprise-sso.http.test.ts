@@ -1,3 +1,4 @@
+import * as Policy from "@maple/domain/policy"
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import {
 	ApiSchemaErrors,
@@ -12,7 +13,7 @@ import {
 	UserId,
 } from "@maple/domain/http"
 import { Array as Arr, Context, Effect, Layer, Schema } from "effect"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
 import { AuditLogService, type AuditLogRecordInput } from "@maple/backend/services/audit/AuditLogService"
@@ -55,6 +56,7 @@ const recordingService = (calls: Array<string>) => {
 		Effect.sync(() => (calls.push(name), new ScimTokenIssued({ document, token: SCIM_TOKEN })))
 	const api: EnterpriseSsoServiceApi = {
 		get: ok("get"),
+		getSummary: ok("getSummary"),
 		addDomain: ok("addDomain"),
 		verifyDomain: ok("verifyDomain"),
 		removeDomain: ok("removeDomain"),
@@ -62,6 +64,7 @@ const recordingService = (calls: Array<string>) => {
 		updateConnection: ok("updateConnection"),
 		setEnforcement: ok("setEnforcement"),
 		deleteConnection: ok("deleteConnection"),
+		removeForDeletedOrganization: () => Effect.void,
 		createDirectory: issued("createDirectory"),
 		rotateDirectoryToken: issued("rotateDirectoryToken"),
 		setDirectoryState: ok("setDirectoryState"),
@@ -69,6 +72,7 @@ const recordingService = (calls: Array<string>) => {
 		setRoleMappings: ok("setRoleMappings"),
 		addBypassUser: ok("addBypassUser"),
 		removeBypassUser: ok("removeBypassUser"),
+		removeFormerMemberBypass: () => Effect.succeed("not_listed" as const),
 		applyDirectoryGroup: () => Effect.fail(new EnterpriseSsoUnavailableError({ message: "unused" })),
 		confirmDeprovisioned: () => Effect.succeed(true),
 	}
@@ -80,7 +84,13 @@ const makeHarness = (role: string) => {
 	const audited: Array<Pick<AuditLogRecordInput, "action" | "metadata">> = []
 	const audit = Layer.succeed(AuditLogService, {
 		record: (input) =>
-			Effect.sync(() => void audited.push({ action: input.action, metadata: input.metadata })),
+			Effect.sync(
+				() =>
+					void audited.push({
+						action: input.action,
+						...(input.metadata === undefined ? undefined : { metadata: input.metadata }),
+					}),
+			),
 		list: () => Effect.die("unused"),
 	})
 	const authorization = Layer.succeed(
@@ -94,6 +104,7 @@ const makeHarness = (role: string) => {
 						orgId: ORG_ID,
 						userId: USER_ID,
 						roles: [Schema.decodeSync(RoleName)(role)],
+						permissions: Policy.grantsOf([Schema.decodeSync(RoleName)(role)]),
 						authMode: "clerk",
 					}),
 				),
@@ -105,7 +116,10 @@ const makeHarness = (role: string) => {
 		Layer.provideMerge(authorization),
 		Layer.provide(Layer.mergeAll(recordingService(calls), audit)),
 	)
-	const { handler, dispose } = HttpRouter.toWebHandler(routes, { disableLogger: true })
+	const { handler, dispose } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{ disableLogger: true },
+	)
 	handlers.push(() => void dispose())
 
 	const send = async (method: string, path: string, body?: unknown) => {
@@ -123,6 +137,17 @@ const makeHarness = (role: string) => {
 }
 
 describe("/internal/enterprise-sso", () => {
+	it("gives a reader without the manage permission the summary, and a manager the full settings", async () => {
+		for (const role of ["org:member", "org:analyst", "org:engineer"]) {
+			const harness = makeHarness(role)
+			expect((await harness.send("GET", "/")).status, role).toBe(200)
+			expect(harness.calls, role).toEqual(["getSummary"])
+		}
+		const admin = makeHarness("org:admin")
+		expect((await admin.send("GET", "/")).status).toBe(200)
+		expect(admin.calls).toEqual(["get"])
+	})
+
 	it("lets a member read, but refuses every write before it reaches the service or the audit log", async () => {
 		const harness = makeHarness("org:member")
 		expect((await harness.send("GET", "/")).status).toBe(200)
@@ -137,7 +162,7 @@ describe("/internal/enterprise-sso", () => {
 			const response = await harness.send(method, path, body)
 			expect(response.status, `${method} ${path}`).toBe(403)
 		}
-		expect(harness.calls).toEqual(["get"])
+		expect(harness.calls).toEqual(["getSummary"])
 		expect(harness.audited).toEqual([])
 	})
 

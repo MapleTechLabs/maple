@@ -21,7 +21,7 @@ import { rebuildCatalog, listActiveGenerations } from "@maple/local-server/archi
 import { type ArchiveGenerationManifest } from "@maple/local-server/archives/manifest"
 import { CHDB_VERSION, MAPLE_VERSION } from "@maple/local-server/version"
 import { SCHEMA_FINGERPRINT } from "@maple/local-server/schema-identity"
-import { Array as Arr, String as Str } from "effect"
+import { Effect, Array as Arr, String as Str } from "effect"
 
 // External-sentinel tests proving archive-root path escapes are closed (C-1).
 // These mirror the reviewer's deterministic probes: a symlinked descendant must
@@ -100,7 +100,7 @@ describe("archive path safety — symlink escapes (C-1)", () => {
 			// A completely fresh nested path: archive root exists but the signal/
 			// range/generations chain does not. Must create all without ENOENT.
 			const nested = join(archiveDir, "traces", "2026-06-01", "generations", "sub")
-			await ensurePrivateDirectory(nested, archiveDir)
+			await Effect.runPromise(ensurePrivateDirectory(nested, archiveDir))
 			ok(existsSync(nested), "nested dir created")
 		})
 	})
@@ -112,7 +112,9 @@ describe("archive path safety — symlink escapes (C-1)", () => {
 			symlinkSync(join(outside, "traces-evil"), join(archiveDir, "traces"))
 			// Creating a dir under the symlinked signal root must fail.
 			await rejects(
-				ensurePrivateDirectory(join(archiveDir, "traces", "2026-06-01"), archiveDir),
+				Effect.runPromise(
+					ensurePrivateDirectory(join(archiveDir, "traces", "2026-06-01"), archiveDir),
+				),
 				/symlink/,
 			)
 		})
@@ -123,7 +125,9 @@ describe("archive path safety — symlink escapes (C-1)", () => {
 			mkdirSync(join(outside, "traces-evil"), { recursive: true })
 			symlinkSync(join(outside, "traces-evil"), join(archiveDir, "traces"))
 			await rejects(
-				assertNoSymlink(archiveDir, rangeRoot(archiveDir, "traces", "2026-06-01"), "test"),
+				Effect.runPromise(
+					assertNoSymlink(archiveDir, rangeRoot(archiveDir, "traces", "2026-06-01"), "test"),
+				),
 				/symlink/,
 			)
 		})
@@ -136,7 +140,10 @@ describe("archive path safety — symlink escapes (C-1)", () => {
 			mkdirSync(signalRootPath(archiveDir, "traces"), { recursive: true })
 			symlinkSync(sentinel, catalogPath(archiveDir, "traces"))
 			throws(
-				() => assertNoSymlinkSync(archiveDir, catalogPath(archiveDir, "traces"), "catalog"),
+				() =>
+					Effect.runSync(
+						assertNoSymlinkSync(archiveDir, catalogPath(archiveDir, "traces"), "catalog"),
+					),
 				/symlink/,
 			)
 			// The outside sentinel is untouched.
@@ -152,14 +159,16 @@ describe("archive path safety — symlink escapes (C-1)", () => {
 			const generationId = randomUUID()
 			const building = seedBuilding(archiveDir, generationId)
 			await rejects(
-				promoteGeneration(
-					archiveDir,
-					"traces",
-					"2026-06-01",
-					generationId,
-					manifest(generationId),
-					building,
-					{},
+				Effect.runPromise(
+					promoteGeneration(
+						archiveDir,
+						"traces",
+						"2026-06-01",
+						generationId,
+						manifest(generationId),
+						building,
+						{},
+					),
 				),
 				/symlink/,
 			)
@@ -179,7 +188,7 @@ describe("archive path safety — symlink escapes (C-1)", () => {
 			writeFileSync(sentinel, "preserve")
 			mkdirSync(signalRootPath(archiveDir, "traces"), { recursive: true })
 			symlinkSync(sentinel, catalogPath(archiveDir, "traces"))
-			await rejects(rebuildCatalog(archiveDir, "traces"), /symlink/)
+			await rejects(Effect.runPromise(rebuildCatalog(archiveDir, "traces")), /symlink/)
 			strictEqual(readFileSync(sentinel, "utf8"), "preserve")
 		})
 	})
@@ -205,7 +214,7 @@ describe("archive path safety — symlink escapes (C-1)", () => {
 			// A malformed pointer for a second range.
 			mkdirSync(rangeRoot(archiveDir, "traces", "2026-06-02"), { recursive: true })
 			writeFileSync(activePointerPath(archiveDir, "traces", "2026-06-02"), "{bad json")
-			const listing = listActiveGenerations(archiveDir)
+			const listing = Effect.runSync(listActiveGenerations(archiveDir))
 			strictEqual(listing.active.length, 1)
 			strictEqual(Arr.getUnsafe(listing.active, 0).rangeStart, "2026-06-01")
 			ok(listing.errors.length >= 1, "malformed pointer surfaced as error")
@@ -224,7 +233,7 @@ describe("archive path safety — symlink escapes (C-1)", () => {
 				activePointerPath(archiveDir, "traces", "2026-06-01"),
 				`${JSON.stringify({ formatVersion: 1, generationId: randomUUID(), signal: "logs", rangeStart: "2025-01-01", selectedAt: "2026-06-02T00:00:00.000Z" })}\n`,
 			)
-			const listing = listActiveGenerations(archiveDir)
+			const listing = Effect.runSync(listActiveGenerations(archiveDir))
 			strictEqual(listing.active.length, 0)
 			ok(Arr.some(listing.errors, (e) => e.rangeStart === "2026-06-01" && /mismatch/.test(e.error)))
 		})
@@ -248,7 +257,10 @@ describe("archive path safety — read-side symlink escapes (HIGH-1/HIGH-2)", ()
 				join(generationsRootPath(archiveDir, "traces", "2026-06-01"), generationId),
 			)
 			throws(
-				() => readArchiveGenerationManifest(archiveDir, "traces", "2026-06-01", generationId),
+				() =>
+					Effect.runSync(
+						readArchiveGenerationManifest(archiveDir, "traces", "2026-06-01", generationId),
+					),
 				/symlink/,
 			)
 		})
@@ -273,7 +285,7 @@ describe("archive path safety — read-side symlink escapes (HIGH-1/HIGH-2)", ()
 			writeFileSync(join(outside, "evil.parquet"), "ATTACKER-PARQUET")
 			rmSync(join(shardsDir, "00.parquet"))
 			symlinkSync(join(outside, "evil.parquet"), join(shardsDir, "00.parquet"))
-			const listing = listActiveGenerations(archiveDir)
+			const listing = Effect.runSync(listActiveGenerations(archiveDir))
 			// The symlinked shard must not appear in active paths.
 			strictEqual(listing.active.length, 0)
 			ok(
@@ -298,7 +310,7 @@ describe("archive path safety — read-side symlink escapes (HIGH-1/HIGH-2)", ()
 			)
 			// rebuildCatalog must THROW (symlink detected at preflight) and not
 			// trust the attacker's manifest.
-			await rejects(rebuildCatalog(archiveDir, "traces"), /symlink/)
+			await rejects(Effect.runPromise(rebuildCatalog(archiveDir, "traces")), /symlink/)
 		})
 	})
 })

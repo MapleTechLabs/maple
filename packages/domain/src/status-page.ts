@@ -10,6 +10,8 @@ import {
 	StatusPageVisibility,
 	type UptimeMonitorStatus,
 } from "@maple/primitives"
+import { WebCrypto } from "effect/crypto"
+import { Hex } from "effect/encoding"
 
 // Status pages: the snapshot the publisher writes to edge storage and `apps/status` serves
 // without touching Maple, plus the pure rules both sides share (component status, bars,
@@ -26,14 +28,98 @@ export const STATUS_PAGE_INCIDENT_HISTORY_DAYS = 14
 export const STATUS_PAGE_STALE_AFTER_MS = 5 * 60_000
 /** Longest page link (website, logo, privacy, terms) the service stores; the editor checks it too. */
 export const STATUS_PAGE_MAX_URL_LENGTH = 2048
+/**
+ * Largest uploaded logo or favicon, in bytes. An upload is stored as a base64 `data:` URL in the
+ * page's URL column, so the edge serves it from the snapshot with no extra storage.
+ */
+export const STATUS_PAGE_MAX_IMAGE_BYTES = 128 * 1024
+/** The image types an upload may be; the editor's file picker accepts the same. */
+export const STATUS_PAGE_IMAGE_TYPES = [
+	"image/png",
+	"image/jpeg",
+	"image/webp",
+	"image/gif",
+	"image/svg+xml",
+	"image/x-icon",
+	"image/vnd.microsoft.icon",
+] as const
+const IMAGE_DATA_URL_PATTERN =
+	/^data:image\/(?:png|jpeg|webp|gif|svg\+xml|x-icon|vnd\.microsoft\.icon);base64,((?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?)$/u
+/** Base64 of the largest upload, plus room for the longest `data:<type>;base64,` prefix: a cheap first cut. */
+const MAX_IMAGE_DATA_URL_LENGTH = Math.ceil(STATUS_PAGE_MAX_IMAGE_BYTES / 3) * 4 + 64
+
+/** Bytes a base64 payload decodes to: three per four characters, less one per `=`. */
+const decodedBytes = (base64: string): number =>
+	(base64.length / 4) * 3 - (Str.endsWith("==")(base64) ? 2 : Str.endsWith("=")(base64) ? 1 : 0)
+
+/** An uploaded image: a base64 `data:` URL of an allowed image type, at most the size cap decoded. */
+export const isStatusPageImageDataUrl = (value: string): boolean => {
+	if (value.length > MAX_IMAGE_DATA_URL_LENGTH) return false
+	const payload = IMAGE_DATA_URL_PATTERN.exec(value)?.[1]
+	return payload !== undefined && payload.length > 0 && decodedBytes(payload) <= STATUS_PAGE_MAX_IMAGE_BYTES
+}
+
+/** A logo or favicon value the page may render: an https URL or an uploaded image. */
+export const isStatusPageImageSource = (value: string): boolean =>
+	isStatusPageImageDataUrl(value) ||
+	(value.length <= STATUS_PAGE_MAX_URL_LENGTH &&
+		URL.canParse(value) &&
+		new URL(value).protocol === "https:")
+
 /** Longest incident update message, in characters; the API, the service and the editor all check it. */
 export const STATUS_PAGE_UPDATE_MAX_LENGTH = 20_000
 
-/** Lowercase letters, digits and inner hyphens: the `<slug>` in `<slug>.<status domain>`. */
+/** Lowercase letters, digits and inner hyphens: the `<slug>` in `/s/<org key>/<slug>`, unique per org. */
 export const StatusPageSlug = Schema.String.check(
 	Schema.isPattern(/^[a-z0-9](?:[a-z0-9-]{1,46}[a-z0-9])$/u),
 ).annotate({ identifier: "@maple/StatusPageSlug", title: "Status Page Slug" })
-export type StatusPageSlug = Schema.Schema.Type<typeof StatusPageSlug>
+export type StatusPageSlug = typeof StatusPageSlug.Type
+
+/**
+ * The org's part of a hosted address: the first 12 hex digits of SHA-256 over the org id. It
+ * keeps slugs per org without putting the org id in the URL; web and the publisher both derive it.
+ */
+export const statusPageOrgKey = (orgId: string): Effect.Effect<string> =>
+	// Effect's WebCrypto reference: `globalThis.crypto` in Workers, the browser and Node alike.
+	Effect.gen(function* () {
+		const crypto = yield* WebCrypto.WebCrypto
+		const digest = yield* Effect.promise(() =>
+			crypto.subtle.digest("SHA-256", new TextEncoder().encode(orgId)),
+		)
+		return Str.slice(0, 12)(Hex.encode(new Uint8Array(digest)))
+	})
+
+/** A page's hosted address on Maple's status domain, without the `/s/` prefix: `<org key>/<slug>`. */
+export const statusPageAddress = (orgId: string, slug: string): Effect.Effect<string> =>
+	Effect.map(statusPageOrgKey(orgId), (orgKey) => `${orgKey}/${slug}`)
+
+const STATUS_PAGE_SLUG_MAX = 48
+
+/**
+ * A slug suggested from a page name: `Acme Status!` as `acme-status`. Lowercase letters and
+ * digits, accents dropped, single inner hyphens. Not always a valid slug: a name with under three
+ * letters or digits gives a short one.
+ */
+export const slugFromName = (name: string): string =>
+	Str.replace(
+		/-+$/u,
+		"",
+	)(
+		Str.slice(
+			0,
+			STATUS_PAGE_SLUG_MAX,
+		)(
+			Str.replace(
+				/^-+|-+$/gu,
+				"",
+			)(
+				Str.replace(
+					/[^a-z0-9]+/gu,
+					"-",
+				)(Str.replace(/\p{M}+/gu, "")(Str.normalize("NFKD")(Str.toLowerCase(name)))),
+			),
+		),
+	)
 
 /** Longest custom domain hostname Maple stores (DNS caps a name at 253 characters). */
 export const STATUS_PAGE_CUSTOM_DOMAIN_MAX_LENGTH = 253
@@ -130,9 +216,7 @@ export const customDomainIssue = (hostname: string): string | null => {
 
 /** Why a customer adds a DNS record: to route the hostname to Maple, prove they own it, or get its certificate. */
 export const StatusPageCustomDomainRecordPurpose = Schema.Literals(["routing", "ownership", "certificate"])
-export type StatusPageCustomDomainRecordPurpose = Schema.Schema.Type<
-	typeof StatusPageCustomDomainRecordPurpose
->
+export type StatusPageCustomDomainRecordPurpose = typeof StatusPageCustomDomainRecordPurpose.Type
 
 /** One DNS record the customer adds at their DNS provider. */
 export const StatusPageCustomDomainDnsRecord = Schema.Struct({
@@ -141,7 +225,15 @@ export const StatusPageCustomDomainDnsRecord = Schema.Struct({
 	value: Schema.String,
 	purpose: StatusPageCustomDomainRecordPurpose,
 })
-export type StatusPageCustomDomainDnsRecord = Schema.Schema.Type<typeof StatusPageCustomDomainDnsRecord>
+export type StatusPageCustomDomainDnsRecord = typeof StatusPageCustomDomainDnsRecord.Type
+
+/** The DNS label, under the hostname, of the TXT record that proves a claim on a custom domain. */
+export const CUSTOM_DOMAIN_CHALLENGE_LABEL = "_maple-challenge"
+
+/** True for the record that proves a claim: Maple sets a new domain up only once it is published. */
+export const isCustomDomainChallengeRecord = (
+	record: Pick<StatusPageCustomDomainDnsRecord, "type" | "name">,
+): boolean => record.type === "TXT" && Str.startsWith(`${CUSTOM_DOMAIN_CHALLENGE_LABEL}.`)(record.name)
 
 /** A custom domain as the API takes it: any case, trimmed, then checked by {@link customDomainIssue}. */
 export const StatusPageCustomDomainHostname = Schema.String.pipe(
@@ -165,8 +257,9 @@ export const StatusPageCustomDomainHostname = Schema.String.pipe(
 /** `YYYY-MM-DD`, UTC. */
 export const StatusPageDay = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u))
 
-export const StatusPageDayState = Schema.Literals(["none", "ok", "degraded", "down"])
-export type StatusPageDayState = Schema.Schema.Type<typeof StatusPageDayState>
+/** How one day of a component's uptime bar reads, mildest first; {@link classifyDay} decides it. */
+export const StatusPageDayState = Schema.Literals(["none", "ok", "maintenance", "degraded", "down"])
+export type StatusPageDayState = typeof StatusPageDayState.Type
 
 export const StatusPageDayBar = Schema.Struct({
 	day: StatusPageDay,
@@ -175,7 +268,7 @@ export const StatusPageDayBar = Schema.Struct({
 	/** Checks taken while the monitor was down: the downtime share of the day. */
 	downChecks: Schema.Number,
 })
-export type StatusPageDayBar = Schema.Schema.Type<typeof StatusPageDayBar>
+export type StatusPageDayBar = typeof StatusPageDayBar.Type
 
 export const StatusPageSnapshotComponent = Schema.Struct({
 	id: StatusPageComponentId,
@@ -191,7 +284,7 @@ export const StatusPageSnapshotComponent = Schema.Struct({
 	/** Oldest first; empty when the component has no monitor or hides uptime. */
 	days: Schema.Array(StatusPageDayBar),
 })
-export type StatusPageSnapshotComponent = Schema.Schema.Type<typeof StatusPageSnapshotComponent>
+export type StatusPageSnapshotComponent = typeof StatusPageSnapshotComponent.Type
 
 export const StatusPageSnapshotUpdate = Schema.Struct({
 	id: Schema.String,
@@ -202,7 +295,7 @@ export const StatusPageSnapshotUpdate = Schema.Struct({
 	/** The break-glass entry this update was imported from, so the edge stops overlaying it. */
 	overlayEntryId: Schema.NullOr(Schema.String),
 })
-export type StatusPageSnapshotUpdate = Schema.Schema.Type<typeof StatusPageSnapshotUpdate>
+export type StatusPageSnapshotUpdate = typeof StatusPageSnapshotUpdate.Type
 
 export const StatusPageSnapshotIncident = Schema.Struct({
 	id: Schema.String,
@@ -220,7 +313,7 @@ export const StatusPageSnapshotIncident = Schema.Struct({
 	/** Newest first. */
 	updates: Schema.Array(StatusPageSnapshotUpdate),
 })
-export type StatusPageSnapshotIncident = Schema.Schema.Type<typeof StatusPageSnapshotIncident>
+export type StatusPageSnapshotIncident = typeof StatusPageSnapshotIncident.Type
 
 /** One incident in the year-long calendar index: enough to mark its days, without updates. */
 export const StatusPageIncidentHistoryEntry = Schema.Struct({
@@ -230,17 +323,19 @@ export const StatusPageIncidentHistoryEntry = Schema.Struct({
 	impact: StatusPageIncidentImpact,
 	startedAt: Schema.Number,
 	resolvedAt: Schema.NullOr(Schema.Number),
+	/** The components it affected, so their bars carry it; older snapshots carry none. */
+	componentIds: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed([]))),
 })
-export type StatusPageIncidentHistoryEntry = Schema.Schema.Type<typeof StatusPageIncidentHistoryEntry>
+export type StatusPageIncidentHistoryEntry = typeof StatusPageIncidentHistoryEntry.Type
 
 export const StatusPageThemePreset = Schema.Literals(["default", "maple", "mono", "midnight", "paper"])
-export type StatusPageThemePreset = Schema.Schema.Type<typeof StatusPageThemePreset>
+export type StatusPageThemePreset = typeof StatusPageThemePreset.Type
 export const StatusPageThemeAppearance = Schema.Literals(["auto", "light", "dark"])
-export type StatusPageThemeAppearance = Schema.Schema.Type<typeof StatusPageThemeAppearance>
+export type StatusPageThemeAppearance = typeof StatusPageThemeAppearance.Type
 export const StatusPageThemeRadius = Schema.Literals(["none", "sm", "md", "lg"])
-export type StatusPageThemeRadius = Schema.Schema.Type<typeof StatusPageThemeRadius>
+export type StatusPageThemeRadius = typeof StatusPageThemeRadius.Type
 export const StatusPageThemeFont = Schema.Literals(["sans", "serif", "mono"])
-export type StatusPageThemeFont = Schema.Schema.Type<typeof StatusPageThemeFont>
+export type StatusPageThemeFont = typeof StatusPageThemeFont.Type
 
 export const STATUS_PAGE_HEX_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/u
 /** `#rrggbb`: the only colour form a theme stores, so nothing else can reach a stylesheet. */
@@ -259,7 +354,7 @@ export const StatusPageTheme = Schema.Struct({
 	radius: StatusPageThemeRadius,
 	font: StatusPageThemeFont,
 })
-export type StatusPageTheme = Schema.Schema.Type<typeof StatusPageTheme>
+export type StatusPageTheme = typeof StatusPageTheme.Type
 
 export const DEFAULT_STATUS_PAGE_THEME: StatusPageTheme = {
 	preset: "default",
@@ -693,6 +788,8 @@ export const themeContrastIssue = (theme: StatusPageTheme): string | null => {
 export const StatusPageSnapshotPage = Schema.Struct({
 	name: Schema.String,
 	slug: StatusPageSlug,
+	/** {@link statusPageOrgKey} of the page's org; empty in snapshots published before slugs were per org. */
+	orgKey: Schema.String.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(""))),
 	description: Schema.NullOr(Schema.String),
 	websiteUrl: Schema.NullOr(Schema.String),
 	logoUrl: Schema.NullOr(Schema.String),
@@ -721,7 +818,7 @@ export const StatusPageSnapshotPage = Schema.Struct({
 		Schema.withDecodingDefaultTypeKey(Effect.succeed("public" as const)),
 	),
 })
-export type StatusPageSnapshotPage = Schema.Schema.Type<typeof StatusPageSnapshotPage>
+export type StatusPageSnapshotPage = typeof StatusPageSnapshotPage.Type
 
 /** Everything a status page shows, self-contained: serving it needs no other read. */
 export const StatusPageSnapshot = Schema.Struct({
@@ -748,14 +845,14 @@ export const StatusPageSnapshot = Schema.Struct({
 		Schema.withDecodingDefaultTypeKey(Effect.succeed([])),
 	),
 })
-export type StatusPageSnapshot = Schema.Schema.Type<typeof StatusPageSnapshot>
+export type StatusPageSnapshot = typeof StatusPageSnapshot.Type
 
 /** The credentials only the edge holds. */
 const SNAPSHOT_SECRETS = ["breakGlassTokenSha256", "passwordHash"] as const
 
 /** A snapshot as the API returns it to members: without the credentials the edge checks. */
 export const StatusPagePublicSnapshot = StatusPageSnapshot.mapFields(Struct.omit(SNAPSHOT_SECRETS))
-export type StatusPagePublicSnapshot = Schema.Schema.Type<typeof StatusPagePublicSnapshot>
+export type StatusPagePublicSnapshot = typeof StatusPagePublicSnapshot.Type
 
 export const toPublicStatusPageSnapshot = (snapshot: StatusPageSnapshot): StatusPagePublicSnapshot =>
 	Struct.omit(snapshot, SNAPSHOT_SECRETS)
@@ -768,7 +865,7 @@ export const StatusPagePublisherHeartbeat = Schema.Struct({
 	at: Schema.Number,
 	probesSeenAt: Schema.NullOr(Schema.Number),
 })
-export type StatusPagePublisherHeartbeat = Schema.Schema.Type<typeof StatusPagePublisherHeartbeat>
+export type StatusPagePublisherHeartbeat = typeof StatusPagePublisherHeartbeat.Type
 
 /** An update posted straight to the status Worker while Maple is down; imported into Postgres later. */
 export const StatusPageOverlayEntry = Schema.Struct({
@@ -785,10 +882,10 @@ export const StatusPageOverlayEntry = Schema.Struct({
 	body: Schema.String,
 	componentIds: Schema.Array(Schema.String),
 })
-export type StatusPageOverlayEntry = Schema.Schema.Type<typeof StatusPageOverlayEntry>
+export type StatusPageOverlayEntry = typeof StatusPageOverlayEntry.Type
 
 export const StatusPageOverlay = Schema.Struct({ entries: Schema.Array(StatusPageOverlayEntry) })
-export type StatusPageOverlay = Schema.Schema.Type<typeof StatusPageOverlay>
+export type StatusPageOverlay = typeof StatusPageOverlay.Type
 
 const INCIDENT_STATUSES = ["investigating", "identified", "monitoring", "resolved"] as const
 const MAINTENANCE_STATUSES = ["scheduled", "in_progress", "completed"] as const
@@ -799,12 +896,41 @@ export const statusFitsKind = (kind: StatusPageIncidentKind, status: StatusPageI
 		? Arr.some(INCIDENT_STATUSES, (allowed) => allowed === status)
 		: Arr.some(MAINTENANCE_STATUSES, (allowed) => allowed === status)
 
+export interface IncidentTransitionContext {
+	readonly scheduledStart: number | null
+	readonly scheduledEnd: number | null
+	readonly now: number
+}
+
+/**
+ * Why a status change is refused, or null when allowed. Incidents move freely within their
+ * lifecycle (back a step, reopen). Maintenance may not reopen into a status the minute sweep
+ * would advance at once: scheduled needs a start ahead, a move into in progress an end ahead.
+ */
+export const incidentTransitionIssue = (
+	kind: StatusPageIncidentKind,
+	from: StatusPageIncidentStatus,
+	to: StatusPageIncidentStatus,
+	context: IncidentTransitionContext,
+): string | null => {
+	if (!statusFitsKind(kind, to))
+		return `Status '${to}' does not apply to ${kind === "maintenance" ? "maintenance" : "an incident"}`
+	if (kind === "incident") return null
+	const { scheduledStart, scheduledEnd, now } = context
+	if (to === "scheduled" && from !== "scheduled" && (scheduledStart === null || scheduledStart <= now))
+		return "Maintenance whose start has passed can't go back to scheduled"
+	if (to === "in_progress" && from !== "in_progress" && (scheduledEnd === null || scheduledEnd <= now))
+		return "Maintenance whose window has ended can't be in progress; post Completed instead"
+	return null
+}
+
 export const STATUS_PAGE_OVERLAY_MAX_ENTRIES = 50
 
 /** The incident an overlay entry opens: keyed by the entry id so a later entry can update it. */
 export const overlayIncidentId = (entryId: string): string => `bg-${entryId}`
 
-const isResolvedStatus = (status: StatusPageIncidentStatus): boolean =>
+/** Whether a status-page incident or maintenance status closes the item. */
+export const isResolvedStatus = (status: StatusPageIncidentStatus): boolean =>
 	status === "resolved" || status === "completed"
 
 /** Break-glass entries already imported into the snapshot; the edge skips them. */
@@ -996,8 +1122,52 @@ const withIncidentImpact = (
 export const overallStatus = (snapshot: StatusPagePublicSnapshot): StatusPageComponentStatus =>
 	worstStatus(Arr.map(snapshot.components, (component) => component.status))
 
-export const dayState = (bar: StatusPageDayBar): StatusPageDayState =>
-	bar.checks === 0 ? "none" : bar.downChecks > 0 ? "down" : bar.failures > 0 ? "degraded" : "ok"
+/** Downtime share of a day's checks (about 15 minutes at one check a minute) that makes it `down`. */
+export const DAY_DOWN_SHARE = 0.01
+/** Failed share of a day's checks that makes it `degraded` while the monitor never went down. */
+export const DAY_FAILED_SHARE = 0.05
+
+export const DAY_STATE_RANK = {
+	none: 0,
+	ok: 1,
+	maintenance: 2,
+	degraded: 3,
+	down: 4,
+} as const satisfies Record<StatusPageDayState, number>
+
+export const worstDayState = (states: ReadonlyArray<StatusPageDayState>): StatusPageDayState =>
+	Arr.reduce<StatusPageDayState, StatusPageDayState>(states, "none", (worst, state) =>
+		DAY_STATE_RANK[state] > DAY_STATE_RANK[worst] ? state : worst,
+	)
+
+/** What the checks alone say: scattered failed checks are noise, sustained ones and downtime are not. */
+const checksDayState = (bar: StatusPageDayBar): StatusPageDayState => {
+	if (bar.checks === 0) return "none"
+	if (bar.downChecks >= bar.checks * DAY_DOWN_SHARE) return "down"
+	if (bar.downChecks > 0 || bar.failures >= bar.checks * DAY_FAILED_SHARE) return "degraded"
+	return "ok"
+}
+
+const INCIDENT_DAY_STATE = {
+	operational: "none",
+	maintenance: "maintenance",
+	degraded: "degraded",
+	partial_outage: "down",
+	major_outage: "down",
+} as const satisfies Record<StatusPageComponentStatus, StatusPageDayState>
+
+/**
+ * A day of a component's bar. `incident` is the worst status an incident or maintenance gave the
+ * component that day (`operational` for none). Incidents raise the checks' verdict; maintenance
+ * replaces it, since downtime it announced was planned.
+ */
+export const classifyDay = (
+	bar: StatusPageDayBar,
+	incident: StatusPageComponentStatus = "operational",
+): StatusPageDayState => {
+	const fromIncident = INCIDENT_DAY_STATE[incident]
+	return fromIncident === "maintenance" ? fromIncident : worstDayState([fromIncident, checksDayState(bar)])
+}
 
 /** Share of checks not taken while down, as a percentage; null when nothing was checked. */
 export const uptimePercent = (days: ReadonlyArray<StatusPageDayBar>): number | null => {
@@ -1066,8 +1236,12 @@ export const sha256Base64Url = async (value: string): Promise<string> => {
 /** Edge storage keys, shared by the publisher and the status Worker. */
 export const StatusPageKeys = {
 	host: (hostname: string) => `host:${Str.toLowerCase(hostname)}`,
-	/** Path addressing (`/s/<slug>`), for hosts without a page of their own such as workers.dev. */
-	slug: (slug: string) => `slug:${slug}`,
+	/**
+	 * Path addressing (`/s/<address>`), for hosts without a page of their own such as workers.dev.
+	 * The address is {@link statusPageAddress}; a bare slug is the key of a page published before
+	 * slugs were per org, which the status Worker redirects to its current address.
+	 */
+	slug: (address: string) => `slug:${address}`,
 	snapshot: (pageId: string) => `page:${pageId}:snapshot`,
 	/**
 	 * One key per break-glass entry, written once by the status Worker and deleted by the
@@ -1080,8 +1254,16 @@ export const StatusPageKeys = {
 	/** R2 copy of the snapshot, read when KV fails. */
 	snapshotObject: (pageId: string) => `pages/${pageId}/snapshot.json`,
 	hostObject: (hostname: string) => `hosts/${Str.toLowerCase(hostname)}`,
-	slugObject: (slug: string) => `slugs/${slug}`,
+	slugObject: (address: string) => `slugs/${address}`,
 } as const
+
+/**
+ * What the publisher leaves in R2 where it took a snapshot or a slug route off the edge. The
+ * status Worker reads it as "not here" for certain, where a missing object could be an outage.
+ */
+export const STATUS_PAGE_TOMBSTONE = '{"gone":true}'
+
+export const isStatusPageTombstone = (raw: string): boolean => Str.trim(raw) === STATUS_PAGE_TOMBSTONE
 
 export const decodeStatusPageSnapshotJson = Schema.decodeUnknownOption(
 	Schema.fromJsonString(StatusPageSnapshot),

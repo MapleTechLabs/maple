@@ -40,7 +40,7 @@ const clampListLimit = (limit: number | undefined): number => Math.min(limit ?? 
 const serviceName = (value: string) => Schema.decodeSync(ServiceName)(value)
 const traceId = (value: string) => Schema.decodeSync(TraceId)(value)
 
-export const listServices = (client: MapleV2Client, p: { range: Range; environment?: string }) =>
+export const listServices = (client: MapleV2Client, p: { range: Range; environment?: string | undefined }) =>
 	Effect.map(
 		client.services.list({
 			query: {
@@ -76,7 +76,7 @@ export const serviceHasTelemetry = (client: MapleV2Client, p: { service: string;
 
 export const serviceMap = (
 	client: MapleV2Client,
-	p: { range: Range; service?: string; environment?: string },
+	p: { range: Range; service?: string | undefined; environment?: string | undefined },
 ) =>
 	Effect.map(
 		client.serviceMap.retrieve({
@@ -101,17 +101,17 @@ export const searchTraces = (
 	client: MapleV2Client,
 	p: {
 		range: Range
-		service?: string
-		spanName?: string
-		hasError?: boolean
-		minDurationMs?: number
-		maxDurationMs?: number
-		httpMethod?: string
-		traceId?: string
-		rootOnly?: boolean
-		environment?: string
-		limit?: number
-		offset?: number
+		service?: string | undefined
+		spanName?: string | undefined
+		hasError?: boolean | undefined
+		minDurationMs?: number | undefined
+		maxDurationMs?: number | undefined
+		httpMethod?: string | undefined
+		traceId?: string | undefined
+		rootOnly?: boolean | undefined
+		environment?: string | undefined
+		limit?: number | undefined
+		offset?: number | undefined
 	},
 ) => {
 	// Local mode answers a span-name filter with a span-level scan, matching the
@@ -311,11 +311,11 @@ const toLogEntry = (l: {
 })
 
 const logFilters = (p: {
-	service?: string
-	severity?: string
-	search?: string
-	traceId?: string
-	environment?: string
+	service?: string | undefined
+	severity?: string | undefined
+	search?: string | undefined
+	traceId?: string | undefined
+	environment?: string | undefined
 }) => ({
 	...(p.service ? { service_name: serviceName(p.service) } : undefined),
 	...(p.severity ? { severity: p.severity } : undefined),
@@ -328,14 +328,14 @@ export const searchLogs = (
 	client: MapleV2Client,
 	p: {
 		range: Range
-		service?: string
-		severity?: string
-		search?: string
-		traceId?: string
-		environment?: string
-		limit?: number
-		offset?: number
-		includeAttributes?: boolean
+		service?: string | undefined
+		severity?: string | undefined
+		search?: string | undefined
+		traceId?: string | undefined
+		environment?: string | undefined
+		limit?: number | undefined
+		offset?: number | undefined
+		includeAttributes?: boolean | undefined
 	},
 ) => {
 	if (p.offset !== undefined && p.offset > 0) {
@@ -388,11 +388,11 @@ export const mineLogPatterns = (
 	client: MapleV2Client,
 	p: {
 		range: Range
-		service?: string
-		severity?: string
-		search?: string
-		environment?: string
-		limit?: number
+		service?: string | undefined
+		severity?: string | undefined
+		search?: string | undefined
+		environment?: string | undefined
+		limit?: number | undefined
 	},
 ) =>
 	Effect.map(
@@ -426,7 +426,12 @@ export const mineLogPatterns = (
  */
 export const listMetrics = (
 	client: MapleV2Client,
-	p: { range: Range; service?: string; search?: string; limit?: number },
+	p: {
+		range: Range
+		service?: string | undefined
+		search?: string | undefined
+		limit?: number | undefined
+	},
 ) =>
 	Effect.map(
 		client.metrics.list({
@@ -483,10 +488,10 @@ const traceGroupBy = (groupBy?: string): TraceGroupBy | undefined =>
 		: undefined
 
 const traceFilters = (p: {
-	service?: string
-	spanName?: string
-	errorsOnly?: boolean
-	environment?: string
+	service?: string | undefined
+	spanName?: string | undefined
+	errorsOnly?: boolean | undefined
+	environment?: string | undefined
 }) => ({
 	...(p.service ? { service_name: serviceName(p.service) } : undefined),
 	...(p.spanName ? { span_name: p.spanName } : undefined),
@@ -498,12 +503,12 @@ export const tracesTimeseries = (
 	client: MapleV2Client,
 	p: {
 		range: Range
-		service?: string
-		spanName?: string
-		groupBy?: string
-		errorsOnly?: boolean
-		environment?: string
-		bucketSeconds?: number
+		service?: string | undefined
+		spanName?: string | undefined
+		groupBy?: string | undefined
+		errorsOnly?: boolean | undefined
+		environment?: string | undefined
+		bucketSeconds?: number | undefined
 	},
 ) =>
 	Effect.gen(function* () {
@@ -546,12 +551,12 @@ export const tracesBreakdown = (
 	client: MapleV2Client,
 	p: {
 		range: Range
-		service?: string
-		spanName?: string
-		groupBy?: string
-		limit?: number
-		errorsOnly?: boolean
-		environment?: string
+		service?: string | undefined
+		spanName?: string | undefined
+		groupBy?: string | undefined
+		limit?: number | undefined
+		errorsOnly?: boolean | undefined
+		environment?: string | undefined
 	},
 ) =>
 	Effect.gen(function* () {
@@ -592,7 +597,7 @@ export const metricTimeseries = (
 		metricType: "sum" | "gauge" | "histogram" | "exponential_histogram"
 		aggregation: "rate" | "avg"
 		bucketSeconds: number
-		service?: string
+		service?: string | undefined
 	},
 ) =>
 	Effect.map(
@@ -618,3 +623,15 @@ export const metricTimeseries = (
 				})),
 			),
 	)
+
+/** Prometheus metric names, from the workspace's Prometheus API (`label/__name__/values`). */
+export const promqlMetricNames = (client: MapleV2Client, p: { range: Range }) => {
+	const window = toV2Window(p.range)
+	return Effect.map(
+		client.prometheus.labelValues({
+			params: { name: "__name__" },
+			query: { start: window.start_time, end: window.end_time },
+		}),
+		(response) => response.data,
+	)
+}

@@ -1,0 +1,1445 @@
+import { alertDeliveryRetryDelayMs, canRetryAlertDelivery } from "@maple/alerting-core"
+import {
+	AlertDeliveryError,
+	type AlertDeliveryFailure,
+	type AlertPersistenceError,
+	type AlertRuleStoredConfigInvalidError,
+	AlertValidationError,
+	type OrgId,
+} from "@maple/domain/http"
+import * as PG from "@maple-dev/effect-orm/postgres"
+import {
+	AlertDeliveryEvents,
+	type AlertDeliveryEventRow,
+	AlertDestinations,
+	type AlertDestinationRow,
+	AlertIncidents,
+	type AlertIncidentRow,
+	AlertRules,
+} from "@maple/db/tables"
+import {
+	Array as Arr,
+	Cause,
+	Duration,
+	Effect,
+	Exit,
+	Metric,
+	Option,
+	Predicate,
+	Random,
+	Record,
+	Ref,
+	Result,
+	String as Str,
+} from "effect"
+import * as AlertingMetrics from "@maple/backend/observability/AlertingMetrics"
+import type { DatabaseApi } from "@maple/backend/platform/DatabaseLive"
+import { makeDbExecute } from "@maple/backend/platform/db-execute"
+import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import {
+	acknowledgeDeliveryEventRow,
+	lateResolveDeliveryEventRow,
+	SKIPPED_POST_PREFIX,
+} from "./alert-delivery-rows"
+import { makePersistenceError } from "./alert-persistence"
+import { resolveSignalDisplay } from "./alert-signal-display"
+import { isAlertDeliveryFailure } from "./AlertDestinationDelivery"
+import { decodeStoredAlertRuleMetadata, selectStoredAlertRules, storedRuleCondition } from "./AlertRuleModel"
+import type { AlertRuntimeApi } from "./AlertRuntime"
+import type { ChatAlertPosterApi } from "./ChatAlertPoster"
+import { buildChatDigestBlocks, CHAT_DIGEST_THRESHOLD, type ChatDigestItem } from "./delivery/chat-digest"
+import { relinkedToAlertsList } from "./delivery/deleted-rule-resolve"
+import { incidentAcknowledgedBy } from "./delivery/transports/chat"
+import type { WithinLease } from "./delivery/Transport"
+import type { AlertDestinationDeliveryApi, AlertIncidentNotifications } from "./alert-incident-notifications"
+import {
+	type AlertDestinationStorageError,
+	decodeAlertComparatorSync,
+	decodeAlertEventTypeSync,
+	decodeAlertIncidentIdSync,
+	decodeAlertIncidentStatusSync,
+	decodeAlertRuleIdSync,
+	decodeAlertSeveritySync,
+	decodeAlertSignalTypeSync,
+	dispatchTierFields,
+	encodeJson,
+	isolate,
+	parseDeliveryPayload,
+	type StoredDeliveryPayloadType,
+} from "./alert-service-shared"
+
+const STALE_PAGE_MESSAGE = "Not sent: the incident resolved before this page went out"
+const STALE_STEP_RESOLVED_MESSAGE = "Not sent: the incident resolved before this escalation step went out"
+const STALE_STEP_ACKNOWLEDGED_MESSAGE =
+	"Not sent: the incident was acknowledged before this escalation step went out"
+
+interface DeliveryAttemptFailure {
+	readonly message: string
+	readonly kind: string
+	readonly retryable: boolean
+}
+
+/**
+ * Consecutive *terminal* delivery failures after which a destination is
+ * auto-disabled.
+ *
+ * A `retry: "never"` failure is already not retried within its own delivery —
+ * but that only bounds one incident. Nothing used to bound the destination, so
+ * a webhook whose provider answers 400 forever kept being handed every new
+ * incident, failing, and losing the alert silently. Three in a row is enough to
+ * separate "this one payload was refused" from "this destination is dead".
+ */
+const DESTINATION_DISABLE_AFTER_FAILURES = 3
+/** Bound on the stored `disabled_reason`; it is a provider sentence, not a log. */
+const DISABLED_REASON_MAX_LENGTH = 500
+
+const DELIVERY_LEASE_TTL_MS = 30_000
+/** How long before its claim ends a worker stops sending: clock skew between workers, and the abort. */
+const DELIVERY_LEASE_STOP_MARGIN_MS = 5_000
+
+// Deliveries claimed per batch. The drain takes batches until the queue is
+// empty or DELIVERY_DRAIN_BUDGET_MS has passed; the rest wait for the next tick.
+const DELIVERY_DRAIN_LIMIT = 50
+const DELIVERY_DRAIN_BUDGET_MS = 20_000
+// Destinations drained at once. Small: each in-flight delivery holds one of the
+// invocation's outbound connections, which the Postgres pool also draws on.
+const DELIVERY_DESTINATION_CONCURRENCY = 3
+
+const toDeliveryAttemptFailure = (
+	error:
+		| AlertValidationError
+		| AlertDeliveryFailure
+		| AlertPersistenceError
+		| AlertDestinationStorageError
+		| AlertRuleStoredConfigInvalidError,
+): DeliveryAttemptFailure => ({
+	message: error.message,
+	kind: error.error.code,
+	// Credentials Maple cannot read are usually a deploy or key rotation in flight, so they
+	// take the bounded retries rather than dropping the page on its first attempt.
+	retryable:
+		error.error.retryable ||
+		error._tag === "@maple/http/errors/AlertDestinationDecryptionError" ||
+		error._tag === "@maple/http/errors/AlertDestinationStoredConfigInvalidError",
+})
+
+/**
+ * Claims, leases, dispatches, retries, batches (chat digests), and auto-disables alert delivery
+ * queue rows.
+ */
+export const makeAlertDeliveryWorker = (options: {
+	readonly database: DatabaseApi
+	readonly runtime: AlertRuntimeApi
+	readonly workerId: string
+	readonly destinationDelivery: AlertDestinationDeliveryApi
+	readonly chatAlertPoster: ChatAlertPosterApi
+	readonly notifications: AlertIncidentNotifications
+}) => {
+	const { database, runtime, workerId, destinationDelivery, chatAlertPoster, notifications } = options
+	const { hydrateDestination, composeLinkUrl, dispatchDelivery, buildPayload } = destinationDelivery
+	const { insertDeliveryEventRecord, resolveNotificationLinkUrl } = notifications
+	const now = runtime.now
+	const makeUuid = () => runtime.makeUuid()
+	const dbExecute = makeDbExecute(database, "AlertsService", makePersistenceError)
+
+	// Exponential backoff up to 15 min, plus 0–999 ms jitter sourced from
+	// Effect's `Random` service so tests can fix the seed deterministically.
+	const computeRetryDelayMs = Effect.fn("AlertsService.computeRetryDelayMs")(function* (
+		attemptNumber: number,
+	) {
+		const jitter = yield* Random.nextIntBetween(0, 1_000)
+		return alertDeliveryRetryDelayMs(attemptNumber, jitter)
+	})
+
+	const claimableDeliveryWhere = (
+		$: PG.ColumnAccessor<typeof AlertDeliveryEvents.columns>,
+		currentTime: number,
+	) =>
+		PG.or(
+			PG.and($.status.eq("queued"), $.scheduledAt.lte(currentTime)),
+			PG.and(
+				$.status.eq("processing"),
+				$.claimExpiresAt.isNotNull(),
+				$.claimExpiresAt.lte(currentTime),
+			),
+		)
+
+	const claimDeliveryEvent = (deliveryEventId: AlertDeliveryEventRow["id"], currentTime: number) =>
+		dbExecute((db) =>
+			db.run(
+				PG.update(AlertDeliveryEvents)
+					.set({
+						status: "processing",
+						claimedAt: currentTime,
+						claimExpiresAt: currentTime + DELIVERY_LEASE_TTL_MS,
+						claimedBy: workerId,
+						updatedAt: currentTime,
+					})
+					.where(($) => [$.id.eq(deliveryEventId), claimableDeliveryWhere($, currentTime)])
+					.returning("id"),
+			),
+		)
+
+	const finalizeClaimedDelivery = (
+		deliveryEventId: AlertDeliveryEventRow["id"],
+		currentTime: number,
+		fields: Partial<AlertDeliveryEventRow> & {
+			readonly status: "success" | "failed"
+		},
+	) =>
+		dbExecute((db) =>
+			db.run(
+				PG.update(AlertDeliveryEvents)
+					.set({
+						...fields,
+						claimedAt: null,
+						claimExpiresAt: null,
+						claimedBy: null,
+						updatedAt: currentTime,
+					})
+					.where(($) => [
+						$.id.eq(deliveryEventId),
+						$.status.eq("processing"),
+						$.claimedBy.eq(workerId),
+					])
+					.returning("id"),
+			),
+		).pipe(
+			// False when the lease expired and another worker reclaimed the row: its
+			// outcome is the one on record, so the caller must not retry or stamp anything.
+			Effect.map((rows) => rows.length > 0),
+			Effect.tap((held) =>
+				held ? Effect.void : Effect.annotateCurrentSpan("maple.delivery.claim_lost", true),
+			),
+		)
+
+	// The send has landed, so a failed write must never become a failed attempt: its retry
+	// would send it again. A blip is retried; past that the row is left to its lease.
+	const recordLandedDelivery = (
+		row: AlertDeliveryEventRow,
+		claimTime: number,
+		fields: Omit<Partial<AlertDeliveryEventRow>, "status">,
+	) =>
+		finalizeClaimedDelivery(row.id, claimTime, { ...fields, status: "success" }).pipe(
+			Effect.retry({ times: 2 }),
+			Effect.catch((error) =>
+				Effect.logError("A delivered notification could not be recorded as sent").pipe(
+					Effect.annotateLogs({ deliveryKey: row.deliveryKey, error: error.message }),
+					Effect.as(false),
+				),
+			),
+		)
+
+	// Held while a claimed delivery is being worked: a slow provider (email goes to each member
+	// in turn) must not outlast the lease and let another worker send it again.
+	const keepDeliveryLease = (deliveryEventId: AlertDeliveryEventRow["id"], leaseUntil: Ref.Ref<number>) =>
+		Effect.gen(function* () {
+			const renewedAt = yield* now
+			const rows = yield* dbExecute((db) =>
+				db.run(
+					PG.update(AlertDeliveryEvents)
+						.set({ claimExpiresAt: renewedAt + DELIVERY_LEASE_TTL_MS })
+						.where(($) => [
+							$.id.eq(deliveryEventId),
+							$.status.eq("processing"),
+							$.claimedBy.eq(workerId),
+						])
+						.returning("id"),
+				),
+			)
+			if (rows.length > 0) yield* Ref.set(leaseUntil, renewedAt + DELIVERY_LEASE_TTL_MS)
+			return rows.length > 0
+		}).pipe(
+			// A failed renewal is tried again; only a lost or finished claim ends the loop.
+			// It does not extend `leaseUntil`, so `withinDeliveryLease` stops the send in time.
+			Effect.orElseSucceed(() => true),
+			Effect.delay(Duration.millis(DELIVERY_LEASE_TTL_MS / 3)),
+			Effect.repeat({ while: (held) => held }),
+		)
+
+	// A send step runs only while this worker's last confirmed lease has more than the margin
+	// left, and is interrupted when it no longer has: from the lease's end another worker can
+	// claim the row and send it too. A stopped step is a retryable failure, so it is retried.
+	const withinDeliveryLease =
+		(leaseUntil: Ref.Ref<number>): WithinLease =>
+		(effect) => {
+			const remaining = Effect.map(
+				Effect.all([Ref.get(leaseUntil), now]),
+				([until, time]) => until - DELIVERY_LEASE_STOP_MARGIN_MS - time,
+			)
+			const leaseLost = new AlertDeliveryError({
+				message: "Stopped before the send: this worker could not renew its delivery claim",
+			})
+			const lapsed = remaining.pipe(
+				Effect.flatMap((left) =>
+					left <= 0 ? Effect.succeed(true) : Effect.as(Effect.sleep(Duration.millis(left)), false),
+				),
+				Effect.repeat({ while: (done) => !done }),
+				Effect.andThen(Effect.fail(leaseLost)),
+			)
+			return Effect.flatMap(remaining, (left) =>
+				left <= 0 ? Effect.fail(leaseLost) : Effect.raceFirst(effect, lapsed),
+			)
+		}
+
+	/**
+	 * A page that reached the pager after someone acknowledged the incident (its first attempts
+	 * failed). An acknowledge sent before it landed did not cover it, so one is queued now.
+	 */
+	const acknowledgeLatePage = Effect.fn("AlertsService.acknowledgeLatePage")(function* (
+		row: AlertDeliveryEventRow,
+		nowMs: number,
+	) {
+		const incidentId = row.incidentId
+		if (incidentId === null) return
+		const queued = yield* dbExecute((db) =>
+			db.transaction(
+				Effect.gen(function* () {
+					const acknowledged = yield* db.run(
+						PG.from(AlertIncidents)
+							.select()
+							.where(($) => [
+								$.orgId.eq(row.orgId),
+								$.id.eq(incidentId),
+								$.status.eq("open"),
+								$.acknowledgedAt.isNotNull(),
+							])
+							.limit(1),
+					)
+					const incident = Arr.head(acknowledged)
+					if (Option.isNone(incident)) return false
+					yield* db.run(
+						PG.insertInto(AlertDeliveryEvents)
+							.values(
+								acknowledgeDeliveryEventRow(
+									incident.value,
+									row.destinationId,
+									nowMs,
+									makeUuid(),
+								),
+							)
+							.onConflictDoNothing(),
+					)
+					return true
+				}),
+			),
+		)
+		yield* Effect.annotateCurrentSpan("maple.alert.pagerduty_late_ack_queued", queued)
+	})
+
+	/**
+	 * Records a delivered notification on its incident. Deliveries finish out of order, so an
+	 * earlier claim never moves `lastNotifiedAt` back or overwrites a later event type; the
+	 * first delivery still records one, which is what marks the incident as having told someone.
+	 */
+	const recordIncidentDelivery = (row: AlertDeliveryEventRow, claimTime: number) => {
+		const incidentId = row.incidentId
+		if (incidentId === null || row.eventType === "acknowledge") return Effect.void
+		const columns = AlertIncidents.columns
+		return dbExecute((db) =>
+			db.run(
+				PG.update(AlertIncidents)
+					.set(($) => ({
+						lastDeliveredEventType: PG.caseWhen(
+							[
+								[
+									PG.or(
+										$.lastDeliveredEventType.isNull(),
+										$.lastNotifiedAt.isNull(),
+										$.lastNotifiedAt.lte(claimTime),
+									),
+									PG.typedValue(columns.lastDeliveredEventType, row.eventType),
+								],
+							],
+							$.lastDeliveredEventType,
+						),
+						lastNotifiedAt: PG.greatest(
+							$.lastNotifiedAt,
+							PG.typedValue(columns.lastNotifiedAt, claimTime),
+						),
+						updatedAt: claimTime,
+					}))
+					.where(($) => [$.orgId.eq(row.orgId), $.id.eq(incidentId)]),
+			),
+		).pipe(Effect.asVoid)
+	}
+
+	/** The canonical resolve payload for `incident`, with the rule fields its page was sent with. */
+	const buildLateResolvePayload = (
+		incident: AlertIncidentRow,
+		page: StoredDeliveryPayloadType,
+		nowMs: number,
+	) =>
+		buildPayload(
+			{
+				eventType: "resolve",
+				incidentId: decodeAlertIncidentIdSync(incident.id),
+				incidentStatus: decodeAlertIncidentStatusSync(incident.status),
+				dedupeKey: incident.dedupeKey,
+				ruleId: decodeAlertRuleIdSync(incident.ruleId),
+				ruleName: incident.ruleName,
+				groupKey: incident.groupKey,
+				groupLabel: incident.groupLabel ?? page.rule?.groupLabel ?? null,
+				signalType: decodeAlertSignalTypeSync(incident.signalType),
+				severity: decodeAlertSeveritySync(incident.severity),
+				...dispatchTierFields(
+					page.rule?.severities,
+					page.peakSeverity ?? null,
+					incident.peakSeverity,
+					Option.none(),
+				),
+				comparator: decodeAlertComparatorSync(incident.comparator),
+				threshold: incident.threshold,
+				thresholdUpper: incident.thresholdUpper,
+				windowMinutes: page.rule?.windowMinutes ?? 5,
+				value: incident.lastObservedValue,
+				sampleCount: incident.lastSampleCount,
+				template: page.template ?? null,
+				linkUrl: page.linkUrl ?? composeLinkUrl(null, incident.id),
+				sentAtMs: nowMs,
+			},
+			incident.orgId,
+		)
+
+	/**
+	 * A page that landed after its incident resolved (it passed the stale check, then the resolve
+	 * won the race). The all-clear, if any, did not cover it, so one is queued for its destination
+	 * unless a resolve sent or claimed after the page landed, or still waiting, already will.
+	 */
+	const resolveLatePage = Effect.fn("AlertsService.resolveLatePage")(function* (
+		row: AlertDeliveryEventRow,
+		landedAt: number,
+	) {
+		const incidentId = row.incidentId
+		if (incidentId === null || (row.eventType !== "trigger" && row.eventType !== "renotify")) return
+		const page = yield* parseDeliveryPayload(row.payloadJson)
+		const queued = yield* dbExecute((db) =>
+			db.transaction(
+				Effect.gen(function* () {
+					// Locked so two workers landing pages on one incident queue one all-clear.
+					const resolved = yield* db.run(
+						PG.from(AlertIncidents)
+							.select()
+							.where(($) => [$.orgId.eq(row.orgId), $.id.eq(incidentId), $.status.neq("open")])
+							.forUpdate(),
+					)
+					const incident = Arr.head(resolved)
+					if (Option.isNone(incident)) return false
+					const covering = yield* db.run(
+						PG.from(AlertDeliveryEvents)
+							.select("id")
+							.where(($) => [
+								$.orgId.eq(row.orgId),
+								$.incidentId.eq(incidentId),
+								$.destinationId.eq(row.destinationId),
+								$.eventType.eq("resolve"),
+								PG.or(
+									$.status.eq("queued"),
+									PG.and($.status.eq("processing"), $.claimedAt.gte(landedAt)),
+									PG.and($.status.eq("success"), $.attemptedAt.gte(landedAt)),
+								),
+							])
+							.limit(1),
+					)
+					if (covering.length > 0) return false
+					const nowMs = yield* now
+					const payload = yield* buildLateResolvePayload(incident.value, page, nowMs)
+					yield* db.run(
+						PG.insertInto(AlertDeliveryEvents)
+							.values(
+								lateResolveDeliveryEventRow(
+									incident.value,
+									row.destinationId,
+									payload,
+									nowMs,
+									makeUuid(),
+								),
+							)
+							.onConflictDoNothing(),
+					)
+					return true
+				}),
+			),
+		)
+		yield* Effect.annotateCurrentSpan("maple.alert.late_page_resolve_queued", queued)
+	})
+
+	/**
+	 * Paging providers key an alert by rule and group, not by incident. A resolve must not go out
+	 * while a newer open incident has paged that destination under the same key: it would close
+	 * the newer page. That incident's own resolve closes it later.
+	 */
+	const resolveClosesNewerPage = Effect.fn("AlertsService.resolveClosesNewerPage")(function* (
+		row: AlertDeliveryEventRow,
+		incident: AlertIncidentRow,
+	) {
+		const newer = yield* dbExecute((db) =>
+			db.run(
+				PG.from(AlertIncidents)
+					.select("id")
+					.where(($) => [
+						$.orgId.eq(row.orgId),
+						$.dedupeKey.eq(incident.dedupeKey),
+						$.status.eq("open"),
+						$.id.neq(incident.id),
+					]),
+			),
+		)
+		const newerIds = Arr.map(newer, (candidate) => candidate.id)
+		if (!Arr.isReadonlyArrayNonEmpty(newerIds)) return false
+		const landed = yield* dbExecute((db) =>
+			db.run(
+				PG.from(AlertDeliveryEvents)
+					.select("id")
+					.where(($) => [
+						$.orgId.eq(row.orgId),
+						$.incidentId.in_(...newerIds),
+						$.destinationId.eq(row.destinationId),
+						$.eventType.in_("trigger", "renotify"),
+						// A claimed page may already be at the provider, so it holds the key too.
+						$.status.in_("success", "processing"),
+					])
+					.limit(1),
+			),
+		)
+		return landed.length > 0
+	})
+
+	/**
+	 * The pages among `rows` that must no longer go out, with why: a trigger or reminder whose
+	 * incident resolved (or is gone), and an escalation step whose incident was acknowledged.
+	 * Read now, not from the claim batch, which can be a drain old.
+	 */
+	const stalePages = Effect.fn("AlertsService.stalePages")(function* (
+		rows: ReadonlyArray<AlertDeliveryEventRow>,
+	) {
+		const pages = Arr.filter(
+			rows,
+			(row) => (row.eventType === "trigger" || row.eventType === "renotify") && row.incidentId !== null,
+		)
+		const incidentIds = Arr.dedupe(
+			Arr.filterMap(pages, (row) =>
+				row.incidentId === null ? Result.failVoid : Result.succeed(row.incidentId),
+			),
+		)
+		const orgIds = Arr.dedupe(Arr.map(pages, (row) => row.orgId))
+		if (!Arr.isReadonlyArrayNonEmpty(incidentIds) || !Arr.isReadonlyArrayNonEmpty(orgIds)) {
+			return new Map<string, string>()
+		}
+		const incidents = yield* dbExecute((db) =>
+			db.run(
+				PG.from(AlertIncidents)
+					.select("id", "orgId", "status", "acknowledgedAt")
+					.where(($) => [$.orgId.in_(...orgIds), $.id.in_(...incidentIds)]),
+			),
+		)
+		const byKey = new Map(
+			Arr.map(incidents, (incident) => [`${incident.orgId}:${incident.id}`, incident]),
+		)
+		const reasonOf = (row: AlertDeliveryEventRow): ReadonlyArray<readonly [string, string]> => {
+			const incident = byKey.get(`${row.orgId}:${row.incidentId}`)
+			const isStep = Predicate.hasProperty(row.payloadJson, "escalation")
+			// A missing incident went with its rule, which queued the all-clear already.
+			if (incident === undefined || incident.status !== "open") {
+				return [[row.id, isStep ? STALE_STEP_RESOLVED_MESSAGE : STALE_PAGE_MESSAGE]]
+			}
+			return isStep && incident.acknowledgedAt !== null
+				? [[row.id, STALE_STEP_ACKNOWLEDGED_MESSAGE]]
+				: []
+		}
+		return new Map<string, string>(Arr.flatMap(pages, reasonOf))
+	})
+
+	const recordDeliveryFailure = Effect.fn("AlertsService.recordDeliveryFailure")(function* (
+		row: AlertDeliveryEventRow,
+		currentTime: number,
+		failure: DeliveryAttemptFailure,
+	) {
+		yield* finalizeClaimedDelivery(row.id, currentTime, {
+			status: "failed",
+			attemptedAt: currentTime,
+			errorMessage: failure.message,
+		})
+		yield* Effect.logWarning("Alert delivery attempt failed").pipe(
+			Effect.annotateLogs({
+				workerId,
+				deliveryKey: row.deliveryKey,
+				attemptNumber: row.attemptNumber,
+				destinationId: row.destinationId,
+				failureKind: failure.kind,
+				errorMessage: failure.message,
+			}),
+		)
+	})
+
+	/**
+	 * A delivery got through: the destination is alive, so the terminal-failure
+	 * streak is over. Guarded on `> 0` so the overwhelmingly common case (a
+	 * healthy destination) costs no write.
+	 */
+	const clearDestinationFailureStreak = Effect.fn("AlertsService.clearDestinationFailureStreak")(function* (
+		destinationId: AlertDestinationRow["id"],
+		currentTime: number,
+	) {
+		yield* dbExecute((db) =>
+			db.run(
+				PG.update(AlertDestinations)
+					.set({
+						consecutiveFailures: 0,
+						lastFailureAt: null,
+						updatedAt: currentTime,
+					})
+					.where(($) => [$.id.eq(destinationId), $.consecutiveFailures.gte(1)]),
+			),
+		)
+	})
+
+	/**
+	 * Count a terminal (`retry: "never"`) failure against the destination and
+	 * disable it once the streak reaches the threshold.
+	 *
+	 * One atomic statement on purpose. Conditioning on `enabled = true` makes
+	 * it idempotent against two workers finishing failed deliveries at once —
+	 * whoever crosses the threshold second finds `enabled = false` and counts
+	 * nothing. Folding the disable into the same statement means a concurrent
+	 * success (which zeroes the streak) or an admin repair can never lose to
+	 * a stale disable decision taken from a streak that no longer exists.
+	 */
+	const noteTerminalDestinationFailure = Effect.fn("AlertsService.noteTerminalDestinationFailure")(
+		function* (
+			row: AlertDeliveryEventRow,
+			destinationType: string | null,
+			currentTime: number,
+			failure: DeliveryAttemptFailure,
+		) {
+			const reason = Str.slice(0, DISABLED_REASON_MAX_LENGTH)(failure.message)
+			const counted = yield* dbExecute((db) =>
+				db.run(
+					PG.update(AlertDestinations)
+						.set(($) => {
+							const crossesThreshold = $.consecutiveFailures
+								.add(1)
+								.gte(DESTINATION_DISABLE_AFTER_FAILURES)
+							const columns = AlertDestinations.columns
+							return {
+								consecutiveFailures: $.consecutiveFailures.add(1),
+								lastFailureAt: currentTime,
+								updatedAt: currentTime,
+								enabled: PG.caseWhen(
+									[[crossesThreshold, PG.typedValue(columns.enabled, false)]],
+									$.enabled,
+								),
+								disabledAt: PG.caseWhen(
+									[[crossesThreshold, PG.typedValue(columns.disabledAt, currentTime)]],
+									$.disabledAt,
+								),
+								disabledReason: PG.caseWhen(
+									[[crossesThreshold, PG.typedValue(columns.disabledReason, reason)]],
+									$.disabledReason,
+								),
+							}
+						})
+						.where(($) => [$.id.eq(row.destinationId), $.enabled.eq(true)])
+						.returning("consecutiveFailures", "enabled"),
+				),
+			)
+
+			// None: the `enabled = true` predicate matched no row (already
+			// disabled elsewhere) or the update left the destination enabled.
+			const disabled = Option.filter(Arr.head(counted), (row) => !row.enabled)
+			if (Option.isNone(disabled)) return
+			const streak = disabled.value.consecutiveFailures
+
+			// The in-product signal is the setup audit: a disabled destination
+			// makes every rule that selects it fail CFG-ALERT-03 ("will evaluate
+			// and breach but deliver to nobody"), and `disabledReason` names the
+			// provider sentence on the destination itself. There is no org-level
+			// notification channel that does not itself go through a destination,
+			// so this log is the operator-side signal — same shape as the dead
+			// push token path in `MobilePushService`.
+			yield* Effect.logWarning(
+				"Alert destination auto-disabled after repeated terminal delivery failures",
+			).pipe(
+				Effect.annotateLogs({
+					workerId,
+					orgId: row.orgId,
+					destinationId: row.destinationId,
+					destinationType: destinationType ?? "",
+					consecutiveFailures: streak,
+					failureKind: failure.kind,
+					reason,
+				}),
+			)
+		},
+	)
+
+	const processDeliveryBatch = Effect.fn("AlertsService.processDeliveryBatch")(function* (
+		deadline: number,
+	) {
+		const currentTime = yield* now
+		const rows = yield* dbExecute((db) =>
+			db.run(
+				PG.from(AlertDeliveryEvents)
+					.select()
+					.where(($) => [claimableDeliveryWhere($, currentTime)])
+					.orderBy(["scheduledAt", "asc"])
+					.limit(DELIVERY_DRAIN_LIMIT),
+			),
+		)
+
+		if (rows.length === 0) {
+			return {
+				claimedCount: 0,
+				processedCount: 0,
+				failureCount: 0,
+			}
+		}
+
+		const uniqueDestinationIds = Arr.dedupe(Arr.map(rows, (r) => r.destinationId))
+		const uniqueRuleIds = Arr.dedupe(Arr.map(rows, (r) => r.ruleId))
+		const uniqueIncidentIds = Arr.dedupe(
+			Arr.filterMap(rows, (r) =>
+				r.incidentId != null ? Result.succeed(r.incidentId) : Result.failVoid,
+			),
+		)
+
+		const [allDestinations, allRules, allIncidents] = yield* Effect.all(
+			[
+				dbExecute((db) =>
+					db.run(
+						PG.from(AlertDestinations)
+							.select()
+							.where(($) => [$.id.in_(...uniqueDestinationIds)]),
+					),
+				),
+				dbExecute((db) =>
+					db.run(selectStoredAlertRules().where(($) => [$.id.in_(...uniqueRuleIds)])),
+				),
+				uniqueIncidentIds.length > 0
+					? dbExecute((db) =>
+							db.run(
+								PG.from(AlertIncidents)
+									.select()
+									.where(($) => [$.id.in_(...uniqueIncidentIds)]),
+							),
+						)
+					: Effect.succeed<ReadonlyArray<AlertIncidentRow>>([]),
+			],
+			{ concurrency: "unbounded" },
+		)
+
+		const destinationMap = new Map(Arr.map(allDestinations, (r) => [r.id, r]))
+		const ruleMap = new Map(Arr.map(allRules, (r) => [r.id, r]))
+		const incidentMap = new Map(Arr.map(allIncidents, (r) => [r.id, r]))
+		// The ids came off the delivery row and were loaded by id alone, so a row
+		// resolves only what its own org owns: anything else reads as missing.
+		const ownedBy = <A extends { readonly orgId: OrgId }>(
+			row: AlertDeliveryEventRow,
+			found: A | undefined,
+		): A | undefined => (found?.orgId === row.orgId ? found : undefined)
+		const destinationFor = (row: AlertDeliveryEventRow) =>
+			ownedBy(row, destinationMap.get(row.destinationId))
+		const ruleFor = (row: AlertDeliveryEventRow) => ownedBy(row, ruleMap.get(row.ruleId))
+		const incidentFor = (row: AlertDeliveryEventRow) =>
+			row.incidentId === null ? undefined : ownedBy(row, incidentMap.get(row.incidentId))
+
+		const processedCount = yield* Ref.make(0)
+		const failureCount = yield* Ref.make(0)
+
+		const processOneDelivery = Effect.fn("AlertsService.processOneDelivery")(function* (
+			row: AlertDeliveryEventRow,
+		) {
+			// A fresh read, NOT the batch timestamp: rows run sequentially, so
+			// by the time a later row is reached the batch time can be older
+			// than DELIVERY_LEASE_TTL_MS — a lease dated from it would be born
+			// expired and an overlapping tick could reclaim and re-send the
+			// event while this worker is still delivering it.
+			const claimTime = yield* now
+			const claimed = yield* claimDeliveryEvent(row.id, claimTime)
+			if (claimed.length === 0) return
+			const leaseUntil = yield* Ref.make(claimTime + DELIVERY_LEASE_TTL_MS)
+			yield* Effect.forkScoped(keepDeliveryLease(row.id, leaseUntil))
+
+			yield* Ref.update(processedCount, (count) => count + 1)
+			yield* Metric.update(AlertingMetrics.deliveriesAttemptedTotal, 1)
+
+			const destinationRow = destinationFor(row)
+			// On the span before anything can fail, so a delivery error issue
+			// names the destination it was aimed at without a DB round-trip.
+			yield* Effect.annotateCurrentSpan({
+				"maple.delivery.destination_id": row.destinationId,
+				...(destinationRow ? { "maple.delivery.destination_type": destinationRow.type } : undefined),
+			})
+			if (!destinationRow) {
+				yield* Ref.update(failureCount, (count) => count + 1)
+				yield* Metric.update(AlertingMetrics.deliveriesFailedTotal, 1)
+				yield* recordDeliveryFailure(row, claimTime, {
+					message: "Destination not found",
+					kind: "destination",
+					retryable: false,
+				})
+				return
+			}
+
+			if (!destinationRow.enabled) {
+				yield* Ref.update(failureCount, (count) => count + 1)
+				yield* Metric.update(AlertingMetrics.deliveriesFailedTotal, 1)
+				yield* recordDeliveryFailure(row, claimTime, {
+					message: "Destination disabled",
+					kind: "destination",
+					retryable: false,
+				})
+				return
+			}
+
+			const payload = yield* parseDeliveryPayload(row.payloadJson)
+			const hydrated = yield* hydrateDestination(destinationRow)
+			const incidentRow: AlertIncidentRow | null = incidentFor(row) ?? null
+			// A page whose incident has resolved would open an alert the resolve, already sent, can
+			// no longer close; an escalation step also stops for an ack. A ticket is still worth
+			// filing late, and its transport marks it resolved.
+			const stale = yield* stalePages([row])
+			const staleReason = stale.get(row.id)
+			const filesLateTickets =
+				destinationRow.type === "linear" && !Predicate.hasProperty(row.payloadJson, "escalation")
+			// The claim batch's incident can be a drain old: a late ticket is filed as resolved.
+			const incidentStatusNow =
+				staleReason !== undefined ? "resolved" : (incidentRow?.status ?? "resolved")
+			if (staleReason !== undefined && !filesLateTickets) {
+				yield* recordDeliveryFailure(row, claimTime, {
+					message: staleReason,
+					kind: "incident",
+					retryable: false,
+				})
+				return
+			}
+			// An escalation since the click cleared the ack and paged again: acking now would silence
+			// that page. Read now, not from the claim batch, so a just-committed escalation counts.
+			const ackIncidentId = row.incidentId
+			const isStaleAcknowledgement =
+				row.eventType === "acknowledge" &&
+				(ackIncidentId === null ||
+					(yield* dbExecute((db) =>
+						db.run(
+							PG.from(AlertIncidents)
+								.select("id")
+								.where(($) => [
+									$.orgId.eq(row.orgId),
+									$.id.eq(ackIncidentId),
+									$.status.eq("open"),
+									$.acknowledgedAt.isNotNull(),
+								])
+								.limit(1),
+						),
+					)).length === 0)
+			if (isStaleAcknowledgement) {
+				yield* finalizeClaimedDelivery(row.id, claimTime, {
+					status: "success",
+					attemptedAt: claimTime,
+					providerMessage: "Skipped: the incident is no longer acknowledged",
+					providerReference: null,
+					responseCode: null,
+					errorMessage: null,
+				})
+				return
+			}
+			if (
+				row.eventType === "resolve" &&
+				incidentRow !== null &&
+				(destinationRow.type === "pagerduty" || destinationRow.type === "incident-io") &&
+				(yield* resolveClosesNewerPage(row, incidentRow))
+			) {
+				yield* finalizeClaimedDelivery(row.id, claimTime, {
+					status: "success",
+					attemptedAt: claimTime,
+					providerMessage: `${SKIPPED_POST_PREFIX} a newer incident holds this alert at the provider`,
+					providerReference: null,
+					responseCode: null,
+					errorMessage: null,
+				})
+				return
+			}
+			const ruleRow = ruleFor(row) ?? null
+			const payloadRule = payload.rule
+			const storedRule = ruleRow ? yield* decodeStoredAlertRuleMetadata(ruleRow) : null
+			const groupKey = incidentRow?.groupKey ?? payloadRule?.groupKey ?? null
+			const signalType = decodeAlertSignalTypeSync(
+				incidentRow?.signalType ?? payloadRule?.signalType ?? "throughput",
+			)
+
+			const deliveryStart = yield* now
+			const payloadJson = yield* encodeJson(row.payloadJson).pipe(
+				Effect.mapError(
+					(cause) =>
+						new AlertDeliveryError({
+							message: "Stored delivery payload could not be encoded",
+							cause,
+						}),
+				),
+			)
+			const result = yield* dispatchDelivery(
+				{
+					deliveryKey: row.deliveryKey,
+					destination: hydrated.row,
+					publicConfig: hydrated.publicConfig,
+					secretConfig: hydrated.secretConfig,
+					ruleId: decodeAlertRuleIdSync(row.ruleId),
+					ruleName: ruleRow?.name ?? payloadRule?.name ?? "Alert",
+					groupKey,
+					signalType,
+					// The rule row is the only place the measured quantity is
+					// named — the delivery payload carries just the query kind.
+					signalDisplay: resolveSignalDisplay({
+						signalType,
+						queryBuilderDraft: storedRule?.queryBuilderDraft ?? null,
+						rawQueryReducer: ruleRow?.reducer ?? null,
+					}),
+					// The severity the event was raised at, not where the incident
+					// has moved since it was queued.
+					severity: decodeAlertSeveritySync(
+						payloadRule?.severity ?? incidentRow?.severity ?? "warning",
+					),
+					...(incidentRow !== null && incidentStatusNow === "open"
+						? { incidentSeverity: decodeAlertSeveritySync(incidentRow.severity) }
+						: undefined),
+					...dispatchTierFields(
+						payloadRule?.severities,
+						payload.peakSeverity ?? null,
+						incidentRow?.peakSeverity ?? incidentRow?.severity ?? null,
+						ruleRow === null ? Option.none() : yield* storedRuleCondition(ruleRow),
+					),
+					comparator: decodeAlertComparatorSync(
+						incidentRow?.comparator ?? payloadRule?.comparator ?? "gt",
+					),
+					threshold: incidentRow?.threshold ?? payloadRule?.threshold ?? 0,
+					thresholdUpper: incidentRow?.thresholdUpper ?? payloadRule?.thresholdUpper ?? null,
+					windowMinutes: ruleRow?.windowMinutes ?? payloadRule?.windowMinutes ?? 5,
+					eventType: decodeAlertEventTypeSync(row.eventType),
+					incidentId: row.incidentId ? decodeAlertIncidentIdSync(row.incidentId) : null,
+					incidentStatus: decodeAlertIncidentStatusSync(incidentStatusNow),
+					incidentAcknowledgedBy: incidentAcknowledgedBy(incidentRow),
+					dedupeKey: incidentRow?.dedupeKey ?? String(payload.dedupeKey ?? row.deliveryKey),
+					value: payload.observed?.value ?? null,
+					sampleCount: payload.observed?.sampleCount ?? null,
+					detail: payload.observed?.detail ?? null,
+					groupLabel: payloadRule?.groupLabel ?? incidentRow?.groupLabel ?? null,
+					template: payload.template ?? storedRule?.notificationTemplate ?? null,
+					sparkline: payload.chart?.sparkline ?? null,
+					chartUrl: payload.chart?.url ?? null,
+					linkUrl: resolveNotificationLinkUrl(
+						{
+							serviceNames: storedRule?.serviceNames ?? [],
+							groupBy: storedRule?.groupBy ?? null,
+						},
+						groupKey,
+						incidentRow === null ? null : row.incidentId,
+					),
+					isRuleDeleted: ruleRow === null,
+					sentAtMs: deliveryStart,
+				},
+				payloadJson,
+				withinDeliveryLease(leaseUntil),
+			)
+			const deliveryEnd = yield* now
+			yield* Metric.update(AlertingMetrics.deliveryAttemptDurationMs, deliveryEnd - deliveryStart)
+			yield* Metric.update(AlertingMetrics.deliveriesSucceededTotal, 1)
+
+			// The page landed whatever happens to its claim or its own row, so this runs first. A
+			// late ticket was already filed as resolved; any other page needs its all-clear.
+			if (staleReason === undefined) {
+				yield* resolveLatePage(row, deliveryEnd).pipe(
+					Effect.retry({ times: 2 }),
+					isolate("A page that landed after its incident resolved could not be resolved", {
+						deliveryKey: row.deliveryKey,
+					}),
+				)
+			}
+			const held = yield* recordLandedDelivery(row, claimTime, {
+				attemptedAt: claimTime,
+				providerMessage: result.providerMessage,
+				providerReference: result.providerReference,
+				responseCode: result.responseCode,
+				errorMessage: null,
+			})
+			if (!held) return
+
+			yield* clearDestinationFailureStreak(row.destinationId, claimTime)
+
+			if (
+				destinationRow.type === "pagerduty" &&
+				(row.eventType === "trigger" || row.eventType === "renotify")
+			) {
+				// The page is recorded as sent and nothing queues this again, so a transient
+				// failure is retried here. It never fails the delivery: that would send the page again.
+				yield* acknowledgeLatePage(row, claimTime).pipe(
+					Effect.retry({ times: 2 }),
+					isolate("A late page could not be acknowledged at the pager", {
+						deliveryKey: row.deliveryKey,
+					}),
+				)
+			}
+
+			// An acknowledgement is not a notification: it must not restart the reminder clock.
+			yield* recordIncidentDelivery(row, claimTime).pipe(
+				isolate("A delivered notification could not be recorded on its incident", {
+					deliveryKey: row.deliveryKey,
+				}),
+			)
+
+			yield* Effect.logInfo("Alert delivery attempt succeeded").pipe(
+				Effect.annotateLogs({
+					workerId,
+					deliveryKey: row.deliveryKey,
+					attemptNumber: row.attemptNumber,
+					destinationId: row.destinationId,
+					responseCode: result.responseCode,
+				}),
+			)
+		})
+
+		const recoverDeliveryDefect = Effect.fnUntraced(function* (
+			row: AlertDeliveryEventRow,
+			defect: unknown,
+		) {
+			yield* Effect.logError("Alert delivery crashed").pipe(
+				Effect.annotateLogs({
+					deliveryKey: row.deliveryKey,
+					attemptNumber: row.attemptNumber,
+					cause: summarizeCause(Cause.die(defect)),
+				}),
+			)
+			// Retried through the bounded attempts, since a crash may be transient
+			// and nothing was sent. It is Maple's fault, so the destination's
+			// failure streak is left alone. A row whose stored data cannot be
+			// read fails its retry insert too, and so is not re-queued.
+			yield* recordFailedAttempt(
+				row,
+				{
+					message: "Internal error while delivering this notification",
+					kind: "internal",
+					retryable: true,
+				},
+				false,
+			)
+		})
+
+		const recoverDeliveryFailure = (
+			row: AlertDeliveryEventRow,
+			error:
+				| AlertValidationError
+				| AlertDeliveryFailure
+				| AlertPersistenceError
+				| AlertDestinationStorageError
+				| AlertRuleStoredConfigInvalidError,
+			// False for all but one row of a digest: one refused post is one destination failure.
+			countable = true,
+		) => {
+			const failure = toDeliveryAttemptFailure(error)
+			// Only the provider's own refusal counts: a Maple fault (decryption,
+			// stored config, validation, persistence) never disables a destination.
+			return recordFailedAttempt(
+				row,
+				failure,
+				countable && !failure.retryable && isAlertDeliveryFailure(error),
+			)
+		}
+
+		/** The next attempt of `row`, failed at `failedAt`: its payload, event type and due time. */
+		const prepareRetry = Effect.fnUntraced(function* (row: AlertDeliveryEventRow, failedAt: number) {
+			// Carry the original delivery payload through the retry. Empty
+			// payloads here would force the next attempt to fall back on
+			// rule-row defaults, losing observed value, sample count,
+			// dedupe context, and links.
+			const retryPayload = yield* parseDeliveryPayload(row.payloadJson).pipe(
+				// Validate known fields, but retain the original object so additive
+				// payload fields (including the CloudEvent) survive every retry.
+				// An unreadable one still retries, on rule-row defaults, and says so.
+				Effect.catch((error) =>
+					Effect.logWarning("Alert delivery retry payload unreadable, retrying without it").pipe(
+						Effect.annotateLogs({
+							deliveryId: row.id,
+							deliveryKey: row.deliveryKey,
+							ruleId: row.ruleId,
+							errorMessage: error.message,
+						}),
+						Effect.as({}),
+					),
+				),
+			)
+			// An all-clear whose rule went while it was on its way out still carries links
+			// to what is gone; its retry points at the alerts list, as a kept one does.
+			// A failed lookup keeps the links rather than losing the retry.
+			const ruleStillThere =
+				row.eventType !== "resolve"
+					? null
+					: yield* dbExecute((db) =>
+							db.run(
+								PG.from(AlertRules)
+									.select("id")
+									.where(($) => [$.orgId.eq(row.orgId), $.id.eq(row.ruleId)])
+									.limit(1),
+							),
+						).pipe(Effect.orElseSucceed(() => null))
+			const outlivedRule = ruleStillThere !== null && ruleStillThere.length === 0
+			return {
+				eventType: decodeAlertEventTypeSync(row.eventType),
+				payload: outlivedRule
+					? Option.getOrElse(relinkedToAlertsList(retryPayload), () => retryPayload)
+					: retryPayload,
+				scheduledAt: failedAt + (yield* computeRetryDelayMs(row.attemptNumber)),
+			}
+		})
+
+		const recordFailedAttempt = Effect.fnUntraced(function* (
+			row: AlertDeliveryEventRow,
+			failure: DeliveryAttemptFailure,
+			countsAgainstDestination: boolean,
+		) {
+			// Fresh for the same reason as the claim in `processOneDelivery`:
+			// retry scheduling from the batch timestamp would date the backoff
+			// from before this attempt even started.
+			const failedAt = yield* now
+			yield* Ref.update(failureCount, (count) => count + 1)
+			yield* Metric.update(AlertingMetrics.deliveriesFailedTotal, 1)
+			const willRetry = canRetryAlertDelivery(row.attemptNumber, failure.retryable)
+			// Prepared before the write, so the failed mark and its retry commit together: a blip
+			// between them used to leave the row terminal with no retry, losing the page.
+			const retry = willRetry ? yield* Effect.exit(prepareRetry(row, failedAt)) : null
+			const held = yield* dbExecute((db) =>
+				db.transaction(
+					Effect.gen(function* () {
+						const finalized = yield* db.run(
+							PG.update(AlertDeliveryEvents)
+								.set({
+									status: "failed",
+									attemptedAt: failedAt,
+									errorMessage: failure.message,
+									claimedAt: null,
+									claimExpiresAt: null,
+									claimedBy: null,
+									updatedAt: failedAt,
+								})
+								.where(($) => [
+									$.id.eq(row.id),
+									$.status.eq("processing"),
+									$.claimedBy.eq(workerId),
+								])
+								.returning("id"),
+						)
+						if (finalized.length === 0) return false
+						if (retry !== null && Exit.isSuccess(retry)) {
+							yield* insertDeliveryEventRecord(
+								db,
+								row.orgId,
+								row.incidentId,
+								row.ruleId,
+								row.destinationId,
+								retry.value.eventType,
+								retry.value.payload,
+								retry.value.scheduledAt,
+								row.deliveryKey,
+								row.attemptNumber + 1,
+							)
+						}
+						return true
+					}),
+				),
+			)
+			// Another worker reclaimed the row and owns its retry; queueing one here would send it again.
+			if (!held) {
+				yield* Effect.annotateCurrentSpan("maple.delivery.claim_lost", true)
+				return
+			}
+			if (retry !== null && Exit.isFailure(retry)) {
+				yield* Effect.logError("Alert delivery retry could not be prepared").pipe(
+					Effect.annotateLogs({
+						deliveryKey: row.deliveryKey,
+						attemptNumber: row.attemptNumber,
+						cause: summarizeCause(retry.cause),
+					}),
+				)
+			}
+
+			// A terminal failure is never retried for this delivery, so without
+			// this the destination would keep receiving (and losing) every
+			// future incident.
+			if (countsAgainstDestination) {
+				yield* noteTerminalDestinationFailure(
+					row,
+					destinationFor(row)?.type ?? null,
+					failedAt,
+					failure,
+				)
+			}
+
+			yield* Effect.logWarning("Alert delivery attempt failed").pipe(
+				Effect.annotateLogs({
+					workerId,
+					deliveryKey: row.deliveryKey,
+					attemptNumber: row.attemptNumber,
+					destinationId: row.destinationId,
+					failureKind: failure.kind,
+					errorMessage: failure.message,
+					willRetry,
+				}),
+			)
+		})
+
+		const digestItem = Effect.fnUntraced(function* (row: AlertDeliveryEventRow) {
+			const incident = incidentFor(row) ?? null
+			const ruleRow = ruleFor(row) ?? null
+			// Best effort per line: one unreadable payload must not sink the whole digest.
+			const parsedPayload = yield* Effect.option(parseDeliveryPayload(row.payloadJson))
+			const payloadRule = Option.getOrUndefined(parsedPayload)?.rule
+			const storedRule =
+				ruleRow === null
+					? null
+					: yield* Effect.option(decodeStoredAlertRuleMetadata(ruleRow)).pipe(
+							Effect.map(Option.getOrNull),
+						)
+			const groupKey = incident?.groupKey ?? payloadRule?.groupKey ?? null
+			const signalType = ruleRow?.signalType ?? incident?.signalType ?? payloadRule?.signalType
+			return {
+				ruleName: ruleRow?.name ?? payloadRule?.name ?? "Alert",
+				eventType: row.eventType,
+				severity: decodeAlertSeveritySync(incident?.severity ?? payloadRule?.severity ?? "warning"),
+				groupKey,
+				groupLabel: payloadRule?.groupLabel ?? incident?.groupLabel ?? null,
+				...(signalType === undefined ? undefined : { signalType }),
+				linkUrl: resolveNotificationLinkUrl(
+					{
+						serviceNames: storedRule?.serviceNames ?? [],
+						groupBy: storedRule?.groupBy ?? null,
+					},
+					groupKey,
+					incident === null ? null : row.incidentId,
+				),
+			} satisfies ChatDigestItem
+		})
+
+		const finalizeDigest = Effect.fnUntraced(function* (
+			destinationRow: AlertDestinationRow,
+			claimed: ReadonlyArray<AlertDeliveryEventRow>,
+			claimTime: number,
+			result: {
+				readonly providerMessage: string
+				readonly providerReference: string | null
+				readonly posted: boolean
+			},
+		) {
+			yield* Metric.update(AlertingMetrics.deliveriesSucceededTotal, claimed.length)
+			const landedAt = yield* now
+			// Before any row is finalized, so a failed write cannot strand a later row's all-clear.
+			// A digest the workspace skipped reached nobody and needs none.
+			if (result.posted)
+				yield* Effect.forEach(
+					claimed,
+					(row) =>
+						resolveLatePage(row, landedAt).pipe(
+							Effect.retry({ times: 2 }),
+							isolate("A page that landed after its incident resolved could not be resolved", {
+								deliveryKey: row.deliveryKey,
+							}),
+						),
+					{ discard: true },
+				)
+			yield* Effect.forEach(
+				claimed,
+				(row) =>
+					Effect.gen(function* () {
+						const held = yield* recordLandedDelivery(row, claimTime, {
+							attemptedAt: claimTime,
+							providerMessage: result.providerMessage,
+							providerReference: result.providerReference,
+							responseCode: null,
+							errorMessage: null,
+						})
+						if (held) {
+							yield* recordIncidentDelivery(row, claimTime).pipe(
+								isolate("A delivered notification could not be recorded on its incident", {
+									deliveryKey: row.deliveryKey,
+								}),
+							)
+						}
+					}),
+				{ discard: true },
+			)
+			yield* clearDestinationFailureStreak(destinationRow.id, claimTime)
+		})
+
+		// One chat message for a burst to one destination; each row still finalizes on its own.
+		const processChatDigest = Effect.fn("AlertsService.processChatDigest")(function* (
+			destinationRow: AlertDestinationRow,
+			group: ReadonlyArray<AlertDeliveryEventRow>,
+		) {
+			const claimTime = yield* now
+			const claimed = (yield* Effect.forEach(group, (row) =>
+				claimDeliveryEvent(row.id, claimTime).pipe(
+					Effect.map((ids) => (ids.length > 0 ? [row] : [])),
+				),
+			)).flat()
+			if (claimed.length === 0) return
+			// Pages in the digest go out only for incidents still open, and steps only while unacknowledged.
+			const staleSteps = yield* stalePages(claimed)
+			yield* Effect.forEach(
+				Arr.filter(claimed, (row) => staleSteps.has(row.id)),
+				(row) =>
+					recordDeliveryFailure(row, claimTime, {
+						message: staleSteps.get(row.id) ?? "Not sent",
+						kind: "incident",
+						retryable: false,
+					}),
+				{ discard: true },
+			)
+			const sendable = Arr.filter(claimed, (row) => !staleSteps.has(row.id))
+			if (sendable.length === 0) return
+			yield* Ref.update(processedCount, (count) => count + sendable.length)
+			yield* Metric.update(AlertingMetrics.deliveriesAttemptedTotal, sendable.length)
+			yield* Effect.annotateCurrentSpan({
+				"maple.delivery.destination_id": destinationRow.id,
+				"maple.delivery.destination_type": "chat",
+				"maple.delivery.digest_size": sendable.length,
+			})
+			yield* Effect.gen(function* () {
+				const hydrated = yield* hydrateDestination(destinationRow)
+				const config = hydrated.secretConfig
+				if (config.type !== "chat")
+					return yield* new AlertValidationError({
+						message: "Chat destination has a non-chat config",
+						details: [],
+					})
+				const items = yield* Effect.forEach(sendable, digestItem)
+				const posted = yield* chatAlertPoster.post({
+					orgId: destinationRow.orgId,
+					workspaceId: config.workspaceId,
+					channelId: config.channelId,
+					blocks: buildChatDigestBlocks(items, composeLinkUrl(null), claimTime),
+				})
+				return { posted, channelName: config.channelName }
+			}).pipe(
+				Effect.matchEffect({
+					onFailure: (error) =>
+						Effect.forEach(
+							sendable,
+							(row, index) =>
+								recoverDeliveryFailure(row, error, index === 0).pipe(
+									isolate("Alert delivery recovery failed", {
+										deliveryKey: row.deliveryKey,
+									}),
+								),
+							{ discard: true },
+						),
+					onSuccess: ({ posted, channelName }) =>
+						finalizeDigest(destinationRow, sendable, claimTime, {
+							providerMessage:
+								posted.messageId === null
+									? `${SKIPPED_POST_PREFIX} alert notifications are off for this ${posted.connectorName} workspace`
+									: `Delivered to ${posted.connectorName} #${channelName} in a digest of ${sendable.length}`,
+							providerReference: posted.messageId,
+							posted: posted.messageId !== null,
+						}),
+				}),
+				Effect.catchDefect((defect) =>
+					Effect.forEach(
+						sendable,
+						(row) =>
+							recoverDeliveryDefect(row, defect).pipe(
+								isolate("Alert delivery recovery failed", {
+									deliveryKey: row.deliveryKey,
+								}),
+							),
+						{ discard: true },
+					),
+				),
+			)
+		})
+
+		// Bursts of more than CHAT_DIGEST_THRESHOLD for one enabled chat destination.
+		const digestGroups = Arr.filter(
+			Record.values(
+				Arr.groupBy(
+					Arr.filter(
+						rows,
+						(row) =>
+							row.eventType !== "test" &&
+							destinationFor(row)?.type === "chat" &&
+							destinationFor(row)?.enabled === true,
+					),
+					(row) => row.destinationId,
+				),
+			),
+			(group) => group.length > CHAT_DIGEST_THRESHOLD,
+		)
+		// Each row maps to its digest; the digest goes out where its first row sits in batch order.
+		const digestOf = new Map(
+			Arr.flatMap(digestGroups, (group) => Arr.map(group, (row) => [row.id, group] as const)),
+		)
+
+		const deliverRow = (row: AlertDeliveryEventRow) => {
+			const group = digestOf.get(row.id)
+			if (group !== undefined) {
+				const destinationRow = destinationFor(row)
+				return group[0].id !== row.id || destinationRow === undefined
+					? Effect.void
+					: processChatDigest(destinationRow, group).pipe(
+							isolate("Alert digest delivery failed", {
+								destinationId: destinationRow.id,
+							}),
+						)
+			}
+			return processOneDelivery(row).pipe(
+				// Ends the lease renewal with the delivery.
+				Effect.scoped,
+				Effect.catch((error) => recoverDeliveryFailure(row, error)),
+				// A crash finalizes the row, so it cannot be re-claimed first on
+				// every tick and stall the queue behind it.
+				Effect.catchDefect((defect) => recoverDeliveryDefect(row, defect)),
+				isolate("Alert delivery recovery failed", { deliveryKey: row.deliveryKey }),
+			)
+		}
+
+		// Serial within a destination (its failure streak and ordering), parallel
+		// across them, so one dead webhook costs its own rows and not every org's.
+		// The budget is checked per row: a row past it is left unclaimed for the
+		// next tick rather than started.
+		yield* Effect.forEach(
+			Record.values(Arr.groupBy(rows, (row) => row.destinationId)),
+			(destinationRows) =>
+				Effect.forEach(
+					destinationRows,
+					(row) => Effect.flatMap(now, (time) => (time < deadline ? deliverRow(row) : Effect.void)),
+					{ discard: true },
+				),
+			{ concurrency: DELIVERY_DESTINATION_CONCURRENCY, discard: true },
+		)
+
+		return {
+			claimedCount: rows.length,
+			processedCount: yield* Ref.get(processedCount),
+			failureCount: yield* Ref.get(failureCount),
+		}
+	})
+
+	// Batches until the queue is drained or the budget is spent, so a burst
+	// larger than one batch does not build a backlog across ticks.
+	const processQueuedDeliveries = Effect.fn("AlertsService.processQueuedDeliveries")(function* () {
+		const deadline = (yield* now) + DELIVERY_DRAIN_BUDGET_MS
+		const totals = yield* Ref.make({ processedCount: 0, failureCount: 0 })
+		yield* processDeliveryBatch(deadline).pipe(
+			Effect.tap((batch) =>
+				Ref.update(totals, (sum) => ({
+					processedCount: sum.processedCount + batch.processedCount,
+					failureCount: sum.failureCount + batch.failureCount,
+				})),
+			),
+			Effect.zipWith(
+				now,
+				(batch, time) => batch.claimedCount === DELIVERY_DRAIN_LIMIT && time < deadline,
+			),
+			Effect.repeat({ while: (more) => more }),
+		)
+		return yield* Ref.get(totals)
+	})
+
+	return { processQueuedDeliveries } as const
+}

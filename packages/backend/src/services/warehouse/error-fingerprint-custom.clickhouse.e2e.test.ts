@@ -12,9 +12,10 @@ import {
 	clickhouseExec,
 	uniqueDatabase,
 } from "../../testing/clickhouse-e2e-support"
+import { OrgId } from "@maple/primitives"
 
 const database = uniqueDatabase("maple_error_fingerprint_custom_e2e")
-const ORG_ID = "org_error_fingerprint_custom"
+const ORG_ID = OrgId.make("org_error_fingerprint_custom")
 const KEY = "checkout-payment-declined"
 
 /** Now-relative: the tables enforce a TTL at insert time. */
@@ -94,6 +95,38 @@ const SEEDS: ReadonlyArray<Seed> = [
 		eventKey: " \t ",
 	},
 	{
+		spanId: "extends-tenant-a",
+		service: "checkout",
+		type: "PaymentError",
+		message: "card 4242 declined",
+		stacktrace: "PaymentError: card declined\n    at charge (/app/src/pay.ts:4:2)",
+		eventKey: "{{default}} tenant-a",
+	},
+	{
+		spanId: "extends-tenant-a-again",
+		service: "checkout",
+		type: "PaymentError",
+		message: "card 1111 declined",
+		stacktrace: "PaymentError: card declined\n    at charge (/app/src/pay.ts:9:1)",
+		eventKey: "{{ default }}  tenant-a ",
+	},
+	{
+		spanId: "extends-tenant-b",
+		service: "checkout",
+		type: "PaymentError",
+		message: "card 4242 declined",
+		stacktrace: "PaymentError: card declined\n    at charge (/app/src/pay.ts:4:2)",
+		spanKey: "{{default}} tenant-b",
+	},
+	{
+		spanId: "extends-nothing",
+		service: "checkout",
+		type: "PaymentError",
+		message: "card 4242 declined",
+		stacktrace: "PaymentError: card declined\n    at charge (/app/src/pay.ts:4:2)",
+		eventKey: "{{default}}",
+	},
+	{
 		spanId: "no-key",
 		service: "checkout",
 		type: "PaymentError",
@@ -137,7 +170,7 @@ const readRows = async (sql: string): Promise<Map<string, Row>> => {
 	const body = await clickhouseExec(`${sql} FORMAT JSONEachRow`, database)
 	const rows = Arr.map(
 		Arr.filter(Str.split("\n")(body), (line) => Str.trim(line).length > 0),
-		decodeRow,
+		(line) => decodeRow(line),
 	)
 	return new Map(Arr.map(rows, (row) => [row.SpanId, row]))
 }
@@ -145,11 +178,12 @@ const readRows = async (sql: string): Promise<Map<string, Row>> => {
 /** cityHash64 over the TS mirror's inputs, evaluated by ClickHouse itself. */
 const mirroredSql = Arr.join(
 	Arr.map(SEEDS, (row) => {
+		const customFingerprint = resolveCustomFingerprint(row.eventKey, row.spanKey)
 		const inputs = computeFingerprintInputs({
 			exceptionType: row.type,
 			exceptionStacktrace: row.stacktrace,
 			statusMessage: row.message,
-			customFingerprint: resolveCustomFingerprint(row.eventKey, row.spanKey),
+			...(customFingerprint === undefined ? undefined : { customFingerprint }),
 		})
 		return `SELECT ${quote(row.spanId)} AS SpanId, toString(cityHash64(${Arr.join(Arr.map([ORG_ID, row.service, ...inputs.hashInputs], quote), ", ")})) AS Hash, ${quote(inputs.topFrame)} AS TopFrame, ${quote(inputs.label)} AS ErrorLabel`
 	}),
@@ -195,6 +229,16 @@ describe.skipIf(!clickhouseE2eEnabled)("maple.fingerprint override (ClickHouse e
 	it("falls back to the span's key when the event's is blank after trimming", () => {
 		assert.strictEqual(hash("blank-event-span-key"), hash("event-key"))
 		assert.strictEqual(hash("empty-event-span-key"), hash("event-key"))
+	})
+
+	it("splits the default grouping by what a {{default}} key adds", () => {
+		assert.strictEqual(hash("extends-tenant-a-again"), hash("extends-tenant-a"))
+		assert.notStrictEqual(hash("extends-tenant-b"), hash("extends-tenant-a"))
+		assert.notStrictEqual(hash("extends-tenant-a"), hash("no-key"))
+	})
+
+	it("treats a key that is only {{default}} as the default grouping", () => {
+		assert.strictEqual(hash("extends-nothing"), hash("no-key"))
 	})
 
 	it("falls back to the computed fingerprint when the key is blank", () => {

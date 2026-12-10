@@ -1,9 +1,21 @@
+import { AlertFlowRunner } from "./AlertFlowRunner"
+import { AlertFlowsService } from "./AlertFlowsService"
+import { AlertFlowBacktestService } from "./AlertFlowBacktestService"
+import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+import { ENABLED_ORGANIZATION_FEATURE_FLAGS } from "@maple/domain/organization-feature-flags"
+import { type OrgLinks, OrgProductService } from "@maple/backend/services/org/OrgProductService"
+import * as Policy from "@maple/domain/policy"
 // Shared fixtures for the AlertsService suites, split across files so CI can shard them.
 // BOUNDARY-FILE: Test doubles preserve opaque values so the consuming boundary can be exercised.
 import { LiveActivitiesService } from "@maple/backend/services/push/LiveActivitiesService"
 import { MobileDevicesService } from "@maple/backend/services/push/MobileDevicesService"
 import { ApnsClient } from "@maple/backend/platform/Apns"
-import { MobilePushService, type IncidentPushEvent } from "@maple/backend/services/push/MobilePushService"
+import {
+	MobilePushService,
+	type IncidentPushEvent,
+	type MemberPagePush,
+} from "@maple/backend/services/push/MobilePushService"
+import { OrgMembershipService } from "@maple/backend/services/auth/OrgMembershipService"
 import { ChatAlertPoster } from "./ChatAlertPoster"
 import {
 	Cause,
@@ -43,7 +55,6 @@ import { UptimeAlertSource } from "@maple/backend/services/uptime/UptimeAlertSou
 import { AnomalyAlertSource } from "@maple/backend/services/alerts/anomaly/AnomalyAlertSource"
 import { BucketCacheService } from "@maple/query-engine/caching"
 import { EdgeCacheService } from "@maple/cache"
-import { baselineWarehouseCapabilities } from "@maple/query-engine"
 import { CacheBackendLive } from "@maple/backend/platform/CacheBackendLive"
 import { Env } from "@maple/backend/platform/Env"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
@@ -57,11 +68,7 @@ import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngin
 import { executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { InvestigationService } from "@maple/backend/services/errors/InvestigationService"
-import {
-	type CapabilityCompile,
-	type CompiledQueryInput,
-	compiledQueryOf,
-} from "@maple/query-engine/execution"
+import { resolveStubCompiled, stubCompiledQuery, stubWarehouseRows } from "./alerts-warehouse-test-support"
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { ChatSessions, type ChatSessionsApi } from "@maple/backend/platform/bindings"
 import { InvestigationStarter } from "@maple/backend/services/errors/InvestigationStarter"
@@ -136,8 +143,11 @@ export function makeWarehouseStub(state: {
 	logsAggregateRows?: ReadonlyArray<Record<string, unknown>>
 	logsAggregateByServiceRows?: ReadonlyArray<Record<string, unknown>>
 	rawQueryRows?: ReadonlyArray<Record<string, unknown>>
+	/** Runs before each query answers: lets a test interleave other work mid-evaluation. */
+	beforeQuery?: () => Effect.Effect<void>
 }): WarehouseQueryServiceApi {
-	const succeedRows = (rows: ReadonlyArray<Record<string, unknown>>) => Effect.succeed(rows)
+	const succeedRows = (rows: ReadonlyArray<Record<string, unknown>>) =>
+		state.beforeQuery === undefined ? Effect.succeed(rows) : Effect.as(state.beforeQuery(), rows)
 
 	// All alert queries now go through sqlQuery (raw SQL via CH query engine).
 	// Route the response based on what data is configured in the test state.
@@ -156,23 +166,10 @@ export function makeWarehouseStub(state: {
 		return succeedRows(emptyWarehouseRows)
 	}
 
-	// Both compiled-query forms decode the stubbed rows; the capability-aware form
-	// compiles against baseline capabilities, as the real executor does without a probe.
-	const resolve = <T>(compiled: CompiledQueryInput<T> | CapabilityCompile<T>) =>
-		typeof compiled === "function"
-			? Effect.runSync(Effect.orDie(compiled(baselineWarehouseCapabilities())))
-			: compiledQueryOf(compiled)
-
-	// `compiledQuery` is overloaded, so it takes the executor's own shape: one generic
-	// implementation over both inputs, typed as the overload set.
-	const compiledQuery = (<T>(_tenant: unknown, compiled: CompiledQueryInput<T> | CapabilityCompile<T>) =>
-		sqlQueryStub().pipe(
-			Effect.flatMap((rows) => resolve(compiled).decodeRows(rows).pipe(Effect.orDie)),
-		)) as WarehouseQueryServiceApi["compiledQuery"]
-
+	const resolve = resolveStubCompiled
 	return makeWarehouseServiceStub({
 		rawSqlQuery: sqlQueryStub,
-		compiledQuery,
+		compiledQuery: stubCompiledQuery(sqlQueryStub),
 		compiledQueryWithCapabilities: (_tenant, compile) =>
 			sqlQueryStub().pipe(
 				Effect.flatMap((rows) => resolve(compile).decodeRows(rows).pipe(Effect.orDie)),
@@ -182,6 +179,20 @@ export function makeWarehouseStub(state: {
 				Effect.flatMap((rows) => resolve(compiled).decodeFirstRow(rows).pipe(Effect.orDie)),
 			),
 		ingest: () => Effect.void,
+	})
+}
+
+/**
+ * A warehouse that answers each compiled query by its `context` option, for services that run
+ * several different reads (a backtest's checks and deploys). Unknown contexts return no rows.
+ */
+export function makeWarehouseStubByContext(
+	rowsByContext: Readonly<Record<string, ReadonlyArray<Record<string, unknown>>>>,
+): WarehouseQueryServiceApi {
+	const rowsFor = (options: { readonly context?: string } | undefined) =>
+		rowsByContext[options?.context ?? ""] ?? emptyWarehouseRows
+	return makeWarehouseServiceStub({
+		...stubWarehouseRows((options) => Effect.succeed(rowsFor(options))),
 	})
 }
 
@@ -201,10 +212,21 @@ export const defaultTestRuntime: AlertRuntimeApi = {
 export interface TestOverrides extends Partial<AlertRuntimeApi> {
 	/** Provided as `FetchHttpClient.Fetch`, so every outbound call goes through it. */
 	readonly fetch?: typeof fetch
+	/** The org's alertFlows rollout as the tick and runner read it, switchable mid-test; null: unreadable. */
+	readonly alertFlowsFlag?: { value: boolean | null }
 	/** The investigation agent's port; absent means investigations cannot start. */
 	readonly chatSessions?: ChatSessionsApi
 	/** Records every incident push instead of sending it through the real push service. */
 	readonly pushes?: Array<IncidentPushEvent>
+	/** Records every page pushed to a member's phones; `memberPagesFail`: Apple calls their token dead. */
+	readonly memberPages?: Array<MemberPagePush>
+	readonly memberPagesFail?: boolean
+	/** The deployment has no push credentials: a page reports that nothing was tried. */
+	readonly memberPagesUnconfigured?: boolean
+	/** Read on every page: while `down`, Apple cannot be reached and the send fails. */
+	readonly memberPagesApple?: { down: boolean }
+	/** Every org's product links; absent, the real service over no products (every org is Maple). */
+	readonly orgLinks?: Partial<OrgLinks>
 }
 
 export const DEFAULT_CLOCK_EPOCH_MS = 1_700_000_000_000
@@ -260,23 +282,61 @@ export const makeLayer = (
 	chatAlertPoster: Layer.Layer<ChatAlertPoster, never, Database | Env> = ChatAlertPoster.layer,
 	members: ReadonlyArray<OrgMember> = TEST_ORG_MEMBERS,
 ) => {
-	const { fetch: fetchImpl = globalThis.fetch, chatSessions, pushes, ...runtimeOverrides } = overrides
+	const {
+		fetch: fetchImpl = globalThis.fetch,
+		chatSessions,
+		pushes,
+		memberPages,
+		memberPagesFail,
+		memberPagesUnconfigured,
+		memberPagesApple,
+		alertFlowsFlag,
+		orgLinks,
+		...runtimeOverrides
+	} = overrides
+	// The tick and the runner read the flag on every call, so a test can withdraw it.
+	const flowsFlag = () => (alertFlowsFlag === undefined ? true : alertFlowsFlag.value)
+	// An unreadable provider (null): `flags` reads every rollout off, `known` answers none.
+	const engineFlagsLive = Layer.succeed(OrganizationFeatureFlagsService, {
+		flags: () =>
+			Effect.sync(() => ({ ...ENABLED_ORGANIZATION_FEATURE_FLAGS, alertFlows: flowsFlag() === true })),
+		known: () =>
+			Effect.sync(() => {
+				const value = flowsFlag()
+				return value === null
+					? Option.none()
+					: Option.some({ ...ENABLED_ORGANIZATION_FEATURE_FLAGS, alertFlows: value })
+			}),
+	})
 	const noPushes = { sent: 0, failed: 0, unregistered: 0, skipped: 0 }
 	const mobilePushLive =
-		pushes === undefined
+		pushes === undefined && memberPages === undefined
 			? Layer.effect(MobilePushService, MobilePushService.make).pipe(
 					Layer.provide(
 						Layer.mergeAll(
 							ApnsClient.layer,
 							MobileDevicesService.layer,
 							LiveActivitiesService.layer,
+							Layer.mock(OrgMembershipService)({ directory: "none" }),
 						),
 					),
 				)
 			: Layer.succeed(MobilePushService, {
 					notifyIncident: (event) =>
-						Effect.sync(() => pushes.push(event)).pipe(Effect.as(noPushes)),
+						Effect.sync(() => pushes?.push(event)).pipe(Effect.as(noPushes)),
 					notifyIncidentDigest: () => Effect.succeed(noPushes),
+					testPage: () => Effect.succeed({ ...noPushes, configured: true }),
+					pageMember: (page) =>
+						Effect.sync(() => memberPages?.push(page)).pipe(
+							Effect.as({
+								...noPushes,
+								...(memberPagesApple?.down === true ? { failed: 1 } : undefined),
+								sent: memberPagesFail === true || memberPagesApple?.down === true ? 0 : 1,
+								unregistered:
+									memberPagesFail === true && memberPagesUnconfigured !== true ? 1 : 0,
+								configured: memberPagesUnconfigured !== true,
+							}),
+						),
 					refreshWidgets: () => Effect.succeed(noPushes),
 				})
 	const configLive = makeConfig()
@@ -307,6 +367,10 @@ export const makeLayer = (
 	)
 	const emailLive = Layer.succeed(EmailService, emailStub ?? stubEmailService())
 	const orgMembersLive = Layer.succeed(OrgMembersService, stubOrgMembersService(members))
+	const orgProductLive =
+		orgLinks === undefined
+			? OrgProductService.layer.pipe(Layer.provide(envLive))
+			: OrgProductService.fixed(orgLinks)
 	const orgChSettingsLive = OrgClickHouseSettingsService.layer.pipe(
 		Layer.provide(Layer.mergeAll(envLive, databaseLive, edgeCacheLive)),
 	)
@@ -322,6 +386,7 @@ export const makeLayer = (
 				linearIssuesLive,
 				emailLive,
 				orgMembersLive,
+				orgProductLive,
 			),
 		),
 	)
@@ -334,7 +399,10 @@ export const makeLayer = (
 
 	const memberNotifierLive = Layer.effect(AlertMemberNotifier, AlertMemberNotifier.make).pipe(
 		Layer.provide(chatAlertPoster),
-		Layer.provide(Layer.mergeAll(envLive, databaseLive, runtimeLive, emailLive, orgMembersLive)),
+		Layer.provide(mobilePushLive),
+		Layer.provide(
+			Layer.mergeAll(envLive, databaseLive, runtimeLive, emailLive, orgMembersLive, orgProductLive),
+		),
 	)
 	const alertsLive = Layer.effect(AlertsService, AlertsService.make).pipe(
 		Layer.provide(InvestigationStarter.layer),
@@ -371,9 +439,15 @@ export const makeLayer = (
 				Layer.effect(CostBudgetSource, CostBudgetSource.make).pipe(
 					Layer.provide(Layer.mergeAll(databaseLive, warehouseLive, queryEngineLive)),
 				),
+				orgProductLive,
 			),
 		),
-		Layer.provide(chatSessions === undefined ? Layer.empty : Layer.succeed(ChatSessions, chatSessions)),
+		Layer.provide(
+			Layer.mergeAll(
+				chatSessions === undefined ? Layer.empty : Layer.succeed(ChatSessions, chatSessions),
+				engineFlagsLive,
+			),
+		),
 	)
 	const alertSilencesLive = AlertSilencesService.layer.pipe(
 		Layer.provide(Layer.mergeAll(databaseLive, runtimeLive)),
@@ -381,12 +455,27 @@ export const makeLayer = (
 	const alertMaintenanceWindowsLive = AlertMaintenanceWindowsService.layer.pipe(
 		Layer.provide(Layer.mergeAll(databaseLive, runtimeLive)),
 	)
+	const alertFlowRunnerLive = Layer.effect(AlertFlowRunner, AlertFlowRunner.make).pipe(
+		Layer.provide(Layer.mergeAll(alertsLive, warehouseLive, databaseLive, runtimeLive)),
+		Layer.provide(InvestigationStarter.layer),
+		Layer.provide(chatSessions === undefined ? Layer.empty : Layer.succeed(ChatSessions, chatSessions)),
+		Layer.provide(databaseLive),
+	)
+	const alertFlowsLive = AlertFlowsService.layer.pipe(
+		Layer.provide(Layer.mergeAll(databaseLive, runtimeLive, alertsLive, engineFlagsLive)),
+	)
+	const alertFlowBacktestLive = Layer.effect(AlertFlowBacktestService, AlertFlowBacktestService.make).pipe(
+		Layer.provide(Layer.mergeAll(databaseLive, runtimeLive, warehouseLive, alertFlowsLive)),
+	)
 	return Layer.mergeAll(
 		alertDestinationsLive,
 		alertReadModelsLive,
 		alertRulesLive,
 		alertSilencesLive,
 		alertMaintenanceWindowsLive,
+		alertFlowsLive,
+		alertFlowBacktestLive,
+		alertFlowRunnerLive,
 		alertsLive,
 	).pipe(Layer.provideMerge(Layer.succeed(FetchHttpClient.Fetch, fetchImpl)))
 }
@@ -411,8 +500,8 @@ export const asOrgId = Schema.decodeUnknownSync(OrgId)
 export const asUserId = Schema.decodeUnknownSync(UserId)
 export const asRoleName = Schema.decodeUnknownSync(RoleName)
 
-export const adminRoles = [asRoleName("root")]
-export const memberRoles = [asRoleName("org:member")]
+export const adminGrants = Policy.grantsOf([asRoleName("root")])
+export const memberGrants = Policy.grantsOf([asRoleName("org:member")])
 
 export const createWebhookDestination = (
 	alerts: AlertServices,
@@ -422,7 +511,7 @@ export const createWebhookDestination = (
 	alerts.createDestination(
 		orgId,
 		userId,
-		adminRoles,
+		adminGrants,
 		new WebhookAlertDestinationConfig({
 			type: "webhook",
 			name: "Primary webhook",
@@ -444,7 +533,7 @@ export const createErrorRateRule = (
 	alerts.createRule(
 		orgId,
 		userId,
-		adminRoles,
+		adminGrants,
 		new AlertRuleUpsertRequest({
 			name,
 			severity: "critical",

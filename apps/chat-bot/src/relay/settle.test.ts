@@ -155,6 +155,7 @@ const session = (options?: {
 		holdsTurn: () => Promise.resolve(false),
 		endTurn: () => Promise.resolve(),
 		abort: () => Promise.resolve(),
+		erase: () => Promise.resolve(false),
 		settleProposal: () => Promise.resolve("unknown"),
 		beginTurn: (input) => Promise.resolve({ cursor: 0, messageId: input.messageId, turnMessageId: "a1" }),
 		subscribe: () => Promise.resolve(options?.open === true ? sse(turn.slice(0, 3), true) : sse(turn)),
@@ -373,4 +374,34 @@ describe("settling a relayed turn", () => {
 	it("drops a checkpoint this build cannot read", () => {
 		expect(decodeRelayTurnCheckpoint({ sessionId: SESSION_ID, messages: "m1" })).toEqual(Option.none())
 	})
+
+	it.effect("stops paging once a full page contains this turn's turn-end", () =>
+		Effect.gen(function* () {
+			const chat = platform("p")
+			const stored = storage()
+			let sinceCalls = 0
+			const fullPage: Array<ChatEvent> = [
+				...Array.from({ length: 498 }, (_, i) =>
+					event(i + 1, {
+						type: "text-delta",
+						messageId: "a1",
+						text: i === 0 ? "done" : "",
+					}),
+				),
+				event(499, { type: "turn-end", messageId: "a1", reason: "stop" }),
+				// Trailing event from a later turn makes the page hit the 500-event cap.
+				event(500, { type: "user-message", id: "later-u", text: "next question" }),
+			]
+			const stub: ChatSessionStub = {
+				...session(),
+				since: async (cursor) => {
+					sinceCalls += 1
+					return cursor === 0 ? fullPage : []
+				},
+			}
+			const outcome = yield* settleRelayedTurn(checkpointOf(["p1"]), ports(chat.outbound, stub, stored))
+			expect(outcome).toBe("done")
+			expect(sinceCalls).toBe(1)
+		}),
+	)
 })

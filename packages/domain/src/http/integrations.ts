@@ -1,5 +1,5 @@
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
-import { Schema, String as Str } from "effect"
+import { Effect, Schema, String as Str } from "effect"
 import {
 	AwsAccountId,
 	GcpProjectId,
@@ -32,10 +32,15 @@ import {
 } from "./vcs"
 
 import { GcpCloudSqlSettings } from "../gcp"
+import {
+	GithubAuditCategoryChanges,
+	GithubAuditCategoryStates,
+	githubAuditCategoryStates,
+} from "../github-audit"
 export { GcpCloudSqlSettings } from "../gcp"
 
 import { SupabaseAdvisorLint, SupabaseLogDrainSummary, SupabaseTopQuery } from "../supabase"
-import { AnalystAccess } from "./analyst-access"
+import { EndpointAccess, handlerChecks, requires } from "./endpoint-access"
 export {
 	SupabaseAdvisorKind,
 	SupabaseAdvisorLevel,
@@ -71,7 +76,7 @@ export const IntegrationReturnPath = Schema.String.check(
 			"Relative path in the Maple dashboard to send the user back to, e.g. `/integrations?connected=1`. Absolute URLs and schemes are rejected.",
 	}),
 )
-export type IntegrationReturnPath = Schema.Schema.Type<typeof IntegrationReturnPath>
+export type IntegrationReturnPath = typeof IntegrationReturnPath.Type
 
 /**
  * Runtime guard for the same rule, for values read back out of storage — rows
@@ -902,7 +907,7 @@ export const GithubConnectionState = Schema.Literals([
 	"suspended",
 	"not_connected",
 ]).annotate({ identifier: "@maple/GithubConnectionState", title: "GitHub Connection State" })
-export type GithubConnectionState = Schema.Schema.Type<typeof GithubConnectionState>
+export type GithubConnectionState = typeof GithubConnectionState.Type
 
 export class GithubIntegrationStatus extends Schema.Class<GithubIntegrationStatus>("GithubIntegrationStatus")(
 	{
@@ -915,6 +920,13 @@ export class GithubIntegrationStatus extends Schema.Class<GithubIntegrationStatu
 		repositorySelection: Schema.NullOr(VcsRepoSelection),
 		/** Whether GitHub Actions runs become traces. True before the org has connected. */
 		ciTracesEnabled: Schema.Boolean,
+		/** Whether organization and repository changes go to the Security audit log. True before the org has connected. */
+		auditLogEnabled: Schema.Boolean,
+		/** Whether each audit category is collected, its default before the org has connected. */
+		auditCategories: GithubAuditCategoryStates.pipe(
+			// An API from before the categories sends none: every category reads as its default.
+			Schema.withDecodingDefaultKey(Effect.sync(() => githubAuditCategoryStates({}))),
+		),
 		repositoryDiscovery: Schema.NullOr(VcsRepositoryDiscovery),
 		repositories: Schema.Array(GithubRepoSummary),
 	},
@@ -986,6 +998,31 @@ export class GithubSetCiTracesResponse extends Schema.Class<GithubSetCiTracesRes
 	"GithubSetCiTracesResponse",
 )({
 	enabled: Schema.Boolean,
+}) {}
+
+export class GithubSetAuditLogRequest extends Schema.Class<GithubSetAuditLogRequest>(
+	"GithubSetAuditLogRequest",
+)({
+	enabled: Schema.Boolean,
+}) {}
+
+export class GithubSetAuditLogResponse extends Schema.Class<GithubSetAuditLogResponse>(
+	"GithubSetAuditLogResponse",
+)({
+	enabled: Schema.Boolean,
+}) {}
+
+/** Turns the sent audit categories on or off; categories not sent keep their state. */
+export class GithubSetAuditCategoriesRequest extends Schema.Class<GithubSetAuditCategoriesRequest>(
+	"GithubSetAuditCategoriesRequest",
+)({
+	categories: GithubAuditCategoryChanges,
+}) {}
+
+export class GithubSetAuditCategoriesResponse extends Schema.Class<GithubSetAuditCategoriesResponse>(
+	"GithubSetAuditCategoriesResponse",
+)({
+	categories: GithubAuditCategoryStates,
 }) {}
 
 export class GithubSetPrReviewRequest extends Schema.Class<GithubSetPrReviewRequest>(
@@ -1118,7 +1155,7 @@ export const GcpResource = Schema.Struct({
 	/** A Cloud SQL instance's settings; null for every other type, and until the sync reads them. */
 	details: Schema.NullOr(GcpCloudSqlSettings),
 })
-export type GcpResource = Schema.Schema.Type<typeof GcpResource>
+export type GcpResource = typeof GcpResource.Type
 
 export class GcpResourcesResponse extends Schema.Class<GcpResourcesResponse>("GcpResourcesResponse")({
 	/** The first `GCP_RESOURCES_LIMIT` resources matching the filter, by asset type and name. */
@@ -1171,8 +1208,52 @@ export class RailwayDisconnectResponse extends Schema.Class<RailwayDisconnectRes
 	disconnected: Schema.Boolean,
 }) {}
 
+/** Connection state of the Fleet integration (one server per org, read with an API token). */
+/**
+ * How Maple names a Fleet server everywhere (card, inventory, audit log): the organization it
+ * reports, trimmed, else its host.
+ */
+export const fleetServerName = (server: {
+	readonly organizationName: string | null
+	readonly baseUrl: string
+}): string => {
+	const name = server.organizationName === null ? "" : Str.trim(server.organizationName)
+	if (!Str.isEmpty(name)) return name
+	return URL.canParse(server.baseUrl) ? new URL(server.baseUrl).host : server.baseUrl
+}
+
+export class FleetIntegrationStatus extends Schema.Class<FleetIntegrationStatus>("FleetIntegrationStatus")({
+	connected: Schema.Boolean,
+	/** The server's base URL as stored. */
+	baseUrl: Schema.NullOr(Schema.String),
+	organizationName: Schema.NullOr(Schema.String),
+	apiUserName: Schema.NullOr(Schema.String),
+	/** The token user's global role in Fleet (`observer`, `admin`, ...). */
+	apiUserRole: Schema.NullOr(Schema.String),
+	serverVersion: Schema.NullOr(Schema.String),
+	/** `free` or `premium`. */
+	licenseTier: Schema.NullOr(Schema.String),
+	connectedByUserId: Schema.NullOr(UserId),
+	connectedAt: Schema.NullOr(Schema.Number),
+	/** True when Fleet rejected the stored token; polling is paused until a new one is saved. */
+	authFailed: Schema.Boolean,
+	lastSyncedAt: Schema.NullOr(Schema.Number),
+	lastError: Schema.NullOr(Schema.String),
+}) {}
+
+export class FleetConnectRequest extends Schema.Class<FleetConnectRequest>("FleetConnectRequest")({
+	url: Schema.String.check(Schema.isTrimmed(), Schema.isMinLength(4), Schema.isMaxLength(2048)),
+	token: Schema.String.check(Schema.isTrimmed(), Schema.isMinLength(8), Schema.isMaxLength(2048)),
+}) {}
+
+export class FleetDisconnectResponse extends Schema.Class<FleetDisconnectResponse>("FleetDisconnectResponse")(
+	{
+		disconnected: Schema.Boolean,
+	},
+) {}
+
 export const VercelProjectScope = Schema.Literals(["all", "some"])
-export type VercelProjectScope = Schema.Schema.Type<typeof VercelProjectScope>
+export type VercelProjectScope = typeof VercelProjectScope.Type
 
 export const VercelDrainStatusValue = Schema.Literals([
 	"enabled",
@@ -1181,14 +1262,14 @@ export const VercelDrainStatusValue = Schema.Literals([
 	"missing",
 	"unknown",
 ])
-export type VercelDrainStatusValue = Schema.Schema.Type<typeof VercelDrainStatusValue>
+export type VercelDrainStatusValue = typeof VercelDrainStatusValue.Type
 
 /** What the last check of one drain found (stored on the connection row). */
 export const VercelDrainState = Schema.Struct({
 	status: VercelDrainStatusValue,
 	lastError: Schema.NullOr(Schema.String),
 })
-export type VercelDrainState = Schema.Schema.Type<typeof VercelDrainState>
+export type VercelDrainState = typeof VercelDrainState.Type
 
 const VercelProjectIds = Schema.Array(
 	Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)),
@@ -1720,13 +1801,14 @@ export class IntegrationsApiGroup extends HttpApiGroup.make("integrations")
 		HttpApiEndpoint.get("linearTeams", "/linear/teams", {
 			success: LinearTeamsListResponse,
 			error: [
+				IntegrationsForbiddenError,
 				IntegrationsValidationError,
 				IntegrationsNotConnectedError,
 				IntegrationsRevokedError,
 				IntegrationsUpstreamError,
 				IntegrationsPersistenceError,
 			],
-		}),
+		}).annotate(EndpointAccess, handlerChecks("alerts:manage", "integrations:manage")),
 	)
 	.add(
 		// Read by the next delivery; nothing is set up in Linear for them.
@@ -1760,6 +1842,7 @@ export class IntegrationsApiGroup extends HttpApiGroup.make("integrations")
 		HttpApiEndpoint.get("searchConsoleSites", "/google-search-console/sites", {
 			success: SearchConsoleAvailableSitesResponse,
 			error: [
+				IntegrationsForbiddenError,
 				IntegrationsNotConnectedError,
 				IntegrationsRevokedError,
 				IntegrationsValidationError,
@@ -1767,7 +1850,7 @@ export class IntegrationsApiGroup extends HttpApiGroup.make("integrations")
 				IntegrationsUpstreamError,
 				IntegrationsPersistenceError,
 			],
-		}),
+		}).annotate(EndpointAccess, handlerChecks("integrations:manage")),
 	)
 	.add(
 		HttpApiEndpoint.put("searchConsoleSaveSites", "/google-search-console/sites", {
@@ -1802,7 +1885,7 @@ export class IntegrationsApiGroup extends HttpApiGroup.make("integrations")
 		HttpApiEndpoint.post("infraSurfaces", "/infra-surfaces", {
 			payload: InfraPresenceRequest,
 			success: InfraSurfacesResponse,
-		}).annotate(AnalystAccess, "read"),
+		}).annotate(EndpointAccess, requires("telemetry:read")),
 	)
 	.add(
 		HttpApiEndpoint.get("cloudflareStatus", "/cloudflare/status", {
@@ -1814,7 +1897,7 @@ export class IntegrationsApiGroup extends HttpApiGroup.make("integrations")
 		HttpApiEndpoint.get("cloudflareUsage", "/cloudflare/usage", {
 			success: CloudflareUsageResponse,
 			error: IntegrationsPersistenceError,
-		}),
+		}).annotate(EndpointAccess, requires("telemetry:read")),
 	)
 	.add(
 		HttpApiEndpoint.post("cloudflareTopTraffic", "/cloudflare/top-traffic", {
@@ -1827,7 +1910,7 @@ export class IntegrationsApiGroup extends HttpApiGroup.make("integrations")
 				IntegrationsUpstreamError,
 				IntegrationsPersistenceError,
 			],
-		}).annotate(AnalystAccess, "read"),
+		}).annotate(EndpointAccess, requires("telemetry:read")),
 	)
 	.add(
 		HttpApiEndpoint.post("cloudflareStart", "/cloudflare/start", {
@@ -1875,7 +1958,7 @@ export class IntegrationsApiGroup extends HttpApiGroup.make("integrations")
 		HttpApiEndpoint.get("cloudflareHyperdrives", "/cloudflare/hyperdrive", {
 			success: CloudflareHyperdrivesResponse,
 			error: IntegrationsPersistenceError,
-		}),
+		}).annotate(EndpointAccess, requires("telemetry:read")),
 	)
 	.add(
 		HttpApiEndpoint.get("railwayStatus", "/railway/status", {
@@ -1906,6 +1989,26 @@ export class IntegrationsApiGroup extends HttpApiGroup.make("integrations")
 	.add(
 		HttpApiEndpoint.delete("railwayDisconnect", "/railway", {
 			success: RailwayDisconnectResponse,
+			error: [IntegrationsForbiddenError, IntegrationsPersistenceError],
+		}),
+	)
+	.add(
+		HttpApiEndpoint.get("fleetStatus", "/fleet/status", {
+			success: FleetIntegrationStatus,
+			error: IntegrationsPersistenceError,
+		}),
+	)
+	.add(
+		// Checks the token against the server (its user, version and settings) before storing it.
+		HttpApiEndpoint.put("fleetConnect", "/fleet", {
+			payload: FleetConnectRequest,
+			success: FleetIntegrationStatus,
+			error: [IntegrationsForbiddenError, IntegrationsValidationError, IntegrationsPersistenceError],
+		}),
+	)
+	.add(
+		HttpApiEndpoint.delete("fleetDisconnect", "/fleet", {
+			success: FleetDisconnectResponse,
 			error: [IntegrationsForbiddenError, IntegrationsPersistenceError],
 		}),
 	)
@@ -1949,11 +2052,12 @@ export class IntegrationsApiGroup extends HttpApiGroup.make("integrations")
 		}),
 	)
 	.add(
+		// Query insights are the project's query telemetry.
 		HttpApiEndpoint.get("supabaseProjectInsights", "/supabase/projects/:ref/insights", {
 			params: { ref: SupabaseProjectRef },
 			success: SupabaseProjectInsights,
 			error: [IntegrationsNotFoundError, IntegrationsPersistenceError],
-		}),
+		}).annotate(EndpointAccess, requires("telemetry:read")),
 	)
 	.add(
 		HttpApiEndpoint.delete("supabaseDisconnect", "/supabase", {
@@ -2030,7 +2134,7 @@ export class IntegrationsApiGroup extends HttpApiGroup.make("integrations")
 			}),
 			success: VercelDeploymentsResponse,
 			error: IntegrationsPersistenceError,
-		}),
+		}).annotate(EndpointAccess, requires("telemetry:read")),
 	)
 	.add(
 		// The inventory behind Infrastructure -> Google Cloud. Connectors are public v2
@@ -2044,7 +2148,7 @@ export class IntegrationsApiGroup extends HttpApiGroup.make("integrations")
 			}),
 			success: GcpResourcesResponse,
 			error: IntegrationsPersistenceError,
-		}),
+		}).annotate(EndpointAccess, requires("telemetry:read")),
 	)
 	.add(
 		HttpApiEndpoint.get("githubStatus", "/github/status", {
@@ -2054,11 +2158,13 @@ export class IntegrationsApiGroup extends HttpApiGroup.make("integrations")
 	)
 	.add(
 		// Finishes any OAuth / app-install return for the signed-in caller (see `oauth-return.ts`).
-		// Failures come back as an `error` status with display copy, like the old callback page.
+		// Failures come back as an `error` status with display copy, like the old callback page. The
+		// handler checks the flow's permission: a chat identity link is the caller's own account.
 		HttpApiEndpoint.post("oauthComplete", "/oauth/complete", {
 			payload: OAuthCompleteRequest,
 			success: OAuthCompleteResponse,
-		}),
+			error: IntegrationsForbiddenError,
+		}).annotate(EndpointAccess, handlerChecks("integrations:manage", "devices:connect")),
 	)
 	.add(
 		HttpApiEndpoint.post("githubStart", "/github/start", {
@@ -2120,6 +2226,22 @@ export class IntegrationsApiGroup extends HttpApiGroup.make("integrations")
 		}),
 	)
 	.add(
+		// Org-wide opt-out of GitHub events in the Security audit log. Admin only.
+		HttpApiEndpoint.put("githubSetAuditLog", "/github/audit-log", {
+			payload: GithubSetAuditLogRequest,
+			success: GithubSetAuditLogResponse,
+			error: [IntegrationsForbiddenError, IntegrationsValidationError, IntegrationsPersistenceError],
+		}),
+	)
+	.add(
+		// Which GitHub audit categories the org collects. Admin only.
+		HttpApiEndpoint.put("githubSetAuditCategories", "/github/audit-categories", {
+			payload: GithubSetAuditCategoriesRequest,
+			success: GithubSetAuditCategoriesResponse,
+			error: [IntegrationsForbiddenError, IntegrationsValidationError, IntegrationsPersistenceError],
+		}),
+	)
+	.add(
 		// Per-repository opt-in to the pull request review. Admin only,
 		// like every other write on the integration.
 		HttpApiEndpoint.put("githubSetPrReview", "/github/repositories/:repositoryId/pr-review", {
@@ -2129,7 +2251,7 @@ export class IntegrationsApiGroup extends HttpApiGroup.make("integrations")
 			payload: GithubSetPrReviewRequest,
 			success: GithubSetPrReviewResponse,
 			error: [IntegrationsForbiddenError, IntegrationsValidationError, IntegrationsPersistenceError],
-		}),
+		}).annotate(EndpointAccess, handlerChecks("code_review:configure", "code_review:auto_approve")),
 	)
 	.add(
 		// A repository's review settings. Read by any member, written by admins.
@@ -2161,7 +2283,7 @@ export class IntegrationsApiGroup extends HttpApiGroup.make("integrations")
 					IntegrationsPersistenceError,
 				],
 			},
-		),
+		).annotate(EndpointAccess, handlerChecks("code_review:configure", "code_review:auto_approve")),
 	)
 	.add(
 		// Organization-wide review settings: the model and the rules every repository inherits. Read by any member, written by admins.
@@ -2175,7 +2297,7 @@ export class IntegrationsApiGroup extends HttpApiGroup.make("integrations")
 			payload: GithubPrReviewSettingsRequest,
 			success: GithubPrReviewSettingsResponse,
 			error: [IntegrationsForbiddenError, IntegrationsValidationError, IntegrationsPersistenceError],
-		}),
+		}).annotate(EndpointAccess, handlerChecks("code_review:configure", "code_review:auto_approve")),
 	)
 	.add(
 		// Vendor-neutral: resolves a commit by SHA across all connected providers.
@@ -2194,7 +2316,7 @@ export class IntegrationsApiGroup extends HttpApiGroup.make("integrations")
 				IntegrationsUpstreamError,
 				IntegrationsPersistenceError,
 			],
-		}),
+		}).annotate(EndpointAccess, requires("telemetry:read")),
 	)
 	.add(
 		// Bulk sibling of vcsCommitDetail, for list views that would otherwise
@@ -2208,7 +2330,7 @@ export class IntegrationsApiGroup extends HttpApiGroup.make("integrations")
 			}),
 			success: VcsCommitDetailsResponse,
 			error: [IntegrationsNotConnectedError, IntegrationsUpstreamError, IntegrationsPersistenceError],
-		}),
+		}).annotate(EndpointAccess, requires("telemetry:read")),
 	)
 	.add(
 		// `ranges` is `base..head` pairs, comma-separated, answered in request order.
@@ -2224,7 +2346,7 @@ export class IntegrationsApiGroup extends HttpApiGroup.make("integrations")
 			}),
 			success: VcsCommitRangesResponse,
 			error: [IntegrationsPersistenceError],
-		}),
+		}).annotate(EndpointAccess, requires("telemetry:read")),
 	)
 	.add(
 		// Scoped to one repository the org has connected, so the picker's options can
@@ -2247,7 +2369,8 @@ export class IntegrationsApiGroup extends HttpApiGroup.make("integrations")
 				IntegrationsUpstreamError,
 				IntegrationsPersistenceError,
 			],
-		}),
+		}).annotate(EndpointAccess, requires("telemetry:read")),
 	)
 	.prefix("/internal/integrations")
-	.middleware(SessionAuthorization) {}
+	.middleware(SessionAuthorization)
+	.annotate(EndpointAccess, handlerChecks("integrations:manage")) {}

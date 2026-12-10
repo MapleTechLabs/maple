@@ -4,7 +4,7 @@ import type {
 	Endpoint,
 	EndpointDetail,
 	StatusRow,
-} from "../page/services/detail/model-tabs"
+} from "../pages/service-detail/data"
 import { Array as Arr, Record as Rec } from "effect"
 
 // `/lab/service-api`: the ingest service's API tab over 12 hours of production numbers

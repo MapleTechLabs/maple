@@ -258,6 +258,17 @@ describe("checkpoint IDs and strict parsers", () => {
 		const wrong = newCheckpointId()
 		ok(wrong !== id)
 		throwsMessage(() => parseCheckpointManifest(manifest(id), wrong), /does not match/)
+		// A pattern-shaped but impossible day would make the retained-days comparison throw later.
+		const withRetainedOn = (countedOn: string) => {
+			const base = manifest(id)
+			return {
+				...base,
+				validation: { ...(base.validation as object), retained: { countedOn, tables: {} } },
+			}
+		}
+		strictEqual(parseCheckpointManifest(withRetainedOn("2026-02-28"), id).checkpointId, id)
+		throws(() => parseCheckpointManifest(withRetainedOn("2026-99-99"), id))
+		throws(() => parseCheckpointManifest(withRetainedOn("2026-02-30"), id))
 		throwsMessage(
 			() => parseCheckpointManifest({ ...manifest(id), backupRelativePath: "../escape" }, id),
 			/backup path/,
@@ -412,7 +423,10 @@ describe("checkpoint state resolution", () => {
 
 			// The registry, and restore of `current`, both still work.
 			strictEqual((await readCheckpointState(dataDir)).previous, stale)
-			deepStrictEqual(await checkpointAvailability(dataDir), { available: true, checkpointId: current })
+			deepStrictEqual(await Effect.runPromise(checkpointAvailability(dataDir)), {
+				available: true,
+				checkpointId: current,
+			})
 			// Restoring the stale one itself is still refused by the build gate.
 			await rejects(resolveCheckpoint(dataDir, "previous"), /checkpoint schema mismatch/)
 			strictEqual(
@@ -427,7 +441,7 @@ describe("checkpoint state resolution", () => {
 			const stale = newCheckpointId()
 			writeSnapshot(dataDir, stale, undefined, OLDER_BUILD_SCHEMA)
 			writeState(dataDir, stale)
-			const availability = await checkpointAvailability(dataDir)
+			const availability = await Effect.runPromise(checkpointAvailability(dataDir))
 			strictEqual(availability.available, false)
 			strictEqual(availability.available === false && availability.reason, "other_build")
 			strictEqual(
@@ -473,22 +487,28 @@ describe("checkpoint state resolution", () => {
 	it("reports checkpoint availability so recovery advice can name a command that works", async () => {
 		await withDataDir(async (dataDir) => {
 			// Never checkpointed: the ordinary state, not a fault.
-			deepStrictEqual(await checkpointAvailability(dataDir), { available: false, reason: "none" })
+			deepStrictEqual(await Effect.runPromise(checkpointAvailability(dataDir)), {
+				available: false,
+				reason: "none",
+			})
 
 			const current = newCheckpointId()
 			writeSnapshot(dataDir, current)
 			writeState(dataDir, current, null)
-			deepStrictEqual(await checkpointAvailability(dataDir), { available: true, checkpointId: current })
+			deepStrictEqual(await Effect.runPromise(checkpointAvailability(dataDir)), {
+				available: true,
+				checkpointId: current,
+			})
 
 			// Present but unreadable state is "unusable", never silently "none".
 			writeFileSync(checkpointStatePath(dataDir), "{bad json")
-			const corrupt = await checkpointAvailability(dataDir)
+			const corrupt = await Effect.runPromise(checkpointAvailability(dataDir))
 			strictEqual(corrupt.available, false)
 			strictEqual(corrupt.available === false ? corrupt.reason : undefined, "unusable")
 
 			// Snapshot data beside a missing state file is a fault too.
 			rmSync(checkpointStatePath(dataDir))
-			const orphaned = await checkpointAvailability(dataDir)
+			const orphaned = await Effect.runPromise(checkpointAvailability(dataDir))
 			strictEqual(orphaned.available === false ? orphaned.reason : undefined, "unusable")
 		})
 	})
@@ -1220,6 +1240,45 @@ describe("checkpoint create failures", () => {
 			ok(error._tag === "@maple/cli/CheckpointCreateError" && error.stage === "backup")
 		})
 	})
+
+	it("refuses with an expected outcome and an Ok span while another live process holds the store", async () => {
+		await withDataDir(async (dataDir) => {
+			// The parent process is alive and is not us: a concurrent `maple checkpoint`.
+			const lockPath = `${dataDir}.maple-maintenance-lock`
+			mkdirSync(lockPath, { mode: 0o700 })
+			writeFileSync(join(lockPath, "owner.json"), JSON.stringify({ pid: process.ppid }))
+			// The refusal comes before any BACKUP request.
+			const unreachable = HttpClient.make((request) =>
+				Effect.succeed(
+					HttpClientResponse.fromWeb(request, new Response("unexpected", { status: 500 })),
+				),
+			)
+			const spans: Array<Tracer.NativeSpan> = []
+			const tracer = Tracer.make({
+				span(options) {
+					const span = new Tracer.NativeSpan(options)
+					spans.push(span)
+					return span
+				},
+			})
+			const error = await Effect.runPromise(
+				Effect.flip(
+					createCheckpoint({ dataDir, host: "127.0.0.1", port: 1 }).pipe(
+						Effect.provideService(HttpClient.HttpClient, unreachable),
+						Effect.withTracer(tracer),
+					),
+				),
+			)
+			strictEqual(error._tag, "@maple/cli/CheckpointPreconditionError")
+			match(error.message, /another Maple maintenance operation is active/)
+			const create = Arr.findFirst(spans, (span) => span.name === "CheckpointService.create")
+			ok(Option.isSome(create))
+			const status = create.value.status
+			ok(status._tag === "Ended" && Exit.isSuccess(status.exit))
+			// The holder's lock is left alone.
+			ok(existsSync(join(lockPath, "owner.json")))
+		})
+	})
 })
 
 describe("maintenance operations", () => {
@@ -1282,33 +1341,37 @@ describe("durable filesystem primitives", () => {
 	it("atomically replaces a file and syncs a directory on this platform", async () => {
 		await withDataDir(async (dataDir) => {
 			const path = join(dataDir, "state.json")
-			await durableWrite(path, "old\n")
-			await durableWrite(path, "new\n")
+			await Effect.runPromise(durableWrite(path, "old\n"))
+			await Effect.runPromise(durableWrite(path, "new\n"))
 			strictEqual(readFileSync(path, "utf8"), "new\n")
 			strictEqual(lstatSync(path).mode & 0o777, 0o600)
-			await syncDirectory(dataDir)
+			await Effect.runPromise(syncDirectory(dataDir))
 		})
 	})
 
 	it("leaves the old destination intact when injected before file sync or rename", async () => {
 		await withDataDir(async (dataDir) => {
 			const path = join(dataDir, "state.json")
-			await durableWrite(path, "old\n")
+			await Effect.runPromise(durableWrite(path, "old\n"))
 			await rejects(
-				durableWrite(path, "new\n", {
-					beforeFileSync: () => {
-						throw new Error("sync fault")
-					},
-				}),
+				Effect.runPromise(
+					durableWrite(path, "new\n", {
+						beforeFileSync: () => {
+							throw new Error("sync fault")
+						},
+					}),
+				),
 				/sync fault/,
 			)
 			strictEqual(readFileSync(path, "utf8"), "old\n")
 			await rejects(
-				durableWrite(path, "new\n", {
-					beforeRename: () => {
-						throw new Error("rename fault")
-					},
-				}),
+				Effect.runPromise(
+					durableWrite(path, "new\n", {
+						beforeRename: () => {
+							throw new Error("rename fault")
+						},
+					}),
+				),
 				/rename fault/,
 			)
 			strictEqual(readFileSync(path, "utf8"), "old\n")
@@ -1328,8 +1391,8 @@ describe("durable filesystem primitives", () => {
 			const outside = join(dirname(dataDir), "outside.txt")
 			writeFileSync(outside, "outside")
 			symlinkSync(outside, join(dataDir, "link"))
-			await rejects(syncTree(dataDir), /non-file checkpoint entry/)
-			await syncTree(dataDir, { allowSymlinks: true })
+			await rejects(Effect.runPromise(syncTree(dataDir)), /non-file checkpoint entry/)
+			await Effect.runPromise(syncTree(dataDir, { allowSymlinks: true }))
 			ok(existsSync(outside))
 		})
 	})

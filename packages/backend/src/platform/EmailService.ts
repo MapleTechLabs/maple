@@ -1,4 +1,4 @@
-import { Context, Duration, Effect, Layer, Option, Schema } from "effect"
+import { Context, Duration, Effect, Layer, Option, Schema, String as Str } from "effect"
 import { EmailSender } from "./bindings"
 import { Env } from "./Env"
 
@@ -8,6 +8,8 @@ class EmailDeliveryError extends Schema.TaggedError<EmailDeliveryError>()(
 ) {}
 
 export interface EmailSendOptions {
+	/** The sender's display name (a product's); the address stays `EMAIL_FROM`'s. */
+	readonly fromName?: string
 	readonly replyTo?: string
 	/** Extra MIME headers, e.g. `List-Unsubscribe`. */
 	readonly headers?: Readonly<Record<string, string>>
@@ -24,6 +26,15 @@ export interface EmailServiceApi {
 }
 
 const EMAIL_TIMEOUT = Duration.seconds(15)
+
+/**
+ * `EMAIL_FROM` (`Maple <notifications@…>` or a bare address) under another display name, quoted so
+ * a comma or other special character in it stays one name (product names hold no quotes).
+ */
+export const senderWithName = (emailFrom: string, name: string): string => {
+	const address = /<([^>]+)>/.exec(emailFrom)?.[1] ?? emailFrom
+	return `"${name}" <${Str.trim(address)}>`
+}
 
 export class EmailService extends Context.Service<EmailService, EmailServiceApi>()(
 	"@maple/backend/lib/EmailService",
@@ -65,25 +76,25 @@ export class EmailService extends Context.Service<EmailService, EmailServiceApi>
 					})
 				}
 
-				const result = yield* sender.value
-					.send({ from: fromEmail, to, subject, html, ...options })
-					.pipe(
-						Effect.mapError(
-							(error) =>
+				const { fromName, ...sendOptions } = options ?? {}
+				const from = fromName === undefined ? fromEmail : senderWithName(fromEmail, fromName)
+				const result = yield* sender.value.send({ from, to, subject, html, ...sendOptions }).pipe(
+					Effect.mapError(
+						(error) =>
+							new EmailDeliveryError({
+								message: `Cloudflare Email send failed: ${error.message}`,
+							}),
+					),
+					Effect.timeoutOrElse({
+						duration: EMAIL_TIMEOUT,
+						orElse: () =>
+							Effect.fail(
 								new EmailDeliveryError({
-									message: `Cloudflare Email send failed: ${error.message}`,
+									message: "Cloudflare Email send timed out after 15s",
 								}),
-						),
-						Effect.timeoutOrElse({
-							duration: EMAIL_TIMEOUT,
-							orElse: () =>
-								Effect.fail(
-									new EmailDeliveryError({
-										message: "Cloudflare Email send timed out after 15s",
-									}),
-								),
-						}),
-					)
+							),
+					}),
+				)
 
 				yield* Effect.annotateCurrentSpan("maple.email.message_id", result.messageId)
 				yield* Effect.logInfo("Email sent successfully").pipe(

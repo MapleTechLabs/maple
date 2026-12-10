@@ -15,6 +15,7 @@ export const jsonFormatRequested = (argv: ReadonlyArray<string> = process.argv):
 
 export const writeJson = (value: unknown): Effect.Effect<void> =>
 	encodeJsonPrettyEffect(value).pipe(
+		// oxlint-disable-next-line maple/no-effect-or-die -- encoding plain data to JSON cannot fail
 		Effect.orDie,
 		Effect.flatMap((text) =>
 			Effect.sync(() => {

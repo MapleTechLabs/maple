@@ -1,4 +1,6 @@
 import type { TraceId, SpanId } from "@maple/domain"
+import type { LogPattern } from "@maple/query-client/log-patterns"
+export type { LogPattern }
 
 export interface TimeRange {
 	readonly startTime: string
@@ -65,6 +67,8 @@ export interface SearchTracesOutput {
 		readonly offset: number
 		readonly limit: number
 		readonly hasMore: boolean
+		/** Warehouse offset for the next page when `hasMore` is true (accounts for skipped invalid rows). */
+		readonly nextOffset?: number
 	}
 	/** Set when the window before this time did not finish: only `[coveredFrom, end]` was read. */
 	readonly coveredFrom?: string
@@ -104,6 +108,8 @@ export interface InspectTraceOutput {
 		readonly serviceName: string
 		readonly body: string
 		readonly spanId: string
+		/** Cause-bearing attributes (`log.error`, `exception.*`, ...), when the log has any. */
+		readonly keyAttributes?: Readonly<Record<string, string>>
 	}>
 }
 
@@ -174,14 +180,6 @@ export interface MineLogPatternsInput {
 	readonly sampleSize?: number
 	/** How many top patterns to return. Defaults to 50. */
 	readonly limit?: number
-}
-
-export interface LogPattern {
-	readonly template: string
-	readonly count: number
-	readonly sample: string
-	readonly severityCounts: Record<string, number>
-	readonly serviceCounts: Record<string, number>
 }
 
 export interface MineLogPatternsOutput {

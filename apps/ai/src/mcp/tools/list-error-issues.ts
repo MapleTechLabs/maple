@@ -218,7 +218,9 @@ export function registerListErrorIssuesTool(server: McpToolRegistrar) {
 			include_archived: P.optionalFlag("Also return archived issues"),
 		}),
 		aliases: P.SERVICE_ALIASES,
+		untrustedOutput: true,
 		hints: { readOnly: true },
+		permission: "telemetry:read",
 		phrases: ["Listing error issues", "Checking open issues"],
 		handler: Effect.fn("McpTool.listErrorIssues")(function* (params) {
 			const tenant = yield* CurrentMcpTenant
@@ -261,7 +263,11 @@ export function registerListErrorIssuesTool(server: McpToolRegistrar) {
 
 			const [result, totalMatching] = yield* Effect.all(
 				[
-					readModels.listIssues(tenant.orgId, { ...filterOpts, limit: params.limit, cursor }),
+					readModels.listIssues(tenant.orgId, {
+						...filterOpts,
+						limit: params.limit,
+						...(cursor === undefined ? undefined : { cursor }),
+					}),
 					readModels.countIssues(tenant.orgId, filterOpts),
 				],
 				{ concurrency: "unbounded" },

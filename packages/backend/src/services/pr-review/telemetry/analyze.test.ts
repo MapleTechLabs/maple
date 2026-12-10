@@ -1,3 +1,4 @@
+import { at } from "../../../testing/indexed"
 import type { PullRequestFile } from "@maple/domain/http"
 import { assert, describe, it } from "vitest"
 import { analyzeTelemetry, EMPTY_CATALOG, frameMatchesPath, type TelemetryCatalog } from "./analyze"
@@ -135,7 +136,7 @@ describe("analyzeTelemetry", () => {
 			[["payment.provider", "attribute", 2, 1_000]],
 		)
 		assert.deepStrictEqual(
-			Arr.map(telemetry.contractBreaks[0]?.references, (ref) => ref.id),
+			Arr.map(at(telemetry.contractBreaks, 0).references, (ref) => ref.id),
 			["rule-1"],
 		)
 		assert.deepStrictEqual(
@@ -367,6 +368,83 @@ describe("analyzeTelemetry", () => {
 		assert.deepStrictEqual(
 			Arr.map(telemetry.costNotes, (note) => [note.kind, note.gbPerMonth]),
 			[["log", 0.3]],
+		)
+	})
+
+	it("does not cost a log line the pull request moves from another file", () => {
+		const telemetry = analyzeTelemetry({
+			files: [
+				file(
+					"src/routes/old.ts",
+					`@@ -1,3 +1,1 @@\n app.post("/checkout", handler)\n-	console.log("connected", host)\n-	console.log("ready")`,
+				),
+				file(
+					"src/routes/checkout.ts",
+					`@@ -1,1 +1,4 @@\n app.post("/checkout", handler)\n+console.log("connected", host)\n+console.log("ready")\n+console.log("ready")`,
+				),
+			],
+			catalog: { ...catalog, bytesPerLogRecord: 1_000 },
+			sources: [],
+			issues: [],
+		})
+		// The second "ready" was not there before, so it is still new.
+		assert.deepStrictEqual(
+			Arr.map(telemetry.costNotes, (note) => [note.path, note.line]),
+			[["src/routes/checkout.ts", 4]],
+		)
+	})
+
+	const costedLines = (files: ReadonlyArray<PullRequestFile>) =>
+		Arr.map(
+			analyzeTelemetry({
+				files,
+				catalog: { ...catalog, bytesPerLogRecord: 1_000 },
+				sources: [],
+				issues: [],
+			}).costNotes,
+			(note) => [note.path, note.line],
+		)
+
+	it("does not cost a log line moved out of a file the pull request deletes", () => {
+		assert.deepStrictEqual(
+			costedLines([
+				file(
+					"src/routes/old.ts",
+					`@@ -1,2 +0,0 @@\n-console.log("connected", host)\n-console.log("ready")`,
+				),
+				file(
+					"src/routes/checkout.ts",
+					`@@ -1,1 +1,3 @@\n app.post("/checkout", handler)\n+console.log("connected", host)\n+console.log("ready")`,
+				),
+			]),
+			[],
+		)
+	})
+
+	it("costs an extra copy of a moved log line even after a quiet file took the move", () => {
+		assert.deepStrictEqual(
+			costedLines([
+				file("src/routes/old.ts", `@@ -1,1 +0,0 @@\n-console.log("ready")`),
+				file("src/quiet.ts", `@@ -1,0 +1,1 @@\n+console.log("ready")`),
+				file(
+					"src/routes/checkout.ts",
+					`@@ -1,1 +1,2 @@\n app.post("/checkout", handler)\n+console.log("ready")`,
+				),
+			]),
+			[["src/routes/checkout.ts", 2]],
+		)
+	})
+
+	it("does not pair two different multi-line log calls by their opening line", () => {
+		assert.deepStrictEqual(
+			costedLines([
+				file("src/routes/old.ts", `@@ -1,3 +0,0 @@\n-console.warn(\n-	"retrying",\n-)`),
+				file(
+					"src/routes/checkout.ts",
+					`@@ -1,1 +1,4 @@\n app.post("/checkout", handler)\n+console.warn(\n+	"charging every order",\n+)`,
+				),
+			]),
+			[["src/routes/checkout.ts", 2]],
 		)
 	})
 

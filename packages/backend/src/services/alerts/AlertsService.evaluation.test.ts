@@ -1,12 +1,13 @@
 // SAFETY-FILE: JSON in this test is emitted by the fixture or unit under test before its fields are asserted.
 // BOUNDARY: Test doubles preserve opaque values so the consuming boundary can be exercised.
 import {
+	AlertForbiddenError,
 	AlertValidationError,
 	WarehouseQuotaExceededError,
 	WebhookAlertDestinationConfig,
 } from "@maple/domain/http"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Duration, Effect, Layer, Logger, Schema, String as Str } from "effect"
+import { Array as Arr, Duration, Effect, Layer, Logger, Schema, String as Str, Option } from "effect"
 import { TestClock } from "effect/testing"
 import {
 	type AlertDestinationId,
@@ -16,24 +17,24 @@ import {
 	WarehouseUpstreamError,
 } from "@maple/domain/http"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { type AlertsServiceApi } from "./AlertsService"
-import { baselineWarehouseCapabilities } from "@maple/query-engine"
 import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import { Database } from "@maple/backend/platform/DatabaseLive"
-import { compiledQueryOf } from "@maple/query-engine/execution"
 import {
+	type AlertServices,
 	tracesRow,
 	makeWarehouseStub,
 	DEFAULT_CLOCK_EPOCH_MS,
 	makeLayer,
 	asOrgId,
 	asUserId,
-	adminRoles,
+	adminGrants,
 	createWebhookDestination,
 	createErrorRateRule,
 	okFetch,
 	alertServices,
 } from "./alerts-service-test-support"
+import { aroundWarehouseQueries, decodeIngestedRow, stubWarehouseRows } from "./alerts-warehouse-test-support"
+import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 
 const trackedDbs: TestDb[] = []
 
@@ -56,36 +57,14 @@ describe("AlertsService evaluation error persistence", () => {
 							}),
 					)
 				: Effect.succeed(state.rows)
-		return {
-			query: () => Effect.die(new Error("Unexpected pipe query")),
-			sqlQuery: sqlQueryStub,
+		return makeWarehouseServiceStub({
 			rawSqlQuery: sqlQueryStub,
-			compiledQuery: (_tenant, compiled) =>
-				sqlQueryStub().pipe(
-					Effect.flatMap((rows) => compiledQueryOf(compiled).decodeRows(rows).pipe(Effect.orDie)),
-				),
-			compiledQueryWithCapabilities: (_tenant, compile) =>
-				sqlQueryStub().pipe(
-					Effect.flatMap((rows) =>
-						Effect.runSync(compile(baselineWarehouseCapabilities()))
-							.decodeRows(rows)
-							.pipe(Effect.orDie),
-					),
-				),
-			compiledQueryFirst: (_tenant, compiled) =>
-				sqlQueryStub().pipe(
-					Effect.flatMap((rows) =>
-						compiledQueryOf(compiled).decodeFirstRow(rows).pipe(Effect.orDie),
-					),
-				),
+			...stubWarehouseRows(sqlQueryStub),
 			ingest: (_tenant, _datasource, rows) =>
 				Effect.sync(() => {
-					state.ingested.push(...(rows as Array<Record<string, unknown>>))
+					state.ingested.push(...Arr.map(rows, (row) => decodeIngestedRow(row)))
 				}),
-			asExecutor: () => {
-				throw new Error("asExecutor is not supported by this test stub")
-			},
-		}
+		})
 	}
 
 	it.effect("retries a failed long-window rule on the next tick, then settles onto its interval", () => {
@@ -104,7 +83,7 @@ describe("AlertsService evaluation error persistence", () => {
 			yield* alerts.createRule(
 				orgId,
 				userId,
-				adminRoles,
+				adminGrants,
 				new AlertRuleUpsertRequest({
 					name: "Retry rule",
 					severity: "warning",
@@ -129,7 +108,7 @@ describe("AlertsService evaluation error persistence", () => {
 			assert.deepStrictEqual([...failing, recovered], [1, 2, 3])
 			// Healthy again, it waits for its 5-minute slot.
 			const later = yield* Effect.forEach(Arr.range(1, 4), () => tickAndCount)
-			assert.isBelow(later[3] - recovered, 4)
+			assert.isBelow(Option.getOrThrow(Arr.get(later, 3)) - recovered, 4)
 		}).pipe(Effect.provide(makeLayer(testDb, failingWarehouseStub(state), { fetch: okFetch })))
 	})
 
@@ -211,6 +190,44 @@ describe("AlertsService evaluation error persistence", () => {
 		}).pipe(Effect.provide(makeLayer(testDb, failingWarehouseStub(state), { fetch: okFetch })))
 	})
 
+	it.effect("shows the author why their raw SQL rule cannot evaluate", () => {
+		const testDb = createTestDb(trackedDbs)
+		const state = { rawQueryRows: [{ count: 3 }] }
+
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+			const alerts = yield* alertServices
+			const orgId = asOrgId("org_alert_raw_invalid")
+			const userId = asUserId("user_alert_raw_invalid")
+			const destination = yield* createWebhookDestination(alerts, orgId, userId)
+			yield* alerts.createRule(
+				orgId,
+				userId,
+				adminGrants,
+				new AlertRuleUpsertRequest({
+					name: "Raw rule without value",
+					severity: "warning",
+					enabled: true,
+					signalType: "raw_query",
+					rawQuerySql:
+						"SELECT count() AS count FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp)",
+					comparator: "gt",
+					threshold: 1,
+					windowMinutes: 5,
+					destinationIds: [destination.id],
+				}),
+			)
+
+			yield* alerts.runSchedulerTick()
+
+			const rules = yield* alerts.listRules(orgId)
+			assert.strictEqual(
+				rules.rules[0]?.lastEvaluationError,
+				"Invalid raw SQL alert query: Raw SQL alert queries must return a column named value.",
+			)
+		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
+	})
+
 	it.effect("skips rules on a warehouse outage without counting failures, warning once per org", () => {
 		const testDb = createTestDb(trackedDbs)
 		const state = {
@@ -285,14 +302,7 @@ describe("AlertsService evaluation error persistence", () => {
 				warehouseQueries += 1
 				return effect
 			})
-		const stub: WarehouseQueryServiceApi = {
-			...base,
-			sqlQuery: (...args) => counted(base.sqlQuery(...args)),
-			rawSqlQuery: (...args) => counted(base.rawSqlQuery(...args)),
-			compiledQuery: (...args) => counted(base.compiledQuery(...args)),
-			compiledQueryWithCapabilities: (...args) => counted(base.compiledQueryWithCapabilities(...args)),
-			compiledQueryFirst: (...args) => counted(base.compiledQueryFirst(...args)),
-		}
+		const stub = aroundWarehouseQueries(base, (_call, effect) => counted(effect))
 		const ruleCount = 8
 
 		return Effect.gen(function* () {
@@ -357,7 +367,7 @@ describe("AlertsService evaluation error persistence", () => {
 			const rule = yield* alerts.createRule(
 				orgId,
 				userId,
-				adminRoles,
+				adminGrants,
 				new AlertRuleUpsertRequest({
 					name: "Checkout goes blind",
 					severity: "critical",
@@ -415,7 +425,7 @@ describe("AlertsService evaluation error persistence", () => {
 			const throughput = yield* alerts.createRule(
 				orgId,
 				userId,
-				adminRoles,
+				adminGrants,
 				request({ serviceNames: ["checkout"] }),
 			)
 			assert.strictEqual(throughput.noDataBehavior, "alert")
@@ -429,7 +439,7 @@ describe("AlertsService evaluation error persistence", () => {
 				.createRule(
 					orgId,
 					userId,
-					adminRoles,
+					adminGrants,
 					request({ name: "Grouped", groupBy: ["service.name"] }),
 				)
 				.pipe(Effect.flip)
@@ -510,12 +520,12 @@ describe("AlertsService.previewRule", () => {
 				endTime: "2026-01-01T00:30:00.000Z",
 			})
 
-			const response = yield* alerts.previewRule(orgId, adminRoles, request)
+			const response = yield* alerts.previewRule(orgId, adminGrants, request)
 
 			assert.strictEqual(response.bucketSeconds, 300)
 			assert.strictEqual(response.windowMinutes, 5)
 			assert.lengthOf(response.series, 1)
-			const points = response.series[0].points
+			const points = Option.getOrThrow(Arr.head(response.series)).points
 			// 30-minute range at 5-minute windows = 6 evaluation buckets, with the
 			// three data-less windows filled in as skipped.
 			assert.lengthOf(points, 6)
@@ -531,6 +541,40 @@ describe("AlertsService.previewRule", () => {
 			// (which freezes counters), so no close within the window either way.
 			assert.lengthOf(response.wouldFire, 1)
 			assert.strictEqual(response.wouldFire[0]?.start, "2026-01-01T00:00:00.000Z")
+		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
+	})
+
+	it.effect("refuses a caller who cannot read telemetry, whatever else they may do with alerts", () => {
+		const testDb = createTestDb(trackedDbs)
+		const state = { tracesAggregateRows: [bucketRow("2026-01-01 00:00:00", 10)] }
+
+		return Effect.gen(function* () {
+			const alerts = yield* alertServices
+			const request = decodePreviewRequest({
+				rule: {
+					name: "Preview rule",
+					severity: "critical",
+					enabled: true,
+					serviceNames: ["checkout"],
+					signalType: "error_rate",
+					comparator: "gt",
+					threshold: 5,
+					windowMinutes: 5,
+					minimumSampleCount: 10,
+					consecutiveBreachesRequired: 2,
+					consecutiveHealthyRequired: 2,
+					renotifyIntervalMinutes: 30,
+					destinationIds: [],
+				},
+				startTime: "2026-01-01T00:00:00.000Z",
+				endTime: "2026-01-01T00:30:00.000Z",
+			})
+
+			const error = yield* Effect.flip(
+				alerts.previewRule(asOrgId("org_preview_no_read"), ["uptime_monitors:manage"], request),
+			)
+			assert.instanceOf(error, AlertForbiddenError)
+			assert.include(error.message, "Read telemetry")
 		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub(state), { fetch: okFetch })))
 	})
 
@@ -563,11 +607,11 @@ describe("AlertsService.previewRule", () => {
 				endTime: "2026-01-02T00:00:00.000Z",
 			})
 
-			const response = yield* alerts.previewRule(orgId, adminRoles, request)
+			const response = yield* alerts.previewRule(orgId, adminGrants, request)
 
 			// 288 windows — the bucket cap used to stop at 200, so the chart drew
 			// only the newest 16h40m of a full-width 24h axis.
-			const points = response.series[0].points
+			const points = Option.getOrThrow(Arr.head(response.series)).points
 			assert.lengthOf(points, 288)
 			assert.isNull(response.truncatedToStart)
 			assert.strictEqual(points[0]?.bucket, "2026-01-01T00:00:00.000Z")
@@ -605,9 +649,9 @@ describe("AlertsService.previewRule", () => {
 				endTime: "2026-01-31T00:00:00.000Z",
 			})
 
-			const response = yield* alerts.previewRule(orgId, adminRoles, request)
+			const response = yield* alerts.previewRule(orgId, adminGrants, request)
 
-			const points = response.series[0].points
+			const points = Option.getOrThrow(Arr.head(response.series)).points
 			assert.lengthOf(points, 1500)
 			// The clamped start is what the chart frames its axis on.
 			assert.strictEqual(response.truncatedToStart, "2026-01-29T23:00:00.000Z")
@@ -650,14 +694,14 @@ describe("AlertsService.previewRule", () => {
 				endTime: "2026-01-01T00:32:30.000Z",
 			})
 
-			const response = yield* alerts.previewRule(orgId, adminRoles, request)
+			const response = yield* alerts.previewRule(orgId, adminGrants, request)
 
 			assert.lengthOf(response.series, 1)
-			const points = response.series[0].points
+			const points = Option.getOrThrow(Arr.head(response.series)).points
 			// 6 complete windows plus the in-progress [00:30, 00:32:30) one.
 			assert.lengthOf(points, 7)
 			assert.isUndefined(points[5]?.provisional)
-			const last = points[6]
+			const last = Option.getOrThrow(Arr.get(points, 6))
 			assert.strictEqual(last.bucket, "2026-01-01T00:30:00.000Z")
 			assert.strictEqual(last.provisional, true)
 			assert.strictEqual(last.status, "breached")
@@ -704,7 +748,7 @@ describe("AlertsService.previewRule", () => {
 
 			// Raw SQL used to be rejected here even though the UI offers the chart.
 			// It is now just another evaluate source, so the preview renders.
-			const preview = yield* alerts.previewRule(orgId, adminRoles, request)
+			const preview = yield* alerts.previewRule(orgId, adminGrants, request)
 			assert.isAbove(preview.series.length, 0)
 			const points = preview.series[0]?.points ?? []
 			assert.isAbove(points.length, 0)
@@ -736,7 +780,11 @@ describe("AlertsService.previewRule", () => {
 					endTime: "2026-01-01T03:30:00.000Z",
 				})
 
-				const preview = yield* alerts.previewRule(asOrgId("org_preview_untimed"), adminRoles, request)
+				const preview = yield* alerts.previewRule(
+					asOrgId("org_preview_untimed"),
+					adminGrants,
+					request,
+				)
 				assert.strictEqual(preview.seriesFailure, "not_time_grouped")
 				assert.lengthOf(preview.series, 0)
 				assert.lengthOf(preview.wouldFire, 0)
@@ -785,7 +833,7 @@ describe("AlertsService.previewRule", () => {
 				const alerts = yield* alertServices
 				const preview = yield* alerts.previewRule(
 					asOrgId("org_timing_fits"),
-					adminRoles,
+					adminGrants,
 					rawPreview(5),
 				)
 				assert.deepStrictEqual(preview.queryTiming && { ...preview.queryTiming }, {
@@ -812,7 +860,7 @@ describe("AlertsService.previewRule", () => {
 				const alerts = yield* alertServices
 				const preview = yield* alerts.previewRule(
 					asOrgId("org_timing_slow"),
-					adminRoles,
+					adminGrants,
 					rawPreview(5),
 				)
 				assert.strictEqual(preview.queryTiming?.elapsedMs, null)
@@ -843,7 +891,7 @@ describe("AlertsService.previewRule", () => {
 				const alerts = yield* alertServices
 				const preview = yield* alerts.previewRule(
 					asOrgId("org_timing_heavy"),
-					adminRoles,
+					adminGrants,
 					rawPreview(5),
 				)
 				assert.strictEqual(preview.seriesFailure, "query_too_slow")
@@ -875,7 +923,7 @@ describe("AlertsService.previewRule", () => {
 				const alerts = yield* alertServices
 				const preview = yield* alerts.previewRule(
 					asOrgId("org_timing_builder"),
-					adminRoles,
+					adminGrants,
 					decodePreviewRequest({
 						rule: {
 							name: "Error rate",
@@ -918,7 +966,7 @@ describe("AlertsService.previewRule", () => {
 			})
 
 			// The scheduler sees one no-data observation per tick here, so the preview must too.
-			const preview = yield* alerts.previewRule(asOrgId("org_preview_raw_empty"), adminRoles, request)
+			const preview = yield* alerts.previewRule(asOrgId("org_preview_raw_empty"), adminGrants, request)
 			assert.lengthOf(preview.series, 1)
 			const points = preview.series[0]?.points ?? []
 			assert.lengthOf(points, 6)
@@ -955,7 +1003,11 @@ describe("AlertsService.previewRule", () => {
 				endTime: "2026-01-01T00:30:00.000Z",
 			})
 
-			const preview = yield* alerts.previewRule(asOrgId("org_preview_raw_grouped"), adminRoles, request)
+			const preview = yield* alerts.previewRule(
+				asOrgId("org_preview_raw_grouped"),
+				adminGrants,
+				request,
+			)
 			const byGroup = new Map(Arr.map(preview.series, (series) => [series.groupKey, series.points]))
 			// A group missing from a tick is not evaluated by the scheduler, so it never breaches.
 			const a = byGroup.get("a") ?? []
@@ -983,7 +1035,7 @@ describe("AlertsService.previewRule", () => {
 			const second = yield* alerts.createDestination(
 				orgId,
 				userId,
-				adminRoles,
+				adminGrants,
 				new WebhookAlertDestinationConfig({
 					type: "webhook",
 					name: "Secondary webhook",
@@ -996,7 +1048,7 @@ describe("AlertsService.previewRule", () => {
 			const rule = yield* alerts.createRule(
 				orgId,
 				userId,
-				adminRoles,
+				adminGrants,
 				new AlertRuleUpsertRequest({
 					name: "Deduped rule",
 					severity: "warning",
@@ -1042,7 +1094,7 @@ describe("AlertsService.previewRule", () => {
 		}
 
 		const seedRules = (
-			alerts: AlertsServiceApi,
+			alerts: AlertServices,
 			orgId: ReturnType<typeof asOrgId>,
 			userId: ReturnType<typeof asUserId>,
 			destinationId: AlertDestinationId,
@@ -1055,7 +1107,7 @@ describe("AlertsService.previewRule", () => {
 					alerts.createRule(
 						orgId,
 						userId,
-						adminRoles,
+						adminGrants,
 						new AlertRuleUpsertRequest({
 							name: `Scaling rule ${index}`,
 							severity: "warning",
@@ -1127,7 +1179,7 @@ describe("AlertsService.previewRule", () => {
 			yield* alerts.createRule(
 				orgId,
 				userId,
-				adminRoles,
+				adminGrants,
 				new AlertRuleUpsertRequest({
 					name: "Grouped error rate",
 					severity: "critical",

@@ -95,7 +95,7 @@ export const checklistLocally = (argv: ReadonlyArray<string>) => {
 	const positional = Arr.filter(argv, (arg) => !Str.startsWith("--")(arg))
 	const search = !argv.includes("--no-search")
 	const fromUrl = /github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)/.exec(positional[0] ?? "")
-	const [owner, repo = ""] = fromUrl ? [fromUrl[1], fromUrl[2]] : Str.split("/")(positional[0] ?? "")
+	const [owner = "", repo = ""] = fromUrl ? [fromUrl[1], fromUrl[2]] : Str.split("/")(positional[0] ?? "")
 	const number = Number(fromUrl ? fromUrl[3] : positional[1])
 	if (!owner || !repo || !Number.isInteger(number) || number < 1) usage()
 

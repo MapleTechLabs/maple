@@ -3,13 +3,16 @@
 // Render). The H1 right below names the page, so the trail stops above it.
 // The group links to its overview page when it opens with one.
 import { getNavTree, locate } from "../../lib/docs-order";
+import { docsBreadcrumbLd } from "../../lib/docs-structured-data";
 
 interface Props {
     slug: string;
     group: string;
+    /** The page's own name, the last crumb in the structured data (the H1 shows it on the page). */
+    title: string;
 }
 
-const { slug, group: ownGroup } = Astro.props;
+const { slug, group: ownGroup, title } = Astro.props;
 const tree = await getNavTree();
 const here = locate(tree, slug);
 const group = here?.group ?? ownGroup;
@@ -17,10 +20,20 @@ const first = tree.find((g) => g.group === group)?.rows[0]?.doc;
 const groupHref = first && first.id !== slug && first.data.navLabel === "Overview" ? `/docs/${first.id}` : null;
 const parent = here?.parent ?? null;
 
-const linkClass = "whitespace-nowrap transition-colors hover:text-fg";
+const breadcrumbLd = docsBreadcrumbLd(
+    Astro.site?.toString() ?? "https://maple.dev",
+    [
+        { name: "Docs", path: "/docs" },
+        { name: group, path: groupHref ?? undefined },
+        ...(parent ? [{ name: parent.data.navLabel ?? parent.data.title, path: `/docs/${parent.id}` }] : []),
+    ],
+    { name: title, slug },
+);
+
+const linkClass = "whitespace-nowrap hover:text-fg";
 ---
 
-<nav aria-label="Breadcrumb" class="mb-5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-[10px] font-medium uppercase tracking-[0.18em] text-fg-muted">
+<nav aria-label="Breadcrumb" class="mb-5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-[10px] font-medium uppercase tracking-overline text-fg-muted">
     <a href="/docs" class={linkClass}>Docs</a>
     <span class="text-border" aria-hidden="true">/</span>
     {groupHref ? <a href={groupHref} class={linkClass}>{group}</a> : <span class="whitespace-nowrap">{group}</span>}
@@ -31,3 +44,5 @@ const linkClass = "whitespace-nowrap transition-colors hover:text-fg";
         </>
     )}
 </nav>
+
+<script type="application/ld+json" set:html={JSON.stringify(breadcrumbLd)} />

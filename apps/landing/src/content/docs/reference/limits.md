@@ -1,9 +1,12 @@
 ---
-title: "Limits"
-description: "Every limit in one place: ingest request size and concurrency, sources, ingest rules, query time ranges, raw SQL, alert rules, event fields, and API and MCP rate limits."
+title: "Service limits and quotas"
+description: "Maple Cloud limits for OTLP ingest, sources, ingest rules, query time ranges, raw SQL, alert rules, event fields, and REST API and MCP rate limits."
 group: "Reference"
 order: 9
+navLabel: "Limits"
 ---
+
+Service limits, payload bounds, query time windows, and rate limits across Maple Cloud's ingest gateway, query engine, raw SQL, alerting, REST API, and MCP server.
 
 ## Ingest
 
@@ -40,30 +43,44 @@ See [Ingest API](/docs/reference/ingest) for status codes and retry guidance.
 
 ## Product events and session events
 
-See [Product events API](/docs/product-events/api). An event that breaks a **dropped** rule is discarded silently; the rest of the batch is still stored. Other fields are truncated to their limit.
+See [Product events API](/docs/product-events/api). An event that breaks a limit marked **Dropped** is discarded silently. The rest of the batch is still stored. Other fields are truncated to their limit.
 
-| Field                                | Limit                                      | Over the limit |
-| ------------------------------------ | ------------------------------------------ | -------------- |
-| Event name                           | 128 bytes; no `$` prefix except `$screen`  | Dropped        |
-| Event timestamp                      | 30 days in the past to 1 day in the future | Dropped        |
-| User, visitor, session and group IDs | 256 bytes                                  | Truncated      |
-| Page path                            | 1 KiB                                      | Truncated      |
-| URL                                  | 2 KiB                                      | Truncated      |
-| Session event message                | 1 KiB                                      | Truncated      |
-| Session event attributes             | 32 per event; keys 64 bytes, values 1 KiB  | Truncated      |
+| Field                                | Limit                                                                       | Over the limit |
+| ------------------------------------ | --------------------------------------------------------------------------- | -------------- |
+| Event name                           | 128 bytes; no `$` prefix except `$screen`, `$identify` and `$groupidentify` | Dropped        |
+| Event timestamp                      | 30 days in the past to 1 day in the future                                  | Dropped        |
+| User, visitor, session and group IDs | 256 bytes                                                                   | Truncated      |
+| Page path                            | 1 KiB                                                                       | Truncated      |
+| URL                                  | 2 KiB                                                                       | Truncated      |
+| Session event message                | 1 KiB                                                                       | Truncated      |
+| Session event attributes             | 32 per event; keys 64 bytes, values 1 KiB                                   | Truncated      |
 
 ## Queries
 
-The dashboard, the API and the MCP tools share these limits. Queries time out after **30 seconds**.
+The dashboard, the API and the MCP tools share these limits.
 
-| Query                                   | Longest time range |
-| --------------------------------------- | ------------------ |
-| Charts and time series                  | 32 days            |
-| Trace and log lists                     | 7 days             |
-| Breakdowns (top-N by service, route, …) | 32 days            |
-| Breakdowns with no filter               | 24 hours           |
-| Attribute and metric discovery          | 30 days            |
-| Log pattern mining                      | 24 hours           |
+| Query                                                 | Longest time range                          |
+| ----------------------------------------------------- | ------------------------------------------- |
+| Charts and time series                                | 367 days                                    |
+| Trace and log lists                                   | 7 days                                      |
+| Breakdowns (top-N by service, route, …)               | 32 days                                     |
+| Breakdowns over product events                        | 93 days                                     |
+| Breakdowns with no filter (product events are exempt) | 24 hours                                    |
+| Attribute and metric discovery                        | 30 days                                     |
+| Log pattern mining                                    | 24 hours                                    |
+| Other queries                                         | 32 days                                     |
+| [PromQL](/docs/reference/prometheus) lookback range   | 400 days (5M samples loaded, 500K returned) |
+
+Raw traces and logs are kept for 30 days by default (configurable from 3 to 730 days in **Settings → Retention**), so charts wider than your raw retention read hourly rollups. See [Retention](/docs/reference/retention).
+
+Each kind of query has its own time limit:
+
+| Query                                                        | Times out after |
+| ------------------------------------------------------------ | --------------- |
+| Aggregations, such as charts, time series and breakdowns     | 30 seconds      |
+| Row lists, such as trace and log lists                       | 15 seconds      |
+| Raw SQL                                                      | 10 seconds      |
+| Discovery and quick lookups, such as attribute value pickers | 5 seconds       |
 
 A time series returns at most **1,500 points**. Bucket width is chosen from the range, from 1 minute up to 1 day.
 
@@ -71,25 +88,25 @@ A time series returns at most **1,500 points**. Bucket width is chosen from the 
 
 See [SQL reference](/docs/reference/sql).
 
-| Limit          | Value                                                                                                                       |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Query text     | 32,768 characters                                                                                                           |
-| Rows returned  | 1,000 (more is an error)                                                                                                    |
-| Result size    | 5 MB of JSON; 64,000 characters per cell                                                                                    |
-| Execution time | 10 seconds; 5 to 25 seconds inside an alert rule, by its [check interval](/docs/alerting/rule-evaluation#query-time-limits) |
+| Limit          | Value                                                                                                                                                                                     |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Query text     | 32,768 characters                                                                                                                                                                         |
+| Rows returned  | 1,000. More is an error in dashboards, alert rules and the API. The MCP `run_sql` tool fetches up to 1,000, shows the first 100 with the total count, and says when it stopped at the cap |
+| Result size    | 5 MB of JSON; 64,000 characters per cell                                                                                                                                                  |
+| Execution time | 10 seconds; 5 to 25 seconds inside an alert rule, by its [check interval](/docs/alerting/rule-evaluation#query-time-limits)                                                               |
 
 ## Alert rules
 
-| Limit                     | Value                                                               |
-| ------------------------- | ------------------------------------------------------------------- |
-| Enabled rules             | 100 per organization. Uptime monitor and SLO rules do not count     |
-| Evaluation window         | 1 minute to 24 hours                                                |
-| Check interval            | 1 to 60 minutes. Auto is a fifth of the window, from 1 to 5 minutes |
-| Groups per raw-SQL alert  | 100                                                                 |
-| Tags per rule             | 20, up to 32 characters each                                        |
-| Notification template     | 4,000 characters for the title and for the body                     |
-| Webhook response time     | 15 seconds                                                          |
-| Webhook delivery attempts | 5                                                                   |
+| Limit                     | Value                                                                              |
+| ------------------------- | ---------------------------------------------------------------------------------- |
+| Enabled rules             | 100 per organization. Uptime monitor and SLO rules do not count                    |
+| Evaluation window         | 1 minute to 24 hours                                                               |
+| Check interval            | 1, 5, 10, 15, 30 or 60 minutes. Auto is a fifth of the window, from 1 to 5 minutes |
+| Groups per raw-SQL alert  | 100                                                                                |
+| Tags per rule             | 20, up to 32 characters each                                                       |
+| Notification template     | 4,000 characters for the title and for the body                                    |
+| Webhook response time     | 15 seconds                                                                         |
+| Webhook delivery attempts | 5                                                                                  |
 
 ## API and MCP rate limits
 

@@ -1,6 +1,6 @@
 ---
-title: "Trace LangChain and LangGraph agents with OpenTelemetry"
-description: "Send LangChain and LangGraph runs to Maple with OpenInference, one Agent Session per thread."
+title: "Trace LangChain & LangGraph with OpenTelemetry"
+description: "Send LangChain and LangGraph runs from Python or TypeScript to Maple with OpenInference, grouped into one Agent Session per thread."
 group: "AI Frameworks"
 order: 13
 navLabel: "LangChain & LangGraph"
@@ -307,7 +307,9 @@ def handle_message(conversation_id: str, text: str) -> str:
     return result["messages"][-1].content
 ```
 
-Use the id your app stores the chat under. A new UUID per request gives you one session per message. A plain chain (`prompt | model`, no graph) ignores `configurable`, so pass `{"metadata": {"thread_id": conversation_id}}` instead.
+Use the id your app stores the chat under. A new UUID per request gives you one session per message.
+
+A plain chain (`prompt | model`, no graph) ignores `configurable`, so pass `{"metadata": {"thread_id": conversation_id}}` instead.
 
 Keep `stream_usage=True` if `ChatOpenAI` uses a custom `base_url`, vLLM or a gateway. Without it, streamed replies have no tokens.
 
@@ -339,7 +341,9 @@ export async function handleMessage(conversationId: string, text: string) {
 }
 ```
 
-Use the id your app stores the chat under. A new UUID per request gives you one session per message. A plain chain (`prompt.pipe(model)`, no graph) ignores `configurable`, so pass `{ metadata: { thread_id: conversationId } }` instead.
+Use the id your app stores the chat under. A new UUID per request gives you one session per message.
+
+A plain chain (`prompt.pipe(model)`, no graph) ignores `configurable`, so pass `{ metadata: { thread_id: conversationId } }` instead.
 
 </LanguageTab>
 </LanguageTabs>
@@ -397,3 +401,4 @@ Send two or three messages with the same conversation id, one of them using a to
 - [Agent Sessions overview](/docs/agent-sessions/overview): what Maple builds from these spans.
 - [OpenRouter](/docs/agent-tracing/openrouter): if your models go through OpenRouter.
 - [LangChain docs](https://docs.langchain.com)
+- [All agent tracing guides](/docs/agent-tracing): compare supported frameworks, provider SDKs, and gateways.

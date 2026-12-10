@@ -29,7 +29,7 @@ import {
 import { Cause, Clock, Context, Effect, Layer, Option, Schema, Array as Arr } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
-import { Env } from "@maple/backend/platform/Env"
+import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
 import { evaluateEscalationPolicy } from "@maple/backend/services/alerts/escalation-policy"
 import { makePersistenceError } from "./alert-persistence"
 import { NotificationDispatcher, type NotificationRequest } from "./NotificationDispatcher"
@@ -74,11 +74,13 @@ export interface EscalationServiceApi {
  * `EscalationService.of(...)` return does not create a circular inference
  * through the class's own base expression.
  */
-const make: Effect.Effect<EscalationServiceApi, never, Database | NotificationDispatcher | Env> = Effect.gen(
+type EscalationServiceRequirements = Database | NotificationDispatcher | OrgProductService
+
+const make: Effect.Effect<EscalationServiceApi, never, EscalationServiceRequirements> = Effect.gen(
 	function* () {
 		const database = yield* Database
 		const dispatcher = yield* NotificationDispatcher
-		const env = yield* Env
+		const orgProduct = yield* OrgProductService
 
 		const dbExecute = makeDbExecute(database, "EscalationService", makePersistenceError)
 
@@ -114,8 +116,11 @@ const make: Effect.Effect<EscalationServiceApi, never, Database | NotificationDi
 								...(!(deliveryResults === undefined)
 									? { deliveryResultsJson: deliveryResults }
 									: undefined),
-								// A requeue releases the lease so the next tick can retry at once.
-								...(status === "queued" ? { claimedAt: null } : { processedAt: timestamp }),
+								// A requeue releases the lease so the next tick can retry at once, and
+								// drops the processedAt the pre-dispatch "sent" flip stamped.
+								...(status === "queued"
+									? { claimedAt: null, processedAt: null }
+									: { processedAt: timestamp }),
 							})
 							.where(($) => [
 								$.orgId.eq(claim.row.orgId),
@@ -241,7 +246,11 @@ const make: Effect.Effect<EscalationServiceApi, never, Database | NotificationDi
 			const sourceRef =
 				issue.sourceRefJson == null ? null : Option.getOrNull(decodeJsonRecord(issue.sourceRefJson))
 
-			const linkUrl = `${env.MAPLE_APP_BASE_URL}/errors/issues/${issue.id}`
+			// The org's own dashboard: a product's org opens the issue and investigation in its app.
+
+			const { baseUrl } = yield* orgProduct.links(row.orgId)
+
+			const linkUrl = `${baseUrl}/errors/issues/${issue.id}`
 			const request: NotificationRequest = {
 				// Stable across retries (no attempt suffix) so any downstream
 				// consumer that dedupes on the key absorbs a re-send.
@@ -283,7 +292,7 @@ const make: Effect.Effect<EscalationServiceApi, never, Database | NotificationDi
 						? {
 								investigation: {
 									id: row.investigationId,
-									url: `${env.MAPLE_APP_BASE_URL}/investigations/${row.investigationId}`,
+									url: `${baseUrl}/investigations/${row.investigationId}`,
 								},
 							}
 						: undefined),
@@ -380,5 +389,8 @@ export class EscalationService extends Context.Service<EscalationService, Escala
 	"@maple/backend/services/EscalationService",
 	{ make },
 ) {
-	static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(NotificationDispatcher.layer))
+	static readonly layer = Layer.effect(this, this.make).pipe(
+		Layer.provide(NotificationDispatcher.layer),
+		Layer.provide(OrgProductService.layer),
+	)
 }

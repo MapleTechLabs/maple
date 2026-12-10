@@ -1,8 +1,9 @@
 ---
-title: "Apdex alerts"
-description: "How to set up an Apdex alert in Maple: pick the target latency T, choose the score worth paging for, scope and tune the rule, and create the same rule over the API."
+title: "Apdex latency alerts"
+description: "Set up Apdex alerts in Maple: choose a target latency T, pick a score threshold worth paging on, and configure the rule in the app or API."
 group: "Alerting"
 order: 3
+navLabel: "Apdex alerts"
 ---
 
 A p95 latency alert tells you that 5% of requests were slower than some number. It does not tell you whether that was 5 requests or 50,000, and it says nothing about the requests that failed outright.
@@ -11,12 +12,12 @@ A p95 latency alert tells you that 5% of requests were slower than some number. 
 
 <div class="my-7 grid gap-3 sm:grid-cols-2 not-prose">
   <div class="rounded-lg border border-border p-4" style="background: color-mix(in oklab, var(--bg-elevated) 45%, transparent)">
-    <div class="text-[10px] uppercase tracking-wider" style="color: var(--muted-foreground)">A p95 alert says</div>
+    <div class="text-[10px] uppercase tracking-caption" style="color: var(--muted-foreground)">A p95 alert says</div>
     <div class="mt-2 text-sm text-fg">“The slow 5% crossed 1 second.”</div>
     <div class="mt-2 text-xs text-fg-muted">Shape of the tail. Silent when requests fail fast.</div>
   </div>
   <div class="rounded-lg border p-4" style="border-color: color-mix(in oklab, var(--primary) 45%, var(--border)); background: color-mix(in oklab, var(--primary) 8%, transparent)">
-    <div class="text-[10px] uppercase tracking-wider" style="color: var(--primary)">An Apdex alert says</div>
+    <div class="text-[10px] uppercase tracking-caption" style="color: var(--primary)">An Apdex alert says</div>
     <div class="mt-2 text-sm text-fg">“One request in five was slow or broken.”</div>
     <div class="mt-2 text-xs text-fg-muted">Size of the tail, counting failures as unhappy users.</div>
   </div>
@@ -24,7 +25,13 @@ A p95 latency alert tells you that 5% of requests were slower than some number. 
 
 ## The score in one line
 
-Apdex compresses a latency distribution into a single number between <span class="hl-bad">0</span> and <span class="hl-ok">1</span>: the share of requests that were fast enough to keep a user happy. You set one target time, <span class="hl-t">T</span>. Requests under <span class="hl-t">T</span> are <span class="hl-ok">satisfied</span> and score a point, requests under <span class="hl-t">4T</span> are <span class="hl-warn">tolerating</span> and score half, and everything slower is <span class="hl-bad">frustrated</span> and scores nothing. A request that failed is frustrated too, at any speed.
+Apdex compresses a latency distribution into a single number between <span class="hl-bad">0</span> and <span class="hl-ok">1</span>: the share of requests that were fast enough to keep a user happy. You set one target time, <span class="hl-t">T</span>:
+
+- Requests under <span class="hl-t">T</span> are <span class="hl-ok">satisfied</span> and score a point.
+- Requests under <span class="hl-t">4T</span> are <span class="hl-warn">tolerating</span> and score half.
+- Everything slower is <span class="hl-bad">frustrated</span> and scores nothing.
+
+A request that failed is frustrated too, at any speed.
 
 <div class="my-6 rounded-lg border border-border p-5 text-center not-prose" style="background: color-mix(in oklab, var(--bg-elevated) 55%, transparent)">
   <div class="font-mono text-[15px] text-fg">Apdex = (satisfied + 0.5 × tolerating) / total</div>
@@ -115,31 +122,31 @@ The rule editor opens on **Start with a template**. Pick <span class="hl-t">Low 
 The **When** card also states the measurement boundary: built-in signals read entry-point spans only. A service that swallows failures on child spans and returns success from its entry point stays healthy here at any threshold. Use a **Query builder** or **SQL** rule for that case.
 
 <figure class="shot">
-  <img src="/screenshots/docs/apdex-02-signal.webp" alt="The Signal & threshold panel with the Apdex chip selected, Apdex target 500 ms, condition less-than, threshold 0.8 and severity Warning." loading="lazy" />
-  <figcaption>Apdex target 500&nbsp;ms, condition <code>&lt;</code>, threshold 0.8. (The decimal comma is the browser's locale, not a Maple setting.)</figcaption>
+  <img src="/screenshots/docs/apdex-02-signal.webp" alt="The When and Alert when cards with Apdex selected, Apdex target 500 ms, condition less-than, threshold 0.8, and severity Warning." loading="lazy" />
+  <figcaption>Apdex target 500&nbsp;ms, condition <code>&lt;</code>, threshold 0.8.</figcaption>
 </figure>
 
 ### 3. Scope it
 
-One T fits one class of traffic. If a rule covers many services or routes, set **Split by** to `service.name` or `attr.http.route` so each group is scored on its own and opens its own incident. **Services**, **Environment**, **Split by** and **Exclude** are described in [Alert rules](/docs/alerting/alert-rules#built-in).
+One T fits one class of traffic. If a rule covers many services or routes, set **Split by** to `service.name` or `attr.http.route` so each group is scored on its own and opens its own incident. **Services**, **Environment**, **Split by**, and **Exclude** are described in [Alert rules](/docs/alerting/alert-rules#built-in).
 
 <figure class="shot">
-  <img src="/screenshots/docs/apdex-03-scope.webp" alt="The Scope panel of the rule builder, with Services, Environments, Group by and Exclude services fields." loading="lazy" />
+  <img src="/screenshots/docs/apdex-03-scope.webp" alt="The scope fields in the rule editor: Services, Environment, Split by, and Exclude." loading="lazy" />
   <figcaption>Scope and grouping. Empty means every service and every environment.</figcaption>
 </figure>
 
 ### 4. Set the window and destinations
 
-Five minutes is the default window. Short windows on low-traffic services are noisy for Apdex in particular, because a handful of slow requests moves the ratio a long way. Keep **Minimum samples** at 50 or higher, and raise it on low-traffic services, so a service with 4 requests at 3am cannot post a score of 0.5 and page someone.
+Five minutes is the default window. Short windows on low-traffic services are noisy for Apdex in particular, because a handful of slow requests moves the ratio a long way. Keep **Minimum samples** at 50 or higher, and raise it on low-traffic services, so a service with 4 requests at 3:00 AM cannot post a score of 0.5 and page someone.
 
 <figure class="shot">
-  <img src="/screenshots/docs/apdex-04-timing.webp" alt="The severity toggle set to Warning, and the expanded evaluation timing row: window 5 minutes, 2 breaches to fire, 2 healthy checks to resolve, minimum 50 samples, renotify every 30 minutes." loading="lazy" />
+  <img src="/screenshots/docs/apdex-04-timing.webp" alt="The severity toggle set to Warning, and the expanded How it is checked timing row: window 5 minutes, 2 breaches to fire, 2 healthy checks to resolve, minimum 50 samples, renotify every 30 minutes." loading="lazy" />
   <figcaption>Severity and evaluation timing. The defaults shown are the ones the template sets.</figcaption>
 </figure>
 
 An Apdex rule skips windows with no requests, so a service that goes quiet overnight does not read as a score of 0. The other fields (**Breaches to fire**, **Resolve after**, **Remind while open, every**) work as on every rule. See [How alert rules are evaluated](/docs/alerting/rule-evaluation).
 
-Pick a **Severity**, attach your [notification destinations](/docs/alerting/notification-destinations) under **Notify**, and pick **Last 1 week** in the range picker above the chart to replay the rule over the past week. Then click **Create rule**.
+Pick a **Severity** and attach your [notification destinations](/docs/alerting/notification-destinations) under **Notify**. To replay the rule over the past week, pick **Last 1 week** in the range picker above the chart. Then click **Create rule**.
 
 ### Creating the same rule over the API
 

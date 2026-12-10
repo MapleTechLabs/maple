@@ -1,13 +1,21 @@
 ---
-title: "Uptime checks"
-description: "Hosted HTTP, TCP and DNS checks in Maple: create a check, the settings and their ranges, assertions, when a monitor goes down and recovers, finding a failed check's trace, setup from an AI assistant, the API, Terraform or Pulumi, and limits."
+title: "Hosted uptime checks (HTTP, TCP, DNS)"
+description: "Run hosted HTTP, TCP, DNS, and multi-step API uptime checks in Maple with assertions, 14-day TLS expiry warnings, and trace correlation."
 group: "Alerting"
 order: 5.2
+navLabel: "Uptime checks"
 ---
 
-An uptime check is a request Maple makes to your system on a schedule: an HTTP request to a URL, a TCP connection to a port, or a DNS lookup. It runs every 30 seconds to every 15 minutes from the app, and up to every hour from the API, MCP or Terraform. When a set number of checks fail in a row, the monitor goes down and opens an [incident](/docs/alerting/incidents) through the same routing as your alert rules. The next passing check brings it back up.
+An uptime check is a request Maple makes to your system on a schedule: an HTTP request to a URL, a TCP connection to a port, a DNS lookup, or a [sequence of HTTP requests](#multi-step-checks). It runs every 30 seconds to every 15 minutes from the app, and up to every hour from the API, MCP, or Terraform. When a set number of checks fail in a row, the monitor goes down and opens an [incident](/docs/alerting/incidents) notifying its destinations directly. The next passing check brings it back up.
 
-Every HTTP check sends a `traceparent` header. When the service you check is instrumented, a failed check opens as the trace your service recorded for that request, so the alert shows where the time went.
+| Check type | Create in | Assertions | Test before saving? |
+| --- | --- | --- | --- |
+| **HTTP** | App, API, MCP, Terraform, Pulumi, Alchemy | Status, body, headers, JSON path (MCP: status & body) | Yes (**Run test**) |
+| **TCP port** | App, API, MCP, Terraform, Pulumi, Alchemy | Connection succeeds | No |
+| **DNS record** | App, API, MCP, Terraform, Pulumi, Alchemy | Optional expected value | No |
+| **Multi-step** | API, Terraform, Pulumi, Alchemy | Per-step status, headers, body, JSON path | No |
+
+Every HTTP check sends a W3C `traceparent` header for distributed trace propagation. When the service you check is instrumented, a failed check opens as the trace your service recorded for that request, so the alert shows where the time went.
 
 For a cron job or worker that should report in, use a [heartbeat monitor](/docs/alerting/heartbeat-monitors). For an endpoint Maple cannot reach, such as one inside a private network, run [Collector HTTP checks](/docs/alerting/uptime-monitoring#check-private-endpoints-from-your-collector).
 
@@ -16,7 +24,7 @@ For a cron job or worker that should report in, use a [heartbeat monitor](/docs/
 You need the engineer or admin role in the organization.
 
 1. Open **Alerts → Uptime** and click **New monitor** (**New uptime check** when there are none yet).
-2. Under **Type**, pick **HTTP**, **TCP** or **DNS**.
+2. Under **Type**, pick **HTTP**, **TCP port** or **DNS record**. **Multi-step** checks are created through the API (see [Multi-step checks](#multi-step-checks)), and **Heartbeat** has [its own page](/docs/alerting/heartbeat-monitors).
 3. Enter a **Name**, such as `checkout-api`.
 4. Enter the target:
     - **HTTP**: the **URL**, and the **Method** (`GET`, `HEAD` or `POST`). **Headers, body and auth** holds extra request headers, one per line, and a request body (`POST` only).
@@ -25,7 +33,7 @@ You need the engineer or admin role in the organization.
 5. Set **Check every** and **Down after**: how often the check runs and how many failures in a row put the monitor down.
 6. HTTP only: under **Up when**, click **Add check** to add assertions. See [Assertions](#assertions).
 7. Optional: pick the **Service** the endpoint belongs to. Its failures then show on that service's page and count toward its health.
-8. Under **Notify**, add [notification destinations](/docs/alerting/notification-destinations). Without one, the incident still opens in the inbox.
+8. Under **Notify**, add [notification destinations](/docs/alerting/notification-destinations) (uptime checks notify destinations directly rather than escalation chains). Without one, the incident still opens in the inbox.
 9. HTTP only: click **Run test** to run the check once before saving. It shows the status, the timing and the first assertion that failed.
 10. Click **Create monitor**. The first check runs within about one interval.
 
@@ -65,6 +73,50 @@ An HTTP check passes when every assertion holds. With no status assertion, any r
 - A `HEAD` request has no body, so body and JSON path assertions on a `HEAD` check always fail.
 - Header names are matched without case.
 
+## Multi-step checks
+
+A multi-step check runs up to 10 HTTP requests in order, such as logging in, creating an order and reading it back. A step can read a value from its response, and later steps use it as `{{name}}` in their URL, headers and body. The first step that fails ends the run, and its error becomes the check's error.
+
+Create a multi-step check with the [API](/docs/reference/api) (`POST /v2/uptime_monitors`) or with the [Alchemy](/docs/iac/alchemy-resources#mapleuptimemonitor) resource, with `kind` and `config.type` set to `multistep`:
+
+```json
+{
+	"name": "checkout-flow",
+	"kind": "multistep",
+	"config": {
+		"type": "multistep",
+		"timeout_ms": 30000,
+		"steps": [
+			{
+				"name": "Log in",
+				"method": "POST",
+				"url": "https://api.example.com/login",
+				"headers": { "content-type": "application/json" },
+				"body": "{\"user\":\"uptime\",\"password\":\"…\"}",
+				"extract": [{ "name": "token", "from": { "type": "json_path", "path": "token" } }]
+			},
+			{
+				"name": "List orders",
+				"url": "https://api.example.com/orders",
+				"headers": { "authorization": "Bearer {{token}}" },
+				"assertions": [{ "type": "json_path", "path": "orders", "op": "exists" }]
+			}
+		]
+	},
+	"interval_seconds": 300,
+	"failures_to_down": 2
+}
+```
+
+- **Steps.** 1 to 10, each with a `name` that is unique within the check (up to 200 characters), a `url`, and optionally a `method` (`GET`, `HEAD`, `POST`, `PUT`, `PATCH` or `DELETE`, default `GET`), `headers`, a `body` (not for `GET` or `HEAD`) and `assertions`.
+- **Assertions.** Each step takes the same [assertions](#assertions) as an HTTP check. A step with no status assertion fails on any response other than a `2xx`.
+- **Extracting values.** `extract` lists up to 20 values per step, each read from a JSON path (`{ "type": "json_path", "path": "…" }`) or a response header (`{ "type": "header", "name": "…" }`). A variable name starts with a letter or `_` and holds letters, digits and `_`. A step that uses a variable no earlier step filled fails with `Variable {{name}} has no value`.
+- **Where a variable may go.** In the URL, a variable may be the whole host or follow the host after a `/`, `?` or `#`, but not be part of the host. Every URL, including one built from a response, goes through the same check against private addresses as an HTTP check. The `User-Agent` header cannot use a variable.
+- **Timeout.** `timeout_ms` covers the whole run, 1000 to 60000 milliseconds, default 30000.
+- **Traces.** Each step runs under its own child span in the check's trace, named by the step's configured URL, so values read from responses do not appear in span names or attributes.
+
+In the app, a multi-step monitor lists its steps read-only. **Edit** changes its name, interval, **Down after**, timeout, service and destinations and keeps the steps. To change the steps, send `PATCH /v2/uptime_monitors/{id}` with a new `config`. The MCP tools list multi-step monitors and change their settings, but not their steps. **Run test** and `POST /v2/uptime_monitors/test` run HTTP checks only.
+
 ## When a monitor goes down and recovers
 
 A new monitor starts as **pending** until its first check.
@@ -73,7 +125,21 @@ A new monitor starts as **pending** until its first check.
 - **Up.** The first passing check brings the monitor back up and resolves the incident.
 - **Paused.** **Pause** on the monitor page stops the checks. **Resume** starts the monitor over from pending.
 
-A down monitor opens an incident with the signal type `uptime` and notifies its destinations, again every 30 minutes while it stays down. The notification reads, for example, "checkout-api is down", with the check's error. Each monitor manages its own alert rule; edit the monitor, not the rule.
+A down monitor opens an incident with the signal type `uptime` and notifies its destinations, then notifies them again every 30 minutes while it stays down. The notification reads, for example, "checkout-api is down", with the check's error.
+
+Each monitor manages its own alert rule. Edit the monitor, not the rule.
+
+## Certificate expiry
+
+An HTTP check on an `https://` URL reads the TLS certificate the URL's host presents, and so does a multi-step check whose first step is HTTPS. The monitor page shows the expiry date and the days left, in amber inside 14 days. The certificate is also recorded on the check's span as `tls.server.*` attributes.
+
+When the certificate is 14 days or less from expiring, or has expired, the monitor opens a **warning** incident of its own and notifies the monitor's destinations. The notification reads, for example, `Certificate for api.example.com expires in 9 days (2026-11-24)`. You need nothing to turn this on.
+
+- The warning does not put the monitor down and does not change its status on a [status page](/docs/alerting/status-pages).
+- It reminds its destinations once a day while it stays open, and resolves once a check reads a renewed certificate.
+- Only the certificate of the configured host counts. After a redirect to another host, that host's certificate is not read.
+- A certificate that fails verification, such as one already expired when the monitor first checks it, is never read. The check fails and the monitor goes down instead.
+- Changing the monitor's HTTPS origin forgets the stored certificate until the next check.
 
 ## Find a failed check's trace
 
@@ -83,9 +149,9 @@ The monitor page links each failed check to its trace, and charts response time 
 
 ## Create a check from an AI assistant, the API or code
 
-The same check, an HTTP monitor on a health endpoint with a JSON assertion, created four ways.
+The examples below create an HTTP monitor on a health endpoint four ways. The API and Terraform examples assert on a JSON field. The MCP example matches body text instead, because the MCP tool has no JSON path assertion.
 
-On the [MCP server](/docs/reference/mcp), `create_uptime_monitor` creates a monitor, `update_uptime_monitor` changes or pauses it, and `list_uptime_monitors` shows every monitor with its last check and trace id:
+On the [MCP server](/docs/reference/mcp), `manage_uptime_monitor action=update` changes or pauses a monitor, and `list_uptime_monitors` shows every monitor with its last check and trace id. `manage_uptime_monitor action=create` creates a monitor from these parameters:
 
 ```json
 {
@@ -103,7 +169,7 @@ On the [MCP server](/docs/reference/mcp), `create_uptime_monitor` creates a moni
 
 The MCP tool sets the status, the response time and one body text assertion. For JSON path and header assertions, use the app, the API or Terraform.
 
-With the [API](/docs/reference/api), `POST /v2/uptime_monitors` creates a monitor. `kind` is required and must equal `config.type`. `config.headers` is an object of header names to values. `POST /v2/uptime_monitors/test` runs a config once without saving it:
+With the [API](/docs/reference/api), `POST /v2/uptime_monitors` creates a monitor. `kind` is required and must equal `config.type`. `config.headers` is an object of header names to values:
 
 ```bash
 curl https://api.maple.dev/v2/uptime_monitors \
@@ -127,6 +193,8 @@ curl https://api.maple.dev/v2/uptime_monitors \
   }'
 ```
 
+`POST /v2/uptime_monitors/test` runs an HTTP config once without saving it. TCP, DNS and heartbeat monitors run only after they are created.
+
 In Terraform, use [`maple_uptime_monitor`](/docs/iac/terraform-resources#maple_uptime_monitor):
 
 ```hcl
@@ -141,6 +209,7 @@ resource "maple_uptime_monitor" "checkout_api" {
     assertions = [
       { type = "status", op = "is", value = "2xx" },
       { type = "latency", under_ms = 800 },
+      { type = "json_path", path = "status", op = "equals", value = "up" },
     ]
   })
   destination_ids = [maple_alert_destination.oncall.id]
@@ -163,8 +232,9 @@ Checks for organizations in the US region run from Ashburn, Virginia (US East). 
 - **One probe location per region.** A check runs from one place, so it cannot tell you that users in another part of the world are cut off, and a network problem near the probe looks like an outage. Raise **Down after** to ride out short blips.
 - **Public targets only.** Maple refuses private, loopback and cloud metadata addresses, on the first request and on every redirect. Use [Collector HTTP checks](/docs/alerting/uptime-monitoring#check-private-endpoints-from-your-collector) for private endpoints.
 - **Redirects.** A check follows up to 5 redirects. A redirect to another origin drops your configured headers and body.
-- **No browser or multi-step checks**, and no hosted certificate expiry check. For certificate expiry, use the Collector's [`httpcheck.tls.cert_remaining`](/docs/alerting/uptime-monitoring#alert-before-a-certificate-expires) metric.
-- **Plan allowance.** Each plan includes a number of monitors. Past it, creating one fails with `402` and "This organization already has N uptime monitors, the most its plan allows." Monitor rules do not count toward the [alert rule limit](/docs/reference/limits).
+- **No browser checks.** Checks send HTTP requests; they do not load a page in a browser or run its scripts. A [multi-step check](#multi-step-checks) covers an API flow of up to 10 requests.
+- **Certificate warnings at 14 days, HTTPS checks only.** The warning window is fixed. For a different window, or a private endpoint, use the Collector's [`httpcheck.tls.cert_remaining`](/docs/alerting/uptime-monitoring#alert-before-a-certificate-expires) metric.
+- **Plan allowance.** Every plan includes 10 monitors. On a paid plan, each monitor past 10 costs $0.50 a month, and the form says so before you create one. The free trial stops at 10: creating an 11th fails with `402` until you add a card in **Settings → Billing**. Monitor rules do not count toward the [alert rule limit](/docs/reference/limits).
 
 ## Troubleshooting
 

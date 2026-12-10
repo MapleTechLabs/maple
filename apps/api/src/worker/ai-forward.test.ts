@@ -1,18 +1,18 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { HttpServerRequest } from "effect/http"
-import { forwardsToAi, forwardToAi } from "./ai-forward"
+import { forwardsToAi, forwardsToSecurityAudit, forwardToAi, forwardToSecurityAudit } from "./ai-forward"
 
 /**
- * The predicate IS the contract between the two Workers: a path it misses 404s
- * from api's own router, and one it over-matches never reaches api's routes at
- * all. Both failures are silent in a typecheck, hence the table.
+ * The predicates ARE the contract between api, maple-ai, and maple-security-audit: a path they
+ * miss 404s from api's own router, and one they over-match never reaches api's routes at all.
  */
 describe("forwardsToAi", () => {
-	it("forwards the MCP transport, the chat surfaces and the security audit API", () => {
+	it("forwards the MCP transport and the chat surfaces", () => {
 		for (const path of [
 			"/mcp",
 			"/mcp/",
+			"//MCP/anything",
 			"/mcp/anything",
 			"/api/chat/sessions/org:tab/history",
 			"/api/chat/sessions/org:tab/events",
@@ -20,10 +20,22 @@ describe("forwardsToAi", () => {
 			"/api/chat/sessions/org:tab/abort",
 			"/internal/chat/apply",
 			"/internal/mcp/tools",
-			"/api/security-audit/targets",
-			"/api/security-audit/runs/run-1/events",
 		]) {
-			assert.isTrue(forwardsToAi(path), path)
+			assert.isTrue(forwardsToAi("GET", path), path)
+		}
+	})
+
+	it("does not forward security audit paths to maple-ai", () => {
+		for (const [method, path] of [
+			["POST", "/api/security-audit/targets"],
+			["POST", "/api/security-audit/targets/t-1/runs"],
+			["POST", "/api/security-audit/runs/run-1/cancel"],
+			["PATCH", "/api/security-audit/targets/t-1/findings/abc"],
+			["PUT", "/api/security-audit/settings"],
+			["GET", "/api/security-audit/settings"],
+			["GET", "/api/security-audit/targets"],
+		] as const) {
+			assert.isFalse(forwardsToAi(method, path), `${method} ${path}`)
 		}
 	})
 
@@ -45,21 +57,45 @@ describe("forwardsToAi", () => {
 			"/api/security-auditx/targets",
 			"/v2/errors",
 		]) {
-			assert.isFalse(forwardsToAi(path), path)
+			assert.isFalse(forwardsToAi("POST", path), path)
 		}
 	})
 })
 
-/**
- * SAFETY: the forward calls `fetch` and nothing else, so the stub implements
- * that and is asserted to the binding's type rather than growing a `connect`
- * this path never reaches.
- */
-const echoFetcher = (seen: Array<Request>, headers: Record<string, string> = {}) =>
+describe("forwardsToSecurityAudit", () => {
+	it("forwards security audit writes and its settings read, and keeps other reads on api", () => {
+		for (const [method, path] of [
+			["POST", "/api/security-audit/targets"],
+			["POST", "/api/security-audit/targets/t-1/runs"],
+			["POST", "/api/security-audit/runs/run-1/cancel"],
+			["PATCH", "/api/security-audit/targets/t-1/findings/abc"],
+			["PUT", "/api/security-audit/settings"],
+			["GET", "/api/security-audit/settings"],
+		] as const) {
+			assert.isTrue(forwardsToSecurityAudit(method, path), `${method} ${path}`)
+		}
+		for (const path of [
+			"/api/security-audit/targets",
+			"/api/security-audit/runs",
+			"/api/security-audit/runs/run-1",
+			"/api/security-audit/runs/run-1/events",
+			"/api/security-audit/runs/run-1/units",
+			"/api/security-audit/runs/run-1/findings",
+			"/api/security-audit/targets/t-1/findings",
+		]) {
+			assert.isFalse(forwardsToSecurityAudit("GET", path), path)
+		}
+		for (const path of ["/mcp", "/api/security-audit", "/api/security-auditx/targets", "/v2/errors"]) {
+			assert.isFalse(forwardsToSecurityAudit("POST", path), path)
+		}
+	})
+})
+
+const echoFetcher = (seen: Array<Request>) =>
 	({
 		fetch: (input: RequestInfo | URL) => {
 			if (input instanceof Request) seen.push(input)
-			return Promise.resolve(new Response("forwarded", { status: 207, headers }))
+			return Promise.resolve(new Response("forwarded", { status: 207 }))
 		},
 	}) as Fetcher
 
@@ -84,59 +120,8 @@ describe("forwardToAi", () => {
 			assert.strictEqual(forwarded.method, "POST")
 			assert.strictEqual(forwarded.headers.get("authorization"), "Bearer key")
 			assert.strictEqual(new URL(forwarded.url).host, "api.maple.dev")
-			// Parented to api's own server span, so the two Workers share one trace
-			// and the service map gains the edge between them.
 			assert.strictEqual(forwarded.headers.get("traceparent"), `00-${span.traceId}-${span.spanId}-01`)
 			assert.strictEqual(yield* Effect.promise(() => forwarded.text()), '{"method":"tools/list"}')
-		}).pipe(Effect.withSpan("test-root")),
-	)
-
-	it.effect("moves maple-ai's isolate stamp onto this span and off the response", () =>
-		Effect.gen(function* () {
-			const fetcher = echoFetcher([], {
-				"x-maple-isolate-ordinal": "1",
-				"x-maple-isolate-age-ms": "0",
-				"content-type": "application/json",
-			})
-			const response = yield* forwardToAi(
-				fetcher,
-				HttpServerRequest.fromWeb(new Request("https://api.maple.dev/mcp")),
-			)
-			const span = yield* Effect.currentSpan
-
-			assert.deepStrictEqual(
-				{
-					ordinal: span.attributes.get("maple.ai.isolate.request_ordinal"),
-					ageMs: span.attributes.get("maple.ai.isolate.age_ms"),
-				},
-				{ ordinal: 1, ageMs: 0 },
-			)
-			assert.deepStrictEqual(response.headers, { "content-type": "application/json" })
-		}).pipe(Effect.withSpan("test-root")),
-	)
-
-	it.effect("marks the request that built maple-ai's tool executor, and strips the marker", () =>
-		Effect.gen(function* () {
-			const built = yield* forwardToAi(
-				echoFetcher([], { "x-maple-ai-mcp-tools-built": "1", "content-type": "application/json" }),
-				HttpServerRequest.fromWeb(new Request("https://api.maple.dev/mcp")),
-			)
-			const span = yield* Effect.currentSpan
-
-			assert.strictEqual(span.attributes.get("maple.ai.mcp.tools_built"), true)
-			assert.deepStrictEqual(built.headers, { "content-type": "application/json" })
-		}).pipe(Effect.withSpan("test-root")),
-	)
-
-	it.effect("leaves a warm tools request unmarked", () =>
-		Effect.gen(function* () {
-			yield* forwardToAi(
-				echoFetcher([]),
-				HttpServerRequest.fromWeb(new Request("https://api.maple.dev/mcp")),
-			)
-			const span = yield* Effect.currentSpan
-
-			assert.isUndefined(span.attributes.get("maple.ai.mcp.tools_built"))
 		}).pipe(Effect.withSpan("test-root")),
 	)
 
@@ -149,5 +134,30 @@ describe("forwardToAi", () => {
 
 			assert.isNull(seen[0]?.headers.get("traceparent") ?? null)
 		}),
+	)
+})
+
+describe("forwardToSecurityAudit", () => {
+	it.effect("forwards security audit writes with traceparent propagated", () =>
+		Effect.gen(function* () {
+			const seen: Array<Request> = []
+			const request = HttpServerRequest.fromWeb(
+				new Request("https://api.maple.dev/api/security-audit/settings", {
+					method: "PUT",
+					headers: { authorization: "Bearer session", "content-type": "application/json" },
+					body: '{"monthlySpendLimitUsd":500}',
+				}),
+			)
+
+			const response = yield* forwardToSecurityAudit(echoFetcher(seen), request)
+			const span = yield* Effect.currentSpan
+
+			assert.strictEqual(response.status, 207)
+			const forwarded = seen[0]
+			assert.isDefined(forwarded)
+			assert.strictEqual(forwarded.method, "PUT")
+			assert.strictEqual(forwarded.headers.get("traceparent"), `00-${span.traceId}-${span.spanId}-01`)
+			assert.strictEqual(yield* Effect.promise(() => forwarded.text()), '{"monthlySpendLimitUsd":500}')
+		}).pipe(Effect.withSpan("test-root")),
 	)
 })

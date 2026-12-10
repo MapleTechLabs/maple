@@ -6,8 +6,20 @@ describe("rawSqlIssue table sources", () => {
 		// ClickHouse lexes Unicode double quotes as a quoted identifier.
 		"SELECT * FROM “file”('/x', LineAsString) WHERE $__orgFilter",
 		"SELECT * FROM traces WHERE $__orgFilter AND SpanId IN (SELECT * FROM “url”('http://x/'))",
+		"SELECT “getMacro”('shard') AS v FROM traces WHERE $__orgFilter",
 	])("rejects Unicode-quoted names: %s", (sql) => {
 		expect(rawSqlIssue(sql)).not.toBeNull()
+	})
+
+	// The server decodes escapes in a quoted identifier by rules of its own, malformed ones included.
+	it.each([
+		"SELECT * FROM `\\x75rl`('http://x/') WHERE $__orgFilter",
+		'SELECT * FROM "fi\\"le"(\'/x\') WHERE $__orgFilter',
+		"SELECT `\\x64ictGet`('d', 'v', 1) AS v FROM traces WHERE $__orgFilter",
+		"SELECT `j\\x7ZinGet`('a', 'b', 1) AS v FROM traces WHERE $__orgFilter",
+		"SELECT count() FROM `inf\\x7Zrmation_schema`.tables WHERE $__orgFilter",
+	])("rejects an escape inside a quoted identifier: %s", (sql) => {
+		expect(rawSqlIssue(sql)?.message).toContain("Backslashes are not supported")
 	})
 
 	it.each([
@@ -29,9 +41,7 @@ describe("rawSqlIssue table sources", () => {
 		"SELECT * FROM url/**/('http://x/') WHERE $__orgFilter",
 		"SELECT * FROM url -- c\n('http://x/') WHERE $__orgFilter",
 		"SELECT * FROM url\t\n('http://x/') WHERE $__orgFilter",
-		"SELECT * FROM `\\x75rl`('http://x/') WHERE $__orgFilter",
 		"SELECT * FROM `u``rl`('http://x/') WHERE $__orgFilter",
-		'SELECT * FROM "fi\\"le"(\'/x\') WHERE $__orgFilter',
 		"SELECT * FROM default.url('http://x/') WHERE $__orgFilter",
 	])("rejects a blocked function however it is spelled: %s", (sql) => {
 		expect(rawSqlIssue(sql)?.code).toBe("DisallowedFunction")
@@ -141,12 +151,26 @@ describe("rawSqlIssue table sources", () => {
 		"SELECT getMergeTreeSetting('index_granularity') AS v FROM traces WHERE $__orgFilter",
 		"SELECT getClientHTTPHeader('Authorization') AS v FROM traces WHERE $__orgFilter",
 		"SELECT currentUser() AS u, currentRoles() AS r FROM traces WHERE $__orgFilter",
+		"SELECT current_user() AS u FROM traces WHERE $__orgFilter",
+		"SELECT initialUser() AS u FROM traces WHERE $__orgFilter",
+		"SELECT initial_user() AS u FROM traces WHERE $__orgFilter",
+		"SELECT authenticatedUser() AS u FROM traces WHERE $__orgFilter",
+		"SELECT authenticated_user() AS u FROM traces WHERE $__orgFilter",
+		"SELECT hostName() AS h FROM traces WHERE $__orgFilter",
+		"SELECT FQDN() AS h FROM traces WHERE $__orgFilter",
+		"SELECT fullHostName() AS h FROM traces WHERE $__orgFilter",
+		"SELECT serverUUID() AS id FROM traces WHERE $__orgFilter",
+		"SELECT version() AS v FROM traces WHERE $__orgFilter",
+		"SELECT tcpPort() AS p FROM traces WHERE $__orgFilter",
+		"SELECT uptime() AS u FROM traces WHERE $__orgFilter",
+		"SELECT buildId() AS b FROM traces WHERE $__orgFilter",
+		"SELECT displayName() AS d FROM traces WHERE $__orgFilter",
+		"SELECT sleep(1) AS s FROM traces WHERE $__orgFilter",
+		"SELECT sleepEachRow(1) AS s FROM traces WHERE $__orgFilter",
 		// Spelling does not hide the call.
 		"SELECT DICTGET('d', 'v', 1) AS v FROM traces WHERE $__orgFilter",
 		"SELECT `dictGet`('d', 'v', 1) AS v FROM traces WHERE $__orgFilter",
 		"SELECT \"hasColumnInTable\"('system', 'tables', 'name') AS h FROM traces WHERE $__orgFilter",
-		"SELECT “getMacro”('shard') AS v FROM traces WHERE $__orgFilter",
-		"SELECT `\\x64ictGet`('d', 'v', 1) AS v FROM traces WHERE $__orgFilter",
 		"SELECT dictGet /* c */ ('d', 'v', 1) AS v FROM traces WHERE $__orgFilter",
 		"SELECT * FROM traces WHERE $__orgFilter AND SpanName = (SELECT getSetting('x'))",
 	])("rejects functions that read outside the query's tables: %s", (sql) => {
@@ -155,11 +179,39 @@ describe("rawSqlIssue table sources", () => {
 
 	it.each([
 		"SELECT currentDatabase() AS db, timezone() AS tz FROM traces WHERE $__orgFilter",
-		"SELECT dictionary_name, getsetting, user FROM traces WHERE $__orgFilter",
+		"SELECT dictionary_name, getsetting, user, version, hostname FROM traces WHERE $__orgFilter",
 		"SELECT 'dictGet(1)' AS a FROM traces WHERE $__orgFilter -- getSetting('x')",
 		"SELECT has(ResourceAttributes, 'k') AS h FROM traces WHERE $__orgFilter",
 		"SELECT getSubcolumn(t, 'a') AS a FROM traces WHERE $__orgFilter",
 	])("accepts functions and columns that only read the query's tables: %s", (sql) => {
+		expect(rawSqlIssue(sql)).toBeNull()
+	})
+
+	it.each([
+		"SELECT 1 AS fill FROM foo(3) WHERE $__orgFilter",
+		"SELECT fill FROM foo(1) WHERE $__orgFilter",
+		'SELECT 1 "fill" FROM foo(1) WHERE $__orgFilter',
+		"SELECT * FROM traces AS array JOIN foo(1) ON 1 = 1 WHERE $__orgFilter",
+		"SELECT * FROM 'traces' WHERE $__orgFilter",
+		"SELECT * FROM traces JOIN 'logs' ON 1 = 1 WHERE $__orgFilter",
+		"SELECT 1 AS fill FROM 'x' WHERE $__orgFilter",
+	])("rejects spoofed WITH FILL / ARRAY JOIN and string table sources: %s", (sql) => {
+		expect(rawSqlIssue(sql)?.code).toBe("DisallowedFunction")
+	})
+
+	it("rejects AS array JOIN bypassing CTE org-filter inheritance", () => {
+		expect(
+			rawSqlIssue(
+				"WITH c AS (SELECT 1 FROM logs WHERE $__orgFilter) SELECT * FROM c AS array JOIN traces ON 1 = 1",
+			)?.code,
+		).toBe("MissingOrgFilter")
+	})
+
+	it.each([
+		"SELECT toStartOfInterval(Timestamp, INTERVAL 60 SECOND) AS bucket, count() AS c FROM logs WHERE $__orgFilter GROUP BY bucket ORDER BY bucket WITH FILL FROM toStartOfInterval(now() - INTERVAL 1 HOUR, INTERVAL 60 SECOND) TO now() STEP INTERVAL 60 SECOND",
+		"SELECT a FROM traces LEFT ARRAY JOIN arr AS a WHERE $__orgFilter",
+		"SELECT fill FROM traces WHERE $__orgFilter",
+	])("accepts legitimate WITH FILL, LEFT ARRAY JOIN, and fill column: %s", (sql) => {
 		expect(rawSqlIssue(sql)).toBeNull()
 	})
 })

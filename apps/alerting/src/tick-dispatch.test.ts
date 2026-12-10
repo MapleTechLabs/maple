@@ -1,15 +1,23 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, String as Str } from "effect"
-import { authorizeTickRequest, dispatchTick, SELF_BINDING, TICK_PATH } from "./tick-dispatch"
 import * as Arr from "effect/Array"
+import {
+	ALERTING_HOP_SECRET,
+	authorizeTickRequest,
+	dispatchTick,
+	SELF_BINDING,
+	TICK_PATH,
+} from "./tick-dispatch"
 
-const TOKEN = "secret-token"
-const ENV = { INTERNAL_SERVICE_TOKEN: TOKEN }
+const TOKEN = "hop-secret-token"
+const INTERNAL_TOKEN = "shared-internal-token"
+const ENV = { [ALERTING_HOP_SECRET]: TOKEN, INTERNAL_SERVICE_TOKEN: INTERNAL_TOKEN }
 
 const tickRequest = (init: {
 	cron?: string
 	lane?: string
 	authorization?: string
+	cfConnectingIp?: string
 	method?: string
 	path?: string
 }) => {
@@ -18,7 +26,10 @@ const tickRequest = (init: {
 	if (init.lane !== undefined) url.searchParams.set("lane", init.lane)
 	return new Request(url, {
 		method: init.method ?? "POST",
-		headers: init.authorization === undefined ? {} : { authorization: init.authorization },
+		headers: {
+			...(init.authorization === undefined ? undefined : { authorization: init.authorization }),
+			...(init.cfConnectingIp === undefined ? undefined : { "cf-connecting-ip": init.cfConnectingIp }),
+		},
 	})
 }
 
@@ -28,7 +39,12 @@ const fakeBinding = (status: number, answer: { body?: string; headers?: HeadersI
 	const binding = {
 		fetch: (input: RequestInfo, init?: RequestInit) => {
 			seen.push(new Request(input, init))
-			return Promise.resolve(new Response(answer.body ?? null, { status, headers: answer.headers }))
+			return Promise.resolve(
+				new Response(answer.body ?? null, {
+					status,
+					...(answer.headers === undefined ? undefined : { headers: answer.headers }),
+				}),
+			)
 		},
 	}
 	return { binding, seen }
@@ -45,7 +61,7 @@ const refusedStatus = (request: Request, env: Record<string, unknown>) =>
 	)
 
 describe("authorizeTickRequest", () => {
-	it.effect("accepts a known cron and lane with the internal bearer", () =>
+	it.effect("accepts a known cron and lane with the per-Worker hop bearer", () =>
 		Effect.gen(function* () {
 			const tick = yield* authorizeTickRequest(
 				tickRequest({
@@ -62,39 +78,69 @@ describe("authorizeTickRequest", () => {
 		}),
 	)
 
-	it.effect("refuses a wrong token, a missing token config, and an unknown cron or lane", () =>
-		Effect.gen(function* () {
-			const authorized = `Bearer ${TOKEN}`
-			expect(
-				yield* refusedStatus(
-					tickRequest({ cron: "* * * * *", lane: "alert", authorization: "Bearer nope" }),
-					ENV,
-				),
-			).toBe(401)
-			expect(
-				yield* refusedStatus(
-					tickRequest({ cron: "* * * * *", lane: "alert", authorization: authorized }),
-					{},
-				),
-			).toBe(401)
-			expect(
-				yield* refusedStatus(
-					tickRequest({ cron: "*/7 * * * *", lane: "alert", authorization: authorized }),
-					ENV,
-				),
-			).toBe(400)
-			expect(
-				yield* refusedStatus(tickRequest({ cron: "* * * * *", authorization: authorized }), ENV),
-			).toBe(400)
-			expect(
-				yield* refusedStatus(
-					tickRequest({ cron: "0 * * * *", lane: "alert", authorization: authorized }),
-					ENV,
-				),
-			).toBe(400)
-			expect(yield* refusedStatus(tickRequest({ method: "GET" }), ENV)).toBe(404)
-			expect(yield* refusedStatus(tickRequest({ path: "/" }), ENV)).toBe(404)
-		}),
+	it.effect(
+		"refuses requests from the internet carrying cf-connecting-ip with 404, even with the bearer",
+		() =>
+			Effect.gen(function* () {
+				expect(
+					yield* refusedStatus(
+						tickRequest({
+							cron: "* * * * *",
+							lane: "alert",
+							authorization: `Bearer ${TOKEN}`,
+							cfConnectingIp: "203.0.113.7",
+						}),
+						ENV,
+					),
+				).toBe(404)
+			}),
+	)
+
+	it.effect(
+		"refuses the shared internal token, wrong token, missing secret config, and unknown cron or lane",
+		() =>
+			Effect.gen(function* () {
+				const authorized = `Bearer ${TOKEN}`
+				expect(
+					yield* refusedStatus(
+						tickRequest({
+							cron: "* * * * *",
+							lane: "alert",
+							authorization: `Bearer ${INTERNAL_TOKEN}`,
+						}),
+						ENV,
+					),
+				).toBe(401)
+				expect(
+					yield* refusedStatus(
+						tickRequest({ cron: "* * * * *", lane: "alert", authorization: "Bearer nope" }),
+						ENV,
+					),
+				).toBe(401)
+				expect(
+					yield* refusedStatus(
+						tickRequest({ cron: "* * * * *", lane: "alert", authorization: authorized }),
+						{},
+					),
+				).toBe(401)
+				expect(
+					yield* refusedStatus(
+						tickRequest({ cron: "*/7 * * * *", lane: "alert", authorization: authorized }),
+						ENV,
+					),
+				).toBe(400)
+				expect(
+					yield* refusedStatus(tickRequest({ cron: "* * * * *", authorization: authorized }), ENV),
+				).toBe(400)
+				expect(
+					yield* refusedStatus(
+						tickRequest({ cron: "0 * * * *", lane: "alert", authorization: authorized }),
+						ENV,
+					),
+				).toBe(400)
+				expect(yield* refusedStatus(tickRequest({ method: "GET" }), ENV)).toBe(404)
+				expect(yield* refusedStatus(tickRequest({ path: "/" }), ENV)).toBe(404)
+			}),
 	)
 })
 
@@ -106,7 +152,7 @@ const dispatchFailure = (env: Record<string, unknown>) =>
 	)
 
 describe("dispatchTick", () => {
-	it.effect("posts the cron and lane to the self binding with the internal bearer", () =>
+	it.effect("posts the cron and lane to the self binding with the per-Worker hop bearer", () =>
 		Effect.gen(function* () {
 			const { binding, seen } = fakeBinding(204)
 			yield* dispatchTick("*/5 * * * *", "anomaly", { ...ENV, [SELF_BINDING]: binding })
@@ -116,7 +162,7 @@ describe("dispatchTick", () => {
 		}),
 	)
 
-	it.effect("is unavailable without a binding or a token, or when the handler refuses", () =>
+	it.effect("is unavailable without a binding or a hop secret, or when the handler refuses", () =>
 		Effect.gen(function* () {
 			const unavailableReason = (env: Record<string, unknown>) =>
 				dispatchTick("* * * * *", "alert", env).pipe(

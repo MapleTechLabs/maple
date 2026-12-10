@@ -31,6 +31,7 @@ fn is_public_v4(ip: Ipv4Addr) -> bool {
         || (a == 100 && (64..=127).contains(&b))
         || (a == 198 && (b == 18 || b == 19))
         || (a == 192 && b == 0 && (c == 0 || c == 2))
+        || (a == 192 && b == 88 && c == 99)
         || (a == 198 && b == 51 && c == 100)
         || (a == 203 && b == 0 && c == 113)
         || a >= 224)
@@ -56,14 +57,25 @@ fn is_public_v6(ip: Ipv6Addr) -> bool {
     if (g[0] & 0xffc0) == 0xfe80 || (g[0] & 0xffc0) == 0xfec0 {
         return false;
     }
-    // SIIT `::ffff:0:a.b.c.d`, NAT64 local-use, Teredo.
+    // Discard-only `100::/64` (RFC 6666).
+    if g[0] == 0x0100 && zero(1..4) {
+        return false;
+    }
+    // SIIT `::ffff:0:a.b.c.d`, NAT64 local-use.
     if zero(0..4) && g[4] == 0xffff && g[5] == 0 {
         return false;
     }
     if g[0] == 0x64 && g[1] == 0xff9b && g[2] == 1 {
         return false;
     }
-    if g[0] == 0x2001 && g[1] == 0 {
+    // Teredo `2001::/32`, benchmarking `2001:2::/48`, ORCHID `2001:10::/28`,
+    // documentation `2001:db8::/32`.
+    if g[0] == 0x2001
+        && (g[1] == 0
+            || (g[1] == 0x0002 && g[2] == 0)
+            || (g[1] & 0xfff0) == 0x0010
+            || g[1] == 0x0db8)
+    {
         return false;
     }
     // Mapped, NAT64 and 6to4 carry an IPv4 address that faces the IPv4 rules.
@@ -258,6 +270,49 @@ mod tests {
         assert!(blocked("http://[fe80::1]/"));
         assert!(!blocked("https://8.8.8.8:8443/"));
         assert!(!blocked("https://clickhouse.example.com/"));
+    }
+
+    #[test]
+    fn rfc_6890_special_purpose_ranges_are_blocked() {
+        for blocked in [
+            // IPv4 6to4 relay anycast (192.88.99.0/24)
+            "192.88.99.0",
+            "192.88.99.1",
+            "192.88.99.255",
+            "::ffff:192.88.99.1",
+            // IPv6 discard-only (100::/64)
+            "100::",
+            "100::1",
+            "100::ffff:ffff:ffff:ffff",
+            // IPv6 documentation (2001:db8::/32)
+            "2001:db8::",
+            "2001:db8::1",
+            "2001:db8:ffff::1",
+            // IPv6 benchmarking (2001:2::/48)
+            "2001:2::",
+            "2001:2::1",
+            "2001:2:0:ffff::1",
+            // IPv6 ORCHID (2001:10::/28)
+            "2001:10::",
+            "2001:10::1",
+            "2001:1f:ffff:ffff::1",
+        ] {
+            let ip: IpAddr = blocked.parse().unwrap();
+            assert!(!is_public_ip(ip), "{blocked} must be blocked");
+        }
+
+        for public in [
+            "192.88.98.255",
+            "192.88.100.0",
+            "100:0:0:1::1",
+            "2001:db9::1",
+            "2001:2:1::1",
+            "2001:f::1",
+            "2001:20::1",
+        ] {
+            let ip: IpAddr = public.parse().unwrap();
+            assert!(is_public_ip(ip), "{public} should remain public");
+        }
     }
 
     /// A raw HTTP server on loopback: counts connections, answers each with `respond`.

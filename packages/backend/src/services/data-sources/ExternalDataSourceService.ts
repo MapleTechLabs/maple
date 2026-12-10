@@ -17,6 +17,7 @@ import {
 	type CatalogEntryView,
 	type CreateExternalDataSourceInput,
 	type DataSourceDriverError,
+	DataSourceForbiddenError,
 	DataSourceLimitError,
 	DataSourceNotFoundError,
 	DataSourcePersistenceError,
@@ -35,6 +36,7 @@ import {
 	type UpdateCatalogEntryInput,
 	type UpdateExternalDataSourceInput,
 } from "@maple/domain/data-sources"
+import * as Policy from "@maple/domain/policy"
 import type { OrgId, UserId } from "@maple/primitives"
 import {
 	ExternalDataSourceCatalogEntries,
@@ -67,6 +69,9 @@ import { Env } from "@maple/backend/platform/Env"
 import { DataSourceCallBudget, DataSourceDrivers } from "./DataSourceDrivers"
 import { DataSourceCallBudgetLive } from "./DataSourceCallBudgetLive"
 import { DATA_SOURCE_DRIVERS } from "./drivers"
+import type { QueryCaller } from "./query-caller"
+
+export { mayQueryDataSources, queryCallerOf, type QueryCaller } from "./query-caller"
 
 // Connected systems Maple queries in place. Owns storage, secrets, catalogs, search and the
 // query path every surface (dashboards, alerts, MCP tools, the API) goes through.
@@ -163,14 +168,18 @@ export interface ExternalDataSourceServiceApi {
 		query: string,
 		audience: Audience,
 		limit?: number,
+		/** Only this source's catalog, by name: ranked on its own, so other sources cannot crowd it out. */
+		sourceName?: string,
 	) => Effect.Effect<ReadonlyArray<DataSourceSearchHit>, DataSourcePersistenceError>
+	/** Refused unless the caller holds `data_sources:query`; an unattended run always reads as an agent. */
 	readonly query: (
 		orgId: OrgId,
 		ref: string,
 		query: ExternalQuery,
 		input: QueryInput,
 		audience: Audience,
-	) => Effect.Effect<DataSourceQueryResult, ExternalDataSourceServiceError>
+		caller: QueryCaller,
+	) => Effect.Effect<DataSourceQueryResult, ExternalDataSourceServiceError | DataSourceForbiddenError>
 }
 
 const toPersistenceError = makePersistenceErrorMapper(
@@ -224,6 +233,7 @@ const toDocument = (
 	row: ExternalDataSourceRow,
 	entryCount: number,
 	storedCount: number,
+	supportsPiiRedaction: boolean,
 ): ExternalDataSourceDocument => ({
 	id: row.id,
 	name: row.name,
@@ -234,6 +244,7 @@ const toDocument = (
 	tags: row.tags,
 	agentAccess: row.agentAccess,
 	agentPii: row.agentPii,
+	supportsPiiRedaction,
 	config: row.config,
 	hasSecret: row.secretCiphertext !== null,
 	secretHint: row.secretHint,
@@ -307,6 +318,10 @@ export class ExternalDataSourceService extends Context.Service<
 				: Effect.succeed(driver)
 		}
 
+		/** Whether the kind's catalog marks personal data; a kind this deployment cannot query marks none. */
+		const marksPersonalData = (kind: ExternalDataSourceRow["kind"]): boolean =>
+			drivers.get(kind)?.marksPersonalData ?? false
+
 		// A source that answered 429 is left alone until its Retry-After passes. Per isolate: it stops a
 		// burst of widgets or retries from one Worker, the rate-limit bindings cover the fleet.
 		const cooldowns = MutableHashMap.empty<ExternalDataSourceId, number>()
@@ -318,7 +333,10 @@ export class ExternalDataSourceService extends Context.Service<
 		) =>
 			Effect.provideService(effect, HttpClient.HttpClient, httpClient).pipe(
 				Effect.tapError((error) =>
-					Schema.is(DataSourceRateLimitedError)(error) && error.retryAfterSeconds !== undefined
+					// Only the source's own answer starts a wait: a refusal Maple made must not extend one.
+					Schema.is(DataSourceRateLimitedError)(error) &&
+					error.limitedBy !== "maple" &&
+					error.retryAfterSeconds !== undefined
 						? Effect.map(Clock.currentTimeMillis, (now) => {
 								MutableHashMap.set(
 									cooldowns,
@@ -340,6 +358,7 @@ export class ExternalDataSourceService extends Context.Service<
 									message:
 										"The source asked Maple to slow down; waiting for its Retry-After before calling again.",
 									retryAfterSeconds: Math.ceil((until - now) / 1000),
+									limitedBy: "maple",
 								}),
 							)
 						: budget.spend({ id: row.id, config: row.config }, calls)
@@ -440,6 +459,7 @@ export class ExternalDataSourceService extends Context.Service<
 					row,
 					entriesFor(row, entries, audience).length,
 					entriesFor(row, entries, PEOPLE).length,
+					marksPersonalData(row.kind),
 				),
 			)
 		const documentForPeople = (row: ExternalDataSourceRow) => documentFor(row, PEOPLE)
@@ -453,7 +473,7 @@ export class ExternalDataSourceService extends Context.Service<
 			const secret = yield* openSecret(
 				keyring,
 				externalDataSourceSecretSlot,
-				{ orgId: row.orgId, id: row.id },
+				{ orgId: row.orgId, id: row.id, config: row.config },
 				{ ciphertext: row.secretCiphertext, iv: row.secretIv, tag: row.secretTag },
 				persistenceError,
 			)
@@ -464,9 +484,14 @@ export class ExternalDataSourceService extends Context.Service<
 			} satisfies DriverConnection
 		})
 
+		/**
+		 * The row a probe or catalog read started from. Its result lands only while the row is
+		 * unchanged (`updatedAt`), so a slow result for an old connection never overwrites a newer one.
+		 */
+		type ReadSource = Pick<ExternalDataSourceRow, "orgId" | "id" | "updatedAt">
+
 		const recordStatus = (
-			orgId: OrgId,
-			id: ExternalDataSourceId,
+			source: ReadSource,
 			patch: Partial<
 				Pick<
 					ExternalDataSourceRow,
@@ -483,16 +508,20 @@ export class ExternalDataSourceService extends Context.Service<
 				db.run(
 					PG.update(ExternalDataSources)
 						.set(patch)
-						.where(($) => [$.orgId.eq(orgId), $.id.eq(id)]),
+						.where(($) => [
+							$.orgId.eq(source.orgId),
+							$.id.eq(source.id),
+							$.updatedAt.eq(source.updatedAt),
+						]),
 				),
 			)
 
 		const storeCatalog = Effect.fn("ExternalDataSourceService.storeCatalog")(function* (
-			orgId: OrgId,
-			id: ExternalDataSourceId,
+			source: ReadSource,
 			catalog: SourceCatalog,
 			previousRefreshAt: number | null,
 		) {
+			const { orgId, id } = source
 			// Strictly after the last refresh, so "seen by the latest refresh" never ties with an older one.
 			const clock = yield* Clock.currentTimeMillis
 			const now = previousRefreshAt === null ? clock : Math.max(clock, previousRefreshAt + 1)
@@ -501,6 +530,22 @@ export class ExternalDataSourceService extends Context.Service<
 			yield* dbExecute((db) =>
 				db.transaction(
 					Effect.gen(function* () {
+						// First, so it locks the row: a catalog read from a connection since replaced stores nothing.
+						const current = yield* db.run(
+							PG.update(ExternalDataSources)
+								.set({
+									catalogRefreshedAt: now,
+									catalogError: null,
+									examples: catalog.examples,
+								})
+								.where(($) => [
+									$.orgId.eq(orgId),
+									$.id.eq(id),
+									$.updatedAt.eq(source.updatedAt),
+								])
+								.returning("id"),
+						)
+						if (current.length === 0) return
 						yield* Effect.forEach(
 							Arr.chunksOf(entries, 200),
 							(chunk) =>
@@ -559,15 +604,6 @@ export class ExternalDataSourceService extends Context.Service<
 								),
 							{ discard: true },
 						)
-						yield* db.run(
-							PG.update(ExternalDataSources)
-								.set({
-									catalogRefreshedAt: now,
-									catalogError: null,
-									examples: catalog.examples,
-								})
-								.where(($) => [$.orgId.eq(orgId), $.id.eq(id)]),
-						)
 					}),
 				),
 			)
@@ -594,7 +630,7 @@ export class ExternalDataSourceService extends Context.Service<
 						),
 				}),
 			)
-			yield* storeCatalog(row.orgId, row.id, catalog, row.catalogRefreshedAt)
+			yield* storeCatalog(row, catalog, row.catalogRefreshedAt)
 		})
 
 		/** Catalog failures are recorded on the source, not raised: the source itself is fine. */
@@ -602,17 +638,17 @@ export class ExternalDataSourceService extends Context.Service<
 			captureCatalog(row).pipe(
 				Effect.catchTags({
 					"@maple/data-sources/Validation": (error) =>
-						recordStatus(row.orgId, row.id, { catalogError: errorText(error) }),
+						recordStatus(row, { catalogError: errorText(error) }),
 					"@maple/data-sources/Connection": (error) =>
-						recordStatus(row.orgId, row.id, { catalogError: errorText(error) }),
+						recordStatus(row, { catalogError: errorText(error) }),
 					"@maple/data-sources/Query": (error) =>
-						recordStatus(row.orgId, row.id, { catalogError: errorText(error) }),
+						recordStatus(row, { catalogError: errorText(error) }),
 					"@maple/data-sources/Timeout": (error) =>
-						recordStatus(row.orgId, row.id, { catalogError: errorText(error) }),
+						recordStatus(row, { catalogError: errorText(error) }),
 					"@maple/data-sources/Limit": (error) =>
-						recordStatus(row.orgId, row.id, { catalogError: errorText(error) }),
+						recordStatus(row, { catalogError: errorText(error) }),
 					"@maple/data-sources/RateLimited": (error) =>
-						recordStatus(row.orgId, row.id, { catalogError: errorText(error) }),
+						recordStatus(row, { catalogError: errorText(error) }),
 					"@maple/data-sources/Persistence": (error) =>
 						Effect.logWarning("Could not store the data source catalog").pipe(
 							Effect.annotateLogs({ sourceId: row.id, error: error.message }),
@@ -692,6 +728,7 @@ export class ExternalDataSourceService extends Context.Service<
 						row,
 						entriesFor(row, entries, audience).length,
 						entriesFor(row, entries, PEOPLE).length,
+						marksPersonalData(row.kind),
 					),
 			)
 		})
@@ -743,7 +780,7 @@ export class ExternalDataSourceService extends Context.Service<
 					: yield* sealSecret(
 							keyring,
 							externalDataSourceSecretSlot,
-							{ orgId, id },
+							{ orgId, id, config: validated.config },
 							validated.secret,
 							persistenceError,
 						)
@@ -843,7 +880,7 @@ export class ExternalDataSourceService extends Context.Service<
 						: yield* sealSecret(
 								keyring,
 								externalDataSourceSecretSlot,
-								{ orgId: row.orgId, id: row.id },
+								{ orgId: row.orgId, id: row.id, config: validated.config },
 								validated.secret,
 								persistenceError,
 							)
@@ -910,7 +947,7 @@ export class ExternalDataSourceService extends Context.Service<
 			}
 			const connection = yield* connectionFor(row)
 			const result = yield* runTest(driver.success, connection, row)
-			yield* recordStatus(orgId, id, {
+			yield* recordStatus(row, {
 				status: result.ok ? "ok" : "error",
 				lastCheckedAt: yield* Clock.currentTimeMillis,
 				lastError: result.error ?? null,
@@ -924,7 +961,7 @@ export class ExternalDataSourceService extends Context.Service<
 		) {
 			const row = yield* resolveById(orgId, id)
 			yield* captureCatalog(row).pipe(
-				Effect.tapError((error) => recordStatus(orgId, id, { catalogError: errorText(error) })),
+				Effect.tapError((error) => recordStatus(row, { catalogError: errorText(error) })),
 			)
 			return yield* Effect.flatMap(resolveById(orgId, id), documentForPeople)
 		})
@@ -939,7 +976,12 @@ export class ExternalDataSourceService extends Context.Service<
 			const shown = Arr.map(entriesFor(row, stored, audience), toEntryView)
 			const redacted = audience.agent && !row.agentPii ? Arr.map(shown, withoutPiiSamples) : shown
 			return {
-				source: toDocument(row, shown.length, entriesFor(row, stored, PEOPLE).length),
+				source: toDocument(
+					row,
+					shown.length,
+					entriesFor(row, stored, PEOPLE).length,
+					marksPersonalData(row.kind),
+				),
 				entries: Arr.sort(
 					redacted,
 					Order.mapInput(Order.String, (entry: CatalogEntryView) => entry.name),
@@ -1000,12 +1042,16 @@ export class ExternalDataSourceService extends Context.Service<
 			query: string,
 			audience: Audience,
 			limit?: number,
+			sourceName?: string,
 		) {
 			const [rows, entries] = yield* Effect.all([loadRows(orgId), loadEntries(orgId)], {
 				concurrency: 2,
 			})
 			const sources: ReadonlyArray<SearchableSource> = Arr.map(
-				Arr.filter(rows, (row) => visible(row, audience)),
+				Arr.filter(
+					rows,
+					(row) => visible(row, audience) && (sourceName === undefined || row.name === sourceName),
+				),
 				(row) => ({
 					id: row.id,
 					name: row.name,
@@ -1030,8 +1076,23 @@ export class ExternalDataSourceService extends Context.Service<
 			ref: string,
 			externalQuery: ExternalQuery,
 			input: QueryInput,
-			audience: Audience,
+			requested: Audience,
+			caller: QueryCaller,
 		) {
+			if (caller.kind === "principal") {
+				yield* Policy.check(
+					caller.permissions,
+					"data_sources:query",
+					(denial) =>
+						new DataSourceForbiddenError({
+							message: denial.message,
+							permission: denial.permission,
+						}),
+				)
+			}
+			// Nobody holds an unattended run to a role, so it never reads as a person either.
+			const audience: Audience = caller.kind === "unattended" ? { agent: true } : requested
+			yield* Effect.annotateCurrentSpan({ "maple.data_source.caller": caller.kind })
 			const row = yield* resolve(orgId, ref, audience)
 			yield* Effect.annotateCurrentSpan({
 				"maple.data_source.id": row.id,
@@ -1051,7 +1112,7 @@ export class ExternalDataSourceService extends Context.Service<
 				return yield* new DataSourceValidationError({
 					message: wantsSql
 						? `"${row.name}" is a ${row.kind} database: send SQL (\`sql\`), not a resource query.`
-						: `"${row.name}" is a ${row.kind} API: it takes a resource query, not SQL. Use describe_data_source to see its resources and an example.`,
+						: `"${row.name}" is a ${row.kind} API: it takes a resource query, not SQL. Use list_data_sources with this data_source to see its resources and an example.`,
 					field: "query",
 				})
 			}
@@ -1082,6 +1143,7 @@ export class ExternalDataSourceService extends Context.Service<
 					limits,
 					workload: input.workload,
 					redactPii: audience.agent && !row.agentPii,
+					hiddenEntries: audience.agent ? hiddenOf(row, stored) : [],
 				},
 				sourceCatalogFor(
 					entries,
@@ -1151,7 +1213,7 @@ export class ExternalDataSourceService extends Context.Service<
 	static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(FetchHttpClient.layer))
 }
 
-/** The service with this deployment's drivers, and API sources on the rate-limit bindings' budget. */
+/** The service with this deployment's drivers, and every source on the rate-limit bindings' budget. */
 export const ExternalDataSourceServiceLive = ExternalDataSourceService.layer.pipe(
 	Layer.provide(DataSourceDrivers.fromList(DATA_SOURCE_DRIVERS)),
 	Layer.provide(DataSourceCallBudgetLive),

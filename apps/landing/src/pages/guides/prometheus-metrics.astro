@@ -6,7 +6,7 @@ import BottomCTA from "../../components/BottomCTA.astro";
 import Breadcrumb from "../../components/Breadcrumb.astro";
 import FAQ from "../../components/FAQ.astro";
 import SeoHead from "../../components/SeoHead.astro";
-import TableOfContents from "../../components/TableOfContents.astro";
+import GuideBody from "../../components/guides/GuideBody.astro";
 import { CONTRIBUTORS } from "../../lib/changelog-meta";
 import { highlight, type GuideLang } from "../../lib/guide-highlight";
 import LanguageTabs from "../../components/docs/LanguageTabs.astro";
@@ -34,7 +34,6 @@ const toc = [
     { depth: 3, slug: "maple", text: "Maple" },
     { depth: 2, slug: "mistakes", text: "Common mistakes" },
 ];
-const sectionNav = toc.filter((h) => h.depth === 2);
 
 // One color per metric type, used by every badge, chart and table on the page.
 const types = [
@@ -228,7 +227,7 @@ datasources:
 const mistakes = [
     ["Charting a raw counter", "A counter only tells you something through its rate. Plotted raw it is a line that climbs, then drops to zero whenever the process restarts."],
     ["Summing before rate", "Write <code>sum(rate(x[5m]))</code>, not <code>rate(sum(x)[5m])</code>. <code>rate()</code> detects restarts per series, and summing first hides them."],
-    ["A label for every user", "Every distinct label value is a new time series. User IDs, emails or full URLs in labels can grow one metric into millions of series."],
+    ["A label for every user", "Every distinct label value is a new time series. User IDs, emails or full URLs in labels can grow one metric into millions of series. The <a href=\"/guides/metric-cardinality\">metric cardinality guide</a> shows how to find and fix them."],
     ["Averaging summary quantiles", "A p99 from five processes cannot be averaged into a service p99. Use a histogram and compute the percentile across all of them."],
     ["Units missing from names", "Base units go in the name: <code>_seconds</code>, <code>_bytes</code>, and <code>_total</code> for counters. <code>http_request_duration_seconds</code> needs no comment."],
     ["A rate window that is too short", "<code>rate()</code> needs at least two samples in its window. With a 15 s scrape interval, <code>[1m]</code> is the shortest safe window."],
@@ -258,7 +257,7 @@ const faqs = [
     {
         question: "How do I see Prometheus metrics in Grafana?",
         answer:
-            "Add Prometheus as a data source in Grafana with the address of your Prometheus server, for example http://prometheus:9090. Then create a dashboard panel, choose that data source and enter a PromQL query such as sum(rate(http_requests_total[5m])).",
+            "Add Prometheus as a data source in Grafana with the address of your Prometheus server, for example http://prometheus:9090. Then create a dashboard panel, choose that data source and enter a PromQL query such as sum(rate(http_requests_total[5m])). Maple also serves the Prometheus API, so Grafana can chart metrics stored in Maple the same way: see maple.dev/docs/reference/prometheus.",
     },
 ];
 
@@ -285,6 +284,7 @@ const articleJsonLd = {
     <script is:inline type="application/ld+json" set:html={JSON.stringify(articleJsonLd)} />
     <Nav />
     <Breadcrumb
+        class="shell pt-4"
         items={[
             { label: "Home", href: "/" },
             { label: "Guides", href: "/guides" },
@@ -295,13 +295,11 @@ const articleJsonLd = {
     <main>
         <header class="relative overflow-hidden border-b border-border pt-[19px]">
             <div
-                class="pointer-events-none absolute inset-0"
-                aria-hidden="true"
-                style="background-image: linear-gradient(to right, oklch(1 0 0 / 4%) 1px, transparent 1px), linear-gradient(to bottom, oklch(1 0 0 / 4%) 1px, transparent 1px); background-size: 60px 60px; mask-image: radial-gradient(ellipse 78% 68% at 22% 26%, black, transparent);"
+                class="line-grid-veil" aria-hidden="true"
             >
             </div>
-            <div class="relative mx-auto max-w-6xl px-6 pb-16 pt-20 md:pb-20 md:pt-28">
-                <div class="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-fg-muted">
+            <div class="shell relative pb-16 pt-20 md:pb-20 md:pt-28">
+                <div class="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-overline text-fg-muted">
                     <span class="border border-primary/40 px-2 py-1 text-primary">Metrics</span>
                     <span>7 min read</span>
                 </div>
@@ -312,8 +310,8 @@ const articleJsonLd = {
                     The four metric types, the handful worth watching, and how to collect and chart them.
                 </p>
                 <div class="mt-7 flex flex-wrap items-center gap-x-5 gap-y-2 font-mono text-[10px] text-fg-muted">
-                    <a href={authorUrl} rel="noopener" class="flex items-center gap-2 transition-colors hover:text-fg">
-                        <img src={author.avatar} alt="" width="20" height="20" class="h-5 w-5 rounded-full ring-1 ring-border" />
+                    <a href={authorUrl} rel="noopener" class="flex items-center gap-2 hover:text-fg">
+                        <img src={author.avatar} alt={author.name} width="20" height="20" class="h-5 w-5 rounded-full ring-1 ring-border" />
                         <span>By {author.name}</span>
                     </a>
                     <time datetime={published}>Updated {updatedLabel}</time>
@@ -321,20 +319,7 @@ const articleJsonLd = {
             </div>
         </header>
 
-        <nav aria-label="Guide sections" class="border-b border-border bg-bg-deep">
-            <div class="mx-auto flex max-w-6xl gap-6 overflow-x-auto px-6 py-4 font-mono text-[10px] whitespace-nowrap text-fg-muted">
-                {sectionNav.map((h) => (
-                    <a href={`#${h.slug}`} class="transition-colors hover:text-primary">{h.text}</a>
-                ))}
-            </div>
-        </nav>
-
-        <div class="mx-auto grid max-w-6xl gap-12 px-6 py-16 md:py-24 lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-16">
-            <aside class="hidden lg:block">
-                <TableOfContents headings={toc} class="sticky top-28" />
-            </aside>
-
-            <article class="prom-guide min-w-0">
+        <GuideBody headings={toc} class="prom-guide">
                 <section class="guide-lead">
                     <p>
                         <strong>Prometheus</strong> is an open-source monitoring system that collects numeric measurements, called metrics, from your applications and servers and stores them as time series. You query them with PromQL, chart them in Grafana and alert on them.
@@ -667,6 +652,7 @@ const articleJsonLd = {
                         <div class="mt-6 flex flex-wrap gap-3">
                             <a href="/docs/integrations/prometheus" class="guide-button guide-button--primary">Prometheus scraping docs</a>
                             <a href="/docs/explore/metrics" class="guide-button">Metrics explorer</a>
+                            <a href="/docs/reference/prometheus" class="guide-button">Grafana and the Prometheus API</a>
                         </div>
                     </div>
                 </section>
@@ -693,8 +679,7 @@ const articleJsonLd = {
                         <li><a href="/docs/explore/metrics">Maple docs: Metrics</a></li>
                     </ul>
                 </section>
-            </article>
-        </div>
+        </GuideBody>
     </main>
 
     <FAQ items={faqs} />

@@ -6,14 +6,21 @@ import BottomCTA from "../../components/BottomCTA.astro";
 import Breadcrumb from "../../components/Breadcrumb.astro";
 import FAQ from "../../components/FAQ.astro";
 import SeoHead from "../../components/SeoHead.astro";
-import TableOfContents from "../../components/TableOfContents.astro";
+import GuideBody from "../../components/guides/GuideBody.astro";
 import LatencyClockDiagram from "../../components/guides/LatencyClockDiagram.astro";
+import { CONTRIBUTORS } from "../../lib/changelog-meta";
+import { authorByName, authorHref, authorPerson } from "../../lib/authors";
+import { Option } from "effect";
+
+// The blog author page, when the contributor has one.
+const author = authorByName(CONTRIBUTORS.makisuo.name);
 
 const pageTitle = "API Latency: Debug p99 with OpenTelemetry | Maple";
 const pageDescription =
     "Measure API latency correctly, separate network delay from server time, and trace a p99 regression to the release and operation that caused it.";
 const published = "2026-08-08";
-const updatedLabel = "August 8, 2026";
+const updated = "2026-11-29";
+const updatedLabel = "November 29, 2026";
 
 const toc = [
     ["definition", "Define the latency clock"],
@@ -56,8 +63,11 @@ const articleJsonLd = {
     headline: "When API p99 jumps but p50 doesn't",
     description: pageDescription,
     datePublished: published,
-    dateModified: published,
-    author: { "@type": "Person", name: "Makisuo" },
+    dateModified: updated,
+    author: Option.match(author, {
+        onNone: () => ({ "@type": "Person", name: CONTRIBUTORS.makisuo.name }),
+        onSome: (person) => authorPerson(person, Astro.site),
+    }),
     publisher: {
         "@type": "Organization",
         name: "Maple",
@@ -72,6 +82,7 @@ const articleJsonLd = {
     <script is:inline type="application/ld+json" set:html={JSON.stringify(articleJsonLd)} />
     <Nav />
     <Breadcrumb
+        class="shell pt-4"
         items={[
             { label: "Home", href: "/" },
             { label: "Guides", href: "/guides" },
@@ -82,14 +93,12 @@ const articleJsonLd = {
     <main>
         <header class="relative overflow-hidden border-b border-border pt-[19px]">
             <div
-                class="pointer-events-none absolute inset-0"
-                aria-hidden="true"
-                style="background-image: linear-gradient(to right, oklch(1 0 0 / 4%) 1px, transparent 1px), linear-gradient(to bottom, oklch(1 0 0 / 4%) 1px, transparent 1px); background-size: 60px 60px; mask-image: radial-gradient(ellipse 80% 72% at 24% 28%, black, transparent);"
+                class="line-grid-veil" aria-hidden="true" style="--veil-mask: radial-gradient(ellipse 80% 72% at 24% 28%, black, transparent)"
             >
             </div>
-            <div class="relative mx-auto grid max-w-6xl gap-12 px-6 pb-16 pt-20 md:pb-24 md:pt-28 lg:grid-cols-[minmax(0,0.9fr)_minmax(430px,1.1fr)] lg:items-center lg:gap-16">
+            <div class="shell relative grid gap-12 pb-16 pt-20 md:pb-24 md:pt-28 lg:grid-cols-[minmax(0,0.9fr)_minmax(430px,1.1fr)] lg:items-center lg:gap-16">
                 <div>
-                    <div class="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-fg-muted">
+                    <div class="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-overline text-fg-muted">
                         <span class="border border-primary/40 px-2 py-1 text-primary">API performance</span>
                         <span>14 min read</span>
                     </div>
@@ -100,8 +109,11 @@ const articleJsonLd = {
                         Pick the right clock, isolate the slow requests, and follow one OpenTelemetry trace to the release and operation that caused the regression.
                     </p>
                     <div class="mt-7 flex flex-wrap gap-x-5 gap-y-2 font-mono text-[10px] text-fg-muted">
-                        <span>By Makisuo</span>
-                        <time datetime={published}>Updated {updatedLabel}</time>
+                        {Option.match(author, {
+                            onNone: () => <span>By {CONTRIBUTORS.makisuo.name}</span>,
+                            onSome: (person) => <span>By <a href={authorHref(person)} class="underline underline-offset-2 hover:text-fg">{person.name}</a></span>,
+                        })}
+                        <time datetime={updated}>Updated {updatedLabel}</time>
                     </div>
                 </div>
 
@@ -109,20 +121,7 @@ const articleJsonLd = {
             </div>
         </header>
 
-        <nav aria-label="Guide sections" class="border-b border-border bg-bg-deep">
-            <div class="mx-auto flex max-w-6xl gap-6 overflow-x-auto px-6 py-4 font-mono text-[10px] whitespace-nowrap text-fg-muted">
-                {toc.map(([id, label]) => (
-                    <a href={`#${id}`} class="transition-colors hover:text-primary">{label}</a>
-                ))}
-            </div>
-        </nav>
-
-        <div class="mx-auto grid max-w-6xl gap-12 px-6 py-16 md:py-24 lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-16">
-            <aside class="hidden lg:block">
-                <TableOfContents headings={tocHeadings} class="sticky top-28" />
-            </aside>
-
-            <article class="latency-guide min-w-0">
+        <GuideBody headings={tocHeadings} class="latency-guide">
                 <section id="definition" class="scroll-mt-24">
                     <p class="guide-eyebrow">01 · Definition</p>
                     <h2>API latency is only useful after you define the clock</h2>
@@ -221,7 +220,7 @@ total:    0.389s</code></pre>
                         <li>Record a route template such as <code>/orders/&#123;orderId&#125;</code>, not raw paths such as <code>/orders/847291</code>.</li>
                     </ul>
                     <p>
-                        There is no universal “good” p99. The target comes from the user journey and its service-level objective. A synchronous checkout and a background export should not share a threshold.
+                        There is no universal “good” p99. The target comes from the user journey and its service-level objective. A synchronous checkout and a background export should not share a threshold. If you want one score per route instead of a percentile, <a href="/guides/what-is-apdex">Apdex</a> buckets each request as satisfied, tolerating, or frustrated against a target you set.
                     </p>
                 </section>
 
@@ -242,7 +241,7 @@ deployment.environment.name=production
 service.version=def456</code></pre>
 
                     <p>
-                        <code>service.name</code> gives the request an owner. The environment separates production from staging. <code>service.version</code> turns “latency started around 14:05” into a comparison between the code before and after a release.
+                        <code>service.name</code> gives the request an owner. The environment separates production from staging. <code>service.version</code> turns “latency started around 14:05” into a comparison between the code before and after a release. Maple also reads the commit SHA from <code>vcs.ref.head.revision</code> and draws each deploy as a marker on the service charts (see <a href="/docs/concepts/otel-conventions#deployment-and-version-tracking">OpenTelemetry conventions</a>).
                     </p>
                     <p>
                         Metrics and traces answer different parts of the investigation. A histogram summarizes the population and should drive the alert. A trace preserves the order and duration of work inside one request. Deriving metrics from spans can connect the two, but a sampled set of traces is not automatically a statistically safe latency dataset.
@@ -256,7 +255,7 @@ service.version=def456</code></pre>
                         Sorting every trace by duration and opening the worst one feels efficient. It can send a team after a rare cold start while the actual regression is a release-specific database loop.
                     </p>
                     <p>
-                        Preserve the incident window first. Compare the affected route with its own baseline, group it by <code>service.version</code>, region, or instance, and only then choose slow traces from the group that moved. A few minutes of scoping keeps an odd outlier from being mistaken for the cause.
+                        Preserve the incident window first (the <a href="/guides/incident-response">incident response guide</a> covers the steps around the investigation). Compare the affected route with its own baseline, group it by <code>service.version</code>, region, or instance, and only then choose slow traces from the group that moved. A few minutes of scoping keeps an odd outlier from being mistaken for the cause.
                     </p>
 
                     <div class="guide-table-wrap">
@@ -314,7 +313,7 @@ export OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:4318"
 export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
 export OTEL_SERVICE_NAME="order-service"</code></pre>
                         <p>
-                            Local mode needs no API key. Hosted Maple uses <code>https://ingest.maple.dev</code> with an <code>Authorization=Bearer ...</code> OTLP header. The <a href="/docs/getting-started/introduction">language guides</a> cover automatic instrumentation and custom spans.
+                            Local mode needs no API key. Hosted Maple uses <code>https://ingest.maple.dev</code> (or <code>https://ingest.eu.maple.dev</code> for EU orgs) with an <code>Authorization=Bearer ...</code> OTLP header. The <a href="/docs/instrumentation">language guides</a> cover automatic instrumentation and custom spans.
                         </p>
                     </div>
 
@@ -360,7 +359,7 @@ deployment.environment.name = "production"
 service.version = "def456"
 http.route = "/checkout"
 duration &gt; 200ms</code></pre>
-                                <p>The waterfall shows repeated database child spans. Sequential repetition indicates an N+1 pattern; long waits before otherwise fast queries point to connection-pool or database concurrency limits.</p>
+                                <p>The waterfall shows repeated database child spans. Sequential repetition indicates an N+1 pattern; long waits before otherwise fast queries point to connection-pool or database concurrency limits. The <a href="/docs/explore/traces">Traces docs</a> cover filtering and the waterfall view.</p>
                             </div>
                         </li>
                     </ol>
@@ -409,8 +408,7 @@ duration &gt; 200ms</code></pre>
                         <li><a href="https://opentelemetry.io/docs/collector/components/connector/" target="_blank" rel="noopener noreferrer">OpenTelemetry Collector: Connectors</a></li>
                     </ul>
                 </section>
-            </article>
-        </div>
+        </GuideBody>
     </main>
 
     <FAQ items={faqs} />
@@ -423,13 +421,13 @@ duration &gt; 200ms</code></pre>
     .latency-guide .guide-eyebrow { margin: 0 0 0.9rem; font-family: var(--font-mono); font-size: 10px; line-height: 1.4; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted-foreground); }
     .latency-guide h2 { max-width: 22ch; margin: 0 0 1.5rem; font-family: var(--font-display); font-size: clamp(1.75rem, 4vw, 2.5rem); font-weight: 500; line-height: 1.08; letter-spacing: -0.03em; color: var(--foreground); text-wrap: balance; }
     .latency-guide h3 { margin: 2.5rem 0 0.8rem; font-family: var(--font-display); font-size: 1.15rem; font-weight: 550; line-height: 1.3; letter-spacing: -0.015em; color: var(--foreground); }
-    .latency-guide > section > p:not(.guide-eyebrow, .guide-kicker), .latency-guide .guide-answer p { max-width: 70ch; margin: 0 0 1.15rem; font-size: 15px; line-height: 1.8; color: var(--muted-foreground); }
+    .latency-guide > section > p:not(.guide-eyebrow, .guide-kicker), .latency-guide .guide-answer p { max-width: 38em; margin: 0 0 1.15rem; font-size: 15px; line-height: 1.8; color: var(--muted-foreground); }
     .latency-guide strong { font-weight: 600; color: var(--foreground); }
     .latency-guide a:not(.guide-button) { color: var(--primary); text-decoration: underline; text-decoration-color: color-mix(in oklab, var(--primary) 42%, transparent); text-underline-offset: 3px; transition: color 150ms ease; }
     .latency-guide a:not(.guide-button):hover { color: var(--foreground); }
     .latency-guide code:not(pre code) { border: 1px solid var(--border); background: var(--bg-elevated); padding: 0.1rem 0.35rem; font-family: var(--font-mono); font-size: 12px; color: var(--foreground); }
     .latency-guide pre { max-width: 100%; margin: 1.5rem 0 1.75rem; overflow-x: auto; border: 1px solid var(--border); border-left: 2px solid var(--primary); background: var(--bg-deep); padding: 1rem 1.1rem; font-family: var(--font-mono); font-size: 12px; line-height: 1.75; color: var(--foreground); }
-    .latency-guide ul { display: grid; gap: 0.65rem; max-width: 70ch; margin: 1.3rem 0 1.6rem; padding-left: 1.1rem; color: var(--muted-foreground); font-size: 14px; line-height: 1.7; }
+    .latency-guide ul { display: grid; gap: 0.65rem; max-width: 38em; margin: 1.3rem 0 1.6rem; padding-left: 1.1rem; color: var(--muted-foreground); font-size: 14px; line-height: 1.7; }
     .latency-guide li::marker { color: var(--primary); }
     .guide-answer { margin: 2rem 0; border-left: 2px solid var(--primary); background: var(--bg-deep); padding: 1.25rem 1.35rem; }
     .latency-guide .guide-answer p { margin: 0; font-size: 16px; color: var(--foreground); }

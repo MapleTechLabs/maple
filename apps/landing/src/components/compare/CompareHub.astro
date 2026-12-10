@@ -4,10 +4,11 @@
  * it existing.
  *
  * Two things and a CTA: the line-item bill every vendor on one sheet (the
- * homepage's BillComparison, re-headed), then one cell per comparison page.
+ * home page's bill, a column per vendor), then one cell per comparison page.
  * Nothing vendor-specific here: that lives on the per-vendor pages.
  */
 import * as m from "../../paraglide/messages.js";
+import { alternativesPages, alternativesPath } from "../../lib/alternatives";
 import { comparePath, competitors } from "../../lib/competitors";
 import Layout from "../../layouts/Layout.astro";
 import BillComparison from "../BillComparison.astro";
@@ -20,6 +21,7 @@ import Nav from "../Nav.astro";
 import SeoHead from "../SeoHead.astro";
 import PageCta from "../page/PageCta.astro";
 import PageHero from "../page/PageHero.astro";
+import ProductFrame from "../marketing/ProductFrame.astro";
 
 const locale = Astro.currentLocale ?? "en";
 const title = m.cmp_hub_seo_title();
@@ -48,18 +50,20 @@ const cards = competitors.map((competitor, i) => ({
 	<Nav />
 
 	<PageHero
-		eyebrow={m.cmp_eyebrow()}
 		title={m.cmp_hub_title()}
 		lede={m.cmp_hub_lede()}
 		breadcrumb={[{ label: m.breadcrumb_home(), href: "/" }, { label: m.breadcrumb_compare() }]}
 	>
-		<HubPair slot="aside" />
+		<div slot="aside" class="flex flex-col gap-4">
+			<HubPair />
+			<ProductFrame surface="overview" label={m.cmp_hub_shot()} loading="eager" />
+		</div>
 	</PageHero>
 
 	<section class="border-t border-border bg-bg">
 		<div class="shell py-16 md:py-24">
-			<p class="text-[10px] font-medium uppercase tracking-[0.18em] text-fg-muted">{m.cmp_hub_pages_eyebrow()}</p>
-			<h2 class="mt-4 max-w-[24ch] font-display text-2xl font-medium leading-[1.08] tracking-[-0.02em] text-fg md:text-3xl">
+			<p class="text-[10px] font-medium uppercase tracking-overline text-fg-muted">{m.cmp_hub_pages_eyebrow()}</p>
+			<h2 class="mt-4 max-w-[24ch] font-display text-2xl font-medium leading-[1.08] tracking-tight text-fg md:text-3xl">
 				{m.cmp_hub_pages_title()}
 			</h2>
 
@@ -68,7 +72,7 @@ const cards = competitors.map((competitor, i) => ({
 					cards.map(({ competitor, span, tint, total, ahead }) => (
 						<a
 							href={comparePath(locale, competitor.slug)}
-							class:list={["group relative flex flex-col gap-4 bg-bg p-6 transition-colors hover:bg-bg-elevated md:p-7", span]}
+							class:list={["group relative flex flex-col gap-4 bg-bg p-6 hover:bg-bg-elevated md:p-7", span]}
 							style={`--mark: ${tint}`}
 						>
 							<span
@@ -81,8 +85,8 @@ const cards = competitors.map((competitor, i) => ({
 									<span class="flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-bg-elevated">
 										<Icon name="MapleMark" size={18} class="text-primary" />
 									</span>
-									<span class="font-mono text-[9px] uppercase tracking-[0.14em] text-fg-muted/70">vs</span>
-									<span class="flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-bg-elevated transition-colors duration-300 group-hover:border-(--mark)/60">
+									<span class="font-mono text-[9px] uppercase tracking-overline text-fg-muted/70">vs</span>
+									<span class="flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-bg-elevated group-hover:border-(--mark)/60">
 										<BrandMarkIcon id={competitor.mark} class="h-[18px] w-[18px]" />
 									</span>
 								</span>
@@ -90,7 +94,7 @@ const cards = competitors.map((competitor, i) => ({
 							</span>
 
 							<span class="flex flex-col gap-1.5">
-								<h3 class="font-display text-lg leading-snug tracking-[-0.01em] text-fg md:text-xl">{competitor.navLabel()}</h3>
+								<h3 class="font-display text-lg leading-snug text-fg md:text-xl">{competitor.navLabel()}</h3>
 								<p class="max-w-[40ch] text-[13px] leading-relaxed text-fg-muted">{competitor.navDesc()}</p>
 							</span>
 
@@ -98,7 +102,7 @@ const cards = competitors.map((competitor, i) => ({
 								{m.cmp_hub_card_tally({ total: String(total), name: competitor.name, ahead: String(ahead) })}
 							</span>
 
-							<span class="inline-flex items-center gap-1.5 text-xs text-fg-muted transition-colors group-hover:text-fg">
+							<span class="inline-flex items-center gap-1.5 text-xs text-fg-muted group-hover:text-fg">
 								{m.cmp_hub_card_cta()}
 								<span class="transition-transform duration-200 group-hover:translate-x-0.5 motion-reduce:transition-none" aria-hidden="true">
 									→
@@ -111,9 +115,38 @@ const cards = competitors.map((competitor, i) => ({
 		</div>
 	</section>
 
-	<BillComparison eyebrow={m.cmp_hub_matrix_eyebrow()} title={m.cmp_hub_matrix_title()} lede={m.bill_lede()} links={false} />
+	{/* The roundups are English only, so the ja and ko hubs leave them out. */}
+	{
+		locale === "en" && (
+			<section class="border-t border-border bg-bg">
+				<div class="shell py-16 md:py-24">
+					<p class="text-[10px] font-medium uppercase tracking-overline text-fg-muted">Roundups</p>
+					<h2 class="mt-4 max-w-[24ch] font-display text-2xl font-medium leading-[1.08] tracking-tight text-fg md:text-3xl">
+						Alternatives to one tool
+					</h2>
+					<p class="mt-4 max-w-[62ch] text-[15px] leading-relaxed text-fg-muted md:text-base">
+						Each page starts from why teams leave that tool, lists the ones that answer those reasons with Maple labelled as ours, and says when to stay.
+					</p>
+					<ul class="mt-8 max-w-4xl border-t border-border">
+						{alternativesPages.map((page) => (
+							<li class="border-b border-border">
+								<a href={alternativesPath(page.slug)} class="group grid gap-1 py-4 md:grid-cols-[18rem_1fr] md:gap-6">
+									<span class="text-[13px] font-medium text-fg underline-offset-2 group-hover:underline md:text-sm">
+										{page.vendor} alternatives
+									</span>
+									<span class="text-[13px] leading-relaxed text-fg-muted md:text-sm">{page.blurb}</span>
+								</a>
+							</li>
+						))}
+					</ul>
+				</div>
+			</section>
+		)
+	}
 
-	<PageCta title={m.cmp_cta_title()} lede={m.cmp_cta_lede()} artwork="/art/maple-compare-panorama.webp" />
+	<BillComparison eyebrow={m.cmp_hub_matrix_eyebrow()} title={m.cmp_hub_matrix_title()} lede={m.bill_lede()} />
+
+	<PageCta title={m.cmp_cta_title()} lede={m.cmp_cta_lede()} artwork="/art/maple-compare-panorama.webp" artworkAlt="Engraving of a long Roman aqueduct crossing a valley" />
 
 	<Footer />
 </Layout>

@@ -39,9 +39,12 @@ import { AnthropicCostProvider } from "./providers/anthropic/AnthropicCostProvid
 import { CloudflareCostProvider } from "./providers/cloudflare/CloudflareCostProvider"
 import { GithubCostProvider } from "./providers/github/GithubCostProvider"
 import { OpenAiCostProvider } from "./providers/openai/OpenAiCostProvider"
+import { MorphCostProvider } from "./providers/morph/MorphCostProvider"
 import { OpenRouterCostProvider } from "./providers/openrouter/OpenRouterCostProvider"
 import { PlanetScaleCostProvider } from "./providers/planetscale/PlanetScaleCostProvider"
 import { VercelCostProvider } from "./providers/vercel/VercelCostProvider"
+import { GcpCostProvider } from "./providers/gcp/GcpCostProvider"
+import { reconcileGcpCostSources } from "./gcp-cost-sources"
 import {
 	advanceCostSync,
 	batchWholeDays,
@@ -175,6 +178,8 @@ export class CostSyncService extends Context.Service<CostSyncService, CostSyncSe
 				planetscale: yield* PlanetScaleCostProvider,
 				anthropic: yield* AnthropicCostProvider,
 				openai: yield* OpenAiCostProvider,
+				gcp: yield* GcpCostProvider,
+				morph: yield* MorphCostProvider,
 			} satisfies Record<CostProvider, CostProviderAdapter>
 			const dbExecute = makeDbExecute(
 				database,
@@ -256,6 +261,15 @@ export class CostSyncService extends Context.Service<CostSyncService, CostSyncSe
 				})
 			})
 
+			/** GCP sources whose billing export is gone, with its connector or by itself. */
+			const reconcileGcp = Effect.fn("CostSyncService.reconcileGcp")(function* () {
+				const reconciled = yield* dbExecute((db) => reconcileGcpCostSources(db))
+				yield* Effect.annotateCurrentSpan({
+					"maple.cost.provider": "gcp",
+					"maple.cost.sources_removed": reconciled.removed,
+				})
+			})
+
 			/** One function per provider or connection table; each owns the sources of its own. */
 			const reconcile = (now: number) =>
 				Effect.all(
@@ -266,6 +280,7 @@ export class CostSyncService extends Context.Service<CostSyncService, CostSyncSe
 						reconcileVercel(),
 						reconcileConnections(now),
 						reconcilePlanetScale(),
+						reconcileGcp(),
 					],
 					{ discard: true },
 				)
@@ -288,6 +303,7 @@ export class CostSyncService extends Context.Service<CostSyncService, CostSyncSe
 								PG.or(
 									$.watermarkDate.isNull(),
 									$.lastSyncedAt.isNull(),
+									// A head due.
 									$.lastSyncedAt.lte(now - HEAD_INTERVAL_MS),
 									// History left to walk, down to each provider's own floor.
 									...Arr.map(CostProvider.literals, (provider) =>
@@ -708,6 +724,8 @@ export class CostSyncService extends Context.Service<CostSyncService, CostSyncSe
 				PlanetScaleCostProvider.layer,
 				AnthropicCostProvider.layer,
 				OpenAiCostProvider.layer,
+				GcpCostProvider.layer,
+				MorphCostProvider.layer,
 				WarehouseQueryService.layer,
 			),
 		),

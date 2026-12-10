@@ -1,6 +1,6 @@
 ---
 title: "Frontend tracing for SvelteKit"
-description: "Trace SvelteKit navigations, universal load functions and client errors with @maple-dev/browser, and join the first page load to SvelteKit's server-side OpenTelemetry spans."
+description: "Trace SvelteKit navigations, universal load functions, and client errors with @maple-dev/browser, and join pageload spans to SSR traces."
 group: "Frontend"
 order: 5
 navLabel: "SvelteKit"
@@ -109,7 +109,7 @@ import { isHttpError, isRedirect } from "@sveltejs/kit"
 
 /** Runs a universal load in a `loader <route id>` span under the current navigation. */
 export const traceLoad = <T>(routeId: string | null, fn: () => Promise<T>) =>
-	MapleBrowser.traced(`loader ${routeId}`, fn, {
+	MapleBrowser.traced(routeId ? `loader ${routeId}` : "loader", fn, {
 		// redirect() and error() below 500 are control flow, not failures
 		isFailure: (e) => !isRedirect(e) && !(isHttpError(e) && e.status < 500),
 	})
@@ -117,7 +117,7 @@ export const traceLoad = <T>(routeId: string | null, fn: () => Promise<T>) =>
 
 ```ts
 // src/routes/projects/[id]/+page.ts
-import { traceLoad } from "#lib/trace-load.js"
+import { traceLoad } from "$lib/trace-load"
 import { error } from "@sveltejs/kit"
 import type { PageLoad } from "./$types"
 
@@ -133,7 +133,7 @@ export const load: PageLoad = ({ fetch, params, route }) =>
 	})
 ```
 
-On the server, `traced` only runs the function; SvelteKit's own tracing spans server-side loads.
+On the server, `traced` only runs the function. SvelteKit's own tracing creates the spans for server-side loads.
 
 The browser has no async context: only requests started before the function's first `await` nest under its span. Start independent requests together with `Promise.all`, as above. For a request that needs an earlier result, carry the context across the `await` (`npm install @opentelemetry/api`):
 
@@ -144,14 +144,16 @@ export const load: PageLoad = ({ fetch, params, route }) =>
 	traceLoad(route.id, async () => {
 		const ctx = context.active() // before the first await
 		const project = await (await fetch(`/api/projects/${params.id}`)).json()
-		const members = await context.with(ctx, () => fetch(`https://api.acme.com/teams/${project.teamId}/members`))
+		const members = await context.with(ctx, () =>
+			fetch(`https://api.acme.com/teams/${project.teamId}/members`),
+		)
 		return { project, members: await members.json() }
 	})
 ```
 
 ## Errors
 
-Where each kind of error is recorded. None is recorded twice:
+This is where each kind of error is recorded. None is recorded twice:
 
 - A universal `load` that throws in the browser: on its `loader` span.
 - A component that throws while rendering in the browser: `handleError` reports it as `sveltekit.client_error`.
@@ -161,7 +163,7 @@ Where each kind of error is recorded. None is recorded twice:
 
 ## Join the page load to the server render
 
-SvelteKit can emit OpenTelemetry spans for the `handle` hook, `load` functions, form actions and `+server` endpoints, and reads an incoming `traceparent`. Turn it on in the options you pass to the `sveltekit()` plugin:
+SvelteKit can emit OpenTelemetry spans for the `handle` hook, `load` functions, form actions and `+server` endpoints, and reads an incoming `traceparent`. Turn this tracing on in the options you pass to the `sveltekit()` plugin:
 
 ```ts
 // vite.config.ts
@@ -224,7 +226,40 @@ export const handle: Handle = ({ event, resolve }) => {
 }
 ```
 
-The `pageload` span becomes a child of `sveltekit.handle.root`, and every reload gets a new trace, because SvelteKit computes the `ETag` after `transformPageChunk`. Don't add the tag to pages a CDN caches, or every visitor joins the same trace. Without server tracing, the placeholder becomes an empty string and the page load starts a trace of its own.
+The `pageload` span becomes a child of `sveltekit.handle.root`. Every reload gets a new trace, because SvelteKit computes the `ETag` after `transformPageChunk`. Don't add the tag to pages a CDN caches, or every visitor joins the same trace. Without server tracing, the placeholder becomes an empty string and the page load starts a trace of its own.
+
+## Upload source maps
+
+Without source maps, browser errors show minified stacks, such as `Kc` at `index-Bx81.js:1:48213`. `@maple-dev/vite` gives each built file a debug id, keeps the maps out of the deployed output and uploads them during the build. It needs Vite 6 or later and `@maple-dev/browser` 0.17.0 or later. Add it next to `sveltekit()` in `vite.config.ts`.
+
+```bash
+npm install -D @maple-dev/vite
+```
+
+```ts
+// vite.config.ts
+import { mapleSourceMaps } from "@maple-dev/vite"
+
+export default defineConfig({
+	plugins: [
+		sveltekit({ adapter: adapter(), tracing: { server: true } }),
+		mapleSourceMaps({ service: "acme-web" }),
+	],
+})
+```
+
+In CI, set `MAPLE_API_KEY` for the build step: an API key with the **Source maps** write scope, from **Settings → Keys**. Without it, the plugin keeps the maps in `.maple/sourcemaps` and uploads nothing, so add `.maple` to `.gitignore`. Set `service` to the `serviceName` you pass to `init()`. The plugin only processes the browser bundle. Every option is on the [Source maps](/docs/errors/source-maps#upload-with-the-vite-plugin) page.
+
+## Troubleshooting
+
+Start in the browser's developer tools. Open the **Network** tab, filter by `maple`, and reload. The SDK posts spans to `https://ingest.maple.dev/v1/traces` (`ingest.eu.maple.dev` for EU organizations), and session data to `/v1/sessionEvents` and `/v1/sessionReplays/…` on the same host. Each should answer `200`.
+
+- **No requests to the ingest host at all.** `init()` did not run in the browser. Check that the file is `src/hooks.client.ts`, not `hooks.server.ts`, and that it calls `MapleBrowser.init()` at the top level.
+- **The requests fail with no status, or show as blocked.** Ad blockers and privacy extensions often block telemetry hosts. Try a private window with extensions off. To keep data from visitors who run a blocker, forward requests through a path on your own domain and set `endpoint` to it in `init()`. The SDK appends `/v1/traces` and the other paths to `endpoint`.
+- **The console reports a Content Security Policy violation.** Your `Content-Security-Policy` needs the ingest host in `connect-src`: `connect-src 'self' https://ingest.maple.dev`, or `https://ingest.eu.maple.dev` for an EU organization (or your proxy's origin).
+- **The ingest host answers `401`.** The key is wrong, was regenerated, or belongs to the other region. EU organizations add `region: "eu"`. Only the public key (`maple_pk_…`) belongs in browser code. A private key (`maple_sk_…`) also authenticates, but anyone can read it from your bundle. If one shipped, regenerate it under **Settings → Ingestion** and use the public key.
+- **Browser and backend spans land in separate traces.** Click the API request in the Network tab and check its request headers for `traceparent`. Same-origin requests always carry it. A request to another origin carries it only when its full URL matches an entry in `propagateTraceHeaderCorsUrls`: a string matches as a URL prefix (`"https://api.acme.com"`), a RegExp is tested against the whole URL. A different scheme, subdomain or port is enough to miss. If the request then fails with a CORS error, the API must list `traceparent` in `Access-Control-Allow-Headers`.
+- **The page load starts its own trace.** It joins the server render only when the page carries the server's `traceparent`; see [Join the page load to the server render](#join-the-page-load-to-the-server-render). Outgoing `fetch()` calls from `load` functions on the server are propagated by the server's OpenTelemetry SDK, not by `propagateTraceHeaderCorsUrls`.
 
 ## Next steps
 

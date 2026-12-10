@@ -34,7 +34,7 @@ export const V2ClerkConnection = Schema.Struct({
 }).annotate({ identifier: "DataSourceClerkConnection" })
 
 export const V2DataSourceConnection = Schema.Union([V2ClickHouseConnection, V2ClerkConnection])
-export type V2DataSourceConnection = Schema.Schema.Type<typeof V2DataSourceConnection>
+export type V2DataSourceConnection = typeof V2DataSourceConnection.Type
 
 export const V2DataSource = Schema.Struct({
 	id: DataSourcePublicId,
@@ -50,6 +50,10 @@ export const V2DataSource = Schema.Struct({
 	agent_access: Schema.Boolean.annotate({ description: "Whether agents and MCP tools may query it." }),
 	agent_pii: Schema.Boolean.annotate({
 		description: "Whether agents may read fields marked personal data.",
+	}),
+	supports_pii_redaction: Schema.Boolean.annotate({
+		description:
+			"Whether this kind of source marks fields as personal data. When false, `agent_pii` changes nothing: agents read every column of the entries they can see.",
 	}),
 	connection: V2DataSourceConnection,
 	has_secret: Schema.Boolean.annotate({
@@ -84,6 +88,7 @@ export const V2DataSource = Schema.Struct({
 			tags: ["shop"],
 			agent_access: true,
 			agent_pii: false,
+			supports_pii_redaction: false,
 			connection: {
 				type: "clickhouse",
 				url: "https://ch.example.com:8443",
@@ -103,7 +108,7 @@ export const V2DataSource = Schema.Struct({
 		}),
 	],
 })
-export type V2DataSource = Schema.Schema.Type<typeof V2DataSource>
+export type V2DataSource = typeof V2DataSource.Type
 
 /** A source as `create` and `update` return it, with what its connection test warned about. */
 export const V2SavedDataSource = Schema.Struct({
@@ -113,7 +118,7 @@ export const V2SavedDataSource = Schema.Struct({
 			"Non-fatal findings from the connection test, e.g. the user can write. Empty when the connection did not change.",
 	}),
 }).annotate({ identifier: "SavedDataSource", title: "Saved Data Source" })
-export type V2SavedDataSource = Schema.Schema.Type<typeof V2SavedDataSource>
+export type V2SavedDataSource = typeof V2SavedDataSource.Type
 
 const Password = Schema.String.check(Schema.isMaxLength(1024))
 const SecretKey = Schema.String.check(Schema.isMaxLength(512))
@@ -135,7 +140,7 @@ export const V2DataSourceConnectionParams = Schema.Union([
 		),
 	}),
 ]).annotate({ identifier: "DataSourceConnectionParams" })
-export type V2DataSourceConnectionParams = Schema.Schema.Type<typeof V2DataSourceConnectionParams>
+export type V2DataSourceConnectionParams = typeof V2DataSourceConnectionParams.Type
 
 export const V2DataSourceCreateParams = Schema.Struct({
 	name: DataSourceName,
@@ -146,7 +151,7 @@ export const V2DataSourceCreateParams = Schema.Struct({
 	agent_pii: Schema.optionalKey(Schema.Boolean),
 	connection: V2DataSourceConnectionParams,
 }).annotate({ identifier: "DataSourceCreateParams", title: "Data source create parameters" })
-export type V2DataSourceCreateParams = Schema.Schema.Type<typeof V2DataSourceCreateParams>
+export type V2DataSourceCreateParams = typeof V2DataSourceCreateParams.Type
 
 export const V2DataSourceUpdateParams = Schema.Struct({
 	name: Schema.optionalKey(DataSourceName),
@@ -157,14 +162,14 @@ export const V2DataSourceUpdateParams = Schema.Struct({
 	agent_pii: Schema.optionalKey(Schema.Boolean),
 	connection: Schema.optionalKey(V2DataSourceConnectionParams),
 }).annotate({ identifier: "DataSourceUpdateParams", title: "Data source update parameters" })
-export type V2DataSourceUpdateParams = Schema.Schema.Type<typeof V2DataSourceUpdateParams>
+export type V2DataSourceUpdateParams = typeof V2DataSourceUpdateParams.Type
 
 export const V2DataSourceDeleteResponse = Schema.Struct({
 	id: DataSourcePublicId,
 	object: Schema.Literal("data_source"),
 	deleted: Schema.Literal(true),
 }).annotate({ identifier: "DataSourceDeleteResponse" })
-export type V2DataSourceDeleteResponse = Schema.Schema.Type<typeof V2DataSourceDeleteResponse>
+export type V2DataSourceDeleteResponse = typeof V2DataSourceDeleteResponse.Type
 
 export const V2DataSourceTestResult = Schema.Struct({
 	object: Schema.Literal("data_source_test"),
@@ -177,7 +182,7 @@ export const V2DataSourceTestResult = Schema.Struct({
 		description: "What the source said when the test failed.",
 	}),
 }).annotate({ identifier: "DataSourceTestResult" })
-export type V2DataSourceTestResult = Schema.Schema.Type<typeof V2DataSourceTestResult>
+export type V2DataSourceTestResult = typeof V2DataSourceTestResult.Type
 
 export const V2CatalogField = Schema.Struct({
 	name: Schema.String,
@@ -189,7 +194,7 @@ export const V2CatalogField = Schema.Struct({
 		description: "Values seen in the field, for low-cardinality enums such as a status.",
 	}),
 })
-export type V2CatalogField = Schema.Schema.Type<typeof V2CatalogField>
+export type V2CatalogField = typeof V2CatalogField.Type
 
 export const V2CatalogEntry = Schema.Struct({
 	object: Schema.Literal("data_source_catalog_entry"),
@@ -206,7 +211,7 @@ export const V2CatalogEntry = Schema.Struct({
 	}),
 	fields: Schema.Array(V2CatalogField),
 }).annotate({ identifier: "DataSourceCatalogEntry" })
-export type V2CatalogEntry = Schema.Schema.Type<typeof V2CatalogEntry>
+export type V2CatalogEntry = typeof V2CatalogEntry.Type
 
 export const V2DataSourceCatalog = Schema.Struct({
 	object: Schema.Literal("data_source_catalog"),
@@ -215,7 +220,7 @@ export const V2DataSourceCatalog = Schema.Struct({
 	error: Schema.NullOr(Schema.String),
 	entries: Schema.Array(V2CatalogEntry),
 }).annotate({ identifier: "DataSourceCatalog" })
-export type V2DataSourceCatalog = Schema.Schema.Type<typeof V2DataSourceCatalog>
+export type V2DataSourceCatalog = typeof V2DataSourceCatalog.Type
 
 export const V2CatalogEntryUpdateParams = Schema.Struct({
 	exposed: Schema.optionalKey(Schema.Boolean),
@@ -227,4 +232,4 @@ export const V2CatalogEntryUpdateParams = Schema.Struct({
 		}),
 	),
 }).annotate({ identifier: "DataSourceCatalogEntryUpdateParams" })
-export type V2CatalogEntryUpdateParams = Schema.Schema.Type<typeof V2CatalogEntryUpdateParams>
+export type V2CatalogEntryUpdateParams = typeof V2CatalogEntryUpdateParams.Type

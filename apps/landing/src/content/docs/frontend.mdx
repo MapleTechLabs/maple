@@ -1,6 +1,6 @@
 ---
-title: "Frontend tracing"
-description: "Trace what happens in the browser before a request reaches your backend: route navigations, data loading, caught errors and the first page load, in the same OpenTelemetry trace as your API."
+title: "Frontend tracing and browser RUM"
+description: "Browser tracing and RUM with OpenTelemetry: trace route navigations, data loaders, errors, and page loads linked to backend traces and replays."
 group: "Frontend"
 order: 0
 navLabel: "Overview"
@@ -10,9 +10,9 @@ import FrontendTrace from "../../components/docs/FrontendTrace.astro"
 import GuideGrid from "../../components/docs/GuideGrid.astro"
 import { FRONTEND_GUIDES } from "../../lib/instrumentation-guides"
 
-Frontend tracing records what happens in the browser before a request reaches your backend. Each click becomes one trace: a span for the navigation, spans for the data it loads, the `fetch` and XHR requests those make, and your backend's spans behind them. With server rendering, the first page load also joins the server render's trace. The same SDK records each session for [session replay](/docs/session-replay/replays), and every trace links to the recording of the session it came from.
+Frontend tracing (Real User Monitoring / RUM) records what happens in the browser before a request reaches your backend. Each click becomes one trace: a span for the navigation, spans for the data it loads, the `fetch` and XHR requests those make, and your backend's spans behind them. With server rendering, the first page load also joins the server render's trace. The same `@maple-dev/browser` SDK powers [session replay](/docs/session-replay/replays), [Web analytics](/docs/product-events/web-analytics), and `track()` [product events](/docs/product-events/overview)—and every trace links to the session it came from.
 
-The guides below set this up per framework with [`@maple-dev/browser`](/docs/session-replay/browser-sdk) 0.14.0 or later. Here's one navigation where every API call is fast and the page is still slow:
+The guides below set this up per framework with [`@maple-dev/browser`](/docs/session-replay/browser-sdk) 0.17.0 or later (0.14.0+ without source map debug IDs). Here's one navigation where every API call is fast and the page is still slow:
 
 <FrontendTrace />
 
@@ -34,7 +34,7 @@ Install the skill with `npx skills add MapleTechLabs/maple/skills --skill maple-
 My Maple public ingest key is maple_pk_... and my organization is in the US region.
 ```
 
-Use your public key from **Settings → Ingestion**. Without one, the agent uses a placeholder you can replace later. EU organizations should say EU region.
+Use your public key from **Settings → Ingestion**. Without one, the agent uses a placeholder you can replace later. If your organization is in the EU region, change `US` to `EU` in the prompt.
 
 ## What you get
 
@@ -43,19 +43,22 @@ Use your public key from **Settings → Ingestion**. Without one, the agent uses
 - **Backend spans in the same trace.** Requests carry a W3C `traceparent` header: same-origin automatically, cross-origin for the URLs you list in `tracing.propagateTraceHeaderCorsUrls`.
 - **Caught errors.** Errors the framework's error boundaries catch are reported once, next to uncaught errors, on the [Errors](/docs/errors/overview) page.
 - **Server render joined.** The `pageload` span becomes a child of the server's span when the HTML response carries a `Server-Timing: traceparent;desc="…"` entry or a `<meta name="traceparent">` tag. The server needs OpenTelemetry to write either; each guide shows where.
+- **Readable stack traces.** Upload your build's [source maps](/docs/errors/source-maps) and browser errors show your original files and functions instead of minified code. Each guide has an "Upload source maps" step for its bundler.
 - **Session replay.** Every span carries the session id, so a trace links to the [recording](/docs/session-replay/replays).
 
 ## Limits
 
 Detailed instructions for each of these are in the guide for your framework.
 
-- **Requests after an `await` can start their own trace.** In the browser, a request inside a data-loading function only joins the navigation's trace if it starts before the function's first `await`. Start independent requests together with `Promise.all`; for a request that depends on an earlier one, the guides show the extra line that keeps it in the trace.
+- **Requests after an `await` can start their own trace.** In the browser, a request inside a data-loading function only joins the navigation's trace if it starts before the function's first `await`. Start independent requests together with `Promise.all`. For a request that depends on an earlier one, the guides show the extra line that keeps it in the trace.
 - **Your API must allow the `traceparent` header.** For an API on another origin, add `traceparent` to `Access-Control-Allow-Headers` in its CORS configuration, or the browser blocks the request.
 - **Don't let a CDN cache server-rendered HTML that carries the trace context.** Every visitor served the cached page would join the same server trace. Only add the `Server-Timing` header or meta tag to responses rendered for one request.
 
 Browser and server clocks also differ, so a server span can appear to start slightly before the browser request that caused it. Durations are exact.
 
-## Related
+## Next steps
 
-- [Browser SDK reference](/docs/session-replay/browser-sdk): every option, including sampling, consent, masking and URL redaction.
+- [Browser SDK reference](/docs/session-replay/browser-sdk): every option, including sampling, Web Vitals, logs, and custom events.
+- [Browser SDK privacy, consent & masking](/docs/session-replay/privacy-and-consent): consent banners, cookieless mode, DOM masking, and URL redaction.
+- [Web analytics](/docs/product-events/web-analytics): visitors, pages, referrers, and AI traffic from the same SDK.
 - [Instrument your application](/docs/instrumentation): backend guides, so browser traces continue into your services.

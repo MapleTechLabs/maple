@@ -6,20 +6,20 @@ import {
 	AuditEventsQueueProducer,
 	DataSourceDevelopmentCallLimit,
 	DataSourceProductionCallLimit,
+	DataSourceSqlQueryLimit,
 	MapleDbConnection,
 	McpToolsRateLimit,
-	SecurityAuditWorkflowStarter,
 } from "@maple/backend/platform/bindings"
-import { WorkersAiGateway } from "../src/platform/WorkersAiHttpClient"
+import { WorkersAiGateway } from "@maple/ai-platform/workers-ai-http-client"
 
 const rejectIO = () => Effect.die("Unexpected external I/O in an offline graph")
 
 export const offlinePorts = Layer.mergeAll(
 	Layer.succeed(WorkersAiGateway, Option.none()),
-	Layer.succeed(SecurityAuditWorkflowStarter, { create: rejectIO, cancel: rejectIO }),
 	Layer.succeed(McpToolsRateLimit, { limit: rejectIO }),
 	Layer.succeed(DataSourceProductionCallLimit, { limit: rejectIO }),
 	Layer.succeed(DataSourceDevelopmentCallLimit, { limit: rejectIO }),
+	Layer.succeed(DataSourceSqlQueryLimit, { limit: rejectIO }),
 	Layer.succeed(AuditEventsQueueProducer, { sendBatch: rejectIO }),
 	Layer.succeed(MapleDbConnection, Option.none()),
 	fakeChatSessionsLayer(() => ({})),

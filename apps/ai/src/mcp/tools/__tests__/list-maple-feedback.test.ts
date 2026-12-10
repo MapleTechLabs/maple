@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "@effect/vitest"
+import * as Policy from "@maple/domain/policy"
 import { Array as Arr, Context, Effect, Layer, Result, Schema } from "effect"
 import { OrgId, RoleName, UserId, type TenantContext } from "@maple/domain/http"
 import { ListMapleFeedbackOutput } from "@maple/domain/mcp-outputs"
@@ -16,10 +17,11 @@ const INTERNAL = Schema.decodeSync(OrgId)("org_maple_internal")
 const CUSTOMER = Schema.decodeSync(OrgId)("org_customer")
 const USER = Schema.decodeSync(UserId)("user_feedback")
 
-const tenant = (orgId: OrgId): TenantContext => ({
+const tenant = (orgId: OrgId, role = "root"): TenantContext => ({
 	orgId,
 	userId: USER,
-	roles: [Schema.decodeSync(RoleName)("root")],
+	roles: [Schema.decodeSync(RoleName)(role)],
+	permissions: Policy.grantsOf([Schema.decodeSync(RoleName)(role)]),
 	authMode: "self_hosted",
 })
 
@@ -27,7 +29,12 @@ const OAUTH_USER: AuditActorInfo = { type: "user", source: "mcp" }
 
 const layer = (
 	orgId: OrgId,
-	options: { readonly actor?: AuditActorInfo; readonly env?: Record<string, unknown> } = {},
+	options: {
+		/** An explicit undefined is a call with no transport actor; a missing one is the OAuth user. */
+		readonly actor?: AuditActorInfo | undefined
+		readonly env?: Record<string, unknown>
+		readonly role?: string
+	} = {},
 ) =>
 	Layer.mergeAll(
 		AgentFeedbackService.layer.pipe(
@@ -38,7 +45,7 @@ const layer = (
 				),
 			),
 		),
-		Layer.succeed(CurrentMcpTenant, tenant(orgId)),
+		Layer.succeed(CurrentMcpTenant, tenant(orgId, options.role)),
 		Layer.succeed(CurrentAuditActor, "actor" in options ? options.actor : OAUTH_USER),
 	)
 
@@ -55,9 +62,10 @@ const call = (params: unknown) =>
 const expectRefused = (result: Result.Result<unknown, { readonly _tag: string }>) => {
 	expect(Result.isFailure(result)).toBe(true)
 	if (Result.isFailure(result)) {
+		// The registry refuses a caller without the permission, the service a customer org.
 		expect(result.failure).toMatchObject({
 			_tag: "@maple/mcp/errors/McpAuthInvalidError",
-			reason: "insufficient_scope",
+			reason: expect.stringMatching(/^insufficient_(scope|permission)$/),
 		})
 	}
 }
@@ -91,6 +99,13 @@ describe("list_maple_feedback", () => {
 				expect(result.success.content[0]?.text).toContain("Secret customer context")
 			}
 		}).pipe(Effect.provide(layer(INTERNAL))),
+	)
+
+	it.effect("refuses an internal-org analyst", () =>
+		Effect.gen(function* () {
+			yield* seed
+			expectRefused(yield* call({}))
+		}).pipe(Effect.provide(layer(INTERNAL, { role: "org:analyst" }))),
 	)
 
 	it.effect("refuses a customer org, even for its own feedback", () =>

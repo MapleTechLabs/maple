@@ -1,4 +1,4 @@
-import { timeZoneOffsetMs, zonedPartsToEpochMs } from "@maple/query-engine/datetime"
+import { timeZoneOffsetMs, zonedPartsToEpochMs } from "@maple/query-client/datetime"
 import { scaleLinear as niceableScaleLinear } from "@tanstack/charts-scales/linear"
 import { scaleLog, scaleTime, scaleUtc, type ScaleTime } from "d3-scale"
 
@@ -35,7 +35,7 @@ export interface LinearYDomainOptions {
 	/** The series keys that are VISIBLE. Hidden series must not widen the axis. */
 	keys: ReadonlyArray<string>
 	/** Sums keys per row instead of taking each separately. */
-	stacked?: boolean
+	stacked?: boolean | undefined
 	/** Start the axis at the data minimum (with padding) rather than at zero. */
 	fitYAxisToData?: boolean
 	/**
@@ -56,9 +56,9 @@ export interface LinearYDomainOptions {
 	 * makes it the stronger control that `ChartYAxisOptions` documents: a
 	 * `softMin` of 40 over data that bottoms out at 40 moves the axis to 40.
 	 */
-	softMin?: number
+	softMin?: number | undefined
 	/** A ceiling the axis takes unless the data goes higher. See `softMin`. */
-	softMax?: number
+	softMax?: number | undefined
 	/**
 	 * Threshold values are unioned into the domain.
 	 *
@@ -67,7 +67,7 @@ export interface LinearYDomainOptions {
 	 * plot (`clip` defaults to false, so it would not even be clipped — it would
 	 * overlap the axis labels).
 	 */
-	thresholds?: ReadonlyArray<DomainThreshold>
+	thresholds?: ReadonlyArray<DomainThreshold> | undefined
 }
 
 /** How much headroom `fitYAxisToData` leaves around the data extent. */

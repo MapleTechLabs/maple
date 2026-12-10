@@ -119,6 +119,18 @@ impl CredentialsProvider {
         })
     }
 
+    /// Drops any cached container credentials so the next request fetches a
+    /// fresh set from the ECS credentials endpoint.
+    pub async fn invalidate(&self) {
+        if let Self::Container { cached, .. } = self {
+            *cached.lock().await = None;
+        }
+    }
+
+    const fn is_refreshable(&self) -> bool {
+        matches!(self, Self::Container { .. })
+    }
+
     pub async fn credentials(&self) -> Result<Credentials, String> {
         match self {
             Self::Static(credentials) => Ok(credentials.clone()),
@@ -152,30 +164,48 @@ impl CredentialsProvider {
                     .json()
                     .await
                     .map_err(|error| format!("decode container credentials: {error}"))?;
-                let ttl = body
-                    .expiration
-                    .as_deref()
-                    .and_then(|raw| DateTime::parse_from_rfc3339(raw).ok())
-                    .and_then(|expiry| {
-                        (expiry.with_timezone(&Utc) - Utc::now())
-                            .to_std()
-                            .ok()
-                            .map(|ttl| ttl.saturating_sub(CREDENTIAL_REFRESH_MARGIN))
-                    })
-                    .filter(|ttl| !ttl.is_zero())
-                    .unwrap_or(CREDENTIAL_FALLBACK_TTL);
+                let ttl = credential_refresh_ttl(body.expiration.as_deref(), Utc::now());
                 let credentials = Credentials {
                     access_key_id: body.access_key_id,
                     secret_access_key: body.secret_access_key,
                     session_token: body.token,
                 };
-                *slot = Some(CachedCredentials {
-                    credentials: credentials.clone(),
-                    refresh_after: Instant::now() + ttl,
-                });
+                *slot = if ttl.is_zero() {
+                    None
+                } else {
+                    Some(CachedCredentials {
+                        credentials: credentials.clone(),
+                        refresh_after: Instant::now() + ttl,
+                    })
+                };
                 Ok(credentials)
             }
         }
+    }
+}
+
+/// How long to cache container credentials before refreshing.
+///
+/// Missing or unparseable expirations fall back to `CREDENTIAL_FALLBACK_TTL`.
+/// Parseable expirations inside `CREDENTIAL_REFRESH_MARGIN` refresh quickly
+/// instead of falling back to the 15-minute TTL, and already-expired
+/// credentials return `Duration::ZERO` so the next call fetches immediately.
+fn credential_refresh_ttl(expiration: Option<&str>, now: DateTime<Utc>) -> Duration {
+    let Some(expiry) = expiration
+        .and_then(|raw| DateTime::parse_from_rfc3339(raw).ok())
+        .map(|stamp| stamp.with_timezone(&Utc))
+    else {
+        return CREDENTIAL_FALLBACK_TTL;
+    };
+    let Ok(remaining) = (expiry - now).to_std() else {
+        return Duration::ZERO;
+    };
+    if remaining.is_zero() {
+        Duration::ZERO
+    } else if remaining <= CREDENTIAL_REFRESH_MARGIN {
+        (remaining / 2).max(Duration::from_secs(1))
+    } else {
+        remaining - CREDENTIAL_REFRESH_MARGIN
     }
 }
 
@@ -496,7 +526,7 @@ impl S3Client {
                 headers.push(("if-match".to_owned(), format!("\"{etag}\"")));
             }
         }
-        self.send_full("PUT", key, "", headers, body)
+        self.send_full("PUT", key, "", headers, body, false)
             .await
             .map(|response| response.etag)
     }
@@ -506,7 +536,20 @@ impl S3Client {
     }
 
     pub async fn delete(&self, key: &str) -> Result<(), S3Error> {
-        match self.send("DELETE", key, "", Vec::new(), Vec::new()).await {
+        self.delete_with(key, Vec::new()).await
+    }
+
+    /// DELETE only while the key is still the version with this ETag (412 when it changed).
+    pub async fn delete_if_match(&self, key: &str, etag: &str) -> Result<(), S3Error> {
+        self.delete_with(key, vec![("if-match".to_owned(), format!("\"{etag}\""))])
+            .await
+    }
+
+    async fn delete_with(&self, key: &str, headers: Vec<(String, String)>) -> Result<(), S3Error> {
+        match self
+            .send_full("DELETE", key, "", headers, Vec::new(), false)
+            .await
+        {
             // S3 answers 204 for a key that was never there; treat an explicit
             // 404 the same way so a re-run of a half-finished cleanup is a no-op.
             Err(S3Error::Status { status: 404, .. }) | Ok(_) => Ok(()),
@@ -555,7 +598,7 @@ impl S3Client {
         extra_headers: Vec<(String, String)>,
         body: Vec<u8>,
     ) -> Result<Vec<u8>, S3Error> {
-        self.send_full(method, key, canonical_query, extra_headers, body)
+        self.send_full(method, key, canonical_query, extra_headers, body, true)
             .await
             .map(|response| response.body)
     }
@@ -567,11 +610,70 @@ impl S3Client {
         canonical_query: &str,
         extra_headers: Vec<(String, String)>,
         body: Vec<u8>,
+        read_body: bool,
     ) -> Result<S3Response, S3Error> {
-        let credentials = self
-            .credentials
-            .credentials()
+        let body = bytes::Bytes::from(body);
+        let deadline = tokio::time::Instant::now() + self.timeout;
+        let first = self
+            .send_once(
+                method,
+                key,
+                canonical_query,
+                &extra_headers,
+                body.clone(),
+                read_body,
+                deadline,
+            )
+            .await;
+        match first {
+            Err(error)
+                if self.credentials.is_refreshable() && is_credential_rejection(&error) =>
+            {
+                let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+                if remaining.is_zero() {
+                    return Err(error);
+                }
+                self.credentials.invalidate().await;
+                self.send_once(
+                    method,
+                    key,
+                    canonical_query,
+                    &extra_headers,
+                    body,
+                    read_body,
+                    deadline,
+                )
+                .await
+            }
+            other => other,
+        }
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "internal single-attempt helper threading S3 signing parameters and the shared deadline"
+    )]
+    async fn send_once(
+        &self,
+        method: &str,
+        key: &str,
+        canonical_query: &str,
+        extra_headers: &[(String, String)],
+        body: bytes::Bytes,
+        read_body: bool,
+        deadline: tokio::time::Instant,
+    ) -> Result<S3Response, S3Error> {
+        let cred_budget = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if cred_budget.is_zero() {
+            return Err(S3Error::Transport(
+                "S3 operation deadline elapsed before credential acquisition".to_owned(),
+            ));
+        }
+        let credentials = tokio::time::timeout(cred_budget, self.credentials.credentials())
             .await
+            .map_err(|_| {
+                S3Error::Transport("timed out acquiring AWS credentials within S3 deadline".to_owned())
+            })?
             .map_err(S3Error::Transport)?;
         let canonical_uri = if key.is_empty() {
             format!("/{}", self.bucket)
@@ -581,7 +683,8 @@ impl S3Client {
         let payload_sha256 = hex(&Sha256::digest(&body));
         let now = Utc::now();
 
-        let mut headers = extra_headers;
+        let mut headers = Vec::with_capacity(extra_headers.len() + 4);
+        headers.extend_from_slice(extra_headers);
         headers.push(("host".to_owned(), self.host.clone()));
         headers.push(("x-amz-content-sha256".to_owned(), payload_sha256.clone()));
         headers.push(("x-amz-date".to_owned(), amz_date(now)));
@@ -607,6 +710,12 @@ impl S3Client {
         } else {
             format!("{}{}?{}", self.endpoint, canonical_uri, canonical_query)
         };
+        let request_budget = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if request_budget.is_zero() {
+            return Err(S3Error::Transport(
+                "S3 operation deadline elapsed before request dispatch".to_owned(),
+            ));
+        }
         let mut request = self
             .client
             .request(
@@ -615,7 +724,7 @@ impl S3Client {
                     .map_err(|_| S3Error::Transport(format!("bad method {method}")))?,
                 url,
             )
-            .timeout(self.timeout)
+            .timeout(request_budget)
             .header("authorization", authorization);
         for (name, value) in &headers {
             // `host` is set by reqwest from the URL; re-setting it risks a
@@ -636,17 +745,41 @@ impl S3Client {
             .get("etag")
             .and_then(|value| value.to_str().ok())
             .map(normalize_etag);
-        let body = response.bytes().await.unwrap_or_default();
         if status.is_success() {
+            if !read_body {
+                // Best-effort drain for keep-alive reuse without turning a post-commit
+                // PUT/DELETE body read failure into an error that drops the ETag.
+                drop(response.bytes().await);
+                return Ok(S3Response {
+                    body: Vec::new(),
+                    etag,
+                });
+            }
+            let body = response
+                .bytes()
+                .await
+                .map_err(|error| S3Error::Transport(error.to_string()))?;
             return Ok(S3Response {
-                body: body.to_vec(),
+                body: body.into(),
                 etag,
             });
         }
+        let body = match response.bytes().await {
+            Ok(bytes) => String::from_utf8_lossy(&bytes).chars().take(512).collect(),
+            Err(error) => format!("<failed to read error body: {error}>"),
+        };
         Err(S3Error::Status {
             status: status.as_u16(),
-            body: String::from_utf8_lossy(&body).chars().take(512).collect(),
+            body,
         })
+    }
+}
+
+fn is_credential_rejection(error: &S3Error) -> bool {
+    match error {
+        S3Error::Status { status: 403, .. } => true,
+        S3Error::Status { status: 400, body } => body.contains("ExpiredToken"),
+        S3Error::Transport(_) | S3Error::Status { .. } => false,
     }
 }
 
@@ -780,5 +913,326 @@ mod tests {
     fn query_encoding_escapes_slashes() {
         assert_eq!(uri_encode_query("wal/v1/a b"), "wal%2Fv1%2Fa%20b");
         assert_eq!(uri_encode_path("wal/v1/a b"), "wal/v1/a%20b");
+    }
+
+    #[tokio::test]
+    async fn send_full_propagates_body_stream_transport_error() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.expect("accept");
+            let mut req_buf = [0u8; 1024];
+            drop(stream.read(&mut req_buf).await);
+            // Claim a 1000-byte body, send 7 bytes, then drop the socket so reading the body fails.
+            drop(
+                stream
+                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\npartial")
+                    .await,
+            );
+        });
+
+        let creds = Arc::new(CredentialsProvider::from_static(
+            "AKIDEXAMPLE".to_owned(),
+            "secret".to_owned(),
+        ));
+        let client = S3Client::new(
+            reqwest::Client::new(),
+            &format!("http://{addr}"),
+            "bucket".to_owned(),
+            "us-east-1".to_owned(),
+            creds,
+            Duration::from_secs(5),
+        );
+
+        let err = client
+            .get("wal/v1/segments/owner/shard-000-tinybird/000000000001.seg")
+            .await
+            .expect_err("truncated response body must not return Ok(empty)");
+        assert!(
+            matches!(err, S3Error::Transport(_)),
+            "expected S3Error::Transport, got {err:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn put_with_returns_etag_when_response_body_stream_fails() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.expect("accept");
+            let mut req_buf = [0u8; 1024];
+            drop(stream.read(&mut req_buf).await);
+            // Commit 200 OK with an ETag, then drop the socket mid-body.
+            drop(
+                stream
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\nETag: \"committed-claim-etag\"\r\nContent-Length: 1000\r\n\r\npartial",
+                    )
+                    .await,
+            );
+        });
+
+        let creds = Arc::new(CredentialsProvider::from_static(
+            "AKIDEXAMPLE".to_owned(),
+            "secret".to_owned(),
+        ));
+        let client = S3Client::new(
+            reqwest::Client::new(),
+            &format!("http://{addr}"),
+            "bucket".to_owned(),
+            "us-east-1".to_owned(),
+            creds,
+            Duration::from_secs(5),
+        );
+
+        let etag = client
+            .put_with(
+                "wal/v1/claims/owner",
+                b"claim".to_vec(),
+                PutCondition::Absent,
+            )
+            .await
+            .expect("committed 2xx PUT must return ETag even if body read fails");
+        assert_eq!(etag.as_deref(), Some("committed-claim-etag"));
+    }
+
+    #[test]
+    fn credential_refresh_ttl_does_not_pin_near_expired_credentials_for_fallback_ttl() {
+        let now = DateTime::parse_from_rfc3339("2026-08-29T10:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let in_two_min = (now + chrono::Duration::minutes(2)).to_rfc3339();
+        let ttl = credential_refresh_ttl(Some(&in_two_min), now);
+        assert_eq!(ttl, Duration::from_secs(60));
+        assert!(ttl < CREDENTIAL_FALLBACK_TTL);
+
+        let in_one_sec = (now + chrono::Duration::seconds(1)).to_rfc3339();
+        assert_eq!(
+            credential_refresh_ttl(Some(&in_one_sec), now),
+            Duration::from_secs(1)
+        );
+
+        let in_ten_min = (now + chrono::Duration::minutes(10)).to_rfc3339();
+        assert_eq!(
+            credential_refresh_ttl(Some(&in_ten_min), now),
+            Duration::from_secs(5 * 60)
+        );
+    }
+
+    #[test]
+    fn credential_refresh_ttl_refreshes_already_expired_immediately() {
+        let now = DateTime::parse_from_rfc3339("2026-08-29T10:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let past = (now - chrono::Duration::seconds(30)).to_rfc3339();
+        assert_eq!(credential_refresh_ttl(Some(&past), now), Duration::ZERO);
+        let exact = now.to_rfc3339();
+        assert_eq!(credential_refresh_ttl(Some(&exact), now), Duration::ZERO);
+    }
+
+    #[test]
+    fn credential_refresh_ttl_uses_fallback_when_expiration_missing_or_unparseable() {
+        let now = DateTime::parse_from_rfc3339("2026-08-29T10:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        assert_eq!(credential_refresh_ttl(None, now), CREDENTIAL_FALLBACK_TTL);
+        assert_eq!(
+            credential_refresh_ttl(Some("not-a-timestamp"), now),
+            CREDENTIAL_FALLBACK_TTL
+        );
+    }
+
+    #[tokio::test]
+    async fn container_credentials_refresh_immediately_when_expired_and_after_invalidate() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let fetches = Arc::new(AtomicUsize::new(0));
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let server_fetches = Arc::clone(&fetches);
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let n = server_fetches.fetch_add(1, Ordering::SeqCst);
+                let mut req_buf = [0u8; 1024];
+                drop(stream.read(&mut req_buf).await);
+                let expiry = if n == 0 {
+                    // First response is already expired under clock skew.
+                    (Utc::now() - chrono::Duration::seconds(10)).to_rfc3339()
+                } else {
+                    (Utc::now() + chrono::Duration::hours(1)).to_rfc3339()
+                };
+                let json = format!(
+                    r#"{{"AccessKeyId":"AKIA{n}","SecretAccessKey":"secret-{n}","Token":"tok-{n}","Expiration":"{expiry}"}}"#
+                );
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{json}",
+                    json.len()
+                );
+                drop(stream.write_all(response.as_bytes()).await);
+            }
+        });
+
+        let provider = CredentialsProvider::Container {
+            client: reqwest::Client::new().into(),
+            url: format!("http://{addr}/creds"),
+            authorization: None,
+            cached: Mutex::new(None),
+        };
+
+        let first = provider.credentials().await.expect("first fetch");
+        assert_eq!(first.access_key_id, "AKIA0");
+        // Expired credentials must not be pinned: next call fetches immediately.
+        let second = provider.credentials().await.expect("second fetch");
+        assert_eq!(second.access_key_id, "AKIA1");
+        assert_eq!(fetches.load(Ordering::SeqCst), 2);
+
+        // Fresh 1h credentials stay cached until invalidated.
+        let cached = provider.credentials().await.expect("cached fetch");
+        assert_eq!(cached.access_key_id, "AKIA1");
+        assert_eq!(fetches.load(Ordering::SeqCst), 2);
+
+        provider.invalidate().await;
+        let refreshed = provider.credentials().await.expect("post-invalidate fetch");
+        assert_eq!(refreshed.access_key_id, "AKIA2");
+        assert_eq!(fetches.load(Ordering::SeqCst), 3);
+    }
+
+    async fn run_credential_retry_case(
+        reject_status: axum::http::StatusCode,
+        reject_body: &'static str,
+        always_reject: bool,
+    ) -> (Result<Vec<u8>, S3Error>, usize, usize) {
+        use axum::extract::State;
+        use axum::http::{HeaderMap, StatusCode};
+        use axum::routing::get;
+        use axum::Router;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        #[derive(Clone)]
+        struct MockS3 {
+            calls: Arc<AtomicUsize>,
+            reject_status: StatusCode,
+            reject_body: &'static str,
+            always_reject: bool,
+        }
+
+        async fn serve_creds(State(fetches): State<Arc<AtomicUsize>>) -> String {
+            let n = fetches.fetch_add(1, Ordering::SeqCst);
+            let key = if n == 0 { "AKIASTALE" } else { "AKIAFRESH" };
+            let expiry = (Utc::now() + chrono::Duration::hours(1)).to_rfc3339();
+            format!(
+                r#"{{"AccessKeyId":"{key}","SecretAccessKey":"secret-{n}","Token":"tok-{n}","Expiration":"{expiry}"}}"#
+            )
+        }
+
+        async fn serve_s3(
+            State(state): State<MockS3>,
+            headers: HeaderMap,
+        ) -> (StatusCode, String) {
+            state.calls.fetch_add(1, Ordering::SeqCst);
+            let auth = headers
+                .get("authorization")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or_default();
+            if !state.always_reject && auth.contains("AKIAFRESH") {
+                (StatusCode::OK, "ok".to_owned())
+            } else {
+                (state.reject_status, state.reject_body.to_owned())
+            }
+        }
+
+        let cred_fetches = Arc::new(AtomicUsize::new(0));
+        let cred_listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .expect("bind creds");
+        let cred_addr = cred_listener.local_addr().expect("cred addr");
+        let cred_app = Router::new()
+            .route("/creds", get(serve_creds))
+            .with_state(Arc::clone(&cred_fetches));
+        tokio::spawn(async move {
+            axum::serve(cred_listener, cred_app).await.unwrap();
+        });
+
+        let s3_calls = Arc::new(AtomicUsize::new(0));
+        let s3_listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .expect("bind s3");
+        let s3_addr = s3_listener.local_addr().expect("s3 addr");
+        let s3_app = Router::new()
+            .route("/bucket/{*key}", get(serve_s3).put(serve_s3))
+            .with_state(MockS3 {
+                calls: Arc::clone(&s3_calls),
+                reject_status,
+                reject_body,
+                always_reject,
+            });
+        tokio::spawn(async move {
+            axum::serve(s3_listener, s3_app).await.unwrap();
+        });
+
+        let creds = Arc::new(CredentialsProvider::Container {
+            client: reqwest::Client::new().into(),
+            url: format!("http://{cred_addr}/creds"),
+            authorization: None,
+            cached: Mutex::new(None),
+        });
+        let client = S3Client::new(
+            reqwest::Client::new(),
+            &format!("http://{s3_addr}"),
+            "bucket".to_owned(),
+            "us-east-1".to_owned(),
+            creds,
+            Duration::from_secs(5),
+        );
+        let result = client.get("wal/v1/segments/o/lane/000000000001.seg").await;
+        (
+            result,
+            cred_fetches.load(Ordering::SeqCst),
+            s3_calls.load(Ordering::SeqCst),
+        )
+    }
+
+    #[tokio::test]
+    async fn s3_client_invalidates_credentials_and_retries_once_on_403_and_expired_token() {
+        use axum::http::StatusCode;
+
+        // 403 invalidates stale credentials and retries once with fresh credentials.
+        let (res, fetches, calls) =
+            run_credential_retry_case(StatusCode::FORBIDDEN, "AccessDenied", false).await;
+        assert_eq!(res.expect("403 retry should succeed"), b"ok");
+        assert_eq!(fetches, 2);
+        assert_eq!(calls, 2);
+
+        // 400 ExpiredToken invalidates stale credentials and retries once.
+        let (res, fetches, calls) = run_credential_retry_case(
+            StatusCode::BAD_REQUEST,
+            "<Error><Code>ExpiredToken</Code></Error>",
+            false,
+        )
+        .await;
+        assert_eq!(res.expect("ExpiredToken retry should succeed"), b"ok");
+        assert_eq!(fetches, 2);
+        assert_eq!(calls, 2);
+
+        // Persistent 403 stops after a single retry (2 total S3 calls, 2 credential fetches).
+        let (res, fetches, calls) =
+            run_credential_retry_case(StatusCode::FORBIDDEN, "AccessDenied", true).await;
+        assert_eq!(res.expect_err("persistent 403 must fail").status(), Some(403));
+        assert_eq!(fetches, 2);
+        assert_eq!(calls, 2);
     }
 }

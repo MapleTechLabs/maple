@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Context, Effect, Layer } from "effect"
+import { Context, Effect, Layer, Stream } from "effect"
 import { HttpRouter } from "effect/http"
 import type { VcsProviderClient } from "@maple/backend/services/integrations/vcs/VcsProviderClient"
 import { VcsProviderRegistry } from "@maple/backend/services/integrations/vcs/VcsProviderRegistry"
@@ -52,9 +52,11 @@ const makeHandler = () => {
 		fetchBlobText: unused,
 		repositorySizeBytes: unused,
 		fetchWorkflowJobAnnotations: unused,
-		streamWorkflowJobLog: unused,
+		streamWorkflowJobLog: () => Stream.die("not used by the webhook route"),
 		canReadWorkflowLogs: unused,
 		fetchBillingUsage: unused,
+		fetchRefusedPushes: unused,
+		canReadRuleSuites: unused,
 		installationSettingsUrl: () => "",
 	}
 	const web = HttpRouter.toWebHandler(
@@ -71,13 +73,16 @@ const makeHandler = () => {
 		),
 		{ disableLogger: true },
 	)
-	const post = (body: BodyInit, headers: Record<string, string>) =>
-		Effect.promise(() =>
-			web.handler(
-				new Request(PATH, { method: "POST", body, headers, duplex: "half" }),
-				Context.empty(),
-			),
-		)
+	const post = (body: BodyInit, headers: Record<string, string>) => {
+		// Node needs `duplex` to send a stream body; the Workers `RequestInit` type does not declare it.
+		const init: RequestInit & { readonly duplex: "half" } = {
+			method: "POST",
+			body,
+			headers,
+			duplex: "half",
+		}
+		return Effect.promise(() => web.handler(new Request(PATH, init), Context.empty()))
+	}
 	return { delivered, post, dispose: Effect.promise(() => web.dispose()) }
 }
 

@@ -8,13 +8,14 @@
 // use `uniq[If](SessionId)`. Page views come from append-only navigation events.
 // WHERE clauses use only columns written identically to both session versions.
 
-import type { DateTime } from "effect"
+import { Array as Arr, String as Str, type DateTime } from "effect"
 import * as CH from "@maple-dev/effect-orm/expr"
 import { param, from, inSubquery, unionAll, compileFnCall } from "@maple-dev/effect-orm/clickhouse"
 import type { ColumnAccessor, CHQuery, ColumnDefs, CHUnionQuery } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { orgIdParam, utcSecondsParam } from "../tables"
 import { isBotCond } from "../user-agent"
+import { finiteOrZero } from "./format"
 import type { FacetOutput } from "./query-helpers"
 import { SESSION_LIVE_WINDOW_SECONDS, WEB_ANALYTICS_UNSET } from "@maple/domain/query-engine"
 
@@ -44,12 +45,6 @@ function assumeNotNull<T>(value: CH.Expr<T | null>): CH.Expr<T> {
 	return compileFnCall<T>("assumeNotNull", value)
 }
 
-// ifNotFinite(x, fallback) — avg() over an empty set yields nan, which would
-// then decode as null through a numeric row schema.
-function ifNotFinite(value: CH.Expr<number | null>, fallback: number): CH.Expr<number> {
-	return CH.ifNull(CH.ifNotFinite(value, fallback), CH.lit(fallback))
-}
-
 /**
  * The URL-driven filter surface, shared by every query on the page so a facet
  * click narrows all of them identically.
@@ -61,19 +56,19 @@ function ifNotFinite(value: CH.Expr<number | null>, fallback: number): CH.Expr<n
  * semi-join in the other direction.
  */
 export interface WebAnalyticsFilters {
-	readonly host?: string
-	readonly pagePath?: string
-	readonly referrerHost?: string
-	readonly country?: string
-	readonly deviceType?: string
-	readonly browserName?: string
-	readonly osName?: string
-	readonly language?: string
-	readonly utmSource?: string
-	readonly utmMedium?: string
-	readonly utmCampaign?: string
+	readonly host?: string | undefined
+	readonly pagePath?: string | undefined
+	readonly referrerHost?: string | undefined
+	readonly country?: string | undefined
+	readonly deviceType?: string | undefined
+	readonly browserName?: string | undefined
+	readonly osName?: string | undefined
+	readonly language?: string | undefined
+	readonly utmSource?: string | undefined
+	readonly utmMedium?: string | undefined
+	readonly utmCampaign?: string | undefined
 	/** `new` keeps first-ever sessions for a visitor, `returning` the rest. */
-	readonly visitorType?: "new" | "returning"
+	readonly visitorType?: "new" | "returning" | undefined
 	/**
 	 * Which agents count. `humans` and `bots` partition the window on
 	 * {@link isBotCond}; `all` (and an absent value) applies no predicate.
@@ -84,13 +79,13 @@ export interface WebAnalyticsFilters {
 	 * an order of magnitude. The page ships the split visible and the choice
 	 * explicit; see the bot-share tile.
 	 */
-	readonly traffic?: "all" | "humans" | "bots"
+	readonly traffic?: "all" | "humans" | "bots" | undefined
 	/**
 	 * Sessions in which a `track(eventName)` call fired — a semi-join on
 	 * `SessionId` against the custom rows of the page-view source, independent of
 	 * `host` / `pagePath` (see {@link eventSessionsSubquery}).
 	 */
-	readonly eventName?: string
+	readonly eventName?: string | undefined
 	/**
 	 * Read page views from the `product_events` rollup instead of `session_events`.
 	 *
@@ -316,6 +311,8 @@ export function replaysWhere(
 	$: ReplaysAccessor,
 	filters: WebAnalyticsFilters,
 	exclude?: WebAnalyticsFacetKey,
+	/** Read sessions that started from here on instead of from `startTime`. */
+	sessionsFrom?: CH.Expr<DateTime.Utc>,
 ): Array<CH.Condition | undefined> {
 	// `host` and `pagePath` both narrow through one navigation semi-join rather
 	// than two, so a page filter and a site filter compose into "sessions that
@@ -337,7 +334,7 @@ export function replaysWhere(
 
 	return [
 		$.OrgId.eq(orgIdParam),
-		$.StartTime.gte(param.dateTime("startTime")),
+		$.StartTime.gte(sessionsFrom ?? param.dateTime("startTime")),
 		$.StartTime.lte(param.dateTime("endTime")),
 		navigationFilter,
 		exclude === "referrerHost"
@@ -459,6 +456,8 @@ export interface WebAnalyticsSummaryOutput {
 	readonly bouncedSessions: number
 	/** Sessions carrying a VisitorId, i.e. the analytics-block coverage numerator. */
 	readonly identifiedSessions: number
+	/** Cookieless sessions: their visitor history is unknown, so neither new nor returning. */
+	readonly unknownHistorySessions: number
 	/** Mean wall-clock session duration in ms over sessions that ended. */
 	readonly avgDurationMs: number
 	/**
@@ -502,6 +501,9 @@ export interface WebAnalyticsSummaryOutput {
  * start row survived — the same class of error the `avgDurationMs` predicate
  * already guards against.
  */
+/** `VisitorIsNew` the gateway writes for cookieless visitors, whose history it cannot know. */
+export const VISITOR_IS_NEW_UNKNOWN = 2
+
 export function webAnalyticsSummaryQuery(
 	filters: WebAnalyticsFilters = {},
 ): CHQuery<ColumnDefs, WebAnalyticsSummaryOutput> {
@@ -514,12 +516,14 @@ export function webAnalyticsSummaryQuery(
 				CH.uniqIf($.SessionId, $.PageViews.gt(1).and($.VisitorId.neq(""))),
 			),
 			identifiedSessions: CH.uniqIf($.SessionId, $.VisitorId.neq("")),
+			unknownHistorySessions: CH.uniqIf(
+				$.SessionId,
+				$.VisitorIsNew.eq(VISITOR_IS_NEW_UNKNOWN).and($.VisitorId.neq("")),
+			),
 			botSessions: CH.uniqIf($.SessionId, isBotCond($.UserAgent)),
 			// avgIf over the ended rows only: the v1 row's DurationMs is NULL, and
 			// including it would average NULLs into the result.
-			avgDurationMs: CH.round_(
-				ifNotFinite(CH.avgIf(assumeNotNull($.DurationMs), $.DurationMs.gt(0)), 0),
-			),
+			avgDurationMs: CH.round_(finiteOrZero(CH.avgIf(assumeNotNull($.DurationMs), $.DurationMs.gt(0)))),
 		}))
 		.where(($) => replaysWhere($, filters))
 		.format("JSON")
@@ -572,7 +576,7 @@ export function webAnalyticsLiveQuery(
 }
 
 export interface WebAnalyticsTimeseriesOpts extends WebAnalyticsFilters {
-	readonly bucketSeconds?: number
+	readonly bucketSeconds?: number | undefined
 }
 
 export interface WebAnalyticsTimeseriesOutput {
@@ -584,6 +588,8 @@ export interface WebAnalyticsTimeseriesOutput {
 	readonly bouncedSessions: number
 	/** The per-bucket coverage denominator, and the bounce-rate denominator. */
 	readonly identifiedSessions: number
+	/** Cookieless sessions: their visitor history is unknown, so neither new nor returning. */
+	readonly unknownHistorySessions: number
 	readonly avgDurationMs: number
 }
 
@@ -621,11 +627,13 @@ export function webAnalyticsTimeseriesQuery(
 				CH.uniqIf($.SessionId, $.PageViews.gt(1).and($.VisitorId.neq(""))),
 			),
 			identifiedSessions: CH.uniqIf($.SessionId, $.VisitorId.neq("")),
+			unknownHistorySessions: CH.uniqIf(
+				$.SessionId,
+				$.VisitorIsNew.eq(VISITOR_IS_NEW_UNKNOWN).and($.VisitorId.neq("")),
+			),
 			// avgIf over the ended rows only — same as the summary: the v1 row's
 			// DurationMs is NULL and would average in as a NULL.
-			avgDurationMs: CH.round_(
-				ifNotFinite(CH.avgIf(assumeNotNull($.DurationMs), $.DurationMs.gt(0)), 0),
-			),
+			avgDurationMs: CH.round_(finiteOrZero(CH.avgIf(assumeNotNull($.DurationMs), $.DurationMs.gt(0)))),
 		}))
 		.where(($) => replaysWhere($, opts))
 		.groupBy("bucket")
@@ -634,7 +642,7 @@ export function webAnalyticsTimeseriesQuery(
 }
 
 export interface WebAnalyticsPageviewsTimeseriesOpts extends WebAnalyticsFilters {
-	readonly bucketSeconds?: number
+	readonly bucketSeconds?: number | undefined
 }
 
 export interface WebAnalyticsPageviewsTimeseriesOutput {
@@ -679,7 +687,7 @@ export function webAnalyticsPageviewsTimeseriesQuery(
 }
 
 export interface WebAnalyticsPagesOpts extends WebAnalyticsFilters {
-	readonly limit?: number
+	readonly limit?: number | undefined
 }
 
 export interface WebAnalyticsPagesOutput {
@@ -733,7 +741,10 @@ export function webAnalyticsPagesQuery(
 }
 
 export interface WebAnalyticsEntryPagesOpts extends WebAnalyticsFilters {
-	/** Only sessions entering on one of these paths; values are inlined as escaped literals. */
+	/**
+	 * Only sessions entering on one of these paths, matched with repeated slashes collapsed, so
+	 * `/docs/` also finds `/docs//`. Values are inlined as escaped literals.
+	 */
 	readonly entryPaths?: ReadonlyArray<string>
 	readonly limit?: number
 }
@@ -767,7 +778,12 @@ export function webAnalyticsEntryPagesQuery(
 		.where(($) => [
 			...replaysWhere($, opts),
 			$.EntryPath.neq(""),
-			opts.entryPaths === undefined ? undefined : CH.inList($.EntryPath, opts.entryPaths),
+			opts.entryPaths === undefined
+				? undefined
+				: CH.inList(
+						compileFnCall<string>("replaceRegexpAll", $.EntryPath, "/{2,}", "/"),
+						Arr.map(opts.entryPaths, Str.replace(/\/{2,}/g, "/")),
+					),
 		])
 		.groupBy("host", "entryPath")
 		.orderBy(["sessions", "desc"])
@@ -776,7 +792,7 @@ export function webAnalyticsEntryPagesQuery(
 }
 
 export interface WebAnalyticsEventsOpts extends WebAnalyticsFilters {
-	readonly limit?: number
+	readonly limit?: number | undefined
 }
 
 export interface WebAnalyticsEventsOutput {
@@ -838,7 +854,7 @@ export function webAnalyticsEventsQuery(
 
 export type WebAnalyticsBreakdownsOpts = WebAnalyticsFilters & {
 	/** Rows per dimension. Defaults to 50 — enough for a sidebar, small enough to stay cheap. */
-	readonly limitPerDimension?: number
+	readonly limitPerDimension?: number | undefined
 }
 
 export type WebAnalyticsBreakdownsOutput = FacetOutput

@@ -58,6 +58,15 @@ impl DecodeMemory {
         self.total_bytes
     }
 
+    /// Maximum bytes an idle pool can grant at once (rounded down to whole KiB
+    /// and capped by the semaphore's permit limit).
+    pub fn usable_bytes(&self) -> u64 {
+        let kibibytes = usize::try_from(self.total_bytes / Self::UNIT)
+            .unwrap_or(Semaphore::MAX_PERMITS)
+            .min(Semaphore::MAX_PERMITS);
+        (kibibytes as u64).saturating_mul(Self::UNIT)
+    }
+
     /// An empty reservation against this budget.
     pub fn reservation(&self) -> DecodeReservation {
         DecodeReservation {
@@ -103,6 +112,37 @@ impl DecodeReservation {
         self.held
             .as_ref()
             .map_or(0, |held| held.num_permits() as u64 * DecodeMemory::UNIT)
+    }
+
+    /// Maximum bytes the underlying pool can grant when idle.
+    pub fn pool_usable_bytes(&self) -> u64 {
+        self.memory.usable_bytes()
+    }
+
+    /// Ensures this reservation holds at least `target` bytes (rounded up to whole
+    /// KiB), acquiring only the delta above what is already held.
+    pub fn try_reserve_to(&mut self, target: u64) -> bool {
+        let held = self.held_bytes();
+        if target <= held {
+            return true;
+        }
+        let target_kib = target.div_ceil(DecodeMemory::UNIT);
+        let held_kib = held / DecodeMemory::UNIT;
+        let Ok(delta) = u32::try_from(target_kib.saturating_sub(held_kib)) else {
+            return false;
+        };
+        if delta == 0 {
+            return true;
+        }
+        let Ok(permit) = Arc::clone(&self.memory.kibibytes).try_acquire_many_owned(delta) else {
+            return false;
+        };
+        match &mut self.held {
+            Some(existing) => existing.merge(permit),
+            None => self.held = Some(permit),
+        }
+        self.memory.report();
+        true
     }
 
     /// Gives back all but `keep` bytes (rounded up to whole KiB) of what is held.
@@ -159,7 +199,7 @@ pub fn protobuf_cost(signal: OtlpSignal, payload: &[u8], budget: u64) -> Result<
     };
     let mut meter = Meter::new(budget);
     meter.charge(root.size())?;
-    match walk(root, payload, 0, &mut meter) {
+    match walk(root, payload, 0, &mut meter, &mut [0_u64; LIST_TAGS]) {
         Ok(()) | Err(Stop::Malformed) => Ok(meter.total()),
         Err(Stop::OverBudget) => Err(OverBudget),
     }
@@ -169,6 +209,36 @@ pub fn protobuf_cost(signal: OtlpSignal, payload: &[u8], budget: u64) -> Result<
 /// tree and the typed request built from it are both alive at the peak.
 pub fn json_cost(payload: &[u8], budget: u64) -> Result<u64, OverBudget> {
     let mut meter = Meter::new(budget);
+    json_cost_into(payload, &mut meter)?;
+    Ok(meter.total())
+}
+
+/// Estimated bytes parsing an NDJSON (or JSON array) delivery allocates.
+///
+/// Matches [`crate::vercel_logs::parse`]: when the first non-whitespace byte is
+/// `[`, the payload is costed as a single JSON array; otherwise each non-blank
+/// line is costed independently into a shared meter so a malformed line (such
+/// as an unmatched `}` or excessive nesting) cannot short-circuit costing of
+/// subsequent valid lines.
+pub fn ndjson_cost(payload: &[u8], budget: u64) -> Result<u64, OverBudget> {
+    let starts_array = payload
+        .iter()
+        .find(|byte| !byte.is_ascii_whitespace())
+        .is_some_and(|byte| *byte == b'[');
+    if starts_array {
+        return json_cost(payload, budget);
+    }
+    let mut meter = Meter::new(budget);
+    for line in payload.split(|byte| *byte == b'\n') {
+        if line.iter().all(u8::is_ascii_whitespace) {
+            continue;
+        }
+        json_cost_into(line, &mut meter)?;
+    }
+    Ok(meter.total())
+}
+
+fn json_cost_into(payload: &[u8], meter: &mut Meter) -> Result<(), OverBudget> {
     // Each open container; deeper than serde_json's limit fails to parse.
     let mut open = [JsonContainer::default(); JSON_MAX_DEPTH];
     let mut depth = 0_usize;
@@ -207,7 +277,7 @@ pub fn json_cost(payload: &[u8], budget: u64) -> Result<u64, OverBudget> {
             b'{' | b'[' => {
                 meter.charge(JSON_VALUE)?;
                 if depth == JSON_MAX_DEPTH {
-                    return Ok(meter.total());
+                    return Ok(());
                 }
                 open[depth] = JsonContainer {
                     array: byte == b'[',
@@ -217,7 +287,7 @@ pub fn json_cost(payload: &[u8], budget: u64) -> Result<u64, OverBudget> {
             }
             b'}' | b']' => {
                 let Some(top) = depth.checked_sub(1) else {
-                    return Ok(meter.total());
+                    return Ok(());
                 };
                 depth = top;
                 let closed = open[top];
@@ -254,7 +324,7 @@ pub fn json_cost(payload: &[u8], budget: u64) -> Result<u64, OverBudget> {
             _ => {}
         }
     }
-    Ok(meter.total())
+    Ok(())
 }
 
 #[derive(Clone, Copy, Default)]
@@ -368,7 +438,8 @@ impl Meter {
     }
 }
 
-/// Every repeated field's tag is below this.
+/// Every repeated field's tag is below this, and so is every singular message
+/// field's: `walk` keeps both kinds of count in tables of this size, by tag.
 const LIST_TAGS: usize = 16;
 
 impl From<Stop> for OverBudget {
@@ -647,12 +718,21 @@ pub(crate) const WIRE_START_GROUP: u64 = 3;
 const WIRE_END_GROUP: u64 = 4;
 pub(crate) const WIRE_FIXED32: u64 = 5;
 
-fn walk(msg: Msg, mut buf: &[u8], depth: u32, meter: &mut Meter) -> Result<(), Stop> {
+/// Walks one occurrence of `msg`. `lists` holds the element bytes of each of its
+/// repeated fields, by tag, counted over the occurrences walked so far.
+fn walk(
+    msg: Msg,
+    mut buf: &[u8],
+    depth: u32,
+    meter: &mut Meter,
+    lists: &mut [u64; LIST_TAGS],
+) -> Result<(), Stop> {
     if depth > MAX_DEPTH {
         return Err(Stop::Malformed);
     }
-    // Element bytes of each repeated field of this message, by tag.
-    let mut lists = [0_u64; LIST_TAGS];
+    // The lists of each singular message field, by tag. A decoder merges that
+    // field's occurrences into one message, so a list inside it grows across them.
+    let mut merged: [Option<[u64; LIST_TAGS]>; LIST_TAGS] = [None; LIST_TAGS];
     while !buf.is_empty() {
         let key = varint(&mut buf)?;
         let (tag, wire) = (key >> 3, key & 7);
@@ -664,14 +744,14 @@ fn walk(msg: Msg, mut buf: &[u8], depth: u32, meter: &mut Meter) -> Result<(), S
             WIRE_VARINT => {
                 varint(&mut buf)?;
                 if field == Field::NumberList {
-                    meter.charge_list(&mut lists, tag, 8, 1)?;
+                    meter.charge_list(lists, tag, 8, 1)?;
                 }
             }
             WIRE_FIXED64 | WIRE_FIXED32 => {
                 let width = if wire == WIRE_FIXED64 { 8 } else { 4 };
                 buf = buf.get(width..).ok_or(Stop::Malformed)?;
                 if field == Field::NumberList {
-                    meter.charge_list(&mut lists, tag, 8, 1)?;
+                    meter.charge_list(lists, tag, 8, 1)?;
                 }
             }
             WIRE_LEN => {
@@ -682,21 +762,30 @@ fn walk(msg: Msg, mut buf: &[u8], depth: u32, meter: &mut Meter) -> Result<(), S
                 let (body, rest) = buf.split_at(len);
                 buf = rest;
                 match field {
-                    Field::Message(child, repeated) => {
-                        if repeated == Repeated::Yes {
-                            meter.charge_list(&mut lists, tag, child.size(), 1)?;
-                        }
-                        walk(child, body, depth + 1, meter)?;
+                    Field::Message(child, Repeated::Yes) => {
+                        meter.charge_list(lists, tag, child.size(), 1)?;
+                        walk(child, body, depth + 1, meter, &mut [0_u64; LIST_TAGS])?;
+                    }
+                    Field::Message(child, Repeated::No) => {
+                        // A tag past the table is not kept: it counts from empty each time.
+                        let mut unkeyed: Option<[u64; LIST_TAGS]> = None;
+                        let slot = match usize::try_from(tag) {
+                            Ok(tag) => merged.get_mut(tag),
+                            Err(_) => None,
+                        };
+                        let child_lists =
+                            slot.unwrap_or(&mut unkeyed).get_or_insert([0; LIST_TAGS]);
+                        walk(child, body, depth + 1, meter, child_lists)?;
                     }
                     Field::Text => meter.charge(heap_len(len))?,
                     Field::TextList => {
-                        meter.charge_list(&mut lists, tag, size_of::<String>() as u64, 1)?;
+                        meter.charge_list(lists, tag, size_of::<String>() as u64, 1)?;
                         meter.charge(heap_len(len))?;
                     }
                     // Packed: one element per varint, or per eight bytes when fixed.
                     Field::NumberList => {
                         let varints = body.iter().filter(|byte| **byte < 0x80).count();
-                        meter.charge_list(&mut lists, tag, 8, varints.max(len / 8) as u64)?;
+                        meter.charge_list(lists, tag, 8, varints.max(len / 8) as u64)?;
                     }
                     Field::Inline => {}
                 }
@@ -752,6 +841,24 @@ mod tests {
     /// `count` copies of field 1 holding an empty message.
     fn empty_entries(count: usize) -> Vec<u8> {
         [0x0a, 0x00].repeat(count)
+    }
+
+    /// `count` empty strings of a profiles dictionary's string table (field 5).
+    fn empty_strings(count: usize) -> Vec<u8> {
+        [0x2a, 0x00].repeat(count)
+    }
+
+    /// `body` as the length-delimited field `field`.
+    fn nested(field: u8, body: &[u8]) -> Vec<u8> {
+        let mut out = vec![field << 3 | 2];
+        let mut len = body.len();
+        while len >= 0x80 {
+            out.push(0x80 | u8::try_from(len % 0x80).unwrap());
+            len /= 0x80;
+        }
+        out.push(u8::try_from(len).unwrap());
+        out.extend_from_slice(body);
+        out
     }
 
     #[test]
@@ -815,6 +922,26 @@ mod tests {
     }
 
     #[test]
+    fn a_singular_message_in_many_occurrences_is_costed_as_the_one_it_decodes_into() {
+        // A profiles dictionary of a thousand strings, whole and as ten occurrences
+        // of the dictionary field: both decode into the same one string table.
+        let whole = nested(2, &empty_strings(1_000));
+        let split = nested(2, &empty_strings(100)).repeat(10);
+        let whole_cost = protobuf_cost(OtlpSignal::Profiles, &whole, u64::MAX).unwrap();
+        let split_cost = protobuf_cost(OtlpSignal::Profiles, &split, u64::MAX).unwrap();
+        // The table's capacity (twice its strings, and the first four) and its regrowth.
+        let string = size_of::<String>() as u64;
+        assert_eq!(
+            whole_cost,
+            size_of::<ExportProfilesServiceRequest>() as u64 + 3 * 1_000 * string + 2 * string
+        );
+        assert!(
+            split_cost >= whole_cost,
+            "split {split_cost} below whole {whole_cost}"
+        );
+    }
+
+    #[test]
     fn malformed_input_is_left_to_the_decoder() {
         // A truncated length, an invalid wire type and a dangling end-group:
         // each is costed up to the fault rather than refused.
@@ -846,5 +973,45 @@ mod tests {
         );
         let many = format!("{{\"resourceLogs\":[{}{{}}]}}", "{},".repeat(1_000));
         assert!(json_cost(many.as_bytes(), u64::MAX).unwrap() > 1_000 * JSON_TYPED);
+    }
+
+    #[test]
+    fn ndjson_cost_charges_lines_after_malformed_prefix_and_enforces_ceiling() {
+        let valid_line = format!(r#"{{"a":"{}"}}"#, "x".repeat(1024));
+        let single_cost = json_cost(valid_line.as_bytes(), u64::MAX).unwrap();
+        assert!(single_cost > 2 * 1024);
+
+        // Unmatched closing brace on line 1 short-circuits single-doc `json_cost`
+        // to zero, but `ndjson_cost` must still charge every subsequent line.
+        let prefixed_brace = format!("}}\n{valid_line}\n{valid_line}\n");
+        assert_eq!(json_cost(prefixed_brace.as_bytes(), u64::MAX).unwrap(), 0);
+        let ndjson_total = ndjson_cost(prefixed_brace.as_bytes(), u64::MAX).unwrap();
+        assert_eq!(ndjson_total, 2 * single_cost);
+        assert_eq!(
+            ndjson_cost(prefixed_brace.as_bytes(), ndjson_total),
+            Ok(ndjson_total)
+        );
+        assert_eq!(
+            ndjson_cost(prefixed_brace.as_bytes(), ndjson_total - 1),
+            Err(OverBudget)
+        );
+
+        // Excessively nested object line 1 stays in NDJSON mode and still charges line 2.
+        let deep_line = format!(r#"{{"a":{}"#, "[".repeat(JSON_MAX_DEPTH + 4));
+        let prefix_cost = json_cost(deep_line.as_bytes(), u64::MAX).unwrap();
+        let prefixed_deep = format!("{deep_line}\n{valid_line}");
+        let deep_total = ndjson_cost(prefixed_deep.as_bytes(), u64::MAX).unwrap();
+        assert_eq!(deep_total, prefix_cost + single_cost);
+        assert_eq!(
+            ndjson_cost(prefixed_deep.as_bytes(), prefix_cost + single_cost - 1),
+            Err(OverBudget)
+        );
+
+        // Leading whitespace followed by `[` delegates to array `json_cost`.
+        let array_payload = format!("  \n[{valid_line},{valid_line}]");
+        assert_eq!(
+            ndjson_cost(array_payload.as_bytes(), u64::MAX),
+            json_cost(array_payload.as_bytes(), u64::MAX)
+        );
     }
 }

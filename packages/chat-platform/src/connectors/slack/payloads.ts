@@ -43,7 +43,7 @@ const EventBody = Schema.Struct({
 	/** Set on a message a bot posted, including this bot's own answers. */
 	bot_id: Schema.optionalKey(Schema.String),
 })
-export type SlackEventBody = Schema.Schema.Type<typeof EventBody>
+export type SlackEventBody = typeof EventBody.Type
 
 /** The envelope every delivered event arrives in. */
 export const EventCallback = Schema.Struct({
@@ -53,7 +53,7 @@ export const EventCallback = Schema.Struct({
 	event: EventBody,
 	authorizations: Schema.optionalKey(Schema.Array(Authorization)),
 })
-export type SlackEventCallback = Schema.Schema.Type<typeof EventCallback>
+export type SlackEventCallback = typeof EventCallback.Type
 
 /** Either of the two things a POST to the events URL can be. Anything else decodes to neither. */
 export const EventRequest = Schema.Union([UrlVerification, EventCallback])
@@ -104,7 +104,7 @@ export const BlockActions = Schema.Struct({
 		}),
 	),
 })
-export type SlackBlockActions = Schema.Schema.Type<typeof BlockActions>
+export type SlackBlockActions = typeof BlockActions.Type
 
 export const decodeBlockActions = Schema.decodeUnknownOption(Schema.fromJsonString(BlockActions))
 
@@ -151,7 +151,7 @@ export const ApiResult = Schema.Struct({
 	channels: Schema.optionalKey(Schema.Array(Schema.Unknown)),
 	response_metadata: Schema.optionalKey(Schema.Struct({ next_cursor: Schema.optionalKey(Schema.String) })),
 })
-export type SlackApiResult = Schema.Schema.Type<typeof ApiResult>
+export type SlackApiResult = typeof ApiResult.Type
 
 export const decodeApiResult = Schema.decodeUnknownEffect(ApiResult)
 

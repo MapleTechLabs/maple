@@ -171,6 +171,13 @@ describe("matchedValue", () => {
 		expect(matchedValue(profileTree(input), "al")).toBe(0)
 		expect(matchesSearch(profileTree(input), "al")).toBe(false)
 	})
+
+	it("answers each query on its own when the query changes back and forth on one tree", () => {
+		const tree = profileTree(input)
+		expect(matchedValue(tree, "HANDLE")).toBe(95)
+		expect(matchedValue(tree, "al")).toBe(0)
+		expect(matchedValue(tree, " handle ")).toBe(95)
+	})
 })
 
 describe("frameModule", () => {

@@ -13,7 +13,13 @@
 // so the two adapters are not duplicates.
 
 import * as Datasources from "@maple/domain/tinybird/datasources"
-import type { TracesMetric, AttributeFilter, MetricType } from "@maple/domain/query-engine"
+import {
+	AttributeFilter,
+	TRACES_NUMERIC_AGGREGATION_FNS,
+	type TracesMetric,
+	type MetricType,
+	type TracesNumericAggregation,
+} from "@maple/domain/query-engine"
 import { DEFAULT_ERROR_NAMESPACE_PREFIX, UNEXPECTED_IDENTITY_MARKERS } from "./queries/errors"
 import type { OrgId } from "@maple/domain"
 import {
@@ -23,9 +29,19 @@ import {
 	type CompiledQuery,
 } from "@maple-dev/effect-orm/clickhouse"
 import { compilePeriodCompare } from "./period-compare"
-import { Array as A, type DateTime, Effect, Match, Option, Result, String as Str } from "effect"
+import {
+	Array as A,
+	Clock,
+	type DateTime,
+	Effect,
+	Match,
+	Option,
+	Result,
+	Schema,
+	String as Str,
+} from "effect"
 import type * as CH from "@maple-dev/effect-orm/expr"
-import { parseUtc } from "../datetime"
+import { formatWarehouseDateTime, parseUtc, parseWarehouseDateTime } from "../datetime"
 import { exactDateTime64 } from "./tables"
 import {
 	attributeIndexMode,
@@ -122,16 +138,95 @@ type PipeCompiled = Effect.Effect<PipeCompiledQuery, QueryBuilderError>
 
 const METRIC_TYPES: ReadonlySet<string> = new Set(["sum", "gauge", "histogram", "exponential_histogram"])
 
+const DEFAULT_PIPE_WINDOW_MS = 24 * 60 * 60 * 1000
+const MAX_START_ONLY_PIPE_WINDOW_MS = 90 * 24 * 60 * 60 * 1000
+const START_ONLY_CLOCK_SKEW_MS = 60 * 1000
+const MAX_PIPE_LIMIT = 10_000
+const MAX_PIPE_OFFSET = 100_000
+const MAX_PIPE_BUCKET_SECONDS = 86_400 * 30
+const MAX_PIPE_APDEX_MS = 3_600_000
+
+const decodeAttributeFilters = Schema.decodeUnknownOption(Schema.Array(AttributeFilter))
+
 function parseMetricType(value: string | undefined): MetricType | undefined {
 	return value != null && METRIC_TYPES.has(value) ? (value as MetricType) : undefined
 }
 
-/**
- * Compiles a named pipe + params into a SQL string.
- * Returns undefined for unknown pipes (caller should handle gracefully).
- */
+interface PipeTimeWindow {
+	readonly startTime: string
+	readonly endTime: string
+}
+
+const invalidPipeTimestamp = (
+	pipe: string,
+	name: "start_time" | "end_time",
+	raw: string,
+): Effect.Effect<never, QueryBuilderError> =>
+	Effect.fail(
+		new QueryBuilderError({
+			code: "InvalidLiteral",
+			message: `pipe \`${pipe}\` param \`${name}\` (\`${raw}\`) is not a valid timestamp`,
+		}),
+	)
+
+const resolvePipeTimeWindow = (
+	pipe: string,
+	rawStartTime: string | undefined,
+	rawEndTime: string | undefined,
+): Effect.Effect<PipeTimeWindow, QueryBuilderError> => {
+	if (rawStartTime !== undefined && rawEndTime !== undefined) {
+		if (Number.isNaN(parseWarehouseDateTime(rawStartTime))) {
+			return invalidPipeTimestamp(pipe, "start_time", rawStartTime)
+		}
+		if (Number.isNaN(parseWarehouseDateTime(rawEndTime))) {
+			return invalidPipeTimestamp(pipe, "end_time", rawEndTime)
+		}
+		return Effect.succeed({ startTime: rawStartTime, endTime: rawEndTime })
+	}
+	if (rawEndTime !== undefined) {
+		const parsedEnd = parseWarehouseDateTime(rawEndTime)
+		if (Number.isNaN(parsedEnd)) {
+			return invalidPipeTimestamp(pipe, "end_time", rawEndTime)
+		}
+		return Effect.succeed({
+			startTime: formatWarehouseDateTime(parsedEnd - DEFAULT_PIPE_WINDOW_MS),
+			endTime: formatWarehouseDateTime(parsedEnd),
+		})
+	}
+	return Effect.gen(function* () {
+		const nowMs = yield* Clock.currentTimeMillis
+		if (rawStartTime !== undefined) {
+			const parsedStart = parseWarehouseDateTime(rawStartTime)
+			if (Number.isNaN(parsedStart)) {
+				return yield* invalidPipeTimestamp(pipe, "start_time", rawStartTime)
+			}
+			if (parsedStart > nowMs + START_ONLY_CLOCK_SKEW_MS) {
+				return yield* new QueryBuilderError({
+					code: "InvalidLiteral",
+					message: `pipe \`${pipe}\` param \`start_time\` without \`end_time\` cannot be in the future; pass an explicit \`end_time\``,
+				})
+			}
+			if (nowMs - parsedStart > MAX_START_ONLY_PIPE_WINDOW_MS) {
+				return yield* new QueryBuilderError({
+					code: "InvalidLiteral",
+					message: `pipe \`${pipe}\` param \`start_time\` without \`end_time\` exceeds the maximum 90-day window; pass an explicit \`end_time\``,
+				})
+			}
+			return {
+				startTime: rawStartTime,
+				endTime: formatWarehouseDateTime(Math.max(nowMs, parsedStart)),
+			}
+		}
+		return {
+			startTime: formatWarehouseDateTime(nowMs - DEFAULT_PIPE_WINDOW_MS),
+			endTime: formatWarehouseDateTime(nowMs),
+		}
+	})
+}
+
 /**
  * Lower a named pipe + wire params to SQL.
+ * Returns undefined for unknown pipes (caller should handle gracefully).
  *
  * Effect-returning: the params come off the wire, so a value the query cannot
  * encode is a condition the caller can report rather than a crash. This is the
@@ -145,8 +240,105 @@ export function compilePipeQuery(
 ): PipeCompiled | undefined {
 	const orgId = params.org_id
 	const str = (key: string) => paramText(params[key])
-	const startTime = str("start_time") ?? "2023-01-01 00:00:00"
-	const endTime = str("end_time") ?? "2099-12-31 23:59:59"
+	const rawStartTime = str("start_time")
+	const rawEndTime = str("end_time")
+
+	const parseParamNumber = (key: string): number | undefined => {
+		const raw = params[key]
+		if (raw == null || raw === "") return undefined
+		if (typeof raw === "number") return raw
+		if (typeof raw === "string") {
+			const trimmed = Str.trim(raw)
+			return trimmed === "" ? undefined : Number(trimmed)
+		}
+		return Number.NaN
+	}
+
+	function validatedInt(
+		key: string,
+		opts: {
+			readonly min: number
+			readonly max?: number
+			readonly rejectAboveMax?: boolean
+			readonly allowFloat?: boolean
+		},
+	): Effect.Effect<number | undefined, QueryBuilderError>
+	function validatedInt(
+		key: string,
+		opts: {
+			readonly min: number
+			readonly max?: number
+			readonly rejectAboveMax?: boolean
+			readonly allowFloat?: boolean
+		},
+		def: number,
+	): Effect.Effect<number, QueryBuilderError>
+	function validatedInt(
+		key: string,
+		opts: {
+			readonly min: number
+			readonly max?: number
+			readonly rejectAboveMax?: boolean
+			readonly allowFloat?: boolean
+		},
+		def?: number,
+	): Effect.Effect<number | undefined, QueryBuilderError> {
+		const parsed = parseParamNumber(key)
+		if (parsed === undefined) return def === undefined ? Effect.undefined : Effect.succeed(def)
+		if (
+			!Number.isFinite(parsed) ||
+			(!opts.allowFloat && !Number.isInteger(parsed)) ||
+			parsed < opts.min
+		) {
+			return Effect.fail(
+				new QueryBuilderError({
+					code: "InvalidLiteral",
+					message: `pipe \`${pipe}\` param \`${key}\` must be ${opts.allowFloat ? "a finite number" : "an integer"} >= ${opts.min}`,
+				}),
+			)
+		}
+		if (opts.max !== undefined && parsed > opts.max) {
+			if (opts.rejectAboveMax) {
+				return Effect.fail(
+					new QueryBuilderError({
+						code: "InvalidLiteral",
+						message: `pipe \`${pipe}\` param \`${key}\` must be <= ${opts.max}`,
+					}),
+				)
+			}
+			return Effect.succeed(opts.max)
+		}
+		return Effect.succeed(parsed)
+	}
+
+	const limitParam = (def: number) => validatedInt("limit", { min: 1, max: MAX_PIPE_LIMIT }, def)
+	const offsetParam = (def: number) =>
+		validatedInt("offset", { min: 0, max: MAX_PIPE_OFFSET, rejectAboveMax: true }, def)
+	const bucketSecondsParam = (def: number) =>
+		validatedInt("bucket_seconds", { min: 1, max: MAX_PIPE_BUCKET_SECONDS }, def)
+	const minDurationParam = () => validatedInt("min_duration_ms", { min: 0, allowFloat: true })
+	const maxDurationParam = () => validatedInt("max_duration_ms", { min: 0, allowFloat: true })
+	const minSeverityParam = () => validatedInt("min_severity", { min: 0, max: 24 })
+	const apdexThresholdParam = (def: number) =>
+		validatedInt("apdex_threshold_ms", { min: 1, max: MAX_PIPE_APDEX_MS, allowFloat: true }, def)
+
+	const attributeFilterArrayParam = (
+		key: "attribute_filters" | "resource_attribute_filters",
+	): Effect.Effect<ReadonlyArray<AttributeFilter> | undefined, QueryBuilderError> => {
+		const raw = params[key]
+		if (raw == null) return Effect.undefined
+		const decoded = decodeAttributeFilters(raw)
+		if (Option.isNone(decoded)) {
+			return Effect.fail(
+				new QueryBuilderError({
+					code: "InvalidLiteral",
+					message: `pipe \`${pipe}\` param \`${key}\` must be an array of valid attribute filters`,
+				}),
+			)
+		}
+		return Effect.succeed(decoded.value)
+	}
+
 	/**
 	 * Compiles with a param the pipe cannot run without, or fails before compiling.
 	 * No stand-in value: `""` reads as "no filter", and any other string could match.
@@ -161,14 +353,6 @@ export function compilePipeQuery(
 					}),
 				)
 			: f(value)
-	}
-	// Overloaded rather than `def?: number`: with an optional default every
-	// defaulted call still typed as `number | undefined` and every call site paid
-	// for it with a `!`.
-	function int(key: string): number | undefined
-	function int(key: string, def: number): number
-	function int(key: string, def?: number): number | undefined {
-		return params[key] != null ? Number(params[key]) : def
 	}
 	const bool = (key: string) => params[key] === true || params[key] === "1" || params[key] === "true"
 	// `has_error` feeds a tri-state filter where `false` means "exclude errors";
@@ -189,6 +373,14 @@ export function compilePipeQuery(
 		return key === undefined ? undefined : [{ key, value: str(valueParam), mode: "equals" as const }]
 	}
 
+	/** A single attribute filter that honours `exists` when its flag param is set. */
+	const singleAttributeFilter = (keyParam: string, valueParam: string, existsParam: string) => {
+		const key = str(keyParam)
+		if (key === undefined) return undefined
+		if (bool(existsParam)) return [{ key, mode: "exists" as const }]
+		return [{ key, value: str(valueParam), mode: "equals" as const }]
+	}
+
 	// `http_method` is an equality filter on the `http.method` span attribute.
 	const withHttpMethod = (filters: ReadonlyArray<AttributeFilter> | undefined) => {
 		const httpMethod = str("http_method")
@@ -197,24 +389,29 @@ export function compilePipeQuery(
 			: [...(filters ?? []), { key: "http.method", value: httpMethod, mode: "equals" as const }]
 	}
 
-	// Kept in four groups because Pipeable.pipe's typed overloads stop at 20 transformations.
-	// oxlint-disable-next-line effecttsgo/unnecessary-pipe-chain
-	return Match.value(pipe)
-		.pipe(
-			Match.when("list_traces", () =>
-				eraseType(
-					Effect.flatMap(pipeCursor(str("cursor")), (cursor) =>
-						compile(
+	// Split across four groups because Pipeable.pipe's typed overloads stop at 20 transformations.
+	const matchCore = Match.value(pipe).pipe(
+		Match.when(
+			"list_traces",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
+					Effect.gen(function* () {
+						const limit = yield* limitParam(100)
+						const offset = yield* offsetParam(0)
+						const minDurationMs = yield* minDurationParam()
+						const maxDurationMs = yield* maxDurationParam()
+						const cursor = yield* pipeCursor(str("cursor"))
+						return yield* compile(
 							tracesRootListQuery({
 								attributeIndexMode: attributeIndexMode(capabilities, "traces"),
-								limit: int("limit", 100),
-								offset: int("offset", 0),
+								limit,
+								offset,
 								cursor,
 								serviceName: str("service"),
 								spanName: str("span_name"),
 								errorsOnly: spanListHasError,
-								minDurationMs: int("min_duration_ms"),
-								maxDurationMs: int("max_duration_ms"),
+								minDurationMs,
+								maxDurationMs,
 								environments: strList("deployment_env"),
 								traceId: str("trace_id"),
 								matchModes: {
@@ -228,7 +425,11 @@ export function compilePipeQuery(
 											: undefined,
 								},
 								attributeFilters: withHttpMethod(
-									equalsFilter("attribute_filter_key", "attribute_filter_value"),
+									singleAttributeFilter(
+										"attribute_filter_key",
+										"attribute_filter_value",
+										"attribute_filter_exists",
+									),
 								),
 								resourceAttributeFilters: equalsFilter(
 									"resource_filter_key",
@@ -236,676 +437,862 @@ export function compilePipeQuery(
 								),
 							}),
 							{ orgId, startTime, endTime },
-						),
-					),
-				),
-			),
-			Match.when("span_hierarchy", () =>
-				withParam("trace_id", (traceId) => {
-					// Caller may pass `start_time` / `end_time` (typically a tight ±1h
-					// window around the parent span timestamp). Without them, the query
-					// scans the full retention window — present for correctness, but
-					// strongly recommended.
-					const narrowByTime = params.start_time != null && params.end_time != null
-					return eraseType(
-						compile(
-							spanHierarchyQuery({
-								traceId,
+						)
+					}),
+		),
+		Match.when(
+			"span_hierarchy",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
+					withParam("trace_id", (traceId) => {
+						// Caller may pass `start_time` / `end_time` (typically a tight ±1h
+						// window around the parent span timestamp). Without them, the query
+						// scans the full retention window — present for correctness, but
+						// strongly recommended.
+						const narrowByTime = params.start_time != null && params.end_time != null
+						return eraseType(
+							compile(
+								spanHierarchyQuery({
+									traceId,
+									spanId: str("span_id"),
+									narrowByTime,
+								}),
+								narrowByTime ? { orgId, startTime, endTime } : { orgId },
+							),
+						)
+					}),
+		),
+		Match.when(
+			"traces_duration_stats",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
+					Effect.gen(function* () {
+						const minDurationMs = yield* minDurationParam()
+						const maxDurationMs = yield* maxDurationParam()
+						return yield* compile(
+							tracesDurationStatsQuery({
+								// The pipe surface has no missing-table retry, so it keeps the raw read.
+								rawOnly: true,
+								serviceName: str("service"),
+								spanName: str("span_name"),
+								hasError,
+								minDurationMs,
+								maxDurationMs,
+								httpMethod: str("http_method"),
+								httpStatusCode: str("http_status_code"),
+								deploymentEnv: str("deployment_env"),
+								matchModes: {
+									serviceName:
+										str("service_match_mode") === "contains" ? "contains" : undefined,
+									spanName:
+										str("span_name_match_mode") === "contains" ? "contains" : undefined,
+									deploymentEnv:
+										str("deployment_env_match_mode") === "contains"
+											? "contains"
+											: undefined,
+								},
+							}),
+							{ orgId, startTime, endTime },
+						)
+					}),
+		),
+		Match.when(
+			"traces_facets",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
+					Effect.gen(function* () {
+						const minDurationMs = yield* minDurationParam()
+						const maxDurationMs = yield* maxDurationParam()
+						return yield* compileUnion(
+							tracesFacetsQuery({
+								// The pipe surface has no missing-table retry, so it keeps the raw read.
+								rawOnly: true,
+								attributeIndexMode: attributeIndexMode(capabilities, "traces"),
+								serviceName: str("service"),
+								spanName: str("span_name"),
+								hasError,
+								minDurationMs,
+								maxDurationMs,
+								httpMethod: str("http_method"),
+								httpStatusCode: str("http_status_code"),
+								deploymentEnv: str("deployment_env"),
+								matchModes: {
+									serviceName:
+										str("service_match_mode") === "contains" ? "contains" : undefined,
+									spanName:
+										str("span_name_match_mode") === "contains" ? "contains" : undefined,
+									deploymentEnv:
+										str("deployment_env_match_mode") === "contains"
+											? "contains"
+											: undefined,
+								},
+								attributeFilterKey: str("attribute_filter_key"),
+								attributeFilterValue: str("attribute_filter_value"),
+								attributeFilterValueMatchMode:
+									str("attribute_filter_value_match_mode") === "contains"
+										? "contains"
+										: undefined,
+								resourceFilterKey: str("resource_filter_key"),
+								resourceFilterValue: str("resource_filter_value"),
+								resourceFilterValueMatchMode:
+									str("resource_filter_value_match_mode") === "contains"
+										? "contains"
+										: undefined,
+							}),
+							{ orgId, startTime, endTime },
+						)
+					}),
+		),
+		Match.when(
+			"list_logs",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
+					Effect.gen(function* () {
+						const minSeverity = yield* minSeverityParam()
+						const limit = yield* limitParam(50)
+						const offset = yield* offsetParam(0)
+						return yield* compile(
+							logsListQuery({
+								attributeIndexMode: attributeIndexMode(capabilities, "logs"),
+								bodySearchMode: logBodySearchMode(capabilities),
+								serviceName: str("service"),
+								severity: str("severity"),
+								minSeverity,
+								traceId: str("trace_id"),
 								spanId: str("span_id"),
-								narrowByTime,
-							}),
-							narrowByTime ? { orgId, startTime, endTime } : { orgId },
-						),
-					)
-				}),
-			),
-			Match.when("traces_duration_stats", () =>
-				eraseType(
-					compile(
-						tracesDurationStatsQuery({
-							// The pipe surface has no missing-table retry, so it keeps the raw read.
-							rawOnly: true,
-							serviceName: str("service"),
-							spanName: str("span_name"),
-							hasError,
-							minDurationMs: int("min_duration_ms"),
-							maxDurationMs: int("max_duration_ms"),
-							httpMethod: str("http_method"),
-							httpStatusCode: str("http_status_code"),
-							deploymentEnv: str("deployment_env"),
-							matchModes: {
-								serviceName:
-									str("service_match_mode") === "contains" ? "contains" : undefined,
-								spanName: str("span_name_match_mode") === "contains" ? "contains" : undefined,
-								deploymentEnv:
-									str("deployment_env_match_mode") === "contains" ? "contains" : undefined,
-							},
-						}),
-						{ orgId, startTime, endTime },
-					),
-				),
-			),
-			Match.when("traces_facets", () =>
-				eraseType(
-					compileUnion(
-						tracesFacetsQuery({
-							// The pipe surface has no missing-table retry, so it keeps the raw read.
-							rawOnly: true,
-							serviceName: str("service"),
-							spanName: str("span_name"),
-							hasError,
-							minDurationMs: int("min_duration_ms"),
-							maxDurationMs: int("max_duration_ms"),
-							httpMethod: str("http_method"),
-							httpStatusCode: str("http_status_code"),
-							deploymentEnv: str("deployment_env"),
-							matchModes: {
-								serviceName:
-									str("service_match_mode") === "contains" ? "contains" : undefined,
-								spanName: str("span_name_match_mode") === "contains" ? "contains" : undefined,
-								deploymentEnv:
-									str("deployment_env_match_mode") === "contains" ? "contains" : undefined,
-							},
-							attributeFilterKey: str("attribute_filter_key"),
-							attributeFilterValue: str("attribute_filter_value"),
-							attributeFilterValueMatchMode:
-								str("attribute_filter_value_match_mode") === "contains"
-									? "contains"
-									: undefined,
-							resourceFilterKey: str("resource_filter_key"),
-							resourceFilterValue: str("resource_filter_value"),
-							resourceFilterValueMatchMode:
-								str("resource_filter_value_match_mode") === "contains"
-									? "contains"
-									: undefined,
-						}),
-						{ orgId, startTime, endTime },
-					),
-				),
-			),
-			Match.when("list_logs", () =>
-				eraseType(
-					compile(
-						logsListQuery({
-							attributeIndexMode: attributeIndexMode(capabilities, "logs"),
-							bodySearchMode: logBodySearchMode(capabilities),
-							serviceName: str("service"),
-							severity: str("severity"),
-							minSeverity: int("min_severity"),
-							traceId: str("trace_id"),
-							spanId: str("span_id"),
-							cursor: str("cursor"),
-							search: str("search"),
-							limit: int("limit", 50),
-							offset: int("offset", 0),
-							order: str("order") === "asc" ? "asc" : undefined,
-							environments: strList("deployment_env"),
-							matchModes:
-								str("deployment_env_match_mode") === "contains"
-									? { deploymentEnv: "contains" }
-									: undefined,
-						}),
-						{ orgId, startTime, endTime },
-					),
-				),
-			),
-			Match.when("logs_count", () =>
-				eraseType(
-					compile(
-						logsCountQuery({
-							attributeIndexMode: attributeIndexMode(capabilities, "logs"),
-							bodySearchMode: logBodySearchMode(capabilities),
-							serviceName: str("service"),
-							severity: str("severity"),
-							traceId: str("trace_id"),
-							spanId: str("span_id"),
-							search: str("search"),
-							environments: strList("deployment_env"),
-							matchModes:
-								str("deployment_env_match_mode") === "contains"
-									? { deploymentEnv: "contains" }
-									: undefined,
-						}),
-						{ orgId, startTime, endTime },
-					),
-				),
-			),
-			Match.when("logs_facets", () =>
-				eraseType(
-					compileUnion(
-						logsFacetsQuery({
-							serviceName: str("service"),
-							severity: str("severity"),
-							environments: strList("deployment_env"),
-							matchModes:
-								str("deployment_env_match_mode") === "contains"
-									? { deploymentEnv: "contains" }
-									: undefined,
-						}),
-						{ orgId, startTime, endTime },
-					),
-				),
-			),
-			Match.when("error_rate_by_service", () =>
-				eraseType(compile(errorRateByServiceQuery(), { orgId, startTime, endTime })),
-			),
-		)
-		.pipe(
-			Match.when("service_overview", () =>
-				eraseType(
-					compile(
-						serviceOverviewQuery({
-							environments: splitCsv(str("environments")),
-							namespaces: splitCsv(str("namespaces")),
-							commitShas: splitCsv(str("commit_shas")),
-						}),
-						{ orgId, startTime, endTime },
-					),
-				),
-			),
-			Match.when("service_overview_compare", () =>
-				eraseType(
-					compilePeriodCompare(
-						serviceOverviewQuery({
-							environments: splitCsv(str("environments")),
-							namespaces: splitCsv(str("namespaces")),
-							commitShas: splitCsv(str("commit_shas")),
-						}),
-						{
-							orgId,
-							currentStart: str("current_start_time") ?? startTime,
-							currentEnd: str("current_end_time") ?? endTime,
-							previousStart: str("previous_start_time") ?? startTime,
-							previousEnd: str("previous_end_time") ?? endTime,
-						},
-						serviceOverviewRowSchema,
-					),
-				),
-			),
-			Match.when("services_facets", () =>
-				eraseType(compileUnion(servicesFacetsQuery(), { orgId, startTime, endTime })),
-			),
-			Match.when("service_releases_timeline", () =>
-				withParam("service_name", (serviceName) => {
-					const bucketSeconds = int("bucket_seconds", 300)
-					return eraseType(
-						compile(
-							serviceReleasesTimelineQuery({
-								serviceName,
-								bucketSeconds,
-							}),
-							{ orgId, startTime, endTime, bucketSeconds },
-						),
-					)
-				}),
-			),
-			Match.when("service_apdex_time_series", () =>
-				withParam("service_name", (serviceName) => {
-					const bucketSeconds = int("bucket_seconds", 60)
-					return eraseType(
-						compile(
-							serviceApdexTimeseriesQuery({
-								serviceName,
+								cursor: str("cursor"),
+								search: str("search"),
+								limit,
+								offset,
+								order: str("order") === "asc" ? "asc" : undefined,
 								environments: strList("deployment_env"),
-								apdexThresholdMs: int("apdex_threshold_ms", 500),
-								bucketSeconds,
+								matchModes:
+									str("deployment_env_match_mode") === "contains"
+										? { deploymentEnv: "contains" }
+										: undefined,
 							}),
-							{ orgId, startTime, endTime, bucketSeconds },
-						),
-					)
-				}),
-			),
-			Match.when("get_service_usage", () =>
-				eraseType(
-					compile(
-						serviceUsageQuery({
-							serviceName: str("service"),
-							serviceNames: splitCsv(str("services")),
-						}),
-						{ orgId, startTime, endTime },
-					),
-				),
-			),
-			Match.when("get_service_usage_compare", () =>
-				eraseType(
-					compilePeriodCompare(
-						serviceUsageQuery({
-							serviceName: str("service"),
-							serviceNames: splitCsv(str("services")),
-						}),
-						{
-							orgId,
-							currentStart: str("current_start_time") ?? startTime,
-							currentEnd: str("current_end_time") ?? endTime,
-							previousStart: str("previous_start_time") ?? startTime,
-							previousEnd: str("previous_end_time") ?? endTime,
-						},
-						serviceUsageRowSchema,
-					),
-				),
-			),
-			Match.when("service_dependencies", () =>
-				eraseType(
-					serviceDependenciesSQL(
-						{ deploymentEnv: str("deployment_env") },
-						{ orgId, startTime, endTime },
-					),
-				),
-			),
-		)
-		.pipe(
-			Match.when("errors_by_type", () =>
-				eraseType(
-					compile(
-						errorsByTypeQuery({
-							rootOnly: bool("root_only"),
-							services: splitCsv(str("services")),
-							deploymentEnvs: splitCsv(str("deployment_envs")),
-							fingerprintHashes: splitCsv(str("fingerprint_hashes")),
-							unexpectedIdentity:
-								str("identity") === "unexpected"
-									? {
-											namespacePrefix:
-												str("namespace_prefix") ?? DEFAULT_ERROR_NAMESPACE_PREFIX,
-											markerLabels: UNEXPECTED_IDENTITY_MARKERS,
-										}
-									: undefined,
-							limit: int("limit", 50),
-						}),
-						{ orgId, startTime, endTime },
-					),
-				),
-			),
-			Match.when("errors_timeseries", () =>
-				withParam("fingerprint_hash", (fingerprintHash) =>
+							{ orgId, startTime, endTime },
+						)
+					}),
+		),
+		Match.when(
+			"list_log_pattern_samples",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
+					Effect.gen(function* () {
+						const minSeverity = yield* minSeverityParam()
+						const limit = yield* limitParam(5000)
+						const offset = yield* offsetParam(0)
+						return yield* compile(
+							logsListQuery({
+								projection: "patternSample",
+								attributeIndexMode: attributeIndexMode(capabilities, "logs"),
+								bodySearchMode: logBodySearchMode(capabilities),
+								serviceName: str("service"),
+								severity: str("severity"),
+								minSeverity,
+								traceId: str("trace_id"),
+								spanId: str("span_id"),
+								cursor: str("cursor"),
+								search: str("search"),
+								limit,
+								offset,
+								order: str("order") === "asc" ? "asc" : undefined,
+								environments: strList("deployment_env"),
+								matchModes:
+									str("deployment_env_match_mode") === "contains"
+										? { deploymentEnv: "contains" }
+										: undefined,
+							}),
+							{ orgId, startTime, endTime },
+						)
+					}),
+		),
+		Match.when(
+			"logs_count",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
 					eraseType(
 						compile(
-							errorsTimeseriesQuery({
-								fingerprintHash,
-								services: splitCsv(str("services")),
-							}),
-							{ orgId, startTime, endTime, bucketSeconds: int("bucket_seconds", 3600) },
-						),
-					),
-				),
-			),
-			Match.when("errors_facets", () =>
-				eraseType(
-					compileUnion(
-						errorsFacetsQuery({
-							rootOnly: bool("root_only"),
-							services: splitCsv(str("services")),
-							deploymentEnvs: splitCsv(str("deployment_envs")),
-							fingerprintHashes: splitCsv(str("fingerprint_hashes")),
-						}),
-						{ orgId, startTime, endTime },
-					),
-				),
-			),
-			Match.when("errors_summary", () =>
-				eraseType(
-					compile(
-						errorsSummaryQuery({
-							rootOnly: bool("root_only"),
-							services: splitCsv(str("services")),
-							deploymentEnvs: splitCsv(str("deployment_envs")),
-							fingerprintHashes: splitCsv(str("fingerprint_hashes")),
-						}),
-						{ orgId, startTime, endTime },
-					),
-				),
-			),
-			Match.when("error_detail_traces", () =>
-				withParam("fingerprint_hash", (fingerprintHash) =>
-					eraseType(
-						compile(
-							errorDetailTracesQuery({
-								fingerprintHash,
-								rootOnly: bool("root_only"),
-								services: splitCsv(str("services")),
-								limit: int("limit", 10),
+							logsCountQuery({
+								attributeIndexMode: attributeIndexMode(capabilities, "logs"),
+								bodySearchMode: logBodySearchMode(capabilities),
+								serviceName: str("service"),
+								severity: str("severity"),
+								traceId: str("trace_id"),
+								spanId: str("span_id"),
+								search: str("search"),
+								environments: strList("deployment_env"),
+								matchModes:
+									str("deployment_env_match_mode") === "contains"
+										? { deploymentEnv: "contains" }
+										: undefined,
 							}),
 							{ orgId, startTime, endTime },
 						),
 					),
-				),
-			),
-			Match.when("error_issues", () =>
-				eraseType(
-					compile(
-						errorIssuesQuery({
-							services: splitCsv(str("services")),
-							deploymentEnvs: splitCsv(str("deployment_envs")),
-							fingerprintHashes: splitCsv(str("fingerprint_hashes")),
-							exceptionTypes: splitCsv(str("exception_types")),
-							limit: int("limit", 50),
-						}),
-						{ orgId, startTime, endTime },
-					),
-				),
-			),
-			Match.when("error_issue_timeseries", () =>
-				withParam("fingerprint_hash", (fingerprintHash) =>
+		),
+		Match.when(
+			"logs_facets",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
 					eraseType(
-						compile(errorIssueTimeseriesQuery({ fingerprintHashes: [fingerprintHash] }), {
+						compileUnion(
+							logsFacetsQuery({
+								serviceName: str("service"),
+								severity: str("severity"),
+								environments: strList("deployment_env"),
+								matchModes:
+									str("deployment_env_match_mode") === "contains"
+										? { deploymentEnv: "contains" }
+										: undefined,
+							}),
+							{ orgId, startTime, endTime },
+						),
+					),
+		),
+		Match.when(
+			"error_rate_by_service",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
+					eraseType(compile(errorRateByServiceQuery(), { orgId, startTime, endTime })),
+		),
+	)
+	const matchServices = matchCore.pipe(
+		Match.when(
+			"service_overview",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
+					eraseType(
+						compile(
+							serviceOverviewQuery({
+								serviceName: str("service_name"),
+								environments: splitCsv(str("environments")),
+								namespaces: splitCsv(str("namespaces")),
+								commitShas: splitCsv(str("commit_shas")),
+							}),
+							{ orgId, startTime, endTime },
+						),
+					),
+		),
+		Match.when(
+			"service_overview_compare",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
+					eraseType(
+						compilePeriodCompare(
+							serviceOverviewQuery({
+								serviceName: str("service_name"),
+								environments: splitCsv(str("environments")),
+								namespaces: splitCsv(str("namespaces")),
+								commitShas: splitCsv(str("commit_shas")),
+							}),
+							{
+								orgId,
+								currentStart: str("current_start_time") ?? startTime,
+								currentEnd: str("current_end_time") ?? endTime,
+								previousStart: str("previous_start_time") ?? startTime,
+								previousEnd: str("previous_end_time") ?? endTime,
+							},
+							serviceOverviewRowSchema,
+						),
+					),
+		),
+		Match.when(
+			"services_facets",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
+					eraseType(compileUnion(servicesFacetsQuery(), { orgId, startTime, endTime })),
+		),
+		Match.when(
+			"service_releases_timeline",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
+					withParam("service_name", (serviceName) =>
+						Effect.gen(function* () {
+							const bucketSeconds = yield* bucketSecondsParam(300)
+							return yield* compile(
+								serviceReleasesTimelineQuery({
+									serviceName,
+									bucketSeconds,
+								}),
+								{ orgId, startTime, endTime, bucketSeconds },
+							)
+						}),
+					),
+		),
+		Match.when(
+			"service_apdex_time_series",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
+					withParam("service_name", (serviceName) =>
+						Effect.gen(function* () {
+							const bucketSeconds = yield* bucketSecondsParam(60)
+							const apdexThresholdMs = yield* apdexThresholdParam(500)
+							return yield* compile(
+								serviceApdexTimeseriesQuery({
+									serviceName,
+									environments: strList("deployment_env"),
+									apdexThresholdMs,
+									bucketSeconds,
+								}),
+								{ orgId, startTime, endTime, bucketSeconds },
+							)
+						}),
+					),
+		),
+		Match.when(
+			"get_service_usage",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
+					eraseType(
+						compile(
+							serviceUsageQuery({
+								serviceName: str("service"),
+								serviceNames: splitCsv(str("services")),
+							}),
+							{ orgId, startTime, endTime },
+						),
+					),
+		),
+		Match.when(
+			"get_service_usage_compare",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
+					eraseType(
+						compilePeriodCompare(
+							serviceUsageQuery({
+								serviceName: str("service"),
+								serviceNames: splitCsv(str("services")),
+							}),
+							{
+								orgId,
+								currentStart: str("current_start_time") ?? startTime,
+								currentEnd: str("current_end_time") ?? endTime,
+								previousStart: str("previous_start_time") ?? startTime,
+								previousEnd: str("previous_end_time") ?? endTime,
+							},
+							serviceUsageRowSchema,
+						),
+					),
+		),
+		Match.when(
+			"service_dependencies",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
+					eraseType(
+						serviceDependenciesSQL(
+							{ deploymentEnv: str("deployment_env") },
+							{ orgId, startTime, endTime },
+						),
+					),
+		),
+	)
+	const matchErrorsAndMetrics = matchServices.pipe(
+		Match.when(
+			"errors_by_type",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
+					Effect.gen(function* () {
+						const limit = yield* limitParam(50)
+						return yield* compile(
+							errorsByTypeQuery({
+								rootOnly: bool("root_only"),
+								services: splitCsv(str("services")),
+								deploymentEnvs: splitCsv(str("deployment_envs")),
+								fingerprintHashes: splitCsv(str("fingerprint_hashes")),
+								unexpectedIdentity:
+									str("identity") === "unexpected"
+										? {
+												namespacePrefix:
+													str("namespace_prefix") ?? DEFAULT_ERROR_NAMESPACE_PREFIX,
+												markerLabels: UNEXPECTED_IDENTITY_MARKERS,
+											}
+										: undefined,
+								limit,
+							}),
+							{ orgId, startTime, endTime },
+						)
+					}),
+		),
+		Match.when(
+			"errors_timeseries",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
+					withParam("fingerprint_hash", (fingerprintHash) =>
+						Effect.gen(function* () {
+							const bucketSeconds = yield* bucketSecondsParam(3600)
+							return yield* compile(
+								errorsTimeseriesQuery({
+									fingerprintHash,
+									services: splitCsv(str("services")),
+								}),
+								{ orgId, startTime, endTime, bucketSeconds },
+							)
+						}),
+					),
+		),
+		Match.when(
+			"errors_facets",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
+					eraseType(
+						compileUnion(
+							errorsFacetsQuery({
+								rootOnly: bool("root_only"),
+								services: splitCsv(str("services")),
+								deploymentEnvs: splitCsv(str("deployment_envs")),
+								fingerprintHashes: splitCsv(str("fingerprint_hashes")),
+							}),
+							{ orgId, startTime, endTime },
+						),
+					),
+		),
+		Match.when(
+			"errors_summary",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
+					eraseType(
+						compile(
+							errorsSummaryQuery({
+								rootOnly: bool("root_only"),
+								services: splitCsv(str("services")),
+								deploymentEnvs: splitCsv(str("deployment_envs")),
+								fingerprintHashes: splitCsv(str("fingerprint_hashes")),
+							}),
+							{ orgId, startTime, endTime },
+						),
+					),
+		),
+		Match.when(
+			"error_detail_traces",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
+					withParam("fingerprint_hash", (fingerprintHash) =>
+						Effect.gen(function* () {
+							const limit = yield* limitParam(10)
+							return yield* compile(
+								errorDetailTracesQuery({
+									fingerprintHash,
+									rootOnly: bool("root_only"),
+									services: splitCsv(str("services")),
+									limit,
+								}),
+								{ orgId, startTime, endTime },
+							)
+						}),
+					),
+		),
+		Match.when(
+			"error_issues",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
+					Effect.gen(function* () {
+						const limit = yield* limitParam(50)
+						return yield* compile(
+							errorIssuesQuery({
+								services: splitCsv(str("services")),
+								deploymentEnvs: splitCsv(str("deployment_envs")),
+								fingerprintHashes: splitCsv(str("fingerprint_hashes")),
+								exceptionTypes: splitCsv(str("exception_types")),
+								limit,
+							}),
+							{ orgId, startTime, endTime },
+						)
+					}),
+		),
+		Match.when(
+			"error_issue_timeseries",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
+					withParam("fingerprint_hash", (fingerprintHash) =>
+						Effect.gen(function* () {
+							const bucketSeconds = yield* bucketSecondsParam(3600)
+							return yield* compile(
+								errorIssueTimeseriesQuery({ fingerprintHashes: [fingerprintHash] }),
+								{
+									orgId,
+									startTime,
+									endTime,
+									bucketSeconds,
+								},
+							)
+						}),
+					),
+		),
+		Match.when(
+			"error_issue_sample_traces",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
+					withParam("fingerprint_hash", (fingerprintHash) =>
+						Effect.gen(function* () {
+							const limit = yield* limitParam(25)
+							return yield* compile(
+								// No `UserId`: the pipe has no fallback for a cluster without migration 0057.
+								errorIssueSampleTracesQuery({
+									fingerprintHashes: [fingerprintHash],
+									limit,
+									withUserId: false,
+								}),
+								{
+									orgId,
+									startTime,
+									endTime,
+								},
+							)
+						}),
+					),
+		),
+		Match.when(
+			"error_issue_environments",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
+					withParam("fingerprint_hash", (fingerprintHash) =>
+						Effect.gen(function* () {
+							const limit = yield* limitParam(20)
+							return yield* compile(
+								errorIssueEnvironmentsQuery({
+									fingerprintHashes: [fingerprintHash],
+									limit,
+								}),
+								{
+									orgId,
+									startTime,
+									endTime,
+								},
+							)
+						}),
+					),
+		),
+		Match.when(
+			"list_metrics",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
+					Effect.gen(function* () {
+						const limit = yield* limitParam(100)
+						const offset = yield* offsetParam(0)
+						return yield* compile(
+							listMetricsQuery({
+								serviceName: str("service"),
+								metricType: str("metric_type"),
+								search: str("search"),
+								limit,
+								offset,
+							}),
+							{ orgId, startTime, endTime },
+						)
+					}),
+		),
+		Match.when(
+			"metrics_summary",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
+					eraseType(
+						compile(metricsSummaryQuery({ serviceName: str("service") }), {
 							orgId,
 							startTime,
 							endTime,
-							bucketSeconds: int("bucket_seconds", 3600),
 						}),
 					),
-				),
-			),
-			Match.when("error_issue_sample_traces", () =>
-				withParam("fingerprint_hash", (fingerprintHash) =>
-					eraseType(
-						compile(
-							errorIssueSampleTracesQuery({
-								fingerprintHashes: [fingerprintHash],
-								limit: int("limit", 25),
-							}),
-							{
-								orgId,
-								startTime,
-								endTime,
-							},
-						),
-					),
-				),
-			),
-			Match.when("error_issue_environments", () =>
-				withParam("fingerprint_hash", (fingerprintHash) =>
-					eraseType(
-						compile(
-							errorIssueEnvironmentsQuery({
-								fingerprintHashes: [fingerprintHash],
-								limit: int("limit", 20),
-							}),
-							{
-								orgId,
-								startTime,
-								endTime,
-							},
-						),
-					),
-				),
-			),
-			Match.when("list_metrics", () =>
-				eraseType(
-					compile(
-						listMetricsQuery({
-							serviceName: str("service"),
-							metricType: str("metric_type"),
-							search: str("search"),
-							limit: int("limit", 100),
-							offset: int("offset", 0),
-						}),
-						{ orgId, startTime, endTime },
-					),
-				),
-			),
-			Match.when("metrics_summary", () =>
-				eraseType(
-					compile(metricsSummaryQuery({ serviceName: str("service") }), {
-						orgId,
-						startTime,
-						endTime,
-					}),
-				),
-			),
-		)
-		.pipe(
-			Match.when("span_attribute_keys", () => {
-				// The hourly rollup has no ServiceName; a service filter reads raw spans.
-				const serviceName = str("service_name")
-				if (serviceName) {
-					return eraseType(
-						compile(
-							serviceScopedAttributeKeysQuery({ scope: "span", limit: int("limit", 200) }),
-							{
+		),
+	)
+	const build = matchErrorsAndMetrics.pipe(
+		Match.when(
+			"span_attribute_keys",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
+					Effect.gen(function* () {
+						const limit = yield* limitParam(200)
+						// The hourly rollup has no ServiceName; a service filter reads raw spans.
+						const serviceName = str("service_name")
+						if (serviceName) {
+							return yield* compile(serviceScopedAttributeKeysQuery({ scope: "span", limit }), {
 								orgId,
 								startTime,
 								endTime,
 								serviceName,
-							},
-						),
-					)
-				}
-				return eraseType(
-					compile(attributeKeysQuery({ scope: "span", limit: int("limit", 200) }), {
-						orgId,
-						startTime,
-						endTime,
+							})
+						}
+						return yield* compile(attributeKeysQuery({ scope: "span", limit }), {
+							orgId,
+							startTime,
+							endTime,
+						})
 					}),
-				)
-			}),
-			Match.when("resource_attribute_keys", () => {
-				// The hourly rollup has no ServiceName; a service filter reads raw spans.
-				const serviceName = str("service_name")
-				if (serviceName) {
-					return eraseType(
-						compile(
-							serviceScopedAttributeKeysQuery({ scope: "resource", limit: int("limit", 200) }),
-							{
-								orgId,
-								startTime,
-								endTime,
-								serviceName,
-							},
-						),
-					)
-				}
-				return eraseType(
-					compile(attributeKeysQuery({ scope: "resource", limit: int("limit", 200) }), {
-						orgId,
-						startTime,
-						endTime,
+		),
+		Match.when(
+			"resource_attribute_keys",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
+					Effect.gen(function* () {
+						const limit = yield* limitParam(200)
+						// The hourly rollup has no ServiceName; a service filter reads raw spans.
+						const serviceName = str("service_name")
+						if (serviceName) {
+							return yield* compile(
+								serviceScopedAttributeKeysQuery({ scope: "resource", limit }),
+								{
+									orgId,
+									startTime,
+									endTime,
+									serviceName,
+								},
+							)
+						}
+						return yield* compile(attributeKeysQuery({ scope: "resource", limit }), {
+							orgId,
+							startTime,
+							endTime,
+						})
 					}),
-				)
-			}),
-			Match.when("metric_attribute_keys", () => {
-				// Optional per-metric scoping: reads the raw metric table (the hourly
-				// rollup carries no MetricName column).
-				const metricName = str("metric_name")
-				const metricType = parseMetricType(str("metric_type"))
-				if (metricName && metricType) {
-					return eraseType(
-						compile(
-							metricScopedAttributeKeysQuery({
-								metricType,
-								serviceName: str("service_name"),
-								limit: int("limit", 200),
-							}),
-							{ orgId, startTime, endTime, metricName },
-						),
-					)
-				}
-				return eraseType(
-					compile(attributeKeysQuery({ scope: "metric", limit: int("limit", 200) }), {
-						orgId,
-						startTime,
-						endTime,
-					}),
-				)
-			}),
-			Match.when("span_attribute_values", () =>
-				withParam("attribute_key", (attributeKey) => {
-					const serviceName = str("service_name")
-					if (serviceName) {
-						return eraseType(
-							compile(
-								serviceScopedAttributeValuesQuery({
-									scope: "span",
-									attributeKey,
-									limit: int("limit", 50),
-								}),
-								{ orgId, startTime, endTime, serviceName },
-							),
-						)
-					}
-					return eraseType(
-						compile(
-							spanAttributeValuesQuery({
-								attributeKey,
-								limit: int("limit", 50),
-							}),
-							{ orgId, startTime, endTime },
-						),
-					)
-				}),
-			),
-			Match.when("resource_attribute_values", () =>
-				withParam("attribute_key", (attributeKey) => {
-					const serviceName = str("service_name")
-					if (serviceName) {
-						return eraseType(
-							compile(
-								serviceScopedAttributeValuesQuery({
-									scope: "resource",
-									attributeKey,
-									limit: int("limit", 50),
-								}),
-								{ orgId, startTime, endTime, serviceName },
-							),
-						)
-					}
-					return eraseType(
-						compile(
-							resourceAttributeValuesQuery({
-								attributeKey,
-								limit: int("limit", 50),
-							}),
-							{ orgId, startTime, endTime },
-						),
-					)
-				}),
-			),
-			Match.when("metric_attribute_values", () =>
-				withParam("attribute_key", (attributeKey) => {
-					const metricName = str("metric_name")
-					const metricType = parseMetricType(str("metric_type"))
-					if (metricName && metricType) {
-						return eraseType(
-							compile(
-								metricScopedAttributeValuesQuery({
+		),
+		Match.when(
+			"metric_attribute_keys",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
+					Effect.gen(function* () {
+						const limit = yield* limitParam(200)
+						// Optional per-metric scoping: reads the raw metric table (the hourly
+						// rollup carries no MetricName column).
+						const metricName = str("metric_name")
+						const metricType = parseMetricType(str("metric_type"))
+						if (metricName && metricType) {
+							return yield* compile(
+								metricScopedAttributeKeysQuery({
 									metricType,
 									serviceName: str("service_name"),
-									attributeKey,
-									limit: int("limit", 50),
+									limit,
 								}),
 								{ orgId, startTime, endTime, metricName },
-							),
-						)
-					}
-					return eraseType(
-						compile(
-							metricAttributeValuesQuery({
-								attributeKey,
-								limit: int("limit", 50),
+							)
+						}
+						return yield* compile(attributeKeysQuery({ scope: "metric", limit }), {
+							orgId,
+							startTime,
+							endTime,
+						})
+					}),
+		),
+		Match.when(
+			"span_attribute_values",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
+					withParam("attribute_key", (attributeKey) =>
+						Effect.gen(function* () {
+							const limit = yield* limitParam(50)
+							const serviceName = str("service_name")
+							if (serviceName) {
+								return yield* compile(
+									serviceScopedAttributeValuesQuery({
+										scope: "span",
+										attributeKey,
+										limit,
+									}),
+									{ orgId, startTime, endTime, serviceName },
+								)
+							}
+							return yield* compile(
+								spanAttributeValuesQuery({
+									attributeKey,
+									limit,
+								}),
+								{ orgId, startTime, endTime },
+							)
+						}),
+					),
+		),
+		Match.when(
+			"resource_attribute_values",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
+					withParam("attribute_key", (attributeKey) =>
+						Effect.gen(function* () {
+							const limit = yield* limitParam(50)
+							const serviceName = str("service_name")
+							if (serviceName) {
+								return yield* compile(
+									serviceScopedAttributeValuesQuery({
+										scope: "resource",
+										attributeKey,
+										limit,
+									}),
+									{ orgId, startTime, endTime, serviceName },
+								)
+							}
+							return yield* compile(
+								resourceAttributeValuesQuery({
+									attributeKey,
+									limit,
+								}),
+								{ orgId, startTime, endTime },
+							)
+						}),
+					),
+		),
+		Match.when(
+			"metric_attribute_values",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
+					withParam("attribute_key", (attributeKey) =>
+						Effect.gen(function* () {
+							const limit = yield* limitParam(50)
+							const metricName = str("metric_name")
+							const metricType = parseMetricType(str("metric_type"))
+							if (metricName && metricType) {
+								return yield* compile(
+									metricScopedAttributeValuesQuery({
+										metricType,
+										serviceName: str("service_name"),
+										attributeKey,
+										limit,
+									}),
+									{ orgId, startTime, endTime, metricName },
+								)
+							}
+							return yield* compile(
+								metricAttributeValuesQuery({
+									attributeKey,
+									limit,
+								}),
+								{ orgId, startTime, endTime },
+							)
+						}),
+					),
+		),
+		Match.when(
+			"custom_traces_timeseries",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
+					Effect.gen(function* () {
+						const apdexThresholdMs = yield* apdexThresholdParam(500)
+						const bucketSeconds = yield* bucketSecondsParam(60)
+						const tsOpts: TracesTimeseriesOpts = {
+							...pipeParamsToTracesTimeseriesOpts(params, apdexThresholdMs),
+							bucketSeconds,
+							overviewTiers: hasWarehouseTable(
+								capabilities,
+								Datasources.serviceOverviewMinutely,
+							)
+								? undefined
+								: "hour",
+							attributeIndexMode: attributeIndexMode(capabilities, "traces"),
+						}
+						return yield* compile(tracesTimeseriesQuery(tsOpts), {
+							orgId,
+							startTime,
+							endTime,
+							bucketSeconds,
+						})
+					}),
+		),
+		Match.when(
+			"custom_traces_breakdown",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
+					Effect.gen(function* () {
+						const limit = yield* limitParam(10)
+						const apdexThresholdMs = yield* apdexThresholdParam(500)
+						const bdOpts = {
+							...pipeParamsToTracesBreakdownOpts(params, limit, apdexThresholdMs),
+							attributeIndexMode: attributeIndexMode(capabilities, "traces"),
+						}
+						return yield* compile(tracesBreakdownQuery(bdOpts), { orgId, startTime, endTime })
+					}),
+		),
+		Match.when(
+			"top_operations",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
+					Effect.gen(function* () {
+						const metric = (str("metric") ?? "count") as TracesMetric
+						const serviceName = str("service_name") ?? ""
+						const limit = yield* limitParam(20)
+						const environment = str("deployment_env") ?? str("environment")
+						// The rollups answer every metric but apdex; a cluster without them reads raw spans,
+						// as does an empty service name, which the raw edge branch would not filter on.
+						return yield* isRollupTopOperationsMetric(metric) &&
+						serviceName !== "" &&
+						str("raw_only") !== "1" &&
+						hasWarehouseTable(capabilities, Datasources.serviceOperationsMinutely) &&
+						hasWarehouseTable(capabilities, Datasources.serviceOperationsHourly)
+							? compile(topOperationsRollupQuery({ metric, serviceName, limit, environment }), {
+									orgId,
+									startTime,
+									endTime,
+								})
+							: compile(topOperationsQuery({ metric, limit, environment }), {
+									orgId,
+									startTime,
+									endTime,
+									serviceName,
+								})
+					}),
+		),
+		Match.when(
+			"slow_traces",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
+					Effect.gen(function* () {
+						const limit = yield* limitParam(10)
+						return yield* compile(
+							slowTracesQuery({
+								service: str("service"),
+								environment: str("deployment_env") ?? str("environment"),
+								limit,
 							}),
 							{ orgId, startTime, endTime },
-						),
-					)
-				}),
-			),
-			Match.when("custom_traces_timeseries", () => {
-				const tsOpts = {
-					...pipeParamsToTracesTimeseriesOpts(params),
-					attributeIndexMode: attributeIndexMode(capabilities, "traces"),
-				}
-				return eraseType(
-					compile(tracesTimeseriesQuery(tsOpts), {
-						orgId,
-						startTime,
-						endTime,
-						bucketSeconds: int("bucket_seconds", 60),
+						)
 					}),
-				)
-			}),
-			Match.when("custom_traces_breakdown", () => {
-				const bdOpts = {
-					...pipeParamsToTracesBreakdownOpts(params),
-					attributeIndexMode: attributeIndexMode(capabilities, "traces"),
-				}
-				return eraseType(compile(tracesBreakdownQuery(bdOpts), { orgId, startTime, endTime }))
-			}),
-			Match.when("top_operations", () => {
-				const metric = (str("metric") ?? "count") as TracesMetric
-				const serviceName = str("service_name") ?? ""
-				const limit = int("limit", 20)
-				const environment = str("deployment_env") ?? str("environment")
-				// The rollups answer every metric but apdex; a cluster without them reads raw spans,
-				// as does an empty service name, which the raw edge branch would not filter on.
-				return isRollupTopOperationsMetric(metric) &&
-					serviceName !== "" &&
-					str("raw_only") !== "1" &&
-					hasWarehouseTable(capabilities, Datasources.serviceOperationsMinutely) &&
-					hasWarehouseTable(capabilities, Datasources.serviceOperationsHourly)
-					? eraseType(
-							compile(topOperationsRollupQuery({ metric, serviceName, limit, environment }), {
-								orgId,
-								startTime,
-								endTime,
-							}),
+		),
+		Match.when(
+			"span_search",
+			() =>
+				({ startTime, endTime }: PipeTimeWindow) =>
+					Effect.gen(function* () {
+						const httpMethod = str("http_method")
+						const passedFilters = yield* attributeFilterArrayParam("attribute_filters")
+						const resourceAttributeFilters = yield* attributeFilterArrayParam(
+							"resource_attribute_filters",
 						)
-					: eraseType(
-							compile(topOperationsQuery({ metric, limit, environment }), {
-								orgId,
-								startTime,
-								endTime,
-								serviceName,
+						const minDurationMs = yield* minDurationParam()
+						const maxDurationMs = yield* maxDurationParam()
+						const limit = yield* limitParam(20)
+						const offset = yield* offsetParam(0)
+						// `--http-method` is just an equality filter on the `http.method`
+						// span attribute, so fold it into the attribute-filter list.
+						const attributeFilters: ReadonlyArray<AttributeFilter> | undefined = httpMethod
+							? [
+									...(passedFilters ?? []),
+									{ key: "http.method", value: httpMethod, mode: "equals" },
+								]
+							: passedFilters
+						return yield* compile(
+							spanSearchQuery({
+								serviceName: str("service"),
+								spanName: str("span_name"),
+								matchModes:
+									str("span_name_match_mode") === "contains"
+										? { spanName: "contains" }
+										: undefined,
+								errorsOnly: spanListHasError,
+								minDurationMs,
+								maxDurationMs,
+								environments: strList("deployment_env"),
+								attributeFilters,
+								resourceAttributeFilters,
+								traceId: str("trace_id"),
+								limit,
+								offset,
 							}),
+							{ orgId, startTime, endTime },
 						)
-			}),
-			Match.when("slow_traces", () =>
-				eraseType(
-					compile(
-						slowTracesQuery({
-							service: str("service"),
-							environment: str("deployment_env") ?? str("environment"),
-							limit: int("limit", 10),
-						}),
-						{ orgId, startTime, endTime },
-					),
-				),
-			),
-			Match.when("span_search", () => {
-				const httpMethod = str("http_method")
-				const passedFilters = A.isArray(params.attribute_filters)
-					? (params.attribute_filters as AttributeFilter[])
-					: undefined
-				// `--http-method` is just an equality filter on the `http.method`
-				// span attribute, so fold it into the attribute-filter list.
-				const attributeFilters: AttributeFilter[] | undefined = httpMethod
-					? [...(passedFilters ?? []), { key: "http.method", value: httpMethod, mode: "equals" }]
-					: passedFilters
-				return eraseType(
-					compile(
-						spanSearchQuery({
-							serviceName: str("service"),
-							spanName: str("span_name"),
-							matchModes:
-								str("span_name_match_mode") === "contains"
-									? { spanName: "contains" }
-									: undefined,
-							errorsOnly: spanListHasError,
-							minDurationMs: int("min_duration_ms"),
-							maxDurationMs: int("max_duration_ms"),
-							environments: strList("deployment_env"),
-							attributeFilters,
-							resourceAttributeFilters: A.isArray(params.resource_attribute_filters)
-								? (params.resource_attribute_filters as AttributeFilter[])
-								: undefined,
-							traceId: str("trace_id"),
-							limit: int("limit", 20),
-							offset: int("offset", 0),
-						}),
-						{ orgId, startTime, endTime },
-					),
-				)
-			}),
-			Match.orElse(() => undefined),
-		)
+					}),
+		),
+		Match.orElse(() => undefined),
+	)
+
+	if (build === undefined) return undefined
+	return Effect.flatMap(resolvePipeTimeWindow(pipe, rawStartTime, rawEndTime), build)
 }
 
 /**
@@ -939,7 +1326,7 @@ const SUFFIXES = ["", "_2", "_3", "_4", "_5"] as const
 
 interface AttrFilter {
 	key: string
-	value?: string
+	value?: string | undefined
 	mode: "equals" | "exists"
 }
 
@@ -984,9 +1371,21 @@ function hasErrorFilterParam(raw: string | undefined): boolean | undefined {
 	return raw !== "0" && raw !== "false"
 }
 
-function pipeParamsToTracesTimeseriesOpts(params: PipeParams): TracesTimeseriesOpts {
+/** `numeric_attribute_key` + `numeric_aggregation`; both must be present and the fn known. */
+function numericAggregationParam(params: PipeParams): TracesNumericAggregation | undefined {
+	const key = Str.trim(paramText(params.numeric_attribute_key) ?? "")
+	const fn = A.findFirst(
+		TRACES_NUMERIC_AGGREGATION_FNS,
+		(candidate) => candidate === paramText(params.numeric_aggregation),
+	)
+	return key === "" || Option.isNone(fn) ? undefined : { key, fn: fn.value }
+}
+
+function pipeParamsToTracesTimeseriesOpts(
+	params: PipeParams,
+	apdexThresholdMs: number,
+): TracesTimeseriesOpts {
 	const str = (key: string) => paramText(params[key])
-	const int = (key: string, def: number) => (params[key] != null ? Number(params[key]) : def)
 
 	const groupBy: string[] = []
 	if (str("group_by_service")) groupBy.push("service")
@@ -1001,7 +1400,7 @@ function pipeParamsToTracesTimeseriesOpts(params: PipeParams): TracesTimeseriesO
 		needsSampling: true,
 		groupBy,
 		groupByAttributeKeys: splitCsv(str("group_by_attributes")),
-		apdexThresholdMs: int("apdex_threshold_ms", 500),
+		apdexThresholdMs,
 		serviceName: str("service_name"),
 		spanName: str("span_name"),
 		rootOnly: !!str("root_only"),
@@ -1012,12 +1411,16 @@ function pipeParamsToTracesTimeseriesOpts(params: PipeParams): TracesTimeseriesO
 		commitShas: splitCsv(str("commit_shas")),
 		attributeFilters: buildAttributeFiltersFromParams(params, "attribute_filter"),
 		resourceAttributeFilters: buildAttributeFiltersFromParams(params, "resource_filter"),
+		numericAggregation: numericAggregationParam(params),
 	}
 }
 
-function pipeParamsToTracesBreakdownOpts(params: PipeParams): TracesBreakdownOpts {
+function pipeParamsToTracesBreakdownOpts(
+	params: PipeParams,
+	limit: number,
+	apdexThresholdMs: number,
+): TracesBreakdownOpts {
 	const str = (key: string) => paramText(params[key])
-	const int = (key: string, def: number) => (params[key] != null ? Number(params[key]) : def)
 
 	let groupBy = "service"
 	let groupByAttributeKey: string | undefined
@@ -1038,8 +1441,8 @@ function pipeParamsToTracesBreakdownOpts(params: PipeParams): TracesBreakdownOpt
 		allMetrics: true,
 		groupBy,
 		groupByAttributeKey,
-		limit: int("limit", 10),
-		apdexThresholdMs: int("apdex_threshold_ms", 500),
+		limit,
+		apdexThresholdMs,
 		serviceName: str("service_name"),
 		spanName: str("span_name"),
 		rootOnly: !!str("root_only"),
@@ -1050,5 +1453,6 @@ function pipeParamsToTracesBreakdownOpts(params: PipeParams): TracesBreakdownOpt
 		commitShas: splitCsv(str("commit_shas")),
 		attributeFilters: buildAttributeFiltersFromParams(params, "attribute_filter"),
 		resourceAttributeFilters: buildAttributeFiltersFromParams(params, "resource_filter"),
+		numericAggregation: numericAggregationParam(params),
 	}
 }

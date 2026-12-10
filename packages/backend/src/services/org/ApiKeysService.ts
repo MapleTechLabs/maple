@@ -8,11 +8,13 @@ import {
 	ApiKeyPersistenceError,
 	ApiKeyResponse,
 	ApiKeysListResponse,
+	DeviceInstallationInUseError,
 	OrgId,
 	type PostgresTransactionId,
 	UserId,
 	RoleName,
 } from "@maple/domain/http"
+import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { API_KEY_PREFIX, generateApiKey, hashApiKey } from "../../platform/credential-tokens"
 import { ApiKeys, type ApiKeyRow } from "@maple/db/tables"
@@ -21,8 +23,19 @@ import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { currentTxid, readTxid } from "@maple/backend/platform/electric-txid"
 import { Env } from "@maple/backend/platform/Env"
-import { revokeFamiliesForAccessKeys } from "@maple/backend/services/auth/mcp-oauth-family"
+import {
+	lockFamiliesForAccessKeys,
+	revokeFamiliesForAccessKeys,
+} from "@maple/backend/services/auth/mcp-oauth-family"
 import { ingestKeyLookupHmacKey } from "@maple/backend/platform/Crypto"
+import type * as Policy from "@maple/domain/policy"
+import {
+	type PinnedAuthority,
+	PinnedNamespaces,
+	PinnedPermissionCodes,
+	pinnedGrants,
+} from "@maple/backend/services/auth/pinned-authority"
+import { API_KEY_DEFAULT_ROLES } from "@maple/backend/services/auth/bearer-token"
 
 export interface ResolvedApiKey {
 	readonly orgId: OrgId
@@ -35,6 +48,10 @@ export interface ResolvedApiKey {
 	/** v2 scope strings; null = legacy full access. */
 	readonly scopes: ReadonlyArray<string> | null
 	readonly roles: ReadonlyArray<RoleName> | null
+	/** What the key acts with: its pinned roles (and codes), or everything for an unpinned key. */
+	readonly permissions: Policy.Grants
+	/** Optional `service.namespace` allowlist carried by a namespace-scoped custom-role key. */
+	readonly namespaces?: ReadonlyArray<string> | undefined
 	readonly cliManaged: boolean
 	readonly mcpOAuthResource: string | null
 }
@@ -42,6 +59,8 @@ export interface ResolvedApiKey {
 const CliApiKeyMetadata = Schema.Struct({
 	source: Schema.Literal("maple_cli"),
 	roles: Schema.Array(RoleName),
+	permissions: PinnedPermissionCodes,
+	namespaces: PinnedNamespaces,
 	deviceName: Schema.String,
 })
 const decodeCliApiKeyMetadata = Schema.decodeUnknownOption(CliApiKeyMetadata)
@@ -54,6 +73,8 @@ const decodeCliApiKeyMetadata = Schema.decodeUnknownOption(CliApiKeyMetadata)
 const McpApiKeyMetadata = Schema.Struct({
 	source: Schema.Literal("maple_mcp"),
 	roles: Schema.Array(RoleName),
+	permissions: PinnedPermissionCodes,
+	namespaces: PinnedNamespaces,
 })
 const decodeMcpApiKeyMetadata = Schema.decodeUnknownOption(McpApiKeyMetadata)
 
@@ -64,6 +85,8 @@ const decodeMcpApiKeyMetadata = Schema.decodeUnknownOption(McpApiKeyMetadata)
 const RestrictedApiKeyMetadata = Schema.Struct({
 	source: Schema.Literal("maple_api_key"),
 	roles: Schema.Array(RoleName),
+	permissions: PinnedPermissionCodes,
+	namespaces: PinnedNamespaces,
 })
 const decodeRestrictedApiKeyMetadata = Schema.decodeUnknownOption(RestrictedApiKeyMetadata)
 
@@ -82,6 +105,8 @@ const decodeRestrictedApiKeyMetadata = Schema.decodeUnknownOption(RestrictedApiK
 const DeviceApiKeyMetadata = Schema.Struct({
 	source: Schema.Literal("maple_ios_widget"),
 	roles: Schema.Array(RoleName),
+	permissions: PinnedPermissionCodes,
+	namespaces: PinnedNamespaces,
 	deviceId: Schema.String,
 })
 const decodeDeviceApiKeyMetadata = Schema.decodeUnknownOption(DeviceApiKeyMetadata)
@@ -92,6 +117,8 @@ export const WIDGET_DEVICE_KEY_SOURCE = "maple_ios_widget"
 const McpOAuthApiKeyMetadata = Schema.Struct({
 	source: Schema.Literal("maple_mcp_oauth"),
 	roles: Schema.Array(RoleName),
+	permissions: PinnedPermissionCodes,
+	namespaces: PinnedNamespaces,
 	clientId: Schema.String,
 	resource: Schema.String,
 })
@@ -108,9 +135,23 @@ const ROLE_BEARING_SOURCES = [
 
 interface KeyRoleMetadata {
 	readonly roles: ReadonlyArray<RoleName> | null
+	readonly permissionCodes: ReadonlyArray<number> | undefined
+	readonly namespaces: ReadonlyArray<string> | undefined
 	readonly cliManaged: boolean
 	readonly mcpOAuthResource: string | null
 }
+
+const UNPINNED: KeyRoleMetadata = {
+	roles: null,
+	permissionCodes: undefined,
+	namespaces: undefined,
+	cliManaged: false,
+	mcpOAuthResource: null,
+}
+
+/** What a key acts with: its pinned roles and codes, or `root` when unpinned. */
+const keyGrants = (metadata: KeyRoleMetadata): Policy.Grants =>
+	pinnedGrants(metadata.roles ?? API_KEY_DEFAULT_ROLES, metadata.permissionCodes)
 
 /**
  * Read the roles pinned onto a key by its metadata. Fails closed: metadata that
@@ -119,39 +160,45 @@ interface KeyRoleMetadata {
  */
 const readKeyRoleMetadata = (metadata: unknown): Option.Option<KeyRoleMetadata> => {
 	if (typeof metadata !== "object" || metadata === null || !("source" in metadata)) {
-		return Option.some({ roles: null, cliManaged: false, mcpOAuthResource: null })
+		return Option.some(UNPINNED)
 	}
 
 	const source = (metadata as { source?: unknown }).source
+	const pinned = (decoded: {
+		roles: ReadonlyArray<RoleName>
+		permissions?: ReadonlyArray<number>
+		namespaces?: ReadonlyArray<string>
+	}) => ({
+		...UNPINNED,
+		roles: decoded.roles,
+		permissionCodes: decoded.permissions,
+		namespaces: decoded.namespaces,
+	})
 	const cli = decodeCliApiKeyMetadata(metadata)
 	if (Option.isSome(cli)) {
-		return Option.some({ roles: cli.value.roles, cliManaged: true, mcpOAuthResource: null })
+		return Option.some({ ...pinned(cli.value), cliManaged: true })
 	}
 	const mcp = decodeMcpApiKeyMetadata(metadata)
 	if (Option.isSome(mcp)) {
-		return Option.some({ roles: mcp.value.roles, cliManaged: false, mcpOAuthResource: null })
+		return Option.some(pinned(mcp.value))
 	}
 	const restricted = decodeRestrictedApiKeyMetadata(metadata)
 	if (Option.isSome(restricted)) {
-		return Option.some({ roles: restricted.value.roles, cliManaged: false, mcpOAuthResource: null })
+		return Option.some(pinned(restricted.value))
 	}
 	const device = decodeDeviceApiKeyMetadata(metadata)
 	if (Option.isSome(device)) {
-		return Option.some({ roles: device.value.roles, cliManaged: false, mcpOAuthResource: null })
+		return Option.some(pinned(device.value))
 	}
 	const mcpOAuth = decodeMcpOAuthApiKeyMetadata(metadata)
 	if (Option.isSome(mcpOAuth)) {
-		return Option.some({
-			roles: mcpOAuth.value.roles,
-			cliManaged: false,
-			mcpOAuthResource: mcpOAuth.value.resource,
-		})
+		return Option.some({ ...pinned(mcpOAuth.value), mcpOAuthResource: mcpOAuth.value.resource })
 	}
 
 	if (typeof source === "string" && (ROLE_BEARING_SOURCES as ReadonlyArray<string>).includes(source)) {
 		return Option.none()
 	}
-	return Option.some({ roles: null, cliManaged: false, mcpOAuthResource: null })
+	return Option.some(UNPINNED)
 }
 
 const decodeApiKeyIdSync = Schema.decodeUnknownSync(ApiKeyId)
@@ -265,16 +312,46 @@ export class ApiKeysService extends Context.Service<ApiKeysService>()(
 			})
 
 			/**
-			 * The roles pinned onto a key; none for an unpinned key (it resolves as `root`) or
-			 * metadata that does not decode.
+			 * Same visibility filter as {@link list}: hides device credentials and MCP OAuth access
+			 * keys behind `ApiKeyNotFoundError` so `GET /v2/api_keys/:id` matches `GET /v2/api_keys`.
 			 */
-			const pinnedRoles = Effect.fn("ApiKeysService.pinnedRoles")(function* (
+			const getManageable = Effect.fn("ApiKeysService.getManageable")(function* (
+				orgId: OrgId,
+				keyId: ApiKeyId,
+			) {
+				yield* Effect.annotateCurrentSpan({ orgId, "maple.api_key.id": keyId })
+				const rows = yield* dbExecute((db) =>
+					db.run(
+						PG.from(ApiKeys)
+							.select()
+							.where(($) => {
+								const source = PG.jsonText($.metadataJson, "source")
+								return [
+									$.id.eq(keyId),
+									$.orgId.eq(orgId),
+									$.kind.neq("device"),
+									PG.or(source.isNull(), source.neq("maple_mcp_oauth")),
+								]
+							})
+							.limit(1),
+					),
+				)
+				const row = rows[0]
+				if (row !== undefined) return rowToResponse(row)
+				return yield* new ApiKeyNotFoundError({ keyId, message: "API key not found" })
+			})
+
+			/**
+			 * The permissions a key's pinned roles (and codes) grant; none for an unpinned key (it
+			 * resolves as `root`) or metadata that does not decode.
+			 */
+			const pinnedGrantsOf = Effect.fn("ApiKeysService.pinnedGrants")(function* (
 				orgId: OrgId,
 				keyId: ApiKeyId,
 			) {
 				const row = yield* requireById(orgId, keyId)
 				return Option.flatMap(readKeyRoleMetadata(row.metadataJson), (metadata) =>
-					Option.fromNullishOr(metadata.roles),
+					metadata.roles === null ? Option.none() : Option.some(keyGrants(metadata)),
 				)
 			})
 
@@ -351,6 +428,8 @@ export class ApiKeysService extends Context.Service<ApiKeysService>()(
 					name: string
 					description?: string
 					expiresInSeconds?: number
+					/** The latest the key may expire, whatever lifetime was asked for (or none). */
+					expiresAtCeiling?: number
 					kind?: ApiKeyKind
 					scopes?: ReadonlyArray<string> | null
 					createdByEmail?: string | null
@@ -364,8 +443,13 @@ export class ApiKeysService extends Context.Service<ApiKeysService>()(
 				const keyHash = hashApiKey(rawKey, hmacKey)
 				const keyPrefix = Str.slice(0, 12)(rawKey) + "..."
 				const now = yield* Clock.currentTimeMillis
-				const expiresAt =
+				const requestedExpiresAt =
 					params.expiresInSeconds !== undefined ? now + params.expiresInSeconds * 1000 : undefined
+				// Applied to the stored time, so the clock moving between a caller's check and here cannot pass it.
+				const expiresAt =
+					params.expiresAtCeiling === undefined
+						? requestedExpiresAt
+						: Math.min(requestedExpiresAt ?? params.expiresAtCeiling, params.expiresAtCeiling)
 				const kind: ApiKeyKind = params.kind ?? "standard"
 				const scopes = params.scopes == null ? null : [...params.scopes]
 				const createdByEmail = params.createdByEmail ?? null
@@ -421,8 +505,10 @@ export class ApiKeysService extends Context.Service<ApiKeysService>()(
 			 * cannot be caught by a widget revoke.
 			 */
 			const liveDeviceKeysFor =
-				(orgId: OrgId, deviceId: string) => ($: PG.ColumnAccessor<typeof ApiKeys.columns>) => [
+				(orgId: OrgId, deviceId: string, userId?: UserId) =>
+				($: PG.ColumnAccessor<typeof ApiKeys.columns>) => [
 					$.orgId.eq(orgId),
+					...(userId === undefined ? [] : [$.createdBy.eq(userId)]),
 					$.kind.eq("device"),
 					$.revoked.eq(false),
 					PG.sql
@@ -430,7 +516,7 @@ export class ApiKeysService extends Context.Service<ApiKeysService>()(
 				]
 
 			/**
-			 * Mint the widget credential for one device, retiring whatever it had.
+			 * Mint the widget credential for one device, retiring whatever the caller had.
 			 *
 			 * Every ceiling here is the server's, which is the whole point of a
 			 * dedicated operation rather than `create` with a `kind`: the caller
@@ -438,10 +524,10 @@ export class ApiKeysService extends Context.Service<ApiKeysService>()(
 			 * client cannot ask for wider scopes, a longer life, or more authority
 			 * than the human running it.
 			 *
-			 * Idempotent per device: mint and roll are the same call, because the app
+			 * Idempotent per (user, device): mint and roll are the same call, because the app
 			 * re-mints on its own schedule and a phone that gets a new key must not
-			 * leave the old one live. Revoke-then-insert inside one transaction, in
-			 * that order, for the same reason `roll` does it that way.
+			 * leave the old one live. Another member's live credential for the same
+			 * installation is never overwritten and fails with a conflict error.
 			 */
 			const replaceDeviceKey = Effect.fn("ApiKeysService.replaceDeviceKey")(function* (
 				orgId: OrgId,
@@ -451,7 +537,8 @@ export class ApiKeysService extends Context.Service<ApiKeysService>()(
 					name: string
 					scopes: ReadonlyArray<string>
 					expiresInSeconds: number
-					roles: ReadonlyArray<RoleName>
+					/** The minting session's authority, so the key on the phone never outranks its human. */
+					pinned: PinnedAuthority
 					createdByEmail?: string | null
 				},
 			) {
@@ -472,11 +559,33 @@ export class ApiKeysService extends Context.Service<ApiKeysService>()(
 				const inserted = yield* dbExecute((db) =>
 					db.transaction(
 						Effect.gen(function* () {
+							yield* db.execute(
+								Orm.sql`select pg_advisory_xact_lock(hashtext(${`${orgId}:${params.deviceId}`}), hashtext('widget_device_key'))`,
+							)
+							// Retire the caller's own keys and any expired keys for this installation.
 							yield* db.run(
 								PG.update(ApiKeys)
 									.set({ revoked: true, revokedAt: now })
-									.where(liveDeviceKeysFor(orgId, params.deviceId)),
+									.where(($) => [
+										...liveDeviceKeysFor(orgId, params.deviceId)($),
+										PG.or($.createdBy.eq(userId), $.expiresAt.lte(now)),
+									]),
 							)
+							const [held] = yield* db.run(
+								PG.from(ApiKeys)
+									.select("id")
+									.where(($) => [
+										...liveDeviceKeysFor(orgId, params.deviceId)($),
+										$.createdBy.neq(userId),
+									])
+									.limit(1),
+							)
+							if (held !== undefined) {
+								return yield* new DeviceInstallationInUseError({
+									message:
+										"Another member holds a live widget credential for this installation.",
+								})
+							}
 							return yield* db.run(
 								PG.insertInto(ApiKeys)
 									.values({
@@ -494,9 +603,7 @@ export class ApiKeysService extends Context.Service<ApiKeysService>()(
 										createdByEmail,
 										metadataJson: {
 											source: WIDGET_DEVICE_KEY_SOURCE,
-											// The minting session's roles, so the key on the
-											// phone can never outrank the human who created it.
-											roles: [...params.roles],
+											...params.pinned,
 											deviceId: params.deviceId,
 										},
 									})
@@ -527,24 +634,29 @@ export class ApiKeysService extends Context.Service<ApiKeysService>()(
 			})
 
 			/**
-			 * Retire one device's widget credentials. Called on sign-out, when the
-			 * user leaves the organization, and when the widget is unpinned — the
-			 * Home Screen outlives the session, and so would the key.
+			 * Retire the caller's own widget credentials for one device. Called on
+			 * sign-out, when the user leaves the organization, and when the widget is
+			 * unpinned — never touches another member's credential.
 			 *
 			 * Returns how many it retired, so a caller can tell "revoked" from
 			 * "there was nothing to revoke" without a second read.
 			 */
 			const revokeDeviceKeys = Effect.fn("ApiKeysService.revokeDeviceKeys")(function* (
 				orgId: OrgId,
+				userId: UserId,
 				deviceId: string,
 			) {
-				yield* Effect.annotateCurrentSpan({ orgId, "maple.device.id": deviceId })
+				yield* Effect.annotateCurrentSpan({
+					orgId,
+					"tenant.userId": userId,
+					"maple.device.id": deviceId,
+				})
 				const now = yield* Clock.currentTimeMillis
 				const revokedRows = yield* dbExecute((db) =>
 					db.run(
 						PG.update(ApiKeys)
 							.set({ revoked: true, revokedAt: now })
-							.where(liveDeviceKeysFor(orgId, deviceId))
+							.where(liveDeviceKeysFor(orgId, deviceId, userId))
 							.returning("id"),
 					),
 				)
@@ -649,6 +761,9 @@ export class ApiKeysService extends Context.Service<ApiKeysService>()(
 				const revokedRows = yield* dbExecute((db) =>
 					db.transaction(
 						Effect.gen(function* () {
+							// Acquire any MCP refresh-family advisory lock BEFORE locking `api_keys`
+							// so a concurrent `McpOAuthService.refresh` cannot AB-BA deadlock.
+							yield* lockFamiliesForAccessKeys(db, [keyId])
 							const claimed = yield* db.run(claimLive(keyId, orgId, now))
 							// An MCP key is the visible face of an OAuth grant whose refresh
 							// family re-mints it hourly. Flipping `revoked` here alone was a
@@ -711,6 +826,10 @@ export class ApiKeysService extends Context.Service<ApiKeysService>()(
 					metadataJson: row.value.metadataJson == null ? null : encodeJson(row.value.metadataJson),
 					scopes: row.value.scopes ?? null,
 					roles: roleMetadata.value.roles,
+					permissions: keyGrants(roleMetadata.value),
+					...(roleMetadata.value.namespaces !== undefined
+						? { namespaces: roleMetadata.value.namespaces }
+						: undefined),
 					cliManaged: roleMetadata.value.cliManaged,
 					mcpOAuthResource: roleMetadata.value.mcpOAuthResource,
 				} satisfies ResolvedApiKey)
@@ -732,6 +851,8 @@ export class ApiKeysService extends Context.Service<ApiKeysService>()(
 			// scope would share one memo across every database in a process, which breaks
 			// tests that build a fresh PGlite per case.
 			const LAST_USED_HEARTBEAT_MS = 5 * 60_000
+			/** Bound on the per-isolate last-used memo; the oldest entry goes first. */
+			const LAST_USED_MEMO_MAX = 10_000
 			const lastUsedTouchMemo = new Map<string, number>()
 
 			const touchLastUsed = Effect.fn("ApiKeysService.touchLastUsed")(function* (keyId: ApiKeyId) {
@@ -756,6 +877,11 @@ export class ApiKeysService extends Context.Service<ApiKeysService>()(
 					),
 				)
 
+				lastUsedTouchMemo.delete(keyId)
+				if (lastUsedTouchMemo.size >= LAST_USED_MEMO_MAX) {
+					const oldest = lastUsedTouchMemo.keys().next()
+					if (oldest.done !== true) lastUsedTouchMemo.delete(oldest.value)
+				}
 				lastUsedTouchMemo.set(keyId, now)
 			})
 
@@ -795,7 +921,8 @@ export class ApiKeysService extends Context.Service<ApiKeysService>()(
 
 			return {
 				get,
-				pinnedRoles,
+				getManageable,
+				pinnedGrants: pinnedGrantsOf,
 				list,
 				hasUsedKeyOfKind,
 				create,

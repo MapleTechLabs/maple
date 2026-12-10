@@ -1,5 +1,5 @@
 import type { ServicePlatform } from "../graph/service-map-types"
-import type { IconName } from "../../ui/icon"
+import type { IconName } from "../../kit/icon.helpers"
 import { String as Str } from "effect"
 
 // Runtime glyphs for the service map, with the icon as a name.

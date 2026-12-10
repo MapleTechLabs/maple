@@ -7,6 +7,7 @@ import { wireExample, ListOf, ListQuery, Timestamp } from "./envelopes"
 import { defineV2Error, V2CursorInvalid, V2ParameterInvalid, V2TimeRangeInvalid } from "./errors"
 import { PublicId, PublicIdPrefixes } from "./public-id"
 import { V2CachedWarehouseReadErrors, V2QueryErrors, V2WarehouseReadErrors } from "./query-errors"
+import { EndpointAccess, requires } from "../endpoint-access"
 
 export const V2TelemetryRangeTooLarge = defineV2Error({
 	tag: "@maple/http/v2/TelemetryRangeTooLargeError",
@@ -225,7 +226,7 @@ export const V2AttributeFilter = Schema.Union([
 	description:
 		"Matches an attribute by key. `exists` has no value, string operators require a string value, and numeric operators require a finite number.",
 })
-export type V2AttributeFilter = Schema.Schema.Type<typeof V2AttributeFilter>
+export type V2AttributeFilter = typeof V2AttributeFilter.Type
 const AttributeFilterCollection = Schema.Array(V2AttributeFilter).check(Schema.isMaxLength(20))
 
 const TraceFilters = Schema.Struct({
@@ -249,7 +250,7 @@ const TraceFilters = Schema.Struct({
 	attributes: Schema.optionalKey(AttributeFilterCollection),
 	resource_attributes: Schema.optionalKey(AttributeFilterCollection),
 }).annotate({ identifier: "TraceFilters", title: "Trace filters" })
-export type V2TraceFilters = Schema.Schema.Type<typeof TraceFilters>
+export type V2TraceFilters = typeof TraceFilters.Type
 
 const LogFilters = Schema.Struct({
 	service_name: Schema.optionalKey(ServiceName),
@@ -265,7 +266,7 @@ const LogFilters = Schema.Struct({
 	attributes: Schema.optionalKey(AttributeFilterCollection),
 	resource_attributes: Schema.optionalKey(AttributeFilterCollection),
 }).annotate({ identifier: "LogFilters", title: "Log filters" })
-export type V2LogFilters = Schema.Schema.Type<typeof LogFilters>
+export type V2LogFilters = typeof LogFilters.Type
 
 const MetricType = Schema.Literals(["sum", "gauge", "histogram", "exponential_histogram"])
 const MetricFilters = Schema.Struct({
@@ -273,7 +274,7 @@ const MetricFilters = Schema.Struct({
 	metric_type: MetricType,
 	service_name: Schema.optionalKey(ServiceName),
 }).annotate({ identifier: "MetricFilters", title: "Metric filters" })
-export type V2MetricFilters = Schema.Schema.Type<typeof MetricFilters>
+export type V2MetricFilters = typeof MetricFilters.Type
 
 export const V2TimeseriesValuePoint = Schema.Struct({
 	timestamp: Timestamp,
@@ -604,12 +605,12 @@ export const V2MetricBreakdownResult = Schema.Struct({
 	],
 })
 
-export type V2TraceTimeseriesResult = Schema.Schema.Type<typeof V2TraceTimeseriesResult>
-export type V2TraceBreakdownResult = Schema.Schema.Type<typeof V2TraceBreakdownResult>
-export type V2LogTimeseriesResult = Schema.Schema.Type<typeof V2LogTimeseriesResult>
-export type V2LogBreakdownResult = Schema.Schema.Type<typeof V2LogBreakdownResult>
-export type V2MetricTimeseriesResult = Schema.Schema.Type<typeof V2MetricTimeseriesResult>
-export type V2MetricBreakdownResult = Schema.Schema.Type<typeof V2MetricBreakdownResult>
+export type V2TraceTimeseriesResult = typeof V2TraceTimeseriesResult.Type
+export type V2TraceBreakdownResult = typeof V2TraceBreakdownResult.Type
+export type V2LogTimeseriesResult = typeof V2LogTimeseriesResult.Type
+export type V2LogBreakdownResult = typeof V2LogBreakdownResult.Type
+export type V2MetricTimeseriesResult = typeof V2MetricTimeseriesResult.Type
+export type V2MetricBreakdownResult = typeof V2MetricBreakdownResult.Type
 
 export const V2TraceSummary = Schema.Struct({
 	id: TraceId,
@@ -649,7 +650,7 @@ export const V2TraceSummary = Schema.Struct({
 		}),
 	],
 })
-export type V2TraceSummary = Schema.Schema.Type<typeof V2TraceSummary>
+export type V2TraceSummary = typeof V2TraceSummary.Type
 
 export const V2Span = Schema.Struct({
 	id: SpanId,
@@ -670,7 +671,7 @@ export const V2Span = Schema.Struct({
 	title: "Span",
 	description: "An OpenTelemetry span.",
 })
-export type V2Span = Schema.Schema.Type<typeof V2Span>
+export type V2Span = typeof V2Span.Type
 
 export const V2Trace = Schema.Struct({
 	id: TraceId,
@@ -687,7 +688,7 @@ export const V2Trace = Schema.Struct({
 	title: "Trace",
 	description: "A trace and its spans.",
 })
-export type V2Trace = Schema.Schema.Type<typeof V2Trace>
+export type V2Trace = typeof V2Trace.Type
 
 export const V2TraceSearchParams = Schema.Struct({
 	...RequiredTimeRange,
@@ -791,7 +792,8 @@ export class V2TracesApiGroup extends HttpApiGroup.make("traces")
 			title: "Traces",
 			description: "Search and inspect distributed traces.",
 		}),
-	) {}
+	)
+	.annotate(EndpointAccess, requires("telemetry:read")) {}
 
 export const V2Log = Schema.Struct({
 	id: LogPublicId,
@@ -810,7 +812,7 @@ export const V2Log = Schema.Struct({
 	title: "Log",
 	description: "An OpenTelemetry log record.",
 })
-export type V2Log = Schema.Schema.Type<typeof V2Log>
+export type V2Log = typeof V2Log.Type
 
 export const V2LogSearchParams = Schema.Struct({
 	...RequiredTimeRange,
@@ -894,7 +896,8 @@ export class V2LogsApiGroup extends HttpApiGroup.make("logs")
 			title: "Logs",
 			description: "Search and retrieve OpenTelemetry logs.",
 		}),
-	) {}
+	)
+	.annotate(EndpointAccess, requires("telemetry:read")) {}
 
 export const V2Metric = Schema.Struct({
 	object: Schema.Literal("metric"),
@@ -912,7 +915,7 @@ export const V2Metric = Schema.Struct({
 	title: "Metric",
 	description: "A metric catalog entry.",
 })
-export type V2Metric = Schema.Schema.Type<typeof V2Metric>
+export type V2Metric = typeof V2Metric.Type
 
 export const V2MetricListQuery = Schema.Struct({
 	...V2TelemetryWindowQuery.fields,
@@ -975,7 +978,8 @@ export class V2MetricsApiGroup extends HttpApiGroup.make("metrics")
 			title: "Metrics",
 			description: "Browse and query OpenTelemetry metrics.",
 		}),
-	) {}
+	)
+	.annotate(EndpointAccess, requires("telemetry:read")) {}
 
 export const V2Service = Schema.Struct({
 	object: Schema.Literal("service"),
@@ -1006,7 +1010,7 @@ export const V2Service = Schema.Struct({
 	title: "Service",
 	description: "An observed service aggregated by service name.",
 })
-export type V2Service = Schema.Schema.Type<typeof V2Service>
+export type V2Service = typeof V2Service.Type
 
 export const V2ServiceListQuery = Schema.Struct({
 	...V2TelemetryWindowQuery.fields,
@@ -1028,14 +1032,14 @@ export const V2ServiceMapEdge = Schema.Struct({
 	has_sampling: Schema.Boolean,
 	sampling_weight: Schema.Number,
 }).annotate({ identifier: "ServiceMapEdge", title: "Service map edge" })
-export type V2ServiceMapEdge = Schema.Schema.Type<typeof V2ServiceMapEdge>
+export type V2ServiceMapEdge = typeof V2ServiceMapEdge.Type
 export const V2ServiceMap = Schema.Struct({
 	object: Schema.Literal("service_map"),
 	start_time: Timestamp,
 	end_time: Timestamp,
 	edges: Schema.Array(V2ServiceMapEdge),
 }).annotate({ identifier: "ServiceMap", title: "Service map" })
-export type V2ServiceMap = Schema.Schema.Type<typeof V2ServiceMap>
+export type V2ServiceMap = typeof V2ServiceMap.Type
 export const V2ServiceMapQuery = Schema.Struct({
 	...V2TelemetryWindowQuery.fields,
 	service_name: Schema.optional(ServiceName),
@@ -1068,7 +1072,7 @@ export const V2ServiceOverviewPoint = Schema.Struct({
 	title: "Service overview point",
 	description: "One time bucket of a service's throughput, error rate and latency percentiles.",
 })
-export type V2ServiceOverviewPoint = Schema.Schema.Type<typeof V2ServiceOverviewPoint>
+export type V2ServiceOverviewPoint = typeof V2ServiceOverviewPoint.Type
 
 export const V2ServiceOperation = Schema.Struct({
 	name: Schema.String,
@@ -1084,7 +1088,7 @@ export const V2ServiceOperation = Schema.Struct({
 	title: "Service operation",
 	description: "One span name inside a service, with its volume, errors and latency over the window.",
 })
-export type V2ServiceOperation = Schema.Schema.Type<typeof V2ServiceOperation>
+export type V2ServiceOperation = typeof V2ServiceOperation.Type
 
 /** Operations returned by the overview: the busiest by estimated volume. */
 export const SERVICE_OVERVIEW_OPERATIONS_LIMIT = 25
@@ -1162,7 +1166,7 @@ export const V2ServiceOverview = Schema.Struct({
 		}),
 	],
 })
-export type V2ServiceOverview = Schema.Schema.Type<typeof V2ServiceOverview>
+export type V2ServiceOverview = typeof V2ServiceOverview.Type
 
 export const V2ServiceOverviewQuery = Schema.Struct({
 	...V2TelemetryWindowQuery.fields,
@@ -1211,7 +1215,7 @@ export const V2ServiceHealthEntry = Schema.Struct({
 	description:
 		"One service in one deployment environment, with its request volume, errors and p95 latency.",
 })
-export type V2ServiceHealthEntry = Schema.Schema.Type<typeof V2ServiceHealthEntry>
+export type V2ServiceHealthEntry = typeof V2ServiceHealthEntry.Type
 
 /** `start_time`/`end_time` are the whole hours read, which can be wider than requested. */
 export const V2ServiceHealthWindow = Schema.Struct({
@@ -1257,7 +1261,7 @@ export const V2ServiceHealth = Schema.Struct({
 		}),
 	],
 })
-export type V2ServiceHealth = Schema.Schema.Type<typeof V2ServiceHealth>
+export type V2ServiceHealth = typeof V2ServiceHealth.Type
 
 const V2ServiceHealthParamsBase = Schema.Struct({
 	...RequiredTimeRange,
@@ -1344,12 +1348,14 @@ export class V2ServicesApiGroup extends HttpApiGroup.make("services")
 	)
 	.prefix("/v2/services")
 	.middleware(AuthorizationV2)
+	.annotate(AuditedRead, "telemetry.read")
 	.annotateMerge(
 		OpenApi.annotations({
 			title: "Services",
 			description: "Observed service health summaries.",
 		}),
-	) {}
+	)
+	.annotate(EndpointAccess, requires("telemetry:read")) {}
 
 export const V2Environment = Schema.Struct({
 	object: Schema.Literal("environment"),
@@ -1360,7 +1366,7 @@ export const V2Environment = Schema.Struct({
 	description: "One deployment environment telemetry has been observed in.",
 	examples: [wireExample({ object: "environment", name: "production" })],
 })
-export type V2Environment = Schema.Schema.Type<typeof V2Environment>
+export type V2Environment = typeof V2Environment.Type
 
 const EnvironmentList = ListOf(V2Environment).annotate({
 	identifier: "EnvironmentList",
@@ -1403,7 +1409,8 @@ export class V2EnvironmentsApiGroup extends HttpApiGroup.make("environments")
 			title: "Environments",
 			description: "The deployment environments telemetry has been observed in.",
 		}),
-	) {}
+	)
+	.annotate(EndpointAccess, requires("telemetry:read")) {}
 
 export class V2ServiceMapApiGroup extends HttpApiGroup.make("serviceMap")
 	.add(
@@ -1422,9 +1429,11 @@ export class V2ServiceMapApiGroup extends HttpApiGroup.make("serviceMap")
 	)
 	.prefix("/v2/service_map")
 	.middleware(AuthorizationV2)
+	.annotate(AuditedRead, "telemetry.read")
 	.annotateMerge(
 		OpenApi.annotations({
 			title: "Service Map",
 			description: "Service-to-service topology.",
 		}),
-	) {}
+	)
+	.annotate(EndpointAccess, requires("telemetry:read")) {}

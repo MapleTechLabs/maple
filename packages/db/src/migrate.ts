@@ -27,7 +27,25 @@ export const listBundledMigrations = (): ReadonlyArray<{
 	)
 }
 
-/** The bundled migrations, ordered by the effect-orm runner (parent snapshots, then names). */
+/**
+ * The bundled migration SQL records without reading `snapshot.json`.
+ * Used for applying and baselining migrations, where only SQL + folder-name order are needed.
+ */
+export const bundledSqlMigrations = Effect.suspend(() =>
+	Migrate.fromRecord(
+		Rec.fromEntries(
+			Arr.map(listBundledMigrations(), ({ name, sqlPath }): [string, Migrate.MigrationInput] => [
+				name,
+				{
+					migration: readFileSync(sqlPath, "utf8"),
+					kind: "sql",
+				},
+			]),
+		),
+	),
+)
+
+/** The bundled migrations with snapshots attached, for schema analysis (`Kit.analyze`). */
 export const bundledMigrations = Effect.suspend(() =>
 	Migrate.fromRecord(
 		Rec.fromEntries(
@@ -49,8 +67,8 @@ export const bundledMigrations = Effect.suspend(() =>
 )
 
 /** Apply every bundled migration the database's effect-orm ledger lacks. */
-export const migrateBundled = Effect.flatMap(bundledMigrations, (migrations) =>
-	Migrate.run({ migrations, strict: true }),
+export const migrateBundled = Effect.flatMap(bundledSqlMigrations, (migrations) =>
+	Migrate.run({ migrations, dialect: "postgres", strict: true }),
 )
 
 /**

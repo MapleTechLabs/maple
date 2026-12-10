@@ -37,7 +37,7 @@ const gateway =
 		return new Response(body, { status })
 	}
 
-const send = (fetch: typeof fetch) =>
+const send = (fetchImpl: typeof globalThis.fetch) =>
 	makeIngestSender.pipe(
 		Effect.flatMap((ingest) =>
 			ingest.send({
@@ -49,8 +49,9 @@ const send = (fetch: typeof fetch) =>
 		),
 		Effect.provide([
 			FetchHttpClient.layer,
-			Layer.succeed(FetchHttpClient.Fetch, fetch),
-			Env.layer.pipe(Layer.provide(config)),
+			Layer.succeed(FetchHttpClient.Fetch, fetchImpl),
+			// Config is fixed here, so a config failure is a broken test, not a send failure.
+			Env.layer.pipe(Layer.provide(config), Layer.orDie),
 		]),
 	)
 

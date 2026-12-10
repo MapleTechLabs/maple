@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from "@effect/vitest"
 import { MAPLE_MCP_SERVER_NAME } from "@maple/domain/mcp-manifest"
-import { ConfigProvider, Effect, Layer, Array as Arr, Record as Rec } from "effect"
+import { ConfigProvider, Effect, Layer, Schema, Array as Arr, Record as Rec } from "effect"
 import { HttpRouter, HttpServerResponse } from "effect/http"
 import { Env } from "@maple/backend/platform/Env"
 import { DiscoveryRouter, NotFoundRouter } from "./discovery.http"
@@ -38,6 +38,29 @@ const { handler, dispose } = HttpRouter.toWebHandler(
 )
 afterAll(() => dispose())
 
+/** The parts of the OpenAPI document these tests read; every path item holds only operations. */
+const decodeOpenApiDocument = Schema.decodeUnknownSync(
+	Schema.Struct({
+		openapi: Schema.String,
+		servers: Schema.Unknown,
+		externalDocs: Schema.Struct({ url: Schema.String }),
+		paths: Schema.Record(
+			Schema.String,
+			Schema.Record(
+				Schema.String,
+				Schema.Struct({
+					operationId: Schema.optionalKey(Schema.Unknown),
+					description: Schema.optionalKey(Schema.Unknown),
+				}),
+			),
+		),
+	}),
+)
+
+const decodeErrorMessage = Schema.decodeUnknownSync(
+	Schema.Struct({ error: Schema.Struct({ message: Schema.String }) }),
+)
+
 const get = (path: string, init?: RequestInit) =>
 	handler(
 		new Request(`https://api.example.com${path}`, {
@@ -52,14 +75,12 @@ describe("DiscoveryRouter", () => {
 			const response = await get(path)
 			expect(response.status).toBe(200)
 			expect(response.headers.get("content-type")).toContain("application/json")
-			const doc = await response.json()
+			const doc = decodeOpenApiDocument(await response.json())
 			expect(doc.openapi).toMatch(/^3\.1\./)
 			expect(doc.servers).toEqual([{ url: API_ORIGIN, description: "Production" }])
 			expect(doc.externalDocs.url).toBe(`${API_ORIGIN}/v2/docs`)
 			expect(Rec.keys(doc.paths).length).toBeGreaterThan(20)
-			const operations = Arr.flatMap(Rec.values(doc.paths), (item) =>
-				Rec.values(item as Record<string, { operationId?: string; description?: string }>),
-			)
+			const operations = Arr.flatMap(Rec.values(doc.paths), (item) => Rec.values(item))
 			for (const operation of operations) {
 				expect(operation.operationId).toEqual(expect.any(String))
 				expect(operation.description).toEqual(expect.any(String))
@@ -73,10 +94,10 @@ describe("DiscoveryRouter", () => {
 			expect(response.status).toBe(200)
 			expect(response.headers.get("content-type")).toContain("application/json")
 			const manifest = await response.json()
-			expect(manifest.name).toBe(MAPLE_MCP_SERVER_NAME)
-			expect(manifest.remotes).toEqual([
-				expect.objectContaining({ type: "streamable-http", url: `${API_ORIGIN}/mcp` }),
-			])
+			expect(manifest).toMatchObject({
+				name: MAPLE_MCP_SERVER_NAME,
+				remotes: [expect.objectContaining({ type: "streamable-http", url: `${API_ORIGIN}/mcp` })],
+			})
 		}
 	})
 
@@ -94,15 +115,17 @@ describe("DiscoveryRouter", () => {
 		)
 		const manifest = await response.json()
 		expect(JSON.stringify(manifest)).not.toContain("attacker.example")
-		expect(manifest.remotes[0].url).toBe(`${API_ORIGIN}/mcp`)
+		expect(manifest).toMatchObject({ remotes: [{ url: `${API_ORIGIN}/mcp` }] })
 	})
 
 	it("answers the bare origin with a JSON index", async () => {
 		const response = await get("/")
 		expect(response.status).toBe(200)
 		const index = await response.json()
-		expect(index.openapi).toBe(`${API_ORIGIN}/openapi.json`)
-		expect(index.mcp.endpoint).toBe(`${API_ORIGIN}/mcp`)
+		expect(index).toMatchObject({
+			openapi: `${API_ORIGIN}/openapi.json`,
+			mcp: { endpoint: `${API_ORIGIN}/mcp` },
+		})
 	})
 })
 
@@ -113,17 +136,37 @@ describe("NotFoundRouter", () => {
 			expect(response.status).toBe(404)
 			expect(response.headers.get("content-type")).toContain("application/json")
 			const body = await response.json()
-			expect(body.error).toMatchObject({
-				_tag: "@maple/http/v2/RouteNotFoundError",
-				type: "not_found_error",
-				code: "route_not_found",
-				retryable: false,
-				recovery: "fix_request",
+			expect(body).toMatchObject({
+				error: {
+					_tag: "@maple/http/v2/RouteNotFoundError",
+					type: "not_found_error",
+					code: "route_not_found",
+					retryable: false,
+					recovery: "fix_request",
+				},
 			})
-			expect(body.error.message).toContain(`${method} /v2/does-not-exist`)
-			expect(body.error.message).toContain("https://api.example.com/openapi.json")
-			expect(body.error.message).toContain("https://api.example.com/v2/docs")
+			const { message } = decodeErrorMessage(body).error
+			expect(message).toContain(`${method} /v2/does-not-exist`)
+			expect(message).toContain(`${API_ORIGIN}/openapi.json`)
+			expect(message).toContain(`${API_ORIGIN}/v2/docs`)
 		}
+	})
+
+	it("ignores forged host and forwarded headers when building 404 doc links", async () => {
+		const response = await handler(
+			new Request("https://api.example.com/v2/does-not-exist", {
+				headers: {
+					host: "attacker.example",
+					"x-forwarded-host": "attacker.example",
+					"x-forwarded-proto": "http",
+				},
+			}),
+		)
+		expect(response.status).toBe(404)
+		const { message } = decodeErrorMessage(await response.json()).error
+		expect(message).not.toContain("attacker.example")
+		expect(message).toContain(`${API_ORIGIN}/openapi.json`)
+		expect(message).toContain(`${API_ORIGIN}/v2/docs`)
 	})
 
 	it("never shadows a registered static or parametric route", async () => {

@@ -1,5 +1,7 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
 import { Schema } from "effect"
-import { defineTaggedUnion } from "foldkit/schema"
+import { UiSchema } from "effect/ui"
 
 // The server's status and the connection to it, as data.
 
@@ -38,7 +40,7 @@ export const ServerState = Schema.Struct({
 export type ServerState = typeof ServerState.Type
 
 /** One probe's outcome (`StatusProbe`), with the legacy fallback's newest event already read. */
-export const ProbeOutcome = defineTaggedUnion({
+export const ProbeOutcome = UiSchema.TaggedEnum({
 	Ok: { lastIngestAtMs: Schema.NullOr(Schema.Number) },
 	/** 404: an older binary; `lastSeen` is none when its fallback query failed or timed out. */
 	Legacy: { maybeLastSeen: Schema.Option(Schema.NullOr(Schema.Number)) },

@@ -1,10 +1,16 @@
+import { RoleName } from "@maple/domain/http"
+import * as Policy from "@maple/domain/policy"
 import { assert, describe, it } from "@effect/vitest"
 import { Array as Arr, Effect, Layer, Schema, String as Str } from "effect"
 import { OrgId, UserId, UsersGroupsRequest, type TenantContext } from "@maple/domain/http"
-import { compiledQueryOf } from "@maple/query-engine/execution"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
+import {
+	compiledQueryAnswering,
+	makeWarehouseServiceStub,
+} from "@maple/backend/testing/warehouse-test-support"
 import { readUsersGroups } from "./users-reads"
+
+const asRole = Schema.decodeSync(RoleName)
 
 // The directory's group view: the warehouse's group rows named and ordered for the page. What the
 // SQL counts is proven against ClickHouse in `users-groups.clickhouse.e2e.test.ts`.
@@ -12,7 +18,8 @@ import { readUsersGroups } from "./users-reads"
 const tenant: TenantContext = {
 	orgId: Schema.decodeSync(OrgId)("org_users_groups"),
 	userId: Schema.decodeSync(UserId)("user_member"),
-	roles: ["org:admin"],
+	roles: [asRole("org:admin")],
+	permissions: Policy.grantsOf([asRole("org:admin")]),
 	authMode: "self_hosted",
 }
 
@@ -31,16 +38,15 @@ const groupRow = (groupId: string, users: number) => ({
 	lastSeen: "2026-11-01 09:00:00.000000000",
 })
 
-const warehouse = (rows: ReadonlyMap<string, ReadonlyArray<unknown>>, ran: Ran) =>
+const warehouse = (rows: ReadonlyMap<string, ReadonlyArray<Record<string, unknown>>>, ran: Ran) =>
 	Layer.succeed(
 		WarehouseQueryService,
 		makeWarehouseServiceStub({
-			compiledQuery: (_tenant, input, options) => {
-				const compiled = compiledQueryOf(input)
+			compiledQuery: compiledQueryAnswering((compiled, options) => {
 				const context = options?.context ?? ""
 				ran.push({ context, sql: compiled.sql })
-				return compiled.decodeRows(rows.get(context) ?? []).pipe(Effect.orDie)
-			},
+				return rows.get(context) ?? []
+			}),
 		}),
 	)
 
@@ -60,7 +66,7 @@ describe("readUsersGroups", () => {
 	it.effect("names the groups and puts the ungrouped users last", () =>
 		Effect.gen(function* () {
 			const ran: Ran = []
-			const rows = new Map<string, ReadonlyArray<unknown>>([
+			const rows = new Map<string, ReadonlyArray<Record<string, unknown>>>([
 				["usersServiceNamespaces", []],
 				["mcpServices", []],
 				["usersGroups", [groupRow("", 9), groupRow("grp_acme", 4), groupRow("grp_hooli", 1)]],
@@ -85,7 +91,7 @@ describe("readUsersGroups", () => {
 	it.effect("narrows the groups with the directory's filters", () =>
 		Effect.gen(function* () {
 			const ran: Ran = []
-			const rows = new Map<string, ReadonlyArray<unknown>>([
+			const rows = new Map<string, ReadonlyArray<Record<string, unknown>>>([
 				["usersServiceNamespaces", []],
 				["mcpServices", []],
 			])
@@ -101,7 +107,7 @@ describe("readUsersGroups", () => {
 	it.effect("says when more groups exist than it lists", () =>
 		Effect.gen(function* () {
 			const ran: Ran = []
-			const rows = new Map<string, ReadonlyArray<unknown>>([
+			const rows = new Map<string, ReadonlyArray<Record<string, unknown>>>([
 				["usersServiceNamespaces", []],
 				["mcpServices", []],
 				["usersGroups", Arr.makeBy(201, (i) => groupRow(`grp_${i}`, 1))],

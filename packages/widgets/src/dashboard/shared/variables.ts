@@ -6,7 +6,7 @@ import { QUERY_BUILDER_METRIC_TYPES } from "@maple/query-model"
 export const DashboardVariableName = Schema.String.check(
 	Schema.isPattern(/^[A-Za-z][A-Za-z0-9_]*$/u),
 ).annotate({ identifier: "@maple/DashboardVariableName", title: "Dashboard Variable Name" })
-export type DashboardVariableName = Schema.Schema.Type<typeof DashboardVariableName>
+export type DashboardVariableName = typeof DashboardVariableName.Type
 
 /**
  * Auto-refresh cadence in seconds; `0` or absent means off. A closed literal set
@@ -29,6 +29,15 @@ export const DashboardQueryVariableFacet = Schema.Literals([
 ])
 export type DashboardQueryVariableFacet = typeof DashboardQueryVariableFacet.Type
 
+/** A Prometheus label a variable lists values of; the discovery query caps it at 256 characters. */
+export const PromqlVariableLabel = Schema.String.check(
+	Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]*$/u),
+	Schema.isMaxLength(256),
+)
+
+/** The series selector narrowing that label's values. */
+export const PromqlVariableMatch = Schema.String.check(Schema.isMaxLength(4096))
+
 export const DashboardQueryVariableSourceSchema = Schema.Union([
 	Schema.Struct({
 		kind: Schema.Literal("facet"),
@@ -48,6 +57,13 @@ export const DashboardQueryVariableSourceSchema = Schema.Union([
 		metricNames: Schema.Array(Schema.String).check(Schema.isMinLength(1), Schema.isMaxLength(20)),
 		scope: Schema.Literals(["metric", "resource"]),
 		attributeKey: Schema.String,
+	}),
+	// Values of a Prometheus label, read by the discovery PromQL panels use
+	// (`label/<label>/values?match[]=<match>`). Imported Grafana `label_values`.
+	Schema.Struct({
+		kind: Schema.Literal("promql"),
+		label: PromqlVariableLabel,
+		match: Schema.optionalKey(PromqlVariableMatch),
 	}),
 ])
 export type DashboardQueryVariableSource = typeof DashboardQueryVariableSourceSchema.Type

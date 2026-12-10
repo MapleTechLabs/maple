@@ -11,7 +11,7 @@ import {
 import { Array as Arr, Effect, Schema } from "effect"
 import { Tool, Toolkit } from "effect/ai"
 import { MapleToolFailure, summarizeToolFailure } from "../mcp/tools/llm-tools"
-import { toolHandlersWithContent } from "../platform/genai-spans"
+import { toolHandlersWithContent } from "@maple/ai-platform/genai-spans"
 import { type CompletionRun, type RunCompletion, SUBMIT_DIAGNOSIS } from "./completion"
 
 /** Files the investigation's report; the caller has already bound the org and the investigation. */
@@ -74,7 +74,7 @@ export const diagnosisCompletion = (origin: ChatTurnOrigin, submitDiagnosis: Sub
 }
 
 const buildDiagnosisCompletion = (
-	{ turnId, usage, modelName, partial, sessionAttributes }: CompletionRun,
+	{ turnId, usage, modelName, partial, sessionAttributes, content }: CompletionRun,
 	submitDiagnosis: SubmitDiagnosis,
 ) => {
 	const toolkit = Toolkit.make(diagnosisTool)
@@ -121,6 +121,7 @@ const buildDiagnosisCompletion = (
 						),
 					),
 			},
+			content,
 			sessionAttributes,
 		),
 		submitted: () => submitted,

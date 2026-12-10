@@ -1,3 +1,4 @@
+import { at } from "../../testing/indexed"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { Effect, Exit, Layer, Array as Arr, DateTime } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -48,14 +49,20 @@ const baseInput = (overrides: Partial<SnapshotInput> = {}): SnapshotInput => ({
 		id: newPageId(),
 		name: "Acme",
 		slug: "acme",
+		orgKey: "acme1234",
 		description: null,
 		websiteUrl: null,
 		logoUrl: null,
+		logoDarkUrl: null,
+		faviconUrl: null,
+		supportUrl: null,
 		privacyUrl: null,
 		termsUrl: "https://acme.example/terms",
 		theme: DEFAULT_STATUS_PAGE_THEME,
 		showPoweredBy: true,
 		breakGlassTokenSha256: null,
+		visibility: "public",
+		passwordHash: null,
 		revision: 3,
 		customDomain: null,
 	},
@@ -175,6 +182,8 @@ describe("toSnapshot", () => {
 						createdAt: NOW - 199 * DAY_MS,
 					},
 				],
+				// An incident too old to list still names its components, for the bars it marks.
+				incidentComponents: [{ incidentId: id(1), componentId: COMPONENT }],
 			}),
 		)
 		assert.deepStrictEqual(snapshot.incidentHistory, [
@@ -185,6 +194,7 @@ describe("toSnapshot", () => {
 				impact: "minor",
 				startedAt: NOW - 3_600_000,
 				resolvedAt: null,
+				componentIds: [],
 			},
 			{
 				id: id(1),
@@ -193,6 +203,7 @@ describe("toSnapshot", () => {
 				impact: "critical",
 				startedAt: NOW - 200 * DAY_MS,
 				resolvedAt: NOW - 199 * DAY_MS,
+				componentIds: [COMPONENT],
 			},
 		])
 		assert.deepStrictEqual(
@@ -297,7 +308,7 @@ describe("toSnapshot", () => {
 		assert.strictEqual(opened.incidents[0]?.openedByOverlayEntryId, "entry-1")
 		// An imported entry keeps its overlay id, so the feed does not show it twice after import.
 		assert.deepStrictEqual(
-			Arr.map(opened.incidents[0]?.updates, (u) => [u.id, u.overlayEntryId]),
+			Arr.map(at(opened.incidents, 0).updates, (u) => [u.id, u.overlayEntryId]),
 			[
 				["later", null],
 				["entry-1", "entry-1"],
@@ -378,6 +389,18 @@ describe("StatusPageSnapshotBuilder.build", () => {
 				resolvedAt: NOW - 120 * DAY_MS + 3_600_000,
 				componentIds: [downComponent],
 			})
+			yield* seedIncident(testDb, {
+				id: SecureRandom.uuidV4Unsafe(),
+				pageId,
+				title: "Upgrade",
+				kind: "maintenance",
+				impact: "none",
+				status: "scheduled",
+				startedAt: NOW + DAY_MS,
+				scheduledStart: NOW + DAY_MS,
+				scheduledEnd: NOW + 2 * DAY_MS,
+				componentIds: [downComponent],
+			})
 			const otherPage = newPageId()
 			yield* seedPage(testDb, { id: otherPage, slug: "other-build" })
 			yield* seedIncident(testDb, {
@@ -400,15 +423,19 @@ describe("StatusPageSnapshotBuilder.build", () => {
 					["Docs", "major_outage", 0],
 				],
 			)
+			// Upcoming maintenance is listed but not indexed; both still name their components.
 			assert.deepStrictEqual(
-				Arr.map(snapshot.incidents, (i) => [i.title, i.updates.length]),
-				[["Docs slow", 1]],
+				Arr.map(snapshot.incidents, (i) => [i.title, i.updates.length, i.componentIds]),
+				[
+					["Upgrade", 1, [downComponent]],
+					["Docs slow", 1, [manualComponent]],
+				],
 			)
 			assert.deepStrictEqual(
-				Arr.map(snapshot.incidentHistory, (entry) => [entry.title, entry.impact]),
+				Arr.map(snapshot.incidentHistory, (entry) => [entry.title, entry.impact, entry.componentIds]),
 				[
-					["Docs slow", "critical"],
-					["Old outage", "major"],
+					["Docs slow", "critical", [manualComponent]],
+					["Old outage", "major", [downComponent]],
 				],
 			)
 			assert.strictEqual(snapshot.components[0]?.days[64]?.checks, 7)

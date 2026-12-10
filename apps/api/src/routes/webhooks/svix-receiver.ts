@@ -6,6 +6,7 @@ import {
 	readSvixHeaders,
 	verifySvixSignature,
 } from "@maple/backend/services/product-events/svix"
+import { textResponse } from "./responses"
 
 /**
  * Shared receive step for Svix-delivered webhooks (Clerk, Autumn); authenticity is the Svix
@@ -19,8 +20,6 @@ export const SVIX_WEBHOOK_MAX_BYTES = 1024 * 1024
 export type SvixReceiveOutcome =
 	| { readonly _tag: "verified"; readonly body: string; readonly messageId: string }
 	| { readonly _tag: "rejected"; readonly response: HttpServerResponse.HttpServerResponse }
-
-const textResponse = (body: string, status: number) => HttpServerResponse.text(body, { status })
 
 export const receiveSvixWebhook = (options: {
 	readonly provider: "clerk" | "autumn"

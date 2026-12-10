@@ -6,7 +6,7 @@ import BottomCTA from "../../components/BottomCTA.astro";
 import Breadcrumb from "../../components/Breadcrumb.astro";
 import FAQ from "../../components/FAQ.astro";
 import SeoHead from "../../components/SeoHead.astro";
-import TableOfContents from "../../components/TableOfContents.astro";
+import GuideBody from "../../components/guides/GuideBody.astro";
 import { CONTRIBUTORS } from "../../lib/changelog-meta";
 import { highlight } from "../../lib/guide-highlight";
 
@@ -14,9 +14,9 @@ const pageTitle = "Dynatrace pricing: DPS rate card and cost per host | Maple";
 const pageDescription =
     "Dynatrace pricing explained: the DPS rate card, cost per host and per GiB, what OpenTelemetry data costs, and a worked monthly bill for a small fleet.";
 const published = "2026-10-19";
-const updated = "2026-10-20";
-const updatedLabel = "October 20, 2026";
-const verified = "2026-10-20";
+const updated = "2026-11-29";
+const updatedLabel = "November 29, 2026";
+const verified = "2026-11-29";
 const author = CONTRIBUTORS.jeremyfunk;
 const authorUrl = `https://github.com/${author.github}`;
 
@@ -38,7 +38,6 @@ const toc = [
     { depth: 2, slug: "vs-new-relic", text: "Dynatrace vs New Relic" },
     { depth: 2, slug: "maple", text: "Maple's pricing" },
 ];
-const sectionNav = toc.filter((h) => h.depth === 2);
 
 // One color per kind of meter, used by every badge, chart and table on the page.
 const meters = {
@@ -204,6 +203,7 @@ const articleJsonLd = {
     <script is:inline type="application/ld+json" set:html={JSON.stringify(articleJsonLd)} />
     <Nav />
     <Breadcrumb
+        class="shell pt-4"
         items={[
             { label: "Home", href: "/" },
             { label: "Guides", href: "/guides" },
@@ -214,13 +214,11 @@ const articleJsonLd = {
     <main>
         <header class="relative overflow-hidden border-b border-border pt-[19px]">
             <div
-                class="pointer-events-none absolute inset-0"
-                aria-hidden="true"
-                style="background-image: linear-gradient(to right, oklch(1 0 0 / 4%) 1px, transparent 1px), linear-gradient(to bottom, oklch(1 0 0 / 4%) 1px, transparent 1px); background-size: 60px 60px; mask-image: radial-gradient(ellipse 78% 68% at 22% 26%, black, transparent);"
+                class="line-grid-veil" aria-hidden="true"
             >
             </div>
-            <div class="relative mx-auto max-w-6xl px-6 pb-16 pt-20 md:pb-20 md:pt-28">
-                <div class="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-fg-muted">
+            <div class="shell relative pb-16 pt-20 md:pb-20 md:pt-28">
+                <div class="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-overline text-fg-muted">
                     <span class="border border-primary/40 px-2 py-1 text-primary">Pricing</span>
                     <span>9 min read</span>
                 </div>
@@ -231,8 +229,8 @@ const articleJsonLd = {
                     The public rate card, what a host and a GiB cost, and a small fleet priced line by line.
                 </p>
                 <div class="mt-7 flex flex-wrap items-center gap-x-5 gap-y-2 font-mono text-[10px] text-fg-muted">
-                    <a href={authorUrl} rel="noopener" class="flex items-center gap-2 transition-colors hover:text-fg">
-                        <img src={author.avatar} alt="" width="20" height="20" class="h-5 w-5 rounded-full ring-1 ring-border" />
+                    <a href={authorUrl} rel="noopener" class="flex items-center gap-2 hover:text-fg">
+                        <img src={author.avatar} alt={author.name} width="20" height="20" class="h-5 w-5 rounded-full ring-1 ring-border" />
                         <span>By {author.name}</span>
                     </a>
                     <time datetime={updated}>Updated {updatedLabel}</time>
@@ -241,20 +239,7 @@ const articleJsonLd = {
             </div>
         </header>
 
-        <nav aria-label="Guide sections" class="border-b border-border bg-bg-deep">
-            <div class="mx-auto flex max-w-6xl gap-6 overflow-x-auto px-6 py-4 font-mono text-[10px] whitespace-nowrap text-fg-muted">
-                {sectionNav.map((h) => (
-                    <a href={`#${h.slug}`} class="transition-colors hover:text-primary">{h.text}</a>
-                ))}
-            </div>
-        </nav>
-
-        <div class="mx-auto grid max-w-6xl gap-12 px-6 py-16 md:py-24 lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-16">
-            <aside class="hidden lg:block">
-                <TableOfContents headings={toc} class="sticky top-28" />
-            </aside>
-
-            <article class="dt-guide min-w-0">
+        <GuideBody headings={toc} class="dt-guide">
                 <section class="guide-lead">
                     <p>
                         <strong>Dynatrace</strong> is a full-stack observability platform that monitors applications, infrastructure and user experience through an agent on each host. It is sold through the Dynatrace Platform Subscription (DPS): usage such as host-hours, gigabytes of logs and traces, and user sessions is metered against a published rate card and drawn down from an annual commitment.
@@ -524,7 +509,7 @@ const articleJsonLd = {
                     <p class="guide-eyebrow"><span>06</span> · Maple</p>
                     <h2>How Maple prices observability</h2>
                     <p>
-                        Maple bills by data volume only. The Startup plan is $39 a month with 100 GB each of logs, traces and metrics, then $0.30 per GB per signal, with 30-day retention. Nothing is metered per host, seat or query, and a per-signal overage cap rejects new data for that signal once it is reached. Current numbers are on the <a href="/pricing">pricing page</a>.
+                        Maple bills by data volume only. The Startup plan is $39 a month with 100 GB each of logs, traces and metrics, then $0.15 per GB per signal and $0.15 per GB-month stored, with retention set per signal (30 days by default, 90 for metrics). Nothing is metered per host, seat or query, and a per-signal overage cap rejects new data for that signal once it is reached. Current numbers are on the <a href="/pricing">pricing page</a>.
                     </p>
 
                     <h3 id="compare" class="scroll-mt-24">Compare both on the same data</h3>
@@ -569,8 +554,7 @@ const articleJsonLd = {
                         <li><a href="/docs/reference/ingest">Maple docs: Ingest API</a></li>
                     </ul>
                 </section>
-            </article>
-        </div>
+        </GuideBody>
     </main>
 
     <FAQ items={faqs} />

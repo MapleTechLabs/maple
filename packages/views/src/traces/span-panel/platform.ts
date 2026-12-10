@@ -3,9 +3,20 @@ import { cloudflareDisplay } from "@maple/ui/lib/cloud-platforms/cloudflare-disp
 import { detectCloudflareWorker } from "@maple/domain/cloud-platform"
 import { getDbStyle } from "@maple/views/service-map/graph/service-map-db-style"
 import { DB_ICON } from "@maple/views/service-map/map/node-card"
-import type { IconName } from "@maple/views/ui/icon"
-import { toneBoxClass } from "@maple/views/ui/tone-box"
+import type { IconName } from "@maple/views/kit/icon.helpers"
+import { toneBoxClass } from "@maple/views/kit/tone-box"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import {
+	commandEnding,
+	type EffectUiSpan,
+	effectUiSpan,
+	formatMs,
+	phaseLabel,
+	queryTriggerLabel,
+	sourceMark,
+	sourceTitle,
+	waitLabel,
+} from "../effect-ui"
 
 // The span panel's cloud platform fields, with `Icon` as an icon name. Workers detection and rows
 // are shared.
@@ -24,11 +35,21 @@ export interface PlatformInfo {
 	readonly accentClassName: string
 	readonly edge: string | null
 	readonly location: string | null
-	readonly outcome: { readonly value: string; readonly bad: boolean } | null
+	/** `tone` recolours an outcome that is neither good nor bad news (a superseded Command). */
+	readonly outcome: {
+		readonly value: string
+		readonly bad: boolean
+		readonly tone?: "neutral" | "warn"
+	} | null
 	readonly fields: ReadonlyArray<PlatformField>
 }
 
-export const outcomeBadgeStyle = (bad: boolean): string => toneBoxClass(bad ? "error" : "info")
+export const outcomeBadgeStyle = (outcome: NonNullable<PlatformInfo["outcome"]>): string =>
+	outcome.bad
+		? toneBoxClass("error")
+		: outcome.tone === "neutral"
+			? "text-muted-foreground"
+			: toneBoxClass(outcome.tone === "warn" ? "warn" : "info")
 
 type Attrs = Readonly<Record<string, string>>
 
@@ -135,5 +156,113 @@ const database = (attrs: Attrs): PlatformInfo | null => {
 	}
 }
 
+const present = (fields: ReadonlyArray<PlatformField | null>): ReadonlyArray<PlatformField> =>
+	Arr.filter(fields, (field): field is PlatformField => field !== null)
+
+const EFFECT_UI = {
+	icon: "EffectIcon",
+	accentClassName: "text-foreground",
+	edge: null,
+	location: null,
+} as const
+
+/** How the Command ended, when that is worth a badge: not for a plain completion. */
+const commandOutcome = (ui: Extract<EffectUiSpan, { kind: "command" }>): PlatformInfo["outcome"] => {
+	const ending = commandEnding(ui)
+	if (ending !== null)
+		return ending.tone === "error"
+			? { value: ending.label, bad: true }
+			: { value: ending.label, bad: false, tone: "neutral" }
+	return ui.wait === "budget" ? { value: "Gave up waiting for refetch", bad: false, tone: "warn" } : null
+}
+
+/** An Effect UI Command, query fetch or slow phase: what issued it and where in the tree. */
+const effectUi = (spanName: string, attrs: Attrs): PlatformInfo | null => {
+	const ui = effectUiSpan(spanName, attrs)
+	if (ui === null) return null
+	switch (ui.kind) {
+		case "command":
+			return {
+				...EFFECT_UI,
+				label: "Effect UI command",
+				outcome: commandOutcome(ui),
+				fields: present([
+					ui.source === null
+						? null
+						: { label: "Trigger", value: sourceTitle(sourceMark(ui.source, ui.sourceName)) },
+					ui.message === null
+						? null
+						: {
+								label: "Issued by",
+								value: ui.message,
+								display: ui.message === "init" ? "Mount (init)" : ui.message,
+							},
+					ui.component === null ? null : { label: "Component", value: ui.component },
+					{ label: "Mode", value: ui.mode },
+					// A Command cut short has no result, only the last message it got to send.
+					ui.result === null
+						? null
+						: { label: commandEnding(ui) === null ? "Result" : "Last message", value: ui.result },
+					ui.wait === null ? null : { label: "Waited for refetch", value: waitLabel(ui.wait) },
+					ui.outstanding.length === 0
+						? null
+						: {
+								label: "Not refetched",
+								value: Arr.join(ui.outstanding, ", "),
+								wide: true,
+							},
+					ui.path === null ? null : { label: "Path", value: ui.path, copyable: true, wide: true },
+					...Arr.map(ui.args, ([key, value]) => ({ label: `Arg · ${key}`, value, copyable: true })),
+				]),
+			}
+		case "query":
+			return {
+				...EFFECT_UI,
+				label: "Effect UI query",
+				outcome: null,
+				fields: present([
+					{ label: "Trigger", value: ui.trigger, display: queryTriggerLabel(ui.trigger) },
+					{ label: "Restart", value: ui.restart ? "Yes" : "No" },
+					ui.page === null ? null : { label: "Page", value: ui.page },
+				]),
+			}
+		case "phase": {
+			const over =
+				ui.durationMs !== null && ui.thresholdMs !== null ? ui.durationMs - ui.thresholdMs : null
+			return {
+				...EFFECT_UI,
+				label: `Effect UI slow ${phaseLabel(ui.phase)}`,
+				outcome:
+					over === null || over <= 0 ? null : { value: `${formatMs(over)} over budget`, bad: true },
+				fields: present([
+					ui.durationMs === null ? null : { label: "Took", value: formatMs(ui.durationMs) },
+					ui.thresholdMs === null ? null : { label: "Budget", value: formatMs(ui.thresholdMs) },
+					ui.component === null ? null : { label: "Component", value: ui.component },
+					ui.message === null ? null : { label: "Message", value: ui.message },
+					ui.path === null ? null : { label: "Path", value: ui.path, copyable: true, wide: true },
+				]),
+			}
+		}
+		case "navigation":
+			return {
+				label: ui.navigation === "pageload" ? "Page load" : "Navigation",
+				icon: "CompassIcon",
+				accentClassName: "text-muted-foreground",
+				edge: null,
+				location: null,
+				outcome: ui.interrupted ? { value: "Cut off at 30 s", bad: true } : null,
+				fields: present([
+					{ label: "Route", value: ui.route },
+					{ label: "Path", value: ui.path, copyable: true },
+					ui.responseEndMs === null
+						? null
+						: { label: "Document loaded", value: formatMs(ui.responseEndMs) },
+					ui.appStartMs === null ? null : { label: "App started", value: formatMs(ui.appStartMs) },
+				]),
+			}
+	}
+}
+
 /** `getCloudPlatform`: the first adapter that recognizes these span attributes. */
-export const getCloudPlatform = (attrs: Attrs): PlatformInfo | null => cloudflare(attrs) ?? database(attrs)
+export const getCloudPlatform = (attrs: Attrs, spanName = ""): PlatformInfo | null =>
+	cloudflare(attrs) ?? database(attrs) ?? effectUi(spanName, attrs)

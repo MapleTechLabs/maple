@@ -123,10 +123,17 @@ export const isSourcePaused = (db: MapleDb, sourceId: SourceId | null, now: numb
 				)
 				.pipe(Effect.map(([source]) => source !== undefined && isPausedAt(source, now)))
 
-/** What one poll tick found, written onto the integration's source for its health. */
+/**
+ * What one poll tick found, written onto the integration's source for its health. `resources` is
+ * undefined when the tick did not count them, as most pollers forward a count they may lack.
+ */
 export type PollOutcome =
-	| { readonly _tag: "Ok"; readonly resources?: SourceResourceCount }
-	| { readonly _tag: "Failed"; readonly error: string; readonly resources?: SourceResourceCount }
+	| { readonly _tag: "Ok"; readonly resources?: SourceResourceCount | undefined }
+	| {
+			readonly _tag: "Failed"
+			readonly error: string
+			readonly resources?: SourceResourceCount | undefined
+	  }
 	/** The grant is revoked, suspended or rejected: nothing can be read until it is reconnected. */
 	| { readonly _tag: "Disconnected"; readonly reason: string }
 
@@ -239,7 +246,8 @@ type AwsHealthRow = Pick<
 
 /**
  * What an AWS connection adds to its source's health: the stream is all it reads, so no stream is
- * off, and a refused delivery or a stream that never delivered fails. Silence is the row's own.
+ * off, and a refused delivery or a stream that never delivered fails. Its last delivery counts as
+ * data, so the source is not stale while `sources.last_used_at` lags the stream.
  */
 export const awsHealthOverrides = (connection: AwsHealthRow, now: number): SourceHealthOverrides => {
 	const state = awsStreamState(
@@ -261,9 +269,10 @@ export const awsHealthOverrides = (connection: AwsHealthRow, now: number): Sourc
 		case "undelivered":
 			return { failing: AWS_NO_DELIVERY }
 		case "waiting":
+			return {}
 		case "silent":
 		case "delivering":
-			return {}
+			return { deliveredAt: state.receivedAt }
 	}
 }
 

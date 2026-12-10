@@ -16,7 +16,11 @@ import {
 	runLocalStoreMigration,
 	type MigrationPlan,
 } from "@maple/local-server/local-store-migrations"
-import { maintenanceOperation, releasePreservedCheckpoints } from "@maple/local-server/checkpoints"
+import {
+	maintenanceEffect,
+	maintenanceOperation,
+	releasePreservedCheckpoints,
+} from "@maple/local-server/checkpoints"
 import {
 	listRetainedLeftovers,
 	pruneRetainedLeftovers,
@@ -33,7 +37,7 @@ class SchemaCommandError extends Schema.TaggedError<SchemaCommandError>()("@mapl
 
 /** No registered migration path is a refusal with a remedy, not a Maple failure. */
 const commandError = (error: unknown): SchemaCommandError | CliUsageError =>
-	error instanceof MigrationResolutionError
+	Schema.is(MigrationResolutionError)(error)
 		? new CliUsageError({ message: error.message, hint: MIGRATION_REFUSED_HINT })
 		: new SchemaCommandError({ message: error instanceof Error ? error.message : String(error) })
 
@@ -83,17 +87,19 @@ const releasePreservedFlag = Flag.Boolean("release-preserved").pipe(
 const resolvedDataDir = (value: Option.Option<string>): string =>
 	Option.getOrUndefined(value) ?? defaultDataDir()
 
-const markerIdentity = (dataDir: string) => {
-	const marker = readMarker(dataDir)
-	if (!marker) throw new Error("no readable local-store marker was found")
-	const identity = identityFromMarker(marker)
-	if (!identity)
-		throw new MigrationResolutionError(
-			"unknown-schema",
-			`the store fingerprint ${marker.schema || "<none>"} is not registered`,
-		)
-	return { marker, identity }
-}
+const markerIdentity = (dataDir: string) =>
+	Effect.gen(function* () {
+		const marker = yield* Effect.try({ try: () => readMarker(dataDir), catch: commandError })
+		if (!marker)
+			return yield* new SchemaCommandError({ message: "no readable local-store marker was found" })
+		const identity = identityFromMarker(marker)
+		if (!identity)
+			return yield* new CliUsageError({
+				message: `the store fingerprint ${marker.schema || "<none>"} is not registered`,
+				hint: MIGRATION_REFUSED_HINT,
+			})
+		return { marker, identity }
+	})
 
 /** The plan without its executable modules, for `--format json`. */
 const planJson = (plan: MigrationPlan) => ({
@@ -118,10 +124,7 @@ export const schemaStatus = Command.make("status", { dataDir: dataDirFlag }).pip
 	Command.withHandler(
 		Effect.fnUntraced(function* (args) {
 			const dataDir = resolvedDataDir(args.dataDir)
-			const status = yield* Effect.tryPromise({
-				try: () => migrationStatus(dataDir),
-				catch: commandError,
-			})
+			const status = yield* migrationStatus(dataDir).pipe(Effect.mapError(commandError))
 			if (jsonFormatRequested()) {
 				return yield* writeJson({
 					dataDir,
@@ -165,14 +168,8 @@ export const schemaPlan = Command.make("plan", { dataDir: dataDirFlag }).pipe(
 	Command.withHandler(
 		Effect.fnUntraced(function* (args) {
 			const dataDir = resolvedDataDir(args.dataDir)
-			const { identity } = yield* Effect.try({
-				try: () => markerIdentity(dataDir),
-				catch: commandError,
-			})
-			const plan = yield* Effect.try({
-				try: () => planMigration(identity),
-				catch: commandError,
-			})
+			const { identity } = yield* markerIdentity(dataDir)
+			const plan = yield* planMigration(identity).pipe(Effect.mapError(commandError))
 			if (jsonFormatRequested()) return yield* writeJson(planJson(plan))
 			yield* Effect.sync(() => process.stdout.write(formatMigrationPlan(plan)))
 		}),
@@ -197,10 +194,9 @@ export const schemaMigrate = Command.make("migrate", {
 		Effect.fnUntraced(function* (args) {
 			const dataDir = resolvedDataDir(args.dataDir)
 			const json = jsonFormatRequested()
-			const preview = yield* maintenanceOperation({
+			const preview = yield* maintenanceEffect({
 				operation: "schema.migrate_preview",
-				try: () => runLocalStoreMigration({ dataDir, dryRun: true }),
-				catch: commandError,
+				effect: runLocalStoreMigration({ dataDir, dryRun: true }).pipe(Effect.mapError(commandError)),
 				expected: isRefusal,
 			})
 			if (preview instanceof Object && "chain" in preview) {
@@ -220,14 +216,12 @@ export const schemaMigrate = Command.make("migrate", {
 					return
 				}
 			}
-			const result = yield* maintenanceOperation({
+			const result = yield* maintenanceEffect({
 				operation: "schema.migrate_apply",
-				try: () =>
-					runLocalStoreMigration({
-						dataDir,
-						onProgress: (message) => process.stderr.write(`${dim("·")} ${message}\n`),
-					}),
-				catch: commandError,
+				effect: runLocalStoreMigration({
+					dataDir,
+					onProgress: (message) => process.stderr.write(`${dim("·")} ${message}\n`),
+				}).pipe(Effect.mapError(commandError)),
 			})
 			if ("migrationId" in result) {
 				if (json) return yield* writeJson({ started: true, ...result })
@@ -264,10 +258,11 @@ export const schemaAbandon = Command.make("abandon", {
 				)
 				return
 			}
-			const quarantine = yield* maintenanceOperation({
+			const quarantine = yield* maintenanceEffect({
 				operation: "schema.abandon",
-				try: () => abandonLocalStoreMigrationPreservingSource(dataDir),
-				catch: commandError,
+				effect: abandonLocalStoreMigrationPreservingSource(dataDir).pipe(
+					Effect.mapError(commandError),
+				),
 			})
 			// A migration killed with the source open leaves it dirty; abandoning
 			// hands it to the ordinary dirty-store recovery.
@@ -361,10 +356,7 @@ export const schemaGc = Command.make("gc", {
 		Effect.fnUntraced(function* (args) {
 			const dataDir = resolvedDataDir(args.dataDir)
 			const json = jsonFormatRequested()
-			const inventory = yield* Effect.tryPromise({
-				try: () => listRetainedLeftovers(dataDir),
-				catch: commandError,
-			})
+			const inventory = yield* listRetainedLeftovers(dataDir).pipe(Effect.mapError(commandError))
 			if (!args.apply) {
 				if (json) return yield* writeJson({ applied: false, ...inventory })
 				yield* Effect.sync(() =>
@@ -385,9 +377,10 @@ export const schemaGc = Command.make("gc", {
 			const released = args.releasePreserved
 				? yield* releasePreservedCheckpoints(dataDir).pipe(Effect.mapError(commandError))
 				: { released: [], retired: [] }
+			const context = yield* Effect.context()
 			const removed = yield* maintenanceOperation({
 				operation: "schema.gc_apply",
-				try: () => pruneRetainedLeftovers(dataDir, randomUUID()),
+				try: () => Effect.runPromiseWith(context)(pruneRetainedLeftovers(dataDir, randomUUID())),
 				catch: commandError,
 			})
 			if (json) return yield* writeJson({ applied: true, removed, ...released })

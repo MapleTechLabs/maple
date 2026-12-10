@@ -1,13 +1,31 @@
+import { fileURLToPath } from "node:url"
 import { configDefaults, defineConfig } from "vitest/config"
+
+const APP_SWAP = "src/app-swap/**/*.test.ts"
 
 export default defineConfig({
 	resolve: { tsconfigPaths: true },
 	test: {
-		// Scene and Story run on VNodes: no DOM environment is needed.
+		// Scenes render without a DOM: no DOM environment is needed.
 		environment: "node",
-		include: ["src/**/*.test.ts"],
 		exclude: [...configDefaults.exclude, "**/.claude/**", "**/.context/**", "**/worktrees/**"],
-		setupFiles: ["./src/vitest-setup.ts"],
-		server: { deps: { inline: ["foldkit", "@foldkit/ui"] } },
+		// As CI runs: file snapshots of rendered times must not depend on the machine's zone.
+		env: { TZ: "UTC" },
+		projects: [
+			{ extends: true, test: { name: "web", include: ["src/**/*.test.ts"], exclude: [APP_SWAP] } },
+			// Another app built on these pages replaces `@/app` at build time; this project does the same.
+			{
+				extends: true,
+				resolve: {
+					alias: [
+						{
+							find: /^@\/app$/,
+							replacement: fileURLToPath(new URL("src/app-swap/acme-app.ts", import.meta.url)),
+						},
+					],
+				},
+				test: { name: "app-swap", include: [APP_SWAP] },
+			},
+		],
 	},
 })

@@ -1,9 +1,18 @@
 import { afterEach, describe, expect, it } from "@effect/vitest"
-import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema, Array as Arr } from "effect"
-import { HttpRouter } from "effect/http"
+import {
+	ConfigProvider,
+	Context,
+	Effect,
+	Layer,
+	ManagedRuntime,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+} from "effect"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
-import { MapleApiV2 } from "@maple/domain/http/v2"
+import { MapleApiV2, SloPublicId, V2SloStatus, V2SloStatusList } from "@maple/domain/http/v2"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { Env } from "@maple/backend/platform/Env"
 import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
@@ -92,7 +101,10 @@ const makeHarness = (warehouse: WarehouseQueryServiceApi = makeWarehouseServiceS
 		Layer.provideMerge(ApiV2RateLimiterAllowAllLayer),
 		Layer.provideMerge(servicesLive),
 	)
-	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(routes, { disableLogger: true })
+	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{ disableLogger: true },
+	)
 	const runtime = ManagedRuntime.make(servicesLive)
 
 	const request = async (method: string, path: string, token: string, body?: unknown) => {
@@ -103,9 +115,9 @@ const makeHarness = (warehouse: WarehouseQueryServiceApi = makeWarehouseServiceS
 					authorization: `Bearer ${token}`,
 					...(body !== undefined ? { "content-type": "application/json" } : undefined),
 				},
-				body: body === undefined ? undefined : JSON.stringify(body),
+				...(body === undefined ? undefined : { body: JSON.stringify(body) }),
 			}),
-			Context.empty() as never,
+			Context.empty(),
 		)
 		const text = await response.text()
 		return { status: response.status, body: text.length === 0 ? null : JSON.parse(text) }
@@ -291,9 +303,10 @@ describe("v2 slos", () => {
 			bucket: formatWarehouseDateTime(nowMinute - (index - 1) * 60_000),
 			total: 100,
 			good: 98,
+			samples: 100,
 		}))
 		const warehouse = sloWarehouse({
-			sloWindowTotals: [{ total: 10_000, good: 9_995 }],
+			sloWindowTotals: [{ total: 10_000, good: 9_995, samples: 10_000 }],
 			sloBurnWindows: minutes,
 		})
 		return withHarness(async (harness) => {
@@ -302,19 +315,19 @@ describe("v2 slos", () => {
 			const status = await harness.request("GET", `/v2/slos/${created.body.id}/status`, token)
 			expect(status.status).toBe(200)
 			expect(status.body).toMatchObject({ object: "slo.status", slo_id: created.body.id })
-			expect(status.body.total_events).toBe(10_000)
-			expect(status.body.sli).toBeCloseTo(0.9995)
-			expect(status.body.budget_remaining).toBeCloseTo(0.5)
+			const read = Schema.decodeUnknownSync(V2SloStatus)(status.body)
+			expect(read.total_events).toBe(10_000)
+			expect(read.sli).toBeCloseTo(0.9995)
+			expect(read.budget_remaining).toBeCloseTo(0.5)
 			expect(
-				Arr.map(status.body.burn_windows, (window: { window_minutes: number; burn_rate: number }) => [
-					window.window_minutes,
-					Math.round(window.burn_rate),
-				]),
+				Arr.map(read.burn_windows, (window) => [window.window_minutes, Math.round(window.burn_rate)]),
 			).toEqual([
 				[5, 20],
 				[30, 20],
 				[60, 20],
+				[120, 20],
 				[360, 20],
+				[1440, 20],
 			])
 
 			// An SLO that is gone, or another org's, is a 404 on both reads.
@@ -337,22 +350,36 @@ describe("v2 slos", () => {
 	})
 
 	it("reads every SLO's status in one batch, counting only each SLO's service and environments", () => {
-		const burn = (total: number, good: number) => ({
-			total5: total,
-			good5: good,
-			total30: total * 6,
-			good30: good * 6,
-			total60: total * 12,
-			good60: good * 12,
-			total360: total * 72,
-			good360: good * 72,
-		})
+		// Unsampled traffic: every window records as many spans as it counts.
+		const burn = (total: number, good: number) =>
+			Rec.fromEntries(
+				Arr.flatMap(
+					[5, 30, 60, 120, 360, 1440],
+					(minutes): ReadonlyArray<readonly [string, number]> => [
+						[`total${minutes}`, (total * minutes) / 5],
+						[`good${minutes}`, (good * minutes) / 5],
+						[`samples${minutes}`, (total * minutes) / 5],
+					],
+				),
+			)
 		const warehouse = sloWarehouse({
 			sloStatusTotals: [
-				{ serviceName: "checkout", environment: "production", total: 10_000, good: 9_995 },
+				{
+					serviceName: "checkout",
+					environment: "production",
+					total: 10_000,
+					good: 9_995,
+					samples: 10_000,
+				},
 				// Outside the checkout SLO's environments: counting it would spend the whole budget.
-				{ serviceName: "checkout", environment: "staging", total: 500, good: 0 },
-				{ serviceName: "search", environment: "production", total: 2_000, good: 2_000 },
+				{ serviceName: "checkout", environment: "staging", total: 500, good: 0, samples: 500 },
+				{
+					serviceName: "search",
+					environment: "production",
+					total: 2_000,
+					good: 2_000,
+					samples: 2_000,
+				},
 			],
 			sloStatusBurn: [
 				{ serviceName: "checkout", environment: "production", ...burn(100, 98) },
@@ -372,16 +399,23 @@ describe("v2 slos", () => {
 			const listed = await harness.request("GET", "/v2/slos/statuses", token)
 			expect(listed.status).toBe(200)
 			expect(listed.body.object).toBe("slo.status_list")
-			const byId = new Map(
-				Arr.map(listed.body.data, (status: { slo_id: string }) => [status.slo_id, status] as const),
-			)
-			const checkoutStatus = byId.get(checkout.body.id)
-			expect(checkoutStatus.total_events).toBe(10_000)
-			expect(checkoutStatus.budget_remaining).toBeCloseTo(0.5)
-			expect(Math.round(checkoutStatus.burn_windows[0].burn_rate)).toBe(20)
-			const searchStatus = byId.get(search.body.id)
-			expect(searchStatus.sli).toBe(1)
-			expect(searchStatus.burn_windows[3].burn_rate).toBe(0)
+			const { data } = Schema.decodeUnknownSync(V2SloStatusList)(listed.body)
+			// Ids decode to the internal SLO id, so the created ones are decoded the same way.
+			const byId = new Map(Arr.map(data, (status) => [status.slo_id, status] as const))
+			const sloId = Schema.decodeUnknownSync(SloPublicId)
+			expect(byId.get(sloId(checkout.body.id))).toMatchObject({
+				total_events: 10_000,
+				budget_remaining: expect.closeTo(0.5),
+				burn_windows: expect.arrayContaining([
+					expect.objectContaining({ window_minutes: 5, burn_rate: expect.closeTo(20, 0) }),
+				]),
+			})
+			expect(byId.get(sloId(search.body.id))).toMatchObject({
+				sli: 1,
+				burn_windows: expect.arrayContaining([
+					expect.objectContaining({ window_minutes: 120, burn_rate: 0 }),
+				]),
+			})
 		}, warehouse)
 	})
 })

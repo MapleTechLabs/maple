@@ -1,14 +1,10 @@
-import { formatWarehouseDateTime, formatWarehouseDateTimeMs } from "@maple/query-engine"
+import { formatWarehouseDateTime, formatWarehouseDateTimeMs } from "@maple/query-client"
 import { snapTimestamp } from "@maple/web-data/lib/time-range"
 import { computeTraceTimeWindow } from "@maple/web-data/lib/trace-time-window"
 import { TraceId } from "@maple/domain"
-import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
-import { Command } from "foldkit"
-import * as Keyed from "@maple/views/data/keyed"
-import { requestKey } from "@maple/views/data/request-key"
-import { LogRecord } from "@maple/views/ui/logs/log-row-view"
-import { LogSource, LogsRequest } from "../log-source"
-import { Message, type Model } from "./model"
+import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { LogRecord } from "@maple/views/kit/logs/log-row-view"
+import { LogsRequest } from "../log-source"
 
 // The reads behind the trace timeline and the context panel, sent while their panel is on show,
 // through `LogSource`.
@@ -19,13 +15,11 @@ export const TRACE_LOG_LIMIT = 200
 const INSTANCE_KEYS = ["k8s.pod.name", "service.instance.id"] as const
 const WAREHOUSE_DATETIME = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d{1,9})?$/
 
-type Cmd = Command.Command<Message, never, LogSource>
-
 const InstanceAttribute = Schema.Struct({ key: Schema.String, value: Schema.String })
 export type InstanceAttribute = typeof InstanceAttribute.Type
 
-const Side = Schema.Literals(["before", "after"])
-type Side = typeof Side.Type
+export const Side = Schema.Literals(["before", "after"])
+export type Side = typeof Side.Type
 
 /** `instanceAttribute`: the most specific resource attribute that names one running instance. */
 export const instanceAttribute = (log: LogRecord): InstanceAttribute | undefined => {
@@ -43,12 +37,6 @@ export const contextKey = (log: LogRecord): string =>
 
 export const timestampMs = (timestamp: string): number =>
 	new Date(Str.includes("T")(timestamp) ? timestamp : `${Str.replace(" ", "T")(timestamp)}Z`).getTime()
-
-/** The scope in effect: the instance when the log names one and it is chosen. */
-export const scopedInstance = (model: Model, log: LogRecord): InstanceAttribute | undefined => {
-	const instance = instanceAttribute(log)
-	return instance !== undefined && model.contextScope.values[0] === "instance" ? instance : undefined
-}
 
 /** `applyGlobalNamespace(data, "top")`: the pin is the only namespace filter. */
 const pinned = (pinnedNamespace: string | null): Pick<LogsRequest, "namespaces"> =>
@@ -111,44 +99,6 @@ export const mergeLogContext = (
 	return [...before, selected, ...after]
 }
 
-/** The logs on one side of this one. */
-export const FetchContext = Command.define("FetchLogContext", {
-	args: { key: Schema.String, side: Side, request: LogsRequest },
-	messages: [Message.CompletedFetchContext],
-	execute: ({ key, side, request }) =>
-		LogSource.use((source) => source.listLogs(request)).pipe(
-			Effect.result,
-			Effect.map((result) => Message.CompletedFetchContext({ key, side, result })),
-		),
-})
-
-/** Up to 200 logs of the trace, within the trace's window around `timestamp`. */
-export const FetchTraceLogs = Command.define("FetchLogTraceLogs", {
-	args: {
-		key: Schema.String,
-		traceId: TraceId,
-		timestamp: Schema.String,
-		pinnedNamespace: Schema.NullOr(Schema.String),
-	},
-	messages: [Message.CompletedFetchTraceLogs],
-	execute: ({ key, traceId, timestamp, pinnedNamespace }) =>
-		LogSource.use((source) => source.listLogs(traceLogsInput(traceId, timestamp, pinnedNamespace))).pipe(
-			Effect.result,
-			Effect.map((result) => Message.CompletedFetchTraceLogs({ key, result })),
-		),
-})
-
-/** `getSpanHierarchyResultAtom({ traceId, timestamp })`: span names and the trace's start. */
-export const FetchTraceSpans = Command.define("FetchLogTraceSpans", {
-	args: { key: Schema.String, traceId: TraceId, timestamp: Schema.String },
-	messages: [Message.CompletedFetchTraceSpans],
-	execute: ({ key, traceId, timestamp }) =>
-		LogSource.use((source) => source.traceSpans({ traceId, timestamp })).pipe(
-			Effect.result,
-			Effect.map((result) => Message.CompletedFetchTraceSpans({ key, result })),
-		),
-})
-
 /** The trace's window as the request sends it: whole-second bounds snapped to 15 s. */
 export const traceWindow = (timestamp: string) => {
 	const window = computeTraceTimeWindow(timestamp)
@@ -167,85 +117,3 @@ export const traceLogsInput = (
 	...traceWindow(timestamp),
 	...pinned(pinnedNamespace),
 })
-
-type Step = Readonly<{ model: Model; commands: ReadonlyArray<Cmd> }>
-
-const slotStep = <A, E>(
-	step: Step,
-	slot: (model: Model) => Keyed.Keyed<A, E>,
-	key: string,
-	write: (model: Model, next: Keyed.Keyed<A, E>) => Model,
-	fetch: Cmd,
-): Step =>
-	Option.match(Keyed.request(slot(step.model), key, "Load"), {
-		onNone: () => step,
-		onSome: (next) => ({ model: write(step.model, next), commands: [...step.commands, fetch] }),
-	})
-
-const isShowing = (model: Model, tab: string) =>
-	model.isPage || (model.dialog.isOpen && model.tabs.selected === tab)
-
-export const contextKeyOf = (model: Model, log: LogRecord, side: Side): string | undefined => {
-	const input = contextInput(log, scopedInstance(model, log), side, model.pinnedNamespace)
-	return input === undefined ? undefined : requestKey(model.orgId, "listLogs", { data: input })
-}
-
-/** A log without a readable timestamp has no context to read. */
-const requestContext = (step: Step, log: LogRecord): Step => {
-	if (!isShowing(step.model, "context")) return step
-	const instance = scopedInstance(step.model, log)
-	return Arr.reduce(["before", "after"] as const, step, (acc, side) => {
-		const request = contextInput(log, instance, side, acc.model.pinnedNamespace)
-		if (request === undefined) return acc
-		const key = requestKey(acc.model.orgId, "listLogs", { data: request })
-		const fetch = FetchContext({ key, side, request })
-		return side === "before"
-			? slotStep(
-					acc,
-					(m) => m.contextBefore,
-					key,
-					(m, contextBefore) => ({ ...m, contextBefore }),
-					fetch,
-				)
-			: slotStep(
-					acc,
-					(m) => m.contextAfter,
-					key,
-					(m, contextAfter) => ({ ...m, contextAfter }),
-					fetch,
-				)
-	})
-}
-
-const requestTrace = (step: Step, log: LogRecord): Step => {
-	const traceId = log.traceId
-	if (traceId === undefined || traceId === "" || !isShowing(step.model, "trace")) return step
-	const { pinnedNamespace } = step.model
-	const logsKey = requestKey(step.model.orgId, "listLogs", {
-		data: traceLogsInput(traceId, log.timestamp, pinnedNamespace),
-	})
-	const spansKey = requestKey(step.model.orgId, "getSpanHierarchy", {
-		data: { traceId, timestamp: log.timestamp },
-	})
-	const withLogs = slotStep(
-		step,
-		(m) => m.traceLogs,
-		logsKey,
-		(m, traceLogs) => ({ ...m, traceLogs }),
-		FetchTraceLogs({ key: logsKey, traceId, timestamp: log.timestamp, pinnedNamespace }),
-	)
-	return slotStep(
-		withLogs,
-		(m) => m.traceSpans,
-		spansKey,
-		(m, traceSpans) => ({ ...m, traceSpans }),
-		FetchTraceSpans({ key: spansKey, traceId, timestamp: log.timestamp }),
-	)
-}
-
-/** The panels on show ask for what they read: once per input, and again when the log changes. */
-export const requestPanels = (model: Model): Step => {
-	const log = model.log
-	if (log === null) return { model, commands: [] }
-	return requestTrace(requestContext({ model, commands: [] }, log), log)
-}

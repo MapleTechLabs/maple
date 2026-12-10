@@ -15,7 +15,7 @@
 // Import the `@maple/query-engine/datetime` leaf, never the package root — the
 // root barrel pulls the drivers and would bloat every bundle that touches `cn`.
 
-import { parseWarehouseDateTime } from "@maple/query-engine/datetime"
+import { parseWarehouseDateTime } from "@maple/query-client/datetime"
 
 import { EMPTY_VALUE } from "./empty-value"
 import { String as Str } from "effect"

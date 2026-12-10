@@ -36,7 +36,7 @@ export const serviceDeploysNewestFirst = (
 				CH.compile(
 					CH.serviceDeploymentsQuery({
 						serviceName: service,
-						environments: environment === undefined ? undefined : [environment],
+						...(environment === undefined ? undefined : { environments: [environment] }),
 						minutePrecision: false,
 						limit: 100,
 					}),
@@ -185,7 +185,7 @@ export const rejectBoundsWithDeploy = (params: {
 		: Effect.fail(
 				new McpInvalidInputError({
 					message: `\`since_deploy\` sets both windows from the deploy, so it cannot be combined with ${Arr.join(extra, ", ")}. Drop one or the other.`,
-					parameter: extra[0],
+					...(extra[0] === undefined ? undefined : { parameter: extra[0] }),
 				}),
 			)
 }

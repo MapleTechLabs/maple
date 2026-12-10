@@ -1,5 +1,74 @@
 # @maple/cli
 
+## 0.6.4
+
+### Patch Changes
+
+- Updated dependencies [6d3cab7]
+- Updated dependencies [de6ecda]
+- Updated dependencies [4d8088d]
+    - @maple-dev/effect-sdk@0.18.0
+
+## 0.6.3
+
+### Patch Changes
+
+- Updated dependencies [6794ee4]
+- Updated dependencies [0f0d253]
+    - @maple-dev/effect-sdk@0.17.2
+
+## 0.6.2
+
+### Patch Changes
+
+- Updated dependencies [edb4a4c]
+- Updated dependencies [c50dd39]
+- Updated dependencies [c50dd39]
+    - @maple-dev/effect-sdk@0.17.1
+
+## 0.6.1
+
+### Patch Changes
+
+- Updated dependencies [01a97f2]
+    - @maple-dev/effect-sdk@0.17.0
+
+## 0.6.0
+
+### Minor Changes
+
+- 6cfae23: New `maple sourcemaps inject <dir>` and `maple sourcemaps upload <dir>`. `inject` gives every built JS file that has a source map a debug id (derived from the file and its map, so re-running changes nothing), registers it on the file's first line so errors thrown while the file loads still carry it, and writes it into the map; `--dry-run` reports without writing. Maps outside the build directory are never touched. `upload` sends each map to the logged-in workspace, once per JS file that uses it, matched by debug id or by `--service`, `--release` (defaults to the build directory's git commit) and the file path, with `--url-prefix` for the path the files are served under. Maps over 10 MiB (the largest Maple can symbolicate with) and index maps (`sections`) are skipped with a warning, and a run that uploads nothing fails.
+
+## 0.5.0
+
+### Minor Changes
+
+- 21b116c: Your coding agent can now set Maple up for you. Copy the agent prompt on the dashboard's connect step: it carries a single-use handoff code that signs the CLI in once (`MAPLE_API_URL=<api> MAPLE_HANDOFF=<code> maple auth login`, or the same variables on the install script). `maple onboarding report <stage> <status>` shows the agent's progress on the connect step, `maple onboarding keys` prints the ingest endpoint and public key, and `maple onboarding verify --service <name> --env <environment>` waits for a trace from that service and environment.
+
+### Patch Changes
+
+- 6cb8beb: Refusals that are yours to fix no longer count as CLI failures in telemetry: `maple checkpoint` while another checkpoint or restore holds the store, a `maple start` flag or environment variable it cannot use, and a login that was denied, expired, used a spent handoff code or a token the API refused. `maple get|post|...` still records a 4xx answer, but its request span no longer closes as an error. Messages and exit codes are unchanged.
+- bea666e: `maple start` under a supervisor (Docker, systemd, launchd) no longer reports the same refusal on every restart. A flag or environment variable it cannot use (a short `MAPLE_LOCAL_ACCESS_TOKEN`, a bad `--host`) now exits 78 like a dirty or stale store, so a supervisor that honours it stops retrying. A refusal is reported once a day while it repeats, even when the restarts are far apart; the backoff still applies only to tight loops.
+- Updated dependencies [a49f40c]
+- Updated dependencies [0aec646]
+- Updated dependencies [7601363]
+    - @maple-dev/effect-sdk@0.16.0
+
+## 0.4.0
+
+### Minor Changes
+
+- f794daa: `maple promql '<query>'` runs PromQL over your metrics from the terminal, against the local store or a hosted workspace. `--since` / `--start` / `--end` pick the window, `--step` the resolution and `--instant` evaluates once at its end. `--format table` prints each series with its last value, min, average, max and a sparkline; a syntax error points at its position. `maple promql metrics [filter]` lists the Prometheus metric names a query can select.
+- 151ff30: Add `maple get`, `maple post`, `maple put`, `maple patch` and `maple api <method>` to call any Maple API endpoint as the logged-in user. `-d key=value` (or `key:=<json>`, with `a[b]` nesting) builds the query string or JSON body, `-H` adds headers, `--input` sends a raw JSON body, and `-i` prints the response status and headers.
+
+### Patch Changes
+
+- Updated dependencies [817980c]
+- Updated dependencies [e604502]
+- Updated dependencies [b7842dd]
+- Updated dependencies [dcb4277]
+    - @maple-dev/effect-sdk@0.15.0
+
 ## 0.3.6
 
 ### Patch Changes

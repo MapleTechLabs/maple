@@ -6,7 +6,7 @@ import type {
 	SearchConsoleQueryRow,
 } from "@maple/domain/http"
 import { Array as Arr, String as Str } from "effect"
-import type { SearchMetrics } from "../page/analytics/search-metrics"
+import type { SearchMetrics } from "../pages/analytics/search-metrics"
 
 type QueryRow = typeof SearchConsoleQueryRow.Type
 type Point = typeof SearchConsolePoint.Type
@@ -209,6 +209,7 @@ export const OVERVIEW_SUMMARY = {
 	newSessions: 402,
 	bouncedSessions: 211,
 	identifiedSessions: 547,
+	unknownHistorySessions: 0,
 	avgDurationMs: 148_000,
 	botSessions: 0,
 	botShare: null,
@@ -228,6 +229,7 @@ export const OVERVIEW_TIMESERIES = Arr.makeBy(28, (index) => {
 		newSessions: Math.round(sessions * 0.73),
 		bouncedSessions: Math.round(sessions * 0.39),
 		identifiedSessions: sessions,
+		unknownHistorySessions: 0,
 		avgDurationMs: 148_000,
 	}
 })

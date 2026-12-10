@@ -18,7 +18,13 @@ import {
 	type StatusPageIncidentStatus,
 	StatusPageIncidentUpdateId,
 } from "@maple/primitives"
-import { StatusPageKeys, statusFitsKind, type StatusPageOverlayEntry } from "@maple/domain/status-page"
+import {
+	incidentTransitionIssue,
+	StatusPageKeys,
+	statusFitsKind,
+	type StatusPageOverlayEntry,
+	isResolvedStatus as isResolved,
+} from "@maple/domain/status-page"
 import { Clock, Context, Effect, Layer, Option, Order, Schema, Array as Arr, String as Str } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
@@ -72,7 +78,13 @@ class StatusPageOverlayImportRaced extends Schema.TaggedError<StatusPageOverlayI
 	{ message: Schema.String, entryId: Schema.String },
 ) {}
 
-const isResolved = (status: StatusPageIncidentStatus) => status === "resolved" || status === "completed"
+/** The target's status changed between the import's read and its write; the import retries. */
+class StatusPageImportStatusRaced extends Schema.TaggedError<StatusPageImportStatusRaced>()(
+	"@maple/backend/status-pages/StatusPageImportStatusRaced",
+	{ message: Schema.String, entryId: Schema.String },
+) {}
+const STATUS_RACE_RETRIES = 2
+
 const decodeIncidentId = Schema.decodeUnknownOption(StatusPageIncidentId)
 
 export interface PageScope {
@@ -87,6 +99,9 @@ interface TargetIncident {
 	readonly status: StatusPageIncidentStatus
 	readonly impact: StatusPageIncidentImpact
 	readonly resolvedAt: number | null
+	readonly scheduledStart: number | null
+	readonly scheduledEnd: number | null
+	readonly updatedAt: number
 }
 
 const targetColumns = PG.from(StatusPageIncidents).select(($) => ({
@@ -95,6 +110,9 @@ const targetColumns = PG.from(StatusPageIncidents).select(($) => ({
 	status: $.status,
 	impact: $.impact,
 	resolvedAt: $.resolvedAt,
+	scheduledStart: $.scheduledStart,
+	scheduledEnd: $.scheduledEnd,
+	updatedAt: $.updatedAt,
 }))
 
 /** The real incident an entry targets, if it still exists on this page. */
@@ -145,23 +163,48 @@ const applyToIncident = (db: MapleDb, scope: PageScope, entry: StatusPageOverlay
 		const target = yield* findTarget(db, scope, entry)
 		if (Option.isSome(target)) {
 			const existing = target.value
-			// Null keeps the current value; a status from the other lifecycle is ignored.
+			const now = yield* Clock.currentTimeMillis
+			const allowedAt = (at: number) =>
+				entry.status !== null &&
+				incidentTransitionIssue(existing.kind, existing.status, entry.status, {
+					scheduledStart: existing.scheduledStart,
+					scheduledEnd: existing.scheduledEnd,
+					now: at,
+				}) === null
+			// Judged when posted, so a late import keeps a valid start; a change that only held
+			// then reaches the row only if nothing touched it since. A refused one still posts its words.
+			const allowedWhenPosted = allowedAt(Math.min(entry.at, now))
 			const status =
-				entry.status !== null && statusFitsKind(existing.kind, entry.status)
+				entry.status !== null &&
+				(allowedAt(now) || (allowedWhenPosted && existing.updatedAt <= entry.at))
 					? entry.status
 					: existing.status
-			yield* db.run(
+			const recordedStatus = entry.status !== null && allowedWhenPosted ? entry.status : status
+			const written = yield* db.run(
 				PG.update(StatusPageIncidents)
 					.set({
 						status,
 						impact: entry.impact ?? existing.impact,
 						resolvedAt: isResolved(status) ? (existing.resolvedAt ?? entry.at) : null,
-						updatedAt: entry.at,
+						// Never moves back: an older entry must not make a newer change look stale.
+						updatedAt: Math.max(existing.updatedAt, entry.at),
 						...(entry.title === null ? undefined : { title: entry.title }),
 					})
-					.where(($) => [$.orgId.eq(scope.orgId), $.id.eq(existing.id)]),
+					// Compare-and-set on what was read: any concurrent post or sweep retries this.
+					.where(($) => [
+						$.orgId.eq(scope.orgId),
+						$.id.eq(existing.id),
+						$.status.eq(existing.status),
+						$.updatedAt.eq(existing.updatedAt),
+					])
+					.returning("id"),
 			)
-			return { incidentId: existing.id, status }
+			if (written.length === 0)
+				return yield* new StatusPageImportStatusRaced({
+					message: `Incident ${existing.id} changed while importing entry ${entry.id}`,
+					entryId: entry.id,
+				})
+			return { incidentId: existing.id, status: recordedStatus }
 		}
 		// No target (or it is gone): open an incident rather than lose the customer's words.
 		const id = StatusPageIncidentId.make(randomUUID())
@@ -226,10 +269,31 @@ export const importEntry = (db: MapleDb, scope: PageScope, entry: StatusPageOver
 			}),
 		)
 		.pipe(
+			Effect.retry({
+				times: STATUS_RACE_RETRIES,
+				while: (error) => error._tag === "@maple/backend/status-pages/StatusPageImportStatusRaced",
+			}),
 			Effect.as(true),
-			Effect.catchTag("@maple/backend/status-pages/StatusPageOverlayImportRaced", () =>
-				Effect.succeed(false),
-			),
+			// Still racing after the retries: the key stays in KV and the next run imports it.
+			Effect.catchTags({
+				"@maple/backend/status-pages/StatusPageOverlayImportRaced": () => Effect.succeed(false),
+				// Not a duplicate import: the incident kept changing, so say so before the next run tries again.
+				"@maple/backend/status-pages/StatusPageImportStatusRaced": (error) =>
+					Effect.annotateCurrentSpan({
+						"maple.status_page.import_status_raced": error.entryId,
+					}).pipe(
+						Effect.andThen(
+							Effect.logWarning("Status page overlay import lost every status race").pipe(
+								Effect.annotateLogs({
+									"maple.status_page.id": scope.pageId,
+									"maple.status_page.entry_id": error.entryId,
+									"maple.status_page.race_retries": STATUS_RACE_RETRIES,
+								}),
+							),
+						),
+						Effect.as(false),
+					),
+			}),
 		)
 
 const toDbError = makePersistenceErrorMapper(StatusPagePublishDbError, "Status page overlay import failed")

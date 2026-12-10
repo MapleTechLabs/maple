@@ -44,7 +44,7 @@ const parts = (s: string) => s.split(/(`[^`]+`)/g).filter(Boolean);
 	{
 		promises.map((p) => (
 			<li class="bg-bg p-6 md:p-7">
-				<h3 class="text-[15px] font-medium tracking-[-0.01em] text-fg">{p.title}</h3>
+				<h3 class="text-[15px] font-medium text-fg">{p.title}</h3>
 				<p class="mt-2.5 text-[13px] leading-relaxed text-fg-muted">
 					{parts(p.body).map((t) =>
 						t.startsWith("`") ? (

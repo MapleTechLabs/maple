@@ -10,9 +10,10 @@ import type {
 	QueryResultContract,
 	QuerySet,
 } from "@maple/query-model"
-import type { RawSqlDataSource } from "./access"
+import type { PromqlDataSource, RawSqlDataSource } from "./access"
 import type { WidgetDataSourceTransformV2 } from "./shared/transform"
 import type {
+	PromqlWidgetDataSource,
 	QueryWidgetDataSource,
 	RawSqlWidgetDataSource,
 	RouteWidgetDataSource,
@@ -101,6 +102,20 @@ export const makeRawSqlDataSource = (input: RawSqlDataSourceInput): typeof RawSq
 	...(!(input.transform === undefined) ? { transform: input.transform } : undefined),
 })
 
+export interface PromqlDataSourceInput extends PromqlDataSource {
+	readonly transform?: WidgetDataSourceTransform
+}
+
+/** A widget backed by a PromQL query over the metric tables. */
+export const makePromqlDataSource = (input: PromqlDataSourceInput): typeof PromqlWidgetDataSource.Type => ({
+	kind: "promql",
+	query: input.query,
+	...(!(input.legendFormat === undefined) ? { legendFormat: input.legendFormat } : undefined),
+	...(!(input.minStepSeconds === undefined) ? { minStepSeconds: input.minStepSeconds } : undefined),
+	...(!(input.displayType === undefined) ? { displayType: input.displayType } : undefined),
+	...(!(input.transform === undefined) ? { transform: input.transform } : undefined),
+})
+
 /**
  * A widget backed by one of the curated fixed routes (`service_overview`, …).
  *
@@ -142,23 +157,23 @@ export const PRODUCT_EVENTS_FUNNEL_ENDPOINT = "product_events_funnel"
 
 /**
  * The stored `display.funnel` definition of a product-event funnel widget —
- * what `makeProductEventsFunnelDataSource` reads.
+ * what `makeProductEventsFunnelDataSource` reads. As decoded from storage, an unset option may be undefined.
  */
 export interface ProductEventsFunnelDefinition {
 	readonly steps: ReadonlyArray<FunnelStep>
-	readonly keyBy?: FunnelKeyBy
-	readonly windowSeconds?: number
+	readonly keyBy?: FunnelKeyBy | undefined
+	readonly windowSeconds?: number | undefined
 	/** Split the funnel by a dimension: the widget draws one bar per group per step. */
-	readonly breakdownBy?: FunnelBreakdownBy
+	readonly breakdownBy?: FunnelBreakdownBy | undefined
 	/** Narrow the population to persons with a session matching these dimensions. */
-	readonly filters?: FunnelPopulationFilters
+	readonly filters?: FunnelPopulationFilters | undefined
 	/**
 	 * Drawn as descending bars (default) or the step-by-step drop-off view,
 	 * which also fetches timing and leavers. With a `breakdownBy` the drop-off
 	 * view draws one hatched cap per group and no timing or leavers: those are
 	 * per-step totals, not per-group ones, and the route leaves them out.
 	 */
-	readonly variant?: FunnelVariant
+	readonly variant?: FunnelVariant | undefined
 }
 
 /**
@@ -196,17 +211,17 @@ export const makeProductEventsFunnelDataSource = (
 
 export const PRODUCT_EVENTS_PATHS_ENDPOINT = "product_events_paths"
 
-/** The stored `display.paths` definition — what `makeProductEventsPathsDataSource` reads. */
+/** The stored `display.paths` definition — what `makeProductEventsPathsDataSource` reads; unset options may be undefined. */
 export interface ProductEventsPathsDefinition {
 	readonly anchor: PathsAnchor
-	readonly direction?: PathsDirection
-	readonly depth?: number
-	readonly branches?: number
-	readonly keyBy?: FunnelKeyBy
-	readonly windowSeconds?: number
-	readonly include?: PathsInclude
-	readonly exclude?: ReadonlyArray<string>
-	readonly filters?: FunnelPopulationFilters
+	readonly direction?: PathsDirection | undefined
+	readonly depth?: number | undefined
+	readonly branches?: number | undefined
+	readonly keyBy?: FunnelKeyBy | undefined
+	readonly windowSeconds?: number | undefined
+	readonly include?: PathsInclude | undefined
+	readonly exclude?: ReadonlyArray<string> | undefined
+	readonly filters?: FunnelPopulationFilters | undefined
 }
 
 /**

@@ -37,7 +37,7 @@ const spanRow = (spanName: string) => ({
 	timestamp: `${chTime(TRACE_MS)}.000000000`,
 })
 
-const isSpanSearch = (sql: string) => /\bFROM traces\b/.test(sql) && Str.includes("min(ts)")(sql)
+const isSpanSearch = (sql: string) => /\bFROM traces\b/.test(sql) && Str.includes("minOrNull(ts)")(sql)
 const isProbe = (sql: string) => Str.includes("FROM trace_index")(sql) && !/\bFROM traces\b/.test(sql)
 
 let rt: EvalRuntime
@@ -264,8 +264,8 @@ describe("inspect_trace without a timestamp", () => {
 			"cache.result": "hit",
 		})
 		const text = markdown(result)
-		expect(text).toContain("cache.result=hit")
-		expect(text).not.toContain("http.route=/orders")
+		expect(text).toContain('cache.result="hit"')
+		expect(text).not.toContain("http.route=")
 	})
 })
 

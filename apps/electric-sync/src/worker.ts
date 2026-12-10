@@ -22,7 +22,7 @@ const props = Effect.gen(function* () {
 		...mapleWorkerProps("electric-sync", stack),
 		workersDev: true,
 		// Custom domain, not a zone route: routes create no DNS, so pr hosts would NXDOMAIN.
-		domain: domains.sync,
+		...(domains.sync === undefined ? undefined : { domain: domains.sync }),
 		env: yield* resolveWorkerEnv("electric-sync", electricSyncConfiguredEnv(stage, region, domains)),
 	}
 })
@@ -62,6 +62,7 @@ export default class ElectricSync extends Cloudflare.Worker<ElectricSync>()(
 			Effect.gen(function* () {
 				const scope = yield* Scope.make()
 				return yield* HttpRouter.toHttpEffect(AppLive).pipe(Scope.provide(scope))
+				// oxlint-disable-next-line maple/no-effect-or-die -- a router that cannot be built cannot serve any request
 			}).pipe(Effect.orDie),
 		)
 

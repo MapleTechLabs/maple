@@ -9,7 +9,7 @@
  * `calc()` products are folded, and logical properties (`padding-inline`) are
  * spelled out as the physical pairs older clients understand.
  *
- * Input is the markup Foldkit's static render emits: double-quoted attributes
+ * Input is the markup `templates/render.ts` emits: double-quoted attributes
  * with `"` always escaped, so a start-tag regex is exact rather than a guess.
  * Anything the inliner cannot resolve throws instead of shipping a raw
  * `var()` or an unknown class to a recipient.

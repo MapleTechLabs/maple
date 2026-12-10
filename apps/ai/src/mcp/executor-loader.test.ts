@@ -5,6 +5,7 @@ import { AfterResponse } from "@maple/backend/platform/after-response"
 import { SandboxFetcher } from "@maple/backend/platform/bindings"
 import { HttpRouter } from "effect/http"
 import { Env } from "@maple/backend/platform/Env"
+import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
 import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsService"
@@ -143,6 +144,7 @@ const mcpClient = async (
 		Layer.provideMerge(loader),
 		Layer.provideMerge(services),
 		Layer.provideMerge(afterResponse),
+		Layer.provideMerge(EdgeCacheServiceLive),
 	)
 	const { handler, dispose } = HttpRouter.toWebHandler(routes, { disableLogger: true })
 	const send = (
@@ -179,7 +181,6 @@ const mcpClient = async (
 }
 
 const toolCall = { authorized: true, params: { name: "list_services", arguments: {} } }
-const builtHeader = (response: Response) => response.headers.get("x-maple-ai-mcp-tools-built")
 
 describe("McpToolExecutorLoader", () => {
 	it("lists tools without the tool graph, and builds it once, on the first tools/call", async () => {
@@ -208,9 +209,8 @@ describe("McpToolExecutorLoader", () => {
 			expect({
 				statuses: [first.status, second.status],
 				text: called.result.content[0]?.text,
-				built: [builtHeader(first), builtHeader(second)],
 				...counts(),
-			}).toEqual({ statuses: [200, 200], text: "ok", built: ["1", null], imports: 1, builds: 1 })
+			}).toEqual({ statuses: [200, 200], text: "ok", imports: 1, builds: 1 })
 		} finally {
 			await dispose()
 		}
@@ -227,13 +227,11 @@ describe("McpToolExecutorLoader", () => {
 				statuses: [failed.status, retried.status],
 				failedError: failedBody.error,
 				cacheControl: failed.headers.get("cache-control"),
-				built: [builtHeader(failed), builtHeader(retried)],
 				...counts(),
 			}).toEqual({
 				statuses: [503, 200],
 				failedError: "service_unavailable",
 				cacheControl: "no-store",
-				built: [null, "1"],
 				imports: 2,
 				builds: 2,
 			})
@@ -258,14 +256,12 @@ describe("McpToolExecutorLoader", () => {
 				beforeDrain,
 				deferred,
 				deferredOnceBuilt,
-				built: builtHeader(called),
 				...counts(),
 			}).toEqual({
 				statuses: [200, 200, 200],
 				beforeDrain: { imports: 0, builds: 0 },
 				deferred: 1,
 				deferredOnceBuilt: 0,
-				built: null,
 				imports: 1,
 				builds: 1,
 			})
@@ -294,13 +290,11 @@ describe("McpToolExecutorLoader", () => {
 			const [, called] = await Promise.all([prewarm, call])
 			expect({
 				status: called.status,
-				built: builtHeader(called),
 				builtWhileWaiting,
 				kinds: observed.kinds(),
 				...counts(),
 			}).toEqual({
 				status: 200,
-				built: null,
 				builtWhileWaiting: { imports: 1, builds: 1 },
 				kinds: ["prewarm"],
 				imports: 1,
@@ -324,13 +318,11 @@ describe("McpToolExecutorLoader", () => {
 				statuses: [initialized.status, called.status],
 				deferred,
 				afterFailure,
-				built: builtHeader(called),
 				...counts(),
 			}).toEqual({
 				statuses: [200, 200],
 				deferred: 1,
 				afterFailure: { imports: 1, builds: 1 },
-				built: "1",
 				imports: 2,
 				builds: 2,
 			})

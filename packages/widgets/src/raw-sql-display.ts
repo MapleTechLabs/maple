@@ -26,4 +26,4 @@ export const RawSqlDisplayType = Schema.Literals([
 	"funnel",
 	"hbar",
 ])
-export type RawSqlDisplayType = Schema.Schema.Type<typeof RawSqlDisplayType>
+export type RawSqlDisplayType = typeof RawSqlDisplayType.Type

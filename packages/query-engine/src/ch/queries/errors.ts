@@ -3,11 +3,12 @@
 // DSL-based query definitions for error aggregation and timeseries.
 
 import { finiteOrZero } from "./format"
-import { edgeCondition, utcInteriorConditions } from "./rollup-splice"
+import { likeLiteral } from "../like"
+import { edgeCondition, hourGrain, utcInteriorConditions } from "./rollup-splice"
 import * as CH from "@maple-dev/effect-orm/expr"
 // From the root, not `/expr`: these overloads take a `CHQuery`, keeping the
 // subquery's params, table names and column types checked.
-import { exists, inSubquery } from "@maple-dev/effect-orm/clickhouse"
+import { inSubquery } from "@maple-dev/effect-orm/clickhouse"
 import { defineCondFn, param } from "@maple-dev/effect-orm/clickhouse"
 import {
 	from,
@@ -20,7 +21,7 @@ import type { ColumnDefs } from "@maple-dev/effect-orm/clickhouse"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import { unionAll, type CHUnionQuery } from "@maple-dev/effect-orm/clickhouse"
 import type { SpanId, TraceId } from "@maple/domain"
-import { Schema, type DateTime, Array as Arr, String as Str } from "effect"
+import { Schema, type DateTime, Array as Arr } from "effect"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import {
 	asDateTime64,
@@ -38,12 +39,14 @@ import {
 	type FacetOutput,
 } from "./query-helpers"
 import { deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
-import { httpDisplaySpanName } from "../../traces-shared"
+import type { AttributeFilter } from "@maple/domain/query-engine"
+import type { AttributeIndexMode } from "../../capabilities"
+import { buildAttrFilterCondition, httpDisplaySpanName } from "../../traces-shared"
 import { CHNumber } from "../schema"
 import { DateTimeUtcFromWarehouse } from "../../datetime"
 
 function errorEventsTableForRecentScan(opts: {
-	fingerprintHashes?: readonly string[]
+	fingerprintHashes?: readonly string[] | undefined
 }): typeof Datasources.errorEvents | typeof Datasources.errorEventsByTime {
 	// Fingerprint-filtered lookups align with error_events' key
 	// (OrgId, FingerprintHash, Timestamp). Broad recent-window scans align with
@@ -89,14 +92,14 @@ const fingerprintHashIn = (expr: CH.Expr<number>, hashes: readonly string[]) => 
  * columns on the error-events tables, so they lower to a straight IN list.
  */
 export interface ErrorsSharedFilters {
-	services?: readonly string[]
-	deploymentEnvs?: readonly string[]
-	errorLabels?: readonly string[]
-	serviceVersions?: readonly string[]
-	excludedServices?: readonly string[]
-	excludedDeploymentEnvs?: readonly string[]
-	excludedErrorLabels?: readonly string[]
-	excludedServiceVersions?: readonly string[]
+	services?: readonly string[] | undefined
+	deploymentEnvs?: readonly string[] | undefined
+	errorLabels?: readonly string[] | undefined
+	serviceVersions?: readonly string[] | undefined
+	excludedServices?: readonly string[] | undefined
+	excludedDeploymentEnvs?: readonly string[] | undefined
+	excludedErrorLabels?: readonly string[] | undefined
+	excludedServiceVersions?: readonly string[] | undefined
 }
 
 /**
@@ -179,10 +182,10 @@ export const UNEXPECTED_IDENTITY_MARKERS: readonly string[] = [
 ]
 
 export interface ErrorsByTypeOpts extends ErrorsSharedFilters {
-	rootOnly?: boolean
-	fingerprintHashes?: readonly string[]
-	unexpectedIdentity?: UnexpectedIdentityFilter
-	limit?: number
+	rootOnly?: boolean | undefined
+	fingerprintHashes?: readonly string[] | undefined
+	unexpectedIdentity?: UnexpectedIdentityFilter | undefined
+	limit?: number | undefined
 }
 
 export interface ErrorsByTypeOutput {
@@ -235,12 +238,9 @@ export function errorsByTypeQuery(opts: ErrorsByTypeOpts) {
 		.format("JSON")
 }
 
-/** A namespace prefix is a literal, so its `%`/`_` must not act as LIKE wildcards. */
-const likeLiteral = (value: string): string => Str.replace(/[\\%_]/g, "\\$&")(value)
-
 export interface ErrorsTimeseriesOpts {
 	fingerprintHash: string
-	services?: readonly string[]
+	services?: readonly string[] | undefined
 }
 
 export interface ErrorsTimeseriesOutput {
@@ -287,7 +287,7 @@ export const ErrorsSparkOutputSchema = Schema.Struct({
 	bucket: DateTimeUtcFromWarehouse,
 	count: CHNumber,
 })
-export type ErrorsSparkOutput = Schema.Schema.Type<typeof ErrorsSparkOutputSchema>
+export type ErrorsSparkOutput = typeof ErrorsSparkOutputSchema.Type
 
 export function errorsSparkQuery(opts: ErrorsSparkOpts) {
 	return from(Datasources.errorEvents)
@@ -325,7 +325,10 @@ const TREE_SPAN_ATTR_KEYS = [
 	"server.address",
 	"net.peer.name",
 	"url.path",
+	"url.template",
 	"http.target",
+	// What the sender hid: the header says "path redacted" instead of showing a bare host.
+	"maple.redacted.keys",
 	"http.status_code",
 	"http.response.status_code",
 	"cache.system",
@@ -380,7 +383,7 @@ export const SPAN_HIERARCHY_MAX_SPANS = 5_000
 
 export interface SpanHierarchyOpts {
 	traceId: string
-	spanId?: string
+	spanId?: string | undefined
 	/** Override the default cap for callers that fetch one sentinel row. */
 	limit?: number
 	/**
@@ -663,31 +666,33 @@ export function recentTraceTimeProbeQuery(opts: { traceId: string; endBounded?: 
 // the whole window through the same union.
 
 export interface TracesDurationStatsOpts {
-	serviceName?: string
-	spanName?: string
-	hasError?: boolean
-	minDurationMs?: number
-	maxDurationMs?: number
-	httpMethod?: string
-	httpStatusCode?: string
-	deploymentEnv?: string
+	serviceName?: string | undefined
+	spanName?: string | undefined
+	hasError?: boolean | undefined
+	minDurationMs?: number | undefined
+	maxDurationMs?: number | undefined
+	httpMethod?: string | undefined
+	httpStatusCode?: string | undefined
+	deploymentEnv?: string | undefined
 	namespace?: string
 	/**
 	 * Multi-value spellings, compiled to `IN (...)` against trace_list_mv's
 	 * pre-extracted columns. Each wins over its scalar counterpart when non-empty.
 	 */
-	serviceNames?: readonly string[]
-	spanNames?: readonly string[]
-	httpMethods?: readonly string[]
-	httpStatusCodes?: readonly string[]
-	deploymentEnvs?: readonly string[]
-	namespaces?: readonly string[]
-	matchModes?: {
-		serviceName?: "contains"
-		spanName?: "contains"
-		deploymentEnv?: "contains"
-		serviceNamespace?: "contains"
-	}
+	serviceNames?: readonly string[] | undefined
+	spanNames?: readonly string[] | undefined
+	httpMethods?: readonly string[] | undefined
+	httpStatusCodes?: readonly string[] | undefined
+	deploymentEnvs?: readonly string[] | undefined
+	namespaces?: readonly string[] | undefined
+	matchModes?:
+		| {
+				serviceName?: "contains" | undefined
+				spanName?: "contains" | undefined
+				deploymentEnv?: "contains" | undefined
+				serviceNamespace?: "contains" | undefined
+		  }
+		| undefined
 	/** Read only `trace_list_mv`: for clusters that have not applied migration 0034. */
 	rawOnly?: boolean
 }
@@ -741,8 +746,8 @@ function traceFacetDimensionConditions(
  */
 export function canUseTraceFacetsRollup(
 	opts: TracesDurationStatsOpts & {
-		readonly attributeFilterKey?: string
-		readonly resourceFilterKey?: string
+		readonly attributeFilterKey?: string | undefined
+		readonly resourceFilterKey?: string | undefined
 	},
 ): boolean {
 	return (
@@ -753,6 +758,16 @@ export function canUseTraceFacetsRollup(
 		!opts.resourceFilterKey
 	)
 }
+
+/**
+ * The first hour `trace_facets_hourly` answers: the window's first whole hour, or the oldest
+ * day the rollup's TTL surely still holds, whichever is later. Epoch arithmetic keeps it in UTC.
+ */
+const TRACE_FACETS_ROLLUP_START = `greatest(${hourGrain.firstFullBucket}, toDateTime(intDiv(toUnixTimestamp(now()), 86400) * 86400 - ${(Datasources.TRACE_FACETS_HOURLY_RETENTION_DAYS - 1) * 86400}))`
+
+/** `trace_list_mv` rows the rollup does not answer: its expired hours and the partial end hours. */
+const traceFacetsRawEdgeCondition = (): CH.Condition =>
+	CH.rawCond(`(Timestamp < ${TRACE_FACETS_ROLLUP_START} OR Timestamp >= ${hourGrain.endFloor})`)
 
 /** `trace_list_mv` rows in the window, narrowed to the partial end hours when the rollup has the rest. */
 function traceListWindowConditions(
@@ -766,7 +781,7 @@ function traceListWindowConditions(
 		...traceFacetDimensionConditions($, opts),
 		CH.when(opts.minDurationMs, (v: number) => $.Duration.gte(v * 1000000)),
 		CH.when(opts.maxDurationMs, (v: number) => $.Duration.lte(v * 1000000)),
-		CH.whenTrue(canUseTraceFacetsRollup(opts), () => edgeCondition("Timestamp")),
+		CH.whenTrue(canUseTraceFacetsRollup(opts), traceFacetsRawEdgeCondition),
 	]
 }
 
@@ -776,7 +791,9 @@ function traceFacetsHourlyInteriorConditions(
 ) {
 	return [
 		$.OrgId.eq(orgIdParam),
-		...utcInteriorConditions($.Hour),
+		// The exact complement of `traceFacetsRawEdgeCondition`.
+		$.Hour.gte(CH.rawExpr(TRACE_FACETS_ROLLUP_START, T.dateTime)),
+		$.Hour.lt(CH.rawExpr(hourGrain.endFloor, T.dateTime)),
 		...traceFacetDimensionConditions($, opts),
 	]
 }
@@ -838,14 +855,15 @@ export type TracesFacetDimension =
 	| "serviceNamespace"
 
 export interface TracesFacetsOpts extends TracesDurationStatsOpts {
-	attributeFilterKey?: string
-	attributeFilterValue?: string
-	attributeFilterValueMatchMode?: "contains"
-	resourceFilterKey?: string
-	resourceFilterValue?: string
-	resourceFilterValueMatchMode?: "contains"
+	attributeFilterKey?: string | undefined
+	attributeFilterValue?: string | undefined
+	attributeFilterValueMatchMode?: "contains" | undefined
+	resourceFilterKey?: string | undefined
+	resourceFilterValue?: string | undefined
+	resourceFilterValueMatchMode?: "contains" | undefined
+	attributeIndexMode?: AttributeIndexMode
 	/** When set, compile only this dimension's UNION branch (single-list consumers). */
-	facet?: TracesFacetDimension
+	facet?: TracesFacetDimension | undefined
 }
 
 export type TracesFacetsOutput = FacetOutput
@@ -858,57 +876,57 @@ type StringColumn<Cols extends ColumnDefs> = {
 }[keyof Cols & string]
 
 export function tracesFacetsQuery(opts: TracesFacetsOpts): CHUnionQuery<TracesFacetsOutput> {
+	const attrTraceSubquery = (
+		mapName: "SpanAttributes" | "ResourceAttributes",
+		key: string,
+		value: string | undefined,
+		matchMode: "contains" | undefined,
+	) => {
+		const filter: AttributeFilter = {
+			key,
+			value: value ?? "",
+			mode: matchMode === "contains" ? "contains" : "equals",
+		}
+		// Do not apply the outer root service filter here: the matching attribute may live
+		// on a downstream span owned by another service within the same trace.
+		return from(Datasources.traces)
+			.select((t) => ({ traceId: t.TraceId }))
+			.where((t) => [
+				t.OrgId.eq(orgIdParam),
+				t.Timestamp.gte(param.dateTime("startTime")),
+				t.Timestamp.lte(param.dateTime("endTime")),
+				buildAttrFilterCondition(filter, mapName, opts.attributeIndexMode),
+			])
+	}
+
 	const rawWhere = (
 		$: ColumnAccessor<typeof Datasources.traceListMv.columns>,
 	): Array<CH.Condition | undefined> => {
 		const conditions: Array<CH.Condition | undefined> = traceListWindowConditions($, opts)
 
-		// Attribute filter EXISTS subqueries (correlated — references outer TraceId)
 		if (opts.attributeFilterKey) {
-			const attrCol = CH.mapGet(
-				CH.dynamicColumn<Record<string, string>>("t_attr.SpanAttributes"),
-				opts.attributeFilterKey,
-			)
-			const matchCond =
-				opts.attributeFilterValueMatchMode === "contains"
-					? CH.positionCaseInsensitive(attrCol, CH.lit(opts.attributeFilterValue ?? "")).gt(0)
-					: attrCol.eq(opts.attributeFilterValue ?? "")
 			conditions.push(
-				exists(
-					from(Datasources.traces, "t_attr")
-						.select(() => ({ _: CH.lit(1) }))
-						.where(($) => [
-							CH.dynamicColumn("t_attr.TraceId").eq(CH.outerRef("TraceId")),
-							// Typed so the compiler sees the subquery's tenant filter.
-							$.OrgId.eq(orgIdParam),
-							CH.dynamicColumn("t_attr.Timestamp").gte(param.dateTimeString("startTime")),
-							CH.dynamicColumn("t_attr.Timestamp").lte(param.dateTimeString("endTime")),
-							matchCond,
-						]),
+				inSubquery(
+					$.TraceId,
+					attrTraceSubquery(
+						"SpanAttributes",
+						opts.attributeFilterKey,
+						opts.attributeFilterValue,
+						opts.attributeFilterValueMatchMode,
+					),
 				),
 			)
 		}
 		if (opts.resourceFilterKey) {
-			const resCol = CH.mapGet(
-				CH.dynamicColumn<Record<string, string>>("t_res.ResourceAttributes"),
-				opts.resourceFilterKey,
-			)
-			const matchCond =
-				opts.resourceFilterValueMatchMode === "contains"
-					? CH.positionCaseInsensitive(resCol, CH.lit(opts.resourceFilterValue ?? "")).gt(0)
-					: resCol.eq(opts.resourceFilterValue ?? "")
 			conditions.push(
-				exists(
-					from(Datasources.traces, "t_res")
-						.select(() => ({ _: CH.lit(1) }))
-						.where(($) => [
-							CH.dynamicColumn("t_res.TraceId").eq(CH.outerRef("TraceId")),
-							// Typed so the compiler sees the subquery's tenant filter.
-							$.OrgId.eq(orgIdParam),
-							CH.dynamicColumn("t_res.Timestamp").gte(param.dateTimeString("startTime")),
-							CH.dynamicColumn("t_res.Timestamp").lte(param.dateTimeString("endTime")),
-							matchCond,
-						]),
+				inSubquery(
+					$.TraceId,
+					attrTraceSubquery(
+						"ResourceAttributes",
+						opts.resourceFilterKey,
+						opts.resourceFilterValue,
+						opts.resourceFilterValueMatchMode,
+					),
 				),
 			)
 		}
@@ -995,8 +1013,8 @@ export function tracesFacetsQuery(opts: TracesFacetsOpts): CHUnionQuery<TracesFa
 }
 
 export interface ErrorsFacetsOpts extends ErrorsSharedFilters {
-	rootOnly?: boolean
-	fingerprintHashes?: readonly string[]
+	rootOnly?: boolean | undefined
+	fingerprintHashes?: readonly string[] | undefined
 }
 
 export type ErrorsFacetsOutput = FacetOutput
@@ -1078,8 +1096,8 @@ export function errorsFacetsQuery(opts: ErrorsFacetsOpts): CHUnionQuery<ErrorsFa
 }
 
 export interface ErrorsSummaryOpts extends ErrorsSharedFilters {
-	rootOnly?: boolean
-	fingerprintHashes?: readonly string[]
+	rootOnly?: boolean | undefined
+	fingerprintHashes?: readonly string[] | undefined
 }
 
 export interface ErrorsSummaryOutput {
@@ -1196,10 +1214,10 @@ export function errorsSummaryQuery(opts: ErrorsSummaryOpts) {
 }
 
 export interface ErrorIssuesOpts {
-	services?: readonly string[]
-	deploymentEnvs?: readonly string[]
-	fingerprintHashes?: readonly string[]
-	exceptionTypes?: readonly string[]
+	services?: readonly string[] | undefined
+	deploymentEnvs?: readonly string[] | undefined
+	fingerprintHashes?: readonly string[] | undefined
+	exceptionTypes?: readonly string[] | undefined
 	limit?: number
 }
 
@@ -1363,6 +1381,7 @@ export interface ErrorFingerprintsOpts {
 
 export interface ErrorFingerprintsOutput {
 	readonly fingerprintHash: string
+	readonly lastSeen: DateTime.Utc
 }
 
 /**
@@ -1370,12 +1389,15 @@ export interface ErrorFingerprintsOutput {
  * window. Backs the issue list's deployment-environment filter: the Postgres
  * `error_issues` rows carry no environment (a fingerprint spans environments),
  * so the filter intersects against the fingerprints the warehouse actually
- * observed in the selected environment.
+ * observed in the selected environment. Ranked by when each was last seen in
+ * that environment, so a truncated set keeps the fingerprints most recently seen
+ * there; the list sorts by last seen in any environment, which can differ.
  */
 export function errorFingerprintsQuery(opts: ErrorFingerprintsOpts) {
 	return from(Datasources.errorEventsByTime)
 		.select(($) => ({
 			fingerprintHash: CH.toString_($.FingerprintHash),
+			lastSeen: CH.max_($.Timestamp),
 		}))
 		.where(($) => [
 			$.OrgId.eq(orgIdParam),
@@ -1389,6 +1411,7 @@ export function errorFingerprintsQuery(opts: ErrorFingerprintsOpts) {
 				: undefined,
 		])
 		.groupBy("fingerprintHash")
+		.orderBy(["lastSeen", "desc"], ["fingerprintHash", "asc"])
 		.limit(opts.limit ?? 1000)
 		.format("JSON")
 }
@@ -1431,7 +1454,10 @@ export interface ErrorIssueSampleTracesOutput {
 	readonly durationMicros: number
 }
 
-export function errorIssueSampleTracesQuery(opts: IssueFingerprintsOpts & { limit?: number }) {
+/** `withUserId: false` projects an empty user for a cluster without migration 0057's `UserId`. */
+export function errorIssueSampleTracesQuery(
+	opts: IssueFingerprintsOpts & { limit?: number; withUserId?: boolean },
+) {
 	return from(Datasources.errorEvents)
 		.select(($) => ({
 			traceId: $.TraceId,
@@ -1440,6 +1466,9 @@ export function errorIssueSampleTracesQuery(opts: IssueFingerprintsOpts & { limi
 			timestamp: $.Timestamp,
 			exceptionMessage: $.ExceptionMessage,
 			durationMicros: CH.intDiv($.Duration, 1000),
+			deploymentEnv: $.DeploymentEnv,
+			serviceVersion: $.ServiceVersion,
+			userId: opts.withUserId === false ? CH.lit("") : $.UserId,
 		}))
 		.where(($) => [
 			$.OrgId.eq(orgIdParam),
@@ -1449,6 +1478,31 @@ export function errorIssueSampleTracesQuery(opts: IssueFingerprintsOpts & { limi
 		])
 		.orderBy(["timestamp", "desc"])
 		.limit(opts.limit ?? 25)
+		.format("JSON")
+}
+
+/** The newest occurrence in the window that carried a stack trace: the issue page's full trace. */
+export function errorIssueLatestStacktraceQuery(opts: IssueFingerprintsOpts) {
+	return from(Datasources.errorEvents)
+		.select(($) => ({
+			timestamp: $.Timestamp,
+			stacktrace: $.ExceptionStacktrace,
+			// The span behind it, read for the exception event's debug ids, and the release a map can match.
+			serviceName: $.ServiceName,
+			serviceVersion: $.ServiceVersion,
+			// Plain strings: an occurrence can carry no trace or span, and ClickHouse returns ''.
+			traceId: CH.toString_($.TraceId),
+			spanId: CH.toString_($.SpanId),
+		}))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			fingerprintHashIn($.FingerprintHash, opts.fingerprintHashes),
+			$.Timestamp.gte(utcSecondsParam("startTime")),
+			$.Timestamp.lte(utcSecondsParam("endTime")),
+			$.ExceptionStacktrace.neq(""),
+		])
+		.orderBy(["timestamp", "desc"])
+		.limit(1)
 		.format("JSON")
 }
 
@@ -1470,7 +1524,7 @@ export const ErrorIssueVersionsSinceOutputSchema = Schema.Struct({
 	serviceVersion: Schema.String,
 	count: CHNumber,
 })
-export type ErrorIssueVersionsSinceOutput = Schema.Schema.Type<typeof ErrorIssueVersionsSinceOutputSchema>
+export type ErrorIssueVersionsSinceOutput = typeof ErrorIssueVersionsSinceOutputSchema.Type
 
 export function errorIssueVersionsSinceQuery(opts: IssueFingerprintsOpts & { limit?: number }) {
 	return (
@@ -1520,10 +1574,10 @@ const httpStatusOf = (current: CH.Expr<string>, legacy: CH.Expr<string>) =>
 
 export interface ErrorDetailTracesOpts {
 	fingerprintHash: string
-	rootOnly?: boolean
-	services?: readonly string[]
+	rootOnly?: boolean | undefined
+	services?: readonly string[] | undefined
 	deploymentEnvs?: readonly string[]
-	limit?: number
+	limit?: number | undefined
 }
 
 export interface ErrorDetailTracesOutput {
@@ -1643,7 +1697,7 @@ export function errorDetailTracesQuery(opts: ErrorDetailTracesOpts) {
 
 export interface ErrorFingerprintSummaryOpts {
 	fingerprintHash: string
-	services?: readonly string[]
+	services?: readonly string[] | undefined
 }
 
 export function errorFingerprintSummaryQuery(opts: ErrorFingerprintSummaryOpts) {
@@ -1771,6 +1825,75 @@ export function errorsWindowTotalsQuery(opts: Omit<ErrorsByTypeOpts, "limit" | "
 						CH.inList($.ErrorLabel, opts.unexpectedIdentity.markerLabels),
 					)
 				: undefined,
+		])
+		.format("JSON")
+}
+
+/**
+ * One occurrence per fingerprint, the latest, for the tick's grouping key
+ * (`@maple/domain/tinybird/grouping`). `error_events` sorts by
+ * `(OrgId, FingerprintHash, Timestamp)`, so the hash list seeks.
+ */
+export function errorGroupingSamplesQuery(opts: { readonly fingerprintHashes: readonly string[] }) {
+	return from(Datasources.errorEvents)
+		.select(($) => {
+			// The latest occurrence; trace and span id settle a tie within one second, so a re-read agrees.
+			const latest = CH.concat(CH.toString_($.Timestamp), " ", $.TraceId, " ", $.SpanId)
+			return {
+				fingerprintHash: CH.toString_($.FingerprintHash),
+				serviceName: CH.argMax($.ServiceName, latest),
+				// Matches source maps uploaded by service and version, for a stack's frames.
+				serviceVersion: CH.argMax($.ServiceVersion, latest),
+				timestamp: CH.max_($.Timestamp),
+				traceId: CH.argMax($.TraceId, latest),
+				spanId: CH.argMax($.SpanId, latest),
+				exceptionType: CH.argMax($.ExceptionType, latest),
+				// The view's message precedence: the span's status message, else the event's.
+				statusMessage: CH.argMax(
+					CH.if_($.StatusMessage.eq(""), $.ExceptionMessage, $.StatusMessage),
+					latest,
+				),
+				exceptionStacktrace: CH.argMax($.ExceptionStacktrace, latest),
+			}
+		})
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			$.Timestamp.gte(utcSecondsParam("startTime")),
+			$.Timestamp.lt(utcSecondsParam("endTime")),
+			fingerprintHashIn($.FingerprintHash, opts.fingerprintHashes),
+		])
+		.groupBy("fingerprintHash")
+		.format("JSON")
+}
+
+/**
+ * The spans behind grouping samples: `error_events` keeps neither the span's name
+ * nor a `maple.fingerprint` key, and both decide a grouping key. `traces` sorts by
+ * `(OrgId, ServiceName, 5-minute bucket, TraceId)`, so services, a tight window and
+ * trace ids seek a handful of granules.
+ */
+export function errorGroupingSpansQuery(opts: {
+	readonly serviceNames: readonly string[]
+	readonly traceIds: readonly string[]
+	readonly spanIds: readonly string[]
+}) {
+	return from(Datasources.traces)
+		.select(($) => ({
+			traceId: $.TraceId,
+			spanId: $.SpanId,
+			spanName: $.SpanName,
+			spanKind: $.SpanKind,
+			spanFingerprint: $.SpanAttributes.get("maple.fingerprint"),
+			eventsName: CH.toJSONString($.EventsName),
+			eventsAttributes: CH.toJSONString($.EventsAttributes),
+		}))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			$.Timestamp.gte(utcSecondsParam("startTime")),
+			$.Timestamp.lt(utcSecondsParam("endTime")),
+			CH.inList($.ServiceName, opts.serviceNames),
+			CH.inList($.TraceId, opts.traceIds),
+			CH.inList($.SpanId, opts.spanIds),
 		])
 		.format("JSON")
 }

@@ -1,3 +1,4 @@
+import * as Policy from "@maple/domain/policy"
 // An alert evaluates the sliding window [end - W, end) at every tick, with `end`
 // on a minute, not on a multiple of W. These run the real evaluate path against
 // ClickHouse at a tick that is NOT W-aligned and compare it with the window's rows.
@@ -23,6 +24,7 @@ const tenant: TenantContext = {
 	orgId: Schema.decodeSync(OrgId)("org_alert_window"),
 	userId: Schema.decodeSync(UserId)("user_alert_window"),
 	roles: [],
+	permissions: Policy.grantsOf([]),
 	authMode: "self_hosted",
 }
 
@@ -373,6 +375,7 @@ describe.skipIf(!clickhouseE2eEnabled)("alert evaluation at a tick that is not w
 				source: {
 					kind: "raw_sql",
 					windowMinutes: 5,
+					intervalMinutes: 1,
 					sql: "SELECT $__timeGroup(Timestamp) AS bucket, count() AS value FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp) AND ServiceName = 'logs5' GROUP BY bucket ORDER BY bucket",
 				},
 			})
@@ -389,6 +392,7 @@ describe.skipIf(!clickhouseE2eEnabled)("alert evaluation at a tick that is not w
 				source: {
 					kind: "raw_sql",
 					windowMinutes: 5,
+					intervalMinutes: 1,
 					sql: "SELECT $__timeGroup(Timestamp) AS bucket, count() AS value FROM logs WHERE $__orgFilter AND ServiceName = 'logs5' AND $__timeGroup(Timestamp) = $__startTime AND TraceId IN (SELECT TraceId FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)) GROUP BY bucket ORDER BY bucket",
 				},
 			})

@@ -1,11 +1,14 @@
 ---
-title: "Status pages"
-description: "Publish a hosted status page for your customers in Maple: components that follow your uptime monitors, incidents and maintenance notices, themes, password and internal pages, custom domains, break-glass posting, feeds, the API and limits."
+title: "Hosted status pages"
+description: "Publish a hosted status page in Maple linked to your uptime checks, with incident updates, custom domains, private access, and RSS/JSON feeds."
 group: "Alerting"
 order: 5.7
+navLabel: "Status pages"
 ---
 
-A status page tells your customers whether your product works. It lists components, such as API and Dashboard, with their current status and up to 90 days of daily uptime bars, and shows open incidents, planned maintenance and incidents resolved in the last 14 days. Components can follow your [uptime checks](/docs/alerting/uptime-checks), so the page shows an outage when the checks fail. Maple serves the page separately from the dashboard, so it keeps showing its last published state when the rest of Maple is unreachable.
+A status page tells your customers whether your product works. It lists components, such as API and Dashboard, with their current status and up to 90 days of daily uptime bars. It also shows open incidents, planned maintenance and incidents resolved in the last 14 days.
+
+Components can follow your [uptime checks](/docs/alerting/uptime-checks), so the page shows an outage when the checks fail. Maple serves the page separately from the dashboard, so it keeps showing its last published state when the rest of Maple is unreachable.
 
 Status page incidents are public posts for customers. They are separate from the internal [incidents](/docs/alerting/incidents) that alert rules open.
 
@@ -35,7 +38,7 @@ Click a component on the **Page** tab to edit it:
 - **Group**: components with the same group are listed under one heading.
 - **Description**: a line under the name.
 - **Driven by**: the uptime monitor behind the component, or **No monitor**.
-- **Override status**: **Automatic**, or a fixed status: **Operational**, **Degraded**, **Partial outage** or **Major outage** or **Maintenance**.
+- **Override status**: **Automatic**, or a fixed status: **Operational**, **Degraded**, **Partial outage**, **Major outage** or **Maintenance**.
 - **Show uptime bars**: the daily bars and uptime percentage. Uptime bars need a monitor.
 
 A component's status is the worst of three inputs:
@@ -48,9 +51,22 @@ A component's status is the worst of three inputs:
 
 The banner at the top of the page shows the worst component status.
 
-Each uptime bar is one UTC day of the monitor's checks. A day with checks taken while the monitor was down shows as down. A day with failed checks that never added up to the monitor's **Down after** count shows as degraded. A day without checks shows as empty. The uptime percentage is the share of checks taken while the monitor was up.
+Each uptime bar is one UTC day of the component, colored by what happened that day:
 
-When no publish has reached the page for 5 minutes, or a page with monitored components has had no new check result for 5 minutes, it shows "Live checks are delayed" with the time of the last known state, rather than looking green.
+| That day                                                                                        | Bar         |
+| ----------------------------------------------------------------------------------------------- | ----------- |
+| A Major or Critical incident on the component, or the monitor down for 1% of its checks or more | Outage      |
+| A Minor incident, any shorter downtime, or 5% of checks or more failing without going down      | Degraded    |
+| Maintenance on the component, with no other incident on it that day                             | Maintenance |
+| Checks with no downtime (a few scattered failed checks included)                                | Operational |
+| No checks and no incident                                                                       | No data     |
+
+A day's tooltip gives the exact count of failed checks and names the incident or maintenance. Maintenance replaces what the checks say, since downtime it announced was planned. The uptime percentage is the share of checks taken while the monitor was up.
+
+The page shows "Live checks are delayed" with the time of the last known state, rather than looking green, in two cases:
+
+- No publish has reached the page for 5 minutes.
+- The page has monitored components and has had no new check result for 5 minutes.
 
 **Remove from page** takes a component off the page. Its monitor keeps running.
 
@@ -87,7 +103,9 @@ Under **Settings → Behaviour**, **When a linked monitor goes down** sets what 
 - **Open a draft for me to publish**: a draft incident waits under **Incidents** in the editor.
 - **Open and publish an incident**: the incident shows on the page at once.
 
-The incident is titled "<component> is down", with impact Major, status `investigating` and the update "Automated checks for <component> are failing. We are investigating.". When the monitor's alert incident resolves, Maple resolves the page incident with "Automated checks are passing again. This incident has been resolved.". A component's status follows its monitor whether or not this setting is on.
+The incident is titled "<component> is down", with impact Major, status `investigating` and the update "Automated checks for <component> are failing. We are investigating.". When the monitor's alert incident resolves, Maple resolves the page incident with "Automated checks are passing again. This incident has been resolved.".
+
+A component's status follows its monitor whether or not this setting is on.
 
 ## Appearance
 
@@ -113,31 +131,57 @@ The page name, **Address**, description, **Website URL**, **Privacy policy URL**
 | **Password-protected** | Visitors who enter the page password. No subscribe link, feeds need the password, and search engines leave it out.                     |
 | **Internal**           | Members of your organization, signed in to Maple. The page's address and custom domain answer not found; members read it inside Maple. |
 
-Set the password first, under **New password** and **Save password**: 8 to 256 characters. Visitors enter it once per browser and stay signed in for 30 days. Saving a new password signs every visitor out. An internal page cannot have a custom domain, so remove the domain before switching to internal. It has no public address, so the editor offers no break-glass token for it either.
+Set the password first, under **New password** and **Save password**: 8 to 256 characters. Visitors enter it once per browser and stay signed in for 30 days. Saving a new password signs every visitor out.
+
+An internal page cannot have a custom domain, so remove the domain before switching to internal. An internal page has no public address, so the editor offers no break-glass token for it either.
 
 ## Custom domain
 
 A page can answer on a subdomain you control, such as `status.acme.com`, with a certificate Maple issues and renews. You need the engineer or admin role.
 
 1. Open **Settings → Custom domain**, enter the **Hostname** and click **Add domain**.
-2. Add the records from the **DNS records to add** table at your DNS provider:
+2. Add both records from the **DNS records to add** table at your DNS provider:
     - A `CNAME` from your hostname to the target Maple shows. It points the domain at Maple and is always needed.
-    - A `TXT` record that proves you own the domain. It is optional once the CNAME is in place.
-    - `TXT` records for the certificate, only when the table lists them.
-3. Wait for the badge to change from **Waiting for DNS** to **Issuing certificate** and then **Active**. Maple checks every minute for the first hour, then every ten minutes. **Check now** checks at once and retries a failed certificate.
+    - A `TXT` record named `_maple-challenge.<your hostname>`. It proves you own the domain, and Maple sets the domain up only after it finds this record. You can remove it once the domain is active.
+3. Wait for the badge to change from **Waiting for DNS** to **Issuing certificate** and then **Active**. Maple checks every minute for the first hour, then every ten minutes. **Check now** checks at once and retries a failed certificate. While the certificate is being issued, the table may list more `TXT` records: one marked optional, and records for the certificate, which you add only when they are listed.
 
-Once the domain is active, the page, its feeds and its JSON answer there, and feed links, the Slack command and the dashboard's links use it. **Needs attention** means the domain stopped; the panel says what went wrong. **Remove** stops serving the page on the domain within a minute; the page stays up at its Maple address.
+The `TXT` value is specific to your organization and this page, so the record works for no one else. A `CNAME` that points at Maple is not enough for anyone to serve a page on your domain.
 
-The hostname must be a subdomain: an apex domain such as `acme.com` cannot point at Maple. IP addresses, names under `maple.dev` and reserved names such as `localhost` are refused. A page has one custom domain, and a hostname can belong to only one page. A domain that is not active within 7 days of being added is removed, so add the DNS records soon after.
+If Maple says a hostname is held by another status page that has not proved it owns the domain, the message gives the `TXT` record to add. Publish the record, then add the domain again, and the domain becomes yours.
+
+Domains that were added before this record was required keep working and need no change.
+
+Once the domain is active, the page, its feeds and its JSON answer on the domain. Feed links, the Slack command and the dashboard's links use it too.
+
+- **Needs attention** means the domain stopped. The panel says what went wrong.
+- **Remove** stops serving the page on the domain within a minute. The page stays up at its Maple address.
+
+The rules for a custom domain:
+
+- The hostname must be a subdomain. An apex domain such as `acme.com` cannot point at Maple.
+- IP addresses, names under `maple.dev` and reserved names such as `localhost` are refused.
+- A page has one custom domain, and a hostname can belong to only one page.
+- A domain that is not active within 7 days of being added is removed, so add the DNS records soon after you add the domain.
 
 ## Post while Maple is down (break-glass)
 
-The page keeps serving its last published state even when the rest of Maple is unreachable. A break-glass token lets you post incident updates straight to the hosted page when Maple itself is down. It needs the admin role.
+The page keeps serving its last published state even when the rest of Maple is unreachable. A break-glass token lets you post incident updates straight to the hosted page when Maple itself is down. Managing the token needs the admin role.
 
 1. Open **Settings → Break-glass token** and click **Issue token**.
 2. Copy the token, which starts with `mstat_`, into your password manager. It is not shown again. The panel then shows only its last 6 characters.
 
-During an outage, open `/_manage` on the page's address, for example `https://status.acme.com/_manage`. On a password-protected page, enter the page password first. The form takes the **Break-glass token**, the **Incident** (an open one or **New incident**), a **Title** for a new incident, a **Status** and **Impact** (left at **No change**, a new incident starts as Investigating with impact Major), the **Message** and the affected components. Click **Post update** and the page shows it at once. When Maple is back, it imports these updates into the page's incidents.
+During an outage:
+
+1. Open `/_manage` on the page's address, for example `https://status.acme.com/_manage`. On a password-protected page, enter the page password first.
+2. Fill in the form:
+    - The **Break-glass token**.
+    - The **Incident**: an open one or **New incident**.
+    - A **Title** for a new incident.
+    - A **Status** and **Impact**. Left at **No change**, a new incident starts as Investigating with impact Major.
+    - The **Message** and the affected components.
+3. Click **Post update**. The page shows the update at once.
+
+When Maple is back, it imports these updates into the page's incidents.
 
 **Replace token** stops the old token at once. **Revoke** refuses every later post until you issue a new one.
 
@@ -160,8 +204,11 @@ A password-protected page serves these only to a visitor who entered the passwor
 On the [MCP server](/docs/reference/mcp):
 
 - `get_status_page` lists every page, or with `page` (slug, name or id) shows one as visitors see it, drafts included. `include_config=true` adds the page's config document.
-- `post_status_page_update` opens an incident on `page` with `title` and `message`, or maintenance when you pass `starts_at` and `ends_at`. With `incident`, it posts the next update and moves it to `status`. `impact` and `components` are optional. New posts are drafts unless `publish=true`.
-- `apply_status_page_config` replaces a page's settings, theme and components with an edited config document. It refuses the write if the config changed since you read it (`if_version`).
+- `manage_status_page action=post_update` opens an incident on `page` with `title` and `message`, or maintenance when you pass `starts_at` and `ends_at`. With `incident`, it posts the next update and moves it to `status`. `impact` and `components` are optional. New posts are drafts unless `publish=true`.
+- `manage_status_page action=create` creates a page from a `name` (and optional `slug` and `description`). It starts as a draft with no components.
+- `manage_status_page action=apply_config` replaces a page's settings, theme and components with an edited config document. It refuses the write if the config changed since you read it (`if_version`).
+- `manage_status_page action=set_domain` serves a page on your own subdomain (`domain`) and returns the DNS records to add. Call it again with the same domain to check them now; `remove=true` removes it.
+- `manage_status_page action=publish` makes a draft page public. It goes live within a minute.
 
 In the [REST API](/docs/reference/api), pages live under `/v2/status_pages` (scopes `status_pages:read` and `status_pages:write`) and incidents under `/v2/status_page_incidents` (scopes `status_page_incidents:read` and `status_page_incidents:write`):
 
@@ -181,11 +228,11 @@ In the [REST API](/docs/reference/api), pages live under `/v2/status_pages` (sco
 | `GET`, `PATCH`, `DELETE /v2/status_page_incidents/{id}`    | Read, edit or delete one                                                         |
 | `POST /v2/status_page_incidents/{id}/updates`              | Post an update; `resolved` or `completed` closes it                              |
 
-Writes to a page need the engineer role; the password and break-glass endpoints, and any change to `visibility`, need an admin. The custom domain is not part of the config document. There is no Terraform or Pulumi resource for status pages.
+Writes to a page need the engineer role; the password and break-glass endpoints, and any change to `visibility`, need an admin. The custom domain is not part of the config document. To declare a page in code, use [`Maple.StatusPage`](/docs/iac/alchemy-resources#maplestatuspage) in Alchemy or [`maple_status_page`](/docs/iac/terraform-resources#maple_status_page) in Terraform; there is no Pulumi resource.
 
 ## Limits
 
-- **Address** (slug): 3 to 48 lowercase letters, digits or inner hyphens, unique across Maple.
+- **Address** (slug): 3 to 48 lowercase letters, digits or inner hyphens, unique within your organization.
 - Components: at most 200 per page.
 - An incident update message: up to 20,000 characters. A break-glass message: up to 5,000 characters, with a title of up to 200.
 - Page links: up to 2,048 characters, `https` only.

@@ -1,5 +1,6 @@
 import { HttpApi, OpenApi } from "effect/http-api"
 import { AiModelsInternalApiGroup } from "./ai-models"
+import { AiEvaluationsInternalApiGroup } from "./ai-evaluations"
 import { AiSessionsInternalApiGroup } from "./ai-sessions"
 import { McpInternalApiGroup } from "./mcp"
 import { AiTriageApiGroup } from "./ai-triage"
@@ -8,16 +9,23 @@ import { CodeReviewApiGroup } from "./code-review"
 import { DemoApiGroup } from "./demo"
 import { AuditTrailApiGroup } from "./audit-trail"
 import { CloudSecurityApiGroup } from "./cloud-security"
+import { ComplianceApiGroup } from "./compliance"
+import { DeviceSecurityApiGroup } from "./device-security"
+import { SecurityFindingsApiGroup } from "./security-findings"
 import { AnthropicCostApiGroup } from "./anthropic-cost"
+import { FeatureRequestApiGroup } from "./feature-requests"
 import { CloudflareCostApiGroup } from "./cloudflare-cost"
 import { OpenAiCostApiGroup } from "./openai-cost"
+import { MorphCostApiGroup } from "./morph-cost"
 import { DependencyScanApiGroup } from "./dependency-scan"
+import { RepoScanApiGroup } from "./repo-scan"
 import { DigestApiGroup } from "./digest"
 import { ErrorsApiGroup } from "./errors"
 import { GithubCostApiGroup } from "./github-cost"
 import { IntegrationsApiGroup } from "./integrations"
 import { OpenRouterCostApiGroup } from "./openrouter-cost"
 import { CostBudgetsApiGroup } from "./cost-budgets"
+import { CostServiceLinksApiGroup } from "./cost-service-links"
 import { OpenRouterKeyApiGroup } from "./openrouter-key"
 import { EnterpriseSsoApiGroup } from "./enterprise-sso"
 import { PlanetScaleCostApiGroup } from "./planetscale-cost"
@@ -28,11 +36,14 @@ import {
 	OrganizationsApiGroup,
 } from "./organizations"
 import { QueryEngineApiGroup } from "./query-engine"
+import { RolesApiGroup } from "./roles"
 import { SavedViewsApiGroup } from "./saved-views"
+import { SecurityAuditReadsApiGroup } from "./security-audit"
 import { ServiceMapWorldApiGroup } from "./service-map-world"
 import { SessionReplaysInternalApiGroup } from "./session-replay"
 import { UsersInternalApiGroup } from "./users"
 import { VercelCostApiGroup } from "./vercel-cost"
+import { GcpCostApiGroup } from "./gcp-cost"
 import { ApiSchemaErrors, ApiUnexpectedErrors } from "./api-boundary"
 
 /**
@@ -61,15 +72,20 @@ import { ApiSchemaErrors, ApiUnexpectedErrors } from "./api-boundary"
 export class MapleInternalApi extends HttpApi.make("MapleInternalApi")
 	.add(AiModelsInternalApiGroup)
 	.add(AiSessionsInternalApiGroup)
+	.add(AiEvaluationsInternalApiGroup)
 	.add(AiTriageApiGroup)
 	.add(AuditTrailApiGroup)
 	.add(BillingApiGroup)
 	.add(CloudSecurityApiGroup)
+	.add(ComplianceApiGroup)
 	.add(CodeReviewApiGroup)
 	.add(DemoApiGroup)
 	.add(DependencyScanApiGroup)
+	.add(RepoScanApiGroup)
 	.add(DigestApiGroup)
 	.add(ErrorsApiGroup)
+	.add(DeviceSecurityApiGroup)
+	.add(SecurityFindingsApiGroup)
 	.add(IntegrationsApiGroup)
 	.add(McpInternalApiGroup)
 	.add(OpenRouterKeyApiGroup)
@@ -77,17 +93,24 @@ export class MapleInternalApi extends HttpApi.make("MapleInternalApi")
 	.add(OpenRouterCostApiGroup)
 	.add(CloudflareCostApiGroup)
 	.add(AnthropicCostApiGroup)
+	.add(FeatureRequestApiGroup)
 	.add(OpenAiCostApiGroup)
+	.add(MorphCostApiGroup)
 	.add(GithubCostApiGroup)
 	.add(PlanetScaleCostApiGroup)
 	.add(VercelCostApiGroup)
+	.add(GcpCostApiGroup)
 	.add(CostBudgetsApiGroup)
+	.add(CostServiceLinksApiGroup)
 	.add(OrgClickHouseSettingsApiGroup)
 	.add(OrganizationsApiGroup)
 	.add(OrganizationCreationApiGroup)
 	.add(OrganizationRegionApiGroup)
 	.add(QueryEngineApiGroup)
+	.add(RolesApiGroup)
 	.add(SavedViewsApiGroup)
+	// The security audit's reads; its writes stay on the ai Worker (`MapleAiApi`).
+	.add(SecurityAuditReadsApiGroup)
 	.add(ServiceMapWorldApiGroup)
 	.add(SessionReplaysInternalApiGroup)
 	.add(UsersInternalApiGroup)

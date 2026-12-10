@@ -5,11 +5,11 @@ import { WarehouseDateTimeString, decodeInput, runWarehouseQuery } from "./effec
 
 import {
 	coerceServiceUsageRows,
-	formatWarehouseDateTime,
 	serviceUsagePreviousTotals,
 	type ServiceUsage,
 	type ServiceUsageTotals,
-} from "@maple/query-engine"
+} from "@maple/query-client"
+import { default24hTimeRange as defaultTimeRange } from "./timeseries-utils"
 export type { ServiceUsageTotals }
 
 export interface ServiceUsageResponse {
@@ -28,13 +28,6 @@ const GetServiceUsageInput = Schema.Struct({
 })
 
 export type GetServiceUsageInput = (typeof GetServiceUsageInput)["Encoded"]
-
-const defaultTimeRange = (nowMillis: number) => {
-	return {
-		startTime: formatWarehouseDateTime(nowMillis - 24 * 60 * 60 * 1000),
-		endTime: formatWarehouseDateTime(nowMillis),
-	}
-}
 
 export const getServiceUsage = Effect.fn("QueryEngine.getServiceUsage")(function* ({
 	data,

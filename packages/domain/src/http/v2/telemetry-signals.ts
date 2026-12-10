@@ -1,3 +1,4 @@
+import { EndpointAccess, requires } from "../endpoint-access"
 import { HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api"
 import { Schema } from "effect"
 import { AuthorizationV2 } from "./auth"
@@ -14,7 +15,7 @@ export const V2TelemetrySignalKind = Schema.Literals([
 	"sessions",
 	"product_events",
 ])
-export type V2TelemetrySignalKind = Schema.Schema.Type<typeof V2TelemetrySignalKind>
+export type V2TelemetrySignalKind = typeof V2TelemetrySignalKind.Type
 
 export const V2TelemetrySignal = Schema.Struct({
 	object: Schema.Literal("telemetry_signal").annotate({
@@ -48,7 +49,7 @@ export const V2TelemetrySignal = Schema.Struct({
 	title: "Telemetry signal",
 	description: "Whether one kind of telemetry is reaching Maple, and when it last did.",
 })
-export type V2TelemetrySignal = Schema.Schema.Type<typeof V2TelemetrySignal>
+export type V2TelemetrySignal = typeof V2TelemetrySignal.Type
 
 export const V2TelemetrySignals = Schema.Struct({
 	object: Schema.Literal("telemetry_signals").annotate({
@@ -129,7 +130,7 @@ export const V2TelemetrySignals = Schema.Struct({
 		}),
 	],
 })
-export type V2TelemetrySignals = Schema.Schema.Type<typeof V2TelemetrySignals>
+export type V2TelemetrySignals = typeof V2TelemetrySignals.Type
 
 export class V2TelemetrySignalsApiGroup extends HttpApiGroup.make("telemetrySignals")
 	.add(
@@ -154,4 +155,5 @@ export class V2TelemetrySignalsApiGroup extends HttpApiGroup.make("telemetrySign
 			description:
 				"Which signals are reaching Maple. The input every empty state needs to tell 'nothing is wired up' apart from 'nothing happened'.",
 		}),
-	) {}
+	)
+	.annotate(EndpointAccess, requires("telemetry:read")) {}

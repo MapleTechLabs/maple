@@ -9,7 +9,7 @@
  * sources) and the same numbers: the receipts are priced with the functions
  * the page and the calculator use, so the three can't disagree.
  */
-import type { APIRoute, GetStaticPaths } from "astro"
+import type { APIContext, GetStaticPaths } from "astro"
 import { competitors, type Competitor, MAPLE_SURFACES } from "../../lib/competitors"
 import { absolute, blocks, docHeader, markdown, table } from "../../lib/page-markdown"
 import { scaleProofMarkdown } from "../../lib/scale-proof"
@@ -43,8 +43,8 @@ const dollars = (amount: number) => formatLineAmount(amount)
 /** Pipes inside a cell would break the row. */
 const cell = (text: string) => Str.replaceAll("|", "\\|")(Str.replaceAll("\\", "\\\\")(text))
 
-export const GET: APIRoute = ({ props, site }) => {
-	const { competitor } = props as { competitor: Competitor }
+export const GET = ({ props, site }: Pick<APIContext<{ competitor: Competitor }>, "props" | "site">) => {
+	const { competitor } = props
 	const name = competitor.name
 
 	const edgeLabel = (edge: Competitor["differences"][number]["edge"]) =>
@@ -80,21 +80,19 @@ export const GET: APIRoute = ({ props, site }) => {
 		enterpriseOfferMarkdown(site),
 	)
 
-	// The Surfaces section, where the page has one: the same four rows, with
-	// the artifact's argument carried by its copy rather than the drawing.
-	const surfaces = competitor.surfaces
-		? blocks(
-				`## ${m.cmp_surfaces_title({ name })}`,
-				competitor.surfaces.lede(),
-				Arr.join(
-					Arr.map(competitor.surfaces.rows, (row) => {
-						const surface = MAPLE_SURFACES[row.surface]
-						return `- **${surface.name()}**: ${surface.body()} ${m.cmp_surfaces_instead_label({ name })} ${row.instead()}`
-					}),
-					"\n",
-				),
-			)
-		: undefined
+	// The Surfaces section: the same rows and heading as the page, with the
+	// artifact's argument carried by its copy rather than the drawing.
+	const surfaces = blocks(
+		`## ${(competitor.surfaces.title ?? m.cmp_surfaces_title_side)({ name })}`,
+		competitor.surfaces.lede(),
+		Arr.join(
+			Arr.map(competitor.surfaces.rows, (row) => {
+				const surface = MAPLE_SURFACES[row.surface]
+				return `- **${surface.name()}**: ${surface.body()} ${m.cmp_surfaces_instead_label({ name })} ${row.instead()}`
+			}),
+			"\n",
+		),
+	)
 
 	const values = defaultValues(competitor.vendor)
 	const config = vendorConfigs[competitor.vendor]

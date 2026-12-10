@@ -3,12 +3,11 @@ import { Array as Arr, Duration, Effect } from "effect"
 import { TestClock } from "effect/testing"
 import { AlertMaintenanceWindowCreateRequest, AlertMaintenanceWindowUpdateRequest } from "@maple/domain/http"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
-import { type AlertsServiceApi } from "./AlertsService"
 import { AlertMaintenanceWindowsService } from "./AlertMaintenanceWindowsService"
 import { AlertSilencesService } from "./AlertSilencesService"
-import {
+import { type AlertServices,
 	DEFAULT_CLOCK_EPOCH_MS,
-	adminRoles,
+	adminGrants,
 	asOrgId,
 	asUserId,
 	createErrorRateRule,
@@ -50,14 +49,14 @@ const setup = () => {
 	return { sent, layer: makeLayer(testDb, makeWarehouseStub(state), { fetch: fetchImpl }) }
 }
 
-const ticks = (alerts: AlertsServiceApi, count: number) =>
+const ticks = (alerts: AlertServices, count: number) =>
 	Effect.forEach(
 		Arr.range(1, count),
 		() => TestClock.adjust(Duration.minutes(1)).pipe(Effect.andThen(alerts.runSchedulerTick())),
 		{ discard: true },
 	)
 
-const deliveries = (alerts: AlertsServiceApi) =>
+const deliveries = (alerts: AlertServices) =>
 	alerts
 		.listDeliveryEvents(orgId)
 		.pipe(
@@ -79,7 +78,7 @@ describe("maintenance windows hold back alerts", () => {
 			const window = yield* windows.create(
 				orgId,
 				userId,
-				adminRoles,
+				adminGrants,
 				new AlertMaintenanceWindowCreateRequest({
 					name: "Nightly deploy",
 					matchers: { services: ["checkout"] },
@@ -126,7 +125,7 @@ describe("maintenance windows hold back alerts", () => {
 			const window = yield* windows.create(
 				orgId,
 				userId,
-				adminRoles,
+				adminGrants,
 				new AlertMaintenanceWindowCreateRequest({
 					name: "Nightly deploy",
 					matchers: { services: ["checkout"] },
@@ -146,7 +145,7 @@ describe("maintenance windows hold back alerts", () => {
 				windows.update(
 					orgId,
 					userId,
-					adminRoles,
+					adminGrants,
 					window.id,
 					new AlertMaintenanceWindowUpdateRequest({ enabled }),
 				)

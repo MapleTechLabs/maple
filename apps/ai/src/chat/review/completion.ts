@@ -23,7 +23,7 @@ import { mergeSavedFindings } from "@maple/backend/services/pr-review/findings"
 import { Array as Arr, Effect, Schema } from "effect"
 import { Tool, Toolkit } from "effect/ai"
 import { MapleToolFailure, summarizeToolFailure } from "../../mcp/tools/llm-tools"
-import { toolHandlersWithContent } from "../../platform/genai-spans"
+import { toolHandlersWithContent } from "@maple/ai-platform/genai-spans"
 import type { AutonomousOutcome } from "../autonomous-outcome"
 import { type CompletionRun, type RunCompletion, SUBMIT_REVIEW } from "../completion"
 import type { RunUsage } from "../usage"
@@ -203,7 +203,7 @@ export const reviewCompletion = (
 }
 
 const buildReviewCompletion = (
-	{ usage, modelName, partial, sessionAttributes }: CompletionRun,
+	{ usage, modelName, partial, sessionAttributes, content }: CompletionRun,
 	review: ReviewTurnState,
 	submitReview: SubmitReview,
 ) => {
@@ -294,6 +294,12 @@ const buildReviewCompletion = (
 					inputTokens: usage.input,
 					outputTokens: usage.output,
 					...(partial ? { partial: true } : undefined),
+					submitted: {
+						...(normalized.submittedVerdict === undefined
+							? undefined
+							: { verdict: normalized.submittedVerdict }),
+						droppedFindings,
+					},
 					...(resolved.length > 0 ? { resolved } : undefined),
 					...(dismissed.length > 0 ? { dismissed } : undefined),
 					...(telemetryDismissals.length > 0 ? { telemetryDismissals } : undefined),
@@ -315,7 +321,8 @@ const buildReviewCompletion = (
 						// Unpostable, or cut by the report's finding cap.
 						"maple.pr_review.child_findings_dropped": unaccounted.length - childPosted,
 						"maple.pr_review.child_dismissals": normalized.childDismissals.length,
-						...(normalized.childDismissals.length > 0
+						// The reasons quote the customer's code: only Maple's own org records them.
+						...(normalized.childDismissals.length > 0 && content === "record"
 							? {
 									"maple.pr_review.child_dismissal_reasons": Arr.join(
 										Arr.map(
@@ -371,6 +378,7 @@ const buildReviewCompletion = (
 		...toolHandlersWithContent(
 			toolkit,
 			{ [SUBMIT_REVIEW]: record, [RECORD_FINDING]: save },
+			content,
 			sessionAttributes,
 		),
 		submitted: () => submitted,

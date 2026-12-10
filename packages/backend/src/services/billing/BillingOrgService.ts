@@ -13,11 +13,15 @@ import {
 	type BillingLinkRejection,
 	BillingLinkRejectedError,
 	type OrgId,
-	type RoleName,
 	type UserId,
 } from "@maple/domain/http"
-import { EdgeCacheService } from "@maple/cache"
-import { OrgBillingLinks, type OrgBillingLinkRow, UptimeMonitors } from "@maple/db/tables"
+import { EdgeCacheService, sharedAcrossPartitions } from "@maple/cache"
+import {
+	OrgBillingLinks,
+	OrgDeletionReservations,
+	type OrgBillingLinkRow,
+	UptimeMonitors,
+} from "@maple/db/tables"
 import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { Clock, Context, Effect, Layer, Option, Array as Arr } from "effect"
@@ -25,6 +29,7 @@ import { FetchHttpClient, HttpClient } from "effect/http"
 import { Database, type DatabaseClient } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import * as Policy from "@maple/domain/policy"
+import { membershipGrants } from "@maple/auth"
 import { OrgMembershipService } from "@maple/backend/services/auth/OrgMembershipService"
 import {
 	CUSTOMER_CACHE_BUCKET,
@@ -66,14 +71,14 @@ export interface LinkBillingOrgInput {
 	/** The org being linked; the caller's active org. */
 	readonly orgId: OrgId
 	readonly userId: UserId
-	readonly roles: ReadonlyArray<RoleName>
+	readonly permissions: Policy.Grants
 	readonly billingOrgId: OrgId
 }
 
 export interface UnlinkBillingOrgInput {
 	/** The caller's active org: the member leaving, or the billing org removing it. */
 	readonly orgId: OrgId
-	readonly roles: ReadonlyArray<RoleName>
+	readonly permissions: Policy.Grants
 	readonly memberOrgId: OrgId
 }
 
@@ -102,7 +107,8 @@ export class BillingOrgService extends Context.Service<BillingOrgService, Billin
 	{
 		make: Effect.gen(function* () {
 			const database = yield* Database
-			const edgeCache = yield* EdgeCacheService
+			// Shared by every caller of the org, so never filed under a caller's cache partition.
+			const edgeCache = yield* Effect.map(EdgeCacheService, sharedAcrossPartitions)
 			const autumn = yield* AutumnClient
 			const memberships = yield* OrgMembershipService
 			const regions = yield* OrganizationRegionService
@@ -188,12 +194,28 @@ export class BillingOrgService extends Context.Service<BillingOrgService, Billin
 					{ discard: true },
 				)
 
+			const DELETION_RESERVATION_TTL_MS = 15 * 60_000
 			/**
 			 * The structural rules, checked before the plan flag and again under the lock. Answers the
 			 * existing link when it is already this one, so a retry finishes what the first try began.
 			 */
 			const checkLinkable = (db: DatabaseClient, orgId: OrgId, payer: OrgId) =>
 				Effect.gen(function* () {
+					const now = yield* Clock.currentTimeMillis
+					const activeDeletion = yield* db.run(
+						PG.from(OrgDeletionReservations)
+							.select(($) => ({ orgId: $.orgId }))
+							.where(($) => [
+								PG.inList($.orgId, [orgId, payer]),
+								$.createdAt.gte(now - DELETION_RESERVATION_TTL_MS),
+							])
+							.limit(1),
+					)
+					if (activeDeletion.length > 0) {
+						return yield* new BillingForbiddenError({
+							message: "That organization is currently being deleted.",
+						})
+					}
 					const [ownLink] = yield* db.run(linkQuery(orgId))
 					if (ownLink !== undefined) {
 						return ownLink.billingOrgId === payer ? ownLink : yield* reject("already_linked")
@@ -289,7 +311,7 @@ export class BillingOrgService extends Context.Service<BillingOrgService, Billin
 			const link = Effect.fn("BillingOrgService.link")(function* (input: LinkBillingOrgInput) {
 				const { orgId, billingOrgId: payer } = input
 				yield* Effect.annotateCurrentSpan({ orgId, "maple.billing_org_id": payer })
-				if (!Policy.can(input.roles, "billing:manage")) {
+				if (!Policy.can(input.permissions, "billing:manage")) {
 					return yield* new BillingForbiddenError({
 						message: "Only org admins can change who pays for the organization",
 					})
@@ -305,7 +327,10 @@ export class BillingOrgService extends Context.Service<BillingOrgService, Billin
 							}),
 					),
 				)
-				if (Option.isNone(membership) || !Policy.can([membership.value.role], "billing:manage")) {
+				if (
+					Option.isNone(membership) ||
+					!Policy.can(membershipGrants(membership.value), "billing:manage")
+				) {
 					return yield* reject("not_admin_of_billing_org")
 				}
 				// Usage meters and Postgres rows live per region; a link cannot span two.
@@ -393,7 +418,7 @@ export class BillingOrgService extends Context.Service<BillingOrgService, Billin
 			const unlink = Effect.fn("BillingOrgService.unlink")(function* (input: UnlinkBillingOrgInput) {
 				const { orgId, memberOrgId } = input
 				yield* Effect.annotateCurrentSpan({ orgId, "maple.billing.member_org_id": memberOrgId })
-				if (!Policy.can(input.roles, "billing:manage")) {
+				if (!Policy.can(input.permissions, "billing:manage")) {
 					return yield* new BillingForbiddenError({
 						message: "Only org admins can change who pays for the organization",
 					})

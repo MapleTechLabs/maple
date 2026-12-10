@@ -160,7 +160,10 @@ export const serviceMapRollupInserts = (hourMs: number) =>
  * the edges (the seal) last, so a failure leaves the hour unsealed and the next
  * tick redoes both; the resolutions table is a ReplacingMergeTree.
  */
-const rollupHour = (deps: LocalServiceMapRollupDeps, hourMs: number) =>
+const rollupHour = (
+	deps: LocalServiceMapRollupDeps,
+	hourMs: number,
+): Effect.Effect<boolean, LocalServiceMapRollupError> =>
 	Effect.acquireUseRelease(
 		Effect.sync(() => deps.gate.enter()),
 		(leave) =>
@@ -174,6 +177,12 @@ const rollupHour = (deps: LocalServiceMapRollupDeps, hourMs: number) =>
 					}),
 		(leave) => Effect.sync(() => leave?.()),
 	)
+
+interface RollupProgress {
+	readonly hoursRolledUp: number
+	readonly admitted: boolean
+	readonly cursorMs: number
+}
 
 /**
  * One tick: every unsealed completed hour of the trailing lookback window, then
@@ -208,21 +217,30 @@ export const runLocalServiceMapRollupTick = (
 		).reverse()
 		const work = [...steady, ...pending].slice(0, MAX_HOURS_PER_TICK)
 
-		let hoursRolledUp = 0
-		let admitted = true
-		let cursorMs = catchUp.cursorMs
-		for (const hourMs of work) {
-			if (!(yield* rollupHour(deps, hourMs))) {
-				admitted = false
-				break
-			}
-			hoursRolledUp++
-			if (hourMs < catchUp.cursorMs) cursorMs = hourMs
-			// Let queued ingest and queries run between hours.
-			yield* Effect.sleep(Duration.millis(1))
-		}
+		// Once an hour is refused admission, the remaining hours are skipped.
+		const progress = yield* Effect.reduce(
+			work,
+			(): RollupProgress => ({ hoursRolledUp: 0, admitted: true, cursorMs: catchUp.cursorMs }),
+			(acc, hourMs): Effect.Effect<RollupProgress, LocalServiceMapRollupError> =>
+				acc.admitted
+					? rollupHour(deps, hourMs).pipe(
+							Effect.flatMap((rolled): Effect.Effect<RollupProgress> =>
+								rolled
+									? // Let queued ingest and queries run between hours.
+										Effect.as(Effect.sleep(Duration.millis(1)), {
+											hoursRolledUp: acc.hoursRolledUp + 1,
+											admitted: true,
+											cursorMs: hourMs < catchUp.cursorMs ? hourMs : acc.cursorMs,
+										})
+									: Effect.succeed({ ...acc, admitted: false }),
+							),
+						)
+					: Effect.succeed(acc),
+		)
+		const { hoursRolledUp, admitted } = progress
 		// The whole chunk was handled (rolled up, sealed, or retired): move past it.
-		if (admitted && work.length === steady.length + pending.length) cursorMs = chunkStart
+		const cursorMs =
+			admitted && work.length === steady.length + pending.length ? chunkStart : progress.cursorMs
 		state.catchUp = { ...catchUp, cursorMs }
 		return { hoursRolledUp, admitted, catchUpPending: cursorMs > catchUp.floorMs }
 	})
@@ -232,18 +250,19 @@ export const localServiceMapRollupLoop = (deps: LocalServiceMapRollupDeps): Effe
 	Effect.gen(function* () {
 		const state: LocalServiceMapRollupState = { catchUp: undefined }
 		yield* Effect.sleep(ROLLUP_INITIAL_DELAY)
-		while (true) {
-			const nowMs = yield* Clock.currentTimeMillis
-			const tick = yield* runLocalServiceMapRollupTick(deps, state, nowMs).pipe(
-				Effect.tap((result) =>
-					result.hoursRolledUp > 0
-						? Effect.logDebug(`service map rollup sealed ${result.hoursRolledUp} hour(s)`)
-						: Effect.void,
-				),
-				Effect.catchTag("@maple/cli/LocalServiceMapRollupError", (error) =>
-					Effect.as(Effect.logWarning(`service map rollup failed: ${error.message}`), undefined),
-				),
-			)
-			yield* Effect.sleep(tick?.catchUpPending ? ROLLUP_CATCH_UP_INTERVAL : ROLLUP_INTERVAL)
-		}
+		return yield* Clock.currentTimeMillis.pipe(
+			Effect.flatMap((nowMs) => runLocalServiceMapRollupTick(deps, state, nowMs)),
+			Effect.tap((result) =>
+				result.hoursRolledUp > 0
+					? Effect.logDebug(`service map rollup sealed ${result.hoursRolledUp} hour(s)`)
+					: Effect.void,
+			),
+			Effect.catchTag("@maple/cli/LocalServiceMapRollupError", (error) =>
+				Effect.as(Effect.logWarning(`service map rollup failed: ${error.message}`), undefined),
+			),
+			Effect.flatMap((tick) =>
+				Effect.sleep(tick?.catchUpPending ? ROLLUP_CATCH_UP_INTERVAL : ROLLUP_INTERVAL),
+			),
+			Effect.forever,
+		)
 	})

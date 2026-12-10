@@ -16,7 +16,7 @@ import {
 import { collectV2Pages } from "../lib/v2-pagination"
 import { replayListItemFromV2, replayDetailFromV2, replayEventFromV2 } from "../lib/session-replays"
 
-import { formatWarehouseDateTime } from "@maple/query-engine"
+import { formatWarehouseDateTime } from "@maple/query-client"
 
 const ListReplaysInput = Schema.Struct({
 	startTime: Schema.optional(WarehouseDateTimeString),
@@ -49,7 +49,7 @@ const ListReplaysInput = Schema.Struct({
 	activeTimeMaxMs: Schema.optional(Schema.Number),
 	limit: Schema.optional(Schema.Number),
 })
-export type ListReplaysInput = Schema.Schema.Type<typeof ListReplaysInput>
+export type ListReplaysInput = typeof ListReplaysInput.Type
 
 const defaultTimeRange = (nowMs: number) => {
 	return {
@@ -119,7 +119,7 @@ const ReplaysFacetsInput = Schema.Struct({
 	pagePath: Schema.optional(Schema.String),
 	tags: Schema.optional(Schema.Array(SessionTag)),
 })
-export type ReplaysFacetsInput = Schema.Schema.Type<typeof ReplaysFacetsInput>
+export type ReplaysFacetsInput = typeof ReplaysFacetsInput.Type
 
 export const getReplaysFacets = Effect.fn("SessionReplays.facets")(function* ({
 	data,
@@ -216,7 +216,7 @@ export const getReplay = Effect.fn("SessionReplays.getReplay")(function* ({
 /** Warehouse `YYYY-MM-DD HH:mm:ss` → the ISO-8601 the v2 query params take. */
 const toIsoWindow = (value: string) => new Date(`${Str.replace(" ", "T")(value)}Z`).toISOString()
 
-const replayWindow = (input: { windowStart?: string; windowEnd?: string }) => {
+const replayWindow = (input: { windowStart?: string | undefined; windowEnd?: string | undefined }) => {
 	const query: Types.Mutable<V2SessionReplayWindowQuery> = {}
 	if (input.windowStart !== undefined) query.window_start = toIsoWindow(input.windowStart)
 	if (input.windowEnd !== undefined) query.window_end = toIsoWindow(input.windowEnd)

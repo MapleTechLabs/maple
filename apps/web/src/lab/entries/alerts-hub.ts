@@ -1,18 +1,15 @@
-import { defineShellLab } from "../shell-lab"
-import { breadcrumbs, currentPath, Flags, flags, init, Message, Model, update, view } from "../alerts-hub-lab"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { HUB_STATES } from "../../pages/alerts/hub/states"
+import { hubNativeLab } from "../hub-native-lab"
 
-// `/lab/alerts-hub`: the hub sections and the silence side panel over fixtures (`?state=`), with
-// two unacknowledged incidents counted on the sidebar's Inbox.
+// `/lab/alerts-hub?item=<state>&data=worst`: the alerts hub (Effect UI) inside the real shell, every
+// section loading, failing, empty and populated, each permission and dialog state, over the same
+// answers its parity baselines are drawn from.
 
-export const lab = defineShellLab("Alerts hub", {
-	Model,
-	Message,
-	Flags,
-	flags,
-	init,
-	update,
-	view,
-	currentPath,
-	breadcrumbs,
-	seedShell: (shell) => ({ ...shell, alertsInboxCount: 2 }),
+const [first, ...rest] = HUB_STATES
+
+export const lab = hubNativeLab("Alerts hub", {
+	path: "/lab/alerts-hub",
+	items: first === undefined ? [["inbox", {}]] : [first, ...rest],
 })

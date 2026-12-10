@@ -1,4 +1,5 @@
 import { afterEach, assert, beforeAll, describe, it } from "@effect/vitest"
+import { nth } from "@maple/backend/testing/nth"
 import {
 	ConfigProvider,
 	Effect,
@@ -140,7 +141,7 @@ interface StubOptions {
 	/** Answer for one impersonation; undefined grants a token. */
 	readonly impersonate?: (account: string) => Response | undefined
 	/** Answer for one `timeSeries.list` call; undefined answers "no series". */
-	readonly monitoring?: (call: MonitoringCall) => Response | Promise<Response> | undefined
+	readonly monitoring?: (call: MonitoringCall) => Response | Promise<Response | undefined> | undefined
 	/** Answer for one `searchAllResources` call; undefined answers "no resources". */
 	readonly assets?: (call: ScopedCall) => Response | undefined
 	/** Answer for one `assets.list` call; undefined answers "no instances". */
@@ -556,7 +557,11 @@ describe("GcpMetricsService", () => {
 
 				// The assertion is an RS256 JWT from Maple's account, valid for ten minutes.
 				assert.lengthOf(calls.oauth, 1)
-				const [header, claims, signature] = Str.split(".")(calls.oauth[0]) as [string, string, string]
+				const [header, claims, signature] = Str.split(".")(nth(calls.oauth, 0)) as [
+					string,
+					string,
+					string,
+				]
 				assert.deepStrictEqual(decodeJwtPart(header), { alg: "RS256", typ: "JWT", kid: "key-1" })
 				assert.deepStrictEqual(decodeJwtPart(claims), {
 					iss: MAPLE_ACCOUNT,
@@ -634,8 +639,8 @@ describe("GcpMetricsService", () => {
 				)
 
 				assert.lengthOf(calls.ingest, 1)
-				assert.match(calls.ingest[0].authorization ?? "", /^Bearer maple_pk_/)
-				const payload = JSON.parse(calls.ingest[0].body)
+				assert.match(nth(calls.ingest, 0).authorization ?? "", /^Bearer maple_pk_/)
+				const payload = JSON.parse(nth(calls.ingest, 0).body)
 				const resource = payload.resourceMetrics[0]
 				const attributes = Rec.fromEntries(
 					resource.resource.attributes.map(
@@ -730,7 +735,7 @@ describe("GcpMetricsService", () => {
 					["organizations/123456789012"],
 				)
 
-				const payload = JSON.parse(calls.ingest[0].body)
+				const payload = JSON.parse(nth(calls.ingest, 0).body)
 				const accounts = payload.resourceMetrics.map(
 					(resource: {
 						resource: { attributes: Array<{ key: string; value: { stringValue: string } }> }
@@ -1025,7 +1030,7 @@ describe("GcpMetricsService", () => {
 				assert.deepInclude(summary, { polled: 1, failures: 0, incompleteMetrics: 1 })
 				const pages = Arr.filter(calls.monitoring, (call) => call.metricType === REQUEST_COUNT)
 				assert.lengthOf(pages, MAX_PAGES_PER_METRIC)
-				assert.isNull(pages[0].params.get("pageToken"))
+				assert.isNull(nth(pages, 0).params.get("pageToken"))
 				assert.isNotNull(pages.at(-1)!.params.get("pageToken"))
 				// What was read is kept, and the window is not read again.
 				assert.strictEqual(summary.rowsIngested, 2 * MAX_PAGES_PER_METRIC)
@@ -1682,7 +1687,7 @@ describe("GcpMetricsService resource inventory", () => {
 					authorization: `Bearer ${READER_TOKEN}`,
 					quotaProject: "acme-prod",
 				})
-				assert.deepStrictEqual(calls.assets[0].params.getAll("assetTypes"), [...GCP_ASSET_TYPES])
+				assert.deepStrictEqual(nth(calls.assets, 0).params.getAll("assetTypes"), [...GCP_ASSET_TYPES])
 				assert.deepStrictEqual(yield* inventory(testDb, CONNECTOR_A), [
 					["acme-prod", "cloudresourcemanager.googleapis.com/Project", "acme-prod"],
 					["acme-prod", "run.googleapis.com/Service", "cart"],
@@ -1765,9 +1770,9 @@ describe("GcpMetricsService resource inventory", () => {
 					authorization: `Bearer ${READER_TOKEN}`,
 					quotaProject: "acme-prod",
 				})
-				assert.strictEqual(calls.instances[0].params.get("contentType"), "RESOURCE")
+				assert.strictEqual(nth(calls.instances, 0).params.get("contentType"), "RESOURCE")
 				assert.strictEqual(
-					calls.instances[0].params.get("assetTypes"),
+					nth(calls.instances, 0).params.get("assetTypes"),
 					"sqladmin.googleapis.com/Instance",
 				)
 				const stored = yield* Effect.promise(() =>
@@ -1813,6 +1818,38 @@ describe("GcpMetricsService resource inventory", () => {
 				yield* TestClock.setTime(now + 5 * minute)
 				yield* pollAll
 				assert.lengthOf(calls.assets, 2)
+			}),
+		)
+	})
+
+	it.effect("keeps the stored inventory when a resource search answers an empty 200", () => {
+		const testDb = createTestDb(trackedDbs)
+		const calls = makeCalls()
+		let empty: string | undefined
+		const stub = stubFetch(calls, {
+			assets: () =>
+				empty === undefined
+					? json({ results: [runService("checkout")] })
+					: new Response(empty, { status: 200 }),
+		})
+		return run(
+			testDb,
+			stub,
+			Effect.gen(function* () {
+				yield* insertConnector(testDb, CONNECTOR_A)
+				yield* pollAll
+				// The SDK reads both as `{}`, which would end the listing with nothing in it.
+				yield* Effect.forEach(["", "null"], (body, index) =>
+					Effect.gen(function* () {
+						empty = body
+						yield* TestClock.setTime(now + (index + 1) * 60 * minute)
+						yield* pollAll
+						const state = yield* pollState(testDb, CONNECTOR_A)
+						assert.isNotNull(state.last_resources_error)
+						const names = Arr.map(yield* inventory(testDb, CONNECTOR_A), (row) => row[2])
+						assert.deepStrictEqual(names, ["checkout"])
+					}),
+				)
 			}),
 		)
 	})

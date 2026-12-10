@@ -6,6 +6,11 @@ import { format } from "oxfmt"
 import { emitJsonPathSpec } from "../packages/domain/src/clickhouse/ddl-emitter"
 import { clickHouseSchemaVersion } from "../packages/domain/src/clickhouse/migrations"
 import { projectRevision as clickHouseProjectRevision } from "../packages/domain/src/generated/clickhouse-schema"
+import {
+	INGEST_INSERT_DATASOURCES,
+	SELF_MANAGED_INSERT_OMITTED_COLUMNS,
+	INGEST_WRITTEN_DATASOURCES,
+} from "../packages/domain/src/tinybird/ingest-token"
 import { buildTinybirdProjectManifest } from "../packages/domain/src/tinybird/project-manifest"
 
 const encodeJsonPretty = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown, { space: 2 }))
@@ -28,7 +33,8 @@ const SESSION_DATASOURCES = ["session_replays", "session_replay_events", "sessio
 
 const LOCAL_DATASOURCES = [...OTLP_DATASOURCES, ...SESSION_DATASOURCES] as const
 
-const INGEST_DATASOURCES = [...LOCAL_DATASOURCES, "product_events"] as const
+// The hosted gateway's list lives beside its warehouse token (`@maple/domain/tinybird/ingest-token`).
+const INGEST_DATASOURCES = INGEST_INSERT_DATASOURCES
 
 // Replaced by the Rust binary with the pinned, escaped org-id string literal.
 const ORG_PLACEHOLDER = "__ORG__"
@@ -79,9 +85,10 @@ const renderedLocalResult = await format(localOutputPath, renderedLocalSource, {
 	tabWidth: 4,
 	useTabs: true,
 })
-if (renderedLocalResult.errors.length > 0) {
+const [firstRenderedLocalResultError] = renderedLocalResult.errors
+if (firstRenderedLocalResultError !== undefined) {
 	throw new Error(
-		`Failed to format generated local insert mappings: ${renderedLocalResult.errors[0].message}`,
+		`Failed to format generated local insert mappings: ${firstRenderedLocalResultError.message}`,
 	)
 }
 const renderedLocal = renderedLocalResult.code
@@ -157,9 +164,13 @@ function buildMapping(
 			continue
 		}
 		const isComputedIdentityPath = jsonPath === `$.${column}` || jsonPath === `$.${column}[:]`
-		if (jsonPath === null || (hasDefaultExpression && isComputedIdentityPath)) {
-			// No JSON path, or a computed DEFAULT column the gateway never emits.
-			// Omit it so ClickHouse/Tinybird computes the default expression.
+		if (
+			jsonPath === null ||
+			(hasDefaultExpression && isComputedIdentityPath) ||
+			SELF_MANAGED_INSERT_OMITTED_COLUMNS.has(column)
+		) {
+			// No JSON path, a computed DEFAULT column the gateway never emits, or one it leaves
+			// out for self-managed clusters. Omit it so ClickHouse/Tinybird computes the default expression.
 			continue
 		}
 		const leaf = jsonLeaf(table, column, jsonPath)
@@ -177,13 +188,13 @@ function buildMapping(
 function jsonLeaf(table: string, column: string, jsonPath: string): string {
 	// Accept `$.field` and `$.field[:]` (array). Anything else is a nested or
 	// expression path we don't auto-map for local ingest.
-	const match = /^\$\.([A-Za-z_][A-Za-z0-9_]*)(\[:\])?$/.exec(jsonPath)
-	if (!match) {
+	const field = /^\$\.([A-Za-z_][A-Za-z0-9_]*)(\[:\])?$/.exec(jsonPath)?.[1]
+	if (field === undefined) {
 		throw new Error(
 			`Unsupported jsonPath "${jsonPath}" for ${table}.${column}; generator only handles top-level $.field and $.field[:] paths.`,
 		)
 	}
-	return match[1]
+	return field
 }
 
 function renderRustMappings(revision: string, datasources: Record<string, DatasourceMapping>): string {
@@ -221,6 +232,11 @@ function renderRustMappings(revision: string, datasources: Record<string, Dataso
 		lines.push("    },")
 	}
 	lines.push("];")
+	lines.push("")
+	lines.push("// Datasources the gateway's append-only warehouse token covers.")
+	lines.push(
+		`pub const APPEND_TOKEN_DATASOURCES: &[&str] = ${rustStringArray([...INGEST_WRITTEN_DATASOURCES])};`,
+	)
 	lines.push("")
 	lines.push("pub fn mapping_for(datasource: &str) -> Option<&'static InsertMapping> {")
 	lines.push("    match datasource {")

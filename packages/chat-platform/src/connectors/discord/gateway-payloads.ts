@@ -114,7 +114,7 @@ export const GatewayFrame = Schema.Struct({
 	s: Schema.optionalKey(Schema.NullOr(Schema.Number)),
 	t: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
-export type GatewayFrame = Schema.Schema.Type<typeof GatewayFrame>
+export type GatewayFrame = typeof GatewayFrame.Type
 
 export const decodeGatewayFrame = Schema.decodeUnknownOption(Schema.fromJsonString(GatewayFrame))
 

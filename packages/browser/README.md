@@ -78,7 +78,17 @@ conventions say for client spans. Narrow that with `errors: { captureHttpStatus:
 A request that never got a response is an error too, unless the connection went away while it was
 in flight: the page unloaded or was hidden, or the browser went offline (or was offline when it
 failed). Those stay `Unset` with `maple.connection_lost` set to `page_unload`, `page_hidden` or
-`offline`, since the browser cancelled them, not your API.
+`offline`, since the browser cancelled them, not your API. That includes requests a reload or
+redirect (`location.reload()`, `location.replace()`) cancels a moment before the page unloads. When
+the `fetch()` rejection of such a request goes unhandled as it is, it is not reported either.
+
+Requests to URLs listed in `errors.ignoreNetworkFailuresFor` (a string is an absolute URL prefix, a
+RegExp is tested against the full URL) are not errors when they fail with no response, for example
+third-party beacons an ad blocker stops. Their spans stay `Unset` with
+`maple.network_failure_ignored`, and the unhandled `fetch()` rejection of one is not reported.
+Errors your HTTP client builds from those failures (axios's `Network Error`) are still reported;
+drop them with `errors.ignore`.
+HTTP error statuses from those URLs still count.
 
 ### Breadcrumbs
 
@@ -90,16 +100,18 @@ this off; `logs: { captureConsole: ["warn", "error"] }` sends those console leve
 
 Bundled, minified and gzipped, as your bundler would ship it:
 
-|                  | gzipped | what it is                                                |
-| ---------------- | ------- | --------------------------------------------------------- |
-| **eager**        | ~44 kB  | every page load, before any sampling decision             |
-| ↳ our code alone | ~25 kB  | the marginal cost if your app already ships OpenTelemetry |
-| **deferred**     | ~14 kB  | logs SDK, Web Vitals, document timing, after `init()`     |
-| **lazy**         | ~64 kB  | rrweb — downloaded only by sessions sampled into replay   |
+|                  | gzipped | what it is                                                       |
+| ---------------- | ------- | ---------------------------------------------------------------- |
+| **eager**        | ~37 kB  | every page load, before any sampling decision                    |
+| ↳ our code alone | ~34 kB  | the marginal cost if your app already ships `@opentelemetry/api` |
+| **deferred**     | ~10 kB  | logs, Web Vitals, document timing, after `init()`                |
+| **lazy**         | ~68 kB  | rrweb — downloaded only by sessions sampled into replay          |
 
-The eager figure is ~90% OpenTelemetry. If your app already uses the OTel web
-SDK, your bundler should dedupe it and you pay closer to the second row; if it
-doesn't dedupe, you will ship two copies, so pin matching versions.
+The only OpenTelemetry package the SDK depends on is `@opentelemetry/api`: the
+tracing, logs, propagation, request instrumentation and OTLP export are its
+own. It registers itself through that API, so your own `@opentelemetry/api`
+calls (`context.active()`, `context.with()`, baggage) see its spans. Keep one
+copy of the API in your bundle (pin a matching version) so both sides share it.
 
 Run `bun run size` in this package for the current numbers. It fails past a
 budget, so a regression has to be argued for in review rather than discovered
@@ -200,7 +212,7 @@ weighted counts read low by that rate.
 
 Call these from your router's hooks to make one click one trace: a navigation
 span, the data-loading spans under it, and the `fetch` spans they start.
-[maple.dev/docs/session-replay/browser-sdk](https://maple.dev/docs/session-replay/browser-sdk#framework-examples) shows where for each
+[maple.dev/docs/session-replay/browser-sdk](https://maple.dev/docs/session-replay/browser-sdk#framework-setup) shows where for each
 framework.
 
 ```ts

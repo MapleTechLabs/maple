@@ -9,9 +9,9 @@
  */
 import { CodeExecutionLimits, type CodeExecutor } from "@yielded/agent/code-executor"
 import * as CodeMode from "@yielded/agent/code-mode"
-import { Duration, Layer, Array as Arr, Record as Rec } from "effect"
+import { Duration, Layer, Option, Array as Arr, Record as Rec, String as Str } from "effect"
 import { type Tool, Toolkit } from "effect/ai"
-import { toolLayerWithContent } from "../platform/genai-spans"
+import { type GenAiContent, toolLayerWithContent } from "@maple/ai-platform/genai-spans"
 import { TOOL_CONCURRENCY } from "./budgets"
 import { PR_REVIEW_TOOLS } from "./permissions"
 
@@ -123,6 +123,47 @@ const programFailureText = (error: CodeMode.CodeModeFailure): string => {
 	)
 }
 
+// Opens a program the executor parses as it is, once leading comments are gone: an async arrow
+// function or a function, inside any grouping parentheses. Linear: no part can match another's text.
+const RUNNABLE_OPENING = /^[(\s]*(?:async\b|function\b|\)\s*=>)/
+// A closing fence may be longer than the opening one.
+const CODE_FENCE = /^```[a-z]*\n([\s\S]*?)\n?`{3,}$/
+
+/** `code` without its leading `//` and `/* *\/` comments, by a scan rather than a pattern. */
+const withoutLeadingComments = (code: string): string => {
+	let rest = Str.trimStart(code)
+	for (;;) {
+		const current = rest
+		if (Str.startsWith("//")(current)) {
+			rest = Option.match(Str.indexOf("\n")(current), {
+				onNone: () => "",
+				onSome: (end) => Str.trimStart(Str.slice(end + 1)(current)),
+			})
+		} else if (Str.startsWith("/*")(current)) {
+			const inner = Str.slice(2)(current)
+			const end = Str.indexOf("*/")(inner)
+			if (Option.isNone(end)) return current
+			rest = Str.trimStart(Str.slice(end.value + 2)(inner))
+		} else return current
+	}
+}
+
+/**
+ * The `code` a model sent, as one async arrow function. Models often send a bare body
+ * (`const a = await maple.x(...); return a`) or a fenced block despite the description, and the
+ * executor refuses both as a syntax error, which costs a model round trip to fix. A program the
+ * description asked for (an async arrow function or a function) is left as it is.
+ */
+export const asProgram = (code: string): string => {
+	const trimmed = Str.trim(code)
+	const unfenced = Str.trim(CODE_FENCE.exec(trimmed)?.[1] ?? trimmed)
+	const body = withoutLeadingComments(unfenced)
+	// Always a block. Whether a bare program is one expression cannot be told without a parser, and
+	// a wrong guess turns a valid body into a syntax error. A lone expression loses its value here
+	// and fails as "must return a JSON value", as loudly as before, at the cost of one retry.
+	return RUNNABLE_OPENING.test(body) ? unfenced : `async () => {\n${unfenced}\n}`
+}
+
 /**
  * `run_code` over `tools`, or undefined when there is nothing to call. `handlers` provides those
  * tools' handlers; the program's calls run through them.
@@ -131,6 +172,7 @@ export const buildCodeMode = <T extends Tool.Any, H, E, R>(
 	tools: Readonly<Record<string, T>>,
 	handlers: Layer.Layer<H, E, R>,
 	executor: Layer.Layer<CodeExecutor>,
+	content: GenAiContent,
 	/** The direct tools are withheld, so the description carries their schemas instead. */
 	only = false,
 ) => {
@@ -148,9 +190,9 @@ export const buildCodeMode = <T extends Tool.Any, H, E, R>(
 		tool: RUN_CODE,
 		toolkit: Toolkit.make(definition.tool),
 		// The engine registers this handler itself, so its span content is recorded here.
-		layer: toolLayerWithContent(definition.tool, definition.handlers, programFailureText).pipe(
-			Layer.provide(handlers),
-			Layer.provide(executor),
-		),
+		layer: toolLayerWithContent(definition.tool, definition.handlers, programFailureText, content, {
+			argument: "code",
+			rewrite: asProgram,
+		}).pipe(Layer.provide(handlers), Layer.provide(executor)),
 	}
 }

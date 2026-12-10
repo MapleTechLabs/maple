@@ -5,7 +5,7 @@ import {
 	parseWarehouseDateTime,
 	serviceHealthSnapshotHours,
 	windowDurationSeconds,
-} from "@maple/query-engine"
+} from "@maple/query-client"
 import { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
 import {
 	CommitSha,
@@ -24,6 +24,8 @@ import {
 	computeBucketSeconds,
 	toIsoBucket,
 	trimSparseLeadingBuckets,
+	default24hTimeRange as defaultServicesTimeRange,
+	sortByBucket,
 } from "./timeseries-utils"
 import {
 	WarehouseDateTimeString,
@@ -44,7 +46,7 @@ export {
 	type CommitBreakdown,
 	type ServiceOverview,
 	coerceServiceOverviewRows as coerceOverviewRows,
-} from "@maple/query-engine"
+} from "@maple/query-client"
 
 const GetServiceOverviewInput = Schema.Struct({
 	startTime: Schema.optional(dateTimeString),
@@ -266,10 +268,6 @@ export interface ServiceTimeSeriesPoint {
 	errorRate: number
 }
 
-function sortByBucket<T extends { bucket: string }>(rows: T[]): T[] {
-	return Arr.sort(rows, (left: T, right: T) => Str.localeCompare(right.bucket)(left.bucket))
-}
-
 function fillServiceApdexPoints(
 	points: ServiceApdexTimeSeriesPoint[],
 	startTime: string | undefined,
@@ -326,14 +324,7 @@ const GetServicesFacetsInput = Schema.Struct({
 	endTime: Schema.optional(dateTimeString),
 })
 
-export type GetServicesFacetsInput = Schema.Schema.Type<typeof GetServicesFacetsInput>
-
-const defaultServicesTimeRange = (nowMillis: number) => {
-	return {
-		startTime: formatWarehouseDateTime(nowMillis - 24 * 60 * 60 * 1000),
-		endTime: formatWarehouseDateTime(nowMillis),
-	}
-}
+export type GetServicesFacetsInput = typeof GetServicesFacetsInput.Type
 
 export function getServicesFacets({ data }: { data: GetServicesFacetsInput }) {
 	return getServicesFacetsEffect({ data })

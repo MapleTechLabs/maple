@@ -1,6 +1,6 @@
 ---
 title: "Frontend tracing for React Router"
-description: "Trace React Router navigations, loaders and actions as OpenTelemetry traces linked to your backend, report route errors, and join framework mode's server render to the browser page load."
+description: "Trace React Router v7 navigations, loaders, actions, and route errors with OpenTelemetry, and join framework mode SSR renders to pageloads."
 group: "Frontend"
 order: 2
 navLabel: "React Router"
@@ -13,7 +13,7 @@ It covers data mode (`createBrowserRouter`) and framework mode (`HydratedRouter`
 
 ## Quick setup with a coding agent
 
-Copy this prompt into Claude Code, Codex, Cursor or another agent that can run shell commands. It installs the [maple-frontend-tracing](https://github.com/MapleTechLabs/maple/tree/main/skills/maple-frontend-tracing) skill, which contains every step of this guide.
+Copy this prompt into Claude Code, Codex, Cursor or another agent that can run shell commands. It installs the [maple-frontend-tracing](https://github.com/MapleTechLabs/maple/tree/main/skills/maple-frontend-tracing) skill, which contains every step of this page.
 
 ```text
 Set up Maple frontend tracing in this project.
@@ -34,8 +34,9 @@ npm install @maple-dev/browser
 Create `src/maple.ts` (`app/maple.ts` in framework mode):
 
 ```ts
-// src/maple.ts
+// src/maple.ts (app/maple.ts in framework mode)
 import { MapleBrowser } from "@maple-dev/browser"
+// The react-router imports below are used in the next two sections
 import {
 	type ClientInstrumentation,
 	type ClientOnErrorFunction,
@@ -56,7 +57,7 @@ MapleBrowser.init({
 
 Import it first in your client entry: `src/main.tsx` in data mode, `app/entry.client.tsx` in framework mode. The next sections add two exports to this file.
 
-`init()` instruments `fetch` and `XMLHttpRequest`, records uncaught errors, and starts session replay. Use the public ingest key (`maple_pk_…`); for an EU organization add `region: "eu"`. Every option is in the [Browser SDK reference](/docs/session-replay/browser-sdk).
+`init()` instruments `fetch` and `XMLHttpRequest`, records uncaught errors and starts session replay. Use the public ingest key (`maple_pk_…`). For an EU organization, add `region: "eu"`. Every option is in the [Browser SDK reference](/docs/session-replay/browser-sdk).
 
 ## Connect browser traces to your API
 
@@ -66,7 +67,7 @@ Requests to the page's own origin carry a W3C `traceparent` header, so your back
 Access-Control-Allow-Headers: content-type, authorization, traceparent
 ```
 
-List only your own APIs; third parties get your trace ids and often reject the preflight. The backend needs OpenTelemetry to read the header: see [Instrument your application](/docs/instrumentation).
+List only your own APIs: third parties would receive your trace ids, and many reject the preflight. The backend needs OpenTelemetry to read the header; see [Instrument your application](/docs/instrumentation).
 
 ## Trace loaders and actions
 
@@ -97,7 +98,7 @@ async function traceHandler(name: string, call: () => Promise<InstrumentationHan
 
 Spans are named after the route id: `loader project`. In data mode, ids default to the route's position (`0-1`), so give routes with loaders an `id`. In framework mode, the id is the route file (`loader routes/project`).
 
-- **Only a thrown `Error` fails the span.** A thrown `redirect()`, `data()` or `Response` is a success, which is right for redirects and 404s; throw an `Error` for real failures.
+- **Only a thrown `Error` fails the span.** A thrown `redirect()`, `data()` or `Response` is a success, which is right for redirects and 404s. Throw an `Error` for real failures.
 - **Only requests a loader starts before its first `await` nest under its span**, because the browser has no async context. Start independent requests together with `Promise.all`.
 
 ## Trace navigations
@@ -122,7 +123,8 @@ export const router = createBrowserRouter(
 					// Loader spans are named after the route id, so give routes with loaders a readable one
 					id: "project",
 					path: "projects/:projectId",
-					loader: ({ params }) => Promise.all([fetchProject(params.projectId!), fetchMembers(params.projectId!)]),
+					loader: ({ params }) =>
+						Promise.all([fetchProject(params.projectId!), fetchMembers(params.projectId!)]),
 					Component: ProjectPage,
 				},
 			],
@@ -143,12 +145,14 @@ import { router } from "./router"
 
 instrumentReactRouter(router)
 
-createRoot(document.getElementById("root")!).render(<RouterProvider router={router} onError={reportRouteError} />)
+createRoot(document.getElementById("root")!).render(
+	<RouterProvider router={router} onError={reportRouteError} />,
+)
 ```
 
 `reportRouteError` is defined in [Report route errors](#report-route-errors).
 
-**Framework mode:** `HydratedRouter` creates the router itself and only exposes it through React Router's internal `UNSAFE_DataRouterContext`. Attach from the root route's `Layout`, which also wraps the root `ErrorBoundary`, so error and 404 pages end the page load too:
+**Framework mode:** `HydratedRouter` creates the router itself and only exposes it through React Router's internal `UNSAFE_DataRouterContext`. Call `instrumentReactRouter` from the root route's `Layout`. `Layout` also wraps the root `ErrorBoundary`, so error and 404 pages end the page load too:
 
 ```tsx
 // app/root.tsx
@@ -165,14 +169,14 @@ export function Layout({ children }: { children: React.ReactNode }) {
 }
 ```
 
-The `UNSAFE_` prefix means React Router may change it in a minor release; recheck this after upgrading.
+The `UNSAFE_` prefix means React Router may change this context in a minor release. Recheck the `Layout` code after upgrading.
 
 What you get:
 
 - **Span names use the route pattern**: `pageload /projects/:projectId` for the first route, `navigate /projects/:projectId` after it. The concrete path is the `url.path` attribute.
 - **Back and forward buttons** start a navigation span like a click.
 - **Search-only changes and revalidations** start no span; the loaders they rerun start their own trace.
-- **A redirect from a loader** ends the first span unnamed (`navigate`, with the original `url.path`) and `maple.navigation.interrupted: true`, then starts a `navigate` span for the target route in a new trace. A click while another navigation is still loading ends that one the same way; in data mode, only if the new route has a loader.
+- **A redirect from a loader** ends the first span unnamed (`navigate`, with the original `url.path`) and with `maple.navigation.interrupted: true`, then starts a `navigate` span for the target route in a new trace. A click while another navigation is still loading ends that navigation the same way. In data mode, the click ends it only if the new route has a loader.
 - **A URL that matches no route** only matches the root route, so its span is `navigate /`; `url.path` keeps the requested URL.
 - **In framework mode, every route gets a `loader` span** on client navigations, including the root and routes without a loader, because React Router loads the route module through it.
 
@@ -212,13 +216,13 @@ startTransition(() => {
 })
 ```
 
-The page load joins the server render's trace when the HTML response carries a `Server-Timing: traceparent;desc="…"` entry. The SDK has no server helper: start the OpenTelemetry Node SDK as in the [Node.js guide](/docs/guides/instrumentation-nodejs), loaded before the server build:
+The page load joins the server render's trace when the HTML response carries a `Server-Timing: traceparent;desc="…"` entry. The SDK has no server helper for this. Start the OpenTelemetry Node SDK as in the [Node.js guide](/docs/guides/instrumentation-nodejs), and load it before the server build:
 
 ```json
 "start": "NODE_OPTIONS='--import ./instrumentation.server.mjs' react-router-serve ./build/server/index.js"
 ```
 
-Its HTTP server span is active while React Router renders the page. In `app/entry.server.tsx`, write that span's trace context into the header at the top of `handleRequest`, and record server errors on it with a `handleError` export:
+The Node SDK's HTTP server span is active while React Router renders the page. In `app/entry.server.tsx`, write that span's trace context into the header at the top of `handleRequest`, and record server errors on it with a `handleError` export:
 
 ```tsx
 // app/entry.server.tsx
@@ -254,7 +258,7 @@ export default function handleRequest(
 
 Install `@opentelemetry/api` in the app for these imports. Defining `handleError` replaces React Router's default logging, hence the `console.error`.
 
-In production, React Router sends a server loader's error to the browser as `Unexpected Server Error`, without the message, and the loader span would record it a second time. Drop it in the browser, since `handleError` already recorded the real error on the server:
+In production, React Router sends a server loader's error to the browser as `Unexpected Server Error`, without the message. The browser's loader span would then record the error a second time. Drop it in the browser, since `handleError` already recorded the real error on the server:
 
 ```ts
 // app/maple.ts, in MapleBrowser.init({ ... })
@@ -265,10 +269,42 @@ In development the real message reaches the browser, so the error is recorded on
 
 What you get:
 
-- **The first page load is one trace:** the server's HTTP span, with `pageload /projects/:projectId` under it. The page load ends when the page hydrates, or, for a route whose `clientLoader` runs on hydration, when that loader finishes, with the loader span and its `fetch` spans under it.
+- **The first page load is one trace:** the server's HTTP span, with `pageload /projects/:projectId` under it. The page load ends when the page hydrates. For a route whose `clientLoader` runs on hydration, it ends when that loader finishes, with the loader span and its `fetch` spans under it.
 - **Errors during the server render** (a server loader or a component, on the first page load) are recorded on the server's HTTP span only.
 - **Server loader data is a separate trace on client navigations.** React Router fetches it in one `.data` request per navigation, started after an internal `await`, so the request and the server spans behind it are not under the navigation span. The loader spans under the navigation still show how long the browser waited.
 - **Only page responses carry the header.** `.data` requests and static assets don't go through `handleRequest`. If a CDN caches your HTML, skip the header on those responses, or every visitor's page load joins the same trace.
+
+## Upload source maps
+
+Without source maps, browser errors show minified stacks, such as `Kc` at `index-Bx81.js:1:48213`. `@maple-dev/vite` gives each built file a debug id, keeps the maps out of the deployed output and uploads them during the build. It needs Vite 6 or later and `@maple-dev/browser` 0.17.0 or later.
+
+```bash
+npm install -D @maple-dev/vite
+```
+
+```ts
+// vite.config.ts
+import { mapleSourceMaps } from "@maple-dev/vite"
+
+export default defineConfig({
+	plugins: [
+		// ...your existing plugins
+		mapleSourceMaps({ service: "acme-web" }),
+	],
+})
+```
+
+In CI, set `MAPLE_API_KEY` for the build step: an API key with the **Source maps** write scope, from **Settings → Keys**. Without it, the plugin keeps the maps in `.maple/sourcemaps` and uploads nothing, so add `.maple` to `.gitignore`. Set `service` to the `serviceName` you pass to `init()`. The plugin only processes the browser bundle. Every option is on the [Source maps](/docs/errors/source-maps#upload-with-the-vite-plugin) page.
+
+## Troubleshooting
+
+Start in the browser's developer tools. Open the **Network** tab, filter by `maple`, and reload. The SDK posts spans to `https://ingest.maple.dev/v1/traces` (`ingest.eu.maple.dev` for EU organizations), and session data to `/v1/sessionEvents` and `/v1/sessionReplays/…` on the same host. Each should answer `200`.
+
+- **No requests to the ingest host at all.** `init()` did not run in the browser. Check that your client entry (`src/main.tsx` in data mode, `app/entry.client.tsx` in framework mode) imports `./maple` first, and that `VITE_MAPLE_INGEST_KEY` was set when you built: Vite inlines it at build time.
+- **The requests fail with no status, or show as blocked.** Ad blockers and privacy extensions often block telemetry hosts. Try a private window with extensions off. To keep data from visitors who run a blocker, forward requests through a path on your own domain and set `endpoint` to it in `init()`. The SDK appends `/v1/traces` and the other paths to `endpoint`.
+- **The console reports a Content Security Policy violation.** Your `Content-Security-Policy` needs the ingest host in `connect-src`: `connect-src 'self' https://ingest.maple.dev`, or `https://ingest.eu.maple.dev` for an EU organization (or your proxy's origin).
+- **The ingest host answers `401`.** The key is wrong, was regenerated, or belongs to the other region. EU organizations add `region: "eu"`. Only the public key (`maple_pk_…`) belongs in browser code. A private key (`maple_sk_…`) also authenticates, but anyone can read it from your bundle. If one shipped, regenerate it under **Settings → Ingestion** and use the public key.
+- **Browser and backend spans land in separate traces.** Click the API request in the Network tab and check its request headers for `traceparent`. Same-origin requests always carry it. A request to another origin carries it only when its full URL matches an entry in `propagateTraceHeaderCorsUrls`: a string matches as a URL prefix (`"https://api.acme.com"`), a RegExp is tested against the whole URL. A different scheme, subdomain or port is enough to miss. If the request then fails with a CORS error, the API must list `traceparent` in `Access-Control-Allow-Headers`.
 
 ## Next steps
 

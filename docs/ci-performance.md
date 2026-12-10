@@ -35,10 +35,22 @@ bun test scripts/ci/plan-tests.test.ts
 CHANGED_FILES='["packages/ui/src/index.ts"]' bun scripts/ci/plan-tests.ts
 ```
 
-Each runner executes one Turbo task at a time and at most two Vitest workers,
-which bounds CPU oversubscription and simultaneous PGlite instances. Bun-native
-suites pack into the same lanes, listed in `bun-filters`, and run in a second
-Turbo invocation without the Vitest flags `bun test` rejects.
+Each runner executes one Turbo task at a time and 4 Vitest workers on the 4-vCPU / 16 GiB
+`ubuntu-latest` runners, keeping runner usage inside the org's 20-job concurrency cap while
+staying well below 16 GiB RSS. Browser suites pack together first so Chromium is only
+restored on lanes that need it. Bun-native suites pack into the same lanes, listed in
+`bun-filters`, and run in a second Turbo invocation without the Vitest flags `bun test`
+rejects.
+
+`scripts/ci/plan-tests.ts --with-targets` also computes reachability for `cli`
+(`@maple/cli`, `@maple/local-ui`) and `workers` (`@maple/api`, `@maple/ai`) from the
+workspace dependency graph so backend/db/web edits skip `local-checkpoint-native`, and
+UI/browser/local-server edits skip `workers-e2e`. Inside `local-checkpoint-native`, the
+chDB-backed CLI test files and the PromQL compliance suite (`PROMQL_SHARD=1/6..6/6`,
+`otel`, and `promql-source`) run 4-wide across the 4-vCPU runner, and the PromQL step runs
+only when PromQL, query-engine, or local-warehouse paths change. In `clickhouse-schema-e2e`,
+`clickhouse-cli apply` runs once into a template database (`CLICKHOUSE_E2E_TEMPLATE_DB`),
+and each suite clones that migrated schema into its own isolated database in ~1s.
 
 The lane step writes its elapsed time to the job summary and fails above 240s,
 cold dependency builds included, with a five-minute hard timeout. That catches
@@ -191,7 +203,7 @@ time is excluded; these numbers do not claim GitHub end-to-end latency.
 
 ## Type-aware lint memory
 
-`bun run lint` runs three oxlint passes in a row (`lint:core`, then `lint:foldkit` for
-apps/web and apps/local-ui). One pass over everything peaked at about 16 GB
+`bun run lint` runs its oxlint passes in a row (`lint:core`, then `lint:ui` for
+apps/web, apps/local-ui and packages/views). One pass over everything peaked at about 16 GB
 locally, and on the 16 GB runner the effect-lint job was killed with SIGTERM after about three
 minutes. Split, the largest pass (apps/web) peaks at about 13.5 GB.

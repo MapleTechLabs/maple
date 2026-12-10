@@ -1,7 +1,4 @@
-import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
-import { Mount } from "foldkit"
-import type { Html, HtmlBuilder } from "foldkit/html"
-import { defineMessageUnion } from "foldkit/message"
+import { Option, Schema, Array as Arr, String as Str } from "effect"
 import { VIEWPORT_ATTRIBUTE } from "../xyflow/attach"
 import {
 	compileTracks,
@@ -16,9 +13,7 @@ import { nonZeroOr } from "@maple/ui/lib/number"
 // it animates arrive as `data-tracks` (the view's serialized geometry); the camera is read
 // from the renderer the canvas sits beside.
 
-const TRACKS_ATTRIBUTE = "data-tracks"
-
-export const ParticleMessage = defineMessageUnion({ CompletedMountParticles: {} })
+export const TRACKS_ATTRIBUTE = "data-tracks"
 
 const decodeSpecs = Schema.decodeUnknownOption(
 	Schema.fromJsonString(
@@ -144,7 +139,7 @@ const drawFrame = (
 }
 
 /** Starts the rAF loop; recompiles tracks when `data-tracks` changes; stops on unmount. */
-const animate = (canvas: HTMLCanvasElement) => {
+export const animate = (canvas: HTMLCanvasElement) => {
 	const ctx = canvas.getContext("2d")
 	if (ctx === null) return () => {}
 	const readCamera = cameraReader(canvas)
@@ -192,25 +187,3 @@ const animate = (canvas: HTMLCanvasElement) => {
 		retrack.disconnect()
 	}
 }
-
-const AnimateParticles = Mount.define("AnimateParticles", {
-	messages: [ParticleMessage.CompletedMountParticles],
-	execute: ({ element }) =>
-		Effect.acquireRelease(
-			Effect.sync(() => (element instanceof HTMLCanvasElement ? animate(element) : () => {})),
-			(release) => Effect.sync(release),
-		).pipe(Effect.as(ParticleMessage.CompletedMountParticles())),
-})
-
-/** The particle canvas over the map; `tracks` is the serialized edge geometry. */
-export const particleCanvas = <M>(
-	h: HtmlBuilder<M>,
-	tracks: string,
-	toMessage: (message: typeof ParticleMessage.Type) => M,
-): Html =>
-	h.canvas([
-		h.Class("pointer-events-none absolute inset-0 h-full w-full"),
-		h.Style({ "z-index": "4" }),
-		h.Attribute(TRACKS_ATTRIBUTE, tracks),
-		h.OnMount(Mount.mapMessage(AnimateParticles(), toMessage)),
-	])

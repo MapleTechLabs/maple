@@ -73,14 +73,27 @@ export const normaliseRows = (
 		return [next]
 	})
 
-/** Rates are stored per bucket and displayed per second. */
+/**
+ * What a `requests_per_sec` value is: a count per bucket (the query builder's rates, shown per second)
+ * or already a per-second rate (PromQL), which must not be divided again.
+ */
+export type RateBasis = "per_bucket" | "per_second"
+
+/** Rates stored per bucket are displayed per second; per-second rates pass through. */
 export const scaleRates = (
 	rows: Array<TimeseriesRow>,
 	keys: ReadonlyArray<string>,
 	unit: string | undefined,
 	bucketSeconds: number | undefined,
+	basis: RateBasis,
 ): Array<TimeseriesRow> => {
-	if (unit !== "requests_per_sec" || bucketSeconds === undefined || bucketSeconds <= 0) return rows
+	if (
+		unit !== "requests_per_sec" ||
+		basis === "per_second" ||
+		bucketSeconds === undefined ||
+		bucketSeconds <= 0
+	)
+		return rows
 	return Arr.map(rows, (row) => {
 		const next: TimeseriesRow = { bucket: row.bucket, date: row.date }
 		if (row.partial) next.partial = true
@@ -129,7 +142,7 @@ export const axisContextOf = (
 	rangeMs: inferRangeMs(rows),
 	bucketSeconds: inferBucketSeconds(rows),
 	domainMs: rowsDomainMs(rows),
-	timeZone,
+	...(timeZone === undefined ? undefined : { timeZone }),
 })
 
 export const bucketSecondsOf = (rows: ReadonlyArray<TimeseriesRow>) => inferBucketSeconds(rows)
@@ -184,6 +197,12 @@ export const timeseriesYAxis = (options: YAxisOptions) => {
 		hasOnlyIntegerValues(options.rows, options.visibleKeys) &&
 		options.unit == null &&
 		options.format == null
+	const tickValues =
+		max !== undefined
+			? cappedTickValues(domain)
+			: integerOnly && !logScale
+				? integerTickValues(domain)
+				: undefined
 	return {
 		domain,
 		y: {
@@ -195,12 +214,7 @@ export const timeseriesYAxis = (options: YAxisOptions) => {
 				ticks: {
 					size: 0,
 					padding: 6,
-					values:
-						max !== undefined
-							? cappedTickValues(domain)
-							: integerOnly && !logScale
-								? integerTickValues(domain)
-								: undefined,
+					...(tickValues === undefined ? undefined : { values: tickValues }),
 					format: zeroTick(
 						options.format ?? axisTickFormatter(options.unit, domain, NICE_TICK_COUNT),
 						options.zeroLabel,

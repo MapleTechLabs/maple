@@ -92,7 +92,7 @@ export interface ResolvedResource {
  * attributes.
  *
  * Precedence for resource attributes (lowest → highest):
- *   1. Auto-detected OTel platform attributes (`std-env` + well-known env vars)
+ *   1. Auto-detected OTel platform attributes (runtime detection + well-known env vars)
  *   2. SDK-baked attributes (`maple.sdk.type`, `deployment.*`)
  *   3. `OTEL_RESOURCE_ATTRIBUTES` env var (e.g. maple-k8s-infra chart's
  *      downward-API pod metadata injection)
@@ -171,6 +171,7 @@ export const resolveResource = Effect.fn("resolveResource")(function* (config: R
 		environment,
 		resource: { serviceName, serviceVersion, attributes },
 	} satisfies ResolvedResource
+	// oxlint-disable-next-line maple/no-effect-or-die -- the SDK's layer contract has no error channel; bad resource config is the user's defect
 }, Effect.orDie)
 
 /**
@@ -231,6 +232,8 @@ export const resolveResourceFromEnv = (
 		stringOrUndefined(env.MAPLE_ENVIRONMENT) ??
 		stringOrUndefined(env.RAILWAY_ENVIRONMENT_NAME) ??
 		stringOrUndefined(env.DEPLOYMENT_ENV) ??
+		stringOrUndefined(env.VERCEL_ENV) ??
+		stringOrUndefined(env.NODE_ENV) ??
 		"development"
 
 	const serviceName =

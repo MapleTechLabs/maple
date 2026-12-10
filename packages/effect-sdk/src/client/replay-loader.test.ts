@@ -3,10 +3,15 @@ import {
 	clearSessionSink,
 	configurePrivacy,
 	getActiveSink,
+	getVisitorId,
+	publishSessionSink,
 	resetConsentForTests,
 	scrubUrl,
 	setConsent,
+	setVisitorTracking,
+	track,
 } from "@maple/browser-session"
+import { Array as Arr, String as Str } from "effect"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { startClientSession } from "./replay-loader.js"
 
@@ -176,5 +181,53 @@ describe("startClientSession privacy", () => {
 		setConsent(true)
 		expect(getActiveSink()).toBeDefined()
 		await session.stop()
+	})
+
+	it("turns the page's visitor id off when it joins another SDK's session in cookieless mode", async () => {
+		stubPage()
+		// `@maple-dev/browser` already owns the page's session and its visitor id.
+		setVisitorTracking(true)
+		publishSessionSink("browser-sdk-session")
+		expect(getVisitorId()).toBeDefined()
+
+		const joiner = startClientSession({
+			...BASE,
+			replay: { enabled: false },
+			privacy: { persistence: "cookieless" },
+		})
+		expect(getVisitorId()).toBeUndefined()
+		await joiner.stop()
+	})
+})
+
+describe("startClientSession stop", () => {
+	it("keeps events emitted during the final flush for the next sink instead of dropping them", async () => {
+		stubPage()
+		const bodies: string[] = []
+		let release = (): void => {}
+		vi.stubGlobal("fetch", (_url: string, init?: RequestInit) => {
+			bodies.push(typeof init?.body === "string" ? init.body : "")
+			return new Promise<Response>((resolve) => {
+				release = () => resolve(new Response(null, { status: 200 }))
+			})
+		})
+		const first = startClientSession({ ...BASE, replay: { enabled: false } })
+		track("before_stop")
+		const stopping = first.stop()
+		// The final flush is on the wire; this lands while it is in flight.
+		track("during_flush")
+		release()
+		await stopping
+		expect(Arr.some(bodies, Str.includes("before_stop"))).toBe(true)
+		expect(Arr.some(bodies, Str.includes("during_flush"))).toBe(false)
+
+		// The next session's sink drains it.
+		vi.stubGlobal("fetch", async (_url: string, init?: RequestInit) => {
+			bodies.push(typeof init?.body === "string" ? init.body : "")
+			return new Response(null, { status: 200 })
+		})
+		const second = startClientSession({ ...BASE, replay: { enabled: false } })
+		await second.stop()
+		expect(Arr.some(bodies, Str.includes("during_flush"))).toBe(true)
 	})
 })

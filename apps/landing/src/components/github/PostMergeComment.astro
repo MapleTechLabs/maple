@@ -39,7 +39,7 @@ const columns = full ? "grid-cols-[1fr_7rem_7rem_8rem]" : "grid-cols-[1fr_5rem_6
 		href={PR_URL}
 		target="_blank"
 		rel="noopener noreferrer"
-		class="flex min-w-0 items-center gap-2.5 border-b border-border bg-bg-elevated px-4 py-2.5 transition-colors hover:text-fg"
+		class="flex min-w-0 items-center gap-2.5 border-b border-border bg-bg-elevated px-4 py-2.5 hover:text-fg"
 	>
 		<BrandMarkIcon id="github" class="h-3.5 w-3.5 shrink-0 text-fg-muted" />
 		{full && <span class="font-mono text-[11px] text-fg-muted">MapleTechLabs/maple</span>}
@@ -57,7 +57,7 @@ const columns = full ? "grid-cols-[1fr_7rem_7rem_8rem]" : "grid-cols-[1fr_5rem_6
 	{
 		full && (
 			<div class="flex items-center gap-2.5 px-5 pt-[18px]">
-				<img src="/favicon.svg" alt="" width="24" height="24" class="h-6 w-6 shrink-0 rounded-full border border-border" />
+				<img src="/favicon.svg" alt="Maple" width="24" height="24" class="h-6 w-6 shrink-0 rounded-full border border-border" />
 				<span class="text-[13px] font-medium text-fg">maple-review-bot</span>
 				<span class="rounded-full border border-border px-1.5 font-mono text-[10px] text-fg-muted">bot</span>
 				<span class="font-mono text-[11px] text-fg-muted">an hour after the deploy</span>
@@ -66,7 +66,7 @@ const columns = full ? "grid-cols-[1fr_7rem_7rem_8rem]" : "grid-cols-[1fr_5rem_6
 	}
 
 	<div class:list={["flex flex-col", full ? "gap-4 px-5 pb-5 pt-4" : "gap-3 p-3.5"]}>
-		{full && <h3 class="font-display text-lg font-semibold tracking-[-0.01em] text-fg">After this shipped</h3>}
+		{full && <h3 class="font-display text-lg font-semibold text-fg">After this shipped</h3>}
 
 		<div class="flex items-start gap-2.5 rounded-lg border border-border bg-bg px-3.5 py-3">
 			<svg viewBox="0 0 16 16" class="mt-0.5 h-4 w-4 shrink-0 text-success-foreground" fill="none" aria-hidden="true">

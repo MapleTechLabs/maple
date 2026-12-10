@@ -2,11 +2,14 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use dashmap::mapref::entry::Entry;
+use dashmap::DashMap;
+use futures_util::stream::{self, StreamExt};
 use maple_ingest::metrics;
 use moka::future::Cache;
 use reqwest::Client;
 use serde::Serialize;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tracing::{debug, error, info, warn, Instrument};
@@ -15,15 +18,8 @@ use uuid::Uuid;
 const AUTUMN_API_VERSION: &str = "2.3.0";
 const AUTUMN_TRACK_PATH: &str = "/v1/balances.track";
 const AUTUMN_CHECK_PATH: &str = "/v1/balances.check";
-
-pub(crate) struct UsageEvent {
-    pub org_id: String,
-    pub feature_id: &'static str,
-    /// Quantity to bill for this event. Unit depends on `feature_id`: GB for
-    /// `logs`/`traces`/`metrics`, a raw count for `browser_sessions` (session
-    /// starts) and `product_events` (events).
-    pub value: f64,
-}
+const AUTUMN_TRACK_TIMEOUT: Duration = Duration::from_secs(10);
+const AUTUMN_FLUSH_CONCURRENCY: usize = 16;
 
 /// Where an org's usage is billed: `org_billing_links.billing_org_id`, or `None`
 /// when the org has no link and bills as itself.
@@ -145,7 +141,7 @@ impl BillingOrgLookup for NoBillingLinks {
 
 #[derive(Clone)]
 pub(crate) struct AutumnTracker {
-    tx: mpsc::UnboundedSender<UsageEvent>,
+    accumulator: Arc<DashMap<AccumulatorKey, PendingUsage>>,
     /// Taken by the first `shutdown`; every clone shares it.
     stop: Arc<Mutex<Option<FlushLoopHandle>>>,
 }
@@ -167,29 +163,43 @@ impl AutumnTracker {
         flush_interval_secs: u64,
         billing: BillingOrgResolver,
     ) -> Self {
-        let (tx, rx) = mpsc::unbounded_channel();
+        let accumulator = Arc::new(DashMap::new());
         let api_url = api_url.trim_end_matches('/').to_owned();
         let flush_interval = Duration::from_secs(flush_interval_secs);
+        #[expect(
+            clippy::expect_used,
+            reason = "Client::builder only fails on TLS init, where Client::new() would panic anyway"
+        )]
+        let client = Client::builder()
+            .timeout(AUTUMN_TRACK_TIMEOUT)
+            .connect_timeout(Duration::from_secs(5))
+            .build()
+            .expect("failed to build Autumn HTTP client");
 
         let flusher = UsageFlusher {
-            client: Client::new(),
+            client,
             secret_key,
             api_url,
             billing,
         };
         let (stop_tx, stop_rx) = oneshot::channel();
-        let task = tokio::spawn(flush_loop(rx, stop_rx, flusher, flush_interval));
+        let task = tokio::spawn(flush_loop(
+            Arc::clone(&accumulator),
+            stop_rx,
+            flusher,
+            flush_interval,
+        ));
 
         info!(flush_interval_secs, "Autumn usage tracker started");
 
         Self {
-            tx,
+            accumulator,
             stop: Arc::new(Mutex::new(Some((stop_tx, task)))),
         }
     }
 
     /// Sends what is still pending and waits for it, up to `deadline`. The
-    /// loop never ends on its own: `AppState` keeps a sender alive until exit.
+    /// loop never ends on its own: `AppState` keeps a tracker alive until exit.
     pub(crate) async fn shutdown(&self, deadline: Duration) {
         let Some((stop, task)) = self.stop.lock().ok().and_then(|mut slot| slot.take()) else {
             return;
@@ -205,11 +215,15 @@ impl AutumnTracker {
     }
 
     pub(crate) fn track(&self, org_id: &str, feature_id: &'static str, value: f64) {
-        drop(self.tx.send(UsageEvent {
-            org_id: org_id.to_owned(),
-            feature_id,
-            value,
-        }));
+        let mut pending = self
+            .accumulator
+            .entry((org_id.to_owned(), feature_id))
+            .or_insert_with(|| PendingUsage::new(0.0));
+        if pending.customer_id.is_some() {
+            pending.queued_value += value;
+        } else {
+            pending.value += value;
+        }
     }
 }
 
@@ -259,23 +273,26 @@ struct UsageFlusher {
     billing: BillingOrgResolver,
 }
 
+fn total_pending_usage(accumulator: &DashMap<AccumulatorKey, PendingUsage>) -> f64 {
+    accumulator.iter().map(|entry| entry.value().total()).sum()
+}
+
 #[expect(
     clippy::cognitive_complexity,
     reason = "a `select!` loop whose arms are the accumulator's whole state machine; splitting an \
               arm out hides which branch mutates what"
 )]
 async fn flush_loop(
-    mut rx: mpsc::UnboundedReceiver<UsageEvent>,
+    accumulator: Arc<DashMap<AccumulatorKey, PendingUsage>>,
     mut stop: oneshot::Receiver<()>,
     flusher: UsageFlusher,
     flush_interval: Duration,
 ) {
-    let mut accumulator: HashMap<AccumulatorKey, PendingUsage> = HashMap::new();
     let mut consecutive_failures: u64 = 0;
     // ~5 minutes of failures, but never a single blip on a long interval.
     let critical_threshold: u64 = (300 / flush_interval.as_secs().max(1)).max(2);
 
-    let mut interval = tokio::time::interval(flush_interval);
+    let mut interval = tokio::time::interval_at(Instant::now() + flush_interval, flush_interval);
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
     loop {
@@ -286,18 +303,15 @@ async fn flush_loop(
                 }
 
                 let flush_start = Instant::now();
-                let all_ok = flusher.flush(&mut accumulator).await;
+                let outcome = flusher.flush(&accumulator).await;
                 let flush_duration = flush_start.elapsed();
 
-                if all_ok {
-                    consecutive_failures = 0;
-                    metrics::autumn_flush("ok", flush_duration.as_secs_f64());
-                } else {
+                if outcome.had_retryable_failure {
                     consecutive_failures += 1;
                     metrics::autumn_flush("error", flush_duration.as_secs_f64());
 
                     if consecutive_failures >= critical_threshold {
-                        let total_pending_gb: f64 = accumulator.values().map(PendingUsage::total).sum();
+                        let total_pending_gb = total_pending_usage(&accumulator);
                         error!(
                             consecutive_failures,
                             pending_entries = accumulator.len(),
@@ -305,26 +319,25 @@ async fn flush_loop(
                             "CRITICAL: Autumn tracking has failed for ~5 minutes. Usage data is accumulating in memory."
                         );
                     }
+                } else {
+                    consecutive_failures = 0;
+                    let status = if outcome.had_permanent_drop {
+                        "dropped"
+                    } else {
+                        "ok"
+                    };
+                    metrics::autumn_flush(status, flush_duration.as_secs_f64());
                 }
 
                 // Update pending gauge. Note: this now sums mixed units across
                 // features (GB for logs/traces/metrics, counts for browser_sessions
                 // and product_events);
                 // the metric name is kept as-is to avoid breaking existing dashboards.
-                let total_pending: f64 = accumulator.values().map(PendingUsage::total).sum();
-                metrics::autumn_pending_gb(total_pending);
+                metrics::autumn_pending_gb(total_pending_usage(&accumulator));
             }
 
             _ = &mut stop => {
-                while let Ok(event) = rx.try_recv() {
-                    accumulate(&mut accumulator, event);
-                }
                 break;
-            }
-
-            event = rx.recv() => {
-                let Some(event) = event else { break };
-                accumulate(&mut accumulator, event);
             }
         }
     }
@@ -339,17 +352,19 @@ async fn flush_loop(
             pending_entries = accumulator.len(),
             "Autumn tracker shutting down, attempting final flush"
         );
-        let before: f64 = accumulator.values().map(PendingUsage::total).sum();
-        flusher.flush(&mut accumulator).await;
+        let before = total_pending_usage(&accumulator);
+        flusher.flush(&accumulator).await;
         // One org's failure must not strand another's re-queued usage: stop only on no progress.
-        let after: f64 = accumulator.values().map(PendingUsage::total).sum();
+        let after = total_pending_usage(&accumulator);
         if after >= before {
             break;
         }
     }
     // Not billed to the org's own id: a sub-org has no plan of its own. Logged
     // one entry per line so the usage can be tracked by hand.
-    for ((org_id, feature_id), pending) in &accumulator {
+    for entry in accumulator.iter() {
+        let (org_id, feature_id) = entry.key();
+        let pending = entry.value();
         error!(
             org_id = %org_id,
             feature_id,
@@ -361,28 +376,38 @@ async fn flush_loop(
     }
 }
 
-fn accumulate(accumulator: &mut HashMap<AccumulatorKey, PendingUsage>, event: UsageEvent) {
-    let pending = accumulator
-        .entry((event.org_id, event.feature_id))
-        .or_insert_with(|| PendingUsage::new(0.0));
-    if pending.customer_id.is_some() {
-        pending.queued_value += event.value;
-    } else {
-        pending.value += event.value;
-    }
+/// Outcome of one `/v1/balances.track` attempt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SendOutcome {
+    /// Autumn accepted the batch.
+    Delivered,
+    /// Permanent malformed-payload 4xx client error (400/422): retrying the identical
+    /// payload will never succeed, so drop this sealed batch rather than looping forever.
+    PermanentClientError,
+    /// Transient failure (401/402/403/404/408/429, 5xx, transport): keep sealed and retry with
+    /// the same idempotency key.
+    Retryable,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct FlushOutcome {
+    /// At least one lookup or send failed transiently and remains pending for retry.
+    had_retryable_failure: bool,
+    /// At least one batch was permanently rejected (400/422) and discarded.
+    had_permanent_drop: bool,
 }
 
 impl UsageFlusher {
     /// Seals each unsealed entry under its org's billing customer, then sends
-    /// every sealed entry. An entry whose lookup fails stays unsealed and keeps
-    /// accumulating for the next flush. Returns whether everything succeeded.
-    async fn flush(&self, accumulator: &mut HashMap<AccumulatorKey, PendingUsage>) -> bool {
-        let mut all_ok = true;
+    /// every sealed entry with bounded concurrency. An entry whose lookup fails
+    /// stays unsealed and keeps accumulating for the next flush.
+    async fn flush(&self, accumulator: &DashMap<AccumulatorKey, PendingUsage>) -> FlushOutcome {
+        let mut flush_outcome = FlushOutcome::default();
 
         let unresolved: HashSet<String> = accumulator
             .iter()
-            .filter(|(_, pending)| pending.customer_id.is_none())
-            .map(|((org_id, _), _)| org_id.clone())
+            .filter(|entry| entry.value().customer_id.is_none())
+            .map(|entry| entry.key().0.clone())
             .collect();
         // Concurrently: one slow lookup must not hold the whole flush.
         let mut lookups = tokio::task::JoinSet::new();
@@ -396,7 +421,7 @@ impl UsageFlusher {
         let mut resolved: HashMap<String, String> = HashMap::new();
         while let Some(joined) = lookups.join_next().await {
             let Ok((org_id, result)) = joined else {
-                all_ok = false;
+                flush_outcome.had_retryable_failure = true;
                 continue;
             };
             match result {
@@ -409,49 +434,81 @@ impl UsageFlusher {
                         error = %error,
                         "Billing org lookup failed; keeping usage for the next flush"
                     );
-                    all_ok = false;
+                    flush_outcome.had_retryable_failure = true;
                 }
             }
         }
 
-        let entries: Vec<(AccumulatorKey, String, f64, String)> = accumulator
-            .iter_mut()
-            .filter_map(|(key, pending)| {
-                if pending.customer_id.is_none() {
-                    pending.customer_id = Some(resolved.get(&key.0)?.clone());
-                }
-                let customer_id = pending.customer_id.clone()?;
-                Some((
-                    key.clone(),
-                    customer_id,
-                    pending.value,
-                    pending.idempotency_key.clone(),
-                ))
-            })
-            .collect();
+        struct FlushEntry {
+            key: AccumulatorKey,
+            customer_id: String,
+            value: f64,
+            idempotency_key: String,
+        }
 
-        for (key, customer_id, value, idempotency_key) in entries {
-            let body = TrackRequest {
-                customer_id: &customer_id,
-                feature_id: key.1,
-                value,
-                idempotency_key,
+        let keys: Vec<AccumulatorKey> = accumulator.iter().map(|entry| entry.key().clone()).collect();
+        let mut entries: Vec<FlushEntry> = Vec::with_capacity(keys.len());
+        for key in keys {
+            let Some(mut pending) = accumulator.get_mut(&key) else {
+                continue;
             };
-            if self.send(&key.0, &body).await {
-                if let Some(completed) = accumulator.remove(&key) {
-                    if completed.queued_value > 0.0 {
-                        accumulator.insert(key, PendingUsage::new(completed.queued_value));
+            if pending.customer_id.is_none() {
+                let Some(customer_id) = resolved.get(&key.0) else {
+                    continue;
+                };
+                pending.customer_id = Some(customer_id.clone());
+            }
+            let Some(customer_id) = pending.customer_id.clone() else {
+                continue;
+            };
+            entries.push(FlushEntry {
+                key,
+                customer_id,
+                value: pending.value,
+                idempotency_key: pending.idempotency_key.clone(),
+            });
+        }
+
+        let results: Vec<(AccumulatorKey, SendOutcome)> = stream::iter(entries)
+            .map(|entry| async move {
+                let body = TrackRequest {
+                    customer_id: &entry.customer_id,
+                    feature_id: entry.key.1,
+                    value: entry.value,
+                    idempotency_key: entry.idempotency_key,
+                };
+                let outcome = self.send(&entry.key.0, &body).await;
+                (entry.key, outcome)
+            })
+            .buffer_unordered(AUTUMN_FLUSH_CONCURRENCY)
+            .collect()
+            .await;
+
+        for (key, outcome) in results {
+            match outcome {
+                SendOutcome::Delivered | SendOutcome::PermanentClientError => {
+                    if let Entry::Occupied(mut occupied) = accumulator.entry(key) {
+                        let queued = occupied.get().queued_value;
+                        if queued > 0.0 {
+                            occupied.insert(PendingUsage::new(queued));
+                        } else {
+                            occupied.remove();
+                        }
+                    }
+                    if outcome == SendOutcome::PermanentClientError {
+                        flush_outcome.had_permanent_drop = true;
                     }
                 }
-            } else {
-                all_ok = false;
+                SendOutcome::Retryable => {
+                    flush_outcome.had_retryable_failure = true;
+                }
             }
         }
 
-        all_ok
+        flush_outcome
     }
 
-    async fn send(&self, org_id: &str, body: &TrackRequest<'_>) -> bool {
+    async fn send(&self, org_id: &str, body: &TrackRequest<'_>) -> SendOutcome {
         let feature_id = body.feature_id;
         let billing_org_id = body.customer_id;
         let span = tracing::info_span!(
@@ -473,19 +530,37 @@ impl UsageFlusher {
             .await;
 
         match result {
-            Ok(resp) if resp.status().is_success() => true,
+            Ok(resp) if resp.status().is_success() => SendOutcome::Delivered,
             Ok(resp) => {
                 let status = resp.status();
                 let body_text = resp.text().await.unwrap_or_default();
-                warn!(
-                    org_id,
-                    billing_org_id,
-                    feature_id,
-                    status = %status,
-                    body = %body_text,
-                    "Autumn track request failed"
+                let is_permanent_client_error = matches!(
+                    status,
+                    reqwest::StatusCode::BAD_REQUEST | reqwest::StatusCode::UNPROCESSABLE_ENTITY
                 );
-                false
+                if is_permanent_client_error {
+                    warn!(
+                        org_id,
+                        billing_org_id,
+                        feature_id,
+                        value = body.value,
+                        idempotency_key = %body.idempotency_key,
+                        status = %status,
+                        body = %body_text,
+                        "Autumn track request rejected with permanent client error; dropping batch"
+                    );
+                    SendOutcome::PermanentClientError
+                } else {
+                    warn!(
+                        org_id,
+                        billing_org_id,
+                        feature_id,
+                        status = %status,
+                        body = %body_text,
+                        "Autumn track request failed"
+                    );
+                    SendOutcome::Retryable
+                }
             }
             Err(err) => {
                 warn!(
@@ -495,7 +570,7 @@ impl UsageFlusher {
                     error = %err,
                     "Autumn track request failed"
                 );
-                false
+                SendOutcome::Retryable
             }
         }
     }
@@ -520,7 +595,13 @@ pub(crate) struct AutumnEntitlements {
     secret_key: String,
     api_url: String,
     billing: BillingOrgResolver,
-    decisions: Cache<DecisionKey, Decision>,
+    decisions: Cache<DecisionKey, CachedDecision>,
+    /// Per-key single-flight lock for cache misses and stale-entry refreshes,
+    /// stored in an un-evicted `DashMap` and pruned via RAII once the last
+    /// active caller/waiter finishes so active locks cannot be evicted mid-flight.
+    refresh_locks: Arc<DashMap<DecisionKey, Arc<tokio::sync::Mutex<()>>>>,
+    allow_ttl: Duration,
+    deny_ttl: Duration,
 }
 
 /// `(billing customer, feature)`: sub-orgs sharing a billing org share its decision.
@@ -544,23 +625,43 @@ impl Decision {
     }
 }
 
-/// Allows are cached for the long TTL, denials and fail-opens for the short one.
-struct DecisionExpiry {
-    allow_ttl: Duration,
-    deny_ttl: Duration,
+/// A decision with its own deadline. `is_allowed` checks the deadline itself, so a
+/// cache entry that outlives its TTL is still re-fetched: moka 0.12.13 left a
+/// decision written over an expired one without any expiry, and an EU org was
+/// held at 402 for a day after Autumn allowed it again.
+#[derive(Clone, Copy, Debug)]
+struct CachedDecision {
+    decision: Decision,
+    expires_at: Instant,
 }
 
-impl moka::Expiry<DecisionKey, Decision> for DecisionExpiry {
+impl CachedDecision {
+    fn is_fresh(&self) -> bool {
+        Instant::now() < self.expires_at
+    }
+}
+
+/// Evicts each entry at its own deadline; the deadline itself is what counts.
+struct DecisionExpiry;
+
+impl moka::Expiry<DecisionKey, CachedDecision> for DecisionExpiry {
     fn expire_after_create(
         &self,
         _key: &DecisionKey,
-        value: &Decision,
+        value: &CachedDecision,
         _created_at: std::time::Instant,
     ) -> Option<Duration> {
-        Some(match value {
-            Decision::Allow => self.allow_ttl,
-            Decision::Deny | Decision::Unavailable => self.deny_ttl,
-        })
+        Some(value.expires_at.saturating_duration_since(Instant::now()))
+    }
+
+    fn expire_after_update(
+        &self,
+        key: &DecisionKey,
+        value: &CachedDecision,
+        updated_at: std::time::Instant,
+        _duration_until_expiry: Option<Duration>,
+    ) -> Option<Duration> {
+        self.expire_after_create(key, value, updated_at)
     }
 }
 
@@ -592,12 +693,24 @@ impl AutumnEntitlements {
             api_url,
             billing,
             decisions: Cache::builder()
-                .expire_after(DecisionExpiry {
-                    allow_ttl: Duration::from_secs(allow_ttl_secs),
-                    deny_ttl: Duration::from_secs(deny_ttl_secs),
-                })
+                .expire_after(DecisionExpiry)
                 .max_capacity(10_000)
                 .build(),
+            refresh_locks: Arc::new(DashMap::new()),
+            allow_ttl: Duration::from_secs(allow_ttl_secs),
+            deny_ttl: Duration::from_secs(deny_ttl_secs),
+        }
+    }
+
+    /// Allows are cached for the long TTL, denials and fail-opens for the short one.
+    fn cached(&self, decision: Decision) -> CachedDecision {
+        let ttl = match decision {
+            Decision::Allow => self.allow_ttl,
+            Decision::Deny | Decision::Unavailable => self.deny_ttl,
+        };
+        CachedDecision {
+            decision,
+            expires_at: Instant::now() + ttl,
         }
     }
 
@@ -624,24 +737,54 @@ impl AutumnEntitlements {
         tracing::Span::current().record("maple.billing_org_id", customer_id.as_str());
 
         let key = (customer_id, feature_id);
-        if let Some(cached) = self.decisions.get(&key).await {
+        if let Some(cached) = self.decisions.get(&key).await.filter(CachedDecision::is_fresh) {
             tracing::Span::current().record("maple.ingest.cache_hit", true);
             metrics::autumn_entitlement_decision("hit");
-            return cached.allowed();
+            return cached.decision.allowed();
+        }
+
+        // Serialize refresh per key so concurrent callers observing an expired
+        // entry never invalidate a sibling's newly written decision, while keeping
+        // the lock pinned in the map until every active caller and waiter exits.
+        struct RefreshLockGuard<'a> {
+            locks: &'a DashMap<DecisionKey, Arc<tokio::sync::Mutex<()>>>,
+            key: DecisionKey,
+            lock: Arc<tokio::sync::Mutex<()>>,
+        }
+        impl Drop for RefreshLockGuard<'_> {
+            fn drop(&mut self) {
+                self.locks.remove_if(&self.key, |_, existing| {
+                    Arc::ptr_eq(existing, &self.lock) && Arc::strong_count(existing) == 2
+                });
+            }
+        }
+        let lock_guard = RefreshLockGuard {
+            locks: &self.refresh_locks,
+            key: key.clone(),
+            lock: {
+                let entry = self
+                    .refresh_locks
+                    .entry(key.clone())
+                    .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())));
+                Arc::clone(entry.value())
+            },
+        };
+        let _refresh_guard = lock_guard.lock.lock().await;
+        if let Some(cached) = self.decisions.get(&key).await.filter(CachedDecision::is_fresh) {
+            tracing::Span::current().record("maple.ingest.cache_hit", true);
+            metrics::autumn_entitlement_decision("hit");
+            return cached.decision.allowed();
         }
 
         tracing::Span::current().record("maple.ingest.cache_hit", false);
         metrics::autumn_entitlement_decision("miss");
-        self.decisions
-            .get_with_by_ref(&key, async {
-                match self.post_check(org_id, &key.0, feature_id).await {
-                    Some(true) => Decision::Allow,
-                    Some(false) => Decision::Deny,
-                    None => Decision::Unavailable,
-                }
-            })
-            .await
-            .allowed()
+        let fresh = self.cached(match self.post_check(org_id, &key.0, feature_id).await {
+            Some(true) => Decision::Allow,
+            Some(false) => Decision::Deny,
+            None => Decision::Unavailable,
+        });
+        self.decisions.insert(key, fresh).await;
+        fresh.decision.allowed()
     }
 
     #[expect(
@@ -856,6 +999,7 @@ mod tests {
     use axum::Router;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::Arc;
+    use tokio::sync::mpsc;
 
     fn decide(json: &str) -> Option<bool> {
         let value = serde_json::from_str::<serde_json::Value>(json).expect("valid json");
@@ -1177,6 +1321,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_decision_written_over_an_expired_one_still_expires() {
+        // Production 2026-11-29: a denial re-fetched over an expired entry that
+        // housekeeping had not evicted yet never expired (moka 0.12.13 cleared its
+        // expiry on that update), so an EU org stayed at 402 for a day after
+        // Autumn allowed it again. The write goes straight to the cache because a
+        // read first would let housekeeping evict the expired entry.
+        let (api_url, stub) = spawn_check_stub(false, Duration::ZERO).await;
+        let entitlements = AutumnEntitlements::new(
+            Client::new(),
+            "sk_test".to_owned(),
+            &api_url,
+            3_600,
+            1,
+            BillingOrgResolver::unlinked(),
+        );
+        let key = ("org_pinned".to_owned(), "metrics");
+
+        assert!(!entitlements.is_allowed("org_pinned", "metrics").await);
+        tokio::time::sleep(Duration::from_millis(1_200)).await;
+        entitlements
+            .decisions
+            .insert(key, entitlements.cached(Decision::Deny))
+            .await;
+
+        stub.allow.store(true, Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(1_200)).await;
+        assert!(entitlements.is_allowed("org_pinned", "metrics").await);
+        assert_eq!(stub.calls.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
     async fn an_unreachable_autumn_fails_open_without_pinning_the_org_open() {
         // Port 1 is closed => connection refused => allow, but on the SHORT TTL:
         // a fail-open must not hold an org open for a full allow window.
@@ -1193,7 +1368,8 @@ mod tests {
             entitlements
                 .decisions
                 .get(&("org_outage".to_owned(), "logs"))
-                .await,
+                .await
+                .map(|cached| cached.decision),
             Some(Decision::Unavailable)
         );
     }
@@ -1607,5 +1783,187 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(80)).await;
         assert!(!entitlements.is_allowed("org_sub", "logs").await);
         assert_eq!(stub.calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn flush_sends_entries_concurrently() {
+        async fn slow_track(
+            State(tx): State<mpsc::UnboundedSender<String>>,
+            body: String,
+        ) -> StatusCode {
+            tokio::time::sleep(Duration::from_millis(120)).await;
+            drop(tx.send(body));
+            StatusCode::OK
+        }
+
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = Router::new()
+            .route(AUTUMN_TRACK_PATH, post(slow_track))
+            .with_state(tx);
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let tracker = AutumnTracker::spawn(
+            "sk_test".to_owned(),
+            &format!("http://{addr}"),
+            3600,
+            BillingOrgResolver::unlinked(),
+        );
+        for i in 0..6 {
+            tracker.track(&format!("org_{i}"), "logs", 1.0);
+        }
+        let started = Instant::now();
+        tracker.shutdown(Duration::from_secs(5)).await;
+        let elapsed = started.elapsed();
+
+        let mut received = 0usize;
+        while rx.try_recv().is_ok() {
+            received += 1;
+        }
+        assert_eq!(received, 6);
+        assert!(
+            elapsed < Duration::from_millis(450),
+            "6 x 120ms tracks should flush concurrently, took {elapsed:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn permanent_4xx_is_dropped_while_429_retries() {
+        for status in [StatusCode::BAD_REQUEST, StatusCode::UNPROCESSABLE_ENTITY] {
+            let (api_url, mut rx) = spawn_autumn_stub(status).await;
+            let tracker = AutumnTracker::spawn(
+                "sk_test".to_owned(),
+                &api_url,
+                1,
+                BillingOrgResolver::unlinked(),
+            );
+            tracker.track("org_perm_4xx", "logs", 1.5);
+
+            let (first, _) = tokio::time::timeout(Duration::from_secs(3), rx.recv())
+                .await
+                .expect("initial flush attempt")
+                .expect("stub alive");
+            assert_eq!(first["customer_id"], "org_perm_4xx");
+
+            // Must NOT retry the permanent 4xx batch on the next 1s flush tick.
+            assert!(
+                tokio::time::timeout(Duration::from_millis(1_500), rx.recv())
+                    .await
+                    .is_err(),
+                "status {status} must be dropped instead of retried"
+            );
+            tracker.shutdown(Duration::from_secs(2)).await;
+        }
+
+        // Credential/billing/routing 4xx (401/402/403/404) and 429 must stay sealed and
+        // retry with the same idempotency key so rotated keys, misrouted URLs, or
+        // not-yet-provisioned customers never drop billable usage.
+        for status in [
+            StatusCode::UNAUTHORIZED,
+            StatusCode::PAYMENT_REQUIRED,
+            StatusCode::FORBIDDEN,
+            StatusCode::NOT_FOUND,
+            StatusCode::TOO_MANY_REQUESTS,
+        ] {
+            let (api_url, mut rx) = spawn_autumn_stub(status).await;
+            let tracker = AutumnTracker::spawn(
+                "sk_test".to_owned(),
+                &api_url,
+                1,
+                BillingOrgResolver::unlinked(),
+            );
+            tracker.track("org_retryable_4xx", "logs", 2.0);
+            let (first, _) = tokio::time::timeout(Duration::from_secs(3), rx.recv())
+                .await
+                .expect("first retryable 4xx attempt")
+                .expect("stub alive");
+            let (second, _) = tokio::time::timeout(Duration::from_secs(3), rx.recv())
+                .await
+                .expect("retry after retryable 4xx")
+                .expect("stub alive");
+            assert_eq!(
+                first["idempotency_key"], second["idempotency_key"],
+                "status {status} must retry under the same idempotency key"
+            );
+            tracker.shutdown(Duration::from_secs(2)).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn concurrent_refresh_of_expired_decision_collapses_without_toctou() {
+        let (api_url, stub) = spawn_check_stub(true, Duration::from_millis(50)).await;
+        let entitlements = AutumnEntitlements::new(
+            Client::new(),
+            "sk_test".to_owned(),
+            &api_url,
+            60,
+            5,
+            BillingOrgResolver::unlinked(),
+        );
+
+        // Seed an already-expired decision that housekeeping has not evicted yet.
+        let key = ("org_expired_race".to_owned(), "logs");
+        entitlements
+            .decisions
+            .insert(
+                key,
+                CachedDecision {
+                    decision: Decision::Deny,
+                    expires_at: Instant::now(),
+                },
+            )
+            .await;
+        tokio::time::sleep(Duration::from_millis(5)).await;
+
+        let mut handles = Vec::new();
+        for _ in 0..32 {
+            let entitlements = entitlements.clone();
+            handles.push(tokio::spawn(async move {
+                entitlements.is_allowed("org_expired_race", "logs").await
+            }));
+        }
+        for handle in handles {
+            assert!(handle.await.unwrap());
+        }
+
+        assert_eq!(
+            stub.calls.load(Ordering::SeqCst),
+            1,
+            "concurrent refreshes of a stale entry must collapse into one Autumn check"
+        );
+    }
+
+    #[tokio::test]
+    async fn permanent_4xx_drop_does_not_count_as_retryable_flush_failure() {
+        let (api_url, _rx) = spawn_autumn_stub(StatusCode::UNPROCESSABLE_ENTITY).await;
+        let flusher = UsageFlusher {
+            client: Client::new(),
+            secret_key: "sk_test".to_owned(),
+            api_url,
+            billing: BillingOrgResolver::unlinked(),
+        };
+        let accumulator: DashMap<AccumulatorKey, PendingUsage> = DashMap::new();
+        accumulator.insert(
+            ("org_bad_payload".to_owned(), "logs"),
+            PendingUsage::new(1.5),
+        );
+
+        let outcome = flusher.flush(&accumulator).await;
+        assert_eq!(
+            outcome,
+            FlushOutcome {
+                had_retryable_failure: false,
+                had_permanent_drop: true,
+            }
+        );
+        assert!(
+            accumulator.is_empty(),
+            "permanently rejected batch must be discarded from memory"
+        );
     }
 }

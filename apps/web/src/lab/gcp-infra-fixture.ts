@@ -3,20 +3,15 @@
 
 import type { GcpInfraServiceId } from "@maple/domain/gcp-infra"
 
-import type { GcpCloudSqlInstance } from "../page/infra-integrations/gcp/inventory"
-import type {
-	GcpFleetRead,
-	GcpProjectHealth,
-	GcpSparklinePoint,
-} from "../page/infra-integrations/gcp/list-model"
-import type { GcpMetricPoint, GcpView } from "../page/infra-integrations/gcp/tabs"
+import type { GcpCloudSqlInstance } from "../pages/infra-integrations/model/gcp/inventory"
+import type { GcpFleetRead, GcpSparklinePoint } from "../pages/infra-integrations/model/gcp/list-model"
+import type { GcpMetricPoint } from "../pages/infra-integrations/model/gcp/tabs"
 import { Array as Arr } from "effect"
 
 // Three projects over the last 12 hours, as the Paper artboards draw them: a Cloud Run service
 // serving 5xx, a failing 1st gen function, slow services, one idle but billed; a growing push
 // backlog; Cloud SQL instances at their connection limit, slow, MySQL, and with Query Insights off.
 
-export const START = "2026-10-14 00:00:00"
 export const END = "2026-10-14 12:00:00"
 export const BUCKET_SECONDS = 1800
 const BUCKETS = 25
@@ -484,11 +479,3 @@ export const SPARKLINE_READS: ReadonlyArray<{
 		),
 	},
 ]
-
-export const PROJECT_HEALTH: ReadonlyMap<string, GcpProjectHealth> = new Map([
-	["acme-prod", { tone: "ok", message: "metrics receiving" }],
-	["acme-data", { tone: "warn", message: "metrics incomplete" }],
-])
-
-export const VIEWS = ["services", "pubsub", "cloudSql"] as const satisfies ReadonlyArray<GcpView>
-export const VIEW_LABEL = { services: "Services", pubsub: "Pub/Sub", cloudSql: "Cloud SQL" } as const

@@ -52,14 +52,15 @@ export const GET: APIRoute = async () => {
 			const { headings } = await render(doc)
 			const { intro, sections } = splitSections(doc.body ?? "", headings)
 			groupIcon(doc.data.group)
+			const icon = docIcon(doc.data)
 			return {
 				id: doc.id,
 				url: `/docs/${doc.id}`,
 				title: doc.data.title,
 				description: doc.data.description,
 				group: doc.data.group,
-				sdk: doc.data.sdk,
-				icon: docIcon(doc.data),
+				...(doc.data.sdk !== undefined && { sdk: doc.data.sdk }),
+				...(icon !== undefined && { icon }),
 				intro,
 				sections,
 			}

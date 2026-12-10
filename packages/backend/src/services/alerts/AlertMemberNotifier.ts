@@ -2,6 +2,8 @@
  * Drains `alert_member_notifications`, the pages escalation steps queued for people: email, or a
  * direct message through the linked chat workspace. The standard lane runs it after the destination drain.
  */
+import { rebaseAppUrl } from "@maple/backend/platform/app-origins"
+import { emailBrandOf, OrgProductService } from "@maple/backend/services/org/OrgProductService"
 import {
 	alertDeliveryRetryDelayMs,
 	canRetryAlertDelivery,
@@ -25,14 +27,39 @@ import {
 	ChatWorkspaces,
 	type AlertMemberNotificationRow,
 } from "@maple/db/tables"
-import { Array as Arr, Context, Effect, Exit, Layer, Option, Random, Ref, Schema } from "effect"
+import {
+	Array as Arr,
+	Context,
+	Effect,
+	Exit,
+	Layer,
+	Option,
+	Random,
+	Ref,
+	Schema,
+	String as Str,
+} from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { EmailService } from "@maple/backend/platform/EmailService"
+import {
+	MobilePushService,
+	renderLiveActivityAttributes,
+	renderLiveActivityState,
+	type LiveActivitySubject,
+} from "@maple/backend/services/push/MobilePushService"
 import { Env } from "@maple/backend/platform/Env"
 import { OrgMembersService, type OrgMember } from "@maple/backend/services/org/OrgMembersService"
 import { buildAlertEmailContent } from "./alert-email"
+import {
+	displayGroup,
+	formatObservedSummary,
+	signalCarriesDetail,
+	signalDisplayOf,
+	truncate,
+} from "./alert-formatting"
+import { PUSH_CHANNEL } from "./alert-escalation-runs"
 import { makePersistenceError } from "./alert-persistence"
 import { AlertRuntime } from "./AlertRuntime"
 import { ChatAlertPoster } from "./ChatAlertPoster"
@@ -56,6 +83,10 @@ const FailureMessages = {
 	noEmail: "No email address is known for this member",
 	emailFailed: "The email could not be sent",
 	unreadable: "The stored page could not be read",
+	pushFailed: "The push could not be sent",
+	noPhone: "No phone is registered for this member",
+	pushNotConfigured: "Push is not set up on this deployment",
+	phoneGone: "The member's phone no longer accepts pushes",
 	noChatAccount: "The page names no chat account",
 	noWorkspaceKnowsUser: "No linked chat workspace could reach this member",
 	chatAuth: "The chat workspace refused Maple's credentials",
@@ -63,6 +94,42 @@ const FailureMessages = {
 	chatFailed: "The chat platform could not be reached",
 	gaveUp: "Not sent: every attempt was used up",
 } as const
+
+export const LAST_RESORT_SUBJECT_PREFIX = "Nobody on call was reached: "
+/** A check's own sentence can run long; the banner shows a few lines at most. */
+const PAGE_BODY_LIMIT = 160
+
+/**
+ * A page's banner: who it is for in the title, what breached in the body, so the lock screen is
+ * enough to decide whether to acknowledge.
+ */
+export const renderPagePush = (
+	context: ChatAlertCardInput["context"],
+): { title: string; subtitle: string | undefined; body: string } => {
+	const severity = context.severity === "critical" ? "Critical" : "Warning"
+	const observed = truncate(formatObservedSummary(context), PAGE_BODY_LIMIT)
+	// An uptime error, an anomaly, a check's own reason or "No data" is already a sentence; a
+	// measured value needs its name. A query rule's name and unit live on the rule, which a queued
+	// page does not carry, so its numbers stand bare rather than under the word "query".
+	const saysItself =
+		context.signalType === "uptime" ||
+		context.signalType === "anomaly" ||
+		context.value === null ||
+		(signalCarriesDetail(context.signalType) && context.detail != null) ||
+		(context.signalDisplay == null &&
+			(context.signalType === "builder_query" || context.signalType === "raw_query"))
+	const breach = saysItself ? observed : `${signalDisplayOf(context).label} ${observed}`
+	const sentence = /[.!?…]$/u.test(breach) ? breach : `${breach}.`
+	return {
+		title: `You are paged · ${truncate(context.ruleName, 60)}`,
+		// Which group or service breached, for a rule that watches several.
+		subtitle: displayGroup(context) ?? undefined,
+		// "Critical anomaly." already leads with the severity; it is not said twice.
+		body: Str.startsWith(Str.toLowerCase(severity))(Str.toLowerCase(sentence))
+			? sentence
+			: `${severity}. ${sentence}`,
+	}
+}
 
 /** The stored step payload, read leniently: only what the email and the card show. */
 const MemberPayload = Schema.Struct({
@@ -76,6 +143,7 @@ const MemberPayload = Schema.Struct({
 			signalType: Schema.optionalKey(Schema.String),
 			severity: Schema.optionalKey(Schema.String),
 			groupKey: Schema.optionalKey(Schema.NullOr(Schema.String)),
+			groupLabel: Schema.optionalKey(Schema.NullOr(Schema.String)),
 			comparator: Schema.optionalKey(Schema.String),
 			threshold: Schema.optionalKey(Schema.Number),
 			thresholdUpper: Schema.optionalKey(Schema.NullOr(Schema.Number)),
@@ -99,9 +167,11 @@ const MemberPayload = Schema.Struct({
 	),
 	recipient: Schema.Struct({
 		externalUserId: Schema.optionalKey(Schema.String),
+		/** An org admin, paged because the escalation chain reached nobody else. */
+		lastResort: Schema.optionalKey(Schema.Boolean),
 	}),
 })
-type MemberPayload = Schema.Schema.Type<typeof MemberPayload>
+type MemberPayload = typeof MemberPayload.Type
 
 const decodePayload = Schema.decodeUnknownOption(MemberPayload)
 const decodeSeverity = Schema.decodeUnknownOption(AlertSeverity)
@@ -134,6 +204,7 @@ const cardInput = (
 			ruleId: rule?.id ?? "",
 			ruleName: rule?.name ?? "Alert",
 			groupKey: rule?.groupKey ?? null,
+			groupLabel: rule?.groupLabel ?? null,
 			signalType: Option.getOrElse(decodeSignalType(rule?.signalType), () => "throughput" as const),
 			severity: Option.getOrElse(decodeSeverity(rule?.severity), () => "warning" as const),
 			comparator: Option.getOrElse(decodeComparator(rule?.comparator), () => "gt" as const),
@@ -174,6 +245,8 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 			const orgMembers = yield* OrgMembersService
 			const email = yield* EmailService
 			const chat = yield* ChatAlertPoster
+			const mobilePush = yield* MobilePushService
+			const orgProduct = yield* OrgProductService
 			const dbExecute = makeDbExecute(database, "AlertMemberNotifier", makePersistenceError)
 
 			const claimable = (
@@ -253,7 +326,14 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 				dbExecute((db) =>
 					db.run(
 						PG.from(AlertIncidents)
-							.select("status", "acknowledgedAt")
+							.select(
+								"status",
+								"acknowledgedAt",
+								"firstTriggeredAt",
+								"severity",
+								"lastObservedValue",
+								"lastEvaluatedAt",
+							)
 							.where(($) => [$.id.eq(row.incidentId), $.orgId.eq(row.orgId)])
 							.limit(1),
 					),
@@ -263,6 +343,7 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 				row: AlertMemberNotificationRow,
 				input: ChatAlertCardInput,
 				members: Exit.Exit<ReadonlyArray<OrgMember>, { readonly _tag: string }>,
+				lastResort: boolean,
 			) =>
 				Effect.gen(function* () {
 					if (Exit.isFailure(members)) {
@@ -286,11 +367,27 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 					}
 					// A deployment that cannot send email never will: fail now instead of retrying.
 					if (!email.isConfigured) return failure(FailureMessages.emailNotConfigured, false)
-					const content = yield* buildAlertEmailContent(input.context, input.linkUrl)
-					return yield* email.send(member.value.email, content.subject, content.html).pipe(
-						Effect.as<Attempt>({ status: "sent" }),
-						Effect.orElseSucceed(() => failure(FailureMessages.emailFailed, true)),
+					const links = yield* orgProduct.links(row.orgId)
+					const content = yield* buildAlertEmailContent(
+						input.context,
+						input.linkUrl,
+						emailBrandOf(links),
 					)
+					// An admin did not sign up for this page, so the subject says why it reached them.
+					const subject = lastResort
+						? `${LAST_RESORT_SUBJECT_PREFIX}${content.subject}`
+						: content.subject
+					return yield* email
+						.send(
+							member.value.email,
+							subject,
+							content.html,
+							links.fromName === undefined ? undefined : { fromName: links.fromName },
+						)
+						.pipe(
+							Effect.as<Attempt>({ status: "sent" }),
+							Effect.orElseSucceed(() => failure(FailureMessages.emailFailed, true)),
+						)
 				}).pipe(Effect.orElseSucceed(() => failure(FailureMessages.emailFailed, false)))
 
 			const chatFailure = (error: AlertDeliveryFailure): Attempt => {
@@ -310,6 +407,74 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 			 * Identities do not record their workspace, so each of the org's workspaces on the
 			 * connector is tried, oldest first; only "no such user" moves on to the next one.
 			 */
+			/** The member's own phones. A phone that has gone since the step queued this is no failure. */
+			const sendPush = (
+				row: AlertMemberNotificationRow,
+				input: ChatAlertCardInput,
+				incident: {
+					readonly firstTriggeredAt: number
+					readonly severity: string
+					readonly lastObservedValue: number | null
+					readonly lastEvaluatedAt: number | null
+				},
+			) =>
+				Effect.gen(function* () {
+					const context = input.context
+					const nowMs = yield* runtime.now
+					const openForMs = Math.max(0, nowMs - incident.firstTriggeredAt)
+					// What the phone's Lock Screen card is drawn from, as an incident push draws it.
+					const subject: LiveActivitySubject = {
+						orgId: row.orgId,
+						incidentId: row.incidentId,
+						ruleName: context.ruleName,
+						groupKey: context.groupKey,
+						groupLabel: context.groupLabel ?? null,
+						signalType: context.signalType,
+						signalDisplay: signalDisplayOf(context),
+						serviceNames: [],
+						openForMs,
+						// The latest reading, not the one the step was queued with: the banner is what the
+						// page said, the card is what the incident says now.
+						value: incident.lastObservedValue ?? context.value,
+						comparator: context.comparator,
+						threshold: context.threshold,
+						thresholdUpper: context.thresholdUpper,
+						eventType: "trigger",
+					}
+					const summary = yield* mobilePush.pageMember({
+						orgId: row.orgId,
+						userId: row.userId,
+						incidentId: row.incidentId,
+						ruleId: context.ruleId,
+						...renderPagePush(context),
+						linkUrl: input.linkUrl,
+						collapseId: `page:${row.incidentId}`,
+						// The incident's severity now, which a tier change may have moved since the page was queued.
+						severity: Option.getOrElse(decodeSeverity(incident.severity), () => context.severity),
+						openForMs,
+						liveActivity: {
+							attributes: renderLiveActivityAttributes(subject, nowMs),
+							contentState: renderLiveActivityState(subject, incident.lastEvaluatedAt ?? nowMs),
+						},
+					})
+					// Without push credentials nothing was tried: say that, not that the member has no phone.
+					const attempt: Attempt = !summary.configured
+						? { status: "skipped", message: FailureMessages.pushNotConfigured }
+						: summary.sent > 0
+							? { status: "sent" }
+							: summary.failed > 0
+								? failure(FailureMessages.pushFailed, true)
+								: {
+										status: "skipped",
+										// A token Apple called dead was just switched off: that is not "no phone".
+										message:
+											summary.unregistered > 0
+												? FailureMessages.phoneGone
+												: FailureMessages.noPhone,
+									}
+					return attempt
+				})
+
 			const sendDirectMessage = (
 				row: AlertMemberNotificationRow,
 				payload: MemberPayload,
@@ -417,15 +582,28 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 					return "skipped" as const
 				}
 				const payload = decodePayload(row.payloadJson)
-				const input = Option.map(payload, (value) =>
-					cardInput(row, value, env.MAPLE_APP_BASE_URL, claimedAt),
-				)
+				// Queued with Maple's links; a product's org opens them in its own app.
+				const { baseUrl: orgBaseUrl } = yield* orgProduct.links(row.orgId)
+				const input = Option.map(payload, (value) => {
+					const card = cardInput(row, value, orgBaseUrl, claimedAt)
+					return {
+						...card,
+						linkUrl: rebaseAppUrl(card.linkUrl, env.MAPLE_APP_BASE_URL, orgBaseUrl),
+					}
+				})
 				const attempt: Attempt =
 					Option.isNone(payload) || Option.isNone(input)
 						? failure(FailureMessages.unreadable, false)
 						: row.channel === "email"
-							? yield* sendEmail(row, input.value, members(row.orgId))
-							: yield* sendDirectMessage(row, payload.value, input.value)
+							? yield* sendEmail(
+									row,
+									input.value,
+									members(row.orgId),
+									payload.value.recipient.lastResort === true,
+								)
+							: row.channel === PUSH_CHANNEL
+								? yield* sendPush(row, input.value, incident.value)
+								: yield* sendDirectMessage(row, payload.value, input.value)
 				const attemptedAt = yield* runtime.now
 				if (attempt.status === "sent") {
 					yield* settle(row, claimedAt, { status: "sent", attemptedAt, errorMessage: null })
@@ -534,11 +712,9 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 							failureCount: sum.failureCount + batch.failureCount,
 						})),
 					),
-					Effect.flatMap((batch) =>
-						Effect.map(
-							runtime.now,
-							(time) => batch.claimedCount === DRAIN_LIMIT && time < deadline,
-						),
+					Effect.zipWith(
+						runtime.now,
+						(batch, time) => batch.claimedCount === DRAIN_LIMIT && time < deadline,
 					),
 					Effect.repeat({ while: (more) => more }),
 				)
@@ -555,6 +731,14 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 	},
 ) {
 	static readonly layer = Layer.effect(this, this.make).pipe(
-		Layer.provide(Layer.mergeAll(OrgMembersService.layer, EmailService.layer, ChatAlertPoster.layer)),
+		Layer.provide(
+			Layer.mergeAll(
+				OrgMembersService.layer,
+				EmailService.layer,
+				ChatAlertPoster.layer,
+				MobilePushService.layer,
+				OrgProductService.layer,
+			),
+		),
 	)
 }

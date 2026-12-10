@@ -143,11 +143,13 @@ export const HttpV2SessionReplaysLive = HttpApiBuilder.group(MapleApiV2, "sessio
 										activeTimeMaxMs: payload.active_time_max_ms,
 									}
 								: undefined),
-							cursor: Option.match(
+							...Option.match(
 								Option.flatMap(Option.fromUndefinedOr(cursorParts?.[0]), parseUtc),
 								{
 									onNone: () => undefined,
-									onSome: (startTime) => ({ startTime, sessionId: cursorParts?.[1] ?? "" }),
+									onSome: (startTime) => ({
+										cursor: { startTime, sessionId: cursorParts?.[1] ?? "" },
+									}),
 								},
 							),
 							// One row of lookahead decides `has_more` without a
@@ -210,7 +212,10 @@ export const HttpV2SessionReplaysLive = HttpApiBuilder.group(MapleApiV2, "sessio
 					const windowStart = yield* optUtc(query.window_start, "window_start")
 					const windowEnd = yield* optUtc(query.window_end, "window_end")
 					const { session: data, activity } = yield* replays
-						.retrieve(tenant, params.id, { startTime: windowStart, endTime: windowEnd })
+						.retrieve(tenant, params.id, {
+							...(windowStart === undefined ? undefined : { startTime: windowStart }),
+							...(windowEnd === undefined ? undefined : { endTime: windowEnd }),
+						})
 						.pipe(Effect.flatMap(orNotFound))
 					const replay = {
 						id: decodeSessionId(data.sessionId),
@@ -264,7 +269,10 @@ export const HttpV2SessionReplaysLive = HttpApiBuilder.group(MapleApiV2, "sessio
 					const windowStart = yield* optUtc(query.window_start, "window_start")
 					const windowEnd = yield* optUtc(query.window_end, "window_end")
 					const rows = yield* replays
-						.chunkIndex(tenant, params.id, { startTime: windowStart, endTime: windowEnd })
+						.chunkIndex(tenant, params.id, {
+							...(windowStart === undefined ? undefined : { startTime: windowStart }),
+							...(windowEnd === undefined ? undefined : { endTime: windowEnd }),
+						})
 						.pipe(Effect.flatMap(orNotFound))
 					const truncated = rows.length > MAX_REPLAY_MANIFEST_CHUNKS
 					const chunks = Arr.map(
@@ -329,12 +337,15 @@ export const HttpV2SessionReplaysLive = HttpApiBuilder.group(MapleApiV2, "sessio
 						...query,
 						limit: Math.min(query.limit ?? LIST_LIMIT_DEFAULT, MAX_REPLAY_CHUNKS_PER_REQUEST),
 					}
-					const window = { startTime: windowStart, endTime: windowEnd }
+					const window = {
+						...(windowStart === undefined ? undefined : { startTime: windowStart }),
+						...(windowEnd === undefined ? undefined : { endTime: windowEnd }),
+					}
 					const page = yield* paginateOffsetQuery(pageQuery, ({ limit, offset }) =>
 						replays
 							.eventChunks(tenant, params.id, window, {
-								fromChunkSeq,
-								toChunkSeq: toChunkSeq === Number.POSITIVE_INFINITY ? undefined : toChunkSeq,
+								...(fromChunkSeq === undefined ? undefined : { fromChunkSeq }),
+								...(toChunkSeq === Number.POSITIVE_INFINITY ? undefined : { toChunkSeq }),
 								limit: Math.min(limit, MAX_REPLAY_CHUNKS_PER_REQUEST + 1),
 								offset,
 							})
@@ -382,7 +393,10 @@ export const HttpV2SessionReplaysLive = HttpApiBuilder.group(MapleApiV2, "sessio
 							.transcript(
 								tenant,
 								params.id,
-								{ startTime: windowStart, endTime: windowEnd },
+								{
+									...(windowStart === undefined ? undefined : { startTime: windowStart }),
+									...(windowEnd === undefined ? undefined : { endTime: windowEnd }),
+								},
 								{ limit, offset },
 							)
 							.pipe(

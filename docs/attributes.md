@@ -106,7 +106,7 @@ For full HTTP info (`getHttpInfo` in [http.ts](../packages/ui/src/lib/http.ts)),
 
 **Route on server spans:** `http.route` → `http.target` → `url.path`.
 
-**Route on client spans:** `http.route` → parsed `url.full` / `http.url` (host+path) → `server.address` / `net.peer.name` combined with `url.path` / `http.target`.
+**Route on client spans:** `http.route` → `url.template` (with the host from `url.full` or `server.address`) → parsed `url.full` / `http.url` (host+path) → `server.address` / `net.peer.name` combined with `url.path` / `http.target`. When the sender hid the whole path (see [Redaction](#redaction)), the route is the host alone and the span panel says "path redacted"; hidden segments of a partly hidden path read `{redacted}`.
 
 **Status:** `http.status_code` → `http.response.status_code`.
 
@@ -171,7 +171,7 @@ Source: `getCacheInfo` in [cache.ts](../packages/ui/src/lib/cache.ts).
 
 ## Errors & exceptions
 
-Drives the error banner in the log detail view ([view-panels.ts](../packages/views/src/logs/log-sheet/view-panels.ts)) and the highest-priority log chip.
+Drives the error banner in the log detail view ([LogSheetView.ts](../packages/views/src/logs/sheet/LogSheetView.ts)) and the highest-priority log chip.
 
 | Attribute           | What Maple does with it                                                                                         |
 | ------------------- | --------------------------------------------------------------------------------------------------------------- |
@@ -225,7 +225,7 @@ For log records (not spans). Drives the per-row color in the log list and the tr
 | `ERROR`                  | severity-error |
 | `FATAL`                  | severity-fatal |
 
-Matching is case-insensitive. Source: `SEVERITY_COLORS` in [severity.ts](../packages/ui/src/lib/severity.ts). `ERROR` and `FATAL` also render the error banner at the top of the log detail view ([log-sheet/view.ts](../packages/views/src/logs/log-sheet/view.ts)).
+Matching is case-insensitive. Source: `SEVERITY_COLORS` in [severity.ts](../packages/ui/src/lib/severity.ts). `ERROR` and `FATAL` also render the error banner at the top of the log detail view ([sheet/LogSheetView.ts](../packages/views/src/logs/sheet/LogSheetView.ts)).
 
 ## Kubernetes & infrastructure
 
@@ -313,6 +313,16 @@ In Maple's WHERE-clause search bar (trace list, log search, dashboard widgets), 
 | `errors_only`                         | `has_error` (synthetic boolean: error spans only) |
 
 So `env = "production"` and `deployment.environment = "production"` mean the same thing.
+
+## Redaction
+
+Values hidden before Maple stored them render as a lock chip instead of text, and get no Filter action. Parsing lives in [attribute-redaction.ts](../packages/domain/src/attribute-redaction.ts); the public guide is [Redaction and privacy](../apps/landing/src/content/docs/ingestion/redaction.md).
+
+| Attribute / value                                                    | What Maple does with it                                                                                                                                      |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `[REDACTED]`, `[REDACTED:<kind>]`, `REDACTED`, `<redacted>` (values) | A **Redacted** chip, with the kind when given. Inside a longer value (a URL) only that part becomes a chip. Percent-encoded forms count.                     |
+| `maple.redacted.keys`                                                | String array (or comma-separated string) of keys the sender removed. Each shows as a row reading **Removed before sending**; the attribute itself is hidden. |
+| `url.template`                                                       | Names a client span's route without the path's values (`/repos/{owner}/{repo}`), so hidden paths still give readable span labels.                            |
 
 ## Reserved namespace
 

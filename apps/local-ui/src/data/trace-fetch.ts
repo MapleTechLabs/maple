@@ -1,5 +1,5 @@
 import { TraceId } from "@maple/domain"
-import { CH } from "@maple/query-engine"
+import * as CH from "@maple/query-engine/ch"
 import { LOCAL_ORG_ID } from "@maple/query-engine/local"
 import type { TraceData } from "@maple/views/traces/trace-data"
 import { buildTraceDetail } from "@maple/ui/lib/span-tree"

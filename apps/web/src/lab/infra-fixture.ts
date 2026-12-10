@@ -13,7 +13,7 @@ import {
 	summarizePods,
 	summarizeRailway,
 	summarizeVercel,
-} from "../page/infra/overview/summaries"
+} from "../pages/infra/overview/summaries"
 import { VERCEL_PROJECTS } from "./vercel-infra-fixtures"
 import { String as Str } from "effect"
 
@@ -22,6 +22,8 @@ import { String as Str } from "effect"
  * PlanetScale databases and Vercel projects, all relative to `nowMs`.
  */
 type HostRow = ListHostsResponse["data"][number]
+
+const GIB = 1024 ** 3
 
 export interface InfraLabFixture {
 	readonly end: string
@@ -146,6 +148,12 @@ export function buildInfraLabFixture(nowMs: number): InfraLabFixture {
 		memoryPct: number,
 		diskPct: number,
 		seenMs = 4_000,
+		/** Cores, total memory and root disk the host reported; all 0 for a host that sent none. */
+		capacity: Readonly<{ cores: number; memoryBytes: number; diskBytes: number }> = {
+			cores: 8,
+			memoryBytes: 16 * GIB,
+			diskBytes: 100 * GIB,
+		},
 	): HostRow => ({
 		hostName,
 		osType: "linux",
@@ -156,15 +164,25 @@ export function buildInfraLabFixture(nowMs: number): InfraLabFixture {
 		memoryPct,
 		diskPct,
 		load15: cpuPct * 8,
+		cpuCores: capacity.cores,
+		memoryUsedBytes: Math.round(memoryPct * capacity.memoryBytes),
+		memoryTotalBytes: capacity.memoryBytes,
+		diskUsedBytes: Math.round(diskPct * capacity.diskBytes),
+		diskTotalBytes: capacity.diskBytes,
 	})
 	const hosts: ReadonlyArray<HostRow> = [
 		host("worker-eu-07", 0.94, 0.62, 0.41),
 		host("api-eu-02", 0.81, 0.74, 0.33),
 		host("ingest-eu-01", 0.66, 0.58, 0.29),
-		host("db-proxy-eu-01", 0.47, 0.58, 0.19),
+		host("db-proxy-eu-01", 0.47, 0.58, 0.19, 4_000, {
+			cores: 4,
+			memoryBytes: 8 * GIB,
+			diskBytes: 50 * GIB,
+		}),
 		{ ...host("edge-eu-03", 0.22, 0.31, 0.12), cloudProvider: "gcp" },
 		{ ...host("win-agent-01", 0.19, 0.28, 0.12), osType: "windows", cloudProvider: "azure" },
-		host("scheduler-eu-01", 0.11, 0.24, 0.31),
+		// An older agent: percentages only, so the row shows no figures.
+		host("scheduler-eu-01", 0.11, 0.24, 0.31, 4_000, { cores: 0, memoryBytes: 0, diskBytes: 0 }),
 		{
 			...host("build-runner-03", 0.05, 0.12, 0.44, 2 * 60 * 60 * 1000),
 			osType: "darwin",

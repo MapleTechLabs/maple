@@ -106,6 +106,11 @@ const makeHarness = () => {
 				documents.set(path, structuredClone(next))
 				return Effect.succeed(structuredClone(next))
 			}),
+		put: (path, body) =>
+			Effect.suspend(() => {
+				calls.push({ method: "PUT", path, body })
+				return Effect.fail(missing(path))
+			}),
 		delete: (path) =>
 			Effect.suspend(() => {
 				calls.push({ method: "DELETE", path })
@@ -115,6 +120,7 @@ const makeHarness = () => {
 				else documents.delete(path)
 				return Effect.void
 			}),
+		upload: (path) => Effect.die(`unexpected upload ${path}`),
 	}
 	const providers = Layer.effect(
 		Providers,
@@ -184,7 +190,10 @@ describe("Alchemy engine lifecycle", () => {
 			const program = (name: string, scopes?: string[]) =>
 				Effect.gen(function* () {
 					const dashboard = yield* Dashboard("name", { name })
-					const key = yield* ApiKey("key", { name: dashboard.name, scopes })
+					const key = yield* ApiKey("key", {
+						name: dashboard.name,
+						...(scopes === undefined ? undefined : { scopes }),
+					})
 					return { id: key.keyId, secret: key.secret }
 				})
 			return h.run(

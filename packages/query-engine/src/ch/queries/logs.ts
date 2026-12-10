@@ -2,7 +2,7 @@
 //
 // DSL-based query definitions for logs timeseries and breakdown.
 
-import type { DateTime } from "effect"
+import { DateTime, Option, Array as Arr, String as Str } from "effect"
 import { finiteOrZero } from "./format"
 import { compileFnCall, subqueryExpr } from "@maple-dev/effect-orm/clickhouse"
 import * as CH from "@maple-dev/effect-orm/expr"
@@ -12,7 +12,9 @@ import type { ColumnDefs } from "@maple-dev/effect-orm/clickhouse"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import { unionAll, type CHUnionQuery } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
-import { exactDateTime64, orgIdParam, utcSecondsParam } from "../tables"
+import { likeContains } from "../like"
+import { asDateTime64, exactDateTime64, orgIdParam, utcSecondsParam } from "../tables"
+import { parseUtc } from "../../datetime"
 import { finalizeTimeseries } from "./series-cap"
 import type { AttributeFilter } from "@maple/domain/query-engine"
 import { deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
@@ -27,33 +29,34 @@ import {
 	timeseriesBucket,
 	wholeRangeEnd,
 } from "./query-helpers"
-import { Array as Arr, String as Str } from "effect"
 
 interface LogsQueryOpts {
-	serviceName?: string
-	severity?: string
+	serviceName?: string | undefined
+	severity?: string | undefined
 	/**
 	 * Multi-value spellings, compiled to `IN (...)`. The scalar fields are the original spelling and
 	 * are still what the dashboard DSL, MCP tools and alert rules emit; the array wins when non-empty.
 	 */
-	serviceNames?: readonly string[]
-	severities?: readonly string[]
-	excludedServiceNames?: readonly string[]
-	excludedSeverities?: readonly string[]
-	excludedEnvironments?: readonly string[]
-	excludedNamespaces?: readonly string[]
-	minSeverity?: number
-	traceId?: string
-	spanId?: string
-	search?: string
-	environments?: readonly string[]
-	namespaces?: readonly string[]
-	attributeFilters?: readonly AttributeFilter[]
-	resourceAttributeFilters?: readonly AttributeFilter[]
-	matchModes?: {
-		deploymentEnv?: "contains"
-		serviceNamespace?: "contains"
-	}
+	serviceNames?: readonly string[] | undefined
+	severities?: readonly string[] | undefined
+	excludedServiceNames?: readonly string[] | undefined
+	excludedSeverities?: readonly string[] | undefined
+	excludedEnvironments?: readonly string[] | undefined
+	excludedNamespaces?: readonly string[] | undefined
+	minSeverity?: number | undefined
+	traceId?: string | undefined
+	spanId?: string | undefined
+	search?: string | undefined
+	environments?: readonly string[] | undefined
+	namespaces?: readonly string[] | undefined
+	attributeFilters?: readonly AttributeFilter[] | undefined
+	resourceAttributeFilters?: readonly AttributeFilter[] | undefined
+	matchModes?:
+		| {
+				deploymentEnv?: "contains" | undefined
+				serviceNamespace?: "contains" | undefined
+		  }
+		| undefined
 	attributeIndexMode?: AttributeIndexMode
 	bodySearchMode?: LogBodySearchMode
 }
@@ -80,7 +83,7 @@ function logBodySearchCondition(body: CH.Expr<string>, opts: LogsQueryOpts): CH.
 	const search = opts.search
 	if (!search) return undefined
 
-	const exact = body.ilike(`%${search}%`)
+	const exact = body.ilike(likeContains(search))
 	if ((opts.bodySearchMode ?? "scan") === "scan") return exact
 
 	const tokens = interiorSearchTokens(search)
@@ -264,7 +267,7 @@ function canUseLogsAggregateInterior(opts: LogsQueryOpts): boolean {
 }
 
 export interface LogsTimeseriesOpts extends LogsQueryOpts {
-	groupBy?: readonly string[]
+	groupBy?: readonly string[] | undefined
 	/**
 	 * Bucket size in seconds, supplied here so the query builder can route to
 	 * `logs_aggregates_hourly` when the bucket is hour-aligned. Optional: when
@@ -275,9 +278,9 @@ export interface LogsTimeseriesOpts extends LogsQueryOpts {
 	 * Opt-in top-N series cap for group-by charts. When set, only the N groups
 	 * with the largest total count (across all buckets) are fetched.
 	 */
-	seriesLimit?: number
+	seriesLimit?: number | undefined
 	/** One bucket per group over the whole range; see `timeseriesBucket`. Alert evaluation sets it. */
-	wholeRange?: boolean
+	wholeRange?: boolean | undefined
 }
 
 export interface LogsTimeseriesOutput {
@@ -425,11 +428,11 @@ function buildLogsGroupNameExpr(
 export interface LogsBreakdownOpts extends LogsQueryOpts {
 	groupBy: "service" | "severity" | "attribute" | "resource_attribute"
 	/** LogAttributes key for groupBy "attribute". */
-	groupByAttributeKey?: string
+	groupByAttributeKey?: string | undefined
 	/** ResourceAttributes key for groupBy "resource_attribute". */
-	groupByResourceAttributeKey?: string
+	groupByResourceAttributeKey?: string | undefined
 	/** Maximum groups to return. Pass `null` when complete membership is required. */
-	limit?: number | null
+	limit?: number | null | undefined
 	/** Force an exact raw-log scan when aggregate retention is not semantically equivalent. */
 	source?: "auto" | "raw"
 }
@@ -589,21 +592,31 @@ export function logsCountQuery(opts: LogsQueryOpts): CHQuery<ColumnDefs, LogsCou
 }
 
 export interface LogsListOpts extends LogsQueryOpts {
-	minSeverity?: number
+	minSeverity?: number | undefined
 	/** A previous row's `exactTimestamp`: only rows past it in `order` (older for desc, newer for asc). */
-	cursor?: string
-	limit?: number
+	cursor?: string | undefined
+	limit?: number | undefined
 	offset?: number
 	/** `asc` reads oldest-first from `startTime` (a log's surrounding context). Cursors follow it. */
-	order?: "asc" | "desc"
-	cursorIdentity?: {
-		/** The boundary row's `exactTimestamp`. */
-		timestamp: string
-		serviceName: string
-		traceId: string
-		spanId: string
-		recordIdentity: string
-	}
+	order?: "asc" | "desc" | undefined
+	cursorIdentity?:
+		| {
+				/** The boundary row's `exactTimestamp`. */
+				timestamp: string
+				serviceName: string
+				traceId: string
+				spanId: string
+				recordIdentity: string
+		  }
+		| undefined
+}
+
+export interface LogPatternSampleOutput {
+	readonly timestamp: DateTime.Utc
+	readonly severityText: string
+	readonly severityNumber: number
+	readonly serviceName: string
+	readonly body: string
 }
 
 export interface LogsListOutput {
@@ -631,11 +644,23 @@ export interface LogsListOutput {
  * OOMs on busy orgs.
  *
  * Stage 1 reads only `Timestamp` to find the cutoff (the Nth-newest matching
- * timestamp). Stage 2 gates on `Timestamp >= cutoff`, so the heavy columns are
- * materialized only for the small slice of rows at/after the cutoff. The outer
- * `LIMIT` trims any ties at the cutoff timestamp.
+ * timestamp) with `minOrNull`/`maxOrNull` so an empty stage 1 evaluates to NULL
+ * and short-circuits stage 2. When `cursorIdentity` is set, stage 1 uses only
+ * the strict timestamp inequality (avoiding computing the expensive MD5
+ * `logRecordIdentity` over every row in range) and coalesces a NULL cutoff back
+ * to the boundary timestamp so stage 2 still reaches any same-timestamp ties.
+ * Stage 2 gates on `Timestamp >= cutoff` (or `<=` for asc), materializing heavy
+ * columns only for the small slice of rows at/after the cutoff.
  */
-export function logsListQuery(opts: LogsListOpts) {
+export function logsListQuery(
+	opts: LogsListOpts & { readonly projection: "patternSample" },
+): CHQuery<ColumnDefs, LogPatternSampleOutput>
+export function logsListQuery(
+	opts: LogsListOpts & { readonly projection?: "full" | undefined },
+): CHQuery<ColumnDefs, LogsListOutput>
+export function logsListQuery(
+	opts: LogsListOpts & { readonly projection?: "full" | "patternSample" | undefined },
+): CHQuery<ColumnDefs, LogPatternSampleOutput | LogsListOutput> {
 	const limit = opts.limit ?? 50
 	const offset = opts.offset ?? 0
 	const order = opts.order ?? "desc"
@@ -645,7 +670,7 @@ export function logsListQuery(opts: LogsListOpts) {
 			? $.Timestamp.gt(exactDateTime64(exactTimestamp))
 			: $.Timestamp.lt(exactDateTime64(exactTimestamp))
 
-	const baseWhere = (
+	const commonWhere = (
 		$: ColumnAccessor<typeof Datasources.logs.columns>,
 	): Array<CH.Condition | undefined> => [
 		$.OrgId.eq(orgIdParam),
@@ -658,6 +683,22 @@ export function logsListQuery(opts: LogsListOpts) {
 		CH.when(opts.traceId, (v: string) => $.TraceId.eq(v)),
 		CH.when(opts.spanId, (v: string) => $.SpanId.eq(v)),
 		CH.when(opts.cursor, (v: string) => pastCursor($, v)),
+		logBodySearchCondition($.Body, opts),
+		...rawEnvNamespaceConditions($, opts),
+		...logAttributeConditions(opts),
+	]
+
+	const stage1Where = (
+		$: ColumnAccessor<typeof Datasources.logs.columns>,
+	): Array<CH.Condition | undefined> => [
+		...commonWhere($),
+		opts.cursorIdentity ? pastCursor($, opts.cursorIdentity.timestamp) : undefined,
+	]
+
+	const stage2Where = (
+		$: ColumnAccessor<typeof Datasources.logs.columns>,
+	): Array<CH.Condition | undefined> => [
+		...commonWhere($),
 		opts.cursorIdentity
 			? pastCursor($, opts.cursorIdentity.timestamp).or(
 					$.Timestamp.eq(exactDateTime64(opts.cursorIdentity.timestamp)).and(
@@ -677,10 +718,16 @@ export function logsListQuery(opts: LogsListOpts) {
 					),
 				)
 			: undefined,
-		logBodySearchCondition($.Body, opts),
-		...rawEnvNamespaceConditions($, opts),
-		...logAttributeConditions(opts),
 	]
+
+	const cursorCutoffFallback = (exactTimestamp: string): CH.Expr<DateTime.Utc> | undefined => {
+		const exact = exactDateTime64(exactTimestamp)
+		if (typeof exact !== "string") return asDateTime64(exact)
+		const parsed = parseUtc(exact)
+		if (Option.isNone(parsed)) return undefined
+		const wire = Str.replace("Z", "")(Str.replace("T", " ")(DateTime.formatIso(parsed.value)))
+		return asDateTime64(CH.makeExpr(CH.toFragment(CH.lit(wire)), T.dateTime64.schema))
+	}
 
 	// Stage 1: cheap scan — only `Timestamp` is read. Spliced rather than
 	// compiled here, so the inner compile runs inside the outer one: its params
@@ -688,12 +735,46 @@ export function logsListQuery(opts: LogsListOpts) {
 	// `CH.compile()` instead of throwing out of this builder.
 	const cutoffInner = from(Datasources.logs)
 		.select(($) => ({ ts: $.Timestamp }))
-		.where(baseWhere)
+		.where(stage1Where)
 		.orderBy(["ts", order])
 		.limit(limit + offset)
 	// Ascending reads the Nth-oldest instead, so the cutoff is the max and the gate flips.
-	const cutoffAgg = order === "asc" ? "max" : "min"
-	const cutoff = subqueryExpr(cutoffInner, T.dateTime64, (sql) => `(SELECT ${cutoffAgg}(ts) FROM (${sql}))`)
+	const cutoffAgg = order === "asc" ? "maxOrNull" : "minOrNull"
+	const rawCutoff = subqueryExpr(
+		cutoffInner,
+		T.nullable(T.dateTime64),
+		(sql) => `(SELECT ${cutoffAgg}(ts) FROM (${sql}))`,
+	)
+	const cursorFallback =
+		opts.cursorIdentity !== undefined ? cursorCutoffFallback(opts.cursorIdentity.timestamp) : undefined
+	const cutoff: CH.Expr<DateTime.Utc | null> =
+		cursorFallback !== undefined ? CH.coalesce(rawCutoff, cursorFallback) : rawCutoff
+
+	if (opts.projection === "patternSample") {
+		let sampleQuery = from(Datasources.logs)
+			.select(($) => ({
+				timestamp: $.Timestamp,
+				severityText: $.SeverityText,
+				severityNumber: $.SeverityNumber,
+				serviceName: $.ServiceName,
+				body: $.Body,
+			}))
+			.where(($) => [
+				...stage2Where($),
+				order === "asc" ? $.Timestamp.lte(cutoff) : $.Timestamp.gte(cutoff),
+			])
+			.orderBy(
+				["timestamp", order],
+				["serviceName", "asc"],
+				["severityNumber", "asc"],
+				["severityText", "asc"],
+				["body", "asc"],
+			)
+			.limit(limit)
+			.format("JSON")
+		if (offset > 0) sampleQuery = sampleQuery.offset(offset)
+		return sampleQuery
+	}
 
 	// Stage 2: heavy columns read only for rows at/after the cutoff timestamp.
 	let query = from(Datasources.logs)
@@ -710,7 +791,10 @@ export function logsListQuery(opts: LogsListOpts) {
 			logAttributes: CH.toJSONString($.LogAttributes),
 			resourceAttributes: CH.toJSONString($.ResourceAttributes),
 		}))
-		.where(($) => [...baseWhere($), order === "asc" ? $.Timestamp.lte(cutoff) : $.Timestamp.gte(cutoff)])
+		.where(($) => [
+			...stage2Where($),
+			order === "asc" ? $.Timestamp.lte(cutoff) : $.Timestamp.gte(cutoff),
+		])
 		.orderBy(
 			["timestamp", order],
 			["serviceName", "asc"],
@@ -892,6 +976,8 @@ function logsFacetsQuerySpliced(
 			facetType: CH.lit("severity"),
 		}))
 		.groupBy("severityText")
+		.orderBy(["count", "desc"], ["severityText", "asc"])
+		.limit(20)
 
 	const serviceQuery = splicedLogsFacetValues(
 		opts,
@@ -908,6 +994,8 @@ function logsFacetsQuerySpliced(
 			facetType: CH.lit("service"),
 		}))
 		.groupBy("serviceName")
+		.orderBy(["count", "desc"], ["serviceName", "asc"])
+		.limit(200)
 
 	const envQuery = splicedLogsFacetValues(
 		opts,
@@ -924,6 +1012,8 @@ function logsFacetsQuerySpliced(
 			facetType: CH.lit("deploymentEnv"),
 		}))
 		.groupBy("deploymentEnv")
+		.orderBy(["count", "desc"], ["deploymentEnv", "asc"])
+		.limit(100)
 
 	const namespaceQuery = splicedLogsFacetValues(
 		opts,
@@ -940,6 +1030,8 @@ function logsFacetsQuerySpliced(
 			facetType: CH.lit("namespace"),
 		}))
 		.groupBy("namespace")
+		.orderBy(["count", "desc"], ["namespace", "asc"])
+		.limit(100)
 
 	const byFacet = {
 		severity: severityQuery,
@@ -983,6 +1075,8 @@ function logsFacetsQueryFromRaw(
 		}))
 		.where(baseWhere)
 		.groupBy("severityText")
+		.orderBy(["count", "desc"], ["severityText", "asc"])
+		.limit(20)
 
 	const serviceQuery = from(Datasources.logs)
 		.select(($) => ({
@@ -995,6 +1089,8 @@ function logsFacetsQueryFromRaw(
 		}))
 		.where(baseWhere)
 		.groupBy("serviceName")
+		.orderBy(["count", "desc"], ["serviceName", "asc"])
+		.limit(200)
 
 	const envQuery = from(Datasources.logs)
 		.select(($) => ({
@@ -1007,6 +1103,8 @@ function logsFacetsQueryFromRaw(
 		}))
 		.where(($) => [...baseWhere($), deploymentEnvExpr($.ResourceAttributes).neq("")])
 		.groupBy("deploymentEnv")
+		.orderBy(["count", "desc"], ["deploymentEnv", "asc"])
+		.limit(100)
 
 	const namespaceQuery = from(Datasources.logs)
 		.select(($) => ({
@@ -1019,6 +1117,8 @@ function logsFacetsQueryFromRaw(
 		}))
 		.where(($) => [...baseWhere($), $.ResourceAttributes.get("service.namespace").neq("")])
 		.groupBy("namespace")
+		.orderBy(["count", "desc"], ["namespace", "asc"])
+		.limit(100)
 
 	const byFacet = {
 		severity: severityQuery,

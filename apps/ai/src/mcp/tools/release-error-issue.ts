@@ -31,6 +31,7 @@ export function registerReleaseErrorIssueTool(server: McpToolRegistrar) {
 			note: P.optionalText("Reasoning or context, stored on the release event"),
 		}),
 		hints: { readOnly: false, destructive: false, idempotent: false },
+		permission: "error_issues:triage",
 		phrases: ["Releasing an issue"],
 		handler: Effect.fn("McpTool.releaseErrorIssue")(function* (params) {
 			const tenant = yield* CurrentMcpTenant
@@ -38,8 +39,8 @@ export function registerReleaseErrorIssueTool(server: McpToolRegistrar) {
 			const workflow = yield* ErrorIssueWorkflowService
 			const issue = yield* workflow
 				.releaseIssue(tenant.orgId, actorId, params.issue_id, {
-					transitionTo: params.to_state,
-					note: params.note,
+					...(params.to_state === undefined ? undefined : { transitionTo: params.to_state }),
+					...(params.note === undefined ? undefined : { note: params.note }),
 				})
 				.pipe(
 					Effect.catchTags({

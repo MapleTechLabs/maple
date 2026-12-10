@@ -5,7 +5,7 @@
  * api, alerting and chat-bot, which hold a cross-script binding to it. Keeping them in one place
  * is what keeps those bindings structurally safe.
  */
-import { Effect, Schema, Stream, Array as Arr } from "effect"
+import { Effect, Option, Predicate, Schema, Stream, Array as Arr } from "effect"
 import type {
 	ChatEvent,
 	ChatEventInput,
@@ -17,7 +17,7 @@ import type {
 } from "./chat-session"
 
 /** Why a turn was aborted: recorded on its `chat.turn` span as `maple.chat.abort_reason`. */
-export const CHAT_ABORT_REASONS = ["user", "superseded", "stale", "evicted"] as const
+export const CHAT_ABORT_REASONS = ["user", "superseded", "stale", "evicted", "erased"] as const
 export type ChatAbortReason = (typeof CHAT_ABORT_REASONS)[number]
 
 export const isChatAbortReason = (value: unknown): value is ChatAbortReason =>
@@ -50,6 +50,8 @@ export interface ChatSessionStub {
 		readonly tenant: ChatTurnTenantEncoded
 		/** Who is driving the turn, stated by whoever raised it. */
 		readonly origin: ChatTurnOrigin
+		/** When true, refuse starting a turn if `messageId` was already accepted in this session. */
+		readonly dedupeMessageId?: boolean
 	}) => Promise<
 		| {
 				cursor: number
@@ -62,6 +64,12 @@ export interface ChatSessionStub {
 				 * a replayed earlier one's. A caller that folds the whole transcript does not.
 				 */
 				turnMessageId: string
+				/**
+				 * True when `dedupeMessageId` matched an already-accepted user message in this session
+				 * so no second turn was started (distinct from `undefined`, which means another turn
+				 * currently holds the slot).
+				 */
+				readonly duplicate?: boolean
 		  }
 		| undefined
 	>
@@ -81,6 +89,11 @@ export interface ChatSessionStub {
 	readonly endTurn: (messageId: string) => Promise<void>
 	/** Abort the running turn; `reason` defaults to `"user"`. */
 	readonly abort: (reason?: ChatAbortReason) => Promise<void>
+	/**
+	 * Stop the running turn and wipe the object's storage and alarm, for a deleted organization.
+	 * Refused (`false`) unless `orgId` is the session's org; erasing an empty object is a no-op.
+	 */
+	readonly erase: (input: { readonly sessionId: string; readonly orgId: string }) => Promise<boolean>
 }
 
 /** The stub's surface with each method's Promise lifted to an Effect. */
@@ -113,6 +126,46 @@ export class ChatSessionCallError extends Schema.TaggedError<ChatSessionCallErro
 	},
 ) {}
 
+/** Cloudflare's verdict on a failed Durable Object call, read off the error it threw. */
+export interface DurableObjectFailure {
+	/** Safe to retry on a fresh stub: a reset after a deploy, a dropped connection. */
+	readonly retryable: boolean
+	/** The object is overloaded; retrying only adds load. */
+	readonly overloaded: boolean
+	/** The innermost error's own message, for telemetry only. */
+	readonly detail: string
+}
+
+const flagOf = (value: unknown, key: "retryable" | "overloaded"): boolean =>
+	Predicate.hasProperty(value, key) && value[key] === true
+
+/**
+ * Walk a failure's `cause` chain (ours wraps alchemy's `RpcCallError`, which wraps the runtime's
+ * error) for the `retryable` and `overloaded` flags the Workers runtime sets on a DO exception.
+ */
+export const durableObjectFailure = (cause: unknown): DurableObjectFailure => {
+	// Bounded by depth, so a cyclic chain cannot spin.
+	const chain = Arr.unfold<readonly [unknown, number], unknown>([cause, 0], ([current, depth]) =>
+		current === undefined || current === null || depth >= 5
+			? Option.none()
+			: Option.some([
+					current,
+					[Predicate.hasProperty(current, "cause") ? current.cause : undefined, depth + 1],
+				]),
+	)
+	const innermost = chain[chain.length - 1]
+	return {
+		retryable: Arr.some(chain, (link) => flagOf(link, "retryable")),
+		overloaded: Arr.some(chain, (link) => flagOf(link, "overloaded")),
+		detail:
+			innermost instanceof Error
+				? innermost.message
+				: Predicate.hasProperty(innermost, "message") && typeof innermost.message === "string"
+					? innermost.message
+					: String(innermost),
+	}
+}
+
 /** A session as a caller holds it: every method an Effect that fails with `ChatSessionCallError`. */
 export type ChatSessionClient = EffectSurface<ChatSessionStub, ChatSessionCallError>
 
@@ -144,6 +197,7 @@ export const chatSessionClient = <E>(rpc: ChatSessionRpc<E>): ChatSessionClient 
 	holdsTurn: (messageId) => rpc.holdsTurn(messageId).pipe(Effect.mapError(callFailed("holdsTurn"))),
 	endTurn: (messageId) => rpc.endTurn(messageId).pipe(Effect.mapError(callFailed("endTurn"))),
 	abort: (reason) => rpc.abort(reason).pipe(Effect.mapError(callFailed("abort"))),
+	erase: (input) => rpc.erase(input).pipe(Effect.mapError(callFailed("erase"))),
 })
 
 /** A client over a Promise-shaped stub: an in-process session, or a test's fake. */
@@ -166,5 +220,6 @@ export const chatSessionClientFromStub = (stub: ChatSessionStub): ChatSessionCli
 		holdsTurn: call("holdsTurn", (messageId: string) => stub.holdsTurn(messageId)),
 		endTurn: call("endTurn", (messageId: string) => stub.endTurn(messageId)),
 		abort: call("abort", (reason?: ChatAbortReason) => stub.abort(reason)),
+		erase: call("erase", (input: Parameters<ChatSessionStub["erase"]>[0]) => stub.erase(input)),
 	}
 }

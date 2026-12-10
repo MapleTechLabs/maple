@@ -1,4 +1,4 @@
-import type { CostDimension, CostMetric } from "@maple/domain/cost"
+import type { CostDimension, CostMetric, CostServiceLinkRule } from "@maple/domain/cost"
 import type { OrgId } from "@maple/domain"
 import * as CH from "../ch"
 import { timeRangeCache } from "../runtime/cache-policy"
@@ -19,6 +19,8 @@ interface CostWindowPayload {
 	readonly metric?: CostMetric | undefined
 	readonly filters?: Partial<Record<CostDimension, ReadonlyArray<string>>> | undefined
 	readonly sourceIds: ReadonlyArray<string>
+	/** The org's service links, on a read that groups or filters by service. */
+	readonly serviceLinks?: ReadonlyArray<CostServiceLinkRule> | undefined
 	/**
 	 * When a sync last wrote one of the sources. No query reads it: it is part of the cached
 	 * answer's key, so a sync shows at once where the window alone would hold the old answer.
@@ -35,6 +37,7 @@ const windowOpts = (payload: CostWindowPayload) => ({
 	sourceIds: payload.sourceIds,
 	values: payload.filters,
 	metric: payload.metric,
+	serviceLinks: payload.serviceLinks,
 })
 
 const readOpts = (payload: CostReadPayload) => ({ ...windowOpts(payload), currency: payload.currency })

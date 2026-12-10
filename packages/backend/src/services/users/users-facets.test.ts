@@ -1,3 +1,5 @@
+import { RoleName, ServiceNamespace } from "@maple/domain/http"
+import * as Policy from "@maple/domain/policy"
 import { assert, describe, it } from "@effect/vitest"
 import { Array as Arr, Effect, Layer, Schema, String as Str } from "effect"
 import {
@@ -7,10 +9,15 @@ import {
 	WarehouseConfigError,
 	type TenantContext,
 } from "@maple/domain/http"
-import { compiledQueryOf } from "@maple/query-engine/execution"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
+import {
+	compiledQueryAnswering,
+	compiledQueryReading,
+	makeWarehouseServiceStub,
+} from "@maple/backend/testing/warehouse-test-support"
 import { readUsersFacets } from "./users-reads"
+
+const asRole = Schema.decodeSync(RoleName)
 
 // The directory's rail and summary: the namespace facet unpinned, none under a pin, and no re-read
 // without the rollup when a missing rollup leaves no other source that could hold a user.
@@ -18,13 +25,14 @@ import { readUsersFacets } from "./users-reads"
 const tenant: TenantContext = {
 	orgId: Schema.decodeSync(OrgId)("org_users_facets"),
 	userId: Schema.decodeSync(UserId)("user_member"),
-	roles: ["org:admin"],
+	roles: [asRole("org:admin")],
+	permissions: Policy.grantsOf([asRole("org:admin")]),
 	authMode: "self_hosted",
 }
 
 type Ran = Array<Readonly<{ context: string; sql: string }>>
 
-const rows = new Map<string, ReadonlyArray<unknown>>([
+const rows = new Map<string, ReadonlyArray<Record<string, unknown>>>([
 	["usersServiceNamespaces", [{ service: "web", namespace: "storefront", spans: "5" }]],
 	["mcpServices", []],
 	[
@@ -43,12 +51,11 @@ const warehouse = (ran: Ran) =>
 	Layer.succeed(
 		WarehouseQueryService,
 		makeWarehouseServiceStub({
-			compiledQuery: (_tenant, input, options) => {
-				const compiled = compiledQueryOf(input)
+			compiledQuery: compiledQueryAnswering((compiled, options) => {
 				const context = options?.context ?? ""
 				ran.push({ context, sql: compiled.sql })
-				return compiled.decodeRows(rows.get(context) ?? []).pipe(Effect.orDie)
-			},
+				return rows.get(context) ?? []
+			}),
 		}),
 	)
 
@@ -56,7 +63,9 @@ const request = (namespaces?: ReadonlyArray<string>) =>
 	new UsersFacetsRequest({
 		startTime: "2026-11-01 00:00:00",
 		endTime: "2026-11-02 00:00:00",
-		...(namespaces !== undefined && { namespaces }),
+		...(namespaces !== undefined && {
+			namespaces: Arr.map(namespaces, (namespace) => Schema.decodeSync(ServiceNamespace)(namespace)),
+		}),
 	})
 
 const facetsSql = (ran: Ran) =>
@@ -111,8 +120,7 @@ describe("readUsersFacets", () => {
 			const noRollup = Layer.succeed(
 				WarehouseQueryService,
 				makeWarehouseServiceStub({
-					compiledQuery: (_tenant, input, options) => {
-						const compiled = compiledQueryOf(input)
+					compiledQuery: compiledQueryReading((compiled, options) => {
 						const context = options?.context ?? ""
 						ran.push({ context, sql: compiled.sql })
 						return Str.includes("user_activity_hourly")(compiled.sql)
@@ -124,8 +132,8 @@ describe("readUsersFacets", () => {
 										clickhouseType: "UNKNOWN_TABLE",
 									}),
 								)
-							: compiled.decodeRows(rows.get(context) ?? []).pipe(Effect.orDie)
-					},
+							: Effect.succeed(rows.get(context) ?? [])
+					}),
 				}),
 			)
 			const facets = yield* readUsersFacets(tenant, request(["ghost"])).pipe(Effect.provide(noRollup))

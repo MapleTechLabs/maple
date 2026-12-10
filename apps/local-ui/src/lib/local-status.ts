@@ -13,7 +13,7 @@ export const LocalServerStatus = Schema.Struct({
 	dataDir: Schema.String,
 	lastIngestAtMs: Schema.NullOr(Schema.Number),
 })
-export type LocalServerStatus = Schema.Schema.Type<typeof LocalServerStatus>
+export type LocalServerStatus = typeof LocalServerStatus.Type
 
 export type StatusProbe =
 	| { readonly _tag: "Ok"; readonly status: LocalServerStatus }

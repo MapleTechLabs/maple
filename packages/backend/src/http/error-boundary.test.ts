@@ -11,7 +11,7 @@ import {
 	String as Str,
 	Option,
 } from "effect"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder, HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
 import { ApiSchemaErrors, ApiUnexpectedErrors } from "@maple/domain/http"
 import { ApiErrorBoundaryLive } from "./error-boundary"
@@ -99,6 +99,7 @@ const makeHarness = () => {
 	const routes = HttpApiBuilder.layer(BoundaryApi).pipe(
 		Layer.provide(BoundaryHandlersLive),
 		Layer.provide(ApiErrorBoundaryLive),
+		Layer.provide(HttpServer.layerServices),
 	)
 	const { handler, dispose } = HttpRouter.toWebHandler(routes, { disableLogger: true })
 	const request = async (
@@ -114,9 +115,9 @@ const makeHarness = () => {
 					...(body === undefined ? undefined : { "content-type": "application/json" }),
 					...options.headers,
 				},
-				body: body === undefined ? undefined : JSON.stringify(body),
+				body: body === undefined ? null : JSON.stringify(body),
 			}),
-			(options.context ?? Context.empty()) as never,
+			options.context ?? Context.empty(),
 		)
 		return { status: response.status, body: await response.json() }
 	}

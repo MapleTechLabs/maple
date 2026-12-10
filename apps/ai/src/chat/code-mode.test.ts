@@ -3,6 +3,7 @@
  * can call, what it cannot, and which runs are offered the tool at all.
  */
 import { makeRecordingTracer, spansNamed } from "@maple/backend/testing/recording-tracer"
+import * as Policy from "@maple/domain/policy"
 import { OrgId, UserId } from "@maple/domain"
 import { inProcessCodeExecutorLayer } from "@yielded/agent-testing/code-executor-substitute"
 import { Effect, Exit, Layer, Option, Schema, Stream, Array as Arr, String as Str } from "effect"
@@ -12,9 +13,9 @@ import * as AiModel from "effect/ai/Model"
 import { assert, describe, it } from "vitest"
 import type { McpToolExecutorApi } from "../mcp/dispatcher"
 import { noRepositoryWarmup } from "../../test/chat/tool-executor"
-import { layerLlm, type ResolvedModel } from "../platform/Llm"
+import { layerLlm, type ResolvedModel } from "@maple/ai-platform/llm"
 import { prReviewSessionId, type ChatTurnOrigin } from "@maple/domain/chat-session"
-import { CODE_MODE_TOOLS, RUN_CODE } from "./code-mode"
+import { asProgram, CODE_MODE_TOOLS, RUN_CODE } from "./code-mode"
 import { makeChildFindings } from "./review/child-findings"
 import { makeReviewLedger } from "./review/ledger"
 import { AGENTS, sessionOf } from "./agents"
@@ -31,6 +32,7 @@ const TENANT: TenantContext = {
 	orgId: Schema.decodeSync(OrgId)("org_test"),
 	userId: Schema.decodeSync(UserId)("user_test"),
 	roles: [],
+	permissions: Policy.grantsOf([]),
 	authMode: "self_hosted",
 }
 
@@ -60,6 +62,7 @@ const scriptedModel = (script: ReadonlyArray<ReadonlyArray<Response.StreamPartEn
 	}
 	const model: ResolvedModel = {
 		provider: "openrouter",
+		content: "record",
 		name: "scripted",
 		limits: { context: 100_000, output: 4_000 },
 		layer: AiModel.make(
@@ -250,6 +253,7 @@ describe("run_code", () => {
 							observe: (tool) => observed.push(tool),
 							unread: () => [],
 							wholeDiff: () => true,
+							progress: () => ({ due: [], read: [] }),
 						},
 						ledger: makeReviewLedger(),
 						childFindings: makeChildFindings(),
@@ -435,7 +439,12 @@ describe("run_code", () => {
 					completion: reviewCompletion(
 						{ kind: "autonomous" },
 						{
-							coverage: { observe: () => {}, unread: () => [], wholeDiff: () => true },
+							coverage: {
+								observe: () => {},
+								unread: () => [],
+								wholeDiff: () => true,
+								progress: () => ({ due: [], read: [] }),
+							},
 							ledger: makeReviewLedger(),
 							childFindings: makeChildFindings(),
 						},
@@ -529,5 +538,61 @@ describe("run_code", () => {
 		assert.isTrue(await offeredTo(INVESTIGATION, true))
 		assert.isFalse(await offeredTo(INVESTIGATION, false))
 		assert.isFalse(await offeredTo(`${TENANT.orgId}:tab-1`, true))
+	})
+})
+
+describe("asProgram", () => {
+	it("wraps a bare body in an async arrow function", () => {
+		assert.equal(
+			asProgram("const a = await maple.pr_context({})\nreturn a"),
+			"async () => {\nconst a = await maple.pr_context({})\nreturn a\n}",
+		)
+	})
+
+	it("puts every bare program in a block, statements or not", () => {
+		assert.equal(asProgram("return 1"), "async () => {\nreturn 1\n}")
+		assert.equal(
+			asProgram("/* context */ return await maple.pr_context({})"),
+			"async () => {\n/* context */ return await maple.pr_context({})\n}",
+		)
+		assert.equal(
+			asProgram("await maple.pr_context({}) // read; context"),
+			"async () => {\nawait maple.pr_context({}) // read; context\n}",
+		)
+		assert.equal(
+			asProgram("switch (1) {\ncase 1: return 1\n}"),
+			"async () => {\nswitch (1) {\ncase 1: return 1\n}\n}",
+		)
+	})
+
+	it("leaves a program in shape alone", () => {
+		for (const program of [
+			"async () => { return 1 }",
+			"(async () => 1)",
+			"() => 1",
+			"async function main() { return 1 }",
+		])
+			assert.equal(asProgram(`  ${program}\n`), program)
+	})
+
+	it("leaves a program behind leading comments or extra parentheses alone", () => {
+		for (const program of [
+			"// Read context\nasync () => { return await maple.pr_context({}) }",
+			"/* reads */ async () => 1",
+			"((async () => 1))",
+		])
+			assert.equal(asProgram(program), program)
+	})
+
+	it("reads a long run of comment markers in linear time", () => {
+		const started = Date.now()
+		asProgram(`/*${Str.repeat(20_000)("*//*")}`)
+		assert.isBelow(Date.now() - started, 1_000)
+	})
+
+	it("strips a code fence", () => {
+		assert.equal(asProgram("```js\nasync () => 1\n````"), "async () => 1")
+		assert.equal(asProgram("```js\nasync () => { return 1 }\n```"), "async () => { return 1 }")
+		assert.equal(asProgram("```\nreturn 1\n```"), "async () => {\nreturn 1\n}")
 	})
 })

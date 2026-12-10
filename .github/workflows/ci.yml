@@ -27,11 +27,13 @@ jobs:
             ts: ${{ steps.filter.outputs.ts == 'true' }}
             tests: ${{ steps.tests.outputs.matrix }}
             has-tests: ${{ steps.tests.outputs.has-tests }}
-            cli: ${{ steps.filter.outputs.cli == 'true' }}
+            cli: ${{ steps.filter.outputs.cli == 'true' || steps.tests.outputs.cli-affected == 'true' }}
+            promql: ${{ steps.filter.outputs.promql == 'true' }}
             archive: ${{ steps.filter.outputs.archive == 'true' }}
             clickhouse: ${{ steps.filter.outputs.clickhouse == 'true' }}
+            product-scenarios: ${{ steps.filter.outputs.product-scenarios == 'true' }}
             postgres: ${{ steps.filter.outputs.postgres == 'true' }}
-            workers: ${{ steps.filter.outputs.workers == 'true' }}
+            workers: ${{ steps.filter.outputs.workers == 'true' || steps.tests.outputs.workers-affected == 'true' }}
             ingest: ${{ steps.filter.outputs.ingest == 'true' }}
             collector: ${{ steps.filter.outputs.collector == 'true' }}
             browser-sdk: ${{ steps.filter.outputs.browser-sdk == 'true' }}
@@ -72,7 +74,11 @@ jobs:
                         - 'packages/**'
                         - 'lib/**'
                         - 'scripts/**'
+                        # scripts/instruction-refs.test.ts checks every script and path it names.
+                        - 'CLAUDE.md'
                         - 'skills/**'
+                        # TLA+ models; tla:check runs them in the quality shard.
+                        - 'specs/**'
                         # Read by @maple/domain's tests (turbo.json test inputs).
                         - 'apps/ingest/src/ai_session/**'
                         - 'apps/ios/Packages/MapleAPI/Sources/MapleAPI/openapi.json'
@@ -81,18 +87,26 @@ jobs:
                         # Typechecked by `tsrs -p tsconfig.alchemy.json`; ingest's is the one the extglob drops.
                         - 'apps/*/alchemy.run.ts'
                         - 'apps/ingest/package.json'
-                      # What apps/cli + apps/local-ui are built from. Their workspace closure
-                      # is 21 of packages/ and 6 of lib/, so both are listed whole, as in `workers`.
+                      # Non-workspace files that affect the native local bundle; the workspace
+                      # closure of `@maple/cli` + `@maple/local-ui` is computed by `plan-tests.ts`
+                      # so backend/db/web edits no longer trigger the 14-minute native job.
                       cli:
                         - *base
-                        - 'apps/cli/**'
-                        - 'apps/local-ui/**'
-                        # local-ui renders apps/web's source modules.
-                        - 'apps/web/src/**'
-                        - 'packages/**'
-                        - 'lib/**'
                         - 'scripts/build-local-binary.sh'
                         - 'scripts/gen-ui-embed.ts'
+                      # The PromQL chDB reference suite (~6m single-threaded, sharded across 4
+                      # processes in CI) only needs to run when PromQL, query-engine, or local
+                      # warehouse paths change.
+                      promql:
+                        - *base
+                        - 'lib/promql/**'
+                        - 'packages/query-engine/**'
+                        - 'packages/local-server/**'
+                        - 'packages/domain/src/clickhouse/**'
+                        - 'packages/domain/src/tinybird/**'
+                        - 'packages/domain/src/generated/**'
+                        - 'packages/domain/src/metrics*'
+                        - 'apps/cli/**'
                       # The archive probes test the CLI's own on-disk format, which only
                       # these paths can change (a lockfile change can move chdb). Keep it
                       # narrower than `cli`: that ran every archive leg on query-engine edits.
@@ -120,6 +134,26 @@ jobs:
                         - 'packages/domain/src/tinybird/**'
                         - 'packages/domain/src/generated/**'
                         - 'scripts/*clickhouse*'
+                        # The oracle library the metrics aggregation laws run on.
+                        - 'lib/oracle/**'
+                      # What decides the number a product analytics tool shows: the tools,
+                      # the queries they compile, and the schema those run on.
+                      product-scenarios:
+                        - *base
+                        - 'apps/ai/src/mcp/**'
+                        - 'apps/ai/src/evals/**'
+                        - 'packages/query-engine/**'
+                        - 'packages/query-model/**'
+                        - 'packages/backend/src/services/users/**'
+                        - 'packages/backend/src/services/warehouse/**'
+                        - 'packages/domain/src/tinybird/**'
+                        - 'packages/local-server/src/schema/**'
+                        - 'packages/local-server/src/chdb.ts'
+                        - 'packages/local-server/src/libchdb-provision.ts'
+                        - 'packages/local-server/libchdb.json'
+                        - 'packages/local-server/test/fixtures/chdb-sql-server.ts'
+                        - 'packages/domain/src/mcp-outputs/**'
+                        - 'scripts/ci/provision-libchdb.ts'
                       # The only place DatabasePgLive meets a real server; keep these broad.
                       postgres:
                         - *base
@@ -127,21 +161,18 @@ jobs:
                         - 'apps/api/test/integration/**'
                         - 'apps/api/vitest.integration.config.ts'
                         - 'packages/db/**'
-                      # Whatever the api and maple-ai bundles are built from: their workspace
-                      # dependencies span nearly all of packages/ and lib/, so both are listed whole.
+                      # Non-workspace and cross-app alchemy files `workers-e2e` reads (`secret-grants.test.ts`).
+                      # The workspace closure of `@maple/api` + `@maple/ai` is computed by `plan-tests.ts`
+                      # so UI/browser/local-server edits skip `workers-e2e`.
                       workers:
                         - *base
                         - 'alchemy.run.ts'
                         - 'test/alchemy/**'
-                        - 'apps/api/**'
-                        - 'apps/ai/**'
                         # Every deployable's secret config, which `secret-grants.test.ts` reads.
                         - 'apps/*/alchemy.run.ts'
                         - 'apps/*/alchemy/**'
                         - 'apps/*/src/resources/**'
                         - 'apps/*/src/worker.ts'
-                        - 'packages/**'
-                        - 'lib/**'
                       shell:
                         - *base
                         - 'scripts/*.sh'
@@ -158,8 +189,6 @@ jobs:
                         - 'packages/domain/src/ingest-rules.ts'
                         # Embedded by telemetry.rs's cross-language contract test.
                         - 'apps/scraper/src/__fixtures__/otlp-export.json'
-                        - 'packages/db/drizzle/**'
-                        - 'packages/db/src/tables/**'
                       collector:
                         - '.github/workflows/ci.yml'
                         - 'packages/otel-collector-maple-exporter/**'
@@ -183,10 +212,13 @@ jobs:
               env:
                   CHANGED_FILES: ${{ steps.filter.outputs.base != 'true' && fromJSON(steps.filter.outputs.changed_count) <= 1000 && steps.filter.outputs.changed_files || '' }}
               run: |
-                  bun test scripts/ci/plan-tests.test.ts scripts/lib/pr-state.test.ts scripts/lib/preview-handoff.test.ts
-                  matrix="$(bun scripts/ci/plan-tests.ts)"
+                  bun test scripts/ci/plan-tests.test.ts scripts/lib/pr-state.test.ts scripts/lib/preview-handoff.test.ts scripts/lib/prd-deploy-guard.test.ts
+                  planned="$(bun scripts/ci/plan-tests.ts --with-targets)"
+                  matrix="$(jq -c '{include}' <<< "$planned")"
                   echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
                   echo "has-tests=$(jq '.include | length > 0' <<< "$matrix")" >> "$GITHUB_OUTPUT"
+                  echo "cli-affected=$(jq -r '.targets.cli' <<< "$planned")" >> "$GITHUB_OUTPUT"
+                  echo "workers-affected=$(jq -r '.targets.workers' <<< "$planned")" >> "$GITHUB_OUTPUT"
 
             # shellcheck is preinstalled; a runner of its own would be ~90% setup.
             - name: shellcheck
@@ -234,7 +266,7 @@ jobs:
                   bun turbo build --filter=@maple-dev/alchemy
                   --filter=@maple-dev/browser
                   --filter=@maple-dev/effect-sdk --filter=@maple/landing
-                  --filter=@maple/local-ui --concurrency=2
+                  --filter=@maple/local-ui --concurrency=3
 
             # Read-only over the build above: nothing here may run turbo with its
             # dependency graph, or a cache restore rewrites dist/ under the others.
@@ -242,6 +274,10 @@ jobs:
                   - name: Validate generated ClickHouse and local-store schemas
                     if: ${{ matrix.shard == 'quality' }}
                     run: bun run clickhouse:schema:check
+
+                  - name: Validate the Tinybird project manifest
+                    if: ${{ matrix.shard == 'quality' }}
+                    run: bun run tinybird:manifest:check
 
                   # A v2 contract change that breaks the Swift client fails here, not on macOS.
                   - name: Validate the generated iOS OpenAPI spec
@@ -253,7 +289,7 @@ jobs:
                     if: ${{ matrix.shard == 'quality' }}
                     run: bun run check:tokens
 
-                  # packages/views/src/ui/INDEX.md is how agents find a kit component before building one.
+                  # packages/views/src/kit/INDEX.md is how agents find a kit component before building one.
                   - name: Validate the dashboard kit index
                     if: ${{ matrix.shard == 'quality' }}
                     run: bun run ui:index:check
@@ -262,6 +298,25 @@ jobs:
                   - name: Validate repeated dashboard class strings
                     if: ${{ matrix.shard == 'quality' }}
                     run: bun run ui:patterns:check
+
+                  # The maple/* copy rules that read page states, run on planted fixtures.
+                  - name: Test dashboard state copy lint rules
+                    if: ${{ matrix.shard == 'quality' }}
+                    run: bun test scripts/oxlint-plugins/state-copy-rules.test.ts
+
+                  # The maple/* Effect convention rules (orDie, yield in loops, throw in Effect code) on planted files.
+                  - name: Test Effect convention lint rules
+                    if: ${{ matrix.shard == 'quality' }}
+                    run: bun test scripts/oxlint-plugins/effect-rules.test.ts
+
+                  # Former instruction prose: paired deployment-env reads, Title Case span status, no weakened oracles.
+                  - name: Test convention lint rules
+                    if: ${{ matrix.shard == 'quality' }}
+                    run: bun test scripts/oxlint-plugins/convention-rules.test.ts scripts/toolchain-sync.test.ts scripts/workspace-layers.test.ts scripts/instruction-refs.test.ts scripts/oracle-disable.test.ts
+
+                  - name: Test dashboard kit lint rules
+                    if: ${{ matrix.shard == 'quality' }}
+                    run: bun test scripts/oxlint-plugins/ui-kit-rules.test.ts scripts/oxlint-plugins/systomic-rules.test.ts scripts/oxlint-plugins/kit-disable.test.ts
 
                   # oxlint reads no CSS: raw colours in dashboard stylesheets belong in tokens.css.
                   - name: Validate dashboard CSS colours
@@ -280,9 +335,19 @@ jobs:
                     if: ${{ matrix.shard == 'quality' }}
                     run: bunx tsrs -p tsconfig.alchemy.json
 
+                  # Nor the root ops scripts; each package's own scripts are in its typecheck task.
+                  - name: Typecheck root ops scripts
+                    if: ${{ matrix.shard == 'quality' }}
+                    run: bunx tsrs -p scripts/tsconfig.json
+
                   - name: Find unused files and dependencies
                     if: ${{ matrix.shard == 'quality' }}
                     run: bun knip
+
+                  # Each specs/tla config must give the verdict its `Expect:` line names.
+                  - name: Model-check the TLA+ specs
+                    if: ${{ matrix.shard == 'quality' }}
+                    run: bun run tla:check
 
             # Type-aware lint resolves the dist/ exports of these three; without their
             # declarations Effect channels silently degrade to `any`.
@@ -291,7 +356,7 @@ jobs:
               run: >-
                   bun turbo build --filter=@maple-dev/effect-sdk
                   --filter=@maple-dev/alchemy
-                  --filter=@maple-dev/browser --concurrency=2
+                  --filter=@maple-dev/browser --concurrency=3
 
             - name: Lint TypeScript and Effect code
               if: ${{ matrix.shard == 'effect-lint' }}
@@ -302,7 +367,7 @@ jobs:
               run: >-
                   bun turbo typecheck --filter='./apps/*' --filter='./packages/*'
                   --filter='./lib/*' --filter='./examples/*'
-                  --filter='!@maple/ingest' --concurrency=3
+                  --filter='!@maple/ingest' --concurrency=4
 
     tests:
         name: Tests (${{ matrix.name }})
@@ -396,6 +461,9 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
 
             - uses: ./.github/actions/setup
+              with:
+                  install-filters: "@maple/api"
+                  turbo-cache: "false"
 
             # Schema-independent on purpose: the suite creates and drops its own table.
             - name: Connection scope against a real Postgres
@@ -426,7 +494,7 @@ jobs:
                   MAPLE_INGEST_KEY_ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
                   MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
                   MAPLE_SHARE_TOKEN_HMAC_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
-                  MAPLE_ROOT_PASSWORD: placeholder
+                  MAPLE_ROOT_PASSWORD: ci-placeholder-root-password
               run: bun run test:alchemy
 
     # One server version, pinned to docker-compose.development.yml's tag.
@@ -441,6 +509,7 @@ jobs:
             CLICKHOUSE_E2E_URL: http://127.0.0.1:8123
             CLICKHOUSE_E2E_USER: maple
             CLICKHOUSE_E2E_PASSWORD: maple
+            CLICKHOUSE_E2E_TEMPLATE_DB: __maple_e2e_schema_template__
         services:
             clickhouse:
                 image: clickhouse/clickhouse-server:26.2
@@ -459,60 +528,96 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
 
             - uses: ./.github/actions/setup
+              with:
+                  install-filters: "@maple/backend @maple/api @maple-dev/effect-clickhouse-http @maple/clickhouse-cli"
+                  turbo-cache: "false"
 
-            - name: Native ClickHouse HTTP protocol and live wire-format tests
+            # Replay the full ~99-migration chain ONCE through the real CLI into a template DB;
+            # each suite then clones its exact DDL + bookkeeping tables into its own isolated DB
+            # in ~1s instead of repeating 42s of sequential DDL replay 23 times.
+            - name: Migrate template ClickHouse database once
+              run: |
+                  curl -fsS -u "$CLICKHOUSE_E2E_USER:$CLICKHOUSE_E2E_PASSWORD" "$CLICKHOUSE_E2E_URL/" \
+                    --data "CREATE DATABASE IF NOT EXISTS $CLICKHOUSE_E2E_TEMPLATE_DB"
+                  bun run --cwd packages/clickhouse-cli start apply \
+                    --url="$CLICKHOUSE_E2E_URL" \
+                    --user="$CLICKHOUSE_E2E_USER" \
+                    --password="$CLICKHOUSE_E2E_PASSWORD" \
+                    --database="$CLICKHOUSE_E2E_TEMPLATE_DB"
+
+            # Every ClickHouse E2E test creates its own isolated database (`CREATE DATABASE ${database}`),
+            # so all three packages run concurrently across the 4-vCPU runner (3 backend workers + 1 API
+            # catalog worker) without `turbo` dist/ races.
+            - parallel:
+                  - name: Native ClickHouse HTTP protocol and live wire-format tests
+                    env:
+                        CLICKHOUSE_HTTP_LIVE: "1"
+                        CLICKHOUSE_HTTP_URL: http://127.0.0.1:8123
+                        CLICKHOUSE_HTTP_USER: maple
+                        CLICKHOUSE_HTTP_PASSWORD: maple
+                    run: bun run --cwd lib/effect-clickhouse-http test
+
+                  # Migration replay, rollup parity, error fingerprint differential fuzz, and
+                  # metrics aggregation oracle in a single Vitest run (one PGlite snapshot setup,
+                  # 3 forked workers).
+                  - name: Replay migrations, verify rollups, fingerprints and metrics oracle
+                    run: >-
+                        bun run --filter=@maple/backend test -- --maxWorkers=3
+                        src/services/warehouse/WarehouseQueryService.clickhouse.e2e.test.ts
+                        src/services/warehouse/alert-window-alignment.clickhouse.e2e.test.ts
+                        src/services/warehouse/web-analytics-parity.clickhouse.e2e.test.ts
+                        src/services/warehouse/trace-facets-hourly-materialization.clickhouse.e2e.test.ts
+                        src/services/warehouse/ci-runs.clickhouse.e2e.test.ts
+                        src/services/warehouse/cost-daily.clickhouse.e2e.test.ts
+                        src/services/warehouse/service-api-materialization.clickhouse.e2e.test.ts
+                        src/services/warehouse/service-map-parity.clickhouse.e2e.test.ts
+                        src/services/warehouse/host-infra.clickhouse.e2e.test.ts
+                        src/services/warehouse/slo-parity.clickhouse.e2e.test.ts
+                        src/services/warehouse/aws-metrics-hourly-parity.clickhouse.e2e.test.ts
+                        src/services/warehouse/security-telemetry.clickhouse.e2e.test.ts
+                        src/services/warehouse/span-name-exact-match.clickhouse.e2e.test.ts
+                        src/services/users/users-groups.clickhouse.e2e.test.ts
+                        src/services/warehouse/error-fingerprint-v3.clickhouse.e2e.test.ts
+                        src/services/warehouse/error-fingerprint-fuzz.clickhouse.e2e.test.ts
+                        src/services/errors/error-tick-fingerprint.clickhouse.e2e.test.ts
+                        src/services/warehouse/metrics-aggregation.effect-oracle.clickhouse.e2e.test.ts
+
+                  # Every SQL shape the product emits, against the real analyzer: unit tests
+                  # only compare SQL text, which is how a NO_COMMON_TYPE reached production.
+                  - name: Analyze the SQL catalog
+                    run: >-
+                        bun run --filter=@maple/api test -- --maxWorkers=1
+                        scripts/query-bench/catalog.clickhouse.e2e.test.ts
+
+    # Product questions answered by the MCP tools on a real ClickHouse engine (chDB): the SQL a
+    # tool compiles has to show the number the seeded rows give, in the listed number of calls.
+    product-scenarios:
+        name: Product scenarios (chDB)
+        needs: changes
+        if: ${{ needs.changes.outputs.product-scenarios == 'true' }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+            - uses: ./.github/actions/setup
+              with:
+                  turbo-cache: "false"
+
+            # The packages @maple/ai imports as built output, as its `test` task depends on.
+            - name: Build the workspace dependencies
+              run: bunx turbo run build --filter='@maple/ai^...'
+
+            - name: Provision libchdb
+              run: bun scripts/ci/provision-libchdb.ts
+
+            # MAPLE_REQUIRE_LIBCHDB turns a missing library into a failure, not a skip.
+            - name: Run the golden tool paths
+              working-directory: apps/ai
               env:
-                  CLICKHOUSE_HTTP_LIVE: "1"
-                  CLICKHOUSE_HTTP_URL: http://127.0.0.1:8123
-                  CLICKHOUSE_HTTP_USER: maple
-                  CLICKHOUSE_HTTP_PASSWORD: maple
-              run: bun run --cwd lib/effect-clickhouse-http test
-
-            # Migration replay and search indexes, raw-vs-rollup parity for web
-            # analytics, the service map, SLOs and the AWS infra metrics (a divergence renders as a plausible wrong number), the
-            # cascaded trace facets rollup (one that never fires reads as "no data"), and the users
-            # directory's group view, and which scanner probes count as answered.
-            - name: Replay migrations and verify rollups
-              run: >-
-                  bun run --filter=@maple/backend test --
-                  src/services/warehouse/WarehouseQueryService.clickhouse.e2e.test.ts
-                  src/services/warehouse/alert-window-alignment.clickhouse.e2e.test.ts
-                  src/services/warehouse/web-analytics-parity.clickhouse.e2e.test.ts
-                  src/services/warehouse/trace-facets-hourly-materialization.clickhouse.e2e.test.ts
-                  src/services/warehouse/ci-runs.clickhouse.e2e.test.ts
-                  src/services/warehouse/cost-daily.clickhouse.e2e.test.ts
-                  src/services/warehouse/service-api-materialization.clickhouse.e2e.test.ts
-                  src/services/warehouse/service-map-parity.clickhouse.e2e.test.ts
-                  src/services/warehouse/host-infra.clickhouse.e2e.test.ts
-                  src/services/warehouse/slo-parity.clickhouse.e2e.test.ts
-                  src/services/warehouse/aws-metrics-hourly-parity.clickhouse.e2e.test.ts
-                  src/services/warehouse/security-telemetry.clickhouse.e2e.test.ts
-                  src/services/users/users-groups.clickhouse.e2e.test.ts
-
-            # The fingerprint the error views compute, against the TS mirror every
-            # fingerprint unit test exercises: fixed cases, a seeded differential fuzz
-            # (the seed is in the failure message), and the tick that turns hashes into issues.
-            - name: Verify the error fingerprint against the TS mirror
-              run: >-
-                  bun run --filter=@maple/backend test --
-                  src/services/warehouse/error-fingerprint-v3.clickhouse.e2e.test.ts
-                  src/services/warehouse/error-fingerprint-fuzz.clickhouse.e2e.test.ts
-                  src/services/errors/error-tick-fingerprint.clickhouse.e2e.test.ts
-
-            # The metrics builder's two aggregation stages (per series in time, then
-            # across series) against a TS reference: seeded gauges and counters,
-            # random queries through the real engine. Replay with METRICS_FUZZ_SEED.
-            - name: Metrics aggregation differential fuzz
-              run: >-
-                  bun run --filter=@maple/backend test --
-                  src/services/warehouse/metrics-aggregation-fuzz.clickhouse.e2e.test.ts
-
-            # Every SQL shape the product emits, against the real analyzer: unit tests
-            # only compare SQL text, which is how a NO_COMMON_TYPE reached production.
-            - name: Analyze the SQL catalog
-              run: >-
-                  bun run --filter=@maple/api test --
-                  scripts/query-bench/catalog.clickhouse.e2e.test.ts
+                  MAPLE_REQUIRE_LIBCHDB: "1"
+                  MAPLE_TELEMETRY: off
+              run: bunx vitest run src/evals/product/golden.test.ts
 
     local-checkpoint-native:
         name: Local checkpoint native
@@ -535,18 +640,81 @@ jobs:
 
             # The only job with a libchdb, so the chDB suites the bounded lane skips run here.
             # MAPLE_REQUIRE_LIBCHDB turns a missing library into a failure, not a skip. One
-            # process per file: chDB is process-global.
+            # process per file (chDB is process-global), run 4-wide across the 4-vCPU runner;
+            # every file creates its own `mkdtempSync` data directory and binds no fixed ports.
             - name: Run chDB-backed CLI tests
-              timeout-minutes: 4
+              timeout-minutes: 8
               working-directory: apps/cli
               env:
                   MAPLE_LIBCHDB: ${{ github.workspace }}/dist/libchdb.so
                   MAPLE_REQUIRE_LIBCHDB: "1"
                   MAPLE_TELEMETRY: off
               run: |
-                  for file in tenant-isolation scoped-delete local-service-map-rollup checkpoint-merge-freeze local-store-traces-rekey local-query-guard local-query-guard.fuzz funnel-scenarios users-identity histogram-metrics exponential-histogram-metrics release-verification profile-sample-types profile-hotspots service-usage-profiles search-traces-filters cloud-resources; do
-                      bun test --timeout 30000 "test/$file.test.ts"
-                  done
+                  files=(
+                    tenant-isolation scoped-delete ai-evaluations local-service-map-rollup
+                    checkpoint-merge-freeze local-store-traces-rekey local-query-guard
+                    local-query-guard.fuzz funnel-scenarios retention-scenarios
+                    person-properties users-identity user-analytics histogram-metrics
+                    exponential-histogram-metrics metric-distribution-exemplars
+                    release-verification profile-sample-types audit-trail-action-family
+                    profile-hotspots service-usage-profiles search-traces-filters
+                    cloud-resources traces-numeric-aggregation search-console-reads
+                    ingest-rule-preview service-identity cost-service-links
+                    span-metrics-rate-rollup local-log-explorer trace-facets-rollup-retention
+                    local-store-trace-index-retention self-managed-retention-sorting-key
+                    infra-metrics-hourly
+                  )
+                  log_dir="$RUNNER_TEMP/chdb-cli-logs"
+                  mkdir -p "$log_dir"
+                  printf '%s\n' "${files[@]}" | xargs -P 4 -I {} bash -c '
+                    file="$1"
+                    log="$2/$file.log"
+                    if bun test --timeout 30000 "test/$file.test.ts" >"$log" 2>&1; then
+                      echo "PASS test/$file.test.ts"
+                    else
+                      echo "::error::FAIL test/$file.test.ts"
+                      cat "$log"
+                      exit 1
+                    fi
+                  ' _ {} "$log_dir"
+
+            # The PromQL reference suite runs every corpus query on chDB in five grids, with and without
+            # pushdown (~6 minutes single-process). Shard `promql-engine` 4-wide alongside `promql-source`
+            # on the 4-vCPU runner, and skip when no PromQL/query-engine/local-server path changed.
+            - name: Run PromQL chDB suites
+              if: ${{ needs.changes.outputs.promql == 'true' }}
+              timeout-minutes: 8
+              working-directory: apps/cli
+              env:
+                  MAPLE_LIBCHDB: ${{ github.workspace }}/dist/libchdb.so
+                  MAPLE_REQUIRE_LIBCHDB: "1"
+                  MAPLE_TELEMETRY: off
+              run: |
+                  log_dir="$RUNNER_TEMP/promql-chdb-logs"
+                  mkdir -p "$log_dir"
+                  printf '%s\n' \
+                    "promql-engine:otel" \
+                    "promql-engine:1/6" \
+                    "promql-engine:2/6" \
+                    "promql-engine:3/6" \
+                    "promql-engine:4/6" \
+                    "promql-engine:5/6" \
+                    "promql-engine:6/6" \
+                    "promql-source:" \
+                  | xargs -P 4 -I {} bash -c '
+                    spec="$1"
+                    log_dir="$2"
+                    file="${spec%%:*}"
+                    shard="${spec#*:}"
+                    log="$log_dir/${file}-${shard//\//-}.log"
+                    if PROMQL_SHARD="$shard" bun test --timeout 30000 "test/$file.test.ts" >"$log" 2>&1; then
+                      echo "PASS test/$file.test.ts${shard:+ (shard $shard)}"
+                    else
+                      echo "::error::FAIL test/$file.test.ts${shard:+ (shard $shard)}"
+                      cat "$log"
+                      exit 1
+                    fi
+                  ' _ {} "$log_dir"
 
             # Each probe owns its TMPDIR and port, so they run side by side. Probes
             # induce failures on purpose; MAPLE_TELEMETRY keeps them out of prod errors.
@@ -833,6 +1001,7 @@ jobs:
             - postgres-connection-e2e
             - workers-e2e
             - clickhouse-schema-e2e
+            - product-scenarios
             - local-checkpoint-native
             - local-archive-native
             - ingest-rust

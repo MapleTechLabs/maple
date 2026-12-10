@@ -1,5 +1,5 @@
 import { Clock, Effect, Schema, Array as Arr } from "effect"
-import { formatWarehouseDateTime } from "@maple/query-engine"
+import { formatWarehouseDateTime } from "@maple/query-client"
 import {
 	DeploymentEnvironment,
 	ReleasesListRequest,

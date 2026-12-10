@@ -27,6 +27,8 @@ import type {
 	ListHostsRequest,
 	ListLogsRequest,
 	ListMetricsRequest,
+	MetricDistributionRequest,
+	MetricExemplarsRequest,
 	ListNodesRequest,
 	ListWorkloadsRequest,
 	MetricsSummaryRequest,
@@ -56,9 +58,10 @@ import type {
 	WebAnalyticsAiCrawlersRequest,
 	SecurityExposureRequest,
 	SecurityRuntimesRequest,
-} from "@maple/domain/http"
-import { Match } from "effect"
+} from "@maple/domain/http/query-engine"
+import { Match, String as Str } from "effect"
 import { SESSION_LIVE_WINDOW_SECONDS } from "@maple/domain/query-engine"
+import { MAX_TIMESERIES_POINTS } from "@maple/query-client"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "../datetime"
 import { attributeIndexMode, logBodySearchMode } from "../capabilities"
 import * as CH from "../ch"
@@ -223,7 +226,14 @@ export const listLogs = defineQuery({
 	profile: "list",
 	// TS resolves this before inferring Payload from the three-argument compile.
 	settings: (payload: ListLogsRequest) => (payload.search ? LOGS_BODY_SEARCH_SETTINGS : undefined),
-	cache: timeRangeCache,
+	// Log-context panels pass the selected log's exact sub-second timestamp as one bound;
+	// snapping it would collide neighboring logs onto the same cached page.
+	cache: (payload: ListLogsRequest, nowMs: number) => {
+		const policy = timeRangeCache(payload, nowMs)
+		return Str.includes(".")(payload.startTime) || Str.includes(".")(payload.endTime)
+			? { ...policy, snapWindowSeconds: 0 }
+			: policy
+	},
 	capabilityAware: true,
 	compile: (payload: ListLogsRequest, orgId: OrgId, capabilities) =>
 		CH.compile(
@@ -301,6 +311,84 @@ export const metricsSummary = defineQuery({
 		CH.compile(CH.metricsSummaryQuery({ serviceName: payload.service }), windowParams(payload, orgId)),
 })
 
+/** The chart's filters as a distribution or exemplar read takes them (no grouping). */
+const metricFilterOpts = (filters: MetricDistributionRequest["filters"]): CH.MetricsFilterOpts => ({
+	metricType: filters.metricType,
+	metricNames: filters.metricNames,
+	serviceName: filters.serviceName,
+	environments: filters.environments,
+	attributeFilters: filters.attributeFilters,
+	resourceAttributeFilters: filters.resourceAttributeFilters,
+})
+
+const metricWindowParams = (payload: MetricDistributionRequest | MetricExemplarsRequest, orgId: OrgId) => ({
+	...windowParams(payload, orgId),
+	metricName: payload.filters.metricName,
+	bucketSeconds: payload.bucketSeconds,
+})
+
+export const metricDistribution = defineQuery({
+	id: "metricDistribution",
+	profile: "aggregation",
+	cache: timeRangeCache,
+	compile: (payload: MetricDistributionRequest, orgId: OrgId) =>
+		CH.compile(
+			CH.histogramDistributionQuery(metricFilterOpts(payload.filters)),
+			metricWindowParams(payload, orgId),
+		),
+})
+
+const effectiveExemplarsBucketSeconds = (payload: MetricExemplarsRequest): number => {
+	const requested = Math.max(1, Math.floor(payload.bucketSeconds))
+	if (payload.cell !== undefined) return requested
+	const startMs = parseWarehouseDateTime(payload.startTime)
+	const endMs = parseWarehouseDateTime(payload.endTime)
+	if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs <= startMs) return requested
+	const bucketMs = requested * 1000
+	const alignedBuckets = Math.floor(endMs / bucketMs) - Math.floor(startMs / bucketMs) + 1
+	if (alignedBuckets <= MAX_TIMESERIES_POINTS) return requested
+	// Coarsen sampling buckets upward to an integer multiple of `requested` so every requested
+	// bucket stays inside a single sample partition and `coverBuckets` stays inside `coverLimit`.
+	const spanSeconds = Math.ceil((endMs - startMs) / 1000)
+	const minSampleSeconds = Math.max(
+		requested,
+		Math.ceil(spanSeconds / Math.max(1, MAX_TIMESERIES_POINTS - 1)),
+	)
+	return Math.ceil(minSampleSeconds / requested) * requested
+}
+
+export const metricExemplars = defineQuery({
+	id: "metricExemplars",
+	profile: "list",
+	cache: timeRangeCache,
+	compile: (payload: MetricExemplarsRequest, orgId: OrgId) => {
+		const requestedBucketSeconds = Math.max(1, Math.floor(payload.bucketSeconds))
+		const effectiveBucketSeconds = effectiveExemplarsBucketSeconds(payload)
+		return CH.compile(
+			CH.metricExemplarsQuery({
+				...metricFilterOpts(payload.filters),
+				perBucket: payload.perBucket,
+				limit: payload.limit,
+				// The chart's read places one dot per bucket; a cell's read lists its highest values.
+				coverBuckets: payload.cell === undefined,
+				// Keep the requested bucket identity in returned rows while partitioning by a coarser
+				// sampling bucket when the window would otherwise exceed MAX_TIMESERIES_POINTS buckets.
+				...(effectiveBucketSeconds > requestedBucketSeconds
+					? { sampleBucketSeconds: effectiveBucketSeconds }
+					: undefined),
+				...(payload.cell === undefined
+					? undefined
+					: { cell: { lowerBound: payload.cell.lowerBound, upperBound: payload.cell.upperBound } }),
+			}),
+			{
+				...metricWindowParams(payload, orgId),
+				bucketSeconds: requestedBucketSeconds,
+				...(payload.cell === undefined ? undefined : { cellBucket: payload.cell.bucket }),
+			},
+		)
+	},
+})
+
 /**
  * Sidebar gate: which Infrastructure surfaces this org reports. Runs on every
  * page load, so it is cached generously — a surface appearing or disappearing
@@ -315,37 +403,83 @@ export const infraPresence = defineQuery({
 		CH.compileUnion(CH.infraPresenceQuery(), windowParams(payload, orgId)),
 })
 
-export const listHosts = defineQuery({
-	id: "listHosts",
-	profile: "list",
-	cache: timeRangeCache,
-	compile: (payload: ListHostsRequest, orgId: OrgId) =>
-		CH.compile(CH.listHostsQuery(payload), windowParams(payload, orgId)),
+/**
+ * An infra rollup read and its raw twin (`<id>Raw`), for a cluster without `infra_metrics_hourly`
+ * (migration 0078).
+ */
+const infraTiered = <Payload extends { readonly startTime: string; readonly endTime: string }, Row>(
+	id: string,
+	profile: "list" | "aggregation",
+	compile: (
+		payload: Payload,
+		tier: CH.InfraTier,
+		params: ReturnType<typeof windowParams>,
+	) => ReturnType<typeof CH.compile<Row>>,
+) => ({
+	hourly: defineQuery({
+		id,
+		profile,
+		cache: timeRangeCache,
+		compile: (payload: Payload, orgId: OrgId) => compile(payload, "hourly", windowParams(payload, orgId)),
+	}),
+	raw: defineQuery({
+		id: `${id}Raw`,
+		profile,
+		cache: timeRangeCache,
+		compile: (payload: Payload, orgId: OrgId) => compile(payload, "raw", windowParams(payload, orgId)),
+	}),
 })
 
-export const hostDetailSummary = defineQuery({
-	id: "hostDetailSummary",
-	profile: "aggregation",
-	cache: timeRangeCache,
-	compile: (payload: HostDetailSummaryRequest, orgId: OrgId) =>
-		CH.compile(CH.hostDetailSummaryQuery(payload), windowParams(payload, orgId)),
-})
+const listHostsTiers = infraTiered("listHosts", "list", (payload: ListHostsRequest, tier, params) =>
+	CH.compile(CH.listHostsQuery({ ...payload, tier }), params),
+)
+export const listHosts = listHostsTiers.hourly
+export const listHostsRaw = listHostsTiers.raw
 
-export const podsSummary = defineQuery({
-	id: "podsSummary",
-	profile: "aggregation",
-	cache: timeRangeCache,
-	compile: (payload: PodsSummaryRequest, orgId: OrgId) =>
-		CH.compile(CH.listPodsSummaryQuery(payload), windowParams(payload, orgId)),
-})
+const hostDetailSummaryTiers = infraTiered(
+	"hostDetailSummary",
+	"aggregation",
+	(payload: HostDetailSummaryRequest, tier, params) =>
+		CH.compile(CH.hostDetailSummaryQuery({ ...payload, tier }), params),
+)
+export const hostDetailSummary = hostDetailSummaryTiers.hourly
+export const hostDetailSummaryRaw = hostDetailSummaryTiers.raw
 
-export const podDetailSummary = defineQuery({
-	id: "podDetailSummary",
-	profile: "aggregation",
-	cache: timeRangeCache,
-	compile: (payload: PodDetailSummaryRequest, orgId: OrgId) =>
-		CH.compile(CH.podDetailSummaryQuery(payload), windowParams(payload, orgId)),
-})
+const podsSummaryTiers = infraTiered(
+	"podsSummary",
+	"aggregation",
+	(payload: PodsSummaryRequest, tier, params) =>
+		CH.compile(CH.listPodsSummaryQuery({ ...payload, tier }), params),
+)
+export const podsSummary = podsSummaryTiers.hourly
+export const podsSummaryRaw = podsSummaryTiers.raw
+
+const podDetailSummaryTiers = infraTiered(
+	"podDetailSummary",
+	"aggregation",
+	(payload: PodDetailSummaryRequest, tier, params) =>
+		CH.compile(CH.podDetailSummaryQuery({ ...payload, tier }), params),
+)
+export const podDetailSummary = podDetailSummaryTiers.hourly
+export const podDetailSummaryRaw = podDetailSummaryTiers.raw
+
+const listWorkloadsTiers = infraTiered(
+	"listWorkloads",
+	"list",
+	(payload: ListWorkloadsRequest, tier, params) =>
+		CH.compile(CH.listWorkloadsQuery({ ...payload, tier }), params),
+)
+export const listWorkloads = listWorkloadsTiers.hourly
+export const listWorkloadsRaw = listWorkloadsTiers.raw
+
+const workloadDetailSummaryTiers = infraTiered(
+	"workloadDetailSummary",
+	"aggregation",
+	(payload: WorkloadDetailSummaryRequest, tier, params) =>
+		CH.compile(CH.workloadDetailSummaryQuery({ ...payload, tier }), params),
+)
+export const workloadDetailSummary = workloadDetailSummaryTiers.hourly
+export const workloadDetailSummaryRaw = workloadDetailSummaryTiers.raw
 
 export const podRestarts = defineQuery({
 	id: "podRestarts",
@@ -369,22 +503,6 @@ export const nodeDetailSummary = defineQuery({
 	cache: timeRangeCache,
 	compile: (payload: NodeDetailSummaryRequest, orgId: OrgId) =>
 		CH.compile(CH.nodeDetailSummaryQuery(payload), windowParams(payload, orgId)),
-})
-
-export const listWorkloads = defineQuery({
-	id: "listWorkloads",
-	profile: "list",
-	cache: timeRangeCache,
-	compile: (payload: ListWorkloadsRequest, orgId: OrgId) =>
-		CH.compile(CH.listWorkloadsQuery(payload), windowParams(payload, orgId)),
-})
-
-export const workloadDetailSummary = defineQuery({
-	id: "workloadDetailSummary",
-	profile: "aggregation",
-	cache: timeRangeCache,
-	compile: (payload: WorkloadDetailSummaryRequest, orgId: OrgId) =>
-		CH.compile(CH.workloadDetailSummaryQuery(payload), windowParams(payload, orgId)),
 })
 
 // Releases across the org, one row per (service, environment, commit).
@@ -652,6 +770,18 @@ export const servicePlatforms = defineQuery({
 		CH.servicePlatformsSQL({ deploymentEnv: payload.deploymentEnv }, windowParams(payload, orgId)),
 })
 
+/** `servicePlatforms` for a cluster without migration 0074: platforms without identity inputs. */
+export const servicePlatformsWithoutIdentity = defineQuery({
+	id: "servicePlatformsWithoutIdentity",
+	profile: "aggregation",
+	cache: timeRangeCache,
+	compile: (payload: ServicePlatformsRequest, orgId: OrgId) =>
+		CH.servicePlatformsSQL(
+			{ deploymentEnv: payload.deploymentEnv, identity: false },
+			windowParams(payload, orgId),
+		),
+})
+
 const dbQueryParams = (payload: ServiceDbQuerySummaryRequest, orgId: OrgId) => ({
 	orgId,
 	dbSystem: payload.dbSystem,
@@ -690,20 +820,20 @@ export const serviceDbTopQueries = defineQuery({
 
 const webAnalyticsFilters = (
 	payload: {
-		readonly host?: string
-		readonly pagePath?: string
-		readonly referrerHost?: string
-		readonly country?: string
-		readonly deviceType?: string
-		readonly browserName?: string
-		readonly osName?: string
-		readonly language?: string
-		readonly utmSource?: string
-		readonly utmMedium?: string
-		readonly utmCampaign?: string
-		readonly visitorType?: "new" | "returning"
-		readonly traffic?: "all" | "humans" | "bots"
-		readonly eventName?: string
+		readonly host?: string | undefined
+		readonly pagePath?: string | undefined
+		readonly referrerHost?: string | undefined
+		readonly country?: string | undefined
+		readonly deviceType?: string | undefined
+		readonly browserName?: string | undefined
+		readonly osName?: string | undefined
+		readonly language?: string | undefined
+		readonly utmSource?: string | undefined
+		readonly utmMedium?: string | undefined
+		readonly utmCampaign?: string | undefined
+		readonly visitorType?: "new" | "returning" | undefined
+		readonly traffic?: "all" | "humans" | "bots" | undefined
+		readonly eventName?: string | undefined
 	},
 	useProductEvents: boolean,
 ): CH.WebAnalyticsFilters => ({
@@ -1038,31 +1168,31 @@ const listPodsFilters = (payload: ListPodsRequest) => ({
 	lifecycle: payload.lifecycle,
 })
 
-export const listPods = defineQuery({
-	id: "listPods",
-	profile: "list",
-	cache: timeRangeCache,
-	compile: (payload: ListPodsRequest, orgId: OrgId) =>
-		CH.compile(
-			CH.listPodsQuery({
-				...listPodsFilters(payload),
-				scope: payload.scope,
-				sortBy: payload.sortBy,
-				sortDir: payload.sortDir,
-				limit: payload.limit,
-				offset: payload.offset,
-			}),
-			windowParams(payload, orgId),
-		),
-})
+const listPodsTiers = infraTiered("listPods", "list", (payload: ListPodsRequest, tier, params) =>
+	CH.compile(
+		CH.listPodsQuery({
+			...listPodsFilters(payload),
+			scope: payload.scope,
+			sortBy: payload.sortBy,
+			sortDir: payload.sortDir,
+			limit: payload.limit,
+			offset: payload.offset,
+			tier,
+		}),
+		params,
+	),
+)
+export const listPods = listPodsTiers.hourly
+export const listPodsRaw = listPodsTiers.raw
 
-export const listPodsCount = defineQuery({
-	id: "listPodsCount",
-	profile: "aggregation",
-	cache: timeRangeCache,
-	compile: (payload: ListPodsRequest, orgId: OrgId) =>
-		CH.compile(CH.listPodsSummaryQuery(listPodsFilters(payload)), windowParams(payload, orgId)),
-})
+const listPodsCountTiers = infraTiered(
+	"listPodsCount",
+	"aggregation",
+	(payload: ListPodsRequest, tier, params) =>
+		CH.compile(CH.listPodsSummaryQuery({ ...listPodsFilters(payload), tier }), params),
+)
+export const listPodsCount = listPodsCountTiers.hourly
+export const listPodsCountRaw = listPodsCountTiers.raw
 
 // Containers (Docker) — keep page and denominator filters identical.
 const listContainersFilters = (payload: ListContainersRequest | ContainerFacetsRequest) => ({

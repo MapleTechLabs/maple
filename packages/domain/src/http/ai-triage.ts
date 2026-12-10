@@ -6,6 +6,7 @@ import { IssueSeverity } from "./errors"
 import { normalizeRepoFullName } from "./vcs"
 
 import { AiTriageResult, AiTriageSuspectCommit, SUSPECT_SHA } from "../ai-triage"
+import { EndpointAccess, handlerChecks } from "./endpoint-access"
 export { AiTriageEvidence, AiTriageIncidentKind, AiTriageResult, AiTriageSuspectCommit } from "../ai-triage"
 
 /**
@@ -105,7 +106,7 @@ export const AiTriageSubmission = Schema.Struct({
 		}),
 	),
 })
-export type AiTriageSubmission = Schema.Schema.Type<typeof AiTriageSubmission>
+export type AiTriageSubmission = typeof AiTriageSubmission.Type
 
 const TRIAGE_SEVERITIES: ReadonlySet<string> = new Set(["critical", "high", "medium", "low"])
 const TRIAGE_CONFIDENCES: ReadonlySet<string> = new Set(["high", "medium", "low"])
@@ -309,4 +310,5 @@ export class AiTriageApiGroup extends HttpApiGroup.make("aiTriage")
 		}),
 	)
 	.prefix("/internal/ai-triage")
-	.middleware(SessionAuthorization) {}
+	.middleware(SessionAuthorization)
+	.annotate(EndpointAccess, handlerChecks("ai_triage:configure")) {}

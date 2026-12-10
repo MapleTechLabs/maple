@@ -212,7 +212,7 @@ export async function handleMessage(conversationId: string, text: string) {
 
 Use the id your app already stores the chat under. A new UUID per request gives you one session per message. If you pass a `session` to `run`, key it by the same id.
 
-For streaming, call `run(agent, text, { stream: true })` inside the `context.with` callback. You can read the stream after it returns.
+For streaming, call `run(agent, text, { stream: true })` inside the `context.with` callback. You can read the stream after the callback returns.
 
 </LanguageTab>
 </LanguageTabs>
@@ -276,3 +276,4 @@ Send two or three messages with the same conversation id, one using a tool, then
 - [Agent Sessions overview](/docs/agent-sessions/overview): what Maple builds from these spans.
 - [Tracing in the OpenAI Agents SDK](https://openai.github.io/openai-agents-python/tracing/) (Python) and [for TypeScript](https://openai.github.io/openai-agents-js/guides/tracing/): the switch that turns off prompt and reply capture.
 - [OpenRouter](/docs/agent-tracing/openrouter) and [LiteLLM](/docs/agent-tracing/litellm): if your models go through either gateway.
+- [All agent tracing guides](/docs/agent-tracing): compare supported frameworks, provider SDKs, and gateways.

@@ -1,7 +1,7 @@
 import { MapleApiV2, v2RouteNotFoundBody } from "@maple/domain/http/v2"
 import { mapleMcpServerManifest } from "@maple/domain/mcp-manifest"
 import { Context, Effect, identity, Option, Schema, String as Str } from "effect"
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
+import { HttpRouter, HttpServerResponse } from "effect/http"
 import { OpenApi } from "effect/http-api"
 import { Env } from "@maple/backend/platform/Env"
 
@@ -24,20 +24,6 @@ import { Env } from "@maple/backend/platform/Env"
  */
 
 const PUBLIC_CACHE = { "cache-control": "public, max-age=300" }
-
-/**
- * Origin as the CALLER sees it, from headers the caller controls. Deliberately
- * private and used only for the doc links echoed into an uncached 404 body —
- * anything published, cached, or credential-bearing must use the configured
- * `MAPLE_API_BASE_URL` instead.
- */
-const untrustedRequestOrigin = (request: HttpServerRequest.HttpServerRequest) => {
-	const forwarded = (value: string | undefined) =>
-		value === undefined ? undefined : Str.trim(Str.split(",")(value)[0])
-	const proto = forwarded(request.headers["x-forwarded-proto"]) ?? "https"
-	const host = forwarded(request.headers["x-forwarded-host"]) ?? request.headers.host
-	return host ? `${proto}://${host}` : ""
-}
 
 const baseSpecTransform = Option.getOrElse(
 	Context.getOption(MapleApiV2.annotations, OpenApi.Transform),
@@ -69,7 +55,7 @@ const openApiJson = (origin: string) =>
 							openApiDocument = document
 						}),
 					),
-					// The spec is plain data; an unencodable one is a bug, as the old throw was.
+					// oxlint-disable-next-line maple/no-effect-or-die -- the spec is plain data; an unencodable one is a bug, as the old throw was.
 					Effect.orDie,
 				)
 			: Effect.succeed(openApiDocument),
@@ -122,19 +108,22 @@ export const DiscoveryRouter = HttpRouter.use((router) =>
  * cannot distinguish from "this resource does not exist".
  */
 export const NotFoundRouter = HttpRouter.use((router) =>
-	router.add("*", "/*", (request) => {
-		const origin = untrustedRequestOrigin(request)
-		const path = Str.split("?")(request.url)[0] ?? request.url
-		return Effect.succeed(
-			HttpServerResponse.jsonUnsafe(
-				{
-					error: v2RouteNotFoundBody(request.method, path, {
-						openApiUrl: `${origin}/openapi.json`,
-						docsUrl: `${origin}/v2/docs`,
-					}),
-				},
-				{ status: 404 },
-			),
-		)
+	Effect.gen(function* () {
+		const env = yield* Env
+		const origin = Str.replace(/\/+$/, "")(env.MAPLE_API_BASE_URL)
+		yield* router.add("*", "/*", (request) => {
+			const path = Str.split("?")(request.url)[0] ?? request.url
+			return Effect.succeed(
+				HttpServerResponse.jsonUnsafe(
+					{
+						error: v2RouteNotFoundBody(request.method, path, {
+							openApiUrl: `${origin}/openapi.json`,
+							docsUrl: `${origin}/v2/docs`,
+						}),
+					},
+					{ status: 404 },
+				),
+			)
+		})
 	}),
 )

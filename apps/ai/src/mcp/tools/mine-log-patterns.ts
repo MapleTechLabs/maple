@@ -35,7 +35,9 @@ export function registerMineLogPatternsTool(server: McpToolRegistrar) {
 			limit: P.limit({ default: 50, max: 200, noun: "patterns" }),
 		}),
 		aliases: P.SERVICE_ALIASES,
+		untrustedOutput: true,
 		hints: { readOnly: true },
+		permission: "telemetry:read",
 		phrases: ["Grouping log patterns", "Finding common log patterns"],
 		handler: Effect.fn("McpTool.mineLogPatterns")(function* (params) {
 			const { st, et } = yield* WINDOW.resolve(params, "mine_log_patterns")
@@ -50,10 +52,10 @@ export function registerMineLogPatternsTool(server: McpToolRegistrar) {
 
 			const result = yield* mineLogPatterns({
 				timeRange: { startTime: st, endTime: et },
-				service: params.service,
-				severity: params.severity,
-				search: params.search,
-				traceId: params.trace_id,
+				...(params.service === undefined ? undefined : { service: params.service }),
+				...(params.severity === undefined ? undefined : { severity: params.severity }),
+				...(params.search === undefined ? undefined : { search: params.search }),
+				...(params.trace_id === undefined ? undefined : { traceId: params.trace_id }),
 				sampleSize: params.sample_size,
 				limit: params.limit,
 			}).pipe(

@@ -1,19 +1,36 @@
 import { assert, describe, it } from "@effect/vitest"
-import { createHmac } from "node:crypto"
-import { Effect, Exit, Option, Redacted, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
-import { TestClock } from "effect/testing"
-import { AuthorizationUnavailableError, OrgId, RoleName, UserId } from "@maple/domain/http"
+import { createHmac, hkdfSync } from "node:crypto"
 import {
+	Cause,
+	Effect,
+	Exit,
+	Option,
+	Redacted,
+	Result,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
+import { TestClock } from "effect/testing"
+import { AuthorizationUnavailableError } from "@maple/domain/http/tenant"
+import { OrgId, RoleName, UserId } from "@maple/primitives"
+import * as Policy from "@maple/domain/policy"
+import {
+	clerkModeApi,
 	extractVerifiedPrimaryEmail,
-	makeGetCustomerData,
+	InvalidAuthModeError,
 	makeLoginSelfHosted,
 	makeRefreshSelfHostedSession,
 	makeResolveClerkUser,
 	makeResolveMcpTenant,
 	makeResolveTenant,
 	ORG_SELECTION_HEADER,
+	parseAuthMode,
+	rootPasswordProblem,
 	SELF_HOSTED_SESSION_MAX_LIFETIME_SECONDS,
 	SELF_HOSTED_SESSION_TTL_SECONDS,
+	type VerifiedOrgMembership,
 } from "./index"
 
 const asOrgId = Schema.decodeUnknownSync(OrgId)
@@ -22,7 +39,8 @@ const asRoleName = Schema.decodeUnknownSync(RoleName)
 
 const baseEnv = {
 	MAPLE_AUTH_MODE: "self_hosted",
-	MAPLE_ROOT_PASSWORD: Option.some(Redacted.make("root-password")),
+	MAPLE_ROOT_PASSWORD: Option.some(Redacted.make("test-root-password-0123")),
+	MAPLE_SESSION_SIGNING_SECRET: Option.some(Redacted.make("test-session-signing-secret")),
 	MAPLE_DEFAULT_ORG_ID: "default",
 	MAPLE_ORG_ID_OVERRIDE: Option.none(),
 	CLERK_SECRET_KEY: Option.none(),
@@ -34,9 +52,12 @@ const getFailure = <A, E>(exit: Exit.Exit<A, E>): E | undefined =>
 	Option.getOrUndefined(Exit.findErrorOption(exit))
 
 // A signing oracle for the self-hosted HS256 scheme: these tokens carry a VALID
-// signature made with the real root password, so they get past signature
+// signature made with the real session key, so they get past signature
 // verification. Everything they exercise is claim validation.
-const rootPassword = "root-password"
+const rootPassword = "test-root-password-0123"
+const sessionKey = Buffer.from(
+	hkdfSync("sha256", "test-session-signing-secret", rootPassword, "maple/self-hosted-session-mac/v1", 32),
+)
 const base64UrlJson = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url")
 
 // Takes the payload as raw JSON text so a test can express shapes `JSON.stringify`
@@ -44,7 +65,7 @@ const base64UrlJson = (value: unknown) => Buffer.from(JSON.stringify(value)).toS
 // turns into `Infinity` while `JSON.stringify(Infinity)` would emit `null`.
 const signClaimsJson = (claimsJson: string, header: unknown = { alg: "HS256", typ: "JWT" }): string => {
 	const data = `${base64UrlJson(header)}.${Buffer.from(claimsJson).toString("base64url")}`
-	return `${data}.${createHmac("sha256", rootPassword).update(data).digest("base64url")}`
+	return `${data}.${createHmac("sha256", sessionKey).update(data).digest("base64url")}`
 }
 
 const signClaims = (claims: unknown, header?: unknown): string =>
@@ -97,17 +118,19 @@ describe("makeResolveTenant", () => {
 					CLERK_SECRET_KEY: Option.some(Redacted.make("sk_test_123")),
 					CLERK_JWT_KEY: Option.some(Redacted.make("jwt_test_123")),
 				},
-				async () => ({
-					isAuthenticated: true,
-					message: null,
-					toAuth: () => ({
+				{
+					authenticateClerkRequest: async () => ({
 						isAuthenticated: true,
-						tokenType: "session_token",
-						userId: "user_123",
-						orgId: "org_123",
-						orgRole: "org:admin",
+						message: null,
+						toAuth: () => ({
+							isAuthenticated: true,
+							tokenType: "session_token",
+							userId: "user_123",
+							orgId: "org_123",
+							orgRole: "org:admin",
+						}),
 					}),
-				}),
+				},
 			)
 
 			const tenant = yield* resolveTenant({
@@ -118,6 +141,7 @@ describe("makeResolveTenant", () => {
 				orgId: asOrgId("org_123"),
 				userId: asUserId("user_123"),
 				roles: [asRoleName("org:admin")],
+				permissions: Policy.grantsOf([asRoleName("org:admin")]),
 				authMode: "clerk",
 			})
 		}),
@@ -133,19 +157,21 @@ describe("makeResolveTenant", () => {
 					CLERK_SECRET_KEY: Option.some(Redacted.make("sk_test_123")),
 					CLERK_JWT_KEY: Option.some(Redacted.make("jwt_test_123")),
 				},
-				async (request) => {
-					const shown = request.headers.has("authorization") || request.headers.has("cookie")
-					return {
-						isAuthenticated: shown,
-						message: shown ? null : "No credential",
-						toAuth: () => ({
-							isAuthenticated: true,
-							tokenType: "session_token",
-							userId: "user_123",
-							orgId: "org_123",
-							orgRole: "org:admin",
-						}),
-					}
+				{
+					authenticateClerkRequest: async (request) => {
+						const shown = request.headers.has("authorization") || request.headers.has("cookie")
+						return {
+							isAuthenticated: shown,
+							message: shown ? null : "No credential",
+							toAuth: () => ({
+								isAuthenticated: true,
+								tokenType: "session_token",
+								userId: "user_123",
+								orgId: "org_123",
+								orgRole: "org:admin",
+							}),
+						}
+					},
 				},
 			)
 
@@ -170,8 +196,10 @@ describe("makeResolveTenant", () => {
 					CLERK_SECRET_KEY: Option.some(Redacted.make("sk_test_123")),
 					CLERK_JWT_KEY: Option.some(Redacted.make("jwt_test_123")),
 				},
-				async () => {
-					throw new Error("token verification failed")
+				{
+					authenticateClerkRequest: async () => {
+						throw new Error("token verification failed")
+					},
 				},
 			)
 
@@ -197,17 +225,19 @@ describe("makeResolveTenant", () => {
 					CLERK_SECRET_KEY: Option.some(Redacted.make("sk_test_123")),
 					CLERK_JWT_KEY: Option.some(Redacted.make("jwt_test_123")),
 				},
-				async () => ({
-					isAuthenticated: true,
-					message: null,
-					toAuth: () => ({
+				{
+					authenticateClerkRequest: async () => ({
 						isAuthenticated: true,
-						tokenType: "session_token",
-						userId: "user_123",
-						orgId: null,
-						orgRole: null,
+						message: null,
+						toAuth: () => ({
+							isAuthenticated: true,
+							tokenType: "session_token",
+							userId: "user_123",
+							orgId: null,
+							orgRole: null,
+						}),
 					}),
-				}),
+				},
 			)
 
 			const exit = yield* Effect.exit(
@@ -254,11 +284,50 @@ describe("makeResolveTenant", () => {
 		}),
 	)
 
+	it.effect("rejects a token signed with the raw root password", () =>
+		Effect.gen(function* () {
+			const token = signClaims(validClaims)
+			const data = Str.slice(0, Option.getOrThrow(Str.lastIndexOf(".")(token)))(token)
+			const legacy = `${data}.${createHmac("sha256", rootPassword).update(data).digest("base64url")}`
+
+			const exit = yield* resolveSignedToken(legacy)
+			assert.strictEqual(getFailure(exit)?._tag, "@maple/http/errors/UnauthorizedError")
+		}),
+	)
+
+	it.effect("rejects a token once the session signing secret changes", () =>
+		Effect.gen(function* () {
+			const login = yield* makeLoginSelfHosted(baseEnv)(rootPassword)
+			const rotated = {
+				...baseEnv,
+				MAPLE_SESSION_SIGNING_SECRET: Option.some(Redacted.make("another-signing-secret")),
+			}
+			const exit = yield* Effect.exit(
+				makeResolveTenant(rotated)({ authorization: `Bearer ${login.token}` }),
+			)
+			assert.strictEqual(getFailure(exit)?._tag, "@maple/http/errors/UnauthorizedError")
+		}),
+	)
+
+	it.effect("signs from the root password when no signing secret is set", () =>
+		Effect.gen(function* () {
+			const env = { ...baseEnv, MAPLE_SESSION_SIGNING_SECRET: Option.none() }
+			const login = yield* makeLoginSelfHosted(env)(rootPassword)
+			const tenant = yield* makeResolveTenant(env)({ authorization: `Bearer ${login.token}` })
+			assert.strictEqual(tenant.userId, asUserId("root"))
+
+			const exit = yield* Effect.exit(
+				makeResolveTenant(baseEnv)({ authorization: `Bearer ${login.token}` }),
+			)
+			assert.strictEqual(getFailure(exit)?._tag, "@maple/http/errors/UnauthorizedError")
+		}),
+	)
+
 	it.effect("accepts valid self-hosted bearer tokens", () =>
 		Effect.gen(function* () {
 			const loginSelfHosted = makeLoginSelfHosted(baseEnv)
 			const resolveTenant = makeResolveTenant(baseEnv)
-			const login = yield* loginSelfHosted("root-password")
+			const login = yield* loginSelfHosted("test-root-password-0123")
 
 			const tenant = yield* resolveTenant({
 				authorization: `Bearer ${login.token}`,
@@ -268,8 +337,56 @@ describe("makeResolveTenant", () => {
 				orgId: asOrgId("default"),
 				userId: asUserId("root"),
 				roles: [asRoleName("root")],
+				permissions: Policy.grantsOf([asRoleName("root")]),
 				authMode: "self_hosted",
 			})
+		}),
+	)
+})
+
+describe("impersonated Clerk sessions", () => {
+	const clerkEnv = {
+		...baseEnv,
+		MAPLE_AUTH_MODE: "clerk",
+		CLERK_SECRET_KEY: Option.some(Redacted.make("sk_test_123")),
+		CLERK_JWT_KEY: Option.some(Redacted.make("jwt_test_123")),
+	} as const
+	const resolveWith = (auth: Record<string, unknown>) =>
+		makeResolveTenant(clerkEnv, {
+			authenticateClerkRequest: async () => ({
+				isAuthenticated: true,
+				message: null,
+				toAuth: () => ({
+					isAuthenticated: true,
+					tokenType: "session_token",
+					userId: "user_123",
+					orgId: "org_123",
+					orgRole: "org:admin",
+					...auth,
+				}),
+			}),
+		})({ authorization: "Bearer test-token" })
+
+	it.effect("carries the impersonator and session from the act claim", () =>
+		Effect.gen(function* () {
+			const tenant = yield* resolveWith({ sessionId: "sess_1", actor: { sub: "user_support" } })
+			assert.deepStrictEqual(tenant.impersonation, { actorId: "user_support", sessionId: "sess_1" })
+			// Writes stay allowed: the session keeps the member's own role.
+			assert.deepStrictEqual(tenant.roles, [asRoleName("org:admin")])
+		}),
+	)
+
+	it.effect("still flags an act claim with no usable subject", () =>
+		Effect.gen(function* () {
+			const tenant = yield* resolveWith({ sessionId: "sess_2", actor: {} })
+			assert.deepStrictEqual(tenant.impersonation, { actorId: "unknown", sessionId: "sess_2" })
+		}),
+	)
+
+	it.effect("leaves an ordinary session unflagged", () =>
+		Effect.gen(function* () {
+			const tenant = yield* resolveWith({ sessionId: "sess_3", actor: null })
+			assert.strictEqual(tenant.impersonation, undefined)
 		}),
 	)
 })
@@ -319,12 +436,12 @@ describe("pending Clerk sessions (no organization chosen yet)", () => {
 	it.effect("is refused on organization-scoped routes as having no active organization", () =>
 		Effect.gen(function* () {
 			// Membership would be granted, yet a pending session never adopts a selection.
-			const resolveTenant = makeResolveTenant(
-				clerkEnv,
-				pendingSession,
-				"session_token",
-				(_userId, orgId) => Effect.succeedSome({ orgId, role: asRoleName("org:admin") }),
-			)
+			const resolveTenant = makeResolveTenant(clerkEnv, {
+				authenticateClerkRequest: pendingSession,
+				acceptsToken: "session_token",
+				verifyOrgMembership: (_userId, orgId) =>
+					Effect.succeedSome({ orgId, role: asRoleName("org:admin"), customPermissions: [] }),
+			})
 			const exit = yield* Effect.exit(
 				resolveTenant({ authorization: "Bearer test-token", [ORG_SELECTION_HEADER]: "org_123" }),
 			)
@@ -346,17 +463,19 @@ describe("makeResolveMcpTenant", () => {
 					CLERK_SECRET_KEY: Option.some(Redacted.make("sk_test_123")),
 					CLERK_JWT_KEY: Option.some(Redacted.make("jwt_test_123")),
 				},
-				async () => ({
-					isAuthenticated: true,
-					message: null,
-					toAuth: () => ({
+				{
+					authenticateClerkRequest: async () => ({
 						isAuthenticated: true,
-						tokenType: "api_key",
-						userId: "user_abc",
-						orgId: "org_abc",
-						orgRole: "org:member",
+						message: null,
+						toAuth: () => ({
+							isAuthenticated: true,
+							tokenType: "api_key",
+							userId: "user_abc",
+							orgId: "org_abc",
+							orgRole: "org:member",
+						}),
 					}),
-				}),
+				},
 			)
 
 			const tenant = yield* resolveMcpTenant({
@@ -367,6 +486,7 @@ describe("makeResolveMcpTenant", () => {
 				orgId: asOrgId("org_abc"),
 				userId: asUserId("user_abc"),
 				roles: [asRoleName("org:member")],
+				permissions: Policy.grantsOf([asRoleName("org:member")]),
 				authMode: "clerk",
 			})
 		}),
@@ -385,17 +505,19 @@ describe("makeResolveMcpTenant", () => {
 					MAPLE_ORG_ID_OVERRIDE_ADMITS_NONMEMBERS: true,
 					MAPLE_ENVIRONMENT: "development",
 				},
-				async () => ({
-					isAuthenticated: true,
-					message: null,
-					toAuth: () => ({
+				{
+					authenticateClerkRequest: async () => ({
 						isAuthenticated: true,
-						tokenType: "api_key",
-						userId: "user_abc",
-						orgId: null,
-						orgRole: null,
+						message: null,
+						toAuth: () => ({
+							isAuthenticated: true,
+							tokenType: "api_key",
+							userId: "user_abc",
+							orgId: null,
+							orgRole: null,
+						}),
 					}),
-				}),
+				},
 			)
 
 			const tenant = yield* resolveMcpTenant({
@@ -406,6 +528,7 @@ describe("makeResolveMcpTenant", () => {
 				orgId: asOrgId("org_override"),
 				userId: asUserId("user_abc"),
 				roles: [],
+				permissions: Policy.grantsOf([]),
 				authMode: "clerk",
 			})
 		}),
@@ -422,17 +545,19 @@ describe("makeResolveMcpTenant", () => {
 					MAPLE_ORG_ID_OVERRIDE: Option.some("org_override"),
 					MAPLE_ENVIRONMENT: "development",
 				},
-				async () => ({
-					isAuthenticated: true,
-					message: null,
-					toAuth: () => ({
+				{
+					authenticateClerkRequest: async () => ({
 						isAuthenticated: true,
-						tokenType: "api_key",
-						userId: "user_abc",
-						orgId: null,
-						orgRole: null,
+						message: null,
+						toAuth: () => ({
+							isAuthenticated: true,
+							tokenType: "api_key",
+							userId: "user_abc",
+							orgId: null,
+							orgRole: null,
+						}),
 					}),
-				}),
+				},
 			)
 
 			const exit = yield* Effect.exit(resolveMcpTenant({ authorization: "Bearer maple_key_xxx" }))
@@ -449,17 +574,19 @@ describe("makeResolveMcpTenant", () => {
 					CLERK_SECRET_KEY: Option.some(Redacted.make("sk_test_123")),
 					CLERK_JWT_KEY: Option.some(Redacted.make("jwt_test_123")),
 				},
-				async () => ({
-					isAuthenticated: true,
-					message: null,
-					toAuth: () => ({
+				{
+					authenticateClerkRequest: async () => ({
 						isAuthenticated: true,
-						tokenType: "api_key",
-						userId: "user_abc",
-						orgId: null,
-						orgRole: null,
+						message: null,
+						toAuth: () => ({
+							isAuthenticated: true,
+							tokenType: "api_key",
+							userId: "user_abc",
+							orgId: null,
+							orgRole: null,
+						}),
 					}),
-				}),
+				},
 			)
 
 			const exit = yield* Effect.exit(
@@ -479,7 +606,7 @@ describe("makeResolveMcpTenant", () => {
 		Effect.gen(function* () {
 			const loginSelfHosted = makeLoginSelfHosted(baseEnv)
 			const resolveMcpTenant = makeResolveMcpTenant(baseEnv)
-			const login = yield* loginSelfHosted("root-password")
+			const login = yield* loginSelfHosted("test-root-password-0123")
 
 			const tenant = yield* resolveMcpTenant({
 				authorization: `Bearer ${login.token}`,
@@ -489,6 +616,7 @@ describe("makeResolveMcpTenant", () => {
 				orgId: asOrgId("default"),
 				userId: asUserId("root"),
 				roles: [asRoleName("root")],
+				permissions: Policy.grantsOf([asRoleName("root")]),
 				authMode: "self_hosted",
 			})
 		}),
@@ -507,19 +635,21 @@ describe("makeResolveMcpTenant", () => {
 					CLERK_SECRET_KEY: Option.some(Redacted.make("sk_test_123")),
 					CLERK_JWT_KEY: Option.some(Redacted.make("jwt_test_123")),
 				},
-				async (_request, options) => {
-					seenAcceptsToken = (options as { acceptsToken?: unknown } | undefined)?.acceptsToken
-					return {
-						isAuthenticated: true,
-						message: null,
-						toAuth: () => ({
+				{
+					authenticateClerkRequest: async (_request, options) => {
+						seenAcceptsToken = (options as { acceptsToken?: unknown } | undefined)?.acceptsToken
+						return {
 							isAuthenticated: true,
-							tokenType: "session_token",
-							userId: "user_123",
-							orgId: "org_123",
-							orgRole: "org:admin",
-						}),
-					}
+							message: null,
+							toAuth: () => ({
+								isAuthenticated: true,
+								tokenType: "session_token",
+								userId: "user_123",
+								orgId: "org_123",
+								orgRole: "org:admin",
+							}),
+						}
+					},
 				},
 			)
 
@@ -530,25 +660,9 @@ describe("makeResolveMcpTenant", () => {
 				orgId: asOrgId("org_123"),
 				userId: asUserId("user_123"),
 				roles: [asRoleName("org:admin")],
+				permissions: Policy.grantsOf([asRoleName("org:admin")]),
 				authMode: "clerk",
 			})
-		}),
-	)
-})
-
-describe("makeGetCustomerData", () => {
-	it.effect("returns null identity outside Clerk mode (no enrichment, no regression)", () =>
-		Effect.gen(function* () {
-			const getCustomerData = makeGetCustomerData(baseEnv)
-
-			const result = yield* getCustomerData({
-				orgId: asOrgId("default"),
-				userId: asUserId("root"),
-				roles: [asRoleName("root")],
-				authMode: "self_hosted",
-			})
-
-			assert.deepStrictEqual(result, { email: null, orgName: null })
 		}),
 	)
 })
@@ -556,7 +670,7 @@ describe("makeGetCustomerData", () => {
 describe("extractVerifiedPrimaryEmail", () => {
 	const address = (id: string, emailAddress: string, status: "verified" | "unverified") => ({
 		id,
-		emailAddress,
+		email_address: emailAddress,
 		verification: { status },
 	})
 
@@ -564,7 +678,10 @@ describe("extractVerifiedPrimaryEmail", () => {
 		const verified = address("e_1", "ada@acme.test", "verified")
 		const unverified = address("e_2", "someone@else.test", "unverified")
 		const pick = (primaryEmailAddressId: string | null, emailAddresses: ReadonlyArray<typeof verified>) =>
-			extractVerifiedPrimaryEmail({ primaryEmailAddressId, emailAddresses })
+			extractVerifiedPrimaryEmail({
+				primary_email_address_id: primaryEmailAddressId,
+				email_addresses: emailAddresses,
+			})
 
 		assert.strictEqual(pick("e_1", [unverified, verified]), "ada@acme.test")
 		assert.strictEqual(pick("e_2", [verified, unverified]), null)
@@ -762,6 +879,7 @@ describe("self-hosted session claims (correctly signed, malformed)", () => {
 				orgId: asOrgId("default"),
 				userId: asUserId("root"),
 				roles: [asRoleName("root")],
+				permissions: Policy.grantsOf([asRoleName("root")]),
 				authMode: "self_hosted",
 			})
 		}),
@@ -928,7 +1046,7 @@ describe("self-hosted session lifetime", () => {
 	it.effect("mints a token bounded by both the token TTL and the absolute session deadline", () =>
 		Effect.gen(function* () {
 			yield* advanceBy(clockSeconds)
-			const login = yield* makeLoginSelfHosted(baseEnv)("root-password")
+			const login = yield* makeLoginSelfHosted(baseEnv)("test-root-password-0123")
 			const claims = decodeTokenClaims(login.token)
 
 			assert.strictEqual(claims.iat, clockSeconds)
@@ -947,7 +1065,7 @@ describe("self-hosted session lifetime", () => {
 	it.effect("stops accepting a minted token once its TTL elapses", () =>
 		Effect.gen(function* () {
 			yield* advanceBy(clockSeconds)
-			const login = yield* makeLoginSelfHosted(baseEnv)("root-password")
+			const login = yield* makeLoginSelfHosted(baseEnv)("test-root-password-0123")
 
 			yield* advanceBy(SELF_HOSTED_SESSION_TTL_SECONDS - 1)
 			assert.isTrue(Exit.isSuccess(yield* resolveToken(login.token)))
@@ -960,7 +1078,7 @@ describe("self-hosted session lifetime", () => {
 	it.effect("renews into a token that outlives the one it replaced", () =>
 		Effect.gen(function* () {
 			yield* advanceBy(clockSeconds)
-			const login = yield* makeLoginSelfHosted(baseEnv)("root-password")
+			const login = yield* makeLoginSelfHosted(baseEnv)("test-root-password-0123")
 
 			yield* advanceBy(SELF_HOSTED_SESSION_TTL_SECONDS - 60)
 			const renewed = yield* makeRefreshSelfHostedSession(baseEnv)(login.token)
@@ -980,7 +1098,7 @@ describe("self-hosted session lifetime", () => {
 	it.effect("carries the absolute session deadline forward rather than extending it", () =>
 		Effect.gen(function* () {
 			yield* advanceBy(clockSeconds)
-			const login = yield* makeLoginSelfHosted(baseEnv)("root-password")
+			const login = yield* makeLoginSelfHosted(baseEnv)("test-root-password-0123")
 
 			yield* advanceBy(SELF_HOSTED_SESSION_TTL_SECONDS - 60)
 			const renewed = yield* makeRefreshSelfHostedSession(baseEnv)(login.token)
@@ -1151,9 +1269,10 @@ describe(`${ORG_SELECTION_HEADER} (organization selection)`, () => {
 			return Effect.succeed(
 				Option.map(
 					Arr.findFirst(memberships, (membership) => membership.orgId === orgId),
-					(found): { orgId: OrgId; role: RoleName } => ({
+					(found): VerifiedOrgMembership => ({
 						orgId: asOrgId(found.orgId),
 						role: asRoleName(found.role),
+						customPermissions: [],
 					}),
 				),
 			)
@@ -1170,7 +1289,10 @@ describe(`${ORG_SELECTION_HEADER} (organization selection)`, () => {
 	it.effect("naming the organization you already have costs nothing", () =>
 		Effect.gen(function* () {
 			const membership = verifier([{ orgId: "org_123", role: "org:admin" }])
-			const resolveTenant = makeResolveTenant(clerkEnv, clerkAuth(), undefined, membership.verify)
+			const resolveTenant = makeResolveTenant(clerkEnv, {
+				authenticateClerkRequest: clerkAuth(),
+				verifyOrgMembership: membership.verify,
+			})
 
 			const tenant = yield* resolveTenant({
 				authorization: "Bearer test-token",
@@ -1186,7 +1308,10 @@ describe(`${ORG_SELECTION_HEADER} (organization selection)`, () => {
 	it.effect("adopts a verified organization AND its role, not the token's", () =>
 		Effect.gen(function* () {
 			const membership = verifier([{ orgId: "org_other", role: "org:member" }])
-			const resolveTenant = makeResolveTenant(clerkEnv, clerkAuth(), undefined, membership.verify)
+			const resolveTenant = makeResolveTenant(clerkEnv, {
+				authenticateClerkRequest: clerkAuth(),
+				verifyOrgMembership: membership.verify,
+			})
 
 			const tenant = yield* resolveTenant({
 				authorization: "Bearer test-token",
@@ -1198,6 +1323,7 @@ describe(`${ORG_SELECTION_HEADER} (organization selection)`, () => {
 				// Carrying `org:admin` across would make an admin of one org an
 				// admin of every org they belong to.
 				roles: [asRoleName("org:member")],
+				permissions: Policy.grantsOf([asRoleName("org:member")]),
 				userId: asUserId("user_123"),
 				authMode: "clerk",
 			})
@@ -1209,12 +1335,10 @@ describe(`${ORG_SELECTION_HEADER} (organization selection)`, () => {
 	it.effect("works with no active organization in the token", () =>
 		Effect.gen(function* () {
 			const membership = verifier([{ orgId: "org_other", role: "org:member" }])
-			const resolveTenant = makeResolveTenant(
-				clerkEnv,
-				clerkAuth({ orgId: null }),
-				undefined,
-				membership.verify,
-			)
+			const resolveTenant = makeResolveTenant(clerkEnv, {
+				authenticateClerkRequest: clerkAuth({ orgId: null }),
+				verifyOrgMembership: membership.verify,
+			})
 
 			const tenant = yield* resolveTenant({
 				authorization: "Bearer test-token",
@@ -1228,7 +1352,10 @@ describe(`${ORG_SELECTION_HEADER} (organization selection)`, () => {
 	it.effect("refuses an organization the user is not in", () =>
 		Effect.gen(function* () {
 			const membership = verifier([])
-			const resolveTenant = makeResolveTenant(clerkEnv, clerkAuth(), undefined, membership.verify)
+			const resolveTenant = makeResolveTenant(clerkEnv, {
+				authenticateClerkRequest: clerkAuth(),
+				verifyOrgMembership: membership.verify,
+			})
 
 			const exit = yield* Effect.exit(
 				resolveTenant({
@@ -1246,9 +1373,11 @@ describe(`${ORG_SELECTION_HEADER} (organization selection)`, () => {
 
 	it.effect("a lookup failure rejects rather than falling back to the token's org", () =>
 		Effect.gen(function* () {
-			const resolveTenant = makeResolveTenant(clerkEnv, clerkAuth(), undefined, () =>
-				Effect.fail(new AuthorizationUnavailableError({ message: "Clerk unreachable" })),
-			)
+			const resolveTenant = makeResolveTenant(clerkEnv, {
+				authenticateClerkRequest: clerkAuth(),
+				verifyOrgMembership: () =>
+					Effect.fail(new AuthorizationUnavailableError({ message: "Clerk unreachable" })),
+			})
 
 			const exit = yield* Effect.exit(
 				resolveTenant({
@@ -1265,7 +1394,7 @@ describe(`${ORG_SELECTION_HEADER} (organization selection)`, () => {
 
 	it.effect("rejects the header when no verifier is wired", () =>
 		Effect.gen(function* () {
-			const resolveTenant = makeResolveTenant(clerkEnv, clerkAuth())
+			const resolveTenant = makeResolveTenant(clerkEnv, { authenticateClerkRequest: clerkAuth() })
 
 			const exit = yield* Effect.exit(
 				resolveTenant({
@@ -1282,12 +1411,11 @@ describe(`${ORG_SELECTION_HEADER} (organization selection)`, () => {
 		Effect.gen(function* () {
 			const membership = verifier([{ orgId: "org_other", role: "org:admin" }])
 			// The MCP token types, with a verifier wired so a skipped check is observable.
-			const resolveTenant = makeResolveTenant(
-				clerkEnv,
-				clerkAuth({ tokenType: "api_key" }),
-				["api_key", "session_token"],
-				membership.verify,
-			)
+			const resolveTenant = makeResolveTenant(clerkEnv, {
+				authenticateClerkRequest: clerkAuth({ tokenType: "api_key" }),
+				acceptsToken: ["api_key", "session_token"],
+				verifyOrgMembership: membership.verify,
+			})
 
 			const exit = yield* Effect.exit(
 				resolveTenant({
@@ -1309,9 +1437,7 @@ describe(`${ORG_SELECTION_HEADER} (organization selection)`, () => {
 			])
 			const resolveTenant = makeResolveTenant(
 				{ ...clerkEnv, MAPLE_ORG_ID_OVERRIDE: Option.some("org_pinned") },
-				clerkAuth(),
-				undefined,
-				membership.verify,
+				{ authenticateClerkRequest: clerkAuth(), verifyOrgMembership: membership.verify },
 			)
 
 			const tenant = yield* resolveTenant({
@@ -1330,9 +1456,7 @@ describe(`${ORG_SELECTION_HEADER} (organization selection)`, () => {
 			const resolveTenant = makeResolveTenant(
 				{ ...clerkEnv, MAPLE_ORG_ID_OVERRIDE: Option.some("org_pinned") },
 				// The session is an `org:admin` of org_123, a different organization.
-				clerkAuth(),
-				undefined,
-				membership.verify,
+				{ authenticateClerkRequest: clerkAuth(), verifyOrgMembership: membership.verify },
 			)
 
 			const tenant = yield* resolveTenant({ authorization: "Bearer test-token" })
@@ -1340,6 +1464,7 @@ describe(`${ORG_SELECTION_HEADER} (organization selection)`, () => {
 			assert.deepStrictEqual(tenant, {
 				orgId: asOrgId("org_pinned"),
 				roles: [asRoleName("org:member")],
+				permissions: Policy.grantsOf([asRoleName("org:member")]),
 				userId: asUserId("user_123"),
 				authMode: "clerk",
 			})
@@ -1351,9 +1476,7 @@ describe(`${ORG_SELECTION_HEADER} (organization selection)`, () => {
 			const membership = verifier([])
 			const resolveTenant = makeResolveTenant(
 				{ ...clerkEnv, MAPLE_ORG_ID_OVERRIDE: Option.some("org_pinned") },
-				clerkAuth(),
-				undefined,
-				membership.verify,
+				{ authenticateClerkRequest: clerkAuth(), verifyOrgMembership: membership.verify },
 			)
 
 			assertDenied(yield* Effect.exit(resolveTenant({ authorization: "Bearer test-token" })))
@@ -1369,9 +1492,7 @@ describe(`${ORG_SELECTION_HEADER} (organization selection)`, () => {
 					MAPLE_ORG_ID_OVERRIDE: Option.some("org_pinned"),
 					MAPLE_ENVIRONMENT: "development",
 				},
-				clerkAuth(),
-				undefined,
-				membership.verify,
+				{ authenticateClerkRequest: clerkAuth(), verifyOrgMembership: membership.verify },
 			)
 
 			assertDenied(yield* Effect.exit(resolveTenant({ authorization: "Bearer test-token" })))
@@ -1387,9 +1508,7 @@ describe(`${ORG_SELECTION_HEADER} (organization selection)`, () => {
 					MAPLE_ORG_ID_OVERRIDE_ADMITS_NONMEMBERS: true,
 					MAPLE_ENVIRONMENT: "production",
 				},
-				clerkAuth(),
-				undefined,
-				verifier([]).verify,
+				{ authenticateClerkRequest: clerkAuth(), verifyOrgMembership: verifier([]).verify },
 			)
 
 			assertDenied(yield* Effect.exit(resolveTenant({ authorization: "Bearer test-token" })))
@@ -1406,9 +1525,7 @@ describe(`${ORG_SELECTION_HEADER} (organization selection)`, () => {
 					MAPLE_ORG_ID_OVERRIDE_ADMITS_NONMEMBERS: true,
 					MAPLE_ENVIRONMENT: "development",
 				},
-				clerkAuth(),
-				undefined,
-				membership.verify,
+				{ authenticateClerkRequest: clerkAuth(), verifyOrgMembership: membership.verify },
 			)
 
 			const tenant = yield* resolveTenant({ authorization: "Bearer test-token" })
@@ -1416,6 +1533,7 @@ describe(`${ORG_SELECTION_HEADER} (organization selection)`, () => {
 			assert.deepStrictEqual(tenant, {
 				orgId: asOrgId("org_pinned"),
 				roles: [asRoleName("org:admin")],
+				permissions: Policy.grantsOf([asRoleName("org:admin")]),
 				userId: asUserId("user_123"),
 				authMode: "clerk",
 			})
@@ -1427,7 +1545,7 @@ describe(`${ORG_SELECTION_HEADER} (organization selection)`, () => {
 		Effect.gen(function* () {
 			const resolveTenant = makeResolveTenant(
 				{ ...clerkEnv, MAPLE_ORG_ID_OVERRIDE: Option.some("org_pinned") },
-				clerkAuth(),
+				{ authenticateClerkRequest: clerkAuth() },
 			)
 
 			assertDenied(yield* Effect.exit(resolveTenant({ authorization: "Bearer test-token" })))
@@ -1443,7 +1561,7 @@ describe(`${ORG_SELECTION_HEADER} (organization selection)`, () => {
 					MAPLE_ORG_ID_OVERRIDE_ADMITS_NONMEMBERS: true,
 					MAPLE_ENVIRONMENT: "development",
 				},
-				clerkAuth(),
+				{ authenticateClerkRequest: clerkAuth() },
 			)
 
 			const tenant = yield* resolveTenant({ authorization: "Bearer test-token" })
@@ -1466,6 +1584,257 @@ describe(`${ORG_SELECTION_HEADER} (organization selection)`, () => {
 			)
 
 			assertDenied(exit)
+		}),
+	)
+})
+
+describe("rootPasswordProblem", () => {
+	it("accepts a generated password", () => {
+		assert.isUndefined(rootPasswordProblem("q3V9n0bS1xYp4LmK8rT2wZcA"))
+	})
+
+	it("rejects placeholders, short and empty passwords", () => {
+		assert.match(rootPasswordProblem("change-me") ?? "", /placeholder/)
+		assert.match(rootPasswordProblem("  CHANGE-ME ") ?? "", /placeholder/)
+		assert.match(rootPasswordProblem("short-password") ?? "", /at least 16 characters/)
+		assert.match(rootPasswordProblem("   ") ?? "", /cannot be empty/)
+	})
+})
+
+describe("custom role sessions", () => {
+	const clerkEnv = {
+		...baseEnv,
+		MAPLE_AUTH_MODE: "clerk",
+		CLERK_SECRET_KEY: Option.some(Redacted.make("sk_test_123")),
+		CLERK_JWT_KEY: Option.some(Redacted.make("jwt_test_123")),
+	} as const
+
+	const customSession = async () => ({
+		isAuthenticated: true,
+		message: null,
+		toAuth: () => ({
+			isAuthenticated: true,
+			tokenType: "session_token",
+			userId: "user_123",
+			orgId: "org_123",
+			orgRole: Policy.CUSTOM_ROLE_CLERK_KEY,
+		}),
+	})
+
+	it.effect("takes an org:custom session's permissions from its membership", () =>
+		Effect.gen(function* () {
+			const resolveTenant = makeResolveTenant(clerkEnv, {
+				authenticateClerkRequest: customSession,
+				verifyOrgMembership: (_userId, orgId) =>
+					Effect.succeedSome({
+						orgId,
+						role: asRoleName(Policy.CUSTOM_ROLE_CLERK_KEY),
+						customPermissions: ["telemetry:read", "alerts:manage"],
+					}),
+			})
+
+			const tenant = yield* resolveTenant({ authorization: "Bearer test-token" })
+
+			assert.deepStrictEqual(tenant.roles, [asRoleName(Policy.CUSTOM_ROLE_CLERK_KEY)])
+			assert.sameMembers([...tenant.permissions], ["telemetry:read", "alerts:manage"])
+		}),
+	)
+
+	it.effect("carries a namespace-limited role's namespaces beside its permissions", () =>
+		Effect.gen(function* () {
+			const resolveTenant = makeResolveTenant(clerkEnv, {
+				authenticateClerkRequest: customSession,
+				verifyOrgMembership: (_userId, orgId) =>
+					Effect.succeedSome({
+						orgId,
+						role: asRoleName(Policy.CUSTOM_ROLE_CLERK_KEY),
+						customPermissions: [Policy.SCOPED_READ],
+						customNamespaces: ["checkout"],
+					}),
+			})
+
+			const tenant = yield* resolveTenant({ authorization: "Bearer test-token" })
+
+			assert.deepStrictEqual(tenant.permissions, [Policy.SCOPED_READ])
+			assert.deepStrictEqual(Policy.dataScopeOf(tenant), {
+				_tag: "Namespaces",
+				namespaces: ["checkout"],
+			})
+		}),
+	)
+
+	it.effect("reads no namespace when a limited role's namespaces are missing from the membership", () =>
+		Effect.gen(function* () {
+			const resolveTenant = makeResolveTenant(clerkEnv, {
+				authenticateClerkRequest: customSession,
+				verifyOrgMembership: (_userId, orgId) =>
+					Effect.succeedSome({
+						orgId,
+						role: asRoleName(Policy.CUSTOM_ROLE_CLERK_KEY),
+						customPermissions: [Policy.SCOPED_READ],
+					}),
+			})
+
+			const tenant = yield* resolveTenant({ authorization: "Bearer test-token" })
+
+			assert.deepStrictEqual(Policy.dataScopeOf(tenant), { _tag: "Namespaces", namespaces: [] })
+		}),
+	)
+
+	it.effect("leaves namespaces off a custom role that reads all telemetry", () =>
+		Effect.gen(function* () {
+			const resolveTenant = makeResolveTenant(clerkEnv, {
+				authenticateClerkRequest: customSession,
+				verifyOrgMembership: (_userId, orgId) =>
+					Effect.succeedSome({
+						orgId,
+						role: asRoleName(Policy.CUSTOM_ROLE_CLERK_KEY),
+						customPermissions: ["telemetry:read"],
+						customNamespaces: ["checkout"],
+					}),
+			})
+
+			const tenant = yield* resolveTenant({ authorization: "Bearer test-token" })
+
+			assert.isUndefined(tenant.namespaces)
+			assert.deepStrictEqual(Policy.dataScopeOf(tenant), Policy.ALL_DATA)
+		}),
+	)
+
+	it.effect("takes the selected organization's namespaces, never the session organization's", () =>
+		Effect.gen(function* () {
+			const resolveTenant = makeResolveTenant(clerkEnv, {
+				authenticateClerkRequest: customSession,
+				verifyOrgMembership: (_userId, orgId) =>
+					Effect.succeedSome(
+						orgId === "org_123"
+							? {
+									orgId,
+									role: asRoleName(Policy.CUSTOM_ROLE_CLERK_KEY),
+									customPermissions: [Policy.SCOPED_READ],
+									customNamespaces: ["checkout"],
+								}
+							: {
+									orgId,
+									role: asRoleName(Policy.CUSTOM_ROLE_CLERK_KEY),
+									customPermissions: [Policy.SCOPED_READ],
+									customNamespaces: ["search"],
+								},
+					),
+			})
+
+			const tenant = yield* resolveTenant({
+				authorization: "Bearer test-token",
+				"x-maple-org-id": "org_other",
+			})
+
+			assert.strictEqual(tenant.orgId, "org_other")
+			assert.deepStrictEqual(tenant.namespaces, ["search"])
+		}),
+	)
+
+	it.effect("gives an org:custom session nothing when no membership verifier is wired", () =>
+		Effect.gen(function* () {
+			const tenant = yield* makeResolveTenant(clerkEnv, { authenticateClerkRequest: customSession })({
+				authorization: "Bearer test-token",
+			})
+
+			assert.deepStrictEqual(tenant.permissions, [])
+		}),
+	)
+
+	it.effect("refuses an org:custom session when the membership lookup fails", () =>
+		Effect.gen(function* () {
+			const resolveTenant = makeResolveTenant(clerkEnv, {
+				authenticateClerkRequest: customSession,
+				verifyOrgMembership: () =>
+					Effect.fail(new AuthorizationUnavailableError({ message: "Clerk is down" })),
+			})
+
+			const exit = yield* Effect.exit(resolveTenant({ authorization: "Bearer test-token" }))
+
+			assert.strictEqual(
+				(getFailure(exit) as { _tag?: string } | undefined)?._tag,
+				"@maple/http/errors/AuthorizationUnavailableError",
+			)
+		}),
+	)
+})
+
+describe("MAPLE_AUTH_MODE validation", () => {
+	it("trims and lowercases known modes, defaults blank to self_hosted, and rejects unknown values", () => {
+		assert.deepStrictEqual(parseAuthMode("clerk"), Result.succeed("clerk"))
+		assert.deepStrictEqual(parseAuthMode("  CLERK \n"), Result.succeed("clerk"))
+		assert.deepStrictEqual(parseAuthMode("self_hosted"), Result.succeed("self_hosted"))
+		assert.deepStrictEqual(parseAuthMode(" SELF_HOSTED "), Result.succeed("self_hosted"))
+		assert.deepStrictEqual(parseAuthMode(""), Result.succeed("self_hosted"))
+		assert.deepStrictEqual(parseAuthMode("   "), Result.succeed("self_hosted"))
+
+		const typo = parseAuthMode("clerks")
+		assert.isTrue(Result.isFailure(typo))
+		if (Result.isFailure(typo)) {
+			assert.include(typo.failure, "clerks")
+		}
+
+		const hyphenated = parseAuthMode("self-hosted")
+		assert.isTrue(Result.isFailure(hyphenated))
+	})
+
+	it.effect("honours trimmed clerk mode instead of silently falling back to self_hosted", () =>
+		Effect.gen(function* () {
+			const resolveTenant = makeResolveTenant(
+				{
+					...baseEnv,
+					MAPLE_AUTH_MODE: "  clerk  ",
+					CLERK_SECRET_KEY: Option.some(Redacted.make("sk_test_123")),
+				},
+				{
+					authenticateClerkRequest: async () => ({
+						isAuthenticated: true,
+						message: null,
+						toAuth: () => ({
+							isAuthenticated: true,
+							tokenType: "session_token",
+							userId: "user_123",
+							orgId: "org_123",
+							orgRole: "org:admin",
+						}),
+					}),
+				},
+			)
+
+			const tenant = yield* resolveTenant({ authorization: "Bearer test-token" })
+			assert.strictEqual(tenant.authMode, "clerk")
+			assert.strictEqual(tenant.orgId, "org_123")
+		}),
+	)
+
+	it.effect("dies with InvalidAuthModeError on unknown non-empty MAPLE_AUTH_MODE", () =>
+		Effect.gen(function* () {
+			const badEnv = { ...baseEnv, MAPLE_AUTH_MODE: "clrek" }
+			const assertInvalidModeDefect = <A, E>(exit: Exit.Exit<A, E>) => {
+				assert.isTrue(Exit.isFailure(exit))
+				if (Exit.isFailure(exit)) {
+					const defect = Result.getOrUndefined(Cause.findDefect(exit.cause))
+					assert.instanceOf(defect, InvalidAuthModeError)
+				}
+			}
+
+			assertInvalidModeDefect(
+				yield* Effect.exit(makeResolveTenant(badEnv)({ authorization: "Bearer test-token" })),
+			)
+			assertInvalidModeDefect(
+				yield* Effect.exit(makeResolveClerkUser(badEnv)({ authorization: "Bearer test-token" })),
+			)
+			assertInvalidModeDefect(
+				yield* Effect.exit(makeLoginSelfHosted(badEnv)("test-root-password-0123")),
+			)
+			assertInvalidModeDefect(yield* Effect.exit(makeRefreshSelfHostedSession(badEnv)("token")))
+
+			assert.throws(
+				() => clerkModeApi({ MAPLE_AUTH_MODE: "clrek", CLERK_SECRET_KEY: Option.none() }),
+				InvalidAuthModeError,
+			)
 		}),
 	)
 })

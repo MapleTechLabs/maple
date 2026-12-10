@@ -1,4 +1,4 @@
-import { bucketTimeline, computeBucketSecondsForRange } from "@maple/query-engine"
+import { bucketTimeline, computeBucketSecondsForRange, formatWarehouseDateTime } from "@maple/query-client"
 import { Array as Arr, Option, String as Str } from "effect"
 
 const TINYBIRD_DATETIME_RE = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})(\.\d+)?$/
@@ -25,6 +25,17 @@ export function firstFullBucketIso(startTime: string | undefined, bucketSeconds:
 	const startMs = toEpochMs(startTime)
 	if (Number.isNaN(startMs)) return null
 	return new Date(ceilToBucketMs(startMs, bucketSeconds)).toISOString()
+}
+
+/** Default trailing 24-hour warehouse window in ClickHouse datetime format. */
+export const default24hTimeRange = (nowMillis: number) => ({
+	startTime: formatWarehouseDateTime(nowMillis - 24 * 60 * 60 * 1000),
+	endTime: formatWarehouseDateTime(nowMillis),
+})
+
+/** Sort bucketed warehouse rows chronologically by their `bucket` timestamp string. */
+export function sortByBucket<T extends { readonly bucket: string }>(rows: ReadonlyArray<T>): T[] {
+	return Arr.sort(rows, (left: T, right: T) => Str.localeCompare(right.bucket)(left.bucket))
 }
 
 /**

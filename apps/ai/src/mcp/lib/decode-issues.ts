@@ -153,6 +153,7 @@ export const normalizeArguments = (
 	aliases: Readonly<Record<string, string>> = {},
 	enums: ReadonlyMap<string, ReadonlyArray<unknown>> = new Map(),
 	nowMs?: number,
+	ignored: ReadonlyArray<string> = [],
 ): NormalizedArguments => {
 	if (!isPlainObject(input)) return { args: input, renamed: [], unknown: [] }
 	const knownSet = new Set(known)
@@ -166,6 +167,8 @@ export const normalizeArguments = (
 			args[key] = canonicalEnumValue(value, enums.get(key))
 			continue
 		}
+		// A sibling tool's parameter that cannot change this tool's answer: dropped, not reported.
+		if (ignored.includes(key)) continue
 		// Before aliases: `since: "24h"` is a lookback, `since: "2026-11-01 00:00:00"` the alias.
 		const lookbackMs = nowMs === undefined ? undefined : lookbackDurationMs(key, value, knownSet)
 		if (lookbackMs !== undefined) {

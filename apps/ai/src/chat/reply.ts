@@ -10,7 +10,7 @@ import {
 import { type Cause, Effect, Schema } from "effect"
 import { Tool, Toolkit } from "effect/ai"
 import { MapleToolFailure, summarizeToolFailure } from "../mcp/tools/llm-tools"
-import { toolHandlersWithContent } from "../platform/genai-spans"
+import { toolHandlersWithContent } from "@maple/ai-platform/genai-spans"
 import { type CompletionRun, type RunCompletion, SUBMIT_REPLY } from "./completion"
 
 export const PROPOSE_EDIT = "propose_edit"
@@ -82,6 +82,7 @@ export const replyCompletion = (origin: ChatTurnOrigin, writes: ReplyWrites) => 
 					[PROPOSE_EDIT]: (edit: PrReviewEditSubmission) =>
 						writes.stageEdit(edit).pipe(Effect.catchCause(asToolFailure(PROPOSE_EDIT))),
 				},
+				run.content,
 				run.sessionAttributes,
 			),
 			submitted: () => submitted,

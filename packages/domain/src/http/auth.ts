@@ -1,8 +1,14 @@
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
 import { Schema } from "effect"
 import { OrgId, UserId } from "@maple/primitives"
-import { Authorization, SessionAuthorization, TenantSchema, UnauthorizedError } from "./current-tenant"
-import { AnalystAccess } from "./analyst-access"
+import {
+	Authorization,
+	SessionAuthorization,
+	SessionTenantResponse,
+	UnauthorizedError,
+} from "./current-tenant"
+import { EndpointAccess, requires } from "./endpoint-access"
+import { PublicProduct } from "../product"
 
 export class CliDeviceStartRequest extends Schema.Class<CliDeviceStartRequest>("CliDeviceStartRequest")({
 	deviceName: Schema.String,
@@ -179,6 +185,16 @@ export class SelfHostedInvalidPasswordError extends Schema.TaggedError<SelfHoste
 	{ httpApiStatus: 401 },
 ) {}
 
+/** Too many root-password attempts from one client; `retryAfterSeconds` is also sent as Retry-After. */
+export class SelfHostedLoginRateLimitError extends Schema.TaggedError<SelfHostedLoginRateLimitError>()(
+	"@maple/http/errors/SelfHostedLoginRateLimitError",
+	{
+		message: Schema.String,
+		retryAfterSeconds: Schema.Number,
+	},
+	{ httpApiStatus: 429 },
+) {}
+
 export class PreviewSignInStatusResponse extends Schema.Class<PreviewSignInStatusResponse>(
 	"PreviewSignInStatusResponse",
 )({
@@ -212,12 +228,21 @@ export class PreviewSignInUnavailableError extends Schema.TaggedError<PreviewSig
 	{ httpApiStatus: 503 },
 ) {}
 
+/** The products besides Maple, public fields only: the sign-in page brands and returns to them. */
+export class PublicProductsResponse extends Schema.Class<PublicProductsResponse>("PublicProductsResponse")({
+	products: Schema.Array(PublicProduct),
+}) {}
+
 export class AuthPublicApiGroup extends HttpApiGroup.make("authPublic")
 	.add(
 		HttpApiEndpoint.post("login", "/login", {
 			payload: SelfHostedLoginRequest,
 			success: SelfHostedLoginResponse,
-			error: [SelfHostedAuthDisabledError, SelfHostedInvalidPasswordError],
+			error: [
+				SelfHostedAuthDisabledError,
+				SelfHostedInvalidPasswordError,
+				SelfHostedLoginRateLimitError,
+			],
 		}),
 	)
 	.add(
@@ -244,7 +269,18 @@ export class AuthPublicApiGroup extends HttpApiGroup.make("authPublic")
 		HttpApiEndpoint.post("previewSignIn", "/preview/sign-in", {
 			payload: PreviewSignInRequest,
 			success: PreviewSignInResponse,
-			error: [PreviewSignInDisabledError, PreviewSignInInvalidKeyError, PreviewSignInUnavailableError],
+			error: [
+				PreviewSignInDisabledError,
+				PreviewSignInInvalidKeyError,
+				PreviewSignInUnavailableError,
+				SelfHostedLoginRateLimitError,
+			],
+		}),
+	)
+	// Unauthenticated and cacheable: the sign-in page reads it before there is a session.
+	.add(
+		HttpApiEndpoint.get("listProducts", "/products", {
+			success: PublicProductsResponse,
 		}),
 	)
 	.prefix("/api/auth") {}
@@ -252,8 +288,8 @@ export class AuthPublicApiGroup extends HttpApiGroup.make("authPublic")
 export class AuthApiGroup extends HttpApiGroup.make("auth")
 	.add(
 		HttpApiEndpoint.get("session", "/session", {
-			success: TenantSchema,
-		}),
+			success: SessionTenantResponse,
+		}).annotate(EndpointAccess, "personal"),
 	)
 	// Renewal for self-hosted sessions, whose tokens are deliberately short-lived.
 	// It sits in the authenticated group because the presented token IS the
@@ -265,13 +301,13 @@ export class AuthApiGroup extends HttpApiGroup.make("auth")
 		HttpApiEndpoint.post("sessionRefresh", "/session/refresh", {
 			success: SelfHostedLoginResponse,
 			error: [SelfHostedAuthDisabledError, UnauthorizedError],
-		}).annotate(AnalystAccess, "personal"),
+		}).annotate(EndpointAccess, "personal"),
 	)
 	.add(
 		HttpApiEndpoint.delete("cliSessionRevoke", "/cli/session", {
 			success: CliDeviceActionResponse,
 			error: [CliDeviceConflictError, CliDevicePersistenceError],
-		}).annotate(AnalystAccess, "personal"),
+		}).annotate(EndpointAccess, "personal"),
 	)
 	.prefix("/api/auth")
 	.middleware(Authorization) {}
@@ -280,17 +316,21 @@ export class AuthApiGroup extends HttpApiGroup.make("auth")
  * Login approvals: each approve mints a credential for the signed-in user, so
  * these accept only a human session, never an API key (`SessionAuthorization`).
  */
+// A pending login's user code approves a CLI session. As a `Redacted` param, server spans,
+// request logs and client errors record it as `REDACTED` with no `RedactedNames` entry.
+const CliUserCodeParams = { userCode: Schema.Redacted(Schema.String) }
+
 export class AuthSessionApiGroup extends HttpApiGroup.make("authSession")
 	.add(
 		HttpApiEndpoint.get("cliDeviceInspect", "/cli/device/:userCode", {
-			params: { userCode: Schema.String },
+			params: CliUserCodeParams,
 			success: CliDeviceInfoResponse,
 			error: [CliDeviceNotFoundError, CliDeviceExpiredError, CliDevicePersistenceError],
-		}),
+		}).annotate(EndpointAccess, "personal"),
 	)
 	.add(
 		HttpApiEndpoint.post("cliDeviceApprove", "/cli/device/:userCode/approve", {
-			params: { userCode: Schema.String },
+			params: CliUserCodeParams,
 			success: CliDeviceActionResponse,
 			error: [
 				CliDeviceNotFoundError,
@@ -298,11 +338,11 @@ export class AuthSessionApiGroup extends HttpApiGroup.make("authSession")
 				CliDeviceConflictError,
 				CliDevicePersistenceError,
 			],
-		}).annotate(AnalystAccess, "personal"),
+		}).annotate(EndpointAccess, requires("devices:connect")),
 	)
 	.add(
 		HttpApiEndpoint.post("cliDeviceDeny", "/cli/device/:userCode/deny", {
-			params: { userCode: Schema.String },
+			params: CliUserCodeParams,
 			success: CliDeviceActionResponse,
 			error: [
 				CliDeviceNotFoundError,
@@ -310,7 +350,7 @@ export class AuthSessionApiGroup extends HttpApiGroup.make("authSession")
 				CliDeviceConflictError,
 				CliDevicePersistenceError,
 			],
-		}).annotate(AnalystAccess, "personal"),
+		}).annotate(EndpointAccess, "personal"),
 	)
 	.add(
 		HttpApiEndpoint.get("mcpOAuthAuthorizationInspect", "/mcp/oauth/authorization/:requestId", {
@@ -321,7 +361,7 @@ export class AuthSessionApiGroup extends HttpApiGroup.make("authSession")
 				McpOAuthAuthorizationExpiredError,
 				McpOAuthPersistenceError,
 			],
-		}),
+		}).annotate(EndpointAccess, "personal"),
 	)
 	.add(
 		HttpApiEndpoint.post("mcpOAuthAuthorizationApprove", "/mcp/oauth/authorization/:requestId/approve", {
@@ -333,7 +373,7 @@ export class AuthSessionApiGroup extends HttpApiGroup.make("authSession")
 				McpOAuthAuthorizationConflictError,
 				McpOAuthPersistenceError,
 			],
-		}).annotate(AnalystAccess, "personal"),
+		}).annotate(EndpointAccess, requires("devices:connect")),
 	)
 	.add(
 		HttpApiEndpoint.post("mcpOAuthAuthorizationDeny", "/mcp/oauth/authorization/:requestId/deny", {
@@ -345,7 +385,7 @@ export class AuthSessionApiGroup extends HttpApiGroup.make("authSession")
 				McpOAuthAuthorizationConflictError,
 				McpOAuthPersistenceError,
 			],
-		}).annotate(AnalystAccess, "personal"),
+		}).annotate(EndpointAccess, "personal"),
 	)
 	.prefix("/api/auth")
 	.middleware(SessionAuthorization) {}

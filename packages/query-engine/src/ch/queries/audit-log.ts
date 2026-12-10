@@ -23,6 +23,8 @@ export interface AuditLogEntriesOpts {
 	readonly requestId?: boolean
 	readonly since?: boolean
 	readonly until?: boolean
+	/** Keyset cursor: only entries that sort after `beforeOccurredAt` / `beforeId`, newest first. */
+	readonly before?: boolean
 	/**
 	 * Leave out actions ending in any of these (`.read`, `.called`), before the
 	 * limit. Fixed by the caller's code, never request input: they are inlined.
@@ -42,35 +44,37 @@ const endsWithAny = (action: CH.Expr<string>, suffixes: ReadonlyArray<string>) =
 	CH.or(...Arr.map(suffixes, (suffix) => endsWith(action, suffix)))
 
 /**
- * One org's audit log, newest first, offset-paginated. Pinned to the managed
- * route: the table is written through `ingest` and does not exist in a BYO
- * ClickHouse. A redelivered entry ReplacingMergeTree has not merged yet can
- * appear twice here; the service collapses it by id.
+ * One org's audit log, newest first, deduplicated in SQL before pagination.
+ * Pinned to the managed route: the table is written through `ingest` and does
+ * not exist in a BYO ClickHouse. `GROUP BY occurredAt, id` collapses unmerged
+ * `ReplacingMergeTree` duplicates before `LIMIT`/`OFFSET` (the managed
+ * warehouse refuses `FINAL`), so a redelivered event never consumes a lookahead
+ * slot and cuts pagination short.
  */
 export function auditLogEntriesQuery(opts: AuditLogEntriesOpts) {
 	return from(Datasources.auditLog)
 		.select(($) => ({
 			id: $.Id,
 			occurredAt: $.OccurredAt,
-			recordedAt: $.RecordedAt,
-			actorType: $.ActorType,
-			userId: $.UserId,
-			apiKeyId: $.ApiKeyId,
-			actorId: $.ActorId,
-			actorLabel: $.ActorLabel,
-			affectedUserId: $.AffectedUserId,
-			source: $.Source,
-			action: $.Action,
-			outcome: $.Outcome,
-			denialReason: $.DenialReason,
-			resourceType: $.ResourceType,
-			resourceId: $.ResourceId,
-			changedFields: $.ChangedFields,
-			changes: $.Changes,
-			metadata: $.Metadata,
-			requestId: $.RequestId,
-			originIp: $.OriginIp,
-			originCountry: $.OriginCountry,
+			recordedAt: CH.max_($.RecordedAt),
+			actorType: CH.argMax($.ActorType, $.RecordedAt),
+			userId: CH.argMax($.UserId, $.RecordedAt),
+			apiKeyId: CH.argMax($.ApiKeyId, $.RecordedAt),
+			actorId: CH.argMax($.ActorId, $.RecordedAt),
+			actorLabel: CH.argMax($.ActorLabel, $.RecordedAt),
+			affectedUserId: CH.argMax($.AffectedUserId, $.RecordedAt),
+			source: CH.argMax($.Source, $.RecordedAt),
+			action: CH.argMax($.Action, $.RecordedAt),
+			outcome: CH.argMax($.Outcome, $.RecordedAt),
+			denialReason: CH.argMax($.DenialReason, $.RecordedAt),
+			resourceType: CH.argMax($.ResourceType, $.RecordedAt),
+			resourceId: CH.argMax($.ResourceId, $.RecordedAt),
+			changedFields: CH.argMax($.ChangedFields, $.RecordedAt),
+			changes: CH.argMax($.Changes, $.RecordedAt),
+			metadata: CH.argMax($.Metadata, $.RecordedAt),
+			requestId: CH.argMax($.RequestId, $.RecordedAt),
+			originIp: CH.argMax($.OriginIp, $.RecordedAt),
+			originCountry: CH.argMax($.OriginCountry, $.RecordedAt),
 		}))
 		.where(($) => [
 			$.OrgId.eq(orgIdParam),
@@ -91,6 +95,13 @@ export function auditLogEntriesQuery(opts: AuditLogEntriesOpts) {
 			CH.whenTrue(!!opts.requestId, () => $.RequestId.eq(param.string("requestId"))),
 			CH.whenTrue(!!opts.since, () => $.OccurredAt.gte(param.dateTime("since"))),
 			CH.whenTrue(!!opts.until, () => $.OccurredAt.lte(param.dateTime("until"))),
+			CH.whenTrue(!!opts.before, () =>
+				$.OccurredAt.lt(param.dateTime("beforeOccurredAt")).or(
+					$.OccurredAt.eq(param.dateTime("beforeOccurredAt")).and(
+						$.Id.lt(param.string("beforeId")),
+					),
+				),
+			),
 			opts.excludeActionSuffixes !== undefined && opts.excludeActionSuffixes.length > 0
 				? opts.keepDeniedExcluded === true
 					? CH.or(CH.not(endsWithAny($.Action, opts.excludeActionSuffixes)), $.Outcome.eq("denied"))
@@ -100,6 +111,7 @@ export function auditLogEntriesQuery(opts: AuditLogEntriesOpts) {
 				? endsWithAny($.Action, opts.onlyActionSuffixes)
 				: undefined,
 		])
+		.groupBy("occurredAt", "id")
 		.orderBy(["occurredAt", "desc"], ["id", "desc"])
 		.limit(opts.limit)
 		.offset(opts.offset)

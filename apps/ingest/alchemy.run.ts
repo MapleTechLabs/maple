@@ -2,8 +2,12 @@ import { existsSync } from "node:fs"
 import { resolve } from "node:path"
 import * as AWS from "@alchemy.run/aws"
 import * as Output from "alchemy/Output"
+import * as RemovalPolicy from "alchemy/RemovalPolicy"
+import * as Config from "effect/Config"
+import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
+import { FetchHttpClient } from "effect/http"
 import { ecsSecrets, pgUrlRequireSsl, resolveAwsRegion } from "@maple/infra/aws"
 import { cloudflareIpv4Ranges, issueRegionalCertificate, publishProxiedCname } from "@maple/infra/acm"
 import type { MapleDbLogin, MapleRegion, MapleStackContext, MapleStage } from "@maple/infra/cloudflare"
@@ -16,11 +20,19 @@ import {
 import { r2BucketCredentials } from "@maple/infra/r2-credentials"
 // Only the primitives: these values feed ECS `env:` and Secrets Manager, not Worker bindings.
 import { commitShaEnv, optionalPlain, requiredPlain } from "@maple/infra/env"
-import { resolveAs } from "@maple/infra/secret-guard"
+import { resolveAs, resolveDerived } from "@maple/infra/secret-guard"
+import {
+	CH_PASSWORD_SLOT_KEYS_ENV,
+	clickHousePasswordSlotKeys,
+	warehouseTokenByName,
+} from "@maple/infra/secret-slot-keys"
+import { INGEST_APPEND_TOKEN } from "@maple/domain/tinybird/ingest-token"
 import { createIngestCollector } from "./alchemy/collector.ts"
-import { ingestPgUrl, ingestSecrets } from "./alchemy/secrets.ts"
+import { ec2UserData, HOST_IDENTITY_HOST_DIR, WAL_HOST_DIR } from "./alchemy/ec2-user-data.ts"
+import { ingestSecrets, ingestSlotKeyMasters, ingestWarehouseAdminToken } from "./alchemy/secrets.ts"
 import { blockedIngestKeysEnv, blockIngestKeysAtEdge } from "./alchemy/edge-block.ts"
 import { gatewayTuningEnv } from "./alchemy/gateway-env.ts"
+import { walKeyPolicy } from "./alchemy/wal-key.ts"
 
 /** Compiled ahead of time by CI so the image build is a COPY. Absent on a dev machine. */
 const PREBUILT_BINARY = "apps/ingest/dist/maple-ingest"
@@ -62,39 +74,14 @@ const WAL_SHARDS = 4
 /** Where the gateway keeps its WAL inside the container (the binary's default `INGEST_QUEUE_DIR`). */
 const WAL_CONTAINER_DIR = "/var/lib/maple-ingest/wal"
 
-/** The host's instance-store NVMe (mounted by `ec2UserData`) or a root-volume directory. */
-const WAL_HOST_DIR = "/mnt/wal"
-
-/**
- * Boot script for a gateway host (ECS-optimized AL2023). An instance-store host mounts the
- * NVMe at WAL_HOST_DIR and only THEN joins the cluster, so a host whose disk did not come
- * up never gets a task. The S3 tier covers the disk being wiped on replace.
- */
-const ec2UserData = (clusterName: string, disk: "instance-store" | "root-volume") => `#!/bin/bash
-set -euxo pipefail
-
-mkdir -p ${WAL_HOST_DIR}
-${
-	disk === "instance-store"
-		? `disk=$(ls /dev/disk/by-id/nvme-Amazon_EC2_NVMe_Instance_Storage_* | grep -v -- -part | head -n1)
-mkfs.xfs -f "$disk"
-echo "UUID=$(blkid -s UUID -o value "$disk") ${WAL_HOST_DIR} xfs noatime,nofail 0 2" >> /etc/fstab
-mount ${WAL_HOST_DIR}`
-		: ""
-}
-
-cat >> /etc/ecs/ecs.config <<'CONFIG'
-ECS_CLUSTER=${clusterName}
-ECS_ENABLE_TASK_IAM_ROLE_NETWORK_HOST=true
-ECS_CONTAINER_STOP_TIMEOUT=120s
-CONFIG
-`
+/** Where the gateway reads instance facts (`INGEST_HOST_IDENTITY_FILE`, `src/host_identity.rs`). */
+const HOST_IDENTITY_CONTAINER_DIR = "/etc/maple-ingest"
 
 export interface CreateMapleIngestOptions extends Pick<MapleStackContext, "stage" | "region" | "profile"> {
 	/** The public hostname (`domains.ingest`). Every stage that deploys a fleet has one. */
 	hostname: string
-	/** The declared database's gateway login; a stage without one reads `MAPLE_INGEST_PG_URL` instead. */
-	dbLogin?: MapleDbLogin
+	/** The declared database's gateway login. */
+	dbLogin: MapleDbLogin
 }
 
 /**
@@ -155,6 +142,9 @@ export const createMapleIngest = ({ stage, region, hostname, profile, dbLogin }:
 				cidrIpv4: cidr,
 				description: "OTLP over HTTPS from Cloudflare",
 			})),
+			// Stage 1 of ALB egress tightening: standalone rules below install explicit HTTP/gRPC
+			// egress to `instanceSecurityGroup` first without revoking the default egress rule
+			// mid-apply; once live, a follow-up apply sets `egress: []` to drop the broad rule.
 		})
 
 		// Host networking: an awsvpc task on EC2 cannot take a public IP, and without
@@ -184,6 +174,28 @@ export const createMapleIngest = ({ stage, region, hostname, profile, dbLogin }:
 					description: "ALB to gateway OTLP/gRPC",
 				},
 			],
+		})
+
+		// Standalone egress rules break the circular dependency between the ALB and host groups.
+		yield* AWS.EC2.SecurityGroupRule("ingest-alb-egress-http", {
+			group: albSecurityGroup,
+			type: "egress",
+			ipProtocol: "tcp",
+			fromPort: INGEST_PORT,
+			toPort: INGEST_PORT,
+			referencedGroupId: instanceSecurityGroup.groupId,
+			description: "ALB to gateway",
+			tags,
+		})
+		yield* AWS.EC2.SecurityGroupRule("ingest-alb-egress-grpc", {
+			group: albSecurityGroup,
+			type: "egress",
+			ipProtocol: "tcp",
+			fromPort: INGEST_GRPC_PORT,
+			toPort: INGEST_GRPC_PORT,
+			referencedGroupId: instanceSecurityGroup.groupId,
+			description: "ALB to gateway OTLP/gRPC",
+			tags,
 		})
 
 		// ECS agent registration, ECR pulls and logs, plus Session Manager instead of SSH.
@@ -226,6 +238,10 @@ export const createMapleIngest = ({ stage, region, hostname, profile, dbLogin }:
 			securityGroupIds: [instanceSecurityGroup.groupId],
 			instanceProfileName: instanceProfile.instanceProfileName,
 			associatePublicIpAddress: true,
+			// IMDSv2 only: a forged request from inside the gateway (SSRF) cannot read the instance
+			// role, and hop limit 1 keeps it off any bridge-networked container. The host-networked
+			// gateway is kept off by the boot script's firewall unit (`ec2UserData`).
+			metadataOptions: { httpTokens: "required", httpPutResponseHopLimit: 1, httpEndpoint: "enabled" },
 			userData: ec2UserData(clusterName, WAL_STORAGE[instanceType].disk),
 			tags,
 		})
@@ -241,12 +257,15 @@ export const createMapleIngest = ({ stage, region, hostname, profile, dbLogin }:
 			maxSize: maxTasks * 2,
 			healthCheckType: "EC2",
 			healthCheckGracePeriod: "2 minutes",
+			// Required by `managedTerminationProtection: "ENABLED"` on the capacity provider so
+			// scale-in never terminates a host while its gateway task still holds WAL backlog.
+			newInstancesProtectedFromScaleIn: true,
 			// ECS stamps this tag on adoption, and alchemy converges tags to the declared set.
 			tags: { ...tags, AmazonECSManaged: "" },
 		})
 
-		// Managed draining: a scale-in drains the host's task first, and its SIGTERM
-		// path empties the WAL (shutdown drain, then the S3 tier).
+		// Managed draining + termination protection: scale-in never terminates a host with a live
+		// task, and draining triggers SIGTERM so the WAL flushes (then falls back to the S3 tier).
 		const capacityProvider = yield* AWS.ECS.CapacityProvider("ingest-ec2-capacity", {
 			name: name("ingest-ec2"),
 			autoScalingGroupArn: autoScalingGroup.autoScalingGroupArn,
@@ -257,7 +276,7 @@ export const createMapleIngest = ({ stage, region, hostname, profile, dbLogin }:
 				maximumScalingStepSize: 2,
 				instanceWarmupPeriod: 120,
 			},
-			managedTerminationProtection: "DISABLED",
+			managedTerminationProtection: "ENABLED",
 			managedDraining: "ENABLED",
 			tags,
 		})
@@ -271,18 +290,42 @@ export const createMapleIngest = ({ stage, region, hostname, profile, dbLogin }:
 		const secret = ecsSecrets(name("ingest"), tags)
 
 		const secrets = yield* resolveAs("ingest", ingestSecrets)
-		const tinybirdToken = yield* secret("tinybird-token", secrets.tinybirdToken)
+		// Append-only on the datasources the gateway and collector write (`withIngestAppendToken`).
+		const tinybirdHost = yield* requiredPlain("TINYBIRD_HOST")
+		const tinybirdToken = yield* resolveDerived("ingest", ingestWarehouseAdminToken, (admin) =>
+			warehouseTokenByName(tinybirdHost, admin, INGEST_APPEND_TOKEN),
+		).pipe(
+			// @effect-diagnostics-next-line strictEffectProvide:off -- one plan-time lookup, its own client
+			Effect.provide(FetchHttpClient.layer),
+			// No such token means the warehouse project was not deployed first: fail the deploy as config.
+			Effect.catchTag("@maple/infra/ScopedTokenLookupError", (error) =>
+				Effect.fail(
+					new Config.ConfigError(
+						new ConfigProvider.SourceError({
+							message: `${error.tokenName}: ${error.message}. Deploy the warehouse project before ingest.`,
+						}),
+					),
+				),
+			),
+			Effect.flatMap((derived) => secret("tinybird-ingest-append-token", derived.value)),
+		)
 		// NOT `MAPLE_PG_URL`: that is the migration admin's URL. The gateway reads
 		// ingest keys through the pooler as its own role.
-		const pgUrl = dbLogin
-			? yield* secret("maple-pg-url", pgUrlRequireSsl(dbLogin.url))
-			: yield* resolveAs("ingest", ingestPgUrl).pipe(
-					Effect.flatMap((url) => secret("maple-pg-url", url)),
-				)
-		const keyEncryptionKey = yield* secret("ingest-key-encryption-key", secrets.keyEncryptionKey)
-		const keyDecryptionKeys = Option.isSome(secrets.keyDecryptionKeys)
-			? yield* secret("ingest-key-decryption-keys", secrets.keyDecryptionKeys.value)
-			: undefined
+		const pgUrl = yield* secret("maple-pg-url", pgUrlRequireSsl(dbLogin.url))
+		// Only the subkeys for the one slot the gateway opens, derived here from the master keys.
+		const chPasswordSlotKeys = yield* resolveDerived(
+			"ingest",
+			ingestSlotKeyMasters,
+			clickHousePasswordSlotKeys,
+		).pipe(
+			// A malformed master key is bad config: fail the deploy as one.
+			Effect.catchTag("@maple/infra/SlotKeyDerivationError", (error) =>
+				Effect.fail(
+					new Config.ConfigError(new ConfigProvider.SourceError({ message: error.message })),
+				),
+			),
+			Effect.flatMap((derived) => secret("ingest-ch-password-slot-keys", derived.value)),
+		)
 		const keyLookupHmacKey = yield* secret("ingest-key-lookup-hmac-key", secrets.keyLookupHmacKey)
 		const autumnSecret = Option.isSome(secrets.autumnSecretKey)
 			? yield* secret("autumn-secret-key", secrets.autumnSecretKey.value)
@@ -320,31 +363,9 @@ export const createMapleIngest = ({ stage, region, hostname, profile, dbLogin }:
 
 		// Durability tier for the WAL (`apps/ingest/src/wal_store.rs`): sealed,
 		// unexported segments, claimed by the next task if their owner dies.
-		// Named up front so the env var below is a plain string.
+		// Named up front so the env var and the IAM policy below are plain strings.
 		const walBucketName = name("ingest-wal")
-		const walSegments = yield* AWS.S3.Bucket("ingest-wal-segments", {
-			bucketName: walBucketName,
-			// Backstop for segments whose delete was lost.
-			lifecycleRules: [
-				{
-					ID: "expire-wal-segments",
-					Status: "Enabled",
-					Filter: { Prefix: "wal/" },
-					Expiration: { Days: 7 },
-					AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 },
-				},
-			],
-			publicAccessBlock: {
-				blockPublicAcls: true,
-				blockPublicPolicy: true,
-				ignorePublicAcls: true,
-				restrictPublicBuckets: true,
-			},
-			encryption: { sseAlgorithm: "AES256" },
-			forceDestroy: true,
-			tags,
-		})
-
+		const walBucketArn = `arn:aws:s3:::${walBucketName}`
 		// Its own logical id: alchemy keys resources by id alone, and a repeat id
 		// silently returns the first registration. Keep these policies without a
 		// `description`: changing one replaces the policy under the same name, and the
@@ -357,12 +378,12 @@ export const createMapleIngest = ({ stage, region, hostname, profile, dbLogin }:
 					{
 						Effect: "Allow",
 						Action: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
-						Resource: [Output.map(walSegments.bucketArn, (arn) => `${arn}/wal/*`)],
+						Resource: [`${walBucketArn}/wal/*`],
 					},
 					{
 						Effect: "Allow",
 						Action: ["s3:ListBucket"],
-						Resource: [walSegments.bucketArn],
+						Resource: [walBucketArn],
 						Condition: { StringLike: { "s3:prefix": ["wal/*"] } },
 					},
 				],
@@ -411,11 +432,37 @@ export const createMapleIngest = ({ stage, region, hostname, profile, dbLogin }:
 			placementConstraints: [{ type: "distinctInstance" }],
 			cpu: taskSize.cpu,
 			memory: taskSize.memory,
-			volumes: [{ name: "wal", host: { sourcePath: WAL_HOST_DIR } }],
+			volumes: [
+				{ name: "wal", host: { sourcePath: WAL_HOST_DIR } },
+				{ name: "host-identity", host: { sourcePath: HOST_IDENTITY_HOST_DIR } },
+			],
 			container: {
 				// The shutdown drain (`INGEST_SHUTDOWN_DRAIN_SECS`, default 90) must fit inside this.
 				stopTimeout: 120,
-				mountPoints: [{ sourceVolume: "wal", containerPath: WAL_CONTAINER_DIR }],
+				// Existing EC2 hosts carry root-owned `shard-*` lane directories under `/mnt/wal` from
+				// earlier root tasks. Start as uid 0 with only the minimal handover capabilities so
+				// `docker/entrypoint.sh` can chown `/var/lib/maple-ingest/wal` to uid 10001 and `exec`
+				// `setpriv` into 10001:10001 with all capabilities cleared (`--inh-caps=-all
+				// --bounding-set=-all --no-new-privs`). Once every host has cycled through
+				// `ec2-user-data.ts` (which chowns `/mnt/wal`), drop `user` and `capabilities.add` so
+				// ECS uses the image's `USER 10001:10001` default directly.
+				user: "0:0",
+				readonlyRootFilesystem: true,
+				linuxParameters: {
+					capabilities: {
+						drop: ["ALL"],
+						add: ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID", "SETPCAP"],
+					},
+				},
+				dockerSecurityOptions: ["no-new-privileges"],
+				mountPoints: [
+					{ sourceVolume: "wal", containerPath: WAL_CONTAINER_DIR },
+					{
+						sourceVolume: "host-identity",
+						containerPath: HOST_IDENTITY_CONTAINER_DIR,
+						readOnly: true,
+					},
+				],
 				// Replaces the mapping alchemy derives from `port`; host mode needs hostPort = containerPort.
 				portMappings: [INGEST_PORT, INGEST_GRPC_PORT].map((port) => ({
 					containerPort: port,
@@ -434,6 +481,11 @@ export const createMapleIngest = ({ stage, region, hostname, profile, dbLogin }:
 			// The conditionless rule is the listener's default action, the same ALB, listener
 			// and target group `true` composes. OTLP/gRPC paths go to a gRPC target group.
 			loadBalancer: {
+				sslPolicy: "ELBSecurityPolicy-TLS13-1-2-2021-06",
+				attributes: {
+					"routing.http.drop_invalid_header_fields.enabled": "true",
+					...(stage.kind === "prd" ? { "deletion_protection.enabled": "true" } : undefined),
+				},
 				rules: [
 					{},
 					{
@@ -446,10 +498,19 @@ export const createMapleIngest = ({ stage, region, hostname, profile, dbLogin }:
 			// `port` is the CONTAINER port; the listener defaults to 443 with a
 			// certificate. Do not set `listenerPort`: Cloudflare cannot proxy to 3474.
 			port: INGEST_PORT,
-			healthCheckPath: "/health",
+			// `/ready`, not `/health`: a task that has never reached the key store (bad credentials,
+			// wrong role) cannot authenticate a request, so a deploy of it must not go healthy. The
+			// flag only ever turns on, so a later database blip never fails a live task's check.
+			healthCheckPath: "/ready",
 			certificateArn: issuedCertificateArn,
-			// Covers the startup Postgres probe, which exits the process on failure.
+			// Covers the startup key store probe.
 			healthCheckGracePeriod: "60 seconds",
+			// A deploy whose tasks never go ready rolls back instead of replacing every healthy task.
+			deploymentConfiguration: {
+				minimumHealthyPercent: 100,
+				maximumPercent: 200,
+				deploymentCircuitBreaker: { enable: true, rollback: true },
+			},
 			// Old tasks stay scale-in protected for up to 15 minutes while the WAL drains,
 			// which outlasts alchemy's 10-minute default.
 			deploymentStabilizationTimeout: "25 minutes",
@@ -459,10 +520,7 @@ export const createMapleIngest = ({ stage, region, hostname, profile, dbLogin }:
 			secrets: {
 				TINYBIRD_TOKEN: tinybirdToken.secretArn,
 				MAPLE_PG_URL: pgUrl.secretArn,
-				MAPLE_INGEST_KEY_ENCRYPTION_KEY: keyEncryptionKey.secretArn,
-				...(keyDecryptionKeys
-					? { MAPLE_INGEST_KEY_DECRYPTION_KEYS: keyDecryptionKeys.secretArn }
-					: undefined),
+				[CH_PASSWORD_SLOT_KEYS_ENV]: chPasswordSlotKeys.secretArn,
 				MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY: keyLookupHmacKey.secretArn,
 				...(autumnSecret ? { AUTUMN_SECRET_KEY: autumnSecret.secretArn } : undefined),
 				...(replayR2Secret && replayR2AccessKeyId
@@ -481,20 +539,24 @@ export const createMapleIngest = ({ stage, region, hostname, profile, dbLogin }:
 				MAPLE_ENVIRONMENT: resolveDeploymentEnvironment(stage),
 				// Lets the unknown-key 401 name the other region's ingest URL.
 				...(stage.kind === "prd" && { MAPLE_REGION: region }),
-				TINYBIRD_HOST: yield* requiredPlain("TINYBIRD_HOST"),
+				TINYBIRD_HOST: tinybirdHost,
 				INGEST_KEY_STORE_BACKEND: "postgres",
 				// A replaced role changes the task definition, so the fleet rolls onto the
 				// new secret before alchemy deletes the old role.
-				...(dbLogin && { MAPLE_PG_ROLE_ID: dbLogin.id }),
+				MAPLE_PG_ROLE_ID: dbLogin.id,
 
 				// Trust `Cf-IPCountry` (fills `session_replays.Country`): the ALB admits only Cloudflare.
 				MAPLE_INGEST_TRUST_PROXY_GEO: "true",
+				// Canonical public URL of this ingest fleet (matches `packages/backend/src/platform/Env.ts`).
+				MAPLE_INGEST_PUBLIC_URL: `https://${hostname}`,
 
 				INGEST_QUEUE_MAX_BYTES: String(WAL_STORAGE[instanceType].maxBytes),
 				INGEST_WAL_SHARDS: String(WAL_SHARDS),
 				// The task role signs these requests; the S3 gateway endpoint keeps them private.
 				INGEST_WAL_S3_BUCKET: walBucketName,
 				INGEST_WAL_S3_REGION: resolveAwsRegion(region),
+				// Written by the boot script: the task itself cannot reach the metadata service.
+				INGEST_HOST_IDENTITY_FILE: `${HOST_IDENTITY_CONTAINER_DIR}/host-identity`,
 
 				...(replayBlobs
 					? {
@@ -515,7 +577,7 @@ export const createMapleIngest = ({ stage, region, hostname, profile, dbLogin }:
 				// Source token rps limits are split across this many tasks. The scaling
 				// floor, so a scaled-out fleet admits more rather than throttling below the limit.
 				INGEST_RATE_LIMIT_FLEET_SIZE: String(scaling?.min ?? desiredCount),
-				...(yield* blockedIngestKeysEnv),
+				...(yield* blockedIngestKeysEnv(region)),
 				// The org Maple's own telemetry is filed under. Required, no fallback.
 				MAPLE_INTERNAL_ORG_ID: yield* requiredPlain("MAPLE_INTERNAL_ORG_ID"),
 				// On wherever a stage is deployed whole and never rolled back to an older gateway; prd
@@ -530,10 +592,70 @@ export const createMapleIngest = ({ stage, region, hostname, profile, dbLogin }:
 			tags,
 		})
 
+		// The WAL's own key. Only the gateway's task role may encrypt or decrypt through S3 for
+		// this bucket; the account keeps administration so the key cannot be orphaned.
+		// Declared after the service because `AWS.ECS.Service` synthesizes the task role and only
+		// exposes `service.taskRoleArn` as an Output (keeping existing prod logical IDs intact).
+		const walKey = yield* AWS.KMS.Key("ingest-wal-key", {
+			description: `Maple ingest WAL segments (${walBucketName})`,
+			enableKeyRotation: true,
+			policy: Output.map(service.taskRoleArn, (taskRoleArn = "") =>
+				walKeyPolicy({
+					region: resolveAwsRegion(region),
+					bucketName: walBucketName,
+					taskRoleArn,
+				}),
+			),
+			tags,
+		}).pipe(RemovalPolicy.retain(stage.kind === "prd"))
+		yield* AWS.KMS.Alias("ingest-wal-key-alias", {
+			aliasName: `alias/${walBucketName}`,
+			targetKeyId: walKey.keyId,
+		})
+
+		yield* AWS.S3.Bucket("ingest-wal-segments", {
+			bucketName: walBucketName,
+			// Backstop for segments whose delete was lost.
+			lifecycleRules: [
+				{
+					ID: "expire-wal-segments",
+					Status: "Enabled",
+					Filter: { Prefix: "wal/" },
+					Expiration: { Days: 7 },
+					AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 },
+				},
+			],
+			publicAccessBlock: {
+				blockPublicAcls: true,
+				blockPublicPolicy: true,
+				ignorePublicAcls: true,
+				restrictPublicBuckets: true,
+			},
+			policy: [
+				{
+					Sid: "DenyInsecureTransport",
+					Effect: "Deny",
+					Principal: "*",
+					Action: ["s3:*"],
+					Resource: [walBucketArn, `${walBucketArn}/*`],
+					Condition: { Bool: { "aws:SecureTransport": "false" } },
+				},
+			],
+			// Objects written before the switch keep the encryption S3 recorded on each of them.
+			encryption: {
+				sseAlgorithm: "aws:kms",
+				kmsMasterKeyId: walKey.keyArn,
+				// One data key per bucket instead of a KMS call per object.
+				bucketKeyEnabled: true,
+			},
+			forceDestroy: stage.kind !== "prd",
+			tags,
+		}).pipe(RemovalPolicy.retain(stage.kind === "prd"))
+
 		// The public name, proxied through Cloudflare to the ALB.
 		yield* publishProxiedCname({ id: "ingest-public-cname", hostname, serviceUrl: service.url })
 
-		if (stage.kind === "prd" && region === "us") yield* blockIngestKeysAtEdge(stage)
+		if (stage.kind === "prd") yield* blockIngestKeysAtEdge(stage, region)
 
 		return {
 			// The ALB itself, behind the public hostname.

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "@effect/vitest"
-import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema } from "effect"
-import { FetchHttpClient, HttpRouter } from "effect/http"
+import { Array as Arr, ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema } from "effect"
+import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, ScrapeTargetId, UserId } from "@maple/domain/http"
 import { decodePublicId, MapleApiV2 } from "@maple/domain/http/v2"
@@ -9,7 +9,7 @@ import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/ba
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { Env } from "@maple/backend/platform/Env"
 import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
-import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
+import { AuditLogService, makeMemoryAuditLog } from "@maple/backend/services/audit/AuditLogService"
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
 import { AuthService } from "@maple/backend/services/auth/AuthService"
 import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
@@ -28,6 +28,7 @@ import {
 	Phase1ResourceStubsLayer,
 } from "./v2-test-support"
 import { IngestRuleService } from "@maple/backend/services/org/IngestRuleService"
+import { IngestRulePreviewService } from "@maple/backend/services/org/IngestRulePreviewService"
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import { HttpV2AttributeMappingsLive } from "./attribute-mappings.http"
 import { HttpV2IngestKeysLive } from "./ingest-keys.http"
@@ -88,6 +89,8 @@ const planetScaleStubs = Layer.mergeAll(
 		listOrganizations: die,
 		hasConnection: die,
 		connectedByUserId: die,
+		grantStatus: die,
+		markRevoked: die,
 		disconnect: die,
 	}),
 	Layer.succeed(SupabaseOAuthService, {
@@ -104,6 +107,7 @@ const planetScaleStubs = Layer.mergeAll(
 
 const makeHarness = () => {
 	const testDb = createTestDb(createdDbs)
+	const audit = makeMemoryAuditLog()
 	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
 	const warehouseLive = Layer.succeed(WarehouseQueryService, warehouseStub)
 	const scrapeTargetsLive = Layer.effect(ScrapeTargetsService, ScrapeTargetsService.make).pipe(
@@ -142,8 +146,13 @@ const makeHarness = () => {
 				HttpV2ScrapeTargetsLive,
 				HttpV2IngestRulesLive.pipe(
 					Layer.provide(
-						Layer.effect(IngestRuleService, IngestRuleService.make).pipe(
-							Layer.provide(OrganizationFeatureFlagsService.allEnabled),
+						Layer.mergeAll(
+							Layer.effect(IngestRuleService, IngestRuleService.make).pipe(
+								Layer.provide(OrganizationFeatureFlagsService.allEnabled),
+							),
+							Layer.effect(IngestRulePreviewService, IngestRulePreviewService.make).pipe(
+								Layer.provide(warehouseLive),
+							),
 						),
 					),
 				),
@@ -152,14 +161,17 @@ const makeHarness = () => {
 		Layer.provide(V2TransportErrorBoundaryLive),
 		Layer.provide(Phase1ResourceStubsLayer),
 		Layer.provideMerge(ApiAuthorizationV2Live),
-		Layer.provideMerge(AuditLogService.layerMemory),
+		Layer.provideMerge(Layer.succeed(AuditLogService, audit)),
 		Layer.provideMerge(ApiV2RateLimiterAllowAllLayer),
 		Layer.provideMerge(servicesLive),
 	)
 
-	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(routes, {
-		disableLogger: true,
-	})
+	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{
+			disableLogger: true,
+		},
+	)
 	const runtime = ManagedRuntime.make(servicesLive)
 
 	const request = async (
@@ -176,9 +188,9 @@ const makeHarness = () => {
 						: undefined),
 					...(options.body !== undefined ? { "content-type": "application/json" } : undefined),
 				},
-				body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+				...(options.body === undefined ? undefined : { body: JSON.stringify(options.body) }),
 			}),
-			Context.empty() as never,
+			Context.empty(),
 		)
 		const text = await response.text()
 		return { status: response.status, body: text.length > 0 ? JSON.parse(text) : null }
@@ -191,7 +203,19 @@ const makeHarness = () => {
 		runtime.runPromise(
 			Effect.gen(function* () {
 				const service = yield* ApiKeysService
-				return yield* service.create(ORG, USER, { name: "config-test", scopes })
+				return yield* service.create(ORG, USER, {
+					name: "config-test",
+					...(scopes === undefined ? undefined : { scopes }),
+				})
+			}),
+		)
+	/** A full-access key of another organization. */
+	const bootstrapOtherOrgKey = () =>
+		runtime.runPromise(
+			Effect.gen(function* () {
+				const service = yield* ApiKeysService
+				const otherOrg = Schema.decodeSync(OrgId)("org_config_e2e_other")
+				return yield* service.create(otherOrg, USER, { name: "config-test-other-org" })
 			}),
 		)
 	/** A key whose pinned roles make it a plain member rather than `root`. */
@@ -236,7 +260,9 @@ const makeHarness = () => {
 
 	return {
 		request,
+		auditEntries: () => Effect.runPromise(audit.list(ORG, { limit: 100, offset: 0 })),
 		bootstrapKey,
+		bootstrapOtherOrgKey,
 		bootstrapMemberKey,
 		seedScrapeChecks,
 		corruptScrapeDiscoveryConfig,
@@ -469,6 +495,62 @@ describe("v2 ingest_rules over HTTP", () => {
 		await harness.dispose()
 	})
 
+	it("previews a draft over the last 24 hours without saving it, and refuses an invalid one", async () => {
+		const harness = makeHarness()
+		const key = await harness.bootstrapKey()
+		const preview = await harness.request("POST", "/v2/ingest_rules/preview", {
+			token: key.secret,
+			body: {
+				signals: ["logs", "traces", "metrics"],
+				conditions: [{ field: "service_name", op: "eq", value: "legacy-cron" }],
+				action: { type: "drop", keep_percent: 0 },
+			},
+		})
+		expect(preview.status).toBe(200)
+		expect(preview.body).toMatchObject({
+			object: "ingest_rule_preview",
+			signals: [
+				{ signal: "logs", stored: 0, matched: 0, estimated_dropped: 0, services: [] },
+				{ signal: "traces", stored: 0, matched: 0, estimated_dropped: 0, services: [] },
+			],
+		})
+		const listed = await harness.request("GET", "/v2/ingest_rules", { token: key.secret })
+		expect(listed.body.data).toEqual([])
+		const suggested = await harness.request("GET", "/v2/ingest_rules/suggestions", { token: key.secret })
+		expect(suggested.status).toBe(200)
+		expect(suggested.body).toMatchObject({ object: "ingest_rule_suggestions", data: [] })
+		const invalid = await harness.request("POST", "/v2/ingest_rules/preview", {
+			token: key.secret,
+			body: {
+				signals: ["logs"],
+				conditions: [{ field: "body", op: "regex", value: "(?=x)" }],
+				action: { type: "drop", keep_percent: 0 },
+			},
+		})
+		expect(invalid.status).toBe(400)
+		expect(invalid.body.error.code).toBe("ingest_rule_invalid")
+		await harness.dispose()
+	})
+
+	it("refuses a preview to a key that cannot read the telemetry it counts", async () => {
+		const harness = makeHarness()
+		const key = await harness.bootstrapKey(["ingest_rules:read", "logs:read"])
+		const body = {
+			signals: ["logs", "traces"],
+			conditions: [{ field: "service_name", op: "eq", value: "api" }],
+			action: { type: "drop", keep_percent: 0 },
+		}
+		const refused = await harness.request("POST", "/v2/ingest_rules/preview", { token: key.secret, body })
+		expect(refused.status).toBe(403)
+		expect(refused.body.error.message).toContain('"traces:read"')
+		const logsOnly = await harness.request("POST", "/v2/ingest_rules/preview", {
+			token: key.secret,
+			body: { ...body, signals: ["logs"] },
+		})
+		expect(logsOnly.status).toBe(200)
+		await harness.dispose()
+	})
+
 	it("answers an invalid rule with 400 and every problem", async () => {
 		const harness = makeHarness()
 		const key = await harness.bootstrapKey()
@@ -526,6 +608,17 @@ describe("v2 ingest_keys over HTTP", () => {
 		})
 		expect(rolledPrivate.status).toBe(200)
 		expect(rolledPrivate.body.private_key).not.toBe(initial.body.private_key)
+
+		const auditEntries = await harness.auditEntries()
+		expect(Arr.map(auditEntries, (entry) => entry.action).sort()).toEqual([
+			"ingest_key.private_read",
+			"ingest_key.rolled",
+			"ingest_key.rolled",
+		])
+		const readEntry = Arr.findFirst(auditEntries, (entry) => entry.action === "ingest_key.private_read")
+		expect(readEntry._tag === "Some" && readEntry.value.actorLabel).toBe("config-test")
+		expect(JSON.stringify(auditEntries)).not.toContain(initial.body.private_key)
+		expect(JSON.stringify(auditEntries)).not.toContain(rolledPrivate.body.private_key)
 		await harness.dispose()
 	})
 
@@ -652,6 +745,111 @@ describe("v2 scrape_targets over HTTP", () => {
 		})
 		expect(after.status).toBe(200)
 		expect(after.body.url).toBe("https://example.com:1/metrics")
+		await harness.dispose()
+	})
+
+	it("shows the stored URL to a manager and hides its query values from readers", async () => {
+		const harness = makeHarness()
+		const adminKey = await harness.bootstrapKey()
+		const memberKey = await harness.bootstrapMemberKey()
+		const readKey = await harness.bootstrapKey(["scrape_targets:read"])
+		const stored = "https://example.com:1/metrics?token=s3cr3t&format=text"
+		const hidden = "https://example.com:1/metrics?token=[redacted]&format=[redacted]"
+
+		const created = await harness.request("POST", "/v2/scrape_targets", {
+			token: adminKey.secret,
+			body: { name: "tokenised", url: stored, target_type: "prometheus" },
+		})
+		expect(created.status).toBe(200)
+		expect(created.body.url).toBe(stored)
+		const path = `/v2/scrape_targets/${created.body.id}`
+
+		const asManager = await harness.request("GET", path, { token: adminKey.secret })
+		expect(asManager.body.url).toBe(stored)
+		const listedAsManager = await harness.request("GET", "/v2/scrape_targets", {
+			token: adminKey.secret,
+		})
+		expect(listedAsManager.body.data[0].url).toBe(stored)
+
+		// A member lacks the role; a read-scoped key holds the role but not the write scope.
+		for (const token of [memberKey.secret, readKey.secret]) {
+			const retrieved = await harness.request("GET", path, { token })
+			expect(retrieved.status).toBe(200)
+			expect(retrieved.body.url).toBe(hidden)
+			const listed = await harness.request("GET", "/v2/scrape_targets", { token })
+			expect(listed.body.data[0].url).toBe(hidden)
+		}
+		await harness.dispose()
+	})
+
+	it("answers 404 for another organization's target, on reads and on writes", async () => {
+		const harness = makeHarness()
+		const key = await harness.bootstrapKey()
+		const otherOrg = await harness.bootstrapOtherOrgKey()
+		const stored = "https://example.com:1/metrics?token=s3cr3t"
+		const created = await harness.request("POST", "/v2/scrape_targets", {
+			token: key.secret,
+			body: { name: "tokenised", url: stored, target_type: "prometheus" },
+		})
+		expect(created.status).toBe(200)
+		const path = `/v2/scrape_targets/${created.body.id}`
+
+		const listed = await harness.request("GET", "/v2/scrape_targets", { token: otherOrg.secret })
+		expect(listed.body.data).toEqual([])
+		for (const [method, target, body] of [
+			["GET", path, undefined],
+			["GET", `${path}/checks`, undefined],
+			["PATCH", path, { url: "https://example.org/metrics" }],
+			["POST", `${path}/probe`, undefined],
+			["DELETE", path, undefined],
+		] as const) {
+			const answer = await harness.request(method, target, {
+				token: otherOrg.secret,
+				...(body === undefined ? undefined : { body }),
+			})
+			expect([method, answer.status]).toEqual([method, 404])
+			expect(JSON.stringify(answer.body)).not.toContain("s3cr3t")
+		}
+
+		const after = await harness.request("GET", path, { token: key.secret })
+		expect(after.body.url).toBe(stored)
+		await harness.dispose()
+	})
+
+	it("refuses to save a URL that carries the hidden-value marker", async () => {
+		const harness = makeHarness()
+		const key = await harness.bootstrapKey()
+		const stored = "https://example.com:1/metrics?token=s3cr3t"
+		const hidden = "https://example.com:1/metrics?token=[redacted]"
+
+		const created = await harness.request("POST", "/v2/scrape_targets", {
+			token: key.secret,
+			body: { name: "tokenised", url: stored, target_type: "prometheus" },
+		})
+		expect(created.status).toBe(200)
+
+		const updated = await harness.request("PATCH", `/v2/scrape_targets/${created.body.id}`, {
+			token: key.secret,
+			body: { url: hidden },
+		})
+		expect(updated.status).toBe(400)
+		const lowerCased = await harness.request("PATCH", `/v2/scrape_targets/${created.body.id}`, {
+			token: key.secret,
+			body: { url: "https://example.com:1/metrics?token=%5bredacted%5d" },
+		})
+		expect(lowerCased.status).toBe(400)
+		const createdHidden = await harness.request("POST", "/v2/scrape_targets", {
+			token: key.secret,
+			body: { name: "copied", url: hidden, target_type: "prometheus" },
+		})
+		expect(createdHidden.status).toBe(400)
+
+		const after = await harness.request("GET", `/v2/scrape_targets/${created.body.id}`, {
+			token: key.secret,
+		})
+		expect(after.body.url).toBe(stored)
+		const list = await harness.request("GET", "/v2/scrape_targets", { token: key.secret })
+		expect(list.body.data).toHaveLength(1)
 		await harness.dispose()
 	})
 

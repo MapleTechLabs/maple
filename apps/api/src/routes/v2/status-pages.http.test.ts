@@ -9,16 +9,15 @@ import {
 	Array as Arr,
 	String as Str,
 } from "effect"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
-import { MapleApiV2, UptimeMonitorPublicId } from "@maple/domain/http/v2"
+import { MapleApiV2, StatusPagePublicId, UptimeMonitorPublicId } from "@maple/domain/http/v2"
 import { UptimeMonitorId, type StatusPageId } from "@maple/primitives"
-import { utcDay } from "@maple/domain/status-page"
+import { StatusPageKeys, statusPageAddress, utcDay } from "@maple/domain/status-page"
 import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
-import { DISABLED_ORGANIZATION_FEATURE_FLAGS } from "@maple/domain/organization-feature-flags"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import { StatusPagePublisher } from "@maple/backend/services/status-pages/StatusPagePublisher"
+import { StatusPageStore } from "@maple/backend/services/status-pages/StatusPageStore"
 import { StatusPagePublishDbError } from "@maple/backend/services/status-pages/publish-errors"
 import { Env } from "@maple/backend/platform/Env"
 import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
@@ -36,8 +35,12 @@ import { StatusPagesService } from "@maple/backend/services/status-pages/StatusP
 import { StatusPageSnapshotBuilder } from "@maple/backend/services/status-pages/StatusPageSnapshotBuilder"
 import { CloudflareCustomHostnames } from "@maple/backend/services/status-pages/CloudflareCustomHostnames"
 import { StatusPageCustomDomainsService } from "@maple/backend/services/status-pages/StatusPageCustomDomainsService"
+import { DnsTxtResolver } from "@maple/backend/platform/DnsTxtResolver"
 
-/** Custom domains over the Cloudflare test double; `cnameTarget: null` is a deployment without them. */
+/**
+ * Custom domains over the Cloudflare test double, with no ownership record published in DNS;
+ * `cnameTarget: null` is a deployment without them.
+ */
 const customDomainsLayer = (cnameTarget: string | null = "status-domains.maple.test") =>
 	Layer.effect(StatusPageCustomDomainsService, StatusPageCustomDomainsService.make).pipe(
 		Layer.provide(
@@ -48,6 +51,7 @@ const customDomainsLayer = (cnameTarget: string | null = "status-domains.maple.t
 				),
 			),
 		),
+		Layer.provide(Layer.succeed(DnsTxtResolver, { lookupTxt: () => Effect.succeed([]) })),
 	)
 
 /** `/v2/status_pages` and `/v2/status_page_incidents` over an embedded PGlite with the real service. */
@@ -93,8 +97,8 @@ const fakePublisher = (published: Array<StatusPageId>, options: { readonly fail?
 
 const makeHarness = (
 	publisher?: Layer.Layer<StatusPagePublisher>,
-	featureFlags: Layer.Layer<OrganizationFeatureFlagsService> = OrganizationFeatureFlagsService.allEnabled,
 	customDomains: ReturnType<typeof customDomainsLayer> = customDomainsLayer(),
+	store?: Layer.Layer<StatusPageStore>,
 ) => {
 	const testDb = createTestDb(createdDbs)
 	const audit = makeMemoryAuditLog()
@@ -114,12 +118,7 @@ const makeHarness = (
 		Layer.provide(
 			Layer.mergeAll(HttpV2StatusPagesLive, HttpV2StatusPageIncidentsLive).pipe(
 				Layer.provide(
-					Layer.mergeAll(
-						StatusPagesService.layer,
-						StatusPageSnapshotBuilder.layer,
-						featureFlags,
-						customDomains,
-					),
+					Layer.mergeAll(StatusPagesService.layer, StatusPageSnapshotBuilder.layer, customDomains),
 				),
 			),
 		),
@@ -129,8 +128,12 @@ const makeHarness = (
 		Layer.provideMerge(ApiV2RateLimiterAllowAllLayer),
 		Layer.provideMerge(servicesLive),
 		Layer.provideMerge(publisher ?? Layer.empty),
+		Layer.provideMerge(store ?? Layer.empty),
 	)
-	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(routes, { disableLogger: true })
+	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{ disableLogger: true },
+	)
 	const runtime = ManagedRuntime.make(servicesLive)
 
 	const request = async (method: string, path: string, token: string, body?: unknown) => {
@@ -141,9 +144,9 @@ const makeHarness = (
 					authorization: `Bearer ${token}`,
 					...(body !== undefined ? { "content-type": "application/json" } : undefined),
 				},
-				body: body === undefined ? undefined : JSON.stringify(body),
+				...(body === undefined ? undefined : { body: JSON.stringify(body) }),
 			}),
-			Context.empty() as never,
+			Context.empty(),
 		)
 		const text = await response.text()
 		return { status: response.status, body: text.length === 0 ? null : JSON.parse(text) }
@@ -177,18 +180,47 @@ const makeHarness = (
 const withHarness = (
 	body: (harness: ReturnType<typeof makeHarness>) => Promise<void>,
 	publisher?: Layer.Layer<StatusPagePublisher>,
-	featureFlags?: Layer.Layer<OrganizationFeatureFlagsService>,
 	customDomains?: ReturnType<typeof customDomainsLayer>,
+	store?: Layer.Layer<StatusPageStore>,
 ) =>
 	Effect.runPromise(
 		Effect.acquireUseRelease(
-			Effect.sync(() => makeHarness(publisher, featureFlags, customDomains)),
+			Effect.sync(() => makeHarness(publisher, customDomains, store)),
 			(harness) => Effect.promise(() => body(harness)),
 			(harness) => Effect.promise(() => harness.dispose()),
 		),
 	)
 
 describe("v2 status pages", () => {
+	it("takes a deleted page's address and its pre-per-org slug route off the edge", async () => {
+		const memory = await Effect.runPromise(StatusPageStore.makeInMemory)
+		await withHarness(
+			async (harness) => {
+				const { secret: token } = await harness.bootstrapKey()
+				const created = await harness.request("POST", "/v2/status_pages", token, {
+					name: "Acme",
+					slug: "acme-edge",
+				})
+				const pageId = Schema.decodeSync(StatusPagePublicId)(created.body.id)
+				const address = await Effect.runPromise(statusPageAddress(ORG, "acme-edge"))
+				await Effect.runPromise(
+					Effect.all([
+						memory.api.putRoutes(pageId, { address, hostnames: [] }),
+						memory.api.putRoutes(pageId, { address: "acme-edge", hostnames: [] }),
+					]),
+				)
+				const removed = await harness.request("DELETE", `/v2/status_pages/${created.body.id}`, token)
+				expect(removed.status).toBe(200)
+				const { kv } = await Effect.runPromise(memory.contents)
+				expect(kv.has(StatusPageKeys.slug(address))).toBe(false)
+				expect(kv.has(StatusPageKeys.slug("acme-edge"))).toBe(false)
+			},
+			undefined,
+			undefined,
+			Layer.succeed(StatusPageStore, memory.api),
+		)
+	})
+
 	it("creates, retrieves, updates and deletes a page", () =>
 		withHarness(async (harness) => {
 			const { secret: token } = await harness.bootstrapKey()
@@ -363,6 +395,21 @@ describe("v2 status pages", () => {
 				403,
 			)
 			expect((await harness.request("GET", path, member)).body.visibility).toBe("public")
+			// Refused inside the handler, and recorded like a refusal at the gate.
+			const denied = await harness.auditEntries("api.request")
+			expect(
+				Arr.map(denied, (entry) => [entry.outcome, entry.actorType, entry.source, entry.metadata]),
+			).toEqual(
+				expect.arrayContaining([
+					[
+						"denied",
+						"api_key",
+						"api",
+						{ method: "PUT", path: `${path}/password`, permission: "status_pages:access" },
+					],
+					["denied", "api_key", "api", { method: "PATCH", path, permission: "status_pages:edit" }],
+				]),
+			)
 
 			const short = await harness.request("PUT", `${path}/password`, engineer, { password: "short" })
 			expect(short.status).toBe(400)
@@ -588,56 +635,6 @@ describe("v2 status pages", () => {
 			)
 			expect(beforeStart.status).toBe(400)
 		}))
-
-	describe("statusPages rollout", () => {
-		const flagged = (statusPages: boolean) =>
-			OrganizationFeatureFlagsService.fixed({ ...DISABLED_ORGANIZATION_FEATURE_FLAGS, statusPages })
-
-		it("refuses every page and incident route with 403 status_pages_disabled when the org is out", () =>
-			withHarness(
-				async (harness) => {
-					const { secret: token } = await harness.bootstrapKey()
-					const calls = [
-						harness.request("GET", "/v2/status_pages", token),
-						harness.request("POST", "/v2/status_pages", token, {
-							name: "Acme",
-							slug: "acme-off",
-						}),
-						harness.request("POST", "/v2/status_pages/preview", token, {
-							name: "Acme",
-							slug: "acme",
-							components: [{ name: "Docs" }],
-						}),
-						harness.request("GET", "/v2/status_page_incidents", token),
-					]
-					for (const response of await Promise.all(calls)) {
-						expect(response.status).toBe(403)
-						expect(response.body.error).toMatchObject({ code: "status_pages_disabled" })
-					}
-				},
-				undefined,
-				flagged(false),
-			))
-
-		it("serves the routes once the org is in", () =>
-			withHarness(
-				async (harness) => {
-					const { secret: token } = await harness.bootstrapKey()
-					const created = await harness.request("POST", "/v2/status_pages", token, {
-						name: "Acme",
-						slug: "acme-on",
-					})
-					expect(created.status).toBe(200)
-					const listed = await harness.request("GET", "/v2/status_pages", token)
-					expect(listed.body.data.map((page: { id: string }) => page.id)).toEqual([created.body.id])
-					expect((await harness.request("GET", "/v2/status_page_incidents", token)).status).toBe(
-						200,
-					)
-				},
-				undefined,
-				flagged(true),
-			))
-	})
 
 	it("refuses page and component writes from members", () =>
 		withHarness(async (harness) => {
@@ -952,6 +949,10 @@ describe("v2 status pages", () => {
 				})
 				expect(draft.body.draft).toBe(true)
 				expect(published).toHaveLength(1)
+				// Publishing from the builder is audited as a publish; saving a draft is not.
+				const builderPublishes = await harness.auditEntries("status_page.published")
+				expect(builderPublishes).toHaveLength(1)
+				expect(builderPublishes[0]?.metadata?.outcome).toBe("published")
 				const publish = await harness.request(
 					"POST",
 					`/v2/status_pages/${draft.body.id}/publish`,
@@ -959,6 +960,7 @@ describe("v2 status pages", () => {
 				)
 				expect(publish.body.outcome).toBe("published")
 				expect(published).toHaveLength(2)
+				expect(await harness.auditEntries("status_page.published")).toHaveLength(2)
 				expect(
 					(await harness.request("GET", `/v2/status_pages/${draft.body.id}`, token)).body.draft,
 				).toBe(false)
@@ -977,6 +979,8 @@ describe("v2 status pages", () => {
 					})
 					expect(created.status).toBe(200)
 					expect(created.body).toMatchObject({ draft: false, published_revision: 0 })
+					const [entry] = await harness.auditEntries("status_page.published")
+					expect(entry?.metadata?.outcome).toBe("queued")
 					expect(
 						(await harness.request("GET", `/v2/status_pages/${created.body.id}`, token)).status,
 					).toBe(200)
@@ -1061,6 +1065,12 @@ describe("v2 status pages", () => {
 					value: "status-domains.maple.test",
 					purpose: "routing",
 				})
+				expect(set.body.dns_records[1]).toMatchObject({
+					type: "TXT",
+					name: "_maple-challenge.status.acme.com",
+					purpose: "ownership",
+				})
+				expect(set.body.dns_records[1].value).toMatch(/^maple-status-page=[0-9a-f]{32}$/)
 				const read = await harness.request("GET", `/v2/status_pages/${id}/custom_domain`, token)
 				expect(read.body).toEqual(set.body)
 
@@ -1126,6 +1136,8 @@ describe("v2 status pages", () => {
 				)
 				expect(taken.status).toBe(409)
 				expect(taken.body.error.code).toBe("status_page_custom_domain_taken")
+				// The first page never proved the hostname, so the answer names the record that claims it.
+				expect(taken.body.error.message).toContain("_maple-challenge.status.acme.com")
 			}))
 
 		it("lets members read the domain but not change it", () =>
@@ -1174,7 +1186,6 @@ describe("v2 status pages", () => {
 					expect(refused.status).toBe(503)
 					expect(refused.body.error.code).toBe("status_page_custom_domains_unavailable")
 				},
-				undefined,
 				undefined,
 				customDomainsLayer(null),
 			))

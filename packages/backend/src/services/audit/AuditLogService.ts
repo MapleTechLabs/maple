@@ -5,7 +5,18 @@ import type { AuditActorType, AuditChanges, AuditLogSource, AuditOutcome } from 
 import type { ActorId, ApiKeyId, OrgId, UserId } from "@maple/primitives"
 import { AuditLogEntryId as AuditLogEntryIdSchema } from "@maple/primitives"
 import * as CH from "@maple/query-engine/ch"
-import { Clock, Context, DateTime, Effect, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
+import {
+	Clock,
+	Context,
+	DateTime,
+	Effect,
+	Layer,
+	Metric,
+	Option,
+	Schema,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { runAfterResponse } from "@maple/backend/platform/after-response"
 import { AuditEventsQueueProducer } from "@maple/backend/platform/bindings"
 import { ALERTING_SYSTEM_USER_ID, systemTenant } from "@maple/backend/services/auth/system-tenant"
@@ -15,6 +26,7 @@ import { WarehouseQueryService } from "@maple/backend/services/warehouse/Warehou
 import { AuditTrailService } from "@maple/backend/services/audit-trail/AuditTrailService"
 import { mapleAuditTrailEvents } from "@maple/backend/services/audit-trail/providers/maple"
 import { type AuditAction, auditResourceFields, type AuditResourceIdOption } from "./audit-actions"
+import { type AuditActorRef, auditAttribution, impersonationMetadata } from "./audit-attribution"
 import {
 	AuditLogEvent,
 	type AuditLogEntry,
@@ -38,24 +50,39 @@ class AuditQueueSendError extends Schema.TaggedError<AuditQueueSendError>()(
 export const AUDIT_LOG_DATASOURCE = "audit_log"
 
 /**
- * `queue.send` sits on the response path of every mutation, denial, and
- * audited read, and is the only thing that does. A healthy send is tens of ms;
- * 2s bounds a stalling broker, after which the entry is dropped with a warning
- * rather than charged to the response as a second network round trip.
+ * A healthy queue send is tens of ms; 2s bounds a stalling broker. The send runs after the
+ * response, so a timeout is retried once and only then dropped (see {@link auditDroppedTotal}).
  */
 export const AUDIT_QUEUE_SEND_TIMEOUT = "2 seconds"
+
+/** Entries lost because the queue send failed on both attempts. Any non-zero value is lost evidence. */
+export const auditDroppedTotal = Metric.counter("maple.audit.dropped", {
+	description: "Audit entries dropped after the queue send failed twice",
+	incremental: true,
+})
+
+/** The drop is loud on every channel: counter, span attribute and an Error log. */
+const reportDropped = (event: AuditLogEvent, error: AuditQueueSendError) =>
+	Effect.all(
+		[
+			Metric.update(auditDroppedTotal, 1),
+			Effect.annotateCurrentSpan("maple.audit.dropped", true),
+			Effect.logError("Audit entry dropped: queue send failed twice").pipe(
+				Effect.annotateLogs({
+					orgId: event.orgId,
+					action: event.action,
+					entryId: event.id,
+					error: error.message,
+				}),
+			),
+		],
+		{ discard: true },
+	)
 
 const toPersistenceError = (error: { readonly _tag: string; readonly message?: string }) =>
 	new AuditLogPersistenceError({ message: error.message ?? error._tag, cause: error })
 
-/** The credential-holder behind an audited action, as known at the call site. */
-export interface AuditActorRef {
-	readonly type: AuditActorType
-	readonly userId?: UserId
-	readonly apiKeyId?: ApiKeyId
-	readonly actorId?: ActorId
-	readonly label?: string
-}
+export type { AuditActorRef }
 
 export type AuditLogRecordInput<A extends AuditAction = AuditAction> = {
 	readonly orgId: OrgId
@@ -91,6 +118,8 @@ export interface AuditLogListFilters {
 	readonly requestId?: string
 	readonly sinceMs?: number
 	readonly untilMs?: number
+	/** Keyset cursor: only entries that sort after this `(occurredAtMs, id)`, newest first. */
+	readonly before?: { readonly occurredAtMs: number; readonly id: string }
 	/** Leave out actions ending in any of these, before the limit; see {@link AUDIT_ACCESS_ACTION_SUFFIXES}. */
 	readonly excludeActionSuffixes?: ReadonlyArray<string>
 	/**
@@ -199,6 +228,8 @@ const actionSuffixOpts = (filters: AuditLogListFilters) => {
 const listQueryInputs = (orgId: OrgId, filters: AuditLogListFilters) => {
 	const since = filters.sinceMs === undefined ? undefined : DateTime.makeUnsafe(filters.sinceMs)
 	const until = filters.untilMs === undefined ? undefined : DateTime.makeUnsafe(filters.untilMs)
+	const beforeOccurredAt =
+		filters.before === undefined ? undefined : DateTime.makeUnsafe(filters.before.occurredAtMs)
 	const opts: CH.AuditLogEntriesOpts = {
 		actorType: filters.actorType !== undefined,
 		userId: filters.userId !== undefined,
@@ -213,6 +244,7 @@ const listQueryInputs = (orgId: OrgId, filters: AuditLogListFilters) => {
 		requestId: filters.requestId !== undefined,
 		since: since !== undefined,
 		until: until !== undefined,
+		before: filters.before !== undefined,
 		...actionSuffixOpts(filters),
 		limit: filters.limit,
 		offset: filters.offset,
@@ -232,6 +264,9 @@ const listQueryInputs = (orgId: OrgId, filters: AuditLogListFilters) => {
 		...(filters.requestId !== undefined ? { requestId: filters.requestId } : undefined),
 		...(since !== undefined ? { since } : undefined),
 		...(until !== undefined ? { until } : undefined),
+		...(beforeOccurredAt !== undefined && filters.before !== undefined
+			? { beforeOccurredAt, beforeId: filters.before.id }
+			: undefined),
 	}
 	return { opts, values }
 }
@@ -273,22 +308,13 @@ export class AuditLogService extends Context.Service<AuditLogService, AuditLogSe
 				})
 
 			/**
-			 * One queue send, and that is the whole write path wherever a queue
-			 * exists. It used to fall back to a direct warehouse write when the
-			 * send failed — which put a second network round trip on the response
-			 * path exactly when the platform was already degraded, turning a
-			 * Queues brown-out into slow requests for every audited read. The
-			 * queue is the durability story (retries, DLQ); if the send itself
-			 * cannot be made, the entry is lost and says so in the logs rather
-			 * than being bought at the caller's expense.
-			 *
-			 * `writeDirect` remains for runtimes with no queue binding at all —
-			 * local dev, crons, and the consumer itself — none of which are
-			 * serving a response.
+			 * One queue send, retried once, is the whole write path wherever a queue exists:
+			 * no direct-write fallback, which would add a warehouse round trip exactly when the
+			 * platform is degraded. `writeDirect` is for runtimes with no queue binding at all.
 			 */
 			const publish = (
 				event: AuditLogEvent,
-			): Effect.Effect<void, Effect.Error<ReturnType<typeof writeDirect>> | AuditQueueSendError> =>
+			): Effect.Effect<void, Effect.Error<ReturnType<typeof writeDirect>>> =>
 				Option.isNone(queue)
 					? writeDirect(event)
 					: queue.value.sendBatch([{ body: encodeAuditLogEventSync(event) }]).pipe(
@@ -307,6 +333,10 @@ export class AuditLogService extends Context.Service<AuditLogService, AuditLogSe
 										cause: error,
 									}),
 								),
+							),
+							Effect.retry({ times: 1 }),
+							Effect.catchTag("@maple/backend/services/audit/AuditQueueSendError", (error) =>
+								reportDropped(event, error),
 							),
 						)
 
@@ -404,6 +434,10 @@ export function makeMemoryAuditLog(): AuditLogServiceApi {
 					(filters.requestId === undefined || entry.requestId === filters.requestId) &&
 					(filters.sinceMs === undefined || entry.occurredAt.getTime() >= filters.sinceMs) &&
 					(filters.untilMs === undefined || entry.occurredAt.getTime() <= filters.untilMs) &&
+					(filters.before === undefined ||
+						entry.occurredAt.getTime() < filters.before.occurredAtMs ||
+						(entry.occurredAt.getTime() === filters.before.occurredAtMs &&
+							entry.id < filters.before.id)) &&
 					!Arr.some(filters.excludeActionSuffixes ?? [], (suffix) =>
 						Str.endsWith(suffix)(entry.action),
 					) &&
@@ -463,19 +497,21 @@ export const recordHttpAudit = <A extends AuditAction>(
 		const tenant = yield* CurrentTenant.Context
 		const info = yield* CurrentAuditActor
 		const context = yield* currentRequestForensics
+		const attribution = auditAttribution(tenant, info)
+		const impersonation = impersonationMetadata(tenant.impersonation)
+		const metadata =
+			impersonation === undefined && opts?.metadata === undefined
+				? undefined
+				: { ...opts?.metadata, ...impersonation }
 		// No reference means the request bypassed every auth middleware (internal
 		// tokens, tests). Attribute to the tenant's user rather than inventing a
 		// credential, but do not claim a surface the request may not have used.
 		yield* audit.record({
 			orgId: tenant.orgId,
-			actor: {
-				type: info?.type ?? "user",
-				userId: tenant.userId,
-				...(info?.apiKeyId !== undefined ? { apiKeyId: info.apiKeyId } : undefined),
-			},
-			source: info?.source ?? "dashboard",
+			...attribution,
 			action,
 			...context,
 			...opts,
+			...(metadata !== undefined ? { metadata } : undefined),
 		})
 	})

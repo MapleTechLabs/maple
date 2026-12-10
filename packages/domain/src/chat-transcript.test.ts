@@ -5,13 +5,14 @@
  */
 import { assert, describe, it } from "vitest"
 import {
+	ChatMessage,
 	decodeChatEventPayload,
 	encodeChatEventPayload,
 	type ChatEvent,
 	type ChatEventInput,
 } from "./chat-session"
 import { makeChatTranscript } from "./chat-transcript"
-import { Array as Arr } from "effect"
+import { Array as Arr, Schema } from "effect"
 
 /** Through the real codec, so the fold sees exactly what a stored or streamed event decodes to. */
 const event = (seq: number, input: ChatEventInput): ChatEvent =>
@@ -129,5 +130,130 @@ describe("makeChatTranscript", () => {
 		assert.isTrue(delegated?.stopped)
 		assert.equal(delegated?.task?.status, "aborted")
 		assert.isTrue(delegated?.task?.messages[0]?.toolCalls[0]?.stopped)
+	})
+
+	it("preserves sub-agent startSeq and tool call fields identically across snapshot seeding", () => {
+		const ref = { id: "t1", agent: "pr-review-worker", parentMessageId: "a1" }
+		const prefix: ReadonlyArray<ChatEventInput> = [
+			{ type: "user-message", id: "u1", text: "review this PR" },
+			{ type: "turn-start", messageId: "a1" },
+			{ type: "text-delta", messageId: "a1", text: "Delegating" },
+			{ type: "tool-call", messageId: "a1", callId: "t1", name: "review_files", input: {} },
+			{ type: "turn-start", messageId: "s1", task: ref },
+			{ type: "text-delta", messageId: "s1", text: "Checking ", task: ref },
+			{
+				type: "tool-call",
+				messageId: "s1",
+				callId: "s1c1",
+				name: "pr_file_diff",
+				input: { path: "a.ts" },
+				task: ref,
+			},
+		]
+		const suffix: ReadonlyArray<ChatEventInput> = [
+			{
+				type: "tool-result",
+				messageId: "s1",
+				callId: "s1c1",
+				output: "diff ok",
+				task: ref,
+			},
+			{ type: "text-delta", messageId: "s1", text: "done.", task: ref },
+			{ type: "turn-end", messageId: "s1", reason: "stop", task: ref },
+			{ type: "tool-result", messageId: "a1", callId: "t1", output: "all good" },
+			{ type: "turn-end", messageId: "a1", reason: "stop" },
+		]
+
+		const live = makeChatTranscript()
+		Arr.forEach(prefix, (input, index) => live.add(event(index + 1, input), 10))
+
+		const encodeJson = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Unknown))
+		const decodeMessages = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(ChatMessage)))
+		const encoded = encodeJson(live.messages)
+		const decoded = decodeMessages(encoded)
+		const seeded = makeChatTranscript({ messages: decoded, lastSeq: live.seq })
+
+		Arr.forEach(suffix, (input, index) => {
+			const e = event(prefix.length + index + 1, input)
+			live.add(e, 20)
+			seeded.add(e, 20)
+		})
+
+		// Sub-agent message retains its exact opening seq (5), matching live fold identically.
+		const liveSub = live.messages[1]?.toolCalls[0]?.task?.messages[0]
+		const seededSub = seeded.messages[1]?.toolCalls[0]?.task?.messages[0]
+		assert.strictEqual(liveSub?.startSeq, 5)
+		assert.strictEqual(seededSub?.startSeq, 5)
+		assert.deepStrictEqual(encodeJson(seeded.messages), encodeJson(live.messages))
+	})
+
+	it("preserves proposed and label on sub-agent tool calls across snapshot decode", () => {
+		const ref = { id: "t1", agent: "remediator", parentMessageId: "a1" }
+		const live = makeChatTranscript()
+		const events: ReadonlyArray<ChatEventInput> = [
+			{ type: "user-message", id: "u1", text: "fix the alert" },
+			{ type: "turn-start", messageId: "a1" },
+			{ type: "tool-call", messageId: "a1", callId: "t1", name: "task_remediator", input: {} },
+			{ type: "turn-start", messageId: "s1", task: ref },
+			{
+				type: "tool-call",
+				messageId: "s1",
+				callId: "s1p1",
+				name: "delete_rule",
+				label: "Delete stale rule",
+				input: { id: "rule-1" },
+				proposed: true,
+				task: ref,
+			},
+		]
+		Arr.forEach(events, (input, index) => live.add(event(index + 1, input), 10))
+
+		const encodeJson = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Unknown))
+		const decodeMessages = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(ChatMessage)))
+		const decoded = decodeMessages(encodeJson(live.messages))
+		const seeded = makeChatTranscript({ messages: decoded, lastSeq: live.seq })
+		const restoredSubCall = seeded.messages[1]?.toolCalls[0]?.task?.messages[0]?.toolCalls[0]
+		assert.strictEqual(restoredSubCall?.proposed, true)
+		assert.strictEqual(restoredSubCall?.label, "Delete stale rule")
+		assert.deepStrictEqual(JSON.parse(encodeJson(seeded.messages)), JSON.parse(encodeJson(live.messages)))
+	})
+
+	it("leaves legacy sub-agent startSeq undefined instead of inventing zero", () => {
+		const decodeMessages = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(ChatMessage)))
+		const legacy = decodeMessages(
+			JSON.stringify([
+				{
+					id: "a1",
+					role: "assistant",
+					text: "",
+					createdAt: 10,
+					startSeq: 1,
+					toolCalls: [
+						{
+							id: "t1",
+							name: "task_helper",
+							input: {},
+							task: {
+								id: "t1",
+								agent: "helper",
+								status: "completed",
+								messages: [
+									{
+										id: "s1",
+										role: "assistant",
+										text: "done",
+										toolCalls: [],
+										createdAt: 10,
+									},
+								],
+							},
+						},
+					],
+				},
+			]),
+		)
+		const seeded = makeChatTranscript({ messages: legacy, lastSeq: 3 })
+		const sub = seeded.messages[0]?.toolCalls[0]?.task?.messages[0]
+		assert.isUndefined(sub?.startSeq)
 	})
 })

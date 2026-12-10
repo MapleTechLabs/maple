@@ -18,6 +18,7 @@ import {
 	SecurityAuditValidationModel,
 } from "../security-audit"
 import { SessionAuthorization } from "./current-tenant"
+import { EndpointAccess, handlerChecks } from "./endpoint-access"
 import { HttpTaggedError } from "./error-policy"
 
 /** The highest monthly spend limit an org may set, in whole US dollars. */
@@ -548,7 +549,12 @@ const gatedErrors = [
 	SecurityAuditForbiddenError,
 ] as const
 
-/** The scheduled security audit, served by the ai Worker. Dashboard only, behind `securityAudit`. */
+/**
+ * The scheduled security audit's writes and settings, served by the ai Worker that hosts the
+ * Workflow (settings read the deployment's model defaults there). Dashboard only, behind `securityAudit`.
+ * api keeps every other GET under this prefix, so a new GET here also needs an exception in
+ * `forwardsToAi` (apps/api/src/worker/ai-forward.ts).
+ */
 export class SecurityAuditApiGroup extends HttpApiGroup.make("securityAudit")
 	.add(
 		HttpApiEndpoint.post("createTarget", "/targets", {
@@ -567,19 +573,13 @@ export class SecurityAuditApiGroup extends HttpApiGroup.make("securityAudit")
 		HttpApiEndpoint.get("getSettings", "/settings", {
 			success: SecurityAuditSettings,
 			error: gatedErrors,
-		}),
+		}).annotate(EndpointAccess, handlerChecks("security:manage")),
 	)
 	.add(
 		HttpApiEndpoint.put("updateSettings", "/settings", {
 			payload: SecurityAuditUpdateSettingsRequest,
 			success: SecurityAuditSettings,
 			error: [...gatedErrors, SecurityAuditSameModelsError],
-		}),
-	)
-	.add(
-		HttpApiEndpoint.get("listTargets", "/targets", {
-			success: SecurityAuditTargetsResponse,
-			error: gatedErrors,
 		}),
 	)
 	.add(
@@ -601,54 +601,10 @@ export class SecurityAuditApiGroup extends HttpApiGroup.make("securityAudit")
 		}),
 	)
 	.add(
-		HttpApiEndpoint.get("listRuns", "/runs", {
-			query: SecurityAuditListRunsQuery,
-			success: SecurityAuditRunsResponse,
-			error: gatedErrors,
-		}),
-	)
-	.add(
-		HttpApiEndpoint.get("getRun", "/runs/:runId", {
-			params: { runId: SecurityAuditRunId },
-			success: SecurityAuditRunDetail,
-			error: [...gatedErrors, SecurityAuditRunNotFoundError],
-		}),
-	)
-	.add(
 		HttpApiEndpoint.post("cancelRun", "/runs/:runId/cancel", {
 			params: { runId: SecurityAuditRunId },
 			success: SecurityAuditRun,
 			error: [...gatedErrors, SecurityAuditRunNotFoundError, SecurityAuditRunNotInProgressError],
-		}),
-	)
-	.add(
-		HttpApiEndpoint.get("listRunUnits", "/runs/:runId/units", {
-			params: { runId: SecurityAuditRunId },
-			success: SecurityAuditUnitsResponse,
-			error: [...gatedErrors, SecurityAuditRunNotFoundError],
-		}),
-	)
-	.add(
-		HttpApiEndpoint.get("listRunEvents", "/runs/:runId/events", {
-			params: { runId: SecurityAuditRunId },
-			query: SecurityAuditListEventsQuery,
-			success: SecurityAuditEventsResponse,
-			error: [...gatedErrors, SecurityAuditRunNotFoundError],
-		}),
-	)
-	.add(
-		HttpApiEndpoint.get("listRunFindings", "/runs/:runId/findings", {
-			params: { runId: SecurityAuditRunId },
-			success: SecurityAuditFindingsResponse,
-			error: [...gatedErrors, SecurityAuditRunNotFoundError],
-		}),
-	)
-	.add(
-		HttpApiEndpoint.get("listFindings", "/targets/:targetId/findings", {
-			params: { targetId: SecurityAuditTargetId },
-			query: SecurityAuditListFindingsQuery,
-			success: SecurityAuditFindingsResponse,
-			error: [...gatedErrors, SecurityAuditTargetNotFoundError],
 		}),
 	)
 	.add(
@@ -660,4 +616,67 @@ export class SecurityAuditApiGroup extends HttpApiGroup.make("securityAudit")
 		}),
 	)
 	.prefix("/api/security-audit")
-	.middleware(SessionAuthorization) {}
+	.middleware(SessionAuthorization)
+	// Each handler checks `security:manage` or `security_audit:run` itself.
+	.annotate(EndpointAccess, handlerChecks("security:manage", "security_audit:run")) {}
+
+/**
+ * The scheduled security audit's reads, served by the api Worker, which stays warm: answered
+ * from ai they paid its cold start on most page loads. Same `/api/security-audit` paths; api
+ * forwards the rest (`forwardsToAi`). Dashboard only, behind `securityAudit`.
+ */
+export class SecurityAuditReadsApiGroup extends HttpApiGroup.make("securityAuditReads")
+	.add(
+		HttpApiEndpoint.get("listTargets", "/targets", {
+			success: SecurityAuditTargetsResponse,
+			error: gatedErrors,
+		}).annotate(EndpointAccess, handlerChecks("security:manage")),
+	)
+	.add(
+		HttpApiEndpoint.get("listRuns", "/runs", {
+			query: SecurityAuditListRunsQuery,
+			success: SecurityAuditRunsResponse,
+			error: gatedErrors,
+		}).annotate(EndpointAccess, handlerChecks("security:manage")),
+	)
+	.add(
+		HttpApiEndpoint.get("getRun", "/runs/:runId", {
+			params: { runId: SecurityAuditRunId },
+			success: SecurityAuditRunDetail,
+			error: [...gatedErrors, SecurityAuditRunNotFoundError],
+		}).annotate(EndpointAccess, handlerChecks("security:manage")),
+	)
+	.add(
+		HttpApiEndpoint.get("listRunUnits", "/runs/:runId/units", {
+			params: { runId: SecurityAuditRunId },
+			success: SecurityAuditUnitsResponse,
+			error: [...gatedErrors, SecurityAuditRunNotFoundError],
+		}).annotate(EndpointAccess, handlerChecks("security:manage")),
+	)
+	.add(
+		HttpApiEndpoint.get("listRunEvents", "/runs/:runId/events", {
+			params: { runId: SecurityAuditRunId },
+			query: SecurityAuditListEventsQuery,
+			success: SecurityAuditEventsResponse,
+			error: [...gatedErrors, SecurityAuditRunNotFoundError],
+		}).annotate(EndpointAccess, handlerChecks("security:manage")),
+	)
+	.add(
+		HttpApiEndpoint.get("listRunFindings", "/runs/:runId/findings", {
+			params: { runId: SecurityAuditRunId },
+			success: SecurityAuditFindingsResponse,
+			error: [...gatedErrors, SecurityAuditRunNotFoundError],
+		}).annotate(EndpointAccess, handlerChecks("security:manage")),
+	)
+	.add(
+		HttpApiEndpoint.get("listFindings", "/targets/:targetId/findings", {
+			params: { targetId: SecurityAuditTargetId },
+			query: SecurityAuditListFindingsQuery,
+			success: SecurityAuditFindingsResponse,
+			error: [...gatedErrors, SecurityAuditTargetNotFoundError],
+		}).annotate(EndpointAccess, handlerChecks("security:manage")),
+	)
+	.prefix("/api/security-audit")
+	.middleware(SessionAuthorization)
+	// Each handler checks `security:manage` or `security_audit:run` itself.
+	.annotate(EndpointAccess, handlerChecks("security:manage")) {}

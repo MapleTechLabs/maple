@@ -1,13 +1,15 @@
 import type { LabEntry } from "./define"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
 
+export const labEnabled = import.meta.env.DEV || import.meta.env.VITE_MAPLE_LAB === "on"
+
 /**
  * One module per lab page in `./entries/<path>.ts` (`/lab/bench/logs` is `entries/bench/logs.ts`).
- * Lazy, so lab code never reaches the app's startup bundle.
+ * Lazy, and empty when the lab is off, so neither lab code nor its loader map reach a prod build.
  */
-const entries = import.meta.glob<{ lab: LabEntry }>("./entries/**/*.ts")
-
-export const labEnabled = import.meta.env.DEV || import.meta.env.VITE_MAPLE_LAB === "on"
+const entries: Record<string, () => Promise<{ lab: LabEntry }>> = labEnabled
+	? import.meta.glob<{ lab: LabEntry }>("./entries/**/*.ts")
+	: {}
 
 /** `/lab` itself is the index entry (`entries/index.ts`). */
 export const labPathOf = (pathname: string): string | undefined => {
@@ -29,5 +31,9 @@ export const startLab = (path: string, container: HTMLElement): Promise<void> =>
 		container.textContent = `Unknown lab page: ${path}. Known: ${Arr.join(Rec.keys(entries), ", ")}`
 		return Promise.resolve()
 	}
-	return load().then((module) => module.lab.start(container))
+	return load().then((module) => {
+		module.lab.start(container)
+		// The app's boot splash: a Foldkit lab replaced the container, a native one mounts beside it.
+		container.querySelectorAll(":scope > .maple-bootshell").forEach((splash) => splash.remove())
+	})
 }

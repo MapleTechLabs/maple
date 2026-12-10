@@ -1,3 +1,4 @@
+import { EndpointAccess, requires } from "../endpoint-access"
 import { HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api"
 import { Schema } from "effect"
 import {
@@ -34,7 +35,7 @@ export const V2SetupAuditAffectedEntity = Schema.Struct({
 	title: "Setup audit affected entity",
 	description: "One object a setup audit finding points at.",
 })
-export type V2SetupAuditAffectedEntity = Schema.Schema.Type<typeof V2SetupAuditAffectedEntity>
+export type V2SetupAuditAffectedEntity = typeof V2SetupAuditAffectedEntity.Type
 
 export const V2SetupAuditCheck = Schema.Struct({
 	object: Schema.Literal("setup_audit_check").annotate({
@@ -65,7 +66,8 @@ export const V2SetupAuditCheck = Schema.Struct({
 		examples: ["fail"],
 	}),
 	detail: Schema.NullOr(Schema.String).annotate({
-		description: "One-sentence description of the finding, or `null` when the check passed.",
+		description:
+			"One-sentence description of the finding. A `pass` may carry an informational note (e.g. Cloudflare datasets the plan does not include) and is otherwise `null`.",
 		examples: ["2 enabled alert rules will evaluate and breach but deliver to nobody."],
 	}),
 	affected: Schema.Array(V2SetupAuditAffectedEntity).annotate({
@@ -84,7 +86,7 @@ export const V2SetupAuditCheck = Schema.Struct({
 	title: "Setup audit check",
 	description: "The result of one setup audit check.",
 })
-export type V2SetupAuditCheck = Schema.Schema.Type<typeof V2SetupAuditCheck>
+export type V2SetupAuditCheck = typeof V2SetupAuditCheck.Type
 
 export const V2SetupAuditSummary = Schema.Struct({
 	critical: Schema.Number.annotate({ description: "Failing checks with `critical` severity." }),
@@ -163,7 +165,7 @@ export const V2SetupAudit = Schema.Struct({
 		}),
 	],
 })
-export type V2SetupAudit = Schema.Schema.Type<typeof V2SetupAudit>
+export type V2SetupAudit = typeof V2SetupAudit.Type
 
 export class V2InstrumentationAuditApiGroup extends HttpApiGroup.make("instrumentationAudit")
 	.add(
@@ -188,4 +190,5 @@ export class V2InstrumentationAuditApiGroup extends HttpApiGroup.make("instrumen
 			description:
 				"A health check for your Maple setup — what you are ingesting, whether alerts can reach you, and whether your telemetry follows the conventions Maple's features depend on.",
 		}),
-	) {}
+	)
+	.annotate(EndpointAccess, requires("telemetry:read")) {}

@@ -1,4 +1,4 @@
-import { formatWarehouseDateTime } from "@maple/query-engine"
+import { formatWarehouseDateTime } from "@maple/query-client"
 import { String as Str } from "effect"
 /**
  * Derive a warehouse query window around a single trace timestamp.

@@ -27,7 +27,20 @@ Where managed reads are Tinybird, every Worker runs its own compiled tenant read
 
 Env-level vanilla ClickHouse raw SQL is enabled only when `MAPLE_AUTH_MODE=self_hosted` (the default), where the deployment is single-org. Hosted multi-org deployments fail closed unless they use Tinybird's scoped JWT path or per-org BYO credentials.
 
-For user-authored SQL, configure the runtime ClickHouse account as SELECT-only on the Maple database. Apply schema migrations with a separate administrative account, and enforce server-side limits such as maximum execution time, memory, rows, and bytes read. Maple's client-side caps are a final response boundary. They do not replace a least-privilege role and server-side resource controls. See [ClickHouse's guidance for agent-authored queries](https://clickhouse.com/blog/how-to-set-up-clickhouse-for-agentic-analytics) for the corresponding database-side setup.
+Maple runs user-authored SQL on a ClickHouse server in the server's read-only mode (`readonly=1`), with its time, memory and thread limits sent beside the statement, and refuses a `SETTINGS` clause in the SQL. An account whose own profile is `readonly=2` keeps that profile and still gets the limits; there the server allows whatever the account's grants allow, table functions included. An account whose profile is `readonly=1` refuses those limits, as it refuses the settings Maple sends with its own queries, so it cannot run Maple at all; use `readonly=2` for a read-only account. Read-only mode is one layer, not the boundary: configure the runtime ClickHouse account as SELECT-only on the Maple database. Apply schema migrations with a separate administrative account, and enforce server-side limits such as maximum execution time, memory, rows, and bytes read. Maple's client-side caps are a final response boundary. They do not replace a least-privilege role and server-side resource controls. See [ClickHouse's guidance for agent-authored queries](https://clickhouse.com/blog/how-to-set-up-clickhouse-for-agentic-analytics) for the corresponding database-side setup.
+
+### Private access via Cloudflare Tunnel and Access
+
+You do not need to expose ClickHouse on a public IP or open inbound firewall ports. Run ClickHouse on a private network and place a Cloudflare Tunnel (`cloudflared`) plus a Cloudflare Access application in front of its HTTP interface:
+
+1. **Create a Cloudflare Tunnel** next to your ClickHouse server and route a private hostname (for example `https://clickhouse.internal.example.com`) to your local ClickHouse HTTP port (`http://127.0.0.1:8123` or your internal Kubernetes Service). `cloudflared` dials outbound to Cloudflare, so no public ingress port is required on the ClickHouse host.
+2. **Protect the hostname with Cloudflare Access.** Create a self-hosted Access application for that hostname and attach a **Service Auth** policy (`Allow` -> `Service Token`).
+3. **Create a Service Token** in Cloudflare Zero Trust to obtain a `CF-Access-Client-Id` and `CF-Access-Client-Secret`.
+4. **Configure credentials in Maple:**
+    - **Per-org BYO (Settings -> Data platform):** enter the Tunnel `https://` URL together with the optional **Access client ID** and **Access client secret** fields. Maple encrypts the Access secret at rest with `MAPLE_INGEST_KEY_ENCRYPTION_KEY` (bound to the org and URL) and never returns it after save. Every per-org warehouse query, connection test, schema diff, and schema-apply workflow sends `CF-Access-Client-Id` and `CF-Access-Client-Secret` alongside the ClickHouse credentials.
+    - **Env-level fallback (self-hosted):** set `CLICKHOUSE_ACCESS_CLIENT_ID` and `CLICKHOUSE_ACCESS_CLIENT_SECRET`. Both must be set together, only with `CLICKHOUSE_PROVIDER=clickhouse` and an `https://` `CLICKHOUSE_URL`; the API refuses to start otherwise. When a per-org BYO row has its own Access credentials, per-org credentials take precedence; otherwise env-level Access credentials act as a fallback for `https://` endpoints.
+
+Revoking the service token in Cloudflare Access immediately cuts Maple off without touching ClickHouse.
 
 ### Routing precedence
 
@@ -38,14 +51,15 @@ For any given query the API resolves the upstream in this order:
 
 ### Configuring BYO ClickHouse via the UI
 
-Settings → "Bring your own ClickHouse" exposes:
+Settings -> Data platform exposes:
 
-- **ClickHouse URL:** the HTTP interface (e.g. `https://your-clickhouse.example.com:8123`).
-- **User:** defaults to `default`. Applying the schema from the UI needs DDL privileges (CREATE TABLE / CREATE MATERIALIZED VIEW).
+- **ClickHouse URL:** the HTTP interface (e.g. `https://your-clickhouse.example.com:8123` or a Cloudflare Tunnel hostname).
+- **User:** defaults to `default`. Applying the schema from the UI needs DDL privileges (CREATE TABLE / CREATE MATERIALIZED VIEW), and `SYSTEM MERGES` on the Maple database (migration 77 stops merges on `trace_index` and `trace_facets_hourly` while it changes their sorting keys; see [Migration 77 and stopped merges](#migration-77-and-stopped-merges)).
 - **Database:** defaults to `default`.
 - **Password:** optional; encrypted at rest. Leave it blank to keep the stored password when re-saving. Changing the URL, user or database requires re-entering it.
+- **Access client ID / Access client secret (optional):** Cloudflare Access service token credentials for reaching a private ClickHouse over `https://`. Both must be provided together. The secret is encrypted at rest and never returned after save; leave it blank on re-save to keep the stored secret for the same endpoint and client ID, or clear the client ID to remove both.
 
-On save, the API validates the connection with `SELECT 1` and persists the row. Save runs no DDL. The Schema card then shows a diff against the bundled schema, and **Apply schema** runs the migrations.
+On save, the API verifies the org holds the Bring Your Own Cloud add-on (when billing is configured), validates the connection with `SELECT 1`, and persists the row. Save runs no DDL. The Schema card then shows a diff against the bundled schema, and **Apply schema** runs the migrations.
 
 ## Applying the schema
 
@@ -62,7 +76,7 @@ Settings → "Bring your own ClickHouse" → Schema → **Apply schema**. The AP
 
 If the connection fails or the user lacks DDL privileges, the apply fails and the settings row shows the error.
 
-Re-applying is safe. Already-applied migrations are skipped, and every statement uses `IF NOT EXISTS` as a second line of defense. Future schema upgrades land the same way: pull a new Maple API release, then apply again to pick up new migrations.
+Re-applying is safe. Already-applied migrations are skipped, and every statement uses `IF NOT EXISTS` as a second line of defense. Future schema upgrades land the same way: pull a new Maple API release, then apply again to pick up new migrations. Between the release and the apply, reads that need a column a pending migration adds degrade instead of failing (replay chunks before migration 75 read the default retention period, for example); apply promptly to restore the full read.
 
 ### Via the standalone CLI
 
@@ -88,6 +102,14 @@ To inspect applied migrations directly on your ClickHouse server:
 ```sql
 SELECT version, applied_at, description FROM _maple_schema_migrations ORDER BY version;
 ```
+
+### Migration 77 and stopped merges
+
+Migration 77 adds `RetentionDays` to the sorting keys of `trace_index` and `trace_facets_hourly`. For each table it runs `SYSTEM STOP MERGES`, drops the table's materialized view, changes the key, sets the column's DEFAULT, runs `SYSTEM START MERGES`, repairs any rows that were written with `RetentionDays = 0` (through a `<table>_retention_repair` staging table), and recreates the view.
+
+- **One server.** `SYSTEM STOP MERGES` only stops merges on the server that receives it. The migration assumes every merge of these tables happens on that server, which holds for a single-node ClickHouse.
+- **Several replicas.** Other replicas keep merging, and a merge there in the window can write `RetentionDays = 0`. The repair step moves those rows to 30, but only for parts on the server it runs against. Either run the migration's `SYSTEM STOP MERGES` / `SYSTEM START MERGES` on every replica yourself (`SYSTEM STOP MERGES ON CLUSTER <cluster> trace_index`, and the same for `trace_facets_hourly`), or pause your ingest writers and apply against one replica at a time. The apply does not add `ON CLUSTER` itself.
+- **An interrupted apply.** If the CLI is killed (Ctrl-C, a lost shell) between a table's `STOP MERGES` and `START MERGES`, merges on that table stay stopped and its view stays dropped until you run the apply again. A rerun picks up where it stopped: it restarts merges, recreates the view, and resumes or finishes the repair. A failed statement, unlike a killed process, restarts merges itself before the apply exits, unless it cannot confirm the column's DEFAULT; the error then names the two statements to run.
 
 ## What gets created
 
@@ -119,13 +141,13 @@ and `bun run tinybird:manifest` after editing either, or CI's drift gate fails.
 See [`warehouse-rollups.md`](warehouse-rollups.md) for when a materialized view is the
 right answer and which tier a query should read.
 
-Every stored table carries a TTL, tiered by how raw the data is. All but `identity_links`, `service_usage` and `source_usage_hourly` are partitioned by date (most by day, `service_overview_hourly`, `service_operations_hourly`, `error_fingerprints_minutely`, `ci_runs`, `ci_jobs`, `service_endpoint_details_hourly` and `audit_log` by month), and migrations 0045, 0047 (`ci_*`), 0048 (`service_endpoint_details_hourly`) and 0049 (`service_map_db_edges_minutely`) set `ttl_only_drop_parts = 1` on those, so eviction drops whole parts instead of rewriting them:
+Every stored table carries a TTL, tiered by how raw the data is. All but `identity_links`, `person_properties`, `service_usage` and `source_usage_hourly` are partitioned by date (most by day, `service_overview_hourly`, `service_operations_hourly`, `error_fingerprints_minutely`, `ci_runs`, `ci_jobs`, `service_endpoint_details_hourly` and `audit_log` by month), and migrations 0045, 0047 (`ci_*`), 0048 (`service_endpoint_details_hourly`) and 0049 (`service_map_db_edges_minutely`) set `ttl_only_drop_parts = 1` on those, so eviction drops whole parts instead of rewriting them:
 
 | Retention     | Tables                                                                                                                                                                                                                                   |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **30 days**   | `traces`, `trace_index`, `logs`, `service_map_spans`, `service_map_children`, `service_map_db_edges_minutely`, `service_overview_spans`, `trace_list_mv`, `ai_trace_index`, `session_events`, `session_replay_events`, `session_replays` |
 | **90 days**   | `error_events`, `error_events_by_time`, `error_fingerprints_minutely`, `metrics_*`, `attribute_*_hourly`, `metric_catalog`, `*_minutely` rollups, `span_metrics_calls_hourly`, `source_usage_hourly`, `service_endpoint_details_hourly`  |
-| **365 days**  | the other hourly rollups (`*_hourly`), `service_usage`, `alert_checks`, `product_events`, `identity_links`, `ci_*`                                                                                                                       |
+| **365 days**  | the other hourly rollups (`*_hourly`), `service_usage`, `alert_checks`, `product_events`, `identity_links`, `person_properties`, `ci_*`                                                                                                  |
 | **2190 days** | `audit_log`                                                                                                                                                                                                                              |
 
 Adjust by writing a follow-up migration if your retention requirements differ.
@@ -133,6 +155,108 @@ Adjust by writing a follow-up migration if your retention requirements differ.
 > **Changing a TTL requires an `ALTER`, not just a datasource edit.** Migration 0001 re-exports the generated snapshot, and every statement in it is `CREATE TABLE IF NOT EXISTS`. On a cluster whose tables already exist, re-running it is a no-op and the old TTL survives. Editing `datasources.ts` alone therefore changes **new installs only**. Ship a paired `ALTER TABLE … MODIFY TTL` delta (see `0009_one_year_service_history.ts`) or existing clusters silently keep the previous retention. This exact gap let a production cluster accumulate 3× its intended trace volume until the disk filled.
 >
 > Key a TTL off the same `toDate(...)` expression the table partitions on, so a part's rows expire together. With `ttl_only_drop_parts = 1` a part is dropped only once all of its rows have expired, so a monthly partition can outlive the TTL by up to a month. Without the setting, a TTL that cuts through a part makes ClickHouse rewrite the part to delete some of its rows, which on raw tables is a multi-TiB rewrite. If you run a cluster provisioned before migration 0045 and plan to lower a TTL, apply 0045 first.
+
+### Tiering MergeTree data to S3 (hot local disk, cold S3)
+
+To keep recent telemetry on fast local NVMe/SSD storage and automatically tier older parts to S3 (or S3-compatible object storage like R2 or GCS via HMAC), define a ClickHouse `storage_policy` with a local hot volume and an S3 cold volume, then attach TTL move rules to your raw tables.
+
+#### 1. Add the S3 disk and tiered storage policy
+
+Drop the following file at `/etc/clickhouse-server/config.d/s3_tiered_storage.xml` (ClickHouse 24.8+ / 26.2):
+
+```xml
+<clickhouse>
+  <storage_configuration>
+    <disks>
+      <!-- Cold object storage disk. Prefer IAM/instance credentials where available
+           by setting <use_environment_credentials>true</use_environment_credentials>
+           instead of static keys. -->
+      <s3_cold>
+        <type>s3</type>
+        <endpoint>https://your-bucket.s3.us-east-1.amazonaws.com/clickhouse/</endpoint>
+        <access_key_id from_env="CH_S3_ACCESS_KEY_ID" />
+        <secret_access_key from_env="CH_S3_SECRET_ACCESS_KEY" />
+        <metadata_path>/var/lib/clickhouse/disks/s3_cold/</metadata_path>
+      </s3_cold>
+    </disks>
+
+    <policies>
+      <s3_tiered>
+        <volumes>
+          <!-- Keep the hot volume named "default" on the "default" disk so
+               ALTER TABLE ... MODIFY SETTING storage_policy = 's3_tiered'
+               works on existing tables created with the built-in default policy. -->
+          <default>
+            <disk>default</disk>
+          </default>
+          <cold>
+            <disk>s3_cold</disk>
+          </cold>
+        </volumes>
+        <!-- Also spill parts to cold storage if the local disk drops below 10% free space. -->
+        <move_factor>0.1</move_factor>
+      </s3_tiered>
+    </policies>
+  </storage_configuration>
+</clickhouse>
+```
+
+Reload ClickHouse configuration (`SYSTEM RELOAD CONFIG`) or restart `clickhouse-server`, then verify that the disk and policy loaded:
+
+```sql
+SELECT name, type, path FROM system.disks;
+SELECT policy_name, volume_name, disks FROM system.storage_policies WHERE policy_name = 's3_tiered';
+```
+
+#### 2. Attach the policy and TTL MOVE rules to Maple tables
+
+Apply the policy to your high-volume raw tables and add a `TO VOLUME 'cold'` rule before the final `DELETE`. Key every TTL off the same `toDate(...)` expression the table partitions on so whole parts move and drop cleanly:
+
+```sql
+-- Logs: 3 days hot on local disk, move to S3 cold volume after 3 days, delete after 30 days.
+ALTER TABLE logs
+  MODIFY SETTING storage_policy = 's3_tiered';
+ALTER TABLE logs
+  MODIFY TTL
+    toDate(TimestampTime) + INTERVAL 3 DAY TO VOLUME 'cold',
+    toDate(TimestampTime) + INTERVAL 30 DAY DELETE;
+
+-- Traces: 3 days hot on local disk, move to S3 cold volume after 3 days, delete after 30 days.
+ALTER TABLE traces
+  MODIFY SETTING storage_policy = 's3_tiered';
+ALTER TABLE traces
+  MODIFY TTL
+    toDate(Timestamp) + INTERVAL 3 DAY TO VOLUME 'cold',
+    toDate(Timestamp) + INTERVAL 30 DAY DELETE;
+
+-- Metrics (repeat for metrics_gauge, metrics_histogram, metrics_exponential_histogram):
+ALTER TABLE metrics_sum
+  MODIFY SETTING storage_policy = 's3_tiered';
+ALTER TABLE metrics_sum
+  MODIFY TTL
+    toDate(TimeUnix) + INTERVAL 7 DAY TO VOLUME 'cold',
+    toDate(TimeUnix) + INTERVAL 90 DAY DELETE;
+```
+
+Check where active parts live as data ages:
+
+```sql
+SELECT
+  table,
+  disk_name,
+  count() AS parts,
+  formatReadableSize(sum(bytes_on_disk)) AS size
+FROM system.parts
+WHERE active AND database = currentDatabase()
+GROUP BY table, disk_name
+ORDER BY table, disk_name;
+```
+
+Operational notes:
+
+- **No schema drift in Maple:** Maple's schema diff compares table/view names and columns, so altering `storage_policy` and `TTL` on your cluster will not show up as drift.
+- **Do not add external S3 lifecycle expiration rules** on the ClickHouse bucket prefix. ClickHouse tracks S3 object metadata locally and deletes expired parts through its own `TTL ... DELETE` rules; external bucket expiration or Glacier transitions break part metadata.
+- **Cold-read performance:** if queries frequently scan cold partitions on S3, wrap `s3_cold` with a ClickHouse `cache` disk in `<disks>` and reference that cache disk in `<cold>` to keep hot S3 blocks on local SSD.
 
 ## Ingest options
 
@@ -186,9 +310,9 @@ helm install maple-otel oci://ghcr.io/mapletechlabs/charts/maple-otel \
 
 Apps then point `OTEL_EXPORTER_OTLP_ENDPOINT` at `http://maple-otel.maple.svc.cluster.local:4318`.
 
-**Anywhere else (Docker / VM / ECS / Nomad / …):** download a pre-rendered config from Maple:
+**Anywhere else (Docker / VM / ECS / Nomad / ...):** copy or download the pre-rendered config directly from **Settings -> Data platform -> OpenTelemetry Collector** (or fetch `GET /internal/org-clickhouse-settings/collector-config` with a signed-in dashboard session; API keys are refused):
 
-1. `GET /internal/org-clickhouse-settings/collector-config` with a signed-in dashboard session (API keys are refused, and there is no download button in the settings UI yet).
+1. Click **Download collector.yaml** (or copy the YAML block) in Settings -> Data platform.
 2. Drop the YAML next to a copy of the image and run:
 
     ```bash

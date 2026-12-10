@@ -1,6 +1,6 @@
 ---
-title: "Python instrumentation"
-description: "Instrument a Python application with OpenTelemetry and send traces, logs, and metrics to Maple."
+title: "Python OpenTelemetry instrumentation"
+description: "Set up OpenTelemetry in Python (FastAPI, Django, Flask) with auto-instrumentation or manual SDK setup to send traces, logs, and metrics."
 group: "Instrumentation"
 order: 7
 navLabel: "Python"
@@ -9,7 +9,7 @@ sdk: "python"
 
 This guide sets up the OpenTelemetry Python SDK so your application sends traces, logs and metrics to Maple, with instrumentation for FastAPI, Django, Flask and common client libraries.
 
-To have a coding agent do this setup, use the [maple-onboard](https://github.com/MapleTechLabs/maple/tree/main/skills/maple-onboard) skill, and [maple-audit](https://github.com/MapleTechLabs/maple/tree/main/skills/maple-audit) to check an existing setup.
+To have a coding agent do this setup, use the [maple-onboard](https://github.com/MapleTechLabs/maple/tree/main/skills/maple-onboard) skill. To check an existing setup, use [maple-audit](https://github.com/MapleTechLabs/maple/tree/main/skills/maple-audit).
 
 ## Prerequisites
 
@@ -46,15 +46,17 @@ from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
-MAPLE_ENDPOINT = "https://ingest.maple.dev"  # EU: https://ingest.eu.maple.dev
+# OTEL_EXPORTER_OTLP_ENDPOINT switches to Maple Local (http://127.0.0.1:4318) without a code change.
+MAPLE_ENDPOINT = (os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT") or "https://ingest.maple.dev").rstrip("/")  # EU: https://ingest.eu.maple.dev
 MAPLE_KEY = "YOUR_INGEST_KEY"
 HEADERS = {"authorization": f"Bearer {MAPLE_KEY}"}
 
+_commit = os.getenv("GITHUB_SHA") or os.getenv("GIT_COMMIT")
 resource = Resource.create({
     "service.name": "my-python-app",
     "deployment.environment.name": os.getenv("DEPLOYMENT_ENV", "development"),
     "vcs.repository.url.full": "https://github.com/acme/my-python-app",
-    "vcs.ref.head.revision": os.getenv("GITHUB_SHA") or os.getenv("GIT_COMMIT", ""),
+    **({"vcs.ref.head.revision": _commit} if _commit else {}),
 })
 
 # Traces
@@ -79,7 +81,7 @@ set_logger_provider(logger_provider)
 logging.getLogger().addHandler(LoggingHandler(logger_provider=logger_provider))
 ```
 
-The example puts the endpoint and key in source. An ingest key can only write telemetry to your organization. It cannot read data or call the Maple API. Keeping it in source means the SDK always starts with a complete configuration, so a deploy that is missing an environment variable cannot silently turn telemetry off. To keep the key out of source, use [environment variables](#environment-variables) instead.
+The example puts the key in source and uses the cloud endpoint unless `OTEL_EXPORTER_OTLP_ENDPOINT` is set, which is how you point it at [Maple Local](/docs/local-mode). The exporters take the full signal URL when it is passed in code, so the module appends `/v1/traces`, `/v1/metrics` and `/v1/logs` itself. An ingest key can only write telemetry to your organization. It cannot read data or call the Maple API. Keeping it in source means the SDK always starts with a complete configuration, so a deploy that is missing an environment variable cannot silently turn telemetry off. That is fine for a private repository. In a public repository, keep the key out of source with [environment variables](#environment-variables) or a secret store.
 
 Import the module first thing at startup, before the modules you want traced:
 
@@ -105,7 +107,7 @@ Set the variables and start your app through the wrapper:
 export OTEL_SERVICE_NAME="my-python-app"
 export OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.maple.dev"
 export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20YOUR_INGEST_KEY"
 export OTEL_TRACES_EXPORTER="otlp"
 export OTEL_METRICS_EXPORTER="otlp"
 export OTEL_LOGS_EXPORTER="otlp"
@@ -115,13 +117,19 @@ export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production,vcs.repo
 opentelemetry-instrument python app.py
 ```
 
-`OTEL_EXPORTER_OTLP_PROTOCOL` matters here: the distro defaults to gRPC, which needs `opentelemetry-exporter-otlp-proto-grpc` instead. Maple accepts both protocols on the same endpoint. `OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED` attaches the log exporter to the standard `logging` module. Use either this path or `telemetry.py`, not both.
+`OTEL_EXPORTER_OTLP_PROTOCOL` matters here: the distro defaults to gRPC, which needs `opentelemetry-exporter-otlp-proto-grpc` instead. Hosted Maple accepts both protocols on the same endpoint. [Maple Local](/docs/local-mode) accepts only OTLP over HTTP. In `OTEL_EXPORTER_OTLP_HEADERS` the space after `Bearer` is written `%20`, because the specification URL-decodes header values.
+
+`OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED` attaches the log exporter to the standard `logging` module.
+
+Use either the wrapper or `telemetry.py`, not both.
 
 ## Auto-instrumentation
 
 With `telemetry.py`, install the instrumentation package for each library you use and enable it in code. Each incoming request becomes a server span, and outgoing HTTP calls and database queries become child spans.
 
 ### FastAPI
+
+For native FastAPI telemetry, uvicorn workers and missing spans, see [OpenTelemetry for FastAPI](/guides/fastapi-opentelemetry).
 
 ```bash
 pip install opentelemetry-instrumentation-fastapi
@@ -201,7 +209,7 @@ Most attributes are optional. These unlock specific features.
 
 ### Commits and GitHub
 
-Set `vcs.ref.head.revision` (the full 40-character commit SHA) and `vcs.repository.url.full` on the resource. They drive deploy markers, the Releases page and, with the [GitHub integration](/docs/integrations/github), commit hover cards on traces. The resource in [Configure](#configure) already sets both. Read the SHA from your CI or host at build time, such as `GITHUB_SHA` or `VERCEL_GIT_COMMIT_SHA`, not from `git` at runtime:
+Set `vcs.ref.head.revision` (the full 40-character commit SHA) and `vcs.repository.url.full` on the resource. `vcs.ref.head.revision` drives deploy markers and the **Recent deploys** panel on each service page. With the [GitHub integration](/docs/integrations/github), the two attributes also drive commit hover cards on traces. The resource in [Configure](#configure) already sets both. Read the SHA from your CI or host at build time, such as `GITHUB_SHA` or `VERCEL_GIT_COMMIT_SHA`, not from `git` at runtime:
 
 ```bash
 export OTEL_RESOURCE_ATTRIBUTES="vcs.repository.url.full=https://github.com/acme/api,vcs.ref.head.revision=$GITHUB_SHA"
@@ -209,7 +217,7 @@ export OTEL_RESOURCE_ATTRIBUTES="vcs.repository.url.full=https://github.com/acme
 
 ### Databases
 
-Database instrumentation sets these attributes for you. For a driver without instrumentation, set them on a `Client` span:
+Database instrumentation sets the `db.*` attributes for you. For a driver without instrumentation, set them on a `Client` span:
 
 ```python
 from opentelemetry.trace import SpanKind
@@ -238,7 +246,22 @@ import logging
 logging.getLogger(__name__).warning("Payment retry for order %s", order_id)
 ```
 
-The root logger's level still applies. Python defaults it to `WARNING`, so call `logging.getLogger().setLevel(logging.INFO)` to send `INFO` records. `logging.basicConfig(level=...)` does nothing once the root logger has a handler, so after `import telemetry` it no longer sets the level. See [Python logging levels](/guides/python-logging-levels) for per-module and per-handler levels.
+The root logger's level still applies. Python defaults it to `WARNING`, so call `logging.getLogger().setLevel(logging.INFO)` to send `INFO` records. `logging.basicConfig(level=...)` does nothing once the root logger has a handler, so after `import telemetry` it no longer sets the level. See [Python logging levels](/guides/python-logging-levels) for per-module and per-handler levels. For Django projects, see [Django logging](/guides/django-logging).
+
+## Sampling
+
+The SDK records every trace by default. To keep a share of new traces, set the standard sampler variables. `TracerProvider()` and the `opentelemetry-instrument` wrapper both read them:
+
+```bash
+export OTEL_TRACES_SAMPLER="parentbased_traceidratio"
+export OTEL_TRACES_SAMPLER_ARG="0.1" # keep 10% of new traces
+```
+
+`parentbased_traceidratio` follows the decision of the caller for requests that arrive with a `traceparent`, so a trace is kept or dropped as a whole across services. Maple can only weight sampled spans back up to the traffic you served when the sample rate reaches it, as a `th` value in `tracestate` or a `SampleRate` span attribute. Read [Sampling and throughput](/docs/concepts/sampling-throughput) before you turn sampling on.
+
+## Shutdown and flush
+
+The batch processors export from a background thread. The SDK registers an `atexit` hook that shuts the providers down when the interpreter exits normally, which flushes the last batch. A process killed by a signal it does not handle, or one that calls `os._exit`, skips that hook. In a script or job, call `tracer_provider.shutdown()`, `logger_provider.shutdown()` and the meter provider's `shutdown()` yourself before exit to be sure, or `force_flush()` to send pending data and keep running.
 
 ## Verify
 
@@ -250,7 +273,7 @@ Your service also appears on the **Services** page once its first spans arrive.
 
 ## Troubleshooting
 
-- **`401` responses.** The key is wrong, was copied from the other region, or the header is malformed. The header must be `Authorization: Bearer YOUR_INGEST_KEY`. In `OTEL_EXPORTER_OTLP_HEADERS` it is written `Authorization=Bearer YOUR_INGEST_KEY`. See [Ingest API status codes](/docs/reference/ingest#status-codes).
+- **`401` responses.** The key is wrong, was copied from the other region, or the header is malformed. The header must be `Authorization: Bearer YOUR_INGEST_KEY`. In `OTEL_EXPORTER_OTLP_HEADERS` it is written `Authorization=Bearer%20YOUR_INGEST_KEY`. See [Ingest API status codes](/docs/reference/ingest#status-codes).
 - **Wrong protocol or path.** The protocol must match the exporter package you installed: `http/protobuf` for `opentelemetry-exporter-otlp-proto-http`, `grpc` for `opentelemetry-exporter-otlp-proto-grpc`. Maple accepts both on port 443, so the endpoint has no port. HTTP endpoints set in code need the full signal path (`/v1/traces`); `OTEL_EXPORTER_OTLP_ENDPOINT` takes only the base URL.
 - **Network.** From the machine running the app, run `curl -i https://ingest.maple.dev/v1/traces -X POST`. Any HTTP status code means the host can reach Maple. A timeout or DNS error means a firewall or proxy is blocking outbound HTTPS.
 - **Nothing exported.** Import `telemetry` before the framework. With gunicorn or uWSGI worker processes, set up the SDK in each worker (for example in gunicorn's `post_fork` hook), because batch processor threads do not survive a fork. A short script can exit before its batch is sent; call `tracer_provider.shutdown()`, `logger_provider.shutdown()` and the meter provider's `shutdown()` before exit.

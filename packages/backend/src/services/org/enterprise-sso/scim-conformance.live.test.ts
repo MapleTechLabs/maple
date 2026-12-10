@@ -86,7 +86,7 @@ describe.skipIf(!ENABLED)("SCIM conformance (live Clerk dev instance)", () => {
 					Effect.sync(() => void cleanup.unshift(undo.pipe(Effect.ignore)))
 
 				yield* Effect.gen(function* () {
-					const domainId = yield* gateway.ensureOrgDomain(orgId, domain)
+					const { id: domainId } = yield* gateway.ensureOrgDomain(orgId, domain)
 					yield* gateway.verifyOrgDomainOwnership(orgId, domainId)
 					yield* step(`domain ${domain}: ownership verified (manual override)`)
 
@@ -116,7 +116,7 @@ describe.skipIf(!ENABLED)("SCIM conformance (live Clerk dev instance)", () => {
 					)
 					const otherDomain = `other-${suffix}.maple.dev`
 					const otherOrgId = Schema.decodeSync(OrgId)(otherOrg.id)
-					const otherDomainId = yield* gateway.ensureOrgDomain(otherOrgId, otherDomain)
+					const { id: otherDomainId } = yield* gateway.ensureOrgDomain(otherOrgId, otherDomain)
 					yield* gateway.verifyOrgDomainOwnership(otherOrgId, otherDomainId)
 					const twin = yield* gateway.createConnection(otherOrgId, "saml_custom", {
 						name: "Conformance IdP",

@@ -26,4 +26,12 @@ describe("mcpClientOf", () => {
 		expect(mcpClientOf("  ")).toEqual({ name: "unknown", kind: "unknown" })
 		expect(mcpClientOf(" curl/8.0").name).toBe("unknown")
 	})
+
+	it("prefers vercel.rpc.client.name when present, even when raw User-Agent is stripped", () => {
+		expect(mcpClientOf("", "claude")).toEqual({ name: "Claude", kind: "agent" })
+		expect(mcpClientOf("", "ai-sdk")).toEqual({ name: "AI SDK", kind: "script" })
+		expect(mcpClientOf("", "Cursor")).toEqual({ name: "Cursor", kind: "agent" })
+		expect(mcpClientOf("curl/8.0", "opencode")).toEqual({ name: "OpenCode", kind: "agent" })
+		expect(mcpClientOf("", "custom-client")).toEqual({ name: "custom-client", kind: "unknown" })
+	})
 })

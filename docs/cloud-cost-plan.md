@@ -2,7 +2,7 @@
 
 Status: **phase 1 built 2026-11-11; open to every org, free during the beta, since 2026-11-17 (the `cloudCost` flag is gone).** AWS spend is synced daily
 into `cost_daily` and shown on `/cost`. OpenRouter, GitHub, Vercel and Cloudflare followed on
-2026-11-12, PlanetScale, Anthropic and OpenAI on 2026-11-13.
+2026-11-12, PlanetScale, Anthropic and OpenAI on 2026-11-13, Google Cloud on 2026-11-18, Morph on 2026-11-21.
 Phase 0 checked the provider APIs against docs, public schemas and one real AWS account.
 Budgets, the first piece of phase 4, were built on 2026-11-15.
 Recommendations (phase 2) and the other providers are not built.
@@ -194,10 +194,13 @@ that only shows then is not alerted on, because a check reads the current period
   The resource section and that step show only where some cost names a resource: a GitHub
   repository, a Vercel project, a PlanetScale database's branch. Sources are added from the page:
   AWS through its connection (which has a Cost switch), OpenRouter by pasting a management key,
-  Cloudflare by pasting an API token and Anthropic and OpenAI by pasting an Admin API key, which
+  Cloudflare by pasting an API token, Anthropic and OpenAI by pasting an Admin API key and Morph by
+  pasting an organization admin's API key, which
   the page can also replace or remove, GitHub by picking
   one of the organizations the GitHub App is installed on, and Vercel and PlanetScale by adding
-  the team or organization the org has connected, all three of which the page can remove again.
+  the team or organization the org has connected, all three of which the page can remove again,
+  and Google Cloud by picking a GCP connection whose Metrics and resources is on and pasting its
+  billing export table's id, with the grants to run shown beside it.
   The pasted-credential step is one form described by data (`credential-sources.ts`).
   Recommendations (list and detail with the evidence chart) come with phase 2.
 - Web: `/cost/budgets` lists the org's budgets in one table: what each covers, what is spent of
@@ -210,11 +213,13 @@ that only shows then is not alerted on, because a check reads the current period
   sidebar, Cost has two rows: Spend and Budgets.
 - API: four internal endpoints in the query-engine group (`cost-totals`, `cost-timeseries`,
   `cost-breakdown`, `cost-sources`), `PUT` / `DELETE` on `/internal/cost/openrouter` and
-  `/internal/cost/cloudflare`, `/internal/cost/anthropic` and `/internal/cost/openai` for the
+  `/internal/cost/cloudflare`, `/internal/cost/anthropic`, `/internal/cost/openai` and
+  `/internal/cost/morph` for the
   pasted credentials, `GET /internal/cost/github` with `PUT` /
   `DELETE /internal/cost/github/{installationId}` for GitHub sources, and `GET` / `PUT` /
   `DELETE` on `/internal/cost/vercel` and `/internal/cost/planetscale` for the Vercel and
-  PlanetScale sources, and `GET` / `POST` on `/internal/cost/budgets` with `GET` / `PATCH` /
+  PlanetScale sources, `GET` / `PUT` on `/internal/cost/gcp` with `DELETE
+  /internal/cost/gcp/{exportId}` for Google Cloud billing exports, and `GET` / `POST` on `/internal/cost/budgets` with `GET` / `PATCH` /
   `DELETE` on `/internal/cost/budgets/{id}` for budgets. A public `/v2/cost/*` is not built.
 - MCP: `cost_overview`, `cost_breakdown`, `compare_cost_periods`, `list_cost_recommendations`,
   `inspect_cost_recommendation`.
@@ -393,6 +398,19 @@ against a fake server that answers what the spec describes.
   recommender is listed separately. Idle VM, disk, address and image, Cloud SQL idle and
   overprovisioned, Cloud Run cost, commitments. Negative cost is the saving.
 - Until the export exists, Maple can still show the recommender's savings and its own rules.
+- Built 2026-11-18. An export is a `gcp_cost_exports` row (table id, billing account, the GCP
+  connector it is read through), one per billing account, since a standard and a detailed export
+  of one account hold the same spend; its `cost_sources` row points at it. The sync reads it as the
+  connector's reader account (so Metrics and resources must be on), which the org grants BigQuery
+  Data Viewer on the export table alone and Job User on the connector's host project, where the
+  query runs and is billed. One aggregating `jobs.query` per window, grouped by day, project,
+  service, SKU, region, resource, cost type, currency and unit, credits summed apart and stored as
+  `credit` rows. The table is read once, and only the 500 costliest resources of a window keep
+  their name. The scan is bounded by the table's partition column from the day before the window
+  to 45 days after it, capped at 100 GB billed, and a result over 100,000 rows fails as too large.
+  BigQuery holds each call 10 seconds for the job, and the pull waits up to about three minutes. A day stays estimated until the month's invoice
+  closes on the tenth of the next. The API holds no Google identity, so an add checks only the
+  table id and the connector; the first sync, minutes later, reports a missing grant on the row.
 
 ### Cloudflare (billed, pay-as-you-go accounts)
 
@@ -488,6 +506,9 @@ The billing API facts, which hold for either credential:
 - Rows: the product family (`Workers`, `R2`, `D1` ...) is `CloudService`, the priced metric is
   `UsageType`, the region is `global`, and the category comes from a small map of the families.
   Rows with no billed and no list cost are left out.
+- Rows of a product billed per zone carry `ZoneName` (else `ZoneId`) as the resource, type `zone`,
+  so the zone can be linked to its service. Usage measured for the whole account (Workers, R2, D1,
+  KV) names no zone, and the API has no finer resource: no script, bucket or database.
 - Live: usage rows do not include plan fees. `GET /accounts/{id}/subscriptions` (paged) lists them
   with `price`, `frequency` and `current_period_start`. Each paid subscription becomes a purchase
   row (`CloudService` "Subscriptions", the rate plan as `UsageType`, the zone as the resource) on
@@ -557,6 +578,25 @@ above. Retention of either report is not documented, so history starts three mon
 newest bucket trails by about a day, inside the two open days; the key checked against an
 organization with no spend, so its row shapes are still from the docs. Open: Anthropic rows from a
 real organization with spend, restated days, and how far back OpenAI serves.
+
+### Morph (billed, daily usage API)
+
+- `GET /api/v1/account/usage?start=YYYY-MM-DD&end=YYYY-MM-DD` (UTC days, at most 366 days per
+  request, an end past today read as today): spend, requests and tokens per day, each day split by
+  model. Spend is USD at the account's prices, net of committed-spend discounts, rounded to the
+  micro-dollar; usage the plan covers counts 0. Today refreshes about every 30 minutes.
+- Any key works: an organization key reads the organization, a personal key its owner. The answer
+  names only the kind (`account`: `organization` or `personal`), which is the account id, so a key
+  of the other kind is refused as `other_account`. A replacement of the same kind must answer the
+  saved key's last 30 closed days alike, or it is refused as another account; a saved key Morph
+  no longer takes (revoked) leaves nothing to compare, so the replacement is trusted. An unknown key
+  answers 401.
+- Same sync profile as Anthropic and OpenAI: three months back, daily heads, today `estimated`.
+- Rows: `cloud_service` `morph`, the model as the usage type, tokens (input, cached included, plus
+  output) as the consumed quantity. Models at $0 (plan-covered) are left out; a negative day is an
+  `adjustment`.
+- Replaced the month-to-date readings of `/api/v1/org/members/budgets` (2026-11-21, PR #2902),
+  which needed an admin's org key and had no history; `morph_spend_readings` is dropped.
 
 ### Railway (estimated per service, billed per workspace)
 
@@ -659,7 +699,7 @@ Each phase is one PR stack.
    Plan imports. First Maple rules, each backed by a metric already ingested: load balancers with
    no requests, databases with idle connections and low CPU, container services reserving far more
    than they use.
-3. **More providers.** OpenRouter, GitHub, Vercel, Cloudflare, PlanetScale, Anthropic and OpenAI are built. Railway,
+3. **More providers.** OpenRouter, GitHub, Vercel, Cloudflare, PlanetScale, Anthropic, OpenAI and Morph are built. Railway,
    GCP, Supabase, one PR each. Each provider adds a literal to `CostProvider`, an adapter and a
    sync profile. One read with a pasted credential also adds itself to
    `COST_CONNECTION_PROVIDERS`, a connection service that checks the credential with the vendor,

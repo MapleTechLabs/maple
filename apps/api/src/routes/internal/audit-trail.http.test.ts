@@ -1,3 +1,4 @@
+import * as Policy from "@maple/domain/policy"
 import { afterEach, describe, expect, it } from "vitest"
 import {
 	AlertMemberDirectoryUnavailableError,
@@ -16,7 +17,7 @@ import {
 } from "@maple/domain/http"
 import { Context, Effect, Layer, Order, Schema, Array as Arr, String as Str } from "effect"
 import { encodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
 import { AuditLogService, makeMemoryAuditLog } from "@maple/backend/services/audit/AuditLogService"
@@ -157,6 +158,7 @@ const makeHarness = (
 							orgId: ORG_ID,
 							userId: USER_ID,
 							roles: Arr.map(roles, (role) => asRole(role)),
+							permissions: Policy.grantsOf(Arr.map(roles, (role) => asRole(role))),
 							authMode: "clerk",
 						}),
 					),
@@ -168,7 +170,10 @@ const makeHarness = (
 		Layer.provide(ApiErrorBoundaryLive),
 		Layer.provide(services),
 	)
-	const { handler, dispose } = HttpRouter.toWebHandler(routes, { disableLogger: true })
+	const { handler, dispose } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{ disableLogger: true },
+	)
 
 	const send = async (request: Request) => {
 		const response = await handler(request, Context.empty() as never)
@@ -561,6 +566,8 @@ describe("GET /internal/audit-trail/sources", () => {
 					["vercel", "receiving", 3],
 					["gcp", "not_connected", 0],
 					["aws", "not_connected", 0],
+					["github", "not_connected", 0],
+					["fleet", "not_connected", 0],
 				],
 			)
 			expect(body.sources[1]?.account).toBe("Acme (2 projects)")
@@ -577,6 +584,8 @@ describe("GET /internal/audit-trail/sources", () => {
 			expect(Arr.map(asSources(response.body).sources, (source) => source.state)).toEqual([
 				"built_in",
 				"receiving",
+				"waiting",
+				"waiting",
 				"waiting",
 				"waiting",
 			])

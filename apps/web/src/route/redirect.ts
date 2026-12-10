@@ -10,6 +10,7 @@ import {
 	type AlertsTab,
 	type AnomaliesSearch,
 	ErrorsSearch,
+	SecurityFindingStatusTab,
 	type SettingsSearch,
 	SettingsTab,
 } from "./search"
@@ -212,9 +213,6 @@ export const routeRedirect = (route: AppRoute): Option.Option<Redirect> =>
 			RecommendationsIndex: () => redirect(AppRoute.Settings({ search: { tab: "ingestion" } }), true),
 			InfraKubernetes: ({ search }) => redirect(AppRoute.InfraKubernetesPods({ search }), true),
 			ErrorIssues: (issues) => redirect(AppRoute.Errors({ search: errorsSearchOf(issues) }), true),
-			/** The code audit moved under `/security/code`; `/security` opens it until the hub has an overview. */
-			Security: () => redirect(AppRoute.SecurityCode(), true),
-			SecurityLegacyFindings: ({ search }) => redirect(AppRoute.SecurityCodeFindings({ search }), true),
 			SecurityLegacyRuns: ({ search }) => redirect(AppRoute.SecurityCodeRuns({ search }), true),
 			SecurityLegacyRun: ({ runId }) => redirect(AppRoute.SecurityRun({ runId }), true),
 			SecurityLegacyFinding: ({ targetId, fingerprint }) =>
@@ -223,26 +221,53 @@ export const routeRedirect = (route: AppRoute): Option.Option<Redirect> =>
 		() => Option.none(),
 	)
 
-const isStatusPageRoute = AppRoute.isAnyOf(["StatusPages", "StatusPageNew", "StatusPage", "StatusPageView"])
+const isLlmEvalsRoute = AppRoute.isAnyOf(["AgentSessionEvals", "AgentSessionEvaluator"])
 
-const isProductAnalyticsRoute = AppRoute.isAnyOf(["ProductAnalytics"])
+const isAlertFlowsRoute = AppRoute.isAnyOf(["AlertFlows", "AlertFlowNew", "AlertFlow", "AlertFlowRun"])
 
-const isCloudSecurityRoute = AppRoute.isAnyOf(["SecurityCloud", "SecurityCloudFinding"])
+const isCodeStatusTab = Schema.is(SecurityFindingStatusTab)
+const isCodeSeverity = Schema.is(Schema.Literals(["critical", "high", "medium", "low", "informational"]))
+
+/** An old code audit link to `/security/findings`, kept to what the code audit's list reads. */
+const codeFindingsOf = ({ search }: typeof AppRoute.SecurityFindings.Type) =>
+	AppRoute.SecurityCodeFindings({
+		search: {
+			...(search.q === undefined ? undefined : { q: search.q }),
+			...(isCodeStatusTab(search.status) ? { status: search.status } : undefined),
+			...(isCodeSeverity(search.severity) ? { severity: search.severity } : undefined),
+		},
+	})
 
 /**
- * A route an org outside its rollout cannot open goes home (`/status-pages` without `statusPages`,
- * `/product-analytics` without `productAnalytics`, `/security/cloud`
- * without `cloudSecurity`).
+ * Where a rollout decides the page: `/security` opens All findings with `securityPosture`, the code
+ * audit without it, which also takes `/security/findings` (its old address). A route an org outside
+ * its rollout cannot open goes home (`/agent-sessions/evals` without `llmEvals`, `/alerts/flows`
+ * without `alertFlows`, `/deployments` without `deployments`).
  */
 export const flaggedRouteRedirect = (
 	route: AppRoute,
-	flags: Pick<OrganizationFeatureFlags, "statusPages" | "productAnalytics" | "cloudSecurity">,
-): Option.Option<Redirect> =>
-	(!flags.statusPages && isStatusPageRoute(route)) ||
-	(!flags.productAnalytics && isProductAnalyticsRoute(route)) ||
-	(!flags.cloudSecurity && isCloudSecurityRoute(route))
+	flags: Pick<OrganizationFeatureFlags, "llmEvals" | "securityPosture" | "alertFlows" | "deployments">,
+): Option.Option<Redirect> => {
+	if (route._tag === "Security")
+		return redirect(
+			flags.securityPosture ? AppRoute.SecurityFindings({ search: {} }) : AppRoute.SecurityCode(),
+			true,
+		)
+	if (route._tag === "SecurityFindings" && !flags.securityPosture)
+		return redirect(codeFindingsOf(route), true)
+	if (
+		(route._tag === "SecurityCompliance" ||
+			route._tag === "SecuritySecrets" ||
+			route._tag === "SecurityIac") &&
+		!flags.securityPosture
+	)
+		return redirect(AppRoute.SecurityCode(), true)
+	return (!flags.llmEvals && isLlmEvalsRoute(route)) ||
+		(!flags.alertFlows && isAlertFlowsRoute(route)) ||
+		(!flags.deployments && route._tag === "Deployments")
 		? redirect(AppRoute.Home({ search: {} }), true)
 		: Option.none()
+}
 
 const isSecurityRoute = AppRoute.isAnyOf([
 	"Security",
@@ -251,16 +276,53 @@ const isSecurityRoute = AppRoute.isAnyOf([
 	"SecurityCodeRuns",
 	"SecurityExposure",
 	"SecurityRuntimes",
+	"SecuritySecrets",
+	"SecurityIac",
 	"SecurityDependencies",
 	"SecurityAuditLog",
 	"SecurityCloud",
 	"SecurityCloudFinding",
+	"SecurityDevices",
+	"SecurityFindings",
+	"SecurityCompliance",
 	"SecurityDetections",
 	"SecurityDetectionNew",
 	"SecurityRun",
 	"SecurityFinding",
 ])
 
-/** The Security Center is for org admins and engineers: anyone else opening it goes home. */
+/** The Security Center needs `security:manage`: anyone else opening it goes home. */
 export const securityRouteRedirect = (route: AppRoute, canReadSecurity: boolean): Option.Option<Redirect> =>
 	!canReadSecurity && isSecurityRoute(route) ? redirect(AppRoute.Home({ search: {} }), true) : Option.none()
+
+// What a role limited to namespaces can open: the telemetry pages whose reads the API keeps to
+// its namespaces, the account, sign-in and plan pages every member has, and the status pages a
+// role may post to. The API refuses the rest.
+const isScopedRoleRoute = AppRoute.isAnyOf([
+	"Services",
+	"Service",
+	"Traces",
+	"Trace",
+	"Logs",
+	"Log",
+	"Account",
+	"Settings",
+	"RoleEditor",
+	"StatusPages",
+	"StatusPage",
+	"StatusPageView",
+	"CliLogin",
+	"McpAuthorize",
+	"QuickStart",
+	"SelectPlan",
+	"SignIn",
+	"SignUp",
+	"OrgRequired",
+	"Unsubscribe",
+	"Share",
+	"NotFound",
+])
+
+/** A role limited to namespaces opening a page it cannot read goes to Services, its first page. */
+export const scopedRoleRedirect = (route: AppRoute, isScoped: boolean): Option.Option<Redirect> =>
+	isScoped && !isScopedRoleRoute(route) ? redirect(AppRoute.Services({ search: {} }), true) : Option.none()

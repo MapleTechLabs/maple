@@ -134,6 +134,95 @@ describe("UptimeDnsProbe", () => {
 		}),
 	)
 
+	it.effect("rejects blocked hostnames and private IP literals at probe time without querying DNS", () =>
+		Effect.gen(function* () {
+			const queried: Array<string> = []
+			const lookup: DnsLookup = (hostname) =>
+				Effect.sync(() => {
+					queried.push(hostname)
+					return ["93.184.216.34"]
+				})
+			for (const hostname of [
+				"localhost",
+				"localhost.",
+				"metadata.google.internal",
+				"db.internal",
+				"api.svc.cluster.local",
+				"127.0.0.1",
+				"169.254.169.254",
+				"::1",
+				"[fd12:3456:789a::1]",
+			]) {
+				const outcome = yield* probeWith(lookup, dnsConfig({ hostname }))
+				assert.isFalse(outcome.ok, `expected ${hostname} to be refused`)
+				assert.strictEqual(outcome.errorType, "ssrf_refused", `expected ssrf_refused for ${hostname}`)
+			}
+			assert.lengthOf(queried, 0)
+		}),
+	)
+
+	it.effect("rejects private A/AAAA answers and internal CNAME/MX/NS targets even without expected", () =>
+		Effect.gen(function* () {
+			const lookup: DnsLookup = (_, recordType) => {
+				switch (recordType) {
+					case "A":
+						return Effect.succeed(["10.0.0.7"])
+					case "AAAA":
+						return Effect.succeed(["fd12:3456:789a::1"])
+					case "CNAME":
+						return Effect.succeed(["db.internal."])
+					case "MX":
+						return Effect.succeed(["mail.localhost."])
+					case "NS":
+						return Effect.succeed(["ns1.cluster.local."])
+					case "TXT":
+						return Effect.succeed(["v=spf1 ~all"])
+				}
+			}
+			for (const recordType of ["A", "AAAA", "CNAME", "MX", "NS"] as const) {
+				const outcome = yield* probeWith(lookup, dnsConfig({ recordType }))
+				assert.isFalse(outcome.ok, `expected ${recordType} private/internal answer to fail`)
+				assert.strictEqual(outcome.errorType, "ssrf_refused")
+			}
+			// Internal CNAME target also cannot confirm an explicit expected value.
+			const internalExpected = yield* probeWith(
+				lookup,
+				dnsConfig({ recordType: "CNAME", expected: "db.internal" }),
+			)
+			assert.isFalse(internalExpected.ok)
+			assert.strictEqual(internalExpected.errorType, "assertion")
+			// Mixed public + private A answers fail when expected is omitted.
+			const mixedLookup: DnsLookup = () => Effect.succeed(["93.184.216.34", "169.254.169.254"])
+			const mixed = yield* probeWith(mixedLookup, dnsConfig({ recordType: "A" }))
+			assert.isFalse(mixed.ok)
+			assert.strictEqual(mixed.errorType, "ssrf_refused")
+		}),
+	)
+
+	it.effect("accepts RFC 7505 null MX records both without expected and with expected='.'", () =>
+		Effect.gen(function* () {
+			const nullMxLookup: DnsLookup = () => Effect.succeed(["."])
+			const emptyExchangeLookup: DnsLookup = () => Effect.succeed([""])
+			assert.isTrue((yield* probeWith(nullMxLookup, dnsConfig({ recordType: "MX" }))).ok)
+			assert.isTrue(
+				(yield* probeWith(nullMxLookup, dnsConfig({ recordType: "MX", expected: "." }))).ok,
+			)
+			assert.isTrue((yield* probeWith(emptyExchangeLookup, dnsConfig({ recordType: "MX" }))).ok)
+			assert.isTrue(
+				(yield* probeWith(emptyExchangeLookup, dnsConfig({ recordType: "MX", expected: "." }))).ok,
+			)
+			const mismatch = yield* probeWith(
+				emptyExchangeLookup,
+				dnsConfig({ recordType: "MX", expected: "mail.example.com" }),
+			)
+			assert.isFalse(mismatch.ok)
+			assert.strictEqual(
+				mismatch.error,
+				"MX records for example.com are ., expected mail.example.com",
+			)
+		}),
+	)
+
 	it.effect("NXDOMAIN and a missing record type are different sentences", () =>
 		Effect.gen(function* () {
 			const nx = yield* probeWith(zoneLookup, dnsConfig({ hostname: "nope.example.org" }))

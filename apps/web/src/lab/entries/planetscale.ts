@@ -1,83 +1,85 @@
-import { Effect, Schema } from "effect"
-import type { V2PlanetScaleDatabase } from "@maple/domain/http/v2"
-import type { DatabaseStat } from "../../page/infra-integrations/planetscale/data"
-import { Message, SortKey } from "../../page/infra-integrations/planetscale/list/model"
-import { databaseTable } from "../../page/infra-integrations/planetscale/list/view-table"
-import { nextSort, sortStateOf } from "../../page/kit/table-sort"
-import { dashboardPage } from "../../page/kit/dashboard-page"
-import { defineShellLab } from "../shell-lab"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { Component } from "effect/ui"
+import { Array as Arr, Option } from "effect"
+import { defineNativePage } from "../../island"
+import { planetscaleListPageSpec } from "../../pages/infra-integrations/planetscale-list"
+import {
+	database,
+	inventory,
+	PLANETSCALE_STATES,
+	type PlanetscaleAnswers,
+	stat,
+} from "../../pages/infra-integrations/planetscale-list/fixture-data"
+import { planetscaleIslandLayers } from "../../pages/infra-integrations/planetscale-list/fixtures"
+import { PlanetscaleListPageNoDeps } from "../../pages/infra-integrations/planetscale-list/PlanetscaleListPage"
+import { AppRoute } from "../../route"
+import { nativeShellLab } from "../native-shell-lab"
 
-// `/lab/planetscale`: the PlanetScale databases table over fixtures, a Postgres and a MySQL engine.
+// `/lab/planetscale?item=<state>&data=worst`: the PlanetScale list (Effect UI) inside the real shell,
+// over the states its parity baselines are drawn from; `data=worst` gives the databases long names.
 
-const Model = Schema.Struct({ sort: sortStateOf(SortKey) })
-type Model = typeof Model.Type
+const ITEMS = [
+	"loaded",
+	"stats-loading",
+	"stats-error",
+	"never-collected",
+	"revoked",
+	"metrics-failing",
+	"inventory-stale",
+	"inventory-failing",
+	"custom-range",
+	"no-databases",
+	"not-connected",
+	"inventory-loading",
+	"inventory-error",
+	"loading",
+	"status-error",
+] as const
 
-const INITIAL: Model = { sort: { key: "connectionsAvg", dir: "desc" } }
+const LONG = "payments-reconciliation-ledger-with-an-unreasonably-long-database-name"
 
-const database = (
-	name: string,
-	kind: string,
-	region: string,
-	state: string | null = "ready",
-): V2PlanetScaleDatabase => ({
-	id: `database/${name}`,
-	object: "planetscale_integration.database",
-	name,
-	kind,
-	state,
-	region,
-	plan: "scaler_pro",
-	branches: [{ id: `branch/${name}-main`, name: "main", production: true, ready: true }],
-})
-
-const DATABASES: ReadonlyArray<V2PlanetScaleDatabase> = [
-	database("maple", "postgresql", "us-east"),
-	database("maple-eu", "postgresql", "eu-central"),
-	database("billing", "mysql", "us-west", "sleeping"),
-]
-
-const stat = (
-	name: string,
-	connectionsAvg: number,
-	cpu: number,
-	mem: number,
-	storage: number,
-	lag: number,
-): DatabaseStat => ({
-	database: name,
-	connectionsAvg,
-	connectionsMax: connectionsAvg,
-	cpuMaxPercent: cpu,
-	memMaxPercent: mem,
-	replicaLagMaxSeconds: lag,
-	storageUsedPercent: storage,
-})
-
-const STATS: ReadonlyArray<DatabaseStat> = [
-	stat("maple", 125.366, 35, 94, 83, 5.28),
-	stat("maple-eu", 41.166, 45, 91, 60, 7.63),
-	stat("billing", 12, 8, 40, 22, 0.4),
-]
-
-export const lab = defineShellLab("PlanetScale", {
-	Model,
-	Message,
-	Flags: Schema.Struct({}),
-	flags: Effect.succeed({}),
-	init: () => ({ model: INITIAL }),
-	update: (model: Model, message: Message) =>
-		message._tag === "ClickedSort" ? { model: { sort: nextSort(model.sort, message.key) } } : { model },
-	view: (model, h) =>
-		dashboardPage(h, { title: "PlanetScale" }, [
-			databaseTable(h, {
-				databases: DATABASES,
-				stats: STATS,
-				sort: model.sort,
-				isWaiting: false,
-				metricsPaused: false,
-				emptyMessage: "No databases",
-			}),
+const WORST: PlanetscaleAnswers = {
+	databases: {
+		ok: inventory([
+			database(LONG, "postgresql", "ap-southeast-2-long-region", "maintenance", [
+				"main",
+				"dev",
+				"pr-1234",
+			]),
+			database("db", "mysql", "us-east"),
 		]),
-	currentPath: "/lab/planetscale",
-	breadcrumbs: [{ label: "Infrastructure" }, { label: "PlanetScale" }],
+	},
+	stats: { ok: [stat(LONG, 123_456.789, 99, 100, 99.9, 3_600), stat("db", 0, 0, 0, 0, 0)] },
+}
+
+const answersOf = (item: (typeof ITEMS)[number], data: "demo" | "worst"): PlanetscaleAnswers => {
+	const answers = Option.getOrElse(
+		Option.map(
+			Arr.findFirst(PLANETSCALE_STATES, ([name]) => name === item),
+			([, found]) => found,
+		),
+		(): PlanetscaleAnswers => ({}),
+	)
+	return data === "worst" && answers.databases !== undefined && "ok" in answers.databases
+		? { ...answers, ...WORST }
+		: answers
+}
+
+export const lab = nativeShellLab("PlanetScale", {
+	path: "/lab/planetscale",
+	items: ITEMS,
+	route: AppRoute.InfraPlanetscale({ search: {} }),
+	orgId: "org_acme",
+	page: (item, data) => {
+		const answers = answersOf(item, data)
+		return defineNativePage(
+			"InfraPlanetscale",
+			PlanetscaleListPageNoDeps.pipe(Component.provide(planetscaleIslandLayers(answers))),
+			{
+				...planetscaleListPageSpec,
+				props: (_route, envelope) => ({ search: answers.search ?? {}, ...envelope }),
+			},
+		)
+	},
 })

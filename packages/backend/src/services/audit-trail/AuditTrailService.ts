@@ -6,6 +6,7 @@ import * as CH from "@maple/query-engine/ch"
 import { Clock, Context, DateTime, Effect, Layer, Option, Array as Arr } from "effect"
 import { ALERTING_SYSTEM_USER_ID, systemTenant } from "@maple/backend/services/auth/system-tenant"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { AuditEventSink } from "@maple/backend/services/integrations/vcs/AuditEventSink"
 import { auditTrailEventToRow, storedRowToEntry } from "./audit-trail-row"
 import type { AuditTrailProviderStats } from "./audit-trail-sources"
 
@@ -87,7 +88,7 @@ const listQueryInputs = (orgId: OrgId, filters: AuditTrailListFilters) => {
 		...(filters.account !== undefined ? { account: filters.account } : undefined),
 		...(filters.category !== undefined ? { category: filters.category } : undefined),
 		...(filters.outcome !== undefined ? { outcome: filters.outcome } : undefined),
-		...(filters.action !== undefined ? { action: filters.action } : undefined),
+		...(filters.action !== undefined ? CH.auditTrailActionParams(filters.action) : undefined),
 		...(filters.actor !== undefined ? { actor: filters.actor } : undefined),
 		...(filters.actorAlias !== undefined ? { actorAlias: filters.actorAlias } : undefined),
 		...(filters.sinceMs !== undefined ? { since: DateTime.makeUnsafe(filters.sinceMs) } : undefined),
@@ -173,6 +174,9 @@ export class AuditTrailService extends Context.Service<AuditTrailService, AuditT
 								{
 									orgId,
 									...filters,
+									...(filters.action !== undefined
+										? CH.auditTrailActionParams(filters.action)
+										: undefined),
 									start: DateTime.makeUnsafe(window.startMs),
 									end: DateTime.makeUnsafe(window.endMs),
 								},
@@ -212,3 +216,12 @@ export class AuditTrailService extends Context.Service<AuditTrailService, AuditT
 ) {
 	static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(WarehouseQueryService.layer))
 }
+
+/** The VCS layer's `AuditEventSink`, writing provider audit events (GitHub) to the trail. */
+export const AuditTrailEventSinkLive = Layer.effect(
+	AuditEventSink,
+	Effect.gen(function* () {
+		const trail = yield* AuditTrailService
+		return { onAuditEvent: (orgId: OrgId, event: AuditTrailEvent) => trail.write(orgId, [event]) }
+	}),
+)

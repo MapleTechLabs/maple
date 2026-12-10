@@ -132,6 +132,7 @@ export function registerUpdateDashboardWidgetTool(server: McpToolRegistrar) {
 			),
 		}),
 		hints: { readOnly: false, destructive: true, idempotent: true },
+		permission: "dashboards:edit",
 		phrases: ["Updating a widget"],
 		handler: Effect.fn("McpTool.updateDashboardWidget")(function* ({
 			dashboard_id,
@@ -169,6 +170,7 @@ export function registerUpdateDashboardWidgetTool(server: McpToolRegistrar) {
 				widget: parsedWidget,
 				repairedScalar,
 				renderWarnings,
+				// oxlint-disable-next-line maple/no-effect-or-die -- the prepare step always fills the ref before execute runs
 			} = yield* Ref.get(prepared).pipe(Effect.flatMap(Effect.fromOption), Effect.orDie)
 
 			const updated = dashboard.widgets.find((w) => w.id === widget_id)

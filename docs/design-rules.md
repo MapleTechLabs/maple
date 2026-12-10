@@ -3,13 +3,14 @@
 The rules the dashboard (`apps/web`), Maple Local (`apps/local-ui`) and their kit (`packages/views`,
 `packages/ui`) follow. Tokens live in
 `packages/ui/src/styles/tokens.css`; the `maple/*` lint rules named below enforce them in CI
-(`scripts/oxlint-plugins/design-rules.mjs`). A rule you need to break gets a new token, not an
-exception at the call site.
+(`scripts/oxlint-plugins/design-rules.mjs`, `systomic-rules.mjs`, `ui-kit-rules.mjs` and
+`consistency-rules.mjs`, registered in `maple.mjs`). A rule you need to break gets a new token, not
+an exception at the call site.
 
 ## Build from the kit
 
-Pages compose the kit (`packages/views/src/ui`, each app's `src/page/kit`; index in
-`packages/views/src/ui/INDEX.md`). A control, heading or pattern a page needs and the kit lacks is built
+Pages compose the kit (`packages/views/src/kit`, each app's `src/kit`; index in
+`packages/views/src/kit/INDEX.md`). A control, heading or pattern a page needs and the kit lacks is built
 in the kit, and the pages that already hand-roll it move onto it. Outside the kit, lint bans raw
 controls, table parts, divided lists, chip-styled `code` and hand-drawn hairlines
 (`maple/no-raw-control`), links drawn as a link or a row (`maple/no-raw-link`), a `div` with a
@@ -26,14 +27,43 @@ A kit component that owns its look (`button`, `badge`, `textLink`, `panel`, `eye
 headings, …) is placed by its `className`, never restyled by it: type, colour, radius and shadow
 come from its options, and a look the options lack becomes a new variant in the kit
 (`maple/kit-class-layout-only`). A status dot, chip or divided list rebuilt from raw classes is
-the kit call (`maple/no-handrolled-kit-look`). A class string repeated across 3+ page files is counted in `scripts/ui-class-patterns.json` and may
-only shrink (`bun run ui:patterns:check` in CI). The workflow is in `apps/web/CLAUDE.md`.
+the kit call (`maple/no-handrolled-kit-look`). These rules read Effect UI views
+(`h.div.class(…)`, `.attrs({ class })`, `.on("click", …)`) through
+`scripts/oxlint-plugins/markup.mjs` and name the kit component (`Button`, `Typography`, `HStack`). A class string repeated across 3+ page files is counted in `scripts/ui-class-patterns.json` and may
+only shrink (`bun run ui:patterns:check` in CI).
+
+## Page layout
+
+- A hub or list page names itself through `dashboardPage`: a `title` and a one-line `description`, a
+  plain sentence saying what the page shows. Counts can join it; no custom subtitle under the title.
+- The body's spacing is the `gap` option: `lg` on hubs and lists, `md` on detail pages. No
+  `space-y-*` or gap wrapper around the top-level blocks in its place. The one exception is cost's
+  `grid gap-6`: its panels shrink in the flex column.
+- Width: `settings` for settings pages and their sub-pages, `full` for a canvas, the default for the rest.
+- Search, filters and view switches above a list are `listToolbar`: view switches lead, search and
+  filters trail.
+- The primary "New X" button sits in the header actions once rows exist, and in the empty state
+  before; never both, and never as a row inside the list.
+
+## Lists and sections
+
+- Entities with columns (name, status, counts, last seen) are a table: `dataTable` where it fits, else
+  the kit `table` with `rowLink`. A short list of one-line items with no columns is `listRow` in
+  `dividedList`. A hub inbox of rich rows is `gridListRow` in `borderedBox` + `dividedList`; a hub tab
+  that is columnar (SLOs) keeps a table, framed in the same `borderedBox`.
+- A titled section on a detail page is `panel` + `panelHeader` (its `description` is the quiet line
+  under the title). A chart section is `chartCard`. A settings form section is `settingsSection`; a
+  create or edit form section is `formSection`. A free-standing section title is `sectionHeading`; a
+  group label inside one is `eyebrow`.
 
 ## Bars and sheets
 
 - A form, editor or step flow pins its actions in the kit `actionBar`: a floating card at the bottom
   of the scroll area, status or Back on the left, buttons on the right, primary last. The settings
-  `saveBar` is an `actionBar` that shows while edits are unsaved. A hand-built sticky bottom bar is
+  `saveBar` is the `pill` shape of `actionBar`: a compact, centred float that shows while edits
+  are unsaved, with Mod+S to save. Every unsaved-edits bar is `saveBar` (`changeCount`, `context`
+  and `saveLabel` cover the variations); an `actionBar` labelled "Unsaved changes" is flagged
+  (`maple/one-save-bar`). A hand-built sticky bottom bar is
   flagged (`maple/no-handrolled-kit-look`).
 - A side sheet's width is its `size`, picked by what it holds: `default` a filter list or a few
   fields, `detail` a peek at one item, `form` a create or edit form, `wide` a log, review or guide,
@@ -44,7 +74,8 @@ only shrink (`bun run ui:patterns:check` in CI). The workflow is in `apps/web/CL
 - Weights are `font-normal`, `font-medium` and `font-semibold` (`maple/font-weight-scale`).
 - The interface reads in Geist. Chrome (nav rows, buttons, inputs, selects, tabs, breadcrumbs) is
   13px (`text-ui`). Numbers stay in Geist and line up with `tabular-nums` (`numeric` on
-  `typography`); `font-mono` (`mono`) is for machine text: log lines, ids, code, queries.
+  `typography`); `font-mono` (`mono`) is for machine text: log lines, ids, code, queries, versions,
+  hostnames. Both on one string or options object is flagged (`maple/no-mono-numbers`).
 - A group, column or stat label is the `eyebrow` kit: sentence case, no tracking. Uppercase is for a
   machine tag (a badge `tag`, a log level, the `mono` eyebrow) and takes `tracking-caption` (0.08em)
   or `tracking-overline` (0.12em).
@@ -65,6 +96,11 @@ things that move: a popup or sheet entering, a chevron turning, a height opening
 - Never `transition-all`; name what moves (`maple/no-transition-all`).
 - Every `hover:` has an `active:` twin in the same string, so a press on touch shows what a hover
   shows (`maple/hover-needs-active`).
+- UI entrances, exits and state transitions stay at or under 300ms (`maple/max-animation-duration`).
+- Anchored popups and menus that scale in set an `origin-*` utility (`origin-(--transform-origin)` or
+  an explicit corner) so they grow from their trigger rather than their center (`maple/origin-aware-scale`).
+- Blur and backdrop-blur radii stay at or under 20px (`blur-lg`, 16px); larger glows use a radial
+  gradient instead of a heavy blur pass (`maple/max-blur`).
 
 ## Shadows and corners
 
@@ -75,12 +111,18 @@ Depth comes from surfaces and the hairline. The only shadows are tokens, colour 
 | ------------------------------------------------- | --------------------------------------------------------------------- |
 | `shadow-raised`                                   | A control or card lifted off its surface                              |
 | `shadow-popup`                                    | Menus, popovers, selects, dialogs, sheets, toasts                     |
+| `shadow-float`                                    | A bar floating over its page (the `actionBar` pill), deep in dark     |
 | `shadow-control`                                  | A control's 1px highlight (a shade in light, a line of light in dark) |
 | `shadow-accent-start`                             | The current row's leading accent bar                                  |
 | `shadow-overflow-up`                              | A sticky footer over scrolled content                                 |
 | `shadow-rule-bottom`                              | A sticky table header's bottom rule                                   |
 | `shadow-backdrop-below`                           | The surface continued under a floating action bar                     |
+| `shadow-key`                                      | A keycap (`kbd`): ring, lit top edge, bottom lip, 1px drop            |
 | `inset-shadow-highlight` / `inset-shadow-pressed` | A filled button at rest / pressed                                     |
+
+A filled button (`default`, `destructive`) carries `before:bg-sheen`: the `--fill-sheen` gradient,
+a faint light falling from the top edge. It drops when the button is pressed or disabled. Nothing
+else takes a gradient fill.
 
 Corners come from the radius scale (`maple/no-arbitrary-radius`). A fill inset 1px inside a
 bordered box takes its parent's radius minus 1px: `before:rounded-lg-inset` inside `rounded-lg`.
@@ -127,10 +169,23 @@ bordered box takes its parent's radius minus 1px: `before:rounded-lg-inset` insi
   (`maple/disabled-opacity`).
 - Focus draws one ring: solid `ring-ring` (`ring-1` inset on a row, `ring-2` on a control), or an
   input's soft halo `ring-[3px] ring-ring/24`, which needs `border-ring` to carry it (a
-  borderless control takes the solid ring). No other ring alpha (`maple/focus-ring`).
+  borderless control takes the solid ring). No other ring alpha (`maple/focus-ring`). Use
+  `focus-visible:` rather than `focus:` so mouse clicks do not draw keyboard focus styles
+  (`maple/focus-visible`).
+- Full-viewport heights use `dvh` (`h-dvh`, `min-h-dvh`, `100dvh`) rather than `h-screen` / `100vh`
+  so mobile browser toolbars do not clip the bottom (`maple/prefer-dvh`).
+- Text inputs stay at `text-base` (16px) on phones and step down at `sm:` (`text-base sm:text-ui` /
+  `text-base sm:text-xs`) so iOS Safari does not auto-zoom on focus (`maple/input-font-size`).
+- Interactive controls smaller than 24px (`size-4`–`size-5`) expand their hit target with a
+  pseudo-element (`relative after:absolute after:-inset-1` or `pointer-coarse:after:min-h-11
+  pointer-coarse:after:min-w-11`, `maple/hit-slop`).
+- Scrolling dropdowns, menus and listboxes with vertical padding set matching `scroll-py-*` so
+  keyboard navigation keeps the gap instead of scrolling items flush against the edge
+  (`maple/dropdown-scroll-padding`).
 - A tone's washes and edges use its alpha steps, never a `/NN` under 50
   (`maple/tone-alpha-steps`): `-a1` a faint wash, `-a2` a toned box's fill, `-a3` its edge, `-a4`
-  a strong edge. A toned box takes its tone's edge, not the grey hairline:
+  a strong edge. The steps run lighter in dark (`--tone-a1`..`--tone-a3`), where a saturated
+  tone mixed into a dark card turns muddy at the light theme's strength. A toned box takes its tone's edge, not the grey hairline:
   `bg-severity-error-a2 border-severity-error-a3`. Tones: `primary`, `destructive`, `success`,
   `warning`, `info`, `severity-*`.
 
@@ -143,10 +198,9 @@ instead. Only a reveal (`opacity-0` → `opacity-100`) sets opacity (`maple/no-d
 
 ## Waiting
 
-A skeleton, bar or chart ghost, stays blank for `--loading-delay` (300ms), then fades in over 150ms,
-so a fast load never flashes one; every sweep runs on one clock (`syncSkeletonSweeps`). A navigation
-keeps the page left on screen while the next has nothing to show, for up to 300ms; the next page
-then skips the delay (`page/page-hold.ts`). Every tooltip waits the one open delay, `Tooltip.OPEN_DELAY`
+A skeleton, bar or chart ghost, shows at once, with no delay or fade-in; every sweep runs on one
+clock (`syncSkeletonSweeps`). A navigation draws the page entered at once, never holding the page
+left while it loads. Every tooltip waits the one open delay, `Tooltip.OPEN_DELAY`
 (`maple/single-tooltip-delay`).
 
 ## Copy
@@ -159,8 +213,10 @@ then skips the delay (`page/page-hold.ts`). Every tooltip waits the one open del
 - A one-line empty message has no trailing period: "No spans in this window". Multi-sentence
   descriptions keep their periods.
 - A time-window empty says "in this window", never "in the selected range" or "in window".
-- A failed load offers "Try again" (the kit error-state's label), never "Retry".
+- A failed load offers "Try again" (the kit error-state's label), never "Retry" or a "Retry …" label. It is an
+  `errorState`, never a "Couldn't …" line in an `emptyMessage` (`maple/failure-not-empty`).
 - A picker with no hits says "No {noun} match" ("No matches" without a noun).
 - Apostrophes are straight (`'`).
-- A filtered empty says "No {noun} match these filters" (`filteredEmpty` in `kit/signal-empty-state.ts`).
+- A filtered empty says "No {noun} match these filters" (`filteredEmpty` in `packages/views/src/kit/signal-empty-state.helpers.ts`).
 - Search placeholders end in "…": "Search services…".
+- A loading line ends in an ellipsis character: "Loading…", not "Loading...".

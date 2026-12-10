@@ -1,3 +1,4 @@
+import * as Policy from "@maple/domain/policy"
 // BOUNDARY-FILE: Test doubles mirror intentionally untyped external callbacks.
 import { describe, it } from "@effect/vitest"
 import { TestClock } from "effect/testing"
@@ -22,6 +23,7 @@ import {
 	WarehouseQuotaExceededError,
 	WarehouseUpstreamError,
 	type TenantContext,
+	type WarehouseReadError,
 } from "@maple/domain/http"
 import {
 	baselineWarehouseCapabilities,
@@ -35,6 +37,7 @@ import {
 } from "@maple/domain/query-engine"
 import {
 	type AlertEvaluateRequest,
+	type QueryTenant,
 	makeQueryEngineEvaluate,
 	makeQueryEngineExecute,
 	withAlertEvaluationScope,
@@ -42,8 +45,9 @@ import {
 import { buildBreakdownQuerySpec, buildTimeseriesQuerySpec } from "@maple/query-engine/query-builder"
 import { QuerySpec } from "@maple/domain/query-engine"
 import type { SqlQueryOptions } from "@maple/query-engine/profiles"
-import type { CompiledQuery } from "@maple/query-engine/ch"
+import type { CompiledQuery, QueryBuilderError } from "@maple/query-engine/ch"
 import { compiledQueryOf } from "@maple/query-engine/execution"
+import { defined } from "../../testing/defined"
 
 const assert: typeof nodeAssert & {
 	isTrue: (value: unknown) => void
@@ -64,6 +68,7 @@ const tenant: TenantContext = {
 	orgId: asOrgId("org_test"),
 	userId: asUserId("user_test"),
 	roles: [],
+	permissions: Policy.grantsOf([]),
 	authMode: "self_hosted",
 }
 
@@ -100,16 +105,23 @@ const makeTraceTimeseriesRow = (
 	...overrides,
 })
 
-function makeTinybirdStub(overrides: Partial<Parameters<typeof makeQueryEngineExecute>[0]> = {}) {
+type StubWarehouse = Parameters<typeof makeQueryEngineExecute>[0]
+/** Answers every statement the engine issues, raw or compiled, from one function. */
+type SqlStub = (
+	tenant: QueryTenant,
+	sql: string,
+	options?: SqlQueryOptions,
+) => Effect.Effect<ReadonlyArray<Record<string, unknown>>, WarehouseReadError>
+
+function makeTinybirdStub(
+	overrides: Partial<StubWarehouse> & { readonly sqlQuery?: SqlStub } = {},
+): StubWarehouse {
 	const unexpected = (name: string) => () =>
 		Effect.die(new Error(`Unexpected tinybird call in test: ${name}`))
-	const sqlQuery = overrides.sqlQuery ?? unexpected("sqlQuery")
-	const rawSqlQuery = overrides.rawSqlQuery ?? sqlQuery
+	const sqlQuery: SqlStub = overrides.sqlQuery ?? unexpected("sqlQuery")
 
 	return {
-		...overrides,
-		sqlQuery,
-		rawSqlQuery,
+		rawSqlQuery: overrides.rawSqlQuery ?? sqlQuery,
 		compiledQuery:
 			overrides.compiledQuery ??
 			((tenant, compiled, options) =>
@@ -124,7 +136,7 @@ function makeTinybirdStub(overrides: Partial<Parameters<typeof makeQueryEngineEx
 					Effect.flatMap((rows) => compiledQueryOf(compiled).decodeRows(rows).pipe(Effect.orDie)),
 				)
 			}),
-	} satisfies Parameters<typeof makeQueryEngineExecute>[0]
+	}
 }
 
 const timeseriesData = (result: QueryEngineResult): ReadonlyArray<TimeseriesPoint> => {
@@ -197,13 +209,13 @@ describe("makeQueryEngineExecute", () => {
 
 	it.effect("executes product-event timeseries and breakdowns through their definitions", () =>
 		Effect.gen(function* () {
-			const calls: Array<{ context?: string; profile?: string; sql: string }> = []
+			const calls: Array<{ context: string | undefined; profile: string | undefined; sql: string }> = []
 			const execute = makeQueryEngineExecute(
 				makeTinybirdStub({
 					sqlQuery: (_tenant, sql, options) => {
-						calls.push({ context: options.context, profile: options.profile, sql })
+						calls.push({ context: options?.context, profile: options?.profile, sql })
 						return Effect.succeed(
-							sql.includes("AS bucket")
+							Str.includes("AS bucket")(sql)
 								? [
 										{
 											bucket: "2026-01-01 00:00:00",
@@ -270,9 +282,9 @@ describe("makeQueryEngineExecute", () => {
 					["productEventsBreakdown", "aggregation"],
 				],
 			)
-			assert.include(calls[0]?.sql, "OrgId = 'org_test'")
-			assert.include(calls[0]?.sql, "session_replays")
-			assert.include(calls[1]?.sql, "Host IN ('maple.dev')")
+			assert.include(defined(calls[0]).sql, "OrgId = 'org_test'")
+			assert.include(defined(calls[0]).sql, "session_replays")
+			assert.include(defined(calls[1]).sql, "Host IN ('maple.dev')")
 		}),
 	)
 
@@ -330,19 +342,24 @@ describe("makeQueryEngineExecute", () => {
 
 	it.effect("runs a builder body filter as a Body search with the capped block size", () =>
 		Effect.gen(function* () {
-			const calls: Array<{ context?: string; sql: string; maxBlockSize?: number }> = []
+			const calls: Array<{
+				context: string | undefined
+				sql: string
+				maxBlockSize: number | undefined
+			}> = []
 			const execute = makeQueryEngineExecute(
 				makeTinybirdStub({
 					sqlQuery: (_tenant, sql, options) => {
 						calls.push({
-							context: options.context,
+							context: options?.context,
 							sql,
-							maxBlockSize: options.settings?.maxBlockSize,
+							maxBlockSize: options?.settings?.maxBlockSize,
 						})
 						return Effect.succeed([])
 					},
 				}),
 			)
+			const addOns = { groupBy: false, having: false, orderBy: false, limit: false, legend: false }
 			const draft: QueryBuilderQueryDraftPayload = {
 				id: "q1",
 				name: "A",
@@ -353,7 +370,7 @@ describe("makeQueryEngineExecute", () => {
 				whereClause: 'body contains "timeout"',
 				stepInterval: "",
 				orderByDirection: "desc",
-				addOns: { groupBy: false, having: false, orderBy: false, limit: false, legend: false },
+				addOns,
 				groupBy: [],
 				having: "",
 				orderBy: "",
@@ -364,7 +381,7 @@ describe("makeQueryEngineExecute", () => {
 			const timeseries = buildTimeseriesQuerySpec(draft)
 			const breakdown = buildBreakdownQuerySpec({
 				...draft,
-				addOns: { ...draft.addOns, groupBy: true },
+				addOns: { ...addOns, groupBy: true },
 				groupBy: ["service.name"],
 			})
 			for (const query of [{ ...timeseries.query, bucketSeconds: 300 }, breakdown.query]) {
@@ -398,10 +415,10 @@ describe("makeQueryEngineExecute", () => {
 		const stub = makeTinybirdStub({
 			sqlQuery: (_tenant, sql) => {
 				queries.push(sql)
-				return sql.includes("trace_facets_hourly")
+				return Str.includes("trace_facets_hourly")(sql)
 					? Effect.fail(failRollup() as WarehouseConfigError)
 					: Effect.succeed(
-							sql.includes("facetType")
+							Str.includes("facetType")(sql)
 								? [{ name: "api", count: 3, facetType: "service" }]
 								: [
 										{
@@ -441,8 +458,8 @@ describe("makeQueryEngineExecute", () => {
 				const response = yield* execute(tenant, sidebarRequest(kind))
 
 				assert.strictEqual(queries.length, 2, kind)
-				assert.ok(Str.includes("trace_facets_hourly")(queries[0]), kind)
-				assert.ok(!Str.includes("trace_facets_hourly")(queries[1]), kind)
+				assert.ok(Str.includes("trace_facets_hourly")(defined(queries[0])), kind)
+				assert.ok(!Str.includes("trace_facets_hourly")(defined(queries[1])), kind)
 				assert.strictEqual(response.result.kind, kind)
 			}
 		}),
@@ -463,7 +480,7 @@ describe("makeQueryEngineExecute", () => {
 				const response = yield* execute(tenant, sidebarRequest(kind))
 
 				assert.strictEqual(queries.length, 1, kind)
-				assert.ok(!Str.includes("trace_facets_hourly")(queries[0]), kind)
+				assert.ok(!Str.includes("trace_facets_hourly")(defined(queries[0])), kind)
 				assert.strictEqual(response.result.kind, kind)
 			}
 		}),
@@ -1302,6 +1319,128 @@ describe("makeQueryEngineExecute", () => {
 		}),
 	)
 
+	it.effect("runs a product-event breakdown over a quarter with no filter", () =>
+		Effect.gen(function* () {
+			let sql = ""
+			const execute = makeQueryEngineExecute(
+				makeTinybirdStub({
+					sqlQuery: (_tenant, issued) => {
+						sql = issued
+						return Effect.succeed([{ name: "signup_completed", value: 40 }])
+					},
+				}),
+			)
+			const response = yield* execute(
+				tenant,
+				new QueryEngineExecuteRequest({
+					startTime: "2026-01-01 00:00:00",
+					endTime: "2026-04-01 00:00:00", // 90 days, no filters
+					query: {
+						kind: "breakdown",
+						source: "product_events",
+						metric: "users",
+						groupBy: "event_name",
+					},
+				}),
+			)
+			assert.deepStrictEqual(response.result, {
+				kind: "breakdown",
+				source: "product_events",
+				data: [{ name: "signup_completed", value: 40 }],
+			})
+			assert.include(sql, "FROM product_events")
+		}),
+	)
+
+	it.effect("still bounds a product-event breakdown, at 93 days", () =>
+		Effect.gen(function* () {
+			const execute = makeQueryEngineExecute(
+				makeTinybirdStub({ sqlQuery: () => Effect.die(new Error("should not be called")) }),
+			)
+			const failure = getFailure(
+				yield* Effect.exit(
+					execute(
+						tenant,
+						new QueryEngineExecuteRequest({
+							startTime: "2026-01-01 00:00:00",
+							endTime: "2026-06-01 00:00:00", // 151 days
+							query: {
+								kind: "breakdown",
+								source: "product_events",
+								metric: "count",
+								groupBy: "event_name",
+							},
+						}),
+					),
+				),
+			)
+			assert.include((failure as { message?: string })?.message ?? "", "Time range too large")
+			assert.include(
+				Arr.join((failure as { details?: ReadonlyArray<string> })?.details ?? [], " "),
+				"93 days",
+			)
+		}),
+	)
+
+	it.effect("sums a numeric prop by the event's session country", () =>
+		Effect.gen(function* () {
+			let sql = ""
+			const execute = makeQueryEngineExecute(
+				makeTinybirdStub({
+					sqlQuery: (_tenant, issued) => {
+						sql = issued
+						return Effect.succeed([{ name: "DE", value: 1280 }])
+					},
+				}),
+			)
+			const response = yield* execute(
+				tenant,
+				new QueryEngineExecuteRequest({
+					startTime: "2026-01-01 00:00:00",
+					endTime: "2026-01-08 00:00:00",
+					query: {
+						kind: "breakdown",
+						source: "product_events",
+						metric: "sum",
+						groupBy: "country",
+						filters: { eventNames: ["plan_started"], valueAttributeKey: "amount" },
+					},
+				}),
+			)
+			assert.deepStrictEqual(response.result, {
+				kind: "breakdown",
+				source: "product_events",
+				data: [{ name: "DE", value: 1280 }],
+			})
+			assert.include(sql, "toFloat64OrNull(product_events.Attributes['amount'])")
+			assert.include(sql, "max(session_replays.Country)")
+		}),
+	)
+
+	it.effect("refuses a numeric product-event metric that names no prop", () =>
+		Effect.gen(function* () {
+			const execute = makeQueryEngineExecute(
+				makeTinybirdStub({ sqlQuery: () => Effect.die(new Error("should not be called")) }),
+			)
+			const failure = getFailure(
+				yield* Effect.exit(
+					execute(
+						tenant,
+						new QueryEngineExecuteRequest({
+							startTime: "2026-01-01 00:00:00",
+							endTime: "2026-01-02 00:00:00",
+							query: { kind: "timeseries", source: "product_events", metric: "avg" },
+						}),
+					),
+				),
+			)
+			assert.include(
+				(failure as { message?: string })?.message ?? "",
+				"Invalid product events numeric metric",
+			)
+		}),
+	)
+
 	it.effect("allows breakdown queries over 24h when a serviceName filter is present", () =>
 		Effect.gen(function* () {
 			let called = false
@@ -1353,7 +1492,9 @@ describe("raw breakdown span budget", () => {
 		},
 	})
 
-	const stubWithVolume = (volume: Effect.Effect<ReadonlyArray<unknown>, WarehouseUpstreamError>) => {
+	const stubWithVolume = (
+		volume: Effect.Effect<ReadonlyArray<Record<string, unknown>>, WarehouseUpstreamError>,
+	) => {
 		const ran: Array<string> = []
 		const execute = makeQueryEngineExecute(
 			makeTinybirdStub({
@@ -1497,10 +1638,12 @@ describe("makeQueryEngineEvaluate", () => {
 					),
 				)
 				assert.strictEqual(calls, 1)
-				assert.strictEqual(results[0][0].value, 30)
-				assert.strictEqual(results[1][0].value, 20)
-				assert.strictEqual(results[0][0].sampleCount, 3)
-				assert.strictEqual(results[1][0].sampleCount, 3)
+				const first = defined(defined(results[0])[0])
+				const second = defined(defined(results[1])[0])
+				assert.strictEqual(first.value, 30)
+				assert.strictEqual(second.value, 20)
+				assert.strictEqual(first.sampleCount, 3)
+				assert.strictEqual(second.sampleCount, 3)
 			}),
 	)
 
@@ -1581,7 +1724,7 @@ describe("makeQueryEngineEvaluate", () => {
 			yield* withAlertEvaluationScope(
 				Effect.gen(function* () {
 					assert(Exit.isFailure(yield* Effect.exit(evaluate(tenant, countRequest))))
-					assert.strictEqual((yield* evaluate(tenant, countRequest))[0].value, 30)
+					assert.strictEqual(defined((yield* evaluate(tenant, countRequest))[0]).value, 30)
 				}),
 			)
 			assert.strictEqual(calls, 2)
@@ -1612,7 +1755,7 @@ describe("makeQueryEngineEvaluate", () => {
 					)
 					yield* Deferred.await(started)
 					yield* Fiber.interrupt(running)
-					assert.strictEqual((yield* evaluate(tenant, countRequest))[0].value, 30)
+					assert.strictEqual(defined((yield* evaluate(tenant, countRequest))[0]).value, 30)
 					assert.strictEqual(calls, 2)
 					yield* evaluate(tenant, countRequest)
 					assert.strictEqual(calls, 2)
@@ -1671,6 +1814,7 @@ describe("makeQueryEngineEvaluate", () => {
 					kind: "raw_sql" as const,
 					sql: "SELECT rand() AS value FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp)",
 					windowMinutes: 5,
+					intervalMinutes: 1,
 				},
 			}
 			yield* withAlertEvaluationScope(
@@ -1990,6 +2134,7 @@ describe("evaluate with a raw_sql source", () => {
 					kind: "raw_sql",
 					sql: "SELECT value FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp)",
 					windowMinutes: 5,
+					intervalMinutes: 1,
 				},
 				reducer: "identity",
 				sampleCountStrategy: null,
@@ -2030,6 +2175,7 @@ describe("evaluate with a raw_sql source", () => {
 					kind: "raw_sql",
 					sql: "SELECT group, value FROM otel_traces WHERE $__orgFilter AND $__timeFilter(Timestamp)",
 					windowMinutes: 5,
+					intervalMinutes: 1,
 				},
 				reducer: "max",
 				sampleCountStrategy: null,
@@ -2062,6 +2208,7 @@ describe("evaluate with a raw_sql source", () => {
 					kind: "raw_sql",
 					sql: "SELECT value, samples FROM otel_traces WHERE $__orgFilter AND $__timeFilter(Timestamp)",
 					windowMinutes: 5,
+					intervalMinutes: 1,
 				},
 				reducer: "identity",
 				sampleCountStrategy: null,
@@ -2090,6 +2237,7 @@ describe("evaluate with a raw_sql source", () => {
 					kind: "raw_sql",
 					sql: "SELECT value FROM otel_traces WHERE $__orgFilter AND $__timeFilter(Timestamp)",
 					windowMinutes: 5,
+					intervalMinutes: 1,
 				},
 				reducer: "identity",
 				sampleCountStrategy: null,
@@ -2117,6 +2265,7 @@ describe("evaluate with a raw_sql source", () => {
 						kind: "raw_sql",
 						sql: "SELECT bucket, errors FROM otel_traces WHERE $__orgFilter AND $__timeFilter(Timestamp)",
 						windowMinutes: 5,
+						intervalMinutes: 1,
 					},
 					reducer: "identity",
 					sampleCountStrategy: null,
@@ -2149,6 +2298,7 @@ describe("evaluate with a raw_sql source", () => {
 						kind: "raw_sql",
 						sql: "SELECT value FROM otel_traces",
 						windowMinutes: 5,
+						intervalMinutes: 1,
 					},
 					reducer: "identity",
 					sampleCountStrategy: null,

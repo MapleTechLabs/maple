@@ -1,17 +1,17 @@
 ---
-title: "Effect SDK"
-description: "OpenTelemetry traces, logs, and metrics for Effect applications across Node.js, Bun, Deno, browsers, and Cloudflare Workers."
+title: "Maple Effect SDK for OpenTelemetry"
+description: "OpenTelemetry traces, logs, and metrics for Effect apps on Node.js, Bun, Deno, browsers, Cloudflare Workers, Effect UI, and Foldkit."
 group: "Instrumentation"
 order: 1
 navLabel: "Effect"
 sdk: "effect"
 ---
 
-`@maple-dev/effect-sdk` is Maple's SDK for Effect applications. It runs on Node.js, Bun, Deno, browsers and Cloudflare Workers, and provides an Effect Layer that sets up OpenTelemetry traces, logs and metrics, fills in resource attributes from the runtime, and sends everything to Maple's ingest for your region. In most setups an ingest key from **Settings → Ingestion** is the only configuration it needs.
+`@maple-dev/effect-sdk` is Maple's SDK for Effect applications. It runs on Node.js, Bun, Deno, browsers and Cloudflare Workers. It provides an Effect Layer that sets up OpenTelemetry traces, logs and metrics, fills in resource attributes from the runtime and sends everything to Maple's ingest for your region. In most setups an ingest key from **Settings → Ingestion** is the only configuration it needs.
 
 ## Install
 
-For Effect 4 (`effect` 4.0.0 or later):
+For Effect 4 (`effect` 4.1.6 or later):
 
 ```bash
 npm install @maple-dev/effect-sdk effect
@@ -26,11 +26,12 @@ npm install @maple-dev/effect-sdk@effect-v3 effect @effect/platform \
 
 ## Pick your platform
 
-The SDK ships four entry points, each with its own page:
+The SDK ships five entry points, each with its own page:
 
 - [**Server**](/docs/sdks/effect-server): Node.js, Bun, Deno. Background export fiber, configuration from environment variables, graceful shutdown.
 - [**Browser**](/docs/sdks/effect-client): single-page apps. Configuration passed in code, browser metadata added to resource attributes, session replay.
 - [**Cloudflare Workers**](/docs/sdks/effect-cloudflare): short-lived isolates. In-isolate buffering, `flush()` in `ctx.waitUntil`, configuration read from the Worker `env` on first flush.
+- [**Effect UI**](/docs/sdks/effect-ui): Effect UI (`effect/ui`) apps. Navigation traces, Command and query interaction stories, scrubbed args, failure reports and slow-phase spans.
 - [**Foldkit**](/docs/sdks/effect-foldkit): Foldkit apps. Wraps the browser entry point and groups Command spans under page loads and navigations, with crash reports and slow-phase spans.
 
 ## Custom spans
@@ -77,13 +78,15 @@ Options for `Maple.layer()` on the server and browser entry points, and for `mak
 | `ingestKey`                   | `string`                          | all                | Ingest key, sent as `Authorization: Bearer`. Server and Cloudflare fall back to `MAPLE_INGEST_KEY`. Maple's hosted ingest rejects requests without one                                                            |
 | `serviceVersion`              | `string`                          | all                | Service version. Server and Cloudflare fall back to the commit SHA from the environment                                                                                                                           |
 | `serviceNamespace`            | `string`                          | all                | Logical group, emitted as the `service.namespace` resource attribute                                                                                                                                              |
-| `environment`                 | `string`                          | all                | Deployment environment. Server and Cloudflare fall back to `MAPLE_ENVIRONMENT`, `RAILWAY_ENVIRONMENT_NAME`, `DEPLOYMENT_ENV`, then `"development"`                                                                |
+| `environment`                 | `string`                          | all                | Deployment environment. Server and Cloudflare fall back to `MAPLE_ENVIRONMENT`, `RAILWAY_ENVIRONMENT_NAME`, `DEPLOYMENT_ENV`, `VERCEL_ENV`, `NODE_ENV`, then `"development"`                                       |
 | `repositoryUrl`               | `string`                          | server, Cloudflare | Repository URL, emitted as `vcs.repository.url.full`. Falls back to `MAPLE_REPOSITORY_URL`, then GitHub Actions or Vercel git metadata                                                                            |
 | `attributes`                  | `Record<string, unknown>`         | all                | Extra resource attributes. They take precedence over `OTEL_RESOURCE_ATTRIBUTES` entries with the same key                                                                                                         |
 | `privacy`                     | `PrivacyOptions`                  | browser            | Consent gating, visitor-id storage and email capture. See [Privacy](/docs/sdks/effect-client#privacy)                                                                                                             |
 | `replay`                      | `ClientReplayConfig`              | browser            | Session replay settings. See [Session Replay & Sessions](/docs/sdks/effect-client#session-replay-and-sessions)                                                                                                    |
 | `emitSessionMeta`             | `boolean`                         | browser            | Post session metadata rows for sessions without a recording. Default `true`                                                                                                                                       |
 | `maxBatchSize`                | `number`                          | server, browser    | Max telemetry items per export batch                                                                                                                                                                              |
+| `maxQueueSize`                | `number`                          | server, browser    | Spans and log records held for export, per signal, before new ones are dropped. Default `2048`, or `maxBatchSize` if larger                                                                                       |
+| `onDrop`                      | `(drop: ExportDrop) => void`      | server, browser    | Called with `{ signal, count, total }` when a full queue drops telemetry. Without it the SDK warns on `console` at 1, 10, 100, ... dropped                                                                        |
 | `loggerExportInterval`        | `Duration.Input`                  | server, browser    | Export interval for logs                                                                                                                                                                                          |
 | `metricsExportInterval`       | `Duration.Input`                  | server, browser    | Export interval for metrics                                                                                                                                                                                       |
 | `tracerExportInterval`        | `Duration.Input`                  | server, browser    | Export interval for traces                                                                                                                                                                                        |
@@ -107,7 +110,11 @@ const TracerLive = Maple.layer({
 })
 ```
 
-A dropped subtree starts unsampled. Outgoing HTTP calls under it send `traceparent` with the sampled flag off, so downstream services that honour the flag drop their part of the trace too. Errors inside the subtree never reach error tracking, so keep real work (processing a job the poll found) outside the dropped span, or drop only the empty polls with `dropSpan`. Effect's span levels give the same result without a Maple option: `Effect.withSpan("JobQueue.poll", { level: "Debug" })` with `Tracer.MinimumTraceLevel` set to `"Info"`.
+A dropped subtree starts unsampled. Outgoing HTTP calls under it send `traceparent` with the sampled flag off, so downstream services that honor the flag drop their part of the trace too.
+
+Errors inside the subtree never reach error tracking. Keep real work (processing a job the poll found) outside the dropped span, or drop only the empty polls with `dropSpan`.
+
+Effect's span levels give the same result without a Maple option: `Effect.withSpan("JobQueue.poll", { level: "Debug" })` with `Tracer.MinimumTraceLevel` set to `"Info"`.
 
 ### Expected failures
 

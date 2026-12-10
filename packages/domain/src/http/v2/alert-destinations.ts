@@ -34,6 +34,7 @@ import { V2ParameterInvalid } from "./errors"
 import { publicError, publicErrors } from "./public-error"
 import { AlertDestinationPublicId } from "./resource-ids"
 import { ChatWorkspacePublicId } from "./integrations-chat"
+import { EndpointAccess, handlerChecks } from "../endpoint-access"
 
 export { AlertDestinationPublicId } from "./resource-ids"
 
@@ -134,7 +135,7 @@ export const V2AlertDestination = Schema.Struct({
 		"A notification channel that alert rules deliver to (PagerDuty, generic webhook, Discord, Telegram, Google Chat, Microsoft Teams, incident.io, workspace-member email, a channel in a linked chat workspace, or a Linear team). Channel secrets are write-only: responses carry a redacted `summary` instead.",
 	examples: [wireExample(alertDestinationExample)],
 })
-export type V2AlertDestination = Schema.Schema.Type<typeof V2AlertDestination>
+export type V2AlertDestination = typeof V2AlertDestination.Type
 
 export const V2AlertDestinationMutationResponse = Schema.Struct({
 	...V2AlertDestination.fields,
@@ -145,7 +146,7 @@ export const V2AlertDestinationMutationResponse = Schema.Struct({
 	description: "An alert destination returned by a create or update mutation, with optional sync metadata.",
 	examples: [wireExample({ ...alertDestinationExample, txid: "81234" })],
 })
-export type V2AlertDestinationMutationResponse = Schema.Schema.Type<typeof V2AlertDestinationMutationResponse>
+export type V2AlertDestinationMutationResponse = typeof V2AlertDestinationMutationResponse.Type
 
 const enabledField = Schema.optionalKey(
 	Schema.Boolean.annotate({
@@ -300,7 +301,7 @@ export const V2AlertDestinationCreateParams = Schema.Union([
 		}),
 	],
 })
-export type V2AlertDestinationCreateParams = Schema.Schema.Type<typeof V2AlertDestinationCreateParams>
+export type V2AlertDestinationCreateParams = typeof V2AlertDestinationCreateParams.Type
 
 const optionalNameField = Schema.optionalKey(
 	NonEmptyString.annotate({ description: "New label for the destination." }),
@@ -380,7 +381,7 @@ export const V2AlertDestinationUpdateParams = Schema.Union([
 		"Request body for updating an alert destination. `type` must match the destination's existing (immutable) type and selects which config fields apply; omitted fields are left unchanged.",
 	examples: [wireExample({ type: "pagerduty", enabled: false })],
 })
-export type V2AlertDestinationUpdateParams = Schema.Schema.Type<typeof V2AlertDestinationUpdateParams>
+export type V2AlertDestinationUpdateParams = typeof V2AlertDestinationUpdateParams.Type
 
 export const V2AlertDestinationDeleteResponse = Schema.Struct({
 	id: AlertDestinationPublicId,
@@ -404,7 +405,7 @@ export const V2AlertDestinationDeleteResponse = Schema.Struct({
 		}),
 	],
 })
-export type V2AlertDestinationDeleteResponse = Schema.Schema.Type<typeof V2AlertDestinationDeleteResponse>
+export type V2AlertDestinationDeleteResponse = typeof V2AlertDestinationDeleteResponse.Type
 
 export const V2AlertDestinationTestResult = Schema.Struct({
 	object: Schema.Literal("alert_destination.test_result").annotate({
@@ -430,7 +431,7 @@ export const V2AlertDestinationTestResult = Schema.Struct({
 		}),
 	],
 })
-export type V2AlertDestinationTestResult = Schema.Schema.Type<typeof V2AlertDestinationTestResult>
+export type V2AlertDestinationTestResult = typeof V2AlertDestinationTestResult.Type
 
 const [alertForbidden, alertValidation, alertPersistence, alertNotFound] = publicErrors(
 	AlertForbiddenError,
@@ -471,7 +472,7 @@ export const V2TelegramChatsParams = Schema.Struct({
 	identifier: "TelegramChatsParams",
 	title: "Telegram chat discovery parameters",
 })
-export type V2TelegramChatsParams = Schema.Schema.Type<typeof V2TelegramChatsParams>
+export type V2TelegramChatsParams = typeof V2TelegramChatsParams.Type
 
 export const V2TelegramChat = Schema.Struct({
 	id: Schema.String.annotate({
@@ -493,7 +494,7 @@ export const V2TelegramChat = Schema.Struct({
 	description: "A chat the bot can currently see.",
 	examples: [wireExample({ id: "-1001234567890", title: "Acme On-call", type: "supergroup" })],
 })
-export type V2TelegramChat = Schema.Schema.Type<typeof V2TelegramChat>
+export type V2TelegramChat = typeof V2TelegramChat.Type
 
 export const V2TelegramChatList = Schema.Struct({
 	object: Schema.Literal("alert_destination.telegram_chat_list").annotate({
@@ -515,7 +516,7 @@ export const V2TelegramChatList = Schema.Struct({
 		}),
 	],
 })
-export type V2TelegramChatList = Schema.Schema.Type<typeof V2TelegramChatList>
+export type V2TelegramChatList = typeof V2TelegramChatList.Type
 
 const [destinationEncryption, destinationDecryption, destinationStoredConfigInvalid] = publicErrors(
 	AlertDestinationEncryptionError,
@@ -667,4 +668,5 @@ export class V2AlertDestinationsApiGroup extends HttpApiGroup.make("alertDestina
 			description:
 				"Notification channels for alert rules: PagerDuty, generic webhooks, Discord, Telegram, Google Chat, workspace-member email, and channels in linked chat workspaces. Create and manage destinations, then reference them from alert rules via `destination_ids`. Mutations are admin-only; channel secrets are write-only.",
 		}),
-	) {}
+	)
+	.annotate(EndpointAccess, handlerChecks("alerts:manage")) {}

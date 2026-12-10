@@ -9,13 +9,27 @@ destroyed with the task.
 
 This is how it stays durable.
 
+```mermaid
+flowchart TD
+    accTitle: Ingest WAL write, export and recovery
+    accDescr: Ingest acknowledges the request after a disk sync. Export and sealed segment backups run in the background.
+    Decode["Decode OTLP and apply ingest rules"] --> Append["Append native rows to the active WAL segment"]
+    Append --> Sync["Sync the appended bytes to disk"]
+    Sync --> Ack["Acknowledge the request"]
+    Sync --> Export["Export committed frames in the background"]
+    Export --> Warehouse["Tinybird or ClickHouse"]
+    Sync --> Seal["Seal the segment on rotation or shutdown"]
+    Seal -->|"If the exporter hasn't passed it within the ship grace"| Ship["Ship the sealed segment to S3"]
+    Ship -->|"A new task claims the backlog"| Recover["Re-commit and re-ship before deleting the source object"]
+```
+
 ## Ingest rules
 
-Customer drop and redact rules ([ingest-rules.md](ingest-rules.md)) run in
+Customer drop, parse and redact rules ([ingest-rules.md](ingest-rules.md)) run in
 `process_decoded_payload`, before the payload splits into the native WAL path and the collector
-forward. A dropped record is never appended and a redacted value is rewritten first, so the raw
-value never reaches the WAL on disk, the segments shipped to S3, or the collector. Replaying a WAL
-or an S3 segment therefore never needs the rules again.
+forward. A dropped record is never appended, parsed attributes are added and a redacted value is
+rewritten first, so the raw value never reaches the WAL on disk, the segments shipped to S3, or the
+collector. Replaying a WAL or an S3 segment therefore never needs the rules again.
 
 ## The log
 
@@ -42,6 +56,15 @@ every later frame in it, whatever org wrote them. So a new tag rolls out in two 
 binary that reads it to every task first, then ship whatever writes it. Tag 8 is profiles, read
 since 2026-11-16 and written from the deploy after that; never roll a gateway back past the build
 that reads a tag while frames carrying it may still be queued.
+
+Every raw row carries `retention_days`, the period the gateway resolved for the row's source
+(`apps/ingest/src/retention.rs`, held to `packages/domain/src/retention.ts` by a shared fixture).
+A frame holds rows of one period, and a Tinybird export batch holds frames of one period: the
+Events API refuses an insert that touches more than 30 partitions, so a batch must not multiply its
+days by its periods. The frame head carries no period, since a new field there would need the same
+two-step rollout as a tag. The period stays in memory beside the queued frame, and a frame replayed
+from the WAL or recovered from S3 reads it back from its first row. Rows written before the stamp
+existed have none and take their signal's default period, which is what their table keeps them for.
 
 Syncs are **group commits**. An append writes its frame under the lane's append lock, then waits
 for a sync that started after the write. If no sync is running it leads one: it takes every frame
@@ -88,10 +111,23 @@ An **owner** is one boot, identified by a fresh UUID (never a task ARN), so a se
 never be reused across boots and a claim can never race a live writer for the same key.
 
 **Shipping.** A sealed segment is announced to a shipper task (`SEGMENT_SHIPPER_WORKERS`, one lane
-always handled by the same worker so its events stay ordered). The shipper skips any segment the
-exporter has already passed, which in a healthy pipeline is nearly all of them. That is why the
-tier costs single-digit dollars a month at ~2B traces: the bucket holds the current backlog, not the
-traffic. When a segment exports, its object is deleted.
+always handled by the same worker so its events stay ordered). The shipper holds it for
+`INGEST_WAL_S3_SHIP_GRACE_MS` (5s) and uploads it only if the exporter has still not passed it. The
+object store is a release valve for when exports fall behind, not a second copy of the traffic: the
+bucket holds the current backlog. When an uploaded segment exports, its object is deleted; a segment
+that exported inside the grace costs no request at all.
+
+The grace exists because a segment seals while its last frames are still on their way to the
+warehouse. Export trails the seal by under a second (worst `ingest.export_batch` in a six-hour prd
+sample: 850ms), so a shipper that decides at seal uploads nearly everything: before the grace, prd
+uploaded and then deleted about 106k segments a day, 1 TB, against 800 skipped. What the grace costs
+is paid only when a host is lost without its shutdown flush: every sealed segment still waiting out
+its grace then has no copy in the bucket, on top of the unsealed segment it always lost. With
+healthy exports that is the segments sealed in the second before the loss; while exports lag, it is
+up to one grace of sealed frames per lane.
+
+A failed upload is retried twice, a second apart, and stops as soon as the segment exports. After
+the third failure the segment stays local-only until it exports or the shutdown flush ships it.
 
 **Claiming.** On boot, a task lists `owners/`, takes every owner whose heartbeat is older than
 `INGEST_WAL_S3_ORPHAN_AFTER_SECS` (10 min), and claims it with a conditional `PUT … If-None-Match: *`.
@@ -116,9 +152,33 @@ shipped since recovery listed it keeps the markers), then the heartbeat, retired
 deleted inside that lease. S3 has no conditional multi-key delete, so the lease is what bounds the
 deletes; a holder would have to stall for 30 minutes between its renewal and its deletes to race a successor.
 
+**Owner fencing.** A live owner whose heartbeat PUTs fail for the orphan window looks dead, and a
+claimer would export its uploaded segments while it exports them too. So the owner key is
+compare-and-swap as well: each heartbeat is `If-Match` on the owner's previous write (`If-None-Match`
+for the first), and a claimer that won `claims/<owner>` rewrites the owner key `If-Match` on the
+version it listed before recovering anything. Exactly one side wins. A claimer that gets 412 gives its
+claim back. An owner whose heartbeat gets 412 or 404 reads the key; if the body is not one of its own
+writes, it is claimed. Nothing uploads until one heartbeat has answered with its ETag, so a first
+heartbeat whose answer was lost can only recreate a released key that covered no segment. Separately, once half the orphan window passes with no heartbeat landing, the
+owner is **fenced**: it holds the export of every frame from a segment it started uploading, and
+uploads nothing more, until a heartbeat lands. Segments it never uploaded keep exporting, so an object
+store outage does not stall the pipeline. A held frame older than `INGEST_QUEUE_MAX_AGE_SECS` is
+still shed (audit trail frames excepted), so it does not wait for a heartbeat either. A segment sealed
+while fenced waits in the shipper without spending upload attempts and ships once the fence lifts,
+unless it exports first. The other half of the window covers a peer's clock skew and a request
+already on the wire, which is why `INGEST_WAL_S3_TIMEOUT_MS` must stay below half of
+`INGEST_WAL_S3_ORPHAN_AFTER_SECS` (startup refuses otherwise). Startup also refuses an
+`INGEST_WAL_S3_HEARTBEAT_SECS` where two heartbeat intervals plus three timeouts do not fit in that half,
+so one failed heartbeat and its retry both end before the fence. A claimed owner moves its cursor past
+the frames of segments whose upload it saw succeed, leaving them to the claimer; a segment whose PUT
+failed may not have landed, so the owner still exports it (a possible duplicate, never a loss). It
+then stops heartbeating and uploading. The shutdown flush of a fenced owner first tries one bounded
+heartbeat; if that does not land, the unexported tail stays local-only.
+
 **Shipping gaps.** A full shipper channel drops a segment event rather than block an append. A lane
 seals in sequence, so when a `Sealed` arrives past the one the shipper expected, it ships the skipped
-segments too.
+segments too. A shipper already holding 1024 segments (the store has stopped answering) takes no
+more: those count as `queue_full` and stay local-only.
 
 **Shutdown.** After `INGEST_SHUTDOWN_DRAIN_SECS`, whatever did not export is sealed and shipped, and
 the owner is retired, so the next task claims it immediately instead of waiting out the staleness
@@ -144,13 +204,18 @@ has an S3 gateway endpoint and no NAT, so this traffic is free.
 | `INGEST_WAL_S3_PREFIX`            | `wal`                               | Key prefix inside the bucket                            |
 | `INGEST_WAL_S3_ORPHAN_AFTER_SECS` | 600                                 | How stale a heartbeat must be to be claimable           |
 | `INGEST_WAL_S3_HEARTBEAT_SECS`    | 60                                  | Owner heartbeat interval                                |
-| `INGEST_WAL_S3_TIMEOUT_MS`        | 10000                               | Per-request timeout                                     |
+| `INGEST_WAL_S3_TIMEOUT_MS`        | 10000                               | Per-request timeout; below half the orphan window       |
+| `INGEST_WAL_S3_SHIP_GRACE_MS`     | 5000                                | Wait before uploading a sealed segment; 0 ships at seal |
 | `INGEST_SHUTDOWN_DRAIN_SECS`      | 90                                  | Must stay inside the task's 120s `stopTimeout`          |
 | `INGEST_QUEUE_MAX_AGE_SECS`       | 300                                 | Age past which a queued frame is shed; 0 disables       |
 | `INGEST_REQUEST_TIMEOUT_SECS`     | 30                                  | Gateway request deadline; 0 disables                    |
 
 The bucket, its lifecycle rule (7-day expiry as a backstop for deletes that were lost) and the
-task-role policy are in `apps/ingest/alchemy.run.ts`.
+task-role policy are in `apps/ingest/alchemy.run.ts`. New objects are encrypted with the WAL's own
+KMS key (`alias/<bucket>`, bucket key on), whose policy (`apps/ingest/alchemy/wal-key.ts`) lets only
+the gateway's task role, and the prd deploy role, use it through S3. Objects written before the
+switch keep the SSE-S3 encryption recorded on each of them and stay readable. The key's policy names
+the task role, so the key and the bucket are declared after the ECS service.
 
 ## What bounds the backlog
 
@@ -229,9 +294,12 @@ reservation while the pieces are built and appended one after another: build a p
 sized from its estimate, append its frames to the WAL, then build the next. What a request holds
 at once is one piece, whatever it expands to, and requests no longer wait on each other's whole
 rows. Every piece goes to the shard the whole request always went to, so its frames stay in order
-on one lane. A row that would take its buffer past the estimate is refused before any of it is
-written, through a writer bounded by the buffer's reserved size, so the buffer never reallocates
-and a wrong estimate is an error, never memory nothing reserved. Under attribute mappings the
+on one lane. A piece also ends where the next resource is stored for another period, so each of
+its frames holds one period; the gateway first orders a request that names sources of several
+periods by period, which bounds that at one more piece per period. A row that would take its
+buffer past the estimate is refused before any of it is written, through a writer bounded by the
+buffer's reserved size, so the buffer never reallocates and a wrong estimate is an error, never
+memory nothing reserved. Under attribute mappings the
 estimate assumes every rule copies the longest value either side holds, since a copied value can
 be copied again by a later rule, and the gateway applies at most 64 rules with 16 KiB of keys per
 org, in a stable order.
@@ -301,14 +369,14 @@ attribute such as a JVM command line sits on every row of small items. The only 
 single item whose own row cannot fit the whole budget beside its decoded request, which no
 telemetry comes near; it is a 413 counted as `payload_too_large`.
 
-| Variable                        | Default | Notes                                                    |
-| ------------------------------- | ------- | -------------------------------------------------------- |
-| `INGEST_MAX_REQUEST_BODY_BYTES` | 20 MiB  | Body as received                                         |
-| `INGEST_MAX_DECODED_BODY_BYTES` | 8x body | Body after gzip                                          |
-| `INGEST_MAX_DECODE_HEAP_BYTES`  | 768 MiB | One request's decoded form                               |
-| `INGEST_MAX_ROW_EXPANSION`      | 512     | Rows as a multiple of the metered bytes; 0 turns it off  |
-| `INGEST_DECODE_MEMORY_BYTES`    | 1 GiB   | Shared by all requests; at least one request plus 16 MiB |
-| `INGEST_ORG_QUEUE_MAX_BYTES`    | 1 GiB   | Most rows one request may store; reserved up front       |
+| Variable                        | Default | Notes                                                            |
+| ------------------------------- | ------- | ---------------------------------------------------------------- |
+| `INGEST_MAX_REQUEST_BODY_BYTES` | 20 MiB  | Body as received                                                 |
+| `INGEST_MAX_DECODED_BODY_BYTES` | 8x body | Body after gzip                                                  |
+| `INGEST_MAX_DECODE_HEAP_BYTES`  | 768 MiB | One request's decoded form                                       |
+| `INGEST_MAX_ROW_EXPANSION`      | 512     | Rows as a multiple of the metered bytes; 0 turns it off          |
+| `INGEST_DECODE_MEMORY_BYTES`    | 1 GiB   | Shared by all requests; at least one request plus 16 MiB         |
+| `INGEST_ORG_QUEUE_MAX_BYTES`    | 1 GiB   | Most rows one request may store; reserved up front               |
 | `INGEST_QUEUE_CHANNEL_CAPACITY` | 100,000 | Most frames one request may store (one per datasource and piece) |
 
 Frames waiting in a lane's channel are not in this budget: they are bounded per org by
@@ -316,23 +384,28 @@ Frames waiting in a lane's channel are not in this budget: they are bounded per 
 
 ## Metrics
 
-| Metric                                  | Read it for                                                        |
-| --------------------------------------- | ------------------------------------------------------------------ |
-| `ingest_wal_shard_bytes`                | Bytes a lane holds on disk, exported prefix included               |
-| `ingest_wal_shard_full_total`           | Appends rejected because a lane hit its cap: customer-visible 429s |
-| `ingest_wal_segments_sealed_total`      | Segment rotation rate                                              |
-| `ingest_wal_reclaimed_bytes_total`      | Bytes freed by deleting exported segments                          |
-| `ingest_wal_shipped_bytes_total`        | Bytes that reached the bucket                                      |
-| `ingest_wal_ship_outcomes_total`        | `outcome=exported_first` (healthy), `queue_full`, `failed`         |
-| `ingest_wal_frames_recovered_total`     | Frames claimed from a dead task; non-zero means a task died dirty  |
-| `ingest_wal_commit_bytes`               | Per-append size; the `ingest.wal_commit` span carries the latency  |
-| `ingest_wal_sync_batch_frames`          | Frames per group-commit sync; its count is the fsync count         |
-| `ingest_wal_sync_wait_duration_seconds` | Write to covering sync, per append                                 |
-| `ingest_partial_write_total`            | Requests that failed after part of their rows were durable         |
+| Metric                                  | Read it for                                                           |
+| --------------------------------------- | --------------------------------------------------------------------- |
+| `ingest_wal_shard_bytes`                | Bytes a lane holds on disk, exported prefix included                  |
+| `ingest_wal_shard_full_total`           | Appends rejected because a lane hit its cap: customer-visible 429s    |
+| `ingest_wal_segments_sealed_total`      | Segment rotation rate                                                 |
+| `ingest_wal_reclaimed_bytes_total`      | Bytes freed by deleting exported segments                             |
+| `ingest_wal_shipped_bytes_total`        | Bytes that reached the bucket                                         |
+| `ingest_wal_ship_outcomes_total`        | `outcome=exported_first` (healthy), `shipped`, `queue_full`, `failed` |
+| `ingest_wal_frames_recovered_total`     | Frames claimed from a dead task; non-zero means a task died dirty     |
+| `ingest_wal_commit_bytes`               | Per-append size; the `ingest.wal_commit` span carries the latency     |
+| `ingest_wal_sync_batch_frames`          | Frames per group-commit sync; its count is the fsync count            |
+| `ingest_wal_sync_wait_duration_seconds` | Write to covering sync, per append                                    |
+| `ingest_partial_write_total`            | Requests that failed after part of their rows were durable            |
 
 `queue_full` means the object store cannot keep up with segment rotation, and those segments stay
 local-only. Sustained non-zero is the signal that the durability tier is not actually covering the
 backlog.
+
+`shipped` against `exported_first` is how far exports are behind: a healthy pipeline is almost all
+`exported_first`, and a rising `shipped` share means segments are outliving the ship grace, so the
+warehouse is slow before any queue has filled. `failed` counts attempts, so one segment can add
+three.
 
 ## What is deliberately not here
 

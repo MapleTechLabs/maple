@@ -14,12 +14,14 @@ import {
 } from "../errors"
 import { SpanId, TraceId, UserId } from "@maple/primitives"
 import { AuditedRead } from "../audit-log"
+import { SymbolicatedStack } from "../../errors/js-stack"
 import { AuthorizationV2 } from "./auth"
 import { ListOf, ListQuery, Timestamp } from "./envelopes"
 import { defineV2Error, V2CursorInvalid, V2CursorSortMismatch, V2ParameterInvalid } from "./errors"
 import { publicErrors } from "./public-error"
 import { V2WarehouseReadErrors } from "./query-errors"
 import { ActorPublicId, ErrorIncidentPublicId, ErrorIssuePublicId } from "./resource-ids"
+import { EndpointAccess, requires } from "../endpoint-access"
 
 export const V2ErrorIssueActor = Schema.Struct({
 	id: ActorPublicId,
@@ -34,7 +36,7 @@ export const V2ErrorIssueActor = Schema.Struct({
 	title: "Error issue actor",
 	description: "A user or agent assigned to, or currently holding the lease for, an error issue.",
 })
-export type V2ErrorIssueActor = Schema.Schema.Type<typeof V2ErrorIssueActor>
+export type V2ErrorIssueActor = typeof V2ErrorIssueActor.Type
 
 export const V2ErrorIssue = Schema.Struct({
 	id: ErrorIssuePublicId,
@@ -89,13 +91,13 @@ export const V2ErrorIssue = Schema.Struct({
 	title: "Error issue",
 	description: "A deduplicated error, alert, or integration issue tracked through Maple's workflow.",
 })
-export type V2ErrorIssue = Schema.Schema.Type<typeof V2ErrorIssue>
+export type V2ErrorIssue = typeof V2ErrorIssue.Type
 
 export const V2ErrorIssueTimeseriesPoint = Schema.Struct({
 	bucket: Timestamp,
 	count: Schema.Number,
 }).annotate({ identifier: "ErrorIssueTimeseriesPoint" })
-export type V2ErrorIssueTimeseriesPoint = Schema.Schema.Type<typeof V2ErrorIssueTimeseriesPoint>
+export type V2ErrorIssueTimeseriesPoint = typeof V2ErrorIssueTimeseriesPoint.Type
 
 export const V2ErrorIssueSampleTrace = Schema.Struct({
 	trace_id: TraceId,
@@ -104,8 +106,14 @@ export const V2ErrorIssueSampleTrace = Schema.Struct({
 	timestamp: Timestamp,
 	exception_message: Schema.String,
 	duration_micros: Schema.Number,
+	/** The span's deployment environment; null when it carried none. */
+	deployment_environment: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	/** The emitting build's `service.version`; null when it carried none. */
+	service_version: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	/** The end user the span named; null when it named none. */
+	user_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
 }).annotate({ identifier: "ErrorIssueSampleTrace" })
-export type V2ErrorIssueSampleTrace = Schema.Schema.Type<typeof V2ErrorIssueSampleTrace>
+export type V2ErrorIssueSampleTrace = typeof V2ErrorIssueSampleTrace.Type
 
 export const V2ErrorIssueEnvironment = Schema.Struct({
 	name: Schema.String,
@@ -115,7 +123,7 @@ export const V2ErrorIssueEnvironment = Schema.Struct({
 	description:
 		"A deployment environment the issue was observed in over the requested window, with its occurrence count.",
 })
-export type V2ErrorIssueEnvironment = Schema.Schema.Type<typeof V2ErrorIssueEnvironment>
+export type V2ErrorIssueEnvironment = typeof V2ErrorIssueEnvironment.Type
 
 export const V2ErrorIncident = Schema.Struct({
 	id: ErrorIncidentPublicId,
@@ -128,7 +136,14 @@ export const V2ErrorIncident = Schema.Struct({
 	resolved_at: Schema.NullOr(Timestamp),
 	occurrence_count: Schema.Number,
 }).annotate({ identifier: "ErrorIncident", title: "Error incident" })
-export type V2ErrorIncident = Schema.Schema.Type<typeof V2ErrorIncident>
+export type V2ErrorIncident = typeof V2ErrorIncident.Type
+
+export const V2SymbolicatedStack = SymbolicatedStack.annotate({
+	identifier: "SymbolicatedStack",
+	title: "Symbolicated stack",
+	description:
+		"A JavaScript stack trace mapped through uploaded source maps, top of stack first. `status` is `resolved` when every frame with a file mapped, `partial` when some did, `missing_map` when none did (`missing` lists the files with no map) and `not_applicable` when the trace has no JavaScript frames.",
+})
 
 export const V2ErrorIssueDetail = Schema.Struct({
 	...V2ErrorIssue.fields,
@@ -136,13 +151,17 @@ export const V2ErrorIssueDetail = Schema.Struct({
 	sample_traces: Schema.Array(V2ErrorIssueSampleTrace),
 	incidents: Schema.Array(V2ErrorIncident),
 	environments: Schema.Array(V2ErrorIssueEnvironment),
+	/** The newest stack trace in the window; null when no occurrence there carried one. */
+	latest_stacktrace: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	/** `latest_stacktrace` mapped through the uploaded source maps; null when there is no stack. */
+	latest_stack: Schema.optionalKey(Schema.NullOr(V2SymbolicatedStack)),
 }).annotate({
 	identifier: "ErrorIssueDetail",
 	title: "Error issue detail",
 	description:
-		"The issue resource with its requested timeseries window, sample traces, incidents, and the environments it was seen in.",
+		"The issue resource with its requested timeseries window, sample traces, incidents, the environments it was seen in, and its newest stack trace.",
 })
-export type V2ErrorIssueDetail = Schema.Schema.Type<typeof V2ErrorIssueDetail>
+export type V2ErrorIssueDetail = typeof V2ErrorIssueDetail.Type
 
 /** Longest `search` term the list accepts; clients clamp to it rather than fail. */
 export const ERROR_ISSUE_SEARCH_MAX_LENGTH = 200
@@ -209,7 +228,7 @@ export const V2ErrorIssueServiceCount = Schema.Struct({
 	title: "Error issue service count",
 	description: "Number of open (actionable-state) error issues for one service.",
 })
-export type V2ErrorIssueServiceCount = Schema.Schema.Type<typeof V2ErrorIssueServiceCount>
+export type V2ErrorIssueServiceCount = typeof V2ErrorIssueServiceCount.Type
 
 const ErrorIssueServiceCountList = ListOf(V2ErrorIssueServiceCount).annotate({
 	identifier: "ErrorIssueServiceCountList",
@@ -339,14 +358,16 @@ export class V2ErrorIssuesApiGroup extends HttpApiGroup.make("errorIssues")
 			payload: V2ErrorIssueTransitionParams,
 			success: V2ErrorIssue,
 			error: [errorIssueNotFound, errorPersistence, ...actionConflicts, V2ParameterInvalid.schema],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "transitionErrorIssue",
-				summary: "Transition an error issue",
-				description:
-					"Moves the issue to another workflow state as the calling user, and returns the updated issue. Requires `error_issues:write`.",
-			}),
-		),
+		})
+			.annotate(EndpointAccess, requires("error_issues:triage"))
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "transitionErrorIssue",
+					summary: "Transition an error issue",
+					description:
+						"Moves the issue to another workflow state as the calling user, and returns the updated issue. Requires `error_issues:write`.",
+				}),
+			),
 	)
 	.add(
 		HttpApiEndpoint.post("claim", "/:id/claim", {
@@ -354,14 +375,16 @@ export class V2ErrorIssuesApiGroup extends HttpApiGroup.make("errorIssues")
 			payload: V2ErrorIssueClaimParams,
 			success: V2ErrorIssue,
 			error: [errorIssueNotFound, errorPersistence, ...actionConflicts],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "claimErrorIssue",
-				summary: "Claim an error issue",
-				description:
-					"Takes the issue's lease as the calling user, so others see it is being worked on. Requires `error_issues:write`.",
-			}),
-		),
+		})
+			.annotate(EndpointAccess, requires("error_issues:triage"))
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "claimErrorIssue",
+					summary: "Claim an error issue",
+					description:
+						"Takes the issue's lease as the calling user, so others see it is being worked on. Requires `error_issues:write`.",
+				}),
+			),
 	)
 	.add(
 		HttpApiEndpoint.post("release", "/:id/release", {
@@ -369,14 +392,16 @@ export class V2ErrorIssuesApiGroup extends HttpApiGroup.make("errorIssues")
 			payload: V2ErrorIssueReleaseParams,
 			success: V2ErrorIssue,
 			error: [errorIssueNotFound, errorPersistence, ...actionConflicts],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "releaseErrorIssue",
-				summary: "Release an error issue",
-				description:
-					"Gives up the calling user's lease, optionally moving the issue to another state. Requires `error_issues:write`.",
-			}),
-		),
+		})
+			.annotate(EndpointAccess, requires("error_issues:triage"))
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "releaseErrorIssue",
+					summary: "Release an error issue",
+					description:
+						"Gives up the calling user's lease, optionally moving the issue to another state. Requires `error_issues:write`.",
+				}),
+			),
 	)
 	.add(
 		HttpApiEndpoint.post("merge", "/:id/merge", {
@@ -384,28 +409,32 @@ export class V2ErrorIssuesApiGroup extends HttpApiGroup.make("errorIssues")
 			payload: V2ErrorIssueMergeParams,
 			success: V2ErrorIssue,
 			error: [errorIssueNotFound, errorPersistence, V2ParameterInvalid.schema],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "mergeErrorIssues",
-				summary: "Merge error issues",
-				description:
-					"Folds the source issues into this one: their occurrences and fingerprints land here from now on, and each source is archived pointing at it. Returns the merged issue. Requires `error_issues:write`.",
-			}),
-		),
+		})
+			.annotate(EndpointAccess, requires("error_issues:triage"))
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "mergeErrorIssues",
+					summary: "Merge error issues",
+					description:
+						"Folds the source issues into this one: their occurrences and fingerprints land here from now on, and each source is archived pointing at it. Returns the merged issue. Requires `error_issues:write`.",
+				}),
+			),
 	)
 	.add(
 		HttpApiEndpoint.post("unmerge", "/:id/unmerge", {
 			params: { id: ErrorIssuePublicId },
 			success: V2ErrorIssue,
 			error: [errorIssueNotFound, errorPersistence, V2ParameterInvalid.schema],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "unmergeErrorIssue",
-				summary: "Unmerge an error issue",
-				description:
-					"Splits a merged issue back out: it leaves the archive and its fingerprints land on it again. Returns the restored issue. Requires `error_issues:write`.",
-			}),
-		),
+		})
+			.annotate(EndpointAccess, requires("error_issues:triage"))
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "unmergeErrorIssue",
+					summary: "Unmerge an error issue",
+					description:
+						"Splits a merged issue back out: it leaves the archive and its fingerprints land on it again. Returns the restored issue. Requires `error_issues:write`.",
+				}),
+			),
 	)
 	.add(
 		HttpApiEndpoint.put("setSeverity", "/:id/severity", {
@@ -413,14 +442,16 @@ export class V2ErrorIssuesApiGroup extends HttpApiGroup.make("errorIssues")
 			payload: V2ErrorIssueSeverityParams,
 			success: V2ErrorIssue,
 			error: [errorIssueNotFound, errorPersistence],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "setErrorIssueSeverity",
-				summary: "Set an error issue's severity",
-				description:
-					"Sets or clears the issue's manual severity as the calling user. Requires `error_issues:write`.",
-			}),
-		),
+		})
+			.annotate(EndpointAccess, requires("error_issues:triage"))
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "setErrorIssueSeverity",
+					summary: "Set an error issue's severity",
+					description:
+						"Sets or clears the issue's manual severity as the calling user. Requires `error_issues:write`.",
+				}),
+			),
 	)
 	.prefix("/v2/error_issues")
 	.middleware(AuthorizationV2)
@@ -430,4 +461,5 @@ export class V2ErrorIssuesApiGroup extends HttpApiGroup.make("errorIssues")
 			description:
 				"Deduplicated errors and alert-backed issues tracked through Maple's triage workflow.",
 		}),
-	) {}
+	)
+	.annotate(EndpointAccess, requires("telemetry:read")) {}

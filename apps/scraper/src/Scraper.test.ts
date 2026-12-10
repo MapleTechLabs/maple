@@ -15,7 +15,7 @@ import {
 	Record as Rec,
 } from "effect"
 import { TestClock } from "effect/testing"
-import { InternalScrapeTarget } from "@maple/domain/http"
+import { InternalScrapeTarget } from "@maple/domain/http/scraper-internal"
 import { convertFamiliesToOtlp, parsePrometheusText, type OtlpExportRequest } from "@maple/prometheus-otlp"
 import { OtlpIngest } from "./OtlpIngest"
 import { scrapeError, type ScrapeError, type ScrapeFailureReason } from "./ScrapeError"

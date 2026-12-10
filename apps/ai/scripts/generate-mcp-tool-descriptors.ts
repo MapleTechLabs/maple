@@ -12,16 +12,19 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { Effect } from "effect"
 import {
+	listInternalLlmTools,
 	listMcpTools,
+	renderInternalToolDescriptorsModule,
 	renderToolDescriptorsModule,
 	renderToolModulesModule,
 	type ToolModuleSource,
 } from "@/mcp/tool-descriptors-render"
 import { mapleToolCatalog } from "@/mcp/tools/registry"
 import { TOOL_NAME_ALIASES } from "@/mcp/tools/tool-name-aliases"
-import type { McpToolRegistrar } from "@/mcp/tools/types"
+import { ignoreFamily, type McpToolRegistrar } from "@/mcp/tools/types"
 
 const DESCRIPTORS = resolve(import.meta.dirname, "../src/mcp/tool-descriptors.generated.ts")
+const INTERNAL_DESCRIPTORS = resolve(import.meta.dirname, "../src/mcp/internal-tool-descriptors.generated.ts")
 const MODULES = resolve(import.meta.dirname, "../src/mcp/tool-modules.generated.ts")
 const TOOLS_DIR = resolve(import.meta.dirname, "../src/mcp/tools")
 
@@ -36,13 +39,18 @@ const findToolModules = async (): Promise<
 		const exports: Record<string, unknown> = await import(resolve(TOOLS_DIR, file))
 		for (const [register, value] of Object.entries(exports)) {
 			if (!/^register\w+Tools?$/.test(register) || typeof value !== "function") continue
+			const record = (name: string) => {
+				const existing = found.get(name)
+				if (existing !== undefined) {
+					throw new Error(`${name} is registered by both ${existing.module} and ${module}`)
+				}
+				found.set(name, { module, register })
+			}
 			const registrar: McpToolRegistrar = {
-				define: (spec) => {
-					const existing = found.get(spec.name)
-					if (existing !== undefined) {
-						throw new Error(`${spec.name} is registered by both ${existing.module} and ${module}`)
-					}
-					found.set(spec.name, { module, register })
+				define: (spec) => record(spec.name),
+				family: (spec) => {
+					record(spec.name)
+					return ignoreFamily()
 				},
 			}
 			value(registrar)
@@ -58,16 +66,29 @@ const sourceOf = (name: string, tool: string): ToolModuleSource => {
 	if (entry === undefined || location === undefined) {
 		throw new Error(`No module registers ${tool}`)
 	}
-	return { name, tool, title: entry.title, audience: entry.audience, ...location }
+	return {
+		name,
+		tool,
+		title: entry.title,
+		audience: entry.audience,
+		readOnly: entry.hints.readOnly,
+		permission: entry.permission,
+		phrases: entry.phrases,
+		...location,
+	}
 }
 
 const outputs = [
 	{ path: DESCRIPTORS, rendered: renderToolDescriptorsModule(await Effect.runPromise(listMcpTools)) },
 	{
+		path: INTERNAL_DESCRIPTORS,
+		rendered: renderInternalToolDescriptorsModule(await Effect.runPromise(listInternalLlmTools)),
+	},
+	{
 		path: MODULES,
 		rendered: renderToolModulesModule([
 			...mapleToolCatalog.map((entry) => sourceOf(entry.name, entry.name)),
-			...Object.entries(TOOL_NAME_ALIASES).map(([alias, tool]) => sourceOf(alias, tool)),
+			...Object.entries(TOOL_NAME_ALIASES).map(([alias, target]) => sourceOf(alias, target.tool)),
 		]),
 	},
 ]

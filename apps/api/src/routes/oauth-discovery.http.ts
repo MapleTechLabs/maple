@@ -8,6 +8,7 @@ import {
 	McpOAuthRateLimitError,
 	McpOAuthService,
 } from "@maple/backend/services/auth/McpOAuthService"
+import { clientIpFromRequest } from "../http/client-ip"
 
 const RegistrationRequest = Schema.Struct({
 	client_name: Schema.String,
@@ -20,11 +21,7 @@ const RegistrationRequest = Schema.Struct({
 
 const decodeRegistrationRequest = Schema.decodeUnknownEffect(RegistrationRequest)
 
-const forwardedValue = (value: string | undefined) =>
-	value === undefined ? undefined : Str.trim(Str.split(",")(value)[0])
-
-const requesterKey = (request: HttpServerRequest.HttpServerRequest) =>
-	request.headers["cf-connecting-ip"] ?? forwardedValue(request.headers["x-forwarded-for"]) ?? "unknown"
+const requesterKey = (request: HttpServerRequest.HttpServerRequest) => clientIpFromRequest(request)
 
 const noStoreHeaders = { "cache-control": "no-store", pragma: "no-cache" }
 
@@ -33,14 +30,6 @@ const oauthJson = (body: unknown, status = 200) =>
 
 const oauthError = (error: string, description: string, status = 400) =>
 	oauthJson({ error, error_description: description }, status)
-
-const appendOAuthError = (error: McpOAuthProtocolError) => {
-	const url = new URL(error.redirectUri!)
-	url.searchParams.set("error", error.error)
-	url.searchParams.set("error_description", error.message)
-	if (error.state) url.searchParams.set("state", error.state)
-	return url.toString()
-}
 
 const metadata = (issuer: string) => ({
 	issuer,
@@ -110,13 +99,6 @@ const requireFormValue = (form: URLSearchParams, name: string) => {
 }
 
 const protocolResponse = (error: McpOAuthProtocolError) =>
-	Effect.succeed(
-		error.redirectUri
-			? HttpServerResponse.redirect(appendOAuthError(error), { status: 302 })
-			: oauthError(error.error, error.message),
-	)
-
-const tokenProtocolResponse = (error: McpOAuthProtocolError) =>
 	Effect.succeed(oauthError(error.error, error.message))
 
 const rateLimitResponse = (error: McpOAuthRateLimitError) =>
@@ -191,7 +173,7 @@ export const OAuthDiscoveryRouter = HttpRouter.use((router) =>
 				return oauthJson(result, 201)
 			}).pipe(
 				Effect.catchTags({
-					"@maple/backend/errors/McpOAuthProtocolError": tokenProtocolResponse,
+					"@maple/backend/errors/McpOAuthProtocolError": protocolResponse,
 					"@maple/backend/errors/McpOAuthRateLimitError": rateLimitResponse,
 					"@maple/http/errors/McpOAuthPersistenceError": (error) =>
 						Effect.succeed(oauthError("temporarily_unavailable", error.message, 503)),
@@ -275,23 +257,24 @@ export const OAuthDiscoveryRouter = HttpRouter.use((router) =>
 				})
 			}).pipe(
 				Effect.catchTags({
-					"@maple/backend/errors/McpOAuthProtocolError": tokenProtocolResponse,
+					"@maple/backend/errors/McpOAuthProtocolError": protocolResponse,
 					"@maple/backend/errors/McpOAuthRateLimitError": rateLimitResponse,
 					"@maple/http/errors/McpOAuthPersistenceError": (error) =>
 						Effect.succeed(oauthError("temporarily_unavailable", error.message, 503)),
 				}),
 			)
 
-		const revoke = () =>
+		const revoke = (request: HttpServerRequest.HttpServerRequest) =>
 			Effect.gen(function* () {
 				const form = yield* readForm()
 				const token = yield* requireFormValue(form, "token")
 				const clientId = yield* requireFormValue(form, "client_id")
-				yield* oauth.revoke(token, clientId)
+				yield* oauth.revoke(token, clientId, requesterKey(request))
 				return HttpServerResponse.empty({ status: 200, headers: noStoreHeaders })
 			}).pipe(
 				Effect.catchTags({
-					"@maple/backend/errors/McpOAuthProtocolError": tokenProtocolResponse,
+					"@maple/backend/errors/McpOAuthProtocolError": protocolResponse,
+					"@maple/backend/errors/McpOAuthRateLimitError": rateLimitResponse,
 					"@maple/http/errors/McpOAuthPersistenceError": () =>
 						Effect.succeed(HttpServerResponse.empty({ status: 200, headers: noStoreHeaders })),
 				}),

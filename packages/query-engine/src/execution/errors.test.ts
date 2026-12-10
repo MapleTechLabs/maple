@@ -9,7 +9,7 @@ import {
 	WarehouseQuotaExceededError,
 	WarehouseSchemaDriftError,
 	WarehouseUpstreamError,
-} from "@maple/domain/http"
+} from "@maple/domain/http/warehouse-errors"
 import { cleanErrorMessage, mapWarehouseError, toWarehouseQueryError } from "./errors"
 import { WarehouseDriverError } from "./driver-error"
 import { String as Str, Array as Arr } from "effect"
@@ -150,6 +150,9 @@ describe("mapWarehouseError", () => {
 				"[Error] Cannot determine join keys in JOIN ON expression [Predcates: () Residual filter: ((less(abs(dateDiff('millisecond'_String, __table5.Timestamp, __table2.Timestamp)), 1500_UInt16)))]. (INVALID_JOIN_ON_EXPRESSION) (query_id=01M6C4Q99ZD7YNSK69C0AXQFT7)",
 				"[Error] You cannot use the aggregate function 'median(n)' or its alias inside another aggregate function. (query_id=01M6DRGTQTDNMDG6T67C3CA3KQ)",
 				"[Error] Neither IPv4 nor IPv6 address: '' (query_id=01M6F9GZN546YBS057R6GEXWC3)",
+				// 2026-11-25/27: a non-constant `NOT IN` list, and a rollup state read without -Merge.
+				"HTTP 400: [Error] Function 'notIn' is supported only if second argument is constant or table expression. (UNSUPPORTED_METHOD) (query_id=01M8AE3E8NDKENWEFM3XEV7N4P)",
+				"[Error] Some columns need to be aggregated by using the -Merge suffix. Use 'with Merge suffix. because it corresponds to different aggregate function: quantilesTDigest instead of quantilesMerge'. (query_id=01M8DSF4YTVWDJ9MBVNSTVZW5S)",
 			]
 
 			it.each(tinybirdSuffixed)("reports caller SQL Tinybird refused as invalid SQL: %s", (message) => {
@@ -483,6 +486,12 @@ describe("mapWarehouseError", () => {
 				classify("p", "Unknown expression or function identifier 'SampleRate' in scope", "maple"),
 			).toBeInstanceOf(WarehouseSchemaDriftError)
 		})
+
+		it("classifies newer ClickHouse's untyped unknown-identifier wording, as Tinybird sends it", () => {
+			expect(
+				classify("p", "Unknown expression identifier `RetentionDays` in scope SELECT ...", "maple"),
+			).toBeInstanceOf(WarehouseSchemaDriftError)
+		})
 	})
 
 	it("defaults unrecognized errors to the generic query error", () => {
@@ -539,6 +548,31 @@ describe("cleanErrorMessage", () => {
 		expect(error.message).toBe("Request failed with bearer [redacted]")
 		expect(String(error.cause)).not.toContain(jwt)
 		expect(cleanErrorMessage(`<html>${jwt}</html>`)).not.toContain(jwt)
+	})
+
+	it("redacts Basic/Bearer tokens and auth header values from driver errors", () => {
+		const basic = "cmVhZGVyOnMzY3JldC1wdw=="
+		const bearer = "sk_live_abc123456789"
+		const cfSecret = "cf-super-secret-value"
+		const cfId = "cf-client-id-12345"
+		const chKey = "ch-password-98765"
+		const raw =
+			`Upstream failed: Authorization: Basic ${basic}, Bearer ${bearer}, ` +
+			`cf-access-client-secret: ${cfSecret}, CF-Access-Client-Id=${cfId}, ` +
+			`X-ClickHouse-Key: ${chKey}`
+		const cleaned = cleanErrorMessage(raw)
+		expect(cleaned).not.toContain(basic)
+		expect(cleaned).not.toContain(bearer)
+		expect(cleaned).not.toContain(cfSecret)
+		expect(cleaned).not.toContain(cfId)
+		expect(cleaned).not.toContain(chKey)
+		expect(cleaned).toContain("Bearer [redacted]")
+		expect(cleaned).toContain("cf-access-client-secret: [redacted]")
+		expect(cleaned).toContain("CF-Access-Client-Id=[redacted]")
+
+		const classified = classify("testPipe", new Error(`Authorization: Basic ${basic}`))
+		expect(classified.message).not.toContain(basic)
+		expect(String(classified.cause)).not.toContain(basic)
 	})
 
 	it("strips a leaked nginx HTML body", () => {

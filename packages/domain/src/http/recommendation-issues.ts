@@ -57,3 +57,24 @@ export class RecommendationIssueNotFoundError extends HttpTaggedError<Recommenda
 		exposure: "redacted",
 	},
 ) {}
+
+/** Dismiss applies to an open recommendation and reopen to a dismissed one; anything else is refused. */
+export class RecommendationIssueTransitionError extends HttpTaggedError<RecommendationIssueTransitionError>()(
+	"@maple/http/errors/RecommendationIssueTransitionError",
+	{
+		id: RecommendationIssueId,
+		message: Schema.String,
+		from: RecommendationIssueStatus,
+		to: RecommendationIssueStatus,
+	},
+	{
+		status: 409,
+		code: "recommendation_transition_not_allowed",
+		title: "Recommendation status change not allowed",
+		param: "id",
+		retry: "never",
+		recovery: "refresh",
+		exposure: "public_message",
+		publicDetails: { from: "from", to: "to" },
+	},
+) {}

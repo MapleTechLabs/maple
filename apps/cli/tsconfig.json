@@ -1,7 +1,10 @@
 {
-	"include": ["src/**/*.ts", "src/**/*.d.ts", "test/**/*.ts", "bench/**/*.ts"],
+	"include": ["src/**/*.ts", "src/**/*.d.ts", "test/**/*.ts", "bench/**/*.ts", "scripts/**/*.ts"],
 	"compilerOptions": {
 		"noUncheckedIndexedAccess": true,
+		"noImplicitReturns": true,
+		"exactOptionalPropertyTypes": true,
+		"noImplicitOverride": true,
 		"target": "ES2022",
 		"module": "ESNext",
 		"lib": ["ES2022"],
@@ -21,9 +24,11 @@
 		"plugins": [
 			{
 				"name": "@effect/language-service",
-				"ignoreEffectWarningsInTscExitCode": true,
+				"ignoreEffectWarningsInTscExitCode": false,
 				"includeSuggestionsInTsc": false,
 				"diagnosticSeverity": {
+					// Directives also silence oxlint rules that tsrs never reports, so tsrs flags them all as unused.
+					"unusedDirective": "off",
 					"unstableApiUsage": "off",
 					"schemaNumber": "off",
 					"schemaClassMissingBrand": "off",

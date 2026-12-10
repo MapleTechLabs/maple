@@ -1,65 +1,36 @@
 /**
  * Kit-first rules for the dashboard (`apps/web`) and Maple Local (`apps/local-ui`), wired into the
- * `maple` plugin. Pages compose the kit (`packages/views/src/ui`, each app's `src/page/kit`) instead
+ * `maple` plugin. Pages compose the kit (`packages/views/src/kit`, each app's `src/kit`) instead
  * of rebuilding controls from raw elements or the kit's style exports; values come from tokens. See "Build from the kit" in
  * `docs/design-rules.md`.
+ *
+ * The element rules read Effect UI views (markup.mjs) and name the Effect UI kit
+ * (`packages/views/src/kit`, `apps/web/src/kit`).
  *
  * Every rule here is ratcheted by `ui-kit-baseline.json` (see ratchet.mjs).
  */
 import { classStrings, splitToken } from "./design-rules.mjs"
+import { elementSites } from "./markup.mjs"
 import { ratcheted } from "./ratchet.mjs"
 
 /** Raw element → the kit call that replaces it. */
 const CONTROLS = {
-	button: "`button` / `linkButton` (ui/button), `iconButton`, `textLink`, `cardButton`, a clickable `listRow`, `sortButton` (ui/table), or `pressable` (ui/pressable) for a target that draws its own look",
-	input: "`input` / `field` (ui/field), `searchInput`, `checkbox`, `switchControl`",
-	textarea: "`textarea` (ui/textarea)",
-	select: "`select` (ui/select) or `nativeSelect`",
-	table: "`table`, `tableRow`, `tableCell` (ui/table)",
-	thead: "`tableHeader` (ui/table)",
-	tbody: "`tableBody` (ui/table)",
-	tr: "`tableRow` (ui/table)",
-	th: "`tableHead` (ui/table)",
-	td: "`tableCell` (ui/table)",
-	dialog: "`formDialog`, `confirmDialog` or the `dialog` component (ui/dialog)",
-	label: "`label` (ui/label) or `fieldLabel` (ui/field)",
-	hr: "`separator` (ui/display)",
+	button: "`Button` / `LinkButton` (kit/Button), `IconButton`, `TextLinkButton` (kit/TextLink), `CardButton`, `BadgeButton` (kit/Display), `CopyButton`, a clickable `ListRow`, or `Pressable` (kit/Pressable) for a target that draws its own look",
+	input: "`Input` (kit/Input), `Field` / `FieldInput` (kit/Field), `SearchInput`, `Checkbox`, `SwitchControl` (kit/Switch)",
+	textarea: "`Textarea` (kit/Textarea)",
+	select: "`Select` (kit/Select) or `NativeSelect`",
+	table: "`Table`, `TableRow`, `TableCell` (kit/Table)",
+	thead: "`TableHeader` (kit/Table)",
+	tbody: "`TableBody` (kit/Table)",
+	tr: "`TableRow` (kit/Table)",
+	th: "`TableHead` (kit/Table)",
+	td: "`TableCell` (kit/Table)",
+	dialog: "`FormDialog`, `ConfirmDialog` or `Dialog` (kit/Dialog)",
+	label: "`Label` (kit/Label) or `FieldLabel` (kit/Field)",
+	hr: "`Separator` / `SubtleSeparator` (kit/Display)",
 }
 
 const HEADINGS = new Set(["h1", "h2", "h3", "h4"])
-
-/** `h.button(...)`: the Foldkit builder is always `h`. */
-const builderElement = (node) =>
-	node.callee.type === "MemberExpression" &&
-	!node.callee.computed &&
-	node.callee.object.type === "Identifier" &&
-	node.callee.object.name === "h" &&
-	node.callee.property.type === "Identifier"
-		? node.callee.property.name
-		: undefined
-
-/** The attribute array of `h.el([...], children)`, or an empty list. */
-const attributesOf = (node) =>
-	node.arguments[0]?.type === "ArrayExpression" ? node.arguments[0].elements : []
-
-/** The tokens of the first `h.Class("literal")` in an element's attributes, or undefined. */
-const literalClassTokens = (node) => {
-	for (const attribute of attributesOf(node)) {
-		if (attribute?.type !== "CallExpression" || builderElement(attribute) !== "Class") continue
-		const value = attribute.arguments[0]
-		if (value?.type === "Literal" && typeof value.value === "string")
-			return value.value.split(/\s+/).filter(Boolean)
-		if (value?.type === "TemplateLiteral" && value.expressions.length === 0)
-			return value.quasis[0].value.raw.split(/\s+/).filter(Boolean)
-		return undefined
-	}
-	return undefined
-}
-
-const hasAttribute = (node, name) =>
-	attributesOf(node).some(
-		(attribute) => attribute?.type === "CallExpression" && builderElement(attribute) === name,
-	)
 
 /** A chip look on a `code`: a fill, a corner or padding, which is what `inlineCode` draws. */
 const isCodeChip = (tokens) =>
@@ -78,30 +49,32 @@ const noRawControl = ratcheted("no-raw-control", {
 	description: "Pages build controls from the kit, not raw elements.",
 	message:
 		"`h.{{element}}` rebuilds a kit control. Use {{replacement}}. If the kit lacks the variant you need, add it to the kit component and use it here.",
-	collect: (_context, push) => ({
-		CallExpression(node) {
-			const element = builderElement(node)
-			if (element === undefined) return
+	collect: (context, push) =>
+		elementSites(context, (site) => {
+			const { element } = site
 			if (Object.hasOwn(CONTROLS, element))
-				return push(node, { element, replacement: CONTROLS[element] })
-			const tokens = literalClassTokens(node)
+				return push(site.node, { element, replacement: CONTROLS[element] })
+			const tokens = site.literalTokens()
 			if (tokens === undefined) return
 			if (element === "code" && isCodeChip(tokens))
-				push(node, {
+				push(site.node, {
 					element,
-					replacement: "`inlineCode` (ui/inline-code), with `variant` and `className`",
+					replacement: "`InlineCode` (kit/InlineCode), with `variant` and `className`",
 				})
 			else if (
 				(element === "ul" || element === "ol") &&
 				tokens.some((t) => splitToken(t).utility.startsWith("divide-"))
 			)
-				push(node, {
+				push(site.node, {
 					element,
-					replacement: "`dividedList` (ui/rule) or `gridListRow` (page/kit/grid-list-row)",
+					replacement: "`DividedList` (kit/Rule) or `GridListRow` (src/kit/GridListRow)",
 				})
-			else if (isHairline(tokens)) push(node, { element, replacement: "`separator` (ui/display)" })
-		},
-	}),
+			else if (isHairline(tokens))
+				push(site.node, {
+					element,
+					replacement: "`Separator` / `SubtleSeparator` (kit/Display)",
+				})
+		}),
 })
 
 const isLinkLook = (tokens) =>
@@ -124,24 +97,24 @@ const noRawLink = ratcheted("no-raw-link", {
 	description: "Links that draw a link or row look come from the kit.",
 	message:
 		"`h.a` hand-styles {{look}}. Use {{replacement}}; if none fits, add the option to the kit component.",
-	collect: (_context, push) => ({
-		CallExpression(node) {
-			if (builderElement(node) !== "a") return
-			const tokens = literalClassTokens(node)
+	collect: (context, push) =>
+		elementSites(context, (site) => {
+			if (site.element !== "a") return
+			const tokens = site.literalTokens()
 			if (tokens === undefined) return
 			if (isRowLook(tokens))
-				push(node, {
+				push(site.node, {
 					look: "a row (hover fill)",
 					replacement:
-						"`selectableRow` with `href` (ui/selectable-row), `laneLink` (ui/lane-link) or a `listRow` with `href`",
+						"`SelectableRow` with `href` (kit/SelectableRow), `LaneLink` (kit/LaneLink) or a `ListRow` with `href`",
 				})
 			else if (isLinkLook(tokens))
-				push(node, {
+				push(site.node, {
 					look: "a link (underline or hover tone)",
-					replacement: "`textLink` with `href` (ui/text-link) or `breadcrumbLink`",
+					replacement:
+						'`TextLink` with `href` (kit/TextLink), `LinkButton` with `variant: "link"` (kit/Button) or `BadgeLink` (kit/Display)',
 				})
-		},
-	}),
+		}),
 })
 
 const CLICK_ELEMENTS = new Set([
@@ -161,32 +134,37 @@ const CLICK_ELEMENTS = new Set([
 const noClickableDiv = ratcheted("no-clickable-div", {
 	description: "Click targets are buttons, links or kit rows, never a div with a click handler.",
 	message:
-		"`h.{{element}}` with `h.OnClick` is a click target keyboards and screen readers can't reach. Use `pressable` (ui/pressable) for a target that draws its own look, or a kit control (`button`, `textLink`, a clickable `listRow` or `tableRow`).",
-	collect: (_context, push) => ({
-		CallExpression(node) {
-			const element = builderElement(node)
-			if (element !== undefined && CLICK_ELEMENTS.has(element) && hasAttribute(node, "OnClick"))
-				push(node, { element })
-		},
-	}),
+		"`h.{{element}}` with {{handler}} is a click target keyboards and screen readers can't reach. Use {{replacement}}.",
+	collect: (context, push) =>
+		elementSites(context, (site) => {
+			if (!CLICK_ELEMENTS.has(site.element) || !site.hasClick()) return
+			push(site.node, {
+				element: site.element,
+				handler: '`.on("click", …)`',
+				replacement:
+					"`Pressable` (kit/Pressable) for a target that draws its own look, or a kit control (`Button` / `LinkButton` in kit/Button, `TextLinkButton`, a clickable `ListRow` or `TableRow`)",
+			})
+		}),
 })
 
 const noRawHeading = ratcheted("no-raw-heading", {
 	description: "Headings come from the kit's heading components.",
-	message:
-		"`h.{{element}}` is a hand-styled heading. Use `heading` (ui/heading: display, title, section, subsection, label), `sectionHeading` (page/kit/section-heading), `pageTitle` (ui/page-layout) or `detailTitle` (page/kit/detail-header); a new heading style is a new `heading` variant.",
-	collect: (_context, push) => ({
-		CallExpression(node) {
-			const element = builderElement(node)
-			if (element !== undefined && HEADINGS.has(element)) push(node, { element })
-		},
-	}),
+	message: "`h.{{element}}` is a hand-styled heading. Use {{replacement}}.",
+	collect: (context, push) =>
+		elementSites(context, (site) => {
+			if (!HEADINGS.has(site.element)) return
+			push(site.node, {
+				element: site.element,
+				replacement:
+					"`Heading` (kit/Heading), `SectionHeading` (src/kit/SectionHeading), `PageTitle` (kit/PageLayout), `PanelTitle` (kit/Panel) or `DetailTitle` (src/kit/DetailHeader); a new heading style is a new `Heading` variant",
+			})
+		}),
 })
 
 const noKitStylesInPages = ratcheted("no-kit-styles-in-pages", {
 	description: "Pages call kit components instead of rebuilding them from their styles.",
 	message:
-		"`{{source}}` is a kit component's styling. Call its wrapper in packages/views/src/ui (or page/kit) instead; if the wrapper lacks an option you need, add it there.",
+		"`{{source}}` is a kit component's styling. Call its component in packages/views/src/kit (or src/kit) instead; if the wrapper lacks an option you need, add it there.",
 	collect: (_context, push) => ({
 		ImportDeclaration(node) {
 			const source = node.source.value
@@ -195,42 +173,48 @@ const noKitStylesInPages = ratcheted("no-kit-styles-in-pages", {
 	}),
 })
 
-/** What `typography`'s options draw (ui/typography): size, tone, weight, mono, numeric, truncate. */
+/** What `Typography`'s options draw (kit/Typography): size, tone, weight, mono, numeric, truncate. */
 const TYPOGRAPHY_OPTION =
 	/^(?:text-(?:4xs|3xs|2xs|xs|sm|base|lg|foreground|foreground-soft|muted-foreground|foreground-subtle|foreground-faint|primary|severity-error|destructive-foreground|severity-warn|success)|font-(?:normal|medium|semibold|mono)|tabular-nums|truncate)$/
 /** Type that has no option yet, and layout `typography`'s `className` takes. */
 const TYPOGRAPHY_EXTRA =
 	/^(?:leading-|tracking-|uppercase$|lowercase$|capitalize$|italic$|whitespace-|break-|line-clamp-|min-w-0$|shrink-0$|block$|inline-block$|select-all$)/
 
+const TYPOGRAPHY_OPTIONS = "size, tone, weight, mono, numeric, truncate"
+
 const preferTypography = ratcheted("prefer-typography", {
 	description: "A run of text on the type scale is `typography`, not a hand-written class string.",
-	message:
-		'`h.{{element}}([h.Class("{{classes}}")])` is a run of text. Use `typography(h, { size, tone, weight, mono, numeric, truncate, as: "{{element}}", className }, children)` (ui/typography); a look the options lack becomes a new option.',
-	collect: (_context, push) => ({
-		CallExpression(node) {
-			const element = builderElement(node)
+	message: "{{site}} is a run of text. Use {{fix}}; a look the options lack becomes a new option.",
+	collect: (context, push) =>
+		elementSites(context, (site) => {
+			const { element } = site
 			if (element !== "span" && element !== "p" && element !== "div") return
-			const tokens = literalClassTokens(node)
+			const tokens = site.literalTokens()
 			if (tokens === undefined || tokens.length === 0) return
 			if (tokens.some((token) => splitToken(token).variants.length > 0)) return
 			if (!tokens.some((token) => TYPOGRAPHY_OPTION.test(token))) return
-			if (tokens.every((token) => TYPOGRAPHY_OPTION.test(token) || TYPOGRAPHY_EXTRA.test(token)))
-				push(node, { element, classes: tokens.join(" ") })
-		},
-	}),
+			if (!tokens.every((token) => TYPOGRAPHY_OPTION.test(token) || TYPOGRAPHY_EXTRA.test(token)))
+				return
+			const classes = tokens.join(" ")
+			push(site.node, {
+				site: `\`h.${element}.class("${classes}")\``,
+				fix: `\`Typography(h, { ${TYPOGRAPHY_OPTIONS}, as: "${element}", className }).children(…)\` (kit/Typography)`,
+			})
+		}),
 })
 
 const STACK_ELEMENTS = new Set(["div", "span", "section", "header", "footer", "ul", "li", "nav"])
+const STACK_OPTIONS = "gap, align, justify, wrap, shrink, grow, inline, as, className"
 
 const preferStack = ratcheted("prefer-stack", {
 	description: "A flex row or column is `hstack` / `vstack`.",
 	message:
-		"`h.{{element}}` with `{{display}}` is a flex {{direction}}. Use `{{stack}}(h, { gap, align, justify, wrap, shrink, grow, inline, as, className }, children)` (ui/stack); padding, borders and sizes go in `className`.",
-	collect: (_context, push) => ({
-		CallExpression(node) {
-			const element = builderElement(node)
-			if (element === undefined || !STACK_ELEMENTS.has(element)) return
-			const tokens = literalClassTokens(node)
+		"`h.{{element}}` with `{{display}}` is a flex {{direction}}. Use {{call}}; padding, borders and sizes go in `className`.",
+	collect: (context, push) =>
+		elementSites(context, (site) => {
+			const { element } = site
+			if (!STACK_ELEMENTS.has(element)) return
+			const tokens = site.literalTokens()
 			if (tokens === undefined) return
 			const parsed = tokens.map(splitToken)
 			const display = parsed.find(
@@ -251,14 +235,13 @@ const preferStack = ratcheted("prefer-stack", {
 			const isColumn = parsed.some(
 				({ variants, utility }) => variants.length === 0 && utility === "flex-col",
 			)
-			push(node, {
+			push(site.node, {
 				element,
 				display: display.utility,
 				direction: isColumn ? "column" : "row",
-				stack: isColumn ? "vstack" : "hstack",
+				call: `\`${isColumn ? "VStack" : "HStack"}(h, { ${STACK_OPTIONS} }).children(…)\` (kit/Stack)`,
 			})
-		},
-	}),
+		}),
 })
 
 const RAW_COLOR_PATTERN = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb)\(/

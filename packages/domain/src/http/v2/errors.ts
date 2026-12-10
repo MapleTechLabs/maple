@@ -16,10 +16,10 @@ import { v2WorkerUnavailableDefinition } from "./worker-unavailable"
  * and `type` to literals; the runtime value preserves that body unchanged.
  */
 export const V2ErrorType = PublicHttpErrorType
-export type V2ErrorType = Schema.Schema.Type<typeof V2ErrorType>
+export type V2ErrorType = typeof V2ErrorType.Type
 
 export const V2ErrorRecovery = HttpErrorRecovery
-export type V2ErrorRecovery = Schema.Schema.Type<typeof V2ErrorRecovery>
+export type V2ErrorRecovery = typeof V2ErrorRecovery.Type
 
 export const errorTypeForStatus = publicHttpErrorTypeForStatus
 

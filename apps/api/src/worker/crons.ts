@@ -1,12 +1,16 @@
 /**
  * The api Worker's schedules. Dispatched by `Cloudflare.Workers.cron`:
  *   every 12h — VCS sync backstop, enqueues a refresh per installation
+ *   every 15m — reads the pushes GitHub rulesets refused into the audit log
  *   hourly    — scrape_target_checks retention (was inline on the
  *               scrape-results write path; a busy target writes ~75k
- *               rows/day, so the 10k cap binds within hours)
+ *               rows/day, so the 10k cap binds within hours), PlanetScale
+ *               event retention, source maps unused for 90 days, and
+ *               storage billing (its first hours of each UTC day)
  */
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { Effect, Layer } from "effect"
+import { FetchHttpClient } from "effect/http"
 import { DatabasePgLive } from "@maple/backend/platform/DatabasePgLive"
 import type { ApiPortsLayer } from "./bindings"
 import { runEvent, settleFire } from "./events"
@@ -14,8 +18,9 @@ import { vcsSyncModule } from "./modules"
 
 const VCS_SYNC_CRON = "0 */12 * * *"
 const SCRAPE_RETENTION_CRON = "0 * * * *"
+const RULE_SUITE_SCAN_CRON = "*/15 * * * *"
 
-/** Attaches the two schedules at plan time and their listeners at runtime. Needs `CronEventSourceLive`. */
+/** Attaches the schedules at plan time and their listeners at runtime. Needs `CronEventSourceLive`. */
 export const registerCrons = (ports: ApiPortsLayer) =>
 	Effect.gen(function* () {
 		yield* Cloudflare.Workers.cron(VCS_SYNC_CRON, () =>
@@ -26,24 +31,56 @@ export const registerCrons = (ports: ApiPortsLayer) =>
 				),
 			).pipe(settleFire(VCS_SYNC_CRON)),
 		)
+		yield* Cloudflare.Workers.cron(RULE_SUITE_SCAN_CRON, () =>
+			Effect.flatMap(vcsSyncModule, ({ VcsScheduledLive, runRuleSuiteScan, vcsSyncTelemetry }) =>
+				runEvent(
+					runRuleSuiteScan,
+					VcsScheduledLive.pipe(Layer.provideMerge(vcsSyncTelemetry), Layer.provideMerge(ports)),
+				),
+			).pipe(settleFire(RULE_SUITE_SCAN_CRON)),
+		)
 		yield* Cloudflare.Workers.cron(SCRAPE_RETENTION_CRON, () =>
 			Effect.gen(function* () {
-				const [{ vcsSyncTelemetry }, { runScrapeCheckRetention }, { runPlanetScaleEventRetention }] =
-					yield* Effect.all([
-						vcsSyncModule,
-						Effect.promise(
-							() => import("@maple/backend/services/integrations/scrape-check-retention"),
-						),
-						Effect.promise(
-							() => import("@maple/backend/services/integrations/planetscale-event-retention"),
-						),
-					])
-				// Both sweeps ride this one cron, sequentially: they share the tick's
-				// one Postgres socket, so running them concurrently would only queue.
-				// The jobs talk only to Postgres, so the layer is the database alone.
+				const [
+					{ vcsSyncTelemetry },
+					{ runScrapeCheckRetention },
+					{ runPlanetScaleEventRetention },
+					{ runSourceMapRetention },
+					{ runStorageMetering },
+				] = yield* Effect.all([
+					vcsSyncModule,
+					Effect.promise(
+						() => import("@maple/backend/services/integrations/scrape-check-retention"),
+					),
+					Effect.promise(
+						() => import("@maple/backend/services/integrations/planetscale-event-retention"),
+					),
+					Effect.promise(() => import("@maple/backend/services/sourcemaps/SourceMapService")),
+					Effect.promise(() => import("@maple/backend/services/billing/storage-metering")),
+				])
+				// The sweeps ride this one cron, sequentially: they share the tick's
+				// one Postgres socket, so running them concurrently would only queue. A failed
+				// sweep does not skip the next.
+				// The jobs talk to Postgres, and the source map sweep to its bucket from `ports`.
 				return yield* runEvent(
-					Effect.andThen(runScrapeCheckRetention, runPlanetScaleEventRetention),
-					DatabasePgLive.pipe(Layer.provideMerge(vcsSyncTelemetry), Layer.provideMerge(ports)),
+					Effect.all(
+						[
+							runScrapeCheckRetention,
+							runPlanetScaleEventRetention,
+							runSourceMapRetention,
+							runStorageMetering,
+						],
+						{
+							mode: "result",
+							discard: true,
+						},
+					),
+					DatabasePgLive.pipe(
+						Layer.provideMerge(vcsSyncTelemetry),
+						Layer.provideMerge(ports),
+						// Storage metering tracks to Autumn.
+						Layer.provideMerge(FetchHttpClient.layer),
+					),
 				)
 			}).pipe(settleFire(SCRAPE_RETENTION_CRON)),
 		)

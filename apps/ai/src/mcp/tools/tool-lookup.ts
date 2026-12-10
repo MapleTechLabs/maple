@@ -2,7 +2,7 @@ import type { McpToolSurface } from "@maple/domain/mcp-manifest"
 import { cachedRecoverable } from "@maple/infra/cached-recoverable"
 import { Effect, Array as Arr } from "effect"
 import { MCP_TOOL_MODULES } from "../tool-modules.generated"
-import { audienceAdmits } from "./types"
+import { surfaceAdmits } from "./types"
 import { collectToolDefinitions, type McpToolLookup, type McpToolModule } from "./registry-core"
 
 const modulesByName: ReadonlyMap<string, McpToolModule> = new Map(
@@ -16,6 +16,16 @@ const registeredModules = Arr.filter(MCP_TOOL_MODULES, (entry) => entry.name ===
 export const mcpToolTitle = (name: string): string | undefined => {
 	const entry = modulesByName.get(name)
 	return entry !== undefined && entry.tool === name ? entry.title : undefined
+}
+
+/**
+ * One of a tool's status phrases, at random, or undefined for a name outside the registry.
+ * Read off the generated module map so chat turns never load the full tool registry.
+ */
+export const mcpToolPhrase = (name: string): string | undefined => {
+	const entry = modulesByName.get(name)
+	if (entry === undefined || entry.tool !== name) return undefined
+	return entry.phrases[Math.floor(Math.random() * entry.phrases.length)]
 }
 
 /** Imports one tool's module and defines that tool alone, through the registry's `define`. */
@@ -41,7 +51,12 @@ export const makeModuleToolLookup = Effect.gen(function* () {
 		},
 		namesFor: (surface: McpToolSurface) =>
 			Arr.map(
-				Arr.filter(registeredModules, (entry) => audienceAdmits(entry.audience, surface)),
+				Arr.filter(registeredModules, (entry) =>
+					surfaceAdmits(
+						{ name: entry.tool, audience: entry.audience, hints: { readOnly: entry.readOnly } },
+						surface,
+					),
+				),
 				(entry) => entry.name,
 			),
 	}

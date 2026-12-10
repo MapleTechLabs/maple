@@ -10,11 +10,11 @@ import { type StartSpan, startPerf } from "@maple/sdk-core/browser/perf"
 import { startReports } from "@maple/sdk-core/browser/reports"
 import { startWebVitals } from "@maple/sdk-core/browser/web-vitals"
 import { context, type Span, trace, TraceFlags } from "@opentelemetry/api"
-import { JsonLogsSerializer, JsonTraceSerializer } from "@opentelemetry/otlp-transformer"
 import type { ResolvedConfig } from "../config"
 import { emitLog } from "../logs"
 import { navigationSpanAt, onDocumentPageload } from "../navigation"
 import { attachSpanStash } from "../offline"
+import { JsonLogsSerializer, JsonTraceSerializer } from "../sdk/otlp-json"
 import { liveMapleTracer } from "../tracing"
 import { SDK_NAME, SDK_VERSION } from "../version"
 import { startLogs } from "./logs"
@@ -65,7 +65,7 @@ export function startDeferred(config: ResolvedConfig): () => Promise<void> {
 		const child: RecordChild<Span> = (parent, name, startMs, endMs, attributes) => {
 			const next = tracer.startSpan(
 				name,
-				{ startTime: startMs, attributes },
+				{ startTime: startMs, ...(attributes === undefined ? undefined : { attributes }) },
 				trace.setSpan(context.active(), parent),
 			)
 			next.end(endMs)

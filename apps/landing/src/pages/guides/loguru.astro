@@ -6,7 +6,7 @@ import BottomCTA from "../../components/BottomCTA.astro";
 import Breadcrumb from "../../components/Breadcrumb.astro";
 import FAQ from "../../components/FAQ.astro";
 import SeoHead from "../../components/SeoHead.astro";
-import TableOfContents from "../../components/TableOfContents.astro";
+import GuideBody from "../../components/guides/GuideBody.astro";
 import { CONTRIBUTORS } from "../../lib/changelog-meta";
 import { highlight } from "../../lib/guide-highlight";
 
@@ -14,7 +14,13 @@ const pageTitle = "Loguru for Python: setup, JSON and OpenTelemetry | Maple";
 const pageDescription =
     "How to use Loguru in Python: install it, set the log level, write files and JSON, add context, and send Loguru logs to OpenTelemetry.";
 const published = "2026-10-19";
-const updatedLabel = "October 22, 2026";
+const modified = "2026-10-22";
+const updatedLabel = new Date(`${modified}T00:00:00Z`).toLocaleDateString("en-US", {
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+    timeZone: "UTC",
+});
 const author = CONTRIBUTORS.jeremyfunk;
 const authorUrl = `https://github.com/${author.github}`;
 
@@ -37,7 +43,6 @@ const toc = [
     { depth: 3, slug: "otel-run", text: "Run it" },
     { depth: 3, slug: "maple", text: "See the logs in Maple" },
 ];
-const sectionNav = toc.filter((h) => h.depth === 2);
 
 // One color per system a log line passes through, used by the badges, the
 // diagram and the code highlighting.
@@ -353,7 +358,7 @@ const articleJsonLd = {
     headline: "Loguru for Python",
     description: pageDescription,
     datePublished: published,
-    dateModified: "2026-10-22",
+    dateModified: modified,
     author: { "@type": "Person", name: author.name, url: authorUrl },
     publisher: {
         "@type": "Organization",
@@ -369,6 +374,7 @@ const articleJsonLd = {
     <script is:inline type="application/ld+json" set:html={JSON.stringify(articleJsonLd)} />
     <Nav />
     <Breadcrumb
+        class="shell pt-4"
         items={[
             { label: "Home", href: "/" },
             { label: "Guides", href: "/guides" },
@@ -379,13 +385,11 @@ const articleJsonLd = {
     <main>
         <header class="relative overflow-hidden border-b border-border pt-[19px]">
             <div
-                class="pointer-events-none absolute inset-0"
-                aria-hidden="true"
-                style="background-image: linear-gradient(to right, oklch(1 0 0 / 4%) 1px, transparent 1px), linear-gradient(to bottom, oklch(1 0 0 / 4%) 1px, transparent 1px); background-size: 60px 60px; mask-image: radial-gradient(ellipse 78% 68% at 22% 26%, black, transparent);"
+                class="line-grid-veil" aria-hidden="true"
             >
             </div>
-            <div class="relative mx-auto max-w-6xl px-6 pb-16 pt-20 md:pb-20 md:pt-28">
-                <div class="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-fg-muted">
+            <div class="shell relative pb-16 pt-20 md:pb-20 md:pt-28">
+                <div class="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-overline text-fg-muted">
                     <span class="border border-primary/40 px-2 py-1 text-primary">Logging</span>
                     <span>7 min read</span>
                 </div>
@@ -396,29 +400,16 @@ const articleJsonLd = {
                     Install Loguru, log your first line, set it up for a real app, then send its logs to an observability tool with OpenTelemetry.
                 </p>
                 <div class="mt-7 flex flex-wrap items-center gap-x-5 gap-y-2 font-mono text-[10px] text-fg-muted">
-                    <a href={authorUrl} rel="noopener" class="flex items-center gap-2 transition-colors hover:text-fg">
-                        <img src={author.avatar} alt="" width="20" height="20" class="h-5 w-5 rounded-full ring-1 ring-border" />
+                    <a href={authorUrl} rel="noopener" class="flex items-center gap-2 hover:text-fg">
+                        <img src={author.avatar} alt={author.name} width="20" height="20" class="h-5 w-5 rounded-full ring-1 ring-border" />
                         <span>By {author.name}</span>
                     </a>
-                    <time datetime="2026-10-22">Updated {updatedLabel}</time>
+                    <time datetime={modified}>Updated {updatedLabel}</time>
                 </div>
             </div>
         </header>
 
-        <nav aria-label="Guide sections" class="border-b border-border bg-bg-deep">
-            <div class="mx-auto flex max-w-6xl gap-6 overflow-x-auto px-6 py-4 font-mono text-[10px] whitespace-nowrap text-fg-muted">
-                {sectionNav.map((h) => (
-                    <a href={`#${h.slug}`} class="transition-colors hover:text-primary">{h.text}</a>
-                ))}
-            </div>
-        </nav>
-
-        <div class="mx-auto grid max-w-6xl gap-12 px-6 py-16 md:py-24 lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-16">
-            <aside class="hidden lg:block">
-                <TableOfContents headings={toc} class="sticky top-28" />
-            </aside>
-
-            <article class="loguru-guide min-w-0">
+        <GuideBody headings={toc} class="loguru-guide">
                 <section class="guide-lead">
                     <p>
                         <strong>Loguru</strong> is a third-party logging library for Python. Instead of the handlers and formatters the standard <code>logging</code> module needs, it gives you one ready-made <code>logger</code> and a single <code>add()</code> call for each place your logs should go.
@@ -572,7 +563,7 @@ const articleJsonLd = {
 
                     <h3 id="intercept" class="scroll-mt-24"><span class="sys-dot" style={`--sys: ${systems.stdlib.color}`}></span>Send library logs through Loguru</h3>
                     <p>
-                        Libraries like requests, SQLAlchemy and uvicorn log with the standard <code>logging</code> module, so their lines skip your Loguru sinks. The Loguru docs include a small handler that forwards them. Save it as <code>intercept.py</code>:
+                        Libraries like requests, SQLAlchemy and <a href="/guides/fastapi-opentelemetry">uvicorn</a> log with the standard <code>logging</code> module, so their lines skip your Loguru sinks. The Loguru docs include a small handler that forwards them. Save it as <code>intercept.py</code>:
                     </p>
                     <pre><code set:html={highlight(interceptCode, "python-logging")} /></pre>
                     <p>Import it once, first thing at startup, and lines from Loguru and from libraries come out of the same sinks:</p>
@@ -702,7 +693,7 @@ const articleJsonLd = {
                     <div class="guide-maple">
                         <p class="guide-kicker">Loguru logs in Maple</p>
                         <h3>Send your first Loguru line</h3>
-                        <p>For traces and metrics from the same app, see the Python guide.</p>
+                        <p>For traces and metrics from the same app, see the Python guide. How the trace ID gets onto each line is covered in <a href="/guides/opentelemetry-context-propagation">context propagation and trace IDs in logs</a>, and what Maple does with the logs in <a href="/features/log-management">log management</a>.</p>
                         <div class="mt-6 flex flex-wrap gap-3">
                             <a href="/docs/guides/instrumentation-python" class="guide-button guide-button--primary">Set up Python with Maple</a>
                             <a href="/docs/explore/logs" class="guide-button">Logs docs</a>
@@ -721,8 +712,7 @@ const articleJsonLd = {
                         <li><a href="/docs/explore/logs">Maple docs: Logs</a></li>
                     </ul>
                 </section>
-            </article>
-        </div>
+        </GuideBody>
     </main>
 
     <FAQ items={faqs} />

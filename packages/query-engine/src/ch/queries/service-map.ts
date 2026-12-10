@@ -37,6 +37,7 @@ import { DateTimeUtcFromWarehouse } from "../../datetime"
 import * as T from "@maple-dev/effect-orm/clickhouse"
 import type { QueryBuilderError } from "@maple-dev/effect-orm/clickhouse"
 import type { OrgId } from "@maple/domain"
+import { classifyServiceIdentity, type ServiceIdentity } from "@maple/domain/service-identity"
 import { UPTIME_SERVICE_NAME } from "@maple/domain/uptime"
 
 // Local CH function declarations used by the live topology-join branch's
@@ -58,7 +59,7 @@ const SERVICE_MAP_EXCLUDED_SERVICES: ReadonlyArray<string> = [UPTIME_SERVICE_NAM
 const PROXY_SERVICES: ReadonlyArray<string> = ["vercel.edge-network"]
 
 export interface ServiceDependenciesOpts {
-	deploymentEnv?: string
+	deploymentEnv?: string | undefined
 }
 
 const ServiceDependenciesOutputSchema = Schema.Struct({
@@ -129,8 +130,8 @@ const sampleWeightExpr = (traceState: CH.Expr<string>) =>
 function serviceMapEdgeJoinSource(opts: {
 	rangeStart: CH.Expr<DateTime.Utc>
 	rangeEnd: CH.Expr<DateTime.Utc>
-	deploymentEnv?: string
-	parentServiceName?: string
+	deploymentEnv?: string | undefined
+	parentServiceName?: string | undefined
 	/**
 	 * Restrict both sides to the two PARTIAL hours at the ends of the range —
 	 * the read path's live branch, complementing whatever the hourly rollup
@@ -221,8 +222,8 @@ function serviceMapEdgeJoinSource(opts: {
 export function serviceMapEdgeJoinQuery(opts: {
 	rangeStart: CH.Expr<DateTime.Utc>
 	rangeEnd: CH.Expr<DateTime.Utc>
-	deploymentEnv?: string
-	parentServiceName?: string
+	deploymentEnv?: string | undefined
+	parentServiceName?: string | undefined
 }) {
 	return serviceMapEdgeJoinSource(opts)
 		.select(($) => ({
@@ -277,7 +278,7 @@ export function serviceDependenciesSQL(
 
 export interface ServiceDependenciesForServiceOpts {
 	serviceName: string
-	deploymentEnv?: string
+	deploymentEnv?: string | undefined
 }
 
 /**
@@ -312,10 +313,10 @@ export interface ServiceDependenciesForServiceOpts {
  * single hour has an empty interior and is served entirely by the raw branch.
  */
 export function serviceDependenciesQueryBase(opts: {
-	serviceName?: string
+	serviceName?: string | undefined
 	/** Edges with this service on either end; applied before the limit, unlike a caller-side filter. */
-	involvingService?: string
-	deploymentEnv?: string
+	involvingService?: string | undefined
+	deploymentEnv?: string | undefined
 }) {
 	const involving = opts.involvingService
 	const envFilterMv = (deploymentEnv: CH.Expr<string>) =>
@@ -432,7 +433,7 @@ export function serviceDependenciesInvolvingServiceQuery(opts: ServiceDependenci
 // `serviceDependenciesSQL` for `service_map_edges_hourly`.
 
 export interface ServiceDbEdgesOpts {
-	deploymentEnv?: string
+	deploymentEnv?: string | undefined
 	/**
 	 * Read the partial hours from `service_map_db_edges_minutely` (default). Pass
 	 * `false` for a cluster that has not applied migration 0049: the partial hours
@@ -545,9 +546,9 @@ const dbNamespaceExpr = ($: { SpanAttributes: CH.ColumnRef<"SpanAttributes", Str
  * unsampled — degraded but safe).
  */
 function serviceDbEdgesQueryBase(opts: {
-	serviceName?: string
-	deploymentEnv?: string
-	minuteTier?: boolean
+	serviceName?: string | undefined
+	deploymentEnv?: string | undefined
+	minuteTier?: boolean | undefined
 }) {
 	const minuteTier = opts.minuteTier ?? true
 
@@ -690,7 +691,7 @@ function serviceDbEdgesQueryBase(opts: {
 
 export interface ServiceDbEdgesForServiceOpts {
 	serviceName: string
-	deploymentEnv?: string
+	deploymentEnv?: string | undefined
 	/** See {@link ServiceDbEdgesOpts.minuteTier}. */
 	minuteTier?: boolean
 }
@@ -722,13 +723,13 @@ export interface ServiceDbQuerySummaryParams {
 	 * (all databases of the system); `""` = the legacy/unknown node (spans that
 	 * carry no identifying attribute + pre-migration rollup rows).
 	 */
-	readonly dbNamespace?: string
+	readonly dbNamespace?: string | undefined
 	readonly startTime: string
 	readonly endTime: string
-	readonly sourceService?: string
-	readonly deploymentEnv?: string
-	readonly bucketSeconds?: number
-	readonly topN?: number
+	readonly sourceService?: string | undefined
+	readonly deploymentEnv?: string | undefined
+	readonly bucketSeconds?: number | undefined
+	readonly topN?: number | undefined
 }
 
 const ServiceDbQuerySummaryOutputSchema = Schema.Struct({
@@ -1140,7 +1141,7 @@ export function serviceDbQuerySpansQuery(params: {
 // already appear under "Services" via `serviceDependenciesSQL`.
 
 export interface ServiceExternalEdgesOpts {
-	deploymentEnv?: string
+	deploymentEnv?: string | undefined
 	serviceName: string
 }
 
@@ -1334,20 +1335,39 @@ export function serviceExternalEdgesSQL(
 // `k8s.cluster.name` can leak onto in-transit spans via the otel-gateway.
 
 export interface ServicePlatformsOpts {
-	deploymentEnv?: string
+	deploymentEnv?: string | undefined
+	/** False for a cluster without migration 0074: the identity inputs read as empty. */
+	identity?: boolean
 }
 
-export interface ServicePlatformsOutput {
-	readonly serviceName: string
-	readonly k8sCluster: string
-	readonly k8sPodName: string
-	readonly k8sDeploymentName: string
-	readonly cloudPlatform: string
-	readonly cloudProvider: string
-	readonly faasName: string
-	readonly mapleSdkType: string
-	readonly processRuntimeName: string
-}
+const _arraySlice = defineFn<
+	[CH.Expr<ReadonlyArray<string>>, CH.Expr<number>, CH.Expr<number>],
+	ReadonlyArray<string>
+>("arraySlice", T.array(T.string))
+/** Scope names are capped per insert, not after merges; the read caps what one service can bring. */
+const MAX_SCOPE_NAMES = 64
+
+const ServicePlatformsOutputSchema = Schema.Struct({
+	serviceName: Schema.String,
+	k8sCluster: Schema.String,
+	k8sPodName: Schema.String,
+	k8sDeploymentName: Schema.String,
+	cloudPlatform: Schema.String,
+	cloudProvider: Schema.String,
+	faasName: Schema.String,
+	mapleSdkType: Schema.String,
+	processRuntimeName: Schema.String,
+	scopeNames: Schema.Array(Schema.String),
+	telemetrySdkName: Schema.String,
+	telemetrySdkLanguage: Schema.String,
+	osName: Schema.String,
+	classifiedSpanCount: CHNumber,
+	serverSpanCount: CHNumber,
+	consumerSpanCount: CHNumber,
+	rootSpanCount: CHNumber,
+})
+
+export type ServicePlatformsOutput = typeof ServicePlatformsOutputSchema.Type
 
 export function servicePlatformsSQL(
 	opts: ServicePlatformsOpts,
@@ -1368,6 +1388,32 @@ export function servicePlatformsSQL(
 			faasName: CH.max_($.FaasName),
 			mapleSdkType: CH.max_($.MapleSdkType),
 			processRuntimeName: CH.max_($.ProcessRuntimeName),
+			// Service identity inputs (see `classifyServiceIdentity`).
+			...(opts.identity === false
+				? {
+						scopeNames: CH.rawExpr("emptyArrayString()", T.array(T.string)),
+						telemetrySdkName: CH.lit(""),
+						telemetrySdkLanguage: CH.lit(""),
+						osName: CH.lit(""),
+						classifiedSpanCount: CH.rawExpr("toUInt64(0)", T.uint64),
+						serverSpanCount: CH.rawExpr("toUInt64(0)", T.uint64),
+						consumerSpanCount: CH.rawExpr("toUInt64(0)", T.uint64),
+						rootSpanCount: CH.rawExpr("toUInt64(0)", T.uint64),
+					}
+				: {
+						scopeNames: _arraySlice(
+							CH.groupUniqArrayArray($.ScopeNames),
+							CH.lit(1),
+							CH.lit(MAX_SCOPE_NAMES),
+						),
+						telemetrySdkName: CH.max_($.TelemetrySdkName),
+						telemetrySdkLanguage: CH.max_($.TelemetrySdkLanguage),
+						osName: CH.max_($.OsName),
+						classifiedSpanCount: CH.sum($.ClassifiedSpanCount),
+						serverSpanCount: CH.sum($.ServerSpanCount),
+						consumerSpanCount: CH.sum($.ConsumerSpanCount),
+						rootSpanCount: CH.sum($.RootSpanCount),
+					}),
 		}))
 		.where(($) => [
 			$.OrgId.eq(orgIdParam),
@@ -1380,12 +1426,33 @@ export function servicePlatformsSQL(
 		.limit(500)
 		.format("JSON")
 
-	return compile(query, {
-		orgId: params.orgId,
-		startTime: params.startTime,
-		endTime: params.endTime,
-	})
+	return compile(
+		query,
+		{ orgId: params.orgId, startTime: params.startTime, endTime: params.endTime },
+		{ rowSchema: ServicePlatformsOutputSchema },
+	)
 }
+
+/**
+ * The service's kind and framework from its platforms row; shared by the API and Maple Local.
+ * Undefined when the row carries no identity signals (a cluster or window before migration 0074),
+ * so nothing claims the telemetry named no framework when it was never read.
+ */
+export const servicePlatformIdentity = (row: ServicePlatformsOutput): ServiceIdentity | undefined =>
+	row.classifiedSpanCount === 0 && row.scopeNames.length === 0
+		? undefined
+		: classifyServiceIdentity({
+				scopeNames: row.scopeNames,
+				sdkName: row.telemetrySdkName,
+				sdkLanguage: row.telemetrySdkLanguage,
+				mapleSdkType: row.mapleSdkType,
+				runtimeName: row.processRuntimeName,
+				osName: row.osName,
+				serverSpans: row.serverSpanCount,
+				consumerSpans: row.consumerSpanCount,
+				rootSpans: row.rootSpanCount,
+				classifiedSpans: row.classifiedSpanCount,
+			})
 
 // Query shapes across every service and database, not one db system's detail
 // panel: the same sealed-rollup + raw-edge splice as `serviceDbTopQueriesSQL`,

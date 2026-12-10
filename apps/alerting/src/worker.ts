@@ -5,29 +5,32 @@
  */
 import {
 	AiWorker,
-	createMapleAwsOidcKey,
 	MapleDb,
 	mapleDbEnv,
 	MapleStack,
 	mapleWorkerProps,
+	SourceMapsBucket,
 	StatusSnapshotsBucket,
 	StatusSnapshotsKv,
 } from "@maple/infra/cloudflare"
 import { cachedRecoverable } from "@maple/infra/cached-recoverable"
 import { resolveWorkerEnv } from "@maple/infra/secret-guard"
-import { WORKER_PURE_OPTIONS } from "@maple/infra/worker-build"
+import { WORKER_PURE_OPTIONS, WORKER_SOURCE_MAP_OUTPUT } from "@maple/infra/worker-build"
+import { isolateColoCache, lookupColo } from "@maple/infra/worker-colo"
 import { dischargeRuntimeContext, workerEnvLayer } from "@maple/infra/worker-runtime"
 import { WorkerTelemetry } from "@maple/infra/worker-telemetry"
 import { bindChatSessions } from "@maple/backend/platform/chat-sessions"
 import { bindEmailSender } from "@maple/backend/platform/email-sender"
+import { type ObjectStore, ObjectStoreError } from "@maple/backend/platform/bindings"
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { Cause, Config, Effect, Option, Ref } from "effect"
+import { makeRandom } from "alchemy/Random"
+import { Cause, Config, Context, Effect, Option, Ref } from "effect"
 import { FetchHttpClient, HttpClient, HttpServerResponse } from "effect/http"
 import { alertingConfiguredEnv } from "./resources/env.ts"
 import { ALERTING_CRONS, scheduleFor } from "./schedule.ts"
-import { authorizeTickRequest, dispatchTick, SELF_BINDING } from "./tick-dispatch.ts"
-import { isolateColoCache, lookupColo } from "./worker-colo.ts"
+import { ALERTING_HOP_SECRET, authorizeTickRequest, dispatchTick, SELF_BINDING } from "./tick-dispatch.ts"
 import { CHAT_ANTICIPATED_ERROR_IDENTIFIERS } from "@maple/chat-platform/anticipated"
+import { isAnticipatedAlertingFailure } from "@maple/backend/services/alerts/expected-failures"
 
 /**
  * Runtime env, imported type-only by `./scheduled.ts`. Config vars stay `unknown` since they are
@@ -47,7 +50,7 @@ const props = Effect.gen(function* () {
 		main: import.meta.url,
 		...mapleWorkerProps("alerting", stack),
 		workersDev: false,
-		build: { pure: WORKER_PURE_OPTIONS },
+		build: { pure: WORKER_PURE_OPTIONS, output: WORKER_SOURCE_MAP_OUTPUT },
 		// Ticks run in the fetch handler (`./tick-dispatch.ts`), which gets 30 s CPU by default where
 		// an hourly cron got 15 min. The paid-plan ceiling keeps the long ticks within budget.
 		limits: { cpuMs: 300_000 },
@@ -57,9 +60,9 @@ const props = Effect.gen(function* () {
 			AI_WORKER: ai,
 			// Cron fires hop through it so their ticks run where placement applies.
 			[SELF_BINDING]: Cloudflare.Workers.Self,
+			// Minted once and kept in state; bound to this Worker alone.
+			[ALERTING_HOP_SECRET]: yield* makeRandom("AlertingHopSecret"),
 			...env,
-			// The same key as api's: alchemy registers a resource by id.
-			...(yield* createMapleAwsOidcKey),
 			...devEnv,
 		},
 	}
@@ -90,6 +93,20 @@ const cronGateFor = (env: Record<string, unknown>) =>
 		Effect.provide(workerEnvLayer(env)),
 	)
 
+/** The read side of an R2 bucket as the backend's `ObjectStore` port. */
+const readOnlyObjectStore = (client: Cloudflare.R2.ReadBucketClient): ObjectStore => ({
+	getBytes: (key) =>
+		dischargeRuntimeContext(client.get(key)).pipe(
+			Effect.flatMap((object) =>
+				object === null ? Effect.succeed(Option.none<Uint8Array>()) : Effect.asSome(object.bytes()),
+			),
+			Effect.mapError((error) => new ObjectStoreError({ message: error.message, cause: error.cause })),
+		),
+})
+
+/** The env of the fire that builds the isolate's symbolicator. */
+class FireEnv extends Context.Service<FireEnv, Record<string, unknown>>()("@maple/alerting/FireEnv") {}
+
 export default class Alerting extends Cloudflare.Worker<Alerting>()(
 	"alerting",
 	props,
@@ -105,6 +122,18 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 		// Where published status pages live; ticks publish snapshots and import break-glass posts.
 		const statusKv = yield* Cloudflare.KV.ReadWriteNamespace(StatusSnapshotsKv)
 		const statusBucket = yield* Cloudflare.R2.ReadWriteBucket(StatusSnapshotsBucket)
+		// Uploaded source maps, read-only: the errors tick keys minified stacks on their mapped frames.
+		const sourceMapsClient = yield* Cloudflare.R2.ReadBucket(SourceMapsBucket)
+		const sourceMaps = readOnlyObjectStore(sourceMapsClient)
+		// The symbolicator, built once per isolate on the first fire (it needs the env), so its
+		// parsed-map and lookup caches outlive one tick. Single-flight: concurrent lanes share one.
+		const symbolicator = yield* cachedRecoverable(
+			Effect.gen(function* () {
+				const { makeStackSymbolicator } = yield* scheduled
+				const env = yield* FireEnv
+				return yield* makeStackSymbolicator(env, sourceMaps)
+			}),
+		)
 		// Once per isolate, not once per fire.
 		const loggedNonProdSkip = yield* Ref.make(false)
 		// Once per isolate too: an isolate never changes data center.
@@ -116,10 +145,19 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 		const runTick = (cron: string, lane: string, env: Record<string, unknown>) =>
 			Effect.gen(function* () {
 				const { runScheduled } = yield* scheduled
+				const stacks = yield* symbolicator.pipe(Effect.provideService(FireEnv, env))
 				const [kv, bucket] = yield* dischargeRuntimeContext(
 					Effect.all([statusKv.raw, statusBucket.raw]),
 				)
-				yield* runScheduled(cron, lane, env, email, chatSessions, Option.some({ kv, bucket }))
+				yield* runScheduled(
+					cron,
+					lane,
+					env,
+					email,
+					chatSessions,
+					Option.some({ kv, bucket }),
+					Option.some(stacks),
+				)
 			}).pipe(
 				// Interrupts are isolate teardown, not a failed run.
 				Effect.catchCause((cause) =>
@@ -186,7 +224,7 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 							Effect.annotateSpans("maple.alerting.fire_colo", fireColo),
 						),
 					{
-						concurrency: "unbounded",
+						concurrency: 6,
 					},
 				)
 				// One at a time: inline lanes share this invocation's six outbound
@@ -236,11 +274,13 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 			Cloudflare.Email.SendBinding,
 			Cloudflare.KV.ReadWriteNamespaceBinding,
 			Cloudflare.R2.ReadWriteBucketBinding,
+			Cloudflare.R2.ReadBucketBinding,
 			Cloudflare.Workers.CronEventSourceLive,
 			FetchHttpClient.layer,
 			WorkerTelemetry({
 				serviceName: "alerting",
 				anticipatedErrorIdentifiers: CHAT_ANTICIPATED_ERROR_IDENTIFIERS,
+				isAnticipatedError: isAnticipatedAlertingFailure,
 			}),
 		]),
 	),

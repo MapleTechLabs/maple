@@ -1,13 +1,13 @@
 ---
 title: "Effect SDK in the browser"
-description: "Set up the Effect SDK in browser environments with explicit configuration and auto-captured browser metadata."
+description: "Set up the Maple Effect SDK in browsers for OpenTelemetry tracing, rrweb session replay, Web Vitals, and privacy-first consent controls."
 group: "Instrumentation"
 order: 3
 navLabel: "Browser"
 sdk: "effect"
 ---
 
-The browser entry point of `@maple-dev/effect-sdk` runs in single-page apps and any other browser context. [Install the SDK](/docs/sdks/effect#install) first. Unlike the server build, it reads no environment variables: browsers have no `process.env`, so all configuration is passed to `Maple.layer()`.
+The browser entry point of `@maple-dev/effect-sdk` runs in single-page apps and any other browser context. [Install the SDK](/docs/sdks/effect#install) first. Unlike the server build, it reads no environment variables: browsers have no `process.env`, so you pass all configuration to `Maple.layer()`.
 
 ## Quick start
 
@@ -18,7 +18,7 @@ import { Effect } from "effect"
 const TracerLive = Maple.layer({
 	serviceName: "my-frontend",
 	ingestKey: "maple_pk_...",
-	region: "eu", // omit for the US region
+	// region: "eu", // uncomment for EU organizations
 })
 
 const program = Effect.log("Hello!").pipe(Effect.withSpan("hello"))
@@ -67,22 +67,15 @@ const TracerLive = Maple.layer({
 
 How it behaves:
 
-- **Sampling still yields sessions.** When replay is disabled or a session isn't sampled, the SDK still posts session metadata rows. The session shows up on the Replays page with its linked traces, just without a recording. Set `emitSessionMeta: false` to turn that off too.
+- **Sampling still yields sessions.** When replay is disabled or a session isn't sampled, the SDK still posts session metadata rows. The session shows up on the Replays page with its linked traces, without a recording. Set `emitSessionMeta: false` to turn that off too.
 - **Tab lifecycle.** Recording suspends when the tab is hidden (flushing the tail with `keepalive`) and resumes when it becomes visible again. Sessions survive reloads within a tab and rotate after 30 minutes of inactivity (24-hour hard cap).
-- **Identify users** at any point; the id is attached when the session's next metadata row is posted and stamped as `user.id` on future spans. Pass `null` or `undefined` after sign-out to make future telemetry anonymous again:
+- **Identify and clear users** at any point. Pass a user ID string or an identity object (`{ id, email, username, groupId, groupName, traits }`); the SDK attaches it to the session's next metadata row and stamps `user.id` on future spans. Call `clearIdentity()` (or `identify(null)`) on sign-out so future telemetry returns to anonymous while the session continues:
 
 ```typescript
-import { identify } from "@maple-dev/effect-sdk/client"
+import { clearIdentity, identify } from "@maple-dev/effect-sdk/client"
 
-identify(user.id)
-identify(null)
-```
-
-- **Clear the identity** on logout with `clearIdentity()` (the explicit inverse of `identify()`); metadata rows and spans go back to anonymous while the session continues:
-
-```typescript
-import { clearIdentity } from "@maple-dev/effect-sdk/client"
-
+identify({ id: user.id, email: user.email })
+// on sign-out:
 clearIdentity()
 ```
 
@@ -92,16 +85,16 @@ clearIdentity()
 
 The `privacy` option controls consent, the persistent visitor id and what identity data is sent:
 
-| Option                         | Default     | Description                                                                                                                                                                         |
-| ------------------------------ | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `privacy.requireConsent`       | `false`     | Capture nothing until `setConsent(true)` is called                                                                                                                                  |
-| `privacy.persistVisitorId`     | `true`      | Store a persistent visitor id                                                                                                                                                       |
-| `privacy.persistence`          | `"browser"` | `"memory"` stores nothing on the device (no cookies, Web Storage or IndexedDB, no visitor id). Each page load is a new session                                                      |
-| `privacy.crossSubdomainCookie` | `true`      | Scope the visitor-id cookie to the registered domain, so sibling subdomains share one visitor                                                                                       |
-| `privacy.cookieDomain`         |             | Explicit cookie `Domain` (without the leading dot). `""` forces a host-only cookie                                                                                                  |
-| `privacy.captureUserEmail`     | `true`      | Send the email passed to `identify()`                                                                                                                                               |
-| `privacy.respectDoNotTrack`    | `false`     | Treat `navigator.doNotTrack` like Global Privacy Control                                                                                                                            |
-| `privacy.sanitizeUrl`          |             | Function that rewrites every URL before it leaves the page. Runs after the built-in redaction of credential-shaped query and fragment parameters such as `token` and `access_token` |
+| Option                         | Default     | Description                                                                                                                                                                                                                                                                                                     |
+| ------------------------------ | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `privacy.requireConsent`       | `false`     | Capture nothing until `setConsent(true)` is called                                                                                                                                                                                                                                                              |
+| `privacy.persistVisitorId`     | `true`      | Store a persistent visitor id                                                                                                                                                                                                                                                                                   |
+| `privacy.persistence`          | `"browser"` | `"memory"` stores nothing on the device (no cookies, Web Storage or IndexedDB, no visitor id). Each page load is a new session. `"cookieless"` also stores nothing, and the ingest gateway derives a visitor id that changes every UTC day: unique visitors count within a day, new vs returning is unavailable |
+| `privacy.crossSubdomainCookie` | `true`      | Scope the visitor-id cookie to the registered domain, so sibling subdomains share one visitor                                                                                                                                                                                                                   |
+| `privacy.cookieDomain`         |             | Explicit cookie `Domain` (without the leading dot). `""` forces a host-only cookie                                                                                                                                                                                                                              |
+| `privacy.captureUserEmail`     | `true`      | Send the email passed to `identify()`                                                                                                                                                                                                                                                                           |
+| `privacy.respectDoNotTrack`    | `false`     | Treat `navigator.doNotTrack` like Global Privacy Control                                                                                                                                                                                                                                                        |
+| `privacy.sanitizeUrl`          |             | Function that rewrites every URL before it leaves the page. Runs after the built-in redaction of credential-shaped query and fragment parameters such as `token` and `access_token`                                                                                                                             |
 
 Global Privacy Control is honored by default: when the browser sends it, the SDK does not store the persistent visitor id. Capture itself continues without it.
 
@@ -117,7 +110,7 @@ With `requireConsent`, `Maple.layer` does not export metrics, because it cannot 
 
 ## MapleFlush.make
 
-`MapleFlush.make` is the buffered browser preset. It keeps spans, logs and metrics in memory and sends them on a timer, on demand with `flush()`, and before the tab goes away. It returns the layer together with the controls:
+Use `MapleFlush.make` in most browser SPAs when you want Web Vitals, global error capture, unload flushing, or consent-gated metrics; use `Maple.layer` when you only need a minimal Effect Layer. `MapleFlush.make` buffers spans, logs, and metrics in memory and sends them on a timer, on demand with `flush()`, and before the tab goes away. It returns the layer together with the controls:
 
 ```typescript
 import { MapleFlush } from "@maple-dev/effect-sdk/client"
@@ -132,7 +125,11 @@ Effect.runPromise(program.pipe(Effect.provide(telemetry.layer)))
 await telemetry.flush()
 ```
 
-It takes `serviceName`, `region`, `endpoint`, `ingestKey`, `serviceVersion`, `serviceNamespace`, `environment`, `attributes`, `excludeLogSpans`, `replay`, `emitSessionMeta` and `privacy` as `Maple.layer` does, the span filters (`dropSpanNames`, `dropSpanSubtrees`, `dropSpan`, `anticipatedErrorIdentifiers`, `isAnticipatedError`, and the deprecated `anticipatedErrorTags`, which `anticipatedErrorIdentifiers` replaces with the same values), and these options of its own:
+It takes these options as `Maple.layer` does: `serviceName`, `region`, `endpoint`, `ingestKey`, `serviceVersion`, `serviceNamespace`, `environment`, `attributes`, `excludeLogSpans`, `replay`, `emitSessionMeta` and `privacy`.
+
+It also takes the span filters: `dropSpanNames`, `dropSpanSubtrees`, `dropSpan`, `anticipatedErrorIdentifiers` and `isAnticipatedError`. The deprecated `anticipatedErrorTags` is accepted too. `anticipatedErrorIdentifiers` replaces it and takes the same values.
+
+It has these options of its own:
 
 | Option                | Default       | Description                                                                                                 |
 | --------------------- | ------------- | ----------------------------------------------------------------------------------------------------------- |
@@ -152,7 +149,11 @@ Anything in your bundle is visible to every visitor. Use the **Public key** (`ma
 
 ## Bundle size
 
-The `/client` entry point leaves out the Node-only resource detector and platform helpers, so the base bundle ships the OTLP JSON exporter and Effect's tracer and logger primitives (about 13 kB). The replay engine, rrweb included, sits behind a dynamic import in a separate chunk (about 360 kB). It is only fetched when replay is enabled _and_ the session is sampled, so apps that set `replay: { enabled: false }` never download it. `effect` is a peer dependency; if your app already uses Effect on the client, the SDK adds only its own layer code.
+The `/client` entry point leaves out the Node-only resource detector and platform helpers, so the base bundle ships the OTLP JSON exporter and Effect's tracer and logger primitives (about 13 kB).
+
+The replay engine, rrweb included, sits behind a dynamic import in a separate chunk (about 360 kB). The browser only fetches that chunk when replay is enabled _and_ the session is sampled, so apps that set `replay: { enabled: false }` never download it.
+
+`effect` is a peer dependency. If your app already uses Effect on the client, the SDK adds only its own layer code.
 
 ## Configuration reference
 

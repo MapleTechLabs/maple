@@ -6,6 +6,7 @@ import { Layer } from "effect"
 import { McpToolExecutor } from "../mcp/dispatcher"
 import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
 import { Env } from "@maple/backend/platform/Env"
+import { ProductEventsService } from "@maple/backend/services/product-events/ProductEventsService"
 import {
 	ApnsPrivateKey,
 	GithubAppClientSecret,
@@ -13,11 +14,16 @@ import {
 	GithubAppWebhookSecret,
 	LinearOAuthClientSecret,
 	PlanetScaleOAuthClientSecret,
+	ProductEventsIngestKey,
 	SandboxInternalServiceToken,
 	SearchConsoleClientSecret,
+	StatusDomainsApiToken,
 	SupabaseOAuthClientSecret,
 } from "@maple/infra/secrets"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+import {
+	OrganizationFeatureFlagsService,
+	type OrganizationFeatureFlagsRequirements,
+} from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import type { DataSourcePersistenceError } from "@maple/domain/data-sources"
 import {
@@ -33,9 +39,17 @@ const McpToolSecretsLive = Layer.mergeAll(
 	GithubAppWebhookSecret.layer,
 	LinearOAuthClientSecret.layer,
 	PlanetScaleOAuthClientSecret.layer,
+	ProductEventsIngestKey.layer,
 	SandboxInternalServiceToken.layer,
 	SearchConsoleClientSecret.layer,
+	// Status page custom domains (Cloudflare for SaaS); unset, they read as unavailable.
+	StatusDomainsApiToken.layer,
 	SupabaseOAuthClientSecret.layer,
+)
+
+/** What the tools' services need beyond the app root; a test runtime that serves them provides it too. */
+export const McpToolPlatformLive = ProductEventsService.layerFor("maple-ai").pipe(
+	Layer.provideMerge(Layer.mergeAll(Env.layer, McpToolSecretsLive, EdgeCacheServiceLive)),
 )
 
 /**
@@ -43,7 +57,7 @@ const McpToolSecretsLive = Layer.mergeAll(
  * answer and fake drivers.
  */
 export const mcpServicesWithFeatureFlags = (
-	featureFlags: Layer.Layer<OrganizationFeatureFlagsService, never, Env>,
+	featureFlags: Layer.Layer<OrganizationFeatureFlagsService, never, OrganizationFeatureFlagsRequirements>,
 	dataSources: Layer.Layer<
 		ExternalDataSourceService,
 		DataSourcePersistenceError,
@@ -53,7 +67,7 @@ export const mcpServicesWithFeatureFlags = (
 	McpToolExecutor.layer.pipe(
 		Layer.provide(dataSources),
 		Layer.provide(featureFlags),
-		Layer.provide(Layer.mergeAll(Env.layer, McpToolSecretsLive, EdgeCacheServiceLive)),
+		Layer.provide(McpToolPlatformLive),
 	)
 
 export const McpServicesLive = mcpServicesWithFeatureFlags(OrganizationFeatureFlagsService.layer)

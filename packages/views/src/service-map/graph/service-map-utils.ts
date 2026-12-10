@@ -1,3 +1,4 @@
+import type { ServiceIdentity } from "@maple/domain/service-identity"
 import type { EdgeBase as Edge, NodeBase as Node } from "@xyflow/system"
 import { HYPERDRIVE_DB_NAMESPACE } from "@maple/domain/tinybird/db-query-shape-sql"
 import { getServiceColor, getValueHue } from "@maple/ui/lib/colors"
@@ -47,7 +48,7 @@ export interface CloudflareNodeMetrics {
 	/** Wall-time duration p99. */
 	latencyP99Ms: number
 	/** CPU time p99. */
-	cpuP99Ms?: number
+	cpuP99Ms?: number | undefined
 }
 
 /**
@@ -64,7 +65,7 @@ export interface PlanetScaleNodeMetrics {
 	branchCount: number
 	/** Branch identities from the inventory (name + production/ready flags). */
 	branches: ReadonlyArray<{ name: string; production: boolean; ready: boolean }>
-	stats?: PlanetScaleDatabaseStat
+	stats?: PlanetScaleDatabaseStat | undefined
 }
 
 export interface ServiceNodeData {
@@ -81,36 +82,38 @@ export interface ServiceNodeData {
 	 * edge rollup's digest on a database node. Undefined on a database node whose
 	 * window predates migration 0022 and therefore has no digest to merge.
 	 */
-	p95LatencyMs?: number
+	p95LatencyMs?: number | undefined
 	/**
 	 * Database nodes only: the window's slowest call. Deliberately a separate field
 	 * from `p95LatencyMs` — sharing one is what let a max render under a "p95"
 	 * label for months. It is the fallback when no digest exists, and the card
 	 * relabels itself to "max" when it shows this instead.
 	 */
-	maxLatencyMs?: number
+	maxLatencyMs?: number | undefined
 	selected: boolean
-	infra?: ServiceNodeInfra
+	infra?: ServiceNodeInfra | undefined
 	/** The platform resource the service runs as ("Cloud Run"); the card then drops its pods cell. */
-	runsOn?: string
-	platform?: ServicePlatform
-	runtime?: string
-	dbSystem?: string
+	runsOn?: string | undefined
+	platform?: ServicePlatform | undefined
+	runtime?: string | undefined
+	/** What kind of service it is and its framework; absent on database and external nodes. */
+	identity?: ServiceIdentity | undefined
+	dbSystem?: string | undefined
 	/** Database identity (db.namespace et al.); "" for the generic per-system node. */
-	dbNamespace?: string
+	dbNamespace?: string | undefined
 	/** Overlaid onto matched instrumented Workers from the direct integration. */
-	cloudflare?: CloudflareNodeMetrics
+	cloudflare?: CloudflareNodeMetrics | undefined
 	/** Overlaid onto DB nodes matched against the org's PlanetScale inventory. */
-	planetscale?: PlanetScaleNodeMetrics
+	planetscale?: PlanetScaleNodeMetrics | undefined
 	/** On the collapsed Hyperdrive node: the org's configs resolved against the PlanetScale inventory. */
-	hyperdrive?: ReadonlyArray<HyperdriveNodeInfo>
-	colorMode?: ServiceMapColorMode
+	hyperdrive?: ReadonlyArray<HyperdriveNodeInfo> | undefined
+	colorMode?: ServiceMapColorMode | undefined
 	/** OTel `service.namespace`, when defined. Drives namespace-cluster layout + dotted boxes. */
-	namespace?: string
+	namespace?: string | undefined
 	/** For `namespaceAggregate` nodes: number of services collapsed into this node. */
-	nsMemberCount?: number
+	nsMemberCount?: number | undefined
 	/** Rendered at reduced opacity (focus mode dims non-neighbors). */
-	dimmed?: boolean
+	dimmed?: boolean | undefined
 	[key: string]: unknown
 }
 
@@ -227,7 +230,8 @@ export const parseDbNodeId = (id: string): { dbSystem: string; dbNamespace: stri
 
 export const DEFAULT_LAYOUT_CONFIG = {
 	nodeWidth: 220,
-	nodeHeight: 70,
+	// A service card with its identity line; the layout spaces nodes by this, not the measured card.
+	nodeHeight: 88,
 	layerGapX: 350,
 	nodeGapY: 40,
 	componentGapY: 60,
@@ -316,6 +320,7 @@ export interface BuildFlowElementsInput {
 	serviceRunsOn?: ReadonlyMap<string, string>
 	platforms?: ReadonlyMap<string, ServicePlatform>
 	runtimes?: ReadonlyMap<string, string>
+	identities?: ReadonlyMap<string, ServiceIdentity>
 	/** Cloudflare direct-integration Worker analytics (instrumented-Worker overlay). */
 	cloudflareServices?: ReadonlyArray<ServiceMapCloudflareRow>
 	/** service.name → faas.name, so a `cloudflare-worker/{script}` can match its instrumented node. */
@@ -352,6 +357,7 @@ export function buildFlowElements({
 	serviceRunsOn,
 	platforms,
 	runtimes,
+	identities,
 	cloudflareServices = [],
 	faasNames,
 	planetscaleDatabases,
@@ -448,6 +454,7 @@ export function buildFlowElements({
 				runsOn: serviceRunsOn?.get(service),
 				platform: platforms?.get(service),
 				runtime: runtimes?.get(service),
+				identity: identities?.get(service),
 				namespace: overview?.serviceNamespace || undefined,
 			},
 		}

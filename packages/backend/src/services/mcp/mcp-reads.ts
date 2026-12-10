@@ -147,7 +147,9 @@ export const quietClientsFor = (
  * past the calls read's limit, or a client that only listed tools, stays out.
  */
 export const clientItems = (
-	rows: ReadonlyArray<Readonly<{ client: string; kind: string; calls: number; errors: number }>>,
+	rows: ReadonlyArray<
+		Readonly<{ client: string; kind: string; calls: number; errors: number; p50?: number; p95?: number }>
+	>,
 	reach: ReadonlyArray<ClientReach> = [],
 	quiet: ReadonlyArray<ClientReach> = [],
 ): ReadonlyArray<McpClientItem> => {
@@ -161,6 +163,8 @@ export const clientItems = (
 				kind: kindOf(row.kind),
 				calls: row.calls,
 				errors: row.errors,
+				p50: row.p50 ?? 0,
+				p95: row.p95 ?? 0,
 				connects: seen?.connects ?? 0,
 				sources: seen?.sources ?? 0,
 				lastSeenMs: seen === undefined ? 0 : toMs(seen.lastSeen),
@@ -173,6 +177,8 @@ export const clientItems = (
 				kind: kindOf(row.kind),
 				calls: 0,
 				errors: 0,
+				p50: 0,
+				p95: 0,
 				connects: row.connects,
 				sources: row.sources,
 				lastSeenMs: toMs(row.lastSeen),
@@ -257,10 +263,10 @@ export const readMcpOverview = Effect.fn("McpReads.overview")(function* (
 	const window = windowOf(payload)
 	const params = { orgId: tenant.orgId, serviceName: payload.service, ...window }
 	const filter: CH.McpCallFilter = {
-		search: payload.search,
-		client: payload.client,
-		kind: payload.kind,
-		failingOnly: payload.failingOnly,
+		...(payload.search === undefined ? undefined : { search: payload.search }),
+		...(payload.client === undefined ? undefined : { client: payload.client }),
+		...(payload.kind === undefined ? undefined : { kind: payload.kind }),
+		...(payload.failingOnly === undefined ? undefined : { failingOnly: payload.failingOnly }),
 	}
 	const aggregate = { profile: "aggregation" } as const
 	const [
@@ -273,6 +279,7 @@ export const readMcpOverview = Effect.fn("McpReads.overview")(function* (
 		series,
 		toolSeries,
 		clientSeries,
+		errorSeriesRows,
 		tools,
 		toolErrors,
 		allTotals,
@@ -320,6 +327,10 @@ export const readMcpOverview = Effect.fn("McpReads.overview")(function* (
 					context: "mcpClientSeries",
 				},
 			),
+			warehouse.compiledQuery(tenant, CH.compile(CH.mcpErrorSeriesQuery(filter), params), {
+				...aggregate,
+				context: "mcpErrorSeries",
+			}),
 			warehouse.compiledQuery(tenant, CH.compile(CH.mcpToolStatsQuery(filter), params), {
 				...aggregate,
 				context: "mcpToolStats",
@@ -387,6 +398,11 @@ export const readMcpOverview = Effect.fn("McpReads.overview")(function* (
 		toolCount: allTotals[0]?.tools ?? 0,
 		series: mergedSeries(buckets, series),
 		clientSeries: splitSeries(buckets, clientSeries),
+		errorSeries: Arr.map(errorSeriesRows, (row) => ({
+			bucket: timestampMs(row.bucket),
+			errorType: row.errorType,
+			count: row.count,
+		})),
 		totals: {
 			calls: total?.calls ?? 0,
 			errors: total?.errors ?? 0,
@@ -418,6 +434,13 @@ export const readMcpOverview = Effect.fn("McpReads.overview")(function* (
 			errorType,
 			count: sumBy(rows, (row) => row.count),
 		})).sort((a, b) => b.count - a.count),
+		errorGroups: Arr.map(Arr.take(toolErrors, 50), (row) => ({
+			tool: row.tool === "" ? null : row.tool,
+			errorType: row.errorType,
+			count: row.count,
+			clients: row.clients,
+			lastSeenMs: toMs(row.lastSeen),
+		})),
 		methods: Arr.map(methods, (row) => ({
 			method: row.method,
 			calls: row.calls,
@@ -453,9 +476,9 @@ export const readMcpTool = Effect.fn("McpReads.tool")(function* (
 	const params = { orgId: tenant.orgId, serviceName: payload.service, ...window }
 	const filter: CH.McpCallFilter = {
 		tool: payload.tool,
-		client: payload.client,
-		kind: payload.kind,
-		failingOnly: payload.failingOnly,
+		...(payload.client === undefined ? undefined : { client: payload.client }),
+		...(payload.kind === undefined ? undefined : { kind: payload.kind }),
+		...(payload.failingOnly === undefined ? undefined : { failingOnly: payload.failingOnly }),
 	}
 	const aggregate = { profile: "aggregation" } as const
 	const list = (order: CH.McpCallOrder) =>
@@ -817,9 +840,9 @@ export const readMcpSessions = Effect.fn("McpReads.sessions")(function* (
 	const window = windowOf(payload)
 	const params = { orgId: tenant.orgId, serviceName: payload.service, ...window }
 	const selection: CH.McpSessionFilter = {
-		client: payload.client,
-		kind: payload.kind,
-		search: payload.search,
+		...(payload.client === undefined ? undefined : { client: payload.client }),
+		...(payload.kind === undefined ? undefined : { kind: payload.kind }),
+		...(payload.search === undefined ? undefined : { search: payload.search }),
 	}
 	const aggregate = { profile: "aggregation" } as const
 	const [summary, allClients, totals, issued, activityRows, activity] = yield* Effect.all(
@@ -841,7 +864,12 @@ export const readMcpSessions = Effect.fn("McpReads.sessions")(function* (
 				tenant,
 				CH.compile(
 					CH.mcpSessionListQuery(
-						{ ...selection, failingOnly: payload.failingOnly },
+						{
+							...selection,
+							...(payload.failingOnly === undefined
+								? undefined
+								: { failingOnly: payload.failingOnly }),
+						},
 						SESSION_LIST_LIMIT,
 					),
 					params,
@@ -1014,7 +1042,10 @@ export const readMcpSession = Effect.fn("McpReads.session")(function* (
 					{ profile: "list", context: "mcpSessionAgentSessions" },
 				)
 	const agentSessions = agentSessionsOf(rows, filed)
-	const named = Arr.findFirst(rows, (row) => row.client !== UNKNOWN_MCP_CLIENT)
+	const named = Option.orElse(
+		Arr.findFirst(rows, (row) => row.rpcClient !== ""),
+		() => Arr.findFirst(rows, (row) => row.client !== UNKNOWN_MCP_CLIENT),
+	)
 	yield* Effect.annotateCurrentSpan({
 		"maple.mcp.session.requests": rows.length,
 		"maple.mcp.session.agent_sessions": new Set(Arr.filter(agentSessions, (id) => id !== null)).size,

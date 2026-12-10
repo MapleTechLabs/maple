@@ -1,6 +1,6 @@
 // TEST-SEAM: This focused test replaces process-global modules that have no instance-level injection seam.
 import { trace } from "@opentelemetry/api"
-import type { ReadableSpan } from "@opentelemetry/sdk-trace"
+import type { ReadableSpan } from "./sdk/span"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 const exported: ReadableSpan[] = []
@@ -53,6 +53,7 @@ const CONFIG = {
 	captureUserEmail: true,
 	respectDoNotTrack: false,
 	propagateTraceHeaderCorsUrls: [],
+	ignoreNetworkFailuresFor: [],
 	tracingSampleRate: 1,
 	tracingInstrumentXhr: false,
 	errorFilters: {},

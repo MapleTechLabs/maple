@@ -35,7 +35,6 @@ import {
 	StatusPageIncidentNotFoundError,
 	StatusPageNotFoundError,
 	StatusPagePersistenceError,
-	StatusPagesDisabledError,
 	StatusPageSlugTakenError,
 	StatusPageValidationError,
 } from "../status-pages"
@@ -45,6 +44,7 @@ import { V2InsufficientPermissions, V2ParameterInvalid } from "./errors"
 import { publicErrors } from "./public-error"
 import { PublicId, PublicIdPrefixes } from "./public-id"
 import { UptimeMonitorPublicId } from "./uptime-monitors"
+import { EndpointAccess, handlerChecks, requires } from "../endpoint-access"
 
 /** `stp_…` public ID ⇄ internal `StatusPageId` (raw UUID). */
 export const StatusPagePublicId = PublicId(PublicIdPrefixes.statusPage, StatusPageId)
@@ -65,7 +65,7 @@ const NonEmptyString = Schema.String.check(Schema.isMinLength(1))
 
 const slugField = Schema.String.annotate({
 	description:
-		"The page's address, `<slug>.<status domain>`: 3 to 48 lowercase letters, digits or inner hyphens. Unique across Maple.",
+		"The page's address, `/s/<org key>/<slug>` on the status domain: 3 to 48 lowercase letters, digits or inner hyphens. Unique within the organization.",
 	examples: ["acme-status"],
 })
 
@@ -77,7 +77,7 @@ const autoIncidentsField = StatusPageAutoIncidents.annotate({
 
 const visibilityField = StatusPageVisibility.annotate({
 	description:
-		"Who can read the page: `public` (anyone), `password` (visitors who enter the page password, set with `PUT /v2/status_pages/{id}/password`; no feeds or badge without it) or `internal` (only members of your organization, in Maple; the page is not served at its address or custom domain). Omitted from an update or a config, the page keeps its visibility. Changing it needs an org admin.",
+		"Who can read the page: `public` (anyone), `password` (visitors who enter the page password, set with `PUT /v2/status_pages/{id}/password`; no feeds or badge without it) or `internal` (only members of your organization, in Maple; the page is not served at its address or custom domain). Omitted from an update or a config, the page keeps its visibility.",
 	examples: ["public"],
 })
 
@@ -135,7 +135,7 @@ export const V2StatusPageTheme = Schema.Struct(themeFields).annotate({
 		"How the public page looks. Text must reach a WCAG AA contrast of 4.5:1 on the background and on cards.",
 	examples: [wireExample(themeExample)],
 })
-export type V2StatusPageTheme = Schema.Schema.Type<typeof V2StatusPageTheme>
+export type V2StatusPageTheme = typeof V2StatusPageTheme.Type
 
 /** Omitted theme fields keep their current value (the default on create). */
 export const V2StatusPageThemeParams = Schema.Struct({
@@ -154,7 +154,7 @@ export const V2StatusPageThemeParams = Schema.Struct({
 	description: "Theme fields to set. Omitted fields keep their current value, or the default on create.",
 	examples: [wireExample({ preset: "paper", font: "serif" })],
 })
-export type V2StatusPageThemeParams = Schema.Schema.Type<typeof V2StatusPageThemeParams>
+export type V2StatusPageThemeParams = typeof V2StatusPageThemeParams.Type
 
 const statusPageExample = {
 	id: "stp_YofPTrK9782DWwcnXhpcCw",
@@ -194,12 +194,15 @@ export const V2StatusPage = Schema.Struct({
 	slug: slugField,
 	description: Schema.NullOr(Schema.String).annotate({ description: "Text under the title, or `null`." }),
 	website_url: Schema.NullOr(Schema.String).annotate({ description: "Your site, linked from the page." }),
-	logo_url: Schema.NullOr(Schema.String).annotate({ description: "An https logo URL, or `null`." }),
+	logo_url: Schema.NullOr(Schema.String).annotate({
+		description:
+			"An https logo URL or an uploaded image as a base64 `data:image/...` URL (at most 128 KB), or `null`.",
+	}),
 	logo_dark_url: Schema.NullOr(Schema.String).annotate({
-		description: "An https logo URL shown in dark mode instead of `logo_url`, or `null`.",
+		description: "A logo shown in dark mode instead of `logo_url`, as `logo_url` takes it, or `null`.",
 	}),
 	favicon_url: Schema.NullOr(Schema.String).annotate({
-		description: "An https URL of the page's browser tab icon, or `null`.",
+		description: "The page's browser tab icon, as `logo_url` takes it, or `null`.",
 	}),
 	support_url: Schema.NullOr(Schema.String).annotate({
 		description: "An https link to your support or contact page, shown in the page header, or `null`.",
@@ -243,7 +246,7 @@ export const V2StatusPage = Schema.Struct({
 		"A public status page. Maple publishes it to edge storage, so it stays up when Maple does not.",
 	examples: [wireExample(statusPageExample)],
 })
-export type V2StatusPage = Schema.Schema.Type<typeof V2StatusPage>
+export type V2StatusPage = typeof V2StatusPage.Type
 
 export const V2StatusPageUpdateParams = Schema.Struct({
 	name: Schema.optionalKey(NonEmptyString),
@@ -266,7 +269,7 @@ export const V2StatusPageUpdateParams = Schema.Struct({
 	description: "Request body for updating a status page. Omitted fields are left unchanged.",
 	examples: [wireExample({ theme: { accent: "#1a2b3c" } })],
 })
-export type V2StatusPageUpdateParams = Schema.Schema.Type<typeof V2StatusPageUpdateParams>
+export type V2StatusPageUpdateParams = typeof V2StatusPageUpdateParams.Type
 
 export const V2StatusPageDeleteResponse = Schema.Struct({
 	id: StatusPagePublicId,
@@ -300,7 +303,7 @@ export const V2StatusPagePublishResult = Schema.Struct({
 		}),
 	],
 })
-export type V2StatusPagePublishResult = Schema.Schema.Type<typeof V2StatusPagePublishResult>
+export type V2StatusPagePublishResult = typeof V2StatusPagePublishResult.Type
 
 export const V2StatusPageBreakGlassToken = Schema.Struct({
 	id: StatusPagePublicId,
@@ -323,7 +326,7 @@ export const V2StatusPageBreakGlassToken = Schema.Struct({
 		}),
 	],
 })
-export type V2StatusPageBreakGlassToken = Schema.Schema.Type<typeof V2StatusPageBreakGlassToken>
+export type V2StatusPageBreakGlassToken = typeof V2StatusPageBreakGlassToken.Type
 
 export const V2StatusPagePasswordParams = Schema.Struct({
 	password: Schema.String.check(
@@ -339,7 +342,7 @@ export const V2StatusPagePasswordParams = Schema.Struct({
 	description: "Request body for setting a status page password.",
 	examples: [wireExample({ password: "correct horse battery staple" })],
 })
-export type V2StatusPagePasswordParams = Schema.Schema.Type<typeof V2StatusPagePasswordParams>
+export type V2StatusPagePasswordParams = typeof V2StatusPagePasswordParams.Type
 
 export const V2StatusPageCustomDomainDnsRecord = Schema.Struct({
 	type: Schema.Literals(["CNAME", "TXT"]),
@@ -347,7 +350,7 @@ export const V2StatusPageCustomDomainDnsRecord = Schema.Struct({
 	value: Schema.String,
 	purpose: StatusPageCustomDomainRecordPurpose.annotate({
 		description:
-			"`routing` sends the hostname to Maple (always needed), `ownership` proves you own it before the CNAME is live, `certificate` lets the certificate be issued.",
+			"`routing` sends the hostname to Maple (always needed), `ownership` proves you own the domain (the `_maple-challenge` record is needed before Maple sets a new domain up), `certificate` lets the certificate be issued.",
 	}),
 }).annotate({
 	identifier: "StatusPageCustomDomainDnsRecord",
@@ -401,6 +404,12 @@ export const V2StatusPageCustomDomain = Schema.Struct({
 					value: "status-domains.maple.dev",
 					purpose: "routing",
 				},
+				{
+					type: "TXT",
+					name: "_maple-challenge.status.acme.com",
+					value: "maple-status-page=1c2ba8fdad86fbbe9cdd85449b0e85c6",
+					purpose: "ownership",
+				},
 			],
 			last_error: null,
 			last_checked_at: "2026-07-15T09:12:00.000Z",
@@ -409,7 +418,7 @@ export const V2StatusPageCustomDomain = Schema.Struct({
 		}),
 	],
 })
-export type V2StatusPageCustomDomain = Schema.Schema.Type<typeof V2StatusPageCustomDomain>
+export type V2StatusPageCustomDomain = typeof V2StatusPageCustomDomain.Type
 
 export const V2StatusPageCustomDomainParams = Schema.Struct({
 	hostname: StatusPageCustomDomainHostname,
@@ -467,7 +476,7 @@ export const V2StatusPageComponent = Schema.Struct({
 		}),
 	],
 })
-export type V2StatusPageComponent = Schema.Schema.Type<typeof V2StatusPageComponent>
+export type V2StatusPageComponent = typeof V2StatusPageComponent.Type
 
 export const V2StatusPageComponentCreateParams = Schema.Struct({
 	name: NonEmptyString.annotate({ examples: ["API"] }),
@@ -482,7 +491,7 @@ export const V2StatusPageComponentCreateParams = Schema.Struct({
 	description: "Request body for adding a component; it is appended after the existing ones.",
 	examples: [wireExample({ name: "API", monitor_id: "upm_YofPTrK9782DWwcnXhpcCw" })],
 })
-export type V2StatusPageComponentCreateParams = Schema.Schema.Type<typeof V2StatusPageComponentCreateParams>
+export type V2StatusPageComponentCreateParams = typeof V2StatusPageComponentCreateParams.Type
 
 export const V2StatusPageComponentUpdateParams = Schema.Struct({
 	name: Schema.optionalKey(NonEmptyString),
@@ -497,7 +506,7 @@ export const V2StatusPageComponentUpdateParams = Schema.Struct({
 	description: "Request body for updating a component. Omitted fields are left unchanged.",
 	examples: [wireExample({ manual_status: "degraded" })],
 })
-export type V2StatusPageComponentUpdateParams = Schema.Schema.Type<typeof V2StatusPageComponentUpdateParams>
+export type V2StatusPageComponentUpdateParams = typeof V2StatusPageComponentUpdateParams.Type
 
 export const V2StatusPageComponentDeleteResponse = Schema.Struct({
 	id: StatusPageComponentPublicId,
@@ -603,7 +612,7 @@ export const StatusPageConfigComponent = Schema.Struct({
 	title: "Status page config component",
 	description: "One component; its place in the list is its position on the page.",
 })
-export type StatusPageConfigComponent = Schema.Schema.Type<typeof StatusPageConfigComponent>
+export type StatusPageConfigComponent = typeof StatusPageConfigComponent.Type
 
 /** A component not saved yet: a config component without `id`. */
 export const StatusPageDraftComponent = Schema.Struct(draftComponentFields).annotate({
@@ -611,7 +620,7 @@ export const StatusPageDraftComponent = Schema.Struct(draftComponentFields).anno
 	title: "Status page draft component",
 	description: "A new component; its place in the list is its position on the page.",
 })
-export type StatusPageDraftComponent = Schema.Schema.Type<typeof StatusPageDraftComponent>
+export type StatusPageDraftComponent = typeof StatusPageDraftComponent.Type
 
 /** Most components one page may have; the config and a single create both refuse more. */
 export const MAX_STATUS_PAGE_COMPONENTS = 200
@@ -649,7 +658,7 @@ export const V2StatusPageCreateParams = Schema.Struct({
 	description: "Request body for creating a status page.",
 	examples: [wireExample({ name: "Acme Status", slug: "acme-status" })],
 })
-export type V2StatusPageCreateParams = Schema.Schema.Type<typeof V2StatusPageCreateParams>
+export type V2StatusPageCreateParams = typeof V2StatusPageCreateParams.Type
 
 export const StatusPageConfig = Schema.Struct({
 	version: Schema.optionalKey(
@@ -687,7 +696,7 @@ export const StatusPageConfig = Schema.Struct({
 		"A whole status page as one document: its settings, visibility, theme and components, without incidents, the break-glass token, the page password or publish state. Applying it replaces the page; omitted optional fields take their defaults.",
 	examples: [wireExample(configExample)],
 })
-export type StatusPageConfig = Schema.Schema.Type<typeof StatusPageConfig>
+export type StatusPageConfig = typeof StatusPageConfig.Type
 
 /** A config as typed so far: name and slug may still be blank or invalid, the preview falls back. */
 export const StatusPagePreviewParams = Schema.Struct({
@@ -718,7 +727,7 @@ export const StatusPagePreviewParams = Schema.Struct({
 		}),
 	],
 })
-export type StatusPagePreviewParams = Schema.Schema.Type<typeof StatusPagePreviewParams>
+export type StatusPagePreviewParams = typeof StatusPagePreviewParams.Type
 
 /** Optional text as the service stores it: trimmed, blank as `null`. */
 const textOrNull = (value: string | null | undefined): string | null => {
@@ -1001,7 +1010,7 @@ export const V2StatusPageIncident = Schema.Struct({
 		}),
 	],
 })
-export type V2StatusPageIncident = Schema.Schema.Type<typeof V2StatusPageIncident>
+export type V2StatusPageIncident = typeof V2StatusPageIncident.Type
 
 export const V2StatusPageIncidentCreateParams = Schema.Struct({
 	page_id: StatusPagePublicId,
@@ -1044,7 +1053,7 @@ export const V2StatusPageIncidentCreateParams = Schema.Struct({
 		}),
 	],
 })
-export type V2StatusPageIncidentCreateParams = Schema.Schema.Type<typeof V2StatusPageIncidentCreateParams>
+export type V2StatusPageIncidentCreateParams = typeof V2StatusPageIncidentCreateParams.Type
 
 export const V2StatusPageIncidentUpdateParams = Schema.Struct({
 	title: Schema.optionalKey(NonEmptyString),
@@ -1068,7 +1077,7 @@ export const V2StatusPageIncidentUpdateParams = Schema.Struct({
 		"Request body for editing an incident without posting an update. Omitted fields are left unchanged. A maintenance window must end after it starts; once completed it no longer changes, and while open it must end in the future. A scheduled maintenance cannot move its start into the past (post `in_progress` to start it now); one in progress cannot move its start into the future.",
 	examples: [wireExample({ published: true })],
 })
-export type V2StatusPageIncidentUpdateParams = Schema.Schema.Type<typeof V2StatusPageIncidentUpdateParams>
+export type V2StatusPageIncidentUpdateParams = typeof V2StatusPageIncidentUpdateParams.Type
 
 export const V2StatusPageIncidentPostUpdateParams = Schema.Struct({
 	status: StatusPageIncidentStatus,
@@ -1082,9 +1091,7 @@ export const V2StatusPageIncidentPostUpdateParams = Schema.Struct({
 	description: "A public update; `resolved` or `completed` closes the incident.",
 	examples: [wireExample({ status: "resolved", body: "Error rates are back to normal." })],
 })
-export type V2StatusPageIncidentPostUpdateParams = Schema.Schema.Type<
-	typeof V2StatusPageIncidentPostUpdateParams
->
+export type V2StatusPageIncidentPostUpdateParams = typeof V2StatusPageIncidentPostUpdateParams.Type
 
 export const V2StatusPageIncidentDeleteResponse = Schema.Struct({
 	id: StatusPageIncidentPublicId,
@@ -1124,7 +1131,6 @@ const [
 	slugTaken,
 	conflict,
 	persistence,
-	disabled,
 	customDomainNotFound,
 	customDomainTaken,
 	customDomainsUnavailable,
@@ -1136,7 +1142,6 @@ const [
 	StatusPageSlugTakenError,
 	StatusPageConflictError,
 	StatusPagePersistenceError,
-	StatusPagesDisabledError,
 	StatusPageCustomDomainNotFoundError,
 	StatusPageCustomDomainTakenError,
 	StatusPageCustomDomainsUnavailableError,
@@ -1169,6 +1174,7 @@ const ApplyConfigQuery = Schema.Struct({
 
 const pageParams = { id: StatusPagePublicId }
 const componentParams = { id: StatusPagePublicId, component_id: StatusPageComponentPublicId }
+const writeNote = "Requires the `status_pages:write` scope and a caller with at least the engineer role."
 const adminNote = "Requires the `status_pages:write` scope and an org-admin caller."
 
 export class V2StatusPagesApiGroup extends HttpApiGroup.make("statusPages")
@@ -1176,26 +1182,28 @@ export class V2StatusPagesApiGroup extends HttpApiGroup.make("statusPages")
 		HttpApiEndpoint.get("list", "/", {
 			query: ListQuery,
 			success: StatusPageList,
-			error: [V2ParameterInvalid.schema, persistence, disabled],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "listStatusPages",
-				summary: "List status pages",
-				description:
-					"Returns your organization's status pages, oldest first. Cursor-paginated. Requires the `status_pages:read` scope.",
-			}),
-		),
+			error: [V2ParameterInvalid.schema, persistence],
+		})
+			.annotate(EndpointAccess, "personal")
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "listStatusPages",
+					summary: "List status pages",
+					description:
+						"Returns your organization's status pages, oldest first. Cursor-paginated. Requires the `status_pages:read` scope.",
+				}),
+			),
 	)
 	.add(
 		HttpApiEndpoint.post("create", "/", {
 			payload: V2StatusPageCreateParams,
 			success: V2StatusPage,
-			error: [V2InsufficientPermissions.schema, validation, slugTaken, persistence, disabled],
+			error: [V2InsufficientPermissions.schema, validation, slugTaken, persistence],
 		}).annotateMerge(
 			OpenApi.annotations({
 				identifier: "createStatusPage",
 				summary: "Create a status page",
-				description: `Creates a status page with its components in one write. It is published within a minute, right away with \`publish: true\`, or created as a draft with \`publish: false\`. ${adminNote}`,
+				description: `Creates a status page with its components in one write. It is published within a minute, right away with \`publish: true\`, or created as a draft with \`publish: false\`. ${writeNote}`,
 			}),
 		),
 	)
@@ -1203,62 +1211,61 @@ export class V2StatusPagesApiGroup extends HttpApiGroup.make("statusPages")
 		HttpApiEndpoint.post("preview", "/preview", {
 			payload: StatusPagePreviewParams,
 			success: StatusPagePublicSnapshot,
-			error: [V2ParameterInvalid.schema, validation, persistence, disabled],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "previewStatusPage",
-				summary: "Preview a status page",
-				description:
-					"Builds the snapshot a draft config would publish, from your organization's real uptime history. Writes nothing. Requires the `status_pages:read` scope.",
-			}),
-		),
+			error: [V2ParameterInvalid.schema, validation, persistence],
+		})
+			.annotate(EndpointAccess, requires("telemetry:read"))
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "previewStatusPage",
+					summary: "Preview a status page",
+					description:
+						"Builds the snapshot a draft config would publish, from your organization's real uptime history. Writes nothing. Requires the `status_pages:read` scope.",
+				}),
+			),
 	)
 	.add(
 		HttpApiEndpoint.get("retrieve", "/:id", {
 			params: pageParams,
 			success: V2StatusPage,
-			error: [pageNotFound, persistence, disabled],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "getStatusPage",
-				summary: "Retrieve a status page",
-				description:
-					"Returns a status page by its `stp_…` ID. Requires the `status_pages:read` scope.",
-			}),
-		),
+			error: [pageNotFound, persistence],
+		})
+			.annotate(EndpointAccess, "personal")
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "getStatusPage",
+					summary: "Retrieve a status page",
+					description:
+						"Returns a status page by its `stp_…` ID. Requires the `status_pages:read` scope.",
+				}),
+			),
 	)
 	.add(
 		HttpApiEndpoint.get("view", "/:id/view", {
 			params: pageParams,
 			success: StatusPagePublicSnapshot,
-			error: [pageNotFound, persistence, disabled],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "viewStatusPage",
-				summary: "View a status page",
-				description:
-					"Builds the page as visitors would see it now, whatever its visibility: how members read an `internal` page. Writes nothing. Requires the `status_pages:read` scope.",
-			}),
-		),
+			error: [pageNotFound, persistence],
+		})
+			.annotate(EndpointAccess, requires("telemetry:read"))
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "viewStatusPage",
+					summary: "View a status page",
+					description:
+						"Builds the page as visitors would see it now, whatever its visibility: how members read an `internal` page. Writes nothing. Requires the `status_pages:read` scope.",
+				}),
+			),
 	)
 	.add(
 		HttpApiEndpoint.patch("update", "/:id", {
 			params: pageParams,
 			payload: V2StatusPageUpdateParams,
 			success: V2StatusPage,
-			error: [
-				V2InsufficientPermissions.schema,
-				pageNotFound,
-				validation,
-				slugTaken,
-				persistence,
-				disabled,
-			],
+			error: [V2InsufficientPermissions.schema, pageNotFound, validation, slugTaken, persistence],
 		}).annotateMerge(
 			OpenApi.annotations({
 				identifier: "updateStatusPage",
 				summary: "Update a status page",
-				description: `Updates a status page; omitted fields are unchanged. ${adminNote}`,
+				description: `Updates a status page; omitted fields are unchanged. ${writeNote}`,
 			}),
 		),
 	)
@@ -1266,12 +1273,12 @@ export class V2StatusPagesApiGroup extends HttpApiGroup.make("statusPages")
 		HttpApiEndpoint.delete("delete", "/:id", {
 			params: pageParams,
 			success: V2StatusPageDeleteResponse,
-			error: [V2InsufficientPermissions.schema, pageNotFound, persistence, disabled],
+			error: [V2InsufficientPermissions.schema, pageNotFound, persistence],
 		}).annotateMerge(
 			OpenApi.annotations({
 				identifier: "deleteStatusPage",
 				summary: "Delete a status page",
-				description: `Deletes a status page with its components and incidents, and takes it offline. ${adminNote}`,
+				description: `Deletes a status page with its components and incidents, and takes it offline. ${writeNote}`,
 			}),
 		),
 	)
@@ -1279,12 +1286,12 @@ export class V2StatusPagesApiGroup extends HttpApiGroup.make("statusPages")
 		HttpApiEndpoint.post("publish", "/:id/publish", {
 			params: pageParams,
 			success: V2StatusPagePublishResult,
-			error: [V2InsufficientPermissions.schema, pageNotFound, persistence, disabled],
+			error: [V2InsufficientPermissions.schema, pageNotFound, persistence],
 		}).annotateMerge(
 			OpenApi.annotations({
 				identifier: "publishStatusPage",
 				summary: "Publish a status page",
-				description: `Publishes the page now instead of within the minute, making a draft public first. ${adminNote}`,
+				description: `Publishes the page now instead of within the minute, making a draft public first. ${writeNote}`,
 			}),
 		),
 	)
@@ -1292,7 +1299,7 @@ export class V2StatusPagesApiGroup extends HttpApiGroup.make("statusPages")
 		HttpApiEndpoint.post("rotateBreakGlass", "/:id/rotate_break_glass", {
 			params: pageParams,
 			success: V2StatusPageBreakGlassToken,
-			error: [V2InsufficientPermissions.schema, pageNotFound, persistence, disabled],
+			error: [V2InsufficientPermissions.schema, pageNotFound, persistence],
 		}).annotateMerge(
 			OpenApi.annotations({
 				identifier: "rotateStatusPageBreakGlassToken",
@@ -1305,7 +1312,7 @@ export class V2StatusPagesApiGroup extends HttpApiGroup.make("statusPages")
 		HttpApiEndpoint.delete("revokeBreakGlass", "/:id/break_glass", {
 			params: pageParams,
 			success: V2StatusPage,
-			error: [V2InsufficientPermissions.schema, pageNotFound, persistence, disabled],
+			error: [V2InsufficientPermissions.schema, pageNotFound, persistence],
 		}).annotateMerge(
 			OpenApi.annotations({
 				identifier: "revokeStatusPageBreakGlassToken",
@@ -1319,12 +1326,12 @@ export class V2StatusPagesApiGroup extends HttpApiGroup.make("statusPages")
 			params: pageParams,
 			payload: V2StatusPagePasswordParams,
 			success: V2StatusPage,
-			error: [V2InsufficientPermissions.schema, pageNotFound, validation, persistence, disabled],
+			error: [V2InsufficientPermissions.schema, pageNotFound, validation, persistence],
 		}).annotateMerge(
 			OpenApi.annotations({
 				identifier: "setStatusPagePassword",
 				summary: "Set a status page password",
-				description: `Sets or replaces the password visitors enter on a \`password\` page; replacing it signs every visitor out. Setting one does not change the visibility. ${adminNote}`,
+				description: `Sets or replaces the password visitors enter on a \`password\` page; replacing it signs every visitor out. Setting one does not change the visibility. ${writeNote}`,
 			}),
 		),
 	)
@@ -1332,12 +1339,12 @@ export class V2StatusPagesApiGroup extends HttpApiGroup.make("statusPages")
 		HttpApiEndpoint.delete("removePassword", "/:id/password", {
 			params: pageParams,
 			success: V2StatusPage,
-			error: [V2InsufficientPermissions.schema, pageNotFound, validation, persistence, disabled],
+			error: [V2InsufficientPermissions.schema, pageNotFound, validation, persistence],
 		}).annotateMerge(
 			OpenApi.annotations({
 				identifier: "removeStatusPagePassword",
 				summary: "Remove a status page password",
-				description: `Removes the page password. A \`password\` page must be made \`public\` or \`internal\` first. ${adminNote}`,
+				description: `Removes the page password. A \`password\` page must be made \`public\` or \`internal\` first. ${writeNote}`,
 			}),
 		),
 	)
@@ -1345,7 +1352,7 @@ export class V2StatusPagesApiGroup extends HttpApiGroup.make("statusPages")
 		HttpApiEndpoint.get("getCustomDomain", "/:id/custom_domain", {
 			params: pageParams,
 			success: V2StatusPageCustomDomain,
-			error: [pageNotFound, persistence, disabled],
+			error: [pageNotFound, persistence],
 		}).annotateMerge(
 			OpenApi.annotations({
 				identifier: "getStatusPageCustomDomain",
@@ -1367,13 +1374,12 @@ export class V2StatusPagesApiGroup extends HttpApiGroup.make("statusPages")
 				customDomainTaken,
 				customDomainsUnavailable,
 				persistence,
-				disabled,
 			],
 		}).annotateMerge(
 			OpenApi.annotations({
 				identifier: "setStatusPageCustomDomain",
 				summary: "Set a status page's custom domain",
-				description: `Serves the page on a subdomain you control, like \`status.acme.com\`, replacing a different one it has; the same hostname again changes nothing. Add the returned DNS records; the page goes live there once the certificate is issued. ${adminNote}`,
+				description: `Serves the page on a subdomain you control, like \`status.acme.com\`, replacing a different one it has; the same hostname again changes nothing. Add the returned DNS records: Maple sets a new domain up once it finds the ownership TXT record, and the page goes live there once the certificate is issued. A hostname held by a page that never proved it owns the domain answers 409 with the record that claims it. ${writeNote}`,
 			}),
 		),
 	)
@@ -1381,18 +1387,12 @@ export class V2StatusPagesApiGroup extends HttpApiGroup.make("statusPages")
 		HttpApiEndpoint.delete("removeCustomDomain", "/:id/custom_domain", {
 			params: pageParams,
 			success: V2StatusPageCustomDomain,
-			error: [
-				V2InsufficientPermissions.schema,
-				pageNotFound,
-				customDomainNotFound,
-				persistence,
-				disabled,
-			],
+			error: [V2InsufficientPermissions.schema, pageNotFound, customDomainNotFound, persistence],
 		}).annotateMerge(
 			OpenApi.annotations({
 				identifier: "removeStatusPageCustomDomain",
 				summary: "Remove a status page's custom domain",
-				description: `Stops serving the page on its custom domain within a minute. The page stays up at its Maple address. ${adminNote}`,
+				description: `Stops serving the page on its custom domain within a minute. The page stays up at its Maple address. ${writeNote}`,
 			}),
 		),
 	)
@@ -1406,13 +1406,12 @@ export class V2StatusPagesApiGroup extends HttpApiGroup.make("statusPages")
 				customDomainNotFound,
 				customDomainsUnavailable,
 				persistence,
-				disabled,
 			],
 		}).annotateMerge(
 			OpenApi.annotations({
 				identifier: "checkStatusPageCustomDomain",
 				summary: "Check a status page's custom domain now",
-				description: `Checks the domain's DNS and certificate now instead of waiting for the next scheduled check, and retries a failed certificate. ${adminNote}`,
+				description: `Checks the domain's DNS and certificate now instead of waiting for the next scheduled check, and retries a failed certificate. ${writeNote}`,
 			}),
 		),
 	)
@@ -1420,7 +1419,7 @@ export class V2StatusPagesApiGroup extends HttpApiGroup.make("statusPages")
 		HttpApiEndpoint.get("getConfig", "/:id/config", {
 			params: pageParams,
 			success: StatusPageConfig,
-			error: [pageNotFound, persistence, disabled],
+			error: [pageNotFound, persistence],
 		}).annotateMerge(
 			OpenApi.annotations({
 				identifier: "getStatusPageConfig",
@@ -1444,7 +1443,6 @@ export class V2StatusPagesApiGroup extends HttpApiGroup.make("statusPages")
 				slugTaken,
 				conflict,
 				persistence,
-				disabled,
 			],
 		})
 			// A misspelt key would otherwise be dropped and its field reset to the default.
@@ -1453,7 +1451,7 @@ export class V2StatusPagesApiGroup extends HttpApiGroup.make("statusPages")
 				OpenApi.annotations({
 					identifier: "applyStatusPageConfig",
 					summary: "Apply a status page config",
-					description: `Replaces the page with the document in one write: components listed with an \`id\` are updated, without one created, and left out deleted; list order is display order. Any invalid part, or a key the document does not define, rejects the whole document. With \`if_version\`, a config that changed since that version was read answers 409 and nothing is written; status flips and publishes do not change it. Returns the applied config. ${adminNote}`,
+					description: `Replaces the page with the document in one write: components listed with an \`id\` are updated, without one created, and left out deleted; list order is display order. Any invalid part, or a key the document does not define, rejects the whole document. With \`if_version\`, a config that changed since that version was read answers 409 and nothing is written; status flips and publishes do not change it. Returns the applied config. ${writeNote}`,
 				}),
 			),
 	)
@@ -1462,27 +1460,29 @@ export class V2StatusPagesApiGroup extends HttpApiGroup.make("statusPages")
 			params: pageParams,
 			query: ListQuery,
 			success: StatusPageComponentList,
-			error: [V2ParameterInvalid.schema, pageNotFound, persistence, disabled],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "listStatusPageComponents",
-				summary: "List status page components",
-				description:
-					"Returns a page's components in display order. Requires the `status_pages:read` scope.",
-			}),
-		),
+			error: [V2ParameterInvalid.schema, pageNotFound, persistence],
+		})
+			.annotate(EndpointAccess, "personal")
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "listStatusPageComponents",
+					summary: "List status page components",
+					description:
+						"Returns a page's components in display order. Requires the `status_pages:read` scope.",
+				}),
+			),
 	)
 	.add(
 		HttpApiEndpoint.post("createComponent", "/:id/components", {
 			params: pageParams,
 			payload: V2StatusPageComponentCreateParams,
 			success: V2StatusPageComponent,
-			error: [V2InsufficientPermissions.schema, pageNotFound, validation, persistence, disabled],
+			error: [V2InsufficientPermissions.schema, pageNotFound, validation, persistence],
 		}).annotateMerge(
 			OpenApi.annotations({
 				identifier: "createStatusPageComponent",
 				summary: "Add a status page component",
-				description: `Adds a component after the existing ones; a page holds at most ${MAX_STATUS_PAGE_COMPONENTS}. ${adminNote}`,
+				description: `Adds a component after the existing ones; a page holds at most ${MAX_STATUS_PAGE_COMPONENTS}. ${writeNote}`,
 			}),
 		),
 	)
@@ -1491,12 +1491,12 @@ export class V2StatusPagesApiGroup extends HttpApiGroup.make("statusPages")
 			params: pageParams,
 			payload: V2StatusPageComponentReorderParams,
 			success: StatusPageComponentList,
-			error: [V2InsufficientPermissions.schema, pageNotFound, validation, persistence, disabled],
+			error: [V2InsufficientPermissions.schema, pageNotFound, validation, persistence],
 		}).annotateMerge(
 			OpenApi.annotations({
 				identifier: "reorderStatusPageComponents",
 				summary: "Reorder status page components",
-				description: `Sets the display order; the list must name every component once. ${adminNote}`,
+				description: `Sets the display order; the list must name every component once. ${writeNote}`,
 			}),
 		),
 	)
@@ -1511,13 +1511,12 @@ export class V2StatusPagesApiGroup extends HttpApiGroup.make("statusPages")
 				componentNotFound,
 				validation,
 				persistence,
-				disabled,
 			],
 		}).annotateMerge(
 			OpenApi.annotations({
 				identifier: "updateStatusPageComponent",
 				summary: "Update a status page component",
-				description: `Updates a component; omitted fields are unchanged. ${adminNote}`,
+				description: `Updates a component; omitted fields are unchanged. ${writeNote}`,
 			}),
 		),
 	)
@@ -1531,13 +1530,12 @@ export class V2StatusPagesApiGroup extends HttpApiGroup.make("statusPages")
 				componentNotFound,
 				validation,
 				persistence,
-				disabled,
 			],
 		}).annotateMerge(
 			OpenApi.annotations({
 				identifier: "deleteStatusPageComponent",
 				summary: "Remove a status page component",
-				description: `Removes a component from its page. ${adminNote}`,
+				description: `Removes a component from its page. ${writeNote}`,
 			}),
 		),
 	)
@@ -1549,6 +1547,10 @@ export class V2StatusPagesApiGroup extends HttpApiGroup.make("statusPages")
 			description:
 				"Public status pages for your customers, served from edge storage so they stay up when Maple does not. Components follow your uptime monitors.",
 		}),
+	)
+	.annotate(
+		EndpointAccess,
+		handlerChecks("status_pages:edit", "status_pages:access", "status_pages:break_glass"),
 	) {}
 
 export class V2StatusPageIncidentsApiGroup extends HttpApiGroup.make("statusPageIncidents")
@@ -1556,87 +1558,99 @@ export class V2StatusPageIncidentsApiGroup extends HttpApiGroup.make("statusPage
 		HttpApiEndpoint.get("list", "/", {
 			query: IncidentsQuery,
 			success: StatusPageIncidentList,
-			error: [V2ParameterInvalid.schema, pageNotFound, persistence, disabled],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "listStatusPageIncidents",
-				summary: "List status page incidents",
-				description:
-					"Returns incidents and maintenance across your pages or one page, newest first. Requires the `status_page_incidents:read` scope.",
-			}),
-		),
+			error: [V2ParameterInvalid.schema, pageNotFound, persistence],
+		})
+			.annotate(EndpointAccess, "personal")
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "listStatusPageIncidents",
+					summary: "List status page incidents",
+					description:
+						"Returns incidents and maintenance across your pages or one page, newest first. Requires the `status_page_incidents:read` scope.",
+				}),
+			),
 	)
 	.add(
 		HttpApiEndpoint.post("create", "/", {
 			payload: V2StatusPageIncidentCreateParams,
 			success: V2StatusPageIncident,
-			error: [pageNotFound, validation, persistence, disabled],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "createStatusPageIncident",
-				summary: "Open a status page incident",
-				description:
-					"Opens an incident or schedules maintenance with its first public update. Published unless `published` is `false`. Requires the `status_page_incidents:write` scope.",
-			}),
-		),
+			error: [pageNotFound, validation, persistence],
+		})
+			.annotate(EndpointAccess, requires("status_page_incidents:post"))
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "createStatusPageIncident",
+					summary: "Open a status page incident",
+					description:
+						"Opens an incident or schedules maintenance with its first public update. Published unless `published` is `false`. Requires the `status_page_incidents:write` scope.",
+				}),
+			),
 	)
 	.add(
 		HttpApiEndpoint.get("retrieve", "/:id", {
 			params: { id: StatusPageIncidentPublicId },
 			success: V2StatusPageIncident,
-			error: [incidentNotFound, persistence, disabled],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "getStatusPageIncident",
-				summary: "Retrieve a status page incident",
-				description:
-					"Returns an incident with its updates. Requires the `status_page_incidents:read` scope.",
-			}),
-		),
+			error: [incidentNotFound, persistence],
+		})
+			.annotate(EndpointAccess, "personal")
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "getStatusPageIncident",
+					summary: "Retrieve a status page incident",
+					description:
+						"Returns an incident with its updates. Requires the `status_page_incidents:read` scope.",
+				}),
+			),
 	)
 	.add(
 		HttpApiEndpoint.patch("update", "/:id", {
 			params: { id: StatusPageIncidentPublicId },
 			payload: V2StatusPageIncidentUpdateParams,
 			success: V2StatusPageIncident,
-			error: [incidentNotFound, pageNotFound, validation, persistence, disabled],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "updateStatusPageIncident",
-				summary: "Update a status page incident",
-				description:
-					"Edits the title, impact, components, window or published flag without posting an update. Requires the `status_page_incidents:write` scope.",
-			}),
-		),
+			error: [incidentNotFound, pageNotFound, validation, persistence],
+		})
+			.annotate(EndpointAccess, requires("status_page_incidents:post"))
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "updateStatusPageIncident",
+					summary: "Update a status page incident",
+					description:
+						"Edits the title, impact, components, window or published flag without posting an update. Requires the `status_page_incidents:write` scope.",
+				}),
+			),
 	)
 	.add(
 		HttpApiEndpoint.delete("delete", "/:id", {
 			params: { id: StatusPageIncidentPublicId },
 			success: V2StatusPageIncidentDeleteResponse,
-			error: [incidentNotFound, pageNotFound, validation, persistence, disabled],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "deleteStatusPageIncident",
-				summary: "Delete a status page incident",
-				description:
-					"Deletes an incident and its updates from the page. Requires the `status_page_incidents:write` scope.",
-			}),
-		),
+			error: [incidentNotFound, pageNotFound, validation, persistence],
+		})
+			.annotate(EndpointAccess, requires("status_page_incidents:post"))
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "deleteStatusPageIncident",
+					summary: "Delete a status page incident",
+					description:
+						"Deletes an incident and its updates from the page. Requires the `status_page_incidents:write` scope.",
+				}),
+			),
 	)
 	.add(
 		HttpApiEndpoint.post("postUpdate", "/:id/updates", {
 			params: { id: StatusPageIncidentPublicId },
 			payload: V2StatusPageIncidentPostUpdateParams,
 			success: V2StatusPageIncident,
-			error: [incidentNotFound, pageNotFound, validation, persistence, disabled],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "postStatusPageIncidentUpdate",
-				summary: "Post a status page update",
-				description:
-					"Posts a public update and moves the incident to its status; `resolved` or `completed` closes it. Requires the `status_page_incidents:write` scope.",
-			}),
-		),
+			error: [incidentNotFound, pageNotFound, validation, persistence],
+		})
+			.annotate(EndpointAccess, requires("status_page_incidents:post"))
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "postStatusPageIncidentUpdate",
+					summary: "Post a status page update",
+					description:
+						"Posts a public update and moves the incident to its status; `resolved` or `completed` closes it. Requires the `status_page_incidents:write` scope.",
+				}),
+			),
 	)
 	.prefix("/v2/status_page_incidents")
 	.middleware(AuthorizationV2)

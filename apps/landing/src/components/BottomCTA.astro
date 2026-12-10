@@ -5,13 +5,7 @@ import { APP_SIGN_UP_URL } from "../lib/app-urls";
 
 <section class="relative py-16 md:py-24 lg:py-32 overflow-hidden">
     <!-- Grid background -->
-    <div class="absolute inset-0 pointer-events-none" style="
-        background-image:
-            linear-gradient(to right, oklch(1 0 0 / 4%) 1px, transparent 1px),
-            linear-gradient(to bottom, oklch(1 0 0 / 4%) 1px, transparent 1px);
-        background-size: 60px 60px;
-        mask-image: radial-gradient(ellipse 60% 50% at 50% 50%, black, transparent);
-    "></div>
+    <div class="line-grid-veil" aria-hidden="true" style="--veil-mask: radial-gradient(ellipse 60% 50% at 50% 50%, black, transparent)"></div>
 
     <div class="relative mx-auto max-w-6xl px-6 text-center">
         <h2 class="font-display text-2xl sm:text-3xl md:text-4xl font-bold text-fg mb-4 tracking-tight">
@@ -22,15 +16,15 @@ import { APP_SIGN_UP_URL } from "../lib/app-urls";
         </p>
 
         <div class="flex flex-wrap items-center justify-center gap-3">
-            <a href={APP_SIGN_UP_URL} data-track="cta_click" data-track-location="bottom" class="inline-flex h-9 items-center justify-center rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-all hover:bg-primary/80">
+            <a href={APP_SIGN_UP_URL} data-track="cta_click" data-track-location="bottom" class="inline-flex h-9 items-center justify-center rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/80">
                 {m.cta_get_started()}
             </a>
-            <a href="https://github.com/MapleTechLabs/maple" target="_blank" rel="noopener noreferrer" class="inline-flex h-9 items-center justify-center rounded-lg border border-input bg-input/30 px-3 text-xs font-medium text-fg transition-all hover:bg-input/50">
+            <a href="https://github.com/MapleTechLabs/maple" target="_blank" rel="noopener noreferrer" class="inline-flex h-9 items-center justify-center rounded-lg border border-input bg-input/30 px-3 text-xs font-medium text-fg hover:bg-input/50">
                 {m.cta_github()}
             </a>
         </div>
 
-        <p class="mt-12 text-[10px] text-fg-muted tracking-wider">
+        <p class="mt-12 text-[10px] text-fg-muted">
             {m.bottomcta_tagline()}
         </p>
     </div>

@@ -1,0 +1,25 @@
+{
+	"name": "@maple/sourcemaps",
+	"version": "0.0.0",
+	"private": true,
+	"description": "Debug-id injection, map relocation, upload planning and the Vite plugin core for built JavaScript, shared by the Maple CLI, @maple-dev/alchemy and @maple-dev/vite. Private: consumers bundle it.",
+	"type": "module",
+	"sideEffects": false,
+	"exports": {
+		".": "./src/index.ts",
+		"./limits": "./src/limits.ts",
+		"./vite": "./src/vite.ts"
+	},
+	"scripts": {
+		"typecheck": "tsrs --noEmit"
+	},
+	"dependencies": {
+		"@effect/platform-node": "catalog:effect",
+		"effect": "catalog:effect"
+	},
+	"devDependencies": {
+		"@types/node": "catalog:tooling",
+		"typescript": "catalog:tooling",
+		"vite": "catalog:"
+	}
+}

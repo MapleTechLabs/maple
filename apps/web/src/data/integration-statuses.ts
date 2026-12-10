@@ -90,9 +90,10 @@ export class IntegrationStatuses extends Context.Service<
 			const inOrg =
 				<A, E>(loader: Loader<A, E>): Loader<A, E> =>
 				(options) =>
-					Effect.flatMap(Ref.get(openOrg), (org) =>
-						loader({ ...options, orgId: options?.orgId ?? Option.getOrUndefined(org) }),
-					)
+					Effect.flatMap(Ref.get(openOrg), (org) => {
+						const orgId = options?.orgId ?? Option.getOrUndefined(org)
+						return loader({ ...options, ...(orgId !== undefined && { orgId }) })
+					})
 			const cloudflare = yield* sharedLoader(internal.integrations.cloudflareStatus())
 			const railway = yield* sharedLoader(internal.integrations.railwayStatus())
 			const planetscale = yield* sharedLoader(v2.planetscaleIntegration.status())

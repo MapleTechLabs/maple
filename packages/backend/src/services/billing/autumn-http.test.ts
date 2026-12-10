@@ -193,6 +193,27 @@ describe("AutumnClient request construction", () => {
 		})
 	})
 
+	it("attach overrides the plan's trial only when the caller sets one", async () => {
+		const { captured: carried } = await withFetch({}, (autumn) =>
+			autumn.attach(ORG, { planId: "startup", trialDays: 9 }),
+		)
+		assert.deepStrictEqual(carried?.body, {
+			customer_id: ORG,
+			plan_id: "startup",
+			redirect_mode: "if_required",
+			free_trial: { duration_length: 9, duration_type: "day", card_required: true },
+		})
+		const { captured: billNow } = await withFetch({}, (autumn) =>
+			autumn.attach(ORG, { planId: "startup", trialDays: null }),
+		)
+		assert.deepStrictEqual(billNow?.body, {
+			customer_id: ORG,
+			plan_id: "startup",
+			redirect_mode: "if_required",
+			free_trial: null,
+		})
+	})
+
 	it("previewAttach hits preview_attach with the same defaults", async () => {
 		const { captured } = await withFetch({}, (autumn) => autumn.previewAttach(ORG, { planId: "startup" }))
 		assert.strictEqual(captured?.url, "https://api.useautumn.com/v1/billing.preview_attach")
@@ -459,7 +480,8 @@ describe("AutumnClient response handling", () => {
 		// Asserting only "it failed" is what let 402/409/429 collapse into one
 		// opaque 502 unnoticed. Pin the classification itself.
 		const classified = await Effect.runPromise(Effect.flip(classifyAutumn(result)))
-		assert.strictEqual(classified._tag, "@maple/http/errors/BillingPaymentRequiredError")
+		if (classified._tag !== "@maple/http/errors/BillingPaymentRequiredError")
+			assert.fail(`expected a payment-required error, got ${classified._tag}`)
 		assert.strictEqual(classified.code, "card_declined")
 		assert.strictEqual(classified.upstreamStatus, 402)
 		assert.strictEqual(classified.message, "Card declined")

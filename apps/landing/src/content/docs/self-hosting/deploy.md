@@ -1,8 +1,9 @@
 ---
-title: "Deploy"
-description: "Run the Maple image with Docker Compose or on a container platform, and put it behind TLS."
+title: "Deploy self-hosted Maple (Docker & TLS)"
+description: "Deploy self-hosted Maple with Docker Compose, a container platform, or Caddy reverse proxy TLS, with persistent volume and health checks."
 group: "Self-hosting"
 order: 2
+navLabel: "Deploy"
 ---
 
 Every deployment needs the same four things: the image `ghcr.io/mapletechlabs/maple`, a persistent volume at `/data`, the [two secrets](/docs/self-hosting#the-two-secrets), and exactly one instance. For a plain `docker run`, see the [quick start](/docs/self-hosting#quick-start).
@@ -42,10 +43,10 @@ Then run `docker compose up -d`. On a machine reachable from the internet, chang
 
 Create a service from the image `ghcr.io/mapletechlabs/maple:latest` and give it:
 
-- a persistent volume mounted at `/data`;
-- the two secrets as environment variables;
-- an HTTP health check on `/health`, which needs no credentials;
-- exactly one instance. The store is a local database, so a second replica would not share it.
+- A persistent volume mounted at `/data`.
+- The two secrets as environment variables.
+- An HTTP health check on `/health`, which needs no credentials.
+- Exactly one instance. The store is a local database, so a second replica would not share it.
 
 The server listens on `$PORT` when the platform sets one, and on `4318` otherwise. Platforms that terminate TLS for you work as is: the session cookie is marked `Secure` when the request arrives over HTTPS, and the dashboard works on whatever hostname the platform assigns.
 
@@ -55,12 +56,13 @@ Guides for a specific platform, with the service already configured:
 
 - [Render](/docs/self-hosting/platforms/render): one-click deploy from a blueprint.
 - [Railway](/docs/self-hosting/platforms/railway): one-click deploy from a template.
+- [NixOS](/docs/self-hosting/platforms/nixos): declarative flake and systemd module with secret files.
 
 ## Behind a reverse proxy
 
 Put anything reachable from the internet behind TLS. On your own server, run a reverse proxy in front of port 4318. With [Caddy](https://caddyserver.com), which gets a certificate for you, the whole config is:
 
-```
+```caddyfile
 maple.example.com {
 	reverse_proxy localhost:4318
 }

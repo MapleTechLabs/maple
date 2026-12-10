@@ -1,5 +1,15 @@
 import { describe, expect, it } from "@effect/vitest"
-import { Effect, Predicate, Result, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import {
+	Context,
+	Effect,
+	Predicate,
+	Result,
+	Schema,
+	Array as Arr,
+	Record as Rec,
+	String as Str,
+} from "effect"
+import { AuditedRead } from "../audit-log"
 import { MapleApiV2 } from "./api"
 import { V2AlertDestinationCreateParams } from "./alert-destinations"
 import { V2AlertIncident } from "./alert-incidents"
@@ -9,7 +19,16 @@ import { V2DashboardMutation } from "./dashboards"
 import { V2ErrorIssue } from "./error-issues"
 import { V2EscalationChain } from "./escalation-chains"
 import { V2OnCallOverride, V2OnCallSchedule, V2OnCallShift } from "./oncall-schedules"
-import { AuthorizationV2, isScopeExemptRoute, requiredScopeForRoute, scopeAllows, V2Scope } from "./auth"
+import {
+	AuthorizationV2,
+	decideEndpointAccessV2,
+	isScopeExemptRoute,
+	requiredScopeForRoute,
+	scopeAllows,
+	V2Scope,
+} from "./auth"
+import { ScopedTelemetry, type CalledEndpoint } from "../endpoint-access"
+import { SCOPED_READ } from "../../policy"
 import {
 	V2PlanetScaleIntegration,
 	V2PlanetScaleMetricsTokenRequest,
@@ -524,6 +543,9 @@ describe("V2 alerts wire format", () => {
 				starts_at: "2026-11-09T08:00:00.000Z",
 				ends_at: "2026-11-16T08:00:00.000Z",
 			},
+			coverage_gaps: [{ starts_at: "2026-11-14T16:00:00.000Z", ends_at: "2026-11-16T08:00:00.000Z" }],
+			departed_user_ids: ["user_ben"],
+			calendar_feed_created_at: null,
 			chain_ids: [],
 			created_at: "2026-11-06T00:00:00.000Z",
 			updated_at: "2026-11-06T00:00:00.000Z",
@@ -634,6 +656,7 @@ describe("V2 alerts wire format", () => {
 			acknowledged_at: null,
 			acknowledged_by: null,
 			acknowledged_via: null,
+			first_acknowledged_at: null,
 			error_issue_id: null,
 			escalation: {
 				chain_id: encodePublicId("esc", INCIDENT_CHAIN_UUID),
@@ -645,6 +668,7 @@ describe("V2 alerts wire format", () => {
 				pass_count: 2,
 				steps_sent: 1,
 				next_step_at: "2026-07-15T09:25:00.000Z",
+				next_step_people: [{ user_id: "user_2Nk8mXqPfR3yZ1aB4cD5eF6g", name: "Priya Shah" }],
 			},
 			silence_id: null,
 			silenced_at: null,
@@ -672,6 +696,7 @@ describe("V2 alerts wire format", () => {
 			pass_count: 1,
 			steps_sent: 0,
 			next_step_at: null,
+			next_step_people: [],
 		}
 		expect(Result.isSuccess(decode(escalation))).toBe(true)
 		expect(Result.isSuccess(decode(null))).toBe(true)
@@ -764,6 +789,19 @@ describe("scopes", () => {
 		})
 		expect(requiredScopeForRoute("DELETE", "/v2/api_keys/key_abc")).toEqual({
 			family: "api_keys",
+			access: "write",
+		})
+		// Validating an alert flow saves nothing: a read key may; saving one needs write.
+		expect(requiredScopeForRoute("POST", "/v2/alerts/flows/validate")).toEqual({
+			family: "alerts",
+			access: "read",
+		})
+		expect(requiredScopeForRoute("POST", "/v2/alerts/flows/backtest")).toEqual({
+			family: "alerts",
+			access: "read",
+		})
+		expect(requiredScopeForRoute("POST", "/v2/alerts/flows")).toEqual({
+			family: "alerts",
 			access: "write",
 		})
 		// Namespaced groups share one family: the first path segment under /v2.
@@ -895,6 +933,25 @@ describe("scopes", () => {
 		expect(scopeAllows([], required)).toBe(false)
 	})
 
+	// A GET that hands out a stored secret is held to write, by its route template.
+	it("asks for write on the GETs that return a stored secret, and read on their neighbours", () => {
+		// Read off the declared endpoints, so a renamed route cannot quietly fall back to read.
+		const planetscale = MapleApiV2.groups.planetscaleIntegration.endpoints
+		const aws = MapleApiV2.groups.awsIntegration.endpoints
+		for (const endpoint of [planetscale.webhookConfig, aws.setup]) {
+			expect(
+				[endpoint.method, requiredScopeForRoute(endpoint.method, endpoint.path)],
+				endpoint.path,
+			).toEqual(["GET", { family: "integrations", access: "write" }])
+		}
+		for (const endpoint of [planetscale.databases, aws.ingest]) {
+			expect(requiredScopeForRoute(endpoint.method, endpoint.path), endpoint.path).toEqual({
+				family: "integrations",
+				access: "read",
+			})
+		}
+	})
+
 	it("treats alert preview as a read-only POST", () => {
 		expect(requiredScopeForRoute("POST", "/v2/alerts/rules/preview")).toEqual({
 			family: "alerts",
@@ -904,6 +961,15 @@ describe("scopes", () => {
 			family: "alerts",
 			access: "write",
 		})
+	})
+
+	it("marks alert preview and test as audited telemetry reads", () => {
+		expect(Context.get(MapleApiV2.groups.alertRules.endpoints.preview.annotations, AuditedRead)).toBe(
+			"telemetry.read",
+		)
+		expect(Context.get(MapleApiV2.groups.alertRules.endpoints.test.annotations, AuditedRead)).toBe(
+			"telemetry.read",
+		)
 	})
 
 	// Template preview builds the dashboard without saving it, so a read key
@@ -1066,5 +1132,33 @@ describe("isScopeExemptRoute", () => {
 	it("exempts nothing for a device credential", () => {
 		expect(isScopeExemptRoute("POST", "/v2/agent_feedback", "device")).toBe(false)
 		expect(isScopeExemptRoute("GET", "/v2/agent_feedback", "device")).toBe(false)
+	})
+})
+
+describe("decideEndpointAccessV2", () => {
+	it("accepts telemetry:read_scoped on a registered POST read marked ScopedTelemetry, and refuses it when unmarked", () => {
+		const unmarked: CalledEndpoint = {
+			group: { annotations: Context.empty() },
+			endpoint: { method: "POST", annotations: Context.empty() },
+		}
+		const scoped: CalledEndpoint = {
+			group: { annotations: Context.empty() },
+			endpoint: { method: "POST", annotations: Context.make(ScopedTelemetry, true) },
+		}
+
+		expect(decideEndpointAccessV2([SCOPED_READ], scoped, "/v2/traces/search")).toEqual({
+			_tag: "Allowed",
+		})
+		expect(decideEndpointAccessV2(["telemetry:read"], scoped, "/v2/traces/search")).toEqual({
+			_tag: "Allowed",
+		})
+		expect(decideEndpointAccessV2([], scoped, "/v2/traces/search")).toEqual({
+			_tag: "Denied",
+			permission: "telemetry:read",
+		})
+		expect(decideEndpointAccessV2([SCOPED_READ], unmarked, "/v2/traces/search")).toEqual({
+			_tag: "Denied",
+			permission: "telemetry:read",
+		})
 	})
 })

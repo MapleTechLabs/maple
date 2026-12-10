@@ -1,16 +1,26 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import * as Policy from "@maple/domain/policy"
 import { Schema, Array as Arr, String as Str } from "effect"
 import { RoleName } from "@maple/domain/http"
 import {
 	ApplyStatusPageConfigOutput,
+	CreateStatusPageOutput,
 	GetStatusPageOutput,
+	PublishStatusPageOutput,
+	SetStatusPageDomainOutput,
 	StatusPageIncidentMutationOutput,
 } from "@maple/domain/mcp-outputs"
-import { DISABLED_ORGANIZATION_FEATURE_FLAGS } from "@maple/domain/organization-feature-flags"
 import { executeSql } from "@maple/backend/testing/test-pglite"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import type { McpToolResult } from "../types"
 import { makeEvalRuntime, markdown, runToolDirect, type EvalRuntime } from "../../__evals__/eval-runtime"
+
+// Custom domains look their ownership TXT record up over DNS over HTTPS: here no name has one.
+// Installed before any request, as the HTTP client keeps the `fetch` it first sees.
+const realFetch = globalThis.fetch
+globalThis.fetch = (input, init) =>
+	String(input instanceof Request ? input.url : input).startsWith("https://cloudflare-dns.com/")
+		? Promise.resolve(Response.json({ Status: 3 }))
+		: realFetch(input, init)
 
 let rt: EvalRuntime
 beforeAll(async () => {
@@ -105,7 +115,9 @@ describe("status page tools", () => {
 		expect(updated.incident).toMatchObject({ status: "identified", published: true, updateCount: 2 })
 		const liveResult = await runToolDirect(rt, "get_status_page", { page: "Acme Status" })
 		// The follow-up needs public wording, so it is a notice, not a half-filled call.
-		expect(markdown(liveResult)).toContain("To update an open incident, call post_status_page_update")
+		expect(markdown(liveResult)).toContain(
+			"To update an open incident, call manage_status_page action=post_update",
+		)
 		const live = pageOf(liveResult)
 		expect(live.components).toMatchObject([{ name: "API", status: "partial_outage" }])
 		expect(live.overallStatus).toBe("partial_outage")
@@ -303,9 +315,9 @@ describe("status page tools", () => {
 
 	describe("config", () => {
 		const PAGE = "7f0b7d0e-0b6a-4f55-9a0e-2a4b9a0c1e01"
-		const withRole = (role: string) => ({
+		const withRole = (role: string, permissions: Policy.Grants = Policy.grantsOf([role])) => ({
 			...rt,
-			tenant: { ...rt.tenant, roles: [Schema.decodeSync(RoleName)(role)] },
+			tenant: { ...rt.tenant, roles: [Schema.decodeSync(RoleName)(role)], permissions },
 		})
 		const admin = () => withRole("org:admin")
 		beforeAll(async () => {
@@ -469,6 +481,42 @@ describe("status page tools", () => {
 			expect(markdown(restored)).toContain("Fields changed: visibility")
 		})
 
+		it("asks for the access permission, beyond the edit one, when a config changes who can read the page", async () => {
+			// Engineers hold both, so the two checks only tell apart on a custom role holding the edit one.
+			const engineer = withRole("org:custom", ["telemetry:read", "status_pages:edit"])
+			const read = await readConfig(rt, "config-page")
+			const { config } = read.structuredContent
+			const refused = await runToolDirect(engineer, "apply_status_page_config", {
+				page: "config-page",
+				config: { ...config, visibility: "internal" },
+			})
+			expect(refused.isError).toBe(true)
+			expect(markdown(refused)).toContain(
+				`manage_status_page would change who can read the page. ${Policy.denialFor("status_pages:access").message} Leave \`visibility\` as it is, or ask someone who can.`,
+			)
+			expect((await readConfig(rt, "config-page")).structuredContent.config).toEqual(config)
+
+			// The same visibility, or none, is no change: the edit permission is enough.
+			const edited = await runToolDirect(engineer, "apply_status_page_config", {
+				page: "config-page",
+				config: { ...config, description: "Edited by an engineer." },
+			})
+			expect(markdown(edited)).toContain("Fields changed: description")
+			const after = await readConfig(rt, "config-page")
+			expect(after.structuredContent.config.visibility).toBe(config.visibility)
+
+			const changed = await runToolDirect(admin(), "apply_status_page_config", {
+				page: "config-page",
+				config: { ...after.structuredContent.config, visibility: "internal" },
+			})
+			expect(markdown(changed)).toContain("Fields changed: visibility")
+			const hidden = await readConfig(rt, "config-page")
+			await runToolDirect(admin(), "apply_status_page_config", {
+				page: "config-page",
+				config: { ...hidden.structuredContent.config, visibility: "public" },
+			})
+		})
+
 		it("refuses members and names a component id from another page", async () => {
 			const read = await readConfig(rt, "config-page")
 			const refused = await runToolDirect(rt, "apply_status_page_config", {
@@ -476,9 +524,7 @@ describe("status page tools", () => {
 				config: read.structuredContent.config,
 			})
 			expect(refused.isError).toBe(true)
-			expect(markdown(refused)).toContain(
-				"apply_status_page_config changes a public status page, which only org admins and engineers may do. Ask an admin or engineer, or edit it in Maple under Status pages.",
-			)
+			expect(markdown(refused)).toContain(Policy.denialFor("status_pages:edit").message)
 
 			const other = await readConfig(rt, "acme-status")
 			const stolen = other.structuredContent.config.components[0].id
@@ -497,31 +543,169 @@ describe("status page tools", () => {
 	})
 })
 
-describe("status page tools outside the statusPages rollout", () => {
-	let off: EvalRuntime
+const asRole = (runtime: EvalRuntime, role: string): EvalRuntime => ({
+	...runtime,
+	tenant: {
+		...runtime.tenant,
+		roles: [Schema.decodeSync(RoleName)(role)],
+		permissions: Policy.grantsOf([role]),
+	},
+})
+
+describe("setting a status page up", () => {
+	let setup: EvalRuntime
 	beforeAll(() => {
-		off = makeEvalRuntime(OrganizationFeatureFlagsService.fixed(DISABLED_ORGANIZATION_FEATURE_FLAGS))
+		setup = makeEvalRuntime(undefined, undefined, {
+			MAPLE_STATUS_DOMAINS_ZONE_ID: "zone-test",
+			MAPLE_STATUS_DOMAINS_API_TOKEN: "token-test",
+			MAPLE_STATUS_DOMAINS_CNAME_TARGET: "status-domains.maple.test",
+			MAPLE_STATUS_WORKER_NAME: "maple-status-test",
+		})
 	})
 	afterAll(async () => {
-		await off.dispose()
+		await setup.dispose()
+	})
+	const admin = () => asRole(setup, "org:admin")
+
+	it("creates a draft with a slug made from the name, then publishes it once", async () => {
+		const result = await runToolDirect(admin(), "create_status_page", {
+			name: " Crème Status! ",
+			description: "How our services are doing.",
+		})
+		const created = decode(CreateStatusPageOutput, result)
+		expect(created.page).toMatchObject({ name: "Crème Status!", slug: "creme-status", draft: true })
+		expect(created.page.id).toMatch(/^stp_/)
+		expect(markdown(result)).toContain("manage_status_page action=publish")
+		expect(markdown(result)).toContain('`get_status_page page="creme-status" include_config=true`')
+
+		const config = await readConfig(admin(), "creme-status")
+		expect(config.structuredContent.config).toMatchObject({
+			description: "How our services are doing.",
+			components: [],
+		})
+
+		const published = await runToolDirect(admin(), "publish_status_page", { page: "creme-status" })
+		expect(decode(PublishStatusPageOutput, published)).toMatchObject({
+			action: "published",
+			page: { draft: false },
+		})
+		const again = await runToolDirect(admin(), "publish_status_page", { page: created.page.id })
+		expect(decode(PublishStatusPageOutput, again).action).toBe("already_public")
+		expect(markdown(again)).toContain("nothing changed")
 	})
 
-	it("refuses every tool as unavailable, naming the missing capability", async () => {
-		// A real document, so the apply is refused by the gate and not by decoding.
-		const { config } = (await readConfig(rt, "acme-status")).structuredContent
-		const incident = "7f0b7d0e-0b6a-4f55-9a0e-2a4b9a0c1d09"
+	it("names `slug` when the address is taken or cannot be made from the name", async () => {
+		await runToolDirect(admin(), "create_status_page", { name: "Taken", slug: "taken-page" })
+		const taken = await runToolDirect(admin(), "create_status_page", {
+			name: "Other",
+			slug: "taken-page",
+		})
+		expect(taken.failureCategory).toBe("invalid_input")
+		expect(markdown(taken)).toContain("Pass a different `slug`")
+
+		const short = await runToolDirect(admin(), "create_status_page", { name: "!!" })
+		expect(short.failureCategory).toBe("invalid_input")
+		expect(markdown(short)).toContain("Pass `slug`")
+		const listed = decode(GetStatusPageOutput, await runToolDirect(setup, "get_status_page", {}))
+		expect(Arr.filter(listed.pages ?? [], (page) => page.name === "Other")).toEqual([])
+	})
+
+	it("refuses members every setup tool", async () => {
 		const calls: ReadonlyArray<readonly [string, Record<string, unknown>]> = [
-			["get_status_page", {}],
-			["get_status_page", { page: "acme-status", include_config: true }],
-			["post_status_page_update", { page: "acme-status", title: "x", message: "y" }],
-			["post_status_page_update", { incident, status: "identified", message: "y" }],
-			["apply_status_page_config", { page: "acme-status", config }],
+			["create_status_page", { name: "Member Page" }],
+			["publish_status_page", { page: "taken-page" }],
+			["set_status_page_domain", { page: "taken-page", domain: "status.acme.com" }],
 		]
 		for (const [name, params] of calls) {
-			const result: McpToolResult = await runToolDirect(off, name, params)
-			expect(result.isError).toBe(true)
-			expect(result.failureCategory).toBe("unavailable")
-			expect(markdown(result)).toContain("not enabled for this organization")
+			const result = await runToolDirect(setup, name, params)
+			expect(result.failureCategory, name).toBe("permission")
+			expect(markdown(result)).toContain(Policy.denialFor("status_pages:edit").message)
 		}
+	})
+
+	it("sets a custom domain with its DNS records, checks it again, shows it on the page and removes it", async () => {
+		await runToolDirect(admin(), "create_status_page", { name: "Domain Page" })
+		const set = await runToolDirect(admin(), "set_status_page_domain", {
+			page: "domain-page",
+			domain: " Status.Domain-Page.com ",
+		})
+		const output = decode(SetStatusPageDomainOutput, set)
+		expect(output.action).toBe("set")
+		expect(output.domain).toMatchObject({ hostname: "status.domain-page.com", status: "pending_dns" })
+		expect(Arr.map(output.domain?.dnsRecords ?? [], (r) => [r.type, r.name, r.purpose])).toEqual([
+			["CNAME", "status.domain-page.com", "routing"],
+			["TXT", "_maple-challenge.status.domain-page.com", "ownership"],
+		])
+		expect(output.domain?.dnsRecords[0]?.value).toBe("status-domains.maple.test")
+		const text = markdown(set)
+		expect(text).toContain("Add these records")
+		expect(text).toContain("_maple-challenge.status.domain-page.com")
+		expect(text).toContain("The page is a draft")
+
+		const checked = decode(
+			SetStatusPageDomainOutput,
+			await runToolDirect(admin(), "set_status_page_domain", {
+				page: "domain-page",
+				domain: "status.domain-page.com",
+			}),
+		)
+		expect(checked.action).toBe("checked")
+		expect(checked.domain?.status).toBe("pending_dns")
+		expect(checked.domain?.lastError).toContain("did not find the ownership TXT record")
+
+		const detail = await runToolDirect(setup, "get_status_page", { page: "domain-page" })
+		expect(pageOf(detail).customDomain).toMatchObject({
+			hostname: "status.domain-page.com",
+			status: "pending_dns",
+		})
+		expect(markdown(detail)).toContain("status.domain-page.com is not live yet")
+
+		const removed = await runToolDirect(admin(), "set_status_page_domain", {
+			page: "domain-page",
+			remove: true,
+		})
+		expect(decode(SetStatusPageDomainOutput, removed)).toMatchObject({
+			action: "removed",
+			domain: null,
+		})
+		const gone = pageOf(await runToolDirect(setup, "get_status_page", { page: "domain-page" }))
+		expect(gone.customDomain).toBeUndefined()
+		const again = await runToolDirect(admin(), "set_status_page_domain", {
+			page: "domain-page",
+			remove: true,
+		})
+		expect(decode(SetStatusPageDomainOutput, again).action).toBe("unchanged")
+	})
+
+	it("names `domain` or `remove` for a domain it cannot set", async () => {
+		await runToolDirect(admin(), "create_status_page", { name: "Invalid Domain Page" })
+		await runToolDirect(admin(), "create_status_page", { name: "Hidden Page" })
+		await runToolDirect(admin(), "apply_status_page_config", {
+			page: "hidden-page",
+			config: {
+				...(await readConfig(admin(), "hidden-page")).structuredContent.config,
+				visibility: "internal",
+			},
+		})
+		const cases: ReadonlyArray<readonly [Record<string, unknown>, string]> = [
+			[{ page: "invalid-domain-page" }, "Pass `domain`"],
+			[{ page: "invalid-domain-page", domain: "status.acme.com", remove: true }, "not both"],
+			[{ page: "invalid-domain-page", domain: "acme.com" }, "subdomain"],
+			[{ page: "hidden-page", domain: "status.hidden-page.com" }, "internal page"],
+		]
+		for (const [params, expected] of cases) {
+			const result = await runToolDirect(admin(), "set_status_page_domain", params)
+			expect(result.failureCategory, JSON.stringify(params)).toBe("invalid_input")
+			expect(markdown(result)).toContain(expected)
+		}
+	})
+
+	it("says custom domains are unavailable on a deployment without them", async () => {
+		const result = await runToolDirect(asRole(rt, "org:admin"), "set_status_page_domain", {
+			page: "acme-status",
+			domain: "status.acme.com",
+		})
+		expect(result.failureCategory).toBe("unavailable")
+		expect(markdown(result)).toContain("Custom domains are not available")
 	})
 })

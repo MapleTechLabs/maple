@@ -1,3 +1,4 @@
+import * as Policy from "@maple/domain/policy"
 // SAFETY-FILE: JSON in this test is emitted by the route under test before its fields are asserted.
 import { describe, expect, it } from "@effect/vitest"
 import {
@@ -12,11 +13,14 @@ import {
 
 import { WarehouseResponseLimitError } from "@maple/query-engine/execution"
 import { Context, Effect, Layer, Array as Arr, String as Str } from "effect"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
-import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import type { WarehouseServiceStubOverrides } from "@maple/backend/testing/warehouse-test-support"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { AiSessionReadService } from "@maple/backend/services/ai-sessions/AiSessionReadService"
+import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+import { AI_EVALUATOR_NAME_MAX_UNITS } from "@maple/domain/http"
+import { DISABLED_ORGANIZATION_FEATURE_FLAGS } from "@maple/domain/organization-feature-flags"
 import { makeWarehouseServiceStub } from "../v2/v2-test-support"
 import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
 import { HttpAiSessionsInternalLive } from "./ai-sessions.http"
@@ -49,6 +53,7 @@ const TENANT = new CurrentTenant.TenantSchema({
 	orgId: "org_ai_sessions" as CurrentTenant.TenantSchema["orgId"],
 	userId: "user_ai_sessions" as CurrentTenant.TenantSchema["userId"],
 	roles: [],
+	permissions: Policy.grantsOf([]),
 	authMode: "self_hosted",
 })
 
@@ -74,17 +79,26 @@ const spanRow = (index: number) => ({
 	spanAttributes: { "gen_ai.operation.name": "chat", "maple_ai.session.id": SESSION_ID },
 })
 
-const makeHarness = (overrides: Partial<WarehouseQueryServiceApi>) => {
+const makeHarness = (
+	overrides: WarehouseServiceStubOverrides,
+	flags: { readonly llmEvals: boolean } = { llmEvals: false },
+) => {
 	const routes = HttpApiBuilder.layer(AiSessionsOnlyApi).pipe(
 		Layer.provide(HttpAiSessionsInternalLive),
 		Layer.provide(Layer.effect(AiSessionReadService, AiSessionReadService.make)),
+		Layer.provide(
+			OrganizationFeatureFlagsService.fixed({ ...DISABLED_ORGANIZATION_FEATURE_FLAGS, ...flags }),
+		),
 		Layer.provide(ApiErrorBoundaryLive),
 		Layer.provideMerge(AuthorizationStubLayer),
 		Layer.provideMerge(Layer.succeed(WarehouseQueryService, makeWarehouseServiceStub(overrides))),
 	)
-	const { handler, dispose } = HttpRouter.toWebHandler(routes as never, {
-		disableLogger: true,
-	})
+	const { handler, dispose } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{
+			disableLogger: true,
+		},
+	)
 
 	const post = async (path: string, body: unknown) => {
 		// SAFETY: the handler's second argument is the Worker environment context,
@@ -148,6 +162,33 @@ describe("POST /internal/ai-sessions/spans", () => {
 			// The last row RETURNED, not the extra one: the next page starts after it.
 			const last = spanRow(AI_SESSION_SPANS_MAX_SPANS - 1)
 			expect(response.body.nextCursor).toEqual({ timestamp: last.timestamp, spanId: last.spanId })
+		} finally {
+			await harness.dispose()
+		}
+	})
+
+	it("returns a one-span page whose lookahead row alone breaks the byte cap, with its cursor", async () => {
+		const reads: Array<number | undefined> = []
+		const harness = makeHarness({
+			compiledQueryBounded: (_tenant, compiled, options) => {
+				reads.push(options?.responseLimits?.maxRows)
+				return options?.responseLimits?.maxRows === 1
+					? compiledQueryOf(compiled)
+							.decodeRows([spanRow(0)])
+							.pipe(Effect.orDie)
+					: Effect.fail(
+							new WarehouseResponseLimitError({ kind: "bytes", message: "response too large" }),
+						)
+			},
+		})
+
+		try {
+			const response = await harness.post("/internal/ai-sessions/spans", { ...SPANS_BODY, limit: 1 })
+			expect(response.status).toBe(200)
+			expect(response.body.data).toHaveLength(1)
+			const first = spanRow(0)
+			expect(response.body.nextCursor).toEqual({ timestamp: first.timestamp, spanId: first.spanId })
+			expect(reads).toEqual([2, 1])
 		} finally {
 			await harness.dispose()
 		}
@@ -917,6 +958,78 @@ describe("POST /internal/ai-sessions/list filters and sort", () => {
 					})
 				).status,
 			).toBe(400)
+		} finally {
+			await harness.dispose()
+		}
+	})
+})
+
+describe("POST /internal/ai-sessions/list evaluation filter", () => {
+	const EVALUATION = { name: "context_window", verdict: "fail" }
+
+	it("matches sessions by the evaluator's latest verdict, by session id and by trace", async () => {
+		let sql = ""
+		const harness = makeHarness(
+			{
+				compiledQuery: (_tenant, compiled) => {
+					sql = compiledQueryOf(compiled).sql
+					return Effect.succeed([])
+				},
+			},
+			{ llmEvals: true },
+		)
+
+		try {
+			const response = await harness.post("/internal/ai-sessions/list", {
+				...WINDOW,
+				evaluation: EVALUATION,
+			})
+			expect(response.status).toBe(200)
+			expect(sql).toContain("FROM ai_evaluations")
+			expect(sql).toContain("'context_window'")
+			expect(sql).toContain("sessionId IN (SELECT")
+		} finally {
+			await harness.dispose()
+		}
+	})
+
+	it("refuses the filter outside the llmEvals rollout without reading the warehouse", async () => {
+		let reads = 0
+		const harness = makeHarness({
+			compiledQuery: () => {
+				reads += 1
+				return Effect.succeed([])
+			},
+		})
+
+		try {
+			const refused = await harness.post("/internal/ai-sessions/list", {
+				...WINDOW,
+				evaluation: EVALUATION,
+			})
+			expect(refused.status).toBe(403)
+			expect(refused.body._tag).toBe("@maple/http/ai-evaluations/LlmEvalsDisabledError")
+			expect(reads).toBe(0)
+			// The list itself still answers without the filter.
+			expect((await harness.post("/internal/ai-sessions/list", WINDOW)).status).toBe(200)
+		} finally {
+			await harness.dispose()
+		}
+	})
+
+	it("rejects an empty or overlong evaluator name and an unknown verdict at the boundary", async () => {
+		const harness = makeHarness({ compiledQuery: () => Effect.succeed([]) }, { llmEvals: true })
+
+		try {
+			for (const evaluation of [
+				{ name: "", verdict: "fail" },
+				{ name: Str.repeat(AI_EVALUATOR_NAME_MAX_UNITS + 1)("x"), verdict: "fail" },
+				{ name: "context_window", verdict: "maybe" },
+			]) {
+				expect(
+					(await harness.post("/internal/ai-sessions/list", { ...WINDOW, evaluation })).status,
+				).toBe(400)
+			}
 		} finally {
 			await harness.dispose()
 		}

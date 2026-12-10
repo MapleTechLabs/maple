@@ -1,9 +1,14 @@
 import { OrgId, RoleName, UserId } from "@maple/domain/http"
-import { Effect, Layer, Option, Schema } from "effect"
+import { Clock, Effect, Exit, Layer, Option, Schema } from "effect"
 import { HttpRouter, type HttpServerRequest } from "effect/http"
 import { DEFAULT_MAPLE_REGION } from "@maple/domain/organization-regions"
 import { ClerkWebhookSecret } from "@maple/infra/secrets"
 import { MembershipRevocationService } from "@maple/backend/services/auth/MembershipRevocationService"
+import {
+	type CurrentMembership,
+	OrgMembershipService,
+} from "@maple/backend/services/auth/OrgMembershipService"
+import { RolesService, type SettledMembership } from "@maple/backend/services/roles/RolesService"
 import { OrganizationRegionService } from "@maple/backend/services/org/OrganizationRegionService"
 import {
 	CLERK_MEMBERSHIP_EVENTS,
@@ -21,8 +26,11 @@ import {
 } from "@maple/backend/services/product-events/clerk-events"
 import { ProductEventsService } from "@maple/backend/services/product-events/ProductEventsService"
 import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
+import { AdConversionsService } from "@maple/backend/services/ad-conversions/AdConversionsService"
+import { decodeAdClick } from "@maple/backend/services/ad-conversions/ad-click"
 import { EnterpriseSsoService } from "@maple/backend/services/org/enterprise-sso/EnterpriseSsoService"
 import { receiveSvixWebhook, webhookText } from "./svix-receiver"
+import * as Policy from "@maple/domain/policy"
 
 /**
  * Clerk webhook receiver. Three jobs:
@@ -38,6 +46,8 @@ import { receiveSvixWebhook, webhookText } from "./svix-receiver"
  *   in Maple that runs when somebody stops being a member of an organization;
  *   without it the membership cache and every user-bound credential keep
  *   answering yes indefinitely.
+ *
+ * - membership removal also takes the member off the organization's SSO bypass list.
  *
  * - SCIM: `directoryGroup.*` keeps the org's IdP groups for the role mapping picker (home region
  *   only), and `user.updated` with `deprovisioned` runs the user sweep in every region. A member
@@ -66,6 +76,60 @@ const handler = Effect.gen(function* () {
 	const audit = yield* AuditLogService
 	const regions = yield* OrganizationRegionService
 	const sso = yield* EnterpriseSsoService
+	const roles = yield* RolesService
+	const adConversions = yield* AdConversionsService
+	const memberships = yield* OrgMembershipService
+
+	/**
+	 * The membership a removal arrived after: Clerk holds one with another id, so the person rejoined.
+	 * Svix redelivers and does not order, so a late removal would sweep the new membership's keys.
+	 * When Clerk cannot answer, None, and the full sweep runs.
+	 */
+	const rejoinedSince = Effect.fn("ClerkWebhook.rejoinedSince")(function* (
+		orgId: OrgId,
+		userId: UserId,
+		removedMembershipId: string | undefined,
+	) {
+		if (removedMembershipId === undefined || memberships.directory === "none") {
+			return Option.none<CurrentMembership>()
+		}
+		return yield* memberships.currentMembership(userId, orgId).pipe(
+			Effect.map(Option.filter((current) => current.id !== removedMembershipId)),
+			Effect.catchTag("@maple/http/errors/AuthorizationUnavailableError", (error) =>
+				Effect.logWarning("Clerk membership lookup failed; sweeping the removal").pipe(
+					Effect.annotateLogs({ orgId, userId, message: error.message }),
+					Effect.as(Option.none<CurrentMembership>()),
+				),
+			),
+		)
+	})
+
+	/** The ad click a sign-up carried, kept for the Google Ads upload. Failures only log. */
+	const recordAdSignup = Effect.fn("ClerkWebhook.adSignup")(function* (
+		rawUserId: string,
+		unsafeMetadata: unknown,
+		createdAtMs: number,
+	) {
+		const decoded = decodeAdClick(unsafeMetadata, createdAtMs)
+		yield* Effect.annotateCurrentSpan({ "maple.ad_click.outcome": decoded._tag })
+		if (decoded._tag === "Invalid") {
+			yield* Effect.logInfo("Clerk user.created carried an unreadable ad click").pipe(
+				Effect.annotateLogs({ reason: decoded.reason }),
+			)
+			return
+		}
+		const userId = decodeUserId(rawUserId)
+		if (decoded._tag === "Absent" || Option.isNone(userId)) return
+		yield* adConversions
+			.recordSignup(userId.value, decoded.click, createdAtMs)
+			.pipe(
+				Effect.catchTag("@maple/backend/ad-conversions/AdConversionPersistenceError", (error) =>
+					Effect.logError("Ad sign-up conversion was not recorded").pipe(
+						Effect.annotateLogs({ error: error.message }),
+					),
+				),
+			)
+	})
 
 	/**
 	 * A revocation that only half-ran is the state this whole handler exists to
@@ -145,6 +209,9 @@ const handler = Effect.gen(function* () {
 		}
 		const productEvent = recorded ? membershipProductEvent(event, payload.value, timestamp) : undefined
 		if (event === "organizationMembership.created") {
+			// A cached membership list from before the join would hide the new org for minutes.
+			const evicted = yield* revoke(revocation.invalidateMembership(userId.value))
+			if (evicted.status !== 200) return evicted
 			if (home === "unknown") return yield* regionUnknown
 			if (productEvent !== undefined) yield* productEvents.track(productEvent)
 			yield* Effect.annotateCurrentSpan({
@@ -154,7 +221,38 @@ const handler = Effect.gen(function* () {
 			return webhookText("ok", 200)
 		}
 		if (event === "organizationMembership.deleted") {
+			const rejoined = yield* rejoinedSince(orgId.value, userId.value, payload.value.id)
+			if (Option.isSome(rejoined)) {
+				// Swept as a demotion to the new membership: a key pinned past its role still goes.
+				const demoted = yield* revoke(
+					revocation.demoteMembership(
+						orgId.value,
+						userId.value,
+						rejoined.value.grants,
+						rejoined.value.namespaces,
+					),
+				)
+				if (demoted.status !== 200) return demoted
+				if (home === "unknown") return yield* regionUnknown
+				if (productEvent !== undefined) yield* productEvents.track(productEvent)
+				yield* Effect.annotateCurrentSpan({ "maple.webhook.outcome": "removal_superseded" })
+				return demoted
+			}
 			const response = yield* revoke(revocation.revokeMembership(orgId.value, userId.value))
+			if (response.status === 200) {
+				// A former member must not keep a way past the org's SSO. Only the home region holds the
+				// connection, so every other region finds nothing; a failure is retried like the sweep.
+				const bypass = yield* sso
+					.removeFormerMemberBypass(orgId.value, userId.value)
+					.pipe(Effect.option)
+				if (Option.isNone(bypass)) {
+					yield* Effect.annotateCurrentSpan({
+						"http.response.status_code": 500,
+						"maple.webhook.outcome": "bypass_removal_failed",
+					})
+					return webhookText("SSO bypass removal failed", 500)
+				}
+			}
 			// Swept first, so an unanswered lookup never leaves credentials standing while it retries.
 			if (home === "unknown" && response.status === 200) return yield* regionUnknown
 			// Only once the sweep succeeded: a 500 is retried by Clerk and would emit it twice.
@@ -164,8 +262,8 @@ const handler = Effect.gen(function* () {
 		}
 
 		// A role change is not just a cache eviction: CLI/MCP/device keys pin the
-		// minting user's roles and are never re-checked, so a demotion has to go
-		// and take those keys away. A promotion strips nothing.
+		// minting user's roles (and custom permissions) and are never re-checked, so
+		// a demotion has to go and take those keys away. A promotion strips nothing.
 		const role = payload.value.role === undefined ? Option.none() : decodeRole(payload.value.role)
 		if (Option.isNone(role)) {
 			// Clerk always sends `role`; without one we cannot tell a demotion from
@@ -178,8 +276,29 @@ const handler = Effect.gen(function* () {
 			const evicted = yield* revoke(revocation.invalidateMembership(userId.value))
 			return home === "unknown" && evicted.status === 200 ? yield* regionUnknown : evicted
 		}
-		const demoted = yield* revoke(revocation.demoteMembership(orgId.value, userId.value, [role.value]))
-		return home === "unknown" && demoted.status === 200 ? yield* regionUnknown : demoted
+		// A custom role's codes are checked against the role it names, so a role set by hand in Clerk
+		// cannot revive codes from a role since deleted or narrowed.
+		const held =
+			role.value === Policy.CUSTOM_ROLE_CLERK_KEY
+				? Policy.membershipRoleFromMetadata(payload.value.public_metadata)
+				: Option.none()
+		const settled = Option.isSome(held)
+			? yield* roles.settleMembership(orgId.value, userId.value, held.value).pipe(Effect.option)
+			: Option.some<SettledMembership>({ permissions: [] })
+		if (Option.isNone(settled)) {
+			yield* Effect.annotateCurrentSpan({
+				"http.response.status_code": 500,
+				"maple.webhook.outcome": "custom_role_settle_failed",
+			})
+			return webhookText("Custom role check failed", 500)
+		}
+		const current = Policy.grantsOf([role.value], settled.value.permissions)
+		const demoted = yield* revoke(
+			revocation.demoteMembership(orgId.value, userId.value, current, settled.value.namespaces),
+		)
+		if (demoted.status !== 200) return demoted
+		if (home === "unknown") return yield* regionUnknown
+		return demoted
 	})
 
 	return Effect.fn("ClerkWebhook.receive")(function* (req: HttpServerRequest.HttpServerRequest) {
@@ -286,7 +405,21 @@ const handler = Effect.gen(function* () {
 				})
 				return webhookText("Unrecognized user payload", 400)
 			}
-			return yield* revoke(revocation.revokeUser(userId.value))
+			// The ad click goes with the user. Both always run, so neither failure skips the sweep.
+			return yield* revoke(
+				revocation.revokeUser(userId.value).pipe(
+					Effect.exit,
+					Effect.flatMap((swept) =>
+						adConversions
+							.forgetUser(userId.value)
+							.pipe(
+								Effect.flatMap(() =>
+									Exit.isSuccess(swept) ? Effect.void : Effect.failCause(swept.cause),
+								),
+							),
+					),
+				),
+			)
 		}
 
 		// A signup has no home region, so one region counts it.
@@ -303,6 +436,9 @@ const handler = Effect.gen(function* () {
 			)
 			if (Option.isSome(user)) {
 				yield* productEvents.track(signupCompletedEvent(user.value, envelope.value.timestamp))
+				const createdAtMs =
+					user.value.created_at ?? envelope.value.timestamp ?? (yield* Clock.currentTimeMillis)
+				yield* recordAdSignup(user.value.id, user.value.unsafe_metadata, createdAtMs)
 				yield* Effect.annotateCurrentSpan({ "maple.webhook.outcome": "handled" })
 			} else {
 				yield* Effect.annotateCurrentSpan({ "maple.webhook.outcome": "parse_rejected" })
@@ -331,5 +467,7 @@ export const ClerkWebhookRouter = ClerkWebhookRoute.pipe(
 	// Provided here rather than in the HTTP graph: the sweep pulls in the edge
 	// cache and the destination encryption key, and nothing else in the router
 	// tree needs them.
-	Layer.provide(MembershipRevocationService.layer),
+	Layer.provide(
+		Layer.mergeAll(MembershipRevocationService.layer, RolesService.layer, AdConversionsService.layer),
+	),
 )

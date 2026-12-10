@@ -83,7 +83,9 @@ export function registerSearchSessionsTool(server: McpToolRegistrar) {
 			limit: P.limit({ default: 25, max: 200, noun: "sessions" }),
 		}),
 		aliases: P.SERVICE_ALIASES,
+		untrustedOutput: true,
 		hints: { readOnly: true },
+		permission: "telemetry:read",
 		phrases: ["Searching sessions"],
 		handler: Effect.fn("McpTool.searchSessions")(function* (params) {
 			const { st, et } = yield* WINDOW.resolve(params, "search_sessions")
@@ -125,25 +127,41 @@ export function registerSearchSessionsTool(server: McpToolRegistrar) {
 				searchSessions({
 					startTime: st,
 					endTime: et,
-					userId: params.user_id,
-					userSearch: params.user_search,
-					groupName: params.group_name,
-					serviceName: params.service,
-					browser: params.browser,
-					country: params.country,
-					deviceType: params.device_type,
-					hasErrors: errorsViaEvents ? undefined : params.has_errors,
-					tags: params.tags,
-					durationMinMs: params.duration_min_ms,
-					durationMaxMs: params.duration_max_ms,
-					activeTimeMinMs: params.active_min_ms,
-					activeTimeMaxMs: params.active_max_ms,
-					eventType,
-					eventLevel: params.level,
-					eventMinStatus: params.http_status_min,
-					eventUrlSearch: params.url_contains,
-					eventMessageSearch: params.message_contains,
-					eventTraceId: params.trace_id,
+					...(params.user_id === undefined ? undefined : { userId: params.user_id }),
+					...(params.user_search === undefined ? undefined : { userSearch: params.user_search }),
+					...(params.group_name === undefined ? undefined : { groupName: params.group_name }),
+					...(params.service === undefined ? undefined : { serviceName: params.service }),
+					...(params.browser === undefined ? undefined : { browser: params.browser }),
+					...(params.country === undefined ? undefined : { country: params.country }),
+					...(params.device_type === undefined ? undefined : { deviceType: params.device_type }),
+					...(errorsViaEvents || params.has_errors === undefined
+						? undefined
+						: { hasErrors: params.has_errors }),
+					...(params.tags === undefined ? undefined : { tags: params.tags }),
+					...(params.duration_min_ms === undefined
+						? undefined
+						: { durationMinMs: params.duration_min_ms }),
+					...(params.duration_max_ms === undefined
+						? undefined
+						: { durationMaxMs: params.duration_max_ms }),
+					...(params.active_min_ms === undefined
+						? undefined
+						: { activeTimeMinMs: params.active_min_ms }),
+					...(params.active_max_ms === undefined
+						? undefined
+						: { activeTimeMaxMs: params.active_max_ms }),
+					...(eventType === undefined ? undefined : { eventType }),
+					...(params.level === undefined ? undefined : { eventLevel: params.level }),
+					...(params.http_status_min === undefined
+						? undefined
+						: { eventMinStatus: params.http_status_min }),
+					...(params.url_contains === undefined
+						? undefined
+						: { eventUrlSearch: params.url_contains }),
+					...(params.message_contains === undefined
+						? undefined
+						: { eventMessageSearch: params.message_contains }),
+					...(params.trace_id === undefined ? undefined : { eventTraceId: params.trace_id }),
 					limit: lim,
 					offset: off,
 				}),

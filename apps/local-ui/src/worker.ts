@@ -25,10 +25,10 @@ const props = Effect.gen(function* () {
 		memo: siteBuildMemo(),
 		observability: assetWorkerObservability(destinations),
 		workersDev: true,
-		domain: stack.domains.local,
+		...(stack.domains.local !== undefined && { domain: stack.domains.local }),
 	}
 }).pipe(
-	// StaticSite requires `never` errors; a failure here is unreadable stack config.
+	// oxlint-disable-next-line maple/no-effect-or-die -- staticSite requires `never` errors; a failure here is unreadable stack config.
 	Effect.orDie,
 )
 

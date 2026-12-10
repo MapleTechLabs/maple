@@ -6,6 +6,7 @@ import { Effect, Array as Arr } from "effect"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
 import * as Policy from "@maple/domain/policy"
 import { McpConnectionsService, type McpConnection } from "@maple/backend/services/auth/McpConnectionsService"
+import { requirePerson } from "./require-person"
 
 const toV2McpConnection = (connection: McpConnection): V2McpConnection => ({
 	id: connection.id,
@@ -22,9 +23,16 @@ const toV2McpConnection = (connection: McpConnection): V2McpConnection => ({
 /** Admins manage every member's connections; anyone else only the ones they approved. */
 const currentViewer = Effect.gen(function* () {
 	const tenant = yield* CurrentTenant.Context
+	const seesAll = Policy.can(tenant.permissions, "mcp_connections:view_all")
+	// Without view_all the handler falls back to tenant.userId (personal OAuth connections),
+	// which under an API key belongs to the key creator rather than the caller.
+	if (!seesAll) yield* requirePerson
 	return {
 		orgId: tenant.orgId,
-		viewer: { userId: tenant.userId, seesAll: Policy.can(tenant.roles, "mcp_connections:view_all") },
+		viewer: {
+			userId: tenant.userId,
+			seesAll,
+		},
 	}
 })
 

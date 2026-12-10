@@ -17,10 +17,10 @@ export const ONCALL_LOOKAROUND_MS = 15 * 86_400_000
 export const OnCallLocalTime = Schema.String.check(
 	Schema.isPattern(/^([01]\d|2[0-3]):[0-5]\d$/u, { identifier: "OnCallLocalTime" }),
 )
-export type OnCallLocalTime = Schema.Schema.Type<typeof OnCallLocalTime>
+export type OnCallLocalTime = typeof OnCallLocalTime.Type
 
 export const OnCallWeekday = Schema.Literals(["mon", "tue", "wed", "thu", "fri", "sat", "sun"])
-export type OnCallWeekday = Schema.Schema.Type<typeof OnCallWeekday>
+export type OnCallWeekday = typeof OnCallWeekday.Type
 
 export const EpochMillis = Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0))
 
@@ -42,7 +42,7 @@ export const OnCallCustomRotation = Schema.Struct({
 })
 
 export const OnCallRotation = Schema.Union([OnCallDailyRotation, OnCallWeeklyRotation, OnCallCustomRotation])
-export type OnCallRotation = Schema.Schema.Type<typeof OnCallRotation>
+export type OnCallRotation = typeof OnCallRotation.Type
 
 /** A weekly local window; `endTime <= startTime` crosses midnight into the next day. */
 export const OnCallRestriction = Schema.Struct({
@@ -50,7 +50,7 @@ export const OnCallRestriction = Schema.Struct({
 	startTime: OnCallLocalTime,
 	endTime: OnCallLocalTime,
 })
-export type OnCallRestriction = Schema.Schema.Type<typeof OnCallRestriction>
+export type OnCallRestriction = typeof OnCallRestriction.Type
 
 export const OnCallLayer = Schema.Struct({
 	name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)),
@@ -63,7 +63,7 @@ export const OnCallLayer = Schema.Struct({
 		Schema.Array(OnCallRestriction).check(Schema.isMaxLength(MAX_ONCALL_RESTRICTIONS)),
 	),
 })
-export type OnCallLayer = Schema.Schema.Type<typeof OnCallLayer>
+export type OnCallLayer = typeof OnCallLayer.Type
 
 export const OnCallLayers = Schema.NonEmptyArray(OnCallLayer).check(Schema.isMaxLength(MAX_ONCALL_LAYERS))
-export type OnCallLayers = Schema.Schema.Type<typeof OnCallLayers>
+export type OnCallLayers = typeof OnCallLayers.Type

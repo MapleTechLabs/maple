@@ -1,10 +1,14 @@
 import { MAPLE_MCP_SERVER_VERSION } from "@maple/domain/mcp-manifest"
-import { MAPLE_MCP_SERVER_INSTRUCTIONS } from "./server-instructions"
+import { MAPLE_MCP_SERVER_INSTRUCTIONS, mcpServerInstructions } from "./server-instructions"
+import {
+	OrganizationFeatureFlagsService,
+	type OrganizationFeatureFlagsRequirements,
+} from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import { McpProtocol, McpServer } from "effect/ai"
 import { RpcSerialization } from "effect/rpc"
-import { Cause, Effect, Layer, Array as Arr, String as Str } from "effect"
+import { Cause, Effect, Layer, Option, Array as Arr, String as Str } from "effect"
 import { Headers, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
-import { McpToolRegistration } from "./server"
+import { flagsInTime, McpToolRegistration } from "./server"
 import { layerStatelessMcpHttp, layerStatelessMcpServer } from "./transport/stateless-http"
 import { DebugErrorsPrompt } from "./prompts/debug-errors"
 import { LatencyAnalysisPrompt } from "./prompts/latency-analysis"
@@ -12,9 +16,10 @@ import { IncidentTriagePrompt } from "./prompts/incident-triage"
 import { InstructionsResource } from "./resources/instructions"
 import { DataSourcesResource } from "./resources/data-sources"
 import type { McpToolExecutorLoader } from "./executor-loader"
-import { CurrentMcpRequestTenant, CurrentMcpTenant } from "./tenant"
+import { CurrentMcpRequestTenant, CurrentMcpTenant, toRequestTenantSchema } from "./tenant"
 import { resolveHttpMcpTenant } from "./lib/resolve-tenant"
 import { type AuditActorInfo, CurrentAuditActor } from "@maple/backend/services/auth/audit-actor"
+import { provideRequestTenant } from "@maple/backend/services/auth/request-tenant"
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
 import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsService"
 import { AuthService } from "@maple/backend/services/auth/AuthService"
@@ -164,6 +169,7 @@ const McpAuthorizationMiddleware = HttpRouter.middleware<{ provides: CurrentMcpT
 							if (outcome === "limited") return mcpRateLimited()
 							return yield* Effect.provideService(httpEffect, CurrentMcpTenant, tenant).pipe(
 								Effect.provideService(CurrentMcpRequestTenant, tenant),
+								provideRequestTenant(toRequestTenantSchema(tenant)),
 								// Without this an MCP mutation reads the reference's `undefined`
 								// default and is audited as a dashboard session. The credential
 								// kind is all this layer can see — `resolveMcpTenantContext`
@@ -202,12 +208,18 @@ const McpAuthorizationMiddleware = HttpRouter.middleware<{ provides: CurrentMcpT
 const McpTransportLive = Layer.unwrap(
 	Effect.gen(function* () {
 		const tools = yield* McpToolRegistration
+		const featureFlags = yield* OrganizationFeatureFlagsService
 		return layerStatelessMcpHttp({
 			path: "/mcp",
 			protocol: NEGOTIATED_PROTOCOL,
 			registerTools: tools.ensureRegistered,
 			loadToolExecutor: tools.ensureExecutor,
 			prewarmToolExecutor: tools.prewarmExecutor,
+			// Unknown flags name no data source tool: one named here is one a model calls.
+			instructionsFor: (tenant) =>
+				Effect.map(flagsInTime(featureFlags, tenant.orgId), (flags) =>
+					mcpServerInstructions({ dataSources: Option.isSome(flags) && flags.value.dataSources }),
+				),
 		})
 	}),
 ).pipe(Layer.provide(RpcSerialization.layerJsonRpc()), Layer.provide(McpAuthorizationMiddleware.layer))
@@ -220,21 +232,33 @@ const McpHttpLive = layerStatelessMcpServer({
 	protocols: MCP_PROTOCOLS,
 }).pipe(Layer.provide(McpTransportLive))
 
-export const McpLive: Layer.Layer<
+type McpLiveLayer = Layer.Layer<
 	never,
 	Cause.IllegalArgumentError,
 	| HttpRouter.HttpRouter
 	| ApiKeysService
 	| AuthService
-	| Env
+	| OrganizationFeatureFlagsRequirements
 	| ErrorActorsService
 	| McpToolExecutorLoader
 	| McpToolRateLimiter
-> = Layer.mergeAll(
-	McpHttpLive,
-	DebugErrorsPrompt,
-	LatencyAnalysisPrompt,
-	IncidentTriagePrompt,
-	InstructionsResource,
-	DataSourcesResource,
-).pipe(Layer.provide(McpToolRegistration.layer), Layer.provide(McpServer.McpServer.layer))
+>
+
+/** The transport over one reading of the org rollout flags, which decide what an org is shown. */
+export const mcpLiveWithFeatureFlags = (
+	featureFlags: Layer.Layer<OrganizationFeatureFlagsService, never, OrganizationFeatureFlagsRequirements>,
+): McpLiveLayer =>
+	Layer.mergeAll(
+		McpHttpLive,
+		DebugErrorsPrompt,
+		LatencyAnalysisPrompt,
+		IncidentTriagePrompt,
+		InstructionsResource,
+		DataSourcesResource,
+	).pipe(
+		Layer.provide(McpToolRegistration.layer),
+		Layer.provide(McpServer.McpServer.layer),
+		Layer.provide(featureFlags),
+	)
+
+export const McpLive: McpLiveLayer = mcpLiveWithFeatureFlags(OrganizationFeatureFlagsService.layer)

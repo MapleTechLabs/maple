@@ -1,7 +1,11 @@
 /** The rulesets Maple's chat agents run under. */
 import { PermissionRule, type PermissionRuleset } from "@maple/domain/permission"
-import { mapleToolCatalog } from "../mcp/tools/registry"
+import { MCP_TOOL_MODULES } from "../mcp/tool-modules.generated"
+import type { McpToolPermission } from "../mcp/tools/types"
 import { Array as Arr } from "effect"
+
+/** Registered tools only, in catalog order (excluding retired aliases), read without loading `registry.ts`. */
+const REGISTERED_TOOLS = Arr.filter(MCP_TOOL_MODULES, (entry) => entry.name === entry.tool)
 
 /**
  * Every tool that changes org data (`hints.readOnly: false`). The chat gates them behind approval,
@@ -9,9 +13,18 @@ import { Array as Arr } from "effect"
  */
 export const MUTATING_TOOL_NAMES: ReadonlySet<string> = new Set(
 	Arr.map(
-		Arr.filter(mapleToolCatalog, (definition) => !definition.hints.readOnly),
-		(definition) => definition.name,
+		Arr.filter(REGISTERED_TOOLS, (entry) => !entry.readOnly),
+		(entry) => entry.name,
 	),
+)
+
+/** Every read-only tool and the permission it asks for, which the chat checks before offering it. */
+export const READ_TOOL_PERMISSIONS: ReadonlyArray<{
+	readonly name: string
+	readonly permission: McpToolPermission
+}> = Arr.map(
+	Arr.filter(REGISTERED_TOOLS, (entry) => entry.readOnly),
+	(entry) => ({ name: entry.name, permission: entry.permission }),
 )
 
 /**
@@ -41,8 +54,8 @@ export const READ_ONLY_RULESET: PermissionRuleset = [
 	new PermissionRule({ tool: "*", action: "deny" }),
 	...Arr.map(
 		Arr.map(
-			Arr.filter(mapleToolCatalog, (definition) => !MUTATING_TOOL_NAMES.has(definition.name)),
-			(definition) => definition.name,
+			Arr.filter(REGISTERED_TOOLS, (entry) => !MUTATING_TOOL_NAMES.has(entry.name)),
+			(entry) => entry.name,
 		).sort(),
 		(tool) => new PermissionRule({ tool, action: "allow" }),
 	),
@@ -83,10 +96,38 @@ export const PR_REVIEW_TOOLS: ReadonlyArray<string> = [
 ]
 
 /**
+ * What the reviewer may call on a public repository, where its comment is world-readable: the diff,
+ * the sandbox and the source, and no telemetry. Every telemetry tool returns strings anyone holding
+ * the org's ingest key can write (service, span, attribute and error text), so none is offered.
+ */
+export const PR_REVIEW_PUBLIC_TOOLS: ReadonlyArray<string> = [
+	"pr_changed_files",
+	"pr_context",
+	"pr_file_diff",
+	"sandbox_grep",
+	"sandbox_list_files",
+	"sandbox_read_file",
+	"sandbox_exec",
+	"search_source_code",
+	"read_source_file",
+]
+
+const allowOnly = (tools: ReadonlyArray<string>): PermissionRuleset => [
+	new PermissionRule({ tool: "*", action: "deny" }),
+	...Arr.map([...tools].sort(), (tool) => new PermissionRule({ tool, action: "allow" })),
+]
+
+/**
  * The reviewer's tools and nothing else. A reply to a review thread runs under it too: it reads what
  * a review reads, and its only writes are its own completion tools.
  */
-export const PR_REVIEW_RULESET: PermissionRuleset = [
-	new PermissionRule({ tool: "*", action: "deny" }),
-	...Arr.map([...PR_REVIEW_TOOLS].sort(), (tool) => new PermissionRule({ tool, action: "allow" })),
-]
+export const PR_REVIEW_RULESET: PermissionRuleset = allowOnly(PR_REVIEW_TOOLS)
+
+/** The reviewer's and the reply's ruleset on a public repository. */
+export const PR_REVIEW_PUBLIC_RULESET: PermissionRuleset = allowOnly(PR_REVIEW_PUBLIC_TOOLS)
+
+/** The unattended rulesets of an agent that posts to a pull request, by where it posts. */
+export const PR_REVIEW_RULESETS = {
+	public: PR_REVIEW_PUBLIC_RULESET,
+	private: PR_REVIEW_RULESET,
+} as const

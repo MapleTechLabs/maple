@@ -37,6 +37,8 @@ export const PublicIdPrefixes = {
 	alertDestination: "dest",
 	alertIncident: "inc",
 	escalationChain: "esc",
+	alertFlow: "aflow",
+	alertFlowRun: "afrun",
 	oncallSchedule: "onc",
 	oncallOverride: "ovr",
 	alertSilence: "sil",
@@ -68,6 +70,8 @@ export const PublicIdPrefixes = {
 	mcpConnection: "mcpc",
 	deviceCredential: "dcred",
 	dataSource: "dsrc",
+	sourceMap: "smap",
+	deployment: "depl",
 	/** Synthetic identity for logs, which have no native OTel record id. */
 	log: "log",
 	/** Reserved for the future events/webhooks system. */
@@ -106,30 +110,38 @@ const base58Encode = (bytes: Uint8Array): string => {
 	return out
 }
 
+const BASE58_CHUNK_SIZE = 9
+const BASE58_CHUNK_RADIX = 58n ** BigInt(BASE58_CHUNK_SIZE)
+
 const base58Decode = (input: string): Uint8Array | null => {
 	if (input.length === 0) return new Uint8Array(0)
 
 	let zeros = 0
 	while (zeros < input.length && input[zeros] === "1") zeros++
 
-	const bytes: number[] = []
-	for (let i = zeros; i < input.length; i++) {
-		const value = ALPHABET_MAP.get(Option.getOrElse(Str.charAt(input, i), () => ""))
-		if (value === undefined) return null
-		let carry = value
-		for (let j = 0; j < bytes.length; j++) {
-			carry += (bytes[j] ?? 0) * 58
-			bytes[j] = carry & 0xff
-			carry >>= 8
+	let acc = 0n
+	for (let i = zeros; i < input.length; i += BASE58_CHUNK_SIZE) {
+		const end = Math.min(i + BASE58_CHUNK_SIZE, input.length)
+		let chunk = 0
+		for (let k = i; k < end; k++) {
+			const value = ALPHABET_MAP.get(Option.getOrElse(Str.charAt(input, k), () => ""))
+			if (value === undefined) return null
+			chunk = chunk * 58 + value
 		}
-		while (carry > 0) {
-			bytes.push(carry & 0xff)
-			carry >>= 8
-		}
+		const len = end - i
+		const radix = len === BASE58_CHUNK_SIZE ? BASE58_CHUNK_RADIX : 58n ** BigInt(len)
+		acc = acc * radix + BigInt(chunk)
 	}
 
-	const out = new Uint8Array(zeros + bytes.length)
-	for (let i = 0; i < bytes.length; i++) out[zeros + i] = bytes[bytes.length - 1 - i] ?? 0
+	if (acc === 0n) return new Uint8Array(zeros)
+
+	const hex = acc.toString(16)
+	const padded = hex.length % 2 === 1 ? `0${hex}` : hex
+	const byteLen = padded.length / 2
+	const out = new Uint8Array(zeros + byteLen)
+	for (let i = 0; i < byteLen; i++) {
+		out[zeros + i] = Number.parseInt(Str.slice(i * 2, i * 2 + 2)(padded), 16)
+	}
 	return out
 }
 
@@ -161,11 +173,19 @@ export const encodePublicId = (prefix: PublicIdPrefix, internalId: string): stri
 	return `${prefix}_${base58Encode(bytes)}`
 }
 
+/**
+ * Upper bound on the base58 body length accepted by `decodePublicId`.
+ * Covers UUIDs (~24 chars), composite log IDs, and long client-supplied
+ * free-form IDs (such as stored session replay IDs up to ~1.5 KB UTF-8) while
+ * still rejecting arbitrarily large untrusted payloads before decoding.
+ */
+export const MAX_PUBLIC_ID_BODY_LENGTH = 2048
+
 /** Decode a `<prefix>_…` public ID back to its internal ID. Returns null on any mismatch. */
 export const decodePublicId = (prefix: PublicIdPrefix, publicId: string): string | null => {
 	if (!Str.startsWith(`${prefix}_`)(publicId)) return null
 	const body = Str.slice(prefix.length + 1)(publicId)
-	if (body.length === 0) return null
+	if (body.length === 0 || body.length > MAX_PUBLIC_ID_BODY_LENGTH) return null
 
 	const bytes = base58Decode(body)
 	if (bytes === null || bytes.length < 2) return null

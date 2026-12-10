@@ -200,7 +200,7 @@ const drifted = (body: Record<string, unknown>, observed: Record<string, unknown
 	return Arr.some(Rec.keys(body), (key) => !deepEqual(body[key], observed[key], { stripNullish: true }))
 }
 
-const toAttributes = (observed: Schema.Schema.Type<typeof WireRule>, props?: AlertRuleProps) => ({
+const toAttributes = (observed: typeof WireRule.Type, props?: AlertRuleProps) => ({
 	ruleId: observed.id,
 	name: observed.name,
 	enabled: observed.enabled,
@@ -295,7 +295,7 @@ export const AlertRuleProvider = () =>
 				}),
 				read: Effect.fn(function* ({ olds, output, fqn }) {
 					const owners = yield* ruleOwnerTags(fqn)
-					const attributes = (observed: Schema.Schema.Type<typeof WireRule>) => {
+					const attributes = (observed: typeof WireRule.Type) => {
 						const result = toAttributes(observed, olds)
 						return ownsRule(observed.tags, owners, output?.ruleId === observed.id)
 							? result

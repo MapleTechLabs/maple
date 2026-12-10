@@ -2,7 +2,9 @@ import { PrReviewFinding, type PullRequestReviewThread } from "@maple/domain/htt
 import { assert, describe, it } from "vitest"
 import {
 	capUnsourcedPrivacyCriticals,
+	findingSettlers,
 	followUpScope,
+	generatedPathsFromGitattributes,
 	latestReplies,
 	ignoredPathsInKickoff,
 	mergeSavedFindings,
@@ -14,9 +16,11 @@ import {
 	settledFindings,
 	type TrackedFinding,
 	uncheckedFixes,
+	untrustedSettlements,
 	withoutRepeats,
+	wordSettledIssues,
 } from "./findings"
-import { Array as Arr } from "effect"
+import { Array as Arr, String as Str } from "effect"
 
 const tracked = (overrides: Partial<TrackedFinding> = {}): TrackedFinding => ({
 	id: "row-1",
@@ -205,6 +209,81 @@ describe("settledFindings", () => {
 	})
 })
 
+describe("findings settled by word alone", () => {
+	const settledByWord = tracked({ status: "resolved", resolvedSha: null })
+
+	it("counts a warning a person called fixed, not one a review confirmed or a note", () => {
+		const confirmed = tracked({ id: "row-2", status: "resolved", resolvedSha: "abc" })
+		const note = tracked({ id: "row-3", status: "resolved", resolvedSha: null, severity: "info" })
+		const open = tracked({ id: "row-4" })
+		assert.deepEqual(wordSettledIssues([settledByWord, confirmed, note, open]), [settledByWord])
+	})
+
+	it("names whoever wrote the latest verdict, over whoever resolved the thread", () => {
+		const threads = [
+			thread({
+				isResolved: true,
+				resolvedBy: "carol",
+				comments: [BOT_COMMENT, reply("Fixed in c88ba3a.", "alice"), reply("Thanks!", "bob")],
+			}),
+		]
+		assert.deepEqual(
+			Arr.map(findingSettlers([settledByWord], threads), ({ settler }) => settler),
+			["alice"],
+		)
+	})
+
+	it("names whoever resolved a thread nobody answered, and nobody for a thread that is gone", () => {
+		const silent = [thread({ isResolved: true, resolvedBy: "carol" })]
+		assert.strictEqual(findingSettlers([settledByWord], silent)[0]?.settler, "carol")
+		assert.isUndefined(findingSettlers([settledByWord], [thread({ isResolved: true })])[0]?.settler)
+		assert.isUndefined(findingSettlers([settledByWord], [])[0]?.settler)
+	})
+
+	it("names nobody once a later reply reopens the finding, or the thread was not read to its end", () => {
+		const reopened = [
+			thread({
+				isResolved: true,
+				resolvedBy: "carol",
+				comments: [BOT_COMMENT, reply("Fixed.", "alice"), reply("Still broken.", "bob")],
+			}),
+		]
+		const cut = [
+			thread({
+				isResolved: true,
+				resolvedBy: "carol",
+				commentsTruncated: true,
+				comments: [BOT_COMMENT, reply("Fixed.", "alice")],
+			}),
+		]
+		assert.isUndefined(findingSettlers([settledByWord], reopened)[0]?.settler)
+		assert.isUndefined(findingSettlers([settledByWord], cut)[0]?.settler)
+	})
+
+	it("names nobody when the latest verdict sets the finding aside instead of fixing it", () => {
+		const setAside = [
+			thread({
+				isResolved: true,
+				resolvedBy: "carol",
+				comments: [BOT_COMMENT, reply("Fixed.", "alice"), reply("Won't fix.", "alice")],
+			}),
+		]
+		assert.isUndefined(findingSettlers([settledByWord], setAside)[0]?.settler)
+	})
+
+	it("trusts only someone other than the author who can push", () => {
+		const by = (settler: string | undefined) => [{ settler }]
+		const pushers = new Set(["alice", "octocat"])
+		assert.strictEqual(untrustedSettlements(by("alice"), "octocat", pushers), 0)
+		// The author vouching for their own change, in any letter case.
+		assert.strictEqual(untrustedSettlements(by("OctoCat"), "octocat", pushers), 1)
+		assert.strictEqual(untrustedSettlements(by("drive-by"), "octocat", pushers), 1)
+		assert.strictEqual(untrustedSettlements(by(undefined), "octocat", pushers), 1)
+		// With no author on record nobody can be told apart from them.
+		assert.strictEqual(untrustedSettlements(by("alice"), null, pushers), 1)
+	})
+})
+
 describe("withoutRepeats", () => {
 	const finding = (
 		line: number,
@@ -304,7 +383,113 @@ describe("pathIgnored", () => {
 	})
 })
 
+describe("generatedPathsFromGitattributes", () => {
+	it("reads the paths marked linguist-generated as ignore patterns", () => {
+		const patterns = generatedPathsFromGitattributes(
+			Arr.join(
+				[
+					"# generated",
+					"**/__parity__/** linguist-generated=true",
+					"apps/ios/openapi.json linguist-generated",
+					"/schema.json linguist-generated=true",
+					"*.snap linguist-generated",
+					"routeTree.gen.ts linguist-generated=true",
+					"docs/** linguist-documentation",
+					"!keep.ts linguist-generated",
+					"*.ts text eol=lf",
+				],
+				"\n",
+			),
+		)
+		assert.deepStrictEqual(patterns, [
+			"**/__parity__/**",
+			"apps/ios/openapi.json",
+			"schema.json",
+			"*.snap",
+			"**/routeTree.gen.ts",
+		])
+		assert.isTrue(pathIgnored("apps/web/src/native/pages/users/__parity__/analytics.html", patterns))
+		assert.isTrue(pathIgnored("apps/web/src/routeTree.gen.ts", patterns))
+		assert.isFalse(pathIgnored("apps/web/src/native/pages/users/AnalyticsView.ts", patterns))
+	})
+
+	it("leaves out a pattern the settings schema would refuse", () => {
+		const long = `${Str.repeat(200)("a")}.json`
+		assert.deepStrictEqual(generatedPathsFromGitattributes(`src/${long} linguist-generated\n`), [])
+		assert.deepStrictEqual(generatedPathsFromGitattributes(`${long} linguist-generated\n`), [])
+	})
+
+	it("marks nothing when a later line unmarks a path", () => {
+		for (const unset of ["-linguist-generated", "linguist-generated=false", "!linguist-generated"])
+			assert.deepStrictEqual(
+				generatedPathsFromGitattributes(`src/** linguist-generated\nsrc/manual.ts ${unset}\n`),
+				[],
+			)
+	})
+
+	it("ignores an unset named in a comment", () => {
+		assert.deepStrictEqual(
+			generatedPathsFromGitattributes(
+				"# Use -linguist-generated to unmark\nsrc/gen/** linguist-generated\n",
+			),
+			["src/gen/**"],
+		)
+	})
+
+	it("reads nothing from a file without generated paths", () => {
+		assert.deepStrictEqual(generatedPathsFromGitattributes("* text=auto\n"), [])
+	})
+})
+
 describe("renderFollowUp", () => {
+	it("keeps files the last pass left unread in the next pass's scope", () => {
+		const kickoff = Arr.join(
+			renderFollowUp({
+				previousSha: "abcdef1234",
+				changes: { paths: ["src/a.ts"], rewritten: false },
+				unread: ["src/b.ts", "src/a.ts"],
+				open: [],
+			}),
+			"\n",
+		)
+		assert.deepStrictEqual(followUpScope(kickoff), ["src/a.ts", "src/b.ts"])
+		assert.include(kickoff, "files the last review left unread")
+	})
+
+	it.each([
+		["changed files", 80, 1],
+		["files left unread", 1, 80],
+	])("asks for the whole diff when %s outnumber the listing", (_label, changedCount, unreadCount) => {
+		const kickoff = Arr.join(
+			renderFollowUp({
+				previousSha: "abcdef1234",
+				changes: {
+					paths: Arr.makeBy(changedCount, (i) => `src/changed-${i}.ts`),
+					rewritten: false,
+				},
+				unread: Arr.makeBy(unreadCount, (i) => `src/unread-${i}.ts`),
+				open: [],
+			}),
+			"\n",
+		)
+		// No scope: every reviewed file is due, the changed ones and the unread ones alike.
+		assert.isUndefined(followUpScope(kickoff))
+		assert.include(kickoff, "review the whole diff")
+	})
+
+	it("is not 'nothing changed' while an unread file is still due", () => {
+		const kickoff = Arr.join(
+			renderFollowUp({
+				previousSha: "abcdef1234",
+				changes: { paths: [], rewritten: false },
+				unread: ["src/b.ts"],
+				open: [],
+			}),
+			"\n",
+		)
+		assert.deepStrictEqual(followUpScope(kickoff), ["src/b.ts"])
+	})
+
 	it("names the changed files and the open handles, and asks for a judgement per finding", () => {
 		const text = Arr.join(
 			renderFollowUp({
@@ -339,7 +524,7 @@ describe("renderFollowUp", () => {
 			previousSha: "abcdef1234",
 			changes: { paths: ["src/a.ts"], rewritten: false },
 			open: [],
-			recheck: true,
+			recheck: "defect",
 		})
 		assert.include(Arr.join(followUp, "\n"), "review the whole diff")
 		assert.isUndefined(followUpScope(Arr.join(["Review pull request #7.", ...followUp], "\n")))
@@ -410,9 +595,11 @@ describe("followUpScope", () => {
 		assert.isUndefined(followUpScope(kickoff(undefined, true)))
 	})
 
-	it("reads back the listed files when the list is cut", () => {
+	it("names no scope when more files changed than the list holds, so every file is due", () => {
 		const paths = Array.from({ length: 70 }, (_, i) => `src/f${i}.ts`)
-		assert.deepEqual(followUpScope(kickoff(paths)), paths.slice(0, 60))
+		assert.isUndefined(followUpScope(kickoff(paths)))
+		const listed = paths.slice(0, 60)
+		assert.deepEqual(followUpScope(kickoff(listed)), listed)
 	})
 
 	it("is empty when nothing changed and undefined when the kickoff names no scope", () => {

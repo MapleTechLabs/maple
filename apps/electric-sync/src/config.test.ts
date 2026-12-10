@@ -10,7 +10,7 @@ const build = (env: Record<string, string>) =>
 		Effect.exit,
 	)
 
-const SELF_HOSTED = { MAPLE_ROOT_PASSWORD: "root-password" }
+const SELF_HOSTED = { MAPLE_ROOT_PASSWORD: "test-root-password" }
 
 describe("SyncConfig", () => {
 	it.effect("reads the Electric upstream and defaults the auth mode to self-hosted", () =>
@@ -42,7 +42,6 @@ describe("SyncConfig", () => {
 			const exit = yield* build({
 				...SELF_HOSTED,
 				ELECTRIC_URL: "http://electric:3000",
-				ELECTRIC_SOURCE_ID: "src_1",
 				ELECTRIC_SECRET: "sh_secret",
 			})
 			assert.isTrue(Exit.isSuccess(exit))
@@ -85,6 +84,28 @@ describe("SyncConfig", () => {
 		Effect.gen(function* () {
 			const exit = yield* build({ MAPLE_AUTH_MODE: "clerk", CLERK_SECRET_KEY: "sk_test_1" })
 			assert.isTrue(Exit.isSuccess(exit))
+		}),
+	)
+
+	it.effect("trims MAPLE_AUTH_MODE and defaults blank to self_hosted", () =>
+		Effect.gen(function* () {
+			const clerk = yield* build({ MAPLE_AUTH_MODE: "  CLERK  ", CLERK_SECRET_KEY: "sk_test_1" })
+			assert.isTrue(Exit.isSuccess(clerk))
+			if (Exit.isSuccess(clerk)) assert.strictEqual(clerk.value.MAPLE_AUTH_MODE, "clerk")
+
+			const blank = yield* build({ ...SELF_HOSTED, MAPLE_AUTH_MODE: "   " })
+			assert.isTrue(Exit.isSuccess(blank))
+			if (Exit.isSuccess(blank)) assert.strictEqual(blank.value.MAPLE_AUTH_MODE, "self_hosted")
+		}),
+	)
+
+	it.effect("fails at boot on an unknown non-empty MAPLE_AUTH_MODE", () =>
+		Effect.gen(function* () {
+			const typo = yield* build({ ...SELF_HOSTED, MAPLE_AUTH_MODE: "clrek" })
+			assert.isTrue(Exit.isFailure(typo))
+
+			const hyphenated = yield* build({ ...SELF_HOSTED, MAPLE_AUTH_MODE: "self-hosted" })
+			assert.isTrue(Exit.isFailure(hyphenated))
 		}),
 	)
 })

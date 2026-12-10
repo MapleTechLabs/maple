@@ -136,6 +136,7 @@ const railwayFailure = (
 					error.retryAfterSeconds === undefined ? undefined : error.retryAfterSeconds * 1000,
 			}
 		case "upstream":
+		case "invalid_response":
 			return { _tag: "Upstream", message: error.message }
 	}
 }

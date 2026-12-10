@@ -22,6 +22,12 @@ const SUBSCRIPTIONS_SERVICE = "Subscriptions"
 
 const dayOf = (timestamp: string): string => Str.slice(0, 10)(timestamp)
 
+/** A usage row's zone by name, as plan fees name theirs; its id when no name came with it, else "". */
+const zoneOf = (item: UsageRow): string => {
+	const name = item.ZoneName ?? ""
+	return name !== "" ? name : (item.ZoneId ?? "")
+}
+
 const inWindow = (day: string, window: CostPullWindow): boolean =>
 	day >= window.startDay && day <= window.endDay
 
@@ -53,6 +59,7 @@ export const toUsageRows = (
 			dayOf(item.ChargePeriodStart),
 			item.ServiceFamilyName ?? "",
 			item.ServiceName,
+			zoneOf(item),
 			item.BillingCurrency,
 		]),
 	)
@@ -68,8 +75,9 @@ export const toUsageRows = (
 			serviceCategory: FAMILY_CATEGORIES.get(family) ?? OTHER_CATEGORY,
 			usageType: first.ServiceName,
 			region: "global",
-			resourceId: "",
-			resourceType: "",
+			// The zone a charge is billed to is the resource it can be linked to a service by, as a plan fee's is.
+			resourceId: zoneOf(first),
+			resourceType: zoneOf(first) === "" ? "" : "zone",
 			serviceName: "",
 			chargeCategory: "usage",
 			basis: "billed",

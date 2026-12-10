@@ -1,0 +1,694 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { Command, Mount, Subscription, UiSchema, type View } from "effect/ui"
+import { Html } from "effect/ui/html"
+import { summarizeClockSkew } from "@maple/ui/lib/span-tree"
+import { Array as Arr, Option, Schema, Stream, String as Str } from "effect"
+import {
+	collectAllCollapsibleIds,
+	collectDescendantParentIds,
+	computeCollapseOneLevel,
+	computeDefaultExpandedSpanIds,
+	computeExpandOneLevel,
+} from "../../traces/auto-collapse"
+import { clampViewport, viewportBounds } from "../../traces/clamp-viewport"
+import { colorByFieldId, colorByFromId } from "../../traces/color-by"
+import {
+	barsOf,
+	colorByEntries,
+	colorByOf,
+	colorBySelectLabel,
+	effectiveSidebarWidth,
+	tickLeft,
+} from "../../traces/timeline/derive"
+import {
+	type Bar,
+	collectParentIdsByLevel,
+	computeSearchMatches,
+	computeTimeAxisTicks,
+	countSpans,
+	defaultViewport,
+	ROW_PITCH,
+	traceBounds,
+	virtualRange,
+} from "../../traces/timeline/layout"
+import { Viewport } from "../../traces/timeline/model"
+import { SpanEvents, TraceData, toSpanNode, toSpanNodes } from "../../traces/trace-data"
+import {
+	SIDEBAR_WIDTH_DEFAULT,
+	SIDEBAR_WIDTH_MAX,
+	SIDEBAR_WIDTH_MIN,
+} from "../../traces/trace-timeline-types"
+import { EmptyMessage } from "../Empty"
+import { Select, selectLabelId, SelectView } from "../Select"
+import { HStack, VStack } from "../Stack"
+import { styleText } from "../style-text"
+import { Typography } from "../Typography"
+import {
+	type TimelineChromeState,
+	TimelineMinimap,
+	TimelineSearchBar,
+	TimelineTimeAxis,
+	TimelineToolbar,
+	type ToolbarIds,
+} from "./TimelineChrome"
+import { TimelineFooter, TimelineShortcuts } from "./TimelineFooter"
+import {
+	FocusTimelineSearch,
+	MeasureTimelineBody,
+	ReadSidebarWidth,
+	ScrollTimelineToRow,
+	TrackTimelineKeys,
+} from "./TimelineMounts"
+import { TimelineRow, type TimelineRowEvents } from "./TimelineRow"
+
+// The Timeline tab of the trace detail page (Effect UI), as `../../traces/timeline`: rows on a
+// zoomable time scale with search, keyboard navigation, a minimap and a color-by picker. The page
+// owns the selection and the color scheme: the timeline asks for changes (`SelectedSpan`,
+// `ChangedColorBy`) and follows `selectedSpanId` and `colorBy`, scrolling a new selection into view.
+
+export const TimelineProps = Schema.Struct({
+	trace: TraceData,
+	traceStartTime: Schema.String,
+	selectedSpanId: Schema.NullOr(Schema.String),
+	/** A `colorByFieldId` (`preset:service`). */
+	colorBy: Schema.String,
+	spanEvents: Schema.NullOr(SpanEvents),
+	/** Prefix for Base UI style ids (tooltip and select triggers). */
+	idPrefix: Schema.String,
+})
+export type TimelineProps = typeof TimelineProps.Type
+
+export const TimelineModel = Schema.Struct({
+	viewport: Viewport,
+	/** Expanded parents, keyboard focus, search. */
+	expandedSpanIds: Schema.Array(Schema.String),
+	focusedIndex: Schema.NullOr(Schema.Number),
+	searchQuery: Schema.String,
+	/** 1-based current search match; 0 = none active. */
+	matchCursor: Schema.Number,
+	/** The selection the scroll has caught up with. */
+	selectedSpanId: Schema.NullOr(Schema.String),
+	/** The stored label-column width. */
+	sidebarWidth: Schema.Number,
+	/** The body scroller's content box and scroll offset. */
+	scrollerWidth: Schema.Number,
+	scrollerHeight: Schema.Number,
+	scrollTop: Schema.Number,
+	hoveredSpanId: Schema.NullOr(Schema.String),
+	isShowingShortcuts: Schema.Boolean,
+})
+export type TimelineModel = typeof TimelineModel.Type
+
+export const TimelineMessage = UiSchema.TaggedEnum({
+	CompletedReadSidebarWidth: { width: Schema.NullOr(Schema.Number) },
+	MeasuredScroller: { width: Schema.Number, height: Schema.Number },
+	ScrolledBody: { scrollTop: Schema.Number },
+	ChangedSearch: { query: Schema.String },
+	ClickedClearSearch: {},
+	PressedSearchKey: { key: Schema.String, isShift: Schema.Boolean },
+	PressedTimelineKey: { key: Schema.String, isShift: Schema.Boolean },
+	ClickedRow: { spanId: Schema.String },
+	DoubleClickedRow: { spanId: Schema.String },
+	ClickedToggleCollapse: { spanId: Schema.String },
+	/** ⌥-click: the whole subtree opens or closes with the span. */
+	AltClickedToggleCollapse: { spanId: Schema.String },
+	EnteredRow: { spanId: Schema.String },
+	LeftRow: { spanId: Schema.String },
+	ClickedCollapseOneLevel: {},
+	ClickedExpandOneLevel: {},
+	ClickedCollapseAll: {},
+	ClickedExpandAll: {},
+	ClickedFit: {},
+	ClickedShortcuts: {},
+	ClickedCloseShortcuts: {},
+	/** A color-by option picked (`colorByFieldId`). */
+	PickedColorBy: { colorBy: Schema.String },
+	ChangedSelection: { spanId: Schema.NullOr(Schema.String) },
+})
+export type TimelineMessage = typeof TimelineMessage.Type
+
+export const TimelineEvents = UiSchema.TaggedEnum({
+	SelectedSpan: { spanId: Schema.String },
+	ChangedColorBy: { colorBy: Schema.String },
+})
+export type TimelineEvents = typeof TimelineEvents.Type
+
+const TimelineDef = Html.component({
+	name: "Timeline",
+	props: TimelineProps,
+	model: TimelineModel,
+	message: TimelineMessage,
+	events: TimelineEvents,
+})
+
+/** What the timeline knows of its trace, worked out once per trace. */
+type TraceFacts = Readonly<{
+	services: ReadonlyArray<string>
+	totalSpanCount: number
+	hasSkew: boolean
+	traceStartMs: number
+	traceEndMs: number
+}>
+
+const factsCache = new WeakMap<TraceData, Map<string, TraceFacts>>()
+
+const factsOf = (props: TimelineProps): TraceFacts => {
+	const byStart = factsCache.get(props.trace) ?? new Map<string, TraceFacts>()
+	const cached = byStart.get(props.traceStartTime)
+	if (cached !== undefined) return cached
+	const { trace } = props
+	const bounds = traceBounds(trace.rootSpans, props.traceStartTime, trace.totalDurationMs)
+	const facts: TraceFacts = {
+		services: [...new Set(Arr.map(trace.spans, (span) => span.serviceName))],
+		totalSpanCount: countSpans(trace.rootSpans),
+		hasSkew: summarizeClockSkew(toSpanNodes(trace.rootSpans)) !== null,
+		...bounds,
+	}
+	byStart.set(props.traceStartTime, facts)
+	factsCache.set(props.trace, byStart)
+	return facts
+}
+
+type State = Readonly<{ model: TimelineModel; props: TimelineProps }>
+
+const barsFor = ({ model, props }: State) =>
+	barsOf({
+		rootSpans: props.trace.rootSpans,
+		expandedSpanIds: model.expandedSpanIds,
+		colorBy: props.colorBy,
+		traceStartMs: factsOf(props).traceStartMs,
+	})
+
+const indexIn = (bars: ReadonlyArray<Bar>, spanId: string): number =>
+	Option.getOrElse(
+		Arr.findFirstIndex(bars, (bar) => bar.span.spanId === spanId),
+		() => -1,
+	)
+
+const clamped = (state: State, viewport: Viewport): Viewport => {
+	const { traceStartMs, traceEndMs } = factsOf(state.props)
+	return clampViewport(viewport, traceStartMs, traceEndMs)
+}
+
+/** Zooms to the span with 10% padding. TODO(animation): ease it; applied at once here. */
+const zoomedTo = (state: State, startMs: number, endMs: number): Viewport => {
+	const padding = Math.max((endMs - startMs) * 0.1, 0.001)
+	return clamped(state, { startMs: startMs - padding, endMs: endMs + padding })
+}
+
+const fitted = (state: State): Viewport => {
+	const { traceStartMs, traceEndMs } = factsOf(state.props)
+	const { loMs, hiMs } = viewportBounds(traceStartMs, traceEndMs)
+	return clamped(state, { startMs: loMs, endMs: hiMs })
+}
+
+/** Cursor-anchored zoom (the viewport centre: the pointer is not tracked yet) and pan. */
+const zoomedBy = (state: State, factor: number): Viewport => {
+	const { startMs, endMs } = state.model.viewport
+	const center = (startMs + endMs) / 2
+	const next = (endMs - startMs) / factor
+	return clamped(state, { startMs: center - next / 2, endMs: center + next / 2 })
+}
+
+const pannedBy = (state: State, fraction: number): Viewport => {
+	const { startMs, endMs } = state.model.viewport
+	const delta = (endMs - startMs) * fraction
+	return clamped(state, { startMs: startMs + delta, endMs: endMs + delta })
+}
+
+/** `wholeSubtree` drags every descendant parent to the node's new state. */
+const toggled = (state: State, spanId: string, wholeSubtree: boolean): ReadonlyArray<string> => {
+	const next = new Set(state.model.expandedSpanIds)
+	const isExpanding = !next.has(spanId)
+	const bar = Arr.findFirst(barsFor(state), (candidate) => candidate.span.spanId === spanId)
+	const descendants =
+		wholeSubtree && Option.isSome(bar) ? collectDescendantParentIds(toSpanNode(bar.value.span)) : []
+	Arr.forEach([spanId, ...descendants], (id) => (isExpanding ? next.add(id) : next.delete(id)))
+	return [...next]
+}
+
+const oneLevelOpened = ({ model, props }: State): ReadonlyArray<string> => [
+	...computeExpandOneLevel(new Set(model.expandedSpanIds), collectParentIdsByLevel(props.trace.rootSpans)),
+]
+
+const oneLevelClosed = ({ model, props }: State): ReadonlyArray<string> => [
+	...computeCollapseOneLevel(
+		new Set(model.expandedSpanIds),
+		collectParentIdsByLevel(props.trace.rootSpans),
+	),
+]
+
+/** The picker's value: `colorByFieldId`, the default when the stored one does not parse. */
+const colorBySelectValue = (colorBy: string): string => colorByFieldId(colorByOf(colorBy))
+
+const COLOR_BY_SELECT_ID = "trace-timeline-color-by"
+
+const toolbarIds = (prefix: string): ToolbarIds => ({
+	depth: [
+		`${prefix}-collapse-one`,
+		`${prefix}-expand-one`,
+		`${prefix}-collapse-all`,
+		`${prefix}-expand-all`,
+	],
+	fit: `${prefix}-fit`,
+	skew: `${prefix}-skew`,
+	colorBy: `${prefix}-color-by`,
+})
+
+const ROW_EVENTS: TimelineRowEvents<TimelineMessage> = {
+	clickedRow: (spanId) => TimelineMessage.ClickedRow({ spanId }),
+	doubleClickedRow: (spanId) => TimelineMessage.DoubleClickedRow({ spanId }),
+	enteredRow: (spanId) => TimelineMessage.EnteredRow({ spanId }),
+	leftRow: (spanId) => TimelineMessage.LeftRow({ spanId }),
+	clickedToggle: (spanId, isWholeSubtree) =>
+		isWholeSubtree
+			? TimelineMessage.AltClickedToggleCollapse({ spanId })
+			: TimelineMessage.ClickedToggleCollapse({ spanId }),
+}
+
+// Primitive args so `h.lazy` reuses an unchanged row; `top` is an arg, so a reused row never moves.
+const PlacedRow = (
+	h: Html.H<TimelineMessage>,
+	bar: Bar,
+	top: number,
+	isSelected: boolean,
+	isFocused: boolean,
+	isHovered: boolean,
+	isDimmed: boolean,
+	isMatched: boolean,
+	showService: boolean,
+	events: SpanEvents[string] | undefined,
+	leftPct: number,
+	rightPct: number,
+	idPrefix: string,
+) =>
+	TimelineRow(
+		h,
+		bar,
+		{
+			top,
+			isSelected,
+			isFocused,
+			isHovered,
+			isDimmed,
+			isMatched,
+			showService,
+			events,
+			leftPct,
+			rightPct,
+			markerId: (marker) => `${idPrefix}-event-${bar.span.spanId}-${marker}`,
+		},
+		ROW_EVENTS,
+	)
+
+const AlignedStrip = <const C extends View.Children<TimelineMessage>>(
+	h: Html.H<TimelineMessage>,
+	spacerClass: string,
+	rowClass: string,
+	cellClass: string,
+	child: C,
+) =>
+	h.div
+		.class(rowClass)
+		.children(
+			h.div.attrs({ class: spacerClass, style: styleText({ width: "var(--sidebar-w)" }) }),
+			h.div.class(cellClass).children(child),
+		)
+
+const Body = (
+	h: Html.H<TimelineMessage>,
+	model: TimelineModel,
+	props: TimelineProps,
+	chrome: TimelineChromeState,
+	services: ReadonlyArray<string>,
+	sidebarWidth: number,
+	bars: ReadonlyArray<Bar>,
+	matches: ReadonlySet<string>,
+	ticks: ReadonlyArray<number>,
+) => {
+	const isSearchActive = Str.trim(model.searchQuery).length > 0
+	const visible = model.viewport.endMs - model.viewport.startMs
+	const vp0 = model.viewport.startMs - chrome.traceStartMs
+	const k = 100 / visible
+	const rows = Arr.flatMap(virtualRange(bars.length, model.scrollTop, model.scrollerHeight), (index) => {
+		const bar = bars[index]
+		if (bar === undefined) return []
+		const spanId = bar.span.spanId
+		const isMatched = isSearchActive && matches.has(spanId)
+		return [
+			h.lazy(
+				PlacedRow,
+				bar,
+				index * ROW_PITCH,
+				props.selectedSpanId === spanId,
+				model.focusedIndex === index,
+				model.hoveredSpanId === spanId,
+				isSearchActive && !isMatched,
+				isMatched,
+				services.length > 1,
+				props.spanEvents?.[spanId],
+				(bar.offsetStartMs - vp0) * k,
+				(bar.offsetEndMs - vp0) * k,
+				props.idPrefix,
+			),
+		]
+	})
+	return HStack(h, { align: "stretch", grow: true, className: "relative min-h-0" }).children(
+		h.div
+			.attrs({
+				class: "flex-1 overflow-auto select-none ",
+				style: styleText({ "scrollbar-gutter": "stable" }),
+			})
+			.on("scroll", ({ top }) => TimelineMessage.ScrolledBody({ scrollTop: top }))
+			.onMount(
+				MeasureTimelineBody().pipe(
+					Mount.map(({ width, height }) => TimelineMessage.MeasuredScroller({ width, height })),
+				),
+			)
+			.children(
+				h.div
+					.attrs({
+						class: "relative w-full",
+						style: styleText({
+							height: `${bars.length * ROW_PITCH}px`,
+							"--vp0": String(vp0),
+							"--vpk": String(visible > 0 ? 100 / visible : 0),
+						}),
+					})
+					.children(
+						h.div
+							.attrs({
+								"aria-hidden": "true",
+								class: "pointer-events-none absolute inset-y-0 right-0 z-0",
+								style: styleText({ left: "var(--sidebar-w)" }),
+							})
+							.children(
+								Arr.map(ticks, (offset) =>
+									h.span.attrs({
+										class: "pointer-events-none absolute inset-y-0 w-px bg-border-subtle",
+										style: styleText({ left: tickLeft(offset, chrome) }),
+									}),
+								),
+							),
+						...rows,
+					),
+			),
+		h.div.attrs({
+			"aria-orientation": "vertical",
+			class: "absolute top-0 bottom-0 z-30 w-1 -ml-0.5 cursor-col-resize bg-transparent hover:bg-primary-a3 active:bg-primary-a3 pointer-coarse:hidden",
+			role: "separator",
+			style: styleText({ left: `${sidebarWidth}px` }),
+		}),
+		h.div
+			.attrs({
+				class: "pointer-events-none absolute top-0 bottom-0 left-0 z-20 w-px bg-foreground/40",
+				style: styleText({ display: "none" }),
+			})
+			.children(
+				h.span.class(
+					"absolute top-1 whitespace-nowrap bg-surface-float backdrop-blur-sm px-1 font-mono text-4xs leading-3 text-muted-foreground",
+				),
+			),
+	)
+}
+
+/** A small Select whose trigger reads "Color: Service". */
+const ColorByPicker = (h: Html.H<TimelineMessage>, props: TimelineProps) => {
+	const entries = colorByEntries(props.trace.rootSpans)
+	return Select(h, {
+		props: { id: COLOR_BY_SELECT_ID, value: colorBySelectValue(props.colorBy), entries },
+		onEmit: { ChangedValue: ({ value }) => TimelineMessage.PickedColorBy({ colorBy: value }) },
+		view: (select) =>
+			h.span.class("contents").children(
+				SelectView(h, select, {
+					entries,
+					size: "sm",
+					labelledBy: selectLabelId(COLOR_BY_SELECT_ID),
+					className: "h-5 min-w-0 text-3xs gap-1 px-2 py-0 rounded-md",
+					leading: [Typography(h, { tone: "muted" }).children("Color:")],
+					renderValue: (value) => [colorBySelectLabel(value)],
+					renderItem: (option) =>
+						Str.startsWith("span:")(option.value)
+							? [Typography(h, { mono: true }).children(option.label)]
+							: Str.startsWith("resource:")(option.value)
+								? [
+										h.span.class("text-muted-foreground mr-1").children("R:"),
+										Typography(h, { mono: true }).children(option.label),
+									]
+								: [option.label],
+				}),
+			),
+	})
+}
+
+/** Escape: close the shortcuts, else clear the search, else drop the keyboard focus. */
+const escapeFields = (model: TimelineModel): Partial<TimelineModel> =>
+	model.isShowingShortcuts
+		? { isShowingShortcuts: false }
+		: model.searchQuery !== ""
+			? { searchQuery: "", matchCursor: 0 }
+			: { focusedIndex: null }
+
+const focusOn = (index: number | null) => (index === null ? [] : [ScrollTimelineToRow.make({ index })])
+
+/** The timeline: `Timeline(h, { props, onEmit: { SelectedSpan, ChangedColorBy } })`. */
+export const Timeline = TimelineDef.make({
+	init: ($) => {
+		const { props } = $
+		const facts = factsOf(props)
+		const expanded = computeDefaultExpandedSpanIds(
+			toSpanNodes(props.trace.rootSpans),
+			props.selectedSpanId === null ? {} : { keepVisibleSpanId: props.selectedSpanId },
+		)
+		const model: TimelineModel = {
+			viewport: defaultViewport(facts.traceStartMs, facts.traceEndMs),
+			expandedSpanIds: [...expanded],
+			focusedIndex: null,
+			searchQuery: "",
+			matchCursor: 0,
+			selectedSpanId: props.selectedSpanId,
+			sidebarWidth: SIDEBAR_WIDTH_DEFAULT,
+			scrollerWidth: 0,
+			scrollerHeight: 0,
+			scrollTop: 0,
+			hoveredSpanId: null,
+			isShowingShortcuts: false,
+		}
+		const selectedIndex =
+			props.selectedSpanId === null ? -1 : indexIn(barsFor({ model, props }), props.selectedSpanId)
+		return $.set(model)
+			.run(
+				ReadSidebarWidth.make().pipe(
+					Command.map((width) => TimelineMessage.CompletedReadSidebarWidth({ width })),
+				),
+			)
+			.run(...focusOn(selectedIndex >= 0 ? selectedIndex : null))
+	},
+	update: {
+		CompletedReadSidebarWidth: ($, { width }) =>
+			$.evolve({
+				sidebarWidth:
+					width === null
+						? SIDEBAR_WIDTH_DEFAULT
+						: Math.max(SIDEBAR_WIDTH_MIN, Math.min(SIDEBAR_WIDTH_MAX, width)),
+			}),
+		MeasuredScroller: ($, { width, height }) =>
+			$.evolve({ scrollerWidth: width, scrollerHeight: height }),
+		ScrolledBody: ($, { scrollTop }) =>
+			scrollTop === $.model.scrollTop ? $.model : $.evolve({ scrollTop }),
+		// A new query resets the match cursor (`setMatchCursor(0)` on `searchQuery`).
+		ChangedSearch: ($, { query }) => $.evolve({ searchQuery: query, matchCursor: 0 }),
+		ClickedClearSearch: ($) => $.evolve({ searchQuery: "", matchCursor: 0 }),
+		PressedSearchKey: ($, { key, isShift }) => {
+			if (key === "Escape") return $.evolve(escapeFields($.model))
+			if (key !== "Enter") return $.model
+			// Enter / Shift+Enter: cycle the matches, focusing each row.
+			const bars = barsFor($)
+			const matches = computeSearchMatches(bars, $.model.searchQuery)
+			const rows = Arr.flatMap(bars, (bar, index) => (matches.has(bar.span.spanId) ? [index] : []))
+			const n = rows.length
+			if (n === 0) return $.model
+			const direction = isShift ? -1 : 1
+			const cursor = $.model.matchCursor
+			const next = cursor === 0 ? (direction === 1 ? 1 : n) : ((cursor - 1 + direction + n) % n) + 1
+			const index = rows[next - 1] ?? 0
+			return $.evolve({ matchCursor: next, focusedIndex: index }).run(...focusOn(index))
+		},
+		PressedTimelineKey: ($, { key, isShift }) => {
+			const bars = barsFor($)
+			const focused = $.model.focusedIndex === null ? undefined : bars[$.model.focusedIndex]
+			const focus = (index: number) => $.evolve({ focusedIndex: index }).run(...focusOn(index))
+			switch (Str.toLowerCase(key)) {
+				case "arrowdown":
+					return focus(
+						$.model.focusedIndex === null
+							? 0
+							: Math.min($.model.focusedIndex + 1, bars.length - 1),
+					)
+				case "arrowup":
+					return focus($.model.focusedIndex === null ? 0 : Math.max(0, $.model.focusedIndex - 1))
+				case "arrowright":
+					return focused?.hasChildren === true && focused.isCollapsed
+						? $.evolve({ expandedSpanIds: toggled($, focused.span.spanId, false) })
+						: $.model
+				case "arrowleft":
+					return focused?.hasChildren === true && !focused.isCollapsed
+						? $.evolve({ expandedSpanIds: toggled($, focused.span.spanId, false) })
+						: $.model
+				case "enter":
+				case " ":
+					return focused === undefined
+						? $.model
+						: $.emit(TimelineEvents.SelectedSpan({ spanId: focused.span.spanId }))
+				case "w":
+				case "+":
+				case "=":
+					return $.evolve({ viewport: zoomedBy($, isShift ? 2 : 1.4) })
+				case "s":
+				case "-":
+				case "_":
+					return $.evolve({ viewport: zoomedBy($, isShift ? 0.5 : 1 / 1.4) })
+				case "a":
+					return $.evolve({ viewport: pannedBy($, isShift ? -0.4 : -0.15) })
+				case "d":
+					return $.evolve({ viewport: pannedBy($, isShift ? 0.4 : 0.15) })
+				case "e":
+					return $.evolve({ expandedSpanIds: isShift ? oneLevelClosed($) : oneLevelOpened($) })
+				case "f": {
+					const target =
+						focused ??
+						($.props.selectedSpanId === null
+							? undefined
+							: Option.getOrUndefined(
+									Arr.findFirst(bars, (bar) => bar.span.spanId === $.props.selectedSpanId),
+								))
+					return $.evolve({
+						viewport:
+							target === undefined ? fitted($) : zoomedTo($, target.startMs, target.endMs),
+					})
+				}
+				case "/":
+					return $.run(FocusTimelineSearch.make())
+				case "?":
+					return $.evolve({ isShowingShortcuts: (isShowing) => !isShowing })
+				case "escape":
+					return $.evolve(escapeFields($.model))
+				default:
+					return $.model
+			}
+		},
+		ClickedRow: ($, { spanId }) => $.emit(TimelineEvents.SelectedSpan({ spanId })),
+		DoubleClickedRow: ($, { spanId }) =>
+			Option.match(
+				Arr.findFirst(barsFor($), (bar) => bar.span.spanId === spanId),
+				{
+					onNone: () => $.model,
+					onSome: (bar) => $.evolve({ viewport: zoomedTo($, bar.startMs, bar.endMs) }),
+				},
+			),
+		ClickedToggleCollapse: ($, { spanId }) => $.evolve({ expandedSpanIds: toggled($, spanId, false) }),
+		AltClickedToggleCollapse: ($, { spanId }) => $.evolve({ expandedSpanIds: toggled($, spanId, true) }),
+		EnteredRow: ($, { spanId }) =>
+			spanId === $.model.hoveredSpanId ? $.model : $.evolve({ hoveredSpanId: spanId }),
+		LeftRow: ($, { spanId }) =>
+			spanId === $.model.hoveredSpanId ? $.evolve({ hoveredSpanId: null }) : $.model,
+		ClickedCollapseOneLevel: ($) => $.evolve({ expandedSpanIds: oneLevelClosed($) }),
+		ClickedExpandOneLevel: ($) => $.evolve({ expandedSpanIds: oneLevelOpened($) }),
+		ClickedCollapseAll: ($) => $.evolve({ expandedSpanIds: [] }),
+		ClickedExpandAll: ($) =>
+			$.evolve({
+				expandedSpanIds: [...collectAllCollapsibleIds(toSpanNodes($.props.trace.rootSpans))],
+			}),
+		ClickedFit: ($) => $.evolve({ viewport: fitted($) }),
+		ClickedShortcuts: ($) => $.evolve({ isShowingShortcuts: (isShowing) => !isShowing }),
+		ClickedCloseShortcuts: ($) => $.evolve({ isShowingShortcuts: false }),
+		PickedColorBy: ($, { colorBy }) =>
+			colorBy === $.props.colorBy || colorByFromId(colorBy) === undefined
+				? $.model
+				: $.emit(TimelineEvents.ChangedColorBy({ colorBy })),
+		// The page changed the selection: scroll the new span into view (no-op when hidden).
+		ChangedSelection: ($, { spanId }) => {
+			if (spanId === $.model.selectedSpanId) return $.model
+			const index = spanId === null ? -1 : indexIn(barsFor($), spanId)
+			return $.evolve({ selectedSpanId: spanId }).run(...focusOn(index >= 0 ? index : null))
+		},
+	},
+	subscriptions: ($) => [
+		Subscription.make("TimelineSelection", $.props.selectedSpanId ?? "", (spanId) =>
+			Stream.make(TimelineMessage.ChangedSelection({ spanId: spanId === "" ? null : spanId })),
+		),
+	],
+	view: (h, model) => {
+		const props = h.props
+		if (props.trace.rootSpans.length === 0)
+			return EmptyMessage(h, { bordered: true, className: "p-8" }).children(
+				"No spans found for this trace",
+			)
+		const facts = factsOf(props)
+		const sidebarWidth = effectiveSidebarWidth(model)
+		const bars = barsFor({ model, props })
+		const matches = computeSearchMatches(bars, model.searchQuery)
+		const { ticks, intervalMs } = computeTimeAxisTicks(
+			model.viewport,
+			facts.traceStartMs,
+			Math.max(0, model.scrollerWidth - sidebarWidth),
+		)
+		const chrome: TimelineChromeState = {
+			searchQuery: model.searchQuery,
+			matchCursor: model.matchCursor,
+			rootSpans: props.trace.rootSpans,
+			traceStartMs: facts.traceStartMs,
+			traceEndMs: facts.traceEndMs,
+			viewport: model.viewport,
+			colorBy: props.colorBy,
+			totalSpanCount: facts.totalSpanCount,
+			hasSkew: facts.hasSkew,
+		}
+		return VStack(h, { className: "@container/timeline border h-full outline-none relative" })
+			.attrs({ style: styleText({ "--sidebar-w": `${sidebarWidth}px` }), tabindex: "0" })
+			.onMount(
+				TrackTimelineKeys().pipe(
+					Mount.map(({ key, isShift }) => TimelineMessage.PressedTimelineKey({ key, isShift })),
+				),
+			)
+			.children(
+				TimelineSearchBar(h, chrome, matches.size, bars.length, {
+					changedSearch: (query) => TimelineMessage.ChangedSearch({ query }),
+					pressedSearchKey: (key, isShift) => TimelineMessage.PressedSearchKey({ key, isShift }),
+					clickedClearSearch: TimelineMessage.ClickedClearSearch(),
+				}),
+				TimelineToolbar(
+					h,
+					chrome,
+					bars.length,
+					toolbarIds(props.idPrefix),
+					{
+						clickedCollapseOneLevel: TimelineMessage.ClickedCollapseOneLevel(),
+						clickedExpandOneLevel: TimelineMessage.ClickedExpandOneLevel(),
+						clickedCollapseAll: TimelineMessage.ClickedCollapseAll(),
+						clickedExpandAll: TimelineMessage.ClickedExpandAll(),
+						clickedFit: TimelineMessage.ClickedFit(),
+					},
+					[ColorByPicker(h, props)],
+				),
+				AlignedStrip(
+					h,
+					"shrink-0 border-b border-r border-border bg-surface-faint",
+					"flex shrink-0",
+					"flex-1 min-w-0",
+					[TimelineMinimap(h, chrome, TimelineMessage.ClickedFit())],
+				),
+				AlignedStrip(
+					h,
+					"shrink-0 border-r border-border",
+					"flex border-b border-border shrink-0",
+					"flex-1 min-w-0 relative bg-background",
+					[TimelineTimeAxis(h, chrome, ticks, intervalMs)],
+				),
+				Body(h, model, props, chrome, facts.services, sidebarWidth, bars, matches, ticks),
+				TimelineFooter(h, facts.services, TimelineMessage.ClickedShortcuts()),
+				model.isShowingShortcuts && TimelineShortcuts(h, TimelineMessage.ClickedCloseShortcuts()),
+			)
+	},
+})

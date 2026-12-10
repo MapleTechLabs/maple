@@ -3,6 +3,7 @@
 // removing it removes the source. A provider checks its credential with its vendor before saving.
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { CostConnections, CostSources } from "@maple/db/tables"
+import { CostConnectionPersistenceError, CostConnectionValidationError } from "@maple/domain/http"
 import type { OrgId, UserId } from "@maple/primitives"
 import { Clock, Context, Effect, Layer, Option, Redacted, Schema } from "effect"
 import { randomUUID } from "node:crypto"
@@ -24,6 +25,13 @@ export class CostConnectionStoreError extends Schema.TaggedError<CostConnectionS
 ) {}
 
 const secretFailed = (message: string) => new CostConnectionStoreError({ message, reason: "secret" })
+
+/** Shared validation error helper for pasted-credential cost connection services. */
+export const refused = (message: string) => new CostConnectionValidationError({ message })
+
+/** Shared `CostConnectionStoreError -> CostConnectionPersistenceError` mapper. */
+export const toPersistenceError = (error: CostConnectionStoreError) =>
+	new CostConnectionPersistenceError({ message: error.message })
 
 /** A failed `load`, as what the sync does next: a credential that will not open needs replacing. */
 export const loadFailureOf =
@@ -64,6 +72,11 @@ export interface CostConnectionStoreApi {
 		orgId: OrgId,
 		provider: CostConnectionProvider,
 	) => Effect.Effect<void, CostConnectionStoreError>
+	/** The org's saved credential for `provider`, if any. */
+	readonly current: (
+		orgId: OrgId,
+		provider: CostConnectionProvider,
+	) => Effect.Effect<Option.Option<CostConnectionCredential>, CostConnectionStoreError>
 	/** The credential a source's pull reads with; none when the connection is gone or another org's. */
 	readonly load: (
 		provider: CostConnectionProvider,
@@ -177,9 +190,10 @@ export class CostConnectionStore extends Context.Service<CostConnectionStore, Co
 				)
 			})
 
-			const load = Effect.fn("CostConnectionStore.load")(function* (
+			const find = Effect.fnUntraced(function* (
+				orgId: OrgId,
 				provider: CostConnectionProvider,
-				source: CostPullSource,
+				connectionRef: string | undefined,
 			) {
 				// By org and provider as well as id: a source never reads another org's credential.
 				const [row] = yield* dbExecute((db) =>
@@ -187,9 +201,9 @@ export class CostConnectionStore extends Context.Service<CostConnectionStore, Co
 						PG.from(CostConnections)
 							.select()
 							.where(($) => [
-								$.orgId.eq(source.orgId),
+								$.orgId.eq(orgId),
 								$.provider.eq(provider),
-								$.id.eq(source.connectionRef),
+								...(connectionRef === undefined ? [] : [$.id.eq(connectionRef)]),
 							])
 							.limit(1),
 					),
@@ -209,7 +223,22 @@ export class CostConnectionStore extends Context.Service<CostConnectionStore, Co
 				})
 			})
 
-			return { save, remove, load } satisfies CostConnectionStoreApi
+			const current = Effect.fn("CostConnectionStore.current")(function* (
+				orgId: OrgId,
+				provider: CostConnectionProvider,
+			) {
+				yield* Effect.annotateCurrentSpan({ orgId, "maple.cost.provider": provider })
+				return yield* find(orgId, provider, undefined)
+			})
+
+			const load = Effect.fn("CostConnectionStore.load")(function* (
+				provider: CostConnectionProvider,
+				source: CostPullSource,
+			) {
+				return yield* find(source.orgId, provider, source.connectionRef)
+			})
+
+			return { save, remove, current, load } satisfies CostConnectionStoreApi
 		}),
 	},
 ) {

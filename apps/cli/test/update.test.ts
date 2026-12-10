@@ -133,6 +133,29 @@ describe("update HTTP", () => {
 		}),
 	)
 
+	// v0.6.2 shipped without its Apple Silicon build; picking it made every update there fail.
+	it.effect("skips a release that has no bundle and checksum for this platform", () =>
+		Effect.gen(function* () {
+			const target = targetTripleFor(process.platform, process.arch)
+			const assetsFor = (tag: string, state = "uploaded") => [
+				{ name: `maple-${tag}-${target}.tar.gz`, state },
+				{ name: `maple-${tag}-${target}.tar.gz.sha256`, state },
+			]
+			const fetchStub = stubFetch(async () =>
+				Response.json([
+					{
+						tag_name: "v0.0.27",
+						assets: [{ name: "maple-v0.0.27-other.tar.gz", state: "uploaded" }],
+					},
+					{ tag_name: "v0.0.26", assets: assetsFor("v0.0.26", "new") },
+					{ tag_name: "v0.0.25", assets: assetsFor("v0.0.25").slice(0, 1) },
+					{ tag_name: "v0.0.24", assets: assetsFor("v0.0.24") },
+				]),
+			)
+			strictEqual(yield* withFetch(fetchLatestTag(), fetchStub), "v0.0.24")
+		}),
+	)
+
 	it.effect("pages past a full page of package releases", () =>
 		Effect.gen(function* () {
 			const packages = Array.from({ length: 100 }, (_, i) => ({ tag_name: `@maple-dev/sdk@0.${i}.0` }))

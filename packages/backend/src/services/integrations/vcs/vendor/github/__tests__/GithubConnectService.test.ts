@@ -1,4 +1,5 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
+import { nth } from "@maple/backend/testing/nth"
 import {
 	IntegrationsValidationError,
 	PrReviewOrgSettings,
@@ -152,14 +153,16 @@ describe("connecting an existing GitHub installation", () => {
 				const connected = yield* service.getStatus(INITIATOR.orgId)
 				assert.strictEqual(connected.connected, true)
 				assert.strictEqual(connected.repositoryDiscovery?._tag, "Pending")
-				assert.isString(connected.repositoryDiscovery?.requestId)
+				const requestId = connected.repositoryDiscovery?.requestId
+				assert.exists(requestId)
 				assert.deepStrictEqual(sent, [
 					{
 						kind: "installation-sync",
 						provider: "github",
 						externalInstallationId: "42",
 						reason: "created",
-						requestId: connected.repositoryDiscovery?.requestId,
+						requestId,
+						eventAt: 0,
 					},
 				])
 				const replay = findError(
@@ -370,15 +373,23 @@ describe("connecting an existing GitHub installation", () => {
 				const started = yield* startAuthorize(service)
 				const selection = yield* service.discoverInstallations(TEST_CODE, started.state, INITIATOR)
 				if (refusal === "expired") yield* TestClock.adjust("11 minutes")
-				const attempt =
+				const error =
 					refusal === "install-state"
-						? service.completeConnect("42", selection.state, undefined, INITIATOR)
-						: service.selectInstallation(
-								refusal === "unlisted" ? "999" : "42",
-								selection.state,
-								INITIATOR,
+						? findError(
+								yield* Effect.exit(
+									service.completeConnect("42", selection.state, undefined, INITIATOR),
+								),
 							)
-				assert.ok(Schema.is(IntegrationsValidationError)(findError(yield* attempt.pipe(Effect.exit))))
+						: findError(
+								yield* Effect.exit(
+									service.selectInstallation(
+										refusal === "unlisted" ? "999" : "42",
+										selection.state,
+										INITIATOR,
+									),
+								),
+							)
+				assert.ok(Schema.is(IntegrationsValidationError)(error))
 				assert.strictEqual((yield* service.getStatus(INITIATOR.orgId)).connected, false)
 				assert.strictEqual(sent.length, 0)
 			}).pipe(Effect.provide(connectLayer(testDb, http, sent)))
@@ -559,7 +570,7 @@ describe("GithubConnectService", () => {
 			assert.strictEqual(found.value.status, "active")
 
 			assert.strictEqual(sent.length, 1)
-			const job = sent[0]
+			const job = nth(sent, 0)
 			assert.strictEqual(job.kind, "installation-sync")
 			if (job.kind !== "installation-sync") return
 			assert.strictEqual(job.provider, "github")
@@ -937,7 +948,6 @@ describe("GithubConnectService", () => {
 					authoredAt: null,
 					committedAt: 1,
 					htmlUrl: `https://github.com/octo/repo/commit/${SHA}`,
-					branch: "main",
 				},
 			])
 
@@ -1105,7 +1115,6 @@ describe("GithubConnectService", () => {
 							authoredAt: null,
 							committedAt: 1,
 							htmlUrl: `https://github.com/octo/r/commit/${sha}`,
-							branch: "main",
 						},
 					])
 				yield* seedCommit("7", SHA_7)
@@ -1176,7 +1185,6 @@ describe("GithubConnectService", () => {
 					authoredAt: null,
 					committedAt: 1,
 					htmlUrl: `https://github.com/octo/repo/commit/${SHA}`,
-					branch: "main",
 				},
 			])
 
@@ -1190,7 +1198,11 @@ describe("GithubConnectService", () => {
 		}).pipe(Effect.provide(connectLayer(testDb, http, sent)))
 	})
 
-	const connectedRepo = (svc: GithubConnectService["Service"], repo: VcsRepository["Service"]) =>
+	const connectedRepo = (
+		svc: GithubConnectService["Service"],
+		repo: VcsRepository["Service"],
+		isPrivate = true,
+	) =>
 		Effect.gen(function* () {
 			const orgId = asOrgId("org_test")
 			const { state } = yield* svc.startConnect(orgId, asUserId("user_1"), {
@@ -1206,7 +1218,7 @@ describe("GithubConnectService", () => {
 					fullName: "octo/repo",
 					defaultBranch: "main",
 					htmlUrl: "https://github.com/octo/repo",
-					isPrivate: true,
+					isPrivate,
 					isArchived: false,
 				},
 			])
@@ -1272,6 +1284,79 @@ describe("GithubConnectService", () => {
 			assert.strictEqual(stored.dailyLimit, 20)
 			assert.strictEqual(stored.automaticReviewLimit, 3)
 			assert.strictEqual(stored.feedbackScope, "off")
+		}).pipe(Effect.provide(connectLayer(testDb, scriptedHttp(connectResponders()), sent)))
+	})
+
+	it.effect("setPrReviewConfig turns Maple tools off and on for a private repository", () => {
+		const testDb = createTestDb(trackedDbs)
+		const sent: Array<VcsSyncJob> = []
+		return Effect.gen(function* () {
+			const svc = yield* GithubConnectService
+			const repo = yield* VcsRepository
+			const { orgId, repository } = yield* connectedRepo(svc, repo)
+			yield* svc.setPrReviewConfig(
+				orgId,
+				repository.id,
+				new PrReviewRepositoryConfig({ mapleToolAccess: false }),
+			)
+			assert.strictEqual((yield* svc.getPrReviewConfig(orgId, repository.id)).mapleToolAccess, false)
+			yield* svc.setPrReviewConfig(
+				orgId,
+				repository.id,
+				new PrReviewRepositoryConfig({ mapleToolAccess: true }),
+			)
+			assert.strictEqual((yield* svc.getPrReviewConfig(orgId, repository.id)).mapleToolAccess, true)
+		}).pipe(Effect.provide(connectLayer(testDb, scriptedHttp(connectResponders()), sent)))
+	})
+
+	it.effect("setPrReviewConfig refuses to turn Maple tools on for a public repository", () => {
+		const testDb = createTestDb(trackedDbs)
+		const sent: Array<VcsSyncJob> = []
+		return Effect.gen(function* () {
+			const svc = yield* GithubConnectService
+			const repo = yield* VcsRepository
+			const { orgId, repository } = yield* connectedRepo(svc, repo, false)
+			const exit = yield* svc
+				.setPrReviewConfig(
+					orgId,
+					repository.id,
+					new PrReviewRepositoryConfig({ mapleToolAccess: true }),
+				)
+				.pipe(Effect.exit)
+			assert.ok(Schema.is(IntegrationsValidationError)(findError(exit)))
+			assert.isUndefined((yield* svc.getPrReviewConfig(orgId, repository.id)).mapleToolAccess)
+			// Off saves, and so does the rest of the form.
+			yield* svc.setPrReviewConfig(
+				orgId,
+				repository.id,
+				new PrReviewRepositoryConfig({ mapleToolAccess: false, dailyLimit: 5 }),
+			)
+			assert.strictEqual((yield* svc.getPrReviewConfig(orgId, repository.id)).dailyLimit, 5)
+		}).pipe(Effect.provide(connectLayer(testDb, scriptedHttp(connectResponders()), sent)))
+	})
+
+	it.effect("says whether a reviewed repository approves on its own settings", () => {
+		const testDb = createTestDb(trackedDbs)
+		const sent: Array<VcsSyncJob> = []
+		return Effect.gen(function* () {
+			const svc = yield* GithubConnectService
+			const repo = yield* VcsRepository
+			const { orgId, repository } = yield* connectedRepo(svc, repo)
+			yield* svc.setPrReviewConfig(
+				orgId,
+				repository.id,
+				new PrReviewRepositoryConfig({ autoApprove: true }),
+			)
+			// Review is off for it, so it approves nothing yet.
+			assert.isFalse(yield* svc.anyReviewedRepositoryAutoApproves(orgId))
+			yield* svc.setPrReviewEnabled(orgId, repository.id, true)
+			assert.isTrue(yield* svc.anyReviewedRepositoryAutoApproves(orgId))
+			yield* svc.setPrReviewConfig(
+				orgId,
+				repository.id,
+				new PrReviewRepositoryConfig({ autoApprove: false }),
+			)
+			assert.isFalse(yield* svc.anyReviewedRepositoryAutoApproves(orgId))
 		}).pipe(Effect.provide(connectLayer(testDb, scriptedHttp(connectResponders()), sent)))
 	})
 
@@ -1405,7 +1490,10 @@ describe("GithubConnectService", () => {
 				assert.strictEqual((yield* repoFor(repo, orgId, "7")).trackedBranch, "release")
 				const backfills = Arr.filter(sent, (j) => j.kind === "sync-commits")
 				assert.strictEqual(backfills.length, 1)
-				assert.strictEqual(backfills[0].kind === "sync-commits" ? backfills[0].branch : "", "release")
+				assert.strictEqual(
+					nth(backfills, 0).kind === "sync-commits" ? nth(backfills, 0).branch : "",
+					"release",
+				)
 			}).pipe(Effect.provide(connectLayer(testDb, http, sent)))
 		},
 	)

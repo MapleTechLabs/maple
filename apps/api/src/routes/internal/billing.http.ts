@@ -1,15 +1,17 @@
 import { HttpApiBuilder } from "effect/http-api"
 import { Clock, Effect, Option, Schema, Array as Arr } from "effect"
-import { EdgeCacheService } from "@maple/cache"
+import { EdgeCacheService, sharedAcrossPartitions } from "@maple/cache"
 import {
 	AttachResult,
 	BillingAccountOrgUsage,
 	BillingAccountUsageResponse,
+	BillingConflictError,
 	BillingCustomer,
 	type BillingCustomerId,
 	BillingForbiddenError,
 	BillingInvoice,
 	BillingInvoicesResponse,
+	BillingRequestError,
 	BillingUpstreamError,
 	BillingUsage,
 	CurrentTenant,
@@ -27,6 +29,7 @@ import {
 	decodeUpstream,
 	ensureOk,
 	readCustomerCached,
+	readCustomerFresh,
 	resolveAttachConflict,
 	summariseSubscriptions,
 } from "@maple/backend/services/billing/autumn-client"
@@ -37,7 +40,14 @@ import {
 	aiCreditUsageOf,
 	AutumnGroupedAggregate,
 } from "@maple/backend/services/billing/ai-credit-usage"
-import { AI_CREDITS_FEATURE_ID } from "@maple/domain/billing"
+import {
+	AI_CREDITS_FEATURE_ID,
+	hasPlanHistory,
+	STARTUP_PLAN_ID,
+	startupTrialDays,
+	TRIAL_DURATION_DAYS,
+	TRIAL_PLAN_ID,
+} from "@maple/domain/billing"
 import { StripeClient } from "@maple/backend/services/billing/stripe-http"
 import {
 	ensureStripeCustomerId,
@@ -53,10 +63,38 @@ import { ProductEventsService } from "@maple/backend/services/product-events/Pro
 import * as Policy from "@maple/domain/policy"
 import { DailySpendService } from "@maple/backend/services/billing/DailySpendService"
 import { OrganizationService } from "@maple/backend/services/org/OrganizationService"
+import { AuthService } from "@maple/backend/services/auth/AuthService"
 import { BillingCustomerResolver } from "@maple/backend/services/billing/BillingCustomerResolver"
 import { BillingOrgService } from "@maple/backend/services/billing/BillingOrgService"
 import { PrReviewAnalyticsService } from "@maple/backend/services/pr-review/PrReviewAnalyticsService"
+import { Env } from "@maple/backend/platform/Env"
 import { ALERTING_SYSTEM_USER_ID, systemTenant } from "@maple/backend/services/auth/system-tenant"
+import { type CallbackOriginConfig, isTrustedCallbackOrigin } from "../../http/callback-origin"
+
+const validateBillingRedirectUrl = (
+	url: string | undefined,
+	field: "successUrl" | "returnUrl",
+	env: CallbackOriginConfig,
+): Effect.Effect<void, BillingRequestError> => {
+	if (url === undefined) return Effect.void
+	const parsed = Option.liftThrowable(() => new URL(url))()
+	if (
+		Option.isNone(parsed) ||
+		(parsed.value.protocol !== "https:" && parsed.value.protocol !== "http:") ||
+		parsed.value.username.length > 0 ||
+		parsed.value.password.length > 0 ||
+		!isTrustedCallbackOrigin(parsed.value.origin, env)
+	) {
+		return Effect.fail(
+			new BillingRequestError({
+				message: `${field} must point to a trusted Maple app origin`,
+				code: "invalid_redirect_url",
+				upstreamStatus: 400,
+			}),
+		)
+	}
+	return Effect.void
+}
 
 // Pull the `invoices` array off a raw expanded `getOrCreateCustomer` response.
 // Exported for tests. Autumn omits the key for a customer with no invoices, so
@@ -137,17 +175,25 @@ const orgUsageTotals = (orgId: OrgId, spend: DailySpendResponse) =>
 		productEvents: Arr.reduce(spend.days, 0, (sum, day) => sum + (day.productEvents ?? 0)),
 	})
 
+// Only the email: the rest of a customer read is decoded where it is used.
+const decodeCustomerEmail = Schema.decodeUnknownOption(
+	Schema.Struct({ email: Schema.optionalKey(Schema.NullOr(Schema.String)) }),
+)
+
 export const HttpBillingLive = HttpApiBuilder.group(MapleInternalApi, "billing", (handlers) =>
 	Effect.gen(function* () {
-		const edgeCache = yield* EdgeCacheService
+		// Shared by every caller of the org, so never filed under a caller's cache partition.
+		const edgeCache = yield* Effect.map(EdgeCacheService, sharedAcrossPartitions)
 		const dailySpend = yield* DailySpendService
 		const autumn = yield* AutumnClient
 		const codeReviews = yield* PrReviewAnalyticsService
 		const stripe = yield* StripeClient
 		const productEvents = yield* ProductEventsService
 		const organizations = yield* OrganizationService
+		const auth = yield* AuthService
 		const billingCustomers = yield* BillingCustomerResolver
 		const billingOrgs = yield* BillingOrgService
+		const env = yield* Env
 
 		// Invalidate on any 2xx, matching `ensureOk` — otherwise a 201/204 from
 		// attach/openCustomerPortal would decode as success yet leave the stale
@@ -161,51 +207,98 @@ export const HttpBillingLive = HttpApiBuilder.group(MapleInternalApi, "billing",
 		const readCustomer = (orgId: OrgId) =>
 			Effect.gen(function* () {
 				const customerId = yield* billingCustomers.customerFor(orgId)
-				const cached = yield* readCustomerCached(
-					edgeCache,
-					customerId,
-					// The customer's OWN plan: for a custom-priced or grandfathered plan it is the
-					// only source of their real price and allotments. Without it the page would
-					// quote the public catalog's rates at them.
-					autumn.getOrCreateCustomer(customerId, { expand: ["subscriptions.plan"] }),
-				)
+				// Expands the customer's OWN plan (a custom or grandfathered plan's only source of its
+				// real price) and `trials_used` (an ended no-card trial's only trace).
+				const cached = yield* readCustomerCached(edgeCache, autumn, customerId)
 				return { customerId, ...cached }
 			})
 
+		// The acting member's verified email, for a customer that has none. Only Stripe
+		// Checkout fills one in, so a no-card trial otherwise never gets an email. Never
+		// replaces an existing email, and an unreadable customer counts as having one.
+		const missingEmailFor = (customerId: BillingCustomerId, userId: string) =>
+			Effect.gen(function* () {
+				const { result } = yield* readCustomerCached(edgeCache, autumn, customerId)
+				if (result.statusCode !== 200) return undefined
+				const current = decodeCustomerEmail(result.response).pipe(
+					Option.flatMap((customer) => Option.fromNullishOr(customer.email)),
+					Option.filter((email) => email.length > 0),
+				)
+				if (Option.isSome(current)) return undefined
+				return (yield* auth.getVerifiedPrimaryEmail(userId)) ?? undefined
+			})
+
 		// Autumn names an unnamed customer after whoever pays at checkout, so the org's
-		// billing showed up under a person. Stamp the org name on first; best-effort,
-		// a naming hiccup must never block a checkout or the portal.
-		const nameCustomerAfterOrg = (orgId: OrgId, customerId: BillingCustomerId) =>
-			organizations.retrieve(orgId).pipe(
-				Effect.flatMap((org) =>
-					org.name
-						? autumn.updateCustomerName(customerId, org.name).pipe(
-								// No customer yet (a 404 from the update): create it already named,
-								// or attach would create it unnamed.
-								Effect.filterOrElse(
-									(result) => result.statusCode !== 404,
-									() =>
-										autumn.getOrCreateCustomer(customerId, {
-											expand: [],
-											customerData: { name: org.name },
-										}),
-								),
-								Effect.flatMap(ensureOk),
-							)
-						: Effect.void,
-				),
-				// Runs ahead of the Subscribe click's checkout, where a stall reads as a failed payment.
-				Effect.timeout("3 seconds"),
-				Effect.catch((error) => Effect.logWarning("Failed to name Autumn customer after org", error)),
-				Effect.withSpan("HttpBilling.nameCustomerAfterOrg"),
-			)
+		// billing showed up under a person. Stamp the org name (and an email, above) on
+		// first; best-effort, a hiccup here must never block a checkout or the portal.
+		const identifyCustomer = Effect.fn("HttpBilling.identifyCustomer")(
+			function* (orgId: OrgId, userId: string, customerId: BillingCustomerId) {
+				const [org, email] = yield* Effect.all(
+					[organizations.retrieve(orgId), missingEmailFor(customerId, userId)],
+					{ concurrency: "unbounded" },
+				)
+				const identity = {
+					...(org.name ? { name: org.name } : undefined),
+					...(email !== undefined ? { email } : undefined),
+				}
+				yield* Effect.annotateCurrentSpan({ "maple.billing.customer_email_set": email !== undefined })
+				if (identity.name === undefined && identity.email === undefined) return
+				const updated = yield* autumn.updateCustomerIdentity(customerId, identity)
+				// No customer yet (a 404 from the update): create it already identified,
+				// or attach would create it bare.
+				const result =
+					updated.statusCode === 404
+						? yield* autumn.getOrCreateCustomer(customerId, {
+								expand: [],
+								customerData: identity,
+							})
+						: updated
+				yield* ensureOk(result)
+			},
+			// Runs ahead of the Subscribe click's checkout, where a stall reads as a failed payment.
+			Effect.timeout("3 seconds"),
+			Effect.catch((error) => Effect.logWarning("Failed to identify Autumn customer", error)),
+		)
+
+		// The trial an attach carries (`trialDays`; `undefined` keeps the plan's own), or `isHeld`
+		// for a trial already running (a double click). The no-card trial is once per org, read
+		// from Autumn's `trials_used` too, so it holds even if an ended trial's row is gone.
+		const trialTermsFor = Effect.fn("HttpBilling.trialTermsFor")(function* (
+			customerId: BillingCustomerId,
+			planId: string,
+		) {
+			const planTerms = { isHeld: false, trialDays: undefined }
+			if (planId !== TRIAL_PLAN_ID && planId !== STARTUP_PLAN_ID) return planTerms
+			const read = yield* autumn.getOrCreateCustomer(customerId, { expand: ["trials_used"] })
+			const response = yield* ensureOk(read)
+			const { subscriptions, trialsUsed } = yield* decodeUpstream(BillingCustomer, response)
+			if (planId === STARTUP_PLAN_ID) {
+				const now = yield* Clock.currentTimeMillis
+				const carried = startupTrialDays(subscriptions, trialsUsed, now)
+				// An org that never held a plan or a trial gets the trial as a card trial: Startup
+				// no longer has one of its own, and the trial is still once per org.
+				const isFirstPlan = !hasPlanHistory(subscriptions, trialsUsed)
+				return {
+					isHeld: false,
+					trialDays: carried === undefined && isFirstPlan ? TRIAL_DURATION_DAYS : carried,
+				}
+			}
+			if (Arr.some(subscriptions, (sub) => sub.planId === TRIAL_PLAN_ID && sub.status === "active"))
+				return { isHeld: true, trialDays: undefined }
+			if (!hasPlanHistory(subscriptions, trialsUsed)) return planTerms
+			return yield* new BillingConflictError({
+				message: "This organization has already had its free trial.",
+				code: "trial_already_used",
+				upstreamStatus: 409,
+			})
+		})
 
 		// The billing-details writes share one preamble: admins only, and a Stripe
 		// customer to write to (created through Autumn on first use).
 		const stripeCustomerForWrite = (tenant: CurrentTenant.TenantSchema) =>
 			Effect.gen(function* () {
 				yield* Policy.check(
-					tenant.roles,
+					tenant.permissions,
 					"billing:manage",
 					(denial) => new BillingForbiddenError({ message: denial.message }),
 				)
@@ -350,6 +443,14 @@ export const HttpBillingLive = HttpApiBuilder.group(MapleInternalApi, "billing",
 				.handle("getDailySpend", () =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
+						// Billing managers see what they pay for; telemetry readers see their volume.
+						if (!Policy.can(tenant.permissions, "telemetry:read")) {
+							yield* Policy.check(
+								tenant.permissions,
+								"billing:manage",
+								(denial) => new BillingForbiddenError({ message: denial.message }),
+							)
+						}
 						// The cycle window comes from the subscription, not the calendar:
 						// an org that subscribed mid-month is billed on its own anniversary
 						// and a calendar-month chart would disagree with the invoice.
@@ -386,7 +487,7 @@ export const HttpBillingLive = HttpApiBuilder.group(MapleInternalApi, "billing",
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
 						yield* Policy.check(
-							tenant.roles,
+							tenant.permissions,
 							"billing:manage",
 							(denial) =>
 								new BillingForbiddenError({
@@ -414,9 +515,7 @@ export const HttpBillingLive = HttpApiBuilder.group(MapleInternalApi, "billing",
 						// the classified 4xx survives to the client instead of a blanket 502.
 						yield* classifyAutumn(result)
 						yield* invalidateCustomer(customerId, result)
-						const refreshed = yield* autumn.getOrCreateCustomer(customerId, {
-							expand: ["subscriptions.plan"],
-						})
+						const refreshed = yield* readCustomerFresh(autumn, customerId)
 						return yield* ensureOk(refreshed).pipe(
 							Effect.flatMap((response) => decodeUpstream(BillingCustomer, response)),
 						)
@@ -428,7 +527,7 @@ export const HttpBillingLive = HttpApiBuilder.group(MapleInternalApi, "billing",
 						// Starting or changing a plan is an org-wide spend decision, so
 						// it is gated like every other billing write in this group.
 						yield* Policy.check(
-							tenant.roles,
+							tenant.permissions,
 							"billing:manage",
 							(denial) =>
 								new BillingForbiddenError({
@@ -436,17 +535,36 @@ export const HttpBillingLive = HttpApiBuilder.group(MapleInternalApi, "billing",
 								}),
 						)
 						// `/v1/billing.attach` carries no identity fields in Autumn 2.3.0, so
-						// the org name goes on through `nameCustomerAfterOrg` beforehand.
+						// the org name and email go on through `identifyCustomer` beforehand.
 						yield* Effect.annotateCurrentSpan({
 							orgId: tenant.orgId,
 							"maple.billing.plan_id": payload.planId,
 						})
 						const customerId = yield* billingCustomers.requireOwnBilling(tenant.orgId)
-						yield* nameCustomerAfterOrg(tenant.orgId, customerId)
-						const result = yield* autumn.attach(customerId, {
+						yield* validateBillingRedirectUrl(payload.successUrl, "successUrl", env)
+						yield* identifyCustomer(tenant.orgId, tenant.userId, customerId)
+						const { isHeld, trialDays } = yield* trialTermsFor(customerId, payload.planId)
+						yield* Effect.annotateCurrentSpan({
+							"maple.billing.trial_days": trialDays === undefined ? "plan" : String(trialDays),
+						})
+						if (isHeld) return new AttachResult({})
+						const attempt = yield* autumn.attach(customerId, {
 							planId: payload.planId,
 							successUrl: payload.successUrl,
+							trialDays,
 						})
+						// An Autumn env without the trial plan yet (the rollout window): a card trial of the
+						// same length, stated here rather than left to Startup's config, which drops its own.
+						const isTrialMissing = payload.planId === TRIAL_PLAN_ID && attempt.statusCode === 404
+						yield* Effect.annotateCurrentSpan({ "maple.billing.trial_missing": isTrialMissing })
+						const attachedPlanId = isTrialMissing ? STARTUP_PLAN_ID : payload.planId
+						const result = isTrialMissing
+							? yield* autumn.attach(customerId, {
+									planId: attachedPlanId,
+									successUrl: payload.successUrl,
+									trialDays: TRIAL_DURATION_DAYS,
+								})
+							: attempt
 						const response = yield* classifyAutumn(result).pipe(
 							Effect.catchTag(
 								"@maple/http/errors/BillingConflictError",
@@ -462,10 +580,8 @@ export const HttpBillingLive = HttpApiBuilder.group(MapleInternalApi, "billing",
 								// plan is this a success; any other conflict still surfaces.
 								(conflict) =>
 									resolveAttachConflict(
-										autumn.getOrCreateCustomer(customerId, {
-											expand: ["subscriptions.plan"],
-										}),
-										payload.planId,
+										readCustomerFresh(autumn, customerId),
+										attachedPlanId,
 										conflict,
 									),
 							),
@@ -488,7 +604,8 @@ export const HttpBillingLive = HttpApiBuilder.group(MapleInternalApi, "billing",
 							emitPlanStartedFromAttach(productEvents, {
 								orgId: tenant.orgId,
 								userId: tenant.userId,
-								planId: payload.planId,
+								// The plan actually attached: Startup when the rollout fallback ran.
+								planId: attachedPlanId,
 								result: attached,
 							}),
 						)
@@ -514,7 +631,7 @@ export const HttpBillingLive = HttpApiBuilder.group(MapleInternalApi, "billing",
 						// payment methods and invoice history — admin-only, like the
 						// billing-details writes it overlaps with.
 						yield* Policy.check(
-							tenant.roles,
+							tenant.permissions,
 							"billing:manage",
 							(denial) =>
 								new BillingForbiddenError({
@@ -522,7 +639,8 @@ export const HttpBillingLive = HttpApiBuilder.group(MapleInternalApi, "billing",
 								}),
 						)
 						const customerId = yield* billingCustomers.requireOwnBilling(tenant.orgId)
-						yield* nameCustomerAfterOrg(tenant.orgId, customerId)
+						yield* validateBillingRedirectUrl(payload.returnUrl, "returnUrl", env)
+						yield* identifyCustomer(tenant.orgId, tenant.userId, customerId)
 						const result = yield* autumn.openCustomerPortal(customerId, {
 							returnUrl: payload.returnUrl,
 						})
@@ -549,8 +667,8 @@ export const HttpBillingLive = HttpApiBuilder.group(MapleInternalApi, "billing",
 						const tenant = yield* CurrentTenant.Context
 						const stripeCustomerId = yield* stripeCustomerForWrite(tenant)
 						const result = yield* stripe.updateCustomer(stripeCustomerId, {
-							name: payload.name,
-							address: payload.address,
+							...(payload.name === undefined ? undefined : { name: payload.name }),
+							...(payload.address === undefined ? undefined : { address: payload.address }),
 						})
 						yield* failIfCustomerMissing(result)
 						// Caller input: Stripe's rejection (a bad country code, say) is about
@@ -596,6 +714,16 @@ export const HttpBillingLive = HttpApiBuilder.group(MapleInternalApi, "billing",
 				.handle("getBillingAccountUsage", () =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
+						// Billing managers see what they pay for; full telemetry readers see org volume.
+						// Namespace-scoped roles hold `telemetry:read_scoped`, not `telemetry:read` or
+						// `billing:manage`, so they cannot read usage across the billing org or its members.
+						if (!Policy.can(tenant.permissions, "telemetry:read")) {
+							yield* Policy.check(
+								tenant.permissions,
+								"billing:manage",
+								(denial) => new BillingForbiddenError({ message: denial.message }),
+							)
+						}
 						// Volume per org for the billing org's own page; a member sees billing there.
 						const customerId = yield* billingCustomers.requireOwnBilling(tenant.orgId).pipe(
 							Effect.catchTag("@maple/http/errors/BillingManagedByBillingOrgError", () =>
@@ -607,11 +735,7 @@ export const HttpBillingLive = HttpApiBuilder.group(MapleInternalApi, "billing",
 								),
 							),
 						)
-						const { result } = yield* readCustomerCached(
-							edgeCache,
-							customerId,
-							autumn.getOrCreateCustomer(customerId, { expand: ["subscriptions.plan"] }),
-						)
+						const { result } = yield* readCustomerCached(edgeCache, autumn, customerId)
 						const okCustomer = yield* ensureOk(result)
 						const customer = yield* decodeUpstream(BillingCustomer, okCustomer)
 						const now = yield* Clock.currentTimeMillis
@@ -647,7 +771,7 @@ export const HttpBillingLive = HttpApiBuilder.group(MapleInternalApi, "billing",
 						return yield* billingOrgs.link({
 							orgId: tenant.orgId,
 							userId: tenant.userId,
-							roles: tenant.roles,
+							permissions: tenant.permissions,
 							billingOrgId: payload.billingOrgId,
 						})
 					}),
@@ -657,7 +781,7 @@ export const HttpBillingLive = HttpApiBuilder.group(MapleInternalApi, "billing",
 						const tenant = yield* CurrentTenant.Context
 						return yield* billingOrgs.unlink({
 							orgId: tenant.orgId,
-							roles: tenant.roles,
+							permissions: tenant.permissions,
 							memberOrgId: params.orgId,
 						})
 					}),

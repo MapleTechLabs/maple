@@ -216,7 +216,7 @@ export async function postToIngest(
 			headers,
 			body: body as BodyInit,
 			keepalive: release !== undefined,
-			signal: options.signal,
+			...(options.signal === undefined ? undefined : { signal: options.signal }),
 		})
 		// Nothing reads ingest's body; ending it here is what ends the request.
 		await response.body?.cancel().catch(() => {})
@@ -400,7 +400,9 @@ const OUTCOME_RANK = {
  * room left, measured on the serialized bytes, and the rest as a plain request
  * that only survives if the page does. One body over the room lost all of it.
  */
-function keepaliveBodies(lines: ReadonlyArray<string>): Array<{ body: string; keepalive: boolean }> {
+function keepaliveParts(
+	lines: ReadonlyArray<string>,
+): Array<{ from: number; to: number; keepalive: boolean }> {
 	const encoder = new TextEncoder()
 	let room = keepaliveRoom()
 	let fits = 0
@@ -410,34 +412,59 @@ function keepaliveBodies(lines: ReadonlyArray<string>): Array<{ body: string; ke
 		room -= size
 		fits++
 	}
-	const bodies = [
-		{ body: lines.slice(0, fits).join(""), keepalive: true },
-		{ body: lines.slice(fits).join(""), keepalive: false },
+	const parts = [
+		{ from: 0, to: fits, keepalive: true },
+		{ from: fits, to: lines.length, keepalive: false },
 	]
-	return bodies.filter(({ body }) => body.length > 0)
+	return parts.filter(({ from, to }) => to > from)
+}
+
+/** One request of an events batch: the rows it carried and how ingest answered it. */
+export interface SessionEventsPart<R> {
+	readonly outcome: PostOutcome
+	readonly rows: ReadonlyArray<R>
 }
 
 /**
  * POST distilled session events (NDJSON, one row per event). Never throws.
- * A keepalive batch larger than the room left goes out in two parts, and the
- * worst of their outcomes is returned.
+ * A keepalive batch larger than the room left goes out in two parts, each
+ * answered on its own: a caller must not resend the part ingest stored.
  */
+export async function postSessionEventParts<R extends Record<string, unknown>>(
+	config: IngestConfig,
+	rows: ReadonlyArray<R>,
+	keepalive = false,
+): Promise<ReadonlyArray<SessionEventsPart<R>>> {
+	if (rows.length === 0) return []
+	const url = `${config.endpoint}/v1/sessionEvents`
+	if (isRefused(config, url)) return [{ outcome: "refused", rows }]
+	const lines = rows.map((row) => `${stringifyWellFormed(row)}\n`)
+	const parts = keepalive ? keepaliveParts(lines) : [{ from: 0, to: lines.length, keepalive: false }]
+	// Issued together, without awaiting in between: each reserves keepalive room as it starts.
+	return Promise.all(
+		parts.map(async (part) => ({
+			outcome: await postNdjson(
+				config,
+				url,
+				lines.slice(part.from, part.to).join(""),
+				part.keepalive,
+				"events POST",
+			),
+			rows: rows.slice(part.from, part.to),
+		})),
+	)
+}
+
+/** {@link postSessionEventParts} answered by the worst of its parts' outcomes. */
 export async function postSessionEvents(
 	config: IngestConfig,
 	rows: ReadonlyArray<Record<string, unknown>>,
 	keepalive = false,
 ): Promise<PostOutcome> {
-	if (rows.length === 0) return "accepted"
-	const url = `${config.endpoint}/v1/sessionEvents`
-	if (isRefused(config, url)) return "refused"
-	const lines = rows.map((row) => `${stringifyWellFormed(row)}\n`)
-	const bodies = keepalive ? keepaliveBodies(lines) : [{ body: lines.join(""), keepalive: false }]
-	// Issued together, without awaiting in between: each reserves keepalive room as it starts.
-	const outcomes = await Promise.all(
-		bodies.map((part) => postNdjson(config, url, part.body, part.keepalive, "events POST")),
-	)
-	return outcomes.reduce((worst, outcome) =>
-		OUTCOME_RANK[outcome] < OUTCOME_RANK[worst] ? outcome : worst,
+	const parts = await postSessionEventParts(config, rows, keepalive)
+	return parts.reduce<PostOutcome>(
+		(worst, { outcome }) => (OUTCOME_RANK[outcome] < OUTCOME_RANK[worst] ? outcome : worst),
+		"accepted",
 	)
 }
 

@@ -25,6 +25,8 @@ export interface ClickHouseProtocolBackendConfig {
 	readonly username: string
 	readonly password: string
 	readonly database: string
+	/** Extra request headers, e.g. a zero-trust proxy's service token in front of the server. */
+	readonly headers?: Readonly<Record<string, string>>
 }
 
 /** Resolved upstream connection config for a tenant's queries. */
@@ -140,6 +142,18 @@ export interface WarehouseBackendDialect {
 	 * so it keeps the live answer too.
 	 */
 	readonly managedSchema: boolean
+	/**
+	 * Run caller-written SQL with `readonly=1` and Maple's limits sent beside the statement, so
+	 * the server refuses writes and reader table functions. Not a boundary alone: see
+	 * `docs/self-hosted-clickhouse.md`. Tinybird scopes raw SQL with the per-org token instead.
+	 */
+	readonly readOnlyRawSql: boolean
+	/**
+	 * Send `cancel_http_readonly_queries_on_client_close=1` so an aborted or timed-out
+	 * HTTP request immediately stops executing on the server. Vanilla ClickHouse only —
+	 * Tinybird restricts the setting, and chDB is embedded rather than HTTP.
+	 */
+	readonly cancelOnClientClose: boolean
 }
 
 /** Single source of truth for per-backend behavior. */
@@ -156,6 +170,8 @@ export const BackendDialect: Record<WarehouseBackendKind, WarehouseBackendDialec
 		unquote64BitIntegers: false,
 		pinSessionTimezoneUtc: false,
 		managedSchema: true,
+		readOnlyRawSql: false,
+		cancelOnClientClose: false,
 	},
 	"tinybird-gateway": {
 		driver: "clickhouse-web",
@@ -168,6 +184,8 @@ export const BackendDialect: Record<WarehouseBackendKind, WarehouseBackendDialec
 		unquote64BitIntegers: true,
 		pinSessionTimezoneUtc: false,
 		managedSchema: true,
+		readOnlyRawSql: false,
+		cancelOnClientClose: false,
 	},
 	clickhouse: {
 		driver: "clickhouse-web",
@@ -180,6 +198,8 @@ export const BackendDialect: Record<WarehouseBackendKind, WarehouseBackendDialec
 		unquote64BitIntegers: true,
 		pinSessionTimezoneUtc: true,
 		managedSchema: false,
+		readOnlyRawSql: true,
+		cancelOnClientClose: true,
 	},
 	chdb: {
 		driver: "clickhouse-web",
@@ -192,5 +212,7 @@ export const BackendDialect: Record<WarehouseBackendKind, WarehouseBackendDialec
 		unquote64BitIntegers: true,
 		pinSessionTimezoneUtc: true,
 		managedSchema: false,
+		readOnlyRawSql: false,
+		cancelOnClientClose: false,
 	},
 } satisfies Record<WarehouseBackendKind, WarehouseBackendDialect>

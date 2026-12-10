@@ -27,6 +27,7 @@ import {
 	EscalationChainPublicId,
 } from "./resource-ids"
 import { AlertSilencePublicId } from "./alert-silences"
+import { EndpointAccess, requires } from "../endpoint-access"
 
 const alertIncidentExample = {
 	id: "inc_tC4d9V79DCDzgbGKhAnff9",
@@ -54,6 +55,7 @@ const alertIncidentExample = {
 	acknowledged_at: "2026-07-15T09:14:02.000Z",
 	acknowledged_by: { user_id: "user_2Nk8mXqPfR3yZ1aB4cD5eF6g", name: "Dana Kim" },
 	acknowledged_via: "slack",
+	first_acknowledged_at: "2026-07-15T09:14:02.000Z",
 	error_issue_id: null,
 	escalation: {
 		chain_id: "esc_gQtGH2s65G6a7sJmuayXL6",
@@ -65,6 +67,7 @@ const alertIncidentExample = {
 		pass_count: 2,
 		steps_sent: 1,
 		next_step_at: null,
+		next_step_people: [],
 	},
 	silence_id: null,
 	silenced_at: null,
@@ -107,12 +110,18 @@ export const V2AlertIncidentEscalation = Schema.Struct({
 	next_step_at: Schema.NullOr(Timestamp).annotate({
 		description: "When the next step pages, or `null` while paused or once the run has ended.",
 	}),
+	next_step_people: Schema.optionalKey(
+		Schema.Array(V2AlertIncidentActor).annotate({
+			description:
+				"Who the next step would page if it ran now: the people it names and whoever its on-call schedules have on call. Empty while `next_step_at` is `null`, when the step only notifies destinations, and when its schedules have nobody on call (the run then moves straight on to the step after).",
+		}),
+	),
 }).annotate({
 	identifier: "AlertIncidentEscalation",
 	title: "Alert incident escalation",
 	description: "How far the incident's latest escalation chain run has got.",
 })
-export type V2AlertIncidentEscalation = Schema.Schema.Type<typeof V2AlertIncidentEscalation>
+export type V2AlertIncidentEscalation = typeof V2AlertIncidentEscalation.Type
 
 // v2 wire schemas are annotated `Schema.Struct`s (not `Schema.Class`) — see the
 // note in api-keys.ts.
@@ -147,7 +156,7 @@ export const V2AlertIncident = Schema.Struct({
 	}),
 	status: AlertIncidentStatus.annotate({
 		description:
-			"`open` while the breach persists; `resolved` once enough consecutive healthy checks are observed. Incident resolution is scheduler-driven — incidents cannot be closed via the API.",
+			"`open` while the breach persists; `resolved` once enough consecutive healthy checks are observed, or when someone resolves it by hand.",
 		examples: ["open"],
 	}),
 	comparator: AlertComparator,
@@ -195,8 +204,12 @@ export const V2AlertIncident = Schema.Struct({
 	}),
 	acknowledged_via: Schema.NullOr(AlertIncidentAckSource).annotate({
 		description:
-			"Where the acknowledgement came from (`web`, `api`, `mcp`, `slack`, `discord`), or `null` when not acknowledged.",
+			"Where the acknowledgement came from (`web`, `api`, `mcp`, `slack`, `discord`, or `mobile` for the Maple app and its widgets), or `null` when not acknowledged.",
 		examples: ["slack"],
+	}),
+	first_acknowledged_at: Schema.NullOr(Timestamp).annotate({
+		description:
+			"When the incident was first acknowledged, or `null` if it never was. Unlike `acknowledged_at` it is kept after an unacknowledge, an escalation or the resolve, so `first_acknowledged_at - first_triggered_at` is the time to acknowledge.",
 	}),
 	error_issue_id: Schema.NullOr(ErrorIssuePublicId).annotate({
 		description: "The linked error issue (`iss_…`) when the incident was correlated to one, or `null`.",
@@ -253,7 +266,7 @@ export const V2AlertIncident = Schema.Struct({
 		"A period during which an alert rule's condition held: opened after enough consecutive breaches, resolved by the scheduler after enough consecutive healthy checks. An open incident can be acknowledged to pause reminders; resolution is scheduler-driven.",
 	examples: [wireExample(alertIncidentExample)],
 })
-export type V2AlertIncident = Schema.Schema.Type<typeof V2AlertIncident>
+export type V2AlertIncident = typeof V2AlertIncident.Type
 
 export const V2AlertIncidentEvent = Schema.Struct({
 	id: AlertIncidentEventPublicId,
@@ -264,7 +277,7 @@ export const V2AlertIncidentEvent = Schema.Struct({
 	incident_id: AlertIncidentPublicId,
 	type: AlertIncidentEventType.annotate({
 		description:
-			"`acknowledged` or `unacknowledged` by a person, `ack_cleared` when the scheduler cleared an acknowledgement because the incident escalated to a higher severity, or `paged` when an escalation step paged a person (see `page`).",
+			"`acknowledged` or `unacknowledged` by a person, `ack_cleared` when the scheduler cleared an acknowledgement because the incident escalated to a higher severity, `paged` when an escalation step paged a person (see `page`), or `on_call_gap` when a step's on-call schedule had nobody on call (see `detail`) or the step reached nobody at all, or `resolved` when a person resolved the incident by hand or Maple resolved it (`actor` null, the reason in `detail`: handed to an alert flow, the flow's run ended).",
 		examples: ["acknowledged"],
 	}),
 	actor: Schema.NullOr(V2AlertIncidentActor).annotate({
@@ -280,7 +293,8 @@ export const V2AlertIncidentEvent = Schema.Struct({
 				description: "Their display name, or `null` when the member directory could not name them.",
 			}),
 			channel: Schema.String.annotate({
-				description: "`email`, or the chat platform of the direct message (`slack`, `discord`).",
+				description:
+					"`email`, `push` (the person's phones, through the Maple app), or the chat platform of the direct message (`slack`, `discord`).",
 				examples: ["email"],
 			}),
 			status: AlertIncidentPageStatus.annotate({
@@ -293,13 +307,20 @@ export const V2AlertIncidentEvent = Schema.Struct({
 			}),
 		}).annotate({ description: "Set on a `paged` event. Never carries the address." }),
 	),
+	detail: Schema.optionalKey(
+		Schema.String.annotate({
+			description:
+				"Set on an `on_call_gap` event that is about schedules: the names of those that had nobody on call. Absent when the step reached nobody for another reason (its destinations are disabled, its people have left). On a `resolved` event with no actor, why Maple resolved it (handed to an alert flow, the flow's run ended).",
+			examples: ["Checkout primary"],
+		}),
+	),
 	created_at: Timestamp,
 }).annotate({
 	identifier: "AlertIncidentEvent",
 	title: "Alert Incident Event",
 	description: "One entry in an alert incident's activity log, oldest first.",
 })
-export type V2AlertIncidentEvent = Schema.Schema.Type<typeof V2AlertIncidentEvent>
+export type V2AlertIncidentEvent = typeof V2AlertIncidentEvent.Type
 
 const AlertIncidentEventList = Schema.Struct({
 	object: Schema.Literal("list"),
@@ -330,6 +351,13 @@ const IncidentsQuery = Schema.Struct({
 			examples: ["false"],
 		}),
 	),
+	paged: Schema.optional(
+		Schema.Literal("me").annotate({
+			description:
+				"`me` for incidents an escalation step paged the calling user for, on any channel that delivered: with an API key, the user who created the key. Combine with `status=open` for what is paging you now.",
+			examples: ["me"],
+		}),
+	),
 }).annotate({
 	identifier: "AlertIncidentListQuery",
 	title: "Alert incident list query",
@@ -357,7 +385,7 @@ export class V2AlertIncidentsApiGroup extends HttpApiGroup.make("alertIncidents"
 				identifier: "listAlertIncidents",
 				summary: "List alert incidents",
 				description:
-					"Returns your organization's alert incidents, most recently triggered first, optionally filtered by `status` or `rule_id`. Cursor-paginated. Requires the `alerts:read` scope.",
+					"Returns your organization's alert incidents, most recently triggered first, optionally filtered by `status`, `rule_id`, `acknowledged` or `paged`. Cursor-paginated. Requires the `alerts:read` scope.",
 			}),
 		),
 	)
@@ -380,28 +408,48 @@ export class V2AlertIncidentsApiGroup extends HttpApiGroup.make("alertIncidents"
 			params: { id: AlertIncidentPublicId },
 			success: V2AlertIncident,
 			error: [alertIncidentNotFound, alertIncidentResolved, alertPersistence],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "acknowledgeAlertIncident",
-				summary: "Acknowledge an alert incident",
-				description:
-					"Marks an open incident as acknowledged by the calling user, which pauses reminders until it is unacknowledged, escalates to a higher severity, or resolves. Acknowledging an already acknowledged incident changes nothing and returns it. Fails with 409 on a resolved incident. Requires the `alerts:write` scope.",
-			}),
-		),
+		})
+			.annotate(EndpointAccess, requires("incidents:respond"))
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "acknowledgeAlertIncident",
+					summary: "Acknowledge an alert incident",
+					description:
+						"Marks an open incident as acknowledged by the calling user, which pauses reminders until it is unacknowledged, escalates to a higher severity, or resolves. Acknowledging an already acknowledged incident changes nothing and returns it. Fails with 409 on a resolved incident. Requires the `alerts:write` scope.",
+				}),
+			),
 	)
 	.add(
 		HttpApiEndpoint.post("unacknowledge", "/:id/unacknowledge", {
 			params: { id: AlertIncidentPublicId },
 			success: V2AlertIncident,
 			error: [alertIncidentNotFound, alertIncidentResolved, alertPersistence],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "unacknowledgeAlertIncident",
-				summary: "Unacknowledge an alert incident",
-				description:
-					"Clears an open incident's acknowledgement, so reminders resume: one that came due while it was acknowledged is sent on the next check. Fails with 409 on a resolved incident. Requires the `alerts:write` scope.",
-			}),
-		),
+		})
+			.annotate(EndpointAccess, requires("incidents:respond"))
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "unacknowledgeAlertIncident",
+					summary: "Unacknowledge an alert incident",
+					description:
+						"Clears an open incident's acknowledgement, so reminders resume: one that came due while it was acknowledged is sent on the next check. Fails with 409 on a resolved incident. Requires the `alerts:write` scope.",
+				}),
+			),
+	)
+	.add(
+		HttpApiEndpoint.post("resolve", "/:id/resolve", {
+			params: { id: AlertIncidentPublicId },
+			success: V2AlertIncident,
+			error: [alertIncidentNotFound, alertIncidentResolved, alertPersistence],
+		})
+			.annotate(EndpointAccess, requires("incidents:respond"))
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "resolveAlertIncident",
+					summary: "Resolve an alert incident",
+					description:
+						"Resolves an open incident by hand and sends the all-clear to every destination it notified. If the rule still breaches, it opens no new incident for this group until a check reads healthy or reads no data, and for a day at most, so a resolve is not undone a minute later. Fails with 409 on an incident that is already resolved. Requires the `alerts:write` scope.",
+				}),
+			),
 	)
 	.add(
 		HttpApiEndpoint.get("listEvents", "/:id/events", {
@@ -423,6 +471,7 @@ export class V2AlertIncidentsApiGroup extends HttpApiGroup.make("alertIncidents"
 		OpenApi.annotations({
 			title: "Alert Incidents",
 			description:
-				"The incident history produced by your alert rules. Incidents open when a rule breaches for enough consecutive checks and resolve automatically once the signal recovers. An open incident can be acknowledged to pause its reminders.",
+				"The incident history produced by your alert rules. Incidents open when a rule breaches for enough consecutive checks and resolve automatically once the signal recovers. An open incident can be acknowledged to pause its reminders, or resolved by hand.",
 		}),
-	) {}
+	)
+	.annotate(EndpointAccess, requires("telemetry:read")) {}

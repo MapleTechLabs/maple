@@ -3,13 +3,9 @@ import { executeLocalQuery, LOCAL_ORG_ID, type LocalQueryError } from "@maple/qu
 import { Duration, Effect, type Option, Schedule } from "effect"
 import type { HttpClient } from "effect/http"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { type RequestKey, requestKey } from "@maple/views/data/request-key"
 import type { TimeBounds } from "../lib/time"
 
 // Local queries as Effects: compile, POST `/local/query`, decode the rows.
-
-/** A request key for one local query: the local org, its name and its input. */
-export const keyOf = (name: string, input: unknown): RequestKey => requestKey(LOCAL_ORG_ID, name, input)
 
 /**
  * A failed local load: the query's own message, and Try again without the auto-retry (the query

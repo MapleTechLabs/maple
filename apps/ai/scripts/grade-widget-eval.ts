@@ -36,7 +36,10 @@ interface Grade {
 	readonly expectationFailures: ReadonlyArray<string>
 }
 
-const panelTypeOf = (widget: { visualization: string; display: { chartId?: string } }): PanelType => {
+const panelTypeOf = (widget: {
+	visualization: string
+	display: { chartId?: string | undefined }
+}): PanelType => {
 	if (widget.visualization !== "chart") return widget.visualization as PanelType
 	const chartId = widget.display.chartId ?? ""
 	if (Str.includes("bar")(chartId)) return "bar"
@@ -86,7 +89,12 @@ const grade = (submission: Submission): Grade => {
 	}
 }
 
-const submissions = decodeSubmissions(readFileSync(process.argv[2], "utf8"))
+const [, , submissionFile] = process.argv
+if (submissionFile === undefined) {
+	console.error("usage: bun run --cwd apps/ai eval:widgets <submission.json>")
+	process.exit(1)
+}
+const submissions = decodeSubmissions(readFileSync(submissionFile, "utf8"))
 const grades = Arr.map(submissions, grade)
 
 const clean = Arr.filter(

@@ -69,7 +69,7 @@ export const InboundActor = Schema.Struct({
 	id: Schema.String,
 	displayName: Schema.String,
 })
-export type InboundActor = Schema.Schema.Type<typeof InboundActor>
+export type InboundActor = typeof InboundActor.Type
 
 /**
  * A message a human wrote where the bot can see it.
@@ -102,7 +102,7 @@ export const InboundMessage = Schema.Struct({
 	text: Schema.String,
 	mentionsBot: Schema.Boolean,
 })
-export type InboundMessage = Schema.Schema.Type<typeof InboundMessage>
+export type InboundMessage = typeof InboundMessage.Type
 
 /** Someone pressed a button Maple rendered — today, an approval on a proposed mutation. */
 export const InboundAction = Schema.Struct({
@@ -142,7 +142,7 @@ export const InboundAction = Schema.Struct({
 	 */
 	replyHandle: Schema.optionalKey(Schema.String),
 })
-export type InboundAction = Schema.Schema.Type<typeof InboundAction>
+export type InboundAction = typeof InboundAction.Type
 
 /** The bot was removed from a workspace — the link is gone, nothing to reply to. */
 export const InboundWorkspaceRemoved = Schema.Struct({
@@ -150,7 +150,7 @@ export const InboundWorkspaceRemoved = Schema.Struct({
 	connector: ChatConnectorId,
 	workspaceId: Schema.String,
 })
-export type InboundWorkspaceRemoved = Schema.Schema.Type<typeof InboundWorkspaceRemoved>
+export type InboundWorkspaceRemoved = typeof InboundWorkspaceRemoved.Type
 
 /**
  * Everything a connector can report.
@@ -160,7 +160,7 @@ export type InboundWorkspaceRemoved = Schema.Schema.Type<typeof InboundWorkspace
  * dropped inside the connector rather than widened into here.
  */
 export const InboundEvent = Schema.Union([InboundMessage, InboundAction, InboundWorkspaceRemoved])
-export type InboundEvent = Schema.Schema.Type<typeof InboundEvent>
+export type InboundEvent = typeof InboundEvent.Type
 
 /**
  * A connector could not make sense of what the platform sent it — an unverifiable

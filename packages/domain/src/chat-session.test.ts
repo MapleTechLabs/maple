@@ -7,7 +7,6 @@ import {
 	ChatTurnTenant,
 	chatSessionKind,
 	connectorSessionId,
-	connectorApprovalTenant,
 	connectorTurnTenant,
 	CONNECTOR_TENANT_USER_ID,
 	originForTenant,
@@ -41,6 +40,7 @@ describe("chatSessionClient", () => {
 		holdsTurn: unused,
 		endTurn: unused,
 		abort: unused,
+		erase: unused,
 		alarm: unused,
 		...overrides,
 	})
@@ -260,26 +260,20 @@ describe("ChatTurnTenant", () => {
 		expect(decoded.authMode).toBe("self_hosted")
 	})
 
-	it("runs a connector turn as an org-level tenant, with no roles", () => {
+	it("runs a connector turn as an org-level tenant, with no roles and only telemetry:read", () => {
 		const encoded = connectorTurnTenant(orgId("org_1"))
 
 		expect(encoded).toStrictEqual({
 			orgId: "org_1",
 			userId: CONNECTOR_TENANT_USER_ID,
 			roles: [],
+			permissions: ["telemetry:read"],
 			authMode: "self_hosted",
 		})
 		// The prototype, not `structuredClone`: Node clones a class instance happily and only
 		// workerd raises `DataCloneError`, so the throw check above is the one that catches this
 		// and a green `structuredClone` here would prove nothing.
 		expect(Object.getPrototypeOf(encoded)).toBe(Object.prototype)
-	})
-
-	it("carries exactly one role more than the turn that proposed the change", () => {
-		// The difference between the two IS the approval gate. What that role then permits is
-		// `apply-tenant.test.ts`'s to pin, where the tenant is actually built.
-		expect(connectorTurnTenant(orgId("org_1")).roles).toStrictEqual([])
-		expect(connectorApprovalTenant(orgId("org_1")).roles).toStrictEqual(["org:admin"])
 	})
 })
 

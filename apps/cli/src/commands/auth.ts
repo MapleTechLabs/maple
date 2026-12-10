@@ -3,6 +3,7 @@ import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
 import {
 	Clock,
+	Config,
 	Console,
 	Duration,
 	Effect,
@@ -18,12 +19,22 @@ import { HttpClient, HttpClientRequest } from "effect/http"
 import { MapleConfig } from "../core/config"
 import { deleteNativeCredential } from "../core/credential-store"
 import { Mode } from "../core/mode"
+import { reportProgress } from "../core/onboarding"
 import { encodeJsonEffect } from "@maple/local-server/json"
 import { printJson } from "../lib/output"
 
 class CliAuthError extends Schema.TaggedError<CliAuthError>()("@maple/cli/CliAuthError", {
 	message: Schema.String,
 }) {}
+
+/**
+ * A login the person has to redo or fix: bad input, a denied, expired or spent code, or
+ * credentials the API refused. Expected, so the root span stays `Ok`.
+ */
+class CliLoginRefusedError extends Schema.TaggedError<CliLoginRefusedError>()(
+	"@maple/cli/LoginRefusedError",
+	{ message: Schema.String },
+) {}
 
 type Session = { readonly orgId: string; readonly userId: string; readonly roles?: ReadonlyArray<string> }
 type DeviceStart = {
@@ -63,8 +74,16 @@ const normalizeApiUrl = (value: string) =>
 			if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("unsupported protocol")
 			return url.origin
 		},
-		catch: () => new CliAuthError({ message: `Invalid Maple API URL: ${value}` }),
+		catch: () => new CliLoginRefusedError({ message: `Invalid Maple API URL: ${value}` }),
 	})
+
+const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "[::1]"])
+
+const isHttpsOrLoopback = (apiUrl: string): boolean =>
+	Option.exists(
+		Option.liftThrowable(() => new URL(apiUrl))(),
+		(url) => url.protocol === "https:" || LOOPBACK_HOSTS.has(url.hostname),
+	)
 
 interface JsonRequestInit {
 	readonly method?: "GET" | "POST" | "DELETE"
@@ -75,7 +94,7 @@ interface JsonRequestInit {
 const requestJson = <A>(
 	url: string,
 	init?: JsonRequestInit,
-): Effect.Effect<A, CliAuthError, HttpClient.HttpClient> =>
+): Effect.Effect<A, CliAuthError | CliLoginRefusedError, HttpClient.HttpClient> =>
 	Effect.gen(function* () {
 		const client = yield* HttpClient.HttpClient
 		let request = HttpClientRequest.make(init?.method ?? "GET")(url)
@@ -98,12 +117,14 @@ const requestJson = <A>(
 			| ({ message?: unknown } & A)
 			| null
 		if (response.status < 200 || response.status >= 300) {
-			return yield* new CliAuthError({
-				message:
-					typeof body?.message === "string"
-						? body.message
-						: `Maple API returned HTTP ${response.status}`,
-			})
+			const message =
+				typeof body?.message === "string"
+					? body.message
+					: `Maple API returned HTTP ${response.status}`
+			// A 4xx refuses the token or code the person gave; a 5xx is ours.
+			return yield* response.status < 500
+				? new CliLoginRefusedError({ message })
+				: new CliAuthError({ message })
 		}
 		if (body === null) {
 			return yield* new CliAuthError({ message: "Maple API returned an empty response" })
@@ -114,7 +135,7 @@ const requestJson = <A>(
 const validateToken = (
 	apiUrl: string,
 	token: string,
-): Effect.Effect<Session, CliAuthError, HttpClient.HttpClient> =>
+): Effect.Effect<Session, CliAuthError | CliLoginRefusedError, HttpClient.HttpClient> =>
 	requestJson<Session>(`${apiUrl}/api/auth/session`, {
 		headers: { authorization: `Bearer ${token}` },
 	}).pipe(
@@ -167,6 +188,67 @@ const saveCredential = (apiUrl: string, token: string, session: Session, managed
 		return store
 	})
 
+const HandoffAnswer = Schema.Union([
+	Schema.Struct({
+		status: Schema.Literal("complete"),
+		token: Schema.String,
+		orgId: Schema.String,
+		userId: Schema.String,
+	}),
+	Schema.Struct({ status: Schema.Literals(["pending", "denied", "expired"]) }),
+])
+const decodeHandoffAnswer = Schema.decodeUnknownEffect(HandoffAnswer)
+
+export const HANDOFF_SPENT_MESSAGE =
+	"handoff code expired or already used: ask the user to click Copy prompt in Maple again and paste you the new prompt; keep setting up meanwhile"
+export const ONBOARDING_NEXT_STEP =
+	"Follow https://maple.dev/SKILL.md; report progress with `maple onboarding report <stage> <status>`."
+
+/**
+ * Sign in with a dashboard handoff code: a device code Maple approved when it minted it, so one
+ * token request completes the login. The code is never printed.
+ */
+export const handoffLogin = Effect.fnUntraced(function* (apiUrl: string, code: string) {
+	// The code is a credential: it never crosses the network in clear, only to a local API.
+	if (!isHttpsOrLoopback(apiUrl)) {
+		return yield* new CliLoginRefusedError({
+			message: `Refusing to send a handoff code over plain HTTP to ${apiUrl}; use the https:// API URL`,
+		})
+	}
+	// oxlint-disable-next-line maple/no-effect-or-die -- encoding plain data to JSON cannot fail
+	const body = yield* encodeJsonEffect({ deviceCode: code }).pipe(Effect.orDie)
+	const answer = yield* requestJson<unknown>(`${apiUrl}/api/auth/cli/device/token`, {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body,
+	}).pipe(
+		Effect.flatMap((raw) =>
+			decodeHandoffAnswer(raw).pipe(
+				Effect.mapError(
+					() => new CliAuthError({ message: "Maple returned an invalid handoff response" }),
+				),
+			),
+		),
+	)
+	if (answer.status !== "complete")
+		return yield* new CliLoginRefusedError({ message: HANDOFF_SPENT_MESSAGE })
+	const session = yield* validateToken(apiUrl, answer.token)
+	const store = yield* saveCredential(apiUrl, answer.token, session, true)
+	yield* Console.log(`✓ Logged in to ${apiUrl} as ${session.userId} (${session.orgId}) via ${store}.`)
+	const reported = yield* reportProgress(
+		{ apiUrl, token: answer.token },
+		{ stage: "connect_agent", status: "completed", note: "maple CLI" },
+	)
+	if (reported._tag === "failed") {
+		yield* Console.error(`Warning: could not report onboarding progress: ${reported.message}`)
+	}
+	yield* Console.log(ONBOARDING_NEXT_STEP)
+})
+
+const handoffFromEnv = Config.option(Config.String("MAPLE_HANDOFF")).pipe(
+	Config.map(Option.filter((value) => Str.trim(value) !== "")),
+)
+
 const loginFlags = {
 	apiUrl: Flag.optional(
 		Flag.String("api-url").pipe(
@@ -185,16 +267,28 @@ const loginHandler = Effect.fnUntraced(function* (a: {
 }) {
 	const config = yield* MapleConfig
 	if (config.envTokenOverride) {
-		return yield* new CliAuthError({
+		return yield* new CliLoginRefusedError({
 			message:
 				"MAPLE_API_TOKEN is set and overrides stored credentials. Unset it before running maple auth login.",
 		})
 	}
 	const apiUrl = yield* normalizeApiUrl(Option.getOrElse(a.apiUrl, () => config.defaultApiUrl))
+	// Env only, never a flag: a flag would leave the code in shell history and `ps`.
+	const envHandoff = yield* handoffFromEnv.pipe(Effect.orElseSucceed(() => Option.none<string>()))
+	const handoff = Option.map(envHandoff, Str.trim)
+	if (Option.isSome(handoff)) {
+		if (a.withToken) {
+			return yield* new CliLoginRefusedError({
+				message: "Pass either a handoff code or --with-token, not both",
+			})
+		}
+		return yield* handoffLogin(apiUrl, handoff.value)
+	}
 
 	if (a.withToken) {
 		const token = yield* Effect.map(readStdinLine, Str.trim)
-		if (!token) return yield* new CliAuthError({ message: "No token was provided on standard input" })
+		if (!token)
+			return yield* new CliLoginRefusedError({ message: "No token was provided on standard input" })
 		const session = yield* validateToken(apiUrl, token)
 		const store = yield* saveCredential(apiUrl, token, session, false)
 		yield* Console.log(`✓ Logged in to ${apiUrl} as ${session.userId} (${session.orgId}) via ${store}.`)
@@ -202,6 +296,7 @@ const loginHandler = Effect.fnUntraced(function* (a: {
 	}
 
 	const startBody = yield* encodeJsonEffect({ deviceName: `Maple CLI on ${os.hostname()}` }).pipe(
+		// oxlint-disable-next-line maple/no-effect-or-die -- encoding plain data to JSON cannot fail
 		Effect.orDie,
 	)
 	const started = yield* requestJson<DeviceStart>(`${apiUrl}/api/auth/cli/device`, {
@@ -239,29 +334,31 @@ const loginHandler = Effect.fnUntraced(function* (a: {
 /** Poll until the browser approves, denies, or the code expires. */
 const pollDeviceToken = Effect.fnUntraced(function* (apiUrl: string, started: DeviceStart) {
 	const deadline = (yield* Clock.currentTimeMillis) + started.expiresIn * 1000
-	let interval = Math.max(1, started.interval)
-	while ((yield* Clock.currentTimeMillis) < deadline) {
-		yield* Effect.sleep(Duration.seconds(interval))
-		const pollBody = yield* encodeJsonEffect({ deviceCode: started.deviceCode }).pipe(Effect.orDie)
-		const result = yield* requestJson<DevicePoll>(`${apiUrl}/api/auth/cli/device/token`, {
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: pollBody,
-		}).pipe(Effect.option)
-		if (Option.isNone(result)) continue
-		if (result.value.status === "pending") {
-			interval = Math.max(interval, result.value.interval)
-			continue
-		}
-		if (result.value.status === "denied") {
-			return yield* new CliAuthError({ message: "CLI login was denied in the browser" })
-		}
-		if (result.value.status === "expired") {
-			return yield* new CliAuthError({ message: "CLI login code expired; run maple auth login again" })
-		}
-		return result.value.token
-	}
-	return yield* new CliAuthError({ message: "CLI login code expired; run maple auth login again" })
+	const expired = new CliLoginRefusedError({
+		message: "CLI login code expired; run maple auth login again",
+	})
+	const poll = (interval: number): Effect.Effect<string, CliLoginRefusedError, HttpClient.HttpClient> =>
+		Effect.gen(function* () {
+			// Written as `!(now < deadline)` so a missing `expiresIn` (NaN deadline) refuses, as the old loop did.
+			if (!((yield* Clock.currentTimeMillis) < deadline)) return yield* expired
+			yield* Effect.sleep(Duration.seconds(interval))
+			// oxlint-disable-next-line maple/no-effect-or-die -- encoding plain data to JSON cannot fail
+			const pollBody = yield* encodeJsonEffect({ deviceCode: started.deviceCode }).pipe(Effect.orDie)
+			const result = yield* requestJson<DevicePoll>(`${apiUrl}/api/auth/cli/device/token`, {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: pollBody,
+			}).pipe(Effect.option)
+			if (Option.isNone(result)) return yield* poll(interval)
+			if (result.value.status === "pending")
+				return yield* poll(Math.max(interval, result.value.interval))
+			if (result.value.status === "denied") {
+				return yield* new CliLoginRefusedError({ message: "CLI login was denied in the browser" })
+			}
+			if (result.value.status === "expired") return yield* expired
+			return result.value.token
+		})
+	return yield* poll(Math.max(1, started.interval))
 })
 
 const makeLogin = (name: string) =>
@@ -300,7 +397,7 @@ const makeStatus = (name: string) =>
 const logoutHandler = Effect.fnUntraced(function* () {
 	const config = yield* MapleConfig
 	if (config.envTokenOverride) {
-		return yield* new CliAuthError({
+		return yield* new CliLoginRefusedError({
 			message: "MAPLE_API_TOKEN is set and cannot be removed by Maple. Unset it to log out.",
 		})
 	}
@@ -308,9 +405,12 @@ const logoutHandler = Effect.fnUntraced(function* () {
 	const token = Option.map(config.token, Redacted.value).pipe(Option.getOrUndefined)
 	if (apiUrl && token && config.credentialManaged) {
 		yield* revokeManagedToken(apiUrl, token).pipe(
-			Effect.catchTag("@maple/cli/CliAuthError", (error) =>
-				Console.error(`Warning: could not revoke the remote credential: ${error.message}`),
-			),
+			Effect.catchTags({
+				"@maple/cli/CliAuthError": (error) =>
+					Console.error(`Warning: could not revoke the remote credential: ${error.message}`),
+				"@maple/cli/LoginRefusedError": (error) =>
+					Console.error(`Warning: could not revoke the remote credential: ${error.message}`),
+			}),
 		)
 	}
 	yield* config.clearRemoteCredential

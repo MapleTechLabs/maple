@@ -1,4 +1,8 @@
-import type { AlertEscalationRunStatus, EscalationStep, EscalationSteps } from "@maple/domain/http"
+import type {
+	AlertEscalationRunStatus,
+	EscalationStep,
+	EscalationSteps,
+} from "@maple/domain/escalation-chains"
 
 /**
  * Escalation chains: an incident walks a chain's steps, each notifying its targets and waiting
@@ -8,6 +12,13 @@ import type { AlertEscalationRunStatus, EscalationStep, EscalationSteps } from "
 
 /** How long a silenced run waits before the scheduler looks at it again. */
 export const ESCALATION_SILENCE_RECHECK_MS = 60_000
+
+/**
+ * A step sent within this of its due time waits from the due time, so the scheduler's own
+ * lateness does not add up across steps. Later than that (a silence, an ack), it waits from now.
+ * Either way the person paged gets at least half the wait to acknowledge.
+ */
+export const ESCALATION_LATENESS_TOLERANCE_MS = 120_000
 
 export interface EscalationRunPosition {
 	readonly status: AlertEscalationRunStatus
@@ -56,7 +67,9 @@ const nextPosition = (
 	step: EscalationStep,
 	nowMs: number,
 ): Extract<EscalationAdvancePlan, { kind: "send" }>["next"] => {
-	const nextStepAt = nowMs + step.waitMinutes * 60_000
+	const waitMs = step.waitMinutes * 60_000
+	const sentFor = nowMs - run.nextStepAt <= ESCALATION_LATENESS_TOLERANCE_MS ? run.nextStepAt : nowMs
+	const nextStepAt = Math.max(sentFor + waitMs, nowMs + waitMs / 2)
 	if (run.stepIndex + 1 < run.steps.length) {
 		return { kind: "step", stepIndex: run.stepIndex + 1, passIndex: run.passIndex, nextStepAt }
 	}

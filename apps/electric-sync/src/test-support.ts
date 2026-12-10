@@ -1,4 +1,6 @@
-import { OrgId, UnauthorizedError, UserId, type TenantContext } from "@maple/domain/http"
+import { OrgId, UserId } from "@maple/primitives"
+import { UnauthorizedError, type TenantContext } from "@maple/domain/http/tenant"
+import * as Policy from "@maple/domain/policy"
 import { Context, Effect, Layer, Option, Redacted, Schema } from "effect"
 import { HttpRouter } from "effect/http"
 import { TenantResolver, type TenantResolverApi } from "./auth/TenantResolver"
@@ -13,7 +15,6 @@ import type { SyncRequest } from "./shapes/request"
 /** A coherent self-hosted config; override only what a test is actually about. */
 export const syncConfig = (overrides: Partial<SyncConfigValues> = {}): SyncConfigValues => ({
 	ELECTRIC_URL: Option.some("http://electric:3000"),
-	ELECTRIC_SOURCE_ID: Option.none(),
 	ELECTRIC_SECRET: Option.none(),
 	MAPLE_AUTH_MODE: "self_hosted",
 	MAPLE_DEFAULT_ORG_ID: "default",
@@ -57,12 +58,13 @@ export const stubFetch =
 		return respond(url)
 	}
 
-/** A resolver that always authenticates, as `orgId`. */
-export const fixedTenantLayer = (orgId: string) => {
+/** A resolver that always authenticates, as `orgId`, holding `permissions` (a member's by default). */
+export const fixedTenantLayer = (orgId: string, permissions: Policy.Grants = Policy.grantsOf([])) => {
 	const tenant: TenantContext = {
 		orgId: Schema.decodeSync(OrgId)(orgId),
 		userId: Schema.decodeSync(UserId)("user_test"),
 		roles: [],
+		permissions,
 		authMode: "self_hosted",
 	}
 	return Layer.succeed(TenantResolver, {

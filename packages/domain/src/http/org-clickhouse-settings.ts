@@ -10,6 +10,7 @@ import {
 	OrgClickHouseSettingsUpstreamUnavailableError,
 	OrgClickHouseSettingsValidationError,
 } from "./org-clickhouse-settings-errors"
+import { EndpointAccess, handlerChecks } from "./endpoint-access"
 
 export * from "./org-clickhouse-settings-errors"
 
@@ -24,7 +25,7 @@ export * from "./org-clickhouse-settings-errors"
  * cluster at all.
  */
 export const OrgClickHouseSettingsStatus = Schema.Literals(["connected", "error"])
-export type OrgClickHouseSettingsStatus = Schema.Schema.Type<typeof OrgClickHouseSettingsStatus>
+export type OrgClickHouseSettingsStatus = typeof OrgClickHouseSettingsStatus.Type
 
 export class OrgClickHouseSettingsResponse extends Schema.Class<OrgClickHouseSettingsResponse>(
 	"OrgClickHouseSettingsResponse",
@@ -33,6 +34,8 @@ export class OrgClickHouseSettingsResponse extends Schema.Class<OrgClickHouseSet
 	chUrl: Schema.NullOr(Schema.String),
 	chUser: Schema.NullOr(Schema.String),
 	chDatabase: Schema.NullOr(Schema.String),
+	accessClientId: Schema.NullOr(Schema.String),
+	hasAccessClientSecret: Schema.Boolean,
 	syncStatus: Schema.NullOr(OrgClickHouseSettingsStatus),
 	lastSyncAt: Schema.NullOr(IsoDateTimeString),
 	lastSyncError: Schema.NullOr(Schema.String),
@@ -49,9 +52,8 @@ export class OrgClickHouseSettingsResponse extends Schema.Class<OrgClickHouseSet
 /**
  * Upsert payload for BYO ClickHouse settings.
  *
- * `password` is optional — some CH deployments don't authenticate, and on
- * re-save users can leave it blank to keep the previously stored secret. All
- * other fields are required.
+ * `password` and `accessClientSecret` are optional and write-only; on re-save,
+ * leaving a secret blank keeps the previously stored value for the same endpoint.
  */
 export class OrgClickHouseSettingsUpsertRequest extends Schema.Class<OrgClickHouseSettingsUpsertRequest>(
 	"OrgClickHouseSettingsUpsertRequest",
@@ -60,6 +62,8 @@ export class OrgClickHouseSettingsUpsertRequest extends Schema.Class<OrgClickHou
 	user: Schema.String,
 	password: Schema.optionalKey(Schema.String),
 	database: Schema.String,
+	accessClientId: Schema.optionalKey(Schema.String),
+	accessClientSecret: Schema.optionalKey(Schema.String),
 }) {}
 
 export class OrgClickHouseSettingsDeleteResponse extends Schema.Class<OrgClickHouseSettingsDeleteResponse>(
@@ -69,7 +73,7 @@ export class OrgClickHouseSettingsDeleteResponse extends Schema.Class<OrgClickHo
 }) {}
 
 export const ClickHouseTableKind = Schema.Literals(["table", "materialized_view"])
-export type ClickHouseTableKind = Schema.Schema.Type<typeof ClickHouseTableKind>
+export type ClickHouseTableKind = typeof ClickHouseTableKind.Type
 
 export const ClickHouseColumnDriftMissing = Schema.Struct({
 	kind: Schema.Literal("missing"),
@@ -95,7 +99,7 @@ export const ClickHouseColumnDrift = Schema.Union([
 	ClickHouseColumnDriftExtra,
 	ClickHouseColumnDriftTypeMismatch,
 ])
-export type ClickHouseColumnDrift = Schema.Schema.Type<typeof ClickHouseColumnDrift>
+export type ClickHouseColumnDrift = typeof ClickHouseColumnDrift.Type
 
 export const ClickHouseTableDiffEntry = Schema.Union([
 	Schema.Struct({
@@ -126,7 +130,7 @@ export const ClickHouseTableDiffEntry = Schema.Union([
 		actualKind: ClickHouseTableKind,
 	}),
 ])
-export type ClickHouseTableDiffEntry = Schema.Schema.Type<typeof ClickHouseTableDiffEntry>
+export type ClickHouseTableDiffEntry = typeof ClickHouseTableDiffEntry.Type
 
 export class OrgClickHouseSchemaDiffResponse extends Schema.Class<OrgClickHouseSchemaDiffResponse>(
 	"OrgClickHouseSchemaDiffResponse",
@@ -223,7 +227,7 @@ export class OrgClickHouseSettingsApiGroup extends HttpApiGroup.make("orgClickHo
 		HttpApiEndpoint.get("get", "/", {
 			success: OrgClickHouseSettingsResponse,
 			error: [OrgClickHouseSettingsForbiddenError, OrgClickHouseSettingsPersistenceError],
-		}),
+		}).annotate(EndpointAccess, handlerChecks("warehouse:manage")),
 	)
 	.add(
 		HttpApiEndpoint.put("upsert", "/", {
@@ -250,7 +254,7 @@ export class OrgClickHouseSettingsApiGroup extends HttpApiGroup.make("orgClickHo
 				OrgClickHouseSettingsUpstreamRejectedError,
 				OrgClickHouseSettingsUpstreamUnavailableError,
 			],
-		}),
+		}).annotate(EndpointAccess, handlerChecks("warehouse:manage")),
 	)
 	.add(
 		// Kicks off the background apply Workflow and returns immediately. Heavy
@@ -271,7 +275,7 @@ export class OrgClickHouseSettingsApiGroup extends HttpApiGroup.make("orgClickHo
 		HttpApiEndpoint.get("applySchemaStatus", "/apply-schema/status", {
 			success: OrgClickHouseApplySchemaStatus,
 			error: [OrgClickHouseSettingsForbiddenError, OrgClickHouseSettingsPersistenceError],
-		}),
+		}).annotate(EndpointAccess, handlerChecks("warehouse:manage")),
 	)
 	.add(
 		HttpApiEndpoint.get("collectorConfig", "/collector-config", {
@@ -282,7 +286,7 @@ export class OrgClickHouseSettingsApiGroup extends HttpApiGroup.make("orgClickHo
 				OrgClickHouseSettingsPersistenceError,
 				OrgClickHouseSettingsEncryptionError,
 			],
-		}),
+		}).annotate(EndpointAccess, handlerChecks("warehouse:manage")),
 	)
 	.add(
 		HttpApiEndpoint.delete("delete", "/", {
@@ -291,4 +295,5 @@ export class OrgClickHouseSettingsApiGroup extends HttpApiGroup.make("orgClickHo
 		}),
 	)
 	.prefix("/internal/org-clickhouse-settings")
-	.middleware(SessionAuthorization) {}
+	.middleware(SessionAuthorization)
+	.annotate(EndpointAccess, handlerChecks("warehouse:manage")) {}

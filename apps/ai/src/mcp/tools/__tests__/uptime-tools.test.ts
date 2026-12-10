@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import * as Policy from "@maple/domain/policy"
 import { Effect, Schema, Array as Arr } from "effect"
 import {
 	DeleteUptimeMonitorOutput,
@@ -22,7 +23,14 @@ let member: EvalRuntime
 let admin: EvalRuntime
 beforeAll(() => {
 	member = makeEvalRuntime()
-	admin = { ...member, tenant: { ...member.tenant, roles: [Schema.decodeSync(RoleName)("org:admin")] } }
+	admin = {
+		...member,
+		tenant: {
+			...member.tenant,
+			roles: [Schema.decodeSync(RoleName)("org:admin")],
+			permissions: Policy.grantsOf(["org:admin"]),
+		},
+	}
 })
 afterAll(async () => {
 	await member.dispose()
@@ -41,7 +49,7 @@ describe("create_uptime_monitor", () => {
 			url: "https://api.acme.dev/health",
 		})
 		expect(result.isError).toBe(true)
-		expect(markdown(result)).toContain("only org admins")
+		expect(markdown(result)).toContain(Policy.denialFor("uptime_monitors:manage").message)
 	})
 
 	it("creates an http check expecting 2xx and points at the monitor list", async () => {
@@ -236,6 +244,27 @@ describe("list_uptime_monitors", () => {
 			await runToolDirect(admin, "list_uptime_monitors", {}),
 		).monitors.find((row) => row.id === created.monitor.id)
 		expect(adminRow?.heartbeatUrl).toBe(pingUrl)
+
+		// An admin's credential that cannot write monitors does not get the ping URL either.
+		const readOnlyKey: EvalRuntime = { ...admin, tenant: { ...admin.tenant, readOnly: true } }
+		const withoutWriteScope: EvalRuntime = {
+			...admin,
+			tenant: { ...admin.tenant, scopes: ["uptime_monitors:read", "alerts:write"] },
+		}
+		const withWriteScope: EvalRuntime = {
+			...admin,
+			tenant: { ...admin.tenant, scopes: ["uptime_monitors:write"] },
+		}
+		const urlSeenBy = async (runtime: EvalRuntime) => {
+			const result = await runToolDirect(runtime, "list_uptime_monitors", {})
+			const row = decode(ListUptimeMonitorsOutput, result).monitors.find(
+				(each) => each.id === created.monitor.id,
+			)
+			return { url: row?.heartbeatUrl, anywhere: JSON.stringify(result).includes("/hb/") }
+		}
+		expect(await urlSeenBy(readOnlyKey)).toEqual({ url: null, anywhere: false })
+		expect(await urlSeenBy(withoutWriteScope)).toEqual({ url: null, anywhere: false })
+		expect(await urlSeenBy(withWriteScope)).toEqual({ url: pingUrl, anywhere: true })
 	})
 
 	it("filters by service", async () => {
@@ -309,7 +338,7 @@ describe("delete_uptime_monitor", () => {
 			confirm: false,
 		})
 		expect(result.isError).toBe(true)
-		expect(markdown(result)).toContain("only org admins")
+		expect(markdown(result)).toContain(Policy.denialFor("uptime_monitors:manage").message)
 		expect(markdown(result)).not.toContain("confirm=true")
 	})
 

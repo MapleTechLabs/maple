@@ -62,6 +62,7 @@ beforeAll(() => {
 		{ match: (sql) => Str.includes("EXCEPT (DurationQuantiles)")(sql), rows: [{ SpanName: "op" }] },
 		{ match: (sql) => /\(SeverityNumber >= 17 OR Body ILIKE/.test(sql), rows: [{ n: 3 }] },
 		{ match: (sql) => Str.includes("SpanAttributes['k']")(sql), rows: [{ n: 4 }] },
+		{ match: (sql) => /FROM logs WHERE \(OrgId = /.test(sql), rows: [{ n: 5 }] },
 		{
 			match: (sql) => Str.includes("FROM product_events")(sql),
 			rows: Array.from({ length: 1000 }, (_, i) => ({ n: i })),
@@ -220,7 +221,11 @@ describe("run_sql recovery", () => {
 		expect(result.isError).toBe(true)
 		const text = markdown(result)
 		expect(text).toContain("about 900M spans across every service")
-		expect(text).toContain("Narrow the window to 4 hours or less (e.g. start_time='2026-09-23 20:00:00'")
+		// A value search (LIKE '%x%') gets two thirds of the budget: 3 hours, not 4.
+		expect(text).toContain("Narrow the window to 3 hours or less (start_time='2026-09-23 21:00:00'")
+		expect(text).toContain(
+			`Next:\n- \`run_sql sql="SELECT count() AS n FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp) AND SpanAttributes['k'] LIKE '%x%'" start_time="2026-09-23 21:00:00" end_time="2026-09-24 00:00:00"\``,
+		)
 		// Only the estimate ran, never the scan.
 		expect(Arr.some(issued.slice(before), (sql) => Str.includes("SpanAttributes['k']")(sql))).toBe(false)
 	})
@@ -233,5 +238,39 @@ describe("run_sql recovery", () => {
 		})
 		expect(result.isError).not.toBe(true)
 		expect(Schema.decodeUnknownSync(RunSqlOutput)(result.structuredContent).rows).toEqual([{ n: 4 }])
+	})
+
+	// Prod 2026-11-23..29: `query` 7 times, `max_rows` 8 and `limit` 57, all dropped or refused.
+	it("reads `query` as the SQL and caps rows at `max_rows`", async () => {
+		const result = await runToolDirect(rt, "run_sql", {
+			...WINDOW,
+			query: "SELECT number AS n FROM product_events WHERE $__orgFilter",
+			max_rows: 7,
+		})
+		expect(result.isError).not.toBe(true)
+		expect(issued.at(-1)).toMatch(/LIMIT 7\b/)
+		const output = Schema.decodeUnknownSync(RunSqlOutput)(result.structuredContent)
+		expect(output.limit).toBe(7)
+		expect(output.atRowCap).toBeUndefined()
+		expect(markdown(result)).toContain("Stopped at limit=7")
+	})
+
+	it("adds a missing org filter to a one-table query, says so, and runs it", async () => {
+		const result = await runToolDirect(rt, "run_sql", {
+			...WINDOW,
+			sql: "SELECT count() AS n FROM logs",
+		})
+		expect(result.isError).not.toBe(true)
+		expect(Schema.decodeUnknownSync(RunSqlOutput)(result.structuredContent).rows).toEqual([{ n: 5 }])
+		expect(markdown(result)).toContain("it was added for you")
+	})
+
+	it("shows each table's filter when it cannot add one", async () => {
+		const result = await runToolDirect(rt, "run_sql", {
+			...WINDOW,
+			sql: "SELECT count() FROM traces a JOIN logs b ON b.TraceId = a.TraceId",
+		})
+		expect(result.isError).toBe(true)
+		expect(markdown(result)).toContain("`$__orgFilter(a)` AND `$__orgFilter(b)`")
 	})
 })

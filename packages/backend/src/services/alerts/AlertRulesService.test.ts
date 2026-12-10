@@ -1,3 +1,4 @@
+import * as Policy from "@maple/domain/policy"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import {
 	AlertDestinationId,
@@ -16,8 +17,7 @@ import { AlertRulesService } from "./AlertRulesService"
 
 // Compile-time guard: warehouse/query-engine, Env, delivery, scheduler, and
 // incident capabilities cannot enter this layer without failing the assignment.
-const ruleRequirements: Layer.Layer<AlertRulesService, never, Database | AlertRuntime> =
-	AlertRulesService.layer
+const ruleRequirements: Layer.Layer<AlertRulesService, never, Database> = AlertRulesService.layer
 
 const asOrgId = Schema.decodeUnknownSync(OrgId)
 const asUserId = Schema.decodeUnknownSync(UserId)
@@ -30,8 +30,8 @@ const OTHER_ORG = asOrgId("org_alert_rules_service_other")
 const USER = asUserId("user_alert_rules_service")
 const DESTINATION = asDestinationId("00000000-0000-4000-8000-000000000021")
 const RULE = asRuleId("00000000-0000-4000-8000-000000000022")
-const ADMIN_ROLES = [asRoleName("org:admin")]
-const MEMBER_ROLES = [asRoleName("org:member")]
+const ADMIN_ROLES = Policy.grantsOf([asRoleName("org:admin")])
+const MEMBER_ROLES = Policy.grantsOf([asRoleName("org:member")])
 const NOW = Date.parse("2026-08-11T12:00:00.000Z")
 
 const createdDbs: TestDb[] = []
@@ -143,8 +143,10 @@ describe("AlertRulesService", () => {
 					new AlertRuleUpsertRequest({ ...request, destinationIds: [unknown] }),
 				),
 			)
-			assert.strictEqual(error._tag, "@maple/http/errors/AlertRuleDestinationNotFoundError")
-			assert.strictEqual(error.destinationId, unknown)
+			assert.deepInclude(error, {
+				_tag: "@maple/http/errors/AlertRuleDestinationNotFoundError",
+				destinationId: unknown,
+			})
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 

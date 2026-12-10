@@ -6,15 +6,23 @@ import { errors, error } from "./commands/errors"
 import { logs, logPatterns } from "./commands/logs"
 import { attributes } from "./commands/attributes"
 import { metrics, query } from "./commands/data"
+import { promql } from "./commands/promql"
 import { timeseries, breakdown, compare, logDiff } from "./commands/analytics"
 import { auth, login, logout, whoami } from "./commands/auth"
 import { use } from "./commands/config"
+import { api, get, patch, post, put } from "./commands/api"
 import { start, stop, reset, checkpoint, restore } from "./commands/server"
+import { doctor, runCommand, sendTest, status } from "./commands/setup-tools"
 import { schema } from "./commands/schema"
 import { archive } from "./commands/archive"
 import { deleteCommand } from "./commands/delete"
 import { update } from "./commands/update"
 import { changelog } from "./commands/changelog"
+import { onboarding } from "./commands/onboarding"
+import { users, user, events } from "./commands/users"
+import { mcp } from "./commands/mcp"
+import { sourcemaps } from "./commands/sourcemaps"
+import { deployments } from "./commands/deployments"
 import { OutputFormatSetting } from "./lib/output"
 
 // One CLI, two backends. Local mode runs the query-engine helpers against the
@@ -46,6 +54,10 @@ export const cli = Command.make("maple").pipe(
 	Command.withSubcommands([
 		start,
 		stop,
+		status,
+		doctor,
+		sendTest,
+		runCommand,
 		reset,
 		checkpoint,
 		restore,
@@ -68,6 +80,11 @@ export const cli = Command.make("maple").pipe(
 		logDiff,
 		attributes,
 		metrics,
+		promql,
+		users,
+		user,
+		events,
+		mcp,
 		timeseries,
 		breakdown,
 		compare,
@@ -76,6 +93,14 @@ export const cli = Command.make("maple").pipe(
 		auth,
 		logout,
 		whoami,
+		onboarding,
 		use,
+		api,
+		get,
+		post,
+		put,
+		patch,
+		sourcemaps,
+		deployments,
 	]),
 )

@@ -101,6 +101,24 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
 				icon: { mark: "cloudflare" },
 			},
 			{
+				name: "Cloudflare Workers (Wrangler)",
+				hint: "OTel JS SDK + source map uploads in CI",
+				href: "/docs/guides/cloudflare-workers-wrangler",
+				icon: { mark: "cloudflare" },
+			},
+			{
+				name: "Cloudflare Workers (Alchemy)",
+				hint: "Effect Worker deployed with Alchemy + source maps",
+				href: "/docs/guides/cloudflare-workers-alchemy",
+				icon: { mark: "cloudflare" },
+			},
+			{
+				name: "AWS Lambda",
+				hint: "Node.js & Python OpenTelemetry Lambda layers",
+				href: "/docs/guides/instrumentation-aws-lambda",
+				icon: { mark: "aws" },
+			},
+			{
 				name: "Browser",
 				hint: "Traces, errors, session replay",
 				href: "/docs/frontend",
@@ -128,6 +146,12 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
 					"/docs/guides/instrumentation-python#django",
 				),
 				name: "Django",
+			},
+			{
+				name: "Apache Airflow",
+				hint: "Airflow 3 · DAG runs, task failures, scheduler metrics",
+				href: "/docs/guides/instrumentation-airflow",
+				icon: { mark: "apacheairflow" },
 			},
 		],
 	},
@@ -161,6 +185,12 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
 			lang("rust", "tracing bridge · Axum, reqwest"),
 			lang("csharp", "ASP.NET Core, HttpClient, EF Core"),
 			lang("laravel", "PHP · Eloquent, queues, HTTP client"),
+			{
+				name: "PHP",
+				hint: "Symfony, WordPress, or plain PHP over OTLP",
+				href: "/docs/guides/instrumentation-php",
+				icon: { lang: "laravel" },
+			},
 			lang("ruby", "Rails, Sinatra, Sidekiq"),
 		],
 	},
@@ -179,6 +209,10 @@ export const GUIDE_SECTIONS: readonly GuideSection[] = [
 			{
 				...lang("effect", "Effect SDK in the browser", "/docs/sdks/effect-client"),
 				name: "Effect (browser)",
+			},
+			{
+				...lang("effect", "Effect SDK for Effect UI apps", "/docs/sdks/effect-ui"),
+				name: "Effect UI",
 			},
 			{
 				...lang("effect", "Effect SDK for Foldkit apps", "/docs/sdks/effect-foldkit"),

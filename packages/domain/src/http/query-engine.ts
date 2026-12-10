@@ -1,5 +1,6 @@
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
-import { Schema, String as Str } from "effect"
+import { ServiceIdentity } from "../service-identity"
+import { Effect, Schema, String as Str } from "effect"
 import { AWS_INFRA_KIND_IDS } from "../aws-infra"
 import { CostCurrency, CostDimension, CostFilters, CostMetric, CostProvider } from "../cost"
 import { GCP_INFRA_SERVICE_IDS, GCP_INFRA_SOURCE_IDS } from "../gcp-infra"
@@ -7,6 +8,7 @@ import { ADVISORY_SEVERITIES } from "../runtime-advisories"
 import { ATTACK_STAGES } from "../security-telemetry"
 import { SERVICE_RUNTIME_KIND_IDS } from "../service-runtimes"
 import { MAX_RAW_SQL_LENGTH } from "../raw-sql"
+import { MAX_PROMQL_LEGEND_LENGTH, MAX_PROMQL_QUERY_LENGTH } from "../promql"
 import { RawSqlDisplayType } from "@maple/widgets"
 import {
 	CommitSha,
@@ -25,6 +27,7 @@ import {
 } from "@maple/primitives"
 import {
 	AttributeFilter,
+	MetricsFilters,
 	QueryEngineExecuteBatchRequest,
 	QueryEngineExecuteBatchResponse,
 	QueryEngineExecuteRequest,
@@ -35,7 +38,7 @@ import { AuditedRead } from "./audit-log"
 import { SessionAuthorization } from "./current-tenant"
 import { DependencyScanForbiddenError } from "./dependency-scan"
 import { HttpTaggedError } from "./error-policy"
-import { warehouseHttpErrors } from "./warehouse"
+import { RawSqlValidationError, warehouseHttpErrors } from "./warehouse"
 import {
 	FunnelBreakdownBy,
 	FunnelKeyBy,
@@ -45,7 +48,7 @@ import {
 	PathsInclude,
 } from "@maple/query-model"
 import { WireRow } from "../wire"
-import { AnalystAccess } from "./analyst-access"
+import { EndpointAccess, requires, ScopedTelemetry } from "./endpoint-access"
 
 /**
  * A timeseries bucket width.
@@ -57,12 +60,8 @@ import { AnalystAccess } from "./analyst-access"
  * of a 400. `packages/domain/src/query-engine.ts` already had this right; these
  * declarations did not.
  */
-export const BucketSeconds = Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0)).pipe(
-	Schema.annotate({
-		identifier: "BucketSeconds",
-		description: "Timeseries bucket width in whole seconds, greater than zero.",
-	}),
-)
+import { BucketSeconds } from "../query-engine"
+export { BucketSeconds }
 
 /**
  * A `LIMIT` a client may ask for. The builder INLINES it into the SQL text, so
@@ -1606,7 +1605,7 @@ const ReleaseRow = Schema.Struct({
 	p99LatencyMs: Schema.Number,
 	apdexScore: Schema.Number,
 })
-export type ReleaseRow = Schema.Schema.Type<typeof ReleaseRow>
+export type ReleaseRow = typeof ReleaseRow.Type
 
 /**
  * One deploy's first minutes against the same minutes just before it on the
@@ -1624,7 +1623,7 @@ const DeployVerificationRow = Schema.Struct({
 	beforeErrors: Schema.Number,
 	beforeP95Ms: Schema.Number,
 })
-export type DeployVerificationRow = Schema.Schema.Type<typeof DeployVerificationRow>
+export type DeployVerificationRow = typeof DeployVerificationRow.Type
 
 /** One service's deploys in the window, or with `commitSha` one commit across the services it reached. */
 export class ServiceDeploysRequest extends Schema.Class<ServiceDeploysRequest>("ServiceDeploysRequest")(
@@ -1637,7 +1636,10 @@ export class ServiceDeploysRequest extends Schema.Class<ServiceDeploysRequest>("
 	}).check(
 		// Neither would read every service's minutes across the org.
 		Schema.makeFilter(
-			(request: { readonly serviceName?: string; readonly commitSha?: string }) =>
+			(request: {
+				readonly serviceName?: string | undefined
+				readonly commitSha?: string | undefined
+			}) =>
 				request.serviceName !== undefined ||
 				request.commitSha !== undefined ||
 				"a serviceName or a commitSha is required",
@@ -1688,7 +1690,7 @@ const UptimePhaseTimingsPoint = Schema.Struct({
 	ttfbMs: Schema.Number,
 	transferMs: Schema.Number,
 })
-export type UptimePhaseTimingsPoint = Schema.Schema.Type<typeof UptimePhaseTimingsPoint>
+export type UptimePhaseTimingsPoint = typeof UptimePhaseTimingsPoint.Type
 
 export class UptimePhaseTimingsResponse extends Schema.Class<UptimePhaseTimingsResponse>(
 	"UptimePhaseTimingsResponse",
@@ -1702,6 +1704,8 @@ export class UptimeChecksRequest extends Schema.Class<UptimeChecksRequest>("Upti
 	endTime: TinybirdDateTime,
 	/** Most checks returned, newest kept. */
 	limit: Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0), Schema.isLessThanOrEqualTo(5000)),
+	/** Only the failed checks. */
+	failedOnly: Schema.optionalKey(Schema.Boolean),
 }) {}
 
 /** An HTTP check's phases in ms; a phase the check skipped is 0 (TLS on http://, no body read). */
@@ -1719,10 +1723,12 @@ const UptimeCheck = Schema.Struct({
 	durationMs: Schema.Number,
 	ok: Schema.Boolean,
 	statusCode: Schema.NullOr(Schema.Number),
+	/** Why a failed check failed; null on a pass. */
+	error: Schema.NullOr(Schema.String),
 	/** Null when the check recorded none: TCP and DNS checks, older checks, no response. */
 	phases: Schema.NullOr(UptimeCheckPhases),
 })
-export type UptimeCheck = Schema.Schema.Type<typeof UptimeCheck>
+export type UptimeCheck = typeof UptimeCheck.Type
 
 export class UptimeChecksResponse extends Schema.Class<UptimeChecksResponse>("UptimeChecksResponse")({
 	/** Newest first. */
@@ -1835,6 +1841,8 @@ const ServicePlatformRow = Schema.Struct({
 	faasName: Schema.String,
 	mapleSdkType: Schema.String,
 	processRuntimeName: Schema.String,
+	/** Absent from an API older than service identities. */
+	identity: Schema.optionalKey(ServiceIdentity),
 })
 
 export class ServicePlatformsResponse extends Schema.Class<ServicePlatformsResponse>(
@@ -1901,8 +1909,8 @@ export class ServiceRuntimesResponse extends Schema.Class<ServiceRuntimesRespons
 	},
 ) {}
 
-/** Span ids one profile read may name: the span panel cuts a deeper subtree off at the same count. */
-export const PROFILE_SPAN_IDS_MAX = 500
+import { PROFILE_SPAN_IDS_MAX } from "../profiles"
+export { PROFILE_SPAN_IDS_MAX }
 
 /** A span and the spans under it: a sample belongs to the innermost span that was running. */
 export const ProfileSpanIds = Schema.Array(SpanId).check(
@@ -2338,6 +2346,73 @@ export class MetricsSummaryResponse extends Schema.Class<MetricsSummaryResponse>
 	),
 }) {}
 
+/**
+ * A histogram metric's merged bucket counts per time bucket: the distribution heatmap.
+ * `filters` are the chart's own (its where clause and scope), so a cell counts what the
+ * percentile drawn over it counts.
+ */
+export class MetricDistributionRequest extends Schema.Class<MetricDistributionRequest>(
+	"MetricDistributionRequest",
+)({
+	startTime: TinybirdDateTime,
+	endTime: TinybirdDateTime,
+	bucketSeconds: BucketSeconds,
+	filters: MetricsFilters,
+}) {}
+
+export const MetricDistributionRow = Schema.Struct({
+	bucket: Schema.String,
+	/** Null for the lowest explicit bucket, which starts at the lowest observation. */
+	lowerBound: Schema.NullOr(Schema.Number),
+	/** Null for the unbounded last bucket. */
+	upperBound: Schema.NullOr(Schema.Number),
+	count: Schema.Number,
+})
+export type MetricDistributionRow = typeof MetricDistributionRow.Type
+
+export class MetricDistributionResponse extends Schema.Class<MetricDistributionResponse>(
+	"MetricDistributionResponse",
+)({
+	data: Schema.Array(MetricDistributionRow),
+}) {}
+
+/** The exemplars on a metric's datapoints: the traces behind its values, highest per time bucket. */
+export class MetricExemplarsRequest extends Schema.Class<MetricExemplarsRequest>("MetricExemplarsRequest")({
+	startTime: TinybirdDateTime,
+	endTime: TinybirdDateTime,
+	bucketSeconds: BucketSeconds,
+	filters: MetricsFilters,
+	/** One heatmap cell: its time bucket and value range, (lower, upper]; a null edge is open. */
+	cell: Schema.optional(
+		Schema.Struct({
+			bucket: TinybirdDateTime,
+			lowerBound: Schema.NullOr(Schema.Finite),
+			upperBound: Schema.NullOr(Schema.Finite),
+		}),
+	),
+	/** Exemplars kept per time bucket, highest value first. */
+	perBucket: Schema.optional(
+		Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 20 })),
+	),
+	limit: Schema.optional(RowLimit),
+}) {}
+
+export const MetricExemplarRow = Schema.Struct({
+	bucket: Schema.String,
+	timestamp: Schema.String,
+	value: Schema.Number,
+	traceId: Schema.String,
+	spanId: Schema.String,
+	serviceName: Schema.String,
+})
+export type MetricExemplarRow = typeof MetricExemplarRow.Type
+
+export class MetricExemplarsResponse extends Schema.Class<MetricExemplarsResponse>("MetricExemplarsResponse")(
+	{
+		data: Schema.Array(MetricExemplarRow),
+	},
+) {}
+
 export class ListHostsRequest extends Schema.Class<ListHostsRequest>("ListHostsRequest")({
 	startTime: TinybirdDateTime,
 	endTime: TinybirdDateTime,
@@ -2346,6 +2421,8 @@ export class ListHostsRequest extends Schema.Class<ListHostsRequest>("ListHostsR
 	offset: Schema.optional(RowOffset),
 }) {}
 
+/* The figure fields are optional keys, so a web image built with them still decodes a
+ * response from an API image built without them (the two images are tagged separately). */
 const HostRow = Schema.Struct({
 	hostName: Schema.String,
 	osType: Schema.String,
@@ -2356,6 +2433,15 @@ const HostRow = Schema.Struct({
 	memoryPct: Schema.Number,
 	diskPct: Schema.Number,
 	load15: Schema.Number,
+	/** Logical CPUs; 0 or absent when the host sent no `system.cpu.logical.count` (no core figure). */
+	cpuCores: Schema.optionalKey(Schema.Number),
+	/** `system.memory.usage` state=used, window average; 0 or absent when the host sent none. */
+	memoryUsedBytes: Schema.optionalKey(Schema.Number),
+	/** Average used bytes ÷ average used share, so used / total reads as `memoryPct`; 0 or absent when either is missing. */
+	memoryTotalBytes: Schema.optionalKey(Schema.Number),
+	/** The fullest mount's (the one `diskPct` reads) used bytes and used + free; 0 or absent when not sent. */
+	diskUsedBytes: Schema.optionalKey(Schema.Number),
+	diskTotalBytes: Schema.optionalKey(Schema.Number),
 })
 
 export class ListHostsResponse extends Schema.Class<ListHostsResponse>("ListHostsResponse")({
@@ -2412,6 +2498,15 @@ export class HostDetailSummaryResponse extends Schema.Class<HostDetailSummaryRes
 			memoryPct: Schema.Number,
 			diskPct: Schema.Number,
 			load15: Schema.Number,
+			/** Logical CPUs; 0 or absent when the host sent no `system.cpu.logical.count` (no core figure). */
+			cpuCores: Schema.optionalKey(Schema.Number),
+			/** `system.memory.usage` state=used, window average; 0 or absent when the host sent none. */
+			memoryUsedBytes: Schema.optionalKey(Schema.Number),
+			/** Average used bytes ÷ average used share, so used / total reads as `memoryPct`; 0 or absent when either is missing. */
+			memoryTotalBytes: Schema.optionalKey(Schema.Number),
+			/** The fullest mount's (the one `diskPct` reads) used bytes and used + free; 0 or absent when not sent. */
+			diskUsedBytes: Schema.optionalKey(Schema.Number),
+			diskTotalBytes: Schema.optionalKey(Schema.Number),
 		}),
 	),
 }) {}
@@ -2438,6 +2533,8 @@ export class HostInfraTimeseriesResponse extends Schema.Class<HostInfraTimeserie
 	),
 	groupByAttributeKey: Schema.optional(Schema.String),
 	unit: Schema.Literals(["percent", "load", "bytes_per_second"]),
+	/** Filesystem only: each mount's used + free bytes, the base of its percent, while it held still. */
+	totals: Schema.optionalKey(Schema.Record(Schema.String, Schema.Number)),
 }) {}
 
 const WorkloadKindLiteral = Schema.Literals(["deployment", "statefulset", "daemonset", "job"])
@@ -2523,6 +2620,13 @@ const PodRow = Schema.Struct({
 	cpuLimitPctPeak: Schema.Number,
 	memoryLimitPctPeak: Schema.Number,
 	saturation: Schema.Number,
+	/**
+	 * Figures, optional keys (an older API image sends none): peak memory bytes and the
+	 * limits the two percents divide by. 0 or absent = not sent / no limit.
+	 */
+	memoryBytesPeak: Schema.optionalKey(Schema.Number),
+	memoryLimitBytes: Schema.optionalKey(Schema.Number),
+	cpuLimitCores: Schema.optionalKey(Schema.Number),
 })
 
 export class ListPodsResponse extends Schema.Class<ListPodsResponse>("ListPodsResponse")({
@@ -2615,6 +2719,9 @@ const ContainerRow = Schema.Struct({
 	cpuLimitCores: Schema.Number,
 	uptimeSeconds: Schema.Number,
 	saturation: Schema.Number,
+	/** Peak memory bytes and the limit `memoryPct` divides by (optional keys, as on pods). */
+	memoryBytesPeak: Schema.optionalKey(Schema.Number),
+	memoryLimitBytes: Schema.optionalKey(Schema.Number),
 })
 
 export class ListContainersResponse extends Schema.Class<ListContainersResponse>("ListContainersResponse")({
@@ -2720,7 +2827,7 @@ export class ContainerInfraTimeseriesResponse extends Schema.Class<ContainerInfr
 			value: Schema.Number,
 		}),
 	),
-	unit: Schema.Literals(["percent", "bytes", "seconds"]),
+	unit: Schema.Literals(["percent", "bytes", "bytes_per_second", "seconds"]),
 }) {}
 
 // Web Analytics
@@ -2770,6 +2877,9 @@ export class WebAnalyticsSummaryResponse extends Schema.Class<WebAnalyticsSummar
 		// block. `identifiedSessions / sessions` is what the page reports so a
 		// visitor count that covers a fraction of traffic never reads as the whole.
 		identifiedSessions: Schema.Number,
+		// Cookieless sessions, whose new-vs-returning is unknown. Defaults to 0 so a web
+		// build that deploys before the API still decodes the older response.
+		unknownHistorySessions: Schema.Number.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(0))),
 		avgDurationMs: Schema.Number,
 		// Sessions from crawlers, headless browsers and other non-human agents,
 		// counted within the same filters as every field above — so it is only a
@@ -2824,6 +2934,7 @@ export class WebAnalyticsTimeseriesResponse extends Schema.Class<WebAnalyticsTim
 			// over `identifiedSessions`, not `sessions` — see the query.
 			bouncedSessions: Schema.Number,
 			identifiedSessions: Schema.Number,
+			unknownHistorySessions: Schema.Number.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(0))),
 			avgDurationMs: Schema.Number,
 		}),
 	),
@@ -3738,6 +3849,16 @@ export class PodDetailSummaryResponse extends Schema.Class<PodDetailSummaryRespo
 			memoryLimitPct: Schema.Number,
 			cpuRequestPct: Schema.Number,
 			memoryRequestPct: Schema.Number,
+			/** `k8s.pod.memory.usage`, window average; 0 or absent when not sent. */
+			memoryUsage: Schema.optionalKey(Schema.Number),
+			/**
+			 * What each share divides by, as usage ÷ share per sample: 0 or absent when unset or it changed
+			 * within the window (no figure then, rather than a limit no sample had).
+			 */
+			cpuLimitCores: Schema.optionalKey(Schema.Number),
+			memoryLimitBytes: Schema.optionalKey(Schema.Number),
+			cpuRequestCores: Schema.optionalKey(Schema.Number),
+			memoryRequestBytes: Schema.optionalKey(Schema.Number),
 		}),
 	),
 }) {}
@@ -3936,6 +4057,9 @@ const WorkloadRow = Schema.Struct({
 	peakMemoryLimitPct: Schema.Number,
 	/** Cores in use at the window's end, summed over the pods still reporting. */
 	cpuUsage: Schema.Number,
+	/** The one limit every pod ran under, so a peak reads as cores or bytes of it; 0 or absent when unset or the pods disagree. */
+	cpuLimitCores: Schema.optionalKey(Schema.Number),
+	memoryLimitBytes: Schema.optionalKey(Schema.Number),
 })
 
 export class ListWorkloadsResponse extends Schema.Class<ListWorkloadsResponse>("ListWorkloadsResponse")({
@@ -3990,6 +4114,11 @@ export class WorkloadDetailSummaryResponse extends Schema.Class<WorkloadDetailSu
 			avgCpuLimitPct: Schema.Number,
 			avgMemoryLimitPct: Schema.Number,
 			avgCpuUsage: Schema.Number,
+			/** `k8s.pod.memory.usage`, per-pod window average; 0 or absent when not sent. */
+			avgMemoryUsage: Schema.optionalKey(Schema.Number),
+			/** The one limit every pod ran under; 0 or absent when unset or the pods disagree. */
+			cpuLimitCores: Schema.optionalKey(Schema.Number),
+			memoryLimitBytes: Schema.optionalKey(Schema.Number),
 		}),
 	),
 }) {}
@@ -4071,22 +4200,53 @@ export class RawSqlExecuteResponse extends Schema.Class<RawSqlExecuteResponse>("
 	}),
 }) {}
 
-export class RawSqlValidationError extends Schema.TaggedError<RawSqlValidationError>()(
-	"@maple/http/errors/RawSqlValidationError",
-	{
-		code: Schema.Literals([
-			"MissingOrgFilter",
-			"InvalidMacro",
-			"DisallowedStatement",
-			"DisallowedFunction",
-			"MultipleStatements",
-			"UnresolvedMacro",
-			"ResourceLimit",
-		]),
-		message: Schema.String,
-	},
-	{ httpApiStatus: 400 },
-) {}
+/**
+ * A PromQL widget query over a window. The server picks the step from the window,
+ * `maxDataPoints` and `minStepSeconds`, fills the time built-ins, and shapes the rows
+ * for `displayType` with `legendFormat` naming the series.
+ */
+export class PromqlExecuteRequest extends Schema.Class<PromqlExecuteRequest>("PromqlExecuteRequest")({
+	query: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_PROMQL_QUERY_LENGTH)),
+	startTime: TinybirdDateTime,
+	endTime: TinybirdDateTime,
+	legendFormat: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(MAX_PROMQL_LEGEND_LENGTH))),
+	minStepSeconds: Schema.optionalKey(Schema.Number.check(Schema.isFinite(), Schema.isGreaterThan(0))),
+	maxDataPoints: Schema.optionalKey(Schema.Number.check(Schema.isFinite(), Schema.isGreaterThan(0))),
+	displayType: Schema.optionalKey(RawSqlDisplayType),
+}) {}
+
+export class PromqlExecuteResponse extends Schema.Class<PromqlExecuteResponse>("PromqlExecuteResponse")({
+	data: Schema.Array(WireRow),
+	meta: Schema.Struct({
+		resultType: Schema.Literals(["matrix", "vector", "scalar", "string"]),
+		seriesCount: Schema.Number,
+		stepSeconds: Schema.Number,
+		/** Prometheus-style warnings: the nearest names when a selector matched nothing. */
+		warnings: Schema.optionalKey(Schema.Array(Schema.String)),
+	}),
+}) {}
+
+/**
+ * PromQL editor discovery over a window: label names with no `label`, else that label's values
+ * (`__name__` lists metric names), narrowed to the series `match` selects.
+ */
+export class PromqlDiscoverRequest extends Schema.Class<PromqlDiscoverRequest>("PromqlDiscoverRequest")({
+	label: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-zA-Z_][a-zA-Z0-9_]*$/))),
+	match: Schema.optionalKey(
+		Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_PROMQL_QUERY_LENGTH)),
+	),
+	startTime: TinybirdDateTime,
+	endTime: TinybirdDateTime,
+	limit: Schema.optionalKey(
+		Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 1000 })),
+	),
+}) {}
+
+export class PromqlDiscoverResponse extends Schema.Class<PromqlDiscoverResponse>("PromqlDiscoverResponse")({
+	data: Schema.Array(Schema.String),
+}) {}
+
+export { RawSqlValidationError }
 
 export class QueryEngineValidationError extends HttpTaggedError<QueryEngineValidationError>()(
 	"@maple/http/errors/QueryEngineValidationError",
@@ -4204,28 +4364,28 @@ export class QueryEngineApiGroup extends HttpApiGroup.make("queryEngine")
 			payload: QueryEngineExecuteBatchRequest,
 			success: QueryEngineExecuteBatchResponse,
 			error: validatedQueryEndpointErrors,
-		}),
+		}).annotate(ScopedTelemetry, true),
 	)
 	.add(
 		HttpApiEndpoint.post("spanHierarchy", "/span-hierarchy", {
 			payload: SpanHierarchyRequest,
 			success: SpanHierarchyResponse,
 			error: queryEngineEndpointErrors,
-		}),
+		}).annotate(ScopedTelemetry, true),
 	)
 	.add(
 		HttpApiEndpoint.post("spanDetail", "/span-detail", {
 			payload: SpanDetailRequest,
 			success: SpanDetailResponse,
 			error: queryEngineEndpointErrors,
-		}),
+		}).annotate(ScopedTelemetry, true),
 	)
 	.add(
 		HttpApiEndpoint.post("traceSpanEvents", "/trace-span-events", {
 			payload: TraceSpanEventsRequest,
 			success: TraceSpanEventsResponse,
 			error: queryEngineEndpointErrors,
-		}),
+		}).annotate(ScopedTelemetry, true),
 	)
 	.add(
 		HttpApiEndpoint.post("errorsByType", "/errors-by-type", {
@@ -4260,14 +4420,14 @@ export class QueryEngineApiGroup extends HttpApiGroup.make("queryEngine")
 			payload: ErrorRateByServiceRequest,
 			success: ErrorRateByServiceResponse,
 			error: queryEngineEndpointErrors,
-		}),
+		}).annotate(ScopedTelemetry, true),
 	)
 	.add(
 		HttpApiEndpoint.post("serviceOverview", "/service-overview", {
 			payload: ServiceOverviewRequest,
 			success: ServiceOverviewResponse,
 			error: queryEngineEndpointErrors,
-		}),
+		}).annotate(ScopedTelemetry, true),
 	)
 	.add(
 		HttpApiEndpoint.post("serviceHealthSnapshot", "/service-health-snapshot", {
@@ -4281,14 +4441,14 @@ export class QueryEngineApiGroup extends HttpApiGroup.make("queryEngine")
 			payload: ServiceHealthBaselineRequest,
 			success: ServiceHealthBaselineResponse,
 			error: queryEngineEndpointErrors,
-		}),
+		}).annotate(ScopedTelemetry, true),
 	)
 	.add(
 		HttpApiEndpoint.post("serviceApdex", "/service-apdex", {
 			payload: ServiceApdexRequest,
 			success: ServiceApdexResponse,
 			error: queryEngineEndpointErrors,
-		}),
+		}).annotate(ScopedTelemetry, true),
 	)
 	.add(
 		HttpApiEndpoint.post("serviceCloudflareStats", "/service-cloudflare-stats", {
@@ -4597,21 +4757,21 @@ export class QueryEngineApiGroup extends HttpApiGroup.make("queryEngine")
 			success: ServiceDetailOverviewResponse,
 			// Embeds an `execute` sub-query, so it can also surface QueryEngineValidationError.
 			error: validatedQueryEndpointErrors,
-		}),
+		}).annotate(ScopedTelemetry, true),
 	)
 	.add(
 		HttpApiEndpoint.post("serviceDeploys", "/service-deploys", {
 			payload: ServiceDeploysRequest,
 			success: ServiceDeploysResponse,
 			error: queryEngineEndpointErrors,
-		}),
+		}).annotate(ScopedTelemetry, true),
 	)
 	.add(
 		HttpApiEndpoint.post("releasesList", "/releases", {
 			payload: ReleasesListRequest,
 			success: ReleasesListResponse,
 			error: queryEngineEndpointErrors,
-		}),
+		}).annotate(ScopedTelemetry, true),
 	)
 	.add(
 		HttpApiEndpoint.post("uptimePhaseTimings", "/uptime-phase-timings", {
@@ -4660,7 +4820,7 @@ export class QueryEngineApiGroup extends HttpApiGroup.make("queryEngine")
 			payload: ServiceRuntimesRequest,
 			success: ServiceRuntimesResponse,
 			error: queryEngineEndpointErrors,
-		}),
+		}).annotate(ScopedTelemetry, true),
 	)
 	.add(
 		HttpApiEndpoint.post("profileSampleTypes", "/profile-sample-types", {
@@ -4730,14 +4890,14 @@ export class QueryEngineApiGroup extends HttpApiGroup.make("queryEngine")
 			payload: ListLogsRequest,
 			success: ListLogsResponse,
 			error: queryEngineEndpointErrors,
-		}),
+		}).annotate(ScopedTelemetry, true),
 	)
 	.add(
 		HttpApiEndpoint.post("getLog", "/get-log", {
 			payload: GetLogRequest,
 			success: GetLogResponse,
 			error: queryEngineEndpointErrors,
-		}),
+		}).annotate(ScopedTelemetry, true),
 	)
 	.add(
 		HttpApiEndpoint.post("listMetrics", "/list-metrics", {
@@ -4752,6 +4912,20 @@ export class QueryEngineApiGroup extends HttpApiGroup.make("queryEngine")
 			success: MetricsSummaryResponse,
 			error: queryEngineEndpointErrors,
 		}),
+	)
+	.add(
+		HttpApiEndpoint.post("metricDistribution", "/metric-distribution", {
+			payload: MetricDistributionRequest,
+			success: MetricDistributionResponse,
+			error: queryEngineEndpointErrors,
+		}).annotate(ScopedTelemetry, true),
+	)
+	.add(
+		HttpApiEndpoint.post("metricExemplars", "/metric-exemplars", {
+			payload: MetricExemplarsRequest,
+			success: MetricExemplarsResponse,
+			error: queryEngineEndpointErrors,
+		}).annotate(ScopedTelemetry, true),
 	)
 	.add(
 		HttpApiEndpoint.post("infraPresence", "/infra-presence", {
@@ -5112,6 +5286,20 @@ export class QueryEngineApiGroup extends HttpApiGroup.make("queryEngine")
 		}),
 	)
 	.add(
+		HttpApiEndpoint.post("executePromql", "/execute-promql", {
+			payload: PromqlExecuteRequest,
+			success: PromqlExecuteResponse,
+			error: validatedQueryEndpointErrors,
+		}),
+	)
+	.add(
+		HttpApiEndpoint.post("discoverPromql", "/discover-promql", {
+			payload: PromqlDiscoverRequest,
+			success: PromqlDiscoverResponse,
+			error: validatedQueryEndpointErrors,
+		}),
+	)
+	.add(
 		HttpApiEndpoint.post("executeRawSql", "/execute-raw-sql", {
 			payload: RawSqlExecuteRequest,
 			success: RawSqlExecuteResponse,
@@ -5121,11 +5309,12 @@ export class QueryEngineApiGroup extends HttpApiGroup.make("queryEngine")
 				QueryEngineTimeoutError,
 				...warehouseHttpErrors,
 			] as const,
-		}),
+		}).annotate(EndpointAccess, requires("query:sql")),
 	)
 	.prefix("/internal/query-engine")
 	.middleware(SessionAuthorization)
-	// Every endpoint here only reads, so an analyst may call it.
-	.annotate(AnalystAccess, "read")
+	// Every endpoint here only reads, so an analyst may call it. The ones marked `ScopedTelemetry`
+	// answer only from datasources that carry a namespace, so a role limited to namespaces may too.
+	.annotate(EndpointAccess, requires("telemetry:read"))
 	// Every endpoint here reads telemetry for the dashboard.
 	.annotate(AuditedRead, "telemetry.read") {}

@@ -22,6 +22,7 @@ import Nav from "../Nav.astro";
 import SeoHead from "../SeoHead.astro";
 import PageCta from "../page/PageCta.astro";
 import PageHero from "../page/PageHero.astro";
+import IntegrationsWall from "./IntegrationsWall.astro";
 
 const locale = Astro.currentLocale ?? "en";
 const title = m.intg_seo_title();
@@ -33,22 +34,6 @@ const fillers = (count: number) => {
 	const lg = (3 - (count % 3)) % 3;
 	return [0, 1].map((i) => [i < sm ? "sm:block" : "sm:hidden", i < lg ? "lg:block" : "lg:hidden"].join(" "));
 };
-
-// The hero wall: one mark from every category, static.
-const WALL = [
-	"opentelemetry",
-	"aws",
-	"googlecloud",
-	"cloudflare",
-	"kubernetes",
-	"supabase",
-	"planetscale",
-	"prometheus",
-	"slack",
-	"pagerduty",
-	"github",
-	"claude",
-] as const;
 ---
 
 <Layout title={title} description={description} mdHref={locale === "en" ? "/integrations.md" : undefined}>
@@ -56,30 +41,16 @@ const WALL = [
 	<Nav />
 
 	<PageHero
-		eyebrow={m.intg_eyebrow()}
 		title={m.intg_title()}
 		lede={m.intg_lede()}
 		breadcrumb={[{ label: m.breadcrumb_home(), href: "/" }, { label: m.breadcrumb_integrations() }]}
 	>
-		<ul
-			slot="aside"
-			class="hidden grid-cols-4 gap-px overflow-hidden rounded-xl border border-border bg-border lg:grid"
-			aria-hidden="true"
-		>
-			{
-				WALL.map((id) => (
-					<li class="flex flex-col items-center justify-center gap-3 bg-bg px-2 py-7">
-						<BrandMarkIcon id={id} class="h-6 w-6" />
-						<span class="font-mono text-[10.5px] text-fg-muted">{BRAND_MARKS[id].name}</span>
-					</li>
-				))
-			}
-		</ul>
+		<IntegrationsWall slot="aside" />
 	</PageHero>
 
 	<section class="border-t border-border bg-bg" data-hub>
 		<div class="shell grid gap-10 py-16 md:py-24 lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-14">
-			<aside class="lg:sticky lg:top-24 lg:self-start">
+			<aside class="min-w-0 lg:sticky lg:top-24 lg:self-start">
 				<label class="relative block">
 					<span class="sr-only">{m.intg_search_label()}</span>
 					<svg
@@ -99,7 +70,7 @@ const WALL = [
 						data-hub-search
 						placeholder={m.intg_search_placeholder()}
 						autocomplete="off"
-						class="h-10 w-full rounded-lg border border-border bg-bg-elevated pl-9 pr-3 text-sm text-fg placeholder:text-fg-muted transition-colors focus:border-fg-muted/60 focus:outline-none [&::-webkit-search-cancel-button]:appearance-none"
+						class="h-10 w-full rounded-lg border border-border bg-bg-elevated pl-9 pr-3 text-sm text-fg placeholder:text-fg-muted focus:outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/24 [&::-webkit-search-cancel-button]:appearance-none"
 					/>
 				</label>
 
@@ -111,7 +82,7 @@ const WALL = [
 									<a
 										href={`#${category.id}`}
 										data-hub-rail-link
-										class="inline-flex h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-md border border-border px-2.5 text-[12.5px] text-fg-muted transition-colors hover:bg-bg-elevated hover:text-fg aria-[current=true]:bg-bg-elevated aria-[current=true]:text-fg lg:flex lg:border-transparent"
+										class="inline-flex h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-md border border-border px-2.5 text-[12.5px] text-fg-muted hover:bg-bg-elevated hover:text-fg aria-[current=true]:bg-bg-elevated aria-[current=true]:text-fg lg:flex lg:border-transparent"
 									>
 										<PixelIcon name={category.icon} class="size-3.5 shrink-0" />
 										{category.title()}
@@ -132,7 +103,7 @@ const WALL = [
 							data-hub-category
 							class="scroll-mt-24"
 						>
-							<h2 class="font-display text-2xl font-medium leading-[1.08] tracking-[-0.02em] text-fg md:text-3xl">
+							<h2 class="font-display text-2xl font-medium leading-[1.08] tracking-tight text-fg md:text-3xl">
 								{category.title()}
 							</h2>
 							<p class="mt-3 max-w-[62ch] text-sm leading-relaxed text-fg-muted">{category.lede()}</p>
@@ -145,7 +116,7 @@ const WALL = [
 										<li data-hub-tile data-search={`${name} ${hint} ${tile.keywords ?? ""}`.toLowerCase()} class="flex bg-bg">
 											<a
 												href={tileHref(locale, tile)}
-												class="flex w-full items-start gap-3.5 p-5 transition-colors hover:bg-bg-elevated"
+												class="flex w-full items-start gap-3.5 p-5 hover:bg-bg-elevated"
 											>
 												<span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-bg-elevated">
 													{"lang" in tile.icon ? (
@@ -174,7 +145,7 @@ const WALL = [
 
 				<p data-hub-empty hidden class="rounded-xl border border-border bg-bg-elevated px-6 py-5 text-[13px] leading-relaxed text-fg-muted">
 					{m.intg_search_empty()}
-					<a href="/docs/getting-started/quickstart" class="ml-1 text-primary transition-colors hover:text-fg">
+					<a href="/docs/getting-started/quickstart" class="ml-1 text-primary hover:text-fg">
 						{m.intg_otel_link()}
 					</a>
 				</p>
@@ -199,14 +170,14 @@ const WALL = [
 						</div>
 					</div>
 					<div class="flex shrink-0 flex-wrap gap-x-5 gap-y-2 text-[12.5px]">
-						<a href="/docs/getting-started/quickstart" class="text-primary transition-colors hover:text-fg">
+						<a href="/docs/getting-started/quickstart" class="text-primary hover:text-fg">
 							{m.intg_otel_link()}
 						</a>
 						<a
 							href="https://github.com/MapleTechLabs/maple/issues"
 							target="_blank"
 							rel="noopener noreferrer"
-							class="text-fg-muted transition-colors hover:text-fg"
+							class="text-fg-muted hover:text-fg"
 						>
 							{m.intg_request_link()}
 						</a>

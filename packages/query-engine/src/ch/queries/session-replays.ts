@@ -32,10 +32,13 @@ import {
 } from "@maple-dev/effect-orm/clickhouse"
 import { unionAll, type CHUnionQuery } from "@maple-dev/effect-orm/clickhouse"
 import { SESSION_LIVE_WINDOW_SECONDS, type SessionTag } from "@maple/domain/query-engine"
+import { DEFAULT_RETENTION_DAYS } from "@maple/domain/retention"
 import * as Datasources from "@maple/domain/tinybird/datasources"
+import { likeContains } from "../like"
 import { inTraces, orgIdParam, utcSecondsParam, utcTraceWindow } from "../tables"
 import { sessionActivityAggregateQuery, sessionEventMatchQuery } from "./session-events"
 import { sessionQualityExpr, sessionTagFacet, taggedSessionIds } from "./session-tags"
+import { finiteOrZero } from "./format"
 import { ROOT_SPAN_ATTR_KEYS, type FacetOutput } from "./query-helpers"
 
 // argMax(value, ordering) — finalize a ReplacingMergeTree column to its latest
@@ -84,12 +87,6 @@ function assumeNotNull<T>(value: CH.Expr<T | null>): CH.Expr<T> {
 	return CH.compileTypedFnCall("assumeNotNull", CH.schemaOf<T>(value), value)
 }
 
-// ifNotFinite(x, fallback) — quantile() over an empty set yields nan, and
-// casting that to an integer is a hard error.
-function ifNotFinite(value: CH.Expr<number | null>, fallback: number): CH.Expr<number> {
-	return CH.ifNull(CH.ifNotFinite(value, fallback), CH.lit(fallback))
-}
-
 // Sessions that navigated to one page path inside the window.
 //
 // Reads `product_events`, not `session_events`: its sort key leads with
@@ -132,23 +129,23 @@ function tagFilter(
 }
 
 export interface SessionReplaysListOpts {
-	serviceName?: string
+	serviceName?: string | undefined
 	/** Any of these services: a namespace scope resolved to the services that emitted under it. */
 	serviceNames?: ReadonlyArray<string>
-	browser?: string
-	country?: string
-	deviceType?: string
+	browser?: string | undefined
+	country?: string | undefined
+	deviceType?: string | undefined
 	/** Exact match on the session's end-user id. */
-	userId?: string
+	userId?: string | undefined
 	/**
 	 * Substring match (case-insensitive) on the identified user's name or email.
 	 * Complements `userId`: the id is opaque and matched exactly, while the name
 	 * and email are what a human types. Sessions recorded before `identify()`
 	 * carry `''` in both columns and so never match — expected, not a bug.
 	 */
-	userSearch?: string
+	userSearch?: string | undefined
 	/** Exact match on the identified group (company / team / tenant) name. */
-	groupName?: string
+	groupName?: string | undefined
 	/** Exact match on the identified group's id; unlike the name, unique. */
 	groupId?: string
 	/**
@@ -157,15 +154,15 @@ export interface SessionReplaysListOpts {
 	 * same browser — the two have different SessionIds and often different
 	 * ServiceNames, and only VisitorId links them.
 	 */
-	visitorId?: string
+	visitorId?: string | undefined
 	/** When true, only sessions with at least one recorded error. */
-	hasErrors?: boolean
+	hasErrors?: boolean | undefined
 	/** Substring match on the initial page URL. */
 	search?: string
 	/** Exact page path (no query/hash) the session navigated to at any point. */
 	pagePath?: string
 	/** Only sessions carrying every one of these tags (see session-tags.ts). */
-	tags?: ReadonlyArray<SessionTag>
+	tags?: ReadonlyArray<SessionTag> | undefined
 	/**
 	 * Keyset cursor: the (StartTime, SessionId) of the last row of the previous
 	 * page, matching this query's `ORDER BY startTime DESC, sessionId DESC`.
@@ -181,13 +178,13 @@ export interface SessionReplaysListOpts {
 	/** Min/max wall-clock duration (ms). Filters on the stored DurationMs; only
 	 *  completed (Version=2) sessions carry it, so in-progress sessions are
 	 *  excluded when either bound is set. */
-	durationMinMs?: number
-	durationMaxMs?: number
+	durationMinMs?: number | undefined
+	durationMaxMs?: number | undefined
 	/** Min/max active time (ms), computed from session_events gaps. Setting either
 	 *  bound LEFT JOINs the per-session activity aggregate (the only path that
 	 *  scans session_events — the default list never does). */
-	activeTimeMinMs?: number
-	activeTimeMaxMs?: number
+	activeTimeMinMs?: number | undefined
+	activeTimeMaxMs?: number | undefined
 	// Event refinement: narrow the list to sessions whose distilled `session_events`
 	// match these predicates (INNER JOIN semi-join via `sessionEventMatchQuery`).
 	// Setting any of these is what powers the `search_sessions` MCP tool's "by what
@@ -195,19 +192,19 @@ export interface SessionReplaysListOpts {
 	// session_events (the web `listReplays` path is unchanged). `matchCount` on the
 	// output is populated only when an event predicate is present.
 	/** Event type: navigation / click / input / console / network / error. */
-	eventType?: string
+	eventType?: string | undefined
 	/** Console/error level (e.g. "error", "warn"). */
-	eventLevel?: string
+	eventLevel?: string | undefined
 	/** Match network events with status >= this (e.g. 500). */
-	eventMinStatus?: number
+	eventMinStatus?: number | undefined
 	/** Substring match on the event URL (page or request). */
-	eventUrlSearch?: string
+	eventUrlSearch?: string | undefined
 	/** Substring match on console/error message text. */
-	eventMessageSearch?: string
+	eventMessageSearch?: string | undefined
 	/** Only sessions that observed this trace id in an event. */
-	eventTraceId?: string
-	limit?: number
-	offset?: number
+	eventTraceId?: string | undefined
+	limit?: number | undefined
+	offset?: number | undefined
 }
 
 export interface SessionReplaysListOutput {
@@ -328,12 +325,12 @@ function sessionReplaysListBase(opts: SessionReplaysListOpts) {
 			// safe. One ILIKE spanning both name and email: the reader has a single box
 			// and doesn't know which column their input lives in.
 			CH.when(opts.userSearch, (v: string) =>
-				$.UserName.ilike(`%${v}%`).or($.UserEmail.ilike(`%${v}%`)),
+				$.UserName.ilike(likeContains(v)).or($.UserEmail.ilike(likeContains(v))),
 			),
 			CH.when(opts.groupName, (v: string) => $.GroupName.eq(v)),
 			CH.when(opts.groupId, (v: string) => $.GroupId.eq(v)),
 			CH.whenTrue(opts.hasErrors, () => $.ErrorCount.gt(0)),
-			CH.when(opts.search, (v: string) => $.UrlInitial.ilike(`%${v}%`)),
+			CH.when(opts.search, (v: string) => $.UrlInitial.ilike(likeContains(v))),
 			// SessionId is version-invariant, so this is row-level like the rest.
 			CH.when(opts.pagePath, (v: string) => inSubquery($.SessionId, pageVisitSessions(v))),
 			tagFilter(opts.tags, $),
@@ -558,13 +555,15 @@ export function sessionReplaysFacetsQuery(
 		exclude === "group" ? undefined : CH.when(opts.groupName, (v: string) => $.GroupName.eq(v)),
 		CH.when(opts.groupId, (v: string) => $.GroupId.eq(v)),
 		// Like UserId below: no facet branch of its own, so it narrows every dimension.
-		CH.when(opts.userSearch, (v: string) => $.UserName.ilike(`%${v}%`).or($.UserEmail.ilike(`%${v}%`))),
+		CH.when(opts.userSearch, (v: string) =>
+			$.UserName.ilike(likeContains(v)).or($.UserEmail.ilike(likeContains(v))),
+		),
 		// UserId has no facet branch (high cardinality), so it's never excluded — it
 		// narrows every dimension's counts to the selected user.
 		CH.when(opts.userId, (v: string) => $.UserId.eq(v)),
 		CH.when(opts.visitorId, (v: string) => $.VisitorId.eq(v)),
 		CH.whenTrue(opts.hasErrors, () => $.ErrorCount.gt(0)),
-		CH.when(opts.search, (v: string) => $.UrlInitial.ilike(`%${v}%`)),
+		CH.when(opts.search, (v: string) => $.UrlInitial.ilike(likeContains(v))),
 		exclude === "page"
 			? undefined
 			: CH.when(opts.pagePath, (v: string) => inSubquery($.SessionId, pageVisitSessions(v))),
@@ -655,7 +654,7 @@ export function sessionReplaysFacetsQuery(
 		from(Datasources.sessionReplays)
 			.select(($) => ({
 				name: CH.lit(label),
-				count: CH.toUInt64(ifNotFinite(CH.round_(CH.quantile(q)(assumeNotNull($.DurationMs))), 0)),
+				count: CH.toUInt64(finiteOrZero(CH.round_(CH.quantile(q)(assumeNotNull($.DurationMs))))),
 				facetType: CH.lit("durationStat"),
 			}))
 			.where(($) => [...baseWhere($), $.DurationMs.gt(0)])
@@ -738,9 +737,9 @@ export function sessionReplaysFacetsQuery(
 				CH.when(opts.groupName, (v: string) => $.GroupName.eq(v)),
 				CH.when(opts.groupId, (v: string) => $.GroupId.eq(v)),
 				CH.when(opts.userSearch, (v: string) =>
-					$.UserName.ilike(`%${v}%`).or($.UserEmail.ilike(`%${v}%`)),
+					$.UserName.ilike(likeContains(v)).or($.UserEmail.ilike(likeContains(v))),
 				),
-				CH.when(opts.search, (v: string) => $.UrlInitial.ilike(`%${v}%`)),
+				CH.when(opts.search, (v: string) => $.UrlInitial.ilike(likeContains(v))),
 				CH.when(opts.pagePath, (v: string) => inSubquery($.SessionId, pageVisitSessions(v))),
 				tagFilter(opts.tags, $),
 				$.ErrorCount.gt(0),
@@ -921,6 +920,11 @@ export interface SessionReplayEventsOpts {
 	limit?: number
 	/** Page within the range, for the public cursor-paginated surface. */
 	offset?: number
+	/**
+	 * Read each row's period as the column default instead of `RetentionDays`: for a self-managed
+	 * cluster below migration 0075, which lacks the column and never stamps it.
+	 */
+	unstampedPeriods?: boolean
 }
 
 export interface SessionReplayEventsOutput {
@@ -932,6 +936,8 @@ export interface SessionReplayEventsOutput {
 	/** The rrweb event array for this chunk, serialized as a JSON string. */
 	readonly events: string
 	readonly isCheckpoint: number
+	/** The row's stamped period: names the R2 key prefix a blob-backed chunk sits under. */
+	readonly retentionDays: number
 }
 
 export function sessionReplayEventsQuery(opts: SessionReplayEventsOpts = {}) {
@@ -944,6 +950,9 @@ export function sessionReplayEventsQuery(opts: SessionReplayEventsOpts = {}) {
 			byteSize: $.ByteSize,
 			events: $.Events,
 			isCheckpoint: $.IsCheckpoint,
+			retentionDays: opts.unstampedPeriods
+				? CH.rawExpr(`toUInt16(${DEFAULT_RETENTION_DAYS.sessions})`, T.uint16)
+				: $.RetentionDays,
 		}))
 		.where(($) => [
 			$.OrgId.eq(orgIdParam),

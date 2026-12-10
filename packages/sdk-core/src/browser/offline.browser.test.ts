@@ -120,6 +120,54 @@ describe("offline queue", () => {
 	})
 })
 
+describe("offline queue stop", () => {
+	it("deletes what a resend in flight at stop sent, so the next queue does not send it again", async () => {
+		const posts: string[] = []
+		let online = false
+		let answer = (): void => {}
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (url: string) => {
+				if (!online) throw new TypeError("Failed to fetch")
+				posts.push(url)
+				await new Promise<void>((resolve) => (answer = resolve))
+				return new Response("{}")
+			}),
+		)
+		const first = startOfflineQueue(CONFIG)
+		first.stash("traces", body("once"))
+		await vi.waitFor(async () => expect(await storedCount()).toBe(1))
+		online = true
+		const resending = first.resend()
+		await vi.waitFor(() => expect(posts).toHaveLength(1))
+		// A quick shutdown and re-init while the POST is out.
+		first.stop()
+		answer()
+		await resending
+		await vi.waitFor(async () => expect(await storedCount()).toBe(0))
+
+		const second = startOfflineQueue(CONFIG)
+		stop = second.stop
+		await second.resend()
+		expect(posts).toHaveLength(1)
+	})
+
+	it("keeps nothing stashed after stop", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => {
+				throw new TypeError("Failed to fetch")
+			}),
+		)
+		const queue = startOfflineQueue(CONFIG)
+		await queue.resend()
+		queue.stop()
+		queue.stash("traces", body("late"))
+		await new Promise((resolve) => setTimeout(resolve, 20))
+		expect(await storedCount()).toBe(0)
+	})
+})
+
 describe("offline queue across tabs", () => {
 	it("sends each stored batch once when two tabs resend at the same time", async () => {
 		const posts: string[] = []

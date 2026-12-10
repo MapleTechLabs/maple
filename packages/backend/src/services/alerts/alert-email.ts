@@ -1,5 +1,6 @@
 import { AlertDeliveryError } from "@maple/domain/http"
 import { renderAlertNotification } from "@maple/email/alert-notification"
+import type { EmailBrand } from "@maple/email/brand"
 import { Effect } from "effect"
 import {
 	displayGroup,
@@ -27,6 +28,7 @@ export interface AlertEmailContent {
 export const buildAlertEmailContent = (
 	context: TemplateRenderContext,
 	linkUrl: string,
+	brand?: EmailBrand,
 ): Effect.Effect<AlertEmailContent, AlertDeliveryError> =>
 	Effect.try({
 		// Synchronous: the template is a compiled string, spliced in place.
@@ -44,6 +46,7 @@ export const buildAlertEmailContent = (
 				window: formatRuleWindow(context),
 				accentColor: alertAccentColor(context.eventType, context.severity),
 				linkUrl,
+				brand,
 			})
 			return {
 				subject: `${emoji} ${formatAlertHeadline(context)}`,

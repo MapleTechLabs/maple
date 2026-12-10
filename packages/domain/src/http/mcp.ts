@@ -5,7 +5,8 @@ import { TinybirdDateTime } from "../query-engine"
 import { BucketSeconds } from "./query-engine"
 import { SessionAuthorization } from "./current-tenant"
 import { warehouseReadHttpErrors } from "./warehouse"
-import { AnalystAccess } from "./analyst-access"
+import { EndpointAccess, requires } from "./endpoint-access"
+import { AuditedRead } from "./audit-log"
 
 // MCP hub endpoint schemas (`/mcp-servers`, a server's overview, its tool page and its sessions).
 //
@@ -52,6 +53,8 @@ export const McpClientItem = Schema.Struct({
 	kind: McpClientKind,
 	calls: Schema.Number,
 	errors: Schema.Number,
+	p50: Schema.Number,
+	p95: Schema.Number,
 	/** `initialize` requests: connections, which a client can open many of without calling a tool. */
 	connects: Schema.Number,
 	/** Distinct `client.address` values across its MCP requests. */
@@ -126,6 +129,22 @@ export const McpCoverage = Schema.Struct({
 })
 export type McpCoverage = typeof McpCoverage.Type
 
+export const McpErrorSeriesPoint = Schema.Struct({
+	bucket: Schema.Number,
+	errorType: Schema.String,
+	count: Schema.Number,
+})
+export type McpErrorSeriesPoint = typeof McpErrorSeriesPoint.Type
+
+export const McpServerErrorItem = Schema.Struct({
+	tool: Schema.NullOr(Schema.String),
+	errorType: Schema.String,
+	count: Schema.Number,
+	clients: Schema.Number,
+	lastSeenMs: Schema.Number,
+})
+export type McpServerErrorItem = typeof McpServerErrorItem.Type
+
 export class McpOverviewResponse extends Schema.Class<McpOverviewResponse>("McpOverviewResponse")({
 	service: Schema.String,
 	protocolVersion: Schema.String,
@@ -136,6 +155,8 @@ export class McpOverviewResponse extends Schema.Class<McpOverviewResponse>("McpO
 	toolCount: Schema.Number,
 	series: Schema.Array(McpSeriesPoint),
 	clientSeries: Schema.Array(McpSeriesPoint),
+	/** Failed calls per (bucket, error.type) under the selection, for "Failed calls by reason". */
+	errorSeries: Schema.Array(McpErrorSeriesPoint),
 	totals: Schema.Struct({ ...measures, statusErrors: Schema.Number }),
 	tools: Schema.Array(McpToolItem),
 	/** Clients under the selection. */
@@ -148,6 +169,8 @@ export class McpOverviewResponse extends Schema.Class<McpOverviewResponse>("McpO
 	),
 	/** Failed calls per `error.type` under the selection. */
 	failures: Schema.Array(Schema.Struct({ errorType: Schema.String, count: Schema.Number })),
+	/** Failed calls per (tool, error.type) under the selection, busiest first. */
+	errorGroups: Schema.Array(McpServerErrorItem),
 	methods: Schema.Array(McpMethodItem),
 	coverage: McpCoverage,
 }) {}
@@ -342,4 +365,6 @@ export class McpInternalApiGroup extends HttpApiGroup.make("mcpInternal")
 	.prefix("/internal/mcp-servers")
 	.middleware(SessionAuthorization)
 	// Every endpoint here only reads, so an analyst may call it.
-	.annotate(AnalystAccess, "read") {}
+	.annotate(EndpointAccess, requires("telemetry:read"))
+	// Transcripts and tool calls are customer telemetry, so each read is audited.
+	.annotate(AuditedRead, "telemetry.read") {}

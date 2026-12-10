@@ -8,6 +8,7 @@
  * investigation's opening prompt came to render as an escaped blob.
  */
 import { OrgId, UserId } from "@maple/domain"
+import * as Policy from "@maple/domain/policy"
 import { Effect, Layer, Schema, Stream, Array as Arr } from "effect"
 import { LanguageModel } from "effect/ai"
 import type { Prompt, Response } from "effect/ai"
@@ -15,7 +16,7 @@ import * as AiModel from "effect/ai/Model"
 import { assert, describe, it } from "vitest"
 import type { McpToolExecutorApi } from "../mcp/dispatcher"
 import { noRepositoryWarmup } from "../../test/chat/tool-executor"
-import { layerLlm, type ResolvedModel } from "../platform/Llm"
+import { layerLlm, type ResolvedModel } from "@maple/ai-platform/llm"
 import { runChatTurn } from "./run"
 import { makeRunUsage } from "./usage"
 import type { TenantContext } from "@maple/domain/http"
@@ -24,6 +25,7 @@ const TENANT: TenantContext = {
 	orgId: Schema.decodeSync(OrgId)("org_test"),
 	userId: Schema.decodeSync(UserId)("user_test"),
 	roles: [],
+	permissions: Policy.grantsOf([]),
 	authMode: "self_hosted",
 }
 
@@ -50,6 +52,7 @@ const recordingModel = () => {
 	}
 	const model: ResolvedModel = {
 		provider: "openrouter",
+		content: "record",
 		name: "scripted",
 		limits: { context: 100_000, output: 4_000 },
 		layer: AiModel.make(

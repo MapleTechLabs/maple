@@ -23,6 +23,7 @@ const empty: IntegrationInventoryInputs = {
 	awsConnections: [],
 	supabaseConnection: null,
 	supabaseProjects: [],
+	fleetConnection: null,
 	railwayConnection: null,
 	railwayEnvironments: [],
 	vercelConnection: null,
@@ -193,6 +194,40 @@ describe("buildIntegrationInventory", () => {
 		expect(railway?.problem).toBe(
 			"1 of 1 stale, e.g. environment shop / production: no successful update for 2 h (3 services)",
 		)
+	})
+
+	const fleetConnection = (lastSuccessAt: number | null, findingsError: string | null = null) => ({
+		organizationName: "Acme",
+		baseUrl: "https://fleet.example.com",
+		authFailedAt: null,
+		lastSuccessAt,
+		lastErrorAt: null,
+		lastError: null,
+		createdAt: NOW - MINUTE,
+		findings: {
+			lastSuccessAt: findingsError === null ? lastSuccessAt : NOW - 2 * MINUTE,
+			lastErrorAt: findingsError === null ? null : NOW - MINUTE,
+			lastError: findingsError,
+		},
+	})
+
+	it("reads a Fleet server as pending until its first read, then healthy", () => {
+		const fleet = (lastSuccessAt: number | null) =>
+			providerOf({ fleetConnection: fleetConnection(lastSuccessAt) }, "fleet")
+		expect([fleet(null)?.status, fleet(null)?.problem]).toEqual([
+			"pending",
+			"Connected; waiting for the first read of Fleet.",
+		])
+		expect([fleet(NOW - MINUTE)?.status, fleet(NOW - MINUTE)?.account]).toEqual(["healthy", "Acme"])
+	})
+
+	it("shows a failing device sync even while the activity feed reads fine", () => {
+		const fleet = providerOf(
+			{ fleetConnection: fleetConnection(NOW - MINUTE, "Fleet answered 403") },
+			"fleet",
+		)
+		expect(fleet?.status).toBe("failing")
+		expect(fleet?.problem).toContain("Fleet answered 403")
 	})
 
 	describe("vercel", () => {
@@ -428,6 +463,7 @@ describe("buildIntegrationInventory", () => {
 						accountLogin: "acme",
 						status: "active",
 						ciTracesEnabled: false,
+						auditLogEnabled: true,
 						createdAt: NOW,
 					},
 				],
@@ -452,6 +488,29 @@ describe("buildIntegrationInventory", () => {
 			lastError: "Not Found",
 			note: "tracks main, PR review on",
 		})
+		expect(Arr.filter(github?.resources ?? [], (r) => r.kind === "audit log")).toHaveLength(1)
+	})
+
+	it("lists no audit log feed for an installation with the audit log off", () => {
+		const github = providerOf(
+			{
+				vcsInstallations: [
+					{
+						provider: "github",
+						accountLogin: "acme",
+						status: "active",
+						ciTracesEnabled: true,
+						auditLogEnabled: false,
+						createdAt: NOW,
+					},
+				],
+			},
+			"github",
+		)
+		// The source stays connected, so the audit log Sources panel reads it as off, not missing.
+		expect(github?.status).toBe("healthy")
+		expect(Arr.filter(github?.resources ?? [], (r) => r.kind === "audit log")).toEqual([])
+		expect(Arr.some(github?.feeds ?? [], (feed) => Str.includes("audit log")(feed))).toBe(false)
 	})
 })
 
@@ -644,8 +703,8 @@ describe("aws", () => {
 	it("shows the audit log failing while the role cannot be assumed", () => {
 		const security = {
 			...connection,
-			modules: ["security"],
-			grantedModules: ["security"],
+			modules: ["audit"],
+			grantedModules: ["audit"],
 			lastCheckError: "Maple can no longer assume the role",
 		}
 		const auditLog = Arr.findFirst(
@@ -658,8 +717,8 @@ describe("aws", () => {
 		})
 	})
 
-	it("shows a security-module account's audit log failing while CloudTrail cannot be read", () => {
-		const security = { ...connection, modules: ["security"], grantedModules: ["security"] }
+	it("shows an audit-module account's audit log failing while CloudTrail cannot be read", () => {
+		const security = { ...connection, modules: ["audit"], grantedModules: ["audit"] }
 		const auditLogOf = (
 			problems: ReadonlyArray<{ accountId: string; state: string; lastError: string | null }>,
 		) =>

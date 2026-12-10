@@ -210,7 +210,9 @@ export function registerSandboxTools(server: McpToolRegistrar) {
 			context_lines: P.optionalNumber("Lines of context shown around each match"),
 		}),
 		hints: HINTS,
+		permission: "telemetry:read",
 		audience: AGENT,
+		untrustedOutput: true,
 		phrases: ["Searching the repository", "Grepping the code"],
 		handler: Effect.fn("McpTool.sandboxGrep")(function* ({
 			repository,
@@ -294,7 +296,7 @@ export function registerSandboxTools(server: McpToolRegistrar) {
 				output.lines.length === 0
 					? []
 					: [
-							doc.code("", Arr.join(output.lines, "\n")),
+							doc.untrusted(Arr.join(output.lines, "\n")),
 							...(output.totalLines > output.lines.length
 								? [doc.text("Narrow the pattern, path or glob for the rest.")]
 								: []),
@@ -316,7 +318,9 @@ export function registerSandboxTools(server: McpToolRegistrar) {
 			ref: P.optionalText(REF_DESCRIPTION),
 		}),
 		hints: HINTS,
+		permission: "telemetry:read",
 		audience: AGENT,
+		untrustedOutput: true,
 		phrases: ["Listing files"],
 		handler: Effect.fn("McpTool.sandboxListFiles")(function* ({ repository, path, glob, ref }) {
 			yield* checkPath("path", path)
@@ -377,7 +381,9 @@ export function registerSandboxTools(server: McpToolRegistrar) {
 			end_line: P.optionalNumber(`Last line to return; at most ${MAX_FILE_LINES} lines per call`),
 		}),
 		hints: HINTS,
+		permission: "telemetry:read",
 		audience: AGENT,
+		untrustedOutput: true,
 		phrases: ["Reading a file"],
 		handler: Effect.fn("McpTool.sandboxReadFile")(function* ({
 			repository,
@@ -465,7 +471,7 @@ export function registerSandboxTools(server: McpToolRegistrar) {
 						`${output.startLine}-${output.endLine}${output.totalLines === undefined ? "" : `/${output.totalLines}`}${truncated ? " · truncated" : ""}`,
 					],
 				],
-				blocks: [doc.code("", Arr.join(output.lines, "\n"))],
+				blocks: [doc.untrusted(Arr.join(output.lines, "\n"))],
 				...(truncated
 					? {
 							next: [
@@ -506,7 +512,9 @@ export function registerSandboxTools(server: McpToolRegistrar) {
 			),
 		}),
 		hints: HINTS,
+		permission: "telemetry:read",
 		audience: AGENT,
+		untrustedOutput: true,
 		phrases: ["Running a command"],
 		handler: Effect.fn("McpTool.sandboxExec")(function* ({
 			repository,
@@ -573,10 +581,10 @@ export function registerSandboxTools(server: McpToolRegistrar) {
 			scope: [...scopeOf(output), ["Cwd", output.cwd]],
 			blocks: [
 				...(Str.trim(output.stdout)
-					? [doc.heading("stdout"), doc.code("", Str.trimEnd(output.stdout))]
+					? [doc.heading("stdout"), doc.untrusted(Str.trimEnd(output.stdout))]
 					: [doc.text("(no stdout)")]),
 				...(Str.trim(output.stderr)
-					? [doc.heading("stderr"), doc.code("", Str.trimEnd(output.stderr))]
+					? [doc.heading("stderr"), doc.untrusted(Str.trimEnd(output.stderr))]
 					: []),
 				...(output.truncated
 					? [doc.text(`Output was cut at ${Math.round(output.maxOutputBytes / 1024)} KiB.`)]

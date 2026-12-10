@@ -87,7 +87,7 @@ export class StatusPageValidationError extends HttpTaggedError<StatusPageValidat
 	},
 ) {}
 
-/** Slugs are global: the hosted address is `<slug>.<status domain>`. */
+/** Slugs are unique per org: the hosted address is `/s/<org key>/<slug>`. */
 export class StatusPageSlugTakenError extends HttpTaggedError<StatusPageSlugTakenError>()(
 	"@maple/http/errors/StatusPageSlugTakenError",
 	{
@@ -142,20 +142,6 @@ export class StatusPagePersistenceError extends HttpTaggedError<StatusPagePersis
 	},
 ) {}
 
-/** The org is not in the `statusPages` rollout. */
-export class StatusPagesDisabledError extends HttpTaggedError<StatusPagesDisabledError>()(
-	"@maple/http/errors/StatusPagesDisabledError",
-	{ message: Schema.String },
-	{
-		status: 403,
-		code: "status_pages_disabled",
-		title: "Status pages are not enabled",
-		retry: "never",
-		recovery: "contact_support",
-		exposure: "public_message",
-	},
-) {}
-
 /** The page has no custom domain to check or remove. */
 export class StatusPageCustomDomainNotFoundError extends HttpTaggedError<StatusPageCustomDomainNotFoundError>()(
 	"@maple/http/errors/StatusPageCustomDomainNotFoundError",
@@ -175,7 +161,10 @@ export class StatusPageCustomDomainNotFoundError extends HttpTaggedError<StatusP
 	},
 ) {}
 
-/** Another status page, in any organization, already uses the hostname. */
+/**
+ * Another status page, in any organization, holds the hostname. The message is the caller's to
+ * read: when the holder never proved ownership, it names the record that claims the hostname.
+ */
 export class StatusPageCustomDomainTakenError extends HttpTaggedError<StatusPageCustomDomainTakenError>()(
 	"@maple/http/errors/StatusPageCustomDomainTakenError",
 	{
@@ -186,11 +175,10 @@ export class StatusPageCustomDomainTakenError extends HttpTaggedError<StatusPage
 		status: 409,
 		code: "status_page_custom_domain_taken",
 		title: "Custom domain is taken",
-		message: "Another status page already uses this hostname.",
 		param: "hostname",
 		retry: "never",
 		recovery: "fix_request",
-		exposure: "redacted",
+		exposure: "public_message",
 	},
 ) {}
 
@@ -240,7 +228,7 @@ export const StatusPageRecord = Schema.Struct({
 	createdAt: Schema.Number,
 	updatedAt: Schema.Number,
 })
-export type StatusPageRecord = Schema.Schema.Type<typeof StatusPageRecord>
+export type StatusPageRecord = typeof StatusPageRecord.Type
 
 export const StatusPageComponentRecord = Schema.Struct({
 	id: StatusPageComponentId,
@@ -255,7 +243,7 @@ export const StatusPageComponentRecord = Schema.Struct({
 	createdAt: Schema.Number,
 	updatedAt: Schema.Number,
 })
-export type StatusPageComponentRecord = Schema.Schema.Type<typeof StatusPageComponentRecord>
+export type StatusPageComponentRecord = typeof StatusPageComponentRecord.Type
 
 export const StatusPageIncidentUpdateRecord = Schema.Struct({
 	id: StatusPageIncidentUpdateId,
@@ -265,7 +253,7 @@ export const StatusPageIncidentUpdateRecord = Schema.Struct({
 	createdBy: Schema.NullOr(UserId),
 	createdAt: Schema.Number,
 })
-export type StatusPageIncidentUpdateRecord = Schema.Schema.Type<typeof StatusPageIncidentUpdateRecord>
+export type StatusPageIncidentUpdateRecord = typeof StatusPageIncidentUpdateRecord.Type
 
 export const StatusPageIncidentRecord = Schema.Struct({
 	id: StatusPageIncidentId,
@@ -288,4 +276,4 @@ export const StatusPageIncidentRecord = Schema.Struct({
 	createdAt: Schema.Number,
 	updatedAt: Schema.Number,
 })
-export type StatusPageIncidentRecord = Schema.Schema.Type<typeof StatusPageIncidentRecord>
+export type StatusPageIncidentRecord = typeof StatusPageIncidentRecord.Type

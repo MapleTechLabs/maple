@@ -28,6 +28,7 @@ import {
 	type VcsRepositoryDiscovery,
 } from "@maple/domain/http"
 import type { MapleDb } from "@maple/db/client"
+import { GITHUB_AUDIT_CATEGORIES, type GithubAuditCategoryChanges } from "@maple/domain/github-audit"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
 	PrReviewSettings,
@@ -41,7 +42,7 @@ import {
 	type VcsRepositoryRow,
 	Sources,
 } from "@maple/db/tables"
-import { Array as Arr, Clock, Context, Effect, Layer, Option, Schema } from "effect"
+import { Array as Arr, Clock, Context, Effect, Layer, Option, Schema, String as Str } from "effect"
 import { Database, type DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { transitionRow } from "@maple/backend/platform/transition-row"
@@ -52,6 +53,11 @@ import {
 	type PollOutcome,
 	reportPoll,
 } from "@maple/backend/services/integrations/integration-sources"
+import {
+	decideInstallationStatus,
+	type InstallationStatusEvent,
+	type InstallationStatusTransition,
+} from "./installation-status"
 
 // Postgres caps bind parameters at 65535. Chunk unbounded `in_(...)` filters
 // and bulk inserts so a large installation (every repo/commit at once) stays well
@@ -129,6 +135,8 @@ const rowToInstallation = (row: VcsInstallationRow): VcsInstallation =>
 		status: row.status,
 		suspendedAt: row.suspendedAt,
 		ciTracesEnabled: row.ciTracesEnabled,
+		auditLogEnabled: row.auditLogEnabled,
+		auditCategories: row.auditCategories,
 		repositoryDiscovery: row.repositoryDiscovery,
 		installedByUserId: row.installedByUserId,
 		createdAt: row.createdAt,
@@ -199,7 +207,7 @@ const rowToBranch = (row: VcsRepositoryBranchRow): VcsBranch =>
 
 // Note: `status` is intentionally not part of the upsert input. A new row gets
 // the schema column default ("active"); all status transitions (suspend /
-// disconnect / unsuspend) go through `markInstallationStatus`, so a reconciling
+// disconnect / unsuspend) go through `transitionInstallationStatus`, so a reconciling
 // upsert never touches an existing installation's status.
 interface UpsertInstallationInput {
 	readonly orgId: OrgId
@@ -448,22 +456,15 @@ export class VcsRepository extends Context.Service<VcsRepository>()(
 					),
 				)
 
-			const markInstallationStatus = Effect.fn("VcsRepository.markInstallationStatus")(function* (
+			// A reactivation reconnects the source at once with its repositories' health: an
+			// installation without repositories never settles a sync that would.
+			const reportInstallationStatus = (
 				installationId: VcsInstallationId,
 				status: VcsInstallStatus,
-			) {
-				const now = yield* Clock.currentTimeMillis
-				const rows = yield* dbExecute((db) =>
-					db.run(
-						PG.update(VcsInstallations)
-							.set({ status, suspendedAt: status === "suspended" ? now : null, updatedAt: now })
-							.where(($) => [$.id.eq(installationId)])
-							.returning("sourceId"),
-					),
-				)
-				// A reactivation reconnects the source at once with its repositories' health: an
-				// installation without repositories never settles a sync that would.
-				yield* Effect.forEach(
+				rows: ReadonlyArray<{ readonly sourceId: VcsInstallationRow["sourceId"] }>,
+				now: number,
+			) =>
+				Effect.forEach(
 					rows,
 					(row) =>
 						reportBestEffort(
@@ -482,7 +483,114 @@ export class VcsRepository extends Context.Service<VcsRepository>()(
 						),
 					{ discard: true },
 				)
+
+			/** Sets a status unconditionally. Queue events go through `transitionInstallationStatus`. */
+			const markInstallationStatus = Effect.fn("VcsRepository.markInstallationStatus")(function* (
+				installationId: VcsInstallationId,
+				status: VcsInstallStatus,
+			) {
+				const now = yield* Clock.currentTimeMillis
+				const rows = yield* dbExecute((db) =>
+					db.run(
+						PG.update(VcsInstallations)
+							.set({
+								status,
+								suspendedAt: status === "suspended" ? now : null,
+								statusChangedAt: now,
+								updatedAt: now,
+							})
+							.where(($) => [$.id.eq(installationId)])
+							.returning("sourceId"),
+					),
+				)
+				yield* reportInstallationStatus(installationId, status, rows, now)
 			})
+
+			// Compare-and-set on the status and ordering mark that were read: a concurrent writer
+			// makes the update miss, and the event is decided again against the new row.
+			const attemptStatusTransition = (
+				installationId: VcsInstallationId,
+				event: InstallationStatusEvent,
+				eventAt: number,
+				attemptsLeft: number,
+			): Effect.Effect<Option.Option<InstallationStatusTransition>, VcsRepoPersistenceError> =>
+				Effect.gen(function* () {
+					const rows = yield* dbExecute((db) =>
+						db.run(
+							PG.from(VcsInstallations)
+								.select("status", "suspendedAt", "statusChangedAt")
+								.where(($) => [$.id.eq(installationId)])
+								.limit(1),
+						),
+					)
+					const current = rows[0]
+					if (current === undefined) return Option.none<InstallationStatusTransition>()
+					const decision = decideInstallationStatus({
+						event,
+						eventAt,
+						statusChangedAt: current.statusChangedAt,
+					})
+					if (decision._tag === "Ignore") {
+						return Option.some({
+							applied: false,
+							status: current.status,
+							suspendedAt: current.suspendedAt,
+						})
+					}
+					const now = yield* Clock.currentTimeMillis
+					const changes = decision.status !== current.status
+					const suspendedAt = changes
+						? decision.status === "suspended"
+							? now
+							: null
+						: current.suspendedAt
+					const updated = yield* dbExecute((db) =>
+						db.run(
+							PG.update(VcsInstallations)
+								.set({
+									status: decision.status,
+									suspendedAt,
+									statusChangedAt: eventAt,
+									updatedAt: now,
+								})
+								.where(($) => [
+									$.id.eq(installationId),
+									$.status.eq(current.status),
+									current.statusChangedAt === null
+										? $.statusChangedAt.isNull()
+										: $.statusChangedAt.eq(current.statusChangedAt),
+								])
+								.returning("sourceId"),
+						),
+					)
+					if (updated.length === 0) {
+						if (attemptsLeft > 1) {
+							return yield* attemptStatusTransition(
+								installationId,
+								event,
+								eventAt,
+								attemptsLeft - 1,
+							)
+						}
+						return yield* new VcsRepoPersistenceError({
+							message: "Installation status changed concurrently; the job will be retried",
+						})
+					}
+					if (changes)
+						yield* reportInstallationStatus(installationId, decision.status, updated, now)
+					return Option.some({ applied: true, status: decision.status, suspendedAt })
+				})
+
+			/** Applies a status event in event order, so a retried or reordered job can't undo a newer one. */
+			const transitionInstallationStatus = Effect.fn("VcsRepository.transitionInstallationStatus")(
+				function* (
+					installationId: VcsInstallationId,
+					event: InstallationStatusEvent,
+					eventAt: number,
+				) {
+					return yield* attemptStatusTransition(installationId, event, eventAt, 3)
+				},
+			)
 
 			/** An installation's repositories as one poll outcome: Ok, or the first failing one's error. */
 			const installationOutcome = Effect.fnUntraced(function* (
@@ -574,6 +682,84 @@ export class VcsRepository extends Context.Service<VcsRepository>()(
 				)
 			})
 
+			// Org-scoped and active-only: false when the installation was removed, suspended or
+			// belongs to another tenant since it was read.
+			// Refused pushes are read from each repository's cursor. Turning their collection off
+			// clears the cursors, and turning it on starts cleared ones now, so a re-enabled org never
+			// backfills refusals from while it was off.
+			const restartRuleSuiteCursors = Effect.fn("VcsRepository.restartRuleSuiteCursors")(function* (
+				installationId: VcsInstallationId,
+				collecting: boolean,
+				now: number,
+			) {
+				yield* dbExecute((db) =>
+					db.run(
+						PG.update(VcsRepositories)
+							.set({ ruleSuitesReadUntil: collecting ? now : null })
+							.where(($) => [
+								$.installationId.eq(installationId),
+								collecting ? $.ruleSuitesReadUntil.isNull() : undefined,
+							]),
+					),
+				)
+			})
+
+			const setAuditLogEnabled = Effect.fn("VcsRepository.setAuditLogEnabled")(function* (
+				orgId: OrgId,
+				installationId: VcsInstallationId,
+				enabled: boolean,
+			) {
+				const now = yield* Clock.currentTimeMillis
+				const rows = yield* dbExecute((db) =>
+					db.run(
+						PG.update(VcsInstallations)
+							.set({ auditLogEnabled: enabled, updatedAt: now })
+							.where(($) => [$.orgId.eq(orgId), $.id.eq(installationId), $.status.eq("active")])
+							.returning("id"),
+					),
+				)
+				if (rows.length > 0) yield* restartRuleSuiteCursors(installationId, enabled, now)
+				return rows.length > 0
+			})
+
+			// Writes only the categories sent, each its own key, so two people saving different
+			// categories at once both keep their change. Same scoping as `setAuditLogEnabled`; none
+			// when nothing was written, else the stored choices after the write.
+			const setAuditCategories = Effect.fn("VcsRepository.setAuditCategories")(function* (
+				orgId: OrgId,
+				installationId: VcsInstallationId,
+				changes: GithubAuditCategoryChanges,
+			) {
+				const now = yield* Clock.currentTimeMillis
+				const entries = Arr.flatMap(GITHUB_AUDIT_CATEGORIES, (spec) => {
+					const enabled = changes[spec.id]
+					return enabled === undefined ? [] : [[spec.id, enabled] as const]
+				})
+				const rows = yield* dbExecute((db) =>
+					db.run(
+						PG.update(VcsInstallations)
+							.set(($) => ({
+								auditCategories: Arr.match(entries, {
+									onEmpty: () => $.auditCategories,
+									onNonEmpty: ([[firstId, firstEnabled], ...rest]) =>
+										Arr.reduce(
+											rest,
+											PG.jsonSet($.auditCategories, [firstId], firstEnabled),
+											(doc, [id, enabled]) => PG.jsonSet(doc, [id], enabled),
+										),
+								}),
+								updatedAt: now,
+							}))
+							.where(($) => [$.orgId.eq(orgId), $.id.eq(installationId), $.status.eq("active")])
+							.returning("auditCategories"),
+					),
+				)
+				const refusedPushes = changes.refusedPushes
+				if (rows.length > 0 && refusedPushes !== undefined)
+					yield* restartRuleSuiteCursors(installationId, refusedPushes, now)
+				return Option.map(Arr.head(rows), (row) => row.auditCategories)
+			})
+
 			const listRepositoriesByInstallation = Effect.fn("VcsRepository.listRepositoriesByInstallation")(
 				function* (installationId: VcsInstallationId, scope: RepoQueryScope) {
 					const rows = yield* dbRead("vcs_repositories")((db) =>
@@ -591,6 +777,51 @@ export class VcsRepository extends Context.Service<VcsRepository>()(
 				},
 			)
 
+			// The repositories a refused-push scan reads next: active and unarchived, in id order after
+			// `afterId`, with how far each was read.
+			const listRuleSuiteScanTargets = Effect.fn("VcsRepository.listRuleSuiteScanTargets")(function* (
+				installationId: VcsInstallationId,
+				afterId: VcsRepositoryId | undefined,
+				limit: number,
+			) {
+				return yield* dbRead("vcs_repositories")((db) =>
+					db.run(
+						PG.from(VcsRepositories)
+							.select(($) => ({
+								id: $.id,
+								externalRepoId: $.externalRepoId,
+								owner: $.owner,
+								name: $.name,
+								ruleSuitesReadUntil: $.ruleSuitesReadUntil,
+							}))
+							.where(($) => [
+								$.installationId.eq(installationId),
+								$.status.eq("active"),
+								$.isArchived.eq(false),
+								afterId === undefined ? undefined : $.id.gt(afterId),
+							])
+							.orderBy(["id", "asc"])
+							.limit(limit),
+					),
+				)
+			})
+
+			// Moves a repository's refused-push cursor forward, never back.
+			const advanceRuleSuitesReadUntil = Effect.fn("VcsRepository.advanceRuleSuitesReadUntil")(
+				function* (repositoryId: VcsRepositoryId, readUntilMs: number) {
+					yield* dbExecute((db) =>
+						db.run(
+							PG.update(VcsRepositories)
+								.set({ ruleSuitesReadUntil: readUntilMs })
+								.where(($) => [
+									$.id.eq(repositoryId),
+									$.ruleSuitesReadUntil.isNull().or($.ruleSuitesReadUntil.lt(readUntilMs)),
+								]),
+						),
+					)
+				},
+			)
+
 			// The org's active repositories in one read, whatever installation owns them.
 			const listActiveRepositoriesByOrg = Effect.fn("VcsRepository.listActiveRepositoriesByOrg")(
 				function* (orgId: OrgId) {
@@ -602,6 +833,85 @@ export class VcsRepository extends Context.Service<VcsRepository>()(
 						),
 					)
 					return yield* decodeAll("vcs_repositories", rows, rowToRepo)
+				},
+			)
+
+			// One active repository by case-insensitive full name, with its installation, read live
+			// on every call: source access is authorized from this row, never from a snapshot.
+			const findActiveRepositoryByFullName = Effect.fn("VcsRepository.findActiveRepositoryByFullName")(
+				function* (orgId: OrgId, fullName: string) {
+					const rows = yield* dbRead("vcs_repositories")((db) =>
+						db.run(
+							PG.from(VcsRepositories, "r")
+								.innerJoin(VcsInstallations, "i", (repository, installation) =>
+									installation.id
+										.eq(repository.installationId)
+										.and(installation.orgId.eq(repository.orgId)),
+								)
+								.where(($) => [
+									$.orgId.eq(orgId),
+									PG.lower($.fullName).eq(Str.toLowerCase(fullName)),
+									$.status.eq("active"),
+									$.i.orgId.eq(orgId),
+									// Mirrors `isInstallationProcessable`: only an active installation grants access.
+									$.i.status.eq("active"),
+								])
+								.select(({ i, ...repository }) => ({
+									...repoColumns(repository),
+									installation_id: i.id,
+									installation_orgId: i.orgId,
+									installation_provider: i.provider,
+									installation_externalInstallationId: i.externalInstallationId,
+									installation_accountLogin: i.accountLogin,
+									installation_accountType: i.accountType,
+									installation_externalAccountId: i.externalAccountId,
+									installation_accountAvatarUrl: i.accountAvatarUrl,
+									installation_repositorySelection: i.repositorySelection,
+									installation_status: i.status,
+									installation_suspendedAt: i.suspendedAt,
+									installation_ciTracesEnabled: i.ciTracesEnabled,
+									installation_auditLogEnabled: i.auditLogEnabled,
+									installation_auditCategories: i.auditCategories,
+									installation_repositoryDiscovery: i.repositoryDiscovery,
+									installation_installedByUserId: i.installedByUserId,
+									installation_createdAt: i.createdAt,
+									installation_updatedAt: i.updatedAt,
+								}))
+								.orderBy(["id", "asc"])
+								.limit(1),
+						),
+					)
+					const row = Option.fromNullishOr(rows[0])
+					if (Option.isNone(row)) {
+						return Option.none<{
+							readonly installation: VcsInstallation
+							readonly repository: VcsRepo
+						}>()
+					}
+					const repository = yield* decodeOne("vcs_repositories", row.value, rowToRepo)
+					const installation = yield* decodeOne("vcs_installations", row.value, (r) =>
+						decodeInstallation({
+							id: r.installation_id,
+							orgId: r.installation_orgId,
+							provider: r.installation_provider,
+							externalInstallationId: r.installation_externalInstallationId,
+							accountLogin: r.installation_accountLogin,
+							accountType: r.installation_accountType,
+							externalAccountId: r.installation_externalAccountId,
+							accountAvatarUrl: r.installation_accountAvatarUrl ?? null,
+							repositorySelection: r.installation_repositorySelection,
+							status: r.installation_status,
+							suspendedAt: r.installation_suspendedAt,
+							ciTracesEnabled: r.installation_ciTracesEnabled,
+							auditLogEnabled: r.installation_auditLogEnabled,
+							auditCategories: r.installation_auditCategories,
+							repositoryDiscovery: r.installation_repositoryDiscovery,
+							installedByUserId: r.installation_installedByUserId,
+							createdAt: r.installation_createdAt,
+							updatedAt: r.installation_updatedAt,
+						}),
+					)
+					return Option.some({ installation, repository })
 				},
 			)
 
@@ -975,6 +1285,23 @@ export class VcsRepository extends Context.Service<VcsRepository>()(
 				return yield* Effect.forEach(rows, (row) => decodeOne("vcs_commits", row, rowToCommit))
 			})
 
+			// Each repository's newest stored commit after `sinceMs`: the activity order a SHA probe walks.
+			const latestCommitAtByRepository = Effect.fn("VcsRepository.latestCommitAtByRepository")(
+				function* (orgId: OrgId, sinceMs: number) {
+					return yield* dbRead("vcs_commits")((db) =>
+						db.run(
+							PG.from(VcsCommits)
+								.select(($) => ({
+									repositoryId: $.repositoryId,
+									latestAt: PG.max($.committedAt),
+								}))
+								.where(($) => [$.orgId.eq(orgId), $.committedAt.gt(sinceMs)])
+								.groupBy("repositoryId"),
+						),
+					)
+				},
+			)
+
 			// A repo's commits in (afterMs, untilMs], newest first. A repo stores only its
 			// tracked branch, so this is what shipped between two deploys of it.
 			const listCommitsInWindow = Effect.fn("VcsRepository.listCommitsInWindow")(function* (
@@ -1223,6 +1550,25 @@ export class VcsRepository extends Context.Service<VcsRepository>()(
 				})
 			})
 
+			// Whether a repository that is reviewed turns automatic approval on in its own settings.
+			const anyReviewedRepositoryAutoApproves = Effect.fn(
+				"VcsRepository.anyReviewedRepositoryAutoApproves",
+			)(function* (orgId: OrgId) {
+				const rows = yield* dbExecute((db) =>
+					db.run(
+						PG.from(VcsRepositories)
+							.select(($) => ({ config: PG.undecoded($.prReviewConfig) }))
+							.where(($) => [$.orgId.eq(orgId), $.prReviewEnabled.eq(true)]),
+					),
+				)
+				return Arr.some(rows, (row) =>
+					Option.exists(
+						decodePrReviewConfig(row.config ?? {}),
+						(config) => config.autoApprove === true,
+					),
+				)
+			})
+
 			// What a review of the repository runs with: its own settings over the organization's.
 			const getEffectivePrReviewConfig = Effect.fn("VcsRepository.getEffectivePrReviewConfig")(
 				function* (orgId: OrgId, repositoryId: VcsRepositoryId) {
@@ -1384,9 +1730,15 @@ export class VcsRepository extends Context.Service<VcsRepository>()(
 				upsertInstallation,
 				finishRepositoryDiscovery,
 				markInstallationStatus,
+				transitionInstallationStatus,
 				setCiTracesEnabled,
+				setAuditLogEnabled,
+				setAuditCategories,
 				listRepositoriesByInstallation,
+				listRuleSuiteScanTargets,
+				advanceRuleSuitesReadUntil,
 				listActiveRepositoriesByOrg,
+				findActiveRepositoryByFullName,
 				resolveRepository,
 				getRepositoryById,
 				getRepositoriesByIds,
@@ -1398,6 +1750,7 @@ export class VcsRepository extends Context.Service<VcsRepository>()(
 				upsertCommits,
 				findCommitBySha,
 				findCommitsByShas,
+				latestCommitAtByRepository,
 				listCommitsInWindow,
 				upsertBranches,
 				getOrCreateBranch,
@@ -1407,6 +1760,7 @@ export class VcsRepository extends Context.Service<VcsRepository>()(
 				getPrReviewConfig,
 				setPrReviewConfig,
 				getEffectivePrReviewConfig,
+				anyReviewedRepositoryAutoApproves,
 				getPrReviewSettings,
 				setPrReviewSettings,
 				reconcileBranchDeletions,

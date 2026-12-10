@@ -49,7 +49,7 @@ const WireIngestKeys = Schema.Struct({
 })
 const decodeWireIngestKeys = Schema.decodeUnknownEffect(WireIngestKeys)
 
-const toAttributes = (wire: Schema.Schema.Type<typeof WireIngestKeys>) => ({
+const toAttributes = (wire: typeof WireIngestKeys.Type) => ({
 	publicKey: Redacted.make(wire.public_key),
 	privateKey: Redacted.make(wire.private_key),
 	publicRotatedAt: wire.public_rotated_at,

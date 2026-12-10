@@ -33,7 +33,7 @@ interface Props {
 const { title, description, headings, currentSlug, image = "/og-docs.png", mdHref, editHref, wide = false, bleed = false, noindex = false } = Astro.props;
 const stars = await getGitHubStars();
 
-const pageTitle = currentSlug || noindex ? `${title} · Maple Docs` : "Maple Docs";
+const pageTitle = currentSlug || noindex ? `${title} · Maple Docs` : "Maple Docs · OpenTelemetry Observability Documentation";
 const canonicalUrl = new URL(Astro.url.pathname, Astro.site).toString();
 const absoluteImage = image.startsWith("http") ? image : new URL(image, Astro.site).toString();
 const hasToc = !wide && !bleed && headings.some((h) => h.depth >= 2 && h.depth <= 3);
@@ -58,7 +58,7 @@ const metaDescription = description.replaceAll("`", "");
         {mdHref && (
             <link rel="alternate" type="text/markdown" href={new URL(mdHref, Astro.site).toString()} />
         )}
-        <meta property="og:type" content="article" />
+        <meta property="og:type" content={currentSlug ? "article" : "website"} />
         <meta property="og:site_name" content="Maple" />
         <meta property="og:locale" content="en_US" />
         <meta property="og:title" content={pageTitle} />
@@ -90,18 +90,18 @@ const metaDescription = description.replaceAll("`", "");
         </a>
         <header class="fixed top-0 left-0 right-0 z-50 border-b border-border bg-bg/95 backdrop-blur-md">
             <div class="flex h-14 items-center gap-5 px-4 sm:px-6">
-                <a href="/" class="flex items-center gap-2 text-fg transition-colors hover:text-primary">
+                <a href="/" class="flex items-center gap-2 text-fg hover:text-primary">
                     <Icon name="MapleMark" size={20} class="text-primary shrink-0" />
-                    <span class="text-[15px] font-semibold tracking-[-0.01em]">Maple</span>
+                    <span class="text-[15px] font-semibold">Maple</span>
                 </a>
                 <span class="h-4 w-px bg-border" aria-hidden="true"></span>
-                <a href="/docs" class="text-[14px] text-fg-muted transition-colors hover:text-fg">Docs</a>
+                <a href="/docs" class="text-[14px] text-fg-muted hover:text-fg">Docs</a>
                 <div class="ml-auto flex items-center gap-2.5">
                     <DocsSearch client:idle />
                     <GithubStarButton stars={stars} class="hidden sm:inline-flex" />
                     <a
                         href="https://app.maple.dev"
-                        class="inline-flex h-7 items-center rounded-lg border border-border px-2.5 text-xs font-medium text-fg-muted transition-colors hover:border-fg-muted/40 hover:text-fg"
+                        class="inline-flex h-7 items-center rounded-lg border border-border px-2.5 text-xs font-medium text-fg-muted hover:border-fg-muted/40 hover:text-fg"
                     >
                         Open app
                     </a>
@@ -128,7 +128,7 @@ const metaDescription = description.replaceAll("`", "");
                     {currentSlug && (
                         <footer class="mt-12 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-border pt-5 text-[12.5px] text-fg-muted">
                             {editHref && (
-                                <a href={editHref} class="inline-flex items-center gap-1.5 transition-colors hover:text-fg" rel="noopener">
+                                <a href={editHref} class="inline-flex items-center gap-1.5 hover:text-fg" rel="noopener">
                                     <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true">
                                         <path d="M5 15H5.01" /><path d="M7 13H7.01" /><path d="M9 11H9.01" /><path d="M11 9H11.01" /><path d="M13 7H13.01" /><path d="M15 5H15.01" /><path d="M17 3H17.01" /><path d="M19 5H19.01" /><path d="M9 19H9.01" /><path d="M11 17H11.01" /><path d="M13 21H21" /><path d="M13 15H13.01" /><path d="M15 13H15.01" /><path d="M17 11H17.01" /><path d="M19 9H19.01" /><path d="M21 7H21.01" /><path d="M3 17V21H7" /><path d="M15 9H15.01" />
                                     </svg>
@@ -136,14 +136,14 @@ const metaDescription = description.replaceAll("`", "");
                                 </a>
                             )}
                             {mdHref && (
-                                <a href={mdHref} class="inline-flex items-center gap-1.5 transition-colors hover:text-fg">
+                                <a href={mdHref} class="inline-flex items-center gap-1.5 hover:text-fg">
                                     <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true">
                                         <path d="M10 17H10.01" /><path d="M14 7L13.99 7" /><path d="M12 19H12.01" /><path d="M12 5L11.99 5" /><path d="M19 19H19.01" /><path d="M5 5L4.99 5" /><path d="M10 10H10.01" /><path d="M14 14L13.99 14" /><path d="M14 21H17" /><path d="M10 3L7 3" /><path d="M21 14L21 17" /><path d="M3 10L3 7" /><path d="M8 12L8 15" /><path d="M16 12L16 9" />
                                     </svg>
                                     View as Markdown
                                 </a>
                             )}
-                            <a href="https://github.com/MapleTechLabs/maple/issues/new?labels=docs" class="ml-auto transition-colors hover:text-fg" rel="noopener">
+                            <a href="https://github.com/MapleTechLabs/maple/issues/new?labels=docs" class="ml-auto hover:text-fg" rel="noopener">
                                 Report an issue
                             </a>
                         </footer>

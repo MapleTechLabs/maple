@@ -1,11 +1,12 @@
 import path from "node:path"
-import { foldkit } from "@foldkit/vite-plugin"
 import tailwindcss from "@tailwindcss/vite"
 import { Schema, Record as Rec, String as Str } from "effect"
 import { defineConfig, loadEnv, type Plugin } from "vite"
 import { siblingUrl } from "../../packages/infra/src/dev-urls.ts"
 import { clerkJsUrl } from "../../packages/domain/src/clerk-js-url.ts"
 import { versionManifest } from "./vite-plugin-version-manifest.ts"
+import { mapleSourceMaps } from "../../packages/alchemy-maple/src/Vite.ts"
+import { WEB_SOURCE_MAPS_DIR } from "./source-maps-dir.ts"
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.String))
 
@@ -26,6 +27,7 @@ const overrideKeys = [
 	"VITE_CLERK_PUBLISHABLE_KEY",
 	"VITE_CLERK_SIGN_IN_URL",
 	"VITE_CLERK_SIGN_UP_URL",
+	"VITE_CLERK_SATELLITE_DOMAIN",
 	"VITE_MAPLE_INGEST_KEY",
 	"VITE_COMMIT_SHA",
 	"VITE_MAPLE_ENVIRONMENT",
@@ -39,10 +41,10 @@ const overrideKeys = [
  * Fetch clerk-js while the app bundle downloads instead of after it runs, and open the
  * credentialed connection `clerk.load()` calls the Frontend API on.
  */
-const clerkEarlyLoad = (publishableKey: string): Plugin => ({
+const clerkEarlyLoad = (publishableKey: string, satelliteDomain: string | undefined): Plugin => ({
 	name: "maple-clerk-early-load",
 	transformIndexHtml: () => {
-		const href = clerkJsUrl(publishableKey)
+		const href = clerkJsUrl(publishableKey, satelliteDomain)
 		return [
 			{
 				tag: "link",
@@ -107,7 +109,7 @@ const earlyBoot = (): Plugin => {
 	}
 }
 
-export default defineConfig(({ mode, command }) => {
+export default defineConfig(({ mode }) => {
 	const env = loadEnv(mode, envDir, "")
 
 	if (process.env.PORTLESS_URL) {
@@ -136,15 +138,49 @@ export default defineConfig(({ mode, command }) => {
 		define,
 		plugins: [
 			tailwindcss(),
-			// The DevTools MCP relay only exists on the dev server.
-			foldkit(command === "serve" ? {} : { devToolsMcpPort: false }),
 			// `/version.json`, which open tabs poll to offer a reload after a deploy (shell/version.ts).
 			versionManifest(process.env.VITE_COMMIT_SHA?.trim() || ""),
 			earlyBoot(),
+			// Hidden maps with debug ids, moved out of the served client into `.maple/` for the
+			// deploy to upload (`alchemy.run.ts`). Build only.
+			mapleSourceMaps({ mapsDir: path.resolve(import.meta.dirname, "..", "..", WEB_SOURCE_MAPS_DIR) }),
 			...(Str.toLowerCase(process.env.VITE_MAPLE_AUTH_MODE?.trim()) === "clerk" && clerkKey
-				? [clerkEarlyLoad(clerkKey)]
+				? [
+						clerkEarlyLoad(
+							clerkKey,
+							process.env.VITE_CLERK_SATELLITE_DOMAIN?.trim() ||
+								env.VITE_CLERK_SATELLITE_DOMAIN?.trim(),
+						),
+					]
 				: []),
 		],
-		build: { manifest: true },
+		build: {
+			manifest: true,
+			rolldownOptions: {
+				// Eager chunks under ~2.5 MB, so each source map stays under the 10 MiB upload cap.
+				// `entriesAware` keeps `boot` off the app's chunks; strict order keeps module init
+				// order across them (without it the app throws at startup).
+				output: {
+					strictExecutionOrder: true,
+					codeSplitting: {
+						groups: [
+							{ name: "vendor", test: /node_modules/, maxSize: 2_500_000, entriesAware: true },
+							{
+								name: "kit",
+								test: /\/(packages|lib)\//,
+								maxSize: 2_500_000,
+								entriesAware: true,
+							},
+							{
+								name: "app",
+								test: /\/apps\/web\/src\//,
+								maxSize: 2_500_000,
+								entriesAware: true,
+							},
+						],
+					},
+				},
+			},
+		},
 	}
 })

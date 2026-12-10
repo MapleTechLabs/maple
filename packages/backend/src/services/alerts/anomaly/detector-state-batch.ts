@@ -11,16 +11,6 @@ import { Array as Arr, MutableHashMap, Result } from "effect"
 export const DETECTOR_STATE_UPSERT_CHUNK = 500
 
 /**
- * Chunks flushed concurrently per org.
- *
- * Chunks are disjoint by `detectorKey`, so concurrent upserts never contend for
- * the same row. The bound is about connections, not correctness: `processOrg`
- * already runs at concurrency 4, and every chunk is its own dial against the
- * same Hyperdrive origin pool.
- */
-export const DETECTOR_STATE_FLUSH_CONCURRENCY = 4
-
-/**
  * Prepare accumulated detector-state writes for multi-row upserts.
  *
  * Two things the per-row loop got for free and a batched statement does not:

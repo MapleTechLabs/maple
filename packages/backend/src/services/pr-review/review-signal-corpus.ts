@@ -45,7 +45,7 @@ export const ReviewSignalComment = Schema.Struct({
 	/** The body without its "Prompt to fix" blocks: derived text, counted above but never parsed. */
 	body: Schema.String,
 })
-export type ReviewSignalComment = Schema.Schema.Type<typeof ReviewSignalComment>
+export type ReviewSignalComment = typeof ReviewSignalComment.Type
 
 export const ReviewSignalCase = Schema.Struct({
 	id: Schema.String,
@@ -57,14 +57,14 @@ export const ReviewSignalCase = Schema.Struct({
 	/** Every inline note the reviews opened (replies left out), oldest first. */
 	inline: Schema.Array(ReviewSignalComment),
 })
-export type ReviewSignalCase = Schema.Schema.Type<typeof ReviewSignalCase>
+export type ReviewSignalCase = typeof ReviewSignalCase.Type
 
 export const ReviewSignalLabels = Schema.Struct({
 	/** Short heads whose review read safe while a later review found a defect already in that code. */
 	missed: Schema.Array(Schema.Struct({ head: Schema.String, note: Schema.String })),
 })
 export const ReviewSignalLabelFile = Schema.Record(Schema.String, ReviewSignalLabels)
-export type ReviewSignalLabelFile = Schema.Schema.Type<typeof ReviewSignalLabelFile>
+export type ReviewSignalLabelFile = typeof ReviewSignalLabelFile.Type
 
 /** What GitHub shows of a comment it has folded away as outdated. */
 const OUTDATED_STUB = "This comment was marked as outdated."
@@ -468,7 +468,7 @@ const decodeSha = Schema.decodeUnknownSync(GitCommitSha)
 
 export const scoreCase = (
 	item: ReviewSignalCase,
-	labels: Schema.Schema.Type<typeof ReviewSignalLabels> | undefined,
+	labels: typeof ReviewSignalLabels.Type | undefined,
 ): ScoredCase => {
 	const parsed = Arr.flatMap(item.summaries, (published) => {
 		const review = parseSummary(published.body)
@@ -521,6 +521,8 @@ export const scoreCase = (
 			report: review.report,
 			partial: review.partial,
 			repositoryUrl: `https://github.com/${item.repo}`,
+			// The corpus scores what a private repository's review shows; nothing here is posted.
+			isPrivate: true,
 			carried: { open, resolved, uncheckedFixes },
 		})
 		const next = parsed[index + 1]

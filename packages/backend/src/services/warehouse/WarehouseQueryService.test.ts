@@ -1,3 +1,4 @@
+import * as Policy from "@maple/domain/policy"
 // SAFETY-FILE: JSON in this test is emitted by the fixture or unit under test before its fields are asserted.
 // BOUNDARY-FILE: Test doubles preserve opaque values so the consuming boundary can be exercised.
 import { afterEach, assert, describe, it } from "@effect/vitest"
@@ -32,6 +33,7 @@ import {
 } from "@maple/domain/http"
 import { FetchHttpClient } from "effect/http"
 import { TestClock } from "effect/testing"
+import { unsafePreparedRawSqlForTests } from "@maple/query-engine/testing/raw-sql"
 import { rawCompiledQuery } from "@maple/query-engine/ch"
 import { parseStatement, type ClickHouseStatement } from "@maple-dev/effect-orm/sql"
 import { EdgeCacheService, MemoryCacheBackendLive } from "@maple/cache"
@@ -44,13 +46,23 @@ import {
 } from "@maple/query-engine/execution"
 import * as ClickHouseHttp from "@maple-dev/effect-clickhouse-http"
 import { __testables, WarehouseQueryService, WarehouseSqlClientFactory } from "./WarehouseQueryService"
-import {
-	OrgClickHouseSettingsService,
-	type OrgClickHouseSettingsServiceApi,
-} from "@maple/backend/services/org/OrgClickHouseSettingsService"
+import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
 import { TinybirdOrgTokenService } from "@maple/backend/services/integrations/TinybirdOrgTokenService"
+import { RetentionService } from "@maple/backend/services/retention/RetentionService"
+import type { Database } from "@maple/backend/platform/DatabaseLive"
 import { Env } from "@maple/backend/platform/Env"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import {
+	cleanupTestDbs,
+	createTestDb,
+	TestEdgeCacheLive,
+	testEdgeCache,
+	TestReadHorizonMemoLive,
+	makeSwitchableDatabase,
+	type TestDb,
+} from "@maple/backend/testing/test-pglite"
+import { makeOrgClickHouseSettingsStub } from "../../testing/org-clickhouse-settings-test-support"
+import type { RetentionOverrides } from "@maple/domain/retention"
+import { defined } from "../../testing/defined"
 
 const trackedDbs: TestDb[] = []
 
@@ -91,6 +103,26 @@ const makeConfig = (extra: Record<string, string> = {}, includeTinybirdSigning =
 		}),
 	)
 
+/**
+ * The org token service and the retention service whose horizon it reads: one instance under
+ * both, as `WarehouseQueryService.layer` wires them.
+ */
+const tokenLayers = <E>(
+	envLive: Layer.Layer<Env, E>,
+	databaseLive: Layer.Layer<Database> = createTestDb(trackedDbs).layer,
+	edgeCacheLive: Layer.Layer<EdgeCacheService> = TestEdgeCacheLive,
+) => {
+	const retentionLive = RetentionService.layer.pipe(
+		Layer.provide(Layer.mergeAll(databaseLive, edgeCacheLive, TestReadHorizonMemoLive)),
+	)
+	return Layer.mergeAll(
+		retentionLive,
+		TinybirdOrgTokenService.layerWithoutDependencies.pipe(
+			Layer.provide(Layer.mergeAll(envLive, retentionLive)),
+		),
+	)
+}
+
 const buildLayer = (testDb: TestDb, extra: Record<string, string> = {}, includeTinybirdSigning = true) => {
 	const configLive = makeConfig(extra, includeTinybirdSigning)
 	const envLive = Env.layer.pipe(Layer.provide(configLive))
@@ -99,7 +131,7 @@ const buildLayer = (testDb: TestDb, extra: Record<string, string> = {}, includeT
 	const orgSettingsLive = OrgClickHouseSettingsService.layer.pipe(
 		Layer.provide(Layer.mergeAll(envLive, databaseLive, edgeCacheLive)),
 	)
-	const tinybirdTokenLive = TinybirdOrgTokenService.layer.pipe(Layer.provide(envLive))
+	const tinybirdTokenLive = tokenLayers(envLive, databaseLive, testEdgeCache(testDb))
 	return warehouseServiceLayer.pipe(
 		Layer.provide(FetchHttpClient.layer),
 		Layer.provide(Layer.mergeAll(envLive, orgSettingsLive, tinybirdTokenLive)),
@@ -122,6 +154,7 @@ const makeTenant = (): TenantContext => ({
 	orgId: asOrgId("org_test"),
 	userId: asUserId("user_test"),
 	roles: [],
+	permissions: Policy.grantsOf([]),
 	authMode: "self_hosted",
 })
 
@@ -168,7 +201,10 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 
 		return Effect.gen(function* () {
 			yield* WarehouseQueryService.use((service) =>
-				service.rawSqlQuery(makeTenant(), "SELECT 1 WHERE OrgId = 'org_test'"),
+				service.rawSqlQuery(
+					makeTenant(),
+					unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
+				),
 			)
 			assert.strictEqual(captured?.kind, "tinybird")
 			if (captured?.kind !== "tinybird") throw new Error("expected Tinybird config")
@@ -193,7 +229,10 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 
 		return Effect.gen(function* () {
 			yield* WarehouseQueryService.use((service) =>
-				service.rawSqlQuery(makeTenant(), "SELECT 1 WHERE OrgId = 'org_test'"),
+				service.rawSqlQuery(
+					makeTenant(),
+					unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
+				),
 			)
 			assert.strictEqual(captured?.kind, "tinybird-gateway")
 			if (captured?.kind !== "tinybird-gateway") throw new Error("expected gateway config")
@@ -218,12 +257,92 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 
 		return Effect.gen(function* () {
 			yield* WarehouseQueryService.use((service) =>
-				service.rawSqlQuery(makeTenant(), "SELECT 1 WHERE OrgId = 'org_test'"),
+				service.rawSqlQuery(
+					makeTenant(),
+					unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
+				),
 			)
 			assert.strictEqual(captured?.kind, "clickhouse")
 			if (captured?.kind !== "clickhouse") throw new Error("expected ClickHouse config")
 			assert.strictEqual(captured.password, "original-clickhouse-password")
 		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("sends a configured Access service token with env-level ClickHouse queries", () => {
+		let captured: ResolvedWarehouseConfig | undefined
+		setClientFactory((config) =>
+			Effect.sync(() => {
+				captured = config
+				return { sql: () => Effect.succeed({ data: [] }), insert: () => Effect.void }
+			}),
+		)
+		const layer = buildLayer(createTestDb(trackedDbs), {
+			CLICKHOUSE_URL: "https://ch.customer.example",
+			CLICKHOUSE_PROVIDER: "clickhouse",
+			CLICKHOUSE_PASSWORD: "readonly-password",
+			CLICKHOUSE_ACCESS_CLIENT_ID: "abc.access",
+			CLICKHOUSE_ACCESS_CLIENT_SECRET: "access-secret",
+		})
+
+		return Effect.gen(function* () {
+			yield* WarehouseQueryService.use((service) =>
+				service.rawSqlQuery(
+					makeTenant(),
+					unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
+				),
+			)
+			if (captured?.kind !== "clickhouse") throw new Error("expected ClickHouse config")
+			assert.deepStrictEqual(captured.headers, {
+				"CF-Access-Client-Id": "abc.access",
+				"CF-Access-Client-Secret": "access-secret",
+			})
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("refuses an Access service token over plain HTTP", () => {
+		setClientFactory(() => Effect.die("must not build a client"))
+		const layer = buildLayer(createTestDb(trackedDbs), {
+			CLICKHOUSE_URL: "http://ch.customer.example:8123",
+			CLICKHOUSE_PROVIDER: "clickhouse",
+			CLICKHOUSE_ACCESS_CLIENT_ID: "abc.access",
+			CLICKHOUSE_ACCESS_CLIENT_SECRET: "access-secret",
+		})
+
+		return Effect.gen(function* () {
+			const exit = yield* Effect.exit(
+				WarehouseQueryService.use((service) =>
+					service.rawSqlQuery(
+						makeTenant(),
+						unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
+					),
+				).pipe(Effect.provide(layer)),
+			)
+			assert.isTrue(Exit.isFailure(exit))
+			if (Exit.isFailure(exit)) assert.include(Cause.pretty(exit.cause), "must use https://")
+		})
+	})
+
+	it.effect("refuses an Access client id without its secret", () => {
+		setClientFactory(() => Effect.die("must not build a client"))
+		const layer = buildLayer(createTestDb(trackedDbs), {
+			CLICKHOUSE_URL: "https://ch.customer.example",
+			CLICKHOUSE_PROVIDER: "clickhouse",
+			CLICKHOUSE_ACCESS_CLIENT_ID: "abc.access",
+		})
+
+		return Effect.gen(function* () {
+			const exit = yield* Effect.exit(
+				WarehouseQueryService.use((service) =>
+					service.rawSqlQuery(
+						makeTenant(),
+						unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
+					),
+				).pipe(Effect.provide(layer)),
+			)
+			assert.isTrue(Exit.isFailure(exit))
+			if (Exit.isFailure(exit))
+				assert.include(Cause.pretty(exit.cause), "CLICKHOUSE_ACCESS_CLIENT_SECRET")
+		})
 	})
 
 	it.effect("fails closed for env-level vanilla ClickHouse outside self-hosted mode", () => {
@@ -245,7 +364,10 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 		return Effect.gen(function* () {
 			const error = yield* Effect.flip(
 				WarehouseQueryService.use((service) =>
-					service.rawSqlQuery(makeTenant(), "SELECT 1 WHERE OrgId = 'org_test'"),
+					service.rawSqlQuery(
+						makeTenant(),
+						unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
+					),
 				),
 			)
 			assert.instanceOf(error, WarehouseConfigError)
@@ -266,24 +388,22 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 		// managed Tinybird JWT signing configuration.
 		const configLive = makeConfig({}, false)
 		const envLive = Env.layer.pipe(Layer.provide(configLive))
-		const tokenLive = TinybirdOrgTokenService.layer.pipe(Layer.provide(envLive))
-		// Partial stub: the cast hides absent members from the compiler, so a
-		// method the executor calls at runtime fails as "not a function" rather
-		// than as a type error. `invalidateRuntimeConfig` is stubbed because
-		// `WarehouseQueryService` wires it into the executor's auth self-heal —
-		// unreachable in this test, but only until someone makes the fake client
-		// throw an auth error.
-		const orgSettingsLive = Layer.succeed(OrgClickHouseSettingsService, {
-			resolveRuntimeConfig: () =>
-				Effect.succeedSome({
-					backend: "clickhouse" as const,
-					url: "https://byo.example",
-					user: "byo-user",
-					password: "byo-password",
-					database: "maple",
-				}),
-			invalidateRuntimeConfig: () => Effect.succeed(false),
-		} as OrgClickHouseSettingsServiceApi)
+		const tokenLive = tokenLayers(envLive)
+		// Only runtime config resolution is reached; every other settings method dies.
+		const orgSettingsLive = Layer.succeed(
+			OrgClickHouseSettingsService,
+			makeOrgClickHouseSettingsStub({
+				resolveRuntimeConfig: () =>
+					Effect.succeedSome({
+						backend: "clickhouse" as const,
+						url: "https://byo.example",
+						user: "byo-user",
+						password: "byo-password",
+						database: "maple",
+					}),
+				invalidateRuntimeConfig: () => Effect.succeed(false),
+			}),
+		)
 		const layer = warehouseServiceLayer.pipe(
 			Layer.provide(FetchHttpClient.layer),
 			Layer.provide(Layer.mergeAll(envLive, tokenLive, orgSettingsLive)),
@@ -291,7 +411,10 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 
 		return Effect.gen(function* () {
 			yield* WarehouseQueryService.use((service) =>
-				service.rawSqlQuery(makeTenant(), "SELECT 1 WHERE OrgId = 'org_test'"),
+				service.rawSqlQuery(
+					makeTenant(),
+					unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
+				),
 			)
 			assert.strictEqual(captured?.kind, "clickhouse")
 			if (captured?.kind !== "clickhouse") throw new Error("expected ClickHouse config")
@@ -299,15 +422,101 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
+	it.effect("prefers per-org Access headers over env fallback and falls back to env when unset", () => {
+		const capturedConfigs: Array<ResolvedWarehouseConfig> = []
+		setClientFactory((config) =>
+			Effect.sync(() => {
+				capturedConfigs.push(config)
+				return { sql: () => Effect.succeed({ data: [] }), insert: () => Effect.void }
+			}),
+		)
+		const runCase = (
+			envOverrides: Record<string, string>,
+			orgAccess: { readonly accessClientId?: string; readonly accessClientSecret?: string },
+		) => {
+			const configLive = makeConfig(envOverrides, false)
+			const envLive = Env.layer.pipe(Layer.provide(configLive))
+			const tokenLive = tokenLayers(envLive)
+			const orgSettingsLive = Layer.succeed(
+				OrgClickHouseSettingsService,
+				makeOrgClickHouseSettingsStub({
+					resolveRuntimeConfig: () =>
+						Effect.succeedSome({
+							backend: "clickhouse" as const,
+							url: "https://byo-private.example",
+							user: "byo-user",
+							password: "byo-password",
+							database: "maple",
+							...orgAccess,
+						}),
+					invalidateRuntimeConfig: () => Effect.succeed(false),
+				}),
+			)
+			const layer = warehouseServiceLayer.pipe(
+				Layer.provide(FetchHttpClient.layer),
+				Layer.provide(Layer.mergeAll(envLive, tokenLive, orgSettingsLive)),
+			)
+			return WarehouseQueryService.use((service) =>
+				service.compiledQuery(
+					makeTenant(),
+					scopedSql("SELECT 1 FROM traces WHERE OrgId = 'org_test'"),
+				),
+			).pipe(Effect.provide(layer))
+		}
+
+		const envWithAccess = {
+			CLICKHOUSE_URL: "https://managed-private.example",
+			CLICKHOUSE_PROVIDER: "clickhouse",
+			CLICKHOUSE_ACCESS_CLIENT_ID: "env-id.access",
+			CLICKHOUSE_ACCESS_CLIENT_SECRET: "env-secret",
+		}
+
+		return Effect.gen(function* () {
+			// Per-org Access headers win over env-level Access headers.
+			yield* runCase(envWithAccess, {
+				accessClientId: "org-id.access",
+				accessClientSecret: "org-secret",
+			})
+			// When per-org Access headers are absent, env-level Access headers act as fallback.
+			yield* runCase(envWithAccess, {})
+			// When neither per-org nor env Access headers are set, no headers are attached.
+			yield* runCase({}, {})
+
+			const [perOrg, envFallback, none] = capturedConfigs
+			assert.strictEqual(perOrg?.kind, "clickhouse")
+			assert.strictEqual(envFallback?.kind, "clickhouse")
+			assert.strictEqual(none?.kind, "clickhouse")
+			if (
+				perOrg?.kind !== "clickhouse" ||
+				envFallback?.kind !== "clickhouse" ||
+				none?.kind !== "clickhouse"
+			) {
+				throw new Error("expected ClickHouse configs")
+			}
+			assert.deepStrictEqual(perOrg.headers, {
+				"CF-Access-Client-Id": "org-id.access",
+				"CF-Access-Client-Secret": "org-secret",
+			})
+			assert.deepStrictEqual(envFallback.headers, {
+				"CF-Access-Client-Id": "env-id.access",
+				"CF-Access-Client-Secret": "env-secret",
+			})
+			assert.strictEqual(none.headers, undefined)
+		})
+	})
+
 	it.effect("reports a failed settings read as a retryable warehouse outage", () => {
 		const source = new OrgClickHouseSettingsPersistenceError({ message: "database unavailable" })
 		const configLive = makeConfig({}, false)
 		const envLive = Env.layer.pipe(Layer.provide(configLive))
-		const tokenLive = TinybirdOrgTokenService.layer.pipe(Layer.provide(envLive))
-		const orgSettingsLive = Layer.succeed(OrgClickHouseSettingsService, {
-			resolveRuntimeConfig: () => Effect.fail(source),
-			invalidateRuntimeConfig: () => Effect.succeed(false),
-		} as OrgClickHouseSettingsServiceApi)
+		const tokenLive = tokenLayers(envLive)
+		const orgSettingsLive = Layer.succeed(
+			OrgClickHouseSettingsService,
+			makeOrgClickHouseSettingsStub({
+				resolveRuntimeConfig: () => Effect.fail(source),
+				invalidateRuntimeConfig: () => Effect.succeed(false),
+			}),
+		)
 		const layer = warehouseServiceLayer.pipe(
 			Layer.provide(FetchHttpClient.layer),
 			Layer.provide(Layer.mergeAll(envLive, tokenLive, orgSettingsLive)),
@@ -317,7 +526,10 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 		return Effect.gen(function* () {
 			const raw = getError(
 				yield* WarehouseQueryService.use((service) =>
-					service.rawSqlQuery(tenant, "SELECT 1 WHERE OrgId = 'org_test'"),
+					service.rawSqlQuery(
+						tenant,
+						unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
+					),
 				).pipe(Effect.exit),
 			)
 			const compiled = getError(
@@ -350,11 +562,14 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 			({ source }) => {
 				const configLive = makeConfig({}, false)
 				const envLive = Env.layer.pipe(Layer.provide(configLive))
-				const tokenLive = TinybirdOrgTokenService.layer.pipe(Layer.provide(envLive))
-				const orgSettingsLive = Layer.succeed(OrgClickHouseSettingsService, {
-					resolveRuntimeConfig: () => Effect.fail(source),
-					invalidateRuntimeConfig: () => Effect.succeed(false),
-				} as OrgClickHouseSettingsServiceApi)
+				const tokenLive = tokenLayers(envLive)
+				const orgSettingsLive = Layer.succeed(
+					OrgClickHouseSettingsService,
+					makeOrgClickHouseSettingsStub({
+						resolveRuntimeConfig: () => Effect.fail(source),
+						invalidateRuntimeConfig: () => Effect.succeed(false),
+					}),
+				)
 				const layer = warehouseServiceLayer.pipe(
 					Layer.provide(FetchHttpClient.layer),
 					Layer.provide(Layer.mergeAll(envLive, tokenLive, orgSettingsLive)),
@@ -362,7 +577,10 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 
 				return Effect.gen(function* () {
 					const exit = yield* WarehouseQueryService.use((service) =>
-						service.rawSqlQuery(makeTenant(), "SELECT 1 WHERE OrgId = 'org_test'"),
+						service.rawSqlQuery(
+							makeTenant(),
+							unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
+						),
 					).pipe(Effect.exit)
 					assert.strictEqual(getError(exit), source)
 				}).pipe(Effect.provide(layer))
@@ -382,7 +600,10 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 
 		return Effect.gen(function* () {
 			const exit = yield* WarehouseQueryService.use((service) =>
-				service.rawSqlQuery(makeTenant(), "SELECT 1 WHERE OrgId = 'org_test'"),
+				service.rawSqlQuery(
+					makeTenant(),
+					unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
+				),
 			).pipe(Effect.exit)
 			const failure = getError(exit)
 			assert.instanceOf(failure, TinybirdOrgTokenConfigError)
@@ -406,7 +627,10 @@ describe("WarehouseQueryService raw-SQL provider routing", () => {
 
 		return Effect.gen(function* () {
 			const exit = yield* WarehouseQueryService.use((service) =>
-				service.rawSqlQuery(makeTenant(), "SELECT 1 WHERE OrgId = 'org_test'"),
+				service.rawSqlQuery(
+					makeTenant(),
+					unsafePreparedRawSqlForTests("SELECT 1 WHERE OrgId = 'org_test'"),
+				),
 			).pipe(Effect.exit)
 			assert.instanceOf(getError(exit), WarehouseConfigError)
 			assert.isFalse(constructed)
@@ -487,7 +711,7 @@ describe("WarehouseQueryService org-scoped reads", () => {
 			yield* WarehouseQueryService.use((service) =>
 				service.compiledQuery(
 					makeTenant(),
-					rawCompiledQuery<Record<string, unknown>>({
+					rawCompiledQuery<Record<string, unknown>, "ingest">({
 						sql: "SELECT 1 FROM alert_checks WHERE OrgId = 'org_test'",
 						tenantScope: "single-tenant",
 						route: "ingest",
@@ -503,11 +727,103 @@ describe("WarehouseQueryService org-scoped reads", () => {
 		}).pipe(Effect.provide(buildLayer(createTestDb(trackedDbs), GATEWAY)))
 	})
 
+	/** A period set elsewhere, before this isolate first reads the org's policy. */
+	const setRetention = (testDb: TestDb, overrides: RetentionOverrides) =>
+		RetentionService.use((retention) =>
+			retention.setOrganization(asOrgId("org_test"), asUserId("user_test"), overrides),
+		).pipe(
+			Effect.provide(
+				Layer.fresh(RetentionService.layer).pipe(
+					Layer.provide(
+						Layer.mergeAll(
+							testDb.layer,
+							testEdgeCache(testDb),
+							Layer.fresh(TestReadHorizonMemoLive),
+						),
+					),
+				),
+			),
+		)
+
+	it.effect("stops a compiled read and raw SQL alike at the org's retention period", () => {
+		const used = recordCredentials()
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			yield* setRetention(testDb, { traces: 7 })
+			const tenant = makeTenant()
+			yield* WarehouseQueryService.use((service) =>
+				service.compiledQuery(tenant, scopedSql("SELECT 1 FROM traces WHERE OrgId = 'org_test'")),
+			)
+			yield* WarehouseQueryService.use((service) =>
+				service.rawSqlQuery(
+					tenant,
+					unsafePreparedRawSqlForTests("SELECT 1 FROM traces WHERE OrgId = 'org_test'"),
+				),
+			)
+			const [compiled, raw] = used
+			const traceBound = "OrgId = 'org_test' AND Timestamp >= now() - INTERVAL 7 DAY"
+			// The compiled read's token lists the one datasource its statement names.
+			assert.deepStrictEqual(orgFilters(compiled?.secret ?? ""), [traceBound])
+			// Raw SQL's token lists them all: traces is cut, a signal with no period is not.
+			assert.includeMembers(orgFilters(raw?.secret ?? ""), [traceBound, "OrgId = 'org_test'"])
+		}).pipe(Effect.provide(buildLayer(testDb, GATEWAY)))
+	})
+
+	it.effect("runs the read on the org filter alone when the retention policy cannot be read", () => {
+		const used = recordCredentials()
+		const database = makeSwitchableDatabase(createTestDb(trackedDbs))
+		database.state.down = true
+		return Effect.gen(function* () {
+			// An ingest-routed read reads no settings row, so the policy is its only use of Postgres.
+			yield* WarehouseQueryService.use((service) =>
+				service.compiledQuery(
+					makeTenant(),
+					rawCompiledQuery<Record<string, unknown>, "ingest">({
+						sql: "SELECT 1 FROM alert_checks WHERE OrgId = 'org_test'",
+						tenantScope: "single-tenant",
+						route: "ingest",
+						reason: "test-fixture",
+						justification: "Synthetic SQL asserting executor behaviour, not a product query.",
+					}),
+				),
+			)
+			assert.isAbove(database.state.calls, 0)
+			assert.deepStrictEqual(
+				Arr.map(used, (read) => orgFilters(read.secret)),
+				[["OrgId = 'org_test'"]],
+			)
+		}).pipe(Effect.provide(buildLayer({ ...createTestDb(trackedDbs), layer: database.layer }, GATEWAY)))
+	})
+
+	it.effect("a request that warms its route reads the policy once for the reads it fans out", () => {
+		const used = recordCredentials()
+		const database = makeSwitchableDatabase(createTestDb(trackedDbs))
+		return Effect.gen(function* () {
+			const tenant = makeTenant()
+			yield* WarehouseQueryService.use((service) => service.warmRoute(tenant))
+			const warmed = database.state.calls
+			assert.isAbove(warmed, 0)
+			yield* Effect.forEach(
+				["traces", "logs", "metrics_sum", "trace_index"],
+				(table) =>
+					WarehouseQueryService.use((service) =>
+						service.compiledQuery(
+							tenant,
+							scopedSql(`SELECT 1 FROM ${table} WHERE OrgId = 'org_test'`),
+						),
+					),
+				{ concurrency: "unbounded", discard: true },
+			)
+			assert.lengthOf(used, 4)
+			assert.strictEqual(database.state.calls, warmed)
+		}).pipe(Effect.provide(buildLayer({ ...createTestDb(trackedDbs), layer: database.layer }, GATEWAY)))
+	})
+
 	// Both need to see past one org: a write lands rows, a cross-org read enumerates tenants.
 	it.effect("keeps writes and cross-org reads on the shared token", () => {
 		const used = recordCredentials()
 		const crossOrg = (route?: "ingest") =>
-			rawCompiledQuery<Record<string, unknown>>({
+			rawCompiledQuery<Record<string, unknown>, "ingest" | undefined>({
 				sql: "SELECT OrgId FROM traces GROUP BY OrgId",
 				tenantScope: "cross-tenant",
 				...(route === undefined ? undefined : { route }),
@@ -544,7 +860,7 @@ describe("WarehouseQueryService org-scoped reads", () => {
 			yield* WarehouseQueryService.use((service) =>
 				service.compiledQuery(
 					tenant,
-					rawCompiledQuery<Record<string, unknown>>({
+					rawCompiledQuery<Record<string, unknown>, "ingest">({
 						sql: "SELECT 1 FROM alert_checks WHERE OrgId = 'org_test'",
 						tenantScope: "single-tenant",
 						route: "ingest",
@@ -578,6 +894,7 @@ describe("ClickHouse-protocol session settings", () => {
 		assert.deepStrictEqual(__testables.clickHouseSessionSettings("clickhouse"), {
 			output_format_json_quote_64bit_integers: 0,
 			session_timezone: "UTC",
+			cancel_http_readonly_queries_on_client_close: 1,
 		})
 		assert.deepStrictEqual(__testables.clickHouseSessionSettings("chdb"), {
 			output_format_json_quote_64bit_integers: 0,
@@ -1053,9 +1370,9 @@ describe("createTinybirdSqlClient.insert wire framing (the production insert pat
 	it("POSTs raw ndjson rows to the Tinybird Events API (/v0/events?name=<datasource>)", async () => {
 		const captured: Array<{
 			url: string
-			method?: string
-			contentType?: string
-			auth?: string
+			method: string | undefined
+			contentType: string | undefined
+			auth: string | undefined
 			body: string
 		}> = []
 		const requestFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -1075,6 +1392,7 @@ describe("createTinybirdSqlClient.insert wire framing (the production insert pat
 
 		assert.strictEqual(captured.length, 1)
 		const req = captured[0]
+		assert.isDefined(req)
 		assert.strictEqual(req.method, "POST")
 		assert.isTrue(Str.startsWith("https://api.tinybird.co/v0/events?name=traces")(req.url))
 		assert.strictEqual(req.contentType, "application/x-ndjson")
@@ -1082,6 +1400,18 @@ describe("createTinybirdSqlClient.insert wire framing (the production insert pat
 		assert.strictEqual(req.body, '{"trace_id":"a"}\n{"trace_id":"b"}')
 		// Tinybird ingests raw rows — never an `INSERT … FORMAT` statement (CH only).
 		assert.isFalse(Str.includes("INSERT INTO")(req.body))
+		assert.include(req.url, "wait=false")
+	})
+
+	it("waits for the rows to be stored when the insert is durable", async () => {
+		const urls: Array<string> = []
+		const requestFetch = (async (input: RequestInfo | URL) => {
+			urls.push(String(input instanceof Request ? input.url : input))
+			return new Response("", { status: 200 })
+		}) as typeof fetch
+		const client = makeTinybirdTestClient(tbConfig, requestFetch)
+		await Effect.runPromise(client.insert("traces", [{ trace_id: "a" }], { durable: true }))
+		assert.deepStrictEqual(urls, ["https://api.tinybird.co/v0/events?name=traces&wait=true"])
 	})
 
 	it("no-ops on an empty row set (no request issued)", async () => {
@@ -1128,7 +1458,7 @@ describe("createTinybirdSqlClient.sql wire format", () => {
 		await Effect.runPromise(client.sql(statement, undefined))
 
 		assert.strictEqual(sent.length, 1)
-		return sent[0]
+		return defined(sent[0])
 	}
 
 	it("sends the statement as the executor rendered it", async () => {
@@ -1392,6 +1722,196 @@ describe("BYO ClickHouse redirect refusal", () => {
 	)
 })
 
+describe("customer ClickHouse read-only raw SQL", () => {
+	const chConfig = {
+		kind: "clickhouse" as const,
+		url: "https://ch.example.com",
+		username: "u",
+		password: "p",
+		database: "default",
+	}
+	const limits = { max_execution_time: 10, max_memory_usage: 512_000_000 }
+	const refusal = (setting: string) =>
+		new Response(
+			`Code: 164. DB::Exception: Cannot modify '${setting}' setting in readonly mode. (READONLY)`,
+			{
+				status: 500,
+				headers: { "x-clickhouse-exception-code": "164" },
+			},
+		)
+	/** A server whose account profile has this `readonly` value, recording each request. */
+	const server = (profile: "0" | "1" | "2", seen: Array<{ params: URLSearchParams; body: string }>) => {
+		const requestFetch: typeof fetch = async (input, init) => {
+			const params = new URL(String(input instanceof Request ? input.url : input)).searchParams
+			const body = requestBodyText(init?.body)
+			seen.push({ params, body })
+			if (Str.includes("getSetting('readonly')")(body)) {
+				return new Response(`{"readonly":"${profile}"}\n`, { status: 200 })
+			}
+			if (profile === "1" && params.has("session_timezone")) return refusal("session_timezone")
+			if (profile === "2" && params.has("readonly")) return refusal("readonly")
+			// A statement that sets `readonly` itself is refused the same way under Maple's readonly=1.
+			if (params.get("readonly") === "1" && /SETTINGS readonly/.test(body)) return refusal("readonly")
+			return new Response('{"n":1}\n', { status: 200 })
+		}
+		return requestFetch
+	}
+
+	it.effect("sends readonly=1 and the limits with the request", () =>
+		Effect.gen(function* () {
+			const seen: Array<{ params: URLSearchParams; body: string }> = []
+			const result = yield* makeClickHouseTestClient(chConfig, server("0", seen)).sql(
+				parseStatement("SELECT 1 AS n"),
+				{ readOnly: { settings: limits } },
+			)
+			assert.deepStrictEqual(result.data, [{ n: 1 }])
+			assert.lengthOf(seen, 1)
+			assert.strictEqual(seen[0]?.params.get("readonly"), "1")
+			assert.strictEqual(seen[0]?.params.get("max_execution_time"), "10")
+		}),
+	)
+
+	it.effect(
+		"sends readonly=2 and cancel_http_readonly_queries_on_client_close=1 for compiled vanilla ClickHouse reads",
+		() =>
+			Effect.gen(function* () {
+				const seen: Array<{ params: URLSearchParams; body: string }> = []
+				yield* makeClickHouseTestClient(chConfig, server("0", seen)).sql(
+					parseStatement("SELECT 1 AS n"),
+				)
+				assert.strictEqual(seen[0]?.params.get("readonly"), "2")
+				assert.strictEqual(seen[0]?.params.get("cancel_http_readonly_queries_on_client_close"), "1")
+			}),
+	)
+
+	it.effect("falls back cleanly on compiled reads when the ClickHouse profile is already readonly=2", () =>
+		Effect.gen(function* () {
+			const seen: Array<{ params: URLSearchParams; body: string }> = []
+			const client = makeClickHouseTestClient(chConfig, server("2", seen))
+			const first = yield* client.sql(parseStatement("SELECT 1 AS n"))
+			const second = yield* client.sql(parseStatement("SELECT 1 AS n"))
+			assert.deepStrictEqual([first.data, second.data], [[{ n: 1 }], [{ n: 1 }]])
+			assert.lengthOf(seen, 4)
+			const reruns = [seen[2], seen[3]]
+			assert.isTrue(Arr.every(reruns, (request) => request?.params.has("readonly") === false))
+			assert.isTrue(
+				Arr.every(
+					reruns,
+					(request) => request?.params.get("cancel_http_readonly_queries_on_client_close") === "1",
+				),
+			)
+		}),
+	)
+
+	it.effect("keeps the limits on an account whose profile is already read-only, and asks once", () =>
+		Effect.gen(function* () {
+			const seen: Array<{ params: URLSearchParams; body: string }> = []
+			const client = makeClickHouseTestClient(chConfig, server("2", seen))
+			const first = yield* client.sql(parseStatement("SELECT 1 AS n"), {
+				readOnly: { settings: limits },
+			})
+			const second = yield* client.sql(parseStatement("SELECT 1 AS n"), {
+				readOnly: { settings: limits },
+			})
+			assert.deepStrictEqual([first.data, second.data], [[{ n: 1 }], [{ n: 1 }]])
+			// Refused, profile asked, rerun with the limits alone; the second query goes straight through.
+			assert.lengthOf(seen, 4)
+			const reruns = [seen[2], seen[3]]
+			assert.isTrue(Arr.every(reruns, (request) => request?.params.has("readonly") === false))
+			assert.isTrue(Arr.every(reruns, (request) => request?.params.get("max_execution_time") === "10"))
+		}),
+	)
+
+	it.effect("reports the refusal when the profile cannot be read, without rerunning", () =>
+		Effect.gen(function* () {
+			const bodies: Array<string> = []
+			const requestFetch: typeof fetch = async (_input, init) => {
+				const body = requestBodyText(init?.body)
+				bodies.push(body)
+				return Str.includes("getSetting('readonly')")(body)
+					? new Response("Code: 241. DB::Exception: Memory limit exceeded", { status: 500 })
+					: refusal("readonly")
+			}
+			const error = yield* Effect.flip(
+				makeClickHouseTestClient(chConfig, requestFetch).sql(parseStatement("SELECT 1 AS n"), {
+					readOnly: { settings: limits },
+				}),
+			)
+			assert.instanceOf(error, WarehouseDriverError)
+			assert.strictEqual(error.code, "164")
+			assert.lengthOf(
+				Arr.filter(bodies, (body) => Str.includes("SELECT 1 AS n")(body)),
+				1,
+			)
+		}),
+	)
+
+	it.effect("never drops readonly because the statement itself drew the refusal", () =>
+		Effect.gen(function* () {
+			const seen: Array<{ params: URLSearchParams; body: string }> = []
+			const error = yield* Effect.flip(
+				makeClickHouseTestClient(chConfig, server("0", seen)).sql(
+					parseStatement("SELECT 1 AS n SETTINGS readonly = 0"),
+					{ readOnly: { settings: limits } },
+				),
+			)
+			assert.instanceOf(error, WarehouseDriverError)
+			assert.strictEqual(error.code, "164")
+			// The statement never ran without Maple's readonly=1.
+			const statements = Arr.filter(seen, (request) => Str.includes("SETTINGS readonly")(request.body))
+			assert.isTrue(Arr.every(statements, (request) => request.params.get("readonly") === "1"))
+		}),
+	)
+
+	it.effect("maps a readonly=1 profile refusal to an actionable config error without retrying", () =>
+		Effect.gen(function* () {
+			const seen: Array<{ params: URLSearchParams; body: string }> = []
+			const error = yield* Effect.flip(
+				makeClickHouseTestClient(chConfig, server("1", seen)).sql(parseStatement("SELECT 1 AS n")),
+			)
+			assert.instanceOf(error, WarehouseDriverError)
+			assert.strictEqual(error.reason, "config")
+			assert.strictEqual(error.code, "164")
+			assert.strictEqual(
+				error.message,
+				"This ClickHouse account's profile is readonly=1; use readonly=2 (see docs)",
+			)
+			assert.lengthOf(seen, 1)
+		}),
+	)
+
+	it.effect("redacts password, header secrets, and base64 credentials from ClickHouse driver errors", () =>
+		Effect.gen(function* () {
+			const secretConfig = {
+				...chConfig,
+				username: "maple_reader",
+				password: "ch-super-secret-password",
+				headers: {
+					"CF-Access-Client-Id": "cf-id-secret-value",
+					"CF-Access-Client-Secret": "cf-secret-token-value",
+				},
+			}
+			const basicB64 = Buffer.from("maple_reader:ch-super-secret-password").toString("base64")
+			const leakyFetch: typeof fetch = async () =>
+				new Response(
+					`Auth failed for password=ch-super-secret-password auth=${basicB64} id=cf-id-secret-value sec=cf-secret-token-value`,
+					{ status: 401 },
+				)
+			const error = yield* Effect.flip(
+				makeClickHouseTestClient(secretConfig, leakyFetch).sql(parseStatement("SELECT 1 AS n")),
+			)
+			assert.instanceOf(error, WarehouseDriverError)
+			assert.notInclude(error.message, "ch-super-secret-password")
+			assert.notInclude(error.message, basicB64)
+			assert.notInclude(error.message, "cf-id-secret-value")
+			assert.notInclude(error.message, "cf-secret-token-value")
+			assert.notInclude(String(error.cause), "ch-super-secret-password")
+			assert.notInclude(String(error.cause), basicB64)
+			assert.notInclude(String(error.cause), "cf-secret-token-value")
+		}),
+	)
+})
+
 describe("warehouse driver Effect boundaries", () => {
 	const chConfig = {
 		kind: "clickhouse" as const,
@@ -1431,10 +1951,10 @@ describe("warehouse driver Effect boundaries", () => {
 				const second = yield* Effect.forkChild(query)
 				yield* Deferred.await(started)
 				yield* Fiber.interrupt(first)
-				assert.isTrue(signals[0].aborted)
-				assert.isFalse(signals[1].aborted)
+				assert.isTrue(defined(signals[0]).aborted)
+				assert.isFalse(defined(signals[1]).aborted)
 				yield* Fiber.interrupt(second)
-				assert.isTrue(signals[1].aborted)
+				assert.isTrue(defined(signals[1]).aborted)
 				assert.strictEqual(signals.length, 2)
 			}),
 		)

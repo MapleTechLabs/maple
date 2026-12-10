@@ -4,6 +4,7 @@
  */
 import { Array as Arr, DateTime, Effect, Option, Record as Rec, String as Str } from "effect"
 import type { OrgId } from "@maple/domain"
+import { isMissingInfraMetricsHourly } from "@maple/backend/services/warehouse/missing-table"
 import { CH, formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
 import type { InfraEntityRow, InfraKindSection, InfraSeriesStats } from "@maple/domain/mcp-outputs"
@@ -38,14 +39,35 @@ export type InfraSort = "saturation" | "cpu" | "memory" | "name" | "last_seen"
 
 /** Same `YYYY-MM-DD HH:mm:ss` UTC as the window, so a peak reads against its bounds. */
 export const iso = (value: DateTime.Utc): string => formatWarehouseDateTime(DateTime.toEpochMillis(value))
-const list = (value: string | undefined): ReadonlyArray<string> | undefined =>
-	value === undefined ? undefined : [value]
+/** The `search` filter a list query takes, left out when nothing was searched. */
+const searchOf = (search: string | undefined) => (search === undefined ? undefined : { search })
 
 const compileParams = (orgId: OrgId, window: InfraWindow) => ({
 	orgId,
 	startTime: window.startTime,
 	endTime: window.endTime,
 })
+
+/**
+ * An infra rollup read: whole hours from `infra_metrics_hourly` and raw points at the edges, or raw
+ * points only on a cluster without migration 0078.
+ */
+export const rollupRead = <A, E, R>(
+	params: ReturnType<typeof compileParams>,
+	read: (tier: CH.InfraTier, params: ReturnType<typeof compileParams>) => Effect.Effect<A, E, R>,
+) => {
+	return read("hourly", params).pipe(
+		Effect.catchIf(isMissingInfraMetricsHourly, () =>
+			Effect.gen(function* () {
+				yield* Effect.logWarning(
+					"infra_metrics_hourly is absent on this cluster; reading raw infra metric points. Apply ClickHouse schema to restore the fast path.",
+				).pipe(Effect.annotateLogs({ orgId: params.orgId }))
+				yield* Effect.annotateCurrentSpan("query.rollup.fallback", true)
+				return yield* read("raw", params)
+			}),
+		),
+	)
+}
 
 /** Which kinds report telemetry in the window: the web sidebar's visibility gate. */
 export const infraPresence = (window: InfraWindow) =>
@@ -299,45 +321,59 @@ const fetchKind = (kind: CollectorKind, options: ListKindOptions) =>
 		const { filters, sort, limit } = options
 		switch (kind) {
 			case "hosts": {
-				const rows = yield* executor.compiledQuery(
-					CH.compile(CH.listHostsQuery({ search: filters.search ?? filters.host, limit }), params),
-					{ profile: "list", context: "listHosts" },
+				const rows = yield* rollupRead(params, (tier, rollupParams) =>
+					executor.compiledQuery(
+						CH.compile(
+							CH.listHostsQuery({ ...searchOf(filters.search ?? filters.host), limit, tier }),
+							rollupParams,
+						),
+						{ profile: "list", context: "listHosts" },
+					),
 				)
 				return { rows: Arr.map(rows, hostRow), summary: undefined }
 			}
 			case "pods": {
 				const podFilters = {
-					search: filters.search,
-					namespaces: list(filters.namespace),
-					clusters: list(filters.cluster),
-					nodeNames: list(filters.node),
-					environments: list(filters.environment),
+					...(filters.search === undefined ? undefined : { search: filters.search }),
+					...(filters.namespace === undefined ? undefined : { namespaces: [filters.namespace] }),
+					...(filters.cluster === undefined ? undefined : { clusters: [filters.cluster] }),
+					...(filters.node === undefined ? undefined : { nodeNames: [filters.node] }),
+					...(filters.environment === undefined
+						? undefined
+						: { environments: [filters.environment] }),
 					...(filters.includeEnded ? { lifecycle: "all" as const } : undefined),
 					...(filters.workload === undefined
 						? undefined
 						: {
 								workloadKind: filters.workloadKind ?? "deployment",
-								workloadName: filters.workload,
+								...(filters.workload === undefined
+									? undefined
+									: { workloadName: filters.workload }),
 							}),
 				}
 				const [rows, counts] = yield* Effect.all(
 					[
-						executor.compiledQuery(
-							CH.compile(
-								CH.listPodsQuery({
-									...podFilters,
-									sortBy: podSortKey(sort),
-									sortDir: sort === "name" ? "asc" : "desc",
-									limit,
-								}),
-								params,
+						rollupRead(params, (tier, rollupParams) =>
+							executor.compiledQuery(
+								CH.compile(
+									CH.listPodsQuery({
+										...podFilters,
+										sortBy: podSortKey(sort),
+										sortDir: sort === "name" ? "asc" : "desc",
+										limit,
+										tier,
+									}),
+									rollupParams,
+								),
+								{ profile: "list", context: "listPods" },
 							),
-							{ profile: "list", context: "listPods" },
 						),
-						executor.compiledQuery(CH.compile(CH.listPodsSummaryQuery(podFilters), params), {
-							profile: "aggregation",
-							context: "listPodsCount",
-						}),
+						rollupRead(params, (tier, rollupParams) =>
+							executor.compiledQuery(
+								CH.compile(CH.listPodsSummaryQuery({ ...podFilters, tier }), rollupParams),
+								{ profile: "aggregation", context: "listPodsCount" },
+							),
+						),
 					],
 					{ concurrency: 2 },
 				)
@@ -368,9 +404,11 @@ const fetchKind = (kind: CollectorKind, options: ListKindOptions) =>
 				const rows = yield* executor.compiledQuery(
 					CH.compile(
 						CH.listNodesQuery({
-							search: filters.search ?? filters.node,
-							clusters: list(filters.cluster),
-							environments: list(filters.environment),
+							...searchOf(filters.search ?? filters.node),
+							...(filters.cluster === undefined ? undefined : { clusters: [filters.cluster] }),
+							...(filters.environment === undefined
+								? undefined
+								: { environments: [filters.environment] }),
 							limit,
 						}),
 						params,
@@ -384,34 +422,41 @@ const fetchKind = (kind: CollectorKind, options: ListKindOptions) =>
 				const perKind = yield* Effect.forEach(
 					kinds,
 					(workloadKind) =>
-						executor
-							.compiledQuery(
+						rollupRead(params, (tier, rollupParams) =>
+							executor.compiledQuery(
 								CH.compile(
 									CH.listWorkloadsQuery({
 										kind: workloadKind,
-										search: filters.search ?? filters.workload,
-										namespaces: list(filters.namespace),
-										clusters: list(filters.cluster),
-										environments: list(filters.environment),
+										tier,
+										...searchOf(filters.search ?? filters.workload),
+										...(filters.namespace === undefined
+											? undefined
+											: { namespaces: [filters.namespace] }),
+										...(filters.cluster === undefined
+											? undefined
+											: { clusters: [filters.cluster] }),
+										...(filters.environment === undefined
+											? undefined
+											: { environments: [filters.environment] }),
 										limit,
 									}),
-									params,
+									rollupParams,
 								),
 								{ profile: "list", context: "listWorkloads" },
-							)
-							.pipe(
-								Effect.map((rows) => Arr.map(rows, (row) => workloadRow(workloadKind, row))),
 							),
+						).pipe(Effect.map((rows) => Arr.map(rows, (row) => workloadRow(workloadKind, row)))),
 					{ concurrency: 3 },
 				)
 				return { rows: perKind.flat(), summary: undefined }
 			}
 			case "containers": {
 				const containerFilters = {
-					search: filters.search,
-					hostNames: list(filters.host),
-					environments: list(filters.environment),
-					composeServices: list(filters.workload),
+					...(filters.search === undefined ? undefined : { search: filters.search }),
+					...(filters.host === undefined ? undefined : { hostNames: [filters.host] }),
+					...(filters.environment === undefined
+						? undefined
+						: { environments: [filters.environment] }),
+					...(filters.workload === undefined ? undefined : { composeServices: [filters.workload] }),
 				}
 				const [rows, counts] = yield* Effect.all(
 					[

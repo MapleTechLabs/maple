@@ -3,15 +3,18 @@
  * the database and the warehouse. The fire hands its tick to this Worker's own fetch handler
  * over a self service binding instead, and that invocation is placed.
  */
-import { internalTokenFor, selfFetcher } from "@maple/backend/platform/self-binding"
-import { isValidInternalBearer } from "@maple/backend/services/auth/internal-auth"
-import * as Cloudflare from "@alchemy.run/cloudflare"
-import { Effect, Option, Schema, Stream, String as Str } from "effect"
-import { HttpClient, type HttpClientError, HttpClientRequest } from "effect/http"
+import { authorizeWebSelfHop, dispatchSelfHop, readBoundedFailureBody } from "@maple/infra/self-hop"
+import { Effect, Schema } from "effect"
+import { HttpClientRequest } from "effect/http"
 import { isLaneOf, type TickLane } from "./schedule.ts"
 
 /** The service binding to this Worker itself, declared in the Worker's props. */
 export const SELF_BINDING = "ALERTING_SELF"
+/**
+ * The bearer the hop carries: a random secret bound only to this Worker, so no other holder of
+ * an internal credential can trigger ticks over the route.
+ */
+export const ALERTING_HOP_SECRET = "ALERTING_HOP_SECRET"
 export const TICK_PATH = "/internal/tick"
 // The binding routes by name; the origin is the formality `Request` insists on.
 const TICK_URL = `https://maple-alerting.internal${TICK_PATH}`
@@ -31,23 +34,12 @@ export class TickDispatchError extends Schema.TaggedError<TickDispatchError>()(
 	},
 ) {}
 
-/** Enough of a failed answer's body to name the failure, not enough to flood a log line. */
-const MAX_FAILURE_BODY_CHARS = 300
-
-/** The rejected fetch's own words: the client error's message is only its fixed transport text. */
-const thrownMessage = (error: HttpClientError.HttpClientError): string =>
-	error.cause instanceof Error
-		? error.cause.message
-		: typeof error.cause === "string"
-			? error.cause
-			: error.message
-
 /** The tick did not run in the placed handler, so the caller runs it inline. */
 export class TickDispatchUnavailable extends Schema.TaggedError<TickDispatchUnavailable>()(
 	"@maple/alerting/errors/TickDispatchUnavailable",
 	{
 		message: Schema.String,
-		reason: Schema.Literals(["no-binding", "no-token", "refused-401", "refused-404"]),
+		reason: Schema.Literals(["no-binding", "no-token", "refused-400", "refused-401", "refused-404"]),
 	},
 ) {}
 
@@ -62,7 +54,7 @@ export class TickRequestRefused extends Schema.TaggedError<TickRequestRefused>()
 
 /**
  * Runs one lane of `cron` in the placed fetch handler. Fails with `TickDispatchUnavailable` when it
- * did not run there (no binding, no token, or the handler refused it), so the caller runs it inline.
+ * did not run there (no binding, no hop secret, or the handler refused it), so the caller runs it inline.
  */
 export const dispatchTick = Effect.fn("alerting.dispatch_tick")(function* (
 	cron: string,
@@ -70,67 +62,46 @@ export const dispatchTick = Effect.fn("alerting.dispatch_tick")(function* (
 	env: Record<string, unknown>,
 ) {
 	yield* Effect.annotateCurrentSpan("maple.alerting.lane", lane)
-	const binding = selfFetcher(env, SELF_BINDING)
-	const token = yield* internalTokenFor(env)
-	if (Option.isNone(binding)) {
-		return yield* new TickDispatchUnavailable({
-			message: "No self service binding",
-			reason: "no-binding",
-		})
-	}
-	if (Option.isNone(token)) {
-		return yield* new TickDispatchUnavailable({
-			message: "No internal service token",
-			reason: "no-token",
-		})
-	}
-
-	const client = Cloudflare.toHttpClient(Cloudflare.fromCloudflareFetcher(binding.value))
 	const request = HttpClientRequest.post(TICK_URL).pipe(
 		HttpClientRequest.setUrlParam("cron", cron),
 		HttpClientRequest.setUrlParam("lane", lane),
-		HttpClientRequest.bearerToken(token.value),
 	)
-	const response = yield* HttpClient.execute(request).pipe(
-		Effect.provideService(HttpClient.HttpClient, client),
-		// A callee the runtime killed usually surfaces here, as a thrown fetch, not as an answer.
-		Effect.mapError(
-			(cause) =>
-				new TickDispatchError({
-					message: "Placed tick request failed",
-					failure: thrownMessage(cause),
-					cause,
-				}),
-		),
+	const response = yield* dispatchSelfHop({
+		env,
+		bindingName: SELF_BINDING,
+		secretName: ALERTING_HOP_SECRET,
+		request,
+		refusedStatuses: [401, 404],
+	}).pipe(
+		Effect.catchTags({
+			"@maple/infra/SelfHopUnavailable": (error) =>
+				Effect.fail(
+					new TickDispatchUnavailable({
+						message: error.message,
+						reason: error.reason,
+					}),
+				),
+			// A callee the runtime killed usually surfaces here, as a thrown fetch, not as an answer.
+			"@maple/infra/SelfHopTransportError": (error) =>
+				Effect.fail(
+					new TickDispatchError({
+						message: "Placed tick request failed",
+						failure: error.failure,
+						...(error.cause === undefined ? undefined : { cause: error.cause }),
+					}),
+				),
+		}),
 		Effect.tapError((error) =>
-			Effect.annotateCurrentSpan("maple.alerting.tick_failure", error.failure ?? error.message),
+			error._tag === "@maple/alerting/errors/TickDispatchError"
+				? Effect.annotateCurrentSpan("maple.alerting.tick_failure", error.failure ?? error.message)
+				: Effect.void,
 		),
 	)
 	if (response.status === 204) return
-	// The handler did not run the tick: a token mismatch or a version without the route.
-	if (response.status === 401 || response.status === 404) {
-		return yield* new TickDispatchUnavailable({
-			message: `Placed tick refused with ${response.status}`,
-			reason: response.status === 401 ? "refused-401" : "refused-404",
-		})
-	}
 	// The placed handler leaves no telemetry when the runtime kills it; its answer is all there is.
 	// On the span, not in the message, so the error keeps one fingerprint.
 	const ray = response.headers["cf-ray"]
-	// Reads only until the cap: an error page can be large, and every failed lane holds one at once.
-	const body = yield* response.stream.pipe(
-		Stream.decodeText(),
-		Stream.scan(
-			() => "",
-			(head: string, text: string) => head + text,
-		),
-		Stream.takeUntil((head) => head.length >= MAX_FAILURE_BODY_CHARS),
-		Stream.runLast,
-		Effect.map((head) =>
-			Str.slice(0, MAX_FAILURE_BODY_CHARS)(Str.trim(Option.getOrElse(head, () => ""))),
-		),
-		Effect.orElseSucceed(() => ""),
-	)
+	const body = yield* readBoundedFailureBody(response)
 	yield* Effect.annotateCurrentSpan({
 		"http.response.status_code": response.status,
 		...(ray === undefined ? undefined : { "maple.alerting.tick_ray": ray }),
@@ -149,24 +120,20 @@ export interface PlacedTick {
 	readonly lane: TickLane
 }
 
-/** Validates a request to the tick route against `env`'s internal token and the schedule. */
+/** Validates a request to the tick route against `env`'s hop secret, `cf-connecting-ip`, and the schedule. */
 export const authorizeTickRequest = Effect.fnUntraced(function* (
 	request: Request,
 	env: Record<string, unknown>,
 ) {
+	yield* authorizeWebSelfHop(request, {
+		env,
+		secretName: ALERTING_HOP_SECRET,
+		expectedMethod: "POST",
+		expectedPath: TICK_PATH,
+	}).pipe(
+		Effect.mapError((error) => new TickRequestRefused({ message: error.message, status: error.status })),
+	)
 	const url = new URL(request.url)
-	if (request.method !== "POST" || url.pathname !== TICK_PATH) {
-		return yield* new TickRequestRefused({ message: "Not the tick route", status: 404 })
-	}
-	const internalToken = yield* internalTokenFor(env)
-	const authorized = Option.match(internalToken, {
-		onNone: () => false,
-		onSome: (expected) =>
-			isValidInternalBearer(request.headers.get("authorization") ?? undefined, expected),
-	})
-	if (!authorized) {
-		return yield* new TickRequestRefused({ message: "Missing or invalid internal bearer", status: 401 })
-	}
 	const cron = url.searchParams.get("cron")
 	const lane = url.searchParams.get("lane")
 	if (cron === null || lane === null || !isLaneOf(cron, lane)) {

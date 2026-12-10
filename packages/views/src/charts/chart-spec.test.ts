@@ -52,4 +52,28 @@ describe("chart spec caching", () => {
 		expect(hiddenOf(encodeChartSpec(areaSpec(rows, { hidden: [] })))).toEqual([])
 		expect(hiddenOf(encodeChartSpec(areaSpec(rows, { hidden: ["s1"] })))).toEqual(["s1"])
 	})
+
+	test("a spec built fresh each render over the same rows encodes without reading the rows again", () => {
+		const { rows, reads } = countedRows(40)
+		const fresh = (hidden: ReadonlyArray<string>) =>
+			ChartSpec.QueryBuilderArea({
+				data: rows,
+				colors: { s1: "#000" },
+				hidden,
+				fallbackColor: "#888",
+				chrome: { border: "#ddd", background: "#fff" },
+				unit: null,
+				timeZone: "UTC",
+				nowMs: 0,
+				containerWidth: 400,
+				gradientPrefix: "qbArea-fresh",
+				showTooltip: true,
+			})
+		const first = encodeChartSpec(fresh([]))
+		const afterFirst = reads.total
+		expect(encodeChartSpec(fresh([]))).toBe(first)
+		expect(reads.total).toBe(afterFirst)
+		// A field beside the rows still changes the encoding.
+		expect(hiddenOf(encodeChartSpec(fresh(["s1"])))).toEqual(["s1"])
+	})
 })

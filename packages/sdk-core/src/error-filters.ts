@@ -24,12 +24,21 @@ export interface ErrorFilterOptions {
 	 * HTTP response statuses that make a client request span an error (and so an
 	 * issue). Default `[[400, 599]]`, as the HTTP semantic conventions say for
 	 * client spans; narrow it, e.g. `[[500, 599]]`, to count fewer. A network
-	 * failure is always an error.
+	 * failure is an error unless its URL is in `ignoreNetworkFailuresFor`.
 	 */
 	readonly captureHttpStatus?: ReadonlyArray<HttpStatusRange>
 	/**
-	 * Drop errors thrown from browser extensions and the benign `ResizeObserver
-	 * loop` notices. Default true.
+	 * Request URLs whose network failures (no response at all) are not errors,
+	 * such as third-party beacons an ad blocker stops. Their spans stay `Unset`
+	 * with `maple.network_failure_ignored`, and a `fetch()` rejection left
+	 * unhandled is not reported either. A string is an absolute URL prefix
+	 * (`"https://www.google-analytics.com"` covers every path on that origin); a
+	 * RegExp is tested against the full URL. HTTP error statuses are unaffected.
+	 */
+	readonly ignoreNetworkFailuresFor?: ReadonlyArray<string | RegExp>
+	/**
+	 * Drop errors thrown from browser extensions, scripts the browser itself
+	 * injects, and the benign `ResizeObserver loop` notices. Default true.
 	 */
 	readonly defaultFilters?: boolean
 }
@@ -38,7 +47,12 @@ export interface ErrorFilterOptions {
 export type ErrorFilter = (error: Error, hint: ErrorFilterHint, frameUrl?: string) => boolean
 
 const EXTENSION_URL = /^(?:chrome|moz|safari(?:-web)?|ms-browser)-extension:\/\//
-const BENIGN_MESSAGES = [/^ResizeObserver loop (?:limit exceeded|completed with undelivered notifications)/]
+const BENIGN_MESSAGES = [
+	/^ResizeObserver loop (?:limit exceeded|completed with undelivered notifications)/,
+	// Firefox for iOS injects scripts (reader mode, autofill) that read its own `__firefox__`
+	// global. Only the engine's missing-global messages, so app errors naming it are kept.
+	/^(?:Can't find variable: __firefox__$|__firefox__ is not defined$|undefined is not an object \(evaluating '(?:window\.)?__firefox__\.)/,
+]
 
 const URL_SCHEME = /^[a-z][\w+.-]*:\/\//i
 const DIGITS = /^\d+$/

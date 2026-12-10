@@ -4,9 +4,15 @@
 import { AgentPolicyError, ContextBudgetError, ModelProtocolError } from "@yielded/agent/agent-error"
 import { prReviewFailureReason } from "@maple/domain/http"
 import { Cause } from "effect"
-import { AiError, AuthenticationError, QuotaExhaustedError, RateLimitError } from "effect/ai/AiError"
+import {
+	AiError,
+	AuthenticationError,
+	InvalidRequestError,
+	QuotaExhaustedError,
+	RateLimitError,
+} from "effect/ai/AiError"
 import { assert, describe, it } from "vitest"
-import { reviewFailureError, reviewFailureReason } from "./failure"
+import { providerErrorDetails, reviewFailureError, reviewFailureReason } from "./failure"
 
 const MAPLE_KEY = { ownKey: false }
 const ORG_KEY = { ownKey: true }
@@ -70,6 +76,24 @@ describe("reviewFailureReason over a provider failure", () => {
 		assert.equal(reviewFailureReason(provider(new RateLimitError({})), ORG_KEY), "provider_unavailable")
 	})
 
+	it("reads an error part inside a streamed response as a passing outage", () => {
+		const midStream = Cause.fail(
+			ModelProtocolError.make({
+				message: "Model response failed: The server had an error while processing your request.",
+			}),
+		)
+		assert.equal(reviewFailureReason(midStream, ORG_KEY), "provider_unavailable")
+	})
+
+	it("reads a malformed response as the model's error, not Maple's", () => {
+		const cutShort = Cause.fail(
+			ModelProtocolError.make({
+				message: "Model response declared Tool Call call-1 before its parameters completed",
+			}),
+		)
+		assert.equal(reviewFailureReason(cutShort, ORG_KEY), "model_error")
+	})
+
 	it("still reports a typed limit over a provider failure", () => {
 		assert.equal(
 			reviewFailureReason(Cause.combine(rejectedKey, policy("duration")), MAPLE_KEY),
@@ -81,5 +105,38 @@ describe("reviewFailureReason over a provider failure", () => {
 describe("reviewFailureError", () => {
 	it("reads back as its reason", () => {
 		assert.equal(prReviewFailureReason(reviewFailureError("time_limit")), "time_limit")
+	})
+})
+
+describe("providerErrorDetails", () => {
+	it("keeps the provider's codes and never the messages, which can quote the input", () => {
+		const raw = JSON.stringify({
+			error: {
+				message: "Invalid content: SECRET_DIFF_LINE",
+				type: "invalid_request_error",
+				param: "messages[3].content",
+				code: null,
+			},
+		})
+		const body = JSON.stringify({
+			error: {
+				message: "Provider returned error",
+				code: 400,
+				metadata: { provider_name: "OpenAI", raw },
+			},
+		})
+		const refused = provider(
+			new InvalidRequestError({ description: "Provider returned error", http: { body } }),
+		)
+		const details = providerErrorDetails(refused)
+		assert.deepStrictEqual(details, {
+			"provider.name": "OpenAI",
+			"provider.error.code": "400",
+			"provider.upstream.type": "invalid_request_error",
+			"provider.upstream.param": "messages[3].content",
+		})
+		assert.notInclude(JSON.stringify(details), "SECRET_DIFF_LINE")
+		assert.deepStrictEqual(providerErrorDetails(policy("duration")), {})
+		assert.deepStrictEqual(providerErrorDetails(noCredits), {})
 	})
 })

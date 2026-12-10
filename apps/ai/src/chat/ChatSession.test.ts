@@ -9,7 +9,13 @@
 import { afterEach, assert, describe, it, vi } from "vitest"
 import { Effect, Array as Arr, Option, String as Str } from "effect"
 import { encodeChatTurnTenant, type ChatTurnOrigin, type ChatTurnTenant } from "@maple/domain/chat-session"
-import { ChatSession, MAX_TURN_RESUMES, TURN_STALE_MS } from "./ChatSession"
+import {
+	ChatSession,
+	EVENTS_PAGE_LIMIT,
+	MAX_TURN_RESUMES,
+	TURN_STALE_MS,
+	chatSessionRpc,
+} from "./ChatSession"
 import type { RunChatSessionTurnInput } from "./turn-runner"
 import { interruptOnAbort, makeTurnObservability, turnSpanAttributes } from "./turn-outcome"
 import { makeRecordingTracer } from "@maple/backend/testing/recording-tracer"
@@ -255,6 +261,33 @@ describe("ChatSession turn mutex", () => {
 		assert.lengthOf(session.history(), 0)
 	})
 
+	it("refuses a turn whose origin is not one the schema knows, and leaves no trace of it", () => {
+		const { session } = makeSession()
+		const begin = (origin: unknown) =>
+			session.beginTurn({
+				sessionId: "org_test:tab",
+				messageId: "m1",
+				text: "what failed in checkout?",
+				tenant: TENANT,
+				// BOUNDARY: the RPC is typed, and what crosses it is still whatever the caller sent.
+				origin: origin as ChatTurnOrigin,
+			})
+		const refused = [
+			begin({ kind: "autonomous", startedBy: { kind: "producer", producer: "anything_i_like" } }),
+			begin({ kind: "autonomous", startedBy: { kind: "producer" } }),
+			begin({ kind: "autonomous", startedBy: "producer" }),
+			begin({ kind: "operator" }),
+			begin(undefined),
+		]
+		assert.deepStrictEqual(refused, [undefined, undefined, undefined, undefined, undefined])
+		assert.isFalse(session.running())
+		assert.lengthOf(session.history(), 0)
+		// A producer's origin as a producer builds it is admitted.
+		assert.isDefined(
+			begin({ kind: "autonomous", startedBy: { kind: "producer", producer: "incident_triage" } }),
+		)
+	})
+
 	it("admits one turn and refuses a second", () => {
 		const { session } = makeSession()
 		const first = session.beginTurn({
@@ -276,6 +309,71 @@ describe("ChatSession turn mutex", () => {
 		// Two tabs are one conversation, so the DO is where this has to hold.
 		assert.isUndefined(second)
 		assert.isTrue(session.running())
+	})
+
+	it("marks a repeated kickoff with dedupeMessageId as duplicate without starting a second turn, distinct from busy", () => {
+		const { session } = makeSession()
+		const first = session.beginTurn({
+			sessionId: "org_test:inv-1",
+			messageId: "alert-flow-kickoff:inv-1",
+			text: "investigate",
+			tenant: TENANT,
+			origin: { kind: "autonomous", startedBy: { kind: "producer", producer: "incident_triage" } },
+			dedupeMessageId: true,
+		})
+		assert.isDefined(first)
+		assert.isUndefined(first.duplicate)
+		// Replay while the turn is still running returns the real owning turnMessageId (never messageId).
+		const inFlightReplay = session.beginTurn({
+			sessionId: "org_test:inv-1",
+			messageId: "alert-flow-kickoff:inv-1",
+			text: "investigate",
+			tenant: TENANT,
+			origin: { kind: "autonomous", startedBy: { kind: "producer", producer: "incident_triage" } },
+			dedupeMessageId: true,
+		})
+		assert.isDefined(inFlightReplay)
+		assert.isTrue(inFlightReplay.duplicate)
+		assert.strictEqual(inFlightReplay.turnMessageId, first.turnMessageId)
+		assert.notStrictEqual(inFlightReplay.turnMessageId, inFlightReplay.messageId)
+		assert.isTrue(session.holdsTurn(inFlightReplay.turnMessageId))
+
+		session.endTurn(first.turnMessageId, { reason: "stop" })
+		assert.isFalse(session.running())
+
+		const replay = session.beginTurn({
+			sessionId: "org_test:inv-1",
+			messageId: "alert-flow-kickoff:inv-1",
+			text: "investigate",
+			tenant: TENANT,
+			origin: { kind: "autonomous", startedBy: { kind: "producer", producer: "incident_triage" } },
+			dedupeMessageId: true,
+		})
+		assert.isDefined(replay)
+		assert.isTrue(replay.duplicate)
+		assert.strictEqual(replay.messageId, "alert-flow-kickoff:inv-1")
+		assert.strictEqual(replay.turnMessageId, first.turnMessageId)
+		assert.notStrictEqual(replay.turnMessageId, replay.messageId)
+		assert.isFalse(session.running())
+
+		// Distinct from a different turn holding the slot: returns undefined (`busy`), not duplicate.
+		const userTurn = session.beginTurn({
+			sessionId: "org_test:inv-1",
+			messageId: "user-chat-1",
+			text: "hello",
+			tenant: TENANT,
+			origin: APP,
+		})
+		assert.isDefined(userTurn)
+		const blockedKickoff = session.beginTurn({
+			sessionId: "org_test:inv-1",
+			messageId: "alert-flow-kickoff:inv-2",
+			text: "investigate",
+			tenant: TENANT,
+			origin: { kind: "autonomous", startedBy: { kind: "producer", producer: "incident_triage" } },
+			dedupeMessageId: true,
+		})
+		assert.isUndefined(blockedKickoff)
 	})
 
 	it("gives the assistant turn an id distinct from the user message", () => {
@@ -414,8 +512,10 @@ describe("ChatSession turn slot transitions", () => {
 		Arr.filter(session.since(0), (event) => event.type === "turn-end" && event.messageId === messageId)
 
 	it("reads a stale claim without expiring it; only a transition does", () => {
-		const { session } = makeSession()
-		const turn = begin(session)!.turnMessageId
+		const { state, session: evicted } = makeSession()
+		const turn = begin(evicted)!.turnMessageId
+		// A fresh activation: no fiber backs the claim, so its age is what judges it.
+		const session = new ChatSession(state, {})
 		outliveClaim()
 
 		assert.isFalse(session.running())
@@ -544,10 +644,12 @@ describe("ChatSession eviction recovery", () => {
 	/** A session whose turns are recorded rather than run: a run never settles, like a live one. */
 	const recording = (state = makeFakeDurableObjectState()) => {
 		const runs: Array<RunChatSessionTurnInput> = []
-		const session = new ChatSession(state, {}, undefined, (input) => {
-			runs.push(input)
-			return new Promise<void>(() => undefined)
-		})
+		const session = new ChatSession(state, {}, undefined, (input) =>
+			Effect.suspend(() => {
+				runs.push(input)
+				return Effect.never
+			}),
+		)
 		return { session, state, runs }
 	}
 
@@ -591,31 +693,58 @@ describe("ChatSession eviction recovery", () => {
 		assert.lengthOf(revived.runs, 1)
 	})
 
-	it("gives the review up, and says so, once it has been evicted too often", () => {
+	it("spends its attempts, files what they found with the slot held, then gives the review up", () => {
 		const first = recording()
 		beginReview(first.session)
+		const startedAt = first.runs[0]?.kickoff.startedAt
+		assert.isNumber(startedAt)
 		let state = first.state
-		let last: string | undefined
 		for (let attempt = 1; attempt <= MAX_TURN_RESUMES; attempt++) {
 			const revived = recording(state)
 			revived.session.alarm()
 			assert.strictEqual(revived.runs[0]?.resume?.attempt, attempt)
-			last = revived.runs[0]?.messageId
+			// Every restart answers the same kickoff, so it reads the same checkpoint and clock.
+			assert.deepEqual(revived.runs[0]?.kickoff, {
+				userMessageId: "kickoff",
+				...(startedAt === undefined ? undefined : { startedAt }),
+			})
 			state = revived.state
 		}
 
-		const final = recording(state)
-		final.session.alarm()
+		// Attempts spent: one more run only files what they found, still holding the slot and alarm.
+		const settling = recording(state)
+		settling.session.alarm()
+		assert.isTrue(settling.session.running())
+		assert.deepEqual(settling.runs[0]?.abandoned, { attempts: MAX_TURN_RESUMES + 1, fileFindings: true })
+		assert.isUndefined(settling.runs[0]?.resume)
+		const settleRun = settling.runs[0]!.messageId
+		assert.isTrue(settling.session.holdsTurn(settleRun))
 
+		// Reset during that filing too: the review is failed without filing again.
+		const final = recording(settling.state)
+		final.session.alarm()
 		assert.isFalse(final.session.running())
 		assert.lengthOf(final.runs, 1)
-		assert.strictEqual(final.runs[0]?.abandoned, true)
-		assert.strictEqual(final.runs[0]?.messageId, last)
+		assert.deepEqual(final.runs[0]?.abandoned, { attempts: MAX_TURN_RESUMES + 1, fileFindings: false })
+		assert.strictEqual(final.runs[0]?.messageId, settleRun)
 		// A later turn on the same session starts from a clean count.
 		beginReview(final.session)
-		const again = recording(state)
+		const again = recording(final.state)
 		again.session.alarm()
 		assert.strictEqual(again.runs[0]?.resume?.attempt, 1)
+	})
+
+	it("keeps a review's checkpoint by kickoff through a reset, until it is cleared", () => {
+		const { session, state } = recording()
+		beginReview(session)
+		session.saveReviewCheckpoint("kickoff", "first")
+		session.saveReviewCheckpoint("kickoff", "second")
+
+		const revived = recording(state)
+		assert.strictEqual(revived.session.reviewCheckpoint("kickoff"), "second")
+		assert.isUndefined(revived.session.reviewCheckpoint("another-kickoff"))
+		revived.session.clearReviewCheckpoint("kickoff")
+		assert.isUndefined(revived.session.reviewCheckpoint("kickoff"))
 	})
 
 	/** Nothing else moves a reply's row off `running` or tells the pull request it went unanswered. */
@@ -634,10 +763,87 @@ describe("ChatSession eviction recovery", () => {
 
 		assert.isFalse(revived.session.running())
 		assert.lengthOf(revived.runs, 1)
-		assert.strictEqual(revived.runs[0]?.abandoned, true)
+		assert.deepEqual(revived.runs[0]?.abandoned, { attempts: 1, fileFindings: false })
 		assert.isUndefined(revived.runs[0]?.resume)
 		assert.strictEqual(revived.runs[0]?.messageId, orphaned)
 		assert.strictEqual(revived.runs[0]?.sessionId, "org_test:prr-reply_1")
+	})
+
+	/** A missed heartbeat leaves the claim to go stale; expiring it must still settle the row. */
+	it("settles a pull request reply whose claim went stale before the alarm found it", () => {
+		const { session, state } = recording()
+		const orphaned = session.beginTurn({
+			sessionId: "org_test:prr-reply_1",
+			messageId: "kickoff",
+			text: "Answer the comment",
+			tenant: TENANT,
+			origin: { kind: "autonomous" },
+		})!.turnMessageId
+
+		const revived = recording(state)
+		outliveClaim()
+		revived.session.alarm()
+
+		assert.isFalse(revived.session.running())
+		assert.lengthOf(revived.runs, 1)
+		assert.deepEqual(revived.runs[0]?.abandoned, { attempts: 1, fileFindings: false })
+		assert.strictEqual(revived.runs[0]?.messageId, orphaned)
+	})
+
+	/** The new kickoff serves the same (requeued) review row; settling the old claim would fail it. */
+	it("leaves a stale review's row to the new review kickoff that expires its claim", () => {
+		const { session, state } = recording()
+		beginReview(session)
+
+		const revived = recording(state)
+		outliveClaim()
+		const next = beginReview(revived.session)
+
+		assert.isDefined(next)
+		assert.lengthOf(
+			Arr.filter(revived.runs, (run) => run.abandoned !== undefined),
+			0,
+		)
+	})
+
+	it("settles a stale review's row when a person's turn expires its claim", () => {
+		const { session, state } = recording()
+		const orphaned = beginReview(session)!.turnMessageId
+
+		const revived = recording(state)
+		outliveClaim()
+		const next = revived.session.beginTurn({
+			sessionId: REVIEW_SESSION,
+			messageId: "u1",
+			text: "why this finding?",
+			tenant: TENANT,
+			origin: APP,
+		})
+
+		assert.isDefined(next)
+		const settled = Arr.filter(revived.runs, (run) => run.abandoned !== undefined)
+		assert.lengthOf(settled, 1)
+		assert.strictEqual(settled[0]?.messageId, orphaned)
+		assert.deepEqual(settled[0]?.abandoned, { attempts: 1, fileFindings: false })
+	})
+
+	it("retries arming the heartbeat when setAlarm fails", async () => {
+		const base = makeFakeDurableObjectState()
+		let failures = 1
+		const state = {
+			...base,
+			storage: {
+				...base.storage,
+				setAlarm: (scheduledTime: number) =>
+					failures-- > 0
+						? Promise.reject(new Error("storage busy"))
+						: base.storage.setAlarm(scheduledTime),
+			},
+		}
+		const { session } = recording(state)
+		beginReview(session)
+		// The turn itself never settles, so wait on the alarm rather than on everything pending.
+		await vi.waitFor(() => assert.lengthOf(base.alarms, 1, "armed after one failed attempt"))
 	})
 
 	/** A person writing into a reply's session retries their own message, like any chat turn. */
@@ -680,10 +886,12 @@ describe("ChatSession eviction recovery", () => {
 describe("ChatSession abort interrupts the running turn", () => {
 	const recording = (state = makeFakeDurableObjectState()) => {
 		const runs: Array<RunChatSessionTurnInput> = []
-		const session = new ChatSession(state, {}, undefined, (input) => {
-			runs.push(input)
-			return new Promise<void>(() => undefined)
-		})
+		const session = new ChatSession(state, {}, undefined, (input) =>
+			Effect.suspend(() => {
+				runs.push(input)
+				return Effect.never
+			}),
+		)
 		return { session, state, runs }
 	}
 
@@ -726,16 +934,37 @@ describe("ChatSession abort interrupts the running turn", () => {
 		assert.strictEqual(runs[0]?.signal?.reason, "user")
 	})
 
-	it("interrupts a turn whose claim went stale", async () => {
-		const { session, runs } = recording()
-		begin(session, "u1")
-		const span = interruptedSpan(runs[0]?.signal)
+	it("never expires a turn this activation is still running, however long it runs", () => {
+		const { session, runs, state } = recording()
+		const turn = begin(session, "u1")!.turnMessageId
+		vi.useFakeTimers({ toFake: ["Date"] })
+		const heartbeats = Math.ceil(TURN_STALE_MS / 30_000) + 10
+		Arr.forEach(Arr.range(1, heartbeats), () => {
+			vi.setSystemTime(Date.now() + 30_000)
+			session.alarm()
+		})
+
+		assert.isTrue(session.holdsTurn(turn), "the run keeps writing past the ceiling")
+		assert.isFalse(runs[0]?.signal?.aborted)
+		assert.lengthOf(state.alarms, heartbeats + 1, "the heartbeat keeps re-arming")
+		assert.isFalse(
+			Arr.some(session.since(0), (event) => event.type === "turn-end"),
+			"no turn-end for a live turn",
+		)
+	})
+
+	it("still expires a claim no live fiber backs once it outlives the ceiling", () => {
+		const { session, state } = recording()
+		const turn = begin(session, "u1")!.turnMessageId
+		const revived = recording(state)
 		outliveClaim()
 
-		assert.isFalse(session.running())
-		session.alarm()
+		revived.session.alarm()
 
-		assert.strictEqual((await span)?.attributes.get("maple.chat.abort_reason"), "stale")
+		assert.isFalse(revived.session.running())
+		assert.lengthOf(revived.runs, 0, "a stale claim is released, not resumed")
+		const last = revived.session.since(0).at(-1)
+		assert.strictEqual(last?.type === "turn-end" ? last.messageId : undefined, turn)
 	})
 
 	it("never interrupts a newer turn on behalf of an older one", () => {
@@ -986,5 +1215,253 @@ describe("ChatSession.history — sub-agent transcripts", () => {
 		assert.isDefined(message)
 		assert.equal(message.text, "parent text")
 		assert.equal(message.toolCalls[0]?.task?.messages[0]?.text, "the answer")
+	})
+})
+
+describe("ChatSession.erase", () => {
+	const running = () => {
+		const state = makeFakeDurableObjectState()
+		const runs: Array<RunChatSessionTurnInput> = []
+		const session = new ChatSession(state, {}, undefined, (input) =>
+			Effect.suspend(() => {
+				runs.push(input)
+				return Effect.never
+			}),
+		)
+		session.beginTurn({
+			sessionId: "org_test:tab",
+			messageId: "u1",
+			text: "hi",
+			tenant: TENANT,
+			origin: APP,
+		})
+		return { session, state, runs }
+	}
+
+	const tables = (state: ReturnType<typeof makeFakeDurableObjectState>) =>
+		state.storage.sql
+			.exec<{ name: string }>(
+				"SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+			)
+			.toArray()
+
+	it("stops the running turn and wipes the transcript and the heartbeat", async () => {
+		const { session, state, runs } = running()
+		assert.isAbove(session.history().length, 0)
+		assert.isAbove(state.alarms.length, 0)
+
+		await Effect.runPromise(session.erase())
+
+		assert.strictEqual(runs[0]?.signal?.reason, "erased")
+		assert.deepStrictEqual(state.alarms, [])
+		assert.deepStrictEqual(tables(state), [])
+	})
+
+	it("lets a turn still draining write nothing, and erases again without failing", async () => {
+		const { session, state } = running()
+		await Effect.runPromise(session.erase())
+
+		assert.strictEqual(session.append({ type: "text-delta", messageId: "a1", text: "late" }), 0)
+		session.alarm()
+		await Effect.runPromise(session.erase())
+		assert.deepStrictEqual(tables(state), [])
+	})
+
+	it("refuses an erase that names another org over RPC", async () => {
+		const { session } = running()
+		const rpc = chatSessionRpc(session)
+
+		assert.isFalse(await Effect.runPromise(rpc.erase({ sessionId: "org_test:tab", orgId: "org_other" })))
+		assert.isAbove(session.history().length, 0)
+		assert.isTrue(await Effect.runPromise(rpc.erase({ sessionId: "org_test:tab", orgId: "org_test" })))
+	})
+})
+
+describe("ChatSession pagination and history snapshots", () => {
+	it("bounds since(cursor) to EVENTS_PAGE_LIMIT and drains all pages in subscribe(0)", async () => {
+		const { session } = makeSession()
+		const totalDeltas = EVENTS_PAGE_LIMIT + 75
+		session.append({ type: "turn-start", messageId: "a1" })
+		for (let i = 0; i < totalDeltas; i++) {
+			session.append({ type: "text-delta", messageId: "a1", text: "x" })
+		}
+		session.append({ type: "turn-end", messageId: "a1", reason: "stop" })
+
+		// `since(0)` is bounded to one page.
+		const firstPage = session.since(0)
+		assert.lengthOf(firstPage, EVENTS_PAGE_LIMIT)
+		assert.strictEqual(firstPage[0]?.seq, 1)
+		assert.strictEqual(firstPage.at(-1)?.seq, EVENTS_PAGE_LIMIT)
+
+		// `subscribe(0)` loops across pages without dropping or duplicating any frame.
+		const stream = session.subscribe(0)
+		const reader = stream.getReader()
+		const decoder = new TextDecoder()
+		let raw = ""
+		for (;;) {
+			const chunk = await reader.read()
+			if (chunk.done) break
+			raw += decoder.decode(chunk.value, { stream: true })
+		}
+		raw += decoder.decode()
+		const ids = Arr.flatMap(Str.split("\n")(raw), (line) =>
+			Str.startsWith("id: ")(line) ? [Number(Str.slice(4)(line))] : [],
+		)
+		assert.lengthOf(ids, totalDeltas + 2)
+		assert.strictEqual(ids[0], 1)
+		assert.strictEqual(ids.at(-1), totalDeltas + 2)
+	})
+
+	it("persists a history snapshot on turn completion and folds only newer events after cold start", async () => {
+		const { session, state } = makeSession()
+		session.append({ type: "user-message", id: "u1", text: "first question" })
+		session.append({ type: "turn-start", messageId: "a1" })
+		session.append({ type: "text-delta", messageId: "a1", text: "first answer" })
+		session.append({
+			type: "tool-call",
+			messageId: "a1",
+			callId: "p1",
+			name: "create_alert_rule",
+			input: { name: "high p99" },
+			proposed: true,
+		})
+		const endSeq = session.append({ type: "turn-end", messageId: "a1", reason: "stop" })
+
+		const snap = state.storage.sql
+			.exec<{ last_seq: number; messages: string }>(
+				"SELECT last_seq, messages FROM history_snapshot WHERE id = 1",
+			)
+			.toArray()[0]
+		assert.isDefined(snap)
+		assert.strictEqual(snap?.last_seq, endSeq)
+
+		// Cold-start a new ChatSession over the same SQLite state, and settle the proposal + add a turn.
+		const revived = new ChatSession(state, {}, () =>
+			Effect.succeed({ output: "Created rule.", isError: false }),
+		)
+		const outcome = await Effect.runPromise(
+			revived.settleProposal({
+				sessionId: "org_test:tab",
+				toolCallId: "p1",
+				decision: "approve",
+				approver: { kind: "app" },
+				tenant: TENANT,
+			}),
+		)
+		assert.strictEqual(outcome, "decided")
+
+		// Snapshot advances through the proposal settlement.
+		const afterSettle = state.storage.sql
+			.exec<{ last_seq: number }>("SELECT last_seq FROM history_snapshot WHERE id = 1")
+			.one()
+		assert.isAbove(afterSettle.last_seq, endSeq)
+
+		// Appending a new in-flight turn folds incrementally on top of the persisted snapshot.
+		revived.append({ type: "user-message", id: "u2", text: "second question" })
+		revived.append({ type: "turn-start", messageId: "a2" })
+		revived.append({ type: "text-delta", messageId: "a2", text: "second answer" })
+
+		const history = revived.history()
+		assert.lengthOf(history, 4)
+		assert.strictEqual(history[0]?.text, "first question")
+		assert.strictEqual(history[1]?.text, "first answer")
+		assert.strictEqual(history[1]?.toolCalls[0]?.output, "Created rule.")
+		assert.strictEqual(history[2]?.text, "second question")
+		assert.strictEqual(history[3]?.text, "second answer")
+
+		// Cold-starting again before `turn-end` replays only the events after `afterSettle.last_seq`.
+		const revivedAgain = new ChatSession(state, {})
+		const historyAgain = revivedAgain.history()
+		assert.deepStrictEqual(
+			Arr.map(historyAgain, (m) => ({
+				id: m.id,
+				text: m.text,
+				callOutput: m.toolCalls[0]?.output,
+			})),
+			[
+				{ id: "u1", text: "first question", callOutput: undefined },
+				{ id: "a1", text: "first answer", callOutput: "Created rule." },
+				{ id: "u2", text: "second question", callOutput: undefined },
+				{ id: "a2", text: "second answer", callOutput: undefined },
+			],
+		)
+	})
+
+	it("skips oversized history snapshots without breaking turn completion, notify, or proposal settlement", async () => {
+		const { session, state } = makeSession()
+		session.append({ type: "user-message", id: "u1", text: "small" })
+		session.append({ type: "turn-start", messageId: "a1" })
+		session.append({ type: "text-delta", messageId: "a1", text: "ok" })
+		const firstEndSeq = session.append({ type: "turn-end", messageId: "a1", reason: "stop" })
+
+		// Build a second turn whose folded transcript exceeds MAX_HISTORY_SNAPSHOT_BYTES (1.5 MB).
+		session.append({ type: "user-message", id: "u2", text: "large" })
+		session.append({ type: "turn-start", messageId: "a2" })
+		const chunk = Str.repeat(200_000)("x")
+		for (let i = 0; i < 8; i++) {
+			session.append({ type: "text-delta", messageId: "a2", text: chunk })
+		}
+		session.append({
+			type: "tool-call",
+			messageId: "a2",
+			callId: "p-big",
+			name: "create_alert_rule",
+			input: { name: "big" },
+			proposed: true,
+		})
+		const secondEndSeq = session.append({ type: "turn-end", messageId: "a2", reason: "stop" })
+		assert.isAbove(secondEndSeq, firstEndSeq)
+
+		// Snapshot stayed at the last valid size-safe seq instead of throwing or writing >1.5 MB.
+		const snap = state.storage.sql
+			.exec<{ last_seq: number }>("SELECT last_seq FROM history_snapshot WHERE id = 1")
+			.one()
+		assert.strictEqual(snap.last_seq, firstEndSeq)
+
+		// Proposal settlement still succeeds and cold-start history still replays all events after firstEndSeq.
+		const revived = new ChatSession(state, {}, () =>
+			Effect.succeed({ output: "Approved.", isError: false }),
+		)
+		const outcome = await Effect.runPromise(
+			revived.settleProposal({
+				sessionId: "org_test:tab",
+				toolCallId: "p-big",
+				decision: "approve",
+				approver: { kind: "app" },
+				tenant: TENANT,
+			}),
+		)
+		assert.strictEqual(outcome, "decided")
+
+		const cold = new ChatSession(state, {})
+		const messages = cold.history()
+		assert.lengthOf(messages, 4)
+		assert.strictEqual(messages[3]?.text.length, 1_600_000)
+		assert.strictEqual(messages[3]?.toolCalls[0]?.output, "Approved.")
+	})
+
+	it("returns a detached snapshot from history() that later events cannot mutate", () => {
+		const { session } = makeSession()
+		session.append({ type: "user-message", id: "u1", text: "hi" })
+		session.append({ type: "turn-start", messageId: "a1" })
+		session.append({ type: "text-delta", messageId: "a1", text: "hel" })
+
+		const snap = session.history()
+		assert.lengthOf(snap, 2)
+		assert.strictEqual(snap[1]?.text, "hel")
+
+		// Subsequent events must not mutate the previously returned snapshot array or message objects.
+		session.append({ type: "text-delta", messageId: "a1", text: "lo" })
+		session.append({ type: "tool-call", messageId: "a1", callId: "c1", name: "lookup", input: {} })
+		session.append({ type: "user-message", id: "u2", text: "next" })
+
+		assert.lengthOf(snap, 2)
+		assert.strictEqual(snap[1]?.text, "hel")
+		assert.lengthOf(snap[1]?.toolCalls ?? [], 0)
+
+		const latest = session.history()
+		assert.lengthOf(latest, 3)
+		assert.strictEqual(latest[1]?.text, "hello")
+		assert.lengthOf(latest[1]?.toolCalls ?? [], 1)
 	})
 })

@@ -7,7 +7,7 @@ import type {
 	ProductEventsFunnelTimingRequest,
 	ProductEventsPathsRequest,
 	ProductEventTraceSamplesRequest,
-} from "@maple/domain/http"
+} from "@maple/domain/http/query-engine"
 import type {
 	ProductEventsBreakdownQuery,
 	ProductEventsFilters,
@@ -197,6 +197,11 @@ export const productEventsQueryOptions = (
 	excludedServiceNames: filters?.excludedServiceNames,
 	attributeFilters: filters?.attributeFilters,
 	groupByAttributeKey: filters?.groupByAttributeKey,
+	userPropertyFilters: filters?.userPropertyFilters,
+	groupPropertyFilters: filters?.groupPropertyFilters,
+	groupByUserPropertyKey: filters?.groupByUserPropertyKey,
+	groupByGroupPropertyKey: filters?.groupByGroupPropertyKey,
+	valueAttributeKey: filters?.valueAttributeKey,
 	referrerHost: filters?.referrerHost,
 	country: filters?.country,
 	deviceType: filters?.deviceType,
@@ -215,8 +220,8 @@ export interface ProductEventsTimeseriesInput {
 	readonly bucketSeconds: number
 	readonly metric: ProductEventsTimeseriesQuery["metric"]
 	readonly groupBy?: ProductEventsTimeseriesQuery["groupBy"]
-	readonly filters?: ProductEventsFilters
-	readonly seriesLimit?: number
+	readonly filters?: ProductEventsFilters | undefined
+	readonly seriesLimit?: number | undefined
 	readonly wholeRange?: boolean
 }
 

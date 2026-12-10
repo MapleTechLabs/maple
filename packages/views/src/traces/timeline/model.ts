@@ -1,4 +1,3 @@
-import * as Select from "@maple/views/ui/select"
 import { Schema } from "effect"
 import { SpanEvents, SpanNodeData } from "@maple/views/traces/trace-data"
 
@@ -30,8 +29,6 @@ export const Model = Schema.Struct({
 	selectedSpanId: Schema.NullOr(Schema.String),
 	/** A `colorByFieldId` (`preset:service`). */
 	colorBy: Schema.String,
-	/** The color-by Select, its value kept on `colorBy`. */
-	colorBySelect: Select.Model,
 	spanEvents: Schema.NullOr(SpanEvents),
 	/** The stored label-column width. */
 	sidebarWidth: Schema.Number,

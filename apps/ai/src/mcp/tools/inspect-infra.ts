@@ -186,6 +186,7 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 			...WINDOW.fields,
 		}),
 		hints: { readOnly: true },
+		permission: "telemetry:read",
 		phrases: ["Inspecting infrastructure", "Checking resource usage"],
 		handler: Effect.fn("McpTool.inspectInfra")(function* (params) {
 			const { st, et } = yield* WINDOW.resolve(params, TOOL)
@@ -410,11 +411,14 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 				(s) => {
 					const restarts = restartsOf(s.group)
 					const who = s.group === undefined ? s.label : `${s.group}'s ${s.label}`
+					const reason = s.group === undefined ? output.details?.["last terminated"] : undefined
 					const cause =
 						restarts === undefined
 							? "most likely a restart (OOM kill or eviction); no restart count is collected for it"
 							: restarts > 0
-								? `with ${plural(restarts, "container restart")} recorded in the window: consistent with an OOM kill (the termination reason is not collected)`
+								? reason
+									? `with ${plural(restarts, "container restart")} recorded in the window (last terminated: ${reason})`
+									: `with ${plural(restarts, "container restart")} recorded in the window: consistent with an OOM kill`
 								: "with no restart recorded, so usage fell on its own"
 					return `${who} reached ${formatPercent(s.max)} at ${s.maxAt}, then fell to ${formatPercent(s.last)} by the end of the window, ${cause}.`
 				},
@@ -530,11 +534,16 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 									source: "logs",
 									kind: "timeseries",
 									group_by: "severity",
-									attribute_key: resourceKey,
+									attribute_key:
+										output.kind === "container" && output.details?.["container id"]
+											? "container.id"
+											: resourceKey,
 									attribute_value:
 										output.kind === "vercel_project"
 											? (output.details?.["Project id"] ?? output.name)
-											: output.name,
+											: output.kind === "container" && output.details?.["container id"]
+												? output.details["container id"]
+												: output.name,
 									attribute_scope: "resource",
 									start_time: output.timeRange.start,
 									end_time: output.timeRange.end,

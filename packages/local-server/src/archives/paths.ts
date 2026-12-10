@@ -1,8 +1,10 @@
 import { lstat, mkdir } from "node:fs/promises"
-import { existsSync, lstatSync } from "node:fs"
+import { existsSync, lstatSync, type Stats } from "node:fs"
 import { isAbsolute, join, relative, resolve, sep } from "node:path"
 import { randomUUID } from "node:crypto"
-import { String as Str } from "effect"
+import { Effect, Option, String as Str, Array as Arr } from "effect"
+import { describeError, errnoCode } from "../store-errors"
+import { ArchiveError, refuse } from "./errors"
 
 // Archive path model and path-safety primitives.
 //
@@ -20,27 +22,58 @@ const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}
 /** A UTC date in `YYYY-MM-DD` form, naming a sealed archive range's start. */
 const RANGE_DATE = /^\d{4}-\d{2}-\d{2}$/
 
-export const validateArchiveId = (value: string, kind: string): string => {
-	if (!ID.test(value)) throw new Error(`invalid ${kind} ID: ${value}`)
-	return Str.toLowerCase(value)
+/** A filesystem failure, surfaced with the syscall's own message; `cause` is its errno code. */
+const fsFailure = (cause: unknown): ArchiveError => {
+	const code = errnoCode(cause)
+	if (code === undefined) return new ArchiveError({ message: describeError(cause) })
+	return new ArchiveError({ message: describeError(cause), cause: code })
 }
 
-export const validateRangeDate = (value: string): string => {
-	if (!RANGE_DATE.test(value)) throw new Error(`invalid archive range date: ${value}`)
+const missingAsNone = (
+	stat: Effect.Effect<Stats, ArchiveError>,
+): Effect.Effect<Option.Option<Stats>, ArchiveError> =>
+	stat.pipe(
+		Effect.asSome,
+		Effect.catchIf(
+			(error) => error.cause === "ENOENT",
+			() => Effect.succeedNone,
+		),
+	)
+
+/** `lstat`, with a missing entry as `None`. */
+const lstatOption = (path: string): Effect.Effect<Option.Option<Stats>, ArchiveError> =>
+	missingAsNone(Effect.tryPromise({ try: () => lstat(path), catch: fsFailure }))
+
+const lstatOptionSync = (path: string): Effect.Effect<Option.Option<Stats>, ArchiveError> =>
+	missingAsNone(Effect.try({ try: () => lstatSync(path), catch: fsFailure }))
+
+export const validateArchiveId = (value: string, kind: string): Effect.Effect<string, ArchiveError> =>
+	ID.test(value) ? Effect.succeed(Str.toLowerCase(value)) : refuse(`invalid ${kind} ID: ${value}`)
+
+const RANGE_DATE_PARTS = /^(\d{4})-(\d{2})-(\d{2})$/
+
+export const validateRangeDate = (value: string): Effect.Effect<string, ArchiveError> => {
+	const parts = RANGE_DATE.test(value) ? RANGE_DATE_PARTS.exec(value) : null
+	if (parts === null) return refuse(`invalid archive range date: ${value}`)
 	// Reject impossible calendar dates (e.g. 2026-02-31). JavaScript's Date
 	// constructor normalizes impossible dates (rolls Feb 31 to Mar 3) rather
 	// than returning NaN, so we must verify the date round-trips: construct the
 	// date, then check its UTC year/month/day match the input exactly.
-	const [, y, m, d] = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)!
-	const year = Number(y)
-	const month = Number(m) - 1 // JS months are 0-based
-	const day = Number(d)
+	const year = Number(parts[1])
+	const month = Number(parts[2]) - 1 // JS months are 0-based
+	const day = Number(parts[3])
 	const date = new Date(Date.UTC(year, month, day))
 	if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month || date.getUTCDate() !== day) {
-		throw new Error(`invalid archive range date (impossible calendar date): ${value}`)
+		return refuse(`invalid archive range date (impossible calendar date): ${value}`)
 	}
-	return value
+	return Effect.succeed(value)
 }
+
+// Path builders run in synchronous code and take IDs and dates their callers
+// already validated, so a bad one here is a broken invariant, raised as such.
+export const validateArchiveIdOrThrow = (value: string, kind: string): string =>
+	Effect.runSync(validateArchiveId(value, kind))
+const validDateOrDie = (value: string): string => Effect.runSync(validateRangeDate(value))
 
 /**
  * Compute the exclusive end of a UTC day as the next day's midnight in ISO form
@@ -48,25 +81,33 @@ export const validateRangeDate = (value: string): string => {
  * `rangeEndExclusive` field.
  */
 export const nextMidnightUtc = (rangeDate: string): string => {
-	const validated = validateRangeDate(rangeDate)
-	const [, y, m, d] = /^(\d{4})-(\d{2})-(\d{2})$/.exec(validated)!
-	const date = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d)))
+	const validated = validDateOrDie(rangeDate)
+	const date = new Date(Date.parse(`${validated}T00:00:00.000Z`))
 	date.setUTCDate(date.getUTCDate() + 1)
 	return date.toISOString()
 }
 
 /** Require a UTC day to have ended, optionally with an additional lateness lag. */
-export const validateSealedRangeDate = (value: string, sealingLagHours = 0, now = Date.now()): string => {
-	const rangeDate = validateRangeDate(value)
-	if (!Number.isSafeInteger(sealingLagHours) || sealingLagHours < 0)
-		throw new Error(`sealing lag hours must be a non-negative integer: ${sealingLagHours}`)
-	const eligibleAt = Date.parse(nextMidnightUtc(rangeDate)) + sealingLagHours * 60 * 60 * 1000
-	if (now < eligibleAt)
-		throw new Error(`UTC day ${rangeDate} is not sealed until ${new Date(eligibleAt).toISOString()}`)
-	return rangeDate
-}
+export const validateSealedRangeDate = (
+	value: string,
+	sealingLagHours = 0,
+	now = Date.now(),
+): Effect.Effect<string, ArchiveError> =>
+	validateRangeDate(value).pipe(
+		Effect.flatMap((rangeDate) => {
+			if (!Number.isSafeInteger(sealingLagHours) || sealingLagHours < 0)
+				return refuse(`sealing lag hours must be a non-negative integer: ${sealingLagHours}`)
+			const eligibleAt = Date.parse(nextMidnightUtc(rangeDate)) + sealingLagHours * 60 * 60 * 1000
+			if (now < eligibleAt)
+				return refuse(
+					`UTC day ${rangeDate} is not sealed until ${new Date(eligibleAt).toISOString()}`,
+				)
+			return Effect.succeed(rangeDate)
+		}),
+	)
 
-export const newArchiveGenerationId = (): string => validateArchiveId(randomUUID(), "archive generation")
+export const newArchiveGenerationId = (): string =>
+	validateArchiveIdOrThrow(randomUUID(), "archive generation")
 
 export const archiveRoot = (archiveDir: string): string => resolve(archiveDir)
 
@@ -74,7 +115,7 @@ export const signalRoot = (archiveDir: string, signal: string): string =>
 	join(archiveRoot(archiveDir), signal)
 
 export const rangeRoot = (archiveDir: string, signal: string, rangeDate: string): string =>
-	join(signalRoot(archiveDir, signal), validateRangeDate(rangeDate))
+	join(signalRoot(archiveDir, signal), validDateOrDie(rangeDate))
 
 export const generationsRoot = (archiveDir: string, signal: string, rangeDate: string): string =>
 	join(rangeRoot(archiveDir, signal, rangeDate), "generations")
@@ -85,7 +126,7 @@ export const generationRoot = (
 	rangeDate: string,
 	generationId: string,
 ): string =>
-	join(generationsRoot(archiveDir, signal, rangeDate), validateArchiveId(generationId, "generation"))
+	join(generationsRoot(archiveDir, signal, rangeDate), validateArchiveIdOrThrow(generationId, "generation"))
 
 export const generationManifestPath = (
 	archiveDir: string,
@@ -110,7 +151,7 @@ export const catalogPath = (archiveDir: string, signal: string): string =>
 export const buildingRoot = (archiveDir: string): string => join(archiveRoot(archiveDir), "building")
 
 export const buildingGenerationRoot = (archiveDir: string, generationId: string): string =>
-	join(buildingRoot(archiveDir), validateArchiveId(generationId, "generation"))
+	join(buildingRoot(archiveDir), validateArchiveIdOrThrow(generationId, "generation"))
 
 /**
  * Resolve `candidate` and prove it stays inside `root`. Returns the absolute
@@ -118,76 +159,71 @@ export const buildingGenerationRoot = (archiveDir: string, generationId: string)
  * `..`, is rejected. This is the same containment check the checkpoint module
  * uses; path string-prefix checks alone are insufficient.
  */
-export const assertContained = (root: string, candidate: string, label: string): string => {
+export const assertContained = (
+	root: string,
+	candidate: string,
+	label: string,
+): Effect.Effect<string, ArchiveError> => {
 	const absoluteRoot = resolve(root)
 	const absoluteCandidate = resolve(candidate)
 	const rel = relative(absoluteRoot, absoluteCandidate)
 	if (rel === "" || rel === ".." || Str.startsWith(`..${sep}`)(rel) || isAbsolute(rel)) {
-		throw new Error(`${label} escapes configured archive root`)
+		return refuse(`${label} escapes configured archive root`)
 	}
-	return absoluteCandidate
+	return Effect.succeed(absoluteCandidate)
 }
+
+/** Walks `root` then each component toward `candidate`; stops at the first missing one. */
+const refuseSymlinkPath = (
+	root: string,
+	candidate: string,
+	label: string,
+	lstatAt: (path: string) => Effect.Effect<Option.Option<Stats>, ArchiveError>,
+): Effect.Effect<void, ArchiveError> =>
+	Effect.gen(function* () {
+		const absoluteRoot = resolve(root)
+		const absoluteCandidate = yield* assertContained(absoluteRoot, candidate, label)
+		const rootInfo = yield* lstatAt(absoluteRoot)
+		if (Option.isSome(rootInfo) && rootInfo.value.isSymbolicLink()) {
+			return yield* refuse(`refusing symlink archive root: ${absoluteRoot}`)
+		}
+		const parts = Str.split(sep)(relative(absoluteRoot, absoluteCandidate))
+		const components = Arr.scan(parts, absoluteRoot, (current, part) => join(current, part)).slice(1)
+		const walk = (index: number): Effect.Effect<void, ArchiveError> => {
+			const current = components[index]
+			if (current === undefined) return Effect.void
+			return lstatAt(current).pipe(
+				Effect.flatMap((info) => {
+					if (Option.isNone(info)) return Effect.void
+					if (info.value.isSymbolicLink()) return refuse(`refusing symlink in ${label}: ${current}`)
+					return walk(index + 1)
+				}),
+			)
+		}
+		yield* walk(0)
+	})
 
 /**
  * Refuse a symlink at any depth of `candidate` beneath `root`. Walks each path
  * component with `lstat` immediately before use; a symlink anywhere on the path
  * fails closed. Missing components are allowed (the path may not exist yet).
  */
-export const assertNoSymlink = async (root: string, candidate: string, label: string): Promise<void> => {
-	const absoluteRoot = resolve(root)
-	const absoluteCandidate = assertContained(absoluteRoot, candidate, label)
-	try {
-		if ((await lstat(absoluteRoot)).isSymbolicLink()) {
-			throw new Error(`refusing symlink archive root: ${absoluteRoot}`)
-		}
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
-	}
-	const rel = relative(absoluteRoot, absoluteCandidate)
-	let current = absoluteRoot
-	for (const part of Str.split(sep)(rel)) {
-		current = join(current, part)
-		try {
-			if ((await lstat(current)).isSymbolicLink()) {
-				throw new Error(`refusing symlink in ${label}: ${current}`)
-			}
-		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
-			return
-		}
-	}
-}
+export const assertNoSymlink = (
+	root: string,
+	candidate: string,
+	label: string,
+): Effect.Effect<void, ArchiveError> => refuseSymlinkPath(root, candidate, label, lstatOption)
 
 /**
- * Synchronous variant of {@link assertNoSymlink} for use in synchronous
- * read-side code (listing, catalog rebuild). Walks each existing component with
- * `lstatSync`; a symlink anywhere on the path from `root` to `candidate` fails
- * closed.
+ * Synchronous-syscall variant of {@link assertNoSymlink} for read-side code
+ * (listing, catalog rebuild). Walks each existing component with `lstatSync`;
+ * a symlink anywhere on the path from `root` to `candidate` fails closed.
  */
-export const assertNoSymlinkSync = (root: string, candidate: string, label: string): void => {
-	const absoluteRoot = resolve(root)
-	const absoluteCandidate = assertContained(absoluteRoot, candidate, label)
-	try {
-		if (lstatSync(absoluteRoot).isSymbolicLink()) {
-			throw new Error(`refusing symlink archive root: ${absoluteRoot}`)
-		}
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
-	}
-	const rel = relative(absoluteRoot, absoluteCandidate)
-	let current = absoluteRoot
-	for (const part of Str.split(sep)(rel)) {
-		current = join(current, part)
-		try {
-			if (lstatSync(current).isSymbolicLink()) {
-				throw new Error(`refusing symlink in ${label}: ${current}`)
-			}
-		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
-			return
-		}
-	}
-}
+export const assertNoSymlinkSync = (
+	root: string,
+	candidate: string,
+	label: string,
+): Effect.Effect<void, ArchiveError> => refuseSymlinkPath(root, candidate, label, lstatOptionSync)
 
 export type ArchivePathTopology = "absent" | "real-directory" | "real-file"
 
@@ -203,38 +239,54 @@ export const classifyArchivePathSync = (
 	root: string,
 	candidate: string,
 	label: string,
-): ArchivePathTopology => {
-	const absoluteCandidate = assertContained(root, candidate, label)
-	assertNoSymlinkSync(root, absoluteCandidate, label)
-	try {
-		const info = lstatSync(absoluteCandidate)
-		if (info.isDirectory()) return "real-directory"
-		if (info.isFile()) return "real-file"
-		if (info.isSymbolicLink()) {
-			// assertNoSymlinkSync already rejects this. Keep the explicit branch
-			// as a fail-closed guard against a same-user race between checks.
-			throw new Error(`refusing symlink in ${label}: ${absoluteCandidate}`)
-		}
-		throw new Error(`unexpected entry type for ${label}: ${absoluteCandidate}`)
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "ENOENT") return "absent"
-		throw error
-	}
-}
+): Effect.Effect<ArchivePathTopology, ArchiveError> =>
+	Effect.gen(function* () {
+		const absoluteCandidate = yield* assertContained(root, candidate, label)
+		yield* assertNoSymlinkSync(root, absoluteCandidate, label)
+		const info = yield* lstatOptionSync(absoluteCandidate)
+		if (Option.isNone(info)) return "absent"
+		if (info.value.isDirectory()) return "real-directory"
+		if (info.value.isFile()) return "real-file"
+		// assertNoSymlinkSync already rejects a symlink. Keep the explicit branch
+		// as a fail-closed guard against a same-user race between checks.
+		if (info.value.isSymbolicLink())
+			return yield* refuse(`refusing symlink in ${label}: ${absoluteCandidate}`)
+		return yield* refuse(`unexpected entry type for ${label}: ${absoluteCandidate}`)
+	})
 
-export const assertRealDirectory = async (path: string, label: string): Promise<void> => {
-	const info = await lstat(path)
-	if (info.isSymbolicLink() || !info.isDirectory()) {
-		throw new Error(`${label} must be a real directory: ${path}`)
-	}
-}
+export const assertRealDirectory = (path: string, label: string): Effect.Effect<void, ArchiveError> =>
+	Effect.tryPromise({ try: () => lstat(path), catch: fsFailure }).pipe(
+		Effect.flatMap((info) =>
+			info.isSymbolicLink() || !info.isDirectory()
+				? refuse(`${label} must be a real directory: ${path}`)
+				: Effect.void,
+		),
+	)
 
-export const assertRealFile = async (path: string, label: string): Promise<void> => {
-	const info = await lstat(path)
-	if (info.isSymbolicLink() || !info.isFile()) {
-		throw new Error(`${label} must be a real file: ${path}`)
-	}
-}
+export const assertRealFile = (path: string, label: string): Effect.Effect<void, ArchiveError> =>
+	Effect.tryPromise({ try: () => lstat(path), catch: fsFailure }).pipe(
+		Effect.flatMap((info) =>
+			info.isSymbolicLink() || !info.isFile()
+				? refuse(`${label} must be a real file: ${path}`)
+				: Effect.void,
+		),
+	)
+
+const makePrivateDirectory = (path: string, recursive: boolean): Effect.Effect<void, ArchiveError> =>
+	Effect.tryPromise({ try: () => mkdir(path, { recursive, mode: 0o700 }), catch: fsFailure }).pipe(
+		Effect.asVoid,
+	)
+
+/** An existing root must be a real directory; a missing one is created private. */
+const ensureArchiveRoot = (absoluteRoot: string): Effect.Effect<void, ArchiveError> =>
+	lstatOption(absoluteRoot).pipe(
+		Effect.flatMap((info) => {
+			if (Option.isNone(info)) return makePrivateDirectory(absoluteRoot, true)
+			if (info.value.isSymbolicLink()) return refuse(`refusing symlink archive root: ${absoluteRoot}`)
+			if (!info.value.isDirectory()) return refuse(`archive root must be a directory: ${absoluteRoot}`)
+			return Effect.void
+		}),
+	)
 
 /**
  * Ensure `path` exists with restrictive permissions, refusing a pre-existing
@@ -248,73 +300,66 @@ export const assertRealFile = async (path: string, label: string): Promise<void>
  * final entry. `root` must be an ancestor of `path`; every component from `root`
  * to `path` is checked.
  */
-export const ensurePrivateDirectory = async (path: string, root: string): Promise<void> => {
-	const absolute = resolve(path)
-	const absoluteRoot = resolve(root)
-	// A fresh archive root does not exist yet: create it with restrictive
-	// permissions before walking, or lstat on its first child fails ENOENT.
-	const rel = relative(absoluteRoot, absolute)
-	if (rel === "") {
-		try {
-			const info = await lstat(absoluteRoot)
-			if (info.isSymbolicLink()) throw new Error(`refusing symlink archive root: ${absoluteRoot}`)
-			if (!info.isDirectory()) throw new Error(`archive root must be a directory: ${absoluteRoot}`)
-			return
-		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
-			await mkdir(absoluteRoot, { recursive: true, mode: 0o700 })
-			return
-		}
-	}
-	if (Str.startsWith("..")(rel)) throw new Error(`archive path escapes root: ${path}`)
-	try {
-		const rootInfo = await lstat(absoluteRoot)
-		if (rootInfo.isSymbolicLink()) throw new Error(`refusing symlink archive root: ${absoluteRoot}`)
-		if (!rootInfo.isDirectory()) throw new Error(`archive root must be a directory: ${absoluteRoot}`)
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
-		await mkdir(absoluteRoot, { recursive: true, mode: 0o700 })
-	}
-	let current = absoluteRoot
-	for (const part of Str.split(sep)(rel)) {
-		if (part === "") continue
-		current = join(current, part)
-		let info
-		try {
-			info = await lstat(current)
-		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
-			await mkdir(current, { mode: 0o700 })
-			continue
-		}
-		if (info.isSymbolicLink()) throw new Error(`refusing symlink in archive path: ${current}`)
-		if (!info.isDirectory()) throw new Error(`archive path component is not a directory: ${current}`)
-	}
-}
+export const ensurePrivateDirectory = (path: string, root: string): Effect.Effect<void, ArchiveError> =>
+	Effect.gen(function* () {
+		const absolute = resolve(path)
+		const absoluteRoot = resolve(root)
+		// A fresh archive root does not exist yet: create it with restrictive
+		// permissions before walking, or lstat on its first child fails ENOENT.
+		const rel = relative(absoluteRoot, absolute)
+		if (rel === "") return yield* ensureArchiveRoot(absoluteRoot)
+		if (Str.startsWith("..")(rel)) return yield* refuse(`archive path escapes root: ${path}`)
+		yield* ensureArchiveRoot(absoluteRoot)
+		const parts = Arr.filter(Str.split(sep)(rel), (part) => part !== "")
+		const components = Arr.scan(parts, absoluteRoot, (current, part) => join(current, part)).slice(1)
+		yield* Effect.forEach(
+			components,
+			(current) =>
+				lstatOption(current).pipe(
+					Effect.flatMap((info) => {
+						if (Option.isNone(info)) return makePrivateDirectory(current, false)
+						if (info.value.isSymbolicLink())
+							return refuse(`refusing symlink in archive path: ${current}`)
+						if (!info.value.isDirectory())
+							return refuse(`archive path component is not a directory: ${current}`)
+						return Effect.void
+					}),
+				),
+			{ discard: true },
+		)
+	})
 
 /**
- * Synchronously verify a path is a real (non-symlink) regular file before
- * reading it. Use at every read site so a symlinked or non-file entry cannot
- * feed attacker-controlled or undefined content to a parser.
+ * Verify a path is a real (non-symlink) regular file before reading it. Use at
+ * every read site so a symlinked or non-file entry cannot feed
+ * attacker-controlled or undefined content to a parser.
  */
-export const assertRealFileSync = (path: string, label: string): void => {
-	const info = lstatSync(path)
-	if (info.isSymbolicLink() || !info.isFile()) {
-		throw new Error(`${label} must be a real file: ${path}`)
-	}
-}
+export const assertRealFileSync = (path: string, label: string): Effect.Effect<void, ArchiveError> =>
+	Effect.try({ try: () => lstatSync(path), catch: fsFailure }).pipe(
+		Effect.flatMap((info) =>
+			info.isSymbolicLink() || !info.isFile()
+				? refuse(`${label} must be a real file: ${path}`)
+				: Effect.void,
+		),
+	)
 
 /** Reject an archive root that is, or sits inside, the live Maple data dir. */
-export const assertArchiveRootSeparate = (archiveDir: string, dataDir: string): void => {
-	const archive = resolve(archiveDir)
-	const data = resolve(dataDir)
-	const rel = relative(data, archive)
-	if (archive === data || rel === "" || (rel !== ".." && !Str.startsWith(`..${sep}`)(rel))) {
-		throw new Error(
-			`archive root must not be the live data directory or one of its descendants: ${archiveDir}`,
-		)
-	}
-	if (existsSync(archive) && lstatSync(archive).isSymbolicLink()) {
-		throw new Error(`archive root must not be a symlink: ${archive}`)
-	}
-}
+export const assertArchiveRootSeparate = (
+	archiveDir: string,
+	dataDir: string,
+): Effect.Effect<void, ArchiveError> =>
+	Effect.gen(function* () {
+		const archive = resolve(archiveDir)
+		const data = resolve(dataDir)
+		const rel = relative(data, archive)
+		if (archive === data || rel === "" || (rel !== ".." && !Str.startsWith(`..${sep}`)(rel))) {
+			return yield* refuse(
+				`archive root must not be the live data directory or one of its descendants: ${archiveDir}`,
+			)
+		}
+		const isSymlink = yield* Effect.try({
+			try: () => existsSync(archive) && lstatSync(archive).isSymbolicLink(),
+			catch: fsFailure,
+		})
+		if (isSymlink) return yield* refuse(`archive root must not be a symlink: ${archive}`)
+	})

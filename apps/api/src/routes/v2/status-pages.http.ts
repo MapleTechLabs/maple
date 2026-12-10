@@ -4,7 +4,6 @@ import {
 	StatusPageComponentNotFoundError,
 	StatusPageNotFoundError,
 	StatusPagePersistenceError,
-	StatusPagesDisabledError,
 	type StatusPageComponentRecord,
 	type StatusPageIncidentRecord,
 	type StatusPageRecord,
@@ -34,6 +33,7 @@ import type {
 import {
 	DEFAULT_STATUS_PAGE_THEME,
 	isActiveIncident,
+	statusPageAddress,
 	toPublicStatusPageSnapshot,
 } from "@maple/domain/status-page"
 import { Clock, Effect, Option, Array as Arr, String as Str } from "effect"
@@ -41,10 +41,6 @@ import { auditDiff, diffAuditChanges } from "@/routes/v2/audit-changes"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
 import { timestampMs } from "@maple/backend/platform/time"
 import * as Policy from "@maple/domain/policy"
-import {
-	OrganizationFeatureFlagsService,
-	type OrganizationFeatureFlagsServiceApi,
-} from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import { StatusPagePublisher } from "@maple/backend/services/status-pages/StatusPagePublisher"
 import {
 	StatusPageSnapshotBuilder,
@@ -57,23 +53,10 @@ import {
 } from "@maple/backend/services/status-pages/StatusPageCustomDomainsService"
 import { StatusPageStore } from "@maple/backend/services/status-pages/StatusPageStore"
 
-// Page settings and components need an engineer: they change what the public sees about the
-// whole org. The break-glass token is a credential, so it stays admin-only, as do the page
-// password and visibility: they decide who can read the page. Incidents stay open to any writer,
-// so responders can post.
-
-/** The caller's tenant, once its org is in the `statusPages` rollout. */
-const tenantInRollout = (featureFlags: OrganizationFeatureFlagsServiceApi) =>
-	Effect.gen(function* () {
-		const tenant = yield* CurrentTenant.Context
-		const flags = yield* featureFlags.flags(tenant.orgId)
-		if (!flags.statusPages) {
-			return yield* new StatusPagesDisabledError({
-				message: "Status pages are not enabled for this organization.",
-			})
-		}
-		return tenant
-	})
+// Page settings and components need `status_pages:edit`: they change what the public sees about
+// the whole org. The page password and visibility decide who can read the page, so they need
+// `status_pages:access` as well; engineers hold both. The break-glass token is a credential and
+// stays admin-only. Incidents stay open to any writer, so responders can post.
 
 export const toV2StatusPage = (page: StatusPageRecord): V2StatusPage => ({
 	id: page.id,
@@ -211,15 +194,15 @@ const parseTimestamp = (value: string | null | undefined) =>
 const publishFailed = (error: { readonly message: string }) =>
 	new StatusPagePersistenceError({ message: error.message, cause: error })
 
-/** Changing who can read a page is an admin's call, whichever endpoint carries it. */
+/** Changing who can read a page needs `status_pages:access`, whichever endpoint carries it. */
 const checkVisibilityChange = (
-	roles: ReadonlyArray<string>,
+	permissions: Policy.Grants,
 	current: StatusPageVisibility,
 	next: StatusPageVisibility | undefined,
 ) =>
 	next === undefined || next === current
 		? Effect.void
-		: Policy.check(roles, "status_pages:access", (denial) =>
+		: Policy.check(permissions, "status_pages:access", (denial) =>
 				V2InsufficientPermissions.make(denial.message),
 			)
 
@@ -228,8 +211,6 @@ export const HttpV2StatusPagesLive = HttpApiBuilder.group(MapleApiV2, "statusPag
 		const service = yield* StatusPagesService
 		const customDomains = yield* StatusPageCustomDomainsService
 		const snapshotBuilder = yield* StatusPageSnapshotBuilder
-		const featureFlags = yield* OrganizationFeatureFlagsService
-		const enabledTenant = tenantInRollout(featureFlags)
 
 		/** The component, only when it is on this page; anything else reads as not found. */
 		const requireComponentOnPage = (
@@ -253,7 +234,7 @@ export const HttpV2StatusPagesLive = HttpApiBuilder.group(MapleApiV2, "statusPag
 		return handlers
 			.handle("list", ({ query }) =>
 				Effect.gen(function* () {
-					const tenant = yield* enabledTenant
+					const tenant = yield* CurrentTenant.Context
 					const pages = yield* service.list(tenant.orgId)
 					const page = yield* paginateArray(Arr.map(pages, toV2StatusPage), query)
 					return { object: "list" as const, ...page }
@@ -261,7 +242,7 @@ export const HttpV2StatusPagesLive = HttpApiBuilder.group(MapleApiV2, "statusPag
 			)
 			.handle("preview", ({ payload }) =>
 				Effect.gen(function* () {
-					const tenant = yield* enabledTenant
+					const tenant = yield* CurrentTenant.Context
 					const nowMs = yield* Clock.currentTimeMillis
 					return yield* snapshotBuilder
 						.buildDraft(tenant.orgId, toStatusPageDraft(payload), nowMs)
@@ -275,7 +256,7 @@ export const HttpV2StatusPagesLive = HttpApiBuilder.group(MapleApiV2, "statusPag
 			)
 			.handle("view", ({ params }) =>
 				Effect.gen(function* () {
-					const tenant = yield* enabledTenant
+					const tenant = yield* CurrentTenant.Context
 					// The page must be this org's: the builder reads by id alone.
 					yield* service.get(tenant.orgId, params.id)
 					const nowMs = yield* Clock.currentTimeMillis
@@ -298,15 +279,15 @@ export const HttpV2StatusPagesLive = HttpApiBuilder.group(MapleApiV2, "statusPag
 			)
 			.handle("retrieve", ({ params }) =>
 				Effect.gen(function* () {
-					const tenant = yield* enabledTenant
+					const tenant = yield* CurrentTenant.Context
 					const page = yield* service.get(tenant.orgId, params.id)
 					return toV2StatusPage(page)
 				}),
 			)
 			.handle("create", ({ payload }) =>
 				Effect.gen(function* () {
-					const tenant = yield* enabledTenant
-					yield* Policy.check(tenant.roles, "status_pages:edit", (denial) =>
+					const tenant = yield* CurrentTenant.Context
+					yield* Policy.check(tenant.permissions, "status_pages:edit", (denial) =>
 						V2InsufficientPermissions.make(denial.message),
 					)
 					const created = yield* service.create(tenant.orgId, {
@@ -354,18 +335,30 @@ export const HttpV2StatusPagesLive = HttpApiBuilder.group(MapleApiV2, "statusPag
 					if (payload.publish !== true) return toV2StatusPage(created)
 					// The page is created either way: a failed publish leaves it queued for the minutely sweep.
 					const publisher = yield* Effect.serviceOption(StatusPagePublisher)
+					const outcome = Option.isNone(publisher)
+						? { outcome: "queued" as const, revision: created.revision }
+						: yield* publisher.value.publish(created.id).pipe(
+								Effect.map((result) => ({
+									outcome: result.written ? ("published" as const) : ("unchanged" as const),
+									revision: result.revision,
+								})),
+								Effect.catch((error) =>
+									Effect.logWarning("Status page publish after create failed").pipe(
+										Effect.annotateLogs({
+											"maple.status_page.id": created.id,
+											"error.type": error._tag,
+											"error.message": error.message,
+										}),
+										Effect.as({ outcome: "queued" as const, revision: created.revision }),
+									),
+								),
+							)
+					// Publishing from the builder is a publish too, as the standalone publish route records it.
+					yield* recordHttpAudit("status_page.published", {
+						resourceId: created.id,
+						metadata: { outcome: outcome.outcome, revision: outcome.revision },
+					})
 					if (Option.isNone(publisher)) return toV2StatusPage(created)
-					yield* publisher.value.publish(created.id).pipe(
-						Effect.catch((error) =>
-							Effect.logWarning("Status page publish after create failed").pipe(
-								Effect.annotateLogs({
-									"maple.status_page.id": created.id,
-									"error.type": error._tag,
-									"error.message": error.message,
-								}),
-							),
-						),
-					)
 					// Re-read for the publish state; a page deleted meanwhile answers as created.
 					const current = yield* service
 						.get(tenant.orgId, created.id)
@@ -379,12 +372,12 @@ export const HttpV2StatusPagesLive = HttpApiBuilder.group(MapleApiV2, "statusPag
 			)
 			.handle("update", ({ params, payload }) =>
 				Effect.gen(function* () {
-					const tenant = yield* enabledTenant
-					yield* Policy.check(tenant.roles, "status_pages:edit", (denial) =>
+					const tenant = yield* CurrentTenant.Context
+					yield* Policy.check(tenant.permissions, "status_pages:edit", (denial) =>
 						V2InsufficientPermissions.make(denial.message),
 					)
 					const current = yield* service.get(tenant.orgId, params.id)
-					yield* checkVisibilityChange(tenant.roles, current.visibility, payload.visibility)
+					yield* checkVisibilityChange(tenant.permissions, current.visibility, payload.visibility)
 					const updated = yield* service.update(tenant.orgId, params.id, {
 						...(payload.name === undefined ? undefined : { name: payload.name }),
 						...(payload.slug === undefined ? undefined : { slug: payload.slug }),
@@ -430,8 +423,8 @@ export const HttpV2StatusPagesLive = HttpApiBuilder.group(MapleApiV2, "statusPag
 			)
 			.handle("delete", ({ params }) =>
 				Effect.gen(function* () {
-					const tenant = yield* enabledTenant
-					yield* Policy.check(tenant.roles, "status_pages:edit", (denial) =>
+					const tenant = yield* CurrentTenant.Context
+					yield* Policy.check(tenant.permissions, "status_pages:edit", (denial) =>
 						V2InsufficientPermissions.make(denial.message),
 					)
 					const current = yield* service.get(tenant.orgId, params.id)
@@ -443,13 +436,22 @@ export const HttpV2StatusPagesLive = HttpApiBuilder.group(MapleApiV2, "statusPag
 					if (Option.isSome(store)) {
 						// Routes only while they still name this page: slugs and hostnames free up at once.
 						const hostname = domain.domain?.hostname ?? null
+						// The page's address, and the bare-slug key a page published before slugs were per org kept.
+						const dropRoute = (address: string) =>
+							store.value
+								.readSlugRoute(address)
+								.pipe(
+									Effect.flatMap((owner) =>
+										owner === deleted
+											? store.value.deleteRoutes({ address, hostnames: [] })
+											: Effect.void,
+									),
+								)
 						yield* store.value.deletePage(deleted).pipe(
-							Effect.andThen(store.value.readSlugRoute(current.slug)),
-							Effect.flatMap((owner) =>
-								owner === deleted
-									? store.value.deleteRoutes({ slug: current.slug, hostnames: [] })
-									: Effect.void,
+							Effect.andThen(
+								Effect.flatMap(statusPageAddress(tenant.orgId, current.slug), dropRoute),
 							),
+							Effect.andThen(dropRoute(current.slug)),
 							Effect.andThen(
 								hostname === null
 									? Effect.succeed(null)
@@ -480,8 +482,8 @@ export const HttpV2StatusPagesLive = HttpApiBuilder.group(MapleApiV2, "statusPag
 			)
 			.handle("publish", ({ params }) =>
 				Effect.gen(function* () {
-					const tenant = yield* enabledTenant
-					yield* Policy.check(tenant.roles, "status_pages:edit", (denial) =>
+					const tenant = yield* CurrentTenant.Context
+					yield* Policy.check(tenant.permissions, "status_pages:edit", (denial) =>
 						V2InsufficientPermissions.make(denial.message),
 					)
 					// A draft goes public first, so the publish below writes it.
@@ -518,8 +520,8 @@ export const HttpV2StatusPagesLive = HttpApiBuilder.group(MapleApiV2, "statusPag
 			)
 			.handle("rotateBreakGlass", ({ params }) =>
 				Effect.gen(function* () {
-					const tenant = yield* enabledTenant
-					yield* Policy.check(tenant.roles, "status_pages:break_glass", (denial) =>
+					const tenant = yield* CurrentTenant.Context
+					yield* Policy.check(tenant.permissions, "status_pages:break_glass", (denial) =>
 						V2InsufficientPermissions.make(denial.message),
 					)
 					const token = yield* service.rotateBreakGlassToken(tenant.orgId, params.id)
@@ -534,8 +536,8 @@ export const HttpV2StatusPagesLive = HttpApiBuilder.group(MapleApiV2, "statusPag
 			)
 			.handle("revokeBreakGlass", ({ params }) =>
 				Effect.gen(function* () {
-					const tenant = yield* enabledTenant
-					yield* Policy.check(tenant.roles, "status_pages:break_glass", (denial) =>
+					const tenant = yield* CurrentTenant.Context
+					yield* Policy.check(tenant.permissions, "status_pages:break_glass", (denial) =>
 						V2InsufficientPermissions.make(denial.message),
 					)
 					yield* service.revokeBreakGlassToken(tenant.orgId, params.id)
@@ -546,8 +548,8 @@ export const HttpV2StatusPagesLive = HttpApiBuilder.group(MapleApiV2, "statusPag
 			)
 			.handle("setPassword", ({ params, payload }) =>
 				Effect.gen(function* () {
-					const tenant = yield* enabledTenant
-					yield* Policy.check(tenant.roles, "status_pages:access", (denial) =>
+					const tenant = yield* CurrentTenant.Context
+					yield* Policy.check(tenant.permissions, "status_pages:access", (denial) =>
 						V2InsufficientPermissions.make(denial.message),
 					)
 					const page = yield* service.setPassword(tenant.orgId, params.id, payload.password)
@@ -557,8 +559,8 @@ export const HttpV2StatusPagesLive = HttpApiBuilder.group(MapleApiV2, "statusPag
 			)
 			.handle("removePassword", ({ params }) =>
 				Effect.gen(function* () {
-					const tenant = yield* enabledTenant
-					yield* Policy.check(tenant.roles, "status_pages:access", (denial) =>
+					const tenant = yield* CurrentTenant.Context
+					yield* Policy.check(tenant.permissions, "status_pages:access", (denial) =>
 						V2InsufficientPermissions.make(denial.message),
 					)
 					const page = yield* service.removePassword(tenant.orgId, params.id)
@@ -568,15 +570,15 @@ export const HttpV2StatusPagesLive = HttpApiBuilder.group(MapleApiV2, "statusPag
 			)
 			.handle("getCustomDomain", ({ params }) =>
 				Effect.gen(function* () {
-					const tenant = yield* enabledTenant
+					const tenant = yield* CurrentTenant.Context
 					const view = yield* customDomains.get(tenant.orgId, params.id)
 					return toV2StatusPageCustomDomain(view)
 				}),
 			)
 			.handle("setCustomDomain", ({ params, payload }) =>
 				Effect.gen(function* () {
-					const tenant = yield* enabledTenant
-					yield* Policy.check(tenant.roles, "status_pages:edit", (denial) =>
+					const tenant = yield* CurrentTenant.Context
+					yield* Policy.check(tenant.permissions, "status_pages:edit", (denial) =>
 						V2InsufficientPermissions.make(denial.message),
 					)
 					const before = yield* customDomains.get(tenant.orgId, params.id)
@@ -593,8 +595,8 @@ export const HttpV2StatusPagesLive = HttpApiBuilder.group(MapleApiV2, "statusPag
 			)
 			.handle("removeCustomDomain", ({ params }) =>
 				Effect.gen(function* () {
-					const tenant = yield* enabledTenant
-					yield* Policy.check(tenant.roles, "status_pages:edit", (denial) =>
+					const tenant = yield* CurrentTenant.Context
+					yield* Policy.check(tenant.permissions, "status_pages:edit", (denial) =>
 						V2InsufficientPermissions.make(denial.message),
 					)
 					const before = yield* customDomains.get(tenant.orgId, params.id)
@@ -608,8 +610,8 @@ export const HttpV2StatusPagesLive = HttpApiBuilder.group(MapleApiV2, "statusPag
 			)
 			.handle("checkCustomDomain", ({ params }) =>
 				Effect.gen(function* () {
-					const tenant = yield* enabledTenant
-					yield* Policy.check(tenant.roles, "status_pages:edit", (denial) =>
+					const tenant = yield* CurrentTenant.Context
+					yield* Policy.check(tenant.permissions, "status_pages:edit", (denial) =>
 						V2InsufficientPermissions.make(denial.message),
 					)
 					const view = yield* customDomains.check(tenant.orgId, params.id)
@@ -618,18 +620,18 @@ export const HttpV2StatusPagesLive = HttpApiBuilder.group(MapleApiV2, "statusPag
 			)
 			.handle("getConfig", ({ params }) =>
 				Effect.gen(function* () {
-					const tenant = yield* enabledTenant
+					const tenant = yield* CurrentTenant.Context
 					return yield* service.getConfig(tenant.orgId, params.id)
 				}),
 			)
 			.handle("applyConfig", ({ params, query, payload }) =>
 				Effect.gen(function* () {
-					const tenant = yield* enabledTenant
-					yield* Policy.check(tenant.roles, "status_pages:edit", (denial) =>
+					const tenant = yield* CurrentTenant.Context
+					yield* Policy.check(tenant.permissions, "status_pages:edit", (denial) =>
 						V2InsufficientPermissions.make(denial.message),
 					)
 					const current = yield* service.get(tenant.orgId, params.id)
-					yield* checkVisibilityChange(tenant.roles, current.visibility, payload.visibility)
+					yield* checkVisibilityChange(tenant.permissions, current.visibility, payload.visibility)
 					const { previous, config, changes } = yield* service.applyConfig(
 						tenant.orgId,
 						params.id,
@@ -656,7 +658,7 @@ export const HttpV2StatusPagesLive = HttpApiBuilder.group(MapleApiV2, "statusPag
 			)
 			.handle("listComponents", ({ params, query }) =>
 				Effect.gen(function* () {
-					const tenant = yield* enabledTenant
+					const tenant = yield* CurrentTenant.Context
 					const components = yield* service.listComponents(tenant.orgId, params.id)
 					const page = yield* paginateArray(Arr.map(components, toV2StatusPageComponent), query)
 					return { object: "list" as const, ...page }
@@ -664,8 +666,8 @@ export const HttpV2StatusPagesLive = HttpApiBuilder.group(MapleApiV2, "statusPag
 			)
 			.handle("createComponent", ({ params, payload }) =>
 				Effect.gen(function* () {
-					const tenant = yield* enabledTenant
-					yield* Policy.check(tenant.roles, "status_pages:edit", (denial) =>
+					const tenant = yield* CurrentTenant.Context
+					yield* Policy.check(tenant.permissions, "status_pages:edit", (denial) =>
 						V2InsufficientPermissions.make(denial.message),
 					)
 					const created = yield* service.createComponent(tenant.orgId, params.id, {
@@ -691,8 +693,8 @@ export const HttpV2StatusPagesLive = HttpApiBuilder.group(MapleApiV2, "statusPag
 			)
 			.handle("reorderComponents", ({ params, payload }) =>
 				Effect.gen(function* () {
-					const tenant = yield* enabledTenant
-					yield* Policy.check(tenant.roles, "status_pages:edit", (denial) =>
+					const tenant = yield* CurrentTenant.Context
+					yield* Policy.check(tenant.permissions, "status_pages:edit", (denial) =>
 						V2InsufficientPermissions.make(denial.message),
 					)
 					const components = yield* service.reorderComponents(
@@ -711,8 +713,8 @@ export const HttpV2StatusPagesLive = HttpApiBuilder.group(MapleApiV2, "statusPag
 			)
 			.handle("updateComponent", ({ params, payload }) =>
 				Effect.gen(function* () {
-					const tenant = yield* enabledTenant
-					yield* Policy.check(tenant.roles, "status_pages:edit", (denial) =>
+					const tenant = yield* CurrentTenant.Context
+					yield* Policy.check(tenant.permissions, "status_pages:edit", (denial) =>
 						V2InsufficientPermissions.make(denial.message),
 					)
 					const current = yield* requireComponentOnPage(
@@ -748,8 +750,8 @@ export const HttpV2StatusPagesLive = HttpApiBuilder.group(MapleApiV2, "statusPag
 			)
 			.handle("deleteComponent", ({ params }) =>
 				Effect.gen(function* () {
-					const tenant = yield* enabledTenant
-					yield* Policy.check(tenant.roles, "status_pages:edit", (denial) =>
+					const tenant = yield* CurrentTenant.Context
+					yield* Policy.check(tenant.permissions, "status_pages:edit", (denial) =>
 						V2InsufficientPermissions.make(denial.message),
 					)
 					const current = yield* requireComponentOnPage(
@@ -774,13 +776,11 @@ export const HttpV2StatusPageIncidentsLive = HttpApiBuilder.group(
 	(handlers) =>
 		Effect.gen(function* () {
 			const service = yield* StatusPagesService
-			const featureFlags = yield* OrganizationFeatureFlagsService
-			const enabledTenant = tenantInRollout(featureFlags)
 
 			return handlers
 				.handle("list", ({ query }) =>
 					Effect.gen(function* () {
-						const tenant = yield* enabledTenant
+						const tenant = yield* CurrentTenant.Context
 						const state = query.state ?? "open"
 						const page = yield* paginateOffsetQuery(query, ({ limit, offset }) =>
 							service.listOrgIncidents(tenant.orgId, {
@@ -796,14 +796,14 @@ export const HttpV2StatusPageIncidentsLive = HttpApiBuilder.group(
 				)
 				.handle("retrieve", ({ params }) =>
 					Effect.gen(function* () {
-						const tenant = yield* enabledTenant
+						const tenant = yield* CurrentTenant.Context
 						const incident = yield* service.getIncident(tenant.orgId, params.id)
 						return toV2StatusPageIncident(incident)
 					}),
 				)
 				.handle("create", ({ payload }) =>
 					Effect.gen(function* () {
-						const tenant = yield* enabledTenant
+						const tenant = yield* CurrentTenant.Context
 						const kind = payload.kind ?? "incident"
 						const created = yield* service.createIncident(tenant.orgId, payload.page_id, {
 							kind,
@@ -844,7 +844,7 @@ export const HttpV2StatusPageIncidentsLive = HttpApiBuilder.group(
 				)
 				.handle("update", ({ params, payload }) =>
 					Effect.gen(function* () {
-						const tenant = yield* enabledTenant
+						const tenant = yield* CurrentTenant.Context
 						const current = yield* service.getIncident(tenant.orgId, params.id)
 						const scheduledStart = parseTimestamp(payload.scheduled_start)
 						const scheduledEnd = parseTimestamp(payload.scheduled_end)
@@ -883,7 +883,7 @@ export const HttpV2StatusPageIncidentsLive = HttpApiBuilder.group(
 				)
 				.handle("delete", ({ params }) =>
 					Effect.gen(function* () {
-						const tenant = yield* enabledTenant
+						const tenant = yield* CurrentTenant.Context
 						const current = yield* service.getIncident(tenant.orgId, params.id)
 						const removed = yield* service.removeIncident(tenant.orgId, params.id)
 						yield* recordHttpAudit("status_page_incident.deleted", {
@@ -899,7 +899,7 @@ export const HttpV2StatusPageIncidentsLive = HttpApiBuilder.group(
 				)
 				.handle("postUpdate", ({ params, payload }) =>
 					Effect.gen(function* () {
-						const tenant = yield* enabledTenant
+						const tenant = yield* CurrentTenant.Context
 						const updated = yield* service.postUpdate(tenant.orgId, params.id, {
 							status: payload.status,
 							body: payload.body,

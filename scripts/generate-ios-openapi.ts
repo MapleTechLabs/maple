@@ -64,6 +64,13 @@ const IOS_OPERATIONS: ReadonlyArray<string> = [
 	"queryDashboardWidgetData",
 	"listAlertIncidents",
 	"getAlertIncident",
+	// Answering a page, as the signed-in user.
+	"acknowledgeAlertIncident",
+	"unacknowledgeAlertIncident",
+	"resolveAlertIncident",
+	"listAlertIncidentEvents",
+	// Who is on call and when the signed-in user is, in one read.
+	"getOnCallOverview",
 	"listAlertRules",
 	"getAlertRule",
 	// Charts an incident's own signal, the read the dashboard's incident page draws from.
@@ -76,6 +83,7 @@ const IOS_OPERATIONS: ReadonlyArray<string> = [
 	"listMobileDevices",
 	"registerMobileDevice",
 	"unregisterMobileDevice",
+	"sendMobileTestPage",
 	"registerLiveActivity",
 	"endLiveActivity",
 	"mintWidgetCredential",
@@ -536,9 +544,9 @@ function flattenedConstraintAllOf(schema: JsonObject): JsonObject | undefined {
  * generator turns into a one-case enum wrapper around a one-case enum.
  */
 function singleBranchUnion(schema: JsonObject): JsonObject | undefined {
-	const branches = asObjectArray(schema.anyOf)
-	if (branches === undefined || branches.length !== 1) return undefined
-	return mergeAnnotations(schema, branches[0])
+	const [only, ...others] = asObjectArray(schema.anyOf) ?? []
+	if (only === undefined || others.length > 0) return undefined
+	return mergeAnnotations(schema, only)
 }
 
 /** Fold a wrapper's sibling annotations (title, description) onto its inner schema. */

@@ -1,12 +1,13 @@
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
 import { Schema, String as Str } from "effect"
 import { AiAgentSpanSchema, AiGenAiValuesSchema } from "../gen-ai"
-import { TinybirdDateTime } from "../query-engine"
-import { BucketSeconds } from "./query-engine"
+import { BucketSeconds, TinybirdDateTime } from "../query-engine"
 import { SessionAuthorization } from "./current-tenant"
 import { HttpTaggedError } from "./error-policy"
 import { warehouseReadHttpErrors } from "./warehouse"
-import { AnalystAccess } from "./analyst-access"
+import { EndpointAccess, requires } from "./endpoint-access"
+import { AuditedRead } from "./audit-log"
+import { AiEvaluationFilter, LlmEvalsDisabledError } from "./ai-evaluations"
 
 // Backed by the `maple_ai.*` span attributes the ingest gateway stamps at
 // decode time; a session is resolved at trace granularity by
@@ -27,10 +28,10 @@ export const AI_SESSION_SORT_KEYS = [
 	"toolCalls",
 ] as const
 export const AiSessionSortKey = Schema.Literals(AI_SESSION_SORT_KEYS)
-export type AiSessionSortKey = Schema.Schema.Type<typeof AiSessionSortKey>
+export type AiSessionSortKey = typeof AiSessionSortKey.Type
 
 export const AiSessionSortDir = Schema.Literals(["asc", "desc"])
-export type AiSessionSortDir = Schema.Schema.Type<typeof AiSessionSortDir>
+export type AiSessionSortDir = typeof AiSessionSortDir.Type
 
 /**
  * A range bound. Every measure the list filters on is non-negative, so a
@@ -106,6 +107,8 @@ export class ListAiSessionsRequest extends Schema.Class<ListAiSessionsRequest>("
 	llmCallsMax: Schema.optional(CountBound),
 	toolCallsMin: Schema.optional(CountBound),
 	toolCallsMax: Schema.optional(CountBound),
+	/** Only sessions scored this verdict by this evaluator; refused outside the `llmEvals` rollout. */
+	evaluation: Schema.optional(AiEvaluationFilter),
 	sortBy: Schema.optional(AiSessionSortKey),
 	sortDir: Schema.optional(AiSessionSortDir),
 }) {}
@@ -131,7 +134,7 @@ export const AiSessionDetailsItem = Schema.Struct({
 	endTime: Schema.String,
 	durationMs: Schema.Number,
 })
-export type AiSessionDetailsItem = Schema.Schema.Type<typeof AiSessionDetailsItem>
+export type AiSessionDetailsItem = typeof AiSessionDetailsItem.Type
 
 export const AiSessionListItem = Schema.Struct({
 	/** The vendor's own session id, or `trace:<TraceId>` for an agent trace whose
@@ -318,7 +321,7 @@ export const AiSessionDistribution = Schema.Struct({
 	p50: Schema.Number,
 	p95: Schema.Number,
 })
-export type AiSessionDistribution = Schema.Schema.Type<typeof AiSessionDistribution>
+export type AiSessionDistribution = typeof AiSessionDistribution.Type
 
 export class ListAiSessionsDistributionsResponse extends Schema.Class<ListAiSessionsDistributionsResponse>(
 	"ListAiSessionsDistributionsResponse",
@@ -335,7 +338,7 @@ export class ListAiSessionsDistributionsResponse extends Schema.Class<ListAiSess
  *  spans alone — the transcript's whole input — and `app` is the complement,
  *  the service's own HTTP/DB work sharing the agent's traces. */
 export const AiSessionSpanScope = Schema.Literals(["all", "ai", "app"])
-export type AiSessionSpanScope = Schema.Schema.Type<typeof AiSessionSpanScope>
+export type AiSessionSpanScope = typeof AiSessionSpanScope.Type
 
 /**
  * Keyset position in a session's span order (`timestamp`, then `spanId`). Both
@@ -347,7 +350,7 @@ export const AiSessionSpanCursor = Schema.Struct({
 	timestamp: TinybirdDateTime,
 	spanId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64)),
 })
-export type AiSessionSpanCursor = Schema.Schema.Type<typeof AiSessionSpanCursor>
+export type AiSessionSpanCursor = typeof AiSessionSpanCursor.Type
 
 /** A trace id as the warehouse stores it. Exported because the MCP span
  *  inspector validates its `trace_id` parameter against this same shape. */
@@ -447,14 +450,14 @@ export const AiSessionTokenTotals = Schema.Struct({
 	output: Schema.Number,
 	cacheRead: Schema.Number,
 })
-export type AiSessionTokenTotals = Schema.Schema.Type<typeof AiSessionTokenTotals>
+export type AiSessionTokenTotals = typeof AiSessionTokenTotals.Type
 
 /**
  * How a session's usage was reported. `per-call`: the model calls carry it (the
  * ingest gateway stamps usage on them alone). `none`: nothing did.
  */
 export const AiSessionTokenReporting = Schema.Literals(["per-call", "none"])
-export type AiSessionTokenReporting = Schema.Schema.Type<typeof AiSessionTokenReporting>
+export type AiSessionTokenReporting = typeof AiSessionTokenReporting.Type
 
 /**
  * One turn of a session as the warehouse groups it: by `gen_ai.conversation.id`
@@ -487,7 +490,7 @@ export const AiSessionTurnSummary = Schema.Struct({
 	models: Schema.Array(Schema.String),
 	agentNames: Schema.Array(Schema.String),
 })
-export type AiSessionTurnSummary = Schema.Schema.Type<typeof AiSessionTurnSummary>
+export type AiSessionTurnSummary = typeof AiSessionTurnSummary.Type
 
 /** Turn rows one summary carries. A session grouping into more is summarised
  *  from its first rows alone and says so with `turnsTruncated`. */
@@ -525,7 +528,7 @@ export class GetAiSessionSummaryResponse extends Schema.Class<GetAiSessionSummar
  * wire shape and the decoder read the same list.
  */
 export const AiSessionGenAiValues = AiGenAiValuesSchema
-export type AiSessionGenAiValues = Schema.Schema.Type<typeof AiSessionGenAiValues>
+export type AiSessionGenAiValues = typeof AiSessionGenAiValues.Type
 
 /**
  * One span of a session, already normalized onto Maple's standard AI span
@@ -533,7 +536,7 @@ export type AiSessionGenAiValues = Schema.Schema.Type<typeof AiSessionGenAiValue
  * are dropped server-side, so what lands here is the decoded view alone.
  */
 export const AiSessionSpan = AiAgentSpanSchema
-export type AiSessionSpan = Schema.Schema.Type<typeof AiSessionSpan>
+export type AiSessionSpan = typeof AiSessionSpan.Type
 
 export class GetAiSessionSpansResponse extends Schema.Class<GetAiSessionSpansResponse>(
 	"GetAiSessionSpansResponse",
@@ -668,7 +671,7 @@ const aiToolsMeasures = {
  * rather than averaged.
  */
 export const AiToolsSeriesKind = Schema.Literals(["tool", "model", "none"])
-export type AiToolsSeriesKind = Schema.Schema.Type<typeof AiToolsSeriesKind>
+export type AiToolsSeriesKind = typeof AiToolsSeriesKind.Type
 
 export class AiToolsSeriesRequest extends Schema.Class<AiToolsSeriesRequest>("AiToolsSeriesRequest")({
 	startTime: TinybirdDateTime,
@@ -714,7 +717,7 @@ export class AiToolsSeriesResponse extends Schema.Class<AiToolsSeriesResponse>("
 }) {}
 
 export const AiToolsAggregate = Schema.Struct(aiToolsMeasures)
-export type AiToolsAggregate = Schema.Schema.Type<typeof AiToolsAggregate>
+export type AiToolsAggregate = typeof AiToolsAggregate.Type
 
 /**
  * Which windows a totals read measures. `current` is the caller's; `previous` is
@@ -722,7 +725,7 @@ export type AiToolsAggregate = Schema.Schema.Type<typeof AiToolsAggregate>
  * whole session population, which is the Sessions tile's denominator.
  */
 export const AiToolsPeriod = Schema.Literals(["current", "previous", "window"])
-export type AiToolsPeriod = Schema.Schema.Type<typeof AiToolsPeriod>
+export type AiToolsPeriod = typeof AiToolsPeriod.Type
 
 export class AiToolsTotalsRequest extends Schema.Class<AiToolsTotalsRequest>("AiToolsTotalsRequest")({
 	startTime: TinybirdDateTime,
@@ -792,7 +795,7 @@ export const AiToolsBreakdownItem = Schema.Struct({
 	/** The earliest one, same shape — what the table's `new` badge reads. */
 	firstSeen: Schema.String,
 })
-export type AiToolsBreakdownItem = Schema.Schema.Type<typeof AiToolsBreakdownItem>
+export type AiToolsBreakdownItem = typeof AiToolsBreakdownItem.Type
 
 export class AiToolsBreakdownsRequest extends Schema.Class<AiToolsBreakdownsRequest>(
 	"AiToolsBreakdownsRequest",
@@ -878,7 +881,7 @@ export const AiToolErrorItem = Schema.Struct({
 	/** Failed calls per `bucketSeconds`, oldest first. Empty buckets are absent. */
 	trend: Schema.Array(AiToolErrorTrendPoint),
 })
-export type AiToolErrorItem = Schema.Schema.Type<typeof AiToolErrorItem>
+export type AiToolErrorItem = typeof AiToolErrorItem.Type
 
 export class AiToolErrorsRequest extends Schema.Class<AiToolErrorsRequest>("AiToolErrorsRequest")({
 	startTime: TinybirdDateTime,
@@ -907,7 +910,7 @@ export const AiToolErrorSessionItem = Schema.Struct({
 	hits: Schema.Number,
 	lastSeen: Schema.String,
 })
-export type AiToolErrorSessionItem = Schema.Schema.Type<typeof AiToolErrorSessionItem>
+export type AiToolErrorSessionItem = typeof AiToolErrorSessionItem.Type
 
 /** One raw text an error group folded. */
 export const AiToolErrorVariantItem = Schema.Struct({
@@ -915,7 +918,7 @@ export const AiToolErrorVariantItem = Schema.Struct({
 	calls: Schema.Number,
 	lastSeen: Schema.String,
 })
-export type AiToolErrorVariantItem = Schema.Schema.Type<typeof AiToolErrorVariantItem>
+export type AiToolErrorVariantItem = typeof AiToolErrorVariantItem.Type
 
 /** A group's failed calls under one model and one service. */
 export const AiToolErrorBreakdownItem = Schema.Struct({
@@ -924,7 +927,7 @@ export const AiToolErrorBreakdownItem = Schema.Struct({
 	service: Schema.String,
 	calls: Schema.Number,
 })
-export type AiToolErrorBreakdownItem = Schema.Schema.Type<typeof AiToolErrorBreakdownItem>
+export type AiToolErrorBreakdownItem = typeof AiToolErrorBreakdownItem.Type
 
 /** One failed call, with what it was called with and what came back. */
 export const AiToolErrorOccurrence = Schema.Struct({
@@ -952,7 +955,7 @@ export const AiToolErrorOccurrence = Schema.Struct({
 	result: Schema.String,
 	resultBytes: Schema.Number,
 })
-export type AiToolErrorOccurrence = Schema.Schema.Type<typeof AiToolErrorOccurrence>
+export type AiToolErrorOccurrence = typeof AiToolErrorOccurrence.Type
 
 export class AiToolErrorDetailRequest extends Schema.Class<AiToolErrorDetailRequest>(
 	"AiToolErrorDetailRequest",
@@ -984,7 +987,7 @@ export const AiToolErrorSampleCursor = Schema.Struct({
 	timestamp: TinybirdDateTime,
 	spanId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64)),
 })
-export type AiToolErrorSampleCursor = Schema.Schema.Type<typeof AiToolErrorSampleCursor>
+export type AiToolErrorSampleCursor = typeof AiToolErrorSampleCursor.Type
 
 export class AiToolErrorSamplesRequest extends Schema.Class<AiToolErrorSamplesRequest>(
 	"AiToolErrorSamplesRequest",
@@ -1019,7 +1022,7 @@ export class AiSessionsInternalApiGroup extends HttpApiGroup.make("aiSessionsInt
 		HttpApiEndpoint.post("list", "/list", {
 			payload: ListAiSessionsRequest,
 			success: ListAiSessionsResponse,
-			error: warehouseReadHttpErrors,
+			error: [...warehouseReadHttpErrors, LlmEvalsDisabledError],
 		}),
 	)
 	.add(
@@ -1102,4 +1105,6 @@ export class AiSessionsInternalApiGroup extends HttpApiGroup.make("aiSessionsInt
 	.prefix("/internal/ai-sessions")
 	.middleware(SessionAuthorization)
 	// Every endpoint here only reads, so an analyst may call it.
-	.annotate(AnalystAccess, "read") {}
+	.annotate(EndpointAccess, requires("telemetry:read"))
+	// Transcripts and tool calls are customer telemetry, so each read is audited.
+	.annotate(AuditedRead, "telemetry.read") {}

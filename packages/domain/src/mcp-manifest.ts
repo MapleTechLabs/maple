@@ -37,7 +37,7 @@ export interface MapleMcpManifestOptions {
 	 */
 	readonly apiBaseUrl: string
 	/** Origin of the marketing/docs site. Defaults to production. */
-	readonly siteUrl?: string
+	readonly siteUrl?: string | undefined
 }
 
 const trimTrailingSlash = (url: string) => {
@@ -112,6 +112,11 @@ export type McpToolSurface =
 	 * internal one: see `AGENT_SURFACES` in `apps/ai/src/mcp/tools/types.ts`.
 	 */
 	| "bot"
+	/**
+	 * The bot answering someone Maple cannot name: a connector with no account linking. Offered
+	 * only the read tools listed for it (`surfaceAdmits`, same file as above).
+	 */
+	| "bot_anonymous"
 	/** Retired agent workflow passes. Kept so already-audited rows stay readable. */
 	| "workflow"
 	/** Retired worker-to-worker internal RPC. Kept so already-audited rows stay readable. */

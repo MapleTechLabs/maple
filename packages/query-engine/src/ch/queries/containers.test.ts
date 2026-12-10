@@ -9,6 +9,7 @@ import {
 	containerCountersSummaryQuery,
 	containerGaugeTimeseriesQuery,
 	containerSumTimeseriesQuery,
+	containerCounterRateTimeseriesQuery,
 	containerFacetsQuery,
 } from "./containers"
 import { OrgId } from "@maple/domain"
@@ -24,6 +25,39 @@ describe("listContainersQuery", () => {
 	it("groups by (containerName, hostName) — names collide across hosts", () => {
 		const { sql } = compileUnsafe(listContainersQuery({}), baseParams)
 		expect(sql).toContain("GROUP BY containerName, hostName")
+	})
+
+	// docker_stats sends the memory bytes as sums; they join per (name, host) like the row, and the
+	// limit is given only while it held still so the peak bytes over it are the peak percent beside it.
+	it("joins the memory byte sums per (name, host) and keeps only a steady limit", () => {
+		const { sql } = compileUnsafe(listContainersQuery({}), baseParams)
+		expect(sql).toContain(
+			"metrics_sum.MetricName IN ('container.memory.usage.total', 'container.memory.usage.limit')",
+		)
+		expect(sql).toContain(
+			"ON (containers.containerName = bytes.containerName AND containers.hostName = bytes.hostName)",
+		)
+		expect(sql).toContain(
+			"ifNotFinite(maxIf(metrics_sum.Value, metrics_sum.MetricName = 'container.memory.usage.total'), 0) AS memoryBytesPeak",
+		)
+		expect(sql).toContain(
+			"if(ifNotFinite(maxIf(metrics_sum.Value, metrics_sum.MetricName = 'container.memory.usage.limit'), 0) = ifNotFinite(minIf(metrics_sum.Value, metrics_sum.MetricName = 'container.memory.usage.limit'), 0), ifNotFinite(maxIf(metrics_sum.Value, metrics_sum.MetricName = 'container.memory.usage.limit'), 0), 0) AS memoryLimitBytes",
+		)
+	})
+
+	// A name reused after an image change: the image filter must keep the old image's bytes out too.
+	it("filters the byte sums by the list's own filters", () => {
+		const { sql } = compileUnsafe(
+			listContainersQuery({ images: ["redis:7"], excludedHostNames: ["h2"], search: "red" }),
+			baseParams,
+		)
+		for (const table of ["metrics_gauge", "metrics_sum"]) {
+			expect(sql).toContain(`${table}.ResourceAttributes['container.image.name'] IN ('redis:7')`)
+			expect(sql).toContain(`${table}.ResourceAttributes['host.name'] NOT IN ('h2')`)
+			expect(sql).toContain(
+				`positionCaseInsensitive(${table}.ResourceAttributes['container.name'], 'red') > 0`,
+			)
+		}
 	})
 
 	it("normalizes docker's 0..100 percents to the 0..1 scale the pod pages use", () => {
@@ -212,9 +246,9 @@ describe("containerSumTimeseriesQuery", () => {
 		expect(sql).not.toContain("sum(Value)")
 	})
 
-	it("groups block IO by the operation datapoint attribute", () => {
+	it("groups block IO by the operation datapoint attribute and computes reset-aware rates", () => {
 		const { sql } = compileUnsafe(
-			containerSumTimeseriesQuery({
+			containerCounterRateTimeseriesQuery({
 				containerName: "redis",
 				metricNames: ["container.blockio.io_service_bytes_recursive"],
 				groupByAttributeKey: "operation",
@@ -222,7 +256,9 @@ describe("containerSumTimeseriesQuery", () => {
 			baseParams,
 		)
 		expect(sql).toContain("Attributes['operation']")
+		expect(sql).toContain("lagInFrame")
 		expect(sql).toContain("GROUP BY bucket, attributeValue")
+		expect(sql).toContain("ifNull(ifNotFinite(sum(series_rates.rate), 0), 0) AS sumValue")
 	})
 })
 

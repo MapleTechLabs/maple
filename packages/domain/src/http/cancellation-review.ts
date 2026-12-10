@@ -41,7 +41,7 @@ export const CancellationStripeFeedback = Schema.Struct({
 	feedback: Schema.NullOr(Schema.String),
 	comment: Schema.NullOr(Schema.String),
 })
-export type CancellationStripeFeedback = Schema.Schema.Type<typeof CancellationStripeFeedback>
+export type CancellationStripeFeedback = typeof CancellationStripeFeedback.Type
 
 /** One of the org's browser sessions in Maple's own app, reduced to what a reader skims. */
 export const CancellationSessionDigest = Schema.Struct({
@@ -58,7 +58,7 @@ export const CancellationSessionDigest = Schema.Struct({
 	/** The session's last errors and failed requests, deduplicated. */
 	problems: Schema.Array(Schema.String),
 })
-export type CancellationSessionDigest = Schema.Schema.Type<typeof CancellationSessionDigest>
+export type CancellationSessionDigest = typeof CancellationSessionDigest.Type
 
 /** One audit-log entry of the org, as the reader sees it. */
 export const CancellationAuditEntry = Schema.Struct({
@@ -70,7 +70,7 @@ export const CancellationAuditEntry = Schema.Struct({
 	actor: Schema.String,
 	outcome: Schema.String,
 })
-export type CancellationAuditEntry = Schema.Schema.Type<typeof CancellationAuditEntry>
+export type CancellationAuditEntry = typeof CancellationAuditEntry.Type
 
 /** Another Maple org some of this org's members also belong to. */
 export const CancellationOtherOrg = Schema.Struct({
@@ -87,7 +87,7 @@ export const CancellationOtherOrg = Schema.Struct({
 	/** Its active plan now (`plan: null` for none); null when Autumn was not read for it. */
 	billing: Schema.NullOr(Schema.Struct({ plan: Schema.NullOr(Schema.String) })),
 })
-export type CancellationOtherOrg = Schema.Schema.Type<typeof CancellationOtherOrg>
+export type CancellationOtherOrg = typeof CancellationOtherOrg.Type
 
 /** The orgs this org's members also belong to, newest first. */
 export const CancellationOtherOrgs = Schema.Struct({
@@ -96,7 +96,7 @@ export const CancellationOtherOrgs = Schema.Struct({
 	/** The newest few. */
 	orgs: Schema.Array(CancellationOtherOrg),
 })
-export type CancellationOtherOrgs = Schema.Schema.Type<typeof CancellationOtherOrgs>
+export type CancellationOtherOrgs = typeof CancellationOtherOrgs.Type
 
 /**
  * Everything the model reads next to the rules' conclusion. Nothing in it names

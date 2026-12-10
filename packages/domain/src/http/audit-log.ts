@@ -11,7 +11,7 @@ export const AuditActorType = Schema.Literals(["user", "api_key", "agent", "syst
 	identifier: "@maple/AuditActorType",
 	title: "Audit Actor Type",
 })
-export type AuditActorType = Schema.Schema.Type<typeof AuditActorType>
+export type AuditActorType = typeof AuditActorType.Type
 
 /**
  * Which surface the audited request arrived through. `chat_platform` is a chat
@@ -29,14 +29,14 @@ export const AuditLogSource = Schema.Literals([
 	identifier: "@maple/AuditLogSource",
 	title: "Audit Log Source",
 })
-export type AuditLogSource = Schema.Schema.Type<typeof AuditLogSource>
+export type AuditLogSource = typeof AuditLogSource.Type
 
 /** Whether the action was performed or refused — denied attempts are logged too. */
 export const AuditOutcome = Schema.Literals(["allowed", "denied"]).annotate({
 	identifier: "@maple/AuditOutcome",
 	title: "Audit Outcome",
 })
-export type AuditOutcome = Schema.Schema.Type<typeof AuditOutcome>
+export type AuditOutcome = typeof AuditOutcome.Type
 
 /** Before/after diff of an update, with the touched field names queryable on their own. */
 export const AuditChanges = Schema.Struct({
@@ -47,26 +47,30 @@ export const AuditChanges = Schema.Struct({
 	identifier: "@maple/AuditChanges",
 	title: "Audit Changes",
 })
-export type AuditChanges = Schema.Schema.Type<typeof AuditChanges>
+export type AuditChanges = typeof AuditChanges.Type
 
 /**
  * The audit action a data-read endpoint records. Telemetry (traces, logs,
- * metrics, error events) and session replays are the two surfaces that can
- * carry customer end-user data, so every read of them is logged — HIPAA audit
- * controls cover access, not only change.
+ * metrics, error events), session replays, and the audit log itself are the
+ * surfaces whose reads are recorded — HIPAA audit controls cover access, not
+ * only change.
  */
-export const AuditReadAction = Schema.Literals(["telemetry.read", "session_replay.read"]).annotate({
+export const AuditReadAction = Schema.Literals([
+	"telemetry.read",
+	"session_replay.read",
+	"audit_log.read",
+]).annotate({
 	identifier: "@maple/AuditReadAction",
 	title: "Audit Read Action",
 })
-export type AuditReadAction = Schema.Schema.Type<typeof AuditReadAction>
+export type AuditReadAction = typeof AuditReadAction.Type
 
 /**
- * Endpoint/group annotation declaring that a successful call is a data read
- * worth an audit entry. The auth middlewares consult it on every request; an
- * endpoint without it (configuration, billing, the audit log itself) records
- * nothing on reads. Declared here, next to the contracts, so "which endpoints
- * expose telemetry" is visible where the endpoints are.
+ * Endpoint/group annotation declaring that a call is a data read worth an audit
+ * entry. The auth middlewares consult it on every request; an endpoint without
+ * it (configuration, billing) records nothing on reads. Declared here, next to
+ * the contracts, so "which endpoints audit reads" is visible where the
+ * endpoints are.
  */
 export class AuditedRead extends Context.Reference<AuditReadAction | undefined>("@maple/http/AuditedRead", {
 	defaultValue: () => undefined,

@@ -100,7 +100,7 @@ const make = Effect.gen(function* () {
 		return yield* warehouse.compiledQuery(tenant, compiled, {
 			profile: "list",
 			context: "v2LogSearch",
-			settings: opts.search ? LOGS_BODY_SEARCH_SETTINGS : undefined,
+			...(opts.search ? { settings: LOGS_BODY_SEARCH_SETTINGS } : undefined),
 		})
 	})
 
@@ -148,6 +148,7 @@ const make = Effect.gen(function* () {
 				endTime: formatWarehouseDateTime(endMs),
 				environments: filters.deploymentEnvironment ? [filters.deploymentEnvironment] : undefined,
 				namespaces: filters.serviceNamespace ? [filters.serviceNamespace] : undefined,
+				// oxlint-disable-next-line maple/no-effect-or-die -- the request is built from typed fields; the schema only brands them
 			}).pipe(Effect.orDie)
 			return yield* reads.serviceHealthBaseline(tenant, request)
 		}).pipe(
@@ -198,6 +199,7 @@ const make = Effect.gen(function* () {
 				environments: opts.environments,
 				bucketSeconds: operationsSparklineBucketSeconds(window.startTime, window.endTime),
 				limit: opts.limit,
+				// oxlint-disable-next-line maple/no-effect-or-die -- the request is built from typed fields; the schema only brands them
 			}).pipe(Effect.orDie)
 			// The sparklines are only what buys the shared entry; their failure must not cost the rows.
 			return yield* reads
@@ -222,6 +224,7 @@ const make = Effect.gen(function* () {
 			startTime: window.startTime,
 			endTime: window.endTime,
 			environments: opts.environments,
+			// oxlint-disable-next-line maple/no-effect-or-die -- the request is built from typed fields; the schema only brands them
 		}).pipe(Effect.orDie)
 		return yield* reads.serviceHealthSnapshot(tenant, request)
 	})
@@ -248,15 +251,13 @@ const make = Effect.gen(function* () {
 		window: TelemetryWindow,
 	) {
 		const params = { orgId: tenant.orgId, ...window }
+		const env = opts.deploymentEnv === undefined ? {} : { deploymentEnv: opts.deploymentEnv }
 		const compiled = opts.serviceName
 			? CH.compile(
-					CH.serviceDependenciesForServiceQuery({
-						serviceName: opts.serviceName,
-						deploymentEnv: opts.deploymentEnv,
-					}),
+					CH.serviceDependenciesForServiceQuery({ serviceName: opts.serviceName, ...env }),
 					params,
 				)
-			: CH.serviceDependenciesSQL({ deploymentEnv: opts.deploymentEnv }, params)
+			: CH.serviceDependenciesSQL(env, params)
 		return yield* warehouse.compiledQuery(tenant, compiled, {
 			profile: "aggregation",
 			context: "v2ServiceMap",

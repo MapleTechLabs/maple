@@ -1,5 +1,5 @@
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
-import { Array as Arr, Effect, Option, Redacted, Schema } from "effect"
+import { Array as Arr, Effect, Option, Redacted, Result, Schema } from "effect"
 import {
 	InternalScrapeTarget,
 	ScrapeIntervalSeconds,
@@ -10,6 +10,7 @@ import {
 } from "@maple/domain/http"
 import type { SourceId } from "@maple/primitives"
 import { ScraperInternalToken } from "@maple/infra/secrets"
+import { readBoundedText } from "@maple/backend/http/bounded-body"
 import { isValidInternalBearer } from "@maple/backend/services/auth/internal-auth"
 import { OrgIngestKeysService } from "@maple/backend/services/org/OrgIngestKeysService"
 import { publicSourceId } from "@maple/backend/services/integrations/integration-sources"
@@ -28,7 +29,9 @@ const decodeTargetTypeSync = Schema.decodeUnknownSync(ScrapeTargetType)
 
 /** Audit identity for lazily-created ingest keys (org_ingest_keys.created_by). */
 const SCRAPER_SYSTEM_USER = Schema.decodeSync(UserId)("system-prometheus-scraper")
-const decodeScrapeResultsEffect = Schema.decodeUnknownEffect(ScrapeResultReportList)
+const decodeScrapeResultsEffect = Schema.decodeUnknownEffect(Schema.fromJsonString(ScrapeResultReportList))
+/** A batch is at most 1,000 reports; this leaves ~16 KB each for uncapped failure messages. */
+const MAX_SCRAPE_RESULTS_BYTES = 16 * 1024 * 1024
 const decodeLabelsEffect = Schema.decodeUnknownEffect(Schema.Record(Schema.String, Schema.String))
 const EMPTY_LABELS = Schema.decodeSync(Schema.Record(Schema.String, Schema.String))({})
 /** PlanetScale's data plane authenticates with the signed URL, never a header. */
@@ -57,7 +60,7 @@ export interface ScrapeTargetRowLike {
 	readonly scrapeIntervalSeconds: number
 	readonly labelsJson: unknown
 	/** The source the target sends as, stamped as `maple_source_id`. */
-	readonly sourceId: SourceId | null
+	readonly sourceId: SourceId
 }
 
 export interface SubTargetOverride {
@@ -113,7 +116,7 @@ export const toInternalScrapeTarget = (
 					scrapeIntervalSeconds: decodeScrapeIntervalSecondsSync(row.scrapeIntervalSeconds),
 					labels,
 					ingestKey,
-					...(row.sourceId === null ? undefined : { sourceId: publicSourceId(row.sourceId) }),
+					sourceId: publicSourceId(row.sourceId),
 				}),
 			catch: (cause) =>
 				new InvalidScrapeTargetRow({
@@ -253,10 +256,14 @@ export const ScraperInternalRouter = HttpRouter.use((router) =>
 				const denied = unauthorized(req)
 				if (denied) return denied
 
-				const body = yield* req.json.pipe(Effect.option)
-				if (Option.isNone(body)) return errorText("Invalid JSON body", 400)
+				const body = yield* Effect.result(readBoundedText(req, MAX_SCRAPE_RESULTS_BYTES))
+				if (Result.isFailure(body)) {
+					return body.failure._tag === "@maple/backend/http/RequestBodyTooLargeError"
+						? errorText("Request body too large", 413)
+						: errorText("Unreadable request body", 400)
+				}
 
-				const results = yield* decodeScrapeResultsEffect(body.value).pipe(Effect.option)
+				const results = yield* decodeScrapeResultsEffect(body.success).pipe(Effect.option)
 				if (Option.isNone(results)) return errorText("Invalid scrape results payload", 400)
 
 				yield* service.recordScrapeResults(results.value)

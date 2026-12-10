@@ -9,20 +9,20 @@ import {
 	Result,
 	Schema,
 	Record as Rec,
+	String as Str,
 } from "effect"
 import { FileSystem } from "effect/FileSystem"
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner"
 import * as os from "node:os"
 import * as path from "node:path"
 import { configuredLocalUrl } from "@maple/local-server/local-address"
-import { durableWrite } from "@maple/local-server/durable-files"
+import { durableJson } from "@maple/local-server/durable-files"
 import {
 	credentialAccount,
 	deleteNativeCredential,
 	readNativeCredential,
 	writeNativeCredential,
 } from "./credential-store"
-import { encodeJsonPretty } from "@maple/local-server/json"
 
 /**
  * On-disk CLI config, stored at `~/.maple/config.json` (mode 0600). The same
@@ -125,14 +125,15 @@ export const writeConfigFile = (
 	Effect.gen(function* () {
 		const current = yield* readConfig(fs, configPath)
 		const merged = { ...current.unknownFields, ...mutate(current.config) }
-		yield* Effect.tryPromise({
-			try: () => durableWrite(configPath, `${encodeJsonPretty(merged)}\n`),
-			catch: (cause) =>
-				new ConfigFileError({
-					path: configPath,
-					message: `cannot write ${configPath}: ${cause instanceof Error ? cause.message : String(cause)}`,
-				}),
-		})
+		yield* durableJson(configPath, merged).pipe(
+			Effect.mapError(
+				(error) =>
+					new ConfigFileError({
+						path: configPath,
+						message: `cannot write ${configPath}: ${error.message}`,
+					}),
+			),
+		)
 	})
 
 const writeMerged = (fs: FileSystem, mutate: (cur: StoredConfig) => StoredConfig) =>
@@ -202,8 +203,21 @@ const envConfig = Config.all({
 		Config.option,
 		Config.map(Option.getOrUndefined),
 	),
+	MAPLE_API_KEY: Config.Redacted("MAPLE_API_KEY").pipe(Config.option, Config.map(Option.getOrUndefined)),
 	MAPLE_ORG_ID: optionalEnv("MAPLE_ORG_ID"),
 })
+
+const nonBlankRedacted = (value: Redacted.Redacted | undefined): string | undefined => {
+	if (value === undefined) return undefined
+	const raw = Redacted.value(value)
+	return Str.trim(raw).length > 0 ? raw : undefined
+}
+
+/** Prefer `MAPLE_API_TOKEN` over `MAPLE_API_KEY`, ignoring empty or whitespace-only values. */
+export const resolveEnvToken = (
+	apiToken: Redacted.Redacted | undefined,
+	apiKey: Redacted.Redacted | undefined,
+): string | undefined => nonBlankRedacted(apiToken) ?? nonBlankRedacted(apiKey)
 
 export class MapleConfig extends Context.Service<MapleConfig, MapleConfigValues>()("@maple/cli/MapleConfig", {
 	make: Effect.gen(function* () {
@@ -223,7 +237,7 @@ export class MapleConfig extends Context.Service<MapleConfig, MapleConfigValues>
 		const env = yield* envConfig
 		const localUrl = yield* configuredLocalUrl
 		const resolvedApiUrl = env.MAPLE_API_URL ?? stored.apiUrl
-		const envToken = env.MAPLE_API_TOKEN === undefined ? undefined : Redacted.value(env.MAPLE_API_TOKEN)
+		const envToken = resolveEnvToken(env.MAPLE_API_TOKEN, env.MAPLE_API_KEY)
 		const fileToken = storedTokenFor(stored, resolvedApiUrl)
 		const nativeToken =
 			!envToken && !fileToken && stored.credentialStore === "keychain" && resolvedApiUrl

@@ -38,7 +38,9 @@ export function registerRouteUsageTool(server: McpToolRegistrar) {
 			offset: P.offset({ max: MAX_OFFSET }),
 		}),
 		aliases: P.SERVICE_ALIASES,
+		untrustedOutput: true,
 		hints: { readOnly: true },
+		permission: "telemetry:read",
 		phrases: ["Checking route usage", "Finding unused routes"],
 		handler: Effect.fn("McpTool.routeUsage")(function* (params) {
 			const { st, et } = yield* WINDOW.resolve(params, TOOL)
@@ -55,9 +57,11 @@ export function registerRouteUsageTool(server: McpToolRegistrar) {
 					const executor = yield* WarehouseExecutor
 					const compiled = CH.compile(
 						CH.routeUsageQuery({
-							serviceName: params.service,
-							environments: params.environment === undefined ? undefined : [params.environment],
-							search: params.search,
+							...(params.service === undefined ? undefined : { serviceName: params.service }),
+							...(params.environment === undefined
+								? undefined
+								: { environments: [params.environment] }),
+							...(params.search === undefined ? undefined : { search: params.search }),
 							orderBy: ORDER[sort],
 							// One extra row says whether another page exists.
 							limit: params.limit + 1,

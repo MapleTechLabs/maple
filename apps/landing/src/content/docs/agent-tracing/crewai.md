@@ -1,6 +1,6 @@
 ---
 title: "Trace CrewAI crews and flows with OpenTelemetry"
-description: "Send CrewAI crews and flows to Maple with OpenInference, one Agent Session per conversation."
+description: "Send CrewAI crews, flows, tool calls, and tokens to Maple with OpenInference, grouped into one Agent Session per conversation."
 group: "AI Frameworks"
 order: 21
 navLabel: "CrewAI"
@@ -57,7 +57,7 @@ export CREWAI_TRACING_ENABLED=false
 
 EU organizations use `https://ingest.eu.maple.dev`. If you pass `endpoint=` to `OTLPSpanExporter` in code instead, it has to end in `/v1/traces`.
 
-The last two turn off CrewAI's own telemetry and a first-run prompt that blocks the process at exit. Don't use `OTEL_SDK_DISABLED=true` instead, because it disables your Maple traces too.
+The last two variables turn off CrewAI's own telemetry and a first-run prompt that blocks the process at exit. Don't use `OTEL_SDK_DISABLED=true` instead, because it disables your Maple traces too.
 
 ## Initialize tracing
 
@@ -132,7 +132,7 @@ def handle_message(conversation_id: str, text: str, history: str) -> str:
         return build_crew(text, history).kickoff().raw
 ```
 
-Put the user's message first in the task description, because Maple labels each turn with its first line. Give the crew a `name=`. `crew_id` and `crew_key` don't work as conversation ids.
+Put the user's message first in the task description, because Maple labels each turn with the description's first line. Give the crew a `name=`. `crew_id` and `crew_key` don't work as conversation ids.
 
 For conversational flows, wrap `flow.handle_turn(text, session_id=conversation_id)` in the same `using_session` and set `name = "support_flow"` on the flow class.
 
@@ -182,3 +182,4 @@ Send two or three messages with the same conversation id, one of them using a to
 
 - [Agent Sessions overview](/docs/agent-sessions/overview): what Maple builds from these spans.
 - [LiteLLM](/docs/agent-tracing/litellm) and [OpenRouter](/docs/agent-tracing/openrouter): if your models go through either gateway.
+- [All agent tracing guides](/docs/agent-tracing): compare supported frameworks, provider SDKs, and gateways.

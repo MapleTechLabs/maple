@@ -124,6 +124,8 @@ export function startOfflineQueue(config: OfflineQueueOptions): OfflineQueue {
 		}
 	}
 
+	/** `Stopped` refuses new stashes and resends; the database closes once the work before the stop settles. */
+	let lifecycle: "Running" | "Stopped" = "Running"
 	/** The resend in flight: a second call joins it rather than returning before it is done. */
 	let inflight: Promise<void> | undefined
 	const run = async (): Promise<void> => {
@@ -140,6 +142,7 @@ export function startOfflineQueue(config: OfflineQueueOptions): OfflineQueue {
 		}
 	}
 	const resend = (): Promise<void> => {
+		if (lifecycle === "Stopped") return inflight ?? Promise.resolve()
 		if (!hasConsent() || (typeof navigator !== "undefined" && navigator.onLine === false))
 			return Promise.resolve()
 		inflight ??= run().finally(() => {
@@ -161,7 +164,7 @@ export function startOfflineQueue(config: OfflineQueueOptions): OfflineQueue {
 	const stash = (signal: Signal, body: Uint8Array | undefined): void => {
 		// Stamped now, not when the write runs, so a revoke in between is seen for what it is.
 		const createdAt = Date.now()
-		if (body && hasConsent()) queue(() => add(signal, body, createdAt))
+		if (lifecycle === "Running" && body && hasConsent()) queue(() => add(signal, body, createdAt))
 	}
 
 	const onOnline = (): void => void resend()
@@ -179,9 +182,16 @@ export function startOfflineQueue(config: OfflineQueueOptions): OfflineQueue {
 		},
 		resend,
 		stop: () => {
+			if (lifecycle === "Stopped") return
+			lifecycle = "Stopped"
 			window.removeEventListener("online", onOnline)
 			stopConsent()
-			void writes.then(() => db).then((opened) => opened?.close())
+			// A resend in flight still deletes what it sent: closing under it would leave
+			// those batches stored, and the next queue would POST them again.
+			const resending = inflight ?? Promise.resolve()
+			void Promise.all([writes, resending])
+				.then(() => db)
+				.then((opened) => opened?.close())
 		},
 	}
 }

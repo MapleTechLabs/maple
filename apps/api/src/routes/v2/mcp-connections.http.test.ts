@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "@effect/vitest"
+import { createSign, generateKeyPairSync } from "node:crypto"
 import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema } from "effect"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
 import { MapleApiV2 } from "@maple/domain/http/v2"
@@ -27,13 +28,39 @@ const OTHER = Schema.decodeSync(UserId)("user_other")
 const MY_FAMILY = "11111111-1111-4111-8111-111111111111"
 const OTHER_FAMILY = "22222222-2222-4222-8222-222222222222"
 
+const clerkKeys = generateKeyPairSync("rsa", { modulusLength: 2048 })
+const jwtKey = clerkKeys.publicKey.export({ type: "spki", format: "pem" }).toString()
+const publishableKey = `pk_live_${Buffer.from("clerk.maple.test$").toString("base64")}`
+const base64UrlJson = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url")
+
+const sessionToken = (userId: UserId, role: "admin" | "member") => {
+	const now = Math.floor(Date.now() / 1000)
+	const header = base64UrlJson({ alg: "RS256", typ: "JWT", kid: "ins_test", cat: "cl_B7d4PD111AAA" })
+	const payload = base64UrlJson({
+		sub: userId,
+		sid: `sess_${userId}`,
+		iss: "https://clerk.maple.test",
+		iat: now - 5,
+		nbf: now - 5,
+		exp: now + 300,
+		v: 2,
+		o: { id: ORG, rol: role, slg: "mcp" },
+	})
+	const data = `${header}.${payload}`
+	return `${data}.${createSign("RSA-SHA256").update(data).sign(clerkKeys.privateKey).toString("base64url")}`
+}
+
 const testConfig = () =>
 	ConfigProvider.layer(
 		ConfigProvider.fromUnknown({
 			TINYBIRD_HOST: "https://api.tinybird.co",
 			TINYBIRD_TOKEN: "test-token",
-			MAPLE_AUTH_MODE: "self_hosted",
-			MAPLE_ROOT_PASSWORD: "test-root-password",
+			TINYBIRD_SIGNING_KEY: "test-signing-key",
+			TINYBIRD_WORKSPACE_ID: "test-workspace",
+			MAPLE_AUTH_MODE: "clerk",
+			CLERK_SECRET_KEY: "sk_live_mcp_test",
+			CLERK_PUBLISHABLE_KEY: publishableKey,
+			CLERK_JWT_KEY: jwtKey,
 			MAPLE_DEFAULT_ORG_ID: "default",
 			MAPLE_INGEST_KEY_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString("base64"),
 			MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY: "maple-test-lookup-secret",
@@ -82,7 +109,10 @@ const makeHarness = () => {
 		Layer.provideMerge(ApiV2RateLimiterAllowAllLayer),
 		Layer.provideMerge(servicesLive),
 	)
-	const { handler, dispose } = HttpRouter.toWebHandler(routes, { disableLogger: true })
+	const { handler, dispose } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{ disableLogger: true },
+	)
 	const runtime = ManagedRuntime.make(servicesLive)
 
 	const request = async (method: string, path: string, token: string) => {
@@ -91,7 +121,7 @@ const makeHarness = () => {
 				method,
 				headers: { authorization: `Bearer ${token}` },
 			}),
-			Context.empty() as never,
+			Context.empty(),
 		)
 		const text = await response.text()
 		return { status: response.status, body: text.length === 0 ? null : JSON.parse(text) }
@@ -123,12 +153,12 @@ const makeHarness = () => {
 }
 
 describe("v2 mcp connections", () => {
-	it("lists every member's connections for an admin, and only their own for a member", async () => {
+	it("lists all connections for an admin and only their own for a signed-in member", async () => {
 		const harness = makeHarness()
 		try {
 			await harness.seed()
 			const admin = await harness.key("admin")
-			const member = await harness.key("member")
+			const memberSession = sessionToken(ME, "member")
 
 			const all = await harness.request("GET", "/v2/mcp_connections", admin.secret)
 			expect(all.status).toBe(200)
@@ -136,7 +166,8 @@ describe("v2 mcp connections", () => {
 				"Claude Code",
 				"Cursor",
 			])
-			const mine = await harness.request("GET", "/v2/mcp_connections", member.secret)
+			const mine = await harness.request("GET", "/v2/mcp_connections", memberSession)
+			expect(mine.status).toBe(200)
 			expect(mine.body.data).toHaveLength(1)
 			expect(mine.body.data[0]).toMatchObject({
 				object: "mcp_connection",
@@ -151,12 +182,12 @@ describe("v2 mcp connections", () => {
 		}
 	})
 
-	it("lets a member revoke their own connection but not another member's, and audits it", async () => {
+	it("lets a signed-in member revoke only their own connection and audits it", async () => {
 		const harness = makeHarness()
 		try {
 			await harness.seed()
 			const admin = await harness.key("admin")
-			const member = await harness.key("member")
+			const memberSession = sessionToken(ME, "member")
 			const all = await harness.request("GET", "/v2/mcp_connections", admin.secret)
 			const idOf = (name: string) =>
 				all.body.data.find((c: { client_name: string }) => c.client_name === name).id
@@ -164,13 +195,13 @@ describe("v2 mcp connections", () => {
 			const denied = await harness.request(
 				"DELETE",
 				`/v2/mcp_connections/${idOf("Cursor")}`,
-				member.secret,
+				memberSession,
 			)
 			expect(denied.status).toBe(404)
 			const revoked = await harness.request(
 				"DELETE",
 				`/v2/mcp_connections/${idOf("Claude Code")}`,
-				member.secret,
+				memberSession,
 			)
 			expect(revoked.status).toBe(200)
 			expect(revoked.body.client_name).toBe("Claude Code")
@@ -184,6 +215,31 @@ describe("v2 mcp connections", () => {
 			)
 			expect(audit.body.data).toHaveLength(1)
 			expect(audit.body.data[0].resource_id).toBe(idOf("Claude Code"))
+		} finally {
+			await harness.dispose()
+		}
+	})
+
+	it("refuses a non-admin API key on personal MCP connections", async () => {
+		const harness = makeHarness()
+		try {
+			await harness.seed()
+			const admin = await harness.key("admin")
+			const memberKey = await harness.key("member")
+			const all = await harness.request("GET", "/v2/mcp_connections", admin.secret)
+			const mine = all.body.data.find((c: { client_name: string }) => c.client_name === "Claude Code")
+
+			const listRes = await harness.request("GET", "/v2/mcp_connections", memberKey.secret)
+			expect(listRes.status).toBe(403)
+			expect(listRes.body.error._tag).toBe("@maple/http/v2/InsufficientPermissionsError")
+
+			const revokeRes = await harness.request(
+				"DELETE",
+				`/v2/mcp_connections/${mine.id}`,
+				memberKey.secret,
+			)
+			expect(revokeRes.status).toBe(403)
+			expect(revokeRes.body.error._tag).toBe("@maple/http/v2/InsufficientPermissionsError")
 		} finally {
 			await harness.dispose()
 		}

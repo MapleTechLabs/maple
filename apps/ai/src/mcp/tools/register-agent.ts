@@ -22,6 +22,7 @@ export function registerRegisterAgentTool(server: McpToolRegistrar) {
 			),
 		}),
 		hints: { readOnly: false, destructive: false, idempotent: false },
+		permission: "ai:act",
 		phrases: ["Registering an agent"],
 		handler: Effect.fn("McpTool.registerAgent")(function* (params) {
 			const tenant = yield* CurrentMcpTenant
@@ -42,7 +43,7 @@ export function registerRegisterAgentTool(server: McpToolRegistrar) {
 			const actor = yield* actors
 				.registerAgent(tenant.orgId, tenant.userId, {
 					name: params.name,
-					model: params.model,
+					...(params.model === undefined ? undefined : { model: params.model }),
 					capabilities: params.capabilities_json ?? [],
 				})
 				.pipe(

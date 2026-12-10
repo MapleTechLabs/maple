@@ -8,11 +8,14 @@ import {
 	UserSessionAuthorization,
 } from "./current-tenant"
 import { HttpTaggedError } from "./error-policy"
+import { EndpointAccess, handlerChecks } from "./endpoint-access"
 
 export class DeleteOrganizationResponse extends Schema.Class<DeleteOrganizationResponse>(
 	"DeleteOrganizationResponse",
 )({
 	deleted: Schema.Literal(true),
+	/** Integrations whose access Maple could not end at the vendor; absent when every one ended. */
+	incompleteTeardowns: Schema.optionalKey(Schema.Array(Schema.String)),
 }) {}
 
 export class OrganizationForbiddenError extends HttpTaggedError<OrganizationForbiddenError>()(
@@ -99,7 +102,8 @@ export class OrganizationsApiGroup extends HttpApiGroup.make("organizations")
 		}),
 	)
 	.prefix("/internal/organizations")
-	.middleware(SessionAuthorization) {}
+	.middleware(SessionAuthorization)
+	.annotate(EndpointAccess, handlerChecks("organization:manage")) {}
 
 export class CreateOrganizationRequest extends Schema.Class<CreateOrganizationRequest>(
 	"CreateOrganizationRequest",
@@ -130,7 +134,8 @@ export class OrganizationCreationApiGroup extends HttpApiGroup.make("organizatio
 		}),
 	)
 	.prefix("/internal/organizations")
-	.middleware(UserSessionAuthorization) {}
+	.middleware(UserSessionAuthorization)
+	.annotate(EndpointAccess, "personal") {}
 
 /**
  * Onboarding's region step, for an organization created without one. Once only, within a week of
@@ -147,4 +152,5 @@ export class OrganizationRegionApiGroup extends HttpApiGroup.make("organizationR
 		}),
 	)
 	.prefix("/internal/organizations")
-	.middleware(RegionlessSessionAuthorization) {}
+	.middleware(RegionlessSessionAuthorization)
+	.annotate(EndpointAccess, handlerChecks("organization:manage")) {}

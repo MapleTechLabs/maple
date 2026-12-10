@@ -4,7 +4,7 @@
  * `maple-onboard` skill. Nothing is installed; without a key the skill uses the
  * `MAPLE_TEST` sentinel and tells the user where to get a real one.
  */
-import { buttonVariants } from "@maple/views/ui/button.styles";
+import { buttonVariants } from "@maple/views/kit/button.styles";
 import * as m from "../paraglide/messages.js";
 import { brandMark, markColor, type BrandMarkId } from "../lib/brand-marks";
 
@@ -185,7 +185,6 @@ const CHECK_PATHS = ["M9.99999 18H10.01", "M12 16H12.01", "M7.99999 16H8.00999",
 	.agent-prompt__icon {
 		display: grid;
 		color: var(--muted-foreground);
-		transition: color 150ms ease;
 	}
 	.agent-prompt__icon svg {
 		grid-area: 1 / 1;

@@ -1,6 +1,6 @@
 import { END_USER_ID_MAX_LENGTH } from "@maple/domain/http"
 import { Option, String as Str } from "effect"
-import { fromString } from "foldkit/url"
+import { fromString } from "@/route/url"
 import { describe, expect, test } from "vitest"
 import { DATA_INTEGRATIONS } from "./data-integrations"
 import {
@@ -8,6 +8,7 @@ import {
 	flaggedRouteRedirect,
 	hrefOf,
 	routeRedirect,
+	scopedRoleRedirect,
 	securityRouteRedirect,
 	urlToAppRoute,
 } from "./index"
@@ -275,42 +276,79 @@ describe("routes", () => {
 		expect(routeRedirect(parse("/integrations?integration=chat-hazel"))).toEqual(Option.none())
 	})
 
-	test("an org outside the statusPages rollout is sent home from every status page route", () => {
-		for (const path of ["/status-pages", "/status-pages/new", "/status-pages/stp_abc"]) {
+	test("every org opens /product-analytics, with no rollout flag on", () => {
+		for (const path of ["/product-analytics", "/product-analytics?tab=funnels&timePreset=7d"]) {
 			expect(
 				flaggedRouteRedirect(parse(path), {
-					statusPages: false,
-					productAnalytics: true,
-					cloudSecurity: true,
+					llmEvals: false,
+					securityPosture: false,
+					alertFlows: false,
+					deployments: false,
+				}),
+			).toEqual(Option.none())
+		}
+	})
+
+	test("an org outside the llmEvals rollout is sent home from the Evals pages", () => {
+		for (const path of ["/agent-sessions/evals", "/agent-sessions/evals/faithfulness?failing=true"]) {
+			expect(
+				flaggedRouteRedirect(parse(path), {
+					llmEvals: false,
+					securityPosture: false,
+					alertFlows: false,
+					deployments: false,
 				}),
 			).toEqual(Option.some({ url: "/", isReplace: true }))
 			expect(
 				flaggedRouteRedirect(parse(path), {
-					statusPages: true,
-					productAnalytics: true,
-					cloudSecurity: true,
+					llmEvals: true,
+					securityPosture: false,
+					alertFlows: false,
+					deployments: false,
 				}),
 			).toEqual(Option.none())
 		}
-		expect(
-			flaggedRouteRedirect(parse("/services"), {
-				statusPages: false,
-				productAnalytics: false,
-				cloudSecurity: false,
-			}),
-		).toEqual(Option.none())
 	})
 
-	test("an org outside the productAnalytics rollout is sent home from /product-analytics", () => {
-		const flags = { statusPages: true, cloudSecurity: true }
-		for (const path of ["/product-analytics", "/product-analytics?tab=funnels&timePreset=7d"]) {
-			expect(flaggedRouteRedirect(parse(path), { ...flags, productAnalytics: false })).toEqual(
+	test("an org outside the alertFlows rollout is sent home from every Flows page", () => {
+		const flags = { llmEvals: true, securityPosture: true, deployments: true }
+		for (const path of [
+			"/alerts/flows",
+			"/alerts/flows/new?template=correlated-outage",
+			"/alerts/flows/aflow_5hJ2kVtQm8nXcR3yLpWz9A",
+			"/alerts/flows/runs/afrun_Bq7cN1vXk2mJ8sRtYw4LpE",
+		]) {
+			expect(flaggedRouteRedirect(parse(path), { ...flags, alertFlows: false })).toEqual(
 				Option.some({ url: "/", isReplace: true }),
 			)
-			expect(flaggedRouteRedirect(parse(path), { ...flags, productAnalytics: true })).toEqual(
-				Option.none(),
-			)
+			expect(flaggedRouteRedirect(parse(path), { ...flags, alertFlows: true })).toEqual(Option.none())
 		}
+	})
+
+	test("an org outside the deployments rollout is sent home from /deployments", () => {
+		const flags = { llmEvals: true, securityPosture: true, alertFlows: true }
+		for (const path of ["/deployments", "/deployments?id=depl_5hJ2kVtQm8nXcR3yLpWz9A"]) {
+			expect(flaggedRouteRedirect(parse(path), { ...flags, deployments: false })).toEqual(
+				Option.some({ url: "/", isReplace: true }),
+			)
+			expect(flaggedRouteRedirect(parse(path), { ...flags, deployments: true })).toEqual(Option.none())
+		}
+	})
+
+	test("the Flows pages each parse to their own route, not an Alerts section", () => {
+		expect(parse("/alerts/flows")._tag).toBe("AlertFlows")
+		expect(parse("/alerts/flows/new")._tag).toBe("AlertFlowNew")
+		expect(parse("/alerts/flows/runs/afrun_1")).toMatchObject({ _tag: "AlertFlowRun", runId: "afrun_1" })
+		expect(parse("/alerts/flows/aflow_1")).toMatchObject({ _tag: "AlertFlow", flowId: "aflow_1" })
+	})
+
+	test("the Evals list and an evaluator have their own paths under /agent-sessions", () => {
+		expect(parse("/agent-sessions/evals")._tag).toBe("AgentSessionEvals")
+		expect(parse("/agent-sessions/evals/answer%20relevance?failing=true")).toMatchObject({
+			_tag: "AgentSessionEvaluator",
+			name: "answer relevance",
+			search: { failing: true },
+		})
 	})
 
 	test("the budgets list and the budget editor have their own paths under /cost", () => {
@@ -324,21 +362,43 @@ describe("routes", () => {
 	})
 
 	test("every org opens the cost pages, with no rollout flag on", () => {
-		const off = { statusPages: false, productAnalytics: false, cloudSecurity: false }
+		const off = { llmEvals: false, securityPosture: false, alertFlows: false, deployments: false }
 		for (const path of ["/cost", "/cost?groupBy=region", "/cost/budgets", "/cost/budgets/new"]) {
 			expect(flaggedRouteRedirect(parse(path), off)).toEqual(Option.none())
 		}
 	})
 
-	test("an org outside the cloudSecurity rollout is sent home from the Cloud findings and their detail", () => {
-		const flags = { statusPages: true, productAnalytics: true }
+	test("the Secrets and Infrastructure as code pages need securityPosture, else open the code audit", () => {
+		for (const path of ["/security/secrets", "/security/iac"]) {
+			expect(
+				flaggedRouteRedirect(parse(path), {
+					llmEvals: false,
+					securityPosture: false,
+					alertFlows: false,
+					deployments: false,
+				}),
+			).toEqual(Option.some({ url: "/security/code", isReplace: true }))
+			expect(
+				flaggedRouteRedirect(parse(path), {
+					llmEvals: false,
+					securityPosture: true,
+					alertFlows: false,
+					deployments: false,
+				}),
+			).toEqual(Option.none())
+		}
+	})
+
+	test("every org opens the Cloud findings and their detail, with no rollout flag on", () => {
 		for (const path of ["/security/cloud?severity=critical", "/security/cloud/finding?id=f-1"]) {
-			expect(flaggedRouteRedirect(parse(path), { ...flags, cloudSecurity: false })).toEqual(
-				Option.some({ url: "/", isReplace: true }),
-			)
-			expect(flaggedRouteRedirect(parse(path), { ...flags, cloudSecurity: true })).toEqual(
-				Option.none(),
-			)
+			expect(
+				flaggedRouteRedirect(parse(path), {
+					llmEvals: false,
+					securityPosture: false,
+					alertFlows: false,
+					deployments: false,
+				}),
+			).toEqual(Option.none())
 		}
 	})
 
@@ -385,6 +445,43 @@ describe("routes", () => {
 			expect(securityRouteRedirect(parse(path), true)).toEqual(Option.none())
 		}
 		expect(securityRouteRedirect(parse("/services"), false)).toEqual(Option.none())
+	})
+
+	test("a role limited to namespaces opens its telemetry pages and its account, and is sent to Services from the rest", () => {
+		for (const path of [
+			"/services",
+			"/services/checkout-api",
+			"/traces",
+			"/traces/4bf92f3577b34da6a3ce929d0e0e4736",
+			"/logs",
+			"/account",
+			"/settings",
+			"/status-pages",
+			// The plan gate sends an org without a plan here: sending it back would loop.
+			"/quick-start",
+			"/select-plan",
+		]) {
+			expect(scopedRoleRedirect(parse(path), true)).toEqual(Option.none())
+		}
+		for (const path of [
+			"/",
+			"/metrics",
+			"/alerts",
+			"/errors",
+			"/dashboards",
+			"/service-map",
+			"/replays",
+			"/infra",
+			"/cost",
+			"/sources",
+			"/security",
+		]) {
+			expect(scopedRoleRedirect(parse(path), true)).toEqual(
+				Option.some({ url: "/services", isReplace: true }),
+			)
+			// Every other role opens them.
+			expect(scopedRoleRedirect(parse(path), false)).toEqual(Option.none())
+		}
 	})
 
 	test("a literal sibling wins over a param route", () => {
@@ -481,11 +578,6 @@ describe("routes", () => {
 
 	test("the code audit's old links open the same page under /security/code", () => {
 		const redirectOf = (path: string) => Option.map(routeRedirect(parse(path)), ({ url }) => url)
-		expect(redirectOf("/security")).toEqual(Option.some("/security/code"))
-		expect(redirectOf("/security/findings")).toEqual(Option.some("/security/code/findings"))
-		expect(redirectOf("/security/findings?status=%22all%22&q=%22tenant%22")).toEqual(
-			Option.some(hrefOf(AppRoute.SecurityCodeFindings({ search: { status: "all", q: "tenant" } }))),
-		)
 		expect(redirectOf("/security/runs?target=%22tgt_1%22")).toEqual(
 			Option.some(hrefOf(AppRoute.SecurityCodeRuns({ search: { target: "tgt_1" } }))),
 		)
@@ -499,6 +591,48 @@ describe("routes", () => {
 		)
 		expect(routeRedirect(parse("/security/code"))).toEqual(Option.none())
 		expect(routeRedirect(parse("/security/exposure"))).toEqual(Option.none())
+	})
+
+	test("/security opens All findings with the securityPosture rollout, the code audit without it", () => {
+		const on = { llmEvals: false, securityPosture: true, alertFlows: false, deployments: false }
+		const off = { ...on, securityPosture: false }
+		const urlOf = (path: string, flags: typeof on) =>
+			Option.map(flaggedRouteRedirect(parse(path), flags), ({ url }) => url)
+		expect(urlOf("/security", on)).toEqual(Option.some("/security/findings"))
+		expect(urlOf("/security", off)).toEqual(Option.some("/security/code"))
+		expect(parse("/security/findings?source=cloud&severity=high")).toEqual(
+			AppRoute.SecurityFindings({ search: { source: "cloud", severity: "high" } }),
+		)
+		expect(urlOf("/security/findings?source=cloud", on)).toEqual(Option.none())
+		// Outside the rollout the path is the code audit's old findings list, with what fits carried over.
+		expect(urlOf("/security/findings", off)).toEqual(Option.some("/security/code/findings"))
+		expect(urlOf("/security/findings?status=%22all%22&q=%22tenant%22&source=%22cloud%22", off)).toEqual(
+			Option.some(hrefOf(AppRoute.SecurityCodeFindings({ search: { status: "all", q: "tenant" } }))),
+		)
+		expect(securityRouteRedirect(parse("/security/findings"), false)).toEqual(
+			Option.some({ url: "/", isReplace: true }),
+		)
+	})
+
+	test("/security/compliance holds the framework and needs the securityPosture rollout", () => {
+		const on = { llmEvals: false, securityPosture: true, alertFlows: false, deployments: false }
+		const off = { ...on, securityPosture: false }
+		const urlOf = (path: string, flags: typeof on) =>
+			Option.map(flaggedRouteRedirect(parse(path), flags), ({ url }) => url)
+		expect(parse("/security/compliance?framework=%22iso27001%22")).toEqual(
+			AppRoute.SecurityCompliance({ search: { framework: "iso27001" } }),
+		)
+		expect(urlOf("/security/compliance", on)).toEqual(Option.none())
+		expect(urlOf("/security/compliance", off)).toEqual(Option.some("/security/code"))
+	})
+
+	test("/settings/ingestion keeps supported framework and setupTab params and drops unknown ones", () => {
+		expect(parse("/settings/ingestion?framework=browser&setupTab=agent")).toEqual(
+			AppRoute.Settings({ search: { tab: "ingestion", framework: "browser", setupTab: "agent" } }),
+		)
+		expect(parse("/settings/ingestion?framework=bogus&setupTab=unknown")).toEqual(
+			AppRoute.Settings({ search: { tab: "ingestion" } }),
+		)
 	})
 
 	test("an unknown path is NotFound", () => {

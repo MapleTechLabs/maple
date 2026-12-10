@@ -101,7 +101,7 @@ function serviceColor(name: string): string {
 				const colorVar = serviceColor(r.service);
 				return (
 					<div
-						class="waterfall-row hover:bg-bg-elevated/40 cursor-default transition-colors"
+						class="waterfall-row hover:bg-bg-elevated/40 cursor-default"
 						data-row-index={i}
 						data-span-id={r.id}
 						data-service={r.service}
@@ -127,7 +127,7 @@ function serviceColor(name: string): string {
 				);
 			})}
 		</div>
-		<div class="px-3.5 py-2.5 border-t border-border bg-bg-elevated text-[10px] uppercase tracking-wider text-fg-muted flex justify-between">
+		<div class="px-3.5 py-2.5 border-t border-border bg-bg-elevated text-[10px] uppercase tracking-caption text-fg-muted flex justify-between">
 			<span>{rows.length} spans · {totalMs}ms wall</span>
 			<span>queried 12.8B rows in 198ms</span>
 		</div>

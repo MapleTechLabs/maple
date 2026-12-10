@@ -33,6 +33,7 @@ import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { ChatMessage, ChatToolCall } from "@maple/domain/chat-session"
 import { PermissionRule } from "@maple/domain/permission"
+import * as Policy from "@maple/domain/policy"
 import {
 	GitCommitSha,
 	OrgId,
@@ -71,7 +72,7 @@ import { AGENTS, type AgentDefinition } from "../src/chat/agents"
 import { makeAutonomousOutcome } from "../src/chat/autonomous-outcome"
 import { type PhaseTurn, runAutonomousPhases } from "../src/chat/autonomous-phases"
 import type { ChatTurnEvent } from "../src/chat/events"
-import { PR_REVIEW_RULESET, PR_REVIEW_TOOLS } from "../src/chat/permissions"
+import { PR_REVIEW_RULESETS, PR_REVIEW_TOOLS } from "../src/chat/permissions"
 import { normalizeArguments, argumentWarnings } from "../src/mcp/lib/decode-issues"
 import { makeChildFindings } from "../src/chat/review/child-findings"
 import { makeReviewCoverage } from "../src/chat/review/coverage"
@@ -88,7 +89,7 @@ import {
 	renderPullRequestContext,
 } from "../src/mcp/tools/pull-request"
 import type { McpToolResult } from "../src/mcp/tools/types"
-import { layerLlm, loadLlmSettings, resolveReviewModel, type ResolvedModel } from "../src/platform/Llm"
+import { layerLlm, loadLlmSettings, resolveReviewModel, type ResolvedModel } from "@maple/ai-platform/llm"
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url))
 
@@ -865,7 +866,8 @@ interface ToolRecord {
 	readonly id: string
 	readonly name: string
 	readonly input: unknown
-	output?: string
+	/** Undefined when the tool's output could not be rendered. */
+	output?: string | undefined
 	isError?: boolean
 }
 
@@ -987,6 +989,7 @@ export const reviewLocally = async (
 		orgId,
 		userId: Schema.decodeSync(UserId)("internal-service"),
 		roles: [],
+		permissions: Policy.grantsOf([]),
 		authMode: "self_hosted",
 	}
 	const env = { ...process.env }
@@ -997,6 +1000,7 @@ export const reviewLocally = async (
 	const model =
 		injected.model ??
 		resolveReviewModel(settings, { surface: "chat", orgId, sessionId, turnId: messageId })
+	const rules = readRules(clone.dir, pr.base.sha)
 	const kickoff = buildReviewKickoff({
 		repository,
 		number: args.number,
@@ -1010,7 +1014,10 @@ export const reviewLocally = async (
 		fork:
 			pr.head.repo !== null && Str.toLowerCase(pr.head.repo.full_name) !== Str.toLowerCase(repository),
 		body: pr.body,
-		rules: readRules(clone.dir, pr.base.sha),
+		...(rules === undefined ? undefined : { rules }),
+		// A local run posts nothing, so it reads what a private repository's review reads.
+		isPrivate: true,
+		mapleTools: true,
 	})
 	const { executor, cleanup: removeWorktrees } = makeExecutor({
 		repository,
@@ -1020,7 +1027,7 @@ export const reviewLocally = async (
 		dir: clone.dir,
 		headSha: pr.head.sha,
 		allowExec: args.allowExec,
-		historical: args.historical,
+		...(args.historical === undefined ? undefined : { historical: args.historical }),
 	})
 
 	const tools: Array<ToolRecord> = []
@@ -1072,6 +1079,7 @@ export const reviewLocally = async (
 		ledger: makeReviewLedger(),
 		childFindings: makeChildFindings(),
 	}
+	const NO_EXEC = new PermissionRule({ tool: "sandbox_exec", action: "deny" })
 	const agent: AgentDefinition = {
 		...AGENTS["pr-review"],
 		...(promptOverride === undefined ? undefined : { prompt: promptOverride }),
@@ -1079,10 +1087,10 @@ export const reviewLocally = async (
 		// trying it spends its consecutive-failure allowance on nothing.
 		...(args.historical === true
 			? {
-					autonomousPermission: [
-						...PR_REVIEW_RULESET,
-						new PermissionRule({ tool: "sandbox_exec", action: "deny" }),
-					],
+					autonomousPermission: {
+						public: [...PR_REVIEW_RULESETS.public, NO_EXEC],
+						private: [...PR_REVIEW_RULESETS.private, NO_EXEC],
+					},
 				}
 			: undefined),
 	}
@@ -1096,7 +1104,7 @@ export const reviewLocally = async (
 			sessionId,
 			messageId,
 			tenant,
-			origin: { kind: "autonomous" },
+			origin: { kind: "autonomous", repository: "private" },
 			toolExecutor: executor,
 			model,
 			...(completion === undefined ? undefined : { completion }),
@@ -1287,6 +1295,8 @@ export const reviewLocally = async (
 		// Each run is its own review, so a posted run gets a comment of its own.
 		reviewId: Schema.decodeSync(PrReviewId)(randomUUID()),
 		repositoryUrl: `https://github.com/${repository}`,
+		// A local run has no warehouse attached, so its report carries no telemetry to hide.
+		isPrivate: true,
 		number: args.number,
 		headSha: pr.head.sha,
 		report,

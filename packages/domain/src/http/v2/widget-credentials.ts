@@ -1,11 +1,15 @@
 import { HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api"
 import { Schema } from "effect"
 import { ApiKeyPersistenceError } from "../api-keys"
+import {
+	DeviceCredentialSessionRequiredError,
+	DeviceInstallationInUseError,
+} from "../device-credentials"
 import { OrgId } from "@maple/primitives"
 import { AuthorizationV2 } from "./auth"
 import { wireExample, Timestamp } from "./envelopes"
 import { publicError } from "./public-error"
-import { AnalystAccess } from "../analyst-access"
+import { EndpointAccess, requires } from "../endpoint-access"
 
 /**
  * The credential a device's Home Screen widgets fetch with.
@@ -83,7 +87,7 @@ export const V2WidgetCredential = Schema.Struct({
 		}),
 	],
 })
-export type V2WidgetCredential = Schema.Schema.Type<typeof V2WidgetCredential>
+export type V2WidgetCredential = typeof V2WidgetCredential.Type
 
 export const V2WidgetCredentialDeleteResponse = Schema.Struct({
 	object: Schema.Literal("widget_credential"),
@@ -98,9 +102,13 @@ export class V2WidgetCredentialsApiGroup extends HttpApiGroup.make("widgetCreden
 		HttpApiEndpoint.put("mint", "/:installation_id", {
 			params: { installation_id: InstallationId },
 			success: V2WidgetCredential,
-			error: [publicError(ApiKeyPersistenceError)],
+			error: [
+				publicError(DeviceCredentialSessionRequiredError),
+				publicError(DeviceInstallationInUseError),
+				publicError(ApiKeyPersistenceError),
+			],
 		})
-			.annotate(AnalystAccess, "personal")
+			.annotate(EndpointAccess, requires("devices:connect"))
 			.annotateMerge(
 				OpenApi.annotations({
 					identifier: "mintWidgetCredential",
@@ -114,9 +122,9 @@ export class V2WidgetCredentialsApiGroup extends HttpApiGroup.make("widgetCreden
 		HttpApiEndpoint.delete("revoke", "/:installation_id", {
 			params: { installation_id: InstallationId },
 			success: V2WidgetCredentialDeleteResponse,
-			error: [publicError(ApiKeyPersistenceError)],
+			error: [publicError(DeviceCredentialSessionRequiredError), publicError(ApiKeyPersistenceError)],
 		})
-			.annotate(AnalystAccess, "personal")
+			.annotate(EndpointAccess, "personal")
 			.annotateMerge(
 				OpenApi.annotations({
 					identifier: "revokeWidgetCredential",

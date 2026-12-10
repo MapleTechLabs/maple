@@ -5,13 +5,17 @@ import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
 import { makeResolveTenant } from "@maple/auth"
 import { annotateAuthSpan } from "@maple/backend/services/auth/auth-span"
 import { CurrentAuditActor } from "@maple/backend/services/auth/audit-actor"
+import { recordImpersonation } from "@maple/backend/services/auth/impersonation-audit"
 import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
-import { recordApiDenial } from "@maple/backend/services/auth/audit-denial"
-import { withAuditedRead } from "@maple/backend/services/audit/audit-access"
+import { recordAccessDenial } from "@maple/backend/services/auth/audit-denial"
+import { type AuditedReadSubject, withAuditedRead } from "@maple/backend/services/audit/audit-access"
 import { Env } from "@maple/backend/platform/Env"
 import { OrganizationRegionService } from "@maple/backend/services/org/OrganizationRegionService"
 import { API_KEY_DEFAULT_ROLES, getBearerToken } from "./bearer-token"
-import { checkAnalystAccess } from "./analyst-gate"
+import { watchHandlerAccess } from "./access-span"
+import { checkEndpointAccess } from "./endpoint-gate"
+import { provideRequestTenant } from "./request-tenant"
+import { OrgMembershipService } from "./OrgMembershipService"
 
 export const ApiAuthorizationLive = Layer.effect(
 	CurrentTenant.Authorization,
@@ -20,7 +24,9 @@ export const ApiAuthorizationLive = Layer.effect(
 		const apiKeys = yield* ApiKeysService
 		const audit = yield* AuditLogService
 		const regions = yield* OrganizationRegionService
-		const resolveTenant = makeResolveTenant(env)
+		// Looks up an `org:custom` session's permissions; the header stays refused here.
+		const membership = yield* OrgMembershipService
+		const resolveTenant = makeResolveTenant(env, { customRoleDirectory: membership.verify })
 
 		return CurrentTenant.Authorization.of({
 			bearer: (httpEffect, options) =>
@@ -44,22 +50,25 @@ export const ApiAuthorizationLive = Layer.effect(
 						// successes: a key probing a surface it is not valid for is
 						// exactly what the audit log exists to surface. This layer has
 						// no rate limiter, so coalescing is what bounds the volume.
-						const recordDenied = (denialReason: string) =>
-							recordApiDenial(audit, request, {
-								orgId: resolved.orgId,
+						const caller: AuditedReadSubject = {
+							orgId: resolved.orgId,
+							actor: {
+								type: "api_key",
 								userId: resolved.userId,
 								apiKeyId: resolved.keyId,
-								apiKeyName: resolved.name,
-								denialReason,
-							})
+								label: resolved.name,
+							},
+							source: "api",
+						}
+						const recordDenied = recordAccessDenial(audit, request, caller)
 						if (resolved.kind !== "standard") {
-							yield* recordDenied("This API key is only valid for the MCP server")
+							yield* recordDenied({ message: "This API key is only valid for the MCP server" })
 							return yield* new UnauthorizedError({
 								message: "This API key is only valid for the MCP server",
 							})
 						}
 						if (resolved.scopes !== null) {
-							yield* recordDenied("Restricted API keys must use the /v2 API")
+							yield* recordDenied({ message: "Restricted API keys must use the /v2 API" })
 							return yield* new UnauthorizedError({
 								message: "Restricted API keys must use the /v2 API",
 							})
@@ -73,29 +82,23 @@ export const ApiAuthorizationLive = Layer.effect(
 							orgId: resolved.orgId,
 							userId: resolved.userId,
 							roles: resolved.roles ?? API_KEY_DEFAULT_ROLES,
+							permissions: resolved.permissions,
+							...(resolved.namespaces !== undefined
+								? { namespaces: resolved.namespaces }
+								: undefined),
 							authMode: "self_hosted",
 						})
-						yield* checkAnalystAccess(tenant.roles, options).pipe(
-							Effect.tapError((error) => recordDenied(error.message)),
-						)
+						yield* checkEndpointAccess(tenant.permissions, options, recordDenied)
 						return yield* httpEffect.pipe(
-							Effect.provideService(CurrentTenant.Context, tenant),
+							watchHandlerAccess(options, recordDenied),
+							provideRequestTenant(tenant),
 							Effect.provideService(CurrentAuditActor, {
 								type: "api_key",
 								apiKeyId: resolved.keyId,
 								label: resolved.name,
 								source: "api",
 							}),
-							withAuditedRead(audit, request, options, {
-								orgId: resolved.orgId,
-								actor: {
-									type: "api_key",
-									userId: resolved.userId,
-									apiKeyId: resolved.keyId,
-									label: resolved.name,
-								},
-								source: "api",
-							}),
+							withAuditedRead(audit, request, options, caller),
 						)
 					}
 
@@ -103,15 +106,22 @@ export const ApiAuthorizationLive = Layer.effect(
 					yield* annotateAuthSpan("session", { orgId: tenant.orgId, userId: tenant.userId })
 					// API keys are minted per instance; only a session can name an org from elsewhere.
 					yield* regions.ensureServedHere(tenant.orgId)
-					yield* checkAnalystAccess(tenant.roles, options)
+					yield* recordImpersonation(audit, request, tenant, "dashboard")
+					const caller: AuditedReadSubject = {
+						orgId: tenant.orgId,
+						actor: { type: "user", userId: tenant.userId },
+						source: "dashboard",
+						...(tenant.impersonation !== undefined
+							? { impersonation: tenant.impersonation }
+							: undefined),
+					}
+					const recordDenied = recordAccessDenial(audit, request, caller)
+					yield* checkEndpointAccess(tenant.permissions, options, recordDenied)
 					return yield* httpEffect.pipe(
-						Effect.provideService(CurrentTenant.Context, new CurrentTenant.TenantSchema(tenant)),
+						watchHandlerAccess(options, recordDenied),
+						provideRequestTenant(new CurrentTenant.TenantSchema(tenant)),
 						Effect.provideService(CurrentAuditActor, { type: "user", source: "dashboard" }),
-						withAuditedRead(audit, request, options, {
-							orgId: tenant.orgId,
-							actor: { type: "user", userId: tenant.userId },
-							source: "dashboard",
-						}),
+						withAuditedRead(audit, request, options, caller),
 					)
 				}),
 		})

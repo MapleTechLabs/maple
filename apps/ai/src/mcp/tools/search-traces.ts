@@ -55,7 +55,9 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 			limit: P.limit({ default: 20, max: 200, noun: "traces" }),
 		}),
 		aliases: P.SERVICE_ALIASES,
+		untrustedOutput: true,
 		hints: { readOnly: true },
+		permission: "telemetry:read",
 		phrases: ["Searching traces", "Looking through traces"],
 		handler: Effect.fn("McpTool.searchTraces")(function* (params) {
 			const { st, et } = yield* WINDOW.resolve(params, "search_traces")
@@ -92,23 +94,48 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 				withTenantExecutor(
 					searchTraces({
 						timeRange: { startTime: st, endTime: et },
-						service: params.service,
-						spanName: params.span_name,
-						spanNameMatchMode: spanNameMatch,
-						environment: params.environment,
-						hasError: params.has_error,
-						minDurationMs: params.min_duration_ms,
-						maxDurationMs: params.max_duration_ms,
-						httpMethod: params.http_method,
-						traceId: params.trace_id,
-						attributeFilters:
-							params.attribute_key && !resourceKey
-								? [{ key: params.attribute_key, value: params.attribute_value ?? "" }]
-								: undefined,
-						resourceAttributeFilter:
-							params.attribute_key && params.attribute_value !== undefined && resourceKey
-								? { key: params.attribute_key, value: params.attribute_value }
-								: undefined,
+						...(params.service === undefined ? undefined : { service: params.service }),
+						...(params.span_name === undefined ? undefined : { spanName: params.span_name }),
+						...(spanNameMatch === undefined ? undefined : { spanNameMatchMode: spanNameMatch }),
+						...(params.environment === undefined
+							? undefined
+							: { environment: params.environment }),
+						...(params.has_error === undefined ? undefined : { hasError: params.has_error }),
+						...(params.min_duration_ms === undefined
+							? undefined
+							: { minDurationMs: params.min_duration_ms }),
+						...(params.max_duration_ms === undefined
+							? undefined
+							: { maxDurationMs: params.max_duration_ms }),
+						...(params.http_method === undefined
+							? undefined
+							: { httpMethod: params.http_method }),
+						...(params.trace_id === undefined ? undefined : { traceId: params.trace_id }),
+						...(params.attribute_key && !resourceKey
+							? {
+									attributeFilters: [
+										params.attribute_value === undefined
+											? {
+													key: params.attribute_key,
+													value: "",
+													mode: "exists" as const,
+												}
+											: {
+													key: params.attribute_key,
+													value: params.attribute_value,
+													mode: "equals" as const,
+												},
+									],
+								}
+							: undefined),
+						...(params.attribute_key && params.attribute_value !== undefined && resourceKey
+							? {
+									resourceAttributeFilter: {
+										key: params.attribute_key,
+										value: params.attribute_value,
+									},
+								}
+							: undefined),
 						rootOnly,
 						limit: params.limit,
 						offset: params.offset,
@@ -125,7 +152,8 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 				firstMatch === "exact" &&
 				params.span_name_match === undefined &&
 				params.offset === 0 &&
-				first.spans.length === 0
+				first.spans.length === 0 &&
+				!first.pagination.hasMore
 			const result = fallBack ? yield* search("contains") : first
 			const spanNameMatch = fallBack ? "contains" : firstMatch
 			yield* Effect.annotateCurrentSpan({
@@ -137,7 +165,7 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 			yield* Effect.annotateCurrentSpan("result.rowCount", spans.length)
 			const hasMore = result.pagination.hasMore
 			const emptyHints =
-				spans.length === 0 && params.offset === 0
+				spans.length === 0 && !hasMore && params.offset === 0
 					? yield* emptyResultHints(
 							{
 								service: params.service,
@@ -156,7 +184,9 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 					offset: params.offset,
 					limit: params.limit,
 					hasMore,
-					...(hasMore ? { nextOffset: params.offset + spans.length } : undefined),
+					...(hasMore
+						? { nextOffset: result.pagination.nextOffset ?? params.offset + spans.length }
+						: undefined),
 				},
 				// No spanCount: these rows read one span per trace and cannot count the rest.
 				traces: Arr.map(spans, (s) => ({
@@ -234,7 +264,47 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 								`Only ${output.coveredFrom} to ${output.timeRange.end} was searched: the earlier part did not finish within the query limits. Set \`service\` or query the earlier part with its own end_time.`,
 							],
 						}
+			const nextOffset = pagination?.nextOffset
+			const nextPage =
+				nextOffset === undefined
+					? undefined
+					: doc.next(
+							"search_traces",
+							{
+								start_time: output.timeRange.start,
+								end_time: output.timeRange.end,
+								service: filters.service,
+								environment: filters.environment,
+								has_error: filters.hasError,
+								min_duration_ms: filters.minDurationMs,
+								max_duration_ms: filters.maxDurationMs,
+								http_method: filters.httpMethod,
+								span_name: filters.spanName,
+								span_name_match: filters.spanNameMatch,
+								trace_id: filters.traceId,
+								attribute_key: filters.attributeKey,
+								attribute_value: filters.attributeValue,
+								root_only: filters.rootOnly ? true : undefined,
+								limit: pagination?.limit,
+								offset: nextOffset,
+							},
+							"the next page",
+						)
 			if (output.traces.length === 0) {
+				if (pagination?.hasMore && nextPage !== undefined) {
+					return {
+						title,
+						scope,
+						blocks: [],
+						...partial,
+						truncation: {
+							shown: 0,
+							noun,
+							next: nextPage,
+						},
+						next: [nextPage],
+					}
+				}
 				return {
 					title,
 					scope,
@@ -250,7 +320,6 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 					},
 				}
 			}
-			const nextOffset = pagination?.nextOffset
 			return {
 				title,
 				scope,
@@ -289,34 +358,13 @@ export function registerSearchTracesTool(server: McpToolRegistrar) {
 								]),
 							),
 				],
-				...(nextOffset === undefined
+				...(nextPage === undefined
 					? undefined
 					: {
 							truncation: {
 								shown: output.traces.length,
 								noun,
-								next: doc.next(
-									"search_traces",
-									{
-										start_time: output.timeRange.start,
-										end_time: output.timeRange.end,
-										service: filters.service,
-										environment: filters.environment,
-										has_error: filters.hasError,
-										min_duration_ms: filters.minDurationMs,
-										max_duration_ms: filters.maxDurationMs,
-										http_method: filters.httpMethod,
-										span_name: filters.spanName,
-										span_name_match: filters.spanNameMatch,
-										trace_id: filters.traceId,
-										attribute_key: filters.attributeKey,
-										attribute_value: filters.attributeValue,
-										root_only: filters.rootOnly ? true : undefined,
-										limit: pagination?.limit,
-										offset: nextOffset,
-									},
-									"the next page",
-								),
+								next: nextPage,
 							},
 						}),
 				next: [

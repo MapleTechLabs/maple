@@ -18,6 +18,7 @@
  * cover before and are cheap now.
  */
 import type { ChatBlock } from "@maple/chat-platform"
+import type { EmailBrand } from "@maple/email/brand"
 import type {
 	AlertDeliveryFailure,
 	AlertDestinationId,
@@ -36,6 +37,8 @@ export interface RenderInput<Config> {
 	readonly config: Config
 	readonly context: DispatchContext
 	readonly linkUrl: string
+	/** The org's product, as its links read ("Open in Maple"). */
+	readonly productName: string
 	/** The alert rule's page. No button links it; PagerDuty's `custom_details` carry it. */
 	readonly chatUrl: string
 	/**
@@ -199,7 +202,17 @@ export interface LinearDeliveryPort {
 	readonly features: (orgId: OrgId) => Effect.Effect<LinearFeatureSwitches, AlertDeliveryFailure>
 }
 
+/**
+ * Bounds one outbound send step by the delivery's claim: the step does not start, or is interrupted,
+ * once the worker can no longer be sure it still holds the row. The identity outside a claimed delivery.
+ */
+export type WithinLease = <A, R>(
+	effect: Effect.Effect<A, AlertDeliveryFailure, R>,
+) => Effect.Effect<A, AlertDeliveryFailure, R>
+
 export interface EffectTransportDeps {
+	/** The org's product, for what an email is branded as; Maple when absent. */
+	readonly brand?: EmailBrand
 	readonly sendEmail: (
 		to: string,
 		subject: string,

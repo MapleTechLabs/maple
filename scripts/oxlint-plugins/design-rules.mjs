@@ -66,6 +66,8 @@ const SHADOW_TOKENS = new Set([
 	"overflow-up",
 	"rule-bottom",
 	"backdrop-below",
+	"float",
+	"key",
 	"none",
 ])
 const INSET_SHADOW_TOKENS = new Set(["highlight", "pressed", "none"])
@@ -83,7 +85,7 @@ const isRawShadow = (token) => {
 const noRawShadow = ratcheted("no-raw-shadow", {
 	description: "Depth comes from surfaces, the hairline and the shadow tokens.",
 	message:
-		"`{{token}}` is not a shadow token. Use `shadow-raised`, `shadow-popup`, `shadow-control`, `shadow-accent-start`, `shadow-overflow-up`, `shadow-rule-bottom` or `shadow-backdrop-below` (inset: `inset-shadow-highlight`, `inset-shadow-pressed`). A shadow's colour is part of its token; a new depth gets a new token in tokens.css.",
+		"`{{token}}` is not a shadow token. Use `shadow-raised`, `shadow-popup`, `shadow-float`, `shadow-control`, `shadow-accent-start`, `shadow-overflow-up`, `shadow-rule-bottom`, `shadow-backdrop-below` or `shadow-key` (inset: `inset-shadow-highlight`, `inset-shadow-pressed`). A shadow's colour is part of its token; a new depth gets a new token in tokens.css.",
 	collect: (_context, push) =>
 		classStrings((node, tokens) => {
 			for (const token of tokens) if (isRawShadow(splitToken(token).utility)) push(node, { token })
@@ -120,8 +122,7 @@ const instantState = {
 		docs: { description: "Hover and press land in the frame they happen; only movement eases." },
 		messages: {
 			bad: "`{{token}}` eases a colour on a string with hover or press states. State is instant: drop it, and transition only properties that move (opacity, translate, scale, rotate, size).",
-			color:
-				"`{{token}}` eases a colour. A colour changes with state (a parent's hover, selection, focus, open), and state is instant: drop it, and transition only properties that move (opacity, translate, scale, rotate, size).",
+			color: "`{{token}}` eases a colour. A colour changes with state (a parent's hover, selection, focus, open), and state is instant: drop it, and transition only properties that move (opacity, translate, scale, rotate, size).",
 		},
 	},
 	create(context) {
@@ -129,15 +130,12 @@ const instantState = {
 			const parsed = tokens.map(splitToken)
 			const interactive = parsed.some(isInteractive)
 			parsed.forEach(({ variants, utility }, i) => {
-				if (variants.length > 0) return
 				const list = /^transition-\[([^\]]+)\]$/.exec(utility)
 				const props = list === null ? [] : list[1].split(",")
-				if (
-					utility === "transition-colors" ||
-					props.some((prop) => EASED_COLOR_PROPS.has(prop))
-				)
+				if (utility === "transition-colors" || props.some((prop) => EASED_COLOR_PROPS.has(prop)))
 					context.report({ node, messageId: "color", data: { token: tokens[i] } })
 				else if (
+					variants.length === 0 &&
 					interactive &&
 					(utility === "transition" ||
 						utility === "transition-shadow" ||
@@ -239,19 +237,66 @@ const singleTooltipDelay = {
 		return {
 			CallExpression(node) {
 				const callee = node.callee
+				const isFoldkitInit =
+					callee.type === "MemberExpression" &&
+					callee.object.type === "Identifier" &&
+					callee.object.name === "Tooltip" &&
+					callee.property.name === "init"
+				if (isFoldkitInit) {
+					for (const argument of node.arguments) {
+						if (argument.type !== "ObjectExpression") continue
+						for (const property of argument.properties)
+							if (property.type === "Property" && property.key.name === "openDelayMs")
+								context.report({ node: property, messageId: "bad" })
+					}
+					return
+				}
+				if (callee.type !== "Identifier" || callee.name !== "Tooltip") return
+				const options = node.arguments[1]
+				if (options?.type !== "ObjectExpression") return
+				const propsProperty = options.properties.find(
+					(property) => property.type === "Property" && property.key.name === "props",
+				)
+				if (propsProperty?.value?.type !== "ObjectExpression") return
+				for (const property of propsProperty.value.properties)
+					if (property.type === "Property" && property.key.name === "openDelayMs")
+						context.report({ node: property, messageId: "bad" })
+			},
+		}
+	},
+}
+
+// Every page with unsaved edits shows the same pill, built in one place.
+const SAVE_BAR_HOME = "apps/web/src/kit/SaveBar.ts"
+
+const oneSaveBar = {
+	meta: {
+		type: "problem",
+		docs: { description: "An unsaved-changes bar is the kit `saveBar`." },
+		messages: {
+			bad: "Show unsaved edits with `SaveBar` (`apps/web/src/kit/SaveBar.ts`), not an `actionBar` of your own: `changeCount`, `context` and `saveLabel` cover the variations, so every page shows the same pill.",
+		},
+	},
+	create(context) {
+		if ((context.filename ?? context.getFilename()).replaceAll("\\", "/").endsWith(SAVE_BAR_HOME))
+			return {}
+		return {
+			CallExpression(node) {
 				if (
-					callee.type !== "MemberExpression" ||
-					callee.object.type !== "Identifier" ||
-					callee.object.name !== "Tooltip" ||
-					callee.property.name !== "init"
+					node.callee.type !== "Identifier" ||
+					(node.callee.name !== "actionBar" && node.callee.name !== "ActionBar")
 				)
 					return
-				for (const argument of node.arguments) {
-					if (argument.type !== "ObjectExpression") continue
-					for (const property of argument.properties)
-						if (property.type === "Property" && property.key.name === "openDelayMs")
-							context.report({ node: property, messageId: "bad" })
-				}
+				const options = node.arguments[1]
+				if (options?.type !== "ObjectExpression") return
+				for (const property of options.properties)
+					if (
+						property.type === "Property" &&
+						property.key.name === "label" &&
+						property.value.type === "Literal" &&
+						property.value.value === "Unsaved changes"
+					)
+						context.report({ node, messageId: "bad" })
 			},
 		}
 	},
@@ -279,7 +324,11 @@ const noDimmedIcon = {
 				}
 			}),
 			CallExpression(node) {
-				if (node.callee.type !== "Identifier" || node.callee.name !== "icon") return
+				if (
+					node.callee.type !== "Identifier" ||
+					(node.callee.name !== "icon" && node.callee.name !== "Icon")
+				)
+					return
 				const options = node.arguments[2]
 				if (options?.type !== "ObjectExpression") return
 				for (const property of options.properties) {
@@ -341,6 +390,38 @@ const trackingTokens = tokenRule(
 	({ utility }) => /^tracking-(wide|wider|widest)$/.test(utility),
 )
 
+const MONO_NUMBERS_MESSAGE =
+	"Numbers are Geist + tabular-nums; mono is for machine text. A count, duration, percentage, byte size or money value drops `font-mono` (`mono`); an id, version, hash or log timestamp keeps mono and drops `tabular-nums` (`numeric`), which mono digits never need."
+const isTrue = (property, name) =>
+	property.type === "Property" &&
+	!property.computed &&
+	(property.key.type === "Identifier" ? property.key.name === name : property.key.value === name) &&
+	property.value.type === "Literal" &&
+	property.value.value === true
+
+/** `font-mono` with `tabular-nums` (or `mono` with `numeric` on `typography`) sets a number in mono. */
+const noMonoNumbers = {
+	meta: {
+		type: "problem",
+		docs: { description: "Numbers are set in Geist." },
+		messages: { bad: MONO_NUMBERS_MESSAGE },
+	},
+	create(context) {
+		const utilities = (tokens) => new Set(tokens.map((token) => splitToken(token).utility))
+		return {
+			...classStrings((node, tokens) => {
+				const found = utilities(tokens)
+				if (found.has("font-mono") && found.has("tabular-nums"))
+					context.report({ node, messageId: "bad" })
+			}),
+			ObjectExpression(node) {
+				const has = (name) => node.properties.some((property) => isTrue(property, name))
+				if (has("mono") && has("numeric")) context.report({ node, messageId: "bad" })
+			},
+		}
+	},
+}
+
 const fontWeightScale = tokenRule(
 	"Weights come from the type scale: normal, medium, semibold.",
 	"`{{token}}` is off the weight scale. Use `font-normal`, `font-medium` or `font-semibold` (the `typography` `weight` option).",
@@ -398,10 +479,8 @@ const surfaceWashes = {
 		type: "problem",
 		docs: { description: "Neutral washes and hover fills are the surface tokens." },
 		messages: {
-			alpha:
-				"`{{token}}` hand-picks a neutral wash. Use `bg-surface-faint`, `bg-surface-sunken` or `bg-surface-strong`; they read the same on any surface.",
-			hover:
-				"`{{token}}` is not a hover fill. A row, list item or chip hovers `bg-surface-sunken` (`bg-surface-strong` on an already sunken chip); a control's hover belongs to its kit component (`button` ghost).",
+			alpha: "`{{token}}` hand-picks a neutral wash. Use `bg-surface-faint`, `bg-surface-sunken` or `bg-surface-strong`; they read the same on any surface.",
+			hover: "`{{token}}` is not a hover fill. A row, list item or chip hovers `bg-surface-sunken` (`bg-surface-strong` on an already sunken chip); a control's hover belongs to its kit component (`button` ghost).",
 		},
 		schema: [
 			{
@@ -437,8 +516,7 @@ const focusRing = {
 		type: "problem",
 		docs: { description: "Focus draws one ring: solid `ring-ring`, or the input halo." },
 		messages: {
-			alpha:
-				"`{{token}}` hand-picks a focus ring alpha. A focus ring is solid `ring-ring` (`ring-1`/`ring-2`); an input's soft halo is `ring-[3px] ring-ring/24` with `border-ring`.",
+			alpha: "`{{token}}` hand-picks a focus ring alpha. A focus ring is solid `ring-ring` (`ring-1`/`ring-2`); an input's soft halo is `ring-[3px] ring-ring/24` with `border-ring`.",
 			halo: "`{{token}}` is the input halo, which is too faint to show focus alone. Add `{{border}}` (a bordered input), or use the solid `ring-2 ring-ring` (anything else).",
 		},
 	},
@@ -499,6 +577,7 @@ export const designRules = {
 	"hover-edge": hoverEdge,
 	"font-weight-scale": fontWeightScale,
 	"no-legacy-utility": noLegacyUtility,
+	"no-mono-numbers": noMonoNumbers,
 	"no-off-grid-spacing": noOffGridSpacing,
 	"no-unknown-color-token": noUnknownColorToken,
 	"surface-washes": surfaceWashes,
@@ -509,6 +588,7 @@ export const designRules = {
 	"no-dimmed-icon": noDimmedIcon,
 	"no-raw-shadow": noRawShadow,
 	"no-transition-all": noTransitionAll,
+	"one-save-bar": oneSaveBar,
 	"single-tooltip-delay": singleTooltipDelay,
 	"tone-alpha-steps": toneAlphaSteps,
 }

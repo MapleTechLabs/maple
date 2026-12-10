@@ -7,6 +7,9 @@ import {
 	CurrentTenant,
 	MapleInternalApi,
 	RawSqlExecuteResponse,
+	PromqlDiscoverResponse,
+	PromqlExecuteResponse,
+	QueryEngineValidationError,
 	SpanHierarchyResponse,
 	ProfileSampleTypesResponse,
 	ProfileStacksResponse,
@@ -84,6 +87,8 @@ import {
 	ListLogsResponse,
 	GetLogResponse,
 	ListMetricsResponse,
+	MetricDistributionResponse,
+	MetricExemplarsResponse,
 	MetricsSummaryResponse,
 	InfraPresenceResponse,
 	InfraSurfaceLiteral,
@@ -146,22 +151,26 @@ import { AWS_INFRA_KIND_IDS, AWS_INFRA_KINDS } from "@maple/domain/aws-infra"
 import { GCP_INFRA_SERVICE_IDS, gcpInfraMetrics } from "@maple/domain/gcp-infra"
 import { SESSION_LIVE_WINDOW_SECONDS } from "@maple/domain/query-engine"
 import { isAiContentFormat } from "@maple/domain/ai-traffic"
-import { DateTime, Duration, Effect, Option, Order, Schema, Array as Arr } from "effect"
+import { DateTime, Duration, Effect, Option, Order, Schema, Array as Arr, Record as Rec } from "effect"
 import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
 import {
 	isMissingAwsMetricsHourly,
+	isMissingInfraMetricsHourly,
 	isMissingProductEvents,
 	isMissingServiceEndpointDetails,
+	isMissingServiceIdentityColumns,
 	isMissingServiceMapDbEdgesMinutely,
 } from "@maple/backend/services/warehouse/missing-table"
 import type { QueryEngineDirectError } from "@maple/query-engine/runtime"
 import { makeRunAuditedRawSql } from "@maple/backend/services/warehouse/audited-raw-sql"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { PromqlQueryService } from "@maple/backend/services/promql/PromqlQueryService"
 import {
 	alignServiceApiBucketSeconds,
 	CH,
 	formatWarehouseDateTime,
 	parseSpanEvents,
+	parseWarehouseDateTime,
 } from "@maple/query-engine"
 import { QueryEngineExecuteBatchResponse } from "@maple/domain/query-engine"
 
@@ -189,6 +198,7 @@ import { makeSearchConsoleReads } from "@maple/backend/queries/search-console-re
 import { makeCostReads } from "@maple/backend/queries/cost-reads"
 import { makeProfileReads } from "@maple/backend/queries/profile-reads"
 import { Database } from "@maple/backend/platform/DatabaseLive"
+import { makeServiceMapCloudflareReads } from "@maple/backend/queries/service-map-cloudflare-reads"
 import { runQueryEngineBatch } from "@/routes/query-engine-batch"
 import { RuntimeAdvisoryCatalog } from "@maple/backend/services/security/RuntimeAdvisoryCatalog"
 import { RuntimeReleaseCatalog } from "@maple/backend/services/security/RuntimeReleaseCatalog"
@@ -215,6 +225,16 @@ const withProductEventsFallback = makeRollupFallback(
 const withAwsMetricsHourlyFallback = makeRollupFallback(
 	isMissingAwsMetricsHourly,
 	"aws_metrics_hourly is absent on this cluster; reading raw AWS metric points. Apply ClickHouse schema to restore the fast path.",
+)
+
+const withInfraMetricsHourlyFallback = makeRollupFallback(
+	isMissingInfraMetricsHourly,
+	"infra_metrics_hourly is absent on this cluster; reading raw infra metric points. Apply ClickHouse schema to restore the fast path.",
+)
+
+const withServiceIdentityFallback = makeRollupFallback(
+	isMissingServiceIdentityColumns,
+	"service_platforms_hourly predates its service-identity columns on this cluster; the map shows platforms without identities. Apply ClickHouse schema to restore them.",
 )
 
 const withDbEdgesMinutelyFallback = makeRollupFallback(
@@ -305,7 +325,7 @@ const toServicePlatformRow = (row: CH.ServicePlatformsOutput) => {
 							: mapleSdkType === "client"
 								? "web"
 								: "unknown"
-	return {
+	const platformRow = {
 		serviceName: decodeServiceName(row.serviceName),
 		platform,
 		k8sCluster,
@@ -315,6 +335,8 @@ const toServicePlatformRow = (row: CH.ServicePlatformsOutput) => {
 		mapleSdkType,
 		processRuntimeName,
 	}
+	const identity = CH.servicePlatformIdentity(row)
+	return identity === undefined ? platformRow : { ...platformRow, identity }
 }
 
 const toReleaseRow = (row: CH.ReleasesListOutput): ReleaseRow => {
@@ -373,6 +395,7 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 	Effect.gen(function* () {
 		const queryEngine = yield* QueryEngineService
 		const warehouse = yield* WarehouseQueryService
+		const promql = yield* PromqlQueryService
 		const runtimeReleases = yield* RuntimeReleaseCatalog
 		const runtimeAdvisories = yield* RuntimeAdvisoryCatalog
 		const reads = makeDashboardReads({ warehouse, queryEngine })
@@ -382,6 +405,7 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 		const database = yield* Database
 		const cost = makeCostReads({ warehouse, queryEngine, database })
 		const profiles = makeProfileReads({ warehouse, queryEngine })
+		const cloudflareMap = makeServiceMapCloudflareReads({ warehouse, queryEngine, database })
 
 		const dbEdgesWithinBudget = <A, P, E extends QueryEngineDirectError, R>(
 			rollup: (tenant: TenantContext, payload: P) => Effect.Effect<ReadonlyArray<A>, E, R>,
@@ -511,36 +535,9 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 					serveData(reads.serviceHealthBaseline, ServiceHealthBaselineResponse),
 				)
 				.handle("serviceApdex", serve.rows(Queries.serviceApdex, ServiceApdexResponse))
-				.handle("serviceCloudflareStats", ({ payload }) =>
-					Effect.gen(function* () {
-						const tenant = yield* CurrentTenant.Context
-						// Counters (metrics_sum) + percentiles (metrics_gauge) run
-						// concurrently, then merge by ServiceName. Routed through the org's
-						// configured warehouse exactly like the metric explorer reads these
-						// same `cloudflare.*` metrics — no special ingest pin needed.
-						yield* warehouse.warmRoute(tenant)
-						const [counterRows, latencyRows] = yield* Effect.all(
-							[
-								runQuery(Queries.cloudflareServiceCounters, tenant, payload),
-								runQuery(Queries.cloudflareServiceLatency, tenant, payload),
-							],
-							{ concurrency: 2 },
-						)
-						const latencyByService = new Map(
-							Arr.map(latencyRows, (row) => [row.serviceName, row]),
-						)
-						const data = Arr.map(counterRows, (row) => {
-							const latency = latencyByService.get(row.serviceName)
-							return {
-								serviceName: row.serviceName,
-								requests: row.requests,
-								errorCount: row.errorCount,
-								latencyP99Ms: latency?.latencyP99Ms ?? 0,
-								cpuP99Ms: latency?.cpuP99Ms ?? 0,
-							}
-						})
-						return new ServiceCloudflareStatsResponse({ data })
-					}),
+				.handle(
+					"serviceCloudflareStats",
+					serveData(cloudflareMap.serviceCloudflareStats, ServiceCloudflareStatsResponse),
 				)
 				.handle("servicePlanetScaleStats", ({ payload }) =>
 					Effect.gen(function* () {
@@ -1410,7 +1407,7 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 								? []
 								: yield* runQuery(Queries.serviceDeploys, tenant, {
 										...payload,
-										serviceNames,
+										...(serviceNames === undefined ? undefined : { serviceNames }),
 									})
 						return new ServiceDeploysResponse({
 							deploys: Arr.map(rows, toDeployVerificationRow),
@@ -1451,6 +1448,7 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 								durationMs: row.durationMs,
 								ok: row.status !== "Error",
 								statusCode: row.httpStatus > 0 ? row.httpStatus : null,
+								error: row.status === "Error" && row.error !== "" ? row.error : null,
 								phases:
 									row.timed === 1
 										? {
@@ -1510,7 +1508,13 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 									tenant,
 									payload,
 								),
-								runQuery(Queries.servicePlatforms, tenant, payload),
+								withServiceIdentityFallback(
+									(t, pl: typeof payload) => runQuery(Queries.servicePlatforms, t, pl),
+									(t, pl: typeof payload) =>
+										runQuery(Queries.servicePlatformsWithoutIdentity, t, pl),
+									tenant,
+									payload,
+								),
 							],
 							{ concurrency: 4 },
 						)
@@ -1828,6 +1832,11 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 				.handle("getLog", serve.rows(Queries.getLog, GetLogResponse))
 				.handle("listMetrics", serve.rows(Queries.listMetrics, ListMetricsResponse))
 				.handle("metricsSummary", serve.rows(Queries.metricsSummary, MetricsSummaryResponse))
+				.handle(
+					"metricDistribution",
+					serve.rows(Queries.metricDistribution, MetricDistributionResponse),
+				)
+				.handle("metricExemplars", serve.rows(Queries.metricExemplars, MetricExemplarsResponse))
 				.handle("infraPresence", ({ payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
@@ -1841,10 +1850,23 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 						})
 					}),
 				)
-				.handle("listHosts", serve.rows(Queries.listHosts, ListHostsResponse))
+				.handle(
+					"listHosts",
+					serve.fallbackRows(
+						withInfraMetricsHourlyFallback,
+						Queries.listHosts,
+						Queries.listHostsRaw,
+						ListHostsResponse,
+					),
+				)
 				.handle(
 					"hostDetailSummary",
-					serve.first(Queries.hostDetailSummary, HostDetailSummaryResponse),
+					serve.fallbackFirst(
+						withInfraMetricsHourlyFallback,
+						Queries.hostDetailSummary,
+						Queries.hostDetailSummaryRaw,
+						HostDetailSummaryResponse,
+					),
 				)
 				.handle("hostInfraTimeseries", ({ payload }) =>
 					Effect.gen(function* () {
@@ -1865,7 +1887,15 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 							})
 						}
 
-						const rows = yield* runQuery(Queries.hostInfraGaugeTimeseries, tenant, payload)
+						const [rows, totals] = yield* Effect.all(
+							[
+								runQuery(Queries.hostInfraGaugeTimeseries, tenant, payload),
+								spec.family === "filesystem"
+									? runQuery(Queries.hostInfraFilesystemTotals, tenant, payload)
+									: Effect.succeed([]),
+							],
+							{ concurrency: 2 },
+						)
 						return new HostInfraTimeseriesResponse({
 							data: Arr.map(rows, (row) => ({
 								bucket: DateTime.formatIso(row.bucket),
@@ -1874,6 +1904,17 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 							})),
 							groupByAttributeKey: spec.groupByAttributeKey,
 							unit: spec.unit,
+							...(spec.family === "filesystem"
+								? {
+										totals: Rec.fromEntries(
+											Arr.flatMap(totals, (row) =>
+												row.totalBytes > 0
+													? [[row.mountpoint, row.totalBytes] as const]
+													: [],
+											),
+										),
+									}
+								: undefined),
 						})
 					}),
 				)
@@ -1883,8 +1924,18 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 						yield* warehouse.warmRoute(tenant)
 						const [rows, countRow] = yield* Effect.all(
 							[
-								runQuery(Queries.listPods, tenant, payload),
-								runQueryFirst(Queries.listPodsCount, tenant, payload),
+								withInfraMetricsHourlyFallback(
+									(t, p: typeof payload) => runQuery(Queries.listPods, t, p),
+									(t, p: typeof payload) => runQuery(Queries.listPodsRaw, t, p),
+									tenant,
+									payload,
+								),
+								withInfraMetricsHourlyFallback(
+									(t, p: typeof payload) => runQueryFirst(Queries.listPodsCount, t, p),
+									(t, p: typeof payload) => runQueryFirst(Queries.listPodsCountRaw, t, p),
+									tenant,
+									payload,
+								),
 							],
 							{ concurrency: 2 },
 						)
@@ -1912,6 +1963,9 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 								cpuLimitPctPeak: row.cpuLimitPctPeak,
 								memoryLimitPctPeak: row.memoryLimitPctPeak,
 								saturation: row.saturation,
+								memoryBytesPeak: row.memoryBytesPeak,
+								memoryLimitBytes: row.memoryLimitBytes,
+								cpuLimitCores: row.cpuLimitCores,
 							})),
 							// The denominator has to match the predicate the list ran, or a scoped
 							// view reads "Top 17 of 541". The scope counts are already computed
@@ -1938,7 +1992,12 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 				.handle("podsSummary", ({ payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						const row = yield* runQueryFirst(Queries.podsSummary, tenant, payload)
+						const row = yield* withInfraMetricsHourlyFallback(
+							(t, p: typeof payload) => runQueryFirst(Queries.podsSummary, t, p),
+							(t, p: typeof payload) => runQueryFirst(Queries.podsSummaryRaw, t, p),
+							tenant,
+							payload,
+						)
 						return new PodsSummaryResponse({
 							livePods: row?.livePods ?? 0,
 							endedPods: row?.endedPods ?? 0,
@@ -1948,7 +2007,15 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 						})
 					}),
 				)
-				.handle("podDetailSummary", serve.first(Queries.podDetailSummary, PodDetailSummaryResponse))
+				.handle(
+					"podDetailSummary",
+					serve.fallbackFirst(
+						withInfraMetricsHourlyFallback,
+						Queries.podDetailSummary,
+						Queries.podDetailSummaryRaw,
+						PodDetailSummaryResponse,
+					),
+				)
 				.handle("podRestarts", serve.rows(Queries.podRestarts, PodRestartsResponse))
 				.handle("podInfraTimeseries", ({ payload }) =>
 					Effect.gen(function* () {
@@ -1994,6 +2061,8 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 								cpuLimitCores: row.cpuLimitCores,
 								uptimeSeconds: row.uptimeSeconds,
 								saturation: row.saturation,
+								memoryBytesPeak: row.memoryBytesPeak,
+								memoryLimitBytes: row.memoryLimitBytes,
 							})),
 							// The denominator has to match the predicate the list ran (see listPods).
 							totalCount: countOrRowCount(
@@ -2150,7 +2219,12 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 				.handle("listWorkloads", ({ payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						const rows = yield* runQuery(Queries.listWorkloads, tenant, payload)
+						const rows = yield* withInfraMetricsHourlyFallback(
+							(t, p: typeof payload) => runQuery(Queries.listWorkloads, t, p),
+							(t, p: typeof payload) => runQuery(Queries.listWorkloadsRaw, t, p),
+							tenant,
+							payload,
+						)
 						return new ListWorkloadsResponse({
 							data: Arr.map(rows, (row) => ({
 								workloadName: row.workloadName,
@@ -2167,6 +2241,8 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 								peakCpuLimitPct: row.peakCpuLimitPct,
 								peakMemoryLimitPct: row.peakMemoryLimitPct,
 								cpuUsage: row.cpuUsage,
+								cpuLimitCores: row.cpuLimitCores,
+								memoryLimitBytes: row.memoryLimitBytes,
 							})),
 						})
 					}),
@@ -2174,7 +2250,12 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 				.handle("workloadDetailSummary", ({ payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						const row = yield* runQueryFirst(Queries.workloadDetailSummary, tenant, payload)
+						const row = yield* withInfraMetricsHourlyFallback(
+							(t, p: typeof payload) => runQueryFirst(Queries.workloadDetailSummary, t, p),
+							(t, p: typeof payload) => runQueryFirst(Queries.workloadDetailSummaryRaw, t, p),
+							tenant,
+							payload,
+						)
 						return new WorkloadDetailSummaryResponse({
 							data: row
 								? {
@@ -2188,6 +2269,9 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 										avgCpuLimitPct: row.avgCpuLimitPct,
 										avgMemoryLimitPct: row.avgMemoryLimitPct,
 										avgCpuUsage: row.avgCpuUsage,
+										avgMemoryUsage: row.avgMemoryUsage,
+										cpuLimitCores: row.cpuLimitCores,
+										memoryLimitBytes: row.memoryLimitBytes,
 									}
 								: null,
 						})
@@ -2340,6 +2424,7 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 								newSessions: row?.newSessions ?? 0,
 								bouncedSessions: row?.bouncedSessions ?? 0,
 								identifiedSessions: row?.identifiedSessions ?? 0,
+								unknownHistorySessions: row?.unknownHistorySessions ?? 0,
 								avgDurationMs: row?.avgDurationMs ?? 0,
 								botSessions: row?.botSessions ?? 0,
 							},
@@ -2712,6 +2797,98 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 				.handle(
 					"productEventTraceSamples",
 					serve.rows(Queries.productEventTraceSamples, ProductEventTraceSamplesResponse),
+				)
+				.handle("executePromql", ({ payload }) =>
+					Effect.gen(function* () {
+						const tenant = yield* CurrentTenant.Context
+						const result = yield* mapExecError(
+							promql.widget(tenant, {
+								query: payload.query,
+								startTime: payload.startTime,
+								endTime: payload.endTime,
+								...(payload.legendFormat === undefined
+									? undefined
+									: { legendFormat: payload.legendFormat }),
+								...(payload.minStepSeconds === undefined
+									? undefined
+									: { minStepSeconds: payload.minStepSeconds }),
+								...(payload.maxDataPoints === undefined
+									? undefined
+									: { maxDataPoints: payload.maxDataPoints }),
+								...(payload.displayType === undefined
+									? undefined
+									: { displayType: payload.displayType }),
+							}),
+							"promql query failed",
+						).pipe(
+							// A query that does not parse or cannot run is the author's to fix: a 400 with the reason.
+							Effect.catchTags({
+								"@maple/backend/promql/PromqlBadQueryError": (error) =>
+									Effect.fail(
+										new QueryEngineValidationError({
+											message: `Invalid PromQL: ${error.message}`,
+											details:
+												error.position === undefined
+													? []
+													: [`position ${error.position}`],
+										}),
+									),
+								"@maple/backend/promql/PromqlExecutionError": (error) =>
+									Effect.fail(
+										new QueryEngineValidationError({
+											message: error.message,
+											details: [],
+										}),
+									),
+							}),
+						)
+						return new PromqlExecuteResponse({
+							data: result.rows,
+							meta: {
+								resultType: result.resultType,
+								seriesCount: result.seriesCount,
+								stepSeconds: result.stepSeconds,
+								...(result.warnings.length === 0 ? undefined : { warnings: result.warnings }),
+							},
+						})
+					}),
+				)
+				// The PromQL editor's autocomplete: label names, or one label's values (`__name__`: metrics).
+				.handle("discoverPromql", ({ payload }) =>
+					Effect.gen(function* () {
+						const tenant = yield* CurrentTenant.Context
+						const query = {
+							startMs: parseWarehouseDateTime(payload.startTime),
+							endMs: parseWarehouseDateTime(payload.endTime),
+							matches: payload.match === undefined ? [] : [payload.match],
+							limit: payload.limit ?? 500,
+						}
+						const data = yield* mapExecError(
+							(payload.label === undefined
+								? promql.labelNames(tenant, query)
+								: promql.labelValues(tenant, { ...query, name: payload.label })
+							).pipe(Effect.map((answer) => answer.data)),
+							"promql discovery failed",
+						).pipe(
+							Effect.catchTags({
+								"@maple/backend/promql/PromqlBadQueryError": (error) =>
+									Effect.fail(
+										new QueryEngineValidationError({
+											message: `Invalid PromQL: ${error.message}`,
+											details: [],
+										}),
+									),
+								"@maple/backend/promql/PromqlExecutionError": (error) =>
+									Effect.fail(
+										new QueryEngineValidationError({
+											message: error.message,
+											details: [],
+										}),
+									),
+							}),
+						)
+						return new PromqlDiscoverResponse({ data })
+					}),
 				)
 				.handle("executeRawSql", ({ payload }) =>
 					Effect.gen(function* () {

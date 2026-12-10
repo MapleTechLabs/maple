@@ -9,7 +9,7 @@ import {
 } from "./capabilities"
 import { Array as Arr } from "effect"
 import * as Datasources from "@maple/domain/tinybird/datasources"
-import { WarehouseConfigError, WarehouseQueryError } from "@maple/domain/http"
+import { WarehouseConfigError, WarehouseQueryError } from "@maple/domain/http/warehouse-errors"
 
 const logsTextIndexes = [
 	{ table: "logs", name: "idx_lower_body_text", type: "text", expression: "lower(Body)" },

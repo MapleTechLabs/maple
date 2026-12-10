@@ -1,6 +1,6 @@
 import { Context, Effect, Layer, Option, String as Str } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
-import type { InternalScrapeTarget } from "@maple/domain/http"
+import type { InternalScrapeTarget } from "@maple/domain/http/scraper-internal"
 import { describeHttpClientError, guardPinned, readTextWithin } from "@maple/safe-fetch"
 import { HostResolver } from "@maple/safe-fetch/dns"
 import { classifyTargetStatus } from "./policy"
@@ -61,11 +61,18 @@ export class TargetFetcher extends Context.Service<TargetFetcher, TargetFetcherA
 			// otherwise reach it. `Effect.timeout` aborts the in-flight fetch.
 			const httpClient = yield* HttpClient.HttpClient
 			const hostResolver = yield* HostResolver
-			const client = guardPinned(httpClient, hostResolver)
+			// Scoped, so unread 3xx or oversized response streams are cancelled when the scrape
+			// finishes. Strict redirects drop user-supplied `authHeaders` across origins while
+			// keeping only the scraper's own headers.
+			const client = guardPinned(HttpClient.withScope(httpClient), hostResolver, {
+				strictRedirects: true,
+				ownHeaders: ["accept", "user-agent"],
+			})
 
 			// `server.address` + `url.path`, never `url.full`: PlanetScale authenticates
 			// its metrics data plane with `?sig=&exp=` query params, i.e. credentials.
 			// `pathname` drops the query, so the signed URL cannot leak into telemetry.
+			// A user-entered target keeps only its host: its path may itself be a token.
 			//
 			// `peer.service` is deliberately low-cardinality (one per managed provider plus
 			// `scrape-target`, never per target): a per-target name would fragment the
@@ -81,8 +88,9 @@ export class TargetFetcher extends Context.Service<TargetFetcher, TargetFetcherA
 						"peer.service": peerServiceOf(target.targetType),
 						"http.request.method": "GET",
 						"maple.scrape.target_type": target.targetType,
-						...(Option.isSome(parsed)
-							? { "server.address": parsed.value.host, "url.path": parsed.value.pathname }
+						...(Option.isSome(parsed) ? { "server.address": parsed.value.host } : undefined),
+						...(Option.isSome(parsed) && target.targetType !== "prometheus"
+							? { "url.path": parsed.value.pathname }
 							: undefined),
 					})
 
@@ -106,6 +114,7 @@ export class TargetFetcher extends Context.Service<TargetFetcher, TargetFetcherA
 								),
 							),
 							Effect.timeout(scrapeTimeoutMs(target.scrapeIntervalSeconds)),
+							Effect.scoped,
 							// A URL failing SSRF validation is a config fault no cadence clears; an
 							// unreachable or stalled target backs off like an upstream 5xx.
 							Effect.catchTags({

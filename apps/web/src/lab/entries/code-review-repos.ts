@@ -1,22 +1,18 @@
-import { GithubRepoSummary, VcsRepositoryId } from "@maple/domain/http"
-import { Schema, Array as Arr, String as Str } from "effect"
-import type { Html, HtmlBuilder } from "foldkit/html"
-import { defineMessageUnion } from "foldkit/message"
-import {
-	initRepoList,
-	pinOnce,
-	RepoFilter,
-	RepoListState,
-	repositoryList,
-} from "../../page/code-review/settings/repositories"
-import { defineLab } from "../define"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { GithubIntegrationStatus, VcsRepositoryId } from "@maple/domain/http"
+import { Array as Arr, Schema, String as Str } from "effect"
+import { defineNativePage } from "../../island"
+import { settingsPageSpec } from "../../pages/code-review/settings"
+import { settingsIslandFixturePage } from "../../pages/code-review/settings/fixtures"
+import { SETTINGS, type SettingsAnswers, STATUS } from "../../pages/code-review/settings/states"
+import { AppRoute } from "../../route"
+import { nativeShellLab } from "../native-shell-lab"
 
-// `/lab/code-review-repos`: the repository picker
-// over 246 fixture repositories.
-// TODO(lab-toggle): the switch flips locally; the fixture repositories exist nowhere to write to
-// (`githubSetPrReview`).
+// `/lab/code-review-repos?item=<state>`: the Code Review Settings tab (Effect UI) inside the real
+// shell over 246 fixture repositories: all of them, the reviewed ones, a search with no match.
+// The fixture repositories exist nowhere to write to, so a switch stays in flight.
 
-// The fixture repositories.
 const NAMES = [
 	"web",
 	"api",
@@ -39,76 +35,49 @@ const NAMES = [
 	"analytics-pipeline",
 	"marketing-site",
 ]
-const decodeId = Schema.decodeSync(VcsRepositoryId)
-const REPOS = Array.from({ length: 246 }, (_, i) => {
+
+const REPOSITORIES = Arr.makeBy(246, (i) => {
 	const base = NAMES[i % NAMES.length] ?? "repo"
 	const name = i < NAMES.length ? base : `${base}-${Math.floor(i / NAMES.length)}`
-	return new GithubRepoSummary({
-		id: decodeId(`00000000-0000-4000-8000-${Str.padStart(12, "0")(String(i))}`),
+	return {
+		id: Schema.decodeSync(VcsRepositoryId)(`00000000-0000-4000-8000-${Str.padStart(12, "0")(String(i))}`),
 		fullName: `acme/${name}`,
 		htmlUrl: `https://github.com/acme/${name}`,
 		isPrivate: i % 7 !== 0,
-		status: "active",
-		syncStatus: "ready",
+		status: "active" as const,
+		syncStatus: "ready" as const,
 		lastSyncedAt: null,
 		lastSyncError: null,
 		trackedBranch: null,
 		branches: [],
 		prReviewEnabled: i === 8 || i === 9,
-	})
+	}
 })
 
-const Model = Schema.Struct({ list: RepoListState, toggled: Schema.Array(Schema.String) })
-type Model = typeof Model.Type
-
-const Message = defineMessageUnion({
-	ChangedSearch: { value: Schema.String },
-	PickedFilter: { filter: RepoFilter },
-	ClickedShowAll: {},
-	ToggledRepo: { id: Schema.String },
-	ClickedConfigure: {},
+const MANY = Schema.decodeSync(GithubIntegrationStatus)({
+	...Schema.encodeSync(GithubIntegrationStatus)(STATUS),
+	repositories: REPOSITORIES,
 })
-type Message = typeof Message.Type
 
-const isEnabled = (model: Model, repo: GithubRepoSummary) =>
-	repo.prReviewEnabled !== model.toggled.includes(repo.id)
+const ITEMS = ["all", "reviewed", "no-match"] as const
 
-const update = (model: Model, message: Message): Model =>
-	Message.match<Model>(message, {
-		ChangedSearch: ({ value }) => ({ ...model, list: { ...model.list, search: value } }),
-		PickedFilter: ({ filter }) => ({ ...model, list: { ...model.list, filter } }),
-		ClickedShowAll: () => ({ ...model, list: { ...model.list, search: "", filter: "all" } }),
-		ToggledRepo: ({ id }) => ({
-			...model,
-			toggled: model.toggled.includes(id)
-				? Arr.filter(model.toggled, (other) => other !== id)
-				: [...model.toggled, id],
-		}),
-		ClickedConfigure: () => model,
-	})
+const answersOf = (item: (typeof ITEMS)[number]): SettingsAnswers => {
+	const base = { settings: { ok: SETTINGS }, github: { ok: MANY } }
+	switch (item) {
+		case "all":
+			return base
+		case "reviewed":
+			return { ...base, repoFilter: "reviewed" }
+		case "no-match":
+			return { ...base, repoSearch: "zzz" }
+	}
+}
 
-const view = (model: Model, h: HtmlBuilder<Message>): Html =>
-	h.div(
-		[h.Class("mx-auto max-w-4xl p-8")],
-		[
-			repositoryList(h, {
-				repositories: REPOS,
-				state: model.list,
-				canEdit: true,
-				busy: [],
-				isEnabled: (repo) => isEnabled(model, repo),
-				onSearch: (value) => Message.ChangedSearch({ value }),
-				onFilter: (filter) => Message.PickedFilter({ filter }),
-				onShowAll: Message.ClickedShowAll(),
-				onToggle: (repo) => Message.ToggledRepo({ id: repo.id }),
-				onConfigure: () => Message.ClickedConfigure(),
-			}),
-		],
-	)
-
-export const lab = defineLab("Code review repositories", {
-	Model,
-	init: () => ({ model: { list: pinOnce(initRepoList(), REPOS), toggled: [] } }),
-	update: (model, message) => ({ model: update(model, message) }),
-	view,
+export const lab = nativeShellLab("Code review repositories", {
+	path: "/lab/code-review-repos",
+	items: ITEMS,
+	route: AppRoute.CodeReviewSettings(),
+	orgId: "org_acme",
+	page: (item) =>
+		defineNativePage("CodeReviewSettings", settingsIslandFixturePage(answersOf(item)), settingsPageSpec),
 })

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import * as Policy from "@maple/domain/policy"
 import { Schema, Array as Arr, String as Str } from "effect"
 import {
 	InspectSecurityAuditRunOutput,
@@ -21,6 +22,8 @@ import {
 	securityFixtureRules,
 	seedSecurityWorld,
 } from "../../__evals__/security-world"
+import { SecurityFindingsService } from "@maple/backend/services/security/SecurityFindingsService"
+import type { SecurityFindingsListRequest } from "@maple/domain/http"
 
 const realFetch = globalThis.fetch
 // Held, so a case can make one query fail: the fake warehouse reads this array on every call.
@@ -34,7 +37,14 @@ beforeAll(async () => {
 	await seedIntegrationWorld(member)
 	await seedCommitWorld(member)
 	await seedSecurityWorld(member)
-	admin = { ...member, tenant: { ...member.tenant, roles: [Schema.decodeSync(RoleName)("org:admin")] } }
+	admin = {
+		...member,
+		tenant: {
+			...member.tenant,
+			roles: [Schema.decodeSync(RoleName)("org:admin")],
+			permissions: Policy.grantsOf(["org:admin"]),
+		},
+	}
 })
 afterAll(async () => {
 	globalThis.fetch = realFetch
@@ -123,7 +133,7 @@ describe("list_security_findings", () => {
 		const overview = await runToolDirect(member, "list_security_findings", {})
 		const finding = await runToolDirect(member, "inspect_security_finding", { id: "CVE-2024-0001" })
 		expect([overview.isError, finding.isError]).toEqual([true, true])
-		expect(markdown(overview)).toContain("Only org admins and engineers")
+		expect(markdown(overview)).toContain(Policy.denialFor("security:manage").message)
 	})
 
 	it("does not report a catch-all service's answered probes as exposures", async () => {
@@ -281,7 +291,11 @@ describe("inspect_security_finding", () => {
 			failure: { message: "warehouse unavailable", type: "UNKNOWN" },
 		})
 		try {
-			const tenant = { ...isolated.tenant, roles: admin.tenant.roles }
+			const tenant = {
+				...isolated.tenant,
+				roles: admin.tenant.roles,
+				permissions: admin.tenant.permissions,
+			}
 			const result: McpToolResult = await runToolDirect(
 				{ ...isolated, tenant },
 				"inspect_security_finding",
@@ -316,7 +330,11 @@ describe("inspect_security_finding", () => {
 	it("does not answer clean when no repository is connected", async () => {
 		const empty = makeEvalRuntime()
 		try {
-			const tenant = { ...empty.tenant, roles: admin.tenant.roles }
+			const tenant = {
+				...empty.tenant,
+				roles: admin.tenant.roles,
+				permissions: admin.tenant.permissions,
+			}
 			const result: McpToolResult = await runToolDirect(
 				{ ...empty, tenant },
 				"inspect_security_finding",
@@ -455,6 +473,74 @@ describe("inspect_security_audit_run", () => {
 		expect((await inspectRun(member, { run_id: "run-shop-1" })).isError).toBe(true)
 		expect(markdown(await inspectRun(admin, { run_id: "run-nope" }))).toContain("No audit run run-nope")
 		expect((await inspectRun(admin, {})).isError).toBe(true)
+	})
+})
+
+describe("SecurityFindingsService.list", () => {
+	const listAll = (request: SecurityFindingsListRequest) =>
+		admin.runtime.runPromise(
+			SecurityFindingsService.use((service) => service.list(admin.tenant, request)),
+		)
+
+	it("ranks every source on one scale, worst first, then the findings running in production", async () => {
+		const read = await listAll({ limit: 200 })
+		const ranks = Arr.map(read.findings, (row) => SEVERITY_ORDER.indexOf(row.severity))
+		expect(ranks).toEqual(ranks.toSorted((a, b) => a - b))
+		expect(new Set(Arr.map(read.findings, (row) => row.source))).toEqual(
+			new Set(["code", "dependencies", "exposure", "runtimes"]),
+		)
+		// Among the critical ones, a finding no production service runs comes after those that do.
+		const critical = Arr.filter(read.findings, (row) => row.severity === "critical")
+		const reach = Arr.map(critical, (row) => row.services.length)
+		expect(reach).toEqual(reach.toSorted((a, b) => b - a))
+		expect(read.total).toBe(read.findings.length)
+		expect(Arr.map(read.sources, (source) => [source.source, source.state])).toEqual([
+			["code", "findings"],
+			["dependencies", "findings"],
+			["exposure", "findings"],
+			["runtimes", "findings"],
+			["cloud", "not_connected"],
+			["devices", "not_connected"],
+		])
+	})
+
+	it("gives each finding a key unique in its source that a second read returns again", async () => {
+		const first = await listAll({ limit: 200 })
+		const second = await listAll({ limit: 200 })
+		const keys = Arr.map(first.findings, (row) => `${row.source} ${row.findingKey}`)
+		expect(new Set(keys).size).toBe(keys.length)
+		expect(Arr.map(second.findings, (row) => `${row.source} ${row.findingKey}`)).toEqual(keys)
+		const code = first.findings.find((row) => row.link._tag === "code")
+		expect(code?.findingKey).toContain(SECURITY_WORLD.criticalFingerprint)
+		expect(code?.firstSeenAt).toEqual(expect.any(Number))
+		expect(first.findings.find((row) => row.source === "dependencies")?.firstSeenAt).toEqual(
+			expect.any(Number),
+		)
+		expect(first.findings.find((row) => row.source === "exposure")?.firstSeenAt).toBeNull()
+	})
+
+	it("filters by source, severity, status and search, and pages the ranked list", async () => {
+		const all = await listAll({ limit: 200 })
+		const dependencies = await listAll({ sources: ["dependencies"], severity: "high", limit: 200 })
+		expect(Arr.map(dependencies.sources, (source) => source.source)).toEqual(["dependencies"])
+		expect(
+			Arr.every(
+				dependencies.findings,
+				(row) => row.source === "dependencies" && SEVERITY_ORDER.indexOf(row.severity) <= 1,
+			),
+		).toBe(true)
+		const searched = await listAll({ search: "LEGACY-ADMIN" })
+		expect(Arr.map(searched.findings, (row) => [row.source, row.findingKey])).toEqual([
+			["exposure", "legacy-admin:admin.acme.dev/.env"],
+			["runtimes", "legacy-admin:production:cpython:3.8.18"],
+		])
+		const fixed = await listAll({ status: "fixed", limit: 200 })
+		expect(Arr.every(fixed.findings, (row) => row.status === "fixed")).toBe(true)
+		const page = await listAll({ limit: 2, offset: 1 })
+		expect(Arr.map(page.findings, (row) => row.findingKey)).toEqual(
+			Arr.map(all.findings.slice(1, 3), (row) => row.findingKey),
+		)
+		expect(page.nextOffset).toBe(3)
 	})
 })
 

@@ -1,0 +1,25 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/** The org's audit log detections, as a query keyed by org. */
+import { AuditDetectionListResponse } from "@maple/domain/http"
+import { Query } from "effect/ui"
+import { Effect, Schema } from "effect"
+import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
+import { listDetections } from "../pages/security/kit/detection-api"
+
+/** Every query of detections; a toggle, a delete or a save invalidates it. */
+export const DetectionsTag = Query.Tag("securityDetections")
+
+/** The list as the query reads it. */
+const detectionsRead = () => Effect.mapError(listDetections, toLoadFailure)
+
+/** Every detection of the org, newest first (the API caps an org at 50). */
+export class ListDetections extends Query.Service<ListDetections>()("maple/ListSecurityDetections", {
+	args: { orgId: Schema.String },
+	success: AuditDetectionListResponse,
+	error: LoadFailure,
+	staleTime: "30 seconds",
+	tags: [DetectionsTag],
+}) {
+	static readonly layer = this.toLayer(detectionsRead)
+}

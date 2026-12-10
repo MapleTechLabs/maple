@@ -1,3 +1,33 @@
+-- builder:ai-sessions:aiResponseSpansQuery:byResponses
+SELECT
+          ai_trace_index.ResponseId AS responseId,
+          any(ai_trace_index.TraceId) AS traceId,
+          any(ai_trace_index.SpanId) AS spanId
+        FROM ai_trace_index
+        WHERE ai_trace_index.OrgId = 'org_sql_catalog'
+          AND ai_trace_index.Timestamp >= '2026-01-01 10:30:00'
+          AND ai_trace_index.Timestamp <= '2026-01-03 14:15:00'
+          AND ai_trace_index.ResponseId != ''
+          AND ai_trace_index.ResponseId IN ('resp_1')
+        GROUP BY responseId
+        LIMIT 2000
+        FORMAT JSON
+
+-- builder:ai-sessions:aiResponseSpansQuery:byTraces
+SELECT
+          ai_trace_index.ResponseId AS responseId,
+          any(ai_trace_index.TraceId) AS traceId,
+          any(ai_trace_index.SpanId) AS spanId
+        FROM ai_trace_index
+        WHERE ai_trace_index.OrgId = 'org_sql_catalog'
+          AND ai_trace_index.Timestamp >= '2026-01-01 10:30:00'
+          AND ai_trace_index.Timestamp <= '2026-01-03 14:15:00'
+          AND ai_trace_index.ResponseId != ''
+          AND ai_trace_index.TraceId IN ('7f3a4b5c6d7e8f901234567890abcdef')
+        GROUP BY responseId
+        LIMIT 2000
+        FORMAT JSON
+
 -- builder:ai-sessions:aiSessionDetailsQuery:default
 SELECT
           if(index_traces.rawSessionId = '', concat('trace:', session_traces.traceId), index_traces.rawSessionId) AS sessionId,
@@ -364,113 +394,41 @@ SELECT
 
 -- builder:ai-sessions:aiSessionFacetsQuery:default
 SELECT
-          arrayJoin(facet_traces.names) AS name,
-          uniqExact(if(facet_traces.rawSessionId = '', concat('trace:', facet_traces.traceId), facet_traces.rawSessionId)) AS count,
-          'vendor' AS facetType
+          facet_ranked.name AS name,
+          facet_ranked.count AS count,
+          facet_ranked.facetType AS facetType
+        FROM (SELECT
+          facet_counts.name AS name,
+          facet_counts.count AS count,
+          facet_counts.facetType AS facetType,
+          row_number() OVER (PARTITION BY facet_counts.facetType ORDER BY facet_counts.count DESC, facet_counts.name ASC) AS facetRank
+        FROM (SELECT
+          tupleElement(facet, 2) AS name,
+          uniqExact(if(facet_entries.rawSessionId = '', concat('trace:', facet_entries.traceId), facet_entries.rawSessionId)) AS count,
+          tupleElement(facet, 1) AS facetType
+        FROM (SELECT
+          facet_traces.traceId AS traceId,
+          facet_traces.rawSessionId AS rawSessionId,
+          arrayJoin(arrayConcat(arrayMap(n -> tuple('vendor', toString(n)), vendors), arrayMap(n -> tuple('service', toString(n)), services), arrayMap(n -> tuple('environment', toString(n)), environments), arrayMap(n -> tuple('model', toString(n)), models), arrayMap(n -> tuple('agent', toString(n)), agents), arrayMap(n -> tuple('tool', toString(n)), tools))) AS facet
         FROM (SELECT
           ai_trace_index.TraceId AS traceId,
           max(ai_trace_index.SessionId) AS rawSessionId,
-          groupUniqArrayIf(20)(ai_trace_index.VendorId, ai_trace_index.VendorId != '') AS names
+          groupUniqArrayIf(20)(ai_trace_index.VendorId, ai_trace_index.VendorId != '') AS vendors,
+          groupUniqArrayIf(20)(ai_trace_index.ServiceName, ai_trace_index.ServiceName != '') AS services,
+          groupUniqArrayIf(20)(ai_trace_index.DeploymentEnv, ai_trace_index.DeploymentEnv != '') AS environments,
+          groupUniqArrayIf(20)(ai_trace_index.Model, ai_trace_index.Model != '') AS models,
+          groupUniqArrayIf(20)(ai_trace_index.AgentName, ai_trace_index.AgentName != '') AS agents,
+          groupUniqArrayIf(20)(ai_trace_index.ToolName, ai_trace_index.ToolName != '') AS tools
         FROM ai_trace_index
         WHERE ai_trace_index.OrgId = 'org_sql_catalog'
           AND ai_trace_index.Timestamp >= '2026-01-01 10:30:00'
           AND ai_trace_index.Timestamp <= '2026-01-03 14:15:00'
         GROUP BY traceId
-        HAVING countIf((((ai_trace_index.SessionId != '' OR ai_trace_index.IsLlmCall = 1) OR ai_trace_index.IsToolCall = 1) OR ai_trace_index.AgentName != '')) > 0) AS facet_traces
-        GROUP BY name
-        ORDER BY count DESC
-        LIMIT 50
-UNION ALL
-SELECT
-          arrayJoin(facet_traces.names) AS name,
-          uniqExact(if(facet_traces.rawSessionId = '', concat('trace:', facet_traces.traceId), facet_traces.rawSessionId)) AS count,
-          'service' AS facetType
-        FROM (SELECT
-          ai_trace_index.TraceId AS traceId,
-          max(ai_trace_index.SessionId) AS rawSessionId,
-          groupUniqArrayIf(20)(ai_trace_index.ServiceName, ai_trace_index.ServiceName != '') AS names
-        FROM ai_trace_index
-        WHERE ai_trace_index.OrgId = 'org_sql_catalog'
-          AND ai_trace_index.Timestamp >= '2026-01-01 10:30:00'
-          AND ai_trace_index.Timestamp <= '2026-01-03 14:15:00'
-        GROUP BY traceId
-        HAVING countIf((((ai_trace_index.SessionId != '' OR ai_trace_index.IsLlmCall = 1) OR ai_trace_index.IsToolCall = 1) OR ai_trace_index.AgentName != '')) > 0) AS facet_traces
-        GROUP BY name
-        ORDER BY count DESC
-        LIMIT 50
-UNION ALL
-SELECT
-          arrayJoin(facet_traces.names) AS name,
-          uniqExact(if(facet_traces.rawSessionId = '', concat('trace:', facet_traces.traceId), facet_traces.rawSessionId)) AS count,
-          'environment' AS facetType
-        FROM (SELECT
-          ai_trace_index.TraceId AS traceId,
-          max(ai_trace_index.SessionId) AS rawSessionId,
-          groupUniqArrayIf(20)(ai_trace_index.DeploymentEnv, ai_trace_index.DeploymentEnv != '') AS names
-        FROM ai_trace_index
-        WHERE ai_trace_index.OrgId = 'org_sql_catalog'
-          AND ai_trace_index.Timestamp >= '2026-01-01 10:30:00'
-          AND ai_trace_index.Timestamp <= '2026-01-03 14:15:00'
-        GROUP BY traceId
-        HAVING countIf((((ai_trace_index.SessionId != '' OR ai_trace_index.IsLlmCall = 1) OR ai_trace_index.IsToolCall = 1) OR ai_trace_index.AgentName != '')) > 0) AS facet_traces
-        GROUP BY name
-        ORDER BY count DESC
-        LIMIT 50
-UNION ALL
-SELECT
-          arrayJoin(facet_traces.names) AS name,
-          uniqExact(if(facet_traces.rawSessionId = '', concat('trace:', facet_traces.traceId), facet_traces.rawSessionId)) AS count,
-          'model' AS facetType
-        FROM (SELECT
-          ai_trace_index.TraceId AS traceId,
-          max(ai_trace_index.SessionId) AS rawSessionId,
-          groupUniqArrayIf(20)(ai_trace_index.Model, ai_trace_index.Model != '') AS names
-        FROM ai_trace_index
-        WHERE ai_trace_index.OrgId = 'org_sql_catalog'
-          AND ai_trace_index.Timestamp >= '2026-01-01 10:30:00'
-          AND ai_trace_index.Timestamp <= '2026-01-03 14:15:00'
-        GROUP BY traceId
-        HAVING countIf((((ai_trace_index.SessionId != '' OR ai_trace_index.IsLlmCall = 1) OR ai_trace_index.IsToolCall = 1) OR ai_trace_index.AgentName != '')) > 0) AS facet_traces
-        GROUP BY name
-        ORDER BY count DESC
-        LIMIT 50
-UNION ALL
-SELECT
-          arrayJoin(facet_traces.names) AS name,
-          uniqExact(if(facet_traces.rawSessionId = '', concat('trace:', facet_traces.traceId), facet_traces.rawSessionId)) AS count,
-          'agent' AS facetType
-        FROM (SELECT
-          ai_trace_index.TraceId AS traceId,
-          max(ai_trace_index.SessionId) AS rawSessionId,
-          groupUniqArrayIf(20)(ai_trace_index.AgentName, ai_trace_index.AgentName != '') AS names
-        FROM ai_trace_index
-        WHERE ai_trace_index.OrgId = 'org_sql_catalog'
-          AND ai_trace_index.Timestamp >= '2026-01-01 10:30:00'
-          AND ai_trace_index.Timestamp <= '2026-01-03 14:15:00'
-        GROUP BY traceId
-        HAVING countIf((((ai_trace_index.SessionId != '' OR ai_trace_index.IsLlmCall = 1) OR ai_trace_index.IsToolCall = 1) OR ai_trace_index.AgentName != '')) > 0) AS facet_traces
-        GROUP BY name
-        ORDER BY count DESC
-        LIMIT 50
-UNION ALL
-SELECT
-          arrayJoin(facet_traces.names) AS name,
-          uniqExact(if(facet_traces.rawSessionId = '', concat('trace:', facet_traces.traceId), facet_traces.rawSessionId)) AS count,
-          'tool' AS facetType
-        FROM (SELECT
-          ai_trace_index.TraceId AS traceId,
-          max(ai_trace_index.SessionId) AS rawSessionId,
-          groupUniqArrayIf(20)(ai_trace_index.ToolName, ai_trace_index.ToolName != '') AS names
-        FROM ai_trace_index
-        WHERE ai_trace_index.OrgId = 'org_sql_catalog'
-          AND ai_trace_index.Timestamp >= '2026-01-01 10:30:00'
-          AND ai_trace_index.Timestamp <= '2026-01-03 14:15:00'
-        GROUP BY traceId
-        HAVING countIf((((ai_trace_index.SessionId != '' OR ai_trace_index.IsLlmCall = 1) OR ai_trace_index.IsToolCall = 1) OR ai_trace_index.AgentName != '')) > 0) AS facet_traces
-        GROUP BY name
-        ORDER BY count DESC
-        LIMIT 50
-FORMAT JSON
+        HAVING countIf((((ai_trace_index.SessionId != '' OR ai_trace_index.IsLlmCall = 1) OR ai_trace_index.IsToolCall = 1) OR ai_trace_index.AgentName != '')) > 0) AS facet_traces) AS facet_entries
+        GROUP BY facetType, name) AS facet_counts) AS facet_ranked
+        WHERE facet_ranked.facetRank <= 50
+        ORDER BY facetType ASC, count DESC, name ASC
+        FORMAT JSON
 
 -- builder:ai-sessions:aiSessionPageQuery:default
 SELECT
@@ -873,6 +831,111 @@ SELECT
           AND countIf(ai_trace_index.VendorId IN ('eve')) > 0) AS index_traces
         GROUP BY sessionId) AS ranked_sessions) AS netted_sessions
         ORDER BY agentDurationMs DESC, agentStart DESC, sessionId ASC
+        FORMAT JSON
+
+-- builder:ai-sessions:aiSessionRankQuery:evaluation
+SELECT
+          ranked_sessions.sessionId AS sessionId,
+          ranked_sessions.agentStart AS agentStart,
+          ranked_sessions.agentEnd AS agentEnd
+        FROM (SELECT
+          if(index_traces.rawSessionId = '', concat('trace:', index_traces.traceId), index_traces.rawSessionId) AS sessionId,
+          toString(min(index_traces.traceAgentStart)) AS agentStart,
+          toString(fromUnixTimestamp64Nano(max(index_traces.traceAgentEndNanos))) AS agentEnd,
+          sum(index_traces.toolCalls) AS toolCalls,
+          sum(index_traces.errorAgentSpans) AS errorAgentSpans,
+          intDiv(max(index_traces.traceAgentEndNanos) - toUnixTimestamp64Nano(min(index_traces.traceAgentStart)), 1000000) AS agentDurationMs
+        FROM (SELECT
+          ai_trace_index.TraceId AS traceId,
+          max(ai_trace_index.SessionId) AS rawSessionId,
+          min(ai_trace_index.Timestamp) AS traceAgentStart,
+          max(toUnixTimestamp64Nano(ai_trace_index.Timestamp) + toInt64(ai_trace_index.Duration)) AS traceAgentEndNanos,
+          sum(ai_trace_index.IsToolCall) AS toolCalls,
+          sum(ai_trace_index.IsError) AS errorAgentSpans
+        FROM ai_trace_index
+        WHERE ai_trace_index.OrgId = 'org_sql_catalog'
+          AND ai_trace_index.Timestamp >= '2026-01-01 10:30:00'
+          AND ai_trace_index.Timestamp <= '2026-01-03 14:15:00'
+        GROUP BY traceId
+        HAVING countIf((((ai_trace_index.SessionId != '' OR ai_trace_index.IsLlmCall = 1) OR ai_trace_index.IsToolCall = 1) OR ai_trace_index.AgentName != '')) > 0) AS index_traces
+        GROUP BY sessionId
+        HAVING (sessionId IN (SELECT
+          scores.sessionId AS sessionId
+        FROM (SELECT
+          if(((ai_evaluations.Scope = 'session' AND ai_evaluations.SessionId != '') AND ai_evaluations.Identifier != ''), '', concat(ai_evaluations.TraceId, ':', ai_evaluations.SpanId, ':', ai_evaluations.ResponseId)) AS target,
+          argMax(ai_evaluations.TraceId, ai_evaluations.Timestamp) AS traceId,
+          argMax(ai_evaluations.SpanId, ai_evaluations.Timestamp) AS spanId,
+          argMax(ai_evaluations.ResponseId, ai_evaluations.Timestamp) AS responseId,
+          ai_evaluations.Name AS name,
+          ai_evaluations.Scope AS scope,
+          ai_evaluations.SessionId AS sessionId,
+          if(ai_evaluations.Identifier = '', toString(cityHash64(ai_evaluations.Timestamp, ai_evaluations.ScoreValue, ai_evaluations.HasScore, ai_evaluations.ScoreLabel, ai_evaluations.ErrorType, ai_evaluations.Explanation)), ai_evaluations.Identifier) AS scoreKey,
+          max(ai_evaluations.Timestamp) AS at,
+          argMax(ai_evaluations.ScoreValue, ai_evaluations.Timestamp) AS scoreValue,
+          argMax(ai_evaluations.HasScore, ai_evaluations.Timestamp) AS hasScore,
+          argMax(ai_evaluations.ScoreLabel, ai_evaluations.Timestamp) AS scoreLabel,
+          argMax(ai_evaluations.Verdict, ai_evaluations.Timestamp) AS verdict,
+          argMax(ai_evaluations.Explanation, ai_evaluations.Timestamp) AS explanation,
+          argMax(ai_evaluations.ErrorType, ai_evaluations.Timestamp) AS errorType,
+          argMax(ai_evaluations.AnnotatorKind, ai_evaluations.Timestamp) AS annotatorKind,
+          argMax(ai_evaluations.Source, ai_evaluations.Timestamp) AS source,
+          argMax(ai_evaluations.EvaluatorVersion, ai_evaluations.Timestamp) AS evaluatorVersion,
+          argMax(ai_evaluations.JudgeModel, ai_evaluations.Timestamp) AS judgeModel,
+          argMax(ai_evaluations.ServiceName, ai_evaluations.Timestamp) AS serviceName,
+          argMax(ai_evaluations.DeploymentEnv, ai_evaluations.Timestamp) AS deploymentEnv
+        FROM ai_evaluations
+        WHERE ai_evaluations.OrgId = 'org_sql_catalog'
+          AND ai_evaluations.Timestamp >= '2026-01-01 10:30:00'
+          AND ai_evaluations.Timestamp <= '2026-01-03 14:15:00' + INTERVAL 86400 SECOND
+          AND ai_evaluations.Name = 'context_window'
+          AND (ai_evaluations.Scope = 'session' AND ai_evaluations.SessionId != '')
+        GROUP BY target, name, scope, sessionId, scoreKey) AS scores
+        WHERE scores.verdict = 'fail') OR sessionId IN (SELECT
+          scored_traces.sessionId AS sessionId
+        FROM (SELECT
+          ai_trace_index.TraceId AS traceId,
+          if(max(ai_trace_index.SessionId) = '', concat('trace:', ai_trace_index.TraceId), max(ai_trace_index.SessionId)) AS sessionId
+        FROM ai_trace_index
+        WHERE ai_trace_index.OrgId = 'org_sql_catalog'
+          AND ai_trace_index.Timestamp >= '2026-01-01 10:30:00'
+          AND ai_trace_index.Timestamp <= '2026-01-03 14:15:00'
+          AND ai_trace_index.TraceId IN (SELECT
+          scores.traceId AS traceId
+        FROM (SELECT
+          if(((ai_evaluations.Scope = 'session' AND ai_evaluations.SessionId != '') AND ai_evaluations.Identifier != ''), '', concat(ai_evaluations.TraceId, ':', ai_evaluations.SpanId, ':', ai_evaluations.ResponseId)) AS target,
+          argMax(ai_evaluations.TraceId, ai_evaluations.Timestamp) AS traceId,
+          argMax(ai_evaluations.SpanId, ai_evaluations.Timestamp) AS spanId,
+          argMax(ai_evaluations.ResponseId, ai_evaluations.Timestamp) AS responseId,
+          ai_evaluations.Name AS name,
+          ai_evaluations.Scope AS scope,
+          ai_evaluations.SessionId AS sessionId,
+          if(ai_evaluations.Identifier = '', toString(cityHash64(ai_evaluations.Timestamp, ai_evaluations.ScoreValue, ai_evaluations.HasScore, ai_evaluations.ScoreLabel, ai_evaluations.ErrorType, ai_evaluations.Explanation)), ai_evaluations.Identifier) AS scoreKey,
+          max(ai_evaluations.Timestamp) AS at,
+          argMax(ai_evaluations.ScoreValue, ai_evaluations.Timestamp) AS scoreValue,
+          argMax(ai_evaluations.HasScore, ai_evaluations.Timestamp) AS hasScore,
+          argMax(ai_evaluations.ScoreLabel, ai_evaluations.Timestamp) AS scoreLabel,
+          argMax(ai_evaluations.Verdict, ai_evaluations.Timestamp) AS verdict,
+          argMax(ai_evaluations.Explanation, ai_evaluations.Timestamp) AS explanation,
+          argMax(ai_evaluations.ErrorType, ai_evaluations.Timestamp) AS errorType,
+          argMax(ai_evaluations.AnnotatorKind, ai_evaluations.Timestamp) AS annotatorKind,
+          argMax(ai_evaluations.Source, ai_evaluations.Timestamp) AS source,
+          argMax(ai_evaluations.EvaluatorVersion, ai_evaluations.Timestamp) AS evaluatorVersion,
+          argMax(ai_evaluations.JudgeModel, ai_evaluations.Timestamp) AS judgeModel,
+          argMax(ai_evaluations.ServiceName, ai_evaluations.Timestamp) AS serviceName,
+          argMax(ai_evaluations.DeploymentEnv, ai_evaluations.Timestamp) AS deploymentEnv
+        FROM ai_evaluations
+        WHERE ai_evaluations.OrgId = 'org_sql_catalog'
+          AND ai_evaluations.Timestamp >= '2026-01-01 10:30:00'
+          AND ai_evaluations.Timestamp <= '2026-01-03 14:15:00' + INTERVAL 86400 SECOND
+          AND ai_evaluations.Name = 'context_window'
+          AND ai_evaluations.TraceId != ''
+          AND NOT ((ai_evaluations.Scope = 'session' AND ai_evaluations.SessionId != ''))
+        GROUP BY target, name, scope, sessionId, scoreKey) AS scores
+        WHERE scores.verdict = 'fail')
+        GROUP BY traceId
+        HAVING countIf((((ai_trace_index.SessionId != '' OR ai_trace_index.IsLlmCall = 1) OR ai_trace_index.IsToolCall = 1) OR ai_trace_index.AgentName != '')) > 0) AS scored_traces))
+        ORDER BY agentStart DESC, sessionId ASC
+        LIMIT 50) AS ranked_sessions
         FORMAT JSON
 
 -- builder:ai-sessions:aiSessionRankQuery:filtered
@@ -3984,6 +4047,7 @@ SELECT
           sumIf(metrics_sum.Value, metrics_sum.MetricName = 'cloudflare.worker.errors') AS errorCount
         FROM metrics_sum
         WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.ServiceName LIKE 'cloudflare-worker/%'
           AND metrics_sum.MetricName IN ('cloudflare.worker.requests', 'cloudflare.worker.errors')
           AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
           AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
@@ -3999,6 +4063,7 @@ SELECT
           ifNull(ifNotFinite(avgIf(metrics_gauge.Value, (metrics_gauge.MetricName = 'cloudflare.worker.cpu_time' AND metrics_gauge.Attributes['quantile'] = '0.99')), 0), 0) AS cpuP99Ms
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.ServiceName LIKE 'cloudflare-worker/%'
           AND metrics_gauge.MetricName IN ('cloudflare.worker.duration', 'cloudflare.worker.cpu_time')
           AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'

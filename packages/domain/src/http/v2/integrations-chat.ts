@@ -14,7 +14,7 @@ import { wireExample, Timestamp } from "./envelopes"
 import { V2CallbackHostUnavailable, V2InsufficientPermissions } from "./errors"
 import { publicErrors } from "./public-error"
 import { PublicId, PublicIdPrefixes } from "./public-id"
-import { AnalystAccess } from "../analyst-access"
+import { EndpointAccess, handlerChecks, requires } from "../endpoint-access"
 
 // The chat-platform surface: one contract for every chat platform Maple can
 // connect to. The platform is a value (`connector`), never a path segment or a
@@ -95,7 +95,7 @@ export const V2ChatWorkspace = Schema.Struct({
 		"A chat workspace linked to your organization. The link is organization-level: it covers every member of the workspace, and no chat account is linked to an individual Maple user.",
 	examples: [wireExample(chatWorkspaceExample)],
 })
-export type V2ChatWorkspace = Schema.Schema.Type<typeof V2ChatWorkspace>
+export type V2ChatWorkspace = typeof V2ChatWorkspace.Type
 
 const chatIdentityExample = {
 	external_user_id: "234567890123456789",
@@ -174,7 +174,7 @@ export const V2ChatConnector = Schema.Struct({
 		}),
 	],
 })
-export type V2ChatConnector = Schema.Schema.Type<typeof V2ChatConnector>
+export type V2ChatConnector = typeof V2ChatConnector.Type
 
 export const V2ChatConnectorList = Schema.Struct({
 	object: Schema.Literal("chat_connector_list").annotate({
@@ -205,7 +205,7 @@ export const V2ChatConnectorList = Schema.Struct({
 		}),
 	],
 })
-export type V2ChatConnectorList = Schema.Schema.Type<typeof V2ChatConnectorList>
+export type V2ChatConnectorList = typeof V2ChatConnectorList.Type
 
 export const V2ChatInstallResponse = Schema.Struct({
 	object: Schema.Literal("chat_connector.install").annotate({
@@ -227,7 +227,7 @@ export const V2ChatInstallResponse = Schema.Struct({
 		}),
 	],
 })
-export type V2ChatInstallResponse = Schema.Schema.Type<typeof V2ChatInstallResponse>
+export type V2ChatInstallResponse = typeof V2ChatInstallResponse.Type
 
 export const V2ChatIdentityLinkResponse = Schema.Struct({
 	object: Schema.Literal("chat_connector.identity_link").annotate({
@@ -249,7 +249,7 @@ export const V2ChatIdentityLinkResponse = Schema.Struct({
 		}),
 	],
 })
-export type V2ChatIdentityLinkResponse = Schema.Schema.Type<typeof V2ChatIdentityLinkResponse>
+export type V2ChatIdentityLinkResponse = typeof V2ChatIdentityLinkResponse.Type
 
 export const V2ChatIdentityDeleteResponse = Schema.Struct({
 	object: Schema.Literal("chat_connector.identity").annotate({
@@ -266,7 +266,7 @@ export const V2ChatIdentityDeleteResponse = Schema.Struct({
 	description: "Confirmation that your chat account is no longer linked to your Maple user.",
 	examples: [wireExample({ object: "chat_connector.identity", deleted: true })],
 })
-export type V2ChatIdentityDeleteResponse = Schema.Schema.Type<typeof V2ChatIdentityDeleteResponse>
+export type V2ChatIdentityDeleteResponse = typeof V2ChatIdentityDeleteResponse.Type
 
 export const V2ChatWorkspaceUpdateParams = Schema.Struct({
 	settings: Schema.optionalKey(settingsField),
@@ -293,7 +293,7 @@ export const V2ChatWorkspaceUpdateParams = Schema.Struct({
 		wireExample({ assistant_enabled: false }),
 	],
 })
-export type V2ChatWorkspaceUpdateParams = Schema.Schema.Type<typeof V2ChatWorkspaceUpdateParams>
+export type V2ChatWorkspaceUpdateParams = typeof V2ChatWorkspaceUpdateParams.Type
 
 export const V2ChatWorkspaceDeleteResponse = Schema.Struct({
 	id: ChatWorkspacePublicId,
@@ -309,7 +309,7 @@ export const V2ChatWorkspaceDeleteResponse = Schema.Struct({
 	description: "Confirmation that a chat workspace was unlinked.",
 	examples: [wireExample({ id: "chatw_YofPTrK9782DWwcnXhpcCw", object: "chat_workspace", deleted: true })],
 })
-export type V2ChatWorkspaceDeleteResponse = Schema.Schema.Type<typeof V2ChatWorkspaceDeleteResponse>
+export type V2ChatWorkspaceDeleteResponse = typeof V2ChatWorkspaceDeleteResponse.Type
 
 export const V2ChatDestination = Schema.Struct({
 	id: Schema.String.annotate({
@@ -330,7 +330,7 @@ export const V2ChatDestination = Schema.Struct({
 	title: "Chat destination",
 	description: "A channel in a linked chat workspace that an alert can be posted to.",
 })
-export type V2ChatDestination = Schema.Schema.Type<typeof V2ChatDestination>
+export type V2ChatDestination = typeof V2ChatDestination.Type
 
 export const V2ChatDestinationList = Schema.Struct({
 	object: Schema.Literal("chat_workspace.destination_list").annotate({
@@ -351,7 +351,7 @@ export const V2ChatDestinationList = Schema.Struct({
 		}),
 	],
 })
-export type V2ChatDestinationList = Schema.Schema.Type<typeof V2ChatDestinationList>
+export type V2ChatDestinationList = typeof V2ChatDestinationList.Type
 
 const [chatConfiguration, chatNotConnected, chatNotFound, chatPersistence, chatUpstream, chatValidation] =
 	publicErrors(
@@ -393,7 +393,7 @@ export class V2ChatIntegrationsApiGroup extends HttpApiGroup.make("chatIntegrati
 				identifier: "installChatConnector",
 				summary: "Begin linking a chat workspace",
 				description:
-					"Returns the chat platform's authorization URL to redirect the user to. Running it again links an additional workspace; it does not replace the existing ones. Requires an org-admin role and the `integrations:write` scope.",
+					"Returns the chat platform's authorization URL to redirect the user to. Running it again links an additional workspace; it does not replace the existing ones. The install is bound to the person who starts it, so this takes a signed-in session and refuses an API key. Requires an org-admin or engineer role.",
 			}),
 		),
 	)
@@ -410,14 +410,16 @@ export class V2ChatIntegrationsApiGroup extends HttpApiGroup.make("chatIntegrati
 				chatConfiguration,
 				chatPersistence,
 			],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "startChatIdentityLink",
-				summary: "Begin linking your chat account",
-				description:
-					"Returns the chat platform's authorization URL to redirect the user to. On approval Maple binds that chat account to the Maple user who started the link, so an action taken from the chat platform runs as them, under their own roles. This links your own account only, so any member may call it; no admin role is required. It must be called with a signed-in session rather than an API key, because a key belongs to the person who created it and linking on their behalf would bind an account to an identity that did not ask for it. Requires the `integrations:write` scope. A connector whose platform cannot say who acted has nothing to link, and is a 404.",
-			}),
-		),
+		})
+			.annotate(EndpointAccess, requires("devices:connect"))
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "startChatIdentityLink",
+					summary: "Begin linking your chat account",
+					description:
+						"Returns the chat platform's authorization URL to redirect the user to. On approval Maple binds that chat account to the Maple user who started the link, so an action taken from the chat platform runs as them, under their own roles. This links your own account only, so any member may call it; no admin role is required. It must be called with a signed-in session rather than an API key, because a key belongs to the person who created it and linking on their behalf would bind an account to an identity that did not ask for it. Requires the `integrations:write` scope. A connector whose platform cannot say who acted has nothing to link, and is a 404.",
+				}),
+			),
 	)
 	.add(
 		HttpApiEndpoint.delete("deleteChatIdentity", "/chat_connectors/:connector/identity", {
@@ -425,7 +427,7 @@ export class V2ChatIntegrationsApiGroup extends HttpApiGroup.make("chatIntegrati
 			success: V2ChatIdentityDeleteResponse,
 			error: [V2InsufficientPermissions.schema, chatNotFound, chatPersistence],
 		})
-			.annotate(AnalystAccess, "personal")
+			.annotate(EndpointAccess, "personal")
 			.annotateMerge(
 				OpenApi.annotations({
 					identifier: "deleteChatIdentity",
@@ -446,7 +448,7 @@ export class V2ChatIntegrationsApiGroup extends HttpApiGroup.make("chatIntegrati
 				identifier: "updateChatWorkspace",
 				summary: "Update a chat workspace",
 				description:
-					"Replaces a linked workspace's connector-defined settings, and turns its features (alert posts, direct-message pages, the bot's answers) on or off. Requires an org-admin role and the `integrations:write` scope.",
+					"Replaces a linked workspace's connector-defined settings, and turns its features (alert posts, direct-message pages, the bot's answers) on or off. Requires an org-admin or engineer role and the `integrations:write` scope.",
 			}),
 		),
 	)
@@ -462,14 +464,16 @@ export class V2ChatIntegrationsApiGroup extends HttpApiGroup.make("chatIntegrati
 				chatConfiguration,
 				chatPersistence,
 			],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "listChatWorkspaceDestinations",
-				summary: "List a chat workspace's alert destinations",
-				description:
-					"Lists the channels in a linked workspace that Maple can post an alert to, read live from the chat platform. A workspace whose install predates channel access answers `integration_not_connected`: reinstall the app to grant it. Requires an org-admin role and the `integrations:read` scope.",
-			}),
-		),
+		})
+			.annotate(EndpointAccess, handlerChecks("integrations:manage"))
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "listChatWorkspaceDestinations",
+					summary: "List a chat workspace's alert destinations",
+					description:
+						"Lists the channels in a linked workspace that Maple can post an alert to, read live from the chat platform. A workspace whose install predates channel access answers `integration_not_connected`: reinstall the app to grant it. Requires an org-admin or engineer role and the `integrations:read` scope.",
+				}),
+			),
 	)
 	.add(
 		HttpApiEndpoint.delete("deleteWorkspace", "/chat_workspaces/:id", {
@@ -481,7 +485,7 @@ export class V2ChatIntegrationsApiGroup extends HttpApiGroup.make("chatIntegrati
 				identifier: "deleteChatWorkspace",
 				summary: "Unlink a chat workspace",
 				description:
-					"Unlinks a chat workspace from your organization. Removing the bot from the workspace itself is done on the chat platform. Requires an org-admin role and the `integrations:write` scope.",
+					"Unlinks a chat workspace from your organization. Removing the bot from the workspace itself is done on the chat platform. Requires an org-admin or engineer role and the `integrations:write` scope.",
 			}),
 		),
 	)
@@ -493,4 +497,5 @@ export class V2ChatIntegrationsApiGroup extends HttpApiGroup.make("chatIntegrati
 			description:
 				"Link a chat workspace to your organization through a configured connector, and manage or remove the links that already exist. Where a connector's platform can say who acted, each member may also link their own chat account to their Maple user.",
 		}),
-	) {}
+	)
+	.annotate(EndpointAccess, handlerChecks("integrations:manage")) {}

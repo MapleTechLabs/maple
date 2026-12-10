@@ -1,6 +1,6 @@
 {
 	"name": "@maple-dev/effect-sdk",
-	"version": "0.14.1",
+	"version": "0.18.0",
 	"description": "Maple observability SDK for Effect applications",
 	"keywords": [
 		"effect",
@@ -52,6 +52,10 @@
 		"./foldkit": {
 			"types": "./dist/foldkit/index.d.mts",
 			"import": "./dist/foldkit/index.mjs"
+		},
+		"./effect-ui": {
+			"types": "./dist/effect-ui/index.d.mts",
+			"import": "./dist/effect-ui/index.mjs"
 		}
 	},
 	"publishConfig": {
@@ -63,20 +67,17 @@
 		"typecheck": "tsrs --noEmit",
 		"test": "vitest run"
 	},
-	"dependencies": {
-		"std-env": "^4.0.0"
-	},
 	"devDependencies": {
 		"@effect/vitest": "catalog:effect",
 		"@maple/browser-session": "workspace:*",
 		"@maple/sdk-core": "workspace:*",
 		"@types/node": "catalog:tooling",
 		"effect": "catalog:effect",
-		"tsdown": "^0.23.7",
+		"tsdown": "^0.23.8",
 		"typescript": "catalog:tooling",
 		"vitest": "catalog:"
 	},
 	"peerDependencies": {
-		"effect": "^4.0.0"
+		"effect": "^4.1.6"
 	}
 }

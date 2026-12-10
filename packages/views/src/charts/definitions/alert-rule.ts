@@ -10,12 +10,13 @@ import { decorative } from "@tanstack/charts/mark/decorative"
 import { scaleLinear } from "@tanstack/charts-scales/linear"
 import { curveMonotoneX } from "d3-shape"
 import { Option, Schema, Array as Arr } from "effect"
-import { AlertSignalType } from "@maple/domain/http"
+import { AlertSignalType } from "@maple/domain/http/alerts"
 import { ChartTooltip, type ChartSpec } from "../chart-spec"
 import type { BuiltChart } from "./built-chart"
 import { roundCapDasharray, SERIES_STROKE_WIDTH } from "./fixed-metric-axes"
 import { cursorTooltip } from "./plot-constants"
 import { gradientId as gradientIdOf, gradientUrl } from "./gradient-id"
+import { asFiniteNumber as num } from "../timeseries-rows"
 
 // The alert rule chart's definition. The view half is `apps/web/src/page/alerts/shared/rule-chart.ts`.
 
@@ -28,10 +29,6 @@ const PLOT_RIGHT = 28
 const Y_AXIS_WIDTH = 72
 const isSignalType = Schema.is(AlertSignalType)
 
-const num = (value: unknown): number => {
-	const parsed = typeof value === "number" ? value : Number(value)
-	return Number.isFinite(parsed) ? parsed : 0
-}
 const clamp01 = (value: number): number => (value < 0 ? 0 : value > 1 ? 1 : value)
 
 export const buildAlertRule = (spec: AlertRuleSpec): BuiltChart<SignalPoint, ChartValue, number> => {

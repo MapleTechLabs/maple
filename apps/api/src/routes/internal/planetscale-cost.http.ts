@@ -1,24 +1,15 @@
 import { HttpApiBuilder } from "effect/http-api"
 import {
 	CurrentTenant,
-	IntegrationsForbiddenError,
 	MapleInternalApi,
 	PlanetScaleCostSourceAdded,
 	PlanetScaleCostSourceRemoved,
 	PlanetScaleCostStatus,
 } from "@maple/domain/http"
 import { Effect } from "effect"
-import * as Policy from "@maple/domain/policy"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
 import { PlanetScaleCostSourceService } from "@maple/backend/services/cost/PlanetScaleCostSourceService"
-
-// A cost source is a connection like any other: the role that manages integrations manages it.
-const requireIntegrationsManager = (roles: CurrentTenant.TenantSchema["roles"]) =>
-	Policy.check(
-		roles,
-		"integrations:manage",
-		(denial) => new IntegrationsForbiddenError({ message: denial.message }),
-	)
+import { requireIntegrationsAccess as requireIntegrationsManager } from "./cost-connection-handlers"
 
 export const HttpPlanetScaleCostLive = HttpApiBuilder.group(MapleInternalApi, "planetScaleCost", (handlers) =>
 	Effect.gen(function* () {
@@ -35,7 +26,7 @@ export const HttpPlanetScaleCostLive = HttpApiBuilder.group(MapleInternalApi, "p
 			.handle("add", ({ payload }) =>
 				Effect.gen(function* () {
 					const tenant = yield* CurrentTenant.Context
-					yield* requireIntegrationsManager(tenant.roles)
+					yield* requireIntegrationsManager(tenant.permissions)
 					const added = yield* sources.add(tenant.orgId, payload.organization)
 					// Adding what is a source already changed nothing, so it leaves no entry.
 					if (added.created) {
@@ -49,7 +40,7 @@ export const HttpPlanetScaleCostLive = HttpApiBuilder.group(MapleInternalApi, "p
 			.handle("remove", () =>
 				Effect.gen(function* () {
 					const tenant = yield* CurrentTenant.Context
-					yield* requireIntegrationsManager(tenant.roles)
+					yield* requireIntegrationsManager(tenant.permissions)
 					const removed = yield* sources.remove(tenant.orgId)
 					// Removing what is not there changed nothing, so it leaves no entry.
 					if (removed.removed) {

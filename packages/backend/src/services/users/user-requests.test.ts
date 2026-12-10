@@ -1,7 +1,11 @@
-import { assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Effect, Layer, Option, Schema, String as Str } from "effect"
+import * as Policy from "@maple/domain/policy"
+import { RoleName } from "@maple/domain/http"
+import { afterEach, assert, describe, it } from "@effect/vitest"
+import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { Array as Arr, Effect, Layer, Option, Order, Schema, String as Str } from "effect"
 import {
 	OrgId,
+	ServiceNamespace,
 	UserDetailRequest,
 	UserId,
 	UsersListRequest,
@@ -9,19 +13,29 @@ import {
 	WarehouseSchemaDriftError,
 	type TenantContext,
 } from "@maple/domain/http"
-import { compiledQueryOf } from "@maple/query-engine/execution"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
+import { compiledQueryReading, makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { readUserActivity, readUserLogs, readUserProfile, readUserTraces, readUsersList } from "./users-reads"
+
+const asRole = Schema.decodeSync(RoleName)
 
 // The users pages' span and log reads: rollup slices first, a raw read only where they point, and
 // a cluster without `user_activity_hourly` (migration 0056) answering empty instead of failing.
 
+const createdDbs: TestDb[] = []
+afterEach(() => cleanupTestDbs(createdDbs))
+
 const ORG = Schema.decodeSync(OrgId)("org_user_requests")
 const USER = Schema.decodeSync(UserId)("user_member")
-const tenant: TenantContext = { orgId: ORG, userId: USER, roles: ["org:admin"], authMode: "self_hosted" }
+const tenant: TenantContext = {
+	orgId: ORG,
+	userId: USER,
+	roles: [asRole("org:admin")],
+	permissions: Policy.grantsOf([asRole("org:admin")]),
+	authMode: "self_hosted",
+}
 
-type Fixture = ReadonlyMap<string, ReadonlyArray<unknown>>
+type Fixture = ReadonlyMap<string, ReadonlyArray<Record<string, unknown>>>
 type Ran = Array<Readonly<{ context: string; sql: string }>>
 
 const missingRollup = new WarehouseConfigError({
@@ -31,18 +45,21 @@ const missingRollup = new WarehouseConfigError({
 })
 
 /** A warehouse answering by query context; without the rollup, any SQL naming it fails like BYO. */
+/** The warehouse double beside an empty database, which the issue lookups read. */
 const warehouse = (fixture: Fixture, ran: Ran, hasRollup = true) =>
+	Layer.merge(createTestDb(createdDbs).layer, warehouseStub(fixture, ran, hasRollup))
+
+const warehouseStub = (fixture: Fixture, ran: Ran, hasRollup: boolean) =>
 	Layer.succeed(
 		WarehouseQueryService,
 		makeWarehouseServiceStub({
-			compiledQuery: (_tenant, input, options) => {
-				const compiled = compiledQueryOf(input)
+			compiledQuery: compiledQueryReading((compiled, options) => {
 				const context = options?.context ?? ""
 				ran.push({ context, sql: compiled.sql })
 				if (!hasRollup && Str.includes("user_activity_hourly")(compiled.sql))
 					return Effect.fail(missingRollup)
-				return compiled.decodeRows(fixture.get(context) ?? []).pipe(Effect.orDie)
-			},
+				return Effect.succeed(fixture.get(context) ?? [])
+			}),
 		}),
 	)
 
@@ -50,7 +67,7 @@ const request = new UserDetailRequest({
 	startTime: "2026-11-01 00:00:00",
 	endTime: "2026-11-02 00:00:00",
 	userId: "user_42",
-	namespaces: ["storefront"],
+	namespaces: [Schema.decodeSync(ServiceNamespace)("storefront")],
 })
 
 /** One service's rollup row, active in a single hour; a bound with no count reads the epoch, as minIf does. */
@@ -70,7 +87,7 @@ const slice = (hour: string, serviceName: string, requestCount: number, logCount
 	}
 }
 
-const fixture: Fixture = new Map<string, ReadonlyArray<unknown>>([
+const fixture: Fixture = new Map<string, ReadonlyArray<Record<string, unknown>>>([
 	[
 		"userActivitySlices",
 		[slice("2026-11-01 14:00:00", "checkout", 4, 0), slice("2026-11-01 09:00:00", "worker", 0, 7)],
@@ -88,6 +105,20 @@ const fixture: Fixture = new Map<string, ReadonlyArray<unknown>>([
 				durationMs: "812.5",
 				statusCode: "Error",
 				isRoot: "1",
+			},
+		],
+	],
+	[
+		"userOperations",
+		[
+			{
+				serviceName: "checkout",
+				spanName: "POST /checkout",
+				requestCount: "4",
+				errorCount: "1",
+				p50DurationMs: "120",
+				p95DurationMs: "812.5",
+				lastSeen: "2026-11-01 14:12:00.000000000",
 			},
 		],
 	],
@@ -115,10 +146,16 @@ describe("readUserTraces", () => {
 				Effect.provide(warehouse(fixture, ran)),
 			)
 			assert.deepStrictEqual(
-				Arr.map(ran, (query) => query.context),
-				["userActivitySlices", "userTraces"],
+				Arr.sort(
+					Arr.map(ran, (query) => query.context),
+					Order.String,
+				),
+				["userActivitySlices", "userOperations", "userTraces"],
 			)
-			const raw = ran[1]?.sql ?? ""
+			const raw = Arr.findFirst(ran, (query) => query.context === "userTraces").pipe(
+				Option.map((query) => query.sql),
+				Option.getOrElse(() => ""),
+			)
 			assert.include(raw, "traces.ServiceName IN ('checkout')")
 			assert.include(raw, "traces.Timestamp >= '2026-11-01 14:00:00'")
 			assert.include(raw, "traces.Timestamp <= '2026-11-01 15:00:00'")
@@ -131,6 +168,17 @@ describe("readUserTraces", () => {
 				]),
 				[["a1b2", "POST /checkout", "Error", 812.5]],
 			)
+			assert.deepStrictEqual(response.operations, [
+				{
+					service: "checkout",
+					spanName: "POST /checkout",
+					requests: 4,
+					errors: 1,
+					p50Ms: 120,
+					p95Ms: 812.5,
+					lastSeenMs: Date.UTC(2026, 10, 1, 14, 12),
+				},
+			])
 		}),
 	)
 
@@ -156,6 +204,7 @@ describe("readUserTraces", () => {
 				Effect.provide(warehouse(fixture, ran, false)),
 			)
 			assert.deepStrictEqual(response.traces, [])
+			assert.deepStrictEqual(response.operations, [])
 			assert.isFalse(Arr.some(ran, (query) => query.context === "userTraces"))
 		}),
 	)
@@ -177,7 +226,7 @@ describe("readUserLogs", () => {
 	)
 })
 
-const scopeRows: ReadonlyArray<readonly [string, ReadonlyArray<unknown>]> = [
+const scopeRows: ReadonlyArray<readonly [string, ReadonlyArray<Record<string, unknown>>]> = [
 	["usersServiceNamespaces", [{ service: "web", namespace: "storefront", spans: "5" }]],
 	["mcpServices", []],
 ]
@@ -186,7 +235,7 @@ describe("a cluster without user_activity_hourly", () => {
 	it.effect("lists users from the other sources instead of failing the directory", () =>
 		Effect.gen(function* () {
 			const ran: Ran = []
-			const rows = new Map<string, ReadonlyArray<unknown>>([
+			const rows = new Map<string, ReadonlyArray<Record<string, unknown>>>([
 				...scopeRows,
 				[
 					"usersList",
@@ -239,7 +288,7 @@ describe("a cluster without user_activity_hourly", () => {
 
 	it.effect("leaves the profile's request figures unknown rather than zero", () =>
 		Effect.gen(function* () {
-			const rows = new Map<string, ReadonlyArray<unknown>>([
+			const rows = new Map<string, ReadonlyArray<Record<string, unknown>>>([
 				...scopeRows,
 				[
 					"userEventsSummary",
@@ -280,7 +329,7 @@ describe("a cluster without user_activity_hourly", () => {
 describe("readUserActivity", () => {
 	it.effect("puts the user's failed requests and error logs on the timeline", () =>
 		Effect.gen(function* () {
-			const notable = new Map<string, ReadonlyArray<unknown>>([
+			const notable = new Map<string, ReadonlyArray<Record<string, unknown>>>([
 				...scopeRows,
 				["userActivitySlices", fixture.get("userActivitySlices") ?? []],
 				["userNotableTraces", fixture.get("userTraces") ?? []],
@@ -338,7 +387,7 @@ describe("the directory's MCP-only users", () => {
 	it.effect("take a missing name or email from their MCP spans, read only for rows missing one", () =>
 		Effect.gen(function* () {
 			const ran: Ran = []
-			const rows = new Map<string, ReadonlyArray<unknown>>([
+			const rows = new Map<string, ReadonlyArray<Record<string, unknown>>>([
 				["usersServiceNamespaces", []],
 				["mcpServices", [{ service: "docs-mcp", serverSpans: "4" }]],
 				[
@@ -388,7 +437,7 @@ describe("the directory's group names", () => {
 	it.effect("names each listed group once, and leaves a group no replay named as its id", () =>
 		Effect.gen(function* () {
 			const ran: Ran = []
-			const rows = new Map<string, ReadonlyArray<unknown>>([
+			const rows = new Map<string, ReadonlyArray<Record<string, unknown>>>([
 				["usersServiceNamespaces", []],
 				["mcpServices", []],
 				[
@@ -424,7 +473,7 @@ describe("the directory's group names", () => {
 	it.effect("lists the users with their group ids when the name lookup fails", () =>
 		Effect.gen(function* () {
 			const ran: Ran = []
-			const rows = new Map<string, ReadonlyArray<unknown>>([
+			const rows = new Map<string, ReadonlyArray<Record<string, unknown>>>([
 				["usersServiceNamespaces", []],
 				["mcpServices", []],
 				["usersList", [{ ...listRow("user_1", "Ada"), groupId: "grp_acme", groupIds: ["grp_acme"] }]],
@@ -432,8 +481,7 @@ describe("the directory's group names", () => {
 			const failingNames = Layer.succeed(
 				WarehouseQueryService,
 				makeWarehouseServiceStub({
-					compiledQuery: (_tenant, input, options) => {
-						const compiled = compiledQueryOf(input)
+					compiledQuery: compiledQueryReading((compiled, options) => {
 						const context = options?.context ?? ""
 						ran.push({ context, sql: compiled.sql })
 						if (context === "usersGroupNames")
@@ -443,8 +491,8 @@ describe("the directory's group names", () => {
 									pipeName: context,
 								}),
 							)
-						return compiled.decodeRows(rows.get(context) ?? []).pipe(Effect.orDie)
-					},
+						return Effect.succeed(rows.get(context) ?? [])
+					}),
 				}),
 			)
 			const response = yield* readUsersList(
@@ -461,7 +509,7 @@ describe("the directory's group names", () => {
 	it.effect("skips the lookup when no listed user has a group", () =>
 		Effect.gen(function* () {
 			const ran: Ran = []
-			const rows = new Map<string, ReadonlyArray<unknown>>([
+			const rows = new Map<string, ReadonlyArray<Record<string, unknown>>>([
 				["usersServiceNamespaces", []],
 				["mcpServices", []],
 				["usersList", [listRow("user_4", "Ken")]],
@@ -479,7 +527,7 @@ describe("searching the directory on the rollup", () => {
 	it.effect("finds an MCP-only user by the name its spans carry", () =>
 		Effect.gen(function* () {
 			const ran: Ran = []
-			const rows = new Map<string, ReadonlyArray<unknown>>([
+			const rows = new Map<string, ReadonlyArray<Record<string, unknown>>>([
 				["usersServiceNamespaces", []],
 				["mcpServices", [{ service: "docs-mcp", serverSpans: "4" }]],
 				["usersMcpNameSearch", [{ userId: "user_42" }]],
@@ -517,7 +565,7 @@ describe("searching the directory on the rollup", () => {
 	it.effect("runs no name search without a search term", () =>
 		Effect.gen(function* () {
 			const ran: Ran = []
-			const rows = new Map<string, ReadonlyArray<unknown>>([
+			const rows = new Map<string, ReadonlyArray<Record<string, unknown>>>([
 				["usersServiceNamespaces", []],
 				["mcpServices", [{ service: "docs-mcp", serverSpans: "4" }]],
 				["usersList", [listRow("user_7", "Grace")]],
@@ -536,7 +584,7 @@ describe("readUserProfile", () => {
 	it.effect("takes the top route and the request spark from the one summary read", () =>
 		Effect.gen(function* () {
 			const ran: Ran = []
-			const rows = new Map<string, ReadonlyArray<unknown>>([
+			const rows = new Map<string, ReadonlyArray<Record<string, unknown>>>([
 				...scopeRows,
 				[
 					"userActivitySummary",
@@ -574,8 +622,8 @@ describe("readUserProfile", () => {
 })
 
 describe("a directory page over a large org", () => {
-	const bounded = (fixture: ReadonlyArray<readonly [string, ReadonlyArray<unknown>]>) =>
-		new Map<string, ReadonlyArray<unknown>>([
+	const bounded = (fixture: ReadonlyArray<readonly [string, ReadonlyArray<Record<string, unknown>>]>) =>
+		new Map<string, ReadonlyArray<Record<string, unknown>>>([
 			["usersServiceNamespaces", []],
 			["mcpServices", [{ service: "docs-mcp", serverSpans: "4" }]],
 			...fixture,
@@ -718,16 +766,18 @@ const missingIdentity = new WarehouseSchemaDriftError({
 
 /** A cluster with the rollup but without migration 0065: any SQL reading its identity states fails. */
 const withoutIdentity = (fixture: Fixture, ran: Ran) =>
+	Layer.merge(createTestDb(createdDbs).layer, withoutIdentityStub(fixture, ran))
+
+const withoutIdentityStub = (fixture: Fixture, ran: Ran) =>
 	Layer.succeed(
 		WarehouseQueryService,
 		makeWarehouseServiceStub({
-			compiledQuery: (_tenant, input, options) => {
-				const compiled = compiledQueryOf(input)
+			compiledQuery: compiledQueryReading((compiled, options) => {
 				const context = options?.context ?? ""
 				ran.push({ context, sql: compiled.sql })
 				if (Str.includes("(UserEmail)")(compiled.sql)) return Effect.fail(missingIdentity)
-				return compiled.decodeRows(fixture.get(context) ?? []).pipe(Effect.orDie)
-			},
+				return Effect.succeed(fixture.get(context) ?? [])
+			}),
 		}),
 	)
 
@@ -735,7 +785,7 @@ describe("users named by their spans and logs", () => {
 	it.effect("lists the email the rollup kept for a user no replay or MCP span named", () =>
 		Effect.gen(function* () {
 			const ran: Ran = []
-			const rows = new Map<string, ReadonlyArray<unknown>>([
+			const rows = new Map<string, ReadonlyArray<Record<string, unknown>>>([
 				...scopeRows,
 				["usersList", [{ ...listRow("user_42", ""), email: "ada@example.com" }]],
 			])
@@ -755,7 +805,7 @@ describe("users named by their spans and logs", () => {
 	it.effect("lists users without the rollup's identity on a cluster missing migration 0065", () =>
 		Effect.gen(function* () {
 			const ran: Ran = []
-			const rows = new Map<string, ReadonlyArray<unknown>>([
+			const rows = new Map<string, ReadonlyArray<Record<string, unknown>>>([
 				...scopeRows,
 				["usersList", [listRow("user_42", "")]],
 			])
@@ -778,7 +828,7 @@ describe("users named by their spans and logs", () => {
 
 	it.effect("gives the profile the email the rollup kept, and none on a cluster missing 0065", () =>
 		Effect.gen(function* () {
-			const rows = new Map<string, ReadonlyArray<unknown>>([
+			const rows = new Map<string, ReadonlyArray<Record<string, unknown>>>([
 				...scopeRows,
 				[
 					"userEventsSummary",
@@ -816,6 +866,7 @@ describe("users named by their spans and logs", () => {
 				groupName: "",
 				traitKeys: [],
 				traitValues: [],
+				traitsAt: "2026-11-01 08:00:00",
 				country: "",
 				sessions: "1",
 				recordedMs: "0",
@@ -823,7 +874,7 @@ describe("users named by their spans and logs", () => {
 				firstSeen: "2026-11-01 08:00:00",
 				lastSeen: "2026-11-01 09:00:00",
 			}
-			const rows = new Map<string, ReadonlyArray<unknown>>([
+			const rows = new Map<string, ReadonlyArray<Record<string, unknown>>>([
 				...scopeRows,
 				["userReplayProfile", [replay]],
 				[

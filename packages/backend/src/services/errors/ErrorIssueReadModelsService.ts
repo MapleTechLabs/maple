@@ -19,11 +19,13 @@ import {
 	type IssueKind,
 	type IssueSeverity,
 	type OrgId,
+	type TenantContext,
 	UserId as UserIdSchema,
 	type WorkflowState,
 	type WarehouseReadError,
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
+import type { ErrorIncidentId } from "@maple/primitives"
 import { ErrorIncidents, type ErrorIncidentRow, ErrorIssueFingerprints, ErrorIssues } from "@maple/db/tables"
 import { CH, formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
 import { Clock, Context, DateTime, Effect, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
@@ -35,6 +37,9 @@ import { makeErrorDatabaseExecute } from "./error-persistence"
 import { issueFingerprintHashes } from "./issue-fingerprints"
 import { severityRank } from "./issue-severity"
 import { systemTenant } from "@maple/backend/services/auth/system-tenant"
+import { StackSymbolicator } from "@maple/backend/services/sourcemaps/StackSymbolicator"
+import { DEBUG_IDS_ATTRIBUTE, decodeDebugIds, parseJsStack } from "@maple/domain/errors/js-stack"
+import { exceptionEventAttribute } from "./exception-event"
 
 const decodeErrorIssueIdSync = Schema.decodeUnknownSync(ErrorIssueDocument.fields.id)
 const encodeIssueListCursor = Schema.encodeSync(IssueListCursor)
@@ -46,10 +51,14 @@ const decodeUserIdSync = Schema.decodeUnknownSync(UserIdSchema)
 const SYSTEM_USER_ID = decodeUserIdSync("system-errors")
 
 const DEFAULT_DETAIL_WINDOW_MS = 24 * 60 * 60 * 1000
+/** error_events keeps whole seconds; the span behind an occurrence starts within its second. */
+const LATEST_SPAN_WINDOW_MS = 60_000
 /** Fallback fingerprint-scan window for the issue list's env filter when the
  * caller provides no time range (30d ≈ the issue-list retention horizon). */
 const ENV_FINGERPRINT_DEFAULT_WINDOW_MS = 30 * 24 * 60 * 60 * 1000
-const ACTIONABLE_WORKFLOW_STATES: ReadonlyArray<WorkflowState> = [
+/** Most-recent fingerprints the env filter keeps; past it, older issues drop out of the filtered list. */
+const ENV_FINGERPRINT_LIMIT = 1000
+export const ACTIONABLE_WORKFLOW_STATES: ReadonlyArray<WorkflowState> = [
 	"triage",
 	// A fix that did not hold is the most actionable state there is; omitting it
 	// would hide exactly the issues that most need attention from the open-issue
@@ -100,32 +109,33 @@ const issueSeverityOrder = ($: IssueColumns) =>
 		PG.lit(severitySortRank(null)),
 	)
 
+/** Callers forward request fields, so an undefined filter is no filter. */
 export interface IssueListFilters {
-	readonly workflowState?: WorkflowState
-	readonly severity?: IssueSeverity | "unset"
-	readonly kind?: IssueKind
-	readonly service?: string
+	readonly workflowState?: WorkflowState | undefined
+	readonly severity?: IssueSeverity | "unset" | undefined
+	readonly kind?: IssueKind | undefined
+	readonly service?: string | undefined
 	/** Exact exception type or display label. */
-	readonly exceptionType?: string
+	readonly exceptionType?: string | undefined
 	/** Case-insensitive substring of the type, message, label or service. */
-	readonly search?: string
+	readonly search?: string | undefined
 	/** Restrict to these fingerprint hashes (volume-ranked lists ask for an
 	 *  explicit set). An empty array matches nothing, as it should. */
-	readonly fingerprintHashes?: ReadonlyArray<string>
+	readonly fingerprintHashes?: ReadonlyArray<string> | undefined
 	/** Only issues whose fingerprint the warehouse observed in this
 	 * deployment environment (within startTime/endTime, defaulting to the
 	 * trailing 30d). Costs one warehouse round-trip; excludes alert-kind
 	 * issues (synthetic fingerprints carry no environment). */
-	readonly deploymentEnv?: string
-	readonly assignedActorId?: ActorId
-	readonly includeArchived?: boolean
-	readonly startTime?: string
-	readonly endTime?: string
+	readonly deploymentEnv?: string | undefined
+	readonly assignedActorId?: ActorId | undefined
+	readonly includeArchived?: boolean | undefined
+	readonly startTime?: string | undefined
+	readonly endTime?: string | undefined
 	/** First seen or last regressed at or after this instant. */
-	readonly introducedAfter?: string
-	readonly actionable?: boolean
+	readonly introducedAfter?: string | undefined
+	readonly actionable?: boolean | undefined
 	/** `open` = the actionable states; `closed` = verifying and the closed exits. */
-	readonly stateGroup?: "open" | "closed"
+	readonly stateGroup?: "open" | "closed" | undefined
 }
 
 export interface ErrorIssueReadModelsPublicApi {
@@ -182,6 +192,11 @@ export interface ErrorIssueReadModelsPublicApi {
 		orgId: OrgId,
 		opts?: { readonly limit?: number },
 	) => Effect.Effect<ErrorIncidentsListResponse, ErrorPersistenceError>
+	/** One error incident by id, so a caller holding an id of the wrong kind can be redirected. */
+	readonly findIncident: (
+		orgId: OrgId,
+		incidentId: ErrorIncidentId,
+	) => Effect.Effect<Option.Option<ErrorIncidentDocument>, ErrorPersistenceError>
 	/** Incidents of several issues in one read, newest first; an unknown issue id has none. */
 	readonly listIncidentsOfIssues: (
 		orgId: OrgId,
@@ -235,7 +250,106 @@ const make: Effect.Effect<
 	const database = yield* Database
 	const warehouse = yield* WarehouseQueryService
 	const workflow = yield* ErrorIssueWorkflowService
+	// Hosts without the source map bucket (the MCP runtime) leave `latestStack` null.
+	const symbolicator = yield* Effect.serviceOption(StackSymbolicator)
 	const dbExecute = makeErrorDatabaseExecute(database, "ErrorIssueReadModelsService")
+
+	/** The debug ids the SDK put on the occurrence's exception event; empty when its span cannot be read. */
+	const occurrenceDebugIds = (
+		tenant: TenantContext,
+		orgId: OrgId,
+		occurrence: {
+			readonly serviceName: string
+			readonly traceId: string
+			readonly spanId: string
+			readonly timestamp: DateTime.Utc
+		},
+	) => {
+		// An occurrence recorded without a trace or span has no exception event to read.
+		if (occurrence.traceId === "" || occurrence.spanId === "") {
+			return Effect.succeed(new Map<string, string>())
+		}
+		const atMs = DateTime.toEpochMillis(occurrence.timestamp)
+		return warehouse
+			.compiledQuery(
+				tenant,
+				CH.compile(
+					CH.errorGroupingSpansQuery({
+						serviceNames: [occurrence.serviceName],
+						traceIds: [occurrence.traceId],
+						spanIds: [occurrence.spanId],
+					}),
+					{
+						orgId,
+						startTime: DateTime.makeUnsafe(atMs - LATEST_SPAN_WINDOW_MS),
+						endTime: DateTime.makeUnsafe(atMs + LATEST_SPAN_WINDOW_MS),
+					},
+				),
+				{ profile: "list", context: "errorIssueLatestStackSpan" },
+			)
+			.pipe(
+				Effect.map((spans) =>
+					decodeDebugIds(
+						Option.getOrUndefined(
+							Option.flatMapNullishOr(Arr.head(spans), (span) =>
+								exceptionEventAttribute(span, DEBUG_IDS_ATTRIBUTE),
+							),
+						),
+					),
+				),
+				Effect.catch((error) =>
+					Effect.logWarning("Latest occurrence span could not be read for debug ids").pipe(
+						Effect.annotateLogs({ orgId, message: error.message }),
+						Effect.as(new Map<string, string>()),
+					),
+				),
+			)
+	}
+
+	/** Whether the org has any source map; false on a host with no symbolicator. */
+	const orgHasSourceMaps = (orgId: OrgId) =>
+		Option.match(symbolicator, {
+			onNone: () => Effect.succeed(false),
+			onSome: (stacks) => stacks.hasSourceMaps(orgId),
+		})
+
+	/**
+	 * The occurrence's stack mapped through the org's source maps; null on a host with no
+	 * symbolicator. An org without maps skips the span read: there is nothing to look its ids up in.
+	 */
+	const latestStackOf = (
+		tenant: TenantContext,
+		orgId: OrgId,
+		occurrence: Parameters<typeof occurrenceDebugIds>[2] & {
+			readonly stacktrace: string
+			readonly serviceVersion: string
+		},
+		hasMaps: boolean,
+	) =>
+		Option.match(symbolicator, {
+			onNone: () => Effect.succeed(null),
+			onSome: (stacks) => {
+				const hasFileFrames =
+					hasMaps &&
+					Arr.some(parseJsStack(occurrence.stacktrace).frames, (frame) => frame.url !== null)
+				return (
+					hasFileFrames
+						? occurrenceDebugIds(tenant, orgId, occurrence)
+						: Effect.succeed(new Map<string, string>())
+				).pipe(
+					Effect.flatMap((debugIds) =>
+						stacks.symbolicate({
+							orgId,
+							stacktrace: occurrence.stacktrace,
+							serviceName: occurrence.serviceName === "" ? null : occurrence.serviceName,
+							serviceVersion:
+								occurrence.serviceVersion === "" ? null : occurrence.serviceVersion,
+							debugIds,
+						}),
+					),
+				)
+			},
+		})
 
 	const rowToIncident = (row: ErrorIncidentRow) =>
 		new ErrorIncidentDocument({
@@ -264,8 +378,10 @@ const make: Effect.Effect<
 				: scanEndMs - ENV_FINGERPRINT_DEFAULT_WINDOW_MS
 			const compiled = CH.compile(
 				CH.errorFingerprintsQuery({
-					services: opts.service ? [opts.service] : undefined,
+					...(opts.service ? { services: [opts.service] } : undefined),
 					deploymentEnvs: [deploymentEnv],
+					// One extra row tells a full set from a truncated one.
+					limit: ENV_FINGERPRINT_LIMIT + 1,
 				}),
 				{
 					orgId,
@@ -281,8 +397,18 @@ const make: Effect.Effect<
 					context: "errorIssueEnvFingerprints",
 				},
 			)
+			const truncated = fingerprintRows.length > ENV_FINGERPRINT_LIMIT
+			yield* Effect.annotateCurrentSpan({
+				"maple.errors.env_fingerprint_count": Math.min(fingerprintRows.length, ENV_FINGERPRINT_LIMIT),
+				"maple.errors.env_fingerprints_truncated": truncated,
+			})
+			if (truncated) {
+				yield* Effect.logWarning(
+					"Deployment-env issue filter truncated to the most recently seen fingerprints",
+				).pipe(Effect.annotateLogs({ orgId, deploymentEnv, limit: ENV_FINGERPRINT_LIMIT }))
+			}
 			return Arr.filter(
-				Arr.map(fingerprintRows, (row) => row.fingerprintHash),
+				Arr.map(Arr.take(fingerprintRows, ENV_FINGERPRINT_LIMIT), (row) => row.fingerprintHash),
 				(hash) => hash.length > 0,
 			)
 		})
@@ -489,19 +615,22 @@ const make: Effect.Effect<
 				})
 			: Effect.succeed([])
 
-		const samplesCompiled = CH.compile(
-			CH.errorIssueSampleTracesQuery({ fingerprintHashes, limit: sampleLimit }),
-			{
-				orgId,
-				startTime: formatWarehouseDateTime(startMs),
-				endTime: formatWarehouseDateTime(endMs),
-			},
-		)
+		const samplesRead = (withUserId: boolean) =>
+			warehouse.compiledQuery(
+				tenant,
+				CH.compile(
+					CH.errorIssueSampleTracesQuery({ fingerprintHashes, limit: sampleLimit, withUserId }),
+					{
+						orgId,
+						startTime: formatWarehouseDateTime(startMs),
+						endTime: formatWarehouseDateTime(endMs),
+					},
+				),
+				{ profile: "list", context: "errorIssueSampleTraces" },
+			)
+		// A cluster without migration 0057 still gets its samples, with no user on them.
 		const samplesEffect = isErrorKind
-			? warehouse.compiledQuery(tenant, samplesCompiled, {
-					profile: "list",
-					context: "errorIssueSampleTraces",
-				})
+			? samplesRead(true).pipe(Effect.catchIf(isMissingErrorEventsUserId, () => samplesRead(false)))
 			: Effect.succeed([])
 
 		const environmentsCompiled = CH.compile(CH.errorIssueEnvironmentsQuery({ fingerprintHashes }), {
@@ -516,6 +645,18 @@ const make: Effect.Effect<
 				})
 			: Effect.succeed([])
 
+		const stacktraceCompiled = CH.compile(CH.errorIssueLatestStacktraceQuery({ fingerprintHashes }), {
+			orgId,
+			startTime: formatWarehouseDateTime(startMs),
+			endTime: formatWarehouseDateTime(endMs),
+		})
+		const stacktraceEffect = isErrorKind
+			? warehouse.compiledQuery(tenant, stacktraceCompiled, {
+					profile: "list",
+					context: "errorIssueLatestStacktrace",
+				})
+			: Effect.succeed([])
+
 		const incidentsEffect = dbExecute((db) =>
 			db.run(
 				PG.from(ErrorIncidents)
@@ -526,11 +667,30 @@ const make: Effect.Effect<
 			),
 		)
 
-		const [timeseriesRows, sampleRows, environmentRows, incidentRows] = yield* Effect.all(
-			[timeseriesEffect, samplesEffect, environmentsEffect, incidentsEffect],
-			{ concurrency: 4 },
+		const [timeseriesRows, sampleRows, environmentRows, stacktraceRows, incidentRows, hasMaps] =
+			yield* Effect.all(
+				[
+					timeseriesEffect,
+					samplesEffect,
+					environmentsEffect,
+					stacktraceEffect,
+					incidentsEffect,
+					isErrorKind ? orgHasSourceMaps(orgId) : Effect.succeed(false),
+				],
+				{ concurrency: 6 },
+			)
+		const latestOccurrence = stacktraceRows[0]
+		const latestStacktrace = latestOccurrence?.stacktrace ?? null
+		// The span read needs the latest occurrence, so it runs beside the issue hydration instead.
+		const [latestStack, issue] = yield* Effect.all(
+			[
+				latestOccurrence === undefined
+					? Effect.succeed(null)
+					: latestStackOf(tenant, orgId, latestOccurrence, hasMaps),
+				workflow.hydrateIssue(orgId, issueRow),
+			],
+			{ concurrency: 2 },
 		)
-		const issue = yield* workflow.hydrateIssue(orgId, issueRow)
 		const timeseries = Arr.map(
 			timeseriesRows,
 			(row) =>
@@ -549,6 +709,9 @@ const make: Effect.Effect<
 					timestamp: decodeIsoDateTimeStringSync(DateTime.formatIso(row.timestamp)),
 					exceptionMessage: row.exceptionMessage,
 					durationMicros: row.durationMicros,
+					deploymentEnv: row.deploymentEnv,
+					serviceVersion: row.serviceVersion,
+					userId: row.userId,
 				}),
 		)
 
@@ -563,6 +726,8 @@ const make: Effect.Effect<
 			sampleTraces,
 			incidents: Arr.map(incidentRows, rowToIncident),
 			environments,
+			latestStacktrace,
+			latestStack,
 		})
 	})
 
@@ -651,6 +816,21 @@ const make: Effect.Effect<
 		})
 	})
 
+	const findIncident: ErrorIssueReadModelsServiceApi["findIncident"] = Effect.fn(
+		"ErrorIssueReadModelsService.findIncident",
+	)(function* (orgId, incidentId) {
+		yield* Effect.annotateCurrentSpan({ orgId, "maple.incident.id": incidentId })
+		const rows = yield* dbExecute((db) =>
+			db.run(
+				PG.from(ErrorIncidents)
+					.select()
+					.where(($) => [$.orgId.eq(orgId), $.id.eq(incidentId)])
+					.limit(1),
+			),
+		)
+		return Option.map(Arr.head(rows), rowToIncident)
+	})
+
 	const listIncidentsOfIssues: ErrorIssueReadModelsServiceApi["listIncidentsOfIssues"] = Effect.fn(
 		"ErrorIssueReadModelsService.listIncidentsOfIssues",
 	)(function* (orgId, issueIds, opts) {
@@ -679,6 +859,7 @@ const make: Effect.Effect<
 		listIssueAffectedUsers,
 		listIssueIncidents,
 		listOpenIncidents,
+		findIncident,
 		listIncidentsOfIssues,
 	})
 })

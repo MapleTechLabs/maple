@@ -4,6 +4,7 @@ import {
 	compileIngestRegex,
 	ingestRuleProblems,
 	isProtectedKey,
+	REDACTED_KEYS_KEY,
 	type IngestRuleCondition,
 	type IngestRuleDetector,
 	type IngestRuleRedactMethod,
@@ -11,10 +12,12 @@ import {
 	type IngestRuleSignal,
 	type IngestRuleSpec,
 } from "@maple/domain/ingest-rules"
-import { Option, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Option, Order, Array as Arr, Record as Rec, String as Str } from "effect"
 import { DETECTORS, findAll, type Span } from "./detectors"
 import { hmacSha256, sha256, toHex, utf8 } from "./sha256"
 import { codeUnitAt } from "@maple/strings"
+import { comparable, printableUtf8 } from "./values"
+import { compileParseSteps, runParse, type CompiledParseStep } from "./parse"
 
 // The TS twin of `apps/ingest/src/ingest_rules.rs`; semantics in docs/ingest-rules.md.
 
@@ -28,21 +31,26 @@ export interface RuleEvent {
 	readonly attributes: AttrMap
 }
 
-/** One span, log record or metric data point, with its resource. */
+/**
+ * One span, log record or metric data point, with its resource. Optional fields may be
+ * undefined: they are copied from telemetry where any of them can be absent, and read as absent.
+ */
 export interface RuleRecord {
 	readonly signal: IngestRuleSignal
 	readonly resource: AttrMap
 	readonly attributes: AttrMap
-	readonly name?: string
-	readonly body?: AttrValue
-	readonly severityNumber?: number
-	readonly severityText?: string
-	readonly traceId?: string
-	readonly spanKind?: string
-	readonly spanStatus?: string
+	readonly name?: string | undefined
+	readonly body?: AttrValue | undefined
+	readonly severityNumber?: number | undefined
+	readonly severityText?: string | undefined
+	readonly traceId?: string | undefined
+	readonly spanKind?: string | undefined
+	readonly spanStatus?: string | undefined
 	/** Span status message; scanned under the `attributes` scope. */
-	readonly statusMessage?: string
-	readonly events?: ReadonlyArray<RuleEvent>
+	readonly statusMessage?: string | undefined
+	readonly events?: ReadonlyArray<RuleEvent> | undefined
+	/** Log timestamp; parse rules can set it. */
+	readonly timeUnixNano?: bigint | undefined
 }
 
 interface CompiledCondition {
@@ -58,6 +66,7 @@ interface CompiledRule {
 	readonly conditions: ReadonlyArray<CompiledCondition>
 	readonly keys: ReadonlyArray<string>
 	readonly patterns: ReadonlyArray<RegExp>
+	readonly parse: ReadonlyArray<CompiledParseStep>
 }
 
 export interface InvalidRule {
@@ -79,6 +88,8 @@ export type RuleOutcome =
 			readonly matched: ReadonlyArray<number>
 			/** Values replaced or removed, per rule index. */
 			readonly redactions: ReadonlyMap<number, number>
+			/** `<step>: <reason>` per parse rule index whose steps failed. */
+			readonly parseFailures: ReadonlyMap<number, string>
 	  }
 
 const compileCondition = (condition: IngestRuleCondition): CompiledCondition => ({
@@ -111,6 +122,7 @@ export const compileRules = (specs: ReadonlyArray<IngestRuleSpec>, salt: string)
 				action._tag === "redact"
 					? Arr.flatMap(action.patterns, (pattern) => Option.toArray(compileIngestRegex(pattern)))
 					: [],
+			parse: action._tag === "parse" ? compileParseSteps(action.steps) : [],
 		})
 	})
 	return { rules, invalid, salt: utf8(salt) }
@@ -120,34 +132,7 @@ export const isAttrList = (value: AttrValue): value is ReadonlyArray<AttrValue> 
 const isMap = (value: AttrValue): value is AttrMap =>
 	typeof value === "object" && !isAttrList(value) && !(value instanceof Uint8Array)
 
-/** A double as Rust's `{}` prints it: never exponent form, `-0` kept, `inf`/`NaN` spelled out. */
-export const formatDouble = (value: number): string => {
-	if (Number.isNaN(value)) return "NaN"
-	if (!Number.isFinite(value)) return value > 0 ? "inf" : "-inf"
-	if (Object.is(value, -0)) return "-0"
-	const text = String(Math.abs(value))
-	if (!Str.includes("e")(text)) return String(value)
-	// Shortest round-trip digits, then shifted: `1e+21` is "1000000000000000000000", `1.5e-7` "0.00000015".
-	const [mantissa, exponentText = "0"] = Str.split("e")(text)
-	const digits = Str.replace(".", "")(mantissa)
-	const point = Option.getOrElse(Str.indexOf(".")(mantissa), () => mantissa.length) + Number(exponentText)
-	const unsigned =
-		point >= digits.length
-			? digits + Str.repeat(point - digits.length)("0")
-			: point <= 0
-				? `0.${Str.repeat(-point)("0")}${digits}`
-				: `${Str.slice(0, point)(digits)}.${Str.slice(point)(digits)}`
-	return value < 0 ? `-${unsigned}` : unsigned
-}
-
-/** The string a value compares as; null for bytes, arrays and kvlists. */
-export const comparable = (value: AttrValue): string | null => {
-	if (typeof value === "string") return value
-	if (typeof value === "number") return formatDouble(value)
-	if (typeof value === "bigint") return String(value)
-	if (typeof value === "boolean") return value ? "true" : "false"
-	return null
-}
+export { comparable, formatDouble } from "./values"
 
 const SEVERITY_PREFIXES: ReadonlyArray<readonly [string, number]> = [
 	["trace", 1],
@@ -172,9 +157,12 @@ const severityOf = (record: RuleRecord): number | null => {
 }
 
 /** Own keys only: an attribute named `constructor` is not inherited from `Object.prototype`. */
-const ownValue = (map: AttrMap, key: string): AttrValue | undefined =>
+export const hasAttr = (map: AttrMap, key: string): boolean =>
 	// @effect-diagnostics-next-line preferEffectRecord:off -- not a record type; Rec.has would need a cast
-	Object.hasOwn(map, key) ? map[key] : undefined
+	Object.hasOwn(map, key)
+
+const ownValue = (map: AttrMap, key: string): AttrValue | undefined =>
+	hasAttr(map, key) ? map[key] : undefined
 
 /** `undefined` = missing, `null` = present but not comparable. */
 const fieldValue = (record: RuleRecord, condition: IngestRuleCondition): string | null | undefined => {
@@ -307,6 +295,70 @@ export const globMatches = (pattern: string, key: string): boolean => {
 
 const MASK = "[REDACTED]"
 const REMOVED = Symbol("removed")
+/**
+ * Lists the attributes a **Remove** rule took off a span or log, so the record shows they were
+ * there (Maple's redaction convention). Never on metrics: a point's attributes are its series.
+ */
+export const REDACTED_KEYS = REDACTED_KEYS_KEY
+
+/** The keys `maple.redacted.keys` already lists: an array's strings, or a comma-separated string. */
+const listedKeys = (value: AttrValue | undefined): ReadonlyArray<string> =>
+	value === undefined
+		? []
+		: isAttrList(value)
+			? Arr.filter(value, (item): item is string => typeof item === "string")
+			: typeof value === "string"
+				? Arr.filter(Arr.map(Str.split(value, ","), Str.trim), Str.isNonEmpty)
+				: []
+
+/**
+ * For each top-level attribute one rule removed, the rule's (lower-cased) pattern that matched it,
+ * never the key: a key name the sender wrote can be private (`user.a@b.co`), the pattern is the
+ * customer's own text.
+ */
+const removedBy = (rule: CompiledRule, before: RuleRecord, after: RuleRecord): ReadonlyArray<string> => {
+	const kept = new Set(Arr.map(Rec.toEntries(after.attributes), ([key]) => key))
+	return Arr.getSomes(
+		Arr.map(
+			Arr.filter(
+				Arr.map(Rec.toEntries(before.attributes), ([key]) => key),
+				(key) => key !== REDACTED_KEYS && !kept.has(key),
+			),
+			(key) => Arr.findFirst(rule.keys, (pattern) => globMatches(pattern, key)),
+		),
+	)
+}
+
+/** Strings by code point, which is the gateway's byte order (`<` compares UTF-16 units instead). */
+const codePointOrder: Order.Order<string> = (left, right) => {
+	const a = Arr.fromIterable(left)
+	const b = Arr.fromIterable(right)
+	const at = Arr.findFirstIndex(a, (char, index) => char !== b[index])
+	const index = Option.getOrElse(at, () => Math.min(a.length, b.length))
+	const pointAt = (chars: ReadonlyArray<string>) =>
+		Option.flatMap(Arr.get(chars, index), (char) => Str.codePointAt(0)(char))
+	return Option.match(pointAt(a), {
+		onNone: () => (Option.isNone(pointAt(b)) ? 0 : -1),
+		onSome: (x) =>
+			Option.match(pointAt(b), { onNone: () => 1, onSome: (y) => (x === y ? 0 : x > y ? 1 : -1) }),
+	})
+}
+
+/** The record with `removed` added to its `maple.redacted.keys`, always a string array. */
+const noteRemovedKeys = (record: RuleRecord, removed: ReadonlyArray<string>): RuleRecord =>
+	record.signal === "metrics" || removed.length === 0
+		? record
+		: {
+				...record,
+				attributes: {
+					...record.attributes,
+					// The new keys sorted, as the gateway lists them, whatever order attributes arrive in.
+					[REDACTED_KEYS]: Arr.dedupe([
+						...listedKeys(record.attributes[REDACTED_KEYS]),
+						...Arr.sort(removed, codePointOrder),
+					]),
+				},
+			}
 
 interface RedactContext {
 	readonly rule: CompiledRule
@@ -366,6 +418,13 @@ const scanString = (text: string, ctx: RedactContext): string => {
 const scanValue = (value: AttrValue, ctx: RedactContext): AttrValue => {
 	if (typeof value === "string")
 		return ctx.detectors.length + ctx.rule.patterns.length === 0 ? value : scanString(value, ctx)
+	if (value instanceof Uint8Array) {
+		if (ctx.detectors.length + ctx.rule.patterns.length === 0) return value
+		const text = printableUtf8(value)
+		if (text === null) return value
+		const next = scanString(text, ctx)
+		return next === text ? value : utf8(next)
+	}
 	if (isAttrList(value)) return Arr.map(value, (item) => scanValue(item, ctx))
 	if (isMap(value)) return redactMap(value, ctx, false)
 	return value
@@ -380,13 +439,24 @@ const keyReplacement = (value: AttrValue, ctx: RedactContext): AttrValue | typeo
 
 // `Object.fromEntries` keeps a `__proto__` key as data; assigning it onto `{}` would not.
 // Protected keys only route and bill at the top level; inside a kvlist they are customer data.
-const redactMap = (map: AttrMap, ctx: RedactContext, topLevel = true): AttrMap =>
+const redactMap = (
+	map: AttrMap,
+	ctx: RedactContext,
+	topLevel = true,
+	only: ReadonlySet<string> | null = null,
+	/** A span or log record's own attributes, where the gateway writes the note. */
+	keepsNote = false,
+): AttrMap =>
 	Rec.fromEntries(
 		Arr.flatMap(Rec.toEntries(map), ([key, value]) => {
-			if (topLevel && isProtectedKey(key)) return [[key, value]]
-			const next = Arr.some(ctx.rule.keys, (pattern) => globMatches(pattern, key))
-				? keyReplacement(value, ctx)
-				: scanValue(value, ctx)
+			if ((topLevel && isProtectedKey(key)) || (only !== null && !only.has(key))) return [[key, value]]
+			// `maple.redacted.keys` is Maple's note: no key rule removes or replaces it (that would undo it
+			// on a second pass), but detectors and patterns still scan its values.
+			const isNote = topLevel && keepsNote && key === REDACTED_KEYS
+			const next =
+				!isNote && Arr.some(ctx.rule.keys, (pattern) => globMatches(pattern, key))
+					? keyReplacement(value, ctx)
+					: scanValue(value, ctx)
 			return next === REMOVED ? [] : [[key, next]]
 		}),
 	)
@@ -404,7 +474,9 @@ const redactRecord = (
 	const ctx: RedactContext = { rule, method: action.method, detectors: action.detectors, salt, count: 0 }
 	const next: RuleRecord = {
 		...record,
-		attributes: scopeHas(rule, "attributes") ? redactMap(record.attributes, ctx) : record.attributes,
+		attributes: scopeHas(rule, "attributes")
+			? redactMap(record.attributes, ctx, true, null, record.signal !== "metrics")
+			: record.attributes,
 		resource: scopeHas(rule, "resource") ? redactMap(record.resource, ctx) : record.resource,
 		events: scopeHas(rule, "events")
 			? record.events === undefined
@@ -433,7 +505,10 @@ export const applyRules = (
 	record: RuleRecord,
 	random: () => number = Math.random,
 ): RuleOutcome => {
-	const matching = Arr.filter(compiled.rules, (rule) => ruleMatches(rule, record))
+	const matching = Arr.filter(
+		compiled.rules,
+		(rule) => rule.spec.action._tag !== "parse" && ruleMatches(rule, record),
+	)
 	const matched = Arr.map(matching, (rule) => rule.index)
 	// One draw per record, shared by every drop rule, as the gateway does for records without a trace id.
 	const draw: RecordDraw = {}
@@ -446,16 +521,67 @@ export const applyRules = (
 	)
 	if (Option.isSome(dropper)) return { _tag: "dropped", ruleIndex: dropper.value.index, matched }
 	const redactions = new Map<number, number>()
-	const redacted = Arr.reduce(
-		Arr.filter(matching, (rule) => rule.spec.action._tag === "redact"),
-		record,
-		(current, rule) => {
-			const { record: next, count } = redactRecord(current, rule, compiled.salt)
-			if (count > 0) redactions.set(rule.index, count)
+	const count = (index: number, found: number) => {
+		if (found > 0) redactions.set(index, (redactions.get(index) ?? 0) + found)
+	}
+	const redactRules = Arr.filter(matching, (rule) => rule.spec.action._tag === "redact")
+	// Redaction runs first, so a parse step only ever reads redacted text.
+	const removed: Array<string> = []
+	const redacted = noteRemovedKeys(
+		Arr.reduce(redactRules, record, (current, rule) => {
+			const { record: next, count: found } = redactRecord(current, rule, compiled.salt)
+			count(rule.index, found)
+			removed.push(...removedBy(rule, current, next))
 			return next
+		}),
+		removed,
+	)
+	// Parse rules run in order, each seeing what the previous ones left. Their conditions read the
+	// resource as received: the gateway redacts a resource once all its records were evaluated.
+	const parseFailures = new Map<number, string>()
+	const parsedMatched: Array<number> = []
+	const written = new Set<string>()
+	const parsed = Arr.reduce(
+		Arr.filter(compiled.rules, (rule) => rule.spec.action._tag === "parse"),
+		redacted,
+		(current, rule) => {
+			if (!ruleMatches(rule, { ...current, resource: record.resource })) return current
+			parsedMatched.push(rule.index)
+			const outcome = runParse(rule.parse, current, scanCut)
+			if (outcome.failure !== null) parseFailures.set(rule.index, outcome.failure)
+			for (const key of outcome.writtenKeys) written.add(key)
+			return outcome.record
 		},
 	)
-	return { _tag: "kept", record: redacted, matched, redactions }
+	// Then the attribute- and body-scoped rules cover the keys parsing wrote.
+	const final =
+		written.size === 0
+			? parsed
+			: Arr.reduce(
+					Arr.filter(redactRules, (rule) => scopeHas(rule, "attributes") || scopeHas(rule, "body")),
+					parsed,
+					(current, rule) => {
+						const action = rule.spec.action
+						if (action._tag !== "redact") return current
+						const ctx: RedactContext = {
+							rule,
+							method: action.method,
+							detectors: action.detectors,
+							salt: compiled.salt,
+							count: 0,
+						}
+						const attributes = redactMap(current.attributes, ctx, true, written, true)
+						count(rule.index, ctx.count)
+						return { ...current, attributes }
+					},
+				)
+	return {
+		_tag: "kept",
+		record: final,
+		matched: Arr.sort([...matched, ...parsedMatched], Order.Number),
+		redactions,
+		parseFailures,
+	}
 }
 
 /**

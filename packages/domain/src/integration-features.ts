@@ -91,6 +91,16 @@ export const INTEGRATION_FEATURES = {
 			apply: "instant",
 		}),
 		feature({
+			id: "auditLog",
+			title: "Audit log",
+			summary:
+				"Members, repositories, protections, force pushes and more, as admin-only entries in the Security audit log. Pick the categories under the switch.",
+			signal: "events",
+			defaultEnabled: true,
+			countsTowardIngest: false,
+			apply: "instant",
+		}),
+		feature({
 			id: "prReview",
 			title: "Pull request reviews",
 			summary:

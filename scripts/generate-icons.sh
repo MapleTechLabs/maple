@@ -29,9 +29,8 @@
 #              the schema.org Organization logo; iOS applies its own corner
 #              mask, so transparent corners render as black notches, and
 #              Google wants a solid mark.
-#   bare       no tile, transparent. Android's adaptive foreground (the system
-#              draws the background from app.json) and the Expo splash, which
-#              composites over its own backgroundColor.
+#   bare       no tile, transparent, for surfaces that draw their own
+#              background.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."

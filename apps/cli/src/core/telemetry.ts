@@ -29,23 +29,23 @@ const resolveEnvironment = Config.all({
 	),
 )
 
-/** Same precedence as the SDK: an explicit endpoint, then the region's ingest. */
+/**
+ * Resolve the CLI's own telemetry endpoint. Deliberately ignores `OTEL_EXPORTER_OTLP_ENDPOINT`
+ * so exporting `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318` for an instrumented app
+ * (as `maple start` instructs) never causes `maple-cli` to pollute the user's local store.
+ */
 const resolveEndpoint = Config.all({
 	maple: nonEmptyString("MAPLE_ENDPOINT"),
-	otel: nonEmptyString("OTEL_EXPORTER_OTLP_ENDPOINT"),
 	region: Config.String("MAPLE_REGION").pipe(Config.withDefault("")),
 }).pipe(
-	Config.map(({ maple, otel, region }) =>
-		Option.match(
-			Option.orElse(maple, () => otel),
-			{
-				onSome: (explicit) => Str.replace(/\/+$/, "")(explicit),
-				onNone: () =>
-					Str.toLowerCase(Str.trim(region)) === "eu"
-						? "https://ingest.eu.maple.dev"
-						: "https://ingest.maple.dev",
-			},
-		),
+	Config.map(({ maple, region }) =>
+		Option.match(maple, {
+			onSome: (explicit) => Str.replace(/\/+$/, "")(explicit),
+			onNone: () =>
+				Str.toLowerCase(Str.trim(region)) === "eu"
+					? "https://ingest.eu.maple.dev"
+					: "https://ingest.maple.dev",
+		}),
 	),
 )
 
@@ -105,6 +105,15 @@ export const sanitizeArgv = (argv: string): string => {
 	}
 	return Arr.join(kept, " ")
 }
+
+/** argv as one string for `cli.argv`. An argument with whitespace is a value
+ *  (a -d body field, a -H header, SQL), so it is masked before joining:
+ *  otherwise a word in it that starts with `-` would pass as a flag name. */
+export const argvAttribute = (argv: ReadonlyArray<string>): string =>
+	Arr.join(
+		Arr.map(argv, (arg) => (/\s/.test(arg) ? "_" : arg)),
+		" ",
+	)
 
 /** Stack frames without the message lines or directory prefixes. */
 export const sanitizeStack = (stack: string): string =>

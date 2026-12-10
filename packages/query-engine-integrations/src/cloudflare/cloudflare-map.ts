@@ -26,6 +26,12 @@ const COUNTER_METRIC_NAMES = ["cloudflare.worker.requests", "cloudflare.worker.e
 /** Percentile metrics the poller emits for Workers (all in `metrics_gauge`, keyed by `quantile`). */
 const GAUGE_METRIC_NAMES = ["cloudflare.worker.duration", "cloudflare.worker.cpu_time"] as const
 
+/**
+ * The poller's synthetic service for Worker metrics. ServiceName is the second sort key column
+ * of both tables, so the prefix narrows the read to a key range instead of the org's every metric.
+ */
+const WORKER_SERVICE_PREFIX = "cloudflare-worker/"
+
 export interface CloudflareServiceCountersOutput {
 	readonly serviceName: string
 	/** Worker invocations. */
@@ -51,6 +57,7 @@ export function cloudflareServiceCountersSQL() {
 		}))
 		.where(($) => [
 			$.OrgId.eq(orgIdParam),
+			$.ServiceName.startsWith(WORKER_SERVICE_PREFIX),
 			$.MetricName.in_(...COUNTER_METRIC_NAMES),
 			$.TimeUnix.gte(param.dateTime("startTime")),
 			$.TimeUnix.lte(param.dateTime("endTime")),
@@ -82,6 +89,7 @@ export function cloudflareServiceLatencySQL() {
 		}))
 		.where(($) => [
 			$.OrgId.eq(orgIdParam),
+			$.ServiceName.startsWith(WORKER_SERVICE_PREFIX),
 			$.MetricName.in_(...GAUGE_METRIC_NAMES),
 			$.TimeUnix.gte(param.dateTime("startTime")),
 			$.TimeUnix.lte(param.dateTime("endTime")),

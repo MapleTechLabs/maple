@@ -14,14 +14,14 @@ export const MobilePlatform = Schema.Literals(["ios"]).annotate({
 	identifier: "@maple/MobilePlatform",
 	title: "Mobile Platform",
 })
-export type MobilePlatform = Schema.Schema.Type<typeof MobilePlatform>
+export type MobilePlatform = typeof MobilePlatform.Type
 
 /** Which APNs host the token belongs to. Development builds get sandbox tokens. */
 export const MobilePushEnvironment = Schema.Literals(["sandbox", "production"]).annotate({
 	identifier: "@maple/MobilePushEnvironment",
 	title: "Mobile Push Environment",
 })
-export type MobilePushEnvironment = Schema.Schema.Type<typeof MobilePushEnvironment>
+export type MobilePushEnvironment = typeof MobilePushEnvironment.Type
 
 /**
  * What a device wants to hear about. Every key is optional on the wire and in
@@ -38,7 +38,7 @@ export const MobileDevicePreferences = Schema.Struct({
 	identifier: "@maple/MobileDevicePreferences",
 	title: "Mobile Device Preferences",
 })
-export type MobileDevicePreferences = Schema.Schema.Type<typeof MobileDevicePreferences>
+export type MobileDevicePreferences = typeof MobileDevicePreferences.Type
 
 export interface ResolvedMobileDevicePreferences {
 	readonly criticalIncidents: boolean

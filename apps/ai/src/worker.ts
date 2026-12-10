@@ -1,9 +1,11 @@
 /**
  * The AI Worker (alchemy single-module form): the MCP server, the chat agent and
- * its Durable Object, which share the tool registry in-process. api forwards
- * `/mcp` and chat here so the OAuth issuer and resource ids stay on api's origin.
+ * its Durable Object, which share the tool registry in-process. `/mcp` and chat are
+ * served on api's hostname, by zone route where it has one, so the OAuth issuer and
+ * resource ids stay on api's origin.
  * Heavy graphs stay behind dynamic imports (startup CPU limit, error 10021).
  */
+import { aiZoneRoutes } from "@maple/infra/ai-routes"
 import { mapleDbEnv, MapleStack, mapleWorkerProps, SandboxWorker } from "@maple/infra/cloudflare"
 import { cachedRecoverable } from "@maple/infra/cached-recoverable"
 import { resolveWorkerEnv } from "@maple/infra/secret-guard"
@@ -16,9 +18,8 @@ import { Effect, Layer, Option } from "effect"
 import { ChatSessionObject } from "@maple/backend/platform/chat-sessions"
 import { ChatSessionLive } from "./chat/ChatSession"
 import { aiConfiguredEnv } from "./resources/env"
-import SecurityAuditWorkflow from "./security-audit/SecurityAuditWorkflow"
 import { MCP_ANTICIPATED_ERROR_IDENTIFIERS, isAnticipatedMcpFailure } from "./mcp/expected-failures"
-import { WorkersAiGateway } from "./platform/WorkersAiHttpClient"
+import { WorkersAiGateway } from "@maple/ai-platform/workers-ai-http-client"
 import { aiPorts, AiBindingsLive, bindAiClients, WorkersAiGatewayLive } from "./worker/bindings"
 import { buildApp, buildMcpApp, makeFetch } from "./worker/http"
 import { AiObservabilityLive } from "./worker/observability"
@@ -42,14 +43,12 @@ const props = Effect.gen(function* () {
 	return {
 		main: import.meta.url,
 		...mapleWorkerProps("ai", stack),
-		// No public hostname: reached only over api's service binding.
+		// No hostname of its own. Its paths on api's hostname run here by zone route, ahead of
+		// api's custom domain, so they skip api's isolate; stages without one go through api's forward.
 		workersDev: false,
+		...(stack.domains.api !== undefined && { routes: aiZoneRoutes(stack.domains.api) }),
 		// Same as api: keeps DB graph init off the first Postgres dial (docs/infra.md).
 		build: { output: { strictExecutionOrder: false } },
-		// A security-audit Workflow step is one agent run that parses up to 20 minutes of streamed
-		// model output; the paid-plan ceiling keeps it inside one step's CPU budget. One Workflow
-		// invocation runs many agents, and the default 10,000 outbound requests cut a run short.
-		limits: { cpuMs: 300_000, subrequests: 100_000 },
 		// `devEnv` last, so `.env.local` cannot override the inter-app URLs.
 		env: {
 			...mapleDbEnv(db, "ai"),
@@ -69,12 +68,10 @@ export default MapleAi.make(
 	Effect.gen(function* () {
 		// Yielding the hosted DO binds, registers and exports it. Its hosting must not move.
 		const chatSessions = yield* ChatSessionObject
-		// Yielding the Workflow binds, registers and exports it from this Worker, where the agents run.
-		const audits = yield* SecurityAuditWorkflow
 		const clients = yield* bindAiClients
 		const env = yield* Cloudflare.WorkerEnvironment
 		const gateway = yield* WorkersAiGateway
-		const ports = aiPorts(clients, env, gateway, chatSessions, audits)
+		const ports = aiPorts(clients, env, gateway, chatSessions)
 		// Captured before any event, so the first request's context cannot leak into later ones.
 		const context = yield* Effect.context()
 		const isolate = isolateContext(context)

@@ -48,7 +48,7 @@ export const GatewayState = Schema.Struct({
 	/** From READY. Without it a mention cannot be told from any other message. */
 	botUserId: Schema.optional(Schema.String),
 })
-export type GatewayState = Schema.Schema.Type<typeof GatewayState>
+export type GatewayState = typeof GatewayState.Type
 
 const initialState: GatewayState = { awaitingAck: false }
 

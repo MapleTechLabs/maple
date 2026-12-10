@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
+import * as Policy from "@maple/domain/policy"
 import { IntegrationsUpstreamError, OrgId, UserId } from "@maple/domain/http"
 import { SandboxRunCheckoutPending } from "@maple/domain/sandbox"
 import {
@@ -20,7 +21,8 @@ import {
 } from "@maple/backend/services/integrations/vcs/VcsSourceService"
 import { Effect, Layer, Schema, Array as Arr } from "effect"
 import { CurrentMcpTenant } from "../tenant"
-import { renderToolDoc } from "../lib/tool-doc"
+import { renderToolDoc, UNTRUSTED_TELEMETRY_NOTICE } from "../lib/tool-doc"
+import { toolDocOf } from "./registry-core"
 import {
 	RepoSandboxService,
 	type RepoSandboxServiceApi,
@@ -28,6 +30,7 @@ import {
 } from "@maple/backend/services/sandbox/RepoSandboxService"
 import { registerSandboxTools } from "./sandbox"
 import type { McpToolError, McpToolRegistrar } from "./types"
+import { ignoreFamily } from "./types"
 
 /** Every parameter the four tools accept; each test passes the subset its tool reads. */
 interface SandboxToolParams {
@@ -59,12 +62,13 @@ type Run = (
 /** Decode, handle, encode and render, as the registry does; failures stay typed for the assertions. */
 const tools = new Map<string, Run>()
 registerSandboxTools({
+	family: ignoreFamily,
 	define: (spec) => {
 		const run = (params: SandboxToolParams) =>
 			Schema.decodeEffect(spec.parameters)(params).pipe(
 				Effect.flatMap(spec.handler),
 				Effect.map((output) => ({
-					text: renderToolDoc(spec.render(output)),
+					text: renderToolDoc(toolDocOf(spec, output)),
 					structured: Schema.encodeUnknownSync(McpToolOutputs[spec.name])(output),
 				})),
 			)
@@ -76,6 +80,7 @@ const tenant = Layer.succeed(CurrentMcpTenant, {
 	orgId: Schema.decodeSync(OrgId)("org_tools"),
 	userId: Schema.decodeSync(UserId)("user_tools"),
 	roles: [],
+	permissions: Policy.grantsOf([]),
 	authMode: "self_hosted",
 } as CurrentMcpTenant["Service"])
 
@@ -555,6 +560,37 @@ describe("the sandbox tools", () => {
 			assert.include(result.text, "2: ")
 			assert.include(result.text, "3: ")
 			assert.include(result.text, "4: const b = 2")
+		}),
+	)
+
+	it.effect("emits untrusted framing on all four sandbox tools", () =>
+		Effect.gen(function* () {
+			const grep = yield* call(
+				"sandbox_grep",
+				{ repository: "octo/shop", pattern: "x" },
+				{ grep: () => Effect.succeed(ok("src/a.ts:1:x")) },
+			)
+			const list = yield* call(
+				"sandbox_list_files",
+				{ repository: "octo/shop" },
+				{ listFiles: () => Effect.succeed(ok("src/a.ts\n")) },
+			)
+			const read = yield* call(
+				"sandbox_read_file",
+				{ repository: "octo/shop", path: "src/a.ts" },
+				{ readFile: () => Effect.succeed(ok("1: const a = 1\n__MAPLE_TOTAL_LINES__ 1\n")) },
+			)
+			const exec = yield* call(
+				"sandbox_exec",
+				{ repository: "octo/shop", command: "wc", args: ["-l", "src/a.ts"] },
+				{ exec: () => Effect.succeed(ok("1 src/a.ts\n", 0, "warn\n")) },
+			)
+			for (const res of [grep, list, read, exec]) {
+				assert.include(res.text, UNTRUSTED_TELEMETRY_NOTICE)
+			}
+			for (const res of [grep, read, exec]) {
+				assert.include(res.text, "```telemetry\n")
+			}
 		}),
 	)
 })

@@ -1,4 +1,4 @@
-import { Schema, SchemaGetter, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Effect, Schema, SchemaGetter, Array as Arr, Record as Rec, String as Str } from "effect"
 import {
 	RAW_SQL_ENDPOINT,
 	SORT_DIRECTIONS,
@@ -6,6 +6,8 @@ import {
 	DashboardQueryVariableFacet,
 	DashboardRefreshIntervalSeconds,
 	DashboardVariableName,
+	PromqlVariableLabel,
+	PromqlVariableMatch,
 } from "@maple/widgets/dashboard"
 import { HEATMAP_COLOR_SCALES, HEATMAP_SCALE_TYPES, WIDGET_VISUALIZATIONS } from "@maple/widgets"
 import {
@@ -24,6 +26,7 @@ import {
 	QueryComparisonSchema,
 } from "@maple/query-model"
 import { RawSqlText } from "../../raw-sql"
+import { MAX_PROMQL_LEGEND_LENGTH, MAX_PROMQL_QUERY_LENGTH } from "../../promql"
 import { Timestamp } from "./timestamp"
 import { replaceWith } from "@maple/strings"
 
@@ -207,6 +210,22 @@ const V2RawSqlDataSource = Schema.Struct({
 	transform: optional(V2WidgetTransform),
 }).pipe(Schema.encodeKeys({ displayType: "display_type", granularitySeconds: "granularity_seconds" }))
 
+/** A PromQL query over the metric tables; `legend_format` names series with `{{label}}`. */
+const V2PromqlDataSource = Schema.Struct({
+	kind: Schema.Literal("promql"),
+	query: Schema.String.check(Schema.isMaxLength(MAX_PROMQL_QUERY_LENGTH)),
+	legendFormat: optional(Schema.String.check(Schema.isMaxLength(MAX_PROMQL_LEGEND_LENGTH))),
+	minStepSeconds: optional(Schema.Number.check(Schema.isFinite(), Schema.isGreaterThan(0))),
+	displayType: optional(Schema.String),
+	transform: optional(V2WidgetTransform),
+}).pipe(
+	Schema.encodeKeys({
+		legendFormat: "legend_format",
+		minStepSeconds: "min_step_seconds",
+		displayType: "display_type",
+	}),
+)
+
 // Raw SQL has one door: the `raw_sql` arm. The route arm could carry it too —
 // `dataSourceRawSql` still reads `params.sql` under the pre-v3 `raw_sql_chart`
 // endpoint — which meant a second, unvalidated way to store a query. Refused
@@ -242,6 +261,7 @@ const V2StaticDataSource = Schema.Struct({
 const widgetDataSourceSchema = Schema.Union([
 	V2QueryDataSource,
 	V2RawSqlDataSource,
+	V2PromqlDataSource,
 	V2RouteDataSource,
 	V2StaticDataSource,
 ]).annotate({ identifier: "DashboardWidgetDataSource", title: "Dashboard widget data source" })
@@ -501,6 +521,15 @@ type V2DashboardWidgetSchemaType = typeof dashboardWidgetSchema
 export interface V2DashboardWidgetSchema extends V2DashboardWidgetSchemaType {}
 export const V2DashboardWidget: V2DashboardWidgetSchema = dashboardWidgetSchema
 
+const encodeJsonText = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
+const decodeV2WidgetsText = Schema.decodeEffect(
+	Schema.fromJsonString(Schema.toType(Schema.Array(V2DashboardWidget))),
+)
+
+/** Stored widgets as v2 widgets: the JSON pass drops the `undefined` keys the stored schema allows and the wire rejects. */
+export const v2WidgetsFromStored = (widgets: ReadonlyArray<unknown>) =>
+	Effect.flatMap(encodeJsonText(widgets), decodeV2WidgetsText)
+
 const V2DashboardSectionTab = Schema.Struct({ id: Schema.String, title: Schema.String })
 
 const dashboardSectionSchema = Schema.Struct({
@@ -544,6 +573,11 @@ const V2DashboardVariableSource = Schema.Union([
 			attributeKey: "attribute_key",
 		}),
 	),
+	Schema.Struct({
+		kind: Schema.Literal("promql"),
+		label: PromqlVariableLabel,
+		match: optional(PromqlVariableMatch),
+	}),
 ])
 
 const variableBase = {
@@ -596,4 +630,4 @@ const dashboardCreateParamsSchema = Schema.Struct({
 type V2DashboardCreateParamsSchemaType = typeof dashboardCreateParamsSchema
 export interface V2DashboardCreateParamsSchema extends V2DashboardCreateParamsSchemaType {}
 export const V2DashboardCreateParams: V2DashboardCreateParamsSchema = dashboardCreateParamsSchema
-export type V2DashboardCreateParams = Schema.Schema.Type<typeof V2DashboardCreateParams>
+export type V2DashboardCreateParams = typeof V2DashboardCreateParams.Type

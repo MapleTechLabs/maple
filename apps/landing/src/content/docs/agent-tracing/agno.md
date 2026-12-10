@@ -133,13 +133,16 @@ from tracing import provider
 try:
     agent.run("Summarize today's tickets", session_id=conversation_id)
 finally:
-    provider.force_flush()  # serverless: flush at the end of every invocation
-    provider.shutdown()     # scripts: flush and stop at the end of the process
+    provider.force_flush()  # serverless / notebooks: flush without disabling future runs
 ```
+
+In a script or worker that is about to exit, call `provider.shutdown()` instead (do not call `shutdown()` in a warm serverless container or notebook, because it stops the tracer provider permanently).
 
 ## Verify
 
-Run a conversation of two or three turns with one `session_id`, including a tool call, and open **Agent sessions** filtered by your service name. You should see one session with your `session_id` as its id, framework **Agno**, one turn per `run()`, a transcript, and model calls such as `OpenRouter.invoke` with tokens. A session named `trace:...` means the run had no `session_id`. Cost shows in the sessions list only when your provider returns one, as OpenRouter does.
+Run a conversation of two or three turns with one `session_id`, including a tool call, and open **Agent sessions** filtered by your service name. You should see one session with your `session_id` as its id, framework **Agno**, one turn per `run()`, a transcript, and model calls such as `OpenRouter.invoke` with tokens.
+
+A session named `trace:...` means the run had no `session_id`. Cost shows in the sessions list only when your provider returns one, as OpenRouter does.
 
 ## Troubleshooting
 
@@ -152,3 +155,4 @@ Run a conversation of two or three turns with one `session_id`, including a tool
 ## Next steps
 
 - [Agent Sessions overview](/docs/agent-sessions/overview)
+- [All agent tracing guides](/docs/agent-tracing): compare supported frameworks, provider SDKs, and gateways.

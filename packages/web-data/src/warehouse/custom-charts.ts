@@ -1,4 +1,4 @@
-import { formatWarehouseDateTime, resolveThroughput } from "@maple/query-engine"
+import { formatWarehouseDateTime, resolveThroughput } from "@maple/query-client"
 import {
 	METRICS_PERCENTILES,
 	QueryEngineExecuteRequest,
@@ -16,6 +16,7 @@ import {
 	firstFullBucketIso,
 	toIsoBucket,
 	trimSparseLeadingBuckets,
+	sortByBucket,
 } from "./timeseries-utils"
 import {
 	CommitSha,
@@ -74,9 +75,9 @@ const SPANMETRICS_CALLS_CANDIDATES = ["span.metrics.calls", "calls"] as const
  * on a chart's first-paint critical path.
  */
 function querySpanMetricsCalls(params: {
-	service?: string
-	start_time?: string
-	end_time?: string
+	service?: string | undefined
+	start_time?: string | undefined
+	end_time?: string | undefined
 	bucket_seconds: number
 }) {
 	return Effect.gen(function* () {
@@ -123,10 +124,6 @@ function querySpanMetricsCalls(params: {
 		}
 		return { data }
 	})
-}
-
-function sortByBucket<T extends { bucket: string }>(rows: T[]): T[] {
-	return Arr.sort(rows, (left: T, right: T) => Str.localeCompare(right.bucket)(left.bucket))
 }
 
 /**
@@ -614,23 +611,19 @@ const GetCustomChartServiceDetailInputSchema = Schema.Struct({
 
 type GetCustomChartServiceDetailInput = (typeof GetCustomChartServiceDetailInputSchema)["Encoded"]
 
-export function getCustomChartServiceDetail({ data }: { data: GetCustomChartServiceDetailInput }) {
-	return getCustomChartServiceDetailEffect({ data })
-}
-
 export function makeAllMetricsTimeseriesRequest(opts: {
-	startTime?: string
-	endTime?: string
+	startTime?: string | undefined
+	endTime?: string | undefined
 	bucketSeconds: number
-	serviceName?: ServiceName
-	rootSpansOnly?: boolean
-	environments?: ReadonlyArray<DeploymentEnvironment>
-	namespaces?: ReadonlyArray<ServiceNamespace>
-	commitShas?: ReadonlyArray<CommitSha>
-	excludedEnvironments?: ReadonlyArray<DeploymentEnvironment>
-	excludedNamespaces?: ReadonlyArray<ServiceNamespace>
-	excludedCommitShas?: ReadonlyArray<CommitSha>
-	groupBy?: Extract<QuerySpec, { kind: "timeseries"; source: "traces" }>["groupBy"]
+	serviceName?: ServiceName | undefined
+	rootSpansOnly?: boolean | undefined
+	environments?: ReadonlyArray<DeploymentEnvironment> | undefined
+	namespaces?: ReadonlyArray<ServiceNamespace> | undefined
+	commitShas?: ReadonlyArray<CommitSha> | undefined
+	excludedEnvironments?: ReadonlyArray<DeploymentEnvironment> | undefined
+	excludedNamespaces?: ReadonlyArray<ServiceNamespace> | undefined
+	excludedCommitShas?: ReadonlyArray<CommitSha> | undefined
+	groupBy?: Extract<QuerySpec, { kind: "timeseries"; source: "traces" }>["groupBy"] | undefined
 }) {
 	return new QueryEngineExecuteRequest({
 		startTime: opts.startTime ?? "2020-01-01 00:00:00",
@@ -812,43 +805,6 @@ export function buildServiceDetailPoints(
 	return fillServiceDetailPoints(points, startTime, endTime, bucketSeconds, nowMs)
 }
 
-const getCustomChartServiceDetailEffect = Effect.fn("QueryEngine.getCustomChartServiceDetail")(function* ({
-	data,
-}: {
-	data: GetCustomChartServiceDetailInput
-}) {
-	const input = yield* decodeInput(
-		GetCustomChartServiceDetailInputSchema,
-		data,
-		"getCustomChartServiceDetail",
-	)
-
-	const bucketSeconds = computeBucketSeconds(input.startTime, input.endTime)
-	const reqOpts = {
-		startTime: input.startTime,
-		endTime: input.endTime,
-		bucketSeconds,
-		serviceName: input.serviceName,
-		rootSpansOnly: true,
-		environments: toEnvFilter(input.environments),
-	}
-
-	// Throughput renders immediately from the sampling-aware `estimatedSpanCount`
-	// (sum of SampleRate). The exact pre-sampling SpanMetrics `calls` counter is a
-	// slow window scan, so it's fetched separately by
-	// `getServiceDetailThroughputRefinement` (sampling-gated, off the first-paint
-	// path) and merged client-side via `mergeExactThroughput`.
-	const allMetricsRes = yield* executeQueryEngine(
-		"queryEngine.serviceDetail.allMetrics",
-		makeAllMetricsTimeseriesRequest(reqOpts),
-	)
-
-	const nowMs = yield* Clock.currentTimeMillis
-	return {
-		data: buildServiceDetailPoints(allMetricsRes, input.startTime, input.endTime, bucketSeconds, nowMs),
-	}
-})
-
 /**
  * Service-detail Overview tab in one request: the primary all-metrics chart,
  * the releases timeline, and the service's distinct environments — run
@@ -948,7 +904,7 @@ const getOverviewTimeSeriesEffect = Effect.fn("QueryEngine.getOverviewTimeSeries
 
 	// Throughput renders from the sampling-aware `estimatedSpanCount`; exact
 	// pre-sampling counts come from `getOverviewThroughputRefinement` (sampling-
-	// gated, merged client-side). See `getCustomChartServiceDetail`.
+	// gated, merged client-side).
 	const allMetricsRes = yield* executeQueryEngine(
 		"queryEngine.overview.allMetrics",
 		makeAllMetricsTimeseriesRequest(reqOpts),
@@ -1005,6 +961,10 @@ export function getCustomChartServiceSparklines({ data }: { data: GetCustomChart
 	return getCustomChartServiceSparklinesEffect({ data })
 }
 
+/** The services-list sparkline's bucket length: a per-bucket count over it is a per-second rate. */
+export const serviceSparklineBucketSeconds = (startTime?: string, endTime?: string): number =>
+	quantizeToMinute(computeBucketSeconds(startTime, endTime))
+
 const getCustomChartServiceSparklinesEffect = Effect.fn("QueryEngine.getCustomChartServiceSparklines")(
 	function* ({ data }: { data: GetCustomChartServiceSparklinesInput }) {
 		const input = yield* decodeInput(
@@ -1023,7 +983,7 @@ const getCustomChartServiceSparklinesEffect = Effect.fn("QueryEngine.getCustomCh
 		// same value. If the server rounded and the client didn't, the returned
 		// buckets would miss the client's timeline and every sparkline would render
 		// empty.
-		const bucketSeconds = quantizeToMinute(computeBucketSeconds(input.startTime, input.endTime))
+		const bucketSeconds = serviceSparklineBucketSeconds(input.startTime, input.endTime)
 		const reqOpts = {
 			startTime: input.startTime,
 			endTime: input.endTime,

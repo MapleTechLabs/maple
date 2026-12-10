@@ -1,8 +1,9 @@
 ---
-title: "Alert rules"
-description: "Create an alert rule in Maple: pick what to watch, set warning and critical thresholds, choose who gets notified, and replay the rule against past data. In the app or over the API."
+title: "Alert rules: thresholds, SQL, and replays"
+description: "Create alert rules in Maple from built-in signals, the query builder, or ClickHouse SQL, with warning/critical tiers and historical previews."
 group: "Alerting"
 order: 1
+navLabel: "Alert rules"
 ---
 
 An **alert rule** watches one signal, checks it against a threshold on a fixed interval, and opens an [incident](/docs/alerting/incidents) when the threshold is crossed for long enough. Each incident notifies the [destinations](/docs/alerting/notification-destinations) attached to the rule.
@@ -16,7 +17,7 @@ You manage rules under **Alerts → Rules** in the sidebar. Creating, editing an
 
 ## Create a rule
 
-1. Open **Alerts** and click **New rule**. To start from a service, open the service and click **Create alert**, which fills in the service. The arrow next to **New rule** also offers **Anomaly rule**, **Uptime check** and **SLO**.
+1. Open **Alerts** and click **New rule**. To start from a service, open the service and click **Create alert**, which fills in the service. The arrow next to **New rule** also offers **Anomaly rule**, **Uptime check** and **SLO** (see [SLOs](/docs/alerting/slos)).
 2. **Start with a template** opens first. Pick a template, or **Start blank**. Every field a template sets stays editable.
 3. Fill in the four cards of the editor: **When** (what to watch), **Alert when**, **Notify** and **Name**. A complete card closes to a one-line summary; click it to open it again.
 4. Check the chart above the cards. It replays the rule against past data as you edit.
@@ -41,7 +42,14 @@ To alert on a dashboard chart instead, open the chart's menu on the dashboard an
 
 ## When: what to watch
 
-The **Query mode** is **Built-in**, **Query builder**, **SQL** or **Anomaly**. A blank rule opens in **Query builder**. The templates use **Built-in**.
+The **Query mode** is **Built-in**, **Query builder**, **SQL**, or **Anomaly**. A blank rule opens in **Query builder**; templates use **Built-in**.
+
+| Mode | Best for | Signals | Supports thresholds & preview? |
+| --- | --- | --- | --- |
+| **Built-in** | Fast setup on service entry-point health (error rate, p95/p99, Apdex, throughput) | Traces (entry spans) | Yes |
+| **Query builder** | Custom filters, group-bys, or non-entry spans without writing SQL | Traces, logs, metrics, product events | Yes |
+| **SQL** | Complex joins, ratios, or ClickHouse expressions | Any Maple warehouse table | Yes |
+| **Anomaly** | Routing automatic baseline anomalies to destinations or escalation chains | Anomaly signals | No (automatic baseline) |
 
 ### Built-in
 
@@ -50,8 +58,8 @@ Built-in signals read the entry-point spans of each service: server and consumer
 | Signal     | API value     | Value compared against the threshold                                                                    |
 | ---------- | ------------- | ------------------------------------------------------------------------------------------------------- |
 | Error rate | `error_rate`  | Share of requests with status `Error`. Entered as a percent in the app, a 0 to 1 ratio in the API.      |
-| P95        | `p95_latency` | 95th percentile duration, in milliseconds.                                                              |
-| P99        | `p99_latency` | 99th percentile duration, in milliseconds.                                                              |
+| p95        | `p95_latency` | 95th percentile duration, in milliseconds.                                                              |
+| p99        | `p99_latency` | 99th percentile duration, in milliseconds.                                                              |
 | Apdex      | `apdex`       | Apdex score from 0 to 1, against the **Apdex target**. See [Apdex alerts](/docs/alerting/apdex-alerts). |
 | Throughput | `throughput`  | Estimated number of requests in the window.                                                             |
 
@@ -72,10 +80,15 @@ Built-in rules pick their services and environments here:
 
 ### SQL
 
-**SQL** (`raw_query`) runs your own ClickHouse SQL. The query must include `$__orgFilter` and a `$__timeFilter(...)` on the time column, and return a time bucket and a numeric `value`. **Reduce each window by** turns the buckets in the window into one value: **Last bucket**, **Sum**, **Average**, **Minimum** or **Maximum**.
+**SQL** (`raw_query`) runs your own ClickHouse SQL. The query must:
+
+- Include `$__orgFilter` and a `$__timeFilter(...)` on the time column.
+- Return a time bucket and a numeric `value`.
+
+**Reduce each window by** turns the buckets in the window into one value: **Last bucket**, **Sum**, **Average**, **Minimum** or **Maximum**.
 
 - To evaluate several groups, return a `group` column.
-- Return a `samples` column with the number of events behind each row. **Minimum samples** sums it. Without it, every row counts as one sample, so the minimum counts buckets rather than events.
+- Return a `samples` column with the number of events behind each row. **Minimum samples** sums that column. Without a `samples` column, every row counts as one sample, so the minimum counts buckets rather than events.
 - A query that returns no rows is a no-data check.
 
 The editor times the query as you write it and shows **Query time** against the limit of the check interval. See the [SQL reference](/docs/reference/sql) for the macros, and [Query time limits](/docs/alerting/rule-evaluation#query-time-limits) for the limits.
@@ -84,7 +97,11 @@ For **Query builder** and **SQL** rules the query carries its own filters, so th
 
 ### Anomaly
 
-**Anomaly** (`anomaly`) has no query and no threshold. It notifies when Maple's [anomaly detection](/docs/alerting/anomalies) opens an anomaly in the rule's scope: **Services**, **Environment** and **Signals** (**Error rate**, **p95 latency**, **Throughput**, **Error spikes**, **Log volume**). An empty field covers every value, but a new rule needs at least one of them set. The organization's default anomaly rule already covers everything, and the most specific rule handles each anomaly. The chart and the **Alert when** card are not shown for this mode.
+**Anomaly** (`anomaly`) has no query and no threshold. It notifies when Maple's [anomaly detection](/docs/alerting/anomalies) opens an anomaly in the rule's scope. The scope has three fields: **Services**, **Environment** and **Signals** (**Error rate**, **p95 latency**, **Throughput**, **Error spikes**, **Log volume**).
+
+An empty field covers every value, but a new rule needs at least one of the three fields set. The organization's default anomaly rule already covers everything, and the most specific rule handles each anomaly.
+
+The chart and the **Alert when** card are not shown for this mode.
 
 ## Alert when
 
@@ -94,15 +111,19 @@ The chart above the cards replays the rule over a past range. It shows the value
 
 The **Alert when** card has three parts:
 
-- **Thresholds** reads as a sentence: the **Severity** (Warning or Critical), then **when the value**, the condition and the value. The condition is one of: is above, is at or above, is below, is at or below, equals, is not, is between or is outside. The last two use **From** and **To**. The above and below conditions also take an optional recovery value (**Recovers below** or **Recovers above**). With one set, the incident clears only once the signal crosses back over it.
+- **Thresholds** reads as a sentence: the **Severity** (Warning or Critical), then **when the value**, the condition and the value.
+    - The condition is one of: is above, is at or above, is below, is at or below, equals, is not, is between or is outside. The last two use **From** and **To**.
+    - The above and below conditions also take an optional recovery value (**Recovers below** or **Recovers above**). With a recovery value set, the incident clears only once the signal crosses back over that value. A value exactly at the recovery value has not recovered yet.
 - **How it is checked** sets the window, how many breaches open an incident, the sample floor and the check interval.
 - **After it fires** sets when the incident resolves, how often it reminds, and what an empty window means.
 
 ### Warning and critical tiers
 
-A rule starts with one tier. On a **Warning** rule, **Add critical tier** adds a second, stricter threshold. An open incident escalates to **Critical** when the value crosses it, and drops back to **Warning** when it recovers. Each tier has its own recovery value and its own destinations, and a critical incident also notifies the warning tier's destinations.
+A rule starts with one tier. On a **Warning** rule, **Add critical tier** adds a second, stricter threshold. An open incident escalates to **Critical** when the value crosses the critical threshold, and drops back to **Warning** when the value recovers.
 
-Tiers work with the above and below conditions. Equals, is not, is between and is outside have one tier, and saving drops a critical tier.
+Each tier has its own recovery value and its own destinations. A critical incident also notifies the warning tier's destinations.
+
+Tiers work with the above and below conditions. Equals, is not, is between and is outside have one tier, and saving a rule with one of those conditions drops its critical tier.
 
 ### Fields and defaults
 
@@ -136,7 +157,7 @@ Click **Add destination** to attach an existing destination, or create one from 
 
 **Send test** delivers a test notification for this rule to the selected destinations.
 
-**Message template** customizes the **Title** and **Body (Markdown)** of Slack, Hazel, Discord, Telegram, Google Chat, Microsoft Teams, PagerDuty, incident.io and Linear notifications with `{{ variable }}` substitution, for example `{{ rule.name }}`, `{{ value }}` or `{{ links.app }}`. Leave it blank for the built-in format. Email and webhook destinations always use the built-in format.
+**Message template** customizes the **Title** and **Body (Markdown)** of a notification with `{{ variable }}` substitution, for example `{{ rule.name }}`, `{{ value }}` or `{{ links.app }}`. It applies to Slack, Hazel, Discord, Telegram, Google Chat, Microsoft Teams, PagerDuty, incident.io and Linear notifications. Leave it blank for the built-in format. Email and webhook destinations always use the built-in format.
 
 ## Name
 
@@ -177,7 +198,7 @@ For a warning and a critical tier, send `thresholds` in place of `severity`, `th
 ]
 ```
 
-To preview a rule over a past range, `POST /v2/alerts/rules/preview` with the rule under `rule` and the range in `start_time` and `end_time`. It needs the `alerts:read` scope and sends nothing.
+To preview a rule over a past range, `POST /v2/alerts/rules/preview` with the rule under `rule` and the range in `start_time` and `end_time`. The preview needs the `alerts:read` scope and sends no notification.
 
 ```bash
 curl -X POST https://api.maple.dev/v2/alerts/rules/preview \
@@ -205,29 +226,7 @@ The response lists the value and status of each window per group in `series`, an
 
 ## Audit log detections
 
-A **detection** is an alert rule that counts audit events. It fires when a set number of matching events arrive within a window, for example 5 or more failed sign-ins in 10 minutes. It is not one of the query modes above: organization admins create, edit and delete detections under **Security → Detections**, and the alert rules API does not create or change them.
-
-A detection matches events by **Platform**, **Category** and **Outcome**, each of which can stay on **Any**, and optionally by one exact **Action**, written as the platform names it, such as `team.member.role.updated`. With no filters it counts every audit event. It cannot match on who acted: a detection never names a person.
-
-| Field    | Values                                      |
-| -------- | ------------------------------------------- |
-| Count    | 1 to 100,000 events                         |
-| Window   | 5 minutes to 24 hours                       |
-| Severity | Warning or Critical                         |
-| Notify   | Up to 20 notification destinations, or none |
-
-An organization can have up to 50 detections. Each one is checked every minute.
-
-There are two ways to start one:
-
-- Open **Security → Detections** and click **New detection**. While the organization has no detections, the page lists five ready-made ones: a member added or removed, a permission or role changed, a credential created, rotated or revoked, a burst of refused requests, and repeated sign-in failures. Picking one fills in the editor. Nothing is created until you save.
-- Filter the audit log under **Security → Audit log** and click **Alert on these events**. The editor opens with the platform, category and outcome you filtered by. An actor filter is not carried over.
-
-When a detection fires it opens an [incident](/docs/alerting/incidents) and notifies its [destinations](/docs/alerting/notification-destinations). The notification carries the number of matching events, never an event or who caused it. A detection with no destination still opens the incident, and nobody is notified.
-
-Every member of the organization can see a detection's name and that it fired. The events it counted are in the audit log, which only organization admins can read.
-
-Deleting a detection also deletes the incidents it opened, open ones included.
+To alert on audit log activity (such as failed sign-ins, role changes, or credential rotation), use **Security → Detections** instead of a telemetry alert rule. See [Audit log detections](/docs/alerting/audit-log-detections).
 
 ## Troubleshooting
 

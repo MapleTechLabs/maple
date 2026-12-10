@@ -26,7 +26,7 @@ import {
 	parseReplyCommand,
 } from "@maple/domain/http"
 import { wrapChatContext } from "@maple/domain/chat-preamble"
-import { encodeChatTurnTenant, prReplySessionId } from "@maple/domain/chat-session"
+import { encodeChatTurnTenant, prReplySessionId, pullRequestTurnOrigin } from "@maple/domain/chat-session"
 import { UserId } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
@@ -43,6 +43,7 @@ import {
 	Exit,
 	Layer,
 	Option,
+	Ref,
 	Result,
 	Schema,
 	Array as Arr,
@@ -76,6 +77,8 @@ const handleList = (findings: ReadonlyArray<{ readonly handle: string }>) =>
 export const PR_REPLY_DAILY_CEILING = 100
 
 const ACTIVE: ReadonlyArray<PrReviewReplyStatus> = ["queued", "running"]
+/** What a reply records when its turn ended mid-post: some of the answer may be on the pull request. */
+const POSTING_INTERRUPTED = "interrupted while posting the answer"
 const KICKOFF_TEXT_CHARS = 4_000
 const MAX_EDITS = 40
 const MAX_EDIT_CHARS = 100_000
@@ -349,6 +352,8 @@ export class PrReviewConversationService extends Context.Service<
 			orgId: OrgId,
 			row: PrReviewReplyRow,
 			body: string,
+			/** Runs right before the comment is sent: from then on it may be on the pull request. */
+			beforeSend: Effect.Effect<void> = Effect.void,
 		) {
 			const repo = yield* repositories
 				.getRepositoryById(orgId, row.repositoryId)
@@ -357,6 +362,7 @@ export class PrReviewConversationService extends Context.Service<
 			const upstream = yield* upstreamFor(orgId, repo.value)
 			if (Option.isNone(upstream)) return Option.none<string>()
 			const { provider, installation, ref } = upstream.value
+			yield* beforeSend
 			return yield* provider
 				.postPullRequestReply(installation, ref, {
 					number: row.number,
@@ -563,6 +569,10 @@ export class PrReviewConversationService extends Context.Service<
 			const sessionId = prReplySessionId(orgId, replyId)
 			const stub = chatSessions?.session(sessionId)
 			if (stub === undefined) return yield* fail("agent_unavailable")
+			// A reply runs under the review's ruleset, so the repository's Maple tools switch holds here too.
+			const config = yield* repositories
+				.getEffectivePrReviewConfig(orgId, repo.id)
+				.pipe(Effect.mapError(toPersistence))
 			const kickoff = buildReplyKickoff({
 				repository: repo.fullName,
 				head: head.value,
@@ -596,7 +606,7 @@ export class PrReviewConversationService extends Context.Service<
 					sessionId,
 					messageId: randomUUID(),
 					text: kickoff,
-					origin: { kind: "autonomous" },
+					origin: pullRequestTurnOrigin(repo, config),
 					tenant: encodeChatTurnTenant({
 						orgId,
 						userId: internalServiceUserId,
@@ -739,6 +749,8 @@ export class PrReviewConversationService extends Context.Service<
 		const commitFix = Effect.fn("PrReviewConversationService.commitFix")(function* (
 			orgId: OrgId,
 			row: PrReviewReplyRow,
+			/** Runs right before the commit is pushed: from then on it may be on the branch. */
+			beforePush: Effect.Effect<void>,
 		) {
 			const edits = yield* dbExecute((db) =>
 				db.run(
@@ -803,6 +815,7 @@ export class PrReviewConversationService extends Context.Service<
 			)
 			if (Result.isFailure(collected)) return { note: collected.failure, commitSha: null }
 			const files = collected.success
+			yield* beforePush
 			const commit = yield* provider
 				.commitFiles(installation, ref, {
 					branch: head.value.headRef,
@@ -932,8 +945,48 @@ export class PrReviewConversationService extends Context.Service<
 			"PrReviewConversationService.submitReply",
 		)(function* (orgId, replyId, body, settle) {
 			const row = yield* getReply(orgId, replyId)
-			if (!ACTIVE.includes(row.status)) return "This reply is already settled; nothing was posted."
-			const fix = row.command === "fix" ? yield* commitFix(orgId, row) : { note: "", commitSha: null }
+			// Claim before any side effect: a retried call, or a `failReply`, then finds the reply taken.
+			const claimed = yield* updateReply(orgId, replyId, ACTIVE, {
+				status: "posting",
+				updatedAt: yield* Clock.currentTimeMillis,
+			})
+			if (!claimed) return "This reply is already settled; nothing was posted."
+			const outward = yield* Ref.make(false)
+			return yield* postClaimed(orgId, row, body, settle, Ref.set(outward, true)).pipe(
+				Effect.onError(() =>
+					Effect.gen(function* () {
+						const nowMs = yield* Clock.currentTimeMillis
+						// Nothing reached the pull request yet: hand the claim back so a retry or `failReply` runs.
+						if (!(yield* Ref.get(outward)))
+							return yield* updateReply(orgId, replyId, ["posting"], {
+								status: ACTIVE.includes(row.status) ? row.status : "running",
+								updatedAt: nowMs,
+							})
+						// A commit or comment may be out: close without a retry notice so nothing is said twice.
+						return yield* updateReply(orgId, replyId, ["posting"], {
+							status: "completed",
+							error: POSTING_INTERRUPTED,
+							updatedAt: nowMs,
+						})
+					}).pipe(Effect.ignore),
+				),
+			)
+		})
+
+		/** The side effects of a reply `submitReply` claimed, then the settle that releases the claim. */
+		const postClaimed = Effect.fn("PrReviewConversationService.postClaimed")(function* (
+			orgId: OrgId,
+			row: PrReviewReplyRow,
+			body: string,
+			settle: ReplySettlement | undefined,
+			/** Marks the first outward side effect, after which a failure must not hand the claim back. */
+			markOutward: Effect.Effect<void>,
+		) {
+			const replyId = row.id
+			const fix =
+				row.command === "fix"
+					? yield* commitFix(orgId, row, markOutward)
+					: { note: "", commitSha: null }
 			// A fix that staged edits and did not push them says why in its note; one with no edits says nothing.
 			const fixFailed = row.command === "fix" && fix.commitSha === null && fix.note !== ""
 			const settled = yield* planSettlement(orgId, row, settle, fix.commitSha ?? row.headSha, fixFailed)
@@ -941,15 +994,16 @@ export class PrReviewConversationService extends Context.Service<
 				Arr.filter([Str.trim(body), fix.note, settled.note], (part) => part !== ""),
 				"\n\n",
 			)
-			const url = yield* post(orgId, row, text === "" ? "I have nothing to add." : text)
+			const url = yield* post(orgId, row, text === "" ? "I have nothing to add." : text, markOutward)
 			// Only an answer people can read closes findings; one that failed to post leaves them open.
 			if (Option.isSome(url)) yield* settled.apply
 			const nowMs = yield* Clock.currentTimeMillis
-			yield* updateReply(orgId, replyId, ACTIVE, {
+			// Only this call holds the claim, so a `completed` here is its own, settled by an interrupt.
+			yield* updateReply(orgId, replyId, ["posting", "completed"], {
 				status: "completed",
 				replyUrl: Option.getOrNull(url),
 				commitSha: fix.commitSha,
-				...(Option.isNone(url) ? { error: "the answer could not be posted" } : undefined),
+				error: Option.isNone(url) ? "the answer could not be posted" : null,
 				updatedAt: nowMs,
 			})
 			yield* Effect.annotateCurrentSpan({
@@ -981,7 +1035,15 @@ export class PrReviewConversationService extends Context.Service<
 				error,
 				updatedAt: nowMs,
 			})
-			if (!settled) return
+			if (!settled) {
+				// Evicted mid-post: the answer or its commit may be out, so close it without "couldn't finish".
+				yield* updateReply(orgId, replyId, ["posting"], {
+					status: "completed",
+					error: `${POSTING_INTERRUPTED}: ${error}`,
+					updatedAt: nowMs,
+				})
+				return
+			}
 			const url = yield* post(
 				orgId,
 				row,

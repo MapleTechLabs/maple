@@ -40,6 +40,8 @@ export const StoredDeliveryPayloadSchema = Schema.StructWithRest(
 		escalation: Schema.optionalKey(Schema.Unknown),
 		linkUrl: Schema.optionalKey(Schema.String),
 		chatUrl: Schema.optionalKey(Schema.String),
+		/** Set for an org of a product other than Maple: the name its cards and links carry. */
+		product: Schema.optionalKey(Schema.Struct({ name: Schema.String })),
 		chart: Schema.optionalKey(
 			Schema.NullOr(
 				Schema.Struct({
@@ -52,4 +54,4 @@ export const StoredDeliveryPayloadSchema = Schema.StructWithRest(
 	[Schema.Record(Schema.String, Schema.Unknown)],
 )
 
-export type StoredDeliveryPayload = Schema.Schema.Type<typeof StoredDeliveryPayloadSchema>
+export type StoredDeliveryPayload = typeof StoredDeliveryPayloadSchema.Type

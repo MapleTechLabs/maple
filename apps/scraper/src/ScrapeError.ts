@@ -1,5 +1,5 @@
 import { Effect, Result, Schema, type Tracer } from "effect"
-import { ScrapeTargetId } from "@maple/domain/http"
+import { ScrapeTargetId } from "@maple/primitives"
 
 /**
  * Why a scrape failed. Retry policy, the span's `error.type` and the backoff

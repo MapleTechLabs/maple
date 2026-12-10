@@ -1,3 +1,4 @@
+import { AuditedRead } from "../audit-log"
 import { HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api"
 import { Schema } from "effect"
 import { UserId } from "@maple/primitives"
@@ -24,6 +25,7 @@ import { V2ParameterInvalid } from "./errors"
 import { publicError, publicErrors } from "./public-error"
 import { V2WarehouseReadErrors } from "./query-errors"
 import { AnomalyIncidentPublicId, ErrorIssuePublicId } from "./resource-ids"
+import { EndpointAccess, handlerChecks, requires } from "../endpoint-access"
 
 export { AnomalyIncidentPublicId } from "./resource-ids"
 
@@ -138,7 +140,7 @@ export const V2AnomalyIncident = Schema.Struct({
 		"A detected anomaly on a monitored signal (error rate, latency, throughput, error spike, or log volume) for a service and environment, opened by Maple's baseline detector.",
 	examples: [wireExample(anomalyIncidentExample)],
 })
-export type V2AnomalyIncident = Schema.Schema.Type<typeof V2AnomalyIncident>
+export type V2AnomalyIncident = typeof V2AnomalyIncident.Type
 
 const V2AnomalyTimeseriesBucket = Schema.Struct({
 	bucket: Timestamp.annotate({ description: "Bucket start time." }),
@@ -177,7 +179,7 @@ export const V2AnomalyIncidentTimeseries = Schema.Struct({
 		}),
 	],
 })
-export type V2AnomalyIncidentTimeseries = Schema.Schema.Type<typeof V2AnomalyIncidentTimeseries>
+export type V2AnomalyIncidentTimeseries = typeof V2AnomalyIncidentTimeseries.Type
 
 export const V2AnomalySettings = Schema.Struct({
 	object: Schema.Literal("anomaly_settings").annotate({
@@ -217,7 +219,7 @@ export const V2AnomalySettings = Schema.Struct({
 		}),
 	],
 })
-export type V2AnomalySettings = Schema.Schema.Type<typeof V2AnomalySettings>
+export type V2AnomalySettings = typeof V2AnomalySettings.Type
 
 export const V2AnomalyServiceCount = Schema.Struct({
 	object: Schema.Literal("anomaly_service_count").annotate({
@@ -256,7 +258,7 @@ export const V2AnomalyServiceCount = Schema.Struct({
 		}),
 	],
 })
-export type V2AnomalyServiceCount = Schema.Schema.Type<typeof V2AnomalyServiceCount>
+export type V2AnomalyServiceCount = typeof V2AnomalyServiceCount.Type
 
 export const V2AnomalyServiceCountsQuery = Schema.Struct({
 	status: Schema.optional(
@@ -269,7 +271,7 @@ export const V2AnomalyServiceCountsQuery = Schema.Struct({
 	title: "Anomaly service counts query",
 	description: "Optional status filter for the per-service anomaly aggregate.",
 })
-export type V2AnomalyServiceCountsQuery = Schema.Schema.Type<typeof V2AnomalyServiceCountsQuery>
+export type V2AnomalyServiceCountsQuery = typeof V2AnomalyServiceCountsQuery.Type
 
 export const V2AnomalyLinkIssueParams = Schema.Struct({
 	issue_id: Schema.NullOr(ErrorIssuePublicId).annotate({
@@ -281,7 +283,7 @@ export const V2AnomalyLinkIssueParams = Schema.Struct({
 	description: "Request body for linking (or unlinking) an error issue to an incident.",
 	examples: [wireExample({ issue_id: "iss_YofPTrK9782DWwcnXhpcCw" })],
 })
-export type V2AnomalyLinkIssueParams = Schema.Schema.Type<typeof V2AnomalyLinkIssueParams>
+export type V2AnomalyLinkIssueParams = typeof V2AnomalyLinkIssueParams.Type
 
 export const V2AnomalySettingsUpdateParams = Schema.Struct({
 	enabled: Schema.optionalKey(Schema.Boolean.annotate({ description: "Enable or disable detection." })),
@@ -303,7 +305,7 @@ export const V2AnomalySettingsUpdateParams = Schema.Struct({
 	description: "Request body for updating the detector settings. Omitted fields are left unchanged.",
 	examples: [wireExample({ sensitivity: "high" })],
 })
-export type V2AnomalySettingsUpdateParams = Schema.Schema.Type<typeof V2AnomalySettingsUpdateParams>
+export type V2AnomalySettingsUpdateParams = typeof V2AnomalySettingsUpdateParams.Type
 
 export const V2AnomalyIncidentsListQuery = Schema.Struct({
 	...ListQuery.fields,
@@ -327,7 +329,7 @@ export const V2AnomalyIncidentsListQuery = Schema.Struct({
 	title: "Anomaly incidents list query",
 	description: "Pagination plus optional filters for the anomaly incidents list.",
 })
-export type V2AnomalyIncidentsListQuery = Schema.Schema.Type<typeof V2AnomalyIncidentsListQuery>
+export type V2AnomalyIncidentsListQuery = typeof V2AnomalyIncidentsListQuery.Type
 
 export const V2AnomalyTimeseriesQuery = Schema.Struct({
 	start_time: Schema.optional(
@@ -341,7 +343,7 @@ export const V2AnomalyTimeseriesQuery = Schema.Struct({
 	title: "Anomaly timeseries query",
 	description: "Optional time window for the incident timeseries.",
 })
-export type V2AnomalyTimeseriesQuery = Schema.Schema.Type<typeof V2AnomalyTimeseriesQuery>
+export type V2AnomalyTimeseriesQuery = typeof V2AnomalyTimeseriesQuery.Type
 
 const [anomalyPersistence, anomalyNotFound, anomalyLinkedIssueNotFound, anomalyForbidden] = publicErrors(
 	AnomalyPersistenceError,
@@ -412,28 +414,33 @@ export class V2AnomaliesApiGroup extends HttpApiGroup.make("anomalies")
 			query: V2AnomalyTimeseriesQuery,
 			success: V2AnomalyIncidentTimeseries,
 			error: [anomalyPersistence, anomalyNotFound, ...V2WarehouseReadErrors],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "getAnomalyIncidentTimeseries",
-				summary: "Retrieve incident timeseries",
-				description:
-					"Returns the monitored signal's timeseries around the incident, with baseline and threshold overlays. Requires the `anomalies:read` scope.",
-			}),
-		),
+		})
+			// The signal's series is read from telemetry, so it is audited like other telemetry reads.
+			.annotate(AuditedRead, "telemetry.read")
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "getAnomalyIncidentTimeseries",
+					summary: "Retrieve incident timeseries",
+					description:
+						"Returns the monitored signal's timeseries around the incident, with baseline and threshold overlays. Requires the `anomalies:read` scope.",
+				}),
+			),
 	)
 	.add(
 		HttpApiEndpoint.post("resolveIncident", "/incidents/:id/resolve", {
 			params: { id: AnomalyIncidentPublicId },
 			success: V2AnomalyIncident,
 			error: [anomalyPersistence, anomalyNotFound],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "resolveAnomalyIncident",
-				summary: "Resolve an anomaly incident",
-				description:
-					"Manually resolves an open anomaly incident and returns it. Requires the `anomalies:write` scope.",
-			}),
-		),
+		})
+			.annotate(EndpointAccess, requires("incidents:respond"))
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "resolveAnomalyIncident",
+					summary: "Resolve an anomaly incident",
+					description:
+						"Manually resolves an open anomaly incident and returns it. Requires the `anomalies:write` scope.",
+				}),
+			),
 	)
 	.add(
 		HttpApiEndpoint.put("setIncidentIssue", "/incidents/:id/issue", {
@@ -446,14 +453,16 @@ export class V2AnomaliesApiGroup extends HttpApiGroup.make("anomalies")
 				anomalyNotFound,
 				anomalyLinkedIssueNotFound,
 			],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "setAnomalyIncidentIssue",
-				summary: "Link an error issue to an incident",
-				description:
-					"Links (or unlinks, with `issue_id: null`) an error issue to an anomaly incident. Requires the `anomalies:write` scope.",
-			}),
-		),
+		})
+			.annotate(EndpointAccess, requires("incidents:respond"))
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "setAnomalyIncidentIssue",
+					summary: "Link an error issue to an incident",
+					description:
+						"Links (or unlinks, with `issue_id: null`) an error issue to an anomaly incident. Requires the `anomalies:write` scope.",
+				}),
+			),
 	)
 	.add(
 		HttpApiEndpoint.get("getSettings", "/settings", {
@@ -473,14 +482,16 @@ export class V2AnomaliesApiGroup extends HttpApiGroup.make("anomalies")
 			payload: V2AnomalySettingsUpdateParams,
 			success: V2AnomalySettings,
 			error: [anomalyForbidden, anomalyPersistence],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "updateAnomalySettings",
-				summary: "Update anomaly settings",
-				description:
-					"Updates the org-wide detector settings; omitted fields are unchanged. Org-admin only. Requires the `anomalies:write` scope.",
-			}),
-		),
+		})
+			.annotate(EndpointAccess, handlerChecks("anomalies:configure"))
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "updateAnomalySettings",
+					summary: "Update anomaly settings",
+					description:
+						"Updates the org-wide detector settings; omitted fields are unchanged. Org-admin only. Requires the `anomalies:write` scope.",
+				}),
+			),
 	)
 	.prefix("/v2/anomalies")
 	.middleware(AuthorizationV2)
@@ -490,4 +501,5 @@ export class V2AnomaliesApiGroup extends HttpApiGroup.make("anomalies")
 			description:
 				"Baseline-detected anomalies on monitored signals — list and inspect incidents, resolve them, link error issues, and manage detector settings.",
 		}),
-	) {}
+	)
+	.annotate(EndpointAccess, requires("telemetry:read")) {}

@@ -29,6 +29,7 @@ export const GcpResources = PG.table("gcp_resources", {
 		lastSeenAt: PG.column(PG.timestamptzMillis, { name: "last_seen_at" }),
 	},
 	primaryKey: ["connectorId", "name"],
+	indexes: [PG.index("gcp_resources_org_idx", ["orgId"])],
 	foreignKeys: [
 		PG.foreignKey({
 			columns: ["connectorId"],

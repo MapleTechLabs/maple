@@ -196,7 +196,7 @@ export function calculateSelfTime(
 }
 
 /** Last-resort colour for a token that is neither on the document nor in {@link TOKEN_FALLBACK}. */
-export const DEFAULT_TOKEN_FALLBACK = "#e8872a"
+export const DEFAULT_TOKEN_FALLBACK = "#ed9235"
 
 /**
  * The one hex fallback per design token, used where a token cannot be read off
@@ -204,19 +204,21 @@ export const DEFAULT_TOKEN_FALLBACK = "#e8872a"
  * the token only; nothing else should carry its own `["--token", "#hex"]` pair.
  */
 export const TOKEN_FALLBACK: Readonly<Record<string, string>> = {
-	"--background": "#1a1714",
-	"--foreground": "#e8e0d6",
-	"--border": "#2a2520",
-	"--muted-foreground": "#9b9084",
-	"--primary": "#e8872a",
+	"--background": "#151311",
+	"--card": "#1a1816",
+	"--foreground": "#f2f0ec",
+	"--border": "#262421",
+	"--muted-foreground": "#a29e98",
+	"--primary": "#ed9235",
 	"--destructive": "#e85d4b",
-	"--chart-1": "#e8872a",
+	"--destructive-solid": "#c83b32",
+	"--chart-1": "#ed9235",
 	"--chart-2": "#4a9eff",
 	"--chart-3": "#49a866",
 	"--chart-4": "#00aa9a",
 	"--chart-5": "#b589d6",
 	"--chart-p99": "#e85d4b",
-	"--chart-p95": "#e8872a",
+	"--chart-p95": "#ed9235",
 	"--chart-p50": "#4a9eff",
 	"--chart-error": "#ef2e43",
 	"--chart-throughput": "#9281e1",

@@ -146,6 +146,17 @@ const verdictOf = (body: string): ReplyVerdict | undefined => {
 	return Arr.some(statements, affirmsDismissal) ? "dismissed" : undefined
 }
 
+/** The last reply on a thread that states a verdict, and who wrote it; the poster's and bots' say nothing. */
+const latestVerdict = (
+	thread: PullRequestReviewThread,
+): { readonly verdict: ReplyVerdict; readonly author: string } | undefined => {
+	const poster = thread.comments[0]?.author
+	return Arr.flatMap(thread.comments.slice(1), (reply) => {
+		const verdict = reply.author === poster || reply.isBot === true ? undefined : verdictOf(reply.body)
+		return verdict === undefined ? [] : [{ verdict, author: reply.author }]
+	}).at(-1)
+}
+
 /**
  * What people did with open findings since the last review. A person's latest reply with a verdict
  * decides: a dismissal ("won't fix") dismisses, a fix ("Fixed in c88ba3a") resolves, a retraction
@@ -175,13 +186,7 @@ export const settledFindings = (
 		if (finding.commentId === null) continue
 		const thread = byComment.get(finding.commentId)
 		if (thread === undefined) continue
-		const poster = thread.comments[0]?.author
-		const verdicts = Arr.flatMap(thread.comments.slice(1), (reply) => {
-			const verdict =
-				reply.author === poster || reply.isBot === true ? undefined : verdictOf(reply.body)
-			return verdict === undefined ? [] : [verdict]
-		})
-		const latest = verdicts.at(-1)
+		const latest = latestVerdict(thread)?.verdict
 		if (latest === "open") continue
 		const verdict =
 			latest ??
@@ -193,6 +198,63 @@ export const settledFindings = (
 	}
 	return { dismissed, resolved }
 }
+
+/**
+ * Warnings and criticals settled by a person's word alone: resolved with no review of a later head
+ * confirming the fix. A note is never one, and neither is a finding a review resolved itself.
+ */
+export const wordSettledIssues = (tracked: ReadonlyArray<TrackedFinding>): ReadonlyArray<TrackedFinding> =>
+	Arr.filter(
+		tracked,
+		(finding) =>
+			finding.status === "resolved" && finding.resolvedSha == null && finding.severity !== "info",
+	)
+
+/**
+ * Who settled each of those findings: the author of the latest reply that states a verdict, else
+ * whoever resolved the thread. `undefined` when the thread is gone, names nobody, or its latest
+ * verdict reopens the finding: a thread resolved before that says nothing about it now.
+ */
+export const findingSettlers = (
+	settled: ReadonlyArray<TrackedFinding>,
+	threads: ReadonlyArray<PullRequestReviewThread>,
+): ReadonlyArray<{ readonly finding: TrackedFinding; readonly settler: string | undefined }> =>
+	Arr.map(settled, (finding) => {
+		const thread = threadForFinding(finding, threads)
+		// A thread cut short may hide a later reply that reopens the finding: it names nobody.
+		if (thread === undefined || thread.commentsTruncated === true) {
+			return { finding, settler: undefined }
+		}
+		const reply = latestVerdict(thread)
+		const settler =
+			reply === undefined
+				? thread.isResolved
+					? thread.resolvedBy
+					: undefined
+				: // Only a stated fix settles it: reopened, or set aside, it names nobody an approval can lean on.
+					reply.verdict === "resolved"
+					? reply.author
+					: undefined
+		return { finding, settler }
+	})
+
+/**
+ * How many of those findings an approval may not lean on: settled by the pull request's author, by
+ * someone who cannot push, or by nobody the thread names. An unknown author vouches for no one.
+ */
+export const untrustedSettlements = (
+	settlers: ReadonlyArray<{ readonly settler: string | undefined }>,
+	authorLogin: string | null,
+	canPush: ReadonlySet<string>,
+): number =>
+	Arr.filter(
+		settlers,
+		({ settler }) =>
+			settler === undefined ||
+			authorLogin === null ||
+			Str.toLowerCase(settler) === Str.toLowerCase(authorLogin) ||
+			!canPush.has(settler),
+	).length
 
 /** A person's reply on a finding's thread, as the next review is shown it. */
 export interface FindingReply {
@@ -437,31 +499,51 @@ const REWRITTEN =
  * What the kickoff says changed since the last reviewed head. The scope line keeps the exact
  * `NOTHING_CHANGED` / `CHANGED_SINCE` shape, because {@link followUpScope} parses it back.
  */
-const renderChanges = (changes: PullRequestDelta | undefined): ReadonlyArray<string> => {
+const renderChanges = (
+	changes: PullRequestDelta | undefined,
+	unread: ReadonlyArray<string>,
+): ReadonlyArray<string> => {
 	if (changes === undefined || changes.paths === undefined)
 		return [
 			changes?.rewritten === true
 				? "The branch was rebased or force-pushed since then and the change could not be compared file by file: review the whole diff."
 				: "Which files changed since then could not be read: review the whole diff.",
 		]
-	const { paths } = changes
-	const scope =
-		paths.length === 0
-			? NOTHING_CHANGED
-			: `${CHANGED_SINCE}${Arr.join(paths.slice(0, MAX_LISTED_CHANGES), ", ")}${paths.length > MAX_LISTED_CHANGES ? `, and ${paths.length - MAX_LISTED_CHANGES} more` : ""}.`
-	return changes.rewritten ? [REWRITTEN, scope] : [scope]
+	// A file the last pass left unread was never reviewed, changed since or not, so it stays due.
+	const carried = Arr.filter(unread, (path) => !Arr.contains(changes.paths ?? [], path))
+	const paths = [...changes.paths, ...carried]
+	// A cut list would leave the files past it due to nobody, so a longer one is the whole diff.
+	if (paths.length > MAX_LISTED_CHANGES)
+		return changes.rewritten ? [REWRITTEN, TOO_MANY_DUE] : [TOO_MANY_DUE]
+	const scope = paths.length === 0 ? NOTHING_CHANGED : `${CHANGED_SINCE}${Arr.join(paths, ", ")}.`
+	const lines = carried.length === 0 ? [scope] : [scope, UNREAD_CARRIED]
+	return changes.rewritten ? [REWRITTEN, ...lines] : lines
 }
 
-const RECHECK =
-	"A defect is open, or was fixed since the last full pass: review the whole diff, so a fix is checked against the rest of the pull request."
+const TOO_MANY_DUE = `More than ${MAX_LISTED_CHANGES} files changed since then or were left unread by the last review: review the whole diff.`
+
+const UNREAD_CARRIED =
+	"That list includes files the last review left unread: they have never been reviewed, so read them as you would a new change."
+
+/** Why a later push's pass reads every file instead of what changed since. */
+export type PrReviewRecheck = "defect" | "approval"
+
+const RECHECK = {
+	defect: "A defect is open, or was fixed since the last full pass: review the whole diff, so a fix is checked against the rest of the pull request.",
+	approval:
+		"This repository approves low-risk pull requests, and only a pass over every file may approve: review the whole diff, not only what changed.",
+} as const satisfies Record<PrReviewRecheck, string>
 
 /** Every file is due, so what changed is a starting point and never parses as a scope. */
-const renderRecheck = (changes: PullRequestDelta | undefined): ReadonlyArray<string> => {
+const renderRecheck = (
+	reason: PrReviewRecheck,
+	changes: PullRequestDelta | undefined,
+): ReadonlyArray<string> => {
 	const paths = changes?.paths ?? []
 	return paths.length === 0
-		? [RECHECK]
+		? [RECHECK[reason]]
 		: [
-				RECHECK,
+				RECHECK[reason],
 				`Start with what changed since then: ${Arr.join(paths.slice(0, MAX_LISTED_CHANGES), ", ")}${paths.length > MAX_LISTED_CHANGES ? `, and ${paths.length - MAX_LISTED_CHANGES} more` : ""}.`,
 			]
 }
@@ -481,14 +563,15 @@ const quoteReply = (reply: FindingReply) => {
 
 /**
  * The kickoff section for a later push: what changed since, what is still open with each one's
- * latest reply, and what was dismissed. With `recheck`, a defect is open or was fixed since the
- * last whole-diff pass, so this pass is due every file.
+ * latest reply, and what was dismissed. With `recheck`, this pass is due every file.
  */
 export const renderFollowUp = (input: {
 	readonly previousSha: string
 	readonly changes: PullRequestDelta | undefined
+	/** Reviewed files the last pass left unread; they stay due until a pass reads them. */
+	readonly unread?: ReadonlyArray<string>
 	readonly open: ReadonlyArray<TrackedFinding>
-	readonly recheck?: boolean
+	readonly recheck?: PrReviewRecheck | undefined
 	/** Each finding's latest reply from a person, by handle ({@link latestReplies}). */
 	readonly replies?: ReadonlyMap<string, FindingReply>
 	readonly dismissed?: ReadonlyArray<TrackedFinding>
@@ -500,7 +583,9 @@ export const renderFollowUp = (input: {
 	}
 	const lines = [
 		`This pull request was reviewed before, at ${Str.slice(0, 7)(input.previousSha)}.`,
-		...(input.recheck === true ? renderRecheck(input.changes) : renderChanges(input.changes)),
+		...(input.recheck === undefined
+			? renderChanges(input.changes, input.unread ?? [])
+			: renderRecheck(input.recheck, input.changes)),
 	]
 	// Newest first, so a long pull request's latest dismissals, the likeliest re-raised, are listed.
 	const dismissed = Arr.sort(input.dismissed ?? [], NEWEST_HANDLE_FIRST).slice(0, MAX_LISTED_DISMISSED)
@@ -585,6 +670,57 @@ const globToRegExp = (pattern: string): RegExp => {
 	)
 	return new RegExp(`^${escaped}`)
 }
+
+const LINGUIST_GENERATED = new Set(["linguist-generated", "linguist-generated=true"])
+const LINGUIST_NOT_GENERATED = new Set([
+	"-linguist-generated",
+	"linguist-generated=false",
+	"!linguist-generated",
+])
+/** `PrReviewRepositoryConfig.ignorePaths` caps each pattern here. */
+const MAX_IGNORE_PATTERN_CHARS = 200
+/** Kept short enough for the kickoff line that states them. */
+const MAX_GENERATED_PATTERNS = 100
+
+/**
+ * The paths a `.gitattributes` marks `linguist-generated`, as ignore patterns ({@link pathIgnored}).
+ * A pattern without a slash matches in any directory, as git reads it; negations and patterns a
+ * kickoff line or the settings schema cannot carry (quoted, with a comma, over 200 characters) are
+ * left out, and at most 100 are kept. A file that unmarks any path marks none.
+ */
+export const generatedPathsFromGitattributes = (text: string): ReadonlyArray<string> =>
+	// A later line can unmark a path inside a broader generated one, which a prefix pattern cannot
+	// express: such a file marks nothing, so every file stays due rather than a handwritten one skipped.
+	Arr.some(Str.split("\n")(text), (line) =>
+		Str.startsWith("#")(Str.trim(line))
+			? false
+			: Arr.some(Str.split(/\s+/)(line), (part) => LINGUIST_NOT_GENERATED.has(part)),
+	)
+		? []
+		: generatedPatterns(text)
+
+const generatedPatterns = (text: string): ReadonlyArray<string> =>
+	Arr.dedupe(
+		Arr.flatMap(Str.split("\n")(text), (raw) => {
+			const [pattern, ...attributes] = Arr.filter(
+				Str.split(/\s+/)(Str.trim(raw)),
+				(part) => part !== "",
+			)
+			if (pattern === undefined || Str.startsWith("#")(pattern) || Str.startsWith("!")(pattern))
+				return []
+			if (Str.includes('"')(pattern) || Str.includes(",")(pattern)) return []
+			if (!Arr.some(attributes, (attribute) => LINGUIST_GENERATED.has(attribute))) return []
+			const anchored = Str.startsWith("/")(pattern)
+			const path = anchored ? Str.slice(1)(pattern) : pattern
+			if (path === "") return []
+			const ignored =
+				anchored || Str.includes("/")(Str.replace(/\/$/, "")(path)) || Str.startsWith("*.")(path)
+					? path
+					: `**/${path}`
+			// The settings schema refuses a longer pattern, which would stop the review from starting.
+			return ignored.length > MAX_IGNORE_PATTERN_CHARS ? [] : [ignored]
+		}),
+	).slice(0, MAX_GENERATED_PATTERNS)
 
 /**
  * Whether a repository's settings exclude a path from review. A pattern is a glob anchored at the

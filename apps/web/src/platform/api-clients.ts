@@ -1,4 +1,4 @@
-import { MapleAiApi, MapleApi, MapleInternalApi } from "@maple/domain/http"
+import { MapleAiApi, MapleApi, MapleInternalApi, MapleSecurityAuditApi } from "@maple/domain/http"
 import { MapleApiV2 } from "@maple/domain/http/v2"
 import { isResignedOnUnauthorized, transformMapleApiClient } from "./api-client-transform"
 import { apiBaseUrl } from "./api-base-url"
@@ -45,6 +45,7 @@ const makeMapleApi = HttpApiClient.make(MapleApi, clientOptions)
 const makeInternalApi = HttpApiClient.make(MapleInternalApi, clientOptions)
 const makeApiV2 = HttpApiClient.make(MapleApiV2, clientOptions)
 const makeAiApi = HttpApiClient.make(MapleAiApi, clientOptions)
+const makeSecurityAuditApi = HttpApiClient.make(MapleSecurityAuditApi, clientOptions)
 
 /** `MapleApiAtomClient`: auth, billing catalog, email at `/api`. */
 export class MapleApiClient extends Context.Service<MapleApiClient, Effect.Success<typeof makeMapleApi>>()(
@@ -73,6 +74,14 @@ export class MapleAiClient extends Context.Service<MapleAiClient, Effect.Success
 	"@maple/web/MapleAiClient",
 ) {
 	static readonly layer = Layer.effect(this, makeAiApi).pipe(Layer.provide(MapleHttpClientLive))
+}
+
+/** Security audit write and settings endpoints (forwarded to maple-security-audit). */
+export class MapleSecurityAuditClient extends Context.Service<
+	MapleSecurityAuditClient,
+	Effect.Success<typeof makeSecurityAuditApi>
+>()("@maple/web/MapleSecurityAuditClient") {
+	static readonly layer = Layer.effect(this, makeSecurityAuditApi).pipe(Layer.provide(MapleHttpClientLive))
 }
 
 /**
@@ -110,4 +119,5 @@ export const ApiClientsLive = Layer.mergeAll(
 	MapleInternalApiClient.layer,
 	MapleApiV2Client.layer,
 	MapleAiClient.layer,
+	MapleSecurityAuditClient.layer,
 )

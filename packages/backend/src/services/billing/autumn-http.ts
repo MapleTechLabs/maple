@@ -50,8 +50,8 @@ export interface AutumnResult {
 export type AutumnTransportFailure = BillingUpstreamError | BillingNotConfiguredError
 
 /**
- * Identity fields Autumn accepts on `customers.get_or_create`. Only that route
- * takes them — see the note on `attach`.
+ * Identity fields Autumn accepts on `customers.get_or_create`. `attach` takes
+ * none (see the note there); `customers.update` takes them for an existing customer.
  */
 export interface AutumnCustomerData {
 	readonly name?: string | null
@@ -322,7 +322,12 @@ export interface AutumnClientApi {
 	) => AutumnCall
 	readonly attach: (
 		customerId: BillingCustomerId,
-		options: { readonly planId: string; readonly successUrl?: string | undefined },
+		options: {
+			readonly planId: string
+			readonly successUrl?: string | undefined
+			/** Trial days, card required; `null` bills now; absent keeps the plan's own trial. */
+			readonly trialDays?: number | null | undefined
+		},
 	) => AutumnCall
 	readonly previewAttach: (
 		customerId: BillingCustomerId,
@@ -356,7 +361,17 @@ export interface AutumnClientApi {
 		customerId: BillingCustomerId,
 		controls: AutumnBillingControlsUpdate,
 	) => AutumnCall
-	readonly updateCustomerName: (customerId: BillingCustomerId, name: string) => AutumnCall
+	/** Sets only the fields given; Autumn leaves the others as they are. */
+	readonly updateCustomerIdentity: (
+		customerId: BillingCustomerId,
+		identity: AutumnCustomerIdentity,
+	) => AutumnCall
+}
+
+/** The identity fields Maple stamps on an existing customer through `customers.update`. */
+export interface AutumnCustomerIdentity {
+	readonly name?: string
+	readonly email?: string
 }
 
 const customerDataFields = (data: AutumnCustomerData | undefined): Record<string, unknown> =>
@@ -478,7 +493,7 @@ export class AutumnClient extends Context.Service<AutumnClient, AutumnClientApi>
 				// `customerData` we handed it here. Pre-identifying the buyer would need a
 				// separate `customers.get_or_create` call on the checkout path — a real
 				// change, not a port.
-				attach: (customerId, { planId, successUrl }) =>
+				attach: (customerId, { planId, successUrl, trialDays }) =>
 					call("attach", {
 						customer_id: customerId,
 						plan_id: planId,
@@ -487,6 +502,19 @@ export class AutumnClient extends Context.Service<AutumnClient, AutumnClientApi>
 						// default otherwise, and an explicit `undefined` is not "absent" on
 						// the wire for every JSON encoder.
 						...(successUrl !== undefined ? { success_url: successUrl } : undefined),
+						// Overrides the plan's trial and skips Autumn's once-per-customer check.
+						...(trialDays === undefined
+							? undefined
+							: {
+									free_trial:
+										trialDays === null
+											? null
+											: {
+													duration_length: trialDays,
+													duration_type: "day",
+													card_required: true,
+												},
+								}),
 					}),
 
 				previewAttach: (customerId, { planId }) =>
@@ -526,8 +554,12 @@ export class AutumnClient extends Context.Service<AutumnClient, AutumnClientApi>
 				updateCustomerBillingControls: (customerId, controls) =>
 					callUpdateBillingControls(httpClient, secretKey, apiUrl, customerId, controls),
 
-				updateCustomerName: (customerId, name) =>
-					call("updateCustomer", { customer_id: customerId, name }),
+				updateCustomerIdentity: (customerId, { name, email }) =>
+					call("updateCustomer", {
+						customer_id: customerId,
+						...(name !== undefined ? { name } : undefined),
+						...(email !== undefined ? { email } : undefined),
+					}),
 			} satisfies AutumnClientApi
 		}),
 	},

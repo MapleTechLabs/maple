@@ -1,4 +1,4 @@
-import type { MapBundle } from "../page/service-map/model"
+import type { MapBundle } from "../pages/service-map/data"
 
 // `/lab/service-map-runtimes?topology=namespaces`: two namespaces over one hour. `orders` is read
 // only from `shop`, `ledger` only from `billing`, and the shared Redis cache from both.
@@ -40,7 +40,7 @@ const dbEdge = (sourceService: string, dbSystem: string, dbNamespace: string, ca
 	...edgeStats(callCount, 12, 2.6, 410),
 })
 
-export const MAP_NAMESPACES_BUNDLE: MapBundle["value"] = {
+export const MAP_NAMESPACES_BUNDLE: MapBundle = {
 	edges: [
 		{ sourceService: "shop-web", targetService: "shop-api", ...edgeStats(88_400, 96, 24.1, 980) },
 		{ sourceService: "shop-api", targetService: "billing-api", ...edgeStats(21_300, 18, 31.7, 1_120) },

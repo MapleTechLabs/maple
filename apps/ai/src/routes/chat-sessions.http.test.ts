@@ -1,8 +1,9 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { AuthorizationUnavailableError, OrgId, RoleName, UserId } from "@maple/domain/http"
+import * as Policy from "@maple/domain/policy"
 import { fakeChatSessionsLayer } from "@maple/backend/testing/chat-sessions-fake"
 import { envPorts } from "@maple/backend/platform/env-ports"
-import { ConfigProvider, Effect, Layer, Schema } from "effect"
+import { ConfigProvider, Effect, Layer, Schema, String as Str } from "effect"
 import { HttpRouter } from "effect/http"
 import type { ChatSessionStub } from "@maple/domain/chat-session-stub"
 import { Env } from "@maple/backend/platform/Env"
@@ -10,7 +11,7 @@ import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testin
 import { AuthService } from "@maple/backend/services/auth/AuthService"
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
 import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsService"
-import { connectorSessionId } from "@maple/domain/chat-session"
+import { connectorSessionId, MAX_CHAT_SEND_TEXT_CHARS } from "@maple/domain/chat-session"
 import { ChatConnectorId, ChatConversationKey } from "@maple/primitives"
 import { ChatSessionsRouter } from "./chat-sessions.http"
 
@@ -60,6 +61,7 @@ const makeStub = (turns: Array<BeginTurnInput>): ChatSessionStub => ({
 	holdsTurn: () => Promise.resolve(false),
 	endTurn: () => Promise.resolve(),
 	abort: () => Promise.resolve(),
+	erase: () => Promise.resolve(false),
 })
 
 /**
@@ -71,12 +73,10 @@ const makeRouterLayer = (
 	testDb: TestDb,
 	turns: Array<BeginTurnInput>,
 	auth: Layer.Layer<AuthService, never, Layer.Services<typeof AuthService.layer>> = AuthService.layer,
+	stub: () => Partial<ChatSessionStub> = () => makeStub(turns),
 ) => {
 	const base = Layer.mergeAll(testDb.layer, Env.layer.pipe(Layer.provide(config)))
-	const workerEnv = Layer.merge(
-		envPorts({}),
-		fakeChatSessionsLayer(() => makeStub(turns)),
-	)
+	const workerEnv = Layer.merge(envPorts({}), fakeChatSessionsLayer(stub))
 	return ChatSessionsRouter.pipe(
 		Layer.provide(
 			Layer.mergeAll(
@@ -95,8 +95,9 @@ const withHandler = (
 	turns: Array<BeginTurnInput>,
 	body: (handler: (request: Request) => Promise<Response>) => Effect.Effect<void>,
 	auth?: Parameters<typeof makeRouterLayer>[2],
+	stub?: Parameters<typeof makeRouterLayer>[3],
 ) => {
-	const { handler, dispose } = HttpRouter.toWebHandler(makeRouterLayer(testDb, turns, auth), {
+	const { handler, dispose } = HttpRouter.toWebHandler(makeRouterLayer(testDb, turns, auth, stub), {
 		disableLogger: true,
 	})
 	return body((request) => handler(request)).pipe(Effect.ensuring(Effect.promise(dispose)))
@@ -196,6 +197,26 @@ describe("ChatSessionsRouter", () => {
 					assert.strictEqual(turns[0]?.tenant.orgId, ORG)
 					assert.strictEqual(turns[0]?.text, "hello")
 					assert.strictEqual(body.messageId, turns[0]?.messageId)
+				}),
+			)
+		})
+	})
+
+	it.effect("answers 400 to a message over the length cap and starts no turn", () => {
+		const testDb = createTestDb(trackedDbs)
+		const turns: Array<BeginTurnInput> = []
+		return Effect.gen(function* () {
+			const key = yield* mintSession(testDb)
+			yield* withHandler(
+				testDb,
+				turns,
+				Effect.fnUntraced(function* (handler) {
+					const auth = { authorization: `Bearer ${key}` }
+					const tooLong = yield* send(handler, auth, Str.repeat(MAX_CHAT_SEND_TEXT_CHARS + 1)("x"))
+					assert.strictEqual(tooLong.status, 400)
+					assert.strictEqual(turns.length, 0)
+					const atCap = yield* send(handler, auth, Str.repeat(MAX_CHAT_SEND_TEXT_CHARS)("x"))
+					assert.strictEqual(atCap.status, 202)
 				}),
 			)
 		})
@@ -314,10 +335,9 @@ describe("ChatSessionsRouter", () => {
 		)
 	})
 
-	it.effect("lets an analyst read an investigation's thread but not drive or stop it", () => {
-		const testDb = createTestDb(trackedDbs)
-		const turns: Array<BeginTurnInput> = []
-		const asAnalyst = Layer.effect(
+	/** A signed-in caller of the session's org on `role`, holding `permissions`. */
+	const signedInAs = (role: string, permissions: Policy.Grants) =>
+		Layer.effect(
 			AuthService,
 			Effect.gen(function* () {
 				const auth = yield* AuthService
@@ -327,21 +347,26 @@ describe("ChatSessionsRouter", () => {
 						Effect.succeed({
 							orgId: ORG,
 							userId: USER,
-							roles: [Schema.decodeSync(RoleName)("org:analyst")],
+							roles: [Schema.decodeSync(RoleName)(role)],
+							permissions,
 							authMode: "clerk" as const,
 						}),
 				}
 			}),
 		).pipe(Layer.provide(AuthService.layer))
-		const call = (handler: (request: Request) => Promise<Response>, method: string, path: string) =>
-			Effect.promise(() =>
-				handler(
-					new Request(`http://api.localhost${SESSION_PATH}${path}`, {
-						method,
-						headers: { authorization: "Bearer aaa.bbb.ccc" },
-					}),
-				),
-			)
+	const call = (handler: (request: Request) => Promise<Response>, method: string, path: string) =>
+		Effect.promise(() =>
+			handler(
+				new Request(`http://api.localhost${SESSION_PATH}${path}`, {
+					method,
+					headers: { authorization: "Bearer aaa.bbb.ccc" },
+				}),
+			),
+		)
+
+	it.effect("lets an analyst read an investigation's thread but not drive or stop it", () => {
+		const testDb = createTestDb(trackedDbs)
+		const turns: Array<BeginTurnInput> = []
 		return withHandler(
 			testDb,
 			turns,
@@ -352,9 +377,72 @@ describe("ChatSessionsRouter", () => {
 				assert.strictEqual((yield* call(handler, "POST", "/abort")).status, 403)
 				assert.strictEqual((yield* call(handler, "GET", "/history")).status, 200)
 			}),
-			asAnalyst,
+			signedInAs("org:analyst", Policy.grantsOf(["org:analyst"])),
 		)
 	})
+
+	it.effect("refuses a custom role without telemetry:read the thread's history and events", () => {
+		const testDb = createTestDb(trackedDbs)
+		const turns: Array<BeginTurnInput> = []
+		return withHandler(
+			testDb,
+			turns,
+			Effect.fnUntraced(function* (handler) {
+				for (const path of ["/history", "/events"]) {
+					const response = yield* call(handler, "GET", path)
+					assert.strictEqual(response.status, 403)
+					assert.include(
+						yield* Effect.promise(() => response.text()),
+						Policy.denialFor("telemetry:read").message,
+					)
+				}
+				assert.strictEqual(
+					(yield* send(handler, { authorization: "Bearer aaa.bbb.ccc" })).status,
+					403,
+				)
+				assert.strictEqual(turns.length, 0)
+			}),
+			signedInAs("org:custom", ["ai:ask", "investigations:run"]),
+		)
+	})
+
+	it.effect(
+		"lets a custom role drive an investigation only when it may ask Maple AI and run investigations",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const turns: Array<BeginTurnInput> = []
+			const driver: Policy.Grants = ["telemetry:read", "ai:ask", "investigations:run"]
+			return Effect.gen(function* () {
+				yield* withHandler(
+					testDb,
+					turns,
+					Effect.fnUntraced(function* (handler) {
+						const sent = yield* send(handler, { authorization: "Bearer aaa.bbb.ccc" })
+						assert.strictEqual(sent.status, 403)
+						assert.include(
+							yield* Effect.promise(() => sent.text()),
+							Policy.denialFor("investigations:run").message,
+						)
+					}),
+					signedInAs("org:custom", ["telemetry:read", "ai:ask"]),
+				)
+				assert.strictEqual(turns.length, 0)
+				yield* withHandler(
+					testDb,
+					turns,
+					Effect.fnUntraced(function* (handler) {
+						assert.strictEqual(
+							(yield* send(handler, { authorization: "Bearer aaa.bbb.ccc" })).status,
+							202,
+						)
+					}),
+					signedInAs("org:custom", driver),
+				)
+				// The turn runs with the caller's own permissions, not with what their role key grants.
+				assert.deepStrictEqual(turns[0]?.tenant.permissions, driver)
+			})
+		},
+	)
 
 	it.effect("hides another org's session as 404", () => {
 		const testDb = createTestDb(trackedDbs)
@@ -384,6 +472,98 @@ describe("ChatSessionsRouter", () => {
 					assert.strictEqual(turns.length, 0)
 				}),
 			)
+		})
+	})
+
+	describe("history when the Durable Object call fails", () => {
+		/** The Workers runtime marks a DO exception with these flags; the message is its own. */
+		const doError = (message: string, flags: { retryable?: boolean; overloaded?: boolean }) =>
+			Object.assign(new Error(message), flags)
+
+		/** Stubs whose `history` rejects with `failures` in turn, then answers; counts the stubs made. */
+		const failingHistory = (failures: ReadonlyArray<Error>) => {
+			const state = { stubs: 0, calls: 0 }
+			const stub = (): Partial<ChatSessionStub> => {
+				state.stubs += 1
+				return {
+					...makeStub([]),
+					history: () => {
+						const failure = failures[state.calls]
+						state.calls += 1
+						return failure === undefined ? Promise.resolve([]) : Promise.reject(failure)
+					},
+				}
+			}
+			return { state, stub }
+		}
+
+		/** One `GET .../history` as an analyst, answered by `stub`'s sessions. */
+		const readHistory = (stub: () => Partial<ChatSessionStub>) =>
+			Effect.gen(function* () {
+				const result = { status: 0, retryAfter: "", body: "" }
+				yield* withHandler(
+					createTestDb(trackedDbs),
+					[],
+					Effect.fnUntraced(function* (handler) {
+						const response = yield* call(handler, "GET", "/history")
+						result.status = response.status
+						result.retryAfter = response.headers.get("retry-after") ?? ""
+						result.body = yield* Effect.promise(() => response.text())
+					}),
+					signedInAs("org:analyst", Policy.grantsOf(["org:analyst"])),
+					stub,
+				)
+				return result
+			})
+
+		it.effect("retries a reset the runtime marks retryable once, on a fresh stub", () => {
+			const { state, stub } = failingHistory([
+				doError("Durable Object reset because its code was updated.", { retryable: true }),
+			])
+			return Effect.gen(function* () {
+				const response = yield* readHistory(stub)
+				assert.strictEqual(response.status, 200)
+				assert.strictEqual(state.calls, 2)
+				assert.strictEqual(state.stubs, 2)
+			})
+		})
+
+		it.effect(
+			"answers 503 without retrying an overloaded object, and keeps the cause out of the body",
+			() => {
+				const { state, stub } = failingHistory([
+					doError("Durable Object is overloaded. Too many requests queued.", {
+						retryable: true,
+						overloaded: true,
+					}),
+				])
+				return Effect.gen(function* () {
+					const response = yield* readHistory(stub)
+					assert.strictEqual(response.status, 503)
+					assert.strictEqual(response.retryAfter, "1")
+					assert.strictEqual(state.calls, 1)
+					assert.notInclude(response.body, "overloaded")
+				})
+			},
+		)
+
+		it.effect("answers 503 after one retry when the transient failure repeats", () => {
+			const reset = doError("Network connection lost.", { retryable: true })
+			const { state, stub } = failingHistory([reset, reset, reset])
+			return Effect.gen(function* () {
+				const response = yield* readHistory(stub)
+				assert.strictEqual(response.status, 503)
+				assert.strictEqual(state.calls, 2)
+			})
+		})
+
+		it.effect("does not retry a failure the runtime does not mark retryable", () => {
+			const { state, stub } = failingHistory([doError("SQLITE_CORRUPT", {})])
+			return Effect.gen(function* () {
+				const response = yield* readHistory(stub)
+				assert.strictEqual(response.status, 503)
+				assert.strictEqual(state.calls, 1)
+			})
 		})
 	})
 })

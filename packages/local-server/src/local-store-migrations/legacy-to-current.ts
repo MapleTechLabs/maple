@@ -1,6 +1,6 @@
 // SAFETY-FILE: JSON rows here come from fixed internal formats and are validated before domain use.
 import { createHash } from "node:crypto"
-import { Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Effect, Option, Schema, Array as Arr, Record as Rec, String as Str, Struct } from "effect"
 import { decodeJsonEachRow, decodeJsonObjectRows } from "../chdb-rows"
 import { LEGACY_LOCAL_SCHEMA } from "../schema-identity"
 import { localSchemaIdentity, localSchemaSnapshot } from "../local-schema-history"
@@ -14,6 +14,13 @@ import type {
 	StateDispositionEntry,
 } from "../local-store-migration-module"
 import { encodeJson } from "../json"
+import {
+	asMigrationError,
+	LocalMigrationStepError,
+	migrationFailed,
+	type LocalStoreMigrationFailedError,
+	type MigrationError,
+} from "./errors"
 
 // Batch bounds keep memory bounded and the journal resumable. Consecutive
 // same-side queries share one cached connection, but each batch still
@@ -213,22 +220,34 @@ const LegacyStateSchema = Schema.Struct({
 
 const decodeProgressStrict = strictDecoder(RawReplayProgressSchema)
 
+const LEGACY_MODULE_ID = "local-0000-to-0001-raw-replay"
+
+// A sync decoder by the module contract; the coordinator runs it inside Effect.try.
 const decodeRawReplayProgress = (value: unknown): RawReplayProgress => {
 	const progress = decodeProgressStrict(value)
 	// Two invariants the schema is not the right place to state, both about the
 	// map *keys* rather than the values.
 	for (const [table, inventory] of Rec.toEntries(progress.sourceInventory)) {
 		if (!RAW_TABLE_NAMES.has(table))
-			throw new Error(`legacy raw replay sourceInventory has unknown table ${table}`)
+			throw new LocalMigrationStepError({
+				message: `legacy raw replay sourceInventory has unknown table ${table}`,
+				moduleId: LEGACY_MODULE_ID,
+			})
 		// An inventory is keyed by table and also carries its own `table` field.
 		// If those disagree the journal describes a copy of one table under
 		// another's cursor.
 		if (inventory.table !== table)
-			throw new Error(`legacy raw replay sourceInventory.${table}.table does not match its key`)
+			throw new LocalMigrationStepError({
+				message: `legacy raw replay sourceInventory.${table}.table does not match its key`,
+				moduleId: LEGACY_MODULE_ID,
+			})
 	}
 	for (const table of Rec.keys(progress.copied)) {
 		if (!RAW_TABLE_NAMES.has(table))
-			throw new Error(`legacy raw replay copied has unknown table ${table}`)
+			throw new LocalMigrationStepError({
+				message: `legacy raw replay copied has unknown table ${table}`,
+				moduleId: LEGACY_MODULE_ID,
+			})
 	}
 	return progress
 }
@@ -272,10 +291,16 @@ const decodeNameRows = decodeJsonEachRow(NameRow)
 const decodeInventoryRows = decodeJsonEachRow(InventoryRow)
 const decodeRowCountRows = decodeJsonEachRow(RowCountRow)
 
-const identifier = (value: string): string => {
-	if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(value)) throw new Error(`unsafe ClickHouse identifier: ${value}`)
-	return `\`${value}\``
-}
+const identifier = (value: string): Effect.Effect<string, LocalStoreMigrationFailedError> =>
+	/^[A-Za-z_][A-Za-z0-9_]*$/.test(value)
+		? Effect.succeed(`\`${value}\``)
+		: Effect.fail(migrationFailed(`unsafe ClickHouse identifier: ${value}`))
+
+const columnList = (columns: ReadonlyArray<LocalSchemaColumn>) =>
+	Effect.map(
+		Effect.forEach(columns, (column) => identifier(column.name)),
+		(names) => Arr.join(names, ", "),
+	)
 
 const sqlString = (value: string): string => `'${Str.replace(/'/g, "''")(value)}'`
 const timestampLiteral = (value: string): string => `parseDateTime64BestEffort(${sqlString(value)}, 9, 'UTC')`
@@ -291,47 +316,63 @@ const nsExpression = (column: string): string => `toUnixTimestamp64Nano(toDateTi
 /** Journal cursor values are interpolated into SQL as bare integer literals;
  * anything but digits (e.g. a rendered-timestamp cursor from a pre-fix
  * journal) must fail closed here rather than parse as something else. */
-const uint64Literal = (value: string, label: string): string => {
-	if (!/^\d+$/.test(value)) throw new Error(`${label} is not an unsigned integer cursor value: ${value}`)
-	return value
-}
+const uint64Literal = (value: string, label: string): Effect.Effect<string, LocalStoreMigrationFailedError> =>
+	/^\d+$/.test(value)
+		? Effect.succeed(value)
+		: Effect.fail(migrationFailed(`${label} is not an unsigned integer cursor value: ${value}`))
 
-const retentionStartAt = (cutoffAt: string, retentionDays: number): string => {
+const retentionStartAt = (
+	cutoffAt: string,
+	retentionDays: number,
+): Effect.Effect<string, LocalStoreMigrationFailedError> => {
 	const cutoff = Date.parse(cutoffAt)
-	if (!Number.isFinite(cutoff)) throw new Error(`invalid migration cutoff: ${cutoffAt}`)
-	return new Date(cutoff - retentionDays * 24 * 60 * 60 * 1000).toISOString()
+	return Number.isFinite(cutoff)
+		? Effect.succeed(new Date(cutoff - retentionDays * 24 * 60 * 60 * 1000).toISOString())
+		: Effect.fail(migrationFailed(`invalid migration cutoff: ${cutoffAt}`))
 }
 
 const numberString = (value: unknown): string => String(value)
 
-const querySource = (context: MigrationModuleContext, sql: string): Promise<string> =>
-	context.openSource((db) => db.query(sql), {
-		schemaSql: localSchemaSnapshot(1).sql,
-		bootstrapSchema: false,
-	})
+/** Decodes chDB output inside the lifecycle, keeping a decode failure in the typed channel. */
+const decodeRows = <A>(decode: (output: string) => A, output: string) =>
+	Effect.try({ try: () => decode(output), catch: asMigrationError })
 
-const queryTarget = (context: MigrationModuleContext, sql: string): Promise<string> =>
-	context.openTarget((db) => db.query(sql), {
-		schemaSql: localSchemaSnapshot(1).sql,
-		bootstrapSchema: false,
-	})
+const V1_SESSION = () => ({ schemaSql: localSchemaSnapshot(1).sql, bootstrapSchema: false })
 
-const executeTarget = (context: MigrationModuleContext, sql: string): Promise<void> =>
-	context.openTarget((db) => db.exec(sql), {
-		schemaSql: localSchemaSnapshot(1).sql,
-		bootstrapSchema: false,
-	})
+const querySource = (context: MigrationModuleContext, sql: string) =>
+	context.openSource(
+		(db) => Effect.try({ try: () => db.query(sql), catch: asMigrationError }),
+		V1_SESSION(),
+	)
 
-const tableColumns = async (
+const queryTarget = (context: MigrationModuleContext, sql: string) =>
+	context.openTarget(
+		(db) => Effect.try({ try: () => db.query(sql), catch: asMigrationError }),
+		V1_SESSION(),
+	)
+
+const executeTarget = (context: MigrationModuleContext, sql: string) =>
+	context.openTarget((db) => Effect.try({ try: () => db.exec(sql), catch: asMigrationError }), V1_SESSION())
+
+const query = (context: MigrationModuleContext, side: "source" | "target", sql: string) =>
+	side === "source" ? querySource(context, sql) : queryTarget(context, sql)
+
+/** Runs `sql` on one side and decodes its JSONEachRow output. */
+const queryRows = <A>(
+	context: MigrationModuleContext,
+	side: "source" | "target",
+	sql: string,
+	decode: (output: string) => A,
+) => Effect.flatMap(query(context, side, sql), (output) => decodeRows(decode, output))
+
+const tableColumns = Effect.fnUntraced(function* (
 	context: MigrationModuleContext,
 	side: "source" | "target",
 	table: string,
-): Promise<ReadonlyArray<LocalSchemaColumn>> => {
-	const query = `SELECT name, type, position, default_kind, default_expression, compression_codec FROM system.columns WHERE database = 'default' AND table = ${sqlString(table)} ORDER BY position`
-	const rows = decodeColumnRows(
-		await (side === "source" ? querySource(context, query) : queryTarget(context, query)),
-	)
-	return Arr.map(rows, (row) => ({
+) {
+	const sql = `SELECT name, type, position, default_kind, default_expression, compression_codec FROM system.columns WHERE database = 'default' AND table = ${sqlString(table)} ORDER BY position`
+	const rows = yield* queryRows(context, side, sql, decodeColumnRows)
+	return Arr.map(rows, (row): LocalSchemaColumn => ({
 		name: row.name,
 		type: row.type,
 		...(row.default_kind ? { defaultKind: row.default_kind } : undefined),
@@ -342,85 +383,85 @@ const tableColumns = async (
 				}
 			: undefined),
 	}))
-}
+})
 
-const tableExists = async (context: MigrationModuleContext, side: "source" | "target", table: string) => {
-	const rows = decodeNameRows(
-		await (side === "source"
-			? querySource(
-					context,
-					`SELECT name FROM system.tables WHERE database = 'default' AND name = ${sqlString(table)}`,
-				)
-			: queryTarget(
-					context,
-					`SELECT name FROM system.tables WHERE database = 'default' AND name = ${sqlString(table)}`,
-				)),
-	)
+const tableExists = Effect.fnUntraced(function* (
+	context: MigrationModuleContext,
+	side: "source" | "target",
+	table: string,
+) {
+	const sql = `SELECT name FROM system.tables WHERE database = 'default' AND name = ${sqlString(table)}`
+	const rows = yield* queryRows(context, side, sql, decodeNameRows)
 	return rows.length > 0
-}
+})
 
-const assertKnownSourceObjects = async (context: MigrationModuleContext): Promise<void> => {
+const assertKnownSourceObjects = Effect.fnUntraced(function* (context: MigrationModuleContext) {
 	const known = new Set(Arr.map(localSchemaSnapshot(1).manifest.objects, (object) => object.name))
-	const rows = decodeNameRows(
-		await querySource(context, "SELECT name FROM system.tables WHERE database = 'default' ORDER BY name"),
+	const rows = yield* queryRows(
+		context,
+		"source",
+		"SELECT name FROM system.tables WHERE database = 'default' ORDER BY name",
+		decodeNameRows,
 	)
-	for (const row of rows) {
-		if (!known.has(row.name))
-			throw new Error(
-				`source contains an unknown local-store object: ${row.name}; migration is unsupported`,
-			)
-	}
-}
+	const unknown = Arr.findFirst(rows, (row) => !known.has(row.name))
+	if (Option.isSome(unknown))
+		return yield* migrationFailed(
+			`source contains an unknown local-store object: ${unknown.value.name}; migration is unsupported`,
+		)
+})
 
 const normalizeType = (value: string): string =>
 	Str.trim(Str.replace(/\s*,\s*/g, ", ")(Str.replace(/\s+/g, " ")(value)))
 
-const ensureSourceTargetColumns = async (
+const ensureSourceTargetColumns = Effect.fnUntraced(function* (
 	context: MigrationModuleContext,
 	table: LegacyRawTable,
-): Promise<ReadonlyArray<LocalSchemaColumn>> => {
-	const sourceColumns = await tableColumns(context, "source", table.name)
-	const targetColumns = await tableColumns(context, "target", table.name)
+) {
+	const sourceColumns = yield* tableColumns(context, "source", table.name)
+	const targetColumns = yield* tableColumns(context, "target", table.name)
 	const targetByName = new Map(Arr.map(targetColumns, (column) => [column.name, column]))
-	for (const source of sourceColumns) {
+	yield* Effect.forEach(sourceColumns, (source) => {
 		if (Str.startsWith("__maple_")(source.name))
-			throw new Error(`${table.name}.${source.name} uses a reserved migration column name`)
-		const target = targetByName.get(source.name)
-		if (!target || normalizeType(target.type) !== normalizeType(source.type))
-			throw new Error(`${table.name}.${source.name} is not type-compatible with the target`)
-	}
-	const sourceNames = new Set(Arr.map(sourceColumns, (column) => column.name))
-	for (const target of targetColumns) {
-		if (!sourceNames.has(target.name) && target.defaultKind === undefined) {
-			throw new Error(
-				`${table.name}.${target.name} is new in the target and has no declared default or transform`,
+			return Effect.fail(
+				migrationFailed(`${table.name}.${source.name} uses a reserved migration column name`),
 			)
-		}
-	}
+		const target = targetByName.get(source.name)
+		return !target || normalizeType(target.type) !== normalizeType(source.type)
+			? Effect.fail(
+					migrationFailed(`${table.name}.${source.name} is not type-compatible with the target`),
+				)
+			: Effect.void
+	})
+	const sourceNames = new Set(Arr.map(sourceColumns, (column) => column.name))
+	const undeclared = Arr.findFirst(
+		targetColumns,
+		(target) => !sourceNames.has(target.name) && target.defaultKind === undefined,
+	)
+	if (Option.isSome(undeclared))
+		return yield* migrationFailed(
+			`${table.name}.${undeclared.value.name} is new in the target and has no declared default or transform`,
+		)
 	return sourceColumns
-}
+})
 
-const inventory = async (
+const inventory = Effect.fnUntraced(function* (
 	context: MigrationModuleContext,
 	side: "source" | "target",
 	table: LegacyRawTable,
 	columns: ReadonlyArray<LocalSchemaColumn>,
 	cutoffAt: string,
-): Promise<TableInventory> => {
-	const lowerBound = retentionStartAt(cutoffAt, table.retentionDays)
-	const names = Arr.join(
-		Arr.map(columns, (column) => identifier(column.name)),
-		", ",
-	)
+) {
+	const lowerBound = yield* retentionStartAt(cutoffAt, table.retentionDays)
+	const names = yield* columnList(columns)
+	const time = yield* identifier(table.timeColumn)
+	const tableName = yield* identifier(table.name)
 	const hash = `cityHash64(toString(tuple(${names})))`
 	// UInt64 aggregates leave SQL as strings: chDB emits 64-bit integers as
 	// JSON numbers, and JS Number rounding above 2^53 corrupts them.
-	const sql = `SELECT count() AS rowCount, min(${identifier(table.timeColumn)}) AS minTime, max(${identifier(table.timeColumn)}) AS maxTime, toString(sum(${hash})) AS hashSum, toString(groupBitXor(${hash})) AS hashXor FROM ${identifier(table.name)} WHERE ${identifier(table.timeColumn)} >= ${timestampLiteral(lowerBound)} AND ${identifier(table.timeColumn)} <= ${timestampLiteral(cutoffAt)}`
-	const rows = decodeInventoryRows(
-		side === "source" ? await querySource(context, sql) : await queryTarget(context, sql),
-	)
+	const sql = `SELECT count() AS rowCount, min(${time}) AS minTime, max(${time}) AS maxTime, toString(sum(${hash})) AS hashSum, toString(groupBitXor(${hash})) AS hashXor FROM ${tableName} WHERE ${time} >= ${timestampLiteral(lowerBound)} AND ${time} <= ${timestampLiteral(cutoffAt)}`
+	const rows = yield* queryRows(context, side, sql, decodeInventoryRows)
 	const row = rows[0]
-	if (row === undefined) throw new Error(`inventory query returned no row for ${table.name}`)
+	if (row === undefined) return yield* migrationFailed(`inventory query returned no row for ${table.name}`)
 	return {
 		table: table.name,
 		rowCount: numberString(row.rowCount),
@@ -429,8 +470,8 @@ const inventory = async (
 		maxTime: row.maxTime === null ? null : row.maxTime,
 		hashSum: numberString(row.hashSum),
 		hashXor: numberString(row.hashXor),
-	}
-}
+	} satisfies TableInventory
+})
 
 const inventoriesEqual = (a: TableInventory, b: TableInventory): boolean =>
 	a.table === b.table &&
@@ -441,18 +482,17 @@ const inventoriesEqual = (a: TableInventory, b: TableInventory): boolean =>
 	a.hashSum === b.hashSum &&
 	a.hashXor === b.hashXor
 
-const tableTotalRowCount = async (
+const tableTotalRowCount = Effect.fnUntraced(function* (
 	context: MigrationModuleContext,
 	side: "source" | "target",
 	table: string,
-): Promise<string> => {
-	const sql = `SELECT count() AS rowCount FROM ${identifier(table)}`
-	const rows = decodeRowCountRows(
-		side === "source" ? await querySource(context, sql) : await queryTarget(context, sql),
-	)
-	if (rows[0] === undefined) throw new Error(`row-count query returned no row for ${table}`)
+) {
+	const tableName = yield* identifier(table)
+	const sql = `SELECT count() AS rowCount FROM ${tableName}`
+	const rows = yield* queryRows(context, side, sql, decodeRowCountRows)
+	if (rows[0] === undefined) return yield* migrationFailed(`row-count query returned no row for ${table}`)
 	return numberString(rows[0].rowCount)
-}
+})
 
 /** Key columns are JSON scalars (strings or numbers) from `JSONEachRow`. */
 const keyText = (value: unknown): string => String(value)
@@ -516,12 +556,12 @@ export const duplicateCursorContinuation = (
 			: 0,
 })
 
-const duplicateGroupCount = async (
+const duplicateGroupCount = Effect.fnUntraced(function* (
 	context: MigrationModuleContext,
 	table: LegacyRawTable,
 	columns: ReadonlyArray<LocalSchemaColumn>,
 	progress: CopyProgress,
-): Promise<number> => {
+) {
 	if (
 		progress.lastTimestamp === null ||
 		progress.lastHash === null ||
@@ -529,16 +569,18 @@ const duplicateGroupCount = async (
 		progress.duplicateGroupExhausted
 	)
 		return 0
-	const names = Arr.join(
-		Arr.map(columns, (column) => identifier(column.name)),
-		", ",
-	)
+	const names = yield* columnList(columns)
 	const hash = `cityHash64(toString(tuple(${names})))`
 	const tie = `sipHash64(toString(tuple(${names})))`
-	const sql = `SELECT count() AS rowCount FROM ${identifier(table.name)} WHERE ${nsExpression(identifier(table.timeColumn))} = ${uint64Literal(progress.lastTimestamp, "lastTimestamp")} AND ${hash} = ${uint64Literal(progress.lastHash, "lastHash")} AND ${tie} = ${uint64Literal(progress.lastTieBreak, "lastTieBreak")}`
-	const rows = decodeRowCountRows(await querySource(context, sql))
+	const tableName = yield* identifier(table.name)
+	const time = yield* identifier(table.timeColumn)
+	const lastTimestamp = yield* uint64Literal(progress.lastTimestamp, "lastTimestamp")
+	const lastHash = yield* uint64Literal(progress.lastHash, "lastHash")
+	const lastTieBreak = yield* uint64Literal(progress.lastTieBreak, "lastTieBreak")
+	const sql = `SELECT count() AS rowCount FROM ${tableName} WHERE ${nsExpression(time)} = ${lastTimestamp} AND ${hash} = ${lastHash} AND ${tie} = ${lastTieBreak}`
+	const rows = yield* queryRows(context, "source", sql, decodeRowCountRows)
 	return rows[0] === undefined ? 0 : Number(rows[0].rowCount)
-}
+})
 
 /**
  * Replay SELECTs re-enable quoted 64-bit JSON output for THIS query only. The
@@ -568,200 +610,264 @@ export const nextFetchRowLimit = (
 	return Math.max(1, Math.min(table.batchRows, target))
 }
 
-const copyTable = async (
+/** The `AND (...)` cursor predicate after `progress`'s last copied key, or "" at the start. */
+const cursorSql = (
+	progress: CopyProgress,
+	timeNs: string,
+	hashExpression: string,
+	tieBreakExpression: string,
+): Effect.Effect<string, LocalStoreMigrationFailedError> => {
+	const { lastTimestamp, lastHash, lastTieBreak } = progress
+	if (lastTimestamp === null || lastHash === null || lastTieBreak === null) return Effect.succeed("")
+	const { comparison } = duplicateCursorContinuation(progress)
+	return Effect.all([
+		uint64Literal(lastTimestamp, "lastTimestamp"),
+		uint64Literal(lastHash, "lastHash"),
+		uint64Literal(lastTieBreak, "lastTieBreak"),
+	]).pipe(
+		Effect.map(
+			([time, hash, tie]) =>
+				`AND (${timeNs} > ${time} OR (${timeNs} = ${time} AND (${hashExpression} > ${hash} OR (${hashExpression} = ${hash} AND ${tieBreakExpression} ${comparison} ${tie}))))`,
+		),
+	)
+}
+
+/**
+ * The replay SELECT after `progress`'s cursor. The cursor triple and the SELECTed
+ * __maple_* aliases are toString()'d UInt64s (chDB emits 64-bit ints as JSON
+ * numbers; JS rounding above 2^53 once turned a rounded-down hash cursor into an
+ * infinite re-copy loop). ORDER BY stays on the raw numeric expressions: ordering
+ * the string aliases would sort lexicographically and diverge from the cursor.
+ */
+const replaySelectSql = Effect.fnUntraced(function* (
+	context: MigrationModuleContext,
+	table: LegacyRawTable,
+	columns: ReadonlyArray<LocalSchemaColumn>,
+	progress: CopyProgress,
+	limit: number,
+) {
+	const list = yield* columnList(columns)
+	const tableName = yield* identifier(table.name)
+	const time = yield* identifier(table.timeColumn)
+	const hashExpression = `cityHash64(toString(tuple(${list})))`
+	const tieBreakExpression = `sipHash64(toString(tuple(${list})))`
+	const timeNs = nsExpression(time)
+	const continuation = duplicateCursorContinuation(progress)
+	const cursor = yield* cursorSql(progress, timeNs, hashExpression, tieBreakExpression)
+	const offset = continuation.offset === 0 ? "" : ` OFFSET ${continuation.offset}`
+	const lowerBound = yield* retentionStartAt(context.cutoffAt, table.retentionDays)
+	return {
+		columnList: list,
+		tableName,
+		sql: `SELECT ${list}, toString(${timeNs}) AS __maple_timestamp, toString(${hashExpression}) AS __maple_hash, toString(${tieBreakExpression}) AS __maple_tie_break FROM ${tableName} WHERE ${time} >= ${timestampLiteral(lowerBound)} AND ${time} <= ${timestampLiteral(context.cutoffAt)} ${cursor} ORDER BY ${timeNs}, ${hashExpression}, ${tieBreakExpression} LIMIT ${limit}${offset} ${EXACT_INT64_SETTINGS}`,
+	}
+})
+
+const withoutCursorColumns = (row: Record<string, unknown>): Record<string, unknown> => {
+	const copy = { ...row }
+	delete copy.__maple_timestamp
+	delete copy.__maple_hash
+	delete copy.__maple_tie_break
+	return copy
+}
+
+interface BatchCandidate {
+	readonly row: Record<string, unknown>
+	readonly copy: Record<string, unknown>
+	readonly encoded: string
+}
+
+/** The longest prefix of `candidates` whose newline-joined encoding fits `batchBytes` (always at least one row). */
+const boundedBatch = (
+	candidates: ReadonlyArray<BatchCandidate>,
+	batchBytes: number,
+): { readonly selected: ReadonlyArray<BatchCandidate>; readonly byteLength: number } => {
+	const fit = Arr.reduce(
+		candidates,
+		{ selected: Arr.empty<BatchCandidate>(), byteLength: 0, full: false },
+		(acc, candidate) => {
+			if (acc.full) return acc
+			const candidateBytes = Buffer.byteLength(candidate.encoded)
+			if (acc.selected.length > 0 && acc.byteLength + candidateBytes + 1 > batchBytes)
+				return { ...acc, full: true }
+			return {
+				selected: Arr.append(acc.selected, candidate),
+				byteLength: acc.byteLength + candidateBytes + (acc.selected.length === 0 ? 0 : 1),
+				full: false,
+			}
+		},
+	)
+	return { selected: fit.selected, byteLength: fit.byteLength }
+}
+
+/** One bounded batch: journal it as pending, insert it, then journal the advanced cursor. */
+const copyBatch = Effect.fnUntraced(function* (
+	context: MigrationModuleContext,
+	table: LegacyRawTable,
+	columns: ReadonlyArray<LocalSchemaColumn>,
+	loop: { current: RawReplayProgress; progress: CopyProgress; fetchRows: number },
+) {
+	const { progress } = loop
+	if (progress.duplicateCount > 0 && !progress.duplicateGroupExhausted) {
+		const groupCount = yield* duplicateGroupCount(context, table, columns, progress)
+		if (progress.duplicateCount >= groupCount) {
+			loop.progress = { ...progress, duplicateGroupExhausted: true }
+			loop.current = {
+				...loop.current,
+				copied: { ...loop.current.copied, [table.name]: loop.progress },
+			}
+			yield* context.saveStep({ progress: loop.current })
+			return true
+		}
+	}
+	const select = yield* replaySelectSql(context, table, columns, progress, loop.fetchRows)
+	const output = yield* querySource(context, select.sql)
+	const rawRows = yield* decodeRows(decodeJsonObjectRows, output)
+	loop.fetchRows = nextFetchRowLimit(table, rawRows.length, Buffer.byteLength(output))
+	if (rawRows.length === 0) return false
+	const candidates = Arr.map(rawRows, (row): BatchCandidate => {
+		const copy = withoutCursorColumns(row)
+		return { row, copy, encoded: encodeJson(copy) }
+	})
+	const { selected, byteLength } = boundedBatch(candidates, table.batchBytes)
+	if (selected.length === 0)
+		return yield* migrationFailed(`could not form a bounded batch for ${table.name}`)
+	const rows = Arr.map(selected, (candidate) => candidate.row)
+	const payload = Arr.map(selected, (candidate) => candidate.copy)
+	const first = rows[0]
+	const last = rows.at(-1)
+	if (first === undefined || last === undefined)
+		return yield* migrationFailed(`could not form a bounded batch for ${table.name}`)
+	const lastKey = keyOf(last)
+	const selectedLastKeyCount = Arr.filter(rows, (row) => keyOf(row) === lastKey).length
+	const priorKey =
+		progress.lastTimestamp === null || progress.lastHash === null || progress.lastTieBreak === null
+			? null
+			: `${progress.lastTimestamp}\0${progress.lastHash}\0${progress.lastTieBreak}`
+	const { duplicateCount: lastKeyCount, duplicateGroupExhausted: lastKeyExhausted } =
+		advanceDuplicateKeyProgress(progress, priorKey, lastKey, selectedLastKeyCount)
+	const pending: PendingBatch = {
+		table: table.name,
+		rowCount: payload.length,
+		byteLength,
+		firstTimestamp: first.__maple_timestamp === undefined ? null : keyText(first.__maple_timestamp),
+		firstHash: first.__maple_hash === undefined ? null : keyText(first.__maple_hash),
+		firstTieBreak: first.__maple_tie_break === undefined ? null : keyText(first.__maple_tie_break),
+		lastTimestamp: last.__maple_timestamp === undefined ? null : keyText(last.__maple_timestamp),
+		lastHash: last.__maple_hash === undefined ? null : keyText(last.__maple_hash),
+		lastTieBreak: last.__maple_tie_break === undefined ? null : keyText(last.__maple_tie_break),
+		lastKeyCount,
+		lastKeyExhausted,
+		signature: batchSignature(table.name, payload),
+	}
+	loop.current = { ...loop.current, pendingBatch: pending }
+	yield* context.saveStep({ progress: loop.current })
+	yield* executeTarget(
+		context,
+		`INSERT INTO ${select.tableName} (${select.columnList}) FORMAT JSONEachRow\n${Arr.join(
+			Arr.map(selected, (candidate) => candidate.encoded),
+			"\n",
+		)}`,
+	)
+	loop.progress = {
+		rows: progress.rows + payload.length,
+		bytes: progress.bytes + byteLength,
+		lastTimestamp: pending.lastTimestamp,
+		lastHash: pending.lastHash,
+		lastTieBreak: pending.lastTieBreak,
+		duplicateCount: pending.lastKeyCount,
+		duplicateGroupExhausted: pending.lastKeyExhausted,
+	}
+	loop.current = {
+		...Struct.omit(loop.current, ["pendingBatch"]),
+		copied: { ...loop.current.copied, [table.name]: loop.progress },
+	}
+	yield* context.saveStep({ progress: loop.current })
+	return true
+})
+
+const copyTable = (
 	context: MigrationModuleContext,
 	table: LegacyRawTable,
 	columns: ReadonlyArray<LocalSchemaColumn>,
 	initial: RawReplayProgress,
-): Promise<RawReplayProgress> => {
-	let current = initial
-	let progress = copyProgressFor(current, table.name)
-	let fetchRows = Math.min(table.batchRows, INITIAL_FETCH_ROWS)
-	const columnList = Arr.join(
-		Arr.map(columns, (column) => identifier(column.name)),
-		", ",
-	)
-	const hashExpression = `cityHash64(toString(tuple(${columnList})))`
-	const tieBreakExpression = `sipHash64(toString(tuple(${columnList})))`
-	const timeNs = nsExpression(identifier(table.timeColumn))
-	while (true) {
-		if (progress.duplicateCount > 0 && !progress.duplicateGroupExhausted) {
-			const groupCount = await duplicateGroupCount(context, table, columns, progress)
-			if (progress.duplicateCount >= groupCount) {
-				progress = { ...progress, duplicateGroupExhausted: true }
-				current = { ...current, copied: { ...current.copied, [table.name]: progress } }
-				await context.saveStep({ progress: current })
-				continue
-			}
+): Effect.Effect<RawReplayProgress, MigrationError> =>
+	Effect.suspend(() => {
+		const loop = {
+			current: initial,
+			progress: copyProgressFor(initial, table.name),
+			fetchRows: Math.min(table.batchRows, INITIAL_FETCH_ROWS),
 		}
-		const continuation = duplicateCursorContinuation(progress)
-		// The cursor triple and the SELECTed __maple_* aliases are toString()'d
-		// UInt64s (chDB emits 64-bit ints as JSON numbers; JS rounding above 2^53
-		// once turned a rounded-down hash cursor into an infinite re-copy loop).
-		// ORDER BY stays on the raw numeric expressions — ordering the string
-		// aliases would sort lexicographically and diverge from the cursor.
-		const cursor =
-			progress.lastTimestamp === null || progress.lastHash === null || progress.lastTieBreak === null
-				? ""
-				: `AND (${timeNs} > ${uint64Literal(progress.lastTimestamp, "lastTimestamp")} OR (${timeNs} = ${uint64Literal(progress.lastTimestamp, "lastTimestamp")} AND (${hashExpression} > ${uint64Literal(progress.lastHash, "lastHash")} OR (${hashExpression} = ${uint64Literal(progress.lastHash, "lastHash")} AND ${tieBreakExpression} ${continuation.comparison} ${uint64Literal(progress.lastTieBreak, "lastTieBreak")}))))`
-		const offset = continuation.offset === 0 ? "" : ` OFFSET ${continuation.offset}`
-		const output = await querySource(
-			context,
-			`SELECT ${columnList}, toString(${timeNs}) AS __maple_timestamp, toString(${hashExpression}) AS __maple_hash, toString(${tieBreakExpression}) AS __maple_tie_break FROM ${identifier(table.name)} WHERE ${identifier(table.timeColumn)} >= ${timestampLiteral(retentionStartAt(context.cutoffAt, table.retentionDays))} AND ${identifier(table.timeColumn)} <= ${timestampLiteral(context.cutoffAt)} ${cursor} ORDER BY ${timeNs}, ${hashExpression}, ${tieBreakExpression} LIMIT ${fetchRows}${offset} ${EXACT_INT64_SETTINGS}`,
-		)
-		const rawRows = decodeJsonObjectRows(output)
-		fetchRows = nextFetchRowLimit(table, rawRows.length, Buffer.byteLength(output))
-		let rows = rawRows
-		if (rows.length === 0) break
-		const candidates = Arr.map(rows, (row) => {
-			const copy = { ...row }
-			delete copy.__maple_timestamp
-			delete copy.__maple_hash
-			delete copy.__maple_tie_break
-			return { row, copy, encoded: encodeJson(copy) }
-		})
-		const selected: typeof candidates = []
-		let byteLength = 0
-		for (const candidate of candidates) {
-			const candidateBytes = Buffer.byteLength(candidate.encoded)
-			if (selected.length > 0 && byteLength + candidateBytes + 1 > table.batchBytes) break
-			selected.push(candidate)
-			byteLength += candidateBytes + (selected.length === 1 ? 0 : 1)
-		}
-		if (selected.length === 0) throw new Error(`could not form a bounded batch for ${table.name}`)
-		rows = Arr.map(selected, (candidate) => candidate.row)
-		const payload = Arr.map(selected, (candidate) => candidate.copy)
-		const first = rows[0]
-		const last = rows.at(-1)
-		if (first === undefined || last === undefined)
-			throw new Error(`could not form a bounded batch for ${table.name}`)
-		const lastKey = keyOf(last)
-		const selectedLastKeyCount = Arr.filter(rows, (row) => keyOf(row) === lastKey).length
-		const priorKey =
-			progress.lastTimestamp === null || progress.lastHash === null || progress.lastTieBreak === null
-				? null
-				: `${progress.lastTimestamp}\0${progress.lastHash}\0${progress.lastTieBreak}`
-		const { duplicateCount: lastKeyCount, duplicateGroupExhausted: lastKeyExhausted } =
-			advanceDuplicateKeyProgress(progress, priorKey, lastKey, selectedLastKeyCount)
-		const pending: PendingBatch = {
-			table: table.name,
-			rowCount: payload.length,
-			byteLength,
-			firstTimestamp: first.__maple_timestamp === undefined ? null : keyText(first.__maple_timestamp),
-			firstHash: first.__maple_hash === undefined ? null : keyText(first.__maple_hash),
-			firstTieBreak: first.__maple_tie_break === undefined ? null : keyText(first.__maple_tie_break),
-			lastTimestamp: last.__maple_timestamp === undefined ? null : keyText(last.__maple_timestamp),
-			lastHash: last.__maple_hash === undefined ? null : keyText(last.__maple_hash),
-			lastTieBreak: last.__maple_tie_break === undefined ? null : keyText(last.__maple_tie_break),
-			lastKeyCount,
-			lastKeyExhausted,
-			signature: batchSignature(table.name, payload),
-		}
-		current = { ...current, pendingBatch: pending }
-		await context.saveStep({ progress: current })
-		await executeTarget(
-			context,
-			`INSERT INTO ${identifier(table.name)} (${columnList}) FORMAT JSONEachRow\n${Arr.join(
-				Arr.map(selected, (candidate) => candidate.encoded),
-				"\n",
-			)}`,
-		)
-		progress = {
-			rows: progress.rows + payload.length,
-			bytes: progress.bytes + byteLength,
-			lastTimestamp: pending.lastTimestamp,
-			lastHash: pending.lastHash,
-			lastTieBreak: pending.lastTieBreak,
-			duplicateCount: pending.lastKeyCount,
-			duplicateGroupExhausted: pending.lastKeyExhausted,
-		}
-		current = {
-			...current,
-			copied: { ...current.copied, [table.name]: progress },
-			pendingBatch: undefined,
-		}
-		await context.saveStep({ progress: current })
-	}
-	return current
-}
+		let more = true
+		return Effect.whileLoop({
+			while: () => more,
+			body: () => copyBatch(context, table, columns, loop),
+			step: (copied) => {
+				more = copied
+			},
+		}).pipe(Effect.map(() => loop.current))
+	})
 
-const recoverPendingBatch = async (
+const recoverPendingBatch = Effect.fnUntraced(function* (
 	context: MigrationModuleContext,
 	progress: RawReplayProgress,
-): Promise<RawReplayProgress> => {
+) {
 	const pending = progress.pendingBatch
 	if (!pending) return progress
 	const found = Arr.findFirst(LEGACY_RAW_TABLES, (candidate) => candidate.name === pending.table)
-	if (Option.isNone(found)) throw new Error(`journal contains an unknown pending table: ${pending.table}`)
+	if (Option.isNone(found))
+		return yield* migrationFailed(`journal contains an unknown pending table: ${pending.table}`)
 	const table = found.value
-	const columns = await ensureSourceTargetColumns(context, table)
-	const current = await inventory(context, "target", table, columns, context.cutoffAt)
+	const columns = yield* ensureSourceTargetColumns(context, table)
+	const current = yield* inventory(context, "target", table, columns, context.cutoffAt)
 	const previous = copyProgressFor(progress, table.name)
 	const targetRows = Number(current.rowCount)
-	if (targetRows === previous.rows) return { ...progress, pendingBatch: undefined }
-	if (targetRows === previous.rows + pending.rowCount) {
-		const columnList = Arr.join(
-			Arr.map(columns, (column) => identifier(column.name)),
-			", ",
+	if (targetRows === previous.rows) return Struct.omit(progress, ["pendingBatch"])
+	if (targetRows !== previous.rows + pending.rowCount)
+		return yield* migrationFailed(
+			"pending migration batch has ambiguous target state; refusing to guess or duplicate rows",
 		)
-		const hashExpression = `cityHash64(toString(tuple(${columnList})))`
-		const tieBreakExpression = `sipHash64(toString(tuple(${columnList})))`
-		const timeNs = nsExpression(identifier(table.timeColumn))
-		const continuation = duplicateCursorContinuation(previous)
-		const cursor =
-			previous.lastTimestamp === null || previous.lastHash === null || previous.lastTieBreak === null
-				? ""
-				: `AND (${timeNs} > ${uint64Literal(previous.lastTimestamp, "lastTimestamp")} OR (${timeNs} = ${uint64Literal(previous.lastTimestamp, "lastTimestamp")} AND (${hashExpression} > ${uint64Literal(previous.lastHash, "lastHash")} OR (${hashExpression} = ${uint64Literal(previous.lastHash, "lastHash")} AND ${tieBreakExpression} ${continuation.comparison} ${uint64Literal(previous.lastTieBreak, "lastTieBreak")}))))`
-		const offset = continuation.offset === 0 ? "" : ` OFFSET ${continuation.offset}`
-		const inserted = decodeJsonObjectRows(
-			await queryTarget(
-				context,
-				// Same quoted-64-bit output as the source SELECT: the recovered batch
-				// signature is computed over the re-encoded rows and must match byte
-				// for byte.
-				`SELECT ${columnList}, toString(${timeNs}) AS __maple_timestamp, toString(${hashExpression}) AS __maple_hash, toString(${tieBreakExpression}) AS __maple_tie_break FROM ${identifier(table.name)} WHERE ${identifier(table.timeColumn)} >= ${timestampLiteral(retentionStartAt(context.cutoffAt, table.retentionDays))} AND ${identifier(table.timeColumn)} <= ${timestampLiteral(context.cutoffAt)} ${cursor} ORDER BY ${timeNs}, ${hashExpression}, ${tieBreakExpression} LIMIT ${pending.rowCount}${offset} ${EXACT_INT64_SETTINGS}`,
-			),
+	// Same quoted-64-bit output as the source SELECT: the recovered batch
+	// signature is computed over the re-encoded rows and must match byte for byte.
+	const select = yield* replaySelectSql(context, table, columns, previous, pending.rowCount)
+	const inserted = yield* queryRows(context, "target", select.sql, decodeJsonObjectRows)
+	if (inserted.length !== pending.rowCount)
+		return yield* migrationFailed(
+			"pending migration batch row count changed while recovering; refusing to guess",
 		)
-		if (inserted.length !== pending.rowCount)
-			throw new Error("pending migration batch row count changed while recovering; refusing to guess")
-		const payload = Arr.map(inserted, (row) => {
-			const copy = { ...row }
-			delete copy.__maple_timestamp
-			delete copy.__maple_hash
-			delete copy.__maple_tie_break
-			return copy
-		})
-		const first = inserted[0]
-		const last = inserted.at(-1)
-		if (first === undefined || last === undefined)
-			throw new Error("pending migration batch is empty while recovering; refusing to guess")
-		const firstKey = keyOf(first)
-		const lastKey = keyOf(last)
-		const expectedFirstKey = `${pending.firstTimestamp ?? ""}\0${pending.firstHash ?? ""}\0${pending.firstTieBreak ?? ""}`
-		const expectedLastKey = `${pending.lastTimestamp ?? ""}\0${pending.lastHash ?? ""}\0${pending.lastTieBreak ?? ""}`
-		if (firstKey !== expectedFirstKey || lastKey !== expectedLastKey)
-			throw new Error("pending migration batch key range changed while recovering; refusing to guess")
-		if (batchSignature(table.name, payload) !== pending.signature)
-			throw new Error("pending migration batch signature does not match target rows; refusing to guess")
-		return {
-			...progress,
-			copied: {
-				...progress.copied,
-				[table.name]: {
-					rows: previous.rows + pending.rowCount,
-					bytes: previous.bytes + pending.byteLength,
-					lastTimestamp: pending.lastTimestamp,
-					lastHash: pending.lastHash,
-					lastTieBreak: pending.lastTieBreak,
-					duplicateCount: pending.lastKeyCount,
-					duplicateGroupExhausted: pending.lastKeyExhausted,
-				},
+	const payload = Arr.map(inserted, withoutCursorColumns)
+	const first = inserted[0]
+	const last = inserted.at(-1)
+	if (first === undefined || last === undefined)
+		return yield* migrationFailed("pending migration batch is empty while recovering; refusing to guess")
+	const firstKey = keyOf(first)
+	const lastKey = keyOf(last)
+	const expectedFirstKey = `${pending.firstTimestamp ?? ""}\0${pending.firstHash ?? ""}\0${pending.firstTieBreak ?? ""}`
+	const expectedLastKey = `${pending.lastTimestamp ?? ""}\0${pending.lastHash ?? ""}\0${pending.lastTieBreak ?? ""}`
+	if (firstKey !== expectedFirstKey || lastKey !== expectedLastKey)
+		return yield* migrationFailed(
+			"pending migration batch key range changed while recovering; refusing to guess",
+		)
+	if (batchSignature(table.name, payload) !== pending.signature)
+		return yield* migrationFailed(
+			"pending migration batch signature does not match target rows; refusing to guess",
+		)
+	return {
+		...Struct.omit(progress, ["pendingBatch"]),
+		copied: {
+			...progress.copied,
+			[table.name]: {
+				rows: previous.rows + pending.rowCount,
+				bytes: previous.bytes + pending.byteLength,
+				lastTimestamp: pending.lastTimestamp,
+				lastHash: pending.lastHash,
+				lastTieBreak: pending.lastTieBreak,
+				duplicateCount: pending.lastKeyCount,
+				duplicateGroupExhausted: pending.lastKeyExhausted,
 			},
-			pendingBatch: undefined,
-		}
-	}
-	throw new Error("pending migration batch has ambiguous target state; refusing to guess or duplicate rows")
-}
+		},
+	} satisfies RawReplayProgress
+})
 
 const derivedDisposition = (name: string): StateDispositionEntry => ({
 	name,
@@ -891,88 +997,104 @@ const operations: ReadonlyArray<MigrationOperation> = [
 	},
 ]
 
-const legacyPreflight = async (context: MigrationModuleContext): Promise<LegacyModuleState> => {
-	await context.ensureCapacity()
-	await assertKnownSourceObjects(context)
-	for (const table of LEGACY_RAW_TABLES) {
-		if (!(await tableExists(context, "source", table.name)))
-			throw new Error(`source authoritative table is missing: ${table.name}`)
-	}
+const legacyPreflight = Effect.fnUntraced(function* (context: MigrationModuleContext) {
+	yield* context.ensureCapacity
+	yield* assertKnownSourceObjects(context)
+	yield* Effect.forEach(LEGACY_RAW_TABLES, (table) =>
+		Effect.flatMap(tableExists(context, "source", table.name), (exists) =>
+			exists
+				? Effect.void
+				: Effect.fail(migrationFailed(`source authoritative table is missing: ${table.name}`)),
+		),
+	)
 	return { module: "local-0000-to-0001-raw-replay", version: 1 } as const
-}
+})
 
 const decodeLegacyState = strictDecoder(LegacyStateSchema)
 
 const decodeLegacyProgress = (value: unknown): RawReplayProgress | undefined =>
 	value === undefined ? undefined : decodeRawReplayProgress(value)
 
-const legacyPrepareTarget = async (
-	context: MigrationModuleContext,
-	state: LegacyModuleState,
-): Promise<LegacyModuleState> => {
-	await context.openTarget((db) => assertPhysicalSchema(db, localSchemaSnapshot(1).manifest), {
-		schemaSql: localSchemaSnapshot(1).sql,
-		bootstrapSchema: true,
-	})
-	return state
-}
+const assertV1TargetSchema = (context: MigrationModuleContext, bootstrapSchema: boolean) =>
+	context.openTarget(
+		(db) =>
+			Effect.try({
+				try: () => assertPhysicalSchema(db, localSchemaSnapshot(1).manifest),
+				catch: asMigrationError,
+			}),
+		{ schemaSql: localSchemaSnapshot(1).sql, bootstrapSchema },
+	)
 
-const legacyApply = async (
+const legacyPrepareTarget = (context: MigrationModuleContext, state: LegacyModuleState) =>
+	Effect.as(assertV1TargetSchema(context, true), state)
+
+const legacyApply = (
 	context: MigrationModuleContext,
 	_state: LegacyModuleState,
 	progressValue: RawReplayProgress | undefined,
-): Promise<RawReplayProgress> => {
-	let progress = asProgress(progressValue)
-	for (const table of LEGACY_RAW_TABLES) {
-		const columns = await ensureSourceTargetColumns(context, table)
-		if (progress.sourceInventory[table.name] === undefined) {
-			progress = {
-				...progress,
-				sourceInventory: {
-					...progress.sourceInventory,
-					[table.name]: await inventory(context, "source", table, columns, context.cutoffAt),
-				},
-			}
-			await context.saveStep({ progress })
-		}
-		progress = await copyTable(context, table, columns, progress)
-	}
-	return progress
-}
+): Effect.Effect<RawReplayProgress, MigrationError> =>
+	Effect.reduce(
+		LEGACY_RAW_TABLES,
+		() => asProgress(progressValue),
+		(progress, table) =>
+			Effect.gen(function* () {
+				const columns = yield* ensureSourceTargetColumns(context, table)
+				if (progress.sourceInventory[table.name] !== undefined)
+					return yield* copyTable(context, table, columns, progress)
+				const inventoried: RawReplayProgress = {
+					...progress,
+					sourceInventory: {
+						...progress.sourceInventory,
+						[table.name]: yield* inventory(context, "source", table, columns, context.cutoffAt),
+					},
+				}
+				yield* context.saveStep({ progress: inventoried })
+				return yield* copyTable(context, table, columns, inventoried)
+			}),
+	)
 
-const legacyVerify = async (
+const legacyVerify = Effect.fnUntraced(function* (
 	context: MigrationModuleContext,
 	_state: LegacyModuleState,
 	progressValue: RawReplayProgress,
-): Promise<void> => {
+) {
 	const progress = asProgress(progressValue)
-	for (const table of LEGACY_RAW_TABLES) {
-		const columns = await tableColumns(context, "source", table.name)
-		const before = progress.sourceInventory[table.name]
-		if (before === undefined) throw new Error(`source inventory is missing for ${table.name}`)
-		const after = await inventory(context, "source", table, columns, context.cutoffAt)
-		if (!inventoriesEqual(before, after))
-			throw new Error(`source changed during migration: ${table.name}; promotion refused`)
-		const targetInventory = await inventory(context, "target", table, columns, context.cutoffAt)
-		if (!inventoriesEqual(before, targetInventory))
-			throw new Error(`target verification failed for ${table.name}`)
-		if ((await tableTotalRowCount(context, "target", table.name)) !== targetInventory.rowCount)
-			throw new Error(`target contains rows outside the migration interval for ${table.name}`)
-	}
-	await context.openTarget((db) => assertPhysicalSchema(db, localSchemaSnapshot(1).manifest), {
-		schemaSql: localSchemaSnapshot(1).sql,
-		bootstrapSchema: false,
-	})
-}
+	yield* Effect.forEach(LEGACY_RAW_TABLES, (table) =>
+		Effect.gen(function* () {
+			const columns = yield* tableColumns(context, "source", table.name)
+			const before = progress.sourceInventory[table.name]
+			if (before === undefined)
+				return yield* migrationFailed(`source inventory is missing for ${table.name}`)
+			const after = yield* inventory(context, "source", table, columns, context.cutoffAt)
+			if (!inventoriesEqual(before, after))
+				return yield* migrationFailed(
+					`source changed during migration: ${table.name}; promotion refused`,
+				)
+			const targetInventory = yield* inventory(context, "target", table, columns, context.cutoffAt)
+			if (!inventoriesEqual(before, targetInventory))
+				return yield* migrationFailed(`target verification failed for ${table.name}`)
+			const totalRows = yield* tableTotalRowCount(context, "target", table.name)
+			if (totalRows !== targetInventory.rowCount)
+				return yield* migrationFailed(
+					`target contains rows outside the migration interval for ${table.name}`,
+				)
+		}),
+	)
+	yield* assertV1TargetSchema(context, false)
+})
 
-const legacyRecover = async (
+const legacyRecover = (
 	context: MigrationModuleContext,
 	state: LegacyModuleState | undefined,
 	progressValue: RawReplayProgress | undefined,
-): Promise<{ readonly state?: LegacyModuleState; readonly progress?: RawReplayProgress }> => ({
-	state,
-	progress: await recoverPendingBatch(context, asProgress(progressValue)),
-})
+): Effect.Effect<
+	{ readonly state?: LegacyModuleState | undefined; readonly progress?: RawReplayProgress | undefined },
+	MigrationError
+> =>
+	Effect.map(recoverPendingBatch(context, asProgress(progressValue)), (progress) => ({
+		state,
+		progress,
+	}))
 
 export const legacyToCurrentModule: LocalStoreMigrationModule<LegacyModuleState, RawReplayProgress> = {
 	id: "local-0000-to-0001-raw-replay",

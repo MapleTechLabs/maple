@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Schema, Array as Arr, String as Str } from "effect"
 import { Chdb, configureRawTelemetryRetentionDays } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
 import type { MigrationModuleContext } from "@maple/local-server/local-store-migration-module"
@@ -93,13 +93,13 @@ describeWithChdb("v33 -> v34 traces re-sort", () => {
 		const before = await openStore(sourceDataDir, snapshot)
 		expect(before?.traces).toBe("6")
 
-		const state = await migration.preflight(context)
-		await migration.prepareTarget(context, state)
-		const progress = await migration.apply(context, state, undefined)
-		await migration.verify(context, state, progress)
+		const state = await Effect.runPromise(migration.preflight(context))
+		await Effect.runPromise(migration.prepareTarget(context, state))
+		const progress = await Effect.runPromise(migration.apply(context, state, undefined))
+		await Effect.runPromise(migration.verify(context, state, progress))
 		// A crash after the swap re-runs apply on the already re-sorted target.
-		const resumed = await migration.apply(context, state, progress)
-		await migration.verify(context, state, resumed)
+		const resumed = await Effect.runPromise(migration.apply(context, state, progress))
+		await Effect.runPromise(migration.verify(context, state, resumed))
 		expect(resumed).toEqual({ rekeyedTraces: "6" })
 
 		const after = await openStore(targetDataDir, (db) => ({

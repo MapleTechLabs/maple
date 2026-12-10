@@ -15,6 +15,8 @@ import {
 	GithubDisconnectResponse,
 	GithubIntegrationStatus,
 	GithubSetCiTracesResponse,
+	GithubSetAuditLogResponse,
+	GithubSetAuditCategoriesResponse,
 	GithubSetPrReviewResponse,
 	GithubPrReviewConfigResponse,
 	GithubPrReviewSettingsResponse,
@@ -31,9 +33,12 @@ import {
 	LinearTeamsListResponse,
 	IntegrationsValidationError,
 	MapleInternalApi,
+	mergePrReviewConfig,
 	OrgId,
+	prReviewConfigNeedsAutoApprove,
+	prReviewDefaultsNeedAutoApprove,
 	RailwayDisconnectResponse,
-	RoleName,
+	FleetDisconnectResponse,
 	SearchConsoleAvailableSitesResponse,
 	SearchConsoleDisconnectResponse,
 	SearchConsoleIntegrationStatus,
@@ -73,6 +78,7 @@ import { PlanetScaleConnectionService } from "@maple/backend/services/integratio
 import { makeQueryRunners } from "@maple/backend/queries/query-runner"
 import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { FleetConnectionService } from "@maple/backend/services/integrations/FleetConnectionService"
 import { RailwayMetricsService } from "@maple/backend/services/integrations/RailwayMetricsService"
 import { VercelIntegrationService } from "@maple/backend/services/integrations/VercelIntegrationService"
 import { SupabaseConnectionService } from "@maple/backend/services/integrations/SupabaseConnectionService"
@@ -98,7 +104,11 @@ import {
 	GITHUB_CALLBACK_PATH,
 	LINEAR_CALLBACK_PATH,
 } from "@/routes/integrations-callback.http"
-import { isTrustedCallbackOrigin, resolveRequestOrigin } from "@/routes/v2/integrations.http"
+import {
+	isTrustedCallbackOrigin,
+	resolveRequestOrigin,
+	startedFromDashboard,
+} from "@/routes/v2/integrations.http"
 import { makeOAuthCompleter } from "@/routes/oauth-complete"
 import { Queries } from "@maple/backend/queries/registry"
 import { settleInfraSurfaces } from "./infra-surfaces"
@@ -138,8 +148,12 @@ const toSearchConsoleStatus = (status: SearchConsoleStatus) =>
 		),
 	})
 
-const requirePermission = (roles: ReadonlyArray<RoleName>, permission: Policy.Permission) =>
-	Policy.check(roles, permission, (denial) => new IntegrationsForbiddenError({ message: denial.message }))
+const requirePermission = (permissions: Policy.Grants, permission: Policy.Permission) =>
+	Policy.check(
+		permissions,
+		permission,
+		(denial) => new IntegrationsForbiddenError({ message: denial.message }),
+	)
 
 export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "integrations", (handlers) =>
 	Effect.gen(function* () {
@@ -171,6 +185,7 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 		const cloudflare = yield* CloudflareOAuthService
 		const cloudflareAnalytics = yield* CloudflareAnalyticsService
 		const railway = yield* RailwayMetricsService
+		const fleet = yield* FleetConnectionService
 		const vercel = yield* VercelIntegrationService
 		const supabaseOAuth = yield* SupabaseOAuthService
 		const supabase = yield* SupabaseConnectionService
@@ -207,7 +222,11 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 				.handle("oauthComplete", ({ payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						return yield* completeOAuth(payload, { orgId: tenant.orgId, userId: tenant.userId })
+						return yield* completeOAuth(
+							payload,
+							{ orgId: tenant.orgId, userId: tenant.userId },
+							tenant.permissions,
+						)
 					}),
 				)
 				.handle("linearStatus", () =>
@@ -219,7 +238,7 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 				.handle("linearFeatures", ({ payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						yield* requirePermission(tenant.roles, "integrations:manage")
+						yield* requirePermission(tenant.permissions, "integrations:manage")
 						// Like Cloudflare's: switches are set on a connected integration only.
 						const current = yield* linear.getStatus(tenant.orgId)
 						if (!current.connected) {
@@ -237,18 +256,26 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 				.handle("linearStart", ({ payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						yield* requirePermission(tenant.roles, "integrations:manage")
+						yield* requirePermission(tenant.permissions, "integrations:manage")
 						const callbackUrl = yield* trustedCallbackUrl(LINEAR_CALLBACK_PATH)
-						const result = yield* linear.startConnect(tenant.orgId, tenant.userId, {
-							callbackUrl,
-							returnTo: payload.returnTo,
-						})
+						const result = yield* startedFromDashboard(env)(
+							linear.startConnect(tenant.orgId, tenant.userId, {
+								callbackUrl,
+								...(payload.returnTo === undefined
+									? undefined
+									: { returnTo: payload.returnTo }),
+							}),
+						)
 						return new LinearStartConnectResponse(result)
 					}),
 				)
 				.handle("linearTeams", () =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
+						// A live read of the workspace, for the alert destination picker: either manager may.
+						if (!Policy.can(tenant.permissions, "alerts:manage")) {
+							yield* requirePermission(tenant.permissions, "integrations:manage")
+						}
 						const teams = yield* linear.listTeams(tenant.orgId)
 						return new LinearTeamsListResponse({ teams })
 					}),
@@ -256,7 +283,7 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 				.handle("linearDisconnect", () =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						yield* requirePermission(tenant.roles, "integrations:manage")
+						yield* requirePermission(tenant.permissions, "integrations:manage")
 						const disconnected = yield* linear.disconnect(tenant.orgId)
 						return new LinearDisconnectResponse(disconnected)
 					}),
@@ -271,18 +298,24 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 				.handle("searchConsoleStart", ({ payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						yield* requirePermission(tenant.roles, "integrations:manage")
+						yield* requirePermission(tenant.permissions, "integrations:manage")
 						const callbackUrl = yield* trustedCallbackUrl(GOOGLE_CALLBACK_PATH)
-						const result = yield* google.startConnect(tenant.orgId, tenant.userId, {
-							callbackUrl,
-							...(payload.returnTo === undefined ? undefined : { returnTo: payload.returnTo }),
-						})
+						const result = yield* startedFromDashboard(env)(
+							google.startConnect(tenant.orgId, tenant.userId, {
+								callbackUrl,
+								...(payload.returnTo === undefined
+									? undefined
+									: { returnTo: payload.returnTo }),
+							}),
+						)
 						return new SearchConsoleStartConnectResponse(result)
 					}),
 				)
 				.handle("searchConsoleSites", () =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
+						// A live read of every property the Google account holds, for the manager's picker.
+						yield* requirePermission(tenant.permissions, "integrations:manage")
 						const sites = yield* searchConsole.listAvailableSites(tenant.orgId)
 						return new SearchConsoleAvailableSitesResponse({ sites })
 					}),
@@ -290,7 +323,7 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 				.handle("searchConsoleSaveSites", ({ payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						yield* requirePermission(tenant.roles, "integrations:manage")
+						yield* requirePermission(tenant.permissions, "integrations:manage")
 						yield* searchConsole.saveSites(tenant.orgId, payload.siteUrls)
 						const status = yield* searchConsole.getStatus(tenant.orgId)
 						return toSearchConsoleStatus(status)
@@ -299,7 +332,7 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 				.handle("searchConsoleDisconnect", () =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						yield* requirePermission(tenant.roles, "integrations:manage")
+						yield* requirePermission(tenant.permissions, "integrations:manage")
 						const result = yield* google.disconnect(tenant.orgId)
 						return new SearchConsoleDisconnectResponse(result)
 					}),
@@ -307,7 +340,7 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 				.handle("searchConsolePrime", () =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						yield* requirePermission(tenant.roles, "integrations:manage")
+						yield* requirePermission(tenant.permissions, "integrations:manage")
 						// Timing out is ordinary: the lease it drops expires and the cron resumes the import.
 						const summary = yield* Effect.timeoutOption(
 							searchConsoleImport.importOrg(tenant.orgId),
@@ -374,7 +407,7 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 						return cached.value
 					}),
 				)
-				// No admin gate — any org member may read the inventory (service map needs it).
+				// No admin gate: any role that reads telemetry may read the inventory (service map needs it).
 				// Not connected / never discovered simply reads as an empty config list.
 				.handle("cloudflareHyperdrives", () =>
 					Effect.gen(function* () {
@@ -405,14 +438,17 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 						// Cloudflare applies these before ranking, which is the whole point: the live
 						// lookup can reach keys the stored per-window top-N folded into "other".
 						const filter = {
-							contains:
-								payload.contains === undefined
-									? undefined
-									: Str.slice(0, 200)(payload.contains),
-							hosts: payload.hosts,
-							countries: payload.countries,
-							methods: payload.methods,
-							cacheStatuses: payload.cacheStatuses,
+							...(payload.contains === undefined
+								? undefined
+								: { contains: Str.slice(0, 200)(payload.contains) }),
+							...(payload.hosts === undefined ? undefined : { hosts: payload.hosts }),
+							...(payload.countries === undefined
+								? undefined
+								: { countries: payload.countries }),
+							...(payload.methods === undefined ? undefined : { methods: payload.methods }),
+							...(payload.cacheStatuses === undefined
+								? undefined
+								: { cacheStatuses: payload.cacheStatuses }),
 						}
 						const filterVariables = topTrafficFilterVariables(filter)
 						const isFiltered = Rec.keys(filterVariables).length > 0
@@ -541,6 +577,7 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 											],
 										),
 									),
+									// oxlint-disable-next-line maple/no-effect-or-die -- encoding plain data to JSON cannot fail
 								).pipe(Effect.orDie)
 							: ""
 						const cached = yield* edgeCache.getOrCompute(
@@ -561,19 +598,23 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 				.handle("cloudflareStart", ({ payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						yield* requirePermission(tenant.roles, "integrations:manage")
+						yield* requirePermission(tenant.permissions, "integrations:manage")
 						const callbackUrl = yield* trustedCallbackUrl(CLOUDFLARE_CALLBACK_PATH)
-						const result = yield* cloudflare.startConnect(tenant.orgId, tenant.userId, {
-							callbackUrl,
-							returnTo: payload.returnTo,
-						})
+						const result = yield* startedFromDashboard(env)(
+							cloudflare.startConnect(tenant.orgId, tenant.userId, {
+								callbackUrl,
+								...(payload.returnTo === undefined
+									? undefined
+									: { returnTo: payload.returnTo }),
+							}),
+						)
 						return new CloudflareStartConnectResponse(result)
 					}),
 				)
 				.handle("cloudflareZoneSettings", ({ payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						yield* requirePermission(tenant.roles, "integrations:manage")
+						yield* requirePermission(tenant.permissions, "integrations:manage")
 						yield* cloudflareAnalytics.setZoneSettings(tenant.orgId, tenant.userId, payload)
 						yield* recordHttpAudit("cloudflare_integration.zones_updated", {
 							metadata: {
@@ -591,7 +632,7 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 				.handle("cloudflareFeatures", ({ payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						yield* requirePermission(tenant.roles, "integrations:manage")
+						yield* requirePermission(tenant.permissions, "integrations:manage")
 						const features = yield* cloudflareAnalytics.setFeatures(
 							tenant.orgId,
 							tenant.userId,
@@ -606,7 +647,7 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 				.handle("cloudflareDisconnect", () =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						yield* requirePermission(tenant.roles, "integrations:manage")
+						yield* requirePermission(tenant.permissions, "integrations:manage")
 						const result = yield* cloudflare.disconnect(tenant.orgId)
 						return new CloudflareDisconnectResponse(result)
 					}),
@@ -614,7 +655,7 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 				.handle("cloudflarePrime", () =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						yield* requirePermission(tenant.roles, "integrations:manage")
+						yield* requirePermission(tenant.permissions, "integrations:manage")
 						// Discovery (the part that stops the integration looking empty) commits in
 						// the first seconds; the rest spends what call budget it has on the newest
 						// window. Timing out is an ordinary outcome, not a failure — the cron picks
@@ -643,7 +684,7 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 				.handle("railwayConnect", ({ payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						yield* requirePermission(tenant.roles, "integrations:manage")
+						yield* requirePermission(tenant.permissions, "integrations:manage")
 						return yield* railway.connect(tenant.orgId, tenant.userId, payload.token)
 					}),
 				)
@@ -651,16 +692,38 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
 						// Spends the org's per-token Railway quota, so it needs integrations:manage like connect.
-						yield* requirePermission(tenant.roles, "integrations:manage")
+						yield* requirePermission(tenant.permissions, "integrations:manage")
 						return yield* railway.sync(tenant.orgId)
 					}),
 				)
 				.handle("railwayDisconnect", () =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						yield* requirePermission(tenant.roles, "integrations:manage")
+						yield* requirePermission(tenant.permissions, "integrations:manage")
 						const disconnected = yield* railway.disconnect(tenant.orgId)
 						return new RailwayDisconnectResponse(disconnected)
+					}),
+				)
+				.handle("fleetStatus", () =>
+					Effect.gen(function* () {
+						const tenant = yield* CurrentTenant.Context
+						return yield* fleet.getStatus(tenant.orgId)
+					}),
+				)
+				.handle("fleetConnect", ({ payload }) =>
+					Effect.gen(function* () {
+						const tenant = yield* CurrentTenant.Context
+						yield* requirePermission(tenant.permissions, "integrations:manage")
+						return yield* fleet.connect(tenant.orgId, tenant.userId, payload)
+					}),
+				)
+				.handle("fleetDisconnect", () =>
+					Effect.gen(function* () {
+						const tenant = yield* CurrentTenant.Context
+						yield* requirePermission(tenant.permissions, "integrations:manage")
+						return new FleetDisconnectResponse({
+							disconnected: yield* fleet.disconnect(tenant.orgId),
+						})
 					}),
 				)
 				// Any member may read the status; every change needs integrations:manage, as for Railway.
@@ -673,12 +736,16 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 				.handle("supabaseConnect", ({ payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						yield* requirePermission(tenant.roles, "integrations:manage")
+						yield* requirePermission(tenant.permissions, "integrations:manage")
 						const callbackUrl = yield* trustedCallbackUrl(SUPABASE_CALLBACK_PATH)
-						const result = yield* supabaseOAuth.startConnect(tenant.orgId, tenant.userId, {
-							callbackUrl,
-							returnTo: payload.returnTo,
-						})
+						const result = yield* startedFromDashboard(env)(
+							supabaseOAuth.startConnect(tenant.orgId, tenant.userId, {
+								callbackUrl,
+								...(payload.returnTo === undefined
+									? undefined
+									: { returnTo: payload.returnTo }),
+							}),
+						)
 						return new SupabaseConnectResponse(result)
 					}),
 				)
@@ -686,14 +753,14 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
 						// Spends the org's Supabase rate limit, so it needs integrations:manage like connect.
-						yield* requirePermission(tenant.roles, "integrations:manage")
+						yield* requirePermission(tenant.permissions, "integrations:manage")
 						return yield* supabase.sync(tenant.orgId)
 					}),
 				)
 				.handle("supabaseUpdateProject", ({ params, payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						yield* requirePermission(tenant.roles, "integrations:manage")
+						yield* requirePermission(tenant.permissions, "integrations:manage")
 						// Drain first: switching a project from drain to polling turns the drain off before polling on.
 						const status = yield* supabase.updateProject(
 							tenant.orgId,
@@ -715,7 +782,7 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 				.handle("supabaseDisconnect", () =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						yield* requirePermission(tenant.roles, "integrations:manage")
+						yield* requirePermission(tenant.permissions, "integrations:manage")
 						const disconnected = yield* supabase.disconnect(tenant.orgId)
 						return new SupabaseDisconnectResponse(disconnected)
 					}),
@@ -729,14 +796,14 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 				.handle("vercelDiscover", ({ payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						yield* requirePermission(tenant.roles, "integrations:manage")
+						yield* requirePermission(tenant.permissions, "integrations:manage")
 						return yield* vercel.discover(payload.token, payload.teamId)
 					}),
 				)
 				.handle("vercelConnect", ({ payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						yield* requirePermission(tenant.roles, "integrations:manage")
+						yield* requirePermission(tenant.permissions, "integrations:manage")
 						const status = yield* vercel.connect(tenant.orgId, tenant.userId, payload)
 						yield* recordHttpAudit("vercel_integration.connected", {
 							metadata: {
@@ -758,7 +825,7 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 				.handle("vercelSettings", ({ payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						yield* requirePermission(tenant.roles, "integrations:manage")
+						yield* requirePermission(tenant.permissions, "integrations:manage")
 						const status = yield* vercel.updateSettings(tenant.orgId, payload)
 						yield* recordHttpAudit("vercel_integration.updated", {
 							metadata: {
@@ -780,14 +847,14 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
 						// Spends the token's per-user Vercel rate limit, so it needs integrations:manage like connect.
-						yield* requirePermission(tenant.roles, "integrations:manage")
+						yield* requirePermission(tenant.permissions, "integrations:manage")
 						return yield* vercel.sync(tenant.orgId)
 					}),
 				)
 				.handle("vercelDisconnect", () =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						yield* requirePermission(tenant.roles, "integrations:manage")
+						yield* requirePermission(tenant.permissions, "integrations:manage")
 						const result = yield* vercel.disconnect(tenant.orgId)
 						if (result.disconnected) {
 							yield* recordHttpAudit("vercel_integration.disconnected", {
@@ -827,6 +894,8 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 							accountType: status.accountType,
 							repositorySelection: status.repositorySelection,
 							ciTracesEnabled: status.ciTracesEnabled,
+							auditLogEnabled: status.auditLogEnabled,
+							auditCategories: status.auditCategories,
 							repositoryDiscovery: status.repositoryDiscovery,
 							repositories: status.repositories,
 						})
@@ -835,20 +904,24 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 				.handle("githubStart", ({ payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						yield* requirePermission(tenant.roles, "integrations:manage")
+						yield* requirePermission(tenant.permissions, "integrations:manage")
 						const callbackUrl = yield* trustedCallbackUrl(GITHUB_CALLBACK_PATH)
-						const result = yield* github.startConnect(tenant.orgId, tenant.userId, {
-							callbackUrl,
-							returnTo: payload.returnTo,
-							mode: payload.mode,
-						})
+						const result = yield* startedFromDashboard(env)(
+							github.startConnect(tenant.orgId, tenant.userId, {
+								callbackUrl,
+								...(payload.returnTo === undefined
+									? undefined
+									: { returnTo: payload.returnTo }),
+								...(payload.mode === undefined ? undefined : { mode: payload.mode }),
+							}),
+						)
 						return new GithubStartConnectResponse(result)
 					}),
 				)
 				.handle("githubSelectInstallation", ({ payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						yield* requirePermission(tenant.roles, "integrations:manage")
+						yield* requirePermission(tenant.permissions, "integrations:manage")
 						const selected = yield* github.selectInstallation(
 							payload.installationId,
 							payload.state,
@@ -863,7 +936,7 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 				.handle("githubDisconnect", () =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						yield* requirePermission(tenant.roles, "integrations:manage")
+						yield* requirePermission(tenant.permissions, "integrations:manage")
 						const result = yield* github.disconnect(tenant.orgId)
 						return new GithubDisconnectResponse(result)
 					}),
@@ -871,7 +944,7 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 				.handle("githubDeleteRepository", ({ params }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						yield* requirePermission(tenant.roles, "integrations:manage")
+						yield* requirePermission(tenant.permissions, "integrations:manage")
 						const result = yield* github.deleteRepository(tenant.orgId, params.repositoryId)
 						return new GithubDeleteRepositoryResponse(result)
 					}),
@@ -879,7 +952,7 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 				.handle("githubSetTrackedBranch", ({ params, payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						yield* requirePermission(tenant.roles, "integrations:manage")
+						yield* requirePermission(tenant.permissions, "integrations:manage")
 						const result = yield* github.setTrackedBranch(
 							tenant.orgId,
 							params.repositoryId,
@@ -891,19 +964,51 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 				.handle("githubSetCiTraces", ({ payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						yield* requirePermission(tenant.roles, "integrations:manage")
+						yield* requirePermission(tenant.permissions, "integrations:manage")
 						const result = yield* github.setCiTracesEnabled(tenant.orgId, payload.enabled)
 						return new GithubSetCiTracesResponse(result)
+					}),
+				)
+				.handle("githubSetAuditLog", ({ payload }) =>
+					Effect.gen(function* () {
+						const tenant = yield* CurrentTenant.Context
+						yield* requirePermission(tenant.permissions, "integrations:manage")
+						const result = yield* github.setAuditLogEnabled(tenant.orgId, payload.enabled)
+						return new GithubSetAuditLogResponse(result)
+					}),
+				)
+				.handle("githubSetAuditCategories", ({ payload }) =>
+					Effect.gen(function* () {
+						const tenant = yield* CurrentTenant.Context
+						yield* requirePermission(tenant.permissions, "integrations:manage")
+						const result = yield* github.setAuditCategories(tenant.orgId, payload.categories)
+						return new GithubSetAuditCategoriesResponse(result)
 					}),
 				)
 				.handle("githubSetPrReview", ({ params, payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						yield* requirePermission(tenant.roles, "code_review:configure")
+						yield* requirePermission(tenant.permissions, "code_review:configure")
+						// Switching review on for a repository that approves gives Maple that say there.
+						const [settings, stored] = yield* Effect.all([
+							github.getPrReviewSettings(tenant.orgId),
+							github.getPrReviewConfig(tenant.orgId, params.repositoryId),
+						])
+						const autoApprove =
+							mergePrReviewConfig(settings.defaults, stored).autoApprove === true
+						if (payload.enabled && autoApprove) {
+							yield* requirePermission(tenant.permissions, "code_review:auto_approve")
+						}
 						const result = yield* github.setPrReviewEnabled(
 							tenant.orgId,
 							params.repositoryId,
 							payload.enabled,
+						)
+						yield* recordHttpAudit(
+							result.enabled
+								? "code_review.repository_enabled"
+								: "code_review.repository_disabled",
+							{ metadata: { repository_id: params.repositoryId, auto_approve: autoApprove } },
 						)
 						return new GithubSetPrReviewResponse(result)
 					}),
@@ -919,12 +1024,34 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 				.handle("githubSetPrReviewConfig", ({ params, payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						yield* requirePermission(tenant.roles, "code_review:configure")
+						yield* requirePermission(tenant.permissions, "code_review:configure")
+						const [settings, stored] = yield* Effect.all([
+							github.getPrReviewSettings(tenant.orgId),
+							github.getPrReviewConfig(tenant.orgId, params.repositoryId),
+						])
+						if (
+							prReviewConfigNeedsAutoApprove({
+								defaults: settings.defaults,
+								stored,
+								next: payload.config,
+							})
+						) {
+							yield* requirePermission(tenant.permissions, "code_review:auto_approve")
+						}
 						const config = yield* github.setPrReviewConfig(
 							tenant.orgId,
 							params.repositoryId,
 							payload.config,
 						)
+						yield* recordHttpAudit("code_review.repository_rules_updated", {
+							metadata: {
+								repository_id: params.repositoryId,
+								auto_approve:
+									mergePrReviewConfig(settings.defaults, config).autoApprove === true,
+								auto_approve_was:
+									mergePrReviewConfig(settings.defaults, stored).autoApprove === true,
+							},
+						})
 						return new GithubPrReviewConfigResponse({ config })
 					}),
 				)
@@ -938,12 +1065,31 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 				.handle("githubSetPrReviewSettings", ({ payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						yield* requirePermission(tenant.roles, "code_review:configure")
+						yield* requirePermission(tenant.permissions, "code_review:configure")
+						const stored = yield* github.getPrReviewSettings(tenant.orgId)
+						if (
+							prReviewDefaultsNeedAutoApprove({
+								stored: stored.defaults,
+								next: payload.settings.defaults,
+								repositoryApproves: yield* github.anyReviewedRepositoryAutoApproves(
+									tenant.orgId,
+								),
+							})
+						) {
+							yield* requirePermission(tenant.permissions, "code_review:auto_approve")
+						}
 						const settings = yield* github.setPrReviewSettings(
 							tenant.orgId,
 							payload.settings,
 							tenant.userId,
 						)
+						yield* recordHttpAudit("code_review.settings_updated", {
+							metadata: {
+								auto_approve: settings.defaults?.autoApprove === true,
+								auto_approve_was: stored.defaults?.autoApprove === true,
+								...(settings.model === undefined ? undefined : { model: settings.model }),
+							},
+						})
 						return new GithubPrReviewSettingsResponse({ settings })
 					}),
 				)
@@ -962,7 +1108,10 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 							Arr.map(Str.split(",")(query.shas), (sha) => Str.trim(sha)),
 							(sha) => sha.length > 0,
 						).slice(0, VCS_COMMIT_DETAILS_MAX_SHAS)
-						const details = yield* vcsCommits.resolveCommitDetails(tenant.orgId, shas)
+						// Unknown SHAs are probed after the response into the shared cache, for a later request.
+						const details = yield* vcsCommits.resolveCommitDetails(tenant.orgId, shas, {
+							probe: "deferred",
+						})
 						return new VcsCommitDetailsResponse({
 							commits: Arr.map(details, (detail) => new VcsCommitDetailResponse(detail)),
 						})

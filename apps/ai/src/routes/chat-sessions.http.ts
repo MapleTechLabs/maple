@@ -26,18 +26,24 @@ import {
 	ChatSendRequest,
 	ChatSendResponse,
 	encodeChatTurnTenant,
+	MAX_CHAT_SEND_TEXT_CHARS,
 	chatSessionKind,
 	orgIdFromChatSessionId,
 	originForTenant,
 	type ChatTurnTenantEncoded,
 } from "@maple/domain/chat-session"
-import type { ChatSessionCallError, ChatSessionClient } from "@maple/domain/chat-session-stub"
+import {
+	durableObjectFailure,
+	type ChatSessionCallError,
+	type ChatSessionClient,
+} from "@maple/domain/chat-session-stub"
 import { ChatSessions } from "@maple/backend/platform/bindings"
-import { Context, Effect, Layer, Option, Result, Schema, Stream, String as Str } from "effect"
+import { Array as Arr, Context, Effect, Layer, Option, Result, Schema, Stream, String as Str } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { AuthService } from "@maple/backend/services/auth/AuthService"
 import { Env } from "@maple/backend/platform/Env"
+import { readBoundedText } from "@maple/backend/http/bounded-body"
 import { resolveChatSessionTenantContext } from "../mcp/lib/resolve-tenant"
 import type { TenantContext } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
@@ -55,25 +61,94 @@ const problem = (message: string, status: number) => json({ message }, status)
 const encodeHistory = Schema.encodeUnknownSync(ChatHistoryResponse)
 const encodeSend = Schema.encodeUnknownSync(ChatSendResponse)
 const decodeSendRequest = Schema.decodeUnknownEffect(Schema.fromJsonString(ChatSendRequest))
+/** Room for the longest allowed text JSON-escaped (6 bytes a char at worst), so the read stays bounded. */
+const MAX_SEND_BODY_BYTES = MAX_CHAT_SEND_TEXT_CHARS * 6 + 1024
 
 /**
  * A Durable Object call that did not complete.
  *
  * DO stubs reject on overload, on eviction mid-call, and when a request exceeds its limits.
- * `Effect.promise` would promote those to defects — a 500 with no domain error, and, in the turn
- * path, a defect escaping into a recovery handler that fails the same way.
+ * `Effect.promise` would promote those to defects: a 500 with no domain error, and, in the turn
+ * path, a defect escaping into a recovery handler that fails the same way. The runtime's own
+ * error stays in `cause` and on the call's span; the HTTP body never carries it.
  */
 class ChatSessionUnavailableError extends Schema.TaggedError<ChatSessionUnavailableError>()(
 	"@maple/ai/chat/ChatSessionUnavailableError",
-	{ operation: Schema.String },
+	{
+		operation: Schema.String,
+		method: Schema.String,
+		retryable: Schema.Boolean,
+		overloaded: Schema.Boolean,
+		detail: Schema.String,
+		cause: Schema.Defect(),
+	},
 ) {
 	override get message(): string {
-		return `Chat session ${this.operation} is temporarily unavailable`
+		return `Chat session ${this.operation} is temporarily unavailable: ${this.detail}`
 	}
 }
 
+/** One RPC, as its own span: a failure lands on it with the runtime's message and flags. */
 const sessionCall = <A>(operation: string, call: Effect.Effect<A, ChatSessionCallError>) =>
-	call.pipe(Effect.mapError(() => new ChatSessionUnavailableError({ operation })))
+	call.pipe(
+		Effect.mapError((error) => {
+			const failure = durableObjectFailure(error.cause)
+			return new ChatSessionUnavailableError({
+				operation,
+				method: error.method,
+				retryable: failure.retryable,
+				overloaded: failure.overloaded,
+				detail: failure.detail,
+				cause: error.cause,
+			})
+		}),
+		Effect.tapError((error) =>
+			Effect.annotateCurrentSpan({
+				"maple.chat.rpc.retryable": error.retryable,
+				"maple.chat.rpc.overloaded": error.overloaded,
+			}),
+		),
+		// One fixed span name; the operation is an attribute so span names stay low-cardinality.
+		Effect.withSpan("ChatSession.rpc", {
+			kind: "client",
+			attributes: { "maple.chat.rpc.operation": operation },
+		}),
+	)
+
+/**
+ * Retry an idempotent read once when the runtime says the failure is transient. A stub that threw
+ * may be broken, so the retry runs on a fresh one; an overloaded object is left alone.
+ */
+const readWithRetry = <A, R>(
+	fresh: () => ChatSessionClient,
+	read: (stub: ChatSessionClient) => Effect.Effect<A, ChatSessionUnavailableError, R>,
+	first: ChatSessionClient,
+) =>
+	Effect.suspend(() => read(first)).pipe(
+		Effect.catchIf(
+			(error) => error.retryable && !error.overloaded,
+			() => Effect.flatMap(Effect.sleep("100 millis"), () => read(fresh())),
+		),
+	)
+
+/**
+ * Answer a session call that failed: 503 with a generic body, the cause kept on the request's
+ * span and in the log. A 503 the client cannot act on still says when to come back.
+ */
+const unavailable = (error: ChatSessionUnavailableError) =>
+	Effect.as(
+		Effect.andThen(
+			Effect.annotateCurrentSpan({
+				"maple.chat.failure.operation": error.operation,
+				"maple.chat.failure.method": error.method,
+				"maple.chat.failure.retryable": error.retryable,
+				"maple.chat.failure.overloaded": error.overloaded,
+				"maple.chat.failure.detail": error.detail,
+			}),
+			Effect.logWarning("Chat session call failed", error),
+		),
+		HttpServerResponse.setHeader(problem("The chat session is unavailable", 503), "retry-after", "1"),
+	)
 
 /** `/api/chat/sessions/<encoded id>/<action>` — the id may itself contain `:` and `/`-unsafe bytes. */
 const sessionIdFromPath = (pathname: string): string | undefined => {
@@ -94,6 +169,7 @@ const toChatTurnTenant = (tenant: TenantContext): ChatTurnTenantEncoded =>
 		orgId: tenant.orgId,
 		userId: tenant.userId,
 		roles: tenant.roles,
+		permissions: tenant.permissions,
 		authMode: tenant.authMode,
 		...(!(tenant.actorId === undefined) ? { actorId: tenant.actorId } : undefined),
 	})
@@ -102,6 +178,8 @@ interface ResolvedSession {
 	readonly sessionId: string
 	readonly tenant: TenantContext
 	readonly stub: ChatSessionClient
+	/** A new stub for the same session, for a retry after the first one threw. */
+	readonly fresh: () => ChatSessionClient
 	readonly url: URL
 }
 
@@ -148,15 +226,23 @@ const resolveSession = Effect.fn("ChatSessionsRouter.resolveSession")(function* 
 		return { ok: false, failure: problem("Chat session not found", 404) } as const
 	}
 
-	// Driving an investigation is a member's job (`investigations:run`): a follow-up can file a new
-	// diagnosis, and a stop ends a running pass. An analyst reads the thread.
-	if (request.method !== "GET" && Policy.isAnalyst(tenant.roles)) {
-		return { ok: false, failure: problem(Policy.analystMessage, 403) } as const
+	// The transcript quotes telemetry, so every call needs `telemetry:read`. A follow-up is also asking
+	// Maple AI and driving the investigation (`investigations:run`): it can file a new diagnosis, and a
+	// stop ends a running pass. Without those, the thread is read-only.
+	const missing = Arr.findFirst(
+		request.method === "GET"
+			? (["telemetry:read"] as const)
+			: (["telemetry:read", "ai:ask", "investigations:run"] as const),
+		(permission) => !Policy.can(tenant.permissions, permission),
+	)
+	if (Option.isSome(missing)) {
+		return { ok: false, failure: problem(Policy.denialFor(missing.value).message, 403) } as const
 	}
 
-	const stub = (yield* ChatSessions).session(sessionId)
+	const sessions = yield* ChatSessions
+	const fresh = () => sessions.session(sessionId)
 
-	const session: ResolvedSession = { sessionId, tenant, stub, url }
+	const session: ResolvedSession = { sessionId, tenant, stub: fresh(), fresh, url }
 	return { ok: true, session } as const
 })
 
@@ -172,19 +258,28 @@ export const ChatSessionsRouter = HttpRouter.use((router) =>
 			Effect.gen(function* () {
 				const resolved = yield* resolveSession(request)
 				if (!resolved.ok) return resolved.failure
-				const { stub } = resolved.session
-				const result = yield* Effect.all(
-					[
-						sessionCall("history", stub.history()),
-						sessionCall("history", stub.cursor()),
-						sessionCall("history", stub.running()),
-					],
-					{ concurrency: "unbounded" },
-				).pipe(Effect.option)
-				if (Option.isNone(result)) return problem("The chat session is unavailable", 503)
-				const [messages, cursor, running] = result.value
-				return json(
-					encodeHistory(new ChatHistoryResponse({ messages: [...messages], cursor, running })),
+				const { stub, fresh } = resolved.session
+				return yield* readWithRetry(
+					fresh,
+					(session) =>
+						Effect.all(
+							[
+								sessionCall("history", session.history()),
+								sessionCall("cursor", session.cursor()),
+								sessionCall("running", session.running()),
+							],
+							{ concurrency: "unbounded" },
+						),
+					stub,
+				).pipe(
+					Effect.map(([messages, cursor, running]) =>
+						json(
+							encodeHistory(
+								new ChatHistoryResponse({ messages: [...messages], cursor, running }),
+							),
+						),
+					),
+					Effect.catchTag("@maple/ai/chat/ChatSessionUnavailableError", unavailable),
 				)
 			}),
 		)
@@ -194,10 +289,15 @@ export const ChatSessionsRouter = HttpRouter.use((router) =>
 				const resolved = yield* resolveSession(request)
 				if (!resolved.ok) return resolved.failure
 				const { sessionId, tenant, stub } = resolved.session
-				const body = yield* request.text.pipe(Effect.orElseSucceed(() => ""))
+				const body = yield* readBoundedText(request, MAX_SEND_BODY_BYTES).pipe(
+					Effect.orElseSucceed(() => ""),
+				)
 				const parsed = yield* decodeSendRequest(body).pipe(Effect.option)
 				if (parsed._tag === "None" || Str.trim(parsed.value.text) === "") {
-					return problem("A non-empty `text` is required", 400)
+					return problem(
+						`A non-empty \`text\` of at most ${MAX_CHAT_SEND_TEXT_CHARS} characters is required`,
+						400,
+					)
 				}
 
 				const messageId = yield* random.uuidV4()
@@ -217,15 +317,15 @@ export const ChatSessionsRouter = HttpRouter.use((router) =>
 						tenant: turnTenant,
 						origin: originForTenant(turnTenant),
 					}),
-				).pipe(Effect.option)
+				).pipe(Effect.result)
 
-				if (Option.isNone(claimed)) return problem("The chat session is unavailable", 503)
-				if (claimed.value === undefined) {
+				if (Result.isFailure(claimed)) return yield* unavailable(claimed.failure)
+				if (claimed.success === undefined) {
 					return problem("A turn is already running for this conversation", 409)
 				}
 
 				return json(
-					encodeSend(new ChatSendResponse({ cursor: claimed.value.cursor, messageId })),
+					encodeSend(new ChatSendResponse({ cursor: claimed.success.cursor, messageId })),
 					202,
 				)
 			}),
@@ -249,11 +349,11 @@ export const ChatSessionsRouter = HttpRouter.use((router) =>
 				// The DO closes the stream on `turn-end` or after its idle window. Both are
 				// *reconnect* points, not the end of the conversation — the client resumes from the
 				// cursor it built out of the `id:` fields.
-				const body = yield* sessionCall("subscribe", stub.subscribe(start)).pipe(Effect.option)
-				if (Option.isNone(body)) return problem("The chat session is unavailable", 503)
+				const body = yield* sessionCall("subscribe", stub.subscribe(start)).pipe(Effect.result)
+				if (Result.isFailure(body)) return yield* unavailable(body.failure)
 
 				const events = Stream.fromReadableStream({
-					evaluate: () => body.value,
+					evaluate: () => body.success,
 					onError: (cause) => cause,
 				}).pipe(
 					// A DO failure mid-stream ends the response cleanly; the client resumes from its
@@ -281,9 +381,9 @@ export const ChatSessionsRouter = HttpRouter.use((router) =>
 				// `turn-end` it recorded matched nothing and no client ever cleared its streaming
 				// state.
 				const aborted = yield* sessionCall("abort", resolved.session.stub.abort("user")).pipe(
-					Effect.option,
+					Effect.result,
 				)
-				if (Option.isNone(aborted)) return problem("The chat session is unavailable", 503)
+				if (Result.isFailure(aborted)) return yield* unavailable(aborted.failure)
 				return HttpServerResponse.empty({ status: 204 })
 			}),
 		)

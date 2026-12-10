@@ -26,10 +26,13 @@ import { Tool, Toolkit } from "effect/ai"
 import { AgentSpawner } from "@yielded/agent/agent-runtime"
 import type { McpToolExecutorApi } from "../dispatcher"
 import type { McpToolSurface } from "@maple/domain/mcp-manifest"
-import { inputSchemaOf, mapleToolCatalogFor } from "./registry"
+import { INTERNAL_TOOL_DESCRIPTORS } from "../internal-tool-descriptors.generated"
+import { MCP_TOOL_DESCRIPTORS } from "../tool-descriptors.generated"
+import { MCP_TOOL_MODULES } from "../tool-modules.generated"
+import { surfaceAdmits } from "./types"
 import { truncateToolOutput } from "./tool-output"
 import { MAX_FAILURE_MESSAGE_CHARS } from "../expected-failures"
-import { toolHandlersWithContent } from "../../platform/genai-spans"
+import { type GenAiContent, toolHandlersWithContent } from "@maple/ai-platform/genai-spans"
 import type { TenantContext } from "@maple/domain/http"
 import { TOOL_UI_MARKER } from "@maple/domain/mcp-outputs"
 
@@ -106,6 +109,8 @@ export interface BuildMapleToolsOptions {
 	 * `sandbox_exec` among them — by omission.
 	 */
 	readonly surface: McpToolSurface
+	/** Whether every tool span records its arguments and result; see `GenAiContent`. */
+	readonly content: GenAiContent
 	/** The agent-session identity of the run, stamped on every tool span — see `withToolCallContent`. */
 	readonly sessionAttributes?: Readonly<Record<string, string>>
 	/** Sees every successful answer this build dispatches; a review pass tracks what it read here. */
@@ -200,16 +205,52 @@ const currentRunId = Effect.map(Effect.serviceOption(AgentSpawner), (spawner) =>
 	Option.match(spawner, { onNone: () => "", onSome: (service) => service.parent.runId }),
 )
 
+interface GeneratedLlmTool {
+	readonly name: string
+	readonly description: string
+	readonly inputSchema: Record<string, unknown>
+}
+
+const PUBLIC_DESCRIPTORS = new Map(
+	Arr.map(MCP_TOOL_DESCRIPTORS, (descriptor) => [descriptor.name, descriptor] as const),
+)
+const INTERNAL_DESCRIPTORS = new Map(
+	Arr.map(INTERNAL_TOOL_DESCRIPTORS, (descriptor) => [descriptor.name, descriptor] as const),
+)
+const REGISTERED_MODULES = Arr.filter(MCP_TOOL_MODULES, (entry) => entry.name === entry.tool)
+
 /**
  * The registry entries this build exposes: what the surface may see at all, then
  * the caller's `include` filter. The surface cut comes first so a ruleset that
  * allows `*` cannot widen a build past its audience.
+ *
+ * Read from the generated descriptor tables rather than `registry.ts`, so a chat or
+ * review turn never eagerly imports all 149 tool modules.
  */
-const exposed = (options: BuildMapleToolsOptions) =>
-	Arr.filter(
-		mapleToolCatalogFor(options.surface),
-		(definition) => options.include?.(definition.name) ?? true,
-	)
+const exposed = (options: BuildMapleToolsOptions): ReadonlyArray<GeneratedLlmTool> =>
+	Arr.flatMap(REGISTERED_MODULES, (entry) => {
+		if (
+			!surfaceAdmits(
+				{ name: entry.name, audience: entry.audience, hints: { readOnly: entry.readOnly } },
+				options.surface,
+			)
+		) {
+			return []
+		}
+		if (!(options.include?.(entry.name) ?? true)) return []
+		const descriptor =
+			entry.audience === "public"
+				? PUBLIC_DESCRIPTORS.get(entry.name)
+				: INTERNAL_DESCRIPTORS.get(entry.name)
+		if (descriptor === undefined) return []
+		return [
+			{
+				name: entry.name,
+				description: descriptor.description,
+				inputSchema: descriptor.inputSchema,
+			},
+		]
+	})
 
 /**
  * The Maple MCP registry as an Effect AI toolkit plus its handler layer.
@@ -228,7 +269,7 @@ export const buildMapleToolkit = (
 		const gated = options.gate?.(definition.name) ?? false
 		return Tool.dynamic(definition.name, {
 			description: describe(definition, gated),
-			parameters: inputSchemaOf(definition),
+			parameters: definition.inputSchema,
 			success: Schema.String,
 			failure: ToolFailure,
 			// A proposal must end the run; any other failure goes back to the model as the call's result.
@@ -306,5 +347,8 @@ export const buildMapleToolkit = (
 	// `handlers` is exposed alongside the layer because a caller that merges this toolkit with one
 	// of its own must build a single handler map: two partial layers would each be missing the
 	// other's tools. It is the wrapped map for the same reason.
-	return { toolkit, ...toolHandlersWithContent(toolkit, handlers, options.sessionAttributes) }
+	return {
+		toolkit,
+		...toolHandlersWithContent(toolkit, handlers, options.content, options.sessionAttributes),
+	}
 }

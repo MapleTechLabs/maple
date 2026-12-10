@@ -58,6 +58,8 @@ import { fallbackStrategyFromWire, runQuerySet } from "@maple/query-engine/query
 import { makeExecuteRawSql } from "@maple/query-engine/runtime"
 import type { WarehouseExecutionError } from "@maple/query-engine/execution"
 import type { RawSqlValidationError } from "@maple/domain/http"
+import * as Policy from "@maple/domain/policy"
+import { dataSourceRawSql } from "@maple/widgets/dashboard"
 import { Context, Effect, Layer, Option, Schema, Array as Arr, Record as Rec } from "effect"
 import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
@@ -72,6 +74,7 @@ import {
 	widgetReadPath,
 } from "./widget-read-families"
 import { systemTenant } from "@maple/backend/services/auth/system-tenant"
+import { PromqlQueryService } from "@maple/backend/services/promql/PromqlQueryService"
 
 // Shares and the API's widget data read both land here, so the wording names neither.
 const UNSUPPORTED_WIDGET_MESSAGE = "This widget type can't be read outside the dashboard yet."
@@ -157,19 +160,20 @@ export interface WidgetDataOutcome {
 const findWidget = (document: DashboardDocument, widgetId: string) =>
 	Arr.findFirst(document.widgets, (widget) => widget.id === widgetId)
 
-/** The families a request reads that the caller may not, empty when it may read them all. */
-const unreadableFamilies = (
-	document: DashboardDocument,
-	request: WidgetDataRequest,
-	canRead: (family: TelemetryReadFamily) => boolean,
-): ReadonlyArray<TelemetryReadFamily> => {
-	const dataSource = Option.match(findWidget(document, request.widgetId), {
+/** The data source a request reads: the widget's own, or its sparkline's. */
+const requestDataSource = (document: DashboardDocument, request: WidgetDataRequest) =>
+	Option.match(findWidget(document, request.widgetId), {
 		onNone: () => undefined,
 		onSome: (widget) =>
 			request.source === "sparkline" ? widget.display?.sparkline?.dataSource : widget.dataSource,
 	})
-	return Arr.filter(widgetReadFamilies(dataSource), (family) => !canRead(family))
-}
+
+/** The families a request reads that the caller may not, empty when it may read them all. */
+const unreadableFamilies = (
+	dataSource: ReturnType<typeof requestDataSource>,
+	canRead: (family: TelemetryReadFamily) => boolean,
+): ReadonlyArray<TelemetryReadFamily> =>
+	Arr.filter(widgetReadFamilies(dataSource), (family) => !canRead(family))
 
 const scopeNotAllowedMessage = (missing: ReadonlyArray<TelemetryReadFamily>) =>
 	`This widget requires the ${Arr.join(
@@ -210,6 +214,16 @@ const PlannedRawSqlParams = Schema.Struct({
 	granularitySeconds: Schema.optionalKey(Schema.Number),
 })
 const decodePlannedRawSql = Schema.decodeUnknownEffect(PlannedRawSqlParams)
+
+const PlannedPromqlParams = Schema.Struct({
+	promql: Schema.String,
+	legendFormat: Schema.optionalKey(Schema.String),
+	minStepSeconds: Schema.optionalKey(Schema.Number),
+	displayType: Schema.optionalKey(Schema.String),
+	maxDataPoints: Schema.optionalKey(Schema.Number),
+})
+const decodePlannedPromql = Schema.decodeUnknownEffect(PlannedPromqlParams)
+const isShareWidgetExecutionError = Schema.is(ShareWidgetExecutionError)
 
 /** The list cap applied to a window that exceeds it: last `MAX_LIST_RANGE_SECONDS` up to its end. */
 const narrowToListCap = (window: ResolvedWindow): ResolvedWindow => ({
@@ -267,6 +281,8 @@ export interface WidgetDataBatchInput {
 	 * widget runs as the org, and a widget whose families the caller cannot read is refused.
 	 */
 	readonly canRead: (family: TelemetryReadFamily) => boolean
+	/** Whether the caller may run a raw SQL widget (`query:sql`). Required for the same reason. */
+	readonly canRunRawSql: boolean
 }
 
 export interface WidgetDataBatchResult {
@@ -290,6 +306,7 @@ export class DashboardWidgetDataService extends Context.Service<
 	make: Effect.gen(function* () {
 		const queryEngine = yield* QueryEngineService
 		const warehouse = yield* WarehouseQueryService
+		const promql = yield* PromqlQueryService
 
 		const resolve = Effect.fn("DashboardWidgetDataService.resolve")(function* (
 			orgId: OrgId,
@@ -484,6 +501,56 @@ export class DashboardWidgetDataService extends Context.Service<
 				return outcome({ data: rows })
 			}
 
+			if (path._tag === "Promql") {
+				// The author's PromQL, variables already filled by the planner. A query that does
+				// not parse or cannot run says why, so the tile shows the parser's message.
+				const { rows, warnings } = yield* Effect.gen(function* () {
+					const params = yield* decodePlannedPromql(executed.params)
+					const result = yield* promql.widget(tenant, {
+						query: params.promql,
+						startTime: executed.window.startTime,
+						endTime: executed.window.endTime,
+						...(params.legendFormat === undefined
+							? undefined
+							: { legendFormat: params.legendFormat }),
+						...(params.minStepSeconds === undefined
+							? undefined
+							: { minStepSeconds: params.minStepSeconds }),
+						...(params.maxDataPoints === undefined
+							? undefined
+							: { maxDataPoints: params.maxDataPoints }),
+						...(params.displayType === undefined
+							? undefined
+							: { displayType: params.displayType }),
+					})
+					return { rows: result.rows, warnings: result.warnings }
+				}).pipe(
+					Effect.catchTags({
+						"@maple/backend/promql/PromqlBadQueryError": (error) =>
+							Effect.fail(
+								new ShareWidgetExecutionError({
+									message: `Invalid PromQL: ${error.message}`,
+									widgetId: request.widgetId,
+								}),
+							),
+						"@maple/backend/promql/PromqlExecutionError": (error) =>
+							Effect.fail(
+								new ShareWidgetExecutionError({
+									message: error.message,
+									widgetId: request.widgetId,
+								}),
+							),
+					}),
+					Effect.catchIf(
+						(error) => !isShareWidgetExecutionError(error),
+						executionFailed(request.widgetId, "promql"),
+					),
+					Effect.catchDefect(executionFailed(request.widgetId, "promql")),
+				)
+				// The tile shows these hints in its empty state, or as a header warning beside data.
+				return outcome(warnings.length === 0 ? { data: rows } : { data: rows, warnings })
+			}
+
 			const context: RouteEndpointContext = {
 				tenant,
 				queryEngine,
@@ -591,10 +658,16 @@ export class DashboardWidgetDataService extends Context.Service<
 					if (input.onlyWidgetId !== undefined && request.widgetId !== input.onlyWidgetId) {
 						return Effect.succeed(failed(request.widgetId, "not_found", WIDGET_NOT_ON_DASHBOARD))
 					}
-					const missing = unreadableFamilies(document, request, input.canRead)
+					const dataSource = requestDataSource(document, request)
+					const missing = unreadableFamilies(dataSource, input.canRead)
 					if (missing.length > 0) {
 						return Effect.succeed(
 							failed(request.widgetId, "unsupported", scopeNotAllowedMessage(missing)),
+						)
+					}
+					if (!input.canRunRawSql && dataSourceRawSql(dataSource) !== null) {
+						return Effect.succeed(
+							failed(request.widgetId, "unsupported", Policy.denialFor("query:sql").message),
 						)
 					}
 					return resolve(orgId, document, request, window, variableValues).pipe(
@@ -630,7 +703,9 @@ export class DashboardWidgetDataService extends Context.Service<
 	}),
 }) {
 	static readonly layer = Layer.effect(this, this.make).pipe(
-		Layer.provide(Layer.mergeAll(WarehouseQueryService.layer, QueryEngineService.layer)),
+		Layer.provide(
+			Layer.mergeAll(WarehouseQueryService.layer, QueryEngineService.layer, PromqlQueryService.layer),
+		),
 	)
 }
 

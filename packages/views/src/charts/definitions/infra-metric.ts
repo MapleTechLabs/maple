@@ -1,5 +1,6 @@
 import {
 	type ChartUnit,
+	formatSeriesValue,
 	formatValueWithUnit,
 	type TransformedPoint,
 	transformRows,
@@ -12,7 +13,6 @@ import {
 	dot,
 	lineY,
 	ruleY,
-	stack,
 	text,
 	type ChartPoint,
 	type ChartValue,
@@ -42,7 +42,8 @@ type InfraPoint = TransformedPoint
 interface InfraCell {
 	readonly point: InfraPoint
 	readonly name: string
-	readonly value: number | null
+	readonly bottom: number | null
+	readonly top: number | null
 }
 
 type InfraDatum = InfraPoint | InfraCell
@@ -103,7 +104,7 @@ const tickFormatter = (unit: InfraMetricSpec["unit"], domain: readonly [number, 
 /** Explicit ticks where the precision comes from the step, so a 1s step reads "1s", not "1.0s". */
 const tickValues = (unit: InfraMetricSpec["unit"], domain: readonly [number, number]) =>
 	unit === "milliseconds" || unit === "percent"
-		? axisTickValues(domain, Y_TICK_COUNT, { max: Y_TICK_COUNT })
+		? { values: axisTickValues(domain, Y_TICK_COUNT, { max: Y_TICK_COUNT }) }
 		: undefined
 
 /** Cores and load axes read "0.5, 1, 2"; the zero tick reads "0" on every unit. */
@@ -160,12 +161,21 @@ export const buildInfraMetric = (spec: InfraMetricSpec): BuiltChart<InfraDatum, 
 	const cells: ReadonlyArray<InfraCell> = spec.stacked
 		? Arr.flatMap(data, (point) => {
 				const scale = shareScale(point)
-				return Arr.map(series, (name) => {
-					const value = valueOf(name)(point)
-					return { point, name, value: value === null ? null : value * scale }
-				})
+				return Arr.mapAccum(series, 0, (running, name): readonly [number, InfraCell] => {
+					const raw = valueOf(name)(point)
+					if (raw === null) return [running, { point, name, bottom: null, top: null }]
+					const top = running + raw * scale
+					return [top, { point, name, bottom: running, top }]
+				})[1]
 			})
 		: []
+	const stackedTops = spec.stacked
+		? new Map(Arr.map(cells, (cell) => [`${cell.point.bucket}\u0000${cell.name}`, cell.top] as const))
+		: null
+	const dotYOf = (name: string) => (point: InfraPoint) =>
+		stackedTops !== null
+			? (stackedTops.get(`${point.bucket}\u0000${name}`) ?? null)
+			: plottedOf(name)(point)
 	// Lines bridge a short silence and dash a long one. A gaps chart exists to show every silence,
 	// so its lines break at each silent bucket instead.
 	const bridged = !spec.stacked && !spec.gaps
@@ -179,15 +189,27 @@ export const buildInfraMetric = (spec: InfraMetricSpec): BuiltChart<InfraDatum, 
 	)
 	const bands = spec.stacked
 		? [
+				// Fills without an outline: a stroked area also draws its vertical sides and its floor.
 				areaY(cells, {
 					x: (cell: InfraCell) => cell.point.date,
-					y: (cell: InfraCell) => cell.value,
+					y: (cell: InfraCell) => cell.top,
+					y1: (cell: InfraCell) => cell.bottom,
 					z: (cell: InfraCell) => cell.name,
 					fill: (cell: InfraCell) => gradientUrl(gradientFor(cell.name)),
-					stroke: (cell: InfraCell) => colorOf(cell.name),
-					strokeWidth: STROKE_WIDTH,
+					stroke: "none",
 					curve,
-					layout: stack({ order: [...series] }),
+				}),
+				// Each band's top edge, top band first: a zero band leaves the edge under it visible.
+				...Arr.map(Arr.reverse(series), (name) => {
+					const edge = Arr.filter(cells, (cell) => cell.name === name)
+					return lineY(edge, {
+						id: `edge-${name}`,
+						x: (cell: InfraCell) => cell.point.date,
+						y: (cell: InfraCell) => cell.top,
+						stroke: colorOf(name),
+						strokeWidth: 1.25,
+						curve,
+					})
 				}),
 			]
 		: spec.gaps
@@ -269,10 +291,10 @@ export const buildInfraMetric = (spec: InfraMetricSpec): BuiltChart<InfraDatum, 
 				]
 	const placed = placeMarkersInWindow(spec.markers, spec.xDomain ?? Arr.map(data, (point) => point.bucket))
 	const focus = tooltipFocusCapture()
-	const focusDots = Arr.map(series, (name) => focusDot(data, at, plottedOf(name), colorOf(name), chrome))
+	const focusDots = Arr.map(series, (name) => focusDot(data, at, dotYOf(name), colorOf(name), chrome))
 	const definition = defineChart({
 		gradients: spec.stacked
-			? Arr.map(series, (name) => verticalGradient(gradientFor(name), colorOf(name), 0.45, 0.04))
+			? Arr.map(series, (name) => verticalGradient(gradientFor(name), colorOf(name), 0.34, 0.03))
 			: [],
 		marks: [
 			...chartEventMarkerMarks(placed, yDomain, spec.markerColors),
@@ -303,7 +325,7 @@ export const buildInfraMetric = (spec: InfraMetricSpec): BuiltChart<InfraDatum, 
 					ticks: {
 						size: 0,
 						padding: 8,
-						values: tickValues(spec.unit, yDomain),
+						...tickValues(spec.unit, yDomain),
 						format: tickFormatter(spec.unit, yDomain),
 					},
 				},
@@ -335,7 +357,7 @@ export const buildInfraMetric = (spec: InfraMetricSpec): BuiltChart<InfraDatum, 
 									label: label(name),
 									color: colorOf(name),
 									dashed: false,
-									value: formatValueWithUnit(value, spec.unit),
+									value: formatSeriesValue(value, spec.unit, name, spec.absolute),
 								},
 							]
 						: []

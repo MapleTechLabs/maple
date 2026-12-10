@@ -7,9 +7,13 @@ import {
 	metricsBreakdownQuery,
 	metricsSparklinesQuery,
 	listMetricsQuery,
+	metricExemplarsQuery,
 	metricsSummaryQuery,
 } from "./metrics"
-import { OrgId } from "@maple/domain"
+import { MetricExemplarsRequest, MetricName, OrgId } from "@maple/domain"
+import { baselineWarehouseCapabilities } from "../../capabilities"
+import { metricExemplars } from "../../registry/queries"
+import { tryInlineNestedCteReads } from "../../runtime/raw-sql-ctes"
 
 const baseParams = {
 	orgId: OrgId.make("org_1"),
@@ -289,8 +293,17 @@ describe("metricsTimeseriesRateQuery", () => {
 		expect(sql).toContain("FROM span_metrics_calls_hourly")
 		expect(sql).toContain("argMaxMerge(span_metrics_calls_hourly.LastValue) AS Value")
 		expect(sql).toContain("FROM with_deltas")
-		expect(sql).toContain("sumIf(with_deltas.delta, with_deltas.delta >= 0) / 3600, 0), 0) AS value")
 		expect(sql).not.toContain("FROM metrics_sum")
+	})
+
+	it("reads no CTE from a nested level, which row-filtered warehouse tokens cannot resolve", () => {
+		const q = metricsTimeseriesRateQuery({
+			metricName: "span.metrics.calls",
+			bucketSeconds: 3600,
+			groupBy: ["service"],
+		})
+		const { sql } = compileUnsafe(q, { ...baseParams, metricName: "span.metrics.calls" })
+		expect(tryInlineNestedCteReads(sql)).toBe(sql)
 	})
 
 	it("applies span.kind filters on the hourly SpanMetrics calls rollup", () => {
@@ -631,4 +644,104 @@ describe("metric rows decode buckets to DateTime.Utc", () => {
 			}),
 		)
 	}
+})
+
+describe("metricExemplars coarse sampling preserves requested bucket identity", () => {
+	it.effect(
+		"partitions exemplarRank by coarse sampleBucketSeconds while returning requested bucketSeconds",
+		() =>
+			Effect.gen(function* () {
+				const orgId = OrgId.make("org_1")
+				const capabilities = baselineWarehouseCapabilities()
+				// 2 days at 60s = 2881 buckets > MAX_TIMESERIES_POINTS (1500) -> coarsens ranking up to
+				// an integer multiple of 60s (120s) over `bucket`, keeping returned `bucket` on the 60s grid
+				// without ever splitting a single requested bucket across two sample partitions.
+				const compiled = yield* metricExemplars.compile(
+					MetricExemplarsRequest.make({
+						startTime: "2026-01-01 00:00:00.000",
+						endTime: "2026-01-03 00:00:00.000",
+						bucketSeconds: 60,
+						filters: {
+							metricType: "histogram",
+							metricName: MetricName.make("http.server.duration"),
+						},
+					}),
+					orgId,
+					capabilities,
+				)
+				expect(compiled.sql).toContain(
+					"toStartOfInterval(metrics_histogram.TimeUnix, INTERVAL 60 SECOND)",
+				)
+				expect(compiled.sql).toContain("PARTITION BY toStartOfInterval(bucket, INTERVAL 120 SECOND)")
+				// Under coverBuckets, ranking by the coarse sample interval keeps <= MAX_TIMESERIES_POINTS
+				// partition winners so every region of the chart stays represented inside the hard LIMIT 1500.
+				expect(compiled.sql).not.toContain("bucketRank")
+				expect(compiled.sql).toContain("exemplarRank <= 3")
+				expect(compiled.sql).toContain(
+					"row_number() OVER (ORDER BY exemplarRank ASC, value DESC) AS coverRank",
+				)
+				expect(compiled.sql).toContain("exemplarRank = 1 OR coverRank <= 500")
+				expect(compiled.sql).toContain("LIMIT 1500")
+				// Direct callers passing a huge limit are still capped at MAX_TIMESERIES_POINTS.
+				const capped = compileUnsafe(
+					metricExemplarsQuery({
+						metricType: "histogram",
+						coverBuckets: true,
+						limit: 50_000,
+					}),
+					{
+						orgId: "org_1",
+						metricName: "http.server.duration",
+						startTime: "2026-01-01 00:00:00.000",
+						endTime: "2026-01-01 06:00:00.000",
+						bucketSeconds: 60,
+					},
+				)
+				expect(capped.sql).toContain("exemplarRank = 1 OR coverRank <= 1500")
+				expect(capped.sql).toContain("LIMIT 1500")
+				// When requested buckets already fit inside MAX_TIMESERIES_POINTS, no coarse partition is added.
+				const fine = yield* metricExemplars.compile(
+					MetricExemplarsRequest.make({
+						startTime: "2026-01-01 00:00:00.000",
+						endTime: "2026-01-01 06:00:00.000",
+						bucketSeconds: 60,
+						filters: {
+							metricType: "histogram",
+							metricName: MetricName.make("http.server.duration"),
+						},
+					}),
+					orgId,
+					capabilities,
+				)
+				expect(fine.sql).toContain("PARTITION BY bucket ORDER BY value DESC")
+				expect(fine.sql).not.toContain("toStartOfInterval(bucket, INTERVAL")
+			}),
+	)
+
+	it("ignores non-finite sampleBucketSeconds, perBucket, and limit values instead of emitting NaN or Infinity", () => {
+		const params = {
+			orgId: "org_1",
+			metricName: "http.server.duration",
+			startTime: "2026-01-01 00:00:00.000",
+			endTime: "2026-01-01 06:00:00.000",
+			bucketSeconds: 60,
+		}
+		for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+			const compiled = compileUnsafe(
+				metricExemplarsQuery({
+					metricType: "histogram",
+					coverBuckets: true,
+					sampleBucketSeconds: bad,
+					perBucket: bad,
+					limit: bad,
+				}),
+				params,
+			)
+			expect(compiled.sql).not.toContain("NaN")
+			expect(compiled.sql).not.toContain("Infinity")
+			expect(compiled.sql).toContain("PARTITION BY bucket ORDER BY value DESC")
+			expect(compiled.sql).toMatch(/exemplarRank <= 3\b/)
+			expect(compiled.sql).toMatch(/exemplarRank = 1 OR coverRank <= 500\b/)
+		}
+	})
 })

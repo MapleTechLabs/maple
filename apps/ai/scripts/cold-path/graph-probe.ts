@@ -7,7 +7,9 @@ import { offlinePorts } from "../../test/offline-http-ports"
 
 /** The route graph the first request builds: `/mcp`'s own, or the rest. */
 export const build = (graph: "mcp" | "full") =>
-	Effect.runPromise((graph === "mcp" ? buildMcpApp : buildApp)(Context.empty(), offlinePorts))
+	graph === "mcp"
+		? Effect.runPromise(buildMcpApp(Context.empty(), offlinePorts))
+		: Effect.runPromise(buildApp(Context.empty(), offlinePorts))
 
 /** The tool executor graph the first `tools/*` request imports and builds. */
 export const buildTools = () =>

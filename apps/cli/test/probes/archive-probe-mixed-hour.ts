@@ -8,10 +8,10 @@
 
 import { mkdirSync } from "node:fs"
 import { join } from "node:path"
-import { ArchiveProbe, firstRow, readRows } from "../archive-probe-helpers"
+import { ArchiveProbe, readRows } from "../archive-probe-helpers"
 import { archiveSignal } from "@maple/local-server/archives/signals"
 import { exportSignalShards } from "@maple/local-server/archives/export"
-import { Option, Array as Arr, String as Str } from "effect"
+import { Effect, Option, Array as Arr, String as Str } from "effect"
 
 const SCHEMA = `
 CREATE DATABASE IF NOT EXISTS default;
@@ -35,12 +35,14 @@ try {
     'tid' || SpanId, SpanId
     FROM (SELECT toString(number) AS SpanId FROM numbers(10))`)
 
-	const written = exportSignalShards(db, archiveSignal("traces"), "2026-06-29", shardsDir, {
-		writerThreads: 1,
-		rowGroupRows: 10_000,
-		maxShardRows: 500_000,
-		maxShardBytes: 256 * 1024 * 1024,
-	})
+	const written = Effect.runSync(
+		exportSignalShards(db, archiveSignal("traces"), "2026-06-29", shardsDir, {
+			writerThreads: 1,
+			rowGroupRows: 10_000,
+			maxShardRows: 500_000,
+			maxShardBytes: 256 * 1024 * 1024,
+		}),
+	)
 
 	// Every source row across the whole day must be archived exactly once, and
 	// each shard must contain only its own hour (no cross-hour bleed).
@@ -78,7 +80,6 @@ try {
 		Arr.findFirst(written, (s) => Str.startsWith("12-")(s.name)),
 		() => h.fail("no hour-12 shard produced"),
 	)
-	void firstRow
 	h.ok(
 		`mixed-hour non-contiguous offsets archived exactly; hour-12 in ${hour12.name}, ${written.length} shards`,
 	)

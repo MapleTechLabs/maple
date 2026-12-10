@@ -1,4 +1,4 @@
-import { AfterResponse } from "@maple/backend/platform/after-response"
+import { provideAfterResponse } from "@maple/backend/platform/after-response"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
 import { IsolateAge } from "@maple/infra/isolate-age"
 import { WorkerPlatformLive, forIsolate, bridgeHandler, waitUntilOfEvent } from "@maple/infra/worker-http"
@@ -15,9 +15,22 @@ import {
 	API_TIMING_ALLOW_ORIGIN,
 	apiCorsPreflightResponse,
 } from "@maple/backend/http/api-cors"
-import { aiUnavailableResponse, forwardsToAi, forwardToAi } from "./ai-forward"
+import {
+	aiUnavailableResponse,
+	forwardsToAi,
+	forwardsToSecurityAudit,
+	forwardToAi,
+	forwardToSecurityAudit,
+	securityAuditUnavailableResponse,
+} from "./ai-forward"
 import { v2ShareBodyTooLargeResponse, v2WorkerUnavailableResponse } from "../http/v2-worker-unavailable"
-import { AiWorkerFetcher, type MapleDbConnection } from "@maple/backend/platform/bindings"
+import { loggablePath } from "../http/api-observability"
+import { normalizeRoutePath } from "../http/route-path"
+import {
+	AiWorkerFetcher,
+	type MapleDbConnection,
+	SecurityAuditWorkerFetcher,
+} from "@maple/backend/platform/bindings"
 import { DatabasePgLive } from "@maple/backend/platform/DatabasePgLive"
 import { recordRenderedFailure } from "@maple/backend/http/rendered-failure"
 import { withPgConnectionScope } from "@maple/backend/platform/pg-connection-scope"
@@ -144,25 +157,34 @@ const pathOf = (url: string): string => {
 	})
 }
 
-const isV2Path = (path: string): boolean => path === "/v2" || Str.startsWith("/v2/")(path)
+const isV2Path = (path: string): boolean => {
+	const normalized = normalizeRoutePath(path)
+	return normalized === "/v2" || Str.startsWith("/v2/")(normalized)
+}
 
 /** The anonymous share bodies are a token and a few small fields; nothing legitimate comes close. */
 export const SHARE_BODY_MAX_BYTES = 64 * 1024
 
 const BODYLESS_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD", "OPTIONS"])
+const CONTENT_LENGTH_RE = /^\d+$/
 
 /**
  * A share body that is too large or of unknown length (chunked), refused before the route graph,
  * because the router buffers and decodes the body before the share rate limit can run.
  */
-const oversizedShareBody = (
+export const oversizedShareBody = (
 	method: string,
 	path: string,
 	headers: Readonly<Record<string, string | undefined>>,
 ) => {
-	if (!Str.startsWith("/v2/share/")(path) || BODYLESS_METHODS.has(method)) return false
+	const normalized = normalizeRoutePath(path)
+	if (!Str.startsWith("/v2/share/")(normalized) || BODYLESS_METHODS.has(method)) return false
 	const declared = headers["content-length"]
-	return declared === undefined || !(Number(declared) <= SHARE_BODY_MAX_BYTES)
+	return (
+		declared === undefined ||
+		!CONTENT_LENGTH_RE.test(declared) ||
+		!(Number(declared) <= SHARE_BODY_MAX_BYTES)
+	)
 }
 
 /** The route graph could not finish bootstrapping: the canonical v2 fallback, or a plain 504 for the rest. */
@@ -182,7 +204,7 @@ const recordEscapedCause = (method: string, path: string, cause: Cause.Cause<unk
 	const first = Cause.prettyErrors(cause)[0]
 	return recordRenderedFailure({
 		group: "route-graph",
-		operation: `${method} ${path}`,
+		operation: `${method} ${loggablePath(path)}`,
 		errorType: first?.name ?? "Unknown",
 		summary: "Cause escaped the route graph",
 		message: first?.message ?? "",
@@ -201,7 +223,7 @@ const recordEscapedCause = (method: string, path: string, cause: Cause.Cause<unk
  */
 export const makeFetch = <E>(
 	app: Effect.Effect<HttpEffect, E>,
-	ports: Layer.Layer<MapleDbConnection | AiWorkerFetcher>,
+	ports: Layer.Layer<MapleDbConnection | AiWorkerFetcher | SecurityAuditWorkerFetcher>,
 	queryApp: Effect.Effect<HttpEffect, E> = app,
 	vcsSyncBatch?: Effect.Effect<
 		HttpServerResponse.HttpServerResponse,
@@ -256,25 +278,38 @@ export const makeFetch = <E>(
 			// split, so a `/mcp` call no longer builds `AllRoutes` and `ApiAuthLive`.
 			// What the forward preserves, and the one header it replaces, is spelled
 			// out in `ai-forward.ts`.
-			if (forwardsToAi(path)) {
+			if (forwardsToAi(request.method, path)) {
 				const aiWorker = yield* AiWorkerFetcher
 				if (Option.isNone(aiWorker)) {
 					yield* Effect.logError("AI worker binding is missing").pipe(
-						Effect.annotateLogs({ method: request.method, path }),
+						Effect.annotateLogs({ method: request.method, path: loggablePath(path) }),
 					)
 					return aiUnavailableResponse()
 				}
 				return yield* forwardToAi(aiWorker.value, request)
 			}
 
+			if (forwardsToSecurityAudit(request.method, path)) {
+				const securityAuditWorker = yield* SecurityAuditWorkerFetcher
+				if (Option.isNone(securityAuditWorker)) {
+					yield* Effect.logError("Security audit worker binding is missing").pipe(
+						Effect.annotateLogs({ method: request.method, path: loggablePath(path) }),
+					)
+					return securityAuditUnavailableResponse()
+				}
+				return yield* forwardToSecurityAudit(securityAuditWorker.value, request)
+			}
+
+			const normalizedPath = normalizeRoutePath(path)
 			const selectedApp =
-				path === "/internal/query-engine" || Str.startsWith("/internal/query-engine/")(path)
+				normalizedPath === "/internal/query-engine" ||
+				Str.startsWith("/internal/query-engine/")(normalizedPath)
 					? queryApp
 					: app
 			const built = yield* Effect.exit(selectedApp)
 			if (Exit.isFailure(built)) {
 				yield* Effect.logError("API worker route graph failed to build", built.cause).pipe(
-					Effect.annotateLogs({ method: request.method, path }),
+					Effect.annotateLogs({ method: request.method, path: loggablePath(path) }),
 				)
 				return unavailableResponse(path)
 			}
@@ -282,7 +317,7 @@ export const makeFetch = <E>(
 			const afterResponse = yield* afterResponseRunner
 			const response = yield* withPgConnectionScope(built.value).pipe(
 				Effect.tapCause((cause) => recordEscapedCause(request.method, path, cause)),
-				Effect.provideService(AfterResponse, afterResponse),
+				provideAfterResponse(afterResponse),
 			)
 
 			return response

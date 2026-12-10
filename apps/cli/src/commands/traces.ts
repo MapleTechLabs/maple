@@ -23,6 +23,38 @@ const maxDuration = Flag.optional(
 const httpMethod = Flag.optional(
 	Flag.String("http-method").pipe(Flag.withDescription("Filter by HTTP method (GET, POST, ...)")),
 )
+const attr = Flag.String("attr").pipe(
+	Flag.withDescription(
+		"Filter by span attribute: key=value for exact match, or bare key for existence (repeatable in local mode with --span-name)",
+	),
+	Flag.atLeast(0),
+)
+
+export type ParsedAttrFilter = Readonly<{
+	key: string
+	value: string
+	mode: "equals" | "exists"
+}>
+
+export const parseAttrFilter = (raw: string): Effect.Effect<ParsedAttrFilter, CliUsageError> => {
+	const parsed = Option.match(Str.indexOf("=")(raw), {
+		onNone: (): ParsedAttrFilter => ({ key: Str.trim(raw), value: "", mode: "exists" }),
+		onSome: (at): ParsedAttrFilter => {
+			const key = Str.trim(Str.slice(0, at)(raw))
+			const value = Str.trim(Str.slice(at + 1)(raw))
+			return value === "" ? { key, value: "", mode: "exists" } : { key, value, mode: "equals" }
+		},
+	})
+	if (parsed.key === "") {
+		return Effect.fail(
+			new CliUsageError({
+				message: `invalid --attr filter ${JSON.stringify(raw)}: attribute key cannot be empty`,
+				hint: "use --attr key=value for an exact match, or --attr key to require the attribute to exist",
+			}),
+		)
+	}
+	return Effect.succeed(parsed)
+}
 
 export const traces = Command.make("traces", {
 	since: f.since,
@@ -35,6 +67,7 @@ export const traces = Command.make("traces", {
 	minDuration,
 	maxDuration,
 	httpMethod,
+	attr,
 	limit: f.limit,
 	offset: f.offset,
 }).pipe(
@@ -43,6 +76,11 @@ export const traces = Command.make("traces", {
 		{
 			command: "maple traces -s checkout-service --errors",
 			description: "Failed traces for one service",
+		},
+		{
+			command:
+				"maple traces -s maple-ai --span-name tools/call --attr error.type=rate_limited --since 1h",
+			description: "Failed MCP tool call spans with a specific error.type",
 		},
 		{
 			command: "maple traces --min-duration-ms 1000 --since 1h",
@@ -54,9 +92,10 @@ export const traces = Command.make("traces", {
 			const range = yield* resolveRangeChecked(a)
 			const window = describeWindow(a, range)
 			const service = Option.getOrUndefined(a.service)
+			const attributeFilters = yield* Effect.forEach(a.attr, parseAttrFilter)
 			const result = yield* Ops.searchTraces({
 				range,
-				service,
+				...(service === undefined ? undefined : { service }),
 				environment: Option.getOrUndefined(a.environment),
 				spanName: Option.getOrUndefined(a.spanName),
 				// Only ever `true`: without --errors there is no status filter at all.
@@ -64,6 +103,7 @@ export const traces = Command.make("traces", {
 				minDurationMs: Option.getOrUndefined(a.minDuration),
 				maxDurationMs: Option.getOrUndefined(a.maxDuration),
 				httpMethod: Option.getOrUndefined(a.httpMethod),
+				...(attributeFilters.length === 0 ? undefined : { attributeFilters }),
 				limit: a.limit,
 				offset: a.offset,
 			})

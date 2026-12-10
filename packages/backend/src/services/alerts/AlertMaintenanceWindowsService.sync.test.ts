@@ -28,7 +28,7 @@ import {
 } from "./alert-maintenance-window-store"
 import {
 	DEFAULT_CLOCK_EPOCH_MS,
-	adminRoles,
+	adminGrants,
 	asOrgId,
 	asUserId,
 	getError,
@@ -71,14 +71,14 @@ const createWindow = (schedule: AlertMaintenanceSchedule, name = "Nightly DB") =
 		windows.create(
 			orgId,
 			userId,
-			adminRoles,
+			adminGrants,
 			new AlertMaintenanceWindowCreateRequest({ name, matchers: { services: ["checkout"] }, schedule }),
 		),
 	)
 
 const updateWindow = (windowId: AlertMaintenanceWindowId, request: AlertMaintenanceWindowUpdateRequest) =>
 	AlertMaintenanceWindowsService.use((windows) =>
-		windows.update(orgId, userId, adminRoles, windowId, request),
+		windows.update(orgId, userId, adminGrants, windowId, request),
 	)
 
 const byStart = Order.mapInput(Order.Number, (silence: { readonly startsAt: string }) =>
@@ -97,7 +97,7 @@ const occurrenceSilences = (windowId: AlertMaintenanceWindowId) =>
 
 const spans = (windowId: AlertMaintenanceWindowId) =>
 	occurrenceSilences(windowId).pipe(
-		Effect.map((silences) => Arr.map(silences, (silence) => [silence.startsAt, silence.endsAt])),
+		Effect.map((silences) => Arr.map(silences, (silence) => [silence.startsAt, silence.endsAt] as const)),
 	)
 
 const once = (startsAtMs: number, endsAtMs: number): AlertMaintenanceSchedule => ({
@@ -202,7 +202,7 @@ describe("maintenance window sync", () => {
 
 			yield* TestClock.setTime(start + HOUR + 5 * MINUTE)
 			yield* updateWindow(window.id, new AlertMaintenanceWindowUpdateRequest({ enabled: true }))
-			const [reopened] = yield* occurrenceSilences(window.id)
+			const reopened = Option.getOrThrow(Arr.head(yield* occurrenceSilences(window.id)))
 			assert.strictEqual(reopened?.status, "active")
 			assert.strictEqual(reopened?.endsAt, at(start + 4 * HOUR))
 		}).pipe(Effect.provide(layer))
@@ -220,7 +220,7 @@ describe("maintenance window sync", () => {
 				window.id,
 				new AlertMaintenanceWindowUpdateRequest({ schedule: once(start, start + 4 * HOUR) }),
 			)
-			const [extended] = yield* occurrenceSilences(window.id)
+			const extended = Option.getOrThrow(Arr.head(yield* occurrenceSilences(window.id)))
 			assert.strictEqual(extended?.status, "active")
 			assert.strictEqual(extended?.endsAt, at(start + 4 * HOUR))
 		}).pipe(Effect.provide(layer))
@@ -235,7 +235,7 @@ describe("maintenance window sync", () => {
 			const readStale = database.execute((db) =>
 				db.run(selectMaintenanceWindows().where(($) => [$.orgId.eq(orgId), $.id.eq(window.id)])),
 			)
-			const [staleRow] = yield* readStale
+			const staleRow = Option.getOrThrow(Arr.head(yield* readStale))
 			const stale = Option.getOrThrow(decodeMaintenanceWindow(staleRow))
 
 			yield* TestClock.setTime(NOW + MINUTE)
@@ -252,7 +252,7 @@ describe("maintenance window sync", () => {
 			assert.deepStrictEqual(yield* spans(window.id), after)
 
 			yield* updateWindow(window.id, new AlertMaintenanceWindowUpdateRequest({ enabled: false }))
-			const [disabledRow] = yield* readStale
+			const disabledRow = Option.getOrThrow(Arr.head(yield* readStale))
 			const disabled = Option.getOrThrow(decodeMaintenanceWindow(disabledRow))
 			const writtenDisabled = yield* database.execute((db) =>
 				db.transaction(syncWindow(db, () => crypto.randomUUID(), disabled, NOW + MINUTE, false)),
@@ -270,7 +270,7 @@ describe("maintenance window sync", () => {
 			const readWindow = database.execute((db) =>
 				db.run(selectMaintenanceWindows().where(($) => [$.orgId.eq(orgId), $.id.eq(window.id)])),
 			)
-			const [staleRow] = yield* readWindow
+			const staleRow = Option.getOrThrow(Arr.head(yield* readWindow))
 			const stale = Option.getOrThrow(decodeMaintenanceWindow(staleRow))
 
 			// The clock does not move: the edit and the stale read share one updatedAt.
@@ -288,7 +288,7 @@ describe("maintenance window sync", () => {
 			assert.strictEqual(written, 0)
 			assert.deepStrictEqual(yield* spans(window.id), edited)
 
-			const [freshRow] = yield* readWindow
+			const freshRow = Option.getOrThrow(Arr.head(yield* readWindow))
 			const fresh = Option.getOrThrow(decodeMaintenanceWindow(freshRow))
 			const writtenFresh = yield* database.execute((db) =>
 				db.transaction(syncWindow(db, () => crypto.randomUUID(), fresh, NOW, false)),
@@ -421,7 +421,7 @@ describe("maintenance window sync", () => {
 				silences.create(
 					orgId,
 					userId,
-					adminRoles,
+					adminGrants,
 					new AlertSilenceCreateRequest({
 						reason: "deploy",
 						matchers: { services: ["checkout"] },
@@ -438,14 +438,14 @@ describe("maintenance window sync", () => {
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(NOW)
 			const window = yield* createWindow(nightly, "Nightly DB")
-			const [first] = yield* occurrenceSilences(window.id)
+			const first = Option.getOrThrow(Arr.head(yield* occurrenceSilences(window.id)))
 			const silences = yield* AlertSilencesService
-			const ended = yield* Effect.exit(silences.end(orgId, userId, adminRoles, first.id))
+			const ended = yield* Effect.exit(silences.end(orgId, userId, adminGrants, first.id))
 			const edited = yield* Effect.exit(
 				silences.update(
 					orgId,
 					userId,
-					adminRoles,
+					adminGrants,
 					first.id,
 					new AlertSilenceUpdateRequest({ endsAt: at(NOW + 10 * HOUR) }),
 				),
@@ -491,14 +491,14 @@ describe("maintenance window sync", () => {
 		return Effect.gen(function* () {
 			yield* TestClock.setTime(NOW)
 			const window = yield* createWindow(nightly, "Nightly DB")
-			const [first] = yield* occurrenceSilences(window.id)
+			const first = Option.getOrThrow(Arr.head(yield* occurrenceSilences(window.id)))
 			// Deleted mid-occurrence: that occurrence's silence is kept, ended at the delete.
 			yield* TestClock.setTime(TUE_2330 + 10 * MINUTE)
 			yield* AlertMaintenanceWindowsService.use((service) =>
-				service.delete(orgId, userId, adminRoles, window.id),
+				service.delete(orgId, userId, adminGrants, window.id),
 			)
 			const silences = yield* AlertSilencesService
-			const error = getError(yield* Effect.exit(silences.end(orgId, userId, adminRoles, first.id)))
+			const error = getError(yield* Effect.exit(silences.end(orgId, userId, adminGrants, first.id)))
 			assert.strictEqual(
 				Schema.is(AlertValidationError)(error) ? error.message : String(error),
 				"This silence came from a maintenance window that was deleted, so it cannot be edited",
@@ -514,7 +514,7 @@ describe("maintenance window sync", () => {
 			const deletedAt = NOW + HOUR
 			yield* TestClock.setTime(deletedAt)
 			yield* AlertMaintenanceWindowsService.use((service) =>
-				service.delete(orgId, userId, adminRoles, window.id),
+				service.delete(orgId, userId, adminGrants, window.id),
 			)
 
 			const database = yield* Database

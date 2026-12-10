@@ -57,7 +57,7 @@ export const AlertMaintenanceSchedule = Schema.Union([
 	AlertMaintenanceScheduleOnce,
 	AlertMaintenanceScheduleWeekly,
 ]).annotate({ identifier: "@maple/AlertMaintenanceSchedule", title: "Alert Maintenance Schedule" })
-export type AlertMaintenanceSchedule = Schema.Schema.Type<typeof AlertMaintenanceSchedule>
+export type AlertMaintenanceSchedule = typeof AlertMaintenanceSchedule.Type
 
 export const toStoredMaintenanceSchedule = (
 	schedule: AlertMaintenanceSchedule,

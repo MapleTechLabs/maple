@@ -111,6 +111,7 @@ export const authEnv: Config.Config<WorkerEnv> = merge(
 	derived("CLERK_TELEMETRY_DISABLED", "1"),
 	plainWithDefault("MAPLE_DEFAULT_ORG_ID", "default"),
 	Secrets.MapleRootPassword.optional,
+	Secrets.MapleSessionSigningSecret.optional,
 	Secrets.ClerkSecretKey.optional,
 	optionalPlain("CLERK_PUBLISHABLE_KEY"),
 	Secrets.ClerkJwtKey.optional,
@@ -135,6 +136,8 @@ export const clickhouseEnv: Config.Config<WorkerEnv> = merge(
 	optionalPlain("CLICKHOUSE_USER"),
 	optionalPlain("CLICKHOUSE_DATABASE"),
 	Secrets.ClickhousePassword.optional,
+	optionalPlain("CLICKHOUSE_ACCESS_CLIENT_ID"),
+	Secrets.ClickhouseAccessClientSecret.optional,
 )
 
 /** Ingest-key envelope encryption + lookup HMAC. Required wherever ingest keys are read. */
@@ -152,6 +155,9 @@ export const appUrlsEnv = (domains: MapleDomains = {}): Config.Config<WorkerEnv>
 			? derived("MAPLE_INGEST_PUBLIC_URL", `https://${domains.ingest}`)
 			: plainWithDefault("MAPLE_INGEST_PUBLIC_URL", prdOrigin("ingest")),
 		plainWithDefault("MAPLE_APP_BASE_URL", `https://${domains.web ?? PRD_DOMAINS.web}`),
+		// Products besides Maple served by this API (JSON, `@maple/domain/product`): configuration,
+		// not a secret. Absent means Maple only; each product deploys its own app.
+		optionalPlain("MAPLE_PRODUCTS"),
 		// Canonical API origin for self-published URLs (MCP `server.json`, email one-click
 		// unsubscribe), never forwarded headers.
 		domains.api
@@ -170,7 +176,8 @@ export const STATUS_DOMAINS_CNAME_TARGET = "status-domains.maple.dev"
 /**
  * Status page custom domains (docs/status-page-custom-domains.md): the zone and a token that may
  * edit its custom hostnames and Worker routes. Either unset (every dev stage by default) leaves
- * custom domains unavailable. The status Worker's name is where per-hostname routes point.
+ * custom domains unavailable. The status Worker's name is where per-hostname routes point. Bound
+ * by api and alerting only, the two Workers that build `CloudflareCustomHostnames`.
  */
 export const statusDomainsEnv = (
 	stage: MapleStage,
@@ -226,17 +233,16 @@ export const linearOAuthEnv: Config.Config<WorkerEnv> = merge(
 	Secrets.LinearOAuthClientSecret.optional,
 )
 
-/** Google Search Console OAuth client: api connects, alerting's importer refreshes, maple-ai reports it. */
+/** Google Search Console OAuth client: api connects, pollers' importer refreshes, maple-ai reports it. */
 export const searchConsoleOAuthEnv: Config.Config<WorkerEnv> = merge(
 	optionalPlain("GOOGLE_SEARCH_CONSOLE_CLIENT_ID"),
 	Secrets.SearchConsoleClientSecret.optional,
 )
 
 /**
- * What every Worker running Maple's service graph (api, maple-ai, alerting) reads: warehouse,
- * auth, ingest-key crypto, public URLs, self-telemetry, billing, the internal service token and
- * the GitHub App and Search Console clients. MAPLE_ENVIRONMENT stays stage-derived: it gates the
- * non-prod cron skip and `EmailService.emailAllowed`.
+ * What every Worker running Maple's service graph (api, maple-ai, alerting, pollers, security-audit)
+ * reads: warehouse, auth, ingest-key crypto, public URLs, self-telemetry, billing and the GitHub App
+ * reader. MAPLE_ENVIRONMENT stays stage-derived: it gates the non-prod cron skip and `EmailService.emailAllowed`.
  */
 export const mapleServerEnv = (
 	stage: MapleStage,
@@ -250,15 +256,12 @@ export const mapleServerEnv = (
 		authEnv,
 		ingestKeyCryptoEnv,
 		appUrlsEnv(domains),
-		statusDomainsEnv(stage, region),
 		selfObservabilityEnv(stage, region),
 		// Dev-only; the runtime ignores it outside MAPLE_ENVIRONMENT=development.
 		optionalPlain("MAPLE_IGNORE_ORG_CLICKHOUSE"),
 		// Without it billing and the BYOK entitlement fail open.
 		Secrets.AutumnSecretKey.optional,
-		Secrets.InternalServiceToken.optional,
 		githubAppSourceEnv,
-		searchConsoleOAuthEnv,
 	)
 
 /** Cloudflare account integration (account OAuth — Authorization Code + PKCE). */

@@ -2,7 +2,7 @@ import type { AlertDestinationRow } from "@maple/db/tables"
 import { OrgId } from "@maple/primitives"
 import { AlertDestinationId } from "@maple/domain/http"
 import { assert, describe, it } from "@effect/vitest"
-import { Effect, Result, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Option, Result, Schema, Array as Arr, String as Str } from "effect"
 import { FetchHttpClient, type HttpClient } from "effect/http"
 import type { DispatchContext } from "../context"
 import type { RenderInput, SecretConfigOf } from "../Transport"
@@ -77,6 +77,7 @@ const inputFor = (overrides: Partial<RenderInput<typeof config>> = {}): RenderIn
 	config,
 	context: makeContext(),
 	linkUrl: LINK,
+	productName: "Maple",
 	chatUrl: CHAT,
 	payloadJson: '{"canonical":"payload"}',
 	templated: null,
@@ -101,7 +102,7 @@ const SendMessageBody = Schema.Struct({
 const decodeSendMessageBody = Schema.decodeUnknownSync(Schema.fromJsonString(SendMessageBody))
 
 const render = (input: RenderInput<typeof config> = inputFor()) => {
-	const spec = telegramTransport.render(input, undefined)
+	const spec = telegramTransport.render(input)
 	return { spec, body: decodeSendMessageBody(spec.body) }
 }
 
@@ -141,6 +142,12 @@ describe("telegramTransport.render", () => {
 		const { text } = render(input).body
 		assert.include(text, "&lt;b&gt;Pwn&lt;/b&gt; &amp; co")
 		assert.isFalse(Str.includes("<b>Pwn")(text))
+	})
+
+	it("escapes a product name in the sign-off, so HTML mode can parse it", () => {
+		const { text } = render(inputFor({ productName: "Ops & Co" })).body
+		assert.include(text, "Ops &amp; Co Alerts")
+		assert.notInclude(text, "Ops & Co")
 	})
 
 	it("previews the chart when there is one, and nothing otherwise", () => {
@@ -234,7 +241,7 @@ describe("verifyTelegramCredentials", () => {
 		let index = 0
 		const fetchFn: typeof fetch = async (input) => {
 			calls.push(String(input instanceof Request ? input.url : input))
-			const next = responses[Math.min(index++, responses.length - 1)]
+			const next = Option.getOrThrow(Arr.get(responses, Math.min(index++, responses.length - 1)))
 			return new Response(JSON.stringify(next.body), {
 				status: next.status,
 				headers: { "content-type": "application/json" },

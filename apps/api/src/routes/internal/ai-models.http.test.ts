@@ -1,3 +1,4 @@
+import * as Policy from "@maple/domain/policy"
 // SAFETY-FILE: JSON in this test is emitted by the route under test before its fields are asserted.
 import { describe, expect, it } from "@effect/vitest"
 import {
@@ -5,9 +6,11 @@ import {
 	CurrentTenant,
 	ApiSchemaErrors,
 	ApiUnexpectedErrors,
+	type DetectAiModelResponse,
 } from "@maple/domain/http"
+import type { DetectedAiModel } from "@maple/ai-model-catalog"
 import { Context, Effect, Layer, Array as Arr, String as Str } from "effect"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
 import { HttpAiModelsInternalLive } from "./ai-models.http"
@@ -27,6 +30,7 @@ const TENANT = new CurrentTenant.TenantSchema({
 	orgId: "org_ai_models" as CurrentTenant.TenantSchema["orgId"],
 	userId: "user_ai_models" as CurrentTenant.TenantSchema["userId"],
 	roles: [],
+	permissions: Policy.grantsOf([]),
 	authMode: "self_hosted",
 })
 
@@ -43,7 +47,10 @@ const makeHarness = () => {
 		Layer.provide(ApiErrorBoundaryLive),
 		Layer.provideMerge(AuthorizationStubLayer),
 	)
-	const { handler, dispose } = HttpRouter.toWebHandler(routes as never, { disableLogger: true })
+	const { handler, dispose } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{ disableLogger: true },
+	)
 
 	const postTo = async (path: string, body: unknown) => {
 		// SAFETY: the handler's second argument is the Worker environment context,

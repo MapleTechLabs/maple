@@ -1,4 +1,4 @@
-import { HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api"
+import { HttpApi, HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api"
 import { Schema } from "effect"
 import {
 	MobileDeviceNotFoundError,
@@ -11,11 +11,17 @@ import { AuthorizationV2 } from "./auth"
 import { wireExample, ListOf, Timestamp } from "./envelopes"
 import { publicError } from "./public-error"
 import { AlertIncidentPublicId, MobileDevicePublicId } from "./resource-ids"
-import { AnalystAccess } from "../analyst-access"
+import { EndpointAccess, requires } from "../endpoint-access"
+
+const APNS_HEX_TOKEN = /^[0-9a-fA-F]{16,512}$/
 
 // Code points, not UTF-16 units: identical for these ASCII values, and the only length the
 // JSON Schema `minLength` can state exactly (Effect halves a UTF-16 bound when it exports one).
-const DeviceToken = Schema.String.check(Schema.isMinCodePoints(16), Schema.isMaxLength(512)).annotate({
+const DeviceToken = Schema.String.check(
+	Schema.isMinCodePoints(16),
+	Schema.isMaxLength(512),
+	Schema.isPattern(APNS_HEX_TOKEN, { description: "a hex-encoded APNs device token" }),
+).annotate({
 	title: "Device token",
 	description: "The platform push token — the hex APNs device token on iOS. Opaque to Maple.",
 	examples: ["a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"],
@@ -24,6 +30,7 @@ const DeviceToken = Schema.String.check(Schema.isMinCodePoints(16), Schema.isMax
 const LiveActivityStartToken = Schema.String.check(
 	Schema.isMinCodePoints(16),
 	Schema.isMaxLength(512),
+	Schema.isPattern(APNS_HEX_TOKEN, { description: "a hex-encoded APNs push-to-start token" }),
 ).annotate({
 	title: "Live Activity push-to-start token",
 	description:
@@ -96,7 +103,7 @@ export const V2MobileDevice = Schema.Struct({
 		"A phone registered for push notifications by the current user in the current organization. Alert incidents fan out to every enabled device whose preferences include the event.",
 	examples: [wireExample(mobileDeviceExample)],
 })
-export type V2MobileDevice = Schema.Schema.Type<typeof V2MobileDevice>
+export type V2MobileDevice = typeof V2MobileDevice.Type
 
 export const V2MobileDeviceRegisterParams = Schema.Struct({
 	platform: MobilePlatform,
@@ -112,7 +119,7 @@ export const V2MobileDeviceRegisterParams = Schema.Struct({
 	description:
 		"Registers or refreshes a device. Idempotent on `(platform, token)` within the organization: the app calls this on every launch and whenever the token or preferences change.",
 })
-export type V2MobileDeviceRegisterParams = Schema.Schema.Type<typeof V2MobileDeviceRegisterParams>
+export type V2MobileDeviceRegisterParams = typeof V2MobileDeviceRegisterParams.Type
 
 export const V2MobileDeviceDeleteResponse = Schema.Struct({
 	id: MobileDevicePublicId,
@@ -143,13 +150,17 @@ export const V2LiveActivity = Schema.Struct({
 		"A Lock Screen Live Activity running on one device for one alert incident. Maple pushes updates to it as the incident renotifies, and ends it when the incident resolves.",
 	examples: [wireExample(liveActivityExample)],
 })
-export type V2LiveActivity = Schema.Schema.Type<typeof V2LiveActivity>
+export type V2LiveActivity = typeof V2LiveActivity.Type
 
 export const V2LiveActivityRegisterParams = Schema.Struct({
 	activity_id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
 		description: "ActivityKit's own identifier for the running activity.",
 	}),
-	push_token: Schema.String.check(Schema.isMinCodePoints(16), Schema.isMaxLength(512)).annotate({
+	push_token: Schema.String.check(
+		Schema.isMinCodePoints(16),
+		Schema.isMaxLength(512),
+		Schema.isPattern(APNS_HEX_TOKEN, { description: "a hex-encoded APNs Live Activity update token" }),
+	).annotate({
 		description:
 			"The activity's APNs update token, hex. Different from both the device token and the push-to-start token, and rotated by iOS — the app re-submits it on every rotation.",
 	}),
@@ -159,13 +170,38 @@ export const V2LiveActivityRegisterParams = Schema.Struct({
 	description:
 		"Hands Maple the update token for an activity the device just started. Idempotent on `(device, incident)`.",
 })
-export type V2LiveActivityRegisterParams = Schema.Schema.Type<typeof V2LiveActivityRegisterParams>
+export type V2LiveActivityRegisterParams = typeof V2LiveActivityRegisterParams.Type
 
 export const V2LiveActivityDeleteResponse = Schema.Struct({
 	object: Schema.Literal("live_activity"),
 	incident_id: AlertIncidentPublicId,
 	deleted: Schema.Literal(true),
 }).annotate({ identifier: "LiveActivityDeleteResponse", title: "Live Activity delete response" })
+
+export const V2MobileTestPage = Schema.Struct({
+	object: Schema.Literal("mobile_test_page").annotate({ description: 'Always `"mobile_test_page"`.' }),
+	configured: Schema.Boolean.annotate({
+		description:
+			"False on a deployment without push credentials: nothing was tried, whatever phones are registered.",
+	}),
+	sent: Schema.Int.annotate({ description: "Phones the push platform accepted the test page for." }),
+	failed: Schema.Int.annotate({
+		description: "Phones the test page could not be sent to, or 1 when the phones could not be read.",
+	}),
+	unregistered: Schema.Int.annotate({
+		description:
+			"Phones the push platform called gone. They are switched off until the app registers again.",
+	}),
+}).annotate({
+	identifier: "MobileTestPage",
+	title: "Mobile test page",
+	description:
+		"What a test page came to. All counts zero with `configured` true means no phone of the caller's is registered and enabled here.",
+	examples: [
+		wireExample({ object: "mobile_test_page", configured: true, sent: 1, failed: 0, unregistered: 0 }),
+	],
+})
+export type V2MobileTestPage = typeof V2MobileTestPage.Type
 
 const persistence = publicError(MobileDevicePersistenceError)
 const notFound = publicError(MobileDeviceNotFoundError)
@@ -180,14 +216,16 @@ export class V2MobileDevicesApiGroup extends HttpApiGroup.make("mobileDevices")
 		HttpApiEndpoint.get("list", "/", {
 			success: MobileDeviceList,
 			error: [persistence],
-		}).annotateMerge(
-			OpenApi.annotations({
-				identifier: "listMobileDevices",
-				summary: "List my devices",
-				description:
-					"Returns the devices the current user has registered in the current organization. Requires the `mobile_devices:read` scope.",
-			}),
-		),
+		})
+			.annotate(EndpointAccess, "personal")
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "listMobileDevices",
+					summary: "List my devices",
+					description:
+						"Returns the devices the current user has registered in the current organization. Requires the `mobile_devices:read` scope.",
+				}),
+			),
 	)
 	.add(
 		HttpApiEndpoint.put("register", "/:token", {
@@ -196,7 +234,7 @@ export class V2MobileDevicesApiGroup extends HttpApiGroup.make("mobileDevices")
 			success: V2MobileDevice,
 			error: [persistence],
 		})
-			.annotate(AnalystAccess, "personal")
+			.annotate(EndpointAccess, requires("devices:connect", "telemetry:read"))
 			.annotateMerge(
 				OpenApi.annotations({
 					identifier: "registerMobileDevice",
@@ -212,7 +250,7 @@ export class V2MobileDevicesApiGroup extends HttpApiGroup.make("mobileDevices")
 			success: V2MobileDeviceDeleteResponse,
 			error: [notFound, persistence],
 		})
-			.annotate(AnalystAccess, "personal")
+			.annotate(EndpointAccess, "personal")
 			.annotateMerge(
 				OpenApi.annotations({
 					identifier: "unregisterMobileDevice",
@@ -229,7 +267,7 @@ export class V2MobileDevicesApiGroup extends HttpApiGroup.make("mobileDevices")
 			success: V2LiveActivity,
 			error: [notFound, persistence],
 		})
-			.annotate(AnalystAccess, "personal")
+			.annotate(EndpointAccess, requires("devices:connect", "telemetry:read"))
 			.annotateMerge(
 				OpenApi.annotations({
 					identifier: "registerLiveActivity",
@@ -245,7 +283,7 @@ export class V2MobileDevicesApiGroup extends HttpApiGroup.make("mobileDevices")
 			success: V2LiveActivityDeleteResponse,
 			error: [notFound, persistence],
 		})
-			.annotate(AnalystAccess, "personal")
+			.annotate(EndpointAccess, "personal")
 			.annotateMerge(
 				OpenApi.annotations({
 					identifier: "endLiveActivity",
@@ -255,8 +293,24 @@ export class V2MobileDevicesApiGroup extends HttpApiGroup.make("mobileDevices")
 				}),
 			),
 	)
+	.add(
+		HttpApiEndpoint.post("testPage", "/test_page", {
+			success: V2MobileTestPage,
+		})
+			.annotate(EndpointAccess, "personal")
+			.annotateMerge(
+				OpenApi.annotations({
+					identifier: "sendMobileTestPage",
+					summary: "Send myself a test page",
+					description:
+						"Sends a test page to the current user's own phones in the current organization, delivered exactly as an escalation step's page is (time sensitive, top priority) and saying it is a test. Use it to see that a page reaches the phone through Focus and notification settings. Requires the `mobile_devices:write` scope.",
+				}),
+			),
+	)
 	.prefix("/v2/mobile_devices")
 	.middleware(AuthorizationV2)
+	// The path's push token addresses the device: server spans and request logs record it as `REDACTED`.
+	.annotate(HttpApi.RedactedNames, { params: ["token"] })
 	.annotateMerge(
 		OpenApi.annotations({
 			title: "Mobile Devices",

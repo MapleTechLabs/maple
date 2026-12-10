@@ -17,18 +17,22 @@ import {
 	type QueryEngineExecuteRequest,
 	type QuerySpec,
 	type TimeseriesPoint,
-	type AttributeFilter,
+	type TracesFilters,
+	type TracesNumericAggregation,
 	MAX_METRICS_GROUP_BY_KEYS,
+	PRODUCT_EVENTS_NUMERIC_METRICS,
 } from "@maple/domain/query-engine"
 import {
 	QueryEngineTimeoutError,
 	QueryEngineValidationError,
+	type RawSqlValidationError,
+} from "@maple/domain/http/query-engine"
+import {
 	MAX_RAW_SQL_ALERT_GROUPS,
 	MAX_RAW_SQL_GROUP_KEY_LENGTH,
-	type RawSqlValidationError,
-	type WarehouseQueryPathError,
-	type WarehouseReadError,
-} from "@maple/domain/http"
+	MAX_RAW_SQL_RESULT_ROWS,
+} from "@maple/domain/raw-sql"
+import type { WarehouseQueryPathError, WarehouseReadError } from "@maple/domain/http/warehouse-errors"
 import type { OrgId } from "@maple/domain"
 import {
 	Array as Arr,
@@ -44,27 +48,28 @@ import {
 } from "effect"
 import { LOGS_BODY_SEARCH_SETTINGS } from "../profiles"
 import type { QueryProfileName, SqlQueryOptions, WarehouseQuerySettings } from "../profiles"
-import { canonicalJSON } from "../canonical-json"
-import { parseProjectedAttributes } from "../row-text"
+import { canonicalJSON, normalizeCacheSetArrays, parseProjectedAttributes } from "@maple/query-client"
 import { memoizeAlertBuckets } from "./alert-evaluation-scope"
 import {
 	alertWindowBucketSeconds,
 	BUCKET_POLICIES,
 	computeBucketSeconds,
+	floorToBucketMs,
 	formatWarehouseDateTime,
 	parseUtc,
 	parseWarehouseDateTime,
 } from "../datetime"
-import { ENGINE_UNGROUPED_GROUP_KEY } from "../group-key"
+import { ENGINE_UNGROUPED_GROUP_KEY } from "@maple/query-client"
 import {
-	MAX_BREAKDOWN_RANGE_SECONDS,
+	maxBreakdownRangeSeconds,
 	MAX_LIST_RANGE_SECONDS,
 	MAX_QUERY_RANGE_SECONDS,
+	MAX_SPARKLINES_POINTS,
 	MAX_TIMESERIES_POINTS,
 	MAX_TIMESERIES_RANGE_SECONDS,
 	MAX_UNFILTERED_BREAKDOWN_RANGE_SECONDS,
 	formatRangeSeconds,
-} from "../limits"
+} from "@maple/query-client"
 import { rawBreakdownSpanVerdict, spanBudgetApplies } from "./breakdown-span-budget"
 import {
 	attributeIndexMode,
@@ -73,14 +78,9 @@ import {
 	logBodySearchMode,
 	type WarehouseCapabilities,
 } from "../capabilities"
-import { makeExecuteRawSql } from "./raw-sql"
-import {
-	logsCount,
-	logsQueryOptions,
-	logsTimeseries,
-	toLogsCountInput,
-	toLogsTimeseriesInput,
-} from "../registry/logs"
+import { makeExecuteRawSql, RAW_SQL_ROW_CAP_MESSAGE, type PreparedRawSqlSql } from "./raw-sql"
+import { logsQueryOptions } from "../logs-filters"
+import { logsCount, logsTimeseries, toLogsCountInput, toLogsTimeseriesInput } from "../registry/logs"
 import {
 	productEventsBreakdown,
 	productEventsList,
@@ -104,7 +104,7 @@ export interface QueryTenant {
 export interface QueryEngineWarehouse<T extends QueryTenant = QueryTenant> {
 	readonly rawSqlQuery: (
 		tenant: T,
-		sql: string,
+		sql: PreparedRawSqlSql,
 		options: {
 			readonly profile: QueryProfileName
 			readonly context: string
@@ -247,6 +247,8 @@ function servicesForTraceRow(
 	return services
 }
 
+const WAREHOUSE_SNAP_TIME_RE = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d+)?$/
+
 /**
  * Snap a Tinybird datetime to a window. Used to align cache keys so that
  * concurrent requests within the same window share an entry. Larger windows
@@ -257,7 +259,7 @@ export function snapToWindow(dateStr: string, windowSeconds: number): string {
 	// path (it would surface as an opaque TypeError inside EdgeCacheService.
 	// getOrCompute). Pass it through unchanged so the key stays deterministic.
 	if (typeof dateStr !== "string") return dateStr
-	if (dateStr.length !== 19 || dateStr[4] !== "-" || dateStr[10] !== " ") return dateStr
+	if (!WAREHOUSE_SNAP_TIME_RE.test(dateStr)) return dateStr
 	if (windowSeconds <= 0 || windowSeconds > 3600) return dateStr
 	// Snap by deriving epoch ms, flooring, formatting back. Handles cross-minute
 	// and cross-hour boundaries cleanly for windows up to 1h.
@@ -277,6 +279,7 @@ export function snapWindowForQueryKind(kind: string): number {
 	return Match.value(kind).pipe(
 		Match.when("attributeKeys", () => 300), // 5 min
 		Match.when("attributeValues", () => 60), // 1 min
+		Match.when("promqlLabelValues", () => 60), // a label's values, as attributeValues
 		// 15 min — environments / commit SHAs / service names rarely change,
 		// and the dashboard route reuses this cache for demo-detection + the
 		// environment dropdown (was a heavy `serviceOverview` probe). This is
@@ -300,6 +303,7 @@ export function cacheTtlForQueryKind(kind: string): number {
 	return Match.value(kind).pipe(
 		Match.when("attributeKeys", () => 300),
 		Match.when("attributeValues", () => 60),
+		Match.when("promqlLabelValues", () => 60),
 		Match.when("facets", () => 900), // matches snapWindowForQueryKind — see comment above
 		Match.orElse(() => 15),
 	)
@@ -313,22 +317,18 @@ export function cacheTtlForQueryKind(kind: string): number {
  * for one query. `canonicalJSON` is the same normalizer the bucket cache's
  * fingerprint uses, so both layers agree on when two queries are the same.
  */
-export function buildCacheKey(orgId: string, request: QueryEngineExecuteRequest): string {
-	const snap = snapWindowForQueryKind(request.query.kind)
-	return `${orgId}:${snapToWindow(request.startTime, snap)}:${snapToWindow(request.endTime, snap)}:${canonicalJSON(request.query)}`
+export function buildCacheKey(
+	orgId: string,
+	dataScopeKey: string,
+	request: QueryEngineExecuteRequest,
+	snapWindowSeconds?: number,
+): string {
+	const snap = snapWindowSeconds ?? snapWindowForQueryKind(request.query.kind)
+	return `${orgId}:${dataScopeKey}:${snapToWindow(request.startTime, snap)}:${snapToWindow(request.endTime, snap)}:${canonicalJSON(normalizeCacheSetArrays(request.query))}`
 }
 
 const DIRECT_CACHE_SNAP_KEYS = new Set(["startTime", "endTime"])
-const DIRECT_CACHE_SET_KEYS = new Set([
-	"commitShas",
-	"environments",
-	"namespaces",
-	"serviceNames",
-	"services",
-	"spanNames",
-])
 
-const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 const encodeJsonOption = Schema.encodeOption(Schema.fromJsonString(Schema.Unknown))
 /** `JSON.stringify`: an absent payload keys as `undefined`, as it always has. */
 const stringifyJson = (value: unknown): string | undefined => Option.getOrUndefined(encodeJsonOption(value))
@@ -343,17 +343,7 @@ function normalizeDirectCacheValue(value: unknown, snapWindowSeconds: number, pa
 	}
 
 	if (Arr.isArray(value)) {
-		const normalized = Arr.map(value, (item) => normalizeDirectCacheValue(item, snapWindowSeconds))
-		if (
-			parentKey &&
-			DIRECT_CACHE_SET_KEYS.has(parentKey) &&
-			Arr.every(normalized, (item) => ["string", "number", "boolean"].includes(typeof item))
-		) {
-			return [...new Map(Arr.map(normalized, (item) => [encodeJson(item), item])).values()].sort(
-				(a, b) => Str.localeCompare(encodeJson(b))(encodeJson(a)),
-			)
-		}
-		return normalized
+		return Arr.map(value, (item) => normalizeDirectCacheValue(item, snapWindowSeconds))
 	}
 
 	if (typeof value === "object") {
@@ -362,7 +352,7 @@ function normalizeDirectCacheValue(value: unknown, snapWindowSeconds: number, pa
 				Arr.filter(
 					Rec.toEntries(value as Record<string, unknown>),
 					([, nestedValue]) => nestedValue !== undefined,
-				).sort(([left], [right]) => Str.localeCompare(right)(left)),
+				).sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)),
 				([key, nestedValue]) => [key, normalizeDirectCacheValue(nestedValue, snapWindowSeconds, key)],
 			),
 		)
@@ -374,19 +364,16 @@ function normalizeDirectCacheValue(value: unknown, snapWindowSeconds: number, pa
 		: value
 }
 
+/** `dataScopeKey` is the reader's data scope (`Policy.dataScopeKey`): a limited role keys apart. */
 export function buildDirectRouteCacheKey(
 	orgId: string,
+	dataScopeKey: string,
 	routeName: string,
 	payload: unknown,
 	policyInput: DirectRouteCachePolicyInput = CACHE_SNAP_S,
 ): string {
 	const policy = resolveDirectRouteCachePolicy(policyInput)
-	return `direct:v${policy.version}:${orgId}:${routeName}:${stringifyJson(normalizeDirectCacheValue(payload, policy.snapWindowSeconds))}`
-}
-
-const floorToBucketMs = (epochMs: number, bucketSeconds: number): number => {
-	const bucketMs = bucketSeconds * 1000
-	return Math.floor(epochMs / bucketMs) * bucketMs
+	return `direct:v${policy.version}:${orgId}:${dataScopeKey}:${routeName}:${stringifyJson(normalizeDirectCacheValue(normalizeCacheSetArrays(payload), policy.snapWindowSeconds))}`
 }
 
 const buildBucketTimeline = (startMs: number, endMs: number, bucketSeconds: number): string[] => {
@@ -432,7 +419,7 @@ const normalizeBucket = (bucket: string | Date | DateTime.Utc): string => {
 	return raw
 }
 
-const validateTimeRange = Effect.fn("QueryEngineService.validateTimeRange")(function* (
+export const validateTimeRange = Effect.fn("QueryEngineService.validateTimeRange")(function* (
 	request: {
 		readonly startTime: string
 		readonly endTime: string
@@ -580,22 +567,59 @@ const validateProductEventsAttributeGrouping = Effect.fn(
 	})
 })
 
+/** A numeric metric aggregates a prop, so it has to be told which one. */
+const validateProductEventsNumericMetric = Effect.fn("QueryEngineService.validateProductEventsNumericMetric")(
+	function* (query: QuerySpec): Effect.fn.Return<void, QueryEngineValidationError> {
+		if (query.source !== "product_events" || (query.kind !== "timeseries" && query.kind !== "breakdown"))
+			return
+		if (!Arr.contains(PRODUCT_EVENTS_NUMERIC_METRICS, query.metric)) return
+		const key = query.filters?.valueAttributeKey
+		if (key !== undefined && Str.trim(key)) return
+		return yield* new QueryEngineValidationError({
+			message: "Invalid product events numeric metric",
+			details: [`metric=${query.metric} requires filters.valueAttributeKey`],
+		})
+	},
+)
+
 const validatePointBudget = Effect.fn("QueryEngineService.validatePointBudget")(function* (
 	request: QueryEngineExecuteRequest,
 	range: TimeRangeBounds,
 ): Effect.fn.Return<void, QueryEngineValidationError> {
-	if (request.query.kind !== "timeseries") return
-	const bucketSeconds = request.query.bucketSeconds ?? computeBucketSeconds(range.startMs, range.endMs)
-	const pointCount = Math.ceil(range.rangeSeconds / bucketSeconds)
-	if (pointCount <= MAX_TIMESERIES_POINTS) return
+	if (request.query.kind === "timeseries") {
+		const bucketSeconds = request.query.bucketSeconds ?? computeBucketSeconds(range.startMs, range.endMs)
+		const pointCount = Math.ceil(range.rangeSeconds / bucketSeconds)
+		if (pointCount <= MAX_TIMESERIES_POINTS) return
 
-	return yield* new QueryEngineValidationError({
-		message: "Timeseries query too expensive",
-		details: [
-			`Requested ${pointCount} points, maximum is ${MAX_TIMESERIES_POINTS}`,
-			"Increase bucketSeconds or reduce the time range",
-		],
-	})
+		return yield* new QueryEngineValidationError({
+			message: "Timeseries query too expensive",
+			details: [
+				`Requested ${pointCount} points, maximum is ${MAX_TIMESERIES_POINTS}`,
+				"Increase bucketSeconds or reduce the time range",
+			],
+		})
+	}
+
+	if (request.query.kind === "sparklines") {
+		const metricCount = new Set(request.query.metricNames).size
+		if (metricCount === 0) return
+		const bucketSeconds = request.query.bucketSeconds ?? computeBucketSeconds(range.startMs, range.endMs)
+		const bucketMs = bucketSeconds * 1000
+		// Match ClickHouse's inclusive [startTime, endTime] bounds + aligned `toStartOfInterval` buckets.
+		const bucketsPerMetric = Math.floor(range.endMs / bucketMs) - Math.floor(range.startMs / bucketMs) + 1
+		const totalPoints = metricCount * bucketsPerMetric
+		if (bucketsPerMetric <= MAX_TIMESERIES_POINTS && totalPoints <= MAX_SPARKLINES_POINTS) return
+
+		return yield* new QueryEngineValidationError({
+			message: "Sparklines query too expensive",
+			details: [
+				bucketsPerMetric > MAX_TIMESERIES_POINTS
+					? `Requested ${bucketsPerMetric} buckets per metric, maximum is ${MAX_TIMESERIES_POINTS}`
+					: `Requested ${totalPoints} total sparkline points (${metricCount} metrics × ${bucketsPerMetric} buckets), maximum is ${MAX_SPARKLINES_POINTS}`,
+				"Increase bucketSeconds, reduce the time range, or request fewer metrics",
+			],
+		})
+	}
 })
 
 const validateListQuery = Effect.fn("QueryEngineService.validateListQuery")(function* (
@@ -615,51 +639,90 @@ const validateListQuery = Effect.fn("QueryEngineService.validateListQuery")(func
 	}
 })
 
+const hasNonEmpty = (values: ReadonlyArray<unknown> | undefined): boolean =>
+	values !== undefined && values.length > 0
+
 /**
  * Whether the query carries a filter narrow enough to keep ClickHouse from
  * scanning the whole partition prefix. Used to reject obviously broad
  * breakdown queries before they hit Tinybird.
  */
 function hasNarrowingFilter(request: QueryEngineExecuteRequest): boolean {
-	if (!("filters" in request.query) || !request.query.filters) return false
-	const filters = request.query.filters as Record<string, unknown>
-	if (
-		filters.serviceName ||
-		filters.spanName ||
-		filters.metricName ||
-		filters.traceId ||
-		filters.spanId ||
-		filters.statusCode ||
-		filters.severity ||
-		filters.search ||
-		filters.minDurationMs !== undefined ||
-		filters.maxDurationMs !== undefined ||
-		filters.minSeverity !== undefined ||
-		filters.errorsOnly !== undefined ||
-		filters.rootOnly
-	) {
-		return true
+	const query = request.query
+	if (!("filters" in query) || !query.filters) return false
+	switch (query.source) {
+		case "traces": {
+			const filters = query.filters
+			return Boolean(
+				filters.serviceName ||
+				filters.spanName ||
+				filters.statusCode ||
+				filters.minDurationMs !== undefined ||
+				filters.maxDurationMs !== undefined ||
+				filters.errorsOnly !== undefined ||
+				filters.rootSpansOnly ||
+				hasNonEmpty(filters.environments) ||
+				hasNonEmpty(filters.serviceNames) ||
+				hasNonEmpty(filters.spanNames) ||
+				hasNonEmpty(filters.namespaces) ||
+				hasNonEmpty(filters.commitShas) ||
+				hasNonEmpty(filters.attributeFilters) ||
+				hasNonEmpty(filters.resourceAttributeFilters),
+			)
+		}
+		case "logs": {
+			const filters = query.filters
+			return Boolean(
+				filters.serviceName ||
+				filters.severity ||
+				filters.traceId ||
+				filters.spanId ||
+				filters.search ||
+				filters.minSeverity !== undefined ||
+				hasNonEmpty(filters.environments) ||
+				hasNonEmpty(filters.serviceNames) ||
+				hasNonEmpty(filters.severities) ||
+				hasNonEmpty(filters.namespaces) ||
+				hasNonEmpty(filters.attributeFilters) ||
+				hasNonEmpty(filters.resourceAttributeFilters),
+			)
+		}
+		case "metrics": {
+			const filters = query.filters
+			return Boolean(
+				filters.metricName.length > 0 ||
+				filters.serviceName ||
+				hasNonEmpty(filters.environments) ||
+				hasNonEmpty(filters.attributeFilters) ||
+				hasNonEmpty(filters.resourceAttributeFilters),
+			)
+		}
+		case "errors": {
+			const filters = query.filters
+			return Boolean(
+				filters.rootOnly ||
+				hasNonEmpty(filters.services) ||
+				hasNonEmpty(filters.deploymentEnvs) ||
+				hasNonEmpty(filters.fingerprintHashes) ||
+				hasNonEmpty(filters.errorLabels) ||
+				hasNonEmpty(filters.serviceVersions),
+			)
+		}
+		case "product_events": {
+			const filters = query.filters
+			return Boolean(
+				hasNonEmpty(filters.eventNames) ||
+				hasNonEmpty(filters.kinds) ||
+				hasNonEmpty(filters.sources) ||
+				hasNonEmpty(filters.hosts) ||
+				hasNonEmpty(filters.pagePaths) ||
+				hasNonEmpty(filters.serviceNames) ||
+				hasNonEmpty(filters.userIds) ||
+				hasNonEmpty(filters.groupIds) ||
+				hasNonEmpty(filters.attributeFilters),
+			)
+		}
 	}
-	const envs = filters.environments
-	if (Arr.isArray(envs) && envs.length > 0) return true
-	const services = filters.services
-	if (Arr.isArray(services) && services.length > 0) return true
-	const serviceNames = filters.serviceNames
-	if (Arr.isArray(serviceNames) && serviceNames.length > 0) return true
-	const spanNames = filters.spanNames
-	if (Arr.isArray(spanNames) && spanNames.length > 0) return true
-	const namespaces = filters.namespaces
-	if (Arr.isArray(namespaces) && namespaces.length > 0) return true
-	const attributeFilters = filters.attributeFilters
-	if (Arr.isArray(attributeFilters) && attributeFilters.length > 0) return true
-	// product_events: any row-side equality narrows the scan the way a service does.
-	for (const key of ["eventNames", "kinds", "sources", "hosts", "pagePaths", "userIds", "groupIds"]) {
-		const values = filters[key]
-		if (Arr.isArray(values) && values.length > 0) return true
-	}
-	const resourceAttributeFilters = filters.resourceAttributeFilters
-	if (Arr.isArray(resourceAttributeFilters) && resourceAttributeFilters.length > 0) return true
-	return false
 }
 
 /**
@@ -675,18 +738,23 @@ const validateBreakdownQuery = Effect.fn("QueryEngineService.validateBreakdownQu
 ): Effect.fn.Return<void, QueryEngineValidationError> {
 	if (request.query.kind !== "breakdown") return
 
-	if (range.rangeSeconds > MAX_BREAKDOWN_RANGE_SECONDS) {
+	const ceiling = maxBreakdownRangeSeconds(request.query.source)
+	if (range.rangeSeconds > ceiling) {
 		return yield* new QueryEngineValidationError({
 			message: "Breakdown query time range too large",
 			details: [
-				`Breakdown queries support a maximum range of ${formatRangeSeconds(MAX_BREAKDOWN_RANGE_SECONDS)}`,
+				`Breakdown queries support a maximum range of ${formatRangeSeconds(ceiling)}`,
 				"Narrow the time range or use a timeseries query for wider trends",
 			],
-			fittingRangeSeconds: MAX_BREAKDOWN_RANGE_SECONDS,
+			fittingRangeSeconds: ceiling,
 		})
 	}
 
-	if (range.rangeSeconds > MAX_UNFILTERED_BREAKDOWN_RANGE_SECONDS && !hasNarrowingFilter(request)) {
+	if (
+		request.query.source !== "product_events" &&
+		range.rangeSeconds > MAX_UNFILTERED_BREAKDOWN_RANGE_SECONDS &&
+		!hasNarrowingFilter(request)
+	) {
 		return yield* new QueryEngineValidationError({
 			message: "Breakdown query too broad without filters",
 			details: [
@@ -772,9 +840,12 @@ function groupAllMetricsTimeSeriesRows<
 	for (const row of rows) {
 		const bucket = normalizeBucket(row.bucket)
 		let series = bucketMap.get(bucket)
-		if (!series) {
+		if (series === undefined) {
 			series = {}
 			bucketMap.set(bucket, series)
+			if (!fillOptions) {
+				bucketOrder.push(bucket)
+			}
 		}
 		series[metricKey("count", row.groupName)] = row.count
 		series[metricKey("avg_duration", row.groupName)] = row.avgDuration
@@ -784,9 +855,6 @@ function groupAllMetricsTimeSeriesRows<
 		series[metricKey("error_rate", row.groupName)] = row.errorRate
 		series[metricKey("apdex", row.groupName)] = row.apdexScore
 		series[metricKey("estimated_span_count", row.groupName)] = row.estimatedSpanCount
-		if (!fillOptions && !bucketOrder.includes(bucket)) {
-			bucketOrder.push(bucket)
-		}
 	}
 
 	if (fillOptions) {
@@ -809,15 +877,18 @@ function groupAllMetricsTimeSeriesRows<
 const executeRangeCeiling = (query: QuerySpec): number =>
 	query.kind === "timeseries" || (query.kind === "facets" && query.source === "services")
 		? MAX_TIMESERIES_RANGE_SECONDS
-		: MAX_QUERY_RANGE_SECONDS
+		: query.kind === "breakdown" && query.source === "product_events"
+			? Math.max(MAX_QUERY_RANGE_SECONDS, maxBreakdownRangeSeconds(query.source))
+			: MAX_QUERY_RANGE_SECONDS
 
-const validateExecute = Effect.fn("QueryEngineService.validateExecute")(function* (
+export const validateExecute = Effect.fn("QueryEngineService.validateExecute")(function* (
 	request: QueryEngineExecuteRequest,
 ): Effect.fn.Return<TimeRangeBounds, QueryEngineValidationError> {
 	const range = yield* validateTimeRange(request, executeRangeCeiling(request.query))
 	yield* validateTraceAttributeFilters(request.query)
 	yield* validateMetricsAttributeFilters(request.query)
 	yield* validateProductEventsAttributeGrouping(request.query)
+	yield* validateProductEventsNumericMetric(request.query)
 	yield* validateLogsAttributeGrouping(request.query)
 	yield* validatePointBudget(request, range)
 	yield* validateListQuery(request, range)
@@ -835,6 +906,7 @@ export const validateEvaluate = Effect.fn("QueryEngineService.validateEvaluate")
 		yield* validateTraceAttributeFilters(request.source.query)
 		yield* validateMetricsAttributeFilters(request.source.query)
 		yield* validateProductEventsAttributeGrouping(request.source.query)
+		yield* validateProductEventsNumericMetric(request.source.query)
 		yield* validateLogsAttributeGrouping(request.source.query)
 	}
 	return range
@@ -967,7 +1039,7 @@ const executeMetricsTimeseriesRows = Effect.fnUntraced(function* <T extends Quer
 		readonly startTime: string
 		readonly endTime: string
 		readonly bucketSeconds: number
-		readonly wholeRange?: boolean
+		readonly wholeRange?: boolean | undefined
 		readonly lookbackSeconds?: number
 	},
 	contexts: { readonly value: string; readonly rate: string },
@@ -1171,7 +1243,8 @@ const applyAlertReducer = (
 /** Map query engine source/scope to the MV's AttributeScope value. */
 function resolveAttributeScope(
 	source: "traces" | "logs" | "metrics" | "product_events",
-	scope?: "span" | "resource",
+	// `user` / `group` are product_events scopes, answered before this is reached.
+	scope?: "span" | "resource" | "user" | "group",
 ): string {
 	if (source === "metrics") return "metric"
 	if (source === "product_events") return "event"
@@ -1179,62 +1252,76 @@ function resolveAttributeScope(
 	return scope === "resource" ? "resource" : "span"
 }
 
-type AttrFilterArray = Array<AttributeFilter>
+const normalizeTracesMatchModes = (matchModes: TracesFilters["matchModes"]) =>
+	matchModes === undefined
+		? undefined
+		: {
+				...(matchModes.serviceName !== undefined
+					? { serviceName: matchModes.serviceName }
+					: undefined),
+				...(matchModes.spanName !== undefined ? { spanName: matchModes.spanName } : undefined),
+				...(matchModes.deploymentEnv !== undefined
+					? { deploymentEnv: matchModes.deploymentEnv }
+					: undefined),
+				...(matchModes.serviceNamespace !== undefined
+					? { serviceNamespace: matchModes.serviceNamespace }
+					: undefined),
+			}
 
-function extractTracesOpts(filters: Record<string, unknown> | undefined) {
+function extractTracesOpts(filters: TracesFilters | undefined) {
 	return {
-		serviceName: filters?.serviceName as string | undefined,
-		spanName: filters?.spanName as string | undefined,
-		serviceNames: filters?.serviceNames as readonly string[] | undefined,
-		spanNames: filters?.spanNames as readonly string[] | undefined,
-		statusCode: filters?.statusCode as "Ok" | "Error" | "Unset" | undefined,
-		rootOnly: filters?.rootSpansOnly as boolean | undefined,
-		errorsOnly: filters?.errorsOnly as boolean | undefined,
-		environments: filters?.environments as string[] | undefined,
-		namespaces: filters?.namespaces as string[] | undefined,
-		commitShas: filters?.commitShas as string[] | undefined,
-		minDurationMs: filters?.minDurationMs as number | undefined,
-		maxDurationMs: filters?.maxDurationMs as number | undefined,
-		matchModes: filters?.matchModes as
-			| {
-					serviceName?: "contains"
-					spanName?: "contains"
-					deploymentEnv?: "contains"
-					serviceNamespace?: "contains"
-			  }
-			| undefined,
-		attributeFilters: filters?.attributeFilters as AttrFilterArray | undefined,
-		resourceAttributeFilters: filters?.resourceAttributeFilters as AttrFilterArray | undefined,
-		groupByAttributeKeys: filters?.groupByAttributeKeys as string[] | undefined,
-		groupByResourceAttributeKey: filters?.groupByResourceAttributeKey as string | undefined,
-		excludedServiceNames: filters?.excludedServiceNames as readonly string[] | undefined,
-		excludedSpanNames: filters?.excludedSpanNames as readonly string[] | undefined,
-		excludedEnvironments: filters?.excludedEnvironments as readonly string[] | undefined,
-		excludedNamespaces: filters?.excludedNamespaces as readonly string[] | undefined,
-		excludedCommitShas: filters?.excludedCommitShas as readonly string[] | undefined,
+		serviceName: filters?.serviceName,
+		spanName: filters?.spanName,
+		serviceNames: filters?.serviceNames,
+		spanNames: filters?.spanNames,
+		statusCode: filters?.statusCode,
+		rootOnly: filters?.rootSpansOnly,
+		errorsOnly: filters?.errorsOnly,
+		environments: filters?.environments,
+		namespaces: filters?.namespaces,
+		commitShas: filters?.commitShas,
+		minDurationMs: filters?.minDurationMs,
+		maxDurationMs: filters?.maxDurationMs,
+		matchModes: normalizeTracesMatchModes(filters?.matchModes),
+		attributeFilters: filters?.attributeFilters,
+		resourceAttributeFilters: filters?.resourceAttributeFilters,
+		groupByAttributeKeys: filters?.groupByAttributeKeys,
+		groupByResourceAttributeKey: filters?.groupByResourceAttributeKey,
+		excludedServiceNames: filters?.excludedServiceNames,
+		excludedSpanNames: filters?.excludedSpanNames,
+		excludedEnvironments: filters?.excludedEnvironments,
+		excludedNamespaces: filters?.excludedNamespaces,
+		excludedCommitShas: filters?.excludedCommitShas,
+		numericAggregation: filters?.numericAggregation,
 	}
 }
+
+/** The row column a traces chart plots: the numeric-attribute value when one is set. */
+const tracesChartField = (
+	metric: keyof typeof tracesMetricFieldMap,
+	numericAggregation: TracesNumericAggregation | undefined,
+) => (numericAggregation === undefined ? tracesMetricFieldMap[metric] : "value")
 
 /**
  * Map TracesFilters to the flat opts format expected by tracesFacetsQuery / tracesDurationStatsQuery.
  * TracesFilters stores http filters as attributeFilters entries; facets opts want them as top-level fields.
  */
-function extractTracesFacetsOpts(filters: Record<string, unknown> | undefined): CH.TracesFacetsOpts {
+function extractTracesFacetsOpts(filters: TracesFilters | undefined): CH.TracesFacetsOpts {
 	// Facet opts take single filters; an `(a OR b)` group has no such shape, so
 	// facet counts ignore it rather than read one member as the whole filter.
 	const attrFilters = Arr.filter(
-		(filters?.attributeFilters ?? []) as AttrFilterArray,
+		filters?.attributeFilters ?? [],
 		(f) => f.or === undefined || f.or.length === 0,
 	)
 	const resFilters = Arr.filter(
-		(filters?.resourceAttributeFilters ?? []) as AttrFilterArray,
+		filters?.resourceAttributeFilters ?? [],
 		(f) => f.or === undefined || f.or.length === 0,
 	)
 
 	// Positive http filters arrive either as a single `equals` or, when the user
 	// ticks several facet values, as one `in` carrying the whole set. Negated
 	// entries are exclusions and must not be read as inclusions here.
-	const isPositiveHttp = (f: AttrFilterArray[number], key: string) => f.key === key && !f.negated
+	const isPositiveHttp = (f: (typeof attrFilters)[number], key: string) => f.key === key && !f.negated
 	const httpMethodFilter = Option.getOrUndefined(
 		Arr.findFirst(attrFilters, (f) => isPositiveHttp(f, "http.method")),
 	)
@@ -1246,24 +1333,21 @@ function extractTracesFacetsOpts(filters: Record<string, unknown> | undefined): 
 	)
 	const customRes = resFilters[0]
 
-	const envs = filters?.environments as string[] | undefined
-	const namespaces = filters?.namespaces as string[] | undefined
-
 	return {
-		serviceName: filters?.serviceName as string | undefined,
-		spanName: filters?.spanName as string | undefined,
-		serviceNames: filters?.serviceNames as readonly string[] | undefined,
-		spanNames: filters?.spanNames as readonly string[] | undefined,
-		hasError: filters?.errorsOnly as boolean | undefined,
-		minDurationMs: filters?.minDurationMs as number | undefined,
-		maxDurationMs: filters?.maxDurationMs as number | undefined,
+		serviceName: filters?.serviceName,
+		spanName: filters?.spanName,
+		serviceNames: filters?.serviceNames,
+		spanNames: filters?.spanNames,
+		hasError: filters?.errorsOnly,
+		minDurationMs: filters?.minDurationMs,
+		maxDurationMs: filters?.maxDurationMs,
 		httpMethod: httpMethodFilter?.mode === "in" ? undefined : httpMethodFilter?.value,
 		httpStatusCode: httpStatusFilter?.mode === "in" ? undefined : httpStatusFilter?.value,
 		httpMethods: httpMethodFilter?.mode === "in" ? httpMethodFilter.values : undefined,
 		httpStatusCodes: httpStatusFilter?.mode === "in" ? httpStatusFilter.values : undefined,
-		deploymentEnvs: envs,
-		namespaces,
-		matchModes: filters?.matchModes as CH.TracesFacetsOpts["matchModes"],
+		deploymentEnvs: filters?.environments,
+		namespaces: filters?.namespaces,
+		matchModes: filters?.matchModes,
 		attributeFilterKey: customAttr?.key,
 		attributeFilterValue: customAttr?.value,
 		attributeFilterValueMatchMode: customAttr?.mode === "contains" ? "contains" : undefined,
@@ -1273,9 +1357,7 @@ function extractTracesFacetsOpts(filters: Record<string, unknown> | undefined): 
 	}
 }
 
-function extractTracesDurationStatsOpts(
-	filters: Record<string, unknown> | undefined,
-): CH.TracesDurationStatsOpts {
+function extractTracesDurationStatsOpts(filters: TracesFilters | undefined): CH.TracesDurationStatsOpts {
 	const facetsOpts = extractTracesFacetsOpts(filters)
 	return {
 		serviceName: facetsOpts.serviceName,
@@ -1377,7 +1459,8 @@ export const makeQueryEngineExecute = <T extends QueryTenant>(warehouse: QueryEn
 			const tracesQuery = request.query
 			const opts = extractTracesOpts(request.query.filters)
 
-			if (tracesQuery.allMetrics) {
+			// The all-metrics series carry no attribute value, so a numeric aggregation takes the single path.
+			if (tracesQuery.allMetrics && opts.numericAggregation === undefined) {
 				const runAllMetrics = (overviewTiers: "hour" | "minute" | undefined) =>
 					executeCHQuery(
 						warehouse,
@@ -1469,7 +1552,7 @@ export const makeQueryEngineExecute = <T extends QueryTenant>(warehouse: QueryEn
 				"tracesTimeseries",
 			)
 
-			const field = tracesMetricFieldMap[tracesQuery.metric]
+			const field = tracesChartField(tracesQuery.metric, opts.numericAggregation)
 			return new QueryEngineExecuteResponse({
 				result: {
 					kind: "timeseries",
@@ -1655,7 +1738,7 @@ export const makeQueryEngineExecute = <T extends QueryTenant>(warehouse: QueryEn
 				"tracesBreakdown",
 			)
 
-			const field = tracesMetricFieldMap[tracesQuery.metric]
+			const field = tracesChartField(tracesQuery.metric, opts.numericAggregation)
 			return new QueryEngineExecuteResponse({
 				result: {
 					kind: "breakdown",
@@ -1923,6 +2006,54 @@ export const makeQueryEngineExecute = <T extends QueryTenant>(warehouse: QueryEn
 			})
 		}
 
+		if (
+			request.query.source === "product_events" &&
+			request.query.kind === "attributeKeys" &&
+			(request.query.scope === "user" || request.query.scope === "group")
+		) {
+			const rows = yield* executeCHQuery(
+				warehouse,
+				tenant,
+				CH.personPropertyKeysQuery({ kind: request.query.scope, limit: request.query.limit }),
+				{ orgId: tenant.orgId },
+				`attributeKeys:${request.query.scope}`,
+				"discovery",
+			)
+			return new QueryEngineExecuteResponse({
+				result: {
+					kind: "attributeKeys",
+					source: "product_events",
+					data: Arr.map(rows, (row) => ({ key: row.key, count: row.ids })),
+				},
+			})
+		}
+
+		if (
+			request.query.source === "product_events" &&
+			request.query.kind === "attributeValues" &&
+			(request.query.scope === "user" || request.query.scope === "group")
+		) {
+			const rows = yield* executeCHQuery(
+				warehouse,
+				tenant,
+				CH.personPropertyValuesQuery({
+					kind: request.query.scope,
+					key: request.query.attributeKey,
+					limit: request.query.limit,
+				}),
+				{ orgId: tenant.orgId },
+				`attributeValues:${request.query.scope}`,
+				"discovery",
+			)
+			return new QueryEngineExecuteResponse({
+				result: {
+					kind: "attributeValues",
+					source: "product_events",
+					data: Arr.map(rows, (row) => ({ value: row.value, count: row.ids })),
+				},
+			})
+		}
+
 		if (request.query.source === "product_events" && request.query.kind === "attributeKeys") {
 			const rows = yield* executeCHQuery(
 				warehouse,
@@ -2022,6 +2153,7 @@ export const makeQueryEngineExecute = <T extends QueryTenant>(warehouse: QueryEn
 							(capabilities) =>
 								CH.tracesFacetsQuery({
 									...opts,
+									attributeIndexMode: attributeIndexMode(capabilities, "traces"),
 									facet,
 									rawOnly:
 										rawOnly ||
@@ -2388,8 +2520,15 @@ export const computeAlertBuckets = Effect.fnUntraced(function* <T extends QueryT
 			// confidence guard and must see rows actually observed. They differ only
 			// under sampling, and only the hourly rollup (which stores no raw count)
 			// falls back to the estimate.
-			const sampleCount = row.spanCount
-			const value = sampleCount > 0 ? tracesAggregateValueForMetric(query.metric, row) : null
+			// A numeric-attribute rule's samples are the spans that carried a value; none is no data.
+			const sampleCount =
+				opts.numericAggregation === undefined ? row.spanCount : Number(row.valueCount ?? 0)
+			const value =
+				sampleCount === 0
+					? null
+					: opts.numericAggregation === undefined
+						? tracesAggregateValueForMetric(query.metric, row)
+						: (row.value ?? null)
 			obs.push({
 				bucket: normalizeBucket(row.bucket),
 				groupKey: row.groupName || ENGINE_UNGROUPED_GROUP_KEY,
@@ -2539,6 +2678,26 @@ const rawSqlRowsToObs = (
 }
 
 /**
+ * A raw alert returns one row per group per window, so the row cap is a series cap over the
+ * range: name how many series fit, and what else frees room.
+ */
+export const rawAlertRowCapDetail = (
+	range: { readonly startTime: string; readonly endTime: string; readonly wholeRange?: boolean },
+	granularitySeconds: number,
+): string => {
+	const spanMs = parseWarehouseDateTime(range.endTime) - parseWarehouseDateTime(range.startTime)
+	// A whole-range read keys every row at the start; otherwise the inclusive end can open one more bucket.
+	const windows =
+		range.wholeRange === true ? 1 : Math.max(1, Math.ceil(spanMs / (granularitySeconds * 1000))) + 1
+	const minutes = granularitySeconds / 60
+	if (windows > MAX_RAW_SQL_RESULT_ROWS) {
+		return `The query returned more than ${MAX_RAW_SQL_RESULT_ROWS} rows: even one series has up to ${windows} ${minutes}-minute windows over this range, so grouping cannot fit it. Use a shorter time range or a longer window_minutes.`
+	}
+	const series = Math.min(MAX_RAW_SQL_ALERT_GROUPS, Math.floor(MAX_RAW_SQL_RESULT_ROWS / windows))
+	return `The query returned more than ${MAX_RAW_SQL_RESULT_ROWS} rows. With one row per group per ${minutes}-minute window (up to ${windows} windows here), at most ${series} series fit: fewer \`group\` values, or none. A query that returns several rows per group and window needs fewer still. A shorter time range or a longer window_minutes also fits more series.`
+}
+
+/**
  * The `raw_sql` arm of {@link computeAlertBuckets}, split out only because it
  * needs its own `makeExecuteRawSql` closure.
  *
@@ -2581,7 +2740,11 @@ const computeRawSqlBuckets = Effect.fnUntraced(function* <T extends QueryTenant>
 			Effect.fail(
 				new QueryEngineValidationError({
 					message: "Invalid raw SQL alert query",
-					details: [error.message],
+					details: [
+						error.message === RAW_SQL_ROW_CAP_MESSAGE
+							? rawAlertRowCapDetail(range, granularitySeconds)
+							: error.message,
+					],
 				}),
 			),
 		),

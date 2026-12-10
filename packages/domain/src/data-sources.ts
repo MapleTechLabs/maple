@@ -13,24 +13,33 @@ export const DATA_SOURCE_KINDS = ["clickhouse", "clerk"] as const
 export const DataSourceKind = Schema.Literals(DATA_SOURCE_KINDS).annotate({
 	identifier: "@maple/DataSourceKind",
 })
-export type DataSourceKind = Schema.Schema.Type<typeof DataSourceKind>
+export type DataSourceKind = typeof DataSourceKind.Type
 
 /** What a source accepts: SQL in one dialect, or a structured resource query (API sources). */
 export const QueryLanguage = Schema.Literals(["sql:clickhouse", "resource"]).annotate({
 	identifier: "@maple/DataSourceQueryLanguage",
 })
-export type QueryLanguage = Schema.Schema.Type<typeof QueryLanguage>
+export type QueryLanguage = typeof QueryLanguage.Type
 
 export const QUERY_LANGUAGE_BY_KIND = {
 	clickhouse: "sql:clickhouse",
 	clerk: "resource",
 } as const satisfies Record<DataSourceKind, QueryLanguage>
 
+/**
+ * Whether a kind's catalog marks fields as personal data, for a form that has no source yet. Each
+ * driver answers the same from its own catalog (`marksPersonalData`), and a test holds them equal.
+ */
+export const MARKS_PERSONAL_DATA_BY_KIND = {
+	clickhouse: false,
+	clerk: true,
+} as const satisfies Record<DataSourceKind, boolean>
+
 export const DataSourceEnvironment = Schema.Literals(["production", "staging", "development", "other"])
-export type DataSourceEnvironment = Schema.Schema.Type<typeof DataSourceEnvironment>
+export type DataSourceEnvironment = typeof DataSourceEnvironment.Type
 
 export const DataSourceStatus = Schema.Literals(["unknown", "ok", "error"])
-export type DataSourceStatus = Schema.Schema.Type<typeof DataSourceStatus>
+export type DataSourceStatus = typeof DataSourceStatus.Type
 
 /** What tools take and models write: `shop-prod`, `clerk-prod`. */
 export const DataSourceName = Schema.String.check(
@@ -38,7 +47,7 @@ export const DataSourceName = Schema.String.check(
 		message: "Use 1 to 63 lowercase letters, digits or dashes, starting with a letter or digit",
 	}),
 )
-export type DataSourceName = Schema.Schema.Type<typeof DataSourceName>
+export type DataSourceName = typeof DataSourceName.Type
 
 export const DataSourceDescription = Schema.String.check(Schema.isMaxLength(500))
 export const DataSourceTag = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(40))
@@ -49,16 +58,16 @@ export const ClickHouseDataSourceConfig = Schema.TaggedStruct("clickhouse", {
 	user: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
 	database: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
 })
-export type ClickHouseDataSourceConfig = Schema.Schema.Type<typeof ClickHouseDataSourceConfig>
+export type ClickHouseDataSourceConfig = typeof ClickHouseDataSourceConfig.Type
 
 /** The Clerk instance type comes from the key: `sk_live_` is production, `sk_test_` development. */
 export const ClerkDataSourceConfig = Schema.TaggedStruct("clerk", {
 	instance: Schema.Literals(["production", "development"]),
 })
-export type ClerkDataSourceConfig = Schema.Schema.Type<typeof ClerkDataSourceConfig>
+export type ClerkDataSourceConfig = typeof ClerkDataSourceConfig.Type
 
 export const DataSourceConfig = Schema.Union([ClickHouseDataSourceConfig, ClerkDataSourceConfig])
-export type DataSourceConfig = Schema.Schema.Type<typeof DataSourceConfig>
+export type DataSourceConfig = typeof DataSourceConfig.Type
 
 /**
  * Where a stored secret is sent: a ClickHouse server's scheme, host and port, or the API itself.
@@ -82,12 +91,12 @@ export const ClerkConnectionInput = Schema.TaggedStruct("clerk", {
 	secretKey: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(512))),
 })
 export const DataSourceConnectionInput = Schema.Union([ClickHouseConnectionInput, ClerkConnectionInput])
-export type DataSourceConnectionInput = Schema.Schema.Type<typeof DataSourceConnectionInput>
+export type DataSourceConnectionInput = typeof DataSourceConnectionInput.Type
 
 export const SqlExternalQuery = Schema.TaggedStruct("sql", {
 	sql: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_RAW_SQL_LENGTH)),
 })
-export type SqlExternalQuery = Schema.Schema.Type<typeof SqlExternalQuery>
+export type SqlExternalQuery = typeof SqlExternalQuery.Type
 
 export const ResourceFilterOp = Schema.Literals([
 	"eq",
@@ -101,24 +110,24 @@ export const ResourceFilterOp = Schema.Literals([
 	/** Binds the field to the dashboard or alert time window; takes no value. */
 	"within_window",
 ])
-export type ResourceFilterOp = Schema.Schema.Type<typeof ResourceFilterOp>
+export type ResourceFilterOp = typeof ResourceFilterOp.Type
 
 export const ResourceScalar = Schema.Union([Schema.String, Schema.Finite, Schema.Boolean])
-export type ResourceScalar = Schema.Schema.Type<typeof ResourceScalar>
+export type ResourceScalar = typeof ResourceScalar.Type
 
 export const ResourceFilter = Schema.Struct({
 	field: Schema.String,
 	op: ResourceFilterOp,
 	value: Schema.optionalKey(Schema.Union([ResourceScalar, Schema.Array(ResourceScalar)])),
 })
-export type ResourceFilter = Schema.Schema.Type<typeof ResourceFilter>
+export type ResourceFilter = typeof ResourceFilter.Type
 
 export const ResourceMeasure = Schema.Struct({
 	fn: Schema.Literals(["count", "count_distinct", "sum", "avg", "min", "max"]),
 	/** Required for every fn but `count`. */
 	field: Schema.optionalKey(Schema.String),
 })
-export type ResourceMeasure = Schema.Schema.Type<typeof ResourceMeasure>
+export type ResourceMeasure = typeof ResourceMeasure.Type
 
 export const ResourceGroupBy = Schema.Struct({
 	/** A timestamp field, bucketed by the query's granularity. */
@@ -126,7 +135,7 @@ export const ResourceGroupBy = Schema.Struct({
 	/** One categorical field. */
 	field: Schema.optionalKey(Schema.String),
 })
-export type ResourceGroupBy = Schema.Schema.Type<typeof ResourceGroupBy>
+export type ResourceGroupBy = typeof ResourceGroupBy.Type
 
 export const ResourceOrderBy = Schema.Struct({
 	field: Schema.String,
@@ -150,12 +159,12 @@ export const ResourceExternalQuery = Schema.TaggedStruct("resource", {
 		),
 	),
 })
-export type ResourceExternalQuery = Schema.Schema.Type<typeof ResourceExternalQuery>
+export type ResourceExternalQuery = typeof ResourceExternalQuery.Type
 
 export const ExternalQuery = Schema.Union([SqlExternalQuery, ResourceExternalQuery]).annotate({
 	identifier: "@maple/ExternalQuery",
 })
-export type ExternalQuery = Schema.Schema.Type<typeof ExternalQuery>
+export type ExternalQuery = typeof ExternalQuery.Type
 
 export const CatalogFieldType = Schema.Literals([
 	"string",
@@ -165,7 +174,7 @@ export const CatalogFieldType = Schema.Literals([
 	"json",
 	"unknown",
 ])
-export type CatalogFieldType = Schema.Schema.Type<typeof CatalogFieldType>
+export type CatalogFieldType = typeof CatalogFieldType.Type
 
 /** What an API field supports. `server` filters are pushed into the API call; `client` ones are applied after fetching. */
 export const CatalogFieldCapabilities = Schema.Struct({
@@ -174,7 +183,7 @@ export const CatalogFieldCapabilities = Schema.Struct({
 	group: Schema.Boolean,
 	measure: Schema.Boolean,
 })
-export type CatalogFieldCapabilities = Schema.Schema.Type<typeof CatalogFieldCapabilities>
+export type CatalogFieldCapabilities = typeof CatalogFieldCapabilities.Type
 
 export const CatalogField = Schema.Struct({
 	name: Schema.String,
@@ -186,10 +195,10 @@ export const CatalogField = Schema.Struct({
 	capabilities: Schema.optionalKey(CatalogFieldCapabilities),
 	sampleValues: Schema.optionalKey(Schema.Array(Schema.String)),
 })
-export type CatalogField = Schema.Schema.Type<typeof CatalogField>
+export type CatalogField = typeof CatalogField.Type
 
 export const CatalogEntryKind = Schema.Literals(["table", "view", "resource"])
-export type CatalogEntryKind = Schema.Schema.Type<typeof CatalogEntryKind>
+export type CatalogEntryKind = typeof CatalogEntryKind.Type
 
 export const CatalogEntry = Schema.Struct({
 	/** `database.table` for SQL sources, the resource name for API sources. */
@@ -201,13 +210,13 @@ export const CatalogEntry = Schema.Struct({
 	timeField: Schema.optionalKey(Schema.String),
 	fields: Schema.Array(CatalogField),
 })
-export type CatalogEntry = Schema.Schema.Type<typeof CatalogEntry>
+export type CatalogEntry = typeof CatalogEntry.Type
 
 export const CatalogExample = Schema.Struct({
 	title: Schema.String,
 	query: ExternalQuery,
 })
-export type CatalogExample = Schema.Schema.Type<typeof CatalogExample>
+export type CatalogExample = typeof CatalogExample.Type
 
 /** What a driver reports about a source: its tables or resources, and worked examples. */
 export interface SourceCatalog {
@@ -232,13 +241,13 @@ export const QueryPlanSummary = Schema.Union([
 		description: Schema.String,
 	}),
 ])
-export type QueryPlanSummary = Schema.Schema.Type<typeof QueryPlanSummary>
+export type QueryPlanSummary = typeof QueryPlanSummary.Type
 
 export const DataSourceColumn = Schema.Struct({
 	name: Schema.String,
 	type: CatalogFieldType,
 })
-export type DataSourceColumn = Schema.Schema.Type<typeof DataSourceColumn>
+export type DataSourceColumn = typeof DataSourceColumn.Type
 
 export const DataSourceTable = Schema.Struct({
 	columns: Schema.Array(DataSourceColumn),
@@ -246,7 +255,7 @@ export const DataSourceTable = Schema.Struct({
 	/** True when the row cap cut the result. */
 	truncated: Schema.Boolean,
 })
-export type DataSourceTable = Schema.Schema.Type<typeof DataSourceTable>
+export type DataSourceTable = typeof DataSourceTable.Type
 
 export const DataSourceQueryResult = Schema.Struct({
 	...DataSourceTable.fields,
@@ -255,7 +264,7 @@ export const DataSourceQueryResult = Schema.Struct({
 	/** Present for `explain` runs, which plan without executing. */
 	executed: Schema.Boolean,
 })
-export type DataSourceQueryResult = Schema.Schema.Type<typeof DataSourceQueryResult>
+export type DataSourceQueryResult = typeof DataSourceQueryResult.Type
 
 export const DataSourceTestResult = Schema.Struct({
 	ok: Schema.Boolean,
@@ -264,7 +273,7 @@ export const DataSourceTestResult = Schema.Struct({
 	warnings: Schema.Array(Schema.String),
 	error: Schema.optionalKey(Schema.String),
 })
-export type DataSourceTestResult = Schema.Schema.Type<typeof DataSourceTestResult>
+export type DataSourceTestResult = typeof DataSourceTestResult.Type
 
 /** No source by that id or name in this org (or it is hidden from agents). */
 export class DataSourceNotFoundError extends Schema.TaggedError<DataSourceNotFoundError>()(
@@ -327,6 +336,20 @@ export class DataSourceRateLimitedError extends Schema.TaggedError<DataSourceRat
 	{
 		message: Schema.String,
 		retryAfterSeconds: Schema.optionalKey(Schema.Number),
+		/**
+		 * `maple` when Maple refused before calling: its own cap, or a wait the source asked for.
+		 * `source` is the source's own answer (absent reads the same), the only kind that starts a wait.
+		 */
+		limitedBy: Schema.optionalKey(Schema.Literals(["source", "maple"])),
+	},
+) {}
+
+/** The caller's role may not run queries on connected data sources. */
+export class DataSourceForbiddenError extends Schema.TaggedError<DataSourceForbiddenError>()(
+	"@maple/data-sources/Forbidden",
+	{
+		message: Schema.String,
+		permission: Schema.String,
 	},
 ) {}
 
@@ -359,6 +382,8 @@ export const ExternalDataSourceDocument = Schema.Struct({
 	tags: Schema.Array(Schema.String),
 	agentAccess: Schema.Boolean,
 	agentPii: Schema.Boolean,
+	/** Whether this kind of source marks fields as personal data; without it `agentPii` withholds nothing. */
+	supportsPiiRedaction: Schema.Boolean,
 	config: DataSourceConfig,
 	/** Whether a password or key is stored; `secretHint` is null for short secrets even when one is. */
 	hasSecret: Schema.Boolean,
@@ -375,7 +400,7 @@ export const ExternalDataSourceDocument = Schema.Struct({
 	createdAt: Schema.Number,
 	updatedAt: Schema.Number,
 })
-export type ExternalDataSourceDocument = Schema.Schema.Type<typeof ExternalDataSourceDocument>
+export type ExternalDataSourceDocument = typeof ExternalDataSourceDocument.Type
 
 export const CreateExternalDataSourceInput = Schema.Struct({
 	name: DataSourceName,
@@ -386,7 +411,7 @@ export const CreateExternalDataSourceInput = Schema.Struct({
 	agentPii: Schema.optionalKey(Schema.Boolean),
 	connection: DataSourceConnectionInput,
 })
-export type CreateExternalDataSourceInput = Schema.Schema.Type<typeof CreateExternalDataSourceInput>
+export type CreateExternalDataSourceInput = typeof CreateExternalDataSourceInput.Type
 
 /** Every key optional; `connection` must keep the source's kind. */
 export const UpdateExternalDataSourceInput = Schema.Struct({
@@ -398,7 +423,7 @@ export const UpdateExternalDataSourceInput = Schema.Struct({
 	agentPii: Schema.optionalKey(Schema.Boolean),
 	connection: Schema.optionalKey(DataSourceConnectionInput),
 })
-export type UpdateExternalDataSourceInput = Schema.Schema.Type<typeof UpdateExternalDataSourceInput>
+export type UpdateExternalDataSourceInput = typeof UpdateExternalDataSourceInput.Type
 
 /**
  * Admin curation of one catalog entry; survives catalog refreshes. `null` goes back to what the
@@ -412,7 +437,7 @@ export const UpdateCatalogEntryInput = Schema.Struct({
 		Schema.Record(Schema.String, Schema.String.check(Schema.isMaxLength(300))),
 	),
 })
-export type UpdateCatalogEntryInput = Schema.Schema.Type<typeof UpdateCatalogEntryInput>
+export type UpdateCatalogEntryInput = typeof UpdateCatalogEntryInput.Type
 
 /** One catalog entry as `describe` and the UI show it, with admin curation applied. */
 export const CatalogEntryView = Schema.Struct({
@@ -421,7 +446,7 @@ export const CatalogEntryView = Schema.Struct({
 	/** The time field the source reported, before any admin override; the UI offers it back. */
 	detectedTimeField: Schema.optionalKey(Schema.String),
 })
-export type CatalogEntryView = Schema.Schema.Type<typeof CatalogEntryView>
+export type CatalogEntryView = typeof CatalogEntryView.Type
 
 /** A `search` hit: where data matching the words lives. */
 export const DataSourceSearchHit = Schema.Struct({
@@ -434,4 +459,4 @@ export const DataSourceSearchHit = Schema.Struct({
 	reason: Schema.String,
 	score: Schema.Number,
 })
-export type DataSourceSearchHit = Schema.Schema.Type<typeof DataSourceSearchHit>
+export type DataSourceSearchHit = typeof DataSourceSearchHit.Type

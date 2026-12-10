@@ -187,4 +187,32 @@ describe("makeExecuteBatcher", () => {
 				expect(Arr.some(exits, Exit.hasInterrupts)).toBe(false)
 			}),
 		))
+
+	test("a query whose caller is interrupted inside the window is never sent", () =>
+		run(
+			Effect.gen(function* () {
+				const { batches, send } = yield* recording()
+				const batcher = yield* makeExecuteBatcher(send, WINDOW_MS)
+				const superseded = yield* Effect.forkChild(batcher.enqueue(request(0)))
+				yield* TestClock.adjust("5 millis")
+				yield* Fiber.interrupt(superseded)
+				yield* TestClock.adjust(`${WINDOW_MS} millis`)
+				expect(yield* Ref.get(batches)).toEqual([])
+			}),
+		))
+
+	test("an interrupted caller leaves its siblings in the batch", () =>
+		run(
+			Effect.gen(function* () {
+				const { batches, send } = yield* recording()
+				const batcher = yield* makeExecuteBatcher(send, WINDOW_MS)
+				const superseded = yield* Effect.forkChild(batcher.enqueue(request(0)))
+				const kept = yield* Effect.forkChild(batcher.enqueue(request(1)))
+				yield* TestClock.adjust("5 millis")
+				yield* Fiber.interrupt(superseded)
+				yield* TestClock.adjust(`${WINDOW_MS} millis`)
+				expect(countOf(yield* Fiber.join(kept))).toEqual({ total: 0 })
+				expect(yield* Ref.get(batches)).toEqual([1])
+			}),
+		))
 })

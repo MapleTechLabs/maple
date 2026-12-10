@@ -1,13 +1,14 @@
 ---
-title: "Kubernetes infrastructure"
-description: "Deploy Maple's Kubernetes infrastructure collector with Helm to stream host, kubelet and cluster metrics, and wire the service map's Infrastructure tab to your workloads."
+title: "Kubernetes infrastructure monitoring"
+description: "Deploy Maple's Kubernetes OpenTelemetry collector via Helm, Terraform, or Alchemy for node, pod, and cluster metrics plus service map links."
 group: "Infrastructure"
 order: 2
+navLabel: "Kubernetes"
 ---
 
 The `maple-k8s-infra` Helm chart collects host, kubelet and cluster metrics from your Kubernetes cluster over OpenTelemetry and sends them to Maple. Once it runs, the **Infrastructure** pages list your nodes, pods and workloads, and each service on the service map gains a pod-count badge and an Infrastructure tab.
 
-Running plain Docker hosts instead of, or alongside, Kubernetes? See [Docker infrastructure](/docs/infrastructure/docker). A single-container agent covers per-container metrics and logs. For hosts outside Kubernetes, see [Hosts](/docs/infrastructure/hosts).
+If you run plain Docker hosts instead of, or alongside, Kubernetes, see [Docker infrastructure](/docs/infrastructure/docker). A single-container agent covers per-container metrics and logs. For hosts outside Kubernetes, see [Hosts](/docs/infrastructure/hosts).
 
 The chart uses a split-collector architecture:
 
@@ -24,7 +25,7 @@ All signals are exported over OTLP HTTP to Maple's ingest gateway, which authent
 
 ## Install
 
-The install script creates the namespace and the ingest-key Secret and runs Helm for you. It prints your active `kubectl` context before it installs. Piped from `curl`, the script cannot read an answer to its confirmation prompt, so the command sets `MAPLE_INSTALL_YES=1`. Check that `kubectl config current-context` points at the right cluster first:
+The install script creates the namespace and the ingest-key Secret and runs Helm for you. It prints your active `kubectl` context before it installs. When piped from `curl`, the script cannot read an answer to its confirmation prompt, so the command sets `MAPLE_INSTALL_YES=1`. Check that `kubectl config current-context` points at the right cluster first:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/MapleTechLabs/maple/main/deploy/k8s-infra/install.sh | \
@@ -41,7 +42,7 @@ curl -fsSLO https://raw.githubusercontent.com/MapleTechLabs/maple/main/deploy/k8
 MAPLE_INGEST_KEY=YOUR_INGEST_KEY MAPLE_CLUSTER_NAME=production bash install.sh
 ```
 
-Prefer Helm directly? Install the published OCI chart:
+To use Helm directly, install the published OCI chart:
 
 ```bash
 helm upgrade --install maple-k8s-infra \
@@ -94,6 +95,70 @@ With Helm, add:
 
 The command on **Infrastructure → Hosts → Add host → Kubernetes** includes this flag when your organization is in the EU region.
 
+## Install with Terraform or Alchemy
+
+The **Install a collector** dialog's **Kubernetes** tab has an **Install with** toggle: **Helm**, **Alchemy** or **Terraform**. Alchemy and Terraform each give you a file to save (without your key) and a command to deploy it that carries your key. Both install the same `maple-k8s-infra` chart, pinned to version `0.6.0`, into the `maple` namespace, and both target your current `kubectl` context. Copy the snippets from the dialog: they include the EU endpoint when your organization needs it.
+
+The dialog's deploy commands put the key on the command line, so your shell history keeps it. The commands below read it with `read -rs` instead, which does not echo it or save it to history. Paste the key when the shell waits for input.
+
+Both leave pod auto-instrumentation off (`autoInstrumentation.enabled=false` and `autoInstrumentation.operator.enabled=false`), so the [Service map Infrastructure tab](#service-map-infrastructure-tab) env-var injection is not available. The collectors are unaffected. The chart's `Instrumentation` resource fails a first install before the operator's CRDs exist, and Alchemy renders charts without the Helm install hooks the operator needs. Use the Helm command if you want auto-instrumentation.
+
+### Terraform
+
+`maple.tf` uses the `hashicorp/helm` provider (`~> 3.0`) and a `helm_release`:
+
+```hcl
+resource "helm_release" "maple_k8s_infra" {
+  name             = "maple-k8s-infra"
+  repository       = "oci://ghcr.io/mapletechlabs/charts"
+  chart            = "maple-k8s-infra"
+  version          = "0.6.0"
+  namespace        = "maple"
+  create_namespace = true
+
+  values = [yamlencode({
+    global              = { clusterName = "production" }
+    autoInstrumentation = { enabled = false, operator = { enabled = false } }
+  })]
+
+  set_sensitive = [{
+    name  = "maple.ingestKey.value"
+    value = var.maple_ingest_key
+  }]
+}
+```
+
+The file in the dialog also declares the `helm` provider and the `kubeconfig`, `kube_context` and `maple_ingest_key` variables. The apply command writes your kubeconfig path and current context to `maple.auto.tfvars` on the first run and leaves it alone after that, so later plans and destroys reach the same cluster. Install into another cluster from its own directory and state.
+
+```bash
+test -f maple.auto.tfvars || { context="$(kubectl config current-context)" &&
+  printf 'kubeconfig = "%s"\nkube_context = "%s"\n' "${KUBECONFIG:-$HOME/.kube/config}" "$context" > maple.auto.tfvars; }
+read -rs TF_VAR_maple_ingest_key && export TF_VAR_maple_ingest_key
+terraform init && terraform apply
+```
+
+The state file holds the ingest key. Keep `terraform.tfstate` out of git, or use an encrypted backend.
+
+### Alchemy
+
+`maple.ts` is an Alchemy stack with one `Kubernetes.HelmChart` from `@alchemy.run/kubernetes`. It is written for Alchemy `2.0.0-beta.87` and needs the `helm` CLI:
+
+```bash
+bun add alchemy@2.0.0-beta.87 @alchemy.run/kubernetes@2.0.0-beta.87 effect@^4.1.4
+```
+
+The stack reads the key from `MAPLE_INGEST_KEY` and the kubeconfig context from `KUBE_CONTEXT`. If `KUBECONFIG` is set, it must name a single file, the one that defines that context. The deploy command sets the context, creates the `maple` namespace and deploys:
+
+```bash
+export KUBE_CONTEXT="$(kubectl config current-context)"
+kubectl --context "$KUBE_CONTEXT" create namespace maple --dry-run=client -o yaml \
+  | kubectl --context "$KUBE_CONTEXT" apply -f -
+read -rs MAPLE_INGEST_KEY && export MAPLE_INGEST_KEY
+bunx alchemy deploy maple.ts --stage maple
+```
+
+The stack remembers the kubeconfig file and context, so a later destroy reaches the same cluster. The namespace is made by the deploy command, not the stack, so a destroy leaves it in place. Alchemy's state keeps the ingest key: keep `.alchemy/` private.
+
 ## What gets collected
 
 Enabled by default:
@@ -142,7 +207,9 @@ kubectl rollout restart deployment -n shop
 
 The chart bundles the OpenTelemetry Operator and an `Instrumentation/maple-default` resource. It injects downward-API environment variables: `OTEL_EXPORTER_OTLP_ENDPOINT`, and the pod IP, UID, name, namespace and node in `OTEL_RESOURCE_ATTRIBUTES`. Your app's OpenTelemetry SDK reads those on startup. The agent's `k8sattributes` processor then adds `k8s.deployment.name`, `k8s.statefulset.name` or `k8s.daemonset.name` to each span, which joins `service.name` to its workload.
 
-**This only injects environment variables. It does not add an SDK to your app.** Your service must already emit OTLP spans, and its SDK must read the standard `OTEL_*` variables. Most auto-instrumentation agents and Maple's SDKs do. To opt many namespaces in at install time, list them under `autoInstrumentation.instrumentation.autoInstrumentNamespaces` instead of annotating each one.
+**This only injects environment variables. It does not add an SDK to your app.** Your service must already emit OTLP spans, and its SDK must read the standard `OTEL_*` variables. Most auto-instrumentation agents and Maple's SDKs do.
+
+To opt many namespaces in at install time, list them under `autoInstrumentation.instrumentation.autoInstrumentNamespaces` instead of annotating each one.
 
 ## Per-cloud notes
 
@@ -157,10 +224,10 @@ The chart bundles the OpenTelemetry Operator and an `Instrumentation/maple-defau
 ## Troubleshooting
 
 - **No hosts or pods after a few minutes.** Confirm both workloads are `Ready` and look for `k8sattributes` or exporter errors in `kubectl -n maple logs -l app.kubernetes.io/component=agent`.
-- **Empty Infrastructure tab on a service.** The namespace annotation wasn't applied or the pods weren't restarted, or your SDK ignores `OTEL_*` env vars. Verify with `kubectl exec -n <ns> <pod> -- env | grep OTEL`.
+- **Empty Infrastructure tab on a service.** The namespace annotation wasn't applied, the pods weren't restarted, or your SDK ignores `OTEL_*` env vars. Verify with `kubectl exec -n <ns> <pod> -- env | grep OTEL`.
 - **Operator webhook crash-looping.** This is usually a certificate issue. Switch to cert-manager with `opentelemetryOperator.admissionWebhooks.certManager.enabled=true` if your cluster requires it.
 
-Already running the OpenTelemetry Operator yourself? Set `autoInstrumentation.operator.enabled=false`. The `Instrumentation` resource still renders, so you can apply it to your own setup.
+If you already run the OpenTelemetry Operator yourself, set `autoInstrumentation.operator.enabled=false`. The `Instrumentation` resource still renders, so you can apply it to your own setup.
 
 ## Uninstall
 

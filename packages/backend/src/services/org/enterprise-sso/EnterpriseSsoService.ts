@@ -2,6 +2,7 @@ import { customerHasFlag, ENTERPRISE_SCIM_FEATURE_ID, ENTERPRISE_SSO_FEATURE_ID 
 import {
 	EnterpriseSsoConflictError,
 	EnterpriseSsoDocument,
+	EnterpriseSsoDomainProofError,
 	EnterpriseSsoInvalidError,
 	EnterpriseSsoNotEntitledError,
 	EnterpriseSsoNotFoundError,
@@ -49,7 +50,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Hex from "effect/encoding/Hex"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
-import type { ClerkRequestError } from "@maple/backend/services/auth/clerk-request"
+import type { ClerkRequestError } from "@maple/auth"
 import { BillingCustomerResolver } from "@maple/backend/services/billing/BillingCustomerResolver"
 import { ensureOk, readCustomerCached } from "@maple/backend/services/billing/autumn-client"
 import { AutumnClient } from "@maple/backend/services/billing/autumn-http"
@@ -59,7 +60,7 @@ import {
 	type ClerkSsoConnectionInput,
 	type ClerkSsoDirectory,
 } from "./ClerkSsoGateway"
-import { DnsTxtResolver } from "./DnsTxtResolver"
+import { DnsTxtResolver } from "@maple/backend/platform/DnsTxtResolver"
 
 type Entitlement = "entitled" | "not_entitled" | "unknown"
 /** Which add-on a write needs. */
@@ -80,6 +81,7 @@ export type SsoWriteError =
 	| EnterpriseSsoNotEntitledError
 	| EnterpriseSsoInvalidError
 	| EnterpriseSsoConflictError
+	| EnterpriseSsoDomainProofError
 	| EnterpriseSsoNotFoundError
 
 const decodeIso = Schema.decodeUnknownSync(IsoDateTimeString)
@@ -108,12 +110,18 @@ const orEmpty = <A>(effect: Effect.Effect<ReadonlyArray<A>, ClerkRequestError>) 
 		),
 	)
 
+/** The identity provider's domain record a verify uses, and whether that verify created it. */
+interface ProviderRecord {
+	readonly id: string
+	readonly owned: boolean
+}
+
 /** Best-effort undo of a Clerk object Maple failed to record; a failure is logged, never raised. */
 const undo = (what: string, effect: Effect.Effect<void, ClerkRequestError>) =>
 	effect.pipe(
 		Effect.tapError((error) =>
 			Effect.logError(`Could not undo the Clerk ${what} Maple failed to record`).pipe(
-				Effect.annotateLogs({ operation: error.operation, error: error.message }),
+				Effect.annotateLogs({ error: error.message }),
 			),
 		),
 		Effect.ignore,
@@ -140,16 +148,37 @@ const fromClerk = (error: ClerkRequestError): SsoWriteError => {
 		case 404:
 			return new EnterpriseSsoNotFoundError({ message: error.message })
 		default:
-			return new EnterpriseSsoUnavailableError({ message: `${error.operation}: ${error.message}` })
+			return new EnterpriseSsoUnavailableError({ message: `Clerk: ${error.message}` })
 	}
 }
 
 const unavailable = (error: ClerkRequestError) =>
-	new EnterpriseSsoUnavailableError({ message: `${error.operation}: ${error.message}` })
+	new EnterpriseSsoUnavailableError({ message: `Clerk: ${error.message}` })
 
 /** Okta and Entra get Clerk's guided SCIM flavour; everything else pushes as a custom SCIM 2.0 client. */
 const directoryProviderFor = (provider: string): "okta" | "entra" | "custom" =>
 	provider === "saml_okta" ? "okta" : provider === "saml_microsoft" ? "entra" : "custom"
+
+/**
+ * True when an edit changes nothing but the SAML certificate or IdP metadata, or the OIDC client
+ * secret: the one edit an organization can still make after its add-on ended.
+ */
+const replacesCredentialsOnly = (current: ClerkSsoConnection, request: SsoConnectionRequest): boolean => {
+	const domains = Arr.dedupe(Arr.map(request.domains, normalizeDomain))
+	const sameDomains =
+		domains.length === current.domains.length &&
+		Arr.every(domains, (d) => Arr.contains(current.domains, d))
+	if (Str.trim(request.name) !== current.name || !sameDomains) return false
+	const { saml, oidc } = request
+	const samlKept =
+		saml === undefined ||
+		((saml.ssoUrl === undefined || saml.ssoUrl === current.saml?.idpSsoUrl) &&
+			(saml.entityId === undefined || saml.entityId === current.saml?.idpEntityId))
+	const oidcKept =
+		oidc === undefined ||
+		(oidc.discoveryUrl === current.oidc?.discoveryUrl && oidc.clientId === current.oidc?.clientId)
+	return samlKept && oidcKept
+}
 
 export interface DirectoryGroupEvent {
 	readonly directoryId: string
@@ -161,6 +190,11 @@ export interface DirectoryGroupEvent {
 
 export interface EnterpriseSsoServiceApi {
 	readonly get: (orgId: OrgId) => Effect.Effect<EnterpriseSsoDocument, EnterpriseSsoUnavailableError>
+	/**
+	 * The state a reader without `sso:manage` may see: the domains, whether an IdP is connected and
+	 * required, and whether SCIM runs. No IdP or service provider values, endpoint, groups or people.
+	 */
+	readonly getSummary: (orgId: OrgId) => Effect.Effect<EnterpriseSsoDocument, EnterpriseSsoUnavailableError>
 	readonly addDomain: (
 		orgId: OrgId,
 		userId: UserId,
@@ -188,6 +222,11 @@ export interface EnterpriseSsoServiceApi {
 		enforced: boolean,
 	) => Effect.Effect<EnterpriseSsoDocument, SsoWriteError>
 	readonly deleteConnection: (orgId: OrgId) => Effect.Effect<EnterpriseSsoDocument, SsoWriteError>
+	/**
+	 * Deletes the Clerk connection and SCIM directory of an organization that is being deleted, so
+	 * nothing keeps claiming its domains. Nothing configured is success; a Clerk failure is raised.
+	 */
+	readonly removeForDeletedOrganization: (orgId: OrgId) => Effect.Effect<void, SsoWriteError>
 	readonly createDirectory: (orgId: OrgId) => Effect.Effect<ScimTokenIssued, SsoWriteError>
 	readonly rotateDirectoryToken: (orgId: OrgId) => Effect.Effect<ScimTokenIssued, SsoWriteError>
 	readonly setDirectoryState: (
@@ -207,6 +246,14 @@ export interface EnterpriseSsoServiceApi {
 		orgId: OrgId,
 		userId: UserId,
 	) => Effect.Effect<EnterpriseSsoDocument, SsoWriteError>
+	/**
+	 * Takes someone who left the organization off its bypass list. Not listed is success, and an
+	 * entry another organization's connection also serves stays, as in `removeBypassUser`.
+	 */
+	readonly removeFormerMemberBypass: (
+		orgId: OrgId,
+		userId: UserId,
+	) => Effect.Effect<"removed" | "not_listed" | "kept", EnterpriseSsoUnavailableError>
 	/**
 	 * Applies a `directoryGroup.*` webhook. `not_here` when no org in this region owns the directory:
 	 * each region receives every event and only the home region holds the row.
@@ -239,13 +286,7 @@ export class EnterpriseSsoService extends Context.Service<EnterpriseSsoService, 
 			const entitlements = (orgId: OrgId): Effect.Effect<Entitlements> => {
 				const all = (state: Entitlement): Entitlements => ({ sso: state, scim: state })
 				return billingCustomers.customerFor(orgId).pipe(
-					Effect.flatMap((customerId) =>
-						readCustomerCached(
-							edgeCache,
-							customerId,
-							autumn.getOrCreateCustomer(customerId, { expand: ["subscriptions.plan"] }),
-						),
-					),
+					Effect.flatMap((customerId) => readCustomerCached(edgeCache, autumn, customerId)),
 					Effect.flatMap(({ result }) => ensureOk(result)),
 					Effect.map((customer): Entitlements => ({
 						sso: customerHasFlag(customer, ADD_ON_FEATURES.sso) ? "entitled" : "not_entitled",
@@ -267,18 +308,22 @@ export class EnterpriseSsoService extends Context.Service<EnterpriseSsoService, 
 				)
 			}
 
-			/** Every write starts here: Clerk mode, and the org holds the add-on the write needs. */
+			const requireClerk = clerk.available
+				? Effect.void
+				: Effect.fail(
+						new EnterpriseSsoInvalidError({
+							message:
+								"Single sign-on needs Maple's hosted sign-in; this deployment runs without it.",
+						}),
+					)
+
+			/** Every set-up write starts here: Clerk mode, and the org holds the add-on the write needs. */
 			const requireEntitled = Effect.fn("EnterpriseSsoService.requireEntitled")(function* (
 				orgId: OrgId,
 				addOn: AddOn,
 			) {
 				yield* Effect.annotateCurrentSpan({ "maple.sso.add_on": addOn })
-				if (!clerk.available) {
-					return yield* new EnterpriseSsoInvalidError({
-						message:
-							"Single sign-on needs Maple's hosted sign-in; this deployment runs without it.",
-					})
-				}
+				yield* requireClerk
 				const state = (yield* entitlements(orgId))[addOn]
 				if (state === "not_entitled") {
 					return yield* new EnterpriseSsoNotEntitledError({ message: ADD_ON_REFUSALS[addOn] })
@@ -365,6 +410,22 @@ export class EnterpriseSsoService extends Context.Service<EnterpriseSsoService, 
 				})
 			}
 
+			/** The connection's state alone: its name, domains and whether it is required. */
+			const toConnectionSummary = (c: ClerkSsoConnection) =>
+				new SsoConnectionDocument({
+					...toConnectionDocument(c),
+					acsUrl: null,
+					spEntityId: null,
+					spMetadataUrl: null,
+					idpMetadataUrl: null,
+					idpSsoUrl: null,
+					idpEntityId: null,
+					idpCertificateExpiresAt: null,
+					oidcDiscoveryUrl: null,
+					oidcClientId: null,
+					oidcRedirectUri: null,
+				})
+
 			const toDirectoryDocument = (d: ClerkSsoDirectory) =>
 				new ScimDirectoryDocument({
 					endpointUrl: d.endpoint_url,
@@ -373,8 +434,20 @@ export class EnterpriseSsoService extends Context.Service<EnterpriseSsoService, 
 					createdAt: iso(d.created_at),
 				})
 
-			const get = Effect.fn("EnterpriseSsoService.get")(function* (orgId: OrgId) {
-				yield* Effect.annotateCurrentSpan({ orgId })
+			const toDirectorySummary = (d: ClerkSsoDirectory) =>
+				new ScimDirectoryDocument({
+					enabled: d.enabled,
+					paused: d.paused,
+					createdAt: iso(d.created_at),
+				})
+
+			// A summary never asks Clerk or the database for mappings, groups or the bypass list.
+			const read = Effect.fn("EnterpriseSsoService.read")(function* (
+				orgId: OrgId,
+				scope: "full" | "summary",
+			) {
+				const full = scope === "full"
+				yield* Effect.annotateCurrentSpan({ orgId, "maple.sso.read_scope": scope })
 				const [domains, row, entitled] = yield* Effect.all(
 					[loadDomains(orgId), loadConnectionRow(orgId), entitlements(orgId)],
 					{ concurrency: "unbounded" },
@@ -396,11 +469,13 @@ export class EnterpriseSsoService extends Context.Service<EnterpriseSsoService, 
 									clerkDirectoryId === null
 										? Effect.succeed(Option.none<ClerkSsoDirectory>())
 										: orMissing(clerk.getDirectory(clerkDirectoryId)),
-									clerkDirectoryId === null
+									clerkDirectoryId === null || !full
 										? Effect.succeed([])
 										: clerk.listRoleMappings(clerkDirectoryId).pipe(orEmpty),
-									clerk.listBypassUsers(clerkConnectionId).pipe(orEmpty),
-									clerkDirectoryId === null
+									full
+										? clerk.listBypassUsers(clerkConnectionId).pipe(orEmpty)
+										: Effect.succeed([]),
+									clerkDirectoryId === null || !full
 										? Effect.succeed([])
 										: dbExecute((db) =>
 												db.run(
@@ -416,7 +491,7 @@ export class EnterpriseSsoService extends Context.Service<EnterpriseSsoService, 
 								],
 								{ concurrency: "unbounded" },
 							).pipe(
-								Effect.catchTag("@maple/backend/services/auth/ClerkRequestError", (e) =>
+								Effect.catchTag("@maple/auth/ClerkRequestError", (e) =>
 									Effect.fail(unavailable(e)),
 								),
 							)
@@ -424,10 +499,12 @@ export class EnterpriseSsoService extends Context.Service<EnterpriseSsoService, 
 							if (Option.isNone(connection)) return empty
 							const names = new Map(Arr.map(groups, (g) => [g.groupId, g.displayName] as const))
 							return {
-								connection: toConnectionDocument(connection.value),
+								connection: full
+									? toConnectionDocument(connection.value)
+									: toConnectionSummary(connection.value),
 								directory: Option.match(directory, {
 									onNone: () => null,
-									onSome: toDirectoryDocument,
+									onSome: full ? toDirectoryDocument : toDirectorySummary,
 								}),
 								roleMappings: Arr.flatMap(mappings, (m) =>
 									isMappedRole(m.roleKey)
@@ -470,6 +547,9 @@ export class EnterpriseSsoService extends Context.Service<EnterpriseSsoService, 
 					...side,
 				})
 			})
+
+			const get = (orgId: OrgId) => read(orgId, "full")
+			const getSummary = (orgId: OrgId) => read(orgId, "summary")
 
 			const addDomain = Effect.fn("EnterpriseSsoService.addDomain")(function* (
 				orgId: OrgId,
@@ -548,24 +628,140 @@ export class EnterpriseSsoService extends Context.Service<EnterpriseSsoService, 
 						message: `No matching TXT record at ${challengeRecordName(domain)} yet. DNS changes can take a few minutes to appear.`,
 					})
 				}
-				const clerkDomainId = yield* clerk
-					.ensureOrgDomain(orgId, domain)
-					.pipe(Effect.mapError(fromClerk))
-				yield* clerk.verifyOrgDomainOwnership(orgId, clerkDomainId).pipe(Effect.mapError(fromClerk))
+				const ensured = yield* clerk.ensureOrgDomain(orgId, domain).pipe(Effect.mapError(fromClerk))
+				// A retry that finds the record this row's earlier verify created still owns it.
+				const record: ProviderRecord = {
+					id: ensured.id,
+					owned: ensured.created || (row.clerkDomainOwned && row.clerkDomainId === ensured.id),
+				}
+				// Recorded before the ownership step, so a removal from here on finds and deletes it.
+				if (!(yield* stampDomain(orgId, domain, row.challenge, record, {}))) {
+					return yield* get(orgId)
+				}
+				yield* clerk.verifyOrgDomainOwnership(orgId, record.id).pipe(Effect.mapError(fromClerk))
 				const now = yield* Clock.currentTimeMillis
+				yield* stampDomain(orgId, domain, row.challenge, record, {
+					status: "verified",
+					verifiedAt: now,
+				})
+				return yield* get(orgId)
+			})
+
+			/** Deletes the identity provider's domain record; one already gone counts as deleted. */
+			const deleteProviderDomain = (orgId: OrgId, clerkDomainId: string) =>
+				clerk.deleteOrgDomain(orgId, clerkDomainId).pipe(
+					Effect.catchIf(
+						(e) => e.status === 404,
+						() => Effect.void,
+					),
+				)
+
+			/**
+			 * Best-effort delete of an owned provider record no row of the domain holds. A verify that
+			 * takes the record during the delete has its row reset to pending, never left on a dead record.
+			 */
+			const releaseProviderDomain = Effect.fn("EnterpriseSsoService.releaseProviderDomain")(function* (
+				orgId: OrgId,
+				domain: string,
+				clerkDomainId: string,
+			) {
+				const rows = yield* loadDomains(orgId)
+				if (Arr.some(rows, (r) => r.domain === domain && r.clerkDomainId === clerkDomainId)) {
+					// The row that took it (as reused) inherits the claim, so its removal deletes it.
+					yield* dbExecute((db) =>
+						db.run(
+							PG.update(OrgSsoDomains)
+								.set({ clerkDomainOwned: true })
+								.where(($) => [
+									$.orgId.eq(orgId),
+									$.domain.eq(domain),
+									$.clerkDomainId.eq(clerkDomainId),
+								]),
+						),
+					)
+					return
+				}
+				const gone = yield* deleteProviderDomain(orgId, clerkDomainId).pipe(
+					Effect.as(true),
+					Effect.tapError((error) =>
+						Effect.logError("Could not delete the identity provider's domain record").pipe(
+							Effect.annotateLogs({ error: error.message }),
+						),
+					),
+					Effect.orElseSucceed(() => false),
+				)
+				if (!gone) return
 				yield* dbExecute((db) =>
 					db.run(
 						PG.update(OrgSsoDomains)
-							.set({ status: "verified", clerkDomainId, verifiedAt: now })
-							// The row whose challenge was checked: one removed and re-added meanwhile stays pending.
+							.set({
+								status: "pending",
+								clerkDomainId: null,
+								clerkDomainOwned: false,
+								verifiedAt: null,
+							})
 							.where(($) => [
 								$.orgId.eq(orgId),
 								$.domain.eq(domain),
-								$.challenge.eq(row.challenge),
+								$.clerkDomainId.eq(clerkDomainId),
 							]),
 					),
 				)
-				return yield* get(orgId)
+			})
+
+			/**
+			 * Stamps the row whose challenge was checked. A miss means it was removed, re-added or
+			 * verified meanwhile, so an owned provider record made for it is released.
+			 */
+			const stampDomain = Effect.fn("EnterpriseSsoService.stampDomain")(function* (
+				orgId: OrgId,
+				domain: string,
+				challenge: string,
+				record: ProviderRecord,
+				set: { readonly status?: "verified"; readonly verifiedAt?: number },
+			) {
+				const verifying = set.status === "verified"
+				// A reused record marks the row unowned only when it held a different one, so a
+				// concurrent verify of the same row that created the record keeps its claim.
+				if (!record.owned && !verifying) {
+					yield* dbExecute((db) =>
+						db.run(
+							PG.update(OrgSsoDomains)
+								.set({ clerkDomainId: record.id, clerkDomainOwned: false })
+								.where(($) => [
+									$.orgId.eq(orgId),
+									$.domain.eq(domain),
+									$.challenge.eq(challenge),
+									$.status.eq("pending"),
+									PG.or($.clerkDomainId.isNull(), $.clerkDomainId.neq(record.id)),
+								]),
+						),
+					)
+				}
+				const values: typeof set & { readonly clerkDomainId: string; clerkDomainOwned?: true } = {
+					...set,
+					clerkDomainId: record.id,
+				}
+				if (record.owned) values.clerkDomainOwned = true
+				const stamped = yield* dbExecute((db) =>
+					db.run(
+						PG.update(OrgSsoDomains)
+							.set(values)
+							.where(($) => [
+								$.orgId.eq(orgId),
+								$.domain.eq(domain),
+								$.challenge.eq(challenge),
+								// Verified only while the row still holds the record proven, not one a release
+								// reset; the first stamp never rewrites a row a concurrent verify finished.
+								verifying ? $.clerkDomainId.eq(record.id) : $.status.eq("pending"),
+							])
+							.returning("domain"),
+					),
+				)
+				if (stamped.length > 0) return true
+				yield* Effect.annotateCurrentSpan({ "maple.sso.domain_stamp_missed": true })
+				if (record.owned) yield* releaseProviderDomain(orgId, domain, record.id)
+				return false
 			})
 
 			const removeDomain = Effect.fn("EnterpriseSsoService.removeDomain")(function* (
@@ -574,7 +770,7 @@ export class EnterpriseSsoService extends Context.Service<EnterpriseSsoService, 
 			) {
 				const domain = normalizeDomain(raw)
 				yield* Effect.annotateCurrentSpan({ orgId, "maple.sso.domain": domain })
-				yield* requireDomainRow(orgId, domain)
+				const existing = yield* requireDomainRow(orgId, domain)
 				const row = yield* loadConnectionRow(orgId)
 				if (Option.isSome(row)) {
 					const connection = yield* orMissing(
@@ -587,13 +783,122 @@ export class EnterpriseSsoService extends Context.Service<EnterpriseSsoService, 
 						})
 					}
 				}
-				// The Clerk organization domain stays: the Domains tab owns it and may use it for invitations.
-				yield* dbExecute((db) =>
+				// A verify can bind a new record mid-removal; the row is then read and removed again.
+				const changed = yield* removeDomainRow(orgId, domain, existing)
+				if (Option.isNone(changed)) return yield* get(orgId)
+				const stillChanged = yield* removeDomainRow(orgId, domain, changed.value)
+				if (Option.isSome(stillChanged)) {
+					return yield* new EnterpriseSsoConflictError({
+						message: `${domain} is being verified. Try removing it again in a few seconds.`,
+					})
+				}
+				return yield* get(orgId)
+			})
+
+			/**
+			 * Deletes the row read, with its owned provider record. Returns the row again when a verify
+			 * changed its record in between, so nothing it holds is dropped without a retry.
+			 */
+			const removeDomainRow = Effect.fn("EnterpriseSsoService.removeDomainRow")(function* (
+				orgId: OrgId,
+				domain: string,
+				existing: OrgSsoDomainRow,
+			) {
+				// Only a record SSO created is deleted; one the Domains tab added stays with the org.
+				// It goes first: if the row delete then fails, a retry still has its id.
+				const ownedId = existing.clerkDomainOwned ? existing.clerkDomainId : null
+				if (ownedId !== null) {
+					yield* deleteProviderDomain(orgId, ownedId).pipe(Effect.mapError(fromClerk))
+					// A re-added row that reused the record during the delete goes back to pending.
+					yield* dbExecute((db) =>
+						db.run(
+							PG.update(OrgSsoDomains)
+								.set({
+									status: "pending",
+									clerkDomainId: null,
+									clerkDomainOwned: false,
+									verifiedAt: null,
+								})
+								.where(($) => [
+									$.orgId.eq(orgId),
+									$.domain.eq(domain),
+									$.clerkDomainId.eq(ownedId),
+									$.challenge.neq(existing.challenge),
+								]),
+						),
+					)
+				}
+				// The challenge pins the row that was read; a re-added replacement is left alone.
+				const deleted = yield* dbExecute((db) =>
 					db.run(
-						PG.deleteFrom(OrgSsoDomains).where(($) => [$.orgId.eq(orgId), $.domain.eq(domain)]),
+						PG.deleteFrom(OrgSsoDomains)
+							.where(($) => [
+								$.orgId.eq(orgId),
+								$.domain.eq(domain),
+								$.challenge.eq(existing.challenge),
+								existing.clerkDomainId === null
+									? $.clerkDomainId.isNull()
+									: $.clerkDomainId.eq(existing.clerkDomainId),
+								$.clerkDomainOwned.eq(existing.clerkDomainOwned),
+							])
+							.returning("domain"),
 					),
 				)
-				return yield* get(orgId)
+				if (deleted.length > 0) return Option.none<OrgSsoDomainRow>()
+				yield* Effect.annotateCurrentSpan({ "maple.sso.domain_changed_during_removal": true })
+				const rows = yield* loadDomains(orgId)
+				return Arr.findFirst(rows, (r) => r.domain === domain && r.challenge === existing.challenge)
+			})
+
+			/**
+			 * Reads each domain's ownership record again. A domain proven once can change hands, so the
+			 * proof is checked whenever a connection starts to route the domain's sign-ins.
+			 */
+			const requireDomainProof = Effect.fn("EnterpriseSsoService.requireDomainProof")(function* (
+				orgId: OrgId,
+				domains: ReadonlyArray<string>,
+			) {
+				yield* Effect.annotateCurrentSpan({ "maple.sso.domains_rechecked": domains.length })
+				if (domains.length === 0) return
+				const rows = yield* loadDomains(orgId)
+				yield* Effect.forEach(
+					Arr.dedupe(Arr.map(domains, normalizeDomain)),
+					(domain): Effect.Effect<void, SsoWriteError> => {
+						const row = Arr.findFirst(rows, (r) => r.domain === domain && r.status === "verified")
+						if (Option.isNone(row)) {
+							return Effect.fail(
+								new EnterpriseSsoInvalidError({
+									message: `Verify ${domain} before using it for SSO.`,
+								}),
+							)
+						}
+						const recordName = challengeRecordName(domain)
+						const recordValue = row.value.challenge
+						return dns.lookupTxt(recordName).pipe(
+							// Fails closed: an unanswered lookup is not a proof.
+							Effect.mapError(
+								(error) =>
+									new EnterpriseSsoUnavailableError({
+										message: `Could not check the DNS record for ${domain}. Try again in a few seconds.`,
+										cause: error.message,
+									}),
+							),
+							Effect.flatMap((values) =>
+								values.includes(recordValue)
+									? Effect.void
+									: Effect.fail(
+											new EnterpriseSsoDomainProofError({
+												message: `The DNS record that proves ${domain} is yours is no longer published. Add a TXT record named ${recordName} with the value ${recordValue}, then try again.`,
+												domain,
+												recordName,
+												recordValue,
+											}),
+										),
+							),
+						)
+					},
+					{ concurrency: 5, discard: true },
+				)
 			})
 
 			/** The request's domains, all verified by this org, and the IdP settings its protocol needs. */
@@ -665,6 +970,7 @@ export class EnterpriseSsoService extends Context.Service<EnterpriseSsoService, 
 					})
 				}
 				const input = yield* connectionInput(orgId, request, request.provider, "create")
+				yield* requireDomainProof(orgId, input.domains)
 				// Uninterruptible so a dropped request cannot strand a Clerk connection Maple never saved:
 				// one Maple cannot find again would claim the domains forever.
 				yield* Effect.uninterruptible(
@@ -696,13 +1002,22 @@ export class EnterpriseSsoService extends Context.Service<EnterpriseSsoService, 
 				orgId: OrgId,
 				request: SsoConnectionRequest,
 			) {
-				yield* requireEntitled(orgId, "sso")
+				yield* requireClerk
 				const row = yield* requireConnectionRow(orgId)
 				const current = yield* clerk
 					.getConnection(row.clerkConnectionId)
 					.pipe(Effect.mapError(fromClerk))
+				// Replacing a compromised certificate or client secret stays open after the add-on ends.
+				const credentialsOnly = replacesCredentialsOnly(current, request)
+				yield* Effect.annotateCurrentSpan({ orgId, "maple.sso.credentials_only": credentialsOnly })
+				if (!credentialsOnly) yield* requireEntitled(orgId, "sso")
 				const provider = isProvider(current.provider) ? current.provider : request.provider
 				const input = yield* connectionInput(orgId, request, provider, "update")
+				// A domain the connection did not route before starts to matter here.
+				yield* requireDomainProof(
+					orgId,
+					Arr.filter(input.domains, (d) => !Arr.contains(current.domains, d)),
+				)
 				yield* clerk.updateConnection(row.clerkConnectionId, input).pipe(Effect.mapError(fromClerk))
 				yield* touch(orgId)
 				return yield* get(orgId)
@@ -729,6 +1044,12 @@ export class EnterpriseSsoService extends Context.Service<EnterpriseSsoService, 
 				if (enforced) yield* requireEntitled(orgId, "sso")
 				yield* Effect.annotateCurrentSpan({ orgId, "maple.sso.enforced": enforced })
 				const row = yield* requireConnectionRow(orgId)
+				if (enforced) {
+					const connection = yield* clerk
+						.getConnection(row.clerkConnectionId)
+						.pipe(Effect.mapError(fromClerk))
+					yield* requireDomainProof(orgId, connection.domains)
+				}
 				yield* clerk
 					.updateConnection(row.clerkConnectionId, { active: enforced })
 					.pipe(Effect.mapError(fromClerk))
@@ -819,11 +1140,11 @@ export class EnterpriseSsoService extends Context.Service<EnterpriseSsoService, 
 					),
 				)
 
-			const deleteConnection = Effect.fn("EnterpriseSsoService.deleteConnection")(function* (
+			/** The directory, then the connection, then the row; each step tolerates one already gone. */
+			const dropConnection = Effect.fn("EnterpriseSsoService.dropConnection")(function* (
 				orgId: OrgId,
+				row: OrgSsoConnectionRow,
 			) {
-				yield* Effect.annotateCurrentSpan({ orgId })
-				const row = yield* requireConnectionRow(orgId)
 				// Clerk removes the connection's bypass entries itself when the connection is deleted.
 				if (row.clerkDirectoryId !== null) yield* dropDirectory(orgId, row.clerkDirectoryId)
 				yield* clerk.deleteConnection(row.clerkConnectionId).pipe(
@@ -841,7 +1162,38 @@ export class EnterpriseSsoService extends Context.Service<EnterpriseSsoService, 
 						]),
 					),
 				)
+			})
+
+			const deleteConnection = Effect.fn("EnterpriseSsoService.deleteConnection")(function* (
+				orgId: OrgId,
+			) {
+				yield* Effect.annotateCurrentSpan({ orgId })
+				const row = yield* requireConnectionRow(orgId)
+				yield* dropConnection(orgId, row)
 				return yield* get(orgId)
+			})
+
+			const removeForDeletedOrganization = Effect.fn(
+				"EnterpriseSsoService.removeForDeletedOrganization",
+			)(function* (orgId: OrgId) {
+				yield* Effect.annotateCurrentSpan({ orgId })
+				const row = yield* loadConnectionRow(orgId)
+				yield* Effect.annotateCurrentSpan({ "maple.sso.configured": Option.isSome(row) })
+				if (Option.isNone(row)) return
+				// Without Clerk configured its side cannot be reached, and refusing would block the
+				// deletion for good: the ids are logged so what is left there can be removed by hand.
+				if (!clerk.available) {
+					return yield* Effect.logWarning(
+						"Organization deleted with an SSO connection the identity service could not be asked to remove",
+					).pipe(
+						Effect.annotateLogs({
+							orgId,
+							"maple.sso.connection_id": row.value.clerkConnectionId,
+							"maple.sso.directory_id": row.value.clerkDirectoryId ?? "none",
+						}),
+					)
+				}
+				yield* dropConnection(orgId, row.value)
 			})
 
 			const issued = (orgId: OrgId, directory: ClerkSsoDirectory) =>
@@ -954,7 +1306,8 @@ export class EnterpriseSsoService extends Context.Service<EnterpriseSsoService, 
 			const rotateDirectoryToken = Effect.fn("EnterpriseSsoService.rotateDirectoryToken")(function* (
 				orgId: OrgId,
 			) {
-				yield* requireEntitled(orgId, "scim")
+				// No add-on check: a leaked token must be replaceable after the plan ends.
+				yield* requireClerk
 				yield* Effect.annotateCurrentSpan({ orgId })
 				const directoryId = yield* requireConnectionRow(orgId).pipe(
 					Effect.flatMap(requireDirectoryId),
@@ -1091,7 +1444,8 @@ export class EnterpriseSsoService extends Context.Service<EnterpriseSsoService, 
 					.pipe(Effect.mapError(fromClerk))
 				if (elsewhere.length > 0) {
 					return yield* new EnterpriseSsoInvalidError({
-						message: `This person also has an email on ${Arr.join(elsewhere, ", ")}, which another organization's SSO covers, so they cannot bypass SSO from here.`,
+						message:
+							"This person is also covered by another organization's single sign-on, so they cannot bypass SSO from here.",
 					})
 				}
 				yield* clerk.addBypassUser(userId).pipe(Effect.mapError(fromClerk))
@@ -1123,12 +1477,50 @@ export class EnterpriseSsoService extends Context.Service<EnterpriseSsoService, 
 				).pipe(Effect.mapError(fromClerk))
 				if (elsewhere.length > 0) {
 					return yield* new EnterpriseSsoConflictError({
-						message: `This person also has an email on ${Arr.join(elsewhere, ", ")}, which another organization's SSO covers. Removing them here would remove that organization's break-glass access too; contact support.`,
+						message:
+							"This person is also covered by another organization's single sign-on. Removing them here would remove that organization's break-glass access too; contact support.",
 					})
 				}
 				yield* clerk.removeBypassUser(userId).pipe(Effect.mapError(fromClerk))
 				return yield* get(orgId)
 			})
+
+			const removeFormerMemberBypass = Effect.fn("EnterpriseSsoService.removeFormerMemberBypass")(
+				function* (orgId: OrgId, userId: UserId) {
+					yield* Effect.annotateCurrentSpan({ orgId, "maple.sso.bypass_user": userId })
+					const row = yield* loadConnectionRow(orgId)
+					// No row in this region, or no Clerk: there is no list here to take them off.
+					if (Option.isNone(row) || !clerk.available) return "not_listed" as const
+					const { clerkConnectionId } = row.value
+					const outcome = yield* Effect.gen(function* () {
+						const listed = yield* clerk.listBypassUsers(clerkConnectionId).pipe(orEmpty)
+						if (!Arr.some(listed, (u) => u.userId === userId)) return "not_listed" as const
+						// Deliveries are unordered: someone who rejoined since keeps the entry they hold now.
+						if (yield* clerk.isMember(orgId, userId)) return "kept" as const
+						const connection = yield* orMissing(clerk.getConnection(clerkConnectionId))
+						// Clerk drops a deleted connection's entries itself.
+						if (Option.isNone(connection)) return "not_listed" as const
+						const elsewhere = yield* coveredElsewhere(
+							userId,
+							clerkConnectionId,
+							connection.value.domains,
+						)
+						// The entry is per user across the instance: another organization still needs it.
+						if (elsewhere.length > 0) return "kept" as const
+						yield* clerk.removeBypassUser(userId)
+						return "removed" as const
+					}).pipe(
+						// The user or the entry went away meanwhile: nothing left to remove.
+						Effect.catchIf(
+							(e) => e.status === 404,
+							() => Effect.succeed("not_listed" as const),
+						),
+						Effect.mapError(unavailable),
+					)
+					yield* Effect.annotateCurrentSpan({ "maple.sso.bypass_outcome": outcome })
+					return outcome
+				},
+			)
 
 			const applyDirectoryGroup = Effect.fn("EnterpriseSsoService.applyDirectoryGroup")(function* (
 				event: DirectoryGroupEvent,
@@ -1196,6 +1588,7 @@ export class EnterpriseSsoService extends Context.Service<EnterpriseSsoService, 
 			return {
 				confirmDeprovisioned,
 				get,
+				getSummary,
 				addDomain,
 				verifyDomain,
 				removeDomain,
@@ -1203,6 +1596,7 @@ export class EnterpriseSsoService extends Context.Service<EnterpriseSsoService, 
 				updateConnection,
 				setEnforcement,
 				deleteConnection,
+				removeForDeletedOrganization,
 				createDirectory,
 				rotateDirectoryToken,
 				setDirectoryState,
@@ -1210,6 +1604,7 @@ export class EnterpriseSsoService extends Context.Service<EnterpriseSsoService, 
 				setRoleMappings,
 				addBypassUser,
 				removeBypassUser,
+				removeFormerMemberBypass,
 				applyDirectoryGroup,
 			} satisfies EnterpriseSsoServiceApi
 		}),
@@ -1226,16 +1621,19 @@ export class EnterpriseSsoService extends Context.Service<EnterpriseSsoService, 
 		),
 	)
 
-	/** Serves only the webhook's directory-group path, for route tests; settings calls fail. */
+	/** Serves only the webhook's paths, for route tests; settings calls fail. */
 	static readonly webhookOnly = (
 		apply: EnterpriseSsoServiceApi["applyDirectoryGroup"],
 		confirmDeprovisioned: EnterpriseSsoServiceApi["confirmDeprovisioned"] = () => Effect.succeed(true),
+		removeFormerMemberBypass: EnterpriseSsoServiceApi["removeFormerMemberBypass"] = () =>
+			Effect.succeed("not_listed"),
 	) => {
 		const unserved = Effect.fail(
 			new EnterpriseSsoUnavailableError({ message: "webhookOnly serves webhooks only" }),
 		)
 		return Layer.succeed(this, {
 			get: () => unserved,
+			getSummary: () => unserved,
 			addDomain: () => unserved,
 			verifyDomain: () => unserved,
 			removeDomain: () => unserved,
@@ -1243,6 +1641,7 @@ export class EnterpriseSsoService extends Context.Service<EnterpriseSsoService, 
 			updateConnection: () => unserved,
 			setEnforcement: () => unserved,
 			deleteConnection: () => unserved,
+			removeForDeletedOrganization: () => unserved,
 			createDirectory: () => unserved,
 			rotateDirectoryToken: () => unserved,
 			setDirectoryState: () => unserved,
@@ -1250,6 +1649,7 @@ export class EnterpriseSsoService extends Context.Service<EnterpriseSsoService, 
 			setRoleMappings: () => unserved,
 			addBypassUser: () => unserved,
 			removeBypassUser: () => unserved,
+			removeFormerMemberBypass,
 			applyDirectoryGroup: apply,
 			confirmDeprovisioned,
 		})

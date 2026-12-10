@@ -11,12 +11,12 @@
 // unsafe state is decided uniformly: fail-closed, zero mutation.
 
 import {
-	PHASE_ORDER,
 	phaseAtLeast,
 	type ArchiveOperationIntent,
 	type CreateOperationIntent,
 	type GcOperationIntent,
 } from "./journal"
+import { createHash } from "node:crypto"
 import { encodeJson } from "../json"
 
 /**
@@ -237,9 +237,5 @@ const decideCreate = (
 }
 
 /** Helper for tests/snapshot builders: derive the journal digest of an intent. */
-export const digestOfIntent = (intent: ArchiveOperationIntent): string => {
-	const c = require("node:crypto") as typeof import("node:crypto")
-	return c.createHash("sha256").update(encodeJson(intent)).digest("hex")
-}
-
-void PHASE_ORDER
+export const digestOfIntent = (intent: ArchiveOperationIntent): string =>
+	createHash("sha256").update(encodeJson(intent)).digest("hex")

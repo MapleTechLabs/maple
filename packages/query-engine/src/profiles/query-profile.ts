@@ -18,7 +18,7 @@ import { Array as Arr, String as Str, Record as Rec } from "effect"
  * executor, which keys on the config `source`, not its `_tag`).
  */
 export type WarehouseQuerySettings = {
-	maxExecutionTime?: number
+	maxExecutionTime?: number | undefined
 	maxMemoryUsage?: number
 	maxThreads?: number
 	/**
@@ -39,6 +39,11 @@ export type WarehouseQuerySettings = {
 	 * executor verifies that the live server exposes this setting.
 	 */
 	enableFullTextIndex?: number
+	/**
+	 * Cancel a running read-only HTTP query immediately if the client closes
+	 * the connection (timeout or fiber interruption). Vanilla ClickHouse only.
+	 */
+	cancelHttpReadonlyQueriesOnClientClose?: number
 }
 
 /**
@@ -63,7 +68,7 @@ export type QueryProfileName =
  */
 export type WarehouseQueryOptions = {
 	profile?: QueryProfileName
-	settings?: WarehouseQuerySettings
+	settings?: WarehouseQuerySettings | undefined
 }
 
 /**
@@ -113,6 +118,7 @@ const settingToCh: Record<keyof WarehouseQuerySettings, string> = {
 	maxThreads: "max_threads",
 	maxBlockSize: "max_block_size",
 	enableFullTextIndex: "enable_full_text_index",
+	cancelHttpReadonlyQueriesOnClientClose: "cancel_http_readonly_queries_on_client_close",
 } satisfies Record<keyof WarehouseQuerySettings, string>
 
 /**
@@ -125,6 +131,7 @@ const settingToCh: Record<keyof WarehouseQuerySettings, string> = {
 const TINYBIRD_RESTRICTED_SETTINGS: ReadonlyArray<keyof WarehouseQuerySettings> = [
 	"maxBlockSize",
 	"enableFullTextIndex",
+	"cancelHttpReadonlyQueriesOnClientClose",
 ]
 
 export const stripTinybirdRestrictedSettings = (
@@ -142,15 +149,21 @@ export const stripTinybirdRestrictedSettings = (
  * nothing to set. Non-finite and undefined values are dropped.
  */
 export const settingsClause = (settings: WarehouseQuerySettings | undefined): string | undefined => {
-	if (!settings) return undefined
-	const parts: string[] = []
+	const parts = Arr.map(Rec.toEntries(clickHouseSettings(settings)), ([name, value]) => `${name}=${value}`)
+	return parts.length === 0 ? undefined : `SETTINGS ${Arr.join(parts, ", ")}`
+}
+
+/** These settings under their ClickHouse names, for a driver that sends them beside the statement. */
+export const clickHouseSettings = (
+	settings: WarehouseQuerySettings | undefined,
+): Readonly<Record<string, number>> => {
+	if (!settings) return {}
+	const named: Record<string, number> = {}
 	for (const key of Rec.keys<string, unknown>(settings) as Array<keyof WarehouseQuerySettings>) {
 		const value = settings[key]
-		if (typeof value === "number" && Number.isFinite(value)) {
-			parts.push(`${settingToCh[key]}=${value}`)
-		}
+		if (typeof value === "number" && Number.isFinite(value)) named[settingToCh[key]] = value
 	}
-	return parts.length === 0 ? undefined : `SETTINGS ${Arr.join(parts, ", ")}`
+	return named
 }
 
 /**

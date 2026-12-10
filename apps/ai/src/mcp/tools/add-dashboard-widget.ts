@@ -93,6 +93,7 @@ export function registerAddDashboardWidgetTool(server: McpToolRegistrar) {
 			),
 		}),
 		hints: { readOnly: false, destructive: false, idempotent: false },
+		permission: "dashboards:edit",
 		phrases: ["Adding a widget"],
 		handler: Effect.fn("McpTool.addDashboardWidget")(function* ({
 			dashboard_id,
@@ -181,7 +182,9 @@ export function registerAddDashboardWidgetTool(server: McpToolRegistrar) {
 					visualization: panel.visualization,
 					sql,
 					displayType,
-					granularitySeconds: granularity_seconds,
+					...(granularity_seconds === undefined
+						? undefined
+						: { granularitySeconds: granularity_seconds }),
 				})
 			} else if (funnelDefinition !== undefined && !data_source_json) {
 				if (panel.visualization !== "funnel") {

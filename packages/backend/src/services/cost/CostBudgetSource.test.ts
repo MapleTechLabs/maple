@@ -1,3 +1,4 @@
+import * as Policy from "@maple/domain/policy"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import type { StoredCostBudget } from "@maple/domain/cost-budget"
 import type { TenantContext } from "@maple/domain/http"
@@ -9,7 +10,7 @@ import {
 	type QueryEngineServiceApi,
 } from "@maple/backend/services/warehouse/QueryEngineService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { CostBudgetSource } from "./CostBudgetSource"
 import { connectCostSource, syncCostSource, type Spend } from "./cost-budget-test-support"
@@ -22,6 +23,7 @@ const tenant: TenantContext = {
 	orgId,
 	userId: asUserId("user_cost_budget_source"),
 	roles: [],
+	permissions: Policy.grantsOf([]),
 	authMode: "self_hosted",
 }
 
@@ -45,6 +47,7 @@ const encodeKey = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
  */
 const harness = (spend: Spend) => {
 	const testDb = createTestDb(trackedDbs)
+	const statements: string[] = []
 	const answers = new Map<string, unknown>()
 	const queryEngine: QueryEngineServiceApi = {
 		execute: () => Effect.die("execute is not used by a budget's read"),
@@ -62,6 +65,7 @@ const harness = (spend: Spend) => {
 		// SAFETY: a budget's read hands the stub a plain compiled query, never a capability compile.
 		compiledQuery: ((_tenant: unknown, compiled: CompiledQueryInput<unknown>) => {
 			const query = compiledQueryOf(compiled)
+			statements.push(query.sql)
 			return query
 				.decodeRows(
 					Str.includes("cost_daily")(query.sql)
@@ -86,7 +90,7 @@ const harness = (spend: Spend) => {
 			),
 		),
 	)
-	return { testDb, layer }
+	return { testDb, layer, statements }
 }
 
 const spentAt = (nowMs: number) =>
@@ -132,6 +136,31 @@ describe("CostBudgetSource", () => {
 		const { layer } = harness({ days: [{ day: "2026-11-15", cost: 400 }] })
 		return Effect.gen(function* () {
 			assert.strictEqual(yield* spentAt(NOW), 0)
+		}).pipe(Effect.provide(layer))
+	})
+	it.effect("resolves services through the org's links for a budget on a service, and only for it", () => {
+		const { layer, testDb, statements } = harness({ days: [{ day: "2026-11-15", cost: 400 }] })
+		return Effect.gen(function* () {
+			yield* connectCostSource(testDb, orgId)
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					`INSERT INTO cost_service_links (id, org_id, match, value, service_name, created_at, updated_at, updated_by)
+					 VALUES ('0190f2b3-0000-7000-8000-200000000001', $1, 'resource', 'web', 'storefront', now(), now(), 'user_x')`,
+					[orgId],
+				),
+			)
+			const source = yield* CostBudgetSource
+			yield* source.progress(tenant, [{ ...budget, filters: { service: ["storefront"] } }, budget], NOW)
+			// The budgets read side by side, so the statements come in either order.
+			const reads = Arr.filter(statements, (sql) => Str.includes("cost_daily")(sql))
+			const linked = Arr.filter(reads, (sql) => Str.includes("transform(")(sql))
+			assert.strictEqual(reads.length, 2)
+			assert.strictEqual(linked.length, 1)
+			assert.include(
+				linked[0],
+				"arrayElement(['storefront'], transform(cost_daily.ResourceId, ['web'], [1], 0))",
+			)
 		}).pipe(Effect.provide(layer))
 	})
 })

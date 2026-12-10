@@ -1,0 +1,264 @@
+// @effect-diagnostics experimentalApiUsage:off
+import { Mount, UiSchema } from "effect/ui"
+import { BrowserHost, Html } from "effect/ui/html"
+import { Array as Arr, Effect, Fiber, Layer, Schema } from "effect"
+import { afterEach, describe, expect, test, vi } from "vitest"
+import { userEvent } from "vitest/browser"
+import * as Chart from "../../charts/chart"
+import type { LongRow } from "../../charts/infra-metric-series"
+import { LINKED_CURSOR_STYLE } from "../../charts/linked-cursor"
+import { styleText } from "../style-text"
+import { HeatmapChart } from "./HeatmapChart"
+import { HistogramChart } from "./HistogramChart"
+import { InfraMetricChart, infraMetricSpec } from "./InfraMetricChart"
+import { MountLinkedCursor } from "./LinkedCursor"
+
+// The chart kit in Chromium on the real browser host: `MountChart` draws each chart into its
+// canvas, a new spec redraws the same canvas, the plot follows its container's size, and the
+// linked cursor paints every chart of a group from a pointer over one.
+
+// The few layout utilities the frames need; the test page has no Tailwind.
+const CSS = `
+.flex { display: flex; } .flex-col { flex-direction: column; } .flex-1 { flex: 1 1 0%; }
+.min-h-0 { min-height: 0; } .min-w-0 { min-width: 0; } .relative { position: relative; }
+.absolute { position: absolute; } .h-full { height: 100%; } .w-full { width: 100%; }
+.inset-y-0 { top: 0; bottom: 0; } .left-0 { left: 0; } .top-0 { top: 0; } .shrink-0 { flex-shrink: 0; }
+[hidden] { display: none; } .pointer-events-none { pointer-events: none; }
+`
+
+const START = Date.UTC(2026, 11, 1, 12)
+const bucket = (index: number) => new Date(START + index * 60_000).toISOString()
+
+/** A CPU series over twelve minutes; `step` reshapes it. */
+const cpuRows = (step: number): ReadonlyArray<LongRow> =>
+	Arr.map(Arr.range(0, 11), (index) => ({
+		bucket: bucket(index),
+		attributeValue: "user",
+		value: step === 0 ? 0.1 + index / 20 : 0.9 - index / 20,
+	}))
+
+const histogramRows = (step: number) =>
+	Arr.map(Arr.range(0, 7), (index) => ({
+		name: `${index * 50}`,
+		value: step === 0 ? index + 1 : 8 - index,
+	}))
+
+const heatmapRows = (step: number) =>
+	Arr.flatMap(Arr.range(0, 5), (x) =>
+		Arr.map(["fast", "slow"], (y) => ({ x: `c${x}`, y, value: step === 0 ? x + 1 : 6 - x })),
+	)
+
+const Kind = Schema.Literals(["timeseries", "histogram", "heatmap", "linked"])
+type Kind = typeof Kind.Type
+
+const HostMessage = UiSchema.TaggedEnum({
+	GotChart: { chart: Schema.Literals(["a", "b"]), message: Chart.Message },
+	ClickedNext: {},
+	CompletedLinkedCursor: {},
+})
+type HostMessage = typeof HostMessage.Type
+
+const host = (kind: Kind) =>
+	Html.component({
+		name: `ChartsHost-${kind}`,
+		model: Schema.Struct({ a: Chart.Model, b: Chart.Model, step: Schema.Number }),
+		message: HostMessage,
+	}).make({
+		init: () => ({ a: Chart.init(), b: Chart.init(), step: 0 }),
+		update: {
+			GotChart: ($, { chart, message }) =>
+				chart === "a"
+					? $.evolve({ a: Chart.update($.model.a, message) })
+					: $.evolve({ b: Chart.update($.model.b, message) }),
+			ClickedNext: ($) => $.evolve({ step: $.model.step + 1 }),
+			CompletedLinkedCursor: ($) => $.model,
+		},
+		view: (h, model) => {
+			const onA = (message: Chart.Message): HostMessage => HostMessage.GotChart({ chart: "a", message })
+			const onB = (message: Chart.Message): HostMessage => HostMessage.GotChart({ chart: "b", message })
+			const spec = (gradientPrefix: string) =>
+				infraMetricSpec({
+					rows: cpuRows(model.step % 2),
+					unit: "percent",
+					theme: {},
+					timeZone: "UTC",
+					gradientPrefix,
+				})
+			const chart =
+				kind === "timeseries"
+					? InfraMetricChart(h, {
+							model: model.a,
+							onMessage: onA,
+							chartId: "cpu",
+							spec: spec("cpu"),
+							height: 200,
+						})
+					: kind === "histogram"
+						? HistogramChart(h, {
+								model: model.a,
+								onMessage: onA,
+								chartId: "hist",
+								data: histogramRows(model.step % 2),
+								theme: { "--chart-1": "#0a7" },
+								className: "h-full w-full",
+							})
+						: kind === "heatmap"
+							? HeatmapChart(h, {
+									model: model.a,
+									onMessage: onA,
+									chartId: "heat",
+									data: heatmapRows(model.step % 2),
+									theme: {},
+									className: "h-full w-full",
+								})
+							: null
+			return h.div.attr("id", "frame").children(
+				h.button.attr("id", "next").on("click", HostMessage.ClickedNext()).children("Next"),
+				kind === "linked"
+					? h.div
+							.attrs({ id: "group", style: styleText(LINKED_CURSOR_STYLE) })
+							.onMount(
+								MountLinkedCursor().pipe(
+									Mount.map(() => HostMessage.CompletedLinkedCursor()),
+								),
+							)
+							.children(
+								InfraMetricChart(h, {
+									model: model.a,
+									onMessage: onA,
+									chartId: "cpu-a",
+									linkedChartId: "a",
+									spec: spec("a"),
+									height: 160,
+								}),
+								InfraMetricChart(h, {
+									model: model.b,
+									onMessage: onB,
+									chartId: "cpu-b",
+									linkedChartId: "b",
+									spec: spec("b"),
+									height: 160,
+								}),
+							)
+					: h.div
+							.attrs({ id: "box", style: styleText({ width: "380px", height: "240px" }) })
+							.children(chart),
+			)
+		},
+	})
+
+const launched: Array<Fiber.Fiber<unknown, unknown>> = []
+
+const start = (kind: Kind) => {
+	const style = document.createElement("style")
+	style.textContent = CSS
+	document.head.append(style)
+	const root = document.createElement("div")
+	document.body.append(root)
+	launched.push(Effect.runFork(Layer.launch(BrowserHost.mount(host(kind), {}, root, { head: false }))))
+}
+
+afterEach(async () => {
+	await Effect.runPromise(Effect.forEach(launched.splice(0), Fiber.interrupt, { discard: true }))
+	document.body.replaceChildren()
+	document.head.querySelectorAll("style").forEach((style) => style.remove())
+})
+
+/** The chart's canvases: the library draws its layers (plot, axes, focus) on stacked canvases. */
+const canvases = () =>
+	Arr.fromIterable(document.querySelectorAll<HTMLCanvasElement>(".ts-chart-surface canvas"))
+
+/** One canvas's pixels as one number, 0 for a blank canvas. */
+const canvasSum = (canvas: HTMLCanvasElement): number => {
+	const context = canvas.getContext("2d")
+	if (context === null || canvas.width === 0 || canvas.height === 0) return 0
+	const { data } = context.getImageData(0, 0, canvas.width, canvas.height)
+	return Arr.reduce(Arr.fromIterable(data), 0, (sum, value, index) => sum + value * ((index % 997) + 1))
+}
+
+/** The same canvas elements, not equal copies: the chart was updated, not remounted. */
+const isSameCanvases = (drawn: ReadonlyArray<HTMLCanvasElement>) => {
+	const now = canvases()
+	return now.length === drawn.length && Arr.every(now, (canvas, index) => canvas === drawn[index])
+}
+
+/** Every layer's pixels as one number, 0 when nothing is drawn. */
+const pixelSum = (): number => Arr.reduce(canvases(), 0, (sum, canvas) => sum + canvasSum(canvas))
+
+const box = () => document.getElementById("box")
+
+describe("charts in the browser", () => {
+	for (const kind of ["timeseries", "histogram", "heatmap"] as const) {
+		test(`${kind}: draws, redraws the same canvas on new data, and follows its container's width`, async () => {
+			start(kind)
+			await vi.waitFor(() => expect(pixelSum()).toBeGreaterThan(0), { timeout: 5000 })
+			const drawn = canvases()
+			const before = pixelSum()
+			document.getElementById("next")?.click()
+			await vi.waitFor(() => expect(pixelSum()).not.toBe(before), { timeout: 5000 })
+			// Updated in place: the library kept its canvases.
+			expect(isSameCanvases(drawn)).toBe(true)
+			const width = () => drawn[0]?.getBoundingClientRect().width ?? 0
+			expect(width()).toBeGreaterThan(360)
+			box()?.style.setProperty("width", "200px")
+			await vi.waitFor(() => expect(width()).toBeLessThan(220))
+			expect(isSameCanvases(drawn)).toBe(true)
+			await vi.waitFor(() => expect(pixelSum()).toBeGreaterThan(0))
+		})
+	}
+
+	test("hovering a bar shows the view's tooltip body in the library's tooltip shell", async () => {
+		start("histogram")
+		await vi.waitFor(() => expect(pixelSum()).toBeGreaterThan(0), { timeout: 5000 })
+		const surface = document.querySelector<HTMLElement>(".ts-chart-surface")
+		const plot = document.querySelector<HTMLElement>("[data-chart-plot]")
+		await vi.waitFor(() => expect(plot?.getBoundingClientRect().width ?? 0).toBeGreaterThan(0))
+		const bounds = plot?.getBoundingClientRect()
+		if (surface === null || bounds === undefined) throw new Error("no plot")
+		// A real pointer over the last bar's foot.
+		const surfaceBounds = surface.getBoundingClientRect()
+		await userEvent.hover(surface, {
+			position: {
+				x: bounds.left - surfaceBounds.left + bounds.width * 0.93,
+				y: bounds.bottom - surfaceBounds.top - 3,
+			},
+		})
+		const shell = () => surface.querySelector(".ts-chart-tooltip__body")
+		await vi.waitFor(() => expect(shell()?.textContent).toContain("Count"), { timeout: 5000 })
+		// The holder keeps the body the view draws; the shell shows a copy of it.
+		const holder = document.querySelector("[data-chart-tooltip-holder]")
+		expect(holder?.textContent).toBe(shell()?.textContent)
+		expect(shell()?.textContent).toContain("350")
+	})
+
+	test("the linked cursor: a pointer over one chart moves the cursor on its sibling", async () => {
+		start("linked")
+		await vi.waitFor(() => expect(document.querySelectorAll(".ts-chart-surface").length).toBe(2))
+		const plots = Arr.fromIterable(document.querySelectorAll<HTMLElement>("[data-chart-plot]"))
+		await vi.waitFor(() => expect(plots[0]?.getBoundingClientRect().width ?? 0).toBeGreaterThan(0))
+		const first = plots[0]
+		const bounds = first?.getBoundingClientRect()
+		if (first === undefined || bounds === undefined) throw new Error("no plot")
+		first.dispatchEvent(
+			new PointerEvent("pointermove", {
+				bubbles: true,
+				clientX: bounds.left + bounds.width * 0.25,
+				clientY: bounds.top + bounds.height / 2,
+			}),
+		)
+		const sibling = document.querySelector<HTMLElement>('[data-linked-cursor-overlay="b"]')
+		await vi.waitFor(() => expect(sibling?.style.getPropertyValue("--linked-cursor-visible")).toBe("1"))
+		expect(Number(sibling?.style.getPropertyValue("--linked-cursor-ratio"))).toBeCloseTo(0.25, 2)
+		// The sibling's overlay sits on its own plot.
+		const siblingPlot = plots[1]?.getBoundingClientRect()
+		expect(sibling?.getBoundingClientRect().width).toBeCloseTo(siblingPlot?.width ?? 0, 0)
+		// The hovered chart draws its own cursor, so its overlay line hides.
+		const source = document.querySelector('[data-linked-cursor-chart="a"]')
+		expect(source?.hasAttribute("data-linked-cursor-source")).toBe(true)
+		first.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: -10, clientY: -10 }))
+		document
+			.getElementById("group")
+			?.dispatchEvent(new PointerEvent("pointerleave", { clientX: -10, clientY: -10 }))
+		await vi.waitFor(() => expect(sibling?.style.getPropertyValue("--linked-cursor-visible")).toBe("0"))
+	})
+})

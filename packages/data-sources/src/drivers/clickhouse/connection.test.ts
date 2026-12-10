@@ -78,4 +78,18 @@ describe("validateClickHouseConnection", () => {
 		)
 		expect(result.secret).toBe("pw")
 	})
+
+	it("rejects plaintext http when a non-empty password is provided, while allowing passwordless http", () => {
+		const message = failure(
+			validateClickHouseConnection({ ...input("http://ch.example.com:8123"), password: "pw" }, null),
+		)
+		expect(message).toContain('"field":"url"')
+		expect(message).toContain("HTTPS")
+
+		const passwordless = Effect.runSync(
+			validateClickHouseConnection({ ...input("http://ch.example.com:8123"), password: "" }, null),
+		)
+		expect(passwordless.secret).toBe("")
+		expect(passwordless.config.url).toBe("http://ch.example.com:8123/")
+	})
 })

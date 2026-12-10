@@ -3,7 +3,6 @@ import { afterEach, assert, describe, expect, it } from "@effect/vitest"
 import { ErrorIncidentId, ErrorIssueId, OrgId } from "@maple/primitives"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { ErrorIncidents, ErrorIssueFingerprints, ErrorIssues } from "@maple/db/tables"
-import { baselineWarehouseCapabilities } from "@maple/query-engine"
 import { Clock, Effect, Layer, Schema, Array as Arr, DateTime, Order, String as Str } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
@@ -15,7 +14,12 @@ import {
 import { ErrorActorsService } from "./ErrorActorsService"
 import { ErrorIssueReadModelsService } from "./ErrorIssueReadModelsService"
 import { ErrorIssueWorkflowService } from "./ErrorIssueWorkflowService"
-import { compiledQueryOf } from "@maple/query-engine/execution"
+import {
+	type SymbolicateRequest,
+	StackSymbolicator,
+} from "@maple/backend/services/sourcemaps/StackSymbolicator"
+import { fakeCompiledQuery } from "@maple/backend/testing/warehouse-test-support"
+import { WarehouseSchemaDriftError } from "@maple/domain/http"
 
 // Compile-time guard: cache, Env, notifications, WorkerEnvironment, and the
 // broad ErrorsService cannot enter this layer without making this fail.
@@ -35,9 +39,12 @@ const createdDbs: TestDb[] = []
 
 afterEach(() => cleanupTestDbs(createdDbs))
 
+const BUNDLE_URL = "https://shop.example.com/assets/index-Bx81.js"
+const DEBUG_ID = "6c5e2b1a-1f2e-4d3c-8b7a-0123456789ab"
+
 /** What the warehouse holds for the issue detail reads, by query context. */
 const WAREHOUSE_ROWS = new Map<string, ReadonlyArray<Record<string, unknown>>>([
-	["errorIssueEnvFingerprints", [{ fingerprintHash: "fp-checkout" }]],
+	["errorIssueEnvFingerprints", [{ fingerprintHash: "fp-checkout", lastSeen: "2026-11-05 10:00:00" }]],
 	["errorIssueTimeseries", [{ bucket: "2026-11-05 10:00:00", count: 4 }]],
 	[
 		"errorIssueSampleTraces",
@@ -49,30 +56,86 @@ const WAREHOUSE_ROWS = new Map<string, ReadonlyArray<Record<string, unknown>>>([
 				timestamp: "2026-11-05 10:01:02",
 				exceptionMessage: "upstream timed out",
 				durationMicros: 1500,
+				deploymentEnv: "production",
+				serviceVersion: "",
+				userId: "",
 			},
 		],
 	],
 	["errorIssueEnvironments", [{ name: "production", count: 4 }]],
+	[
+		"errorIssueLatestStacktrace",
+		[
+			{
+				timestamp: "2026-11-05 10:01:02",
+				stacktrace: `TypeError: boom\n    at a (${BUNDLE_URL}:1:1)`,
+				serviceName: "checkout-web",
+				serviceVersion: "2.4.0",
+				traceId: "0af7651916cd43dd8448eb211c80319c",
+				spanId: "b7ad6b7169203331",
+			},
+		],
+	],
+	[
+		"errorIssueLatestStackSpan",
+		[
+			{
+				traceId: "0af7651916cd43dd8448eb211c80319c",
+				spanId: "b7ad6b7169203331",
+				spanName: "click",
+				spanKind: "Internal",
+				spanFingerprint: "",
+				eventsName: JSON.stringify(["log", "exception"]),
+				eventsAttributes: JSON.stringify([
+					{ "maple.exception.debug_ids": "{}" },
+					{ "maple.exception.debug_ids": JSON.stringify({ [BUNDLE_URL]: DEBUG_ID }) },
+				]),
+			},
+		],
+	],
 ])
 
-const makeWarehouseStub = (contexts: Array<string>, sqls: Array<string>): WarehouseQueryServiceApi => ({
+/** A cluster that has not applied migration 0057 rejects any read naming `UserId`. */
+const missingUserId = (sql: string) =>
+	new WarehouseSchemaDriftError({
+		message: `Unknown expression identifier \`UserId\` in scope ${sql}`,
+		pipeName: "errorIssueSampleTraces",
+		clickhouseType: "UNKNOWN_IDENTIFIER",
+	})
+
+const makeWarehouseStub = (
+	contexts: Array<string>,
+	sqls: Array<string>,
+	stubOptions: {
+		withoutUserId?: boolean
+		rows?: ReadonlyMap<string, ReadonlyArray<Record<string, unknown>>>
+	} = {},
+): WarehouseQueryServiceApi => ({
 	query: () => Effect.die(new Error("unexpected pipe query")),
 	rawSqlQuery: () => Effect.die(new Error("unexpected raw SQL query")),
 	crossOrgQuery: () => Effect.die(new Error("unexpected cross-org query")),
-	compiledQuery: (_tenant, compile, options) => {
-		const compiled =
-			typeof compile === "function" ? Effect.runSync(compile(baselineWarehouseCapabilities())) : compile
+	compiledQuery: fakeCompiledQuery<WarehouseSchemaDriftError>((_tenant, compiled, options) => {
+		const sql = compiled.sql
 		return Effect.sync(() => {
 			contexts.push(options?.context ?? "")
-			sqls.push(compiledQueryOf(compiled).sql)
+			sqls.push(sql)
 		}).pipe(
 			Effect.andThen(
-				compiledQueryOf(compiled)
-					.decodeRows(WAREHOUSE_ROWS.get(options?.context ?? "") ?? [])
+				stubOptions.withoutUserId === true && /\bUserId\b/.test(sql)
+					? Effect.fail(missingUserId(sql))
+					: Effect.void,
+			),
+			Effect.andThen(
+				compiled
+					.decodeRows(
+						stubOptions.rows?.get(options?.context ?? "") ??
+							WAREHOUSE_ROWS.get(options?.context ?? "") ??
+							[],
+					)
 					.pipe(Effect.orDie),
 			),
 		)
-	},
+	}),
 	compiledQueryBounded: () => Effect.die(new Error("unexpected bounded query")),
 	compiledQueryWithCapabilities: () => Effect.die(new Error("unexpected capability-aware query")),
 	compiledQueryFirst: () => Effect.die(new Error("unexpected first-row query")),
@@ -83,7 +146,15 @@ const makeWarehouseStub = (contexts: Array<string>, sqls: Array<string>): Wareho
 	},
 })
 
-const makeLayer = (contexts: Array<string>, sqls: Array<string> = []) => {
+const makeLayer = (
+	contexts: Array<string>,
+	sqls: Array<string> = [],
+	stubOptions: {
+		withoutUserId?: boolean
+		symbolicator?: Layer.Layer<StackSymbolicator>
+		rows?: ReadonlyMap<string, ReadonlyArray<Record<string, unknown>>>
+	} = {},
+) => {
 	const database = createTestDb(createdDbs).layer
 	const actors = ErrorActorsService.layer.pipe(Layer.provide(database))
 	const workflow = Layer.effect(ErrorIssueWorkflowService, ErrorIssueWorkflowService.make).pipe(
@@ -91,8 +162,9 @@ const makeLayer = (contexts: Array<string>, sqls: Array<string> = []) => {
 		Layer.provide(database),
 		Layer.provide(actors),
 	)
-	const warehouse = Layer.succeed(WarehouseQueryService, makeWarehouseStub(contexts, sqls))
+	const warehouse = Layer.succeed(WarehouseQueryService, makeWarehouseStub(contexts, sqls, stubOptions))
 	const readModels = readRequirements.pipe(
+		Layer.provide(stubOptions.symbolicator ?? Layer.empty),
 		Layer.provide(database),
 		Layer.provide(warehouse),
 		Layer.provide(workflow),
@@ -295,6 +367,21 @@ describe("ErrorIssueReadModelsService", () => {
 		}).pipe(Effect.provide(makeLayer(contexts)))
 	})
 
+	it.effect("still serves samples, with no user, on a cluster without UserId", () =>
+		Effect.gen(function* () {
+			const readModels = yield* ErrorIssueReadModelsService
+			const now = yield* Clock.currentTimeMillis
+			const issueId = asIssueId(randomUUID())
+			yield* seedIssue(ORG, issueId, now, { fingerprintHash: "fp-checkout" })
+
+			const detail = yield* readModels.getIssue(ORG, issueId, {})
+			assert.deepStrictEqual(
+				Arr.map(detail.sampleTraces, (trace) => [trace.traceId, trace.deploymentEnv, trace.userId]),
+				[["0af7651916cd43dd8448eb211c80319c", "production", ""]],
+			)
+		}).pipe(Effect.provide(makeLayer([], [], { withoutUserId: true }))),
+	)
+
 	it.effect("searches type, message and service case-insensitively", () => {
 		const contexts: Array<string> = []
 		return Effect.gen(function* () {
@@ -360,9 +447,9 @@ describe("ErrorIssueReadModelsService", () => {
 				"11111111111111111111",
 				"3333333333333333333",
 			])
-			// Timeseries, samples and environments each ask for both hashes.
+			// Timeseries, samples, environments and the latest stack trace each ask for both hashes.
 			const issueReads = Arr.filter(sqls, (sql) => Str.includes("11111111111111111111")(sql))
-			assert.lengthOf(issueReads, 3)
+			assert.lengthOf(issueReads, 4)
 			for (const sql of issueReads) expect(sql).toContain("3333333333333333333")
 
 			// The volume-ranked list asks by hash; a merged-in one finds its owner.
@@ -413,5 +500,122 @@ describe("ErrorIssueReadModelsService", () => {
 			assert.isFalse(none.attributed)
 			assert.lengthOf(contexts, 2)
 		}).pipe(Effect.provide(makeLayer(contexts, sqls)))
+	})
+
+	it.effect("symbolicates the latest stack with the debug ids on its exception event", () => {
+		const contexts: Array<string> = []
+		const requests: Array<SymbolicateRequest> = []
+		const symbolicator = Layer.succeed(StackSymbolicator, {
+			symbolicate: (request) =>
+				Effect.sync(() => {
+					requests.push(request)
+					return { status: "missing_map" as const, frames: [], missing: [BUNDLE_URL] }
+				}),
+			symbolicateWithOutcome: () => Effect.die("symbolicateWithOutcome"),
+			hasSourceMaps: () => Effect.succeed(true),
+			sourceMapsKnown: () => Effect.succeedSome(true),
+		})
+		return Effect.gen(function* () {
+			const readModels = yield* ErrorIssueReadModelsService
+			const now = yield* Clock.currentTimeMillis
+			const issueId = asIssueId(randomUUID())
+			yield* seedIssue(ORG, issueId, now, { fingerprintHash: "fp-checkout" })
+
+			const detail = yield* readModels.getIssue(ORG, issueId, {})
+			assert.deepStrictEqual(detail.latestStack, {
+				status: "missing_map",
+				frames: [],
+				missing: [BUNDLE_URL],
+			})
+			assert.strictEqual(detail.latestStacktrace, `TypeError: boom\n    at a (${BUNDLE_URL}:1:1)`)
+			assert.lengthOf(requests, 1)
+			const request = requests[0]
+			assert.strictEqual(request?.serviceName, "checkout-web")
+			assert.strictEqual(request?.serviceVersion, "2.4.0")
+			assert.deepStrictEqual(Array.from(request?.debugIds ?? []), [[BUNDLE_URL, DEBUG_ID]])
+			assert.include(contexts, "errorIssueLatestStackSpan")
+		}).pipe(Effect.provide(makeLayer(contexts, [], { symbolicator })))
+	})
+
+	it.effect("reads no span for a latest occurrence recorded without a trace or span", () => {
+		const contexts: Array<string> = []
+		const requests: Array<SymbolicateRequest> = []
+		const symbolicator = Layer.succeed(StackSymbolicator, {
+			symbolicate: (request) =>
+				Effect.sync(() => {
+					requests.push(request)
+					return { status: "missing_map" as const, frames: [], missing: [BUNDLE_URL] }
+				}),
+			symbolicateWithOutcome: () => Effect.die("symbolicateWithOutcome"),
+			hasSourceMaps: () => Effect.succeed(true),
+			sourceMapsKnown: () => Effect.succeedSome(true),
+		})
+		const rows = new Map([
+			[
+				"errorIssueLatestStacktrace",
+				[
+					{
+						timestamp: "2026-11-05 10:01:02",
+						stacktrace: `TypeError: boom\n    at a (${BUNDLE_URL}:1:1)`,
+						serviceName: "checkout-web",
+						serviceVersion: "2.4.0",
+						traceId: "",
+						spanId: "",
+					},
+				],
+			],
+		])
+		return Effect.gen(function* () {
+			const readModels = yield* ErrorIssueReadModelsService
+			const now = yield* Clock.currentTimeMillis
+			const issueId = asIssueId(randomUUID())
+			yield* seedIssue(ORG, issueId, now, { fingerprintHash: "fp-checkout" })
+
+			const detail = yield* readModels.getIssue(ORG, issueId, {})
+			assert.strictEqual(detail.latestStack?.status, "missing_map")
+			assert.notInclude(contexts, "errorIssueLatestStackSpan")
+			assert.deepStrictEqual(Array.from(requests[0]?.debugIds ?? []), [])
+		}).pipe(Effect.provide(makeLayer(contexts, [], { symbolicator, rows })))
+	})
+
+	it.effect("skips the span read for an org with no source maps, still returning the stack", () => {
+		const contexts: Array<string> = []
+		const requests: Array<SymbolicateRequest> = []
+		const symbolicator = Layer.succeed(StackSymbolicator, {
+			symbolicate: (request) =>
+				Effect.sync(() => {
+					requests.push(request)
+					return { status: "missing_map" as const, frames: [], missing: [BUNDLE_URL] }
+				}),
+			symbolicateWithOutcome: () => Effect.die("symbolicateWithOutcome"),
+			hasSourceMaps: () => Effect.succeed(false),
+			sourceMapsKnown: () => Effect.succeedSome(false),
+		})
+		return Effect.gen(function* () {
+			const readModels = yield* ErrorIssueReadModelsService
+			const now = yield* Clock.currentTimeMillis
+			const issueId = asIssueId(randomUUID())
+			yield* seedIssue(ORG, issueId, now, { fingerprintHash: "fp-checkout" })
+
+			const detail = yield* readModels.getIssue(ORG, issueId, {})
+			assert.strictEqual(detail.latestStack?.status, "missing_map")
+			assert.notInclude(contexts, "errorIssueLatestStackSpan")
+			assert.deepStrictEqual(Array.from(requests[0]?.debugIds ?? []), [])
+		}).pipe(Effect.provide(makeLayer(contexts, [], { symbolicator })))
+	})
+
+	it.effect("leaves the latest stack null where no symbolicator is bound", () => {
+		const contexts: Array<string> = []
+		return Effect.gen(function* () {
+			const readModels = yield* ErrorIssueReadModelsService
+			const now = yield* Clock.currentTimeMillis
+			const issueId = asIssueId(randomUUID())
+			yield* seedIssue(ORG, issueId, now, { fingerprintHash: "fp-checkout" })
+
+			const detail = yield* readModels.getIssue(ORG, issueId, {})
+			assert.isNotNull(detail.latestStacktrace)
+			assert.isNull(detail.latestStack)
+			assert.notInclude(contexts, "errorIssueLatestStackSpan")
+		}).pipe(Effect.provide(makeLayer(contexts)))
 	})
 })

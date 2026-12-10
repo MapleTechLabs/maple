@@ -1,5 +1,6 @@
 import type { SessionTag } from "@maple/domain/query-engine"
-import type { SessionRow } from "../../page/replays/kit/session-row"
+import type { SessionRow } from "../../pages/replays/session-row"
+import type { ReplaysFacets } from "../../queries/replays-list"
 import { Array as Arr, String as Str } from "effect"
 
 // The replays list fixture: a real day of the
@@ -186,4 +187,52 @@ export const labSessions = (nowMs: number): ReadonlyArray<SessionRow> => {
 			lastActivityAt: iso(start + (fixture.durationMs ?? 0)),
 		}
 	})
+}
+
+const item = (name: string, count: number) => ({ name, count })
+
+/** A day of the dogfood org's facets, dense enough to judge the rail. */
+export const LAB_FACETS: ReplaysFacets = {
+	tags: [
+		item("bot", 282),
+		item("bounce", 257),
+		item("idle", 70),
+		item("glance", 27),
+		item("engaged", 93),
+		item("signed_in", 41),
+		item("new_visitor", 388),
+	],
+	pages: [
+		item("/", 207),
+		item("/sign-in", 108),
+		item("/service-map", 37),
+		item("/blog/react-to-foldkit/", 30),
+		item("/alerts", 18),
+		...Arr.makeBy(155, (i) => item(`/docs/page-${i}`, 17 - (i % 17))),
+	],
+	services: [item("maple-landing", 385), item("maple-web", 299), item("maple-ios", 45)],
+	browsers: [
+		item("Chrome", 412),
+		item("Safari", 188),
+		item("Firefox", 61),
+		item("Edge", 22),
+		item("Arc", 14),
+		item("Opera", 6),
+	],
+	devices: [item("desktop", 541), item("mobile", 162), item("tablet", 26)],
+	countries: [
+		item("US", 301),
+		item("DE", 122),
+		item("FR", 64),
+		item("GB", 51),
+		item("CA", 33),
+		item("JP", 12),
+	],
+	groups: [],
+	errorCount: 9,
+	totalSessions: 729,
+	liveSessions: 0,
+	durationBuckets: [],
+	durationP50: 18_000,
+	durationP95: 240_000,
 }

@@ -9,6 +9,7 @@ import type { DispatchContext } from "../context"
 import { dispatchDelivery } from "../dispatch"
 import type { ChatAlertPost, EffectTransportDeps, RenderInput, SecretConfigOf } from "../Transport"
 import { buildChatAlertBlocks, chatTransport } from "./chat"
+import { unusedLinear } from "../delivery-test-support"
 
 /**
  * The `chat` destination above the connector: what it asks a connector to post, and how a
@@ -80,6 +81,7 @@ const inputFor = (overrides: Partial<RenderInput<SecretConfigOf<"chat">>> = {}) 
 	config,
 	context,
 	linkUrl: LINK,
+	productName: "Maple",
 	chatUrl: CHAT,
 	payloadJson: "{}",
 	templated: null,
@@ -95,8 +97,10 @@ const cardOf = (blocks: ReadonlyArray<ChatBlock>): ChatAlertBlock => {
 
 const TESTCHAT = chatConnectorId("testchat")
 
-const outboundError = (extra: { readonly status?: number; readonly reason?: ChatOutboundError["reason"] }) =>
-	new ChatOutboundError({ message: "refused", connectorId: TESTCHAT, operation: "post", ...extra })
+const outboundError = (extra: {
+	readonly status?: number
+	readonly reason?: Exclude<ChatOutboundError["reason"], undefined>
+}) => new ChatOutboundError({ message: "refused", connectorId: TESTCHAT, operation: "post", ...extra })
 
 describe("chat alert blocks", () => {
 	it("is the alert card: title, summary, severity and group, chart, links, footer", () => {
@@ -113,6 +117,12 @@ describe("chat alert blocks", () => {
 		assert.deepStrictEqual(card.links, [{ label: "Open in Maple", url: LINK, primary: true }])
 		assert.deepStrictEqual(card.footer, ["\u{1F341} Maple Alerts", "`▁▂▅▇`", "Incident `inc_1`"])
 		assert.strictEqual(card.sentAtMs, 1_700_000_000_000)
+	})
+
+	it("a product's org gets a card that opens in and signs as that product", () => {
+		const card = cardOf(buildChatAlertBlocks(inputFor({ productName: "Acme" })))
+		assert.deepStrictEqual(card.links, [{ label: "Open in Acme", url: LINK, primary: true }])
+		assert.strictEqual(card.footer[0], "Acme Alerts")
 	})
 
 	it("offers an open incident's firing card the ack control, with who acknowledged it", () => {
@@ -171,6 +181,7 @@ describe("chat transport", () => {
 		const posts: Array<ChatAlertPost> = []
 		const deps: EffectTransportDeps = {
 			sendEmail: () => Effect.die("the chat transport sent an email"),
+			linear: unusedLinear,
 			postChatAlert: (post) =>
 				Effect.sync(() => {
 					posts.push(post)
@@ -200,6 +211,7 @@ describe("chat through dispatchDelivery", () => {
 		return Effect.gen(function* () {
 			const result = yield* dispatchDelivery(context, "{}", 5_000, LINK, CHAT, {
 				sendEmail: () => Effect.die("the chat transport sent an email"),
+				linear: unusedLinear,
 				postChatAlert: (post) =>
 					Effect.sync(() => {
 						posts.push(post)

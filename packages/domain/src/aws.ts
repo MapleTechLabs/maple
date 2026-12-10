@@ -1,5 +1,4 @@
 import { Schema, Array as Arr, String as Str } from "effect"
-import type { OrganizationFeatureFlags } from "./organization-feature-flags"
 import {
 	type AwsAccountId,
 	type AwsConnectionId,
@@ -28,8 +27,6 @@ interface AwsModuleSpec {
 	readonly summary: string
 	/** Whether Maple reads anything with it yet. A planned module is not offered. */
 	readonly available: boolean
-	/** A module that is not `available` is still offered to an org with this rollout flag on. */
-	readonly rolloutFlag?: keyof OrganizationFeatureFlags
 	/** AWS managed policies attached when the module is on. Metadata only: never data reads. */
 	readonly managedPolicies: ReadonlyArray<string>
 	/** Actions of the module's own policy, beyond the managed ones. */
@@ -64,11 +61,11 @@ export const AWS_MODULE_SPECS = {
 	security: {
 		title: "Security scan",
 		summary:
-			"GuardDuty, Security Hub, Inspector and Access Analyzer findings, matched to the services they affect, and the CloudTrail audit log.",
-		available: false,
-		rolloutFlag: "cloudSecurity",
+			"GuardDuty, Security Hub, Inspector and Access Analyzer findings, matched to the services they affect.",
+		available: true,
 		managedPolicies: ["arn:aws:iam::aws:policy/SecurityAudit"],
-		// Every read the findings poller and the CloudTrail feed make, so none hangs on the managed policy.
+		// Every read the findings poller makes, so none hangs on the managed policy. SecurityAudit also
+		// allows CloudTrail's LookupEvents, so this module grants `audit` too.
 		actions: [
 			"account:ListRegions",
 			"guardduty:ListDetectors",
@@ -82,6 +79,14 @@ export const AWS_MODULE_SPECS = {
 			"access-analyzer:ListFindingsV2",
 			"cloudtrail:LookupEvents",
 		],
+	},
+	audit: {
+		title: "Audit log",
+		summary:
+			"CloudTrail management write events (IAM, access keys, sign-ins, resource changes) in the audit log.",
+		available: true,
+		managedPolicies: [],
+		actions: ["account:ListRegions", "cloudtrail:LookupEvents"],
 	},
 	cost: {
 		title: "Cost",
@@ -119,17 +124,8 @@ export const AWS_MODULE_SPECS = {
 	},
 } as const satisfies Record<AwsModule, AwsModuleSpec>
 
-/** Whether an org with these rollout flags is offered the module, and may turn it on. */
-export const isAwsModuleAvailable = (module: AwsModule, flags: OrganizationFeatureFlags): boolean => {
-	const spec: AwsModuleSpec = AWS_MODULE_SPECS[module]
-	return spec.available || (spec.rolloutFlag !== undefined && flags[spec.rolloutFlag])
-}
-
-/** The rollout flag of a module that is built but offered only to orgs in its rollout. */
-export const awsModuleRolloutFlag = (module: AwsModule): keyof OrganizationFeatureFlags | undefined => {
-	const spec: AwsModuleSpec = AWS_MODULE_SPECS[module]
-	return spec.rolloutFlag
-}
+/** Whether Maple offers the module, and lets a connection turn it on. */
+export const isAwsModuleAvailable = (module: AwsModule): boolean => AWS_MODULE_SPECS[module].available
 
 /** Every connection's role starts with it. The cleanup keeps the OIDC provider while one is left. */
 export const AWS_ROLE_NAME_PREFIX = "MapleIntegration-"
@@ -164,7 +160,7 @@ export const AwsMetricStream = Schema.Struct({
 	regions: Schema.Array(AwsRegion).check(Schema.isMinLength(1), Schema.isMaxLength(20)),
 	namespaces: Schema.Array(AwsMetricNamespace).check(Schema.isMinLength(1)),
 })
-export type AwsMetricStream = Schema.Schema.Type<typeof AwsMetricStream>
+export type AwsMetricStream = typeof AwsMetricStream.Type
 
 export const awsRoleArn = (accountId: AwsAccountId, roleName: string) =>
 	`arn:aws:iam::${accountId}:role/${roleName}`
@@ -196,6 +192,22 @@ export const awsModuleOfPolicyName = (roleName: string, policyName: string): Aws
 	const rest = Str.slice(prefix.length)(policyName)
 	return isAwsModule(rest) ? rest : undefined
 }
+
+/**
+ * Whether a role with these module policies attached can do what `module` needs. Security scan's
+ * SecurityAudit policy allows CloudTrail's LookupEvents, so it also covers the audit log. The
+ * attached list itself stays exact: it is compared with the asked-for modules to spot a stale stack.
+ */
+export const awsModuleGranted = (attached: ReadonlyArray<string> | null, module: AwsModule): boolean =>
+	attached !== null && (attached.includes(module) || (module === "audit" && attached.includes("security")))
+
+/**
+ * Whether the deployed role matches what is asked for: every asked-for module is granted (one
+ * covered by another's policy counts), and no module policy is left attached that is not asked for.
+ */
+export const awsGrantsMatch = (modules: ReadonlyArray<string>, attached: ReadonlyArray<string>): boolean =>
+	Arr.every(modules, (module) => isAwsModule(module) && awsModuleGranted(attached, module)) &&
+	Arr.every(attached, (module) => isAwsModule(module) && modules.includes(module))
 
 export interface AwsSetupPlanInput {
 	readonly connectionId: AwsConnectionId

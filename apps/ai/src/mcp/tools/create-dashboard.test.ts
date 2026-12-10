@@ -28,6 +28,7 @@ describe("buildSimpleWidgets", () => {
 		where: 'attr.state = "idle"',
 		unit: "percent",
 	}
+	const { where: _where, ...withoutWhere } = cpu
 
 	it("accepts a resource.<key> group_by for metrics", () => {
 		expect(typeof buildSimpleWidgets([cpu])).not.toBe("string")
@@ -43,7 +44,7 @@ describe("buildSimpleWidgets", () => {
 	})
 
 	it("quotes service so a double quote cannot open a second clause", () => {
-		const widgets = buildSimpleWidgets([{ ...cpu, where: undefined, service: 'x" AND attr.a = "1' }])
+		const widgets = buildSimpleWidgets([{ ...withoutWhere, service: 'x" AND attr.a = "1' }])
 		const draft = typeof widgets === "string" ? undefined : dataSourceQuerySet(widgets[0]?.dataSource)
 		expect(draft?.queries[0]?.whereClause).toBe(`service.name = 'x" AND attr.a = "1'`)
 	})
@@ -53,12 +54,11 @@ describe("buildSimpleWidgets", () => {
 			const widgets = buildSimpleWidgets([spec])
 			return typeof widgets === "string" ? undefined : dataSourceQuerySet(widgets[0]?.dataSource)
 		}
-		expect(draftOf({ ...cpu, where: undefined, service_name: "old" })?.queries[0]?.whereClause).toBe(
+		expect(draftOf({ ...withoutWhere, service_name: "old" })?.queries[0]?.whereClause).toBe(
 			'service.name = "old"',
 		)
 		expect(
-			draftOf({ ...cpu, where: undefined, service: "new", service_name: "old" })?.queries[0]
-				?.whereClause,
+			draftOf({ ...withoutWhere, service: "new", service_name: "old" })?.queries[0]?.whereClause,
 		).toBe('service.name = "new"')
 	})
 

@@ -27,11 +27,17 @@ export const localSpec: LocalSpec = Effect.gen(function* () {
 			// MAPLE_LIBCHDB wins; otherwise the pinned release, downloaded and verified
 			// once into ~/.maple/cache, exactly as the `maple` release bundle gets it.
 			const libchdb =
+				// oxlint-disable-next-line maple/no-effect-or-die -- a defaulted config read; failing here is unreadable deploy config
 				(yield* Config.String("MAPLE_LIBCHDB").pipe(Config.withDefault(""), Effect.orDie)) ||
 				// The sidecar process's entry point: it owns its HTTP transport.
 				// oxlint-disable-next-line effecttsgo/strict-effect-provide
 				(yield* provisionLibchdb().pipe(Effect.provide(FetchHttpClient.layer))).path
-			const local = yield* startLocal({ ...config, libchdb })
+			const { port, ...rest } = config
+			const local = yield* startLocal({
+				...rest,
+				...(port === undefined ? undefined : { port }),
+				libchdb,
+			})
 			return {
 				endpoint: local.endpoint,
 				dashboardUrl: local.dashboardUrl,

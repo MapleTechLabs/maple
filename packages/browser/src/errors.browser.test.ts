@@ -1,7 +1,8 @@
-import { assert, beforeEach, describe, it } from "vitest"
+import { afterEach, assert, beforeEach, describe, it, vi } from "vitest"
 import { SpanStatusCode, trace } from "@opentelemetry/api"
-import { TracerProvider, InMemorySpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace"
-import type { ReadableSpan } from "@opentelemetry/sdk-trace"
+import { InMemorySpanExporter, SimpleSpanProcessor } from "./sdk/testing"
+import { TracerProvider } from "./sdk/tracer"
+import type { ReadableSpan } from "./sdk/span"
 import { configureErrorFilters } from "./error-filters"
 import { captureException, resetReportedErrorsForTests, setupErrorCapture } from "./errors"
 import { setMapleProviderForTests } from "./tracing"
@@ -165,6 +166,68 @@ describe("setupErrorCapture", () => {
 	})
 })
 
+describe("setupErrorCapture across a page unload", () => {
+	const reject = (reason: unknown): void => {
+		window.dispatchEvent(
+			Object.assign(new Event("unhandledrejection"), { reason, promise: Promise.resolve() }),
+		)
+	}
+	const startMs = (span: ReadableSpan | undefined): number =>
+		span === undefined ? Number.NaN : span.startTime[0] * 1_000 + span.startTime[1] / 1_000_000
+
+	beforeEach(() => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
+	})
+	afterEach(() => {
+		vi.useRealTimers()
+	})
+
+	it("drops a failed request's rejection when the page unloads right after", () => {
+		// A reload cancels the page's requests a moment before `pagehide`.
+		const stop = setupErrorCapture()
+		reject(new TypeError("Failed to fetch"))
+		reject(new TypeError("NetworkError when attempting to fetch resource."))
+		// How some browsers cancel a request a navigation interrupts.
+		reject(new DOMException("The operation was aborted.", "AbortError"))
+		window.dispatchEvent(new Event("pagehide"))
+		vi.advanceTimersByTime(1_000)
+		stop()
+
+		assert.strictEqual(exporter.getFinishedSpans().length, 0)
+	})
+
+	it("reports a failed request's rejection when the page stays, dated when it happened", () => {
+		vi.setSystemTime(1_700_000_000_000)
+		const stop = setupErrorCapture()
+		reject(new TypeError("Load failed"))
+		assert.strictEqual(exporter.getFinishedSpans().length, 0)
+		vi.advanceTimersByTime(300)
+		stop()
+
+		const [span] = exporter.getFinishedSpans()
+		assert.strictEqual(span?.name, "browser.unhandled_rejection")
+		assert.strictEqual(exceptionEventOf(span)?.attributes?.["exception.message"], "Load failed")
+		assert.strictEqual(startMs(span), 1_700_000_000_000)
+	})
+
+	it("reports every other rejection at once, whatever follows", () => {
+		const stop = setupErrorCapture()
+		reject(new TypeError("x is not a function"))
+		window.dispatchEvent(new Event("pagehide"))
+		stop()
+
+		assert.strictEqual(exporter.getFinishedSpans().length, 1)
+	})
+
+	it("reports a held rejection on teardown rather than losing it", () => {
+		const stop = setupErrorCapture()
+		reject(new TypeError("Failed to fetch"))
+		stop()
+
+		assert.strictEqual(exporter.getFinishedSpans().length, 1)
+	})
+})
+
 describe("filters and linked errors", () => {
 	it("drops what the app filters out before any span exists", () => {
 		configureErrorFilters({ ignore: ["ChunkLoadError"] })
@@ -203,5 +266,31 @@ describe("filters and linked errors", () => {
 			"exception.stacktrace"
 		]
 		assert.include(String(stacktrace), "Caused by: TypeError: network down")
+	})
+})
+
+describe("debug ids", () => {
+	it("records the debug id of a registered script the error was thrown from", async () => {
+		const url = new URL("./__fixtures__/debug-id-chunk.js", import.meta.url).href
+		const script = document.createElement("script")
+		script.src = url
+		await new Promise((resolve, reject) => {
+			script.addEventListener("load", resolve)
+			script.addEventListener("error", reject)
+			document.head.append(script)
+		})
+		const owner: Record<string, unknown> = globalThis
+		const error: unknown = await owner.__chunkError
+
+		captureException(error)
+
+		const event = exceptionEventOf(exporter.getFinishedSpans()[0])
+		assert.include(String(event?.attributes?.["exception.stacktrace"]), url)
+		assert.deepEqual(JSON.parse(String(event?.attributes?.["maple.exception.debug_ids"])), {
+			[url]: "0b6c7a1e-58a4-4c1e-9d0b-2f3c4d5e6f70",
+		})
+		script.remove()
+		delete owner._mapleDebugIds
+		delete owner.__chunkError
 	})
 })

@@ -32,6 +32,14 @@ RUN apt-get update && \
 
 COPY dist/maple-ingest /usr/local/bin/maple-ingest
 
-EXPOSE 3474
+# The gateway runs as an unprivileged user (uid 10001). See docker/entrypoint.sh.
+RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin maple-ingest && \
+    install -d -o 10001 -g 10001 /var/lib/maple-ingest/wal
+COPY docker/entrypoint.sh /usr/local/bin/maple-ingest-entrypoint
+RUN chmod 0755 /usr/local/bin/maple-ingest-entrypoint
 
-CMD ["maple-ingest"]
+EXPOSE 3474 4317
+
+USER 10001:10001
+
+ENTRYPOINT ["/usr/local/bin/maple-ingest-entrypoint"]

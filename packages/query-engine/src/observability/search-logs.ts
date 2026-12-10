@@ -1,10 +1,10 @@
 import { Effect, Array as Arr, Record as Rec, String as Str } from "effect"
-import type { ListLogsRow, LogsCountRow } from "../ch/pipe-rows"
+import type { ListLogsRow } from "../ch/pipe-rows"
 import { LOGS_BODY_SEARCH_SETTINGS } from "../profiles"
 import { WarehouseExecutor } from "./WarehouseExecutor"
 import type { SearchLogsInput } from "./types"
 import { toLogEntry } from "./row-mappers"
-import { parseProjectedAttributes } from "../row-text"
+import { parseProjectedAttributes } from "@maple/query-client"
 
 /** Attribute keys that usually carry a log's real cause when the body is generic. */
 export const isKeyLogAttribute = (key: string): boolean =>
@@ -13,6 +13,18 @@ export const isKeyLogAttribute = (key: string): boolean =>
 	Str.endsWith(".error")(key) ||
 	Str.startsWith("error.")(key) ||
 	Str.startsWith("exception.")(key)
+
+/** A log row's cause-bearing attributes (see `isKeyLogAttribute`); `{}` when it has none. */
+export const keyLogAttributes = (row: Pick<ListLogsRow, "logAttributes">): Record<string, string> =>
+	Rec.filter(parseProjectedAttributes(row.logAttributes), (_, key) => isKeyLogAttribute(key))
+
+/** `{ keyAttributes }` when the row has any, else nothing: spread into a log entry. */
+export const withKeyLogAttributes = (
+	row: Pick<ListLogsRow, "logAttributes">,
+): { readonly keyAttributes?: Record<string, string> } => {
+	const keyAttributes = keyLogAttributes(row)
+	return Rec.isEmptyRecord(keyAttributes) ? {} : { keyAttributes }
+}
 
 export const searchLogs = Effect.fn("Observability.searchLogs")(function* (input: SearchLogsInput) {
 	const executor = yield* WarehouseExecutor
@@ -40,14 +52,14 @@ export const searchLogs = Effect.fn("Observability.searchLogs")(function* (input
 	// not block-, bound (see WarehouseQuerySettings.maxBlockSize).
 	const searchSettings = input.search ? LOGS_BODY_SEARCH_SETTINGS : undefined
 
-	const logsQuery = executor.query<ListLogsRow>("list_logs", params, {
+	const logsQuery = executor.query("list_logs", params, {
 		profile: "list",
 		settings: searchSettings,
 	})
 	// The exact count scans every match while the page stops at `limit`, so on a body search
 	// it was the half that timed out. Losing it must not lose the page.
 	const countQuery = executor
-		.query<LogsCountRow>(
+		.query(
 			"logs_count",
 			{
 				start_time: input.timeRange.startTime,
@@ -68,14 +80,11 @@ export const searchLogs = Effect.fn("Observability.searchLogs")(function* (input
 		)
 	const [logsResult, countResult] = yield* Effect.all([logsQuery, countQuery], { concurrency: "unbounded" })
 
-	const logs = Arr.map(logsResult.data, (row) => {
-		const attributes = parseProjectedAttributes(row.logAttributes)
-		return {
-			...toLogEntry(row),
-			keyAttributes: Rec.filter(attributes, (_, key) => isKeyLogAttribute(key)),
-			...(input.includeAttributes === true && { attributes }),
-		}
-	})
+	const logs = Arr.map(logsResult.data, (row) => ({
+		...toLogEntry(row),
+		keyAttributes: keyLogAttributes(row),
+		...(input.includeAttributes === true && { attributes: parseProjectedAttributes(row.logAttributes) }),
+	}))
 	// Without the count, what this page proves exists.
 	const total = countResult ?? (logs.length === 0 ? 0 : offset + logs.length)
 

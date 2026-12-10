@@ -12,19 +12,24 @@
  */
 import { assert, beforeEach, describe, it } from "vitest"
 import type { ChatConnectorOrigin } from "@maple/domain/chat-session"
-import { ChatSession, type ProposalApplier } from "./ChatSession"
+import { UserId } from "@maple/primitives"
+import { ChatSession, ChatSessionError, type ProposalApplier } from "./ChatSession"
 import { makeFakeDurableObjectState } from "../../test/chat/fake-do-state"
-import { Array as Arr, Option } from "effect"
+import { Array as Arr, Effect, Option, Schema } from "effect"
 
 /** Everything the applier was handed — the settlement as it arrived, plus what the log supplied. */
 const applied: Array<unknown> = []
 let apply: () => Promise<{ output: string; isError: boolean }> = () =>
 	Promise.resolve({ output: "Created alert rule ar_1.", isError: false })
 
-const applier: ProposalApplier = (input) => {
-	applied.push(input)
-	return apply()
-}
+const applier: ProposalApplier = (input) =>
+	Effect.suspend(() => {
+		applied.push(input)
+		return Effect.tryPromise({
+			try: apply,
+			catch: (cause) => new ChatSessionError({ message: "Failed to apply a proposal", cause }),
+		})
+	})
 
 const SESSION_ID = "org_1:bot-testchat-c1"
 
@@ -35,6 +40,9 @@ const ADA: ChatConnectorOrigin = {
 	externalUserId: "author-1",
 	displayName: "Ada",
 }
+
+/** The Maple user the host resolved Ada's chat account to: who an approved change runs as. */
+const ADA_USER = Schema.decodeSync(UserId)("user_ada")
 
 const makeSession = () => new ChatSession(makeFakeDurableObjectState(), {}, applier)
 
@@ -63,7 +71,17 @@ const settledCall = (session: ChatSession, callId = "call_9") =>
 	)
 
 const settle = (session: ChatSession, decision: "approve" | "deny", callId = "call_9") =>
-	session.settleProposal({ sessionId: SESSION_ID, toolCallId: callId, decision, approver: ADA })
+	settleOn(session, {
+		sessionId: SESSION_ID,
+		toolCallId: callId,
+		decision,
+		approver: ADA,
+		actingUserId: ADA_USER,
+	})
+
+/** Runs a settlement the way the object's RPC bridge does. */
+const settleOn = (session: ChatSession, input: Parameters<ChatSession["settleProposal"]>[0]) =>
+	Effect.runPromise(session.settleProposal(input))
 
 beforeEach(() => {
 	applied.length = 0
@@ -85,6 +103,7 @@ describe("settling a proposal", () => {
 			toolCallId: "call_9",
 			decision: "approve",
 			approver: ADA,
+			actingUserId: ADA_USER,
 		})
 		const call = settledCall(session)
 		assert.equal(call?.output, "Created alert rule ar_1.")
@@ -111,7 +130,7 @@ describe("settling a proposal", () => {
 			JSON.stringify({ sessionId: SESSION_ID, toolCallId: "call_9", decision: "yes", approver: ADA }),
 		)
 
-		assert.equal(await session.settleProposal(rpcBody), "decided")
+		assert.equal(await settleOn(session, rpcBody), "decided")
 
 		assert.deepEqual(applied, [])
 		assert.equal(settledCall(session)?.isError, true)
@@ -126,7 +145,7 @@ describe("settling a proposal", () => {
 			authMode: "clerk" as const,
 		}
 		const byApp = (decision: "approve" | "deny") =>
-			session.settleProposal({
+			settleOn(session, {
 				sessionId: SESSION_ID,
 				toolCallId: "call_9",
 				decision,
@@ -141,7 +160,7 @@ describe("settling a proposal", () => {
 		assert.equal(await byApp("approve"), "settled")
 
 		const next = withProposal(makeSession(), "call_10")
-		await next.settleProposal({
+		await settleOn(next, {
 			sessionId: SESSION_ID,
 			toolCallId: "call_10",
 			decision: "approve",

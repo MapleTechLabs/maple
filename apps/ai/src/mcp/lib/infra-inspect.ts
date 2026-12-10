@@ -2,6 +2,7 @@
 import { Array as Arr, Effect, Record as Rec } from "effect"
 import { CH } from "@maple/query-engine"
 import { formatPercent } from "./format"
+import { formatBytes } from "./infra-render"
 import { WarehouseExecutor, type WarehouseExecutorError } from "@maple/query-engine/observability"
 import type {
 	InfraEntityKind,
@@ -16,6 +17,7 @@ import {
 	iso,
 	listInfraKind,
 	onlyGroup,
+	rollupRead,
 	seriesStats,
 	ungrouped,
 	type InfraWindow,
@@ -75,10 +77,12 @@ export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 				const host = target.name
 				const [summary, cpu, memory, load, filesystems] = yield* Effect.all(
 					[
-						first(
-							CH.compile(CH.hostDetailSummaryQuery({ hostName: host }), params),
-							"hostDetailSummary",
-						),
+						rollupRead(params, (tier, rollupParams) =>
+							executor.compiledQuery(
+								CH.compile(CH.hostDetailSummaryQuery({ hostName: host, tier }), rollupParams),
+								{ profile: "aggregation", context: "hostDetailSummary" },
+							),
+						).pipe(Effect.map((rows) => rows[0])),
 						series(
 							CH.compile(
 								CH.hostGaugeTimeseriesQuery({
@@ -136,6 +140,28 @@ export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 						["arch", summary.hostArch],
 						["cloud.provider", summary.cloudProvider],
 						["cloud.region", summary.cloudRegion],
+						[
+							"CPU cores",
+							summary.cpuCores !== undefined && summary.cpuCores > 0
+								? `${summary.cpuCores} logical cores`
+								: "",
+						],
+						[
+							"memory",
+							summary.memoryUsedBytes !== undefined &&
+							summary.memoryTotalBytes !== undefined &&
+							summary.memoryTotalBytes > 0
+								? `${formatBytes(summary.memoryUsedBytes)} / ${formatBytes(summary.memoryTotalBytes)}`
+								: "",
+						],
+						[
+							"disk",
+							summary.diskUsedBytes !== undefined &&
+							summary.diskTotalBytes !== undefined &&
+							summary.diskTotalBytes > 0
+								? `${formatBytes(summary.diskUsedBytes)} / ${formatBytes(summary.diskTotalBytes)}`
+								: "",
+						],
 						...Arr.map(filesystems, (fs): readonly [string, string] => [
 							// A remounted mountpoint lists once per device; keep both.
 							Arr.filter(filesystems, (other) => other.mountpoint === fs.mountpoint).length > 1
@@ -153,7 +179,10 @@ export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 				} satisfies InspectResult
 			}
 			case "pod": {
-				const pod = { podName: target.name, namespace: target.namespace }
+				const pod = {
+					podName: target.name,
+					...(target.namespace === undefined ? undefined : { namespace: target.namespace }),
+				}
 				const podSeries = (metricName: string) =>
 					series(
 						CH.compile(CH.podGaugeTimeseriesQuery({ ...pod, metricName }), seriesParams),
@@ -161,14 +190,27 @@ export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 					)
 				const [summary, cores, cpuLimit, memoryLimit, workingSet, restarts] = yield* Effect.all(
 					[
-						first(CH.compile(CH.podDetailSummaryQuery(pod), params), "podDetailSummary"),
+						rollupRead(params, (tier, rollupParams) =>
+							executor.compiledQuery(
+								CH.compile(CH.podDetailSummaryQuery({ ...pod, tier }), rollupParams),
+								{
+									profile: "aggregation",
+									context: "podDetailSummary",
+								},
+							),
+						).pipe(Effect.map((rows) => rows[0])),
 						podSeries("k8s.pod.cpu.usage"),
 						podSeries("k8s.pod.cpu_limit_utilization"),
 						podSeries("k8s.pod.memory_limit_utilization"),
 						podSeries("k8s.pod.memory.working_set"),
 						series(
 							CH.compile(
-								CH.podRestartsQuery({ podNames: [target.name], namespace: target.namespace }),
+								CH.podRestartsQuery({
+									podNames: [target.name],
+									...(target.namespace === undefined
+										? undefined
+										: { namespace: target.namespace }),
+								}),
 								params,
 							),
 							"podRestarts",
@@ -178,12 +220,19 @@ export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 				)
 				if (summary === undefined) return NOT_FOUND
 				const restarted = Arr.reduce(restarts, 0, (sum, row) => sum + row.restarts)
-				// The limit itself is not collected; working set over its share of the limit recovers it.
 				const workingSetAvg = seriesStats({ label: "", unit: "bytes" }, ungrouped(workingSet))[0]?.avg
 				const memoryLimitBytes =
-					workingSetAvg !== undefined && summary.memoryLimitPct > 0
-						? workingSetAvg / summary.memoryLimitPct
-						: undefined
+					summary.memoryLimitBytes > 0
+						? summary.memoryLimitBytes
+						: workingSetAvg !== undefined && summary.memoryLimitPct > 0
+							? workingSetAvg / summary.memoryLimitPct
+							: undefined
+				const terminatedReasons = Arr.dedupe(
+					Arr.filter(
+						Arr.map(restarts, (row) => row.lastTerminatedReason),
+						(reason) => reason !== "",
+					),
+				)
 				const workload = summary.deploymentName || summary.statefulsetName || summary.daemonsetName
 				const workloadKind = summary.deploymentName
 					? "deployment"
@@ -216,14 +265,29 @@ export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 						["pod started", summary.podStartTime],
 						["compute type", summary.computeType],
 						[
+							"CPU limit",
+							summary.cpuLimitCores > 0 ? `${summary.cpuLimitCores.toFixed(2)} cores` : "",
+						],
+						[
+							"CPU request",
+							summary.cpuRequestCores > 0 ? `${summary.cpuRequestCores.toFixed(2)} cores` : "",
+						],
+						[
 							"memory limit",
 							memoryLimitBytes === undefined
 								? ""
-								: `about ${Math.round(memoryLimitBytes / 2 ** 20)} MiB (working set ÷ % of limit)`,
+								: summary.memoryLimitBytes > 0
+									? formatBytes(memoryLimitBytes)
+									: `about ${Math.round(memoryLimitBytes / 2 ** 20)} MiB (working set ÷ % of limit)`,
 						],
+						[
+							"memory request",
+							summary.memoryRequestBytes > 0 ? formatBytes(summary.memoryRequestBytes) : "",
+						],
+						["last terminated", Arr.join(terminatedReasons, ", ")],
 						...Arr.map(restarts, (row): readonly [string, string] => [
 							`restarts of container ${row.containerName}`,
-							`${row.restarts} in this window (${row.totalRestarts} since the pod started)`,
+							`${row.restarts} in this window (${row.totalRestarts} since the pod started)${row.lastTerminatedReason ? `, last terminated: ${row.lastTerminatedReason}` : ""}`,
 						]),
 						[
 							"CPU vs request (avg)",
@@ -251,7 +315,7 @@ export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 			}
 			case "node": {
 				const node = target.name
-				const [summary, cores] = yield* Effect.all(
+				const [summary, cores, memoryWorkingSet] = yield* Effect.all(
 					[
 						first(
 							CH.compile(CH.nodeDetailSummaryQuery({ nodeName: node }), params),
@@ -267,8 +331,18 @@ export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 							),
 							"nodeInfraTimeseries",
 						),
+						series(
+							CH.compile(
+								CH.nodeGaugeTimeseriesQuery({
+									nodeName: node,
+									metricName: "k8s.node.memory.working_set",
+								}),
+								seriesParams,
+							),
+							"nodeInfraTimeseries",
+						),
 					],
-					{ concurrency: 2 },
+					{ concurrency: 3 },
 				)
 				if (summary === undefined) return NOT_FOUND
 				const [pods, peers] = yield* Effect.all(
@@ -281,19 +355,45 @@ export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 				const podCores = Arr.reduce(pods.rows, 0, (sum, pod) => sum + (pod.cpuCores ?? 0))
 				const allPods = pods.summary === undefined || pods.rows.length >= pods.summary.total
 				const others = Arr.filter(peers.rows, (peer) => peer.name !== summary.nodeName)
+				const hasCapacity = summary.cpuAllocatable > 0 || summary.memoryAllocatable > 0
+				const hasKubeletUsage = summary.cpuUsage > 0 || summary.memoryUsage > 0 || summary.uptime > 0
 				return {
 					found: true,
 					entity: {
 						name: summary.nodeName,
 						lastSeen: iso(summary.lastSeen),
-						cpuCores: summary.cpuUsage,
-						uptimeSeconds: summary.uptime,
+						...(hasKubeletUsage ? { cpuCores: summary.cpuUsage } : undefined),
+						...(hasKubeletUsage && summary.cpuAllocatable > 0
+							? { cpu: summary.cpuUtilization }
+							: undefined),
+						...(hasKubeletUsage && summary.memoryAllocatable > 0
+							? { memory: summary.memoryUtilization }
+							: undefined),
+						...(hasKubeletUsage ? { uptimeSeconds: summary.uptime } : undefined),
 					},
 					firstSeen: iso(summary.firstSeen),
 					details: details([
 						["node uid", summary.nodeUid],
 						["kubelet", summary.kubeletVersion],
 						["container runtime", summary.containerRuntime],
+						[
+							"CPU allocatable",
+							summary.cpuAllocatable > 0
+								? hasKubeletUsage
+									? `${summary.cpuUsage.toFixed(2)} / ${summary.cpuAllocatable.toFixed(2)} cores (${formatPercent(summary.cpuUtilization)})`
+									: `${summary.cpuAllocatable.toFixed(2)} cores (kubelet usage not reported)`
+								: "",
+						],
+						[
+							"memory allocatable",
+							summary.memoryAllocatable > 0
+								? hasKubeletUsage
+									? `${formatBytes(summary.memoryUsage)} / ${formatBytes(summary.memoryAllocatable)} (${formatPercent(summary.memoryUtilization)})`
+									: `${formatBytes(summary.memoryAllocatable)} (kubelet usage not reported)`
+								: summary.memoryUsage > 0
+									? `${formatBytes(summary.memoryUsage)} working set (allocatable not reported)`
+									: "",
+						],
 						[
 							"CPU by pods",
 							pods.rows.length === 0
@@ -309,17 +409,28 @@ export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 						],
 						[
 							"capacity",
-							"not collected: compare with the other nodes, or the pods against their limits",
+							hasCapacity
+								? ""
+								: "allocatable capacity not reported by k8s_cluster receiver: compare with the other nodes, or the pods against their limits",
 						],
 					]),
-					series: seriesStats({ label: "cpu cores", unit: "cores" }, ungrouped(cores)),
+					series: [
+						...seriesStats({ label: "cpu cores", unit: "cores" }, ungrouped(cores)),
+						...seriesStats(
+							{ label: "memory working set", unit: "bytes" },
+							ungrouped(memoryWorkingSet),
+						),
+					],
 					...(pods.rows.length > 0 ? { children: pods } : undefined),
 				} satisfies InspectResult
 			}
 			case "workload":
 				return yield* inspectWorkload(target, window)
 			case "container": {
-				const container = { containerName: target.name, hostName: target.host }
+				const container = {
+					containerName: target.name,
+					...(target.host === undefined ? undefined : { hostName: target.host }),
+				}
 				const [summary, counters, cpu, memory] = yield* Effect.all(
 					[
 						first(
@@ -378,9 +489,23 @@ export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 						["cpu limit (cores)", summary.cpuLimitCores > 0 ? String(summary.cpuLimitCores) : ""],
 						["restarts in window", counters === undefined ? "" : String(counters.restartsDelta)],
 						[
-							"memory limit (bytes)",
+							"memory usage (avg)",
+							counters !== undefined &&
+							counters.memoryBytesAvg !== null &&
+							counters.memoryBytesAvg > 0
+								? formatBytes(counters.memoryBytesAvg)
+								: "",
+						],
+						[
+							"memory limit",
 							counters !== undefined && counters.memoryLimitBytes > 0
-								? String(counters.memoryLimitBytes)
+								? formatBytes(counters.memoryLimitBytes)
+								: "",
+						],
+						[
+							"PIDs (avg)",
+							counters !== undefined && counters.pidsAvg !== null && counters.pidsAvg > 0
+								? String(Math.round(counters.pidsAvg))
 								: "",
 						],
 					]),
@@ -402,25 +527,32 @@ const inspectWorkload = (target: InspectTarget, window: InfraWindow) =>
 		const matches = yield* Effect.forEach(
 			kinds,
 			(kind) =>
-				executor
-					.compiledQuery(
+				rollupRead(params, (tier, rollupParams) =>
+					executor.compiledQuery(
 						CH.compile(
 							CH.workloadDetailSummaryQuery({
 								kind,
 								workloadName: target.name,
-								namespace: target.namespace,
+								...(target.namespace === undefined
+									? undefined
+									: { namespace: target.namespace }),
+								tier,
 							}),
-							params,
+							rollupParams,
 						),
 						{ profile: "aggregation", context: "workloadDetailSummary" },
-					)
-					.pipe(Effect.map((rows) => Arr.map(rows, (row) => ({ kind, row })))),
+					),
+				).pipe(Effect.map((rows) => Arr.map(rows, (row) => ({ kind, row })))),
 			{ concurrency: 3 },
 		)
 		const match = matches.flat().sort((a, b) => b.row.podCount - a.row.podCount)[0]
 		if (match === undefined) return NOT_FOUND
 		const { kind, row } = match
-		const workload = { kind, workloadName: target.name, namespace: target.namespace }
+		const workload = {
+			kind,
+			workloadName: target.name,
+			...(target.namespace === undefined ? undefined : { namespace: target.namespace }),
+		}
 		const seriesParams = { ...params, bucketSeconds: bucketSecondsFor(window) }
 		const workloadSeries = (metricName: string) =>
 			executor.compiledQuery(

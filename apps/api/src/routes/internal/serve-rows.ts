@@ -57,6 +57,7 @@ export const serveData = <Payload, Data, S extends DataResponse, Err>(
 		Effect.gen(function* () {
 			const tenant = yield* CurrentTenant.Context
 			const data = yield* read(tenant, payload)
+			// oxlint-disable-next-line maple/no-effect-or-die -- decoding our own encoded result; a mismatch is a bug in the read
 			return yield* Effect.orDie(decode({ data: encodeWire(data) }))
 		})
 }
@@ -93,6 +94,23 @@ export const makeServeRows = <E, EF>(runQuery: Runner<E>, runQueryFirst: FirstRu
 				fallback(
 					(t, p: Payload) => runQuery(definition, t, p),
 					(t, p: Payload) => runQuery(raw, t, p),
+					tenant,
+					payload,
+				),
+			Response,
+		),
+	/** `first` from a rollup definition, or from `raw` where `fallback` finds the rollup missing. */
+	fallbackFirst: <Payload, Row, S extends DataResponse>(
+		fallback: Fallback<EF>,
+		definition: QueryDefinition<Payload, Row>,
+		raw: QueryDefinition<Payload, Row>,
+		Response: Fits<WireOf<Row> | null, S> & S,
+	) =>
+		serveData<Payload, Row | null, S, EF>(
+			(tenant, payload) =>
+				fallback(
+					(t, p: Payload) => runQueryFirst(definition, t, p),
+					(t, p: Payload) => runQueryFirst(raw, t, p),
 					tenant,
 					payload,
 				),

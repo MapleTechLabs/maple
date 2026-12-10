@@ -36,9 +36,11 @@ import {
 	AlertDestinations,
 	AlertEscalationRuns,
 	AlertIncidents,
+	AlertMemberNotifications,
 	AlertRules,
 	type AlertIncidentRow,
 } from "@maple/db/tables"
+import type { UserId } from "@maple/primitives"
 import { Array as Arr, Context, DateTime, Duration, Effect, Layer, Option, Schema } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
@@ -79,6 +81,8 @@ export interface ListAlertIncidentsOptions {
 	readonly ruleId?: AlertRuleId
 	/** Open incidents only, split by whether someone has acknowledged them. */
 	readonly acknowledged?: boolean
+	/** Only incidents an escalation step paged this person for, on any channel. */
+	readonly pagedUserId?: UserId
 	readonly limit?: number
 	readonly offset?: number
 }
@@ -173,7 +177,7 @@ const decodeAlertDeliveryStatusSync = Schema.decodeUnknownSync(AlertDeliveryStat
 // An unknown source (a newer writer) reads as none rather than failing the page.
 const decodeAlertIncidentAckSource = Schema.decodeUnknownOption(AlertIncidentAckSource)
 
-type IsoDateTimeValue = Schema.Schema.Type<typeof AlertDestinationDocument.fields.createdAt>
+type IsoDateTimeValue = typeof AlertDestinationDocument.fields.createdAt.Type
 
 const toIso = (value: number | null | undefined): IsoDateTimeValue | null =>
 	value == null ? null : decodeIsoDateTimeStringSync(new Date(value).toISOString())
@@ -205,6 +209,7 @@ export const rowToIncidentDocument = (row: AlertIncidentRow) =>
 		holdReason: row.holdReason != null ? decodeAlertIncidentHoldReasonSync(row.holdReason) : null,
 		heldSince: toIso(row.heldSince),
 		acknowledgedAt: toIso(row.acknowledgedAt),
+		firstAcknowledgedAt: toIso(row.firstAcknowledgedAt),
 		acknowledgedByUserId: row.acknowledgedByUserId,
 		acknowledgedByName: row.acknowledgedByName,
 		acknowledgedVia:
@@ -268,8 +273,16 @@ export class AlertReadModelsService extends Context.Service<
 				...(options.status !== undefined ? { status: options.status } : undefined),
 				...(options.ruleId !== undefined ? { ruleId: options.ruleId } : undefined),
 				...(options.acknowledged !== undefined ? { acknowledged: options.acknowledged } : undefined),
+				"maple.alert.paged_filter": options.pagedUserId !== undefined,
 			})
-			const { status, ruleId, acknowledged } = options
+			const { status, ruleId, acknowledged, pagedUserId } = options
+			const pagedIncidents =
+				pagedUserId === undefined
+					? undefined
+					: PG.from(AlertMemberNotifications)
+							.select(($) => ({ incidentId: $.incidentId }))
+							// A page that was skipped or never got through did not page anyone.
+							.where(($) => [$.orgId.eq(orgId), $.userId.eq(pagedUserId), $.status.eq("sent")])
 			const rows = yield* dbExecute((db) =>
 				db.run(
 					PG.from(AlertIncidents)
@@ -284,6 +297,7 @@ export class AlertReadModelsService extends Context.Service<
 								: acknowledged
 									? $.acknowledgedAt.isNotNull()
 									: $.acknowledgedAt.isNull(),
+							pagedIncidents === undefined ? undefined : PG.inSubquery($.id, pagedIncidents),
 						])
 						.orderBy(["lastTriggeredAt", "desc"], ["id", "desc"])
 						.limit(options.limit ?? 100)
@@ -415,13 +429,15 @@ export class AlertReadModelsService extends Context.Service<
 					CH.compile(
 						CH.listRuleChecksQuery({
 							limit,
-							groupKey: hasGroupKey ? options.groupKey : undefined,
-							status: options.status,
+							...(hasGroupKey && options.groupKey != null
+								? { groupKey: options.groupKey }
+								: undefined),
+							...(options.status === undefined ? undefined : { status: options.status }),
 							since,
-							until: until ?? undefined,
-							beforeTimestamp: beforeTimestamp ?? undefined,
-							beforeGroupKey:
-								beforeTimestamp != null ? (options.beforeGroupKey ?? "") : undefined,
+							...(until == null ? undefined : { until }),
+							...(beforeTimestamp == null
+								? undefined
+								: { beforeTimestamp, beforeGroupKey: options.beforeGroupKey ?? "" }),
 						}),
 						{
 							orgId,

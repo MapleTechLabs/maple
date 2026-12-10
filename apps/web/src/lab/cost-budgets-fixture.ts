@@ -8,8 +8,8 @@ import {
 } from "@maple/domain/http"
 import type { AlertDestinationRow } from "@maple/web-data/collections/alerts"
 import { Array as Arr, DateTime, Schema, String as Str } from "effect"
-import { perDimension } from "../page/cost/derive"
-import type { FormOptions } from "../page/cost/budget-form/model"
+import { perDimension } from "../pages/cost/shared/derive"
+import type { BudgetFormOptions as FormOptions } from "../queries/cost"
 
 // Cost budgets for the Cost lab and scene tests: the shapes the list has to draw (on track, over
 // on the forecast, over on the spend, switched off, one that notifies nobody, a narrow slice).

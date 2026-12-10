@@ -2,21 +2,14 @@ import { Clock, Effect, Schema, Array as Arr } from "effect"
 import { ErrorRateByServiceRequest } from "@maple/domain/http"
 import { MapleInternalHttp } from "./warehouse-services"
 import { WarehouseDateTimeString, decodeInput, runWarehouseQuery } from "./effect-utils"
+import { default24hTimeRange as defaultTimeRange } from "./timeseries-utils"
 
-import { formatWarehouseDateTime } from "@maple/query-engine"
 const GetErrorRateByServiceInput = Schema.Struct({
 	startTime: Schema.optional(WarehouseDateTimeString),
 	endTime: Schema.optional(WarehouseDateTimeString),
 })
 
-export type GetErrorRateByServiceInput = Schema.Schema.Type<typeof GetErrorRateByServiceInput>
-
-const defaultTimeRange = (nowMillis: number) => {
-	return {
-		startTime: formatWarehouseDateTime(nowMillis - 24 * 60 * 60 * 1000),
-		endTime: formatWarehouseDateTime(nowMillis),
-	}
-}
+export type GetErrorRateByServiceInput = typeof GetErrorRateByServiceInput.Type
 
 export const getErrorRateByService = Effect.fn("QueryEngine.getErrorRateByService")(function* ({
 	data,

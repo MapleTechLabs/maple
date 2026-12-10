@@ -38,25 +38,39 @@ about 95% carry `UserId` and `GroupId`. `PagePath` is the feature area: `/traces
 ## Events
 
 `source`: where the event is emitted. `web` = `trackProduct()` in `apps/web` (`ProductEvent` union in
-`apps/web/src/data/product-events.ts`), `server` = `ProductEventsService.track` in `apps/api`
-(`ProductEventName`), `trace` = a span in `apps/api` / `apps/ai`.
+`apps/web/src/data/product-events.ts`), `server` = `ProductEventsService.track` in `apps/api`,
+`apps/ai` or `apps/alerting` (`ProductEventName`), `trace` = a span in `apps/api` / `apps/ai`. Every
+`server` event carries an `environment` attribute (`MAPLE_ENVIRONMENT`): dev and preview deploys
+share the prod ingest key, so filter on it.
 
 ### Account and team
 
-| Event              | Source | Fires when                                                                   | Attributes                                                      | Identity   |
-| ------------------ | ------ | ---------------------------------------------------------------------------- | --------------------------------------------------------------- | ---------- |
-| `signup_completed` | server | Clerk `user.created` webhook                                                 | `sign_up_source` (`email`, `google`, `github`…), `email_domain` | user       |
-| `member_joined`    | server | Clerk `organizationMembership.created` webhook                               | `role`                                                          | user + org |
-| `member_removed`   | server | Clerk `organizationMembership.deleted`, after the revocation sweep succeeded | `role` (when sent)                                              | user + org |
-| `member_invited`   | web    | An invite is sent from Settings › Members or the onboarding team step        | `role`                                                          | user + org |
+| Event              | Source | Fires when                                                                   | Attributes                                                                                          | Identity   |
+| ------------------ | ------ | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ---------- |
+| `signup_completed` | server | Clerk `user.created` webhook                                                 | `sign_up_source` (`email`, `google`, `github`…), `email_domain`, `email_class` (`work`, `personal`) | user       |
+| `member_joined`    | server | Clerk `organizationMembership.created` webhook                               | `role`; the creator's join also sets the account property `signup_email_class`                      | user + org |
+| `member_removed`   | server | Clerk `organizationMembership.deleted`, after the revocation sweep succeeded | `role` (when sent)                                                                                  | user + org |
+| `member_invited`   | web    | An invite is sent from Settings › Members or the onboarding team step        | `role`                                                                                              | user + org |
+
+`signup_email_class` (`work` or `personal`) is an account property of the org, written once
+(`group_set_once`) when its creator joins, from the creator's mailbox: `personal` is a free-mail,
+relay or throwaway inbox, `work` any other domain; a creator with no address, or one whose domain has
+no dot, leaves it unset (`classifyEmailDomain`,
+`packages/backend/src/platform/email-class.ts`). Break any event of the org down by it, server or
+browser: `group_property` with key `signup_email_class` on an events query, `group:signup_email_class`
+on a funnel.
 
 ### Onboarding
 
-| Event                       | Source | Fires when                                                                                                              | Attributes                     | Identity   |
-| --------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------ | ---------- |
-| `onboarding_step_completed` | web    | Continue on a quick-start step                                                                                          | `step`                         | user + org |
-| `onboarding_reward_claimed` | web    | Org admin redeems the onboarding-checklist credit                                                                       | (none)                         | user + org |
-| `first_data_received`       | web    | The quick-start connect step's presence poll sees the org's first signal arrive (not data already there when it opened) | `signal` (`traces`, `logs`, …) | user + org |
+| Event                            | Source | Fires when                                                                                                                                                                                                                                                | Attributes                                                                                                | Identity                        |
+| -------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| `onboarding_step_completed`      | web    | Continue on a quick-start step                                                                                                                                                                                                                            | `step`                                                                                                    | user + org                      |
+| `onboarding_reward_claimed`      | web    | Org admin redeems the onboarding-checklist credit                                                                                                                                                                                                         | (none)                                                                                                    | user + org                      |
+| `onboarding_agent_prompt_shown`  | web    | The coding-agent prompt is shown on a setup surface or in a never-sent empty state (once per mount)                                                                                                                                                       | `surface` (`connect_step`, `connect_panel`, `ingestion_settings`, `overview_setup`, `empty_state`), `arm` | user + org                      |
+| `onboarding_agent_prompt_copied` | web    | Copy prompt on that prompt                                                                                                                                                                                                                                | `surface`, `arm`, `has_handoff_code`                                                                      | user + org                      |
+| `onboarding_agent_run_reported`  | web    | An observing setup surface (connect step, connect panel, ingestion settings, overview setup, or a never-sent empty state) first sees the agent report (a run that expires unclaimed never counts) | `surface`, `arm`                                                                                          | user + org                      |
+| `onboarding_agent_run_completed` | web    | An observing setup surface sees the agent's run completed                                                                                                                                         | `surface`, `arm`                                                                                          | user + org                      |
+| `first_data_received`            | server | The org's first traces, logs or metrics are stamped (`first_data_received_at`): the alerting Worker's hourly sweep of orgs younger than 30 days, or the setup audit. At most once per org; dated by the earliest data hour, not before the org's creation | `signals` (`logs,traces`, earliest first), `first_signal`                                                 | user (who set the org up) + org |
 
 ### Product usage
 
@@ -92,11 +106,20 @@ in November 2026). MCP tools that create things (`create_dashboard`, `create_ale
 Webhook plan events set `GroupId` to the Autumn customer id, which is the paying org's Clerk id. An
 org billed through another org (`billing-orgs.md`) has its plan events under that billing org.
 
+`arm` is the org's side of the handoff experiment: `handoff` orgs get a code in the agent prompt and
+see live progress, `control` orgs get the same prompt without one. It is `onboardingHandoffArm(orgId)`
+(`packages/domain/src/onboarding-agent-run.ts`, FNV-1a of the org id out of 100, under
+`ONBOARDING_HANDOFF_ROLLOUT_PERCENT`), so it can be recomputed for any org. Compare the arms on
+`first_data_received`. Self-hosted builds are always `handoff`.
+
 ## Not covered
 
 - **Clerk events before 2026-11-14.** `POST /webhooks/clerk` was registered in Clerk on that day,
   so `signup_completed`, `member_joined` and `member_removed` have no rows before it, and a member
   removed earlier was never swept by the membership revocation.
+- **`signup_email_class` on orgs created before it shipped (2026-12).** Not backfilled: those orgs
+  have no value and fall in the empty group of a breakdown. An org whose creator signed up without
+  an address has none either.
 - **Daily ingest volume per org.** Not a product event: it lives in billing usage
   (`DailySpendService`), and there is no per-org daily hook to emit it from without a new job.
 - **iOS identity**, see above.

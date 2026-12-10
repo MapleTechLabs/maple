@@ -89,6 +89,7 @@ export function registerComparePeriodsTool(server: McpToolRegistrar) {
 		}),
 		aliases: P.SERVICE_ALIASES,
 		hints: { readOnly: true },
+		permission: "telemetry:read",
 		phrases: ["Comparing time periods", "Comparing against an earlier period"],
 		handler: Effect.fn("McpTool.comparePeriods")(function* (params) {
 			const windows = yield* resolveComparisonWindows(params)
@@ -104,11 +105,13 @@ export function registerComparePeriodsTool(server: McpToolRegistrar) {
 					queryWarehouse<ServiceOverviewRow>("service_overview", {
 						start_time: curSt,
 						end_time: curEt,
+						...(service !== undefined && { service_name: service }),
 						...(environment !== undefined && { environments: environment }),
 					}),
 					queryWarehouse<ServiceOverviewRow>("service_overview", {
 						start_time: prevSt,
 						end_time: prevEt,
+						...(service !== undefined && { service_name: service }),
 						...(environment !== undefined && { environments: environment }),
 					}),
 				],

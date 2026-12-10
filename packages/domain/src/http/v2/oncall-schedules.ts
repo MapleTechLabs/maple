@@ -17,6 +17,7 @@ import {
 	OnCallLocalTime,
 	OnCallOverrideNotFoundError,
 	OnCallScheduleDescription,
+	OnCallCalendarFeedExistsError,
 	OnCallScheduleInUseError,
 	OnCallScheduleName,
 	OnCallScheduleNotFoundError,
@@ -29,6 +30,7 @@ import { isoTimestamp, wireExample, ListOf, ListQuery, Timestamp } from "./envel
 import { V2ParameterInvalid } from "./errors"
 import { publicErrors } from "./public-error"
 import { EscalationChainPublicId, OnCallOverridePublicId, OnCallSchedulePublicId } from "./resource-ids"
+import { EndpointAccess, handlerChecks } from "../endpoint-access"
 
 export { OnCallOverridePublicId, OnCallSchedulePublicId } from "./resource-ids"
 
@@ -67,7 +69,7 @@ export const V2OnCallRotation = Schema.Union([
 	title: "On-call rotation",
 	description: "When the layer hands off from one participant to the next.",
 })
-export type V2OnCallRotation = Schema.Schema.Type<typeof V2OnCallRotation>
+export type V2OnCallRotation = typeof V2OnCallRotation.Type
 
 // Stored as epoch ms, so an instant before 1970 is refused on the wire with its field.
 const OnCallInstant = Timestamp.check(
@@ -91,7 +93,7 @@ export const V2OnCallRestriction = Schema.Struct({
 	title: "On-call restriction",
 	description: "A weekly local window the layer is active in.",
 })
-export type V2OnCallRestriction = Schema.Schema.Type<typeof V2OnCallRestriction>
+export type V2OnCallRestriction = typeof V2OnCallRestriction.Type
 
 export const V2OnCallLayer = Schema.Struct({
 	name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)).annotate({
@@ -120,7 +122,7 @@ export const V2OnCallLayer = Schema.Struct({
 	title: "On-call layer",
 	description: "One rotation. Later layers sit on top of earlier ones wherever they have someone on call.",
 })
-export type V2OnCallLayer = Schema.Schema.Type<typeof V2OnCallLayer>
+export type V2OnCallLayer = typeof V2OnCallLayer.Type
 
 export const V2OnCallLayers = Schema.Array(V2OnCallLayer)
 	.pipe(Schema.refine(Arr.isReadonlyArrayNonEmpty, { message: "needs at least one layer" }))
@@ -207,6 +209,15 @@ export const V2OnCallNow = Schema.Struct({
 	description: "Who holds the current shift, with its bounds (looked up at most 15 days either side).",
 })
 
+export const V2OnCallGap = Schema.Struct({
+	starts_at: Timestamp,
+	ends_at: Timestamp,
+}).annotate({
+	identifier: "OnCallGap",
+	title: "On-call gap",
+	description: "A stretch when nobody is on call.",
+})
+
 const scheduleExample = {
 	id: "onc_gQtGH2s65G6a7sJmuayXL6",
 	object: "oncall_schedule",
@@ -226,7 +237,10 @@ const scheduleExample = {
 		starts_at: "2026-11-09T08:00:00.000Z",
 		ends_at: "2026-11-16T08:00:00.000Z",
 	},
+	coverage_gaps: [],
+	departed_user_ids: [],
 	chain_ids: [],
+	calendar_feed_created_at: null,
 	created_at: "2026-11-06T09:00:00.000Z",
 	updated_at: "2026-11-06T09:00:00.000Z",
 } as const
@@ -244,8 +258,20 @@ export const V2OnCallSchedule = Schema.Struct({
 	on_call_now: Schema.NullOr(V2OnCallNow).annotate({
 		description: "Who is on call right now, or `null` when nobody is.",
 	}),
+	coverage_gaps: Schema.Array(V2OnCallGap).annotate({
+		description:
+			"Stretches of the next 14 days when nobody is on call, earliest first (at most 20). An escalation step that pages this schedule in a gap reaches nobody and moves straight to the next step.",
+	}),
+	departed_user_ids: Schema.Array(UserId).annotate({
+		description:
+			"Participants who are no longer members of the organization. Their shifts pass to the next person in the rotation who is still a member, and are a coverage gap when nobody is, until the schedule is edited.",
+	}),
 	chain_ids: Schema.Array(EscalationChainPublicId).annotate({
 		description: "Escalation chains (`esc_…`) that page this schedule.",
+	}),
+	calendar_feed_created_at: Schema.NullOr(Timestamp).annotate({
+		description:
+			"When the calendar feed's current link was made, or `null` while the feed is off. The link itself is only returned when it is created.",
 	}),
 	created_at: Timestamp,
 	updated_at: Timestamp,
@@ -256,7 +282,7 @@ export const V2OnCallSchedule = Schema.Struct({
 		"Who is on call when. Each layer rotates its participants; later layers win where they have someone on call, and overrides beat every layer.",
 	examples: [wireExample(scheduleExample)],
 })
-export type V2OnCallSchedule = Schema.Schema.Type<typeof V2OnCallSchedule>
+export type V2OnCallSchedule = typeof V2OnCallSchedule.Type
 
 export const V2OnCallScheduleCreateParams = Schema.Struct({
 	name: OnCallScheduleName.annotate({ description: "Display name, 1 to 120 characters." }),
@@ -279,7 +305,7 @@ export const V2OnCallScheduleCreateParams = Schema.Struct({
 		}),
 	],
 })
-export type V2OnCallScheduleCreateParams = Schema.Schema.Type<typeof V2OnCallScheduleCreateParams>
+export type V2OnCallScheduleCreateParams = typeof V2OnCallScheduleCreateParams.Type
 
 export const V2OnCallScheduleUpdateParams = Schema.Struct({
 	name: Schema.optionalKey(OnCallScheduleName),
@@ -292,7 +318,7 @@ export const V2OnCallScheduleUpdateParams = Schema.Struct({
 	description: "Omitted fields are unchanged. Overrides are kept.",
 	examples: [wireExample({ time_zone: "America/New_York" })],
 })
-export type V2OnCallScheduleUpdateParams = Schema.Schema.Type<typeof V2OnCallScheduleUpdateParams>
+export type V2OnCallScheduleUpdateParams = typeof V2OnCallScheduleUpdateParams.Type
 
 export const V2OnCallScheduleDeleteResponse = Schema.Struct({
 	id: OnCallSchedulePublicId,
@@ -306,7 +332,59 @@ export const V2OnCallScheduleDeleteResponse = Schema.Struct({
 	description: "Confirmation that an on-call schedule and its overrides were deleted.",
 	examples: [wireExample({ id: scheduleExample.id, object: "oncall_schedule", deleted: true })],
 })
-export type V2OnCallScheduleDeleteResponse = Schema.Schema.Type<typeof V2OnCallScheduleDeleteResponse>
+export type V2OnCallScheduleDeleteResponse = typeof V2OnCallScheduleDeleteResponse.Type
+
+const calendarFeedExample = {
+	object: "oncall_calendar_feed",
+	schedule_id: scheduleExample.id,
+	url: "https://api.maple.dev/calendar/oncall/mcal_2f0cQ5c1mJk3vX8nH4yT7wRbZ6aL9dE0sUoPiKgNq1A.ics",
+	created_at: "2026-11-06T09:00:00.000Z",
+} as const
+
+export const V2OnCallCalendarFeed = Schema.Struct({
+	object: Schema.Literal("oncall_calendar_feed").annotate({
+		description: 'The object type, always `"oncall_calendar_feed"`.',
+	}),
+	schedule_id: OnCallSchedulePublicId,
+	url: Schema.String.annotate({
+		description:
+			"The iCalendar feed to subscribe a calendar app to. Anyone holding it can read who is on call, and it is shown only in this response: Maple stores a hash of it.",
+	}),
+	created_at: Timestamp,
+}).annotate({
+	identifier: "OnCallCalendarFeed",
+	title: "On-call calendar feed",
+	description:
+		"A private iCalendar link for one schedule: its shifts from a week back to 60 days ahead, one event per shift.",
+	examples: [wireExample(calendarFeedExample)],
+})
+export type V2OnCallCalendarFeed = typeof V2OnCallCalendarFeed.Type
+
+export const V2OnCallCalendarFeedCreateQuery = Schema.Struct({
+	replace: Schema.optional(
+		Schema.Literals(["true", "false"]).annotate({
+			description:
+				"`true` to replace a link the feed already has. Left out or `false`, the request fails when one exists, so a link in use is never ended by accident.",
+			examples: ["true"],
+		}),
+	),
+}).annotate({ identifier: "OnCallCalendarFeedCreateQuery", title: "On-call calendar feed create query" })
+
+export const V2OnCallCalendarFeedDeleteResponse = Schema.Struct({
+	object: Schema.Literal("oncall_calendar_feed").annotate({
+		description: 'The object type, always `"oncall_calendar_feed"`.',
+	}),
+	schedule_id: OnCallSchedulePublicId,
+	deleted: Schema.Literal(true).annotate({ description: "Always `true`: the link no longer works." }),
+}).annotate({
+	identifier: "OnCallCalendarFeedDeleteResponse",
+	title: "On-call calendar feed delete response",
+	description: "Confirmation that a schedule's calendar feed was turned off.",
+	examples: [
+		wireExample({ object: "oncall_calendar_feed", schedule_id: scheduleExample.id, deleted: true }),
+	],
+})
+export type V2OnCallCalendarFeedDeleteResponse = typeof V2OnCallCalendarFeedDeleteResponse.Type
 
 export const V2OnCallShift = Schema.Struct({
 	user_id: UserId,
@@ -327,7 +405,7 @@ export const V2OnCallShift = Schema.Struct({
 	title: "On-call shift",
 	description: "One person on call over a time range.",
 })
-export type V2OnCallShift = Schema.Schema.Type<typeof V2OnCallShift>
+export type V2OnCallShift = typeof V2OnCallShift.Type
 
 const shiftExample = {
 	user_id: "user_2Nk8mXqPfR3yZ1aB4cD5eF6g",
@@ -357,7 +435,7 @@ export const V2OnCallAt = Schema.Struct({
 		}),
 	],
 })
-export type V2OnCallAt = Schema.Schema.Type<typeof V2OnCallAt>
+export type V2OnCallAt = typeof V2OnCallAt.Type
 
 export const V2OnCallShifts = Schema.Struct({
 	object: Schema.Literal("oncall_shifts").annotate({ description: 'Always `"oncall_shifts"`.' }),
@@ -385,7 +463,7 @@ export const V2OnCallShifts = Schema.Struct({
 		}),
 	],
 })
-export type V2OnCallShifts = Schema.Schema.Type<typeof V2OnCallShifts>
+export type V2OnCallShifts = typeof V2OnCallShifts.Type
 
 const overrideExample = {
 	id: "ovr_aMadCYFsFjn8nerC3aEWyG",
@@ -417,7 +495,7 @@ export const V2OnCallOverride = Schema.Struct({
 		"One person covering a schedule for a window. Beats every layer; the newest overlapping override wins.",
 	examples: [wireExample(overrideExample)],
 })
-export type V2OnCallOverride = Schema.Schema.Type<typeof V2OnCallOverride>
+export type V2OnCallOverride = typeof V2OnCallOverride.Type
 
 export const V2OnCallOverrideCreateParams = Schema.Struct({
 	user_id: ScheduleUserId,
@@ -437,7 +515,7 @@ export const V2OnCallOverrideCreateParams = Schema.Struct({
 		}),
 	],
 })
-export type V2OnCallOverrideCreateParams = Schema.Schema.Type<typeof V2OnCallOverrideCreateParams>
+export type V2OnCallOverrideCreateParams = typeof V2OnCallOverrideCreateParams.Type
 
 export const V2OnCallOverrideDeleteResponse = Schema.Struct({
 	id: OnCallOverridePublicId,
@@ -451,7 +529,7 @@ export const V2OnCallOverrideDeleteResponse = Schema.Struct({
 	description: "Confirmation that an override was deleted.",
 	examples: [wireExample({ id: overrideExample.id, object: "oncall_override", deleted: true })],
 })
-export type V2OnCallOverrideDeleteResponse = Schema.Schema.Type<typeof V2OnCallOverrideDeleteResponse>
+export type V2OnCallOverrideDeleteResponse = typeof V2OnCallOverrideDeleteResponse.Type
 
 export const V2OnCallAtQuery = Schema.Struct({
 	at: Schema.optional(Timestamp.annotate({ description: "The instant to ask about. Defaults to now." })),
@@ -494,6 +572,7 @@ const [
 	scheduleNotFound,
 	overrideNotFound,
 	scheduleInUse,
+	calendarFeedExists,
 ] = publicErrors(
 	AlertForbiddenError,
 	AlertValidationError,
@@ -503,6 +582,7 @@ const [
 	OnCallScheduleNotFoundError,
 	OnCallOverrideNotFoundError,
 	OnCallScheduleInUseError,
+	OnCallCalendarFeedExistsError,
 )
 
 const scheduleId = { id: OnCallSchedulePublicId }
@@ -588,6 +668,34 @@ export class V2OnCallSchedulesApiGroup extends HttpApiGroup.make("oncallSchedule
 				summary: "Delete an on-call schedule",
 				description:
 					"Deletes a schedule and its overrides. Fails with a `conflict_error` while an escalation chain pages it. Requires the `alerts:write` scope.",
+			}),
+		),
+	)
+	.add(
+		HttpApiEndpoint.post("createCalendarFeed", "/:id/calendar_feed", {
+			params: scheduleId,
+			query: V2OnCallCalendarFeedCreateQuery,
+			success: V2OnCallCalendarFeed,
+			error: [alertForbidden, alertPersistence, scheduleNotFound, calendarFeedExists],
+		}).annotateMerge(
+			OpenApi.annotations({
+				identifier: "createOnCallCalendarFeed",
+				summary: "Create or replace a schedule's calendar feed",
+				description:
+					"Turns on the schedule's private iCalendar feed and returns its link. Fails with a `conflict_error` when the feed already has a link, unless `replace=true`: replacing ends the old link at once, for every calendar subscribed to it. Requires the `alerts:write` scope.",
+			}),
+		),
+	)
+	.add(
+		HttpApiEndpoint.delete("deleteCalendarFeed", "/:id/calendar_feed", {
+			params: scheduleId,
+			success: V2OnCallCalendarFeedDeleteResponse,
+			error: [alertForbidden, alertPersistence, scheduleNotFound],
+		}).annotateMerge(
+			OpenApi.annotations({
+				identifier: "deleteOnCallCalendarFeed",
+				summary: "Turn off a schedule's calendar feed",
+				description: "The feed's link stops working at once. Requires the `alerts:write` scope.",
 			}),
 		),
 	)
@@ -680,4 +788,5 @@ export class V2OnCallSchedulesApiGroup extends HttpApiGroup.make("oncallSchedule
 			description:
 				"Who is on call when: layered rotations in a time zone, with overrides for swaps and cover.",
 		}),
-	) {}
+	)
+	.annotate(EndpointAccess, handlerChecks("oncall:manage")) {}

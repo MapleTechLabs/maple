@@ -37,6 +37,12 @@ export function isActivePlanSubscription(sub: PlanGatingSubscription | null | un
 }
 
 /**
+ * The Bring Your Own Cloud add-on: lets an org connect its own ClickHouse warehouse.
+ */
+export const BRING_YOUR_OWN_CLOUD_ADDON_ID = "bringyourowncloud"
+export const BRING_YOUR_OWN_CLOUD_FEATURE_ID = "bringyourowncloud"
+
+/**
  * The OpenRouter key add-on: the plan an org attaches and the boolean feature it grants. With it,
  * the org's AI turns run on its own OpenRouter key and Maple stops metering their tokens.
  */
@@ -58,6 +64,100 @@ export const ENTERPRISE_SSO_FEATURE_ID = "enterprise_sso"
 export const ENTERPRISE_SCIM_ADDON_ID = "enterprise_scim"
 export const ENTERPRISE_SCIM_FEATURE_ID = "enterprise_scim"
 
+/**
+ * The no-card trial: Startup's allowances as hard caps (no overage price), for 14 days. Adding a card
+ * attaches Startup with the days left; never listed in a plan catalog.
+ */
+export const TRIAL_PLAN_ID = "trial"
+
+/** Days the no-card trial runs. */
+export const TRIAL_DURATION_DAYS = 14
+
+/** GB of each byte signal (logs, metrics, traces) the no-card trial includes, a hard cap. */
+export const TRIAL_SIGNAL_GB = 100
+
+/** The base plan a card buys; the no-card trial's days carry over to it. */
+export const STARTUP_PLAN_ID = "startup"
+
+/**
+ * The boolean feature that marks a plan as selling the security product on its own. An org holding
+ * such a plan gets the Security hub without the `securityPosture` rollout (`SecurityProductAccess`).
+ */
+export const SECURITY_PRODUCT_FEATURE_ID = "security_product"
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/** A subscription row as the trial helpers read it. */
+export interface TrialSubscription extends PlanGatingSubscription {
+	readonly trialEndsAt?: number | null
+}
+
+/**
+ * Why Maple AI waits on billing: `trial` while the no-card trial runs (a card unlocks it, nothing
+ * charged until the trial ends), `no_plan` when no paid plan is active (an ended trial, a lapsed
+ * plan, none at all). Gating on the plan, not the balance, keeps a trial that vanished from
+ * Autumn from reading as an unmetered plan.
+ */
+export type AiCardGate = "trial" | "no_plan"
+
+/**
+ * The org's `AiCardGate`, or none once a paid plan is active (custom and legacy plans included). A
+ * past-due plan is still active (Autumn flags it `pastDue`), so it keeps Maple AI.
+ */
+export const aiCardGateOf = (
+	subscriptions: ReadonlyArray<PlanGatingSubscription>,
+): Option.Option<AiCardGate> => {
+	if (Arr.some(subscriptions, (sub) => isActivePlanSubscription(sub) && sub.planId !== TRIAL_PLAN_ID))
+		return Option.none()
+	const isOnTrial = Arr.some(
+		subscriptions,
+		(sub) => sub.planId === TRIAL_PLAN_ID && sub.status === "active",
+	)
+	return Option.some(isOnTrial ? "trial" : "no_plan")
+}
+
+/** A trial Autumn recorded the org starting (`trials_used`). It outlives the subscription row. */
+export interface TrialUse {
+	readonly planId: string
+}
+
+/** The org held a base plan, the trial included: the no-card trial is once per org. */
+export const hasHadPlan = (subscriptions: ReadonlyArray<TrialSubscription>): boolean =>
+	Arr.some(subscriptions, isPlanSubscription)
+
+/**
+ * The org held a plan or started a trial, whatever its state now. Autumn deletes an ended no-card
+ * trial's subscription row (seen 2026-11-26) but keeps it in `trials_used`, so both are read.
+ */
+export const hasPlanHistory = (
+	subscriptions: ReadonlyArray<TrialSubscription>,
+	trialsUsed: ReadonlyArray<TrialUse> | null | undefined,
+): boolean => hasHadPlan(subscriptions) || Arr.isReadonlyArrayNonEmpty(trialsUsed ?? [])
+
+/** When the org's no-card trial ends (or ended); none if it never had one. */
+export const trialEndOf = (subscriptions: ReadonlyArray<TrialSubscription>): Option.Option<number> => {
+	const ends = Arr.flatMap(subscriptions, (sub) =>
+		sub.planId === TRIAL_PLAN_ID && sub.trialEndsAt != null ? [sub.trialEndsAt] : [],
+	)
+	return Arr.isReadonlyArrayNonEmpty(ends) ? Option.some(Math.max(...ends)) : Option.none()
+}
+
+/**
+ * The trial a Startup attach carries: the no-card trial's days left, rounded up, so the card is
+ * first charged when that trial would have ended; `null` (bill now) once it ended, its row gone
+ * included; `undefined` (the plan's own terms) for an org that never trialed.
+ */
+export const startupTrialDays = (
+	subscriptions: ReadonlyArray<TrialSubscription>,
+	trialsUsed: ReadonlyArray<TrialUse> | null | undefined,
+	now: number,
+): number | null | undefined =>
+	Option.match(trialEndOf(subscriptions), {
+		onNone: () =>
+			Arr.some(trialsUsed ?? [], (trial) => trial.planId === TRIAL_PLAN_ID) ? null : undefined,
+		onSome: (end) => (end > now ? Math.ceil((end - now) / DAY_MS) : null),
+	})
+
 /** AI usage in dollars: one credit is one dollar. Chat, triage, reviews and security audits draw on it. */
 export const AI_CREDITS_FEATURE_ID = "ai_credits"
 
@@ -67,6 +167,15 @@ export type AiCreditSource = typeof AiCreditSource.Type
 
 /** Uptime monitors an org has, metered as continuous use: +1 on create, -1 on delete. */
 export const UPTIME_MONITORS_FEATURE_ID = "uptime_monitors"
+
+/** Uptime monitors a plan includes; the trial stops here, Startup bills each one past it. */
+export const UPTIME_MONITORS_INCLUDED = 10
+
+/** Dollars a month for each uptime monitor past the included ones, on a plan with a card. */
+export const UPTIME_MONITOR_OVERAGE_USD = 0.5
+
+/** That price as copy reads it: "$0.50". */
+export const UPTIME_MONITOR_OVERAGE_LABEL = `$${UPTIME_MONITOR_OVERAGE_USD.toFixed(2)}`
 
 /** Percent Autumn adds to a model's token price on `ai_credits`; audits apply it to their own cost. */
 export const AI_CREDITS_MARKUP_PERCENT = 20
@@ -96,7 +205,7 @@ export const isPricingCardFeature = (featureId: string | null | undefined): feat
 	featureId !== null && featureId !== undefined && pricingCardFeatureIds.has(featureId)
 
 /** Billed features not yet advertised: kept off the public pricing page and the onboarding plan cards. */
-const UNADVERTISED_FEATURE_IDS: ReadonlySet<string> = new Set(["profiles"])
+const UNADVERTISED_FEATURE_IDS: ReadonlySet<string> = new Set(["profiles", "ai_credits"])
 
 /** A pricing card feature the public pricing surfaces list; the billing page lists every card feature. */
 export const isAdvertisedPricingFeature = (featureId: string | null | undefined): featureId is string =>

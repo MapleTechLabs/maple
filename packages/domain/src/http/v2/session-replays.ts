@@ -8,6 +8,7 @@ import { LIST_LIMIT_DEFAULT, wireExample, ListOf, ListQuery, Timestamp } from ".
 import { defineV2Error, V2CursorInvalid, V2ParameterInvalid } from "./errors"
 import { PublicId, PublicIdPrefixes } from "./public-id"
 import { V2WarehouseReadErrors } from "./query-errors"
+import { EndpointAccess, requires } from "../endpoint-access"
 
 /** `srep_…` public ID ⇄ internal `SessionId` (free-form string). */
 export const SessionReplayPublicId = PublicId(PublicIdPrefixes.sessionReplay, SessionId)
@@ -111,11 +112,14 @@ export const V2SessionReplayListItem = Schema.Struct({
 		}),
 	],
 })
-export type V2SessionReplayListItem = Schema.Schema.Type<typeof V2SessionReplayListItem>
+export type V2SessionReplayListItem = typeof V2SessionReplayListItem.Type
 
 export const V2SessionReplay = Schema.Struct({
 	...sessionReplayBaseFields,
-	visitor_is_new: Schema.Boolean,
+	visitor_is_new: Schema.Boolean.annotate({
+		description:
+			"Whether this was the visitor's first session. Always false for a cookieless visitor, whose history is unknown. An identified cookieless session carries `maple.visitor.mode: cookieless` in `resource_attributes`; one the gateway could not identify has an empty `visitor_id` and no history at all.",
+	}),
 	user_traits: Schema.String.annotate({ description: "Identify traits as a JSON-encoded string map." }),
 	referrer: Schema.String,
 	referrer_host: Schema.String,
@@ -185,7 +189,7 @@ export const V2SessionReplay = Schema.Struct({
 		}),
 	],
 })
-export type V2SessionReplay = Schema.Schema.Type<typeof V2SessionReplay>
+export type V2SessionReplay = typeof V2SessionReplay.Type
 
 /**
  * A chunk's metadata without its payload.
@@ -213,7 +217,7 @@ export const V2SessionReplayChunkMeta = Schema.Struct({
 	title: "Session replay chunk metadata",
 	description: "One chunk's position and size, without its payload.",
 })
-export type V2SessionReplayChunkMeta = Schema.Schema.Type<typeof V2SessionReplayChunkMeta>
+export type V2SessionReplayChunkMeta = typeof V2SessionReplayChunkMeta.Type
 
 export const V2SessionReplayManifest = Schema.Struct({
 	object: Schema.Literal("session_replay.manifest").annotate({
@@ -244,7 +248,7 @@ export const V2SessionReplayManifest = Schema.Struct({
 	description:
 		"The session's chunk timeline without payloads — fetch this first, then request payload ranges against it.",
 })
-export type V2SessionReplayManifest = Schema.Schema.Type<typeof V2SessionReplayManifest>
+export type V2SessionReplayManifest = typeof V2SessionReplayManifest.Type
 
 export const V2SessionReplayChunk = Schema.Struct({
 	object: Schema.Literal("session_replay.event_chunk").annotate({
@@ -259,7 +263,7 @@ export const V2SessionReplayChunk = Schema.Struct({
 	title: "Session replay event chunk",
 	description: "One chunk of rrweb events for a session, payload inline.",
 })
-export type V2SessionReplayChunk = Schema.Schema.Type<typeof V2SessionReplayChunk>
+export type V2SessionReplayChunk = typeof V2SessionReplayChunk.Type
 
 export const V2SessionTranscriptEvent = Schema.Struct({
 	object: Schema.Literal("session_replay.transcript_event").annotate({
@@ -307,7 +311,7 @@ export const V2SessionTranscriptEvent = Schema.Struct({
 	title: "Session transcript event",
 	description: "One distilled event in a session's transcript.",
 })
-export type V2SessionTranscriptEvent = Schema.Schema.Type<typeof V2SessionTranscriptEvent>
+export type V2SessionTranscriptEvent = typeof V2SessionTranscriptEvent.Type
 
 export const V2SessionReplayRef = Schema.Struct({
 	object: Schema.Literal("session_replay.ref").annotate({
@@ -321,7 +325,7 @@ export const V2SessionReplayRef = Schema.Struct({
 	title: "Session replay reference",
 	description: "A lightweight reference to a session correlated with a trace.",
 })
-export type V2SessionReplayRef = Schema.Schema.Type<typeof V2SessionReplayRef>
+export type V2SessionReplayRef = typeof V2SessionReplayRef.Type
 
 export const V2SessionReplaySearchParams = Schema.Struct({
 	start_time: Timestamp.annotate({ description: "Window start (ISO-8601). Required." }),
@@ -399,7 +403,7 @@ export const V2SessionReplaySearchParams = Schema.Struct({
 		}),
 	],
 })
-export type V2SessionReplaySearchParams = Schema.Schema.Type<typeof V2SessionReplaySearchParams>
+export type V2SessionReplaySearchParams = typeof V2SessionReplaySearchParams.Type
 
 export const V2SessionReplayWindowQuery = Schema.Struct({
 	window_start: Schema.optional(
@@ -414,7 +418,7 @@ export const V2SessionReplayWindowQuery = Schema.Struct({
 	description:
 		"Pagination plus an optional time window to prune warehouse partitions for a single-session read.",
 })
-export type V2SessionReplayWindowQuery = Schema.Schema.Type<typeof V2SessionReplayWindowQuery>
+export type V2SessionReplayWindowQuery = typeof V2SessionReplayWindowQuery.Type
 
 export const V2SessionReplayCollectionQuery = Schema.Struct({
 	...ListQuery.fields,
@@ -505,7 +509,7 @@ export const V2SessionReplayEventsQuery = Schema.Struct({
 	description:
 		"Pagination, an optional time window, and an optional chunk range. The range selects which part of the recording to load; pagination then pages within it.",
 })
-export type V2SessionReplayEventsQuery = Schema.Schema.Type<typeof V2SessionReplayEventsQuery>
+export type V2SessionReplayEventsQuery = typeof V2SessionReplayEventsQuery.Type
 
 export const V2SessionReplaysForTraceParams = Schema.Struct({
 	trace_id: TraceId.annotate({ description: "The trace ID to find sessions for." }),
@@ -524,7 +528,7 @@ export const V2SessionReplaysForTraceParams = Schema.Struct({
 	title: "Sessions-for-trace parameters",
 	description: "Find the sessions that contain a given trace.",
 })
-export type V2SessionReplaysForTraceParams = Schema.Schema.Type<typeof V2SessionReplaysForTraceParams>
+export type V2SessionReplaysForTraceParams = typeof V2SessionReplaysForTraceParams.Type
 
 export const V2SessionReplayNotFound = defineV2Error({
 	tag: "@maple/http/v2/SessionReplayNotFoundError",
@@ -673,4 +677,5 @@ export class V2SessionReplaysApiGroup extends HttpApiGroup.make("sessionReplays"
 			description:
 				"Recorded browser sessions — search them, retrieve detail, stream rrweb event chunks, read the distilled transcript, and reverse-correlate from a trace.",
 		}),
-	) {}
+	)
+	.annotate(EndpointAccess, requires("telemetry:read")) {}

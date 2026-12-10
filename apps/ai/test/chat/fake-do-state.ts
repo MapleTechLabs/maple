@@ -30,8 +30,10 @@ export interface FakeDurableObjectState {
 	readonly storage: {
 		readonly sql: SqlStorage
 		readonly setAlarm: (scheduledTime: number) => Promise<void>
+		readonly deleteAlarm: () => Promise<void>
+		readonly deleteAll: () => Promise<void>
 	}
-	/** Every alarm time the object asked for, in order. */
+	/** Every alarm time the object asked for, in order; emptied by `deleteAlarm`. */
 	readonly alarms: Array<number>
 	/** Collected rather than awaited, so a test can drive the turn itself. */
 	readonly waitUntil: (promise: Promise<unknown>) => void
@@ -76,12 +78,23 @@ class FakeCursor<T extends Row> implements SqlStorageCursor<T> {
 		this.index = this.rows.length
 		return rest
 	}
+	// Reads only the rows not yet taken and consumes the one it returns, so a closed
+	// or consumed cursor has none.
 	one(): T {
-		const [row] = this.rows
-		if (row === undefined || this.rows.length !== 1) {
-			throw new Error(`Expected exactly one row, got ${this.rows.length}`)
+		const rest = this.rows.slice(this.index)
+		const [row] = rest
+		if (row === undefined || rest.length !== 1) {
+			throw new Error(`Expected exactly one row, got ${rest.length}`)
 		}
+		this.index = this.rows.length
 		return row
+	}
+	// Closing drops the rows not yet read, as the real cursor does.
+	close(): void {
+		this.index = this.rows.length
+	}
+	[Symbol.dispose](): void {
+		this.close()
 	}
 	raw<U extends SqlStorageValue[]>(): IterableIterator<U> {
 		throw new Error("raw() is not used by ChatSession")
@@ -129,7 +142,8 @@ class FakeSqlStorage implements SqlStorage {
 export const makeFakeDurableObjectState = ({ migrated = true } = {}): FakeDurableObjectState => {
 	const pending: Array<Promise<unknown>> = []
 	const alarms: Array<number> = []
-	const sql = new FakeSqlStorage(new DatabaseSync(":memory:"))
+	const db = new DatabaseSync(":memory:")
+	const sql = new FakeSqlStorage(db)
 
 	if (migrated) applyChatSessionMigrations(sql)
 
@@ -138,6 +152,18 @@ export const makeFakeDurableObjectState = ({ migrated = true } = {}): FakeDurabl
 			sql,
 			setAlarm: async (scheduledTime) => {
 				alarms.push(scheduledTime)
+			},
+			deleteAlarm: async () => {
+				alarms.length = 0
+			},
+			// Like a SQLite-backed object's `deleteAll`: every table goes, schema included.
+			deleteAll: async () => {
+				const tables = db
+					.prepare(
+						"SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+					)
+					.all()
+				for (const table of tables) db.exec(`DROP TABLE "${String(table.name)}"`)
 			},
 		},
 		alarms,

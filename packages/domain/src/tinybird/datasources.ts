@@ -1,6 +1,13 @@
 import { column, defineDatasource, engine, type InferRow, t } from "@maple-dev/effect-orm/tinybird"
 import * as CH from "@maple-dev/effect-orm/clickhouse"
 import { OrgId, type SloLatencyThresholdMs, SpanId, TraceId } from "@maple/primitives"
+import { DEFAULT_RETENTION_DAYS, type RetentionSignal } from "../retention"
+import {
+	EVENTS_RETENTION_COLUMN_FORWARD,
+	PRODUCT_EVENTS_FORWARD_QUERY,
+	RETENTION_COLUMN_FORWARD,
+	RETENTION_REPARTITION_FORWARD,
+} from "./retention-rollout"
 
 /**
  * A `DateTime` column queried as a `DateTime.Utc`. ClickHouse sends the
@@ -21,13 +28,39 @@ export const utcDateTime64 = (precision: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9) 
  * byte-identical in all of them.
  */
 export const TRACE_BUCKET_FN = "toStartOfFiveMinutes"
+/** The width of that bucket. A reader bounding `trace_index.Bucket` by time allows for it. */
+export const TRACE_BUCKET_MINUTES = 5
 export const TRACE_BUCKET_EXPR = `${TRACE_BUCKET_FN}(Timestamp)`
-
-/** How long `traces` and `trace_index` keep a row; trace-id lookups scan no further back. */
-export const TRACES_TTL_DAYS = 30
 
 /** How long `ci_runs` and `ci_jobs` keep a run. */
 export const CI_TTL_DAYS = 365
+
+/**
+ * Days a raw row is stored for, stamped by the ingest gateway from its source's policy. A writer
+ * that leaves it out gets the signal's default period.
+ */
+const retentionDaysColumn = (signal: RetentionSignal) =>
+	column(t.uint16().default(DEFAULT_RETENTION_DAYS[signal]), { jsonPath: "$.retention_days" })
+
+/**
+ * The source's `events` period on a row a view turns into a `product_events` row. The row's own
+ * `RetentionDays` is its traces or sessions period, the wrong one for the event.
+ */
+const eventsRetentionDaysColumn = () =>
+	column(t.uint16().default(DEFAULT_RETENTION_DAYS.events), { jsonPath: "$.events_retention_days" })
+
+/** A span projection's copy of its span's `RetentionDays`, so the row expires with the span. */
+const spanRetentionDaysColumn = () => t.uint16().default(DEFAULT_RETENTION_DAYS.traces)
+
+/**
+ * Storage for a table whose rows carry `RetentionDays`: each partition holds one period and one
+ * day, so TTL drops it whole once that day is past its period and never rewrites a row.
+ */
+const rowRetentionStorage = (timeColumn: string) => ({
+	partitionKey: `(RetentionDays, toDate(${timeColumn}))`,
+	ttl: `toDate(${timeColumn}) + toIntervalDay(RetentionDays)`,
+	settings: { ttl_only_drop_parts: 1 },
+})
 
 /**
  * OpenTelemetry logs datasource
@@ -68,6 +101,7 @@ export const logs = defineDatasource("logs", {
 		LogAttributes: column(t.map(t.string().lowCardinality(), t.string()), {
 			jsonPath: "$.log_attributes",
 		}),
+		RetentionDays: retentionDaysColumn("logs"),
 		// The `*AttributeItems` search arrays are ClickHouse-only: see
 		// `clickhouse/clickhouse-only-columns.ts`.
 	},
@@ -126,9 +160,8 @@ export const logs = defineDatasource("logs", {
 		},
 	],
 	engine: engine.mergeTree({
-		partitionKey: "toDate(TimestampTime)",
+		...rowRetentionStorage("TimestampTime"),
 		sortingKey: ["OrgId", "toStartOfFiveMinutes(Timestamp)", "ServiceName", "Timestamp"],
-		ttl: "toDate(TimestampTime) + INTERVAL 30 DAY",
 	}),
 })
 
@@ -232,9 +265,12 @@ export const traces = defineDatasource("traces", {
 		 * Server/Consumer kinds, or any root span (ParentSpanId = '').
 		 */
 		IsEntryPoint: t.uint8().defaultExpr(IS_ENTRY_POINT_EXPR),
+		RetentionDays: retentionDaysColumn("traces"),
+		EventsRetentionDays: eventsRetentionDaysColumn(),
 		// The `*AttributeItems` search arrays are ClickHouse-only: see
 		// `clickhouse/clickhouse-only-columns.ts`.
 	},
+	...EVENTS_RETENTION_COLUMN_FORWARD,
 	indexes: [
 		{
 			name: "idx_trace_id",
@@ -290,9 +326,8 @@ export const traces = defineDatasource("traces", {
 	// trace-id read through `trace_index` seeks a few granules. Measured
 	// 2026-10-19 against the prod workload: `docs/warehouse-rollups.md`.
 	engine: engine.mergeTree({
-		partitionKey: "toDate(Timestamp)",
+		...rowRetentionStorage("Timestamp"),
 		sortingKey: ["OrgId", "ServiceName", TRACE_BUCKET_EXPR, "TraceId"],
-		ttl: `toDate(Timestamp) + INTERVAL ${TRACES_TTL_DAYS} DAY`,
 	}),
 })
 
@@ -325,7 +360,10 @@ export const serviceUsage = defineDatasource("service_usage", {
 	},
 	// A rebuild refills from the live table: the source tables keep 14 to 90 days, this one 365.
 	forwardQuery: `SELECT *`,
+	// Monthly in Tinybird only: one partition made a rebuild's cleanup too large to commit there
+	// (`TINYBIRD_ONLY_PARTITIONS`).
 	engine: engine.summingMergeTree({
+		partitionKey: "toYYYYMM(Hour)",
 		sortingKey: ["OrgId", "ServiceName", "Hour"],
 		ttl: "Hour + INTERVAL 365 DAY",
 	}),
@@ -354,6 +392,7 @@ export const sourceUsageHourly = defineDatasource("source_usage_hourly", {
 		MetricCount: t.uint64(),
 		MetricSizeBytes: t.uint64(),
 	},
+	...RETENTION_REPARTITION_FORWARD,
 	// Unpartitioned like service_usage: one row per source-hour stays tiny. 90 days
 	// matches the minutely-tier retention; reads only cover the last 24 hours.
 	engine: engine.summingMergeTree({
@@ -389,11 +428,12 @@ export const serviceMapSpans = defineDatasource("service_map_spans", {
 		StatusCode: t.string().lowCardinality(),
 		TraceState: t.string(),
 		DeploymentEnv: t.string().lowCardinality(),
+		RetentionDays: spanRetentionDaysColumn(),
 	},
+	...RETENTION_COLUMN_FORWARD,
 	engine: engine.mergeTree({
-		partitionKey: "toDate(Timestamp)",
+		...rowRetentionStorage("Timestamp"),
 		sortingKey: ["OrgId", TRACE_BUCKET_EXPR, "TraceId", "SpanId"],
-		ttl: "toDate(Timestamp) + INTERVAL 30 DAY",
 	}),
 })
 
@@ -421,11 +461,12 @@ export const serviceMapChildren = defineDatasource("service_map_children", {
 		StatusCode: t.string().lowCardinality(),
 		TraceState: t.string(),
 		DeploymentEnv: t.string().lowCardinality(),
+		RetentionDays: spanRetentionDaysColumn(),
 	},
+	...RETENTION_COLUMN_FORWARD,
 	engine: engine.mergeTree({
-		partitionKey: "toDate(Timestamp)",
+		...rowRetentionStorage("Timestamp"),
 		sortingKey: ["OrgId", TRACE_BUCKET_EXPR, "TraceId", "ParentSpanId"],
-		ttl: "toDate(Timestamp) + INTERVAL 30 DAY",
 	}),
 })
 
@@ -551,6 +592,7 @@ export const serviceMapDbEdgesHourly = defineDatasource("service_map_db_edges_ho
 		// of the window.
 		DurationQuantiles: t.aggregateFunction("quantilesTDigestWeighted(0.5, 0.95), UInt64", t.uint32()),
 	},
+	...RETENTION_REPARTITION_FORWARD,
 	engine: engine.aggregatingMergeTree({
 		partitionKey: "toDate(Hour)",
 		// DbNamespace is a grouping dimension, so it must live in the sorting key —
@@ -598,6 +640,7 @@ export const serviceMapDbEdgesMinutely = defineDatasource("service_map_db_edges_
 		// whose earlier spans went into `traces` before the view existed.
 		FirstInsertedAt: t.simpleAggregateFunction("min", utcDateTime()),
 	},
+	...RETENTION_REPARTITION_FORWARD,
 	engine: engine.aggregatingMergeTree({
 		partitionKey: "toDate(Minute)",
 		sortingKey: ["OrgId", "Minute", "DeploymentEnv", "ServiceName", "DbSystem", "DbNamespace"],
@@ -655,6 +698,7 @@ export const serviceMapDbQuerySignaturesHourly = defineDatasource("service_map_d
 		DurationQuantiles: t.aggregateFunction("quantilesTDigestWeighted(0.5, 0.95), UInt64", t.uint32()),
 		DbNamespace: t.string().lowCardinality(),
 	},
+	...RETENTION_REPARTITION_FORWARD,
 	engine: engine.aggregatingMergeTree({
 		partitionKey: "toDate(Hour)",
 		// DbNamespace sits before QueryKey: the detail panel filters by
@@ -709,6 +753,7 @@ export const serviceExternalEdgesHourly = defineDatasource("service_external_edg
 		// state, same reason, same migration.
 		DurationQuantiles: t.aggregateFunction("quantilesTDigestWeighted(0.5, 0.95), UInt64", t.uint32()),
 	},
+	...RETENTION_REPARTITION_FORWARD,
 	engine: engine.aggregatingMergeTree({
 		partitionKey: "toDate(Hour)",
 		sortingKey: [
@@ -803,7 +848,18 @@ export const servicePlatformsHourly = defineDatasource("service_platforms_hourly
 		MapleSdkType: t.simpleAggregateFunction("max", t.string()),
 		ProcessRuntimeName: t.simpleAggregateFunction("max", t.string()),
 		SpanCount: t.simpleAggregateFunction("sum", t.uint64()),
+		// Service identity (migration 0074): instrumentation scopes, SDK self-report and the span-kind
+		// mix. `ClassifiedSpanCount` is 0 on rows written before it, so their kind counts mean unknown.
+		ScopeNames: t.simpleAggregateFunction("groupUniqArrayArray", t.array(t.string())),
+		TelemetrySdkName: t.simpleAggregateFunction("max", t.string()),
+		TelemetrySdkLanguage: t.simpleAggregateFunction("max", t.string()),
+		OsName: t.simpleAggregateFunction("max", t.string()),
+		ClassifiedSpanCount: t.simpleAggregateFunction("sum", t.uint64()),
+		ServerSpanCount: t.simpleAggregateFunction("sum", t.uint64()),
+		ConsumerSpanCount: t.simpleAggregateFunction("sum", t.uint64()),
+		RootSpanCount: t.simpleAggregateFunction("sum", t.uint64()),
 	},
+	...RETENTION_REPARTITION_FORWARD,
 	engine: engine.aggregatingMergeTree({
 		partitionKey: "toDate(Hour)",
 		sortingKey: ["OrgId", "Hour", "ServiceName", "DeploymentEnv"],
@@ -839,11 +895,12 @@ export const serviceOverviewSpans = defineDatasource("service_overview_spans", {
 		// '' / 0 on rows materialized before migration 0037.
 		SpanKind: t.string().lowCardinality().default(""),
 		IsRoot: t.uint8().default(0),
+		RetentionDays: spanRetentionDaysColumn(),
 	},
+	...RETENTION_COLUMN_FORWARD,
 	engine: engine.mergeTree({
-		partitionKey: "toDate(Timestamp)",
+		...rowRetentionStorage("Timestamp"),
 		sortingKey: ["OrgId", "ServiceName", "Timestamp"],
-		ttl: "toDate(Timestamp) + INTERVAL 30 DAY",
 	}),
 	indexes: [
 		{
@@ -911,6 +968,7 @@ export const serviceOverviewHourly = defineDatasource("service_overview_hourly",
 		ApdexToleratingCount: t.simpleAggregateFunction("sum", t.uint64()),
 		...sloLatencyLadderColumns,
 	},
+	...RETENTION_REPARTITION_FORWARD,
 	engine: engine.aggregatingMergeTree({
 		partitionKey: "toYYYYMM(Hour)",
 		sortingKey: ["OrgId", "ServiceName", "Hour", "DeploymentEnv", "ServiceNamespace", "CommitSha"],
@@ -962,6 +1020,7 @@ export const serviceOverviewMinutely = defineDatasource("service_overview_minute
 		ApdexToleratingCount: t.simpleAggregateFunction("sum", t.uint64()),
 		...sloLatencyLadderColumns,
 	},
+	...RETENTION_REPARTITION_FORWARD,
 	engine: engine.aggregatingMergeTree({
 		// Daily parts, not monthly: at minute grain a month-wide part is far too
 		// coarse to prune a 12h window. Matches `service_operations_minutely`.
@@ -1014,6 +1073,7 @@ export const errorEvents = defineDatasource("error_events", {
 		// The end user (`user.id`, else `enduser.id`), '' when the span named none. Not hashed.
 		UserId: t.string().default(""),
 	},
+	...RETENTION_REPARTITION_FORWARD,
 	engine: engine.mergeTree({
 		partitionKey: "toDate(Timestamp)",
 		sortingKey: ["OrgId", "FingerprintHash", "Timestamp"],
@@ -1065,6 +1125,7 @@ export const errorEventsByTime = defineDatasource("error_events_by_time", {
 		// The end user (`user.id`, else `enduser.id`), '' when the span named none. Not hashed.
 		UserId: t.string().default(""),
 	},
+	...RETENTION_REPARTITION_FORWARD,
 	engine: engine.mergeTree({
 		partitionKey: "toDate(Timestamp)",
 		sortingKey: ["OrgId", "Timestamp", "FingerprintHash"],
@@ -1115,6 +1176,7 @@ export const errorFingerprintsMinutely = defineDatasource("error_fingerprints_mi
 		// like a regression and reopen the issue.
 		ServiceVersions: t.simpleAggregateFunction("groupUniqArrayArray", t.array(t.string())),
 	},
+	...RETENTION_REPARTITION_FORWARD,
 	engine: engine.aggregatingMergeTree({
 		partitionKey: "toYYYYMM(Minute)",
 		sortingKey: ["OrgId", "Minute", "FingerprintHash"],
@@ -1141,6 +1203,7 @@ export const errorFingerprintLineage = defineDatasource("error_fingerprint_linea
 		FingerprintHash: t.uint64(),
 		PreviousFingerprintHash: t.uint64(),
 	},
+	...RETENTION_REPARTITION_FORWARD,
 	// Each (hash, previous hash) pair is its own key, so a bump that folds two old issues
 	// into one hash keeps both; repeats of a pair merge away.
 	engine: engine.aggregatingMergeTree({
@@ -1180,11 +1243,12 @@ export const traceListMv = defineDatasource("trace_list_mv", {
 		HasError: t.uint8(),
 		TraceState: t.string(),
 		ServiceNamespace: t.string().lowCardinality(),
+		RetentionDays: spanRetentionDaysColumn(),
 	},
+	...RETENTION_COLUMN_FORWARD,
 	engine: engine.mergeTree({
-		partitionKey: "toDate(Timestamp)",
+		...rowRetentionStorage("Timestamp"),
 		sortingKey: ["OrgId", "Timestamp", "TraceId"],
-		ttl: "toDate(Timestamp) + INTERVAL 30 DAY",
 	}),
 	indexes: [
 		{
@@ -1197,6 +1261,24 @@ export const traceListMv = defineDatasource("trace_list_mv", {
 })
 
 export type TraceListMvRow = InferRow<typeof traceListMv>
+
+/**
+ * The longest `trace_facets_hourly` keeps an hour; older hours read `trace_list_mv`. A row from a
+ * source that keeps spans less expires with them.
+ */
+export const TRACE_FACETS_HOURLY_RETENTION_DAYS = 30
+
+const TRACE_FACETS_HOURLY_DIMENSIONS = [
+	"OrgId",
+	"Hour",
+	"ServiceName",
+	"SpanName",
+	"HttpMethod",
+	"HttpStatusCode",
+	"DeploymentEnv",
+	"ServiceNamespace",
+	"HasError",
+] as const
 
 /**
  * Hourly rollup of `trace_list_mv` for the traces sidebar facets and duration
@@ -1223,21 +1305,17 @@ export const traceFacetsHourly = defineDatasource("trace_facets_hourly", {
 		DurationMin: t.simpleAggregateFunction("min", t.uint64()),
 		DurationMax: t.simpleAggregateFunction("max", t.uint64()),
 		DurationQuantiles: t.aggregateFunction("quantilesTDigest(0.5, 0.95)", t.uint64()),
+		RetentionDays: spanRetentionDaysColumn(),
 	},
+	...RETENTION_COLUMN_FORWARD,
 	engine: engine.aggregatingMergeTree({
 		partitionKey: "toDate(Hour)",
-		sortingKey: [
-			"OrgId",
-			"Hour",
-			"ServiceName",
-			"SpanName",
-			"HttpMethod",
-			"HttpStatusCode",
-			"DeploymentEnv",
-			"ServiceNamespace",
-			"HasError",
-		],
-		ttl: "toDate(Hour) + INTERVAL 30 DAY",
+		// One row per period, so an hour's counts from a short-period source expire with its spans.
+		// RetentionDays sorts last (an aggregating table sorts by every plain column); the primary
+		// key is the one an upgraded store keeps after MODIFY ORDER BY.
+		sortingKey: [...TRACE_FACETS_HOURLY_DIMENSIONS, "RetentionDays"],
+		primaryKey: TRACE_FACETS_HOURLY_DIMENSIONS,
+		ttl: `toDate(Hour) + toIntervalDay(least(RetentionDays, ${TRACE_FACETS_HOURLY_RETENTION_DAYS}))`,
 	}),
 })
 
@@ -1261,11 +1339,17 @@ export const traceIndex = defineDatasource("trace_index", {
 		Bucket: utcDateTime(),
 		MinTimestamp: t.simpleAggregateFunction("min", utcDateTime64(9)),
 		MaxTimestamp: t.simpleAggregateFunction("max", utcDateTime64(9)),
+		RetentionDays: spanRetentionDaysColumn(),
 	},
+	...RETENTION_COLUMN_FORWARD,
 	engine: engine.aggregatingMergeTree({
-		partitionKey: "toDate(Bucket)",
-		sortingKey: ["OrgId", "TraceId", "ServiceName", "Bucket"],
-		ttl: `toDate(Bucket) + INTERVAL ${TRACES_TTL_DAYS} DAY`,
+		...rowRetentionStorage("Bucket"),
+		// An aggregating table must sort by every non-aggregate column. RetentionDays goes last, so
+		// trace-id reads still seek on the prefix; it is also in the partition key on managed storage.
+		sortingKey: ["OrgId", "TraceId", "ServiceName", "Bucket", "RetentionDays"],
+		// The key before RetentionDays joined it: a store upgraded by MODIFY ORDER BY keeps this
+		// primary key, so a fresh one declares it too and both index the same.
+		primaryKey: ["OrgId", "TraceId", "ServiceName", "Bucket"],
 	}),
 })
 
@@ -1371,15 +1455,79 @@ export const aiTraceIndex = defineDatasource("ai_trace_index", {
 		ToolDescription: t.string(),
 		FailedToolCallResult: t.string(),
 		ErrorFingerprint: t.uint64(),
+		RetentionDays: spanRetentionDaysColumn(),
 	},
+	...RETENTION_COLUMN_FORWARD,
 	engine: engine.mergeTree({
-		partitionKey: "toDate(Timestamp)",
+		...rowRetentionStorage("Timestamp"),
 		sortingKey: ["OrgId", "Timestamp", "TraceId"],
-		ttl: "toDate(Timestamp) + INTERVAL 30 DAY",
 	}),
 })
 
 export type AiTraceIndexRow = InferRow<typeof aiTraceIndex>
+
+/**
+ * One row per LLM evaluation score: the OTel GenAI `gen_ai.evaluation.result` event, from an OTLP
+ * log record (`ai_evaluations_mv`) or a span event (`ai_evaluations_span_events_mv`). See
+ * `gen-ai-evaluation.ts` for the attributes.
+ *
+ * `TraceId`/`SpanId` are the TARGET: the span the score grades, which is the record's own span
+ * context unless `maple_ai.evaluation.target.*` names another. A session-scope score carries its
+ * session in `SessionId`; every other row resolves its session per trace at read time, like Agent
+ * Sessions. `ScoreValue` is 0 where `HasScore` is 0 (a label-only score). `Verdict` is `pass` /
+ * `fail` read from the label, `''` when it says neither.
+ *
+ * TTL 90 days, longer than `traces`: scores are small and their trends outlive the traces, so a
+ * score whose trace has aged out still counts and just cannot be opened.
+ */
+export const aiEvaluations = defineDatasource("ai_evaluations", {
+	tenantColumn: "OrgId",
+	description:
+		"LLM evaluation scores (OTel gen_ai.evaluation.result events from log records and span events), one row per score, keyed to the span it grades. Populated by materialized views.",
+	jsonPaths: false,
+	schema: {
+		OrgId: t.string().lowCardinality().brand(OrgId),
+		Timestamp: utcDateTime64(9),
+		TraceId: t.string(),
+		SpanId: t.string(),
+		Scope: t.string().lowCardinality(),
+		SessionId: t.string(),
+		ResponseId: t.string(),
+		Name: t.string().lowCardinality(),
+		ScoreValue: t.float64(),
+		HasScore: t.uint8(),
+		ScoreLabel: t.string().lowCardinality(),
+		Verdict: t.string().lowCardinality(),
+		Explanation: t.string(),
+		ErrorType: t.string().lowCardinality(),
+		AnnotatorKind: t.string().lowCardinality(),
+		Source: t.string().lowCardinality(),
+		EvaluatorId: t.string().lowCardinality(),
+		EvaluatorVersion: t.string().lowCardinality(),
+		ExperimentId: t.string(),
+		Identifier: t.string(),
+		JudgeModel: t.string().lowCardinality(),
+		ServiceName: t.string().lowCardinality(),
+		DeploymentEnv: t.string().lowCardinality(),
+	},
+	...RETENTION_REPARTITION_FORWARD,
+	// A session page reads its scores by trace: `TraceId` is not in the sorting key.
+	indexes: [
+		{
+			name: "idx_trace_id",
+			expr: "TraceId",
+			type: "bloom_filter(0.01)",
+			granularity: 1,
+		},
+	],
+	engine: engine.mergeTree({
+		partitionKey: "toDate(Timestamp)",
+		sortingKey: ["OrgId", "Name", "Timestamp"],
+		ttl: "toDate(Timestamp) + INTERVAL 90 DAY",
+	}),
+})
+
+export type AiEvaluationRow = InferRow<typeof aiEvaluations>
 
 /**
  * AI crawler requests: Server spans whose user agent names a published AI
@@ -1400,11 +1548,12 @@ export const aiCrawlerRequests = defineDatasource("ai_crawler_requests", {
 		Host: t.string().lowCardinality(),
 		Path: t.string(),
 		HttpStatus: t.uint16(),
+		RetentionDays: spanRetentionDaysColumn(),
 	},
+	...RETENTION_COLUMN_FORWARD,
 	engine: engine.mergeTree({
-		partitionKey: "toDate(Timestamp)",
+		...rowRetentionStorage("Timestamp"),
 		sortingKey: ["OrgId", "Timestamp", "TraceId"],
-		ttl: "toDate(Timestamp) + INTERVAL 30 DAY",
 	}),
 })
 
@@ -1432,11 +1581,12 @@ export const scannerRequests = defineDatasource("scanner_requests", {
 		HttpStatus: t.uint16(),
 		ClientAddress: t.string(),
 		UserAgent: t.string(),
+		RetentionDays: spanRetentionDaysColumn(),
 	},
+	...RETENTION_COLUMN_FORWARD,
 	engine: engine.mergeTree({
-		partitionKey: "toDate(Timestamp)",
+		...rowRetentionStorage("Timestamp"),
 		sortingKey: ["OrgId", "Timestamp", "TraceId"],
-		ttl: "toDate(Timestamp) + INTERVAL 30 DAY",
 	}),
 })
 
@@ -1464,6 +1614,7 @@ export const serviceRuntimesHourly = defineDatasource("service_runtimes_hourly",
 		SdkVersion: t.string().lowCardinality(),
 		SpanCount: t.uint64(),
 	},
+	...RETENTION_REPARTITION_FORWARD,
 	engine: engine.summingMergeTree({
 		partitionKey: "toDate(Hour)",
 		sortingKey: [
@@ -1530,6 +1681,7 @@ export const userActivityHourly = defineDatasource("user_activity_hourly", {
 		UserNameAt: t.simpleAggregateFunction("max", t.uint32()).default(0),
 		UserEmailAt: t.simpleAggregateFunction("max", t.uint32()).default(0),
 	},
+	...RETENTION_REPARTITION_FORWARD,
 	engine: engine.aggregatingMergeTree({
 		partitionKey: "toDate(Hour)",
 		sortingKey: ["OrgId", "ServiceNamespace", "UserId", "Hour", "ServiceName"],
@@ -1538,6 +1690,89 @@ export const userActivityHourly = defineDatasource("user_activity_hourly", {
 })
 
 export type UserActivityHourlyRow = InferRow<typeof userActivityHourly>
+
+/**
+ * A year of `user_activity_hourly` at day grain (UTC days), for the user page's activity calendar.
+ * Counts and sessions only: no names, emails, routes or latency, which stay in the 90-day hourly table.
+ */
+export const userActivityDaily = defineDatasource("user_activity_daily", {
+	tenantColumn: "OrgId",
+	description:
+		"Daily (UTC) per end user (user.id, else enduser.id), service and service.namespace: request, failed request, error span and log counts and distinct sessions. Populated by a materialized view from user_activity_hourly; keeps 365 days.",
+	jsonPaths: false,
+	schema: {
+		OrgId: t.string().lowCardinality().brand(OrgId),
+		ServiceNamespace: t.string().lowCardinality(),
+		UserId: t.string(),
+		Day: utcDateTime(),
+		ServiceName: t.string().lowCardinality(),
+		RequestCount: t.simpleAggregateFunction("sum", t.uint64()),
+		FailedRequestCount: t.simpleAggregateFunction("sum", t.uint64()),
+		ErrorSpanCount: t.simpleAggregateFunction("sum", t.uint64()),
+		LogCount: t.simpleAggregateFunction("sum", t.uint64()),
+		ErrorLogCount: t.simpleAggregateFunction("sum", t.uint64()),
+		SessionIds: t.aggregateFunction("uniqIf", t.string(), t.uint8()),
+	},
+	...RETENTION_REPARTITION_FORWARD,
+	engine: engine.aggregatingMergeTree({
+		partitionKey: "toYYYYMM(Day)",
+		sortingKey: ["OrgId", "ServiceNamespace", "UserId", "Day", "ServiceName"],
+		ttl: "toDate(Day) + INTERVAL 365 DAY",
+	}),
+})
+
+/** Where a `user_active_days` row's activity came from. */
+export const USER_ACTIVE_DAYS_ORIGINS = {
+	/** Spans and logs carrying `user.id`, by way of `user_activity_daily`. */
+	telemetry: "telemetry",
+	/** `product_events` rows with a `UserId`. These name a service and no namespace. */
+	events: "events",
+} as const
+
+/** The longest a `user_active_days` month is kept: a year of history, and the month it began in. */
+export const USER_ACTIVE_DAYS_TTL_DAYS = 400
+
+/**
+ * How many buckets `user_active_days` spreads users over, by a hash of the user id. A read of an
+ * org too large to count whole takes the first few: a fixed share of its users, every one with
+ * all of its days.
+ */
+export const USER_ACTIVE_DAYS_BUCKETS = 1024
+
+/**
+ * The UTC days each end user was active on, one row per user, month, service and origin: bit `n`
+ * of `Days` is the month's day `n + 1`. A year of a user's days is a dozen integers, where
+ * `user_activity_daily` and `product_events` hold a row per day and per event. Read by the Users
+ * page's Analytics tab (`user-analytics.ts`), which asks who was active on which days and nothing else.
+ *
+ * `Bucket` sits in the key before the user, so a read of `Bucket < k` seeks a fixed share of an
+ * org's users instead of reading them all: one org sends 40 million users a month.
+ */
+export const userActiveDays = defineDatasource("user_active_days", {
+	tenantColumn: "OrgId",
+	description:
+		"The UTC days each end user was active on, per month, service, service.namespace and origin ('telemetry' = spans and logs, 'events' = product events): bit n of Days is day n + 1 of Month. Bucket is a hash of the user id in 0..1023, for reading a fixed share of users. Populated by materialized views from user_activity_daily and product_events; keeps 400 days.",
+	jsonPaths: false,
+	schema: {
+		OrgId: t.string().lowCardinality().brand(OrgId),
+		Origin: t.string().lowCardinality(),
+		/** Empty on `events` rows: an event names a service and no namespace. */
+		ServiceNamespace: t.string().lowCardinality(),
+		/** Empty on events sent straight from a browser. */
+		ServiceName: t.string().lowCardinality(),
+		/** The month's first UTC day. */
+		Month: utcDateTime(),
+		/** `cityHash64(UserId) % USER_ACTIVE_DAYS_BUCKETS`. */
+		Bucket: t.uint16(),
+		UserId: t.string(),
+		Days: t.simpleAggregateFunction("groupBitOr", t.uint32()),
+	},
+	engine: engine.aggregatingMergeTree({
+		partitionKey: "toYYYYMM(Month)",
+		sortingKey: ["OrgId", "Month", "Origin", "ServiceNamespace", "ServiceName", "Bucket", "UserId"],
+		ttl: `toDate(Month) + INTERVAL ${USER_ACTIVE_DAYS_TTL_DAYS} DAY`,
+	}),
+})
 
 /** `service.name` of the CI traces the GitHub App's workflow webhooks become. */
 export const CI_SERVICE_NAME = "github-actions"
@@ -1574,6 +1809,7 @@ export const ciRuns = defineDatasource("ci_runs", {
 		PullRequest: t.uint32(),
 		WorkflowPath: t.string().lowCardinality(),
 	},
+	...RETENTION_REPARTITION_FORWARD,
 	engine: engine.mergeTree({
 		partitionKey: "toYYYYMM(Timestamp)",
 		sortingKey: ["OrgId", "Timestamp", "TraceId"],
@@ -1612,6 +1848,7 @@ export const ciJobs = defineDatasource("ci_jobs", {
 		RunnerName: t.string().lowCardinality(),
 		RunnerLabels: t.string().lowCardinality(),
 	},
+	...RETENTION_REPARTITION_FORWARD,
 	engine: engine.mergeTree({
 		partitionKey: "toYYYYMM(Timestamp)",
 		sortingKey: ["OrgId", "Timestamp", "TraceId"],
@@ -1678,11 +1915,11 @@ export const metricsSum = defineDatasource("metrics_sum", {
 			jsonPath: "$.aggregation_temporality",
 		}),
 		IsMonotonic: column(t.bool(), { jsonPath: "$.is_monotonic" }),
+		RetentionDays: retentionDaysColumn("metrics"),
 	},
 	engine: engine.mergeTree({
-		partitionKey: "toDate(TimeUnix)",
+		...rowRetentionStorage("TimeUnix"),
 		sortingKey: ["OrgId", "ServiceName", "MetricName", "Attributes", "toUnixTimestamp64Nano(TimeUnix)"],
-		ttl: "toDate(TimeUnix) + INTERVAL 90 DAY",
 	}),
 })
 
@@ -1741,11 +1978,11 @@ export const metricsGauge = defineDatasource("metrics_gauge", {
 		ExemplarsFilteredAttributes: column(t.array(t.map(t.string().lowCardinality(), t.string())), {
 			jsonPath: "$.exemplars_filtered_attributes[:]",
 		}),
+		RetentionDays: retentionDaysColumn("metrics"),
 	},
 	engine: engine.mergeTree({
-		partitionKey: "toDate(TimeUnix)",
+		...rowRetentionStorage("TimeUnix"),
 		sortingKey: ["OrgId", "ServiceName", "MetricName", "Attributes", "toUnixTimestamp64Nano(TimeUnix)"],
-		ttl: "toDate(TimeUnix) + INTERVAL 90 DAY",
 	}),
 })
 
@@ -1816,11 +2053,11 @@ export const metricsHistogram = defineDatasource("metrics_histogram", {
 		AggregationTemporality: column(t.int32(), {
 			jsonPath: "$.aggregation_temporality",
 		}),
+		RetentionDays: retentionDaysColumn("metrics"),
 	},
 	engine: engine.mergeTree({
-		partitionKey: "toDate(TimeUnix)",
+		...rowRetentionStorage("TimeUnix"),
 		sortingKey: ["OrgId", "ServiceName", "MetricName", "Attributes", "toUnixTimestamp64Nano(TimeUnix)"],
-		ttl: "toDate(TimeUnix) + INTERVAL 90 DAY",
 	}),
 })
 
@@ -1895,11 +2132,11 @@ export const metricsExponentialHistogram = defineDatasource("metrics_exponential
 		AggregationTemporality: column(t.int32(), {
 			jsonPath: "$.aggregation_temporality",
 		}),
+		RetentionDays: retentionDaysColumn("metrics"),
 	},
 	engine: engine.mergeTree({
-		partitionKey: "toDate(TimeUnix)",
+		...rowRetentionStorage("TimeUnix"),
 		sortingKey: ["OrgId", "ServiceName", "MetricName", "Attributes", "toUnixTimestamp64Nano(TimeUnix)"],
-		ttl: "toDate(TimeUnix) + INTERVAL 90 DAY",
 	}),
 })
 
@@ -1931,6 +2168,7 @@ export const metricCatalog = defineDatasource("metric_catalog", {
 		FirstSeen: t.simpleAggregateFunction("min", utcDateTime()),
 		LastSeen: t.simpleAggregateFunction("max", utcDateTime()),
 	},
+	...RETENTION_REPARTITION_FORWARD,
 	engine: engine.aggregatingMergeTree({
 		partitionKey: "toDate(Hour)",
 		sortingKey: ["OrgId", "MetricType", "ServiceName", "MetricName", "Hour"],
@@ -1966,6 +2204,7 @@ export const awsMetricsHourly = defineDatasource("aws_metrics_hourly", {
 		Peak: t.simpleAggregateFunction("max", t.float64()),
 		LastSeen: t.simpleAggregateFunction("max", utcDateTime()),
 	},
+	...RETENTION_REPARTITION_FORWARD,
 	engine: engine.aggregatingMergeTree({
 		partitionKey: "toDate(Hour)",
 		sortingKey: [
@@ -1983,6 +2222,51 @@ export const awsMetricsHourly = defineDatasource("aws_metrics_hourly", {
 })
 
 export type AwsMetricsHourlyRow = InferRow<typeof awsMetricsHourly>
+
+/**
+ * The infra pages' metrics (`INFRA_ROLLUP_METRICS`) per series, hour and retention period, keeping only the
+ * keys those pages read, so a host's per-core CPU points fold into one row. Bound: raw series x hours.
+ */
+export const infraMetricsHourly = defineDatasource("infra_metrics_hourly", {
+	tenantColumn: "OrgId",
+	description:
+		"Hourly per infra metric series (metric, table, kept resource and point attributes): sum, count, max, min, positive-only stats, first and last seen, earliest, latest and peak-time states of the host, Kubernetes and container metrics. Populated by materialized views from metrics_sum and metrics_gauge.",
+	jsonPaths: false,
+	schema: {
+		OrgId: t.string().lowCardinality().brand(OrgId),
+		// `sum` or `gauge`: the raw table the series came from.
+		MetricType: t.string().lowCardinality(),
+		MetricName: t.string().lowCardinality(),
+		Hour: utcDateTime(),
+		// `ResourceAttributes` and `Attributes` filtered to `INFRA_ROLLUP_RESOURCE_KEYS` / `_POINT_KEYS`.
+		Resource: t.map(t.string().lowCardinality(), t.string()),
+		Point: t.map(t.string().lowCardinality(), t.string()),
+		Total: t.simpleAggregateFunction("sum", t.float64()),
+		Samples: t.simpleAggregateFunction("sum", t.uint64()),
+		Peak: t.simpleAggregateFunction("max", t.float64()),
+		Floor: t.simpleAggregateFunction("min", t.float64()),
+		PositiveTotal: t.simpleAggregateFunction("sum", t.float64()),
+		PositiveSamples: t.simpleAggregateFunction("sum", t.uint64()),
+		// The smallest positive point; inf when the hour had none.
+		PositiveFloor: t.simpleAggregateFunction("min", t.float64()),
+		FirstSeen: t.simpleAggregateFunction("min", utcDateTime64(9)),
+		LastSeen: t.simpleAggregateFunction("max", utcDateTime64(9)),
+		// argMin / argMax of Value by TimeUnix (the value type rides in the function name, see LastValue).
+		Earliest: t.aggregateFunction("argMin, Float64", t.dateTime64(9)),
+		Latest: t.aggregateFunction("argMax, Float64", t.dateTime64(9)),
+		// When the series first reached its peak: argMax(TimeUnix, Value * 2^32 - toUnixTimestamp(TimeUnix)).
+		PeakAt: t.aggregateFunction("argMax, DateTime64(9)", t.float64()),
+		// The raw points' period, so an hour of a short-period source expires with its points.
+		RetentionDays: t.uint16().default(DEFAULT_RETENTION_DAYS.metrics),
+	},
+	...RETENTION_REPARTITION_FORWARD,
+	engine: engine.aggregatingMergeTree({
+		...rowRetentionStorage("Hour"),
+		sortingKey: ["OrgId", "MetricName", "Hour", "MetricType", "Resource", "Point", "RetentionDays"],
+	}),
+})
+
+export type InfraMetricsHourlyRow = InferRow<typeof infraMetricsHourly>
 
 /**
  * Pre-aggregated attribute keys with hourly usage counts.
@@ -2269,6 +2553,7 @@ export const serviceOperationsMinutely = defineDatasource("service_operations_mi
 		RequestBodyBytes: t.simpleAggregateFunction("sum", t.uint64()),
 		RequestBodyCount: t.simpleAggregateFunction("sum", t.uint64()),
 	},
+	...RETENTION_REPARTITION_FORWARD,
 	engine: engine.aggregatingMergeTree({
 		partitionKey: "toDate(Minute)",
 		sortingKey: ["OrgId", "ServiceName", "DeploymentEnv", "Minute", "SpanName"],
@@ -2334,6 +2619,7 @@ export const serviceOperationsHourly = defineDatasource("service_operations_hour
 		RequestBodyBytes: t.simpleAggregateFunction("sum", t.uint64()),
 		RequestBodyCount: t.simpleAggregateFunction("sum", t.uint64()),
 	},
+	...RETENTION_REPARTITION_FORWARD,
 	engine: engine.aggregatingMergeTree({
 		partitionKey: "toYYYYMM(Hour)",
 		sortingKey: ["OrgId", "ServiceName", "DeploymentEnv", "Hour", "SpanName"],
@@ -2388,6 +2674,7 @@ export const serviceEndpointDetailsHourly = defineDatasource("service_endpoint_d
 		// -1 when the slowest request carried no body size: argMax skips a NULL argument.
 		SlowestBodySize: t.aggregateFunction("argMax", t.int64(), t.uint64()),
 	},
+	...RETENTION_REPARTITION_FORWARD,
 	engine: engine.aggregatingMergeTree({
 		partitionKey: "toYYYYMM(Hour)",
 		sortingKey: [
@@ -2458,6 +2745,7 @@ export const tracesAggregatesHourly = defineDatasource("traces_aggregates_hourly
 		DurationMin: t.simpleAggregateFunction("min", t.uint64()),
 		DurationMax: t.simpleAggregateFunction("max", t.uint64()),
 	},
+	...RETENTION_REPARTITION_FORWARD,
 	engine: engine.aggregatingMergeTree({
 		partitionKey: "toDate(Hour)",
 		sortingKey: [
@@ -2518,6 +2806,7 @@ export const spanMetricsCallsHourly = defineDatasource("span_metrics_calls_hourl
 		//   AggregateFunction(argMax, Float64, DateTime64(9))
 		LastValue: t.aggregateFunction("argMax, Float64", t.dateTime64(9)),
 	},
+	...RETENTION_REPARTITION_FORWARD,
 	engine: engine.aggregatingMergeTree({
 		partitionKey: "toDate(Hour)",
 		sortingKey: [
@@ -2744,12 +3033,12 @@ export const sessionReplays = defineDatasource("session_replays", {
 		LastActivityAt: column(utcDateTime64(9).nullable(), {
 			jsonPath: "$.last_activity_at",
 		}),
+		RetentionDays: retentionDaysColumn("sessions"),
 	},
 	engine: engine.replacingMergeTree({
-		partitionKey: "toDate(StartTime)",
+		...rowRetentionStorage("StartTime"),
 		sortingKey: ["OrgId", "SessionId"],
 		ver: "Version",
-		ttl: "toDate(StartTime) + INTERVAL 30 DAY",
 	}),
 })
 
@@ -2793,11 +3082,11 @@ export const sessionReplayEvents = defineDatasource("session_replay_events", {
 		// The rrweb event array, serialized as a JSON string.
 		Events: column(t.string(), { jsonPath: "$.events" }),
 		IsCheckpoint: column(t.uint8().default(0), { jsonPath: "$.is_checkpoint" }),
+		RetentionDays: retentionDaysColumn("sessions"),
 	},
 	engine: engine.mergeTree({
-		partitionKey: "toDate(Timestamp)",
+		...rowRetentionStorage("Timestamp"),
 		sortingKey: ["OrgId", "SessionId", "ChunkSeq"],
-		ttl: "toDate(Timestamp) + INTERVAL 30 DAY",
 	}),
 })
 
@@ -2860,30 +3149,14 @@ export const sessionEvents = defineDatasource("session_events", {
 		VisitorId: column(t.string().default(""), { jsonPath: "$.visitor_id" }),
 		UserId: column(t.string().default(""), { jsonPath: "$.user_id" }),
 		GroupId: column(t.string().default(""), { jsonPath: "$.group_id" }),
+		RetentionDays: retentionDaysColumn("sessions"),
+		EventsRetentionDays: eventsRetentionDaysColumn(),
 	},
+	...EVENTS_RETENTION_COLUMN_FORWARD,
 	engine: engine.mergeTree({
-		partitionKey: "toDate(Timestamp)",
+		...rowRetentionStorage("Timestamp"),
 		sortingKey: ["OrgId", "SessionId", "Timestamp", "Seq"],
-		ttl: "toDate(Timestamp) + INTERVAL 30 DAY",
 	}),
-	// Widening the `Attributes` keys off LowCardinality is an incompatible
-	// change to Tinybird, which refuses the deployment without an explicit
-	// forward query. This is the managed-warehouse counterpart of ClickHouse
-	// migration 0012: the migration issues `MODIFY COLUMN` against a BYO
-	// cluster, whereas Tinybird rebuilds the table and replays live rows
-	// through this SELECT. Every other column is carried forward untouched;
-	// only the map is re-typed, and the cast preserves values because
-	// `LowCardinality(String)` keys are already strings. The identity columns
-	// (migration 0021) are new, so existing rows carry them forward as their
-	// default `''` — Tinybird requires every schema column to appear here.
-	forwardQuery: `SELECT
-		OrgId, SessionId, Timestamp, Seq, Type, Url, TraceId, Level, Message,
-		TargetSelector, TargetText, NetMethod, NetUrl, NetStatus, NetDurationMs,
-		ErrorStack,
-		CAST(Attributes, 'Map(String, String)') AS Attributes,
-		defaultValueOfTypeName('String') AS VisitorId,
-		defaultValueOfTypeName('String') AS UserId,
-		defaultValueOfTypeName('String') AS GroupId`,
 	indexes: [
 		{
 			// `Type` is not in the sorting key, so the "top custom events" query
@@ -3003,16 +3276,19 @@ export const productEvents = defineDatasource("product_events", {
 		TraceId: t.string().default(""),
 		/** The annotated span within {@link TraceId}. `''` on non-trace rows. */
 		SpanId: t.string().default(""),
+		/**
+		 * The source's `events` period. Direct rows carry the gateway's stamp; the two views copy
+		 * `EventsRetentionDays` from their session_events or traces row, never its own stamp.
+		 */
+		RetentionDays: retentionDaysColumn("events"),
 	},
 	// REQUIRED: without it Tinybird REBUILDS this table from its 30-day sources,
 	// dropping history past 30 days and every `/v1/events` row at any age (they
-	// have no source). `SELECT *` since the TraceId/SpanId columns shipped: the
-	// one-shot that defaulted them would now wipe them on every copy.
-	forwardQuery: "SELECT *",
+	// have no source).
+	forwardQuery: PRODUCT_EVENTS_FORWARD_QUERY,
 	engine: engine.mergeTree({
-		partitionKey: "toDate(Timestamp)",
+		...rowRetentionStorage("Timestamp"),
 		sortingKey: ["OrgId", "Timestamp", "VisitorId", "SessionId", "Seq"],
-		ttl: "toDate(Timestamp) + INTERVAL 365 DAY",
 	}),
 	indexes: [
 		{
@@ -3048,8 +3324,9 @@ export type ProductEventsRow = InferRow<typeof productEvents>
 
 /**
  * Identity links — one row per (visitor, user) pair ever observed together on a
- * session, materialized out of `session_replays` (later also from mobile
- * `identify` calls). This is how a funnel collapses a person's anonymous
+ * session, materialized out of `session_replays`, and on a server, mobile or
+ * trace product event (`identity_links_events_mv`). The `description` below still
+ * names sessions only, so the datafile changes no more than it has to. This is how a funnel collapses a person's anonymous
  * marketing visit (VisitorId only) and their later server-side events (UserId
  * only) into one row: a `product_events` row resolves its person as
  * `if(UserId != '', UserId, coalesce(link.UserId, VisitorId))`.
@@ -3080,6 +3357,11 @@ export const identityLinks = defineDatasource("identity_links", {
 		UserId: t.string(),
 		FirstSeen: t.simpleAggregateFunction("min", utcDateTime64(9)),
 	},
+	// REQUIRED: adding a feeding view makes Tinybird rebuild this table from its views, and
+	// `session_replays` keeps 30 days against these links' 365: without it every older link is
+	// dropped (seen in the #2960 preview plan). The copy and the views' backfill overlap, which
+	// the `min(FirstSeen)` merge collapses.
+	forwardQuery: "SELECT *",
 	engine: engine.aggregatingMergeTree({
 		partitionKey: "tuple()",
 		sortingKey: ["OrgId", "VisitorId", "UserId"],
@@ -3091,6 +3373,51 @@ export const identityLinks = defineDatasource("identity_links", {
 })
 
 export type IdentityLinksRow = InferRow<typeof identityLinks>
+
+/**
+ * Person and group properties: one row per (Kind, Id, Key) after merging, where
+ * Kind is `user` (Id = UserId) or `group` (Id = GroupId). Written only by views:
+ * `person_properties_events_mv` from the `$<op>.<property>` keys a product event
+ * carries (`PERSON_PROPERTY_OPS` in `product-event-attributes.ts`) and
+ * `person_properties_traits_mv` from browser `identify()` traits.
+ *
+ * Each column merges to one answer whatever the merge timing, so a read never
+ * depends on which parts have merged: `set` keeps its newest value
+ * (`argMaxIf` by event time), `set_once` its earliest (`argMinIf`), `unset` its
+ * newest time. `PERSON_PROPERTY_VALUE_SQL` resolves them. Sorted by Key before Id
+ * so "everyone's plan" is one contiguous range.
+ *
+ * Kept a year past the property's last write. Browser traits rewrite their keys
+ * every session, so an active user never ages out.
+ */
+export const personProperties = defineDatasource("person_properties", {
+	tenantColumn: "OrgId",
+	description:
+		"Person (Kind = 'user', Id = UserId) and group (Kind = 'group', Id = GroupId) properties, one row per (Kind, Id, Key) after merging. Populated by views from product events' $set/$set_once/$unset attributes and browser identify() traits. Read the value with argMaxIfMerge(SetValue) when max(SetAt) > max(UnsetAt), else argMinIfMerge(OnceValue) when min(OnceAt) is after max(UnsetAt) and before 2199.",
+	jsonPaths: false,
+	schema: {
+		OrgId: t.string().lowCardinality().brand(OrgId),
+		/** `user` | `group`. */
+		Kind: t.string().lowCardinality(),
+		Id: t.string(),
+		Key: t.string(),
+		SetAt: t.simpleAggregateFunction("max", utcDateTime64(9)),
+		SetValue: t.aggregateFunction("argMaxIf", t.string(), utcDateTime64(9), t.uint8()),
+		/** `PERSON_PROPERTY_NEVER_SQL` when no `set_once` touched the key. */
+		OnceAt: t.simpleAggregateFunction("min", utcDateTime64(9)),
+		OnceValue: t.aggregateFunction("argMinIf", t.string(), utcDateTime64(9), t.uint8()),
+		UnsetAt: t.simpleAggregateFunction("max", utcDateTime64(9)),
+		LastSeen: t.simpleAggregateFunction("max", utcDateTime64(9)),
+	},
+	...RETENTION_REPARTITION_FORWARD,
+	engine: engine.aggregatingMergeTree({
+		partitionKey: "tuple()",
+		sortingKey: ["OrgId", "Kind", "Key", "Id"],
+		ttl: "toDate(LastSeen) + INTERVAL 365 DAY",
+	}),
+})
+
+export type PersonPropertiesRow = InferRow<typeof personProperties>
 
 /**
  * Google Search Console per (site, grain, Pacific day as midnight UTC, page, query, country, device), from `SearchConsoleImportService`.
@@ -3190,8 +3517,6 @@ export const costDaily = defineDatasource("cost_daily", {
 
 export type CostDailyRow = InferRow<typeof costDaily>
 
-export const PROFILES_TTL_DAYS = 14
-
 /**
  * Continuous profiling: one row per distinct stack per exported profile, the producer's samples of
  * that stack summed. Flattened at ingest from the pprof-shaped OTLP payload, so the dictionary
@@ -3245,6 +3570,7 @@ export const profiles = defineDatasource("profiles", {
 		 * `jsonPath`: the insert never names it. Wrap it in `toString()` in every SELECT.
 		 */
 		StackHash: t.uint64().defaultExpr("cityHash64(Frames, FrameFiles, FrameLines)"),
+		RetentionDays: retentionDaysColumn("profiles"),
 	},
 	indexes: [
 		// The span panel looks samples up by span alone; near-unique values and `''` on most rows.
@@ -3252,9 +3578,8 @@ export const profiles = defineDatasource("profiles", {
 		{ name: "idx_trace_id", expr: "TraceId", type: "bloom_filter(0.01)", granularity: 1 },
 	],
 	engine: engine.mergeTree({
-		partitionKey: "toDate(Timestamp)",
+		...rowRetentionStorage("Timestamp"),
 		sortingKey: ["OrgId", "ServiceName", "SampleType", "toStartOfHour(Timestamp)", "StackHash"],
-		ttl: `toDate(Timestamp) + INTERVAL ${PROFILES_TTL_DAYS} DAY`,
 	}),
 })
 

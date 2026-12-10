@@ -20,7 +20,8 @@ export const MAX_MEMORY_BYTES = 2_000_000_000
 
 /**
  * What every query sends. Verified on ClickHouse 26.2: `readonly=1` in the URL still lets the
- * other URL settings apply, and then refuses writes and any `SETTINGS` override in the query.
+ * other URL settings apply, and then refuses writes and a top-level `SETTINGS` override. A
+ * subquery's own `SETTINGS` is not held to it, which is why `clickHouseSqlIssue` refuses the clause.
  */
 export const readOnlySettings = (limits: QueryLimits): Readonly<Record<string, string | number>> => ({
 	readonly: 1,
@@ -69,6 +70,13 @@ export const openSession = (
 	Effect.gen(function* () {
 		// Checked again on every use: the stored URL may predate a tightened rule.
 		const url = yield* Effect.fromResult(parseClickHouseUrl(connection.config.url))
+		const password = connection.secret ? Redacted.value(connection.secret) : ""
+		if (url.protocol === "http:" && password.length > 0) {
+			return yield* new DataSourceValidationError({
+				field: "url",
+				message: "ClickHouse URLs must use HTTPS when a password is configured.",
+			})
+		}
 		const client = yield* make({
 			url: url.toString(),
 			database: connection.config.database,

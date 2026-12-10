@@ -67,6 +67,7 @@ const render = (overrides: Partial<RenderInput<typeof config>> = {}) =>
 		config,
 		context,
 		linkUrl: LINK,
+		productName: "Maple",
 		chatUrl: CHAT,
 		payloadJson: "{}",
 		templated: null,

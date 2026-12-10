@@ -1,4 +1,5 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
+import { nth } from "@maple/backend/testing/nth"
 import { SupabaseOAuthService } from "@maple/backend/services/auth/SupabaseOAuthService"
 import { Clock, ConfigProvider, Effect, Layer, Schema, Array as Arr, String as Str, Option } from "effect"
 import { FetchHttpClient } from "effect/http"
@@ -133,7 +134,7 @@ const fakePlanetScale = (options: {
 		const hookMatch = Str.match(/\/databases\/([^/]+)\/webhooks(?:\/([^/]+))?$/)(url.pathname)
 		if (Option.isSome(hookMatch)) {
 			const hook = hookMatch.value
-			const database = decodeURIComponent(hook[1])
+			const database = decodeURIComponent(nth(hook, 1))
 			const list = webhooks.get(database) ?? []
 			webhooks.set(database, list)
 			const id = hook[2]
@@ -169,8 +170,9 @@ const fakePlanetScale = (options: {
 			}
 			if (request.method === "PATCH") {
 				const body = (await request.json()) as Partial<FakeWebhook>
-				list[index] = { ...list[index], ...body }
-				return json(list[index])
+				const updated = { ...nth(list, index), ...body }
+				list[index] = updated
+				return json(updated)
 			}
 		}
 		if (/\/databases\/[^/]+\/(branches|deploy-requests)/.test(url.pathname)) return json({ data: [] })
@@ -277,7 +279,7 @@ describe("PlanetScaleWebhookService", () => {
 			const url = `${WEBHOOK_PREFIX}${connection.id}`
 			// PlanetScale disabled ours after failed deliveries, and a reconnect left an old one behind.
 			store.set("shop", [
-				{ ...store.get("shop")![0], enabled: false, secret: "rotated-secret" },
+				{ ...nth(store.get("shop") ?? [], 0), enabled: false, secret: "rotated-secret" },
 				{
 					id: "wh_old",
 					url: `${WEBHOOK_PREFIX}old-connection`,

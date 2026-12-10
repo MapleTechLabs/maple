@@ -2,6 +2,8 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import {
 	AlertDeliveryEventId,
 	AlertDestinationId,
+	AlertFlowId,
+	AlertFlowRunId,
 	AlertIncidentEventId,
 	AlertIncidentId,
 	AlertMaintenanceWindowId,
@@ -194,6 +196,12 @@ export const AlertRuleStates = PG.table("alert_rule_states", {
 		lastError: PG.column(PG.nullable(PG.text), { name: "last_error" }),
 		/** `AlertEvaluationErrorKind` of `lastError`. */
 		lastErrorKind: PG.column(PG.nullable(PG.text), { name: "last_error_kind" }),
+		/**
+		 * Rules an alert flow routes open no incident; this is when the group's current breach
+		 * episode began (null when it is not breaching), the incident the hysteresis plans against.
+		 */
+		signalSince: PG.column(PG.nullable(PG.timestamptzMillis), { name: "signal_since" }),
+		signalSeverity: PG.column(PG.nullable(PG.text), { name: "signal_severity" }),
 		updatedAt: PG.column(PG.timestamptzMillis, { name: "updated_at" }),
 	},
 	primaryKey: {
@@ -243,6 +251,13 @@ const alertIncidentsColumns = {
 	}),
 	acknowledgedByName: PG.column(PG.nullable(PG.text), { name: "acknowledged_by_name" }),
 	acknowledgedVia: PG.column(PG.nullable(PG.text), { name: "acknowledged_via" }),
+	/** When the incident was first acknowledged; kept through an unacknowledge, an escalation and its resolve. */
+	firstAcknowledgedAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "first_acknowledged_at" }),
+	/**
+	 * Set when a person resolved the incident while it still breached: its rule and group open
+	 * nothing until one clean healthy check, which clears this.
+	 */
+	quietSince: PG.column(PG.nullable(PG.timestamptzMillis), { name: "quiet_since" }),
 	// Issue-hub link: the error_issues row (kind="alert") this incident
 	// feeds, mirroring anomalyIncidents.errorIssueId.
 	errorIssueId: PG.column(PG.nullable(PG.brand(PG.text, ErrorIssueId)), { name: "error_issue_id" }),
@@ -262,6 +277,9 @@ const alertIncidentsColumns = {
 	 * check after every matching silence ends sends it, then clears this.
 	 */
 	silencedAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "silenced_at" }),
+	/** Set when an alert flow opened the incident; `ruleId` is then the signal that started the run. */
+	flowId: PG.column(PG.nullable(PG.brand(PG.text, AlertFlowId)), { name: "flow_id" }),
+	flowRunId: PG.column(PG.nullable(PG.brand(PG.text, AlertFlowRunId)), { name: "flow_run_id" }),
 	createdAt: PG.column(PG.timestamptzMillis, { name: "created_at" }),
 	updatedAt: PG.column(PG.timestamptzMillis, { name: "updated_at" }),
 }
@@ -276,18 +294,27 @@ export const AlertIncidents = PG.table("alert_incidents", {
 		PG.index("alert_incidents_org_rule_idx", ["orgId", "ruleId"]),
 		PG.index("alert_incidents_org_issue_idx", ["orgId", "errorIssueId"]),
 		PG.uniqueIndex("alert_incidents_incident_key_idx", ["incidentKey"]),
+		// The scheduler reads the few groups a person resolved by hand at each tick's head.
+		PG.index<AlertIncidentsColumns>("alert_incidents_quiet_idx", ["orgId", "ruleId"], {
+			where: ($) => $.quietSince.isNotNull(),
+		}),
 		// One open incident per (rule, group): the scheduler's claim serializes
 		// rule evaluation in the common case, and this makes duplicate opens from
 		// an expired claim impossible instead of merely unlikely. NULL groupKey
 		// rows (pre-scheduler history) escape the constraint; the scheduler always
 		// writes a string key.
+		// Flow incidents are keyed by their run instead: several flows can read one rule.
 		PG.uniqueIndex<AlertIncidentsColumns>(
-			"alert_incidents_open_group_idx",
+			"alert_incidents_rule_open_group_idx",
 			["orgId", "ruleId", "groupKey"],
 			{
-				where: ($) => $.status.eq("open"),
+				where: `"status" = 'open' and "flow_id" is null`,
 			},
 		),
+		PG.uniqueIndex<AlertIncidentsColumns>("alert_incidents_flow_run_idx", ["flowRunId"], {
+			where: ($) => $.flowRunId.isNotNull(),
+		}),
+		PG.index("alert_incidents_org_flow_first_triggered_idx", ["orgId", "flowId", "firstTriggeredAt"]),
 	],
 	tenantColumn: "orgId",
 })
@@ -307,6 +334,8 @@ export const AlertIncidentEvents = PG.table("alert_incident_events", {
 		actorName: PG.column(PG.nullable(PG.text), { name: "actor_name" }),
 		/** Null for scheduler-written events. */
 		source: PG.nullable(PG.text),
+		/** What the event is about when its type alone does not say, e.g. the schedules of an `on_call_gap`. */
+		detail: PG.nullable(PG.text),
 		createdAt: PG.column(PG.timestamptzMillis, { name: "created_at" }),
 	},
 	primaryKey: ["id"],

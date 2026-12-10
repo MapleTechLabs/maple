@@ -22,6 +22,8 @@ import {
 	AlertDestinationId,
 	AlertIncidentId,
 	AlertMaintenanceWindowId,
+	AlertFlowId,
+	AlertFlowRunId,
 	AlertRuleId,
 	AlertSilenceId,
 	DashboardId,
@@ -78,6 +80,30 @@ const OPTIONAL_TEXT_TRANSFORMATION = {
 }
 
 export const text = (description: string) => Schema.String.annotate({ description })
+
+/**
+ * One trace or span id, trimmed. An id with a space inside (a trace id and a span id pasted
+ * together) matches nothing, and the lookup would walk all of retention to say so.
+ */
+const singleId = (description: string, expected: string) =>
+	Schema.String.annotate({ description })
+		.check(
+			Schema.makeFilter((value: string) => !/\s/.test(Str.trim(value)), {
+				title: "singleId",
+				expected,
+			}),
+		)
+		.pipe(
+			Schema.decodeTo(
+				Schema.String,
+				SchemaTransformation.transform({ decode: Str.trim, encode: (value: string) => value }),
+			),
+		)
+
+export const traceId = (description: string) =>
+	singleId(description, "one trace id with no spaces inside; a span id goes in `span_id`")
+
+export const spanId = (description: string) => singleId(description, "one span id with no spaces inside")
 
 /**
  * Annotations on a transformed schema land on its decoded side; the published JSON Schema is the
@@ -178,6 +204,8 @@ export const optionalList = (description: string) =>
 /** The resources a tool takes ids for, with their REST public-id prefix and internal id schema. */
 const RESOURCE_IDS = {
 	alertRule: { prefix: PublicIdPrefixes.alertRule, schema: AlertRuleId, noun: "alert rule" },
+	alertFlow: { prefix: PublicIdPrefixes.alertFlow, schema: AlertFlowId, noun: "alert flow" },
+	alertFlowRun: { prefix: PublicIdPrefixes.alertFlowRun, schema: AlertFlowRunId, noun: "alert flow run" },
 	alertIncident: {
 		prefix: PublicIdPrefixes.alertIncident,
 		schema: AlertIncidentId,

@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect"
 import { QueryBuilderQueryDraftSchema } from "@maple/domain/http"
-import { runListQuerySet } from "@maple/query-engine/query-set"
+import { runListQuerySet } from "@maple/query-client/query-set"
 import { decodeInput, invalidWarehouseInput } from "./effect-utils"
 import { makeWarehouseExecutor } from "./query-set-executor"
 
@@ -14,7 +14,7 @@ const QueryBuilderListInputSchema = Schema.Struct({
 	columns: Schema.optional(Schema.Array(Schema.String)),
 })
 
-export type QueryBuilderListInput = Schema.Schema.Type<typeof QueryBuilderListInputSchema>
+export type QueryBuilderListInput = typeof QueryBuilderListInputSchema.Type
 
 const executor = makeWarehouseExecutor("queryEngine.queryBuilderList")
 

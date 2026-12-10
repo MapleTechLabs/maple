@@ -1,6 +1,6 @@
 import type { AlertSignalType } from "@maple/domain/http"
 import { normalizeKey, parseWhereClause, quoteWhereValue, splitCsv } from "@maple/domain/where-clause"
-import { createQueryDraft, type QueryBuilderQueryDraft } from "@maple/query-engine/query-builder"
+import { createQueryDraft, type QueryBuilderQueryDraft } from "@maple/query-client/query-builder"
 
 import {
 	anomalyRuleForm,

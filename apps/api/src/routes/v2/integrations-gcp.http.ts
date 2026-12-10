@@ -27,6 +27,7 @@ const toV2Connector = (connector: GcpConnector): V2GcpConnector => ({
 	project_id: connector.projectId,
 	logs_enabled: connector.logsEnabled,
 	metrics_enabled: connector.metricsEnabled,
+	security_enabled: connector.securityEnabled,
 	created_at: isoTimestamp(connector.createdAt),
 	last_log_received_at: isoTimestampOrNull(connector.lastLogReceivedAt),
 	last_log_error: connector.lastLogError,
@@ -45,6 +46,7 @@ const auditMetadata = (connector: GcpConnector) => ({
 	project_id: connector.projectId,
 	logs_enabled: connector.logsEnabled,
 	metrics_enabled: connector.metricsEnabled,
+	security_enabled: connector.securityEnabled,
 })
 
 export const HttpV2GcpIntegrationsLive = HttpApiBuilder.group(MapleApiV2, "gcpIntegration", (handlers) =>
@@ -66,7 +68,7 @@ export const HttpV2GcpIntegrationsLive = HttpApiBuilder.group(MapleApiV2, "gcpIn
 			.handle("createConnector", ({ payload }) =>
 				Effect.gen(function* () {
 					const tenant = yield* CurrentTenant.Context
-					yield* Policy.check(tenant.roles, "integrations:manage", (denial) =>
+					yield* Policy.check(tenant.permissions, "integrations:manage", (denial) =>
 						V2InsufficientPermissions.make(denial.message),
 					)
 					const connector = yield* gcp.create(tenant.orgId, tenant.userId, {
@@ -76,6 +78,7 @@ export const HttpV2GcpIntegrationsLive = HttpApiBuilder.group(MapleApiV2, "gcpIn
 						projectId: payload.scope_type === "project" ? payload.scope_id : payload.project_id,
 						logsEnabled: payload.logs_enabled ?? true,
 						metricsEnabled: payload.metrics_enabled ?? false,
+						securityEnabled: payload.security_enabled ?? false,
 					})
 					yield* recordHttpAudit("gcp_connector.created", {
 						resourceId: connector.id,
@@ -87,12 +90,13 @@ export const HttpV2GcpIntegrationsLive = HttpApiBuilder.group(MapleApiV2, "gcpIn
 			.handle("updateConnector", ({ params, payload }) =>
 				Effect.gen(function* () {
 					const tenant = yield* CurrentTenant.Context
-					yield* Policy.check(tenant.roles, "integrations:manage", (denial) =>
+					yield* Policy.check(tenant.permissions, "integrations:manage", (denial) =>
 						V2InsufficientPermissions.make(denial.message),
 					)
 					const connector = yield* gcp.update(tenant.orgId, params.id, {
 						logsEnabled: payload.logs_enabled,
 						metricsEnabled: payload.metrics_enabled,
+						securityEnabled: payload.security_enabled,
 					})
 					yield* recordHttpAudit("gcp_connector.updated", {
 						resourceId: connector.id,
@@ -104,17 +108,20 @@ export const HttpV2GcpIntegrationsLive = HttpApiBuilder.group(MapleApiV2, "gcpIn
 			.handle("setupScripts", ({ params, payload }) =>
 				Effect.gen(function* () {
 					const tenant = yield* CurrentTenant.Context
-					yield* Policy.check(tenant.roles, "integrations:manage", (denial) =>
+					yield* Policy.check(tenant.permissions, "integrations:manage", (denial) =>
 						V2InsufficientPermissions.make(denial.message),
 					)
 					const scripts = yield* gcp.scripts(tenant.orgId, params.id, {
 						applicationLogs: payload.application_logs ?? null,
 					})
+					// Both scripts carry the push secret; the entry records the read, never the secret.
+					yield* recordHttpAudit("gcp_connector.push_secret_read", { resourceId: params.id })
 					return {
 						object: "gcp_connector.setup_scripts" as const,
 						setup_script: scripts.setupScript,
 						cleanup_script: scripts.cleanupScript,
 						push_endpoint: scripts.pushEndpoint,
+						security_push_endpoint: scripts.securityPushEndpoint,
 						log_filter: scripts.logFilter,
 						maple_service_account_email: scripts.mapleServiceAccountEmail,
 						terraform: scripts.terraform,
@@ -125,7 +132,7 @@ export const HttpV2GcpIntegrationsLive = HttpApiBuilder.group(MapleApiV2, "gcpIn
 			.handle("confirmRemoval", ({ params }) =>
 				Effect.gen(function* () {
 					const tenant = yield* CurrentTenant.Context
-					yield* Policy.check(tenant.roles, "integrations:manage", (denial) =>
+					yield* Policy.check(tenant.permissions, "integrations:manage", (denial) =>
 						V2InsufficientPermissions.make(denial.message),
 					)
 					const connector = yield* gcp.confirmRemoval(tenant.orgId, params.id)
@@ -139,7 +146,7 @@ export const HttpV2GcpIntegrationsLive = HttpApiBuilder.group(MapleApiV2, "gcpIn
 			.handle("deleteConnector", ({ params }) =>
 				Effect.gen(function* () {
 					const tenant = yield* CurrentTenant.Context
-					yield* Policy.check(tenant.roles, "integrations:manage", (denial) =>
+					yield* Policy.check(tenant.permissions, "integrations:manage", (denial) =>
 						V2InsufficientPermissions.make(denial.message),
 					)
 					const deleted = yield* gcp.delete(tenant.orgId, params.id)

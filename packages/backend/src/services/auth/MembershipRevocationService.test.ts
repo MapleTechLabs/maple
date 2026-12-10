@@ -3,15 +3,19 @@ import { afterEach, describe, expect, it } from "@effect/vitest"
 import { createHash } from "node:crypto"
 import { EdgeCacheService, type EdgeCacheServiceApi } from "@maple/cache"
 import { OrgId, RoleName, UserId } from "@maple/domain/http"
+import * as Policy from "@maple/domain/policy"
 import { ConfigProvider, Effect, Layer, Option, Schema, Array as Arr } from "effect"
 import { Env } from "@maple/backend/platform/Env"
 import { parseSecretKeyring, sealSecret } from "@maple/backend/platform/SecretBox"
 import { alertDestinationSecretSlot } from "@maple/backend/platform/secret-slots"
 import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
+import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
+import type { AuditAction } from "@maple/backend/services/audit/audit-actions"
 import { CliDeviceAuthService } from "./CliDeviceAuthService"
 import { McpOAuthService } from "./McpOAuthService"
 import { MembershipRevocationService } from "./MembershipRevocationService"
+import { pinAuthority } from "./pinned-authority"
 import { ORG_MEMBERSHIP_CACHE_BUCKET } from "./OrgMembershipService"
 
 const createdDbs: TestDb[] = []
@@ -37,8 +41,7 @@ const config = () =>
 const recordingEdgeCache = () => {
 	const invalidated: Array<{ bucket: string; key: string }> = []
 	const api: EdgeCacheServiceApi = {
-		getOrCompute: (_options, compute) =>
-			compute.pipe(Effect.map((value) => ({ value, status: "miss", readMs: 0, wrote: false }))),
+		getOrCompute: (_options, compute) => compute.pipe(Effect.map((value) => ({ value, hit: false }))),
 		invalidate: (options) =>
 			Effect.sync(() => void invalidated.push({ bucket: options.bucket, key: options.key })),
 		rawGetDetailed: () => Effect.succeed({ status: "miss", value: Option.none(), readMs: 0 }),
@@ -50,11 +53,41 @@ const recordingEdgeCache = () => {
 	return { invalidated, layer }
 }
 
-const makeLayer = (testDb: TestDb, edgeCache: Layer.Layer<EdgeCacheService>) => {
+/** The parts of an audit entry these tests assert on. */
+interface RecordedAudit {
+	readonly action: AuditAction
+	readonly orgId: OrgId
+	readonly affectedUserId: UserId | undefined
+	readonly metadata: Record<string, unknown> | undefined
+}
+
+const recordingAudit = () => {
+	const recorded: Array<RecordedAudit> = []
+	const layer = Layer.succeed(AuditLogService, {
+		record: (input) =>
+			Effect.sync(
+				() =>
+					void recorded.push({
+						action: input.action,
+						orgId: input.orgId,
+						affectedUserId: input.affectedUserId,
+						metadata: input.metadata,
+					}),
+			),
+		list: () => Effect.succeed([]),
+	})
+	return { recorded, layer }
+}
+
+const makeLayer = (
+	testDb: TestDb,
+	edgeCache: Layer.Layer<EdgeCacheService>,
+	audit: Layer.Layer<AuditLogService> = recordingAudit().layer,
+) => {
 	const base = Layer.mergeAll(testDb.layer, Env.layer.pipe(Layer.provide(config())))
 	const apiKeys = ApiKeysService.layer.pipe(Layer.provide(base))
 	return Layer.mergeAll(
-		MembershipRevocationService.layer.pipe(Layer.provide(Layer.mergeAll(base, edgeCache))),
+		MembershipRevocationService.layer.pipe(Layer.provide(Layer.mergeAll(base, edgeCache, audit))),
 		McpOAuthService.layer.pipe(Layer.provide(base)),
 		CliDeviceAuthService.layer.pipe(Layer.provideMerge(apiKeys), Layer.provide(base)),
 		apiKeys,
@@ -129,6 +162,17 @@ const seedMobileDevice = (db: TestDb, id: string, org: OrgId, user: UserId) =>
 		),
 	)
 
+/** A Live Activity running on `deviceId` for one incident. */
+const seedLiveActivity = (db: TestDb, id: string, org: OrgId, deviceId: string) =>
+	Effect.promise(() =>
+		db.pglite.query(
+			`insert into live_activities
+				(id, org_id, device_id, incident_id, activity_id, push_token, created_at, updated_at)
+			 values ($1, $2, $3, 'inc_1', $1, $1, now(), now())`,
+			[id, org, deviceId],
+		),
+	)
+
 /** One linked chat account, which is standing authority to approve changes as that user. */
 const seedChatIdentity = (db: TestDb, id: string, org: OrgId, user: UserId) =>
 	Effect.promise(() =>
@@ -141,10 +185,11 @@ const seedChatIdentity = (db: TestDb, id: string, org: OrgId, user: UserId) =>
 
 /** An MCP authorization the user approved and the client has not exchanged yet. */
 const approveMcpAuthorization = Effect.fnUntraced(function* (
-	oauth: McpOAuthService,
+	oauth: McpOAuthService["Service"],
 	user: UserId,
 	org: OrgId,
 	roles: ReadonlyArray<RoleName> = [memberRole],
+	permissions: Policy.Grants = Policy.grantsOf(roles),
 ) {
 	const client = yield* oauth.register(
 		{ clientName: `Client ${user}`, redirectUris: [redirectUri] },
@@ -167,12 +212,13 @@ const approveMcpAuthorization = Effect.fnUntraced(function* (
 		orgId: org,
 		userId: user,
 		roles,
+		permissions,
 		userEmail: null,
 	})
 	return { clientId: client.client_id, code: new URL(approved.redirectUri).searchParams.get("code")! }
 })
 
-const exchangeMcpCode = (oauth: McpOAuthService, approval: { clientId: string; code: string }) =>
+const exchangeMcpCode = (oauth: McpOAuthService["Service"], approval: { clientId: string; code: string }) =>
 	oauth.exchangeAuthorizationCode(
 		{
 			code: approval.code,
@@ -185,12 +231,13 @@ const exchangeMcpCode = (oauth: McpOAuthService, approval: { clientId: string; c
 	)
 
 const issueMcpGrant = Effect.fnUntraced(function* (
-	oauth: McpOAuthService,
+	oauth: McpOAuthService["Service"],
 	user: UserId,
 	org: OrgId,
 	roles: ReadonlyArray<RoleName> = [memberRole],
+	permissions: Policy.Grants = Policy.grantsOf(roles),
 ) {
-	const approval = yield* approveMcpAuthorization(oauth, user, org, roles)
+	const approval = yield* approveMcpAuthorization(oauth, user, org, roles, permissions)
 	const tokens = yield* exchangeMcpCode(oauth, approval)
 	return { clientId: approval.clientId, tokens }
 })
@@ -214,6 +261,35 @@ const digestState = (db: TestDb) =>
 		),
 	).pipe(Effect.map((result) => result.rows))
 
+/** A dashboard plus one live share link on it, made by `creator`. */
+const seedShare = (db: TestDb, id: string, org: OrgId, creator: UserId) =>
+	Effect.promise(async () => {
+		await db.pglite.query(
+			`insert into dashboards (org_id, id, name, payload_json, created_at, updated_at, created_by, updated_by)
+			 values ($1, $2, 'Ops', '{}'::jsonb, now(), now(), $3, $3)`,
+			[org, `dash_${id}`, creator],
+		)
+		await db.pglite.query(
+			`insert into dashboard_shares
+				(org_id, id, dashboard_id, mode, token_hash, token_ciphertext, token_iv, token_tag,
+				 token_suffix, created_at, created_by, updated_at, updated_by)
+			 values ($1, $2, $3, 'public', $2, 'c', 'i', 't', 'sfx', now(), $4, now(), $4)`,
+			[org, id, `dash_${id}`, creator],
+		)
+	})
+
+/** A non-email destination; the secret is never read on this path, so any bytes do. */
+const seedWebhookDestination = (db: TestDb, id: string, org: OrgId, creator: UserId, type = "webhook") =>
+	Effect.promise(() =>
+		db.pglite.query(
+			`insert into alert_destinations
+				(id, org_id, name, type, config_json, secret_ciphertext, secret_iv, secret_tag,
+				 created_at, updated_at, created_by, updated_by)
+			 values ($1, $2, $3 || $1, $3, '{}'::jsonb, 'c', 'i', 't', now(), now(), $4, $4)`,
+			[id, org, type, creator],
+		),
+	)
+
 const countRows = (db: TestDb, sql: string, params: unknown[] = []) =>
 	Effect.promise(() => queryFirstRow<{ count: number }>(db, sql, params)).pipe(
 		Effect.map((row) => Number(row?.count ?? 0)),
@@ -235,6 +311,7 @@ describe("MembershipRevocationService", () => {
 				orgId,
 				userId,
 				roles: [memberRole],
+				permissions: Policy.grantsOf([memberRole]),
 				userEmail: null,
 			})
 			const cliToken = yield* cli.poll(started.deviceCode)
@@ -412,6 +489,7 @@ describe("MembershipRevocationService", () => {
 				orgId,
 				userId,
 				roles: [adminRole],
+				permissions: Policy.grantsOf([adminRole]),
 				userEmail: null,
 			})
 			const adminToken = yield* cli.poll(asAdmin.deviceCode)
@@ -421,6 +499,7 @@ describe("MembershipRevocationService", () => {
 				orgId,
 				userId: stayerId,
 				roles: [memberRole],
+				permissions: Policy.grantsOf([memberRole]),
 				userEmail: null,
 			})
 			const memberToken = yield* cli.poll(asMember.deviceCode)
@@ -429,15 +508,16 @@ describe("MembershipRevocationService", () => {
 				orgId: otherOrgId,
 				userId,
 				roles: [adminRole],
+				permissions: Policy.grantsOf([adminRole]),
 				userEmail: null,
 			})
 			const elsewhereToken = yield* cli.poll(elsewhere.deviceCode)
 
 			// A promotion strips nothing.
-			const promoted = yield* revocation.demoteMembership(orgId, userId, [adminRole])
+			const promoted = yield* revocation.demoteMembership(orgId, userId, Policy.grantsOf([adminRole]))
 			expect(promoted.apiKeysRevoked).toBe(0)
 
-			const demoted = yield* revocation.demoteMembership(orgId, userId, [memberRole])
+			const demoted = yield* revocation.demoteMembership(orgId, userId, Policy.grantsOf([memberRole]))
 			expect(demoted.apiKeysRevoked).toBe(1)
 			expect(cache.invalidated).toEqual([
 				{ bucket: ORG_MEMBERSHIP_CACHE_BUCKET, key: userId },
@@ -455,7 +535,7 @@ describe("MembershipRevocationService", () => {
 			}
 
 			// Idempotent, so a Clerk retry converges.
-			const retry = yield* revocation.demoteMembership(orgId, userId, [memberRole])
+			const retry = yield* revocation.demoteMembership(orgId, userId, Policy.grantsOf([memberRole]))
 			expect(retry.apiKeysRevoked).toBe(0)
 		}).pipe(Effect.provide(makeLayer(db, cache.layer)))
 	})
@@ -474,6 +554,7 @@ describe("MembershipRevocationService", () => {
 						orgId,
 						userId: user,
 						roles: [role],
+						permissions: Policy.grantsOf([role]),
 						userEmail: null,
 					})
 					return yield* cli.poll(started.deviceCode)
@@ -485,16 +566,28 @@ describe("MembershipRevocationService", () => {
 
 			// An admin demoted to engineer loses the admin key.
 			const adminToken = yield* login(userId, adminRole)
-			const toEngineer = yield* revocation.demoteMembership(orgId, userId, [engineerRole])
+			const toEngineer = yield* revocation.demoteMembership(
+				orgId,
+				userId,
+				Policy.grantsOf([engineerRole]),
+			)
 			expect(toEngineer.apiKeysRevoked).toBe(1)
 			expect(yield* stillWorks(adminToken)).toBe(false)
 
 			// An engineer keeps an engineer key while still an engineer, and loses it as a member.
 			const engineerToken = yield* login(stayerId, engineerRole)
-			const unchanged = yield* revocation.demoteMembership(orgId, stayerId, [engineerRole])
+			const unchanged = yield* revocation.demoteMembership(
+				orgId,
+				stayerId,
+				Policy.grantsOf([engineerRole]),
+			)
 			expect(unchanged.apiKeysRevoked).toBe(0)
 			expect(yield* stillWorks(engineerToken)).toBe(true)
-			const toMember = yield* revocation.demoteMembership(orgId, stayerId, [memberRole])
+			const toMember = yield* revocation.demoteMembership(
+				orgId,
+				stayerId,
+				Policy.grantsOf([memberRole]),
+			)
 			expect(toMember.apiKeysRevoked).toBe(1)
 			expect(yield* stillWorks(engineerToken)).toBe(false)
 
@@ -504,6 +597,7 @@ describe("MembershipRevocationService", () => {
 				orgId,
 				userId: stayerId,
 				roles: [engineerRole],
+				permissions: Policy.grantsOf([engineerRole]),
 				userEmail: null,
 			})
 			// One approved at the role the member keeps survives.
@@ -512,13 +606,226 @@ describe("MembershipRevocationService", () => {
 				orgId,
 				userId: stayerId,
 				roles: [memberRole],
+				permissions: Policy.grantsOf([memberRole]),
 				userEmail: null,
 			})
-			yield* revocation.demoteMembership(orgId, stayerId, [memberRole])
+			yield* revocation.demoteMembership(orgId, stayerId, Policy.grantsOf([memberRole]))
 			expect((yield* cli.poll(pending.deviceCode)).status).toBe("expired")
 			expect((yield* cli.poll(kept.deviceCode)).status).toBe("complete")
 		}).pipe(Effect.provide(makeLayer(db, cache.layer)))
 	})
+
+	it.effect(
+		"retires a custom-role key when the new grants are narrower, and keeps it when they cover it",
+		() => {
+			const db = createTestDb(createdDbs)
+			const cache = recordingEdgeCache()
+			return Effect.gen(function* () {
+				const revocation = yield* MembershipRevocationService
+				const cli = yield* CliDeviceAuthService
+				const apiKeys = yield* ApiKeysService
+				const customRole = Schema.decodeSync(RoleName)(Policy.CUSTOM_ROLE_CLERK_KEY)
+
+				const started = yield* cli.start("Custom laptop", "127.0.0.1")
+				yield* cli.approve(started.userCode, {
+					orgId,
+					userId: stayerId,
+					roles: [customRole],
+					permissions: ["telemetry:read", "alerts:manage"],
+					userEmail: null,
+				})
+				const token = yield* cli.poll(started.deviceCode)
+				expect(token.status).toBe("complete")
+				const resolve = () =>
+					token.status === "complete" ? apiKeys.resolveByKey(token.token) : Effect.succeedNone
+
+				const widened = yield* revocation.demoteMembership(
+					orgId,
+					stayerId,
+					Policy.grantsOf([customRole], ["telemetry:read", "alerts:manage", "slos:manage"]),
+				)
+				expect(widened.apiKeysRevoked).toBe(0)
+				const kept = yield* resolve()
+				expect(Option.map(kept, (key) => [...key.permissions].sort())).toEqual(
+					Option.some(["alerts:manage", "telemetry:read"]),
+				)
+
+				const narrowed = yield* revocation.demoteMembership(
+					orgId,
+					stayerId,
+					Policy.grantsOf([customRole], ["telemetry:read"]),
+				)
+				expect(narrowed.apiKeysRevoked).toBe(1)
+				expect(Option.isNone(yield* resolve())).toBe(true)
+			}).pipe(Effect.provide(makeLayer(db, cache.layer)))
+		},
+	)
+
+	it.effect("narrows a restricted key whose scopes still fit the new role instead of retiring it", () => {
+		const db = createTestDb(createdDbs)
+		const cache = recordingEdgeCache()
+		return Effect.gen(function* () {
+			const revocation = yield* MembershipRevocationService
+			const apiKeys = yield* ApiKeysService
+			const customRole = Schema.decodeSync(RoleName)(Policy.CUSTOM_ROLE_CLERK_KEY)
+			const minted = (name: string, scopes: ReadonlyArray<string>) =>
+				apiKeys.create(orgId, stayerId, {
+					name,
+					scopes,
+					metadataJson: {
+						source: "maple_api_key",
+						...pinAuthority({
+							roles: [customRole],
+							permissions: Policy.grantsOf([customRole], ["alerts:manage", "dashboards:edit"]),
+						}),
+					},
+				})
+			const dashboards = yield* minted("dashboards", ["dashboards:write"])
+			const alerts = yield* minted("alerts", ["alerts:write"])
+
+			const demoted = yield* revocation.demoteMembership(
+				orgId,
+				stayerId,
+				Policy.grantsOf([customRole], ["dashboards:edit"]),
+			)
+
+			expect(demoted.apiKeysRevoked).toBe(1)
+			expect(Option.isNone(yield* apiKeys.resolveByKey(alerts.secret))).toBe(true)
+			const kept = yield* apiKeys.resolveByKey(dashboards.secret)
+			expect(Option.map(kept, (key) => [...key.permissions].sort())).toEqual(
+				Option.some(["dashboards:edit", "telemetry:read"]),
+			)
+		}).pipe(Effect.provide(makeLayer(db, cache.layer)))
+	})
+
+	it.effect(
+		"retires pinned keys whose namespaces exceed the new scope, narrows restricted keys, and spares CLI and MCP OAuth grants on namespace expansion",
+		() => {
+			const db = createTestDb(createdDbs)
+			const cache = recordingEdgeCache()
+			return Effect.gen(function* () {
+				const revocation = yield* MembershipRevocationService
+				const apiKeys = yield* ApiKeysService
+				const cli = yield* CliDeviceAuthService
+				const oauth = yield* McpOAuthService
+				const customRole = Schema.decodeSync(RoleName)(Policy.CUSTOM_ROLE_CLERK_KEY)
+				const scopedGrants = Policy.grantsOf(
+					[customRole],
+					[Policy.SCOPED_READ, "devices:connect", "status_page_incidents:post"],
+				)
+
+				// Real CLI and MCP OAuth grants pin scoped permission codes without storing namespaces.
+				const cliLogin = yield* cli.start("Scoped laptop", "127.0.0.1")
+				yield* cli.approve(cliLogin.userCode, {
+					orgId,
+					userId: stayerId,
+					roles: [customRole],
+					permissions: scopedGrants,
+					userEmail: null,
+				})
+				const cliToken = yield* cli.poll(cliLogin.deviceCode)
+				const mcpGrant = yield* issueMcpGrant(oauth, stayerId, orgId, [customRole], scopedGrants)
+				const mcpAccess = mcpGrant.tokens.access_token
+				const pendingMcp = yield* approveMcpAuthorization(
+					oauth,
+					stayerId,
+					orgId,
+					[customRole],
+					scopedGrants,
+				)
+
+				const mcpKey = yield* apiKeys.create(orgId, stayerId, {
+					name: "Scoped MCP",
+					kind: "mcp",
+					metadataJson: {
+						source: "maple_mcp",
+						...pinAuthority({
+							roles: [customRole],
+							permissions: scopedGrants,
+							namespaces: ["prod", "staging"],
+						}),
+					},
+				})
+				const restrictedKey = yield* apiKeys.create(orgId, stayerId, {
+					name: "Scoped status incidents",
+					scopes: ["status_page_incidents:write"],
+					metadataJson: {
+						source: "maple_api_key",
+						...pinAuthority({
+							roles: [customRole],
+							permissions: scopedGrants,
+							namespaces: ["prod", "staging"],
+						}),
+					},
+				})
+				const unscopedKey = yield* apiKeys.create(orgId, stayerId, {
+					name: "Unscoped MCP",
+					kind: "mcp",
+					metadataJson: {
+						source: "maple_mcp",
+						roles: [memberRole],
+					},
+				})
+
+				// Widening namespaces retires only the unscoped telemetry:read key; CLI, MCP OAuth,
+				// pending approvals, and explicit-allowlist scoped keys all remain valid.
+				const widened = yield* revocation.demoteMembership(orgId, stayerId, scopedGrants, [
+					"dev",
+					"prod",
+					"staging",
+				])
+				expect(widened.apiKeysRevoked).toBe(1)
+				expect(widened.mcpFamiliesRevoked).toBe(0)
+				expect(Option.isNone(yield* apiKeys.resolveByKey(unscopedKey.secret))).toBe(true)
+				expect(Option.isSome(yield* apiKeys.resolveByKey(mcpKey.secret))).toBe(true)
+				expect(Option.isSome(yield* apiKeys.resolveByKey(restrictedKey.secret))).toBe(true)
+				expect(cliToken.status).toBe("complete")
+				if (cliToken.status === "complete") {
+					expect(Option.isSome(yield* apiKeys.resolveByKey(cliToken.token))).toBe(true)
+				}
+				expect(Option.isSome(yield* apiKeys.resolveByKey(mcpAccess))).toBe(true)
+				expect((yield* exchangeMcpCode(oauth, pendingMcp)).token_type).toBe("Bearer")
+
+				// Narrowing namespaces from ["prod", "staging"] to ["staging"] revokes the MCP key
+				// and narrows the restricted key's pinned namespaces to ["staging"].
+				const narrowed = yield* revocation.demoteMembership(orgId, stayerId, scopedGrants, [
+					"staging",
+				])
+				expect(narrowed.apiKeysRevoked).toBe(1)
+				expect(Option.isNone(yield* apiKeys.resolveByKey(mcpKey.secret))).toBe(true)
+				const keptRestricted = yield* apiKeys.resolveByKey(restrictedKey.secret)
+				expect(Option.isSome(keptRestricted)).toBe(true)
+				if (Option.isSome(keptRestricted)) {
+					expect(keptRestricted.value.namespaces).toEqual(["staging"])
+				}
+				if (cliToken.status === "complete") {
+					expect(Option.isSome(yield* apiKeys.resolveByKey(cliToken.token))).toBe(true)
+				}
+				expect(Option.isSome(yield* apiKeys.resolveByKey(mcpAccess))).toBe(true)
+
+				// Lifting to unscoped telemetry:read does not revoke a still-narrower scoped key.
+				const stagingMcp = yield* apiKeys.create(orgId, stayerId, {
+					name: "Staging MCP",
+					kind: "mcp",
+					metadataJson: {
+						source: "maple_mcp",
+						...pinAuthority({
+							roles: [customRole],
+							permissions: scopedGrants,
+							namespaces: ["staging"],
+						}),
+					},
+				})
+				const unscoped = yield* revocation.demoteMembership(
+					orgId,
+					stayerId,
+					Policy.grantsOf([customRole], ["telemetry:read", ...scopedGrants]),
+				)
+				expect(unscoped.apiKeysRevoked).toBe(0)
+				expect(Option.isSome(yield* apiKeys.resolveByKey(stagingMcp.secret))).toBe(true)
+			}).pipe(Effect.provide(makeLayer(db, cache.layer)))
+		},
+	)
 
 	it.effect("kills the refresh family behind a demoted member's MCP grant", () => {
 		const db = createTestDb(createdDbs)
@@ -529,7 +836,7 @@ describe("MembershipRevocationService", () => {
 			const apiKeys = yield* ApiKeysService
 
 			const grant = yield* issueMcpGrant(oauth, userId, orgId, [adminRole])
-			const summary = yield* revocation.demoteMembership(orgId, userId, [memberRole])
+			const summary = yield* revocation.demoteMembership(orgId, userId, Policy.grantsOf([memberRole]))
 
 			// The visible key alone would be re-minted by the next rotation.
 			expect(summary.apiKeysRevoked).toBe(1)
@@ -553,7 +860,7 @@ describe("MembershipRevocationService", () => {
 
 			const pending = yield* approveMcpAuthorization(oauth, stayerId, orgId, [engineerRole])
 			const kept = yield* approveMcpAuthorization(oauth, stayerId, orgId, [memberRole])
-			yield* revocation.demoteMembership(orgId, stayerId, [memberRole])
+			yield* revocation.demoteMembership(orgId, stayerId, Policy.grantsOf([memberRole]))
 
 			const refused = yield* Effect.result(exchangeMcpCode(oauth, pending))
 			expect(refused._tag).toBe("Failure")
@@ -577,5 +884,267 @@ describe("MembershipRevocationService", () => {
 			expect(summary.mobileDevicesDeleted).toBe(2)
 			expect(yield* countRows(db, "select count(*)::int as count from mobile_devices")).toBe(1)
 		}).pipe(Effect.provide(makeLayer(db, cache.layer)))
+	})
+
+	it.effect("revokes the share links a removed member made in that org, keeping the rows", () => {
+		const db = createTestDb(createdDbs)
+		const cache = recordingEdgeCache()
+		const audit = recordingAudit()
+		return Effect.gen(function* () {
+			const revocation = yield* MembershipRevocationService
+			yield* seedShare(db, "dshare_leaver", orgId, userId)
+			yield* seedShare(db, "dshare_leaver_elsewhere", otherOrgId, userId)
+			yield* seedShare(db, "dshare_stayer", orgId, stayerId)
+
+			const summary = yield* revocation.revokeMembership(orgId, userId)
+			const retry = yield* revocation.revokeMembership(orgId, userId)
+
+			expect(summary.dashboardSharesRevoked).toBe(1)
+			expect(retry.dashboardSharesRevoked).toBe(0)
+			const rows = yield* Effect.promise(() =>
+				db.pglite.query<{ id: string; revoked: boolean }>(
+					"select id, revoked_at is not null as revoked from dashboard_shares order by id",
+				),
+			)
+			expect(rows.rows).toEqual([
+				{ id: "dshare_leaver", revoked: true },
+				{ id: "dshare_leaver_elsewhere", revoked: false },
+				{ id: "dshare_stayer", revoked: false },
+			])
+			// One entry per link, and none for the retry that found nothing left.
+			expect(
+				Arr.map(audit.recorded, (entry) => [entry.action, entry.orgId, entry.affectedUserId]),
+			).toEqual([["dashboard_share.revoked", orgId, userId]])
+		}).pipe(Effect.provide(makeLayer(db, cache.layer, audit.layer)))
+	})
+
+	it.effect("disables the webhook and chat destinations a removed member created", () => {
+		const db = createTestDb(createdDbs)
+		const cache = recordingEdgeCache()
+		const audit = recordingAudit()
+		return Effect.gen(function* () {
+			const revocation = yield* MembershipRevocationService
+			yield* seedWebhookDestination(db, "00000000-0000-4000-8000-0000000000e5", orgId, userId)
+			yield* seedWebhookDestination(db, "00000000-0000-4000-8000-0000000000e4", orgId, userId, "teams")
+			yield* seedWebhookDestination(db, "00000000-0000-4000-8000-0000000000e2", otherOrgId, userId)
+			yield* seedWebhookDestination(db, "00000000-0000-4000-8000-0000000000e3", orgId, stayerId)
+			yield* seedEmailDestination(db, "00000000-0000-4000-8000-0000000000d4", orgId, [stayerId])
+			yield* Effect.promise(() =>
+				db.pglite.query("update alert_destinations set created_by = $1 where type = 'email'", [
+					userId,
+				]),
+			)
+
+			const summary = yield* revocation.revokeMembership(orgId, userId)
+
+			expect(summary.alertDestinationsDisabled).toBe(2)
+			const rows = yield* Effect.promise(() =>
+				db.pglite.query<{ id: string; enabled: boolean; disabled_reason: string | null }>(
+					"select id, enabled, disabled_reason from alert_destinations order by id",
+				),
+			)
+			// The email destination is handled by recipient, so a stayer's inbox keeps its alerts.
+			expect(rows.rows).toEqual([
+				{ id: "00000000-0000-4000-8000-0000000000d4", enabled: true, disabled_reason: null },
+				{ id: "00000000-0000-4000-8000-0000000000e2", enabled: true, disabled_reason: null },
+				{ id: "00000000-0000-4000-8000-0000000000e3", enabled: true, disabled_reason: null },
+				{
+					id: "00000000-0000-4000-8000-0000000000e4",
+					enabled: false,
+					disabled_reason: "Creator left the organization",
+				},
+				{
+					id: "00000000-0000-4000-8000-0000000000e5",
+					enabled: false,
+					disabled_reason: "Creator left the organization",
+				},
+			])
+			expect(Arr.map(audit.recorded, (entry) => entry.action)).toEqual([
+				"alert_destination.disabled",
+				"alert_destination.disabled",
+			])
+		}).pipe(Effect.provide(makeLayer(db, cache.layer, audit.layer)))
+	})
+
+	it.effect(
+		"takes a demoted member's phones and Live Activities when the new role reads no telemetry",
+		() => {
+			const db = createTestDb(createdDbs)
+			const custom = Schema.decodeSync(RoleName)(Policy.CUSTOM_ROLE_CLERK_KEY)
+			const devices = (sql: string) =>
+				Effect.promise(() => db.pglite.query<{ id: string }>(sql)).pipe(
+					Effect.map((result) => Arr.map(result.rows, (row) => row.id)),
+				)
+			return Effect.gen(function* () {
+				const revocation = yield* MembershipRevocationService
+				yield* seedMobileDevice(db, "dev_demoted", orgId, userId)
+				yield* seedMobileDevice(db, "dev_demoted_other_org", otherOrgId, userId)
+				yield* seedMobileDevice(db, "dev_stayer", orgId, stayerId)
+				yield* seedLiveActivity(db, "act_demoted", orgId, "dev_demoted")
+				yield* seedLiveActivity(db, "act_stayer", orgId, "dev_stayer")
+
+				// Still reads telemetry: the phone keeps its pushes.
+				yield* revocation.demoteMembership(
+					orgId,
+					userId,
+					Policy.grantsOf([custom], ["telemetry:read"]),
+				)
+				expect(yield* devices("select id from mobile_devices order by id")).toEqual([
+					"dev_demoted",
+					"dev_demoted_other_org",
+					"dev_stayer",
+				])
+
+				const summary = yield* revocation.demoteMembership(
+					orgId,
+					userId,
+					Policy.grantsOf([custom], ["billing:manage"]),
+				)
+				expect(summary.mobileDevicesDeleted).toBe(1)
+				expect(yield* devices("select id from mobile_devices order by id")).toEqual([
+					"dev_demoted_other_org",
+					"dev_stayer",
+				])
+				expect(yield* devices("select id from live_activities order by id")).toEqual(["act_stayer"])
+			}).pipe(Effect.provide(makeLayer(db, recordingEdgeCache().layer)))
+		},
+	)
+
+	describe("a demotion retires what the new role could not set up", () => {
+		const custom = Schema.decodeSync(RoleName)(Policy.CUSTOM_ROLE_CLERK_KEY)
+		const seedAll = (db: TestDb) =>
+			Effect.gen(function* () {
+				yield* seedShare(db, "dshare_demoted", orgId, userId)
+				yield* seedShare(db, "dshare_stayer", orgId, stayerId)
+				yield* seedDigestSubscription(db, "digest_demoted", orgId, userId)
+				yield* seedWebhookDestination(db, "00000000-0000-4000-8000-0000000000f1", orgId, userId)
+			})
+		const state = (db: TestDb) =>
+			Effect.gen(function* () {
+				const shares = yield* Effect.promise(() =>
+					db.pglite.query<{ id: string; revoked: boolean }>(
+						"select id, revoked_at is not null as revoked from dashboard_shares order by id",
+					),
+				)
+				const destinations = yield* Effect.promise(() =>
+					db.pglite.query<{ enabled: boolean; disabled_reason: string | null }>(
+						"select enabled, disabled_reason from alert_destinations",
+					),
+				)
+				return {
+					shares: shares.rows,
+					digests: Arr.map(yield* digestState(db), (row) => row.enabled),
+					destinations: destinations.rows,
+				}
+			})
+
+		it.effect(
+			"a role without telemetry or sharing loses links and digest, and the org keeps its destinations",
+			() => {
+				const db = createTestDb(createdDbs)
+				const audit = recordingAudit()
+				return Effect.gen(function* () {
+					const revocation = yield* MembershipRevocationService
+					yield* seedAll(db)
+
+					const summary = yield* revocation.demoteMembership(
+						orgId,
+						userId,
+						Policy.grantsOf([custom], ["billing:manage"]),
+					)
+
+					expect([summary.dashboardSharesRevoked, summary.digestSubscriptionsDisabled]).toEqual([
+						1, 1,
+					])
+					expect(yield* state(db)).toEqual({
+						shares: [
+							{ id: "dshare_demoted", revoked: true },
+							{ id: "dshare_stayer", revoked: false },
+						],
+						digests: [false],
+						destinations: [{ enabled: true, disabled_reason: null }],
+					})
+					expect(Arr.map(audit.recorded, (entry) => [entry.action, entry.metadata])).toEqual([
+						["dashboard_share.revoked", { reason: "role_changed" }],
+					])
+				}).pipe(Effect.provide(makeLayer(db, recordingEdgeCache().layer, audit.layer)))
+			},
+		)
+
+		it.effect(
+			"a role that still reads and shares keeps them; losing only sharing revokes the links",
+			() => {
+				const db = createTestDb(createdDbs)
+				return Effect.gen(function* () {
+					const revocation = yield* MembershipRevocationService
+					yield* seedAll(db)
+
+					yield* revocation.demoteMembership(orgId, userId, Policy.grantsOf([memberRole]))
+					const asMember = yield* state(db)
+					// A member reads and shares; the engineer's alert destinations keep routing.
+					expect([asMember.shares, asMember.digests]).toEqual([
+						[
+							{ id: "dshare_demoted", revoked: false },
+							{ id: "dshare_stayer", revoked: false },
+						],
+						[true],
+					])
+					expect(Arr.map(asMember.destinations, (row) => row.enabled)).toEqual([true])
+
+					yield* revocation.demoteMembership(
+						orgId,
+						userId,
+						Policy.grantsOf([custom], ["telemetry:read"]),
+					)
+					const asReader = yield* state(db)
+					expect([asReader.shares, asReader.digests]).toEqual([
+						[
+							{ id: "dshare_demoted", revoked: true },
+							{ id: "dshare_stayer", revoked: false },
+						],
+						[true],
+					])
+				}).pipe(Effect.provide(makeLayer(db, recordingEdgeCache().layer)))
+			},
+		)
+	})
+
+	it.effect("locks email destinations FOR UPDATE and preserves other members across concurrent removals", () => {
+		const db = createTestDb(createdDbs)
+		const secondLeaver = Schema.decodeSync(UserId)("user_leaver_2")
+		const destId = "11111111-1111-4111-8111-111111111111"
+		const seenSql: Array<string> = []
+		const origQuery = db.pglite.query.bind(db.pglite)
+		db.pglite.query = ((sql: string, params?: Array<unknown>) => {
+			seenSql.push(sql)
+			return origQuery(sql, params)
+		}) as typeof db.pglite.query
+		return Effect.gen(function* () {
+			const revocation = yield* MembershipRevocationService
+			yield* seedEmailDestination(db, destId, orgId, [userId, secondLeaver, stayerId])
+
+			yield* Effect.all(
+				[
+					revocation.revokeMembership(orgId, userId),
+					revocation.revokeMembership(orgId, secondLeaver),
+				],
+				{ concurrency: 2 },
+			)
+
+			const row = yield* Effect.promise(() =>
+				queryFirstRow<{ config_json: { memberUserIds: Array<string> }; enabled: boolean }>(
+					db,
+					"select config_json, enabled from alert_destinations where id = $1 and org_id = $2",
+					[destId, orgId],
+				),
+			)
+			expect(row?.enabled).toBe(true)
+			expect(row?.config_json.memberUserIds).toEqual([stayerId])
+			// Pin that the per-destination read acquires a row-level FOR UPDATE lock so concurrent
+			// Postgres sessions cannot lose an update even outside single-connection PGlite.
+			expect(
+				Arr.some(seenSql, (sql) => /from\s+"?alert_destinations"?[\s\S]*\bfor\s+update\b/iu.test(sql)),
+			).toBe(true)
+		}).pipe(Effect.provide(makeLayer(db, recordingEdgeCache().layer)))
 	})
 })

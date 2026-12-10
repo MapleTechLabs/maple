@@ -14,7 +14,8 @@ import { Database } from "@maple/backend/platform/DatabaseLive"
 import type { MaybeEnqueueTriageInput } from "./ai-triage-enqueue"
 import { issueSeverityFromAlert } from "./severity-map"
 import { ensureAgentActorRow } from "./agent-actor-row"
-import { applyIssueReopen, issueReopenFor } from "./issue-reopen"
+import { issueReopenFor, snoozeHolds } from "@maple/domain/error-issue-lifecycle"
+import { applyIssueReopen } from "./issue-reopen"
 import { SYSTEM_ALERTS_AGENT_NAME } from "@maple/domain/system-agents"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 
@@ -216,10 +217,7 @@ export const upsertAlertIssue: (
 			}
 		} else {
 			issueId = prior.id
-			const snoozeActive =
-				prior.workflowState === "wontfix" &&
-				(prior.snoozeUntil == null || prior.snoozeUntil > input.timestamp)
-			if (snoozeActive) {
+			if (snoozeHolds(prior, input.timestamp)) {
 				// Mirrors the errors tick: a wontfix issue with an active (or
 				// indefinite) snooze is left alone entirely.
 				return { issueId, action: "skipped" as const, triage: null }
@@ -283,13 +281,32 @@ export const upsertAlertIssue: (
 				yield* raiseDetectorSeverity(input.orgId, fingerprintHash, input.timestamp)
 		}
 
+		// Same guard as the scheduler's own link: an incident keeps the issue it was first linked
+		// to, and one that resolved meanwhile is not linked late.
 		yield* database.execute((db) =>
 			db.run(
 				PG.update(AlertIncidents)
 					.set({ errorIssueId: issueId, updatedAt: input.timestamp })
-					.where(($) => [$.orgId.eq(input.orgId), $.id.eq(input.incidentId)]),
+					.where(($) => [
+						$.orgId.eq(input.orgId),
+						$.id.eq(input.incidentId),
+						$.status.eq("open"),
+						$.errorIssueId.isNull(),
+					]),
 			),
 		)
+		// Triage only the issue the incident is linked to, so the investigation and the link agree.
+		const linkedRows = yield* database.execute((db) =>
+			db.run(
+				PG.from(AlertIncidents)
+					.select("errorIssueId")
+					.where(($) => [$.orgId.eq(input.orgId), $.id.eq(input.incidentId)])
+					.limit(1),
+			),
+		)
+		if (linkedRows[0]?.errorIssueId !== issueId) {
+			return { issueId, action, triage: null }
+		}
 
 		const triage: MaybeEnqueueTriageInput = {
 			orgId: input.orgId,

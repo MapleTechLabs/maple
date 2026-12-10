@@ -1,33 +1,29 @@
-import { DEFAULT_HEATMAP_COLOR_SCALE, type HeatmapColorScale } from "@maple/domain/http"
+import { DEFAULT_HEATMAP_COLOR_SCALE, type HeatmapColorScale } from "@maple/domain/http/widget-types"
 import { countLabel } from "@maple/ui/lib/format"
-import { cn } from "@maple/ui/lib/utils"
 import { Option, Array as Arr, Record as Rec } from "effect"
-import { Submodel } from "foldkit"
-import type { Attribute, Html, HtmlBuilder } from "foldkit/html"
-import type { Message, Model } from "./chart"
-import { MeasureChartContainer } from "./chart-mounts"
-import { ChartSpec, ChartTooltip } from "./chart-spec"
-import { FOOTNOTE_BLOCK_H, solveHeatmapLayout } from "./heatmap-layout"
-import { heatmapLegend } from "./heatmap-legend"
+import type { Model } from "./chart"
+import { ChartSpec } from "./chart-spec"
+import { solveHeatmapLayout } from "./heatmap-layout"
 import {
 	buildHeatmapModel,
 	deriveHeatmapPoints,
-	formatScalar,
 	ISO_RE,
 	shortenYLabel,
+	timeColumnLabeler,
+	timeTickColumns,
+	timeTooltipLabel,
 	truncateYLabel,
 } from "./heatmap-model"
-import { plotFrame } from "./plot-frame"
 import { sequentialColorScale } from "./sequential-colors"
 import { resolveColor, type ThemeColors } from "./theme-colors"
-import { typography } from "../ui/typography"
-import { swatch } from "../ui/swatch"
-import { chartFrameClass } from "../ui/chart-frame"
-import { hstack, vstack } from "../ui/stack"
 
 // The query-builder heatmap. The definition is ./definitions/heatmap.ts.
 
 export interface HeatmapChartInputs {
+	/** Row labels by row key, when keys are identities rather than text to show. */
+	readonly yLabels?: Readonly<Record<string, string>> | undefined
+	/** Every column in order, so empty ones (quiet minutes) keep their place. */
+	readonly xDomain?: ReadonlyArray<string> | undefined
 	readonly chartId: string
 	readonly data: ReadonlyArray<Record<string, unknown>>
 	readonly theme: ThemeColors
@@ -38,8 +34,6 @@ export interface HeatmapChartInputs {
 	readonly scaleType?: "linear" | "log" | undefined
 	readonly timeZone?: string | undefined
 }
-
-type H = HtmlBuilder<Message>
 
 const SCALES = ["amber", "blues", "reds", "viridis", "magma", "cividis"] as const
 const FALLBACKS = {
@@ -105,81 +99,23 @@ const rampStops = (theme: ThemeColors, scale: (typeof SCALES)[number]): Readonly
 
 const grout = (theme: ThemeColors) => resolveColor(theme, "--heatmap-grout", GROUT_FALLBACK)
 
-/** The quiet placeholder: a tiny suggestive grid with three tinted cells. */
-const emptyState = (h: H, inputs: HeatmapChartInputs): Html => {
-	const amber = rampStops(inputs.theme, "amber")
-	return h.div(
-		[h.Class(cn("relative h-full w-full", inputs.className))],
-		[
-			h.div(
-				[h.Class("absolute inset-0 grid place-items-center")],
-				[
-					vstack(h, { gap: "2.5", align: "center" }, [
-						h.div(
-							[
-								h.Class("grid grid-cols-8 gap-0.5 rounded-sm p-0.5"),
-								h.Style({ background: grout(inputs.theme) }),
-							],
-							Array.from({ length: 32 }, (_, i) =>
-								h.div([
-									h.Class("size-1.5 rounded-2xs"),
-									h.Style({
-										background:
-											i === 11
-												? (amber[1] ?? "")
-												: i === 12
-													? (amber[3] ?? "")
-													: i === 20
-														? (amber[2] ?? "")
-														: "color-mix(in oklch, var(--foreground) 8%, transparent)",
-									}),
-								]),
-							),
-						),
-						typography(h, { size: "2xs", tone: "muted", as: "div" }, ["No data"]),
-					]),
-				],
-			),
-		],
-	)
-}
+/** One cell of the 32-cell empty grid: three tinted with an amber stop, the rest faint. */
+export const heatmapEmptyCell = (amber: ReadonlyArray<string>, index: number): string =>
+	index === 11
+		? (amber[1] ?? "")
+		: index === 12
+			? (amber[3] ?? "")
+			: index === 20
+				? (amber[2] ?? "")
+				: "color-mix(in oklch, var(--foreground) 8%, transparent)"
 
-const tooltipBody = (
-	h: H,
-	tooltip: ChartTooltip,
-	colorAt: (value: number) => string,
-	label: (y: string) => string,
-	unit: string | undefined,
-	portal: Attribute<Message>,
-): Option.Option<Html> =>
-	tooltip._tag !== "HeatmapSlot"
-		? Option.none()
-		: Option.some(
-				h.div(
-					[h.Class("contents"), portal],
-					[
-						typography(h, { tone: "muted", as: "div" }, [
-							h.span([], [tooltip.x]),
-							h.span([h.Class("px-1 text-foreground-faint")], ["·"]),
-							h.span([], [label(tooltip.y)]),
-						]),
-						hstack(
-							h,
-							{ gap: "1.5", align: "center", className: "mt-1" },
-							tooltip.value === null
-								? [typography(h, { tone: "muted", className: "italic" }, ["no data"])]
-								: [
-										swatch(h, { color: colorAt(tooltip.value) }),
-										typography(
-											h,
-											{ tone: "foreground", weight: "medium", numeric: true },
-											[formatScalar(tooltip.value, unit)],
-										),
-									],
-						),
-					],
-				),
-			)
+/** Labels for the ticked columns; the rest stay blank so the axis reads at an even step. */
+const xLabelsOf = (
+	columns: ReadonlyArray<string>,
+	ticked: ReadonlySet<string>,
+	labelX: (x: string) => string,
+): Readonly<Record<string, string>> =>
+	Rec.fromEntries(Arr.map(columns, (x) => [x, ticked.has(x) ? labelX(x) : ""]))
 
 const footnoteOf = (hiddenX: number, hiddenY: number): string | null =>
 	hiddenX > 0 || hiddenY > 0
@@ -195,16 +131,22 @@ const footnoteOf = (hiddenX: number, hiddenY: number): string | null =>
 			)} hidden`
 		: null
 
-export const view = Submodel.defineView<Model, Message, HeatmapChartInputs>((chart, inputs, h) => {
-	const model = buildHeatmapModel(deriveHeatmapPoints(inputs.data))
-	if (model.xDomain.length === 0 || model.yDomain.length === 0) return emptyState(h, inputs)
+/** Everything the heatmap draws from, or `None` when there is no grid to draw. */
+export const heatmapViewModel = (chart: Model, inputs: HeatmapChartInputs) => {
+	const model = buildHeatmapModel(deriveHeatmapPoints(inputs.data), inputs.xDomain)
+	if (model.xDomain.length === 0 || model.yDomain.length === 0) return Option.none()
 	const requested = inputs.colorScale ?? DEFAULT_HEATMAP_COLOR_SCALE
 	const palette = isKnownScale(requested) ? requested : "amber"
 	const scaleType = inputs.scaleType ?? "linear"
 	const stops = rampStops(inputs.theme, palette)
 	const colorAt = sequentialColorScale({ stops, domain: model.domain, scaleType })
 	const allYIso = Arr.every(model.yDomain, (value) => ISO_RE.test(value))
-	const label = (y: string) => shortenYLabel(y, allYIso, inputs.timeZone)
+	const label = (y: string) => inputs.yLabels?.[y] ?? shortenYLabel(y, allYIso, inputs.timeZone)
+	const allXIso = Arr.every(model.xDomain, (value) => ISO_RE.test(value))
+	const timeLabel = timeColumnLabeler(model.xDomain, inputs.timeZone)
+	const labelX = (x: string) => (allXIso ? timeLabel(x) : x)
+	// The axis stays compact; the tooltip always says which day (and second) a cell is.
+	const tooltipX = (x: string) => (allXIso ? timeTooltipLabel(x, inputs.timeZone) : x)
 	const footnote = footnoteOf(model.hiddenX, model.hiddenY)
 	const layout = solveHeatmapLayout({
 		containerW: chart.containerWidth,
@@ -235,6 +177,24 @@ export const view = Submodel.defineView<Model, Message, HeatmapChartInputs>((cha
 		yLabels: Rec.fromEntries(
 			Arr.map(model.yDomain, (y) => [y, truncateYLabel(label(y), layout.yLabelChars)]),
 		),
+		// Even ticks need every column in place; a grid with gaps dropped keeps the axis's thinning.
+		...(allXIso && inputs.xDomain !== undefined
+			? {
+					xLabels: xLabelsOf(
+						model.xDomain,
+						timeTickColumns(
+							model.xDomain,
+							chart.containerWidth - layout.gutter - layout.rightInset,
+							labelX,
+							inputs.timeZone,
+						),
+						labelX,
+					),
+					xLabelsSpaced: true,
+				}
+			: allXIso
+				? { xLabels: Rec.fromEntries(Arr.map(model.xDomain, (x) => [x, labelX(x)])) }
+				: undefined),
 		margin: layout.margin,
 		paddingInnerX: layout.paddingInnerX,
 		paddingInnerY: layout.paddingInnerY,
@@ -246,50 +206,28 @@ export const view = Submodel.defineView<Model, Message, HeatmapChartInputs>((cha
 		foreground: resolveColor(inputs.theme, "--foreground"),
 		showTooltip: inputs.tooltip !== "hidden",
 	})
-	return h.div(
-		[
-			h.Class(chartFrameClass("plot", inputs.className)),
-			h.Style({ animation: "tile-in 0.35s ease both" }),
-			h.OnMount(MeasureChartContainer()),
-		],
-		[
-			plotFrame(h, {
-				chartId: inputs.chartId,
-				className: "h-full w-full",
-				ariaLabel: "Heatmap",
-				spec,
-				legend: heatmapLegend(h, {
-					domain: model.domain,
-					span: model.span,
-					scaleType,
-					colorAt,
-					unit: inputs.unit,
-					hovered,
-					insetLeft: layout.gutter,
-					insetRight: layout.rightInset,
-				}),
-				...(footnote === null
-					? undefined
-					: {
-							footer: h.p(
-								[
-									h.Class(
-										"pt-1 text-right text-3xs leading-3 tabular-nums text-foreground-subtle",
-									),
-									h.Style({
-										height: `${FOOTNOTE_BLOCK_H}px`,
-										"padding-left": `${layout.gutter}px`,
-										"padding-right": `${layout.rightInset}px`,
-									}),
-								],
-								[footnote],
-							),
-						}),
-				tooltipBody: (portal) =>
-					Option.flatMap(chart.tooltip, (tooltip) =>
-						tooltipBody(h, tooltip, colorAt, label, inputs.unit, portal),
-					),
-			}),
-		],
-	)
+	return Option.some({
+		spec,
+		footnote,
+		layout,
+		legend: {
+			domain: model.domain,
+			span: model.span,
+			scaleType,
+			colorAt,
+			unit: inputs.unit,
+			hovered,
+			insetLeft: layout.gutter,
+			insetRight: layout.rightInset,
+		},
+		colorAt,
+		tooltipX,
+		label,
+	})
+}
+
+/** The empty grid's colours: the ramp's amber stops and the grout. */
+export const heatmapEmptyColors = (theme: ThemeColors) => ({
+	amber: rampStops(theme, "amber"),
+	grout: grout(theme),
 })

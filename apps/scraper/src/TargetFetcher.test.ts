@@ -1,8 +1,8 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Duration, Effect, Exit, Fiber, Layer, Schema } from "effect"
+import { Array as Arr, Duration, Effect, Exit, Fiber, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { FetchHttpClient } from "effect/http"
-import { InternalScrapeTarget } from "@maple/domain/http"
+import { InternalScrapeTarget } from "@maple/domain/http/scraper-internal"
 import { HostResolutionError } from "@maple/safe-fetch"
 import { HostResolver } from "@maple/safe-fetch/dns"
 import { endedSpansNamed, makeCapturingTracer } from "./testing/capturing-tracer"
@@ -269,6 +269,88 @@ describe("TargetFetcher", () => {
 		}).pipe(Effect.provide(FetcherLive)),
 	)
 
+	it.effect("strips custom auth headers on cross-origin redirects while keeping scraper headers", () =>
+		Effect.gen(function* () {
+			const recorded: Array<RecordedRequest> = []
+			const fetcher = yield* TargetFetcher
+			const body = yield* fetcher
+				.fetch(
+					mkTarget({
+						authHeaders: {
+							"X-Api-Key": "custom-secret",
+							"X-Tenant-Token": "tenant-secret",
+						},
+					}),
+				)
+				.pipe(
+					Effect.provideService(
+						FetchHttpClient.Fetch,
+						stubFetch(recorded, () =>
+							recorded.length === 1
+								? new Response(null, {
+										status: 302,
+										headers: { location: "https://elsewhere.example.org/metrics" },
+									})
+								: new Response("up 1\n", { status: 200 }),
+						),
+					),
+				)
+
+			assert.strictEqual(body, "up 1\n")
+			assert.strictEqual(recorded[0]?.headers["x-api-key"], "custom-secret")
+			assert.strictEqual(recorded[0]?.headers["x-tenant-token"], "tenant-secret")
+			assert.isUndefined(recorded[1]?.headers["x-api-key"])
+			assert.isUndefined(recorded[1]?.headers["x-tenant-token"])
+			assert.strictEqual(recorded[1]?.headers["user-agent"], "maple-prometheus-scraper")
+			assert.isDefined(recorded[1]?.headers.accept)
+		}).pipe(Effect.provide(FetcherLive)),
+	)
+
+	it.effect("aborts unread 3xx and oversized request signals when the scrape scope closes", () =>
+		Effect.gen(function* () {
+			const fetcher = yield* TargetFetcher
+			const redirectSignals: Array<AbortSignal | undefined> = []
+
+			let hop = 0
+			const body = yield* fetcher.fetch(mkTarget()).pipe(
+				Effect.provideService(
+					FetchHttpClient.Fetch,
+					stubFetch([], (init) => {
+						redirectSignals.push(init?.signal ?? undefined)
+						hop += 1
+						return hop === 1
+							? new Response("redirect payload", {
+									status: 302,
+									headers: { location: "https://elsewhere.example.org/metrics" },
+								})
+							: new Response("up 1\n", { status: 200 })
+					}),
+				),
+			)
+			assert.strictEqual(body, "up 1\n")
+			assert.strictEqual(redirectSignals.length, 2)
+			assert.isTrue(redirectSignals[0]?.aborted)
+			assert.isTrue(redirectSignals[1]?.aborted)
+
+			let oversizedSignal: AbortSignal | undefined
+			const error = yield* fetcher.fetch(mkTarget()).pipe(
+				Effect.provideService(
+					FetchHttpClient.Fetch,
+					stubFetch([], (init) => {
+						oversizedSignal = init?.signal ?? undefined
+						return new Response("too big", {
+							status: 200,
+							headers: { "content-length": String(MAX_SCRAPE_RESPONSE_BYTES + 1) },
+						})
+					}),
+				),
+				Effect.flip,
+			)
+			assert.strictEqual(error.reason, "scrape_failed")
+			assert.isTrue(oversizedSignal?.aborted)
+		}).pipe(Effect.provide(FetcherLive)),
+	)
+
 	it.effect("classifies a transport failure as a target error and leaves the client span Ok", () =>
 		Effect.gen(function* () {
 			const tracer = makeCapturingTracer()
@@ -380,6 +462,35 @@ describe("TargetFetcher", () => {
 			for (const value of span.attributes.values()) {
 				assert.notInclude(String(value), "SECRET")
 			}
+		}).pipe(Effect.provide(FetcherLive)),
+	)
+
+	it.effect("keeps only the host of a user-entered target on the client span", () =>
+		Effect.gen(function* () {
+			const tracer = makeCapturingTracer()
+			const fetcher = yield* TargetFetcher
+			yield* fetcher
+				.fetch(
+					mkTarget({
+						targetType: "prometheus",
+						scrapeUrl: "https://node.example.com/t/PATHTOKEN/metrics?key=QUERYTOKEN",
+					}),
+				)
+				.pipe(
+					Effect.provideService(
+						FetchHttpClient.Fetch,
+						stubFetch([], () => new Response("up 1\n", { status: 200 })),
+					),
+					Effect.provide(tracer.layer),
+				)
+
+			const [span] = endedSpansNamed(tracer.ended, "TargetFetcher.fetchTarget")
+			assert.isDefined(span)
+			if (span == null) return
+			assert.strictEqual(span.attributes.get("server.address"), "node.example.com")
+			assert.isUndefined(span.attributes.get("url.path"))
+			const values = Arr.map(Arr.fromIterable(span.attributes.values()), String)
+			assert.isFalse(Arr.some(values, (value) => /PATHTOKEN|QUERYTOKEN/u.test(value)))
 		}).pipe(Effect.provide(FetcherLive)),
 	)
 })

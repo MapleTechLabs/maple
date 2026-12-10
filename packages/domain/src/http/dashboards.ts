@@ -19,6 +19,7 @@ export {
 	DASHBOARD_MAX_SECTIONS,
 	DASHBOARD_MAX_TABS_PER_SECTION,
 	DashboardDocument,
+	DashboardImportReport,
 	DashboardQueryVariableFacet,
 	type DashboardQueryVariableSource,
 	DashboardQueryVariableSourceSchema,
@@ -29,6 +30,8 @@ export {
 	DashboardSectionTabSchema,
 	type DashboardVariable,
 	DashboardVariableName,
+	PromqlVariableLabel,
+	PromqlVariableMatch,
 	DashboardVariableSchema,
 	DashboardWidgetSchema,
 	DASHBOARD_GRID_COLS,
@@ -89,7 +92,7 @@ export const DashboardVersionChangeKind = Schema.Literals([
 	identifier: "@maple/DashboardVersionChangeKind",
 	title: "Dashboard Version Change Kind",
 })
-export type DashboardVersionChangeKind = Schema.Schema.Type<typeof DashboardVersionChangeKind>
+export type DashboardVersionChangeKind = typeof DashboardVersionChangeKind.Type
 
 export class DashboardVersionSummary extends Schema.Class<DashboardVersionSummary>("DashboardVersionSummary")(
 	{

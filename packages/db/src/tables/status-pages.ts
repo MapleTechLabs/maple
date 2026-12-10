@@ -35,8 +35,13 @@ export const StatusPages = PG.table("status_pages", {
 		id: PG.brand(PG.text, StatusPageId),
 		orgId: PG.column(PG.brand(PG.text, OrgId), { name: "org_id" }),
 		name: PG.text,
-		/** Globally unique: the hosted address `<slug>.<status domain>`. */
+		/** Unique per org: the hosted address is `/s/<org key>/<slug>` (`statusPageAddress`). */
 		slug: PG.text,
+		/**
+		 * The page was published at the bare `/s/<slug>` before slugs were per org, and the edge may
+		 * still route that link to it: its slug stays reserved in every org until it is renamed.
+		 */
+		legacySlugRoute: PG.column(PG.bool, { name: "legacy_slug_route", default: false }),
 		description: PG.nullable(PG.text),
 		websiteUrl: PG.column(PG.nullable(PG.text), { name: "website_url" }),
 		logoUrl: PG.column(PG.nullable(PG.text), { name: "logo_url" }),
@@ -81,7 +86,7 @@ export const StatusPages = PG.table("status_pages", {
 	primaryKey: ["id"],
 	indexes: [
 		PG.index("status_pages_org_idx", ["orgId"]),
-		PG.uniqueIndex("status_pages_slug_unq", ["slug"]),
+		PG.uniqueIndex("status_pages_org_slug_unq", ["orgId", "slug"]),
 		PG.index("status_pages_unpublished_idx", ["revision", "publishedRevision"], {
 			where: "revision > published_revision",
 		}),
@@ -116,6 +121,7 @@ export const StatusPageComponents = PG.table("status_page_components", {
 	indexes: [
 		PG.index("status_page_components_page_idx", ["pageId", "position"]),
 		PG.index("status_page_components_monitor_idx", ["monitorId"]),
+		PG.index("status_page_components_org_idx", ["orgId"]),
 	],
 	foreignKeys: [
 		PG.foreignKey({
@@ -166,6 +172,7 @@ export const StatusPageIncidents = PG.table("status_page_incidents", {
 	indexes: [
 		PG.index("status_page_incidents_page_idx", ["pageId", "startedAt"]),
 		PG.index("status_page_incidents_alert_idx", ["alertIncidentId"]),
+		PG.index("status_page_incidents_org_idx", ["orgId"]),
 		// The minutely sweep that starts and completes maintenance reads only the open windows.
 		PG.index("status_page_incidents_open_maintenance_idx", ["scheduledStart"], {
 			where: `"kind" = 'maintenance' and "resolved_at" is null`,
@@ -201,6 +208,7 @@ export const StatusPageIncidentUpdates = PG.table("status_page_incident_updates"
 	indexes: [
 		PG.index("status_page_incident_updates_incident_idx", ["incidentId", "createdAt"]),
 		PG.uniqueIndex("status_page_incident_updates_overlay_unq", ["overlayEntryId"]),
+		PG.index("status_page_incident_updates_org_idx", ["orgId"]),
 	],
 	foreignKeys: [
 		PG.foreignKey({
@@ -222,7 +230,10 @@ export const StatusPageIncidentComponents = PG.table("status_page_incident_compo
 		orgId: PG.column(PG.brand(PG.text, OrgId), { name: "org_id" }),
 	},
 	primaryKey: { columns: ["incidentId", "componentId"], name: "status_page_incident_components_pk" },
-	indexes: [PG.index("status_page_incident_components_component_idx", ["componentId"])],
+	indexes: [
+		PG.index("status_page_incident_components_component_idx", ["componentId"]),
+		PG.index("status_page_incident_components_org_idx", ["orgId"]),
+	],
 	foreignKeys: [
 		PG.foreignKey({
 			columns: ["incidentId"],
@@ -308,7 +319,10 @@ export const StatusPageCleanups = PG.table("status_page_cleanups", {
 		createdAt: PG.column(PG.timestamptzMillis, { name: "created_at" }),
 	},
 	primaryKey: ["id"],
-	indexes: [PG.index("status_page_cleanups_created_idx", ["createdAt"])],
+	indexes: [
+		PG.index("status_page_cleanups_created_idx", ["createdAt"]),
+		PG.index("status_page_cleanups_org_idx", ["orgId"]),
+	],
 	tenantColumn: "orgId",
 })
 

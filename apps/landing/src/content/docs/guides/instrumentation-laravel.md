@@ -1,15 +1,15 @@
 ---
-title: "Laravel instrumentation"
-description: "Instrument a Laravel application with OpenTelemetry and send traces, logs, and metrics to Maple."
+title: "Laravel OpenTelemetry instrumentation"
+description: "Instrument a Laravel PHP app with OpenTelemetry to trace HTTP requests, Eloquent queries, queues, Redis, and logs in Maple."
 group: "Instrumentation"
 order: 13
 navLabel: "Laravel"
 sdk: "laravel"
 ---
 
-This guide instruments a Laravel application with the [`keepsuit/laravel-opentelemetry`](https://github.com/keepsuit/laravel-opentelemetry) package, which hooks OpenTelemetry into Laravel's HTTP kernel, database, queue, cache and logging, and sends traces, logs and metrics to Maple.
+This guide instruments a Laravel application with the [`keepsuit/laravel-opentelemetry`](https://github.com/keepsuit/laravel-opentelemetry) package. The package hooks OpenTelemetry into Laravel's HTTP kernel, database, queue, cache and logging, and sends traces, logs and metrics to Maple. For Symfony or plain PHP, see [PHP instrumentation](/docs/guides/instrumentation-php).
 
-To have a coding agent do this setup, use the [maple-onboard](https://github.com/MapleTechLabs/maple/tree/main/skills/maple-onboard) skill, and [maple-audit](https://github.com/MapleTechLabs/maple/tree/main/skills/maple-audit) to check an existing setup.
+To have a coding agent do this setup, use the [maple-onboard](https://github.com/MapleTechLabs/maple/tree/main/skills/maple-onboard) skill. To check an existing setup, use [maple-audit](https://github.com/MapleTechLabs/maple/tree/main/skills/maple-audit).
 
 ## Prerequisites
 
@@ -35,7 +35,7 @@ The package pulls in the OpenTelemetry PHP SDK and OTLP exporter, and registers 
 
 ## Configure
 
-The package reads the standard OpenTelemetry environment variables and exports traces, metrics and logs over OTLP by default. Point them at Maple's ingest endpoint with your ingest key:
+The package reads the standard OpenTelemetry environment variables and exports traces, metrics and logs over OTLP by default. Set the variables to Maple's ingest endpoint and your ingest key:
 
 ```env
 # .env
@@ -47,16 +47,16 @@ OTEL_LOGS_EXPORTER=otlp
 
 OTEL_EXPORTER_OTLP_ENDPOINT=https://ingest.maple.dev
 OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
-OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"
+OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20YOUR_INGEST_KEY"
 
 OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production,vcs.repository.url.full=https://github.com/acme/my-laravel-app"
 ```
 
-For an EU organization, use `https://ingest.eu.maple.dev`. The endpoint is the base URL; the exporters append `/v1/traces`, `/v1/metrics` and `/v1/logs`.
+For an EU organization, use `https://ingest.eu.maple.dev`. The endpoint is the base URL; the exporters append `/v1/traces`, `/v1/metrics` and `/v1/logs`. With `OTEL_EXPORTER_OTLP_ENDPOINT` unset, the published config falls back to `http://localhost:4318`, which is [Maple Local](/docs/local-mode) on the same machine.
 
 The package applies `OTEL_EXPORTER_OTLP_HEADERS` to every signal. If you run an older release that ignores it, set `OTEL_EXPORTER_OTLP_TRACES_HEADERS`, `OTEL_EXPORTER_OTLP_METRICS_HEADERS` and `OTEL_EXPORTER_OTLP_LOGS_HEADERS` to the same value.
 
-An ingest key can only write telemetry to your organization. It cannot read data or call the Maple API. Still keep it in `.env` or your secret store rather than in committed config.
+An ingest key can only write telemetry to your organization. It cannot read data or call the Maple API. Committing it, as the fallback for `traces_headers`, `metrics_headers` and `logs_headers` in the published `config/opentelemetry.php` (with Maple's URL as the `endpoint` fallback), means a deploy that is missing an environment variable cannot silently turn telemetry off. That is fine for private code. In a public repository, keep the key in `.env` or your secret store.
 
 ### `http/protobuf` or `http/json`
 
@@ -117,7 +117,9 @@ try {
 }
 ```
 
-Service map edges come from instrumented client spans that propagate `traceparent` to an instrumented callee, not from attributes such as `peer.service`. See [Service map](/docs/explore/service-map). The facade also has `Tracer::traceId()`, `Tracer::activeSpan()` and `Tracer::propagationHeaders()` for correlating logs and propagating context by hand.
+Service map edges come from instrumented client spans that propagate `traceparent` to an instrumented callee, not from attributes such as `peer.service`. See [Service map](/docs/explore/service-map).
+
+The facade also has `Tracer::traceId()`, `Tracer::activeSpan()` and `Tracer::propagationHeaders()` for correlating logs and propagating context by hand.
 
 For custom metrics, use the `Meter` facade:
 
@@ -133,7 +135,7 @@ Most attributes are optional. These unlock specific features.
 
 ### Commits and GitHub
 
-Set `vcs.ref.head.revision` (the full 40-character commit SHA) and `vcs.repository.url.full` on the resource. They drive deploy markers, the Releases page and, with the [GitHub integration](/docs/integrations/github), commit hover cards on traces. Read the SHA from your CI or host at build time, such as `GITHUB_SHA` or `VERCEL_GIT_COMMIT_SHA`, not from `git` at runtime:
+Set `vcs.ref.head.revision` (the full 40-character commit SHA) and `vcs.repository.url.full` on the resource. `vcs.ref.head.revision` drives deploy markers and the **Recent deploys** panel on each service page. With the [GitHub integration](/docs/integrations/github), the two attributes also drive commit hover cards on traces. Read the SHA from your CI or host at build time, such as `GITHUB_SHA` or `VERCEL_GIT_COMMIT_SHA`, not from `git` at runtime:
 
 ```bash
 export OTEL_RESOURCE_ATTRIBUTES="vcs.repository.url.full=https://github.com/acme/api,vcs.ref.head.revision=$GITHUB_SHA"
@@ -167,7 +169,7 @@ To send to [Maple Local](/docs/local-mode) running on your host, the exporter in
 maple start --host 0.0.0.0
 ```
 
-A non-loopback bind exposes ingest, the UI and queries to your network without authentication, so do this only on a trusted network. See the [CLI reference](/docs/reference/cli#maple-start).
+A non-loopback bind exposes ingest, the UI, and queries to your network unless you set `MAPLE_LOCAL_INGEST_KEY` and `MAPLE_LOCAL_ACCESS_TOKEN`. Do this without tokens only on a trusted network. See the [CLI reference](/docs/reference/cli#maple-start).
 
 Then point the exporter at `host.docker.internal` and the OTLP/HTTP port `4318`:
 
@@ -180,6 +182,34 @@ OTEL_EXPORTER_OTLP_PROTOCOL=http/json
 - Maple Local needs no `Authorization` header, so drop the headers variable.
 - On Linux hosts where `host.docker.internal` does not resolve, add `extra_hosts: ["host.docker.internal:host-gateway"]` to the service in `docker-compose.yml`.
 
+## Sampling
+
+The package keeps every trace by default. It configures the sampler through its own variables, not the standard `OTEL_TRACES_SAMPLER` and `OTEL_TRACES_SAMPLER_ARG`. To keep a share of new traces with a parent-based ratio sampler:
+
+```env
+# .env
+OTEL_TRACES_SAMPLER_TYPE=traceidratio
+OTEL_TRACES_SAMPLER_PARENT=true
+OTEL_TRACES_SAMPLER_TRACEIDRATIO_RATIO=0.1
+```
+
+`OTEL_TRACES_SAMPLER_PARENT=true` (the default) wraps the ratio in a parent-based sampler, so a request that arrives with a `traceparent` header follows the caller's decision and a trace is kept or dropped as a whole across services. The same settings live under `traces.sampler` in `config/opentelemetry.php`. Sampling changes how Maple counts requests, so read [Sampling and throughput](/docs/concepts/sampling-throughput) before you lower the ratio.
+
+## Shutdown and flush
+
+Telemetry is exported in batches. Under PHP-FPM or `php artisan serve`, the package registers the SDK with auto-shutdown, so each request's spans, logs and metrics are flushed when PHP finishes the request. You do not need to call anything.
+
+Octane, Horizon, queue workers and Reverb are long-lived processes. The package detects them and flushes every 60 seconds and when the process stops. To change that:
+
+```env
+# .env
+OTEL_WORKER_MODE_FLUSH_INTERVAL=10
+# or flush after every request or job:
+OTEL_WORKER_MODE_FLUSH_AFTER_EACH_ITERATION=true
+```
+
+Stop workers with a signal they handle (`SIGTERM`, or `php artisan queue:restart` and `php artisan octane:stop`), so the last batch goes out. A worker killed with `SIGKILL` loses whatever it had not flushed.
+
 ## Verify
 
 1. Start your application and send it a few requests, or dispatch a queued job.
@@ -191,7 +221,7 @@ Your service also appears on the **Services** page once its first spans arrive.
 
 ## Troubleshooting
 
-- **`401` responses.** The key is wrong, was copied from the other region, or the header is malformed. `OTEL_EXPORTER_OTLP_HEADERS` takes `Authorization=Bearer YOUR_INGEST_KEY`. See [Ingest API status codes](/docs/reference/ingest#status-codes).
+- **`401` responses.** The key is wrong, was copied from the other region, or the header is malformed. `OTEL_EXPORTER_OTLP_HEADERS` takes `Authorization=Bearer%20YOUR_INGEST_KEY`. See [Ingest API status codes](/docs/reference/ingest#status-codes).
 - **Protocol.** Maple accepts OTLP over HTTP as protobuf or JSON. If exports fail with protobuf errors, switch to `http/json`, or install the protobuf extension.
 - **Network.** From inside the container or server, run `curl -i https://ingest.maple.dev/v1/traces -X POST`. Any HTTP status code means the host can reach Maple. A timeout or DNS error means a firewall or proxy is blocking outbound HTTPS.
 - **Nothing exported.** Run `php artisan config:clear` after changing `.env`; a cached config keeps the old values. Check that `OTEL_SDK_DISABLED` is not set to `true`.

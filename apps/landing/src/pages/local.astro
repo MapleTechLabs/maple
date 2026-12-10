@@ -24,8 +24,7 @@ import LocalCommandGrid from "../components/local/LocalCommandGrid.astro";
 import LocalEyebrow from "../components/local/LocalEyebrow.astro";
 import LocalCTA from "../components/local/LocalCTA.astro";
 import LiveTrace from "../components/live/LiveTrace.astro";
-import LiveLogStream from "../components/live/LiveLogStream.astro";
-import { LiveLogsVolumeChart } from "../components/live/LiveLogsVolumeChart";
+import LiveLogs from "../components/live/LiveLogs.astro";
 import LiveServiceMap from "../components/live/LiveServiceMap.astro";
 import FAQ from "../components/FAQ.astro";
 import Footer from "../components/Footer.astro";
@@ -100,8 +99,8 @@ const faqs = [
 ];
 ---
 
-<Layout title={pageTitle} description={pageDescription}>
-    <SeoHead title={pageTitle} description={pageDescription} type="SoftwareApplication" />
+<Layout title={pageTitle} description={pageDescription} alternates={["en"]}>
+    <SeoHead title={pageTitle} description={pageDescription} type="SoftwareApplication" freeApplication="Maple Local" operatingSystem="macOS, Linux" />
 
     <Nav />
     <LocalProductHero />
@@ -111,7 +110,7 @@ const faqs = [
         <div class="mx-auto max-w-6xl px-6 py-24 md:py-32">
             <div class="mb-12 max-w-2xl">
                 <LocalEyebrow label="Replace the compose file" />
-                <h2 class="font-display text-3xl font-medium leading-[1.06] tracking-[-0.02em] text-fg md:text-4xl">
+                <h2 class="font-display text-3xl font-medium leading-[1.06] tracking-tight text-fg md:text-4xl">
                     One process instead of five containers
                 </h2>
                 <p class="mt-5 text-base leading-relaxed text-fg-muted">
@@ -129,7 +128,7 @@ const faqs = [
         <div class="mx-auto max-w-6xl px-6 py-24 md:py-32">
             <div class="mb-12 max-w-2xl">
                 <LocalEyebrow label="Standalone by design" />
-                <h2 class="font-display text-3xl font-medium leading-[1.06] tracking-[-0.02em] text-fg md:text-4xl">
+                <h2 class="font-display text-3xl font-medium leading-[1.06] tracking-tight text-fg md:text-4xl">
                     No account or cloud needed. Your telemetry stays on your machine.
                 </h2>
                 <p class="mt-5 text-base leading-relaxed text-fg-muted">
@@ -149,7 +148,7 @@ const faqs = [
         <div class="mx-auto max-w-6xl px-6 py-24 md:py-32">
             <div class="mb-12 max-w-2xl">
                 <LocalEyebrow label="The dashboard" />
-                <h2 class="font-display text-3xl font-medium leading-[1.06] tracking-[-0.02em] text-fg md:text-4xl">
+                <h2 class="font-display text-3xl font-medium leading-[1.06] tracking-tight text-fg md:text-4xl">
                     The full product, on your machine
                 </h2>
                 <p class="mt-5 text-base leading-relaxed text-fg-muted">
@@ -172,7 +171,7 @@ const faqs = [
             <div class="mt-24 grid items-start gap-12 lg:grid-cols-[minmax(0,360px)_1fr] lg:gap-16">
                 <div class="lg:sticky lg:top-32">
                     <LocalEyebrow label="Traces" />
-                    <h3 class="font-display text-2xl font-medium leading-tight tracking-[-0.02em] text-fg sm:text-3xl">
+                    <h3 class="font-display text-2xl font-medium leading-tight tracking-tight text-fg sm:text-3xl">
                         Full span trees with correlated logs
                     </h3>
                     <p class="mt-5 max-w-md text-base leading-relaxed text-fg-muted">
@@ -191,12 +190,11 @@ const faqs = [
     <section class="border-t border-border bg-bg">
         <div class="mx-auto max-w-6xl px-6 py-24 md:py-32">
             <div class="grid gap-4">
-                <LiveLogsVolumeChart client:load />
-                <LiveLogStream />
+                <LiveLogs />
             </div>
             <div class="mt-12 max-w-2xl">
                 <LocalEyebrow label="Logs" />
-                <h3 class="font-display text-2xl font-medium leading-tight tracking-[-0.02em] text-fg sm:text-3xl">
+                <h3 class="font-display text-2xl font-medium leading-tight tracking-tight text-fg sm:text-3xl">
                     Search the stream, cluster the noise
                 </h3>
                 <p class="mt-5 text-base leading-relaxed text-fg-muted">
@@ -217,7 +215,7 @@ const faqs = [
                 </div>
                 <div class="lg:sticky lg:top-32 lg:order-last">
                     <LocalEyebrow label="Service map" />
-                    <h3 class="font-display text-2xl font-medium leading-tight tracking-[-0.02em] text-fg sm:text-3xl">
+                    <h3 class="font-display text-2xl font-medium leading-tight tracking-tight text-fg sm:text-3xl">
                         See how your services call each other
                     </h3>
                     <p class="mt-5 max-w-md text-base leading-relaxed text-fg-muted">
@@ -234,7 +232,7 @@ const faqs = [
         <div class="mx-auto max-w-6xl px-6 py-24 md:py-32">
             <div class="mb-12 max-w-2xl">
                 <LocalEyebrow label="Built for the dev loop" />
-                <h2 class="font-display text-3xl font-medium leading-[1.06] tracking-[-0.02em] text-fg md:text-4xl">
+                <h2 class="font-display text-3xl font-medium leading-[1.06] tracking-tight text-fg md:text-4xl">
                     Answers in the terminal you're already in
                 </h2>
                 <p class="mt-5 text-base leading-relaxed text-fg-muted">
@@ -251,7 +249,7 @@ const faqs = [
                 {
                     moments.map((mo) => (
                         <li class="flex flex-col gap-3 bg-bg p-6">
-                            <span class="text-[10px] font-medium uppercase tracking-[0.18em] text-fg-muted">{mo.when}</span>
+                            <span class="text-[10px] font-medium uppercase tracking-overline text-fg-muted">{mo.when}</span>
                             <code class="mo__cmd">{mo.cmd}</code>
                             <span class="text-[13px] leading-relaxed text-fg-muted">{mo.why}</span>
                         </li>
@@ -271,7 +269,7 @@ const faqs = [
             <div class="grid items-start gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,440px)] lg:gap-16">
                 <div>
                     <LocalEyebrow label="Install" />
-                    <h2 class="font-display text-3xl font-medium leading-[1.06] tracking-[-0.02em] text-fg md:text-4xl">
+                    <h2 class="font-display text-3xl font-medium leading-[1.06] tracking-tight text-fg md:text-4xl">
                         Install and remove with Homebrew
                     </h2>
                     <p class="mt-5 max-w-xl text-base leading-relaxed text-fg-muted">
@@ -285,7 +283,7 @@ const faqs = [
                     <div class="mt-8 flex flex-wrap items-center gap-3">
                         <a
                             href="/docs/local-mode"
-                            class="inline-flex h-10 items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+                            class="inline-flex h-10 items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
                         >
                             Read the docs
                         </a>
@@ -293,7 +291,7 @@ const faqs = [
                             href="https://github.com/MapleTechLabs/maple/releases"
                             target="_blank"
                             rel="noopener noreferrer"
-                            class="inline-flex h-10 items-center justify-center rounded-lg border border-border px-4 text-sm font-medium text-fg transition-colors hover:bg-bg-elevated"
+                            class="inline-flex h-10 items-center justify-center rounded-lg border border-border px-4 text-sm font-medium text-fg hover:bg-bg-elevated"
                         >
                             GitHub Releases
                         </a>

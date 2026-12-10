@@ -29,20 +29,6 @@
 	}
 }
 
-/* The "Mapping service connections..." ellipsis, scoped so hosts need no global loader CSS. */
-@keyframes service-map-load-ellipsis {
-	0%,
-	80%,
-	100% {
-		opacity: 0.3;
-		transform: scale(0.8);
-	}
-	40% {
-		opacity: 1;
-		transform: scale(1);
-	}
-}
-
 .sm-load-node {
 	transform-box: fill-box;
 	transform-origin: center;
@@ -58,18 +44,6 @@
 	animation: service-map-load-flow 1.9s linear infinite;
 }
 
-.service-map-loading .pulse-dot {
-	animation: service-map-load-ellipsis 1.4s ease-in-out infinite;
-}
-
-.service-map-loading .pulse-dot:nth-child(2) {
-	animation-delay: 0.16s;
-}
-
-.service-map-loading .pulse-dot:nth-child(3) {
-	animation-delay: 0.32s;
-}
-
 @media (prefers-reduced-motion: reduce) {
 	/* Settle to the end-state: graph drawn, no traveling pulse. */
 	.sm-load-node {
@@ -83,10 +57,5 @@
 	}
 	.sm-load-particle {
 		display: none;
-	}
-	.service-map-loading .pulse-dot {
-		animation: none;
-		opacity: 1;
-		transform: scale(1);
 	}
 }

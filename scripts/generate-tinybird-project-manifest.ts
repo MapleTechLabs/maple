@@ -20,9 +20,10 @@ const renderedModuleResult = await format(outputPath, renderTinybirdProjectManif
 	tabWidth: 4,
 	useTabs: true,
 })
-if (renderedModuleResult.errors.length > 0) {
+const [firstRenderedModuleResultError] = renderedModuleResult.errors
+if (firstRenderedModuleResultError !== undefined) {
 	throw new Error(
-		`Failed to format generated Tinybird project manifest: ${renderedModuleResult.errors[0].message}`,
+		`Failed to format generated Tinybird project manifest: ${firstRenderedModuleResultError.message}`,
 	)
 }
 const renderedModule = renderedModuleResult.code

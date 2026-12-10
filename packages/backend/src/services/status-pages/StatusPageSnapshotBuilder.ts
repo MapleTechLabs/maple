@@ -40,7 +40,9 @@ import {
 	StatusPageSlug,
 	StatusPageTheme,
 	themeContrastIssue,
+	isStatusPageImageSource,
 	type StatusPageSnapshot,
+	statusPageOrgKey,
 	type StatusPageIncidentHistoryEntry,
 	type StatusPageSnapshotIncident,
 	utcDay,
@@ -60,6 +62,8 @@ export interface SnapshotPageInput {
 	readonly id: StatusPageId
 	readonly name: string
 	readonly slug: string
+	/** `statusPageOrgKey` of the page's org: the first part of its hosted address. */
+	readonly orgKey: string
 	readonly description: string | null
 	readonly websiteUrl: string | null
 	readonly logoUrl: string | null
@@ -158,6 +162,11 @@ export const toSnapshot = (input: SnapshotInput): StatusPageSnapshot => {
 	const days = lastDays(input.nowMs, STATUS_PAGE_HISTORY_DAYS)
 	const firstDay = days[0] ?? ""
 	const daily = Arr.filter(input.daily, (row) => row.day >= firstDay)
+	const componentIdsOf = (incidentId: StatusPageIncidentId): ReadonlyArray<string> =>
+		Arr.map(
+			Arr.filter(input.incidentComponents, (link) => link.incidentId === incidentId),
+			(link) => link.componentId,
+		)
 
 	const incidents: ReadonlyArray<StatusPageSnapshotIncident> = Arr.map(
 		Arr.sort(
@@ -180,10 +189,7 @@ export const toSnapshot = (input: SnapshotInput): StatusPageSnapshot => {
 				resolvedAt: incident.resolvedAt,
 				scheduledStart: incident.scheduledStart,
 				scheduledEnd: incident.scheduledEnd,
-				componentIds: Arr.map(
-					Arr.filter(input.incidentComponents, (link) => link.incidentId === incident.id),
-					(link) => link.componentId,
-				),
+				componentIds: componentIdsOf(incident.id),
 				// The first update came from break-glass: `bg-<entry>` follow-ups still target it.
 				openedByOverlayEntryId: first?.source === "break_glass" ? first.overlayEntryId : null,
 				updates: Arr.map(updates, (update) => ({
@@ -211,6 +217,7 @@ export const toSnapshot = (input: SnapshotInput): StatusPageSnapshot => {
 			impact: incident.impact,
 			startedAt: incident.startedAt,
 			resolvedAt: incident.resolvedAt,
+			componentIds: componentIdsOf(incident.id),
 		}),
 	)
 
@@ -259,6 +266,7 @@ export const toSnapshot = (input: SnapshotInput): StatusPageSnapshot => {
 		page: {
 			name: input.page.name,
 			slug: input.page.slug,
+			orgKey: input.page.orgKey,
 			description: input.page.description,
 			websiteUrl: input.page.websiteUrl,
 			logoUrl: input.page.logoUrl,
@@ -284,7 +292,7 @@ export const toSnapshot = (input: SnapshotInput): StatusPageSnapshot => {
 export interface StatusPageDraft {
 	readonly page: Omit<
 		SnapshotPageInput,
-		"id" | "breakGlassTokenSha256" | "passwordHash" | "revision" | "customDomain"
+		"id" | "orgKey" | "breakGlassTokenSha256" | "passwordHash" | "revision" | "customDomain"
 	>
 	readonly components: ReadonlyArray<Omit<SnapshotComponentInput, "id" | "monitorStatus">>
 }
@@ -298,6 +306,9 @@ const DRAFT_PLACEHOLDER_NAME = "Status page"
 const DRAFT_PLACEHOLDER_SLUG = "preview"
 const isSlug = Schema.is(StatusPageSlug)
 const isTheme = Schema.is(StatusPageTheme)
+
+const imageOrNull = (value: string | null) =>
+	value !== null && isStatusPageImageSource(value) ? value : null
 
 const httpsOrNull = (value: string | null) =>
 	value !== null && URL.canParse(value) && new URL(value).protocol === "https:" ? value : null
@@ -315,9 +326,9 @@ export const toStatusPageDraft = (params: StatusPagePreviewParams): StatusPageDr
 			slug: isSlug(config.slug) ? config.slug : DRAFT_PLACEHOLDER_SLUG,
 			description: config.description,
 			websiteUrl: httpsOrNull(config.website_url),
-			logoUrl: httpsOrNull(config.logo_url),
-			logoDarkUrl: httpsOrNull(config.logo_dark_url),
-			faviconUrl: httpsOrNull(config.favicon_url),
+			logoUrl: imageOrNull(config.logo_url),
+			logoDarkUrl: imageOrNull(config.logo_dark_url),
+			faviconUrl: imageOrNull(config.favicon_url),
 			supportUrl: httpsOrNull(config.support_url),
 			privacyUrl: httpsOrNull(config.privacy_url),
 			termsUrl: httpsOrNull(config.terms_url),
@@ -528,8 +539,17 @@ export class StatusPageSnapshotBuilder extends Context.Service<
 											PG.inList($.incidentId, incidentIds),
 										]),
 								)
+					// Listed incidents, and indexed ones too: the bars mark the components each touched.
+					const indexedIds = Arr.map(
+						Arr.filter(
+							incidents,
+							(incident) =>
+								isListedIncident(incident, nowMs) || isIndexedIncident(incident, nowMs),
+						),
+						(incident) => incident.id,
+					)
 					const incidentComponents =
-						incidentIds.length === 0
+						indexedIds.length === 0
 							? []
 							: yield* db.run(
 									PG.from(StatusPageIncidentComponents)
@@ -539,11 +559,15 @@ export class StatusPageSnapshotBuilder extends Context.Service<
 										}))
 										.where(($) => [
 											$.orgId.eq(orgId),
-											PG.inList($.incidentId, incidentIds),
+											PG.inList($.incidentId, indexedIds),
 										]),
 								)
 					return {
-						page: { ...page, customDomain: domain?.hostname ?? null },
+						page: {
+							...page,
+							orgKey: yield* statusPageOrgKey(orgId),
+							customDomain: domain?.hostname ?? null,
+						},
 						components,
 						daily,
 						incidents,
@@ -582,6 +606,7 @@ export class StatusPageSnapshotBuilder extends Context.Service<
 				page: {
 					...draft.page,
 					id: DRAFT_PAGE_ID,
+					orgKey: yield* statusPageOrgKey(orgId),
 					breakGlassTokenSha256: null,
 					passwordHash: null,
 					revision: 0,
