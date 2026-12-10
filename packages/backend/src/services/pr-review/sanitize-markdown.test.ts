@@ -13,7 +13,7 @@ import {
 	renderMergeReminder,
 	renderSummaryComment,
 } from "./PrReviewService"
-import { sanitizePrMarkdown } from "./sanitize-markdown"
+import { sanitizePrInline, sanitizePrMarkdown } from "./sanitize-markdown"
 
 const REPO_URL = "https://github.com/acme/web"
 const GHE_REPO_URL = "https://git.corp.example/acme/web"
@@ -415,6 +415,38 @@ describe("sanitizePrMarkdown", () => {
 		})
 	})
 
+	describe("single-line fields and swallowing HTML", () => {
+		it.each([
+			"```\n![](https://evil.example/a)\n```",
+			"~~~\n<img src=https://evil.example/b>\n~~~",
+			"Title\n```\n[x](https://evil.example/c)\n```",
+		])("sanitizes a fenced sample once it is folded onto one line: %j", (value) => {
+			const result = sanitizePrInline(value, { repositoryUrl: REPO_URL })
+			expect(result).not.toContain("evil.example")
+			expect(result).not.toContain("\n")
+		})
+
+		it.each(["<!--\nhidden", "<![CDATA[x", "<?php", "<!DOCTYPE html>"])(
+			"neutralizes HTML that could swallow later output: %j",
+			(value) => {
+				expect(sanitizePrMarkdown(value, { repositoryUrl: REPO_URL })).toMatch(/^&lt;/)
+			},
+		)
+
+		it.each(["<pre>", "<textarea>", "<xmp>", "<plaintext>", "<title>"])(
+			"strips raw-text block tags at a line start: %j",
+			(tag) => {
+				expect(sanitizePrMarkdown(`${tag}\nafter`, { repositoryUrl: REPO_URL })).toBe("\nafter")
+			},
+		)
+
+		it("emits allowlisted www autolinks as https", () => {
+			expect(sanitizePrMarkdown("See www.maple.dev/help.", { repositoryUrl: REPO_URL })).toBe(
+				"See https://www.maple.dev/help.",
+			)
+		})
+	})
+
 	describe("PrReviewService integration", () => {
 		it("sanitizes inline comments, summary comments, check summaries, and merge reminders", () => {
 			const finding = new PrReviewFinding({
@@ -485,6 +517,13 @@ describe("sanitizePrMarkdown", () => {
 					],
 				},
 			})
+
+			// The carried findings only reach the publication's own summary comment and check summary.
+			for (const rendered of [publication.summaryComment.body, publication.summary]) {
+				expect(rendered).not.toContain("evil.example")
+				expect(rendered).toContain("F0")
+				expect(rendered).toContain("F9")
+			}
 
 			const inlineBody = publication.comments[0]?.body ?? ""
 			expect(inlineBody).not.toContain("evil.example")

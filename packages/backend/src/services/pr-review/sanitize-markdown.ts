@@ -521,13 +521,18 @@ const DANGEROUS_HTML_TAGS: ReadonlySet<string> = new Set([
 	"meta",
 	"object",
 	"picture",
+	"plaintext",
 	"portal",
+	"pre",
 	"script",
 	"source",
 	"style",
 	"svg",
+	"textarea",
+	"title",
 	"track",
 	"video",
+	"xmp",
 ])
 
 /** Tags stripped even if bare after an identifier (never valid TypeScript generic type parameters). */
@@ -721,6 +726,13 @@ const sanitizeInlinePass = (
 				}
 			}
 
+			// Comments, CDATA, declarations and processing instructions can hide or swallow later output.
+			if (/^<[!?]/.test(tail)) {
+				out += "&lt;"
+				i += 1
+				continue
+			}
+
 			const htmlStart = HTML_TAG_START_PATTERN.exec(tail)
 			if (htmlStart !== null) {
 				const isClosing = htmlStart[1] === "/"
@@ -776,7 +788,8 @@ const sanitizeInlinePass = (
 						? `https://${matched}`
 						: matched
 					const allowed = resolveAllowedUrl(candidate, allowlist)
-					out += allowed !== undefined ? matched : LINK_REMOVED
+					// GitHub links a bare `www.` as http, so emit the https URL that passed the check.
+					out += allowed !== undefined ? candidate : LINK_REMOVED
 					i += matched.length
 					continue
 				}
@@ -823,3 +836,12 @@ export const sanitizePrMarkdown = (markdown: string, options: SanitizePrMarkdown
 	const joined = Arr.join(sanitized, "\n")
 	return unclosedFence === undefined ? joined : `${joined}\n${unclosedFence}`
 }
+
+/**
+ * Sanitizes a field rendered on one line (a title, list item or table cell). Newlines are folded
+ * first, so nothing the sanitizer would keep as a fenced block can lose its fence afterwards.
+ */
+export const sanitizePrInline = (value: string, options: SanitizePrMarkdownOptions = {}): string =>
+	Str.trim(
+		Str.replace(/\s*\n\s*/g, " ")(sanitizePrMarkdown(Str.replace(/\s*\r?\n\s*/g, " ")(value), options)),
+	)

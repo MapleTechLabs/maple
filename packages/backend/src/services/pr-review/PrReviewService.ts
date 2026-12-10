@@ -98,7 +98,7 @@ import type { PullRequestDelta } from "@maple/backend/services/integrations/vcs/
 import { VcsProviderRegistry } from "@maple/backend/services/integrations/vcs/VcsProviderRegistry"
 import { VcsRepository } from "@maple/backend/services/integrations/vcs/VcsRepository"
 import { makeRepoUpstream } from "./repo-upstream"
-import { sanitizePrMarkdown } from "./sanitize-markdown"
+import { sanitizePrInline, sanitizePrMarkdown } from "./sanitize-markdown"
 import { VcsSyncQueue } from "@maple/backend/services/integrations/vcs/VcsSyncQueue"
 import {
 	applyFeedback,
@@ -798,10 +798,7 @@ export const renderBeforeMerge = (
 							: ` · [\`${step.line === undefined ? step.path : `${step.path}:${step.line}`}\`](${fileUrl(step.path, step.line)})`
 					const by =
 						step.done === true && step.doneBy !== undefined ? ` · ticked by @${step.doneBy}` : ""
-					const title = Str.replace(
-						/\r?\n/g,
-						" ",
-					)(sanitizePrMarkdown(step.title, { repositoryUrl }))
+					const title = sanitizePrInline(step.title, { repositoryUrl })
 					// The tag ties a tick to the step, whichever review's comment it is ticked on.
 					return `- [${step.done === true ? "x" : " "}] **${MERGE_STEP_LABEL[step.kind]}** · ${title}${where}${by} ${mergeStepTag(step.key ?? mergeStepKey(step))}`
 				}),
@@ -836,7 +833,7 @@ export const renderMergeReminder = (
 			...Arr.map(
 				steps,
 				(step) =>
-					`- **${MERGE_STEP_LABEL[step.kind]}** · ${Str.replace(/\r?\n/g, " ")(sanitizePrMarkdown(step.title, { repositoryUrl }))}`,
+					`- **${MERGE_STEP_LABEL[step.kind]}** · ${sanitizePrInline(step.title, { repositoryUrl })}`,
 			),
 		],
 		"\n",
@@ -852,6 +849,7 @@ export const renderReviewMarkdown = (input: ReviewMarkdownInput & { readonly hea
 	const { report } = input
 	const carried = input.carried ?? NO_CARRIED
 	const clean = (value: string) => sanitizePrMarkdown(value, { repositoryUrl: input.repositoryUrl })
+	const inline = (value: string) => sanitizePrInline(value, { repositoryUrl: input.repositoryUrl })
 	const lineUrl = (finding: { readonly path: string; readonly line: number; readonly endLine?: number }) =>
 		`${Str.replace(/\/+$/, "")(input.repositoryUrl)}/blob/${input.headSha}/${Arr.join(Arr.map(Str.split("/")(finding.path), encodeURIComponent), "/")}#L${finding.line}${finding.endLine === undefined ? "" : `-L${finding.endLine}`}`
 	const fileUrl = (path: string, line?: number) =>
@@ -875,7 +873,7 @@ export const renderReviewMarkdown = (input: ReviewMarkdownInput & { readonly hea
 		// An early end is already the warning below; the reason would only say it again.
 		const reason =
 			confidence.reason !== undefined && confidence.cappedBy !== "partial"
-				? clean(confidence.reason)
+				? inline(confidence.reason)
 				: undefined
 		lines.push(
 			`${confidenceMark(confidence.confidence)} **Confidence ${confidence.confidence}/${PR_REVIEW_CONFIDENCE_MAX}** · ${PR_REVIEW_CONFIDENCE_LABEL[confidence.confidence]}${reason === undefined || reason === "" ? "" : `. ${reason}`}`,
@@ -891,7 +889,7 @@ export const renderReviewMarkdown = (input: ReviewMarkdownInput & { readonly hea
 		if (summary) lines.push(summary, "")
 	}
 	if (report.keyChanges !== undefined && report.keyChanges.length > 0) {
-		lines.push(...Arr.map(report.keyChanges, (change) => `- ${clean(change)}`), "")
+		lines.push(...Arr.map(report.keyChanges, (change) => `- ${inline(change)}`), "")
 	}
 	lines.push(...renderBeforeMerge(report.beforeMerge ?? [], fileUrl, input.repositoryUrl))
 	if (report.findings.length > 0) {
@@ -899,7 +897,7 @@ export const renderReviewMarkdown = (input: ReviewMarkdownInput & { readonly hea
 		for (const finding of bySeverity(report.findings)) {
 			const handle = finding.handle === undefined ? "" : `${finding.handle} · `
 			lines.push(
-				`<details><summary>${SEVERITY_MARK[finding.severity]} <b>${SEVERITY_LABEL[finding.severity]}</b> · ${escapeHtml(handle)}${summaryHtml(clean(finding.title))}</summary>`,
+				`<details><summary>${SEVERITY_MARK[finding.severity]} <b>${SEVERITY_LABEL[finding.severity]}</b> · ${escapeHtml(handle)}${summaryHtml(inline(finding.title))}</summary>`,
 				"",
 				`${categoryLabel(finding)} · [\`${whereLabel(finding)}\`](${lineUrl(finding)})`,
 				"",
@@ -932,7 +930,7 @@ export const renderReviewMarkdown = (input: ReviewMarkdownInput & { readonly hea
 			...Arr.map(
 				bySeverity(carried.open),
 				(finding) =>
-					`- ${SEVERITY_MARK[finding.severity]} **${SEVERITY_LABEL[finding.severity]}** · ${finding.handle} · ${escapeCell(clean(finding.title))} · [\`${whereLabel(finding)}\`](${lineUrl(finding)})`,
+					`- ${SEVERITY_MARK[finding.severity]} **${SEVERITY_LABEL[finding.severity]}** · ${finding.handle} · ${escapeCell(inline(finding.title))} · [\`${whereLabel(finding)}\`](${lineUrl(finding)})`,
 			),
 			"",
 		)
@@ -943,7 +941,7 @@ export const renderReviewMarkdown = (input: ReviewMarkdownInput & { readonly hea
 			"",
 			...Arr.map(
 				carried.resolved,
-				(finding) => `- ✅ ~~${finding.handle} · ${escapeCell(clean(finding.title))}~~`,
+				(finding) => `- ✅ ~~${finding.handle} · ${escapeCell(inline(finding.title))}~~`,
 			),
 			"",
 		)
@@ -960,7 +958,7 @@ export const renderReviewMarkdown = (input: ReviewMarkdownInput & { readonly hea
 		lines.push(
 			"<details><summary>What was checked</summary>",
 			"",
-			...Arr.map(checked, (item) => `- ${clean(item)}`),
+			...Arr.map(checked, (item) => `- ${inline(item)}`),
 			"",
 			"</details>",
 			"",
@@ -975,7 +973,7 @@ export const renderReviewMarkdown = (input: ReviewMarkdownInput & { readonly hea
 		)
 		for (const unit of report.coverage) {
 			lines.push(
-				`| ${escapeCell(clean(unit.unit))} | ${escapeCell(clean(unit.kind))} | ${unit.instrumented ? "yes" : "no"} | ${escapeCell(clean(unit.evidence))} |`,
+				`| ${escapeCell(inline(unit.unit))} | ${escapeCell(inline(unit.kind))} | ${unit.instrumented ? "yes" : "no"} | ${escapeCell(inline(unit.evidence))} |`,
 			)
 		}
 		lines.push("", "</details>", "")
@@ -1058,7 +1056,7 @@ const CHECK_SUMMARY_MAX_BYTES = 65_000
  * closing prompt is the finding restated for a coding agent, so a fix can be handed off verbatim.
  */
 const renderComment = (finding: PrReviewFinding, repositoryUrl?: string): string => {
-	const title = Str.replace(/\r?\n/g, " ")(sanitizePrMarkdown(finding.title, { repositoryUrl }))
+	const title = sanitizePrInline(finding.title, { repositoryUrl })
 	const body = finding.body ? sanitizePrMarkdown(finding.body, { repositoryUrl }) : ""
 	const lines = [
 		`> [!${SEVERITY_ALERT[finding.severity]}]`,

@@ -1071,6 +1071,10 @@ describe("PrReviewConversationService", () => {
 				assert.include(posted, "[src/a.ts](https://github.com/octo/repo/blob/main/src/a.ts#L1)")
 				assert.include(posted, "and external.")
 				assert.include(posted, '<img src="https://example.com/in-fence.png">')
+				assert.include(
+					posted,
+					"```ts\n\nconst tag = '<img src=\"https://example.com/in-fence.png\">'\n\n```",
+				)
 			}).pipe(Effect.provide(layerFor(testDb, recorded)))
 		},
 	)

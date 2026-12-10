@@ -998,7 +998,11 @@ export class PrReviewConversationService extends Context.Service<
 				(repositoryUrl) => {
 					const cleanBody = Str.trim(sanitizePrMarkdown(Str.trim(body), { repositoryUrl }))
 					const text = Arr.join(
-						Arr.filter([cleanBody, fix.note, settled.note], (part) => part !== ""),
+						// The fix note quotes model-chosen paths and provider errors, so it is sanitized too.
+						Arr.filter(
+							[cleanBody, sanitizePrMarkdown(fix.note, { repositoryUrl }), settled.note],
+							(part) => part !== "",
+						),
 						"\n\n",
 					)
 					return text === "" ? "I have nothing to add." : text
