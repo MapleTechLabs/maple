@@ -130,7 +130,7 @@ export const SPAN_DETAIL_SPAN_ID = "c1c1c1c1c1c1c1c1"
 export const MISSING_SPAN_ID = "deadbeefdeadbeef"
 
 /** The rest of `spanDetailQuery`'s columns, for a span with no events, links or scope. */
-const BARE_SPAN_DETAIL = {
+export const BARE_SPAN_DETAIL = {
 	traceState: "",
 	sampleRate: 1,
 	resourceSchemaUrl: "",

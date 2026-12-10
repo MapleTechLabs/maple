@@ -65,7 +65,12 @@ describe("getSpanDetail", () => {
 
 	it.effect("carries links, scope and sampling beside the attribute maps", () =>
 		Effect.gen(function* () {
-			const link = { traceId: "f".repeat(32), spanId: "a".repeat(16), traceState: "", attributes: {} }
+			const link = {
+				traceId: "ffffffffffffffffffffffffffffffff",
+				spanId: "aaaaaaaaaaaaaaaa",
+				traceState: "",
+				attributes: {},
+			}
 			const scope = { name: "@maple/http", version: "1.2.0", schemaUrl: "", attributes: {} }
 			runWarehouseQueryMock.mockReturnValue(
 				Effect.succeed({
@@ -97,7 +102,12 @@ describe("getSpanDetail", () => {
 		Effect.gen(function* () {
 			runWarehouseQueryMock.mockReturnValue(
 				Effect.succeed({
-					data: { traceId: TRACE_ID, spanId: SPAN_ID, spanAttributes: "{}", resourceAttributes: "{}" },
+					data: {
+						traceId: TRACE_ID,
+						spanId: SPAN_ID,
+						spanAttributes: "{}",
+						resourceAttributes: "{}",
+					},
 				}),
 			)
 			const result = yield* getSpanDetail({ data: { traceId: TRACE_ID, spanId: SPAN_ID } })

@@ -40,16 +40,13 @@ export const fetchTrace = (traceId: string, apiBase: string) =>
 			Arr.map(rows, (row) => ({ ...row, startTime: DateTime.formatIso(row.startTime) })),
 		)
 		if (detail.spans.length === 0) return Option.none<TraceData>()
-		return Option.map(
-			decodeTraceId(traceId),
-			(id): TraceData => ({
-				traceId: id,
-				spans: detail.spans,
-				rootSpans: detail.rootSpans,
-				totalDurationMs: detail.totalDurationMs,
-				traceStartTime: detail.traceStartTime,
-				truncated,
-				totalSpanCount: Option.getOrUndefined(totalSpanCount),
-			}),
-		)
+		return Option.map(decodeTraceId(traceId), (id): TraceData => ({
+			traceId: id,
+			spans: detail.spans,
+			rootSpans: detail.rootSpans,
+			totalDurationMs: detail.totalDurationMs,
+			traceStartTime: detail.traceStartTime,
+			truncated,
+			totalSpanCount: Option.getOrUndefined(totalSpanCount),
+		}))
 	})

@@ -2198,7 +2198,7 @@ SELECT
         LIMIT 1
         FORMAT JSON
 
--- builder:errors:spanDetailQuery:default  [93123089]
+-- builder:errors:spanDetailQuery:default  [c73c0002]
 SELECT
           traces.TraceId AS traceId,
           traces.SpanId AS spanId,
@@ -2212,7 +2212,22 @@ SELECT
           traces.StatusCode AS statusCode,
           traces.StatusMessage AS statusMessage,
           toJSONString(traces.SpanAttributes) AS spanAttributes,
-          toJSONString(traces.ResourceAttributes) AS resourceAttributes
+          toJSONString(traces.ResourceAttributes) AS resourceAttributes,
+          traces.TraceState AS traceState,
+          traces.SampleRate AS sampleRate,
+          traces.ResourceSchemaUrl AS resourceSchemaUrl,
+          traces.ScopeSchemaUrl AS scopeSchemaUrl,
+          traces.ScopeName AS scopeName,
+          traces.ScopeVersion AS scopeVersion,
+          toJSONString(traces.ScopeAttributes) AS scopeAttributes,
+          toString(traces.Timestamp) AS spanStart,
+          toJSONString(traces.EventsTimestamp) AS eventsTimestamp,
+          toJSONString(traces.EventsName) AS eventsName,
+          toJSONString(traces.EventsAttributes) AS eventsAttributes,
+          toJSONString(traces.LinksTraceId) AS linksTraceId,
+          toJSONString(traces.LinksSpanId) AS linksSpanId,
+          toJSONString(traces.LinksTraceState) AS linksTraceState,
+          toJSONString(traces.LinksAttributes) AS linksAttributes
         FROM traces
         WHERE traces.TraceId = '0af7651916cd43dd8448eb211c80319c'
           AND traces.SpanId = 'b7ad6b7169203331'
@@ -2227,7 +2242,7 @@ SELECT
         LIMIT 1
         FORMAT JSON
 
--- builder:errors:spanDetailQuery:narrowByTime  [42a87429]
+-- builder:errors:spanDetailQuery:narrowByTime  [097c9142]
 SELECT
           traces.TraceId AS traceId,
           traces.SpanId AS spanId,
@@ -2241,7 +2256,22 @@ SELECT
           traces.StatusCode AS statusCode,
           traces.StatusMessage AS statusMessage,
           toJSONString(traces.SpanAttributes) AS spanAttributes,
-          toJSONString(traces.ResourceAttributes) AS resourceAttributes
+          toJSONString(traces.ResourceAttributes) AS resourceAttributes,
+          traces.TraceState AS traceState,
+          traces.SampleRate AS sampleRate,
+          traces.ResourceSchemaUrl AS resourceSchemaUrl,
+          traces.ScopeSchemaUrl AS scopeSchemaUrl,
+          traces.ScopeName AS scopeName,
+          traces.ScopeVersion AS scopeVersion,
+          toJSONString(traces.ScopeAttributes) AS scopeAttributes,
+          toString(traces.Timestamp) AS spanStart,
+          toJSONString(traces.EventsTimestamp) AS eventsTimestamp,
+          toJSONString(traces.EventsName) AS eventsName,
+          toJSONString(traces.EventsAttributes) AS eventsAttributes,
+          toJSONString(traces.LinksTraceId) AS linksTraceId,
+          toJSONString(traces.LinksSpanId) AS linksSpanId,
+          toJSONString(traces.LinksTraceState) AS linksTraceState,
+          toJSONString(traces.LinksAttributes) AS linksAttributes
         FROM traces
         WHERE traces.TraceId = '0af7651916cd43dd8448eb211c80319c'
           AND traces.SpanId = 'b7ad6b7169203331'
@@ -2283,23 +2313,6 @@ SELECT
           AND notEmpty(traces.EventsName)
         ORDER BY spanStart ASC
         LIMIT 5000
-        FORMAT JSON
-
--- builder:errors:spanEventsQuery:default  [9e3ce44c]
-SELECT
-          toString(traces.Timestamp) AS spanStart,
-          toJSONString(traces.EventsTimestamp) AS eventsTimestamp,
-          toJSONString(traces.EventsName) AS eventsName,
-          toJSONString(traces.EventsAttributes) AS eventsAttributes
-        FROM traces
-        WHERE traces.OrgId = 'org_sql_catalog'
-          AND traces.ServiceName = 'api'
-          AND traces.SpanName = 'GET'
-          AND traces.Timestamp >= '2026-01-01 10:30:00'
-          AND traces.Timestamp <= '2026-01-03 14:15:00'
-          AND traces.TraceId = '0af7651916cd43dd8448eb211c80319c'
-          AND traces.SpanId = 'b7ad6b7169203331'
-        LIMIT 1
         FORMAT JSON
 
 -- builder:errors:tracesDurationStatsQuery:rollup  [85d9e34b]
@@ -2550,6 +2563,40 @@ SELECT
           AND trace_facets_hourly.HasError = 1
 ) AS errorCount_tiers
 FORMAT JSON
+
+-- builder:errors:traceSpanCountQuery:default  [36b3ad7b]
+SELECT
+          count() AS spanCount
+        FROM traces
+        WHERE traces.TraceId = '0af7651916cd43dd8448eb211c80319c'
+          AND traces.OrgId = 'org_sql_catalog'
+          AND (traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp), traces.TraceId) IN (SELECT
+          trace_index.ServiceName AS ServiceName,
+          trace_index.Bucket AS Bucket,
+          trace_index.TraceId AS TraceId
+        FROM trace_index
+        WHERE trace_index.OrgId = 'org_sql_catalog'
+          AND trace_index.TraceId = '0af7651916cd43dd8448eb211c80319c')
+        FORMAT JSON
+
+-- builder:errors:traceSpanCountQuery:narrowByTime  [74ab14df]
+SELECT
+          count() AS spanCount
+        FROM traces
+        WHERE traces.TraceId = '0af7651916cd43dd8448eb211c80319c'
+          AND traces.OrgId = 'org_sql_catalog'
+          AND (traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp), traces.TraceId) IN (SELECT
+          trace_index.ServiceName AS ServiceName,
+          trace_index.Bucket AS Bucket,
+          trace_index.TraceId AS TraceId
+        FROM trace_index
+        WHERE trace_index.OrgId = 'org_sql_catalog'
+          AND trace_index.TraceId = '0af7651916cd43dd8448eb211c80319c'
+          AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64('2026-01-01 10:30:00', 9))
+          AND trace_index.Bucket <= toDateTime64('2026-01-03 14:15:00', 9))
+          AND traces.Timestamp >= '2026-01-01 10:30:00'
+          AND traces.Timestamp <= '2026-01-03 14:15:00'
+        FORMAT JSON
 
 -- builder:errors:traceTimeProbeQuery:default  [12f190a8]
 SELECT
@@ -23524,7 +23571,7 @@ SELECT
         WHERE trace_index.OrgId = 'org_sql_catalog'
           AND trace_index.TraceId = '0af7651916cd43dd8448eb211c80319c')
         ORDER BY startTime ASC
-        LIMIT 5000
+        LIMIT 5001
         FORMAT JSON
 
 -- pipe:span_hierarchy:windowed:baseline  [bdb69317]
@@ -23558,7 +23605,7 @@ SELECT
           AND traces.Timestamp >= '2026-01-01 10:30:00'
           AND traces.Timestamp <= '2026-01-03 14:15:00'
         ORDER BY startTime ASC
-        LIMIT 5000
+        LIMIT 5001
         FORMAT JSON
 
 -- pipe:span_search:default:baseline  [426274b8]

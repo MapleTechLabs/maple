@@ -168,7 +168,6 @@ import { PromqlQueryService } from "@maple/backend/services/promql/PromqlQuerySe
 import {
 	alignServiceApiBucketSeconds,
 	CH,
-	formatWarehouseDateTime,
 	parseSpanDetailFields,
 	parseSpanEvents,
 	parseWarehouseDateTime,

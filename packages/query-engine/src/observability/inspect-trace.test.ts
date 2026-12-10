@@ -359,7 +359,9 @@ describe("inspectTrace", () => {
 				probeTimestamp: "2026-04-09 12:00:00",
 			}
 			const captured: Captured = { pipeCalls: [], probes: [], counts: [] }
-			const result = yield* run(makeExecutor(captured, { ...located, spans: 5001, totalSpans: 182_340 }))
+			const result = yield* run(
+				makeExecutor(captured, { ...located, spans: 5001, totalSpans: 182_340 }),
+			)
 			assert.strictEqual(result.truncated, true)
 			assert.strictEqual(result.spanCount, 5000)
 			assert.strictEqual(result.totalSpanCount, 182_340)
@@ -378,7 +380,10 @@ describe("inspectTrace", () => {
 		Effect.gen(function* () {
 			const window = { start: "2026-04-09 12:00:00", end: "2026-04-09 12:00:00" }
 			const result = yield* run(
-				makeExecutor({ pipeCalls: [], probes: [], counts: [] }, { window, probeTimestamp: window.start }),
+				makeExecutor(
+					{ pipeCalls: [], probes: [], counts: [] },
+					{ window, probeTimestamp: window.start },
+				),
 			)
 			assert.strictEqual(result.spans[0]?.spanName, "GET /orders")
 			assert.strictEqual(result.spans[0]?.rawSpanName, "http.server GET")

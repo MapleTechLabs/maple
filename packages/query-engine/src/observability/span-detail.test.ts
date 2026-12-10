@@ -35,8 +35,8 @@ const detailRow = {
 	eventsTimestamp: JSON.stringify(["2026-03-20 08:00:00.133456789"]),
 	eventsName: JSON.stringify(["exception"]),
 	eventsAttributes: JSON.stringify([{ "exception.type": "TypeError" }]),
-	linksTraceId: JSON.stringify(["f".repeat(32)]),
-	linksSpanId: JSON.stringify(["a".repeat(16)]),
+	linksTraceId: JSON.stringify(["ffffffffffffffffffffffffffffffff"]),
+	linksSpanId: JSON.stringify(["aaaaaaaaaaaaaaaa"]),
 	linksTraceState: JSON.stringify([""]),
 	linksAttributes: JSON.stringify([{ "messaging.batch": "7" }]),
 }
@@ -317,8 +317,8 @@ describe("spanDetail", () => {
 			])
 			assert.deepStrictEqual(result.links, [
 				{
-					traceId: "f".repeat(32),
-					spanId: "a".repeat(16),
+					traceId: "ffffffffffffffffffffffffffffffff",
+					spanId: "aaaaaaaaaaaaaaaa",
 					traceState: "",
 					attributes: { "messaging.batch": "7" },
 				},

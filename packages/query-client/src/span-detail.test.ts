@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest"
 import { parseSpanDetailFields, parseSpanLinks } from "./span-detail"
 
-const LINKED_TRACE = "f".repeat(32)
+const LINKED_TRACE = "ffffffffffffffffffffffffffffffff"
 
 const links = (overrides: Partial<Parameters<typeof parseSpanLinks>[0]> = {}) => ({
-	linksTraceId: JSON.stringify([LINKED_TRACE, "0".repeat(32)]),
-	linksSpanId: JSON.stringify(["a".repeat(16), "b".repeat(16)]),
+	linksTraceId: JSON.stringify([LINKED_TRACE, "00000000000000000000000000000000"]),
+	linksSpanId: JSON.stringify(["aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb"]),
 	linksTraceState: JSON.stringify(["vendor=1", ""]),
 	linksAttributes: JSON.stringify([{ "messaging.batch": "7" }, {}]),
 	...overrides,
@@ -16,21 +16,30 @@ describe("parseSpanLinks", () => {
 		expect(parseSpanLinks(links())).toEqual([
 			{
 				traceId: LINKED_TRACE,
-				spanId: "a".repeat(16),
+				spanId: "aaaaaaaaaaaaaaaa",
 				traceState: "vendor=1",
 				attributes: { "messaging.batch": "7" },
 			},
-			{ traceId: "0".repeat(32), spanId: "b".repeat(16), traceState: "", attributes: {} },
+			{
+				traceId: "00000000000000000000000000000000",
+				spanId: "bbbbbbbbbbbbbbbb",
+				traceState: "",
+				attributes: {},
+			},
 		])
 	})
 
 	it("tolerates shorter sibling arrays", () => {
 		const [first] = parseSpanLinks(
-			links({ linksTraceId: JSON.stringify([LINKED_TRACE]), linksTraceState: "[]", linksAttributes: "[]" }),
+			links({
+				linksTraceId: JSON.stringify([LINKED_TRACE]),
+				linksTraceState: "[]",
+				linksAttributes: "[]",
+			}),
 		)
 		expect(first).toEqual({
 			traceId: LINKED_TRACE,
-			spanId: "a".repeat(16),
+			spanId: "aaaaaaaaaaaaaaaa",
 			traceState: "",
 			attributes: {},
 		})

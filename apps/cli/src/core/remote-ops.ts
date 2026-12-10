@@ -282,6 +282,8 @@ export const inspectTrace = (client: MapleV2Client, p: { traceId: string }) =>
 			traceId: trace.id,
 			serviceCount: trace.service_count,
 			spanCount: trace.span_count,
+			// v2 reports the cap but not the stored span count, so `totalSpanCount` stays unset.
+			truncated: trace.truncated,
 			rootDurationMs: trace.duration_ms,
 			spans: buildSpanTree(trace.spans),
 			logs: Arr.map(logs.data, (l) => ({

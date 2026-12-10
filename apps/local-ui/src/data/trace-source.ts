@@ -31,13 +31,11 @@ const fetchSpanDetail = (request: SpanDetailRequest, apiBase: string) =>
 			}),
 			apiBase,
 		),
-		Option.map(
-			(row): SpanDetail => ({
-				spanAttributes: parseAttributes(row.spanAttributes),
-				resourceAttributes: parseAttributes(row.resourceAttributes),
-				...parseSpanDetailFields(row),
-			}),
-		),
+		Option.map((row): SpanDetail => ({
+			spanAttributes: parseAttributes(row.spanAttributes),
+			resourceAttributes: parseAttributes(row.resourceAttributes),
+			...parseSpanDetailFields(row),
+		})),
 	)
 
 /** Logs emitted within one span, newest first, bounded to the span's own window ±1h; recorded whole. */

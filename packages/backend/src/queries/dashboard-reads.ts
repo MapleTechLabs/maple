@@ -454,7 +454,11 @@ export const makeDashboardReads = (deps: QueryRunnerDeps) => {
 								runsPastWindow(tenant, payload.traceId, callerWindow),
 							],
 							{ concurrency: 2 },
-						).pipe(Effect.flatMap(([read, runsPast]) => (runsPast ? probedRead : Effect.succeed(read)))),
+						).pipe(
+							Effect.flatMap(([read, runsPast]) =>
+								runsPast ? probedRead : Effect.succeed(read),
+							),
+						),
 				makeDirectRouteCachePolicy({
 					ttlSeconds: traceCacheTtlSeconds(payload.endTime, nowMs),
 					version: SPAN_HIERARCHY_CACHE_VERSION,
