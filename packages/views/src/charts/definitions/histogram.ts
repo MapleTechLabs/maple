@@ -18,11 +18,16 @@ type NumericSpec = Extract<ChartSpec, { readonly _tag: "NumericHistogram" }>
 type CategoricalSpec = Extract<ChartSpec, { readonly _tag: "CategoricalHistogram" }>
 type BinnedSpec = Extract<ChartSpec, { readonly _tag: "BinnedHistogram" }>
 
-const DIMMED_BIN_OPACITY = 0.5
+const DIMMED_BIN_OPACITY = 0.38
+const BIN_RADIUS = [4, 4, 1, 1] as const
 const SPIKE_BIN_COUNT = 30
+/** Above this bin count, drop horizontal inset on categorical histograms so narrow bands stay visible. */
+const DENSE_HISTOGRAM_BINS = 48
+/** Lifts positive numeric-histogram bins enough to clear `rect`'s 0.5px vertical inset on compact plots. */
+const RECT_INSET_MIN_BAR_FRACTION = 0.025
 
 /** The count axis shared by both production histogram shapes. */
-const countAxis = (maxCount: number, useLogY: boolean) => {
+const countAxis = (maxCount: number, useLogY: boolean, minFraction?: number) => {
 	if (useLogY) {
 		return {
 			baseline: 1,
@@ -36,7 +41,7 @@ const countAxis = (maxCount: number, useLogY: boolean) => {
 	}
 	const domain = niceLinearDomain([0, Math.max(maxCount, 1)])
 	const ticks = integerTickValues(domain)
-	const lift = minBarLength(domain)
+	const lift = minBarLength(domain, minFraction)
 	return {
 		baseline: 0,
 		liftCount: (value: number) => lift(value) ?? value,
@@ -58,7 +63,7 @@ const binTooltip = <TDatum extends NumericBin, X extends number | string>(
 export const buildNumericHistogram = (spec: NumericSpec): BuiltChart<NumericBin, number, number> => {
 	const { bins, color, unit } = spec
 	const maxCount = Arr.reduce(bins, 0, (max, bin) => Math.max(max, bin.value))
-	const { baseline, liftCount, y } = countAxis(maxCount, spec.useLogY)
+	const { baseline, liftCount, y } = countAxis(maxCount, spec.useLogY, RECT_INSET_MIN_BAR_FRACTION)
 	return {
 		definition: defineChart({
 			marks: [
@@ -70,7 +75,7 @@ export const buildNumericHistogram = (spec: NumericSpec): BuiltChart<NumericBin,
 					fill: color,
 					fillOpacity: 1,
 					inset: 0.5,
-					radius: 2,
+					radius: BIN_RADIUS,
 					states: [{ when: { focus: "unmatched" }, style: { fillOpacity: DIMMED_BIN_OPACITY } }],
 				}),
 			],
@@ -106,6 +111,7 @@ export const buildCategoricalHistogram = (
 	const { bins, color } = spec
 	const maxCount = Arr.reduce(bins, 0, (max, bin) => Math.max(max, bin.value))
 	const { baseline, liftCount, y } = countAxis(maxCount, spec.useLogY)
+	const barInset = bins.length <= DENSE_HISTOGRAM_BINS ? 1 : 0
 	return {
 		definition: defineChart({
 			marks: [
@@ -115,7 +121,8 @@ export const buildCategoricalHistogram = (
 					y2: (bin: CategoricalBin) => Math.max(liftCount(bin.value), baseline),
 					fill: color,
 					fillOpacity: 1,
-					radius: 2,
+					...(barInset > 0 ? { inset: barInset } : undefined),
+					radius: BIN_RADIUS,
 					states: [{ when: { focus: "unmatched" }, style: { fillOpacity: DIMMED_BIN_OPACITY } }],
 				}),
 			],

@@ -14,7 +14,7 @@ import { TextLink, TextLinkButton } from "@maple/views/kit/TextLink"
 import { Textarea } from "@maple/views/kit/Textarea"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Option, Schema, Stream } from "effect"
-import { AgentSurface, handoffPrompt } from "../../../kit/agent-handoff"
+import { AgentSurface, handoffPrompt, SETUP_PROMPT_HINT } from "../../../kit/agent-handoff"
 import { agentSetupPrompt, HANDOFF_LINE_LABEL, MASKED_HANDOFF_CODE } from "../../../kit/onboard-skill"
 import { REPLAY_BLOCK_CLASS } from "../../../kit/replay-privacy"
 import { agentRunPollTicks, connectPollTicks } from "../model/quick-start-connect"
@@ -116,6 +116,8 @@ export type AgentPromptOptions<M> = Readonly<{
 	toMessage: (message: AgentMessage) => M
 	/** The connect step shows the run's stages; the Connect popover only copies. */
 	showsProgress: boolean
+	/** An empty state shows the button alone: the prompt's text stays off the page. */
+	isCompact: boolean
 }>
 
 /** When the clipboard refused the write: the copied prompt, revealed on request, to copy by hand. */
@@ -149,22 +151,32 @@ export const AgentPromptView = <M>(h: Html.H<M>, options: AgentPromptOptions<M>)
 	const code = agentSetupPrompt(ingestUrl, options.publicKey)
 	const copy = CopyButtonView(h, {
 		status: model.copyStatus,
-		label: "prompt",
-		idleLabel: "Copy prompt",
+		// The accessible name is "Copy <label>": it follows the words on the button.
+		label: options.isCompact ? "setup prompt" : "prompt",
+		idleLabel: options.isCompact ? "Copy setup prompt" : "Copy prompt",
 		copiedLabel: "Prompt copied",
 		variant: "default",
-		size: "default",
+		size: options.isCompact ? "sm" : "default",
 		keepsFillInk: true,
-		className: "w-full",
+		...(!options.isCompact && { className: "w-full" }),
 	}).on("click", options.toMessage(AgentMessage.ClickedCopyPrompt()))
-	return VStack(h, { gap: "2" }).children(
+	return VStack(h, {
+		gap: "2",
+		...(options.isCompact && { align: "center", className: "w-full" }),
+	}).children(
 		// A `control` org's copy carries no code, so the page shows no code line either.
-		CodeBlock(h, {
-			code,
-			isPlain: true,
-			className: REPLAY_BLOCK_CLASS,
-			...(model.arm !== "control" && { maskedLine: `${HANDOFF_LINE_LABEL} ${MASKED_HANDOFF_CODE}` }),
-		}),
+		...(options.isCompact
+			? []
+			: [
+					CodeBlock(h, {
+						code,
+						isPlain: true,
+						className: REPLAY_BLOCK_CLASS,
+						...(model.arm !== "control" && {
+							maskedLine: `${HANDOFF_LINE_LABEL} ${MASKED_HANDOFF_CODE}`,
+						}),
+					}),
+				]),
 		model.isMinting
 			? copy.attr("aria-busy", "true").disabled(true)
 			: options.publicKey === ""
@@ -179,7 +191,17 @@ export const AgentPromptView = <M>(h: Html.H<M>, options: AgentPromptOptions<M>)
 				]
 			: []),
 		...CopyFallback(h, options),
-		...(options.showsProgress && model.run !== null ? [AgentProgress(h, model.run)] : []),
+		// An empty state says where the prompt goes until a run shows where it went.
+		...(options.isCompact && model.run === null
+			? [Typography(h, { size: "xs", tone: "muted", as: "p" }).children(SETUP_PROMPT_HINT)]
+			: []),
+		...(options.showsProgress && model.run !== null
+			? [
+					options.isCompact
+						? h.div.class("w-full text-left").children(AgentProgress(h, model.run))
+						: AgentProgress(h, model.run),
+				]
+			: []),
 	)
 }
 
@@ -187,6 +209,7 @@ export const AgentHandoffProps = Schema.Struct({
 	surface: AgentSurface,
 	publicKey: Schema.String,
 	showsProgress: Schema.Boolean,
+	isCompact: Schema.Boolean,
 })
 
 const AgentHandoffDef = Html.component({
@@ -339,6 +362,7 @@ export const AgentHandoff = AgentHandoffDef.make({
 			publicKey: h.props.publicKey,
 			toMessage: (message) => message,
 			showsProgress: h.props.showsProgress,
+			isCompact: h.props.isCompact,
 		}),
 })
 

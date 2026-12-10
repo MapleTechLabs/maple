@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The traces pages on fixture data, for their tests and lab entries: no API, no writes. */
+import { setupPromptFixture } from "../../kit/setup-prompt-fixtures"
 import { SpanId, TraceId } from "@maple/domain"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { toLoadFailure } from "@maple/views/data/load-failure"
@@ -286,6 +287,7 @@ const tracesListData = (fixture: TracesListFixture) =>
 		),
 		...Arr.map(SAVED_VIEW_WRITES, (write) => write.toLayer(() => Effect.never)),
 		traceFixtureData(fixture.trace ?? {}),
+		setupPromptFixture(),
 	)
 
 /** Every service the list page needs, app requests dropped: no root to answer them. */

@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The metrics explorer on fixture data, for its tests and lab entries: no API, no writes. */
+import { setupPromptFixture } from "../../kit/setup-prompt-fixtures"
 import type { SavedView } from "../../kit/saved-views/model"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { SignalPresences } from "@maple/views/data/signal-presence"
@@ -86,6 +87,7 @@ const browseData = (answers: MetricsBrowseAnswers) =>
 		ReadThemeColors.toLayer(() => Stream.make({})),
 		RefreshMetrics.toLayer(() => Effect.void),
 		savedViewsFixtureLayer(answers.savedViews),
+		setupPromptFixture(),
 	)
 
 /** Every app request dropped: no root to answer them. */

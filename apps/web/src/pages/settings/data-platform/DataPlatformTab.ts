@@ -11,19 +11,23 @@ import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Duration, Effect, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../data/poll"
+import { saveFile } from "../../../kit/save-file"
 import { MapleInternalApiClient } from "../../../platform/api-clients"
 import { ShowToast } from "../../../app-requests"
 import {
 	ClickHouseApplyStatusTag,
+	ClickHouseCollectorConfigTag,
 	ClickHouseDiffTag,
 	ClickHouseSettingsTag,
 	ReadClickHouseApplyStatus,
+	ReadClickHouseCollectorConfig,
 	ReadClickHouseSchemaDiff,
 	ReadClickHouseSettings,
 	ReadWarehouseTotals,
 } from "../../../queries/settings-data-platform"
 import { dataPlatformTabView } from "./view"
 import {
+	collectorConfigOf,
 	DataPlatformTabMessage,
 	DataPlatformTabModel,
 	DataPlatformTabProps,
@@ -38,13 +42,14 @@ import {
 } from "./model"
 const Msg = DataPlatformTabMessage
 
-export const DataPlatformRead = Schema.Literals(["settings", "diff", "applyStatus"])
+export const DataPlatformRead = Schema.Literals(["settings", "diff", "applyStatus", "collectorConfig"])
 export type DataPlatformRead = typeof DataPlatformRead.Type
 
 const TAG_OF = {
 	settings: ClickHouseSettingsTag,
 	diff: ClickHouseDiffTag,
 	applyStatus: ClickHouseApplyStatusTag,
+	collectorConfig: ClickHouseCollectorConfigTag,
 } as const
 
 /** What a write reads again once it lands (a failed write leaves the reads as they are). */
@@ -112,6 +117,14 @@ export class ApplyClickHouseSchema extends Command.Service<ApplyClickHouseSchema
 	)
 }
 
+/** Downloads the rendered OpenTelemetry Collector YAML file. */
+export class DownloadCollectorConfig extends Command.Service<DownloadCollectorConfig>()(
+	"dataPlatform/DownloadCollectorConfig",
+	{ args: { yaml: Schema.String } },
+) {
+	static readonly layer = this.toLayer(({ yaml }) => saveFile("collector.yaml", yaml, "application/yaml"))
+}
+
 /** The button stays busy until the status poll reports the run. */
 export const WaitStartingHandoff = Command.make("dataPlatform/WaitStartingHandoff", {}, () =>
 	Effect.as(Effect.sleep(Duration.millis(1500)), Msg.ElapsedStartingHandoff()),
@@ -133,6 +146,13 @@ export const DataPlatformTabDef = Html.component({
 					? { orgId: props.orgId }
 					: undefined,
 		},
+		collectorConfig: {
+			query: ReadClickHouseCollectorConfig,
+			args: ({ props, queries }) =>
+				AsyncResult.isSuccess(queries.settings) && queries.settings.value.configured
+					? { orgId: props.orgId }
+					: undefined,
+		},
 		usage: { query: ReadWarehouseTotals, args: ({ props }) => ({ orgId: props.orgId }) },
 	},
 })
@@ -149,12 +169,20 @@ const update: Update = {
 	ChangedConnection: ($, { field, value }) =>
 		$.evolve({ draft: { ...draftOf($.model, $.queries), [field]: value }, committedOver: null }),
 	ChangedPassword: ($, { value }) => $.evolve({ password: value }),
+	ChangedAccessClientSecret: ($, { value }) => $.evolve({ accessClientSecret: value }),
 	ClickedSave: ($) => {
 		if ($.model.isSaving || $.model.isDisconnecting) return $.model
 		const draft = draftOf($.model, $.queries)
+		const clean = trimmed(draft)
 		const request = new OrgClickHouseSettingsUpsertRequest({
-			...trimmed(draft),
+			url: clean.url,
+			user: clean.user,
+			database: clean.database,
 			...($.model.password !== "" && { password: $.model.password }),
+			...(clean.accessClientId !== "" && { accessClientId: clean.accessClientId }),
+			...($.model.accessClientSecret !== "" && {
+				accessClientSecret: $.model.accessClientSecret,
+			}),
 		})
 		return $.evolve({ isSaving: true, draft }).run(SaveClickHouseConnection.make({ request }))
 	},
@@ -164,9 +192,13 @@ const update: Update = {
 		return $.evolve({
 			isSaving: false,
 			password: "",
+			accessClientSecret: "",
 			committedOver: settings === null ? draft : savedDraftOf(settings),
 			draft: trimmed(draft),
-		}).run(refresh("settings", "diff"), toast("success", "Connection saved and tested"))
+		}).run(
+			refresh("settings", "diff", "collectorConfig"),
+			toast("success", "Connection saved and tested"),
+		)
 	},
 	FailedSave: ($, { error }) =>
 		$.evolve({ isSaving: false }).run(toast("error", "Connection test failed", error)),
@@ -182,9 +214,10 @@ const update: Update = {
 			isDisconnecting: false,
 			isDisconnectOpen: false,
 			password: "",
+			accessClientSecret: "",
 			draft: null,
 			committedOver: null,
-		}).run(refresh("settings", "diff"), toast("success", "Disconnected")),
+		}).run(refresh("settings", "diff", "collectorConfig"), toast("success", "Disconnected")),
 	// The dialog closes either way, after the toast.
 	FailedDisconnect: ($, { error }) =>
 		$.evolve({ isDisconnecting: false, isDisconnectOpen: false }).run(
@@ -225,6 +258,11 @@ const update: Update = {
 					refresh("settings", "diff"),
 					toast("success", "Schema applied"),
 				),
+	ClickedDownloadCollectorConfig: ($) => {
+		const config = collectorConfigOf($.queries)
+		return config === null ? $.model : $.run(DownloadCollectorConfig.make({ yaml: config.yaml }))
+	},
+	ToggledCollectorConfig: ($) => $.evolve({ showFullCollectorConfig: !$.model.showFullCollectorConfig }),
 }
 
 const subscriptions: Impl["subscriptions"] = ($) => {
@@ -278,9 +316,11 @@ export const dataPlatformTabLayers = [
 	ReadClickHouseSettings.layer,
 	ReadClickHouseSchemaDiff.layer,
 	ReadClickHouseApplyStatus.layer,
+	ReadClickHouseCollectorConfig.layer,
 	ReadWarehouseTotals.layer,
 	RefreshDataPlatform.layer,
 	SaveClickHouseConnection.layer,
 	DisconnectClickHouse.layer,
 	ApplyClickHouseSchema.layer,
+	DownloadCollectorConfig.layer,
 ] as const

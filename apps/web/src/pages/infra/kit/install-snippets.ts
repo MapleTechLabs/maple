@@ -185,6 +185,33 @@ export const dockerCommand = (token: string): string =>
 		"\n",
 	)
 
+export const dockerComposeFile = (): string => `services:
+  maple-agent:
+    image: ghcr.io/mapletechlabs/maple/otel-collector-maple:0.2.0
+    command: ["--config", "/etc/otel/docker-config.yaml"]
+    restart: unless-stopped
+    user: "0:0"
+    environment:
+      MAPLE_INGEST_KEY: \${MAPLE_INGEST_KEY}${
+			isCustomEndpoint
+				? `
+      MAPLE_ENDPOINT: ${ingestUrl}`
+				: ""
+		}
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - maple-agent-state:/var/lib/otelcol
+
+volumes:
+  maple-agent-state:`
+
+export const dockerComposeCommand = (token: string): string =>
+	`MAPLE_INGEST_KEY=${token} docker compose -f docker-compose.maple.yml up -d`
+
 export const HOST_CONFIG = `receivers:
     hostmetrics:
         collection_interval: 30s
@@ -198,16 +225,29 @@ export const HOST_CONFIG = `receivers:
                 metrics:
                     system.memory.utilization:
                         enabled: true
+            disk: {}
             filesystem:
                 metrics:
                     system.filesystem.utilization:
                         enabled: true
-            network: {}
+                exclude_fs_types:
+                    fs_types: [tmpfs, devtmpfs, overlay, squashfs, proc, sysfs]
+                    match_type: strict
+            network:
+                exclude:
+                    interfaces: ["^lo$", "^lo0$", "^docker.*", "^veth.*", "^br-.*"]
+                    match_type: regexp
 
 processors:
+    memory_limiter:
+        check_interval: 1s
+        limit_mib: 256
+        spike_limit_mib: 64
     resourcedetection:
-        detectors: [env, system]
-    batch: {}
+        detectors: [env, system, ec2, gcp, azure]
+    batch:
+        timeout: 10s
+        send_batch_size: 2048
 
 exporters:
     otlphttp/maple:
@@ -220,8 +260,36 @@ service:
     pipelines:
         metrics:
             receivers: [hostmetrics]
-            processors: [resourcedetection, batch]
+            processors: [memory_limiter, resourcedetection, batch]
             exporters: [otlphttp/maple]`
+
+export const linuxInstallCommand = (token: string): string =>
+	Arr.join(
+		[
+			`curl -fsSL https://raw.githubusercontent.com/MapleTechLabs/maple/main/deploy/host-agent/install.sh \\`,
+			`  | sudo MAPLE_INGEST_KEY=${token}${isCustomEndpoint ? ` MAPLE_ENDPOINT=${ingestUrl}` : ""} sh`,
+		],
+		"\n",
+	)
+
+export const macosInstallCommand = (token: string): string =>
+	Arr.join(
+		[
+			`curl -fsSL https://raw.githubusercontent.com/MapleTechLabs/maple/main/deploy/host-agent/install.sh \\`,
+			`  | MAPLE_INGEST_KEY=${token}${isCustomEndpoint ? ` MAPLE_ENDPOINT=${ingestUrl}` : ""} sh`,
+		],
+		"\n",
+	)
+
+export const windowsInstallCommand = (token: string): string =>
+	Arr.join(
+		[
+			`$env:MAPLE_INGEST_KEY = "${token}"`,
+			...(isCustomEndpoint ? [`$env:MAPLE_ENDPOINT = "${ingestUrl}"`] : []),
+			`irm https://raw.githubusercontent.com/MapleTechLabs/maple/main/deploy/host-agent/install.ps1 | iex`,
+		],
+		"\n",
+	)
 
 export const hostCommand = (token: string): string =>
 	`MAPLE_INGEST_KEY=${token} otelcol-contrib --config config.yaml`
@@ -282,9 +350,69 @@ export const DOCKER_RECIPES: ReadonlyArray<InstallRecipe> = [
 			}),
 		],
 	},
+	{
+		tool: "compose",
+		steps: [
+			fileStep({
+				id: "docker-compose",
+				name: "docker-compose.maple.yml",
+				lang: "yaml",
+				text: dockerComposeFile(),
+				hint: ["Runs the Maple agent alongside your stack and exposes OTLP on 4317/4318."],
+			}),
+			commandStep({
+				id: "docker-compose-up",
+				title: "Start the agent",
+				build: dockerComposeCommand,
+			}),
+		],
+	},
 ]
 
 export const HOST_RECIPES: ReadonlyArray<InstallRecipe> = [
+	{
+		tool: "linux",
+		steps: [
+			commandStep({
+				id: "host-linux",
+				title: "Install and start systemd service",
+				hint: [
+					"Installs ",
+					{ code: "otelcol-contrib" },
+					", writes ",
+					{ code: "/etc/maple-agent/config.yaml" },
+					" with memory limits and mount exclusions, and enables the systemd unit.",
+				],
+				build: linuxInstallCommand,
+			}),
+		],
+	},
+	{
+		tool: "macos",
+		steps: [
+			commandStep({
+				id: "host-macos",
+				title: "Install and start launchd agent",
+				hint: ["Installs the collector binary and registers a background LaunchAgent."],
+				build: macosInstallCommand,
+			}),
+		],
+	},
+	{
+		tool: "windows",
+		steps: [
+			commandStep({
+				id: "host-windows",
+				title: "Install and start Windows Service (PowerShell as Administrator)",
+				hint: [
+					"Installs ",
+					{ code: "otelcol-contrib" },
+					" and registers the Maple Agent Windows service.",
+				],
+				build: windowsInstallCommand,
+			}),
+		],
+	},
 	{
 		tool: "host",
 		steps: [
@@ -296,7 +424,9 @@ export const HOST_RECIPES: ReadonlyArray<InstallRecipe> = [
 				hint: [
 					"Install the OpenTelemetry Collector Contrib distribution, ",
 					{ code: "otelcol-contrib" },
-					", first. This is its config.",
+					", first. Includes ",
+					{ code: "memory_limiter" },
+					", cloud metadata detection, and loopback/tmpfs exclusions.",
 				],
 			}),
 			commandStep({ id: "host", title: "Start the collector", build: hostCommand }),

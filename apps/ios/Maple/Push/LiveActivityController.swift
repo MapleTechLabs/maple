@@ -42,10 +42,24 @@ final class LiveActivityController {
 
 	struct Context {
 		var api: any MapleAPI
-		var organizationId: String
+		/// Nil after a headless launch with no remembered organization. Each
+		/// activity names its own, so nothing sent depends on this.
+		var organizationId: String?
 	}
 
 	private init() {}
+
+	/// Called from `MapleApp.init`, so a launch with no view tree still observes.
+	/// A push-to-start wakes the app in the background to hand over the new
+	/// card's update token; with only `configure` (which runs in `MainTabView`)
+	/// that token reached the server only once someone opened the app, so the
+	/// resolve had nothing to end and the card stayed until swiped away.
+	func bootstrap(api: any MapleAPI, organizationId: String?) {
+		// The view tree always knows better; this only ever fills a gap.
+		guard context == nil else { return }
+		context = Context(api: api, organizationId: organizationId)
+		startObserving()
+	}
 
 	/// Called once the app knows who is signed in. The observation tasks are
 	/// started on the first call and left running: activities outlive any one
@@ -294,7 +308,8 @@ final class LiveActivityController {
 	/// freezing on the numbers it started with. It fails silently by design, so
 	/// the span is the only place that failure is ever recorded.
 	private func submit(activityId: String, incidentId: String, organizationId: String?, pushToken: String) async {
-		guard let context, let deviceToken = PushRegistrar.shared.deviceToken else { return }
+		// Awaited: a background launch asks APNs again, so the token is not there yet.
+		guard let context, let deviceToken = await PushRegistrar.shared.awaitDeviceToken() else { return }
 		let api = Self.api(context.api, for: organizationId)
 		await Telemetry.span(
 			Telemetry.Name.liveActivitySubmit,
@@ -339,7 +354,7 @@ final class LiveActivityController {
 	}
 
 	private func forget(activityId: String, incidentId: String, organizationId: String?) async {
-		if let context, let deviceToken = PushRegistrar.shared.deviceToken {
+		if let context, let deviceToken = await PushRegistrar.shared.awaitDeviceToken() {
 			let api = Self.api(context.api, for: organizationId)
 			await Telemetry.span(
 				Telemetry.Name.liveActivityEnd,

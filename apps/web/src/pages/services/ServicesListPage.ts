@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/services`: the services list. One instance per org; search changes arrive as props. */
+import { setupPromptLayers } from "../../kit/SetupPrompt"
 import { Component, Subscription } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import { MAPLE_SERVICES_NAMESPACE } from "@maple/domain/uptime"
@@ -489,6 +490,7 @@ const TableArea = (h: H, props: ServicesListProps, model: Model, queries: Querie
 			const ctx = stableContext({
 				search: props.search,
 				orgId: props.context.orgId,
+				isMobile: props.media.isMobile,
 				nowMs: shownNowOf(queries),
 				timeZone: props.context.timeZone,
 				summary,
@@ -765,6 +767,7 @@ export const servicesListLayers = [
 	RefreshServices.layer,
 	RefreshServicesAnomalies.layer,
 	RetryServicesFacets.layer,
+	...setupPromptLayers,
 	...appRequestsLayer,
 ]
 

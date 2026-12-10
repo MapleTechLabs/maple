@@ -9,6 +9,7 @@ import {
 	containerCountersSummaryQuery,
 	containerGaugeTimeseriesQuery,
 	containerSumTimeseriesQuery,
+	containerCounterRateTimeseriesQuery,
 	containerFacetsQuery,
 } from "./containers"
 import { OrgId } from "@maple/domain"
@@ -245,9 +246,9 @@ describe("containerSumTimeseriesQuery", () => {
 		expect(sql).not.toContain("sum(Value)")
 	})
 
-	it("groups block IO by the operation datapoint attribute", () => {
+	it("groups block IO by the operation datapoint attribute and computes reset-aware rates", () => {
 		const { sql } = compileUnsafe(
-			containerSumTimeseriesQuery({
+			containerCounterRateTimeseriesQuery({
 				containerName: "redis",
 				metricNames: ["container.blockio.io_service_bytes_recursive"],
 				groupByAttributeKey: "operation",
@@ -255,7 +256,9 @@ describe("containerSumTimeseriesQuery", () => {
 			baseParams,
 		)
 		expect(sql).toContain("Attributes['operation']")
+		expect(sql).toContain("lagInFrame")
 		expect(sql).toContain("GROUP BY bucket, attributeValue")
+		expect(sql).toContain("ifNull(ifNotFinite(sum(series_rates.rate), 0), 0) AS sumValue")
 	})
 })
 

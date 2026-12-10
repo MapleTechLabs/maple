@@ -803,8 +803,11 @@ pub(crate) async fn resolve_grpc_ingest_key(
     state: &AppState,
     headers: &HeaderMap,
 ) -> Result<ResolvedIngestKey, tonic::Status> {
-    let token = extract_ingest_key(headers)
-        .ok_or_else(|| tonic::Status::unauthenticated("Missing ingest key"))?;
+    let token = extract_ingest_key(headers).ok_or_else(|| {
+        tonic::Status::unauthenticated(
+            "Missing ingest key: pass 'x-maple-ingest-key: <key>' or 'authorization: Bearer <key>'.",
+        )
+    })?;
 
     if is_sentinel_token(&token) {
         return Ok(ResolvedIngestKey {

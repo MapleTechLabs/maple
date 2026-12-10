@@ -86,4 +86,26 @@ describe("SyncConfig", () => {
 			assert.isTrue(Exit.isSuccess(exit))
 		}),
 	)
+
+	it.effect("trims MAPLE_AUTH_MODE and defaults blank to self_hosted", () =>
+		Effect.gen(function* () {
+			const clerk = yield* build({ MAPLE_AUTH_MODE: "  CLERK  ", CLERK_SECRET_KEY: "sk_test_1" })
+			assert.isTrue(Exit.isSuccess(clerk))
+			if (Exit.isSuccess(clerk)) assert.strictEqual(clerk.value.MAPLE_AUTH_MODE, "clerk")
+
+			const blank = yield* build({ ...SELF_HOSTED, MAPLE_AUTH_MODE: "   " })
+			assert.isTrue(Exit.isSuccess(blank))
+			if (Exit.isSuccess(blank)) assert.strictEqual(blank.value.MAPLE_AUTH_MODE, "self_hosted")
+		}),
+	)
+
+	it.effect("fails at boot on an unknown non-empty MAPLE_AUTH_MODE", () =>
+		Effect.gen(function* () {
+			const typo = yield* build({ ...SELF_HOSTED, MAPLE_AUTH_MODE: "clrek" })
+			assert.isTrue(Exit.isFailure(typo))
+
+			const hyphenated = yield* build({ ...SELF_HOSTED, MAPLE_AUTH_MODE: "self-hosted" })
+			assert.isTrue(Exit.isFailure(hyphenated))
+		}),
+	)
 })

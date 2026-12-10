@@ -80,6 +80,8 @@ enum WidgetRefreshScheduler {
 		nonisolated(unsafe) let task = task
 		let work = Task { @MainActor in
 			await WidgetPublisher.shared.refresh(trigger: .background, force: true)
+			// Lock Screen cards whose end push never arrived: re-read each incident.
+			await LiveActivityController.shared.refreshRunningActivities()
 			task.setTaskCompleted(success: true)
 		}
 

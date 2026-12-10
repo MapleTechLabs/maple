@@ -9,6 +9,7 @@ import {
 	ApplyClickHouseSchema,
 	DataPlatformTab,
 	DisconnectClickHouse,
+	DownloadCollectorConfig,
 	RefreshDataPlatform,
 	SaveClickHouseConnection,
 	WaitStartingHandoff,
@@ -28,6 +29,7 @@ const connected = (status = fx.applyStatus()) =>
 		s.loaded("settings", fx.clickHouseSettings())
 		s.loaded("diff", fx.schemaDiff())
 		s.loaded("applyStatus", status)
+		s.loaded("collectorConfig", fx.collectorConfig())
 		s.loaded("usage", fx.usageTotals())
 		return s
 	})
@@ -49,7 +51,9 @@ describe("Data platform tab", () => {
 			Effect.gen(function* () {
 				const s = yield* connected()
 				s.send(Msg.ChangedConnection({ field: "database", value: " maple_prod " }))
+				s.send(Msg.ChangedConnection({ field: "accessClientId", value: " cf-id.access " }))
 				s.send(Msg.ChangedPassword({ value: "hunter2" }))
+				s.send(Msg.ChangedAccessClientSecret({ value: "cf-secret" }))
 				s.send(Msg.ClickedSave()).expectExact(SaveClickHouseConnection)
 				expect(argsOf(s)).toMatchObject({
 					request: {
@@ -57,14 +61,27 @@ describe("Data platform tab", () => {
 						user: "maple_writer",
 						database: "maple_prod",
 						password: "hunter2",
+						accessClientId: "cf-id.access",
+						accessClientSecret: "cf-secret",
 					},
 				})
 				s.resolve(SaveClickHouseConnection, Msg.SavedConnection())
 				expect(s.model.password).toBe("")
+				expect(s.model.accessClientSecret).toBe("")
 				expect(s.model.draft?.database).toBe("maple_prod")
-				expect(argsOf(s)).toEqual({ reads: ["settings", "diff"] })
+				expect(argsOf(s)).toEqual({ reads: ["settings", "diff", "collectorConfig"] })
 				s.resolve(RefreshDataPlatform, Component.noop)
 				s.resolve(ShowToast, Component.noop)
+			}),
+		))
+
+	it("downloads the collector YAML when requested", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* connected()
+				s.send(Msg.ClickedDownloadCollectorConfig()).expectExact(DownloadCollectorConfig)
+				expect(argsOf(s)).toEqual({ yaml: fx.collectorConfig().yaml })
+				s.resolve(DownloadCollectorConfig, Component.noop)
 			}),
 		))
 

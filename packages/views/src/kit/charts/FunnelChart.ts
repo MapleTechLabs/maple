@@ -73,7 +73,7 @@ const LegendRow = <M>(
 						.on("pointerenter", onMessage(enterGroup(entry.name)))
 						.on("pointerleave", onMessage(leaveGroup()))
 						.children(
-							Swatch(h, { color: entry.color }),
+							Swatch(h, { color: entry.color, round: true, className: "size-1.5" }),
 							Typography(h, { truncate: true }).children(entry.name),
 						),
 				),
@@ -94,7 +94,7 @@ const StageNumbers = <M>(
 		const hovered = found.value
 		return [
 			h.span.attrs({
-				class: "mr-1 inline-block size-2 rounded-xs align-middle",
+				class: "mr-1 inline-block size-1.5 rounded-full align-middle",
 				style: styleText({ "background-color": hovered.color }),
 			}),
 			Typography(h, { tone: "soft" }).children(fmtValue(hovered.value, flags.unit)),
@@ -116,12 +116,12 @@ const StageNumbers = <M>(
 
 const BarFill = <M>(h: Html.H<M>, widthPct: number, color: string, opacity: number) =>
 	h.div.attrs({
-		class: barFillClass(),
+		class: cn(barFillClass(), "rounded-sm"),
 		style: styleText({
 			width: `${widthPct * 100}%`,
 			"background-color": color,
 			opacity: String(opacity),
-			transition: "opacity 140ms ease, width 220ms ease",
+			transition: "opacity 150ms ease, width 220ms ease",
 		}),
 	})
 
@@ -139,7 +139,7 @@ const GroupBars = <M>(
 			Arr.map(stage.groups, (group) =>
 				h.div
 					.attrs({
-						class: "relative h-1.5 w-full overflow-hidden rounded-xs bg-foreground/5",
+						class: "relative h-1.5 w-full overflow-hidden rounded-sm bg-foreground/[0.06]",
 						title: `${group.name} · ${fmtValue(group.value, unit)}`,
 					})
 					.on("pointerenter", onMessage(enterGroup(group.name)))
@@ -158,10 +158,10 @@ const GroupBars = <M>(
 const StageBar = <M>(h: Html.H<M>, stage: Stage, fade: number, height: number, isSingleHue: boolean) =>
 	h.div
 		.attrs({
-			class: "relative w-full overflow-hidden rounded-xs bg-foreground/5",
+			class: "relative w-full shrink-0 overflow-hidden rounded-sm bg-foreground/[0.06]",
 			style: styleText({ height: `${height}px` }),
 		})
-		.children(BarFill(h, stage.widthPct, isSingleHue ? "var(--chart-2)" : stage.color, fade))
+		.children(BarFill(h, stage.widthPct, isSingleHue ? "var(--primary)" : stage.color, fade))
 
 export const FunnelChart = <M>(h: Html.H<M>, options: ChartViewOptions<M> & FunnelChartInputs) => {
 	const { model, onMessage } = options
@@ -183,7 +183,7 @@ export const FunnelChart = <M>(h: Html.H<M>, options: ChartViewOptions<M> & Funn
 	return h.div
 		.attrs({
 			class: cn(
-				"flex h-full w-full flex-col gap-1.5 overflow-hidden px-1 select-none",
+				"flex h-full w-full flex-col overflow-hidden px-1 select-none",
 				truncated ? "justify-start" : "justify-center",
 				options.className,
 			),
@@ -195,8 +195,16 @@ export const FunnelChart = <M>(h: Html.H<M>, options: ChartViewOptions<M> & Funn
 			isGrouped && LegendRow(h, legend, hoverGroup, onMessage),
 			Arr.map(visible, (stage, i) => {
 				const key = String(i)
-				const fade = hover !== null && hover !== key ? 0.55 : 1
-				return VStack(h, { gap: "0.5", justify: "center", className: "min-h-0" })
+				const isHovered = hover === key
+				const fade = hover !== null && !isHovered ? 0.55 : 1
+				return VStack(h, {
+					gap: "1",
+					justify: "center",
+					className: cn(
+						"-mx-1.5 shrink-0 rounded-sm px-1.5 py-0.5",
+						isHovered && "bg-foreground/[0.04]",
+					),
+				})
 					.attr("style", styleText({ "min-height": `${FUNNEL_ROW_MIN_H}px` }))
 					.on("pointerenter", onMessage(Message.EnteredLegendItem({ key })))
 					.children(
@@ -212,7 +220,9 @@ export const FunnelChart = <M>(h: Html.H<M>, options: ChartViewOptions<M> & Funn
 										"truncate",
 										stage.unnamed
 											? typographyClass({ tone: "muted", className: "italic" })
-											: "text-foreground-soft",
+											: isHovered
+												? "text-foreground"
+												: "text-foreground-soft",
 									),
 									title: stage.name,
 								})

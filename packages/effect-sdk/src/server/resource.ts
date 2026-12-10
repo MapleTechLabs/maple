@@ -232,6 +232,8 @@ export const resolveResourceFromEnv = (
 		stringOrUndefined(env.MAPLE_ENVIRONMENT) ??
 		stringOrUndefined(env.RAILWAY_ENVIRONMENT_NAME) ??
 		stringOrUndefined(env.DEPLOYMENT_ENV) ??
+		stringOrUndefined(env.VERCEL_ENV) ??
+		stringOrUndefined(env.NODE_ENV) ??
 		"development"
 
 	const serviceName =
