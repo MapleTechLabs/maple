@@ -9,12 +9,14 @@ import {
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertIncidentEvents, AlertIncidents, type AlertIncidentRow, AlertRuleStates } from "@maple/db/tables"
-import { Array as Arr, Effect, HashSet, Metric, Schema } from "effect"
+import { Array as Arr, Effect, Exit, HashSet, Metric, Schema } from "effect"
 import * as AlertingMetrics from "@maple/backend/observability/AlertingMetrics"
 import type { DatabaseApi } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { resolveForAlertIncident } from "@maple/backend/services/status-pages/auto-incidents"
 import { closeSignalEpisodes } from "./alert-flow-routing"
+import { IncidentResolvedDeferred } from "./alert-flow-workflow"
+import { completeFlowDeferred } from "./pg-workflow-engine"
 import { makePersistenceError } from "./alert-persistence"
 import type { IncidentPushBudget } from "./alert-push-budget"
 import type { AlertIncidentActor } from "./AlertIncidentAckService"
@@ -274,6 +276,15 @@ export const makeAlertIncidentResolution = (options: {
 									),
 								)
 						if (owed.length > 0) yield* insertIncidentDeliveries(db, owed)
+						if (incident.flowRunId !== null) {
+							yield* completeFlowDeferred(db, {
+								orgId,
+								runId: incident.flowRunId,
+								deferred: IncidentResolvedDeferred,
+								exit: Exit.succeed({ resolvedAtMs: timestamp }),
+								nowMs: timestamp,
+							})
+						}
 					}
 					return rows
 				}),

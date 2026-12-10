@@ -11,14 +11,17 @@ import {
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertFlowRuns, AlertFlowRunSteps, AlertIncidents, type AlertIncidentRow } from "@maple/db/tables"
-import { Array as Arr, Effect, Metric, Schema } from "effect"
+import type { MapleDbError } from "@maple/db/client"
+import { Array as Arr, Effect, Metric, Option, Schema } from "effect"
 import * as AlertingMetrics from "@maple/backend/observability/AlertingMetrics"
 import type { DatabaseApi } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import {
 	openForFlowComponent,
 	resolveForAlertIncident,
+	type FlowComponentOutcome,
 } from "@maple/backend/services/status-pages/auto-incidents"
+import { WorkflowActivityCommitter } from "./pg-workflow-engine"
 import { loadEscalationChain, startEscalationRun } from "./alert-escalation-runs"
 import { makePersistenceError } from "./alert-persistence"
 import { firstMatchingSilence, selectActiveSilences } from "./alert-silence-store"
@@ -43,6 +46,11 @@ export interface AlertFlowActInput {
 	readonly runId: AlertFlowRunId
 	/** The node acting: each node acts at most once per run, however often its tick is retried. */
 	readonly nodeId: string
+	/**
+	 * Optional phase-scoped idempotency key when a shared node runs in a lifecycle phase
+	 * (`lifecycle:<eventId>:<nodeId>`). Defaults to `nodeId`.
+	 */
+	readonly idempotencyKey?: string
 	/** The runner's claim on the run: the act commits only while it still holds it. */
 	readonly attempt: number
 	readonly triggerRuleId: AlertRuleId
@@ -162,10 +170,6 @@ export const makeAlertFlowActions = (options: {
 		})
 		const ruleRow = yield* requireRuleRow(input.orgId, input.triggerRuleId)
 		const normalized = yield* normalizeRuleRow(ruleRow)
-		const { incident, isNew } = yield* flowIncident(input, normalized)
-		// A path off a resolved incident (an on-resolve notify) tells destinations it resolved,
-		// and starts no chain.
-		const isResolved = incident.status !== "open"
 		const rule: NormalizedRule = {
 			...ruleAtSeverity(normalized, input.severity),
 			name: input.flowName,
@@ -177,125 +181,301 @@ export const makeAlertFlowActions = (options: {
 			value: input.value,
 		}
 		const silence = yield* findActiveSilence(input.orgId, rule, input.groupKey, null, input.nowMs)
-		const prepared =
-			action.kind === "status_page"
-				? null
-				: yield* prepareIncidentNotification(
-						input.orgId,
-						rule,
-						incident,
-						evaluation,
-						isResolved ? "resolve" : "trigger",
-						input.nowMs,
-						silence?.id ?? null,
-						action.kind === "page",
-					)
-		const chain =
-			action.kind === "page" && !isResolved
-				? yield* dbExecute((db) => loadEscalationChain(db, input.orgId, action.chainId))
-				: null
-		const deliveries = prepared?.deliveries ?? []
-		const outcome = yield* dbExecute((db) =>
-			db.transaction(
-				Effect.gen(function* () {
-					// Locks the run: a tick whose claim lapsed acts on a run another tick now holds
-					// at most after that tick commits, and then finds the attempt moved and stops.
-					const held = yield* db.run(
-						PG.from(AlertFlowRuns)
-							.select("id")
-							.where(($) => [
-								$.id.eq(input.runId),
-								$.attempt.eq(input.attempt),
-								$.status.in_("running", "incident_open"),
-							])
-							.forUpdate(),
-					)
-					if (held.length === 0)
-						return yield* new AlertPersistenceError({
-							message: "The alert flow run's claim lapsed",
-						})
-					// A node that already acted (a retried tick) acts no more; two notify nodes to one
-					// destination each send.
-					const acted = yield* db.run(
-						PG.from(AlertFlowRunSteps)
-							.select("outputJson")
-							.where(($) => [
-								$.runId.eq(input.runId),
-								$.nodeId.eq(input.nodeId),
-								$.outcome.eq("sent"),
-							])
-							.limit(1),
-					)
-					// A retried notify reports what its first attempt queued, so "reached nobody" holds.
-					const prior = acted[0]
-					if (prior !== undefined) {
-						const queued = prior.outputJson?.["queued"]
-						return typeof queued === "number" ? { count: queued, statusPage: null } : null
-					}
-					if (isNew)
-						yield* db.run(PG.insertInto(AlertIncidents).values(incident).onConflictDoNothing())
-					yield* insertIncidentDeliveries(
-						db,
-						Arr.map(deliveries, (delivery) => ({ ...delivery, keySuffix: input.nodeId })),
-					)
-					if (chain !== null && prepared?.payload != null)
-						yield* startEscalationRun(db, {
-							// Two Page nodes in one run each page their own chain.
-							supersede: false,
-							id: decodeAlertEscalationRunIdSync(makeUuid()),
-							orgId: input.orgId,
-							incidentId: incident.id,
-							chain,
-							severity: input.severity,
-							payload: prepared.payload,
-							nowMs: input.nowMs,
-						})
-					const shown =
-						action.kind === "status_page"
-							? yield* openForFlowComponent(db, {
-									orgId: input.orgId,
-									alertIncidentId: incident.id,
-									pageId: action.pageId,
-									componentId: action.componentId,
-									status: action.status,
-									at: input.nowMs,
+		const committer = yield* Effect.serviceOption(WorkflowActivityCommitter)
+
+		type FlowActTxOutcome =
+			| { readonly _tag: "Adopted"; readonly incident: AlertIncidentRow }
+			| {
+					readonly _tag: "AlreadyActed"
+					readonly incidentId: AlertIncidentId
+					readonly count: number | null
+					readonly statusPage: FlowComponentOutcome | null
+			  }
+			| {
+					readonly _tag: "Acted"
+					readonly incidentId: AlertIncidentId
+					readonly count: number
+					readonly statusPage: FlowComponentOutcome | null
+					readonly insertedNew: boolean
+			  }
+
+		const executeWithIncident = (
+			incident: AlertIncidentRow,
+			isNew: boolean,
+		): Effect.Effect<FlowActTxOutcome, AlertPersistenceError> =>
+			Effect.gen(function* () {
+				// A path off a resolved incident (an on-resolve notify) tells destinations it resolved,
+				// and starts no chain.
+				const isResolved = incident.status !== "open"
+				const prepared =
+					action.kind === "status_page"
+						? null
+						: yield* prepareIncidentNotification(
+								input.orgId,
+								rule,
+								incident,
+								evaluation,
+								isResolved ? "resolve" : "trigger",
+								input.nowMs,
+								silence?.id ?? null,
+								action.kind === "page",
+							)
+				const chain =
+					action.kind === "page" && !isResolved
+						? yield* dbExecute((db) => loadEscalationChain(db, input.orgId, action.chainId))
+						: null
+				const deliveries = prepared?.deliveries ?? []
+				const deliveryKeySuffix = input.idempotencyKey ?? input.nodeId
+				const isPhaseScopedReplay =
+					input.idempotencyKey !== undefined && input.idempotencyKey !== input.nodeId
+				const txOutcome = yield* dbExecute((db) =>
+					db.transaction(
+						Effect.gen(function* (): Effect.fn.Return<
+							FlowActTxOutcome,
+							AlertPersistenceError | MapleDbError
+						> {
+							let statusPageSkippedResolved = false
+							if (!isNew) {
+								// Lock the alert incident BEFORE locking the flow run so every action matches
+								// `closeIncident`'s incident -> flow_run lock order and never AB-BA deadlocks.
+								const currentIncident = yield* db.run(
+									PG.from(AlertIncidents)
+										.select()
+										.where(($) => [$.orgId.eq(input.orgId), $.id.eq(incident.id)])
+										.forUpdate()
+										.limit(1),
+								)
+								const latest = currentIncident[0]
+								if (action.kind === "status_page") {
+									if (latest?.status !== "open") {
+										statusPageSkippedResolved = true
+									}
+								} else if (
+									latest !== undefined &&
+									(latest.status !== "open") !== isResolved
+								) {
+									// Incident status flipped while we prepared the notification payload:
+									// adopt the refreshed row so we re-prepare with the current status.
+									return { _tag: "Adopted", incident: latest }
+								}
+							}
+							// Locks the run: a tick whose claim lapsed acts on a run another tick now holds
+							// at most after that tick commits, and then finds the attempt moved and stops.
+							const held = yield* db.run(
+								PG.from(AlertFlowRuns)
+									.select("id")
+									.where(($) => [
+										$.id.eq(input.runId),
+										$.attempt.eq(input.attempt),
+										$.status.in_("running", "incident_open"),
+									])
+									.forUpdate(),
+							)
+							if (held.length === 0)
+								return yield* new AlertPersistenceError({
+									message: "The alert flow run's claim lapsed",
 								})
-							: null
-					const wrote = shown === "created" || shown === "attached" ? 1 : 0
-					const count = deliveries.length + (chain === null ? 0 : 1) + wrote
-					// The marker the check above reads, in the act's own transaction.
-					yield* db.run(
-						PG.insertInto(AlertFlowRunSteps)
-							.values({
-								orgId: input.orgId,
-								runId: input.runId,
-								nodeId: input.nodeId,
-								port: "out",
-								outcome: "sent",
-								detail: null,
-								outputJson: action.kind === "notify" ? { queued: count } : null,
-								startedAt: input.nowMs,
-								endedAt: input.nowMs,
-							})
-							.onConflictDoUpdate({
-								target: ["runId", "nodeId"],
-								set: {
-									port: "out",
-									outcome: "sent",
-									outputJson: action.kind === "notify" ? { queued: count } : null,
-									endedAt: input.nowMs,
-								},
-							}),
-					)
-					return { count, statusPage: shown }
-				}),
-			),
-		)
-		if (isNew) yield* Metric.update(AlertingMetrics.incidentsOpenedTotal, 1)
+							// A node that already acted (a retried tick) acts no more; two notify nodes to one
+							// destination each send. For phase-scoped v2 lifecycle executions of a shared node,
+							// `alert_flow_activities` (keyed by phase-prefixed activity name) guards retries.
+							const acted = isPhaseScopedReplay
+								? []
+								: yield* db.run(
+										PG.from(AlertFlowRunSteps)
+											.select("outcome", "outputJson")
+											.where(($) => [
+												$.runId.eq(input.runId),
+												$.nodeId.eq(input.nodeId),
+												$.outcome.in_("sent", "failed", "passed"),
+											])
+											.limit(1),
+									)
+							// A retried notify reports what its first attempt queued, so "reached nobody" holds.
+							const prior = acted[0]
+							if (prior !== undefined) {
+								const queued = prior.outputJson?.["queued"]
+								const priorStatusPage = prior.outputJson?.["statusPage"]
+								const statusPage: FlowComponentOutcome | null =
+									priorStatusPage === "created" ||
+									priorStatusPage === "attached" ||
+									priorStatusPage === "unchanged" ||
+									priorStatusPage === "missing"
+										? priorStatusPage
+										: null
+								const existingIncident = yield* db.run(
+									PG.from(AlertIncidents)
+										.select("id")
+										.where(($) => [$.orgId.eq(input.orgId), $.flowRunId.eq(input.runId)])
+										.limit(1),
+								)
+								const incidentId = existingIncident[0]?.id ?? incident.id
+								return {
+									_tag: "AlreadyActed",
+									incidentId,
+									count:
+										typeof queued === "number" ? queued : statusPage !== null ? 0 : null,
+									statusPage,
+								}
+							}
+							// Re-check inside the run lock so two parallel acts never emit payloads referencing
+							// different incident IDs: if a sibling already created the incident, exit cleanly
+							// and re-prepare notification/escalation payloads with the adopted incident.
+							let insertedNew = false
+							if (isNew) {
+								const existingInsideLock = yield* db.run(
+									PG.from(AlertIncidents)
+										.select()
+										.where(($) => [$.orgId.eq(input.orgId), $.flowRunId.eq(input.runId)])
+										.limit(1),
+								)
+								if (existingInsideLock[0] !== undefined) {
+									return { _tag: "Adopted", incident: existingInsideLock[0] }
+								}
+								yield* db.run(
+									PG.insertInto(AlertIncidents).values(incident).onConflictDoNothing(),
+								)
+								insertedNew = true
+							}
+							// Persist incidentId + acted on the run in the same transaction so a cancelled/stopped
+							// run can never orphan the incident it opened.
+							yield* db.run(
+								PG.update(AlertFlowRuns)
+									.set({
+										incidentId: incident.id,
+										acted: true,
+										updatedAt: input.nowMs,
+									})
+									.where(($) => [$.id.eq(input.runId), $.attempt.eq(input.attempt)]),
+							)
+							yield* insertIncidentDeliveries(
+								db,
+								Arr.map(deliveries, (delivery) => ({
+									...delivery,
+									incidentId: incident.id,
+									keySuffix: deliveryKeySuffix,
+								})),
+							)
+							if (chain !== null && prepared?.payload != null)
+								yield* startEscalationRun(db, {
+									// Two Page nodes in one run each page their own chain.
+									supersede: false,
+									id: decodeAlertEscalationRunIdSync(makeUuid()),
+									orgId: input.orgId,
+									incidentId: incident.id,
+									chain,
+									severity: input.severity,
+									payload: prepared.payload,
+									nowMs: input.nowMs,
+								})
+							let shown: FlowComponentOutcome | null = null
+							if (action.kind === "status_page") {
+								if (statusPageSkippedResolved) {
+									shown = "unchanged"
+								} else {
+									shown = yield* openForFlowComponent(db, {
+										orgId: input.orgId,
+										alertIncidentId: incident.id,
+										pageId: action.pageId,
+										componentId: action.componentId,
+										status: action.status,
+										at: input.nowMs,
+									})
+								}
+							}
+							const wrote = shown === "created" || shown === "attached" ? 1 : 0
+							const count = deliveries.length + (chain === null ? 0 : 1) + wrote
+							const stepOutcome =
+								shown === "missing"
+									? ("failed" as const)
+									: shown === "unchanged"
+										? ("passed" as const)
+										: action.kind === "notify" && count === 0
+											? ("failed" as const)
+											: ("sent" as const)
+							const stepDetail =
+								shown === "missing"
+									? "status_page: the page or component no longer exists"
+									: action.kind === "notify" && count === 0
+										? "notify: no enabled destination to send to"
+										: statusPageSkippedResolved
+											? "status_page: the alert incident already resolved"
+											: shown === "unchanged"
+												? "status_page: the component is already on the incident"
+												: `${action.kind}: ${count} queued`
+							const stepOutput =
+								action.kind === "notify"
+									? { queued: count }
+									: shown !== null
+										? { statusPage: shown }
+										: null
+							// The marker the check above reads, in the act's own transaction.
+							yield* db.run(
+								PG.insertInto(AlertFlowRunSteps)
+									.values({
+										orgId: input.orgId,
+										runId: input.runId,
+										nodeId: input.nodeId,
+										port: "out",
+										outcome: stepOutcome,
+										detail: stepDetail,
+										outputJson: stepOutput,
+										startedAt: input.nowMs,
+										endedAt: input.nowMs,
+									})
+									.onConflictDoUpdate({
+										target: ["runId", "nodeId"],
+										set: {
+											port: "out",
+											outcome: stepOutcome,
+											detail: stepDetail,
+											outputJson: stepOutput,
+											endedAt: input.nowMs,
+										},
+									}),
+							)
+							if (Option.isSome(committer)) {
+								yield* committer.value.commitSuccessInTx(
+									db,
+									{
+										port: "out",
+										outcome: stepOutcome,
+										detail: stepDetail,
+										acted: true,
+										incidentId: incident.id,
+									},
+									input.nowMs,
+								)
+							}
+							return {
+								_tag: "Acted",
+								count,
+								statusPage: shown,
+								incidentId: incident.id,
+								insertedNew,
+							}
+						}),
+					),
+				)
+				if (txOutcome._tag === "Acted" && Option.isSome(committer)) {
+					committer.value.confirmCommitted()
+				}
+				return txOutcome
+			}).pipe(Effect.mapError(toFlowPersistenceError))
+
+		const initial = yield* flowIncident(input, normalized)
+		const first = yield* executeWithIncident(initial.incident, initial.isNew)
+		const outcome = first._tag === "Adopted" ? yield* executeWithIncident(first.incident, false) : first
+		if (outcome._tag === "Adopted") {
+			return yield* new AlertPersistenceError({
+				message: "Alert flow incident adoption did not converge",
+			})
+		}
+		if (outcome._tag === "Acted" && outcome.insertedNew)
+			yield* Metric.update(AlertingMetrics.incidentsOpenedTotal, 1)
 		return {
-			incidentId: incident.id,
-			queued: outcome === null ? null : outcome.count,
-			statusPage: outcome === null ? null : outcome.statusPage,
+			incidentId: outcome.incidentId,
+			queued: outcome.count,
+			statusPage: outcome.statusPage,
 		}
 	}, Effect.mapError(toFlowPersistenceError))
 
@@ -317,6 +497,25 @@ export const makeAlertFlowActions = (options: {
 				resolveForAlertIncident(db, { orgId, alertIncidentId: incidentId, at: timestamp }),
 			),
 		)
+	}, Effect.mapError(toFlowPersistenceError))
+
+	const flowResolveRun = Effect.fn("AlertsService.flowResolveRun")(function* (
+		orgId: OrgId,
+		runId: AlertFlowRunId,
+		note: string,
+	) {
+		// Select all incidents for this run regardless of status so retried cleanup still resolves
+		// linked status-page incidents if the alert incident itself was already marked resolved.
+		const incidents = yield* dbExecute((db) =>
+			db.run(
+				PG.from(AlertIncidents)
+					.select("id")
+					.where(($) => [$.orgId.eq(orgId), $.flowRunId.eq(runId)]),
+			),
+		)
+		yield* Effect.forEach(incidents, (row) => flowResolve(orgId, row.id, note), {
+			discard: true,
+		})
 	}, Effect.mapError(toFlowPersistenceError))
 
 	/** A gate's silence facts: any matching silence, and one written by a maintenance window. */
@@ -348,5 +547,5 @@ export const makeAlertFlowActions = (options: {
 		}
 	}, Effect.mapError(toFlowPersistenceError))
 
-	return { flowAct, flowResolve, flowSilenced } as const
+	return { flowAct, flowResolve, flowResolveRun, flowSilenced } as const
 }

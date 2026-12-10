@@ -50,6 +50,8 @@ export interface ChatSessionStub {
 		readonly tenant: ChatTurnTenantEncoded
 		/** Who is driving the turn, stated by whoever raised it. */
 		readonly origin: ChatTurnOrigin
+		/** When true, refuse starting a turn if `messageId` was already accepted in this session. */
+		readonly dedupeMessageId?: boolean
 	}) => Promise<
 		| {
 				cursor: number
@@ -62,6 +64,12 @@ export interface ChatSessionStub {
 				 * a replayed earlier one's. A caller that folds the whole transcript does not.
 				 */
 				turnMessageId: string
+				/**
+				 * True when `dedupeMessageId` matched an already-accepted user message in this session
+				 * so no second turn was started (distinct from `undefined`, which means another turn
+				 * currently holds the slot).
+				 */
+				readonly duplicate?: boolean
 		  }
 		| undefined
 	>
