@@ -12,6 +12,7 @@ import { ReconnectOrgCollections } from "../../../app-requests"
 import { EDITOR, IMPORTED, VIEW_NOW } from "../view-states"
 import type { ViewModel } from "./def"
 import { viewFixtureProps } from "./fixtures"
+import { MountLinkedZoom } from "@maple/views/kit/charts/LinkedCursor"
 import { MeasureViewGrid, ReadViewClock, ViewMessage } from "./messages"
 import { ReadShareOrigin, WriteBoardShare } from "./share-writes"
 import { ViewPageNoDeps } from "./ViewPage"
@@ -101,6 +102,7 @@ const drawn = (model: ViewModel, isSnapshot: boolean) =>
 		})
 		s.keepPending("themeColors").keepPending("chartRuntime").keepPending("shares")
 		s.expectMount(MeasureViewGrid())
+		s.expectMount(MountLinkedZoom({ timeZone: "UTC" }))
 		return s
 	})
 
