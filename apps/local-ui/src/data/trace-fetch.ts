@@ -4,7 +4,7 @@ import { LOCAL_ORG_ID } from "@maple/query-engine/local"
 import type { TraceData } from "@maple/views/traces/trace-data"
 import { buildTraceDetail } from "@maple/ui/lib/span-tree"
 import { DateTime, Effect, Option, Schema, Array as Arr } from "effect"
-import { queryRows } from "./local-query"
+import { queryFirstRow, queryRows } from "./local-query"
 
 // The trace detail query (the span panel reads through `TraceSource`), and the log
 // sheet's trace timeline (`LogSource.traceSpans`).
@@ -13,22 +13,43 @@ const decodeTraceId = Schema.decodeUnknownOption(TraceId)
 
 /**
  * The full span hierarchy, shaped like the trace views read it; none for a trace with no spans.
- * `narrowByTime` stays off: the trace-id lookup is cheaper than threading time bounds.
+ * `narrowByTime` stays off: the trace-id lookup is cheaper than threading time bounds. One
+ * sentinel row past the cap tells a truncated trace, whose stored spans are then counted.
  */
 export const fetchTrace = (traceId: string, apiBase: string) =>
-	Effect.map(
-		queryRows(CH.compile(CH.spanHierarchyQuery({ traceId }), { orgId: LOCAL_ORG_ID }), apiBase),
-		(rows): Option.Option<TraceData> => {
-			const detail = buildTraceDetail(
-				Arr.map(rows, (row) => ({ ...row, startTime: DateTime.formatIso(row.startTime) })),
-			)
-			if (detail.spans.length === 0) return Option.none()
-			return Option.map(decodeTraceId(traceId), (id) => ({
+	Effect.gen(function* () {
+		const read = yield* queryRows(
+			CH.compile(CH.spanHierarchyQuery({ traceId, limit: CH.SPAN_HIERARCHY_MAX_SPANS + 1 }), {
+				orgId: LOCAL_ORG_ID,
+			}),
+			apiBase,
+		)
+		const truncated = read.length > CH.SPAN_HIERARCHY_MAX_SPANS
+		const rows = Arr.take(read, CH.SPAN_HIERARCHY_MAX_SPANS)
+		// A failed count leaves the count unknown, not the trace.
+		const totalSpanCount = truncated
+			? yield* queryFirstRow(
+					CH.compile(CH.traceSpanCountQuery({ traceId }), { orgId: LOCAL_ORG_ID }),
+					apiBase,
+				).pipe(
+					Effect.map(Option.map((row) => row.spanCount)),
+					Effect.orElseSucceed(() => Option.none<number>()),
+				)
+			: Option.some(rows.length)
+		const detail = buildTraceDetail(
+			Arr.map(rows, (row) => ({ ...row, startTime: DateTime.formatIso(row.startTime) })),
+		)
+		if (detail.spans.length === 0) return Option.none<TraceData>()
+		return Option.map(
+			decodeTraceId(traceId),
+			(id): TraceData => ({
 				traceId: id,
 				spans: detail.spans,
 				rootSpans: detail.rootSpans,
 				totalDurationMs: detail.totalDurationMs,
 				traceStartTime: detail.traceStartTime,
-			}))
-		},
-	)
+				truncated,
+				totalSpanCount: Option.getOrUndefined(totalSpanCount),
+			}),
+		)
+	})

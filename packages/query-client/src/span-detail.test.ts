@@ -1,0 +1,80 @@
+import { describe, expect, it } from "vitest"
+import { parseSpanDetailFields, parseSpanLinks } from "./span-detail"
+
+const LINKED_TRACE = "f".repeat(32)
+
+const links = (overrides: Partial<Parameters<typeof parseSpanLinks>[0]> = {}) => ({
+	linksTraceId: JSON.stringify([LINKED_TRACE, "0".repeat(32)]),
+	linksSpanId: JSON.stringify(["a".repeat(16), "b".repeat(16)]),
+	linksTraceState: JSON.stringify(["vendor=1", ""]),
+	linksAttributes: JSON.stringify([{ "messaging.batch": "7" }, {}]),
+	...overrides,
+})
+
+describe("parseSpanLinks", () => {
+	it("zips the parallel arrays in stored order", () => {
+		expect(parseSpanLinks(links())).toEqual([
+			{
+				traceId: LINKED_TRACE,
+				spanId: "a".repeat(16),
+				traceState: "vendor=1",
+				attributes: { "messaging.batch": "7" },
+			},
+			{ traceId: "0".repeat(32), spanId: "b".repeat(16), traceState: "", attributes: {} },
+		])
+	})
+
+	it("tolerates shorter sibling arrays", () => {
+		const [first] = parseSpanLinks(
+			links({ linksTraceId: JSON.stringify([LINKED_TRACE]), linksTraceState: "[]", linksAttributes: "[]" }),
+		)
+		expect(first).toEqual({
+			traceId: LINKED_TRACE,
+			spanId: "a".repeat(16),
+			traceState: "",
+			attributes: {},
+		})
+	})
+
+	it("returns no links for undecodable input", () => {
+		expect(parseSpanLinks(links({ linksTraceId: "not json" }))).toEqual([])
+		expect(parseSpanLinks(links({ linksTraceId: "[]" }))).toEqual([])
+	})
+})
+
+describe("parseSpanDetailFields", () => {
+	it("decodes events, links, scope and sampling from one row", () => {
+		const fields = parseSpanDetailFields({
+			...links(),
+			spanStart: "2026-03-20 08:00:00.000000000",
+			eventsTimestamp: JSON.stringify(["2026-03-20 08:00:00.250000000"]),
+			eventsName: JSON.stringify(["exception"]),
+			eventsAttributes: JSON.stringify([{ "exception.type": "TypeError" }]),
+			traceState: "vendor=1",
+			sampleRate: 4,
+			resourceSchemaUrl: "https://opentelemetry.io/schemas/1.27.0",
+			scopeSchemaUrl: "https://opentelemetry.io/schemas/1.26.0",
+			scopeName: "@maple/http",
+			scopeVersion: "1.2.0",
+			scopeAttributes: JSON.stringify({ "scope.kind": "server" }),
+		})
+		expect(fields.events).toEqual([
+			{
+				name: "exception",
+				timestamp: "2026-03-20T08:00:00.250Z",
+				offsetMs: 250,
+				attributes: { "exception.type": "TypeError" },
+			},
+		])
+		expect(fields.links).toHaveLength(2)
+		expect(fields.scope).toEqual({
+			name: "@maple/http",
+			version: "1.2.0",
+			schemaUrl: "https://opentelemetry.io/schemas/1.26.0",
+			attributes: { "scope.kind": "server" },
+		})
+		expect(fields.traceState).toBe("vendor=1")
+		expect(fields.sampleRate).toBe(4)
+		expect(fields.resourceSchemaUrl).toBe("https://opentelemetry.io/schemas/1.27.0")
+	})
+})

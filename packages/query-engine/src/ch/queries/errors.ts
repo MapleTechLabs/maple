@@ -466,6 +466,28 @@ export function spanHierarchyQuery(opts: SpanHierarchyOpts) {
 	)
 }
 
+export interface TraceSpanCountOutput {
+	readonly spanCount: number
+}
+
+/**
+ * How many spans a trace stores, for a hierarchy read that hit `SPAN_HIERARCHY_MAX_SPANS`.
+ * Seeked like `spanHierarchyQuery` and reads only key columns, so it stays cheap on a
+ * trace too wide to return.
+ */
+export function traceSpanCountQuery(opts: Pick<SpanHierarchyOpts, "traceId" | "narrowByTime">) {
+	return from(Datasources.traces)
+		.select(() => ({ spanCount: CH.count() }))
+		.where(($) => [
+			$.TraceId.eq(opts.traceId),
+			$.OrgId.eq(orgIdParam),
+			inTraces((id) => id.eq(opts.traceId), opts.narrowByTime ? paramTraceWindow() : undefined),
+			CH.whenTrue(!!opts.narrowByTime, () => $.Timestamp.gte(param.dateTime("startTime"))),
+			CH.whenTrue(!!opts.narrowByTime, () => $.Timestamp.lte(param.dateTime("endTime"))),
+		])
+		.format("JSON")
+}
+
 export interface SpanDetailOpts {
 	traceId: string
 	spanId: string
@@ -482,7 +504,7 @@ export interface SpanDetailOutput {
 	readonly spanId: string
 	readonly parentSpanId: string
 	readonly spanName: string
-	/** The stored `SpanName`, before the HTTP display rewrite. Keys `spanEventsQuery`. */
+	/** The stored `SpanName`, before the HTTP display rewrite. */
 	readonly rawSpanName: string
 	readonly serviceName: string
 	readonly spanKind: string
@@ -492,13 +514,32 @@ export interface SpanDetailOutput {
 	readonly statusMessage: string
 	readonly spanAttributes: string
 	readonly resourceAttributes: string
+	/** W3C `tracestate` of the span's own context. */
+	readonly traceState: string
+	/** How many population spans this stored row stands for (1 when unsampled). */
+	readonly sampleRate: number
+	readonly resourceSchemaUrl: string
+	readonly scopeSchemaUrl: string
+	readonly scopeName: string
+	readonly scopeVersion: string
+	readonly scopeAttributes: string
+	/** The span's own start, rendered like the event timestamps so offsets keep ns precision. */
+	readonly spanStart: string
+	/** Parallel JSON arrays, one entry per event: zip with `parseSpanEvents`. */
+	readonly eventsTimestamp: string
+	readonly eventsName: string
+	readonly eventsAttributes: string
+	/** Parallel JSON arrays, one entry per link: zip with `parseSpanLinks`. */
+	readonly linksTraceId: string
+	readonly linksSpanId: string
+	readonly linksTraceState: string
+	readonly linksAttributes: string
 }
 
 /**
- * Point lookup for one span's full attribute maps, seeked through
- * `trace_index` like the hierarchy. Used by the trace
- * detail panel to lazily load the attributes the trimmed `spanHierarchyQuery`
- * intentionally omits.
+ * Point lookup for everything one span stores that the trimmed `spanHierarchyQuery`
+ * leaves out: the full attribute maps, its events and links, scope and sampling.
+ * Seeked through `trace_index` like the hierarchy, so the row is read once.
  */
 export function spanDetailQuery(opts: SpanDetailOpts) {
 	return from(Datasources.traces)
@@ -520,6 +561,21 @@ export function spanDetailQuery(opts: SpanDetailOpts) {
 			statusMessage: $.StatusMessage,
 			spanAttributes: CH.toJSONString($.SpanAttributes),
 			resourceAttributes: CH.toJSONString($.ResourceAttributes),
+			traceState: $.TraceState,
+			sampleRate: $.SampleRate,
+			resourceSchemaUrl: $.ResourceSchemaUrl,
+			scopeSchemaUrl: $.ScopeSchemaUrl,
+			scopeName: $.ScopeName,
+			scopeVersion: $.ScopeVersion,
+			scopeAttributes: CH.toJSONString($.ScopeAttributes),
+			spanStart: CH.toString_($.Timestamp),
+			eventsTimestamp: CH.toJSONString($.EventsTimestamp),
+			eventsName: CH.toJSONString($.EventsName),
+			eventsAttributes: CH.toJSONString($.EventsAttributes),
+			linksTraceId: CH.toJSONString($.LinksTraceId),
+			linksSpanId: CH.toJSONString($.LinksSpanId),
+			linksTraceState: CH.toJSONString($.LinksTraceState),
+			linksAttributes: CH.toJSONString($.LinksAttributes),
 		}))
 		.where(($) => [
 			$.TraceId.eq(opts.traceId),
@@ -528,48 +584,6 @@ export function spanDetailQuery(opts: SpanDetailOpts) {
 			inTraces((id) => id.eq(opts.traceId), opts.narrowByTime ? paramTraceWindow() : undefined),
 			CH.whenTrue(!!opts.narrowByTime, () => $.Timestamp.gte(param.dateTime("startTime"))),
 			CH.whenTrue(!!opts.narrowByTime, () => $.Timestamp.lte(param.dateTime("endTime"))),
-		])
-		.limit(1)
-		.format("JSON")
-}
-
-export interface SpanEventsOpts {
-	traceId: string
-	spanId: string
-	serviceName: string
-	/** The stored `SpanName` (`SpanDetailOutput.rawSpanName`), not the display name. */
-	spanName: string
-}
-
-export interface SpanEventsOutput {
-	/** The span's own start, rendered like the event timestamps so offsets keep ns precision. */
-	readonly spanStart: string
-	readonly eventsTimestamp: string
-	readonly eventsName: string
-	readonly eventsAttributes: string
-}
-
-/**
- * Events for one span. `traces` sorts by `(OrgId, ServiceName, 5-minute bucket,
- * TraceId)`, so the span's service, exact start second (`startTime` and `endTime`
- * one second apart) and trace id seek a handful of granules.
- */
-export function spanEventsQuery(opts: SpanEventsOpts) {
-	return from(Datasources.traces)
-		.select(($) => ({
-			spanStart: CH.toString_($.Timestamp),
-			eventsTimestamp: CH.toJSONString($.EventsTimestamp),
-			eventsName: CH.toJSONString($.EventsName),
-			eventsAttributes: CH.toJSONString($.EventsAttributes),
-		}))
-		.where(($) => [
-			$.OrgId.eq(orgIdParam),
-			$.ServiceName.eq(opts.serviceName),
-			$.SpanName.eq(opts.spanName),
-			$.Timestamp.gte(param.dateTime("startTime")),
-			$.Timestamp.lte(param.dateTime("endTime")),
-			$.TraceId.eq(opts.traceId),
-			$.SpanId.eq(opts.spanId),
 		])
 		.limit(1)
 		.format("JSON")
@@ -587,7 +601,7 @@ const notEmpty = defineCondFn<[CH.Expr<ReadonlyArray<string>>]>("notEmpty")
 
 /**
  * Event times and names for the spans of one trace that recorded any, for the
- * timeline markers. Attributes stay on `spanEventsQuery`, loaded per span.
+ * timeline markers. Attributes stay on `spanDetailQuery`, loaded per span.
  * Seeked through `trace_index`; the trace's own `startTime`/`endTime` window
  * also prunes partitions.
  */

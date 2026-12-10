@@ -60,11 +60,16 @@ const makeWarehouse = (rowsFor: (sql: string) => Effect.Effect<Rows, WarehouseCo
 	return { warehouse, statements }
 }
 
-/** Probes and hierarchy reads: the recent probe, the full probe, then the spans. */
+/**
+ * Probes and hierarchy reads: the recent probe, the full probe, then the spans. `nearProbe`
+ * answers the probe bounded on both sides (a caller window), `totalSpans` the count read.
+ */
 const traceWarehouse = (options: {
 	readonly recentProbe: Rows
 	readonly fullProbe: Rows
+	readonly nearProbe?: Rows
 	readonly spans: number
+	readonly totalSpans?: number
 }) =>
 	makeWarehouse((sql) => {
 		if (Str.includes("AS relationship")(sql)) {
@@ -74,8 +79,15 @@ const traceWarehouse = (options: {
 				),
 			)
 		}
+		if (Str.includes("AS spanCount")(sql)) {
+			return Effect.succeed([{ spanCount: options.totalSpans ?? options.spans }])
+		}
+		if (Str.includes("MinTimestamp <")(sql)) return Effect.succeed(options.nearProbe ?? [])
 		return Effect.succeed(Str.includes("MaxTimestamp >=")(sql) ? options.recentProbe : options.fullProbe)
 	})
+
+const hierarchyStatements = (statements: ReadonlyArray<string>) =>
+	Arr.filter(statements, (sql) => Str.includes("AS relationship")(sql))
 
 interface CacheCall {
 	readonly route: string
@@ -116,9 +128,57 @@ describe("makeDashboardReads.spanHierarchy", () => {
 				endTime: "2026-07-15 12:30:00",
 			})
 			expect(result.rows).toHaveLength(1)
+			expect(result.truncated).toBe(false)
+			expect(result.totalSpanCount).toBe(1)
 			expect(Arr.map(calls, (call) => call.route)).toEqual(["spanHierarchy"])
-			expect(statements).toHaveLength(1)
+			// The spans, and one index lookup that confirms the window holds the whole trace.
+			expect(statements).toHaveLength(2)
+			expect(hierarchyStatements(statements)).toHaveLength(1)
 			expect(hierarchyStatement(statements)).toContain("'2026-07-15 11:30:00'")
+		}),
+	)
+
+	it.effect("keeps the caller's window when the index holds the trace inside it", () =>
+		Effect.gen(function* () {
+			const { warehouse, statements } = traceWarehouse({
+				recentProbe: [],
+				fullProbe: [],
+				nearProbe: [probeRow("2026-07-15 11:45:00", "2026-07-15 12:20:00")],
+				spans: 1,
+			})
+			yield* makeDashboardReads({ warehouse, queryEngine: makeQueryEngine([]) }).spanHierarchy(tenant, {
+				traceId: TRACE_ID,
+				startTime: "2026-07-15 11:30:00",
+				endTime: "2026-07-15 12:30:00",
+			})
+			expect(statements).toHaveLength(2)
+			expect(hierarchyStatements(statements)).toHaveLength(1)
+		}),
+	)
+
+	it.effect("widens a caller window the trace runs past, to the trace's own bounds", () =>
+		Effect.gen(function* () {
+			yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe("2026-07-20T12:00:00Z")))
+			const bounds = [probeRow("2026-07-15 11:45:00", "2026-07-15 16:10:00")]
+			const { warehouse, statements } = traceWarehouse({
+				recentProbe: [],
+				fullProbe: bounds,
+				nearProbe: bounds,
+				spans: 1,
+			})
+			const result = yield* makeDashboardReads({
+				warehouse,
+				queryEngine: makeQueryEngine([]),
+			}).spanHierarchy(tenant, {
+				traceId: TRACE_ID,
+				startTime: "2026-07-15 11:30:00",
+				endTime: "2026-07-15 12:30:00",
+			})
+			expect(result.rows).toHaveLength(1)
+			const reads = hierarchyStatements(statements)
+			expect(reads).toHaveLength(2)
+			expect(reads[1]).toContain("'2026-07-15 10:45:00'")
+			expect(reads[1]).toContain("'2026-07-15 17:10:00'")
 		}),
 	)
 
@@ -183,6 +243,34 @@ describe("makeDashboardReads.spanHierarchy", () => {
 			expect(result.rows).toHaveLength(5000)
 			// No probe hit, so the read stays unbounded rather than guessing a window.
 			expect(hierarchyStatement(statements)).not.toContain("Timestamp >=")
+		}),
+	)
+
+	it.effect("counts the spans of a truncated trace, and only of a truncated one", () =>
+		Effect.gen(function* () {
+			const counted = (statements: ReadonlyArray<string>) =>
+				Arr.filter(statements, (sql) => Str.includes("AS spanCount")(sql))
+			const truncated = traceWarehouse({
+				recentProbe: [],
+				fullProbe: [],
+				spans: 5001,
+				totalSpans: 182_340,
+			})
+			const result = yield* makeDashboardReads({
+				warehouse: truncated.warehouse,
+				queryEngine: makeQueryEngine([]),
+			}).spanHierarchy(tenant, { traceId: TRACE_ID })
+			expect(result.totalSpanCount).toBe(182_340)
+			expect(counted(truncated.statements)).toHaveLength(1)
+
+			const whole = traceWarehouse({ recentProbe: [], fullProbe: [], spans: 5000 })
+			const complete = yield* makeDashboardReads({
+				warehouse: whole.warehouse,
+				queryEngine: makeQueryEngine([]),
+			}).spanHierarchy(tenant, { traceId: TRACE_ID })
+			expect(complete.truncated).toBe(false)
+			expect(complete.totalSpanCount).toBe(5000)
+			expect(counted(whole.statements)).toHaveLength(0)
 		}),
 	)
 

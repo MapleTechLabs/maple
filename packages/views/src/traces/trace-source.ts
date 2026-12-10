@@ -16,11 +16,39 @@ export const SpanEventData = Schema.Struct({
 })
 export type SpanEventData = typeof SpanEventData.Type
 
-/** The full attribute maps and events of one span (the trace tree carries trimmed maps). */
+/** `SpanLink` (`@maple/query-engine`): the span context a link points at, and its attributes. */
+export const SpanLinkData = Schema.Struct({
+	traceId: Schema.String,
+	spanId: Schema.String,
+	traceState: Schema.String,
+	attributes: Attributes,
+})
+export type SpanLinkData = typeof SpanLinkData.Type
+
+/** `SpanScope` (`@maple/query-engine`): the instrumentation library; fields are empty when unset. */
+export const SpanScopeData = Schema.Struct({
+	name: Schema.String,
+	version: Schema.String,
+	schemaUrl: Schema.String,
+	attributes: Attributes,
+})
+export type SpanScopeData = typeof SpanScopeData.Type
+
+/**
+ * The full attribute maps and events of one span (the trace tree carries trimmed maps), with
+ * its links, scope and sampling where the source reads them.
+ */
 export const SpanDetail = Schema.Struct({
 	spanAttributes: Attributes,
 	resourceAttributes: Attributes,
 	events: Schema.Array(SpanEventData),
+	links: Schema.optional(Schema.Array(SpanLinkData)),
+	scope: Schema.optional(SpanScopeData),
+	/** W3C `tracestate` of the span's own context. */
+	traceState: Schema.optional(Schema.String),
+	/** How many population spans the stored row stands for; 1 when unsampled. */
+	sampleRate: Schema.optional(Schema.Number),
+	resourceSchemaUrl: Schema.optional(Schema.String),
 })
 export type SpanDetail = typeof SpanDetail.Type
 

@@ -108,6 +108,11 @@ describe("compilePipeQuery", () => {
 		})
 	})
 
+	it("span_hierarchy reads one sentinel span past the cap, so its reader can tell truncation", () => {
+		const sql = compilePipeQuery("span_hierarchy", { ...baseParams(), trace_id: "abc" })!.sql
+		expect(sql).toContain("LIMIT 5001")
+	})
+
 	it("returns undefined for unknown pipes", () => {
 		const result = compilePipeQuery("nonexistent_pipe", baseParams())
 		expect(result).toBeUndefined()

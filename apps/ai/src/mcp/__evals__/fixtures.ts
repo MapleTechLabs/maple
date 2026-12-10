@@ -129,6 +129,25 @@ export const SPAN_DETAIL_TRACE_ID = "9c2f1e7a4b6d83f05e1a2c3d4e5f6071"
 export const SPAN_DETAIL_SPAN_ID = "c1c1c1c1c1c1c1c1"
 export const MISSING_SPAN_ID = "deadbeefdeadbeef"
 
+/** The rest of `spanDetailQuery`'s columns, for a span with no events, links or scope. */
+const BARE_SPAN_DETAIL = {
+	traceState: "",
+	sampleRate: 1,
+	resourceSchemaUrl: "",
+	scopeSchemaUrl: "",
+	scopeName: "",
+	scopeVersion: "",
+	scopeAttributes: "{}",
+	spanStart: "2026-06-02 10:00:00.000000000",
+	eventsTimestamp: "[]",
+	eventsName: "[]",
+	eventsAttributes: "[]",
+	linksTraceId: "[]",
+	linksSpanId: "[]",
+	linksTraceState: "[]",
+	linksAttributes: "[]",
+}
+
 /** One full-attribute row for `inspect_span` (shape: spanDetailQuery output). */
 export const makeSpanDetailRows = (): ReadonlyArray<Record<string, unknown>> => [
 	{
@@ -147,6 +166,7 @@ export const makeSpanDetailRows = (): ReadonlyArray<Record<string, unknown>> => 
 		statusMessage: "",
 		spanAttributes: JSON.stringify({ "http.method": "POST", "http.route": "/api/checkout" }),
 		resourceAttributes: JSON.stringify({ "service.name": FIXTURES.service }),
+		...BARE_SPAN_DETAIL,
 	},
 ]
 
@@ -206,6 +226,7 @@ export const makeAiSpanDetailRows = (
 		statusMessage: "",
 		spanAttributes: JSON.stringify(AI_SPAN_ATTRIBUTES),
 		resourceAttributes: JSON.stringify({ "service.name": FIXTURES.service }),
+		...BARE_SPAN_DETAIL,
 	},
 ]
 

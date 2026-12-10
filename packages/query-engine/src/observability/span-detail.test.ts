@@ -24,6 +24,21 @@ const detailRow = {
 	statusMessage: "",
 	spanAttributes: JSON.stringify({ "http.route": "/orders" }),
 	resourceAttributes: "{}",
+	traceState: "vendor=1",
+	sampleRate: 4,
+	resourceSchemaUrl: "https://opentelemetry.io/schemas/1.27.0",
+	scopeSchemaUrl: "",
+	scopeName: "@maple/http",
+	scopeVersion: "1.2.0",
+	scopeAttributes: "{}",
+	spanStart: "2026-03-20 08:00:00.123456789",
+	eventsTimestamp: JSON.stringify(["2026-03-20 08:00:00.133456789"]),
+	eventsName: JSON.stringify(["exception"]),
+	eventsAttributes: JSON.stringify([{ "exception.type": "TypeError" }]),
+	linksTraceId: JSON.stringify(["f".repeat(32)]),
+	linksSpanId: JSON.stringify(["a".repeat(16)]),
+	linksTraceState: JSON.stringify([""]),
+	linksAttributes: JSON.stringify([{ "messaging.batch": "7" }]),
 }
 
 const probeRow = {
@@ -280,6 +295,53 @@ describe("spanDetail", () => {
 				statusCode: "Unset",
 				statusMessage: "",
 			})
+		}),
+	)
+
+	it.effect("returns the span's events, links, scope and sampling from the same lookup", () =>
+		Effect.gen(function* () {
+			const sqls: string[] = []
+			const result = yield* run(sqls, undefined, { boundedHit: true })
+			// The locate probes, then one read of `traces`: no second query for the events.
+			assert.lengthOf(
+				Arr.filter(sqls, (sql) => !isProbe(sql)),
+				1,
+			)
+			assert.deepStrictEqual(result.events, [
+				{
+					name: "exception",
+					timestamp: "2026-03-20T08:00:00.133Z",
+					offsetMs: 10,
+					attributes: { "exception.type": "TypeError" },
+				},
+			])
+			assert.deepStrictEqual(result.links, [
+				{
+					traceId: "f".repeat(32),
+					spanId: "a".repeat(16),
+					traceState: "",
+					attributes: { "messaging.batch": "7" },
+				},
+			])
+			assert.deepStrictEqual(result.scope, {
+				name: "@maple/http",
+				version: "1.2.0",
+				schemaUrl: "",
+				attributes: {},
+			})
+			assert.strictEqual(result.traceState, "vendor=1")
+			assert.strictEqual(result.sampleRate, 4)
+			assert.strictEqual(result.resourceSchemaUrl, "https://opentelemetry.io/schemas/1.27.0")
+		}),
+	)
+
+	it.effect("leaves the detail fields off a span it did not find", () =>
+		Effect.gen(function* () {
+			const result = yield* run([], undefined, { indexed: false })
+			assert.isFalse(result.found)
+			assert.isUndefined(result.events)
+			assert.isUndefined(result.links)
+			assert.isUndefined(result.scope)
 		}),
 	)
 })

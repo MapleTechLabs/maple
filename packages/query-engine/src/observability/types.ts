@@ -97,10 +97,18 @@ export interface SpanNode {
 export interface InspectTraceOutput {
 	readonly traceId: TraceId
 	readonly serviceCount: number
+	/** Spans in `spans`: at most the 5,000 span cap, however many the trace stores. */
 	readonly spanCount: number
+	/** True when the trace stores more spans than the cap, so `spans` holds only the earliest. */
+	readonly truncated: boolean
+	/** Spans the trace stores. Absent when a truncated trace could not be counted. */
+	readonly totalSpanCount?: number
 	readonly rootDurationMs: number
 	readonly spans: ReadonlyArray<SpanNode>
-	/** The window the final read covered; `widened` when the first read found nothing. */
+	/**
+	 * The window the final read covered; `widened` when the hinted read found nothing or the
+	 * trace ran past the hint's window.
+	 */
 	readonly scanned?: { readonly startTime: string; readonly endTime: string; readonly widened: boolean }
 	readonly logs: ReadonlyArray<{
 		readonly timestamp: string

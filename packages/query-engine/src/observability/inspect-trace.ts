@@ -16,9 +16,10 @@ import type { InspectTraceOutput, SpanNode, TimeRange } from "./types"
 import { toLogEntry } from "./row-mappers"
 import { withKeyLogAttributes } from "./search-logs"
 import { parseProjectedAttributes } from "@maple/query-client"
-import { TRACE_LOOKUP_MAX_HOURS, locateTrace } from "./locate-trace"
+import { TRACE_LOOKUP_MAX_HOURS, locateTrace, traceBoundsWithin } from "./locate-trace"
+import * as CH from "../ch"
 
-import { formatWarehouseDateTime } from "../datetime"
+import { formatWarehouseDateTime, parseWarehouseDateTime } from "../datetime"
 const SKIP_ATTR_PREFIXES = ["http.request.header.", "http.response.header.", "signoz."]
 const SKIP_ATTR_KEYS = HashSet.fromIterable([
 	"http.request.method",
@@ -75,6 +76,8 @@ const DEFAULT_RANGE_HOURS = 1
 /** How far below a hint the trace index is searched when the hint misses. */
 const HINT_LOOKBACK_SLACK_HOURS = 24
 const HOUR_MS = 60 * 60 * 1000
+/** How far either side of a hinted window the index is checked for more of the trace. */
+const HINT_CHECK_REACH_MS = 24 * HOUR_MS
 
 interface QueryRange {
 	readonly start_time: string
@@ -148,9 +151,23 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 			}
 		})
 
-	// An explicit window is read as given. A hint reads the hour around it and locates the trace
-	// in `trace_index` only on a miss. Without either, the trace is located first: reading a
-	// default day of spans and logs to find it cost seconds on a busy org.
+	// Whether the index holds rows of the trace outside `range`, within a day either side of it.
+	const runsPast = (range: QueryRange) => {
+		const startMs = parseWarehouseDateTime(range.start_time)
+		const endMs = parseWarehouseDateTime(range.end_time)
+		return Effect.map(
+			traceBoundsWithin(traceId, {
+				startMs: startMs - HINT_CHECK_REACH_MS,
+				endMs: endMs + HINT_CHECK_REACH_MS,
+			}),
+			Option.exists((bounds) => bounds.startMs < startMs || bounds.endMs > endMs),
+		)
+	}
+
+	// An explicit window is read as given. A hint reads the hour around it; the trace is located
+	// in `trace_index` when that read misses, or when the index (checked beside the read, one
+	// probe) shows the trace ran past the hint's window. Without either, the trace is located
+	// first: reading a default day of spans and logs to find it cost seconds on a busy org.
 	const readWindow = Effect.gen(function* () {
 		if (options?.timeRange != null)
 			return yield* read(
@@ -159,17 +176,22 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 			)
 		if (hintMs === undefined)
 			return yield* locateThenRead(false, { result: NO_TRACE, scanned: { ...probed, widened: false } })
-		const first = yield* read(windowAround(hintMs, rangeHours), false)
-		return first.result[0].data.length > 0
-			? first
-			: yield* locateThenRead(true, { ...first, scanned: { ...probed, widened: true } })
+		const hinted = windowAround(hintMs, rangeHours)
+		const [first, extendsPast] = yield* Effect.all([read(hinted, false), runsPast(hinted)], {
+			concurrency: "unbounded",
+		})
+		if (first.result[0].data.length === 0)
+			return yield* locateThenRead(true, { ...first, scanned: { ...probed, widened: true } })
+		return extendsPast ? yield* locateThenRead(true, first) : first
 	})
 	const {
 		result: [spansResult, logsResult],
 		scanned,
 	} = yield* readWindow
 
-	const spans = spansResult.data
+	// The pipe reads one sentinel row past the cap: more rows than the cap means a truncated trace.
+	const truncated = spansResult.data.length > CH.SPAN_HIERARCHY_MAX_SPANS
+	const spans = Arr.take(spansResult.data, CH.SPAN_HIERARCHY_MAX_SPANS)
 
 	const droppedParentByRawId = new Map<string, string>()
 
@@ -264,13 +286,36 @@ export const inspectTrace = Effect.fn("Observability.inspectTrace")(function* (
 		Arr.dedupe,
 	).length
 
-	yield* Effect.annotateCurrentSpan("result.spanCount", nodes.length)
-	yield* Effect.annotateCurrentSpan("result.serviceCount", serviceCount)
+	// Counted over the window the spans were read from; a failed count leaves it unknown.
+	const totalSpanCount = truncated
+		? yield* executor
+				.compiledQueryFirst(
+					CH.compile(CH.traceSpanCountQuery({ traceId, narrowByTime: true }), {
+						orgId: executor.orgId,
+						startTime: scanned.startTime,
+						endTime: scanned.endTime,
+					}),
+					{ profile: "list", context: "traceSpanCount" },
+				)
+				.pipe(
+					Effect.map(Option.map((row) => row.spanCount)),
+					Effect.tapError((error) => Effect.logWarning("trace span count failed", error)),
+					Effect.orElseSucceed(() => Option.none<number>()),
+				)
+		: Option.some(nodes.length)
+
+	yield* Effect.annotateCurrentSpan({
+		"result.spanCount": nodes.length,
+		"result.serviceCount": serviceCount,
+		"result.truncated": truncated,
+	})
 
 	return {
 		traceId: decodedTraceId,
 		serviceCount,
 		spanCount: nodes.length,
+		truncated,
+		...(Option.isSome(totalSpanCount) ? { totalSpanCount: totalSpanCount.value } : undefined),
 		rootDurationMs: roots[0]?.durationMs ?? 0,
 		spans: roots,
 		scanned,

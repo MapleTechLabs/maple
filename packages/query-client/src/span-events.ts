@@ -1,7 +1,7 @@
 // Span events: zip the warehouse's parallel Events arrays into records.
 //
 // `traces` stores OTel span events as three parallel columns (EventsTimestamp,
-// EventsName, EventsAttributes). `spanEventsQuery` returns each as a JSON array
+// EventsName, EventsAttributes). `spanDetailQuery` returns each as a JSON array
 // string; this turns them into one record per event with its offset from the
 // span start. Driver-free so the API, MCP and web can share it.
 

@@ -55,6 +55,10 @@ export const TraceData = Schema.Struct({
 	rootSpans: Schema.Array(SpanNodeData),
 	totalDurationMs: Schema.Number,
 	traceStartTime: Schema.UndefinedOr(Schema.String),
+	/** True when the trace stores more spans than `spans` holds (the 5,000 span cap). */
+	truncated: Schema.optional(Schema.Boolean),
+	/** Spans the trace stores. Absent when a truncated trace could not be counted. */
+	totalSpanCount: Schema.optional(Schema.Number),
 })
 export type TraceData = typeof TraceData.Type
 

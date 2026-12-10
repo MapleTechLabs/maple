@@ -1,5 +1,11 @@
 import { Clock, Effect, Option, Schema, Array as Arr, Record as Rec } from "effect"
-import { CHNumber, formatWarehouseDateTime, type SpanEvent } from "@maple/query-client"
+import {
+	CHNumber,
+	formatWarehouseDateTime,
+	type SpanEvent,
+	type SpanLink,
+	type SpanScope,
+} from "@maple/query-client"
 import {
 	MAX_TRACES_LIST_OFFSET,
 	QueryEngineExecuteRequest,
@@ -510,6 +516,10 @@ export interface SpanHierarchyResponse {
 	/** Earliest span start — anchors every position-in-trace bar. Absent when the
 	 *  trace returned no spans. */
 	traceStartTime: string | undefined
+	/** True when the trace stores more spans than `spans` holds (the 5,000 span cap). */
+	truncated: boolean
+	/** Spans the trace stores. Absent when a truncated trace could not be counted. */
+	totalSpanCount: number | undefined
 }
 
 const GetSpanHierarchyInputSchema = Schema.Struct({
@@ -576,13 +586,17 @@ const getSpanHierarchyEffect = Effect.fn("QueryEngine.getSpanHierarchy")(functio
 	const totalDurationMs = traceWallClockMs(spans)
 	const traceStartTime = earliestStartTime(spans)
 
+	const truncated = result.truncated ?? false
 	return {
 		traceId: input.traceId,
 		spans,
 		rootSpans,
 		totalDurationMs,
 		traceStartTime,
-	}
+		truncated,
+		// An API that predates the count sent the whole trace, or a capped one it never counted.
+		totalSpanCount: result.totalSpanCount ?? (truncated ? undefined : result.data.length),
+	} satisfies SpanHierarchyResponse
 })
 
 // Span detail — full attribute maps for a single span, loaded on demand.
@@ -603,6 +617,14 @@ export interface SpanDetailResult {
 	spanAttributes: Record<string, string>
 	resourceAttributes: Record<string, string>
 	events: ReadonlyArray<SpanEvent>
+	links: ReadonlyArray<SpanLink>
+	/** The instrumentation scope; absent when the span was not found. */
+	scope: SpanScope | undefined
+	/** W3C `tracestate` of the span's own context. */
+	traceState: string | undefined
+	/** How many population spans the stored row stands for; 1 when unsampled. */
+	sampleRate: number | undefined
+	resourceSchemaUrl: string | undefined
 }
 
 export function getSpanDetail({ data }: { data: GetSpanDetailInput }) {
@@ -638,6 +660,11 @@ const getSpanDetailEffect = Effect.fn("QueryEngine.getSpanDetail")(function* ({
 		spanAttributes: parseAttributes(result.data?.spanAttributes),
 		resourceAttributes: parseAttributes(result.data?.resourceAttributes),
 		events: result.data?.events ?? [],
+		links: result.data?.links ?? [],
+		scope: result.data?.scope,
+		traceState: result.data?.traceState,
+		sampleRate: result.data?.sampleRate,
+		resourceSchemaUrl: result.data?.resourceSchemaUrl,
 	} satisfies SpanDetailResult
 })
 
