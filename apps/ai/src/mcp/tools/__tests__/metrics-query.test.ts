@@ -42,7 +42,9 @@ const fixtures: FixtureRule[] = [
 	{ match: isCatalogRead, rows: [] },
 	{
 		match: (sql) => /\bFROM metrics_/.test(sql) && Str.includes("AS bucket")(sql),
-		rows: [{ bucket: "2026-11-20 10:00:00", groupName: "", value: 0.42, dataPointCount: 9, seriesCount: 3 }],
+		rows: [
+			{ bucket: "2026-11-20 10:00:00", groupName: "", value: 0.42, dataPointCount: 9, seriesCount: 3 },
+		],
 	},
 	{ match: () => true, rows: [] },
 ]

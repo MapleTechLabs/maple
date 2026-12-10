@@ -107,8 +107,6 @@ export function inferQueryDataUnit(
 	if (metric === "count") return "number"
 	const declared = Str.trim(declaredUnit ?? "")
 	const unit =
-		declared === ""
-			? unitFromMetricName(metricName ?? "")
-			: (DECLARED_UNITS.get(declared) ?? "number")
+		declared === "" ? unitFromMetricName(metricName ?? "") : (DECLARED_UNITS.get(declared) ?? "number")
 	return unit === "number" && metric === "rate" ? "requests_per_sec" : unit
 }

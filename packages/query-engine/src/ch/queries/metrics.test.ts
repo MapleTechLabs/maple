@@ -1,5 +1,5 @@
 import { assert, describe, expect, it } from "@effect/vitest"
-import { DateTime, Effect, Record as Rec } from "effect"
+import { DateTime, Effect, Record as Rec, String as Str } from "effect"
 import { compile, compileUnsafe, type CompiledQuery } from "@maple-dev/effect-orm/clickhouse"
 import {
 	metricsTimeseriesQuery,
@@ -430,7 +430,7 @@ describe("metricsSparklinesQuery", () => {
 // zero, and on a cumulative counter the next real sample reads as a reset.
 describe("no-recorded-value points are skipped", () => {
 	const STALE_SKIPPED = "bitAnd(Flags, 1) = 0"
-	const occurrences = (sql: string) => sql.split(STALE_SKIPPED).length - 1
+	const occurrences = (sql: string) => Str.split(STALE_SKIPPED)(sql).length - 1
 
 	it.each(["sum", "gauge", "histogram", "exponential_histogram"] as const)(
 		"%s value timeseries",

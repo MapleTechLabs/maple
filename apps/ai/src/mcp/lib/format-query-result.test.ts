@@ -58,8 +58,11 @@ describe("query_data timeseries rendering", () => {
 })
 
 describe("inferQueryDataUnit", () => {
-	const metricUnit = (declaredUnit: string | undefined, metric = "avg", name = "http.server.request.duration") =>
-		inferQueryDataUnit("metrics", metric, name, declaredUnit)
+	const metricUnit = (
+		declaredUnit: string | undefined,
+		metric = "avg",
+		name = "http.server.request.duration",
+	) => inferQueryDataUnit("metrics", metric, name, declaredUnit)
 
 	it("reads the metric's declared unit before its name", () => {
 		// The OTel HTTP duration is in seconds; the name alone reads as milliseconds.

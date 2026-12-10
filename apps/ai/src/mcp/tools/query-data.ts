@@ -584,7 +584,7 @@ const attributeConditionText = (
 	return filter.negated === true ? `NOT ${body}` : body
 }
 
-const UNIT_WORDS: Readonly<Record<QueryDataUnit, string | undefined>> = {
+const UNIT_WORDS = {
 	duration_s: "seconds",
 	duration_ms: "milliseconds",
 	duration_us: "microseconds",
@@ -594,7 +594,7 @@ const UNIT_WORDS: Readonly<Record<QueryDataUnit, string | undefined>> = {
 	percent_100: "percent (0 to 100)",
 	requests_per_sec: "per second",
 	number: undefined,
-}
+} as const satisfies Record<QueryDataUnit, string | undefined>
 
 /** What a metric's values are in: metric values print as bare numbers, so the unit is named once. */
 const metricUnitText = (output: Output): string | undefined => {

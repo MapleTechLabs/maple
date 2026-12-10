@@ -75,7 +75,8 @@ describeWithChdb("no-recorded-value points on sum and gauge reads", () => {
 	})
 
 	const range = { orgId: ORG, startTime: clock(5), endTime: clock(MINUTES), bucketSeconds: 300 }
-	const run = (compiled: { readonly sql: string }) => db.query(normalizeSqlForClickHouseClient(compiled.sql))
+	const run = (compiled: { readonly sql: string }) =>
+		db.query(normalizeSqlForClickHouseClient(compiled.sql))
 	const buckets = [clock(5), clock(10), clock(15)]
 
 	test("a counter's rate has no spike and no zero around a stale point", () => {
@@ -134,7 +135,10 @@ describeWithChdb("no-recorded-value points on sum and gauge reads", () => {
 	test("gauge sparklines average only recorded values", () => {
 		const rows = decodeSparklines(
 			run(
-				CH.compileUnsafe(CH.metricsSparklinesQuery({ metricType: "gauge", metricNames: [GAUGE] }), range),
+				CH.compileUnsafe(
+					CH.metricsSparklinesQuery({ metricType: "gauge", metricNames: [GAUGE] }),
+					range,
+				),
 			),
 		)
 		expect(rows).toEqual([
