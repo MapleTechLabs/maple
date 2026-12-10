@@ -40,10 +40,7 @@ describe("suggestWarehouseTables", () => {
 		["otel_logs", ["logs"]],
 		["otel_metrics_sum", ["metrics_sum"]],
 		["default.Traces", ["traces"]],
-		[
-			"metrics",
-			["metrics_sum", "metrics_gauge", "metrics_histogram", "metrics_exponential_histogram"],
-		],
+		["metrics", ["metrics_sum", "metrics_gauge", "metrics_histogram", "metrics_exponential_histogram"]],
 		["otel_profiles", ["profiles"]],
 		["profile", ["profiles"]],
 		["nonsense", []],
@@ -79,7 +76,9 @@ describe("OTel table notes", () => {
 	})
 
 	it("explains the exemplar arrays on every table that has them, with that table in the example", () => {
-		const tables = Arr.filter(listWarehouseTables(), (t) => columnsOf(t.name).includes("ExemplarsTraceId"))
+		const tables = Arr.filter(listWarehouseTables(), (t) =>
+			columnsOf(t.name).includes("ExemplarsTraceId"),
+		)
 		expect(Arr.map(tables, (t) => t.name).sort()).toEqual([
 			"metrics_exponential_histogram",
 			"metrics_gauge",

@@ -127,8 +127,8 @@ const UNMARKED_WINDOWED_READS: Readonly<Record<string, string>> = {
 
 describe("untrustedOutput coverage", () => {
 	const takesWindow = (entry: (typeof mapleCallEntries)[number]): boolean => {
-		const properties = toInputSchema(entry.schema).properties ?? {}
-		return "start_time" in properties && "end_time" in properties
+		const properties: ReadonlyArray<string> = Rec.keys(toInputSchema(entry.schema).properties ?? {})
+		return properties.includes("start_time") && properties.includes("end_time")
 	}
 	const windowedReads = Arr.filter(
 		mapleCallEntries,
