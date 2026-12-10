@@ -1,66 +1,97 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The host detail's rail and metrics panel (Effect UI), as `page/infra/hosts/detail/view-panels`. */
-import { Mount } from "effect/ui"
 import type { Html } from "effect/ui/html"
-import { countLabel } from "@maple/ui/lib/format"
-import { cn } from "@maple/ui/lib/utils"
 import type { ChartRuntime } from "@maple/views/charts/chart-runtime"
+import type { LoadFailure } from "@maple/views/data/load-failure"
 import type * as Chart from "@maple/views/kit/charts/Chart"
 import type { ThemeColors } from "@maple/views/kit/charts/ChartEnv"
-import { INFRA_METRIC_CHART_HEIGHT, MetricChart } from "@maple/views/kit/charts/InfraMetricChart"
-import {
-	LINKED_CURSOR_STYLE,
-	LINKED_ZOOM_CLASS,
-	type LinkedCursorMessage,
-	MountLinkedZoom,
-} from "@maple/views/kit/charts/LinkedCursor"
-import { ChartError, ChartLoading, ChartPlotArea } from "@maple/views/kit/ChartState"
+import type { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import { DetailRailMetaRow } from "@maple/views/kit/DetailRail"
-import { Panel, PanelHeader } from "@maple/views/kit/Panel"
-import { Typography } from "@maple/views/kit/Typography"
-import { styleText } from "@maple/views/kit/style-text"
+import { VStack } from "@maple/views/kit/Stack"
 import { ANY_SERIES, type ChartAbsolute } from "@maple/views/lib/infra-chart-units"
 import { Array as Arr, Record as Rec } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { HostSeriesSummary, type SeriesRead } from "../../../kit/InfraCharts"
-import { AttributeSection, ResourceAttributesCard } from "../../../kit/InfraDetailParts"
+import type { SeriesRead } from "../../../kit/InfraCharts"
+import {
+	AttributeSection,
+	ResourceAttributesCard,
+	ResourceAttributesCardSkeleton,
+} from "../../../kit/InfraDetailParts"
 import { RelativeTime } from "../../../kit/RelativeTime"
+import type { TimeSearch } from "../../../kit/view-tabs"
 import type { HostMetric, HostSummary } from "../../../queries/infra"
+import { AppRoute, hrefOf } from "../../../route"
+import {
+	createAlertHref,
+	logsHrefForResource,
+	RailLinksGroup,
+	tracesHrefForResource,
+} from "../kit/DetailPivots"
+import { failureOf, valueOf } from "../kit/results"
+import { StackedMetricsPanel } from "../kit/StackedMetricsPanel"
 
-/** The rail's attribute groups, each value copyable. */
-export const HostMetadataPanel = <M>(
-	h: Html.H<M>,
-	summary: NonNullable<HostSummary>,
-	nowMs: number,
-	timeZone: string,
-) => {
+export type HostMetadataPanelInputs = Readonly<{
+	hostName: string
+	summary: AsyncResult.AsyncResult<HostSummary, LoadFailure>
+	nowMs: number
+	timeZone: string
+	timeSearch: TimeSearch
+}>
+
+/** Cross-signal pivots, container link, and copyable host resource attributes. */
+export const HostMetadataPanel = <M>(h: Html.H<M>, inputs: HostMetadataPanelInputs) => {
+	const summary = valueOf(inputs.summary)
+	const { timeSearch } = inputs
+	const hostAttrs = [["host.name", inputs.hostName]] as const
+	const explore = RailLinksGroup(h, "Explore", [
+		{ label: "Host logs", href: logsHrefForResource(hostAttrs, timeSearch), icon: "FileIcon" },
+		{ label: "Host traces", href: tracesHrefForResource(hostAttrs, timeSearch), icon: "PulseIcon" },
+		{ label: "Create alert", href: createAlertHref(), icon: "BellIcon" },
+	])
+	const related = RailLinksGroup(h, "Related", [
+		{
+			label: "Containers on host",
+			href: hrefOf(
+				AppRoute.InfraContainers({ search: { ...timeSearch, hostNames: [inputs.hostName] } }),
+			),
+			icon: "BoxIcon",
+		},
+	])
+	if (summary === null) {
+		const isLoading = failureOf(inputs.summary) === null && !AsyncResult.isSuccess(inputs.summary)
+		return VStack(h).children(explore, related, isLoading ? ResourceAttributesCardSkeleton(h) : null)
+	}
 	const row = (label: string, value: string) => DetailRailMetaRow(h, { label, value, copyable: true })
 	const timeRow = (label: string, value: string) =>
 		DetailRailMetaRow(h, {
 			label,
 			value,
 			copyValue: value,
-			display: RelativeTime(h, { value, nowMs, timeZone }),
+			display: RelativeTime(h, { value, nowMs: inputs.nowMs, timeZone: inputs.timeZone }),
 		})
-	return ResourceAttributesCard(h).children(
-		h.div
-			.class("divide-y divide-border-subtle")
-			.children(
-				AttributeSection(h, "Identity", [row("host.name", summary.hostName)]),
-				AttributeSection(h, "Platform", [
-					row("os.type", summary.osType),
-					row("host.arch", summary.hostArch),
-				]),
-				AttributeSection(h, "Cloud", [
-					row("cloud.provider", summary.cloudProvider),
-					row("cloud.region", summary.cloudRegion),
-				]),
-				AttributeSection(h, "Lifecycle", [
-					timeRow("first seen", summary.firstSeen),
-					timeRow("last seen", summary.lastSeen),
-				]),
-			),
+	return VStack(h).children(
+		explore,
+		related,
+		ResourceAttributesCard(h).children(
+			h.div
+				.class("divide-y divide-border-subtle")
+				.children(
+					AttributeSection(h, "Identity", [row("host.name", summary.hostName)]),
+					AttributeSection(h, "Platform", [
+						row("os.type", summary.osType),
+						row("host.arch", summary.hostArch),
+					]),
+					AttributeSection(h, "Cloud", [
+						row("cloud.provider", summary.cloudProvider),
+						row("cloud.region", summary.cloudRegion),
+					]),
+					AttributeSection(h, "Lifecycle", [
+						timeRow("first seen", summary.firstSeen),
+						timeRow("last seen", summary.lastSeen),
+					]),
+				),
+		),
 	)
 }
 
@@ -120,68 +151,27 @@ export type MetricsPanelInputs<M> = Readonly<{
 	onLinkedCursor: (message: LinkedCursorMessage) => M
 }>
 
-const StripChart = <M>(h: Html.H<M>, inputs: MetricsPanelInputs<M>, metric: HostMetric) => {
-	const theme = inputs.theme
-	return AsyncResult.matchWithError(inputs.series[metric], {
-		onInitial: () => ChartLoading(h, { variant: "area" }),
-		onDefect: () => ChartLoading(h, { variant: "area" }),
-		onError: (failure) => ChartError(h).children(failure.message),
-		onSuccess: ({ value: series, waiting }) =>
-			theme === null || inputs.runtime._tag === "Loading"
-				? ChartLoading(h, { variant: "area" })
-				: MetricChart(h, {
-						model: inputs.charts[metric] ?? inputs.initChart,
-						onMessage: (message) => inputs.onChart(metric, message),
-						chartId: `host-${metric}`,
-						rows: series.rows,
-						unit: series.unit,
-						seriesLabel: SERIES_LABELS.get(metric),
-						absolute: stripAbsolute(metric, inputs.summary, series.totals),
-						stacked: metric === "cpu" || metric === "memory",
-						showThreshold: metric === "cpu" || metric === "memory",
-						linkedChartId: `host-${metric}`,
-						header: HostSeriesSummary(h),
-						isWaiting: waiting,
-						plotAreaHeight: INFRA_METRIC_CHART_HEIGHT,
-						theme,
-						timeZone: inputs.timeZone,
-					}),
-	})
-}
-
-const MetricStrip = <M>(h: Html.H<M>, inputs: MetricsPanelInputs<M>, strip: (typeof METRIC_STRIPS)[number]) =>
-	h.section
-		.key(strip.metric)
-		.attrs({ class: "grid grid-cols-1 gap-0 border-t first:border-t-0 lg:grid-cols-[160px_1fr]" })
-		.children(
-			h.div
-				.class("border-b px-1 py-3 lg:border-b-0 lg:border-r lg:py-5")
-				.children(
-					Typography(h, { size: "xs", tone: "foreground", weight: "medium", as: "div" }).children(
-						strip.label,
-					),
-					h.div
-						.class("mt-1 text-2xs leading-relaxed text-muted-foreground")
-						.children(strip.caption),
-				),
-			h.div
-				.class("lg:pl-4")
-				.children(
-					ChartPlotArea(h, INFRA_METRIC_CHART_HEIGHT).children(StripChart(h, inputs, strip.metric)),
-				),
-		)
-
-/** The Metrics panel: one strip per host metric, under one linked hover cursor. */
+/** The Metrics panel: one strip per host metric, under one linked hover cursor and drag-to-zoom. */
 export const MetricsPanel = <M>(h: Html.H<M>, inputs: MetricsPanelInputs<M>) =>
-	Panel(h, { className: "overflow-visible" }).children(
-		PanelHeader(h, {
-			title: "Metrics",
-			action: Typography(h, { size: "xs", tone: "muted", numeric: true }).children(
-				countLabel(METRIC_STRIPS.length, "signal"),
-			),
+	StackedMetricsPanel(h, {
+		idPrefix: "host",
+		strips: Arr.map(METRIC_STRIPS, (strip) => {
+			const seriesResult = inputs.series[strip.metric]
+			const totals = AsyncResult.isSuccess(seriesResult) ? seriesResult.value.totals : undefined
+			return {
+				...strip,
+				seriesLabel: SERIES_LABELS.get(strip.metric) ?? strip.metric,
+				series: seriesResult,
+				absolute: stripAbsolute(strip.metric, inputs.summary, totals),
+				stacked: strip.metric === "cpu" || strip.metric === "memory",
+				showThreshold: strip.metric === "cpu" || strip.metric === "memory",
+			}
 		}),
-		h.div
-			.attrs({ class: cn("px-4", LINKED_ZOOM_CLASS), style: styleText(LINKED_CURSOR_STYLE) })
-			.onMount(MountLinkedZoom({ timeZone: inputs.timeZone }).pipe(Mount.map(inputs.onLinkedCursor)))
-			.children(Arr.map(METRIC_STRIPS, (strip) => MetricStrip(h, inputs, strip))),
-	)
+		charts: inputs.charts,
+		initChart: inputs.initChart,
+		theme: inputs.theme,
+		runtime: inputs.runtime,
+		timeZone: inputs.timeZone,
+		onChart: inputs.onChart,
+		onLinkedCursor: inputs.onLinkedCursor,
+	})

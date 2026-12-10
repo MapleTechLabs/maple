@@ -1,4 +1,4 @@
-/** The hosts list's scopes, sort keys and filter: pure, shared by the page, its band and its tests. */
+/** The hosts list's scopes, facets, sort keys and filter: pure, shared by the page, its band and its tests. */
 import { Array as Arr, Schema, String as Str } from "effect"
 import { deriveHostStatus, severityLevel } from "../kit/format"
 import type { HostRow } from "../../../queries/infra"
@@ -8,6 +8,52 @@ export type HostScope = typeof HostScope.Type
 
 export const HostSortKey = Schema.Literals(["hostName", "load15", "lastSeen"])
 export type HostSortKey = typeof HostSortKey.Type
+
+export const HostFacet = Schema.Literals(["osTypes", "arches", "clouds"])
+export type HostFacet = typeof HostFacet.Type
+
+export type HostFacetOption = Readonly<{ name: string; count: number }>
+
+export type HostFacetFilters = Readonly<{
+	osTypes?: ReadonlyArray<string> | undefined
+	arches?: ReadonlyArray<string> | undefined
+	clouds?: ReadonlyArray<string> | undefined
+}>
+
+export type HostFacets = Readonly<Record<HostFacet, ReadonlyArray<HostFacetOption>>>
+
+export const hasHostFacetFilters = (filters: HostFacetFilters): boolean =>
+	(filters.osTypes?.length ?? 0) > 0 ||
+	(filters.arches?.length ?? 0) > 0 ||
+	(filters.clouds?.length ?? 0) > 0
+
+const countFacet = (
+	hosts: ReadonlyArray<HostRow>,
+	pick: (host: HostRow) => string | undefined,
+): ReadonlyArray<HostFacetOption> => {
+	const counts = new Map<string, number>()
+	for (const host of hosts) {
+		const raw = pick(host)
+		if (raw === undefined) continue
+		const value = Str.trim(raw)
+		if (value === "") continue
+		counts.set(value, (counts.get(value) ?? 0) + 1)
+	}
+	return Arr.sort(
+		Arr.map([...counts.entries()], ([name, count]): HostFacetOption => ({ name, count })),
+		(a: HostFacetOption, b: HostFacetOption) => {
+			if (b.count !== a.count) return b.count > a.count ? 1 : -1
+			return a.name < b.name ? -1 : a.name > b.name ? 1 : 0
+		},
+	)
+}
+
+/** Counts OS, architecture, and cloud provider options across the loaded host fleet. */
+export const deriveHostFacets = (hosts: ReadonlyArray<HostRow>): HostFacets => ({
+	osTypes: countFacet(hosts, (host) => host.osType),
+	arches: countFacet(hosts, (host) => host.hostArch),
+	clouds: countFacet(hosts, (host) => host.cloudProvider),
+})
 
 export const hostPeak = (host: HostRow): number => Math.max(host.cpuPct, host.memoryPct, host.diskPct)
 
@@ -27,18 +73,29 @@ export const countHostScopes = (hosts: ReadonlyArray<HostRow>, reference: string
 	return { total: hosts.length, saturated, elevated, stale }
 }
 
-/** The list's filter: scope, then a case-insensitive name match. */
+const matchesFacet = (selected: ReadonlyArray<string> | undefined, value: string | undefined): boolean => {
+	if (selected === undefined || selected.length === 0) return true
+	if (value === undefined) return false
+	const normalized = Str.trim(value)
+	return normalized !== "" && selected.includes(normalized)
+}
+
+/** The list's filter: scope, facets, then a case-insensitive name match. */
 export const filterHosts = (
 	hosts: ReadonlyArray<HostRow>,
 	scope: HostScope | undefined,
 	query: string,
 	reference: string,
+	facets: HostFacetFilters = {},
 ): ReadonlyArray<HostRow> => {
 	const q = Str.toLowerCase(Str.trim(query))
 	return Arr.filter(
 		hosts,
 		(host) =>
 			(scope === undefined || hostInScope(host, scope, reference)) &&
+			matchesFacet(facets.osTypes, host.osType) &&
+			matchesFacet(facets.arches, host.hostArch) &&
+			matchesFacet(facets.clouds, host.cloudProvider) &&
 			(q === "" || Str.includes(q)(Str.toLowerCase(host.hostName))),
 	)
 }

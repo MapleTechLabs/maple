@@ -65,24 +65,28 @@ export const integrations: Record<string, Integration> = {
 		steps: [
 			{
 				title: "Install dependencies",
-				code: `npm install @vercel/otel @opentelemetry/sdk-logs @opentelemetry/exporter-logs-otlp-http`,
+				code: `npm install @vercel/otel @opentelemetry/sdk-logs @opentelemetry/exporter-logs-otlp-proto`,
 				language: "bash",
 			},
 			{
 				title: "Configure instrumentation",
 				code: `// instrumentation.ts (project root)
-import { registerOTel } from "@vercel/otel";
-import { OTLPLogExporter } from "@opentelemetry/exporter-logs-otlp-http";
+import { OTLPHttpProtoTraceExporter, registerOTel } from "@vercel/otel";
+import { OTLPLogExporter } from "@opentelemetry/exporter-logs-otlp-proto";
 import { SimpleLogRecordProcessor } from "@opentelemetry/sdk-logs";
 
 const MAPLE_ENDPOINT = "https://ingest.maple.dev";
-const headers = { authorization: "Bearer your-api-key" };
+const headers = { "x-maple-ingest-key": "YOUR_INGEST_KEY" };
 
 export function register() {
   registerOTel({
     serviceName: "my-next-app",
     attributes: { "deployment.environment.name": "production" },
-    traceExporter: { url: \`\${MAPLE_ENDPOINT}/v1/traces\`, headers },
+    traceExporter: new OTLPHttpProtoTraceExporter({
+      url: \`\${MAPLE_ENDPOINT}/v1/traces\`,
+      headers,
+    }),
+    // Exports each log record immediately so serverless functions do not freeze with buffered logs.
     logRecordProcessors: [
       new SimpleLogRecordProcessor({
         exporter: new OTLPLogExporter({ url: \`\${MAPLE_ENDPOINT}/v1/logs\`, headers }),
@@ -152,7 +156,7 @@ opentelemetry-bootstrap -a install`,
 				code: `export OTEL_SERVICE_NAME="my-python-app"
 export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
 export OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.maple.dev"
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer your-api-key"
+export OTEL_EXPORTER_OTLP_HEADERS="x-maple-ingest-key=your-api-key"
 export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production"
 
 opentelemetry-instrument python app.py`,
@@ -208,28 +212,31 @@ opentelemetry-instrument python app.py`,
 		steps: [
 			{
 				title: "Install dependencies",
-				code: `npm install @opentelemetry/sdk-node @opentelemetry/auto-instrumentations-node @opentelemetry/exporter-trace-otlp-http @opentelemetry/exporter-logs-otlp-http`,
+				code: `npm install @opentelemetry/sdk-node @opentelemetry/sdk-logs @opentelemetry/auto-instrumentations-node @opentelemetry/exporter-trace-otlp-proto @opentelemetry/exporter-logs-otlp-proto`,
 				language: "bash",
 			},
 			{
 				title: "Configure tracing",
-				code: `// tracing.ts (run with: node --import ./tracing.ts app.ts)
+				code: `// tracing.mjs (run with: node --import ./tracing.mjs app.mjs)
 import { NodeSDK } from "@opentelemetry/sdk-node";
 import { getNodeAutoInstrumentations } from "@opentelemetry/auto-instrumentations-node";
-import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
-import { OTLPLogExporter } from "@opentelemetry/exporter-logs-otlp-http";
-import { SimpleLogRecordProcessor } from "@opentelemetry/sdk-logs";
+import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-proto";
+import { OTLPLogExporter } from "@opentelemetry/exporter-logs-otlp-proto";
+import { BatchLogRecordProcessor } from "@opentelemetry/sdk-logs";
+
+const headers = { "x-maple-ingest-key": "YOUR_INGEST_KEY" };
 
 const sdk = new NodeSDK({
+  serviceName: "my-node-service",
   traceExporter: new OTLPTraceExporter({
     url: "https://ingest.maple.dev/v1/traces",
-    headers: { Authorization: "Bearer your-api-key" },
+    headers,
   }),
   logRecordProcessors: [
-    new SimpleLogRecordProcessor({
+    new BatchLogRecordProcessor({
       exporter: new OTLPLogExporter({
         url: "https://ingest.maple.dev/v1/logs",
-        headers: { Authorization: "Bearer your-api-key" },
+        headers,
       }),
     }),
   ],
@@ -237,7 +244,7 @@ const sdk = new NodeSDK({
 });
 
 sdk.start();`,
-				language: "typescript",
+				language: "javascript",
 			},
 		],
 		signals: [
@@ -408,7 +415,7 @@ func main() {
 				code: `export OTEL_SERVICE_NAME="my-go-app"
 export OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.maple.dev"
 export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"
+export OTEL_EXPORTER_OTLP_HEADERS="x-maple-ingest-key=YOUR_INGEST_KEY"
 export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production"
 
 go run .`,
@@ -493,7 +500,7 @@ go run .`,
 			{
 				title: "Start the JVM with the agent attached",
 				code: `# The key goes in the environment, not on the command line, where ps would show it
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"
+export OTEL_EXPORTER_OTLP_HEADERS="x-maple-ingest-key=YOUR_INGEST_KEY"
 
 java \\
   -javaagent:opentelemetry-javaagent.jar \\
@@ -510,7 +517,7 @@ java \\
 export OTEL_SERVICE_NAME="my-java-app"
 export OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.maple.dev"
 export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"`,
+export OTEL_EXPORTER_OTLP_HEADERS="x-maple-ingest-key=YOUR_INGEST_KEY"`,
 				language: "bash",
 			},
 		],
@@ -617,7 +624,7 @@ app.Run();`,
 				code: `export OTEL_SERVICE_NAME="my-dotnet-app"
 export OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.maple.dev"
 export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"
+export OTEL_EXPORTER_OTLP_HEADERS="x-maple-ingest-key=YOUR_INGEST_KEY"
 export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production"
 
 dotnet run`,
@@ -718,7 +725,7 @@ end`,
 				title: "Point the exporter at Maple, with a service name per process",
 				code: `export OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.maple.dev"
 export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"
+export OTEL_EXPORTER_OTLP_HEADERS="x-maple-ingest-key=YOUR_INGEST_KEY"
 export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production"
 
 OTEL_SERVICE_NAME=store-web bin/rails server
@@ -830,7 +837,7 @@ OTEL_LOGS_EXPORTER=otlp
 
 OTEL_EXPORTER_OTLP_ENDPOINT=https://ingest.maple.dev
 OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
-OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"
+OTEL_EXPORTER_OTLP_HEADERS="x-maple-ingest-key=YOUR_INGEST_KEY"
 
 OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production"`,
 				language: "bash",
@@ -1030,7 +1037,7 @@ async fn shutdown_signal() {
 				code: `export OTEL_SERVICE_NAME="my-rust-app"
 export OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.maple.dev"
 export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"
+export OTEL_EXPORTER_OTLP_HEADERS="x-maple-ingest-key=YOUR_INGEST_KEY"
 export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production"
 
 cargo run --release`,
@@ -1116,7 +1123,7 @@ cargo run --release`,
 				code: `export OTEL_SERVICE_NAME="support-agent"
 export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production"
 export OTEL_EXPORTER_OTLP_ENDPOINT="https://ingest.maple.dev"
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"`,
+export OTEL_EXPORTER_OTLP_HEADERS="x-maple-ingest-key=YOUR_INGEST_KEY"`,
 				language: "bash",
 			},
 			{
@@ -1232,7 +1239,7 @@ const result = streamText({
 				code: `export OTEL_SERVICE_NAME=support-agent
 export OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production
 export OTEL_EXPORTER_OTLP_ENDPOINT=https://ingest.maple.dev
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"`,
+export OTEL_EXPORTER_OTLP_HEADERS="x-maple-ingest-key=YOUR_INGEST_KEY"`,
 				language: "bash",
 			},
 			{
@@ -1365,7 +1372,7 @@ result = agent.invoke(
 				code: `export OTEL_SERVICE_NAME=support-agent
 export OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production
 export OTEL_EXPORTER_OTLP_ENDPOINT=https://ingest.maple.dev
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer YOUR_INGEST_KEY"`,
+export OTEL_EXPORTER_OTLP_HEADERS="x-maple-ingest-key=YOUR_INGEST_KEY"`,
 				language: "bash",
 			},
 			{

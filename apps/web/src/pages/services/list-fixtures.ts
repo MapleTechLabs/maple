@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The services list on fixture data, for its tests and lab entries: no API, no writes. */
+import { setupPromptFixture } from "../../kit/setup-prompt-fixtures"
 import type { V2AnomalyServiceCount } from "@maple/domain/http/v2"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { SignalPresences } from "@maple/views/data/signal-presence"
@@ -97,6 +98,7 @@ const listData = (answers: ServicesListAnswers) =>
 		RefreshServices.toLayer(() => Effect.void),
 		RefreshServicesAnomalies.toLayer(() => Effect.void),
 		RetryServicesFacets.toLayer(() => Effect.void),
+		setupPromptFixture(),
 	)
 
 /** Every service the list needs, app requests dropped. */

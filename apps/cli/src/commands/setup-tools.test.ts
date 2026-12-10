@@ -1,0 +1,166 @@
+import { describe, expect, test } from "bun:test"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import * as os from "node:os"
+import * as path from "node:path"
+import { Redacted } from "effect"
+import { resolveEnvToken } from "../core/config"
+import { buildRunChildEnv, buildTestTracePayload, inferServiceName, resolveIngestTarget } from "./setup-tools"
+
+const withTempDir = (run: (dir: string) => void) => {
+	const dir = mkdtempSync(path.join(os.tmpdir(), "maple-setup-tools-"))
+	try {
+		run(dir)
+	} finally {
+		rmSync(dir, { recursive: true, force: true })
+	}
+}
+
+describe("inferServiceName", () => {
+	test("strips npm scope from package.json name", () => {
+		withTempDir((dir) => {
+			writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "@acme/payments-api" }))
+			expect(inferServiceName(dir)).toBe("payments-api")
+		})
+	})
+
+	test("reads pyproject.toml, Cargo.toml, and go.mod", () => {
+		withTempDir((dir) => {
+			writeFileSync(path.join(dir, "pyproject.toml"), '[project]\nname = "billing-worker"\n')
+			expect(inferServiceName(dir)).toBe("billing-worker")
+		})
+		withTempDir((dir) => {
+			writeFileSync(path.join(dir, "Cargo.toml"), '[package]\nname = "ingest-gateway"\n')
+			expect(inferServiceName(dir)).toBe("ingest-gateway")
+		})
+		withTempDir((dir) => {
+			writeFileSync(path.join(dir, "go.mod"), "module github.com/acme/orders-svc\n")
+			expect(inferServiceName(dir)).toBe("orders-svc")
+		})
+	})
+
+	test("falls back to directory basename", () => {
+		withTempDir((dir) => {
+			expect(inferServiceName(dir)).toBe(path.basename(dir))
+		})
+	})
+})
+
+describe("buildTestTracePayload", () => {
+	test("emits a valid 2-span parent/child OTLP trace payload", () => {
+		const { traceId, payload } = buildTestTracePayload("checkout-api")
+		expect(traceId).toMatch(/^[0-9a-f]{32}$/)
+		expect(payload.resourceSpans).toHaveLength(1)
+		const resource = payload.resourceSpans[0]?.resource
+		expect(resource?.attributes).toEqual([
+			{ key: "service.name", value: { stringValue: "checkout-api" } },
+		])
+		const spans = payload.resourceSpans[0]?.scopeSpans[0]?.spans ?? []
+		expect(spans).toHaveLength(2)
+		expect(spans[0]?.traceId).toBe(traceId)
+		expect(spans[1]?.traceId).toBe(traceId)
+		expect(spans[1]?.parentSpanId).toBe(spans[0]?.spanId)
+	})
+})
+
+describe("buildRunChildEnv", () => {
+	test("clears per-signal OTLP overrides and sets both OTLP header and MAPLE_INGEST_KEY", () => {
+		const env = buildRunChildEnv(
+			{
+				endpoint: "http://127.0.0.1:4318",
+				serviceName: "checkout-api",
+				key: "maple_sk_test",
+			},
+			{
+				PATH: "/usr/bin",
+				MAPLE_ENDPOINT: "https://ingest.maple.dev",
+				OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "https://staging.example.com/v1/traces",
+				OTEL_EXPORTER_OTLP_LOGS_PROTOCOL: "grpc",
+				OTEL_EXPORTER_OTLP_TRACES_HEADERS: "Authorization=Bearer old",
+			},
+		)
+		expect(env.MAPLE_ENDPOINT).toBe("http://127.0.0.1:4318")
+		expect(env.OTEL_EXPORTER_OTLP_ENDPOINT).toBe("http://127.0.0.1:4318")
+		expect(env.OTEL_EXPORTER_OTLP_PROTOCOL).toBe("http/protobuf")
+		expect(env.OTEL_SERVICE_NAME).toBe("checkout-api")
+		expect(env.MAPLE_INGEST_KEY).toBe("maple_sk_test")
+		expect(env.OTEL_EXPORTER_OTLP_HEADERS).toBe("x-maple-ingest-key=maple_sk_test")
+		expect(env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT).toBeUndefined()
+		expect(env.OTEL_EXPORTER_OTLP_LOGS_PROTOCOL).toBeUndefined()
+		expect(env.OTEL_EXPORTER_OTLP_TRACES_HEADERS).toBeUndefined()
+
+		const localEnv = buildRunChildEnv(
+			{
+				endpoint: "http://127.0.0.1:4318",
+				serviceName: "checkout-api",
+				key: undefined,
+			},
+			{
+				MAPLE_ENDPOINT: "https://ingest.maple.dev",
+				MAPLE_INGEST_KEY: "maple_sk_stale",
+				OTEL_EXPORTER_OTLP_HEADERS: "x-maple-ingest-key=stale",
+				OTEL_EXPORTER_OTLP_TRACES_HEADERS: "x-maple-ingest-key=stale-traces",
+			},
+		)
+		expect(localEnv.MAPLE_ENDPOINT).toBe("http://127.0.0.1:4318")
+		expect(localEnv.MAPLE_INGEST_KEY).toBeUndefined()
+		expect(localEnv.OTEL_EXPORTER_OTLP_HEADERS).toBeUndefined()
+		expect(localEnv.OTEL_EXPORTER_OTLP_TRACES_HEADERS).toBeUndefined()
+
+		const commaKeyEnv = buildRunChildEnv(
+			{
+				endpoint: "http://127.0.0.1:4318",
+				serviceName: "checkout-api",
+				key: "local,secret-123456789",
+			},
+			{},
+		)
+		expect(commaKeyEnv.MAPLE_INGEST_KEY).toBe("local,secret-123456789")
+		expect(commaKeyEnv.OTEL_EXPORTER_OTLP_HEADERS).toBe("x-maple-ingest-key=local%2Csecret-123456789")
+	})
+})
+
+describe("resolveIngestTarget", () => {
+	test("uses MAPLE_LOCAL_INGEST_KEY for local targets without switching to cloud", () => {
+		expect(
+			resolveIngestTarget({
+				flagEndpoint: undefined,
+				flagKey: undefined,
+				envIngestKey: undefined,
+				envLocalIngestKey: "local-secret",
+				localUrl: "http://127.0.0.1:4318",
+			}),
+		).toEqual({ endpoint: "http://127.0.0.1:4318", key: "local-secret" })
+	})
+
+	test("prefers explicit --key over MAPLE_LOCAL_INGEST_KEY and never sends local key to remote endpoint", () => {
+		expect(
+			resolveIngestTarget({
+				flagEndpoint: "http://127.0.0.1:4318",
+				flagKey: "explicit-key",
+				envIngestKey: undefined,
+				envLocalIngestKey: "local-secret",
+				localUrl: "http://127.0.0.1:4318",
+			}),
+		).toEqual({ endpoint: "http://127.0.0.1:4318", key: "explicit-key" })
+
+		expect(
+			resolveIngestTarget({
+				flagEndpoint: "https://ingest.eu.maple.dev",
+				flagKey: undefined,
+				envIngestKey: undefined,
+				envLocalIngestKey: "local-secret",
+				localUrl: "http://127.0.0.1:4318",
+			}),
+		).toEqual({ endpoint: "https://ingest.eu.maple.dev", key: undefined })
+	})
+})
+
+describe("resolveEnvToken", () => {
+	test("ignores whitespace-only env credentials before falling back or using stored credentials", () => {
+		expect(resolveEnvToken(undefined, Redacted.make("   "))).toBeUndefined()
+		expect(resolveEnvToken(Redacted.make("  "), Redacted.make("maple_sk_ok"))).toBe("maple_sk_ok")
+		expect(resolveEnvToken(Redacted.make("maple_tok_ok"), Redacted.make("maple_sk_ok"))).toBe(
+			"maple_tok_ok",
+		)
+	})
+})

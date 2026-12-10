@@ -267,21 +267,31 @@ one incident. Ack, resolve and escalation work on it as on any incident.
 - **Timing.** A tick takes runs due within 15s and decides them at their wake, so a one minute
   wait wakes on the next tick. A run started by a rule tick is picked up by the next flow tick
   (the lanes run side by side), so a flow adds at most a minute before its first step.
-- **Runner.** `AlertFlowRunner` rides the escalation lane each minute: claims due runs under a
-  90s lease (`attempt` CAS), walks tokens with the pure decisions in `@maple/alerting-core/flows`,
-  and writes the run and one `alert_flow_run_steps` row per node back fenced by the attempt.
+- **Runner (v2 `effect/workflow`).** `AlertFlowRunner` rides the escalation lane each minute:
+  claims due runs (`ORDER BY next_wake_at ASC, id ASC`) under a 60s lease (`attempt` CAS, renewed
+  every 20s while running), and executes `AlertFlowWorkflow` (`effect/workflow`) over
+  `PgWorkflowEngine`. Every node's decision and side effect is memoized in `alert_flow_activities`,
+  durable timers and external signals (`TriggerEnded`, `IncidentAcknowledged`, `IncidentResolved`,
+  `Workflow/InterruptSignal`, per-node investigation completions) live in `alert_flow_deferreds`,
+  and multi-input non-correlate nodes use AND-join semantics across upstream branches. Legacy
+  `engine_version = 1` rows drain on the previous token walker until finished.
 - **Acts.** `AlertsService.flowAct` opens one incident per run (`flow_id`, `flow_run_id`, named
   after the flow), queues deliveries, starts the chain or opens a status page incident on the
-  named component. It locks the run row on the claim's attempt, so a tick whose lease lapsed
-  mid-act cannot page twice (`specs/tla/alerts/AlertFlowRun.tla`, fenced and unfenced configs).
+  named component. It locks the run row on the claim's attempt and commits `alert_flow_runs`
+  (`incident_id`, `acted`), `alert_flow_run_steps`, and `alert_flow_activities` in the same
+  transaction, so a tick whose lease lapsed mid-act cannot page twice and a retry cannot diverge
+  across gates (`specs/tla/alerts/AlertFlowRun.tla`, fenced, unfenced, and unjournaled configs).
   Shadow mode records `would_send` and acts on nothing.
-- **Resolve.** The run's incident resolves when the triggering signal's episode ends; the
-  all-clear goes only to destinations the run told. `incident_event` nodes fire on unacknowledged
-  (after N minutes), resolved, and repeated (N incidents from this flow in a window).
-- **Investigate.** Starts one investigation under the org's daily budget (producer
-  `incident_triage`, freeform subject with the flow's context) and polls it until the node's
-  timeout. `classify` asks the agent to lead its headline with one choice; the runner reads it
-  back as `diagnosis.classification`.
+- **Resolve & cleanup.** The run's incident resolves when the triggering signal's episode ends,
+  or via `Workflow.addFinalizer` / `flowResolveRun` whenever a run is cancelled, disabled, deleted,
+  or hits `MAX_FAILURES`; the all-clear goes only to destinations the run told. `incident_event`
+  nodes fire on unacknowledged (after N minutes), resolved, and repeated (N incidents from this
+  flow in a window).
+- **Investigate.** Each `investigate` node independently admits one investigation under the org's
+  daily budget (producer `incident_triage`, freeform subject with the flow's context), kicks off
+  its agent turn (routing immediately to `timeout` if the budget or agent is unavailable), and
+  awaits diagnosis or timeout. `classify` asks the agent to lead its headline with one choice; the
+  runner reads it back as `diagnosis.classification`.
 
 ### Known gaps (follow-ups)
 

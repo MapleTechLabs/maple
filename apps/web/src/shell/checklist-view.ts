@@ -37,6 +37,19 @@ export type ChecklistMessages<M> = Readonly<{
 	done: M
 }>
 
+const DAY_MS = 24 * 60 * 60 * 1000
+const HOUR_MS = 60 * 60 * 1000
+
+/** Day-precision label while more than 24h remain (`13d 17h`), ticking hh:mm:ss in the final day. */
+const formatRemaining = (remainingMs: number): string => {
+	if (Number.isFinite(remainingMs) && remainingMs >= DAY_MS) {
+		const days = Math.floor(remainingMs / DAY_MS)
+		const hours = Math.floor((remainingMs % DAY_MS) / HOUR_MS)
+		return hours > 0 ? `${days}d ${hours}h` : `${days}d`
+	}
+	return formatCountdown(remainingMs, { fixedHours: true })
+}
+
 export const credits = (checklist: V2OnboardingChecklist): string => `$${checklist.reward_amount_usd}`
 
 export const deadlineOf = (checklist: V2OnboardingChecklist): number | null =>
@@ -187,8 +200,7 @@ export const ChecklistPanel = <M>(h: Html.H<M>, inputs: ChecklistInputs, message
 	const { checklist } = inputs
 	const isClaimed = inputs.isJustClaimed || checklist.status === "claimed"
 	const deadlineMs = deadlineOf(checklist)
-	const timeLeft =
-		deadlineMs === null ? null : formatCountdown(deadlineMs - inputs.nowMs, { fixedHours: true })
+	const timeLeft = deadlineMs === null ? null : formatRemaining(deadlineMs - inputs.nowMs)
 	const progress = checklist.total_count === 0 ? 0 : checklist.completed_count / checklist.total_count
 	const amount = credits(checklist)
 	return h.div.children(
@@ -213,7 +225,7 @@ export const ChecklistPanel = <M>(h: Html.H<M>, inputs: ChecklistInputs, message
 					}).children(
 						isClaimed
 							? `${amount} in credits applied. It comes off your next invoice.`
-							: "Finish these within 24 hours of creating your org, then claim the credits.",
+							: "Finish these within 14 days of creating your org, then claim the credits.",
 					),
 				),
 			),
@@ -236,7 +248,7 @@ export const PillLabel = <M>(h: Html.H<M>, checklist: V2OnboardingChecklist, now
 	const deadlineMs = deadlineOf(checklist)
 	return checklist.status === "claimable" || deadlineMs === null
 		? h.span.children("Claim ", credits(checklist), " credits")
-		: Typography(h, { numeric: true }).children(formatCountdown(deadlineMs - nowMs, { fixedHours: true }))
+		: Typography(h, { numeric: true }).children(formatRemaining(deadlineMs - nowMs))
 }
 
 /** The pill shows while the window is open, or on the beat after a claim in this popover. */

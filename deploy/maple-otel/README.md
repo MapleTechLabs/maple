@@ -12,7 +12,7 @@ pod log scraping, auto-instrumentation operator), use `maple-k8s-infra`.
 
 ```bash
 helm install maple-otel oci://ghcr.io/mapletechlabs/charts/maple-otel \
-  --version 0.1.0 \
+  --version 0.3.0 \
   --namespace maple --create-namespace \
   --set maple.orgId=org_xxx \
   --set maple.clickhouse.endpoint=https://your-ch.example.com \
@@ -26,7 +26,7 @@ kubectl -n maple create secret generic maple-clickhouse-password \
   --from-literal=password=$CH_PASSWORD
 
 helm install maple-otel oci://ghcr.io/mapletechlabs/charts/maple-otel \
-  --version 0.1.0 \
+  --version 0.3.0 \
   --namespace maple \
   --set maple.orgId=org_xxx \
   --set maple.clickhouse.endpoint=https://your-ch.example.com \

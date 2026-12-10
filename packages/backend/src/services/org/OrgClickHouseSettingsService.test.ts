@@ -3,6 +3,7 @@ import { OrgClickHouseSettingsEncryptionError } from "@maple/domain/http"
 // BOUNDARY-FILE: Test doubles preserve opaque values so the consuming boundary can be exercised.
 import { afterEach, describe, expect, it, layer } from "@effect/vitest"
 import {
+	OrgClickHouseSettingsForbiddenError,
 	OrgClickHouseSettingsPersistenceError,
 	OrgClickHouseSettingsUpsertRequest,
 	OrgClickHouseSettingsUpstreamRejectedError,
@@ -37,6 +38,8 @@ import { Env } from "@maple/backend/platform/Env"
 import { parseSecretKeyring, sealSecret } from "@maple/backend/platform/SecretBox"
 import { clickHousePasswordSlot } from "@maple/backend/platform/secret-slots"
 import { SchemaApplyWorkflow, WorkflowStartError } from "@maple/backend/platform/bindings"
+import { BillingCustomerResolver } from "@maple/backend/services/billing/BillingCustomerResolver"
+import { AutumnClient, type AutumnResult } from "@maple/backend/services/billing/autumn-http"
 import {
 	cleanupTestDbs,
 	createTestDb,
@@ -1246,6 +1249,235 @@ describe("resolveRuntimeConfig caching", () => {
 			const resaved = yield* service.resolveRuntimeConfig(orgId)
 			expect(expectSome(resaved).password).toBe("s3cret-password")
 		}).pipe(Effect.provide(buildLayer(testDb)))
+	})
+
+	it.effect(
+		"encrypts per-org Access client secrets at rest, never returns them, and keeps them on blank re-save",
+		() => {
+			const testDb = createTestDb(cacheTrackedDbs)
+			const orgId = asOrgId("org_ch_access_round_trip")
+			const userId = Schema.decodeSync(UserId)("user_ch")
+			const seenHeaders: Array<{ readonly id: string | null; readonly secret: string | null }> = []
+			const fetchImpl = (async (_input: string | URL | Request, init?: RequestInit) => {
+				const headers = new Headers(init?.headers)
+				seenHeaders.push({
+					id: headers.get("CF-Access-Client-Id"),
+					secret: headers.get("CF-Access-Client-Secret"),
+				})
+				return mockResponse("1\n", 200)
+			}) as typeof globalThis.fetch
+			const endpoint = { url: "https://private-ch.example.test", user: "maple", database: "maple" }
+			const admin = Policy.grantsOf([asRole("org:admin")])
+
+			return Effect.gen(function* () {
+				const service = yield* OrgClickHouseSettingsService
+				const savedResponse = yield* service
+					.upsert(
+						orgId,
+						userId,
+						admin,
+						new OrgClickHouseSettingsUpsertRequest({
+							...endpoint,
+							password: "ch-password",
+							accessClientId: "client-id-123.access",
+							accessClientSecret: "super-secret-access-token",
+						}),
+					)
+					.pipe(Effect.provideService(FetchHttpClient.Fetch, fetchImpl))
+
+				expect(seenHeaders[0]).toEqual({
+					id: "client-id-123.access",
+					secret: "super-secret-access-token",
+				})
+				expect(savedResponse.accessClientId).toBe("client-id-123.access")
+				expect(savedResponse.hasAccessClientSecret).toBe(true)
+				expect(JSON.stringify(savedResponse)).not.toContain("super-secret-access-token")
+
+				const fetched = yield* service.get(orgId, admin)
+				expect(fetched.accessClientId).toBe("client-id-123.access")
+				expect(fetched.hasAccessClientSecret).toBe(true)
+				expect(JSON.stringify(fetched)).not.toContain("super-secret-access-token")
+
+				const dbRow = yield* Effect.promise(() =>
+					queryFirstRow<{
+						access_client_id: string | null
+						access_client_secret_ciphertext: string | null
+						access_client_secret_iv: string | null
+						access_client_secret_tag: string | null
+					}>(
+						testDb,
+						`SELECT access_client_id, access_client_secret_ciphertext, access_client_secret_iv, access_client_secret_tag
+						 FROM org_clickhouse_settings WHERE org_id = $1`,
+						[orgId],
+					),
+				)
+				expect(dbRow?.access_client_id).toBe("client-id-123.access")
+				expect(dbRow?.access_client_secret_ciphertext).toMatch(/^v3\./)
+				expect(dbRow?.access_client_secret_ciphertext).not.toContain("super-secret-access-token")
+				expect(dbRow?.access_client_secret_iv).toBeTruthy()
+				expect(dbRow?.access_client_secret_tag).toBeTruthy()
+
+				const runtime = expectSome(yield* service.resolveRuntimeConfig(orgId))
+				expect(runtime.accessClientId).toBe("client-id-123.access")
+				expect(runtime.accessClientSecret).toBe("super-secret-access-token")
+
+				// Re-saving with blank Access secret for the same endpoint preserves the stored secret.
+				yield* service
+					.upsert(
+						orgId,
+						userId,
+						admin,
+						new OrgClickHouseSettingsUpsertRequest({
+							...endpoint,
+							accessClientId: "client-id-123.access",
+						}),
+					)
+					.pipe(Effect.provideService(FetchHttpClient.Fetch, fetchImpl))
+				expect(seenHeaders[1]).toEqual({
+					id: "client-id-123.access",
+					secret: "super-secret-access-token",
+				})
+				const afterBlankResave = expectSome(yield* service.resolveRuntimeConfig(orgId))
+				expect(afterBlankResave.accessClientSecret).toBe("super-secret-access-token")
+
+				// Clearing accessClientId clears both stored Access fields.
+				const cleared = yield* service
+					.upsert(orgId, userId, admin, new OrgClickHouseSettingsUpsertRequest(endpoint))
+					.pipe(Effect.provideService(FetchHttpClient.Fetch, fetchImpl))
+				expect(cleared.accessClientId).toBeNull()
+				expect(cleared.hasAccessClientSecret).toBe(false)
+				const afterClear = expectSome(yield* service.resolveRuntimeConfig(orgId))
+				expect(afterClear.accessClientId).toBeUndefined()
+				expect(afterClear.accessClientSecret).toBeUndefined()
+			}).pipe(Effect.provide(buildLayer(testDb)))
+		},
+	)
+
+	it.effect("rejects incomplete Access credential pairs and plaintext HTTP Access URLs", () => {
+		const testDb = createTestDb(cacheTrackedDbs)
+		const orgId = asOrgId("org_ch_access_validation")
+		const userId = Schema.decodeSync(UserId)("user_ch")
+		const admin = Policy.grantsOf([asRole("org:admin")])
+		const { state, fetchImpl } = makeFetch(() => Promise.resolve(mockResponse("1\n", 200)))
+
+		return Effect.gen(function* () {
+			const service = yield* OrgClickHouseSettingsService
+			const runUpsert = (payload: OrgClickHouseSettingsUpsertRequest) =>
+				service
+					.upsert(orgId, userId, admin, payload)
+					.pipe(Effect.provideService(FetchHttpClient.Fetch, fetchImpl), Effect.exit)
+
+			const missingSecret = yield* runUpsert(
+				new OrgClickHouseSettingsUpsertRequest({
+					url: "https://private-ch.example.test",
+					user: "maple",
+					database: "maple",
+					accessClientId: "id-only.access",
+				}),
+			)
+			expect(getError(missingSecret)).toBeInstanceOf(OrgClickHouseSettingsValidationError)
+
+			const missingId = yield* runUpsert(
+				new OrgClickHouseSettingsUpsertRequest({
+					url: "https://private-ch.example.test",
+					user: "maple",
+					database: "maple",
+					accessClientSecret: "secret-only",
+				}),
+			)
+			expect(getError(missingId)).toBeInstanceOf(OrgClickHouseSettingsValidationError)
+
+			const plainHttp = yield* runUpsert(
+				new OrgClickHouseSettingsUpsertRequest({
+					url: "http://private-ch.example.test",
+					user: "maple",
+					database: "maple",
+					accessClientId: "id.access",
+					accessClientSecret: "secret",
+				}),
+			)
+			expect(getError(plainHttp)).toBeInstanceOf(OrgClickHouseSettingsValidationError)
+			expect(state.calls).toBe(0)
+		}).pipe(Effect.provide(buildLayer(testDb)))
+	})
+
+	it.effect("enforces the bringyourowncloud add-on entitlement on upsert", () => {
+		const testDb = createTestDb(cacheTrackedDbs)
+		const orgId = asOrgId("org_ch_entitlement")
+		const userId = Schema.decodeSync(UserId)("user_ch")
+		const admin = Policy.grantsOf([asRole("org:admin")])
+		const payload = new OrgClickHouseSettingsUpsertRequest({
+			url: "https://entitled-ch.example.test",
+			user: "maple",
+			database: "maple",
+		})
+		const die = () => Effect.die(new Error("not used in entitlement test"))
+
+		const runWithBilling = (autumnResult: AutumnResult) => {
+			const { state, fetchImpl } = makeFetch(() => Promise.resolve(mockResponse("1\n", 200)))
+			const envLive = Env.layer.pipe(Layer.provide(configLive))
+			const edgeCacheLive = EdgeCacheService.layer.pipe(Layer.provide(MemoryCacheBackendLive))
+			const autumnStub = Layer.succeed(AutumnClient, {
+				getOrCreateCustomer: () => Effect.succeed(autumnResult),
+				aggregateEvents: die,
+				attach: die,
+				previewAttach: die,
+				openCustomerPortal: die,
+				listPlans: die,
+				applyReward: die,
+				cancelPlans: die,
+				updateCustomerBillingControls: die,
+				updateCustomerIdentity: die,
+			})
+			const serviceLive = Layer.effect(
+				OrgClickHouseSettingsService,
+				OrgClickHouseSettingsService.make,
+			).pipe(
+				Layer.provide(
+					Layer.mergeAll(
+						envLive,
+						testDb.layer,
+						edgeCacheLive,
+						autumnStub,
+						BillingCustomerResolver.standalone,
+						FetchHttpClient.layer,
+					),
+				),
+			)
+			return Effect.gen(function* () {
+				const service = yield* OrgClickHouseSettingsService
+				const exit = yield* service
+					.upsert(orgId, userId, admin, payload)
+					.pipe(Effect.provideService(FetchHttpClient.Fetch, fetchImpl), Effect.exit)
+				return { exit, clickHouseCalls: state.calls }
+			}).pipe(Effect.provide(serviceLive))
+		}
+
+		return Effect.gen(function* () {
+			const rejected = yield* runWithBilling({
+				statusCode: 200,
+				response: { id: orgId, flags: {} },
+			})
+			expect(getError(rejected.exit)).toBeInstanceOf(OrgClickHouseSettingsForbiddenError)
+			expect(rejected.clickHouseCalls).toBe(0)
+
+			const unavailable = yield* runWithBilling({
+				statusCode: 503,
+				response: { message: "billing unavailable" },
+			})
+			expect(getError(unavailable.exit)).toBeInstanceOf(OrgClickHouseSettingsPersistenceError)
+			expect(unavailable.clickHouseCalls).toBe(0)
+
+			const allowed = yield* runWithBilling({
+				statusCode: 200,
+				response: {
+					id: orgId,
+					flags: { bringyourowncloud: { featureId: "bringyourowncloud" } },
+				},
+			})
+			expect(Exit.isSuccess(allowed.exit)).toBe(true)
+			expect(allowed.clickHouseCalls).toBe(1)
+		})
 	})
 })
 

@@ -171,7 +171,8 @@ export const ConnectPanelBodyNoDeps = ConnectBodyDef.make({
 				props: {
 					surface: "connect_panel",
 					publicKey: model.keys._tag === "Ready" ? model.keys.publicKey : "",
-					showsProgress: false,
+					showsProgress: true,
+					isCompact: false,
 				},
 			}),
 		),

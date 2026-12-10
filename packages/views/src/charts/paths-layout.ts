@@ -39,8 +39,8 @@ export interface PathsLayout {
 }
 
 export const NODE_W = 10
-const NODE_GAP = 8
-const HEADER_H = 18
+const NODE_GAP = 10
+const HEADER_H = 30
 const FOOTER_H = 4
 
 const kindOf = (name: string): NodeKind => (name === ENDED ? "end" : name === OTHER ? "other" : "event")
@@ -92,6 +92,7 @@ const placeNodes = (
 	columns: ReadonlyArray<number>,
 	columnX: (column: number) => number,
 	scale: number,
+	nodeGap: number,
 ): Map<string, PlacedNode> => {
 	const placed = new Map<string, PlacedNode>()
 	Arr.forEach(columns, (column) => {
@@ -102,7 +103,7 @@ const placeNodes = (
 		Arr.reduce(ordered, HEADER_H, (y, node) => {
 			const h = Math.max(2, node.count * scale)
 			placed.set(node.id, { ...node, x: columnX(column), y, h })
-			return y + h + NODE_GAP
+			return y + h + nodeGap
 		})
 	})
 	return placed
@@ -128,9 +129,13 @@ export const layoutPaths = (
 		...Arr.map(columns, (column) => Arr.reduce(inColumn(column), 0, (acc, node) => acc + node.count)),
 	)
 	const maxNodes = Math.max(1, ...Arr.map(columns, (column) => inColumn(column).length))
-	const plotH = Math.max(0, height - HEADER_H - FOOTER_H - NODE_GAP * (maxNodes - 1))
+	const available = Math.max(0, height - HEADER_H - FOOTER_H)
+	const gaps = Math.max(0, maxNodes - 1)
+	// Reserve at least half of the plot area for flow ribbons when a short tile holds many nodes.
+	const nodeGap = gaps === 0 ? 0 : Math.min(NODE_GAP, available / (2 * gaps))
+	const plotH = Math.max(0, available - nodeGap * gaps)
 	const scale = plotH / maxTotal
-	const placed = placeNodes(nodes, columns, columnX, scale)
+	const placed = placeNodes(nodes, columns, columnX, scale, nodeGap)
 	const yOf = (id: string) => placed.get(id)?.y ?? 0
 	const bySourceY = Order.mapInput(Order.Number, (link: PathLink) => yOf(link.source))
 	const byTargetY = Order.mapInput(Order.Number, (link: PathLink) => yOf(link.target))

@@ -14,7 +14,7 @@
 		"typecheck": "tsrs --noEmit"
 	},
 	"dependencies": {
-		"@maple-dev/effect-orm": "1.3.0",
+		"@maple-dev/effect-orm": "1.3.1",
 		"@maple/domain": "workspace:*",
 		"@maple/query-client": "workspace:*",
 		"@maple/query-engine": "workspace:*",

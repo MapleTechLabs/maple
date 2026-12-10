@@ -29,23 +29,23 @@ const resolveEnvironment = Config.all({
 	),
 )
 
-/** Same precedence as the SDK: an explicit endpoint, then the region's ingest. */
+/**
+ * Resolve the CLI's own telemetry endpoint. Deliberately ignores `OTEL_EXPORTER_OTLP_ENDPOINT`
+ * so exporting `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318` for an instrumented app
+ * (as `maple start` instructs) never causes `maple-cli` to pollute the user's local store.
+ */
 const resolveEndpoint = Config.all({
 	maple: nonEmptyString("MAPLE_ENDPOINT"),
-	otel: nonEmptyString("OTEL_EXPORTER_OTLP_ENDPOINT"),
 	region: Config.String("MAPLE_REGION").pipe(Config.withDefault("")),
 }).pipe(
-	Config.map(({ maple, otel, region }) =>
-		Option.match(
-			Option.orElse(maple, () => otel),
-			{
-				onSome: (explicit) => Str.replace(/\/+$/, "")(explicit),
-				onNone: () =>
-					Str.toLowerCase(Str.trim(region)) === "eu"
-						? "https://ingest.eu.maple.dev"
-						: "https://ingest.maple.dev",
-			},
-		),
+	Config.map(({ maple, region }) =>
+		Option.match(maple, {
+			onSome: (explicit) => Str.replace(/\/+$/, "")(explicit),
+			onNone: () =>
+				Str.toLowerCase(Str.trim(region)) === "eu"
+					? "https://ingest.eu.maple.dev"
+					: "https://ingest.maple.dev",
+		}),
 	),
 )
 
