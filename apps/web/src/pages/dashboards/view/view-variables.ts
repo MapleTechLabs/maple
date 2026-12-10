@@ -83,20 +83,23 @@ const Control = (h: H, options: VariablesOptions, variable: Variable) => {
 /** Nothing on a board without variables outside edit mode. */
 export const VariableSelects = (h: H, options: VariablesOptions) => {
 	const { variables } = options
-	if (variables.length === 0 && !options.canManage) return []
-	return [
-		HStack(h, { gap: "1.5" }).children(
-			...Arr.map(variables, (variable) => Control(h, options, variable)),
-			options.canManage &&
-				Button(h, { variant: "ghost-muted", size: "sm" }, [
-					Icon(h, "PlusIcon").attr("data-icon", "inline-start"),
-					variables.length === 0 && "Variable",
-				])
-					.attr(
-						"aria-label",
-						variables.length === 0 ? "Add dashboard variable" : "Manage dashboard variables",
-					)
-					.on("click", ViewMessage.ClickedManageVariables()),
-		),
-	]
+	if (variables.length === 0 && !options.canManage) return null
+	return HStack(h, {
+		gap: "2",
+		align: "center",
+		wrap: true,
+		className: "max-h-24 overflow-y-auto border-t border-border-subtle pt-3",
+	}).children(
+		...Arr.map(variables, (variable) => Control(h, options, variable)),
+		options.canManage &&
+			Button(h, { variant: "ghost-muted", size: "sm" }, [
+				Icon(h, "PlusIcon").attr("data-icon", "inline-start"),
+				variables.length === 0 ? "Variable" : "Manage",
+			])
+				.attr(
+					"aria-label",
+					variables.length === 0 ? "Add dashboard variable" : "Manage dashboard variables",
+				)
+				.on("click", ViewMessage.ClickedManageVariables()),
+	)
 }

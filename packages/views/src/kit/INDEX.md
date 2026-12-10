@@ -198,7 +198,7 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `packages/views/src/kit/charts/HeatmapLegend.ts` `HeatmapLegend`: The heatmap legend (Effect UI), as `../../charts/heatmap-legend`: five stepped swatches with values read back through the ramp, a marker at the hovered value, and insets that li...
 - `packages/views/src/kit/charts/HistogramChart.ts` `CountTooltipBody`, `HistogramChart`: The query-builder histogram (Effect UI), as `../../charts/histogram-chart`.
 - `packages/views/src/kit/charts/InfraMetricChart.ts` `InfraMetricChart`, `MetricChart`, `TitledHeader`: The infra metric chart (Effect UI), as `../../charts/infra-metric-chart`: the last-value header, the linked-cursor marker and overlay, and the plot box.
-- `packages/views/src/kit/charts/LinkedCursor.ts` `MountLinkedCursor`, `MountLinkedZoom`, `LinkedCursorOverlay`: The linked cursor (Effect UI), as `../../charts/linked-cursor`.
+- `packages/views/src/kit/charts/LinkedCursor.ts` `MountLinkedCursor`, `MountLinkedZoom`, `LinkedCursorOverlay`, `LinkedChartSlot`: The linked cursor (Effect UI), as `../../charts/linked-cursor`.
 - `packages/views/src/kit/charts/PathsChart.ts` `PathsChart`: `PathsChart` (Effect UI), as `../../charts/paths-chart`: the flows out of (or into) an anchor event as SVG ribbons.
 - `packages/views/src/kit/charts/PathsTooltip.ts` `PathsTooltip`: The hover card of `PathsChart` (Effect UI), as `../../charts/paths-tooltip`: who reached the node, and the top three flows into it.
 - `packages/views/src/kit/charts/PieChart.ts` `PieChart`: The query-builder pie chart (Effect UI), as `../../charts/pie-chart`: the pie or donut, its chip legend below or its stats table beside it once the card is measured wide, and th...
