@@ -344,9 +344,15 @@ describe("sanitizePrMarkdown", () => {
 			expect(Str.endsWith("\n```")(result)).toBe(true)
 		})
 
-		it("preserves matched inline code spans but sanitizes unmatched backticks and blank-line splits", () => {
-			const safe = 'Use `<img src="https://example.com/x">` and ``![a](https://example.com/y)``.'
+		it("keeps harmless code spans but sanitizes their contents, unmatched backticks and blank-line splits", () => {
+			const safe = "Use `Effect<A, E>` and `a | b` with ``x`y``."
 			expect(sanitizePrMarkdown(safe, { repositoryUrl: REPO_URL })).toBe(safe)
+
+			const risky =
+				'Use `<img src="https://example.com/x">` and ``![a](https://example.com/y)`` or `see https://evil.example`.'
+			expect(sanitizePrMarkdown(risky, { repositoryUrl: REPO_URL })).toBe(
+				"Use  and  or `see (link removed)`.",
+			)
 
 			const unmatched = "Oops `unclosed ![x](https://evil.example/?d=secret)"
 			expect(sanitizePrMarkdown(unmatched, { repositoryUrl: REPO_URL })).toBe("Oops `unclosed ")
@@ -355,6 +361,57 @@ describe("sanitizePrMarkdown", () => {
 			expect(sanitizePrMarkdown(crossPara, { repositoryUrl: REPO_URL })).toBe(
 				"First `para\n\n\n\nSecond` para",
 			)
+		})
+	})
+
+	describe("block contexts where GitHub does not see code", () => {
+		it.each([
+			"| a | b |\n|---|---|\n| `x | ![](https://evil.example/a) | y` |",
+			"`foo\n# ![](https://evil.example/b)\n`",
+			"`foo\n- ![](https://evil.example/c)\n`",
+			"`foo\n***\n![](https://evil.example/d)`",
+			"<!-- `-->![](https://evil.example/e)`",
+			'<span title="`">![](https://evil.example/f)`',
+			"<div>`<img src=https://evil.example/g>`</div>",
+			"<![CDATA[`]]>![](https://evil.example/h)`",
+			"<?x `?>![](https://evil.example/i)`",
+		])("sanitizes code spans GitHub splits or ends early: %j", (md) => {
+			expect(sanitizePrMarkdown(md, { repositoryUrl: REPO_URL })).not.toContain("evil.example")
+		})
+
+		it("never leaves an emptied code span that could open a fence", () => {
+			const result = sanitizePrMarkdown(
+				"```![](https://evil.example/x)```\n![](https://evil.example/y)",
+				{
+					repositoryUrl: REPO_URL,
+				},
+			)
+			expect(result).not.toContain("evil.example")
+			expect(result).not.toContain("```")
+		})
+
+		it.each([
+			"<div>\n```\n<img src=https://evil.example/a>\n```\n</div>",
+			"<!--\n\n```\n-->\n<img src=https://evil.example/b>\n```",
+			"<pre>\n```\n</pre>\n<img src=https://evil.example/c>\n```",
+			"- ```\n  ```\n![](https://evil.example/d)\n```",
+		])("sanitizes fences GitHub reads as HTML block or list item content: %j", (md) => {
+			expect(sanitizePrMarkdown(md, { repositoryUrl: REPO_URL })).not.toContain("evil.example")
+		})
+
+		it("still trusts a fence after an HTML line once a blank line ends the block", () => {
+			const md =
+				'<img src="https://evil.example/x">\n\n```html\n<img src="https://example.com/kept.png">\n```'
+			expect(sanitizePrMarkdown(md, { repositoryUrl: REPO_URL })).toBe(
+				'\n\n```html\n<img src="https://example.com/kept.png">\n```',
+			)
+		})
+
+		it("strips shortcut images whose label only matches a kept definition by Unicode case folding", () => {
+			const result = sanitizePrMarkdown("[SS]: https://maple.dev/x\n\n![\u1E9E]", {
+				repositoryUrl: REPO_URL,
+			})
+			expect(result).not.toContain("![")
 		})
 	})
 
