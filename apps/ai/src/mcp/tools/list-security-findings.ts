@@ -112,6 +112,7 @@ export function registerListSecurityFindingsTool(server: McpToolRegistrar) {
 			offset: P.offset({ max: 2000 }),
 			...WINDOW.fields,
 		}),
+		untrustedOutput: true,
 		hints: { readOnly: true },
 		permission: "security:manage",
 		phrases: ["Checking security findings", "Reading the Security Center"],

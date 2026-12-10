@@ -387,6 +387,7 @@ export function registerIngestRuleTools(server: McpToolRegistrar) {
 			limit: P.limit({ default: 200, max: 500, noun: "sample records" }),
 		}),
 		aliases: { ...P.SERVICE_ALIASES, action: "rule_action" },
+		untrustedOutput: true,
 		hints: { readOnly: true, destructive: false, idempotent: true },
 		permission: "telemetry:read",
 		scopeFamily: "ingest_rules",

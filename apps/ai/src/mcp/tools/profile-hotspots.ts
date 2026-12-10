@@ -74,6 +74,7 @@ export function registerProfileHotspotsTool(server: McpToolRegistrar) {
 			limit: P.limit({ default: 20, max: 100, noun: "functions" }),
 		}),
 		aliases: P.SERVICE_ALIASES,
+		untrustedOutput: true,
 		hints: { readOnly: true },
 		permission: "telemetry:read",
 		phrases: ["Reading profiles", "Finding hot functions"],

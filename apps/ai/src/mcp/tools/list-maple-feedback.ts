@@ -29,7 +29,7 @@ export function registerListMapleFeedbackTool(server: McpToolRegistrar) {
 		parameters: Schema.Struct({
 			kind: P.optionalOneOf(AgentFeedbackKind.literals, "Only this kind of feedback"),
 			impact: P.optionalOneOf(AgentFeedbackImpact.literals, "Only this impact"),
-			start_time: P.optionalTimestamp("Only feedback sent at or after this time"),
+			start_time: P.optionalWindowBound("Only feedback sent at or after this time"),
 			related_to: P.optionalText(
 				"Only feedback whose related tool, endpoint or page contains this text (case-insensitive)",
 			),

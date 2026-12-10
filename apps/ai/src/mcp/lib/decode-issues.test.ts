@@ -236,6 +236,57 @@ describe("argument normalization", () => {
 		}
 	})
 
+	describe("relative window bounds", () => {
+		const nowMs = Date.parse("2026-08-20T17:04:05Z")
+		const known = ["start_time", "end_time", "current_start"]
+		const read = (input: Record<string, unknown>, aliases: Record<string, string> = {}) =>
+			normalizeArguments(input, known, aliases, new Map(), nowMs)
+
+		it("resolves an offset or `now` against the server clock", () => {
+			expect(read({ start_time: "-15m", end_time: "now" }).args).toEqual({
+				start_time: "2026-08-20 16:49:05",
+				end_time: "2026-08-20 17:04:05",
+			})
+			expect(read({ start_time: "-6h" }).args).toEqual({ start_time: "2026-08-20 11:04:05" })
+			expect(read({ start_time: "-7d", end_time: "-1d" }).args).toEqual({
+				start_time: "2026-08-13 17:04:05",
+				end_time: "2026-08-19 17:04:05",
+			})
+			expect(read({ start_time: "-2w" }).args).toEqual({ start_time: "2026-08-06 17:04:05" })
+			// Case, padding and the `now-6h` spelling are forgiven.
+			expect(read({ start_time: " NOW-6H ", end_time: "Now" }).args).toEqual({
+				start_time: "2026-08-20 11:04:05",
+				end_time: "2026-08-20 17:04:05",
+			})
+		})
+
+		it("leaves an absolute bound exactly as sent", () => {
+			const sent = { start_time: "2026-08-20T10:00:00Z", end_time: "2026-08-20 12:00:00" }
+			expect(read(sent).args).toEqual(sent)
+		})
+
+		it("leaves a bad unit, a future offset and a bare or absurd number for the decoder to refuse", () => {
+			for (const value of ["-5y", "-5", "+1h", "6h", "-99999d", "now+1h", "-1.5h", "yesterday"]) {
+				expect(read({ start_time: value }).args).toEqual({ start_time: value })
+			}
+		})
+
+		it("only reads the window bounds, and only with a clock", () => {
+			expect(read({ current_start: "-1h" }).args).toEqual({ current_start: "-1h" })
+			expect(normalizeArguments({ start_time: "-1h" }, known).args).toEqual({ start_time: "-1h" })
+		})
+
+		it("resolves a bound sent under an alias, and anchors a lookback on a relative end_time", () => {
+			expect(read({ from: "-6h" }, { from: "start_time" }).args).toEqual({
+				start_time: "2026-08-20 11:04:05",
+			})
+			expect(read({ time_range: "2h", end_time: "-1h" }).args).toEqual({
+				start_time: "2026-08-20 14:04:05",
+				end_time: "2026-08-20 16:04:05",
+			})
+		})
+	})
+
 	it("does not map a list onto a parameter that takes one value", () => {
 		const normalized = normalizeArguments({ services: ["api", "web"] }, ["service"])
 		expect(normalized.args).toEqual({})

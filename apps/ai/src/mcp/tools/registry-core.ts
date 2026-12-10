@@ -80,6 +80,8 @@ export interface MapleToolCatalogEntry {
 	readonly valueAliases: Readonly<Record<string, Readonly<Record<string, string>>>>
 	readonly audience: McpToolAudience
 	readonly scopeFamily?: string | ReadonlyArray<string>
+	/** The result shows text the monitored systems wrote: see `untrustedOutput` on the tool spec. */
+	readonly untrustedOutput?: true
 	readonly phrases: McpToolPhrases
 	/** A family's actions. Its own `schema` then only names the action: each action decodes its call. */
 	readonly actions?: ReadonlyArray<MapleToolActionEntry>
@@ -474,6 +476,7 @@ export const collectToolDefinitions = (
 			valueAliases: spec.valueAliases ?? {},
 			audience: spec.audience ?? "public",
 			...(spec.scopeFamily === undefined ? undefined : { scopeFamily: spec.scopeFamily }),
+			...(spec.untrustedOutput === true ? { untrustedOutput: true } : undefined),
 			phrases: spec.phrases,
 			run: (params) =>
 				Effect.gen(function* () {
@@ -510,6 +513,7 @@ export const collectToolDefinitions = (
 					valueAliases: action.valueAliases ?? {},
 					audience: spec.audience ?? "public",
 					...(scopeFamily === undefined ? undefined : { scopeFamily }),
+					...(action.untrustedOutput === true ? { untrustedOutput: true } : undefined),
 					phrases: spec.phrases,
 					run: (params) =>
 						Effect.gen(function* () {

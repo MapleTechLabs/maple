@@ -99,6 +99,7 @@ export function registerInspectChartDataTool(server: McpToolRegistrar) {
 				'Dashboard variable values by name, as the picker would set them, e.g. {"environment":"production"}; "$__all" selects All. Omitted variables take the board\'s own value (default, then All, then first option).',
 			),
 		}),
+		untrustedOutput: true,
 		hints: { readOnly: true },
 		permission: "telemetry:read",
 		phrases: ["Inspecting chart data"],

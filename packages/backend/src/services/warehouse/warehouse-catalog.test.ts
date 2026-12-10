@@ -40,9 +40,61 @@ describe("suggestWarehouseTables", () => {
 		["otel_logs", ["logs"]],
 		["otel_metrics_sum", ["metrics_sum"]],
 		["default.Traces", ["traces"]],
-		["metrics", ["metrics_sum", "metrics_gauge", "metrics_histogram"]],
+		[
+			"metrics",
+			["metrics_sum", "metrics_gauge", "metrics_histogram", "metrics_exponential_histogram"],
+		],
+		["otel_profiles", ["profiles"]],
+		["profile", ["profiles"]],
 		["nonsense", []],
 	])("maps %s to %j", (name, expected) => {
 		expect(suggestWarehouseTables(name)).toEqual(expected)
+	})
+})
+
+describe("OTel table notes", () => {
+	const notesOf = (table: string) => Arr.join(describeWarehouseTable(table)?.notes ?? [], "\n")
+	const columnsOf = (table: string) => Arr.map(describeWarehouseTable(table)?.columns ?? [], (c) => c.name)
+	/** Every `Identifier` a note names in its own code span. */
+	const namedColumns = (notes: string) =>
+		Arr.dedupe(Arr.map([...notes.matchAll(/`([A-Z][A-Za-z0-9]*)`/g)], (match) => match[1] ?? ""))
+
+	it.each(["metrics_histogram", "metrics_exponential_histogram", "metric_catalog", "profiles"])(
+		"names only columns %s has",
+		(table) => {
+			const named = namedColumns(notesOf(table))
+			expect(named.length).toBeGreaterThan(4)
+			expect(Arr.filter(named, (name) => !columnsOf(table).includes(name))).toEqual([])
+		},
+	)
+
+	it("explains the span event, span link, scope and schema columns of traces", () => {
+		const explained = Arr.filter(columnsOf("traces"), (name) =>
+			/^(Events(Timestamp|Name|Attributes)|Links|Scope(Name|Version|SchemaUrl)|TraceState|ResourceSchemaUrl)/.test(
+				name,
+			),
+		)
+		expect(explained).toHaveLength(12)
+		expect(Arr.filter(explained, (name) => !notesOf("traces").includes(`\`${name}\``))).toEqual([])
+	})
+
+	it("explains the exemplar arrays on every table that has them, with that table in the example", () => {
+		const tables = Arr.filter(listWarehouseTables(), (t) => columnsOf(t.name).includes("ExemplarsTraceId"))
+		expect(Arr.map(tables, (t) => t.name).sort()).toEqual([
+			"metrics_exponential_histogram",
+			"metrics_gauge",
+			"metrics_histogram",
+			"metrics_sum",
+		])
+		for (const { name } of tables) {
+			const exemplarColumns = Arr.filter(columnsOf(name), (column) => column.startsWith("Exemplars"))
+			expect(Arr.filter(exemplarColumns, (column) => !notesOf(name).includes(column))).toEqual([])
+			expect(notesOf(name)).toContain(`FROM ${name} ARRAY JOIN ExemplarsTraceId`)
+		}
+	})
+
+	it("does not suggest exact quantiles over pre-bucketed histogram rows", () => {
+		expect(notesOf("metrics_histogram")).not.toContain("quantilesExact")
+		expect(notesOf("metrics_histogram")).toContain("histogram_quantile")
 	})
 })

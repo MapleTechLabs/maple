@@ -5,7 +5,7 @@ import { Effect } from "effect"
 export const MCP_INSTRUCTIONS = `# Maple MCP Tool Usage Guide
 
 ## Time Format
-- Always use YYYY-MM-DD HH:mm:ss in UTC
+- Timestamps are YYYY-MM-DD HH:mm:ss in UTC. \`start_time\` and \`end_time\` also take \`now\` or an offset back from now (\`-15m\`, \`-6h\`, \`-7d\`); the result states the absolute range it read
 - Default window is 6 hours for most tools, query_data included; each tool's \`start_time\` description states its own default. A tool that narrows the window (a query_data breakdown covers a bounded range) says so in its response, so check the window it reports
 - Specify explicit time ranges for targeted investigations
 

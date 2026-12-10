@@ -94,7 +94,7 @@ export function registerDescribeWarehouseTablesTool(server: McpToolRegistrar) {
 		name: TOOL,
 		title: "Describe Warehouse Tables",
 		description:
-			"Table and column catalog for raw warehouse SQL (run_sql, raw_sql widgets, raw_query alert rules). With no arguments it lists every table; with `tables` it gives those tables' columns, sorting key and notes on enum casing, units and the columns rollups lack. Read it before writing SQL rather than guessing names.",
+			"Table and column catalog for raw warehouse SQL (run_sql, raw_sql widgets, raw_query alert rules). With no arguments it lists every table; with `tables` it gives those tables' columns, sorting key and notes on enum casing, units, the columns rollups lack, and how to read the raw OTel shapes: span events and links, exemplars, histogram and exponential histogram buckets, profiles. Read it before writing SQL rather than guessing names.",
 		parameters: Schema.Struct({
 			tables: P.optionalList(`Tables whose columns and notes to return (at most ${MAX_TABLES})`),
 		}),

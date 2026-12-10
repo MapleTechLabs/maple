@@ -58,6 +58,7 @@ export function registerListAlertChecksTool(server: McpToolRegistrar) {
 			limit: P.limit({ default: 100, max: 2000, noun: "checks" }),
 		}),
 		aliases: { since: "start_time", until: "end_time" },
+		untrustedOutput: true,
 		hints: { readOnly: true },
 		permission: "telemetry:read",
 		phrases: ["Reading alert check history"],

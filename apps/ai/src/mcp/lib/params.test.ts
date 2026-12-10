@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest"
 import { Effect, Exit, Schema, Array as Arr } from "effect"
 import { toInputSchema } from "../tools/registry"
 import { encodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
+import { warehouseDateTime } from "@maple/query-engine"
+import { normalizeArguments } from "./decode-issues"
 import * as P from "./params"
 import { CurrentWindowNotes, WindowNotes } from "./window-notes"
 
@@ -101,6 +103,47 @@ describe("MCP parameter vocabulary", () => {
 			})
 			const exit = await Effect.runPromiseExit(window.resolve(params, "find_errors"))
 			expect(JSON.stringify(exit)).toContain("is after end_time")
+		})
+
+		describe("relative bounds", () => {
+			const known = ["start_time", "end_time"]
+			const read = (input: Record<string, unknown>, nowMs: number) =>
+				Schema.decodeUnknownExit(schema)(normalizeArguments(input, known, {}, new Map(), nowMs).args)
+			const range = (input: Record<string, unknown>, nowMs: number) =>
+				Schema.decodeUnknownSync(schema)(normalizeArguments(input, known, {}, new Map(), nowMs).args)
+
+			it("says the bounds take relative values", () => {
+				const published = JSON.stringify(toInputSchema(schema))
+				expect(published).toContain("`-15m`")
+				expect(published).toContain("`now`")
+			})
+
+			it("resolves to the absolute range the tool then reports", async () => {
+				const nowMs = Date.now()
+				const params = range({ start_time: "-15m", end_time: "now" }, nowMs)
+				const resolved = await Effect.runPromise(window.resolve(params, "find_errors"))
+				expect(resolved).toEqual({
+					st: warehouseDateTime(nowMs - 15 * 60_000),
+					et: warehouseDateTime(nowMs),
+				})
+			})
+
+			it("rejects a start after the end, naming both resolved times", async () => {
+				const nowMs = Date.now()
+				const params = range({ start_time: "-1h", end_time: "-6h" }, nowMs)
+				const exit = await Effect.runPromiseExit(window.resolve(params, "find_errors"))
+				expect(JSON.stringify(exit)).toContain(
+					`start_time (${warehouseDateTime(nowMs - 3_600_000)}) is after end_time (${warehouseDateTime(nowMs - 6 * 3_600_000)})`,
+				)
+			})
+
+			it("refuses a bad unit and a future offset at the parameter boundary", () => {
+				for (const value of ["-5y", "+1h", "-5"]) {
+					const exit = read({ start_time: value }, Date.now())
+					expect(Exit.isFailure(exit)).toBe(true)
+					expect(String(exit)).toContain("-15m")
+				}
+			})
 		})
 
 		it("accepts ISO 8601 and the warehouse format alike", async () => {
