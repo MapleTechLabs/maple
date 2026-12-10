@@ -550,7 +550,7 @@ const uptimeMonitorExample = {
 		method: "GET",
 		headers: {},
 		assertions: [{ type: "status", op: "is", value: "2xx" }],
-		timeout_ms: 10000,
+		timeout_ms: UPTIME_DEFAULT_TIMEOUT_MS,
 	},
 	interval_seconds: 60,
 	failures_to_down: 2,
