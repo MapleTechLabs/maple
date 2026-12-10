@@ -8,7 +8,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Array as Arr, Effect, Order, Record as Rec, Schema, String as Str } from "effect"
+import { Array as Arr, Effect, Order, Record as Rec, Result, Schema, String as Str } from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
@@ -30,7 +30,7 @@ import {
 	toSeriesLabels,
 	type CatalogMetric,
 } from "@maple/query-engine/promql"
-import type { SampleBucket, SeriesData } from "@maple/promql"
+import { runQuery, type SampleBucket, type SeriesData } from "@maple/promql"
 import { OrgId } from "@maple/domain"
 import { describeWithChdb } from "./libchdb-test-support"
 
@@ -422,6 +422,109 @@ const bucketSeries = (le: string, index: number): ExpectedSeries => ({
 	labels: labels("http_server_request_duration_seconds_bucket", { http_route: "/checkout", le }),
 	samples: Arr.map(histogram.exports, ({ atMs, counts }) => [atMs, total(Arr.take(counts, index + 1))]),
 })
+
+// target_info: two pods of one service (one reporting a counter and a gauge, the other only a
+// histogram), and a scraped target that exposes its own target_info.
+const ORG_T = "org_promql_target_info"
+const POD_ONE = {
+	"service.name": "checkout",
+	"service.namespace": "shop",
+	"service.instance.id": "pod-1",
+	"service.version": "1.4.2",
+	"k8s.cluster.name": "prod-eu",
+	"telemetry.sdk.language": "go",
+	maple_org_id: ORG_T,
+}
+const POD_TWO = {
+	"service.name": "checkout",
+	"service.namespace": "shop",
+	"service.instance.id": "pod-2",
+	"k8s.cluster.name": "prod-us",
+}
+const SCRAPED = { "service.name": "node", maple_scrape_target_id: "t1" }
+const SCRAPED_IDENTITY = { job: "node-exporter", instance: "host:9100" }
+const ones = (times: ReadonlyArray<number>): ReadonlyArray<Sample> => Arr.map(times, (t) => [t, 1])
+
+const podOneCalls: SumSeries = {
+	org: ORG_T,
+	table: "metrics_sum",
+	metric: "rpc.calls",
+	unit: "",
+	attributes: { method: "get" },
+	resource: POD_ONE,
+	temporality: 2,
+	samples: Arr.map(every(0, 5 * MINUTE_MS, 15 * SECOND_MS), (t, k) => [t, k]),
+}
+// Half its exports share the counter's timestamps, half fall between them.
+const podOneMemory: SumSeries = {
+	...podOneCalls,
+	table: "metrics_gauge",
+	metric: "process.memory.usage",
+	attributes: {},
+	samples: ones([
+		...every(0, 5 * MINUTE_MS, MINUTE_MS),
+		...every(5 * SECOND_MS, 5 * MINUTE_MS, MINUTE_MS),
+	]),
+}
+const podTwoLatency: HistogramSeries = {
+	org: ORG_T,
+	metric: "rpc.duration",
+	unit: "s",
+	attributes: {},
+	resource: POD_TWO,
+	bounds: [0.1],
+	exports: Arr.map(every(30 * SECOND_MS, 5 * MINUTE_MS, 30 * SECOND_MS), (atMs, i) => ({
+		atMs,
+		counts: [i, i],
+		sum: i,
+	})),
+}
+const scrapedUp: SumSeries = {
+	...podOneCalls,
+	table: "metrics_gauge",
+	metric: "up",
+	attributes: SCRAPED_IDENTITY,
+	resource: SCRAPED,
+	samples: ones(every(0, 5 * MINUTE_MS, MINUTE_MS)),
+}
+const scrapedTargetInfo: SumSeries = {
+	...scrapedUp,
+	metric: "target_info",
+	attributes: { ...SCRAPED_IDENTITY, os_type: "linux" },
+}
+
+const targetInfoSeries: ReadonlyArray<ExpectedSeries> = [
+	{
+		labels: {
+			__name__: "target_info",
+			job: "shop/checkout",
+			instance: "pod-1",
+			k8s_cluster_name: "prod-eu",
+			service_version: "1.4.2",
+			telemetry_sdk_language: "go",
+		},
+		samples: ones(
+			Arr.sort(
+				Arr.dedupe(Arr.map([...podOneCalls.samples, ...podOneMemory.samples], ([t]) => t)),
+				Order.Number,
+			),
+		),
+	},
+	{
+		labels: {
+			__name__: "target_info",
+			job: "shop/checkout",
+			instance: "pod-2",
+			k8s_cluster_name: "prod-us",
+		},
+		samples: ones(Arr.map(podTwoLatency.exports, ({ atMs }) => atMs)),
+	},
+	// The target's own target_info stands; none is synthesized beside it.
+	{
+		labels: { __name__: "target_info", ...SCRAPED_IDENTITY, os_type: "linux" },
+		samples: scrapedTargetInfo.samples,
+	},
+]
 
 describeWithChdb("PromQL selector source", () => {
 	let root = ""
@@ -885,6 +988,62 @@ describeWithChdb("PromQL selector source", () => {
 		expect(Arr.map(capped.series, (s) => JSON.parse(s).__name__)).toEqual([
 			"zz_batch_one",
 			"zz_batch_three",
+		])
+	})
+
+	test("target_info is synthesized from the resources that report metrics", () => {
+		for (const series of [podOneCalls, podOneMemory, scrapedUp, scrapedTargetInfo]) {
+			insertValues(db, series)
+		}
+		insertHistogram(db, podTwoLatency)
+		const req = request("target_info")
+		expect(selected(db, ORG_T, req)).toEqual(expected(req, targetInfoSeries))
+		// Raw mode: one sample per timestamp the resource reported at, whatever the table.
+		const raw = request("target_info", [], { widthMs: 0, needsValues: true })
+		expect(selected(db, ORG_T, raw)).toEqual(expected(raw, targetInfoSeries))
+	})
+
+	test("target_info matchers read its own labels, and no other org's resources", () => {
+		const names = (matchers: ReadonlyArray<Matcher>, org = ORG_T) =>
+			Arr.sort(
+				Arr.map(select(db, org, request("target_info", matchers)).series, (s) => s.labels.instance ?? ""),
+				Order.String,
+			)
+		// service.version is not a label of other series, but it is one of target_info.
+		expect(names([{ name: "service_version", op: "=", value: "1.4.2" }])).toEqual(["pod-1"])
+		expect(names([{ name: "k8s_cluster_name", op: "=~", value: "prod-.*" }])).toEqual(["pod-1", "pod-2"])
+		expect(names([{ name: "job", op: "=", value: "shop/checkout" }])).toEqual(["pod-1", "pod-2"])
+		// A datapoint attribute of the resource's metrics is not a target_info label.
+		expect(names([{ name: "method", op: "=", value: "get" }])).toEqual([])
+		expect(names([{ name: "__name__", op: "=~", value: "target_.+" }])).toEqual([
+			"host:9100",
+			"pod-1",
+			"pod-2",
+		])
+		expect(names([], ORG_B)).toEqual(["i1"])
+	})
+
+	test("a metric joins target_info on job and instance", () => {
+		const at = BASE_MS + 3 * MINUTE_MS
+		const result = runQuery(
+			"rpc_calls_total * on (job, instance) group_left (k8s_cluster_name, service_version) target_info",
+			{ startMs: at, endMs: at, stepMs: 0, instant: true },
+			(req) => select(db, ORG_T, req),
+		)
+		if (Result.isFailure(result)) throw new Error(result.failure.message)
+		expect(result.success.resultType).toBe("vector")
+		expect(result.success.result).toEqual([
+			{
+				labels: {
+					job: "shop/checkout",
+					instance: "pod-1",
+					method: "get",
+					k8s_cluster_name: "prod-eu",
+					service_version: "1.4.2",
+				},
+				value: 12,
+				t: at,
+			},
 		])
 	})
 })
