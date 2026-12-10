@@ -13,6 +13,7 @@ import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { TimeseriesRow } from "../model/planetscale/data"
 import { type MetricChart, MetricChartCards, MetricChartsLoading } from "../../../kit/MetricChartCards"
+import { SectionHeading } from "../../../kit/SectionHeading"
 import { StatRail, StatRailItem } from "../../../kit/StatRail"
 
 /** Ids are the card titles and the keys of the chart models. */
@@ -108,6 +109,7 @@ export type UsageOptions<M> = Readonly<{
 /** The storage rail and the workload charts; failures show in the gauges section above. */
 export const UsageSection = <M>(h: Html.H<M>, options: UsageOptions<M>) => {
 	const theme = options.theme
+	const heading = SectionHeading(h, { title: "Usage and workload" })
 	const body = (rows: ReadonlyArray<TimeseriesRow>, isWaiting: boolean) =>
 		h.div.class("space-y-4").children(
 			StorageRail(h, rows),
@@ -127,9 +129,9 @@ export const UsageSection = <M>(h: Html.H<M>, options: UsageOptions<M>) => {
 					}),
 		)
 	return AsyncResult.matchWithError(options.timeseries, {
-		onInitial: () => MetricChartsLoading(h, USAGE_CHARTS.length),
+		onInitial: () => [heading, MetricChartsLoading(h, USAGE_CHARTS.length)],
 		onError: () => null,
 		onDefect: () => null,
-		onSuccess: ({ value, waiting }) => body(value, waiting),
+		onSuccess: ({ value, waiting }) => [heading, body(value, waiting)],
 	})
 }

@@ -366,7 +366,6 @@ const DataSections = (h: H, inputs: SectionsInputs) => {
 			),
 		!neverCollectedOf(state) &&
 			h.section.class("space-y-3").children(
-				SectionHeading(h, { title: "Usage and workload" }),
 				UsageSection(h, {
 					timeseries: queries.timeseries,
 					theme: inputs.theme,

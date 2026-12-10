@@ -272,7 +272,22 @@ export class PlanetScaleMetricsService extends Context.Service<
 			// fail the whole branch poll every tick and stall its watermark past the backfill.
 			// On an explicit bad-parameter rejection, fall back once to the long-served base
 			// list; authorization, rate-limit and transient failures keep their usual path.
+			// The rejection is logged first so a degraded branch (base metrics only) leaves a
+			// trace instead of looking healthy with empty workload charts.
 			const response = yield* readMetrics(apiMetricsFor(branch.kind)).pipe(
+				Effect.tapError((error) =>
+					Schema.is(IntegrationsUpstreamError)(error) && error.status === 400
+						? Effect.logWarning(
+								"PlanetScale metrics API rejected the full metric list; polling the base list only",
+							).pipe(
+								Effect.annotateLogs({
+									"maple.planetscale.database": branch.database,
+									"maple.planetscale.branch": branch.branch,
+									"maple.planetscale.message": error.message,
+								}),
+							)
+						: Effect.void,
+				),
 				Effect.catchIf(
 					(error): error is IntegrationsUpstreamError =>
 						Schema.is(IntegrationsUpstreamError)(error) && error.status === 400,
