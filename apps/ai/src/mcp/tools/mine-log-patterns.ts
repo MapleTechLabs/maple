@@ -8,7 +8,7 @@ import { doc } from "../lib/tool-doc"
 import { Effect, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { mineLogPatterns } from "@maple/query-engine/observability"
 import { provideWarehouseExecutorFromTenant } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { LOG_SEVERITIES, logFilterScope, logFilters } from "./search-logs"
+import { LOG_LEVEL_FIELDS, logFilterArgs, logFilterScope, resolveLogFilters } from "../lib/log-filters"
 
 const WINDOW = P.timeWindow({ defaultHours: 6, maxHours: MCP_LOG_PATTERN_MAX_HOURS })
 
@@ -21,10 +21,8 @@ export function registerMineLogPatternsTool(server: McpToolRegistrar) {
 		parameters: Schema.Struct({
 			...WINDOW.fields,
 			service: P.service(),
-			severity: P.optionalOneOf(
-				LOG_SEVERITIES,
-				"Only logs at this severity level (matches every SDK spelling of it)",
-			),
+			environment: P.environment(),
+			...LOG_LEVEL_FIELDS,
 			search: P.optionalText("Substring of the log body, applied before clustering"),
 			trace_id: P.optionalText("Only logs under this trace"),
 			sample_size: P.limit({
@@ -45,17 +43,16 @@ export function registerMineLogPatternsTool(server: McpToolRegistrar) {
 			yield* Effect.annotateCurrentSpan({
 				orgId: tenant.orgId,
 				"maple.ai.service": params.service ?? "all",
-				"maple.ai.severity": params.severity ?? "all",
+				"maple.ai.severity": params.severity ?? params.min_severity ?? "all",
+				"maple.ai.environment": params.environment ?? "all",
 				"maple.ai.sample_size": params.sample_size,
 				"maple.ai.limit": params.limit,
 			})
+			const resolved = yield* resolveLogFilters(params, { startTime: st, endTime: et })
 
 			const result = yield* mineLogPatterns({
 				timeRange: { startTime: st, endTime: et },
-				...(params.service === undefined ? undefined : { service: params.service }),
-				...(params.severity === undefined ? undefined : { severity: params.severity }),
-				...(params.search === undefined ? undefined : { search: params.search }),
-				...(params.trace_id === undefined ? undefined : { traceId: params.trace_id }),
+				...resolved.input,
 				sampleSize: params.sample_size,
 				limit: params.limit,
 			}).pipe(
@@ -70,7 +67,7 @@ export function registerMineLogPatternsTool(server: McpToolRegistrar) {
 				totalSampled: result.totalSampled,
 				sampleSize: result.sampleSize,
 				patterns: result.patterns,
-				filters: logFilters(params),
+				filters: resolved.filters,
 			}
 		}),
 		render: (output) => {
@@ -117,7 +114,10 @@ export function registerMineLogPatternsTool(server: McpToolRegistrar) {
 								doc.next(
 									"search_logs",
 									{
-										severity: "ERROR",
+										// The filters it was mined under, narrowed to its service and to errors.
+										...logFilterArgs(output.filters),
+										min_severity:
+											output.filters?.minSeverity === "FATAL" ? "FATAL" : "ERROR",
 										service: topKey(errorPattern.serviceCounts),
 										start_time: output.timeRange.start,
 										end_time: output.timeRange.end,

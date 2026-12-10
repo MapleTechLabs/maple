@@ -6,8 +6,15 @@ import { formatNumber, logAttributeLines, toSecondTimestamp, untrustedText } fro
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
 import { Effect, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
-import { type LogSearchFilters } from "@maple/domain/mcp-outputs"
 import { searchLogs } from "@maple/query-engine/observability"
+import {
+	LOG_ATTRIBUTE_FIELDS,
+	LOG_LEVEL_FIELDS,
+	LOG_SEVERITIES,
+	logFilterArgs,
+	logFilterScope,
+	resolveLogFilters,
+} from "../lib/log-filters"
 import { provideWarehouseExecutorFromTenant } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { emptyResultHints } from "../lib/empty-result-hints"
 
@@ -15,48 +22,25 @@ const WINDOW = P.timeWindow({ defaultHours: 6, maxHours: MCP_SEARCH_MAX_HOURS })
 /** A trace or span lookup without a start_time: the trace may be older than the 6h default. */
 const TRACE_WINDOW = P.timeWindow({ defaultHours: MCP_SEARCH_MAX_HOURS, maxHours: MCP_SEARCH_MAX_HOURS })
 
-/** Severity levels a log filter takes. Matched across SDK spellings (`ERROR`, `Error`, `error`). */
-export const LOG_SEVERITIES = ["TRACE", "DEBUG", "INFO", "WARN", "ERROR", "FATAL"] as const
+// query_data reads the levels from here.
+export { LOG_SEVERITIES }
 
-/** The filters a log tool applied, for its output. */
-export const logFilters = (params: {
-	readonly service?: string | undefined
-	readonly severity?: string | undefined
-	readonly search?: string | undefined
-	readonly trace_id?: string | undefined
-	readonly span_id?: string | undefined
-}): typeof LogSearchFilters.Type => ({
-	...(params.service === undefined ? undefined : { service: params.service }),
-	...(params.severity === undefined ? undefined : { severity: params.severity }),
-	...(params.search === undefined ? undefined : { search: params.search }),
-	...(params.trace_id === undefined ? undefined : { traceId: params.trace_id }),
-	...(params.span_id === undefined ? undefined : { spanId: params.span_id }),
-})
-
-/** The filters as a scope line: each one only when it applied. */
-export const logFilterScope = (
-	filters: typeof LogSearchFilters.Type | undefined,
-): ReadonlyArray<readonly [string, string | undefined]> => [
-	["Service", filters?.service],
-	["Severity", filters?.severity],
-	["Search", filters?.search === undefined ? undefined : `"${filters.search}"`],
-	["Trace", filters?.traceId],
-	["Span", filters?.spanId],
-]
+/** The most entries one page returns with `include_attributes`: each carries two whole maps. */
+const FULL_RECORD_LIMIT = 50
+/** A body's rendered length with `include_attributes`; the structured output keeps all of it. */
+const FULL_BODY_CHARS = 2000
 
 export function registerSearchLogsTool(server: McpToolRegistrar) {
 	server.define({
 		name: "search_logs",
 		title: "Search Logs",
 		description:
-			"Individual log entries, newest first, filtered by service, severity, body text, trace or span. Cause-bearing attributes (log.error, error.*, exception.*) are shown under each entry. When the match is too large to read, use mine_log_patterns instead. inspect_trace shows the full trace behind an entry.",
+			"Individual log entries, newest first, filtered by service, environment, severity, body text, trace, span, event name, or any log or resource attribute (attribute_filters: k8s.pod.name, host.name, http.route). Cause-bearing attributes (log.error, error.*, exception.*) are shown under each entry; include_attributes shows the whole record. When the match is too large to read, use mine_log_patterns instead. inspect_trace shows the full trace behind an entry.",
 		parameters: Schema.Struct({
 			...WINDOW.fields,
 			service: P.service(),
-			severity: P.optionalOneOf(
-				LOG_SEVERITIES,
-				"Only logs at this severity level (matches every SDK spelling of it)",
-			),
+			environment: P.environment(),
+			...LOG_LEVEL_FIELDS,
 			search: P.optionalText(
 				"Substring of the log body. Scans every body in the window: pair it with `service` or a short window",
 			),
@@ -64,6 +48,10 @@ export function registerSearchLogsTool(server: McpToolRegistrar) {
 				"Only logs under this trace. Without start_time, searches the last 7 days instead of 6 hours.",
 			),
 			span_id: P.optionalText("Only logs under this span"),
+			...LOG_ATTRIBUTE_FIELDS,
+			include_attributes: P.optionalFlag(
+				`Show each entry's full body and every log and resource attribute, not only the cause-bearing ones. Large: returns at most ${FULL_RECORD_LIMIT} entries a page, so pair it with a trace_id, tight filters or a small limit`,
+			),
 			offset: P.offset({ max: 10_000 }),
 			limit: P.limit({ default: 30, max: 200, noun: "logs" }),
 		}),
@@ -78,22 +66,30 @@ export function registerSearchLogsTool(server: McpToolRegistrar) {
 				params.start_time === undefined
 			const { st, et } = yield* (byTrace ? TRACE_WINDOW : WINDOW).resolve(params, "search_logs")
 			const tenant = yield* CurrentMcpTenant
+			const resolved = yield* resolveLogFilters(params, { startTime: st, endTime: et })
+			const fullRecords = params.include_attributes === true
+			const limit = fullRecords ? Math.min(params.limit, FULL_RECORD_LIMIT) : params.limit
+			const decisions = [
+				...resolved.decisions,
+				...(limit < params.limit
+					? [`limit: capped at ${FULL_RECORD_LIMIT} entries a page with include_attributes`]
+					: []),
+			]
 			yield* Effect.annotateCurrentSpan({
 				orgId: tenant.orgId,
 				"maple.ai.service": params.service ?? "all",
-				"maple.ai.severity": params.severity ?? "all",
-				"maple.ai.limit": params.limit,
+				"maple.ai.severity": params.severity ?? params.min_severity ?? "all",
+				"maple.ai.attribute_filters": resolved.filters.attributeFilters?.length ?? 0,
+				"maple.ai.include_attributes": fullRecords,
+				"maple.ai.limit": limit,
 				"maple.ai.offset": params.offset,
 			})
 
 			const result = yield* searchLogs({
 				timeRange: { startTime: st, endTime: et },
-				...(params.service === undefined ? undefined : { service: params.service }),
-				...(params.severity === undefined ? undefined : { severity: params.severity }),
-				...(params.search === undefined ? undefined : { search: params.search }),
-				...(params.trace_id === undefined ? undefined : { traceId: params.trace_id }),
-				...(params.span_id === undefined ? undefined : { spanId: params.span_id }),
-				limit: params.limit,
+				...resolved.input,
+				...(fullRecords ? { includeAttributes: true } : undefined),
+				limit,
 				offset: params.offset,
 			}).pipe(
 				provideWarehouseExecutorFromTenant(tenant),
@@ -113,7 +109,7 @@ export function registerSearchLogsTool(server: McpToolRegistrar) {
 				...(result.totalIsLowerBound === true ? { totalIsLowerBound: true } : undefined),
 				pagination: {
 					offset: params.offset,
-					limit: params.limit,
+					limit,
 					hasMore,
 					total: result.total,
 					...(hasMore ? { nextOffset: params.offset + result.logs.length } : undefined),
@@ -128,8 +124,13 @@ export function registerSearchLogsTool(server: McpToolRegistrar) {
 					...(Rec.keys(l.keyAttributes).length > 0
 						? { keyAttributes: l.keyAttributes }
 						: undefined),
+					...(l.attributes === undefined ? undefined : { attributes: l.attributes }),
+					...(l.resourceAttributes === undefined
+						? undefined
+						: { resourceAttributes: l.resourceAttributes }),
 				})),
-				filters: logFilters(params),
+				filters: resolved.filters,
+				...(decisions.length > 0 ? { decisions } : undefined),
 				...(emptyHints.length > 0 ? { emptyHints } : undefined),
 			}
 		}),
@@ -139,20 +140,29 @@ export function registerSearchLogsTool(server: McpToolRegistrar) {
 				["Time range", `${output.timeRange.start} to ${output.timeRange.end}`],
 				...logFilterScope(filters),
 			]
+			const notices = output.decisions ?? []
 			if (output.logs.length === 0) {
 				return {
 					title: "Logs",
 					scope,
+					notices,
 					blocks: [],
 					empty: {
 						message: "No logs found matching the filters in this window.",
 						hints: [
 							...(output.emptyHints ?? []),
 							"Widen start_time/end_time, or drop filters. `search` is a substring of the log body.",
+							...(filters?.attributeFilters === undefined
+								? []
+								: [
+										"explore_attributes source=logs lists the log attribute keys and values seen in the window.",
+									]),
 						],
 					},
 				}
 			}
+			// Full records were asked for when any entry carries its whole attribute map.
+			const fullRecords = Arr.some(output.logs, (log) => log.attributes !== undefined)
 			const lines = Arr.map(output.logs, (log) => {
 				const time = Str.split(" ")(log.timestamp)[1] ?? log.timestamp
 				const sevUpper = Str.toUpperCase(log.severityText)
@@ -160,8 +170,13 @@ export function registerSearchLogsTool(server: McpToolRegistrar) {
 				// Full ids: a prefix cannot be passed to inspect_trace / inspect_span.
 				const span = log.spanId ? ` span=${log.spanId}` : ""
 				const ref = log.traceId ? ` [trace=${log.traceId}${span}]` : ""
-				const attrs = logAttributeLines(log.keyAttributes, "    ")
-				return `${marker} ${time} [${Str.padEnd(5)(log.severityText)}] ${log.serviceName}: ${untrustedText(log.body, 120)}${ref}${attrs}`
+				const attrs = logAttributeLines(log.attributes ?? log.keyAttributes, "    ")
+				const resource =
+					log.resourceAttributes === undefined || Rec.isEmptyRecord(log.resourceAttributes)
+						? ""
+						: `\n    resource:${logAttributeLines(log.resourceAttributes, "      ")}`
+				const body = untrustedText(log.body, fullRecords ? FULL_BODY_CHARS : 120)
+				return `${marker} ${time} [${Str.padEnd(5)(log.severityText)}] ${log.serviceName}: ${body}${ref}${attrs}${resource}`
 			})
 			const pagination = output.pagination
 			const nextOffset = pagination?.nextOffset
@@ -178,6 +193,7 @@ export function registerSearchLogsTool(server: McpToolRegistrar) {
 						? `Logs (at least ${formatNumber(output.totalCount)}; the exact count did not finish)`
 						: `Logs (${formatNumber(output.totalCount)} total)`,
 				scope,
+				notices,
 				blocks: [doc.untrusted(Arr.join(lines, "\n"))],
 				...(nextOffset === undefined
 					? undefined
@@ -191,11 +207,8 @@ export function registerSearchLogsTool(server: McpToolRegistrar) {
 									{
 										start_time: output.timeRange.start,
 										end_time: output.timeRange.end,
-										service: filters?.service,
-										severity: filters?.severity,
-										search: filters?.search,
-										trace_id: filters?.traceId,
-										span_id: filters?.spanId,
+										...logFilterArgs(filters),
+										...(fullRecords ? { include_attributes: true } : undefined),
 										limit: pagination?.limit,
 										offset: nextOffset,
 									},

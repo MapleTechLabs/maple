@@ -15,7 +15,9 @@ import {
 	productEventAttributeValues,
 	personPropertyKeys,
 	personPropertyValues,
+	type ExploreAttributesInput,
 } from "@maple/query-engine/observability"
+import { stringifyJson } from "../lib/json"
 import { MetricType } from "@maple/domain/query-engine"
 import { provideWarehouseExecutorFromTenant } from "@maple/backend/services/warehouse/WarehouseQueryService"
 
@@ -36,21 +38,34 @@ const timeScope = (output: Output): NonNullable<ToolDoc["scope"]> => [
 	["Service", output.service],
 ]
 
+/** A log's resource attributes have no key catalogue: the rollup's `resource` scope is fed by spans. */
+const LOG_RESOURCE_NOTE =
+	"Resource attributes of logs (k8s.pod.name, host.name, service.version) are not catalogued, so they are not listed here. " +
+	"A service puts the same resource on its spans and its logs: explore_attributes source=traces scope=resource lists those keys, " +
+	'and search_logs matches them on logs with attribute_filters=[{"key":"...","value":"...","scope":"resource"}].'
+
+const LOG_SERVICE_NOTE =
+	"`service` was not applied: log attribute keys and values come from an org-wide hourly rollup that holds no service."
+
 // Metric labels are their own scope; span/resource scoping only applies to traces.
 const sourceLabelOf = (output: Output): string =>
-	output.source === "metrics"
-		? output.metricName === undefined
-			? "metrics (all sum metrics)"
-			: `metrics (${output.metricName})`
-		: output.source === "product_events"
-			? output.eventName === undefined
-				? "product events (every event)"
-				: `product events (${output.eventName})`
-			: output.source === "user_properties" || output.source === "group_properties"
-				? output.source === "user_properties"
-					? "user properties (current values, by users holding them)"
-					: "account properties (current values, by accounts holding them)"
-				: `${output.source} (${output.scope ?? "span"})`
+	output.source === "logs"
+		? output.scope === "resource"
+			? "logs (resource attributes)"
+			: "logs (log record attributes)"
+		: output.source === "metrics"
+			? output.metricName === undefined
+				? "metrics (all sum metrics)"
+				: `metrics (${output.metricName})`
+			: output.source === "product_events"
+				? output.eventName === undefined
+					? "product events (every event)"
+					: `product events (${output.eventName})`
+				: output.source === "user_properties" || output.source === "group_properties"
+					? output.source === "user_properties"
+						? "user properties (current values, by users holding them)"
+						: "account properties (current values, by accounts holding them)"
+					: `${output.source} (${output.scope ?? "span"})`
 
 /** What narrows a product-event read: its event, the service that sent it, and the window. */
 const eventScope = (output: Output) => ({
@@ -60,65 +75,107 @@ const eventScope = (output: Output) => ({
 	end_time: output.timeRange.end,
 })
 
+/** source=logs scope=resource: there is no catalogue to read, so the answer is where the keys are. */
+const renderLogResource = (output: Output): ToolDoc => ({
+	title: output.key === undefined ? "Attribute Keys" : `Attribute Values: ${output.key}`,
+	scope: [["Source", sourceLabelOf(output)], ...(timeScope(output) ?? [])],
+	blocks: [],
+	empty: {
+		message: "Nothing to list: log resource attributes are not catalogued.",
+		hints: output.notes ?? [],
+	},
+	next: [
+		doc.next(
+			"explore_attributes",
+			{
+				source: "traces",
+				scope: "resource",
+				...(output.key === undefined ? undefined : { key: output.key }),
+			},
+			"list the resource attributes services put on their spans",
+		),
+	],
+})
+
+/** The logs that carry a log record key, at its most common value when one was found. */
+const logValueNext = (output: Output, key: string): NextCall => {
+	const top = output.values?.[0]
+	return doc.next(
+		"search_logs",
+		{
+			attribute_filters: stringifyJson([
+				{ key, ...(top === undefined ? undefined : { value: top.value }), scope: "span" },
+			]),
+			start_time: output.timeRange.start,
+			end_time: output.timeRange.end,
+		},
+		"read the logs that carry this attribute",
+	)
+}
+
 const renderValues = (output: Output, key: string): ToolDoc => {
 	const values = output.values ?? []
 	const sourceLabel = sourceLabelOf(output)
 	const next: NextCall =
-		output.source === "user_properties" || output.source === "group_properties"
-			? doc.next(
-					"query_data",
-					{
-						source: "product_events",
-						kind: "breakdown",
-						metric: output.source === "user_properties" ? "users" : "groups",
-						group_by: output.source === "user_properties" ? "user_property" : "group_property",
-						property_key: key,
-					},
-					"count active users or accounts per value of this property",
-				)
-			: output.source === "product_events"
+		output.source === "logs"
+			? logValueNext(output, key)
+			: output.source === "user_properties" || output.source === "group_properties"
 				? doc.next(
 						"query_data",
 						{
 							source: "product_events",
 							kind: "breakdown",
-							group_by: "attribute",
-							attribute_key: key,
-							...eventScope(output),
+							metric: output.source === "user_properties" ? "users" : "groups",
+							group_by:
+								output.source === "user_properties" ? "user_property" : "group_property",
+							property_key: key,
 						},
-						"count events per value of this property",
+						"count active users or accounts per value of this property",
 					)
-				: output.source === "metrics"
+				: output.source === "product_events"
 					? doc.next(
 							"query_data",
 							{
-								source: "metrics",
+								source: "product_events",
 								kind: "breakdown",
 								group_by: "attribute",
 								attribute_key: key,
-								metric_name: output.metricName,
-								metric_type: output.metricType,
-								service: output.service,
+								...eventScope(output),
 							},
-							output.metricName === undefined
-								? "break a metric down by this label (add metric_name and metric_type)"
-								: "break this metric down by this label",
+							"count events per value of this property",
 						)
-					: doc.next(
-							"query_data",
-							{
-								source: "traces",
-								kind: "timeseries",
-								attribute_key: key,
-								...(values[0] === undefined
-									? undefined
-									: { attribute_value: values[0].value }),
-							},
-							"chart traces filtered by this attribute",
-						)
+					: output.source === "metrics"
+						? doc.next(
+								"query_data",
+								{
+									source: "metrics",
+									kind: "breakdown",
+									group_by: "attribute",
+									attribute_key: key,
+									metric_name: output.metricName,
+									metric_type: output.metricType,
+									service: output.service,
+								},
+								output.metricName === undefined
+									? "break a metric down by this label (add metric_name and metric_type)"
+									: "break this metric down by this label",
+							)
+						: doc.next(
+								"query_data",
+								{
+									source: "traces",
+									kind: "timeseries",
+									attribute_key: key,
+									...(values[0] === undefined
+										? undefined
+										: { attribute_value: values[0].value }),
+								},
+								"chart traces filtered by this attribute",
+							)
 	return {
 		title: `Attribute Values: ${key}`,
 		scope: [["Source", sourceLabel], ...(timeScope(output) ?? [])],
+		notices: output.notes ?? [],
 		...(values.length === 0 ? { empty: { message: "No values found for this key." } } : undefined),
 		blocks:
 			values.length === 0
@@ -176,6 +233,7 @@ const renderServices = (output: Output): ToolDoc => {
 const renderKeys = (output: Output): ToolDoc => {
 	const keys = output.keys ?? []
 	const source =
+		output.source === "logs" ||
 		output.source === "metrics" ||
 		output.source === "product_events" ||
 		output.source === "user_properties" ||
@@ -194,6 +252,7 @@ const renderKeys = (output: Output): ToolDoc => {
 	return {
 		title: "Attribute Keys",
 		scope: [["Source", sourceLabelOf(output)], ...(timeScope(output) ?? [])],
+		notices: output.notes ?? [],
 		...(keys.length === 0
 			? {
 					empty: {
@@ -245,18 +304,27 @@ export function registerExploreAttributesTool(server: McpToolRegistrar) {
 		name: "explore_attributes",
 		title: "Explore Attributes",
 		description:
-			"Discover attribute keys and their values, for filtering in query_data and search_traces. " +
+			"Discover attribute keys and their values, for filtering in query_data, search_traces and search_logs. " +
+			"source=logs lists the attributes log records carry (for search_logs attribute_filters); a log's resource attributes are not catalogued, so use source=traces scope=resource for those keys. " +
 			"source=product_events lists the properties `track()` and server events carry (narrow to one event with event_name). " +
 			"source=user_properties and group_properties list the properties users and accounts carry (identify() traits, set/set_once writes), at their current value, for user_property_filters and group_by=user_property. " +
 			"source=services instead lists the environments and commit SHAs seen in the window.",
 		parameters: Schema.Struct({
 			source: P.oneOf(
-				["traces", "metrics", "product_events", "user_properties", "group_properties", "services"],
-				"'traces' for span or resource attributes, 'metrics' for metric labels, 'product_events' for event properties, 'user_properties' / 'group_properties' for user and account properties, 'services' for environments and commit SHAs",
+				[
+					"traces",
+					"logs",
+					"metrics",
+					"product_events",
+					"user_properties",
+					"group_properties",
+					"services",
+				],
+				"'traces' for span or resource attributes, 'logs' for log record attributes, 'metrics' for metric labels, 'product_events' for event properties, 'user_properties' / 'group_properties' for user and account properties, 'services' for environments and commit SHAs",
 			),
 			scope: P.optionalOneOf(
 				["span", "resource"],
-				"Span or resource attributes (traces only; default span)",
+				"Span or resource attributes (traces only; default span). source=logs has no resource catalogue: scope=resource there returns a pointer to source=traces scope=resource instead of keys",
 			),
 			metric_name: P.optionalText(
 				"source=metrics: list this metric's own data-point labels (any metric type). Without it, keys come " +
@@ -271,7 +339,7 @@ export function registerExploreAttributesTool(server: McpToolRegistrar) {
 			),
 			key: P.optionalText("Return this key's values instead of the key list"),
 			service: P.service(
-				"Only this service (exact `service.name`). For product_events, the service that sent a server-side event. Not applied for source=services",
+				"Only this service (exact `service.name`). For product_events, the service that sent a server-side event. Not applied for source=services or source=logs",
 			),
 			...WINDOW.fields,
 			start_time: WINDOW.fields.start_time.annotate({
@@ -367,6 +435,48 @@ export function registerExploreAttributesTool(server: McpToolRegistrar) {
 				}
 			}
 
+			if (params.source === "logs") {
+				// Never the rollup's `resource` scope: spans feed it, so its keys are not log keys.
+				if (scope === "resource") {
+					return {
+						source: "logs",
+						scope,
+						timeRange,
+						...(params.key === undefined ? { keys: [] } : { key: params.key, values: [] }),
+						notes: [LOG_RESOURCE_NOTE],
+					}
+				}
+				const logs = {
+					source: "logs",
+					timeRange: { startTime: st, endTime: et },
+					limit: params.limit,
+				} satisfies ExploreAttributesInput
+				const notes = [LOG_RESOURCE_NOTE, ...(params.service === undefined ? [] : [LOG_SERVICE_NOTE])]
+				if (params.key !== undefined) {
+					const values = yield* exploreAttributeValues({ ...logs, key: params.key }).pipe(
+						provideExecutor,
+						Effect.mapError(mapError),
+					)
+					return {
+						source: "logs",
+						key: params.key,
+						timeRange,
+						values: Arr.map(values, (v) => ({ value: v.value, count: v.count })),
+						notes,
+					}
+				}
+				const keys = yield* exploreAttributeKeys(logs).pipe(
+					provideExecutor,
+					Effect.mapError(mapError),
+				)
+				return {
+					source: "logs",
+					timeRange,
+					keys: Arr.map(keys, (k) => ({ key: k.key, count: k.count })),
+					notes,
+				}
+			}
+
 			const isMetrics = params.source === "metrics"
 			const metricField =
 				isMetrics && params.metric_name !== undefined
@@ -442,10 +552,12 @@ export function registerExploreAttributesTool(server: McpToolRegistrar) {
 			}
 		}),
 		render: (output) =>
-			output.key !== undefined
-				? renderValues(output, output.key)
-				: output.source === "services"
-					? renderServices(output)
-					: renderKeys(output),
+			output.source === "logs" && output.scope === "resource"
+				? renderLogResource(output)
+				: output.key !== undefined
+					? renderValues(output, output.key)
+					: output.source === "services"
+						? renderServices(output)
+						: renderKeys(output),
 	})
 }

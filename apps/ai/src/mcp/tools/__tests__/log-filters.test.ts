@@ -1,0 +1,193 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
+import { Array as Arr, Schema, String as Str } from "effect"
+import { ExploreAttributesOutput, MineLogPatternsOutput, SearchLogsOutput } from "@maple/domain/mcp-outputs"
+import { installFakeWarehouse, restoreWarehouse } from "../../__evals__/fake-warehouse"
+import { makeEvalRuntime, markdown, runToolDirect, type EvalRuntime } from "../../__evals__/eval-runtime"
+import type { McpToolResult } from "../types"
+
+const WINDOW = { start_time: "2026-09-24 05:00:00", end_time: "2026-09-24 06:00:00" }
+
+const logRow = {
+	timestamp: "2026-09-24 05:30:00",
+	exactTimestamp: "2026-09-24 05:30:00.000000000",
+	severityText: "ERROR",
+	severityNumber: 17,
+	serviceName: "checkout",
+	body: "payment failed for order 7",
+	traceId: "",
+	spanId: "",
+	recordIdentity: "0123456789ABCDEF0123456789ABCDEF",
+	logAttributes: JSON.stringify({ "event.name": "payment.failed", "order.id": "7" }),
+	resourceAttributes: JSON.stringify({ "k8s.pod.name": "checkout-7d9" }),
+}
+
+/** The log record keys the rollup holds: any other key is read as a resource attribute. */
+let recordKeys: ReadonlyArray<string> = ["event.name", "order.id"]
+const logSql: string[] = []
+const rollupSql: string[] = []
+
+let rt: EvalRuntime
+
+beforeAll(() => {
+	installFakeWarehouse([
+		{
+			match: (sql) => Str.includes("attribute_keys_hourly")(sql) && (rollupSql.push(sql), true),
+			rows: () => Arr.map(recordKeys, (attributeKey) => ({ attributeKey, usageCount: 10 })),
+		},
+		{
+			match: (sql) => Str.includes("attribute_values_hourly")(sql) && (rollupSql.push(sql), true),
+			rows: () => [{ attributeValue: "payment.failed", usageCount: 4 }],
+		},
+		{
+			match: (sql) =>
+				/\bfrom\s+logs/i.test(sql) && Str.includes(" AS total")(sql) && (logSql.push(sql), true),
+			rows: () => [{ total: 1 }],
+		},
+		{ match: (sql) => /\bfrom\s+logs\b/i.test(sql) && (logSql.push(sql), true), rows: () => [logRow] },
+	])
+	rt = makeEvalRuntime()
+})
+
+beforeEach(() => {
+	recordKeys = ["event.name", "order.id"]
+	logSql.length = 0
+	rollupSql.length = 0
+})
+
+afterAll(async () => {
+	restoreWarehouse()
+	await rt.dispose()
+})
+
+const call = (tool: string, params: Record<string, unknown>) =>
+	runToolDirect(rt, tool, { ...WINDOW, ...params }) as Promise<McpToolResult>
+const everyLogRead = (text: string) => Arr.every(logSql, (sql) => Str.includes(text)(sql))
+
+describe("search_logs filters", () => {
+	const decode = (result: McpToolResult) =>
+		Schema.decodeUnknownSync(SearchLogsOutput)(result.structuredContent)
+
+	it("matches a log attribute on the record and an unknown key on the resource, in page and count", async () => {
+		const result = await call("search_logs", {
+			attribute_filters: [
+				{ key: "order.id", value: "7" },
+				{ key: "k8s.pod.name", value: "checkout-7d9" },
+			],
+		})
+		// The page and its count: a filter only one of them applied would make the total a lie.
+		expect(logSql).toHaveLength(2)
+		expect(everyLogRead("LogAttributes['order.id'] = '7'")).toBe(true)
+		expect(everyLogRead("ResourceAttributes['k8s.pod.name'] = 'checkout-7d9'")).toBe(true)
+		// The scope came from the log scope of the key rollup, not from trace keys.
+		expect(Arr.some(rollupSql, (sql) => Str.includes("AttributeScope = 'log'")(sql))).toBe(true)
+
+		const output = decode(result)
+		expect(output.filters?.attributeFilters).toEqual([
+			{ key: "order.id", mode: "equals", value: "7", scope: "span" },
+			{ key: "k8s.pod.name", mode: "equals", value: "checkout-7d9", scope: "resource" },
+		])
+		expect(output.decisions?.[0]).toContain('"k8s.pod.name" matched on resource attributes')
+		expect(markdown(result)).toContain("order.id = 7 AND resource k8s.pod.name = checkout-7d9")
+	})
+
+	it("takes a stated scope without reading the key catalogue", async () => {
+		await call("search_logs", {
+			attribute_filters: JSON.stringify([
+				{ key: "host.name", value: "ip-10-0-0-1", scope: "resource" },
+			]),
+		})
+		expect(rollupSql).toHaveLength(0)
+		expect(everyLogRead("ResourceAttributes['host.name'] = 'ip-10-0-0-1'")).toBe(true)
+	})
+
+	it("filters by environment, by a severity floor and by event name", async () => {
+		const result = await call("search_logs", {
+			environment: "production",
+			min_severity: "WARN",
+			event_name: "payment.failed",
+		})
+		expect(logSql).toHaveLength(2)
+		expect(everyLogRead("'production'")).toBe(true)
+		expect(everyLogRead("SeverityNumber >= 13")).toBe(true)
+		expect(everyLogRead("LogAttributes['event.name'] = 'payment.failed'")).toBe(true)
+		expect(decode(result).filters).toMatchObject({ environment: "production", minSeverity: "WARN" })
+		expect(markdown(result)).toContain("WARN and above")
+	})
+
+	it("returns only cause-bearing attributes by default, and the whole record when asked", async () => {
+		const [entry] = decode(await call("search_logs", {})).logs
+		expect(entry?.attributes).toBeUndefined()
+		expect(entry?.resourceAttributes).toBeUndefined()
+
+		const result = await call("search_logs", { include_attributes: true, limit: 200 })
+		const output = decode(result)
+		expect(output.logs[0]?.attributes).toEqual({ "event.name": "payment.failed", "order.id": "7" })
+		expect(output.logs[0]?.resourceAttributes).toEqual({ "k8s.pod.name": "checkout-7d9" })
+		// Whole records are large: the page is capped, and says so.
+		expect(output.pagination?.limit).toBe(50)
+		expect(output.decisions).toEqual(["limit: capped at 50 entries a page with include_attributes"])
+		const text = markdown(result)
+		expect(text).toContain('"order.id": "7"')
+		expect(text).toContain('resource:\n      "k8s.pod.name": "checkout-7d9"')
+	})
+
+	it("refuses a malformed attribute filter, naming the parameter", async () => {
+		const result = await call("search_logs", { attribute_filters: [{ key: "order.id", mode: "gt" }] })
+		expect(result.isError).toBe(true)
+		expect(markdown(result)).toContain("attribute_filters")
+	})
+})
+
+describe("log pattern tools take environment and min_severity", () => {
+	it("mine_log_patterns filters its sample by both", async () => {
+		const result = await call("mine_log_patterns", { environment: "production", min_severity: "ERROR" })
+		expect(logSql).toHaveLength(1)
+		expect(everyLogRead("'production'")).toBe(true)
+		expect(everyLogRead("SeverityNumber >= 17")).toBe(true)
+		const output = Schema.decodeUnknownSync(MineLogPatternsOutput)(result.structuredContent)
+		expect(output.filters).toEqual({ environment: "production", minSeverity: "ERROR" })
+	})
+
+	it("compare_log_patterns filters both samples and both counts by the severity floor", async () => {
+		await runToolDirect(rt, "compare_log_patterns", {
+			around_time: "2026-09-24 06:00:00",
+			min_severity: "WARN",
+		})
+		// A count that ignored the floor would scale each template against every log in the period.
+		expect(logSql).toHaveLength(4)
+		expect(everyLogRead("SeverityNumber >= 13")).toBe(true)
+	})
+})
+
+describe("explore_attributes source=logs", () => {
+	const decode = (result: McpToolResult) =>
+		Schema.decodeUnknownSync(ExploreAttributesOutput)(result.structuredContent)
+
+	it("lists log record keys from the log scope, and says resource keys are not catalogued", async () => {
+		const result = await call("explore_attributes", { source: "logs" })
+		expect(rollupSql).toHaveLength(1)
+		expect(rollupSql[0]).toContain("AttributeScope = 'log'")
+		expect(Arr.map(decode(result).keys ?? [], (k) => k.key)).toEqual(["event.name", "order.id"])
+		const text = markdown(result)
+		expect(text).toContain("logs (log record attributes)")
+		expect(text).toContain("are not catalogued")
+		expect(text).toContain('explore_attributes source="logs" key="event.name"')
+	})
+
+	it("lists a log record key's values from the log scope", async () => {
+		const result = await call("explore_attributes", { source: "logs", key: "event.name" })
+		expect(rollupSql).toHaveLength(1)
+		expect(rollupSql[0]).toContain("AttributeScope = 'log'")
+		expect(decode(result).values).toEqual([{ value: "payment.failed", count: 4 }])
+		expect(markdown(result)).toContain("search_logs attribute_filters=")
+	})
+
+	it("answers scope=resource with where the keys are, never with trace keys", async () => {
+		const result = await call("explore_attributes", { source: "logs", scope: "resource" })
+		expect(rollupSql).toHaveLength(0)
+		expect(decode(result).keys).toEqual([])
+		const text = markdown(result)
+		expect(text).toContain("log resource attributes are not catalogued")
+		expect(text).toContain('explore_attributes source="traces" scope="resource"')
+	})
+})

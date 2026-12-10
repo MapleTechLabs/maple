@@ -189,14 +189,33 @@ export const LogEntryRow = Schema.Struct({
 	spanId: Schema.optionalKey(Schema.String),
 	/** Cause-bearing log attributes (`log.error`, `error.*`, `exception.*`), when present. */
 	keyAttributes: Schema.optionalKey(StringMap),
+	/** With `include_attributes`: every non-empty attribute of the log record, and of its resource. */
+	attributes: Schema.optionalKey(StringMap),
+	resourceAttributes: Schema.optionalKey(StringMap),
+})
+
+/** An attribute condition a log read applied, on the map it was matched on. */
+export const LogAttributeFilter = Schema.Struct({
+	key: Schema.String,
+	value: Schema.optionalKey(Schema.String),
+	values: Schema.optionalKey(Schema.Array(Schema.String)),
+	mode: Schema.String,
+	negated: Schema.optionalKey(Schema.Boolean),
+	/** `span`: the log record's own attributes. `resource`: the resource that emitted it. */
+	scope: Schema.Literals(["span", "resource"]),
 })
 
 export const LogSearchFilters = Schema.Struct({
 	service: Schema.optionalKey(Schema.String),
+	environment: Schema.optionalKey(Schema.String),
 	severity: Schema.optionalKey(Schema.String),
+	/** The level `min_severity` named: logs at it or above matched. */
+	minSeverity: Schema.optionalKey(Schema.String),
 	search: Schema.optionalKey(Schema.String),
 	traceId: Schema.optionalKey(Schema.String),
 	spanId: Schema.optionalKey(Schema.String),
+	/** `attribute_filters`, with `event_name` as its `event.name` condition. */
+	attributeFilters: Schema.optionalKey(Schema.Array(LogAttributeFilter)),
 })
 
 export const SearchLogsOutput = Schema.Struct({
@@ -207,6 +226,8 @@ export const SearchLogsOutput = Schema.Struct({
 	pagination: Schema.optionalKey(OutputPagination),
 	logs: Schema.Array(LogEntryRow),
 	filters: Schema.optionalKey(LogSearchFilters),
+	/** How a filter was read when the caller left it open, one line each. */
+	decisions: Schema.optionalKey(Schema.Array(Schema.String)),
 	/** On an empty result: filter values that do not exist in the window, with close matches. */
 	emptyHints: Schema.optionalKey(Schema.Array(Schema.String)),
 })
